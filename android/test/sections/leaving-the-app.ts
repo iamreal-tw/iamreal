@@ -2,7 +2,7 @@
 import { sleep } from "../emulator.ts";
 import { PIN, leaving } from "../tools/backend.ts";
 import { say } from "../tools/copy.ts";
-import { awayAndBack, clockFromHere, shadeDownAndUp } from "../tools/phone.ts";
+import { awayAndBack, clockFromHere, shadeDownAndUp, waitForAppToStop } from "../tools/phone.ts";
 import { APP, check, emulator, waitUntil } from "../tools/run.ts";
 import { field, hideKeyboard, press, textsOf, visible, waitNode, waitText } from "../tools/screen.ts";
 import { asked, holdAnswer, pinsHanded, server, waitingTaps } from "../tools/server.ts";
@@ -66,18 +66,16 @@ export async function leavingTheApp(): Promise<void> {
       "the system's NFC settings and back",
       async () => {
         emulator.shell("am start -a android.settings.NFC_SETTINGS || am start -a android.settings.WIRELESS_SETTINGS");
-        await sleep(2_000);
+        await waitForAppToStop();
         emulator.shell(front);
-        await sleep(1_000);
       },
     ],
     [
       "the phone locked and unlocked",
       async () => {
         emulator.shell("input keyevent KEYCODE_SLEEP");
-        await sleep(2_000);
+        await waitForAppToStop();
         emulator.shell("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard");
-        await sleep(1_500);
       },
     ],
   ];
@@ -112,9 +110,7 @@ export async function leavingTheApp(): Promise<void> {
   const challengesBefore = asked.get(challenges) ?? 0;
   pressSign();
   check(await waitUntil(() => (asked.get(challenges) ?? 0) === challengesBefore + 1, 20_000), "a challenge too old: another is asked for before the tap");
-  emulator.shell("input keyevent KEYCODE_HOME");
-  await sleep(1_500);
-  emulator.shell(front);
+  await awayAndBack();
   answer();
   await empty("the app left while the tap is prepared");
   check(pinsHanded === handed + 1, "the app left while the tap is prepared: no PIN was handed to a card");
