@@ -1,0 +1,164 @@
+"""Stage or verify the three Linux CI archives of rebuilt circuit artifacts."""
+
+import argparse
+import hashlib
+import os
+import re
+import shutil
+import stat
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+GROUPS = ("pk", "vk", "witness")
+CPP_FILES = ("calcwit.cpp", "calcwit.hpp", "circom.hpp", "fr.cpp", "fr.hpp")
+DIGEST = r"[0-9a-f]{64}"
+
+
+def manifest(name):
+    return {path: digest for digest, path in (
+        line.split() for line in (HERE / name).read_text().splitlines()
+    )}
+
+
+def expected_files(group):
+    artifacts = manifest("artifacts.sha256")
+    cpp = manifest("witness-cpp.sha256")
+    spec = (ROOT / "spec/proof-verification.md").read_text()
+    wasm_build = (ROOT / "web/scripts/build-wasm.sh").read_text()
+    files = {}
+    for bits, issuer in (("2048", "G2"), ("4096", "G3")):
+        name = f"card_proof_rs{bits}"
+        if group == "pk":
+            files[f"{bits}/proving.key"] = artifacts[f"{name}.proving.key"]
+        elif group == "vk":
+            row = re.search(rf"^\| `{name}` \| `{issuer}` \| \d+ \| \d+ \| `({DIGEST})` \|$", spec, re.M)
+            if row is None:
+                raise ValueError(f"missing verification key digest for {name}")
+            files[f"{bits}/verifying.key"] = row[1]
+        else:
+            calculator = re.search(rf"^calculator_sha256=({DIGEST})$", wasm_build, re.M)
+            if calculator is None:
+                raise ValueError("missing witness_calculator.js digest")
+            files[f"{bits}/{name}_js/witness_calculator.js"] = calculator[1]
+            files[f"{bits}/{name}_js/{name}.wasm"] = artifacts[f"{name}.wasm"]
+            files[f"{bits}/{name}_cpp/{name}.dat"] = artifacts[f"{name}.dat"]
+            for filename in (*CPP_FILES, f"{name}.cpp"):
+                relative = f"{bits}/{name}_cpp/{filename}"
+                files[relative] = cpp[relative]
+    return files
+
+
+def verify(directory, files):
+    expected_dirs = {parent for path in files for parent in Path(path).parents}
+
+    def walk(relative):
+        path = directory / relative
+        info = path.lstat()
+        if relative in expected_dirs and stat.S_ISDIR(info.st_mode):
+            for entry in path.iterdir():
+                yield from walk(relative / entry.name)
+        elif relative.as_posix() in files and stat.S_ISREG(info.st_mode) and info.st_nlink == 1:
+            yield relative.as_posix()
+        else:
+            raise ValueError(f"unexpected path or file type: {path}")
+
+    found = set(walk(Path(".")))
+    if missing := files.keys() - found:
+        raise ValueError(f"{directory}: missing {', '.join(sorted(missing))}")
+    for relative, expected in files.items():
+        path = directory / relative
+        with path.open("rb") as stream:
+            actual = hashlib.file_digest(stream, "sha256").hexdigest()
+        if actual != expected:
+            raise ValueError(f"{path}: got {actual}, expected {expected}")
+
+
+def place_files(source, destination, files):
+    for relative in files:
+        target = destination / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        (source / relative).rename(target)
+
+
+def install(cache, output, groups):
+    directories = {cache / group: expected_files(group) for group in groups}
+    for directory, files in directories.items():
+        verify(directory, files)
+    with tempfile.TemporaryDirectory(dir=output.parent) as staging:
+        inputs = Path(staging) / "inputs"
+        for directory, files in directories.items():
+            place_files(directory, inputs, files)
+            for relative in files:
+                (inputs / relative).chmod(0o444)
+        inputs.rename(output)
+
+
+def stage(build, cache, group):
+    files = expected_files(group)
+    cache.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=cache) as staging:
+        archive = Path(staging) / group
+        place_files(build, archive, files)
+        verify(archive, files)
+        destination = cache / group
+        # A failed or partial restore may have left files at the cache path.
+        if destination.is_symlink() or destination.is_file():
+            destination.unlink()
+        elif destination.exists():
+            shutil.rmtree(destination)
+        archive.rename(destination)
+
+
+def inspect(cache):
+    outputs = []
+    rebuild = False
+    for group in GROUPS:
+        if os.environ[f"{group.upper()}_HIT"] != "true":
+            outputs.append(f"{group}=true")
+            rebuild = True
+            continue
+        try:
+            if cache.is_symlink():
+                raise ValueError(f"{cache}: expected a cache directory")
+            verify(cache / group, expected_files(group))
+        except (OSError, ValueError, KeyError) as error:
+            print(f"::warning::The exact {group} cache restored above failed verification: {error}. "
+                  "Delete that cache key to replace it.")
+            rebuild = True
+    if rebuild:
+        outputs.append("rebuild=true")
+    with Path(os.environ["GITHUB_OUTPUT"]).open("a") as stream:
+        for output in outputs:
+            print(output, file=stream)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    for command in ("inspect", "install", "stage"):
+        arguments = commands.add_parser(command)
+        arguments.add_argument("cache", type=Path)
+        if command == "install":
+            arguments.add_argument("output", type=Path)
+            arguments.add_argument("groups", choices=GROUPS, nargs="+")
+        elif command == "stage":
+            arguments.add_argument("group", choices=GROUPS)
+            arguments.add_argument("build", type=Path)
+    args = parser.parse_args()
+    try:
+        if args.command != "inspect" and args.cache.is_symlink():
+            raise ValueError(f"{args.cache}: expected a cache directory")
+        if args.command == "inspect":
+            inspect(args.cache)
+        elif args.command == "install":
+            install(args.cache, args.output, args.groups)
+        else:
+            stage(args.build, args.cache, args.group)
+    except (OSError, ValueError, KeyError) as error:
+        parser.exit(1, f"circuit artifact cache: {error}\n")
+
+
+if __name__ == "__main__":
+    main()

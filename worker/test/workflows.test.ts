@@ -279,7 +279,7 @@ const CHANGES: Record<string, Change[]> = {
   "217 the changes job with an action that is not GitHub's, in place of the checkout": [replace(C, CHANGES_CHECKOUT, `      - uses: dorny/paths-filter@${SHA} # v3.0.2\n`)],
   "218 the changes job with an action that is not GitHub's, after the checkout": [replace(C, CHANGES_CHECKOUT, `${CHANGES_CHECKOUT}      - uses: tj-actions/changed-files@${SHA} # v46.0.5\n`)],
   "224 a path less in a list the changes job is given": [replace(C, " cmd/** crl/** prooflog/**", " crl/** prooflog/**")],
-  "225 a path more in a list the changes job is given": [replace(C, ' .github/workflows/cache.yml .github/workflows/gradle-retry.sh"\n', ' .github/workflows/cache.yml .github/workflows/gradle-retry.sh docs/**"\n')],
+  "225 a path more in a list the changes job is given": [replace(C, ' .github/workflows/cache.yml .github/workflows/gradle-retry.sh web/scripts/build-wasm.sh"\n', ' .github/workflows/cache.yml .github/workflows/gradle-retry.sh web/scripts/build-wasm.sh docs/**"\n')],
   "230 no changes job": [replace(C, "  changes:\n", "  other:\n")],
   // checks-circuits.yml (#247): like checks-browser.yml, and its one job exactly as written in test/workflows.ts.
   "301 checks-circuits.yml on every pull request": [replace(CIRCUITS_WORKFLOW, "    paths:\n", "    paths-ignore:\n")],
@@ -635,7 +635,7 @@ test("the Android parts use the checked artifacts from their two producers in th
   const rebuild = build.findIndex((s) => s.run === 'circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"');
   const assemble = build.findIndex((s) => s.run?.endsWith("./gradlew --no-daemon :app:assembleFake"));
   assert.ok(rebuild >= 0 && assemble > rebuild);
-  assert.equal(build[rebuild]!.if, undefined);
+  assert.equal(build[rebuild]!.if, CIRCUIT_CACHE_FALLBACK);
   assert.equal(build[assemble]!.if, undefined);
   const toolSteps = stepsOf(F, "build-tools");
   for (const [name, run] of [
@@ -941,7 +941,7 @@ const CACHE_CHANGES: Record<string, { changes: Change[]; problem: RegExp }> = {
     problem: /^cache\.yml: permissions is not exactly contents: read/,
   },
   "163 a job of cache.yml with its own permissions": {
-    changes: [replace(K, "    timeout-minutes: 45\n", "    timeout-minutes: 45\n    permissions:\n      contents: write\n")],
+    changes: [replace(K, "  cache-device-core:\n", "  cache-device-core:\n    permissions:\n      contents: write\n")],
     problem: /^cache\.yml: job cache-device-core: permissions other than read/,
   },
   // cache-mode: what the cache service lets a job do, whatever its steps are.
@@ -1423,6 +1423,171 @@ test("every restored cache key matches a key saved by cache.yml", () => {
   }
 });
 
+const CIRCUIT_CACHE_FALLBACK = "steps.circuit-artifacts.outcome != 'success'";
+const CIRCUIT_CACHE_SCRIPT = "python3 circuits/card-proof/artifact-cache.py";
+const CIRCUIT_CACHE_DIR = '"$RUNNER_TEMP/circuit-artifact-cache"';
+const CIRCUIT_BUILD = '"$RUNNER_TEMP/card-proof"';
+const isCircuitArchive = (step: Step): boolean => {
+  const cache = step.with as unknown as Cache | undefined;
+  return Boolean(step.uses?.startsWith("actions/cache") &&
+    (cache?.key?.startsWith("circuit-artifacts-") || cache?.path?.includes("/circuit-artifact-cache")));
+};
+
+test("only the circuit artifact consumers restore exact Linux x64 archives from cache.yml (#1379)", () => {
+  const writer = "cache-circuit-artifacts";
+  const groups = ["pk", "vk", "witness"];
+  const consumers: Record<string, Record<string, string[]>> = {
+    [C]: { android: ["pk", "witness"], "device-core": groups },
+    [F]: { "build-app": groups },
+    [I]: { "ios-card-proof-verify": ["vk"] },
+    [K]: { "cache-device-core": groups, "cache-android": ["pk", "witness"] },
+  };
+  const inputs = [
+    "circuits/card-proof/**",
+    "circuits/sha256.sh",
+    "spec/vectors/poseidon7-t3.txt",
+    "spec/vectors/poseidon7-t4.txt",
+    "spec/proof-verification.md",
+    "device-core/rust-toolchain.toml",
+    "spec/vectors/circuit-inputs.json",
+    "spec/vectors/revocation-tree-poseidon7.json",
+    "spec/vectors/scoped-id.json",
+    "spec/vectors/circuit-inputs-circom.json",
+    "web/scripts/build-wasm.sh",
+  ];
+  const saved = new Map<string, Cache>();
+  const workflows = realFiles();
+  for (const file of [K, ...WORKFLOW_FILES.filter((name) => name !== K)]) {
+    const mode = file === K ? "write" : "read";
+    for (const [job, definition] of Object.entries(jobsIn(workflows[file]!))) {
+      const steps = definition.steps as Step[];
+      const isWriter = file === K && job === writer;
+      const readGroups = isWriter ? groups : consumers[file]?.[job] ?? [];
+      const writes = isWriter ? groups : [];
+      const archives = steps.filter(isCircuitArchive);
+      assert.equal(archives.length, readGroups.length + writes.length, `${file}: ${job} archive count`);
+      const install = steps.filter((step) => step.run?.startsWith(CIRCUIT_CACHE_SCRIPT + " install "));
+      if (readGroups.length === 0) {
+        assert.equal(install.length, 0, `${file}: ${job} does not use the cache`);
+        continue;
+      }
+      assert.match(workflows[file]!, new RegExp(`^cache-mode: ${mode}$`, "m"));
+      assert.equal(definition["runs-on"], "ubuntu-24.04");
+      const node = steps.find((step) => step.uses?.startsWith("actions/setup-node@"))?.with as unknown as Record<string, string>;
+      for (const [index, group] of [...readGroups, ...writes].entries()) {
+        const step = archives[index]!;
+        const saving = index >= readGroups.length;
+        const action = saving ? "actions/cache/save" : "actions/cache/restore";
+        assert.equal(step.uses, `${action}@${ACTIONS[action]!.sha}`);
+        assert.equal(step["continue-on-error"], "true");
+        const cache = step.with as unknown as Cache;
+        assert.deepEqual(Object.keys(cache).sort(), ["key", "path"]);
+        assert.equal(cache.path, "${{ runner.temp }}/circuit-artifact-cache/" + group);
+        assert.ok(cache.key.startsWith(`circuit-artifacts-v1-${group}-ubuntu-24.04-Linux-X64-node${node["node-version"]}-`));
+        assert.deepEqual(cacheInputs(cache.key), inputs);
+        if (saving) {
+          assert.equal(step.if, `steps.stage-${group}.outcome == 'success'`);
+          saved.set(group, cache);
+        } else {
+          assert.equal(step.id, `circuit-${group}`);
+          if (!isWriter) assert.deepEqual(cache, saved.get(group));
+        }
+      }
+      if (isWriter) {
+        assert.equal(install.length, 0);
+        for (const group of groups) {
+          const restore = archives.find((step) => step.id === `circuit-${group}`)!;
+          assert.deepEqual(restore.with, saved.get(group));
+          const stage = steps.find((step) => step.id === `stage-${group}`)!;
+          assert.equal(stage.run, `${CIRCUIT_CACHE_SCRIPT} stage ${CIRCUIT_CACHE_DIR} ${group} ${CIRCUIT_BUILD}`);
+          assert.equal(stage.if, `steps.missing.outputs.${group} == 'true'`);
+        }
+        const rebuild = steps.filter((step) => step.run === `circuits/card-proof/rebuild.sh ${CIRCUIT_BUILD}`);
+        assert.equal(rebuild.length, 1);
+        assert.equal(rebuild[0]!.if, "steps.missing.outputs.rebuild == 'true'");
+        continue;
+      }
+      assert.equal(install.length, 1);
+      assert.equal(install[0]!.id, "circuit-artifacts");
+      assert.equal(install[0]!["continue-on-error"], "true");
+      assert.equal(install[0]!.if, readGroups.map((group) => `steps.circuit-${group}.outputs.cache-hit == 'true'`).join(" && "));
+      assert.equal(install[0]!.run, `${CIRCUIT_CACHE_SCRIPT} install ${CIRCUIT_CACHE_DIR} ${CIRCUIT_BUILD} ${readGroups.join(" ")}`);
+      const rebuild = `circuits/card-proof/rebuild.sh ${CIRCUIT_BUILD}${file === I ? " --artifacts-only" : ""}`;
+      const fallback = steps[steps.indexOf(install[0]!) + 1]!;
+      assert.equal(fallback.if, CIRCUIT_CACHE_FALLBACK);
+      assert.equal(fallback.run, rebuild);
+      assert.equal(fallback["continue-on-error"], undefined);
+      if (file === K) {
+        assert.equal(definition.needs, writer);
+        assert.equal(definition.if, "${{ !cancelled() }}");
+      }
+    }
+    for (const consumer of Object.keys(consumers[file] ?? {})) assert.ok(jobsOf(file)[consumer], consumer);
+  }
+  assert.equal(saved.size, groups.length);
+  const steps = stepsOf(CIRCUITS_WORKFLOW, "circuits");
+  const rebuilt = steps.findIndex((step) => step.run === `circuits/card-proof/rebuild.sh ${CIRCUIT_BUILD}`);
+  const checked = steps[rebuilt + 1]!;
+  assert.ok(rebuilt >= 0);
+  assert.equal(checked.run, 'sha256sum --check "$GITHUB_WORKSPACE/circuits/card-proof/witness-cpp.sha256"');
+  assert.equal(checked["working-directory"], "${{ runner.temp }}/card-proof");
+  assert.equal(checked.if, undefined);
+  assert.equal(checked["continue-on-error"], undefined);
+});
+
+test("a circuit archive is used only when every requested file is present and verified (#1379)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-circuit-cache-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const cache = join(dir, "cache");
+  const build = join(dir, "rebuilt");
+  const output = join(dir, "input");
+  const checkout = join(dir, "checkout");
+  const helper = "circuits/card-proof/artifact-cache.py";
+  const write = (path: string, text: string) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
+  };
+  write(join(checkout, helper), readFileSync(join(REPO, helper), "utf8"));
+  const manifest = ["2048", "4096"].map((bits) => {
+    const bytes = `rebuilt PK ${bits}\n`;
+    write(join(build, bits, "proving.key"), bytes);
+    return `${createHash("sha256").update(bytes).digest("hex")}  card_proof_rs${bits}.proving.key`;
+  });
+  write(join(checkout, "circuits/card-proof/artifacts.sha256"), manifest.join("\n") + "\n");
+  write(join(checkout, "circuits/card-proof/witness-cpp.sha256"), "");
+  write(join(checkout, "spec/proof-verification.md"), "");
+  write(join(checkout, "web/scripts/build-wasm.sh"), "");
+  write(join(build, "tools/not-an-artifact"), "only part of the full rebuild");
+  const run = (...args: string[]) => spawnSync("python3", [helper, ...args], { cwd: checkout, encoding: "utf8" });
+  const install = () => run("install", cache, output, "pk");
+  const miss = install();
+  assert.equal(miss.status, 1);
+  assert.ok(!existsSync(output));
+  const staged = run("stage", cache, "pk", build);
+  assert.equal(staged.status, 0, staged.stderr);
+  assert.deepEqual(readdirSync(join(cache, "pk")).sort(), ["2048", "4096"]);
+  const key = join(cache, "pk/2048/proving.key");
+  const genuine = readFileSync(key, "utf8");
+  writeFileSync(key, "corrupted key");
+  assert.match(install().stderr, /proving\.key: got [a-f0-9]+, expected/);
+  assert.ok(!existsSync(output));
+  rmSync(key);
+  assert.match(install().stderr, /missing 2048\/proving\.key/);
+  symlinkSync(join(cache, "pk/4096/proving.key"), key);
+  assert.match(install().stderr, /unexpected path or file type: .*proving\.key/);
+  rmSync(key);
+  writeFileSync(key, genuine);
+  const extra = join(cache, "pk/extra");
+  writeFileSync(extra, "extra");
+  assert.match(install().stderr, /unexpected path or file type: .*extra/);
+  assert.ok(!existsSync(output));
+  rmSync(extra);
+  const hit = install();
+  assert.equal(hit.status, 0, hit.stderr);
+  assert.equal(readFileSync(join(output, "2048/proving.key"), "utf8"), genuine);
+  assert.equal(statSync(join(output, "2048/proving.key")).mode & 0o777, 0o444);
+});
+
 test("the iOS check requires the ordinary tests, builds and both proof jobs (#1377)", (t) => {
   const jobs = jobsOf(I);
   const required = { TESTS: "ios-tests", BUILDS: "ios-builds", PROOF_BUILD: "ios-card-proof-build", CARD_PROOF: "ios-card-proof", PROOF_VERIFICATION: "ios-card-proof-verify" };
@@ -1553,7 +1718,13 @@ test("the nightly iOS proof jobs use the same build, runners, evidence and nativ
     const withoutFlowSelection = (source: Job) => ({
       ...source,
       steps: (source.steps as Step[]).filter(step =>
-        !step.run?.includes("test/app-backend.ts") && !step.run?.includes("web/test/verify-ios-proofs.ts")),
+        !step.run?.includes("test/app-backend.ts") && !step.run?.includes("web/test/verify-ios-proofs.ts") &&
+        !(job === "ios-card-proof-verify" && (isCircuitArchive(step) || step.id === "circuit-artifacts")))
+        .map((step) => {
+          if (job !== "ios-card-proof-verify" || step.if !== CIRCUIT_CACHE_FALLBACK) return step;
+          const { if: _condition, ...rebuild } = step;
+          return rebuild;
+        }),
     });
     assert.deepEqual(withoutFlowSelection(definition), withoutFlowSelection(jobsOf(I)[job]!));
   }
@@ -2960,7 +3131,7 @@ test("the device-core check verifies C proofs using both rebuilt circuits and th
     "cargo test, including C proofs for G2 and G3",
   ].includes(step.name));
   assert.deepEqual(proofSteps.map((step) => [step.if, step.run]), [
-    [undefined, 'circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"'],
+    [CIRCUIT_CACHE_FALLBACK, 'circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"'],
     [undefined, 'device-core/prover/native/build.sh "$RUNNER_TEMP/card-proof" "$RUNNER_TEMP/card-proof/native"'],
     [undefined, "cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml"],
     [undefined, "cargo test --locked --release -- --test-threads=1"],
@@ -2981,7 +3152,7 @@ test("the device-core cache builds with the same native witness as the check", (
   for (const name of ["cargo clippy", "cargo test, built and not run", "cargo build, the library the test c_link links"]) {
     assert.deepEqual(cacheSteps.find((step) => step.name === name)?.env, checkClippy.env);
   }
-  const saved = cacheSteps.filter((step) => step.uses?.startsWith("actions/cache")).map((step) => step.with);
+  const saved = cacheSteps.filter((step) => step.uses?.startsWith("actions/cache@")).map((step) => step.with);
   assert.deepEqual(saved, [REGISTRY, TARGET]);
 });
 

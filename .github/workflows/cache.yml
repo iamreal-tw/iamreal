@@ -50,10 +50,93 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Populate each missing archive from one independent build.
+  cache-circuit-artifacts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: circuit-pk
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/pk
+          key: circuit-artifacts-v1-pk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: circuit-vk
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/vk
+          key: circuit-artifacts-v1-vk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: circuit-witness
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/witness
+          key: circuit-artifacts-v1-witness-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - name: Check which circuit artifacts are missing or unusable
+        id: missing
+        env:
+          PK_HIT: ${{ steps.circuit-pk.outputs.cache-hit }}
+          VK_HIT: ${{ steps.circuit-vk.outputs.cache-hit }}
+          WITNESS_HIT: ${{ steps.circuit-witness.outputs.cache-hit }}
+        run: python3 circuits/card-proof/artifact-cache.py inspect "$RUNNER_TEMP/circuit-artifact-cache"
+      - name: Install the circuit build prerequisites
+        if: steps.missing.outputs.rebuild == 'true'
+        run: sh android/install-ci-host-deps.sh
+      - name: Install the pinned Rust compiler for circom and Spartan2
+        if: steps.missing.outputs.rebuild == 'true'
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.missing.outputs.rebuild == 'true'
+        with:
+          node-version: 22.23.4
+          package-manager-cache: false
+      - name: Rebuild and check the G2 and G3 circuit artifacts
+        if: steps.missing.outputs.rebuild == 'true'
+        run: circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"
+      - name: Stage the verified pk archive
+        id: stage-pk
+        if: steps.missing.outputs.pk == 'true'
+        continue-on-error: true
+        run: python3 circuits/card-proof/artifact-cache.py stage "$RUNNER_TEMP/circuit-artifact-cache" pk "$RUNNER_TEMP/card-proof"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.stage-pk.outcome == 'success'
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/pk
+          key: circuit-artifacts-v1-pk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - name: Stage the verified vk archive
+        id: stage-vk
+        if: steps.missing.outputs.vk == 'true'
+        continue-on-error: true
+        run: python3 circuits/card-proof/artifact-cache.py stage "$RUNNER_TEMP/circuit-artifact-cache" vk "$RUNNER_TEMP/card-proof"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.stage-vk.outcome == 'success'
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/vk
+          key: circuit-artifacts-v1-vk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - name: Stage the verified witness archive
+        id: stage-witness
+        if: steps.missing.outputs.witness == 'true'
+        continue-on-error: true
+        run: python3 circuits/card-proof/artifact-cache.py stage "$RUNNER_TEMP/circuit-artifact-cache" witness "$RUNNER_TEMP/card-proof"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.stage-witness.outcome == 'success'
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/witness
+          key: circuit-artifacts-v1-witness-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+
   # What the device-core job of checks.yml compiles: clippy's check of every
   # target, the tests, and the library the test c_link has cargo build, all
   # with --release, in device-core/ with the rebuilt native circom witness.
   cache-device-core:
+    needs: cache-circuit-artifacts
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -77,7 +160,31 @@ jobs:
         with:
           node-version: 22.23.4
           package-manager-cache: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: circuit-pk
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/pk
+          key: circuit-artifacts-v1-pk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: circuit-vk
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/vk
+          key: circuit-artifacts-v1-vk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: circuit-witness
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/witness
+          key: circuit-artifacts-v1-witness-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - name: Verify and install the cached circuit artifacts
+        id: circuit-artifacts
+        if: steps.circuit-pk.outputs.cache-hit == 'true' && steps.circuit-vk.outputs.cache-hit == 'true' && steps.circuit-witness.outputs.cache-hit == 'true'
+        continue-on-error: true
+        run: python3 circuits/card-proof/artifact-cache.py install "$RUNNER_TEMP/circuit-artifact-cache" "$RUNNER_TEMP/card-proof" pk vk witness
       - name: Rebuild and check the G2 and G3 circuit artifacts
+        if: steps.circuit-artifacts.outcome != 'success'
         run: circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"
       - name: Build the native circom witness calculators
         run: device-core/prover/native/build.sh "$RUNNER_TEMP/card-proof" "$RUNNER_TEMP/card-proof/native"
@@ -106,6 +213,8 @@ jobs:
   # and lintTrial. Both run through gradle-retry.sh (#573) and try --offline
   # first when the Gradle cache was restored (#825).
   cache-android:
+    needs: cache-circuit-artifacts
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -148,7 +257,25 @@ jobs:
         run: rustup toolchain install && rustup target add aarch64-linux-android x86_64-linux-android
       - name: Install the parts of the Android SDK that android/app/build.gradle.kts names
         run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;29.0.14206865" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: circuit-pk
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/pk
+          key: circuit-artifacts-v1-pk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: circuit-witness
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/witness
+          key: circuit-artifacts-v1-witness-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - name: Verify and install the cached circuit artifacts
+        id: circuit-artifacts
+        if: steps.circuit-pk.outputs.cache-hit == 'true' && steps.circuit-witness.outputs.cache-hit == 'true'
+        continue-on-error: true
+        run: python3 circuits/card-proof/artifact-cache.py install "$RUNNER_TEMP/circuit-artifact-cache" "$RUNNER_TEMP/card-proof" pk witness
       - name: Rebuild and check the G2 and G3 circuit artifacts
+        if: steps.circuit-artifacts.outcome != 'success'
         run: circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"
       - name: gradlew build
         working-directory: android

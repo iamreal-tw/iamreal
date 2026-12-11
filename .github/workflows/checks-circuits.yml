@@ -107,6 +107,9 @@ jobs:
       # Also writes the witness generators the comparison runs, to $RUNNER_TEMP/card-proof/2048/ and 4096/.
       - name: Rebuild Spartan2 keys and verify the G2 and G3 public test cards
         run: circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"
+      - name: Check the generated C++ witness sources
+        working-directory: ${{ runner.temp }}/card-proof
+        run: sha256sum --check "$GITHUB_WORKSPACE/circuits/card-proof/witness-cpp.sha256"
       - name: pnpm test, with the case-by-case comparison
         working-directory: circuits
         run: CARD_PROOF_BUILD="$RUNNER_TEMP/card-proof" pnpm test
