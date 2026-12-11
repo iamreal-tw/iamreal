@@ -11,6 +11,8 @@ export interface Reactor extends WebAssembly.Exports {
   prove_checked(bits: number, witness: number, wires: number, expected: number, publicCount: number): number;
   proof_public_inputs(proof: number, len: number, out: number, count: number): number;
   tree(keys: number, count: number, output: number): number;
+  tree_part(keys: number, count: number, splitBits: number, onPath: boolean, output: number): number;
+  tree_join(parts: number, splitBits: number, target: number, output: number): number;
 }
 
 export async function startReactor(module: WebAssembly.Module): Promise<Reactor> {

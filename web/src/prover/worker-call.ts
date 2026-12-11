@@ -30,7 +30,8 @@ export function workerSession(start: () => Worker, signal?: AbortSignal) {
         return await new Promise<T>((resolve, reject) => {
           rejected = reject;
           worker.onmessage = ({ data }: MessageEvent<Reply<T> | { progress: P }>) => {
-            if ("progress" in data) onProgress?.(data.progress);
+            if (!data || typeof data !== "object") reject(new Error("WASM worker reply could not be read"));
+            else if ("progress" in data) onProgress?.(data.progress);
             else if ("result" in data) resolve(data.result);
             else reject(data.artifact ? new ArtifactError(data.artifact, "could not be loaded") : new Error("WASM worker failed"));
           };

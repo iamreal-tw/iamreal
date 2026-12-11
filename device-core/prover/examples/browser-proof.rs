@@ -1,5 +1,5 @@
-//! Browser reactor for the single-threaded WASI target. The proof worker
-//! discards the instance and its entire linear memory after one attempt.
+//! Browser reactor for the single-threaded WASI target. Each worker owns a
+//! separate instance and discards its linear memory when it is done.
 
 #[cfg(target_os = "wasi")]
 #[path = "../src/proof/assignment.rs"]
@@ -15,7 +15,7 @@ mod reactor {
         issuers::IssuerName,
         key::Key,
         poseidon7::Poseidon7,
-        tree::{DEPTH, TreeResult, build_tree},
+        tree::{DEPTH, PART_FIELDS, Part, TreeResult, build_part, build_tree, combine},
     };
     use sha2::{Digest, Sha256};
     use spartan2::{provider::T256HyraxEngine, r1cs::SplitR1CSInstance};
@@ -113,30 +113,22 @@ mod reactor {
         }
     }
 
-    /// The input is a stream of 20-byte little-endian keys followed by the
-    /// target in big-endian. The output is the root and absence path in
-    /// 32-byte big-endian field elements. Status 2 means the card is revoked.
-    #[unsafe(no_mangle)]
-    unsafe extern "C" fn tree(input: *const u8, count: usize, output: *mut Fe) -> u32 {
-        const KEY_BYTES: usize = 20;
-        // SAFETY: The single-call tree worker allocates both disjoint
-        // buffers with these exact lengths.
-        let input = unsafe { std::slice::from_raw_parts(input, (count + 1) * KEY_BYTES) };
-        let (keys, target) = input.split_at(count * KEY_BYTES);
-        let keys: Vec<_> = keys
-            .chunks_exact(KEY_BYTES)
-            .map(|bytes| {
-                let mut be = [0; KEY_BYTES];
-                for (out, &byte) in be.iter_mut().rev().zip(bytes) {
-                    *out = byte;
-                }
+    const KEY_BYTES: usize = 20;
+
+    fn decode_keys(bytes: &[u8]) -> Vec<Key> {
+        let (keys, _) = bytes.as_chunks::<KEY_BYTES>();
+        keys.iter()
+            .map(|&le| {
+                let mut be = le;
+                be.reverse();
                 Key::from_unsigned(&be).expect("20 bytes")
             })
-            .collect();
-        let target = Key::from_unsigned(target).expect("20 bytes");
-        let output = unsafe { std::slice::from_raw_parts_mut(output, DEPTH + 4) };
-        match build_tree(&keys, target, 0, &mut Poseidon7) {
-            Ok(TreeResult::Absent(path)) => {
+            .collect()
+    }
+
+    fn write_tree(result: TreeResult, output: &mut [Fe; DEPTH + 4]) -> u32 {
+        match result {
+            TreeResult::Absent(path) => {
                 output[0] = path.root;
                 output[1..=DEPTH].copy_from_slice(&path.siblings);
                 output[DEPTH + 1] = path.old_key;
@@ -144,12 +136,77 @@ mod reactor {
                 output[DEPTH + 3][31] = u8::from(path.is_old0);
                 1
             }
-            Ok(TreeResult::InTree { root }) => {
+            TreeResult::InTree { root } => {
                 output[0] = root;
                 2
             }
-            Err(_) => 0,
         }
+    }
+
+    /// The input is a stream of 20-byte little-endian keys followed by the
+    /// target in big-endian. The output is the root and absence path in
+    /// 32-byte big-endian field elements. Status 2 means the card is revoked.
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn tree(input: *const u8, count: usize, output: *mut [Fe; DEPTH + 4]) -> u32 {
+        // SAFETY: The one-shot worker allocated both disjoint buffers.
+        let input = unsafe { std::slice::from_raw_parts(input, (count + 1) * KEY_BYTES) };
+        let (keys, target) = input.split_at(count * KEY_BYTES);
+        let target = Key::from_unsigned(target).expect("20 bytes");
+        let Ok(result) = build_tree(&decode_keys(keys), target, 0, &mut Poseidon7) else {
+            return 0;
+        };
+        write_tree(result, unsafe { &mut *output })
+    }
+
+    /// As in `tree`, but the target is appended only for its own subtree.
+    /// The output is a fixed-size part passed directly to `tree_join`.
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn tree_part(
+        input: *const u8,
+        count: usize,
+        split_bits: usize,
+        on_path: bool,
+        output: *mut [Fe; PART_FIELDS],
+    ) -> u32 {
+        if !(1..=3).contains(&split_bits) {
+            return 0;
+        }
+        // SAFETY: The worker allocated exactly these disjoint buffers. The
+        // input contains count keys and, on the path, one target.
+        let input = unsafe {
+            std::slice::from_raw_parts(input, (count + usize::from(on_path)) * KEY_BYTES)
+        };
+        let (keys, target) = input.split_at(count * KEY_BYTES);
+        let target = on_path.then(|| Key::from_unsigned(target).expect("20 bytes"));
+        let Ok(part) = build_part(&mut decode_keys(keys), split_bits, target, &mut Poseidon7)
+        else {
+            return 0;
+        };
+        part.write(unsafe { &mut *output });
+        1
+    }
+
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn tree_join(
+        input: *const [Fe; PART_FIELDS],
+        split_bits: usize,
+        target: *const [u8; KEY_BYTES],
+        output: *mut [Fe; DEPTH + 4],
+    ) -> u32 {
+        if !(1..=3).contains(&split_bits) {
+            return 0;
+        }
+        // SAFETY: The worker wrote 2^split_bits parts in prefix order and a
+        // separate 20-byte target. The result buffer does not alias either.
+        let input = unsafe { std::slice::from_raw_parts(input, 1 << split_bits) };
+        let target = Key::from_unsigned(unsafe { &*target }).expect("20 bytes");
+        let Ok(parts) = input.iter().map(Part::read).collect::<Result<Vec<_>, _>>() else {
+            return 0;
+        };
+        let Ok(result) = combine(split_bits, &parts, target, &mut Poseidon7) else {
+            return 0;
+        };
+        write_tree(result, unsafe { &mut *output })
     }
 
     #[unsafe(no_mangle)]

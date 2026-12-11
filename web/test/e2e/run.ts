@@ -88,6 +88,7 @@ for (const { name, scenario } of cases) {
     issuers: world.issuers.map(issuer => ({ ...issuer, modulus: issuer.modulus.toString(16) })),
     runs: scenario === "bad-key" ? [{ threads: "alice" }, { threads: "alice" }] : [{ threads: scenario === "replaced" ? "bob" : "alice" }],
     cancelWitness: scenario === "cancel-witness",
+    treeVectors: name === testIssuer && scenario === "good",
   });
   let keyDownloads = 0;
   let keyClosed = false;
@@ -205,6 +206,7 @@ for (const { name, scenario } of cases) {
       storage: { localStorage: Record<string, string>; sessionStorage: number; indexedDB: string[]; caches: string[]; cookies: string };
     }>("window.iamrealProofReport", "browser proof report", 300_000);
     assert.equal(result.error, undefined);
+    if (name === testIssuer && scenario === "good") console.log("ok tree workers: 1, 2 and 4 match the shared vectors and fixed-seed trees");
     if (scenario === "bad-key" || scenario === "stalled-key" || scenario === "bad-reactor") {
       const path = scenario === "bad-reactor" ? "/spartan/browser_proof.wasm" : provingKeyPath(circuitName);
       const stopped = { stop: { code: "artifact", path }, signed: 0 };
@@ -332,7 +334,10 @@ async function checkWorkerRecords(proofContainerUrl: string): Promise<void> {
   try {
     await worker.setClock(new Date(clock));
     for (const name of ["G2", "G3"] as const) {
-      worker.moica.serve(name, await makeCrl({ issuer: issuerKeys[name], serials: [1n, 2n], crlNumber, thisUpdate: new Date(clock) }));
+      // Large enough to use the production parallel path with the test
+      // browser capacity below, while still keeping the full flow quick.
+      const serials = Array.from({ length: 4096 }, (_, i) => BigInt(i + 1));
+      worker.moica.serve(name, await makeCrl({ issuer: issuerKeys[name], serials, crlNumber, thisUpdate: new Date(clock) }));
     }
     const round = await worker.runSchedule();
     assert.equal(round.outcome, "ok");
@@ -344,9 +349,22 @@ async function checkWorkerRecords(proofContainerUrl: string): Promise<void> {
         pin: "123456", clock, issuers: testIssuers, runs,
       });
       const before = (await worker.proofLog.stored()).proofLog.count;
-      const browser = await Browser.launch({ dir: out });
+      const browser = await Browser.launch({ dir: out, args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"] });
       try {
         const page = await browser.newPage();
+        await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `
+          Object.defineProperties(navigator, {
+            hardwareConcurrency: { value: 6 },
+            deviceMemory: { value: 8 }
+          });
+          window.treeJobs = [];
+          window.Worker = class extends Worker {
+            postMessage(message, transfer) {
+              if (["tree", "part", "join"].includes(message.kind)) window.treeJobs.push(message.kind);
+              super.postMessage(message, transfer);
+            }
+          };
+        ` });
         await page.goto(site.origin);
         const report = await page.waitFor<{
           error?: string;
@@ -355,6 +373,7 @@ async function checkWorkerRecords(proofContainerUrl: string): Promise<void> {
           storage: { localStorage: Record<string, string> };
         }>("window.iamrealProofReport", "Worker proof report", 300_000);
         assert.equal(report.error, undefined);
+        assert.deepEqual(await page.eval<string[]>("window.treeJobs"), runs.flatMap(() => ["part", "part", "part", "part", "join"]));
         assert.deepEqual(report.violations, []);
         assert.equal(report.storage.localStorage[STORAGE_KEY_PREFIX + name], String(crlNumber));
         const device = report.storage.localStorage[DEVICE_ID_KEY]!.split(".")[0]!;

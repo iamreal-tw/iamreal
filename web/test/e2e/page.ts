@@ -11,6 +11,7 @@ import type { IssuerKey } from "../../src/issuers.ts";
 import { proofEngine } from "../../src/prover/engine.ts";
 import type { Choice } from "../../src/flow.ts";
 import { localStorageStore } from "../../src/storage.ts";
+import { verifyTreeWorkers } from "./tree-vectors.ts";
 
 const t0 = performance.now();
 const timings: { step: string; ms: number; run: number }[] = [];
@@ -29,6 +30,7 @@ interface Fixture {
   /** Per card proof, the rows the cardholder changes (platform: account, "" for none); the others stay as they are. */
   runs: Record<string, string>[];
   cancelWitness?: boolean;
+  treeVectors?: boolean;
 }
 
 const b64 = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
@@ -46,6 +48,7 @@ async function storageContents() {
 
 async function main() {
   const fx: Fixture = await (await sameOriginFetch("/__fixture.json")).json();
+  if (fx.treeVectors) await verifyTreeWorkers(sameOriginFetch);
   // Start the engine first, as the page does when it opens.
   const prover = proofEngine({
     fetch: sameOriginFetch,
