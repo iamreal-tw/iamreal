@@ -76,17 +76,17 @@ test("web/docs/page-headers.md quotes the two headers the page needs for each ki
   }
 });
 
-test("the page may connect to its own origin and to the data domain of its proof log, and to no other: the two sites' policies differ in that domain alone", () => {
+test("the page may connect to its own origin and the two domains of its environment", () => {
   const connect = (kind: "test" | "production"): string | undefined => /(?:^|; )connect-src ([^;]*)/.exec(proofPageHeaders(kind)["Content-Security-Policy"]!)?.[1];
-  assert.equal(connect("production"), "'self' https://data.iamreal.tw");
-  assert.equal(connect("test"), "'self' https://test-data.iamreal.tw");
-  assert.equal(proofPageHeaders("test")["Content-Security-Policy"]!.replace("https://test-data.iamreal.tw", "https://data.iamreal.tw"), proofPageHeaders("production")["Content-Security-Policy"]);
+  assert.equal(connect("production"), "'self' https://data.iamreal.tw https://keys.iamreal.tw");
+  assert.equal(connect("test"), "'self' https://test-data.iamreal.tw https://test-keys.iamreal.tw");
+  assert.equal(proofPageHeaders("test")["Content-Security-Policy"]!.replace("https://test-data.iamreal.tw", "https://data.iamreal.tw").replace("https://test-keys.iamreal.tw", "https://keys.iamreal.tw"), proofPageHeaders("production")["Content-Security-Policy"]);
 });
 
 test("site/_headers and site/_redirects in the repository are the ones written from src/headers.ts for a test log", () => {
   assert.equal(readFileSync(join(WORKER_DIR, "site", "_headers"), "utf8"), siteHeaders("test"));
   assert.equal(readFileSync(join(WORKER_DIR, "site", "_redirects"), "utf8"), SITE_REDIRECTS);
-  // A production log's differ in three things: no noindex, its own data domain in the card proof page's policy, and its own
+  // A production log's differ in three things: no noindex, its own data and proving key domains in the card proof page's policy, and its own
   // admin's domain, on which every file is sandboxed (src/headers.ts, ADMIN_SITE_FILE_HEADERS).
   assert.equal(
     siteHeaders("production"),
@@ -94,6 +94,7 @@ test("site/_headers and site/_redirects in the repository are the ones written f
       .replace(/^  X-Robots-Tag: noindex\n/gm, "")
       .replace("a test log", "a production log")
       .replaceAll("https://test-data.iamreal.tw", "https://data.iamreal.tw")
+      .replaceAll("https://test-keys.iamreal.tw", "https://keys.iamreal.tw")
       .replace("https://test-admin.iamreal.tw/*", "https://admin.iamreal.tw/*"),
   );
   assert.ok(!siteHeaders("production").includes("X-Robots-Tag") && siteHeaders("test").includes("X-Robots-Tag: noindex"));

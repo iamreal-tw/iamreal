@@ -6,11 +6,11 @@ node --experimental-strip-types test/site-check.ts https://test.iamreal.tw https
 node --experimental-strip-types test/site-check.ts http://localhost:8080 http://localhost:8080             # pnpm local 的本機 Worker
 ```
 
-兩個網址同一個來源時，當成 `pnpm local` 的本機 Worker（[在本機用真卡片過卡](local-real-card.md#在本機用真卡片過卡)；`pnpm local` 啟動時自己跑一次）：不看資料網域的 CORS（頁面從自己的網域讀），也不看每天的公布（本機的證明紀錄只在指令開著跨過午夜時公布）。本機的頁面從測試資料網域讀證明金鑰，這次本機檢查略過這兩次下載。
+兩個網址同一個來源時，當成 `pnpm local` 的本機 Worker（[在本機用真卡片過卡](local-real-card.md#在本機用真卡片過卡)；`pnpm local` 啟動時自己跑一次）：不看資料網域的 CORS（頁面從自己的網域讀），也不看每天的公布（本機的證明紀錄只在指令開著跨過午夜時公布）。本機檢查也略過公開金鑰網域的檢查。
 
-[`test/site-check.ts`](../test/site-check.ts) 對部署好的測試網站和它的資料網域只送 `GET`，每檢查一樣印一行（`ok` 或 `FAIL`），有一項不過結束碼是 1。不用卡片、不開瀏覽器、不用權杖，不會對內政部的元件送任何請求，可以隨時重跑。每一項檢查什麼寫在那個檔的開頭，測試在 [`test/site-check.test.ts`](../test/site-check.test.ts)。
+[`test/site-check.ts`](../test/site-check.ts) 對部署好的測試網站、資料網域和證明金鑰網域只送 `GET`，每檢查一樣印一行（`ok` 或 `FAIL`），有一項不過結束碼是 1。不用卡片、不開瀏覽器、不用權杖，不會對內政部的元件送任何請求，可以隨時重跑。每一項檢查什麼寫在那個檔的開頭，測試在 [`test/site-check.test.ts`](../test/site-check.test.ts)。
 
-部署時也會單獨檢查兩把公開的證明金鑰。用 `node --experimental-strip-types scripts/proving-keys.ts check test` 重跑，正式網站把最後一個參數換成 `production`。每次下載帶網站的 `Origin`，必須回 200、允許該來源、帶 `Content-Type: application/gzip` 且沒有 `Content-Encoding`。檢查器串流解壓，核對未壓縮長度與 SHA-256。任一把失敗時回傳結束碼 1，GitHub Actions 的部署檢查會失敗。
+部署時也會單獨檢查兩把公開的證明金鑰。用 `node --experimental-strip-types scripts/proving-keys.ts check test` 重跑，正式網站把最後一個參數換成 `production`。檢查從獨立的金鑰網域下載。帶網站的 `Origin` 時必須回 200、只允許該來源、帶 `Content-Type: application/gzip` 和 `Cache-Control: public, max-age=31536000, immutable`，省略 `Content-Encoding`。另帶另一個環境的網站 Origin 和 `https://example.com`，分別核對回應沒有 `Access-Control-Allow-Origin`。檢查器串流解壓，核對未壓縮長度與 SHA-256。任一把失敗時回傳結束碼 1，GitHub Actions 的部署檢查會失敗。
 
 **每個請求都照瀏覽器的送法**：頁面帶 `Accept: text/html`，其餘帶 `Accept: */*`。Worker 和訪客之間的東西（Cloudflare 的功能）可能只在這種請求上改頁面：2026-11-21 就是這樣，不帶這個標頭的 `curl` 看不到被加進去的 script
 

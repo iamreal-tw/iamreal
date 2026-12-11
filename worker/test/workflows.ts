@@ -677,6 +677,7 @@ export const DEPLOY_JOBS: YamlMap = {
   },
   deploy: {
     needs: "build",
+    environment: "test",
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": "15",
     steps: [

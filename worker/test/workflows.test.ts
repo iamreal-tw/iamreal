@@ -141,6 +141,9 @@ test("the deploy publishes this run's proving keys before the Worker, then check
   const names = deploy.map((s) => s.name);
   const upload = names.indexOf("Publish the web proving keys");
   assert.ok(upload >= 0 && upload < names.indexOf("Upload to iamreal-test"));
+  assert.equal(jobsOf(D).deploy!.environment, "test");
+  assert.deepEqual(deploy.filter((step) => /R2_PROVING_KEYS_/.test(JSON.stringify(step))).map((step) => step.name), [names[upload]]);
+  assert.equal(deploy[upload]!.run, 'node --experimental-strip-types worker/scripts/proving-keys.ts upload test "$RUNNER_TEMP/proving-keys"');
   assert.equal(names.at(-1), "Check the published web proving keys");
   assert.equal(deploy.at(-1)!.env, undefined);
 });
@@ -207,6 +210,9 @@ const CHANGES: Record<string, Change[]> = {
   "25c the build job hands on a page from another directory": [replace(D, "          name: proof-page\n          path: worker/site/proof\n          if-no-files-found: error\n", "          name: proof-page\n          path: web/dist\n          if-no-files-found: error\n")],
 
   "26 an if: on the upload": [replace(D, "      - name: Upload to iamreal-test\n", "      - name: Upload to iamreal-test\n        if: github.actor == 'someone'\n")],
+  "26a proof key credentials in the post-deploy check": [replace(D, "      - name: Check the published web proving keys\n", "      - name: Check the published web proving keys\n        env:\n          R2_PROVING_KEYS_ACCESS_KEY_ID: ${{ secrets.R2_PROVING_KEYS_ACCESS_KEY_ID_TEST }}\n          R2_PROVING_KEYS_SECRET_ACCESS_KEY: ${{ secrets.R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST }}\n")],
+  "26b the key upload points at the DATA bucket": [replace(D, 'proving-keys.ts upload test "$RUNNER_TEMP/proving-keys"', 'proving-keys.ts upload iamreal-test-data "$RUNNER_TEMP/proving-keys"')],
+  "26c the key upload takes an account-wide R2 token": [replace(D, "secrets.R2_PROVING_KEYS_ACCESS_KEY_ID_TEST", "secrets.CLOUDFLARE_API_TOKEN_TEST")],
   "30 on: [pull_request] in checks.yml": [replace(C, "on:\n  pull_request:\n", "on: [pull_request]\n")],
   "31 run: | before the upload": [replace(D, INSTALL_WRANGLER, `${INSTALL_WRANGLER}      - run: |\n          echo hi\n`)],
   "32 a job that calls another workflow": [replace(D, DEPLOY_JOB, `  other:\n    uses: ./.github/workflows/x.yml\n${DEPLOY_JOB}`)],

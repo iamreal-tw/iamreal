@@ -25,8 +25,8 @@
 // DIR (default worker/local/) keeps the proof log between runs; delete it to
 // start from an empty proof log. It is not web/local/, where the Go back end
 // kept its proof log, which this does not read or write. The requests to other
-// hosts are the pinned circuit toolchain downloads and the
-// mirror's download of MOICA's two CRLs.
+// hosts are the pinned circuit toolchain downloads, the mirror's download
+// of MOICA's two CRLs and the two pinned test proving keys when requested.
 import { spawnSync } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";

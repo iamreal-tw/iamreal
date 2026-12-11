@@ -30,6 +30,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { PROVING_KEY_STORAGE } from "iamreal-protocol/circuits.ts";
 import { DATA_ORIGINS } from "../src/headers.ts";
 import { moduliInSpec } from "./issuers-in-spec.ts";
 import type { ProofLogKind } from "./site-files.ts";
@@ -133,18 +134,19 @@ export function checkProofPage(page: ProofPage | null, kind: ProofLogKind, clear
   assert.ok(code.includes(COMPONENT), `the card proof page names the component, ${COMPONENT}`);
   for (const modulus of moduliInSpec()) assert.ok(code.includes(modulus), "the card proof page holds MOICA's issuer keys, the two of spec/vectors/issuers.json");
   for (const s of TEST_ONLY) assert.ok(!code.includes(s), `the card proof page contains ${JSON.stringify(s)}`);
-  // The only addresses of this computer or of the project: the component's, the proof log's data domain, and the
-  // site's app domain (a link the screen gives, not a request).
+  // The component, the data and proving key domains, and the site's app link.
   const dataOrigin = DATA_ORIGINS[kind];
+  const keyOrigin = PROVING_KEY_STORAGE[kind].origin;
   const appOrigin = appHost === null ? null : `https://${appHost}`;
   const addresses = new Set([...code.matchAll(/https?:\/\/[A-Za-z0-9.-]+(?::\d+)?/g)].map((m) => m[0]));
   for (const address of addresses) {
-    if (address === COMPONENT || address === dataOrigin || address === appOrigin) continue;
+    if (address === COMPONENT || address === dataOrigin || address === keyOrigin || address === appOrigin) continue;
     // Names in the libraries' comments (licences, specifications) are not requests; the page's policy lets it
-    // connect to its own origin and the data domain only.
+    // connect to its own origin and the two public file domains only.
     assert.ok(!/localhost|127\.0\.0\.1|iamreal/.test(address), `the card proof page names ${address}`);
   }
   assert.ok(addresses.has(dataOrigin), `the card proof page uses the data origin ${dataOrigin}`);
+  assert.ok(addresses.has(keyOrigin), `the card proof page uses the proving key origin ${keyOrigin}`);
   // The app domain's link whole, as the QR code and the phone's button hold it: no path (web/src/target-test-site.ts).
   if (appOrigin !== null) {
     const escaped = appOrigin.replaceAll(".", "\\.");

@@ -8,14 +8,14 @@ import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import { fileURLToPath } from "node:url";
 import { createGunzip } from "node:zlib";
-import { PROVING_KEYS, provingKeyPath } from "iamreal-protocol/circuits.ts";
-import { DATA_ORIGINS } from "../src/headers.ts";
+import { PROVING_KEYS, PROVING_KEY_STORAGE, provingKeyPath } from "iamreal-protocol/circuits.ts";
 import { SITE_HOSTS, type ProofLogKind } from "../src/settings.ts";
 
 export type ProvingKey = { readonly keyBytes: number; readonly keySha256: string };
 
 const KEYS = Object.values(PROVING_KEYS);
 const GZIP_TYPE = "application/gzip";
+const CACHE_CONTROL = "public, max-age=31536000, immutable";
 const MANIFEST = new URL("../../circuits/card-proof/artifacts.sha256", import.meta.url);
 
 function keyFile(key: ProvingKey): string {
@@ -62,6 +62,7 @@ type ObjectRequest = (path: string, output: string, upload?: string) => {
   status: string;
   contentType: string;
   contentEncoding: string;
+  cacheControl: string;
 };
 
 /** Publish once, including when two deployments try to create the same object. */
@@ -72,6 +73,7 @@ export async function publishProvingKey(key: ProvingKey, packed: string, downloa
     if (result.status === "404") return false;
     if (result.status !== "200") throw new Error(`R2 GET returned HTTP ${result.status}`);
     if (result.contentType !== GZIP_TYPE || result.contentEncoding !== "") throw new Error("Stored gzip has incorrect HTTP metadata");
+    if (result.cacheControl !== CACHE_CONTROL) throw new Error("Stored gzip has incorrect Cache-Control");
     await verifyGzip(createReadStream(downloaded), key);
     return true;
   };
@@ -95,15 +97,20 @@ export async function publishProvingKey(key: ProvingKey, packed: string, downloa
 type R2Credentials = { accountId: string; accessKeyId: string; secretAccessKey: string };
 
 export async function provingKeyBucket(env: ProofLogKind): Promise<string> {
-  const { unstable_readConfig } = await import("wrangler");
+  const { bucket } = PROVING_KEY_STORAGE[env];
+  // Read all Wrangler environments only to reject collisions with DATA.
+  const { experimental_readRawConfig } = await import("wrangler");
   const config = fileURLToPath(new URL("../wrangler.jsonc", import.meta.url));
-  const bindings = unstable_readConfig({ config, env }, { hideWarnings: true }).r2_buckets;
-  const bucket = bindings.find(({ binding }: { binding: string }) => binding === "DATA")?.bucket_name;
-  if (!bucket) throw new Error(`The ${env} environment has no DATA bucket`);
+  const { rawConfig } = experimental_readRawConfig({ config });
+  const configs: { r2_buckets?: { binding: string; bucket_name: string }[] }[] = [rawConfig, ...Object.values(rawConfig.env ?? {})];
+  if (configs.some(({ r2_buckets }) => r2_buckets?.some((r2) => r2.binding === "DATA" && r2.bucket_name === bucket))) {
+    throw new Error(`The ${env} proving key bucket must be separate from DATA`);
+  }
   return bucket;
 }
 
-export async function uploadProvingKeys(dir: string, bucket: string, credentials: R2Credentials): Promise<void> {
+export async function uploadProvingKeys(dir: string, env: ProofLogKind, credentials: R2Credentials): Promise<void> {
+  const bucket = await provingKeyBucket(env);
   const { accountId, accessKeyId, secretAccessKey } = credentials;
   if (!/^[a-f0-9]{32}$/.test(accountId)) throw new Error("Invalid Cloudflare account ID");
   if (!/^[a-z0-9][a-z0-9-]+$/.test(bucket)) throw new Error("Invalid R2 bucket name");
@@ -112,7 +119,10 @@ export async function uploadProvingKeys(dir: string, bucket: string, credentials
   }
   const request: ObjectRequest = (path, output, upload) => {
     const put = upload === undefined ? [] : [
-      "--upload-file", upload, "--header", "Content-Type: application/gzip", "--header", "If-None-Match: *",
+      "--upload-file", upload,
+      "--header", `Content-Type: ${GZIP_TYPE}`,
+      "--header", `Cache-Control: ${CACHE_CONTROL}`,
+      "--header", "If-None-Match: *",
       // R2 accepts unsigned S3 payloads over HTTPS. This also supports curl versions before 8.16.
       "--header", "x-amz-content-sha256: UNSIGNED-PAYLOAD",
     ];
@@ -120,12 +130,12 @@ export async function uploadProvingKeys(dir: string, bucket: string, credentials
     const response = spawnSync("curl", [
       "-q", "--silent", "--show-error", "--proto", "=https", "--max-time", "300",
       "--config", "-", "--aws-sigv4", "aws:amz:auto:s3",
-      "--output", output, "--write-out", "%{http_code}\n%{content_type}\n%header{content-encoding}",
+      "--output", output, "--write-out", "%{http_code}\n%{content_type}\n%header{content-encoding}\n%header{cache-control}",
       ...put, `https://${accountId}.r2.cloudflarestorage.com/${bucket}${path}`,
     ], { input: `user = "${accessKeyId}:${secretAccessKey}"\n`, encoding: "utf8", env: { PATH: process.env.PATH } });
     if (response.status !== 0) throw new Error(`curl failed (exit ${response.status}): ${response.stderr?.trim() ?? ""}`, { cause: response.error });
-    const [status = "", contentType = "", contentEncoding = ""] = response.stdout.split("\n");
-    return { status, contentType, contentEncoding };
+    const [status = "", contentType = "", contentEncoding = "", cacheControl = ""] = response.stdout.split("\n");
+    return { status, contentType, contentEncoding, cacheControl };
   };
 
   for (const key of KEYS) await verifyGzip(createReadStream(join(dir, keyFile(key))), key);
@@ -146,27 +156,35 @@ export async function uploadProvingKeys(dir: string, bucket: string, credentials
 export type KeyReader = (path: string, headers: Readonly<Record<string, string>>) => Promise<Response>;
 
 /** Check the file through the public path and with the same Origin as the browser. */
-export async function checkProvingKey(data: KeyReader, siteOrigin: string, key: ProvingKey): Promise<void> {
-  const res = await data(provingKeyPath(key), { Origin: siteOrigin });
+export async function checkProvingKey(read: KeyReader, siteOrigin: string, key: ProvingKey): Promise<void> {
+  const path = provingKeyPath(key);
+  const res = await read(path, { Origin: siteOrigin });
   try {
     if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
     const allowed = res.headers.get("Access-Control-Allow-Origin");
-    if (allowed !== "*" && allowed !== siteOrigin) throw new Error(`Access-Control-Allow-Origin is ${JSON.stringify(allowed)} for ${siteOrigin}`);
+    if (allowed !== siteOrigin) throw new Error(`Access-Control-Allow-Origin is ${JSON.stringify(allowed)} for ${siteOrigin}`);
     if (res.headers.get("Content-Type") !== GZIP_TYPE || res.headers.has("Content-Encoding")) throw new Error("Incorrect gzip HTTP metadata");
+    if (res.headers.get("Cache-Control") !== CACHE_CONTROL) throw new Error("Incorrect Cache-Control");
     if (res.body === null) throw new Error("Missing response body");
   } catch (error) {
     await res.body?.cancel();
     throw error;
   }
   await verifyGzip(Readable.fromWeb(res.body as NodeReadableStream<Uint8Array>), key);
+  const otherOrigins = [...Object.values(SITE_HOSTS).map((host) => `https://${host}`), "https://example.com"];
+  for (const origin of otherOrigins.filter((origin) => origin !== siteOrigin)) {
+    const foreign = await read(path, { Origin: origin });
+    await foreign.body?.cancel();
+    if (foreign.headers.has("Access-Control-Allow-Origin")) throw new Error(`Access-Control-Allow-Origin is set for ${origin}`);
+  }
 }
 
-export async function runProvingKeyChecks(siteOrigin: string, dataOrigin: string): Promise<number> {
+export async function runProvingKeyChecks(siteOrigin: string, keyOrigin: string): Promise<number> {
   let failures = 0;
   for (const key of KEYS) {
     const path = provingKeyPath(key);
     try {
-      await checkProvingKey((path, headers) => fetch(new URL(path, dataOrigin), {
+      await checkProvingKey((path, headers) => fetch(new URL(path, keyOrigin), {
         headers, redirect: "manual", signal: AbortSignal.timeout(300_000),
       }), siteOrigin, key);
       console.log(`ok    GET ${path}`);
@@ -184,13 +202,13 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (command === "pack" && arg && dir) {
     await packProvingKeys(arg, dir);
   } else if (command === "upload" && environment && dir) {
-    await uploadProvingKeys(dir, await provingKeyBucket(environment), {
+    await uploadProvingKeys(dir, environment, {
       accountId: process.env.CLOUDFLARE_ACCOUNT_ID ?? "",
       accessKeyId: process.env.R2_PROVING_KEYS_ACCESS_KEY_ID ?? "",
       secretAccessKey: process.env.R2_PROVING_KEYS_SECRET_ACCESS_KEY ?? "",
     });
   } else if (command === "check" && environment && dir === undefined) {
-    process.exitCode = (await runProvingKeyChecks(`https://${SITE_HOSTS[environment]}`, DATA_ORIGINS[environment])) === 0 ? 0 : 1;
+    process.exitCode = (await runProvingKeyChecks(`https://${SITE_HOSTS[environment]}`, PROVING_KEY_STORAGE[environment].origin)) === 0 ? 0 : 1;
   } else {
     throw new Error("usage: proving-keys.ts pack <rebuild> <outdir> | upload <test|production> <dir> | check <test|production>");
   }

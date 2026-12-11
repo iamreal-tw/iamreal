@@ -27,7 +27,7 @@ const good: ProofPage = {
     "spartan/card_proof_rs2048.wasm": 7_109_326,
     "spartan/card_proof_rs4096.wasm": 7_924_138,
   },
-  code: `const component="http://localhost:61161";const data="https://test-data.iamreal.tw";const keys=["${G2}","${G3}"];const scopes=["iamreal:public:0_______________","iamreal-test:public:0__________"];const site="test.iamreal.tw";const app="https://test-app.iamreal.tw/";const mark=JSON.parse('{"sentence":"測試的證明紀錄　不定期清空，上次清空：","clearedOn":"${CLEARED_ON}","scope":"iamreal-test:public:0__________"}');// see https://www.w3.org/TR/wasm/`,
+  code: `const component="http://localhost:61161";const data="https://test-data.iamreal.tw";const provingKeyOrigin="https://test-keys.iamreal.tw";const keys=["${G2}","${G3}"];const scopes=["iamreal:public:0_______________","iamreal-test:public:0__________"];const site="test.iamreal.tw";const app="https://test-app.iamreal.tw/";const mark=JSON.parse('{"sentence":"測試的證明紀錄　不定期清空，上次清空：","clearedOn":"${CLEARED_ON}","scope":"iamreal-test:public:0__________"}');// see https://www.w3.org/TR/wasm/`,
 };
 const withFiles = (change: (files: Record<string, number>) => void): ProofPage => {
   const files = { ...good.files };
@@ -71,6 +71,8 @@ test("a build of another target is turned away: the tests', the production log's
     ["the production log's data domain", withCode("https://test-data.iamreal.tw", "https://data.iamreal.tw"), /data\.iamreal\.tw/],
     ["both data domains", { ...good, code: `${good.code}"https://data.iamreal.tw"` }, /https:\/\/data\.iamreal\.tw/],
     ["no data domain: the build for a real card on this computer", withCode('"https://test-data.iamreal.tw"', '""'), /test-data\.iamreal\.tw/],
+    ["proving keys on the data domain", withCode("https://test-keys.iamreal.tw", "https://test-data.iamreal.tw"), /uses the proving key origin/],
+    ["the production proving key domain", withCode("https://test-keys.iamreal.tw", "https://keys.iamreal.tw"), /names https:\/\/keys\.iamreal\.tw/],
     ["another address of the project", { ...good, code: `${good.code}"https://iamreal.tw/api"` }, /https:\/\/iamreal\.tw/],
     ["no mark of a test log", withCode("測試的證明紀錄", ""), /mark of a test log/],
     ["the mark with another date than the Worker's setting", withCode(CLEARED_ON, "2026-11-18"), /2026-11-19/],

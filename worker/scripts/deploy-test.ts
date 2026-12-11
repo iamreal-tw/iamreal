@@ -18,7 +18,7 @@
 //      the shell's environment as it is; that code reads the file and
 //      sends nothing.
 // 3. Rebuild the proving and verifying keys and build the Container image
-//    before reading credentials. Publish the proving keys to DATA, then
+//    before reading credentials. Publish the proving keys to their own bucket, then
 //    push the prebuilt image and upload the Worker (`uploadArgs`). The
 //    Worker token and account ID are given to the wrangler command as
 //    CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID in its environment.
@@ -35,8 +35,8 @@ import { join } from "node:path";
 import { WORKER_DIR, WRANGLER, buildDeploy, buildSite, deployTokenOf, envFileValue, pushedContainerReference, uploadArgs, wranglerEnv } from "./deploy.ts";
 import { buildContainerImage } from "./build-container.ts";
 import { PROOF_DIR } from "./proof-page.ts";
-import { packProvingKeys, provingKeyBucket, runProvingKeyChecks, uploadProvingKeys } from "./proving-keys.ts";
-import { DATA_ORIGINS } from "../src/headers.ts";
+import { packProvingKeys, runProvingKeyChecks, uploadProvingKeys } from "./proving-keys.ts";
+import { PROVING_KEY_STORAGE } from "iamreal-protocol/circuits.ts";
 import { SITE_HOSTS } from "../src/settings.ts";
 
 const ENV_FILE = join(WORKER_DIR, "..", ".env.local");
@@ -70,11 +70,10 @@ try {
     await packProvingKeys(keys, packed);
     const image = `iamreal-proof-verifier:local-${randomUUID()}`;
     await buildContainerImage(join(keys, "vk"), image);
-    const bucket = await provingKeyBucket("test");
     const envFile = readFileSync(ENV_FILE, "utf8");
     const token = deployTokenOf(envFile);
     if (!/^[a-f0-9]{32}$/.test(token.accountId)) throw new Error("Invalid Cloudflare account ID");
-    await uploadProvingKeys(packed, bucket, {
+    await uploadProvingKeys(packed, "test", {
       accountId: token.accountId,
       accessKeyId: envFileValue(envFile, "R2_PROVING_KEYS_ACCESS_KEY_ID", ".env.local"),
       secretAccessKey: envFileValue(envFile, "R2_PROVING_KEYS_SECRET_ACCESS_KEY", ".env.local"),
@@ -96,7 +95,7 @@ try {
     r = spawnSync(WRANGLER, uploadArgs(entry, config), { cwd: WORKER_DIR, stdio: "inherit", env });
   }
   status = r.status ?? 1;
-  if (!draft && status === 0 && await runProvingKeyChecks(`https://${SITE_HOSTS.test}`, DATA_ORIGINS.test)) status = 1;
+  if (!draft && status === 0 && await runProvingKeyChecks(`https://${SITE_HOSTS.test}`, PROVING_KEY_STORAGE.test.origin)) status = 1;
 } finally {
   rmSync(config, { force: true });
   rmSync(dir, { recursive: true, force: true });

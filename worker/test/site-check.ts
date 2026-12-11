@@ -1,6 +1,6 @@
 // The check of a deployed test site that needs no card and no browser
 // (README.md, "部署之後不插卡的檢查"). It only sends GET requests, to the
-// site and to its data domain, and prints a line for each thing checked:
+// site, data domain and proving key domain, and prints a line for each thing checked:
 //
 //   node --experimental-strip-types test/site-check.ts
 //   node --experimental-strip-types test/site-check.ts https://test.iamreal.tw https://test-data.iamreal.tw
@@ -38,8 +38,8 @@
 // Two lines are about Cloudflare's running of the proof log, not about the
 // build, and are left out there: CORS (the page reads the files from its own
 // origin), and the daily publication (a local proof log publishes only at a
-// midnight the command was running over). The local page uses the deployed
-// test data domain for proving keys, so the local check leaves them out.
+// midnight the command was running over). The local check also leaves out
+// the separate check of the public proving key domain.
 //
 // What it cannot see, sending only GET: whether a card proof would be taken.
 // A paused proof log and one whose object knows no CRL yet answer every GET as
@@ -57,7 +57,7 @@ import { OG_IMAGE_PATH } from "../src/pages/og-image-path.ts";
 import { testProofLogLine } from "./copy.ts";
 import { newestCrls, readIndex } from "../src/crl-index.ts";
 import { EVERY_RESPONSE, PROOF_LOG_PAGE_CACHE, PROOF_LOG_PAGE_REVALIDATE, SCRIPT_PAGE_HEADERS, VISITOR_FILE_CACHE, TEST_SITE_HEADERS, VISITOR_HEADERS } from "../src/headers.ts";
-import { PROVING_KEYS, provingKeyPath } from "iamreal-protocol/circuits.ts";
+import { PROVING_KEYS, PROVING_KEY_STORAGE, provingKeyPath } from "iamreal-protocol/circuits.ts";
 import { checkProvingKey, type ProvingKey } from "../scripts/proving-keys.ts";
 
 /** Sends a GET for a path of the site or of the data domain, with these request headers if any; redirects are not followed. */
@@ -91,7 +91,7 @@ function headersProblem(res: Response, want: Readonly<Record<string, string>>): 
  * site is the local Worker of `pnpm local`, whose data domain is its own
  * origin; the two lines about Cloudflare's running of the proof log are left out.
  */
-export async function checkSite(parts: { site: Reader; data: Reader; today: string; clearedOn: string; siteOrigin?: string; local?: boolean; provingKeys?: readonly ProvingKey[] }): Promise<CheckLine[]> {
+export async function checkSite(parts: { site: Reader; data: Reader; keys: Reader; today: string; clearedOn: string; siteOrigin?: string; local?: boolean; provingKeys?: readonly ProvingKey[] }): Promise<CheckLine[]> {
   const siteOrigin = parts.siteOrigin ?? "https://test.iamreal.tw";
   // Every request for the site is sent as a browser sends it: what stands between the Worker and the visitor may
   // answer a request that accepts HTML otherwise than one that does not say (README.md, "Cloudflare 上看過的").
@@ -253,8 +253,8 @@ export async function checkSite(parts: { site: Reader; data: Reader; today: stri
   });
   if (parts.local !== true) {
     for (const key of parts.provingKeys ?? Object.values(PROVING_KEYS)) {
-      await check(`the data domain: GET ${provingKeyPath(key)}`, async () => {
-        await checkProvingKey(parts.data, siteOrigin, key);
+      await check(`the proving key domain: GET ${provingKeyPath(key)}`, async () => {
+        await checkProvingKey(parts.keys, siteOrigin, key);
         return null;
       });
     }
@@ -292,7 +292,7 @@ export async function runSiteCheck(site: string, data: string): Promise<number> 
   const local = new URL(site).origin === new URL(data).origin;
   console.log(`${site} and ${data}, ${today} in Taiwan; wrangler.jsonc says the test log was last cleared on ${clearedOn}`);
   if (local) console.log("the data domain is the site's own origin (pnpm local): skipping CORS, daily publication and the deployed proving keys");
-  const lines = await checkSite({ site: reader(site), data: reader(data), today, clearedOn, siteOrigin: new URL(site).origin, local });
+  const lines = await checkSite({ site: reader(site), data: reader(data), keys: reader(PROVING_KEY_STORAGE.test.origin), today, clearedOn, siteOrigin: new URL(site).origin, local });
   for (const line of lines) console.log(`${line.ok ? "ok    " : "FAIL  "} ${line.what}`);
   const failures = lines.filter((l) => !l.ok).length;
   console.log(failures ? `${failures} check(s) failed` : "all checks passed");
