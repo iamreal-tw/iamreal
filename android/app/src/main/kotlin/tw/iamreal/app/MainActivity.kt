@@ -39,6 +39,7 @@ import tw.iamreal.app.feedback.Feedback
 import tw.iamreal.app.feedback.Screenshots
 import tw.iamreal.app.flow.CardProof
 import tw.iamreal.app.flow.Counts
+import tw.iamreal.app.flow.InterruptedProof
 import tw.iamreal.app.flow.Platforms
 import tw.iamreal.app.home.StoredProof
 import tw.iamreal.app.ui.AccountsMode
@@ -356,6 +357,7 @@ class MainActivity : ComponentActivity() {
             deviceIdStore = StoredDeviceId(context),
             appVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "",
             keptStorage = StoredProof(context),
+            interruptedProof = InterruptedProof(context.noBackupFilesDir),
         ).also {
             DeviceCore.cleanProofCache(context.cacheDir)
             model = it
@@ -400,8 +402,7 @@ class MainActivity : ComponentActivity() {
  * Per issuer key, the highest CRL number the phone has used
  * (spec/device-checks.md), in the app's own preferences. A CRL number is
  * public; no certificate, signature, PIN, scoped ID or account is ever
- * stored. The one other thing a card proof stores is the card proof device
- * ID ([StoredDeviceId]).
+ * stored.
  */
 private class StoredCrlNumbers(context: Context) : CardProof.CrlNumbers {
     private val preferences = context.getSharedPreferences("highest_crl_number", Context.MODE_PRIVATE)

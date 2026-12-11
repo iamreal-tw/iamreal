@@ -42,6 +42,7 @@ import tw.iamreal.app.faces.Permit
 import tw.iamreal.app.flow.Blocked
 import tw.iamreal.app.flow.CardProof
 import tw.iamreal.app.flow.Counts
+import tw.iamreal.app.flow.InterruptedProof
 import tw.iamreal.app.flow.MinApp
 import tw.iamreal.app.flow.Platforms
 import tw.iamreal.app.flow.Stop
@@ -325,6 +326,7 @@ internal class Model(
     appVersion: String,
     /** Where the phone keeps the island proof the home screen shows (home/StoredProof.kt). */
     keptStorage: KeptStorage,
+    private val interruptedProof: InterruptedProof,
 ) {
     val messages = Messages(copy)
     private val backend = Backend(wiring.site, wiring.data)
@@ -390,6 +392,13 @@ internal class Model(
 
     var step by mutableStateOf(Step.HOME)
         private set
+
+    var showInterruptedProof by mutableStateOf(interruptedProof.consume())
+        private set
+
+    fun dismissInterruptedProof() {
+        showInterruptedProof = false
+    }
 
     /**
      * The maintainer stopped taking card proofs, as the server's config last said (docs/api/card-proof.md, `paused`): the home screen
@@ -746,6 +755,10 @@ internal class Model(
             override fun openSession() = wiring.openSession()
             override fun proofFiles(issuer: String) = this@Model.proofFiles(issuer)
             override fun proofBudget() = this@Model.proofBudget()
+            override fun recordsRequest(session: Long, files: ProofFiles, accounts: ByteArray, challenge: ByteArray, scope: ByteArray, code: ByteArray): ByteArray {
+                wiring.beforeProof()
+                return super.recordsRequest(session, files, accounts, challenge, scope, code)
+            }
             override fun now() = System.currentTimeMillis()
             override fun elapsed() = SystemClock.elapsedRealtime()
             override fun scheduleHeld(ms: Long, look: (() -> Unit)?) {
@@ -760,6 +773,7 @@ internal class Model(
             }
             override val appBuild = wiring.appBuild
             override val crlNumbers = this@Model.crlNumbers
+            override val interruptedProof = this@Model.interruptedProof
             override val counts = this@Model.counts
 
             // The one the home screen opened, unless a card was read for it: one that begins at the PIN again is another.
@@ -846,6 +860,7 @@ internal class Model(
     fun start(purpose: Purpose) {
         val left = kept?.switchesLeft
         if (kept?.redacted == true && isUpdate(purpose) && left != null) {
+            dismissInterruptedProof()
             showRedacted(kept?.shortId, left)
             return
         }
@@ -858,6 +873,7 @@ internal class Model(
         }
         // Nothing of a card proof from a screen that stands in the place of the home screen.
         if (gate != null) return
+        dismissInterruptedProof()
         // Pressed again from the settings before the server answered: the same start, for what was pressed last.
         if (starting) {
             this.purpose = purpose
@@ -946,6 +962,7 @@ internal class Model(
     /** 我換了新的自然人憑證 of the settings: what it means, before its card proof starts. */
     fun showNewCard() {
         if (step != Step.HOME || gate != null || starting || kept == null) return
+        dismissInterruptedProof()
         step = Step.NEW_CARD
     }
 

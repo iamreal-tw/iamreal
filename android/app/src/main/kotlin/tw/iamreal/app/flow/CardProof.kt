@@ -131,6 +131,8 @@ class CardProof(
         /** The phone's clock, in milliseconds since 1970. */
         fun now(): Long
 
+        val interruptedProof: InterruptedProof? get() = null
+
         /** The app's own build, the `versionCode` (spec/min-app.md). */
         val appBuild: Int
 
@@ -471,7 +473,10 @@ class CardProof(
 
     /** Ends the card proof with [stop]: everything is dropped. But nothing is over for a card that was only read: the same one, or another, is read again. */
     private fun fail(stop: Stop): Nothing {
-        if (!reading) drop()
+        if (!reading) {
+            drop()
+            deps.interruptedProof?.finish(proofMarker)
+        }
         throw stop
     }
 
@@ -1294,6 +1299,7 @@ class CardProof(
             fail(Stop("artifact"))
         }
         live()
+        deps.interruptedProof?.start(proofMarker) { !ended }
         val record = try {
             deps.recordsRequest(
                 session, files,
@@ -1311,6 +1317,7 @@ class CardProof(
         val status = status!!
         dropSecrets()
         live()
+        deps.interruptedProof?.finish(proofMarker)
         attempt.took("proved", deps.elapsed() - provedFrom)
         attempt.step("proved")
         events.done(Item.PROVED)
@@ -1352,6 +1359,8 @@ class CardProof(
 
     // The end --------------------------------------------------------------------------
 
+    private val proofMarker = Any()
+
     /** Drops everything, as [cancel], unless the record was handed over: then false, and the card proof goes on. */
     fun giveUp(): Boolean {
         synchronized(this) {
@@ -1367,6 +1376,7 @@ class CardProof(
         ended = true
         tapCancel?.cancel()
         drop()
+        deps.interruptedProof?.finish(proofMarker)
     }
 
     /** Gives up the tap that is waiting for a card (the panel's 取消): the step ends as one whose tap did not happen. */

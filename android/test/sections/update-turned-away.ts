@@ -4,8 +4,9 @@ import { app, weeksAfter } from "../tools/copy.ts";
 import { island } from "../tools/island.ts";
 import { storedDay } from "../tools/kept.ts";
 import { cardProof } from "../tools/proof.ts";
-import { check } from "../tools/run.ts";
-import { homeSaysDone } from "../tools/steps.ts";
+import { APP, check, emulator } from "../tools/run.ts";
+import { textsOf, visible } from "../tools/screen.ts";
+import { atHome, homeSaysDone } from "../tools/steps.ts";
 
 /** A card proof again, the same day: 更新島民證明 of the home screen, one screen, and the home screen again. */
 export async function updateTurnedAway(): Promise<void> {
@@ -22,4 +23,7 @@ export async function updateTurnedAway(): Promise<void> {
   });
   await homeSaysDone(app("home.finished_updated"), "更新島民證明");
   check(storedDay() === weeksAfter(today, 12), `the card proof set the reminder again, 12 weeks on: ${storedDay()}`);
+  emulator.shell(`am force-stop ${APP}; am start -n ${APP}/tw.iamreal.app.MainActivity`);
+  await atHome("the next launch after a successful update");
+  check(!textsOf(visible()).includes(app("interrupted_proof.title")), "a successful calculation leaves no notice at launch");
 }

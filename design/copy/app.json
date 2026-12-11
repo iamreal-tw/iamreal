@@ -11,6 +11,11 @@
     "name": "島民證明",
     "site": "iamreal.tw"
   },
+  "interrupted_proof": {
+    "title": "上次沒有算完證明",
+    "body": "這支手機的記憶體可能不夠。要再試，可以先關閉其他 app，再從頭開始。你也可以改用電腦和讀卡機。",
+    "close": "關閉"
+  },
   "home": {
     "title_1": "在 Threads 上",
     "title_2": "證明你是台灣人",

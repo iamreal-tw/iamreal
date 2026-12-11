@@ -188,24 +188,22 @@ final class BuildTests: XCTestCase {
         XCTAssertEqual(appKeys, all.subtracting(["name.production", "name.test", "name.dev", "notification.channel", "settings.forget_failed", "nfc.usage"]))
     }
 
-    /// The PIN and a card proof under way are in memory only: the sources
-    /// use nothing that writes a file, nothing the system saves and
-    /// restores a scene with, and no content type on a field, by which the
-    /// system would offer to save what is typed. What is kept: the highest
-    /// CRL number of each issuer, in App/CRLNumbers.swift, and the four
-    /// settings of the reminder or the mark that it was asked about, in App/Reminder.swift (ADR-0016), and the
-    /// card proof device ID, in App/Counts.swift (ADR-0039), and the last
-    /// island proof's card page, in App/KeptProof.swift, a file left out of
-    /// backups (ADR-0016; Tests/HomeTests.swift checks what it holds).
+    /// The PIN and the private inputs to a card proof stay in memory. The
+    /// sources cannot save scene state or suggest saving what is typed.
+    /// ADR-0016 allows the reminder, the last island proof's public content,
+    /// its face permit, and the proof calculation marker. HomeTests checks
+    /// what the kept proof holds, and InterruptedProofTests checks that the
+    /// marker holds exactly the fixed calculation state. CRLNumbers and
+    /// Counts keep the highest CRL numbers and the card proof device ID.
     func testNothingOfACardProofIsWrittenToDisk() throws {
         let forbidden = try NSRegularExpression(pattern: #"SceneStorage|AppStorage|NSUserActivity|restorationIdentifier|encodeRestorableState|UserDefaults|FileManager|NSKeyedArchiver|\.write\(|Keychain|SecItem|NSUbiquitous|CoreData|UIPasteboard|textContentType"#)
         var allowed = 0
         for (name, source) in try appSources() {
             for match in forbidden.matches(in: source, range: NSRange(source.startIndex..., in: source)) {
                 let word = String(source[try XCTUnwrap(Range(match.range, in: source))])
-                // The CRL numbers, the reminder, the device ID; the link the cardholder asks to copy; the kept island proof's file.
+                // Preferences, a link copied at the cardholder's request, and the two file stores.
                 if (["CRLNumbers.swift", "Reminder.swift", "Counts.swift"].contains(name) && word == "UserDefaults") || (name == "IamrealApp.swift" && word == "UIPasteboard")
-                    || (name == "KeptProof.swift" && ["FileManager", ".write("].contains(word)) {
+                    || (["KeptProof.swift", "InterruptedProof.swift"].contains(name) && ["FileManager", ".write("].contains(word)) {
                     allowed += 1
                     continue
                 }

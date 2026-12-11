@@ -1,7 +1,7 @@
 // The section interruptions of the card proof flow (../parts.ts; ../card-proof.ts runs it).
 import { sleep } from "../emulator.ts";
 import { PIN, WRONG_PIN, backend, card, key, leaving, nfc, otherCard } from "../tools/backend.ts";
-import { say } from "../tools/copy.ts";
+import { app, say } from "../tools/copy.ts";
 import { awayAndBack, clockFromHere, shadeDownAndUp } from "../tools/phone.ts";
 import { APP, NAME, NAME_MASKED, check, emulator } from "../tools/run.ts";
 import { field, find, hideKeyboard, press, shot, shows, textsOf, visible, waitText, wholeScreen } from "../tools/screen.ts";
@@ -193,6 +193,36 @@ export async function interruptions(): Promise<void> {
   emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
   await atHome("the home screen, after the app was ended", 20_000);
   check(!textsOf(visible()).includes(say("app_before.confirm_idle")), "the app ended and opened again: the home screen, without a sentence of the 5 minutes");
+  const title = app("interrupted_proof.title");
+  const body = app("interrupted_proof.body");
+  const close = app("interrupted_proof.close");
+  check(!textsOf(visible()).includes(title), "a process killed before calculating leaves no notice");
+
+  // Leave the same marker the native calculation writes, without depending on the time the proof takes.
+  const restartWithMarker = async () => {
+    emulator.shell(`am force-stop ${APP}`);
+    emulator.shell(`run-as ${APP} sh -c 'mkdir -p no_backup && printf "proving\\n" > no_backup/proof-in-progress'`);
+    emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
+    await waitText(title, "the interrupted proof notice", 20_000);
+  };
+  await restartWithMarker();
+  const nodes = visible();
+  shows(textsOf(nodes), "the interrupted proof notice", [title, body, close]);
+  check((nodes.find((node) => node.text === close)?.bottom ?? Infinity) <= homeTop(nodes), "the notice is above the introduction or card");
+  shot("app-home-proof-interrupted-phone");
+  press(close);
+  await atHome("the home screen once the notice is closed");
+  check(!textsOf(visible()).includes(title), "closing the notice removes it");
+
+  await restartWithMarker();
+  startFromHome();
+  await waitText(CARD_STEP, "a new proof after an interruption", 20_000);
+  press(say("common.cancel"));
+  await atHome("the home screen after cancelling the new start");
+  check(!textsOf(visible()).includes(title), "starting a new proof removes the notice");
+  emulator.shell(`am force-stop ${APP}; am start -n ${APP}/tw.iamreal.app.MainActivity`);
+  await atHome("the next launch after consuming the marker", 20_000);
+  check(!textsOf(visible()).includes(title), "another launch does not repeat the notice");
   check(waitingTaps.length === 0, "the app ended and opened again: it waits for no card");
   check(recordsSent() === sent, "none of the interruptions sent a record");
   server.taps = 0;

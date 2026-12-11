@@ -99,6 +99,8 @@ final class CardProofFlow {
         /// Asks the system for time to finish the download and returns the operation that releases it.
         var beginCRLDownload: @MainActor () -> (@MainActor () -> Void) = { {} }
 
+        var interruptedProof: InterruptedProof? = nil
+
         var recordsRequest: (DeviceCore.Session, DeviceCore.ProofFiles, Data, Data, Data, Data) throws -> Data = { session, files, accounts, challenge, scope, declaration in
             try session.recordsRequest(files, accounts: accounts, challenge: challenge, scopeSignature: scope, declarationCodeSignature: declaration)
         }
@@ -1292,6 +1294,8 @@ final class CardProofFlow {
     /// the record's fields, made by the core. The certificate and the
     /// signatures are overwritten when it returns.
     func prove() async throws {
+        // Let proveSteps drop its secrets and leave scope before touching the marker.
+        defer { deps.interruptedProof?.finish(proofMarker) }
         try await counted { try await self.proveSteps() }
     }
 
@@ -1316,6 +1320,7 @@ final class CardProofFlow {
             let body: Data
             do {
                 let request = deps.recordsRequest
+                deps.interruptedProof?.start(proofMarker)
                 body = try await Self.background {
                     try request(session, files, accounts, Data(challenge.utf8), scopeSignature.bytes, codeSignature.bytes)
                 }
@@ -1379,7 +1384,10 @@ final class CardProofFlow {
     func cancel() {
         cancelled = true
         end()
+        deps.interruptedProof?.finish(proofMarker)
     }
+
+    private let proofMarker = UUID()
 
     /// The submission `body`, the core's, carrying the card proof device ID
     /// (docs/api/card-proof.md, `device_id`): a member the server writes in
