@@ -554,6 +554,11 @@ func TestVectorsScopedID(t *testing.T) {
 			Label string
 			Field string `json:"field_element"`
 		} `json:"invalid_encoding"`
+		ShortIDInURLs []struct {
+			Typed   string
+			ReadsAs *string `json:"reads_as"`
+			Reason  string
+		} `json:"short_id_in_urls"`
 	}
 	loadVectors(t, "scoped-id.json", &v)
 	check := func(t *testing.T, id verifier.Field, text, short string) {
@@ -600,5 +605,19 @@ func TestVectorsScopedID(t *testing.T) {
 		if _, err := verifier.ScopedIDText(field(t, c.Field)); err == nil {
 			t.Errorf("encoded %s", c.Label)
 		}
+	}
+	if len(v.ShortIDInURLs) == 0 {
+		t.Fatal("missing short ID URL vectors")
+	}
+	for _, c := range v.ShortIDInURLs {
+		t.Run("url/"+c.Typed, func(t *testing.T) {
+			got, ok := verifier.ReadShortIDInURL(c.Typed)
+			switch {
+			case c.ReadsAs == nil && ok:
+				t.Errorf("reads as %q, want no short ID (%s)", got, c.Reason)
+			case c.ReadsAs != nil && (!ok || got != *c.ReadsAs):
+				t.Errorf("reads as %q (%t), want %q", got, ok, *c.ReadsAs)
+			}
+		})
 	}
 }

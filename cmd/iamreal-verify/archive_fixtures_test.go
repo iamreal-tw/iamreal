@@ -5,8 +5,11 @@ import (
 	"crypto/x509"
 	"os"
 	"path/filepath"
+	"testing"
 
 	"github.com/iamreal-tw/iamreal/crl"
+	"github.com/iamreal-tw/iamreal/prooflog"
+	"github.com/iamreal-tw/iamreal/verifier"
 )
 
 const (
@@ -34,3 +37,16 @@ func spartanFixtureIssuerKeys() ([]crl.NamedKey, error) {
 }
 
 var allValid = []string{"1 valid threads first", "2 valid test-example first, threads first", "3 valid test-example withdraw, threads refresh"}
+
+func readSpartanProofLog(t *testing.T) []*verifier.Record {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(spartanFixtures, "proof-log.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	records, _, broken := prooflog.ReadFile(raw, verifier.Test)
+	if broken != nil || len(records) != 3 {
+		t.Fatalf("expected three fixture records, got %d: %v", len(records), broken)
+	}
+	return records
+}

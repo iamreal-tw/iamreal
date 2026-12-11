@@ -1728,10 +1728,9 @@ const hasGo = ((): boolean => {
   const r = spawnSync("go", ["version"], { encoding: "utf8" });
   return r.error === undefined && r.status === 0;
 })();
-// Without Go the test of the Go packages is skipped, on a computer. Where the
-// whole check is expected (CI, which GitHub Actions sets, or IAMREAL_SPARTAN_VERIFY, set
-// where the tests that run bb and Go are meant to run) a missing Go fails it
-// instead of skipping it.
+// The path checks that list Go packages can be skipped on a machine without Go.
+// CI or a configured IAMREAL_SPARTAN_VERIFY requires Go and makes these checks
+// fail if it is missing.
 const goRequired = Boolean(process.env.CI) || Boolean(process.env.IAMREAL_SPARTAN_VERIFY);
 
 test(
