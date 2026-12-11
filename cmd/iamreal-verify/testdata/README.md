@@ -1,15 +1,15 @@
 # 端到端測試的資料
 
-§spartan/§ 供 §archive_test.go§、§directory_spartan_test.go§、§e2e_test.go§ 使用。三筆紀錄各有一份 Spartan2 證明，憑證與清冊都是合成的。兩把發證金鑰由測試注入。CLI 版用 §iamrealtest§ 的 §-test-issuers§。
+`spartan/` 供 `archive_test.go`、`directory_spartan_test.go`、`e2e_test.go` 使用。三筆紀錄各有一份 Spartan2 證明，憑證與清冊都是合成的。兩把發證金鑰由測試注入。CLI 版用 `iamrealtest` 的 `-test-issuers`。
 
 | 路徑 | 內容 |
 |---|---|
-| §spartan/archive/§ | 三份 DER 清冊與用 Poseidon7 重建的 §index.jsonl§ |
-| §spartan/issuer-G2.der§、§spartan/issuer-G3.der§ | 合成發證金鑰的公鑰，同一把金鑰簽憑證與清冊 |
-| §spartan/proof-log.jsonl§ | 未遮蔽的三筆紀錄，使用測試場合 §iamreal-test:public:0__________§ |
-| §spartan/redacted/§ | 遮蔽 Threads 帳號後的三筆紀錄、雜湊清單、遮蔽紀錄、指紋與卡片狀態 |
-| §archive/§、§proof-log.jsonl§、§redacted/§、根目錄的 §issuer-*.der§ 與 §circuits-commit§ | 凍結的 Noir 夾具，供仍帶 §iamrealnoir§ 的測試使用 |
-| §card-proofs/§ | 給 Worker 的十三案，見[產生方式](card-proofs/README.md#怎麼產生的) |
+| `spartan/archive/` | 三份 DER 清冊與用 Poseidon7 重建的 `index.jsonl` |
+| `spartan/issuer-G2.der`、`spartan/issuer-G3.der` | 合成發證金鑰的公鑰，同一把金鑰簽憑證與清冊 |
+| `spartan/proof-log.jsonl` | 未遮蔽的三筆紀錄，使用測試場合 `iamreal-test:public:0__________` |
+| `spartan/redacted/` | 遮蔽 Threads 帳號後的三筆紀錄、雜湊清單、遮蔽紀錄、指紋與卡片狀態 |
+| `archive/`、`proof-log.jsonl`、`redacted/`、根目錄的 `issuer-*.der` 與 `circuits-commit` | 凍結的 Noir 夾具，供仍帶 `iamrealnoir` 的測試使用 |
+| `card-proofs/` | 給 Worker 的十三案，見[產生方式](card-proofs/README.md#怎麼產生的) |
 
 ## 存檔
 
@@ -33,13 +33,62 @@ B 和 C 廢止的序號相同，所以樹根相同（兩份清冊之間沒有新
 
 ## 怎麼產生的
 
-在程式庫根目錄，用同一提交的電路和瀏覽器證明器。需要依 `circuits/card-proof/README.md` 準備釘住的工具，以及依 `web/scripts/build-wasm.sh` 準備 WASI 目標。`card-proof-build` 必須是新的目錄，已有經過核對的建置時可直接帶入。
+### 有網路時準備
+
+兩段指令都從程式庫根目錄執行。保留同一提交的程式碼、已安裝的 workspace 套件、Go 模組快取，以及下表的產物。重做使用 Node.js 22.23.4、pnpm 10.16.1、Go 1.26.1 與 Rust 1.99.1 的 `wasm32-wasip1` 目標。前置建置還需要 Git、Python 3.11 以上及 C/C++ 工具鏈。建置腳本會下載釘住的 circom、zkID 原始碼及相關套件。 [電路工具鏈與重建步驟](../../../circuits/card-proof/README.md)
+
+| 材料 | 版本與查核方式 |
+|---|---|
+| Node.js 套件與 Go 模組 | `pnpm-lock.yaml`（含凍結對照 helper 載入時用的 Noir JS 1.0.0），`go.mod` 與 `go.sum` |
+| G2、G3 證明金鑰及見證 WASM | `circuits/card-proof/artifacts.sha256`，各代的 `proving.key` 及 `card_proof_rsNNNN.wasm` 都要相符 |
+| `witness_calculator.js` | 兩代相同，SHA-256 是 `cc2d37b2cff2a589dd86f8636f1a1dc9fe4a854550b021aa0cea2e235d14e942`，由 `web/scripts/build-wasm.sh` 檢查 |
+| 瀏覽器證明器 `browser_proof.wasm` | 同一提交以 `web/scripts/build-wasm.sh` 產生，保留準備時的 `browser_proof.sha256` 供離線核對 |
+
+`$HOME/iamreal-fixture-materials/card-proof` 需要是新目錄。已備有對應提交的產物時，可直接使用該目錄。
 
 ```sh
+set -eu
+materials="$HOME/iamreal-fixture-materials"
+mkdir -p "$materials"
 pnpm install --frozen-lockfile
-circuits/card-proof/rebuild.sh "$PWD/card-proof-build" --artifacts-only
-web/scripts/build-wasm.sh "$PWD/card-proof-build"
-go run ./cmd/iamreal-verify/testdata/generate.go -build "$PWD/card-proof-build"
+go mod download
+circuits/card-proof/rebuild.sh "$materials/card-proof" --artifacts-only
+web/scripts/build-wasm.sh "$materials/card-proof"
+cp web/spartan/browser_proof.wasm "$materials/browser_proof.wasm"
+(cd "$materials" && shasum -a 256 browser_proof.wasm > browser_proof.sha256)
 ```
 
-`generate.go` 以固定種子產生公開的合成金鑰及題目。`make-proofs.mjs` 使用釘住雜湊的見證與證明金鑰，將每筆紀錄各自的固定亂數交給測試用 WASI。Go 會核對參考樹的樹根與宣告碼。重跑相同工具和原始碼會得到逐位元組相同的檔案。可加 `-out` 指定另一個輸出目錄再比對。
+### 離線重跑及比對
+
+沿用準備好的 checkout、`node_modules` 和 Go 模組快取。以下先核對產物。產生器也會在每代出證前核對見證 WASM 和證明金鑰。兩份產生器各用固定種子產生合成金鑰及題目，並在測試用 WASI 提供每筆紀錄自己的固定亂數。Go 再比對參考樹的樹根與宣告碼。
+
+```sh
+set -eu
+materials="$HOME/iamreal-fixture-materials"
+build="$materials/card-proof"
+reactor="$materials/browser_proof.wasm"
+manifest="$PWD/circuits/card-proof/artifacts.sha256"
+export GOTOOLCHAIN=local GOPROXY=off GOSUMDB=off
+go mod verify
+(cd "$materials" && shasum -a 256 -c browser_proof.sha256)
+for bits in 2048 4096; do
+  circuit="card_proof_rs$bits"
+  (cd "$build/$bits" &&
+    awk -v file="$circuit.proving.key" '$2 == file { print $1 "  proving.key" }' "$manifest" |
+    shasum -a 256 -c -)
+  (cd "$build/$bits/${circuit}_js" &&
+    awk -v file="$circuit.wasm" '$2 == file' "$manifest" | shasum -a 256 -c - &&
+    printf '%s  %s\n' cc2d37b2cff2a589dd86f8636f1a1dc9fe4a854550b021aa0cea2e235d14e942 witness_calculator.js |
+    shasum -a 256 -c -)
+done
+
+out=$(mktemp -d)
+go run ./cmd/iamreal-verify/testdata/generate.go \
+  -build "$build" -reactor "$reactor" -out "$out/go"
+go run ./cmd/iamreal-verify/testdata/card-proofs/generate.go \
+  -build "$build" -reactor "$reactor" -out "$out/worker"
+diff -r cmd/iamreal-verify/testdata/spartan "$out/go"
+diff -r -x README.md -x generate.go cmd/iamreal-verify/testdata/card-proofs "$out/worker"
+```
+
+兩個 `diff` 都應空白並以狀態 0 結束。

@@ -176,7 +176,11 @@ func main() {
 			fatal(err)
 		}
 		in.Issuers[name] = inIssuer{k.N.BitLen(), string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: p8}))}
-		in.Cards[name] = map[string]string{"serial": hex.EncodeToString(cards[name]), "key_pem": cardPEM(name)}
+		cardPEM, err := fixturegen.CardPEM("verify-log/card/" + name)
+		if err != nil {
+			fatal(err)
+		}
+		in.Cards[name] = map[string]string{"serial": hex.EncodeToString(cards[name]), "key_pem": cardPEM}
 	}
 	for _, rec := range records {
 		var revoked []string
@@ -335,18 +339,6 @@ func inAccounts(list []verifier.Account) []inAccount {
 		out = append(out, inAccount{a.Platform, a.Username, a.Salt})
 	}
 	return out
-}
-
-func cardPEM(issuer string) string {
-	key, err := fixturegen.RSAKey("verify-log/card/"+issuer, 2048)
-	if err != nil {
-		fatal(err)
-	}
-	p8, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil {
-		fatal(err)
-	}
-	return string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: p8}))
 }
 
 func fatal(v ...any) {

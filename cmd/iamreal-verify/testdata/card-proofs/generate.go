@@ -211,7 +211,11 @@ func main() {
 			fatal(err)
 		}
 		in.Issuers[name] = inIssuer{k.N.BitLen(), string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: p8}))}
-		in.Cards[name] = map[string]string{"serial": hex.EncodeToString(cards[name]), "key_pem": cardPEM(name)}
+		cardPEM, err := fixturegen.CardPEM("worker-card-proofs/card/" + name)
+		if err != nil {
+			fatal(err)
+		}
+		in.Cards[name] = map[string]string{"serial": hex.EncodeToString(cards[name]), "key_pem": cardPEM}
 	}
 	randoms := make([][]byte, len(proofs))
 	for i, p := range proofs {
@@ -314,18 +318,6 @@ func main() {
 }
 
 var work string
-
-func cardPEM(issuer string) string {
-	key, err := fixturegen.RSAKey("worker-card-proofs/card/"+issuer, 2048)
-	if err != nil {
-		fatal(err)
-	}
-	p8, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil {
-		fatal(err)
-	}
-	return string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: p8}))
-}
 
 func fatal(v ...any) {
 	os.RemoveAll(work)

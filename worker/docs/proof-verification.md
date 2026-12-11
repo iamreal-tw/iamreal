@@ -61,7 +61,8 @@ python3 worker/test/container-capacity.py "$build/card-proof" 2 4 6 8 --verifier
 
 ```sh
 node --experimental-strip-types worker/scripts/build-container.ts "$keys" iamreal-proof-verifier:check
-worker/test/check-container.sh iamreal-proof-verifier:check "$build/card-proof/4096/empty"
+IAMREAL_SPARTAN_VERIFY="$verifier" IAMREAL_SPARTAN_KEY_DIR="$keys" \
+  worker/test/check-container.sh iamreal-proof-verifier:check "$build/card-proof/4096/empty"
 ```
 
 ### 建樹時送出證明

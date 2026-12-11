@@ -3,6 +3,8 @@ package fixturegen
 import (
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/x509"
+	"encoding/pem"
 	"io/fs"
 	"math/big"
 	"math/rand/v2"
@@ -49,6 +51,19 @@ func RSAKey(label string, bits int) (*rsa.PrivateKey, error) {
 	}
 	key.Precompute()
 	return key, nil
+}
+
+// CardPEM encodes a synthetic 2048-bit card key as PKCS #8.
+func CardPEM(label string) (string, error) {
+	key, err := RSAKey(label, 2048)
+	if err != nil {
+		return "", err
+	}
+	p8, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		return "", err
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: p8})), nil
 }
 
 // Publish copies the completed fixture set to the selected directory. The
