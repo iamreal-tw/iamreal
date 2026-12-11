@@ -397,8 +397,11 @@ try {
   if (passed && container) {
     const data = join(out, "data");
     const issuersDir = join(out, "issuers");
-    const verify = join(out, "iamreal-verify");
-    execFileSync("go", ["build", "-tags", "iamrealtest", "-o", verify, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
+    const prebuiltVerifier = process.env.IAMREAL_VERIFY;
+    const verify = prebuiltVerifier ?? join(out, "iamreal-verify");
+    if (prebuiltVerifier === undefined) {
+      execFileSync("go", ["build", "-tags", "iamrealtest", "-o", verify, "./cmd/iamreal-verify"], { cwd: repo, stdio: "inherit" });
+    }
     const run = spawnSync(verify, ["-spartan-verify", container.verifier, "-vk-dir", container.keys,
       "-proof-log", "test", "-json", "-test-issuers", issuersDir, "-data", data], { encoding: "utf8" });
     if (run.error) throw run.error;

@@ -20,6 +20,9 @@ import { unstable_readConfig } from "wrangler";
 import { WORKER_DIR } from "./build.ts";
 import {
   ACTIONS,
+  ANDROID_FLOW_INPUT_SCRIPT,
+  ANDROID_FLOW_INPUTS,
+  ANDROID_FLOW_PARTS,
   ANDROID_FLOW_SCRIPTS,
   ANDROID_SDK_PARTS,
   CACHE_MODE,
@@ -573,8 +576,7 @@ test("every Android part runs the fake app's full flow against the local Worker"
   assert.match(gradle.run, /\.\/gradlew --no-daemon build :app:lintRelease :app:lintTrial$/);
   assert.equal(gradle.if, undefined);
   const part = stepsOf(F, "part");
-  for (const name of ["Install pnpm", "Install the packages", "Build the app of the test (build type fake)",
-    "Start the emulator", "Build spartan-verify from this checkout", "Build the host CRL tree builder", "This part of the card proof flow"]) {
+  for (const name of ["Install pnpm", "Install the packages", "Start the emulator", "This part of the card proof flow"]) {
     const step = part.find((step) => step.name === name);
     assert.ok(step, name);
     assert.equal(step.if, undefined, name);
@@ -582,13 +584,143 @@ test("every Android part runs the fake app's full flow against the local Worker"
   const verify = part.find((step) => step.name === "Verify both generations of proofs from the fake app");
   assert.equal(verify?.if, "matrix.part == 1");
   assert.match(verify?.run ?? "", /node android\/test\/proof-randomness\.mjs$/);
+  assert.deepEqual(verify?.env, {
+    IAMREAL_CARD_PROOF_BUILD: "${{ runner.temp }}/android-fake-app",
+    IAMREAL_SPARTAN_VERIFY: "${{ runner.temp }}/android-test-tools/spartan-verify",
+  });
   const flow = part.find((step) => step.name === "This part of the card proof flow")!;
   assert.match(flow.run ?? "", /android-flow\.sh/);
   assert.deepEqual(flow.env, {
     IAMREAL_SKIP_BUILD: "1",
-    IAMREAL_CARD_PROOF_BUILD: "${{ runner.temp }}/card-proof",
-    IAMREAL_SPARTAN_VERIFY: "${{ runner.temp }}/spartan-verify/release/spartan-verify",
+    IAMREAL_CARD_PROOF_BUILD: "${{ runner.temp }}/android-fake-app",
+    IAMREAL_SPARTAN_VERIFY: "${{ runner.temp }}/android-test-tools/spartan-verify",
+    IAMREAL_CRL_ROOT: "${{ runner.temp }}/android-test-tools/iamreal-crl-root",
+    IAMREAL_VERIFY: "${{ runner.temp }}/android-test-tools/iamreal-verify",
   });
+});
+
+test("the Android parts use the checked artifacts from their two producers in this run", () => {
+  const jobs = jobsOf(F);
+  assert.deepEqual(jobs.part!.needs, Object.keys(ANDROID_FLOW_INPUTS));
+  assert.equal(jobs.part!.if, undefined);
+  assert.deepEqual(jobs.part!.strategy, { "fail-fast": "false", matrix: { part: ANDROID_FLOW_PARTS } });
+  const part = stepsOf(F, "part");
+  const checkout = (steps: Step[]) => steps.find((s) => s.uses?.startsWith("actions/checkout@"));
+  assert.deepEqual(checkout(part)?.with, { "persist-credentials": "false" });
+  const verifyIndex = part.findIndex((s) => s.name === "Verify and install the test inputs");
+  assert.ok(verifyIndex >= 0 && verifyIndex < part.findIndex((s) => s.name === "Start the emulator"));
+  const verify = part[verifyIndex]!;
+  assert.equal(verify.if, undefined);
+  assert.equal(verify["continue-on-error"], undefined);
+  assert.equal(verify.run, `bash .github/workflows/${ANDROID_FLOW_INPUT_SCRIPT} verify`);
+  assert.deepEqual(verify.env, {
+    APP_SHA256: "${{ needs.build-app.outputs.sha256 }}",
+    TOOLS_SHA256: "${{ needs.build-tools.outputs.sha256 }}",
+  });
+
+  const build = stepsOf(F, "build-app");
+  const rebuild = build.findIndex((s) => s.run === 'circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"');
+  const assemble = build.findIndex((s) => s.run?.endsWith("./gradlew --no-daemon :app:assembleFake"));
+  assert.ok(rebuild >= 0 && assemble > rebuild);
+  assert.equal(build[rebuild]!.if, undefined);
+  assert.equal(build[assemble]!.if, undefined);
+  const toolSteps = stepsOf(F, "build-tools");
+  for (const [name, run] of [
+    ["Build spartan-verify from this checkout", "cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml"],
+    ["Build the host CRL tree builder", "cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml -p iamreal-device-checks --bin iamreal-crl-root"],
+    ["Build the Go verifier for the test proof log", 'go build -tags iamrealtest -o "$RUNNER_TEMP/iamreal-verify" ./cmd/iamreal-verify'],
+  ]) {
+    const step = toolSteps.find((s) => s.name === name);
+    assert.ok(step, name);
+    assert.equal(step.run, run);
+    assert.equal(step.if, undefined);
+  }
+  assert.ok(part.every((s) => !/rebuild\.sh|gradlew|cargo .*build|\bgo build\b/.test(s.run ?? "")));
+
+  const downloads = part.filter((s) => s.uses?.startsWith("actions/download-artifact@"));
+  assert.equal(downloads.length, Object.keys(ANDROID_FLOW_INPUTS).length);
+  for (const [i, [job, artifact]] of Object.entries(ANDROID_FLOW_INPUTS).entries()) {
+    assert.equal(jobs[job]!.needs, undefined);
+    assert.deepEqual(jobs[job]!.outputs, {
+      "artifact-id": "${{ steps.upload.outputs.artifact-id }}",
+      sha256: "${{ steps.digest.outputs.sha256 }}",
+    });
+    const producer = stepsOf(F, job);
+    assert.deepEqual(checkout(producer)?.with, checkout(part)?.with);
+    const uploaded = producer.find((s) => s.id === "upload");
+    assert.ok(uploaded && uploaded.uses?.startsWith("actions/upload-artifact@"));
+    assert.deepEqual(uploaded.with, {
+      name: `${artifact}-\${{ github.sha }}-\${{ github.run_attempt }}`,
+      path: `\${{ runner.temp }}/${artifact}`,
+      "if-no-files-found": "error",
+      "retention-days": "14",
+    });
+    const digest = producer.find((s) => s.id === "digest");
+    assert.ok(digest);
+    assert.equal(digest.run, `bash .github/workflows/${ANDROID_FLOW_INPUT_SCRIPT} ${job.replace("build-", "stage-")}`);
+    assert.ok(producer.indexOf(digest) < producer.indexOf(uploaded));
+    const download = downloads[i]!;
+    assert.deepEqual(download.with, {
+      "artifact-ids": `\${{ needs.${job}.outputs.artifact-id }}`,
+      path: `\${{ runner.temp }}/${artifact}`,
+      "merge-multiple": "true",
+    });
+    assert.equal(download.if, undefined);
+    assert.ok(part.indexOf(download) < verifyIndex);
+  }
+});
+
+test("Android parts install only the verified APK and run read-only test tools", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-android-inputs-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const apk = "android/app/build/outputs/apk/fake/app-fake.apk";
+  const sources = [
+    [apk, "android-fake-app/app-fake.apk"],
+    ["card-proof/2048/verifying.key", "android-fake-app/2048/verifying.key"],
+    ["card-proof/4096/verifying.key", "android-fake-app/4096/verifying.key"],
+    ["spartan-verify/release/spartan-verify", "android-test-tools/spartan-verify"],
+    ["crl-root/release/iamreal-crl-root", "android-test-tools/iamreal-crl-root"],
+    ["iamreal-verify", "android-test-tools/iamreal-verify"],
+  ] as const;
+  for (const [file] of sources) {
+    const path = join(dir, file);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, file);
+  }
+  const output = join(dir, "output");
+  const run = (command: string, checksums: Record<string, string> = {}) => spawnSync(
+    "bash", [join(WORKFLOWS_DIR, ANDROID_FLOW_INPUT_SCRIPT), command], {
+      cwd: dir, env: { PATH: process.env.PATH ?? "", RUNNER_TEMP: dir, GITHUB_OUTPUT: output, ...checksums }, encoding: "utf8",
+    },
+  );
+  const stage = (kind: "app" | "tools") => {
+    writeFileSync(output, "");
+    const result = run(`stage-${kind}`);
+    assert.equal(result.status, 0, result.stderr);
+    const match = /^sha256=([0-9a-f]{64})\n$/.exec(readFileSync(output, "utf8"));
+    assert.ok(match);
+    return match[1]!;
+  };
+  const checksums = { APP_SHA256: stage("app"), TOOLS_SHA256: stage("tools") };
+  rmSync(join(dir, apk));
+  for (const [source, file] of sources) {
+    const input = join(dir, file);
+    assert.equal(readFileSync(input, "utf8"), source);
+    writeFileSync(input, "tampered");
+    const corrupt = run("verify", checksums);
+    assert.equal(corrupt.status, 1, file);
+    assert.match(corrupt.stderr, /SHA-256 mismatch/);
+    rmSync(input);
+    assert.equal(run("verify", checksums).status, 1, file);
+    assert.equal(existsSync(join(dir, apk)), false);
+    writeFileSync(input, source);
+  }
+  assert.equal(run("verify", { ...checksums, TOOLS_SHA256: "" }).status, 1);
+  const verified = run("verify", checksums);
+  assert.equal(verified.status, 0, verified.stderr);
+  assert.equal(readFileSync(join(dir, apk), "utf8"), apk);
+  assert.equal(statSync(join(dir, apk)).mode & 0o777, 0o444);
+  for (const [, file] of sources) assert.equal(statSync(join(dir, file)).mode & 0o777, file.startsWith("android-test-tools/") ? 0o555 : 0o444);
 });
 
 test("the Android flow still checks every part's result during integration", () => {
