@@ -1057,6 +1057,16 @@ test("every file the caches' keys hash is there: hashFiles would leave a misspel
   }
 });
 
+test("every restored cache key matches a key saved by cache.yml", () => {
+  const savedKeys = new Set(cachesOf(K).map((cache) => cache.key));
+  for (const [file, mode] of Object.entries(CACHE_MODE)) {
+    if (mode !== "read") continue;
+    for (const { key } of cachesOf(file)) {
+      assert.ok(savedKeys.has(key), `${file}: no cache.yml key matches ${key}`);
+    }
+  }
+});
+
 test("the iOS check requires the ordinary tests, builds and both proof jobs (#1377)", (t) => {
   const jobs = jobsOf(I);
   const required = { TESTS: "ios-tests", BUILDS: "ios-builds", PROOF_BUILD: "ios-card-proof-build", CARD_PROOF: "ios-card-proof", PROOF_VERIFICATION: "ios-card-proof-verify" };

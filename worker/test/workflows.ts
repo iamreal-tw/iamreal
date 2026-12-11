@@ -293,8 +293,8 @@ export const BROWSER_PATHS: readonly string[] = [
 /**
  * The paths whose change runs the iOS check on main (checks-ios.yml): the
  * app, the core it links, what the app carries (the circuits, the
- * verification keys) and what its tests read (the vectors, the copy, the
- * hashes of the page's CRS), the local Worker, the fake card and the Go
+ * verification keys) and what its tests read (the vectors and the copy),
+ * the local Worker, the fake card and the Go
  * proof log verifier, cache.yml and the workflow itself. Package manifests
  * are included because pnpm checks them against the lockfile.
  * test/workflows.test.ts checks that every path the tests of ios/Tests/ and
@@ -315,7 +315,6 @@ export const IOS_PUSH_PATHS: readonly string[] = [
   "design/screens/proof-og-image.png",
   "docs/api/card-proof/**",
   "web/circuits/**",
-  "web/scripts/fetch-crs.mjs",
   "web/test/app-backend.ts",
   "web/test/verify-ios-proofs.ts",
   "web/test/e2e/redacted-slot.ts",

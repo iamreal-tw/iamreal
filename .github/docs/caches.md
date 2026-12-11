@@ -71,14 +71,14 @@ PR 改了 `device-core/checks/` 或 `device-core/prover/` 裡的任何一個檔�
 
 所以有快取的那一次檢查，信任的是 `main` 上那一次 `cache.yml` 留下的內容，就是上面那條還剩的風險。沒有快取的那一次，套件、程式庫和 Gradle 都是當場下載、核對的。
 
-鍵是名稱、runner 的作業系統和架構，加上一組檔的雜湊。原有三個建置快取工作的鍵都納入 `.github/workflows/cache.yml`，和 `device-core/` 的 `Cargo.lock`、三個 `Cargo.toml`、`rust-toolchain.toml`、`.cargo/config.toml`：決定編哪些套件、用什麼設定、用哪一版 Rust。三個工作也將各自重建 circom 電路時使用的輸入納入鍵；`cache.yml` 裡是填快取的指令，改了指令或參數（連註解也算）就是新的鍵。`target/` 的五份快取，鍵裡再加上 `device-core/checks/**`、`device-core/prover/**`：cargo 的 registry 和 Gradle 的快取不從它們產生，所以鍵裡不列這些檔，改 `device-core/` 的程式時只換 `target/` 的鍵。`ios` 的快取，鍵裡再加上 `ios/build-core.sh`（cargo 的指令）和 `ios/Config/Shared.xcconfig`（最低的 iOS 版本，rustc 和 C 編譯器會讀）；用哪一個 Xcode 寫在 `cache.yml` 裡。`android` 的快取，鍵裡再加上 `android/` 的：
+鍵是名稱、runner 的作業系統和架構，加上一組檔的雜湊。三個建置快取工作的鍵都納入 `.github/workflows/cache.yml`，以及 `device-core/` 的 `Cargo.lock`、三個 `Cargo.toml` 和 `rust-toolchain.toml`。這些檔案決定建置步驟、套件和 Rust 版本。三個工作也將各自重建 circom 電路時使用的輸入納入鍵；`cache.yml` 裡是填快取的指令，改了指令或參數（連註解也算）就是新的鍵。`target/` 的五份快取，鍵裡再加上 `device-core/checks/**`、`device-core/prover/**`：cargo 的 registry 和 Gradle 的快取不從它們產生，所以鍵裡不列這些檔，改 `device-core/` 的程式時只換 `target/` 的鍵。`ios` 的快取，鍵裡再加上 `ios/build-core.sh`（cargo 的指令）和 `ios/Config/Shared.xcconfig`（最低的 iOS 版本，rustc 和 C 編譯器會讀）；用哪一個 Xcode 寫在 `cache.yml` 裡。`android` 的快取，鍵裡再加上 `android/` 的：
 
 - `build-native.sh`：cargo 的指令和參數，交給 cc-rs 的 NDK 編譯器
 - `settings.gradle.kts`、`build.gradle.kts`、`app/build.gradle.kts`、`gradle.properties`：外掛、程式庫、SDK、NDK 的版本和 `minSdk`（NDK 編譯器的 API level）
 - `gradle/verification-metadata.xml`：Gradle 下載的每個檔的 SHA-256，換了任何一個版本，這個檔就變
 - `gradle/wrapper/gradle-wrapper.properties`：哪一版 Gradle
 
-`fetch-zig.sh`、`zig.sha256` 不在鍵裡：Zig 只做最後的連結，輸出在 Gradle 的建置目錄，那裡不快取。`android` 的六份快取，除了 `target/` 的三份多了 `device-core/` 的原始碼以外，鍵都用同一組檔：Rust 的依賴改了，Gradle 的快取也換新的鍵，反過來也一樣；分開算會多一組要對齊的清單，換來的只是少下載一次。`checks.yml`、`checks-ios.yml`、`android-flow.yml` 算出的鍵和 `cache.yml` 的相同。鍵裡的每個檔都要在程式庫裡（`hashFiles` 碰到不存在的路徑不會報錯，只是少算一個檔），`worker/test/workflows.test.ts` 會核對。
+`fetch-zig.sh`、`zig.sha256` 不在鍵裡：Zig 只做最後的連結，輸出在 Gradle 的建置目錄，那裡不快取。`android` 的六份快取，除了 `target/` 的三份多了 `device-core/` 的原始碼以外，鍵都用同一組檔：Rust 的依賴改了，Gradle 的快取也換新的鍵，反過來也一樣；分開算會多一組要對齊的清單，換來的只是少下載一次。`checks.yml`、`checks-ios.yml`、`android-flow.yml` 和 `ios-card-proof-nightly.yml` 的還原鍵各自與 `cache.yml` 的儲存鍵逐字相同。鍵裡的每個檔都要在程式庫裡（`hashFiles` 碰到不存在的路徑不會報錯，只是少算一個檔），`worker/test/workflows.test.ts` 會核對。
 
 - **不設 `restore-keys`。** 鍵要完全相同才還原，不然就當沒有快取：換了依賴或工具鏈的 PR 不會拿到替舊的 `Cargo.lock` 或舊的 Rust 編的 `target/`。代價是這種 PR 的 `device-core`、`android`、`part`（`android-flow.yml`）、`ios-tests`、`ios-builds`、`ios-card-proof` 從零編，合併後 `cache.yml` 才存新的鍵。改了 `checks/`、`prover/` 的 PR 也一樣，連依賴的套件都重編：照上面 #203 的表，`device-core` 和 `android` 比依賴有快取時各多花不到 1 分鐘。
 - **同一個鍵只存一次。** 「You cannot change the contents of an existing cache」（GitHub 的 Dependency caching 那一頁）；鍵已經有快取時 `cache.yml` 還原它、編完、不再存。`target/` 的鍵含 `device-core/` 自己的原始碼，所以同一個鍵的內容也不需要更新。Gradle 的快取也停在第一次存的樣子；改了建置腳本就是新的鍵，所以裡面的程式庫和編好的建置腳本是這個鍵的那一版。
