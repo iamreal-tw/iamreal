@@ -23,7 +23,7 @@
 
 ## 安裝
 
-請取得公開程式庫 `github.com/iamreal-tw/iamreal` 中對應公布資料的版本，並在程式庫根目錄執行以下指令。這套指令適用於以 circom 電路及 Spartan2 產生的證明。請準備 Go 1.26、Rust 1.99.1、`shasum` 及[電路重建所需的工具](../../circuits/card-proof/README.md)。重建會透過網路取得固定版本的原始碼與依賴，需要至少 8 GiB 的磁碟空間。執行重建前，請確認所指定的 `card-proof-build` 目錄尚未建立。
+請取得公開程式庫 `github.com/iamreal-tw/iamreal`。選擇版本時，請確認要驗證的紀錄中，`circuit` 的值都列在該版本的[電路表](../../spec/proof-verification.md#circuits-and-proving-system)。請在程式庫根目錄執行以下指令。這套指令適用於以 circom 電路及 Spartan2 產生的證明。請準備 Go 1.26、Rust 1.99.1、`shasum` 及[電路重建所需的工具](../../circuits/card-proof/README.md)。重建會透過網路取得固定版本的原始碼與依賴，需要至少 8 GiB 的磁碟空間。執行重建前，請確認所指定的 `card-proof-build` 目錄尚未建立。
 
 ```sh
 rustup toolchain install 1.99.1 --profile minimal
@@ -35,7 +35,7 @@ spartan="$PWD/verifier/spartan-verify/target/release/spartan-verify"
 keys="$PWD/card-proof-build/vk"
 ```
 
-`-vk-dir` 指定存放驗證金鑰的目錄。G2、G3 各有一份驗證金鑰，皆須為未壓縮的二進位檔，檔名是[電路表](../../spec/proof-verification.md#circuits-and-proving-system)所列的 SHA-256，後接 `.vk`。如果已取得金鑰檔，可省略 `rebuild-keys.sh`，並將 `keys` 設為存放這些檔案的絕對路徑。`iamreal-verify` 會在首次載入各份金鑰時核對摘要，並在同一次執行中重用已載入的金鑰。後續範例沿用 `spartan` 和 `keys`，請在同一個 shell 執行。
+`-vk-dir` 指定存放驗證金鑰的目錄。G2、G3 各有一份驗證金鑰，皆須為未壓縮的二進位檔，檔名是[電路表](../../spec/proof-verification.md#circuits-and-proving-system)所列的 SHA-256，後接 `.vk`。如果已取得金鑰檔，可省略 `rebuild-keys.sh`，並將 `keys` 設為存放這些檔案的絕對路徑。首次使用某份金鑰時，`iamreal-verify` 會將電路表所列的摘要傳給 `spartan-verify`。`spartan-verify` 會核對金鑰檔案的 SHA-256，載入成功後才回覆 `ready`。同一次執行中，`iamreal-verify` 會重用已載入金鑰的子行程。後續範例沿用 `spartan` 和 `keys`，請在同一個 shell 執行。
 
 若只用 `verify-part` 核對單一紀錄檔，只需編譯 `iamreal-verify`。
 
@@ -90,8 +90,8 @@ https://data.iamreal.tw/
 - 每種檔有大小上限，超過是錯誤（結束碼 2），不會只讀一部分：紀錄檔是 100 行、每行不超過證明的 150,672 個 base64 字元加 4 KiB；雜湊清單是 101 行；指紋檔 8 MiB（一天一行，夠 170 年以上）；卡片狀態檔 4 GiB（正式的證明紀錄裡用過 Threads 的卡片，一列最長 308 位元組，數字寫到格式的上限時 323；夠 1,320 萬張卡片以上）；宣告總覽 4 GiB（在 Threads 只有一段帳號的卡片，一列最長 230 位元組，每多一段帳號，一列最多增加 84 位元組；只有一段的卡片夠 1,860 萬張以上，六段的夠 660 萬張以上）；清冊存檔的索引 16 MiB；一份清冊 64 MiB（最大的 G2 約 17 MB）。卡片狀態檔的上限寫在 `cardstate.go`，宣告總覽的寫在 `summary.go`，其他的寫在 `source.go`。
 - 證明紀錄放在記憶體裡。清冊一份一份處理：下載一份（或它的差異檔，還原）、核對 SHA-256、算出它在索引裡的那一行，再處理下一份（[#439](https://github.com/iamreal-tw/iamreal/issues/439)）。記憶體裡除了正在處理的那一份，只多留上一份可用清冊（下一份的差異檔要從它還原），換到另一把金鑰時就放掉；磁碟上沒有清冊檔：一年的清冊存檔約 37 GB，不先整份抓下來。暫存目錄裡只有索引 `index.jsonl`，跑完刪掉，中途出錯或被中斷（`Ctrl-C`、`SIGTERM`）時也刪掉。
 - 所以標準錯誤上「downloading …」（清冊或差異檔的網址）和「CRL …」是一份接一份交錯的。指令在下載清冊原檔之前檢查 `spartan-verify` 的版本，並在首次驗證各電路的證明時核對該電路的驗證金鑰。
-- 2026-11-28 在一台 M1 Max 上以改用 Spartan2 前的指令對 `https://test-data.iamreal.tw/` 執行完整驗證（0 筆紀錄、68 份清冊，G2、G3 各 34 份，整份共 874.8 MB），前後接著跑兩次：用差異檔 54.1 秒，下載 165.5 MB（兩把金鑰的第一份共 25.7 MB、66 個差異檔 139.8 MB），記憶體最高 378 MB；全部下載整份（改之前的指令）82.2 秒、355 MB。兩次的標準輸出逐位元組相同，結束碼都是 0，沒有一份改下載整份。66 個差異檔裡 43 個不到 22 KB（共 259 KB），另外 23 個是 1 到 16 MB：鏡像第一版找段落的方法做出來的，[#551](https://github.com/iamreal-tw/iamreal/pull/551) 修了，但已經寫出去的不會自己換掉（[清冊差異檔量到的](../../worker/docs/schedule.md#清冊差異檔量到的)）。差異檔都小的話（#551 量到同一份存檔的 66 對合計約 510 KB），下載量是兩份整份加這些，約 26 MB。
-- 2026-11-26 在一台 M1 Max 上以改用 Spartan2 前的指令對 `https://test-data.iamreal.tw/` 執行完整驗證（1 筆紀錄、58 份清冊共 746 MB，還沒有差異檔）：74.7 秒，其中下載 40.1 秒、重建索引 32.6 秒，記憶體最高 370 MB。改成一份一份處理、重用雜湊（`crl/README.md`「重用雜湊」）之前同一份是 573.7 秒（下載 41.7 秒、重建索引 531 秒）、221 MB。
+- 2026-11-28 在一台 M1 Max 上使用舊版指令（以 Poseidon2 建樹）對 `https://test-data.iamreal.tw/` 執行完整驗證（0 筆紀錄、68 份清冊，G2、G3 各 34 份，整份共 874.8 MB），前後接著跑兩次：用差異檔 54.1 秒，下載 165.5 MB（兩把金鑰的第一份共 25.7 MB、66 個差異檔 139.8 MB），記憶體最高 378 MB。使用尚未支援差異檔的版本逐份下載原檔，耗時 82.2 秒、記憶體最高 355 MB。兩次的標準輸出逐位元組相同，結束碼都是 0，沒有一份改下載整份。66 個差異檔裡 43 個不到 22 KB（共 259 KB），另外 23 個是 1 到 16 MB：鏡像第一版找段落的方法做出來的，[#551](https://github.com/iamreal-tw/iamreal/pull/551) 修了，但已經寫出去的不會自己換掉（[清冊差異檔量到的](../../worker/docs/schedule.md#清冊差異檔量到的)）。差異檔都小的話（#551 量到同一份存檔的 66 對合計約 510 KB），下載量是兩份整份加這些，約 26 MB。
+- 2026-11-26 在一台 M1 Max 上使用舊版指令（以 Poseidon2 建樹）對 `https://test-data.iamreal.tw/` 執行完整驗證（1 筆紀錄、58 份清冊共 746 MB，還沒有差異檔）：74.7 秒，其中下載 40.1 秒、重建索引 32.6 秒，記憶體最高 370 MB。使用尚未採用逐份處理和[雜湊重用](../../crl/README.md#重用雜湊)的版本，驗證同一份資料耗時 573.7 秒（下載 41.7 秒、重建索引 531 秒），記憶體最高 221 MB。
 - `-data` 也可以是本機的目錄，裡面照上面排（例如自己另外抄下來的一份）。讀本機目錄時每一份清冊都讀整份，不讀 `patches/`，抄的時候不用抄它。
 
 ## 用法
@@ -202,7 +202,7 @@ read -r records
 
 ## 輸出
 
-下列是指令以 `-proof-log test` 驗證 [G2 標準答案](../../spec/vectors/spartan-verify/README.md)時印出的文字。此案例使用測試發證金鑰。`TestSpartanCommand` 也使用這份有效證明，執行方式見[測試](#測試)。
+下列是指令以 `-proof-log test` 驗證 [G2 標準答案](../../spec/vectors/spartan-verify/README.md)時印出的文字。此範例以 `-tags iamrealtest` 建置 `iamreal-verify`，以 `-test-issuers` 指定標準答案的測試發證金鑰目錄，並以 `-crl-archive` 指定含 `g2-empty` 清冊原檔及索引的目錄。`TestSpartanCommand` 也使用這份有效證明，執行方式見[測試](#測試)。
 
 ```text
 log file: valid
@@ -268,7 +268,7 @@ IAMREAL_SPARTAN_VERIFY="$spartan" IAMREAL_SPARTAN_KEY_DIR="$keys" \
 
 - [`TestSpartanProofVectors`](../../verifier/spartan_vectors_test.go) 使用由 circom 電路產生的證明及兩代驗證金鑰。測試核對 G2、G3 的有效證明，並確認驗證器拒絕 G2 的變造及截短案例。
 - [`TestSpartanCommand`](spartan_test.go) 驗證包含 G2 證明的紀錄，並用測試發證金鑰驗章、重建清冊索引。測試也涵蓋修改證明或宣告、索引樹根不符、清冊原檔缺失，以及只讀索引時的判定。
-- [`worker_directory_test.go`](worker_directory_test.go) 由 Worker 測試提供目錄，比對後端公布的檔案與 Go 重算的輸出。測試使用替代驗證器，涵蓋清冊差異檔及卡片狀態。
+- [`worker_directory_test.go`](worker_directory_test.go) 中的 `TestWorkerDirectory` 和 `TestWorkerData` 使用 Worker 測試提供的目錄及替代驗證器。Go 測試將重算的 JSON、標準錯誤及結束碼分別寫入 `verify.json`、`verify.txt` 及 `verify.code`，供 `worker/test/` 的測試核對重算結果。`TestWorkerData` 涵蓋清冊差異檔及卡片狀態。兩個測試分別在未設定 `IAMREAL_WORKER_DIRECTORY` 或 `IAMREAL_WORKER_DATA` 時略過。
 
 這個目錄也保留以凍結的 Noir 資料執行的對照測試。[`e2e_test.go`](e2e_test.go) 使用舊版證明，其他帶有 `iamrealnoir` 建置標籤的測試涵蓋紀錄格式、分檔、指紋及復原等情況。舊版資料的非空清冊樹根仍依當時的演算法計算，部分完整重建的比對因而略過。測試資料與工作流程分別見[凍結資料說明](testdata/README.md)及 [Go 檢查](../../.github/workflows/checks.yml)。
 
