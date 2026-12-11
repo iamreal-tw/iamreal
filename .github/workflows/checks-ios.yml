@@ -38,8 +38,8 @@
 #
 # cargo's registry and device-core/target/ are restored from the caches
 # cache.yml saved on the base or default branch, with exact key matches.
-# Cargo reuses dependencies from target/ and builds the two workspace crates
-# from the checkout (#1380). The uploads have cache-mode: none.
+# The target/ archive contains compiled dependencies. Cargo builds the two
+# workspace crates from this checkout (#1380). The uploads have cache-mode: none.
 #
 # The first step waits until the runner reaches github.com, 30 tries at most
 # with 10 seconds between: a runner has started before its DNS answered, and

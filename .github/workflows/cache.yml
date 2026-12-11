@@ -13,18 +13,19 @@
 # read-only GITHUB_TOKEN and a scoped token for cache writes. Deployments and
 # uploads have no cache access.
 #
-# Each job builds what its job of the checks builds, with the same commands,
-# so that cargo finds its compiled dependencies in target/, and Gradle
-# finds what it would have built or downloaded. device-core's tests are built, not run
-# (--no-run); the one library a test has cargo build while it runs (c_link)
-# is built by a step of its own.
+# Each job uses the build settings of its check, so that Cargo finds its
+# compiled dependencies in target/ and Gradle finds what it would have
+# built or downloaded. The device-core job compiles its tests with --no-run.
+# It also builds the library that c_link builds when the test runs.
 # android's job runs the whole `gradlew build`, with --no-daemon, so that no
 # Gradle is left running when the caches are saved, then takes Gradle's lock
 # files and gc.properties out of ~/.gradle/caches ("Do not copy the *.lock or
 # gc.properties files if they exist", Gradle's "Dependency caching").
 # The target/ keys hash inputs to dependency builds, including this file
-# with the build commands. Cargo uses the checkout times to rebuild
-# device-core/checks and device-core/prover on a new checkout (#1380).
+# with the build commands. Before the caches are saved, each job removes
+# the workspace crates' artifacts and fingerprints from the release
+# targets it built. Readers build checks and prover from their checkout
+# and reuse the compiled dependencies (#1380).
 # With no restore-keys, the cache key has to match exactly. A key that
 # already has a cache is not saved again. A change to this file, a comment
 # too, is a new key.
@@ -95,12 +96,15 @@ jobs:
         env:
           IAMREAL_NATIVE_WITNESS_DIR: ${{ runner.temp }}/card-proof/native
         run: cargo build --locked --package iamreal-device-core --lib --release
+      - name: Clean workspace crates from the Rust target cache
+        working-directory: device-core
+        run: cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core
 
-  # What the android job of checks.yml runs, the same steps: Gradle's build of
-  # both installers, the unit tests on the JVM and lint, and the builds
-  # of device-core/ in it (two Android targets, with and without the feature
-  # of the tests, and this machine's for the unit tests). Gradle runs through gradle-retry.sh, as there (#573), and
-  # with --offline first when this key already has a cache (#825).
+  # Gradle builds both installers, runs the JVM tests and standard lint,
+  # and builds device-core/ for the host and both Android targets, with the
+  # features for each build type. checks.yml also asks Gradle to run lintRelease
+  # and lintTrial. Both run through gradle-retry.sh (#573) and try --offline
+  # first when the Gradle cache was restored (#825).
   cache-android:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -154,6 +158,9 @@ jobs:
         run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon build
       - name: Leave Gradle's lock files and gc.properties out of the cache
         run: find "$HOME/.gradle/caches" -type f \( -name "*.lock" -o -name gc.properties \) -delete
+      - name: Clean workspace crates from the Rust target cache
+        working-directory: device-core
+        run: cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core && cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core --target aarch64-linux-android --target x86_64-linux-android
 
   # What the ios job of checks-ios.yml builds of device-core/, the same steps
   # with the same Xcode (#838): the library for the simulator, the one of the
@@ -190,6 +197,9 @@ jobs:
       - name: Build device-core/ for the iPhone
         working-directory: ios
         run: ./build-core.sh device
+      - name: Clean workspace crates from the Rust target cache
+        working-directory: device-core
+        run: cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core && cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core --target aarch64-apple-ios --target aarch64-apple-ios-sim && cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core --target-dir target/test-issuers --target aarch64-apple-ios-sim
 
   # The exact Ubuntu package used for Chinese text in browser screenshots.
   cache-browser-fonts:

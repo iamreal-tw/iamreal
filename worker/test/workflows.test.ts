@@ -12,7 +12,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { test } from "node:test";
@@ -90,11 +90,12 @@ function commandOf(file: string, job: string, name: string): string {
   return run;
 }
 /** What the cache actions of a workflow's steps are given: the caches it restores or saves. */
-const cachesOf = (file: string): Cache[] =>
-  Object.keys(jobsOf(file))
-    .flatMap((job) => stepsOf(file, job))
+const cachesIn = (steps: readonly Step[]): Cache[] =>
+  steps
     .filter((s) => typeof s.uses === "string" && s.uses.startsWith("actions/cache"))
     .map((s) => s.with as unknown as Cache);
+const cachesOf = (file: string): Cache[] =>
+  Object.values(jobsOf(file)).flatMap((job) => cachesIn(job.steps as Step[]));
 const cacheAt = (file: string, path: string): Cache => {
   const cache = cachesOf(file).find((c) => c.path === path);
   assert.ok(cache, `${file} has no cache of ${path}`);
@@ -1023,6 +1024,15 @@ test("no workflow that uploads an app can restore a cache or tell cargo that the
 
 const isTargetCache = ({ path }: Cache): boolean => /^device-core\/target(?:\/|$)/.test(path);
 const cacheInputs = (key: string): string[] => [...key.matchAll(/'([^']+)'/g)].map((m) => m[1]!);
+const targetCachePaths: Readonly<Record<string, string>> = {
+  "device-core-target": "device-core/target",
+  "android-target-host": "device-core/target/release",
+  "android-target-aarch64-linux-android": "device-core/target/aarch64-linux-android",
+  "android-target-x86_64-linux-android": "device-core/target/x86_64-linux-android",
+  "ios-target": "device-core/target",
+};
+const androidTargetCaches = ["android-target-host", "android-target-aarch64-linux-android", "android-target-x86_64-linux-android"];
+const cleanWorkspaceStep = "Clean workspace crates from the Rust target cache";
 
 test("Rust target caches reuse dependencies across changes to crate sources (#1380)", () => {
   for (const file of Object.keys(CACHE_MODE)) {
@@ -1037,20 +1047,13 @@ test("Rust target caches reuse dependencies across changes to crate sources (#13
     }
     for (const job of Object.keys(jobsOf(file))) {
       for (const { run } of stepsOf(file, job)) {
-        assert.doesNotMatch(run ?? "", /\btouch -t 202001010000\b/, `${file}: ${job} backdates workspace crate sources`);
+        assert.doesNotMatch(run ?? "", /\btouch\b/, `${file}: ${job} changes source timestamps`);
       }
     }
   }
 });
 
 test("the five Rust target cache keys identify their targets and hash dependency build inputs (#1380)", () => {
-  const targetPaths: Readonly<Record<string, string>> = {
-    "device-core-target": "device-core/target",
-    "android-target-host": "device-core/target/release",
-    "android-target-aarch64-linux-android": "device-core/target/aarch64-linux-android",
-    "android-target-x86_64-linux-android": "device-core/target/x86_64-linux-android",
-    "ios-target": "device-core/target",
-  };
   const requiredInputs = {
     ".github/workflows/cache.yml": "build commands, target setup and Cargo flags",
     "device-core/Cargo.lock": "resolved dependencies",
@@ -1064,7 +1067,7 @@ test("the five Rust target cache keys identify their targets and hash dependency
     for (const { key, path } of cachesOf(file).filter(isTargetCache)) {
       const target = /^([a-z0-9_-]+)-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\$\{\{ hashFiles\(/.exec(key)?.[1];
       assert.ok(target, `${file}: the key for ${path} must identify the target, runner OS and architecture`);
-      assert.equal(targetPaths[target], path, `${file}: ${target} is not the key for ${path}`);
+      assert.equal(targetCachePaths[target], path, `${file}: ${target} is not the key for ${path}`);
       if (file === K) savedTargets.push(target);
 
       const inputs = cacheInputs(key);
@@ -1081,7 +1084,126 @@ test("the five Rust target cache keys identify their targets and hash dependency
       }
     }
   }
-  assert.deepEqual(savedTargets.sort(), Object.keys(targetPaths).sort());
+  assert.deepEqual(savedTargets.sort(), Object.keys(targetCachePaths).sort());
+});
+
+test("each job restores its exact Rust target archives from the corresponding cache.yml jobs (#1380)", () => {
+  const writers = {
+    "cache-device-core": ["device-core-target"],
+    "cache-android": androidTargetCaches,
+    "cache-ios": ["ios-target"],
+  };
+  const saved = new Map<string, Cache>();
+  for (const [job, targets] of Object.entries(writers)) {
+    const caches = cachesIn(stepsOf(K, job)).filter(isTargetCache);
+    assert.equal(caches.length, targets.length, `${K}: ${job} target caches`);
+    for (const target of targets) {
+      const cache = caches.find((c) => c.key.startsWith(`${target}-`));
+      assert.ok(cache, `${K}: ${job} must save ${target}`);
+      assert.equal(cache.path, targetCachePaths[target], `${K}: ${job} path for ${target}`);
+      saved.set(target, cache);
+    }
+  }
+
+  const readers: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
+    [C]: { "device-core": ["device-core-target"], android: androidTargetCaches },
+    "android-flow.yml": { part: androidTargetCaches },
+    [I]: { "ios-tests": ["ios-target"], "ios-builds": ["ios-target"], "ios-card-proof-build": ["ios-target"] },
+    [IOS_NIGHTLY_WORKFLOW]: { "ios-card-proof-build": ["ios-target"] },
+  };
+  for (const [file, mode] of Object.entries(CACHE_MODE)) {
+    if (mode !== "read") continue;
+    const expected = Object.entries(readers[file] ?? {}).map(([job, targets]) => [job, targets.map((target) => saved.get(target))]);
+    const actual = Object.entries(jobsOf(file))
+      .map(([job, definition]) => [job, cachesIn(definition.steps as Step[]).filter(isTargetCache)] as const)
+      .filter(([, caches]) => caches.length > 0);
+    assert.deepEqual(Object.fromEntries(actual), Object.fromEntries(expected), `${file}: target caches by job`);
+  }
+});
+
+test("cache.yml cleans both workspace crates from all cached targets after building (#1380)", () => {
+  const clean = "cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core";
+  const cleanTargets = {
+    "cache-device-core": [""],
+    "cache-android": ["", " --target aarch64-linux-android --target x86_64-linux-android"],
+    "cache-ios": ["", " --target aarch64-apple-ios --target aarch64-apple-ios-sim", " --target-dir target/test-issuers --target aarch64-apple-ios-sim"],
+  };
+  const targetWriters = Object.entries(jobsOf(K))
+    .filter(([, definition]) => cachesIn(definition.steps as Step[]).some(isTargetCache))
+    .map(([job]) => job);
+  assert.deepEqual(targetWriters.sort(), Object.keys(cleanTargets).sort());
+  for (const [job, targets] of Object.entries(cleanTargets)) {
+    assert.deepEqual(stepsOf(K, job).at(-1), {
+      name: cleanWorkspaceStep,
+      "working-directory": "device-core",
+      run: targets.map((args) => clean + args).join(" && "),
+    }, `${K}: ${job} must clean every cached target as its last step`);
+  }
+});
+
+test("a restored Rust target archive rebuilds an older checkout's tests and reuses dependencies (#1380)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "rust-target-cache-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const writer = join(dir, "writer");
+  const reader = join(dir, "reader");
+  const fixture = {
+    "Cargo.toml": '[workspace]\nmembers = ["checks", "prover"]\nexclude = ["dependency"]\nresolver = "3"\n',
+    "checks/Cargo.toml": '[package]\nname = "iamreal-device-checks"\nversion = "0.0.0"\nedition = "2024"\n[dependencies]\ncache-fixture-dependency = { path = "../dependency" }\n',
+    "checks/src/lib.rs": '#[test]\nfn checkout_marker() { assert_eq!(cache_fixture_dependency::marker(), 1); }\n',
+    "checks/tests/checkout-integration.rs": '#[test]\nfn integration_marker() {}\n',
+    "prover/Cargo.toml": '[package]\nname = "iamreal-device-core"\nversion = "0.0.0"\nedition = "2024"\n[lib]\ncrate-type = ["staticlib", "rlib"]\n',
+    "prover/build.rs": 'fn main() { std::fs::write(std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("build-output"), "marker").unwrap(); }\n',
+    "prover/src/lib.rs": 'pub fn marker() {}\n',
+    "dependency/Cargo.toml": '[package]\nname = "cache-fixture-dependency"\nversion = "0.0.0"\nedition = "2024"\n',
+    "dependency/src/lib.rs": 'pub fn marker() -> u8 { 1 }\n',
+  };
+  for (const [path, content] of Object.entries(fixture)) {
+    const file = join(writer, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, content);
+  }
+  const toolchain = /^channel = "([^"]+)"$/m.exec(readFileSync(join(REPO, "device-core/rust-toolchain.toml"), "utf8"))?.[1];
+  assert.ok(toolchain, "device-core has a pinned Rust toolchain");
+  const env = {
+    ...process.env,
+    RUSTUP_TOOLCHAIN: toolchain,
+    CARGO_HOME: join(dir, "cargo-home"),
+    CARGO_TARGET_DIR: "target",
+    CARGO_BUILD_BUILD_DIR: "target",
+    CARGO_NET_OFFLINE: "true",
+    CARGO_INCREMENTAL: "1",
+  };
+  const cargo = (cwd: string, args: string[]) => spawnSync("cargo", args, { cwd, env, encoding: "utf8" });
+  const output = (r: ReturnType<typeof cargo>): string => [r.error, r.stdout, r.stderr].join("\n");
+  const lockedRelease = ["--locked", "--release"];
+
+  let result = cargo(writer, ["generate-lockfile"]);
+  assert.equal(result.status, 0, output(result));
+  cpSync(writer, reader, { recursive: true, preserveTimestamps: true });
+  const readerSource = join(reader, "checks/src/lib.rs");
+  writeFileSync(readerSource, '#[test]\nfn checkout_marker() { assert_eq!(cache_fixture_dependency::marker(), 2, "from the reader checkout"); }\n');
+  utimesSync(readerSource, 1_600_000_000, 1_600_000_000);
+
+  result = cargo(writer, ["test", ...lockedRelease, "--workspace", "--no-run"]);
+  assert.equal(result.status, 0, output(result));
+  result = cargo(writer, ["build", ...lockedRelease, "-p", "iamreal-device-core", "--lib"]);
+  assert.equal(result.status, 0, output(result));
+  const target = join(writer, "target");
+  assert.ok(existsSync(join(target, "release/libiamreal_device_core.a")), "the writer built a static library");
+  const testDepInfo = filesUnder(join(target, "release/.fingerprint"))
+    .find((file) => basename(dirname(file)).startsWith("iamreal-device-checks-") && basename(file).startsWith("dep-test-lib-"));
+  assert.ok(testDepInfo, "the writer built the checks unit test");
+  assert.ok(statSync(readerSource).mtimeMs < statSync(testDepInfo).mtimeMs);
+  const clean = spawnSync("bash", ["-e", "-c", commandOf(K, "cache-device-core", cleanWorkspaceStep)], { cwd: writer, env, encoding: "utf8" });
+  assert.equal(clean.status, 0, output(clean));
+  assert.deepEqual(filesUnder(target).filter((file) => /iamreal[-_]device[-_](checks|core)|checkout_integration/.test(relative(target, file))), []);
+
+  cpSync(target, join(reader, "target"), { recursive: true, preserveTimestamps: true });
+  result = cargo(reader, ["test", "-v", ...lockedRelease, "-p", "iamreal-device-checks", "--lib", "checkout_marker"]);
+  assert.equal(result.status, 101, output(result));
+  assert.match(output(result), /Compiling iamreal-device-checks/);
+  assert.match(output(result), /Fresh cache-fixture-dependency/);
+  assert.match(output(result), /from the reader checkout/);
 });
 
 test("every file the caches' keys hash is there: hashFiles would leave a misspelt one out of the key without a word", () => {
