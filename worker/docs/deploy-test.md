@@ -39,7 +39,7 @@ Worker 上傳步驟使用 `test` environment 的 `CLOUDFLARE_API_TOKEN_TEST` 和
 - 釘在 commit 上的五個 action（清單在 [`test/workflows.ts`](../test/workflows.ts) 的 `ACTIONS`）
 - npm 上的 pnpm 10.16.1：沒有核對雜湊
 - `pnpm-lock.yaml` 裡的套件，包括 wrangler：pnpm 核對 lockfile 記的雜湊，所以換來源換不了內容，但 lockfile 本身就是提交的一部分
-- 金鑰發布步驟會執行 `worker/scripts/proving-keys.ts` 及它匯入的模組，包括 `proving-key-buckets.ts`、`iamreal-protocol/circuits.ts`、`worker/src/settings.ts`、Wrangler 的設定解析器和 Node 內建模組。它讀取同次建置的 `gzip.sha256` 和 gzip 檔，並呼叫執行環境的 curl。審查時一併看這些程式、設定及其依賴。R2 憑證由 stdin 交給 curl。
+- 金鑰發布步驟會執行 `worker/scripts/proving-keys.ts` 及它匯入的模組，包括 `proving-key-buckets.ts`、`iamreal-protocol/circuits.ts`、`worker/src/settings.ts`、Wrangler 的設定解析器和 Node 內建模組。它讀取同次建置的 `gzip.sha256` 和 gzip 檔，並呼叫執行環境的 curl、Python 3 和 `check-proving-key-gzip.py`（只用標準函式庫）。審查時一併看這些程式、設定及其依賴。R2 憑證由 stdin 交給 curl。
 - `pnpm-workspace.yaml`：安裝時一定會讀，設定能改裝進來的套件（例如 `patchedDependencies` 加一個 `patches/` 的修補，在 `--ignore-scripts --ignore-pnpmfile` 之下照樣套到 wrangler 上，試過）。
 - `worker/site/`：Static Assets 的檔案。`pages.css`、`copy.js`、`count.js`、`deck.js`、`demo.js`、`feedback.js`、`more.js`、`favicon.ico`、`fonts/`、`og-image.png`、`_headers`、`_redirects` 不在 `build` 工作交出來的東西裡，是 `deploy` 工作從自己的 checkout 上傳的；`_headers` 和 `_redirects` 決定這些檔案帶什麼標頭、哪些網址轉到哪裡。`build` 工作的檢查核對過同一個 commit 的這十二個檔（`checkSiteFiles`）。`proof/` 底下的過卡頁面是 `build` 工作建置、檢查過再交過來的（`checkProofPages`）
 - `build` 工作從鎖檔安裝網頁的建置套件，編譯固定版本的 Spartan2、Circom，核對見證計算器的 SHA-256，再用 Vite 建置過卡頁面。`build` 工作無部署權杖，證明金鑰由獨立的網域提供。
@@ -52,7 +52,11 @@ Worker 上傳步驟使用 `test` environment 的 `CLOUDFLARE_API_TOKEN_TEST` 和
 
 R2 憑證的範圍最小到一個桶。金鑰桶與 `DATA` 分開，讓部署的 R2 憑證無法覆寫公布的證明紀錄與清冊。金鑰檔若被換掉，瀏覽器核對雜湊後會拒絕使用。桶名設定在 [`worker/scripts/proving-key-buckets.ts`](../scripts/proving-key-buckets.ts)，網域設定在 [`protocol/src/circuits.ts`](../../protocol/src/circuits.ts)。若建立時改名，在第一次部署前更新對應設定。若網域有改，重產 `worker/site/_headers`，同步更新網址文件與建置測試。部署程式無法辨識誤發的跨桶憑證，直接 R2 權限靠維護者建立並核對每把憑證只限單一金鑰桶的 `Object Read & Write`。既有 Worker Editor 權杖仍可部署經 `DATA` binding 間接影響資料桶的程式。
 
-部署以 `gzip -n` 封裝自己從原始碼重建並對過 `circuits/card-proof/artifacts.sha256` 的兩把金鑰。建置時解壓並核對未壓縮長度與 SHA-256，依未壓縮雜湊命名為 `proving-keys/<SHA-256>.key.gz`。物件使用 `Content-Type: application/gzip`、`Cache-Control: public, max-age=31536000, immutable`，省略 `Content-Encoding`。建置把壓縮檔本身的 SHA-256 寫進 `gzip.sha256`，隨同一份 `proving-keys` artifact 交接。上傳前、查驗既有物件和公開下載都用這份清單驗整個壓縮檔。已有物件的壓縮位元組與標頭都相符才沿用。新檔用 S3 的條件式寫入（`If-None-Match: *`）。換金鑰後繼續保留舊檔，供已載入的頁面和退回舊版使用。金鑰桶不設到期規則。上傳需要支援 SigV4 和 `%header{}` 的 curl（7.84 以上）。用相同的 gzip 實作與版本重跑，才能沿用已發布的位元組。Actions 的封裝步驟會印出 `gzip --version`。本機部署要用同一版本的 gzip；若本機編出的 gzip 與已發布物件不同，部署會停在金鑰檢查。
+部署以 `gzip -n` 封裝自己從原始碼重建、對過 `circuits/card-proof/artifacts.sha256` 的兩把金鑰。以未壓縮內容的 SHA-256 命名為 `proving-keys/<SHA-256>.key.gz`。建置把兩個壓縮檔的 SHA-256 寫進 `gzip.sha256`，隨 `proving-keys` artifact 交接。上傳前，再核對兩個壓縮檔的 SHA-256，嚴格解壓並核對未壓縮長度與 SHA-256。
+
+已存在的物件只要嚴格解壓後符合固定長度和 SHA-256、標頭正確，就直接沿用。這允許 macOS 與 Linux 使用不同的 gzip 實作。嚴格檢查只接受一個完整的 gzip member，拒絕結尾多餘資料。缺檔才用 `If-None-Match: *` 新增。物件標頭為 `Content-Type: application/gzip`、`Cache-Control: public, max-age=31536000, immutable`，省略 `Content-Encoding`。金鑰桶不設到期規則，讓舊頁面和回退版本繼續下載。
+
+發布程式從 R2 讀回既有或剛新增的物件，把讀到的 gzip 雜湊記在 `r2-gzip.sha256` 並印出兩行。Worker 上傳前後的公開檢查都以這份清單核對 R2 與公開下載的位元組，並再次嚴格解壓。部署工具使用 Python 3 標準函式庫的 zlib，以及支援 SigV4 和 `%header{}` 的 curl（7.84 以上）。
 
 #### 維護者設定測試金鑰桶
 
@@ -88,4 +92,4 @@ R2 憑證的範圍最小到一個桶。金鑰桶與 `DATA` 分開，讓部署的
 2. 在無部署憑證的 `build` 工作，以 Vite `production` mode 建置過卡頁面，生成正式的 Static Assets `_headers`（`siteHeaders("production")`）。部署前驗證頁面使用正式資料網域和金鑰網域，CSP 的 `connect-src` 包含 `https://data.iamreal.tw` 和 `https://keys.iamreal.tw`。
 3. 同一個建置工作從原始碼重建金鑰，執行 `node --experimental-strip-types worker/scripts/proving-keys.ts pack <重建目錄> <輸出目錄>`，把兩個 gzip 和 `gzip.sha256` 交給同一次執行的上傳工作。
 4. 正式工作核准後，僅在發布金鑰步驟讀取該環境的 R2 憑證與帳號編號，執行 `node --experimental-strip-types worker/scripts/proving-keys.ts upload production <封裝目錄>`。
-5. 執行無憑證的 `node --experimental-strip-types worker/scripts/proving-keys.ts check production <封裝目錄>`，驗過兩把金鑰才上傳 Worker。上傳成功後用同一指令再複查一次。檢查帶 `https://iamreal.tw` 的 Origin 讀取正式金鑰網域。
+5. 執行無憑證的 `node --experimental-strip-types worker/scripts/proving-keys.ts check production <封裝目錄>`，驗過兩把金鑰才上傳 Worker。上傳成功後用同一指令再複查一次。檢查帶 `https://iamreal.tw` 的 Origin 讀取正式金鑰網域，與上一步在同一目錄記下的 `r2-gzip.sha256` 核對。

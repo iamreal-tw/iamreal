@@ -20,7 +20,7 @@ const SITE_ORIGIN = "https://test.iamreal.tw";
 const FIXTURE_KEYS = [
   { keySha256: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", raw: "hello" },
   { keySha256: "486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7", raw: "world" },
-].map((key) => ({ ...key, gzipSha256: createHash("sha256").update(gzipSync(key.raw)).digest("hex") }));
+].map((key) => ({ ...key, keyBytes: Buffer.byteLength(key.raw), gzipSha256: createHash("sha256").update(gzipSync(key.raw)).digest("hex") }));
 const KEY_HEADERS = {
   "Content-Type": "application/gzip",
   "Access-Control-Allow-Origin": SITE_ORIGIN,
@@ -110,17 +110,23 @@ test("downloads both proving keys and rejects missing, inaccessible or invalid g
     ["hello", { "Cache-Control": "public, max-age=31536000" }, /Cache-Control/],
     ["hello", { "Content-Type": "application/octet-stream" }, /gzip HTTP metadata/],
     ["hello", { "Content-Encoding": "gzip" }, /gzip HTTP metadata/],
-    ["hi", {}, /gzip SHA-256/],
-    ["world", {}, /gzip SHA-256/],
+    ["hi", {}, /uncompressed length/],
+    ["world", {}, /uncompressed SHA-256/],
   ] as const;
   for (const [raw, headers, reason] of cases) {
     const reader = keyWith(path, () => new Response(new Uint8Array(gzipSync(raw)), { headers: { ...KEY_HEADERS, ...headers } }));
     await failsOnly({ keys: reader }, `the proving key domain: GET ${path}`, reason);
   }
-  for (const gzip of [gzipSync("hello", { level: 1 }), Buffer.concat([gzipSync("hello"), Buffer.from([0])])]) {
+  const gzip = gzipSync("hello");
+  const altered = [
+    [gzipSync("hello", { level: 1 }), /public gzip SHA-256 differs from R2/],
+    [Buffer.concat([gzip, Buffer.from([0])]), /gzip has trailing data or another member/],
+    [Buffer.concat([gzip, gzipSync("")]), /gzip has trailing data or another member/],
+  ] as const;
+  for (const [body, reason] of altered) {
     await failsOnly({
-      keys: keyWith(path, () => new Response(new Uint8Array(gzip), { headers: KEY_HEADERS })),
-    }, `the proving key domain: GET ${path}`, /gzip SHA-256/);
+      keys: keyWith(path, () => new Response(new Uint8Array(body), { headers: KEY_HEADERS })),
+    }, `the proving key domain: GET ${path}`, reason);
   }
   await failsOnly({
     keys: keyWith(path, (headers) => headers?.Origin === "https://example.com"

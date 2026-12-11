@@ -27,7 +27,7 @@
 // - the data domain lets the pages of every site, the site's own among them,
 //   read it from a browser (CORS).
 // - both gzip proving keys can be read from the site origin and match the
-//   gzip SHA-256 digests recorded by the deployment build.
+//   gzip SHA-256 digests read back from the R2 bucket.
 //
 // On the local Worker of `pnpm local` (scripts/local.ts) the data domain is
 // the site's own origin, and the same command checks it:
@@ -57,7 +57,7 @@ import { testProofLogLine } from "./copy.ts";
 import { newestCrls, readIndex } from "../src/crl-index.ts";
 import { EVERY_RESPONSE, PROOF_LOG_PAGE_CACHE, PROOF_LOG_PAGE_REVALIDATE, SCRIPT_PAGE_HEADERS, VISITOR_FILE_CACHE, TEST_SITE_HEADERS, VISITOR_HEADERS } from "../src/headers.ts";
 import { PROVING_KEY_ORIGINS, provingKeyPath } from "iamreal-protocol/circuits.ts";
-import { checkProvingKey, readPackedProvingKeys, type PackedProvingKey } from "../scripts/proving-keys.ts";
+import { checkProvingKey, readPublishedProvingKeys, type PackedProvingKey } from "../scripts/proving-keys.ts";
 
 /** Sends a GET for a path of the site or of the data domain, with these request headers if any; redirects are not followed. */
 export type Reader = (path: string, headers?: Readonly<Record<string, string>>) => Promise<Response>;
@@ -290,8 +290,8 @@ export async function runSiteCheck(site: string, data: string): Promise<number> 
   // The data domain at the site's own origin: the local Worker of `pnpm local`.
   const local = new URL(site).origin === new URL(data).origin;
   const packed = process.env.IAMREAL_PROVING_KEYS_DIR;
-  if (!local && !packed) throw new Error("Set IAMREAL_PROVING_KEYS_DIR to the deployment's proving-keys artifact directory");
-  const provingKeys = local ? [] : readPackedProvingKeys(packed!);
+  if (!local && !packed) throw new Error("Set IAMREAL_PROVING_KEYS_DIR to a directory containing r2-gzip.sha256 from the proving key publish step");
+  const provingKeys = local ? [] : readPublishedProvingKeys(packed!);
   console.log(`${site} and ${data}, ${today} in Taiwan; wrangler.jsonc says the test log was last cleared on ${clearedOn}`);
   if (local) console.log("the data domain is the site's own origin (pnpm local): skipping CORS, daily publication and the deployed proving keys");
   const lines = await checkSite({ site: reader(site), data: reader(data), keys: reader(PROVING_KEY_ORIGINS.test), provingKeys, today, clearedOn, siteOrigin: new URL(site).origin, local });
