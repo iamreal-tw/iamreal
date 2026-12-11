@@ -2,9 +2,12 @@
 import poseidon from "../../../spec/vectors/poseidon7.json" with { type: "json" };
 import crls from "../../../spec/vectors/revocation-tree.json" with { type: "json" };
 import paths from "../../../spec/vectors/revocation-tree-poseidon7.json" with { type: "json" };
+import goCrls from "../../../crl/testdata/expected.json" with { type: "json" };
+import duplicateCrl from "../../../crl/testdata/duplicate.crl?url&inline";
+import duplicateIssuer from "../../../crl/testdata/issuer-public-key.der?url&inline";
 import { bytesOfBigint, bytesOfHex, concatBytes, hexOf } from "iamreal-protocol/bytes.ts";
 import type { Fetch } from "../../src/api.ts";
-import { KEY_WORDS, usableCrl, wordsOfKey } from "../../src/crl/crl.ts";
+import { KEY_WORDS, keyAt, parseCrl, usableCrl, wordsOfKey } from "../../src/crl/crl.ts";
 import { TREE_DEPTH, type TreeResult } from "../../src/crl/tree.ts";
 import { createTreeBuilder } from "../../src/crl/wasm-tree.ts";
 import { importRsaKey } from "../../src/issuers.ts";
@@ -27,6 +30,10 @@ function encoded(result: TreeResult): string {
 
 function check(actual: TreeResult, expected: TreeResult, label: string) {
   if (encoded(actual) !== encoded(expected)) throw new Error(`revocation tree mismatch: ${label}`);
+}
+
+function fixtureBytes(url: string): Uint8Array<ArrayBuffer> {
+  return Uint8Array.from(atob(url.slice(url.indexOf(",") + 1)), (c) => c.charCodeAt(0));
 }
 
 export async function verifyTreeWorkers(fetch: Fetch) {
@@ -75,6 +82,25 @@ export async function verifyTreeWorkers(fetch: Fetch) {
         }
       }
     }
+
+    // Reuse the signed Go fixture and its expected root. The DER has three
+    // entries, including one duplicate, and only two distinct tree keys.
+    const duplicate = goCrls.find(({ name }) => name === "duplicate")!;
+    const der = fixtureBytes(duplicateCrl);
+    const issuer = await crypto.subtle.importKey(
+      "spki", fixtureBytes(duplicateIssuer), { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"],
+    );
+    const { keys, count } = await usableCrl(der, issuer, (issuer.algorithm as RsaHashedKeyAlgorithm).modulusLength);
+    if (parseCrl(der).entryCount !== duplicate.entries || count !== 2) {
+      throw new Error("signed duplicate CRL did not yield two unique keys");
+    }
+    const root = BigInt(`0x${duplicate.root}`);
+    for (let i = 0; i < count; i++) {
+      await compare(keys, keyAt(keys, i), { inTree: true, root }, "duplicate CRL member");
+    }
+    const [absent, ...parallel] = await build(keys, 0xabcdefn);
+    if (!absent || absent.inTree || absent.proof.root !== root) throw new Error("unexpected duplicate CRL absence result");
+    for (const result of parallel) check(result, absent, "duplicate CRL absence");
 
     // A fixed seed makes mismatches reproducible. Include a tree whose keys
     // all use the same low two bits, as well as well-distributed inputs.

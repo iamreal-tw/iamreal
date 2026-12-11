@@ -31,9 +31,11 @@ export function workerSession(start: () => Worker, signal?: AbortSignal) {
           rejected = reject;
           worker.onmessage = ({ data }: MessageEvent<Reply<T> | { progress: P }>) => {
             if (!data || typeof data !== "object") reject(new Error("WASM worker reply could not be read"));
-            else if ("progress" in data) onProgress?.(data.progress);
-            else if ("result" in data) resolve(data.result);
-            else reject(data.artifact ? new ArtifactError(data.artifact, "could not be loaded", data.integrity) : new Error("WASM worker failed"));
+            else if ("progress" in data && onProgress && !("result" in data) && !("error" in data)) onProgress(data.progress);
+            else if ("result" in data && !("progress" in data) && !("error" in data)) resolve(data.result);
+            else if ("error" in data && data.error === true && !("progress" in data) && !("result" in data)) {
+              reject(data.artifact ? new ArtifactError(data.artifact, "could not be loaded", data.integrity) : new Error("WASM worker failed"));
+            } else reject(new Error("WASM worker reply could not be read"));
           };
           worker.postMessage(request, transfer);
         });

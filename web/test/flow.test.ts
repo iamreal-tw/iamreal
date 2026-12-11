@@ -13,12 +13,16 @@ import { HipkiCard } from "../src/card/hipki.ts";
 import { PinHolder } from "../src/card/pin-holder.ts";
 import type { TreeBuilder } from "../src/crl/build.ts";
 import { keyAt } from "../src/crl/crl.ts";
+import type { TreeRequest } from "../src/crl/tree-worker.ts";
+import { TREE_PART_BYTES } from "../src/crl/tree.ts";
+import { createTreeBuilder } from "../src/crl/wasm-tree.ts";
 import { DEVICE_ID_KEY, type FlowCounts, cardProofCounts, reasonOf } from "../src/counts.ts";
 import { CardProofFlow, type CardStatus, type Choice, type Consequence, FlowStop, HELD_CHALLENGE_MS, IDLE_MS, NewDay, type Progress, type Stop } from "../src/flow.ts";
 import type { IssuerName } from "../src/issuers.ts";
 import { ArtifactError, CIRCUITS, provingKeyPath } from "../src/prover/artifacts.ts";
 import type { Prover } from "../src/prover/prover.ts";
 import { memoryStore } from "../src/storage.ts";
+import { readItemOf } from "../src/ui/messages.ts";
 import { readCount } from "iamreal-protocol/counts.ts";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { declarationCode } from "iamreal-protocol/declaration-code.ts";
@@ -1691,6 +1695,49 @@ describe("proving key preparation alongside the CRL checks", () => {
       s.flow.cancel();
     }
   });
+
+  for (const split of [0, 1, 2] as const) {
+    for (const [label, reply] of [
+      ["an incomplete absence proof", { result: { inTree: false } }],
+      ["only progress", { progress: 1 }],
+    ] as const) {
+      test(`${1 << split} tree workers stop at the CRL check after receiving ${label}`, async (t) => {
+        const module = new WebAssembly.Module(Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0));
+        const started: FakeTreeWorker[] = [];
+        class FakeTreeWorker {
+          onmessage?: (event: { data: unknown }) => void;
+          terminated = false;
+          constructor() { started.push(this); }
+          postMessage(request: TreeRequest) {
+            const data = request.kind === "part" ? { result: new ArrayBuffer(TREE_PART_BYTES) } : reply;
+            queueMicrotask(() => this.onmessage?.({ data }));
+          }
+          terminate() { this.terminated = true; }
+        }
+        const current = Object.getOwnPropertyDescriptor(globalThis, "Worker");
+        Object.defineProperty(globalThis, "Worker", { configurable: true, value: FakeTreeWorker });
+        t.after(() => {
+          if (current) Object.defineProperty(globalThis, "Worker", current);
+          else Reflect.deleteProperty(globalThis, "Worker");
+        });
+        const s = await setup({ treeBuilder: createTreeBuilder(module, () => split) });
+        try {
+          await s.flow.readCard();
+          const stop = await settledWithin(s.flow.checksDone());
+          assert.notEqual(stop, "still running");
+          assert.ok(typeof stop === "object" && stop.code === "engine" && stop.operation === "tree");
+          assert.equal(readItemOf(stop), "crl");
+          assert.equal(s.flow.phase, "stopped");
+          assert.equal(s.progress.includes("tree"), false);
+          assert.equal(s.card.signed.length, 0);
+          assert.equal(started.length, split === 0 ? 1 : (1 << split) + 1);
+          assert.ok(started.every((worker) => worker.terminated));
+        } finally {
+          s.flow.cancel();
+        }
+      });
+    }
+  }
 
   test("cancelling at the end of CRL verification leaves the remembered number unchanged", async () => {
     const s = await setup({ remembered: { G3: 99n } });

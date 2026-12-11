@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { createTreeBuilder, treeSplitBits } from "../src/crl/wasm-tree.ts";
 import type { TreeRequest } from "../src/crl/tree-worker.ts";
-import { TREE_PART_BYTES } from "../src/crl/tree.ts";
+import { TREE_DEPTH, TREE_PART_BYTES } from "../src/crl/tree.ts";
 
 class TestWorker {
   request?: TreeRequest;
@@ -131,7 +131,10 @@ test("unreadable subtree responses cancel the whole build", async (t) => {
   const builder = createTreeBuilder(module, () => 1);
   for (const [response, expected] of [
     [null, /WASM worker reply could not be read/],
+    [{ unknown: true }, /WASM worker reply could not be read/],
+    [{ progress: 1 }, /WASM worker reply could not be read/],
     [{ result: new ArrayBuffer(0) }, /invalid revocation subtree/],
+    [{ result: revoked }, /invalid revocation subtree/],
   ] as const) {
     const first = started.length;
     const result = builder.build(words(0, 1), 2, 1n);
@@ -139,6 +142,28 @@ test("unreadable subtree responses cancel the whole build", async (t) => {
     await assert.rejects(result, expected);
     assert.equal(started.length, first + 2);
     assert.ok(started.every((worker) => worker.terminated));
+  }
+});
+
+test("a final tree result needs the fields of its declared variant", async (t) => {
+  const { started } = workers(t);
+  const builder = createTreeBuilder(module, () => 0);
+  const proof = { root: 7n, siblings: Array<bigint>(TREE_DEPTH).fill(0n), isOld0: true, oldKey: 0n, oldValue: 0n };
+  for (const result of [
+    new ArrayBuffer(TREE_PART_BYTES),
+    { inTree: true, root: "7" },
+    { inTree: 0, proof },
+    { inTree: false, proof: { ...proof, root: undefined } },
+    { inTree: false, proof: { ...proof, siblings: [] } },
+    { inTree: false, proof: { ...proof, siblings: Array(TREE_DEPTH) } },
+    { inTree: false, proof: { ...proof, isOld0: 1 } },
+    { inTree: false, proof: { ...proof, oldKey: undefined } },
+    { inTree: false, proof: { ...proof, oldValue: 0 } },
+  ]) {
+    const pending = builder.build(words(0), 1, 1n);
+    started.at(-1)!.reply({ result });
+    await assert.rejects(pending, /invalid revocation tree result/);
+    assert.ok(started.at(-1)!.terminated);
   }
 });
 

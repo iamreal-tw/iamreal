@@ -88,7 +88,7 @@ class Engine implements Prover {
       );
       try {
         const request: ProofRequest = { prepare: { name, module, dataOrigin: this.opts.dataOrigin, cache } };
-        await worker.call<null, KeyDownloadProgress>(request, [], onDownload);
+        await worker.call<null, KeyDownloadProgress>(request, [], (progress) => onDownload?.(progress));
         return worker;
       } catch (error) {
         worker.close();
