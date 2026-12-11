@@ -1465,7 +1465,8 @@ const extra = (v: YamlMap, allowed: readonly string[]): string[] => Object.keys(
  * The problems with caches (CACHE_MODE) that are read line by line as
  * written, so that they hold whatever job or step the line is in: a
  * `cache-mode` below the top level, which would override the workflow's, and
- * a cache action the workflow's mode does not go with. A line with
+ * a cache action the workflow's mode does not go with. Cache keys must
+ * match exactly, so no workflow may set `restore-keys`. A line with
  * `actions/cache` in it that is not a comment is a use of a cache action. The
  * caches the other actions keep are off where the jobs written here use
  * them: WITH gives setup-node `package-manager-cache: false` and setup-go
@@ -1478,6 +1479,7 @@ function cacheProblems(file: string, text: string): string[] {
   for (const [i, l] of text.split("\n").entries()) {
     if (/^ *#/.test(l)) continue;
     if (/cache-mode/.test(l) && !/^cache-mode: /.test(l)) problems.push(`${file}: line ${i + 1}: cache-mode below the top level, or not written as the key of a line`);
+    if (/^ *["']?restore-keys["']? *:/.test(l)) problems.push(`${file}: line ${i + 1}: restore-keys allows a partial cache match`);
     if (!/actions\/cache/.test(l)) continue;
     const action = /uses: (actions\/cache(?:\/[\w.-]+)*)@/.exec(l)?.[1] ?? "actions/cache";
     const p = (s: string): number => problems.push(`${file}: line ${i + 1}: uses ${action}${s}`);

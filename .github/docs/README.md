@@ -134,7 +134,7 @@ Spartan2 的重建另外讀七個檔案：`spec/proof-verification.md` 及 `spec
 
 說明 `main` 的合併佇列如何運作。見 [`docs/merge-queue.md`](merge-queue.md)。
 
-## 快取（#203、#838）
+## 快取（#203、#838、#1380）
 
 說明哪些工作還原快取、快取存什麼，以及快取的鍵是什麼。見 [`docs/caches.md`](caches.md)。
 
