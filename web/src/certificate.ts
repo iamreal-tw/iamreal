@@ -1,8 +1,9 @@
-// The cardholder's certificate, checked on the device before any PIN is
-// asked: the same structural walk as the circuit (circuits/noir/lib/src/der.nr at
-// the repository's root, ADR-0008 to ADR-0011), validity on today's date in
-// Taiwan, and MOICA's signature (spec/issuers.md). A card that cannot pass
-// is told so here, and the reason goes back to the caller only (ADR-0016).
+// The device checks the cardholder's certificate before asking for a PIN.
+// It walks the TBS fields covered by CardCertificate in
+// circuits/card-proof/certificate.circom (ADR-0008 to ADR-0011),
+// checks validity on today's date in Taiwan and verifies MOICA's
+// signature (spec/issuers.md). The reason a card fails goes back
+// only to the caller (ADR-0016).
 import { equalBytes } from "iamreal-protocol/bytes.ts";
 import { DerError, TAG, children, content, expectTlv, oidString, readTlv, whole } from "./der.ts";
 import { type IssuerKey, importRsaKey, rsaVerify } from "./issuers.ts";
@@ -46,7 +47,7 @@ export interface CardCertificate {
   name: string;
 }
 
-// The byte strings der.nr pins (circuits/noir/lib/src/der.nr).
+// DER encodings checked by the device's certificate walk.
 const hex = (s: string): Uint8Array => Uint8Array.from(s.match(/../g)!.map((b) => parseInt(b, 16)));
 export const MAX_TBS_LEN = 1536;
 export const MAX_SIGNED_LEN = MAX_TBS_LEN - 9;
@@ -82,9 +83,10 @@ class WalkFailure extends Error {
 }
 
 /**
- * Port of der.nr `check_certificate` without the validity comparison: every
- * offset is derived from the structure, every read stays under the TBS
- * length (the circuit asserts the last one is).
+ * Walks the DER structure specified in spec/device-checks.md.
+ * The walk was ported from the frozen Noir reference (der.nr).
+ * It derives each offset from the structure and bounds every read
+ * by the TBS length. The caller checks the extracted validity dates.
  */
 export function walkTbs(tbs: Uint8Array): Walk {
   const out: Walk = { failure: null };
