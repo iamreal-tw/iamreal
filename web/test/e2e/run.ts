@@ -53,12 +53,12 @@ const rootVectors: { name: string; root: string }[] = JSON.parse(
   readFileSync(new URL("../../../spec/vectors/revocation-tree-poseidon7.json", import.meta.url), "utf8"),
 ).crls;
 
-type Scenario = "good" | "repeat" | "replaced" | "no-entropy" | "cancel-witness" | "bad-key" | "stalled-key" | "bad-reactor";
+type Scenario = "good" | "repeat" | "replaced" | "no-entropy" | "cancel-witness" | "failed-subtree" | "cached-key" | "bad-key" | "short-key" | "stalled-key" | "bad-reactor";
 const cases: { name: IssuerName; scenario: Scenario }[] = (issuers as IssuerName[]).flatMap(name => [
   { name, scenario: "good" }, { name, scenario: "repeat" },
 ]);
 const testIssuer = cases[0]!.name;
-for (const scenario of ["replaced", "no-entropy", "cancel-witness", "bad-key", "stalled-key", "bad-reactor"] as const) cases.push({ name: testIssuer, scenario });
+for (const scenario of ["replaced", "no-entropy", "cancel-witness", "failed-subtree", "cached-key", "bad-key", "short-key", "stalled-key", "bad-reactor"] as const) cases.push({ name: testIssuer, scenario });
 const worlds = new Map<IssuerName, Awaited<ReturnType<typeof makeWorld>>>();
 const first = new Map<IssuerName, Submission>();
 const clock = Date.now();
@@ -75,6 +75,9 @@ for (const { name, scenario } of cases) {
   const vectorKey = await importRsaKey(BigInt(vectorIssuer.modulus), issuer.bits);
   const keys = await usableCrl(bytesOfHex(vector.crl), vectorKey, issuer.bits);
   const serials = Array.from({ length: keys.count }, (_, i) => keyAt(keys.keys, i));
+  if (scenario === "failed-subtree") {
+    serials.push(...Array.from({ length: 4096 }, (_, i) => (1n << 64n) + BigInt(i)));
+  }
   const crl = await mirror(world, [{ serials, crlNumber: 4242n, thisUpdate: new Date(clock) }]);
   const backend = new FakeBackend({
     files: new Map(crl.map(file => [file.path, file.bytes])), clock: () => clock,
@@ -88,6 +91,7 @@ for (const { name, scenario } of cases) {
     issuers: world.issuers.map(issuer => ({ ...issuer, modulus: issuer.modulus.toString(16) })),
     runs: [{ threads: scenario === "replaced" ? "bob" : "alice" }],
     cancelWitness: scenario === "cancel-witness",
+    treeVectors: name === testIssuer && scenario === "good",
   });
   let keyDownloads = 0;
   let keyClosed = false;
@@ -98,9 +102,12 @@ for (const { name, scenario } of cases) {
       res.setHeader("Content-Security-Policy", CONTENT_SECURITY_POLICY);
       res.setHeader("Cache-Control", "no-store");
       if (path === "/__fixture.json") return void res.writeHead(200, { "Content-Type": "application/json" }).end(fixture);
+      if (scenario === "cached-key" && path === "/__prime-key") return void res.writeHead(200, { "Content-Type": "text/html" }).end("<!doctype html><title>Prime the key cache</title>");
       if (path === provingKeyPath(circuitName)) {
         keyDownloads++;
-        res.writeHead(200, { "Content-Type": "application/gzip" });
+        const cacheable = scenario === "cached-key" || scenario === "bad-key" || scenario === "short-key";
+        res.writeHead(200, { "Content-Type": "application/gzip", ...(cacheable && { "Cache-Control": "public, max-age=31536000, immutable" }) });
+        if (scenario === "short-key") return void res.end(gzipSync(Buffer.alloc(1024)));
         if (scenario === "stalled-key") {
           res.once("close", () => { keyClosed = true; });
           res.write(gzipSync(Buffer.alloc(1024)).subarray(0, -8));
@@ -109,7 +116,8 @@ for (const { name, scenario } of cases) {
         const key = join(artifacts, String(issuer.bits), "proving.key");
         // Keep the length and gzip format valid while changing the digest.
         const file = createReadStream(key);
-        const raw = scenario === "bad-key" ? Readable.from((async function* () {
+        const corrupt = scenario === "bad-key" || (scenario === "cached-key" && keyDownloads === 1);
+        const raw = corrupt ? Readable.from((async function* () {
           let first = true;
           for await (const chunk of file) {
             if (first) chunk[0] ^= 1;
@@ -135,6 +143,15 @@ for (const { name, scenario } of cases) {
           // A different, valid module with an extra empty custom section.
           bytes = Buffer.concat([bytes, Buffer.from([0, 1, 0])]);
           assert.ok(WebAssembly.validate(bytes));
+        }
+        if (scenario === "failed-subtree" && /\/tree-worker-[^/]+\.js$/.test(path)) {
+          bytes = Buffer.concat([Buffer.from(`
+            self.addEventListener("message", (event) => {
+              if (event.data.kind !== "part" || event.data.serial === undefined) return;
+              event.stopImmediatePropagation();
+              self.postMessage({ error: true });
+            }, { capture: true });
+          `), bytes]);
         }
         if (/\/proof-worker-[^/]+\.js$/.test(path)) {
           if (scenario === "no-entropy") {
@@ -177,6 +194,24 @@ for (const { name, scenario } of cases) {
       const getRandomValues = crypto.getRandomValues.bind(crypto);
       crypto.getRandomValues = bytes => bytes.length === 16 ? bytes.fill(42) : getRandomValues(bytes);
     ` });
+    if (scenario === "failed-subtree") await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `
+      Object.defineProperties(navigator, {
+        hardwareConcurrency: { value: 6 },
+        deviceMemory: { value: 8 }
+      });
+      window.treeWorkerEvents = [];
+      window.Worker = class extends Worker {
+        postMessage(message, transfer) {
+          this.treeJob = message.kind;
+          if (this.treeJob) window.treeWorkerEvents.push(this.treeJob);
+          super.postMessage(message, transfer);
+        }
+        terminate() {
+          if (this.treeJob) window.treeWorkerEvents.push("terminate-" + this.treeJob);
+          super.terminate();
+        }
+      };
+    ` });
     if (scenario === "cancel-witness") await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `
       window.proofWorkerEvents = [];
       window.Worker = class extends Worker {
@@ -195,6 +230,21 @@ for (const { name, scenario } of cases) {
         }
       };
     ` });
+    if (scenario === "cached-key") {
+      await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `
+        window.keyCacheModes = [];
+        const post = Worker.prototype.postMessage;
+        Worker.prototype.postMessage = function (message, options) {
+          if (message.prepare) window.keyCacheModes.push(message.prepare.cache);
+          return post.call(this, message, options);
+        };
+      ` });
+      await page.goto(origin + "/__prime-key");
+      const path = JSON.stringify(provingKeyPath(circuitName));
+      const size = await page.eval<number>(`fetch(${path}, { credentials: "omit", cache: "default" }).then(async (response) => (await response.arrayBuffer()).byteLength)`);
+      assert.ok(size > 0);
+      assert.equal(keyDownloads, 1, "the HTTP cache holds the corrupt response before the flow starts");
+    }
     await page.goto(origin);
     const result = await page.waitFor<{
       error?: string;
@@ -205,15 +255,28 @@ for (const { name, scenario } of cases) {
       storage: { localStorage: Record<string, string>; sessionStorage: number; indexedDB: string[]; caches: string[]; cookies: string };
     }>("window.iamrealProofReport", "browser proof report", 300_000);
     assert.equal(result.error, undefined);
-    if (scenario === "bad-key" || scenario === "stalled-key" || scenario === "bad-reactor") {
+    if (name === testIssuer && scenario === "good") console.log("ok tree workers: 1, 2 and 4 match the shared vectors and fixed-seed trees");
+    if (scenario === "bad-key" || scenario === "short-key" || scenario === "stalled-key" || scenario === "bad-reactor") {
       const path = scenario === "bad-reactor" ? "/spartan/browser_proof.wasm" : provingKeyPath(circuitName);
-      assert.deepEqual(result.results.map(r => r.stop), [{ code: "artifact", path }]);
-      assert.equal(result.results[0]!.signed, 0);
+      const stopped = { stop: { code: "artifact", path }, signed: 0 };
+      assert.deepEqual(result.results.map(({ stop, signed }) => ({ stop, signed })), [stopped]);
       assert.equal(backend.log.some(r => r.path === "/api/v1/card-state"), false);
       assert.equal(backend.submissions.length, 0);
-      assert.equal(keyDownloads, scenario === "bad-reactor" ? 0 : 1);
+      const expectedDownloads = scenario === "bad-reactor" ? 0 : scenario === "stalled-key" ? 1 : 2;
+      assert.equal(keyDownloads, expectedDownloads);
       if (scenario === "stalled-key") assert.equal(keyClosed, true);
       console.log(`ok ${name}: ${scenario} stops the flow before the card signs`);
+      continue;
+    }
+    if (scenario === "failed-subtree") {
+      const stop = { code: "engine", operation: "tree", detail: "WASM worker failed" };
+      assert.deepEqual(result.results.map(({ stop, signed }) => ({ stop, signed })), [{ stop, signed: 0 }]);
+      assert.deepEqual(await page.eval<string[]>("window.treeWorkerEvents"), [
+        ...Array(4).fill("part"), ...Array(4).fill("terminate-part"),
+      ]);
+      assert.equal(backend.log.some(r => r.path === "/api/v1/card-state"), false);
+      assert.equal(backend.submissions.length, 0);
+      console.log(`ok ${name}: a failed subtree stops at the CRL check and terminates every subtree worker`);
       continue;
     }
     if (scenario === "replaced" || scenario === "no-entropy") {
@@ -240,7 +303,7 @@ for (const { name, scenario } of cases) {
     assert.equal(result.engine?.mode.threads, 1);
     assert.deepEqual(result.violations, []);
     assert.deepEqual(unmatched, []);
-    assert.equal(keyDownloads, 1);
+    assert.equal(keyDownloads, scenario === "cached-key" ? 2 : 1);
     const { localStorage, ...storage } = result.storage;
     assert.match(localStorage[DEVICE_ID_KEY]!, /^[0-9a-f]{32}\.\d{4}-\d{2}-\d{2}$/);
     assert.equal(localStorage[STORAGE_KEY_PREFIX + name], "4242");
@@ -275,6 +338,10 @@ for (const { name, scenario } of cases) {
     ], { input: concatBytes(frame(publicInputs), frame(badInputs)), encoding: "utf8", timeout: 120_000 });
     assert.equal(verdicts, "ready\nvalid\ninvalid\n");
     console.log(`ok ${name}: spartan-verify accepted the browser proof and rejected a changed declaration code`);
+    if (scenario === "cached-key") {
+      assert.deepEqual(await page.eval<string[]>("window.keyCacheModes"), ["default", "reload"]);
+      console.log(`ok ${name}: one cache-bypassing download recovered from a corrupt cached key`);
+    }
     if (scenario === "good") first.set(name, record);
     if (scenario === "repeat") {
       const { proof: _first, ...same } = first.get(name)!;
@@ -331,7 +398,10 @@ async function checkWorkerRecords(proofContainerUrl: string): Promise<void> {
   try {
     await worker.setClock(new Date(clock));
     for (const name of ["G2", "G3"] as const) {
-      worker.moica.serve(name, await makeCrl({ issuer: issuerKeys[name], serials: [1n, 2n], crlNumber, thisUpdate: new Date(clock) }));
+      // Large enough to use the production parallel path with the test
+      // browser capacity below, while still keeping the full flow quick.
+      const serials = Array.from({ length: 4096 }, (_, i) => BigInt(i + 1));
+      worker.moica.serve(name, await makeCrl({ issuer: issuerKeys[name], serials, crlNumber, thisUpdate: new Date(clock) }));
     }
     const round = await worker.runSchedule();
     assert.equal(round.outcome, "ok");
@@ -343,9 +413,22 @@ async function checkWorkerRecords(proofContainerUrl: string): Promise<void> {
         pin: "123456", clock, issuers: testIssuers, runs,
       });
       const before = (await worker.proofLog.stored()).proofLog.count;
-      const browser = await Browser.launch({ dir: out });
+      const browser = await Browser.launch({ dir: out, args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"] });
       try {
         const page = await browser.newPage();
+        await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `
+          Object.defineProperties(navigator, {
+            hardwareConcurrency: { value: 6 },
+            deviceMemory: { value: 8 }
+          });
+          window.treeJobs = [];
+          window.Worker = class extends Worker {
+            postMessage(message, transfer) {
+              if (["tree", "part", "join"].includes(message.kind)) window.treeJobs.push(message.kind);
+              super.postMessage(message, transfer);
+            }
+          };
+        ` });
         await page.goto(site.origin);
         const report = await page.waitFor<{
           error?: string;
@@ -354,6 +437,7 @@ async function checkWorkerRecords(proofContainerUrl: string): Promise<void> {
           storage: { localStorage: Record<string, string> };
         }>("window.iamrealProofReport", "Worker proof report", 300_000);
         assert.equal(report.error, undefined);
+        assert.deepEqual(await page.eval<string[]>("window.treeJobs"), runs.flatMap(() => ["part", "part", "part", "part", "join"]));
         assert.deepEqual(report.violations, []);
         assert.equal(report.storage.localStorage[STORAGE_KEY_PREFIX + name], String(crlNumber));
         const device = report.storage.localStorage[DEVICE_ID_KEY]!.split(".")[0]!;

@@ -40,9 +40,11 @@ export function provingKeyPath(name: CircuitName): string {
 
 export class ArtifactError extends Error {
   readonly path: string;
-  constructor(path: string, detail: string) {
+  readonly integrity: boolean;
+  constructor(path: string, detail: string, integrity = false) {
     super(`${path}: ${detail}`);
     this.path = path;
+    this.integrity = integrity;
   }
 }
 

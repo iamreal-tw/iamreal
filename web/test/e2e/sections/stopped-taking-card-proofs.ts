@@ -65,7 +65,7 @@ await tryStep("card proofs stopped: step 1 says so before a card is read; stoppe
     await waitStep("read", "step 2");
     await setPaused("proof_untrusted");
     const r = await readCard();
-    check(!r.done && r.item === "server" && r.why === C.stops.paused_proof_untrusted, `step 2, stopped on the way: under 連線 "${r.why}" (${r.item})`);
+    check(!r.done && r.item === "download" && r.why === C.stops.paused_proof_untrusted, `step 2, stopped on the way: under ${C.read.download} "${r.why}" (${r.item})`);
     await checkNoReport("paused");
     check((await buttonTexts()).includes(C.read.read_again), `step 2, stopped: 再讀一次卡片, as every stop of step 2 ${JSON.stringify(await buttonTexts())}`);
     check(!(await page.eval<boolean>(`!!document.querySelector('#pin')`)), "step 2, stopped: no PIN field");

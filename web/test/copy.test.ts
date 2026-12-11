@@ -73,6 +73,8 @@ const EXAMPLES: Record<string, string> = {
   store: "App Store",
   spot: "手機背面的上方",
   seconds: "5",
+  received: "18",
+  total: "44",
   // done.mismatch_expected: the sentences of step 5's row (it stays as it is).
   expected: "不變",
   // The app's reminder (step 6): the day and the time it is set for, about how far off, the day the certificate expires.

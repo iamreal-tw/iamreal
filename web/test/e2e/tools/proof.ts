@@ -70,13 +70,23 @@ export async function toAccounts(o: { wrongPinFirst?: boolean; blockClicks?: boo
   }
   const signsBefore = componentCount("MakeSignature");
   const cardStates = cardStateCount();
-  const r = await readCard();
+  const reading = readCard();
+  if (o.screenshots === "single") {
+    const detail = await page.waitFor<string>(`(() => {
+      const row = document.querySelector('[data-item="download"][data-state="now"]');
+      return row?.querySelector('.task-detail')?.textContent.match(/[1-9]/) ? row.querySelector('.task-detail').textContent : null;
+    })()`, "compressed download progress");
+    const received = detail.match(/\d+(?:\.\d+)?/)?.[0] ?? "";
+    check(received !== "" && detail === fill(C.read.downloaded, { received }), `the streamed key shows received MB with no invented total: ${detail}`);
+    await screenshot("single-2-download");
+  }
+  const r = await reading;
   check(r.done, `the card was read; every item done ${r.item} ${r.why} ${r.message}`);
   const list = await items("read");
   check(await readListShown(), "step 2: once 讀取卡片 is pressed, the list is on the screen");
   check(list.every((i) => i.state === "done" && i.st === C.common.done), `step 2: every item 完成 ${JSON.stringify(list.map((i) => i.st))}`);
   const seen = await listsSeen();
-  check(seen.length > 2 && listInOrder(seen), `step 2: top to bottom, one at a time ${JSON.stringify(seen)}`);
+  check(seen.length > 2 && listInOrder(seen), `step 2: read the card first, then prepare the files and check the CRL ${JSON.stringify(seen)}`);
   check(componentCount("MakeSignature") === signsBefore && cardStateCount() === cardStates, "nothing was signed or asked before the PIN");
   check(!(await page.text()).includes("測試用戶"), "step 2 does not show the name");
   await noLinkOut("step 2, read");
@@ -260,10 +270,25 @@ export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { but
   let seen: DoneSeen | null = null;
   const stored = await storageNow();
   // The request bodies of the submission, as the page sent them.
-  const undoCapture = o.submissions
+  const captureProgress = o.screenshots === "single-switch";
+  const undoCapture = o.submissions || captureProgress
     ? await intercept("*/api/v1/records", async (p) => {
-        o.submissions!.push(JSON.parse(p.request.postData));
-        await page.send("Fetch.continueRequest", { requestId: p.requestId });
+        try {
+          o.submissions?.push(JSON.parse(p.request.postData));
+          if (captureProgress) {
+            const selector = '[data-item="submit"][data-state="now"] .task-detail';
+            const started = await page.text(selector);
+            check(started === fill(C.progress.elapsed, { seconds: 0 }), `submission starts its own clock: ${started}`);
+            const updated = await page.waitFor<string>(`(() => {
+              const text = document.querySelector(${JSON.stringify(selector)})?.textContent;
+              return text && text !== ${JSON.stringify(fill(C.progress.elapsed, { seconds: 0 }))} ? text : null;
+            })()`, "elapsed submission time", 5000);
+            check(updated === fill(C.progress.elapsed, { seconds: Number(updated.match(/\d+/)?.[0]) }), `submission shows elapsed time: ${updated}`);
+            await screenshot("single-switch-5-submit");
+          }
+        } finally {
+          await page.send("Fetch.continueRequest", { requestId: p.requestId });
+        }
       })
     : null;
   const signs = componentCount("MakeSignature");
@@ -299,11 +324,18 @@ export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { but
     check((await whereText()) === at5 && [5, 6, 7].some((n) => at5.includes(stepLine(5, n))), `in progress: still step 5, of as many "${at5}"`);
     check((await page.text()).includes(C.progress.keep_open), "in progress: keep the page open");
     const labels = (await items("progress")).map((i) => i.label);
-    check(labels[2] === C.progress.compute, `in progress: computing, what it makes and how long "${labels[2]}"`);
+    check(labels[2] === C.progress.compute, `in progress: computing the proof "${labels[2]}"`);
     await page.waitFor<boolean>(`document.querySelector('[data-item="compute"]')?.dataset.state === "now" || !!(${AFTER_SUBMISSION}) || null`, "computing", 120_000);
     await noLinkOut("in progress");
     const threadsUsed = Number(await page.waitFor<string>(`document.querySelector('[data-list="progress"]')?.dataset.threads`, "the engine's threads", 30_000).catch(() => "0"));
     check(threadsUsed === 1, `in progress: the prover uses ${threadsUsed} thread`);
+    if (captureProgress) {
+      const detail = await page.waitFor<string>(`(() => {
+        const text = document.querySelector('[data-item="compute"][data-state="now"] .task-detail')?.textContent;
+        return text && text !== ${JSON.stringify(fill(C.progress.elapsed, { seconds: 0 }))} ? text : null;
+      })()`, "elapsed proving time");
+      check(detail === fill(C.progress.elapsed, { seconds: Number(detail.match(/\d+/)?.[0]) }), `the proof shows elapsed time ${detail}`);
+    }
     if (o.screenshots) await screenshot(`${o.screenshots}-5-progress`);
     const d = await waitDoneOrMessage();
     seen = d.done ? await readDone() : null;
@@ -366,7 +398,7 @@ export async function stopsBeforePin(label: string, card: FakeCardSpec | null, e
   } else await checkReport(label, null);
   const list = await items("read");
   const at = READ_KEYS.indexOf(item);
-  check(list[at]?.st === C.common.halted && list.slice(at + 1).every((i) => i.state === ""), `${label}: 停在這裡, nothing after it ${JSON.stringify(list.map((i) => i.state))}`);
+  check(list[at]?.st === C.common.halted && list.every((i, index) => index === at || i.state === "" || i.state === "done"), `${label}: only its row says 停在這裡, finished checks stay done ${JSON.stringify(list.map((i) => i.state))}`);
   if (o.link) {
     const links = await page.eval<string[]>(`[...document.querySelectorAll('main a:not([data-report])')].map((a) => a.getAttribute("href") + " " + a.target + " " + a.rel)`);
     check(links.length === 1 && links[0] === `${o.link} _blank noopener noreferrer`, `${label}: the one link goes to ${o.link}, in a new tab ${JSON.stringify(links)}`);
