@@ -1,9 +1,9 @@
 // Writes to GitHub whether the full card proof flow of both apps passed on
 // the commit of main that is checked out, as that commit's status
 // "full-flow" (#837). The two tests (android/test/card-proof.ts, ios/'s
-// CardProofTests, each started by web/test/app-backend.ts) need a simulator,
-// a local back end and bb. The iPhone's runs here, on the maintainer's
-// computer, after the merge, on a schedule (README.md, next to this file:
+// CardProofTests, each started by web/test/app-backend.ts) use a simulator,
+// a local Worker, iamreal-crl-root and spartan-verify. The iPhone's runs
+// here, on the maintainer's computer, on a schedule after the merge (README.md:
 // how it is installed, stopped and read). Android's runs on GitHub, on every
 // push to main (.github/workflows/android-flow.yml, #911), and this reads
 // what came of it; --local-android runs it here too, as before that

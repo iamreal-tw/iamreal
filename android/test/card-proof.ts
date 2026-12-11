@@ -12,7 +12,9 @@
 // card and a phone that have nothing as it begins. flow.ts runs a part, or
 // all of them one after the other:
 //
-//   cd ../web && IAMREAL_BB=<bb 6.0.0> node --experimental-strip-types ../android/test/flow.ts [<part>]
+//   cd ../web && node --experimental-strip-types ../android/test/flow.ts [<part>]
+//
+// See android/docs/build.md for the simulator and local verifier setup.
 //
 // This file begins and ends a run: it builds and installs the app, goes through
 // the part's sections in the order of parts.ts, and checks what the part left.

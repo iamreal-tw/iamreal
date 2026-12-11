@@ -606,7 +606,6 @@ const ANDROID_SETUP: readonly YamlMap[] = [
  * Three steps test the iOS build checks themselves (#1084): check-app-test.sh
  * in ios-tests and check-archive-test.sh for both archives in ios-builds.
  * Both jobs wait for changes, which chooses the reverse tests by path.
- * Integration-branch PRs also pause the ABI-dependent steps until #1320.
  * If changes fails, both jobs are skipped and the aggregate ios check fails.
  *
  * The list: the two checks, their tests and the script that archives; what
@@ -876,8 +875,9 @@ export const APP_ENVIRONMENT = "app-test";
  * The jobs of each, exactly, the same but for the step that archives, the
  * app the signing is for, and the production app's first job, "tested"
  * (above). "build" has no key and runs the repository's code, of the commit
- * "tested" handed on in the production app's: the core for an iPhone (ios/build-core.sh, which checks
- * Barretenberg's library and the CRS against their SHA-256), then
+ * "tested" handed on in the production app's: the core for an iPhone
+ * (ios/build-core.sh, which checks the proving keys and witness data against
+ * their SHA-256), then
  * ios/archive.sh, which archives the app unsigned and checks it
  * (ios/check-archive.sh): the production app with the run number as its
  * build, or with --test-app the test app with the run number and 1,000,000

@@ -1,9 +1,9 @@
-// Writes the compiled circuit the page loads from one that `nargo compile`
-// wrote: the same `noir_version`, `abi` and `bytecode`, nothing else.
+// Keeps the `noir_version`, `abi` and `bytecode` from `nargo compile` in
+// the format committed for the frozen Noir reference (web/circuits/README.md).
 // Dropped: `file_map`, which holds the full source of the circuit and of the
 // libraries it uses with the paths of the machine that compiled it;
 // `debug_symbols`; `hash`, an integer above 2^53 that JSON.parse would not
-// keep exactly. noir_js and bb.js read none of them (circuits/README.md).
+// keep exactly. The reference tools read only the retained fields.
 //
 //   node scripts/strip-circuit.mjs <nargo's card_proof_rsNNNN.json> <out>
 import { readFileSync, writeFileSync } from "node:fs";
