@@ -22,12 +22,10 @@ import {
   ACTIONS,
   ANDROID_FLOW_SCRIPTS,
   ANDROID_SDK_PARTS,
-  BB_AMD64_LINUX_SHA256,
   CACHE_MODE,
   BROWSER_PATHS,
   CHANGED_PATHS_SCRIPT,
   CHANGES_JOB,
-  CHECK_BB,
   CHECK_PATHS,
   CIRCUITS_PATHS,
   type CheckLists,
@@ -240,7 +238,7 @@ const CHANGES: Record<string, Change[]> = {
   "92 a secret in the job's env of checks-browser.yml": [replace(B, "      CHROME: /usr/bin/google-chrome\n", "      CHROME: /usr/bin/google-chrome\n      T: ${{ secrets.X }}\n")],
   "94 an action not in the list in checks-browser.yml": [replace(B, "      - name: Chrome\n", `      - uses: actions/github-script@${SHA} # v9.0.0\n      - name: Chrome\n`)],
   "97 a fourth workflow": [addFile("checks-other.yml", "name: other\non:\n  pull_request:\npermissions:\n  contents: read\njobs:\n  x:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo hi\n")],
-  "99 a job of checks.yml other than device-core without the check of bb": [replace(C, "\n  device-core:\n", "\n  device-core-2:\n")],
+  "99 checks.yml without the required device-core job": [replace(C, "\n  device-core:\n", "\n  device-core-2:\n")],
   "105 paths-ignore in checks-ios.yml": [replace(I, "    paths:\n      - ios/**", "    paths-ignore:\n      - ios/**")],
   "1034 the narrower iOS filter also on main": [replace(I, "      - design/copy/**\n", "      - design/copy/app.json\n")],
   "106 a path less in checks-ios.yml": [replace(I, "      - device-core/**\n", "")],
@@ -248,7 +246,7 @@ const CHANGES: Record<string, Change[]> = {
   "111 a secret in the env of checks-ios.yml": [replace(I, "env:\n", "env:\n  T: ${{ secrets.X }}\n")],
   "112 checks-ios.yml with write permissions": [replace(I, "permissions:\n  contents: read\n", "permissions:\n  contents: write\n")],
   "117 an action not in the list in checks-ios.yml": [replace(I, "      - name: Build device-core/ for the simulator\n", `      - uses: maxim-lobanov/setup-xcode@${SHA} # v1.6.0\n      - name: Build device-core/ for the simulator\n`)],
-  "121 a job of checks.yml other than device-core and android without the check of bb": [replace(C, "\n  android:\n", "\n  android-2:\n")],
+  "121 checks.yml without the required android job": [replace(C, "\n  android:\n", "\n  android-2:\n")],
   // The screens (#859): kept as an artifact, and a job that comments on the pull request, the one with a token that can write.
   "402 a path less on main than on a pull request": [replace(B, "      - main\n    paths:\n      - web/**\n", "      - main\n    paths:\n")],
   "403 the job that comments checks the pull request out": [replace(B, COMMENT_STEP, `      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n${COMMENT_STEP}`)],
@@ -1059,6 +1057,16 @@ test("every file the caches' keys hash is there: hashFiles would leave a misspel
   }
 });
 
+test("every restored cache key matches a key saved by cache.yml", () => {
+  const savedKeys = new Set(cachesOf(K).map((cache) => cache.key));
+  for (const [file, mode] of Object.entries(CACHE_MODE)) {
+    if (mode !== "read") continue;
+    for (const { key } of cachesOf(file)) {
+      assert.ok(savedKeys.has(key), `${file}: no cache.yml key matches ${key}`);
+    }
+  }
+});
+
 test("the iOS check requires the ordinary tests, builds and both proof jobs (#1377)", (t) => {
   const jobs = jobsOf(I);
   const required = { TESTS: "ios-tests", BUILDS: "ios-builds", PROOF_BUILD: "ios-card-proof-build", CARD_PROOF: "ios-card-proof", PROOF_VERIFICATION: "ios-card-proof-verify" };
@@ -1451,14 +1459,35 @@ test("a part of the typescript check fails when one of its other checks does, an
   assert.deepEqual(passing, ["success"]);
 });
 
-test("every job of checks.yml uses the bb of bb.js 6.0.0: the SHA-256 it checks is that file's", () => {
-  const bbPackage = join(REPO, "circuits", "node_modules", "@aztec-foundation", "bb.js");
-  const bb = join(bbPackage, "build", "amd64-linux", "bb");
-  const pkg = JSON.parse(readFileSync(join(bbPackage, "package.json"), "utf8")) as { version: string };
-  assert.equal(pkg.version, "6.0.0");
-  assert.equal(createHash("sha256").update(readFileSync(bb)).digest("hex"), BB_AMD64_LINUX_SHA256);
-  assert.ok(realFiles()[C]!.includes(`run: ${CHECK_BB}`));
-  assert.ok(INSTALL_PNPM.includes("--registry=https://registry.npmjs.org/"));
+test("the TypeScript check installs only the application workspaces and runs without bb", () => {
+  const job = "typescript-parts";
+  const workflow = readYaml(realFiles()[C]!, false) as { env: Record<string, string> };
+  assert.doesNotMatch(JSON.stringify([workflow.env, jobsOf(C)[job]]), /\b(?:IAMREAL_BB|bb\.js)\b/);
+  assert.equal(commandOf(C, job, "Install pnpm"), INSTALL_PNPM);
+  assert.equal(commandOf(C, job, "Install the TypeScript workspace packages"),
+    "pnpm install --frozen-lockfile --filter iamreal-protocol --filter iamreal-studio --filter iamreal-web --filter iamreal-worker");
+});
+
+test("the Go check installs the frozen bb and verifies its SHA-256 before the tagged tests", () => {
+  const go = jobsOf(C).go!;
+  const env = go.env as Job | undefined;
+  assert.equal(env?.IAMREAL_BB, "${{ github.workspace }}/circuits/node_modules/@aztec-foundation/bb.js/build/amd64-linux/bb");
+  assert.equal(go["continue-on-error"], undefined);
+  const frozenDigests = readFileSync(join(REPO, "circuits", "noir", "bb.sha256"), "utf8");
+  const digest = /^([0-9a-f]{64})  amd64-linux\/bb$/m.exec(frozenDigests)?.[1];
+  assert.ok(digest, "the frozen Linux bb digest is missing");
+
+  const steps = go.steps as Job[];
+  const install = steps.findIndex((step) => step.run === "pnpm install --frozen-lockfile");
+  const check = steps.findIndex((step) => step.run === `echo "${digest}  $IAMREAL_BB" | sha256sum --check --strict`);
+  const tagged = steps.findIndex((step) => step.run === "go test -count=1 -tags iamrealtest,iamrealnoir ./...");
+  assert.ok(install >= 0 && install < check && check < tagged, "install, SHA-256 check, then tagged tests");
+  for (const index of [install, check, tagged]) {
+    const step = steps[index]!;
+    assert.equal(step.if, undefined);
+    assert.equal(step["continue-on-error"], undefined);
+    assert.equal((step.env as Job | undefined)?.IAMREAL_BB, undefined);
+  }
 });
 
 test("deploying runs no command of the repository: the wrangler configuration has no build command", () => {

@@ -1,5 +1,4 @@
-//! The half of `device-core/` that never touches Barretenberg (ADR-0034):
-//! the algorithms of `spec/`, and later the checks made on the device.
+//! The algorithms of `spec/` and the checks made on the device (ADR-0034).
 //!
 //! The tree uses the P-256 base field. SHA-256 comes from the caller.
 //!
@@ -24,7 +23,6 @@ pub mod hex;
 pub mod issuers;
 pub mod key;
 pub mod list_consequence;
-pub mod noir_scoped_id;
 pub mod poseidon7;
 pub mod record_rules;
 pub mod revocation;

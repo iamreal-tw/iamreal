@@ -12,7 +12,7 @@ import { type Day, dayOf, formatDay, parseDay } from "iamreal-protocol/date.ts";
 import { platformsOf } from "iamreal-protocol/platforms.ts";
 import type { CardState, Kind, Reason } from "iamreal-protocol/record-rules.ts";
 import { scopeOf } from "iamreal-protocol/scope.ts";
-import { scopedIdText } from "iamreal-protocol/noir-scoped-id.ts";
+import { scopedIdText } from "../../protocol/test/noir-scoped-id.ts";
 import { type SlotJson, slotToJson } from "../src/slot-json.ts";
 
 export type { SlotJson };

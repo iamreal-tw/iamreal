@@ -293,8 +293,8 @@ export const BROWSER_PATHS: readonly string[] = [
 /**
  * The paths whose change runs the iOS check on main (checks-ios.yml): the
  * app, the core it links, what the app carries (the circuits, the
- * verification keys) and what its tests read (the vectors, the copy, the
- * hashes of the page's CRS), the local Worker, the fake card and the Go
+ * verification keys) and what its tests read (the vectors and the copy),
+ * the local Worker, the fake card and the Go
  * proof log verifier, cache.yml and the workflow itself. Package manifests
  * are included because pnpm checks them against the lockfile.
  * test/workflows.test.ts checks that every path the tests of ios/Tests/ and
@@ -315,7 +315,6 @@ export const IOS_PUSH_PATHS: readonly string[] = [
   "design/screens/proof-og-image.png",
   "docs/api/card-proof/**",
   "web/circuits/**",
-  "web/scripts/fetch-crs.mjs",
   "web/test/app-backend.ts",
   "web/test/verify-ios-proofs.ts",
   "web/test/e2e/redacted-slot.ts",
@@ -438,10 +437,6 @@ export const NODE_VERSION = "22.23.4";
 export const PNPM_VERSION = "10.16.1";
 /** How every job installs pnpm: from npm's registry, named here so no `.npmrc` can point elsewhere, running no install script. */
 export const INSTALL_PNPM = `npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@${PNPM_VERSION}`;
-
-/** The SHA-256 of build/amd64-linux/bb in the package @aztec-foundation/bb.js 6.0.0: bb 6.0.0 for Linux on x86-64 (test/workflows.test.ts checks it against the installed package). */
-export const BB_AMD64_LINUX_SHA256 = "5bbb64800d431c6760a70d8723be4eaf37ed10e8fbfe2842bb85b8436180c130";
-export const CHECK_BB = `echo "${BB_AMD64_LINUX_SHA256}  $IAMREAL_BB" | sha256sum --check --strict`;
 
 /**
  * The script every job that runs Gradle runs it through, from android/:

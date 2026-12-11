@@ -293,8 +293,8 @@ pub fn build_revocation_tree(keys: &[Key], target: Key) -> Result<TreeResult, Tr
     )
 }
 
-/// Runs independent subtrees on scoped threads. The Noir prover supplies
-/// its own worker function to install its panic hook and thread-local hasher.
+/// Runs independent subtrees on scoped threads. `build_revocation_tree`
+/// supplies a Poseidon7 builder for each subtree.
 pub fn build_in_threads(
     keys: &[Key],
     target: Key,
