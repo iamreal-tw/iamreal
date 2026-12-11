@@ -39,7 +39,7 @@ extension CardProofTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = InterruptedProof(directory: directory)
         let marker = directory.appendingPathComponent("proof-calculation/proof-in-progress")
-        let model = makeModel(interruptedProof: store, beforeProof: {
+        let model = makeModel(interruptedProof: store, beforeProof: { _ in
             let text = try? String(contentsOf: marker, encoding: .utf8)
             XCTAssertEqual(text, "proving\n")
             throw DeviceCore.Failure(code: IDC_ERR_INTERNAL)
@@ -61,7 +61,7 @@ extension CardProofTests {
         defer { if shared == nil { try? FileManager.default.removeItem(at: directory) } }
         let marker = directory.appendingPathComponent("proof-calculation/proof-in-progress")
         let store = InterruptedProof(directory: directory)
-        let model = makeModel(interruptedProof: store, beforeProof: {
+        let model = makeModel(interruptedProof: store, beforeProof: { _ in
             XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
         })
         try await toConfirmation(model)
@@ -75,12 +75,49 @@ extension CardProofTests {
         XCTAssertFalse(restarted.screen.texts.contains(Copy.bundled("app")("interrupted_proof.title")))
     }
 
+    func testPersistentMarkerErrorsDoNotDelaySecretCleanupOrChangeTheResult() async throws {
+        try await onTheLastDay()
+        for proofFails in [false, true] {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let marker = directory.appendingPathComponent("proof-calculation/proof-in-progress")
+            weak var observedModel: CardProofModel?
+            weak var nativeSession: DeviceCore.Session?
+            var operations: [String] = []
+            let store = InterruptedProof(directory: directory, remove: { _ in
+                XCTAssertEqual(observedModel?.holdsSignatures, false)
+                XCTAssertEqual(observedModel?.holdsPIN, false)
+                XCTAssertNil(nativeSession)
+                operations.append("delete")
+                return false
+            }, truncate: { _ in
+                operations.append("truncate")
+                return false
+            })
+            let model = makeModel(recordBody: Data("{}".utf8), interruptedProof: store, beforeProof: { session in
+                nativeSession = session
+                XCTAssertEqual(try? String(contentsOf: marker, encoding: .utf8), "proving\n")
+                if proofFails { throw DeviceCore.Failure(code: IDC_ERR_INTERNAL) }
+            })
+            observedModel = model
+            try await toConfirmation(model)
+            asked.submissionReply = Data(#"{"seq":1,"record_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ordinal":1,"card_image_version":"0123456789ab","kinds":[{"platform":"threads","kind":"first","username":"bob","account_cards":1}]}"#.utf8)
+            try await press("公開島民證明", in: model)
+            XCTAssertEqual(asked.submitted.count, proofFails ? 0 : 1)
+            if proofFails {
+                XCTAssertEqual(model.screen.texts.first, Copy.bundled()("progress.title"))
+            }
+            XCTAssertEqual(operations, ["delete", "truncate"])
+            XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+        }
+    }
+
     // These two tests are run in separate app processes by test-proof-interruption.mjs.
     func testHoldProofForProcessTermination() async throws {
         let directory = try proofRendezvous()
         try await onTheLastDay()
         let marker = directory.appendingPathComponent("proof-calculation/proof-in-progress")
-        let model = makeModel(interruptedProof: InterruptedProof(directory: directory), beforeProof: {
+        let model = makeModel(interruptedProof: InterruptedProof(directory: directory), beforeProof: { _ in
             let text = try String(contentsOf: marker, encoding: .utf8)
             guard text == "proving\n" else { throw CardProofFlow.Stop.state }
             try Data().write(to: directory.appendingPathComponent("held"), options: .atomic)

@@ -21,11 +21,15 @@ key, the signatures, the whole scoped ID.
 ### The proof calculation marker
 
 Immediately before native proof calculation, the app stores only the fixed
-`proving` state. The app retires that attempt’s marker at the calculation’s
-return or error boundary, or as soon as the app cancels the calculation.
+`proving` state. The app attempts to retire that attempt’s marker after
+clearing the calculation’s secrets on return, error or cancellation.
 The next launch consumes a valid marker and shows the notice once.
 Ownership is tracked in memory so a previous calculation cannot retire a
 later calculation’s marker.
+
+Marker storage is best effort. A write or cleanup failure never stops the
+card proof. When storage remains unavailable, the notice can be missed or
+shown an extra time on the next launch.
 
 The marker is written inside an app-private directory excluded from system
 backup and device transfer. Android uses its no-backup files directory.

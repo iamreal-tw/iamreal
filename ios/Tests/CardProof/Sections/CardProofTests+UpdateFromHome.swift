@@ -155,8 +155,13 @@ extension CardProofTests {
         let holdProof = directory.appendingPathComponent("hold")
         let proofHeld = directory.appendingPathComponent("held")
         let releaseProof = DispatchSemaphore(value: 0)
-        let markerStore = InterruptedProof(directory: directory)
-        let model = makeModel(keeping: true, interruptedProof: markerStore, beforeProof: {
+        weak var markerModel: CardProofModel?
+        let markerStore = InterruptedProof(directory: directory, remove: { file in
+            XCTAssertEqual(markerModel?.holdsSignatures, false)
+            XCTAssertEqual(markerModel?.holdsPIN, false)
+            return (try? FileManager.default.removeItem(at: file)) != nil
+        })
+        let model = makeModel(keeping: true, interruptedProof: markerStore, beforeProof: { _ in
             guard FileManager.default.fileExists(atPath: holdProof.path) else { return }
             try Data().write(to: proofHeld, options: .atomic)
             if releaseProof.wait(timeout: .now() + 20) == .timedOut {
@@ -164,6 +169,7 @@ extension CardProofTests {
             }
             throw CardProofFlow.Stop.state
         })
+        markerModel = model
         while let work = model.work { await work.value }
         let say = Copy.bundled()
         let kept = try XCTUnwrap(keptStore.proof)

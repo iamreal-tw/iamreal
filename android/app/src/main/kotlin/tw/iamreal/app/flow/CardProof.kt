@@ -473,7 +473,10 @@ class CardProof(
 
     /** Ends the card proof with [stop]: everything is dropped. But nothing is over for a card that was only read: the same one, or another, is read again. */
     private fun fail(stop: Stop): Nothing {
-        if (!reading) drop()
+        if (!reading) {
+            drop()
+            deps.interruptedProof?.finish(proofMarker)
+        }
         throw stop
     }
 
@@ -1295,16 +1298,13 @@ class CardProof(
         } catch (_: DeviceCoreException) {
             fail(Stop("artifact"))
         }
-        val scope = scopeSignature ?: throw Stop("cancelled")
-        val code = codeSignature ?: throw Stop("cancelled")
-        val requestChallenge = challenge.toByteArray()
-        val marker = deps.interruptedProof?.attempt()
-        keep {
-            proofMarker = marker
-        }
+        live()
+        deps.interruptedProof?.start(proofMarker) { !ended }
         val record = try {
-            val calculate = { deps.recordsRequest(session, files, accounts, requestChallenge, scope, code) }
-            if (marker == null) calculate() else marker.calculating(calculate)
+            deps.recordsRequest(
+                session, files,
+                accounts, challenge.toByteArray(), scopeSignature ?: throw Stop("cancelled"), codeSignature ?: throw Stop("cancelled"),
+            )
         } catch (e: DeviceCoreException) {
             fail(
                 when (e.code) {
@@ -1317,6 +1317,7 @@ class CardProof(
         val status = status!!
         dropSecrets()
         live()
+        deps.interruptedProof?.finish(proofMarker)
         attempt.took("proved", deps.elapsed() - provedFrom)
         attempt.step("proved")
         events.done(Item.PROVED)
@@ -1358,7 +1359,7 @@ class CardProof(
 
     // The end --------------------------------------------------------------------------
 
-    private var proofMarker: InterruptedProof.Attempt? = null
+    private val proofMarker = Any()
 
     /** Drops everything, as [cancel], unless the record was handed over: then false, and the card proof goes on. */
     fun giveUp(): Boolean {
@@ -1375,6 +1376,7 @@ class CardProof(
         ended = true
         tapCancel?.cancel()
         drop()
+        deps.interruptedProof?.finish(proofMarker)
     }
 
     /** Gives up the tap that is waiting for a card (the panel's 取消): the step ends as one whose tap did not happen. */
@@ -1385,8 +1387,6 @@ class CardProof(
     @Synchronized
     private fun drop() {
         ended = true
-        proofMarker?.cancel()
-        proofMarker = null
         dropSecrets()
         status = null
         cardState = null

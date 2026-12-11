@@ -2,22 +2,23 @@ import Foundation
 import XCTest
 @testable import IamrealApp
 
+@MainActor
 final class InterruptedProofTests: XCTestCase {
     func testTheProductionDirectoryIsExcludedBeforeTheMarkerCanBeRead() throws {
         let base = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
         let directory = base.appendingPathComponent("proof-calculation", isDirectory: true)
         let marker = directory.appendingPathComponent("proof-in-progress")
-        // Exercise the production path with an existing directory that is not excluded.
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var unmarked = directory
         var values = URLResourceValues()
         values.isExcludedFromBackup = false
         try unmarked.setResourceValues(values)
-        try InterruptedProof().attempt().calculating {
-            XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
-            XCTAssertEqual(try String(contentsOf: marker, encoding: .utf8), "proving\n")
-        }
-        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+        let store = InterruptedProof()
+        let owner = UUID()
+        store.start(owner)
+        defer { store.finish(owner) }
+        XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        XCTAssertEqual(try String(contentsOf: marker, encoding: .utf8), "proving\n")
     }
 
     func testASeparateLaunchConsumesTheMarkerOnce() throws {
@@ -27,74 +28,62 @@ final class InterruptedProofTests: XCTestCase {
         XCTAssertFalse(InterruptedProof(directory: base).consume())
     }
 
-    func testAnIncompleteMarkerDoesNotShowTheNotice() throws {
+    func testPartialOrExtraBytesDoNotShowTheNotice() throws {
         let (base, marker) = try pathsForTest()
-        try Data("prov".utf8).write(to: marker)
-        XCTAssertFalse(InterruptedProof(directory: base).consume())
-        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
-    }
-
-    func testAMarkerWithExtraBytesDoesNotShowTheNotice() throws {
-        let (base, marker) = try pathsForTest()
-        try Data("proving\n1800000000000\n".utf8).write(to: marker)
-        XCTAssertFalse(InterruptedProof(directory: base).consume())
-        XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
-    }
-
-    func testASuccessfulCalculationRemovesTheMarkerBeforeReturning() throws {
-        let (base, marker) = try pathsForTest()
-        let result = try InterruptedProof(directory: base).attempt().calculating {
-            XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
-            return 42
+        for invalid in ["prov", "proving\n1800000000000\n"] {
+            try Data(invalid.utf8).write(to: marker)
+            XCTAssertFalse(InterruptedProof(directory: base).consume())
+            XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
         }
-        XCTAssertEqual(result, 42)
+    }
+
+    func testFinishingRemovesTheMarker() throws {
+        let (base, marker) = try pathsForTest()
+        let store = InterruptedProof(directory: base)
+        let owner = UUID()
+        store.start(owner)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+        store.finish(owner)
         XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
     }
 
-    func testAFailedDeleteInvalidatesTheMarkerBeforeReturning() throws {
-        let (base, marker) = try pathsForTest()
-        var attempts = 0
-        let store = InterruptedProof(directory: base, remove: { _ in false }, invalidate: { handle in
-            attempts += 1
-            guard attempts > 1 else { return false }
-            return (try? handle.truncate(atOffset: 0)) != nil && (try? handle.synchronize()) != nil
-        })
-        try store.attempt().calculating {
-            XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
-        }
-        XCTAssertEqual(attempts, 2)
-        XCTAssertEqual(try Data(contentsOf: marker), Data())
-        XCTAssertFalse(InterruptedProof(directory: base).consume())
-    }
-
-    func testCancellationInvalidatesImmediatelyAndAnOldReturnLeavesTheNewMarkerAlone() throws {
+    func testAFailedDeleteFallsBackToTruncation() throws {
         let (base, marker) = try pathsForTest()
         let store = InterruptedProof(directory: base, remove: { _ in false })
-        let old = store.attempt()
-        let entered = DispatchSemaphore(value: 0)
-        let release = DispatchSemaphore(value: 0)
-        let finished = DispatchSemaphore(value: 0)
-        DispatchQueue.global().async {
-            defer { finished.signal() }
-            do {
-                try old.calculating {
-                    entered.signal()
-                    _ = release.wait(timeout: .now() + 5)
-                }
-            } catch {
-                XCTFail("the old calculation already started")
-            }
-        }
-        defer { release.signal() }
-        XCTAssertEqual(entered.wait(timeout: .now() + 5), .success)
-        old.cancel()
+        let owner = UUID()
+        store.start(owner)
+        store.finish(owner)
         XCTAssertEqual(try Data(contentsOf: marker), Data())
-        try store.attempt().calculating {
-            release.signal()
-            XCTAssertEqual(finished.wait(timeout: .now() + 5), .success)
-            XCTAssertEqual(try String(contentsOf: marker, encoding: .utf8), "proving\n")
-        }
         XCTAssertFalse(InterruptedProof(directory: base).consume())
+    }
+
+    func testFailedCancellationDoesNotLetAnOldReturnTouchTheNewMarker() throws {
+        let (base, marker) = try pathsForTest()
+        var operations: [String] = []
+        let store = InterruptedProof(directory: base,
+            remove: { _ in operations.append("delete"); return false },
+            truncate: { _ in operations.append("truncate"); return false })
+        let old = UUID()
+        store.start(old)
+        store.finish(old)
+        XCTAssertEqual(operations, ["delete", "truncate"])
+        XCTAssertEqual(try String(contentsOf: marker, encoding: .utf8), "proving\n")
+
+        try Data("stale".utf8).write(to: marker)
+        store.start(UUID())
+        XCTAssertEqual(try String(contentsOf: marker, encoding: .utf8), "proving\n")
+        store.finish(old)
+        XCTAssertEqual(operations, ["delete", "truncate"])
+        XCTAssertEqual(try String(contentsOf: marker, encoding: .utf8), "proving\n")
+    }
+
+    func testAFailedWriteDoesNotOwnTheMarker() throws {
+        let (base, marker) = try pathsForTest()
+        try FileManager.default.createDirectory(at: marker, withIntermediateDirectories: false)
+        let store = InterruptedProof(directory: base, remove: { _ in XCTFail("no marker to delete"); return false })
+        let owner = UUID()
+        store.start(owner)
+        store.finish(owner)
     }
 
     private func pathsForTest() throws -> (base: URL, marker: URL) {

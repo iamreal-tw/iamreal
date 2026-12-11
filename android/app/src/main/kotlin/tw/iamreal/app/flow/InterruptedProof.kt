@@ -2,112 +2,54 @@ package tw.iamreal.app.flow
 
 import java.io.File
 import java.io.IOException
-import java.io.RandomAccessFile
 
-/** The marker directory is the app's no-backup directory. */
+/** Best-effort notice stored in the app's no-backup directory. */
 class InterruptedProof(
     directory: File,
     private val remove: (File) -> Boolean = File::delete,
-    private val invalidate: (RandomAccessFile) -> Boolean = ::truncate,
+    private val truncate: (File) -> Unit = { it.writeText("") },
 ) {
     private val file = File(directory, "proof-in-progress")
-    private var current: Attempt? = null
-    private var handle: RandomAccessFile? = null
-    private enum class Start { MARKED, UNAVAILABLE, CANCELLED }
-
-    /** Identity lives only in memory. Cancelling an old attempt cannot touch a newer file. */
-    inner class Attempt internal constructor() {
-        internal var retired = false
-
-        fun <T> calculating(calculate: () -> T): T {
-            when (start(this)) {
-                Start.CANCELLED -> throw Stop("cancelled")
-                Start.UNAVAILABLE -> finish(this)
-                Start.MARKED -> Unit
-            }
-            try {
-                return calculate()
-            } finally {
-                finish(this)
-            }
-        }
-
-        fun cancel() {
-            if (!retire(this)) Thread({ finish(this) }, "retire-proof-marker").apply { isDaemon = true }.start()
-        }
-    }
-
-    fun attempt() = Attempt()
+    private var current: Any? = null
 
     @Synchronized
-    private fun start(attempt: Attempt): Start {
-        if (attempt.retired) return Start.CANCELLED
-        if (current != null) return Start.UNAVAILABLE
-        return try {
-            val opened = RandomAccessFile(file, "rws")
-            handle = opened
-            current = attempt
-            opened.setLength(0)
-            opened.write(STATE.toByteArray(Charsets.UTF_8))
-            Start.MARKED
-        } catch (_: IOException) {
-            Start.UNAVAILABLE
-        }
-    }
-
-    private fun finish(attempt: Attempt) {
-        var interrupted = false
-        // Calculation cannot report a result while its marker is still live. The
-        // open descriptor also lets cancellation retire it without a writable directory.
-        while (!retire(attempt)) {
-            try {
-                Thread.sleep(50)
-            } catch (_: InterruptedException) {
-                interrupted = true
-            }
-        }
-        if (interrupted) Thread.currentThread().interrupt()
-    }
-
-    @Synchronized
-    private fun retire(attempt: Attempt): Boolean {
-        attempt.retired = true
-        if (current !== attempt) return true
-        val opened = checkNotNull(handle)
-        if (!remove(file) && !invalidate(opened)) return false
-        try {
-            opened.close()
-        } catch (_: IOException) {
-            // The name or the marker contents are already gone.
-        }
+    fun start(owner: Any, stillRunning: () -> Boolean = { true }) {
+        if (!stillRunning()) return
         current = null
-        handle = null
-        return true
+        try {
+            file.writeText(STATE)
+            current = owner
+        } catch (_: IOException) {
+            // Calculation goes ahead even when the marker cannot be written.
+        }
+    }
+
+    @Synchronized
+    fun finish(owner: Any) {
+        if (current !== owner) return
+        current = null
+        clear()
     }
 
     /** Called once per process. Show the notice only if the marker was consumed. */
     @Synchronized
-    fun consume(): Boolean {
-        val text = try {
-            RandomAccessFile(file, "rws").use { opened ->
-                val bytes = ByteArray(opened.length().coerceAtMost(STATE.length + 1L).toInt())
-                opened.readFully(bytes)
-                if (!remove(file) && !invalidate(opened)) return false
-                bytes.toString(Charsets.UTF_8)
-            }
-        } catch (_: IOException) {
-            return false
+    fun consume(): Boolean = try {
+        if (!file.exists()) false else {
+            val valid = file.length() == STATE.length.toLong() && file.readText() == STATE
+            clear() && valid
         }
-        return text == STATE
+    } catch (_: IOException) {
+        false
     }
-}
 
-private const val STATE = "proving\n"
+    private fun clear(): Boolean = try {
+        if (!remove(file)) truncate(file)
+        true
+    } catch (_: IOException) {
+        false
+    }
 
-private fun truncate(opened: RandomAccessFile): Boolean = try {
-    opened.setLength(0)
-    opened.fd.sync()
-    true
-} catch (_: IOException) {
-    false
+    private companion object {
+        const val STATE = "proving\n"
+    }
 }

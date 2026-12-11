@@ -21,6 +21,7 @@ import tw.iamreal.app.ui.Ending
 import tw.iamreal.app.ui.Purpose
 import tw.iamreal.app.ui.asPressed
 import java.io.File
+import java.io.IOException
 import java.time.LocalDate
 
 /**
@@ -72,6 +73,54 @@ class OneTapTest : VectorCardProofFixture() {
                 assertFalse(server.lines.contains(records))
             }
             assertFalse(InterruptedProof(directory).consume())
+        }
+    }
+
+    @Test
+    fun `marker IO follows secret cleanup and persistent IO errors leave the proof result alone`() {
+        val directory = interruptedProofFiles.root
+        val markerFile = File(directory, "proof-in-progress")
+        for (outcome in listOf("done", "engine", "cancelled")) {
+            val server = server()
+            val card = VectorCard()
+            val operations = mutableListOf<String>()
+            lateinit var flow: CardProof
+            var session = 0L
+            val store = InterruptedProof(directory, remove = {
+                assertFalse(flow.signed)
+                assertFalse(flow.pinKept)
+                val (scope, declaration) = requireNotNull(card.signedBytes)
+                assertTrue(scope.all { it == 0.toByte() } && declaration.all { it == 0.toByte() })
+                assertTrue(runCatching { DeviceCore.sessionCheckDate(session, now) }.isFailure)
+                operations += "delete"
+                false
+            }, truncate = {
+                operations += "truncate"
+                throw IOException("test storage error")
+            })
+            flow = flow(server, card, interruptedProof = store, proofRequest = { handle ->
+                session = handle
+                assertEquals("proving\n", markerFile.readText())
+                when (outcome) {
+                    "engine" -> throw DeviceCoreException(DeviceCoreException.INTERNAL)
+                    "cancelled" -> {
+                        flow.cancel()
+                        throw Stop("cancelled")
+                    }
+                    else -> declared.toString().toByteArray()
+                }
+            })
+            flow.connected()
+            flow.signBoth(typed(), alice, events)
+            if (outcome == "done") {
+                flow.declare(events)
+                assertTrue(server.lines.contains(records))
+            } else {
+                assertEquals(outcome, stopOf { flow.declare(events) }.code)
+                assertFalse(server.lines.contains(records))
+            }
+            assertEquals(listOf("delete", "truncate"), operations)
+            assertTrue(markerFile.delete())
         }
     }
 

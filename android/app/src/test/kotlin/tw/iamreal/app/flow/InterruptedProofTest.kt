@@ -1,9 +1,7 @@
 package tw.iamreal.app.flow
 
 import java.io.File
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import kotlin.concurrent.thread
+import java.io.IOException
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -17,13 +15,13 @@ class InterruptedProofTest {
     private val marker get() = File(directory.root, "proof-in-progress")
 
     @Test
-    fun aSuccessfulCalculationWritesOnlyTheStateAndRemovesItOnReturn() {
-        val attempt = InterruptedProof(directory.root).attempt()
-        assertEquals(42, attempt.calculating {
-            assertEquals(listOf("proof-in-progress"), directory.root.list()!!.toList())
-            assertEquals("proving\n", marker.readText())
-            42
-        })
+    fun theMarkerContainsOnlyTheFixedStateAndIsRemoved() {
+        val store = InterruptedProof(directory.root)
+        val owner = Any()
+        store.start(owner)
+        assertEquals(listOf("proof-in-progress"), directory.root.list()!!.toList())
+        assertEquals("proving\n", marker.readText())
+        store.finish(owner)
         assertFalse(marker.exists())
     }
 
@@ -35,64 +33,61 @@ class InterruptedProofTest {
     }
 
     @Test
-    fun anIncompleteMarkerDoesNotShowTheNotice() {
-        marker.writeText("prov")
-        assertFalse(InterruptedProof(directory.root).consume())
-        assertFalse(marker.exists())
+    fun partialOrExtraBytesDoNotShowTheNotice() {
+        for (invalid in listOf("prov", "proving\n1800000000000\n")) {
+            marker.writeText(invalid)
+            assertFalse(InterruptedProof(directory.root).consume())
+            assertFalse(marker.exists())
+        }
     }
 
     @Test
-    fun aMarkerWithExtraBytesDoesNotShowTheNotice() {
-        marker.writeText("proving\n1800000000000\n")
-        assertFalse(InterruptedProof(directory.root).consume())
-        assertFalse(marker.exists())
-    }
-
-    @Test
-    fun aFailedDeleteInvalidatesTheMarkerBeforeReturning() {
-        var attempts = 0
-        val store = InterruptedProof(directory.root, remove = { false }, invalidate = {
-            attempts++
-            if (attempts == 1) {
-                false
-            } else {
-                it.setLength(0)
-                it.fd.sync()
-                true
-            }
-        })
-        store.attempt().calculating { assertTrue(marker.length() > 0) }
-        assertEquals(2, attempts)
+    fun aFailedDeleteFallsBackToTruncation() {
+        val store = InterruptedProof(directory.root, remove = { false })
+        val owner = Any()
+        store.start(owner)
+        store.finish(owner)
         assertEquals(0L, marker.length())
         assertFalse(InterruptedProof(directory.root).consume())
     }
 
     @Test
-    fun cancellationInvalidatesImmediatelyAndAnOldReturnLeavesTheNewMarkerAlone() {
-        val store = InterruptedProof(directory.root, remove = { false })
-        val old = store.attempt()
-        val entered = CountDownLatch(1)
-        val release = CountDownLatch(1)
-        val worker = thread {
-            old.calculating {
-                entered.countDown()
-                release.await(5, TimeUnit.SECONDS)
-            }
-        }
-        try {
-            assertTrue(entered.await(5, TimeUnit.SECONDS))
-            old.cancel()
-            assertEquals(0L, marker.length())
-            store.attempt().calculating {
-                release.countDown()
-                worker.join(5_000)
-                assertFalse(worker.isAlive)
-                assertEquals("proving\n", marker.readText())
-            }
-        } finally {
-            release.countDown()
-            worker.join(5_000)
-        }
-        assertFalse(InterruptedProof(directory.root).consume())
+    fun failedCancellationDoesNotLetAnOldReturnTouchTheNewMarker() {
+        val operations = mutableListOf<String>()
+        val store = InterruptedProof(directory.root, remove = {
+            operations += "delete"
+            false
+        }, truncate = {
+            operations += "truncate"
+            throw IOException("test storage error")
+        })
+        val old = Any()
+        store.start(old)
+        store.finish(old)
+        assertEquals(listOf("delete", "truncate"), operations)
+        assertEquals("proving\n", marker.readText())
+
+        marker.writeText("stale")
+        val next = Any()
+        store.start(next)
+        assertEquals("proving\n", marker.readText())
+        store.finish(old)
+        assertEquals(listOf("delete", "truncate"), operations)
+        assertEquals("proving\n", marker.readText())
+    }
+
+    @Test
+    fun aCancelledWorkerCannotWriteAndFailedWritesDoNotOwnTheMarker() {
+        val store = InterruptedProof(directory.root, remove = { throw AssertionError("no marker to delete") })
+        val old = Any()
+        store.start(old) { false }
+        store.finish(old)
+        assertFalse(marker.exists())
+
+        assertTrue(marker.mkdir())
+        val next = Any()
+        store.start(next)
+        store.finish(next)
+        assertTrue(marker.isDirectory)
     }
 }

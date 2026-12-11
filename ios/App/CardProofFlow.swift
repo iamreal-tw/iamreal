@@ -1294,6 +1294,8 @@ final class CardProofFlow {
     /// the record's fields, made by the core. The certificate and the
     /// signatures are overwritten when it returns.
     func prove() async throws {
+        // Let proveSteps drop its secrets and leave scope before touching the marker.
+        defer { deps.interruptedProof?.finish(proofMarker) }
         try await counted { try await self.proveSteps() }
     }
 
@@ -1318,14 +1320,9 @@ final class CardProofFlow {
             let body: Data
             do {
                 let request = deps.recordsRequest
-                let marker = deps.interruptedProof?.attempt()
-                proofMarker = marker
+                deps.interruptedProof?.start(proofMarker)
                 body = try await Self.background {
-                    let calculate = {
-                        try request(session, files, accounts, Data(challenge.utf8), scopeSignature.bytes, codeSignature.bytes)
-                    }
-                    if let marker { return try marker.calculating(calculate) }
-                    return try calculate()
+                    try request(session, files, accounts, Data(challenge.utf8), scopeSignature.bytes, codeSignature.bytes)
                 }
             } catch let failure as DeviceCore.Failure where failure.code == IDC_ERR_INPUT {
                 throw Stop.cardSignature
@@ -1387,9 +1384,10 @@ final class CardProofFlow {
     func cancel() {
         cancelled = true
         end()
+        deps.interruptedProof?.finish(proofMarker)
     }
 
-    private var proofMarker: InterruptedProof.Attempt?
+    private let proofMarker = UUID()
 
     /// The submission `body`, the core's, carrying the card proof device ID
     /// (docs/api/card-proof.md, `device_id`): a member the server writes in
@@ -1456,8 +1454,6 @@ final class CardProofFlow {
 
     private func end() {
         phase = .stopped
-        proofMarker?.cancel()
-        proofMarker = nil
         dropSecrets()
         breakOff?()
         cardState = nil

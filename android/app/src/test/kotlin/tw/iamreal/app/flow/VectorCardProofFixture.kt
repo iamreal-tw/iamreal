@@ -214,12 +214,12 @@ abstract class VectorCardProofFixture {
         scheduleHeld: (Long, (() -> Unit)?) -> Unit = { _, _ -> },
         heldExpired: (CardProof) -> Unit = {},
         interruptedProof: InterruptedProof? = null,
-        proofRequest: (() -> ByteArray)? = null,
+        proofRequest: ((Long) -> ByteArray)? = null,
     ) = CardProof(
         object : CardProof.Deps {
             override fun recordsRequest(session: Long, files: ProofFiles, accounts: ByteArray, challenge: ByteArray, scope: ByteArray, code: ByteArray): ByteArray {
                 proofRequests++
-                return proofRequest?.invoke() ?: super.recordsRequest(session, files, accounts, challenge, scope, code)
+                return proofRequest?.invoke(session) ?: super.recordsRequest(session, files, accounts, challenge, scope, code)
             }
             override fun accountRandom(bytes: ByteArray) = randomForCard(bytes)
             override val backend = Backend(server.site, server.site)
