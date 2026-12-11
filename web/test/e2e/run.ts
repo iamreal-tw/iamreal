@@ -86,7 +86,7 @@ for (const { name, scenario } of cases) {
     pin: "123456",
     clock,
     issuers: world.issuers.map(issuer => ({ ...issuer, modulus: issuer.modulus.toString(16) })),
-    runs: [{ threads: scenario === "replaced" ? "bob" : "alice" }],
+    runs: scenario === "bad-key" ? [{ threads: "alice" }, { threads: "alice" }] : [{ threads: scenario === "replaced" ? "bob" : "alice" }],
     cancelWitness: scenario === "cancel-witness",
   });
   let keyDownloads = 0;
@@ -100,7 +100,7 @@ for (const { name, scenario } of cases) {
       if (path === "/__fixture.json") return void res.writeHead(200, { "Content-Type": "application/json" }).end(fixture);
       if (path === provingKeyPath(circuitName)) {
         keyDownloads++;
-        res.writeHead(200, { "Content-Type": "application/gzip" });
+        res.writeHead(200, { "Content-Type": "application/gzip", ...(scenario === "bad-key" && { "Cache-Control": "public, max-age=31536000, immutable" }) });
         if (scenario === "stalled-key") {
           res.once("close", () => { keyClosed = true; });
           res.write(gzipSync(Buffer.alloc(1024)).subarray(0, -8));
@@ -207,12 +207,13 @@ for (const { name, scenario } of cases) {
     assert.equal(result.error, undefined);
     if (scenario === "bad-key" || scenario === "stalled-key" || scenario === "bad-reactor") {
       const path = scenario === "bad-reactor" ? "/spartan/browser_proof.wasm" : provingKeyPath(circuitName);
-      assert.deepEqual(result.results.map(r => r.stop), [{ code: "artifact", path }]);
-      assert.equal(result.results[0]!.signed, 0);
+      const stopped = { stop: { code: "artifact", path }, signed: 0 };
+      assert.deepEqual(result.results.map(({ stop, signed }) => ({ stop, signed })), scenario === "bad-key" ? [stopped, stopped] : [stopped]);
       assert.equal(backend.log.some(r => r.path === "/api/v1/card-state"), false);
       assert.equal(backend.submissions.length, 0);
       assert.equal(keyDownloads, scenario === "bad-reactor" ? 0 : 1);
       if (scenario === "stalled-key") assert.equal(keyClosed, true);
+      if (scenario === "bad-key") console.log(`ok ${name}: the cached key is checked again and rejected without a second download`);
       console.log(`ok ${name}: ${scenario} stops the flow before the card signs`);
       continue;
     }

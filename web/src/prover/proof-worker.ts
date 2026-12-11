@@ -16,7 +16,7 @@ async function downloadKey(reactor: Reactor, name: CircuitName, origin: string):
   const path = provingKeyPath(name);
   const { keyBytes } = CIRCUITS[name];
   try {
-    const response = await dataOriginFetch(origin)(path, { method: "GET", signal: AbortSignal.timeout(FILE_TIMEOUT_MS) });
+    const response = await dataOriginFetch(origin, { cache: "default" })(path, { method: "GET", signal: AbortSignal.timeout(FILE_TIMEOUT_MS) });
     if (!response.ok || !response.body) throw new Error("missing key");
     const reader = response.body.pipeThrough(new DecompressionStream("gzip")).getReader();
     try {

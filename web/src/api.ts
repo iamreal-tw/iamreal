@@ -50,13 +50,13 @@ export function sameOriginFetch(path: string, init?: { method: "GET" | "POST"; b
 }
 
 /**
- * The fetch of the data domain's files (the CRL archive, ADR-0027): `GET`
+ * The fetch of the data domain's files (ADR-0027): `GET`
  * of a path on `origin`, which the page's build fixes (src/target.ts); the
- * empty origin is the page's own. No credentials, no cache, no redirects,
- * like sameOriginFetch. The page's Content-Security-Policy allows this one
- * origin besides its own (README.md).
+ * empty origin is the page's own. No credentials or redirects. Only the
+ * content-addressed proving key uses the browser's HTTP cache. The page's
+ * Content-Security-Policy allows this one origin besides its own (README.md).
  */
-export function dataOriginFetch(origin: string, fetchFn: typeof fetch = fetch): Fetch {
+export function dataOriginFetch(origin: string, { fetch: fetchFn = fetch, cache = "no-store" }: { fetch?: typeof fetch; cache?: "default" | "no-store" } = {}): Fetch {
   return (path, init) => {
     if (!path.startsWith("/") || path.startsWith("//")) throw new Error("not a path");
     if ((init?.method ?? "GET") !== "GET" || init?.body !== undefined) throw new Error("the data domain is only read");
@@ -64,7 +64,7 @@ export function dataOriginFetch(origin: string, fetchFn: typeof fetch = fetch): 
       method: "GET",
       mode: "cors",
       credentials: "omit",
-      cache: "no-store",
+      cache,
       redirect: "error",
       referrerPolicy: "no-referrer",
       signal: init?.signal,
