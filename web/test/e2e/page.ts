@@ -87,7 +87,7 @@ async function main() {
         store: localStorageStore(),
         card,
         prover,
-        startTreeBuilder: () => startTreeBuilder(sameOriginFetch),
+        startTreeBuilder: (signal) => startTreeBuilder(sameOriginFetch, signal),
         onTiming,
         counts,
       },

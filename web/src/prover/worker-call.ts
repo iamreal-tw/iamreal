@@ -1,6 +1,6 @@
 import { ArtifactError } from "./artifacts.ts";
 
-export type Reply<T> = { result: T } | { error: true; artifact?: string };
+export type Reply<T> = { result: T } | { error: true; artifact?: string; integrity?: true };
 
 export function workerSession(start: () => Worker, signal?: AbortSignal) {
   signal?.throwIfAborted();
@@ -33,7 +33,7 @@ export function workerSession(start: () => Worker, signal?: AbortSignal) {
             if (!data || typeof data !== "object") reject(new Error("WASM worker reply could not be read"));
             else if ("progress" in data) onProgress?.(data.progress);
             else if ("result" in data) resolve(data.result);
-            else reject(data.artifact ? new ArtifactError(data.artifact, "could not be loaded") : new Error("WASM worker failed"));
+            else reject(data.artifact ? new ArtifactError(data.artifact, "could not be loaded", data.integrity) : new Error("WASM worker failed"));
           };
           worker.postMessage(request, transfer);
         });

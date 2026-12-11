@@ -517,8 +517,9 @@ export function startApp(o: AppOptions): void {
           return;
         }
         const stop = stopOf(e);
-        const at = readItemOf(stop) ?? firstNotDone(readItemStates(seen, { running: false, stoppedAt: null }));
-        list.render(readItemStates(seen, { running: false, stoppedAt: at }), { at, message: stopMessage(stop) });
+        const states = readItemStates(seen, { running: false, stoppedAt: null });
+        const at = readItemOf(stop) ?? READ_ITEMS[firstNotDone(states)]!.key;
+        list.render(readItemStates(seen, { running: false, stoppedAt: at }), { at: READ_ITEMS.findIndex((item) => item.key === at), message: stopMessage(stop) });
         // Another try reads the card again: a new card proof (reading needs no PIN).
         idle(c.read_again);
       };

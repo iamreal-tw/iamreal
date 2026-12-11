@@ -155,3 +155,16 @@ test("closing after all subtrees have replied terminates the join and ignores a 
   await assert.rejects(result, { name: "AbortError" });
   assert.ok(started.every((worker) => worker.terminated));
 });
+
+test("the card flow's abort signal stops all running subtrees without waiting for close", async (t) => {
+  const { started } = workers(t);
+  const flow = new AbortController();
+  const builder = createTreeBuilder(module, () => 2, flow.signal);
+  const result = builder.build(words(0, 1, 2, 3), 4, 1n);
+  const reason = new Error("another background check failed");
+  flow.abort(reason);
+  assert.equal(started.length, 4);
+  assert.ok(started.every((worker) => worker.terminated));
+  await assert.rejects(result, (error) => error === reason);
+  await assert.rejects(builder.build(words(0, 1, 2, 3), 4, 0n), (error) => error === reason);
+});

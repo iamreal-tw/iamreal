@@ -139,7 +139,7 @@ export type Stop =
   /** A proving asset could not be fetched or did not match its SHA-256. */
   | { code: "artifact"; path: string }
   /** The proof engine could not start or prove. */
-  | { code: "engine"; detail: string }
+  | { code: "engine"; detail: string; operation?: "tree" }
   /** The proof is not 14,656 bytes, or its public inputs are not the ones the device built. */
   | { code: "proof_check" }
   /**
@@ -201,7 +201,7 @@ export interface FlowDeps {
   store: CrlNumberStore;
   card: Card;
   prover: Prover;
-  startTreeBuilder: () => Promise<TreeBuilder>;
+  startTreeBuilder: (signal: AbortSignal) => Promise<TreeBuilder>;
   /** Called once if a background step (CRL, tree, circuit) stops the flow, so the screen can say so before the next click. */
   onBackgroundStop?: (stop: Stop) => void;
   /** Step timings in milliseconds, for progress display and measurements. Stays on the device. */
@@ -811,57 +811,66 @@ export class CardProofFlow {
     const progress = (step: Progress): void => {
       if (!bg.failed) this.progress(step);
     };
+    const signal = this.work.signal;
+    const treeFailed = (error: unknown): never => {
+      signal.throwIfAborted();
+      throw new FlowStop({ ...engineStop(error), operation: "tree" });
+    };
     const run = async () => {
-      const builderP = this.timed("tree_workers", this.deps.startTreeBuilder());
-      const circuitP = this.deps.prover.preloadCircuit(circuit);
-      circuitP.catch(() => undefined); // awaited below; a failure is reported there
-      builderP.catch(() => undefined);
-      // Report the checked witness calculator as soon as it is available.
-      circuitP.then(() => progress("circuit"), () => undefined);
+      const circuitP = this.deps.prover.preloadCircuit(circuit).then(() => progress("circuit"));
       const engineP = this.deps.prover.ready();
-      engineP.catch(() => undefined);
-      const closeBuilder = () => builderP.then(b => b.close(), () => undefined);
-      this.work.signal.addEventListener("abort", closeBuilder, { once: true });
-      try {
-        const config = await this.timed("config", this.configNow());
-        this.work.signal.throwIfAborted();
-        // The maintainer stopped taking card proofs since step 1 asked (docs/api/card-proof.md, `paused`): before the PIN.
+      const builderP = engineP.then(() => {
+        signal.throwIfAborted();
+        return this.timed("tree_workers", this.deps.startTreeBuilder(signal)).catch(treeFailed);
+      });
+      const configP = this.timed("config", this.configNow()).then((config) => {
+        signal.throwIfAborted();
+        // The maintainer may have stopped taking card proofs since step 1.
         if (config.paused) throw new FlowStop({ code: "server", server: "paused", status: 200, ...(config.pauseReason === "proof_untrusted" && { proofUntrusted: true }) });
         progress("config");
-        const keyP = engineP.then(() => {
-          this.work.signal.throwIfAborted();
-          return this.deps.prover.loadKey(circuit, this.work.signal, (download) => {
-            if (this.work.signal.aborted || bg.failed) return;
-            this.deps.onKeyDownload?.(download);
-          });
+        return config;
+      });
+      const keyP = Promise.all([configP, engineP]).then(() => {
+        signal.throwIfAborted();
+        return this.deps.prover.loadKey(circuit, signal, (download) => {
+          if (!signal.aborted) this.deps.onKeyDownload?.(download);
         });
-        // Preserve the order in which failures are reported below.
-        Promise.all([circuitP, keyP]).then(() => progress("prepared"), () => undefined);
+      });
+      const preparedP = Promise.all([circuitP, keyP]).then(() => progress("prepared"));
+      const crlP = configP.then(async (config) => {
+        signal.throwIfAborted();
         bg.held = await this.askEarly();
-        this.work.signal.throwIfAborted();
+        signal.throwIfAborted();
         const maxAgeDays = crlMaxAge(config.crlMaxAgeDays);
         progress("crl_started");
-        const crl = await this.timed("crl", loadCrl({ fetch: this.deps.dataFetch, issuer, today, maxAgeDays, store: this.deps.store }), "crl");
+        const crl = await this.timed("crl", loadCrl({ fetch: this.deps.dataFetch, issuer, today, maxAgeDays, store: this.deps.store, signal }), "crl");
+        signal.throwIfAborted();
         progress("crl");
-        this.work.signal.throwIfAborted();
         const builder = await builderP;
-        this.work.signal.throwIfAborted();
-        const result = await this.timed("tree_build", builder.build(crl.keys, crl.count, serial), "tree");
-        this.work.signal.throwIfAborted();
+        signal.throwIfAborted();
+        const result = await this.timed("tree_build", builder.build(crl.keys, crl.count, serial), "tree").catch(treeFailed);
+        signal.throwIfAborted();
         if (result.inTree) throw new FlowStop({ code: "revoked" });
         progress("tree");
-        await circuitP;
-        await keyP;
-        this.work.signal.throwIfAborted();
+        return { tree: result.proof, crlNumber: crl.crlNumber, crlDate: crl.crlDay, maxAgeDays };
+      });
+      const closeBuilder = () => builderP.then((builder) => builder.close(), () => undefined);
+      signal.addEventListener("abort", closeBuilder, { once: true });
+      try {
+        // Include each branch directly so a rejection is seen even while its
+        // siblings are waiting for the network or running workers.
+        const [config, crl] = await Promise.all([configP, crlP, circuitP, engineP, builderP, keyP, preparedP]);
+        signal.throwIfAborted();
         progress("engine");
-        bg.done = { tree: result.proof, crlNumber: crl.crlNumber, crlDate: crl.crlDay, maxAgeDays, platforms: config.platforms.filter((r) => this.deps.knownPlatforms.has(r.platform)) };
+        bg.done = { ...crl, platforms: config.platforms.filter((r) => this.deps.knownPlatforms.has(r.platform)) };
         return bg.done;
       } finally {
-        this.work.signal.removeEventListener("abort", closeBuilder);
-        void closeBuilder();
+        signal.removeEventListener("abort", closeBuilder);
+        if (!signal.aborted) void closeBuilder();
       }
     };
     bg.promise = run().catch((e: unknown) => {
+      if (this.stopped) throw new FlowStop(this.stopped);
       const stop = toStop(e);
       bg.failed = stop;
       this.work.abort();
@@ -888,7 +897,7 @@ export class CardProofFlow {
     const askedAt = this.deps.clock();
     const day = this.today();
     try {
-      return { challenge: await requestChallenge(this.deps.fetch), askedAt, day };
+      return { challenge: await requestChallenge(this.deps.fetch, this.work.signal), askedAt, day };
     } catch {
       return null;
     }
@@ -912,7 +921,7 @@ export class CardProofFlow {
   /** The server's `config`, or, when the server turned this request away as too many people, the one of the card proof's start. */
   private async configNow(): Promise<Config> {
     try {
-      return await requestConfig(this.deps.fetch);
+      return await requestConfig(this.deps.fetch, { signal: this.work.signal });
     } catch (e) {
       if (tooMany(e) && this.deps.startConfig) return this.deps.startConfig;
       throw e;
@@ -1528,7 +1537,11 @@ function toStop(e: unknown): Stop {
   if (e instanceof ArtifactError) return { code: "artifact", path: e.path };
   if (e instanceof ServerError) return { code: "server", server: e.code, status: e.status, ...(e.requestId && { requestId: e.requestId }), ...(e.proofUntrusted && { proofUntrusted: true }) };
   if (e instanceof CardError) return cardStop(e);
-  return { code: "engine", detail: e instanceof Error ? e.message.slice(0, 200) : "unknown" };
+  return engineStop(e);
+}
+
+function engineStop(error: unknown): Extract<Stop, { code: "engine" }> {
+  return { code: "engine", detail: error instanceof Error ? error.message.slice(0, 200) : "unknown" };
 }
 
 function cardStop(e: unknown): Stop {

@@ -21,33 +21,38 @@ export function treeSplitBits(count: number, { hardwareConcurrency = 1, deviceMe
   return hardwareConcurrency >= 3 ? 1 : 0;
 }
 
-export async function startTreeBuilder(fetch: Fetch): Promise<TreeBuilder> {
+export async function startTreeBuilder(fetch: Fetch, signal: AbortSignal): Promise<TreeBuilder> {
+  signal.throwIfAborted();
   const module = await reactorModule(fetch);
-  return createTreeBuilder(module, (count) => treeSplitBits(count, navigator));
+  signal.throwIfAborted();
+  return createTreeBuilder(module, (count) => treeSplitBits(count, navigator), signal);
 }
 
 export function createTreeBuilder(
   module: WebAssembly.Module,
   splitBitsForCount: (count: number) => SplitBits,
+  flowSignal?: AbortSignal,
 ): TreeBuilder {
   const lifetime = new AbortController();
   return {
     async build(keys, count, serial) {
+      flowSignal?.throwIfAborted();
       lifetime.signal.throwIfAborted();
       if (!Number.isSafeInteger(count) || count < 0 || count > Math.floor(keys.length / KEY_WORDS)) {
         throw new Error("invalid revocation tree key count");
       }
       const splitBits = splitBitsForCount(count);
-      if (splitBits === 0) {
-        return callTreeWorker<TreeResult>({ kind: "tree", module, keys, count, serial }, keys.buffer as ArrayBuffer, lifetime.signal);
-      }
-
-      // A failure in any call cancels the other workers of this build. The
-      // builder can still be used again until its caller closes it.
+      // A local failure stops the sibling workers. Closing the builder or
+      // aborting the card flow also stops any active build, even before join.
       const work = new AbortController();
-      const abort = () => work.abort(lifetime.signal.reason);
-      lifetime.signal.addEventListener("abort", abort, { once: true });
+      const close = () => work.abort(lifetime.signal.reason);
+      const abort = () => work.abort(flowSignal?.reason);
+      lifetime.signal.addEventListener("abort", close, { once: true });
+      flowSignal?.addEventListener("abort", abort, { once: true });
       try {
+        if (splitBits === 0) {
+          return await callTreeWorker<TreeResult>({ kind: "tree", module, keys, count, serial }, keys.buffer as ArrayBuffer, work.signal);
+        }
         const groups = partitionKeys(keys, count, splitBits);
         const targetGroup = Number(serial & BigInt(groups.length - 1));
         const parts = await Promise.all(groups.map(async (group, index) => {
@@ -66,7 +71,8 @@ export function createTreeBuilder(
         return await callTreeWorker<TreeResult>({ kind: "join", module, input, splitBits, serial }, input.buffer, work.signal);
       } finally {
         work.abort();
-        lifetime.signal.removeEventListener("abort", abort);
+        lifetime.signal.removeEventListener("abort", close);
+        flowSignal?.removeEventListener("abort", abort);
       }
     },
     close: () => lifetime.abort(),
