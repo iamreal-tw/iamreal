@@ -24,6 +24,8 @@
 # Uses the pinned NDK and its static C++ runtime on Android.
 # Reads IAMREAL_CARD_PROOF_BUILD (the rebuilt circom outputs), ANDROID_NDK_ROOT
 # (Android), and JAVA_HOME (host). The default rebuild is build/card-proof.
+# CI may supply IAMREAL_ANDROID_NATIVE_INPUTS (verified per-target inputs).
+# Only the cache writer supplies IAMREAL_ANDROID_NATIVE_CACHE_STAGE.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -48,13 +50,37 @@ prepare_output() {
   trap 'rm -rf "$native"' EXIT
   trap 'exit 1' HUP INT TERM
 }
+
+build_witness() {
+  prepared=${IAMREAL_ANDROID_NATIVE_INPUTS:+$IAMREAL_ANDROID_NATIVE_INPUTS/$abi}
+  gmp_dir=
+  witness_archive=
+  if [ -n "$prepared" ]; then
+    [ ! -d "$prepared/gmp" ] || gmp_dir=$prepared/gmp
+    [ ! -f "$prepared/witness/libiamreal_witness.a" ] || witness_archive=$prepared/witness/libiamreal_witness.a
+  fi
+
+  if [ -z "$gmp_dir$witness_archive" ] ||
+    ! (IAMREAL_PREBUILT_GMP_DIR="$gmp_dir" IAMREAL_PREBUILT_WITNESS="$witness_archive" \
+      "$core/prover/native/build.sh" "$circuits" "$native/prepared-witness" "$@" &&
+      mv "$native/prepared-witness" "$native/witness"); then
+    IAMREAL_PREBUILT_GMP_DIR= IAMREAL_PREBUILT_WITNESS= \
+      "$core/prover/native/build.sh" "$circuits" "$native/witness" "$@"
+  fi
+
+  if [ -n "${IAMREAL_ANDROID_NATIVE_CACHE_STAGE:-}" ]; then
+    python3 "$here/native-cache.py" stage "$IAMREAL_ANDROID_NATIVE_CACHE_STAGE" "$abi" "$native/witness" "$circuits" ||
+      echo "build-native: could not stage $abi native inputs for caching" >&2
+  fi
+}
+
 if [ "$abi" = host ]; then
   [ $# -eq 2 ] || { echo "build-native: host <out-dir>" >&2; exit 1; }
   out=$2
   : "${JAVA_HOME:?build-native: JAVA_HOME is not set}"
   use_testing
   prepare_output
-  "$core/prover/native/build.sh" "$circuits" "$native/witness"
+  build_witness
   build_core
   case "$(uname -s)" in
     Darwin)
@@ -107,8 +133,7 @@ export "CC_$cc_target=$cc" "AR_$cc_target=$ar"
 prepare_output
 # The generic GMP build has no assumptions about CPU assembly or a host running
 # the resulting binaries during configure.
-CC="$cc" CXX="$cxx" AR="$ar" RANLIB="$ndk_bin/llvm-ranlib" "$core/prover/native/build.sh" \
-  "$circuits" "$native/witness" --host="$triple" --disable-assembly
+CC="$cc" CXX="$cxx" AR="$ar" RANLIB="$ndk_bin/llvm-ranlib" build_witness --host="$triple" --disable-assembly
 build_core --target "$triple"
 
 # No -llog. Stop at link time for missing functions and align for 16 KiB pages.
