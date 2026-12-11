@@ -260,16 +260,6 @@ jobs:
         if: needs.changes.outputs.reverse-tests != 'false'
         working-directory: ios
         run: ./check-app-test.sh build/Build/Products/Debug-iphonesimulator/IamrealApp.app
-      # Temporary on this PR for #1378. Remove after collecting the ten-run result.
-      - name: Run both kept-permit failure tests ten times
-        working-directory: ios
-        run: >-
-          xcodebuild test-without-building -project IamrealApp.xcodeproj -scheme IamrealApp
-          -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build
-          -parallel-testing-enabled NO -test-iterations 10
-          -resultBundlePath build/Logs/Test/kept-permit-10.xcresult
-          -only-testing:IamrealAppTests/FacesTests/testAnyOtherFailureWithTheKeptPermitKeepsItAndSaysSo
-          -only-testing:IamrealAppTests/FacesTests/testAFaceFailureIsNeverShownWhileChoosingIsInProgress
       # When a test failed, or crashed: Xcode's record of the run, and what macOS wrote about the crash, with the line. The tests
       # have made-up cards and accounts only; anyone can download these.
       - name: What Xcode and macOS wrote about the failure
