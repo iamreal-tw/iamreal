@@ -119,6 +119,8 @@ Spartan2 的重建另外讀七個檔案：`spec/proof-verification.md` 及 `spec
 - **份數和每一份跑什麼寫在 `checks.yml` 的 matrix。** `worker/test/workflows.test.ts` 讀它和那兩個工作的指令，確認三件事：其他檢查合起來是四個套件的型別檢查和測試各一次（`worker/` 的測試除外）；指令是 `worker/package.json` 的 `test` 加上 `--test-shard` 這個參數；用這個指令，每一份各對測試自己建的幾個檔跑一次，每一份跑到的正是照檔名排序後輪到它的檔，每個檔恰好被跑一次
 - **為什麼是三份。** 這個組織的所有工作同時最多用 20 台 runner（GitHub Free，[Actions limits](https://docs.github.com/en/actions/reference/limits)），同時開著好幾個 PR 時，多一份就多一個要排隊的工作，所以取夠用的最少份數，也就是最慢的一份不比 `android` 久的份數。用上面 717 秒那一次執行裡每個測試的時間估算，分兩份時較慢的一份約 7 分 10 秒，和 `android` 的中位數只差十幾秒，runner 慢一點就會超過；分三份時約 5 分鐘。分開後第一次在 PR 上跑（[這一次](https://github.com/iamreal-tw/iamreal/actions/runs/47504284779)，2026-12-05）：三份各 5 分 39 秒、5 分 4 秒、4 分 21 秒，從第一份開始到 `typescript` 結束 6 分 7 秒，同一次的 `android` 是 7 分 4 秒。其他檢查沒有自己的一份，也是為了少占一台 runner：其中最久的是 `studio/` 的測試（約 100 秒），排在 `worker/` 測試時間最短的第一份。測試檔增減之後各份的時間會變，最慢的一份又接近 `android` 時再調整 `TYPESCRIPT_PARTS`
 
+**`go` 的檢查分兩個工作同時跑**（#1379）。`go-tests` 跑 Go 的 build、vet、格式檢查與套件測試，以及 Spartan2 驗證器的向量測試。`go-container` 每次產生並驗證測試用證明，再跑 Container 和容量測試。三個工作沿用同一個 `changes.outputs.go` 判斷。需要執行時，必要檢查 `go` 等兩個工作結束，兩份均成功才通過。[兩份工作的電路快取](./caches.md#電路產物1379)
+
 **`android` 的檢查分兩個工作同時跑**（#1379）。`android-apk` 跑 `build :app:lintRelease :app:lintTrial -x :app:test`，建置並檢查各版 APK，再跑 lint。`android-jvm` 跑 `:app:test`，建置 Host JNI 並跑 JVM 單元測試。兩份都讀同一個 `changes.outputs.android`。只要應執行，`android` 就等兩份結束，兩份均成功才通過。有一份失敗、取消或跳過時，彙總工作回報失敗。必要檢查仍以 `android` 回報。[兩份工作的快取](./caches.md)
 
 **清單的涵蓋測試和它看不到的。** 和 `BROWSER_PATHS` 一樣，測試只是多一層提醒：它讀原始碼，找出寫得出來的路徑，確認都在清單裡。某個檔案若只列在部分相關檢查的清單，PR 和佇列都可能略過漏列的那一項。`main` 合併後的完整檢查仍會執行這一項。檢查新增讀取的路徑時，要把它加進清單。

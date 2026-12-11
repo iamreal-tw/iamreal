@@ -1274,10 +1274,21 @@ const ANDROID_AGGREGATE_STEP: YamlMap = {
   env: { APK: "${{ needs.android-apk.result }}", JVM: "${{ needs.android-jvm.result }}" },
   run: 'printf \'android-apk %s / android-jvm %s\\n\' "$APK" "$JVM" && [ "$APK" = success ] && [ "$JVM" = success ]',
 };
+const GO_PARTS = ["go-tests", "go-container"] as const;
+const GO_AGGREGATE_STEP: YamlMap = {
+  name: "Both Go parts passed",
+  env: { TESTS: "${{ needs.go-tests.result }}", CONTAINER: "${{ needs.go-container.result }}" },
+  run: 'printf \'go-tests %s / go-container %s\\n\' "$TESTS" "$CONTAINER" && [ "$TESTS" = success ] && [ "$CONTAINER" = success ]',
+};
+const SPLIT_CHECKS = {
+  go: { parts: GO_PARTS, label: "Go", aggregate: GO_AGGREGATE_STEP },
+  android: { parts: ANDROID_PARTS, label: "Android", aggregate: ANDROID_AGGREGATE_STEP },
+} as const;
 
 /** Each required check and build part uses this output of the changes job. */
 export const GATED_JOBS: Readonly<Record<string, string>> = {
-  go: "go", "typescript-parts": "typescript", typescript: "typescript", "device-core": "device-core",
+  "go-tests": "go", "go-container": "go", go: "go",
+  "typescript-parts": "typescript", typescript: "typescript", "device-core": "device-core",
   "android-apk": "android", "android-jvm": "android", android: "android",
 };
 
@@ -1393,6 +1404,8 @@ export const GO_PATHS: readonly string[] = [
   "worker/test/records-spartan.test.ts",
   "worker/wrangler.jsonc",
   "circuits/card-proof/**",
+  "circuits/sha256.sh",
+  "web/scripts/build-wasm.sh",
   "circuits/package.json",
   "protocol/package.json",
   "studio/package.json",
@@ -1834,18 +1847,20 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
       if (!isMap(job)) p(`no job ${check}, a check main requires`);
       else if (job.name !== undefined) p(`job ${check}: a name, so the check reports under it and not as ${check}`);
     }
-    const android = jobs.android;
-    if (isMap(android)) {
-      if (!same(android.needs, [CHANGES_JOB, ...ANDROID_PARTS])) p("job android: does not wait for both Android parts and changes");
-      if (!same(android.steps, [ANDROID_AGGREGATE_STEP]) || android["continue-on-error"] !== undefined) {
-        p("job android: does not require both Android parts to succeed");
+    for (const [check, { parts, label, aggregate }] of Object.entries(SPLIT_CHECKS)) {
+      const job = jobs[check];
+      if (isMap(job)) {
+        if (!same(job.needs, [CHANGES_JOB, ...parts])) p(`job ${check}: does not wait for both ${label} parts and changes`);
+        if (!same(job.steps, [aggregate]) || job["continue-on-error"] !== undefined) {
+          p(`job ${check}: does not require both ${label} parts to succeed`);
+        }
       }
-    }
-    for (const part of ANDROID_PARTS) {
-      const job = jobs[part];
-      if (!isMap(job)) p(`no job ${part}, a part of the Android check`);
-      else if (job.needs !== CHANGES_JOB || job["continue-on-error"] !== undefined) {
-        p(`job ${part}: must run independently after changes and report its own result`);
+      for (const part of parts) {
+        const job = jobs[part];
+        if (!isMap(job)) p(`no job ${part}, a part of the ${label} check`);
+        else if (job.needs !== CHANGES_JOB || job["continue-on-error"] !== undefined) {
+          p(`job ${part}: must run independently after changes and report its own result`);
+        }
       }
     }
     // A job GitHub skips counts as a check that passed. Require the tests to
@@ -1881,7 +1896,8 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
     for (const x of pathsProblems(checkPaths)) p(x);
     // A file hashed into the key of a cache a job restores: a change to it changes what the job restores, so the job runs.
     for (const [check, list] of Object.entries(checkPaths)) {
-      const checkJobs = check === "android" ? [check, ...ANDROID_PARTS] : [check];
+      const split = Object.entries(SPLIT_CHECKS).find(([name]) => name === check)?.[1];
+      const checkJobs = [check, ...(split?.parts ?? [])];
       for (const file of new Set(checkJobs.flatMap((name) => hashedIn(jobs[name])))) {
         if (!matchesPaths(list, file)) p(`${check}: ${file} is in the key of a cache the job restores, and not in the list`);
       }
