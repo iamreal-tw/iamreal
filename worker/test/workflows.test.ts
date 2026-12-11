@@ -1433,6 +1433,8 @@ test("every file the caches' keys hash is there: hashFiles would leave a misspel
   const caches = Object.keys(CACHE_MODE).flatMap(cachesOf);
   assert.ok(caches.length > 0);
   for (const cache of caches) {
+    // The Android native key step reads its inputs directly and skips a target on an I/O error.
+    if (/^\$\{\{ steps\.native-keys\.outputs\.(gmp|witness)-(arm64-v8a|x86_64) \}\}$/.test(cache.key)) continue;
     const hashed = cacheInputs(cache.key);
     assert.ok(hashed.length > 0, cache.key);
     for (const f of hashed) {
@@ -1450,6 +1452,243 @@ test("every restored cache key matches a key saved by cache.yml", () => {
       assert.ok(savedKeys.has(key), `${file}: no cache.yml key matches ${key}`);
     }
   }
+});
+
+test("only the Android build jobs use the native input caches, and only cache-android saves them (#1379)", () => {
+  const cross = ["gmp-arm64-v8a", "gmp-x86_64", "witness-arm64-v8a", "witness-x86_64"];
+  const consumers: Record<string, Record<string, string[]>> = {
+    [C]: { android: cross },
+    [F]: { "build-app": cross },
+    [K]: { "cache-android": cross },
+  };
+  for (const [file, text] of Object.entries(realFiles())) {
+    for (const [job, definition] of Object.entries(jobsIn(text))) {
+      const groups = consumers[file]?.[job] ?? [];
+      const writer = file === K && job === "cache-android";
+      const steps = (definition.steps ?? []) as Step[];
+      const cacheSteps = steps.filter((step) => {
+        const cache = step.with as unknown as Cache | undefined;
+        return Boolean(step.uses?.startsWith("actions/cache") &&
+          (cache?.path?.includes("/android-native-") || cache?.key?.includes("steps.native-keys.outputs.")));
+      });
+      const restores = cacheSteps.filter((step) => step.uses?.startsWith("actions/cache/restore@"));
+      const saves = cacheSteps.filter((step) => step.uses?.startsWith("actions/cache/save@"));
+      assert.equal(restores.length, groups.length, `${file}/${job}: restores`);
+      assert.equal(saves.length, writer ? groups.length : 0, `${file}/${job}: saves`);
+      assert.equal(cacheSteps.length, restores.length + saves.length, `${file}/${job}: explicit cache actions`);
+      for (const group of groups) {
+        const key = "${{ steps.native-keys.outputs." + group + " }}";
+        const restore = restores.find((step) => step.id === "native-" + group);
+        assert.ok(restore, `${file}/${job}: restore ${group}`);
+        assert.deepEqual(restore.with, { path: "${{ runner.temp }}/android-native-restore/" + group, key });
+        assert.equal(Number(restore["timeout-minutes"]), 1);
+        assert.equal(String(restore["continue-on-error"]), "true");
+        assert.equal(restore.if, `steps.native-keys.outputs.${group} != ''`);
+        if (writer) {
+          const save = saves.find((step) => (step.with as unknown as Cache).key === key);
+          assert.ok(save, group);
+          // Actions includes the paths in the cache version as well as matching the key.
+          assert.deepEqual(save.with, restore.with);
+          const miss = `steps.native-keys.outputs.${group} != '' && steps.native-${group}.outcome == 'success' && steps.native-${group}.outputs.cache-hit != 'true'`;
+          assert.equal(save.if, `${miss} && steps.native-archives.outputs.${group} == 'true'`);
+          const build = steps.find((step) => step.name === "gradlew build");
+          const env = build?.env as unknown as Record<string, string> | undefined;
+          assert.equal(env?.["MISS_" + group.toUpperCase().replaceAll("-", "_")], "${{ " + miss + " }}");
+        }
+      }
+      const readEnv = "IAMREAL_ANDROID_NATIVE_INPUTS";
+      const writeEnv = "IAMREAL_ANDROID_NATIVE_CACHE_STAGE";
+      const envOf = (step: Step): Record<string, string> => (step.env ?? {}) as unknown as Record<string, string>;
+      const readers = steps.filter((step) => Object.hasOwn(envOf(step), readEnv));
+      const writers = steps.filter((step) => Object.hasOwn(envOf(step), writeEnv));
+      assert.equal(readers.length, groups.length ? 1 : 0, `${file}/${job}: build using verified inputs`);
+      assert.equal(writers.length, writer ? 1 : 0, `${file}/${job}: stage native inputs`);
+      if (groups.length) {
+        const keys = steps.find((step) => step.id === "native-keys");
+        assert.equal(keys?.run, 'python3 android/native-cache.py keys "$ANDROID_HOME/ndk/29.0.14206865"');
+        const checkoutGuard = steps.find((step) => step.id === "circuit-checkout");
+        assert.ok(keys && checkoutGuard);
+        for (const restore of [...restores, ...steps.filter(isCircuitArchive)]) {
+          assert.ok(steps.indexOf(keys) < steps.indexOf(restore));
+          assert.ok(steps.indexOf(restore) < steps.indexOf(checkoutGuard));
+        }
+        const prepare = steps.find((step) => step.id === "native-inputs");
+        assert.ok(prepare);
+        assert.equal(prepare.if, "steps.circuit-checkout.outputs.clean == 'true'");
+        assert.equal(String(prepare["continue-on-error"]), "true");
+        assert.ok(steps.indexOf(prepare) < steps.indexOf(readers[0]!));
+        assert.equal(envOf(readers[0]!)[readEnv], "${{ steps.native-inputs.outcome == 'success' && steps.native-inputs.outputs.directory || '' }}");
+        assert.deepEqual(envOf(prepare), Object.fromEntries(groups.map((group) => [
+          "HIT_" + group.toUpperCase().replaceAll("-", "_"),
+          "${{ steps.native-" + group + ".outcome == 'success' && steps.native-" + group + ".outputs.cache-hit == 'true' }}",
+        ])));
+      }
+    }
+    if (!consumers[file]) assert.doesNotMatch(text, /IAMREAL_ANDROID_NATIVE_(INPUTS|CACHE_STAGE)|IAMREAL_PREBUILT_(GMP_DIR|WITNESS)/, file);
+  }
+});
+
+test("Android native cache keys track shared workflow inputs and local witness headers (#1379)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-android-native-keys-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const workflowInputs = ["checks.yml", "android-flow.yml", "cache.yml", "gradle-retry.sh"]
+    .map((name) => `.github/workflows/${name}`);
+  const inputs = [
+    "android/native-cache.py", "android/build-native.sh", "android/app/build.gradle.kts",
+    "android/install-ci-host-deps.sh", "circuits/sha256.sh", "circuits/card-proof/witness-cpp.sha256",
+    "device-core/prover/native", ...workflowInputs,
+  ];
+  for (const input of inputs) {
+    const destination = join(dir, input);
+    mkdirSync(dirname(destination), { recursive: true });
+    cpSync(join(REPO, input), destination, { recursive: true });
+  }
+  mkdirSync(join(dir, "ndk"));
+  writeFileSync(join(dir, "ndk/source.properties"), "Pkg.Revision = 29.0.14206865\n");
+  const output = join(dir, "output");
+  const keys = () => {
+    writeFileSync(output, "");
+    execFileSync("python3", ["android/native-cache.py", "keys", "ndk"], { cwd: dir, env: { ...process.env, GITHUB_OUTPUT: output } });
+    return Object.fromEntries(readFileSync(output, "utf8").trim().split("\n").map((line) => line.split("=", 2)));
+  };
+  const before = keys();
+  assert.deepEqual(Object.keys(before), ["gmp-arm64-v8a", "witness-arm64-v8a", "gmp-x86_64", "witness-x86_64"]);
+  for (const input of workflowInputs) {
+    const file = join(dir, input);
+    const original = readFileSync(file, "utf8");
+    writeFileSync(file, original + "\n# Changed build environment\n");
+    const changed = keys();
+    assert.deepEqual(Object.keys(changed), Object.keys(before));
+    for (const group of Object.keys(before)) {
+      assert.notEqual(changed[group], before[group], `${input} must invalidate ${group}`);
+    }
+    writeFileSync(file, original);
+  }
+  writeFileSync(join(dir, "device-core/prover/native/calcwit.hpp"), "// A local header found before the generated one.\n");
+  const after = keys();
+  for (const abi of ["arm64-v8a", "x86_64"]) {
+    assert.equal(after[`gmp-${abi}`], before[`gmp-${abi}`]);
+    assert.notEqual(after[`witness-${abi}`], before[`witness-${abi}`]);
+  }
+});
+
+test("Android native builds bypass reading and staging caches when the Gradle step sets CFLAGS (#1379)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-android-native-env-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const script = "android/build-native.sh";
+  const ndk = join(dir, "ndk");
+  const host = process.platform === "darwin" ? "darwin-x86_64" : "linux-x86_64";
+  const llvm = join(ndk, "toolchains/llvm/prebuilt", host, "bin");
+  const prepared = join(dir, "prepared");
+  const write = (path: string, contents: string) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, contents, { mode: 0o755 });
+  };
+  write(join(dir, script), readFileSync(join(REPO, script), "utf8"));
+  write(join(dir, "device-core/prover/native/build.sh"), [
+    "#!/bin/sh",
+    "set -eu",
+    'printf "GMP input: %s\\n" "${IAMREAL_PREBUILT_GMP_DIR:-}"',
+    'printf "Witness input: %s\\n" "${IAMREAL_PREBUILT_WITNESS:-}"',
+    'mkdir "$2"',
+    "",
+  ].join("\n"));
+  write(join(dir, "bin/cargo"), [
+    "#!/bin/sh",
+    'printf "Cargo tools: %s,%s,%s,%s\\n" "${CC-unset}" "${CXX-unset}" "${AR-unset}" "${RANLIB-unset}"',
+    "",
+  ].join("\n"));
+  write(join(dir, "bin/python3"), "#!/bin/sh\nprintf 'Staged inputs\\n'\n");
+  for (const name of ["aarch64-linux-android29-clang", "aarch64-linux-android29-clang++"]) {
+    write(join(llvm, name), "#!/bin/sh\nexit 0\n");
+  }
+  mkdirSync(join(prepared, "arm64-v8a/gmp"), { recursive: true });
+  write(join(prepared, "arm64-v8a/witness/libiamreal_witness.a"), "witness archive");
+  const run = (env: Record<string, string>) => execFileSync("sh", [script, "arm64-v8a", "29", "output"], {
+    cwd: dir,
+    encoding: "utf8",
+    env: { PATH: join(dir, "bin") + ":" + (process.env.PATH ?? ""), ANDROID_NDK_ROOT: ndk, ...env },
+  });
+  const cold = run({});
+  assert.match(cold, /^GMP input: $/m);
+  assert.match(cold, /^Witness input: $/m);
+  assert.match(cold, /^Cargo tools: unset,unset,unset,unset$/m);
+  const cacheEnv = { IAMREAL_ANDROID_NATIVE_INPUTS: prepared, IAMREAL_ANDROID_NATIVE_CACHE_STAGE: join(dir, "stage") };
+  const warm = run(cacheEnv);
+  assert.ok(warm.includes(`GMP input: ${join(prepared, "arm64-v8a/gmp")}`));
+  assert.ok(warm.includes(`Witness input: ${join(prepared, "arm64-v8a/witness/libiamreal_witness.a")}`));
+  assert.match(warm, /^Staged inputs$/m);
+  for (const CFLAGS of ["-O0", ""]) {
+    const output = run({ ...cacheEnv, CFLAGS });
+    assert.match(output, /bypassing the native cache because CFLAGS is set/);
+    assert.match(output, /^GMP input: $/m);
+    assert.match(output, /^Witness input: $/m);
+    assert.doesNotMatch(output, /^Staged inputs$/m);
+  }
+});
+
+test("verified Android native inputs survive an independent cache miss or bad archive (#1379)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-android-native-cache-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const helper = "android/native-cache.py";
+  const cache = join(dir, "restore");
+  const staging = join(dir, "stage");
+  const build = join(dir, "build");
+  const circuits = join(dir, "circuits");
+  const output = join(dir, "output");
+  const write = (path: string, contents: string) => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, contents);
+  };
+  const source = "2048/card_proof_rs2048_cpp/fr.cpp";
+  const generated = "the checked witness source\n";
+  write(join(dir, helper), readFileSync(join(REPO, helper), "utf8"));
+  write(join(dir, "circuits/card-proof/witness-cpp.sha256"), `${createHash("sha256").update(generated).digest("hex")}  ${source}\n`);
+  write(join(circuits, source), generated);
+  write(join(build, "gmp/install/include/gmp.h"), "gmp header");
+  write(join(build, "gmp/install/lib/libgmp.a"), "gmp archive");
+  write(join(build, "libiamreal_witness.a"), "witness archive");
+  const stage = (gmp: boolean, witness: boolean) => execFileSync("python3", [helper, "stage", staging, "arm64-v8a", build, circuits], {
+    cwd: dir, env: { ...process.env, MISS_GMP_ARM64_V8A: String(gmp), MISS_WITNESS_ARM64_V8A: String(witness) },
+  });
+  stage(true, true);
+  execFileSync("python3", [helper, "publish", staging, cache], { cwd: dir, env: { ...process.env, GITHUB_OUTPUT: output } });
+  assert.deepEqual(readFileSync(output, "utf8").trim().split("\n"), ["gmp-arm64-v8a=true", "witness-arm64-v8a=true"]);
+  stage(true, false);
+  assert.deepEqual(readdirSync(staging), ["gmp-arm64-v8a"]);
+  writeFileSync(output, "");
+  execFileSync("python3", [helper, "publish", staging, cache], { cwd: dir, env: { ...process.env, GITHUB_OUTPUT: output } });
+  assert.equal(readFileSync(output, "utf8"), "");
+  const prepare = (gmp: boolean, witness: boolean) => {
+    writeFileSync(output, "");
+    execFileSync("python3", [helper, "prepare", cache, circuits], {
+      cwd: dir,
+      env: {
+        PATH: process.env.PATH ?? "",
+        GITHUB_OUTPUT: output,
+        HIT_GMP_ARM64_V8A: String(gmp),
+        HIT_WITNESS_ARM64_V8A: String(witness),
+      },
+    });
+    return join(readFileSync(output, "utf8").trim().replace(/^directory=/, ""), "arm64-v8a");
+  };
+  const hit = prepare(true, true);
+  const gmp = "gmp/lib/libgmp.a";
+  const witness = "witness/libiamreal_witness.a";
+  assert.equal(readFileSync(join(hit, gmp), "utf8"), "gmp archive");
+  assert.equal(statSync(join(hit, gmp)).mode & 0o777, 0o444);
+  assert.equal(readFileSync(join(hit, witness), "utf8"), "witness archive");
+  assert.equal(statSync(join(hit, witness)).mode & 0o777, 0o444);
+  assert.ok(!existsSync(join(prepare(false, true), gmp)));
+  writeFileSync(join(cache, "witness-arm64-v8a/libiamreal_witness.a"), "corruption");
+  const bad = prepare(true, true);
+  assert.ok(existsSync(join(bad, gmp)));
+  assert.ok(!existsSync(join(bad, witness)));
+  writeFileSync(join(cache, "witness-arm64-v8a/libiamreal_witness.a"), "witness archive");
+  writeFileSync(join(circuits, source), "different witness input");
+  const different = prepare(true, true);
+  assert.ok(existsSync(join(different, gmp)));
+  assert.ok(!existsSync(join(different, witness)));
 });
 
 const CIRCUIT_CACHE_FALLBACK = "steps.circuit-artifacts.outcome != 'success'";
