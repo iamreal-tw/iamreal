@@ -37,10 +37,9 @@
 # checkout's spartan-verify and independent Go command.
 #
 # cargo's registry and device-core/target/ are restored from the caches
-# cache.yml saved on main, for exactly the files hashed in the keys (no
-# restore-keys). device-core/'s own sources are among them, so a pull request
-# that does not change them links the libraries cache.yml built (#838); with
-# no cache the job builds everything. The uploads restore nothing.
+# cache.yml saved on the base or default branch, with exact key matches.
+# Cargo reuses dependencies from target/ and builds the two workspace crates
+# from the checkout (#1380). The uploads have cache-mode: none.
 #
 # The first step waits until the runner reaches github.com, 30 tries at most
 # with 10 seconds between: a runner has started before its DNS answered, and
@@ -237,9 +236,7 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: device-core/target
-          key: ios-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig', 'device-core/checks/**', 'device-core/prover/**') }}
-      - name: Give the sources of device-core/ an old time, so that cargo keeps what was built from exactly these files
-        run: find device-core/checks device-core/prover -type f -exec touch -t 202001010000 {} +
+          key: ios-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
       - name: Install the Rust of rust-toolchain.toml, with the simulator's target
         working-directory: device-core
         run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
@@ -289,9 +286,7 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: device-core/target
-          key: ios-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig', 'device-core/checks/**', 'device-core/prover/**') }}
-      - name: Give the sources of device-core/ an old time, so that cargo keeps what was built from exactly these files
-        run: find device-core/checks device-core/prover -type f -exec touch -t 202001010000 {} +
+          key: ios-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
       - name: Install the Rust of rust-toolchain.toml, with the simulator's target
         working-directory: device-core
         run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
@@ -343,9 +338,7 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: device-core/target
-          key: ios-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig', 'device-core/checks/**', 'device-core/prover/**') }}
-      - name: Give the sources of device-core/ an old time, so that cargo keeps what was built from exactly these files
-        run: find device-core/checks device-core/prover -type f -exec touch -t 202001010000 {} +
+          key: ios-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
       - name: Install the Rust of rust-toolchain.toml, with the simulator's target
         working-directory: device-core
         run: rustup toolchain install && rustup target add aarch64-apple-ios-sim

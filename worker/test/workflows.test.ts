@@ -677,10 +677,6 @@ const REGISTRY = cacheAt(C, "~/.cargo/registry");
 const TARGET = cacheAt(C, "device-core/target");
 const GRADLE = cacheAt(C, "~/.gradle/caches");
 const IOS_TARGET = cacheAt(I, "device-core/target");
-const OLD_SOURCES_STEP = "Give the sources of device-core/ an old time, so that cargo keeps what was built from exactly these files";
-const OLD_SOURCES = commandOf(C, "device-core", OLD_SOURCES_STEP);
-/** The directories whose files are given an old time, as the command names them. */
-const DEVICE_CORE_SOURCES = /^find (.+) -type f /.exec(OLD_SOURCES)![1]!.split(" ");
 const cacheStep = (action: string, cache: { readonly path: string; readonly key: string }): string => {
   const { sha, version } = ACTIONS["actions/cache"]!;
   return `      - uses: ${action}@${sha} # ${version}\n        with:\n          path: ${cache.path}\n          key: ${cache.key}\n`;
@@ -708,6 +704,14 @@ const CACHE_CHANGES: Record<string, { changes: Change[]; problem: RegExp }> = {
   "154 checks-ios.yml with the action that also saves": {
     changes: [replace(I, AFTER_CHECKOUT, `${AFTER_CHECKOUT}${cacheStep("actions/cache", IOS_TARGET)}`)],
     problem: /^checks-ios\.yml: line \d+: uses actions\/cache, which saves a cache: this workflow may only restore one/,
+  },
+  "a PR check restoring a cache by prefix": {
+    changes: [replace(C, `          key: ${TARGET.key}\n`, `          key: ${TARGET.key}\n          restore-keys: device-core-target-\n`)],
+    problem: /^checks\.yml: line \d+: restore-keys allows a partial cache match/,
+  },
+  "cache.yml restoring a cache by prefix before filling a new key": {
+    changes: [replace(K, `          key: ${TARGET.key}\n`, `          key: ${TARGET.key}\n          restore-keys: device-core-target-\n`)],
+    problem: /^cache\.yml: line \d+: restore-keys allows a partial cache match/,
   },
   "155 cache.yml also on pull_request, where a pull request's code would run before the save": {
     changes: [replace(K, "on:\n  push:\n", "on:\n  pull_request:\n  push:\n")],
@@ -784,7 +788,6 @@ const CACHE_CHANGES: Record<string, { changes: Change[]; problem: RegExp }> = {
     changes: [replace(I, " ios/archive.sh ", " ")],
     problem: /^checks-ios\.yml: job changes: REVERSE_TESTS_PATHS is not the list in test\/workflows\.ts/,
   },
-  // device-core/'s own sources (#838): in the key of every cache that holds target/, and given an old time.
   "176 cache.yml with no cache-mode": {
     changes: [(f) => void (f[K] = f[K]!.replace(/^cache-mode: .*\n\n/m, ""))],
     problem: /^cache\.yml: cache-mode is not write/,
@@ -1018,37 +1021,74 @@ test("no workflow that uploads an app can restore a cache or tell cargo that the
   }
 });
 
-test("the files given an old time are exactly those in the key of every cache that holds target/, and nothing else", () => {
-  const targets = LEVEL_TWO.flatMap(cachesOf).filter((c) => c.path.startsWith("device-core/target"));
-  assert.ok(targets.length > 0);
-  // One command, wherever a workflow has the step.
-  const commands = LEVEL_TWO.flatMap((f) => Object.keys(jobsOf(f)).flatMap((job) => stepsOf(f, job))).filter((s) => s.name === OLD_SOURCES_STEP);
-  assert.ok(commands.length > 1);
-  for (const s of commands) assert.equal(s.run, OLD_SOURCES);
-  for (const c of targets) for (const d of DEVICE_CORE_SOURCES) assert.ok(c.key.includes(`'${d}/**'`), `${d} is not in the key ${c.key}`);
-  // The line, run as a step runs it, in a directory with device-core/ and more in it.
-  const dir = mkdtempSync(join(tmpdir(), "old-sources-"));
-  try {
-    const inside = ["device-core/checks/src/lib.rs", "device-core/checks/tests/common/mod.rs", "device-core/prover/Cargo.toml", "device-core/prover/a name with spaces.rs"];
-    const outside = ["device-core/Cargo.lock", "device-core/target/release/libiamreal_device_core.a", "spec/vectors/scope.json"];
-    for (const f of [...inside, ...outside]) {
-      mkdirSync(join(dir, f, ".."), { recursive: true });
-      writeFileSync(join(dir, f), "");
+const isTargetCache = ({ path }: Cache): boolean => /^device-core\/target(?:\/|$)/.test(path);
+const cacheInputs = (key: string): string[] => [...key.matchAll(/'([^']+)'/g)].map((m) => m[1]!);
+
+test("Rust target caches reuse dependencies across changes to crate sources (#1380)", () => {
+  for (const file of Object.keys(CACHE_MODE)) {
+    const targets = cachesOf(file).filter(isTargetCache);
+    if (targets.length === 0) continue;
+    for (const { key } of targets) {
+      for (const input of cacheInputs(key)) {
+        if (/^device-core\/(checks|prover)\//.test(input)) {
+          assert.match(input, /^device-core\/(checks|prover)\/Cargo\.toml$/, `${file}: ${input} hashes workspace crate sources`);
+        }
+      }
     }
-    const year = (f: string): number => statSync(join(dir, f)).mtime.getFullYear();
-    execFileSync("bash", ["-e", "-c", OLD_SOURCES], { cwd: dir });
-    for (const f of inside) assert.equal(year(f), 2020, f);
-    for (const f of outside) assert.notEqual(year(f), 2020, f);
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+    for (const job of Object.keys(jobsOf(file))) {
+      for (const { run } of stepsOf(file, job)) {
+        assert.doesNotMatch(run ?? "", /\btouch -t 202001010000\b/, `${file}: ${job} backdates workspace crate sources`);
+      }
+    }
   }
 });
 
+test("the five Rust target cache keys identify their targets and hash dependency build inputs (#1380)", () => {
+  const targetPaths: Readonly<Record<string, string>> = {
+    "device-core-target": "device-core/target",
+    "android-target-host": "device-core/target/release",
+    "android-target-aarch64-linux-android": "device-core/target/aarch64-linux-android",
+    "android-target-x86_64-linux-android": "device-core/target/x86_64-linux-android",
+    "ios-target": "device-core/target",
+  };
+  const requiredInputs = {
+    ".github/workflows/cache.yml": "build commands, target setup and Cargo flags",
+    "device-core/Cargo.lock": "resolved dependencies",
+    "device-core/rust-toolchain.toml": "the Rust toolchain version",
+    "device-core/Cargo.toml": "the workspace release profile",
+    "device-core/checks/Cargo.toml": "checks dependencies and their features",
+    "device-core/prover/Cargo.toml": "prover dependencies and features",
+  };
+  const savedTargets: string[] = [];
+  for (const file of Object.keys(CACHE_MODE)) {
+    for (const { key, path } of cachesOf(file).filter(isTargetCache)) {
+      const target = /^([a-z0-9_-]+)-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\$\{\{ hashFiles\(/.exec(key)?.[1];
+      assert.ok(target, `${file}: the key for ${path} must identify the target, runner OS and architecture`);
+      assert.equal(targetPaths[target], path, `${file}: ${target} is not the key for ${path}`);
+      if (file === K) savedTargets.push(target);
+
+      const inputs = cacheInputs(key);
+      for (const [input, reason] of Object.entries(requiredInputs)) {
+        assert.ok(inputs.includes(input), `${file}: ${target} must hash ${input} for ${reason}`);
+      }
+      if (target.startsWith("android-target-")) {
+        assert.ok(inputs.includes("android/build-native.sh"), `${file}: ${target} must hash the Cargo target and feature flags`);
+        assert.ok(inputs.includes("android/app/build.gradle.kts"), `${file}: ${target} must hash Gradle's ABI, NDK and feature settings`);
+      }
+      if (target === "ios-target") {
+        assert.ok(inputs.includes("ios/build-core.sh"), `${file}: ${target} must hash the Cargo targets and feature flags`);
+        assert.ok(inputs.includes("ios/Config/Shared.xcconfig"), `${file}: ${target} must hash the iOS deployment target`);
+      }
+    }
+  }
+  assert.deepEqual(savedTargets.sort(), Object.keys(targetPaths).sort());
+});
+
 test("every file the caches' keys hash is there: hashFiles would leave a misspelt one out of the key without a word", () => {
-  const caches = LEVEL_TWO.flatMap(cachesOf);
+  const caches = Object.keys(CACHE_MODE).flatMap(cachesOf);
   assert.ok(caches.length > 0);
   for (const cache of caches) {
-    const hashed = [...cache.key.matchAll(/'([^']+)'/g)].map((m) => m[1]!);
+    const hashed = cacheInputs(cache.key);
     assert.ok(hashed.length > 0, cache.key);
     for (const f of hashed) {
       if (f.endsWith("/**")) assert.ok(readdirSync(join(REPO, f.slice(0, -3))).length > 0, `${f} matches nothing`);
