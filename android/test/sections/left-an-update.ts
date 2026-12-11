@@ -50,8 +50,12 @@ export async function leftAnUpdate(account: string): Promise<void> {
     releaseProof();
     emulator.shell(`am start -n ${APP}/tw.iamreal.app.MainActivity`);
     await waitText(title, "the notice after the process died during calculation");
+    // The title can be on screen a frame before the card under it is: wait for both, then measure one snapshot.
+    const closeText = app("interrupted_proof.close");
+    const laidOut = (nodes: ReturnType<typeof visible>) => nodes.some((n) => n.text === closeText) && nodes.some((n) => n.id === "home-card");
+    await waitUntil(() => laidOut(visible()));
     const nodes = visible();
-    const notice = nodes.find((n) => n.text === app("interrupted_proof.close"));
+    const notice = nodes.find((n) => n.text === closeText);
     const card = nodes.find((n) => n.id === "home-card");
     check(notice !== undefined && card !== undefined && notice.bottom <= card.top, "the notice is above the kept card");
     shot("app-home-kept-proof-interrupted-phone");
