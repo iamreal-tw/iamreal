@@ -2,7 +2,8 @@
 
 `main` 用合併佇列：PR 排進佇列後，GitHub 把它和 `main`、排在它前面的 PR 合成一個暫時的分支（`gh-readonly-queue/main/…`），在那上面跑 `main` 要求的檢查，過了才合併（[Managing a merge queue](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-a-merge-queue)）。合起來的改動若讓必要檢查失敗，佇列會擋下這一組（#180 的起因）。
 
-- **佇列照整個群組的改動決定必要檢查。** 比對 `merge_group.base_sha` 和 `merge_group.head_sha`，群組裡較早的 PR 改到的檔也算。若取不到提交、diff 失敗或 `changes` 工作失敗，四項都跑。GitHub 將條件跳過的檢查算作通過。[必要檢查的路徑清單與跳過條件](README.md)
+- **佇列照整個群組的改動決定必要檢查。** 比對 `merge_group.base_sha` 和 `merge_group.head_sha`。只要有一個路徑不屬於任何檢查清單或明列例外，四項就全跑，讓尚未列入清單的相依檔也能在合併前被檢查。例外放在 `MERGE_GROUP_PATH_EXEMPTIONS`，目前是空清單。
+- **篩選失敗時四項全跑。** 取不到提交、diff 失敗或 `changes` 失敗都走這個預設。GitHub 將條件跳過的檢查算作通過。[必要檢查的路徑清單與跳過條件](README.md)
 - **佇列只跑 `checks.yml`。** 必要檢查要由在 `merge_group` 上跑的工作流程回報，不然佇列等不到（[Events that trigger workflows 的 `merge_group`](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#merge_group)）。`checks.yml` 只寫了 `checks_requested` 這一種活動，那一頁說寫明活動能讓之後多出新的活動時不被觸發。`checks-browser.yml`、`checks-ios.yml`、`checks-circuits.yml` 不在佇列裡跑：同一頁替 `merge_group` 只列了 `branches`、`branches-ignore` 兩種篩選，沒有 `paths`，放進去每一次合併都要多等瀏覽器測試、多跑一次 macOS、多建一次 circom。
 - **每次推到 `main` 再跑完整四項。** 這輪檢查的是已合併的提交。PR 的執行按 PR 編號分組，合併群組按暫時分支分組，`main` 的推送則各按自己的 `github.run_id` 分組。每次推送都有獨立的群組，連續推送也會保留先前還在排隊或執行中的一輪。[GitHub Actions 的 concurrency 規則](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)
 - **佇列的執行沒有 fork 的限制。** fork 來的 PR 拿不到 secret、權杖只能讀，文件寫的是 `pull_request`；佇列的暫時分支在這個程式庫裡，裡面有 PR 的改動，文件沒有說那條限制也適用。所以讓它安全的是 `checks.yml` 本身：不引用任何 secret、權杖只能讀、快取只能還原不能存（`cache-mode: read`，[快取](caches.md)），改到它的 PR 要逐行看（`CONTRIBUTING.md`「部署會執行到的東西」），`worker/test/workflows.ts` 擋下引用 secret、放寬權限、別的工作流程也在 `merge_group` 上跑這類改動。

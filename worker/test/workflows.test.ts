@@ -852,6 +852,7 @@ test("checks.yml compares the endpoints of the event and gives every check its p
   assert.equal(env.EVENT_NAME, "${{ github.event_name }}");
   assert.equal(env.BASE_SHA, "${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}");
   assert.equal(env.HEAD_SHA, "${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}");
+  assert.equal(env.MERGE_GROUP_PATH_EXEMPTIONS, "");
   assert.deepEqual(changes.outputs, Object.fromEntries(REQUIRED_CHECKS.map((check) => [check, `\${{ steps.paths.outputs.${check} }}`])));
   const [checkout, paths] = changes.steps as Record<string, Yaml>[];
   assert.equal(checkout!.uses, `actions/checkout@${ACTIONS["actions/checkout"]!.sha}`);
@@ -2304,7 +2305,7 @@ test("the committed comparison table has a circom verdict for every case: checks
 // Skipping by path (#206): the lists of the four required checks, the script that reads them, and
 // what each check uses.
 
-test("the lists of the required checks: one for each, every one with the paths every check has, in the two forms the script reads", () => {
+test("the required checks each have a path list with the common paths and supported patterns", () => {
   const files = realFiles();
   const withList = (check: string, list: readonly string[]): CheckLists => ({ ...CHECK_PATHS, [check]: list });
   const without = (check: string, path: string): CheckLists => {
@@ -2582,23 +2583,26 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     mkdirSync(dirname(join(repo, to)), { recursive: true });
     renameSync(join(repo, from), join(repo, to));
   };
-  // Each case: what the pull request does (a path is a file written), and the checks that run. The
-  // expected checks are written out here, not worked out from the lists.
-  const cases: [string, Op[], string[]][] = [
-    ["documents only", ["docs/b.md", "README.md", "docs/adr/0001-x.md", "CONTRIBUTING.md"], []],
+  // Each case gives the operations, the PR checks, and the merge group checks if they differ.
+  const cases: [string, Op[], string[], string[]?][] = [
+    ["documents only", ["docs/b.md", "README.md", "docs/adr/0001-x.md", "CONTRIBUTING.md"], [], ALL],
     ["the GitHub PR template", [".github/pull_request_template.md"], ["typescript"]],
     ...["README.md", "readme", "ReadMe.rst"].map((file): [string, Op[], string[]] => [
       `a GitHub front-page override named ${file}`, [`.github/${file}`], ["typescript"],
     ]),
     ["the workflows' README and the files of docs/ it lists, whose index worker/'s tests read", [".github/docs/README.md", ".github/docs/caches.md"], ["typescript"]],
     ["a new document that the workflow index must list", [".github/docs/new.md"], ["typescript"]],
-    ["a document whose name has a space and characters outside ASCII", ["docs/文件 說明.md"], []],
+    ["a document whose name has a space and characters outside ASCII", ["docs/文件 說明.md"], [], ALL],
     ["a vector whose name has a space and characters outside ASCII", ["spec/vectors/文 件.json"], ALL],
     ["go.mod", ["go.mod"], ALL],
-    ["a Go file at the root", ["new.go"], ["go"]],
-    ["a Go file in a previously unlisted directory", ["docs/review/new.go"], ["go"]],
+    ["a Go file at the root", ["new.go"], ["go", "typescript"]],
+    ["a Go file in a previously unlisted directory", ["docs/review/new.go"], ["go", "typescript"]],
+    ["the legacy Cargo config at the root", [".cargo/config"], [], ALL],
+    ["a Go vendor manifest", ["vendor/modules.txt"], [], ALL],
+    ["a Cargo workspace at the root", ["Cargo.toml"], [], ALL],
+    ["Git checkout attributes in a subdirectory", ["design/.gitattributes"], ALL],
     ["a nested module that changes which packages Go finds", ["docs/review/go.mod"], ["go"]],
-    ["a non-Go file in that directory", ["docs/review/new.go.md"], []],
+    ["a non-Go file in that directory", ["docs/review/new.go.md"], [], ALL],
     ["a go.mod that is not the root's", ["docs/go.mod"], ["go"]],
     ["the lockfile", ["pnpm-lock.yaml"], ALL],
     ["the workflow", [".github/workflows/checks.yml"], ALL],
@@ -2649,22 +2653,23 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     ["a specification", ["spec/record-rules.md"], ["go", "typescript", "device-core"]],
     ["the old browser circuits", ["web/circuits/x.json"], ["typescript", "device-core"]],
     ["the circom circuit artifacts", ["circuits/card-proof/artifacts.sha256"], ["go", "typescript", "device-core", "android"]],
-    ["a directory whose name starts like one of a list", ["specs/x.md", "webx/y.ts", "cmd.md"], []],
-    ["a document and the Worker", ["docs/b.md", "worker/src/x.ts"], ["go", "typescript"]],
+    ["a directory whose name starts like one of a list", ["specs/x.md", "webx/y.ts", "cmd.md"], [], ALL],
+    ["an unclassified file after a known Worker path", ["worker/src/x.ts", "zzz/unclassified.md"], ["go", "typescript"], ALL],
+    ["each path is known to a different check", ["clippy.toml", "web/src/x.ts"], ["typescript", "device-core"]],
     ...ROOT_FILES.map((f): [string, Op[], string[]] => [`${f} at the root`, [f], ALL]),
-    ["a package.json and a .cargo/config.toml that are not the root's", ["docs/package.json", "docs/.cargo/config.toml"], []],
+    ["a package.json and a .cargo/config.toml that are not the root's", ["docs/package.json", "docs/.cargo/config.toml"], [], ALL],
     ["nothing", [], []],
   ];
   let head = fork;
-  for (const [what, ops, runs] of cases) {
+  for (const [what, ops, runs, queueRuns = runs] of cases) {
     git("checkout", "--quiet", "--force", "-B", "pr", fork);
     git("clean", "--quiet", "-fd");
     for (const op of ops) typeof op === "string" ? write(op, "changed\n") : op();
     head = ops.length === 0 ? fork : commit(what);
-    for (const [event, eventBase] of [["pull_request", base], ["merge_group", fork]] as const) {
+    for (const [event, eventBase, expected] of [["pull_request", base, runs], ["merge_group", fork, queueRuns]] as const) {
       const r = run({ EVENT_NAME: event, BASE_SHA: eventBase, HEAD_SHA: head });
       assert.equal(r.status, 0, `${event}, ${what}: ${r.log}`);
-      assert.deepEqual(r.outputs, Object.fromEntries(ALL.map((c) => [c, String(runs.includes(c))])), `${event}, ${what}: ${r.log}`);
+      assert.deepEqual(r.outputs, Object.fromEntries(ALL.map((c) => [c, String(expected.includes(c))])), `${event}, ${what}: ${r.log}`);
     }
     // The rules' own reading of the lists says the same.
     const changed = execFileSync("git", ["diff", "--name-only", "--no-renames", "-z", `${base}...${head}`], { cwd: repo, env: gitEnv, encoding: "utf8" }).split("\0").filter(Boolean);
@@ -2681,20 +2686,32 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
   git("clean", "--quiet", "-fd");
   write("spec/x\n::error::made up.md", "changed\n");
   write("docs/y\n::add-mask::z.md", "changed\n");
-  const odd = run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: commit("file names with a new line") });
-  assert.equal(odd.status, 0, odd.log);
-  assert.deepEqual(odd.outputs, { go: "true", typescript: "true", "device-core": "true", android: "false" });
-  assert.deepEqual(
-    odd.log.split("\n").filter((l) => !/^(go|typescript|device-core|android): (runs|skipped) \(/.test(l) && l !== ""),
-    [],
-    odd.log,
-  );
-  assert.ok(!/[^\x20-\x7e\n]/.test(odd.log) && odd.log.includes("spec/x"), odd.log);
+  const oddHead = commit("file names with a new line");
+  const oddPR = run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: oddHead });
+  const oddGroup = run({ EVENT_NAME: "merge_group", BASE_SHA: fork, HEAD_SHA: oddHead });
+  assert.deepEqual(oddPR.outputs, { go: "true", typescript: "true", "device-core": "true", android: "false" });
+  assert.deepEqual(oddGroup.outputs, every("true"));
+  for (const [odd, path] of [[oddPR, "spec/x"], [oddGroup, "docs/y"]] as const) {
+    assert.equal(odd.status, 0, odd.log);
+    assert.deepEqual(
+      odd.log.split("\n").filter((l) => !/^(go|typescript|device-core|android): (runs|skipped) \(/.test(l) && l !== ""),
+      [],
+      odd.log,
+    );
+    assert.ok(!/[^\x20-\x7e\n]/.test(odd.log) && odd.log.includes(path), odd.log);
+  }
   git("checkout", "--quiet", "--force", "-B", "pr", fork);
   git("clean", "--quiet", "-fd");
   head = fork;
 
   const queue = { EVENT_NAME: "merge_group", BASE_SHA: base };
+  git("checkout", "--quiet", "--force", "-B", "queue", base);
+  write("docs/explicitly-ignored.md", "1\n");
+  const ignoredHead = commit("a single path explicitly ignored by the merge queue");
+  const ignored = run({ ...queue, HEAD_SHA: ignoredHead, MERGE_GROUP_PATH_EXEMPTIONS: "docs/explicitly-ignored.md" });
+  assert.equal(ignored.status, 0, ignored.log);
+  assert.deepEqual(ignored.outputs, every("false"), ignored.log);
+
   git("checkout", "--quiet", "--force", "-B", "queue", base);
   write("web/page.ts", "3\n");
   const webOnly = commit("a PR that changes only the web page");

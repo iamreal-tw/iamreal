@@ -18,13 +18,16 @@
 #                       in capitals, `-` as `_`): its list, patterns
 #                       separated by spaces: the lists of
 #                       worker/test/workflows.ts
+#   MERGE_GROUP_PATH_EXEMPTIONS  exact paths, separated by spaces, exempt from
+#                              the merge group's unknown-path fallback
 #   GITHUB_OUTPUT       where `<check>=true` or `<check>=false` is written
 #
 # On pull_request, diff BASE...HEAD to compare the PR's head with its merge
 # base, as GitHub's paths filter does. On merge_group, diff BASE..HEAD to
-# compare the two trees and include every PR in the group. On either event
-# a check runs when a changed file matches its list. A renamed file counts
-# under both names. On pushes, manual runs and other events, every check runs.
+# compare the two trees and include every PR in the group. A merge group
+# with any path outside all check lists and the explicit exemptions runs
+# every check. Otherwise a check runs when a changed path matches its list.
+# Renames count under both names. Other events run every check.
 #
 # A pattern is matched against the whole path from the repository's root,
 # as a literal path, `<directory>/**`, `**/<basename>` or `**/*.go`.
@@ -42,14 +45,33 @@ for check in $checks; do
   esac
 done
 
+run_all() {
+  local check
+  for check in $checks; do
+    echo "$check=true" >> "$GITHUB_OUTPUT"
+    echo "$check: runs ($1)"
+  done
+}
+
+paths_env_name() {
+  printf '%s_PATHS' "$1" | tr 'a-z-' 'A-Z_'
+}
+
+path_matches() {
+  case "$2" in
+    '**/*.go') case "$1" in *.go) return 0 ;; esac ;;
+    '**/'*) [ "${1##*/}" = "${2#\*\*/}" ] && return 0 ;;
+    */'**') case "$1" in "${2%/\*\*}"/*) return 0 ;; esac ;;
+    *) [ "$1" = "$2" ] && return 0 ;;
+  esac
+  return 1
+}
+
 case "$EVENT_NAME" in
   pull_request) range="${BASE_SHA:?}...${HEAD_SHA:?}" ;;
   merge_group) range="${BASE_SHA:?}..${HEAD_SHA:?}" ;;
   *)
-    for check in $checks; do
-      echo "$check=true" >> "$GITHUB_OUTPUT"
-      echo "$check: runs ($EVENT_NAME: every check runs)"
-    done
+    run_all "$EVENT_NAME: every check runs"
     exit 0
     ;;
 esac
@@ -58,8 +80,9 @@ changed=$(mktemp)
 trap 'rm -f -- "$changed"' EXIT
 git diff --name-only --no-renames -z --end-of-options "$range" -- > "$changed"
 
+all_patterns=
 for check in $checks; do
-  name=$(printf %s "$check" | tr 'a-z-' 'A-Z_')_PATHS
+  name=$(paths_env_name "$check")
   patterns=${!name-}
   [ -n "$patterns" ] || { echo "$name is empty" >&2; exit 1; }
   for pattern in $patterns; do
@@ -77,16 +100,32 @@ for check in $checks; do
       *[!A-Za-z0-9._/-]* | *//* | */./* | */../*) echo "$name: invalid path pattern: $pattern" >&2; exit 1 ;;
     esac
   done
+  all_patterns="$all_patterns $patterns"
+done
+
+if [ "$EVENT_NAME" = merge_group ]; then
+  while IFS= read -r -d '' file; do
+    for pattern in $all_patterns; do
+      if path_matches "$file" "$pattern"; then continue 2; fi
+    done
+    for ignored in ${MERGE_GROUP_PATH_EXEMPTIONS-}; do
+      if [ "$file" = "$ignored" ]; then continue 2; fi
+    done
+    run_all "unclassified merge group path: $(printf %s "$file" | tr -c '[:print:]' '?')"
+    exit 0
+  done < "$changed"
+fi
+
+for check in $checks; do
+  name=$(paths_env_name "$check")
+  patterns=${!name}
   why=
   while IFS= read -r -d '' file; do
     for pattern in $patterns; do
-      case "$pattern" in
-        '**/*.go') case "$file" in *.go) why="$file" ;; esac ;;
-        '**/'*) if [ "${file##*/}" = "${pattern#\*\*/}" ]; then why="$file"; fi ;;
-        */'**') case "$file" in "${pattern%/\*\*}"/*) why="$file" ;; esac ;;
-        *) if [ "$file" = "$pattern" ]; then why="$file"; fi ;;
-      esac
-      if [ -n "$why" ]; then break 2; fi
+      if path_matches "$file" "$pattern"; then
+        why="$file"
+        break 2
+      fi
     done
   done < "$changed"
   if [ -n "$why" ]; then
