@@ -2,7 +2,18 @@ import { ArtifactError } from "./artifacts.ts";
 
 export type Reply<T> = { result: T } | { error: true; artifact?: string; integrity?: true };
 
-export function workerSession(start: () => Worker, signal?: AbortSignal) {
+function workerError(reply: { error: true; artifact?: unknown; integrity?: unknown }, artifactErrors: boolean): Error {
+  const fields = Object.keys(reply);
+  if (fields.length === 1 && fields[0] === "error") return new Error("WASM worker failed");
+  if (artifactErrors && typeof reply.artifact === "string" &&
+      (!("integrity" in reply) || reply.integrity === true) &&
+      fields.every((field) => field === "error" || field === "artifact" || field === "integrity")) {
+    return new ArtifactError(reply.artifact, "could not be loaded", reply.integrity === true);
+  }
+  return new Error("WASM worker reply could not be read");
+}
+
+export function workerSession(start: () => Worker, signal?: AbortSignal, { artifactErrors = true } = {}) {
   signal?.throwIfAborted();
   const worker = start();
   let closed = false;
@@ -30,9 +41,12 @@ export function workerSession(start: () => Worker, signal?: AbortSignal) {
         return await new Promise<T>((resolve, reject) => {
           rejected = reject;
           worker.onmessage = ({ data }: MessageEvent<Reply<T> | { progress: P }>) => {
-            if ("progress" in data) onProgress?.(data.progress);
-            else if ("result" in data) resolve(data.result);
-            else reject(data.artifact ? new ArtifactError(data.artifact, "could not be loaded", data.integrity) : new Error("WASM worker failed"));
+            if (!data || typeof data !== "object") reject(new Error("WASM worker reply could not be read"));
+            else if ("progress" in data && onProgress && !("result" in data) && !("error" in data)) onProgress(data.progress);
+            else if ("result" in data && !("progress" in data) && !("error" in data)) resolve(data.result);
+            else if ("error" in data && data.error === true && !("progress" in data) && !("result" in data)) {
+              reject(workerError(data, artifactErrors));
+            } else reject(new Error("WASM worker reply could not be read"));
           };
           worker.postMessage(request, transfer);
         });
@@ -50,7 +64,7 @@ export async function workerCall<T>(
   transfer: Transferable[],
   signal?: AbortSignal,
 ): Promise<T> {
-  const session = workerSession(start, signal);
+  const session = workerSession(start, signal, { artifactErrors: false });
   try {
     return await session.call<T>(request, transfer);
   } finally {

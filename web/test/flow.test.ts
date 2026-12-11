@@ -13,18 +13,23 @@ import { HipkiCard } from "../src/card/hipki.ts";
 import { PinHolder } from "../src/card/pin-holder.ts";
 import type { TreeBuilder } from "../src/crl/build.ts";
 import { keyAt } from "../src/crl/crl.ts";
+import type { TreeRequest } from "../src/crl/tree-worker.ts";
+import { TREE_DEPTH, TREE_PART_BYTES } from "../src/crl/tree.ts";
+import { createTreeBuilder } from "../src/crl/wasm-tree.ts";
 import { DEVICE_ID_KEY, type FlowCounts, cardProofCounts, reasonOf } from "../src/counts.ts";
 import { CardProofFlow, type CardStatus, type Choice, type Consequence, FlowStop, HELD_CHALLENGE_MS, IDLE_MS, NewDay, type Progress, type Stop } from "../src/flow.ts";
 import type { IssuerName } from "../src/issuers.ts";
 import { ArtifactError, CIRCUITS, provingKeyPath } from "../src/prover/artifacts.ts";
 import type { Prover } from "../src/prover/prover.ts";
 import { memoryStore } from "../src/storage.ts";
+import { readItemOf } from "../src/ui/messages.ts";
 import { readCount } from "iamreal-protocol/counts.ts";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { declarationCode } from "iamreal-protocol/declaration-code.ts";
 import { type BackendOptions, FakeBackend } from "./fixtures/backend.ts";
 import { IDP } from "./fixtures/crls.ts";
 import { makeKey } from "./fixtures/der-build.ts";
+import { fakeTreePart } from "./fixtures/tree-part.ts";
 import { withoutRandomIds } from "./random-ids.ts";
 import { type World, makeWorld, mirror, randomSerials } from "./fixtures/world.ts";
 
@@ -118,6 +123,7 @@ async function setup(o: {
   /** Until it settles, the CRL's files are not answered. */
   crlHeld?: Promise<void>;
   treeBuilder?: TreeBuilder;
+  onTreeSignal?: (signal: AbortSignal) => void;
   /** How long the flow's clock moves while each timed step runs, in milliseconds; not at all by default. */
   takes?: { crl?: number; tree?: number; proved?: number };
 } = {}): Promise<Setup> {
@@ -208,19 +214,22 @@ async function setup(o: {
       store,
       card,
       prover,
-      startTreeBuilder: async () => o.treeBuilder ?? ({
-        build: async (keys, count, serial) => {
-          await Promise.resolve();
-          now += o.takes?.tree ?? 0;
-          for (let i = 0; i < count; i++) {
-            if (keyAt(keys, i) === serial) return { inTree: true, root: 1n };
-          }
-          // A flow test substitutes the absence proof alongside the prover.
-          // The browser test runs the real tree and prover against shared vectors.
-          return { inTree: false, proof: { root: 1n, siblings: Array<bigint>(128).fill(0n), isOld0: true, oldKey: 0n, oldValue: 0n } };
-        },
-        close: () => undefined,
-      }),
+      startTreeBuilder: async (signal) => {
+        o.onTreeSignal?.(signal);
+        return o.treeBuilder ?? {
+          build: async (keys, count, serial) => {
+            await Promise.resolve();
+            now += o.takes?.tree ?? 0;
+            for (let i = 0; i < count; i++) {
+              if (keyAt(keys, i) === serial) return { inTree: true, root: 1n };
+            }
+            // A flow test substitutes the absence proof alongside the prover.
+            // The browser test runs the real tree and prover against shared vectors.
+            return { inTree: false, proof: { root: 1n, siblings: Array<bigint>(128).fill(0n), isOld0: true, oldKey: 0n, oldValue: 0n } };
+          },
+          close: () => undefined,
+        };
+      },
       onBackgroundStop: onStop,
       ...(o.omitOnIdle ? {} : { onIdle: (s: Stop) => idleStops.push(s) }),
       onProgress: (p) => progress.push(p),
@@ -1627,13 +1636,17 @@ describe("proving key preparation alongside the CRL checks", () => {
   test("a failing witness calculator immediately aborts the key and the running tree worker", async () => {
     let rejectTree!: (error: Error) => void;
     let treeClosed = false;
-    const s = await setup({ treeBuilder: {
-      build: () => new Promise((_resolve, reject) => { rejectTree = reject; }),
-      close: () => {
-        treeClosed = true;
-        rejectTree?.(new Error("tree closed"));
+    let treeSignal: AbortSignal | undefined;
+    const s = await setup({
+      onTreeSignal: (signal) => { treeSignal = signal; },
+      treeBuilder: {
+        build: () => new Promise((_resolve, reject) => { rejectTree = reject; }),
+        close: () => {
+          treeClosed = true;
+          rejectTree?.(new Error("tree closed"));
+        },
       },
-    } });
+    });
     let rejectCircuit!: (error: Error) => void;
     s.prover.preloadCircuit = () => new Promise<void>((_resolve, reject) => { rejectCircuit = reject; });
     let keySignal: AbortSignal | undefined;
@@ -1650,6 +1663,8 @@ describe("proving key preparation alongside the CRL checks", () => {
       assert.deepEqual(await settledWithin(s.flow.checksDone()), stop);
       assert.deepEqual(await s.backgroundStop, stop);
       assert.equal(keySignal?.aborted, true);
+      assert.equal(treeSignal, keySignal);
+      assert.equal(treeSignal?.aborted, true);
       assert.equal(treeClosed, true);
       assertNoCardState(s);
     } finally {
@@ -1681,6 +1696,68 @@ describe("proving key preparation alongside the CRL checks", () => {
       s.flow.cancel();
     }
   });
+
+  for (const split of [0, 1, 2] as const) {
+    for (const { label, reply, failPart = false } of [
+      { label: "an incomplete absence proof", reply: { result: { inTree: false } } },
+      { label: "only progress", reply: { progress: 1 } },
+      { label: "an invalid error artifact", reply: { error: true, artifact: { toString: 0, valueOf: 0 } } },
+      ...(split === 0 ? [] : [{
+        label: "a same-sized subtree missing its count and path end",
+        reply: { result: new ArrayBuffer(TREE_PART_BYTES) },
+        failPart: true,
+      }]),
+    ]) {
+      test(`${1 << split} tree workers stop at the CRL check after receiving ${label}`, async (t) => {
+        const module = new WebAssembly.Module(Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0));
+        const started: FakeTreeWorker[] = [];
+        class FakeTreeWorker {
+          onmessage?: (event: { data: unknown }) => void;
+          terminated = false;
+          constructor() { started.push(this); }
+          postMessage(request: TreeRequest) {
+            let data: unknown = reply;
+            if (request.kind === "part" && !(failPart && request.serial !== undefined)) {
+              data = { result: fakeTreePart(request) };
+            } else if (request.kind === "join" && failPart) {
+              const tree = { inTree: false, proof: {
+                root: 0n, siblings: Array<bigint>(TREE_DEPTH).fill(0n), oldKey: 0n, oldValue: 0n, isOld0: true,
+              } };
+              data = { result: { tree, count: 0 } };
+            }
+            queueMicrotask(() => this.onmessage?.({ data }));
+          }
+          terminate() { this.terminated = true; }
+        }
+        const current = Object.getOwnPropertyDescriptor(globalThis, "Worker");
+        Object.defineProperty(globalThis, "Worker", { configurable: true, value: FakeTreeWorker });
+        t.after(() => {
+          if (current) Object.defineProperty(globalThis, "Worker", current);
+          else Reflect.deleteProperty(globalThis, "Worker");
+        });
+        const world = await makeWorld();
+        const s = await setup({
+          world,
+          crls: failPart ? [{ serials: [world.serial], crlNumber: 100n, thisUpdate: CRL_TIME }] : undefined,
+          treeBuilder: createTreeBuilder(module, () => split),
+        });
+        try {
+          await s.flow.readCard();
+          const stop = await settledWithin(s.flow.checksDone());
+          assert.notEqual(stop, "still running");
+          assert.ok(typeof stop === "object" && stop.code === "engine" && stop.operation === "tree");
+          assert.equal(readItemOf(stop), "crl");
+          assert.equal(s.flow.phase, "stopped");
+          assert.equal(s.progress.includes("tree"), false);
+          assert.equal(s.card.signed.length, 0);
+          assert.equal(started.length, split === 0 ? 1 : (1 << split) + Number(!failPart));
+          assert.ok(started.every((worker) => worker.terminated));
+        } finally {
+          s.flow.cancel();
+        }
+      });
+    }
+  }
 
   test("cancelling at the end of CRL verification leaves the remembered number unchanged", async () => {
     const s = await setup({ remembered: { G3: 99n } });

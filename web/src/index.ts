@@ -76,7 +76,7 @@ export function createCardProof(opts: {
     store: localStorageStore(),
     card: opts.card,
     prover: opts.prover,
-    startTreeBuilder: () => startTreeBuilder(sameOriginFetch),
+    startTreeBuilder: (signal) => startTreeBuilder(sameOriginFetch, signal),
     onBackgroundStop: opts.onBackgroundStop,
     onTiming: opts.onTiming,
     onIdle: opts.onIdle,

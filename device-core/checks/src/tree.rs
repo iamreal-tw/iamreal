@@ -54,10 +54,57 @@ enum PathEnd {
 /// bits, and the target's path inside it.
 pub struct Part {
     root: Fe,
+    count: usize,
+    singleton: Option<Key>,
     /// The siblings on the target's path, by level; zero where the path
     /// does not go.
     siblings: Vec<Fe>,
     end: Option<PathEnd>,
+}
+
+/// Browser reactor wire format: root, siblings, leaf at the path end,
+/// singleton key, and metadata (little-endian count and path-end tag).
+#[cfg(target_os = "wasi")]
+pub const PART_FIELDS: usize = DEPTH + 4;
+
+#[cfg(target_os = "wasi")]
+impl Part {
+    pub fn write(&self, out: &mut [Fe; PART_FIELDS]) {
+        out[0] = self.root;
+        out[1..=DEPTH].copy_from_slice(&self.siblings);
+        out[DEPTH + 2] = self.singleton.map_or(ZERO, |key| key.to_fe());
+        let (tag, leaf) = match self.end {
+            None => (0, ZERO),
+            Some(PathEnd::Empty) => (1, ZERO),
+            Some(PathEnd::InTree) => (2, ZERO),
+            Some(PathEnd::Leaf(key)) => (3, key.to_fe()),
+        };
+        out[DEPTH + 1] = leaf;
+        let metadata = &mut out[DEPTH + 3];
+        *metadata = ZERO;
+        metadata[..4].copy_from_slice(&(self.count as u32).to_le_bytes());
+        metadata[31] = tag;
+    }
+
+    pub fn read(input: &[Fe; PART_FIELDS]) -> Result<Self, TreeError> {
+        let metadata = input[DEPTH + 3];
+        let count = u32::from_le_bytes(metadata[..4].try_into().expect("4 bytes")) as usize;
+        let key = |i: usize| Key::from_unsigned(&input[i][12..]).expect("20 bytes");
+        let end = match metadata[31] {
+            0 => None,
+            1 => Some(PathEnd::Empty),
+            2 => Some(PathEnd::InTree),
+            3 => Some(PathEnd::Leaf(key(DEPTH + 1))),
+            _ => return Err(TreeError::Hash),
+        };
+        Ok(Self {
+            root: input[0],
+            count,
+            singleton: (count == 1).then(|| key(DEPTH + 2)),
+            siblings: input[1..=DEPTH].to_vec(),
+            end,
+        })
+    }
 }
 
 struct Builder<'a, H: TreeHash> {
@@ -123,6 +170,7 @@ pub fn build_part(
     target: Option<Key>,
     hash: &mut impl TreeHash,
 ) -> Result<Part, TreeError> {
+    let singleton = if let [key] = keys { Some(*key) } else { None };
     let mut builder = Builder {
         hash,
         target,
@@ -132,6 +180,8 @@ pub fn build_part(
     let root = builder.node(keys, level, target.is_some())?;
     Ok(Part {
         root,
+        count: keys.len(),
+        singleton,
         siblings: builder.siblings,
         end: builder.end,
     })
@@ -170,24 +220,32 @@ pub enum TreeResult {
     InTree { root: Fe },
 }
 
-/// The whole tree from its `2^split_bits` parts. `parts[g]` is
-/// [`build_part`] of `groups[g]` at level `split_bits`, with the target
-/// given only to the group of the target's low bits.
+/// The whole tree from its `2^split_bits` parts. Each part was built at
+/// level `split_bits` and is indexed by its group's low bits. Only the
+/// target's group was built with the target.
 pub fn combine(
     split_bits: usize,
-    groups: &[Vec<Key>],
     parts: &[Part],
     target: Key,
     hash: &mut impl TreeHash,
 ) -> Result<TreeResult, TreeError> {
+    combine_with_count(split_bits, parts, target, hash).map(|(result, _)| result)
+}
+
+/// Also returns the key count accumulated at the root for the browser reactor.
+pub fn combine_with_count(
+    split_bits: usize,
+    parts: &[Part],
+    target: Key,
+    hash: &mut impl TreeHash,
+) -> Result<(TreeResult, usize), TreeError> {
+    if split_bits >= usize::BITS as usize || parts.len() != 1 << split_bits {
+        return Err(TreeError::Hash);
+    }
     // levels[l][prefix]: the node of the keys whose l low bits are
     // `prefix`, and how many keys it holds.
     let mut levels: Vec<Vec<(Fe, usize)>> = vec![Vec::new(); split_bits + 1];
-    levels[split_bits] = parts
-        .iter()
-        .zip(groups)
-        .map(|(part, group)| (part.root, group.len()))
-        .collect();
+    levels[split_bits] = parts.iter().map(|part| (part.root, part.count)).collect();
     for level in (0..split_bits).rev() {
         let mut nodes = Vec::with_capacity(1 << level);
         for prefix in 0..1usize << level {
@@ -202,7 +260,7 @@ pub fn combine(
         }
         levels[level] = nodes;
     }
-    let root = levels[0][0].0;
+    let (root, count) = levels[0][0];
 
     // The top levels of the target's path.
     let mut siblings = vec![ZERO; DEPTH];
@@ -218,16 +276,16 @@ pub fn combine(
         0 => PathEnd::Empty,
         1 => {
             // The only key below this node is the one key of its group.
-            let only = groups
+            let only = parts
                 .iter()
                 .enumerate()
                 .filter(|(g, _)| g & ((1 << level) - 1) == prefix)
-                .find_map(|(_, group)| group.first())
+                .find_map(|(_, part)| part.singleton)
                 .ok_or(TreeError::Hash)?;
-            if *only == target {
+            if only == target {
                 PathEnd::InTree
             } else {
-                PathEnd::Leaf(*only)
+                PathEnd::Leaf(only)
             }
         }
         _ => {
@@ -238,7 +296,7 @@ pub fn combine(
             part.end.ok_or(TreeError::Hash)?
         }
     };
-    Ok(match end {
+    let result = match end {
         PathEnd::InTree => TreeResult::InTree { root },
         PathEnd::Empty => TreeResult::Absent(AbsenceProof {
             root,
@@ -254,12 +312,13 @@ pub fn combine(
             old_key: key.to_fe(),
             old_value: fe_of_u64(1),
         }),
-    })
+    };
+    Ok((result, count))
 }
 
 /// Builds the tree in `2^split_bits` parts, one after the other, with one
 /// hasher. What runs the parts side by side is the caller's
-/// (`prover/src/tree.rs`).
+/// ([`build_in_threads`] or the browser's workers).
 pub fn build_tree(
     keys: &[Key],
     target: Key,
@@ -273,7 +332,7 @@ pub fn build_tree(
         let target = (g == target_group).then_some(target);
         parts.push(build_part(group, split_bits, target, hash)?);
     }
-    combine(split_bits, &groups, &parts, target, hash)
+    combine(split_bits, &parts, target, hash)
 }
 
 /// Builds only the root of the Tom-256 revocation tree.
@@ -332,5 +391,5 @@ pub fn build_in_threads(
         }
         error.map_or(Ok(parts), Err)
     })?;
-    combine(split_bits, &groups, &parts, target, hash)
+    combine(split_bits, &parts, target, hash)
 }

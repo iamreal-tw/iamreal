@@ -201,7 +201,7 @@ export interface FlowDeps {
   store: CrlNumberStore;
   card: Card;
   prover: Prover;
-  startTreeBuilder: () => Promise<TreeBuilder>;
+  startTreeBuilder: (signal: AbortSignal) => Promise<TreeBuilder>;
   /** Called once if a background step (CRL, tree, circuit) stops the flow, so the screen can say so before the next click. */
   onBackgroundStop?: (stop: Stop) => void;
   /** Step timings in milliseconds, for progress display and measurements. Stays on the device. */
@@ -821,7 +821,7 @@ export class CardProofFlow {
       const engineP = this.deps.prover.ready();
       const builderP = engineP.then(() => {
         signal.throwIfAborted();
-        return this.timed("tree_workers", this.deps.startTreeBuilder()).catch(treeFailed);
+        return this.timed("tree_workers", this.deps.startTreeBuilder(signal)).catch(treeFailed);
       });
       const configP = this.timed("config", this.configNow()).then((config) => {
         signal.throwIfAborted();
