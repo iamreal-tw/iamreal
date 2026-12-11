@@ -1528,13 +1528,15 @@ test("only the Android build jobs use the native input caches, and only cache-an
   }
 });
 
-test("new local witness headers change only the witness cache keys (#1379)", (t) => {
+test("Android native cache keys track shared workflow inputs and local witness headers (#1379)", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "iamreal-android-native-keys-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const workflowInputs = ["checks.yml", "android-flow.yml", "cache.yml", "gradle-retry.sh"]
+    .map((name) => `.github/workflows/${name}`);
   const inputs = [
     "android/native-cache.py", "android/build-native.sh", "android/app/build.gradle.kts",
     "android/install-ci-host-deps.sh", "circuits/sha256.sh", "circuits/card-proof/witness-cpp.sha256",
-    "device-core/prover/native",
+    "device-core/prover/native", ...workflowInputs,
   ];
   for (const input of inputs) {
     const destination = join(dir, input);
@@ -1551,6 +1553,17 @@ test("new local witness headers change only the witness cache keys (#1379)", (t)
   };
   const before = keys();
   assert.deepEqual(Object.keys(before), ["gmp-arm64-v8a", "witness-arm64-v8a", "gmp-x86_64", "witness-x86_64"]);
+  for (const input of workflowInputs) {
+    const file = join(dir, input);
+    const original = readFileSync(file, "utf8");
+    writeFileSync(file, original + "\n# Changed build environment\n");
+    const changed = keys();
+    assert.deepEqual(Object.keys(changed), Object.keys(before));
+    for (const group of Object.keys(before)) {
+      assert.notEqual(changed[group], before[group], `${input} must invalidate ${group}`);
+    }
+    writeFileSync(file, original);
+  }
   writeFileSync(join(dir, "device-core/prover/native/calcwit.hpp"), "// A local header found before the generated one.\n");
   const after = keys();
   for (const abi of ["arm64-v8a", "x86_64"]) {

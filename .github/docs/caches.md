@@ -139,7 +139,9 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 | `android-flow.yml` 的 `build-app` | 兩個 Android ABI | 無 |
 | `cache.yml` 的 `cache-android` | 兩個 Android ABI | 同一工作內未命中的鍵 |
 
-GMP 的精確鍵含 ABI、runner 的系統和架構、NDK 釘住的版本、API 及建置腳本的內容。GMP 腳本裡釘住版本和封存檔校驗值。Witness 的鍵另含 GMP 鍵、`witness-cpp.sha256` 和 `device-core/prover/native/` 下所有檔案的路徑及雜湊，包含生成 C++ 之前會先找到的本地標頭。鍵雜湊的是檔案內容，腳本遺失執行位元由寫入端或未命中時的冷建置發現。
+GMP 的精確鍵含 ABI、runner 的系統和架構、NDK 釘住的版本、API 及建置腳本的內容。GMP 腳本裡釘住版本和封存檔校驗值。Witness 的鍵另含 GMP 鍵、`witness-cpp.sha256` 和 `device-core/prover/native/` 下所有檔案的路徑及雜湊，包含生成 C++ 之前會先找到的本地標頭。NDK 由官方 SDK 安裝釘住的版本。同版本號但內容不同的 NDK 不在防護範圍。鍵雜湊的是檔案內容，腳本遺失執行位元會在冷建置時發現。
+
+四份快取的鍵都納入同一組工作流程檔（`checks.yml`、`android-flow.yml`、`cache.yml`）與 `gradle-retry.sh`，涵蓋工作流程設定的編譯環境。改其中任何一個檔案都會換掉四個鍵，下一次 `cache.yml` 存好新鍵後即可恢復命中。
 
 `android/build-native.sh` 在 Gradle 建置當下檢查一份固定的外部編譯變數清單，例如 `CFLAGS`、`CXXFLAGS`、`CPPFLAGS`、`LDFLAGS`、`CC_FOR_BUILD` 和 `CONFIG_SITE`。其中任何一個有設定（即使是空字串），腳本會記錄變數名、照原設定從頭編譯，並略過這次的讀取和暫存。
 
