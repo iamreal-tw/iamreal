@@ -233,7 +233,7 @@ describe("the lists of steps 2 and 5", () => {
   test("the labels are the copy's, in its order", () => {
     assert.deepEqual(
       READ_ITEMS.map((i) => (COPY.read as Record<string, string>)[i.key]),
-      ["連上內政部的元件", "找到讀卡機和卡片", "讀取卡片", "檢查卡片", "下載簽署島民證明所需的檔案", "確認這張卡片沒有被停用"],
+      ["連上內政部的元件", "找到讀卡機和卡片", "讀取卡片", "檢查卡片", "下載簽署島民證明需要的檔案", "確認這張卡片沒有被停用"],
     );
     assert.deepEqual(
       PROGRESS_ITEMS.map((i) => (COPY.progress as Record<string, string>)[i.key]),

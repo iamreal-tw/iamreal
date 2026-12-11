@@ -60,7 +60,7 @@
     "reader": "找到讀卡機和卡片",
     "certificate": "讀取卡片",
     "check": "檢查卡片",
-    "download": "下載簽署島民證明所需的檔案",
+    "download": "下載簽署島民證明需要的檔案",
     "downloaded": "已下載 {received} MB",
     "downloaded_total": "已下載 {received} MB，共 {total} MB",
     "crl": "確認這張卡片沒有被停用",
@@ -214,7 +214,7 @@
     "sign": "卡片確認",
     "compute": "正在這台裝置上計算證明",
     "submit": "送出",
-    "elapsed": "已過 {seconds} 秒",
+    "elapsed": "已經過 {seconds} 秒",
     "back": "回到上一步",
     "retry": "再試一次"
   },

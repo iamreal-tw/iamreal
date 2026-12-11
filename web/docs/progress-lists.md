@@ -8,7 +8,7 @@
 | 找到讀卡機和卡片 | `certificates` | `GetUserCert` 回了憑證 | `card` `no_reader`、`no_card` |
 | 讀取卡片上的憑證 | `certificates` | 同上 | `certificate` `no_certificate`；`card` `card_error`、`card_locked` |
 | 檢查憑證 | `certificate` | `selectCertificate`：照電路的走法預先檢查、選出那一張 | `certificate` 的其他原因（含 `ambiguous_certificate`：兩張都通過） |
-| 下載簽署島民證明所需的檔案 | `config`、`prepared`、`crl_started` | `GET /api/v1/config`（清冊可以多舊、平台表）；電路檔的 SHA-256；編譯瀏覽器的 WASM 引擎、串流驗證證明金鑰；嘗試從伺服器拿題目 | `server`（讀設定時，含平台表讀不懂）、`artifact`、`engine` |
+| 下載簽署島民證明需要的檔案 | `config`、`prepared`、`crl_started` | `GET /api/v1/config`（清冊可以多舊、平台表）；電路檔的 SHA-256；編譯瀏覽器的 WASM 引擎、串流驗證證明金鑰；嘗試從伺服器拿題目 | `server`（讀設定時，含平台表讀不懂）、`artifact`、`engine` |
 | 確認這張卡片沒有被停用 | `crl`、`tree` | 清冊下載並驗過；建樹，序號不在樹裡 | `revocation`、`revoked` |
 | （進行中）連線 | `challenge` | 讀卡時要的題目還能用就用它，否則再要一個（`HELD_CHALLENGE_MS`）；檢查題目；憑證和清冊用當下的日期再檢查 | `challenge_not_today`、`challenge_malformed`、`server`（要題目時）、`certificate` `expired`、`revocation` `crl_stale` |
 | 卡片簽章 | `signed` | 卡片簽宣告碼，用憑證驗過 | `card`、`card_signature` |
