@@ -6,7 +6,6 @@ import json
 import os
 import platform
 import stat
-import subprocess
 import tempfile
 from pathlib import Path
 from shutil import copyfile
@@ -14,7 +13,7 @@ from shutil import copyfile
 ROOT = Path(__file__).resolve().parents[1]
 NATIVE = ROOT / "device-core/prover/native"
 WITNESS_MANIFEST = ROOT / "circuits/card-proof/witness-cpp.sha256"
-TARGETS = {"arm64-v8a": "aarch64-linux-android", "x86_64": "x86_64-linux-android", "host": None}
+TARGETS = ("arm64-v8a", "x86_64")
 FILES = {
     "gmp": {"gmp.h": "include/gmp.h", "libgmp.a": "lib/libgmp.a"},
     "witness": {"libiamreal_witness.a": "libiamreal_witness.a"},
@@ -31,27 +30,6 @@ def key(kind, abi, inputs):
     return f"android-native-v1-{kind}-{abi}-{digest}"
 
 
-def tool_version(command):
-    return subprocess.check_output([command, "--version"], stderr=subprocess.STDOUT, timeout=10)
-
-
-def host_cpu_identity():
-    fields = ("model name", "vendor_id", "cpu family", "model", "stepping", "flags")
-    signatures = set()
-    for processor in Path("/proc/cpuinfo").read_text().strip().split("\n\n"):
-        values = {}
-        for line in processor.splitlines():
-            name, _, value = line.partition(":")
-            values[name.strip()] = value.strip()
-        if any(not values.get(name) for name in fields):
-            raise ValueError("incomplete Linux host CPU identity")
-        values["flags"] = " ".join(sorted(values["flags"].split()))
-        signatures.add(tuple(values[name] for name in fields))
-    if len(signatures) != 1:
-        raise ValueError("Linux host CPUs have different identities")
-    return json.dumps(signatures.pop()).encode()
-
-
 def outputs(values):
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as stream:
         for name, value in values.items():
@@ -61,35 +39,24 @@ def outputs(values):
 def keys(ndk):
     common = [
         platform.system().encode(), platform.machine().encode(),
+        (ndk / "source.properties").read_bytes(), b"api29",
         (ROOT / "android/build-native.sh").read_bytes(),
         (ROOT / "android/app/build.gradle.kts").read_bytes(),
         (ROOT / "android/install-ci-host-deps.sh").read_bytes(),
         Path(__file__).read_bytes(),
         (ROOT / "circuits/sha256.sh").read_bytes(),
+        (NATIVE / "build.sh").read_bytes(),
+        (NATIVE / "build-gmp.sh").read_bytes(),
     ]
-    flags = ("ABI", "CFLAGS", "CPPFLAGS", "CXXFLAGS", "LDFLAGS", "LIBS")
-    common.extend(os.environ.get(name, "").encode() for name in flags)
-    for abi, triple in TARGETS.items():
-        try:
-            if triple is None:
-                identity = [host_cpu_identity()]
-                compilers = [os.environ.get(name) or default for name, default in
-                             (("CC", "cc"), ("CXX", "c++"), ("AR", "ar"), ("RANLIB", "ranlib"))]
-            else:
-                identity = [(ndk / "source.properties").read_bytes(), b"api29"]
-                llvm = ndk / "toolchains/llvm/prebuilt/linux-x86_64/bin"
-                compilers = [str(llvm / f"{triple}29-{compiler}") for compiler in ("clang", "clang++")]
-            identity.extend(tool_version(compiler) for compiler in compilers)
-            gmp = key("gmp", abi, [
-                *common, *identity, (NATIVE / "build.sh").read_bytes(), (NATIVE / "build-gmp.sh").read_bytes()
-            ])
-            witness = key("witness", abi, [
-                gmp.encode(), WITNESS_MANIFEST.read_bytes(),
-                *((NATIVE / name).read_bytes() for name in ("prepare.py", "witness.cpp")),
-            ])
-            outputs({f"gmp-{abi}": gmp, f"witness-{abi}": witness})
-        except (OSError, ValueError, subprocess.SubprocessError) as error:
-            print(f"Android native cache: no key for {abi}: {error}")
+    witness_files = {
+        path.relative_to(NATIVE).as_posix(): sha256(path)
+        for path in NATIVE.rglob("*") if path.is_file()
+    }
+    witness_inputs = [WITNESS_MANIFEST.read_bytes(), json.dumps(witness_files, sort_keys=True).encode()]
+    for abi in TARGETS:
+        gmp = key("gmp", abi, common)
+        witness = key("witness", abi, [gmp.encode(), *witness_inputs])
+        outputs({f"gmp-{abi}": gmp, f"witness-{abi}": witness})
 
 
 def file_digests(directory, kind):
@@ -155,15 +122,18 @@ def prepare(cache, circuits):
 
 
 def stage(cache, abi, build, circuits):
-    cache.mkdir(exist_ok=True)
     sources = {"gmp": build / "gmp/install", "witness": build}
     for kind, files in FILES.items():
+        group = f"{kind}-{abi}"
+        if os.environ.get(f"MISS_{group.upper().replace('-', '_')}") != "true":
+            continue
         source = sources[kind]
-        target = cache / f"{kind}-{abi}"
+        target = cache / group
         if target.exists() or not source.is_dir():
             continue
         if kind == "witness":
             verify_witness_sources(circuits)
+        cache.mkdir(exist_ok=True)
         with tempfile.TemporaryDirectory(dir=cache) as temp:
             staging = Path(temp) / kind
             staging.mkdir()

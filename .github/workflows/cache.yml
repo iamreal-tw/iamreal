@@ -313,22 +313,6 @@ jobs:
           path: ${{ runner.temp }}/android-native-restore/witness-x86_64
           key: ${{ steps.native-keys.outputs.witness-x86_64 }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: native-gmp-host
-        if: steps.native-keys.outputs.gmp-host != ''
-        timeout-minutes: 1
-        continue-on-error: true
-        with:
-          path: ${{ runner.temp }}/android-native-restore/gmp-host
-          key: ${{ steps.native-keys.outputs.gmp-host }}
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: native-witness-host
-        if: steps.native-keys.outputs.witness-host != ''
-        timeout-minutes: 1
-        continue-on-error: true
-        with:
-          path: ${{ runner.temp }}/android-native-restore/witness-host
-          key: ${{ steps.native-keys.outputs.witness-host }}
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: circuit-pk
         timeout-minutes: 5
         continue-on-error: true
@@ -362,8 +346,6 @@ jobs:
           HIT_WITNESS_ARM64_V8A: ${{ steps.native-witness-arm64-v8a.outcome == 'success' && steps.native-witness-arm64-v8a.outputs.cache-hit == 'true' }}
           HIT_GMP_X86_64: ${{ steps.native-gmp-x86_64.outcome == 'success' && steps.native-gmp-x86_64.outputs.cache-hit == 'true' }}
           HIT_WITNESS_X86_64: ${{ steps.native-witness-x86_64.outcome == 'success' && steps.native-witness-x86_64.outputs.cache-hit == 'true' }}
-          HIT_GMP_HOST: ${{ steps.native-gmp-host.outcome == 'success' && steps.native-gmp-host.outputs.cache-hit == 'true' }}
-          HIT_WITNESS_HOST: ${{ steps.native-witness-host.outcome == 'success' && steps.native-witness-host.outputs.cache-hit == 'true' }}
         run: python3 android/native-cache.py prepare "$RUNNER_TEMP/android-native-restore" "$RUNNER_TEMP/card-proof"
       - name: gradlew build
         working-directory: android
@@ -372,6 +354,10 @@ jobs:
           IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
           IAMREAL_ANDROID_NATIVE_INPUTS: ${{ steps.native-inputs.outcome == 'success' && steps.native-inputs.outputs.directory || '' }}
           IAMREAL_ANDROID_NATIVE_CACHE_STAGE: ${{ runner.temp }}/android-native-stage
+          MISS_GMP_ARM64_V8A: ${{ steps.native-keys.outputs.gmp-arm64-v8a != '' && steps.native-gmp-arm64-v8a.outcome == 'success' && steps.native-gmp-arm64-v8a.outputs.cache-hit != 'true' }}
+          MISS_WITNESS_ARM64_V8A: ${{ steps.native-keys.outputs.witness-arm64-v8a != '' && steps.native-witness-arm64-v8a.outcome == 'success' && steps.native-witness-arm64-v8a.outputs.cache-hit != 'true' }}
+          MISS_GMP_X86_64: ${{ steps.native-keys.outputs.gmp-x86_64 != '' && steps.native-gmp-x86_64.outcome == 'success' && steps.native-gmp-x86_64.outputs.cache-hit != 'true' }}
+          MISS_WITNESS_X86_64: ${{ steps.native-keys.outputs.witness-x86_64 != '' && steps.native-witness-x86_64.outcome == 'success' && steps.native-witness-x86_64.outputs.cache-hit != 'true' }}
         run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon build
       - name: Publish staged native inputs at their restore paths
         id: native-archives
@@ -405,20 +391,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/android-native-restore/witness-x86_64
           key: ${{ steps.native-keys.outputs.witness-x86_64 }}
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: steps.native-keys.outputs.gmp-host != '' && steps.native-gmp-host.outcome == 'success' && steps.native-gmp-host.outputs.cache-hit != 'true' && steps.native-archives.outputs.gmp-host == 'true'
-        timeout-minutes: 1
-        continue-on-error: true
-        with:
-          path: ${{ runner.temp }}/android-native-restore/gmp-host
-          key: ${{ steps.native-keys.outputs.gmp-host }}
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: steps.native-keys.outputs.witness-host != '' && steps.native-witness-host.outcome == 'success' && steps.native-witness-host.outputs.cache-hit != 'true' && steps.native-archives.outputs.witness-host == 'true'
-        timeout-minutes: 1
-        continue-on-error: true
-        with:
-          path: ${{ runner.temp }}/android-native-restore/witness-host
-          key: ${{ steps.native-keys.outputs.witness-host }}
       - name: Leave Gradle's lock files and gc.properties out of the cache
         run: find "$HOME/.gradle/caches" -type f \( -name "*.lock" -o -name gc.properties \) -delete
       - name: Clean workspace crates from the Rust target cache

@@ -51,7 +51,25 @@ prepare_output() {
   trap 'exit 1' HUP INT TERM
 }
 
-build_witness() {
+build_witness() (
+  if [ -n "${IAMREAL_ANDROID_NATIVE_INPUTS:-}${IAMREAL_ANDROID_NATIVE_CACHE_STAGE:-}" ]; then
+    # Check the build environment, before supplying our own cross tools.
+    for name in ABI build_alias host_alias target_alias CC CXX CCC CPP CXXCPP AR ARFLAGS AS LD NM RANLIB RANLIBFLAGS STRIP OBJDUMP \
+      CFLAGS CXXFLAGS CPPFLAGS LDFLAGS ASFLAGS LIBS LT_SYS_LIBRARY_PATH \
+      CC_FOR_BUILD CXX_FOR_BUILD CPP_FOR_BUILD CFLAGS_FOR_BUILD CXXFLAGS_FOR_BUILD CPPFLAGS_FOR_BUILD LDFLAGS_FOR_BUILD \
+      CONFIG_SITE CONFIG_SHELL M4 YACC YFLAGS LEX MAKE MAKEFLAGS MFLAGS MAKEFILES MAKEOVERRIDES GNUMAKEFLAGS GMP_MPARAM_H \
+      CPATH C_INCLUDE_PATH CPLUS_INCLUDE_PATH LIBRARY_PATH COMPILER_PATH GCC_EXEC_PREFIX \
+      CCC_OVERRIDE_OPTIONS CLANG_CONFIG_FILE CLANG_NO_DEFAULT_CONFIG SDKROOT MACOSX_DEPLOYMENT_TARGET SOURCE_DATE_EPOCH; do
+      # The name comes from the fixed list. A set but empty value still counts.
+      if eval '[ "${'"$name"'+set}" = set ]'; then
+        echo "build-native: bypassing the native cache because $name is set"
+        unset IAMREAL_ANDROID_NATIVE_INPUTS IAMREAL_ANDROID_NATIVE_CACHE_STAGE
+        break
+      fi
+    done
+  fi
+  export CC="$cc" CXX="$cxx" AR="$ar" RANLIB="$ndk_bin/llvm-ranlib"
+
   prepared=${IAMREAL_ANDROID_NATIVE_INPUTS:+$IAMREAL_ANDROID_NATIVE_INPUTS/$abi}
   gmp_dir=
   witness_archive=
@@ -72,7 +90,7 @@ build_witness() {
     python3 "$here/native-cache.py" stage "$IAMREAL_ANDROID_NATIVE_CACHE_STAGE" "$abi" "$native/witness" "$circuits" ||
       echo "build-native: could not stage $abi native inputs for caching" >&2
   fi
-}
+)
 
 if [ "$abi" = host ]; then
   [ $# -eq 2 ] || { echo "build-native: host <out-dir>" >&2; exit 1; }
@@ -80,7 +98,8 @@ if [ "$abi" = host ]; then
   : "${JAVA_HOME:?build-native: JAVA_HOME is not set}"
   use_testing
   prepare_output
-  build_witness
+  IAMREAL_PREBUILT_GMP_DIR= IAMREAL_PREBUILT_WITNESS= \
+    "$core/prover/native/build.sh" "$circuits" "$native/witness"
   build_core
   case "$(uname -s)" in
     Darwin)
@@ -133,7 +152,7 @@ export "CC_$cc_target=$cc" "AR_$cc_target=$ar"
 prepare_output
 # The generic GMP build has no assumptions about CPU assembly or a host running
 # the resulting binaries during configure.
-CC="$cc" CXX="$cxx" AR="$ar" RANLIB="$ndk_bin/llvm-ranlib" build_witness --host="$triple" --disable-assembly
+build_witness --host="$triple" --disable-assembly
 build_core --target "$triple"
 
 # No -llog. Stop at link time for missing functions and align for 16 KiB pages.

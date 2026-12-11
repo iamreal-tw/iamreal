@@ -131,19 +131,21 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 
 ## Android 的 GMP 和 witness 函式庫（#1379）
 
-每個 Android ABI（`arm64-v8a`、`x86_64`）及 JVM 測試用的 Host 各存兩份。GMP 存 `libgmp.a` 和生成的 `gmp.h`。Witness 存 `libiamreal_witness.a`。兩份都附檔案的 SHA-256。建置時仍從 checkout 編譯 `key_mapping.c`、Rust 核心和 JNI，並依原來的設定連結安裝檔。
+每個 Android ABI（`arm64-v8a`、`x86_64`）各存兩份。GMP 存 `libgmp.a` 和生成的 `gmp.h`。Witness 存 `libiamreal_witness.a`。兩份都附檔案的 SHA-256。建置時仍從 checkout 編譯 `key_mapping.c`、Rust 核心和 JNI，並依原來的設定連結安裝檔。JVM 測試用的 Host 函式庫每次從頭建置。
 
 | 工作 | 還原 | 儲存 |
 |---|---|---|
-| `checks.yml` 的 `android` | 兩個 Android ABI、Host | 無 |
+| `checks.yml` 的 `android` | 兩個 Android ABI | 無 |
 | `android-flow.yml` 的 `build-app` | 兩個 Android ABI | 無 |
-| `cache.yml` 的 `cache-android` | 兩個 Android ABI、Host | 同一工作內未命中的鍵 |
+| `cache.yml` 的 `cache-android` | 兩個 Android ABI | 同一工作內未命中的鍵 |
 
-GMP 的精確鍵含目標、runner 的系統和架構、工具鏈版本、編譯設定及建置腳本。GMP 腳本裡釘住版本和封存檔校驗值。Android 另含 NDK 版本與 API。Host 另含 runner 的 CPU 型號和指令集能力，因為 GMP 的設定會依 CPU 選擇指令。CPU 資料缺失或不同時走原來的建置。Witness 的鍵另含 GMP 鍵、`witness-cpp.sha256`、C++ 來源轉換和 witness 的建置程式。
+GMP 的精確鍵含 ABI、runner 的系統和架構、NDK 釘住的版本、API 及建置腳本的內容。GMP 腳本裡釘住版本和封存檔校驗值。Witness 的鍵另含 GMP 鍵、`witness-cpp.sha256` 和 `device-core/prover/native/` 下所有檔案的路徑及雜湊，包含生成 C++ 之前會先找到的本地標頭。鍵雜湊的是檔案內容，腳本遺失執行位元由寫入端或未命中時的冷建置發現。
 
-還原只寫進 runner 暫存目錄，每組最多一分鐘。精確命中後核對檔名、一般檔案類型和 SHA-256。要用 witness 函式庫時，也核對這次建置的電路 C++ 源碼。通過的檔案複製到另一個暫存目錄，以唯讀權限交給建置腳本。單組沒命中、還原出錯或驗不過時，照常編譯該組。精確鍵已有不合用的快取時，維護者可刪掉該鍵，讓下一次填快取重新建立。部署、簽章和四條商店上傳工作都從頭建置。工作範圍、精確還原和驗證回退由 `worker/test/workflows.test.ts` 核對。
+`android/build-native.sh` 在 Gradle 建置當下檢查一份固定的外部編譯變數清單，例如 `CFLAGS`、`CXXFLAGS`、`CPPFLAGS`、`LDFLAGS`、`CC_FOR_BUILD` 和 `CONFIG_SITE`。其中任何一個有設定（即使是空字串），腳本會記錄變數名、照原設定從頭編譯，並略過這次的讀取和暫存。
 
-寫入工作先在獨立目錄準備產物。建置通過後才把新封存移到空的還原路徑儲存，讓儲存和還原的 cache version 使用同一條路徑。已有封存的目錄不會被覆蓋。
+還原只寫進 runner 暫存目錄，每組最多一分鐘。精確命中後核對檔名、一般檔案類型和 SHA-256。要用 witness 函式庫時，也核對這次建置的電路 C++ 原始碼。通過的檔案複製到另一個暫存目錄，以唯讀權限交給建置腳本。單組沒命中、還原出錯或驗不過時，照常編譯該組。封存由寫入端從真實建置產生，驗證依據是寫入端附的雜湊。若有雜湊相符但無法連結的壞項，維護者刪除該鍵或升格式版號，再由寫入端建立。部署、簽章和四條商店上傳工作都從頭建置。工作範圍、精確還原和驗證回退由 `worker/test/workflows.test.ts` 核對。
+
+寫入工作只在獨立目錄暫存未命中的組別。建置通過後才把新封存移到空的還原路徑儲存，讓儲存和還原的 cache version 使用同一條路徑。已有封存的目錄不會被覆蓋。
 
 ## 瀏覽器截圖的中文字型（#998）
 
