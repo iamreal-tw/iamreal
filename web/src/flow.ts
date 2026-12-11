@@ -90,7 +90,7 @@ import type { AbsenceProof } from "./crl/tree.ts";
 import { type IssuerKey, rsaVerify } from "./issuers.ts";
 import { ArtifactError, CIRCUITS } from "./prover/artifacts.ts";
 import { circuitInputs, circuitOf, expectedPublicInputs, wipeInputs } from "./prover/inputs.ts";
-import type { Prover } from "./prover/prover.ts";
+import type { KeyDownloadProgress, Prover } from "./prover/prover.ts";
 import { checkChallenge, currentTime } from "iamreal-protocol/challenge.ts";
 import { type Day, formatDay, parseDay, taiwanDay } from "iamreal-protocol/date.ts";
 import { type Account, type SaltedAccount, declarationCode } from "iamreal-protocol/declaration-code.ts";
@@ -139,7 +139,7 @@ export type Stop =
   /** A proving asset could not be fetched or did not match its SHA-256. */
   | { code: "artifact"; path: string }
   /** The proof engine could not start or prove. */
-  | { code: "engine"; detail: string }
+  | { code: "engine"; detail: string; operation?: "tree" }
   /** The proof is not 14,656 bytes, or its public inputs are not the ones the device built. */
   | { code: "proof_check" }
   /**
@@ -210,6 +210,7 @@ export interface FlowDeps {
   onIdle?: (stop: Stop) => void;
   /** Each thing the flow has done, for the screen's lists (Progress). Not called once the flow stopped. Stays on the device. */
   onProgress?: (step: Progress) => void;
+  onKeyDownload?: (progress: KeyDownloadProgress) => void;
   /** How long the PIN may wait between the two signatures; IDLE_MS unless a test shortens it. */
   idleMs?: number;
   /**
@@ -231,7 +232,7 @@ export interface FlowDeps {
 }
 
 /** The step of the counts' table each thing done is (spec/counts.md, "Steps"). */
-const STEP_OF: Readonly<Record<Progress, Step>> = {
+const STEP_OF: Readonly<Partial<Record<Progress, Step>>> = {
   component: "component",
   certificates: "certificates",
   certificate: "certificate",
@@ -271,7 +272,9 @@ export const HELD_CHALLENGE_MS = 3 * 60_000;
  *   the checks that need no signature (checksDone()):
  *     config         the server answered its CRL age bound and its platform table
  *     circuit        the witness calculator matched its SHA-256
+ *     prepared       the witness calculator and proving key are ready
  *     engine         the proof engine is ready and the proving key passed its SHA-256 check
+ *     crl_started    the request for the CRL index starts
  *     crl            the CRL was fetched and checked
  *     tree           the tree was built, and the serial number is not in it
  *   proceed():
@@ -279,7 +282,7 @@ export const HELD_CHALLENGE_MS = 3 * 60_000;
  *     signed         the card signed the declaration code, and it verified
  *     proved         the proof was made and passed the device's own check
  */
-export type Progress = "component" | "certificates" | "certificate" | "config" | "circuit" | "engine" | "crl" | "tree" | "challenge" | "signed" | "proved";
+export type Progress = "component" | "certificates" | "certificate" | "config" | "circuit" | "prepared" | "engine" | "crl_started" | "crl" | "tree" | "challenge" | "signed" | "proved";
 
 /**
  * What the cardholder picks once the card's state is known: for every
@@ -533,7 +536,8 @@ export class CardProofFlow {
   /** Tells the screen and the counts a thing is done, unless the flow stopped. */
   private progress(step: Progress): void {
     if (this.stopped) return;
-    this.reached(STEP_OF[step]);
+    const counted = STEP_OF[step];
+    if (counted !== undefined) this.reached(counted);
     this.deps.onProgress?.(step);
   }
 
@@ -807,48 +811,66 @@ export class CardProofFlow {
     const progress = (step: Progress): void => {
       if (!bg.failed) this.progress(step);
     };
+    const signal = this.work.signal;
+    const treeFailed = (error: unknown): never => {
+      signal.throwIfAborted();
+      throw new FlowStop({ ...engineStop(error), operation: "tree" });
+    };
     const run = async () => {
-      const builderP = this.timed("tree_workers", this.deps.startTreeBuilder());
-      const circuitP = this.deps.prover.preloadCircuit(circuit);
-      circuitP.catch(() => undefined); // awaited below; a failure is reported there
-      builderP.catch(() => undefined);
-      // Report the checked witness calculator as soon as it is available.
-      circuitP.then(() => progress("circuit"), () => undefined);
+      const circuitP = this.deps.prover.preloadCircuit(circuit).then(() => progress("circuit"));
       const engineP = this.deps.prover.ready();
-      engineP.catch(() => undefined);
-      const closeBuilder = () => builderP.then(b => b.close(), () => undefined);
-      this.work.signal.addEventListener("abort", closeBuilder, { once: true });
-      try {
-        const config = await this.timed("config", this.configNow());
-        this.work.signal.throwIfAborted();
-        // The maintainer stopped taking card proofs since step 1 asked (docs/api/card-proof.md, `paused`): before the PIN.
+      const builderP = engineP.then(() => {
+        signal.throwIfAborted();
+        return this.timed("tree_workers", this.deps.startTreeBuilder()).catch(treeFailed);
+      });
+      const configP = this.timed("config", this.configNow()).then((config) => {
+        signal.throwIfAborted();
+        // The maintainer may have stopped taking card proofs since step 1.
         if (config.paused) throw new FlowStop({ code: "server", server: "paused", status: 200, ...(config.pauseReason === "proof_untrusted" && { proofUntrusted: true }) });
         progress("config");
+        return config;
+      });
+      const keyP = Promise.all([configP, engineP]).then(() => {
+        signal.throwIfAborted();
+        return this.deps.prover.loadKey(circuit, signal, (download) => {
+          if (!signal.aborted) this.deps.onKeyDownload?.(download);
+        });
+      });
+      const preparedP = Promise.all([circuitP, keyP]).then(() => progress("prepared"));
+      const crlP = configP.then(async (config) => {
+        signal.throwIfAborted();
         bg.held = await this.askEarly();
-        this.work.signal.throwIfAborted();
+        signal.throwIfAborted();
         const maxAgeDays = crlMaxAge(config.crlMaxAgeDays);
-        const crl = await this.timed("crl", loadCrl({ fetch: this.deps.dataFetch, issuer, today, maxAgeDays, store: this.deps.store }), "crl");
+        progress("crl_started");
+        const crl = await this.timed("crl", loadCrl({ fetch: this.deps.dataFetch, issuer, today, maxAgeDays, store: this.deps.store, signal }), "crl");
+        signal.throwIfAborted();
         progress("crl");
-        this.work.signal.throwIfAborted();
         const builder = await builderP;
-        this.work.signal.throwIfAborted();
-        const result = await this.timed("tree_build", builder.build(crl.keys, crl.count, serial), "tree");
-        this.work.signal.throwIfAborted();
+        signal.throwIfAborted();
+        const result = await this.timed("tree_build", builder.build(crl.keys, crl.count, serial), "tree").catch(treeFailed);
+        signal.throwIfAborted();
         if (result.inTree) throw new FlowStop({ code: "revoked" });
         progress("tree");
-        await circuitP;
-        await engineP;
-        await this.deps.prover.loadKey(circuit, this.work.signal);
-        this.work.signal.throwIfAborted();
+        return { tree: result.proof, crlNumber: crl.crlNumber, crlDate: crl.crlDay, maxAgeDays };
+      });
+      const closeBuilder = () => builderP.then((builder) => builder.close(), () => undefined);
+      signal.addEventListener("abort", closeBuilder, { once: true });
+      try {
+        // Include each branch directly so a rejection is seen even while its
+        // siblings are waiting for the network or running workers.
+        const [config, crl] = await Promise.all([configP, crlP, circuitP, engineP, builderP, keyP, preparedP]);
+        signal.throwIfAborted();
         progress("engine");
-        bg.done = { tree: result.proof, crlNumber: crl.crlNumber, crlDate: crl.crlDay, maxAgeDays, platforms: config.platforms.filter((r) => this.deps.knownPlatforms.has(r.platform)) };
+        bg.done = { ...crl, platforms: config.platforms.filter((r) => this.deps.knownPlatforms.has(r.platform)) };
         return bg.done;
       } finally {
-        this.work.signal.removeEventListener("abort", closeBuilder);
-        void closeBuilder();
+        signal.removeEventListener("abort", closeBuilder);
+        if (!signal.aborted) void closeBuilder();
       }
     };
     bg.promise = run().catch((e: unknown) => {
+      if (this.stopped) throw new FlowStop(this.stopped);
       const stop = toStop(e);
       bg.failed = stop;
       this.work.abort();
@@ -875,7 +897,7 @@ export class CardProofFlow {
     const askedAt = this.deps.clock();
     const day = this.today();
     try {
-      return { challenge: await requestChallenge(this.deps.fetch), askedAt, day };
+      return { challenge: await requestChallenge(this.deps.fetch, this.work.signal), askedAt, day };
     } catch {
       return null;
     }
@@ -899,7 +921,7 @@ export class CardProofFlow {
   /** The server's `config`, or, when the server turned this request away as too many people, the one of the card proof's start. */
   private async configNow(): Promise<Config> {
     try {
-      return await requestConfig(this.deps.fetch);
+      return await requestConfig(this.deps.fetch, { signal: this.work.signal });
     } catch (e) {
       if (tooMany(e) && this.deps.startConfig) return this.deps.startConfig;
       throw e;
@@ -1515,7 +1537,11 @@ function toStop(e: unknown): Stop {
   if (e instanceof ArtifactError) return { code: "artifact", path: e.path };
   if (e instanceof ServerError) return { code: "server", server: e.code, status: e.status, ...(e.requestId && { requestId: e.requestId }), ...(e.proofUntrusted && { proofUntrusted: true }) };
   if (e instanceof CardError) return cardStop(e);
-  return { code: "engine", detail: e instanceof Error ? e.message.slice(0, 200) : "unknown" };
+  return engineStop(e);
+}
+
+function engineStop(error: unknown): Extract<Stop, { code: "engine" }> {
+  return { code: "engine", detail: error instanceof Error ? error.message.slice(0, 200) : "unknown" };
 }
 
 function cardStop(e: unknown): Stop {

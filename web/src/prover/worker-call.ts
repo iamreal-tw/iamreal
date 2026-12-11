@@ -1,6 +1,6 @@
 import { ArtifactError } from "./artifacts.ts";
 
-export type Reply<T> = { result: T } | { error: true; artifact?: string };
+export type Reply<T> = { result: T } | { error: true; artifact?: string; integrity?: true };
 
 export function workerSession(start: () => Worker, signal?: AbortSignal) {
   signal?.throwIfAborted();
@@ -24,14 +24,15 @@ export function workerSession(start: () => Worker, signal?: AbortSignal) {
 
   return {
     close,
-    async call<T>(request: unknown, transfer: Transferable[] = []): Promise<T> {
+    async call<T, P = never>(request: unknown, transfer: Transferable[] = [], onProgress?: (progress: P) => void): Promise<T> {
       if (closed || rejected) throw new Error("WASM worker is unavailable");
       try {
         return await new Promise<T>((resolve, reject) => {
           rejected = reject;
-          worker.onmessage = ({ data }: MessageEvent<Reply<T>>) => {
-            if ("result" in data) resolve(data.result);
-            else reject(data.artifact ? new ArtifactError(data.artifact, "could not be loaded") : new Error("WASM worker failed"));
+          worker.onmessage = ({ data }: MessageEvent<Reply<T> | { progress: P }>) => {
+            if ("progress" in data) onProgress?.(data.progress);
+            else if ("result" in data) resolve(data.result);
+            else reject(data.artifact ? new ArtifactError(data.artifact, "could not be loaded", data.integrity) : new Error("WASM worker failed"));
           };
           worker.postMessage(request, transfer);
         });

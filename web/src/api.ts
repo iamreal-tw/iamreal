@@ -30,11 +30,12 @@ export const API_TIMEOUT_MS = 30_000;
 /** The time limit for fetching static files (see above). */
 export const FILE_TIMEOUT_MS = 5 * 60_000;
 
-/** `fetch` restricted to the page's own origin. Tests pass a fake. `signal` aborts the request (its time limit). */
-export type Fetch = (path: string, init?: { method: "GET" | "POST"; body?: string; signal?: AbortSignal; keepalive?: boolean }) => Promise<Response>;
+type FetchInit = { method: "GET" | "POST"; body?: string; signal?: AbortSignal; keepalive?: boolean };
+/** The page's restricted fetch. Tests pass a fake. `signal` aborts the request. */
+export type Fetch = (path: string, init?: FetchInit) => Promise<Response>;
 
 /** The page's fetch: same origin, no credentials, no cache, no redirects. */
-export function sameOriginFetch(path: string, init?: { method: "GET" | "POST"; body?: string; signal?: AbortSignal; keepalive?: boolean }): Promise<Response> {
+export function sameOriginFetch(path: string, init?: FetchInit): Promise<Response> {
   if (!path.startsWith("/") || path.startsWith("//")) throw new Error("not a same-origin path");
   return fetch(path, {
     method: init?.method ?? "GET",
@@ -50,13 +51,13 @@ export function sameOriginFetch(path: string, init?: { method: "GET" | "POST"; b
 }
 
 /**
- * The fetch of the data domain's files (the CRL archive, ADR-0027): `GET`
+ * The fetch of the data domain's files (ADR-0027): `GET`
  * of a path on `origin`, which the page's build fixes (src/target.ts); the
- * empty origin is the page's own. No credentials, no cache, no redirects,
- * like sameOriginFetch. The page's Content-Security-Policy allows this one
- * origin besides its own (README.md).
+ * empty origin is the page's own. No credentials or redirects. Only the
+ * content-addressed proving key uses the browser's HTTP cache. The page's
+ * Content-Security-Policy allows this one origin besides its own (README.md).
  */
-export function dataOriginFetch(origin: string, fetchFn: typeof fetch = fetch): Fetch {
+export function dataOriginFetch(origin: string, { fetch: fetchFn = fetch, cache = "no-store" }: { fetch?: typeof fetch; cache?: "default" | "reload" | "no-store" } = {}): Fetch {
   return (path, init) => {
     if (!path.startsWith("/") || path.startsWith("//")) throw new Error("not a path");
     if ((init?.method ?? "GET") !== "GET" || init?.body !== undefined) throw new Error("the data domain is only read");
@@ -64,7 +65,7 @@ export function dataOriginFetch(origin: string, fetchFn: typeof fetch = fetch): 
       method: "GET",
       mode: "cors",
       credentials: "omit",
-      cache: "no-store",
+      cache,
       redirect: "error",
       referrerPolicy: "no-referrer",
       signal: init?.signal,
@@ -73,13 +74,20 @@ export function dataOriginFetch(origin: string, fetchFn: typeof fetch = fetch): 
 }
 
 /**
- * Runs `f` with a signal that aborts after `ms`; then rejects with
- * ServerError `network` whether or not `f` heeds the signal.
+ * Runs `f` with a signal that aborts after `ms` or when the parent is
+ * aborted. Rejects even if `f` ignores cancellation.
  */
-async function withTimeout<T>(ms: number, f: (signal: AbortSignal) => Promise<T>): Promise<T> {
+async function withTimeout<T>(ms: number, f: (signal: AbortSignal) => Promise<T>, parent?: AbortSignal): Promise<T> {
+  parent?.throwIfAborted();
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let cancel: (() => void) | undefined;
   const timedOut = new Promise<never>((_, reject) => {
+    cancel = () => {
+      reject(parent?.reason);
+      controller.abort(parent?.reason);
+    };
+    parent?.addEventListener("abort", cancel, { once: true });
     timer = setTimeout(() => {
       controller.abort();
       reject(new ServerError("network", 0));
@@ -89,6 +97,7 @@ async function withTimeout<T>(ms: number, f: (signal: AbortSignal) => Promise<T>
     return await Promise.race([f(controller.signal), timedOut]);
   } finally {
     clearTimeout(timer);
+    if (cancel) parent?.removeEventListener("abort", cancel);
   }
 }
 
@@ -150,7 +159,7 @@ function unreadable(body: Record<string, unknown>, status: number): ServerError 
   return new ServerError("malformed_response", status, ids.get(body) ?? null);
 }
 
-async function request(fetchFn: Fetch, path: string, init: { method: "GET" | "POST"; body?: string; keepalive?: boolean }, okStatus: number, timeout = API_TIMEOUT_MS): Promise<Record<string, unknown>> {
+async function request(fetchFn: Fetch, path: string, init: FetchInit, okStatus: number, timeout = API_TIMEOUT_MS): Promise<Record<string, unknown>> {
   const { res, body } = await withTimeout(timeout, async (signal) => {
     let res: Response;
     try {
@@ -158,6 +167,7 @@ async function request(fetchFn: Fetch, path: string, init: { method: "GET" | "PO
     } catch {
       throw new ServerError("network", 0);
     }
+    signal.throwIfAborted();
     let body: unknown = null;
     try {
       body = await res.json();
@@ -167,7 +177,7 @@ async function request(fetchFn: Fetch, path: string, init: { method: "GET" | "PO
     // A body cut off by the time limit is no answer, not a malformed one.
     if (signal.aborted) throw new ServerError("network", 0);
     return { res, body };
-  });
+  }, init.signal);
   if (res.status !== okStatus) {
     const code = isObject(body) && typeof body.error === "string" && /^[a-z_]{1,40}$/.test(body.error) ? body.error : "http_" + res.status;
     const proofUntrusted = code === "paused" && isObject(body) && body.pause_reason === "proof_untrusted";
@@ -179,8 +189,8 @@ async function request(fetchFn: Fetch, path: string, init: { method: "GET" | "PO
 }
 
 /** `POST /api/v1/challenges`: an empty request. The caller checks the challenge (spec/challenge.md). */
-export async function requestChallenge(fetchFn: Fetch): Promise<unknown> {
-  const body = await request(fetchFn, "/api/v1/challenges", { method: "POST" }, 200);
+export async function requestChallenge(fetchFn: Fetch, signal?: AbortSignal): Promise<unknown> {
+  const body = await request(fetchFn, "/api/v1/challenges", { method: "POST", signal }, 200);
   return body.challenge;
 }
 
@@ -234,9 +244,9 @@ function isDisplayName(x: unknown): x is string {
  *   - No row it can read: the table is not read (`malformed_response`); the
  *     device has nothing to offer and nothing to check an account against.
  */
-export async function requestConfig(fetchFn: Fetch, o: { start?: boolean } = {}): Promise<Config> {
+export async function requestConfig(fetchFn: Fetch, o: { start?: boolean; signal?: AbortSignal } = {}): Promise<Config> {
   // `?start`: the one request of a card proof's start, which the server counts against its site-wide limit (ADR-0026).
-  const b = await request(fetchFn, o.start === true ? "/api/v1/config?start" : "/api/v1/config", { method: "GET" }, 200);
+  const b = await request(fetchFn, o.start === true ? "/api/v1/config?start" : "/api/v1/config", { method: "GET", signal: o.signal }, 200);
   const paused = b.paused ?? false;
   if (typeof paused !== "boolean") throw unreadable(b, 200);
   const reason = b.pause_reason;
@@ -498,7 +508,7 @@ export async function submitRecord(fetchFn: Fetch, s: Submission, deviceId: stri
 }
 
 /** A static file of the mirror, as bytes. */
-export async function getBytes(fetchFn: Fetch, path: string): Promise<Uint8Array> {
+export async function getBytes(fetchFn: Fetch, path: string, parent?: AbortSignal): Promise<Uint8Array> {
   return withTimeout(FILE_TIMEOUT_MS, async (signal) => {
     let res: Response;
     try {
@@ -506,13 +516,14 @@ export async function getBytes(fetchFn: Fetch, path: string): Promise<Uint8Array
     } catch {
       throw new ServerError("network", 0);
     }
+    signal.throwIfAborted();
     if (res.status !== 200) throw new ServerError("http_" + res.status, res.status);
     try {
       return new Uint8Array(await res.arrayBuffer());
     } catch {
       throw new ServerError("network", 0);
     }
-  });
+  }, parent);
 }
 
 // The faces of a card (docs/api/card-proof.md: faces, card-page,

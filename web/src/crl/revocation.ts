@@ -84,12 +84,13 @@ export interface CheckedCrl extends UsableCrl {
  * Downloads and checks the CRL the device will build its tree from. Throws
  * RevocationError. On success the CRL number is remembered for the issuer.
  */
-export async function loadCrl(opts: { fetch: Fetch; issuer: IssuerKey; today: Day; maxAgeDays: number; store: CrlNumberStore }): Promise<CheckedCrl> {
-  const { fetch: fetchFn, issuer, today, maxAgeDays, store } = opts;
+export async function loadCrl(opts: { fetch: Fetch; issuer: IssuerKey; today: Day; maxAgeDays: number; store: CrlNumberStore; signal?: AbortSignal }): Promise<CheckedCrl> {
+  const { fetch: fetchFn, issuer, today, maxAgeDays, store, signal } = opts;
   let indexText: string;
   try {
-    indexText = new TextDecoder("utf-8", { fatal: true }).decode(await getBytes(fetchFn, "/crl/index.jsonl"));
+    indexText = new TextDecoder("utf-8", { fatal: true }).decode(await getBytes(fetchFn, "/crl/index.jsonl", signal));
   } catch (e) {
+    signal?.throwIfAborted();
     throw new RevocationError({ code: "crl_unavailable", detail: `index: ${e instanceof ServerError ? e.code : "unreadable"}` });
   }
   const choice = chooseFromIndex(indexText, issuer.name);
@@ -97,16 +98,21 @@ export async function loadCrl(opts: { fetch: Fetch; issuer: IssuerKey; today: Da
 
   let der: Uint8Array;
   try {
-    der = await getBytes(fetchFn, `/crl/${choice.sha256}.crl`);
+    der = await getBytes(fetchFn, `/crl/${choice.sha256}.crl`, signal);
   } catch (e) {
+    signal?.throwIfAborted();
     throw new RevocationError({ code: "crl_unavailable", detail: `file: ${e instanceof ServerError ? e.code : "unreadable"}` });
   }
+  signal?.throwIfAborted();
   const sha256 = await sha256Hex(der);
+  signal?.throwIfAborted();
   if (sha256 !== choice.sha256) throw new RevocationError({ code: "crl_hash" });
 
   let crl: UsableCrl;
   try {
-    crl = await usableCrl(der, await importRsaKey(issuer.modulus, issuer.bits), issuer.bits);
+    const issuerKey = await importRsaKey(issuer.modulus, issuer.bits);
+    signal?.throwIfAborted();
+    crl = await usableCrl(der, issuerKey, issuer.bits);
   } catch (e) {
     if (e instanceof Unusable) throw new RevocationError({ code: "crl_unusable", reason: e.code });
     throw e;
@@ -119,6 +125,7 @@ export async function loadCrl(opts: { fetch: Fetch; issuer: IssuerKey; today: Da
   const crlDay = taiwanDayOfSeconds(crl.thisUpdate);
   if (today - crlDay > maxAgeDays) throw new RevocationError({ code: "crl_stale", days: today - crlDay, maxDays: maxAgeDays });
 
+  signal?.throwIfAborted();
   if (highest === null || crl.crlNumber > highest) store.set(issuer.name, crl.crlNumber);
   return { ...crl, crlDay, sha256 };
 }

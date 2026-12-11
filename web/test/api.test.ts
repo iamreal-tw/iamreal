@@ -190,7 +190,7 @@ describe("the data domain's fetch (src/api.ts)", () => {
 
   test("asks the data domain for the path, with no credentials, no cache, no redirect, no referrer", async () => {
     const r = recording();
-    await dataOriginFetch("https://data.iamreal.tw", r.fetchFn)("/crl/index.jsonl");
+    await dataOriginFetch("https://data.iamreal.tw", { fetch: r.fetchFn })("/crl/index.jsonl");
     assert.equal(r.calls.length, 1);
     const [url, init] = r.calls[0]!;
     assert.equal(url, "https://data.iamreal.tw/crl/index.jsonl");
@@ -206,12 +206,22 @@ describe("the data domain's fetch (src/api.ts)", () => {
 
   test("an empty origin is the page's own", async () => {
     const r = recording();
-    await dataOriginFetch("", r.fetchFn)("/crl/index.jsonl");
+    await dataOriginFetch("", { fetch: r.fetchFn })("/crl/index.jsonl");
     assert.equal(r.calls[0]![0], "/crl/index.jsonl");
   });
 
+  test("the proving key can use the HTTP cache, with the same request restrictions", async () => {
+    const r = recording();
+    const path = `/proving-keys/${"a".repeat(64)}.key.gz`;
+    const signal = new AbortController().signal;
+    await dataOriginFetch("https://data.iamreal.tw", { fetch: r.fetchFn, cache: "default" })(path, { method: "GET", signal });
+    assert.deepEqual(r.calls, [[`https://data.iamreal.tw${path}`, {
+      method: "GET", mode: "cors", credentials: "omit", cache: "default", redirect: "error", referrerPolicy: "no-referrer", signal,
+    }]]);
+  });
+
   test("only a path, and only GET", () => {
-    const f = dataOriginFetch("https://data.iamreal.tw", recording().fetchFn);
+    const f = dataOriginFetch("https://data.iamreal.tw", { fetch: recording().fetchFn });
     for (const p of ["crl/index.jsonl", "//elsewhere.example/crl/index.jsonl", "https://elsewhere.example/"]) {
       assert.throws(() => f(p), `path ${p}`);
     }

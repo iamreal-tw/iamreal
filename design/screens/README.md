@@ -118,6 +118,7 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 | `card-proof-web-3-busy-desktop.png` | 第 3 步：卡片簽完、查現況時人太多，「再試一次」 | 實作版 |
 | `card-proof-web-5-busy-desktop.png` | 第 5 步：拿題目時人太多，「回到上一步」「再試一次」 | 實作版 |
 | `card-proof-web-2-read-desktop.png` | 第 2 步：讀取卡片 | 實作版 |
+| `card-proof-web-2-download-desktop.png` | 第 2 步：下載檔案的進度 | 實作版 |
 | `card-proof-web-2-read-revoked-desktop.png` | 第 2 步：憑證已經被廢止，停在這裡 | 實作版 |
 | `card-proof-web-3-pin-desktop.png` | 第 3 步：輸入 PIN 碼 | 實作版 |
 | `card-proof-web-4-accounts-first-desktop.png` | 第 4 步：你的帳號，還沒宣告過 | 實作版 |
@@ -128,6 +129,7 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 | `card-proof-web-5-confirm-switch-desktop.png` | 第 5 步：確認，更換 | 實作版 |
 | `card-proof-web-5-confirm-withdraw-desktop.png` | 第 5 步：確認，停用 @帳號 的島民證明 | 實作版 |
 | `card-proof-web-5-progress-desktop.png` | 第 5 步：進行中 | 實作版 |
+| `card-proof-web-5-submit-desktop.png` | 第 5 步：等待送出回應的時間 | 實作版 |
 | `card-proof-web-6-your-card-desktop.png` | 第 6 步：你的島民證明，這張卡片的第一筆紀錄，還沒選過卡面（清單裡沒有預設的卡面，放頁面自己排的小卡） | 實作版 |
 | `card-proof-web-6-your-card-picked-desktop.png` | 第 6 步，共 6 步：帳號沒變，沒有那一排卡面，也沒有「放到 Threads」；按「換一張卡面」換過一張，卡是那一張。卡面是測試自己的圖 | 實作版 |
 | `card-proof-web-6-faces-desktop.png` | 第 6 步：按「看全部」之後的卡面頁，點了另一張，還沒有換 | 實作版 |
