@@ -361,6 +361,8 @@ await tryStep("a new card can publish before the owner moves the display setting
     await page.click("[data-display-stop] button");
     await page.waitFor(`document.querySelector('[data-display-stop]')?.textContent?.includes(${JSON.stringify(C.display_stop.owner_hidden)}) || null`, "the retried display lookup");
     check((await page.text("[data-display-stop] p.small")) === C.display_stop.replacement_card, "the new proof asks the owner to include the link");
+    check(await page.eval<boolean>(`!document.querySelector('[data-proof], [data-face-card], [data-faces], [data-card-account]') &&
+      !document.querySelector('[data-step="your-card"]').outerHTML.includes("alice")`), "the stopped proof has no cached account, card or face picker");
     const proofLink = await page.eval<string>(`document.querySelector('[data-owner-proof-link]').href`);
     check(new URL(proofLink).pathname === `/p/${cardB}`, "the displayed link goes to the new proof");
     await page.click("[data-owner-proof-copy]");

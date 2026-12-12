@@ -3,11 +3,11 @@ import { parseDay } from "iamreal-protocol/date.ts";
 import { readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
 import { displayStopsOf, type OwnerReply } from "./display-stops.ts";
 import { isThreadsUsername } from "./face-list.ts";
+import { RESTORE } from "./owner-messages.ts";
 import { proofLogOf } from "./proof-log.ts";
 
 const DENY = "不同意任何島民證明";
 const ONLY = /^只同意[ 　]+(.+)$/u;
-const CLEAR = "取消設定";
 
 export function readOwnerReply(username: string, text: string, id: string, time: string): OwnerReply | null {
   const account = username.trim().replace(/^@/, "").toLowerCase();
@@ -30,7 +30,7 @@ export async function applyOwnerReply(env: Env, account: string, text: string, i
   if (reply === null) return "invalid";
   const store = displayStopsOf(env);
   const words = text.trim();
-  if (words === CLEAR) return store.change({ action: "apply_reply", choice: "clear", reply });
+  if (words === RESTORE) return store.change({ action: "apply_reply", choice: "clear", reply });
   if (words === DENY) return store.change({ action: "apply_reply", choice: "set", reply, only: null });
   const number = ONLY.exec(words)?.[1];
   if (number === undefined || readShortIdInUrl(number) !== number) return "invalid";

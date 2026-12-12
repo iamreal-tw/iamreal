@@ -12,15 +12,15 @@ export function elapsedMs(started: number): number {
 }
 
 export interface VerificationTiming {
-  /** The daily totals only need the cold flag. Detailed timings are opt-in on the test site. */
-  detailed?: boolean;
-  cold?: boolean;
   roundTripMs?: number;
   coldStart?: boolean;
   readyMs?: number;
   keyLoaded?: boolean;
   keyLoadMs?: number;
   verifyMs?: number;
+  /** The daily totals only need the cold flag. Detailed timings are opt-in on the test site. */
+  detailed?: boolean;
+  cold?: boolean;
 }
 
 /**

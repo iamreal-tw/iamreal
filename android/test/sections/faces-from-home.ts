@@ -157,11 +157,10 @@ export async function facesFromHome(shortId: string): Promise<void> {
   try {
     const askedBefore = pages();
     await press(app("home.faces"));
-    await waitText(say("app_faces.use_after_check"), "the face picker asks for today's count");
+    await waitText(say("display_stop.redacted"), "the face picker closes when the count lookup returns a redaction", 20_000);
     await check(await waitUntil(async () => !(await emulator.shell(`cat ${KEPT_PREFS}`)).includes(">alice<")), "the same card was cleared on disk");
-    await emulator.shell("input keyevent KEYCODE_BACK");
-    await waitText(say("display_stop.redacted"), "the home screen shows the redaction on return");
-    await check(!(await wholeScreen()).includes("@alice"), "the previous name is absent on return");
+    await waitNode((n) => n.id === "home-card" && n.description === say("display_stop.redacted"), "the home screen reads the redaction");
+    await check(!(await wholeScreen()).some((line) => line.includes("@alice")), "the previous name is absent on return");
     await check(pages() === askedBefore + 1, "returning made no additional card-page request");
     await shot("home-after-face-redaction");
   } finally {

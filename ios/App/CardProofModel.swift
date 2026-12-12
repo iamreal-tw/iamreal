@@ -307,6 +307,9 @@ final class CardProofModel: ObservableObject {
                 // Nor is a picture of it left on the page of faces opened from the home screen.
                 if self?.finished == nil { self?.pictures.forgetPreviews() }
                 CardPicture.forget()
+            } else if deps.kept?.proof?.hiddenBy != nil {
+                self?.pictures.forgetPreviews()
+                CardPicture.forget()
             }
             self?.redraw()
         }
@@ -978,7 +981,7 @@ final class CardProofModel: ObservableObject {
     /// the screen that shows it is drawn again.
     private func redraw() {
         // Gone meanwhile (the server has no such card any more): nothing to hang.
-        if hangingKept, deps.kept?.proof == nil {
+        if hangingKept, deps.kept?.proof == nil || deps.kept?.proof?.hiddenBy != nil {
             hangingKept = false
             screen = before()
             return
@@ -989,13 +992,17 @@ final class CardProofModel: ObservableObject {
             screen = screens.hangFromLimit(status, copied: copied, demoPlaying: demoPlaying, demoPlayed: demoPlayed)
         } else if facesPage, facesFromHome {
             // Gone meanwhile, from the home screen: nothing to choose a face for.
-            if facesFromHome, deps.kept?.proof == nil {
+            if deps.kept?.proof == nil || deps.kept?.proof?.hiddenBy != nil {
                 leaveFacesForHome()
                 screen = before()
             } else {
                 screen = screens.facesPage(faceState())
             }
         } else if let finished {
+            if (after == .yours || after == .hang), faceCard == nil, deps.kept?.proof?.hiddenBy != nil {
+                goHome()
+                return
+            }
             screen = afterSending(finished)
         } else if flow == nil, onHome {
             screen = before()
@@ -1241,7 +1248,7 @@ final class CardProofModel: ObservableObject {
 
     private func accountsBefore(errors: [String: String] = [:]) -> Screen {
         let current: String? = deps.kept?.proof.flatMap { receipt in
-            receipt.redacted == true || screens.retryingRedactedAccount ? nil : Platform.handle(receipt.platform, receipt.account)
+            receipt.hiddenBy != nil || screens.retryingRedactedAccount ? nil : Platform.handle(receipt.platform, receipt.account)
         }
         return screens.accountsBefore(switching: mode == .switchBefore, now: current, typed: typed, errors: errors)
     }
@@ -1316,11 +1323,11 @@ final class CardProofModel: ObservableObject {
         case .get, .newCard, .switchAccount:
             return .declares(Platform.handle(threads.id, threads.tidy(typed[threads.id] ?? "")))
         case .withdraw:
-            guard deps.kept?.proof?.redacted != true else { return .list }
+            guard deps.kept?.proof?.hiddenBy == nil else { return .list }
             return deps.kept?.proof.map { .withdraws(Platform.handle($0.platform, $0.account)) } ?? .list
         case .update, .face:
             // With more than one platform the whole list is said at the confirmation (ADR-0019).
-            guard let kept = deps.kept?.proof, kept.redacted != true, Platform.known.count == 1, kept.platform == threads.id else { return .list }
+            guard let kept = deps.kept?.proof, kept.hiddenBy == nil, Platform.known.count == 1, kept.platform == threads.id else { return .list }
             let date = CardProofFlow.dateInTaiwan(deps.flow.clock())
             published = (kept.account, date, kept.shortID)
             return .publishes(Platform.handle(kept.platform, kept.account), date: date, shortID: kept.shortID)
@@ -1922,11 +1929,12 @@ final class CardProofModel: ObservableObject {
             guard let account = finished.done.accounts.first else { return nil }
             // The kept proof is this card's once its page was asked for (KeptProofs.keep, refresh).
             let mine = kept.flatMap { $0.shortID == finished.done.shortID && $0.ordinal == finished.done.answer.ordinal ? $0 : nil }
+            guard mine?.hiddenBy == nil else { return nil }
             let handle = Platform.handle(account.platform, account.username)
             let told = Platform.of(account.platform).map { screens.cardTold(platform: $0.name, account: handle, ordinal: finished.done.answer.ordinal, date: finished.done.date) }
             return (finished.done.shortID, handle, told, mine?.face, mine?.cardImage)
         }
-        guard let kept else { return nil }
+        guard let kept, kept.hiddenBy == nil else { return nil }
         let handle = Platform.handle(kept.platform, kept.account)
         let told = Platform.of(kept.platform).map { screens.cardTold(platform: $0.name, account: handle, ordinal: kept.ordinal, date: kept.lastCardProof) }
         return (kept.shortID, handle, told, kept.face, kept.cardImage)
@@ -1939,6 +1947,12 @@ final class CardProofModel: ObservableObject {
         state.list = pictures.list
         state.listFailed = pictures.listFailed
         state.thumbnails = pictures.thumbnails
+        if card == nil && deps.kept?.proof?.hiddenBy != nil {
+            state.today = faceToday
+            state.category = faceCategory
+            state.goingOn = goingOn
+            return state
+        }
         let picked = choosing?.picked ?? previewed
         state.picked = picked
         state.preview = picked.flatMap { pictures.previews[$0] }
@@ -2087,7 +2101,7 @@ final class CardProofModel: ObservableObject {
     /// once (`card-page`): the page says before a card is read that it
     /// cannot be read again today (#736, 定了的, 23).
     private func openFacesPage(linkedFace: String? = nil) {
-        guard finished == nil, flow == nil, screen.home != nil, let kept = deps.kept, let proof = kept.proof else { return }
+        guard finished == nil, flow == nil, screen.home != nil, let kept = deps.kept, let proof = kept.proof, proof.hiddenBy == nil else { return }
         facesFromHome = true
         previewed = nil
         previewedFromLink = false

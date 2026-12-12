@@ -144,7 +144,7 @@ describe("the page of a card", () => {
     // The checked facts: each after a check mark in ink, with nothing after it, no date of its own (DESIGN.md, 記號).
     const checks = checkedLines().slice(1).map((l) => l.replace(/^☑ /, ""));
     assert.ok(page.includes(`<p class="checked">${checkedLines()[0]}</p>\n<ul class="checks">\n${checks.map((c) => `<li>${TICK_SVG}${c}</li>`).join("\n")}\n</ul>`), "那一天檢查過： and the two facts, each after its check mark");
-    // The bottom: 完整的檢查方法 to /check, the links for the holder, the button; under both columns, outside the first screen's grid.
+    // The bottom: 完整的檢查方法 to /check, the links for the holder and the account owner, the button; under both columns, outside the first screen's grid.
     assert.ok(page.includes(`<section class="bottom">\n<p><a class="to-check" href="/check">${bottomBlock()[0]}</a></p>`), "完整的檢查方法 first at the bottom");
     assert.ok(page.indexOf('<section class="bottom">') > page.indexOf('<section class="last">'), "the bottom after the record");
     // The heading a screen reader reads is the whole sentence, the same as the tab's title (proof-page.md sections 1 and 7).
@@ -379,6 +379,7 @@ describe("the page of a card", () => {
     // No account of section 1, no section 2, no checked facts nor advice in section 3, neither block of section 4: no button.
     const two = block("proof-page.md", "2. ");
     notOnPage(page, cardBlock()[1]!, ...copyLines(two).slice(0, 1), ...copyLines(two).slice(-1), ...copyLines(checkedLines()), adviceLine(), whatIsBlock()[0]!, intro()[1]!, bottomBlock()[0]!, "更新島民證明", "超過建議的三個月", "我也要一張島民證明");
+    assert.doesNotMatch(page, /owner-settings-link|\/threads\/@[^/]+\/settings/);
     assert.ok(!page.includes("<iframe"), "no profile on the page of a withdrawn card");
     assert.ok(!page.includes('class="proof-card'), "no card on the page of a withdrawn card");
     noCheckSection("withdrawn", page);
@@ -414,18 +415,32 @@ describe("the page of a card", () => {
       adviceLine(),
       ...copyLines(each, "7K2Q9FM4XD3A", "7K2Q9FM4XD3B"),
       ...copyLines(block("proof-page.md", "5. "), ...ordinal(1), "@alice", "@bob"),
-      ...copyLines(bottomBlock().slice(0, 2)),
+      ...copyLines(bottomBlock().slice(0, 3)),
       ...copyLines(otherCasesLine()),
     ]);
     const text = squash(visibleText(page));
     assert.equal(text.split(squash(copyLines(otherCasesLine())[0]!)).length - 1, 1, "the line of the three other cases once");
     assert.equal(text.split(squash(bottomBlock()[0]!)).length - 1, 1, "the small links once, after the last card");
+    assert.deepEqual([...page.matchAll(/class="owner-settings-link" href="([^"]+)"/g)].map((m) => m[1]), ["/threads/@alice/settings"]);
     // No 這是什麼？ and no button: one card of the two has an account, so the small links stay, without the button.
     notOnPage(page, whatIsBlock()[0]!, intro()[1]!, "我也要一張島民證明");
     wantPreview(page, specialTitles()[1]!, "島民證明 iamreal.tw");
     noCheckSection("two cards", page, true);
     // Each card's heading is under the page's: h2.
     assert.ok(page.includes(`<h2 class="sr">${headingLine()}</h2>`) && !page.includes('<h1 class="sr">'), "a card's heading under the page's");
+  });
+
+  test("a shared short ID names each visible account once by its message link", async () => {
+    const claims = ["alice", "bob", "alice"].map((name, i) =>
+      r("2026-11-06", cardStarting(`${CARD_A}${i}`), `threads:${name}`));
+    await pagesWorld(worker, "2026-11-18", claims);
+    const { page } = await getPage(worker, `/p/${CARD_A}`);
+    const links = [...page.matchAll(/<span id="(owner-account-\d+)">@([a-z]+) [^<]+<\/span><a class="owner-settings-link" href="([^"]+)" aria-describedby="([^"]+)">/g)];
+    assert.deepEqual(links.map(([, , name]) => name), ["alice", "bob"]);
+    for (const [, id, name, path, description] of links) {
+      assert.equal(path, `/threads/@${name}/settings`);
+      assert.equal(description, id);
+    }
   });
 
   test("a short ID that resolves to no card, or does not read: 404 with section 8, what was typed written back; one that does not read is answered without the proof log's object", async () => {

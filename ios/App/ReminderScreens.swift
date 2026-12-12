@@ -201,10 +201,10 @@ struct ReminderScreens {
             proof = SettingsScreen.Proof(
                 title: appCopy("settings.proof"),
                 switchAccount: appCopy("settings.switch_account"),
-                switchAccountNow: kept.redacted == true ? nil : appCopy("settings.switch_account_now", ["account": account]),
+                switchAccountNow: kept.hiddenBy != nil ? nil : appCopy("settings.switch_account_now", ["account": account]),
                 newCard: appCopy("settings.new_card"),
                 newCardMeans: appCopy("settings.new_card_means"),
-                withdraw: kept.redacted == true ? Copy.bundled()("confirm.button_withdraw_all") : appCopy("settings.withdraw", ["account": account]),
+                withdraw: kept.hiddenBy != nil ? Copy.bundled()("confirm.button_withdraw_all") : appCopy("settings.withdraw", ["account": account]),
                 withdrawMeans: appCopy("settings.withdraw_means"),
                 forget: appCopy("settings.forget"),
                 forgetAsk: appCopy("settings.forget_title"),

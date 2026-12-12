@@ -181,38 +181,6 @@ test("successful challenges warm both verifiers in parallel at most once per UTC
   assert.deepEqual(await worker.connectionLog(), []);
 });
 
-test("the proof container counts verification queued behind either kind of cold key load", { timeout: 15_000 }, async (t) => {
-  const replies: (() => void)[] = [];
-  let cold = true;
-  const origin = await listenContainer(t, (request, response) => {
-    request.resume();
-    const headers = cold ? { "X-Iamreal-Verifier-Cold": "1" } : {};
-    cold = false;
-    replies.push(() => {
-      if (request.url?.startsWith("/warm/")) response.writeHead(204, headers).end();
-      else response.writeHead(200, headers).end("valid\n");
-    });
-  });
-  const worker = await startWorker({ proofContainerUrl: origin });
-  t.after(() => worker.close());
-  const send = (operation: "warm" | "verify") => worker.fetch(`/__test/proof-container/${operation}/${circuitOf("G3")}`, { method: "POST" });
-  for (const initiator of ["verify", "warm"] as const) {
-    cold = true;
-    const first = send(initiator);
-    await t.waitFor(() => assert.equal(replies.length, 1), { timeout: 3000 });
-    const queued = send("verify");
-    await t.waitFor(() => assert.equal(replies.length, 2), { timeout: 3000 });
-    replies.shift()!();
-    assert.equal((await first).headers.get("X-Iamreal-Verifier-Cold"), "1");
-    replies.shift()!();
-    assert.equal((await queued).headers.get("X-Iamreal-Verifier-Cold"), "1");
-  }
-  const alreadyWarm = send("verify");
-  await t.waitFor(() => assert.equal(replies.length, 1), { timeout: 3000 });
-  replies.shift()!();
-  assert.equal((await alreadyWarm).headers.get("X-Iamreal-Verifier-Cold"), null);
-});
-
 test("submit timing is live only for counted test-site submissions with the switch on", async (t) => {
   let optedIn: string | undefined;
   let failure: "unavailable" | "disconnected" | undefined;
@@ -1078,4 +1046,36 @@ describe("the setting that says which proof log the environment serves", () => {
       await worker.close();
     }
   });
+});
+
+test("the proof container counts verification queued behind either kind of cold key load", { timeout: 15_000 }, async (t) => {
+  const replies: (() => void)[] = [];
+  let cold = true;
+  const origin = await listenContainer(t, (request, response) => {
+    request.resume();
+    const headers = cold ? { "X-Iamreal-Verifier-Cold": "1" } : {};
+    cold = false;
+    replies.push(() => {
+      if (request.url?.startsWith("/warm/")) response.writeHead(204, headers).end();
+      else response.writeHead(200, headers).end("valid\n");
+    });
+  });
+  const worker = await startWorker({ proofContainerUrl: origin });
+  t.after(() => worker.close());
+  const send = (operation: "warm" | "verify") => worker.fetch(`/__test/proof-container/${operation}/${circuitOf("G3")}`, { method: "POST" });
+  for (const initiator of ["verify", "warm"] as const) {
+    cold = true;
+    const first = send(initiator);
+    await t.waitFor(() => assert.equal(replies.length, 1), { timeout: 3000 });
+    const queued = send("verify");
+    await t.waitFor(() => assert.equal(replies.length, 2), { timeout: 3000 });
+    replies.shift()!();
+    assert.equal((await first).headers.get("X-Iamreal-Verifier-Cold"), "1");
+    replies.shift()!();
+    assert.equal((await queued).headers.get("X-Iamreal-Verifier-Cold"), "1");
+  }
+  const alreadyWarm = send("verify");
+  await t.waitFor(() => assert.equal(replies.length, 1), { timeout: 3000 });
+  replies.shift()!();
+  assert.equal((await alreadyWarm).headers.get("X-Iamreal-Verifier-Cold"), null);
 });

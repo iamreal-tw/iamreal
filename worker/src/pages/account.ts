@@ -75,7 +75,7 @@ ${cards.map(
 </section>
 </div>`;
   }
-  return { title: `Threads 的 @${username}`, kind: "account", noindex: true, content: html`${content}<section class="bottom">${ownerSettingsEntry}</section>` };
+  return { title: `Threads 的 @${username}`, kind: "account", noindex: true, content: html`${content}<section class="bottom">${ownerSettingsEntry(username)}</section>` };
 }
 
 /** A name that cannot be a Threads username (section 4). It does not write the name, and has no link preview. */
