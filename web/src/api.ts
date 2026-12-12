@@ -530,19 +530,22 @@ export async function getBytes(fetchFn: Fetch, path: string, parent?: AbortSigna
 // face-preview, card-face). The short ID goes in a request's body, never in
 // its address (#736, 定了的, 25; ADR-0039).
 
-/** A face of the list (`faces`): its code, name and credit as the card page writes them, where the credit leads, its thumbnail's path on this site. */
-export interface FaceItem {
+/** A face as `card-page` gives the one a card is drawn with. */
+export interface CardFace {
   code: string;
   name: string;
   credit: string;
   /** An https: address, or null for a credit with no link. */
   creditUrl: string | null;
-  thumbnail: string;
-  designerSeesUse: boolean;
 }
 
-/** A face as `card-page` gives the one a card is drawn with. */
-export type CardFace = Omit<FaceItem, "thumbnail" | "designerSeesUse">;
+/** A face of the catalogue (`faces`), including its availability in the picker. */
+export interface FaceItem extends CardFace {
+  thumbnail: string;
+  designerSeesUse: boolean;
+  productId: string | null;
+  saleEndDay: Day | null;
+}
 
 /** The list of faces as the screens show it: the faces, the categories in order, the row under 你的島民證明 in order. */
 export interface FaceList {
@@ -583,7 +586,13 @@ export async function requestFaces(fetchFn: Fetch): Promise<FaceList> {
   for (const x of b.faces) {
     const f = readCardFace(x);
     if (f === null || !isObject(x) || typeof x.thumbnail !== "string" || !SITE_PATH.test(x.thumbnail) || faces.some((g) => g.code === f.code)) continue;
-    faces.push({ ...f, thumbnail: x.thumbnail, designerSeesUse: x.designer_sees_use === true });
+    faces.push({
+      ...f,
+      thumbnail: x.thumbnail,
+      designerSeesUse: x.designer_sees_use === true,
+      productId: isText(x.product_id) ? x.product_id : null,
+      saleEndDay: typeof x.sale_end_date === "string" ? parseDay(x.sale_end_date) : null,
+    });
   }
   const known = new Set(faces.map((f) => f.code));
   const codes = (x: unknown): string[] => (Array.isArray(x) ? [...new Set(x.filter((c): c is string => typeof c === "string" && known.has(c)))] : []);

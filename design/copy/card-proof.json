@@ -228,6 +228,8 @@
     "page_title": "卡面",
     "use": "換成這一張",
     "in_use": "使用中",
+    "buy_in_app": "在 app 裡買",
+    "sale_ended": "已停售",
     "change": "換一張卡面",
     "designer_notice": "這張卡面的設計師可以在後台查看所有使用這張卡面的島民證明。",
     "unavailable": "現在無法載入卡面的清單。",

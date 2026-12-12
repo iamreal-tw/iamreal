@@ -54,6 +54,7 @@ import { type CardFace, type CardPage, type CardProofFlow, type CardStatus, type
 import { renewPage } from "../api.ts";
 import type { Card } from "../card/card.ts";
 import type { CardProofAction } from "iamreal-protocol/counts.ts";
+import { taiwanDay } from "iamreal-protocol/date.ts";
 import { cardPath, hangPath } from "../platforms.ts";
 import type { KeyDownloadProgress } from "../prover/prover.ts";
 import { COPY, fill, parts } from "./copy.ts";
@@ -1220,6 +1221,7 @@ export function startApp(o: AppOptions): void {
       const st = facesOf(d, single);
       if (!linkedFace) return yourCard(st);
       void st.listed.then(async () => {
+        if (listedFace(st, linkedFace)?.productId !== null) return yourCard(st);
         const category = st.list === null || st.list === "unavailable" ? null : categoryOfFace(st.list, linkedFace);
         if (category === null) return yourCard(st);
         await st.cardPage;
@@ -1355,6 +1357,7 @@ export function startApp(o: AppOptions): void {
   async function drawRow(st: Faces): Promise<void> {
     if (st.list === null || st.list === "unavailable") return;
     for (const code of st.list.row) {
+      if (listedFace(st, code)?.productId !== null) continue;
       try {
         await imageOf(st, code);
       } catch {
@@ -1449,13 +1452,17 @@ export function startApp(o: AppOptions): void {
     const img = el("img", { attrs: { src: f.thumbnail, alt: "", width: "360", height: "227", loading: "lazy" } });
     // One that is here already stays the one laid on the card: this one may still be on its way.
     if (!isHere(st.thumbnails.get(f.code))) st.thumbnails.set(f.code, img);
+    const paid = f.productId !== null;
+    const availability = f.saleEndDay !== null && f.saleEndDay < taiwanDay(Date.now()) ? COPY.faces.sale_ended : COPY.faces.buy_in_app;
+    const availabilityId = `face-availability-${f.code}`;
     const b = el(
       "button",
-      { class: "face-thumb", attrs: { type: "button", "data-face": f.code, "aria-label": f.name } },
+      { class: "face-thumb", attrs: { type: "button", "data-face": f.code, "aria-label": f.name, ...(paid && { disabled: "", "aria-describedby": availabilityId }) } },
       img,
       el("span", { class: "face-tag", attrs: { "data-face-tag": "" } }),
+      paid && el("span", { class: "face-tag face-availability", attrs: { id: availabilityId } }, availability),
     );
-    b.addEventListener("click", () => onPick(f.code));
+    if (!paid) b.addEventListener("click", () => onPick(f.code));
     return b;
   }
 

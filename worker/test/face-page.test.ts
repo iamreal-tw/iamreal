@@ -3,6 +3,7 @@ import { after, before, test } from "node:test";
 import { block } from "./copy.ts";
 import { darkPicture, lightPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
+import { CARD_A, cardStarting, getPage, pagesWorld, r } from "./pages.ts";
 
 const FACE = "black-bear";
 const [name, credit] = block("face-page.md", "卡面");
@@ -63,6 +64,37 @@ test("a listed face has its own preview and links to the other listed faces of i
   const png = Buffer.from(await image.arrayBuffer());
   assert.ok(page.includes(`property="og:image:width" content="${png.readUInt32BE(16)}"`));
   assert.ok(page.includes(`property="og:image:height" content="${png.readUInt32BE(20)}"`));
+});
+
+test("a paid face keeps its picture and shows its sale status across midnight in Taiwan", async () => {
+  const [buy, soldOut] = block("face-page.md", "付費卡面");
+  const code = "supporter";
+  const scopedId = cardStarting(CARD_A);
+  await worker.setVerifier("stand-in");
+  await pagesWorld(worker, "2027-12-31", [r("2027-12-31", scopedId, "threads:alice")]);
+  assert.equal((await worker.faces.list({
+    code, name: "支持者卡面", credit: "島民證明提供", creditUrl: "", designer: "official", series: null,
+    ink: "light", shade: "standard", licence: "repository",
+    productId: "support.2027", saleEndDate: "2027-12-31",
+  }, ["animals"], await darkPicture())).listed, true);
+  await worker.faces.choose(scopedId, code);
+  for (const [when, words] of [["2027-12-31T15:59:59Z", buy], ["2027-12-31T16:00:00Z", soldOut]] as const) {
+    await worker.setClock(new Date(when));
+    for (const userAgent of ["Mozilla/5.0 (Linux; Android 14)", "Mozilla/5.0 (Macintosh)"]) {
+      const response = await worker.fetch(`/faces/${code}`, { headers: { "User-Agent": userAgent } });
+      assert.equal(response.status, 200);
+      const page = await response.text();
+      assert.ok(page.includes(`>${words}</p>`));
+      assert.match(page, /class="proof-card face-picture/);
+      assert.ok(!page.includes(use!) && !page.includes(`/proof#face=${code}`));
+    }
+  }
+  const { page: proof } = await getPage(worker, `/p/${CARD_A}`);
+  assert.match(proof, /class="proof-card face-picture/);
+  assert.ok(proof.includes(`href="/faces/${code}">支持者卡面</a>`));
+  for (const words of [buy!, soldOut!, "付費", "support.2027"]) assert.ok(!proof.includes(words));
+  assert.equal(await worker.faces.unlist(code), "done");
+  assert.ok((await (await worker.fetch(`/faces/${code}`)).text()).includes(`>${unlisted}</p>`));
 });
 
 test("Android and iPhone visitors can open the same face in the app or install it; other visitors get the web entry", async () => {

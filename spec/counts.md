@@ -236,6 +236,7 @@ card proof, sent with the card proof's own IDs.
 | `check` | `/check` |
 | `prepare` | `/prepare` |
 | `terms` | `/terms` |
+| `support` | `/support` |
 | `privacy` | `/privacy` |
 | `developers` | `/developers` |
 | `why` | `/why` |

@@ -9,6 +9,7 @@ import { Html, html } from "./html.ts";
 // that address (scripts/deploy-build-checks.ts, `PAGE_ADDRESSES` and
 // `checkOgImagePath`).
 import { OG_IMAGE_PATH } from "./og-image-path.ts";
+import { SUPPORT_PATH, SUPPORT_TITLE } from "./support.ts";
 
 /** Where the style sheet is served, and what the pages link to. */
 export const CSS_PATH = "/pages.css";
@@ -214,6 +215,7 @@ const FOOT = html`<footer class="foot">
 <a href="/how">島民證明如何運作</a>
 <a href="/verify">如何驗證證明紀錄</a>
 <a href="/faq">常見問題</a>
+<a href="${SUPPORT_PATH}">${SUPPORT_TITLE}</a>
 <a href="/terms">使用條款</a>
 <a href="/privacy">隱私權說明</a>
 <a href="/feedback">意見回饋</a>

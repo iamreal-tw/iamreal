@@ -42,6 +42,19 @@ async function chosenOnServer(sid: string, code: string, label: string): Promise
 /** A face pressed, its preview not waited for. */
 const pressFace = (code: string) => page.click(`button[data-face="${code}"]`);
 
+async function expectDisabledFace(code: string, words: string): Promise<void> {
+  const before = { shown: await faceShown(), chosen: await chooseRequests() };
+  const result = await page.eval<{ disabled: boolean; text: string }>(`(() => {
+    const button = document.querySelector('button[data-face="${code}"]');
+    button.click();
+    return { disabled: button.disabled, text: button.innerText.trim() };
+  })()`);
+  check(result.disabled && result.text === words, `${code}: the thumbnail is disabled and says ${words}`);
+  await page.eval(`void window.dispatchEvent(new PageTransitionEvent("pagehide"))`);
+  check(JSON.stringify(await faceShown()) === JSON.stringify(before.shown) && await chooseRequests() === before.chosen,
+    `${code}: pressing it does not preview it or change the face on the server`);
+}
+
 /** The tabs of the browser now. */
 export const tabsOpen = async (): Promise<number> => ((await browser.send("Target.getTargets")).targetInfos as { type: string }[]).filter((t) => t.type === "page").length;
 
@@ -170,6 +183,7 @@ export async function chooseFaces(): Promise<void> {
   check(addressed.length === 0, `${label}: nothing asked with the short ID in its address ${JSON.stringify(addressed)}`);
   const sid = /\/p\/([0-9A-Z]{10})/.exec(new URL(y.shares[0]![1]).searchParams.get("text") ?? "")?.[1] ?? "";
   check(await designerNotice() === "", `${label}: the built-in face has no designer notice`);
+  await expectDisabledFace("supporter", C.faces.buy_in_app);
   const beforeDesigner = await chooseRequests();
   await pickFace("glass-day", `${label}: designer face in the row`);
   await waitStep("faces", `${label}: a designer face is previewed before it is chosen`);
@@ -248,6 +262,9 @@ export async function chooseFaces(): Promise<void> {
   check(!(await canUse()), `${label}: nothing previewed, ${C.faces.use} cannot be pressed`);
   // The faces of a category in the server's order.
   const facesOf = (code: string): string => listed.categories.find((c) => c.code === code)!.faces.join();
+  await page.click('button[data-category="support"]');
+  await expectDisabledFace("supporter", C.faces.buy_in_app);
+  await expectDisabledFace("support-old", C.faces.sale_ended);
   await page.click(`button[data-category="${CATEGORIES[1][0]}"]`);
   await page.waitFor(`[...document.querySelectorAll('[data-face-grid] [data-face]')].map((b) => b.dataset.face).join() === ${JSON.stringify(facesOf(CATEGORIES[1][0]))} || null`, `${label}: ${CATEGORIES[1][1]}`, 5_000);
   await page.click(`button[data-category="${CATEGORIES[0][0]}"]`);

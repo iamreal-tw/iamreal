@@ -6,6 +6,7 @@
 import { threadsProfileUrl } from "../face-list.ts";
 import { Html, html } from "./html.ts";
 import type { Document } from "./layout.ts";
+import { SUPPORT_PATH, SUPPORT_TITLE } from "./support.ts";
 
 /** One question: its id on the FAQ page (faq.md, under each question), the question and its answer. */
 export interface Question {
@@ -223,7 +224,7 @@ export const CATEGORIES: readonly Category[] = [
       {
         id: "who",
         question: "誰在做島民證明？",
-        answer: new Html(`<p><strong>Opass Chang，一個希望能改善台灣網路討論環境、減少假帳號協同行為的台灣軟體工程師。</strong>目前由本人負擔開發與伺服器維護費用，沒有政黨、政府或公司出資。如果你想了解我，歡迎到我的 <a href="https://opasschang.com">Blog</a>。</p>`),
+        answer: html`<p><strong>Opass Chang，一個希望能改善台灣網路討論環境、減少假帳號協同行為的台灣軟體工程師。</strong>開發與伺服器維護費用由我負擔。島民證明是否收費、如何支持這項服務，請見<a href="${SUPPORT_PATH}">${SUPPORT_TITLE}</a>。如果你想了解我，歡迎到我的 <a href="https://opasschang.com">Blog</a>。</p>`,
       },
       {
         id: "politics",

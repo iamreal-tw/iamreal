@@ -20,6 +20,7 @@
 //   /check            how to check a proof (design/copy/check.md)
 //   /prepare          what a card proof needs (design/copy/prepare.md)
 //   /terms            the terms of use (design/copy/terms.md)
+//   /support          how to support the project (design/copy/support.md)
 //   /privacy          the privacy statement (design/copy/privacy/)
 //   /developers       for developers (design/copy/developers.md)
 //   /why              why a proof (design/copy/why.md)
@@ -59,6 +60,7 @@
 // itself fails, one line says which kind of page and where, never the short
 // ID, the account or anything else of the address.
 import { now } from "#target";
+import { taiwanDay } from "iamreal-protocol/date.ts";
 import { readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
 import { configuredAppDomainHost } from "./app-domain.ts";
 import { isDesigner } from "./generated-id.ts";
@@ -79,6 +81,7 @@ import { type Document, type Site, layout } from "./pages/layout.ts";
 import { OWNER_SETTINGS_SUFFIX, ownerSettingsPath } from "./pages/display-stops.ts";
 import { notFoundPage } from "./pages/not-found.ts";
 import { preparePage } from "./pages/prepare.ts";
+import { SUPPORT_PATH, supportPage } from "./pages/support.ts";
 import { termsPage } from "./pages/terms.ts";
 import { privacyPage } from "./pages/privacy.ts";
 import { type CardFaces, facesOfCards, withPicture } from "./card-faces.ts";
@@ -151,7 +154,7 @@ async function picturedImage(parts: VisitorParts, image: CardImage): Promise<Car
  * "Pages"): never the short ID or the account in it. `feedback` and
  * `llms_txt` (not a page) are for the log only: neither is counted.
  */
-type Kind = "home" | "card" | "card_image" | "face" | "designer" | "face_picture" | "face_thumbnail" | "face_small" | "account" | "proof_log" | "hang" | "faq" | "verify" | "check" | "prepare" | "terms" | "privacy" | "developers" | "why" | "how" | "feedback" | "llms_txt" | "none";
+type Kind = "home" | "card" | "card_image" | "face" | "designer" | "face_picture" | "face_thumbnail" | "face_small" | "account" | "proof_log" | "hang" | "faq" | "verify" | "check" | "prepare" | "terms" | "support" | "privacy" | "developers" | "why" | "how" | "feedback" | "llms_txt" | "none";
 
 function kindOf(pathname: string): Kind {
   if (pathname === "/") return "home";
@@ -169,6 +172,7 @@ function kindOf(pathname: string): Kind {
   if (pathname === "/check") return "check";
   if (pathname === "/prepare") return "prepare";
   if (pathname === "/terms") return "terms";
+  if (pathname === SUPPORT_PATH) return "support";
   if (pathname === "/privacy") return "privacy";
   if (pathname === "/feedback") return "feedback";
   if (pathname === "/developers") return "developers";
@@ -320,13 +324,13 @@ async function cardImage(site: Site, parts: VisitorParts, url: URL): Promise<Ans
 async function oneFace(site: Site, parts: VisitorParts, pathname: string, userAgent: string, env: Env): Promise<Answer> {
   const code = pathname.slice("/faces/".length);
   if (!isFaceCode(code)) return page(site, 404, notFoundPage());
-  const now = await parts.faces.now().catch((e: unknown) => { throw new Internal("faces", e); });
-  const face = now.faces.find((item) => item.code === code);
+  const { faces } = await parts.faces.now().catch((e: unknown) => { throw new Internal("faces", e); });
+  const face = faces.find((item) => item.code === code);
   if (face === undefined) return page(site, 404, notFoundPage());
   // An iPod can mention "iPhone OS" without being an iPhone.
   const showStores = /\b(?:Android\b|iPhone\b(?! OS\b))/.test(userAgent);
   const appHost = showStores ? configuredAppDomainHost(env) : null;
-  const answer = page(site, 200, facePage(face, now.faces, showStores, appHost), { page: "face" });
+  const answer = page(site, 200, facePage(face, faces, showStores, appHost, taiwanDay(now().getTime())), { page: "face" });
   if (face.unlistedAt !== null) return withoutCache(answer);
   // The links vary by device, so this response is not cacheable.
   return withoutCache({ ...answer, headers: { ...answer.headers, Vary: "User-Agent" } });
@@ -597,6 +601,7 @@ async function visitorPage(url: URL, kind: Kind, site: Site, faqSite: FaqSite, p
   if (kind === "check") return page(site, 200, checkPage(site), { page: kind });
   if (kind === "prepare") return page(site, 200, preparePage(), { page: kind });
   if (kind === "terms") return page(site, 200, termsPage(), { page: kind });
+  if (kind === "support") return page(site, 200, supportPage(), { page: kind });
   if (kind === "privacy") return page(site, 200, privacyPage(), { page: kind });
   if (kind === "developers") return page(site, 200, developersPage(), { page: kind });
   if (kind === "why") return page(site, 200, whyPage(await facesOfExamples(parts, kind) ?? exampleFaces(null)), { page: kind });

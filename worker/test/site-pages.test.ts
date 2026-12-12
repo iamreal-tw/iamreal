@@ -39,6 +39,19 @@ function faqByQuestion(question: string): ReturnType<typeof faqQuestions>[number
   return found;
 }
 
+test("the support page shows the copy in order and is linked from the footer and FAQ", async () => {
+  await pagesWorld(worker, "2026-11-18", []);
+  const title = block("support.md", "頁面")[0]!;
+  const { status, page } = await getPage(worker, "/support");
+  assert.equal(status, 200);
+  wantLines(page.slice(page.indexOf("<main>"), page.indexOf("</main>")), copyLines(block("support.md", "頁面")));
+  assert.ok(page.includes(countScript("/support")));
+  const faq = (await getPage(worker, "/faq")).page;
+  const fromFooter = `<a href="/support">${title}</a>`;
+  assert.ok(faq.slice(faq.indexOf("<footer")).includes(fromFooter));
+  assert.deepEqual(faqLinks(faqByQuestion("誰在做島民證明？").answer).filter(({ href }) => href === "/support"), [{ words: title, href: "/support" }]);
+});
+
 describe("the FAQ", () => {
   test("最多人問的 open at the top, then every question of faq.md under its category, in order, each folded with its id, its answer under it; the button after the last, then the foot", async () => {
     await pagesWorld(worker, "2026-11-18", []);
@@ -113,10 +126,11 @@ describe("the FAQ", () => {
     }
     // An answer answers the question: it sends no one to another page of the site or another question to read on (faq.md, at the top).
     // Its links go out of the site; a link to a feature of the site, the one other kind faq.md allows, would be named here.
-    // The one exception faq.md writes: 島民證明服務安全嗎？ ends with a link to /how (#713).
+    // The exceptions in faq.md link to the system overview and the support page.
     for (const q of questions) {
       for (const { words, href } of faqLinks(q.answer)) {
         if (q.id === "security" && href === "/how") assert.equal(words, "島民證明如何運作");
+        else if (q.id === "who" && href === "/support") assert.equal(words, block("support.md", "頁面")[0]);
         else assert.match(href, /^https:\/\/(?![^/]*iamreal\.tw)/, `${q.question}: ${words} goes to ${href}, not out of the site`);
       }
     }
@@ -530,7 +544,7 @@ describe("the script of the home page's deck of cards", () => {
     const { page } = await getPage(worker, "/");
     assert.deepEqual(page.match(/<script src="[^"]*"/g), ['<script src="/count.js"', '<script src="/deck.js"']);
     assert.ok(page.includes(DECK_SCRIPT) && page.indexOf(DECK_SCRIPT) < page.indexOf("</head>"), "in the head, deferred, holding nothing");
-    for (const path of [`/p/${CARD_A}`, "/threads/@alice", "/proof-log", "/faq", "/verify", "/check", "/prepare", "/privacy", "/developers", "/why", "/how", "/hang", `/hang/${CARD_A}`, "/feedback", "/nothing"]) {
+    for (const path of [`/p/${CARD_A}`, "/threads/@alice", "/proof-log", "/faq", "/verify", "/check", "/prepare", "/privacy", "/developers", "/why", "/how", "/hang", `/hang/${CARD_A}`, "/feedback", "/support", "/nothing"]) {
       assert.ok(!(await (await worker.fetch(path)).text()).includes("deck.js"), `${path} does not load /deck.js`);
     }
   });

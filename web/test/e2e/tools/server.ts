@@ -47,7 +47,7 @@ export const site = await startWorkerSite({ proofFiles: dist, issuers, own: serv
 export const { worker } = site;
 /**
  * The list of faces the screens of faces show (docs/api/card-proof.md,
- * faces): three categories, five faces, a row of four; no default face, so a
+ * faces): three maintainer categories, two paid faces, and no default face, so a
  * card that chose none is the one the Worker draws itself.
  */
 const FACES = [
@@ -56,13 +56,15 @@ const FACES = [
   { designer: "ds-7k2q9fm4", code: "glass-day", name: "海棠花玻璃・白日", credit: "測試設計師", creditUrl: "", ink: "dark", shade: false, categories: ["glass"], light: true },
   { designer: "official", code: "glass-red", name: "海棠花玻璃・紅", credit: "島民證明提供", creditUrl: "", ink: "dark", shade: false, categories: ["glass", "politics"], light: true },
   { designer: "official", code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditUrl: "https://example.com/bear", ink: "light", shade: true, categories: ["animals"], light: false },
+  { designer: "official", code: "supporter", name: "支持者卡面", credit: "島民證明提供", creditUrl: "", ink: "light", shade: true, categories: ["animals"], light: false, productId: "support.active", saleEndDate: "2049-12-31" },
+  { designer: "official", code: "support-old", name: "往年支持者卡面", credit: "島民證明提供", creditUrl: "", ink: "light", shade: true, categories: ["animals"], light: false, productId: "support.ended", saleEndDate: "2000-12-31" },
 ] as const;
 export const CATEGORIES = [
   ["glass", "海棠花玻璃"],
   ["animals", "台灣的動物"],
   ["politics", "政治"],
 ] as const;
-export const ROW = ["black-bear", "glass-white", "glass-day", "glass-red"];
+export const ROW = ["black-bear", "glass-white", "glass-day", "glass-red", "supporter"];
 {
   for (const [i, [code, name]] of CATEGORIES.entries()) if ((await worker.faces.setCategory(code, name, i + 1, [])) !== "done") throw new Error(`category ${code}`);
   const [dark, light] = [await darkPicture(), await lightPicture()];

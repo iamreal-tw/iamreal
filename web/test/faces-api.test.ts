@@ -3,6 +3,7 @@
 // and that the short ID is in a request's body, never in its address.
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { dayOf } from "iamreal-protocol/date.ts";
 import { type Fetch, ServerError, chooseFace, requestAccountDisplay, requestCardPage, requestFacePreview, requestFaces } from "../src/api.ts";
 
 const SHORT = "7K2Q9FM4XD";
@@ -23,6 +24,28 @@ const png = (): Response => new Response(new Uint8Array([0x89, 0x50, 0x4e, 0x47]
 const face = (code: string, o: Record<string, unknown> = {}) => ({ code, name: `n-${code}`, credit: "島民證明提供", credit_url: null, thumbnail: `/face-img/${"a".repeat(64)}.360.png`, ...o });
 
 describe("the list of faces (GET /api/v1/faces)", () => {
+  test("keeps paid faces in the catalogue and reads the inclusive sale date, including older responses", async () => {
+    const s = server(() => json(200, {
+      faces: [
+        face("paid", { product_id: "support.2027", sale_end_date: "2027-12-31" }),
+        face("free", { product_id: null, sale_end_date: null }),
+        face("legacy"),
+        face("paid-missing-date", { product_id: "support.2028" }),
+      ],
+      categories: [{ code: "support", name: "支持島民證明", faces: ["paid", "paid-missing-date"] }],
+      row: ["paid", "free"],
+    }));
+    const list = await requestFaces(s.fetch);
+    assert.deepEqual(list.faces.map((f) => [f.code, f.productId, f.saleEndDay]), [
+      ["paid", "support.2027", dayOf(2027, 12, 31)],
+      ["free", null, null],
+      ["legacy", null, null],
+      ["paid-missing-date", "support.2028", null],
+    ]);
+    assert.deepEqual(list.row, ["paid", "free"]);
+    assert.deepEqual(list.categories[0]?.faces, ["paid", "paid-missing-date"]);
+  });
+
   test("only the server's explicit flag calls for the designer notice", async () => {
     const s = server(() => json(200, {
       faces: [

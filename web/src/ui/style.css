@@ -1299,6 +1299,10 @@ time {
   border-color: var(--ink);
 }
 
+.face-thumb:disabled {
+  cursor: default;
+}
+
 .face-thumb:focus-visible,
 .face-tab:focus-visible {
   outline: var(--focus-ring) solid var(--ink);
@@ -1319,6 +1323,11 @@ time {
 
 .face-tag:empty {
   display: none;
+}
+
+.face-availability {
+  top: auto;
+  bottom: 6px;
 }
 
 /* The page of faces: the card stays at the top while the faces scroll under it. */

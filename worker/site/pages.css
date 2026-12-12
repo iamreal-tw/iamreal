@@ -2952,7 +2952,7 @@ body.hang .playing .steps li.now {
 body.prepare main,
 body.verify main,
 body.check main,
-body:is(.terms, .privacy) main,
+body:is(.terms, .privacy, .support) main,
 body.developers main,
 body.how main,
 body.feedback main,
@@ -3600,7 +3600,7 @@ body.how .record-items .blank.short {
 
 /* The width of what a card proof needs (body.prepare main) and its title; then the sections one under another, each
    heading over a line of ink as the FAQ's categories are, the text at the measure. */
-body:is(.terms, .privacy) .title {
+body:is(.terms, .privacy, .support) .title {
   font-size: var(--size-heading);
   line-height: 1.3;
   margin: 56px 0 8px;
@@ -3610,7 +3610,7 @@ body:is(.terms, .privacy) .intro .small {
   margin-bottom: 20px;
 }
 
-body:is(.terms, .privacy) .intro p,
+body:is(.terms, .privacy, .support) .intro p,
 body:is(.terms, .privacy) .part p,
 body:is(.terms, .privacy) .part ul.dots {
   max-width: var(--measure);
@@ -5251,7 +5251,7 @@ body.account-not-a-name .title {
   body.prepare main,
   body.verify main,
   body.check main,
-  body:is(.terms, .privacy) main,
+  body:is(.terms, .privacy, .support) main,
   body.developers main,
   body.how main,
   body.feedback main,
