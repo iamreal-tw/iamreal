@@ -70,7 +70,29 @@ gh workflow run upload-ios-test.yml --repo iamreal-tw/iamreal --ref main        
 
 - **第一次觸發之前**：在 environment `app-test` 加 variable `APPLE_TEAM_ID`（團隊代號，2026-11-27 加了），和上面「簽章用的 secret」那張表的 secret（測試 app 的描述檔要等它的 App ID 註冊，#485）。
 
-- **出口管制的加密問題：已經寫在 `Config/Info.plist`，不用每個 build 回答。** App Store Connect 問「App 會使用哪種加密演算法？」，維護者 2026-11-27 對 build 3 選「未使用上方提及的任一種演算法」：app 拿來保密的加密只有連伺服器的 HTTPS（`URLSession`）和卡片安全通道的 AES-128、AES-CMAC（`App/CardChannel.swift` 經由系統的 CommonCrypto），都是系統的加密；`device-core/` 執行的只有雜湊、驗簽章和零知識證明。連結進來的零知識證明程式庫裡有 AES 的實作（Noir 的求解器依賴的 `aes`、`cbc` 套件，Barretenberg 的 `AES128Constraint`），但我們的電路沒有用 AES，這段程式不會執行，也不拿來保護任何資料；維護者知道這一點，仍然選上面那個答案（2026-11-28）。所以 `ITSAppUsesNonExemptEncryption` 是 `NO`：Apple 寫 `NO` 表示 app「including any third-party libraries you link against—either uses no encryption, or only uses encryption that’s exempt from export compliance requirements」（[ITSAppUsesNonExemptEncryption](https://developer.apple.com/documentation/bundleresources/information-property-list/itsappusesnonexemptencryption)）。app 改用別的加密、或電路用到 AES 時，回頭重看這一項。
+- **出口管制的加密問題。** `Config/Info.plist` 的 `ITSAppUsesNonExemptEncryption` 為 `NO`，不用每個 build 回答。（[Apple 的申報欄位說明](https://developer.apple.com/documentation/bundleresources/information-property-list/itsappusesnonexemptencryption)）
+
+  app 用來保密的功能都由 iOS 提供。
+
+  - 卡片安全通道以 CommonCrypto 執行 AES-128。app 用同一個 AES 運算組成 AES-CMAC。（[CardChannel.swift](../App/CardChannel.swift)）
+  - 連伺服器用 `URLSession` 的 HTTPS。（[Backend.swift](../App/Backend.swift)）
+  - 保存島民證明和寫入中斷標記時，都指定 iOS 檔案保護類別 `.completeFileProtectionUntilFirstUserAuthentication`。（[KeptProof.swift](../App/KeptProof.swift)、[InterruptedProof.swift](../App/InterruptedProof.swift)）
+
+  circom 和 Spartan2 版的證明核心用 SHA-256、Poseidon 做雜湊，驗證 RSA 簽章，以及用亂數產生零知識證明。從程式庫根目錄執行下列指令，可重現 iPhone 版的 Rust 依賴樹。這份依賴樹和 `device-core/Cargo.lock` 都沒有 `aes`、`cbc`、`cipher`、`chacha20`、Noir 求解器或 Barretenberg。
+
+  ```sh
+  cargo +1.99.1 tree --locked --manifest-path device-core/Cargo.toml \
+    --target aarch64-apple-ios --package iamreal-device-core --edges normal
+  ```
+
+  核對的依據是 iPhone 版的建置與連結設定、依賴樹和鎖定檔。這次未比對實機版封存檔的連結結果。（[build-core.sh](../build-core.sh)、[Xcode 連結設定](../IamrealApp.xcodeproj/project.pbxproj)）
+
+  app 改用別的加密、或電路用到 AES 時，回頭重看這一項。
+
+- **歷史紀錄（2026-11-27，build 3）。**
+
+  > **出口管制的加密問題：已經寫在 `Config/Info.plist`，不用每個 build 回答。** App Store Connect 問「App 會使用哪種加密演算法？」，維護者 2026-11-27 對 build 3 選「未使用上方提及的任一種演算法」：app 拿來保密的加密只有連伺服器的 HTTPS（`URLSession`）和卡片安全通道的 AES-128、AES-CMAC（`App/CardChannel.swift` 經由系統的 CommonCrypto），都是系統的加密；`device-core/` 執行的只有雜湊、驗簽章和零知識證明。連結進來的零知識證明程式庫裡有 AES 的實作（Noir 的求解器依賴的 `aes`、`cbc` 套件，Barretenberg 的 `AES128Constraint`），但我們的電路沒有用 AES，這段程式不會執行，也不拿來保護任何資料；維護者知道這一點，仍然選上面那個答案（2026-11-28）。所以 `ITSAppUsesNonExemptEncryption` 是 `NO`：Apple 寫 `NO` 表示 app「including any third-party libraries you link against—either uses no encryption, or only uses encryption that’s exempt from export compliance requirements」（[ITSAppUsesNonExemptEncryption](https://developer.apple.com/documentation/bundleresources/information-property-list/itsappusesnonexemptencryption)）。app 改用別的加密、或電路用到 AES 時，回頭重看這一項。
+
 - **對外測試的群組**：第一個 build 上傳之後才能建，關掉截圖回饋（#161）。
 
 ### 比對從 App Store 裝的 app
