@@ -15,7 +15,7 @@ export interface Store {
   readonly limits: { perMinute: number; perDay: number };
   readonly retryKey?: () => Promise<CryptoKey>;
 
-  verify(credential: string, product: string): Promise<Verification>;
-  acknowledge?(credential: string, product: string): Promise<"ok" | "temporary" | "unavailable">;
+  verify(credential: string, product: string, deadline?: number): Promise<Verification>;
+  acknowledge?(credential: string, product: string, deadline: number): Promise<"ok" | "temporary" | "unavailable">;
   revocations(window: Window, cursor: string | null, knownKeys: () => Promise<string[]>): Promise<{ revoked: string[]; next: string | null }>;
 }

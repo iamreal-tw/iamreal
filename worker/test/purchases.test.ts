@@ -19,6 +19,8 @@ let root: string;
 let clock = START;
 const calls: string[] = [];
 const failGet = new Map<string, number>();
+let expireDuringRefresh = false;
+const expireOn401 = new Set<string>();
 const failAck = new Map<string, number>();
 const voided: string[] = [];
 let failPage = false;
@@ -63,6 +65,10 @@ const server = createServer(async (req, res) => {
     assert.equal(claims.scope, "https://www.googleapis.com/auth/androidpublisher");
     assert.ok(claims.exp > claims.iat && claims.exp <= claims.iat + 3600);
     assert.ok(verify("RSA-SHA256", Buffer.from(head + "." + payload), publicKey, Buffer.from(signature!, "base64url")));
+    if (expireDuringRefresh) {
+      expireDuringRefresh = false;
+      await advance(2);
+    }
     return json({ access_token: "test-access", expires_in: 3600, token_type: "Bearer" });
   }
   assert.equal(req.headers.authorization, "Bearer test-access");
@@ -82,6 +88,10 @@ const server = createServer(async (req, res) => {
   if (req.method === "POST") {
     assert.equal(path, "products/" + product + "/tokens/" + encodeURIComponent(key) + ":acknowledge");
     assert.deepEqual(JSON.parse(body), {});
+    if (expireOn401.delete(key)) {
+      expireDuringRefresh = true;
+      return json({}, 401);
+    }
     if (failAck.has(key)) return json({}, failAck.get(key));
     acknowledged.add(key);
     if (key === "lost") return json({}, 503);
@@ -537,3 +547,28 @@ test("the test clearing step cannot retire a production log", async () => {
   assert.deepEqual(await counts(), [1, 0, 0]);
   assert.deepEqual(await register("real-keep"), active);
 });
+
+for (const source of ["foreground", "scheduled"]) {
+  test(source + " acknowledgement never sends the token again when OAuth refresh crosses expiry", async () => {
+    await freshShop();
+    const key = "expiry-" + source;
+    completed.set(key, clock.toISOString());
+    if (source === "scheduled") {
+      failAck.set(key, 403);
+      assert.deepEqual(await register(key), error("busy", 503));
+      failAck.delete(key);
+    }
+    await advance(179);
+    const before = calls.length;
+    expireOn401.add(key);
+    const result = source === "scheduled" ? await worker.runSchedule() : await register(key);
+    const sent = calls.slice(before).filter(c => c.includes(key) || c === "POST /token");
+    assert.deepEqual(sent.map(c => c === "POST /token" ? "oauth" : c.split(" ")[0]).slice(-3), ["GET", "POST", "oauth"]);
+    assert.equal(sent.filter(c => c.includes(key)).length, 2);
+    assert.ok(!acknowledged.has(key));
+    if (source === "foreground") assert.deepEqual(result, error("purchase_invalid"));
+    await advance(3600);
+    await worker.runSchedule();
+    assert.ok(!acknowledged.has(key));
+  });
+}

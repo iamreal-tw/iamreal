@@ -37,7 +37,7 @@ async function checked(log: Ledger, verification: Verification, product: string,
 }
 
 async function confirm(log: Ledger, store: Store, credential: string, product: string, job?: Job): Promise<Result> {
-  const first = await checked(log, await store.verify(credential, product), product, job);
+  const first = await checked(log, await store.verify(credential, product, job?.deadline), product, job);
   if (typeof first === "string") return first;
   const p = first.purchase;
   if (first.state === "unacknowledged") {
@@ -57,9 +57,13 @@ async function confirm(log: Ledger, store: Store, credential: string, product: s
         await log.forgetJob(p);
         return "purchase_invalid";
       }
-      const outcome = await store.acknowledge(credential, product);
+      const outcome = await store.acknowledge(credential, product, deadline);
       if (outcome === "ok") break;
-      const again = await checked(log, await store.verify(credential, product), product, p);
+      if (deadline <= now().getTime()) {
+        await log.forgetJob(p);
+        return "purchase_invalid";
+      }
+      const again = await checked(log, await store.verify(credential, product, deadline), product, p);
       if (typeof again === "string") return again;
       if (again.state === "active") break;
       if (outcome === "unavailable" || job || attempt > 0) return "busy";
