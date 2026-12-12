@@ -51,7 +51,7 @@ import { type PauseReason, proofLogSettingsOf } from "./settings.ts";
 import { type SlotJson, slotToJson } from "./slot-json.ts";
 import { readSubmission } from "./submission.ts";
 import { elapsedMs, submitTimingEnabled, type VerificationTiming } from "./submit-timing.ts";
-import type { ProofVerifier } from "./verify.ts";
+import type { ContainerVerifier } from "./verify.ts";
 
 /** The default request body limit in bytes. A longer body is `malformed`. */
 export const MAX_BODY_BYTES = 64 * 1024;
@@ -82,6 +82,7 @@ interface Reply {
  * was one. Only those requests get an entry of the connection log.
  */
 interface Notes {
+  later(work: Promise<unknown>): void;
   counted?: CountedSubmission;
   timing?: {
     readonly started: number;
@@ -237,12 +238,22 @@ async function readBody(request: Request, most: number = MAX_BODY_BYTES): Promis
 }
 
 /** `POST /api/v1/challenges`: the proof log's object issues and stores it. The body is not read. */
-async function postChallenge(_request: Request, env: Env): Promise<Reply> {
+async function postChallenge(_request: Request, env: Env, parts: ApiParts, notes: Notes): Promise<Reply> {
   // The maintainer stopped taking card proofs: no challenge, and the object is not asked.
   const reason = await cardProofPauseReason(env, settings(env).cardProofsPauseReason);
   if (reason !== null) return refusePaused(reason);
   const issued = await askProofLog(() => proofLogOf(env).issueChallenge());
-  return issued.challenge === null ? refuse("paused") : ok({ challenge: issued.challenge });
+  if (issued.challenge === null) return refuse("paused");
+  notes.later(warmVerifiers(env, parts.verifier));
+  return ok({ challenge: issued.challenge });
+}
+
+async function warmVerifiers(env: Env, verifier: ContainerVerifier): Promise<void> {
+  try {
+    if (await env.STARTS.getByName("verifier-warmup").takeWarmup()) await verifier.warm();
+  } catch {
+    // If the limit is unavailable, skip warming. Verification can always start on demand.
+  }
 }
 
 /**
@@ -768,8 +779,8 @@ async function postCardImage(request: Request, env: Env): Promise<Reply> {
 
 /** What the API is given besides the environment: the pieces that are behind an interface, so that each can be replaced by itself. */
 export interface ApiParts {
-  /** Verifies the proof of a submitted record (verify.ts). */
-  readonly verifier: ProofVerifier;
+  /** Warms the verifier on a challenge and verifies each submitted proof (verify.ts). */
+  readonly verifier: ContainerVerifier;
 }
 
 interface Endpoint {
@@ -822,7 +833,7 @@ function requestId(): string {
 
 /**
  * Answers a request under /api/. `later` takes work the answer does not
- * wait for (the request's `waitUntil`): the entry of the connection log.
+ * wait for (the request's `waitUntil`): warming the verifiers or writing the connection log.
  */
 export async function api(request: Request, env: Env, parts: ApiParts, later: (work: Promise<unknown>) => void): Promise<Response> {
   const { pathname } = new URL(request.url);
@@ -834,6 +845,7 @@ export async function api(request: Request, env: Env, parts: ApiParts, later: (w
   // a request whose client left in between is still worked to its end, and its entry written.
   let written: () => void = () => {};
   const notes: Notes = {
+    later,
     timing,
     count(submission) {
       this.counted = submission;

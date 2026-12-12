@@ -40,6 +40,7 @@
 //   becomes of a full log file that could not be moved there.
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { byBytes, bytesOfHex } from "iamreal-protocol/bytes.ts";
+import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
 import { formatDay, parseDay } from "iamreal-protocol/date.ts";
 import { scopeOf } from "iamreal-protocol/scope.ts";
@@ -60,7 +61,7 @@ import { ProofLog as DeployedProofLog, SCHEMA_VERSION, type TimedWork, proofLogO
 import { slotOfJson } from "../src/slot-json.ts";
 import type { StudioWork } from "../src/studio-listing.ts";
 import { VIEW_TABLE_KEYS, clearViews, viewOf, writeView } from "../src/views.ts";
-import type { BucketFault, CardToWrite, KeptRecords, PagePlan, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestSettings } from "./card-door.ts";
+import type { BucketFault, CardToWrite, KeptRecords, PagePlan, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestContainerUrl, TestSettings } from "./card-door.ts";
 import { now, setTestAccessCerts, setTestClock, takeAccessCertsAsked } from "./target.ts";
 
 let testSettings: TestSettings = {};
@@ -133,7 +134,7 @@ const feedbackMail = {
   },
 } as unknown as Env["FEEDBACK_MAIL"];
 
-declare const __IAMREAL_TEST_PROOF_CONTAINER__: string;
+declare const __IAMREAL_TEST_PROOF_CONTAINER__: TestContainerUrl;
 
 declare const __IAMREAL_TEST_MOICA__: string;
 declare const __IAMREAL_TEST_REQUEST_TIMING__: boolean;
@@ -150,8 +151,14 @@ const testProofContainer = (binding: Env["PROOF_CONTAINER"]) => ({
       async fetch(request: Request): Promise<Response> {
         const path = new URL(request.url).pathname;
         const tree = path === "/crl-tree";
-        if (name !== (tree ? "crl-tree" : "proof")) throw new Error(`Unexpected Container ${name} for ${path}`);
-        const origin = __IAMREAL_TEST_PROOF_CONTAINER__ || (tree ? __IAMREAL_TEST_MOICA__ : "");
+        const row = Object.values(CIRCUITS).find((c) => path === `/verify/${c.verificationKeySha256}` || path === `/warm/${c.verificationKeySha256}`);
+        const expected = tree ? "crl-tree" : row && `proof-${row.issuer.toLowerCase()}`;
+        if (name !== expected) throw new Error(`Unexpected Container ${name} for ${path}`);
+        const local = __IAMREAL_TEST_PROOF_CONTAINER__;
+        // A single local process can hold only one key. Warming both would evict it.
+        if (typeof local === "string" && path.startsWith("/warm/")) return new Response(null, { status: 204 });
+        const origin = typeof local === "string" ? local || (tree ? __IAMREAL_TEST_MOICA__ : "")
+          : name === "proof-g2" || name === "proof-g3" ? local[name] : __IAMREAL_TEST_MOICA__;
         if (!origin) return binding.getByName(name).fetch(request);
         const body = await request.arrayBuffer();
         let headers = request.headers;
@@ -225,6 +232,7 @@ const testEnv = (env: Env): Env => ({
  */
 const STAND_IN: ApiParts = {
   verifier: {
+    async warm() {},
     async verify(_circuit, proof) {
       if (proof[0] === 2) throw new Error("the stand-in verifier does not start on this proof");
       if (proof[0] === 3) setTestClock(now().getTime() + 1);

@@ -126,6 +126,57 @@ describe("every answer under /api/", () => {
 const NEVER_USED = { current: null, last_declared: null, switch_count: 0 };
 const PRODUCTION_SCOPE = "iamreal:public:0_______________";
 
+test("successful challenges warm both verifiers in parallel at most once per UTC minute", { timeout: 30_000 }, async (t) => {
+  const calls: string[] = [];
+  const replies: (() => void)[] = [];
+  const container = createServer(async (request, response) => {
+    const body = [];
+    for await (const chunk of request) body.push(chunk);
+    calls.push(`${request.method} ${request.url} ${Buffer.concat(body).length}`);
+    assert.equal(request.headers["x-iamreal-submit-timing"], undefined);
+    assert.equal(request.headers["x-card"], undefined);
+    // Neither verifier answers until the challenges and both warm requests have arrived.
+    replies.push(() => response.writeHead(503).end());
+  });
+  await new Promise<void>((resolve) => container.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    container.closeAllConnections();
+    return new Promise<void>((resolve) => container.close(() => resolve()));
+  });
+  const address = container.address();
+  assert.ok(address && typeof address !== "string" && address.port !== 61161);
+  const origin = `http://127.0.0.1:${address.port}`;
+  const worker = await startWorker({
+    proofContainerUrl: { "proof-g2": origin, "proof-g3": origin },
+    settings: { CARD_PROOFS_PAUSED: "true" },
+  });
+  t.after(() => worker.close());
+  await worker.setClock(NOON);
+  const ask = (ip: string) => worker.fetch("/api/v1/challenges", {
+    method: "POST", headers: { "CF-Connecting-IP": ip, "X-Card": "unexpected" }, body: "ignored",
+  });
+  assert.equal((await ask("203.0.113.1")).status, 503);
+  await worker.setSettings({ CARD_PROOF_STARTS_PER_MINUTE: "1" });
+  for (let minute = 1; minute <= 2; minute++) {
+    const time = new Date(NOON.getTime() + minute * 60_000);
+    await worker.setClock(time);
+    assert.equal((await worker.fetch("/api/v1/config?start")).status, 200);
+    const answers = await Promise.all([ask("203.0.113.2"), ask("203.0.113.3")]);
+    for (const answer of answers) assert.equal(answer.status, 200);
+    await t.waitFor(() => assert.equal(replies.length, 2), { timeout: 3000 });
+    for (const reply of replies.splice(0)) reply();
+    if (minute === 1) {
+      await worker.restart();
+      await worker.setClock(time);
+      await worker.issueChallenge();
+      await worker.setSettings({ CARD_PROOF_STARTS_PER_MINUTE: "1" });
+    }
+  }
+  const pair = [`POST /warm/${circuitOf("G2")} 0`, `POST /warm/${circuitOf("G3")} 0`];
+  assert.deepEqual(calls.sort(), [...pair, ...pair].sort());
+  assert.deepEqual(await worker.connectionLog(), []);
+});
+
 test("submit timing is live only for counted test-site submissions with the switch on", async (t) => {
   let optedIn: string | undefined;
   let failure: "unavailable" | "disconnected" | undefined;

@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import type { VerificationTiming } from "../src/submit-timing.ts";
 import { containerVerifier } from "../src/verify.ts";
 
@@ -23,6 +24,30 @@ test("the verifier sends the circuit digest, proof and big-endian public inputs 
     return new Response("valid\n");
   });
   assert.equal(await verifier.verify(circuit, proof("valid.proof"), inputs("public-inputs.bin")), true);
+});
+
+test("both warm requests and alternating verifications use the instance of their issuer", async () => {
+  const calls: string[] = [];
+  const verifier = containerVerifier(async (request, name) => {
+    calls.push(`${name} ${request.method} ${new URL(request.url).pathname}`);
+    if (new URL(request.url).pathname.startsWith("/warm/")) {
+      if (name === "proof-g2") throw new Error("G2 unavailable");
+      return new Response(null, { status: 204 });
+    }
+    return new Response("valid\n");
+  });
+  await verifier.warm();
+  const g3 = CIRCUITS.card_proof_rs4096;
+  const g3Fields = Array.from({ length: g3.publicInputCount }, () => new Uint8Array(32));
+  for (let i = 0; i < 2; i++) {
+    await verifier.verify(circuit, proof("valid.proof"), inputs("public-inputs.bin"));
+    await verifier.verify("card_proof_rs4096", new Uint8Array(g3.proofLength), g3Fields);
+  }
+  const pair = [`proof-g2 POST /verify/${record.circuit}`, `proof-g3 POST /verify/${g3.verificationKeySha256}`];
+  assert.deepEqual(calls, [
+    `proof-g2 POST /warm/${record.circuit}`, `proof-g3 POST /warm/${g3.verificationKeySha256}`,
+    ...pair, ...pair,
+  ]);
 });
 
 test("malformed proofs and noncanonical Tom-256 inputs never reach the Container", async () => {
@@ -125,7 +150,7 @@ function endpoint(url: string): URL {
   return result;
 }
 
-test("the Python verifier reports the key load after a failed or timed-out verdict", async (t) => {
+test("the Python verifier reuses a warmed key and reloads after a failed verdict", async (t) => {
   const { startNativeContainer } = await import("./native-container.ts");
   const dir = mkdtempSync(join(tmpdir(), "iamreal-verifier-failure-"));
   let server: Awaited<ReturnType<typeof startNativeContainer>> | undefined;
@@ -134,6 +159,11 @@ test("the Python verifier reports the key load after a failed or timed-out verdi
     rmSync(dir, { recursive: true, force: true });
   });
   const verifier = join(dir, "fake-verifier");
+  server = await startNativeContainer(dir, { artifacts: dir, verifier, verdictTimeoutSeconds: 1 });
+  const target = new URL(`/verify/${record.circuit}`, endpoint(server.origin));
+  const warm = new URL(`/warm/${record.circuit}`, target);
+  // The command is missing on the first attempt. A later attempt can load it.
+  assert.equal((await fetch(warm, { method: "POST" })).status, 503);
   writeFileSync(verifier, `#!/usr/bin/env python3
 import sys
 import time
@@ -146,8 +176,13 @@ if frame[8] == 0:
     sys.exit(1)
 time.sleep(5)
 `, { mode: 0o700 });
-  server = await startNativeContainer(dir, { artifacts: dir, verifier, verdictTimeoutSeconds: 1 });
-  const target = new URL(`/verify/${record.circuit}`, endpoint(server.origin));
+  assert.equal((await fetch(new URL("/warm/unknown", target), { method: "POST" })).status, 404);
+  assert.equal((await fetch(warm, { method: "POST", body: "unexpected" })).status, 400);
+  for (let i = 0; i < 2; i++) {
+    const response = await fetch(warm, { method: "POST" });
+    assert.equal(response.status, 204);
+    assert.equal(response.headers.has("X-Iamreal-Verifier-Timing"), false);
+  }
   for (const [scenario, firstByte] of [["process exits", 0], ["verdict times out", 1]] as const) {
     await t.test(scenario, async () => {
       const bytes = proof("valid.proof");
@@ -159,7 +194,8 @@ time.sleep(5)
       });
       assert.equal(response.status, 503);
       assert.equal(await response.text(), "");
-      assert.match(response.headers.get("X-Iamreal-Verifier-Timing") ?? "", /^1,[0-9]{1,6}$/);
+      // The first verification reuses the warmed key. After the child exits the next loads on demand.
+      assert.match(response.headers.get("X-Iamreal-Verifier-Timing") ?? "", firstByte === 0 ? /^0,0$/ : /^1,[0-9]{1,6}$/);
     });
   }
 });
@@ -200,7 +236,9 @@ test("the HTTP verifier agrees with the shared Spartan2 vectors", { skip: !origi
   if (g3 !== undefined) {
     const g3Proof = new Uint8Array(readFileSync(join(g3, "card.proof")));
     const g3Fields = fieldsOf(new Uint8Array(readFileSync(join(g3, "expected.bin"))));
-    await checkTimed("card_proof_rs4096", g3Proof, g3Fields, true, true);
+    const warm = new URL(`/warm/${CIRCUITS.card_proof_rs4096.verificationKeySha256}`, base);
+    assert.equal((await fetch(warm, { method: "POST" })).status, 204);
+    await checkTimed("card_proof_rs4096", g3Proof, g3Fields, true, false);
     await checkTimed(circuit, valid, fields, true, true);
   }
   assert.equal(await verifier.verify(circuit, valid, fields), true);
