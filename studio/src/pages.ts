@@ -23,6 +23,8 @@ export const PROBLEMS = {
 export type Problem = keyof typeof PROBLEMS;
 
 const NOTHING = new Html("");
+const CONTACT_NOTICE = html`<p id="contact-notice">島民證明可能透過你的 Threads 帳號，與你聯繫作品相關事宜，包括作品管理、創作邀請及授權合作。任何超出原授權範圍的商業利用，皆須另行取得你的同意。</p>`;
+const CONTACT_NOTICE_FIELD = html`<input type="hidden" name="contact_notice" value="shown">`;
 
 type TrialOrigin = "login" | "signup" | "waiting" | "guidelines";
 
@@ -96,15 +98,25 @@ export function signupPage(setting: StudioSetting, fields: SignupFields = { emai
 </ol>`,
     html`${problemOf(problem, true)}
 <form method="post" action="/signup">
+${CONTACT_NOTICE_FIELD}
 ${emailField(fields.email, problem === "email", "email-note")}
 <p class="note" id="email-note">驗證碼會寄到這個信箱。</p>
 ${threadsField(fields.threads, problem)}
+${CONTACT_NOTICE}
 <button type="submit">寄送驗證碼</button>
 </form>
 <p>已經有帳號？<a href="/login">登入</a></p>
 <p class="note">這些資料如何保存、誰看得到，請見<a href="https://${setting.site}/privacy#designers">隱私權說明</a>。</p>`,
     "signup",
   );
+}
+
+/** Once after login for an account retained on the test site. */
+export function contactNoticePage(setting: StudioSetting): string {
+  return page(setting, "設計師後台", html`<div class="account-flow">
+${CONTACT_NOTICE}
+<p><a href="/">返回後台</a></p>
+</div>`);
 }
 
 /** The login form (`/login`). */
@@ -129,8 +141,8 @@ ${emailField(email, problem === "email")}
  * again, the sign-up form's two fields (`signup`) or the login form's
  * email, so nothing is typed twice and nothing of a sign-up is kept for it.
  */
-export function codePage(setting: StudioSetting, email: string, signup: Signup | null = null, problem: Problem | null = null): string {
-  const carried = signup === null ? NOTHING : html`<input type="hidden" name="threads" value="${signup.threads}">`;
+export function codePage(setting: StudioSetting, email: string, signup: Signup | null = null, problem: Problem | null = null, showContactNotice = false): string {
+  const carried = signup === null ? NOTHING : html`<input type="hidden" name="threads" value="${signup.threads}">${CONTACT_NOTICE_FIELD}`;
   return entryPage(
     setting,
     "輸入驗證碼",
@@ -141,6 +153,7 @@ export function codePage(setting: StudioSetting, email: string, signup: Signup |
 ${carried}
 <label for="code">驗證碼</label>
 <input id="code" name="code" type="text" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"${entryFieldState(problem === "code")}>
+${showContactNotice ? CONTACT_NOTICE : NOTHING}
 <button type="submit">登入</button>
 </form>
 <form method="post" action="${signup === null ? "/login" : "/signup"}" class="again">

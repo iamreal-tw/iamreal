@@ -50,7 +50,7 @@ describe("the studio's paths", () => {
   test("are the account, sign-up, Threads, login, work and public guideline paths, and the studio assets", () => {
     const work = `/works/${"0".repeat(32)}`;
     assert.deepEqual(PATHS, [
-      "/account", "/account/collaboration", "/account/email", "/account/email/code", "/account/delete",
+      "/account", "/account/email", "/account/email/code", "/account/delete",
       "/signup", "/threads", "/threads/code", "/copy-registration.js", "/threads/change", "/login", "/login/code", "/logout",
       "/works", work, `${work}/picture`, `${work}/delete`, `${work}/submit`, `${work}/takedown`, `${work}/withdraw`,
       `${work}/short.png`, `${work}/long.png`, `${work}/copy.png`, `${work}/original.png`, `${work}/thumbnail.png`,
@@ -161,7 +161,7 @@ describe("while a designer signs up, logs in and submits a work", () => {
     assert.equal((await post("/signup", { email: "alice@example.com", threads: "alice" })).status, 200);
     const code = await mailedCode(studio, "alice@example.com");
     assert.equal((await post("/login/code", { email: "alice@example.com", code: code === "000000" ? "000001" : "000000" })).status, 400);
-    const login = await post("/login/code", { email: "alice@example.com", threads: "alice", code });
+    const login = await post("/login/code", { contact_notice: "shown", email: "alice@example.com", threads: "alice", code });
     assert.equal(login.status, 303);
     const cookie = login.headers.get("Set-Cookie")!.split(";")[0]!;
     assert.equal((await studio.fetch("/", { headers: { Cookie: cookie } })).status, 200);

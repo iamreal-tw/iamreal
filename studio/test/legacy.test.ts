@@ -53,7 +53,7 @@ async function retained(t: TestContext) {
     studio.fetch(path, { method: "POST", headers: { ...SAME, ...headers, "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString() });
   const who = { email: "alice@example.com", threads: "alice" };
   assert.equal((await post("/signup", who)).status, 200);
-  const login = await post("/login/code", { ...who, code: await mailedCode(studio, who.email) });
+  const login = await post("/login/code", { contact_notice: "shown", ...who, code: await mailedCode(studio, who.email) });
   const alice = { Cookie: login.headers.get("Set-Cookie")!.split(";")[0]! };
   await confirmRegistration(studio, alice.Cookie, reviewer);
   await studio.mails();
