@@ -9,7 +9,7 @@ new app.
 - Response `200`:
 
   ```json
-  {"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null,"thumbnail":"/face-img/<SHA-256>.360.png","designer":"official","series":"s-x3p8d0qa","designer_sees_use":false}],
+  {"faces":[{"code":"black-bear","name":"台灣黑熊","credit":"以 AI 繪製","credit_url":null,"thumbnail":"/face-img/<SHA-256>.360.png","designer":"official","series":"s-x3p8d0qa","designer_sees_use":false,"product_id":null,"sale_end_date":null}],
    "series":[{"code":"s-x3p8d0qa","name":"海棠花玻璃","designer":"official"}],
    "categories":[{"code":"popular","name":"熱門","faces":["black-bear"]},
                  {"code":"new-listings","name":"新上架","faces":["black-bear"]},
@@ -41,6 +41,11 @@ new app.
     cardholder applies the face. The designer can see the account names
     and proof links for proofs whose cardholders chose the face and still
     display it. Clients treat an absent field as false.
+    `product_id` is the store item that unlocks this face. `sale_end_date`
+    is its last day on sale in Taiwan, inclusive, as `YYYY-MM-DD`.
+    Both are null for a free face. Treat missing fields as null. A purchase
+    remains usable after the sale ends. Older clients may ignore the fields
+    but cannot apply a paid face without the purchase credential.
   - `series`: the series that have a face listed now, in ascending order
     of `code`, each with its `code`, its `name` as it is now and its
     `designer`. The faces of a series are those of `faces` with its code in
@@ -68,7 +73,9 @@ new app.
     other category. Its fixed code is `politics`, and its name is set by
     the maintainer. Its faces can still appear in other maintainer categories
     and in the row. Removing a face from `politics` makes it eligible for
-    both server categories again.
+    both of those categories again. The reserved category `support`
+    ("支持島民證明") follows them and lists paid faces by code, including
+    those no longer on sale.
   - `row`: the codes of the faces of the row under "你的島民證明", in order.
   - A face that was unlisted is in none of them; the cards that chose it
     are drawn with the default face.

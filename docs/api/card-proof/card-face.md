@@ -17,7 +17,15 @@ holds a permit chooses with it: a device keeps it to itself.
   `{"face_permit":"…","face":"black-bear"}`, these two keys alone: the card
   is the one of the record the permit names. A request that names another
   card than that one is refused as `permit_unknown`.
-- A permit within its lifetime can choose any currently listed face.
+- For a paid face add `"store":"google"` and `"credential":"<purchase token>"`
+  to either form. Omit both for a free face. Never send `device_id`.
+  The server takes the product from the listed face and verifies the
+  purchase again. A restored purchase can be registered at this step.
+  Whoever holds the valid purchase credential and the destination card's
+  valid permit can move the face. The previous card returns to the default.
+  Switching away releases the purchase. Unlisting retains the choice and
+  assignment for relisting. Revocation clears only its current assignment
+  and returns that card to the default. Expiry of the sale does not affect use.
 - A choice counts toward no limit of a day (`daily_limit` is of records):
   the limit of this endpoint is the one by IP address ("Rules for every
   endpoint").
@@ -32,7 +40,7 @@ holds a permit chooses with it: a device keeps it to itself.
   the default face on the cards that chose it, until it is back. Of a
   signed permit it keeps nothing; of an unsigned one the SHA-256, the card
   and when it expires, until it expires.
-- The server writes nothing else for this request: it has no entry in the
+- The server keeps purchase data as in [registration](purchases.md) and the assignment while selected. This request has no entry in the
   connection log ("Rules for every endpoint").
 - Errors:
 
@@ -43,6 +51,9 @@ holds a permit chooses with it: a device keeps it to itself.
   | `400` | `permit_expired` | The permit's moment has come |
   | `400` | `permit_card` | An unsigned permit of another card |
   | `400` | `face_unknown` | No face of the list has this code, or it was taken off the list |
+  | `400` | `purchase_required` | A paid face requires a purchase, including on older clients |
+  | `400` | `purchase_invalid`, `product_mismatch`, `purchase_revoked` | As for [registration](purchases.md) |
+  | `409` | `purchase_pending` | Payment is pending |
   | `429` | `rate_limited` | ("Rules for every endpoint") |
   | `503` | `busy` | ("Rules for every endpoint") |
 
