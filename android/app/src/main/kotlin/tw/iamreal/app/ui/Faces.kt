@@ -1,6 +1,7 @@
 package tw.iamreal.app.ui
 
 import android.graphics.BitmapFactory
+import android.os.SystemClock
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -37,8 +38,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -66,8 +69,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import tw.iamreal.app.faces.Face
 import tw.iamreal.app.faces.FacesState
+import tw.iamreal.app.faces.Failed
 import tw.iamreal.app.flow.Platforms
 
 
@@ -130,9 +135,22 @@ private fun InterimCard(thumbnail: ImageBitmap, modifier: Modifier) =
  */
 @Composable
 internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit = {}) {
+    LaunchedEffect(Unit) { if (!m.facesBusy) m.refreshPurchases() }
     val s = shown(m, m.faces ?: return)
     val first = m.step == Step.FACES
-    val v = if (first) firstFaceView(m.copy, s) else facesPageView(m.copy, s, System.currentTimeMillis(), m.pauseReason)
+    val purchases by m.purchases.state.collectAsState()
+    val today = taiwanToday()
+    val retryAt = (s.failed as? Failed.RetryAfter)?.until
+    var retryClock by remember(retryAt) { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(retryAt) {
+        if (retryAt != null) {
+            delay((retryAt - SystemClock.elapsedRealtime()).coerceAtLeast(0L))
+            retryClock = SystemClock.elapsedRealtime()
+        }
+    }
+    val now = System.currentTimeMillis()
+    val retryNow = maxOf(retryClock, SystemClock.elapsedRealtime())
+    val v = if (first) firstFaceView(m.copy, s, purchases, now, m.pauseReason, retryNow) else facesPageView(m.copy, s, now, m.pauseReason, purchases, retryNow)
     val across = rememberCoroutineScope()
     // What the card and the list have together, whatever each has of it.
     var page by remember { mutableIntStateOf(0) }
@@ -215,7 +233,9 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    items(categories[page].faces, key = { it.code }) { f -> Tile(m, f, f.code == v.marked, v.inUseLabel.takeIf { f.code == v.inUse }) }
+                    items(categories[page].faces, key = { it.code }) { f ->
+                        FaceTile(m, f, f.code == v.marked, v.inUseLabel.takeIf { f.code == v.inUse }, purchaseLabel(m.copy, f, purchases, today))
+                    }
                 }
             }
         } else {
@@ -231,7 +251,7 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 v.back?.let { Button(it, Modifier.testTag("faces-back"), enabled = !m.facesBusy && !m.starting) { m.closeFaces() } }
                 Button(if (m.facesGoingOn) m.copy.say("common.working") else v.button, Modifier.weight(1f).testTag("faces-use"), primary = true, enabled = v.enabled && !m.facesBusy && !m.starting) {
-                    if (first) m.useFirstFace() else m.useFace(v.chooses)
+                    if (first) m.useFirstFace() else m.useFace()
                 }
             }
         }
@@ -277,13 +297,21 @@ private fun Credit(text: String?, linked: String?, url: String?, open: (String) 
  * name under it; the one shown on the card is framed. Pressed: Model.pickFace.
  */
 @Composable
-private fun Tile(m: Model, f: Face, marked: Boolean, label: String? = null, modifier: Modifier = Modifier) {
+internal fun FaceTile(
+    m: Model,
+    f: Face,
+    marked: Boolean,
+    label: String? = null,
+    purchase: String? = null,
+    modifier: Modifier = Modifier,
+    pick: () -> Unit = { m.pickFace(f.code) },
+) {
     LaunchedEffect(f.thumbnail) { m.thumbnail(f.thumbnail) }
     val png = m.thumbnails[f.thumbnail]
     val bitmap = remember(png) { png?.let { BitmapFactory.decodeByteArray(it, 0, it.size)?.asImageBitmap() } }
     Column(
-        modifier.clickable(role = Role.Button) { m.pickFace(f.code) }.clearAndSetSemantics {
-            contentDescription = listOfNotNull(f.name, label).joinToString(", ")
+        modifier.clickable(role = Role.Button, onClick = pick).clearAndSetSemantics {
+            contentDescription = listOfNotNull(f.name, label, purchase).joinToString(", ")
             role = Role.Button
             selected = marked
             testTag = "face-${f.code}"
@@ -301,6 +329,13 @@ private fun Tile(m: Model, f: Face, marked: Boolean, label: String? = null, modi
                 BasicText(
                     it,
                     Modifier.padding(6.dp).background(Colours.ink, RoundedCornerShape(50)).padding(horizontal = 8.dp, vertical = 2.dp),
+                    style = TextStyle(color = Colours.bg, fontSize = Type.sizeSmall),
+                )
+            }
+            purchase?.let {
+                BasicText(
+                    it,
+                    Modifier.align(Alignment.BottomEnd).padding(6.dp).background(Colours.ink, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 2.dp),
                     style = TextStyle(color = Colours.bg, fontSize = Type.sizeSmall),
                 )
             }

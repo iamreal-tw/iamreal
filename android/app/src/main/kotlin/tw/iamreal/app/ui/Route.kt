@@ -65,7 +65,7 @@ internal sealed interface Purpose {
      * 更新島民證明後換上 of the page of faces: an update, the face [code] chosen right after it, with its permit. [name] and
      * [thumbnail] as the list has them, for what its steps say above themselves ([underWay]).
      */
-    data class Face(val code: String, val name: String = "", val thumbnail: String? = null) : Purpose
+    data class Face(val code: String, val name: String = "", val thumbnail: String? = null, val productId: String? = null) : Purpose
 }
 
 /** A first island proof of the card: its card is read before anything is typed. */

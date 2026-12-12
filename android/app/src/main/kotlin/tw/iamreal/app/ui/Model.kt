@@ -17,6 +17,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.TextRange
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.security.SecureRandom
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executor
@@ -32,13 +38,17 @@ import tw.iamreal.app.backend.ServerException
 import tw.iamreal.app.card.CardException
 import tw.iamreal.app.card.SecureChannel
 import tw.iamreal.app.faces.CardNow
+import tw.iamreal.app.faces.Face
 import tw.iamreal.app.faces.FaceChoice
 import tw.iamreal.app.faces.FaceLink
 import tw.iamreal.app.faces.FaceList
 import tw.iamreal.app.faces.FaceLists
+import tw.iamreal.app.faces.FacePurchases
 import tw.iamreal.app.faces.FacesState
 import tw.iamreal.app.faces.Failed
+import tw.iamreal.app.faces.PaidFaceCooldown
 import tw.iamreal.app.faces.Permit
+import tw.iamreal.app.faces.PlayReceipt
 import tw.iamreal.app.flow.Blocked
 import tw.iamreal.app.flow.CardProof
 import tw.iamreal.app.flow.Counts
@@ -1901,6 +1911,80 @@ internal class Model(
     private val thumbnailWorker = Executors.newFixedThreadPool(4) { Thread(it, "thumbnails") }
 
     private val faceLists = FaceLists(backend, System::currentTimeMillis)
+    private val paidCooldown = PaidFaceCooldown(SystemClock::elapsedRealtime)
+
+    private val purchaseScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    val purchases = FacePurchases(wiring.faceStore, purchaseScope) { receipt ->
+        withContext(Dispatchers.IO) { backend.registerPurchase(receipt) }
+    }.also { purchaseScope.launch { it.observe() } }
+
+    private fun purchaseRefused(receipt: PlayReceipt, code: String) {
+        purchaseScope.launch { purchases.refused(receipt, code) }
+    }
+
+    var faceCatalog by mutableStateOf<FaceList?>(null)
+        private set
+    var catalogChecked by mutableStateOf(false)
+        private set
+    private var catalogJob: Job? = null
+    private var ownershipJob: Job? = null
+
+    var supportOpen by mutableStateOf(false)
+        private set
+    var supportFaceCode by mutableStateOf<String?>(null)
+        private set
+
+    /** The catalog is public. Ownership is queried independently of any proof or permit. */
+    fun refreshPurchases() {
+        if (ownershipJob?.isActive != true) ownershipJob = purchaseScope.launch { purchases.refreshOwnership() }
+        if (catalogJob?.isActive == true) return
+        catalogJob = purchaseScope.launch {
+            val list = withContext(Dispatchers.IO) { faceLists.get() }
+            faceCatalog = list
+            catalogChecked = true
+            purchases.refreshPrices(list?.faces.orEmpty().mapNotNull { it.productId }.toSet())
+        }
+    }
+
+    fun openSupport(faceCode: String? = null) {
+        if (starting || facesBusy) return
+        supportFaceCode = faceCode
+        supportOpen = true
+    }
+
+    fun closeSupport() {
+        supportOpen = false
+        supportFaceCode = null
+    }
+
+    fun buyFace(face: Face) {
+        val product = face.productId ?: return
+        if (face.saleEndDate?.let { !taiwanToday().isAfter(it) } != true || !supportOpen) return
+        purchaseScope.launch { purchases.buy(product) }
+    }
+
+    fun openHomeRowFace(face: Face) {
+        if (starting || kept == null) return
+        openFacesFromHome(faceCatalog)
+        pickFace(face.code)
+    }
+
+    /** The support screen hands off to the same chooser and permit flow as the picker. */
+    fun useSupportFace(face: Face) {
+        val product = face.productId ?: return
+        if (!supportOpen || facesBusy || purchases.receipt(product) == null) return
+        if (step == Step.HOME && !facesPage) {
+            if (kept == null) return
+            openFacesFromHome(faceCatalog)
+        }
+        val choice = faceChoice ?: return
+        if (choice.state.list?.face(face.code) == null) choice.list(faceCatalog)
+        closeSupport()
+        pickFace(face.code)
+        if (step == Step.FACES) useFirstFace() else useFace()
+    }
+
+    fun supportPermit(now: Long): Boolean = faces?.permitted(now) ?: keptProofs.hasPermit(now)
 
     /** Set on the main thread; whether one is still the one on the screen is looked at on others. */
     @Volatile
@@ -1983,11 +2067,11 @@ internal class Model(
         val card = d.card
         val keptPermit = keptPermitOf(d)
         val permit = d.answer.facePermit?.let { if (card == null) null else Permit(it, card, keptPermit?.let { k -> k.expires * 1000 } ?: (System.currentTimeMillis() + PERMIT_MS), keptPermit) }
-        val c = FaceChoice(backend, System::currentTimeMillis, d.shortId, d.answer.ordinal, same?.face, null, permit, faceLists) { facePage(d.shortId, d.answer.ordinal) }
+        val c = FaceChoice(backend, System::currentTimeMillis, d.shortId, d.answer.ordinal, same?.face, null, permit, faceLists, purchases::receipt, ::purchaseRefused, paidCooldown) { facePage(d.shortId, d.answer.ordinal) }
         show(c)
         facesPage = false
-        val want = (purpose as? Purpose.Face)?.code
-        if (want != null) return withFaces(c, busy = true, on = choosingWorker, run = { c.chooseNow(want).card?.let { told(c, it) } }, then = then)
+        val want = purpose as? Purpose.Face
+        if (want != null) return withFaces(c, busy = true, on = choosingWorker, run = { c.chooseNow(want.code, want.productId).card?.let { told(c, it) } }, then = then)
         withFaces(c, run = { c.list() }) {
             // A link lookup waiting on the same worker can have finished while the proof was being recorded.
             val link = firstFaceLink.takeUnless { messages.hadAccount(d) }
@@ -2006,6 +2090,8 @@ internal class Model(
         faces = c?.state
         facesLink = null
         limitAsked = false
+        limitAnswered = false
+        afterLimit = null
         facesBusy = false
         facesGoingOn = false
     }
@@ -2037,7 +2123,7 @@ internal class Model(
     fun pickFace(code: String) {
         val c = faceChoice ?: return
         if (facesBusy) return
-        c.pick(code, keeps = facesPage)
+        c.pick(code, keeps = facesPage || c.state.list?.face(code)?.productId != null)
         faces = c.state
         askLimitOnce(c)
         // Of the face chosen already too, when its preview did not come.
@@ -2055,6 +2141,9 @@ internal class Model(
             step = Step.HANG
             return
         }
+        if (openSupportForUnowned(c.state)) return
+        val picked = c.state.picked ?: return
+        if (c.state.pickedProduct != null && !c.state.permitted(System.currentTimeMillis())) return renewFace(c, picked)
         c.use()
         settleFace(c) { step = Step.HANG }
     }
@@ -2064,12 +2153,32 @@ internal class Model(
      * opens, or when the permit turns out not to be good (#736, 定了的, 23; #902).
      */
     private fun askLimitOnce(c: FaceChoice, then: (() -> Unit)? = null) {
-        if (!facesPage || limitAsked || c.state.permitted(System.currentTimeMillis())) return
+        if (c.state.permitted(System.currentTimeMillis())) return
+        val paidFirstFace = step == Step.FACES && c.state.pickedProduct != null
+        if (!facesPage && !paidFirstFace) return
+        if (limitAnswered) {
+            then?.invoke()
+            return
+        }
+        if (then != null) {
+            facesBusy = true
+            afterLimit = then
+        }
+        if (limitAsked) return
         limitAsked = true
-        withFaces(c, busy = then != null, run = { c.askLimit() }, then = then ?: {})
+        withFaces(c, run = { c.askLimit() }) {
+            limitAnswered = true
+            afterLimit?.let { resume ->
+                afterLimit = null
+                facesBusy = false
+                resume()
+            }
+        }
     }
 
     private var limitAsked = false
+    private var limitAnswered = false
+    private var afterLimit: (() -> Unit)? = null
 
     /** What the phone keeps of the permit of the card proof [d]: the permit with its moment, none when the answer gave no moment. */
     private fun keptPermitOf(d: CardProof.Done): KeptPermit? = d.answer.facePermit?.let { text -> d.answer.facePermitExpires?.let { KeptPermit(text, it) } }
@@ -2086,7 +2195,7 @@ internal class Model(
         val now = System.currentTimeMillis()
         // Sent alone: the phone keeps no scoped ID to name the card with.
         val permit = keptProofs.permit(now)?.let { Permit(it.text, null, it.expires * 1000, it) }
-        val c = FaceChoice(backend, System::currentTimeMillis, k.shortId, k.ordinal, k.face, null, permit, faceLists) { facePage(k.shortId, k.ordinal) }
+        val c = FaceChoice(backend, System::currentTimeMillis, k.shortId, k.ordinal, k.face, null, permit, faceLists, purchases::receipt, ::purchaseRefused, paidCooldown) { facePage(k.shortId, k.ordinal) }
         if (list != null) c.list(list)
         show(c)
         facesPage = true
@@ -2124,7 +2233,7 @@ internal class Model(
     private fun revealFace(link: FaceLink) {
         val c = faceChoice ?: return
         // An outside intent can pick the thumbnail. Only a press in the app can ask for anything of the card.
-        c.pick(link.code, keeps = facesPage)
+        c.pick(link.code, keeps = facesPage || c.state.list?.face(link.code)?.productId != null)
         facesLink = link
         faces = c.state
     }
@@ -2165,26 +2274,41 @@ internal class Model(
     }
 
     /**
-     * The button of the page of faces. 換成這一張 ([chooses]): the face previewed is sent, and once the server has it, back to
+     * The button of the page of faces. 換成這一張: the face previewed is sent, and once the server has it, back to
      * where the page was opened from; not chosen, the page stays and says why, or offers the update (#1001). Without a
      * permit, the card proof that gives one, the face previewed chosen right after it (更新島民證明後換上).
      */
-    fun useFace(chooses: Boolean) {
+    fun useFace() {
         val c = faceChoice ?: return
         val s = c.state
         val picked = s.picked ?: return
         if (facesBusy) return
-        if (chooses) {
+        if (openSupportForUnowned(s)) return
+        if (s.permitted(System.currentTimeMillis())) {
             c.use()
             return settleFace(c) { faceChosen(c) }
         }
-        val view = facesPageView(copy, s, System.currentTimeMillis(), pauseReason)
-        if (!view.enabled) return
-        if (facesLink != null && !limitAsked) return askLimitOnce(c) { useFace(chooses = false) }
-        val wanted = s.list?.face(picked).let { Purpose.Face(picked, it?.name ?: "", it?.thumbnail) }
+        renewFace(c, picked)
+    }
+
+    private fun renewFace(c: FaceChoice, picked: String) {
+        if (pauseReason != null || c.state.limit != null) return
+        if (!limitAnswered) return askLimitOnce(c) { renewFace(c, picked) }
+        if (c.state.picked != picked || openSupportForUnowned(c.state)) return
+        val k = kept ?: return
+        if (c.shortId != k.shortId || (c.ordinal != null && c.ordinal != k.ordinal)) return
+        val wanted = c.state.list?.face(picked).let { Purpose.Face(picked, it?.name ?: "", it?.thumbnail, c.state.pickedProduct) }
         if (c.settled) return start(wanted)
         // The server has not said which face the card has since the last one failed: asked before the page is left.
         settleFace(c) { start(wanted) }
+    }
+
+    private fun openSupportForUnowned(state: FacesState): Boolean {
+        val picked = state.picked ?: return false
+        val product = state.pickedProduct ?: return false
+        if (purchases.receipt(product) != null) return false
+        openSupport(picked)
+        return true
     }
 
     /** A face's thumbnail, asked for once; [thumbnails] has it when it comes. */
@@ -2385,6 +2509,12 @@ internal class Model(
         cardLands = did != null && keptPicture != null && c?.settled != false
         // The face the card proof was for.
         if (c?.state?.failed == Failed.NotChanged) notice = copy.say("app_faces.not_changed")
+        if (c != null && c.state.failed is Failed.RetryAfter && kept?.shortId == c.shortId && kept?.ordinal == c.ordinal) {
+            show(c)
+            facesPage = true
+            withFaces(c, run = { c.list() })
+            return
+        }
         if (c?.settled == false) refreshKept()
         // A card that had an account skipped the first picker; the home picker can now preview the linked face.
         val link = firstFaceLink

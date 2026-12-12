@@ -3,6 +3,7 @@ package tw.iamreal.app.faces
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.time.LocalDate
 
 /**
  * The list of faces as `GET /api/v1/faces` gives it (docs/api/card-proof.md): the categories as the server
@@ -33,6 +34,19 @@ class FaceListTest {
         )!!
         assertEquals(listOf("台灣的動物"), list.categories.map { it.name })
         assertEquals(listOf("black-bear"), list.categories.single().faces.map { it.code })
+    }
+
+    @Test
+    fun `paid faces carry a product and Taiwan sale date in the picker and home row`() {
+        val paid = face("support-27").replace("}", ",\"product_id\":\"support.2027\",\"sale_end_date\":\"2027-12-31\"}")
+        val list = FaceList.read(
+            """{"faces":[${face("black-bear")},$paid],"categories":[{"code":"support","name":"支持島民證明","faces":["support-27"]}],"row":["black-bear","missing","support-27"]}""".toByteArray(),
+        )!!
+        assertNull(list.face("black-bear")!!.productId)
+        assertEquals(listOf("black-bear", "support-27"), list.row.map { it.code })
+        val supporter = list.categories.single().faces.single()
+        assertEquals("support.2027", supporter.productId)
+        assertEquals(LocalDate.of(2027, 12, 31), supporter.saleEndDate)
     }
 
     @Test

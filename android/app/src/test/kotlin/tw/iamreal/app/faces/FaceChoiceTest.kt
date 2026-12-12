@@ -23,8 +23,12 @@ class FaceChoiceTest {
     private val own = byteArrayOf(1)
     private val glass = KeptFace("glass-white", "海棠花玻璃・白", "島民證明提供")
 
-    private fun choice(permit: Permit? = Permit("1795321800.6a6a", card, clock + 30 * 60_000L)) =
-        FaceChoice(server, { clock }, "7K2Q9FM4XD", 128, glass, own, permit, FaceLists(server) { clock })
+    private fun choice(
+        permit: Permit? = Permit("1795321800.6a6a", card, clock + 30 * 60_000L),
+        receipt: (String) -> PlayReceipt? = { null },
+        refused: (PlayReceipt, String) -> Unit = { _, _ -> },
+        cooldown: PaidFaceCooldown = PaidFaceCooldown { clock },
+    ) = FaceChoice(server, { clock }, "7K2Q9FM4XD", 128, glass, own, permit, FaceLists(server) { clock }, receipt, refused, cooldown)
 
     /** Previewed, and its button pressed: 選這張卡面, or 換成這一張 of the page of faces ([onPage]). */
     private fun FaceChoice.choose(code: String, onPage: Boolean = false) {
@@ -132,6 +136,84 @@ class FaceChoiceTest {
         c.press("glass-white")
         assertTrue(c.send() is Chosen.Face)
         assertEquals(listOf("black-bear", "glass-white"), chosen())
+    }
+
+    @Test
+    fun `an owned face is applied with both the purchase and the permit`() {
+        val purchase = PlayReceipt("support.2027", "test-receipt")
+        val supporter = Face("support-27", "2027 年度支持者卡面", "", "/face-img/support.png", productId = purchase.productId)
+        val c = choice(receipt = { purchase.takeIf { receipt -> receipt.productId == it } })
+        c.list(FaceList(listOf(supporter), emptyList()))
+        c.choose(supporter.code)
+
+        assertTrue(c.send() is Chosen.Face)
+        assertEquals(listOf(supporter.code), chosen())
+        assertEquals(purchase, server.purchases.single())
+    }
+
+    @Test
+    fun `an owned face stays previewed with an expired permit and is applied after an update`() {
+        val purchase = PlayReceipt("support.2027", "test-receipt")
+        val supporter = Face("support-27", "2027 年度支持者卡面", "", "/face-img/support.png", productId = purchase.productId)
+        val c = choice(permit = Permit("expired", null, clock), receipt = { purchase })
+        c.list(FaceList(listOf(supporter), emptyList()))
+        c.choose(supporter.code, onPage = true)
+
+        assertTrue(c.send() is Chosen.NotChanged)
+        assertTrue(c.state.previewOnly)
+        assertEquals(supporter.code, c.state.picked)
+        assertEquals(emptyList<String>(), chosen())
+
+        val renewed = choice(Permit("renewed", card, clock + 60_000), receipt = { purchase })
+        assertTrue(renewed.chooseNow(supporter.code, supporter.productId) is Chosen.Face)
+        assertEquals(listOf(supporter.code), chosen())
+        assertEquals(purchase, server.purchases.single())
+    }
+
+    @Test
+    fun `a revoked purchase is reported for the token in the refused face change`() {
+        val purchase = PlayReceipt("support.2027", "test-receipt")
+        val supporter = Face("support-27", "2027 年度支持者卡面", "", "/face-img/support.png", productId = purchase.productId)
+        val refusals = mutableListOf<Pair<PlayReceipt, String>>()
+        val c = choice(receipt = { purchase }, refused = { receipt, code -> refusals += receipt to code })
+        c.list(FaceList(listOf(supporter), emptyList()))
+        c.choose(supporter.code)
+        server.chooseFails = ServerException("purchase_revoked", 400, null)
+
+        assertTrue(c.send() is Chosen.NotChanged)
+        assertEquals(listOf(purchase to "purchase_revoked"), refusals)
+        assertEquals(glass.code, c.state.face?.code)
+    }
+
+    @Test
+    fun `busy paid changes keep the preview and wait for Retry-After before resending`() {
+        val purchase = PlayReceipt("support.2027", "test-receipt")
+        val supporter = Face("support-27", "2027 年度支持者卡面", "", "/face-img/support.png", productId = purchase.productId)
+        var elapsed = 10_000L
+        val c = choice(receipt = { purchase }, cooldown = PaidFaceCooldown { elapsed })
+        c.list(FaceList(listOf(supporter), emptyList()))
+        c.look(supporter.code)
+        server.chooseFails = ServerException("busy", 503, null, retryAfterMillis = 60_000)
+
+        // The first attempt can also come from the automatic apply after a new proof.
+        assertTrue(c.chooseNow(supporter.code, supporter.productId) is Chosen.NotChanged)
+        assertEquals(Failed.RetryAfter(elapsed + 60_000), c.state.failed)
+        assertEquals(supporter.code, c.state.picked)
+        assertArrayEquals(server.previewOf(supporter.code), c.state.shown)
+
+        c.list(null)
+        clock += 60_000
+        elapsed += 59_999
+        c.use()
+        assertTrue(c.send() is Chosen.NotChanged)
+        assertEquals(listOf(supporter.code), chosen())
+
+        elapsed++
+        server.chooseFails = null
+        c.use()
+        assertTrue(c.send() is Chosen.Face)
+        assertEquals(listOf(supporter.code, supporter.code), chosen())
+        assertEquals(listOf(purchase, purchase), server.purchases)
     }
 
     @Test
@@ -622,6 +704,7 @@ private fun card(code: String, version: String) =
 /** The server as docs/api/card-proof.md answers the four requests of choosing a face; it notes each request and its body. */
 class FakeFaces : FaceServer {
     val asked = mutableListOf<String>()
+    val purchases = mutableListOf<PlayReceipt>()
     var row = listOf("black-bear")
     var previewFails = false
     var listFails = false
@@ -651,7 +734,8 @@ class FakeFaces : FaceServer {
         return previewOf(face)
     }
 
-    override fun cardFace(card: CardKey?, permit: String, face: String): ByteArray {
+    override fun cardFace(card: CardKey?, permit: String, face: String, purchase: PlayReceipt?): ByteArray {
+        if (purchase != null) purchases += purchase
         asked += if (card == null) """card-face {"face_permit":"$permit","face":"$face"}"""
         else """card-face {"scope_string":"${card.scopeString}","scoped_id":"${card.scopedId}","face_permit":"$permit","face":"$face"}"""
         onChoose()

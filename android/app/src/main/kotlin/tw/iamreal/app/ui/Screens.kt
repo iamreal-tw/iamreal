@@ -111,13 +111,14 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
     val ownerDisplay = rememberOwnerDisplay(m)
     // The tags below are the names a test finds the fields by.
     Box(Modifier.fillMaxSize().background(Colours.bg).safeDrawingPadding().imePadding().semantics { testTagsAsResourceId = true }.onPlaced { landing.within = it }) {
-        val home = m.step == Step.HOME && m.gate == null && !m.hangFromHome && !m.facesPage
+        val support = m.supportOpen && (m.step == Step.HOME || m.step == Step.FACES)
+        val home = m.step == Step.HOME && m.gate == null && !m.hangFromHome && !m.facesPage && !support
         Column(Modifier.fillMaxSize().graphicsLayer { translationY = landing.frame.shake.dp.toPx() }) {
             // The settings from the home screen only (design/copy/app.md, "設定"): not while a card proof is under way.
-            val settings = m.step == Step.HOME && !m.hangFromHome && !m.facesPage
+            val settings = m.step == Step.HOME && !m.hangFromHome && !m.facesPage && !support
             Header(r.app.say("test_site.mark"), m.copy.say("common.service_name"), if (settings) r.app.say("settings.open") else null) { r.openSettings() }
             // The page of faces, over the home screen, and 選一張卡面: its card stays at its top, so it scrolls by itself.
-            val facesPage = m.step == Step.FACES || (m.facesPage && m.step == Step.HOME && m.gate == null)
+            val facesPage = !support && (m.step == Step.FACES || (m.facesPage && m.step == Step.HOME && m.gate == null))
             // What stands above the home screen.
             val top = @Composable {
                 // Why the card proof came back to the home screen: at the very top (design/copy/card-proof.md, "1. 開始之前", app).
@@ -137,9 +138,10 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
                     top()
                 }
             }
+            if (support) SupportScreen(m, outside)
             if (facesPage) FacesPage(m, outside, if (m.step == Step.HOME) top else ({}))
             // Each step starts at its top, and so does the whole step 6 shown from step 4 or from the home screen.
-            if (!home && !facesPage) key(m.step, m.hangFromLimit, m.hangFromHome) {
+            if (!home && !facesPage && !support) key(m.step, m.hangFromLimit, m.hangFromHome) {
                 Column(
                     Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = Type.gutter).padding(top = 28.dp, bottom = 48.dp).testTag("step-${m.step.name.lowercase()}"),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -154,7 +156,10 @@ internal fun CardProofScreens(m: Model, r: ReminderModel, outside: Outside) {
                     }
                     when (m.step) {
                         Step.HOME -> when (gate) {
-                            Gate.NO_NFC -> NoNfc(m, outside)
+                            Gate.NO_NFC -> {
+                                NoNfc(m, outside)
+                                HomeSupport(m)
+                            }
                             Gate.TOO_OLD -> TooOld(m, (m.minApp as MinApp.TooOld).from, outside)
                             null -> HangFromHome(m, outside)
                         }

@@ -1,6 +1,9 @@
 package tw.iamreal.app.ui
 
 import tw.iamreal.app.flow.Platforms
+import tw.iamreal.app.faces.FaceList
+import tw.iamreal.app.faces.PurchaseState
+import tw.iamreal.app.faces.PurchaseStatus
 import tw.iamreal.app.home.KeptProof
 import tw.iamreal.app.home.ProofDisplay
 import java.time.LocalDate
@@ -11,6 +14,10 @@ internal enum class HomeAction { SHARE, FACES, UPDATE, HANG, REMIND }
 
 /** A button or a row of the home screen: what it says, what it does, and, for a row, what is written on its right. */
 internal data class HomeRow(val action: HomeAction, val label: String, val value: String? = null)
+
+/** A bought face remains within reach even when it is absent from the server's featured row. */
+internal fun homeFaceRow(list: FaceList?, purchases: PurchaseState) = if (list == null) emptyList() else
+    (list.row + list.faces.filter { purchases.status(it.productId) == PurchaseStatus.OWNED }).distinctBy { it.code }
 
 /**
  * The reminder as the home screen has it ([ReminderModel.home]): whether it is [on], the [day] of the next one (null when

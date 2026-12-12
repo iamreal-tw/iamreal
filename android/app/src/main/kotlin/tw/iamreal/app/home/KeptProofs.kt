@@ -115,6 +115,10 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     /** The permit as the storage has it, whatever the time. */
     private var keptPermit: KeptPermit? = readPermit(storage.read())
 
+    /** Whether the permit can still be used, without reading or changing storage. */
+    @Synchronized
+    fun hasPermit(now: Long): Boolean = keptPermit?.let { now < it.expires * 1000 } == true
+
     /**
      * The permit to choose a face for [kept], while it is good at [now] (the phone's clock, in milliseconds). One whose
      * moment has come is deleted here: the phone keeps no permit it cannot use.

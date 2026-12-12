@@ -228,6 +228,7 @@ class MainActivity : ComponentActivity() {
                 override fun handleOnBackPressed() {
                     if (reminder.back()) return
                     if (model.panel != null) return model.cancelTap()
+                    if (model.supportOpen) return model.closeSupport()
                     when (model.step) {
                         // Step 6 shown from the home screen goes back to it; the home screen itself leaves the app.
                         Step.HOME -> if (model.facesPage) model.closeFaces() else if (model.hangFromHome) model.backFromHangFromHome() else finish()
@@ -253,12 +254,14 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // A card is read only while the app is in front.
         wiring(applicationContext).front?.resumed(this)
+        val model = model(applicationContext)
         // The timer of the signatures' 5 minutes may not have run while the app was away.
-        model(applicationContext).checkIdle()
+        model.checkIdle()
         // NFC may have been turned on, or off, meanwhile.
-        model(applicationContext).checkNfc()
+        model.checkNfc()
         // The maintainer may have stopped card proofs, or resumed them, meanwhile.
-        model(applicationContext).checkConfig()
+        model.checkConfig()
+        if (model.supportOpen || model.facesPage || model.step == Step.FACES) model.refreshPurchases()
         // "一週後再提醒我" on the notification may have changed the reminder meanwhile.
         reminder(applicationContext).refresh()
     }
@@ -317,6 +320,7 @@ class MainActivity : ComponentActivity() {
         intent.removeExtra(Phone.FROM_REMINDER)
         val model = model(applicationContext)
         reminder(applicationContext).openedFromNotification()
+        model.closeSupport()
         // As their last button does: a withdrawal is told above the home screen.
         model.finishForReminder()
         if (model.hangFromHome) model.backFromHangFromHome()

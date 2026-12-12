@@ -4,6 +4,7 @@ import org.json.JSONObject
 import tw.iamreal.app.feedback.Feedback
 import tw.iamreal.app.faces.CardKey
 import tw.iamreal.app.faces.FaceServer
+import tw.iamreal.app.faces.PlayReceipt
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.ConnectException
@@ -117,11 +118,24 @@ class Backend(private val site: String, private val data: String) : FaceServer {
      * request names it; without (the permit the phone kept: it keeps no scoped ID), the permit and the face alone, which
      * a site that signs its permits takes (#907).
      */
-    override fun cardFace(card: CardKey?, permit: String, face: String): ByteArray = request(
+    override fun cardFace(card: CardKey?, permit: String, face: String, purchase: PlayReceipt?): ByteArray = request(
         "POST", "$site/api/v1/card-face",
-        JSONObject().apply { card?.let { put("scope_string", it.scopeString).put("scoped_id", it.scopedId) } }.put("face_permit", permit).put("face", face).toString().toByteArray(),
+        JSONObject().apply {
+            card?.let { put("scope_string", it.scopeString).put("scoped_id", it.scopedId) }
+            purchase?.let { put("store", "google").put("credential", it.token) }
+            put("face_permit", permit).put("face", face)
+        }.toString().toByteArray(),
         API_TIMEOUT_MS, MAX_ANSWER,
     )
+
+    /** Register a completed Play purchase independently of any card or permit. The server acknowledges it in Play. */
+    fun registerPurchase(purchase: PlayReceipt) {
+        val body = JSONObject().put("store", "google").put("credential", purchase.token).put("product_id", purchase.productId)
+        val answer = request("POST", "$site/api/v1/purchases", body.toString().toByteArray(), API_TIMEOUT_MS, MAX_ANSWER)
+        if (runCatching { JSONObject(String(answer, Charsets.UTF_8)).optString("status") }.getOrNull() != "active") {
+            throw ServerException(NETWORK, 0, null)
+        }
+    }
 
     /** A face's thumbnail, by the path the list gives (`/face-img/…`): a PNG, the same for every card. */
     fun thumbnail(path: String): ByteArray {
@@ -195,7 +209,11 @@ class Backend(private val site: String, private val data: String) : FaceServer {
                 throw Unanswered()
             }
             val requestId = connection.getHeaderField("X-Request-Id")?.takeIf { id -> id.length in 1..64 && id.all { it.isLetterOrDigit() || it == '-' } }
-            if (status !in 200..299) throw failure(status, requestId) { connection.errorStream }
+            if (status !in 200..299) {
+                val retryAfter = connection.getHeaderField("Retry-After")?.toLongOrNull()
+                    ?.takeIf { it in 0..Long.MAX_VALUE / 1_000 }?.coerceAtLeast(1)?.times(1_000)
+                throw failure(status, requestId, retryAfter) { connection.errorStream }
+            }
             if (created) {
                 // Another 2xx is not a record made: like a refusal, by the code its body names.
                 if (status != 201) throw failure(status, requestId) { connection.inputStream }
@@ -213,7 +231,7 @@ class Backend(private val site: String, private val data: String) : FaceServer {
         }
     }
 
-    private fun failure(status: Int, requestId: String?, body: () -> java.io.InputStream?): ServerException {
+    private fun failure(status: Int, requestId: String?, retryAfterMillis: Long? = null, body: () -> java.io.InputStream?): ServerException {
         val answer = try {
             body()?.let { JSONObject(String(read(it, MAX_ANSWER), Charsets.UTF_8)) }
         } catch (e: Exception) {
@@ -222,7 +240,7 @@ class Backend(private val site: String, private val data: String) : FaceServer {
         val code = runCatching { answer?.getString("error") }.getOrNull()
             ?.takeIf { c -> c.length in 1..40 && c.all { it in 'a'..'z' || it == '_' } } ?: "http_$status"
         val proofUntrusted = code == "paused" && answer?.opt("pause_reason") == "proof_untrusted"
-        return ServerException(code, status, requestId, proofUntrusted)
+        return ServerException(code, status, requestId, proofUntrusted, retryAfterMillis)
     }
 
     /** The whole body, or an [IOException] for one longer than [most] bytes. */
@@ -265,7 +283,13 @@ class Backend(private val site: String, private val data: String) : FaceServer {
  * [requestId] the answer's `X-Request-Id`, which the screen shows next to
  * the error (docs/api/card-proof.md).
  */
-class ServerException(val code: String, val status: Int, val requestId: String?, val proofUntrusted: Boolean = false) : Exception(code) {
+class ServerException(
+    val code: String,
+    val status: Int,
+    val requestId: String?,
+    val proofUntrusted: Boolean = false,
+    val retryAfterMillis: Long? = null,
+) : Exception(code) {
     /**
      * The server turned the request away as too many: rate limited (`429`), or the proof log overloaded or too many card proofs
      * starting (`503` `busy`). The same request can be sent again later (docs/api/card-proof.md, "Rules for every endpoint").

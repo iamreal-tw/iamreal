@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,6 +35,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -167,7 +170,13 @@ private fun Intro(m: Model, r: ReminderModel, outside: Outside, top: @Composable
                 SitePage(a.say("settings.privacy"), "home-privacy") { outside.open("${m.site}/privacy") }
             }
         }
+        HomeSupport(m)
     }
+}
+
+@Composable
+internal fun HomeSupport(m: Model) = Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+    SitePage(supportEntry(m.copy), "home-support") { m.openSupport() }
 }
 
 /** A small line in the middle of the screen. */
@@ -180,7 +189,7 @@ private fun Centred(text: String, colour: Color) = BasicText(
 
 /** A link to a page of the site, at the end of the introduction. */
 @Composable
-private fun SitePage(text: String, tag: String, onClick: () -> Unit) = Box(
+internal fun SitePage(text: String, tag: String, onClick: () -> Unit) = Box(
     Modifier.clickable(role = Role.Button, onClick = onClick).defaultMinSize(minHeight = Type.minTarget).testTag(tag),
     contentAlignment = Alignment.Center,
 ) {
@@ -356,6 +365,24 @@ private fun Kept(m: Model, r: ReminderModel, outside: Outside, landing: Landing,
                 } else {
                     view.expires?.let { Small(it, Modifier.padding(top = 10.dp).testTag("home-expires"), colour = Colours.text) }
                 }
+            }
+            HomeFaces(m, kept.face?.code)
+            HomeSupport(m)
+        }
+    }
+}
+
+@Composable
+private fun HomeFaces(m: Model, inUse: String?) {
+    LaunchedEffect(Unit) { m.refreshPurchases() }
+    val purchases by m.purchases.state.collectAsState()
+    val faces = homeFaceRow(m.faceCatalog, purchases)
+    val today = taiwanToday()
+    if (faces.isEmpty()) return
+    LazyRow(Modifier.fillMaxWidth().testTag("home-face-row"), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(faces, key = { it.code }) { face ->
+            FaceTile(m, face, face.code == inUse, purchase = purchaseLabel(m.copy, face, purchases, today), modifier = Modifier.width(144.dp)) {
+                m.openHomeRowFace(face)
             }
         }
     }

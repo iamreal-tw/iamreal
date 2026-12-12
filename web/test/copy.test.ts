@@ -84,9 +84,12 @@ const EXAMPLES: Record<string, string> = {
   valid_until: "2027-01-15",
   // app_faces.daily_limit: the card's records today, at the server's limit.
   count: "3",
+  // app_support.sale_ends: the last date on sale, as the face list gives it.
+  month: "12",
 };
 /** Entries whose example in the Markdown differs from EXAMPLES. */
 const OVERRIDES: Record<string, Record<string, string>> = {
+  "app_support.sale_ends": { day: "31" },
   "stops.rejected": { code: "root" },
   // The app writes the name masked, and only after a PIN the card refused.
   "app_before.whose_card": { name: "王○明" },

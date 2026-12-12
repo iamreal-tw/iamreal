@@ -4,6 +4,9 @@ import tw.iamreal.app.faces.Category
 import tw.iamreal.app.faces.Face
 import tw.iamreal.app.faces.FacesState
 import tw.iamreal.app.faces.Failed
+import tw.iamreal.app.faces.PurchaseState
+import tw.iamreal.app.faces.PurchaseStatus
+import tw.iamreal.app.faces.purchaseRefusal
 import tw.iamreal.app.flow.CardProof.PauseReason
 
 /**
@@ -85,7 +88,12 @@ private fun creditLine(s: FacesState, listed: Face?): CreditLine? {
 
 private fun failure(c: Copy, s: FacesState): String? = when (val f = s.failed) {
     Failed.Expired -> c.say("faces.expired")
-    is Failed.Code -> f.code
+    is Failed.RetryAfter -> c.say("app_support.apply_busy")
+    is Failed.Code -> when (purchaseRefusal(f.code)) {
+        PurchaseStatus.PENDING -> c.say("app_support.pending")
+        PurchaseStatus.REJECTED -> c.say("app_support.rejected")
+        else -> f.code
+    }
     else -> null
 }
 
@@ -96,14 +104,30 @@ private fun failureRequest(c: Copy, s: FacesState): String? = (s.failed as? Fail
  * only previewed; the button chooses it, and goes on with the card's own when it is the one shown. Not chosen, or without the list, it
  * still goes on.
  */
-internal fun firstFaceView(c: Copy, s: FacesState): FacesPageView {
-    val why = when (val f = s.failed) {
-        null -> null
+internal fun firstFaceView(
+    c: Copy,
+    s: FacesState,
+    purchases: PurchaseState = PurchaseState(),
+    now: Long = System.currentTimeMillis(),
+    pauseReason: PauseReason? = null,
+    retryNow: Long = now,
+): FacesPageView {
+    val support = needsPurchase(s, purchases)
+    val renew = s.pickedProduct != null && !support && !s.permitted(now)
+    val why = when (s.failed) {
+        null -> if (renew) blocksRenewal(c, s, pauseReason) else null
         Failed.Expired -> c.say("faces.expired")
         Failed.NotChanged -> c.say("app_faces.not_changed")
-        is Failed.Code -> c.say("app_faces.not_changed") + "\n" + f.code
+        is Failed.RetryAfter -> failure(c, s)
+        is Failed.Code -> c.say("app_faces.not_changed") + "\n" + failure(c, s)
     }
-    return page(c, s, title = c.say("app_sign.face_title"), stops = why, button = c.say("app_sign.face_use"), chooses = true, enabled = true)
+    val button = when {
+        support -> supportEntry(c)
+        renew -> c.say("app_faces.use_after_check")
+        else -> c.say("app_sign.face_use")
+    }
+    val enabled = (!renew || blocksRenewal(c, s, pauseReason) == null) && !s.waitingToRetry(retryNow)
+    return page(c, s, title = c.say("app_sign.face_title"), stops = why, button = button, chooses = !support && !renew, enabled = enabled)
 }
 
 /**
@@ -112,30 +136,50 @@ internal fun firstFaceView(c: Copy, s: FacesState): FacesPageView {
  * or card proofs stopped for [pauseReason], the sentence that says so above it, and the button cannot be pressed. Neither can be before a
  * face other than the card's is picked. The last choosing not done, why, in that line's place.
  */
-internal fun facesPageView(c: Copy, s: FacesState, now: Long, pauseReason: PauseReason?): FacesPageView {
+internal fun facesPageView(
+    c: Copy,
+    s: FacesState,
+    now: Long,
+    pauseReason: PauseReason?,
+    purchases: PurchaseState = PurchaseState(),
+    retryNow: Long = now,
+): FacesPageView {
+    val support = needsPurchase(s, purchases)
     val permitted = s.permitted(now)
-    val limit = s.limit
-    val stopped = failure(c, s) ?: when {
-        permitted -> null
-        pauseReason != null -> c.pauseNotice(pauseReason)
-        limit != null -> c.say("app_faces.daily_limit", "count" to limit)
-        else -> null
-    }
+    val blocked = if (permitted || support) null else blocksRenewal(c, s, pauseReason)
+    val stopped = failure(c, s) ?: blocked
     return page(
         c, s,
         title = null,
         stops = stopped,
-        button = if (permitted) c.say("faces.use") else c.say("app_faces.use_after_check"),
-        chooses = permitted,
-        enabled = s.picked != null && s.picked != s.face?.code && (permitted || (pauseReason == null && limit == null)),
+        button = when {
+            support -> supportEntry(c)
+            permitted -> c.say("faces.use")
+            else -> c.say("app_faces.use_after_check")
+        },
+        chooses = permitted && !support,
+        enabled = s.picked != null && s.picked != s.face?.code && blocked == null && !s.waitingToRetry(retryNow),
     )
+}
+
+private fun FacesState.waitingToRetry(now: Long): Boolean = (failed as? Failed.RetryAfter)?.let { now < it.until } == true
+
+private fun blocksRenewal(c: Copy, s: FacesState, pauseReason: PauseReason?): String? = when {
+    pauseReason != null -> c.pauseNotice(pauseReason)
+    s.limit != null -> c.say("app_faces.daily_limit", "count" to s.limit)
+    else -> null
+}
+
+private fun needsPurchase(s: FacesState, purchases: PurchaseState): Boolean {
+    val product = s.pickedProduct ?: return false
+    return purchases.status(product) != PurchaseStatus.OWNED
 }
 
 private fun page(c: Copy, s: FacesState, title: String?, stops: String?, button: String, chooses: Boolean, enabled: Boolean): FacesPageView {
     val shown = s.picked ?: s.face?.code
     val listed = shown?.let { s.list?.face(it) }
     val credit = creditLine(s, listed)
-    val categories = s.list?.categories.orEmpty()
+    val categories = s.list?.categories.orEmpty().map { if (it.code == "support") it.copy(name = supportEntry(c)) else it }
     return FacesPageView(
         title = title,
         credit = credit?.text,

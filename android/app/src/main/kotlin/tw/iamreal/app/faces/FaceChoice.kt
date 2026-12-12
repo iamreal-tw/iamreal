@@ -16,7 +16,7 @@ interface FaceServer : CardPages {
     fun facePreview(shortId: String, face: String): ByteArray
 
     /** `POST /api/v1/card-face`: [face] chosen with [permit], for [card] when the request names it; the body of the answer. */
-    fun cardFace(card: CardKey?, permit: String, face: String): ByteArray
+    fun cardFace(card: CardKey?, permit: String, face: String, purchase: PlayReceipt? = null): ByteArray
 }
 
 /** Which card a face is chosen for: the scope string and the scoped ID of its card proof, as `card-state` was asked with them. */
@@ -65,6 +65,24 @@ sealed class Failed {
     object NotChanged : Failed()
 
     data class Code(val code: String, val requestId: String?) : Failed()
+
+    data class RetryAfter(val until: Long) : Failed()
+}
+
+/** The server's wait for another paid face change, also when the picker is reopened. */
+class PaidFaceCooldown(private val now: () -> Long) {
+    @Volatile
+    var until = 0L
+        private set
+
+    fun waiting(): Boolean = now() < until
+
+    @Synchronized
+    fun defer(millis: Long): Long {
+        val at = now()
+        until = maxOf(until, at + millis.coerceAtMost(Long.MAX_VALUE - at))
+        return until
+    }
 }
 
 /**
@@ -86,9 +104,13 @@ data class FacesState(
     val previewOnly: Boolean = false,
     /** The face picked here is the card's: [image] is its preview, none while it has not come. Otherwise the phone may have the card's image. */
     val chosen: Boolean = false,
+    /** The product of a deferred change, even if the public list could not be refreshed. */
+    val deferredProduct: String? = null,
 ) {
     /** The image on the screen: the preview of the face picked (none while it has not come), else the card as it is. */
     val shown: ByteArray? get() = if (picked != null) pickedImage else image
+
+    val pickedProduct: String? get() = picked?.let { list?.face(it)?.productId ?: deferredProduct }
 
     /** Whether a face can be chosen now, at [now], without a card proof. */
     fun permitted(now: Long): Boolean = permitUntil != null && now < permitUntil
@@ -109,6 +131,9 @@ class FaceChoice(
     image: ByteArray?,
     permit: Permit?,
     private val lists: FaceLists,
+    private val receipt: (String) -> PlayReceipt? = { null },
+    private val purchaseRefused: (PlayReceipt, String) -> Unit = { _, _ -> },
+    private val paidCooldown: PaidFaceCooldown = PaidFaceCooldown(now),
     private val page: () -> ByteArray = { server.cardPage(shortId) },
 ) {
     private var permit: Permit? = permit
@@ -122,6 +147,7 @@ class FaceChoice(
     /** A face is on its way to the server; one was sent. */
     private var sending = false
     private var sent = false
+    private var purchaseForSend: PlayReceipt? = null
 
     /**
      * Why the last request to change the face failed, while the server has not said which face the card has since: the
@@ -175,14 +201,17 @@ class FaceChoice(
     @Synchronized
     fun pick(code: String, keeps: Boolean) {
         this.keeps = keeps
-        state = if (code == state.face?.code) state.copy(picked = null, pickedImage = null, failed = null, previewOnly = false)
-        else state.copy(picked = code, pickedImage = previews[code], failed = null, previewOnly = true)
+        purchaseForSend = null
+        state = if (code == state.face?.code) state.copy(picked = null, pickedImage = null, failed = null, previewOnly = false, deferredProduct = null)
+        else state.copy(picked = code, pickedImage = previews[code], failed = null, previewOnly = true, deferredProduct = null)
     }
 
     /** 換成這一張: the face previewed is the one chosen, to be sent ([settle]). */
     @Synchronized
     fun use() {
-        if (state.picked != null) state = state.copy(previewOnly = false)
+        if (state.picked == null) return
+        purchaseForSend = state.pickedProduct?.let(receipt)
+        state = state.copy(previewOnly = false)
     }
 
     /** The card drawn with [code], asked of the server once, while it is the face shown; until it comes, and when it does not, its thumbnail is in its place (ui/Faces.kt). */
@@ -214,8 +243,11 @@ class FaceChoice(
 
     /** The face picked sent, if there is one to send. Not chosen, the card as the server has it, and why. */
     fun send(): Chosen {
-        val code = synchronized(this) { state.picked?.takeIf { !state.previewOnly } } ?: return Chosen.NothingPicked
-        return attempt(code) { e -> if (e == null || e.code in PERMIT_GONE) Failed.Expired else Failed.Code(e.code, e.requestId) }
+        val (code, product, purchase) = synchronized(this) {
+            val code = state.picked?.takeIf { !state.previewOnly } ?: return Chosen.NothingPicked
+            Triple(code, state.pickedProduct, purchaseForSend.also { purchaseForSend = null })
+        }
+        return attempt(code, product, purchase?.takeIf { it.productId == product }) { e -> if (e == null || e.code in PERMIT_GONE) Failed.Expired else Failed.Code(e.code, e.requestId) }
     }
 
     /**
@@ -268,7 +300,8 @@ class FaceChoice(
     }
 
     /** [code] chosen for the card now, without a preview: the face named before a card proof, right after it. Not chosen, for whatever reason, the card as it was. */
-    fun chooseNow(code: String): Chosen = attempt(code) { Failed.NotChanged }
+    fun chooseNow(code: String, productId: String? = state.list?.face(code)?.productId): Chosen =
+        attempt(code, productId, productId?.let(receipt)) { Failed.NotChanged }
 
     /** The permit, while it is good by the phone's clock. */
     private fun good(): Permit? = permit?.takeIf { now() < it.until }
@@ -281,26 +314,48 @@ class FaceChoice(
         else state.copy(picked = null, pickedImage = null, failed = why, previewOnly = false, permitUntil = permit?.until)
     }
 
+    /** A busy response leaves the chosen face as a preview, including after an update. The holder can retry later. */
+    private fun waitToRetry(code: String, purchase: PlayReceipt, until: Long): Chosen {
+        failures++
+        if (state.picked == null || state.picked == code) {
+            keeps = true
+            state = state.copy(picked = code, pickedImage = previews[code], failed = Failed.RetryAfter(until), previewOnly = true, deferredProduct = purchase.productId)
+        }
+        return Chosen.NotChanged(null)
+    }
+
     /** [code] chosen with the permit; [failed] says why not, from the server's refusal (null: no permit that is still good). */
-    private fun attempt(code: String, failed: (ServerException?) -> Failed): Chosen {
+    private fun attempt(code: String, productId: String?, purchase: PlayReceipt?, failed: (ServerException?) -> Failed): Chosen {
         val p = synchronized(this) {
+            if (productId != null && purchase == null) {
+                notChosen(failed(ServerException("purchase_required", 400, null)))
+                return Chosen.NotChanged(null)
+            }
             val p = good()
             // Nothing is sent: a card proof gives a permit.
             if (p == null) {
                 notChosen(failed(null))
                 return Chosen.NotChanged(null)
             }
+            if (purchase != null && paidCooldown.waiting()) return waitToRetry(code, purchase, paidCooldown.until)
             sending = true
             sent = true
             p
         }
         var refused: ServerException? = null
         val onServer: CardNow? = try {
-            CardNow(KeptFace(code, "", ""), version(JSONObject(String(server.cardFace(p.card, p.text, code), Charsets.UTF_8))), null)
+            CardNow(KeptFace(code, "", ""), version(JSONObject(String(server.cardFace(p.card, p.text, code, purchase), Charsets.UTF_8))), null)
         } catch (e: JSONException) {
             CardNow(KeptFace(code, "", ""), null, null)
         } catch (e: ServerException) {
+            if (purchase != null && e.tooMany) {
+                synchronized(this) {
+                    sending = false
+                    return waitToRetry(code, purchase, paidCooldown.defer(e.retryAfterMillis ?: STORE_RETRY_MS))
+                }
+            }
             refused = e
+            if (purchase != null) purchaseRefused(purchase, e.code)
             // It may have been carried out all the same, unless the permit is the reason.
             if (gone(p, e)) null else cardNow()
         }
