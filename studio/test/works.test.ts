@@ -112,7 +112,9 @@ function chunksOf(file: Uint8Array): string[] {
 const rounded = (contrasts: readonly BlockContrast[]): unknown[] => contrasts.map((c) => [c.block, c.account, c.contrast.toFixed(6)]);
 const READ = "卡上的字和記號都清楚，和後面的圖的對比都達到 3 以上。";
 const NOT_READ = "下列的字或記號不清楚";
-const ALL_CHECKS_PASSED = "4 項自動檢查通過，共 4 項";
+const ALL_CHECKS_PASSED = block("studio.md", "工作台的規範檢查")[1]!.replace("N", "4").replace("M", "4");
+const selectedAppearance = (page: string): string | undefined =>
+  /name="appearance" value="([^"]+)" form="work-editor" checked/.exec(page)?.[1];
 
 describe("a work", () => {
   test("first upload saves the least shade needed for both the first view and reload", async () => {
@@ -124,10 +126,23 @@ describe("a work", () => {
       const path = await add(alice, picture);
       for (const view of ["first view", "reload"]) {
         const page = await (await get(path, alice)).text();
-        assert.equal(/name="appearance" value="([^"]+)" form="work-editor" checked/.exec(page)?.[1], expected, view);
+        assert.equal(selectedAppearance(page), expected, view);
         assert.ok(page.includes(ALL_CHECKS_PASSED));
       }
     }
+  });
+
+  test("after a lost upload response, the works list recovers the choice and a retry leaves the edited draft alone", async () => {
+    const alice = await designer();
+    await upload("/works", light, alice); // Discard the redirect as if the connection dropped.
+    const desk = await (await get("/", alice)).text();
+    const path = /href="(\/works\/[0-9a-f]{32})"/.exec(desk)?.[1];
+    assert.ok(path);
+    assert.equal(selectedAppearance(await (await get(path, alice)).text()), "ink");
+    await selectStandard(path, alice);
+    const retry = await add(alice, light);
+    assert.equal(selectedAppearance(await (await get(retry, alice)).text()), "ink");
+    assert.equal(selectedAppearance(await (await get(path, alice)).text()), "standard");
   });
 
   test("when all five fail, the best draft identifies the faint date, stays editable and cannot be submitted", async () => {
@@ -135,7 +150,7 @@ describe("a work", () => {
     const original = await splitPicture(200);
     const path = await add(alice, original);
     const page = await (await get(path, alice)).text();
-    assert.match(page, /name="appearance" value="deep" form="work-editor" checked/);
+    assert.equal(selectedAppearance(page), "deep");
     const [, fail] = block("studio.md", "組合的對比");
     const results = [...page.matchAll(/class="appearance-result">([^<]+)</g)].map(([, text]) => text!.replace(/\d+\.\d+/, "N"));
     assert.deepEqual(results, Array(5).fill(fail));
@@ -155,7 +170,7 @@ describe("a work", () => {
     const [pass, fail] = block("studio.md", "組合的對比");
     async function checkPicture(file: Uint8Array) {
       const page = await (await get(path, alice)).text();
-      assert.match(page, /name="appearance" value="ink" form="work-editor" checked/);
+      assert.equal(selectedAppearance(page), "ink");
       const pixels = await readPng(file, FACE_WIDTH, FACE_HEIGHT);
       const choices = [...page.matchAll(/name="appearance" value="([^"]+)"[^>]*>[\s\S]*?<span class="appearance-result">([^<]+)<\/span>/g)];
       assert.deepEqual(choices.map(([, choice]) => choice), ["none", "light", "standard", "deep", "ink"]);
