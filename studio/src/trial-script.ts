@@ -1,0 +1,145 @@
+// The trial includes the decoder, never the form or the editor.
+import contract from "../../design/face-contract.json" with { type: "json" };
+import { threadsFormat } from "../../worker/src/face-list.ts";
+import { ACCOUNT_LINE, ACCOUNT_SIZES, accountCharacterWidth, accountSizesForLength } from "../../worker/src/pages/proof-card.ts";
+import { sourceImageScript, SOURCE_IMAGE_COPY } from "./source-image-script.ts";
+
+const { maxBytes, widthPx, heightPx } = contract.submission;
+const words = {
+  ...SOURCE_IMAGE_COPY,
+  unsupported: "這個瀏覽器無法轉檔。請改用其他瀏覽器試作。",
+  cmyk: "無法確認這張四通道 JPEG 的顏色。請先將圖檔轉成 sRGB 再試。",
+  pngBytes: `圖檔超過 ${maxBytes / 1048576} MiB，請縮小檔案後再試。`,
+  converted: `已將圖檔轉成 PNG，尺寸為 ${widthPx}×${heightPx} 像素。`,
+};
+
+const widths = Object.fromEntries(Array.from({ length: 95 }, (_, i) => String.fromCharCode(i + 32))
+  .filter(ch => ch === "@" || threadsFormat.accepts(ch))
+  .map(ch => [ch, accountCharacterWidth(ch)]));
+const choices = Array.from({ length: threadsFormat.max + 1 }, (_, length) => accountSizesForLength(length));
+
+export const TRIAL_SCRIPT = String.raw`
+"use strict";
+${sourceImageScript(words)}
+const origins = new Map([["#login", "/login"], ["#signup", "/signup"], ["#waiting", "/"]]);
+document.querySelector("#return").href = (origins.get(location.hash) ?? "/guidelines") + "#trial-entry";
+
+const choose = document.querySelector("#choose");
+const picture = document.querySelector("#picture");
+const preview = document.querySelector("#preview");
+const progress = document.querySelector("#status");
+const problem = document.querySelector("#error");
+const originalLabel = choose.textContent;
+let url;
+let generation = 0;
+
+function report(message, error = "") {
+  progress.textContent = message;
+  problem.textContent = error;
+}
+
+// Apply the proof card's actual glyph widths and size choices locally.
+const widths = ${JSON.stringify(widths)};
+const sizes = ${JSON.stringify(ACCOUNT_SIZES)};
+const choices = ${JSON.stringify(choices)};
+
+function updateAccount() {
+  const selected = preview.querySelector("[name=preview]:checked").value;
+  const input = preview.querySelector("#preview-account");
+  const custom = selected === "custom";
+  preview.querySelector("#preview-custom-field").hidden = !custom;
+  const account = custom ? input.value : selected;
+  const length = [...account].length;
+  const error = preview.querySelector("#preview-account-error");
+  preview.querySelector("#preview-account-count").textContent = length + " / ${threadsFormat.max}";
+  const issue = length < ${threadsFormat.min} ? error.dataset.empty
+    : length > ${threadsFormat.max} ? error.dataset.long
+    : custom && input.validity.patternMismatch ? error.dataset.format : "";
+  error.textContent = issue;
+  input.setAttribute("aria-invalid", String(!!issue));
+  if (issue) return;
+  const handle = "@" + account;
+  const width = [...handle].reduce((total, ch) => total + widths[ch], 0);
+  const size = choices[length].find(name => width * sizes[name] <= ${ACCOUNT_LINE}) ?? choices[length].at(-1);
+  for (const label of preview.querySelectorAll(".card-account")) {
+    label.textContent = handle;
+    label.className = "card-account " + size;
+  }
+}
+
+function showAppearance() {
+  const selected = preview.querySelector("[name=appearance]:checked").closest(".appearance-option");
+  preview.querySelector("#current").replaceChildren(selected.querySelector(".live-card").cloneNode(true));
+}
+
+preview.addEventListener("input", ({ target }) => {
+  if (target.name === "appearance") return showAppearance();
+  if (target.name !== "context") return updateAccount();
+  const stage = preview.querySelector("#stage");
+  stage.dataset.previewPart = target.value;
+  stage.querySelector(".preview-card-window").hidden = ["small", "comment"].includes(target.value);
+  stage.querySelector(".preview-thumbnails").hidden = target.value !== "small";
+  stage.querySelector(".comment").hidden = target.value !== "comment";
+});
+
+async function select(files) {
+  const started = ++generation;
+  const file = files[0];
+  if (files.length !== 1) return report("", "一次只能試作一張圖，請重新選擇。");
+  report(imageWords.processing);
+  try {
+    if (!canConvertPicture()) throw new SourceImageError(imageWords.unsupported);
+    const prepared = await preparePicture(file, true);
+    if (started !== generation) return;
+    const next = URL.createObjectURL(prepared.file);
+    if (url) URL.revokeObjectURL(url);
+    url = next;
+    if (!preview.childElementCount) {
+      const cards = document.querySelector("#cards").content.cloneNode(true);
+      for (const image of cards.querySelectorAll("img")) image.src = url;
+      preview.append(cards);
+      showAppearance();
+    } else {
+      for (const image of preview.querySelectorAll("img")) image.src = url;
+    }
+    choose.textContent = choose.dataset.replace;
+    report(prepared.before ? imageWords.converted : "");
+  } catch (error) {
+    if (started === generation) report("", error instanceof SourceImageError ? error.message : imageWords.damaged);
+  }
+}
+
+choose.disabled = false;
+choose.addEventListener("click", () => picture.click());
+picture.addEventListener("change", () => {
+  void select(picture.files);
+  picture.value = "";
+});
+picture.addEventListener("cancel", () => {
+  generation++;
+  report("已取消選擇圖檔。");
+  choose.focus();
+});
+addEventListener("dragover", event => {
+  event.preventDefault();
+  document.body.toggleAttribute("data-drag", event.dataTransfer.types.includes("Files"));
+});
+addEventListener("dragleave", event => {
+  if (!event.relatedTarget) document.body.removeAttribute("data-drag");
+});
+addEventListener("drop", event => {
+  event.preventDefault();
+  document.body.removeAttribute("data-drag");
+  if (event.dataTransfer.files.length) void select(event.dataTransfer.files);
+});
+
+addEventListener("pagehide", () => {
+  generation++;
+  preview.replaceChildren();
+  if (url) URL.revokeObjectURL(url);
+  url = undefined;
+  picture.value = "";
+  choose.textContent = originalLabel;
+  report("");
+});
+`;

@@ -24,12 +24,14 @@ export type Problem = keyof typeof PROBLEMS;
 
 const NOTHING = new Html("");
 
+type TrialOrigin = "login" | "signup" | "waiting" | "guidelines";
+
 export const GUIDELINES_LINK = html`<a href="/guidelines">卡面設計規範</a>`;
 
 /** A whole page: the bar on top, then `body`. The pages of a designer's works (work-pages.ts) are made with it too. */
 export function page(setting: StudioSetting, title: string, body: Html, {
-  indexable = false, workspace = false, editor = false, copyRegistration = false, entry = false,
-}: { indexable?: boolean; workspace?: boolean; editor?: boolean; copyRegistration?: boolean; entry?: boolean } = {}): string {
+  indexable = false, workspace = false, editor = false, copyRegistration = false, entry = false, trial = false, trialFrom,
+}: { indexable?: boolean; workspace?: boolean; editor?: boolean; copyRegistration?: boolean; entry?: boolean; trial?: boolean; trialFrom?: TrialOrigin } = {}): string {
   return html`<!doctype html>
 <html lang="zh-Hant-TW">
 <head>
@@ -38,11 +40,12 @@ export function page(setting: StudioSetting, title: string, body: Html, {
 ${indexable ? NOTHING : html`<meta name="robots" content="noindex">`}
 <title>${title}｜島民證明設計師後台</title>
 <link rel="stylesheet" href="/studio.css">
+${trial ? html`<link rel="stylesheet" href="/trial.css"><script src="/trial.js" defer></script>` : NOTHING}
 ${editor ? html`<script src="/editor.js" defer></script>` : NOTHING}
 ${copyRegistration ? html`<script src="/copy-registration.js" defer></script>` : NOTHING}
 </head>
 <body${workspace ? html` class="work-page"` : entry ? html` class="entry-page"` : NOTHING}>
-<header class="bar"><div class="bar-in"><a href="/">島民證明　設計師後台</a> <span class="host">${setting.host}</span> <nav>${GUIDELINES_LINK}</nav></div></header>
+<header class="bar"><div class="bar-in"><a href="/">島民證明　設計師後台</a> <span class="host">${setting.host}</span> <nav>${GUIDELINES_LINK}${trialFrom ? html`　<a id="trial-entry" href="/trial#${trialFrom}">試作卡面</a>` : NOTHING}</nav></div></header>
 <main${workspace ? html` class="studio-workspace"` : entry ? html` class="studio-entry"` : NOTHING}>
 ${workspace || entry ? NOTHING : html`<h1>${title}</h1>`}
 ${body}
@@ -52,12 +55,12 @@ ${body}
 `.text;
 }
 
-function entryPage(setting: StudioSetting, title: string, introduction: Html, panel: Html, copyRegistration = false): string {
+function entryPage(setting: StudioSetting, title: string, introduction: Html, panel: Html, trialFrom?: TrialOrigin, copyRegistration = false): string {
   return page(setting, title, html`<div class="entry-intro">
 <h1>${title}</h1>
 ${introduction}
 </div>
-<div class="entry-panel">${panel}</div>`, { entry: true, copyRegistration });
+<div class="entry-panel">${panel}</div>`, { entry: true, trialFrom, copyRegistration });
 }
 
 const problemOf = (problem: Problem | null, entry = false): Html => problem === null ? NOTHING : html`
@@ -100,6 +103,7 @@ ${threadsField(fields.threads, problem)}
 </form>
 <p>已經有帳號？<a href="/login">登入</a></p>
 <p class="note">這些資料如何保存、誰看得到，請見<a href="https://${setting.site}/privacy#designers">隱私權說明</a>。</p>`,
+    "signup",
   );
 }
 
@@ -115,6 +119,7 @@ export function loginPage(setting: StudioSetting, email = "", problem: Problem |
 ${emailField(email, problem === "email")}
 <button type="submit">寄送驗證碼</button>
 </form>`,
+    "login",
   );
 }
 
@@ -205,7 +210,7 @@ ${status === "waiting" || status === "expired" ? html`<form method="post" action
 </form>
 <a href="/account/delete">刪除帳號</a>
 </div>
-<p class="entry-resources"><a href="/guidelines#template-and-examples">樣板和例圖</a></p>`, status === "waiting");
+<p class="entry-resources"><a href="/guidelines#template-and-examples">樣板和例圖</a></p>`, "waiting", status === "waiting");
 }
 
 export function changeThreadsPage(setting: StudioSetting, account: Account, typed = "", problem: Problem | null = null): string {
