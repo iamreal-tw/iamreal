@@ -25,7 +25,7 @@ interface Details {
   takedownSent: boolean;
   designer?: string;
   owner: string | null;
-  back: string;
+  query: string;
   result: Html;
   state: string;
   problem: Html;
@@ -46,7 +46,7 @@ function publicLinks(setting: StudioSetting, work: ListedWork, details: Details)
 </ul>
 ${proofUses(addresses.site, details.proofs ?? null)}
 <p class="note">只計入目前選用這張卡面且帳號仍公開顯示的島民證明。</p>
-${details.takedownSent ? html`<p role="status">已送出下架要求，由我們處理。</p>` : html`<form method="post" action="/works/${work.id}/takedown">
+${details.takedownSent ? html`<p role="status">已送出下架要求，由我們處理。</p>` : html`<form method="post" action="/works/${work.id}/takedown${details.query}">
 <p>下架後，所有選用這張卡面的島民證明都會改用預設卡面。重新上架時，沒有改選的會再顯示這張卡面。</p>
 <p class="note">你送出下架要求後，後台會通知我們處理。下架後，公開清單仍會保留紀錄。我們會保留圖檔供重新上架。等最後一張使用這個圖檔的卡面下架後，我們才會收回原網址的圖檔。快取中的圖檔可能暫時還能下載。</p>
 <button type="submit" class="quiet">送出下架要求</button>
@@ -59,7 +59,7 @@ export function listedWorkPage(setting: StudioSetting, work: ListedWork, details
   const { owner, designer, active, latest } = details;
   return page(setting, work.name, html`<header class="work-toolbar listed-toolbar">
 <div class="work-identity">
-<a href="${details.back}#work-${work.id}">回到設計師後台</a>
+<a href="/${details.query}#work-${work.id}">回到設計師後台</a>
 <h1>${work.name}</h1>
 </div>
 ${active ? html`<div class="listed-share desktop-only">
@@ -77,10 +77,11 @@ ${details.problem}
 <section>
 ${details.result}
 ${latest ? html`<p>最近一次上架：<time datetime="${latest}">${minuteOf(Date.parse(latest))}</time></p>` : ""}
-${owner ? html`<dl><dt>設計師</dt><dd>${active && designer ? html`<a href="https://${setting.site}/designers/${designer}">@${owner}</a>` : `@${owner}`}</dd></dl>` : ""}
+${owner ? html`<dl><dt>設計師</dt><dd>${active && designer ? html`<a href="${new URL(`designers/${designer}`, `https://${setting.site}/`).href}">@${owner}</a>` : `@${owner}`}</dd></dl>` : ""}
 ${details.fields}
+<p class="note">這裡顯示的是作品首次上架時的系列和分類。</p>
 </section>
-${active ? publicLinks(setting, work, details) : html`<p class="note">${details.state}</p><a href="/works/${work.id}">查詢上架結果</a>`}
+${active ? publicLinks(setting, work, details) : html`<p class="note">${details.state}</p><a href="/works/${work.id}${details.query}">查詢上架結果</a>`}
 </div>
 </div>
 </div>`, { workspace: true, editor: true });
@@ -183,13 +184,13 @@ export const LISTED_CSS = `
 }
 .listed-work .listed-card, .listed-details { min-width: 0; overflow: auto; padding: 20px; }
 .listed-details { background: var(--bg); border-inline-start: 1px solid var(--line); }
-.listed-details dl { display: grid; grid-template-columns: 4em 1fr; gap: 8px; margin: 0 0 8px; }
-.listed-details dt { color: var(--mute); }
-.listed-details dd { margin: 0; overflow-wrap: anywhere; }
+.listed-details dl { display: grid; border: 0; align-items: baseline; grid-template-columns: 4em 1fr; gap: 8px; margin: 0 0 8px; }
+.listed-details dt { margin: 0; color: var(--mute); }
+.listed-details dd { margin: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
 .listed-details section, .listed-details form { padding-top: 16px; border-top: 1px solid var(--line); }
 .listed-details section:first-of-type { padding-top: 0; border-top: 0; }
 .listed-details ul { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 0; margin: 0 0 16px; list-style: none; }
 .listed-details .proof-uses ul { max-height: 25dvh; overflow: auto; padding: 4px; overflow-wrap: anywhere; }
-.listed-card .previews { max-width: 900px; }
+.work-preview .listed-card > :is(.previews, .note) { max-width: 900px; margin-inline: auto; }
 .listed-card .contrast-frames { display: none; }
 `;

@@ -284,9 +284,10 @@ test("what the list and the page of a work say of its state is the copy file's",
   assert.doesNotMatch(approvedPage, /class="work-menu"/);
   const listed = work(LISTED_WORK);
   const uses = block(COPY, "誰選用了這張卡面");
-  assert.ok(textOf(workPage(SETTING, listed, null, { proofs: [{ shortId: "7K2Q9FM4XD", username: "alice" }] })).includes(said(8) + shown(uses)));
-  assert.ok(textOf(workPage(SETTING, listed, null, { proofs: [] })).includes(said(8) + shown([uses[0]!, uses[1]!.replace(/^1 /, "0 ")])));
-  assert.ok(textOf(workPage(SETTING, listed, null, { proofs: null })).includes(said(8) + shown([uses[0]!, ...block(COPY, "誰選用了這張卡面", 1)])));
+  const statuses = new Map([[listed.id, true]]);
+  assert.ok(textOf(workPage(SETTING, listed, null, { statuses, proofs: [{ shortId: "7K2Q9FM4XD", username: "alice" }] })).includes(said(8) + shown(uses)));
+  assert.ok(textOf(workPage(SETTING, listed, null, { statuses, proofs: [] })).includes(said(8) + shown([uses[0]!, uses[1]!.replace(/^1 /, "0 ")])));
+  assert.ok(textOf(workPage(SETTING, listed, null, { statuses, proofs: null })).includes(said(8) + shown([uses[0]!, ...block(COPY, "誰選用了這張卡面", 1)])));
   const returnBox = /<section class="work-return">([\s\S]*?)<\/section>/.exec(citedPage)![1]!;
   assert.ok(textOf(returnBox).endsWith(said(6)));
   const preview = /<div class="work-preview desktop-only">([\s\S]*?)<div class="previews/.exec(citedPage)![1]!;

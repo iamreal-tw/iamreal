@@ -199,10 +199,12 @@ function filterOf(value: string | null): Filter {
   return value && Object.hasOwn(FILTERS, value) ? value as Filter : "all";
 }
 
-export function wallAddress(value: string | null): string {
+export function wallQuery(value: string | null): string {
   const state = filterOf(value);
-  return state === "all" ? "/" : `/?state=${state}`;
+  return state === "all" ? "" : `?state=${state}`;
 }
+
+export const wallAddress = (value: string | null): string => "/" + wallQuery(value);
 
 function wallState(work: Work, status: boolean | null | undefined): Filter {
   if (work.state !== "listed") return work.state;
@@ -251,7 +253,7 @@ function wallGroups(works: readonly Work[], statuses: ReadonlyMap<string, boolea
 ${series || groups.size > 1 ? html`<h3>${series?.name ?? "未加入系列"}</h3>` : ""}
 <ul class="works">
 ${group.map(work => html`<li>
-<a${work.listed ? html` id="work-${work.id}"` : ""} href="/works/${work.id}"><img src="/works/${work.id}/thumbnail.png" alt="" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}"${thumbnails++ < 6 ? "" : html` loading="lazy"`}><span>${nameOf(work)}</span></a>
+<a${work.listed ? html` id="work-${work.id}"` : ""} href="/works/${work.id}${work.listed ? wallQuery(filter) : ""}"><img src="/works/${work.id}/thumbnail.png" alt="" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}"${thumbnails++ < 6 ? "" : html` loading="lazy"`}><span>${nameOf(work)}</span></a>
 <p class="note work-state">${listingState(work, statuses.get(work.id) ?? null)}</p>
 ${hasReturn(work) ? returnedReason(work) : ""}
 ${wallMenu(work, filter)}
@@ -649,7 +651,7 @@ export function workPage(
   {
     previewAccount = null,
     designer,
-    back = "/",
+    wallFilter = null,
     topics = null,
     works = [work],
     series = [],
@@ -659,16 +661,17 @@ export function workPage(
     statuses,
     takedownSent = false,
     seriesTyped = { series: work.series?.id ?? "none", name: "" },
-  }: { topics?: Topics; previewAccount?: string | null; designer?: string; back?: string; works?: readonly Work[]; series?: readonly Series[]; typed?: WorkFields; listing?: ListingStatus; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, boolean | null>; takedownSent?: boolean; seriesTyped?: SeriesTyped } = {},
+  }: { topics?: Topics; previewAccount?: string | null; designer?: string; wallFilter?: string | null; works?: readonly Work[]; series?: readonly Series[]; typed?: WorkFields; listing?: ListingStatus; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, boolean | null>; takedownSent?: boolean; seriesTyped?: SeriesTyped } = {},
 ): string {
   if (work.listed) {
-    const active = listing ? listing.result === "written" && listing.current.state === "listed"
-      : statuses ? statuses.get(work.id) === true : proofs !== undefined;
+    const current = listing?.result === "written" ? listing.current : undefined;
+    const active = listing ? current?.state === "listed" : statuses?.get(work.id) === true;
+    const previous = listing ? current?.state === "unlisted" : statuses?.get(work.id) === false;
     return listedWorkPage(setting, { ...work, listed: work.listed }, {
-      active, proofs, takedownSent, designer, owner: previewAccount, back,
-      latest: listing?.result === "written" && listing.current.state === "listed" && listing.current.at !== listing.first.at ? listing.current.at : undefined,
+      active, proofs, takedownSent, designer, owner: previewAccount, query: wallQuery(wallFilter),
+      latest: current?.state === "listed" && Date.parse(current.at) !== work.listed.at ? current.at : undefined,
       result: listing ? listingResult(listing) : html``,
-      state: listingState(work, statuses?.get(work.id) ?? null),
+      state: listingState(work, previous ? false : null),
       problem: problemOf(setting, problem),
       sidebar: workList(setting, works, null, work.id, statuses),
       preview: previews(work, `/works/${work.id}`, { switchable: true, live: true, owner: previewAccount }),

@@ -59,7 +59,7 @@ import { STUDIO_CSS } from "./style.ts";
 import { Uploads } from "./uploads.ts";
 import { TERMS_SHA256 } from "./terms.ts";
 import { type PictureKind, type SeriesChoice, type Topics, type Work, type WorkFields, allowedSubjects, firstAppearance, isAppearance, mayChange, missingOf, readTopics, wordsForAppearance } from "./work.ts";
-import { WORK_PROBLEMS, type SeriesTyped, type WorkProblem, deskPage, hasNewPictureForm, savedPicture, savedSettings, submitPage, wallAddress, workPage } from "./work-pages.ts";
+import { WORK_PROBLEMS, type SeriesTyped, type WorkProblem, deskPage, hasNewPictureForm, savedPicture, savedSettings, submitPage, wallAddress, wallQuery, workPage } from "./work-pages.ts";
 
 export { Accounts } from "./accounts.ts";
 
@@ -195,7 +195,7 @@ async function showWork(
 ): Promise<Response> {
   const accounts = accountsOf(asked.env);
   const time = now().getTime();
-  const [works, series, listing, choices] = await Promise.all([
+  const [works, series, initial, choices] = await Promise.all([
     accounts.works(token, time),
     mayChange(work) ? accounts.series(token, time) : [],
     work.state === "listed" || work.state === "approved" ? listingStatus(asked.env, work.id, { token, time }) : undefined,
@@ -209,19 +209,27 @@ async function showWork(
       work = { ...work, appearanceContrasts };
     }
   }
+  let listing = initial;
+  let proofs: readonly FaceProof[] | null = null;
+  if (work.listed && initial?.result === "written" && initial.current.state === "listed") {
+    const usage = await listedProofs(asked.env, work.listed.code);
+    // The work may have been taken down or relisted between reads.
+    if (usage.listedAt !== undefined && usage.listedAt !== initial.current.at) {
+      listing = await listingStatus(asked.env, work.id, { token, time: now().getTime() });
+      if (usage.listedAt === null && listing.result === "written" && listing.current.state === "listed") listing = { result: "unknown" };
+    }
+    proofs = usage.proofs;
+  }
   const current = listing?.result === "written" ? listing.current : undefined;
-  const usage = work.listed && current?.state === "listed" ? await listedProofs(asked.env, work.listed.code) : undefined;
-  // A takedown between the two reads is not a confirmed empty list.
-  const listedAt = usage?.listedAt === null ? undefined : current?.state === "unlisted" ? null : current?.at;
+  const listedAt = current?.state === "unlisted" ? null : current?.at;
   const statuses = await listingStatuses(asked.env, works, { id: work.id, listedAt });
   if (work.state === "approved" && current) statuses.set(work.id, current.state === "listed");
   if (work.state === "listed") {
     const takedownSent = typeof listedAt === "string" && work.takedownFor === listedAt;
-    const referrer = URL.parse(asked.request.headers.get("Referer") ?? "");
-    const back = referrer?.origin === new URL(asked.request.url).origin && referrer.pathname === "/" ? wallAddress(referrer.searchParams.get("state")) : "/";
+    const wallFilter = new URL(asked.request.url).searchParams.get("state");
     const body = workPage(asked.setting, work, problem, {
-      previewAccount: asked.previewAccount, designer: asked.designer, back, topics: choices, works, statuses, takedownSent,
-      listing: usage?.listedAt === null ? { result: "unknown" } : listing, proofs: usage?.proofs,
+      previewAccount: asked.previewAccount, designer: asked.designer, wallFilter, topics: choices, works, statuses, takedownSent,
+      listing, proofs,
     });
     return answer(status, { ...(hasNewPictureForm(works) ? PICTURE_FORM_HEADERS : COPY_HEADERS), "Content-Type": "text/html; charset=utf-8" }, body);
   }
@@ -624,7 +632,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const result = await accountsOf(env).requestTakedown(token, work.id, listedAt, setting, env.REVIEW.notify_to, now().getTime());
     if (result === "gone") return text(404, "not found\n");
     if (result === "unavailable") return showWork(asked, token, work, { problem: "takedown_unavailable" });
-    return seeOther(workAddress(work.id));
+    return seeOther(workAddress(work.id) + wallQuery(new URL(asked.request.url).searchParams.get("state")));
   }),
   "POST /works/:work/withdraw": ofWork(async (asked, { token }, work) => {
     const { request, env } = asked;

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
 import { block } from "../../worker/test/copy.ts";
-import { workPage } from "../src/work-pages.ts";
+import { deskPage, workPage } from "../src/work-pages.ts";
 import type { Work } from "../src/work.ts";
 
 const setting = { host: "test-studio.iamreal.tw", site: "test.iamreal.tw", data: "test-data.iamreal.tw", mail_from: "no-reply@example.com" };
@@ -32,7 +32,10 @@ test("the finished work has its current credit, series, topics, first listing an
     topics: [{ code: "plants", name: "植物", position: 1 }],
   });
   assert.ok(page.includes('<a href="https://test.iamreal.tw/designers/ds-7k2q9fm4">@alice</a>'));
-  for (const text of [work.name, "花與海", "植物", "2026-12-05 01:00", "2026-12-10 06:30",
+  const [credit, latest] = block("studio.md", "已上架作品詳情");
+  assert.ok(page.includes(`<dt>${credit}</dt>`));
+  assert.ok(page.replace(/<[^>]*>/g, "").includes(latest!));
+  for (const text of [work.name, "花與海", "植物", "2026-12-05 01:00",
     'href="https://test.iamreal.tw/faces/d-7k2q9fm4"', 'id="preview-contexts"', 'id="preview-account"', 'class="preview-mark"']) {
     assert.ok(page.includes(text), text);
   }
@@ -42,7 +45,7 @@ test("the finished work has its current credit, series, topics, first listing an
 test("a missing or uncertain listing and a takedown never expose sharing or uses, even with stale rows", () => {
   const removed = { ...listing, current: { state: "unlisted", by: "maintainer", at: first.at, reason: "curation", canRestore: false } } as const;
   for (const status of [undefined, { result: "unknown" } as const, removed]) {
-    const page = workPage(setting, work, null, { listing: status, proofs: status && [alice] });
+    const page = workPage(setting, work, null, { listing: status, proofs: [alice] });
     assert.doesNotMatch(page, /id="face-page"|proof-uses|\/p\/7K2Q9FM4XD|\/takedown"/);
   }
 });
@@ -63,4 +66,18 @@ test("sharing targets the public face page even when uses are unavailable, disti
 test("retrying the original listing does not add a second listing date", () => {
   const page = workPage(setting, work, null, { listing: { ...listing, version: 2 }, proofs: [] });
   assert.equal(page.split("2026-12-05 01:00").length - 1, 1);
+});
+
+test("the wall filter and selected thumbnail survive a status retry or takedown request", () => {
+  const statuses = new Map([[work.id, true]]);
+  const home = deskPage(setting, { email: "alice@example.com", threads: "alice" }, [work], null, statuses, "listed");
+  assert.ok(home.includes(`id="work-${work.id}" href="/works/${work.id}?state=listed"`));
+  const options = { wallFilter: "listed", statuses };
+  const page = workPage(setting, work, null, { ...options, listing });
+  assert.ok(page.includes(`href="/?state=listed#work-${work.id}"`));
+  assert.ok(page.includes(`action="/works/${work.id}/takedown?state=listed"`));
+  const retry = workPage(setting, work, null, { ...options, listing: { result: "unknown" } });
+  assert.ok(retry.includes(`href="/works/${work.id}?state=listed"`));
+  const invalid = workPage(setting, work, null, { listing, wallFilter: "other" });
+  assert.ok(invalid.includes(`href="/#work-${work.id}"`));
 });
