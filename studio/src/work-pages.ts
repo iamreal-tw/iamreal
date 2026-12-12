@@ -129,6 +129,9 @@ function listingState(work: Work, current: boolean | null | undefined): string {
 
 const PHONE_NOTE = html`<p class="phone-only">請用電腦上傳和編輯</p>`;
 
+const hasReturn = (work: Work): boolean => work.state === "returned" ||
+  (work.state === "draft" && (work.reason !== null || work.reasonRules.length > 0));
+
 /** Show the curation reason and citations to rules still in the guidelines. */
 function returnedReason(work: Work): Html {
   const rules = GUIDELINE_RULES.filter(({ id }) => work.reasonRules.includes(id));
@@ -144,7 +147,7 @@ function workList(setting: StudioSetting, works: readonly Work[], problem: WorkP
   const list = (these: readonly Work[]): Html => html`<ul class="works">
 ${these.map((w) => html`<li><a href="/works/${w.id}"${new Html(w.id === selected ? ' aria-current="page"' : "")}><img src="/works/${w.id}/thumbnail.png" alt="" width="180" height="114"${new Html(selected === undefined ? "" : ' loading="lazy"')}><span>${nameOf(w)}</span></a>
 <p class="note work-state">${listingState(w, statuses.get(w.id))}</p>
-${selected === undefined && w.state === "returned" ? returnedReason(w) : ""}
+${selected === undefined && hasReturn(w) ? returnedReason(w) : ""}
 ${w.state === "in_review" ? withdrawForm(w) : new Html("")}</li>`)}
 </ul>`;
   const upload = html`<p>上傳之後，你會看到卡面配上字的預覽，以及卡上的字是否讀得清楚的檢查結果。</p>
@@ -618,15 +621,15 @@ ${statePart(setting, work, proofs, statuses?.get(work.id), takedownSent, listing
 ${previews(work, `/works/${work.id}`, { switchable: true, live: editable, owner: previewAccount })}
 ${editable ? appearanceChoices(work, typed ?? work, previewAccount) : ""}
 </div>
-<div class="work-settings${work.state === "returned" ? "" : " desktop-only"}">
-${work.state === "returned" ? html`<section class="work-return">
+<div class="work-settings${hasReturn(work) ? "" : " desktop-only"}">
+${hasReturn(work) ? html`<section class="work-return">
 <h2>退回理由</h2>
 ${returnedReason(work)}
 <p class="desktop-only">
 ${work.reasonRules.some((id) => id === contrastRules.text || id === contrastRules.mark) ? html`<a href="#work-appearance">調整字的顏色和漸層</a> · ` : ""}
 <a href="#work-picture">換圖</a>
 </p>
-<p>修改之後，可以再次送審。</p>
+${work.state === "returned" ? html`<p>修改之後，可以再次送審。</p>` : ""}
 </section>` : ""}
 <div class="desktop-only">
 ${problemOf(setting, unsaved ? null : problem)}

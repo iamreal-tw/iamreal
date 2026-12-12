@@ -25,12 +25,14 @@
 // maintainers'.
 import { now } from "#target";
 import { ADMIN_CSS } from "../../../worker/src/admin/style.ts";
-import { accountsOf } from "../accounts.ts";
+import { accountsOf, type LegacyWork } from "../accounts.ts";
 import { CHECK_ACCOUNTS } from "../../../worker/src/face-check.ts";
 import { isFaceCode } from "../../../worker/src/face-list.ts";
 import { emailOf, formOf, linesOf } from "../forms.ts";
 import { STUDIO_HEADERS } from "../headers.ts";
 import { type Came, listingStatus, listWork } from "../listing.ts";
+import type { ListingStatus } from "../../../worker/src/studio-listing.ts";
+import type { LegacyInbox, LegacyNotice } from "../notice.ts";
 import { sendMail } from "../mail.ts";
 import { previewOf } from "../picture.ts";
 import { reportReviewCounts } from "../review-counts.ts";
@@ -275,4 +277,55 @@ export async function review(request: Request, env: Env, setting: StudioSetting,
     console.error(JSON.stringify({ event: "internal_error", where: "review_route", error: e instanceof Error ? e.name : "unknown" }));
     return text(500, "internal error\n");
   }
+}
+
+/** Only the local test build supplies these operations. No review route
+ * accepts evidence, changes an approval or infers consent from an old one. */
+interface LegacyAccounts {
+  legacyWorks(): Promise<LegacyWork[]>;
+  backToDraft(work: LegacyWork): Promise<boolean>;
+}
+
+export interface LegacyEvidence {
+  /** The maintainer checked that no old sender can still deliver this write. */
+  drained?: { id: string; revision: number }[];
+  notices?: LegacyNotice[];
+}
+
+export async function reconcileLegacy(env: Env, accounts: LegacyAccounts, evidence: LegacyEvidence, active: ReadonlySet<string>, inbox: LegacyInbox) {
+  const statuses = new Map<string, Extract<ListingStatus, { result: "written" }>>();
+  for (const notice of evidence.notices ?? []) inbox.remember(notice);
+  const works = [];
+  for (const work of await accounts.legacyWorks()) {
+    const { id, revision, state } = work;
+    if (work.code && work.takedown_for) inbox.remember({ code: work.code, listedAt: work.takedown_for, version: null, receivedAt: null });
+    if (active.has(id)) {
+      works.push({ id, next: "processing" });
+      continue;
+    }
+    if (state === "approved" || state === "listed") {
+      const status = await listingStatus(env, id, "review");
+      if (status.result === "written") {
+        const { first, current } = status;
+        statuses.set(first.code, status);
+        const kept = state === "listed" || await accountsOf(env).wasListed(id, first, Date.parse(first.at), revision);
+        works.push({ id, next: kept ? current.state : "recheck" });
+        continue;
+      }
+      if (status.result !== "not_written" || state === "listed") {
+        works.push({ id, next: status.result });
+        continue;
+      }
+      if (!evidence.drained?.some(approval => approval.id === id && approval.revision === revision)) {
+        works.push({ id, revision, next: "verify_drain" });
+        continue;
+      }
+    }
+    const draft = state === "draft" || await accounts.backToDraft(work);
+    works.push({ id, next: draft ? "draft" : "recheck" });
+  }
+  const notices = inbox.report(statuses, now().getTime());
+  const resolved = works.filter(w => ["draft", "listed", "unlisted"].includes(w.next)).length + notices.filter(n => n.next === "resolved").length;
+  const unfinished = notices.filter(n => n.next === "handle" || n.next === "overdue").length;
+  return { works, notices, counts: { resolved, check: works.length + notices.length - resolved - unfinished, unfinished } };
 }

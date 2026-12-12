@@ -24,6 +24,8 @@
 //   team domain's certs answer (test-build/target.ts), the keys the review
 //   pages trust. `GET` answers the addresses asked for them since.
 // - `POST /__test/scheduled`: runs the hourly schedule at the clock's time.
+// - `POST /__test/legacy`: rehearse a transition with the stand-ins only.
+//   Use a fresh local process per starting point (docs/listing.md).
 // - Doors to the accounts' object, for what no request can do:
 //   `POST /__test/sweep` runs its sweep at the clock's time, as its daily
 //   alarm does; `GET /__test/stored` answers every row it keeps, for the
@@ -35,12 +37,18 @@
 //   does to those when it starts; `POST /__test/before-submissions` the same
 //   of the works, before they were submitted (#770).
 import worker from "../src/index.ts";
-import { Accounts as DeployedAccounts, SUBMISSION_COLUMNS, accountsOf } from "../src/accounts.ts";
+import { LegacyInbox } from "../src/notice.ts";
+import { reconcileLegacy, type LegacyEvidence } from "../src/review/index.ts";
+import { Accounts as DeployedAccounts, SUBMISSION_COLUMNS, accountsOf, legacyInventory, returnLegacyDraft, type LegacyWork } from "../src/accounts.ts";
 import type { AskedByStudio, ListingStatus, StudioListing } from "../../worker/src/studio-listing.ts";
 import { now, setTestAccessCerts, setTestClock, takeAccessCertsAsked } from "./target.ts";
 
 let testSettings: Record<string, unknown> = {};
 let mailFails = false;
+// One local stand-in per rehearsal. Only the test build can stop old forms.
+let transitioning = false;
+const active = new Map<string, number>();
+const inbox = new LegacyInbox();
 const mailsTaken: unknown[] = [];
 
 const mail = {
@@ -114,6 +122,26 @@ export class Accounts extends DeployedAccounts {
     super(ctx, { ...env, MAIL: mail });
   }
 
+  legacyWorks() {
+    return legacyInventory(this.ctx.storage.sql);
+  }
+
+  backToDraft(work: LegacyWork) {
+    return returnLegacyDraft(this.ctx.storage.sql, work);
+  }
+
+  /** Stand in for the delivery log, independent of the private account.
+   * The mail attempt itself proves neither receipt nor listing version. */
+  override async requestTakedown(...args: Parameters<DeployedAccounts["requestTakedown"]>) {
+    const [, id, listedAt] = args;
+    const face = this.ctx.storage.sql.exec<{ code: string }>("SELECT code FROM works WHERE id = ? AND state = 'listed'", id).toArray()[0];
+    const result = await super.requestTakedown(...args);
+    if (face && result !== "gone") {
+      inbox.remember({ code: face.code, listedAt, version: null, receivedAt: null, failed: result === "unavailable" });
+    }
+    return result;
+  }
+
   stored(): Record<string, unknown[]> {
     return Object.fromEntries(TABLES.map((t) => [t, this.ctx.storage.sql.exec(`SELECT * FROM ${t}`).toArray().map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v instanceof ArrayBuffer ? base64(v) : v])))]));
   }
@@ -173,6 +201,12 @@ export default {
     const laid = Object.fromEntries(Object.entries({ ...env, ...testSettings, MAIL: mail, ...(backEndDoes !== "real" && { BACK_END: backEnd }) }).filter(([, value]) => value !== null)) as unknown as Env;
     if (url.pathname.startsWith("/__test/")) {
       const accounts = accountsOf(env) as unknown as DurableObjectStub<Accounts>;
+      if (route === "POST /__test/legacy") {
+        if (backEndDoes === "real") return new Response(null, { status: 409 });
+        transitioning = true;
+        const evidence = await request.json<LegacyEvidence>();
+        return Response.json(await reconcileLegacy(laid, accounts, evidence, new Set(active.keys()), inbox));
+      }
       if (route === "PUT /__test/clock") {
         setTestClock(Number(await request.text()));
         return done();
@@ -241,11 +275,22 @@ export default {
       }
       return new Response("no such door\n", { status: 404 });
     }
-    return worker.fetch(request as never, laid, {
-      waitUntil(promise) {
-        waiting.add(promise);
-        ctx.waitUntil(promise.finally(() => { waiting.delete(promise); }));
-      },
-    });
+    const id = /^POST \/(?:admin\/)?works\/([0-9a-f]{32})\/(?:approve|list|return|submit|withdraw|takedown)$/.exec(route)?.[1];
+    if (id && transitioning) return new Response(null, { status: 409 });
+    if (id) active.set(id, (active.get(id) ?? 0) + 1);
+    try {
+      return await worker.fetch(request as never, laid, {
+        waitUntil(promise) {
+          waiting.add(promise);
+          ctx.waitUntil(promise.finally(() => { waiting.delete(promise); }));
+        },
+      });
+    } finally {
+      if (id) {
+        const left = active.get(id)! - 1;
+        if (left === 0) active.delete(id);
+        else active.set(id, left);
+      }
+    }
   },
 } satisfies ExportedHandler<Env>;
