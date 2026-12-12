@@ -14,6 +14,35 @@ const linkCardWidth = (linkPreview.heightPx - 2 * linkPreview.verticalInsetPx) *
 // sends a form, and the links. The button that logs out is drawn in ink.
 // The pages have no inline style (headers.ts).
 
+/** Shared by the editor and the script-free review page. Keep the badge
+ * between metadata and claim, and in view when panning a wide card. */
+export const PREVIEW_CSS = `
+.marked-preview { position: relative; container-type: inline-size; }
+.preview-band {
+  position: absolute;
+  inset: 36% 0 auto;
+  transform: translateY(-50%);
+  display: flex;
+  pointer-events: none;
+  user-select: none;
+}
+.preview-mark {
+  position: sticky;
+  left: 5.6cqw;
+  margin-left: 5.6cqw;
+  padding: 0.16em 0.42em;
+  border: 1px solid var(--bg);
+  border-radius: 0.3em;
+  background: var(--ink);
+  color: var(--bg);
+  font: 700 clamp(11px, 3.6cqw, 28px)/1.2 var(--font-body);
+  letter-spacing: 0.08em;
+}
+.preview-png { max-width: ${linkPreview.widthPx}px; }
+/* PNGs include the link preview's two side margins. */
+.preview-png .preview-mark { margin-left: ${50 - (50 - 5.6) * linkCardWidth / linkPreview.widthPx}%; }
+`;
+
 /** The studio's style sheet. */
 export const STUDIO_CSS = `:root {
   --bg: #FFFFFF;
@@ -424,8 +453,9 @@ label.check { margin: 0 0 12px; font-weight: normal; }
 .works [aria-current="page"] { color: var(--ink); }
 .works form { margin: 8px 0 0; }
 .works form button { width: auto; margin: 0; }
-.preview-switch:not(:has(input[value="long"]:checked)) .preview-long,
-.preview-switch:has(input[value="long"]:checked) .preview-short { display: none; }
+${PREVIEW_CSS}
+#preview-account-choice { display: flex; flex-wrap: wrap; gap: 0 16px; }
+#preview-custom-field { flex-basis: 100%; }
 .preview-switch fieldset { margin: 0 0 12px; }
 #preview-custom-choice[hidden], #preview-custom-field[hidden], #preview-account-error:empty,
 .preview-switch:has(input[value="custom"]:checked) .contrast-frames { display: none; }
@@ -498,9 +528,10 @@ label.check { margin: 0 0 12px; font-weight: normal; }
 [data-preview-part]:not([data-preview-part="standard"]) .contrast-frames { display: none; }
 .preview-link-caption { width: min(100%, 480px); margin: 8px auto 0; }
 
-.preview-thumbnails { display: flex; gap: 10px; overflow: auto; padding: 2px 2px 8px; margin-bottom: 12px; }
+.preview-thumbnails { display: flex; gap: clamp(4px, (100% - 5 * 108px) / 4, 10px); overflow: auto; padding: 2px 2px 8px; margin-bottom: 12px; }
+.preview-thumbnail { flex: 0 0 108px; }
 .preview-thumbnails img {
-  flex: 0 0 auto;
+  display: block;
   width: 108px; /* The 112px face picker tile, inside its 2px border (web/src/ui/style.css). */
   height: auto;
   aspect-ratio: ${card.widthUnits} / ${card.heightUnits};
@@ -514,6 +545,7 @@ label.check { margin: 0 0 12px; font-weight: normal; }
   border-radius: 3px;
   position: relative;
 }
+.preview-comment-face .preview-band, .preview-thumbnail .preview-band { top: auto; bottom: 3px; transform: none; }
 .preview-comment-face img {
   position: absolute;
   width: ${100 * card.widthUnits / cropUnits.width}%;
@@ -549,11 +581,11 @@ label.check { margin: 0 0 12px; font-weight: normal; }
 .appearance-result, .appearance-selected { font-size: 12px; }
 .appearance-result { font-variant-numeric: tabular-nums; font-weight: normal; word-break: keep-all; overflow-wrap: normal; }
 .appearance-option:not(:has(:checked)) .appearance-selected { visibility: hidden; }
-.work-preview:not(:has([name="preview"][value="long"]:checked)) .appearance-long,
-.work-preview:has([name="preview"][value="long"]:checked) .appearance-short { display: none; }
+.work-preview:not(:has([name="preview"][value="owner"]:checked)) :is(.preview-owner, .appearance-owner),
+.work-preview:not(:has([name="preview"][value="long"]:checked)) :is(.preview-long, .appearance-long),
+.work-preview:has([name="preview"]:is([value="owner"], [value="long"]):checked) :is(.preview-short, .appearance-short) { display: none; }
 /* The same card rules as worker/site/pages.css, checked in test/style.test.ts. */
 .live-card {
-  position: relative;
 ${CARD_CSS}
   --shadow-card: ${tokens["--shadow-card"]};
   --mark-light-card: ${tokens["--mark-light-card"]};

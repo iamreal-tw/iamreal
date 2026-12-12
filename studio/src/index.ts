@@ -126,11 +126,13 @@ const forDesigner = (answers: (asked: Asked, designer: Designer) => Promise<Resp
     ? Promise.resolve(seeOther("/"))
     : answers(asked, designer));
 
+type WorkRequest = Asked & { readonly previewAccount: string | null };
+
 /** A route of one work: of the designer's own only. Another's, and one that is not there, are the same 404. */
-const ofWork = (answers: (asked: Asked, designer: Designer, work: Work) => Promise<Response>): ((asked: Asked) => Promise<Response>) =>
+const ofWork = (answers: (asked: WorkRequest, designer: Designer, work: Work) => Promise<Response>): ((asked: Asked) => Promise<Response>) =>
   forDesigner(async (asked, designer) => {
     const work = await accountsOf(asked.env).work(designer.token, asked.work, now().getTime());
-    return work === null ? text(404, "not found\n") : answers(asked, designer, work);
+    return work === null ? text(404, "not found\n") : answers({ ...asked, previewAccount: designer.account.threads }, designer, work);
   });
 
 /** Reads usage after the work's ownership has been checked. A failed read leaves the work page available. */
@@ -168,12 +170,12 @@ async function showDesk({ env, setting }: Asked, { token, account }: Designer, p
 }
 
 /** A route that changes a work or submits it: for one its designer may change. The page of any other says why not. */
-const ofOpenWork = (answers: (asked: Asked, designer: Designer, work: Work) => Promise<Response>): ((asked: Asked) => Promise<Response>) =>
+const ofOpenWork = (answers: (asked: WorkRequest, designer: Designer, work: Work) => Promise<Response>): ((asked: Asked) => Promise<Response>) =>
   ofWork(async (asked, designer, work) => (mayChange(work) ? answers(asked, designer, work) : notChanged(asked, designer.token, work)));
 
 /** The editor, with this designer's own works and the series they may assign. */
 async function showWork(
-  asked: Asked,
+  asked: WorkRequest,
   token: string,
   work: Work,
   { problem = null, status = problem === null ? 200 : statusOf(problem), typed, seriesTyped }: {
@@ -201,13 +203,13 @@ async function showWork(
   const listedAt = usage?.listedAt;
   const takedownSent = typeof listedAt === "string" && work.takedownFor === listedAt;
   const statuses = await listingStatuses(asked.env, works, { id: work.id, listedAt });
-  const body = workPage(asked.setting, work, problem, { works, series, typed, seriesTyped, proofs: usage?.proofs, statuses, takedownSent });
+  const body = workPage(asked.setting, work, problem, { previewAccount: asked.previewAccount, works, series, typed, seriesTyped, proofs: usage?.proofs, statuses, takedownSent });
   const headers = mayChange(work) ? EDITOR_HEADERS : hasNewPictureForm(works) ? PICTURE_FORM_HEADERS : STUDIO_HEADERS;
   return answer(status, { ...headers, "Content-Type": "text/html; charset=utf-8" }, body);
 }
 
 /** What a change of a work is answered that was not made: submitted meanwhile, or gone. */
-const notChanged = (asked: Asked, token: string, now: Work | null): Response | Promise<Response> =>
+const notChanged = (asked: WorkRequest, token: string, now: Work | null): Response | Promise<Response> =>
   now === null ? text(404, "not found\n") : showWork(asked, token, now, { problem: "locked" });
 
 const WORK_STATUS: Readonly<Partial<Record<WorkProblem, number>>> = { too_large: 413, works: 409, locked: 409, kept: 409, missing: 409, changed: 409, save_changed: 409, takedown_unavailable: 503, takedown_unlisted: 409, studio_full: 503, uploads: 429, busy: 503 };
