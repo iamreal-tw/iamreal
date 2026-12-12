@@ -162,7 +162,7 @@ jobs:
           path: device-core/target
           key: device-core-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh') }}
       - name: Install m4 and zlib for the host witness and key loader
-        run: for attempt in 1 2 3 4; do sudo timeout 120 apt-get update && sudo timeout 120 apt-get install --yes --no-install-recommends m4 zlib1g-dev && exit 0; echo "::warning::apt-get failed, attempt $attempt of 4"; [ "$attempt" = 4 ] || sleep $((attempt * 30)); done; exit 1
+        run: sh android/install-ci-host-deps.sh
       - name: Install the Rust of rust-toolchain.toml
         working-directory: device-core
         run: rustup toolchain install

@@ -54,6 +54,7 @@ on:
       - device-core/**
       - circuits/card-proof/**
       - circuits/sha256.sh
+      - circuits/download.sh
       - spec/proof-verification.md
       - spec/vectors/**
       - design/fonts/**

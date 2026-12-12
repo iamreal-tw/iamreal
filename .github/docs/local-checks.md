@@ -25,8 +25,8 @@ node --experimental-strip-types --test test/workflows.test.ts
 
 `gradle-retry.sh` 的測試在 `worker/test/gradle-retry.test.ts`：Gradle 換成一個照指定的訊息失敗的替身，`sleep` 換成只記下等幾秒的替身，核對哪些失敗重跑（只看 `* What went wrong:` 之後）、跑幾次、等多久、印的警告、結束碼、參數原樣傳下去（個數和每一個）、沒給指令時不跑；快取已還原時先加 `--offline` 跑一次、離線拿不到時改成連網路、離線的其他失敗馬上結束。
 
-裝 libc++ 的那一行指令和 `checks-ios.yml` 第一個步驟的那一行指令，測試在 `worker/test/download-retries.test.ts`：照步驟執行的方式（`bash -e`）跑同一行指令（裝 libc++ 的那一行寫在 `worker/test/workflows.ts`，上傳的工作逐字照它；另一行從 `checks-ios.yml` 讀），`apt-get`、`curl`、`sudo`、`timeout`、`sleep` 換成替身，核對失敗一次之後重跑會通過、跑幾次、等多久、都失敗時步驟失敗。
+`worker/test/download-retries.test.ts` 用替身執行 Ubuntu 套件安裝腳本和 `checks-ios.yml` 的 GitHub 連線檢查。`worker/test/workflows.test.ts` 核對 CI 共用的套件安裝指令，並用替身覆蓋字型的快取命中和下載、固定 Git 提交的傳輸中斷和提交不存在，確認嘗試次數、等待時間和校驗失敗時的結果。
 
-瀏覽器字型用的測試在 `worker/test/workflows.test.ts`。測試讀兩個工作流程的快取鍵和指令，用替身核對命中時只驗雜湊、離線安裝，未命中時下載釘住的版本，套件損毀或四次下載都失敗時停在測試之前。在 `worker/` 單獨跑：`node --experimental-strip-types --test --test-concurrency=1 --test-name-pattern='#998' test/workflows.test.ts`。
+瀏覽器字型用的測試在 `worker/test/workflows.test.ts`。測試讀兩個工作流程的快取鍵和指令，用替身核對命中時只驗雜湊、離線安裝，未命中時下載釘住的版本。雜湊不符、檔案不存在或三次暫時的網路失敗都會讓工作停在測試之前。在 `worker/` 單獨跑：`node --experimental-strip-types --test --test-concurrency=1 --test-name-pattern='#998' test/workflows.test.ts`。
 
 `worker/` 的 `pnpm test` 也包括它們。`changed-paths.sh` 的測試要有 `bash` 和 `git`。`paths` 清單的測試要有 `go` 才完整：沒有 `go` 時，檢查 Go 套件的那一項跳過，其他照查；設了 `CI`（GitHub Actions 會設）或 `IAMREAL_SPARTAN_VERIFY` 時沒有 `go`，那一項是失敗，不是跳過。這些規則防手誤和明顯的改動，不能代替逐行看（`CONTRIBUTING.md`「部署會執行到的東西」）。
