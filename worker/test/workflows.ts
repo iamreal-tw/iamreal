@@ -649,70 +649,97 @@ export const IOS_REVERSE_TESTS_PATHS: readonly string[] = [
  * what it prints of the Worker's settings at Cloudflare without their values (`hidingRemoteValues`).
  */
 const CONTAINER_UPLOAD = "set -e -o pipefail; [[ \"$CLOUDFLARE_ACCOUNT_ID\" =~ ^[a-f0-9]{32}$ ]]; image=\"iamreal-proof-verifier:$GITHUB_SHA\"; repository=\"registry.cloudflare.com/$CLOUDFLARE_ACCOUNT_ID/iamreal-proof-verifier\"; WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true node_modules/.bin/wrangler containers push \"$image\" --env-file=/dev/null; digests=$(docker image inspect --format '{{join .RepoDigests \"\\n\"}}' \"$repository:$GITHUB_SHA\"); reference=$(printf '%s\\n' \"$digests\" | awk -v prefix=\"$repository@\" 'index($0, prefix) == 1'); if ! [[ \"$reference\" == \"$repository@\"* && \"${reference#*@}\" =~ ^sha256:[a-f0-9]{64}$ ]]; then printf \"%s\\n\" \"Expected one manifest digest for the pushed proof Container\" >&2; exit 1; fi; sed \"s|\\\"\\./container\\.Dockerfile\\\"|\\\"$reference\\\"|\" wrangler.jsonc > wrangler-upload.jsonc; grep -Fq \"\\\"$reference\\\"\" wrangler-upload.jsonc; ";
-export const UPLOAD = CONTAINER_UPLOAD + hidingRemoteValues(
+const deployUpload = (kind: "test" | "production"): string => CONTAINER_UPLOAD + hidingRemoteValues(
   `${Object.entries(WRANGLER_QUIET)
     .map(([k, v]) => `${k}=${v}`)
-    .join(" ")} node_modules/.bin/wrangler ${uploadArgs('"$RUNNER_TEMP/worker-build/index.js"', "wrangler-upload.jsonc").join(" ")}`,
+    .join(" ")} node_modules/.bin/wrangler ${uploadArgs('"$RUNNER_TEMP/worker-build/index.js"', "wrangler-upload.jsonc", kind).join(" ")}`,
 ).replace(/^set -o pipefail; /, "");
 
-/** The deploy workflow's jobs, exactly. */
-export const DEPLOY_JOBS: YamlMap = {
-  build: {
+export const PRODUCTION_DEPLOY_WORKFLOW = "deploy-production.yml";
+export const TEST_DEPLOY_SUCCEEDED_SCRIPT = "test-deploy-succeeded.sh";
+
+/** Each deploy workflow's jobs, exactly. */
+function deployJobs(kind: "test" | "production"): YamlMap {
+  const production = kind === "production";
+  const headers = { name: "production-headers", path: "worker/site" };
+  const tested: YamlMap = {
     "runs-on": "ubuntu-24.04",
-    "timeout-minutes": "45",
+    "timeout-minutes": "5",
+    permissions: { actions: "read", contents: "read" },
     steps: [
-      step("actions/checkout"),
-      step("actions/setup-node"),
-      { name: "Install pnpm", run: INSTALL_PNPM },
-      { run: "pnpm install --frozen-lockfile" },
-      { name: "Build the card proof page and the Worker, and check both builds", "working-directory": "worker", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build"' },
-      { name: "Install the pinned Rust toolchain", run: "rustup toolchain install 1.99.1 --profile minimal" },
-      { name: "Build the proof and CRL tree Container", run: "verifier/spartan-verify/rebuild-keys.sh \"$RUNNER_TEMP/card-proof\" && node --experimental-strip-types worker/scripts/build-container.ts \"$RUNNER_TEMP/card-proof/vk\" \"iamreal-proof-verifier:$GITHUB_SHA\" && docker save \"iamreal-proof-verifier:$GITHUB_SHA\" -o \"$RUNNER_TEMP/proof-container.tar\"" },
-      { name: "Pack the rebuilt web proving keys", run: 'gzip --version && node --experimental-strip-types worker/scripts/proving-keys.ts pack "$RUNNER_TEMP/card-proof" "$RUNNER_TEMP/proving-keys"' },
-      { uses: uses("actions/upload-artifact"), with: { name: "proving-keys", path: "${{ runner.temp }}/proving-keys", "if-no-files-found": "error", "compression-level": "0" } },
-      { uses: uses("actions/upload-artifact"), with: { name: "proof-container", path: "${{ runner.temp }}/proof-container.tar", "if-no-files-found": "error" } },
-      step("actions/upload-artifact"),
-      { uses: uses("actions/upload-artifact"), with: { ...PROOF_PAGE_ARTIFACT, "if-no-files-found": "error" } },
-    ],
-  },
-  deploy: {
-    needs: "build",
-    environment: "test",
-    "runs-on": "ubuntu-24.04",
-    "timeout-minutes": "15",
-    steps: [
-      step("actions/setup-node"),
-      { name: "Install pnpm", run: INSTALL_PNPM },
       step("actions/checkout"),
       {
-        name: "Install wrangler",
-        run: "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-worker",
+        name: "Require a successful test deployment",
+        env: { GH_TOKEN: "${{ github.token }}" },
+        run: `bash .github/workflows/${TEST_DEPLOY_SUCCEEDED_SCRIPT}`,
       },
-      step("actions/download-artifact"),
-      { uses: uses("actions/download-artifact"), with: PROOF_PAGE_ARTIFACT },
-      { uses: uses("actions/download-artifact"), with: { name: "proof-container", path: "${{ runner.temp }}" } },
-      { name: "Load the prebuilt proof Container", run: 'docker load -i "$RUNNER_TEMP/proof-container.tar"' },
-      { uses: uses("actions/download-artifact"), with: { name: "proving-keys", path: "${{ runner.temp }}/proving-keys" } },
-      {
-        name: "Publish the web proving keys",
-        env: {
-          CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
-          R2_PROVING_KEYS_ACCESS_KEY_ID: "${{ secrets.R2_PROVING_KEYS_ACCESS_KEY_ID_TEST }}",
-          R2_PROVING_KEYS_SECRET_ACCESS_KEY: "${{ secrets.R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST }}",
+    ],
+  };
+  return {
+    ...(production ? { tested } : {}),
+    build: {
+      ...(production ? { needs: "tested" } : {}),
+      "runs-on": "ubuntu-24.04",
+      "timeout-minutes": "45",
+      steps: [
+        step("actions/checkout"),
+        step("actions/setup-node"),
+        { name: "Install pnpm", run: INSTALL_PNPM },
+        { run: "pnpm install --frozen-lockfile" },
+        { name: "Build the card proof page and the Worker, and check both builds", "working-directory": "worker", run: `node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build"${production ? " production" : ""}` },
+        { name: "Install the pinned Rust toolchain", run: "rustup toolchain install 1.99.1 --profile minimal" },
+        { name: "Build the proof and CRL tree Container", run: "verifier/spartan-verify/rebuild-keys.sh \"$RUNNER_TEMP/card-proof\" && node --experimental-strip-types worker/scripts/build-container.ts \"$RUNNER_TEMP/card-proof/vk\" \"iamreal-proof-verifier:$GITHUB_SHA\" && docker save \"iamreal-proof-verifier:$GITHUB_SHA\" -o \"$RUNNER_TEMP/proof-container.tar\"" },
+        { name: "Pack the rebuilt web proving keys", run: 'gzip --version && node --experimental-strip-types worker/scripts/proving-keys.ts pack "$RUNNER_TEMP/card-proof" "$RUNNER_TEMP/proving-keys"' },
+        { uses: uses("actions/upload-artifact"), with: { name: "proving-keys", path: "${{ runner.temp }}/proving-keys", "if-no-files-found": "error", "compression-level": "0" } },
+        { uses: uses("actions/upload-artifact"), with: { name: "proof-container", path: "${{ runner.temp }}/proof-container.tar", "if-no-files-found": "error" } },
+        step("actions/upload-artifact"),
+        { uses: uses("actions/upload-artifact"), with: { ...PROOF_PAGE_ARTIFACT, "if-no-files-found": "error" } },
+        ...(production ? [{ uses: uses("actions/upload-artifact"), with: { ...headers, path: "worker/site/_headers", "if-no-files-found": "error" } }] : []),
+      ],
+    },
+    deploy: {
+      needs: "build",
+      environment: kind,
+      "runs-on": "ubuntu-24.04",
+      "timeout-minutes": "15",
+      steps: [
+        step("actions/setup-node"),
+        { name: "Install pnpm", run: INSTALL_PNPM },
+        step("actions/checkout"),
+        {
+          name: "Install wrangler",
+          run: "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-worker",
         },
-        run: 'node --experimental-strip-types worker/scripts/proving-keys.ts upload test "$RUNNER_TEMP/proving-keys"',
-      },
-      { name: "Check the public web proving keys before deploying", run: 'node --experimental-strip-types worker/scripts/proving-keys.ts check test "$RUNNER_TEMP/proving-keys"' },
-      {
-        name: "Upload to iamreal-test",
-        "working-directory": "worker",
-        env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}", CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" },
-        run: UPLOAD,
-      },
-      { name: "Check the published web proving keys", run: 'node --experimental-strip-types worker/scripts/proving-keys.ts check test "$RUNNER_TEMP/proving-keys"' },
-    ],
-  },
-};
+        step("actions/download-artifact"),
+        { uses: uses("actions/download-artifact"), with: PROOF_PAGE_ARTIFACT },
+        ...(production ? [{ uses: uses("actions/download-artifact"), with: headers }] : []),
+        { uses: uses("actions/download-artifact"), with: { name: "proof-container", path: "${{ runner.temp }}" } },
+        { name: "Load the prebuilt proof Container", run: 'docker load -i "$RUNNER_TEMP/proof-container.tar"' },
+        { uses: uses("actions/download-artifact"), with: { name: "proving-keys", path: "${{ runner.temp }}/proving-keys" } },
+        {
+          name: "Publish the web proving keys",
+          env: {
+            CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+            R2_PROVING_KEYS_ACCESS_KEY_ID: `\${{ secrets.R2_PROVING_KEYS_ACCESS_KEY_ID${production ? "" : "_TEST"} }}`,
+            R2_PROVING_KEYS_SECRET_ACCESS_KEY: `\${{ secrets.R2_PROVING_KEYS_SECRET_ACCESS_KEY${production ? "" : "_TEST"} }}`,
+          },
+          run: `node --experimental-strip-types worker/scripts/proving-keys.ts upload ${kind} "$RUNNER_TEMP/proving-keys"`,
+        },
+        { name: "Check the public web proving keys before deploying", run: `node --experimental-strip-types worker/scripts/proving-keys.ts check ${kind} "$RUNNER_TEMP/proving-keys"` },
+        {
+          name: production ? "Upload to iamreal" : "Upload to iamreal-test",
+          "working-directory": "worker",
+          env: { CLOUDFLARE_API_TOKEN: `\${{ secrets.CLOUDFLARE_API_TOKEN${production ? "" : "_TEST"} }}`, CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" },
+          run: deployUpload(kind),
+        },
+        { name: "Check the published web proving keys", run: `node --experimental-strip-types worker/scripts/proving-keys.ts check ${kind} "$RUNNER_TEMP/proving-keys"` },
+      ],
+    },
+  };
+}
+
+export const DEPLOY_JOBS = deployJobs("test");
+const PRODUCTION_DEPLOY_JOBS = deployJobs("production");
 
 /**
  * The studio's deploy workflow (studio/README.md, "部署"; #767): the designers'
@@ -1239,6 +1266,11 @@ export const UPLOAD_ANDROID_TEST_JOBS: YamlMap = androidUploadJobs({
 
 /** The only lines of all the workflows with the word "secrets" in them, comments included. */
 export const SECRET_LINES: readonly string[] = [
+  "deploy-production.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+  "deploy-production.yml:          R2_PROVING_KEYS_ACCESS_KEY_ID: ${{ secrets.R2_PROVING_KEYS_ACCESS_KEY_ID }}",
+  "deploy-production.yml:          R2_PROVING_KEYS_SECRET_ACCESS_KEY: ${{ secrets.R2_PROVING_KEYS_SECRET_ACCESS_KEY }}",
+  "deploy-production.yml:          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}",
+  "deploy-production.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
   "deploy-studio-test.yml:          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}",
   "deploy-studio-test.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
   "deploy-test.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
@@ -1665,7 +1697,7 @@ export const ANDROID_FLOW_PATHS: readonly string[] = [
  * A file with a secret or a token that can write is turned away here, so it
  * can only be of level one.
  */
-export const LEVEL_ONE: readonly string[] = [STUDIO_DEPLOY_WORKFLOW, "deploy-test.yml", OFFSITE_COPY_WORKFLOW, RERUN_IOS_WORKFLOW, REVERIFY_WORKFLOW, IOS_NIGHTLY_WORKFLOW, UPLOAD_ANDROID_TEST_WORKFLOW, UPLOAD_ANDROID_WORKFLOW, IOS_TEST_UPLOAD_WORKFLOW, IOS_UPLOAD_WORKFLOW];
+export const LEVEL_ONE: readonly string[] = [STUDIO_DEPLOY_WORKFLOW, "deploy-test.yml", PRODUCTION_DEPLOY_WORKFLOW, OFFSITE_COPY_WORKFLOW, RERUN_IOS_WORKFLOW, REVERIFY_WORKFLOW, IOS_NIGHTLY_WORKFLOW, UPLOAD_ANDROID_TEST_WORKFLOW, UPLOAD_ANDROID_WORKFLOW, IOS_TEST_UPLOAD_WORKFLOW, IOS_UPLOAD_WORKFLOW];
 export const CHECKS_WORKFLOW = "checks.yml";
 export const LEVEL_TWO: readonly string[] = [ANDROID_FLOW_WORKFLOW, CACHE_WORKFLOW, "checks-browser.yml", "checks-circuits.yml", "checks-ios.yml", CHECKS_WORKFLOW, "pr-description.yml", "watch-test.yml"];
 export const WORKFLOW_FILES: readonly string[] = [...LEVEL_ONE, ...LEVEL_TWO].sort();
@@ -1745,6 +1777,13 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
       if (!same(doc.on, { push: { branches: ["main"] } })) p("not triggered by a push to main only");
       if (doc.env !== undefined) p("an env at the top");
       if (!same(doc.jobs, DEPLOY_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
+      continue;
+    }
+    if (f === PRODUCTION_DEPLOY_WORKFLOW) {
+      if (!same(doc.on, { push: { tags: ["v*"] } })) p("not triggered by a push of a version tag only");
+      if (!same(doc.concurrency, { group: "deploy-production", "cancel-in-progress": "false" })) p("concurrency is not group deploy-production, one run at a time and none cancelled");
+      if (doc.env !== undefined) p("an env at the top");
+      if (!same(doc.jobs, PRODUCTION_DEPLOY_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
       continue;
     }
     if (f === STUDIO_DEPLOY_WORKFLOW) {

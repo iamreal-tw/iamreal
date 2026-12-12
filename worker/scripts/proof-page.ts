@@ -1,5 +1,5 @@
-// The card proof page among the files of Static Assets: the test site's
-// build of web/ (web/vite.config.ts, mode "testsite"), which a deploy puts
+// The card proof page among the files of Static Assets: the selected site's
+// build of web/ (web/vite.config.ts), which a deploy puts
 // in site/proof/ (wrangler.jsonc, "assets"; README.md, "Static Assets").
 //
 //   buildProofPage  builds it into a directory, with the date the test
@@ -8,21 +8,21 @@
 //                   the mark of a test log.
 //   checkProofPage  what a deploy build checks before anything is
 //                   uploaded: the directory holds the page's files and no
-//                   other, and its scripts are the test site's target: MOICA's
-//                   issuer keys and component, the test log's data domain
+//                   other, and its scripts match the selected target: MOICA's
+//                   issuer keys and component, the site's data and key domains
 //                   and the link of its app domain, which the choice of a
 //                   way before step 1 gives (ADR-0036), and no other
 //                   address of the project or of this computer,
 //                   the mark with that date and with the test log's
 //                   scope string as the one the build's target signs, the
-//                   test site's domain in its links, nothing of the tests.
+//                   selected site's domain in its links, nothing of the tests.
 //
 // site/proof/ is not in the repository, so a computer can have anything
 // there, and wrangler uploads every file it finds under site/: a deploy
 // build made there passes only with a build that these checks pass.
 //
 // What the checks cannot see: they look for the known ways another build
-// could get in (the tests' build, the production log's, the one for a
+// could get in (the tests' build, the other site's build, the one for a
 // real card on this computer), not for everything a script could do. What
 // the page's scripts are is for the reader of web/ and of the lockfile.
 import assert from "node:assert/strict";
@@ -57,20 +57,19 @@ export interface ProofPage {
   readonly code: string;
 }
 
-/**
- * Builds the test site's page into `outDir`, emptied first, with `clearedOn`
- * as the date beside the mark of a test log. It runs web/'s own build
- * (vite, as `pnpm build:test-site` in web/ does) and nothing else; the
- * build is not made without a date of the calendar (web/vite.config.ts).
- */
-export function buildProofPage(outDir: string, clearedOn: string): void {
+/** Builds the selected site's page. The test site's build requires a clearing date. */
+export function buildProofPage(outDir: string, kind: ProofLogKind, clearedOn: string | null): void {
   const vite = join(WEB_DIR, "node_modules", ".bin", "vite");
-  const r = spawnSync(vite, ["build", "--mode", "testsite", "--outDir", outDir, "--emptyOutDir", "--logLevel", "warn"], {
+  const mode = kind === "test" ? "testsite" : "production";
+  const env = deployEnvironment();
+  delete env.IAMREAL_TEST_PROOF_LOG_CLEARED_ON;
+  if (clearedOn !== null) env.IAMREAL_TEST_PROOF_LOG_CLEARED_ON = clearedOn;
+  const r = spawnSync(vite, ["build", "--mode", mode, "--outDir", outDir, "--emptyOutDir", "--logLevel", "warn"], {
     cwd: WEB_DIR,
     encoding: "utf8",
-    env: { ...deployEnvironment(), IAMREAL_TEST_PROOF_LOG_CLEARED_ON: clearedOn },
+    env,
   });
-  if (r.status !== 0) throw new Error(`vite build --mode testsite in web/:\n${r.stdout}\n${r.stderr}${r.error ? `\n${r.error.message}` : ""}`);
+  if (r.status !== 0) throw new Error(`vite build --mode ${mode} in web/:\n${r.stdout}\n${r.stderr}${r.error ? `\n${r.error.message}` : ""}`);
 }
 
 function filesUnder(dir: string): string[] {
@@ -110,20 +109,18 @@ const COMPONENT = "http://localhost:61161";
 const TEST_ONLY: readonly string[] = ["the card signs 31 bytes", "__IAMREAL_TEST", "FakeCard", "fake-component", "testIssuer", "PRIVATE KEY", "pkcs8"];
 /** The first word of the sentence beside the mark of a test log (design/copy/test-site.md). */
 const MARK = "測試的證明紀錄";
-/** The scope string of each kind of proof log (spec/scope.md). */
-const SCOPES: Readonly<Record<ProofLogKind, string>> = { production: "iamreal:public:0_______________", test: "iamreal-test:public:0__________" };
+/** The scope string in the test log mark (spec/scope.md). */
+const TEST_SCOPE = "iamreal-test:public:0__________";
 /**
  * Throws unless `page` is the card proof page of a site of that kind of
  * proof log, built with `clearedOn` as the date beside its mark, and with the
  * link of the site's app domain `appHost` (deploy-build-checks.ts,
- * `APP_DOMAINS`), or none where it has none. Only a test log's site has one
- * now: the production log's is not deployed from here yet, and its page
- * would be another build.
+ * `APP_DOMAINS`), or none where it has none. Only the test site currently has an app domain.
  */
 export function checkProofPage(page: ProofPage | null, kind: ProofLogKind, clearedOn: string | null, appHost: string | null): void {
-  assert.equal(kind, "test", `the card proof page is checked for a test log's site only: a ${kind} log's site needs its own build and its own checks`);
   assert.ok(page !== null, "there is no build of web/ under site/proof/: /proof would answer 404");
-  assert.ok(clearedOn !== null, "a test log's site has the date it was last cleared on");
+  if (kind === "test") assert.ok(clearedOn !== null, "a test log's site has the date it was last cleared on");
+  else assert.equal(clearedOn, null, "a production log's site has no test log clearing date");
   const names = Object.keys(page.files);
   for (const needed of NEEDED) assert.ok(names.includes(needed), `the card proof page has ${needed}`);
   assert.ok(names.some((n) => ASSET.test(n) && n.endsWith(".js")), "the card proof page has a script under assets/");
@@ -157,9 +154,13 @@ export function checkProofPage(page: ProofPage | null, kind: ProofLogKind, clear
   // web/vite.config.ts writes from the date it was given and from the scope string of the target it built with,
   // and does not write for a target that signs another proof log's. It ends with the date and that scope string.
   const text = code.replaceAll("\\", "");
-  assert.ok(text.includes(MARK), "the card proof page has the mark of a test log");
   const marks = [...text.matchAll(/"clearedOn":"([^"]*)","scope":"([^"]*)"\}/g)].map((m) => ({ clearedOn: m[1], scope: m[2] }));
-  assert.deepEqual(marks, [{ clearedOn, scope: SCOPES[kind] }], `the card proof page's mark has the date ${clearedOn} and says the build signs ${SCOPES[kind]}`);
+  if (kind === "test") {
+    assert.ok(text.includes(MARK), "the card proof page has the mark of a test log");
+    assert.deepEqual(marks, [{ clearedOn, scope: TEST_SCOPE }], `the card proof page's mark has the date ${clearedOn} and says the build signs ${TEST_SCOPE}`);
+  } else {
+    assert.ok(!text.includes(MARK) && marks.length === 0, "the production card proof page contains the mark of a test log");
+  }
   // The link of the last screen: the card's page on this proof log's site, and not on the other's. The site's name
   // in the header (design/copy/card-proof.json, common.site_name) is iamreal.tw on every site
   // (design/copy/test-site.md): that one entry is not a link.

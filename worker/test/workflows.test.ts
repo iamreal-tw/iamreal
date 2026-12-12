@@ -49,6 +49,8 @@ import {
   RERUN_IOS_SCRIPT,
   REVERIFY_SCRIPT,
   TESTED_COMMIT_SCRIPT,
+  TEST_DEPLOY_SUCCEEDED_SCRIPT,
+  PRODUCTION_DEPLOY_WORKFLOW,
   UPLOAD_ANDROID_SCRIPTS,
   LEVEL_ONE,
   LEVEL_TWO,
@@ -70,7 +72,7 @@ const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
 const CHANGED_PATHS_NAME = basename(CHANGED_PATHS_SCRIPT);
 /** The files of .github/workflows/ that are not workflows: the scripts the workflows run. */
 const FONT_SCRIPT = ".github/workflows/browser-fonts.sh";
-const SCRIPTS = [CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT)];
+const SCRIPTS = [CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, TEST_DEPLOY_SUCCEEDED_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT)];
 
 function realFiles(): Record<string, string> {
   return Object.fromEntries(
@@ -134,26 +136,28 @@ const UPLOAD_RUN = "        run: set -e -o pipefail;";
 const DOWNLOAD = "      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2\n";
 const BUILD_JOB = "  build:\n    runs-on: ubuntu-24.04\n";
 const DEPLOY_JOB = "  deploy:\n    needs: build\n";
-test("the deploy checks this run's public proving keys without credentials before and after the Worker upload", () => {
-  const build = stepsOf(D, "build");
-  const deploy = stepsOf(D, "deploy");
-  assert.ok(build.some((s) => s.run?.includes('proving-keys.ts pack "$RUNNER_TEMP/card-proof"')));
-  const names = deploy.map((s) => s.name);
-  const upload = names.indexOf("Publish the web proving keys");
-  assert.deepEqual(names.slice(upload), [
-    "Publish the web proving keys",
-    "Check the public web proving keys before deploying",
-    "Upload to iamreal-test",
-    "Check the published web proving keys",
-  ]);
-  assert.equal(jobsOf(D).deploy!.environment, "test");
-  assert.deepEqual(deploy.filter((step) => /R2_PROVING_KEYS_/.test(JSON.stringify(step))).map((step) => step.name), [names[upload]]);
-  assert.equal(deploy[upload]!.run, 'node --experimental-strip-types worker/scripts/proving-keys.ts upload test "$RUNNER_TEMP/proving-keys"');
-  for (const check of [deploy[upload + 1], deploy.at(-1)]) {
-    assert.equal(check!.run, 'node --experimental-strip-types worker/scripts/proving-keys.ts check test "$RUNNER_TEMP/proving-keys"');
-    assert.equal(check!.env, undefined);
-  }
-});
+for (const [workflow, kind, worker] of [[D, "test", "iamreal-test"], [PRODUCTION_DEPLOY_WORKFLOW, "production", "iamreal"]] as const) {
+  test(`the ${kind} deploy checks this run's public proving keys without credentials before and after the Worker upload`, () => {
+    const build = stepsOf(workflow, "build");
+    const deploy = stepsOf(workflow, "deploy");
+    assert.ok(build.some((s) => s.run?.includes('proving-keys.ts pack "$RUNNER_TEMP/card-proof"')));
+    const names = deploy.map((s) => s.name);
+    const upload = names.indexOf("Publish the web proving keys");
+    assert.deepEqual(names.slice(upload), [
+      "Publish the web proving keys",
+      "Check the public web proving keys before deploying",
+      `Upload to ${worker}`,
+      "Check the published web proving keys",
+    ]);
+    assert.equal(jobsOf(workflow).deploy!.environment, kind);
+    assert.deepEqual(deploy.filter((step) => /R2_PROVING_KEYS_/.test(JSON.stringify(step))).map((step) => step.name), [names[upload]]);
+    assert.equal(deploy[upload]!.run, `node --experimental-strip-types worker/scripts/proving-keys.ts upload ${kind} "$RUNNER_TEMP/proving-keys"`);
+    for (const check of [deploy[upload + 1], deploy.at(-1)]) {
+      assert.equal(check!.run, `node --experimental-strip-types worker/scripts/proving-keys.ts check ${kind} "$RUNNER_TEMP/proving-keys"`);
+      assert.equal(check!.env, undefined);
+    }
+  });
+}
 const GO_JOB = "  go:\n";
 const CHANGES_CHECKOUT = "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n          fetch-depth: 0\n";
 /** How checks.yml is triggered by the merge queue (#180), as written there. */
@@ -220,6 +224,11 @@ const CHANGES: Record<string, Change[]> = {
   "26a proof key credentials in the post-deploy check": [replace(D, "      - name: Check the published web proving keys\n", "      - name: Check the published web proving keys\n        env:\n          R2_PROVING_KEYS_ACCESS_KEY_ID: ${{ secrets.R2_PROVING_KEYS_ACCESS_KEY_ID_TEST }}\n          R2_PROVING_KEYS_SECRET_ACCESS_KEY: ${{ secrets.R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST }}\n")],
   "26b the key upload points at the DATA bucket": [replace(D, 'proving-keys.ts upload test "$RUNNER_TEMP/proving-keys"', 'proving-keys.ts upload iamreal-test-data "$RUNNER_TEMP/proving-keys"')],
   "26c the key upload takes an account-wide R2 token": [replace(D, "secrets.R2_PROVING_KEYS_ACCESS_KEY_ID_TEST", "secrets.CLOUDFLARE_API_TOKEN_TEST")],
+  "production deploy also runs on a branch push": [replace(PRODUCTION_DEPLOY_WORKFLOW, "    tags:\n", "    branches:\n      - main\n    tags:\n")],
+  "production build bypasses the tested commit requirement": [replace(PRODUCTION_DEPLOY_WORKFLOW, "    needs: tested\n", "")],
+  "production deploy bypasses its environment": [replace(PRODUCTION_DEPLOY_WORKFLOW, "    environment: production\n", "")],
+  "production deploy uses the checkout's test headers": [replace(PRODUCTION_DEPLOY_WORKFLOW, DOWNLOAD + "        with:\n          name: production-headers\n          path: worker/site\n", "")],
+  "production deploy verifies the test keys": [replace(PRODUCTION_DEPLOY_WORKFLOW, "proving-keys.ts check production", "proving-keys.ts check test")],
   "30 on: [pull_request] in checks.yml": [replace(C, "on:\n  pull_request:\n", "on: [pull_request]\n")],
   "31 run: | before the upload": [replace(D, INSTALL_WRANGLER, `${INSTALL_WRANGLER}      - run: |\n          echo hi\n`)],
   "32 a job that calls another workflow": [replace(D, DEPLOY_JOB, `  other:\n    uses: ./.github/workflows/x.yml\n${DEPLOY_JOB}`)],

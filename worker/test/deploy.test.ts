@@ -215,7 +215,7 @@ test("both ways of deploying build and check the card proof page before the Work
   assert.match(local, /finally \{[\s\S]*?rmSync\(PROOF_DIR, \{ recursive: true, force: true \}\);/);
 
   const workflow = statements("build-deploy.ts");
-  assert.ok(increasing(order(workflow, ["buildSite();", "buildDeploy(args[0]!)"])), "build-deploy.ts: the page, then the Worker's build");
+  assert.ok(increasing(order(workflow, ["buildSite(kind);", "buildDeploy(outDir, kind)"])), "build-deploy.ts: the page, then the Worker's build");
   assert.ok(!/deployTokenOf|uploadArgs|WRANGLER\b/.test(workflow), "build-deploy.ts reads no token and uploads nothing");
 });
 

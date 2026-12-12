@@ -1,12 +1,10 @@
-// Deploying the test environment, in three steps that every way of
+// Deploying a site, in three steps that every way of
 // deploying takes:
 //
-// 1. `buildSite()`: the card proof page, the test site's build of web/, put
+// 1. `buildSite()`: the card proof page, the selected site's build of web/, put
 //    into site/proof/ beside wrangler.jsonc and checked (proof-page.ts),
-//    after the common reference string it carries is checked against its
-//    SHA-256 (and downloaded, where there is none).
-//    The other files of site/ (the style sheet, copy.js, _headers, _redirects) are
-//    the repository's.
+//    after building and checking the WASM it carries. CI writes the
+//    production headers into its production checkout.
 // 2. `buildDeploy(outDir)`: the deploy build of the Worker, bundled into a
 //    directory by a wrangler dry run, with no token, then checked
 //    (deploy-build-checks.ts). `bundleWorker` under it is the only place a
@@ -19,29 +17,29 @@
 //    hold (`checkProofPages`, `checkSiteFiles`).
 //
 // `pnpm run deploy:test` (deploy-test.ts) does all three on this computer.
-// The workflow (.github/workflows/deploy-test.yml) runs build-deploy.ts
+// The workflows (deploy-test.yml and deploy-production.yml) run build-deploy.ts
 // (steps 1 and 2) in one job and the upload in another: the Worker's build
 // and the page's build go from the first to the second as artifacts, the
-// page's into site/proof/ of the second's checkout; the four files of
-// site/ in the repository are that checkout's, at the same commit.
+// page's into site/proof/ of the second's checkout. Production also hands
+// off the generated _headers. The other Static Assets come from the same commit.
 // test/workflows.test.ts checks that the workflow's lines are these
 // arguments. Also here: how deploy-test.ts reads the token and the
 // environment wrangler runs in.
 import { spawnSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkClearedOn, checkDeployBuild, checkProofPages, configuredClearedOn, configuredProofPages } from "./deploy-build-checks.ts";
 import { PROOF_DIR, buildProofPage, prepareProofWasm } from "./proof-page.ts";
 import { deployEnvironment } from "./deploy-environment.ts";
+import { type ProofLogKind, siteHeaders } from "./site-files.ts";
 
 export const WORKER_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 /**
- * The arguments every wrangler command here shares.
+ * The flags that keep wrangler from provisioning resources or reading .env
+ * files, also used by measure/deploy.ts.
  *
- * - `--config wrangler.jsonc`: that file and no other. Without it wrangler
- *   would follow a `.wrangler/deploy/config.json` to another one.
- * - `--env test`: the test environment, the only one this deploys.
  * - `--experimental-provision=false`: wrangler 4.160.1 otherwise asks
  *   Cloudflare whether each bound resource exists before it uploads, to
  *   create the ones that do not. The deploy token may not read R2
@@ -59,22 +57,20 @@ export const WORKER_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
  *   CLOUDFLARE_API_BASE_URL and have the token sent to another host. With
  *   /dev/null it loads nothing (test/deploy.test.ts).
  */
-const WRANGLER_ARGS: readonly string[] = ["--config", "wrangler.jsonc", "--env", "test", ...wranglerSafeFlags()];
-
-/** The two flags above that keep wrangler from making resources and from reading `.env` files: also the measurement's (measure/deploy.ts). */
 export function wranglerSafeFlags(): string[] {
   return ["--experimental-provision=false", "--env-file=/dev/null"];
 }
 
 /** The arguments after `wrangler` that bundle the deploy build into `outDir` and upload nothing. */
-export const buildArgs = (outDir: string): string[] => ["deploy", ...WRANGLER_ARGS, "--dry-run", "--containers-rollout=none", "--outdir", outDir];
+export const buildArgs = (outDir: string, kind: ProofLogKind = "test"): string[] =>
+  ["deploy", "--config", "wrangler.jsonc", "--env", kind, ...wranglerSafeFlags(), "--dry-run", "--containers-rollout=none", "--outdir", outDir];
 
 /**
  * The arguments after `wrangler` that upload a build made by `buildDeploy`:
  * `entry` is its `index.js`. wrangler takes the bindings from the selected configuration.
  */
-export const uploadArgs = (entry: string, config = "wrangler.jsonc"): string[] =>
-  ["deploy", entry, "--no-bundle", "--config", config, "--env", "test", ...wranglerSafeFlags()];
+export const uploadArgs = (entry: string, config = "wrangler.jsonc", kind: ProofLogKind = "test"): string[] =>
+  ["deploy", entry, "--no-bundle", "--config", config, "--env", kind, ...wranglerSafeFlags()];
 
 /** Select the manifest digest Docker recorded for the registry we pushed to. */
 export function pushedContainerReference(repository: string, repoDigests: string): string {
@@ -94,8 +90,8 @@ export const WRANGLER = join(WORKER_DIR, "node_modules", ".bin", "wrangler");
  * (test/build.ts); the deploy build has neither. Runs wrangler with no
  * token. Returns what wrangler printed (the bindings, among other things).
  */
-export function bundleWorker(outDir: string, test?: { entry: string; extraArgs: readonly string[] }): string {
-  const args = buildArgs(outDir);
+export function bundleWorker(outDir: string, test?: { entry: string; extraArgs: readonly string[] }, kind: ProofLogKind = "test"): string {
+  const args = buildArgs(outDir, kind);
   if (test) {
     args.splice(1, 0, test.entry);
     args.push(...test.extraArgs);
@@ -105,29 +101,31 @@ export function bundleWorker(outDir: string, test?: { entry: string; extraArgs: 
   return r.stdout;
 }
 
-/** The environment these scripts deploy (`--env test` of WRANGLER_ARGS). */
-const DEPLOYED_ENV = "test";
-
 /**
- * Builds the card proof page of the test environment into site/proof/
+ * Builds the card proof page of the selected environment into site/proof/
  * (emptied first: whatever a computer had there is gone) and checks it;
  * throws if a check fails. The date beside the page's mark of a test
  * log is `TEST_PROOF_LOG_CLEARED_ON` of wrangler.jsonc, checked to be a
  * date before the build is given it. Before the page build it compiles the
  * pinned WASM and checks the two witness calculator digests.
  */
-export function buildSite(): void {
+export function buildSite(kind: ProofLogKind = "test"): void {
   const configured = configuredClearedOn();
   checkClearedOn(configured);
+  const target = configured[kind];
+  if (target?.kind !== kind) throw new Error(`The ${kind} environment must serve the ${kind} proof log`);
+  const clearedOn = kind === "test" ? target.clearedOn as string : null;
   prepareProofWasm();
-  buildProofPage(PROOF_DIR, configured[DEPLOYED_ENV]!.clearedOn as string);
-  checkProofPages(configuredProofPages());
+  buildProofPage(PROOF_DIR, kind, clearedOn);
+  checkProofPages(configuredProofPages(kind));
+  // CI builds production in its own checkout. The committed headers are for test.
+  if (kind === "production") writeFileSync(join(WORKER_DIR, "site", "_headers"), siteHeaders(kind));
 }
 
 /** The deploy build of the Worker in `outDir`, checked; throws if a check fails. Returns what wrangler printed. */
-export function buildDeploy(outDir: string): string {
-  const output = bundleWorker(outDir);
-  checkDeployBuild(outDir, output);
+export function buildDeploy(outDir: string, kind: ProofLogKind = "test"): string {
+  const output = bundleWorker(outDir, undefined, kind);
+  checkDeployBuild(outDir, output, kind);
   return output;
 }
 

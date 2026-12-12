@@ -47,7 +47,7 @@
   // site/favicon.ico, the site's icon (scripts/favicon.ts),
   // site/fonts/, the headings' typeface (a copy of design/fonts/), and site/og-image.png, the
   // link preview's image (a copy of design/screens/og-image.png), are in the repository;
-  // site/proof/ is where the card proof page goes, the test site's build of web/: every
+  // site/proof/ is where the selected site's build of web/ goes: every
   // deploy builds it there first and checks what the directory then holds (scripts/deploy.ts,
   // `buildSite`; scripts/deploy-build-checks.ts, `checkProofPages`). It is not in the repository.
   // - "run_worker_first": the Worker runs first for every path but the files' own: /copy.js, /count.js, /deck.js, /demo.js, /favicon.ico, /feedback.js, /fonts/*, /more.js, /og-image.png, /pages.css, /proof
@@ -58,6 +58,7 @@
   //   file that is there it waits for the first deploy with one (README.md, "Static Assets").
   // - No "binding": the Worker cannot read the files, so whichever it is, none of its code can choose
   //   what a card holder is sent as a file of the card proof page.
+  // - The production build writes its own site/_headers in its separate checkout.
   // - Their headers are site/_headers and the one address of /proof is site/_redirects, both written
   //   by scripts/site-files.ts; a path is otherwise a file's own or 404 ("html_handling",
   //   "not_found_handling": no index.html found for a directory, no page for what is not there).
@@ -226,6 +227,55 @@
           "team_domain": "https://steep-sea-44e4.cloudflareaccess.com",
           "aud": "9cbff6d4482b96b8e3079763f4fd93e7c46b80a4301bd728c49239ab33c19dd7"
         }
+      }
+    },
+    "production": {
+      "name": "iamreal",
+      "workers_dev": false,
+      "preview_urls": false,
+      "containers": [{
+        "class_name": "ProofContainer",
+        "image": "./container.Dockerfile",
+        "image_build_context": "..",
+        "instance_type": { "vcpu": 1, "memory_mib": 3072, "disk_mb": 4000 },
+        "max_instances": 2
+      }],
+      "triggers": { "crons": ["0 * * * *"] },
+      "durable_objects": {
+        "bindings": [
+          { "name": "PROOF_LOG", "class_name": "ProofLog" },
+          { "name": "PROOF_CONTAINER", "class_name": "ProofContainer" },
+          { "name": "COUNTS", "class_name": "Counts" },
+          { "name": "STARTS", "class_name": "Starts" },
+          { "name": "CARD_PROOFS_SWITCH", "class_name": "CardProofsSwitch" },
+          { "name": "FACES", "class_name": "Faces" },
+          { "name": "DISPLAY_STOPS", "class_name": "DisplayStops" }
+        ]
+      },
+      "r2_buckets": [
+        { "binding": "DATA", "bucket_name": "iamreal-data" },
+        { "binding": "CONNECTION_LOG", "bucket_name": "iamreal-logs" }
+      ],
+      "ratelimits": [
+        { "name": "RATE_CHALLENGES", "namespace_id": "2001", "simple": { "limit": 30, "period": 60 } },
+        { "name": "RATE_CARD_STATE", "namespace_id": "2002", "simple": { "limit": 30, "period": 60 } },
+        { "name": "RATE_RECORDS", "namespace_id": "2003", "simple": { "limit": 30, "period": 60 } },
+        { "name": "RATE_CARD_FACE", "namespace_id": "2011", "simple": { "limit": 30, "period": 60 } },
+        { "name": "RATE_PUBLIC_READS", "namespace_id": "2004", "simple": { "limit": 180, "period": 60 } },
+        { "name": "RATE_PAGES", "namespace_id": "2005", "simple": { "limit": 300, "period": 60 } },
+        { "name": "RATE_COUNTS", "namespace_id": "2006", "simple": { "limit": 120, "period": 60 } },
+        { "name": "RATE_FEEDBACK", "namespace_id": "2007", "simple": { "limit": 10, "period": 60 } },
+        { "name": "RATE_FACE_PREVIEWS", "namespace_id": "2009", "simple": { "limit": 30, "period": 60 } },
+        { "name": "RATE_CARD_PAGES", "namespace_id": "2010", "simple": { "limit": 30, "period": 60 } }
+      ],
+      "vars": {
+        "PROOF_LOG_OBJECT_NAME": "proof-log-1",
+        "PROOF_LOG_KIND": "production",
+        "CARD_PROOFS_PAUSED": "false",
+        "REBUILD_PROOF_LOG": "",
+        "COUNT_EVENTS_PER_MINUTE": "600",
+        "CARD_PROOF_STARTS_PER_MINUTE": "60",
+        "FEEDBACK_PER_DAY": "200"
       }
     }
   }

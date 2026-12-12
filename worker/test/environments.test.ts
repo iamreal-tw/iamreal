@@ -17,9 +17,6 @@
 // `PROOF_LOG_OBJECT_NAME` fit each other, which also holds for a deploy from a
 // computer with a configuration that never went through a pull request.
 //
-// There is one environment so far. **When the production environment is
-// added, it gets its own entry in ENVIRONMENTS below**: kind "production",
-// an object name that does not start with `test-`, and its own bucket.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -45,6 +42,7 @@ interface Expected {
 
 const ENVIRONMENTS: Readonly<Record<string, Expected>> = {
   test: { kind: "test", objectNamedAsTest: true, bucket: "iamreal-test-data", logs: "iamreal-test-logs" },
+  production: { kind: "production", objectNamedAsTest: false, bucket: "iamreal-data", logs: "iamreal-logs" },
 };
 
 /** The part of an environment's configuration this file looks at. */
@@ -89,6 +87,13 @@ test("the environments of wrangler.jsonc are the ones checked here", () => {
   assert.equal(rawConfig.r2_buckets, undefined);
 });
 
+test("production uses rate-limit namespaces separate from the test site", () => {
+  const config = join(WORKER_DIR, "wrangler.jsonc");
+  const ids = Object.keys(ENVIRONMENTS).flatMap((env) =>
+    unstable_readConfig({ config, env }, { hideWarnings: true }).ratelimits.map((limit: { namespace_id: string }) => limit.namespace_id));
+  assert.equal(new Set(ids).size, ids.length);
+});
+
 test("altered copies of the test environment's settings are turned away, each for its own reason", () => {
   const real = read("test");
   const expected = ENVIRONMENTS.test!;
@@ -131,7 +136,7 @@ test("a configuration in which an environment has another CPU time than the mirr
   assert.throws(() => checkCpuLimit({}), /has an environment/);
 });
 
-test("every environment sends the files of site/ past the Worker, with the headers of its kind of proof log", () => {
+test("both environments use the shared site directory and production requires its generated headers", () => {
   const sites = configuredSites();
   assert.deepEqual(Object.keys(sites).sort(), Object.keys(ENVIRONMENTS).sort());
   for (const [env, expected] of Object.entries(ENVIRONMENTS)) {
@@ -141,7 +146,7 @@ test("every environment sends the files of site/ past the Worker, with the heade
       binding: undefined,
       htmlHandling: "none",
       notFoundHandling: "none",
-      headers: siteHeaders(expected.kind),
+      headers: siteHeaders("test"),
       redirects: SITE_REDIRECTS,
       // Without site/proof/, where a deploy builds the card proof page: that build is `configuredProofPages`'s to read
       // (test/proof-page.test.ts), and one left there by a deploy build made on this computer changes nothing here.
@@ -169,7 +174,9 @@ test("every environment sends the files of site/ past the Worker, with the heade
   }
   assert.deepEqual(RUN_WORKER_FIRST, ["/*", "!/copy.js", "!/count.js", "!/deck.js", "!/demo.js", "!/favicon.ico", "!/feedback.js", "!/fonts/*", "!/more.js", "!/og-image.png", "!/pages.css", "!/proof", "!/proof/*"]);
   assert.deepEqual(SITE_FILES, ["_headers", "_redirects", "copy.js", "count.js", "deck.js", "demo.js", "favicon.ico", "feedback.js", ...FONT_FILES, "more.js", "og-image.png", "pages.css"]);
-  checkSiteFiles(sites);
+  checkSiteFiles(configuredSites("test"));
+  assert.throws(() => checkSiteFiles(configuredSites("production")), /_headers of the production environment/);
+  checkSiteFiles({ production: { ...sites.production!, headers: siteHeaders("production") } });
   // Set once, at the top level, which every environment shares.
   const { rawConfig } = experimental_readRawConfig({ config: join(WORKER_DIR, "wrangler.jsonc") });
   for (const [env, settings] of Object.entries(rawConfig.env ?? {})) assert.equal((settings as { assets?: unknown }).assets, undefined, `env.${env} has no assets of its own`);
