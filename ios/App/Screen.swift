@@ -29,6 +29,7 @@ struct Screen: Equatable {
         case hang
         /// The page of faces.
         case faces
+        case support
         /// Every account withdrawn, and the server recorded otherwise than step 5 said.
         case withdrawn
         /// 換了新的自然人憑證, opened from the settings: what a new card means, and its first island proof.
@@ -81,6 +82,8 @@ struct Screen: Equatable {
     /// The home screen, in the place of step 1 (#736, 定了的, 2 to 4): what
     /// it shows above the buttons and under them. Nil on every other screen.
     var home: Home?
+    var supportEntry: Button?
+    var homeFaceTiles: [FaceTile] = []
 
     /// "你的島民證明" and the page of faces (#736, 定了的, 19 to 23): the
     /// card, its face's name and credit, and the faces to pick. Nil on
@@ -120,7 +123,8 @@ struct Screen: Equatable {
     /// Every sentence on the screen, in its order: for tests. The
     /// header's are not among them: they are not card-proof.md's.
     var texts: [String] {
-        warnings.flatMap(\.texts) + (notice?.texts ?? []) + (underWay?.texts ?? []) + (home?.texts ?? []) + (faces?.texts ?? []) + blocks.flatMap(\.texts) + (agree?.texts ?? []) + (top.map { [$0.label] } ?? []) + (beside.map { [$0.label] } ?? []) + buttons.map(\.label) + (home?.rowTexts ?? []) + under.flatMap(\.texts) + (home?.endTexts ?? []) + (cancel.map { [$0.label] } ?? [])
+        let main = warnings.flatMap(\.texts) + (notice?.texts ?? []) + (underWay?.texts ?? []) + (home?.texts ?? []) + (faces?.texts ?? []) + blocks.flatMap(\.texts) + (agree?.texts ?? []) + (top.map { [$0.label] } ?? []) + (beside.map { [$0.label] } ?? []) + buttons.map(\.label) + (home?.rowTexts ?? []) + under.flatMap(\.texts) + (home?.endTexts ?? []) + (cancel.map { [$0.label] } ?? [])
+        return main + homeFaceTiles.flatMap(\.texts) + (supportEntry.map { [$0.label] } ?? [])
     }
 
     /// The home screen right after a card proof.
@@ -305,7 +309,7 @@ struct FacePicker: Equatable {
     var failed: [String] = []
     var texts: [String] {
         [title] + [caption, designerNotice, unavailable].compactMap { $0 } + categories.map(\.label)
-            + tiles.flatMap { [$0.name] + ($0.badge.map { [$0] } ?? []) } + (above.map { [$0] } ?? [])
+            + tiles.flatMap(\.texts) + (above.map { [$0] } ?? [])
             + failed
     }
 }
@@ -336,6 +340,9 @@ struct FaceTile: Equatable {
     var action: Action
     /// A small label on the thumbnail: 使用中, on the page of faces (#1001).
     var badge: String? = nil
+    var purchaseLabel: String? = nil
+
+    var texts: [String] { [name, badge, purchaseLabel].compactMap { $0 } }
 }
 
 /// A box above the step: a sentence and a button under it, or the sentence alone.
@@ -420,6 +427,8 @@ enum Block: Equatable {
     case senseDemo(SenseDemo)
     /// What to do, in its place among the others: a number, then the words.
     case numbered(Int, String)
+    case sectionRule
+    case faceThumbnail(Data?)
 
     var texts: [String] {
         switch self {
@@ -444,6 +453,7 @@ enum Block: Equatable {
         case .demo(let demo): return [demo.description, demo.control.label]
         case .senseDemo(let demo): return [demo.description, demo.control.label]
         case .numbered(_, let text): return [text]
+        case .sectionRule, .faceThumbnail: return []
         }
     }
 }
@@ -650,6 +660,13 @@ enum Action: Equatable {
     case pickFace(String)
     /// 看全部, and 換一張卡面: the page of faces.
     case allFaces
+    case homeFace(String)
+    case openSupport(String?)
+    case supportDetails
+    case buyFace(String)
+    case useSupportFace(String)
+    case restorePurchases
+    case refundFace(String)
     /// A category of the page of faces.
     case faceCategory(String)
     /// The page of faces' button with a permit, 換成這一張.

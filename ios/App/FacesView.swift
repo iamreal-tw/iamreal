@@ -110,6 +110,21 @@ enum FacesView {
         }
     }
 
+    struct Thumbnail: View {
+        let data: Data?
+        let radius: CGFloat
+
+        var body: some View {
+            Theme.soft.color.aspectRatio(FacesView.cardAspect, contentMode: .fit)
+                .overlay {
+                    if let data, let picture = UIImage(data: data) {
+                        Image(uiImage: picture).resizable().scaledToFill()
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: radius))
+        }
+    }
+
     /// One face: its thumbnail, framed in ink when it is the one shown, its name under it.
     struct Tile: View {
         let tile: FaceTile
@@ -120,13 +135,7 @@ enum FacesView {
                 VStack(alignment: .leading, spacing: 6) {
                     // As wide as its column and of the card's shape, whatever the picture's: an overlay does not stretch what it
                     // is over, and what is outside is cut off.
-                    Theme.soft.color
-                    .aspectRatio(FacesView.cardAspect, contentMode: .fit)
-                    .overlay {
-                        if let data = tile.thumbnail, let picture = UIImage(data: data) {
-                            Image(uiImage: picture).resizable().scaledToFill()
-                        }
-                    }
+                    Thumbnail(data: tile.thumbnail, radius: 8)
                     .overlay(alignment: .topLeading) {
                         if let badge = tile.badge {
                             Text(badge).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.bg.color)
@@ -135,7 +144,14 @@ enum FacesView {
                                 .padding(6)
                         }
                     }
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .overlay(alignment: .bottomTrailing) {
+                        if let purchase = tile.purchaseLabel {
+                            Text(purchase).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.bg.color)
+                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                .background(Theme.ink.color).clipShape(Capsule())
+                                .padding(6)
+                        }
+                    }
                     .contentShape(Rectangle())
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(tile.picked ? Theme.ink.color : Theme.line.color, lineWidth: tile.picked ? 3 : 1))
                     Text(tile.name).font(Theme.body(Theme.sizeSmall)).foregroundColor(Theme.text.color)
@@ -144,7 +160,7 @@ enum FacesView {
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel([tile.name, tile.badge].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityLabel(tile.texts.joined(separator: ", "))
             .accessibilityAddTraits(tile.picked ? [.isButton, .isSelected] : .isButton)
         }
     }

@@ -244,6 +244,17 @@ struct ScreenView: View {
             }
             buttonRows
             if case .kept(let kept) = screen.home { HomeRowsView(rows: kept.rows, ask: kept.ask, expires: kept.expires, perform: perform) }
+            if !screen.homeFaceTiles.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 12) {
+                        ForEach(screen.homeFaceTiles, id: \.code) { tile in
+                            FacesView.Tile(tile: tile, perform: perform).frame(width: 144)
+                        }
+                    }
+                    .padding(2)
+                }
+                .padding(.top, 12)
+            }
         }
     }
 
@@ -393,6 +404,9 @@ struct ScreenView: View {
                     }
                 }
                 .frame(maxWidth: .infinity)
+            }
+            if let support = screen.supportEntry {
+                HomeRowsView(rows: [HomeRow(button: support)], perform: perform).padding(.top, 12)
             }
             // The way out of the card proof, as a link.
             if let cancel = screen.cancel {
@@ -569,6 +583,13 @@ struct ScreenView: View {
             display(text, Theme.sizeLead, Theme.leadingHeading).padding(.top, 28)
         case .small(let text):
             small(text).padding(.top, 12)
+        case .sectionRule:
+            Rectangle().fill(Theme.line.color).frame(height: 1).padding(.top, 20)
+        case .faceThumbnail(let data):
+            FacesView.Thumbnail(data: data, radius: Theme.radiusPanel.value)
+                .overlay(RoundedRectangle(cornerRadius: Theme.radiusPanel.value).strokeBorder(Theme.line.color))
+                .padding(.top, 12)
+                .accessibilityHidden(true)
         case .signed(let sentence, let account, let facts):
             // All of what is signed or made public, and nothing else, in one frame: written as on the island proof, the account
             // large on a line of its own, smaller when it is long.

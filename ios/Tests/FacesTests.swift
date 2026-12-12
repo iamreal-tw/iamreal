@@ -485,6 +485,7 @@ final class FacesTests: XCTestCase {
     final class Faces: FaceBackend {
         var asked: [String] = []
         var list = FacesTests.listBody
+        var thumbnailImage = Data([0x89, 0x50])
         /// A preview asked for waits until `held` is resumed.
         var holdsPreviews = false
         /// The card as the server draws it with a face; by default no picture at all, the face's code.
@@ -499,7 +500,7 @@ final class FacesTests: XCTestCase {
 
         func thumbnail(_ path: String) async throws -> Data {
             asked.append("thumbnail")
-            return Data([0x89, 0x50])
+            return thumbnailImage
         }
 
         func facePreview(shortID: String, face: String) async throws -> Data {
@@ -511,12 +512,14 @@ final class FacesTests: XCTestCase {
 
         /// How `card-face` fails, when it does.
         var chooseFails: BackendFailure?
+        var paidChoices: [PurchaseReceipt] = []
         /// What happens while `card-face` is on its way.
         var onChoose: () -> Void = {}
 
-        func chooseFace(_ card: CardProofFlow.FaceCard?, permit: String, face: String) async throws -> String? {
+        func chooseFace(_ card: CardProofFlow.FaceCard?, permit: String, face: String, purchase: PurchaseReceipt?) async throws -> String? {
             // The body's keys, as HTTPBackend sends them.
             asked.append(card == nil ? "card-face permit=\(permit) face=\(face)" : "card-face \(face)")
+            if let purchase { paidChoices.append(purchase) }
             onChoose()
             if let chooseFails { throw chooseFails }
             return "fedcba987654"
@@ -555,8 +558,12 @@ final class FacesTests: XCTestCase {
 
     private final class NoBackend: Backend {
         var failure = BackendFailure(code: "network", requestID: nil)
+        var cardProofConfig: Data?
 
-        func config(start: Bool) async throws -> Data { throw failure }
+        func config(start: Bool) async throws -> Data {
+            if let cardProofConfig { return cardProofConfig }
+            throw failure
+        }
         func crlIndex() async throws -> Data { throw BackendFailure(code: "network", requestID: nil) }
         func crl(sha256: String) async throws -> Data { throw BackendFailure(code: "network", requestID: nil) }
         func cardState(_ body: Data) async throws -> Data { throw BackendFailure(code: "network", requestID: nil) }
@@ -573,7 +580,7 @@ final class FacesTests: XCTestCase {
 
     static let permit = KeptProof.Permit(text: "2.138.1795327200.1803139200.6a6a", expires: 1_803_139_200)
 
-    private func model(_ faces: FaceBackend, _ pages: Pages, _ backend: NoBackend = NoBackend(), store: MemoryKeptProofStore? = nil, clock: Clock? = nil, kept: KeptProofs? = nil) -> CardProofModel {
+    private func model(_ faces: FaceBackend, _ pages: Pages, _ backend: NoBackend = NoBackend(), store: MemoryKeptProofStore? = nil, clock: Clock? = nil, kept: KeptProofs? = nil, purchases: FacePurchases? = nil) -> CardProofModel {
         let kept = kept ?? KeptProofs(
             store: store ?? MemoryKeptProofStore(KeptProof(
                 shortID: "7K2Q9FM4XD", platform: "threads", account: "alice", ordinal: 128, lastCardProof: "2026-11-06",
@@ -588,12 +595,230 @@ final class FacesTests: XCTestCase {
             reminders: Reminders(store: MemoryReminderStore(), notifier: FakeNotifier(), clock: Date.init, calendar: .current),
             openSchedule: {}, openSettings: {}, site: URL(string: "https://test.invalid")!,
             open: { _ in }, copyText: { _ in }, share: { _ in },
-            kept: kept, faces: faces))
+            kept: kept, faces: faces, purchases: purchases))
     }
 
     private func until(_ what: String, _ condition: () -> Bool) async throws {
         for _ in 0..<300 where !condition() { try await Task.sleep(nanoseconds: 10_000_000) }
         XCTAssertTrue(condition(), what)
+    }
+
+    func testSupportCanBuyWithoutAnIslandProof() async throws {
+        let store = FakeFaceStore()
+        var registered: [PurchaseReceipt] = []
+        let purchases = FacePurchases(store: store) { registered.append($0) }
+        let faces = Faces()
+        faces.list = Self.supportList
+        faces.thumbnailImage = try Repository.data("design/faces/lily.png")
+        let pages = Pages(proofsToday: 0)
+        let model = model(faces, pages, store: MemoryKeptProofStore(), clock: Clock(), purchases: purchases)
+
+        XCTAssertEqual(model.screen.supportEntry?.label, copy("app_support.title"))
+        model.perform(.openSupport(nil))
+        try await until("the price from the store") { model.screen.texts.contains(store.price) }
+        XCTAssertTrue(model.screen.texts.contains(copy("app_support.apple_refund_policy")))
+        XCTAssertFalse(model.screen.texts.contains(copy("app_support.apple_refund")))
+        await Snapshot.save(model, as: "app-support-price-phone")
+        defer { Snapshot.clear() }
+        model.perform(.buyFace(Self.supportFace))
+        try await until("purchase owned without a proof") {
+            model.screen.texts.contains(self.copy("app_support.owned_without_proof"))
+        }
+        XCTAssertEqual(registered, [store.receipt])
+        XCTAssertTrue(model.screen.texts.contains(copy("app_support.apple_refund")))
+        XCTAssertEqual(pages.asked, [])
+        await Snapshot.save(model, as: "app-support-owned-phone")
+    }
+
+    func testThePickerPreviewsAnUnownedFaceThenSupportLetsTheBuyerApplyIt() async throws {
+        let store = FakeFaceStore()
+        let purchases = FacePurchases(store: store) { _ in }
+        let faces = Faces()
+        faces.list = Self.supportList
+        let kept = keptWithPermit()
+        let model = model(faces, Pages(proofsToday: 0), store: kept, clock: Clock(), purchases: purchases)
+
+        model.perform(.allFaces)
+        try await until("the price on the thumbnail") { model.screen.faces?.tiles.first?.purchaseLabel == store.price }
+        model.perform(.pickFace(Self.supportFace))
+        try await until("the preview") { model.screen.faces?.image == Data(Self.supportFace.utf8) }
+        XCTAssertEqual(model.screen.buttons.last?.label, copy("app_support.title"))
+        XCTAssertEqual(model.screen.buttons.last?.action, .openSupport(Self.supportFace))
+        model.perform(.openSupport(Self.supportFace))
+        model.perform(.buyFace(Self.supportFace))
+        try await until("the apply button") { model.screen.texts.contains(self.copy("app_support.use")) }
+        model.perform(.useSupportFace(Self.supportFace))
+        try await until("back to the home screen with the face") { model.screen.step == .home && kept.proof?.face?.code == Self.supportFace }
+        XCTAssertEqual(faces.paidChoices, [store.receipt])
+        XCTAssertEqual(model.screen.homeFaceTiles.first?.purchaseLabel, copy("app_support.owned"))
+        XCTAssertEqual(kept.proof?.facePermit, Self.permit)
+    }
+
+    func testWithAnExpiredPermitThePurchasedFaceStartsTheExistingUpdateFlow() async throws {
+        let store = FakeFaceStore()
+        store.owned = [store.transaction()]
+        let purchases = FacePurchases(store: store) { _ in }
+        let faces = Faces()
+        faces.list = Self.supportList
+        let backend = NoBackend()
+        backend.cardProofConfig = Data(#"{"paused":false,"crl_max_age_days":3,"platforms":[{"platform":"threads","display_name":"Threads","username_format":"[a-z0-9._]{1,30}"}]}"#.utf8)
+        let kept = keptWithPermit()
+        kept.proof?.facePermit?.expires = 1_799_999_999
+        let model = model(faces, Pages(proofsToday: 0), backend, store: kept, clock: Clock(), purchases: purchases)
+
+        model.perform(.openSupport(nil))
+        try await until("the update button") { model.screen.texts.contains(self.copy("app_faces.use_after_check")) }
+        model.perform(.useSupportFace(Self.supportFace))
+        try await until("the update PIN screen") { model.screen.step == .pin }
+        XCTAssertEqual(model.screen.underWay?.title, copy("app_faces.under_way_title", ["face": "2027 年度支持者卡面"]))
+        XCTAssertNil(kept.proof?.facePermit)
+        XCTAssertEqual(faces.paidChoices, [], "no change can be sent with an expired permit")
+    }
+
+    func testPendingPaymentCompletesThroughTheListenerAndCanBeRefunded() async throws {
+        let store = FakeFaceStore()
+        store.pending = true
+        var registered: [PurchaseReceipt] = []
+        let purchases = FacePurchases(store: store) { registered.append($0) }
+        let faces = Faces()
+        faces.list = Self.supportList
+        let model = model(faces, Pages(proofsToday: 0), store: MemoryKeptProofStore(), clock: Clock(), purchases: purchases)
+
+        model.perform(.openSupport(nil))
+        try await until("price and listener") { model.screen.texts.contains(store.price) && store.onUpdate != nil }
+        model.perform(.buyFace(Self.supportFace))
+        try await until("pending payment") { model.screen.texts.contains(self.copy("app_support.pending")) }
+        XCTAssertTrue(registered.isEmpty)
+        XCTAssertFalse(model.screen.texts.contains(copy("app_support.apple_refund")))
+
+        let transaction = store.transaction()
+        store.owned = [transaction]
+        store.onUpdate?(.completed(transaction))
+        try await until("owned after the update") { model.screen.texts.contains(self.copy("app_support.owned_without_proof")) }
+        model.perform(.refundFace(Self.supportFace))
+        try await until("the store opens the refund form") { store.refunds == [transaction.id] }
+        XCTAssertEqual(registered, [store.receipt])
+
+        store.owned = []
+        store.onUpdate?(.revoked(productID: Self.supportProduct, id: transaction.id))
+        XCTAssertFalse(model.screen.texts.contains(copy("app_support.apple_refund")))
+        XCTAssertFalse(model.screen.texts.contains(copy("app_support.owned_without_proof")))
+    }
+
+    func testRestoreFindsThePurchaseAndA503RegistrationIsRetried() async throws {
+        let store = FakeFaceStore()
+        store.sync = { [weak store] in
+            if let store { store.owned = [store.transaction()] }
+        }
+        var attempts: [PurchaseReceipt] = []
+        let purchases = FacePurchases(store: store) {
+            attempts.append($0)
+            if attempts.count == 1 { throw BackendFailure(code: "busy", requestID: nil, status: 503, retryAfter: 1) }
+        }
+        let faces = Faces()
+        faces.list = Self.supportList
+        let model = model(faces, Pages(proofsToday: 0), store: MemoryKeptProofStore(), clock: Clock(), purchases: purchases)
+
+        model.perform(.openSupport(nil))
+        try await until("before restore, no purchase") { model.screen.texts.contains(store.price) }
+        XCTAssertTrue(model.screen.texts.contains(copy("app_support.apple_restore")))
+        model.perform(.restorePurchases)
+        try await until("retry status") { model.screen.texts.contains(self.copy("app_support.retrying")) }
+        XCTAssertFalse(model.screen.texts.contains(copy("app_support.rejected")))
+        XCTAssertEqual(store.finished, [])
+        try await until("ownership and finish after retry") {
+            model.screen.texts.contains(self.copy("app_support.owned_without_proof")) && store.finished == [1]
+        }
+        XCTAssertEqual(attempts, [store.receipt, store.receipt])
+    }
+
+    func testRestoreOfAFinishedPurchaseRemainsOwnedAfterItsSaleEnds() async throws {
+        let store = FakeFaceStore()
+        store.sync = { [weak store] in
+            guard let store else { return }
+            var transaction = store.transaction()
+            transaction.needsRegistration = false
+            store.owned = [transaction]
+        }
+        let purchases = FacePurchases(store: store) { _ in XCTFail("registration was already finished") }
+        let faces = Faces()
+        faces.list = Self.supportList
+        let clock = Clock()
+        clock.now.addTimeInterval(365 * 24 * 60 * 60)
+        let model = model(faces, Pages(proofsToday: 0), store: MemoryKeptProofStore(), clock: clock, purchases: purchases)
+
+        model.perform(.openSupport(nil))
+        try await until("sale is over") { model.screen.texts.contains(self.copy("app_support.sold_out")) }
+        XCTAssertFalse(model.screen.texts.contains(copy("app_support.buy")))
+        model.perform(.restorePurchases)
+        try await until("previously delivered purchase") {
+            model.screen.texts.contains(self.copy("app_support.owned_without_proof"))
+        }
+        XCTAssertTrue(model.screen.texts.contains(copy("app_support.apple_refund")))
+        XCTAssertEqual(store.finished, [])
+    }
+
+    func testBusyFaceChangeKeepsThePreviewAndCanBeRetried() async throws {
+        let store = FakeFaceStore()
+        store.owned = [store.transaction()]
+        let purchases = FacePurchases(store: store) { _ in }
+        let faces = Faces()
+        faces.list = Self.supportList
+        faces.chooseFails = BackendFailure(code: "busy", requestID: nil, status: 503, retryAfter: 1)
+        let kept = keptWithPermit()
+        let model = model(faces, Pages(proofsToday: 0), store: kept, clock: Clock(), purchases: purchases)
+
+        model.perform(.openSupport(nil))
+        try await until("the apply button") { model.screen.texts.contains(self.copy("app_support.use")) }
+        model.perform(.useSupportFace(Self.supportFace))
+        try await until("retry feedback") { model.screen.texts.contains(self.copy("app_support.apply_busy")) }
+        XCTAssertEqual(model.screen.step, .faces)
+        XCTAssertEqual(model.screen.buttons.last?.enabled, false)
+        XCTAssertEqual(model.screen.faces?.tiles.first?.purchaseLabel, copy("app_support.owned"))
+        XCTAssertEqual(kept.proof?.face?.code, "black-bear")
+        model.perform(.chooseFace)
+        XCTAssertEqual(faces.paidChoices, [store.receipt])
+
+        faces.chooseFails = nil
+        try await until("the button allows retry") { model.screen.buttons.last?.enabled == true }
+        model.perform(.chooseFace)
+        try await until("applied after retry") { model.screen.step == .home && kept.proof?.face?.code == Self.supportFace }
+        XCTAssertEqual(faces.paidChoices, [store.receipt, store.receipt])
+    }
+
+    private static let supportFace = "support27"
+    private static let supportProduct = "support.2027"
+    private static let supportList = Data(#"""
+    {"faces":[{"code":"support27","name":"2027 年度支持者卡面","credit":"島民證明提供","thumbnail":"\#(thumb("a"))","product_id":"support.2027","sale_end_date":"2027-12-31"}],
+     "categories":[{"code":"support","name":"支持島民證明","faces":["support27"]}],"row":["support27"]}
+    """#.utf8)
+
+    private final class FakeFaceStore: FaceStore {
+        let price = "NT$1"
+        let receipt = PurchaseReceipt(productID: FacesTests.supportProduct, credential: "fake.signed.transaction")
+        var owned: [FaceStoreTransaction] = []
+        var onUpdate: (@MainActor (FaceStoreUpdate) -> Void)?
+        var pending = false
+        var refunds: [UInt64] = []
+        var finished: [UInt64] = []
+        var sync: () -> Void = {}
+
+        func prices(for products: Set<String>) async throws -> [String: String] {
+            products.contains(receipt.productID) ? [receipt.productID: price] : [:]
+        }
+        func entitlements() async -> [FaceStoreTransaction] { owned }
+        func observe(_ receive: @escaping @MainActor (FaceStoreUpdate) -> Void) async { onUpdate = receive }
+        func purchase(_ productID: String) async throws -> FaceStoreResult {
+            if pending { return .pending }
+            let transaction = transaction()
+            owned = [transaction]
+            return .completed(transaction)
+        }
+        func restore() async throws { sync() }
+        func refund(_ id: UInt64) async throws { refunds.append(id) }
+        func transaction() -> FaceStoreTransaction {
+            FaceStoreTransaction(id: 1, receipt: receipt, finish: { [weak self] in self?.finished.append(1) })
+        }
     }
 
     func testFromTheHomeScreenThePageAsksTodayAndPreviewsWithoutChoosing() async throws {
@@ -1082,7 +1307,7 @@ final class FacesTests: XCTestCase {
             return Data(face.utf8)
         }
 
-        func chooseFace(_ card: CardProofFlow.FaceCard?, permit: String, face: String) async throws -> String? { "0123456789ab" }
+        func chooseFace(_ card: CardProofFlow.FaceCard?, permit: String, face: String, purchase: PurchaseReceipt?) async throws -> String? { "0123456789ab" }
     }
 
     private func seconds(until condition: () -> Bool) async throws -> Double {

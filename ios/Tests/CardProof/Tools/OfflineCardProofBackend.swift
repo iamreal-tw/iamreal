@@ -64,7 +64,7 @@ final class OfflineCardProofBackend: Backend, CardPageBackend, FaceBackend {
     func faces() async throws -> Data { Data(#"{"faces":[],"categories":[]}"#.utf8) }
     func thumbnail(_ path: String) async throws -> Data { throw unexpected("thumbnail") }
     func facePreview(shortID: String, face: String) async throws -> Data { throw unexpected("face-preview") }
-    func chooseFace(_ card: CardProofFlow.FaceCard?, permit: String, face: String) async throws -> String? {
+    func chooseFace(_ card: CardProofFlow.FaceCard?, permit: String, face: String, purchase: PurchaseReceipt?) async throws -> String? {
         throw unexpected("card-face")
     }
 

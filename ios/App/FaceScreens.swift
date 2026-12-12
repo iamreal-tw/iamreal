@@ -34,6 +34,10 @@ extension Screens {
         var category: String?
         /// 下一步 or 換成這一張 waits until the server has the face.
         var goingOn = false
+        var store = FacePurchases.Display()
+        var todayInTaiwan = Day(1970, 1, 1)
+
+        var pickedProduct: String?
     }
 
     /// The parts both screens have: the card and its line, the faces with the one shown marked.
@@ -49,7 +53,9 @@ extension Screens {
         let tiles: [FaceTile] = codes.compactMap { code in
             guard let face = state.list?.face(code) else { return nil }
             let inUse = code == state.face?.code
-            return FaceTile(code: code, name: face.name, thumbnail: state.thumbnails[code], picked: code == shownCode, action: .pickFace(code), badge: inUse ? copy("faces.in_use") : nil)
+            return FaceTile(code: code, name: face.name, thumbnail: state.thumbnails[code], picked: code == shownCode,
+                            action: .pickFace(code), badge: inUse ? copy("faces.in_use") : nil,
+                            purchaseLabel: purchaseLabel(face, state.store, today: state.todayInTaiwan))
         }
         let image = state.picked == nil ? state.image : state.preview
         return FacePicker(
@@ -68,7 +74,15 @@ extension Screens {
             unavailable: state.listFailed ? copy("faces.unavailable") : nil,
             categories: [],
             tiles: tiles,
-            failed: state.failure.map { [$0.code] + ($0.requestID.map { [copy("stops.request_id", ["request_id": $0])] } ?? []) } ?? [])
+            failed: state.failure.map { failure in
+                let key: String?
+                switch failure.code {
+                case "purchase_retry": key = "app_support.apply_busy"
+                case "purchase_pending": key = "app_support.pending"
+                case "purchase_required", "purchase_invalid", "product_mismatch", "purchase_revoked": key = "app_support.rejected"
+                default: key = nil
+                }
+                return [key.map { copy($0) } ?? failure.code] + (failure.requestID.map { [copy("stops.request_id", ["request_id": $0])] } ?? []) } ?? [])
     }
 
     /// 選一張卡面, after a record of a card that had no account before: the page of faces, with a title and one button. A face
@@ -79,8 +93,21 @@ extension Screens {
         picker.title = copy("app_sign.face_title")
         if state.expired { picker.failed = [copy("faces.expired")] }
         if state.failure != nil { picker.failed.insert(copy("app_faces.not_changed"), at: 0) }
-        let use = Button(label: copy(state.goingOn ? "common.working" : "app_sign.face_use"), action: .useFirstFace, enabled: !state.goingOn)
+        if let support = supportButton(state) {
+            return Screen(step: .yours, blocks: [], buttons: [support], faces: picker)
+        }
+        let product = state.pickedProduct
+        let update = product != nil && !state.permit
+        let key = state.goingOn ? "common.working" : update ? "app_faces.use_after_check" : "app_sign.face_use"
+        if update { showDailyLimit(state.today, in: &picker) }
+        let enabled = !picker.aboveStops && !state.goingOn && (product.map(state.store.canApply) ?? true)
+        let use = Button(label: copy(key), action: update ? .useFace : .useFirstFace, enabled: enabled)
         return Screen(step: .yours, blocks: [], buttons: [use], faces: picker)
+    }
+
+    private func supportButton(_ state: FaceState) -> Button? {
+        guard let code = state.picked, let product = state.pickedProduct, state.store.statuses[product] != .owned else { return nil }
+        return Button(label: supportEntry.label, action: .openSupport(code), enabled: !state.goingOn)
     }
 
     /// The parts of the page of faces besides its buttons.
@@ -90,7 +117,7 @@ extension Screens {
         let pages = categories.map { self.picker(state, codes: $0.faces).tiles }
         var picker = picker(state, codes: chosen.map { categories[$0].faces } ?? [])
         picker.pages = pages
-        picker.categories = categories.map { Button(label: $0.name, action: .faceCategory($0.code)) }
+        picker.categories = categories.map { Button(label: $0.code == "support" ? supportEntry.label : $0.name, action: .faceCategory($0.code)) }
         picker.category = chosen
         return picker
     }
@@ -105,17 +132,24 @@ extension Screens {
         // The failure can arrive before choosing finishes. Show it when Back is available again.
         if state.goingOn { picker.failed = [] }
         // Nothing other than the card's face picked: nothing to choose, nor to read the card for.
-        let other = state.picked != nil && state.picked != state.face?.code && !state.goingOn
+        let other = state.picked != nil && state.picked != state.face?.code && !state.goingOn &&
+            (state.pickedProduct.map(state.store.canApply) ?? true)
         let back = Button(label: copy("common.back"), action: .back, enabled: !state.goingOn)
+        if let support = supportButton(state) {
+            return Screen(step: .faces, blocks: [], buttons: [back, support], faces: picker)
+        }
         if state.permit {
             let choose = Button(label: copy(state.goingOn ? "common.working" : "faces.use"), action: .chooseFace, enabled: other)
             return Screen(step: .faces, blocks: [], buttons: [back, choose], faces: picker)
         }
-        let full = state.today.map { $0.proofs >= $0.limit } ?? false
-        picker.aboveStops = full
-        // What the card proof changes besides the face is said on its screens (ReminderScreens.underWay): here, only what stops it.
-        picker.above = full ? copy("app_faces.daily_limit", ["count": String(state.today?.limit ?? 0)]) : nil
-        let use = Button(label: copy("app_faces.use_after_check"), action: .useFace, enabled: !full && other)
+        showDailyLimit(state.today, in: &picker)
+        let use = Button(label: copy("app_faces.use_after_check"), action: .useFace, enabled: !picker.aboveStops && other)
         return Screen(step: .faces, blocks: [], buttons: [back, use], faces: picker)
+    }
+
+    private func showDailyLimit(_ today: (proofs: Int, limit: Int)?, in picker: inout FacePicker) {
+        guard let today, today.proofs >= today.limit else { return }
+        picker.aboveStops = true
+        picker.above = copy("app_faces.daily_limit", ["count": String(today.limit)])
     }
 }

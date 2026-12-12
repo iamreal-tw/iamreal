@@ -177,6 +177,13 @@
 				BuildIndependentTargetsInParallel = 1;
 				LastUpgradeCheck = 2720;
 				TargetAttributes = {
+					1A0000000000000000000017 = {
+						SystemCapabilities = {
+							com.apple.InAppPurchase = {
+								enabled = 1;
+							};
+						};
+					};
 					1A000000000000000000001C = {
 						TestTargetID = 1A0000000000000000000017;
 					};

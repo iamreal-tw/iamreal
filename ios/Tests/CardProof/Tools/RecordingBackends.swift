@@ -63,12 +63,12 @@ struct RecordingFaces: FaceBackend {
         }
     }
 
-    func chooseFace(_ card: CardProofFlow.FaceCard?, permit: String, face: String) async throws -> String? {
+    func chooseFace(_ card: CardProofFlow.FaceCard?, permit: String, face: String, purchase: PurchaseReceipt?) async throws -> String? {
         try await recorder.answer("card-face \(face)") {
             // Sent with the permit alone: no scope string, no scoped ID (HTTPBackend.chooseFace).
             if card == nil { await recorder.asked("alone \(face)") }
             if await fails() { throw BackendFailure(code: "busy", requestID: "0123456789abcdef", status: 503) }
-            return try await backend.chooseFace(card, permit: permit, face: face)
+            return try await backend.chooseFace(card, permit: permit, face: face, purchase: purchase)
         }
     }
 }

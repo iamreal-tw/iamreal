@@ -99,6 +99,9 @@ final class FaceChoosing {
         } catch {
             let failure = error as? BackendFailure
             let why = NotChosen.failed(code: failure?.code ?? "network", requestID: failure?.requestID)
+            if let failure, failure.code == "purchase_retry" || FacePurchases.refusal(failure) != nil {
+                return fail(why, code)
+            }
             unsure = why
             if await card.ask() { unsure = nil }
             // It was carried out after all: nothing to tell.

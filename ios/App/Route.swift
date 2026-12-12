@@ -152,7 +152,7 @@ struct Route: Equatable {
         case .confirm: return Place(step: confirm, of: last)
         case .yours: return Place(step: confirm + 1, of: last)
         case .hang: return Place(step: last, of: last)
-        case .unavailable, .home, .faces, .withdrawn, .newCard, .anotherCard, .redacted: return nil
+        case .unavailable, .home, .faces, .support, .withdrawn, .newCard, .anotherCard, .redacted: return nil
         }
     }
 }

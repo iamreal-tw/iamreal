@@ -42,6 +42,7 @@ final class CardProofModel: ObservableObject {
         var kept: KeptProofs?
         /// The server's requests of choosing a face; none: no faces are offered.
         var faces: FaceBackend?
+        var purchases: FacePurchases? = nil
         var accountDisplay: ((String) async -> OwnerDisplay)? = nil
         /// Keeps the phone from locking by itself: while a card is read and what it signed goes on its way.
         var keepAwake: (Bool) -> Void = { _ in }
@@ -285,6 +286,11 @@ final class CardProofModel: ObservableObject {
     private var faceToday: (proofs: Int, limit: Int)?
     /// Link entry waits for a choice in the app before a daily-limit check.
     private var faceTodayDeferred = false
+    private var supportOpen = false
+    private var supportFace: String?
+    /// The catalogue may refresh while an update is under way; a paid choice must still carry its receipt.
+    private var updatingPaidProduct: String?
+    private var retryingPaidFace: (code: String, product: String)?
     private enum FromReminder {
         case asked
         /// "一週後再提醒我" was pressed.
@@ -299,16 +305,22 @@ final class CardProofModel: ObservableObject {
         shown = Screen(step: .unavailable, blocks: [])
         screen = home()
         pictures.changed = { [weak self] in self?.redraw() }
+        deps.purchases?.changed = { [weak self] in
+            guard let self else { return }
+            if self.onHome, self.deps.kept?.proof != nil { self.pictures.show(self.homeFaceCodes()) }
+            self.redraw()
+        }
         deps.reminders.observe { [weak self] in self?.redraw() }
         deps.kept?.observe { [weak self] in
+            guard let self else { return }
             // Forgotten, or gone from the server: its card's certificate is not told of any more.
-            if deps.kept?.proof == nil {
-                deps.reminders.forgetCertificate()
+            if self.deps.kept?.proof == nil {
+                self.deps.reminders.forgetCertificate()
                 // Nor is a picture of it left on the page of faces opened from the home screen.
-                if self?.finished == nil { self?.pictures.forgetPreviews() }
+                if self.finished == nil { self.pictures.forgetPreviews() }
                 CardPicture.forget()
             }
-            self?.redraw()
+            self.redraw()
         }
     }
 
@@ -489,6 +501,22 @@ final class CardProofModel: ObservableObject {
         case .report(let requestID): deps.openFeedback(requestID)
         case .pickFace(let code): pickFace(code)
         case .allFaces: openFacesPage()
+        case .homeFace(let code):
+            guard screen.home != nil, pictures.list?.face(code) != nil else { return }
+            openFacesPage()
+            pickFace(code)
+        case .openSupport(let code): openSupport(code)
+        case .supportDetails:
+            guard supportOpen else { return }
+            deps.open(deps.site.appendingPathComponent("support"))
+        case .buyFace(let code): buySupportFace(code)
+        case .useSupportFace(let code): useSupportFace(code)
+        case .restorePurchases:
+            guard supportOpen, let purchases = deps.purchases else { return }
+            Task { await purchases.restore() }
+        case .refundFace(let code):
+            guard supportOpen, let product = pictures.list?.face(code)?.productID, let purchases = deps.purchases else { return }
+            Task { await purchases.refund(product) }
         case .faceCategory(let code):
             guard facesShown else { return }
             faceCategory = code
@@ -549,6 +577,7 @@ final class CardProofModel: ObservableObject {
             cardLands = cardIsHere
         }
         reset()
+        updatingPaidProduct = nil
         askConfigAgain()
         screen = before()
     }
@@ -556,8 +585,16 @@ final class CardProofModel: ObservableObject {
     /// The home screen as things are, with nothing sent: what `before` shows, and the model's first screen.
     private func home() -> Screen {
         // A phone that cannot read a card, a version that can no longer do a card proof: in the place of step 1.
-        guard deps.canReadCards() else { return screens.noNFC() }
-        if case .stop(let from) = version { return screens.tooOld(from: from) }
+        var unavailable: Screen?
+        if !deps.canReadCards() {
+            unavailable = screens.noNFC()
+        } else if case .stop(let from) = version {
+            unavailable = screens.tooOld(from: from)
+        }
+        if var unavailable {
+            if deps.purchases != nil { unavailable.supportEntry = screens.supportEntry }
+            return unavailable
+        }
         var updateFrom: String?
         if case .okUntil(let from) = version { updateFrom = from }
         let reminderScreens = ReminderScreens(appCopy: deps.appCopy)
@@ -572,7 +609,21 @@ final class CardProofModel: ObservableObject {
             notice: notice, pauseReason: pauseReason, updateFrom: updateFrom, ended: ended, withdrawn: withdrawnNote, finished: justFinished, cardLands: cardLands, busy: startTurnedAway, starting: starting != nil,
             reminder: reminderScreens.home(deps.reminders), today: Self.taiwanDay(deps.flow.clock()), display: deps.kept?.display,
             interruptedProof: showInterruptedProof)
-        return screens.home(deps.kept?.proof, state)
+        var home = screens.home(deps.kept?.proof, state)
+        if let purchases = deps.purchases {
+            home.supportEntry = screens.supportEntry
+            if let proof = deps.kept?.proof {
+                let store = purchases.display
+                home.homeFaceTiles = homeFaceCodes().compactMap { code in
+                    guard let face = pictures.list?.face(code) else { return nil }
+                    let inUse = proof.face?.code == code
+                    return FaceTile(code: code, name: face.name, thumbnail: pictures.thumbnails[code], picked: inUse,
+                                    action: .homeFace(code), badge: inUse ? deps.copy("faces.in_use") : nil,
+                                    purchaseLabel: screens.purchaseLabel(face, store, today: state.today))
+                }
+            }
+        }
+        return home
     }
 
     /// The day of `date` in Taiwan: the dates of the proof log are Taiwan's.
@@ -622,7 +673,7 @@ final class CardProofModel: ObservableObject {
         screen = screens.redactedCurrent(switchesLeft: left)
     }
 
-    private func begin(_ intent: Intent) {
+    private func begin(_ intent: Intent, paidProduct: String? = nil) {
         if let kept = deps.kept?.proof, kept.redacted == true, let left = kept.switchesLeft {
             switch intent {
             case .update, .face:
@@ -644,6 +695,7 @@ final class CardProofModel: ObservableObject {
         showInterruptedProof = false
         screens.retryingRedactedAccount = intent == .switchAccount && (screen.step == .confirm || screen.step == .redacted)
         starting = intent
+        updatingPaidProduct = paidProduct
         reset()
         screen = before()
         if !waiting { run { await self.start() } }
@@ -876,6 +928,7 @@ final class CardProofModel: ObservableObject {
         if screen.step == .confirm { confirmShown = deps.flow.elapsed() }
         // The maintainer may have stopped card proofs, or resumed them, meanwhile.
         if flow == nil, onHome { askConfigAgain() }
+        if supportOpen || facesShown || (onHome && deps.kept?.proof != nil) { refreshPurchaseOwnership() }
     }
 
     /// The home screen is up, or the one in its place.
@@ -975,6 +1028,10 @@ final class CardProofModel: ObservableObject {
     /// The reminder changed, the link was copied, or another step is up:
     /// the screen that shows it is drawn again.
     private func redraw() {
+        if supportOpen {
+            screen = supportScreen()
+            return
+        }
         // Gone meanwhile (the server has no such card any more): nothing to hang.
         if hangingKept, deps.kept?.proof == nil {
             hangingKept = false
@@ -1073,6 +1130,9 @@ final class CardProofModel: ObservableObject {
         facesFromHome = false
         faceCategory = nil
         faceToday = nil
+        supportOpen = false
+        supportFace = nil
+        retryingPaidFace = nil
     }
 
     /// The page of faces opened from the home screen is left. Its previews are pictures of the card: left behind,
@@ -1080,6 +1140,7 @@ final class CardProofModel: ObservableObject {
     private func leaveFacesForHome() {
         facesPage = false
         facesFromHome = false
+        retryingPaidFace = nil
         permit = nil
         choosing = nil
         chosen = nil
@@ -1105,6 +1166,11 @@ final class CardProofModel: ObservableObject {
     }
 
     private func back() {
+        if supportOpen {
+            guard deps.purchases?.display.working != true else { return }
+            closeSupport()
+            return
+        }
         // 上一步 of the page of faces: the card as it was (#1001). Not while a face is being chosen: the screen left for would show the face before.
         if facesPage {
             if !goingOn { leaveFaces() }
@@ -1892,6 +1958,113 @@ final class CardProofModel: ObservableObject {
 
     // Choosing a face ----------------------------------------------------------------
 
+    func openPurchases() {
+        deps.purchases?.observe()
+        guard deps.purchases != nil, deps.kept?.proof != nil else { return }
+        refreshPurchaseOwnership()
+        Task {
+            await pictures.loadList()
+            pictures.show(homeFaceCodes())
+            await refreshPurchasePrices()
+        }
+    }
+
+    private func refreshPurchaseOwnership() {
+        guard let purchases = deps.purchases else { return }
+        purchases.observe()
+        Task {
+            await purchases.refreshOwnership()
+            if deps.kept?.proof != nil { pictures.show(homeFaceCodes()) }
+        }
+    }
+
+    private func refreshPurchasePrices() async {
+        await deps.purchases?.refreshPrices(Set(pictures.list?.faces.compactMap(\.productID) ?? []))
+    }
+
+    private func homeFaceCodes() -> [String] {
+        guard let list = pictures.list else { return [] }
+        let statuses = deps.purchases?.display.statuses ?? [:]
+        let owned = list.faces.filter { face in
+            face.productID.map { statuses[$0] == .owned } == true
+        }.map(\.code)
+        var seen: Set<String> = []
+        return (list.row + owned).filter { seen.insert($0).inserted }
+    }
+
+    private func supportScreen() -> Screen {
+        screens.support(.init(list: pictures.list, selected: supportFace, thumbnails: pictures.thumbnails,
+                              listFailed: pictures.listFailed || deps.faces == nil,
+                              store: deps.purchases?.display ?? .init(), today: Self.taiwanDay(deps.flow.clock()),
+                              hasProof: faceCard != nil, inUse: faceCard?.face?.code,
+                              permitted: facesShownOrUnderSupport ? permitNow != nil : homePermitIsCurrent))
+    }
+
+    private var facesShownOrUnderSupport: Bool { facesPage || (finished != nil && after == .yours) }
+
+    private var homePermitIsCurrent: Bool {
+        guard let expires = deps.kept?.proof?.facePermit?.expires else { return false }
+        return deps.flow.clock().timeIntervalSince1970 < Double(expires)
+    }
+
+    private func openSupport(_ code: String?) {
+        guard deps.purchases != nil, !supportOpen, !goingOn, work == nil, starting == nil,
+              onHome || facesShown else { return }
+        supportOpen = true
+        supportFace = code
+        refreshPurchaseOwnership()
+        redraw()
+        Task {
+            await pictures.loadList()
+            if supportOpen { pictures.show(Screens.supporterFaces(pictures.list, selected: supportFace).map(\.code)) }
+            await refreshPurchasePrices()
+        }
+    }
+
+    private func closeSupport() {
+        supportOpen = false
+        supportFace = nil
+        if !facesShown { screen = home() } else { redraw() }
+    }
+
+    private func buySupportFace(_ code: String) {
+        guard supportOpen, let purchases = deps.purchases else { return }
+        Task {
+            guard supportOpen, let face = pictures.list?.face(code), let product = face.productID,
+                  let end = face.saleEnd, Self.taiwanDay(deps.flow.clock()) <= end else { return }
+            await purchases.buy(product)
+        }
+    }
+
+    private func useSupportFace(_ code: String) {
+        guard supportOpen, let product = pictures.list?.face(code)?.productID,
+              deps.purchases?.canApply(product) == true, faceCard != nil, code != faceCard?.face?.code else { return }
+        closeSupport()
+        if !facesShown { openFacesPage(linkedFace: code) }
+        pickFace(code)
+        if facesPage, permitNow != nil {
+            chooseFace()
+        } else if !facesPage, permitNow != nil {
+            useFirstFace()
+        } else {
+            useFace()
+        }
+    }
+
+    private func paidProduct(for face: String) -> String? {
+        if let updatingPaidProduct, route?.intent == .face(face) { return updatingPaidProduct }
+        if let retryingPaidFace, retryingPaidFace.code == face { return retryingPaidFace.product }
+        return pictures.list?.face(face)?.productID
+    }
+
+    private func canApply(_ face: String) -> Bool {
+        paidProduct(for: face).map { deps.purchases?.canApply($0) == true } ?? true
+    }
+
+    private static func isPurchaseFailure(_ code: String) -> Bool {
+        code == "purchase_retry" || FacePurchases.refusal(BackendFailure(code: code, requestID: nil)) != nil
+    }
+
     /// The permit, while it lasts by the phone's clock.
     private var permitNow: (value: String, card: CardProofFlow.FaceCard?, until: Date, kept: KeptProof.Permit?)? {
         guard let permit, deps.flow.clock() < permit.until else { return nil }
@@ -1924,6 +2097,7 @@ final class CardProofModel: ObservableObject {
         state.thumbnails = pictures.thumbnails
         let picked = choosing?.picked ?? previewed
         state.picked = picked
+        state.pickedProduct = picked.flatMap { paidProduct(for: $0) }
         state.preview = picked.flatMap { pictures.previews[$0] }
         state.previewLost = previewedFromLink || (picked.map(pictures.previewsLost.contains) ?? false)
         state.expired = permitLapsed
@@ -1939,6 +2113,8 @@ final class CardProofModel: ObservableObject {
         state.today = faceToday
         state.category = faceCategory
         state.goingOn = goingOn
+        state.store = deps.purchases?.display ?? .init()
+        state.todayInTaiwan = Self.taiwanDay(deps.flow.clock())
         return state
     }
 
@@ -1952,7 +2128,7 @@ final class CardProofModel: ObservableObject {
 
     /// Whether the screens of faces are up.
     private var facesShown: Bool {
-        (facesPage && facesFromHome) || (finished != nil && after == .yours)
+        !supportOpen && ((facesPage && facesFromHome) || (finished != nil && after == .yours))
     }
 
     /// Resolve only against the public list. An incoming link never interrupts card work.
@@ -1994,11 +2170,24 @@ final class CardProofModel: ObservableObject {
         let clock = deps.flow.clock
         return FaceChoosing(FaceChoosing.Options(
             permitted: { [weak self] in self?.permitNow != nil },
-            choose: { code in
-                guard let backend, let permit else { throw BackendFailure(code: "permit_unknown", requestID: nil) }
+            choose: { [weak self] code in
+                guard let self, let backend, let permit else { throw BackendFailure(code: "permit_unknown", requestID: nil) }
+                let product = self.paidProduct(for: code)
+                let purchases = self.deps.purchases
+                let transaction = product.flatMap { purchases?.owned($0) }
+                if let product {
+                    guard transaction != nil else { throw BackendFailure(code: "purchase_required", requestID: nil) }
+                    guard purchases?.canApply(product) == true else { throw BackendFailure(code: "purchase_retry", requestID: nil) }
+                }
                 do {
-                    return try await backend.chooseFace(permit.card, permit: permit.value, face: code)
+                    return try await backend.chooseFace(permit.card, permit: permit.value, face: code, purchase: transaction?.receipt)
                 } catch let failure as BackendFailure {
+                    if let product, let transaction {
+                        purchases?.applyFailed(failure, transactionID: transaction.id, product: product)
+                        if failure.status == 429 || failure.status == 503 {
+                            throw BackendFailure(code: "purchase_retry", requestID: failure.requestID)
+                        }
+                    }
                     // Sent alone, a request a site that signs no permits cannot read: the permit is of no use there.
                     let alone = permit.card == nil && failure.code == "malformed"
                     // A permit the server takes no more is not kept (#900). Refused as expired before its moment by the
@@ -2029,6 +2218,9 @@ final class CardProofModel: ObservableObject {
                 guard let self else { return }
                 if case .expired = why { self.permit = nil }
                 switch why {
+                case .failed(let error, let requestID) where Self.isPurchaseFailure(error):
+                    self.faceFailure = (error, requestID)
+                    self.previewed = code
                 case _ where self.choosingNamed: self.notChanged = true
                 case .expired where self.facesFromHome:
                     // The page of faces offers the update now, the face pressed its preview (#902): nothing went wrong to say.
@@ -2036,7 +2228,7 @@ final class CardProofModel: ObservableObject {
                     self.askToday()
                 case .expired:
                     self.permitLapsed = true
-                    self.previewed = nil
+                    self.previewed = self.paidProduct(for: code) == nil ? nil : code
                 case .failed(let code, let requestID):
                     self.faceFailure = (code, requestID)
                     self.previewed = nil
@@ -2086,14 +2278,18 @@ final class CardProofModel: ObservableObject {
         faceCategory = nil
         faceToday = nil
         faceTodayDeferred = linkedFace != nil
+        refreshPurchaseOwnership()
         if let linkedFace {
             preselectLinkedFace(linkedFace)
+            redraw()
+            Task { await refreshPurchasePrices() }
             return
         }
         showFaces()
         Task {
             await pictures.loadList()
             showFaces()
+            await refreshPurchasePrices()
         }
         redraw()
         guard permitNow == nil else { return }
@@ -2132,7 +2328,13 @@ final class CardProofModel: ObservableObject {
     /// 換成這一張 of the page of faces: the face previewed is sent, and once the server has it, back to where the page was
     /// opened from; not chosen, the page stays and says why, or offers the update (#1001).
     private func chooseFace() {
-        guard facesPage, !goingOn, let choosing, let face = previewed else { return }
+        guard facesPage, !supportOpen, !goingOn, let face = previewed, canApply(face) else { return }
+        guard permitNow != nil, let choosing else {
+            permit = nil
+            askToday()
+            return redraw()
+        }
+        faceFailure = nil
         settle({
             guard await choosing.use(face) else { return false }
             await self.cardImageHere()
@@ -2143,21 +2345,30 @@ final class CardProofModel: ObservableObject {
     /// The page's button without a permit: the card proof that updates the
     /// island proof starts, and chooses the face previewed once it is done.
     private func useFace() {
-        guard facesPage, !goingOn else { return }
+        guard facesShown, !goingOn, let face = previewed, canApply(face),
+              deps.canReadCards(), !version.stops else { return }
         if let today = faceToday, today.proofs >= today.limit { return }
-        guard let face = previewed, deps.canReadCards(), !version.stops else { return }
-        if faceTodayDeferred {
-            // The link itself sends no short ID. This is an explicit choice in the picker.
+        let firstPaid = !facesPage && paidProduct(for: face) != nil
+        guard facesPage || firstPaid else { return }
+        if faceTodayDeferred || (paidProduct(for: face) != nil && faceToday == nil) {
+            // A linked face or a first picker with a lapsed paid-face permit has no limit check yet.
             faceTodayDeferred = false
             settle({
                 self.faceToday = await self.deps.kept?.askToday()
                 return true
-            }, then: { self.useFace() })
+            }, then: { self.beginFaceUpdate(face) })
             return
         }
-        guard let choosing, !choosing.settled else { return begin(.face(face)) }
-        // The server has not said which face the card has since the last one failed: asked before 你的島民證明 is left, as 下一步 does.
-        settle(choosing.settle) { self.begin(.face(face)) }
+        beginFaceUpdate(face)
+    }
+
+    private func beginFaceUpdate(_ face: String) {
+        if let today = faceToday, today.proofs >= today.limit { return }
+        guard canApply(face) else { return }
+        let product = paidProduct(for: face)
+        guard let choosing, !choosing.settled else { return begin(.face(face), paidProduct: product) }
+        // The server has not said which face the card has since the last request failed.
+        settle(choosing.settle) { self.begin(.face(face), paidProduct: product) }
     }
 
     /// On from the record, once what was recorded was read where it had to be: for a card that had no account before, 選一張卡面;
@@ -2173,11 +2384,14 @@ final class CardProofModel: ObservableObject {
             }
             after = .yours
             faceCategory = nil
+            refreshPurchaseOwnership()
             if let linkedFace { preselectLinkedFace(linkedFace) }
             showFaces()
             Task {
                 await pictures.loadList()
                 showFaces()
+                pictures.show(homeFaceCodes())
+                await refreshPurchasePrices()
             }
             return redraw()
         }
@@ -2193,20 +2407,39 @@ final class CardProofModel: ObservableObject {
         await cardImageHere()
         guard finished?.done.shortID == done.shortID else { return }
         let unsure = choosing?.settled == false
+        let retry = faceFailure
+        let retryFace = previewed
+        let retryProduct = updatingPaidProduct
         if notChanged { ended = screens.faceNotChangedNote() }
         goHome()
+        if let retry, let retryFace, let retryProduct {
+            openFacesPage()
+            if facesPage {
+                retryingPaidFace = (retryFace, retryProduct)
+                previewed = retryFace
+                previewedFromLink = true
+                faceCategory = pictures.list?.categories.first { $0.faces.contains(retryFace) }?.code
+                faceFailure = retry
+                showFaces()
+                redraw()
+            }
+        }
         if unsure { Task { await refreshKept() } }
     }
 
     /// 選這張卡面: the face previewed is sent, and once the server has it, on to 放到 Threads 個人檔案; with the card's own, on at once.
     /// Not chosen, the screen stays and says why, the card its own again: pressed again, on with that.
     private func useFirstFace() {
-        guard finished != nil, after == .yours, !goingOn else { return }
+        guard finished != nil, after == .yours, !supportOpen, !goingOn else { return }
         let on = {
             self.after = .hang
             self.redraw()
         }
         guard let choosing, let face = previewed else { return on() }
+        if let product = paidProduct(for: face) {
+            guard deps.purchases?.canApply(product) == true else { return }
+            guard permitNow != nil else { return useFace() }
+        }
         faceFailure = nil
         permitLapsed = false
         settle({ await choosing.use(face) }, then: on)

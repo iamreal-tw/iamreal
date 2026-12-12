@@ -45,14 +45,17 @@ struct BackendFailure: Error, Equatable {
     /// The answer's HTTP status; 0 when there was no answer, or the app
     /// itself could not read one.
     let status: Int
+    /// Retry-After in seconds when the server gave one.
+    let retryAfter: UInt64?
 
     /// The pause was explicitly attributed to a proof incident.
     let proofUntrusted: Bool
 
-    init(code: String, requestID: String?, status: Int = 0, proofUntrusted: Bool = false) {
+    init(code: String, requestID: String?, status: Int = 0, proofUntrusted: Bool = false, retryAfter: UInt64? = nil) {
         self.code = code
         self.requestID = requestID
         self.status = status
+        self.retryAfter = retryAfter
         self.proofUntrusted = proofUntrusted
     }
 
@@ -356,7 +359,8 @@ struct HTTPBackend: Backend, FeedbackBackend {
         let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         let code = errorCode(answer) ?? "http_\(response.statusCode)"
         let proofUntrusted = code == "paused" && (answer?["pause_reason"] as? String) == "proof_untrusted"
-        return BackendFailure(code: code, requestID: requestID(response), status: response.statusCode, proofUntrusted: proofUntrusted)
+        return BackendFailure(code: code, requestID: requestID(response), status: response.statusCode, proofUntrusted: proofUntrusted,
+                              retryAfter: response.value(forHTTPHeaderField: "Retry-After").flatMap(UInt64.init))
     }
 
     /// The server's request ID: hex digits, or nothing is shown.

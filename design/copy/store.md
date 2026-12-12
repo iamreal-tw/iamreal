@@ -160,4 +160,10 @@ Needs a Taiwan Citizen Digital Certificate (自然人憑證, a physical smart ca
 
 ### App Store
 
-還沒寫。iPhone 的感應是系統的面板（`card-proof.md`「app：感應的面板」）；#154 的結論是 Apple 要附實機的影片，送 TestFlight 對外審查之前，影片另外做，說明另外寫。
+iPhone 的感應是系統的面板（`card-proof.md`「app：感應的面板」）；#154 的結論是 Apple 要附實機的影片，送 TestFlight 對外審查之前，影片另外做，說明另外寫。
+
+購買支持者卡面的審查備註：
+
+```text
+No Citizen Digital Certificate is required to purchase a supporter card face. On the app home screen, scroll to the bottom and tap 「支持島民證明」 (Support iamreal). Under the card preview and App Store price, tap 「購買」 (Buy) and complete the purchase in Apple’s payment sheet. After the app confirms the purchase, it shows the following message if you do not have an island proof: 「已擁有。取得島民證明後就能換上」 (Owned. You can apply this face once you obtain an island proof).
+```

@@ -2,9 +2,7 @@ import Foundation
 
 /// The faces a card can be drawn with, as `GET /api/v1/faces` gives them
 /// (docs/api/card-proof.md; #736, 定了的, 19 and 20): every face, the
-/// categories in their order and the row under "你的島民證明". Which
-/// categories there are and which faces the row has are the server's to
-/// say; the app shows them as given and decides nothing with them.
+/// categories in their order and the row under "你的島民證明".
 struct FaceList: Equatable {
     struct Face: Equatable {
         /// A face ID (spec/scope.md, "Face ID"): what `face-preview` and `card-face` take.
@@ -18,6 +16,8 @@ struct FaceList: Equatable {
         var designerSeesUse = false
         /// The public designer number, or "official" for project-provided faces.
         var designer: String?
+        var productID: String? = nil
+        var saleEnd: Day? = nil
     }
 
     struct Category: Equatable {
@@ -30,6 +30,7 @@ struct FaceList: Equatable {
     /// In ascending order of code.
     var faces: [Face]
     var categories: [Category]
+    var row: [String]
 
     func face(_ code: String) -> Face? {
         faces.first { $0.code == code }
@@ -83,9 +84,11 @@ struct FaceList: Equatable {
             else { return nil }
             let flag = face["designer_sees_use"] as? NSNumber
             let designerSeesUse = flag.map { CFGetTypeID($0) == CFBooleanGetTypeID() && $0.boolValue } ?? false
-            return Face(code: code, name: name, credit: credit, creditURL: Self.creditURL(face["credit_url"]), thumbnail: thumbnail, designerSeesUse: designerSeesUse, designer: Self.designer(face["designer"]))
+            return Face(code: code, name: name, credit: credit, creditURL: Self.creditURL(face["credit_url"]), thumbnail: thumbnail, designerSeesUse: designerSeesUse, designer: Self.designer(face["designer"]),
+                        productID: face["product_id"] as? String, saleEnd: (face["sale_end_date"] as? String).flatMap(Day.init(iso:)))
         }
         let known = Set(self.faces.map(\.code))
+        row = (answer["row"] as? [Any] ?? []).compactMap { $0 as? String }.filter(known.contains)
         categories = (answer["categories"] as? [[String: Any]] ?? []).compactMap { category in
             guard let code = category["code"] as? String, let name = category["name"] as? String, !name.isEmpty else { return nil }
             let faces = (category["faces"] as? [Any] ?? []).compactMap { $0 as? String }.filter(known.contains)
@@ -93,9 +96,10 @@ struct FaceList: Equatable {
         }
     }
 
-    init(faces: [Face], categories: [Category]) {
+    init(faces: [Face], categories: [Category], row: [String] = []) {
         self.faces = faces
         self.categories = categories
+        self.row = row
     }
 }
 
@@ -111,10 +115,20 @@ protocol FaceBackend {
     /// `POST /api/v1/face-preview`: the PNG.
     func facePreview(shortID: String, face: String) async throws -> Data
     /// `POST /api/v1/card-face`: the new `card_image_version`, nil when the server gave none.
-    func chooseFace(_ card: CardProofFlow.FaceCard?, permit: String, face: String) async throws -> String?
+    func chooseFace(_ card: CardProofFlow.FaceCard?, permit: String, face: String, purchase: PurchaseReceipt?) async throws -> String?
 }
 
 extension HTTPBackend: FaceBackend {
+    func registerPurchase(_ purchase: PurchaseReceipt) async throws {
+        guard purchase.isValid else { throw BackendFailure(code: "purchase_invalid", requestID: nil) }
+        let body = try JSONSerialization.data(withJSONObject: [
+            "store": "apple", "credential": purchase.credential, "product_id": purchase.productID
+        ])
+        let answer = try await post("api/v1/purchases", body)
+        guard let value = try? JSONSerialization.jsonObject(with: answer) as? [String: Any], value["status"] as? String == "active"
+        else { throw BackendFailure(code: "malformed_response", requestID: nil) }
+    }
+
     func faces() async throws -> Data {
         try await get(site.appendingPathComponent("api/v1/faces"))
     }
@@ -129,12 +143,17 @@ extension HTTPBackend: FaceBackend {
         return try Self.png(try await post("api/v1/face-preview", body))
     }
 
-    func chooseFace(_ card: CardProofFlow.FaceCard?, permit: String, face: String) async throws -> String? {
+    func chooseFace(_ card: CardProofFlow.FaceCard?, permit: String, face: String, purchase: PurchaseReceipt?) async throws -> String? {
         // The permit the phone kept is sent alone (#907): the phone keeps no scoped ID to name the card with.
         var fields = ["face_permit": permit, "face": face]
         if let card {
             fields["scope_string"] = card.scopeString
             fields["scoped_id"] = card.scopedID
+        }
+        if let purchase {
+            guard purchase.isValid else { throw BackendFailure(code: "purchase_invalid", requestID: nil) }
+            fields["store"] = "apple"
+            fields["credential"] = purchase.credential
         }
         let body = try JSONSerialization.data(withJSONObject: fields)
         let answer = try await post("api/v1/card-face", body)

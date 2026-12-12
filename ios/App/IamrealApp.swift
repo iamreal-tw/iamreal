@@ -92,6 +92,7 @@ struct IamrealApp: App {
                 .task {
                     // The server is asked for its config while the splash screen is up.
                     model.open()
+                    model.openPurchases()
                     try? await Task.sleep(nanoseconds: 1_000_000_000)
                     withAnimation(.easeOut(duration: 0.2)) { opening = false }
                 }
@@ -134,6 +135,7 @@ extension CardProofModel {
             openFeedback: { [weak pages] requestID in pages?.openFeedback(requestID: requestID) },
             kept: kept,
             faces: backend,
+            purchases: FacePurchases(store: StoreKitFaceStore(), register: backend.registerPurchase),
             accountDisplay: backend.accountDisplay,
             keepAwake: { UIApplication.shared.isIdleTimerDisabled = $0 }))
     }
