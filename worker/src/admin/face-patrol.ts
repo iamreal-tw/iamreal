@@ -128,6 +128,21 @@ async function check(data: PublicFiles, work: Work, service: PatrolService): Pro
   }
 }
 
+// A maintainer may have closed a different case during the request. Merge
+// only this work into the latest snapshot, without repeating the request.
+async function recordCheck(store: Store, now: () => Date, snapshot: Snapshot, code: string, result: Progress["checked"][string]) {
+  const before = snapshot.state.checked[code];
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const latest = snapshot.state.checked[code];
+    if (latest?.version !== before?.version || latest?.failedOn !== before?.failedOn) return snapshot;
+    snapshot.state.checked[code] = result;
+    const saved = await save(store, snapshot);
+    snapshot = await loadAndPurge(store, now);
+    if (saved) return snapshot;
+  }
+  throw new Error("patrol progress not saved");
+}
+
 export async function runPatrol(data: PublicFiles, store: Store, now: () => Date, service: PatrolService | null = patrolService) {
   // Clean up even with the provider disabled or today's round finished.
   let snapshot = await loadAndPurge(store, now, SWEEP_AHEAD);
@@ -147,9 +162,7 @@ export async function runPatrol(data: PublicFiles, store: Store, now: () => Date
       parts = null;
     }
     const concern = parts?.length ? { parts, created: now().getTime(), result: null } : undefined;
-    snapshot.state.checked[work.code] = { version: work.version, concern, failedOn: parts ? undefined : day };
-    if (!await save(store, snapshot)) return;
-    snapshot = await loadAndPurge(store, now);
+    snapshot = await recordCheck(store, now, snapshot, work.code, { version: work.version, concern, failedOn: parts ? undefined : day });
   }
   snapshot.state.day = day;
   await save(store, snapshot);

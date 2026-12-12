@@ -362,3 +362,25 @@ test("concurrent decisions on different works both survive, without changing the
   assert.deepEqual(saved, [true, true]);
   assert.deepEqual((await patrolQueue(f.data, f.store, f.now)).map(c => c.result), ["handled", "handled"]);
 });
+
+test("closing a different work during a failed request preserves both the decision and tomorrow's retry", async () => {
+  const f = fixture();
+  await f.run();
+  const [bear] = await patrolQueue(f.data, f.store, f.now);
+  assert.ok(bear);
+  f.lines.push({ ...listing, code: "deer", name: "水鹿" });
+  f.advance(day);
+  const inspect = f.service.inspect;
+  f.service.inspect = async () => {
+    await resolveConcern(f.data, f.store, f.now, bear.code, bear.version, "handled");
+    throw new Error("offline");
+  };
+  await f.run();
+  f.service.inspect = inspect;
+  await f.run();
+  assert.deepEqual(f.sent.map(w => w.name), ["黑熊"]);
+  f.advance(day);
+  await f.run();
+  assert.deepEqual(f.sent.map(w => w.name), ["黑熊", "水鹿"]);
+  assert.deepEqual((await patrolQueue(f.data, f.store, f.now)).map(c => c.result), ["handled", null]);
+});
