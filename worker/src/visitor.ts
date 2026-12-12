@@ -527,7 +527,7 @@ export async function visitor(request: Request, env: Env, parts: VisitorParts): 
     try {
       const settings = proofLogSettingsOf(env);
       site = { testProofLogClearedOn: settings.testProofLogClearedOn, host: settings.siteHost };
-      faqSite = { dailyLimit: settings.dailyLimit };
+      faqSite = { dailyLimit: settings.dailyLimit, testLog: settings.testProofLogClearedOn !== null };
     } catch (e) {
       throw new Internal("settings", e);
     }

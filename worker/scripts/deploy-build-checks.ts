@@ -210,6 +210,9 @@ export const PAGE_ADDRESSES: readonly string[] = [
   // The designers' studio's review pages, which the admin's sidebar and overview link to (src/admin/frame.ts; ADR-0043). A link only.
   "https://${reviewStudioHost}/admin/${reviewDestination}",
   "https://${adminHost}${adminSectionPath}",
+  // The sign-up page of the designers' studio, which the FAQ links to, the test studio's on a test log's site (src/pages/faq.ts). Links only.
+  "https://studio.iamreal.tw/signup",
+  "https://test-studio.iamreal.tw/signup",
   // The admin's links to the issues a feedback became (src/admin/pages.ts).
   "https://github.com/iamreal-tw/iamreal/issues/${n}",
   // For developers (src/pages/developers.ts).
