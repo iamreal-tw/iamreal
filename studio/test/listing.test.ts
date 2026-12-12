@@ -905,8 +905,8 @@ describe("with a stand-in for the back end", () => {
     assert.equal((await approve(id)).status, 303);
     await studio.setSettings({ REVIEW, TEST_USAGE_AT: "2026-12-10T00:00:00Z" });
     const stale = await page(`/works/${id}`, alice);
-    assert.doesNotMatch(stale, /proof-uses|id="copy-face"|送出下架要求/);
-    assert.match(stale, /查詢上架結果/);
+    assert.doesNotMatch(stale, /proof-uses|id="copy-face"|\/takedown/);
+    assert.ok(stale.includes(block("studio.md", "單件作品的上架結果", 2)[0]!));
   });
 
   test("an unavailable usage list is not zero, and recovery restores the public status", async () => {
