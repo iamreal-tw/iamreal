@@ -65,6 +65,7 @@ const hexOf = async (bytes: Uint8Array): Promise<string> => [...new Uint8Array(a
 type BackEndDoes = StudioListing | { readonly release: StudioListing } | "throws" | "waits" | "real" | null;
 /** What the stand-in for the back end does: the test's choice, or null to list what it is asked to. */
 let backEndDoes: BackEndDoes = null;
+const listingTimes = new Map<string, string>();
 const asked: unknown[] = [];
 const reviewCounts: unknown[] = [];
 const waiting = new Set<Promise<unknown>>();
@@ -95,7 +96,8 @@ const backEnd: AskedByStudio = {
   async proofsUsingFace(code, withStatus) {
     if (backEndDoes === "throws" || testSettings.TEST_USAGE_UNAVAILABLE === true) throw new Error("the test makes the back end give no answer");
     const proofs = code === "d-standin0" ? [{ username: "alice", shortId: "7K2Q9FM4XD" }] : [];
-    return withStatus ? { listedAt: "2026-12-05T00:00:00Z", proofs } : proofs;
+    const listedAt = typeof testSettings.TEST_USAGE_AT === "string" ? testSettings.TEST_USAGE_AT : listingTimes.get(code) ?? null;
+    return withStatus ? { listedAt, proofs } : proofs;
   },
   async list(work) {
     const sha256 = await hexOf(work.picture);
@@ -110,7 +112,10 @@ const backEnd: AskedByStudio = {
       }
     }
     if (backEndDoes !== null && typeof backEndDoes === "object") return "release" in backEndDoes ? backEndDoes.release : backEndDoes;
-    return { came: "listed", code: work.code ?? "d-standin0", series: work.series === null ? null : "code" in work.series ? work.series.code : "s-standin0", picture: `faces/${sha256}.png`, at: `${now().toISOString().slice(0, 19)}Z` };
+    const code = work.code ?? "d-standin0";
+    const at = `${now().toISOString().slice(0, 19)}Z`;
+    listingTimes.set(code, at);
+    return { came: "listed", code, series: work.series === null ? null : "code" in work.series ? work.series.code : "s-standin0", picture: `faces/${sha256}.png`, at };
   },
 };
 

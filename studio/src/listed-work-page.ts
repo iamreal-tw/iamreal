@@ -26,6 +26,7 @@ interface Details {
   designer?: string;
   owner: string | null;
   query: string;
+  returnAddress: string;
   result: Html;
   state: string;
   problem: Html;
@@ -59,7 +60,7 @@ export function listedWorkPage(setting: StudioSetting, work: ListedWork, details
   const { owner, designer, active, latest } = details;
   return page(setting, work.name, html`<header class="work-toolbar listed-toolbar">
 <div class="work-identity">
-<a href="/${details.query}#work-${work.id}">回到設計師後台</a>
+<a href="${details.returnAddress}#work-${work.id}">回到設計師後台</a>
 <h1>${work.name}</h1>
 </div>
 ${active ? html`<div class="listed-share desktop-only">

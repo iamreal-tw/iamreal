@@ -216,7 +216,9 @@ async function showWork(
     // The work may have been taken down or relisted between reads.
     if (usage.listedAt !== undefined && usage.listedAt !== initial.current.at) {
       listing = await listingStatus(asked.env, work.id, { token, time: now().getTime() });
-      if (usage.listedAt === null && listing.result === "written" && listing.current.state === "listed") listing = { result: "unknown" };
+      if (listing.result === "written" && listing.current.state === "listed" && usage.listedAt !== listing.current.at) {
+        listing = { result: "unknown" };
+      }
     }
     proofs = usage.proofs;
   }

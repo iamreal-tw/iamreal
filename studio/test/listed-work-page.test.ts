@@ -78,6 +78,9 @@ test("the wall filter and selected thumbnail survive a status retry or takedown 
   assert.ok(page.includes(`action="/works/${work.id}/takedown?state=listed"`));
   const retry = workPage(setting, work, null, { ...options, listing: { result: "unknown" } });
   assert.ok(retry.includes(`href="/works/${work.id}?state=listed"`));
+  const confirmed = workPage(setting, work, null, { listing, wallFilter: "unknown" });
+  assert.ok(confirmed.includes(`href="/#work-${work.id}"`));
+  assert.ok(retry.includes(`href="/#work-${work.id}"`));
   const invalid = workPage(setting, work, null, { listing, wallFilter: "other" });
   assert.ok(invalid.includes(`href="/#work-${work.id}"`));
 });

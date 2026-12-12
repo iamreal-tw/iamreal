@@ -665,13 +665,13 @@ export function workPage(
 ): string {
   if (work.listed) {
     const current = listing?.result === "written" ? listing.current : undefined;
-    const active = listing ? current?.state === "listed" : statuses?.get(work.id) === true;
-    const previous = listing ? current?.state === "unlisted" : statuses?.get(work.id) === false;
+    const state = listing ? current?.state ?? "unknown" : wallState(work, statuses?.get(work.id));
     return listedWorkPage(setting, { ...work, listed: work.listed }, {
-      active, proofs, takedownSent, designer, owner: previewAccount, query: wallQuery(wallFilter),
+      active: state === "listed", proofs, takedownSent, designer, owner: previewAccount, query: wallQuery(wallFilter),
+      returnAddress: wallAddress(wallFilter === state ? wallFilter : null),
       latest: current?.state === "listed" && Date.parse(current.at) !== work.listed.at ? current.at : undefined,
       result: listing ? listingResult(listing) : html``,
-      state: listingState(work, previous ? false : null),
+      state: listingState(work, state === "unlisted" ? false : null),
       problem: problemOf(setting, problem),
       sidebar: workList(setting, works, null, work.id, statuses),
       preview: previews(work, `/works/${work.id}`, { switchable: true, live: true, owner: previewAccount }),
