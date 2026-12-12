@@ -156,17 +156,23 @@ describe("preparing a Threads message", () => {
     await exampleCards(true);
     const path = "/threads/@alice/settings";
     const proof = (await getPage(worker, `/p/${CARD_A}`)).page;
-    assert.ok(proof.includes(`<p class="small"><a class="owner-settings-link" href="${path}">`));
+    const entry = block("proof-page.md", "4. ", 1)[2]!;
+    const [, question, link, href] = /^(.+)\[([^\]]+)\]\(([^)]+)\)$/.exec(entry)!;
+    assert.equal(href, path);
+    const start = proof.indexOf('<section class="bottom">');
+    const bottom = proof.slice(start, proof.indexOf("</section>", start));
+    assert.ok(bottom.includes(`<p class="small"><span id="owner-account-0">${question}</span><a class="owner-settings-link" href="${path}" aria-describedby="owner-account-0">${link}</a></p>`));
+    assert.equal(proof.split('class="owner-settings-link"').length - 1, 1);
     const { status, page } = await getPage(worker, path);
     assert.equal(status, 200);
     assert.match(page, /<script src="\/copy\.js" defer><\/script>/);
     assert.doesNotMatch(page, /<iframe|<form|\schecked[\s>]/);
     assert.equal((page.match(/type="radio" name="scope"/g) ?? []).length, 2);
     assert.equal((page.match(/type="radio" name="proof"/g) ?? []).length, 2);
-    const [title, account, only, none, choose, , view, onlyMessage, noneMessage, copy, copied, confirmation, toThreads] = block("account-owner-settings.md", "準備 Threads 私訊");
-    wantLines(page, [title!, account!, only!, none!, choose!, view!, noneMessage!, copy!, confirmation!, toThreads!]);
-    const lookupEntry = copyLines(block("account-owner-settings.md", "查詢頁的入口"));
-    notOnPage(page, lookupEntry.at(-1)!);
+    const [title, account, none, only, restore, choose, , view, label, hint, invalid, disclosure, copy, copied, confirmation, toThreads] = block("account-owner-settings.md", "準備 Threads 私訊");
+    const [noneMessage, onlyMessage, restoreMessage] = block("account-owner-settings.md", "準備 Threads 私訊", 1);
+    wantLines(page, [title!, account!, none!, only!, choose!, view!, label!, hint!, invalid!, disclosure!, noneMessage!, onlyMessage!, copy!, confirmation!, toThreads!]);
+    notOnPage(page, restore!, restoreMessage!);
     const result = page.slice(page.indexOf("<div class=\"settings-result\""), page.indexOf("</main>"));
     assert.ok(result.includes(`<blockquote class="settings-message" data-owner-deny>${noneMessage}</blockquote>`));
     assert.ok(result.includes(`<blockquote class="settings-message" data-owner-message hidden></blockquote>\n<div class="settings-copy-actions">\n<button type="button" class="button" data-owner-copy data-copied="${copied}" hidden>${copy}</button>`));
@@ -188,7 +194,15 @@ describe("preparing a Threads message", () => {
     const empty = await getPage(worker, "/threads/@nobody/settings");
     assert.equal(empty.status, 200);
     wantLines(empty.page, [noCard()]);
-    assert.match(empty.page, /name="scope" value="only" disabled/);
+    assert.doesNotMatch(empty.page, /value="only" disabled|value="clear"/);
+    assert.match(empty.page, /data-owner-link/);
+    const noProof = (await getPage(worker, "/threads/@nobody")).page;
+    wantLines(noProof, copyLines(block("account-owner-settings.md", "查詢頁的入口")));
+    assert.ok(noProof.includes('href="/threads/@nobody/settings"'));
+    assert.doesNotMatch(noProof, /@alice/);
+    const label = block("account-owner-settings.md", "管理後台")[5]!;
+    const invalidLink = block("account-owner-settings.md", "管理後台", 2)[3]!;
+    wantLines(empty.page, [label, invalidLink]);
     assert.doesNotMatch(empty.page, /name="proof"/);
     const post = await worker.fetch("/threads/@alice/settings", { method: "POST" });
     assert.deepEqual([post.status, post.headers.get("allow")], [405, "GET, HEAD"]);
@@ -214,7 +228,8 @@ describe("preparing a Threads message", () => {
   });
 
   test("copying follows the current choice and keeps stale clipboard completions silent", async () => {
-    const [, , , , , , , onlyTemplate, none, , copied] = block("account-owner-settings.md", "準備 Threads 私訊");
+    const [none, onlyTemplate, clear] = block("account-owner-settings.md", "準備 Threads 私訊", 1);
+    const copied = block("account-owner-settings.md", "準備 Threads 私訊").at(-3)!;
     const only = (id: string) => onlyTemplate!.replace("（連結）", `https://test.iamreal.tw/p/${id}`);
     let scope: string | undefined;
     let selected: string | undefined;
@@ -225,7 +240,10 @@ describe("preparing a Threads message", () => {
     const message = { hidden: true, textContent: "" };
     const button = Object.assign(new EventTarget(), { hidden: true, dataset: { copied } });
     const status = { textContent: "" };
+    const linkError = { hidden: true };
+    const link = { value: "", setAttribute() {}, dataset: { prefix: "https://test.iamreal.tw/p/", message: onlyTemplate } };
     const elements = new Map<string, unknown>([
+      ["#owner-link-error", linkError], ["[data-owner-link]", link], ["[data-owner-clear]", { textContent: clear }],
       ["[data-owner-choices]", choices], ["[data-owner-proofs]", proofs], ["[data-owner-result]", result],
       ["[data-owner-fallback]", fallback], ["[data-owner-deny]", { textContent: none }],
       ["[data-owner-message]", message], ["[data-owner-copy]", button], ["[data-owner-status]", status],
@@ -267,6 +285,33 @@ describe("preparing a Threads message", () => {
     finishCopy();
     await Promise.resolve();
     assert.equal(status.textContent, copied);
+    selected = undefined;
+    scope = "only";
+    change();
+    const paste = (value: string) => {
+      link.value = value;
+      choices.dispatchEvent(new Event("input"));
+    };
+    const vectors = JSON.parse(readFileSync(join(WORKER_DIR, "../spec/vectors/scoped-id.json"), "utf8"));
+    for (const { typed, reads_as } of vectors.short_id_in_urls) {
+      paste(link.dataset.prefix + typed);
+      assert.equal(message.textContent, reads_as === null ? "" : only(reads_as), typed);
+      assert.equal(linkError.hidden, reads_as !== null, typed);
+    }
+    paste(`https://test.iamreal.tw/p/${CARD_A}?v=abcdef123456`);
+    copy();
+    assert.equal(clipboard.at(-1), only(CARD_A));
+    for (const value of ["", "https://elsewhere.example/p/" + CARD_A, link.dataset.prefix + "UUUUUUUUUU", link.dataset.prefix + CARD_A + "/extra"]) {
+      paste(value);
+      assert.equal(result.hidden, true);
+      assert.equal(message.textContent, "");
+      assert.equal(linkError.hidden, value === "");
+    }
+    scope = "clear";
+    change();
+    assert.equal(result.hidden, false);
+    copy();
+    assert.equal(clipboard.at(-1), clear);
   });
 });
 

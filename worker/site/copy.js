@@ -33,23 +33,49 @@ if (settings !== null) {
   const result = settings.querySelector("[data-owner-result]");
   const fallback = settings.querySelector("[data-owner-fallback]");
   const deny = settings.querySelector("[data-owner-deny]").textContent;
+  const clear = settings.querySelector("[data-owner-clear]")?.textContent;
+  const link = settings.querySelector("[data-owner-link]");
+  const linkError = settings.querySelector("#owner-link-error");
   const message = settings.querySelector("[data-owner-message]");
   const button = settings.querySelector("[data-owner-copy]");
   const status = settings.querySelector("[data-owner-status]");
   const clipboard = navigator.clipboard;
   let revision = 0;
 
-  function showMessage() {
+  // Accept the site's proof link (including a share version) or the short ID.
+  // Rebuild the address here. Do not request it or copy any other text from it.
+  function fromLink() {
+    const value = link.value.trim();
+    const { prefix, message: template } = link.dataset;
+    const id = value.startsWith(prefix) ? value.slice(prefix.length).split(/[?#]/, 1)[0].replace(/\/$/, "") : value;
+    if (!/^[0-9a-z]{10}$/i.test(id)) return;
+    const canonical = id.toUpperCase().replace(/O/g, "0").replace(/[IL]/g, "1");
+    if (canonical.includes("U")) return;
+    return template.replace("（連結）", prefix + canonical);
+  }
+
+  function showMessage(event) {
     const scope = choices.querySelector('input[name="scope"]:checked')?.value;
-    const selected = proofs.querySelector('input[name="proof"]:checked');
+    let selected = proofs.querySelector('input[name="proof"]:checked');
     proofs.hidden = scope !== "only";
-    const text = scope === "none" ? deny : scope === "only" ? selected?.dataset.message : undefined;
+    if (event?.target === link && selected) {
+      selected.checked = false;
+      selected = null;
+    }
+    if (selected && event?.target === selected) link.value = "";
+    let text;
+    if (scope === "none") text = deny;
+    if (scope === "clear") text = clear;
+    if (scope === "only") text = link.value ? fromLink() : selected?.dataset.message;
+    linkError.hidden = scope !== "only" || !link.value || !!text;
+    link.setAttribute("aria-invalid", String(!linkError.hidden));
     message.textContent = text ?? "";
     result.hidden = !text;
     status.textContent = "";
     revision++;
   }
 
+  choices.addEventListener("input", showMessage);
   choices.addEventListener("change", showMessage);
   window.addEventListener("pageshow", showMessage);
   if (clipboard) {

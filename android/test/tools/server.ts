@@ -340,7 +340,7 @@ export const front = createServer(async (req, res) => {
     }
     if (server.cardDisplayBlocked && line === "POST /api/v1/card-page" && answer.status === 200) {
       const page = JSON.parse(body.toString("utf8")) as { cards: Record<string, unknown>[] };
-      body = Buffer.from(JSON.stringify({ ...page, cards: page.cards.map((card) => ({ ...card, display_stop: "account_owner" })) }));
+      body = Buffer.from(JSON.stringify({ ...page, cards: page.cards.map((card) => ({ ...card, account: null, face: null, card_image_version: null, display_stop: "account_owner" })) }));
     }
     if (server.faceLinks && line === "GET /api/v1/faces" && answer.status === 200) {
       const list = JSON.parse(body.toString("utf8")) as { categories: { code: string; name: string; faces: string[] }[] };

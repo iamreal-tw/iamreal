@@ -21,7 +21,7 @@ everything drawn is public.
   | Status | `error` | When |
   |---|---|---|
   | `404` | `face_unknown` | `face` is no face listed now |
-  | `404` | `proof_unknown` | The short ID resolves to no card page with a link preview of its own: no card, several cards, or one with no account on Threads |
+  | `404` | `proof_unknown` | The short ID resolves to no card page with a link preview of its own: no card, several cards, or one with no visible account on Threads (including a display stop) |
   | `429` | `rate_limited` | Its own class ("Rules for every endpoint") |
   | `503` | `busy` | The proof log is overloaded ("Rules for every endpoint") |
 

@@ -181,8 +181,10 @@ extension Screens {
         } else {
             checked = appCopy("home.checked", ["days": String(days)])
         }
-        let handle = kept.redacted == true ? "" : Platform.handle(kept.platform, kept.account)
-        let card = Button(label: handle, action: .openProof, spoken: kept.redacted == true ? copy("display_stop.redacted") : cardTold(platform: platform.name, account: handle, ordinal: kept.ordinal, date: kept.lastCardProof))
+        let handle = kept.hiddenBy == nil ? Platform.handle(kept.platform, kept.account) : ""
+        let spoken = kept.hiddenBy?.hiddenNotice.map { copy($0) }
+            ?? cardTold(platform: platform.name, account: handle, ordinal: kept.ordinal, date: kept.lastCardProof)
+        let card = Button(label: handle, action: .openProof, spoken: spoken)
         let share = Button(label: appCopy("home.share"), action: .shareOn(platform.id))
         let shareOther = Button(label: copy("app_done.share_other"), action: .share)
         let update = Button(label: appCopy("home.update"), action: .start(.update), enabled: !state.starting)
@@ -191,7 +193,7 @@ extension Screens {
         var rows: [HomeRow] = []
         // More than three months: updating is the main button, sharing the first of the rows (#736, 定了的, 4).
         if state.display != nil {
-            rows = [faces]
+            rows = kept.hiddenBy == nil ? [faces] : []
         } else if stale {
             rows = [HomeRow(button: share), faces]
         } else {
@@ -212,7 +214,7 @@ extension Screens {
         }
         let home = HomeKept(
             image: kept.imageNow, card: card, checked: checked, stale: stale, rows: rows, ask: ask, expires: state.reminder.expires, name: copy("common.service_name"), refresh: appCopy("home.refresh"),
-            finished: state.finished.flatMap { $0.on == state.today && kept.redacted != true ? $0 : nil }.map { HomeFinished(title: finishedTitle($0.did, account: handle), share: state.display == nil ? appCopy("home.finished_share") : nil, cardLands: state.cardLands, others: $0.others) },
+            finished: state.finished.flatMap { $0.on == state.today && kept.hiddenBy == nil ? $0 : nil }.map { HomeFinished(title: finishedTitle($0.did, account: handle), share: state.display == nil ? appCopy("home.finished_share") : nil, cardLands: state.cardLands, others: $0.others) },
             lands: state.cardLands)
         let blocks = blocks + (state.display?.blocks(copy) ?? [])
         if stale || state.display != nil {
@@ -243,7 +245,7 @@ extension Screens {
     /// card as it is now (spec/records-response.md). Only this link carries
     /// it: the one for the profiles is the card's page.
     func shared(_ kept: KeptProof, page: URL) -> String? {
-        guard let platform = Platform.of(kept.platform) else { return nil }
+        guard kept.hiddenBy == nil, let platform = Platform.of(kept.platform) else { return nil }
         let values = ["platform": platform.name, "account": Platform.handle(kept.platform, kept.account)]
         let text = kept.ordinal.map { copy("done.share_text", values.merging(["ordinal": Self.thousands($0)]) { $1 }) } ?? copy("done.share_text_unnumbered", values)
         let link = kept.cardImageVersion.map { "\(page.absoluteString)?v=\($0)" } ?? page.absoluteString
