@@ -11,7 +11,7 @@ import contract from "../../design/face-contract.json" with { type: "json" };
 import { block, codeBlocks, copySection } from "../../worker/test/copy.ts";
 import { ACCOUNT_PROBLEMS, accountSettingsPage, deleteAccountPage, emailChangeCodePage, emailChangePage } from "../src/account-pages.ts";
 import { mailOf } from "../src/mails.ts";
-import { PROBLEMS, changeThreadsPage, codePage, loginPage, completeThreadsPage, registrationPage, signupPage, threadsChangeMailProblemPage, tooManyRequestsPage } from "../src/pages.ts";
+import { PROBLEMS, changeThreadsPage, codePage, contactNoticePage, loginPage, completeThreadsPage, registrationPage, signupPage, threadsChangeMailProblemPage, tooManyRequestsPage } from "../src/pages.ts";
 import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
 import type { Work } from "../src/work.ts";
 import { TERMS, TERMS_SHA256 } from "../src/terms.ts";
@@ -54,6 +54,10 @@ const trialBar = () => bar() + shown(block("studio-trial.md", "入口"));
 
 test("the sign-up page is the copy file's", () => {
   assert.equal(textOf(signupPage(SETTING)), trialBar() + shown(block(COPY, "註冊")));
+});
+
+test("the first login notice is the copy file's", () => {
+  assert.equal(textOf(contactNoticePage(SETTING)), bar() + shown(block(COPY, "保留的測試帳號首次登入")));
 });
 
 test("the login page is the copy file's", () => {
@@ -156,7 +160,7 @@ test("the wall, filters, empty states and delete menu follow the copy file", () 
   const unnamed = work({ name: "", id: "f".repeat(32) }, { signed: 2.415 });
   const listed = work({ ...LISTED_WORK, id: "e".repeat(32) });
   const drafts = [work(), unnamed];
-  const home = deskPage(SETTING, { ...ALICE, designer: "ds-7k2q9fm4", collaborationConsent: false }, [...drafts, listed], null, new Map([[listed.id, true]]));
+  const home = deskPage(SETTING, { ...ALICE, designer: "ds-7k2q9fm4" }, [...drafts, listed], null, new Map([[listed.id, true]]));
   const text = textOf(home);
   assert.ok(text.startsWith(bar() + "設計師後台" + phoneNote()));
   const sidebar = home.split('<aside class="desk-side">')[1]!.split("</aside>")[0]!;
@@ -284,9 +288,10 @@ test("what the list and the page of a work say of its state is the copy file's",
   assert.doesNotMatch(approvedPage, /class="work-menu"/);
   const listed = work(LISTED_WORK);
   const uses = block(COPY, "誰選用了這張卡面");
-  assert.ok(textOf(workPage(SETTING, listed, null, { proofs: [{ shortId: "7K2Q9FM4XD", username: "alice" }] })).includes(said(8) + shown(uses)));
-  assert.ok(textOf(workPage(SETTING, listed, null, { proofs: [] })).includes(said(8) + shown([uses[0]!, uses[1]!.replace(/^1 /, "0 ")])));
-  assert.ok(textOf(workPage(SETTING, listed, null, { proofs: null })).includes(said(8) + shown([uses[0]!, ...block(COPY, "誰選用了這張卡面", 1)])));
+  const statuses = new Map([[listed.id, true]]);
+  assert.ok(textOf(workPage(SETTING, listed, null, { statuses, proofs: [{ shortId: "7K2Q9FM4XD", username: "alice" }] })).includes(said(8) + shown(uses)));
+  assert.ok(textOf(workPage(SETTING, listed, null, { statuses, proofs: [] })).includes(said(8) + shown([uses[0]!, uses[1]!.replace(/^1 /, "0 ")])));
+  assert.ok(textOf(workPage(SETTING, listed, null, { statuses, proofs: null })).includes(said(8) + shown([uses[0]!, ...block(COPY, "誰選用了這張卡面", 1)])));
   const returnBox = /<section class="work-return">([\s\S]*?)<\/section>/.exec(citedPage)![1]!;
   assert.ok(textOf(returnBox).endsWith(said(6)));
   const preview = /<div class="work-preview desktop-only">([\s\S]*?)<div class="previews/.exec(citedPage)![1]!;
@@ -457,11 +462,11 @@ const reviewBar = (): string => {
 };
 /** 2026-12-01 03:04 UTC, which is 11:04 in Taiwan: when the copy file's example signed up. */
 const SIGNED_UP = Date.UTC(2026, 11, 1, 3, 4);
-const LISTED = { email: "alice@example.com", threads: "alice", designer: "ds-7k2q9fm4", collaborationConsent: false };
+const LISTED = { email: "alice@example.com", threads: "alice", designer: "ds-7k2q9fm4" };
 
 test("the review page of the designers is the copy file's, with one and with none", () => {
   assert.equal(textOf(designersPage(SETTING, { accounts: [LISTED], disabled: 0 })), reviewBar() + shown(block(COPY, REVIEW, 1)));
-  const none = block(COPY, REVIEW, 1).filter((l) => !/alice|Alice|^設計師編號|^合作邀請|^確定停用這個帳號$|^\[ /.test(l)).map((l) => l.replace("設計師帳號：1 個。", block(COPY, REVIEW, 2)[0]!));
+  const none = block(COPY, REVIEW, 1).filter((l) => !/alice|Alice|^設計師編號|^確定停用這個帳號$|^\[ /.test(l)).map((l) => l.replace("設計師帳號：1 個。", block(COPY, REVIEW, 2)[0]!));
   assert.equal(textOf(designersPage(SETTING, { accounts: [], disabled: 0 })), reviewBar() + shown(none));
 });
 
@@ -472,7 +477,7 @@ test("the registration review list uses the copy file, with a request or empty",
 });
 
 /** The work of the copy file's example, in review since the sign-up's time. */
-const IN_REVIEW = { work: work({ state: "in_review", submitted: SIGNED_UP, series: { id: "0123456789abcdef", name: "海棠花玻璃" } }), email: "alice@example.com", credit: "@alice", link: null, collaborationConsent: false };
+const IN_REVIEW = { work: work({ state: "in_review", submitted: SIGNED_UP, series: { id: "0123456789abcdef", name: "海棠花玻璃" } }), email: "alice@example.com", credit: "@alice", link: null };
 
 test("the review pages of works are the copy file's, with one and with none, and what was not filled in is its list", () => {
   assert.equal(textOf(reviewWorksPage(SETTING, [IN_REVIEW])), reviewBar() + shown(block(COPY, REVIEW, 3)));

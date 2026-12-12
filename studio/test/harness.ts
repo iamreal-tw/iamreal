@@ -95,6 +95,7 @@ export interface TestStudio {
   stored(): Promise<Stored>;
   /** Makes the accounts what an object made before designer numbers kept, then numbers them as that object does when it starts (src/accounts.ts, `numberAccounts`). */
   beforeThreadsChangesRequiredConfirmation(email: string, threads: string): Promise<void>;
+  beforeContactNotice(email: string, choices: boolean[]): Promise<void>;
   beforeThreadsConfirmation(): Promise<void>;
   beforeDesigners(): Promise<void>;
   asLegacyAccount(email: string, pending: boolean): Promise<void>;
@@ -227,6 +228,9 @@ function toolOf(url: URL | null, send: (input: string, init?: RequestInit) => Pr
     },
     async beforeThreadsChangesRequiredConfirmation(email, threads) {
       await door("before-threads-changes-required-confirmation", { method: "POST", body: JSON.stringify({ email, threads }) }, 204);
+    },
+    async beforeContactNotice(email, choices) {
+      await door("before-contact-notice", { method: "POST", body: JSON.stringify({ email, choices }) }, 204);
     },
     async beforeThreadsConfirmation() {
       await door("before-threads-confirmation", { method: "POST" }, 204);

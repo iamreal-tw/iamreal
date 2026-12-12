@@ -65,6 +65,7 @@ const hexOf = async (bytes: Uint8Array): Promise<string> => [...new Uint8Array(a
 type BackEndDoes = StudioListing | { readonly release: StudioListing } | "throws" | "waits" | "real" | null;
 /** What the stand-in for the back end does: the test's choice, or null to list what it is asked to. */
 let backEndDoes: BackEndDoes = null;
+const listingTimes = new Map<string, string>();
 const asked: unknown[] = [];
 const reviewCounts: unknown[] = [];
 const waiting = new Set<Promise<unknown>>();
@@ -95,7 +96,8 @@ const backEnd: AskedByStudio = {
   async proofsUsingFace(code, withStatus) {
     if (backEndDoes === "throws" || testSettings.TEST_USAGE_UNAVAILABLE === true) throw new Error("the test makes the back end give no answer");
     const proofs = code === "d-standin0" ? [{ username: "alice", shortId: "7K2Q9FM4XD" }] : [];
-    return withStatus ? { listedAt: "2026-12-05T00:00:00Z", proofs } : proofs;
+    const listedAt = typeof testSettings.TEST_USAGE_AT === "string" ? testSettings.TEST_USAGE_AT : listingTimes.get(code) ?? null;
+    return withStatus ? { listedAt, proofs } : proofs;
   },
   async list(work) {
     const sha256 = await hexOf(work.picture);
@@ -110,7 +112,10 @@ const backEnd: AskedByStudio = {
       }
     }
     if (backEndDoes !== null && typeof backEndDoes === "object") return "release" in backEndDoes ? backEndDoes.release : backEndDoes;
-    return { came: "listed", code: work.code ?? "d-standin0", series: work.series === null ? null : "code" in work.series ? work.series.code : "s-standin0", picture: `faces/${sha256}.png`, at: `${now().toISOString().slice(0, 19)}Z` };
+    const code = work.code ?? "d-standin0";
+    const at = `${now().toISOString().slice(0, 19)}Z`;
+    listingTimes.set(code, at);
+    return { came: "listed", code, series: work.series === null ? null : "code" in work.series ? work.series.code : "s-standin0", picture: `faces/${sha256}.png`, at };
   },
 };
 
@@ -156,7 +161,12 @@ export class Accounts extends DeployedAccounts {
   }
 
   stored(): Record<string, unknown[]> {
-    return Object.fromEntries(TABLES.map((t) => [t, this.ctx.storage.sql.exec(`SELECT * FROM ${t}`).toArray().map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v instanceof ArrayBuffer ? base64(v) : v])))]));
+    const sql = this.ctx.storage.sql;
+    const hasLegacyChoices = sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'collaboration_consents'").toArray().length > 0;
+    return Object.fromEntries(TABLES.map((table) => {
+      const rows = table === "collaboration_consents" && !hasLegacyChoices ? [] : sql.exec(`SELECT * FROM ${table}`).toArray();
+      return [table, rows.map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v instanceof ArrayBuffer ? base64(v) : v])))];
+    }));
   }
 
   /** Works of other designers, without pictures, until the object keeps `n` in all. */
@@ -197,8 +207,22 @@ export class Accounts extends DeployedAccounts {
     this.submittable();
   }
 
+  beforeContactNotice(email: string, choices: boolean[]): void {
+    const sql = this.ctx.storage.sql;
+    sql.exec("CREATE TABLE IF NOT EXISTS collaboration_consents (id INTEGER PRIMARY KEY, designer TEXT NOT NULL, consented INTEGER NOT NULL, at INTEGER NOT NULL)");
+    for (const [i, choice] of choices.entries()) {
+      sql.exec("INSERT INTO collaboration_consents (designer, consented, at) SELECT designer, ?, created + ? FROM accounts WHERE email = ?", Number(choice), i + 1, email);
+    }
+    sql.exec("ALTER TABLE accounts DROP COLUMN contact_notice_shown");
+    this.migrateContactNotice();
+  }
+
   empty(): void {
-    for (const t of TABLES) this.ctx.storage.sql.exec(`DELETE FROM ${t}`);
+    const sql = this.ctx.storage.sql;
+    sql.exec("DROP TABLE IF EXISTS collaboration_consents");
+    for (const table of TABLES) {
+      if (table !== "collaboration_consents") sql.exec(`DELETE FROM ${table}`);
+    }
   }
 }
 
@@ -259,6 +283,11 @@ export default {
       if (route === "POST /__test/legacy-account") {
         const { email, pending } = await request.json<{ email: string; pending: boolean }>();
         await accounts.asLegacyAccount(email, pending);
+        return done();
+      }
+      if (route === "POST /__test/before-contact-notice") {
+        const { email, choices } = await request.json<{ email: string; choices: boolean[] }>();
+        await accounts.beforeContactNotice(email, choices);
         return done();
       }
       if (route === "POST /__test/before-threads-confirmation") {

@@ -42,7 +42,7 @@ import { WorkerEntrypoint } from "cloudflare:workers";
 import { byBytes, bytesOfHex } from "iamreal-protocol/bytes.ts";
 import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
-import { formatDay, parseDay } from "iamreal-protocol/date.ts";
+import { formatDay, parseDay, taiwanDay } from "iamreal-protocol/date.ts";
 import { scopeOf } from "iamreal-protocol/scope.ts";
 import type { ProofLogRecord } from "iamreal-protocol/record.ts";
 import { type CardState, type RecordResult, RULES_VERSION, type SlotState, applyRecord } from "iamreal-protocol/record-rules.ts";
@@ -56,10 +56,13 @@ import { Faces as DeployedFaces, facesOf, listFace } from "../src/faces.ts";
 import type { NewestCrls } from "../src/crl-index.ts";
 import { ForStudio } from "../src/for-studio.ts";
 import worker from "../src/index.ts";
+import { ProofContainer as DeployedProofContainer } from "../src/proof-container.ts";
 import type { FileBucket } from "../src/proof-log-files.ts";
 import { ProofLog as DeployedProofLog, SCHEMA_VERSION, type TimedWork, proofLogOf } from "../src/proof-log.ts";
 import { slotOfJson } from "../src/slot-json.ts";
 import type { StudioWork } from "../src/studio-listing.ts";
+import { VerifierStats as DeployedVerifierStats } from "../src/verifier-stats.ts";
+import { verifierMinute } from "../src/verifier-stats-data.ts";
 import { VIEW_TABLE_KEYS, clearViews, viewOf, writeView } from "../src/views.ts";
 import type { BucketFault, CardToWrite, KeptRecords, PagePlan, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestContainerUrl, TestSettings } from "./card-door.ts";
 import { now, setTestAccessCerts, setTestClock, takeAccessCertsAsked } from "./target.ts";
@@ -267,8 +270,48 @@ type FailingWrite = keyof typeof FAILING_WRITES;
 
 /** The site-wide limit's object: the deployed one, as it is. */
 export { ForStudio };
-export { ProofContainer } from "../src/proof-container.ts";
 export { Starts } from "../src/starts.ts";
+
+/** Exercise the deployed forwarding logic against a local process without launching a VM. */
+export class ProofContainer extends DeployedProofContainer {
+  protected override get container(): DurableObjectState["container"] {
+    const origin = __IAMREAL_TEST_PROOF_CONTAINER__;
+    if (typeof origin !== "string" || !origin) return super.container;
+    return {
+      running: true,
+      async setInactivityTimeout() {},
+      getTcpPort: () => ({
+        fetch: (url: string, init: RequestInit) => {
+          const { pathname } = new URL(url);
+          if (pathname === "/health") return Promise.resolve(new Response(null));
+          return fetch(new URL(pathname, origin), init);
+        },
+      }),
+    } as unknown as NonNullable<DurableObjectState["container"]>;
+  }
+}
+
+export class VerifierStats extends DeployedVerifierStats {
+  #time?: number;
+  #failExport = false;
+
+  testObserve(at: number, issuer: "G2" | "G3", expires: number, woke: boolean): Promise<void> {
+    this.#time = at;
+    return this.observe(issuer, verifierMinute(expires), woke ? taiwanDay(at) : undefined);
+  }
+
+  testFailExport(fail: boolean): void {
+    this.#failExport = fail;
+  }
+
+  protected override clock(): number {
+    return this.#time ?? super.clock();
+  }
+
+  protected override get bucket(): R2Bucket {
+    return this.#failExport ? writtenThenFailingBucket(super.bucket) : super.bucket;
+  }
+}
 
 /**
  * The object of the admin's switch that stops taking card proofs: the
@@ -1081,6 +1124,22 @@ export default {
     }
     if (route === "PUT /__test/settings") {
       testSettings = (await request.json()) as TestSettings;
+      return done();
+    }
+    const containerDoor = "/__test/proof-container";
+    if (request.method === "POST" && pathname.startsWith(`${containerDoor}/`)) {
+      const forwarded = new Request(`http://container${pathname.slice(containerDoor.length)}`, request);
+      return deployedEnv.PROOF_CONTAINER.getByName("proof-g3").fetch(forwarded);
+    }
+    if (route === "POST /__test/verifier-stats" || route === "PUT /__test/verifier-stats") {
+      const stats = deployedEnv.VERIFIER_STATS.getByName("verifier-stats") as unknown as DurableObjectStub<VerifierStats>;
+      if (request.method === "PUT") await stats.testFailExport(await request.json<boolean>());
+      else {
+        const { at, issuer, expires, woke } = await request.json<{
+          at: number; issuer: "G2" | "G3"; expires: number; woke: boolean;
+        }>();
+        await stats.testObserve(at, issuer, expires, woke);
+      }
       return done();
     }
     if (route === "PUT /__test/verifier") {

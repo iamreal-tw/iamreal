@@ -66,7 +66,7 @@ pnpm typecheck   # 型別檢查
 | `POST /threads` | 已登入的既有帳號補填 `threads`，成功後 `303` 到 `/` | 是 |
 | `GET /login` | 登入的表單 | |
 | `POST /login` | 要驗證碼：`email`。寄一封信，回輸入驗證碼的那一頁 | 是 |
-| `POST /login/code` | 試驗證碼：`email`、`code`（從註冊頁來的那一頁另外帶著 `threads`，要和驗證碼保存的資料相同）。對了就設 cookie、`303` 到 `/`；不對就再回那一頁 | 是 |
+| `POST /login/code` | 試驗證碼，帶 `email`、`code`。註冊另帶 `threads`，須和驗證碼保存的資料相同。舊註冊表單會先回輸入驗證碼頁顯示聯繫告知。驗證成功就設 cookie，通常回 `303` 到 `/`。保留的測試帳號首次登入會收到 `200` 和聯繫告知。驗證失敗會回輸入驗證碼頁 | 是 |
 | `POST /logout` | 登出：存著的登入狀態作廢、清掉 cookie，`303` 到 `/login` | 是 |
 | `POST /works` | 上傳一件作品（`multipart/form-data`）：`picture`。`303` 到它的頁；圖沒有被接受就回 `/` 那一頁，寫原因 | 是 |
 | `GET /works/:work` | 一件作品：檢查的結果、兩張預覽、改它的表單 | |

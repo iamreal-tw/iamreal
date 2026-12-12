@@ -69,7 +69,7 @@ function pagesOf(studio: () => TestStudio) {
       const who = { email, threads: email.split("@")[0]! };
       assert.equal((await post("/signup", who, {})).status, 200);
       const code = await mailedCode(studio(), email);
-      const login = await post("/login/code", { ...who, code }, {});
+      const login = await post("/login/code", { contact_notice: "shown", ...who, code }, {});
       assert.equal(login.status, 303, await login.text());
       const Cookie = login.headers.get("Set-Cookie")!.split(";")[0]!;
       await confirmRegistration(studio(), Cookie, await jwt());
@@ -897,6 +897,16 @@ describe("with a stand-in for the back end", () => {
     assert.equal((await remove(id, alice)).status, 409);
     assert.equal((await stored()).state, "listed");
     assert.equal((await studio.askedOfBackEnd()).length, 0);
+  });
+
+  test("a usage list from a different listing is hidden when rechecking still disagrees", async () => {
+    const alice = await designer();
+    const id = await submit(alice);
+    assert.equal((await approve(id)).status, 303);
+    await studio.setSettings({ REVIEW, TEST_USAGE_AT: "2026-12-10T00:00:00Z" });
+    const stale = await page(`/works/${id}`, alice);
+    assert.doesNotMatch(stale, /proof-uses|id="copy-face"|\/takedown/);
+    assert.ok(stale.includes(block("studio.md", "單件作品的上架結果", 2)[0]!));
   });
 
   test("an unavailable usage list is not zero, and recovery restores the public status", async () => {

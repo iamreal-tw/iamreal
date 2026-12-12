@@ -31,11 +31,14 @@ function gate() {
 
 type Port = (op: string, init: RequestInit) => Promise<Response>;
 const valid = () => new Response("valid\n");
-const warmed = () => new Response(null, { status: 204 });
+const warmed = (cold = false) => new Response(null, {
+  status: 204, headers: cold ? { "X-Iamreal-Verifier-Cold": "1" } : {},
+});
 
 function site(port: Port, stubError?: (attempt: number) => Error | undefined) {
   let stubs = 0;
   const calls: string[] = [];
+  const observations: { issuer: string; through: number; wakeDay?: number }[] = [];
   const container = {
     running: false,
     start() { calls.push("start"); this.running = true; },
@@ -50,6 +53,11 @@ function site(port: Port, stubError?: (attempt: number) => Error | undefined) {
   };
   const env = {
     PROOF_LOG_KIND: "test", SUBMIT_TIMING: "1",
+    VERIFIER_STATS: {
+      getByName() {
+        return { observe(issuer: string, through: number, wakeDay?: number) { observations.push({ issuer, through, wakeDay }); } };
+      },
+    },
     PROOF_CONTAINER: {
       getByName(name: string) {
         if (name === "proof-g3") {
@@ -64,8 +72,9 @@ function site(port: Port, stubError?: (attempt: number) => Error | undefined) {
       },
     },
   };
-  const g3 = new ProofContainer({ container }, env);
-  const g2 = new ProofContainer({ container: { ...container, running: true, getTcpPort: () => ({
+  const waitUntil = (work: Promise<unknown>) => { void work; };
+  const g3 = new ProofContainer({ container, waitUntil }, env);
+  const g2 = new ProofContainer({ waitUntil, container: { ...container, running: true, getTcpPort: () => ({
     fetch: async (url: string) => url.includes("/warm/") ? warmed() : valid(),
   }) } }, env);
   const verifier = proofVerifierOf(env);
@@ -78,23 +87,25 @@ function site(port: Port, stubError?: (attempt: number) => Error | undefined) {
     });
     return verifier.verify(circuit, new Uint8Array(row.proofLength).fill(42), inputs, timing);
   }
-  return { calls, submit, warm: verifier.warm, container };
+  return { calls, observations, submit, warm: verifier.warm, container };
 }
 
 test("the first submission waits for both HTTP and the key, independently per issuer", async () => {
   const health = gate(), key = gate();
   const { calls, warm, submit } = site(async (op) => {
     if (op === "health") await health.wait;
-    if (op === "warm") { await key.wait; return warmed(); }
+    if (op === "warm") { await key.wait; return warmed(true); }
     return valid();
   });
   const waking = warm();
-  const first = submit();
+  const firstMetrics: VerificationTiming = { detailed: false };
+  const first = submit(firstMetrics);
   await turn();
   assert.deepEqual(calls, ["start", "health"]);
   health.open();
   await turn();
-  const second = submit();
+  const secondMetrics: VerificationTiming = { detailed: false };
+  const second = submit(secondMetrics);
   const duplicate = warm();
   assert.equal(await submit(undefined, "card_proof_rs2048"), true);
   await turn();
@@ -103,6 +114,31 @@ test("the first submission waits for both HTTP and the key, independently per is
   await Promise.all([waking, duplicate]);
   assert.deepEqual(await Promise.all([first, second]), [true, true]);
   assert.deepEqual(calls, ["start", "health", "warm", "verify", "verify"]);
+  assert.deepEqual(firstMetrics, { detailed: false, cold: true });
+  assert.deepEqual(secondMetrics, firstMetrics);
+  const warmMetrics: VerificationTiming = { detailed: false };
+  assert.equal(await submit(warmMetrics), true);
+  assert.deepEqual(warmMetrics, { detailed: false });
+});
+
+test("a shared warm counts one wake and extends the awake estimate on crossing a minute", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-13T15:59:58Z") });
+  const hold = gate();
+  const { warm, observations } = site(async (op) => {
+    if (op === "warm") { await hold.wait; return warmed(true); }
+    return valid();
+  });
+  const first = warm();
+  await turn();
+  const joined = warm();
+  t.mock.timers.tick(3_000);
+  hold.open();
+  await Promise.all([first, joined]);
+  await turn();
+  assert.deepEqual(observations.filter(({ issuer }) => issuer === "G3"), [
+    { issuer: "G3", through: Date.parse("2026-12-13T16:04:00Z") / 60_000, wakeDay: Date.UTC(2026, 11, 13) / 86_400_000 },
+    { issuer: "G3", through: Date.parse("2026-12-13T16:05:00Z") / 60_000, wakeDay: undefined },
+  ]);
 });
 
 test("verification arriving first loads on demand and suppresses a later warm", async () => {
@@ -170,6 +206,28 @@ test("35s includes the remaining key wait even when the port ignores cancellatio
 });
 
 const transient = () => Object.assign(new Error("disconnected"), { retryable: true });
+
+test("a replay preserves the cold flag from its first attempt with detailed timings disabled", async () => {
+  const hold = gate();
+  let tries = 0;
+  const { submit, warm, calls } = site(async (op, init) => {
+    if (op === "warm") { await hold.wait; return warmed(true); }
+    if (op === "verify") {
+      assert.equal(new Headers(init.headers).has("X-Iamreal-Submit-Timing"), false);
+      if (++tries === 1) throw transient();
+    }
+    return valid();
+  });
+  const timing: VerificationTiming = { detailed: false };
+  const waking = warm();
+  const verification = submit(timing);
+  await turn();
+  hold.open();
+  await waking;
+  assert.equal(await verification, true);
+  assert.deepEqual(calls, ["start", "health", "warm", "verify", "health", "verify"]);
+  assert.deepEqual(timing, { detailed: false, cold: true });
+});
 test("a stale port is probed again and only the exact verification bytes are replayed", async () => {
   const bodies: Buffer[] = [];
   const { submit, calls } = site(async (op, init) => {

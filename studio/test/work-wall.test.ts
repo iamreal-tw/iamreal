@@ -5,7 +5,7 @@ import { deskPage } from "../src/work-pages.ts";
 import type { Work } from "../src/work.ts";
 
 const setting = { host: "studio.iamreal.tw", site: "iamreal.tw", data: "data.iamreal.tw", mail_from: "no-reply@studio.iamreal.tw" };
-const alice = { threads: "alice", email: "alice@example.com", designer: "ds-7k2q9fm4", collaborationConsent: false };
+const alice = { threads: "alice", email: "alice@example.com", designer: "ds-7k2q9fm4" };
 function work(n: number, state: Work["state"] = "draft"): Work {
   return {
     id: String(n).padStart(32, "0"), name: "百合 " + n, ink: "light", shade: "standard", subjects: ["plants"],
