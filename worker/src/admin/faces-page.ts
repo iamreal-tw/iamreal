@@ -62,6 +62,7 @@ export function listProblem(why: ListRefusal, contrasts?: readonly BlockContrast
     shade: "沒有選加不加漸層。",
     licence: "沒有選授權。",
     designer: "沒有設計師編號，或格式不對。",
+    product: "品項代號和販售截止日要一起填，品項代號不能重複。",
     series: "沒有這個系列，或它不是島民證明提供的系列。",
     categories: "至少要勾一個分類；勾的分類要是清單上有的。",
     official_only: OFFICIAL_ONLY,
@@ -144,11 +145,13 @@ export interface FaceForm {
   readonly shade: string;
   readonly licence: string;
   readonly series: string;
+  readonly productId: string;
+  readonly saleEndDate: string;
   readonly categories: readonly string[];
 }
 
 /** The form as it opens: the standard shade and the licence of a face this project provides (#943). */
-const NEW_FACE: FaceForm = { code: "", name: "", credit: "", creditUrl: "", ink: "", shade: DEFAULT_SHADE, licence: "iamreal-only" satisfies Licence, series: "", categories: [] };
+const NEW_FACE: FaceForm = { code: "", name: "", credit: "", creditUrl: "", ink: "", shade: DEFAULT_SHADE, licence: "iamreal-only" satisfies Licence, series: "", productId: "", saleEndDate: "", categories: [] };
 
 // The official face form (design/copy/faces.md, 字後面的漸層).
 
@@ -183,6 +186,8 @@ ${categoryBoxes(now, OFFICIAL, form.categories)}
 <label class="field"><span>名稱（最多 ${NAME_MOST} 個字）</span><input type="text" name="name" value="${form.name}" required maxlength="${NAME_MOST}" autocomplete="off"></label>
 <label class="field"><span>代號（小寫英文、數字、連字號，最多 ${MAX_FACE_ID_LENGTH} 個字元；留空的話，伺服器在上架時產生一個）</span><input type="text" name="code" value="${form.code}" maxlength="${MAX_FACE_ID_LENGTH}" autocomplete="off"></label>
 <p class="field"><span>設計師</span>${designerLabel(OFFICIAL)}</p>
+<label class="field"><span>商店品項代號（免費留空，上架後不能改）</span><input name="product_id" value="${form.productId}" maxlength="150"></label>
+<label class="field"><span>販售截止日（含當日，免費留空）</span><input type="date" name="sale_end_date" value="${form.saleEndDate}"></label>
 <label class="field"><span>系列（島民證明提供的；要新的系列，先到「分類和排列」建立）</span><select name="series"><option value="">不屬於任何系列</option>${now.series.filter((s) => s.designer === OFFICIAL).map((s) => html`<option value="${s.code}"${form.series === s.code ? html` selected` : html``}>${s.name}</option>`)}</select></label>
 <label class="field"><span>署名（最多 ${CREDIT_MOST} 個字）</span><input type="text" name="credit" value="${form.credit}" required maxlength="${CREDIT_MOST}" autocomplete="off"></label>
 <label class="field"><span>署名的連結（https:// 開頭，可以留空）</span><input type="text" name="credit_url" value="${form.creditUrl}" inputmode="url" autocomplete="off"></label>

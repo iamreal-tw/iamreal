@@ -105,7 +105,7 @@ describe("the home page and /why with the list's faces", () => {
   let dark: Uint8Array;
   let light: Uint8Array;
   const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
-  const fields = (code: string, ink: "dark" | "light", shade: boolean): Record<keyof FaceFields, unknown> => ({ code, name: code, credit: "島民證明提供", creditUrl: "", ink, shade, licence: "repository", designer: "official", series: null });
+  const fields = (code: string, ink: "dark" | "light", shade: boolean): Record<keyof FaceFields, unknown> => ({ code, name: code, credit: "島民證明提供", creditUrl: "", ink, shade, licence: "repository", designer: "official", series: null, productId: null, saleEndDate: null });
   before(async () => {
     worker = await startWorker();
     await worker.setVerifier("stand-in");

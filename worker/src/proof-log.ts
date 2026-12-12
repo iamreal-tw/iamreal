@@ -430,7 +430,7 @@ export interface Accepted {
 export type AcceptAnswer = { readonly outcome: "written"; readonly record: Accepted } | { readonly outcome: "refused"; readonly code: RecordRefusal };
 
 /** Why a face is not chosen (docs/api/card-proof.md, `card-face`). `permit_card` is an unsigned permit's alone. */
-export type FaceChoiceRefusal = "permit_unknown" | "permit_expired" | "permit_card" | "face_unknown";
+export type FaceChoiceRefusal = "permit_unknown" | "permit_expired" | "permit_card" | "face_unknown" | "purchase_required";
 
 /** A card as a request names it. */
 export interface CardNamed {
@@ -1234,7 +1234,7 @@ export class ProofLog extends DurableObject<Env> {
    * Chooses the face `face` with a permit a card's last card proof gave
    * (docs/api/card-proof.md, `card-face`): from then on the card is drawn
    * with it (`pageFace`). `card` is the card the request names, or null when
-   * it names none, which only a signed permit allows. `inList` says whether
+   * it names none, which only a signed permit allows. `product` says whether
    * the face is listed. The card can choose again while the permit is
    * accepted. Nothing of the proof log changes.
    *
@@ -1259,7 +1259,7 @@ export class ProofLog extends DurableObject<Env> {
    * one of another card, `permit_card`; a face not listed,
    * `face_unknown`.
    */
-  async chooseFace(card: CardNamed | null, permit: string, face: string, inList: boolean): Promise<FaceChoice> {
+  async chooseFace(card: CardNamed | null, permit: string, face: string, product: string | null | false): Promise<FaceChoice> {
     this.#checkTables();
     const sql = this.ctx.storage.sql;
     const key = this.#facePermitKey;
@@ -1295,7 +1295,8 @@ export class ProofLog extends DurableObject<Env> {
       if (row.scope_string !== card.scopeString || row.scoped_id !== card.scopedId) return { chosen: false, why: "permit_card" };
       chooses = card;
     }
-    if (!inList) return { chosen: false, why: "face_unknown" };
+    if (product === false) return { chosen: false, why: "face_unknown" };
+    if (product !== null) return { chosen: false, why: "purchase_required" };
     this.#checkViews();
     sql.exec("INSERT OR REPLACE INTO card_faces (scope_string, scoped_id, face) VALUES (?, ?, ?)", chooses.scopeString, chooses.scopedId, face);
     return { chosen: true, page: this.#cardsOfShortId(shortId(chooses.scopedId)) };

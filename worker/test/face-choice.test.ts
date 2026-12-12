@@ -66,6 +66,14 @@ describe("a permit, and choosing a face with it", () => {
     assert.notEqual(cardVersion("alice", "2026-11-20", answer.ordinal), again.body.card_image_version);
   });
 
+  test("older clients cannot choose a paid face without a purchase", async () => {
+    const card = newCard();
+    const answer = await mustSubmit(worker, await sub(worker, card, root, "threads:alice"), "threads first");
+    const fields = { code: "support27", name: "測試", credit: "島民證明提供", creditUrl: "", ink: "light", shade: true, licence: "repository", designer: "official", series: null, productId: "support.2027", saleEndDate: "2027-12-31" };
+    assert.ok((await worker.faces.list(fields, ["animals"], await darkPicture())).listed);
+    assert.deepEqual(await choose(card, answer.face_permit, "support27"), { status: 400, body: { error: "purchase_required" } });
+  });
+
   test("refused, each with its own error: an expired permit, one never issued, another card's, one an earlier card proof gave, a face not in the list; and what is not in the format is malformed", async () => {
     await worker.setClock(tw("2026-11-20", "13:00:00"));
     const [card, other] = [newCard(), newCard()];

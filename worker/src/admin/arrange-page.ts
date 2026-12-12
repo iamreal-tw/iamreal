@@ -12,10 +12,11 @@ import { type Frame, layout } from "./frame.ts";
 
 /** Why a setting was not taken, as the page says it. */
 export const SETTING_PROBLEMS: Readonly<Record<Exclude<Setting, "done">, string>> = {
-  code: "分類的代號只能是小寫英文、數字和連字號，1 到 40 個字元；popular 留給「熱門」，new-listings 留給「新上架」。",
+  code: "分類的代號只能是小寫英文、數字和連字號，1 到 40 個字元；popular 留給「熱門」，new-listings 留給「新上架」，support 留給「支持島民證明」。",
   code_taken: "這個代號已經有分類用了。",
   name: `分類的名稱要填，最多 ${CATEGORY_NAME_MOST} 個字。`,
   unknown_face: "有一張卡面不在清單上。",
+  paid_default: "付費卡面不能當預設的卡面。",
   unlisted_face: "這張卡面已經下架了，不能當預設的卡面。",
   unknown_category: "這個分類已經不在了。",
   face_without_category: "有一張上架中的卡面只屬於這個分類。先把它放進別的分類。",
@@ -106,7 +107,7 @@ ${only > 0 ? html`<p>有 ${only} 張上架中的卡面只屬於這個分類，�
 /** The default face, and the listed ones it may be. */
 function defaultSection(now: FacesNow): Html {
   const set = now.faces.find((f) => f.code === now.defaultFace);
-  const choices = now.faces.filter((f) => f.unlistedAt === null);
+  const choices = now.faces.filter((f) => f.unlistedAt === null && f.productId == null);
   return html`<section class="panel" id="default">
 <h2>預設的卡面</h2>
 <p>沒有選卡面的島民證明，和選的卡面下架了的，顯示這一張。</p>

@@ -1158,13 +1158,21 @@ describe("the pages of faces", () => {
     assert.deepEqual([...(await listPage()).matchAll(/<input type="radio" name="licence" value="([^"]+)" required( checked)?>/g)].map((m) => [m[1], m[2] !== undefined]), [["iamreal-only", true], ["repository", false], ["face-terms", false]]);
     assert.ok((await listFile()).split("\n").find((l) => l.includes('"code":"ink-shade"'))!.includes('"licence":"iamreal-only"'));
     const face = (await worker.faces.now()).faces.find((f) => f.code === "from-form")!;
-    assert.deepEqual({ ...face, sha256: "", listedAt: "" }, { code: "from-form", name: "<b>台灣黑熊</b>", credit: "某某 & 某某", creditUrl: "https://example.com/?a=1&b=2", ink: "light", shade: "light", licence: "face-terms", designer: "official", series: null, sha256: "", listedAt: "", unlistedAt: null });
+    assert.deepEqual({ ...face, sha256: "", listedAt: "" }, { code: "from-form", name: "<b>台灣黑熊</b>", credit: "某某 & 某某", creditUrl: "https://example.com/?a=1&b=2", ink: "light", shade: "light", licence: "face-terms", designer: "official", series: null, productId: null, saleEndDate: null, sha256: "", listedAt: "", unlistedAt: null });
     const picture = await ask("/admin/faces/from-form/picture");
     assert.deepEqual([picture.status, picture.headers.get("content-type")], [200, "image/png"]);
     assert.ok(Buffer.from(await picture.arrayBuffer()).equals(Buffer.from((await worker.files(facePageCopyKey(face.sha256)))[0]!.bytes)));
     assert.equal((await ask("/admin/faces/nobody/picture")).status, 404);
     assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
     assert.doesNotMatch(page, /<script|style=|\son[a-z]+=/i, "no script and no inline style");
+  });
+
+  test("only a complete product and sale date can be listed, and both are public", async () => {
+    const product = { code: "support27", product_id: "support.2027" };
+    assert.equal((await list(product)).status, 400);
+    assert.equal((await list({ ...product, sale_end_date: "2027-12-31" })).status, 303);
+    const line = JSON.parse((await listFile()).split("\n").find((l) => l.includes('"code":"support27"'))!);
+    assert.deepEqual([line.product_id, line.sale_end_date], ["support.2027", "2027-12-31"]);
   });
 
   test("a face listed with no code gets the one the server made, and the page shows it", async () => {
@@ -1234,7 +1242,7 @@ describe("the pages of faces", () => {
     const namesIn = (part: string): string[] => [...new Set([...part.matchAll(/ name="([a-z_]+)"/g)].map((m) => m[1]!))];
     assert.deepEqual(namesIn(page.slice(later, never)), ["category"]);
     // The picture is the last field: those before it are read even when it is too large.
-    assert.deepEqual(namesIn(page.slice(never)), ["name", "code", "series", "credit", "credit_url", "ink", "shade", "licence", "picture"]);
+    assert.deepEqual(namesIn(page.slice(never)), ["name", "code", "product_id", "sale_end_date", "series", "credit", "credit_url", "ink", "shade", "licence", "picture"]);
     const shade = page.match(/<select name="shade" required>(.*?)<\/select>/s)![1]!;
     const options = [...shade.matchAll(/<option value="([^"]+)"( selected)?>([^<]*)<\/option>/g)];
     assert.deepEqual(options.map((m) => [m[1], Boolean(m[2])]), [["none", false], ["light", false], ["standard", true], ["deep", false]]);

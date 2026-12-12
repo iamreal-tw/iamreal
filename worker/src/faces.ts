@@ -62,6 +62,8 @@ interface FaceRow extends Record<string, SqlStorageValue> {
   name: string;
   credit: string;
   credit_url: string;
+  product_id: string | null;
+  sale_end_date: string | null;
   ink: string;
   shade: number;
   sha256: string;
@@ -85,7 +87,7 @@ type FaceChange = {
 
 type SeriesRow = Series & Record<string, SqlStorageValue>;
 const seriesOfRow = (r: SeriesRow): Series => ({ code: r.code, designer: r.designer, name: r.name });
-const faceOfRow = (r: FaceRow): Face => ({ code: r.code, name: r.name, credit: r.credit, creditUrl: r.credit_url, ink: r.ink as Ink, shade: storedShade(r.shade)!, licence: r.licence as Licence, designer: r.designer, series: r.series, sha256: r.sha256, listedAt: r.listed_at, unlistedAt: r.unlisted_at });
+const faceOfRow = (r: FaceRow): Face => ({ code: r.code, name: r.name, credit: r.credit, creditUrl: r.credit_url, productId: r.product_id, saleEndDate: r.sale_end_date, ink: r.ink as Ink, shade: storedShade(r.shade)!, licence: r.licence as Licence, designer: r.designer, series: r.series, sha256: r.sha256, listedAt: r.listed_at, unlistedAt: r.unlisted_at });
 
 /** A setting that is not taken: thrown inside the transaction that would have made it, which is then undone. */
 class NotSet extends Error {
@@ -134,6 +136,7 @@ export class Faces extends DurableObject<Env> {
     super(ctx, env);
     for (const table of TABLES) ctx.storage.sql.exec(table);
     this.addColumns();
+    ctx.storage.sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS faces_by_product ON faces(product_id) WHERE product_id IS NOT NULL");
   }
 
   /**
@@ -142,7 +145,7 @@ export class Faces extends DurableObject<Env> {
    * face of the admin's. It is read by `#ofWork` only, and is in no answer and no line. Protected for the test build's door to it.
    */
   protected addColumns(): void {
-    for (const column of ["designer", "series", "work"]) {
+    for (const column of ["designer", "series", "work", "product_id", "sale_end_date"]) {
       if (this.ctx.storage.sql.exec("SELECT 1 FROM pragma_table_info('faces') WHERE name = ?", column).toArray().length === 0) this.ctx.storage.sql.exec(`ALTER TABLE faces ADD COLUMN ${column} TEXT`);
     }
   }
@@ -238,9 +241,10 @@ export class Faces extends DurableObject<Env> {
     return face === null || face.unlistedAt !== null ? null : pictureFaceOf(this.#credited(face));
   }
 
-  /** Whether the face with this code can be chosen now. */
-  inList(code: string): boolean {
-    return this.#sql.exec("SELECT 1 FROM faces WHERE code = ? AND unlisted_at IS NULL", code).toArray().length !== 0;
+  /** False for an unavailable face, null for a free one, otherwise its immutable product. */
+  choiceProduct(code: string): string | null | false {
+    const face = this.#face(code);
+    return face?.unlistedAt === null ? face.productId ?? null : false;
   }
 
   /** Only a designer's currently listed face has a usage list in the studio. */
@@ -296,18 +300,19 @@ export class Faces extends DurableObject<Env> {
     const time = thisSecond();
     const { code, name, ink, shade, licence, designer, series } = fields;
     const { credit, creditUrl } = work === null ? fields : withoutCredit(fields);
-    const face: Face = { code, name, credit, creditUrl, ink, shade, licence, designer, series, sha256, listedAt: time, unlistedAt: null };
+    const face: Face = { code, name, credit, creditUrl, ink, shade, licence, designer, series, productId: fields.productId ?? null, saleEndDate: fields.saleEndDate ?? null, sha256, listedAt: time, unlistedAt: null };
     // A line of this code that is in the file although its face is not in the list (written while the object could not
     // tell, append-line.ts) holds the code to that line's face: the same fields list it, any other is refused, so that
     // the file never lists one code with two faces.
     const inFile = await this.#inFile();
     if (inFile === "not_read") return { listed: false, why: "not_written" };
+    if (face.productId != null && inFile.some((f) => f.productId === face.productId && f.code !== code)) return { listed: false, why: "product" };
     const there = inFile.find((f) => f.code === code);
     if (there !== undefined && !sameFace(there, face)) return { listed: false, why: "code_taken" };
     if (!(await this.#line(listLine(time, face)))) return { listed: false, why: "not_written" };
     this.ctx.storage.transactionSync(() => {
       // Existing databases require a value for the retired column.
-      this.#sql.exec("INSERT INTO faces (code, name, credit, credit_url, ink, shade, sha256, licence, political, designer, series, work, listed_at, unlisted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, NULL)", code, name, credit, creditUrl, ink, SHADE_LEVELS[shade].storedCode, sha256, licence, designer, series, work, time);
+      this.#sql.exec("INSERT INTO faces (code, name, credit, credit_url, ink, shade, sha256, licence, political, designer, series, work, product_id, sale_end_date, listed_at, unlisted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, NULL)", code, name, credit, creditUrl, ink, SHADE_LEVELS[shade].storedCode, sha256, licence, designer, series, work, face.productId ?? null, face.saleEndDate ?? null, time);
       for (const category of categories) this.#append(category, code);
     });
     console.log(JSON.stringify({ event: "face_listed", code }));
@@ -781,7 +786,9 @@ export class Faces extends DurableObject<Env> {
       if (code === null) this.#sql.exec("DELETE FROM default_face");
       else {
         this.checkFaces([code], null);
-        if (this.#face(code)?.unlistedAt !== null) throw new NotSet("unlisted_face");
+        const face = this.#face(code);
+        if (face?.unlistedAt !== null) throw new NotSet("unlisted_face");
+        if (face.productId != null) throw new NotSet("paid_default");
         this.#sql.exec("INSERT INTO default_face (id, face) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET face = excluded.face", code);
       }
     });
@@ -876,7 +883,7 @@ export async function listStudioWork(env: Env, asked: StudioWork): Promise<Studi
   if (wrong !== null) return refused(wrong as StudioRefusal);
 
   const answer = (there: Face): StudioListing => (there.unlistedAt !== null ? refused("unlisted") : { came: "listed", code: there.code, series: there.series, picture: faceKey(there.sha256), at: there.listedAt });
-  const not = (why: ListRefusal, contrasts?: readonly BlockContrast[]): StudioListing => (why === "not_written" ? { came: "not_written" } : refused(why, contrasts));
+  const not = (why: ListRefusal, contrasts?: readonly BlockContrast[]): StudioListing => (why === "not_written" || why === "product" ? { came: "not_written" } : refused(why, contrasts));
   if (file.length > FACE_MOST_BYTES) return refused("too_large");
   const before = await faces.before(work, hex(await crypto.subtle.digest("SHA-256", file)), categories);
   if (typeof before === "string") return not(before);

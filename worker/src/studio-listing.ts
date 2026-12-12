@@ -32,7 +32,7 @@ export interface StudioWork {
  * `unlisted`: the face of this work was listed before and is
  * unlisted now, which only the admin lists again. Not in it: `not_written`.
  */
-export type StudioRefusal = Exclude<ListRefusal, "not_written"> | Extract<keyof typeof contract.listingRefusals, "unlisted">;
+export type StudioRefusal = Exclude<ListRefusal, "not_written" | "product"> | Extract<keyof typeof contract.listingRefusals, "unlisted">;
 
 /**
  * What asking came to. Listed: the face's code, its series' code and where

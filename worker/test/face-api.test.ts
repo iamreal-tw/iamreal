@@ -74,9 +74,9 @@ describe("the list of faces", () => {
     // Exactly these keys, of the answer and of each face: an app that was built while the answer had more reads it without them (#913).
     assert.deepEqual(await res.json(), {
       faces: [
-        { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: "https://example.com/bear", thumbnail: `/face-img/${d}.360.png`, designer: DESIGNER, series: null, designer_sees_use: true },
-        { code: "glass-night", name: "海棠花玻璃・夜晚", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${d}.360.png`, designer: "official", series: glassSeries, designer_sees_use: false },
-        { code: "glass-white", name: "海棠花玻璃・白", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${l}.360.png`, designer: "official", series: glassSeries, designer_sees_use: false },
+        { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: "https://example.com/bear", thumbnail: `/face-img/${d}.360.png`, designer: DESIGNER, series: null, designer_sees_use: true, product_id: null, sale_end_date: null },
+        { code: "glass-night", name: "海棠花玻璃・夜晚", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${d}.360.png`, designer: "official", series: glassSeries, designer_sees_use: false, product_id: null, sale_end_date: null },
+        { code: "glass-white", name: "海棠花玻璃・白", credit: "以 AI 繪製", credit_url: null, thumbnail: `/face-img/${l}.360.png`, designer: "official", series: glassSeries, designer_sees_use: false, product_id: null, sale_end_date: null },
       ],
       series: [{ code: glassSeries, name: "海棠花玻璃", designer: "official" }],
       categories: [
@@ -334,4 +334,22 @@ describe("new listings", () => {
     assert.equal(await worker.faces.unlist("face-30"), "done");
     assert.deepEqual((await categories())[1]!.faces, ["gone", ...codes.slice(1, 30).reverse()]);
   });
+});
+
+test("the product stays with its face after the last sale day, including across an unlisting", async () => {
+  const sale = { productId: "support.2027", saleEndDate: "2027-12-31" };
+  const list = (code: string, more: Record<string, unknown>) => worker.faces.list(fields(code, "測試", more), ["animals"], dark);
+  assert.ok((await list("support27", sale)).listed);
+  assert.equal((await list("bad-date", { ...sale, saleEndDate: "2027-02-29" })).listed, false);
+  assert.equal((await list("designer", { ...sale, productId: "other", designer: DESIGNER })).listed, false);
+  assert.notEqual(await worker.faces.setDefault("support27"), "done");
+  assert.equal(await worker.faces.unlist("support27"), "done");
+  assert.equal((await list("duplicate", sale)).listed, false);
+  assert.equal(await worker.faces.relist("support27"), "done");
+  await worker.setClock(new Date("2028-01-02T00:00:00Z"));
+  const catalog = await (await worker.fetch("/api/v1/faces")).json() as { faces: Record<string, unknown>[]; categories: {code: string; name: string; faces: string[]}[] };
+  const paid = catalog.faces.find((f) => f.code === "support27")!;
+  assert.equal(paid.product_id, sale.productId);
+  assert.equal(paid.sale_end_date, sale.saleEndDate);
+  assert.deepEqual(catalog.categories.find((c) => c.code === "support"), {code: "support", name: "支持島民證明", faces: ["support27"]});
 });

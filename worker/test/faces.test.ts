@@ -117,7 +117,7 @@ describe("listing a face", () => {
     await worker.setClock(new Date("2026-12-02T03:04:05.678Z"));
     const listing = await worker.faces.list(fields("black-bear", { name: "台灣黑熊", creditUrl: "https://example.com/bear" }), ["animals"], dark);
     const sha = sha256(dark);
-    assert.deepEqual(listing, { listed: true, face: { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditUrl: "https://example.com/bear", ink: "light", shade: "standard", licence: "repository", designer: "official", series: null, sha256: sha, listedAt: "2026-12-02T03:04:05Z", unlistedAt: null } });
+    assert.deepEqual(listing, { listed: true, face: { code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditUrl: "https://example.com/bear", ink: "light", shade: "standard", licence: "repository", designer: "official", series: null, productId: null, saleEndDate: null, sha256: sha, listedAt: "2026-12-02T03:04:05Z", unlistedAt: null } });
     const files = await worker.files("faces/");
     assert.deepEqual(files.map((f) => f.key).sort(), [faceKey(sha), facePageCopyKey(sha), FACES_KEY].sort());
     const original = files.find((f) => f.key === faceKey(sha))!;
@@ -130,7 +130,7 @@ describe("listing a face", () => {
     assert.deepEqual([...read.rgb.subarray(0, 3)], [...DARK.field], "the copy is the picture, smaller");
     const file = files.find((f) => f.key === FACES_KEY)!;
     assert.deepEqual([file.cacheControl, file.contentType], [FACES_CACHE, FACES_TYPE]);
-    assert.equal(new TextDecoder().decode(file.bytes), `${JSON.stringify({ time: "2026-12-02T03:04:05Z", action: "list", code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: "https://example.com/bear", ink: "light", shade: "standard", sha256: sha, licence: "repository", designer: "official", series: null })}\n`);
+    assert.equal(new TextDecoder().decode(file.bytes), `${JSON.stringify({ time: "2026-12-02T03:04:05Z", action: "list", code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: "https://example.com/bear", ink: "light", shade: "standard", sha256: sha, licence: "repository", designer: "official", series: null, product_id: null, sale_end_date: null })}\n`);
     const now = await worker.faces.now();
     assert.deepEqual(facesOfLines(await listFile()), now.faces);
     assert.deepEqual(now.categories, [{ code: "animals", name: "動物", position: 1, faces: ["black-bear"] }, { code: "plants", name: "植物", position: 2, faces: [] }]);
@@ -183,7 +183,7 @@ describe("listing a face", () => {
     assert.deepEqual(facesOfLines(await listFile()), now.faces);
     assert.deepEqual(now.faces.map((f) => [f.code, f.licence]), [["black-bear", "repository"], ["black-deer", "iamreal-only"], ["sika-deer", "face-terms"]]);
     assert.ok((await listFile()).includes('"code":"black-deer"') && (await listFile()).split("\n").find((l) => l.includes('"code":"black-deer"'))!.includes('"licence":"iamreal-only"'));
-    assert.deepEqual(now.faces.find((f) => f.code === "sika-deer"), { ...fields("sika-deer", { ink: "dark", shade: "none", licence: "face-terms" }), sha256: sha256(light), listedAt: "2026-12-02T03:04:05Z", unlistedAt: null });
+    assert.deepEqual(now.faces.find((f) => f.code === "sika-deer"), { ...fields("sika-deer", { ink: "dark", shade: "none", licence: "face-terms" }), productId: null, saleEndDate: null, sha256: sha256(light), listedAt: "2026-12-02T03:04:05Z", unlistedAt: null });
   });
 
   test("the line is written first: a face whose line cannot be written is not listed; one whose line was written although the write failed is", async () => {

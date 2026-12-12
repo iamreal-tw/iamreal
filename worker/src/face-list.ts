@@ -3,6 +3,7 @@
 // the data bucket, and what the lines of that file come to. Nothing here is
 // of the Worker's runtime: the object that keeps the list and the action
 // that lists a face are faces.ts, and the tests read this file without it.
+import { parseDay } from "iamreal-protocol/date.ts";
 import contract from "../../design/face-contract.json" with { type: "json" };
 import type { BlockContrast } from "./face-check.ts";
 import { type Shade, isShade, readShade } from "./face-shade.ts";
@@ -176,6 +177,8 @@ export type TypedFields = { readonly [K in keyof FaceFields]?: unknown };
 
 /** What a maintainer says of a face when listing it. None of it changes afterwards. */
 export interface FaceFields {
+  readonly productId?: string | null;
+  readonly saleEndDate?: string | null;
   /** Its code, a face ID (`isFaceCode`): the maintainer's, or the one the server made when none was given (`generatedCode`). No other face ever has it. */
   readonly code: string;
   readonly name: string;
@@ -247,7 +250,7 @@ export interface FacesNow {
  * the picture: `too_large`, PngRefusal's five, and `contrast`. `not_written`:
  * the bucket did not take the picture or the line, and nothing was listed.
  */
-export type ListRefusal = Exclude<keyof typeof contract.listingRefusals, "unlisted"> | Extract<keyof typeof contract.uploadRefusals, "too_large"> | PngRefusal;
+export type ListRefusal = "product" | Exclude<keyof typeof contract.listingRefusals, "unlisted"> | Extract<keyof typeof contract.uploadRefusals, "too_large"> | PngRefusal;
 
 /** What listing a face came to. With `contrast`, what was measured (face-check.ts). */
 export type Listing = { readonly listed: true; readonly face: Face } | { readonly listed: false; readonly why: ListRefusal; readonly contrasts?: readonly BlockContrast[] };
@@ -265,7 +268,7 @@ export type SeriesMade = { readonly made: true; readonly series: Series } | { re
 export type Relisting = "done" | "unknown" | "unchanged" | "not_written" | "bad_reason" | "picture_not_moved" | "no_category" | "unknown_category" | "official_only";
 
 /** What changing a setting came to: done, or what is wrong with it. */
-export type Setting = "done" | "code" | "code_taken" | "name" | "unknown_face" | "unlisted_face" | "unknown_category" | "face_without_category" | "official_only";
+export type Setting = "paid_default" | "done" | "code" | "code_taken" | "name" | "unknown_face" | "unlisted_face" | "unknown_category" | "face_without_category" | "official_only";
 
 /** One step of an order: up, to just before the one above it, or down, to just after the one below it. It names that one, so that a step sent twice is one step. */
 export type Step = { readonly before: string } | { readonly after: string };
@@ -291,6 +294,10 @@ export function wrongField(fields: TypedFields): ListRefusal | null {
   if (!isShade(fields.shade)) return "shade";
   if (!LICENCES.includes(fields.licence as Licence)) return "licence";
   if (!isDesigner(fields.designer)) return "designer";
+  if (fields.productId != null || fields.saleEndDate != null) {
+    if (fields.designer !== OFFICIAL || typeof fields.productId !== "string" || !/^[a-z0-9][a-z0-9._]{0,149}$/.test(fields.productId)
+        || typeof fields.saleEndDate !== "string" || parseDay(fields.saleEndDate) === null) return "product";
+  }
   if (fields.series !== null && !isSeriesCode(fields.series)) return "series";
   return null;
 }
@@ -312,7 +319,7 @@ export function isCreditUrl(v: unknown): v is string {
  * (#919) has neither `designer` nor `series`.
  */
 export type FaceLine =
-  | { time: string; action: "list"; code: string; name: string; credit?: string; credit_url?: string; ink: Ink; shade: Shade; sha256: string; licence: Licence; designer?: string; series?: string | null }
+  | { time: string; action: "list"; code: string; name: string; credit?: string; credit_url?: string; ink: Ink; shade: Shade; sha256: string; licence: Licence; designer?: string; series?: string | null; product_id?: string | null; sale_end_date?: string | null }
   | { time: string; action: "designer"; designer: string; threads: string }
   | { time: string; action: "unlist"; code: string }
   | { time: string; action: "series"; code: string; designer: string; name: string };
@@ -329,11 +336,13 @@ export const listLine = (time: string, f: Face): FaceLine => ({
   sha256: f.sha256,
   licence: f.licence,
   ...(f.designer === null ? {} : { designer: f.designer, series: f.series }),
+  product_id: f.productId ?? null,
+  sale_end_date: f.saleEndDate ?? null,
 });
 
 /** Whether two faces are one: every field but when they were listed and unlisted. */
 export function sameFace(a: Face, b: Face): boolean {
-  const fields = (f: Face): unknown[] => [f.code, f.name, f.credit, f.creditUrl, f.ink, f.shade, f.licence, f.designer, f.series, f.sha256];
+  const fields = (f: Face): unknown[] => [f.code, f.name, f.credit, f.creditUrl, f.ink, f.shade, f.licence, f.designer, f.series, f.sha256, f.productId ?? null, f.saleEndDate ?? null];
   return JSON.stringify(fields(a)) === JSON.stringify(fields(b));
 }
 
@@ -373,7 +382,7 @@ export function facesOfLines(text: string, attribution = true): Face[] {
       const before = faces.get(l.code);
       const shade = readShade(l.shade);
       if (shade === undefined) throw new Error(`faces: line ${n} has an invalid shade`);
-      const face: Face = { code: l.code, name: l.name, credit: l.credit ?? "", creditUrl: l.credit_url ?? "", ink: l.ink, shade, licence: l.licence, designer: l.designer ?? null, series: l.series ?? null, sha256: l.sha256, listedAt: l.time, unlistedAt: null };
+      const face: Face = { code: l.code, name: l.name, credit: l.credit ?? "", creditUrl: l.credit_url ?? "", ink: l.ink, shade, licence: l.licence, designer: l.designer ?? null, series: l.series ?? null, productId: l.product_id ?? null, saleEndDate: l.sale_end_date ?? null, sha256: l.sha256, listedAt: l.time, unlistedAt: null };
       if (before !== undefined && !sameFace(before, face)) throw new Error(`faces: line ${n} lists a face with other fields than before`);
       faces.set(l.code, face);
     }
@@ -424,7 +433,8 @@ export function seriesOfLines(text: string): Series[] {
 export const POPULAR = { code: "popular", name: "熱門" } as const;
 /** Recent listings, shown after POPULAR (#1051; design/copy/faces.md). */
 export const NEW_LISTINGS = { code: "new-listings", name: "新上架" } as const;
-export const isServerCategory = (code: string): boolean => code === POPULAR.code || code === NEW_LISTINGS.code;
+export const SUPPORT = { code: "support", name: "支持島民證明" } as const;
+export const isServerCategory = (code: string): boolean => code === POPULAR.code || code === NEW_LISTINGS.code || code === SUPPORT.code;
 
 /**
  * The code of the category of the faces this project provides ("島民證明提供";

@@ -41,7 +41,7 @@ import { RETRY_AFTER_SECONDS, type RateClass, isOverloaded, withinLimit, withinS
 import { recordVerifies } from "./record-proof.ts";
 import { type AcceptAnswer, CRL_MAX_AGE_DAYS, type FaceChoice, OTHER_SCHEMA, type RecordRefusal, type SubmissionRefusal, proofLogOf } from "./proof-log.ts";
 import { type CardsOfShortId, pageDataOfProofLog } from "./page-data.ts";
-import { type Face, NEW_LISTINGS, POPULAR, byNumber, faceThumbnailPath, isServerCategory, isThreadsUsername } from "./face-list.ts";
+import { type Face, NEW_LISTINGS, POPULAR, SUPPORT, byNumber, faceThumbnailPath, isServerCategory, isThreadsUsername } from "./face-list.ts";
 import { OFFICIAL } from "./generated-id.ts";
 import { type CardImage, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
 import { ISLAND_FACE, isPicture } from "./pages/proof-card.ts";
@@ -338,8 +338,8 @@ async function postCardFace(request: Request, env: Env): Promise<Reply> {
   if (fields === null) return MALFORMED;
   if (named !== null && (!lookupScope(kind, named.scope_string) || parseScopedId(named.scoped_id) === null)) return MALFORMED;
   const card = named === null ? null : { scopeString: named.scope_string, scopedId: named.scoped_id };
-  const inList = await askFaces(() => facesOf(env).inList(fields.face));
-  const choice = await askProofLog<FaceChoice>(() => proofLogOf(env).chooseFace(card, fields.face_permit, fields.face, inList));
+  const product = await askFaces<string | null | false>(() => facesOf(env).choiceProduct(fields.face));
+  const choice = await askProofLog<FaceChoice>(() => proofLogOf(env).chooseFace(card, fields.face_permit, fields.face, product));
   if (!choice.chosen) return fail(400, choice.why);
   return ok({ card_image_version: await previewVersion(env, choice.page) });
 }
@@ -572,10 +572,12 @@ async function getFaces(_request: Request, env: Env): Promise<Reply> {
         thumbnail: faceThumbnailPath(f.sha256),
         designer: f.designer,
         series: f.series,
+        product_id: f.productId ?? null,
+        sale_end_date: f.saleEndDate ?? null,
         designer_sees_use: f.designer !== null && f.designer !== OFFICIAL,
       })),
       series: catalog.series.filter((s) => inUse.has(s.code)).map((s) => ({ code: s.code, name: s.name, designer: s.designer })),
-      categories: [popular, newListings, ...maintainers].filter((c) => c.faces.length > 0),
+      categories: [popular, newListings, { ...SUPPORT, faces: listed.filter((f) => f.productId != null).map((f) => f.code) }, ...maintainers].filter((c) => c.faces.length > 0),
       row: only(catalog.row),
     },
   };

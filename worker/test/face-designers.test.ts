@@ -97,7 +97,7 @@ test("the public file has the designer and the series of each listing and a line
   assert.deepEqual(lines[0], { time: "2026-12-03T01:00:00Z", action: "series", code: glass, designer: OFFICIAL, name: "海棠花玻璃" });
   const listing = lines.find((l) => l.code === "her-night")!;
   assert.deepEqual([listing.action, listing.designer, listing.series], ["list", ALICE, now.series.find((s) => s.designer === ALICE)!.code]);
-  assert.deepEqual(Object.keys(listing), ["time", "action", "code", "name", "credit", "credit_url", "ink", "shade", "sha256", "licence", "designer", "series"]);
+  assert.deepEqual(Object.keys(listing), ["time", "action", "code", "name", "credit", "credit_url", "ink", "shade", "sha256", "licence", "designer", "series", "product_id", "sale_end_date"]);
   assert.equal(lines.find((l) => l.code === "solo")!.series, null);
   assert.deepEqual(facesOfLines(await listFile()), now.faces);
   assert.deepEqual(seriesOfLines(await listFile()), now.series);
@@ -182,7 +182,7 @@ test("the lines written before designers were: a listing with neither key is a f
   assert.deepEqual([face!.designer, face!.series], [null, null]);
   // Listed again, its line has neither key, as the first. It omits the old political flag, and the two lines are one face.
   const again = JSON.stringify(listLine("2026-12-05T00:00:00Z", face!));
-  assert.equal(again, old.replace("2026-12-02T03:04:05Z", "2026-12-05T00:00:00Z").replace('"shade":true', '"shade":"standard"').replace(',"political":true', ''));
+  assert.equal(again, old.replace("2026-12-02T03:04:05Z", "2026-12-05T00:00:00Z").replace('"shade":true', '"shade":"standard"').replace(',"political":true', ',"product_id":null,"sale_end_date":null'));
   assert.deepEqual(facesOfLines(`${old}\n{"time":"2026-12-04T00:00:00Z","action":"unlist","code":"black-bear"}\n${again}\n`), [{ ...face!, listedAt: "2026-12-05T00:00:00Z" }]);
   // The same code with a designer is another face: a face is never changed.
   const withDesigner = again.replace("}", ',"designer":"official","series":null}');
