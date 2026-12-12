@@ -35,7 +35,7 @@ Android 和 iOS 的 app 共用一份 Rust 寫的核心，放在 `device-core/`�
 
 ## 網頁版
 
-桌機瀏覽器用 `device-core/prover` 編成的 wasm 算證明和建樹。網頁版的裝置檢查、畫面和流程維持 TypeScript，證明金鑰從資料網域下載並核對 SHA-256。手機瀏覽器的過卡頁引導持卡人改用 app 或桌機。
+桌機瀏覽器用 `device-core/prover` 編成的 wasm 算證明和建樹。網頁版的裝置檢查、畫面和流程維持 TypeScript。瀏覽器從證明金鑰網域下載金鑰，核對未壓縮長度和 SHA-256。手機瀏覽器的過卡頁引導持卡人改用 app 或桌機。
 
 ## 讀卡的指令
 

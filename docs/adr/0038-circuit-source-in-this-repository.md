@@ -33,6 +33,6 @@ status: accepted
 ## Consequences
 
 - **電路的檢查漏列一個檔，會有該跑卻沒跑的 PR。** `worker/test/workflows.test.ts` 從測試的原始碼讀出它們用到的檔，檢查都在 `paths` 裡（[#247](https://github.com/iamreal-tw/iamreal/issues/247)）。
-- **兩份電路和金鑰都要能重建。** 同一份原始碼和釘住的工具要產生逐位元組相同的電路和金鑰。金鑰檔放在資料網域，程式庫只記 SHA-256。換工具時重跑比對；匿名編號由 `spec/scoped-id.md` 定義，上線後不改（ADR-0012）。
+- **兩份電路和金鑰都要能重建。** 同一份原始碼和釘住的工具要產生逐位元組相同的電路和金鑰。網頁版的證明金鑰放在獨立的證明金鑰網域，程式庫記未壓縮的 SHA-256，部署的建置成品另記兩份 gzip 檔的 SHA-256。換工具時重跑比對。匿名編號由 `spec/scoped-id.md` 定義，上線後不改（ADR-0012）。
 - **先前的私有程式庫在 `circuits/` 合併、電路的檢查在 PR 上通過之後封存。** 測試資料產生器和文件改指 `circuits/`（[#246](https://github.com/iamreal-tw/iamreal/issues/246)）。
 - **`circuits/` 的授權是這個程式庫的 Apache-2.0。** 照 PSE zkID（MIT）測試案例重寫的測試，檔頭和 `circuits/README.md` 註明出處和授權；引用的 Noir 函式庫的授權列在 `circuits/README.md`。

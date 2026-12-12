@@ -29,8 +29,8 @@ status: accepted
 | 層 | 是什麼 | 放在哪裡 |
 |---|---|---|
 | 帳號 | GitHub 組織的 owner、Cloudflare 帳號的 Super Administrator、網域註冊商、註冊網域的信箱 | 維護者本人，用實體安全金鑰登入。不產生能代表這些帳號的長期權杖 |
-| 正式部署 | Cloudflare 權杖，只有正式的 Worker 的 `Editor` | 只放在 GitHub 的 `production` environment |
-| 測試部署 | 兩把 Cloudflare 權杖，各有測試 Worker 的 `Editor`。遷移和演練期間暫加共用帳號的 `Containers Edit`，在正式環境第一次部署 Container 前收回（#1352） | 一把放 GitHub 的 `test` environment，一把放維護者電腦上的 `.env.local`；可以分別撤銷 |
+| 正式部署 | 正式 Worker 的 `Editor` 權杖。另有一組 R2 S3 `Object Read & Write` 憑證，只限正式的證明金鑰桶 `iamreal-keys` | 只放在 GitHub 的 `production` environment，等維護者核准後各交給自己的上傳步驟 |
+| 測試部署 | 兩把 Cloudflare 權杖各有測試 Worker 的 `Editor`。遷移和演練期間暫加共用帳號的 `Containers Edit`，在正式環境第一次部署 Container 前收回（#1352）。另各有一組 R2 S3 `Object Read & Write` 憑證，只限測試的證明金鑰桶 `iamreal-test-keys` | GitHub 部署用的放在 `test` environment，本機部署用的放在維護者電腦的 `.env.local`，可以分別撤銷 |
 | 抄副本 | 副本那一家的短期身分，只能新增和讀副本，不能刪（ADR-0033） | 不存放：抄副本的工作流程每次用 GitHub 的 OIDC 換，限定它自己的 environment |
 | 處理回饋 | Cloudflare Access 的 service token，一個網站一把，有效期限一年；只能做管理後台允許它做的事（ADR-0041） | 維護者電腦上的 `.env.local` |
 | 不用金鑰 | PR 的檢查、每天的獨立驗證（ADR-0025）、抄指紋檔（ADR-0027） | |
@@ -38,7 +38,7 @@ status: accepted
 - **維護者的電腦上不用 `wrangler login`。** 它的授權不能只給一個 Worker（[Workers authorization](https://developers.cloudflare.com/workers/authorization/)）；電腦上跑的程式和 coding agent 就碰得到正式網站。
 - **維護者電腦上的 coding agent 不推版本標籤、不核准正式部署。** 電腦上的 `gh` 登入的是維護者，GitHub 分不出核准的是人還是 agent，所以靠維護者本機的設定擋。
 - **部署的權杖做不到的事，維護者在 Cloudflare 的儀表板手動做**：建立 Worker、自訂網域、R2 儲存桶和它的 CORS、WAF 和限流的規則。單一 Worker 的 `Editor` 建立不了新的 Worker，也改不了自訂網域（[Workers authorization](https://developers.cloudflare.com/workers/authorization/workers/)）。這些事一年做不到幾次，步驟寫在維護者的說明裡。需要表列範圍以外的權限時，臨時做一把權杖，用完刪掉。
-- **R2 只有 Worker 透過 binding 寫**，沒有 R2 的 API 權杖。部署本來就不需要 R2 的權限（[Workers authorization](https://developers.cloudflare.com/workers/authorization/)）。例外有兩個：從副本換回一個檔，維護者臨時做一把只能寫這個儲存桶的權杖，換完刪掉（ADR-0033）；清空測試的證明紀錄時，維護者在儀表板刪掉測試的儲存桶裡證明紀錄的目錄（ADR-0028）。
+- **資料儲存桶只有 Worker 透過 binding 寫。** 從副本換回一個檔時，維護者臨時做一把只能寫這個儲存桶的權杖，換完刪掉（ADR-0033）。清空測試的證明紀錄時，維護者在儀表板刪掉測試資料桶裡證明紀錄的目錄（ADR-0028）。網站部署只使用可讀寫該環境證明金鑰桶的 R2 憑證。部署程式在上傳 Worker 前，以內容雜湊為名條件式新增金鑰，留存已有的物件。從公開網址下載並核對 R2 讀回的 gzip 雜湊和解壓後的內容，通過才上傳 Worker，上傳後再驗一次。這組憑證的範圍不含資料桶，因為 R2 無法把物件讀寫權限限於特定路徑（ADR-0027）。維護者建立憑證時核對只選一個金鑰桶。Worker Editor 能部署透過 `DATA` binding 寫入資料桶的程式。
 - **`iamreal-tw/fingerprints` 只有它自己的排程用自己的 `GITHUB_TOKEN` 提交。** 外人對它開的 PR 不合併：那份檔案只該由排程寫。
 - **GitHub 組織和 Cloudflare 帳號的 admin 只有維護者一個人。** 維護者自己進不去時，靠備用碼和實體安全金鑰。
 
