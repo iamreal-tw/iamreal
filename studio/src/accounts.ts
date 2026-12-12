@@ -283,8 +283,8 @@ export class Accounts extends DurableObject<Env> {
     if (sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = 'contact_notice_shown'").toArray().length === 0) {
       sql.exec("ALTER TABLE accounts ADD COLUMN contact_notice_shown INTEGER NOT NULL DEFAULT 0");
     }
-    if (sql.exec("SELECT 1 FROM pragma_table_info('sessions') WHERE name = 'show_contact_notice'").toArray().length === 0) {
-      sql.exec("ALTER TABLE sessions ADD COLUMN show_contact_notice INTEGER NOT NULL DEFAULT 0");
+    if (sql.exec("SELECT 1 FROM pragma_table_info('codes') WHERE name = 'contact_notice_shown'").toArray().length === 0) {
+      sql.exec("ALTER TABLE codes ADD COLUMN contact_notice_shown INTEGER NOT NULL DEFAULT 0");
     }
   }
 
@@ -494,7 +494,7 @@ export class Accounts extends DurableObject<Env> {
       return { kind: "not_registered" };
     }
     const kept = registered ? null : signup;
-    sql.exec("INSERT OR REPLACE INTO codes (email, hash, expires, tries, threads) VALUES (?, ?, ?, 0, ?)", email, hash, time + CODE_MS, kept?.threads ?? null);
+    sql.exec("INSERT OR REPLACE INTO codes (email, hash, expires, tries, threads, contact_notice_shown) VALUES (?, ?, ?, 0, ?, ?)", email, hash, time + CODE_MS, kept?.threads ?? null, Number(kept !== null));
     return { kind: "code", code };
   }
 
@@ -504,15 +504,15 @@ export class Accounts extends DurableObject<Env> {
   }
 
   /** A correct code logs in once and creates an account only from the sign-up it belongs to. */
-  async tryCode(email: string, code: string, signup: Signup | null, time: number): Promise<{ token: string; registered: boolean; contactNoticePending: boolean } | null> {
+  async tryCode(email: string, code: string, signup: Signup | null, time: number, showTestAccountNotice: boolean): Promise<{ token: string; registered: boolean; showContactNotice: boolean } | null> {
     const sql = this.ctx.storage.sql;
     const tried = await codeHash(email, code);
     const token = newToken();
     const session = await tokenHash(token);
 
     this.#sweep(time);
-    const row = sql.exec<{ hash: string; tries: number; threads: string | null }>(
-      "SELECT hash, tries, threads FROM codes WHERE email = ?", email,
+    const row = sql.exec<{ hash: string; tries: number; threads: string | null; contact_notice_shown: number }>(
+      "SELECT hash, tries, threads, contact_notice_shown FROM codes WHERE email = ?", email,
     ).toArray()[0];
     if (row === undefined) return null;
     if (!sameHash(row.hash, tried)) {
@@ -523,15 +523,16 @@ export class Accounts extends DurableObject<Env> {
     const account = sql.exec<{ contact_notice_shown: number }>("SELECT contact_notice_shown FROM accounts WHERE email = ?", email).toArray()[0];
     return this.ctx.storage.transactionSync(() => {
       if (account === undefined) {
-        if (signup === null || signup.threads !== row.threads) return null;
+        if (signup === null || signup.threads !== row.threads || row.contact_notice_shown === 0) return null;
         const designer = this.#newDesigner();
         sql.exec("INSERT INTO accounts (email, name, link, state, created, told, designer, threads, contact_notice_shown) VALUES (?, '', '', 'approved', ?, 0, ?, ?, 1)", email, time, designer, signup.threads);
         this.#issueThreadsCode(designer, signup.threads, time);
       }
+      const showContactNotice = showTestAccountNotice && account?.contact_notice_shown === 0;
+      if (showContactNotice) sql.exec("UPDATE accounts SET contact_notice_shown = 1 WHERE email = ?", email);
       sql.exec("DELETE FROM codes WHERE email = ?", email);
-      const contactNoticePending = account?.contact_notice_shown === 0;
-      sql.exec("INSERT INTO sessions (hash, email, expires, show_contact_notice) VALUES (?, ?, ?, ?)", session, email, time + SESSION_MS, Number(contactNoticePending));
-      return { token, registered: account === undefined, contactNoticePending };
+      sql.exec("INSERT INTO sessions (hash, email, expires) VALUES (?, ?, ?)", session, email, time + SESSION_MS);
+      return { token, registered: account === undefined, showContactNotice };
     });
   }
 
@@ -635,16 +636,6 @@ export class Accounts extends DurableObject<Env> {
       ...(pending === undefined ? {} : { pendingThreads: pending }),
       ...(change === undefined ? {} : { threadsChange: { threads: change, confirmation: this.#threadsConfirmationStatus(account.designer, change, time) } }),
     };
-  }
-
-  /** Claims the one-time display for an account after a successful login. */
-  async showContactNotice(token: string, time: number): Promise<boolean> {
-    return this.ctx.storage.sql.exec(
-      `UPDATE accounts SET contact_notice_shown = 1 WHERE contact_notice_shown = 0 AND email = (
-        SELECT email FROM sessions WHERE hash = ? AND expires > ? AND show_contact_notice = 1
-      )`,
-      await tokenHash(token), time,
-    ).rowsWritten === 1;
   }
 
   /** Completes a legacy account once, preserving its designer number and works. */

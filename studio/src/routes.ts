@@ -35,7 +35,7 @@ export const STUDIO_ROUTES = [
   { method: "POST", path: "/threads/change", changes: true, code: false, what: "takes `revision` and `threads` to request, renew or cancel a confirmation, or retry publication after confirmation" },
   { method: "GET", path: "/login", changes: false, code: false, what: "the login form" },
   { method: "POST", path: "/login", changes: true, code: true, what: "asks for a code: `email`; mails one, or to an email with no account the mail that says so, and answers the page that takes a code, the same for both" },
-  { method: "POST", path: "/login/code", changes: true, code: true, what: "tries a code: `email`, `code` (and `threads` when the page came of the sign-up form, to show again); sets the session's cookie and goes to the designer's page (303), or answers the page again" },
+  { method: "POST", path: "/login/code", changes: true, code: true, what: "tries a code: `email`, `code` (and `threads` for sign-up); on success sets the session's cookie and goes to the designer's page (303) or shows the one-time notice to a retained test account (200)" },
   { method: "POST", path: "/logout", changes: true, code: false, what: "ends the session and clears its cookie; to the login page (303)" },
   { method: "POST", path: "/works", changes: true, code: false, what: "adds a work (`multipart/form-data`): `picture`, the file; to its page (303), or the designer's page again with why the file is not taken" },
   { method: "GET", path: "/works/:work", changes: false, code: false, what: "a work's page: how well its words can be read, the card of two accounts on it, the forms that change it" },

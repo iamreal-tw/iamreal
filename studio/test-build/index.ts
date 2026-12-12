@@ -157,9 +157,9 @@ export class Accounts extends DeployedAccounts {
 
   stored(): Record<string, unknown[]> {
     const sql = this.ctx.storage.sql;
-    const tables = new Set(sql.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'").toArray().map(({ name }) => name));
+    const hasLegacyChoices = sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'collaboration_consents'").toArray().length > 0;
     return Object.fromEntries(TABLES.map((table) => {
-      const rows = tables.has(table) ? sql.exec(`SELECT * FROM ${table}`).toArray() : [];
+      const rows = table === "collaboration_consents" && !hasLegacyChoices ? [] : sql.exec(`SELECT * FROM ${table}`).toArray();
       return [table, rows.map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v instanceof ArrayBuffer ? base64(v) : v])))];
     }));
   }
@@ -209,7 +209,7 @@ export class Accounts extends DeployedAccounts {
       sql.exec("INSERT INTO collaboration_consents (designer, consented, at) SELECT designer, ?, created + ? FROM accounts WHERE email = ?", Number(choice), i + 1, email);
     }
     sql.exec("ALTER TABLE accounts DROP COLUMN contact_notice_shown");
-    sql.exec("ALTER TABLE sessions DROP COLUMN show_contact_notice");
+    sql.exec("ALTER TABLE codes DROP COLUMN contact_notice_shown");
     this.migrateContactNotice();
   }
 

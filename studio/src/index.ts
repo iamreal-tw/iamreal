@@ -78,8 +78,7 @@ const text = (status: number, body: string): Response => answer(status, { "Conte
 const page = (status: number, body: string): Response => answer(status, { "Content-Type": "text/html; charset=utf-8" }, body);
 const json = (status: number, body: object): Response => answer(status, { "Content-Type": "application/json; charset=utf-8" }, JSON.stringify(body));
 const seeOther = (location: string, more: Record<string, string> = {}): Response => answer(303, { Location: location, ...more }, null);
-const CONTACT_NOTICE_QUERY = "contact-notice";
-const keepsTestAccounts = (setting: StudioSetting): boolean => setting.site === "test.iamreal.tw";
+const isTestStudio = (setting: StudioSetting): boolean => setting.site === "test.iamreal.tw";
 const tooMany = (setting: StudioSetting): Response => answer(429, { "Content-Type": "text/html; charset=utf-8", "Retry-After": String(RETRY_AFTER_SECONDS) }, tooManyRequestsPage(setting));
 
 /**
@@ -88,7 +87,7 @@ const tooMany = (setting: StudioSetting): Response => answer(429, { "Content-Typ
  * what went wrong. The same answer for an email with an account and for one
  * without.
  */
-async function mailCode({ request, env, setting, limits }: Asked, email: string, signup: Signup | null, again: (problem: "limited" | "not_sent") => string): Promise<Response> {
+async function mailCode({ request, env, setting, limits }: Asked, email: string, signup: Signup | null, again: (problem: "limited" | "not_sent") => string, showContactNotice = false): Promise<Response> {
   const accounts = accountsOf(env);
   const came = await accounts.askCode(email, networkOfRequest(request), signup, now().getTime(), limits);
   if (came.kind === "limited") return page(429, again("limited"));
@@ -96,7 +95,7 @@ async function mailCode({ request, env, setting, limits }: Asked, email: string,
     if (came.kind === "code") await accounts.dropCode(email, came.code);
     return page(503, again("not_sent"));
   }
-  return page(200, codePage(setting, email, signup));
+  return page(200, codePage(setting, email, signup, null, showContactNotice));
 }
 
 function threadsChangeResponse(status: number, setting: StudioSetting, account: Account, typed?: string, problem?: Parameters<typeof changeThreadsPage>[3]): Response {
@@ -294,11 +293,6 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const { setting } = asked;
     const designer = await loggedIn(asked);
     if (designer === null) return seeOther("/login");
-    if (keepsTestAccounts(setting) && new URL(asked.request.url).searchParams.has(CONTACT_NOTICE_QUERY)) {
-      if (!fromThisSite(asked.request)) return seeOther("/");
-      const shown = await accountsOf(asked.env).showContactNotice(designer.token, now().getTime());
-      return shown ? page(200, contactNoticePage(setting)) : seeOther("/");
-    }
     const { threads, registration } = designer.account;
     if (threads === null) return page(200, completeThreadsPage(setting));
     if (registration === undefined) return showDesk(asked, designer);
@@ -363,7 +357,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (threads === null) return page(400, signupPage(setting, typed, "threads"));
     const problem = await confirmThreads(asked.env, threads);
     if (problem !== null) return page(problem === "proof_unavailable" ? 503 : 400, signupPage(setting, typed, problem));
-    return mailCode(asked, email, { threads }, (problem) => signupPage(setting, typed, problem));
+    return mailCode(asked, email, { threads }, (problem) => signupPage(setting, typed, problem), form.get("contact_notice") !== "shown");
   },
   "POST /threads": async (asked) => {
     const { request, setting, env } = asked;
@@ -437,17 +431,20 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     // account, which is made only of what the page it is made from carried (accounts.ts, `tryCode`).
     const threads = threadsOf(form.get("threads"));
     const signup = threads === null ? null : { threads };
-    if (!/^[0-9]{6}$/.test(code)) return page(400, codePage(setting, email, signup, "code"));
+    const showContactNotice = signup !== null && form.get("contact_notice") !== "shown";
+    if (!/^[0-9]{6}$/.test(code)) return page(400, codePage(setting, email, signup, "code", showContactNotice));
     if (signup !== null) {
       const problem = await confirmThreads(env, signup.threads);
-      if (problem === "proof_unavailable") return page(503, codePage(setting, email, signup, problem));
+      if (problem === "proof_unavailable") return page(503, codePage(setting, email, signup, problem, showContactNotice));
       if (problem !== null) return page(400, signupPage(setting, { email, threads: signup.threads }, problem));
     }
-    const login = await accountsOf(env).tryCode(email, code, signup, now().getTime());
-    if (login === null) return page(400, codePage(setting, email, signup, "code"));
+    const login = await accountsOf(env).tryCode(email, code, signup, now().getTime(), isTestStudio(setting));
+    if (login === null) return page(400, codePage(setting, email, signup, "code", showContactNotice));
     if (login.registered) reportReviewCounts(env, ctx);
-    const next = keepsTestAccounts(setting) && login.contactNoticePending ? `/?${CONTACT_NOTICE_QUERY}` : "/";
-    return seeOther(next, { "Set-Cookie": sessionCookie(login.token, SESSION_MS / 1000) });
+    const headers = { "Set-Cookie": sessionCookie(login.token, SESSION_MS / 1000) };
+    return login.showContactNotice
+      ? answer(200, { ...headers, "Content-Type": "text/html; charset=utf-8" }, contactNoticePage(setting))
+      : seeOther("/", headers);
   },
   "POST /logout": async ({ request, env }) => {
     const token = sessionTokenOf(request);
