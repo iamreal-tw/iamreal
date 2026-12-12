@@ -59,7 +59,7 @@ import type { Account, Listed, Listing, NewOnes, Signup, ThreadsRegistration, Th
 import type { CodeLimits, StudioSetting } from "./setting.ts";
 import { type AppearanceContrasts, type Approval, type InReview, type PictureKind, type Pictures, type Series, type SeriesChoice, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, WORKS_MOST_ALL, type Work, type WorkFields, type WorkState, appearanceOf, mayChange, missingOf } from "./work.ts";
 import { confirmThreads } from "./threads.ts";
-import type { AskedByStudio, DesignerThreadsChange, ReviewCounts, StudioWork } from "../../worker/src/studio-listing.ts";
+import type { AskedByStudio, DesignerThreadsChange, ListingQuery, ReviewCounts, StudioWork } from "../../worker/src/studio-listing.ts";
 
 /** How long a code lasts: 10 minutes. */
 export const CODE_MS = 10 * 60 * 1000;
@@ -759,6 +759,27 @@ export class Accounts extends DurableObject<Env> {
   #ownedWork(designer: string | null, id: string): Work | null {
     const row = this.ctx.storage.sql.exec<WorkRow>(`SELECT ${WORK_COLUMNS} FROM ${WORK_TABLES} WHERE w.id = ? AND w.designer = ?`, id, designer).toArray()[0];
     return row === undefined ? null : workOfRow(row);
+  }
+
+  /** One immutable approval or receipt, scoped to the confirmed session
+   * or to the Access-protected review page. Nothing of a draft crosses. */
+  async listingQuery(id: string, viewer: { token: string; time: number } | "review"): Promise<ListingQuery | null> {
+    const owner = viewer === "review" ? null : this.#confirmed(await tokenHash(viewer.token), viewer.time);
+    if (owner === null && viewer !== "review") return null;
+    const row = this.ctx.storage.sql.exec<{
+      designer: string; code: string | null; state: string; listed: number | null; picture: string | null;
+    }>(`SELECT w.designer, w.code, w.state, w.listed, w.picture FROM works w JOIN accounts a ON a.designer = w.designer
+       WHERE w.id = ?1 AND (?2 IS NULL OR w.designer = ?2) AND a.threads IS NOT NULL AND a.threads_confirmed IS NOT NULL
+       AND w.state IN ('approved', 'listed')`, id, owner).toArray()[0];
+    if (!row) return null;
+    const { designer, code } = row;
+    if (row.state === "approved") {
+      const sha256 = hex(await crypto.subtle.digest("SHA-256", this.#picture(id, "whole") as Uint8Array<ArrayBuffer>));
+      return { id, designer, code, sha256, at: null };
+    }
+    const sha256 = /^faces\/([0-9a-f]{64})\.png$/.exec(row.picture ?? "")?.[1];
+    if (!sha256 || code === null || row.listed === null) return null;
+    return { id, designer, code, sha256, at: new Date(row.listed).toISOString().replace(".000Z", "Z") };
   }
 
   /** A work as `work` gives it, with one of its pictures. */

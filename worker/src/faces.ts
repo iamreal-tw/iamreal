@@ -49,13 +49,32 @@ import { proofLogOf } from "./proof-log.ts";
 import { type PictureFace, pictureFaceOf } from "./pages/proof-card.ts";
 import { PngRefused, readPng } from "./png-read.ts";
 import type { Pixels } from "./raster.ts";
-import type { DesignerThreadsChange, StudioListing, StudioRefusal, StudioWork } from "./studio-listing.ts";
+import type { CurrentListing, DesignerThreadsChange, ListingQuery, ListingStatus, StudioListing, StudioRefusal, StudioWork } from "./studio-listing.ts";
 
 /** The name of the one object (`idFromName`). */
 export const FACES_OBJECT = "faces";
 
 /** Now, as the lines of the public file and the list write a time: UTC, to the second. */
 const thisSecond = (): string => `${now().toISOString().slice(0, 19)}Z`;
+
+/** facesOfLines verifies the current face but does not retain its history.
+ * Count only this code's changes in the same snapshot. A lost append can
+ * leave duplicate list lines before the SQL commit: use the last one
+ * before the first unlisting as the original receipt. */
+function listingHistory(text: string, code: string) {
+  let at: string | null = null;
+  let version = 0;
+  let removed = false;
+  for (const raw of text.split("\n")) {
+    if (raw === "") continue;
+    const line = JSON.parse(raw) as FaceLine;
+    if ((line.action !== "list" && line.action !== "unlist") || line.code !== code) continue;
+    version++;
+    if (line.action === "unlist") removed = true;
+    else if (!removed) at = line.time;
+  }
+  return { at, version };
+}
 
 interface FaceRow extends Record<string, SqlStorageValue> {
   code: string;
@@ -139,7 +158,7 @@ export class Faces extends DurableObject<Env> {
   /**
    * An object made before designers were written down (#919) has faces without the two columns: those faces have neither.
    * `work` is the studio's own ID of the work a face was listed for (#771), random digits that say nothing by themselves; null for a
-   * face of the admin's. It is read by `#ofWork` only, and is in no answer and no line. Protected for the test build's door to it.
+   * face of the admin's. It is in no answer and no line. Protected for the test build's door to it.
    */
   protected addColumns(): void {
     for (const column of ["designer", "series", "work"]) {
@@ -312,6 +331,77 @@ export class Faces extends DurableObject<Env> {
     });
     console.log(JSON.stringify({ event: "face_listed", code }));
     return { listed: true, face };
+  }
+
+  // The picture is checked in the calling Worker, before addWork enters
+  // the write queue. Keep the call open on the same object that answers
+  // queries, even if another isolate handles the read. No durable marker.
+  readonly #listing = new Map<string, number>();
+
+  async whileListing(designer: string, id: string, list: () => Promise<StudioListing>): Promise<StudioListing> {
+    const key = `${designer}/${id}`;
+    this.#listing.set(key, (this.#listing.get(key) ?? 0) + 1);
+    try {
+      return await list();
+    } finally {
+      const left = this.#listing.get(key)! - 1;
+      if (left === 0) this.#listing.delete(key);
+      else this.#listing.set(key, left);
+    }
+  }
+
+  /** Do not enter #one: it recovers pending writes. An in-flight change can
+   * leave the file ahead of SQL, so only compare a stable snapshot. */
+  async listingStatus(query: ListingQuery): Promise<ListingStatus> {
+    const change = this.#changing;
+    const busy = Symbol();
+    if (await Promise.race([change, busy]) === busy) return { result: "processing" };
+    const file = await inTime(this.bucket.get(FACES_KEY));
+    const text = file === null ? "" : await inTime(file.text());
+    if (change !== this.#changing || this.#listing.has(`${query.designer}/${query.id}`)) return { result: "processing" };
+
+    const faces = facesOfLines(text, false);
+    const face = this.#ofWork(query.id);
+    if (!face) {
+      if (query.at !== null || (query.code !== null && this.#face(query.code))) return { result: "unknown" };
+      // The public file has no work IDs. Even a matching orphan line is
+      // insufficient to claim a face, particularly when works share a PNG.
+      for (const f of faces) {
+        if (query.code !== null && query.code !== f.code) continue;
+        if (f.designer === query.designer && f.sha256 === query.sha256) {
+          const row = this.#sql.exec<{ work: string | null }>("SELECT work FROM faces WHERE code = ?", f.code).toArray()[0];
+          if (!row) return { result: "partial" };
+          if (row.work === null) return { result: "unknown" };
+        }
+        if (f.code === query.code) return { result: "unknown" };
+      }
+      return { result: "not_written" };
+    }
+    if (face.designer !== query.designer || face.sha256 !== query.sha256 || (query.code !== null && face.code !== query.code)) return { result: "unknown" };
+    const pending = this.#sql.exec<{ change: string }>("SELECT change FROM pending_face_change WHERE id = 1").toArray()[0];
+    if (pending && (JSON.parse(pending.change) as FaceChange).code === face.code) return { result: "processing" };
+    const stored = faces.find((f) => f.code === face.code);
+    if (!stored || !sameFace(stored, face) || stored.listedAt !== face.listedAt || stored.unlistedAt !== face.unlistedAt) return { result: "partial" };
+
+    const { at, version } = listingHistory(text, face.code);
+    if (at === null) return { result: "partial" };
+    if (query.at !== null && query.at !== at) return { result: "unknown" };
+    const first = { code: face.code, series: face.series, picture: faceKey(face.sha256), at };
+    return { result: "written", first, version, current: this.#currentListing(face) };
+  }
+
+  #currentListing(face: Face): CurrentListing {
+    if (face.unlistedAt === null) return { state: "listed", at: face.listedAt, canRestore: false };
+    // Every recorded legacy reason, including a designer request, was
+    // entered by a maintainer. Missing history gives no restoration rights.
+    const row = this.#sql.exec<{ time: string; reason: string }>(
+      "SELECT time, reason FROM face_unlistings WHERE code = ? ORDER BY id DESC LIMIT 1", face.code,
+    ).toArray()[0];
+    const unlisted = { state: "unlisted", at: face.unlistedAt, canRestore: false } as const;
+    if (row?.time !== face.unlistedAt || !isUnlistReason(row.reason)) return { ...unlisted, by: "unknown", reason: "unknown" };
+    const reason = row.reason === "designer_request" ? "requested" :
+      row.reason === "curation" || row.reason === "technical" ? row.reason : "review";
+    return { ...unlisted, by: "maintainer", reason };
   }
 
   /** The face that was listed for this work of the studio's, listed now or not; null for none. */

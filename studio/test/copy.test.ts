@@ -14,7 +14,7 @@ import { PROBLEMS, changeThreadsPage, codePage, loginPage, completeThreadsPage, 
 import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
 import type { Work } from "../src/work.ts";
 import { TERMS, TERMS_SHA256 } from "../src/terms.ts";
-import { TEMPLATE, WORK_PROBLEMS, deskPage, submitPage, workPage } from "../src/work-pages.ts";
+import { TEMPLATE, WORK_PROBLEMS, deskPage, listingResult, submitPage, workPage } from "../src/work-pages.ts";
 import { SOURCE_IMAGE_COPY } from "../src/source-image-script.ts";
 import { REVIEW_PROBLEMS, designersPage, registrationsPage, reviewProblemPage } from "../src/review/pages.ts";
 import { REVIEW_WORK_PROBLEMS, refusedSays, reviewWorkPage, reviewWorksPage } from "../src/review/work-pages.ts";
@@ -66,15 +66,19 @@ test("the page of an account that waits is the copy file's", () => {
 });
 
 test("the pending registration and its other states use the copy file", () => {
-  const [title, instructions, label, message, button, ...rest] = block(COPY, "等待確認").filter(Boolean);
+  const waiting = block(COPY, "等待確認");
+  const [title] = waiting;
   const page = registrationPage(SETTING, "alice", { status: "waiting", code: "7K2Q9F" });
+  const message = waiting.find((line) => line.startsWith("我申請"));
+  assert.ok(message);
   assert.ok(page.includes(`readonly>${message}</textarea>`));
   const [copied, failed] = block(COPY, "等待確認", 1);
   assert.ok(page.includes(`data-copied="${copied}" data-failed="${failed}"`));
-  assert.equal(textOf(page), bar() + shown([title!, instructions!, label!, message!, button!, ...rest]));
+  assert.equal(textOf(page), bar() + shown(waiting));
   for (const [status, copy] of [["expired", 2], ["taken", 3], ["rejected", 4], ["reserved", 5]] as const) {
     const lines = block(COPY, "等待確認", copy);
-    const tail = status === "expired" ? ["[ 取得新代碼 ]", "[ 登出 ]", "[刪除帳號](網址)"] : ["[ 登出 ]", "[刪除帳號](網址)"];
+    const actions = ["[ 登出 ]", "[刪除帳號](網址)", "[樣板和例圖](網址)"];
+    const tail = status === "expired" ? ["[ 取得新代碼 ]", ...actions] : actions;
     assert.equal(textOf(registrationPage(SETTING, "alice", { status })), bar() + shown([...(status === "expired" || status === "reserved" ? [title!] : []), ...lines, ...tail]));
   }
 });
@@ -398,6 +402,23 @@ test("public status and past listing dates use the copy file's words", () => {
   }
 });
 
+test("first listing, current availability and disclosure of reasons use the copy file", () => {
+  const section = "單件作品的上架結果";
+  const [time, listed, unlisted, designer, ...reasons] = block(COPY, section);
+  const at = "2026-12-05T00:00:00Z";
+  const receipt = { result: "written", first: { ...LISTED_WORK.listed, at, series: null }, version: 1 } as const;
+  const down = { state: "unlisted", at, canRestore: false } as const;
+  assert.equal(textOf(listingResult({ ...receipt, current: { state: "listed", at, canRestore: false } }).text), time! + listed);
+  assert.equal(textOf(listingResult({ ...receipt, current: { ...down, by: "designer", reason: "requested" } }).text), time! + designer);
+  for (const [i, reason] of (["requested", "curation", "technical", "review", "unknown"] as const).entries()) {
+    const by = reason === "unknown" ? "unknown" : "maintainer";
+    assert.equal(textOf(listingResult({ ...receipt, current: { ...down, by, reason } }).text), time! + (by === "unknown" ? unlisted : "") + reasons[i]);
+  }
+  const messages = (["not_written", "partial", "processing", "unknown", "unavailable"] as const).map((result) => textOf(listingResult({ result }).text));
+  assert.deepEqual(messages, block(COPY, section, 1));
+  assert.ok(workPage(SETTING, work({ state: "approved" }), null, { listing: { result: "unknown" } }).includes(block(COPY, section, 2)[0]!));
+});
+
 test("the account and takedown mails use the copy file's subject and text", () => {
   const blocks = codeBlocks(copySection(COPY, "帳號與下架的信"));
   const mails = [
@@ -467,7 +488,7 @@ test("what the review pages say was not changed is the copy file's list, each li
   assert.deepEqual(Object.values(REVIEW_PROBLEMS), [...block(COPY, "Threads 帳號確認清單", 2), ...block(COPY, REVIEW, 11)]);
   for (const problem of Object.keys(REVIEW_PROBLEMS) as (keyof typeof REVIEW_PROBLEMS)[]) {
     const [title, back] = block(COPY, REVIEW, problem.endsWith("not_mailed") || problem === "not_kept" ? 10 : 9).filter((l) => l !== "");
-    assert.equal(textOf(reviewProblemPage(SETTING, problem, "/admin/works")), reviewBar() + (problem === "change_unavailable" ? block(COPY, "Threads 帳號確認清單", 3)[0]! : problem === "not_answered" ? "還沒有上架" : title) + REVIEW_PROBLEMS[problem] + back);
+    assert.equal(textOf(reviewProblemPage(SETTING, problem, "/admin/works")), reviewBar() + (problem === "change_unavailable" ? block(COPY, "Threads 帳號確認清單", 3)[0]! : problem === "not_answered" ? block(COPY, "單件作品的上架結果", 2)[1] : title) + REVIEW_PROBLEMS[problem] + back);
   }
 });
 

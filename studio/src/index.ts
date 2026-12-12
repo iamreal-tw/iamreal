@@ -42,6 +42,7 @@ import { bundledArtwork, lilyExample } from "./guidelines-picture.ts";
 import { COPY_HEADERS, EDITOR_HEADERS, GUIDELINES_HEADERS, NO_SESSION_COOKIE, PICTURE_FORM_HEADERS, STUDIO_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
 import { EDITOR_SCRIPT } from "./editor-script.ts";
 import { RETRY_AFTER_SECONDS, networkOfRequest, withinLimit } from "./limits.ts";
+import { listingStatus } from "./listing.ts";
 import { sendMail } from "./mail.ts";
 import { changeThreadsPage, codePage, completeThreadsPage, loginPage, registrationPage, signupPage, threadsChangeMailProblemPage, tooManyRequestsPage } from "./pages.ts";
 import { confirmThreads, threadsOf } from "./threads.ts";
@@ -126,11 +127,13 @@ const forDesigner = (answers: (asked: Asked, designer: Designer) => Promise<Resp
     ? Promise.resolve(seeOther("/"))
     : answers(asked, designer));
 
+type WorkRequest = Asked & { readonly previewAccount: string | null };
+
 /** A route of one work: of the designer's own only. Another's, and one that is not there, are the same 404. */
-const ofWork = (answers: (asked: Asked, designer: Designer, work: Work) => Promise<Response>): ((asked: Asked) => Promise<Response>) =>
+const ofWork = (answers: (asked: WorkRequest, designer: Designer, work: Work) => Promise<Response>): ((asked: Asked) => Promise<Response>) =>
   forDesigner(async (asked, designer) => {
     const work = await accountsOf(asked.env).work(designer.token, asked.work, now().getTime());
-    return work === null ? text(404, "not found\n") : answers(asked, designer, work);
+    return work === null ? text(404, "not found\n") : answers({ ...asked, previewAccount: designer.account.threads }, designer, work);
   });
 
 /** Reads usage after the work's ownership has been checked. A failed read leaves the work page available. */
@@ -168,12 +171,12 @@ async function showDesk({ env, setting, request }: Asked, { token, account }: De
 }
 
 /** A route that changes a work or submits it: for one its designer may change. The page of any other says why not. */
-const ofOpenWork = (answers: (asked: Asked, designer: Designer, work: Work) => Promise<Response>): ((asked: Asked) => Promise<Response>) =>
+const ofOpenWork = (answers: (asked: WorkRequest, designer: Designer, work: Work) => Promise<Response>): ((asked: Asked) => Promise<Response>) =>
   ofWork(async (asked, designer, work) => (mayChange(work) ? answers(asked, designer, work) : notChanged(asked, designer.token, work)));
 
 /** The editor, with this designer's own works and the series they may assign. */
 async function showWork(
-  asked: Asked,
+  asked: WorkRequest,
   token: string,
   work: Work,
   { problem = null, status = problem === null ? 200 : statusOf(problem), typed, seriesTyped }: {
@@ -185,10 +188,10 @@ async function showWork(
 ): Promise<Response> {
   const accounts = accountsOf(asked.env);
   const time = now().getTime();
-  const [works, series, usage] = await Promise.all([
+  const [works, series, listing] = await Promise.all([
     accounts.works(token, time),
     mayChange(work) ? accounts.series(token, time) : [],
-    work.listed === null ? undefined : listedProofs(asked.env, work.listed.code),
+    work.state === "listed" || work.state === "approved" ? listingStatus(asked.env, work.id, { token, time }) : undefined,
   ]);
   if (mayChange(work) && work.appearanceContrasts === undefined) {
     const picture = await accounts.picture(token, work.id, "whole", time);
@@ -198,16 +201,19 @@ async function showWork(
       work = { ...work, appearanceContrasts };
     }
   }
-  const listedAt = usage?.listedAt;
+  const current = listing?.result === "written" ? listing.current : undefined;
+  const listedAt = current?.state === "unlisted" ? null : current?.at;
+  const usage = work.listed && current?.state === "listed" ? await listedProofs(asked.env, work.listed.code) : undefined;
   const takedownSent = typeof listedAt === "string" && work.takedownFor === listedAt;
   const statuses = await listingStatuses(asked.env, works, { id: work.id, listedAt });
-  const body = workPage(asked.setting, work, problem, { works, series, typed, seriesTyped, proofs: usage?.proofs, statuses, takedownSent });
+  if (work.state === "approved" && current) statuses.set(work.id, current.state === "listed");
+  const body = workPage(asked.setting, work, problem, { previewAccount: asked.previewAccount, works, series, typed, seriesTyped, listing, proofs: usage?.proofs, statuses, takedownSent });
   const headers = mayChange(work) ? EDITOR_HEADERS : hasNewPictureForm(works) ? PICTURE_FORM_HEADERS : STUDIO_HEADERS;
   return answer(status, { ...headers, "Content-Type": "text/html; charset=utf-8" }, body);
 }
 
 /** What a change of a work is answered that was not made: submitted meanwhile, or gone. */
-const notChanged = (asked: Asked, token: string, now: Work | null): Response | Promise<Response> =>
+const notChanged = (asked: WorkRequest, token: string, now: Work | null): Response | Promise<Response> =>
   now === null ? text(404, "not found\n") : showWork(asked, token, now, { problem: "locked" });
 
 const WORK_STATUS: Readonly<Partial<Record<WorkProblem, number>>> = { too_large: 413, works: 409, locked: 409, kept: 409, delete_changed: 409, missing: 409, changed: 409, save_changed: 409, takedown_unavailable: 503, takedown_unlisted: 409, studio_full: 503, uploads: 429, busy: 503 };
@@ -577,9 +583,10 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /works/:work/takedown": ofWork(async (asked, { token }, work) => {
     if (work.listed === null) return showWork(asked, token, work, { problem: "takedown_unlisted" });
     const { env, setting } = asked;
-    const { listedAt } = await listedProofs(env, work.listed.code);
-    if (listedAt === null) return showWork(asked, token, work, { problem: "takedown_unlisted" });
-    if (listedAt === undefined || !isReviewSetting(env.REVIEW)) return showWork(asked, token, work, { problem: "takedown_unavailable" });
+    const status = await listingStatus(env, work.id, { token, time: now().getTime() });
+    if (status.result !== "written" || !isReviewSetting(env.REVIEW)) return showWork(asked, token, work, { problem: "takedown_unavailable" });
+    if (status.current.state === "unlisted") return showWork(asked, token, work, { problem: "takedown_unlisted" });
+    const listedAt = status.current.at;
     const result = await accountsOf(env).requestTakedown(token, work.id, listedAt, setting, env.REVIEW.notify_to, now().getTime());
     if (result === "gone") return text(404, "not found\n");
     if (result === "unavailable") return showWork(asked, token, work, { problem: "takedown_unavailable" });

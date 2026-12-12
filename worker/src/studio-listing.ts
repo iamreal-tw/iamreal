@@ -45,6 +45,26 @@ export type StudioListing =
   | { readonly came: "refused"; readonly why: StudioRefusal; readonly contrasts?: readonly BlockContrast[] }
   | { readonly came: "not_written" };
 
+/** Legacy first listing used the random work ID itself as the operation ID.
+ * The approved picture's digest disambiguates a line left without a row.
+ * A known receipt must match too. No draft, email or picture bytes. */
+export interface ListingQuery {
+  readonly id: string;
+  readonly designer: string;
+  readonly code: string | null;
+  readonly sha256: string;
+  readonly at: string | null;
+}
+
+export type CurrentListing =
+  | { readonly state: "listed"; readonly at: string; readonly canRestore: false }
+  | { readonly state: "unlisted"; readonly at: string; readonly by: "designer" | "maintainer" | "unknown"; readonly reason: "requested" | "curation" | "technical" | "review" | "unknown"; readonly canRestore: false };
+
+/** Version counts public listing changes of this face, including same-second changes. */
+export type ListingStatus =
+  | { readonly result: "written"; readonly first: Omit<Extract<StudioListing, { came: "listed" }>, "came">; readonly version: number; readonly current: CurrentListing }
+  | { readonly result: "not_written" | "partial" | "processing" | "unknown" | "unavailable" };
+
 /** The two totals that may cross from the studio to the back end. */
 export interface ReviewCounts {
   readonly registrations: number;
@@ -68,6 +88,7 @@ export interface AskedByStudio {
   hasValidThreadsProof(username: string): Promise<boolean>;
   changeDesignerThreads(designer: string, threads: string): Promise<DesignerThreadsChange>;
   list(work: StudioWork): Promise<StudioListing>;
+  listingStatus(query: ListingQuery): Promise<ListingStatus>;
   reportReviewCounts(counts: ReviewCounts): Promise<boolean>;
   /** The current public list. The status option keeps the older Worker reply readable during rollout. */
   proofsUsingFace(code: string, withStatus?: true): Promise<FaceUsage | readonly FaceProof[] | null>;

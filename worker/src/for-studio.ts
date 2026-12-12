@@ -14,7 +14,7 @@ import { isFaceCode, isThreadsUsername } from "./face-list.ts";
 import { isDesigner, OFFICIAL } from "./generated-id.ts";
 import { facesOf, listStudioWork } from "./faces.ts";
 import { proofLogOf } from "./proof-log.ts";
-import type { AskedByStudio, DesignerThreadsChange, FaceProof, FaceUsage, ReviewCounts, StudioListing, StudioWork } from "./studio-listing.ts";
+import type { AskedByStudio, DesignerThreadsChange, FaceProof, FaceUsage, ListingQuery, ListingStatus, ReviewCounts, StudioListing, StudioWork } from "./studio-listing.ts";
 
 export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
   /** Whether a valid record currently declares this Threads account. */
@@ -31,7 +31,23 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
 
   /** Lists a work a maintainer approved. Asked again for the same one, it gives the face that is there. */
   list(work: StudioWork): Promise<StudioListing> {
-    return listStudioWork(this.env, work);
+    return facesOf(this.env).whileListing(work.designer, work.id, () => listStudioWork(this.env, work));
+  }
+
+  /** Read only. Never fall back to a public code or replay a listing. */
+  async listingStatus(query: ListingQuery): Promise<ListingStatus> {
+    if (!query || !isDesigner(query.designer) || query.designer === OFFICIAL ||
+        typeof query.id !== "string" || !/^[0-9a-f]{32}$/.test(query.id) ||
+        typeof query.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(query.sha256) ||
+        (query.code !== null && !isFaceCode(query.code)) ||
+        (query.at !== null && (query.code === null || typeof query.at !== "string" || !Number.isFinite(Date.parse(query.at))))) {
+      return { result: "unknown" };
+    }
+    try {
+      return await facesOf(this.env).listingStatus(query);
+    } catch {
+      return { result: "unavailable" };
+    }
   }
 
   reportReviewCounts(counts: ReviewCounts): Promise<boolean> {

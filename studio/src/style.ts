@@ -14,6 +14,35 @@ const linkCardWidth = (linkPreview.heightPx - 2 * linkPreview.verticalInsetPx) *
 // sends a form, and the links. The button that logs out is drawn in ink.
 // The pages have no inline style (headers.ts).
 
+/** Shared by the editor and the script-free review page. Keep the badge
+ * between metadata and claim, and in view when panning a wide card. */
+export const PREVIEW_CSS = `
+.marked-preview { position: relative; container-type: inline-size; }
+.preview-band {
+  position: absolute;
+  inset: 36% 0 auto;
+  transform: translateY(-50%);
+  display: flex;
+  pointer-events: none;
+  user-select: none;
+}
+.preview-mark {
+  position: sticky;
+  left: 5.6cqw;
+  margin-left: 5.6cqw;
+  padding: 0.16em 0.42em;
+  border: 1px solid var(--bg);
+  border-radius: 0.3em;
+  background: var(--ink);
+  color: var(--bg);
+  font: 700 clamp(11px, 3.6cqw, 28px)/1.2 var(--font-body);
+  letter-spacing: 0.08em;
+}
+.preview-png { max-width: ${linkPreview.widthPx}px; }
+/* PNGs include the link preview's two side margins. */
+.preview-png .preview-mark { margin-left: ${50 - (50 - 5.6) * linkCardWidth / linkPreview.widthPx}%; }
+`;
+
 /** The studio's style sheet. */
 export const STUDIO_CSS = `:root {
   --bg: #FFFFFF;
@@ -225,6 +254,42 @@ button.quiet:hover { background: var(--soft); border-color: var(--ink); }
 /* The button that asks for another code: in a sentence, drawn as a link. */
 button.link { display: inline; width: auto; min-height: 0; margin: 0; padding: 0; border: 0; background: none; color: var(--you); font-weight: inherit; text-decoration: underline; }
 button.link:hover { background: none; color: var(--you-hover); }
+
+/* Entry pages: instructions beside a compact form or the next action. */
+.entry-page { font-size: 14px; line-height: 1.65; }
+.entry-page .bar-in, .studio-entry { max-width: 1016px; }
+.entry-page .host, .studio-entry .note { font-size: 13px; }
+.entry-page .bar-in nav { margin-inline-start: auto; }
+.studio-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 330px) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(32px, 6vw, 72px);
+  padding-block: 64px;
+}
+.entry-intro { padding-block-start: 20px; }
+.entry-intro h1 { font-size: 24px; margin-bottom: 18px; }
+.entry-intro > :last-child, .entry-panel > :last-child { margin-bottom: 0; }
+.entry-steps { margin: 0; padding-inline-start: 1.5em; }
+.entry-steps li { padding-inline-start: 6px; }
+.entry-steps li + li { margin-top: 12px; }
+.entry-steps li::marker { font-weight: var(--weight-heading); }
+.entry-panel { padding: 24px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--soft); }
+.entry-panel form { margin-block-end: 16px; }
+.entry-panel form label:first-of-type, .entry-message label { margin-top: 0; }
+.entry-panel input[type="email"], .entry-panel input[type="text"] { width: min(100%, 360px); min-height: 36px; padding-inline: 10px; }
+.entry-panel #threads { width: min(100%, 290px); }
+.entry-panel #code { width: min(100%, 14ch); }
+.entry-panel textarea { padding: 8px 10px; }
+.entry-panel button:not(.link) { width: auto; min-height: 36px; margin-top: 14px; padding-inline: 14px; }
+.entry-panel button.quiet { min-height: 32px; }
+.entry-panel .problem { margin-bottom: 16px; padding: 8px 12px; background: var(--bg); }
+.entry-panel .problem:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: 2px; }
+.entry-message, .entry-actions { margin-bottom: 16px; }
+.entry-message [role="status"]:not(:empty) { display: block; margin-top: 6px; }
+.entry-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.entry-actions form, .entry-actions button:not(.link) { margin: 0; }
+.entry-resources { padding-top: 12px; border-top: 1px solid var(--line); }
 
 /* The account as it was signed up: a name of a field, then its value, set apart by lines. */
 dl { margin: 24px 0 0; border-top: 1px solid var(--line); }
@@ -481,8 +546,9 @@ main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: 
 .works [aria-current="page"] { color: var(--ink); }
 .works form { margin: 8px 0 0; }
 .works form button { width: auto; margin: 0; }
-.preview-switch:not(:has(input[value="long"]:checked)) .preview-long,
-.preview-switch:has(input[value="long"]:checked) .preview-short { display: none; }
+${PREVIEW_CSS}
+#preview-account-choice { display: flex; flex-wrap: wrap; gap: 0 16px; }
+#preview-custom-field { flex-basis: 100%; }
 .preview-switch fieldset { margin: 0 0 12px; }
 #preview-custom-choice[hidden], #preview-custom-field[hidden], #preview-account-error:empty,
 .preview-switch:has(input[value="custom"]:checked) .contrast-frames { display: none; }
@@ -555,9 +621,10 @@ main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: 
 [data-preview-part]:not([data-preview-part="standard"]) .contrast-frames { display: none; }
 .preview-link-caption { width: min(100%, 480px); margin: 8px auto 0; }
 
-.preview-thumbnails { display: flex; gap: 10px; overflow: auto; padding: 2px 2px 8px; margin-bottom: 12px; }
+.preview-thumbnails { display: flex; gap: clamp(4px, (100% - 5 * 108px) / 4, 10px); overflow: auto; padding: 2px 2px 8px; margin-bottom: 12px; }
+.preview-thumbnail { flex: 0 0 108px; }
 .preview-thumbnails img {
-  flex: 0 0 auto;
+  display: block;
   width: 108px; /* The 112px face picker tile, inside its 2px border (web/src/ui/style.css). */
   height: auto;
   aspect-ratio: ${card.widthUnits} / ${card.heightUnits};
@@ -571,6 +638,7 @@ main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: 
   border-radius: 3px;
   position: relative;
 }
+.preview-comment-face .preview-band, .preview-thumbnail .preview-band { top: auto; bottom: 3px; transform: none; }
 .preview-comment-face img {
   position: absolute;
   width: ${100 * card.widthUnits / cropUnits.width}%;
@@ -606,11 +674,11 @@ main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: 
 .appearance-result, .appearance-selected { font-size: 12px; }
 .appearance-result { font-variant-numeric: tabular-nums; font-weight: normal; word-break: keep-all; overflow-wrap: normal; }
 .appearance-option:not(:has(:checked)) .appearance-selected { visibility: hidden; }
-.work-preview:not(:has([name="preview"][value="long"]:checked)) .appearance-long,
-.work-preview:has([name="preview"][value="long"]:checked) .appearance-short { display: none; }
+.work-preview:not(:has([name="preview"][value="owner"]:checked)) :is(.preview-owner, .appearance-owner),
+.work-preview:not(:has([name="preview"][value="long"]:checked)) :is(.preview-long, .appearance-long),
+.work-preview:has([name="preview"]:is([value="owner"], [value="long"]):checked) :is(.preview-short, .appearance-short) { display: none; }
 /* The same card rules as worker/site/pages.css, checked in test/style.test.ts. */
 .live-card {
-  position: relative;
 ${CARD_CSS}
   --shadow-card: ${tokens["--shadow-card"]};
   --mark-light-card: ${tokens["--mark-light-card"]};
@@ -840,6 +908,12 @@ summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-off
   body { font-size: var(--size-body-phone); }
   .bar-in, main { padding-left: var(--gutter-phone); padding-right: var(--gutter-phone); }
   h1 { font-size: var(--size-h3-phone); }
+  .entry-page { font-size: var(--size-body-phone); }
+  .entry-page .bar-in nav { margin-inline-start: 0; }
+  .studio-entry { grid-template-columns: minmax(0, 1fr); gap: 24px; padding-block: 24px 48px; }
+  .entry-intro { padding-block-start: 0; }
+  .entry-panel { padding: 16px; }
+  .entry-panel input[type="email"], .entry-panel input[type="text"], .entry-panel button:not(.link) { min-height: var(--min-target); }
   .desktop-only { display: none; }
   .phone-only { display: block; }
   .desk { display: block; }
