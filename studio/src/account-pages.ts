@@ -1,7 +1,7 @@
 // The signed-in designer's account settings. See design/copy/studio.md.
 import { Html, html } from "../../worker/src/pages/html.ts";
 import { hasConfirmedThreads, type Account } from "./account.ts";
-import { PROBLEMS, accountMenu, backToAccount, page } from "./pages.ts";
+import { PROBLEMS, accountMenu, accountProblem, backToAccount, page } from "./pages.ts";
 import type { StudioSetting } from "./setting.ts";
 
 export const ACCOUNT_PROBLEMS = {
@@ -15,8 +15,7 @@ export const ACCOUNT_PROBLEMS = {
 type AccountProblem = keyof typeof ACCOUNT_PROBLEMS;
 
 const NOTHING = new Html("");
-const problemOf = (problem?: AccountProblem): Html =>
-  problem === undefined ? NOTHING : html`<p id="account-problem" class="problem" role="alert" tabindex="0">${ACCOUNT_PROBLEMS[problem]}</p>`;
+const problemOf = (problem?: AccountProblem): Html => accountProblem(problem === undefined ? undefined : ACCOUNT_PROBLEMS[problem]);
 
 const invalidField = html` aria-invalid="true" aria-describedby="account-problem"`;
 

@@ -324,7 +324,7 @@ describe("with the back end", () => {
     try {
       const retry = await changeThreads(alice, "carol");
       assert.equal(retry.status, 503);
-      assert.match(await retry.text(), /目前無法確認更換結果/);
+      assert.ok((await retry.text()).includes(block("studio.md", "錯誤訊息")[8]!));
       assert.match(await page("/account", alice), /<dd>@alice<\/dd>/);
       interrupted = await listFile();
       assert.ok(interrupted.startsWith(before));

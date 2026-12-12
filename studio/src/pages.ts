@@ -168,6 +168,10 @@ export { accountMenu as accountPart };
 
 export const backToAccount = html`<p><a href="/account">返回帳號頁</a></p>`;
 
+export function accountProblem(message?: string): Html {
+  return message === undefined ? NOTHING : html`<p id="account-problem" class="problem" role="alert" tabindex="0">${message}</p>`;
+}
+
 export function completeThreadsPage(setting: StudioSetting, typed = "", problem: Problem | null = null): string {
   return entryPage(setting, "補填 Threads 帳號", html`<p>請補填島民證明上列出的 Threads 帳號。</p>`, html`
 ${problemOf(problem, true)}
@@ -226,7 +230,7 @@ export function changeThreadsPage(setting: StudioSetting, account: Account, type
   const invalid = reason === "threads" || reason === "no_proof" || reason === "threads_taken";
   return page(setting, "更換 Threads 帳號", html`<div class="account-flow">
 <p>目前的 Threads 帳號：@${account.threads ?? ""}</p>
-${reason === null ? NOTHING : html`<p id="account-problem" class="problem" role="alert" tabindex="0">${PROBLEMS[reason]}</p>`}
+${accountProblem(reason === null ? undefined : PROBLEMS[reason])}
 ${pending !== undefined && !pending.confirmed && change === undefined ? html`<p>先前更換的結果尚未確認。請用同一個 Threads 帳號取得代碼。</p>` : NOTHING}
 ${change === undefined ? html`<form method="post" action="/threads/change">
 ${revision}
@@ -258,7 +262,7 @@ ${backToAccount}
 
 export function threadsChangeMailProblemPage(setting: StudioSetting): string {
   return page(setting, "Threads 帳號已更換", html`<div class="account-flow">
-<p class="problem" role="alert" tabindex="0">確認通知信沒有寄出。</p>
+${accountProblem("確認通知信沒有寄出。")}
 ${backToAccount}
 </div>`);
 }

@@ -831,9 +831,9 @@ describe("a session", () => {
     const alice = await confirmedSignUp();
     const bob = await confirmedSignUp({ email: "bob@example.com", threads: "bob" });
     assert.notEqual(alice, bob);
-    const alicePage = await (await get("/", { cookie: alice })).text();
+    const alicePage = await (await get("/account", { cookie: alice })).text();
     assert.ok(alicePage.includes("alice@example.com") && !alicePage.includes("bob@example.com"));
-    const bobPage = await (await get("/", { cookie: bob })).text();
+    const bobPage = await (await get("/account", { cookie: bob })).text();
     assert.ok(bobPage.includes("bob@example.com") && !bobPage.includes("alice@example.com"));
     await post("/logout", {}, { cookie: alice });
     assert.equal((await get("/", { cookie: alice })).status, 303);

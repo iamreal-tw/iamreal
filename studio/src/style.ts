@@ -844,8 +844,9 @@ main:has(> .account-flow) > h1 { font-size: 24px; }
 .account-flow label { margin-top: 0; }
 .account-flow input[type="email"] { width: min(100%, 320px); }
 .account-flow input[type="text"] { width: min(100%, 280px); }
-.account-flow #code { width: min(100%, 12ch); }
+.account-flow #code { width: min(100%, 14ch); }
 .account-flow textarea { max-width: 520px; }
+.account-flow #registration-copy-status { display: block; margin-block: 8px; }
 .account-flow button:not(.link), .account-menu button {
   width: auto;
   min-height: 36px;
@@ -855,7 +856,7 @@ main:has(> .account-flow) > h1 { font-size: 24px; }
 .account-flow button.quiet, .account-menu button { min-height: 32px; }
 .account-flow input + .note { margin-top: 8px; }
 .account-flow .note p { margin: 8px 0; }
-.account-flow [tabindex]:focus-visible, .account-menu > summary:focus-visible {
+.account-flow [tabindex]:focus-visible {
   outline: var(--focus-ring) solid var(--ink);
   outline-offset: 2px;
 }
