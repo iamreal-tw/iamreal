@@ -79,7 +79,7 @@ const backEnd: AskedByStudio = {
     return { result: "written", first: { code, at, picture: `faces/${sha256}.png`, series: null }, version: 1, current: { state: "listed", at, canRestore: false } };
   },
   async proofsUsingFace(code, withStatus) {
-    if (backEndDoes === "throws") throw new Error("the test makes the back end give no answer");
+    if (backEndDoes === "throws" || testSettings.TEST_USAGE_UNAVAILABLE === true) throw new Error("the test makes the back end give no answer");
     const proofs = code === "d-standin0" ? [{ username: "alice", shortId: "7K2Q9FM4XD" }] : [];
     return withStatus ? { listedAt: "2026-12-05T00:00:00Z", proofs } : proofs;
   },
