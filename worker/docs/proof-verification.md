@@ -53,6 +53,22 @@ pnpm exec wrangler tail --env test --env-file=/dev/null --format json --method P
 
 未執行或拿不到的段落為 `null`。若金鑰已就緒，驗證服務隨後以 HTTP 回報失敗或逾時，事件仍會記下 `key_loaded` 和 `key_load_ms`。雲端 Worker 及 Durable Object 的時鐘只在 I/O 後前進，純 CPU 工作可能反映在下一段或未計入。Python 的金鑰與驗證時間另以單調時鐘計。 [Cloudflare 計時](https://developers.cloudflare.com/workers/runtime-apis/performance/)
 
+### 重新評估驗證用量
+
+正式上線後第 2–4 週看第一次，之後每季看一次。從[維護者的本機指令](count-totals.md#驗證容器的每日加總)取正式網站的每日數字，選同一段完整的台灣日期，換算時區後對照 Cloudflare 帳單和容器用量。容器費用依帳單的記憶體、磁碟和 vCPU 用量分項看。測試網站的數字另查。 [Cloudflare 容器計費](https://developers.cloudflare.com/containers/platform/pricing/)
+
+- 已計入題目送出次數的請求按 Worker 收件日加總，含成功和失敗。將超過 10 秒與冷啟動的筆數各除以送出總筆數，並一起看 G2、G3 各自的送出量。耗時到 Worker 準備好回應為止。要評估持卡人的等待，再看既有客戶端用時區間或在測試網站重測裝置端。冷啟動數包含本筆驗證啟動金鑰載入，以及等候期間觀察到先前的叫醒或驗證載入金鑰。重試沿用已觀察到的冷啟動狀態。沒有取得金鑰載入狀態的送出只計入送出與用時。
+- 叫醒次數是後端從休眠要求啟動 G2 或 G3 的次數。後端在原有的叫醒和驗證請求中觀察容器，依五分鐘閒置期限更新各代的到期分鐘。在兩次更新之間逐分鐘估算哪一代醒著，兩代同一分鐘醒著就另算一分鐘重疊。用重疊分鐘除以至少一代醒著的分鐘（G2 加 G3，再減重疊），看兩代一起占用資源的程度。建樹容器不在這些數字裡。容器提前退出、Cloudflare 延後休眠或統計寫入失敗時，估計會偏離實際用量。用帳單和 Cloudflare 的容器用量交叉核對。 [Cloudflare 的閒置期限](https://developers.cloudflare.com/containers/api/durable-object-container/#setinactivitytimeout)
+- 每日加總看不出哪一個尖峰曾經排隊。要確認排隊，可比對容器用量是否到達實例上限，並在測試網站重現，核對轉送時間、載入時間和判定時間。
+
+| 看到的情況 | 調整 |
+|---|---|
+| 超過 10 秒的比例很低 | 維持 |
+| 冷啟動多、常超過 10 秒 | 拉長閒置休眠時間，或改成常熱 |
+| 兩代幾乎一直同時醒著 | 評估一個 4 GiB 容器放兩把金鑰。[雙金鑰的記憶體量測](../../docs/research/verifier-two-keys-memory-2026-12-12.md) |
+| 某一代很少用 | 那一代不預先叫醒 |
+| 尖峰時確認有排隊 | 評估提高容器數量上限，並確認請求路由能把流量分到增加的實例 |
+
 ### 載入金鑰與驗一份證明
 
 2026-12-09 在 macOS 27.2.1（arm64）用釘住版本的 Rust CLI 量測。檔案快取已暖，Rayon 使用一個執行緒。每代啟動三個新行程，每個行程將同一份有效的假卡證明驗五次。載入時間從啟動行程計到 `ready`，含讀檔、核對金鑰 SHA-256、反序列化及計算 transcript 摘要。驗證時間從送出一筆計到收到判定，含 CLI 傳輸和公開輸入比對。峰值 RSS 以行程的最大值為準。

@@ -25,6 +25,7 @@ import { pageDataOfProofLog } from "./page-data.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { proofLogSettingsOf } from "./settings.ts";
 import { crlTreeBuilderOf, proofVerifierOf } from "./proof-container.ts";
+import { exportVerifierStats } from "./verifier-stats.ts";
 import { type VisitorParts, visitor } from "./visitor.ts";
 
 export { CardProofsSwitch } from "./card-proofs-switch.ts";
@@ -35,6 +36,7 @@ export { ForStudio } from "./for-studio.ts";
 export { ProofContainer } from "./proof-container.ts";
 export { ProofLog } from "./proof-log.ts";
 export { Starts } from "./starts.ts";
+export { VerifierStats } from "./verifier-stats.ts";
 
 // A build whose issuer keys are not one G2 and one G3 key does not start.
 checkIssuerTable(ISSUERS);
@@ -83,6 +85,9 @@ export default {
         if (timer !== undefined) clearTimeout(timer);
       }
     };
+    const verifierStats = inTime(exportVerifierStats(env, time)).catch(() => {
+      console.error(JSON.stringify({ event: "verifier_stats_not_exported" }));
+    });
     try {
       await inTime(proofLogOf(env).maintainFileCache());
     } catch (e) {
@@ -158,7 +163,7 @@ export default {
     } catch (e) {
       console.error(JSON.stringify({ event: "count_totals_not_made", error: e instanceof Error ? e.name : "unknown" }));
     }
-    await patrol;
+    await Promise.all([patrol, verifierStats]);
     if (mirrorFailed !== null) throw mirrorFailed.error;
   },
 } satisfies ExportedHandler<Env>;

@@ -224,12 +224,13 @@ test("submit timing is live only for counted test-site submissions with the swit
     request.on("end", () => {
       if (failure === "disconnected") return response.destroy();
       if (failure === "unavailable") {
-        return response.writeHead(503, { "X-Iamreal-Verifier-Timing": "1,4200" }).end();
+        return response.writeHead(503, { "X-Iamreal-Verifier-Timing": "1,4200", "X-Iamreal-Verifier-Cold": "1" }).end();
       }
       return response.writeHead(200, {
         "X-Iamreal-Submit-Timing": "1",
         "X-Iamreal-Container-Timing": "1,3200,reply,1,1,230",
         "X-Iamreal-Verifier-Timing": "1,4200,750",
+        "X-Iamreal-Verifier-Cold": "1",
       }).end("valid\n");
     });
   });
@@ -262,6 +263,7 @@ test("submit timing is live only for counted test-site submissions with the swit
       assert.deepEqual(await jsonOf(replay), { error: "challenge_used" });
       for (const reply of [response, replay]) {
         for (const [name] of reply.headers) assert.doesNotMatch(name, /^x-iamreal-.*timing$/i);
+        assert.equal(reply.headers.get("X-Iamreal-Verifier-Cold"), null);
       }
       assert.equal(optedIn, enabled ? "1" : undefined);
       const lines = worker.logLines().filter((line) => line.includes('"event":"submit_timing"'));
@@ -320,6 +322,15 @@ test("submit timing is live only for counted test-site submissions with the swit
           });
         }
       }
+      await worker.setClock(new Date("2026-11-20T17:00:00Z"));
+      await worker.runSchedule();
+      const verifierDay = (await worker.connectionLog()).find((file) => file.key === "count-totals/verifier/2026-11-20.json");
+      assert.ok(verifierDay, "the hourly schedule exports the completed Taiwan day to private R2");
+      assert.equal(verifierDay.entry.submissions_g3, enabled ? 3 : 1);
+      assert.equal(verifierDay.entry.submissions_g2, 0);
+      assert.equal(verifierDay.entry.cold_submissions, enabled ? 2 : 1);
+      assert.equal(verifierDay.entry.submit_at_most_5s, verifierDay.entry.submissions_g3);
+      assert.deepEqual(await worker.files("count-totals/verifier/"), []);
     });
   }
 });
@@ -1084,4 +1095,30 @@ describe("the setting that says which proof log the environment serves", () => {
       await worker.close();
     }
   });
+});
+
+test("the proof container counts a verification queued behind another on-demand key load", { timeout: 15_000 }, async (t) => {
+  const replies: (() => void)[] = [];
+  let cold = true;
+  const origin = await listenContainer(t, (request, response) => {
+    request.resume();
+    const headers = cold ? { "X-Iamreal-Verifier-Cold": "1" } : {};
+    cold = false;
+    replies.push(() => response.writeHead(200, headers).end("valid\n"));
+  });
+  const worker = await startWorker({ proofContainerUrl: origin });
+  t.after(() => worker.close());
+  const send = () => worker.fetch(`/__test/proof-container/verify/${circuitOf("G3")}`, { method: "POST" });
+  const first = send();
+  await t.waitFor(() => assert.equal(replies.length, 1), { timeout: 3000 });
+  const queued = send();
+  await t.waitFor(() => assert.equal(replies.length, 2), { timeout: 3000 });
+  replies.shift()!();
+  assert.equal((await first).headers.get("X-Iamreal-Verifier-Cold"), "1");
+  replies.shift()!();
+  assert.equal((await queued).headers.get("X-Iamreal-Verifier-Cold"), "1");
+  const alreadyWarm = send();
+  await t.waitFor(() => assert.equal(replies.length, 1), { timeout: 3000 });
+  replies.shift()!();
+  assert.equal((await alreadyWarm).headers.get("X-Iamreal-Verifier-Cold"), null);
 });
