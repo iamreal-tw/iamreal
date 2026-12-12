@@ -12,8 +12,9 @@ import { displayStopsOf } from "./display-stops.ts";
 import { keepReviewCounts } from "./admin/review-counts.ts";
 import { isFaceCode, isThreadsUsername } from "./face-list.ts";
 import { isDesigner, OFFICIAL } from "./generated-id.ts";
-import { facesOf, listStudioWork, publishStudioWork } from "./faces.ts";
+import { facesOf, listStudioWork } from "./faces.ts";
 import { proofLogOf } from "./proof-log.ts";
+import { publicationEdition } from "./studio-listing.ts";
 import type { AskedByStudio, DesignerThreadsChange, FaceProof, FaceUsage, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, ReviewCounts, StudioListing, StudioWork, Topic } from "./studio-listing.ts";
 
 function validOperation(query: PublicationQuery): boolean {
@@ -37,24 +38,19 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
 
   /** Lists a work a maintainer approved. Asked again for the same one, it gives the face that is there. */
   list(work: StudioWork): Promise<StudioListing> {
-    if ("operation" in work || this.#edition()) return Promise.resolve({ came: "refused", why: "licence" });
+    if ("operation" in work || publicationEdition(this.env)) return Promise.resolve({ came: "refused", why: "licence" });
     return facesOf(this.env).whileListing(work.designer, work.id, () => listStudioWork(this.env, work));
-  }
-
-  #edition(): string | null {
-    const hash = (this.env as Env & { SELF_PUBLISH_TERMS_SHA256?: string }).SELF_PUBLISH_TERMS_SHA256;
-    return typeof hash === "string" && /^[0-9a-f]{64}$/.test(hash) ? hash : null;
   }
 
   /** Separate RPC so a previous build cannot interpret a publication as approval. */
   async publish(work: Publication): Promise<StudioListing> {
-    const edition = this.#edition();
+    const edition = publicationEdition(this.env);
     if (!edition || !validOperation(work) || work.terms !== edition || work.rights !== true || work.agree !== true) {
       return { came: "refused", why: "licence" };
     }
     if (Object.keys(work).some(key => !["designer", "id", "threads", "name", "series", "categories", "ink", "shade",
       "picture", "operation", "revision", "terms", "rights", "agree"].includes(key))) return { came: "refused", why: "code_taken" };
-    return facesOf(this.env).whileListing(work.designer, work.id, () => publishStudioWork(this.env, work));
+    return facesOf(this.env).whileListing(work.designer, work.id, () => listStudioWork(this.env, work));
   }
 
   async publicationStatus(query: PublicationQuery): Promise<PublicationStatus> {

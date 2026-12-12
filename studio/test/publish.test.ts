@@ -4,9 +4,12 @@ import { after, before, test } from "node:test";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { block } from "../../worker/test/copy.ts";
 import { darkPicture, lightPicture } from "../../worker/test/face-pictures.ts";
+import { publicationPage, submitPage } from "../src/work-pages.ts";
+import type { Work } from "../src/work.ts";
+import { originalTopics } from "../test-build/topics.ts";
 import { TERMS_SHA256 } from "../src/terms.ts";
 import { publicationText } from "../test-build/publication-text.ts";
-import { mailedCode, ORIGIN, type TestStudio, startStudio, startWithBackEnd } from "./harness.ts";
+import { mailedCode, ORIGIN, VARS, type TestStudio, startStudio, startWithBackEnd } from "./harness.ts";
 import { confirmRegistration } from "./registration.ts";
 import { AGREED, uploadFile } from "./work-forms.ts";
 
@@ -52,6 +55,23 @@ before(async () => {
 });
 after(() => studio?.close());
 
+test("publication messages use the approved copy, and an incomplete check disables either flow", () => {
+  const work: Work = {
+    id: "a".repeat(32), name: "夜晚", state: "draft", contrasts: [], ink: "light", shade: "none", subjects: ["plants"],
+    series: null, revision: 2, pictureVersion: 1, submitted: null, reason: null, reasonRules: [], listed: null,
+  };
+  const edition = { hash: terms, paragraphs: publicationText };
+  const [, changed, incomplete] = block("studio-publish.md", "作品資料", 1);
+  for (const publication of [null, edition]) {
+    const body = submitPage(VARS.STUDIO, work, null, { publication, topics: originalTopics });
+    assert.ok(body.includes(incomplete!) && body.includes('<button type="submit" disabled>' + (publication ? "發布" : "送審")));
+  }
+  const details = submitPage(VARS.STUDIO, work, "changed", { publication: edition });
+  assert.ok(details.includes(changed!));
+  const pages = (["pending", "refused", "retry", "not_mailed"] as const).map(result => publicationPage(VARS.STUDIO, work, result));
+  for (const line of block("studio-publish.md", "發布結果")) assert.ok(pages.some(page => page.includes(line)), line);
+});
+
 test("only the configured edition shows publication and its complete terms", async () => {
   const path = await draft() + "/submit";
   for (const hash of [undefined, TERMS_SHA256, "0".repeat(64)]) {
@@ -70,6 +90,9 @@ test("only the configured edition shows publication and its complete terms", asy
   for (const p of publicationText) assert.ok(body.includes("<p>" + p + "</p>"));
   for (const box of ["rights", "agree"]) assert.ok(body.includes('name="' + box + '" value="yes" required>'));
   assert.equal((await post(path, { ...AGREED, revision: "2" })).status, 400);
+  const blank = await uploadFile(studio, "/works", picture, { ...same, ...headers });
+  const missing = await page(blank.headers.get("Location")! + "/submit");
+  assert.ok(missing.includes(block("studio-publish.md", "作品資料", 1)[0]!));
   assert.deepEqual(await studio.askedOfBackEnd(), []);
 });
 

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { after, before, test } from "node:test";
-import { FACES_KEY, faceKey, facesOfLines } from "../src/face-list.ts";
+import { FACES_KEY, faceKey, facePageCopyKey, facesOfLines } from "../src/face-list.ts";
 import type { Publication, PublicationQuery, PublicationStatus, StudioListing } from "../src/studio-listing.ts";
 import { darkPicture, lightPicture } from "./face-pictures.ts";
 import { CARD_A, cardStarting, getPage, pagesWorld, r } from "./pages.ts";
@@ -40,6 +41,18 @@ test("the named method stays closed by default, even with a complete submission"
   try {
     await closed.faces.setCategory("plants", "植物", 1, []);
     assert.equal((await publish(work(), closed)).came, "refused");
+    assert.deepEqual(await closed.files("faces/"), []);
+  } finally {
+    await closed.close();
+  }
+});
+
+test("configuring the review terms cannot turn them into a publication grant", async () => {
+  const review = "e72cc348bb61cdeafc88b415115905b37fd2cc8e5a552986abe88e00322082d8";
+  const closed = await startWorker({ publicationTerms: review });
+  try {
+    await closed.faces.setCategory("plants", "植物", 1, []);
+    assert.equal((await publish({ ...work(), terms: review }, closed)).came, "refused");
     assert.deepEqual(await closed.files("faces/"), []);
   } finally {
     await closed.close();
@@ -118,6 +131,41 @@ test("an interrupted upload can resume only under the original reservation", asy
   assert.equal((await status(asked)).result, "written");
 });
 
+test("neither a replay nor another work can replace a corrupt shared original or copy", async () => {
+  const asked = work();
+  const receipt = await publish(asked);
+  assert.ok(receipt.came === "listed");
+  const before = await history();
+  for (const key of [receipt.picture, facePageCopyKey(digest(dark))]) {
+    const [original] = await worker.files(key);
+    await worker.putFile(key, "wrong PNG", "no-cache", "image/png");
+    try {
+      assert.equal((await publish(asked)).came, "not_written");
+      assert.equal((await status(asked)).result, "partial");
+      assert.equal((await publish(work())).came, "not_written");
+      assert.equal(await history(), before);
+      assert.equal(new TextDecoder().decode((await worker.files(key))[0]!.bytes), "wrong PNG");
+    } finally {
+      await worker.putFile(key, original!.bytes, original!.cacheControl, original!.contentType);
+    }
+  }
+  assert.deepEqual(await publish(asked), receipt);
+});
+
+test("the first receipt survives removal but a replay cannot authorize relisting", async () => {
+  const asked = work();
+  const receipt = await publish(asked);
+  assert.ok(receipt.came === "listed");
+  await worker.faces.unlist(receipt.code);
+  const before = await history();
+  const check = await status(asked);
+  assert.ok(check.result === "written" && check.current.state === "unlisted");
+  assert.equal(check.first.at, receipt.at);
+  assert.deepEqual(await publish(asked), { came: "refused", why: "unlisted" });
+  assert.equal(await worker.faces.relist(receipt.code), "authorization_required");
+  assert.equal(await history(), before);
+});
+
 test("the holder's rendered proof card and sharing image survive a conflicting replay and a new code", async () => {
   const card = cardStarting(CARD_A);
   await pagesWorld(worker, "2026-11-20", [r("2026-11-06", card, "threads:alice")]);
@@ -125,18 +173,23 @@ test("the holder's rendered proof card and sharing image survive a conflicting r
   const receipt = await publish(asked);
   assert.ok(receipt.came === "listed");
   await worker.faces.choose(card, receipt.code);
-  async function rendered() {
+  const output = new URL("../test-output/studio-publish/", import.meta.url);
+  mkdirSync(output, { recursive: true });
+  async function rendered(stage: "before" | "after") {
     const { page } = await getPage(worker, "/p/" + CARD_A);
     const html = /<div class="proof-card.*?\n<\/div>\n<\/div>/s.exec(page)![0];
     assert.ok(html.includes(digest(dark)) && html.includes("@alice"));
     const path = /\/p\/7K2Q9FM4XD\/card.png\?v=[a-f0-9]+/.exec(page)![0];
     const png = await worker.fetch(path);
     assert.equal(png.status, 200);
-    return { html, path, bytes: new Uint8Array(await png.arrayBuffer()) };
+    const bytes = new Uint8Array(await png.arrayBuffer());
+    writeFileSync(new URL(stage + ".html", output), html);
+    writeFileSync(new URL(stage + ".png", output), bytes);
+    return { html, path, bytes };
   }
-  const before = await rendered();
+  const before = await rendered("before");
   assert.equal((await publish({ ...asked, shade: "deep" })).came, "refused");
   assert.equal((await publish({ ...asked, picture: light, ink: "dark" })).came, "refused");
   assert.equal((await publish({ ...work(), shade: "deep" })).came, "listed");
-  assert.deepEqual(await rendered(), before);
+  assert.deepEqual(await rendered("after"), before);
 });
