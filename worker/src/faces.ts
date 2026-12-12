@@ -245,13 +245,13 @@ export class Faces extends DurableObject<Env> {
   }
 
   /** Only a submission needs an open topic to come back. Keep its curated memberships. */
-  forAdmin(): AdminFaces {
+  forAdmin(): AdminFaces & { pending: string | null } {
     const now = this.now();
     const openTopics = this.#openTopics();
     const covered = new Set(now.categories.filter(c => openTopics.has(c.code)).flatMap(c => c.faces));
     const missingTopic = this.#sql.exec<{ code: string }>("SELECT code FROM faces WHERE work IS NOT NULL AND unlisted_at IS NOT NULL")
       .toArray().map(f => f.code).filter(code => !covered.has(code));
-    return { ...now, openTopics: [...openTopics], missingTopic };
+    return { ...now, openTopics: [...openTopics], missingTopic, pending: this.#pendingChange()?.code ?? null };
   }
 
   /** Kept apart from reports and expiring patrol results. The ID protects
@@ -441,8 +441,7 @@ export class Faces extends DurableObject<Env> {
       return { result: "not_written" };
     }
     if (face.designer !== query.designer || face.sha256 !== query.sha256 || (query.code !== null && face.code !== query.code)) return { result: "unknown" };
-    const pending = this.#sql.exec<{ change: string }>("SELECT change FROM pending_face_change WHERE id = 1").toArray()[0];
-    if (pending && (JSON.parse(pending.change) as FaceChange).code === face.code) return { result: "processing" };
+    if (this.#pendingChange()?.code === face.code) return { result: "processing" };
     const stored = faces.find((f) => f.code === face.code);
     if (!stored || !sameFace(stored, face) || stored.listedAt !== face.listedAt || stored.unlistedAt !== face.unlistedAt) return { result: "partial" };
 
@@ -541,15 +540,22 @@ export class Faces extends DurableObject<Env> {
   /** Publish both files before adding any public attribution or listing. */
   async #withListingPicture(picture: ListingPicture, list: () => Promise<Listing>): Promise<Listing> {
     const { sha256 } = picture;
-    const wasListed = this.hasListedPicture(sha256);
-    if (!wasListed) this.#queuePictureJob(sha256);
+    let queued = false;
     try {
-      if (!(await this.#tryPictureChange(sha256, () => this.#restorePicture(sha256, picture)))) return { listed: false, why: "not_written" };
+      const published = await this.#tryPictureChange(sha256, async () => {
+        const files = await this.#checkedPictures(sha256, picture);
+        if (!this.hasListedPicture(sha256)) {
+          this.#queuePictureJob(sha256);
+          queued = true;
+        }
+        for (const file of files) await this.#publishPicture(file);
+      });
+      if (!published) return { listed: false, why: "not_written" };
       const listing = await list();
       if (listing.listed) this.#sql.exec("DELETE FROM face_picture_jobs WHERE sha256 = ?", sha256);
       return listing;
     } finally {
-      if (!wasListed && !this.hasListedPicture(sha256)) await this.#finishPictureJob(sha256);
+      if (queued && !this.hasListedPicture(sha256)) await this.#finishPictureJob(sha256);
     }
   }
 
@@ -628,11 +634,15 @@ export class Faces extends DurableObject<Env> {
     return true;
   }
 
+  #pendingChange(): FaceChange | undefined {
+    const row = this.#sql.exec<{ change: string }>("SELECT change FROM pending_face_change WHERE id = 1").toArray()[0];
+    return row && JSON.parse(row.change) as FaceChange;
+  }
+
   /** Recover the private reason and finish a public line if the previous request stopped after its append. */
   async #recoverFaceChange(): Promise<void> {
-    const row = this.#sql.exec<{ change: string }>("SELECT change FROM pending_face_change WHERE id = 1").toArray()[0];
-    if (row === undefined) return;
-    const change = JSON.parse(row.change) as FaceChange;
+    const change = this.#pendingChange();
+    if (!change) return;
     const inFile = await this.#inFile();
     if (inFile === "not_read") throw new Error("cannot recover the pending face change yet");
     const stored = inFile.find((face) => face.code === change.code);
@@ -711,8 +721,8 @@ export class Faces extends DurableObject<Env> {
     }
   }
 
-  async #restorePicture(sha256: string, upload?: ListingPicture): Promise<void> {
-    for (const file of await this.#checkedPictures(sha256, upload)) await this.#publishPicture(file);
+  async #restorePicture(sha256: string): Promise<void> {
+    for (const file of await this.#checkedPictures(sha256)) await this.#publishPicture(file);
   }
 
   async #publishPicture({ key, expected, existing, bytes }: CheckedFile): Promise<void> {
@@ -764,7 +774,7 @@ export class Faces extends DurableObject<Env> {
   }
 
   /** Lists again a face that was unlisted, as it was, and in `categories` too: its line, with the same fields, then its row. One that would be in no category is not. */
-  relist(code: string, categories: readonly string[] = []): Promise<Relisting | "authorization_required"> {
+  relist(code: string, categories: readonly string[] = []): Promise<Relisting | "authorization_required" | "history_mismatch"> {
     return this.#one(async () => {
       const face = this.#face(code);
       if (face === null) return "unknown";
@@ -776,7 +786,7 @@ export class Faces extends DurableObject<Env> {
       // The admin has no per-work authorization. Never publish a submission
       // here, even if a hold has been lifted or the studio lost its receipt.
       if (isSubmission(face)) return "authorization_required";
-      if (!await this.#matchesHistory(face)) return "not_written";
+      if (!await this.#matchesHistory(face)) return "history_mismatch";
       const { sha256 } = face;
       this.#queuePictureJob(sha256);
       if (!(await this.#tryPictureChange(sha256, () => this.#restorePicture(sha256)))) {

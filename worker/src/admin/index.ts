@@ -50,7 +50,7 @@ import { type Identity, identityOf } from "./access.ts";
 import { ISSUE, type Listed, MOST_ISSUES, type Marks, NAME, deleteFeedback, isState, glanceOf, listFeedback, markFeedback, readFeedbackOf, readScreenshot, receivedOf, relatedReports, reportedFaceCode, setState } from "./feedback-store.ts";
 import { SERIES_PROBLEMS, SETTING_PROBLEMS, arrangePage, faceIdIn, listId } from "./arrange-page.ts";
 import { BASIS_LIMIT, isSubmission } from "../face-hold.ts";
-import { AUTHORIZATION_REQUIRED, type FaceForm, PICTURE_NOT_MOVED, RELIST_PROBLEMS, RELIST_TOPIC, UNLIST_REASON_REQUIRED, facesPage, listFacePage, listProblem, relistPage, unlistPage } from "./faces-page.ts";
+import { AUTHORIZATION_REQUIRED, type FaceForm, PICTURE_NOT_MOVED, RELIST_PROBLEMS, RELIST_TOPIC, UNLIST_REASON_REQUIRED, facesPage, listFacePage, listProblem, relistPage, unconfirmedFacePage, unlistPage } from "./faces-page.ts";
 import { type Frame, sectionOf } from "./frame.ts";
 import { type ListItem, type Switches, cardProofsOf, cardProofsPage, deletion, feedbackPage, type Marked, listPage, noPage, overviewPage, problemPage } from "./pages.ts";
 import { patrolQueue, resolveConcern } from "./face-patrol.ts";
@@ -367,6 +367,7 @@ async function unlistOrRelist(asked: Asked, action: "unlist" | "relist"): Promis
     await orNull("face_cache_clear", () => clearUnlistedPictureCache(env, code));
   }
   if (done === "unknown") return notFound(asked);
+  if (done === "history_mismatch") return problem(asked, 409, "無法核對原上架紀錄，這張卡面沒有重新上架。", FACES);
   if (done === "authorization_required") return problem(asked, 409, AUTHORIZATION_REQUIRED, FACES);
   if (done === "bad_reason") return problem(asked, 400, UNLIST_REASON_REQUIRED, `${FACES}/${code}/unlist`);
   if (done === "picture_not_moved") return problem(asked, 503, PICTURE_NOT_MOVED, FACES);
@@ -374,7 +375,7 @@ async function unlistOrRelist(asked: Asked, action: "unlist" | "relist"): Promis
     const missing = (await facesOf(env).forAdmin()).missingTopic.includes(code);
     return problem(asked, 400, missing ? RELIST_TOPIC : RELIST_PROBLEMS[done], `${FACES}/${code}/relist`);
   }
-  if (done === "not_written") return problem(asked, 503, "卡面異動的結果尚未確認，請稍後再查。", back);
+  if (done === "not_written") return page(503, unconfirmedFacePage(await frameOf(asked), back));
   if (done === "unchanged") return problem(asked, 409, action === "unlist" ? "這張卡面已經下架了。" : "這張卡面已經在架上。", FACES);
   return seeOther(back);
 }
@@ -609,9 +610,10 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /admin/faces/list": listFromForm,
   "GET /admin/faces/{code}/unlist": async (asked) => {
     const { env, code } = asked;
-    const [faces, uses] = await Promise.all([facesOf(env).now(), orNull("face_uses", () => cardFacesOf(env).uses())]);
+    const [faces, uses] = await Promise.all([facesOf(env).forAdmin(), orNull("face_uses", () => cardFacesOf(env).uses())]);
     const face = faces.faces.find((f) => f.code === code);
     if (face === undefined) return notFound(asked);
+    if (faces.pending === code) return page(503, unconfirmedFacePage(await frameOf(asked), `${FACES}#face-${code}`));
     // Unlisted already, from another window or by going back: the list says so.
     if (face.unlistedAt !== null && !isSubmission(face)) return seeOther(FACES);
     const cards = uses === null ? null : Object.hasOwn(uses, code) ? uses[code]! : 0;
@@ -622,6 +624,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const now = await facesOf(asked.env).forAdmin();
     const face = now.faces.find((f) => f.code === asked.code);
     if (face === undefined) return notFound(asked);
+    if (now.pending === asked.code) return page(503, unconfirmedFacePage(await frameOf(asked), `${FACES}#face-${asked.code}`));
     if (isSubmission(face) || face.unlistedAt === null || now.categories.some((c) => c.faces.includes(face.code))) return seeOther(FACES);
     return page(200, relistPage(await frameOf(asked), now, face));
   },

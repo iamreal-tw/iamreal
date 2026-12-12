@@ -107,6 +107,13 @@ interface Removal {
   readonly decision?: Decision;
 }
 
+const UNCONFIRMED = "卡面異動的結果尚未確認，請稍後再查。";
+export function unconfirmedFacePage(frame: Frame, back: string): string {
+  return layout("卡面", frame, html`<h1>卡面</h1>
+<p role="status">${UNCONFIRMED}</p>
+<p><a class="back" href="${back}">回卡面</a></p>`);
+}
+
 const HOLD = "限制重新上架";
 const RELEASE = "解除限制";
 const NO_RELIST = "解除限制不會自動恢復授權或上架。";
@@ -132,34 +139,35 @@ ${categories.length === 0 ? html`<p><a class="press" href="${path}/relist">重�
 }
 
 /** One face of the list: its picture, what was said of it when it was listed, the categories it is in, and what unlists it (a page that asks first) or lists it again. */
-function faceItem(face: Face, now: AdminFaces, removal?: Removal): Html {
+function faceItem(face: Face, now: AdminFaces & { pending: string | null }, removal?: Removal): Html {
   const inSeries = now.series.find((s) => s.code === face.series);
   const designer = face.designer === null ? "設計師編號沒有記" : designerLabel(face.designer);
   const categories = now.categories.filter((c) => c.faces.includes(face.code)).map((c) => c.name);
+  const pending = now.pending === face.code;
   const listed = face.unlistedAt === null;
   const credit = face.creditUrl === "" ? html`${face.credit}` : html`<a href="${face.creditUrl}" rel="noreferrer">${face.credit}</a>`;
   return html`<li class="face${listed ? "" : " unlisted"}" id="face-${face.code}" tabindex="-1">
 <a href="/admin/faces/${face.code}/picture">${thumbnail(face)}</a>
 <div>
-<p><strong>${face.name}</strong> <code>${face.code}</code> ${listed ? html`<span class="state">上架中</span>` : html`<span class="state state-new">已下架</span>`}${face.code === now.defaultFace ? html` <span class="state state-done">預設</span>` : html``}</p>
+<p><strong>${face.name}</strong> <code>${face.code}</code> ${pending ? "" : listed ? html`<span class="state">上架中</span>` : html`<span class="state state-new">已下架</span>`}${face.code === now.defaultFace ? html` <span class="state state-done">預設</span>` : html``}</p>
 <p>${categories.length === 0 ? "不屬於任何分類" : `分類：${categories.join("、")}`}</p>
 <p class="due">${designer}${inSeries === undefined ? html`` : html` · 系列「${inSeries.name}」`}</p>
 <p class="due">繪：${credit} · ${face.ink === "light" ? "白色的字" : "墨色的字"} · ${shadeUnderWords(face) !== "none" ? "加漸層" : "不加漸層"} · ${LICENCE_NAMES[face.licence]}</p>
 <p class="due">${taiwanTimeWithZone(face.listedAt)} 上架${face.unlistedAt === null ? html`` : html` · ${taiwanTimeWithZone(face.unlistedAt)} 下架`} · <code>faces/${face.sha256}.png</code></p>
-${faceAction(face, categories, removal)}
+${pending ? html`<p role="status">${UNCONFIRMED}</p>` : faceAction(face, categories, removal)}
 </div>
 </li>`;
 }
 
 /** The page of faces (`GET /admin/faces`): the list. */
-export function facesPage(frame: Frame, now: AdminFaces, reasons: Readonly<Record<string, Removal>>): string {
+export function facesPage(frame: Frame, now: AdminFaces & { pending: string | null }, reasons: Readonly<Record<string, Removal>>): string {
   const listed = now.faces.filter((f) => f.unlistedAt === null);
   return layout(
     "卡面",
     frame,
     html`<div class="head">
 <h1>卡面</h1>
-<p class="due">上架中 ${listed.length} 張，下架 ${now.faces.length - listed.length} 張。每一次上架、下架，資料網域的 <code>${FACES_KEY}</code> 多一行，任何人都看得到。</p>
+<p class="due">${now.pending ? "" : `上架中 ${listed.length} 張，下架 ${now.faces.length - listed.length} 張。`}每一次上架、下架，資料網域的 <code>${FACES_KEY}</code> 多一行，任何人都看得到。</p>
 <p><a class="press" href="/admin/faces/list">上架一張卡面</a></p>
 </div>
 ${now.faces.length === 0 ? html`<p class="none">還沒有卡面。</p>` : html`<ul class="faces">
@@ -245,6 +253,7 @@ ${release ? html`<input type="hidden" name="action" value="release"><p>${NO_RELI
 ${reasons.map((reason) => html`<label class="check"><input type="radio" name="reason" value="${reason}" required> ${UNLIST_REASON_NAMES[reason]}</label>`)}
 </fieldset>`}
 ${isSubmission(face) ? html`<input type="hidden" name="version" value="${decision?.id ?? 0}">
+${release ? "" : html`<p>「侵權」只適用於著作權爭議。其他權利爭議請選「其他內容問題」。</p>`}
 ${down ? "" : html`<p>選擇「帳號控制權有疑慮」、「侵權」、「法律要求」或「其他內容問題」時，本網站會在卡面下架後限制重新上架。</p>`}
 <label>處理依據（僅供維護者查看）
 <textarea name="basis" maxlength="${BASIS_LIMIT}" rows="3" required></textarea></label>` : ""}

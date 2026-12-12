@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { after, before, test } from "node:test";
-import { FACES_CACHE, FACES_KEY, FACES_TYPE, archivedFaceKey, faceKey, facePageCopyKey } from "../src/face-list.ts";
+import { Canvas, png } from "../src/raster.ts";
+import { FACE_WIDTH, FACE_HEIGHT, FACES_CACHE, FACES_KEY, FACES_TYPE, archivedFaceKey, faceKey, facePageCopyKey } from "../src/face-list.ts";
 import type { CurrentListing, ListingStatus } from "../src/studio-listing.ts";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, serviceTokenClaims, signingKey } from "./access.ts";
 import { block } from "./copy.ts";
@@ -87,7 +88,7 @@ test("a hold and its release are private, versioned and independent of publicati
   assert.equal((await admin(path, hold, ai)).status, 403);
   const copy = block("studio-hold.md", "管理後台");
   const page = await (await admin(path)).text();
-  for (const line of copy.slice(3, 5)) assert.ok(page.includes(line));
+  for (const line of [...copy.slice(3, 5), copy[12]!]) assert.ok(page.includes(line));
   const invalid = await admin(path, "reason=copyright");
   assert.equal(invalid.status, 400);
   assert.ok((await invalid.text()).includes(copy[5]!));
@@ -159,12 +160,18 @@ test("recovery keeps the private decision with the single committed unlisting", 
   try {
     const missing = await admin("/hare/unlist", body);
     assert.equal(missing.status, 503);
-    assert.ok((await missing.text()).includes(block("studio.md", "單件作品的上架結果", 1)[2]!));
+    const message = await missing.text();
+    assert.ok(message.includes(block("studio.md", "單件作品的上架結果", 1)[2]!));
+    assert.doesNotMatch(message, /沒有存下/);
   } finally {
     await worker.faces.failWrites(false);
   }
   const once = await file();
   assert.equal((await status(query)).result, "processing");
+  const list = await (await admin("")).text();
+  assert.ok(list.includes(block("studio.md", "單件作品的上架結果", 1)[2]!));
+  assert.doesNotMatch(list, /hare\/(unlist|relist)/);
+  assert.equal((await admin("/hare/unlist")).status, 503);
   assert.equal((await admin("/hare/unlist", body)).status, 409);
   assert.equal((await removal(query)).restriction, "other_content");
   assert.equal(await file(), once);
@@ -189,7 +196,9 @@ test("an official relist verifies the first record and actual PNG before appendi
   for (const changed of ["", before.replace(/("code":"owl".*?"ink":)"light"/, '$1"dark"'), before.replace(/("code":"owl".*?"shade":)"standard"/, '$1"none"')]) {
     assert.notEqual(changed, before);
     await worker.putFile(FACES_KEY, changed, FACES_CACHE, FACES_TYPE);
-    assert.notEqual(await worker.faces.relist(code), "done");
+    const refused = await admin("/owl/relist", "");
+    assert.equal(refused.status, 409);
+    assert.ok((await refused.text()).includes(block("studio-hold.md", "管理後台")[13]!));
     assert.equal(await file(), changed);
   }
   await worker.putFile(FACES_KEY, before, FACES_CACHE, FACES_TYPE);
@@ -237,4 +246,16 @@ test("an unlisted orphan in the public history is not a lost first-listing reply
     assert.equal((await worker.faces.listForStudio({ ...work, code: requested })).came, "refused");
     assert.equal(await file(), before);
   }
+});
+
+test("failed first-listing checks leave pre-existing public files untouched", async () => {
+  const original = await png(new Canvas(FACE_WIDTH, FACE_HEIGHT, [20, 30, 40]));
+  const sha = createHash("sha256").update(original).digest("hex");
+  await worker.putFile(faceKey(sha), original, "no-cache", "image/png");
+  await worker.putFile(facePageCopyKey(sha), "corrupt", "no-cache", "image/png");
+  const before = await worker.files(`faces/${sha}`);
+  assert.equal(before.length, 2);
+  const fields = { code: "dusk", name: "夜色", designer: "official", credit: "島民證明提供", creditUrl: "", ink: "light", shade: "standard", series: null, licence: "repository" };
+  assert.deepEqual(await worker.faces.list(fields, ["animals"], original), { listed: false, why: "not_written" });
+  assert.deepEqual(await worker.files(`faces/${sha}`), before);
 });
