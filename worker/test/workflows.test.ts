@@ -2693,14 +2693,16 @@ test("deploying runs no command of the repository: the wrangler configuration ha
   assert.equal(config.build.command, undefined);
 });
 
-test("the proof and CRL tree objects have room for two instances in the same Container application", () => {
-  const config = unstable_readConfig({ config: join(WORKER_DIR, "wrangler.jsonc"), env: "test" });
-  const containers = config.containers ?? [];
-  assert.equal(containers.length, 1);
-  const [application] = containers;
-  assert.equal(application!.class_name, "ProofContainer");
-  assert.equal(application!.max_instances, 2);
-  assert.deepEqual(application!.instance_type, { vcpu: 1, memory_mib: 3072, disk_mb: 4000 });
+test("the G2, G3 and CRL tree objects have room for three instances in each environment's Container application", () => {
+  for (const env of ["test", "production"]) {
+    const config = unstable_readConfig({ config: join(WORKER_DIR, "wrangler.jsonc"), env });
+    const containers = config.containers ?? [];
+    assert.equal(containers.length, 1, env);
+    const [application] = containers;
+    assert.equal(application!.class_name, "ProofContainer", env);
+    assert.equal(application!.max_instances, 3, env);
+    assert.deepEqual(application!.instance_type, { vcpu: 1, memory_mib: 3072, disk_mb: 4000 }, env);
+  }
 });
 
 test("the Gradle wrapper of android/ is the one of the Gradle it names: its jar and the distribution's SHA-256 are the published ones", () => {
@@ -2813,7 +2815,7 @@ function workspacePackages(): Map<string, string> {
  * What one source's text names, as written there: the specifiers of its
  * imports (`from "..."`, `import("...")`, `import "..."`) and of the HTML's
  * `<script src>` (from the root of web/, written `./...`), the paths of
- * `new URL("../...", import.meta.url)` up to the first `${`, and the
+ * relative `new URL("...", import.meta.url)` paths up to the first `${`, and the
  * packages of `"go", [... "./<package>"`. The one place these writings are
  * read, for the browser tests' paths and for the typescript check's.
  */
@@ -2823,7 +2825,7 @@ function namesIn(text: string): { specifiers: string[]; urls: string[]; goPackag
       ...[...text.matchAll(/\b(?:from|import)\s*\(?\s*["']([^"']+)["']/g)].map((m) => m[1]!),
       ...[...text.matchAll(/<script[^>]*\bsrc="([^"]+)"/g)].map((m) => m[1]!.replace(/^\//, "./")),
     ],
-    urls: [...text.matchAll(/new URL\(\s*["'`]((?:\.\.\/)+[^"'`$]*)/g)].map((m) => m[1]!),
+    urls: [...text.matchAll(/new URL\(\s*["'`]((?:\.\.?\/)+[^"'`$]*)/g)].map((m) => m[1]!),
     goPackages: [...text.matchAll(/"go",\s*\[[^\]]*?"(\.\/[\w./-]+)"/g)].map((m) => m[1]!),
   };
 }
@@ -2900,9 +2902,8 @@ test("the browser tests run when anything they use changes: each top-level direc
 });
 
 test("the browser tests and the circuits' check run when a pull request adds a file at the root that changes how every check installs, builds or checks out", () => {
-  // Written out (ROOT_FILES, below), not read from ROOT_FILES_PATHS: e.g. a .pnpmfile.cjs can change what
-  // @aztec-foundation/bb.js resolves to, and bb comes from it; a .gitattributes can change the bytes of
-  // web/circuits/ and verifier/vk/ that rebuild.sh compares.
+  // Written out (ROOT_FILES, below), independently of ROOT_FILES_PATHS.
+  // A .gitattributes file can change the bytes checked by the build scripts.
   for (const [check, list] of Object.entries({ browser: BROWSER_PATHS, circuits: CIRCUITS_PATHS })) {
     assert.deepEqual(
       ROOT_FILES.filter((p) => !list.includes(p)),
@@ -3039,19 +3040,10 @@ test("the iOS PR filter covers the fake backend and proof mask runners' relative
 });
 
 /**
- * The files and directories of the repository that the sources of circuits/
- * name, found by reading every tracked file of it: in the JavaScript,
- * `join(ROOT, ...)` (ROOT is circuits/, tests/lib/run.mjs) and
- * `join(dirname(fileURLToPath(import.meta.url)), ...)` (the file's
- * directory), with the parts written as strings, and the imports with a
- * relative path; in the shell scripts, `$root/<path>` (rebuild.sh's root is
- * the repository's) and the committed files rebuild.sh compares with
- * (`compare "<path>`, from the root); in a Nargo.toml, `path = "..."`. A
- * path cut short by a value put together at run time (`${circuit}.vk`)
- * stands for its directory. Not seen: a path put together any other way,
- * what nargo, bb and circom read on their own (the Noir libraries nargo
- * fetches by tag, bb's common reference string), and what the zkID commit
- * holds.
+ * Paths named by the active circuit scripts and tests. Read literal paths
+ * in joins, URLs relative to a source file, relative imports, and shell
+ * references beginning with $root. Toolchain-internal dependencies and
+ * paths assembled at runtime are covered by the explicit workflow paths.
  */
 function namedByCircuits(): Set<string> {
   const circuits = join(REPO, "circuits");
@@ -3062,17 +3054,18 @@ function namedByCircuits(): Set<string> {
   };
   const strings = (args: string): string[] => [...args.matchAll(/"([^"]*)"/g)].map((x) => x[1]!);
   for (const f of trackedFiles("circuits")) {
+    if (f.startsWith("circuits/noir/") || !/\.(?:mjs|cjs|js|sh)$/.test(f)) continue;
     const file = join(REPO, f);
     const text = readFileSync(file, "utf8");
-    if (/\.(mjs|js)$/.test(f)) {
+    if (/\.(?:mjs|cjs|js)$/.test(f)) {
       for (const m of text.matchAll(/\bjoin\(\s*ROOT\s*((?:,\s*"[^"]*"\s*)+)/g)) add(resolve(circuits, ...strings(m[1]!)));
       for (const m of text.matchAll(/\bjoin\(\s*dirname\(fileURLToPath\(import\.meta\.url\)\)\s*((?:,\s*"[^"]*"\s*)+)/g)) add(resolve(dirname(file), ...strings(m[1]!)));
-      for (const s of namesIn(text).specifiers) if (s.startsWith(".")) add(resolve(dirname(file), s));
-    } else if (f.endsWith(".sh")) {
+      const names = namesIn(text);
+      for (const url of names.urls) add(resolve(dirname(file), url));
+      for (const s of names.specifiers) if (s.startsWith(".")) add(resolve(dirname(file), s));
+    } else {
       for (const m of text.matchAll(/\$root\/([A-Za-z0-9_./-]+)/g)) add(join(REPO, m[1]!));
       for (const m of text.matchAll(/\bcompare "([A-Za-z0-9_./-]+)/g)) add(join(REPO, m[1]!));
-    } else if (f.endsWith("Nargo.toml")) {
-      for (const m of text.matchAll(/\bpath\s*=\s*"([^"]+)"/g)) add(resolve(dirname(file), m[1]!));
     }
   }
   return paths;
@@ -3080,7 +3073,7 @@ function namedByCircuits(): Set<string> {
 
 test("the paths of checks-circuits.yml hold every file of the repository the rebuild and the tests of circuits/ use", () => {
   const named = namedByCircuits();
-  for (const p of ["spec/vectors/poseidon2.json", "spec/vectors/declaration-code.json", "web/circuits", "verifier/vk", "circuits/noir/lib", "circuits/tests/lib/run.mjs", "spec/vectors/poseidon7-t3.txt"]) assert.ok(named.has(p), `the check found ${p}: ${[...named].join(", ")}`);
+  for (const p of ["circuits/tests/lib/run.mjs", "circuits/tests/vectors/card-proof.jsonl", "spec/vectors/poseidon7-t3.txt"]) assert.ok(named.has(p), `the check found ${p}: ${[...named].join(", ")}`);
   const missing = (list: readonly string[]): string[] => [...named].filter((p) => !holds(list, p));
   assert.deepEqual(missing(CIRCUITS_PATHS), []);
   // And a list without one of them is caught.
@@ -3089,21 +3082,13 @@ test("the paths of checks-circuits.yml hold every file of the repository the reb
   for (const p of ["pnpm-lock.yaml", "pnpm-workspace.yaml", ".github/workflows/checks-circuits.yml"]) assert.ok(CIRCUITS_PATHS.includes(p), p);
 });
 
-test("the committed comparison table has a circom verdict for every case: checks-circuits.yml requires the run's table to be this one, so a run whose circom column says \"not run\" fails", () => {
-  // circuits/tests/equivalence.test.mjs writes the table: a header row, a row of ---, then one row per
-  // case, the circom column fifth. "n/a": the case cannot be a card proof (its note says why).
-  const table = readFileSync(join(REPO, "circuits", "results", "equivalence.md"), "utf8");
-  const rows = table
-    .split("\n")
-    .filter((l) => l.startsWith("| "))
-    .map((l) => l.slice(2, -2).split(" | "));
-  assert.equal(rows[0]![4], "circom");
-  const verdicts = rows.slice(2).map((r) => r[4]!);
-  assert.equal(String(verdicts.length), /^(\d+) cases;/m.exec(table)?.[1], "one row per case");
-  assert.deepEqual(
-    verdicts.filter((v) => !["accept", "reject", "n/a"].includes(v)),
-    [],
-  );
+test("the circuit check replays the circom standard answers without the retired toolchain", () => {
+  const workflow = realFiles()[CIRCUITS_WORKFLOW]!;
+  const lockfile = readFileSync(join(REPO, "pnpm-lock.yaml"), "utf8");
+  const retiredTools = /\b(?:noir_js|nargo|bb|barretenberg)\b/i;
+  assert.doesNotMatch(workflow, retiredTools);
+  assert.doesNotMatch(lockfile, /@noir-lang\/|@aztec-foundation\/bb\.js/);
+  assert.match(workflow, /run: CARD_PROOF_BUILD="\$RUNNER_TEMP\/card-proof" pnpm test/);
 });
 
 // Skipping by path (#206): the lists of the four required checks, the script that reads them, and

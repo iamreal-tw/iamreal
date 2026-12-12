@@ -79,8 +79,9 @@ extension CardProofTests {
         XCTAssertEqual(model.screen.buttons.map(\.label), ["上一步", "更新島民證明後換上"])
         XCTAssertNil(keptStore.proof?.facePermit, "past its moment: not kept")
         XCTAssertEqual(keptStore.proof?.shortID, shortID)
-        try await until("the face page clears the kept card") { keptStore.proof?.redacted == true }
-        try await press("上一步", in: model)
+        try await until("the face page closes when it clears the kept card") {
+            keptStore.proof?.redacted == true && model.screen.home != nil
+        }
         guard case .kept(let hidden) = model.screen.home else { return XCTFail("expected the kept card") }
         XCTAssertNil(hidden.image)
         XCTAssertEqual(hidden.card.label, "")

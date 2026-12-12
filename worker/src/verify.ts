@@ -1,6 +1,7 @@
 import { bigintOfBytes } from "iamreal-protocol/bytes.ts";
 import { CIRCUITS, type CircuitName } from "iamreal-protocol/circuits.ts";
 import { TOM256_SCALAR_MODULUS } from "iamreal-protocol/field.ts";
+import type { IssuerName } from "./issuers.ts";
 import { SUBMIT_TIMING_HEADER, elapsedMs, readVerificationTiming, type VerificationTiming } from "./submit-timing.ts";
 
 export interface ProofVerifier {
@@ -10,6 +11,14 @@ export interface ProofVerifier {
    */
   verify(circuit: string, proof: Uint8Array, publicInputs: readonly Uint8Array[], timing?: VerificationTiming): Promise<boolean>;
 }
+
+export interface ContainerVerifier extends ProofVerifier {
+  /** Start both issuers' verifiers without sending a proof or waiting for a verdict. */
+  warm(): Promise<void>;
+}
+
+const CONTAINER_ORIGIN = "http://container";
+const INSTANCE: Record<IssuerName, string> = { G2: "proof-g2", G3: "proof-g3" };
 
 const VALID = new TextEncoder().encode("valid\n");
 const INVALID = new TextEncoder().encode("invalid\n");
@@ -39,8 +48,18 @@ async function readVerdict(body: ReadableStream<Uint8Array> | null): Promise<boo
 }
 
 /** The verifier's private HTTP interface, reached through its Durable Object. */
-export function containerVerifier(send: (request: Request) => Promise<Response>): ProofVerifier {
+export function containerVerifier(send: (request: Request, instance: string) => Promise<Response>): ContainerVerifier {
   return {
+    async warm() {
+      // Keep the other issuer's request alive even if one instance fails.
+      await Promise.allSettled(Object.values(CIRCUITS).map(async (row) => {
+        const request = new Request(new URL(`/warm/${row.verificationKeySha256}`, CONTAINER_ORIGIN), {
+          method: "POST", redirect: "manual",
+        });
+        const response = await send(request, INSTANCE[row.issuer]);
+        await response.body?.cancel();
+      }));
+    },
     async verify(circuit, proof, publicInputs, timing) {
       if (!Object.hasOwn(CIRCUITS, circuit)) return false;
       const row = CIRCUITS[circuit as CircuitName];
@@ -50,7 +69,7 @@ export function containerVerifier(send: (request: Request) => Promise<Response>)
       const body = new Uint8Array(proof.length + 32 * publicInputs.length);
       body.set(proof);
       for (const [index, input] of publicInputs.entries()) body.set(input, proof.length + 32 * index);
-      const request = new Request(new URL(`/verify/${row.verificationKeySha256}`, "http://container"), {
+      const request = new Request(new URL(`/verify/${row.verificationKeySha256}`, CONTAINER_ORIGIN), {
         method: "POST",
         body,
         headers: { "Content-Type": "application/octet-stream" },
@@ -60,7 +79,7 @@ export function containerVerifier(send: (request: Request) => Promise<Response>)
       const started = timing === undefined ? 0 : performance.now();
       let response: Response | undefined;
       try {
-        response = await send(request);
+        response = await send(request, INSTANCE[row.issuer]);
         if (response.status !== 200) {
           await response.body?.cancel();
           throw new Error("Proof verification unavailable");

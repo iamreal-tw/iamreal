@@ -1,34 +1,33 @@
 import { formatDay } from "iamreal-protocol/date.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { threadsProfileUrl } from "../face-list.ts";
+import { DENY, ONLY, RESTORE } from "../owner-messages.ts";
 import type { CardsOfAccount } from "../page-data.ts";
 import { noAccountCards } from "./account.ts";
-import { OFFICIAL_THREADS_ACCOUNT } from "./display-stops.ts";
-import { Html, html } from "./html.ts";
+import { OFFICIAL_THREADS_ACCOUNT, OWNER_SETTINGS_TITLE, publishedSettings } from "./display-stops.ts";
+import { html } from "./html.ts";
 import { publicSiteRoot, type Document, type Site } from "./layout.ts";
 import { type Faces, prefixes } from "./proof.ts";
 import { proofCard } from "./proof-card.ts";
 
-const TITLE = "你要讓哪一張島民證明顯示你的 Threads 帳號？";
-const DENY = "我不同意我的 Threads 帳號出現在任何島民證明上";
-
-/** Prepare a message using only cards returned by the public account lookup. */
+/** Only visible candidates are listed. A known link stays in the browser. */
 export function accountOwnerSettingsPage(site: Site, account: string, { cards, owner }: CardsOfAccount, faces: Faces): Document {
   const ids = prefixes(cards.map(({ scopedId }) => scopedId));
   const root = publicSiteRoot(site);
   const candidates = cards.map((card, i) => {
     const path = `/p/${shortId(card.scopedId)}`;
-    return { card, labelId: ids[i]!, path, message: `我只允許我的 Threads 帳號出現在這張島民證明上：${new URL(path, root).href}` };
+    return { card, labelId: ids[i]!, path, message: ONLY.replace("（連結）", new URL(path, root).href) };
   });
 
-  const content = html`<h1 class="title" id="owner-settings-title">${TITLE}</h1>
+  const content = html`<h1 class="title" id="owner-settings-title">${OWNER_SETTINGS_TITLE}</h1>
 <p class="settings-account">@${account}</p>
 <div data-owner-settings>
 ${cards.length === 0 ? noAccountCards(owner) : html``}
 <div data-owner-choices hidden>
 <fieldset class="settings-scope" aria-labelledby="owner-settings-title">
-<label><input type="radio" name="scope" value="only"${cards.length === 0 ? new Html(" disabled") : html``}> <span>我只允許我的 Threads 帳號出現在我自己簽署的那張島民證明上</span></label>
-<label><input type="radio" name="scope" value="none"> <span>${DENY}</span></label>
+<label><input type="radio" name="scope" value="none"> <span>不讓任何一張顯示我的帳號</span></label>
+<label><input type="radio" name="scope" value="only"> <span>只讓這一張顯示我的帳號</span></label>
+${owner === undefined ? html`` : html`<label><input type="radio" name="scope" value="clear"> <span>恢復顯示我的帳號</span></label>`}
 </fieldset>
 <fieldset class="settings-proofs" data-owner-proofs hidden>
 <legend>選擇你自己簽署的那張島民證明</legend>
@@ -39,12 +38,19 @@ ${card.ordinal === undefined ? html`` : proofCard({ account, checkedOn: card.las
 <p><a href="${path}" aria-label="查看這張島民證明（${labelId}）">查看這張島民證明</a></p>
 </li>`)}
 </ul>
+<label class="settings-link">島民證明的連結或島民編號
+<input type="text" data-owner-link data-prefix="${root}p/" data-message="${ONLY}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="owner-link-hint owner-link-error"></label>
+<p class="small" id="owner-link-hint">找不到你簽署的那一張？即使帳號已經隱去，也可以貼上那張島民證明的網址。</p>
+<p class="small" id="owner-link-error" role="status" hidden>請輸入本網站的島民證明連結或島民編號。</p>
 </fieldset>
 </div>
 <div class="settings-result" data-owner-result>
+<p class="small">設定生效後，${publishedSettings}</p>
 <div data-owner-fallback>
-${candidates.map(({ message }) => html`<blockquote class="settings-message">${message}</blockquote>`)}
 <blockquote class="settings-message" data-owner-deny>${DENY}</blockquote>
+${candidates.map(({ message }) => html`<blockquote class="settings-message">${message}</blockquote>`)}
+<blockquote class="settings-message">${ONLY}</blockquote>
+${owner === undefined ? html`` : html`<blockquote class="settings-message" data-owner-clear>${RESTORE}</blockquote>`}
 </div>
 <div class="settings-copy">
 <blockquote class="settings-message" data-owner-message hidden></blockquote>
@@ -57,5 +63,5 @@ ${candidates.map(({ message }) => html`<blockquote class="settings-message">${me
 <p><a href="${threadsProfileUrl(OFFICIAL_THREADS_ACCOUNT)}" rel="noreferrer">到 Threads 私訊 @${OFFICIAL_THREADS_ACCOUNT}</a></p>
 </div>
 </div>`;
-  return { title: TITLE, kind: "account-owner-settings", noindex: true, script: true, content };
+  return { title: OWNER_SETTINGS_TITLE, kind: "account-owner-settings", noindex: true, script: true, content };
 }

@@ -273,9 +273,14 @@ const PREVIEW_CONTEXTS = [
   ["small", "選卡面的小卡"],
 ] as const;
 
+/** The mark belongs to the displayed crop, outside the picture, card and contrast frames. */
+export function markedPreview(content: Html, classes: string): Html {
+  return html`<div class="marked-preview ${classes}">${content}<span class="preview-band"><span class="preview-mark">預覽</span></span></div>`;
+}
+
 function smallCardPreview(work: Work, at: string): Html {
   const thumb = (path: string, name: string, current = false): Html =>
-    html`<img src="${path}" alt="${name}" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}" loading="lazy"${current ? html` class="current-face"` : ""}>`;
+    markedPreview(html`<img src="${path}" alt="${name}" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}" loading="lazy"${current ? html` class="current-face"` : ""}>`, "preview-thumbnail");
   return html`<div data-preview-part="small" hidden>
 <p class="note">選卡面的清單裡，你的卡面會和其他卡面並排，大約這麼大</p>
 <div class="preview-thumbnails">
@@ -283,33 +288,44 @@ ${PREVIEW_FACES.map(({ code, name }) => thumb(`/guidelines/lily.png?artwork=${co
 ${thumb(`${at}/thumbnail.png?picture=${work.pictureVersion}`, nameOf(work), true)}
 </div>
 <p class="note">網頁的留言旁會顯示這種裁切後的小卡。</p>
-<div class="preview-comment-face">
-<img src="${at}/copy.png?picture=${work.pictureVersion}" alt="${nameOf(work)}" loading="lazy">
-</div>
+${markedPreview(html`<img src="${at}/copy.png?picture=${work.pictureVersion}" alt="${nameOf(work)}" loading="lazy">`, "preview-comment-face")}
 </div>`;
 }
 
-/** The fixed preview cards, with browser-only contexts and account input for the editor. */
-export function previews(work: Work, at: string, switchable = false, live = false): Html {
+/** Keep the two measurement accounts even when previewing a different signature. */
+function previewAccounts(owner: string | null) {
   const [short, long] = CHECK_ACCOUNTS;
+  const choices = [
+    { which: "short", account: short, label: `短的帳號（@${short}）` },
+    { which: "long", account: long, label: `${long.length} 個字元的帳號（Threads 帳號的長度上限）` },
+  ] as const;
+  return owner && owner !== short && owner !== long
+    ? [{ which: "owner" as const, account: owner, label: `@${owner}` }, ...choices]
+    : choices;
+}
+
+/** Review shows the fixed PNGs together. Designers can also select their own signature without script. */
+export function previews(work: Work, at: string, { switchable = false, live = false, owner = null }: {
+  switchable?: boolean; live?: boolean; owner?: string | null;
+} = {}): Html {
+  const [short, long] = CHECK_ACCOUNTS;
+  const accounts = previewAccounts(owner);
   // The address of a preview changes with the work, so that a browser never shows the one before.
-  const shortLabel = switchable ? `短的帳號（@${short}）` : "短的帳號";
-  const longLabel = `${long.length} 個字元的帳號（Threads 帳號的長度上限）`;
-  const preview = (which: "short" | "long", account: string, label: string): Html => {
-    const png = html`<img src="${at}/${which}.png?v=${work.revision}" alt="用這張圖當卡面、帳號是 @${account} 的島民證明卡" width="${IMAGE_WIDTH}" height="${IMAGE_HEIGHT}"${new Html(switchable ? ' loading="lazy"' : "")}>`;
+  const preview = ({ which, account, label }: typeof accounts[number]): Html => {
+    const interactive = live || which === "owner";
+    const card = interactive
+      ? html`${proofCard(checkWords(account), { face: faceOf(work), picturePath: `${at}/copy.png?picture=${work.pictureVersion}`, heading: "h2", lazy: true })}
+${which === "owner" ? "" : html`<svg class="contrast-frames" viewBox="0 0 ${CARD_VIEW.width} ${CARD_VIEW.height}" aria-hidden="true">${previewFrames(work.contrasts, account)}</svg>`}`
+      : html`<img src="${at}/${which}.png?v=${work.revision}" alt="用這張圖當卡面、帳號是 @${account} 的島民證明卡" width="${IMAGE_WIDTH}" height="${IMAGE_HEIGHT}"${switchable ? html` loading="lazy"` : ""}>`;
     return html`<figure class="preview-${which}">
-${live ? html`<div class="live-card">
-${proofCard(checkWords(account), { face: faceOf(work), picturePath: `${at}/copy.png?picture=${work.pictureVersion}`, heading: "h2", lazy: true })}
-<svg class="contrast-frames" viewBox="0 0 ${CARD_VIEW.width} ${CARD_VIEW.height}" aria-hidden="true">${previewFrames(work.contrasts, account)}</svg>
-</div>` : png}
-${switchable ? new Html("") : html`<figcaption class="note">${label}</figcaption>`}
+${markedPreview(card, interactive ? "live-card" : "preview-png")}
+${switchable ? "" : html`<figcaption class="note">${which === "short" ? "短的帳號" : label}</figcaption>`}
 </figure>`;
   };
   return html`<div class="previews${switchable ? " preview-switch" : ""}">
 ${switchable ? html`<fieldset id="preview-account-choice">
 <legend>預覽用的帳號</legend>
-<label class="check"><input name="preview" type="radio" value="short" autocomplete="off" checked> ${shortLabel}</label>
-<label class="check"><input name="preview" type="radio" value="long" autocomplete="off"> ${longLabel}</label>
+${accounts.map(({ which, account, label }) => html`<label class="check"><input name="preview" type="radio" value="${which}" data-account="${account}" autocomplete="off"${account === (owner ?? short) ? html` checked` : ""}> ${label}</label>`)}
 ${live ? html`<label class="check" id="preview-custom-choice" hidden><input name="preview" type="radio" value="custom" autocomplete="off"> 自己輸入</label>
 <div id="preview-custom-field" hidden>
 <label for="preview-account">Threads 帳號</label>
@@ -326,8 +342,8 @@ ${live ? html`<div id="picture-history" hidden>
 <button type="button" id="picture-restore" class="quiet">還原成換圖前</button>
 </div>
 <div id="picture-comparison" hidden>
-<figure><figcaption>換圖前</figcaption><div class="live-card" id="picture-before"></div></figure>
-<figure><figcaption>換圖後</figcaption><div class="live-card" id="picture-after"></div></figure>
+<figure><figcaption>換圖前</figcaption>${markedPreview(html`<div id="picture-before"></div>`, "live-card")}</figure>
+<figure><figcaption>換圖後</figcaption>${markedPreview(html`<div id="picture-after"></div>`, "live-card")}</figure>
 </div>
 <fieldset id="preview-contexts" hidden>
 <legend class="sr">預覽情境</legend>
@@ -339,9 +355,8 @@ ${PREVIEW_CONTEXTS.map(([context, title]) => html`<label><input name="preview-co
 <label id="preview-zoom-choice" class="check" hidden><input id="preview-zoom" type="checkbox" autocomplete="off"> 放大檢視</label>
 <div class="preview-card-window">
 <div class="preview-card-stage">
-${preview("short", short, shortLabel)}
-${preview("long", long, longLabel)}
-<p class="preview-face-credit">卡面：<span id="preview-face-name">${nameOf(work)}</span>　繪：@${short}</p>
+${accounts.map(preview)}
+<p class="preview-face-credit">卡面：<span id="preview-face-name">${nameOf(work)}</span>　繪：@${owner ?? short}</p>
 </div>
 </div>
 <div class="preview-link-caption">
@@ -349,7 +364,7 @@ ${preview("long", long, longLabel)}
 <p class="note">上次簽署距今未超過 90 天時，伺服器會依這個版面產生 ${IMAGE_WIDTH}×${IMAGE_HEIGHT} 像素的 PNG。</p>
 </div>
 </div>
-${smallCardPreview(work, at)}` : html`${preview("short", short, shortLabel)}${preview("long", long, longLabel)}`}
+${smallCardPreview(work, at)}` : accounts.map(preview)}
 </div>
 <p class="note">卡上的帳號、「第 N 張」和日期都是例子。</p>
 ${live ? html`<p class="note">你輸入的帳號只用於預覽。送審的對比檢查固定使用 @${short} 和 @${long}。</p>` : ""}`;
@@ -385,7 +400,7 @@ function appearanceResult(work: Work, appearance: typeof APPEARANCES[number]): s
   return minimum === undefined ? "尚無結果" : `最低對比 ${contrastShown(minimum)}:1 · ${minimum >= CONTRAST_LEAST ? "通過" : "未通過"}`;
 }
 
-function appearanceChoices(work: Work, typed: WorkFields): Html {
+function appearanceChoices(work: Work, typed: WorkFields, owner: string | null): Html {
   const picturePath = `/works/${work.id}/copy.png?picture=${work.pictureVersion}`;
   return html`<fieldset id="work-appearance">
 <legend>字色和漸層</legend>
@@ -395,7 +410,7 @@ ${APPEARANCES.map((appearance) => {
     const name = appearance === "ink" ? "墨色字" : `白字・${SHADE_LEVELS[appearance].label}`;
     return html`<div class="appearance-option">
 <div class="appearance-art" aria-hidden="true">
-${CHECK_ACCOUNTS.map((account, i) => html`<div class="live-card appearance-${i === 0 ? "short" : "long"}">${proofCard(checkWords(account), { face: faceOf(words), picturePath, lazy: true })}</div>`)}
+${previewAccounts(owner).map(({ which, account }) => markedPreview(proofCard(checkWords(account), { face: faceOf(words), picturePath, lazy: true }), `live-card appearance-${which}`))}
 </div>
 <label>
 <input type="radio" name="appearance" value="${appearance}" form="work-editor"${appearance === appearanceOf(typed) ? html` checked` : ""} required>
@@ -516,6 +531,7 @@ export function workPage(
   work: Work,
   problem: WorkProblem | null = null,
   {
+    previewAccount = null,
     works = [work],
     series = [],
     typed,
@@ -523,7 +539,7 @@ export function workPage(
     statuses,
     takedownSent = false,
     seriesTyped = { series: work.series?.id ?? "none", name: "" },
-  }: { works?: readonly Work[]; series?: readonly Series[]; typed?: WorkFields; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, boolean | null>; takedownSent?: boolean; seriesTyped?: SeriesTyped } = {},
+  }: { previewAccount?: string | null; works?: readonly Work[]; series?: readonly Series[]; typed?: WorkFields; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, boolean | null>; takedownSent?: boolean; seriesTyped?: SeriesTyped } = {},
 ): string {
   const editable = mayChange(work);
   const unsaved = typed !== undefined;
@@ -561,8 +577,8 @@ ${editable ? html`<div id="picture-feedback">
 </div>` : ""}
 ${editable ? convertedPicture("replacement-picture-preview", SOURCE_IMAGE_COPY.replace) : ""}
 ${statePart(setting, work, proofs, statuses?.get(work.id), takedownSent)}
-${previews(work, `/works/${work.id}`, true, editable)}
-${editable ? appearanceChoices(work, typed ?? work) : ""}
+${previews(work, `/works/${work.id}`, { switchable: true, live: editable, owner: previewAccount })}
+${editable ? appearanceChoices(work, typed ?? work, previewAccount) : ""}
 </div>
 <div class="work-settings${work.state === "returned" ? "" : " desktop-only"}">
 ${work.state === "returned" ? html`<section class="work-return">

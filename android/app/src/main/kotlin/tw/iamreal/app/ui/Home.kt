@@ -336,7 +336,7 @@ private fun Kept(m: Model, r: ReminderModel, outside: Outside, landing: Landing,
             m.pauseReason?.let { Problem(m.copy.pauseNotice(it), Modifier.padding(top = 6.dp)) }
             if (m.startTurnedAway) Problem(m.copy.say("before.busy"), Modifier.padding(top = 6.dp))
             view.finishedShare?.let { Body(it, rest.padding(top = 6.dp).testTag("home-finished-share")) }
-            if (view.main.action == HomeAction.SHARE) {
+            if (view.main?.action == HomeAction.SHARE) {
                 // Threads' composer, the text filled in; beside it the system's share sheet with the same text.
                 Row(rest.fillMaxWidth().padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Button(view.main.label, Modifier.weight(1f).testTag("home-main"), primary = true, enabled = !m.starting) { act(view.main.action) }
@@ -345,7 +345,7 @@ private fun Kept(m: Model, r: ReminderModel, outside: Outside, landing: Landing,
                         outside.share(view.shared)
                     }
                 }
-            } else {
+            } else if (view.main != null) {
                 Button(view.main.label, Modifier.fillMaxWidth().padding(top = 6.dp).testTag("home-main"), primary = true, enabled = !m.starting) { act(view.main.action) }
             }
             Column(rest.fillMaxWidth().padding(top = 6.dp)) {

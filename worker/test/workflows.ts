@@ -389,18 +389,10 @@ export const IOS_PATHS: readonly string[] = IOS_PUSH_PATHS.flatMap((path) => {
 });
 
 /**
- * The paths whose change runs the circuits' check (checks-circuits.yml),
- * exactly (#247): the circuits' source, scripts and tests (circuits/, its
- * package.json among them), the files the rebuild compares with
- * (web/circuits/, verifier/vk/), the vectors the tests read
- * (spec/vectors/), what is installed (the lockfile, the
- * workspace, and the package.json of the workspace's other packages, which
- * `pnpm install --frozen-lockfile` compares the lockfile with too), the
- * files at the root that change every check once added (ROOT_FILES_PATHS:
- * a .pnpmfile.cjs can change what bb.js, and with it bb, resolves to; a
- * .gitattributes the bytes of the files rebuild.sh compares) and the
- * workflow itself. test/workflows.test.ts checks that every file outside
- * circuits/ that the sources of circuits/ name is here.
+ * The pull request paths for checks-circuits.yml (#247). The check rebuilds
+ * the circom circuits and reads their standard answers. Keep the existing
+ * triggers for the archived materials and workspace files. The path test
+ * verifies referenced files and detects gaps in this list.
  */
 export const CIRCUITS_PATHS: readonly string[] = [
   "circuits/**",

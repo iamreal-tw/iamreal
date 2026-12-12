@@ -1,13 +1,13 @@
 # circuits/noir/：凍結的 Noir 過卡電路
 
-先前上線用的過卡電路，用 Noir 寫，用 Barretenberg 的 UltraHonk 算證明和驗證。每次過卡算一份證明（ADR-0013）；發證金鑰有 2048 和 4096 位元兩種，各編一份電路。現在它不再是產品的電路，只當 circom 過卡電路（[`../card-proof/`](../card-proof/)）的對照：同一批輸入餵給兩邊，接受或拒絕要相同（ADR-0012；比對在 [`../tests/equivalence.test.mjs`](../tests/equivalence.test.mjs) 和 [`../fuzz/`](../fuzz/README.md)）。
+先前上線用的過卡電路，用 Noir 寫，用 Barretenberg 的 UltraHonk 算證明和驗證。發證金鑰有 2048 和 4096 位元兩種，各編一份電路。切換到 circom 時的[逐案比對結果](../results/equivalence.md)與[標準答案轉換紀錄](../results/circom-regression-migration.md)保留供查閱。
 
 **凍結在提交 [`f0d17103bd06c56aa02406ec5eecf66c88a89531`](https://github.com/iamreal-tw/iamreal/tree/f0d17103bd06c56aa02406ec5eecf66c88a89531/circuits/noir)**：那個提交把電路原樣搬進這個目錄，連同釘住的 `nargo` 1.0.0、`bb` 6.0.0 和函式庫。之後電路的原始碼、`nargo` 和 `bb` 的版本、函式庫都不再改；改了，下面「重建並比對」的雜湊就對不上。之後只改了圍繞的腳本和說明（路徑、和凍結時的雜湊比對）。
 
 這個目錄讓人檢查兩件事：
 
 1. **對照的電路檢查了什麼**：讀 `lib/` 的原始碼，對照下面「電路檢查哪些事」。
-2. **對照的就是凍結時的那一份**：跑 `./rebuild.sh`，用凍結的 `nargo`、`bb` 重編出的電路檔和驗證金鑰，SHA-256 和 [`frozen.sha256`](frozen.sha256) 相同。
+2. **凍結的電路可以重建**：從下方的歷史提交執行 `./rebuild.sh`，核對電路檔和驗證金鑰的 SHA-256。
 
 **這份電路沒有經過人工稽核。** 做過的 AI 輔助檢查：查了什麼、找到什麼、改了哪些、哪些還沒有重新檢查，見 [`REVIEW.md`](REVIEW.md)。
 
@@ -60,8 +60,8 @@
 | | 版本 | 從哪裡來、怎麼核對 |
 |---|---|---|
 | `nargo` | 1.0.0（`noirc` 1.0.0+275d3ab1a5c916c6ea73e8d6b943f685f574500c） | Noir 在 GitHub 的 release；`nargo.sha256` 寫了下載檔的路徑和 SHA-256，`fetch-nargo.sh` 照它下載和核對。只有 Apple 晶片的 macOS 和 x86-64 的 Linux |
-| `bb` | 6.0.0 | `@aztec-foundation/bb.js` 6.0.0 附的原生執行檔，和 `web/` 用的同一個套件；`find-bb.sh` 照 `bb.sha256` 核對 |
-| `@noir-lang/noir_js` | 1.0.0 | 測試用，和 `web/` 釘同一個版本（`../package.json`、根目錄的 `pnpm-lock.yaml`） |
+| `bb` | 6.0.0 | `@aztec-foundation/bb.js` 6.0.0 附的原生執行檔；`find-bb.sh` 照 `bb.sha256` 核對 |
+| `@noir-lang/noir_js` | 1.0.0 | 歷史提交的 JavaScript 測試用 |
 | `@aztec-foundation/bb.js` | 6.0.0 | 測試用（電路外的 Poseidon2）；`bb` 也從它來 |
 
 電路引用的 Noir 函式庫（`lib/Nargo.toml` 用標籤寫，下表是標籤指到的提交）：
@@ -79,66 +79,11 @@
 
 ## 重建並比對
 
-在這個目錄：
-
-```
-pnpm install       # 在程式庫的根目錄跑也可以；bb 和測試用的套件
-./rebuild.sh
-```
-
-`rebuild.sh` 做的事：
-
-1. `fetch-nargo.sh` 下載 `nargo` 到 `.tools/`，SHA-256 和 `nargo.sha256` 不同就停下來；`find-bb.sh` 找到 `bb`，SHA-256 和 `bb.sha256` 不同就停下來
-2. 用 `nargo compile` 編 `card_proof_rs2048`、`card_proof_rs4096`
-3. 只留 `noir_version`、`abi`、`bytecode`（和 `web/circuits/` 的檔一樣，`web/circuits/README.md`），和 `web/circuits/` 的檔逐位元組比對
-4. 用 `bb write_vk -t noir-recursive` 從重編的電路寫出驗證金鑰，和 `verifier/vk/` 的檔逐位元組比對
-5. 重編的兩個電路檔和兩把驗證金鑰，SHA-256 和 `frozen.sha256` 比對
-
-第 3、4 步比的是產品現在還在發布的檔，產品不再發布之後印 `not published` 跳過；第 5 步比的是凍結時記下的雜湊，一直都比。對不上的，印出檔名、預期的和重編的 SHA-256，結束碼是 1。全部相同時印：
-
-```
-same: web/circuits/card_proof_rs2048.json (sha256 8bd668a500df0109111e91ecac6c14554d2d9875b13cf8b9edf7bc194bf73de5)
-frozen: card_proof_rs2048.json (sha256 8bd668a500df0109111e91ecac6c14554d2d9875b13cf8b9edf7bc194bf73de5)
-same: verifier/vk/card_proof_rs2048.vk (sha256 816406c75c5422cefab5acd70276f3dc8ce5d269736aefd9795e230569bd3ac8)
-frozen: card_proof_rs2048.vk (sha256 816406c75c5422cefab5acd70276f3dc8ce5d269736aefd9795e230569bd3ac8)
-same: web/circuits/card_proof_rs4096.json (sha256 9ee2aa5001acf3b7f78c09d8a7d1d68e13948073b7fcadea6fc6ab0596a6705a)
-frozen: card_proof_rs4096.json (sha256 9ee2aa5001acf3b7f78c09d8a7d1d68e13948073b7fcadea6fc6ab0596a6705a)
-same: verifier/vk/card_proof_rs4096.vk (sha256 bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2)
-frozen: card_proof_rs4096.vk (sha256 bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2)
-rebuild: the two circuits and the two verification keys are the committed and the frozen ones
-```
-
-`bb` 第一次執行時把通用參數下載到 `.crs/`。
-
-## 測試
-
-在這個目錄：
-
-```
-"$(./fetch-nargo.sh)" compile --workspace   # 全部電路（過卡的、comparison/ 的、測試用的），編到 target/
-"$(./fetch-nargo.sh)" test --workspace      # Noir 的單元測試（comparison/ 的公鑰承諾值）
-```
-
-上一層的 `pnpm test` 執行 `target/` 裡編好的電路。只測這份電路的：
-
-- `tests/card_proof.test.mjs`：兩個簽章是不是用憑證裡的公鑰驗的、兩段字能不能互換、換一個題目算出的宣告碼（卡片沒有重簽）會被拒絕（兩個宣告碼都是 `spec/vectors/declaration-code.json` 的標準答案，只差題目；這個目錄不算宣告碼）、種類的邊界字元、同一個簽章換一種分段、不到 2048 位元的卡片金鑰、有內容的廢止清冊、電路的輸出和電路外算的雜湊相同。
-- `tests/vectors.test.mjs`：讀 `spec/vectors/poseidon2.json`。其他測試的預期值都是執行時用 bb.js 算的，函式庫改了雜湊的包法時電路和 bb.js 可能一起變，那些測試看不出來；這裡的值寫死在檔案裡，電路和 bb.js 都要算出同一個值。`node tests/vectors/make-poseidon2.mjs` 用 bb.js 重新寫出這個檔。
-- `tests/library-guarantees.test.mjs`：**函式庫保證的測試**。電路有幾項保證靠函式庫裡的某一行成立（`REVIEW.md`「找到的問題」第 4 項），每一項一個「那一行不見就會失敗」的測試。檔案開頭列了每個測試對應哪一行。
-
-## 反事實測試
-
-不在 `pnpm test` 裡，CI 也不跑。對「函式庫保證的測試」的每一項，在電路的副本裡把那一行拿掉、重編，確認對應的測試失敗、不相干的測試照過，驗證金鑰也照預期變或不變：
-
-```
-"$(./fetch-nargo.sh)" compile --workspace    # 在這個目錄；先編過一次，nargo 才會把函式庫抓到 ~/nargo
-cd .. && node tests/counterfactual/run.mjs    # 全部；後面接名稱只跑那幾個
-```
-
-副本建在系統的暫存目錄，跑完刪掉（`KEEP=1` 留著）；結果寫到 `../out/counterfactual/result.md`，2026-11-16 那次的結果是 [`../results/counterfactual.md`](../results/counterfactual.md)。約 4 分鐘。
+要重建或重跑 Noir 測試，請從[轉換前的提交](https://github.com/iamreal-tw/iamreal/tree/a6fc7414d1e010fd2c87c3a92d66f1bfd441a42c/circuits/noir#重建並比對)另開工作樹，照該提交的指令和 lockfile 執行。凍結的雜湊在 [frozen.sha256](frozen.sha256)，反事實測試的執行結果在 [counterfactual.md](../results/counterfactual.md)。
 
 ## 和 PSE 的 circom 電路不同的地方
 
-凍結之前，這份電路的對照是 PSE zkID 的 circom 電路（[`iamreal-tw/zkID` `e95abdf`](https://github.com/iamreal-tw/zkID/tree/e95abdf5800529a2f33c0fad2a2ac3ffeb08cfda)）。下面是當時列的差異；現在的對照方向反過來，見 [`../README.md`](../README.md)。
+凍結之前，這份電路的對照是 PSE zkID 的 circom 電路（[`iamreal-tw/zkID` `e95abdf`](https://github.com/iamreal-tw/zkID/tree/e95abdf5800529a2f33c0fad2a2ac3ffeb08cfda)）。下面是當時列的差異；切換時與本專案 circom 過卡電路的比對結果見[逐案比對表](../results/equivalence.md)。
 
 
 - **一份證明，不是三份**（ADR-0013）。circom 拆成憑證一份、簽章兩份，用公鑰承諾值連起來；這裡卡片的公鑰在電路裡直接共用，沒有承諾值，也沒有 `pk_blind`。

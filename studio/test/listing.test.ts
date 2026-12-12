@@ -9,12 +9,13 @@ import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../w
 import { FACES_KEY, facePageCopyKey, facesOfLines } from "../../worker/src/face-list.ts";
 import type { StudioListing } from "../../worker/src/studio-listing.ts";
 import { darkPicture } from "../../worker/test/face-pictures.ts";
+import { block } from "../../worker/test/copy.ts";
 import type { TestWorker } from "../../worker/test/harness.ts";
 import { CARD_A, cardStarting } from "../../worker/test/pages.ts";
 import { START, TEST_SCOPE, day, mustSubmit, newCard, publishG3, sub } from "../../worker/test/records.ts";
 import { refusedSays } from "../src/review/work-pages.ts";
 import { SUBJECTS } from "../src/work.ts";
-import { ORIGIN, type TestStudio, startStudio, startWithBackEnd } from "./harness.ts";
+import { mailedCode, ORIGIN, type TestStudio, startStudio, startWithBackEnd } from "./harness.ts";
 import { confirmRegistration, registrationFields } from "./registration.ts";
 import { workInReview } from "./work-forms.ts";
 
@@ -23,6 +24,19 @@ const SAME = { "Sec-Fetch-Site": "same-origin", Origin: ORIGIN };
 const LIMITS = { rateLimits: { RATE_STUDIO: 100000, RATE_STUDIO_CODES: 100000 } };
 const key = await signingKey("test-key-1");
 const dark = await darkPicture();
+
+// The studio timed out. Deliver the captured request to the local ForStudio
+// entrypoint, without returning its answer to the studio. The stand-in keeps
+// the digest instead of the PNG, so check it before putting the bytes back.
+async function deliverAfterTimeout(studio: TestStudio, backEnd: TestWorker, id: string, picture: Uint8Array) {
+  const requests = await studio.askedOfBackEnd();
+  assert.equal(requests.length, 1);
+  const work = requests[0]!;
+  assert.equal(work.id, id);
+  assert.equal(work.picture, createHash("sha256").update(picture).digest("hex"));
+  const answer = await backEnd.faces.listForStudio({ ...work, picture });
+  assert.equal(answer.came, "listed");
+}
 
 /** What the tests do with one studio. */
 function pagesOf(studio: () => TestStudio) {
@@ -52,7 +66,7 @@ function pagesOf(studio: () => TestStudio) {
     async designer(email = "alice@example.com"): Promise<Record<string, string>> {
       const who = { email, threads: email.split("@")[0]! };
       assert.equal((await post("/signup", who, {})).status, 200);
-      const code = /驗證碼是 ([0-9]{6})，/.exec((await studio().mails())[0]!.text)![1]!;
+      const code = await mailedCode(studio(), email);
       const login = await post("/login/code", { ...who, code }, {});
       assert.equal(login.status, 303, await login.text());
       const Cookie = login.headers.get("Set-Cookie")!.split(";")[0]!;
@@ -94,7 +108,7 @@ function pagesOf(studio: () => TestStudio) {
 describe("with the back end", () => {
   let studio: TestStudio;
   let backEnd: TestWorker;
-  const { start, setStudioClock, designer, confirmRequest, changeThreads, changeRequest, decideChange, submit, page, approve, stored, requestTakedown, deleteAccount } = pagesOf(() => studio);
+  const { start, setStudioClock, designer, confirmRequest, changeThreads, changeRequest, decideChange, submit, page, approve, list, review, stored, requestTakedown, deleteAccount } = pagesOf(() => studio);
   before(async () => {
     ({ studio, backEnd } = await startWithBackEnd(LIMITS));
     await backEnd.setVerifier("stand-in");
@@ -207,6 +221,63 @@ describe("with the back end", () => {
     assert.equal((await studio.mails()).length, 1);
     assert.equal((await approve(id)).status, 404);
   });
+
+  for (const failure of ["lost reply", "not written"] as const) {
+    test(`first listing: ${failure}, retrying the same work publishes one face and sends one notice`, async () => {
+      const alice = await designer();
+      const id = await submit(alice);
+      const path = `/works/${id}`;
+      const before = await listFile();
+      if (failure === "lost reply") {
+        await studio.setBackEnd("throws");
+        try {
+          assert.equal((await approve(id)).status, 502);
+          await deliverAfterTimeout(studio, backEnd, id, dark);
+        } finally {
+          await studio.setBackEnd("real");
+        }
+      } else {
+        await backEnd.faces.failWrites("before");
+        try {
+          assert.equal((await approve(id)).status, 502);
+        } finally {
+          await backEnd.faces.failWrites(false);
+        }
+      }
+      const interrupted = await listFile();
+      if (failure === "lost reply") assert.equal(facesOfLines(interrupted).length, facesOfLines(before).length + 1);
+      else assert.equal(interrupted, before);
+      assert.ok((await review("/admin/works")).includes(`action="/admin${path}/list"`));
+      const waiting = await page(path, alice);
+      assert.ok(waiting.includes(block("studio.md", "一件作品", 5)[0]!));
+      assert.doesNotMatch(waiting, /class="links"|class="proof-uses"/);
+      assert.deepEqual(await studio.mails(), []);
+
+      const retry = await list(id);
+      assert.deepEqual([retry.status, retry.headers.get("Location")], [303, `/admin/works?listed=${id}`]);
+      assert.equal((await list(id)).status, 409);
+      const published = await listFile();
+      assert.ok(published.startsWith(before));
+      if (failure === "lost reply") assert.equal(published, interrupted);
+      const added = published.slice(before.length);
+      assert.equal(added.match(/"action":"list"/g)?.length, 1);
+      assert.ok(!added.includes(id) && !added.includes("alice@example.com"));
+      const faces = facesOfLines(added);
+      assert.equal(faces.length, 1);
+      const face = faces[0]!;
+      assert.equal(face.credit, "@alice");
+      const picture = `faces/${face.sha256}.png`;
+      const [file] = await backEnd.files(picture);
+      assert.equal(createHash("sha256").update(file!.bytes).digest("hex"), face.sha256);
+      const link = `https://test.iamreal.tw/faces/${face.code}`;
+      const work = await page(path, alice);
+      assert.ok(work.includes(link) && work.includes(picture));
+      assert.ok((await (await backEnd.fetch(`/faces/${face.code}`)).text()).includes("@alice"));
+      const notices = await studio.mails();
+      assert.deepEqual(notices.map(({ to, subject }) => [to, subject]), [["alice@example.com", block("studio.md", "信", 10)[0]]]);
+      assert.ok(notices[0]!.text.includes(link));
+    });
+  }
 
   test("a designer can replace their Threads account without relisting work", async () => {
     const alice = await designer();
@@ -614,6 +685,28 @@ describe("with a stand-in for the back end", () => {
     assert.equal((await list(id)).status, 409, "listed already");
     assert.equal((await remove(id, alice)).status, 409);
     assert.equal((await studio.askedOfBackEnd()).length, 0);
+  });
+
+  test("an unavailable usage list is not zero, and recovery restores the public status", async () => {
+    const alice = await designer();
+    const id = await submit(alice);
+    assert.equal((await approve(id, { code: "alice-empty" })).status, 303);
+    const path = `/works/${id}`;
+    const zero = block("studio.md", "誰選用了這張卡面")[1]!.replace("1", "0");
+    const missing = block("studio.md", "誰選用了這張卡面", 1)[0]!;
+    assert.ok((await page(path, alice)).includes(zero));
+    await studio.setBackEnd("throws");
+    try {
+      const unavailable = await page(path, alice);
+      assert.ok(unavailable.includes(missing) && !unavailable.includes(zero));
+      assert.ok(unavailable.includes(block("studio.md", "作品的公開狀態")[2]!));
+      assert.ok(!unavailable.includes(`action="${path}/takedown"`));
+    } finally {
+      await studio.setBackEnd(null);
+    }
+    const recovered = await page(path, alice);
+    assert.ok(recovered.includes(zero) && !recovered.includes(missing));
+    assert.ok(recovered.includes(`action="${path}/takedown"`));
   });
 
   test("the button that asks again pressed twice at once: one mail", async () => {

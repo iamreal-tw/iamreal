@@ -34,6 +34,7 @@ import { type Came, listWork } from "../listing.ts";
 import { sendMail } from "../mail.ts";
 import { previewOf } from "../picture.ts";
 import { reportReviewCounts } from "../review-counts.ts";
+import { PREVIEW_CSS } from "../style.ts";
 import { threadsOf } from "../threads.ts";
 import { workOf } from "../routes.ts";
 import { type StudioSetting, isReviewSetting } from "../setting.ts";
@@ -155,7 +156,7 @@ const decideThreadsConfirmation = (confirmed: boolean) => async ({ request, env,
 /** What each route of REVIEW_ROUTES (routes.ts) answers: one for each, and no other. */
 const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Response> } = {
   "GET /admin/": async () => seeOther(WORKS),
-  "GET /admin/admin.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, ADMIN_CSS),
+  "GET /admin/admin.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, ADMIN_CSS + PREVIEW_CSS),
   "GET /admin/designers": async ({ env, setting }) => page(200, designersPage(setting, await accountsOf(env).listed())),
   "POST /admin/designers/disable": async ({ request, env, setting, ctx }) => {
     const sent = await emailSent(request);

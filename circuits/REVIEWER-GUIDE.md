@@ -9,9 +9,8 @@ There are two circuits here. **The card proof circuit** is written in circom
 and proved with Spartan2 (Hyrax, over Tom-256): [`card-proof/`](card-proof/).
 **The reference** is the earlier card proof circuit, written in Noir and
 proved with Barretenberg's UltraHonk, frozen together with its `nargo` and
-`bb` ([`noir/`](noir/)). It is no longer in the product; it is the second,
-independently written statement of the same checks that the circom circuit is
-compared against, case by case and on random inputs (ADR-0012).
+`bb` ([`noir/`](noir/)). The switch to circom used the independently
+written Noir circuit for a comparison on fixed and random inputs (ADR-0012).
 
 **The circuits have not been audited by a person, and will not be before
 launch** (ADR-0012). The Noir reference had two rounds of AI-assisted review
@@ -81,35 +80,13 @@ zkID and what was added here. The frozen Noir reference starts at
 
 ## How the circom circuit relates to the Noir reference
 
-The same inputs are given to both card proofs, and they must accept and reject
-the same cards (ADR-0012). PSE zkID's circom circuits are where the
-components come from, not a reference: a circuit built from them would mostly
-agree with them, mistakes included. The Noir circuit was written separately.
-
-- **The intended differences** are three, each in ADR-0012: the scoped ID
-  (a SHA-256 of the card's signature in circom, Poseidon2 in Noir), the hash
-  of the revocation tree (Poseidon with x^7 in circom, Poseidon2 in Noir) and
-  the field (Tom-256's scalar field in circom, BN254's in Noir). They change
-  the values, not which cards are accepted: in the comparison each side is
-  given, and must output, the values its own specification computes. Since
-  circom takes the scoped ID as a public input, the comparison and the
-  random test also give it another value in the v2 range, which it must
-  reject.
-- **The case-by-case comparison**: [`results/equivalence.md`](results/equivalence.md)
-  (in English). Every test case of PSE's circom tests, rebuilt on throwaway
-  keys, plus the cases added here, made into a whole card proof. Its opening
-  paragraph gives the number of cases, of cases run on both sides and of
-  verdicts other than the expected one; its header explains how "same
-  behaviour" is judged. A verdict is an accept or a reject (a constraint
-  that fails, or an input the circuit cannot hold); an error of the executor
-  is neither, and fails the comparison.
-- **The random differential test** ([`fuzz/`](fuzz/README.md)): random
-  certificates and signatures, valid and broken, made into card proofs and
-  given to both circuits and to a reference judgment written from the ADRs.
-- **The Noir reference is frozen**: [`noir/rebuild.sh`](noir/rebuild.sh)
-  rebuilds it with the frozen `nargo` and `bb` and compares the circuit files
-  and verification keys with the SHA-256 recorded at the freeze
-  ([`noir/frozen.sha256`](noir/frozen.sha256)).
+At the switch, the two card proofs were compared on the same signed bytes.
+Each used its own scoped ID, revocation tree hash, and field (ADR-0012).
+The [case-by-case comparison](results/equivalence.md) records the verdicts
+from both circuits. The [migration record](results/circom-regression-migration.md)
+describes the conversion to circom's fixed standard answers, including the
+[randomly generated cases](fuzz/README.md). A case that feeds a different
+scoped ID checks that the circuit rejects an otherwise valid witness.
 
 ## Known, and left as is
 
@@ -134,15 +111,11 @@ the verifier, the revocation-tree builder, the backend), not on the circuit.
 
 ## What we are least sure about
 
-- **The comparison's level.** Both circuits are run at their executor's level:
-  Noir's (ACVM, through `noir_js`) and circom's witness generator, which
-  checks every `===` as it goes. A rejection there means an honest prover
-  cannot make a witness, not that the constraint system has no solution; a
-  malicious prover who changes what circom computes with `<--`, or Noir's
-  unconstrained functions, is outside it. Noir's `issuer_redc` and
-  `card_redc` feed only such functions and have no circom counterpart: the
-  random test runs a changed one on Noir alone, and compares the two
-  circuits on the same inputs with the right one.
+- **Witness coverage.** The archived comparison ran the Noir ACVM and the
+  circom witness generator. The current replay runs the circom witness
+  generator, which checks every `===` as it goes. This tests rejection by
+  the witness generator. Showing the constraint system is unsatisfiable for
+  every possible witness requires a separate argument.
 
 For the Noir reference, what [`noir/REVIEW.md`](noir/REVIEW.md) lists under
 "修正之後還沒重新檢查的部分" and "沒有檢查的範圍", plus one item from
@@ -159,7 +132,7 @@ For the Noir reference, what [`noir/REVIEW.md`](noir/REVIEW.md) lists under
 - **Library lines.** Several guarantees rest on particular lines in the Noir
   libraries (`REVIEW.md` item 4). Each but one has a test that fails if the
   line disappears
-  ([`tests/library-guarantees.test.mjs`](tests/library-guarantees.test.mjs));
+  ([`tests/library-guarantees.test.mjs`](https://github.com/iamreal-tw/iamreal/blob/a6fc7414d1e010fd2c87c3a92d66f1bfd441a42c/circuits/tests/library-guarantees.test.mjs));
   the exception is `noir_rsa`'s check that `sig^e` is canonical, for which no
   input exists that only that line rejects.
 - **The fixes** after the two rounds were checked by one AI session of the
@@ -190,18 +163,15 @@ For the Noir reference, what [`noir/REVIEW.md`](noir/REVIEW.md) lists under
 
 ## Running it
 
-[`README.md`](README.md), "測試", and [`noir/README.md`](noir/README.md) have
-the commands, what each test covers, and the pinned tool and library
-versions. In short, from the repository's root, on macOS on Apple silicon or Linux on
-x86-64:
+From the repository root, on macOS on Apple silicon or Linux on x86-64:
 
+```sh
+circuits/card-proof/rebuild.sh "$HOME/card-proof-build"
+(cd circuits && CARD_PROOF_BUILD="$HOME/card-proof-build" pnpm test)
+CARD_PROOF_BUILD="$HOME/card-proof-build" node circuits/fuzz/replay.mjs
 ```
-pnpm install
-circuits/card-proof/rebuild.sh "$HOME/card-proof-build"   # circom, Spartan2, the keys and the witness generators
-(cd circuits/noir && ./rebuild.sh)                        # the frozen Noir reference, against frozen.sha256
-(cd circuits/noir && "$(./fetch-nargo.sh)" compile --workspace && "$(./fetch-nargo.sh)" test --workspace)
-(cd circuits && CARD_PROOF_BUILD="$HOME/card-proof-build" pnpm test)   # every JavaScript test, the comparison among them
-```
+
+See [the circuit README](README.md#測試) for the standard answer format.
 
 The tests use self-made keys and certificates only; no card or card reader is
 needed.

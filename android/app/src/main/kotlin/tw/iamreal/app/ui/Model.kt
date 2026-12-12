@@ -68,6 +68,15 @@ internal class SubmissionAnnouncement {
     fun take(): Boolean = pending.also { pending = false }
 }
 
+/** Counts time spent proving and submitting, including retries. */
+internal data class ProofProgressTime(val startedAt: Long? = null, private val accumulated: Long = 0) {
+    fun elapsedAt(now: Long): Long = accumulated + (startedAt?.let { (now - it).coerceAtLeast(0) } ?: 0)
+
+    fun resume(now: Long): ProofProgressTime = copy(startedAt = now)
+
+    fun pause(now: Long): ProofProgressTime = ProofProgressTime(accumulated = elapsedAt(now))
+}
+
 /** The button of a tap that stopped. TAP: the tap was not asked for yet; RETRY: the server turned the card's state away as too many; PIN_AGAIN, HOME: the card proof is over. */
 internal enum class ReadButton { TAP, TAP_AGAIN, NFC, RETRY, PIN_AGAIN, HOME }
 
@@ -80,7 +89,7 @@ internal fun signsOf(purpose: Purpose, kept: KeptProof?, typed: String, again: B
     return when {
         again -> Signs.Chosen
         fillsFirst(purpose) -> Signs.Declares(Platforms.handle(threads, typed))
-        kept == null || kept.redacted -> Signs.Chosen
+        kept == null || kept.hiddenBy != null -> Signs.Chosen
         purpose == Purpose.Withdraw -> Signs.Withdraws(Platforms.handle(threads, kept.account))
         Platforms.known.size != 1 -> Signs.Declares(Platforms.handle(threads, kept.account))
         else -> Signs.Publishes(Platforms.handle(threads, kept.account), Published(kept.account, today, kept.shortId))
@@ -456,7 +465,7 @@ internal class Model(
 
     val beforeAccounts: Messages.BeforeView
         get() {
-            val current = kept?.takeUnless { it.redacted || retryingRedactedAccount }
+            val current = kept?.takeUnless { it.hiddenBy != null || retryingRedactedAccount }
             return messages.beforeView(purpose == Purpose.Switch, current?.let { Platforms.handle(Platforms.THREADS.platform, it.account) })
         }
 
@@ -662,6 +671,8 @@ internal class Model(
     var consequence by mutableStateOf<CardProof.Consequence?>(null)
         private set
     var progressItems by mutableStateOf(List(2) { ItemState.NONE })
+        private set
+    var proofTime by mutableStateOf<ProofProgressTime?>(null)
         private set
     var submissionAnnouncement by mutableStateOf(SubmissionAnnouncement())
         private set
@@ -1816,6 +1827,7 @@ internal class Model(
     /** The proof and the submission: [run] on the card proof, the first [from] items done already. Of an update ([direct]) they are the last ones of the tap's list. */
     private fun progress(f: CardProof, from: Int, run: (CardProof.Events) -> CardProof.Done) {
         var doneCount = from
+        proofTime = (proofTime ?: ProofProgressTime()).resume(SystemClock.elapsedRealtime())
         submissionAnnouncement = SubmissionAnnouncement()
         progressMessage = null
         progressStop = null
@@ -1835,6 +1847,7 @@ internal class Model(
             },
             { done ->
                 // The progress screen can stay up while the app loads the card face.
+                proofTime = proofTime?.pause(SystemClock.elapsedRealtime())
                 show(2, false)
                 this.done = done
                 dropAll(keepDone = true)
@@ -1850,6 +1863,7 @@ internal class Model(
                 }
             },
             { stop ->
+                proofTime = proofTime?.pause(SystemClock.elapsedRealtime())
                 if (stop.code == "idle") return@step stopped(stop)
                 if (replacesHome(stop)) return@step
                 // Why is said under the two items alone, as for any other card proof.
@@ -1874,6 +1888,9 @@ internal class Model(
         if (messages.recorded(d).isEmpty()) afterRecorded() else step = Step.RECORDED
     }
 
+    private fun hiddenAfterRecording(d: CardProof.Done) = keptDisplay?.hidesCard == true &&
+        kept?.shortId == d.shortId && kept?.ordinal == d.answer.ordinal
+
     /**
      * For a card that had no account before, 選一張卡面; for another account, 放到 Threads 個人檔案; the home screen for the same one,
      * once the card it puts down is here.
@@ -1881,6 +1898,7 @@ internal class Model(
     fun afterRecorded() {
         val d = done ?: return
         when {
+            hiddenAfterRecording(d) -> finish()
             !messages.hadAccount(d) -> step = Step.FACES
             messages.ending(d) == Ending.CHANGED -> step = Step.HANG
             finishing -> {}
@@ -1957,7 +1975,7 @@ internal class Model(
     private fun facePage(shortId: String, ordinal: Long?): ByteArray = try {
         keptProofs.facePage(shortId, ordinal)
     } finally {
-        if (keptProofs.kept?.redacted == true) keptChanged()
+        if (keptProofs.kept?.hiddenBy != null) keptChanged()
     }
 
     /** [run] for [c] on the faces' thread, then what it shows, if [c] is still the one on the screen. */
@@ -2094,6 +2112,7 @@ internal class Model(
 
     private fun openFacesFromHome(list: FaceList?) {
         val k = kept ?: return
+        if (k.hiddenBy != null) return
         val now = System.currentTimeMillis()
         // Sent alone: the phone keeps no scoped ID to name the card with.
         val permit = keptProofs.permit(now)?.let { Permit(it.text, null, it.expires * 1000, it) }
@@ -2265,10 +2284,15 @@ internal class Model(
         if (keptPicture != null) pictureWait.came()
         if (kept == null) onForgotten()
         // The server has no such card any more, told while its link was shown: the introduction, not a screen with nothing on it.
-        if (kept == null && hangFromHome) backFromHangFromHome()
+        if ((kept == null || kept?.hiddenBy != null) && hangFromHome) backFromHangFromHome()
+        if (kept?.hiddenBy != null && facesPage) {
+            facesPage = false
+            show(null)
+        }
+        if ((step == Step.FACES || step == Step.HANG) && done?.let(::hiddenAfterRecording) == true) finish()
     }
 
-    var keptDisplay by mutableStateOf<ProofDisplay?>(null)
+    var keptDisplay by mutableStateOf(keptProofs.display)
         private set
 
     /**
@@ -2533,6 +2557,7 @@ internal class Model(
         consequence = null
         signedList = null
         if (!keepDone) {
+            proofTime = null
             direct = false
             throughAccounts = false
             show(null)
