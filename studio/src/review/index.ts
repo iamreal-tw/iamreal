@@ -38,7 +38,7 @@ import { PREVIEW_CSS } from "../style.ts";
 import { threadsOf } from "../threads.ts";
 import { workOf } from "../routes.ts";
 import { type StudioSetting, isReviewSetting } from "../setting.ts";
-import { type InReview, type PictureKind, REASON_MOST, type Work, isSubject } from "../work.ts";
+import { type InReview, type PictureKind, REASON_MOST, type Work, allowedSubjects, readTopics } from "../work.ts";
 import { identityOf } from "./access.ts";
 import { type ReviewList, type ReviewProblem, designersPage, registrationsPage, reviewProblemPage } from "./pages.ts";
 import { REVIEW_ROUTES, type ReviewRoute, type ReviewRouteKey } from "./routes.ts";
@@ -126,7 +126,7 @@ async function listed({ env, setting, work }: Pick<Asked, "env" | "setting" | "w
       return problem(setting, 409, "not_kept", WORKS);
     case "refused": {
       const [found] = await accountsOf(env).inReview(work);
-      return found === undefined ? problem(setting, 409, "changed", WORKS) : page(409, reviewWorkPage(setting, found, { refused: came.why }, typed));
+      return found === undefined ? problem(setting, 409, "changed", WORKS) : page(409, reviewWorkPage(setting, found, { refused: came.why }, typed, await readTopics(env.BACK_END)));
     }
   }
 }
@@ -183,7 +183,7 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
     const result = selected ? { id: selected, status: await listingStatus(env, selected, "review") } : undefined;
     return page(200, reviewWorksPage(setting, works, approved, outcome === null ? null : { ...outcome, state }, result));
   },
-  "GET /admin/works/:work": ofWork(async ({ setting }, found) => page(200, reviewWorkPage(setting, found))),
+  "GET /admin/works/:work": ofWork(async ({ setting, env }, found) => page(200, reviewWorkPage(setting, found, null, undefined, await readTopics(env.BACK_END)))),
   "GET /admin/works/:work/picture.png": pictureOf("whole"),
   "GET /admin/works/:work/short.png": preview(CHECK_ACCOUNTS[0]),
   "GET /admin/works/:work/long.png": preview(CHECK_ACCOUNTS[1]),
@@ -194,9 +194,12 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
     if (form === null) return text(400, "bad request\n");
     if (!ofWhatIsThere(form, found)) return problem(setting, 409, "changed", WORKS);
     const code = (form.get("code") ?? "").trim();
-    const typed: ReviewTyped = { subjects: [...new Set(form.getAll("subject").filter(isSubject))], code, reason: "" };
-    const refused = (why: ReviewWorkProblem): Response => page(400, reviewWorkPage(setting, found, why, typed));
+    const topics = await readTopics(env.BACK_END);
+    const typed: ReviewTyped = { subjects: form.getAll("subject"), code, reason: "" };
+    const refused = (why: ReviewWorkProblem): Response => page(400, reviewWorkPage(setting, found, why, typed, topics));
+    if (!topics?.length) return page(409, reviewWorkPage(setting, found, null, typed, topics));
     if (typed.subjects.length === 0) return refused("subjects");
+    if (!allowedSubjects(typed.subjects, topics)) return page(409, reviewWorkPage(setting, found, { refused: "categories" }, typed, topics));
     if (code !== "" && !isFaceCode(code)) return refused("code");
     if (!(await accountsOf(env).approveWork(work, found.work.revision, { subjects: typed.subjects, code: code === "" ? null : code }))) return reviewConflict(asked);
     try {
@@ -228,7 +231,7 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
     const selected = new Set(form.getAll("rule"));
     const rules = RETURN_OPTIONS.filter(({ id }) => selected.has(id)).map(({ id }) => id);
     if (rules.length !== selected.size || (reason === null && (rules.length === 0 || typedReason.trim() !== ""))) {
-      return page(400, reviewWorkPage(setting, found, "reason", { subjects: found.work.subjects, code: "", reason: typedReason, rules }));
+      return page(400, reviewWorkPage(setting, found, "reason", { subjects: found.work.subjects, code: "", reason: typedReason, rules }, await readTopics(env.BACK_END)));
     }
     const email = await accountsOf(env).returnWork(work, found.work.revision, reason, rules);
     if (email === null) return reviewConflict(asked);

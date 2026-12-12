@@ -6,6 +6,8 @@ import { DEFAULT_SHADE, SHADE_ORDER } from "../../worker/src/face-shade.ts";
 import contract from "../../design/face-contract.json" with { type: "json" };
 import { type BlockContrast, tooFaint } from "../../worker/src/face-check.ts";
 import type { Shade } from "../../worker/src/face-shade.ts";
+import type { AskedByStudio, Topic } from "../../worker/src/studio-listing.ts";
+import { CATEGORY_NAME_MOST, isCode, isWords } from "../../worker/src/face-list.ts";
 import type { Ink } from "../../worker/src/face-list.ts";
 
 /** The most works that are not listed yet one account has at a time (#764, 定了的, 3). */
@@ -25,10 +27,22 @@ export const UPLOADS_PER_DAY = 30;
 /** A saved return reason independent of the guideline IDs. */
 export const CURATION_DIRECTION = "curation-direction";
 
-/** What a face shows (#764): the codes of the back end's categories (worker/README.md) and their names, but the one of the faces this project provides, which no designer's face is in. */
-export const SUBJECTS = { taiwan: "台灣", plants: "植物", animals: "動物", food: "食物", nature: "自然風景", culture: "人文", other: "其他" } as const;
-export type Subject = keyof typeof SUBJECTS;
-export const isSubject = (v: string): v is Subject => Object.hasOwn(SUBJECTS, v);
+/** Null means no reliable answer, including during a staggered rollout. */
+export type Topics = readonly Topic[] | null;
+
+export async function readTopics(binding: unknown): Promise<Topics> {
+  try {
+    const topics = await (binding as AskedByStudio).topics();
+    if (!Array.isArray(topics) || !topics.every(t => isCode(t.code) && isWords(t.name, CATEGORY_NAME_MOST) && Number.isSafeInteger(t.position))) return null;
+    return new Set(topics.map(t => t.code)).size === topics.length ? topics : null;
+  } catch {
+    return null;
+  }
+}
+
+export function allowedSubjects(subjects: readonly string[], topics: Topics): boolean {
+  return topics !== null && new Set(subjects).size === subjects.length && subjects.every(code => topics.some(t => t.code === code));
+}
 
 /** How the words are drawn on a work. */
 export interface WordsOn {
@@ -55,7 +69,7 @@ export const FIRST_WORDS: WordsOn = { ink: "light", shade: DEFAULT_SHADE };
 export interface WorkFields extends WordsOn {
   /** Its name, or "" while it has none. */
   readonly name: string;
-  readonly subjects: readonly Subject[];
+  readonly subjects: readonly string[];
 }
 
 /**
@@ -133,7 +147,7 @@ export interface InReview {
 
 /** What a maintainer says of a work that is approved. The back end is asked to list it with this, and with the same again if it did not answer. */
 export interface Approval {
-  readonly subjects: readonly Subject[];
+  readonly subjects: readonly string[];
   /** The face's code, if the maintainer gave one; null for one the back end makes when the face is listed (#786). */
   readonly code: string | null;
 }

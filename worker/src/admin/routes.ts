@@ -59,6 +59,7 @@ export const ADMIN_ROUTES = [
   { method: "GET", path: "/admin/face-settings", changes: false, who: ["maintainer"], what: "the settings beside the list: the categories and the row under 你的島民證明, each with its faces in order, the series and the default face" },
   { method: "POST", path: "/admin/face-settings/category/new", changes: true, who: ["maintainer"], what: "makes a category with no face, after the others: `code`, `name`; 303 to it" },
   { method: "POST", path: "/admin/face-settings/category/name", changes: true, who: ["maintainer"], what: "names a category again: `code`, `name`; 303 to it" },
+  { method: "POST", path: "/admin/face-settings/category/submissions", changes: true, who: ["maintainer"], what: "opens or closes a topic for submissions: `code`, `open` (yes or no); 303 to it" },
   { method: "POST", path: "/admin/face-settings/category/move", changes: true, who: ["maintainer"], what: "moves a category one step, past the one next to it: `code`, and `before` or `after` (that one's code); 303 to it" },
   { method: "POST", path: "/admin/face-settings/category/remove", changes: true, who: ["maintainer"], what: "takes a category away, if every listed face of it is in another: `code`; 303 to the settings" },
   { method: "POST", path: "/admin/face-settings/faces/add", changes: true, who: ["maintainer"], what: "puts faces at the end of a category, or of the row: `category` (a code, or empty for the row), `face` (one or more); 303 to it" },

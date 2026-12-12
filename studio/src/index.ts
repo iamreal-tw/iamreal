@@ -55,7 +55,7 @@ import { type CodeLimits, type StudioSetting, codeLimitsOf, isReviewSetting, isS
 import { STUDIO_CSS } from "./style.ts";
 import { Uploads } from "./uploads.ts";
 import { TERMS_SHA256 } from "./terms.ts";
-import { FIRST_WORDS, type PictureKind, type SeriesChoice, type Work, type WorkFields, isAppearance, isSubject, mayChange, missingOf } from "./work.ts";
+import { FIRST_WORDS, type PictureKind, type SeriesChoice, type Work, type WorkFields, type Topics, allowedSubjects, isAppearance, mayChange, missingOf, readTopics } from "./work.ts";
 import { WORK_PROBLEMS, type SeriesTyped, type WorkProblem, deskPage, hasNewPictureForm, savedPicture, savedSettings, submitPage, workPage } from "./work-pages.ts";
 
 export { Accounts } from "./accounts.ts";
@@ -179,7 +179,8 @@ async function showWork(
   asked: WorkRequest,
   token: string,
   work: Work,
-  { problem = null, status = problem === null ? 200 : statusOf(problem), typed, seriesTyped }: {
+  { problem = null, status = problem === null ? 200 : statusOf(problem), typed, seriesTyped, topics }: {
+    topics?: Topics;
     problem?: WorkProblem | null;
     status?: number;
     typed?: WorkFields;
@@ -188,10 +189,11 @@ async function showWork(
 ): Promise<Response> {
   const accounts = accountsOf(asked.env);
   const time = now().getTime();
-  const [works, series, listing] = await Promise.all([
+  const [works, series, listing, choices] = await Promise.all([
     accounts.works(token, time),
     mayChange(work) ? accounts.series(token, time) : [],
     work.state === "listed" || work.state === "approved" ? listingStatus(asked.env, work.id, { token, time }) : undefined,
+    topics === undefined ? readTopics(asked.env.BACK_END) : topics,
   ]);
   if (mayChange(work) && work.appearanceContrasts === undefined) {
     const picture = await accounts.picture(token, work.id, "whole", time);
@@ -207,7 +209,7 @@ async function showWork(
   const takedownSent = typeof listedAt === "string" && work.takedownFor === listedAt;
   const statuses = await listingStatuses(asked.env, works, { id: work.id, listedAt });
   if (work.state === "approved" && current) statuses.set(work.id, current.state === "listed");
-  const body = workPage(asked.setting, work, problem, { previewAccount: asked.previewAccount, works, series, typed, seriesTyped, listing, proofs: usage?.proofs, statuses, takedownSent });
+  const body = workPage(asked.setting, work, problem, { previewAccount: asked.previewAccount, topics: choices, works, series, typed, seriesTyped, listing, proofs: usage?.proofs, statuses, takedownSent });
   const headers = mayChange(work) ? EDITOR_HEADERS : hasNewPictureForm(works) ? PICTURE_FORM_HEADERS : STUDIO_HEADERS;
   return answer(status, { ...headers, "Content-Type": "text/html; charset=utf-8" }, body);
 }
@@ -479,12 +481,17 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     // Autosave sends the remembered level even if it was chosen just before
     // switching to dark ink. Older form posts omit or ignore it with dark ink.
     const selected = ink === "dark" && !autosave ? null : shade === "yes" ? readShade(true)! : shade;
-    const subjects = [...new Set(form.getAll("subject").filter(isSubject))];
+    const topics = await readTopics(env.BACK_END);
+    const subjects = form.getAll("subject");
+    // Each checkbox occurs once. A duplicate is a malformed form, not a retired topic.
+    if (new Set(subjects).size !== subjects.length) return text(400, "bad request\n");
+    const keepSubjects = !subjects.length && (form.has("keep-subjects") || !topics?.length);
     const chosen = form.get("series");
     const series = { series: chosen ?? work.series?.id ?? "none", name: (form.get("series_name") ?? "").trim() };
     const typed = { name, ink, shade: selected ?? work.shade, subjects } satisfies WorkFields;
     const refused = (problem: WorkProblem): Response | Promise<Response> =>
-      autosave ? saveProblem(problem) : showWork(asked, token, work, { problem, typed, seriesTyped: series });
+      autosave ? saveProblem(problem) : showWork(asked, token, work, { problem, typed, seriesTyped: series, topics });
+    if (!keepSubjects && !allowedSubjects(subjects, topics)) return refused(topics === null ? "unavailable" : topics.length ? "stale" : "empty");
     if (name !== "" && !isWords(name, WORK_NAME_MOST)) return refused("name");
     let choice: SeriesChoice | undefined;
     if (chosen === "new") {
@@ -497,7 +504,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     // Use measurements of the same picture as the revision being saved.
     let of: Work | null = work;
     for (; of !== null && mayChange(of); of = await accounts.work(token, work.id, now().getTime())) {
-      const fields: WorkFields = { name, ink, shade: selected ?? of.shade, subjects };
+      const fields: WorkFields = { name, ink, shade: selected ?? of.shade, subjects: keepSubjects ? of.subjects : subjects };
       let contrasts = of.appearanceContrasts;
       if (contrasts === undefined) {
         const whole = await accounts.picture(token, work.id, "whole", now().getTime());
@@ -509,7 +516,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       }
       const saved = await accounts.changeWork(token, of, fields, contrasts, null, now().getTime(), choice);
       if (typeof saved !== "string") {
-        return autosave ? json(200, savedSettings(saved, await accounts.series(token, now().getTime()))) : seeOther(workAddress(work.id));
+        return autosave ? json(200, savedSettings(saved, await accounts.series(token, now().getTime()), topics)) : seeOther(workAddress(work.id));
       }
       if (saved === "series") return refused("series");
       if (versioned) return saveChanged();
@@ -534,7 +541,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       for (; of !== null && mayChange(of); of = await accounts.work(designer.token, work.id, now().getTime())) {
         const saved = await accounts.changeWork(designer.token, of, of, taken.contrasts, taken.pictures, now().getTime());
         if (typeof saved !== "string") {
-          return interactive ? json(200, savedPicture(saved)) : seeOther(workAddress(work.id));
+          return interactive ? json(200, savedPicture(saved, await readTopics(env.BACK_END))) : seeOther(workAddress(work.id));
         }
         if (interactive) return refused("save_changed");
       }
@@ -555,6 +562,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const revision = new URL(asked.request.url).searchParams.get("revision");
     if (revision !== null && revision !== String(work.revision)) return showWork(asked, token, work, { problem: "changed" });
     if (!mayChange(work) || missingOf(work).length > 0) return seeOther(workAddress(work.id));
+    const topics = await readTopics(asked.env.BACK_END);
+    if (!allowedSubjects(work.subjects, topics)) return showWork(asked, token, work, { status: 409, topics });
     return page(200, submitPage(asked.setting, work));
   }),
   "POST /works/:work/submit": ofOpenWork(async (asked, { token }, work) => {
@@ -568,6 +577,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (form.get("terms") !== TERMS_SHA256) return page(400, submitPage(setting, work, "terms"));
     if (form.get("rights") !== "yes") return page(400, submitPage(setting, work, "rights"));
     if (form.get("agree") !== "yes") return page(400, submitPage(setting, work, "agree"));
+    const topics = await readTopics(env.BACK_END);
+    if (!allowedSubjects(work.subjects, topics)) return showWork(asked, token, work, { status: 409, topics });
     const came = await accounts.submitWork(token, work, TERMS_SHA256, now().getTime());
     if (came === "submitted") {
       reportReviewCounts(env, asked.ctx);

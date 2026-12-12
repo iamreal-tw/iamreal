@@ -145,6 +145,7 @@ describe("while a designer signs up, logs in and submits a work", () => {
     await day(backEnd, 1);
     await backEnd.proofLog.runAlarm();
     assert.equal((await checkProofLog(backEnd)).length, 1);
+    assert.equal(await backEnd.faces.setCategory("plants", "植物", 1, []), "done");
     const before = await kept();
     await studio.setClock(START);
     await studio.setAccessCerts(certsOf(key));

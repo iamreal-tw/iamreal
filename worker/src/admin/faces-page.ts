@@ -15,6 +15,7 @@
 import contract from "../../../design/face-contract.json" with { type: "json" };
 import { CONTRAST_LEAST, type BlockContrast, contrastShown, tooFaint } from "../face-check.ts";
 import { CREDIT_MOST, FACES_KEY, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FacesNow, type Licence, type ListRefusal, NAME_MOST, OFFICIAL_CATEGORY, UNLIST_REASONS, type UnlistReason, mayBeIn } from "../face-list.ts";
+import type { AdminFaces } from "../studio-topics.ts";
 import { OFFICIAL } from "../generated-id.ts";
 import { MAX_FACE_ID_LENGTH } from "iamreal-protocol/face-id.ts";
 import { type Html, html } from "../pages/html.ts";
@@ -89,6 +90,8 @@ const categoryBoxes = (now: FacesNow, designer: string | null, ticked: readonly 
   return html`<fieldset><legend>分類（至少一個）</legend>${may.length === 0 ? html`<p class="none">沒有分類可以放這張卡面，先到<a href="/admin/face-settings">分類和排列</a>加一個。</p>` : may.map((c) => html`<label class="check"><input type="checkbox" name="category" value="${c.code}"${ticked.includes(c.code) ? html` checked` : html``}> ${c.name}</label>`)}</fieldset>`;
 };
 
+export const RELIST_TOPIC = "這張卡面至少要屬於一個仍開放投稿的分類，才能重新上架。";
+
 /** Why a face was not listed again, as the page says it. */
 export const RELIST_PROBLEMS: Readonly<Record<"no_category" | "unknown_category" | "official_only", string>> = {
   no_category: "這張卡面不屬於任何分類，要先選至少一個才能重新上架。",
@@ -97,7 +100,7 @@ export const RELIST_PROBLEMS: Readonly<Record<"no_category" | "unknown_category"
 };
 
 /** One face of the list: its picture, what was said of it when it was listed, the categories it is in, and what unlists it (a page that asks first) or lists it again. */
-function faceItem(face: Face, now: FacesNow, reason?: UnlistReason): Html {
+function faceItem(face: Face, now: AdminFaces, reason?: UnlistReason): Html {
   const inSeries = now.series.find((s) => s.code === face.series);
   const designer = face.designer === null ? "設計師編號沒有記" : designerLabel(face.designer);
   const categories = now.categories.filter((c) => c.faces.includes(face.code)).map((c) => c.name);
@@ -112,13 +115,13 @@ function faceItem(face: Face, now: FacesNow, reason?: UnlistReason): Html {
 <p class="due">繪：${credit} · ${face.ink === "light" ? "白色的字" : "墨色的字"} · ${shadeUnderWords(face) !== "none" ? "加漸層" : "不加漸層"} · ${LICENCE_NAMES[face.licence]}</p>
 <p class="due">${taiwanTimeWithZone(face.listedAt)} 上架${face.unlistedAt === null ? html`` : html` · ${taiwanTimeWithZone(face.unlistedAt)} 下架`} · <code>faces/${face.sha256}.png</code></p>
 ${!listed && reason !== undefined ? html`<p>下架原因：${UNLIST_REASON_NAMES[reason]}</p>` : html``}
-${listed ? html`<p><a class="press" href="/admin/faces/${face.code}/unlist">下架</a></p>` : categories.length === 0 ? html`<p><a class="press" href="/admin/faces/${face.code}/relist">重新上架</a></p>` : html`<form class="delete" method="post" action="/admin/faces/${face.code}/relist"><p><button type="submit">重新上架</button></p></form>`}
+${listed ? html`<p><a class="press" href="/admin/faces/${face.code}/unlist">下架</a></p>` : categories.length === 0 || now.missingTopic.includes(face.code) ? html`<p><a class="press" href="/admin/faces/${face.code}/relist">重新上架</a></p>` : html`<form class="delete" method="post" action="/admin/faces/${face.code}/relist"><p><button type="submit">重新上架</button></p></form>`}
 </div>
 </li>`;
 }
 
 /** The page of faces (`GET /admin/faces`): the list. */
-export function facesPage(frame: Frame, now: FacesNow, reasons: Readonly<Record<string, UnlistReason>>): string {
+export function facesPage(frame: Frame, now: AdminFaces, reasons: Readonly<Record<string, UnlistReason>>): string {
   const listed = now.faces.filter((f) => f.unlistedAt === null);
   return layout(
     "卡面",
@@ -240,8 +243,10 @@ ${UNLIST_REASONS.map((reason) => html`<label class="check"><input type="radio" n
   );
 }
 
-/** The page that asks which categories a face that is in none is listed again into (`GET /admin/faces/{code}/relist`): every category it was in was taken away while it was unlisted. */
-export function relistPage(frame: Frame, now: FacesNow, face: Face): string {
+/** A submission may still have curated categories but lack an open topic. */
+export function relistPage(frame: Frame, now: AdminFaces, face: Face): string {
+  const needsTopic = now.missingTopic.includes(face.code);
+  const choices = needsTopic ? now.categories.filter(c => now.openTopics.includes(c.code)) : now.categories;
   return layout(
     `重新上架「${face.name}」`,
     frame,
@@ -251,13 +256,13 @@ export function relistPage(frame: Frame, now: FacesNow, face: Face): string {
 ${thumbnail(face)}
 <div>
 <p>代號 <code>${face.code}</code></p>
-<p>它原本的分類已經拿掉了。上架中的卡面至少要屬於一個分類，先選再上架。</p>
+<p>${needsTopic ? RELIST_TOPIC : "它原本的分類已經拿掉了。上架中的卡面至少要屬於一個分類，先選再上架。"}</p>
 </div>
 </div>
 <form class="sections" method="post" action="/admin/faces/${face.code}/relist">
 <section class="panel">
-${categoryBoxes(now, face.designer, [])}
-<p><button type="submit">重新上架</button></p>
+${needsTopic && !choices.length ? html`<p class="none"><a href="/admin/face-settings">分類和排列</a> · 目前沒有開放投稿的分類，請稍後再試。</p>` : categoryBoxes({ ...now, categories: choices }, face.designer, [])}
+<p><button type="submit"${needsTopic && !choices.length ? html` disabled` : ""}>重新上架</button></p>
 </section>
 </form>`,
   );

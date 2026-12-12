@@ -34,6 +34,7 @@
 //   object made before designer numbers (#919), then does what the object
 //   does to those when it starts; `POST /__test/before-submissions` the same
 //   of the works, before they were submitted (#770).
+import { originalTopics } from "./topics.ts";
 import worker from "../src/index.ts";
 import { Accounts as DeployedAccounts, SUBMISSION_COLUMNS, accountsOf } from "../src/accounts.ts";
 import type { AskedByStudio, ListingStatus, StudioListing } from "../../worker/src/studio-listing.ts";
@@ -60,6 +61,10 @@ const asked: unknown[] = [];
 const reviewCounts: unknown[] = [];
 const waiting = new Set<Promise<unknown>>();
 const backEnd: AskedByStudio = {
+  async topics() {
+    if (testSettings.TEST_TOPICS_UNAVAILABLE) throw new Error("no topics answer");
+    return testSettings.TEST_TOPICS === "empty" ? [] : originalTopics;
+  },
   async hasValidThreadsProof(username) {
     return username !== "no_proof";
   },

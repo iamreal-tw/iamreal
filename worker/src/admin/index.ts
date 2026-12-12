@@ -49,7 +49,7 @@ import { readPng } from "../png-read.ts";
 import { type Identity, identityOf } from "./access.ts";
 import { ISSUE, type Listed, MOST_ISSUES, type Marks, NAME, deleteFeedback, isState, glanceOf, listFeedback, markFeedback, readFeedbackOf, readScreenshot, receivedOf, relatedReports, reportedFaceCode, setState } from "./feedback-store.ts";
 import { SERIES_PROBLEMS, SETTING_PROBLEMS, arrangePage, faceIdIn, listId } from "./arrange-page.ts";
-import { type FaceForm, PICTURE_NOT_MOVED, RELIST_PROBLEMS, UNLIST_REASON_REQUIRED, facesPage, listFacePage, listProblem, relistPage, unlistPage } from "./faces-page.ts";
+import { type FaceForm, PICTURE_NOT_MOVED, RELIST_PROBLEMS, RELIST_TOPIC, UNLIST_REASON_REQUIRED, facesPage, listFacePage, listProblem, relistPage, unlistPage } from "./faces-page.ts";
 import { type Frame, sectionOf } from "./frame.ts";
 import { type ListItem, type Switches, cardProofsOf, cardProofsPage, deletion, feedbackPage, type Marked, listPage, noPage, overviewPage, problemPage } from "./pages.ts";
 import { readReviewCounts } from "./review-counts.ts";
@@ -359,7 +359,10 @@ async function unlistOrRelist(asked: Asked, action: "unlist" | "relist"): Promis
   if (done === "unknown") return notFound(asked);
   if (done === "bad_reason") return problem(asked, 400, UNLIST_REASON_REQUIRED, `${FACES}/${code}/unlist`);
   if (done === "picture_not_moved") return problem(asked, 503, PICTURE_NOT_MOVED, FACES);
-  if (done === "no_category" || done === "unknown_category" || done === "official_only") return problem(asked, 400, RELIST_PROBLEMS[done], `${FACES}/${code}/relist`);
+  if (done === "no_category" || done === "unknown_category" || done === "official_only") {
+    const missing = (await facesOf(env).forAdmin()).missingTopic.includes(code);
+    return problem(asked, 400, missing ? RELIST_TOPIC : RELIST_PROBLEMS[done], `${FACES}/${code}/relist`);
+  }
   if (done === "not_written") return problem(asked, 503, "公開的清單檔寫不進去，沒有改。請再試一次。", action === "unlist" ? `${FACES}/${code}/unlist` : FACES);
   if (done === "unchanged") return problem(asked, 409, action === "unlist" ? "這張卡面已經下架了。" : "這張卡面已經在架上。", FACES);
   return seeOther(FACES);
@@ -559,7 +562,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /admin/display-stops/reply": (asked) => turnDisplayStop(asked, "reply"),
   "GET /admin/faces": async (asked) => {
     const faces = facesOf(asked.env);
-    const [frame, now, reasons] = await Promise.all([frameOf(asked), faces.now(), faces.unlistReasons()]);
+    const [frame, now, reasons] = await Promise.all([frameOf(asked), faces.forAdmin(), faces.unlistReasons()]);
     return page(200, facesPage(frame, now, reasons));
   },
   "GET /admin/faces/{code}/picture": async (asked) => {
@@ -588,15 +591,14 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   },
   "POST /admin/faces/{code}/unlist": (asked) => unlistOrRelist(asked, "unlist"),
   "GET /admin/faces/{code}/relist": async (asked) => {
-    const now = await facesOf(asked.env).now();
+    const now = await facesOf(asked.env).forAdmin();
     const face = now.faces.find((f) => f.code === asked.code);
     if (face === undefined) return notFound(asked);
-    // Listed, or in a category still: the list has what there is to do.
-    if (face.unlistedAt === null || now.categories.some((c) => c.faces.includes(face.code))) return seeOther(FACES);
+    if (face.unlistedAt === null || (!now.missingTopic.includes(face.code) && now.categories.some((c) => c.faces.includes(face.code)))) return seeOther(FACES);
     return page(200, relistPage(await frameOf(asked), now, face));
   },
   "POST /admin/faces/{code}/relist": (asked) => unlistOrRelist(asked, "relist"),
-  "GET /admin/face-settings": async (asked) => page(200, arrangePage(await frameOf(asked), await facesOf(asked.env).now())),
+  "GET /admin/face-settings": async (asked) => page(200, arrangePage(await frameOf(asked), await facesOf(asked.env).forAdmin())),
   "POST /admin/face-settings/category/new": (asked) =>
     setFaces(
       asked,
@@ -607,6 +609,16 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     setFaces(
       asked,
       (form) => facesOf(asked.env).nameCategory(typed(form, "code"), typed(form, "name")),
+      atCategory,
+    ),
+  "POST /admin/face-settings/category/submissions": (asked) =>
+    setFaces(
+      asked,
+      (form) => {
+        const open = form.get("open");
+        if (form.getAll("code").length !== 1 || form.getAll("open").length !== 1 || (open !== "yes" && open !== "no")) return null;
+        return facesOf(asked.env).setSubmissions(typed(form, "code"), open === "yes");
+      },
       atCategory,
     ),
   "POST /admin/face-settings/category/move": (asked) =>
