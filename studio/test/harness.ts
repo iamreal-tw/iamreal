@@ -53,6 +53,7 @@ export interface Stored {
   readonly sends: Record<string, unknown>[];
   readonly disabled: Record<string, unknown>[];
   readonly kept: Record<string, unknown>[];
+  readonly publications: Record<string, unknown>[];
   readonly works: Record<string, unknown>[];
   readonly series: Record<string, unknown>[];
   /** Each part's `bytes` as base64. */
@@ -63,6 +64,7 @@ export interface Stored {
 export type RateBinding = "RATE_STUDIO" | "RATE_STUDIO_CODES";
 
 export interface StartOptions {
+  readonly publicationTerms?: string;
   /** Other limits than wrangler.jsonc has for the per-IP classes, by binding: the copy of the configuration this Worker runs from gets these numbers. The file in the repository is not changed. */
   readonly rateLimits?: Readonly<Partial<Record<RateBinding, number>>>;
 }
@@ -168,7 +170,7 @@ export async function startStudio(options: StartOptions = {}): Promise<TestStudi
 export async function startWithBackEnd(options: StartOptions = {}): Promise<{ readonly studio: TestStudio; readonly backEnd: TestWorker }> {
   const { worker, remove } = built(options, false);
   try {
-    const backEnd = await startWorker({ alongside: [worker] });
+    const backEnd = await startWorker({ alongside: [worker], publicationTerms: options.publicationTerms });
     const studio = toolOf(null, backEnd.alongside(STUDIO_WORKER), () => backEnd.logLines(), async () => {
       await backEnd.close();
       remove();

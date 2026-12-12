@@ -23,4 +23,20 @@ export const TERMS: readonly string[] = [
  * terms change it can still be told which ones a designer agreed to
  * (README.md, "送審"). test/copy.test.ts holds it to the text.
  */
-export const TERMS_SHA256 = "e72cc348bb61cdeafc88b415115905b37fd2cc8e5a552986abe88e00322082d8";
+const REVIEW_TERMS_SHA256 = "e72cc348bb61cdeafc88b415115905b37fd2cc8e5a552986abe88e00322082d8";
+
+export const TERMS_SHA256 = REVIEW_TERMS_SHA256;
+
+export type PublicationTerms = { readonly paragraphs: readonly string[]; readonly hash: string };
+
+/** Only the test build supplies the next edition until the coordinated cutover.
+ * Neither a request field nor the review edition can enable publication. */
+export async function publicationTerms(settings: object): Promise<PublicationTerms | null> {
+  const { SELF_PUBLISH_TERMS_SHA256: hash, publicationText: paragraphs = TERMS } = settings as {
+    SELF_PUBLISH_TERMS_SHA256?: string; publicationText?: readonly string[];
+  };
+  if (!hash || hash === REVIEW_TERMS_SHA256 || !paragraphs?.length) return null;
+  const bytes = new TextEncoder().encode(paragraphs.join(""));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return hash === Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("") ? { paragraphs, hash } : null;
+}

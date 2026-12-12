@@ -57,9 +57,9 @@ import { sendMail } from "./mail.ts";
 import { generatedDesigner } from "../../worker/src/generated-id.ts";
 import type { Account, Listed, Listing, NewOnes, Signup, ThreadsRegistration, ThreadsConfirmation } from "./account.ts";
 import type { CodeLimits, StudioSetting } from "./setting.ts";
-import { type AppearanceContrasts, type Approval, type InReview, type PictureKind, type Pictures, type Series, type SeriesChoice, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, WORKS_MOST_ALL, type Work, type WorkFields, type WorkState, appearanceOf, mayChange, missingOf } from "./work.ts";
+import { type AppearanceContrasts, type Approval, type InReview, type PictureKind, type Pictures, type Series, type SeriesChoice, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, WORKS_MOST_ALL, type Work, type WorkFields, type WorkState, appearanceOf, completeCheck, mayChange, missingOf } from "./work.ts";
 import { confirmThreads } from "./threads.ts";
-import type { AskedByStudio, DesignerThreadsChange, ListingQuery, ReviewCounts, StudioWork } from "../../worker/src/studio-listing.ts";
+import type { AskedByStudio, DesignerThreadsChange, ListingQuery, Publication, PublicationQuery, ReviewCounts, StudioWork } from "../../worker/src/studio-listing.ts";
 
 /** How long a code lasts: 10 minutes. */
 export const CODE_MS = 10 * 60 * 1000;
@@ -254,6 +254,10 @@ export class Accounts extends DurableObject<Env> {
     sql.exec("CREATE TABLE IF NOT EXISTS sends (day TEXT NOT NULL, key TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, key)) WITHOUT ROWID");
     sql.exec("CREATE TABLE IF NOT EXISTS disabled (hash TEXT PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID");
     sql.exec("CREATE TABLE IF NOT EXISTS kept (name TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID");
+    sql.exec(`CREATE TABLE IF NOT EXISTS publications (
+      operation TEXT PRIMARY KEY, work TEXT NOT NULL, revision INTEGER NOT NULL, confirmed INTEGER NOT NULL,
+      terms TEXT NOT NULL, snapshot TEXT NOT NULL, result TEXT NOT NULL, UNIQUE(work, revision)
+    ) WITHOUT ROWID`);
     sql.exec("CREATE TABLE IF NOT EXISTS works (id TEXT PRIMARY KEY, designer TEXT NOT NULL, made INTEGER NOT NULL, name TEXT NOT NULL, ink TEXT NOT NULL, shade INTEGER NOT NULL, subjects TEXT NOT NULL, contrasts TEXT NOT NULL, revision INTEGER NOT NULL) WITHOUT ROWID");
     sql.exec("CREATE INDEX IF NOT EXISTS works_designer ON works (designer)");
     sql.exec("CREATE TABLE IF NOT EXISTS series (id TEXT PRIMARY KEY, designer TEXT NOT NULL, name TEXT NOT NULL, UNIQUE (designer, name)) WITHOUT ROWID");
@@ -914,6 +918,7 @@ export class Accounts extends DurableObject<Env> {
         id, this.#confirmed(session, time), revision,
       );
       if (deleted.rowsWritten === 0) return false;
+      this.ctx.storage.sql.exec("DELETE FROM publications WHERE work = ?", id);
       this.ctx.storage.sql.exec("DELETE FROM pictures WHERE work = ?", id);
       this.#dropSeries();
       return true;
@@ -942,6 +947,50 @@ export class Accounts extends DurableObject<Env> {
     this.ctx.storage.sql.exec("DELETE FROM series WHERE id NOT IN (SELECT series FROM works WHERE series IS NOT NULL)");
   }
 
+  /** Freeze the signature and series as shown. The original stays in pictures
+   * under the edit/delete lock, even when a response never arrives. */
+  async beginPublication(token: string, id: string, revision: number, threads: string, terms: string, time: number): Promise<Publication | null> {
+    const session = await tokenHash(token);
+    return this.ctx.storage.transactionSync(() => {
+      const sql = this.ctx.storage.sql;
+      const designer = this.#confirmed(session, time);
+      if (!designer) return null;
+      const row = sql.exec<WorkRow & { series_code: string | null }>(
+        `SELECT ${WORK_COLUMNS}, s.code AS series_code FROM ${WORK_TABLES} JOIN accounts a ON a.designer = w.designer
+         WHERE w.id = ? AND w.designer = ? AND a.threads = ? AND w.revision = ?`, id, designer, threads, revision).toArray()[0];
+      if (!row) return null;
+      const work = workOfRow(row);
+      if (!mayChange(work) || missingOf(work).length || !completeCheck(work.contrasts)) return null;
+      const { name, ink, shade, subjects, series } = work;
+      const operation = hex(crypto.getRandomValues(new Uint8Array(16)).buffer);
+      const snapshot: Omit<Publication, "picture"> = {
+        id, designer, operation, revision, terms, rights: true, agree: true, threads, name, ink, shade: ink === "dark" ? "none" : shade, categories: subjects,
+        series: series === null ? null : row.series_code === null ? { name: series.name } : { code: row.series_code },
+      };
+      sql.exec("INSERT INTO publications VALUES (?, ?, ?, ?, ?, ?, 'pending')", operation, id, revision, time, terms, JSON.stringify(snapshot));
+      sql.exec("UPDATE works SET state = 'publishing' WHERE id = ?", id);
+      return { ...snapshot, picture: this.#picture(id, "whole") };
+    });
+  }
+
+  async pendingPublication(token: string, id: string, time: number): Promise<Publication | null> {
+    const designer = this.#confirmed(await tokenHash(token), time);
+    const row = this.ctx.storage.sql.exec<{ snapshot: string }>(
+      `SELECT p.snapshot FROM publications p JOIN works w ON w.id = p.work AND w.revision = p.revision
+       WHERE w.id = ? AND w.designer = ? AND w.state = 'publishing' AND p.result = 'pending'`, id, designer).toArray()[0];
+    return row ? { ...JSON.parse(row.snapshot), picture: this.#picture(id, "whole") } : null;
+  }
+
+  /** A definite refusal ends just this operation. A delayed reply cannot release another version. */
+  refusePublication({ id, operation, revision }: PublicationQuery): void {
+    this.ctx.storage.transactionSync(() => {
+      const sql = this.ctx.storage.sql;
+      if (sql.exec("UPDATE publications SET result = 'refused' WHERE operation = ? AND work = ? AND revision = ? AND result = 'pending'", operation, id, revision).rowsWritten) {
+        sql.exec("UPDATE works SET state = 'draft', revision = revision + 1 WHERE id = ? AND revision = ? AND state = 'publishing'", id, revision);
+      }
+    });
+  }
+
   /**
    * Submits the work as saved, if it is still at the revision the form showed
    * and has everything it needs. Records the terms the designer agreed to.
@@ -956,7 +1005,7 @@ export class Accounts extends DurableObject<Env> {
       const work = workOfRow(row);
       if (!mayChange(work)) return "locked";
       if (work.revision !== of.revision) return "changed";
-      if (missingOf(work).length > 0) return "missing";
+      if (!completeCheck(work.contrasts) || missingOf(work).length > 0) return "missing";
       sql.exec("UPDATE works SET state = 'in_review', submitted = ?, terms = ?, told = 0, reason = NULL, reason_rules = NULL, revision = revision + 1 WHERE id = ?", time, terms, of.id);
       return "submitted";
     });
@@ -1024,13 +1073,18 @@ export class Accounts extends DurableObject<Env> {
    * was refused may have come between, and what is listed is. Recovering
    * a lost receipt instead requires the exact approval that was checked.
    */
-  async wasListed(id: string, face: { readonly code: string; readonly series: string | null; readonly picture: string }, time: number, recoveryRevision?: number): Promise<{ readonly email: string } | "listed" | null> {
+  async wasListed(id: string, face: { readonly code: string; readonly series: string | null; readonly picture: string }, time: number, recovery?: number | { operation: string }): Promise<{ readonly email: string } | "listed" | null> {
     return this.ctx.storage.transactionSync(() => {
       const sql = this.ctx.storage.sql;
       const row = sql.exec<{ email: string; state: WorkState; revision: number }>("SELECT a.email AS email, w.state AS state, w.revision FROM works w JOIN accounts a ON a.designer = w.designer WHERE w.id = ?", id).toArray()[0];
       if (row === undefined) return null;
       if (row.state === "listed") return "listed";
-      if (recoveryRevision !== undefined && (row.state !== "approved" || row.revision !== recoveryRevision)) return null;
+      if (typeof recovery === "object" || row.state === "publishing") {
+        if (typeof recovery !== "object" || row.state !== "publishing" || !sql.exec(
+          "UPDATE publications SET result = 'listed' WHERE operation = ? AND work = ? AND revision = ? AND result = 'pending'",
+          recovery.operation, id, row.revision).rowsWritten) return null;
+      }
+      if (typeof recovery === "number" && (row.state !== "approved" || row.revision !== recovery)) return null;
       sql.exec("UPDATE works SET state = 'listed', code = ?, listed = ?, picture = ?, reason = NULL, reason_rules = NULL, revision = revision + 1 WHERE id = ?", face.code, time, face.picture, id);
       if (face.series !== null) sql.exec("UPDATE series SET code = ? WHERE id = (SELECT series FROM works WHERE id = ?)", face.series, id);
       sql.exec("DELETE FROM pictures WHERE work = ? AND kind = 'whole'", id);
@@ -1118,6 +1172,7 @@ export class Accounts extends DurableObject<Env> {
       const account = sql.exec<{ designer: string }>("SELECT designer FROM accounts WHERE email = ?", email).toArray()[0];
       if (account?.designer !== designer) return false;
       sql.exec("DELETE FROM pictures WHERE work IN (SELECT id FROM works WHERE designer = ?)", account.designer);
+      sql.exec("DELETE FROM publications WHERE work IN (SELECT id FROM works WHERE designer = ?)", account.designer);
       sql.exec("DELETE FROM works WHERE designer = ?", account.designer);
       sql.exec("DELETE FROM series WHERE designer = ?", account.designer);
       sql.exec("DELETE FROM sends WHERE key = ?", uploadsOf(account.designer));

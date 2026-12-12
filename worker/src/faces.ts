@@ -44,13 +44,13 @@ import { appendLine, inTime } from "./append-line.ts";
 import { type BlockContrast, faceContrast, tooFaint } from "./face-check.ts";
 import { pageCopyOf } from "./face-copies.ts";
 import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type DesignerWorks, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, designersOfLines, facesOfLines, generatedSeriesCode, isCode, isSeriesCode, isServerCategory, isThreadsUsername, isUnlistReason, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, threadsProfileUrl, unusedCode, withDesignerCredit, wrongField } from "./face-list.ts";
-import { type Shade, SHADE_LEVELS, readShade, storedShade } from "./face-shade.ts";
+import { type Shade, SHADE_LEVELS, isShade, readShade, storedShade } from "./face-shade.ts";
 import { OFFICIAL, isDesigner } from "./generated-id.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { type PictureFace, pictureFaceOf } from "./pages/proof-card.ts";
 import { PngRefused, readPng } from "./png-read.ts";
 import type { Pixels } from "./raster.ts";
-import type { CurrentListing, DesignerThreadsChange, ListingQuery, ListingStatus, StudioListing, StudioRefusal, StudioWork, Topic } from "./studio-listing.ts";
+import type { CurrentListing, DesignerThreadsChange, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, StudioListing, StudioRefusal, StudioWork, Topic } from "./studio-listing.ts";
 
 // A null setting belongs to a category from before #1497. Match by stable
 // code, even if renamed. New categories (including reused codes) start closed.
@@ -147,6 +147,11 @@ const TABLES = [
   `CREATE INDEX IF NOT EXISTS face_unlistings_by_code ON face_unlistings (code, id DESC)`,
   `CREATE TABLE IF NOT EXISTS pending_face_change (id INTEGER PRIMARY KEY CHECK (id = 1), change TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS face_picture_jobs (sha256 TEXT UNIQUE NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS face_publications (
+    work TEXT PRIMARY KEY, designer TEXT NOT NULL, operation TEXT NOT NULL UNIQUE, revision INTEGER NOT NULL,
+    fingerprint TEXT NOT NULL, code TEXT NOT NULL UNIQUE, sha256 TEXT NOT NULL, ink TEXT NOT NULL,
+    shade TEXT NOT NULL, licence TEXT NOT NULL
+  ) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS default_face (id INTEGER PRIMARY KEY CHECK (id = 1), face TEXT NOT NULL)`,
 ] as const;
 
@@ -513,6 +518,79 @@ export class Faces extends DurableObject<Env> {
     } finally {
       if (!wasListed && !this.hasListedPicture(sha256)) await this.#finishPictureJob(sha256);
     }
+  }
+
+  #publication(id: string): FirstPublication | undefined {
+    return this.#sql.exec<FirstPublication>("SELECT * FROM face_publications WHERE work = ?", id).toArray()[0];
+  }
+
+  #reserved(code: string): boolean {
+    return this.#sql.exec("SELECT 1 FROM face_publications WHERE code = ?", code).toArray().length > 0;
+  }
+
+  /** A query never enters the recovery queue. A reservation is private
+   * evidence of intent, not proof that the public append completed. */
+  async publicationStatus(query: PublicationQuery): Promise<PublicationStatus> {
+    const { id, designer, operation, revision } = query;
+    if (this.#listing.has(`${designer}/${id}`)) return { result: "processing" };
+    const saved = this.#publication(id);
+    const face = this.#ofWork(id);
+    if (!saved) return { result: face ? "unknown" : "not_written" };
+    if (saved.designer !== designer || saved.operation !== operation || saved.revision !== revision) return { result: "unknown" };
+    if (!face) return { result: "reserved" };
+    if (!matchesFirst(saved, face)) return { result: "partial" };
+    return this.listingStatus({ id, designer, sha256: saved.sha256, code: saved.code, at: null });
+  }
+
+  /** Reserve before the first public write. Only this operation may use
+   * its code, including across eviction or a lost bucket response. */
+  publish(work: WorkFields, picture: ListingPicture, categories: readonly string[], grant: PublicationGrant): Promise<Listing> {
+    return this.#one(async () => {
+      const { designer, id, ink, shade } = work;
+      const { operation, revision, fingerprint } = grant;
+      const saved = this.#publication(id);
+      const face = this.#ofWork(id);
+      const conflict = { listed: false, why: "code_taken" } as const;
+      const pending = { listed: false, why: "not_written" } as const;
+      if (saved) {
+        if (operation !== saved.operation || revision !== saved.revision || fingerprint !== saved.fingerprint ||
+            designer !== saved.designer || picture.sha256 !== saved.sha256 || ink !== saved.ink || shade !== saved.shade ||
+            saved.licence !== "face-terms") return conflict;
+      } else if (face || this.#sql.exec("SELECT 1 FROM face_publications WHERE operation = ?", operation).toArray().length) {
+        return conflict;
+      }
+      const file = await this.#inFile();
+      if (file === "not_read") return pending;
+      if (face && saved) {
+        const recorded = file.find(f => f.code === saved.code);
+        if (!matchesFirst(saved, face) || !recorded || !sameFace(face, recorded) ||
+            recorded.listedAt !== face.listedAt || recorded.unlistedAt !== face.unlistedAt) return pending;
+        return { listed: true, face };
+      }
+
+      const code = saved?.code ?? unusedCode(c => this.#reserved(c) || this.#face(c) !== null || file.some(f => f.code === c));
+      const existing = file.find(f => f.code === code);
+      if (existing && (!saved || !matchesFirst(saved, existing) || existing.unlistedAt !== null)) return conflict;
+      let series = work.series !== null && "code" in work.series ? work.series.code : null;
+      const open = this.#openTopics();
+      const why = this.mayAdd(code, designer, series, categories) ?? (categories.every(c => open.has(c)) ? null : "categories");
+      if (why) return saved ? pending : { listed: false, why };
+      const author = this.#sql.exec<{ threads: string }>("SELECT threads FROM designers WHERE designer = ?", designer).toArray()[0];
+      if (author && author.threads !== work.threads) return saved ? pending : { listed: false, why: "credit" };
+      if (!saved) {
+        this.#sql.exec(`INSERT INTO face_publications (work, designer, operation, revision, fingerprint, code, sha256, ink, shade, licence)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'face-terms')`, id, designer, operation, revision, fingerprint, code, picture.sha256, ink, shade);
+      }
+      return this.#withListingPicture(picture, async () => {
+        if (work.series !== null && "name" in work.series) {
+          const made = await this.#makeSeries(designer, work.series.name);
+          if (!made.made) return pending;
+          series = made.series.code;
+        }
+        if (!(await this.#ensureDesigner(designer, work.threads))) return pending;
+        return this.#add(fieldsOf(work, code, series), picture.sha256, categories, id);
+      });
+    });
   }
 
   /** Write the public attribution once. Recover the line if a previous attempt lost its reply. */
@@ -1021,4 +1099,42 @@ export async function listStudioWork(env: Env, asked: StudioWork): Promise<Studi
   if ("why" in seen) return not(seen.why, seen.contrasts);
   const listing = await faces.addWork(work, { sha256: seen.sha256, original: file, pageCopy: await pageCopyOf(seen.picture) }, categories);
   return listing.listed ? answer(listing.face) : not(listing.why, listing.contrasts);
+}
+
+/** The original grant binds all public fields, even those editable later. */
+type PublicationGrant = Pick<Publication, "operation" | "revision"> & { fingerprint: string };
+type FirstPublication = PublicationGrant & {
+  code: string; designer: string; sha256: string; ink: Ink; shade: Shade; licence: Licence;
+};
+
+function matchesFirst(first: FirstPublication, face: Face): boolean {
+  return first.code === face.code && first.designer === face.designer && first.sha256 === face.sha256 &&
+    first.ink === face.ink && first.shade === face.shade && first.licence === face.licence;
+}
+
+/** Validate and measure the actual processed file before taking the write queue. */
+export async function publishStudioWork(env: Env, asked: Publication): Promise<StudioListing> {
+  const { id, designer, threads, name, ink, shade, series, categories, picture, operation, revision, terms } = asked;
+  const refused = (why: StudioRefusal): StudioListing => ({ came: "refused", why });
+  if (!isThreadsUsername(threads)) return refused("credit");
+  if (!isShade(shade) || (ink === "dark" && shade !== "none")) return refused("shade");
+  if (series !== null && (!series || typeof series !== "object" || Object.keys(series).length !== 1 ||
+      !("code" in series ? isSeriesCode(series.code) : isWords(series.name, SERIES_NAME_MOST)))) return refused("series");
+  if (!Array.isArray(categories) || !categories.every(isCode)) return refused("categories");
+  if (!(picture instanceof Uint8Array)) return refused("not_png");
+  const work: WorkFields = { id, designer, threads, code: null, name, ink, shade, series };
+  const faces = facesOf(env);
+  const fields = fieldsOf(work, await faces.freshCode(), series && "code" in series ? series.code : null);
+  const why = wrongField(fields);
+  if (why) return why === "not_written" ? { came: "not_written" } : refused(why);
+  const seen = await lookAt(fields, picture);
+  if ("why" in seen) return seen.why === "not_written" ? { came: "not_written" } : refused(seen.why);
+  const content = JSON.stringify([id, designer, threads, name, ink, shade, series, categories, seen.sha256, terms, fields.licence]);
+  const fingerprint = hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(content)));
+  const checked = { sha256: seen.sha256, original: picture, pageCopy: await pageCopyOf(seen.picture) };
+  const listing = await faces.publish(work, checked, categories, { operation, revision, fingerprint });
+  if (!listing.listed) return listing.why === "not_written" ? { came: "not_written" } : refused(listing.why);
+  const face = listing.face;
+  return face.unlistedAt !== null ? refused("unlisted") :
+    { came: "listed", code: face.code, series: face.series, picture: faceKey(face.sha256), at: face.listedAt };
 }

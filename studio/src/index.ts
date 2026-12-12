@@ -45,7 +45,7 @@ import { TRIAL_CSS } from "./trial-style.ts";
 import { TRIAL_SCRIPT } from "./trial-script.ts";
 import { EDITOR_SCRIPT } from "./editor-script.ts";
 import { RETRY_AFTER_SECONDS, networkOfRequest, withinLimit } from "./limits.ts";
-import { listingStatus } from "./listing.ts";
+import { type PublicationResult, listingStatus, publishWork } from "./listing.ts";
 import { sendMail } from "./mail.ts";
 import { changeThreadsPage, codePage, completeThreadsPage, contactNoticePage, loginPage, registrationPage, signupPage, threadsChangeMailProblemPage, tooManyRequestsPage } from "./pages.ts";
 import { confirmThreads, threadsOf } from "./threads.ts";
@@ -57,9 +57,9 @@ import { type RouteKey, routeOf } from "./routes.ts";
 import { type CodeLimits, type StudioSetting, codeLimitsOf, isReviewSetting, isStudioSetting } from "./setting.ts";
 import { STUDIO_CSS } from "./style.ts";
 import { Uploads } from "./uploads.ts";
-import { TERMS_SHA256 } from "./terms.ts";
+import { publicationTerms, TERMS_SHA256 } from "./terms.ts";
 import { type PictureKind, type SeriesChoice, type Topics, type Work, type WorkFields, allowedSubjects, firstAppearance, isAppearance, mayChange, readTopics, wordsForAppearance } from "./work.ts";
-import { WORK_PROBLEMS, type SeriesTyped, type WorkProblem, deskPage, hasNewPictureForm, savedPicture, savedSettings, submitPage, wallAddress, wallQuery, workPage } from "./work-pages.ts";
+import { WORK_PROBLEMS, type SeriesTyped, type WorkProblem, deskPage, hasNewPictureForm, savedPicture, savedSettings, publicationPage, submitPage, wallAddress, wallQuery, workPage } from "./work-pages.ts";
 
 export { Accounts } from "./accounts.ts";
 
@@ -177,10 +177,6 @@ async function showDesk({ env, setting, request }: Asked, { token, account }: De
     : page(status, body);
 }
 
-/** A route that changes a work or submits it: for one its designer may change. The page of any other says why not. */
-const ofOpenWork = (answers: (asked: WorkRequest, designer: Designer, work: Work) => Promise<Response>): ((asked: Asked) => Promise<Response>) =>
-  ofWork(async (asked, designer, work) => (mayChange(work) ? answers(asked, designer, work) : notChanged(asked, designer.token, work)));
-
 async function showDetails(
   asked: WorkRequest, token: string, work: Work, problem: WorkProblem | null = null,
   { topics, typed, seriesTyped, status = problem === null ? 200 : statusOf(problem) }: {
@@ -191,7 +187,7 @@ async function showDetails(
     accountsOf(asked.env).series(token, now().getTime()),
     topics === undefined ? readTopics(asked.env.BACK_END) : topics,
   ]);
-  const body = submitPage(asked.setting, work, problem, { owner: asked.previewAccount, topics: choices, series, typed, seriesTyped });
+  const body = submitPage(asked.setting, work, problem, { publication: await publicationTerms(asked.env), owner: asked.previewAccount, topics: choices, series, typed, seriesTyped });
   return answer(status, { ...EDITOR_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body);
 }
 
@@ -199,6 +195,7 @@ async function showWork(
   asked: WorkRequest, token: string, work: Work,
   { problem = null, status = problem === null ? 200 : statusOf(problem) }: { problem?: WorkProblem | null; status?: number } = {},
 ): Promise<Response> {
+  if (work.state === "publishing") return page(status, publicationPage(asked.setting, work, "pending"));
   const accounts = accountsOf(asked.env);
   const time = now().getTime();
   const [works, initial, choices] = await Promise.all([
@@ -551,7 +548,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       }
       const saved = await accounts.changeWork(token, of, fields, contrasts, null, now().getTime(), choice);
       if (typeof saved !== "string") {
-        return autosave ? json(200, savedSettings(saved, await accounts.series(token, now().getTime()), topics)) : seeOther(workAddress(work.id) + (step === "details" ? "/submit" : ""));
+        return autosave ? json(200, savedSettings(saved, await accounts.series(token, now().getTime()), topics, !!await publicationTerms(env))) : seeOther(workAddress(work.id) + (step === "details" ? "/submit" : ""));
       }
       if (saved === "series") return refused("series");
       if (versioned) return saveChanged();
@@ -602,18 +599,36 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (!mayChange(work)) return seeOther(workAddress(work.id));
     return showDetails(asked, token, work, revision !== null && revision !== String(work.revision) ? "changed" : null);
   }),
-  "POST /works/:work/submit": ofOpenWork(async (asked, { token }, work) => {
+  "POST /works/:work/submit": ofWork(async (asked, { token }, work) => {
     const { request, env } = asked;
     const accounts = accountsOf(env);
     const form = await formOf(request);
     if (form === null) return text(400, "bad request\n");
+    const result = (outcome: PublicationResult) => outcome === "listed" ? seeOther(workAddress(work.id))
+      : page(outcome === "refused" ? 409 : 200, publicationPage(asked.setting, work, outcome));
+    if (work.state === "publishing") {
+      const action = form.get("action");
+      if ((action !== "check" && action !== "retry") || form.get("revision") !== String(work.revision)) return seeOther(workAddress(work.id));
+      const pending = await accounts.pendingPublication(token, work.id, now().getTime());
+      if (!pending || pending.revision !== work.revision) return seeOther(workAddress(work.id));
+      return result(await publishWork(env, asked.setting, pending, action));
+    }
+    if (!mayChange(work)) return notChanged(asked, token, work);
     // Never apply consent to a different revision or accept a legacy series choice here.
     if (form.get("revision") !== String(work.revision) || form.has("series")) return showDetails(asked, token, work, "changed");
-    if (form.get("terms") !== TERMS_SHA256) return showDetails(asked, token, work, "terms");
+    const publication = await publicationTerms(env);
+    if (form.get("terms") !== (publication?.hash ?? TERMS_SHA256) || form.has("publish") !== !!publication) return showDetails(asked, token, work, "terms");
     if (form.get("rights") !== "yes") return showDetails(asked, token, work, "rights");
     if (form.get("agree") !== "yes") return showDetails(asked, token, work, "agree");
     const topics = await readTopics(env.BACK_END);
     if (!allowedSubjects(work.subjects, topics)) return showDetails(asked, token, work, null, { status: 409, topics });
+    if (publication) {
+      if (!asked.previewAccount || form.get("publish") !== asked.previewAccount || form.size !== 5) return showDetails(asked, token, work, "changed");
+      const confirmed = await accounts.beginPublication(token, work.id, work.revision, asked.previewAccount, publication.hash, now().getTime());
+      if (confirmed) return result(await publishWork(env, asked.setting, confirmed, "publish"));
+      const current = await accounts.work(token, work.id, now().getTime());
+      return current && mayChange(current) ? showDetails(asked, token, current, "changed") : seeOther(workAddress(work.id));
+    }
     const came = await accounts.submitWork(token, work, TERMS_SHA256, now().getTime());
     if (came === "submitted") {
       reportReviewCounts(env, asked.ctx);

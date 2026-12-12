@@ -37,11 +37,12 @@
 //   does to those when it starts; `POST /__test/before-submissions` the same
 //   of the works, before they were submitted (#770).
 import { originalTopics } from "./topics.ts";
+import { publicationText } from "./publication-text.ts";
 import worker from "../src/index.ts";
 import { LegacyInbox } from "../src/notice.ts";
 import { reconcileLegacy, type LegacyEvidence } from "../src/review/index.ts";
 import { Accounts as DeployedAccounts, SUBMISSION_COLUMNS, accountsOf, legacyInventory, returnLegacyDraft, type LegacyWork } from "../src/accounts.ts";
-import type { AskedByStudio, ListingStatus, StudioListing } from "../../worker/src/studio-listing.ts";
+import type { AskedByStudio, ListingStatus, Publication, StudioListing, StudioWork } from "../../worker/src/studio-listing.ts";
 import { now, setTestAccessCerts, setTestClock, takeAccessCertsAsked } from "./target.ts";
 
 let testSettings: Record<string, unknown> = {};
@@ -69,6 +70,25 @@ const listingTimes = new Map<string, string>();
 const asked: unknown[] = [];
 const reviewCounts: unknown[] = [];
 const waiting = new Set<Promise<unknown>>();
+async function fakeListing(work: StudioWork | Publication): Promise<StudioListing> {
+  const sha256 = await hexOf(work.picture);
+  asked.push({ ...work, picture: sha256 });
+  if (backEndDoes === "throws") throw new Error("the test makes the back end give no answer");
+  if (backEndDoes === "waits") {
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 10));
+      // The choice is another request's to make, which the type checker does not see.
+      const does = backEndDoes as BackEndDoes;
+      if (does !== null && typeof does === "object" && "release" in does) return does.release;
+    }
+  }
+  if (backEndDoes !== null && typeof backEndDoes === "object") return "release" in backEndDoes ? backEndDoes.release : backEndDoes;
+  const code = ("code" in work ? work.code : null) ?? "d-standin0";
+  const at = `${now().toISOString().slice(0, 19)}Z`;
+  listingTimes.set(code, at);
+  return { came: "listed", code, series: work.series === null ? null : "code" in work.series ? work.series.code : "s-standin0", picture: `faces/${sha256}.png`, at };
+}
+
 const backEnd: AskedByStudio = {
   async topics() {
     if (testSettings.TEST_TOPICS_UNAVAILABLE) throw new Error("no topics answer");
@@ -99,27 +119,15 @@ const backEnd: AskedByStudio = {
     const listedAt = typeof testSettings.TEST_USAGE_AT === "string" ? testSettings.TEST_USAGE_AT : listingTimes.get(code) ?? null;
     return withStatus ? { listedAt, proofs } : proofs;
   },
-  async list(work) {
-    const sha256 = await hexOf(work.picture);
-    asked.push({ ...work, picture: sha256 });
-    if (backEndDoes === "throws") throw new Error("the test makes the back end give no answer");
-    if (backEndDoes === "waits") {
-      for (;;) {
-        await new Promise((r) => setTimeout(r, 10));
-        // The choice is another request's to make, which the type checker does not see.
-        const does = backEndDoes as BackEndDoes;
-        if (does !== null && typeof does === "object" && "release" in does) return does.release;
-      }
-    }
-    if (backEndDoes !== null && typeof backEndDoes === "object") return "release" in backEndDoes ? backEndDoes.release : backEndDoes;
-    const code = work.code ?? "d-standin0";
-    const at = `${now().toISOString().slice(0, 19)}Z`;
-    listingTimes.set(code, at);
-    return { came: "listed", code, series: work.series === null ? null : "code" in work.series ? work.series.code : "s-standin0", picture: `faces/${sha256}.png`, at };
+  publish: fakeListing,
+  async publicationStatus() {
+    if (backEndDoes === "throws") throw new Error("no answer");
+    return (testSettings.TEST_STATUS as ListingStatus | undefined) ?? { result: "not_written" };
   },
+  list: fakeListing,
 };
 
-const TABLES = ["accounts", "codes", "email_changes", "sessions", "sends", "disabled", "kept", "works", "series", "pictures", "unresolved_threads", "threads_confirmations", "collaboration_consents"] as const;
+const TABLES = ["accounts", "codes", "email_changes", "sessions", "sends", "disabled", "kept", "works", "publications", "series", "pictures", "unresolved_threads", "threads_confirmations", "collaboration_consents"] as const;
 
 const base64 = (bytes: ArrayBuffer): string => {
   let text = "";
@@ -235,7 +243,7 @@ export default {
     const request = incoming.body === null ? incoming : new Request(incoming, { body: await incoming.arrayBuffer() });
     const url = new URL(request.url);
     const route = `${request.method} ${url.pathname}`;
-    const laid = Object.fromEntries(Object.entries({ ...env, ...testSettings, MAIL: mail, ...(backEndDoes !== "real" && { BACK_END: backEnd }) }).filter(([, value]) => value !== null)) as unknown as Env;
+    const laid = Object.fromEntries(Object.entries({ ...env, publicationText, ...testSettings, MAIL: mail, ...(backEndDoes !== "real" && { BACK_END: backEnd }) }).filter(([, value]) => value !== null)) as unknown as Env;
     if (url.pathname.startsWith("/__test/")) {
       const accounts = accountsOf(env) as unknown as DurableObjectStub<Accounts>;
       if (route === "POST /__test/legacy") {

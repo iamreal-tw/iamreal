@@ -20,9 +20,9 @@ import { faceOf, previewFrames } from "./picture.ts";
 import { SOURCE_IMAGE_COPY } from "./source-image-script.ts";
 import { type StudioSetting, facePageAddress } from "./setting.ts";
 import { listedWorkPage } from "./listed-work-page.ts";
-import { TERMS, TERMS_SHA256 } from "./terms.ts";
+import { type PublicationTerms, TERMS, TERMS_SHA256 } from "./terms.ts";
 import { subjectBoxes, TOPIC_MESSAGES } from "./subject-boxes.ts";
-import { APPEARANCES, CURATION_DIRECTION, appearanceOf, type Missing, allowedSubjects, type Series, type Topics, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf, wordsForAppearance } from "./work.ts";
+import { APPEARANCES, CURATION_DIRECTION, appearanceOf, type Missing, completeCheck, allowedSubjects, type Series, type Topics, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf, wordsForAppearance } from "./work.ts";
 
 const CONFIRM_RIGHTS = "我確認有權投稿和授權這件作品";
 const AGREE_TO_TERMS = "我已閱讀並同意卡面投稿及授權條款";
@@ -34,6 +34,14 @@ const RIGHTS_SUMMARY = [
   "販售卡面、製作實體收藏卡等條款排除的用途，須另行取得授權。",
   "卡面是否上架，由島民證明決定。",
   "你可以隨時要求下架。下架前已合法分享的內容通常不受影響。因侵權、個人資料相關問題或法律要求而下架時，我們會依實際情況處理。",
+];
+
+const PUBLICATION_SUMMARY = [
+  ...RIGHTS_SUMMARY.slice(0, 2),
+  "作品名稱、系列、分類、設計師編號、Threads 署名和圖檔會公開。公開清單會保留歷次名稱、系列、署名和上下架紀錄。發布中斷時，部分資料或圖檔可能已公開。",
+  ...RIGHTS_SUMMARY.slice(3, 5),
+  "系統檢查通過後即可上架。圖檔、字色和漸層不能更換。",
+  "你可以自行下架。下架時本次授權終止，我們會保留私有圖檔。重新上架須重新授權。下架前已合法分享的內容通常不受影響。因侵權、個人資料相關問題或法律要求而下架時，我們會依實際情況處理。",
 ];
 
 const MAX_MIB = FACE_MOST_BYTES / (1024 * 1024);
@@ -112,10 +120,11 @@ const dayOf = (time: number): string => new Date(time + 8 * 60 * 60 * 1000).toIS
 /** What a work is called while it has no name. */
 const nameOf = (work: Work): string => (work.name === "" ? "還沒有名稱的作品" : work.name);
 
-const submissionTitle = (work: Work): string => `送審：${nameOf(work)}`;
+const submissionTitle = (work: Work, publish: boolean): string => `${publish ? "發布" : "送審"}：${nameOf(work)}`;
 
 /** What the list of works says of one: its state, and of one that is not submitted yet whether its words can be read. */
 const stateOf = (work: Work): string => {
+  if (work.state === "publishing") return "上架結果尚未確認";
   if (work.state === "in_review") return "送審中";
   if (work.state === "returned") return "被退回";
   if (work.listed !== null) return `${dayOf(work.listed.at)} 上架`;
@@ -209,6 +218,7 @@ export function wallQuery(value: string | null): string {
 export const wallAddress = (value: string | null): string => "/" + wallQuery(value);
 
 function wallState(work: Work, status: boolean | null | undefined): Filter {
+  if (work.state === "publishing") return "unknown";
   if (work.state !== "listed") return work.state;
   return status === true ? "listed" : status === false ? "unlisted" : "unknown";
 }
@@ -504,12 +514,13 @@ function saveStatus(problem: WorkProblem | null): Html {
 </div>`;
 }
 
-function submissionControls(work: Work, topics: Topics, unsaved = false) {
+function submissionControls(work: Work, topics: Topics, unsaved = false, publish = false) {
+  if (!completeCheck(work.contrasts)) return { canSubmit: false, note: html`<p>無法取得完整的對比結果。請回到畫布檢查字色和漸層。</p>` };
   const topicProblem = topics === null ? TOPIC_MESSAGES.unavailable : topics.length === 0 ? TOPIC_MESSAGES.empty
     : allowedSubjects(work.subjects, topics) ? null : TOPIC_MESSAGES.stale;
   const missing = missingOf(work).filter(field => field !== "subjects" || !topicProblem);
   const canSubmit = !unsaved && !topicProblem && missing.length === 0;
-  const note = html`${topicProblem ? html`<p>${topicProblem}</p>` : ""}${missing.length ? html`<p>送審之前，還需要：</p>
+  const note = html`${topicProblem ? html`<p>${topicProblem}</p>` : ""}${missing.length ? html`<p>${publish ? "發布" : "送審"}之前，還需要：</p>
 <ul>
 ${missing.map((m) => html`<li>${MISSING[m]}</li>`)}
 </ul>` : ""}`;
@@ -548,7 +559,8 @@ ${previewAccounts(owner).map(({ which, account }) => markedPreview(proofCard(che
 }
 
 /** The settings form, including the values from an unaccepted save. */
-function changePart(work: Work, typed: WorkFields, series: readonly Series[], seriesTyped: SeriesTyped, topics: Topics): Html {
+function changePart(work: Work, typed: WorkFields, series: readonly Series[], seriesTyped: SeriesTyped, topics: Topics, publish: boolean): Html {
+  const action = publish ? "發布" : "送審";
   return html`<form id="work-editor" method="post" action="/works/${work.id}" autocomplete="off">
 <input type="hidden" name="step" value="details">
 <input type="hidden" name="appearance" value="${appearanceOf(typed)}">
@@ -556,15 +568,15 @@ function changePart(work: Work, typed: WorkFields, series: readonly Series[], se
 <h2>作品資料</h2>
 <label for="name">名稱</label>
 <input id="name" name="name" type="text" autocomplete="off" value="${typed.name}" aria-describedby="name-note">
-<p class="note" id="name-note">送審前請填寫作品名稱，最多 ${NAME_MOST} 個字。</p>
+<p class="note" id="name-note">${action}前請填寫作品名稱，最多 ${NAME_MOST} 個字。</p>
 <figure class="series-example">
 <div aria-hidden="true"><strong>海邊</strong><span>白天</span><span>夜晚</span></div>
-<figcaption>上架後，同一系列的作品會在你的設計師頁面上一起顯示。不加入系列也可以送審。</figcaption>
+<figcaption>上架後，同一系列的作品會在你的設計師頁面上一起顯示。不加入系列也可以${action}。</figcaption>
 </figure>
-<div id="work-series">${seriesFields(series, seriesTyped)}</div>
+<div id="work-series">${seriesFields(series, seriesTyped, publish)}</div>
 <fieldset>
 <legend>分類</legend>
-<p class="note">這張圖畫的是什麼？送審前請勾選至少一個分類，可複選。</p>
+<p class="note">這張圖畫的是什麼？${action}前請勾選至少一個分類，可複選。</p>
 <div id="work-subjects" tabindex="-1">${subjectBoxes(typed.subjects, topics)}</div>
 </fieldset>
 <noscript><button type="submit">儲存作品</button></noscript>
@@ -584,8 +596,8 @@ ${pictureField("replacement-picture")}
 }
 
 /** The workbench fragments from one committed revision. */
-function savedPreview(work: Work, topics: Topics) {
-  const { canSubmit, note } = submissionControls(work, topics);
+function savedPreview(work: Work, topics: Topics, publish = false) {
+  const { canSubmit, note } = submissionControls(work, topics, false, publish);
   return {
     revision: work.revision,
     state: stateOf(work),
@@ -600,11 +612,11 @@ function savedPreview(work: Work, topics: Topics) {
   };
 }
 
-export function savedSettings(work: Work, series: readonly Series[], topics: Topics) {
+export function savedSettings(work: Work, series: readonly Series[], topics: Topics, publish = false) {
   return {
-    ...savedPreview(work, topics),
-    submissionTitle: submissionTitle(work),
-    series: seriesFields(series, { series: work.series?.id ?? "none", name: "" }).text,
+    ...savedPreview(work, topics, publish),
+    submissionTitle: submissionTitle(work, publish),
+    series: seriesFields(series, { series: work.series?.id ?? "none", name: "" }, publish).text,
   };
 }
 
@@ -764,11 +776,11 @@ export interface SeriesTyped {
   readonly name: string;
 }
 
-function seriesFields(series: readonly Series[], typed: SeriesTyped): Html {
+function seriesFields(series: readonly Series[], typed: SeriesTyped, publish: boolean): Html {
   const choice = (value: string, says: string): Html => html`<label class="check"><input type="radio" name="series" value="${value}" required${new Html(typed.series === value ? " checked" : "")}> ${says}</label>`;
   return html`<fieldset>
 <legend>系列（選填）</legend>
-<p class="note">作品上架時，系列的名稱會公開；上架之後，不能再換系列。</p>
+${publish ? "" : html`<p class="note">作品上架時，系列的名稱會公開；上架之後，不能再換系列。</p>`}
 ${choice("none", "不屬於任何系列")}
 ${series.map((s) => choice(s.id, s.name))}
 ${choice("new", "新的系列")}
@@ -781,10 +793,10 @@ ${choice("new", "新的系列")}
 
 /** Only the saved revision is submitted. Editing and consent use separate forms. */
 export function submitPage(setting: StudioSetting, work: Work, problem: WorkProblem | null = null, {
-  owner = null, series = [], topics = null, typed, seriesTyped = { series: work.series?.id ?? "none", name: "" },
-}: { owner?: string | null; series?: readonly Series[]; topics?: Topics; typed?: WorkFields; seriesTyped?: SeriesTyped } = {}): string {
-  const title = submissionTitle(work);
-  const { canSubmit, note } = submissionControls(work, topics, !!typed);
+  publication = null, owner = null, series = [], topics = null, typed, seriesTyped = { series: work.series?.id ?? "none", name: "" },
+}: { publication?: PublicationTerms | null; owner?: string | null; series?: readonly Series[]; topics?: Topics; typed?: WorkFields; seriesTyped?: SeriesTyped } = {}): string {
+  const title = submissionTitle(work, !!publication);
+  const { canSubmit, note } = submissionControls(work, topics, !!typed, !!publication);
   const card = proofCard(checkWords(owner ?? CHECK_ACCOUNTS[0]), { face: faceOf(typed ?? work), picturePath: `/works/${work.id}/copy.png?picture=${work.pictureVersion}`, heading: "h2" });
   return page(setting, title, html`<header class="work-toolbar">
 <div class="work-identity">
@@ -796,7 +808,9 @@ ${saveStatus(typed ? problem : null)}
 <div class="submission">
 ${PHONE_NOTE}
 <div class="desktop-only">
-${problemOf(setting, typed ? null : problem)}
+${publication && !typed && (problem === "changed" || problem === "missing")
+    ? html`<p class="problem" role="alert">請核對已儲存的作品資料和署名，再重新勾選兩個確認框。</p>`
+    : problemOf(setting, typed ? null : problem)}
 ${hasReturn(work) ? html`<section class="work-return"><h2>退回理由</h2>${returnedReason(work)}</section>` : ""}
 <div class="work-details">
 <figure>
@@ -804,29 +818,47 @@ ${markedPreview(card, "live-card")}
 <figcaption>${owner ? html`署名：@${owner}` : ""}</figcaption>
 <p class="note">卡上的帳號、「第 N 張」和日期都是例子。</p>
 </figure>
-${changePart(work, typed ?? work, series, seriesTyped, topics)}
+${changePart(work, typed ?? work, series, seriesTyped, topics, !!publication)}
 </div>
 <div class="work-rights">
-<p>作品上架時，作品名稱、系列名稱和署名會公開。上架後，不能再換圖或調整字色和漸層。</p>
+${publication ? "" : html`<p>作品上架時，作品名稱、系列名稱和署名會公開。上架後，不能再換圖或調整字色和漸層。</p>`}
 <h2>權利摘要</h2>
 <ul>
-${RIGHTS_SUMMARY.map((point) => html`<li>${point}</li>`)}
+${(publication ? PUBLICATION_SUMMARY : RIGHTS_SUMMARY).map((point) => html`<li>${point}</li>`)}
 </ul>
 <h2>卡面投稿及授權條款</h2>
 <div class="terms" tabindex="0">
-${TERMS.map((p) => html`<p>${p}</p>`)}
+${(publication?.paragraphs ?? TERMS).map((p) => html`<p>${p}</p>`)}
 </div>
 <form id="work-confirm" method="post" action="/works/${work.id}/submit" autocomplete="off">
 <input type="hidden" name="revision" value="${work.revision}">
-<input type="hidden" name="terms" value="${TERMS_SHA256}">
+<input type="hidden" name="terms" value="${publication?.hash ?? TERMS_SHA256}">
+${publication ? html`<input type="hidden" name="publish" value="${owner ?? ""}">` : ""}
 <label class="check"><input type="checkbox" name="rights" value="yes" required> ${CONFIRM_RIGHTS}</label>
 <label class="check"><input type="checkbox" name="agree" value="yes" required> ${AGREE_TO_TERMS}</label>
-<noscript><p>本網站只會送出已儲存的作品內容。如有修改，請先按「儲存作品」再送審。</p></noscript>
+<noscript><p>本網站只會送出已儲存的作品內容。如有修改，請先按「儲存作品」再${publication ? "發布" : "送審"}。</p></noscript>
 <div id="work-submit-note" role="status">${note}</div>
-<div id="work-submit"><button type="submit"${canSubmit ? "" : html` disabled`}>送審</button></div>
-<p class="note">送審之後不能修改。審核的結果會顯示在作品的頁面上；作品上架或被退回時，會寄信通知你。</p>
+<div id="work-submit"><button type="submit"${canSubmit ? "" : html` disabled`}>${publication ? "發布" : "送審"}</button></div>
+${publication ? "" : html`<p class="note">送審之後不能修改。審核的結果會顯示在作品的頁面上；作品上架或被退回時，會寄信通知你。</p>`}
 </form>
 </div>
 </div>
 </div>`, { workspace: true, editor: true });
+}
+
+export function publicationPage(setting: StudioSetting, work: Work, result: "pending" | "retry" | "refused" | "not_mailed"): string {
+  const path = `/works/${work.id}`;
+  return page(setting, nameOf(work), html`
+${result === "not_mailed" ? html`<p role="alert">上架結果已確認，但通知信寄送失敗。</p>
+<a href="${path}">查看作品</a>`
+    : result === "refused" ? html`<p role="alert">作品未通過檢查。請核對作品資料和分類，再重新確認授權。</p>
+<a href="${path}/submit">回到作品資料</a>`
+    : html`<p role="status">上架結果尚未確認</p>
+<p>部分資料或圖檔可能已公開。確認結果前，暫時無法修改或刪除這件作品。</p>
+<form method="post" action="${path}/submit">
+<input type="hidden" name="revision" value="${work.revision}">
+<button type="submit" name="action" value="check">查詢上架結果</button>
+${result === "retry" ? html`<button type="submit" name="action" value="retry">重試這次發布</button>` : ""}
+</form>`}
+<p><a href="/#works">回到作品管理</a></p>`);
 }

@@ -65,6 +65,20 @@ export type ListingStatus =
   | { readonly result: "written"; readonly first: Omit<Extract<StudioListing, { came: "listed" }>, "came">; readonly version: number; readonly current: CurrentListing }
   | { readonly result: "not_written" | "partial" | "processing" | "unknown" | "unavailable" };
 
+/** Identifies exactly one confirmed edition. No client-selected code or digest. */
+export type PublicationQuery = Pick<StudioWork, "id" | "designer"> & {
+  readonly operation: string;
+  readonly revision: number;
+};
+export type Publication = Omit<StudioWork, "code" | "shade"> & PublicationQuery & {
+  readonly shade: Shade;
+  readonly terms: string;
+  readonly rights: true;
+  readonly agree: true;
+};
+
+export type PublicationStatus = ListingStatus | { readonly result: "reserved" };
+
 /** The two totals that may cross from the studio to the back end. */
 export interface ReviewCounts {
   readonly registrations: number;
@@ -95,6 +109,8 @@ export interface AskedByStudio {
   hasValidThreadsProof(username: string): Promise<boolean>;
   changeDesignerThreads(designer: string, threads: string): Promise<DesignerThreadsChange>;
   list(work: StudioWork): Promise<StudioListing>;
+  publish(work: Publication): Promise<StudioListing>;
+  publicationStatus(query: PublicationQuery): Promise<PublicationStatus>;
   listingStatus(query: ListingQuery): Promise<ListingStatus>;
   topics(): Promise<readonly Topic[]>;
   reportReviewCounts(counts: ReviewCounts): Promise<boolean>;

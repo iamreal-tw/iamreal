@@ -4,7 +4,7 @@
 // their own.
 import { SHADE_ORDER } from "../../worker/src/face-shade.ts";
 import contract from "../../design/face-contract.json" with { type: "json" };
-import { type BlockContrast, CONTRAST_LEAST, tooFaint } from "../../worker/src/face-check.ts";
+import { type BlockContrast, CHECK_ACCOUNTS, WORD_BLOCKS, CONTRAST_LEAST, tooFaint } from "../../worker/src/face-check.ts";
 import type { Shade } from "../../worker/src/face-shade.ts";
 import type { AskedByStudio, Topic } from "../../worker/src/studio-listing.ts";
 import { CATEGORY_NAME_MOST, isCode, isWords } from "../../worker/src/face-list.ts";
@@ -97,7 +97,7 @@ export interface WorkFields extends WordsOn {
  * in review if the back end refuses it; it stays approved while the
  * back end does not answer, until a maintainer asks again (#771).
  */
-export type WorkState = "draft" | "in_review" | "returned" | "approved" | "listed";
+export type WorkState = "draft" | "in_review" | "returned" | "approved" | "publishing" | "listed";
 
 /** A series of a designer's (worker/README.md, 設計師和系列), as the studio has it: made when a work is saved into it. */
 export interface Series {
@@ -141,6 +141,13 @@ export const mayChange = (work: Pick<Work, "state">): boolean => work.state === 
 
 /** A submission must be withdrawn before its designer can delete it. */
 export const mayDelete = mayChange;
+
+/** Both fixed handles need a reading for each block of this edition. */
+export function completeCheck(results: Work["contrasts"] | undefined): results is Work["contrasts"] {
+  return results?.length === CHECK_ACCOUNTS.length * WORD_BLOCKS.length &&
+    CHECK_ACCOUNTS.every(account => WORD_BLOCKS.every(block =>
+      results.some(c => c.account === account && c.block === block && Number.isFinite(c.contrast) && c.contrast >= 1)));
+}
 
 /** What a work has to have before it is submitted. */
 export type Missing = "name" | "subjects" | "contrast";
