@@ -155,16 +155,21 @@ try {
     }
   });
   const account = (which: string) => page.click(`input[name="preview"][value="${which}"]`);
-  const shown = () => page.eval<string[]>('[...document.querySelectorAll(".work-preview .card-account")].filter(e => e.getClientRects().length).map(e => e.textContent)');
+  const shown = () => page.eval<string[]>('[...document.querySelectorAll(".canvas .card-account")].filter(e => e.getClientRects().length).map(e => e.textContent)');
   await account("custom");
   await page.type("#preview-account", custom);
   assert.deepEqual(await shown(), Array(6).fill("@" + custom));
+  await page.click("#work-submit button");
+  await page.waitFor('!!document.querySelector("#name")', "work details");
+  await marked(page, ".work-details .live-card", 1);
   const beforeSettings = await workRevision(page);
   await page.type("#name", "百合");
   await page.click('input[name="subject"][value="plants"]');
   assert.ok(await page.eval(`document.querySelector('input[name="subject"][value="plants"]').checked`), "plants selected");
   await waitForWorkSave(page, beforeSettings, "saved settings");
-  assert.equal(await page.text("h1"), "百合");
+  assert.equal(await page.text("h1"), "送審：百合");
+  await page.click("[data-back]");
+  await page.waitFor('!!document.querySelector("#preview-account")', "return to canvas");
   assert.deepEqual(await hashes(1), before);
   await checkMeasurements();
   assert.equal(await page.eval("location.href"), work);
@@ -174,11 +179,11 @@ try {
   assert.ok(sent.some(r => r.includes("subject=plants")), "observed the actual save body");
   assert.ok(!sent.some(r => r.includes(custom)), "no custom username in outbound requests");
   assert.deepEqual(await shown(), Array(6).fill("@" + owner));
-  await marked(page, ".work-preview .live-card", 6);
+  await marked(page, ".canvas .live-card", 6);
   for (const [which, username] of [["short", "alice"], ["long", "the.longest_threads.username30"], ["owner", owner]] as const) {
     await account(which);
     assert.deepEqual(await shown(), Array(6).fill("@" + username));
-    await marked(page, ".work-preview .live-card", 6);
+    await marked(page, ".canvas .live-card", 6);
   }
 
   const context = (which: string) => page.click(`input[name="preview-context"][value="${which}"]`);
@@ -189,7 +194,7 @@ try {
     await shot(page, width, "standard");
     await account("long");
     await shot(page, width, "contrast");
-    await marked(page, ".work-preview .live-card", 6);
+    await marked(page, ".canvas .live-card", 6);
     await page.click("#preview-zoom");
     await page.eval('document.querySelector(".preview-card-window").scrollLeft = 1200');
     await shot(page, width, "zoom");
@@ -198,7 +203,16 @@ try {
       const m = document.querySelector(".preview-long .preview-mark").getBoundingClientRect();
       return m.left >= win.left && m.right <= win.right;
     })()`), "the mark stays in the viewport while panning");
-    await page.click("#preview-zoom");
+    for (let count = 0; count < 5; count++) await page.click("#zoom-in");
+    for (const top of [0, 3000]) {
+      await page.eval(`document.querySelector(".preview-card-window").scrollTo(3000, ${top})`);
+      await page.waitFor(`(() => {
+        const win = document.querySelector(".preview-card-window").getBoundingClientRect();
+        const mark = document.querySelector(".preview-long .preview-mark").getBoundingClientRect();
+        return mark.top >= win.top && mark.bottom <= win.bottom && mark.left >= win.left && mark.right <= win.right;
+      })()`, "panning at maximum zoom keeps the preview mark visible");
+    }
+    await page.click("#preview-fit");
     await account("short");
     for (const view of ["desktop", "phone", "link", "small"]) {
       await context(view);
@@ -216,8 +230,8 @@ try {
   await account("custom");
   await page.type("#preview-account", custom);
   await saveAppearance(page, "ink");
-  await page.waitFor('!document.querySelector("#work-submit button").disabled', "ink passes the contrast check");
-  await marked(page, ".work-preview .live-card", 6);
+  await page.waitFor('!!document.querySelector("#work-contrast [data-guideline-rules]")', "ink passes the contrast check");
+  await marked(page, ".canvas .live-card", 6);
   // Load the replacement at the first comparison width.
   await resize(page, widths[0]);
   const replacement = join(out, "replacement.png");
@@ -228,7 +242,7 @@ try {
   await choose(page, "#replacement-picture", replacement);
   await page.click("#picture-form button");
   await page.waitFor('!document.querySelector("#picture-history").hidden', "replacement available");
-  await marked(page, ".work-preview .live-card", 6);
+  await marked(page, ".canvas .live-card", 6);
   await page.click("#picture-compare");
   for (const width of widths) {
     await resize(page, width);
@@ -243,7 +257,7 @@ try {
   await marked(page, "#picture-comparison .live-card", 2);
   await page.click("#picture-restore");
   await page.waitFor('document.querySelector("#picture-form").dataset.picture === "3"', "restored");
-  await marked(page, ".work-preview .live-card", 6);
+  await marked(page, ".canvas .live-card", 6);
   const restored = await hashes(3);
   for (const path of ["original", "copy", "thumbnail"]) assert.equal(restored[path], before[path]);
 
@@ -254,13 +268,13 @@ try {
   for (const width of widths) {
     await resize(page, width);
     await shot(page, width, "no-script");
-    await marked(page, ".work-preview .live-card", 6);
+    await marked(page, ".canvas .live-card", 6);
   }
   await page.click("#work-submit button");
   await page.waitFor('document.readyState === "complete" && !!document.querySelector("input[name=rights]")', "submission form");
   await page.click("input[name=rights]");
   await page.click("input[name=agree]");
-  assert.ok(await page.eval('document.querySelector("form").checkValidity()'), "both consents checked");
+  assert.ok(await page.eval('document.querySelector("#work-confirm").checkValidity()'), "both consents checked");
   await page.clickButton("送審");
   await page.waitFor(`document.readyState === "complete" && location.href === ${JSON.stringify(work)}`, "read-only work", 10000);
   assert.ok(await page.eval('!!document.querySelector(".preview-png")'), await page.text("body"));

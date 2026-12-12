@@ -15,7 +15,7 @@ import { PROBLEMS, changeThreadsPage, codePage, contactNoticePage, loginPage, co
 import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
 import type { Work } from "../src/work.ts";
 import { TERMS, TERMS_SHA256 } from "../src/terms.ts";
-import { TEMPLATE, WORK_PROBLEMS, deskPage, listingResult, submitPage, workPage } from "../src/work-pages.ts";
+import { TEMPLATE, WORK_PROBLEMS, deskPage, listingResult, savedPicture, savedSettings, submitPage, workPage } from "../src/work-pages.ts";
 import { SOURCE_IMAGE_COPY } from "../src/source-image-script.ts";
 import { REVIEW_PROBLEMS, designersPage, registrationsPage, reviewProblemPage } from "../src/review/pages.ts";
 import { REVIEW_WORK_PROBLEMS, refusedSays, reviewWorkPage, reviewWorksPage } from "../src/review/work-pages.ts";
@@ -184,6 +184,27 @@ test("the wall, filters, empty states and delete menu follow the copy file", () 
   assert.ok(deskPage(SETTING, ALICE, Array.from({ length: 10 }, () => listed)).includes('type="file"'));
 });
 
+test("the canvas opens work details even before the name and topics are chosen", () => {
+  const draft = work({ name: "", subjects: [] });
+  const canvas = workPage(SETTING, draft, null, { topics: originalTopics });
+  assert.ok(!/work-list|work-menu|work-manual-rules|name="subject"|id="name"|new-picture-form/.test(canvas));
+  assert.ok(canvas.includes('<button type="submit">下一步</button>'));
+  const details = submitPage(SETTING, draft);
+  assert.ok(details.includes('id="name"') && details.includes('id="work-subjects"'));
+  assert.ok(details.includes('class="preview-mark"') && details.includes('disabled>送審'));
+});
+
+test("the submission action gives the actual topic problem", () => {
+  const draft = work();
+  const [unavailable, empty, stale] = block("studio-topics.md", "分類提示");
+  for (const [topics, reason] of [[null, unavailable], [[], empty], [originalTopics.filter(t => t.code !== "plants"), stale]] as const) {
+    const details = submitPage(SETTING, draft, null, { topics });
+    const action = details.split('id="work-submit-note"')[1]!;
+    assert.ok(action.includes(reason!) && action.includes("disabled>送審"));
+    assert.ok(!action.includes("勾選至少一個分類"));
+  }
+});
+
 test("the page of a work is the copy file's, and what is wrong with it is the copy file's line for each block", () => {
   const editor = workPage(SETTING, work(), null, { topics: originalTopics });
   const [pending, saved, failed, retry] = block(COPY, "自動儲存的狀態");
@@ -201,18 +222,21 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
   for (const line of [uploading, replaced, restored, single, failure]) assert.ok(editor.includes(`="${line}"`), line);
   const [controls, link, small] = codeBlocks(copySection(COPY, "情境預覽"));
   assert.ok(controls && link && small);
+  const listed = workPage(SETTING, work(LISTED_WORK));
+  assert.ok(textOf(listed).includes(shown(block(COPY, "情境預覽", 3))));
+  assert.ok(listed.includes('id="preview-zoom" type="checkbox"'));
   const [picker, ...artwork] = small;
   const crop = artwork.pop();
   for (const line of [...controls, ...link, picker!, crop!]) assert.ok(text.includes(shown([line]).replace("　", "")), line);
   assert.deepEqual([...editor.matchAll(/src="\/guidelines\/lily\.png\?artwork=[^"]+" alt="([^"]+)"/g)].map((match) => match[1]), artwork);
   const reviewChecks = codeBlocks(copySection(COPY, "審核頁")).flat();
   const passingSummary = reviewChecks.find((line) => line.startsWith("卡上的字和記號都清楚"))!;
-  assert.ok(!text.includes(passingSummary));
-  assert.ok(editor.indexOf('id="work-picture"') < editor.indexOf('id="work-submit-note"'));
+  assert.ok(text.includes(passingSummary));
+  assert.ok(!editor.includes('id="work-submit-note"'));
   assert.ok(textOf(workPage(SETTING, work({ name: "" }))).includes("還沒有名稱的作品"));
 
   const [heading, total, pass, fail, canvas, contrast, manual, , , shade, png] = block(COPY, "工作台的規範檢查");
-  const inspector = workPage(SETTING, work({}, { signed: 2.16 }));
+  const inspector = workPage(SETTING, work({ state: "in_review" }, { signed: 2.16 }));
   assert.ok(textOf(inspector).includes(shown([heading!, total!.replace("N", "3").replace("M", "4")])));
   const automaticList = /<ol[^>]* id="work-automatic-rules"[^>]*>([\s\S]*?)<\/ol>/.exec(inspector)?.[1];
   const manualList = /<ol[^>]* id="work-manual-rules"[^>]*>([\s\S]*?)<\/ol>/.exec(inspector)?.[1];
@@ -270,10 +294,10 @@ test("what the list and the page of a work say of its state is the copy file's",
   assert.doesNotMatch(citedPage, /retired-rule/);
 
   const aside = (page: string): string => /<aside class="work-list">([\s\S]*?)<\/aside>/.exec(page)![1]!;
-  assert.doesNotMatch(aside(workPage(SETTING, returned)), /class="reason"/);
+  assert.ok(!workPage(SETTING, returned).includes('class="work-list"'));
   assert.match(citedPage, /class="work-return"[\s\S]+class="reason"[\s\S]+class="work-guidelines"/);
   assert.ok(aside(workPage(SETTING, inReview)).includes(`>${shown(block(COPY, "手機版作品清單", 1))}</button>`));
-  for (const page of [aside(workPage(SETTING, work())), deskPage(SETTING, ALICE, [work()]), submitPage(SETTING, work())]) {
+  for (const page of [workPage(SETTING, work()), deskPage(SETTING, ALICE, [work()]), submitPage(SETTING, work())]) {
     assert.ok(page.includes(`<p class="phone-only">${phoneNote()}</p>`));
   }
 
@@ -282,6 +306,7 @@ test("what the list and the page of a work say of its state is the copy file's",
   }
   const said = (n: number): string => shown(block(COPY, "一件作品", n));
   const inReviewPage = workPage(SETTING, inReview, null, { topics: originalTopics });
+  assert.ok(inReviewPage.includes(shown(block(COPY, "唯讀作品"))));
   const approvedPage = workPage(SETTING, approved, null, { topics: originalTopics });
   assert.ok(textOf(inReviewPage).includes(said(4)) && textOf(inReviewPage).includes(said(7)));
   assert.ok(textOf(approvedPage).includes(said(5)) && textOf(approvedPage).includes(said(7)));
@@ -298,23 +323,31 @@ test("what the list and the page of a work say of its state is the copy file's",
   assert.ok(!textOf(preview).includes(said(6)));
   assert.ok(textOf(workPage(SETTING, work({ ...submitted, series: null, state: "approved" }))).includes("系列不屬於任何系列"));
   // What a draft lacks before it is submitted.
-  assert.ok(textOf(workPage(SETTING, work({ name: "", subjects: [] }, { signed: 2 }), null, { topics: originalTopics })).includes(said(3)));
+  assert.ok(textOf(submitPage(SETTING, work({ name: "", subjects: [] }, { signed: 2 }), null, { topics: originalTopics })).includes(said(3)));
 });
 
 test("the page that submits a work is the copy file's, with the terms of design/face-terms.md word for word", () => {
   const copy = block(COPY, "送審");
-  const page = submitPage(SETTING, work());
-  assert.deepEqual([...page.matchAll(/<input type="checkbox"[^>]*>/g)].map(([input]) => input), [
+  const page = submitPage(SETTING, work(), null, { owner: "alice", topics: originalTopics });
+  const confirmation = page.split('<form id="work-confirm"')[1]!;
+  for (const line of block(COPY, "送審", 1)) assert.ok(textOf(page).includes(shown([line])), line);
+  assert.deepEqual([...confirmation.matchAll(/<input type="checkbox"[^>]*>/g)].map(([input]) => input), [
     '<input type="checkbox" name="rights" value="yes" required>',
     '<input type="checkbox" name="agree" value="yes" required>',
   ]);
-  assert.equal(textOf(page), bar() + copy[0] + phoneNote() + shown(copy.slice(1)));
+  assert.ok(page.includes(`<h1>${copy[0]}</h1>`));
+  const saved = savedSettings(work(), [], originalTopics);
+  assert.equal(saved.submissionTitle, copy[0]);
+  for (const result of [saved, savedPicture(work(), originalTopics)]) assert.ok(!("submit" in result));
+  assert.ok(textOf(page).includes(copy[0]! + "已儲存"));
+  assert.ok(textOf(page).includes(shown(copy.slice(1, -2))));
+  assert.ok(textOf(confirmation).includes(shown(copy.slice(-2))));
   assert.equal([...page.matchAll(/<li>/g)].length, 7);
   const terms = /^## 條款\n\n([\s\S]+?)\n\n## /m.exec(readFileSync(new URL("../../design/face-terms.md", import.meta.url), "utf8"))![1]!.split("\n\n");
   assert.deepEqual(TERMS, terms);
   assert.equal(TERMS_SHA256, createHash("sha256").update(terms.join("")).digest("hex"));
   for (const problem of ["rights", "agree", "terms"] as const) {
-    assert.ok(textOf(submitPage(SETTING, work(), problem)).includes(`送審：海棠花玻璃・夜晚${phoneNote()}${WORK_PROBLEMS[problem]}${copy[1]}`));
+    assert.ok(textOf(submitPage(SETTING, work(), problem)).includes(phoneNote() + WORK_PROBLEMS[problem]));
   }
 });
 

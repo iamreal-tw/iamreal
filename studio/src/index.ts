@@ -58,7 +58,7 @@ import { type CodeLimits, type StudioSetting, codeLimitsOf, isReviewSetting, isS
 import { STUDIO_CSS } from "./style.ts";
 import { Uploads } from "./uploads.ts";
 import { TERMS_SHA256 } from "./terms.ts";
-import { type PictureKind, type SeriesChoice, type Topics, type Work, type WorkFields, allowedSubjects, firstAppearance, isAppearance, mayChange, missingOf, readTopics, wordsForAppearance } from "./work.ts";
+import { type PictureKind, type SeriesChoice, type Topics, type Work, type WorkFields, allowedSubjects, firstAppearance, isAppearance, mayChange, readTopics, wordsForAppearance } from "./work.ts";
 import { WORK_PROBLEMS, type SeriesTyped, type WorkProblem, deskPage, hasNewPictureForm, savedPicture, savedSettings, submitPage, wallAddress, wallQuery, workPage } from "./work-pages.ts";
 
 export { Accounts } from "./accounts.ts";
@@ -181,26 +181,30 @@ async function showDesk({ env, setting, request }: Asked, { token, account }: De
 const ofOpenWork = (answers: (asked: WorkRequest, designer: Designer, work: Work) => Promise<Response>): ((asked: Asked) => Promise<Response>) =>
   ofWork(async (asked, designer, work) => (mayChange(work) ? answers(asked, designer, work) : notChanged(asked, designer.token, work)));
 
-/** The editor, with this designer's own works and the series they may assign. */
-async function showWork(
-  asked: WorkRequest,
-  token: string,
-  work: Work,
-  { problem = null, status = problem === null ? 200 : statusOf(problem), typed, seriesTyped, topics }: {
-    topics?: Topics;
-    problem?: WorkProblem | null;
-    status?: number;
-    typed?: WorkFields;
-    seriesTyped?: SeriesTyped;
+async function showDetails(
+  asked: WorkRequest, token: string, work: Work, problem: WorkProblem | null = null,
+  { topics, typed, seriesTyped, status = problem === null ? 200 : statusOf(problem) }: {
+    topics?: Topics; typed?: WorkFields; seriesTyped?: SeriesTyped; status?: number;
   } = {},
+): Promise<Response> {
+  const [series, choices] = await Promise.all([
+    accountsOf(asked.env).series(token, now().getTime()),
+    topics === undefined ? readTopics(asked.env.BACK_END) : topics,
+  ]);
+  const body = submitPage(asked.setting, work, problem, { owner: asked.previewAccount, topics: choices, series, typed, seriesTyped });
+  return answer(status, { ...EDITOR_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body);
+}
+
+async function showWork(
+  asked: WorkRequest, token: string, work: Work,
+  { problem = null, status = problem === null ? 200 : statusOf(problem) }: { problem?: WorkProblem | null; status?: number } = {},
 ): Promise<Response> {
   const accounts = accountsOf(asked.env);
   const time = now().getTime();
-  const [works, series, initial, choices] = await Promise.all([
-    accounts.works(token, time),
-    mayChange(work) ? accounts.series(token, time) : [],
+  const [works, initial, choices] = await Promise.all([
+    mayChange(work) ? [] : accounts.works(token, time),
     work.state === "listed" || work.state === "approved" ? listingStatus(asked.env, work.id, { token, time }) : undefined,
-    topics === undefined ? readTopics(asked.env.BACK_END) : topics,
+    mayChange(work) ? null : readTopics(asked.env.BACK_END),
   ]);
   if (mayChange(work) && work.appearanceContrasts === undefined) {
     const picture = await accounts.picture(token, work.id, "whole", time);
@@ -236,15 +240,9 @@ async function showWork(
     });
     return answer(status, { ...(hasNewPictureForm(works) ? PICTURE_FORM_HEADERS : COPY_HEADERS), "Content-Type": "text/html; charset=utf-8" }, body);
   }
-  const body = workPage(asked.setting, work, problem, { previewAccount: asked.previewAccount, topics: choices, works, series, typed, seriesTyped, listing, statuses });
+  const body = workPage(asked.setting, work, problem, { previewAccount: asked.previewAccount, topics: choices, works, listing, statuses });
   const headers = mayChange(work) ? EDITOR_HEADERS : hasNewPictureForm(works) ? PICTURE_FORM_HEADERS : STUDIO_HEADERS;
   return answer(status, { ...headers, "Content-Type": "text/html; charset=utf-8" }, body);
-}
-
-/** Recheck both on entering the confirmation page and on sending it. */
-async function checkSubmissionTopics(asked: WorkRequest, token: string, work: Work): Promise<Response | null> {
-  const topics = await readTopics(asked.env.BACK_END);
-  return allowedSubjects(work.subjects, topics) ? null : showWork(asked, token, work, { status: 409, topics });
 }
 
 /** What a change of a work is answered that was not made: submitted meanwhile, or gone. */
@@ -503,29 +501,31 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (appearance !== null && !isAppearance(appearance)) return text(400, "bad request\n");
     const ink = appearance === null ? form.get("ink") : appearance === "ink" ? "dark" : "light";
     if (ink !== "light" && ink !== "dark") return text(400, "bad request\n");
-    const versioned = autosave || appearance !== null;
+    const step = form.get("step");
+    const versioned = autosave || appearance !== null || step !== null;
     const saveChanged = async (): Promise<Response> => {
       if (autosave) return saveProblem("save_changed");
       const current = await accounts.work(token, work.id, now().getTime());
-      return current === null ? notChanged(asked, token, current) : showWork(asked, token, current, { problem: "changed" });
+      if (!current || !mayChange(current)) return notChanged(asked, token, current);
+      return step === "details" ? showDetails(asked, token, current, "changed") : showWork(asked, token, current, { problem: "changed" });
     };
     if (versioned && form.get("revision") !== String(work.revision)) return saveChanged();
-    const name = (form.get("name") ?? "").trim();
+    const name = step === "canvas" ? work.name : (form.get("name") ?? "").trim();
     const shade = appearance === null ? form.get("shade") : appearance === "ink" ? null : appearance;
     if (shade !== null && shade !== "yes" && !isShade(shade)) return text(400, "bad request\n");
     // Autosave sends the remembered level even if it was chosen just before
     // switching to dark ink. Older form posts omit or ignore it with dark ink.
     const selected = ink === "dark" && !autosave ? null : shade === "yes" ? readShade(true)! : shade;
     const topics = await readTopics(env.BACK_END);
-    const subjects = form.getAll("subject");
+    const subjects = step === "canvas" ? [] : form.getAll("subject");
     // Each checkbox occurs once. A duplicate is a malformed form, not a retired topic.
     if (new Set(subjects).size !== subjects.length) return text(400, "bad request\n");
-    const keepSubjects = !subjects.length && form.get("keep-subjects") === "yes";
+    const keepSubjects = step === "canvas" || !subjects.length && form.get("keep-subjects") === "yes";
     const chosen = form.get("series");
     const series = { series: chosen ?? work.series?.id ?? "none", name: (form.get("series_name") ?? "").trim() };
     const fieldsOf = (of: Work): WorkFields => ({ name, ink, shade: selected ?? of.shade, subjects: keepSubjects ? of.subjects : subjects });
     const refused = (problem: WorkProblem): Response | Promise<Response> =>
-      autosave ? saveProblem(problem) : showWork(asked, token, work, { problem, typed: fieldsOf(work), seriesTyped: series, topics });
+      autosave ? saveProblem(problem) : showDetails(asked, token, work, problem, { typed: fieldsOf(work), seriesTyped: series, topics });
     if (subjects.length && !allowedSubjects(subjects, topics)) return refused(topics === null ? "unavailable" : topics.length ? "stale" : "empty");
     if (name !== "" && !isWords(name, WORK_NAME_MOST)) return refused("name");
     let choice: SeriesChoice | undefined;
@@ -551,7 +551,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       }
       const saved = await accounts.changeWork(token, of, fields, contrasts, null, now().getTime(), choice);
       if (typeof saved !== "string") {
-        return autosave ? json(200, savedSettings(saved, await accounts.series(token, now().getTime()), topics)) : seeOther(workAddress(work.id));
+        return autosave ? json(200, savedSettings(saved, await accounts.series(token, now().getTime()), topics)) : seeOther(workAddress(work.id) + (step === "details" ? "/submit" : ""));
       }
       if (saved === "series") return refused("series");
       if (versioned) return saveChanged();
@@ -599,32 +599,28 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   }),
   "GET /works/:work/submit": ofWork(async (asked, { token }, work) => {
     const revision = new URL(asked.request.url).searchParams.get("revision");
-    if (revision !== null && revision !== String(work.revision)) return showWork(asked, token, work, { problem: "changed" });
-    if (!mayChange(work) || missingOf(work).length > 0) return seeOther(workAddress(work.id));
-    const blocked = await checkSubmissionTopics(asked, token, work);
-    if (blocked) return blocked;
-    return page(200, submitPage(asked.setting, work));
+    if (!mayChange(work)) return seeOther(workAddress(work.id));
+    return showDetails(asked, token, work, revision !== null && revision !== String(work.revision) ? "changed" : null);
   }),
   "POST /works/:work/submit": ofOpenWork(async (asked, { token }, work) => {
-    const { request, env, setting } = asked;
+    const { request, env } = asked;
     const accounts = accountsOf(env);
     const form = await formOf(request);
     if (form === null) return text(400, "bad request\n");
-    // The page showed another version of the work, or is a form from before
-    // the series was saved on the editor. Ask the designer to review it again.
-    if (form.get("revision") !== String(work.revision) || form.has("series")) return showWork(asked, token, work, { problem: "changed" });
-    if (form.get("terms") !== TERMS_SHA256) return page(400, submitPage(setting, work, "terms"));
-    if (form.get("rights") !== "yes") return page(400, submitPage(setting, work, "rights"));
-    if (form.get("agree") !== "yes") return page(400, submitPage(setting, work, "agree"));
-    const blocked = await checkSubmissionTopics(asked, token, work);
-    if (blocked) return blocked;
+    // Never apply consent to a different revision or accept a legacy series choice here.
+    if (form.get("revision") !== String(work.revision) || form.has("series")) return showDetails(asked, token, work, "changed");
+    if (form.get("terms") !== TERMS_SHA256) return showDetails(asked, token, work, "terms");
+    if (form.get("rights") !== "yes") return showDetails(asked, token, work, "rights");
+    if (form.get("agree") !== "yes") return showDetails(asked, token, work, "agree");
+    const topics = await readTopics(env.BACK_END);
+    if (!allowedSubjects(work.subjects, topics)) return showDetails(asked, token, work, null, { status: 409, topics });
     const came = await accounts.submitWork(token, work, TERMS_SHA256, now().getTime());
     if (came === "submitted") {
       reportReviewCounts(env, asked.ctx);
       return seeOther(workAddress(work.id));
     }
     const is = await accounts.work(token, work.id, now().getTime());
-    return is !== null && (came === "missing" || came === "changed") ? showWork(asked, token, is, { problem: came }) : notChanged(asked, token, is);
+    return is !== null && mayChange(is) && (came === "missing" || came === "changed") ? showDetails(asked, token, is, came) : notChanged(asked, token, is);
   }),
   "POST /works/:work/takedown": ofWork(async (asked, { token }, work) => {
     if (work.listed === null) return showWork(asked, token, work, { problem: "takedown_unlisted" });

@@ -1,3 +1,4 @@
+import contract from "../../design/face-contract.json" with { type: "json" };
 import { CHECK_ACCOUNTS } from "../../worker/src/face-check.ts";
 import { threadsFormat } from "../../worker/src/face-list.ts";
 import { ACCOUNT_LINE, ACCOUNT_SIZES, accountCharacterWidth, accountSizesForLength } from "../../worker/src/pages/proof-card.ts";
@@ -24,49 +25,9 @@ if (document.querySelector("#work-editor")) {
   const status = document.querySelector("#work-save-status");
   const error = document.querySelector("#work-save-error");
   const retry = document.querySelector("#work-save-retry");
-  const contrast = document.querySelector("#work-contrast");
-  const checking = document.querySelector("#work-checking");
   const submit = document.querySelector("#work-submit");
   const submitNote = document.querySelector("#work-submit-note");
-  const currentState = document.querySelector("#current-work-state");
-  const cards = document.querySelectorAll(".previews .live-card .proof-card");
-  const frames = {
-    short: document.querySelector(".preview-short .contrast-frames"),
-    long: document.querySelector(".preview-long .contrast-frames"),
-  };
-  const previewChoice = document.querySelector("#preview-account-choice");
-  const contextChoices = document.querySelector("#preview-contexts");
-  const cardContext = document.querySelector("#preview-card-context");
-  const smallContext = document.querySelector('[data-preview-part="small"]');
-  const zoomChoice = document.querySelector("#preview-zoom-choice");
-  const zoom = document.querySelector("#preview-zoom");
-  const faceName = document.querySelector("#preview-face-name");
-  const workArtwork = smallContext.querySelectorAll(".current-face, .preview-comment-face img");
-  const customChoice = document.querySelector("#preview-custom-choice");
-  const customField = document.querySelector("#preview-custom-field");
-  const customInput = document.querySelector("#preview-account");
-  const customCount = document.querySelector("#preview-account-count");
-  const customError = document.querySelector("#preview-account-error");
-  const accountLabels = document.querySelectorAll(".preview-short .card-account, .appearance-short .card-account");
-  const accountHeading = document.querySelector(".preview-short h2.sr");
-  const fixedHeading = accountHeading.textContent;
-  const dropTarget = document.querySelector(".work-preview");
-  const dropHint = document.querySelector("#picture-drop-hint");
-  const pictureForm = document.querySelector("#picture-form");
-  const pictureInput = pictureForm.elements.namedItem("picture");
-  const pictureStatus = document.querySelector("#picture-status");
-  const pictureError = document.querySelector("#picture-error");
-  const history = document.querySelector("#picture-history");
-  const comparison = document.querySelector("#picture-comparison");
-  const compare = document.querySelector("#picture-compare");
-  const restore = document.querySelector("#picture-restore");
-  const shortAccount = ${JSON.stringify(CHECK_ACCOUNTS[0])};
-  const defaultChoice = previewChoice.querySelector("input[checked]");
-  const widths = ${JSON.stringify(accountWidths)};
-  const sizes = ${JSON.stringify(ACCOUNT_SIZES)};
-  const byLength = ${JSON.stringify(sizesByLength)};
-  let shownAccount = defaultChoice.dataset.account;
-  const selectedWork = document.querySelector(".works [aria-current=page]");
+  const confirmation = document.querySelector("#work-confirm");
   const request = window.fetch.bind(window);
   const value = (name) => editor.elements.namedItem(name).value;
   const appearance = () => value("appearance");
@@ -75,108 +36,7 @@ if (document.querySelector("#work-editor")) {
   let savedEdit = 0;
   let saving;
   let timer;
-  let previousPicture;
-  let previousUrl;
-  let pageGeneration = 0;
   let replacing = false;
-  let dragDepth = 0;
-
-  function showAccount(account) {
-    const handle = "@" + account;
-    const width = [...handle].reduce((sum, ch) => sum + widths[ch], 0);
-    const choices = byLength[account.length];
-    const size = choices.find((choice) => width * sizes[choice] <= ${ACCOUNT_LINE}) ?? choices.at(-1);
-    for (const label of accountLabels) {
-      label.textContent = handle;
-      label.className = "card-account " + size;
-    }
-    accountHeading.textContent = fixedHeading.replace("@" + shortAccount, handle);
-    drawComparison();
-  }
-
-  function drawComparison() {
-    if (comparison.hidden) return;
-    const choice = previewChoice.querySelector("input:checked").value;
-    const which = choice === "custom" ? "short" : choice;
-    const card = document.querySelector(".preview-" + which + " .proof-card");
-    const before = card.cloneNode(true);
-    before.querySelector("img.face").src = previousUrl;
-    document.querySelector("#picture-before").replaceChildren(before);
-    document.querySelector("#picture-after").replaceChildren(card.cloneNode(true));
-  }
-
-  function showComparison(open) {
-    comparison.hidden = !open;
-    compare.setAttribute("aria-expanded", String(open));
-    if (open) drawComparison();
-    else for (const card of comparison.querySelectorAll("#picture-before, #picture-after")) card.replaceChildren();
-  }
-
-  function clearPreviousPicture() {
-    showComparison(false);
-    history.hidden = true;
-    if (previousUrl) URL.revokeObjectURL(previousUrl);
-    previousUrl = previousPicture = undefined;
-  }
-
-  function drawPreviewAccount() {
-    const choice = previewChoice.querySelector("input[name=preview]:checked");
-    customField.hidden = choice.value !== "custom";
-    if (choice.value !== "custom") {
-      shownAccount = choice.dataset.account;
-      showAccount(shortAccount);
-      return;
-    }
-    const account = customInput.value;
-    const length = [...account].length;
-    customCount.textContent = length + " / ${threadsFormat.max}";
-    const problem = length < ${threadsFormat.min} ? customError.dataset.empty
-      : length > ${threadsFormat.max} ? customError.dataset.long
-      : customInput.validity.patternMismatch ? customError.dataset.format : "";
-    customError.textContent = problem;
-    customInput.setAttribute("aria-invalid", String(Boolean(problem)));
-    if (!problem) shownAccount = account;
-    showAccount(shownAccount);
-  }
-
-  function drawPreviewContext() {
-    const context = contextChoices.querySelector("input:checked").value;
-    cardContext.hidden = context === "small";
-    smallContext.hidden = context !== "small";
-    cardContext.dataset.previewPart = context === "small" ? "standard" : context;
-    zoomChoice.hidden = context !== "standard";
-    zoom.checked = false;
-  }
-
-  function draw() {
-    const white = appearance() !== "ink";
-    const shade = white ? appearance() : "none";
-    const shadeLabel = contrast.querySelector("[data-current-shade]");
-    if (shadeLabel) {
-      shadeLabel.textContent = options.querySelector("input:checked").labels[0].querySelector("[data-shade]").dataset.shade;
-    }
-    for (const card of cards) {
-      card.classList.toggle("ink-light", white);
-      card.classList.toggle("ink-dark", !white);
-      const layer = card.querySelector(".shade");
-      if (shade === "none") {
-        layer?.remove();
-      } else {
-        const next = layer ?? document.createElement("div");
-        next.className = shade === "standard" ? "shade" : "shade shade-" + shade;
-        if (!layer) card.querySelector(".face").after(next);
-      }
-    }
-    showCheck();
-    drawComparison();
-  }
-
-  function showCheck(failed = false) {
-    const waiting = appearance() !== savedAppearance;
-    checking.textContent = failed ? checking.dataset.failed : checking.dataset.pending;
-    contrast.parentElement.toggleAttribute("data-checking", waiting);
-    for (const frame of Object.values(frames)) frame.classList.toggle("outdated", waiting);
-  }
 
   function warnOfChanges(event) {
     event.preventDefault();
@@ -189,7 +49,10 @@ if (document.querySelector("#work-editor")) {
   }
 
   function pending() {
-    submit.querySelector("button").disabled = true;
+    if (confirmation) {
+      submit.querySelector("button").disabled = true;
+      submitNote.textContent = status.dataset.pending;
+    }
     retry.hidden = true;
     error.hidden = true;
     status.textContent = status.dataset.pending;
@@ -197,26 +60,28 @@ if (document.querySelector("#work-editor")) {
 
   function failed(message) {
     status.textContent = status.dataset.failed;
+    if (confirmation) submitNote.textContent = message;
     error.textContent = message;
     error.hidden = false;
     retry.hidden = false;
-    showCheck(true);
+    canvas?.showCheck(true);
   }
 
   function applySavedPreview(result) {
     revision.value = result.revision;
-    selectedWork.closest("li").querySelector(".work-state").textContent = result.state;
-    currentState.textContent = result.state;
-    const detailsOpen = contrast.querySelector("details")?.open;
-    contrast.innerHTML = result.contrast;
-    const details = contrast.querySelector("details");
-    if (details && detailsOpen) details.open = true;
-    for (const [which, frame] of Object.entries(frames)) frame.innerHTML = result.frames[which];
-    submit.innerHTML = result.submit;
+    if (canvas) return canvas.refresh(result);
+    confirmation.reset();
+    confirmation.elements.revision.value = result.revision;
+    if (edit !== savedEdit) return;
+    submit.querySelector("button").disabled = !result.canSubmit;
     submitNote.innerHTML = result.submitNote;
+    const heading = document.querySelector("h1");
+    heading.textContent = result.submissionTitle;
+    document.title = heading.textContent + document.title.slice(document.title.lastIndexOf("｜"));
+    if (location.href !== confirmation.action) window.history.replaceState(null, "", confirmation.action);
     // A later edit already owns the checkboxes. Its save will refresh them.
     const subjects = editor.querySelector("#work-subjects");
-    if (subjects && edit === savedEdit && typeof result.subjects === "string") {
+    if (subjects.innerHTML !== result.subjects) {
       const active = document.activeElement;
       const focused = subjects.contains(active);
       subjects.innerHTML = result.subjects;
@@ -231,6 +96,16 @@ if (document.querySelector("#work-editor")) {
     if (saving || savedEdit === edit) return saving;
     saving = saveSettings().finally(() => { saving = undefined; });
     return saving;
+  }
+
+  // Wait for an earlier request, then flush only the edit that prompted navigation or replacement.
+  async function flush() {
+    const requested = edit;
+    clearTimeout(timer);
+    await saving;
+    if (requested !== edit || !error.hidden) return false;
+    if (edit !== savedEdit) await save();
+    return requested === edit && edit === savedEdit;
   }
 
   async function saveSettings() {
@@ -254,20 +129,15 @@ if (document.querySelector("#work-editor")) {
 
       savedEdit = sentEdit;
       savedAppearance = sentAppearance;
-      document.querySelector("h1").textContent = result.name;
-      faceName.textContent = result.name;
-      for (const image of workArtwork) image.alt = result.name;
-      document.title = result.name + document.title.slice(document.title.lastIndexOf("｜"));
-      selectedWork.querySelector("span").textContent = result.name;
       applySavedPreview(result);
       // A pause while typing may save a partial name. Keep the active input
       // and its caret so the designer can finish the name.
-      if (!series.contains(document.activeElement)
+      if (series && edit === savedEdit && !series.contains(document.activeElement)
           && form.get("series") === "new" && value("series") === "new"
           && form.get("series_name") === value("series_name")) {
         series.innerHTML = result.series;
       }
-      draw();
+      canvas?.draw();
       if (edit === savedEdit) {
         status.textContent = status.dataset.saved;
         removeEventListener("beforeunload", warnOfChanges);
@@ -277,171 +147,382 @@ if (document.querySelector("#work-editor")) {
     } finally {
       if (edit !== sentEdit) {
         pending();
-        showCheck();
+        canvas?.showCheck();
         schedule();
       }
     }
   }
 
-  function pictureAddress(kind, version) {
-    return editor.action + "/" + kind + ".png?picture=" + version;
-  }
+  function startCanvas() {
+    const contrast = document.querySelector("#work-contrast");
+    const checking = document.querySelector("#work-checking");
+    const currentState = document.querySelector("#current-work-state");
+    const cards = document.querySelectorAll(".previews .live-card .proof-card");
+    const frames = {
+      short: document.querySelector(".preview-short .contrast-frames"),
+      long: document.querySelector(".preview-long .contrast-frames"),
+    };
+    const previewChoice = document.querySelector("#preview-account-choice");
+    const contextChoices = document.querySelector("#preview-contexts");
+    const cardContext = document.querySelector("#preview-card-context");
+    const smallContext = document.querySelector('[data-preview-part="small"]');
+    const zoomChoice = document.querySelector("#preview-zoom-choice");
+    const zoom = document.querySelector("#preview-zoom");
+    const customChoice = document.querySelector("#preview-custom-choice");
+    const customField = document.querySelector("#preview-custom-field");
+    const customInput = document.querySelector("#preview-account");
+    const customCount = document.querySelector("#preview-account-count");
+    const customError = document.querySelector("#preview-account-error");
+    const accountLabels = document.querySelectorAll(".preview-short .card-account, .appearance-short .card-account");
+    const accountHeading = document.querySelector(".preview-short h2.sr");
+    const fixedHeading = accountHeading.textContent;
+    const dropTarget = document.querySelector(".work-preview");
+    const dropHint = document.querySelector("#picture-drop-hint");
+    const pictureForm = document.querySelector("#picture-form");
+    const pictureInput = pictureForm.elements.namedItem("picture");
+    const pictureStatus = document.querySelector("#picture-status");
+    const pictureError = document.querySelector("#picture-error");
+    const pictureHistory = document.querySelector("#picture-history");
+    const comparison = document.querySelector("#picture-comparison");
+    const compare = document.querySelector("#picture-compare");
+    const restore = document.querySelector("#picture-restore");
+    const shortAccount = ${JSON.stringify(CHECK_ACCOUNTS[0])};
+    const defaultChoice = previewChoice.querySelector("input[checked]");
+    const widths = ${JSON.stringify(accountWidths)};
+    const sizes = ${JSON.stringify(ACCOUNT_SIZES)};
+    const byLength = ${JSON.stringify(sizesByLength)};
+    let shownAccount = defaultChoice.dataset.account;
+    let previousPicture;
+    let previousUrl;
+    let pageGeneration = 0;
+    let dragDepth = 0;
 
-  const chooseReplacement = picturePicker(pictureInput, document.querySelector("#replacement-picture-preview"),
-    replacePicture, (progress, problem) => {
-      pictureStatus.textContent = progress;
-      pictureError.textContent = problem;
-    });
+    function showAccount(account) {
+      const handle = "@" + account;
+      const width = [...handle].reduce((sum, ch) => sum + widths[ch], 0);
+      const choices = byLength[account.length];
+      const size = choices.find((choice) => width * sizes[choice] <= ${ACCOUNT_LINE}) ?? choices.at(-1);
+      for (const label of accountLabels) {
+        label.textContent = handle;
+        label.className = "card-account " + size;
+      }
+      accountHeading.textContent = fixedHeading.replace("@" + shortAccount, handle);
+      drawComparison();
+    }
 
-  async function replacePicture(file, restoring = false) {
-    if (!file || replacing) return;
-    replacing = true;
-    const generation = pageGeneration;
-    const focused = document.activeElement;
-    for (const area of [editor, options, submit]) area.inert = true;
-    for (const control of pictureForm.elements) control.disabled = true;
-    restore.disabled = true;
-    pictureError.textContent = "";
-    pictureStatus.textContent = pictureStatus.dataset.pending;
-    try {
-      await saving;
-      if (edit !== savedEdit) {
-        clearTimeout(timer);
-        await save();
-        if (edit !== savedEdit) {
+    function drawComparison() {
+      if (comparison.hidden) return;
+      const choice = previewChoice.querySelector("input:checked").value;
+      const which = choice === "custom" ? "short" : choice;
+      const card = document.querySelector(".preview-" + which + " .proof-card");
+      const before = card.cloneNode(true);
+      before.querySelector("img.face").src = previousUrl;
+      document.querySelector("#picture-before").replaceChildren(before);
+      document.querySelector("#picture-after").replaceChildren(card.cloneNode(true));
+    }
+
+    function showComparison(open) {
+      comparison.hidden = !open;
+      compare.setAttribute("aria-expanded", String(open));
+      if (open) drawComparison();
+      else for (const card of comparison.querySelectorAll("#picture-before, #picture-after")) card.replaceChildren();
+    }
+
+    function clearPreviousPicture() {
+      showComparison(false);
+      pictureHistory.hidden = true;
+      if (previousUrl) URL.revokeObjectURL(previousUrl);
+      previousUrl = previousPicture = undefined;
+    }
+
+    function drawPreviewAccount() {
+      const choice = previewChoice.querySelector("input[name=preview]:checked");
+      customField.hidden = choice.value !== "custom";
+      if (choice.value !== "custom") {
+        shownAccount = choice.dataset.account;
+        showAccount(shortAccount);
+        return;
+      }
+      const account = customInput.value;
+      const length = [...account].length;
+      customCount.textContent = length + " / ${threadsFormat.max}";
+      const problem = length < ${threadsFormat.min} ? customError.dataset.empty
+        : length > ${threadsFormat.max} ? customError.dataset.long
+        : customInput.validity.patternMismatch ? customError.dataset.format : "";
+      customError.textContent = problem;
+      customInput.setAttribute("aria-invalid", String(Boolean(problem)));
+      if (!problem) shownAccount = account;
+      showAccount(shownAccount);
+    }
+
+    const stage = document.querySelector(".preview-card-stage");
+    const viewport = document.querySelector(".preview-card-window");
+    const actual = ${contract.pageCopyWidthPx};
+    let scale;
+
+    // At high zoom the mark's normal position can scroll off either vertical edge.
+    function keepMarkVisible() {
+      viewport.style.setProperty("--mark-top", viewport.scrollTop + 26 + "px");
+      viewport.style.setProperty("--mark-bottom", viewport.scrollTop + viewport.clientHeight - 26 + "px");
+    }
+    viewport.addEventListener("scroll", keepMarkVisible);
+
+    function drawZoom() {
+      if (cardContext.dataset.previewPart !== "standard") {
+        stage.style.removeProperty("width");
+        return;
+      }
+      // Fit the borderless standard view without the scrollbars left by the previous zoom.
+      const { offsetWidth, offsetHeight } = viewport;
+      if (!offsetWidth || !offsetHeight) return;
+      const width = scale ? actual * scale : Math.min(offsetWidth, offsetHeight * ${contract.card.widthUnits / contract.card.heightUnits});
+      stage.style.width = Math.floor(width) + "px";
+      keepMarkVisible();
+      document.querySelector("#zoom-level").value = Math.round(width / actual * 100) + "%";
+    }
+
+    function fit() {
+      scale = undefined;
+      drawZoom();
+      viewport.scrollTo(0, 0);
+    }
+
+    function magnify(factor) {
+      scale = factor === 1 ? 1 : Math.min(3, Math.max(.1, stage.offsetWidth / actual * factor));
+      drawZoom();
+      viewport.scrollTo((viewport.scrollWidth - viewport.clientWidth) / 2, (viewport.scrollHeight - viewport.clientHeight) / 2);
+    }
+
+    function drawPreviewContext() {
+      const context = contextChoices.querySelector("input:checked").value;
+      cardContext.hidden = context === "small";
+      smallContext.hidden = context !== "small";
+      cardContext.dataset.previewPart = context === "small" ? "standard" : context;
+      zoomChoice.hidden = context !== "standard";
+      fit();
+    }
+
+    function draw() {
+      const white = appearance() !== "ink";
+      const shade = white ? appearance() : "none";
+      for (const card of cards) {
+        card.classList.toggle("ink-light", white);
+        card.classList.toggle("ink-dark", !white);
+        const layer = card.querySelector(".shade");
+        if (shade === "none") {
+          layer?.remove();
+        } else {
+          const next = layer ?? document.createElement("div");
+          next.className = shade === "standard" ? "shade" : "shade shade-" + shade;
+          if (!layer) card.querySelector(".face").after(next);
+        }
+      }
+      showCheck();
+      drawComparison();
+    }
+
+    function showCheck(failed = false) {
+      const waiting = appearance() !== savedAppearance;
+      checking.textContent = failed ? checking.dataset.failed : checking.dataset.pending;
+      contrast.parentElement.toggleAttribute("data-checking", waiting);
+      for (const frame of Object.values(frames)) frame.classList.toggle("outdated", waiting);
+    }
+
+    function pictureAddress(kind, version) {
+      return editor.action + "/" + kind + ".png?picture=" + version;
+    }
+
+    function refresh(result) {
+      submit.elements.revision.value = result.revision;
+      currentState.textContent = result.state;
+      const detailsOpen = contrast.querySelector("details")?.open;
+      contrast.innerHTML = result.contrast;
+      const details = contrast.querySelector("details");
+      if (details && detailsOpen) details.open = true;
+      for (const [which, frame] of Object.entries(frames)) frame.innerHTML = result.frames[which];
+    }
+
+    const chooseReplacement = picturePicker(pictureInput, document.querySelector("#replacement-picture-preview"),
+      replacePicture, (progress, problem) => {
+        pictureStatus.textContent = progress;
+        pictureError.textContent = problem;
+      });
+
+    async function replacePicture(file, restoring = false) {
+      if (!file || replacing) return;
+      replacing = true;
+      const generation = pageGeneration;
+      const focused = document.activeElement;
+      for (const area of [editor, options, submit]) area.inert = true;
+      for (const control of pictureForm.elements) control.disabled = true;
+      restore.disabled = true;
+      pictureError.textContent = "";
+      pictureStatus.textContent = pictureStatus.dataset.pending;
+      try {
+        if (!await flush()) {
           pictureError.textContent = error.textContent;
           return;
         }
-      }
-      let original;
-      if (!restoring) {
-        const response = await request(pictureAddress("original", pictureForm.dataset.picture), { redirect: "error" });
-        if (response.status === 404) {
-          pictureError.textContent = pictureError.dataset.changed;
+        let original;
+        if (!restoring) {
+          const response = await request(pictureAddress("original", pictureForm.dataset.picture), { redirect: "error" });
+          if (response.status === 404) {
+            pictureError.textContent = pictureError.dataset.changed;
+            return;
+          }
+          if (!response.ok) throw new Error("original picture unavailable");
+          original = await response.blob();
+        }
+        const body = new FormData();
+        body.set("picture", file, file.name || "original.png");
+        const address = new URL(pictureForm.action);
+        address.searchParams.set("revision", revision.value);
+        const response = await request(address, {
+          method: "POST",
+          mode: "same-origin",
+          redirect: "error",
+          headers: { Accept: "application/json" },
+          body,
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          pictureError.textContent = result.message;
           return;
         }
-        if (!response.ok) throw new Error("original picture unavailable");
-        original = await response.blob();
+        const version = result.pictureVersion;
+        const copy = pictureAddress("copy", version);
+        const thumbnail = pictureAddress("thumbnail", version);
+        for (const image of dropTarget.querySelectorAll(".proof-card img.face, .preview-comment-face img")) image.src = copy;
+        smallContext.querySelector(".current-face").src = thumbnail;
+        for (const image of options.querySelectorAll("img.face")) image.src = copy;
+        for (const choice of options.querySelectorAll(".appearance-option")) {
+          choice.querySelector(".appearance-result").textContent = result.appearances[choice.querySelector("input").value];
+        }
+        pictureForm.dataset.picture = version;
+        applySavedPreview(result);
+        clearPreviousPicture();
+        if (original && generation === pageGeneration) {
+          previousPicture = original;
+          previousUrl = URL.createObjectURL(original);
+          pictureHistory.hidden = false;
+        } else if (restoring) {
+          previewChoice.querySelector("input:checked").focus();
+        }
+        pictureStatus.textContent = restoring ? pictureStatus.dataset.restored : pictureStatus.dataset.saved;
+      } catch {
+        pictureError.textContent = pictureError.dataset.failed;
+      } finally {
+        replacing = false;
+        for (const area of [editor, options, submit]) area.inert = false;
+        for (const control of pictureForm.elements) control.disabled = false;
+        restore.disabled = false;
+        if (pictureForm.contains(focused) && document.activeElement === document.body) focused.focus();
+        if (pictureError.textContent) pictureStatus.textContent = "";
       }
-      const body = new FormData();
-      body.set("picture", file, file.name || "original.png");
-      const address = new URL(pictureForm.action);
-      address.searchParams.set("revision", revision.value);
-      const response = await request(address, {
-        method: "POST",
-        mode: "same-origin",
-        redirect: "error",
-        headers: { Accept: "application/json" },
-        body,
-      });
-      const result = await response.json();
-      if (!response.ok) {
-        pictureError.textContent = result.message;
-        return;
+    }
+
+    const isFileDrag = (event) => event.dataTransfer?.types.includes("Files");
+    function showDropHint(active) {
+      dropTarget.toggleAttribute("data-picture-hover", active);
+      dropHint.hidden = !active;
+    }
+    dropTarget.addEventListener("dragenter", (event) => {
+      if (isFileDrag(event) && !replacing) {
+        dragDepth++;
+        showDropHint(true);
       }
-      const version = result.pictureVersion;
-      const copy = pictureAddress("copy", version);
-      const thumbnail = pictureAddress("thumbnail", version);
-      for (const image of dropTarget.querySelectorAll(".proof-card img.face, .preview-comment-face img")) image.src = copy;
-      for (const image of [selectedWork.querySelector("img"), smallContext.querySelector(".current-face")]) image.src = thumbnail;
-      for (const choice of options.querySelectorAll(".appearance-option")) {
-        choice.querySelector(".appearance-result").textContent = result.appearances[choice.querySelector("input").value];
+    });
+    dropTarget.addEventListener("dragleave", () => {
+      if (dragDepth > 0 && --dragDepth === 0) showDropHint(false);
+    });
+    addEventListener("dragover", (event) => {
+      if (!isFileDrag(event)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = !replacing && dropTarget.contains(event.target) ? "copy" : "none";
+    });
+    addEventListener("drop", (event) => {
+      if (!isFileDrag(event)) return;
+      event.preventDefault();
+      dragDepth = 0;
+      showDropHint(false);
+      if (replacing || !dropTarget.contains(event.target)) return;
+      const files = event.dataTransfer.files;
+      if (files.length === 1) void chooseReplacement(files[0]);
+      else if (files.length > 1) {
+        pictureStatus.textContent = "";
+        pictureError.textContent = pictureError.dataset.single;
       }
-      pictureForm.dataset.picture = version;
-      applySavedPreview(result);
+    });
+    pictureForm.addEventListener("submit", (event) => {
+      event.preventDefault();
+      void chooseReplacement(pictureInput.files[0]);
+    });
+    compare.addEventListener("click", () => showComparison(comparison.hidden));
+    restore.addEventListener("click", () => void replacePicture(previousPicture, true));
+    addEventListener("pagehide", () => {
+      pageGeneration++;
       clearPreviousPicture();
-      if (original && generation === pageGeneration) {
-        previousPicture = original;
-        previousUrl = URL.createObjectURL(original);
-        history.hidden = false;
-      } else if (restoring) {
-        previewChoice.querySelector("input:checked").focus();
-      }
-      pictureStatus.textContent = restoring ? pictureStatus.dataset.restored : pictureStatus.dataset.saved;
-    } catch {
-      pictureError.textContent = pictureError.dataset.failed;
-    } finally {
-      replacing = false;
-      for (const area of [editor, options, submit]) area.inert = false;
-      for (const control of pictureForm.elements) control.disabled = false;
-      restore.disabled = false;
-      if (pictureForm.contains(focused) && document.activeElement === document.body) focused.focus();
-      if (pictureError.textContent) pictureStatus.textContent = "";
-    }
+    });
+
+    zoom.addEventListener("click", () => magnify(1));
+    document.querySelector("#preview-fit").addEventListener("click", fit);
+    document.querySelector("#zoom-in").addEventListener("click", () => magnify(1.25));
+    document.querySelector("#zoom-out").addEventListener("click", () => magnify(.8));
+    new ResizeObserver(drawZoom).observe(viewport);
+    defaultChoice.checked = true;
+    customInput.value = "";
+    customChoice.hidden = false;
+    previewChoice.addEventListener("input", drawPreviewAccount);
+    contextChoices.querySelector('input[value="standard"]').checked = true;
+    contextChoices.addEventListener("input", drawPreviewContext);
+    drawPreviewContext();
+    contextChoices.hidden = false;
+    draw();
+    return { draw, showCheck, refresh };
   }
 
-  const isFileDrag = (event) => event.dataTransfer?.types.includes("Files");
-  function showDropHint(active) {
-    dropTarget.toggleAttribute("data-picture-hover", active);
-    dropHint.hidden = !active;
+  const canvas = options ? startCanvas() : null;
+  if (confirmation) {
+    // A restored page must never carry an agreement over to another revision.
+    addEventListener("pageshow", () => confirmation.reset());
+    confirmation.addEventListener("submit", event => {
+      if (edit !== savedEdit) event.preventDefault();
+    });
   }
-  dropTarget.addEventListener("dragenter", (event) => {
-    if (isFileDrag(event) && !replacing) {
-      dragDepth++;
-      showDropHint(true);
-    }
-  });
-  dropTarget.addEventListener("dragleave", () => {
-    if (dragDepth > 0 && --dragDepth === 0) showDropHint(false);
-  });
-  addEventListener("dragover", (event) => {
-    if (!isFileDrag(event)) return;
+  // Finish a pending save before either navigation, without leaving on failure.
+  async function leave(event) {
+    if (replacing) { event.preventDefault(); return; }
+    if (edit === savedEdit) return;
     event.preventDefault();
-    event.dataTransfer.dropEffect = !replacing && dropTarget.contains(event.target) ? "copy" : "none";
-  });
-  addEventListener("drop", (event) => {
-    if (!isFileDrag(event)) return;
-    event.preventDefault();
-    dragDepth = 0;
-    showDropHint(false);
-    if (replacing || !dropTarget.contains(event.target)) return;
-    const files = event.dataTransfer.files;
-    if (files.length === 1) void chooseReplacement(files[0]);
-    else if (files.length > 1) {
-      pictureStatus.textContent = "";
-      pictureError.textContent = pictureError.dataset.single;
-    }
-  });
-  pictureForm.addEventListener("submit", (event) => {
-    event.preventDefault();
-    void chooseReplacement(pictureInput.files[0]);
-  });
-  compare.addEventListener("click", () => showComparison(comparison.hidden));
-  restore.addEventListener("click", () => void replacePicture(previousPicture, true));
-  addEventListener("pagehide", () => {
-    pageGeneration++;
-    clearPreviousPicture();
-  });
-
-  defaultChoice.checked = true;
-  customInput.value = "";
-  customChoice.hidden = false;
-  previewChoice.addEventListener("input", drawPreviewAccount);
-  contextChoices.querySelector('input[value="standard"]').checked = true;
-  contextChoices.addEventListener("input", drawPreviewContext);
-  drawPreviewContext();
-  contextChoices.hidden = false;
-  draw();
+    if (!error.hidden) { retry.focus(); return; }
+    const target = event.currentTarget;
+    if (!await flush() || replacing) return;
+    if (target === submit) submit.requestSubmit();
+    else location.assign(target.href);
+  }
+  document.querySelector("[data-back]").addEventListener("click", leave);
+  if (!confirmation) submit.addEventListener("submit", leave);
   if (edit !== savedEdit) {
     retry.hidden = false;
-    showCheck(true);
+    canvas?.showCheck(true);
     addEventListener("beforeunload", warnOfChanges);
   }
   function changed() {
     edit++;
-    draw();
+    confirmation?.reset();
+    canvas?.draw();
     pending();
     addEventListener("beforeunload", warnOfChanges);
     schedule();
   }
   editor.addEventListener("input", changed);
-  options.addEventListener("input", changed);
+  options?.addEventListener("input", changed);
   editor.addEventListener("submit", (event) => {
     event.preventDefault();
     void save();
   });
   retry.addEventListener("click", () => {
-    showCheck();
+    canvas?.showCheck();
     pending();
     void save();
   });
