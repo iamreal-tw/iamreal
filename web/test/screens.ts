@@ -318,6 +318,12 @@ function expectedScreens(group: Group): string[] {
   return listed().filter(({ group: listedGroup }) => listedGroup === group).map(({ file }) => file);
 }
 
+/** Check the actual output while the browser test that took the screens is still running. */
+export function checkScreens(group: Group, dir: string): void {
+  const missing = expectedScreens(group).filter((file) => !existsSync(join(dir, file)));
+  if (missing.length > 0) throw new Error(`${group} did not take ${missing.join(", ")}`);
+}
+
 /** Copies the group's files from where a test left them. `from` gives a file's name there. */
 function copy(group: Group, dir: string, out: string, from: (file: string) => string = (file) => file): void {
   for (const file of expectedScreens(group)) copyFileSync(join(dir, from(file)), join(out, file));
@@ -384,8 +390,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     // What an earlier run left is not what this one took.
     for (const file of files) rmSync(join(out, file), { force: true });
     await TAKE[group](out, lastRun);
-    const missing = files.filter((file) => !existsSync(join(out, file)));
-    if (missing.length > 0) throw new Error(`${group} did not take ${missing.join(", ")}`);
+    checkScreens(group, out);
     console.log(`${group}: ${files.length} screens in ${out}`);
   }
   process.exit(0);
