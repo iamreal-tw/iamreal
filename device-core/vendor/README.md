@@ -14,6 +14,8 @@
 
 在主機設定 `device-core/README.md` 列出的測試環境後，執行 `cargo test --locked --release`。測試會比對兩代重建金鑰的 Hyrax 生成元、每份矩陣的遮罩列，以及裝置交給原版驗證器的證明。
 
-從原版和此版本的 `device-core/` 各以 `cargo build --release --locked --target wasm32-wasip1 --features browser-bench --example browser-proof` 建置，再從根目錄執行 `node --experimental-strip-types web/test/browser-proof/compare-witness.mjs <原版測試 WASM> <新版測試 WASM> <電路重建目錄>`。同一假見證先用原版記下當次 WASI 亂數，再在新版逐次重播，比對整份序列化證明，最後用新實例與新亂數逐欄檢查遮罩。重播只存在 Node 測試程式中，使用的原始出證入口由 `browser-bench` 啟用。
+每次修改 `device-core/vendor/spartan2/` 都要執行以下見證比對，並把 G2、G3 的結果貼進 PR 說明。
+
+從匯入前的 `a8d387a3` 和此版本的 `device-core/` 各以 `CARGO_PROFILE_RELEASE_PANIC=abort cargo build --release --locked --target wasm32-wasip1 -p iamreal-device-core --features browser-bench --example browser-proof` 建置。測試成品在各自的 `target/wasm32-wasip1/release/examples/browser_proof.wasm`。再從根目錄執行 `node --experimental-strip-types web/test/browser-proof/compare-witness.mjs <原版測試 WASM> <新版測試 WASM> <電路重建目錄>`。同一假見證先用原版記下當次 WASI 亂數，再在新版逐次重播，比對整份序列化證明，最後用新實例與新亂數逐欄檢查遮罩。重播只存在 Node 測試程式中，使用的原始出證入口由 `browser-bench` 啟用。
 
 發行原生庫以預設功能建置，網頁以 `web/scripts/build-wasm.sh` 建置。執行 `node device-core/prover/tests/check-release-entries.mjs <發行原生庫> <發行 browser_proof.wasm>`，會檢查兩個成品的符號與 WASI 亂數匯入。

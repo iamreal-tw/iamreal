@@ -1,4 +1,4 @@
-//! Exercise the pinned wire layout on a small key before reserving the real matrices.
+//! Compare the pinned decoder with Serde and inspect the rebuilt key layout.
 use ff::Field;
 use spartan2::{
     provider::T256HyraxEngine,
@@ -108,5 +108,25 @@ fn both_rebuilt_key_pairs_have_the_mask_rows_and_generators() {
                 assert_eq!(word(&mut f), padded + 1 + public);
             }
         }
+    }
+}
+
+#[test]
+fn both_rebuilt_proving_keys_match_serde_field_by_field() {
+    use iamreal_device_core::artifacts::BUILT_IN;
+    use sha2::{Digest, Sha256};
+
+    let root = std::path::PathBuf::from(std::env::var_os("IAMREAL_CARD_PROOF_BUILD").unwrap());
+    for (bits, files) in [("2048", BUILT_IN.rs2048), ("4096", BUILT_IN.rs4096)] {
+        let bytes = std::fs::read(root.join(bits).join("proving.key")).unwrap();
+        assert_eq!(Sha256::digest(&bytes)[..], files.proving_key, "rs{bits} PK");
+        let checked = Key::from_authenticated_bytes(&bytes).unwrap();
+        let generic: Key = bincode::deserialize(&bytes).unwrap();
+        assert!(
+            bincode::serialize(&checked.ck).unwrap() == bincode::serialize(&generic.ck).unwrap(),
+            "rs{bits} commitment key"
+        );
+        assert!(checked.S == generic.S, "rs{bits} shape and CSR matrices");
+        assert_eq!(checked.vk_digest, generic.vk_digest, "rs{bits} VK digest");
     }
 }

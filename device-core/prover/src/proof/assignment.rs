@@ -69,7 +69,6 @@ pub(super) fn prove_assignment(
 // Circom's first wire is the implicit constant one. Then come the public
 // wires, followed by auxiliary wires in R1CS order. The authenticated key
 // already contains the constraints.
-#[derive(Clone)]
 pub(super) struct Assignment {
     wires: Vec<Scalar>,
     private_start: usize,

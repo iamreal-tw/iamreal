@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Compare the complete vendored tree with the pinned upstream Git tree."""
+import argparse
 import hashlib
 from pathlib import Path
 import stat
 import subprocess
-import sys
 import tempfile
+import time
 
 PIN = "0578977f51cf0989dc90ec4fec5a951e5cec7fe8"
 ORIGIN = "https://github.com/0xVikasRushi/Spartan2.git"
@@ -26,6 +27,8 @@ def verify(repo):
     expected = upstream.copy()
     manifest = (HERE / "spartan2-changes.txt").read_text()
     for line in manifest.splitlines():
+        if line.startswith("#"):
+            continue
         original, modified, name = line.split()
         if original == "-":
             if name in expected:
@@ -55,12 +58,20 @@ def verify(repo):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 2:
-        verify(sys.argv[1])
-    elif len(sys.argv) == 1:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("repo", nargs="?", help="local upstream Git repository")
+    parser.add_argument("--fetch-attempts", type=int, choices=(1, 2, 3), default=1)
+    args = parser.parse_args()
+    if args.repo:
+        verify(args.repo)
+    else:
         with tempfile.TemporaryDirectory() as cache:
             subprocess.run(["git", "init", "--quiet", "--bare", cache], check=True)
-            subprocess.run(["git", "-C", cache, "fetch", "--depth=1", ORIGIN, PIN], check=True)
+            for attempt in range(1, args.fetch_attempts + 1):
+                fetch = subprocess.run(["git", "-C", cache, "fetch", "--depth=1", ORIGIN, PIN])
+                if fetch.returncode == 0:
+                    break
+                if attempt == args.fetch_attempts:
+                    fetch.check_returncode()
+                time.sleep(2 * attempt)
             verify(cache)
-    else:
-        sys.exit("usage: verify-spartan2.py [local upstream Git repository]")

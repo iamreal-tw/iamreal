@@ -125,13 +125,16 @@ fn folded_eval_table<E: Engine>(
   let mut combined = vec![E::Scalar::ZERO; columns];
   let mut scratch = vec![E::Scalar::ZERO; columns];
   evaluate(&shape.A, &mut combined);
-  for (matrix, weight) in [(&shape.B, r), (&shape.C, r * r)] {
-    evaluate(matrix, &mut scratch);
-    combined.par_iter_mut().zip(&mut scratch).for_each(|(out, term)| {
-      *out += weight * *term;
-      *term = E::Scalar::ZERO;
-    });
-  }
+  evaluate(&shape.B, &mut scratch);
+  combined.par_iter_mut().zip(&mut scratch).for_each(|(out, b)| {
+    *out += r * *b;
+    *b = E::Scalar::ZERO;
+  });
+  evaluate(&shape.C, &mut scratch);
+  let r2 = r * r;
+  combined.par_iter_mut().zip(&scratch).for_each(|(out, c)| {
+    *out += r2 * c;
+  });
   combined
 }
 
@@ -484,7 +487,7 @@ where
     }
 
     // compute the full satisfying assignment by concatenating W.W, 1, and U.X
-    let mut z = Vec::with_capacity(W.W.len() + 1 + U.public_values.len() + U.challenges.len());
+    let mut z = Vec::with_capacity(2 * num_vars);
     z.extend_from_slice(&W.W);
     z.push(E::Scalar::ONE);
     z.extend_from_slice(&U.public_values);

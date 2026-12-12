@@ -10,7 +10,7 @@ use bellpepper_core::{ConstraintSystem, SynthesisError, num::AllocatedNum};
 /// (3) the prover commits to aux variables
 /// (4) The circuit checks a set of constraints over witness = (shared, precommitted, aux)
 /// The public IO includes the challenge and other things made public by the circuit
-pub trait SpartanCircuit<E: Engine>: Send + Sync + Clone {
+pub trait SpartanCircuit<E: Engine>: Send + Sync {
   /// Returns the public values of the circuit, which is the list of values that will be made public
   /// The circuit must make public these values followed by the challenges generated via the transcript
   fn public_values(&self) -> Result<Vec<E::Scalar>, SynthesisError>;

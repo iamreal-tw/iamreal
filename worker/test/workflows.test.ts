@@ -3760,6 +3760,30 @@ test("the device-core check verifies C proofs using both rebuilt circuits and th
   });
 });
 
+test("CI checks release entries on the products already built for browser and device-core", () => {
+  const script = "node device-core/prover/tests/check-release-entries.mjs";
+  for (const [file, job, build, check, args, condition] of [
+    [B, "browser-tests", "Build the browser WASM", "Check the release WASM entries", "--wasm web/spartan/browser_proof.wasm", "matrix.tests == 'test:ui:1'"],
+    [C, "device-core", "cargo test, including C proofs for G2 and G3", "Check the release native library entries", "--native device-core/target/release/libiamreal_device_core.a", undefined],
+  ] as const) {
+    const steps = stepsOf(file, job);
+    const built = steps.findIndex((s) => s.name === build);
+    const checked = steps.findIndex((s) => s.name === check);
+    assert.ok(built >= 0 && checked > built);
+    assert.equal(steps[checked]!.run, `${script} ${args}`);
+    assert.equal(steps[checked]!.if, condition);
+    assert.equal(steps[checked]!["continue-on-error"], undefined);
+  }
+  assert.ok(browserParts().includes("test:ui:1"));
+});
+
+test("the device-core check compares Spartan2 with at most three upstream fetch attempts", () => {
+  const step = stepsOf(C, "device-core").find((s) => s.name === "Compare the vendored Spartan2 with the pinned upstream tree");
+  assert.equal(step?.run, "python3 device-core/vendor/verify-spartan2.py --fetch-attempts 3");
+  assert.equal(step.if, undefined);
+  assert.equal(step["continue-on-error"], undefined);
+});
+
 test("the device-core cache builds with the same native witness as the check", () => {
   for (const name of ["Rebuild and check the G2 and G3 circuit artifacts", "Build the native circom witness calculators", "cargo clippy"]) {
     assert.equal(commandOf(K, "cache-device-core", name), commandOf(C, "device-core", name));
