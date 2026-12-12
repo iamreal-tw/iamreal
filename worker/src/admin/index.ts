@@ -34,6 +34,7 @@
 import { now } from "#target";
 import { REASON_MOST, type Turn, cardProofsSwitchOf, isReason } from "../card-proofs-switch.ts";
 import { isPauseReason, proofLogSettingsOf } from "../settings.ts";
+import { SITE_HOSTS } from "../site-hosts.ts";
 import { removeFromLocalCache } from "../local-cache.ts";
 import { publicSiteRoot } from "../pages/layout.ts";
 import { facePagePath } from "../pages/face-links.ts";
@@ -464,10 +465,11 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const before = asked.url.searchParams.get("report-before");
     if (before !== null && !NAME.test(before)) return notFound(asked);
     const listed = await listedOrNull(env);
-    const root = publicSiteRoot({ host: proofLogSettingsOf(env).siteHost });
-    const code = reportedFaceCode(f.message, root);
+    const kind = env.PROOF_LOG_KIND;
+    const root = kind === "test" || kind === "production" ? publicSiteRoot({ host: SITE_HOSTS[kind] }) : null;
+    const code = root === null ? null : reportedFaceCode(f.message, root);
     let report = null;
-    if (code !== null) {
+    if (root !== null && code !== null) {
       const href = new URL(facePagePath(code), root).href;
       const [faces, related] = await Promise.all([
         orNull("reported_face", () => facesOf(env).now()),

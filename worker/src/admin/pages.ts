@@ -2,16 +2,15 @@
 // feedback, one feedback with the form of its marks, the page of the switch
 // that stops taking card proofs, and the page that says what was not found
 // or not done; the pages of faces are faces-page.ts and arrange-page.ts, and
-// the frame they are all in is frame.ts. They are
-// the maintainers' pages, not the public's, so their words are written here
-// (the states and the filters in views.ts) and not in design/copy/, as the maintainers' page of counts
-// (scripts/maintainer-page.ts) does.
+// the frame they are all in is frame.ts. The face report panel draws its
+// wording from design/copy/admin.md. Feedback states and filters are in views.ts.
 //
 // Every field of a feedback came from a stranger: each is put in with
 // `html` (pages/html.ts), which escapes it, so a `<script>` in a text shows
 // as the characters it is. There is no script on these pages at all
-// (headers.ts, ADMIN_HEADERS), and nothing a feedback holds is put in an
-// address, but its name, which is in its form (feedback-store.ts, NAME).
+// (headers.ts, ADMIN_HEADERS). Address components derived from a feedback
+// are limited to its storage name and a validated face code on the configured
+// public site (feedback-store.ts, NAME and reportedFaceCode).
 // A screenshot is an <img> of the admin's own address for it, which answers
 // it as one of the two types it was checked as when it was received, with
 // nosniff (index.ts): a file that only says it is an image is not a page.

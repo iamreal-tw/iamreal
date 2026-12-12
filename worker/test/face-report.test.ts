@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
-import { ADMIN, accessJwt, certsOf, maintainerClaims, serviceTokenClaims, signingKey } from "./access.ts";
+import { ADMIN, type SigningKey, accessJwt, certsOf, maintainerClaims, serviceTokenClaims, signingKey } from "./access.ts";
 import { block, unescapeHtml } from "./copy.ts";
 import { darkPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
@@ -9,30 +9,35 @@ import { START } from "./records.ts";
 const SITE = "https://test.iamreal.tw";
 const ADMIN_ORIGIN = `https://${ADMIN.host}`;
 const FACE = "/faces/black-bear";
-const [panel, listed, unlisted, missing, unavailable, related, , sameMessage, , , lookBack] = block("admin.md", "回饋提到的卡面");
+const [panel, listed, unlisted, missing, unavailable, related, received, sameMessage, noMatch, , lookBack] = block("admin.md", "回饋提到的卡面");
 let worker: TestWorker;
+let key: SigningKey;
 let maintainer: string;
 let serviceToken: string;
 let sendCount = 0;
 
 before(async () => {
-  worker = await startWorker();
-  const key = await signingKey("report-test-key");
-  await worker.setAccessCerts(certsOf(key));
-  await worker.setClock(START);
+  key = await signingKey("report-test-key");
   maintainer = await accessJwt(key, maintainerClaims(START));
   serviceToken = await accessJwt(key, serviceTokenClaims(START));
-  assert.equal(await worker.faces.setCategory("animals", "動物", 1, []), "done");
-  const listing = await worker.faces.list({
-    code: "black-bear", name: "台灣黑熊", credit: "@alice", creditUrl: "",
-    designer: "official", series: null, ink: "light", shade: "standard", licence: "repository",
-  }, ["animals"], await darkPicture());
-  assert.ok(listing.listed, JSON.stringify(listing));
+  worker = await startWorker();
+  await prepare(worker, "台灣黑熊");
 });
 after(() => worker?.close());
 
-function admin(path: string, jwt: string, body?: string): Promise<Response> {
-  return worker.fetch(`${ADMIN_ORIGIN}${path}`, {
+async function prepare(instance: TestWorker, name: string) {
+  await instance.setAccessCerts(certsOf(key));
+  await instance.setClock(START);
+  assert.equal(await instance.faces.setCategory("animals", "動物", 1, []), "done");
+  const listing = await instance.faces.list({
+    code: "black-bear", name, credit: "@alice", creditUrl: "",
+    designer: "official", series: null, ink: "light", shade: "standard", licence: "repository",
+  }, ["animals"], await darkPicture());
+  assert.ok(listing.listed, JSON.stringify(listing));
+}
+
+function admin(path: string, jwt: string, body?: string, instance = worker): Promise<Response> {
+  return instance.fetch(`${ADMIN_ORIGIN}${path}`, {
     redirect: "manual",
     headers: { "Cf-Access-Jwt-Assertion": jwt, ...(body !== undefined && {
       "Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Site": "same-origin", Origin: ADMIN_ORIGIN,
@@ -73,9 +78,11 @@ test("a maintainer can recognize a resend and mark it after checking the current
   const again = await report(message);
   assert.notEqual(again, first);
   const detail = await (await admin(again, maintainer)).text();
+  assert.ok(detail.includes(`<h2>${panel}</h2>`));
   assert.match(detail, /href="https:\/\/test\.iamreal\.tw\/faces\/black-bear"[^>]*>台灣黑熊<\/a>/);
   assert.ok(detail.includes(listed!));
   assert.ok(detail.includes(`href="${first}?show=all"`));
+  assert.ok(detail.includes(received!.split("{time} ")[1]!));
   assert.ok(detail.includes(sameMessage!));
 
   const marked = await admin(`${again}/state`, maintainer, "show=all&state=wontfix");
@@ -93,19 +100,50 @@ test("a maintainer can recognize a resend and mark it after checking the current
   assert.equal(await worker.faces.unlist("black-bear"), "done");
   assert.ok((await (await admin(again, maintainer)).text()).includes(unlisted!));
   const face = await (await worker.fetch(FACE)).text();
-  assert.match(face, /這張卡面已下架。/);
+  const [publicUnlisted] = block("face-page.md", "已下架");
+  assert.ok(face.includes(publicUnlisted!));
   assert.doesNotMatch(face, /假檢舉/);
 });
 
 test("an unknown face has a status and a foreign link remains plain feedback text", async () => {
   const absent = await report(`${SITE}/faces/missing\n\n假檢舉`);
   assert.ok((await (await admin(absent, maintainer)).text()).includes(missing!));
-  for (const url of [`${SITE}.example.com${FACE}`, `${SITE}${FACE}?private=alice`, `https://test.iamreal.tw@other.example${FACE}`]) {
+  for (const url of [`${SITE}.example.com${FACE}`, `${SITE}${FACE}?private=alice`, `https://test.iamreal.tw@other.example${FACE}`, `${SITE}/faces/island`, `${SITE}/faces/toolong-code`]) {
     const foreign = await report(`${url}\n\n假檢舉`);
     const detail = await (await admin(foreign, maintainer)).text();
     assert.ok(detail.includes(url));
     assert.ok(!detail.includes(`href="${url}"`));
     assert.ok(!detail.includes(panel!));
+  }
+});
+
+test("a report still resolves by code after the work is renamed", async () => {
+  const prior = await startWorker();
+  try {
+    await prepare(prior, "黑熊");
+    const path = await report(`${SITE}${FACE}#report-problem\n\n假檢舉`);
+    const receipt = (await worker.connectionLog()).find(({ key }) => key.endsWith(`${path.split("/").at(-1)}.json`));
+    assert.ok(receipt);
+    // This base has no rename action. Keep the same receipt across the two versions of the face.
+    await prior.putInConnectionLogBucket(receipt.key, receipt.text);
+    const before = await (await admin(path, maintainer, undefined, prior)).text();
+    assert.ok(before.includes(`href="${SITE}${FACE}" rel="noreferrer">黑熊</a>`));
+    const after = await (await admin(path, maintainer)).text();
+    assert.ok(after.includes(`href="${SITE}${FACE}" rel="noreferrer">台灣黑熊</a>`));
+  } finally {
+    await prior.close();
+  }
+});
+
+test("a problem with card proof settings does not block existing feedback", async () => {
+  const path = await report("一般回饋");
+  await worker.setSettings({ CARD_PROOFS_PAUSED: "yes" });
+  try {
+    const response = await admin(path, maintainer);
+    assert.equal(response.status, 200);
+    assert.match(await response.text(), /一般回饋/);
+  } finally {
+    await worker.setSettings({});
   }
 });
 
@@ -116,6 +154,7 @@ test("maintainers can review older matches beyond the newest batch", async () =>
   for (let i = 0; i < 20; i++) await report(`其他回饋 ${i + 1}`);
   const current = await report(`${link}\n\n另一則假檢舉`);
   const firstPage = await (await admin(current, maintainer)).text();
+  assert.ok(firstPage.includes(noMatch!));
   assert.ok(!firstPage.includes(`href="${older}?show=all"`));
   const olderPage = /href="([^"]+#face-report)">([^<]+)<\/a>/.exec(firstPage);
   assert.equal(olderPage?.[2], lookBack);
