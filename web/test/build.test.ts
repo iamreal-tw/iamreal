@@ -70,7 +70,8 @@ function realCardOnly(code: string, mode: string, fileOrigins: readonly string[]
   assert.ok(code.includes("http://localhost:61161"), `${mode}: the component's address`);
   assert.ok(MOICA_KEYS.every((k) => code.includes(k)), `${mode}: MOICA's issuer keys`);
   // Nothing of the fake card (src/card/fake.ts), the test target or the fake component.
-  for (const s of ["the card signs 31 bytes", "__IAMREAL_TEST", "FakeCard", "fake-component", "testIssuer", "PRIVATE KEY", "pkcs8"]) {
+  for (const s of ["the card signs 31 bytes", "__IAMREAL_TEST", "FakeCard", "fake-component", "testIssuer",
+    "proveFakeCardWitnessTwice", "PRIVATE KEY", "pkcs8"]) {
     assert.ok(!code.includes(s), `${mode}: the build contains ${JSON.stringify(s)}`);
   }
   // The only addresses outside the page's own origin are the component's, the public file domains and the app domain's link.

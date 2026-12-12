@@ -5,7 +5,8 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { assertCardProofInstance, nativeProofFixture } from "../web/test/fixtures/native-proof-randomness.mjs";
+import { nativeProofFixture } from "../web/test/fixtures/native-proof-randomness.mjs";
+import { POINT_BYTES, readCardProofInstance } from "../web/test/fixtures/spartan-instance.mjs";
 
 const [destination, xctestrun, resultDirectory] = process.argv.slice(2);
 assert.ok(destination, "give an Xcode simulator destination");
@@ -17,19 +18,11 @@ const build = xctestrun
 const spec = readFileSync(new URL("../spec/proof-verification.md", import.meta.url), "utf8");
 const out = new URL("../web/test-output/proof-randomness-ios/", import.meta.url);
 
-// The pinned format starts with two absent optional commitments, then the
-// bincode vector length and the compressed Tom-256 points of comm_W_rest.
 function assertMasksChanged(first, second) {
-  const offset = 10;
-  const pointBytes = 33;
-  for (const proof of [first, second]) {
-    assertCardProofInstance(proof);
-    assert.ok(proof.length >= offset + 2048 * pointBytes);
-  }
-  for (let row = 0; row < 2048; row++) {
-    const start = offset + row * pointBytes;
-    assert.ok(!first.subarray(start, start + pointBytes).equals(second.subarray(start, start + pointBytes)),
-      `Hyrax commitment for row ${row} repeated`);
+  for (let start = 0; start < first.length; start += POINT_BYTES) {
+    const end = start + POINT_BYTES;
+    assert.ok(!first.subarray(start, end).equals(second.subarray(start, end)),
+      `Hyrax commitment for row ${start / POINT_BYTES} repeated`);
   }
 }
 
@@ -57,11 +50,11 @@ try {
     const files = readdirSync(out).filter((name) => name.startsWith(`${circuit}-`) && name.endsWith(".proof"));
     assert.equal(files.length, 2, `${circuit}: expected proofs from two distinct app processes`);
     const proofs = files.map((file) => readFileSync(new URL(file, out)));
+    assertMasksChanged(...proofs.map((proof) => readCardProofInstance(proof).rows));
     for (const proof of proofs) {
       assert.equal(proof.length, Number(proofBytes));
       frames.push({ circuit, body: Buffer.concat([proof, inputs]).toString("base64"), expected: "valid" });
     }
-    assertMasksChanged(...proofs);
     console.log(`ok     ${circuit} iOS simulator: every Hyrax row commitment changed, two proofs saved for verification`);
   }
   mkdirSync(artifact, { recursive: true });

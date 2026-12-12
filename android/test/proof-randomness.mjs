@@ -5,7 +5,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
-import { assertCardProofInstance, circuits, nativeProofFixture } from "../../web/test/fixtures/native-proof-randomness.mjs";
+import { circuits, nativeProofFixture } from "../../web/test/fixtures/native-proof-randomness.mjs";
+import { readCardProofInstance } from "../../web/test/fixtures/spartan-instance.mjs";
 
 const load = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const inputs = JSON.parse(load("../../spec/vectors/circuit-inputs.json")).cases;
@@ -48,7 +49,10 @@ try {
       assert.match(report, /^INSTRUMENTATION_CODE: -1\s*$/m, report);
       const pid = report.match(/^INSTRUMENTATION_RESULT: pid=(\d+)\s*$/m)?.[1];
       assert.ok(pid, report);
-      return { pid, proof: adb(["exec-out", "run-as", app, "cat", proofFile]) };
+      const proof = adb(["exec-out", "run-as", app, "cat", proofFile]);
+      readCardProofInstance(proof);
+      assert.equal(proof.length, Number(size));
+      return { pid, proof };
     };
     const first = make();
     const second = make();
@@ -60,10 +64,6 @@ try {
     const header = Buffer.alloc(8);
     header.writeUInt32BE(Number(size), 0);
     header.writeUInt32BE(Number(count), 4);
-    for (const { proof } of [first, second]) {
-      assert.equal(proof.length, Number(size));
-      assertCardProofInstance(proof);
-    }
     const verify = spawnSync(IAMREAL_SPARTAN_VERIFY, [
       join(IAMREAL_CARD_PROOF_BUILD, circuit.slice(-4), "verifying.key"), circuitId, size, count,
     ], {

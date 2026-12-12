@@ -72,6 +72,8 @@ node --experimental-strip-types test/generate/records-response.ts
 
 整合測試會另外啟動本機 Worker 和映像內同一支 HTTP 服務。Worker 從兩代已簽章的假清冊建樹，驗證及寫入瀏覽器送來的證明。畫面測試會公布證明紀錄，並用 Go 的 `iamreal-verify` 和獨立驗證器重驗。若把 Rust 產物建到別處，用 `IAMREAL_CRL_ROOT` 指到建樹指令。
 
+變更 `device-core/vendor/spartan2/`、`browser-proof` WASM 入口、出證的亂數來源或出證 Worker 的載入方式時，必須跑一次獨立測試，讓兩個出證 Worker 使用同一份假卡見證。[執行方式](../test/browser-proof/README.md#用同一份假卡見證檢查出證亂數)
+
 ### 畫面、橋接和後端（`pnpm test:ui`）
 
 這套測試的程式從 `test/e2e/ui.ts` 開始：不帶參數時只載入 `test/e2e/tools/run.ts`，由它另起兩個程序先後跑兩半。每一半都依序載入 `test/e2e/tools/` 和 `test/e2e/sections/` 的每一個檔，前一個檔執行完才載入下一個，載入的順序就是測試的順序，另一半的步驟跳過。測試的每一段各有一個檔，存放在 `sections/`；各段共用的程式存放在 `tools/`，依用途分檔（例如每一次執行的設定、卡片和清冊、後端、瀏覽器、讀取畫面和點按、過卡的每一步、截圖）。`tools/` 的檔在載入時也做開場的準備（產生金鑰、建置、啟動 Worker、開瀏覽器）。完整的順序寫在 `test/e2e/ui.ts`。

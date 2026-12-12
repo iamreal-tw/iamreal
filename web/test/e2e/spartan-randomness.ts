@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { POINT_BYTES, readCardProofInstance } from "../fixtures/spartan-instance.mjs";
 
 // Pinned R1CSSNARK bincode layout, the same fields as the verifier's
 // diagnostics in cmd/iamreal-verify/docs/proof-randomness.md.
 function commitments(proof: Buffer): Buffer[] {
-  let offset = 0;
+  const { rows, offset: start } = readCardProofInstance(proof);
+  let offset = start;
   const take = (bytes: number) => {
     assert.ok(offset + bytes <= proof.length);
     const out = proof.subarray(offset, offset + bytes);
@@ -16,20 +18,8 @@ function commitments(proof: Buffer): Buffer[] {
     return Number(n);
   };
   const vector = (bytes: number) => take(count(bytes) * bytes);
-  const present = () => {
-    const [tag] = take(1);
-    assert.ok(tag === 0 || tag === 1);
-    return tag === 1;
-  };
-  assert.equal(present(), false, "shared commitment");
-  assert.equal(present(), false, "precommitted commitment");
-  const rows = vector(33);
-  assert.equal(rows.length, 2048 * 33);
-  const parts = Array.from({ length: rows.length / 33 }, (_, i) => rows.subarray(i * 33, (i + 1) * 33));
-  assert.equal(take(8).readBigUInt64LE(), 0n, "shared variables");
-  assert.equal(take(8).readBigUInt64LE(), 0n, "precommitted variables");
-  assert.equal(take(8).readBigUInt64LE(), 1n << 21n, "rest variables");
-  assert.equal(present(), false, "blind_vars must be None");
+  const parts = Array.from({ length: rows.length / POINT_BYTES }, (_, i) =>
+    rows.subarray(i * POINT_BYTES, (i + 1) * POINT_BYTES));
   vector(32); // public values
   vector(32); // challenges
   const ipa = () => {
