@@ -18,7 +18,7 @@
 
 **命名規則：測試的證明紀錄的 Durable Object 名稱（`PROOF_LOG_OBJECT_NAME`）一律以 `test-` 開頭；正式的證明紀錄的不可以以 `test-` 開頭。**
 
-執行時的檢查在 [`src/settings.ts`](../src/settings.ts) 的 `proofLogSettingsOf`；合併之前由 [`test/environments.test.ts`](../test/environments.test.ts) 檢查 `wrangler.jsonc`。之後加正式環境時，這個測試要加對應的一段。
+執行時的檢查在 [`src/settings.ts`](../src/settings.ts) 的 `proofLogSettingsOf`；合併之前由 [`test/environments.test.ts`](../test/environments.test.ts) 檢查 `wrangler.jsonc` 的兩個環境。
 
 執行時不符的話，設定改對之後照常，物件裡原有的東西都還在。
 

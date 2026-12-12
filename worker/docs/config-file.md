@@ -2,7 +2,7 @@
 
 [`wrangler.jsonc`](../wrangler.jsonc)。每一個設定值和它的讀法在那個檔和 [`src/settings.ts`](../src/settings.ts)，測試在 [`test/environments.test.ts`](../test/environments.test.ts)。
 
-- `workers_dev`、`preview_urls`：不開 `workers.dev` 的網址，只走自訂網域 `test.iamreal.tw`、app 網域 `test-app.iamreal.tw` 和管理後台的網域 `test-admin.iamreal.tw`。自訂網域在儀表板上設，不在這裡（ADR-0029）
+- `workers_dev`、`preview_urls`：不開 `workers.dev` 的網址，只走自訂網域。正式環境用 `iamreal.tw`，測試環境用 `test.iamreal.tw`、app 網域 `test-app.iamreal.tw` 和管理後台的網域 `test-admin.iamreal.tw`。自訂網域在儀表板上設，不在這裡（ADR-0029）
 - `durable_objects` 的 `CARD_PROOFS_SWITCH`：這個開關的狀態不存放在證明紀錄的物件裡：清空測試的證明紀錄會換物件的名稱，開關的狀態不能跟著消失
 - `vars.PROOF_LOG_OBJECT_NAME`：清空測試的證明紀錄時換成下一個號碼，用過的名稱不再用（[清空測試的證明紀錄](clear-test-proof-log.md#清空測試的證明紀錄)）；維持 `test-` 開頭（[證明紀錄和物件的名稱要對得上](challenge-card-state-settings.md#證明紀錄和物件的名稱要對得上)）
 - `vars.TEST_PROOF_LOG_CLEARED_ON`：第一次清空是 2026-11-21（紀錄規則的版本從 1 加到 2，[#120](https://github.com/iamreal-tw/iamreal/issues/120)）；第二次是 2026-11-23（Durable Object 的類別改名，migration `v2` 刪掉舊的類別，[#277](https://github.com/iamreal-tw/iamreal/issues/277)）；第三次是 2026-11-27（紀錄規則的版本從 2 加到 3，拿掉當天的更正，[#509](https://github.com/iamreal-tw/iamreal/issues/509)）；第四次是 2026-12-08（紀錄規則的版本從 3 加到 4，帳號名稱可以停止公開，[#1272](https://github.com/iamreal-tw/iamreal/issues/1272)）；在那之前寫的是測試網站第一次部署的日期 2026-11-19。清空時和 `PROOF_LOG_OBJECT_NAME` 一起改（[清空測試的證明紀錄](clear-test-proof-log.md#清空測試的證明紀錄)）
@@ -14,4 +14,4 @@
 - **它不只管排程。** 這是每一次呼叫的上限：每個 HTTP 請求一樣是 300,000 毫秒；證明紀錄的 Durable Object 也是，它的每次呼叫和 alarm 用同一個設定（[Durable Objects limits](https://developers.cloudflare.com/durable-objects/platform/limits/)：「Durable Objects are Worker scripts, and have the same per invocation CPU limits as any Workers do」，2026-11-20 讀的）。所以一個請求能讓後端算多久，現在是程式擋，不是這個上限擋。
 - **現在可以接受的理由**：Worker 依介面限制請求內文大小（`src/api.ts`）。送出一筆時由 Container 驗證一份證明，每個題目最多驗五次。Durable Object 裡沒有照請求內容放大的計算：寫入一筆和頁面的每個查詢各走索引；一個短編號對到的卡片通常只有一張，島民證明要讀的是那張卡片的全部紀錄，一張卡片一天最多 3 筆（測試網站照 `TEST_DAILY_LIMIT`，最多 100 筆）。頁面只收 `GET`，不讀請求的內容。之後加的介面要守住這一點：有哪個請求能讓後端算上幾秒，這個上限就不再是它的保護。
 
-之後加正式環境，是在 `env` 底下多一段；Worker 的程式不用改，但 Static Assets 的檔案要分開：兩種證明紀錄的 `_headers` 不同，共用同一個 `site/` 過不了部署前的檢查（[Static Assets](pages-and-files.md#static-assets)「加正式環境時」），`test/environments.test.ts` 也要加對應的一段。正式的儲存桶要有和測試的同樣的生命週期規則（[每天換日公布證明紀錄](submit-record.md#每天換日公布證明紀錄)「部署後要維護者做的」）。最上層沒有 `name`，也沒有 binding：指令沒帶 `--env` 時，wrangler 拿套件名稱 `iamreal-worker` 當 Worker 的名稱，不會是 `iamreal-test`。
+兩個環境的 `assets` 都指向 `site/`。正式部署在獨立的 checkout 建置過卡頁面，並生成該環境的 `_headers`（[Static Assets](pages-and-files.md#static-assets)）。正式的儲存桶要有和測試的同樣的生命週期規則（[每天換日公布證明紀錄](submit-record.md#每天換日公布證明紀錄)「部署後要維護者做的」）。最上層沒有 `name`，也沒有 binding：指令沒帶 `--env` 時，wrangler 拿套件名稱 `iamreal-worker` 當 Worker 的名稱，不會是 `iamreal-test`。

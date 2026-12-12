@@ -86,7 +86,7 @@ R2 憑證的範圍最小到一個桶。金鑰桶與 `DATA` 分開，讓部署的
 
 #### 部署正式網站
 
-在 GitHub 的 `production` environment 設定維護者核准，只允許 `v*` 的標籤部署。把正式 Worker 的權杖放在該 environment 的 `CLOUDFLARE_API_TOKEN`，並確認前一節的兩個 R2 憑證只限 `iamreal-keys`。第一次核准正式 Container 部署前，按 #1352 收回兩把測試部署權杖對共用帳號的暫時 `Containers Edit`。
+在 GitHub 的 `production` environment 設定維護者核准，只允許 `v*` 的標籤部署。把正式 Worker 的權杖放在該 environment 的 `CLOUDFLARE_API_TOKEN`，並確認它能上傳正式 Worker 與推送 Container 映像。前一節的一組 R2 憑證只限 `iamreal-keys`。第一次核准正式 Container 部署前，按 #1352 收回兩把測試部署權杖對共用帳號的暫時 `Containers Edit`。
 
 1. 依 ADR-0029，用指向已部署過測試網站之提交的日期版號標籤觸發。工作流程在建置前核對 `deploy-test.yml` 曾在 `main` 成功部署同一個提交。
 2. 在無部署憑證的 `build` 工作，以 Vite `production` mode 建置過卡頁面，生成正式的 Static Assets `_headers`（`siteHeaders("production")`）。部署前驗證頁面使用正式資料網域和金鑰網域，CSP 的 `connect-src` 包含 `https://data.iamreal.tw` 和 `https://keys.iamreal.tw`。
