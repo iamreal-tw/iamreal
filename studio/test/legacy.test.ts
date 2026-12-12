@@ -322,3 +322,22 @@ test("a later relisting needs proof of removal after receipt before retiring the
   assert.deepEqual(await rehearse(studio), resolved);
   assert.deepEqual(await studio.mails(), []);
 });
+
+test("replaying a batch of receipts after removal preserves every match and a single deadline", async (t) => {
+  const { studio, first } = await listed(t);
+  await studio.setClock(new Date("2026-12-15T00:00:00Z"));
+  const notices = [
+    { ...original, version: null, receivedAt: "2026-12-07T10:30:00Z" },
+    { ...original, version: null },
+    { ...original, receivedAt: "2026-12-09T10:30:00Z" },
+  ];
+  const before = await rehearse(studio, { notices });
+  assert.equal(before.notices.length, 1);
+  assert.equal(before.notices[0]?.due, "2026-12-21T10:30:00.000Z");
+  const current = { state: "unlisted", at: "2026-12-10T00:00:00Z", by: "maintainer", reason: "requested", canRestore: false };
+  await studio.setSettings({ REVIEW, TEST_STATUS: { result: "written", first, current, version: 2 } });
+  const after = await rehearse(studio, { notices });
+  assert.deepEqual(after.counts, { check: 0, resolved: 2, unfinished: 0 });
+  assert.equal(after.notices[0]?.due, before.notices[0]?.due);
+  assert.deepEqual(await rehearse(studio, { notices: notices.toReversed() }), after);
+});

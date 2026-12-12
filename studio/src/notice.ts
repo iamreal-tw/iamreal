@@ -56,53 +56,58 @@ function checkNotice(notice: LegacyNotice, status: Written | undefined, time: nu
   return { ...ref, next: "resolved", bucket: "resolved" as const };
 }
 
+/** Several listings can share a timestamp. Keep each unassigned receipt
+ * until the maintainer or the public history identifies its version. */
+interface Deliveries {
+  versions: Map<number, LegacyNotice>;
+  unassigned: Map<string, LegacyNotice>;
+  matched: Set<string>;
+  marker?: LegacyNotice;
+}
+
 /** The rehearsal's independent inbox survives a fake account deletion.
  * Keep only public identifiers and delivery evidence. Duplicate deliveries
  * never move a deadline later. No operation here mails or removes a face. */
 export class LegacyInbox {
-  readonly #requests = new Map<string, Map<number | null, LegacyNotice>>();
-  readonly #matchedReceipts = new Set<string>();
+  readonly #requests = new Map<string, Deliveries>();
 
   remember(notice: LegacyNotice) {
     const { code, listedAt, version, receivedAt } = notice;
     const key = `${code}/${listedAt}`;
-    if (version === null && receivedAt && this.#matchedReceipts.has(`${key}/${receivedAt}`)) return;
-    const versions = this.#requests.get(key) ?? new Map<number | null, LegacyNotice>();
-    this.#requests.set(key, versions);
-    const prior = versions.get(version);
+    const group: Deliveries = this.#requests.get(key) ?? { versions: new Map(), unassigned: new Map(), matched: new Set() };
+    this.#requests.set(key, group);
     const verified = !notice.failed && isListingTime(listedAt) && isListingTime(receivedAt) &&
       Date.parse(listedAt) <= Date.parse(receivedAt) && Date.parse(receivedAt) <= now().getTime();
     if (!verified) {
-      if (!prior || (prior.failed && notice.failed === false)) versions.set(version, { code, listedAt, version, receivedAt: null, failed: notice.failed });
+      const marker = { code, listedAt, version, receivedAt: null, failed: notice.failed };
+      if (version !== null) {
+        if (!group.versions.has(version)) group.versions.set(version, marker);
+      } else if (!group.marker || (group.marker.failed && notice.failed === false)) group.marker = marker;
       return;
     }
+    if (version === null) {
+      if (!group.matched.has(receivedAt)) group.unassigned.set(receivedAt, notice);
+      return;
+    }
+    group.matched.add(receivedAt);
+    group.unassigned.delete(receivedAt);
+    const prior = group.versions.get(version);
     const earliest = prior?.receivedAt && Date.parse(prior.receivedAt) < Date.parse(receivedAt) ? prior.receivedAt : receivedAt;
-    versions.set(version, { ...notice, receivedAt: earliest, removedAfterReceipt: notice.removedAfterReceipt ?? prior?.removedAfterReceipt });
+    group.versions.set(version, { ...notice, receivedAt: earliest, removedAfterReceipt: notice.removedAfterReceipt ?? prior?.removedAfterReceipt });
   }
 
   report(statuses: ReadonlyMap<string, Written>, time: number) {
     const rows = [];
-    for (const versions of this.#requests.values()) {
-      const unknown = versions.get(null);
-      const known = [...versions.values()].filter(n => n.version !== null);
-      const current = unknown && statuses.get(unknown.code);
-      // A marker without a receipt adds no evidence once matched. A dated
-      // notice can only be folded into one unambiguous listing.
-      if (unknown && known.length === 0) rows.push(unknown);
-      else if (unknown?.receivedAt) {
-        const only = known[0];
-        const firstListing = known.length === 1 && only?.version === 1 && current?.version === 1 && current.first.at === unknown.listedAt;
-        if (firstListing || known.some(n => n.receivedAt === unknown.receivedAt)) {
-          // Keep this match across later removals and account deletion.
-          if (firstListing) {
-            this.remember({ ...unknown, version: 1 });
-            known[0] = versions.get(1)!;
-          }
-          this.#matchedReceipts.add(`${unknown.code}/${unknown.listedAt}/${unknown.receivedAt}`);
-          versions.delete(null);
-        } else rows.push(unknown);
+    for (const { versions, unassigned, marker } of this.#requests.values()) {
+      const first = versions.get(1);
+      const status = first && statuses.get(first.code);
+      // Only a single first listing rules out a same-second relisting.
+      // Record every match so even a whole batch can be replayed later.
+      if (first?.receivedAt && versions.size === 1 && status?.version === 1 && status.first.at === first.listedAt) {
+        for (const receipt of unassigned.values()) this.remember({ ...receipt, version: 1 });
       }
-      rows.push(...known);
+      if (marker && !versions.size && !unassigned.size) rows.push(marker);
+      rows.push(...unassigned.values(), ...versions.values());
     }
     return rows.map(notice => checkNotice(notice, statuses.get(notice.code), time));
   }
