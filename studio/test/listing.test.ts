@@ -15,7 +15,7 @@ import { CARD_A, cardStarting } from "../../worker/test/pages.ts";
 import { START, TEST_SCOPE, day, mustSubmit, newCard, publishG3, sub } from "../../worker/test/records.ts";
 import { refusedSays } from "../src/review/work-pages.ts";
 import { originalTopics } from "../test-build/topics.ts";
-import { mailedCode, ORIGIN, type TestStudio, startStudio, startWithBackEnd } from "./harness.ts";
+import { mailedCode, ORIGIN, VARS, type TestStudio, startStudio, startWithBackEnd } from "./harness.ts";
 import { confirmRegistration, registrationFields } from "./registration.ts";
 import { AGREED, uploadFile, workInReview } from "./work-forms.ts";
 
@@ -711,7 +711,8 @@ describe("with the back end", () => {
     assert.equal(held.status, 303);
     const own = await page(`/works/${id}`, alice);
     assert.ok(own.includes(block("studio-hold.md", "設計師查看限制")[2]!));
-    assert.doesNotMatch(own, /private-evidence/);
+    assert.ok(own.includes(`href="https://${VARS.STUDIO.site}/privacy">隱私權說明</a>`));
+    assert.doesNotMatch(own, /private-evidence|mailto:/);
     assert.equal((await studio.fetch(`/works/${id}`, { headers: other })).status, 404);
     assert.doesNotMatch(await page(`/works/${id}`, alice), /<button[^>]*>送出下架要求<\/button>/);
     assert.doesNotMatch(await review(`/admin/works?listed=${id}`), /目前上架中。/);

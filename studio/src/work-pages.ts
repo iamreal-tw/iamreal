@@ -639,7 +639,7 @@ export function listingResult(status: ListingStatus, linkFrom?: Pick<StudioSetti
 <p class="note">首次上架：<time datetime="${first.at}">${time}</time></p>
 ${current.state === "listed" ? html`<p>目前上架中。${linkFrom ? html` <a href="${facePageAddress(linkFrom, first.code)}">查看公開卡面</a>` : ""}</p>`
     : html`<p>${current.by === "designer" ? "設計師已自行下架這件作品。" : current.by === "unknown" ? UNLISTED + REMOVAL.unknown : REMOVAL[current.reason]}</p>`}
-${holdNotice(current)}
+${holdNotice(current, linkFrom?.site)}
 </div>`;
 }
 
