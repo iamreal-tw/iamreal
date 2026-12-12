@@ -21,10 +21,19 @@ without going through the server's code (ADR-0027). The test site's are on
 | `https://data.iamreal.tw/summary/` | The declaration summaries of the dates within 7 days up to the newest one written, `summary/<date>.jsonl` (a date the server could not write one for has none), and the newest one again as `summary/latest.jsonl` ([`spec/declaration-summary.md`](../../../spec/declaration-summary.md)). For developers ([`docs/developers.md`](../../developers.md)); no device reads these files |
 | `https://data.iamreal.tw/proof-log/` | The log directory, its record hash lists (`hashes/`) and `fingerprints.jsonl` ([`spec/record.md`](../../../spec/record.md), "The published proof log"), and the card state files of the last days (`card-state/`, [`spec/record-rules.md`](../../../spec/record-rules.md), "The card state file") |
 
-A page of any origin may `GET` these files (CORS,
-`Access-Control-Allow-Origin: *`), and the card proof page's
-`Content-Security-Policy` lets it connect to this one domain besides its
-own (`web/README.md`).
+A page of any origin may `GET` the files in the table (CORS,
+`Access-Control-Allow-Origin: *`).
+
+The browser downloads proving keys from `https://keys.iamreal.tw`
+(`https://test-keys.iamreal.tw` on the test site). The path is
+`/proving-keys/<SHA-256>.key.gz`, with the SHA-256 of the uncompressed
+key. The response is `application/gzip` with
+`Cache-Control: public, max-age=31536000, immutable` and no
+`Content-Encoding`. The key domain allows `GET` from its corresponding
+site origin. The browser decompresses the key and verifies its length and
+SHA-256 before using it. The page's `Content-Security-Policy` allows both
+the data and key domains of its environment.
+[Page headers](../../../web/docs/page-headers.md#content-security-policy)
 
 What the device does with the CRL: takes from the index the usable line of
 its issuer with the highest `crl_number`, downloads that file, and checks

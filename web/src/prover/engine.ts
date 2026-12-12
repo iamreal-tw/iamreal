@@ -1,9 +1,9 @@
 import { bigintOfBytes } from "iamreal-protocol/bytes.ts";
 import type { Fetch } from "../api.ts";
 import type { CircuitName } from "../issuers.ts";
-import { CIRCUITS, fetchChecked } from "./artifacts.ts";
-import type { ProofRequest } from "./proof-worker.ts";
-import type { ProofResult, Prover, ThreadMode } from "./prover.ts";
+import { ArtifactError, CIRCUITS, fetchChecked } from "./artifacts.ts";
+import type { KeyCache, ProofRequest } from "./proof-worker.ts";
+import type { KeyDownloadProgress, ProofResult, Prover, ThreadMode } from "./prover.ts";
 import { copyInto, REACTOR_PATH, startReactor } from "./wasm.ts";
 import type { WitnessRequest } from "./witness-worker.ts";
 import { workerCall, workerSession } from "./worker-call.ts";
@@ -79,19 +79,30 @@ class Engine implements Prover {
     await this.circuit(name);
   }
 
-  async loadKey(name: CircuitName, signal: AbortSignal): Promise<void> {
+  async loadKey(name: CircuitName, signal: AbortSignal, onDownload?: (progress: KeyDownloadProgress) => void): Promise<void> {
     const module = await reactorModule(this.opts.fetch);
-    const worker = workerSession(
-      () => new Worker(new URL("./proof-worker.ts", import.meta.url), { type: "module" }),
-      signal,
-    );
-    try {
-      await this.time("key", worker.call<null>({ prepare: { name, module, dataOrigin: this.opts.dataOrigin } } satisfies ProofRequest));
-      this.keys.set(signal, { name, worker });
-    } catch (error) {
-      worker.close();
-      throw error;
-    }
+    const prepare = async (cache: KeyCache) => {
+      const worker = workerSession(
+        () => new Worker(new URL("./proof-worker.ts", import.meta.url), { type: "module" }),
+        signal,
+      );
+      try {
+        const request: ProofRequest = { prepare: { name, module, dataOrigin: this.opts.dataOrigin, cache } };
+        await worker.call<null, KeyDownloadProgress>(request, [], (progress) => onDownload?.(progress));
+        return worker;
+      } catch (error) {
+        worker.close();
+        throw error;
+      }
+    };
+    const worker = await this.time("key", prepare("default").catch((error: unknown) => {
+      if (!(error instanceof ArtifactError) || !error.integrity) throw error;
+      // Retry once in a fresh worker, after releasing the rejected key's memory.
+      signal.throwIfAborted();
+      onDownload?.({ received: 0, total: null });
+      return prepare("reload");
+    }));
+    this.keys.set(signal, { name, worker });
   }
 
   async prove(name: CircuitName, inputs: Record<string, unknown>, expected: bigint[], signal: AbortSignal): Promise<ProofResult> {

@@ -12,6 +12,6 @@ IAMREAL_SPARTAN_KEY_DIR=/path/to/card-proof-build/vk pnpm local
 
 驗證金鑰目錄由 `verifier/spartan-verify/rebuild-keys.sh` 產生。完整的本機 Worker 也需要 Docker。
 
-用桌機的 Chrome 開 `http://localhost:8080/proof`。瀏覽器透過測試的資料網域取得證明金鑰，清冊由本機提供。在本機 Worker 核對瀏覽器提交的紀錄。
+用桌機的 Chrome 開 `http://localhost:8080/proof`。瀏覽器從本機 Worker 讀清冊和證明金鑰。本機 Worker 從測試金鑰網域轉送兩把金鑰。在本機 Worker 核對瀏覽器提交的紀錄。
 
 `node --experimental-strip-types test/e2e/smoke.ts http://localhost:8080/proof` 用無頭 Chrome 檢查第一個畫面和標頭。這個測試在開啟讀卡元件前結束。

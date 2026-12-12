@@ -8,6 +8,7 @@
 import type { AcceptedKind } from "../api.ts";
 import type { CardStatus, Consequence, ConsequenceRow, Done, Progress, SlotStatus, Stop } from "../flow.ts";
 import { KNOWN_PLATFORMS, SITE_DOMAIN, cardPath, handle, hangPath, presentationOf } from "../platforms.ts";
+import type { KeyDownloadProgress } from "../prover/prover.ts";
 import { COPY, type Values, fill } from "./copy.ts";
 
 export interface Sentence {
@@ -216,23 +217,23 @@ export interface ListItem {
   /** The key of its label in the copy's group (read or progress). */
   key: string;
   /** The engine's Progress events that, all seen, complete the item. */
-  doneWhen: Progress[];
+  doneWhen: readonly Progress[];
 }
 
 /**
  * Step 2, reading the card (design/copy/card-proof.md, step 2). The
- * engine does several of these at once after the card is read (config,
- * circuit and engine for the server; crl and tree for the CRL); the list
- * shows them in this order.
+ * file preparation and CRL checks run independently after the card is read.
  */
-export const READ_ITEMS: readonly ListItem[] = [
+export const READ_ITEMS = [
   { key: "component", doneWhen: ["component"] },
   { key: "reader", doneWhen: ["certificates"] },
   { key: "certificate", doneWhen: ["certificates"] },
   { key: "check", doneWhen: ["certificate"] },
-  { key: "server", doneWhen: ["config", "circuit", "engine"] },
+  { key: "download", doneWhen: ["config", "prepared", "crl_started"] },
   { key: "crl", doneWhen: ["crl", "tree"] },
-];
+] as const satisfies readonly ListItem[];
+
+export type ReadItem = typeof READ_ITEMS[number]["key"];
 
 /** Step 5, in progress. The last item is done when the card proof is. */
 export const PROGRESS_ITEMS: readonly ListItem[] = [
@@ -247,24 +248,24 @@ export const PROGRESS_ITEMS: readonly ListItem[] = [
  * where it stops, card-proof.md step 2); null if the table has no row for it (the
  * screen then writes it under the first item not done).
  */
-export function readItemOf(stop: Stop): number | null {
+export function readItemOf(stop: Stop): ReadItem | null {
   switch (stop.code) {
     case "card":
-      if (stop.card === "component_unreachable") return 0;
-      if (stop.card === "no_reader" || stop.card === "no_card") return 1;
-      if (stop.card === "card_locked" || stop.card === "card_error") return 2;
+      if (stop.card === "component_unreachable") return "component";
+      if (stop.card === "no_reader" || stop.card === "no_card") return "reader";
+      if (stop.card === "card_locked" || stop.card === "card_error") return "certificate";
       return null;
     case "certificate":
-      return stop.problem === "no_certificate" ? 2 : 3;
-    // The page needs the proof engine, witness calculator and proving key.
-    // It gets those assets and the config (the CRL age bound, the platform table) from the server.
-    case "artifact":
+      return stop.problem === "no_certificate" ? "certificate" : "check";
     case "engine":
+      return stop.operation === "tree" ? "crl" : "download";
+    // This row includes config, the proof engine, the witness calculator and the proving key.
+    case "artifact":
     case "server":
-      return 4;
+      return "download";
     case "revocation":
     case "revoked":
-      return 5;
+      return "crl";
     default:
       return null;
   }
@@ -291,6 +292,23 @@ export function itemStates(items: readonly ListItem[], seen: ReadonlySet<Progres
     }
   }
   return out;
+}
+
+/** The CRL check can start or finish while the files are still being prepared. */
+export function readItemStates(seen: ReadonlySet<Progress>, o: { running: boolean; stoppedAt: ReadItem | null; allDone?: boolean }): ItemState[] {
+  const states = itemStates(READ_ITEMS, seen, { ...o, stoppedAt: o.stoppedAt === null ? null : READ_ITEMS.findIndex((item) => item.key === o.stoppedAt) });
+  const crl = READ_ITEMS.findIndex((item) => item.key === "crl");
+  if (!o.allDone && o.stoppedAt !== "crl") {
+    states[crl] = seen.has("tree") ? "done" : o.running && seen.has("crl_started") ? "now" : "";
+  }
+  return states;
+}
+
+export function downloadDetails({ received, total }: KeyDownloadProgress): string {
+  const mb = Math.floor(received / 100_000) / 10;
+  return total === null
+    ? fill(COPY.read.downloaded, { received: mb })
+    : fill(COPY.read.downloaded_total, { received: mb, total: Math.floor(total / 100_000) / 10 });
 }
 
 /**

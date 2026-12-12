@@ -39,6 +39,9 @@ import {
   pinView,
   progressButtons,
   readItemOf,
+  type ReadItem,
+  readItemStates,
+  downloadDetails,
   rowLines,
   stopMessage,
   switchView,
@@ -80,66 +83,67 @@ describe("what the page writes per platform, and the scope string", () => {
 
 describe("stops", () => {
   // Every stop the flow can give, its sentence, and the item of step 2's list it is written under.
-  const cases: [Stop, string, number | null][] = [
-    [{ code: "card", card: "component_unreachable" }, COPY.stops.component_unreachable, 0],
-    [{ code: "card", card: "no_reader" }, "找不到讀卡機。請確認讀卡機已經接上電腦。", 1],
-    [{ code: "card", card: "no_card" }, COPY.stops.no_card, 1],
-    [{ code: "card", card: "pin_incorrect" }, "PIN 碼不正確，這次沒有完成，也沒有公開任何東西。", null],
+  const cases: [Stop, string, ReadItem | null][] = [
+    [{ code: "card", card: "component_unreachable" }, COPY.stops.component_unreachable, "component"],
+    [{ code: "card", card: "no_reader" }, COPY.stops.no_reader, "reader"],
+    [{ code: "card", card: "no_card" }, COPY.stops.no_card, "reader"],
+    [{ code: "card", card: "pin_incorrect" }, COPY.read.pin_incorrect, null],
     [{ code: "card", card: "popup_blocked" }, COPY.common.popup_blocked, null],
-    [{ code: "card", card: "card_locked" }, COPY.stops.card_locked, 2],
-    [{ code: "card", card: "card_error", detail: "76100009" }, "讀卡時發生錯誤（代碼 76100009）。請重新插卡再試一次。", 2],
-    [{ code: "card", card: "card_error" }, "讀卡時發生錯誤（代碼 card_error）。請重新插卡再試一次。", 2],
-    [{ code: "certificate", problem: "no_certificate" }, COPY.stops.no_certificate, 2],
-    [{ code: "certificate", problem: "expired", notAfter: "2025-03-01" }, "這張卡片的憑證在 2025-03-01 到期，不能用於島民證明。", 3],
-    [{ code: "certificate", problem: "not_yet_valid", notBefore: "2026-12-01" }, "這張卡片的憑證從 2026-12-01 才生效，現在還不能用於島民證明。", 3],
-    [{ code: "certificate", problem: "not_citizen_primary" }, COPY.stops.not_citizen_primary, 3],
-    [{ code: "certificate", problem: "unsupported_format" }, COPY.stops.unsupported_format, 3],
-    [{ code: "certificate", problem: "ambiguous_certificate" }, "讀到兩張可以使用的自然人憑證。請只留下要用的那一張，再讀一次。", 3],
-    [{ code: "certificate", problem: "unknown_issuer" }, COPY.stops.unknown_issuer, 3],
-    [{ code: "artifact", path: "/crs/bn254_g2.dat" }, COPY.stops.artifact, 4],
-    [{ code: "engine", detail: "x" }, COPY.stops.engine, 4],
-    [{ code: "server", server: "network", status: 0 }, "伺服器的回應不正確，現在不能繼續。請稍後再試。（代碼 network）", 4],
+    [{ code: "card", card: "card_locked" }, COPY.stops.card_locked, "certificate"],
+    [{ code: "card", card: "card_error", detail: "76100009" }, fill(COPY.stops.card_error, { code: "76100009" }), "certificate"],
+    [{ code: "card", card: "card_error" }, fill(COPY.stops.card_error, { code: "card_error" }), "certificate"],
+    [{ code: "certificate", problem: "no_certificate" }, COPY.stops.no_certificate, "certificate"],
+    [{ code: "certificate", problem: "expired", notAfter: "2025-03-01" }, fill(COPY.stops.expired, { expiry_date: "2025-03-01" }), "check"],
+    [{ code: "certificate", problem: "not_yet_valid", notBefore: "2026-12-01" }, fill(COPY.stops.not_yet_valid, { valid_from: "2026-12-01" }), "check"],
+    [{ code: "certificate", problem: "not_citizen_primary" }, COPY.stops.not_citizen_primary, "check"],
+    [{ code: "certificate", problem: "unsupported_format" }, COPY.stops.unsupported_format, "check"],
+    [{ code: "certificate", problem: "ambiguous_certificate" }, COPY.stops.two_certificates, "check"],
+    [{ code: "certificate", problem: "unknown_issuer" }, COPY.stops.unknown_issuer, "check"],
+    [{ code: "artifact", path: "/crs/bn254_g2.dat" }, COPY.stops.artifact, "download"],
+    [{ code: "engine", detail: "x" }, COPY.stops.engine, "download"],
+    [{ code: "engine", detail: "x", operation: "tree" }, COPY.stops.engine, "crl"],
+    [{ code: "server", server: "network", status: 0 }, fill(COPY.stops.server_unreadable, { code: "network" }), "download"],
     // Also a platform table the device cannot read (config) and a card's state it cannot read (card-state).
-    [{ code: "server", server: "malformed_response", status: 200 }, "伺服器的回應不正確，現在不能繼續。請稍後再試。（代碼 malformed_response）", 4],
-    [{ code: "revocation", problem: { code: "crl_stale", days: 5, maxDays: 3 } }, "拿到的內政部資料已經 5 天沒有更新，現在無法確認這張卡片有沒有被停用。", 5],
-    [{ code: "revocation", problem: { code: "crl_unavailable", detail: "index" } }, "現在無法確認這張卡片有沒有被停用。請稍後再試。（代碼 crl_unavailable）", 5],
-    [{ code: "revocation", problem: { code: "crl_hash" } }, "現在無法確認這張卡片有沒有被停用。請稍後再試。（代碼 crl_hash）", 5],
-    [{ code: "revocation", problem: { code: "crl_unusable", reason: "partitioned" } }, "現在無法確認這張卡片有沒有被停用。請稍後再試。（代碼 crl_unusable）", 5],
-    [{ code: "revocation", problem: { code: "crl_rollback", crlNumber: 1n, highest: 2n } }, COPY.stops.crl_rollback, 5],
-    [{ code: "revoked" }, COPY.stops.revoked, 5],
-    [{ code: "card_signature" }, "讀卡時發生錯誤（代碼 card_signature）。請重新插卡再試一次。", null],
-    [{ code: "challenge_malformed" }, "伺服器的回應不正確，現在不能繼續。請稍後再試。（代碼 challenge_malformed）", null],
+    [{ code: "server", server: "malformed_response", status: 200 }, fill(COPY.stops.server_unreadable, { code: "malformed_response" }), "download"],
+    [{ code: "revocation", problem: { code: "crl_stale", days: 5, maxDays: 3 } }, fill(COPY.stops.crl_stale, { crl_days: 5 }), "crl"],
+    [{ code: "revocation", problem: { code: "crl_unavailable", detail: "index" } }, fill(COPY.stops.crl_unavailable, { code: "crl_unavailable" }), "crl"],
+    [{ code: "revocation", problem: { code: "crl_hash" } }, fill(COPY.stops.crl_unavailable, { code: "crl_hash" }), "crl"],
+    [{ code: "revocation", problem: { code: "crl_unusable", reason: "partitioned" } }, fill(COPY.stops.crl_unavailable, { code: "crl_unusable" }), "crl"],
+    [{ code: "revocation", problem: { code: "crl_rollback", crlNumber: 1n, highest: 2n } }, COPY.stops.crl_rollback, "crl"],
+    [{ code: "revoked" }, COPY.stops.revoked, "crl"],
+    [{ code: "card_signature" }, fill(COPY.stops.card_error, { code: "card_signature" }), null],
+    [{ code: "challenge_malformed" }, fill(COPY.stops.server_unreadable, { code: "challenge_malformed" }), null],
     [{ code: "challenge_not_today", challengeDate: "2026-11-15", today: "2026-11-16" }, COPY.stops.date_mismatch, null],
     [{ code: "proof_check" }, COPY.stops.proof_check, null],
-    [{ code: "server", server: "challenge_unknown", status: 400 }, COPY.stops.challenge_expired, 4],
-    [{ code: "server", server: "root", status: 400 }, "伺服器沒有接受這次送出的內容（代碼 root），沒有公開任何東西。", 4],
-    [{ code: "server", server: "challenge_used", status: 400 }, "伺服器沒有接受這次送出的內容（代碼 challenge_used），沒有公開任何東西。", 4],
-    [{ code: "server", server: "platform", status: 400 }, "伺服器沒有接受這次送出的內容（代碼 platform），沒有公開任何東西。", 4],
-    [{ code: "server", server: "crl_stale", status: 503 }, "伺服器拿到的內政部資料超過 3 天沒有更新，現在不能繼續。", 4],
+    [{ code: "server", server: "challenge_unknown", status: 400 }, COPY.stops.challenge_expired, "download"],
+    [{ code: "server", server: "root", status: 400 }, fill(COPY.stops.rejected, { code: "root" }), "download"],
+    [{ code: "server", server: "challenge_used", status: 400 }, fill(COPY.stops.rejected, { code: "challenge_used" }), "download"],
+    [{ code: "server", server: "platform", status: 400 }, fill(COPY.stops.rejected, { code: "platform" }), "download"],
+    [{ code: "server", server: "crl_stale", status: 503 }, COPY.stops.server_crl_stale, "download"],
     // The maintainer stopped taking card proofs, or the server stopped by itself (docs/api/card-proof.md, paused).
-    [{ code: "server", server: "paused", status: 503 }, COPY.stops.paused, 4],
+    [{ code: "server", server: "paused", status: 503 }, COPY.stops.paused, "download"],
     // The record rules, when the card's state changed after it was asked.
     // The server's limit of a day, from the card's state (`card-state`'s `daily_limit`): 3 on both sites now.
-    [{ code: "server", server: "daily_limit", status: 400, recordsPerDay: 3 }, "這張卡片今天已經到了一天 3 次的上限，明天才能再取得或更新島民證明。", 4],
-    [{ code: "server", server: "daily_limit", status: 400, recordsPerDay: 1 }, "這張卡片今天已經到了一天 1 次的上限，明天才能再取得或更新島民證明。", 4],
-    [{ code: "server", server: "daily_limit", status: 400, recordsPerDay: 20 }, "這張卡片今天已經到了一天 20 次的上限，明天才能再取得或更新島民證明。", 4],
+    [{ code: "server", server: "daily_limit", status: 400, recordsPerDay: 3 }, fill(COPY.stops.daily_limit, { daily_limit: 3 }), "download"],
+    [{ code: "server", server: "daily_limit", status: 400, recordsPerDay: 1 }, fill(COPY.stops.daily_limit, { daily_limit: 1 }), "download"],
+    [{ code: "server", server: "daily_limit", status: 400, recordsPerDay: 20 }, fill(COPY.stops.daily_limit, { daily_limit: 20 }), "download"],
     // Without the card's state there is no number to say: the code alone.
-    [{ code: "server", server: "daily_limit", status: 400 }, "[daily_limit]", 4],
-    [{ code: "server", server: "switch_limit", status: 400 }, "清單裡有一個平台不能再改成別的帳號，整份清單都沒有公開。請再讀一次卡片。", 4],
-    [{ code: "server", server: "empty", status: 400 }, "這張卡片現在沒有對應任何帳號，沒有可以停用的島民證明，這次沒有公開任何東西。請再讀一次卡片。", 4],
-    [{ code: "card", card: "card_error", detail: "pin_characters" }, "這一頁不支援含有 +、% 或非英數符號的 PIN 碼。請先到內政部憑證管理中心的網站變更 PIN 碼。", 2],
-    [{ code: "card", card: "card_error", detail: "no_pin" }, "讀卡時發生錯誤（代碼 no_pin）。請重新插卡再試一次。", 2],
-    [{ code: "username", platform: "threads" }, "帳號只能用英文小寫、數字、句點和底線，最多 30 個字。", null],
+    [{ code: "server", server: "daily_limit", status: 400 }, "[daily_limit]", "download"],
+    [{ code: "server", server: "switch_limit", status: 400 }, COPY.stops.switch_limit, "download"],
+    [{ code: "server", server: "empty", status: 400 }, COPY.stops.empty, "download"],
+    [{ code: "card", card: "card_error", detail: "pin_characters" }, COPY.pin.pin_characters, "certificate"],
+    [{ code: "card", card: "card_error", detail: "no_pin" }, fill(COPY.stops.card_error, { code: "no_pin" }), "certificate"],
+    [{ code: "username", platform: "threads" }, COPY.formats.threads, null],
     // No hint in the copy for a platform the page has nothing of its own for: the code.
-    [{ code: "username", platform: "test-example" }, "帳號的格式不對。請照平台上顯示的帳號填。", null],
+    [{ code: "username", platform: "test-example" }, COPY.accounts.format_no_hint, null],
     [{ code: "state" }, "[state]", null],
-    [{ code: "idle" }, "超過 5 分鐘沒有完成，為了不讓 PIN 碼留在這一頁太久，已經回到開頭。請再讀一次卡片。", null],
-    [{ code: "blocked", reason: "empty" }, "請至少填一個帳號。", null],
-    [{ code: "blocked", reason: "daily_limit", recordsPerDay: 3 }, "這張卡片今天已經到了一天 3 次的上限，明天才能再取得或更新島民證明。", null],
-    [{ code: "blocked", reason: "daily_limit", recordsPerDay: 1 }, "這張卡片今天已經到了一天 1 次的上限，明天才能再取得或更新島民證明。", null],
-    [{ code: "blocked", reason: "daily_limit", recordsPerDay: 20 }, "這張卡片今天已經到了一天 20 次的上限，明天才能再取得或更新島民證明。", null],
+    [{ code: "idle" }, COPY.before.idle, null],
+    [{ code: "blocked", reason: "empty" }, COPY.accounts.need_one, null],
+    [{ code: "blocked", reason: "daily_limit", recordsPerDay: 3 }, fill(COPY.stops.daily_limit, { daily_limit: 3 }), null],
+    [{ code: "blocked", reason: "daily_limit", recordsPerDay: 1 }, fill(COPY.stops.daily_limit, { daily_limit: 1 }), null],
+    [{ code: "blocked", reason: "daily_limit", recordsPerDay: 20 }, fill(COPY.stops.daily_limit, { daily_limit: 20 }), null],
     // A switch the row says cannot be made: no sentence in the copy for typing one anyway.
-    [{ code: "blocked", reason: "switch_limit", platform: "threads" }, "這一列不能改成別的帳號。請填回原本的帳號，或清空。", null],
+    [{ code: "blocked", reason: "switch_limit", platform: "threads" }, COPY.accounts.row_cannot_switch, null],
   ];
   for (const [stop, want, item] of cases) {
     test(JSON.stringify(stop, (_k, v) => (typeof v === "bigint" ? v.toString() : v)), () => {
@@ -225,17 +229,17 @@ describe("stops", () => {
 });
 
 describe("the lists of steps 2 and 5", () => {
-  const states = (seen: Progress[], o: { running?: boolean; stoppedAt?: number | null; allDone?: boolean } = {}): ItemState[] =>
-    itemStates(READ_ITEMS, new Set(seen), { running: o.running ?? true, stoppedAt: o.stoppedAt ?? null, allDone: o.allDone });
+  const states = (seen: Progress[], o: { running?: boolean; stoppedAt?: ReadItem | null; allDone?: boolean } = {}): ItemState[] =>
+    readItemStates(new Set(seen), { running: o.running ?? true, stoppedAt: o.stoppedAt ?? null, allDone: o.allDone });
 
   test("the labels are the copy's, in its order", () => {
     assert.deepEqual(
-      READ_ITEMS.map((i) => (COPY.read as Record<string, string>)[i.key]),
-      ["連上內政部的元件", "找到讀卡機和卡片", "讀取卡片", "檢查卡片", "連線", "確認這張卡片沒有被停用"],
+      READ_ITEMS.map((i) => COPY.read[i.key]),
+      [COPY.read.component, COPY.read.reader, COPY.read.certificate, COPY.read.check, COPY.read.download, COPY.read.crl],
     );
     assert.deepEqual(
       PROGRESS_ITEMS.map((i) => (COPY.progress as Record<string, string>)[i.key]),
-      ["連線", "卡片確認", "正在這台裝置上計算，大約 10 到 30 秒", "送出"],
+      [COPY.progress.server, COPY.progress.sign, COPY.progress.compute, COPY.progress.submit],
     );
   });
 
@@ -246,20 +250,27 @@ describe("the lists of steps 2 and 5", () => {
     assert.deepEqual(states([], { running: false }), ["", "", "", "", "", ""]);
   });
 
-  test("things done at once: an item shows done only after every item above it", () => {
-    // The CRL and the tree are done before the server's three things.
-    const crlFirst: Progress[] = ["component", "certificates", "certificate", "crl", "tree", "config"];
-    assert.deepEqual(states(crlFirst), ["done", "done", "done", "done", "now", ""]);
-    assert.deepEqual(states([...crlFirst, "engine", "circuit"]), ["done", "done", "done", "done", "done", "done"]);
+  test("the files and CRL checks can be in progress or complete independently", () => {
+    const connecting: Progress[] = ["component", "certificates", "certificate", "config"];
+    assert.deepEqual(states([...connecting, "prepared"]), ["done", "done", "done", "done", "now", ""]);
+    const reading: Progress[] = [...connecting, "crl_started"];
+    assert.deepEqual(states(reading), ["done", "done", "done", "done", "now", "now"]);
+    assert.deepEqual(states([...reading, "crl", "tree"]), ["done", "done", "done", "done", "now", "done"]);
+    assert.deepEqual(states([...reading, "prepared"]), ["done", "done", "done", "done", "done", "now"]);
     assert.deepEqual(states([], { allDone: true }), ["done", "done", "done", "done", "done", "done"]);
   });
 
+  test("download details use received compressed bytes and omit an unknown total", () => {
+    assert.equal(downloadDetails({ received: 18_000_000, total: 44_000_000 }), fill(COPY.read.downloaded_total, { received: 18, total: 44 }));
+    assert.equal(downloadDetails({ received: 1_299_999, total: null }), fill(COPY.read.downloaded, { received: 1.2 }));
+  });
+
   test("stopped: the item stopped at, nothing after it; an item above it not done shows nothing", () => {
-    assert.deepEqual(states(["component"], { running: false, stoppedAt: 1 }), ["done", "halt", "", "", "", ""]);
+    assert.deepEqual(states(["component"], { running: false, stoppedAt: "reader" }), ["done", "halt", "", "", "", ""]);
     // The CRL stopped while the server's item was not done yet.
-    assert.deepEqual(states(["component", "certificates", "certificate", "config"], { running: false, stoppedAt: 5 }), ["done", "done", "done", "done", "", "halt"]);
+    assert.deepEqual(states(["component", "certificates", "certificate", "config"], { running: false, stoppedAt: "crl" }), ["done", "done", "done", "done", "", "halt"]);
     // The certificates came back, but none can be used: stopped at item 3 although its event came.
-    assert.deepEqual(states(["component", "certificates"], { running: false, stoppedAt: 2 }), ["done", "done", "halt", "", "", ""]);
+    assert.deepEqual(states(["component", "certificates"], { running: false, stoppedAt: "certificate" }), ["done", "done", "halt", "", "", ""]);
   });
 
   test("the buttons after step 5 stopped: by whether the engine still holds the PIN", () => {

@@ -123,9 +123,9 @@ test("the build for a real card on this computer (local-build/index.ts, `pnpm lo
   try {
     bundleWorker(out, { entry: "local-build/index.ts", extraArgs: [] });
     const local = readBuild(out);
-    // MOICA's keys and addresses, as deployed: nothing of the test build's.
+    // The local build keeps the deployed issuer keys and adds only the test proving key origin.
     checkKeys(local);
-    checkAddresses(local);
+    assert.deepEqual(urlsIn(local.code), [...urlsIn(deploy.code), "https://test-keys.iamreal.tw"].sort());
     assert.ok(local.code.includes("writeHttpMetadata"), "the local build sends the bucket's files");
     assert.ok(!deploy.code.includes("writeHttpMetadata"), "the deploy build has no route to the bucket's files (ADR-0027)");
     assert.throws(() => checkNothingOfTheTestBuild(local), /local-build/);

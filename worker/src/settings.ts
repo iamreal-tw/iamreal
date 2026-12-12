@@ -18,6 +18,7 @@ import { type PlatformRow, platformsOf } from "iamreal-protocol/platforms.ts";
 import type { ProofLog as ProofLogKind } from "iamreal-protocol/scope.ts";
 import { facePermitKeyOf } from "./face-permits.ts";
 import { MIN_APP, type MinAppJson } from "./min-app.ts";
+import { SITE_HOSTS } from "./site-hosts.ts";
 
 export type { ProofLogKind };
 export type PauseReason = "maintenance" | "proof_untrusted";
@@ -96,13 +97,6 @@ export interface ProofLogSettings {
    */
   readonly siteHost: string;
 }
-
-/**
- * The domain of each proof log's site (ADR-0028). It follows from which proof log
- * it is and is not a setting of its own: a page never takes it from the
- * request's `Host`, which is whatever the visitor's client sent.
- */
-export const SITE_HOSTS: Readonly<Record<ProofLogKind, string>> = { production: "iamreal.tw", test: "test.iamreal.tw" };
 
 /**
  * The most records of one card the production log's back end writes with one

@@ -6,6 +6,7 @@ import { copyFileSync, createReadStream, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CIRCUITS } from "iamreal-protocol/circuits.ts";
+import { deployEnvironment } from "./deploy-environment.ts";
 
 const LOCAL_IMAGE = "iamreal-proof-verifier:local";
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -27,7 +28,7 @@ export async function buildContainerImage(keys: string, tag: string): Promise<vo
   await prepareContainerKeys(keys);
   const result = spawnSync("docker", [
     "build", "--platform", "linux/amd64", "--tag", tag, "--file", "worker/container.Dockerfile", ".",
-  ], { cwd: root, stdio: "inherit" });
+  ], { cwd: root, stdio: "inherit", env: deployEnvironment() });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error("Docker failed to build the proof verifier");
 }
