@@ -155,7 +155,7 @@
         // and test/environments.test.ts fails before that.
         "PROOF_LOG_KIND": "test",
         // Temporary live diagnostics for #1433. Set to "0" and redeploy after the measurement.
-        "SUBMIT_TIMING": "1",
+        "SUBMIT_TIMING": "0",
         // "true" stops taking card proofs; "false" takes them, unless the admin's switch stops them (ADR-0033,
         // ADR-0041; README.md, "停止和恢復收過卡"). The maintainer stops them from the admin; this one is for
         // when the admin is down, changed on Cloudflare's dashboard. The next deploy writes this file's value
