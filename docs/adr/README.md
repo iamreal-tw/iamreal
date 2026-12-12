@@ -17,7 +17,7 @@ ADR-0001 併進 ADR-0012，ADR-0037、ADR-0040 併進 ADR-0036。原文在 git�
 
 ## 電路和證明
 
-- 電路用 circom 自己寫，在 Spartan2（Hyrax、Tom-256）上證明；和凍結的 Noir 電路逐案比對，並重跑隨機差異測試。[ADR-0012](0012-write-circuits-in-circom-on-spartan2.md)
+- 電路用 circom 自己寫，在 Spartan2（Hyrax、Tom-256）上證明；切換時和凍結的 Noir 電路逐案比對，結果存成 circom 電路的標準答案。[ADR-0012](0012-write-circuits-in-circom-on-spartan2.md)
 - 每次過卡卡片簽兩次：場合字串和宣告碼。[ADR-0002](0002-card-signs-twice-per-card-proof.md)
 - 每次過卡一份證明；兩段字的種類由電路檢查；題目不是電路的輸入。[ADR-0013](0013-one-proof-per-card-proof.md)
 - 電路檢查憑證在 `current_time` 當下在效期內。[ADR-0008](0008-add-validity-check-to-certificate-circuit.md)

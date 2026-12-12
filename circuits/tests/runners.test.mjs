@@ -1,52 +1,11 @@
-// The runners tell accept, reject (a constraint, or an input the circuit
-// cannot hold) and executor errors apart (tests/lib/run.mjs). These use
-// stand-ins for the executors, so they need no compiled circuit.
+// The runner distinguishes circuit rejections and executor failures.
+// These stand-ins need no compiled circuit.
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { circomCalculators, runCardCircom } from "./lib/circom.mjs";
-import { executeNoir, ExecutorError } from "./lib/run.mjs";
+import { ExecutorError } from "./lib/run.mjs";
 
 const pick = ({ verdict, layer }) => ({ verdict, layer });
-const accepting = { execute: async () => ({ returnValue: 1, witness: 2 }) };
-const encodes = () => {};
-const throws = (error) => () => {
-  throw error;
-};
-/** What the ACVM throws when an assertion or a constraint fails. */
-function executionError(message) {
-  return Object.assign(new Error(message), { callStack: [], rawAssertionPayload: undefined });
-}
-
-describe("executeNoir", () => {
-  it("accepts", async () => {
-    assert.deepEqual(pick(await executeNoir({ noir: accepting }, {}, encodes)), { verdict: "accept", layer: undefined });
-  });
-
-  it("a value the encoder says does not fit is a reject at the ABI", async () => {
-    for (const message of [
-      "Expected argument `scope`, but none was found",
-      "The value passed for parameter `scope[0]` is invalid:",
-      "The value passed for parameter `tbs` does not match the specified type:",
-      "Numeric input `x` is not a safe integer (its magnitude exceeds 2^53 - 1)",
-    ]) {
-      assert.deepEqual(pick(await executeNoir({ noir: accepting }, {}, throws(new Error(message)))), { verdict: "reject", layer: "abi" }, message);
-    }
-  });
-
-  it("a fault of the encoder is an executor error", async () => {
-    for (const error of [new WebAssembly.RuntimeError("unreachable"), new Error("recursion limit exceeded"), "not an Error"]) {
-      await assert.rejects(executeNoir({ noir: accepting }, {}, throws(error)), ExecutorError);
-    }
-  });
-
-  it("an execution error of the ACVM is a reject by a constraint; any other error is the executor's", async () => {
-    const failing = (error) => ({ execute: async () => Promise.reject(error) });
-    assert.deepEqual(pick(await executeNoir({ noir: failing(executionError("Cannot satisfy constraint")) }, {}, encodes)),
-      { verdict: "reject", layer: "constraint" });
-    await assert.rejects(executeNoir({ noir: failing(new Error("Circuit execution failed: out of memory")) }, {}, encodes), ExecutorError);
-    await assert.rejects(executeNoir({ noir: failing(new WebAssembly.RuntimeError("unreachable")) }, {}, encodes), ExecutorError);
-  });
-});
 
 describe("runCardCircom", () => {
   // A stand-in witness generator for a size no circuit has, so a build in

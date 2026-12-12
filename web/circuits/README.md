@@ -25,7 +25,7 @@
   ```
 
   `hash` 是超過 2^53 的整數，JavaScript 的 `JSON.parse` 讀不準，也一起拿掉。`bytecode` 和 `abi` 沒有改。
-- 重建並比對：在程式庫的根目錄跑
+- 重建並比對時，先照[凍結電路的重建說明](../../circuits/noir/README.md#重建並比對)切到保留工具鏈的歷史提交，再從該工作樹的根目錄執行
 
   ```
   pnpm install --frozen-lockfile

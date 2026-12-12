@@ -51,7 +51,7 @@
 
 ### 隨機差異測試（第一輪的 a6）
 
-每一筆隨機產生一張憑證和簽章（合法的，和各種壞掉的），同時餵給 Noir 的正式電路、`comparison/` 裡和 circom 同形狀的部分、circom 的電路，再和一份照 ADR 另外寫的參考判斷比對。只到執行器層級。程式在 [`fuzz/`](../fuzz/README.md)；每一筆的原始結果沒有搬進來。
+每一筆隨機產生一張憑證和簽章（合法的，和各種壞掉的），同時餵給 Noir 的正式電路、`comparison/` 裡和 circom 同形狀的部分、circom 的電路，再和一份照 ADR 另外寫的參考判斷比對。只到執行器層級。程式在[當時的 `fuzz/`](https://github.com/iamreal-tw/iamreal/tree/3f05c4259da6a04af420084fbc5b3ad0fc58eac3/circuits/fuzz)；每一筆的原始結果沒有搬進來。
 
 - 24,783 筆，8 個行程跑 150 分鐘。沒有任何一筆是參考判斷拒絕、而 Noir 的任何一個電路接受。接受的每一筆，輸出都和電路外算的值相同。
 - 和 circom 不一致的只有三類：種類檢查（有意的差異，ADR-0013）；卡片金鑰不是剛好 2048 位元（第 2 項）；circom 的見證產生器在長時間執行的行程裡偶爾記憶體不足的 4 筆，單獨重跑都和 Noir 相同。
@@ -103,7 +103,7 @@
 
 匿名編號是卡片對場合字串的簽章逐段（每段 120 位元）的雜湊。電路原本只要求簽章的整數小於模數，沒有要求每一段都在範圍內；同一個整數換一種分段寫法（一段加 2^120、下一段減 1），雜湊就不同，是另一個匿名編號。正式電路擋得住，但擋住它的是 `noir-bignum` 乘法內部對運算元的範圍檢查，函式庫的文件把這寫成呼叫的人該先做好的前提（[`noir-bignum` v0.11.0-1 的 `expressions.nr`](https://github.com/zkpassport/noir-bignum/blob/d177cfb7959f2a0c93555ece9d6764521df1cca3/src/fns/expressions.nr#L643-L647)）。在函式庫的副本裡只拿掉那幾行，同一張卡片在同一個場合做得出好幾個不同的匿名編號，`bb verify` 通過（b3、b6）。升級函式庫時這幾行可能不見，而不會有任何錯誤。
 
-處理：改了。[`lib/src/rsa.nr`](lib/src/rsa.nr) 的 `canonical_signature` 用 `RuntimeBigNum::from_array` 檢查每一段的範圍，再要求整數小於模數；發證者的簽章和卡片的兩個簽章都經過它。`rsa.nr` 裡說錯的註解一起改正。測試：[`tests/card_proof.test.mjs`](../tests/card_proof.test.mjs) 的 `[limbs]`，[`tests/library-guarantees.test.mjs`](../tests/library-guarantees.test.mjs) 的 `[G1-own]`、`[G1-e2e]`。
+處理：改了。[`lib/src/rsa.nr`](lib/src/rsa.nr) 的 `canonical_signature` 用 `RuntimeBigNum::from_array` 檢查每一段的範圍，再要求整數小於模數；發證者的簽章和卡片的兩個簽章都經過它。`rsa.nr` 裡說錯的註解一起改正。測試：[`tests/card_proof.test.mjs`](https://github.com/iamreal-tw/iamreal/blob/a6fc7414d1e010fd2c87c3a92d66f1bfd441a42c/circuits/tests/card_proof.test.mjs) 的 `[limbs]`，[`tests/library-guarantees.test.mjs`](https://github.com/iamreal-tw/iamreal/blob/a6fc7414d1e010fd2c87c3a92d66f1bfd441a42c/circuits/tests/library-guarantees.test.mjs) 的 `[G1-own]`、`[G1-e2e]`。
 
 **2. 卡片金鑰剛好 2048 位元，只靠函式庫的檢查**（a3、a6）
 
@@ -117,13 +117,13 @@
 
 測試的預期值原本都是執行時用 bb.js 算的。函式庫升級時如果改了雜湊的包法，電路和 bb.js 會一起變，匿名編號和廢止清冊的樹根全部換掉，測試照樣通過。匿名編號的算法上線後不動（ADR-0012），這需要一份寫死的答案。
 
-處理：改了。標準答案在 [`spec/vectors/poseidon2.json`](../../spec/vectors/poseidon2.json)，[`tests/vectors.test.mjs`](../tests/vectors.test.mjs) 要求電路和 bb.js 都算出同樣的值。修正的檢查用兩套不含 Barretenberg 的實作重算過。
+處理：改了。標準答案在 [`spec/vectors/poseidon2.json`](../../spec/vectors/poseidon2.json)，[`tests/vectors.test.mjs`](https://github.com/iamreal-tw/iamreal/blob/a6fc7414d1e010fd2c87c3a92d66f1bfd441a42c/circuits/tests/vectors.test.mjs) 要求電路和 bb.js 都算出同樣的值。修正的檢查用兩套不含 Barretenberg 的實作重算過。
 
 **4. 升級函式庫時可能默默失效的保證**（b3）
 
 除了第 1、2 項，還有幾項保證靠函式庫裡的某一行：發證金鑰每一段的範圍和長度、「小於模數」是嚴格的、`sha256_var` 拒絕超過緩衝區的長度、Poseidon2 的包法。現在都成立，但升級時那一行不見，不會有任何測試失敗。
 
-處理：改了。[`tests/library-guarantees.test.mjs`](../tests/library-guarantees.test.mjs) 每一項一個「那一行不見就會失敗」的測試；[`tests/counterfactual/run.mjs`](../tests/counterfactual/run.mjs) 在副本裡逐一拿掉那幾行，確認對應的測試真的失敗，結果在 [`results/counterfactual.md`](../results/counterfactual.md)。有一項寫不出這種測試：`noir_rsa` 在比對位元組之前要求 `sig^e` 是標準寫法的那一行。PKCS#1 v1.5 把 256 個位元組全部釘死，`sig^e` 只可能是一個整數，所以沒有只有那一行擋得住的輸入；修正的檢查用實驗和論證確認了這一點。
+處理：改了。[`tests/library-guarantees.test.mjs`](https://github.com/iamreal-tw/iamreal/blob/a6fc7414d1e010fd2c87c3a92d66f1bfd441a42c/circuits/tests/library-guarantees.test.mjs) 每一項一個「那一行不見就會失敗」的測試；[`tests/counterfactual/run.mjs`](https://github.com/iamreal-tw/iamreal/blob/a6fc7414d1e010fd2c87c3a92d66f1bfd441a42c/circuits/tests/counterfactual/run.mjs) 在副本裡逐一拿掉那幾行，確認對應的測試真的失敗，結果在 [`results/counterfactual.md`](../results/counterfactual.md)。有一項寫不出這種測試：`noir_rsa` 在比對位元組之前要求 `sig^e` 是標準寫法的那一行。PKCS#1 v1.5 把 256 個位元組全部釘死，`sig^e` 只可能是一個整數，所以沒有只有那一行擋得住的輸入；修正的檢查用實驗和論證確認了這一點。
 
 **5. 隨機差異測試對場合字串種類檢查的覆蓋很薄**（第一輪重跑突變體時發現）
 

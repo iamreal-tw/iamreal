@@ -1,17 +1,13 @@
-// The circom card proof (card-proof/) as the comparison runs it: its inputs
-// made from the Noir card proof's, the values its specification computes
-// (the v2 scoped ID, the Poseidon x^7 revocation tree), and its witness
-// generator. Shared by the case-by-case comparison and fuzz/.
+// Input assembly, protocol hashes, and the witness generator of the circom
+// card proof. Test data generators also use the input assembly.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { ExecutorError, firstLine, ROOT } from "./run.mjs";
 
 /** The circom circuit's field: Tom-256's scalar field, P-256's base field. */
 export const P256 = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffffn;
-/** The Noir circuit's field: BN254's scalar field. */
-export const BN254 = 21888242871839275222246405745257275088548364400416711303968929903677763358721n;
 
 // ---------------------------------------------------------------- Poseidon x^7
 // spec/revocation-tree.md: 8 full rounds (4 + 4) and 46 partial rounds; the
@@ -129,17 +125,17 @@ export function circomCardInputs(noir, { serial, smt } = {}) {
 
 // ---------------------------------------------------------------- runner
 // The witness generators card-proof/rebuild.sh writes to <out>/2048/ and
-// <out>/4096/. CARD_PROOF_BUILD names <out>; without it (or without the
-// files) the circom column is "not run".
+// <out>/4096/. CARD_PROOF_BUILD names <out>.
 const BUILD = process.env.CARD_PROOF_BUILD;
 const require = createRequire(import.meta.url);
 /** The loaded witness generators, by bits. Tests may put a stand-in in it. */
 export const circomCalculators = new Map();
 
-const dirOf = (bits) => join(BUILD ?? "", String(bits), `card_proof_rs${bits}_js`);
+const dirOf = (bits) => resolve(BUILD ?? "", String(bits), `card_proof_rs${bits}_js`);
 
 export function cardCircomAvailable(bits = 2048) {
-  return BUILD !== undefined && existsSync(join(dirOf(bits), `card_proof_rs${bits}.wasm`));
+  return Boolean(BUILD) && existsSync(join(dirOf(bits), `card_proof_rs${bits}.wasm`))
+    && existsSync(join(dirOf(bits), "witness_calculator.js"));
 }
 
 // What the witness generator throws when an `===` or an `assert` fails, and

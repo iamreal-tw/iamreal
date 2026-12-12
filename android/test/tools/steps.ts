@@ -69,7 +69,7 @@ export const STATE_ITEM = say("app_read.state_single", { platform: THREADS });
 export const SIGN_ITEMS = [say("app_sign.item_sign"), STATE_ITEM];
 export const READ_ITEMS = [...FIRST_ITEMS, STATE_ITEM];
 /** The confirmation in progress: the proof and the submission; the card signed before it (design/copy/card-proof.md, "確認和進行中"). */
-export const PROGRESS_ITEMS = [say("app_progress.compute", { seconds: 10 }), say("progress.submit")];
+export const PROGRESS_ITEMS = [say("progress.prove"), say("progress.submit")];
 
 export const PANEL = say("app_panel.android_wait");
 /** A tap: the card is held to the phone as soon as the app waits for it. */
