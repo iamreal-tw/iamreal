@@ -104,7 +104,8 @@ const base64 = (bytes: ArrayBuffer): string => {
 /** The deployed object with the tests' doors. */
 export class Accounts extends DeployedAccounts {
   constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, { ...env, MAIL: mail });
+    // The browser harness runs Studio alone. Two-Worker tests have a real binding.
+    super(ctx, { ...env, MAIL: mail, BACK_END: env.BACK_END ?? (backEnd as unknown as Env["BACK_END"]) });
   }
 
   stored(): Record<string, unknown[]> {

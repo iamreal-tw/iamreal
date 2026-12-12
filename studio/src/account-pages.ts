@@ -1,7 +1,7 @@
 // The signed-in designer's account settings. See design/copy/studio.md.
 import { Html, html } from "../../worker/src/pages/html.ts";
-import type { Account } from "./account.ts";
-import { PROBLEMS, accountPart, page } from "./pages.ts";
+import { hasConfirmedThreads, type Account } from "./account.ts";
+import { PROBLEMS, accountMenu, backToAccount, page } from "./pages.ts";
 import type { StudioSetting } from "./setting.ts";
 
 export const ACCOUNT_PROBLEMS = {
@@ -14,57 +14,81 @@ export const ACCOUNT_PROBLEMS = {
 } as const;
 type AccountProblem = keyof typeof ACCOUNT_PROBLEMS;
 
+const NOTHING = new Html("");
 const problemOf = (problem?: AccountProblem): Html =>
-  problem === undefined ? new Html("") : html`<p class="problem" role="alert">${ACCOUNT_PROBLEMS[problem]}</p>`;
-const back = html`<p><a href="/account">返回帳號頁</a></p>`;
+  problem === undefined ? NOTHING : html`<p id="account-problem" class="problem" role="alert" tabindex="0">${ACCOUNT_PROBLEMS[problem]}</p>`;
+
+const invalidField = html` aria-invalid="true" aria-describedby="account-problem"`;
 
 export function accountSettingsPage(setting: StudioSetting, account: Account, problem?: AccountProblem): string {
-  return page(setting, "帳號", html`${problemOf(problem)}
-${accountPart(account)}
+  return page(setting, "帳號設定", html`<div class="account-flow account-overview">
+${accountMenu(account, true)}
+${problemOf(problem)}
+<dl class="account-summary">
+<div>
+<dt>Email</dt>
+<dd>${account.email}</dd>
+<dd><a href="/account/email">更換登入的 Email</a></dd>
+</div>
+<div>
+<dt>Threads 帳號</dt>
+<dd>@${account.threads ?? ""}</dd>
+<dd><a href="/threads/change">更換 Threads 帳號</a></dd>
+</div>
+</dl>
 <form method="post" action="/account/collaboration">
-<label class="check"><input type="checkbox" name="collaboration" value="yes" aria-describedby="collaboration-note"${account.collaborationConsent ? " checked" : ""}> 我願意透過 Threads 接收島民證明的創作及商業合作邀請</label>
+<label class="check"><input type="checkbox" name="collaboration" value="yes" aria-describedby="collaboration-note"${account.collaborationConsent ? html` checked` : NOTHING}> 我願意透過 Threads 接收島民證明的創作及商業合作邀請</label>
 <p class="note" id="collaboration-note">你可以隨時取消勾選並儲存，撤回同意。這項選擇不影響投稿和上架。同意接收邀請不代表同意任何商業利用。</p>
-<button type="submit">儲存合作邀請設定</button>
+<button type="submit" class="quiet">儲存合作邀請設定</button>
 </form>
-<p><a href="/account/email">更換登入的 Email</a></p>
-<p><a href="/account/delete">刪除帳號</a></p>
-<p><a href="/">返回後台</a></p>`);
+<p class="account-delete-link"><a href="/account/delete">刪除帳號</a></p>
+<p><a href="/">返回後台</a></p>
+</div>`);
 }
 
 export function emailChangePage(setting: StudioSetting, typed = "", problem?: AccountProblem): string {
-  return page(setting, "更換登入的 Email", html`${problemOf(problem)}
+  return page(setting, "更換登入的 Email", html`<div class="account-flow">
+${problemOf(problem)}
 <form method="post" action="/account/email">
 <label for="email">新的 Email</label>
-<input id="email" name="email" type="email" required autocomplete="email" value="${typed}">
-<p class="note">如果新的 Email 可以使用，後台會寄出驗證碼。更換完成後，後台會寄通知到原本的 Email。</p>
+<input id="email" name="email" type="email" required autocomplete="email" value="${typed}"${problem === "email" || problem === "email_taken" ? invalidField : html` aria-describedby="email-note"`}>
+<p class="note" id="email-note">如果新的 Email 可以使用，後台會寄出驗證碼。更換完成後，後台會寄通知到原本的 Email。</p>
 <button type="submit">寄送驗證碼</button>
 </form>
-${back}`);
+${backToAccount}
+</div>`);
 }
 
 export function emailChangeCodePage(setting: StudioSetting, email: string, problem?: AccountProblem): string {
-  return page(setting, "輸入驗證碼", html`${problemOf(problem)}
+  return page(setting, "輸入驗證碼", html`<div class="account-flow">
+${problemOf(problem)}
 <p>如果這個 Email 可以使用，你會在 ${email} 收到驗證碼。</p>
 <form method="post" action="/account/email/code">
 <input type="hidden" name="email" value="${email}">
 <label for="code">驗證碼</label>
-<input id="code" name="code" type="text" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code">
+<input id="code" name="code" type="text" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"${problem === "code" ? invalidField : NOTHING}>
 <button type="submit">更換 Email</button>
 </form>
 <form method="post" action="/account/email">
 <input type="hidden" name="email" value="${email}">
 <p>沒收到信？<button type="submit" class="link">重新寄送驗證碼</button></p>
 </form>
-${back}`);
+${backToAccount}
+</div>`);
 }
 
-export function deleteAccountPage(setting: StudioSetting, problem?: AccountProblem): string {
-  return page(setting, "刪除帳號", html`${problemOf(problem)}
+export function deleteAccountPage(setting: StudioSetting, account: Account, problem?: AccountProblem): string {
+  const confirmed = hasConfirmedThreads(account);
+  return page(setting, "刪除帳號", html`<div class="account-flow">
+${problemOf(problem)}
 <p>刪除後，你會登出。後台會刪除你的 Email、Threads 帳號資料和保存在後台的作品，包括草稿和其他未上架的作品。後台會保留停用時間，並保留 Email 的雜湊以拒絕用同一個 Email 再次註冊或登入。</p>
-<p>已上架的卡面會維持上架，署名照舊。要請我們下架，請在刪除帳號之前，從<a href="/#works">作品清單</a>開啟你想下架的作品，按「送出下架要求」。下架後，公開清單仍會保留紀錄。我們會保留圖檔供重新上架。等最後一張使用這個圖檔的卡面下架後，我們才會收回原網址的圖檔。快取中的圖檔可能暫時還能下載。</p>
+<p>刪除帳號後，你就無法再管理這些作品。上架中的卡面仍會公開，署名照舊。公開清單會保留既有紀錄。</p>
+${confirmed ? html`<p>如需申請下架，請在刪除帳號前，從<a href="/#works">作品清單</a>開啟作品並按「送出下架要求」。</p>` : NOTHING}
+<p>刪除後仍可來信請我們協助下架。聯絡信箱列在<a href="https://${setting.site}/privacy">隱私權說明</a>。</p>
 <form method="post" action="/account/delete">
-<label class="check"><input type="checkbox" name="confirm" value="yes" required> 確定刪除帳號</label>
+<label class="check"><input type="checkbox" name="confirm" value="yes" required${problem === "confirm" ? invalidField : NOTHING}> 確定刪除帳號</label>
 <button type="submit">刪除帳號</button>
 </form>
-${back}`);
+${confirmed ? backToAccount : html`<p><a href="/">返回後台</a></p>`}
+</div>`);
 }

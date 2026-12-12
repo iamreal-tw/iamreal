@@ -16,7 +16,7 @@ export const PROBLEMS = {
   not_sent: "現在寄不出驗證碼，請稍後再試。",
   limited: "今天寄出的驗證碼已達上限，請明天再試。",
   code: "驗證碼不正確或已經過期，請按「重新寄送驗證碼」。",
-  change_unavailable: "帳號更換尚未完成，請再次送出同一個 Threads 帳號。",
+  change_unavailable: "目前無法確認更換結果。請再次送出同一個 Threads 帳號。",
   change_stale: "這份表單已過期。請確認要更換的 Threads 帳號後再送出。",
   change_choose_other: "這個 Threads 帳號先前已送出。目前公開清單仍有寫入結果未確認，請填寫另一個帳號。",
 } as const;
@@ -146,17 +146,27 @@ ${carried}
   );
 }
 
-/** An account as it was signed up, and the button that logs out. */
-export const accountPart = (account: Account): Html => html`<dl>
-<dt>Email</dt>
-<dd>${account.email}</dd>
-<dt>Threads 帳號</dt>
-<dd>@${account.threads ?? ""}</dd>
-</dl>
-<p><a href="/threads/change">更換 Threads 帳號</a></p>
+export function accountSettingsLink(current = false): Html {
+  return html`<a href="/account"${current ? html` aria-current="page"` : NOTHING}>帳號設定</a>`;
+}
+
+/** Native disclosure works on signed-in pages without a script. */
+export function accountMenu(account: Account, current = false): Html {
+  return html`<details class="account-menu">
+<summary>帳號選單${account.threads === null ? NOTHING : html` <span>@${account.threads}</span>`}</summary>
+<div class="account-menu-actions">
+${accountSettingsLink(current)}
 <form method="post" action="/logout">
 <button type="submit" class="quiet">登出</button>
-</form>`;
+</form>
+</div>
+</details>`;
+}
+
+// Used by the existing work desk until it renders the account menu in its sidebar.
+export { accountMenu as accountPart };
+
+export const backToAccount = html`<p><a href="/account">返回帳號頁</a></p>`;
 
 export function completeThreadsPage(setting: StudioSetting, typed = "", problem: Problem | null = null): string {
   return entryPage(setting, "補填 Threads 帳號", html`<p>請補填島民證明上列出的 Threads 帳號。</p>`, html`
@@ -212,14 +222,20 @@ export function changeThreadsPage(setting: StudioSetting, account: Account, type
   const pending = account.pendingThreads;
   const change = account.threadsChange;
   const revision = html`<input type="hidden" name="revision" value="${account.threadsRevision ?? 0}">`;
-  return page(setting, "更換 Threads 帳號", html`<p>目前的 Threads 帳號：@${account.threads ?? ""}</p>
-${problemOf(problem ?? (pending?.confirmed ? "change_unavailable" : null))}
+  const reason = problem ?? (pending?.confirmed ? "change_unavailable" : null);
+  const invalid = reason === "threads" || reason === "no_proof" || reason === "threads_taken";
+  return page(setting, "更換 Threads 帳號", html`<div class="account-flow">
+<p>目前的 Threads 帳號：@${account.threads ?? ""}</p>
+${reason === null ? NOTHING : html`<p id="account-problem" class="problem" role="alert" tabindex="0">${PROBLEMS[reason]}</p>`}
 ${pending !== undefined && !pending.confirmed && change === undefined ? html`<p>先前更換的結果尚未確認。請用同一個 Threads 帳號取得代碼。</p>` : NOTHING}
 ${change === undefined ? html`<form method="post" action="/threads/change">
 ${revision}
 <label for="threads">新的 Threads 帳號</label>
-<input id="threads" name="threads" type="text" required autocomplete="off" value="${pending === undefined ? typed : `@${pending.threads}`}"${pending === undefined ? NOTHING : html` readonly`} aria-describedby="threads-note">
-<p class="note" id="threads-note">請填寫有效島民證明上列出的 Threads 帳號。我們會先核對私訊的傳訊帳號和代碼。確認後，新帳號會寫入公開的卡面清單，並成為你所有卡面的署名。清單上已公開的 Threads 帳號無法更改或刪除。任何人都能查到同一個設計師編號在清單上列過的帳號。</p>
+<input id="threads" name="threads" type="text" required autocomplete="off" value="${pending === undefined ? typed : `@${pending.threads}`}"${pending === undefined ? NOTHING : html` readonly`}${invalid ? html` aria-invalid="true"` : NOTHING} aria-describedby="${invalid ? "threads-note account-problem" : "threads-note"}">
+<div class="note" id="threads-note">
+<p>請填寫有效島民證明上列出的 Threads 帳號。我們會先核對私訊的傳訊帳號和代碼。</p>
+<p>更換署名時，新帳號會寫入公開的卡面清單。更換完成後，使用同一個設計師編號的卡面都會改用新帳號署名。清單上已公開的 Threads 帳號無法更改或刪除。任何人都能查到同一個設計師編號在清單上列過的帳號。</p>
+</div>
 <button type="submit">${pending?.confirmed ? "重試更換" : "取得代碼"}</button>
 </form>` : html`
 <p>新的 Threads 帳號：@${change.threads}</p>
@@ -229,19 +245,22 @@ ${change.confirmation.status === "waiting"
 <p>${pending === undefined
     ? "確認前，你的卡面仍以目前的 Threads 帳號署名。"
     : "先前的更換可能已寫入公開清單。取消只會作廢這次的代碼。"}</p>
-<form method="post" action="/threads/change">
+<form class="account-actions" method="post" action="/threads/change">
 ${revision}
 <input type="hidden" name="threads" value="${change.threads}">
 ${change.confirmation.status === "waiting" || change.confirmation.status === "expired" ? html`<button type="submit" name="action" value="renew">取得新代碼</button>` : NOTHING}
 <button type="submit" name="action" value="cancel" class="quiet">取消這次更換</button>
 </form>`}
-<p><a href="/">返回後台</a></p>
-<p class="note">這些資料如何保存、誰看得到，請見<a href="https://${setting.site}/privacy#designers">隱私權說明</a>。</p>`, { copyRegistration: change?.confirmation.status === "waiting" });
+${backToAccount}
+<p class="note">這些資料如何保存、誰看得到，請見<a href="https://${setting.site}/privacy#designers">隱私權說明</a>。</p>
+</div>`, { copyRegistration: change?.confirmation.status === "waiting" });
 }
 
 export function threadsChangeMailProblemPage(setting: StudioSetting): string {
-  return page(setting, "Threads 帳號已更換", html`<p>確認通知信沒有寄出。</p>
-<p><a href="/">返回後台</a></p>`);
+  return page(setting, "Threads 帳號已更換", html`<div class="account-flow">
+<p class="problem" role="alert" tabindex="0">確認通知信沒有寄出。</p>
+${backToAccount}
+</div>`);
 }
 
 const changeNotices = {
