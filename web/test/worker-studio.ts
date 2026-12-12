@@ -1167,6 +1167,7 @@ if (failures > 0) {
   console.error(`\n${failures} check(s) failed`);
   process.exit(1);
 }
+if (scenario === "all" || scenario === "editor") await import("./worker-studio-publish.ts");
 if (scenario === "all" || scenario === "account") {
   const settings = spawnSync(process.execPath, ["--experimental-strip-types", "--test", join(web, "test", "worker-studio-account.ts")], { stdio: "inherit" });
   if (settings.error) throw settings.error;

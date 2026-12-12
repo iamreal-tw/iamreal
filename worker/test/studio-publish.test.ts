@@ -59,6 +59,14 @@ test("configuring the review terms cannot turn them into a publication grant", a
   }
 });
 
+test("a mismatched edition closes that operation without publishing anything", async () => {
+  const asked = { ...work(), terms: "f".repeat(64) };
+  assert.equal((await publish(asked)).came, "refused");
+  assert.equal((await status(asked)).result, "refused");
+  assert.equal((await publish({ ...asked, terms })).came, "refused");
+  assert.deepEqual(await worker.files("faces/"), []);
+});
+
 test("checks each grant, edition, permitted fields, topics and actual PNG before publishing any part", async () => {
   for (const change of [
     { operation: undefined }, { revision: 0 }, { terms: "a".repeat(64) }, { agree: false }, { rights: undefined },
@@ -114,6 +122,7 @@ test("an interrupted credit change blocks the old signature before any upload", 
 });
 
 test("the original operation alone completes an unconfirmed append, without a second public line", async () => {
+  assert.equal((await publish(work())).came, "listed"); // The next append will be the listing, not a new credit.
   const asked = { ...work(), name: "山" };
   const prior = await history();
   await worker.faces.failWrites("unconfirmed");
@@ -126,6 +135,7 @@ test("the original operation alone completes an unconfirmed append, without a se
   const first = JSON.parse(appended.slice(prior.length));
   assert.equal(first.action, "list");
   assert.equal((await status(asked)).result, "reserved");
+  assert.equal((await publish({ ...asked, id: id() })).came, "refused");
   for (const change of [{ name: "海" }, { operation: id() }, { shade: "deep" }, { picture: light, ink: "dark" }]) {
     assert.equal((await publish({ ...asked, ...change } as Publication)).came, "refused");
   }

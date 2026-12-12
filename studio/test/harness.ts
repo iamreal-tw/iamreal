@@ -22,6 +22,8 @@ export const VARS = unstable_readConfig({ config: join(STUDIO_DIR, "wrangler.jso
 };
 
 /** The studio's origin in the test environment. */
+export { publicationText } from "../test-build/publication-text.ts";
+
 export const ORIGIN = `https://${VARS.STUDIO.host}`;
 
 /** A mail the Worker gave the mail binding. */

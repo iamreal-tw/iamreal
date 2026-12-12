@@ -164,7 +164,7 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS face_publications (
     work TEXT PRIMARY KEY, designer TEXT NOT NULL, operation TEXT NOT NULL UNIQUE, revision INTEGER NOT NULL,
     fingerprint TEXT NOT NULL, code TEXT NOT NULL UNIQUE, sha256 TEXT NOT NULL, ink TEXT NOT NULL,
-    shade TEXT NOT NULL, licence TEXT NOT NULL, first_at TEXT
+    shade TEXT NOT NULL, licence TEXT NOT NULL, first_at TEXT, appending INTEGER NOT NULL DEFAULT 0
   ) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS default_face (id INTEGER PRIMARY KEY CHECK (id = 1), face TEXT NOT NULL)`,
 ] as const;
@@ -398,11 +398,14 @@ export class Faces extends DurableObject<Env> {
 
   async #commitListing(face: Face, work: string | null, categories: readonly string[], alreadyWritten: boolean): Promise<Listing> {
     const { code, name, credit, creditUrl, ink, shade, sha256, licence, designer, series, listedAt: time } = face;
-    if (!alreadyWritten && !(await this.#line(listLine(time, face)))) return { listed: false, why: "not_written" };
+    if (!alreadyWritten) {
+      if (work) this.#sql.exec("UPDATE face_publications SET appending = 1 WHERE work = ? AND code = ?", work, code);
+      if (!await this.#line(listLine(time, face))) return { listed: false, why: "not_written" };
+    }
     this.ctx.storage.transactionSync(() => {
       // Existing databases require a value for the retired column.
       this.#sql.exec("INSERT INTO faces (code, name, credit, credit_url, ink, shade, sha256, licence, political, designer, series, work, listed_at, unlisted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, NULL)", code, name, credit, creditUrl, ink, SHADE_LEVELS[shade].storedCode, sha256, licence, designer, series, work, time);
-      if (work) this.#sql.exec("UPDATE face_publications SET first_at = ? WHERE work = ? AND code = ? AND first_at IS NULL", time, work, code);
+      if (work) this.#sql.exec("UPDATE face_publications SET first_at = ?, appending = 0 WHERE work = ? AND code = ? AND first_at IS NULL", time, work, code);
       for (const category of categories) this.#append(category, code);
     });
     console.log(JSON.stringify({ event: "face_listed", code }));
@@ -585,11 +588,15 @@ export class Faces extends DurableObject<Env> {
     return this.#sql.exec("SELECT 1 FROM face_publications WHERE code = ?", code).toArray().length > 0;
   }
 
+  #ownsOperation(operation: string): boolean {
+    return this.#sql.exec("SELECT 1 FROM face_publications WHERE operation = ?", operation).toArray().length > 0;
+  }
+
   /** A read of an empty queue cannot cancel a retry that has yet to arrive.
    * Close a refused operation under the very lock that reserves new codes. */
   finishRefusal({ id, designer, operation, revision }: PublicationQuery): Promise<void> {
     return this.#one(async () => {
-      if (this.#publication(id) || this.#ofWork(id)) return;
+      if (this.#publication(id) || this.#ofWork(id) || this.#ownsOperation(operation)) return;
       this.#sql.exec("INSERT OR IGNORE INTO refused_publications VALUES (?, ?, ?, ?)", operation, id, designer, revision);
     });
   }
@@ -620,7 +627,7 @@ export class Faces extends DurableObject<Env> {
     const saved = this.#publication(id);
     const face = this.#ofWork(id);
     if (!saved) {
-      if (face) return { result: "unknown" };
+      if (face || this.#ownsOperation(operation)) return { result: "unknown" };
       const refused = this.#sql.exec("SELECT 1 FROM refused_publications WHERE work = ? AND operation = ? AND designer = ? AND revision = ?", id, operation, designer, revision);
       return { result: refused.toArray().length ? "refused" : "not_written" };
     }
@@ -662,7 +669,7 @@ export class Faces extends DurableObject<Env> {
         if (operation !== saved.operation || revision !== saved.revision || fingerprint !== saved.fingerprint ||
             designer !== saved.designer || picture.sha256 !== saved.sha256 || ink !== saved.ink || shade !== saved.shade ||
             saved.licence !== "face-terms") return conflict;
-      } else if (face || this.#sql.exec("SELECT 1 FROM face_publications WHERE operation = ?", operation).toArray().length) {
+      } else if (face || this.#ownsOperation(operation)) {
         return conflict;
       }
       if (saved && (face || saved.first_at)) {
@@ -879,16 +886,11 @@ export class Faces extends DurableObject<Env> {
       if (this.hasListedPicture(sha256)) {
         await this.#restorePicture(sha256);
       } else {
-        // A lost append acknowledgement can leave a public listing ahead of SQL.
-        // Keep both files until its original operation fills the missing row.
-        const reservations = this.#sql.exec<{ code: string }>("SELECT code FROM face_publications WHERE sha256 = ? AND first_at IS NULL", sha256).toArray();
-        if (reservations.length) {
-          const file = await this.#inFile();
-          if (file === "not_read") throw new Error("unknown publication result");
-          if (reservations.some(r => file.some(f => f.code === r.code && f.unlistedAt === null))) {
-            this.#sql.exec("DELETE FROM face_picture_jobs WHERE sha256 = ?", sha256);
-            return;
-          }
+        // A timed-out append may still succeed after our confirming read.
+        // Only the exact operation can settle this hold in #commitListing.
+        if (this.#sql.exec("SELECT 1 FROM face_publications WHERE sha256 = ? AND appending = 1 LIMIT 1", sha256).toArray().length) {
+          this.#sql.exec("DELETE FROM face_picture_jobs WHERE sha256 = ?", sha256);
+          return;
         }
         const everListed = this.#sql.exec("SELECT 1 FROM faces WHERE sha256 = ? LIMIT 1", sha256).toArray().length > 0;
         if (everListed) await this.#archivePicture(sha256);
