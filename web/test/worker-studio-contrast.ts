@@ -5,9 +5,7 @@ import { join } from "node:path";
 import { mailedCode } from "../../studio/test/harness.ts";
 import { uploadFile } from "../../studio/test/work-forms.ts";
 import { block } from "../../worker/test/copy.ts";
-import { FACE_HEIGHT, FACE_WIDTH } from "../../worker/src/face-list.ts";
-import { png } from "../../worker/src/raster.ts";
-import { lightPicture } from "../../worker/test/face-pictures.ts";
+import { encodePng, lightPicture } from "../../worker/test/face-pictures.ts";
 import { ALICE, loads, register, waitForWorkEditor, waitForWorkSave, withStudio, workRevision } from "./worker-studio-browser.ts";
 
 await withStudio("worker-studio-contrast", async ctx => {
@@ -49,13 +47,8 @@ await withStudio("worker-studio-contrast", async ctx => {
     await move(".preview-card-window");
     assert.equal(await shown(), "ink");
   }
-  const left = async () => {
-    for (const type of ["keyDown", "keyUp"]) {
-      await page.send("Input.dispatchKeyEvent", { type, key: "ArrowLeft", code: "ArrowLeft", windowsVirtualKeyCode: 37 });
-    }
-  };
   await page.eval('document.querySelector("[name=appearance]:checked").focus()');
-  await left();
+  await keyPress("ArrowLeft", 37);
   assert.equal(await shown(), "deep");
   assert.equal(await chosen(), "ink");
   await page.eval("new Promise(resolve => setTimeout(resolve, 600))");
@@ -64,7 +57,7 @@ await withStudio("worker-studio-contrast", async ctx => {
   assert.equal(posts(), 0);
   const revision = await workRevision(page);
   await page.eval('document.querySelector("[name=appearance]:checked").focus()');
-  await left();
+  await keyPress("ArrowLeft", 37);
   await keyPress("Enter", 13);
   await waitForWorkSave(page, revision, "confirmed appearance");
   assert.equal(await chosen(), "deep");
@@ -78,7 +71,7 @@ await withStudio("worker-studio-contrast", async ctx => {
   assert.equal(await page.text("[data-jump-hint]"), copy[4]);
   assert.equal(await page.text("[data-apply]"), copy[6]);
   await page.click('[name=preview][value=custom]');
-  await page.type("#preview-account", "alice.test");
+  await page.type("#preview-account", "alice");
   await page.click('[name=preview-context][value=small]');
   await page.eval('document.querySelector("#work-appearance").scrollIntoView()');
   await move('.appearance-option:has(input[value="ink"])');
@@ -113,10 +106,15 @@ await withStudio("worker-studio-contrast", async ctx => {
   assert.ok(await ctx.visible("#work-contrast summary[data-guideline-rules]"));
   assert.ok(!await ctx.visible("[data-jump]"));
   assert.ok(await page.eval('document.activeElement.matches("#work-contrast summary")'));
+  assert.equal(await page.eval('document.querySelector("#work-contrast details").open'), false);
   await page.goto(url);
   await waitForWorkEditor(page);
   assert.equal(await page.eval('document.querySelector("#work-contrast details").open'), false);
   await shots("pass");
+  await page.eval('document.querySelector("[name=appearance]:checked").focus()');
+  await keyPress("ArrowLeft", 37);
+  await shots("preview");
+  await keyPress("Tab", 9);
 
   // The first response is already on its way when the designer selects again.
   const select = (value: string) => page.eval(`document.querySelector('[name=appearance][value="${value}"]').click()`);
@@ -137,6 +135,7 @@ await withStudio("worker-studio-contrast", async ctx => {
   await page.send("Fetch.continueRequest", { requestId });
   const latest = await second;
   assert.equal(await page.text("#work-checking"), block("studio.md", "對比的摘要")[1]);
+  await shots("checking");
   assert.ok(!await ctx.visible("#work-contrast summary"));
   assert.ok(await page.eval('!!document.querySelector("#work-contrast summary[data-guideline-rules]")'), "a superseded response never replaces the last displayed check");
   await page.send("Fetch.continueRequest", { requestId: latest });
@@ -147,14 +146,28 @@ await withStudio("worker-studio-contrast", async ctx => {
   await other.goto(url);
   await waitForWorkEditor(other);
   // The bright date and black background behind the username cannot both pass.
-  const rgb = new Uint8Array(FACE_WIDTH * FACE_HEIGHT * 3);
-  rgb.fill(200, 0, rgb.length / 2);
+  const bright = new Uint8Array(2022 * 3).fill(200);
+  const dark = new Uint8Array(bright.length);
   const file = join(ctx.out, "split.png");
-  writeFileSync(file, await png({ width: FACE_WIDTH, height: FACE_HEIGHT, rgb }));
+  writeFileSync(file, encodePng({ width: 2022, height: 1276, colourType: 2, rows: Array.from({ length: 1276 }, (_, y) => y < 638 ? bright : dark) }));
   const { root } = await page.send("DOM.getDocument");
   const { nodeId } = await page.send("DOM.querySelector", { nodeId: root.nodeId, selector: "#replacement-picture" });
   await page.send("DOM.setFileInputFiles", { nodeId, files: [file] });
   const previous = await workRevision(page);
+  // A measurement refusal keeps the old picture and its result. The next attempt can succeed.
+  await page.send("Fetch.enable", { patterns: [{ urlPattern: url + "/picture?*", requestStage: "Request" }] });
+  const replacement = paused();
+  await page.click("#picture-form button");
+  await page.send("Fetch.fulfillRequest", {
+    requestId: await replacement, responseCode: 400,
+    body: Buffer.from(JSON.stringify({ message: copy[9] })).toString("base64"),
+  });
+  await page.send("Fetch.disable");
+  await page.waitFor('!!document.querySelector("#picture-error").textContent', "measurement failed");
+  assert.equal(await page.text("#picture-error"), copy[9]);
+  assert.equal(await workRevision(page), previous);
+  assert.ok(!await ctx.visible("#work-save-retry"));
+  await shots("measurement-error");
   await page.click("#picture-form button");
   await waitForWorkSave(page, previous, "replacement measurements");
   await page.click("#work-contrast summary");

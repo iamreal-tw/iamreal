@@ -96,7 +96,7 @@ export function tabTools(page: Page, screens: string) {
     page.eval<boolean>(`[...document.querySelectorAll(${JSON.stringify(selector)})].some((element) => element.getClientRects().length > 0)`);
   const previewLoaded = (which: "short" | "long"): Promise<boolean> =>
     page.waitFor<boolean>(`[...document.querySelectorAll('.preview-${which} img')].some((img) => img.naturalWidth > 0 && img.getClientRects().length > 0)`, `the ${which} account preview`);
-  const keyPress = async (key: "Tab" | "Enter", code: number): Promise<void> => {
+  const keyPress = async (key: "Tab" | "Enter" | "ArrowLeft" | "ArrowRight", code: number): Promise<void> => {
     for (const type of ["keyDown", "keyUp"]) {
       await page.send("Input.dispatchKeyEvent", {
         type, key, code: key, windowsVirtualKeyCode: code,

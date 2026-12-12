@@ -356,12 +356,14 @@ if (document.querySelector("#work-editor")) {
       drawComparison();
     }
 
+    const checkPending = () => edit !== savedEdit || replacing;
     function showCheck(failed = !error.hidden) {
-      const waiting = edit !== savedEdit || replacing;
+      const waiting = checkPending();
       checking.textContent = failed ? checking.dataset.failed : checking.dataset.pending;
       contrast.parentElement.toggleAttribute("data-checking", waiting);
       currentState.hidden = waiting;
-      for (const frame of Object.values(frames)) frame.classList.toggle("outdated", waiting || (trial && trial !== appearance()));
+      const hideFrames = waiting || (trial !== undefined && trial !== appearance());
+      for (const frame of Object.values(frames)) frame.classList.toggle("outdated", hideFrames);
     }
 
     function pictureAddress(kind, version) {
@@ -376,7 +378,7 @@ if (document.querySelector("#work-editor")) {
     let applying;
     contrast.addEventListener("click", event => {
       const button = event.target.closest("button");
-      if (!button || replacing || savedEdit !== edit) return;
+      if (!button || checkPending()) return;
       const { apply, jump, block } = button.dataset;
       if (apply) {
         applying = choices.find(choice => choice.value === apply);
@@ -411,14 +413,21 @@ if (document.querySelector("#work-editor")) {
       contrast.innerHTML = result.contrast;
       enableActions();
       const details = contrast.querySelector("details");
-      if (details && detailsOpen) details.open = true;
+      if (details && detailsOpen && !details.querySelector("summary[data-guideline-rules]")) details.open = true;
       for (const [which, frame] of Object.entries(frames)) frame.innerHTML = result.frames[which];
       showCheck();
       if (applying && document.activeElement === applying) details?.querySelector("summary").focus();
       applying = undefined;
     }
 
-    const chooseReplacement = picturePicker(pictureInput, document.querySelector("#replacement-picture-preview"),
+    // A converted file awaiting confirmation takes the place of the saved card.
+    const converted = document.querySelector("#replacement-picture-preview");
+    new MutationObserver(() => {
+      options.hidden = !converted.hidden;
+      contrast.closest(".work-guidelines").hidden = !converted.hidden;
+    }).observe(converted, { attributes: true, attributeFilter: ["hidden"] });
+
+    const chooseReplacement = picturePicker(pictureInput, converted,
       replacePicture, (progress, problem) => {
         pictureStatus.textContent = progress;
         pictureError.textContent = problem;

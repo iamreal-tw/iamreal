@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
 import { block } from "../../worker/test/copy.ts";
+import { measureKept } from "../src/picture.ts";
 import { checked, savedSettings } from "../src/work-pages.ts";
 import type { Work } from "../src/work.ts";
 
@@ -16,6 +17,10 @@ function draft(longAccount = 3): Work {
     reason: null, reasonRules: [], listed: null,
   };
 }
+
+test("a draft whose stored PNG cannot be measured has no result to cache", async () => {
+  assert.equal(await measureKept(new Uint8Array()), null);
+});
 
 test("3:1 passes in all twelve cells and only the summary is initially visible", () => {
   const result = checked(draft(), true).text;

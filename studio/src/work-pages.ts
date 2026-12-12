@@ -74,6 +74,7 @@ export const WORK_PROBLEMS = {
   takedown_unavailable: "目前無法送出下架要求，請稍後再試。",
   takedown_unlisted: "只有上架中的作品可以要求下架。",
   ...TOPIC_MESSAGES,
+  measurement: "無法取得完整的對比結果。請重新整理頁面。",
 } as const satisfies Record<PngRefusal | UploadRefusal, string> & Record<string, string>;
 export type WorkProblem = keyof typeof WORK_PROBLEMS;
 
@@ -323,7 +324,6 @@ const withdrawForm = (work: Work): Html => html`<form method="post" action="/wor
 const BLOCKS: Readonly<Record<WordBlock, string>> = { mark: "左上角記號裡的台灣島", name: "左上角的「島民證明」", ordinal: "右上角的「第 N 張」", signed: "右上角的日期", say: "帳號名稱上方的那一句話", account: "帳號名稱" };
 
 const appearanceName = (appearance: Appearance) => appearance === "ink" ? "墨色字" : `白字・${SHADE_LEVELS[appearance].label}`;
-const INCOMPLETE_CHECK = "無法取得完整的對比結果。請重新整理頁面。";
 
 function completeCheck(results: Work["contrasts"] | undefined): results is Work["contrasts"] {
   return results?.length === CHECK_ACCOUNTS.length * WORD_BLOCKS.length &&
@@ -350,7 +350,7 @@ ${CHECK_ACCOUNTS.map(account => {
 
 function contrastHelp(work: Work): Html {
   const measurements = work.appearanceContrasts;
-  if (!measurements || !APPEARANCES.every(key => completeCheck(measurements[key]))) return html`<p>${INCOMPLETE_CHECK}</p>`;
+  if (!measurements || !APPEARANCES.every(key => completeCheck(measurements[key]))) return html`<p>${WORK_PROBLEMS.measurement}</p>`;
   const choice = firstAppearance(measurements);
   return tooFaint(measurements[choice]).length === 0
     ? html`<p><button type="button" hidden data-apply="${choice}">套用${appearanceName(choice)}</button></p>`
@@ -359,7 +359,7 @@ function contrastHelp(work: Work): Html {
 
 /** Contrast details in the workbench, or the full check on the review page. */
 export function checked(work: Work, expandable = false): Html {
-  if (!completeCheck(work.contrasts)) return html`<p role="alert">${INCOMPLETE_CHECK}</p>`;
+  if (!completeCheck(work.contrasts)) return html`<p role="alert">${WORK_PROBLEMS.measurement}</p>`;
   const faint = tooFaint(leastOf(work.contrasts));
   if (faint.length === 0) {
     const summary = `卡上的字和記號都清楚，和後面的圖的對比都達到 ${CONTRAST_LEAST} 以上。`;
@@ -551,7 +551,7 @@ function saveStatus(problem: WorkProblem | null): Html {
 }
 
 function submissionControls(work: Work, topics: Topics, unsaved = false) {
-  if (!completeCheck(work.contrasts)) return { canSubmit: false, note: html`<p>${INCOMPLETE_CHECK}</p>` };
+  if (!completeCheck(work.contrasts)) return { canSubmit: false, note: html`<p>${WORK_PROBLEMS.measurement}</p>` };
   const topicProblem = topics === null ? TOPIC_MESSAGES.unavailable : topics.length === 0 ? TOPIC_MESSAGES.empty
     : allowedSubjects(work.subjects, topics) ? null : TOPIC_MESSAGES.stale;
   const missing = missingOf(work).filter(field => field !== "subjects" || !topicProblem);

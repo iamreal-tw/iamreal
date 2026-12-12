@@ -486,8 +486,7 @@ async function autosave(ctx: Workspace) {
     document.querySelector('input[name="appearance"][value="deep"]').focus();
     return document.activeElement.checked;
   })()`), "the selected radio receives keyboard focus");
-  await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 });
-  await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 });
+  await ctx.keyPress("ArrowRight", 39);
   check(await page.eval<boolean>(`document.querySelector('input[name="appearance"]:checked').value === "deep"
     && document.querySelector(".preview-short .proof-card").classList.contains("ink-dark")
     && !document.querySelector(".preview-short .shade")`), "the arrow key previews ink without selecting it");
@@ -710,9 +709,11 @@ async function replacePicture(ctx: Workspace, images: Awaited<ReturnType<typeof 
   await drag(dropZone, webp);
   await page.eval("window.releaseFirstPicture()");
   const latest = await sourcePreview("#replacement-picture-preview");
+  check(!await visible("#work-appearance, #work-contrast"), "a pending conversion hides actions on the previous card");
   check(latest.left[0]! < 60 && latest.left[1]! > 100 && latest.left[2]! > 140,
     "a WebP dropped during JPEG conversion replaces the pending preview");
   await page.click("#replacement-picture-preview [data-picture-cancel]");
+  check(await visible("#work-appearance") && await visible("#work-contrast"), "cancel restores the saved card's controls");
 
   const cases = [
     { label: "Exif JPEG", pick: () => drag(dropZone, jpeg) },
@@ -1169,6 +1170,7 @@ if (failures > 0) {
   console.error(`\n${failures} check(s) failed`);
   process.exit(1);
 }
+if (scenario === "all" || scenario === "editor") await import("./worker-studio-contrast.ts");
 if (scenario === "all" || scenario === "account") {
   const settings = spawnSync(process.execPath, ["--experimental-strip-types", "--test", join(web, "test", "worker-studio-account.ts")], { stdio: "inherit" });
   if (settings.error) throw settings.error;
