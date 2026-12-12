@@ -163,10 +163,10 @@ describe("preparing a Threads message", () => {
     assert.doesNotMatch(page, /<iframe|<form|\schecked[\s>]/);
     assert.equal((page.match(/type="radio" name="scope"/g) ?? []).length, 2);
     assert.equal((page.match(/type="radio" name="proof"/g) ?? []).length, 2);
-    const [title, account, only, none, choose, , view, onlyMessage, noneMessage, copy, copied, confirmation, toThreads] = block("account-owner-settings.md", "準備 Threads 私訊");
-    wantLines(page, [title!, account!, only!, none!, choose!, view!, noneMessage!, copy!, confirmation!, toThreads!]);
-    const lookupEntry = copyLines(block("account-owner-settings.md", "查詢頁的入口"));
-    notOnPage(page, lookupEntry.at(-1)!);
+    const [title, account, none, only, restore, choose, , view, label, hint, invalid, disclosure, copy, copied, confirmation, toThreads] = block("account-owner-settings.md", "準備 Threads 私訊");
+    const [noneMessage, onlyMessage, restoreMessage] = block("account-owner-settings.md", "準備 Threads 私訊", 1);
+    wantLines(page, [title!, account!, none!, only!, choose!, view!, label!, hint!, invalid!, disclosure!, noneMessage!, onlyMessage!, copy!, confirmation!, toThreads!]);
+    notOnPage(page, restore!, restoreMessage!);
     const result = page.slice(page.indexOf("<div class=\"settings-result\""), page.indexOf("</main>"));
     assert.ok(result.includes(`<blockquote class="settings-message" data-owner-deny>${noneMessage}</blockquote>`));
     assert.ok(result.includes(`<blockquote class="settings-message" data-owner-message hidden></blockquote>\n<div class="settings-copy-actions">\n<button type="button" class="button" data-owner-copy data-copied="${copied}" hidden>${copy}</button>`));
@@ -190,6 +190,10 @@ describe("preparing a Threads message", () => {
     wantLines(empty.page, [noCard()]);
     assert.doesNotMatch(empty.page, /value="only" disabled|value="clear"/);
     assert.match(empty.page, /data-owner-link/);
+    const noProof = (await getPage(worker, "/threads/@nobody")).page;
+    wantLines(noProof, copyLines(block("account-owner-settings.md", "查詢頁的入口")));
+    assert.ok(noProof.includes('href="/threads/@nobody/settings"'));
+    assert.doesNotMatch(noProof, /@alice/);
     const label = block("account-owner-settings.md", "管理後台")[5]!;
     const invalidLink = block("account-owner-settings.md", "管理後台", 2)[3]!;
     wantLines(empty.page, [label, invalidLink]);
@@ -218,7 +222,8 @@ describe("preparing a Threads message", () => {
   });
 
   test("copying follows the current choice and keeps stale clipboard completions silent", async () => {
-    const [, , , , , , , onlyTemplate, none, , copied] = block("account-owner-settings.md", "準備 Threads 私訊");
+    const [none, onlyTemplate, clear] = block("account-owner-settings.md", "準備 Threads 私訊", 1);
+    const copied = block("account-owner-settings.md", "準備 Threads 私訊").at(-3)!;
     const only = (id: string) => onlyTemplate!.replace("（連結）", `https://test.iamreal.tw/p/${id}`);
     let scope: string | undefined;
     let selected: string | undefined;
@@ -229,7 +234,6 @@ describe("preparing a Threads message", () => {
     const message = { hidden: true, textContent: "" };
     const button = Object.assign(new EventTarget(), { hidden: true, dataset: { copied } });
     const status = { textContent: "" };
-    const clear = block("account-owner-settings.md", "管理後台", 1)[7]!;
     const linkError = { hidden: true };
     const link = { value: "", setAttribute() {}, dataset: { prefix: "https://test.iamreal.tw/p/", message: onlyTemplate } };
     const elements = new Map<string, unknown>([

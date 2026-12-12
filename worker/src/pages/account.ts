@@ -5,7 +5,7 @@
 import { formatDay } from "iamreal-protocol/date.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
 import type { CardsOfAccount } from "../page-data.ts";
-import { OWNER_SETTINGS_TITLE, ownerSettingsEntry, ownerSettingsPath } from "./display-stops.ts";
+import { ownerSettingsEntry } from "./display-stops.ts";
 import { Html, html } from "./html.ts";
 import type { Document } from "./layout.ts";
 import { daysAgo, embed, isThreadsUsername, prefixes, profileLine } from "./proof.ts";
@@ -75,7 +75,7 @@ ${cards.map(
 </section>
 </div>`;
   }
-  return { title: `Threads 的 @${username}`, kind: "account", noindex: true, content: html`${content}<section class="bottom"><p><a href="${ownerSettingsPath(username)}">${OWNER_SETTINGS_TITLE}</a></p>${ownerSettingsEntry}</section>` };
+  return { title: `Threads 的 @${username}`, kind: "account", noindex: true, content: html`${content}<section class="bottom">${ownerSettingsEntry(username)}</section>` };
 }
 
 /** A name that cannot be a Threads username (section 4). It does not write the name, and has no link preview. */

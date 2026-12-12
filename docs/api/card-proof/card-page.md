@@ -31,7 +31,7 @@ read (#736, 定了的, 23).
     When the short ID is this card's alone, it is the version of the card
     page's link preview if the card is displayed, as `records` gives it.
   - `display_stop`: present when the website suppresses this account on this
-    card. `other` covers an official document or a police report, and
+    card. `other` covers an official document, and
     `account_owner` indicates an account owner's display setting. The response
     keeps the card's ordinal, date and daily count. Both stops return
     `account: null`, `face: null` and `card_image_version: null`. Neither

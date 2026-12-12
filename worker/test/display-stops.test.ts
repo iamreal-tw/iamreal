@@ -110,7 +110,6 @@ test("a maintainer can stop and restore one card's declaration independently of 
   assert.deepEqual(await usage(), [usingB]);
   assert.equal((await worker.fetch(image)).status, 404);
   assert.equal((await worker.fetch(`/hang/${CARD_A}`, { redirect: "manual" })).headers.get("Location"), "/hang");
-  await expectHidden(worker, "other", face.code);
   assert.deepEqual(await inputs(), original);
 
   const oldStopId = /name="stop_id" value="([^"]+)"/.exec(await admin())![1]!;
@@ -132,6 +131,7 @@ test("a maintainer can stop and restore one card's declaration independently of 
 
   assert.equal((await turn("stop", { category: "official_document", authority: "測試機關", reference: "測字第001號" })).status, 303);
   assert.match(await admin(), /測試機關.*測字第001號/);
+  await expectHidden(worker, "other", face.code);
   assert.equal((await resume(oldStopId)).status, 409, "an earlier stop cannot resume this one");
   const freshPage = async () => (await worker.fetch(path, { headers: { "Cache-Control": "no-cache" } })).text();
   await mustSubmit(worker, await sub(worker, a, root, "threads:alice"), "threads refresh");
@@ -217,6 +217,7 @@ test("the owner form reviews a full proof link and explains field errors on the 
   assert.equal(reviewedClear.status, 200);
   const clearPreview = await reviewedClear.text();
   assert.match(clearPreview, new RegExp(CARD_A));
+  wantLines(clearPreview, [reviewCopy[5]!, reviewCopy[7]!]);
   await mustSubmit(worker, await sub(worker, cardStarting(CARD_B), root, "threads:alice"), "threads first");
   const next = await turn("set", form(CARD_B));
   assert.equal(next.status, 200);
@@ -300,7 +301,10 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   assert.doesNotMatch(hiddenSettings, /value="only" disabled/);
   assert.match(hiddenSettings, /type="text" data-owner-link/);
   assert.match(hiddenSettings, /name="scope" value="clear"/);
-  wantLines(hiddenSettings, [lookupCopy[2]!, block(words, "準備 Threads 私訊")[7]!, block(words, "管理後台", 1)[7]!]);
+  const choices = block(words, "準備 Threads 私訊");
+  const messages = block(words, "準備 Threads 私訊", 1);
+  wantLines(hiddenSettings, [lookupCopy[2]!, ...choices.slice(2, 6), ...choices.slice(8, 12), ...messages]);
+  assert.ok(hiddenSettings.includes(`data-owner-clear>${messages[2]}</blockquote>`));
   assert.doesNotMatch(hiddenSettings, new RegExp(`${CARD_A}|${CARD_B}|class="proof-card`));
   assert.ok(card.includes(`<h1 class="title">${hiddenCardCopy[1]!}</h1>`));
   wantLines(/<ol class="log">[\s\S]*?<\/ol>/.exec(card)![0], [hiddenCardCopy[2]!]);
@@ -525,7 +529,7 @@ test("an owner can move the selection to a replacement card, and withdrawal does
   await adminCount(1);
 });
 
-test("fixed-format replies are private, ordered and idempotent even after cancellation", async (t) => {
+test("fixed-format replies are private, ordered and idempotent even after display resumes", async (t) => {
   const worker = await startWorker();
   t.after(() => worker.close());
   await worker.setVerifier("stand-in");
@@ -546,7 +550,7 @@ test("fixed-format replies are private, ordered and idempotent even after cancel
   });
   const deny = "不同意任何島民證明";
   const choose = `只同意 ${CARD_A}`;
-  const cancel = "取消設定";
+  const restore = block("account-owner-settings.md", "準備 Threads 私訊", 1)[2]!;
   const snapshot = async () => new TextDecoder().decode((await worker.files("account-owner-settings.jsonl"))[0]!.bytes);
   const row = (only: string | null) => JSON.stringify({
     platform: "threads", username: "alice", only, date: "2026-11-21",
@@ -570,10 +574,10 @@ test("fixed-format replies are private, ordered and idempotent even after cancel
   assert.equal(await snapshot(), row(card));
   assert.equal((await reply("1706", deny, first)).status, 409);
   assert.ok((await lookup()).includes(`/p/${CARD_A}`));
-  assert.equal((await reply("1703", ` ${cancel}　\n`, third)).status, 303);
+  assert.equal((await reply("1703", ` ${restore}　\n`, third)).status, 303);
   assert.doesNotMatch(await admin(), /1701|1702|1703/);
   assert.equal((await reply("1701", deny, first)).status, 409);
-  assert.equal((await reply("1703", cancel, third)).status, 409);
+  assert.equal((await reply("1703", restore, third)).status, 409);
   assert.equal((await reply("1704", deny, "2026-11-20T23:00:00Z")).status, 409);
   assert.equal((await reply("1705", deny, "2026-11-19T23:00:00Z")).status, 409);
   assert.equal((await reply("1707", deny, third)).status, 409);

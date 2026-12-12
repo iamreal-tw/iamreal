@@ -4,6 +4,7 @@
 // (e159ab9:server/pages/templates/faq.html, faq-answers.html). A blank line in
 // faq.md is a new paragraph; its lines that start with · are a list.
 import { threadsProfileUrl } from "../face-list.ts";
+import { OFFICIAL_THREADS_ACCOUNT, ownerConfirmation, ownerRequests, publicRecords, publishedSettings } from "./display-stops.ts";
 import { Html, html } from "./html.ts";
 import type { Document } from "./layout.ts";
 
@@ -136,8 +137,11 @@ export const CATEGORIES: readonly Category[] = [
       {
         id: "owner-settings",
         question: "有人在簽署島民證明時填了我的帳號，怎麼辦？",
-        answer: html`<p><strong>請用該 Threads 帳號私訊 <a href="${threadsProfileUrl("iamreal.tw")}">@iamreal.tw</a>，一則訊息寫完，例如：『我只允許我的帳號出現在這張島民證明上：（連結）』或『我不同意我的帳號出現在任何島民證明上』。</strong>我們會確認訊息來自該帳號，再依你的要求設定本網站如何顯示島民證明。</p>
-<p>設定生效後，任何人都能下載列有你的帳號和設定的公開檔案，其他程式可以依設定決定要顯示哪些島民證明。</p>`,
+        answer: html`<p><strong>請用該 Threads 帳號私訊 <a href="${threadsProfileUrl(OFFICIAL_THREADS_ACCOUNT)}">@${OFFICIAL_THREADS_ACCOUNT}</a>，在一則訊息裡寫明你的要求。</strong>你也可以先<a href="/proof-log#q">查詢你的 Threads 帳號</a>，再從查詢頁準備私訊文字。</p>
+${ownerRequests}
+<p>${ownerConfirmation}設定沒有期限，也適用於之後簽署的島民證明。正式文件優先於帳號的設定。</p>
+<p>${publishedSettings}其他程式可以自行決定是否採用這些設定。</p>
+<p>${publicRecords}本網站每次依你的要求變更顯示方式，都會公開一筆處置紀錄，只列日期、動作和原因類別，不列帳號。</p>`,
       },
       {
         id: "lent-or-sold",

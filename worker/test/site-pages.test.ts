@@ -112,11 +112,12 @@ describe("the FAQ", () => {
       assert.equal(shown?.[1], faqAnswerHtml(testSiteFaqAnswer(q.answer, 20)), `${q.question}: the answer is faq.md's`);
     }
     // An answer answers the question: it sends no one to another page of the site or another question to read on (faq.md, at the top).
-    // Its links go out of the site; a link to a feature of the site, the one other kind faq.md allows, would be named here.
+    // The link to account lookup goes to the input itself, a feature as allowed by faq.md.
     // The one exception faq.md writes: 島民證明服務安全嗎？ ends with a link to /how (#713).
     for (const q of questions) {
       for (const { words, href } of faqLinks(q.answer)) {
         if (q.id === "security" && href === "/how") assert.equal(words, "島民證明如何運作");
+        else if (q.id === "owner-settings" && href === "/proof-log#q") assert.equal(words, "查詢你的 Threads 帳號");
         else assert.match(href, /^https:\/\/(?![^/]*iamreal\.tw)/, `${q.question}: ${words} goes to ${href}, not out of the site`);
       }
     }
