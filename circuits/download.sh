@@ -14,6 +14,7 @@ for attempt in 1 2 3; do
     else
         status=$?
     fi
+    # curl reports connection and transfer errors by exit code, and HTTP errors as exit 22.
     case "$status:$http" in
         5:*|6:*|7:*|16:*|18:*|28:*|52:*|55:*|56:*|92:*|22:408|22:429|22:500|22:502|22:503|22:504) ;;
         *) exit "$status" ;;

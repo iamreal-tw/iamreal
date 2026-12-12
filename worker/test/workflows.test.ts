@@ -2364,6 +2364,7 @@ fetch = runpy.run_path(sys.argv[1])["fetch"]
 url = "https://example.invalid/input"
 for failure, attempts, delays in [
     (http.client.IncompleteRead(b"partial"), 3, [5, 10]),
+    (http.client.RemoteDisconnected("peer closed"), 3, [5, 10]),
     (urllib.error.HTTPError(url, 503, "unavailable", None, None), 3, [5, 10]),
     (urllib.error.HTTPError(url, 404, "missing", None, None), 1, []),
     (urllib.error.URLError(ssl.SSLCertVerificationError("untrusted")), 1, []),

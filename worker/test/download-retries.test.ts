@@ -22,7 +22,7 @@ const WAIT_FOR_GITHUB = ((): string => {
  * that fails, `failures` how many of its first runs fail, and `only`, when
  * given, the word its arguments must hold for a run to count and fail.
  * Every stand-in writes its name and arguments to a file, one line a run;
- * sudo and timeout run what they are given (timeout after noting the seconds).
+ * sudo runs what it is given.
  */
 function runLine(line: string, failing: string, failures: number, only = "") {
   const dir = mkdtempSync(join(tmpdir(), "download-retries-"));

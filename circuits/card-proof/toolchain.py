@@ -56,7 +56,8 @@ def transient_http_error(error):
         error = error.reason
     if isinstance(error, socket.gaierror):
         return error.errno == socket.EAI_AGAIN
-    return (isinstance(error, (TimeoutError, http.client.IncompleteRead, ssl.SSLEOFError))
+    return (isinstance(error, (TimeoutError, http.client.IncompleteRead, http.client.RemoteDisconnected,
+                               ssl.SSLEOFError))
             or isinstance(error, OSError) and error.errno in TRANSIENT_ERRNO)
 
 
