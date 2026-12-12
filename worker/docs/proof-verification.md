@@ -6,6 +6,35 @@ Worker 依規格重建 Tom-256 公開輸入，經 Durable Object 把證明和公
 
 iOS 的完整過卡測試在同一台 runner 跑模擬器和原生 HTTP 驗證服務。測試先送一份無效的 G3 封包載入金鑰，再啟動 App 的過卡測試。本機驗證程式用四條 Rayon 執行緒，判定期限為 20 秒。在 macOS arm64 以一份有效 G3 假卡證明量三次，載入金鑰後，一條執行緒花 0.76–0.80 秒，四條花 0.25–0.27 秒。Linux 映像容量測試使用一條執行緒、映像的 10 秒驗證時限與 Worker 的 35 秒請求期限。
 
+### 測試網站的送出耗時量測
+
+量測期間在 `wrangler.jsonc` 的 `env.test.vars` 設 `SUBMIT_TIMING: "1"`，照[測試環境部署](deploy-test.md)部署。Worker 只在 `PROOF_LOG_KIND` 為 `test` 時接受這個開關。**量完改為 `"0"` 並重新部署。** Workers Logs 保存維持關閉，查閱時開 Workers & Pages → `iamreal-test` → Logs → Live，篩選 `submit_timing`。 [Cloudflare 即時紀錄](https://developers.cloudflare.com/workers/observability/logs/real-time-logs/)
+
+也可在 `worker/` 使用已放入環境的測試部署權杖（`CLOUDFLARE_API_TOKEN` 和 `CLOUDFLARE_ACCOUNT_ID`），不用 `wrangler login`。
+
+```sh
+pnpm exec wrangler tail --env test --env-file=/dev/null --format json --method POST --search submit_timing \
+  | jq --unbuffered -c '.logs[]?.message[]? | strings | fromjson? | select(.event == "submit_timing")'
+```
+
+原始 tail 的請求標頭可能帶 IP，**不要保存原始輸出或貼到 issue、PR 或聊天**。只擷取 `submit_timing` 事件，回報時分享不含請求編號的彙整。這是 Worker 的即時輸出。原有連線紀錄及其保存期限見[連線紀錄](connection-log.md)。
+
+維護者用測試網站支援的卡片，固定裝置和網路。閒置超過五分鐘後送第一筆 G2，接著同代再送一筆，換 G3 再送。同樣從 G3 開始跑一輪，對照反向換代。每筆用新題目。用 `cold_start` 確認是否啟動或共等該次啟動，用 `key_loaded` 確認是否載入。窗口內未收到事件或實例仍暖時，另記量測條件並補跑。
+
+一筆已計入題目送出次數的請求，若 Worker 準備好回應，會輸出一行 JSON。用 `id` 對應回應的 `X-Request-Id`，`issuer` 是 G2 或 G3。各耗時都是毫秒：
+
+| 欄位 | 起訖 |
+|---|---|
+| `before_verify_ms` | API 進入至呼叫驗證流程，含收件、限流和首次題目檢查 |
+| `ready_ms` | 這筆在 Durable Object 等 HTTP 就緒，原本就緒為 0 |
+| `key_load_ms` | Python 啟動驗證子行程至金鑰就緒，重用為 0 |
+| `verify_ms` | Python 從開始寫入驗證封包到收到判定 |
+| `verifier_rtt_ms` | Worker 送出私有請求至讀完判定，含轉送和排隊 |
+| `accept_ms` | Worker 等證明紀錄的 `accept` RPC，含紀錄規則與寫入 |
+| `total_ms` | API 進入到回應準備好，未含裝置往返或後續連線紀錄寫入 |
+
+未執行或拿不到的段落為 `null`。雲端 Worker 及 Durable Object 的時鐘只在 I/O 後前進，純 CPU 工作可能反映在下一段或未計入。Python 的金鑰與驗證時間另以單調時鐘計。 [Cloudflare 計時](https://developers.cloudflare.com/workers/runtime-apis/performance/)
+
 ### 載入金鑰與驗一份證明
 
 2026-12-09 在 macOS 27.2.1（arm64）用釘住版本的 Rust CLI 量測。檔案快取已暖，Rayon 使用一個執行緒。每代啟動三個新行程，每個行程將同一份有效的假卡證明驗五次。載入時間從啟動行程計到 `ready`，含讀檔、核對金鑰 SHA-256、反序列化及計算 transcript 摘要。驗證時間從送出一筆計到收到判定，含 CLI 傳輸和公開輸入比對。峰值 RSS 以行程的最大值為準。

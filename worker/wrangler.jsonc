@@ -70,6 +70,8 @@
       // admin's domain test-admin.iamreal.tw (ADMIN below), which are set in the dashboard (ADR-0029).
       "workers_dev": false,
       "preview_urls": false,
+      // Use Live or wrangler tail for diagnostics without storing Workers Logs.
+      "observability": { "enabled": false },
       // The proof and crl-tree objects use separate instances of this image.
       "containers": [{
         "class_name": "ProofContainer",
@@ -152,6 +154,8 @@
         // with one that does not. Otherwise the API answers nothing but 500 (src/settings.ts),
         // and test/environments.test.ts fails before that.
         "PROOF_LOG_KIND": "test",
+        // Temporary live diagnostics for #1433. Set to "0" and redeploy after the measurement.
+        "SUBMIT_TIMING": "1",
         // "true" stops taking card proofs; "false" takes them, unless the admin's switch stops them (ADR-0033,
         // ADR-0041; README.md, "停止和恢復收過卡"). The maintainer stops them from the admin; this one is for
         // when the admin is down, changed on Cloudflare's dashboard. The next deploy writes this file's value

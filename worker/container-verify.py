@@ -79,9 +79,10 @@ class Verifier:
             f"timer_sent_kill={timer_sent_kill} exit={child.poll()} elapsed={monotonic() - started:.3f}s"
         )
 
-    def verify(self, digest, body):
+    def verify(self, digest, body, timing=None):
         proof_bytes, input_count = CIRCUITS[digest]
         key_state = "reused"
+        key_load_ms = 0
         try:
             if self.child is None or self.digest != digest or self.child.poll() is not None:
                 if self.digest is None:
@@ -91,6 +92,7 @@ class Verifier:
                 # Two loaded keys can exceed the memory budget. Reap the old
                 # verifier before loading the requested key.
                 self.close()
+                load_started = monotonic() if timing is not None else 0
                 self.child = subprocess.Popen(
                     [self.command, self.keys / (digest + ".vk"), digest,
                      str(proof_bytes), str(input_count)],
@@ -102,11 +104,18 @@ class Verifier:
                 began = monotonic()
                 self.exchange(20, (b"ready\n",), key_state)
                 self.digest = digest
+                if timing is not None:
+                    key_load_ms = round((monotonic() - load_started) * 1_000)
                 if self.report_errors:
                     print(f"Local verifier: key load ready; key={key_state} digest={digest} "
                           f"pid={self.child.pid} elapsed={monotonic() - began:.3f}s", file=sys.stderr, flush=True)
             frame = struct.pack(">II", proof_bytes, input_count) + body
-            return self.exchange(self.verdict_timeout, (b"valid\n", b"invalid\n"), key_state, frame)
+            verify_started = monotonic() if timing is not None else 0
+            verdict = self.exchange(self.verdict_timeout, (b"valid\n", b"invalid\n"), key_state, frame)
+            if timing is not None:
+                timing.update(key_loaded=key_state != "reused", key_load_ms=key_load_ms,
+                              verify_ms=round((monotonic() - verify_started) * 1_000))
+            return verdict
         except OSError:
             self.close()
             raise
@@ -172,10 +181,13 @@ class ProofHandler(BaseHTTPRequestHandler):
                        dispatchToAcceptMs=accepted - int(dispatched) if dispatched.isascii() and dispatched.isdecimal() and len(dispatched) <= 15 else None)
         return parsed
 
-    def reply(self, status, body=b""):
+    def reply(self, status, body=b"", timing=None):
         self.timing_status = status
         self.send_response(status)
         self.send_header("Content-Length", str(len(body)))
+        if timing is not None:
+            self.send_header("X-Iamreal-Verifier-Timing",
+                             f"{int(timing['key_loaded'])},{timing['key_load_ms']},{timing['verify_ms']}")
         self.end_headers()
         self.wfile.write(body)
 
@@ -202,14 +214,15 @@ class ProofHandler(BaseHTTPRequestHandler):
             self.reply(400)
             return
         self.trace("python_body")
+        timing = {} if self.headers.get_all("X-Iamreal-Submit-Timing") == ["1"] else None
         try:
-            verdict = self.server.verifier.verify(digest, body)
+            verdict = self.server.verifier.verify(digest, body, timing)
         except OSError as error:
             if self.server.verifier.report_errors:
                 print(f"Local verifier: {error}", file=sys.stderr, flush=True)
             self.reply(503)
             return
-        self.reply(200, verdict)
+        self.reply(200, verdict, timing)
 
 
     def build_tree(self):

@@ -34,7 +34,7 @@ export default {
       headers.set("ETag", object.httpEtag);
       return new Response(request.method === "HEAD" ? null : object.body, { headers });
     }
-    return deployed.fetch(request, env, ctx);
+    return deployed.fetch(request, { ...env, SUBMIT_TIMING: "0" }, ctx);
   },
   scheduled: deployed.scheduled,
 } satisfies ExportedHandler<Env>;

@@ -4,12 +4,13 @@
 // backend's e159ab9:server/api_test.go for these endpoints.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
 import { readMinAppEntry } from "iamreal-protocol/min-app.ts";
 import { WORKER_DIR } from "./build.ts";
-import { type TestWorker, startWorker } from "./harness.ts";
+import { type TestWorker, sendTreeRoot, startWorker } from "./harness.ts";
 import { BAD_PROOF, GOOD_PROOF, circuitOf, mustSubmit, publishCrl, publishG3, sub } from "./records.ts";
 
 const repoText = (path: string): string => readFileSync(join(WORKER_DIR, "..", path), "utf8");
@@ -124,6 +125,78 @@ describe("every answer under /api/", () => {
 
 const NEVER_USED = { current: null, last_declared: null, switch_count: 0 };
 const PRODUCTION_SCOPE = "iamreal:public:0_______________";
+
+test("submit timing is live only for counted test-site submissions with the switch on", async (t) => {
+  let optedIn: string | undefined;
+  const container = createServer((request, response) => {
+    if (request.url === "/crl-tree") return sendTreeRoot(request, response);
+    optedIn = request.headers["x-iamreal-submit-timing"] as string | undefined;
+    request.resume();
+    request.on("end", () => response.writeHead(200, {
+      "X-Iamreal-Submit-Timing": "1",
+      "X-Iamreal-Container-Timing": "1,3200",
+      "X-Iamreal-Verifier-Timing": "1,4200,750",
+    }).end("valid\n"));
+  });
+  await new Promise<void>((resolve) => container.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    container.closeAllConnections();
+    return new Promise<void>((resolve) => container.close(() => resolve()));
+  });
+  const address = container.address();
+  assert.ok(address && typeof address !== "string" && address.port !== 61161);
+
+  for (const [kind, switchValue, enabled] of [
+    ["test", "1", true], ["test", "0", false], ["production", "1", false],
+  ] as const) {
+    await t.test(`${kind} with SUBMIT_TIMING=${switchValue}`, async (t) => {
+      const worker = await startWorker({
+        proofContainerUrl: `http://127.0.0.1:${address.port}`,
+        settings: {
+          PROOF_LOG_KIND: kind,
+          PROOF_LOG_OBJECT_NAME: kind === "test" ? "test-submit-timing" : "proof-log-submit-timing",
+          SUBMIT_TIMING: switchValue,
+        },
+      });
+      t.after(() => worker.close());
+      await worker.setClock(NOON);
+      const root = await publishG3(worker);
+      const submission = await sub(worker, CARD, root, "threads:alice");
+      const headers = { "X-Iamreal-Submit-Timing": "1", "CF-Connecting-IP": "203.0.113.10" };
+      const send = (challenge: string) => worker.fetch("/api/v1/records", {
+        method: "POST", headers,
+        body: JSON.stringify({ ...submission, challenge, scope_string: kind === "test" ? TEST_SCOPE : PRODUCTION_SCOPE }),
+      });
+      const response = await send(submission.challenge);
+      assert.equal(response.status, 201, await response.text());
+      const replay = await send(submission.challenge);
+      assert.equal(replay.status, 400);
+      assert.deepEqual(await jsonOf(replay), { error: "challenge_used" });
+      for (const reply of [response, replay]) {
+        for (const [name] of reply.headers) assert.doesNotMatch(name, /^x-iamreal-.*timing$/i);
+      }
+      assert.equal(optedIn, enabled ? "1" : undefined);
+      const lines = worker.logLines().filter((line) => line.includes('"event":"submit_timing"'));
+      assert.equal(lines.length, enabled ? 1 : 0);
+      if (enabled) {
+        const { before_verify_ms, verifier_rtt_ms, accept_ms, total_ms, ...event } = JSON.parse(lines[0]!);
+        assert.deepEqual(event, {
+          event: "submit_timing",
+          id: response.headers.get("X-Request-Id"),
+          issuer: "G3",
+          cold_start: true,
+          ready_ms: 3200,
+          key_loaded: true,
+          key_load_ms: 4200,
+          verify_ms: 750,
+        });
+        for (const duration of [before_verify_ms, verifier_rtt_ms, accept_ms, total_ms]) {
+          assert.ok(Number.isInteger(duration) && duration >= 0);
+        }
+      }
+    });
+  }
+});
 
 describe("POST /api/v1/card-state", () => {
   let worker: TestWorker;
