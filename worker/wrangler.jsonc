@@ -260,17 +260,21 @@
         { "binding": "DATA", "bucket_name": "iamreal-data" },
         { "binding": "CONNECTION_LOG", "bucket_name": "iamreal-logs" }
       ],
+      // The binding is restricted before ADMIN and FEEDBACK_NOTICE are set.
+      "send_email": [
+        { "name": "FEEDBACK_MAIL", "destination_address": "th33ts@gmail.com", "allowed_sender_addresses": ["feedback@notify.iamreal.tw"] }
+      ],
       "ratelimits": [
-        { "name": "RATE_CHALLENGES", "namespace_id": "2001", "simple": { "limit": 30, "period": 60 } },
-        { "name": "RATE_CARD_STATE", "namespace_id": "2002", "simple": { "limit": 30, "period": 60 } },
-        { "name": "RATE_RECORDS", "namespace_id": "2003", "simple": { "limit": 30, "period": 60 } },
-        { "name": "RATE_CARD_FACE", "namespace_id": "2011", "simple": { "limit": 30, "period": 60 } },
-        { "name": "RATE_PUBLIC_READS", "namespace_id": "2004", "simple": { "limit": 180, "period": 60 } },
-        { "name": "RATE_PAGES", "namespace_id": "2005", "simple": { "limit": 300, "period": 60 } },
-        { "name": "RATE_COUNTS", "namespace_id": "2006", "simple": { "limit": 120, "period": 60 } },
-        { "name": "RATE_FEEDBACK", "namespace_id": "2007", "simple": { "limit": 10, "period": 60 } },
-        { "name": "RATE_FACE_PREVIEWS", "namespace_id": "2009", "simple": { "limit": 30, "period": 60 } },
-        { "name": "RATE_CARD_PAGES", "namespace_id": "2010", "simple": { "limit": 30, "period": 60 } }
+        { "name": "RATE_CHALLENGES", "namespace_id": "3001", "simple": { "limit": 30, "period": 60 } },
+        { "name": "RATE_CARD_STATE", "namespace_id": "3002", "simple": { "limit": 30, "period": 60 } },
+        { "name": "RATE_RECORDS", "namespace_id": "3003", "simple": { "limit": 30, "period": 60 } },
+        { "name": "RATE_CARD_FACE", "namespace_id": "3011", "simple": { "limit": 30, "period": 60 } },
+        { "name": "RATE_PUBLIC_READS", "namespace_id": "3004", "simple": { "limit": 180, "period": 60 } },
+        { "name": "RATE_PAGES", "namespace_id": "3005", "simple": { "limit": 300, "period": 60 } },
+        { "name": "RATE_COUNTS", "namespace_id": "3006", "simple": { "limit": 120, "period": 60 } },
+        { "name": "RATE_FEEDBACK", "namespace_id": "3007", "simple": { "limit": 10, "period": 60 } },
+        { "name": "RATE_FACE_PREVIEWS", "namespace_id": "3009", "simple": { "limit": 30, "period": 60 } },
+        { "name": "RATE_CARD_PAGES", "namespace_id": "3010", "simple": { "limit": 30, "period": 60 } }
       ],
       "vars": {
         "PROOF_LOG_OBJECT_NAME": "proof-log-1",

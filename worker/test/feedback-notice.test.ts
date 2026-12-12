@@ -152,4 +152,21 @@ describe("the setting of a deploy", () => {
     ];
     for (const bad of bads) assert.throws(() => checkFeedbackNotices(bad), JSON.stringify(bad));
   });
+
+  test("production can prepare the one restricted binding before enabling feedback notices and the admin", () => {
+    const binding = { name: "FEEDBACK_MAIL", destination_address: NOTICE.to, allowed_sender_addresses: [NOTICE.from] };
+    const testConfig = { kind: "test", admin: vars.ADMIN, notice: NOTICE, sendEmail: [binding] };
+    const production = { kind: "production", admin: undefined, notice: undefined, sendEmail: [binding] };
+    checkFeedbackNotices({ test: testConfig, production });
+    for (const sendEmail of [
+      [{ name: "FEEDBACK_MAIL", allowed_sender_addresses: [NOTICE.from] }],
+      [{ ...binding, destination_address: "alice@example.com" }],
+      [{ ...binding, allowed_sender_addresses: [NOTICE.from, "other@notify.iamreal.tw"] }],
+      [binding, { name: "EMAIL" }],
+    ]) {
+      assert.throws(() => checkFeedbackNotices({ test: testConfig, production: { ...production, sendEmail } }), /one send_email binding/);
+    }
+    assert.throws(() => checkFeedbackNotices({ test: testConfig, production: { ...production, admin: vars.ADMIN } }), /FEEDBACK_NOTICE/);
+    assert.throws(() => checkFeedbackNotices({ test: testConfig, production: { ...production, notice: NOTICE } }), /has the admin it links to/);
+  });
 });

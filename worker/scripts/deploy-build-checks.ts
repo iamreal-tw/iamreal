@@ -285,13 +285,13 @@ export function checkBindings(wranglerOutput: string, kind: ProofLogKind = "test
     FACES: "Durable Object",
     CARD_PROOF_STARTS_PER_MINUTE: "Environment Variable",
     FEEDBACK_PER_DAY: "Environment Variable",
+    FEEDBACK_MAIL: "Send Email",
     PROOF_LOG_OBJECT_NAME: "Environment Variable",
     PROOF_LOG_KIND: "Environment Variable",
     CARD_PROOFS_PAUSED: "Environment Variable",
     REBUILD_PROOF_LOG: "Environment Variable",
   };
   const testOnly = {
-    FEEDBACK_MAIL: "Send Email",
     FEEDBACK_NOTICE: "Environment Variable",
     TEST_PROOF_LOG_CLEARED_ON: "Environment Variable",
     SUBMIT_TIMING: "Environment Variable",
@@ -491,14 +491,10 @@ export interface ConfiguredFeedbackNotice {
 const NOTICE_SENDER = /^[a-z0-9._+-]+@([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+iamreal\.tw$/;
 
 /**
- * The mail of new feedback of every environment (README.md, "回饋"): a test
- * log's environment has it; the production log's may not have it yet, and
- * then has neither the setting nor the binding. Where it is, the setting is
- * in the form src/feedback-notice.ts reads, the environment has an admin
- * for the mail to link to, and its one `send_email` binding, FEEDBACK_MAIL,
- * holds the setting's two addresses and nothing more: it sends to `to`
- * alone and from `from` alone, whatever the Worker asks of it. `from` is on
- * a subdomain of iamreal.tw.
+ * An enabled feedback notice requires an admin to link to and exactly one
+ * FEEDBACK_MAIL binding restricted to the configured sender and recipient.
+ * Before both settings are added, production may prepare the same restricted
+ * binding as test. The sender is on a subdomain of iamreal.tw.
  */
 export function checkFeedbackNotices(configured: Readonly<Record<string, ConfiguredFeedbackNotice>>): void {
   assert.ok(Object.keys(configured).length > 0, "wrangler.jsonc has an environment");
@@ -507,10 +503,12 @@ export function checkFeedbackNotices(configured: Readonly<Record<string, Configu
     const bindings = sendEmail === undefined ? [] : sendEmail;
     assert.ok(Array.isArray(bindings), `send_email of the ${env} environment is a list`);
     if (notice === undefined && bindings.length === 0 && kind === "production") continue;
-    assert.equal(feedbackNoticeProblem(notice), null, `FEEDBACK_NOTICE of the ${env} environment has the form src/feedback-notice.ts reads`);
-    const { from, to } = notice as FeedbackNotice;
+    const staged = kind === "production" && admin === undefined && notice === undefined;
+    const addresses = staged ? configured.test?.notice : notice;
+    assert.equal(feedbackNoticeProblem(addresses), null, `FEEDBACK_NOTICE of the ${staged ? "test" : env} environment has the form src/feedback-notice.ts reads`);
+    const { from, to } = addresses as FeedbackNotice;
     assert.match(from, NOTICE_SENDER, `the mail of new feedback of the ${env} environment is sent from a subdomain of iamreal.tw`);
-    assert.equal(adminSettingProblem(admin), null, `the ${env} environment, which sends the mail of new feedback, has the admin it links to`);
+    if (!staged) assert.equal(adminSettingProblem(admin), null, `the ${env} environment, which sends the mail of new feedback, has the admin it links to`);
     assert.deepEqual(bindings, [{ name: "FEEDBACK_MAIL", destination_address: to, allowed_sender_addresses: [from] }], `the ${env} environment's one send_email binding is FEEDBACK_MAIL, to ${to} alone, from ${from} alone`);
   }
 }

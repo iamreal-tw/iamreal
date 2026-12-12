@@ -167,6 +167,6 @@ Worker 在會改動資料的路徑檢查 `Sec-Fetch-Site` 和 `Origin`（[每個
 1. 正式的 Worker 加自訂網域 `admin.iamreal.tw`
 2. Access 的應用程式 `iamreal-admin`：只涵蓋 `admin.iamreal.tw`，登入方法只開一次性密碼，名單只有維護者的 email，另一條 Service Auth 的政策只選正式的 service token。正式和測試在同一個 Zero Trust 組織裡，共用一次性密碼的身分提供者和團隊網域
 3. 維護者自己建 service token `iamreal-admin-ai`，值寫進 `.env.local` 的 `ADMIN_ACCESS_CLIENT_ID`、`ADMIN_ACCESS_CLIENT_SECRET`
-4. 正式環境的設定寫正式應用程式的 AUD
+4. 正式環境的設定寫正式應用程式的 AUD，並把新增的變數納入部署建置的綁定檢查（`checkBindings`）
 5. 測試的應用程式和 service token 留著：測試網站的管理後台照舊用
-6. 新回饋的通知信（[回饋](feedback.md#回饋)「通知信」）：正式環境加同樣的 `send_email` 綁定 `FEEDBACK_MAIL` 和設定 `FEEDBACK_NOTICE`，寄件地址用同一個子網域 `notify.iamreal.tw`（已經登記過，不用再登記）。信裡寫「正式網站」，連到 `admin.iamreal.tw`。正式環境沒有這兩項時，部署前的檢查讓它過，但正式網站不寄通知信
+6. 新回饋的通知信（[回饋](feedback.md#回饋)「通知信」）：`wrangler.jsonc` 的 `production` 已列出一個限定寄件人與收件人的 `FEEDBACK_MAIL`。設定好 `ADMIN` 後，補上與綁定相同的 `FEEDBACK_NOTICE.from` 和 `FEEDBACK_NOTICE.to`。寄件地址用已登記的子網域 `notify.iamreal.tw`。信裡寫「正式網站」，連到 `admin.iamreal.tw`。

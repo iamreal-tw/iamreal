@@ -75,8 +75,8 @@ export async function noticeNewFeedback(env: Env, time: Date): Promise<void> {
   const notice: unknown = (env as { FEEDBACK_NOTICE?: unknown }).FEEDBACK_NOTICE;
   const admin: unknown = (env as { ADMIN?: unknown }).ADMIN;
   const mail = (env as { FEEDBACK_MAIL?: SendEmail }).FEEDBACK_MAIL;
-  if (notice === undefined && mail === undefined) return;
   const kind: unknown = env.PROOF_LOG_KIND;
+  if (notice === undefined && (mail === undefined || (kind === "production" && admin === undefined))) return;
   if (feedbackNoticeProblem(notice) !== null || !isAdminSetting(admin) || mail === undefined || (kind !== "test" && kind !== "production")) {
     console.error(JSON.stringify({ event: "feedback_notice_not_sent", error: "settings" }));
     return;
