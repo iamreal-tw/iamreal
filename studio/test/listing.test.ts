@@ -548,7 +548,7 @@ describe("with the back end", () => {
       const expected = before.replace("植物", "&lt;b&gt;花&lt;/b&gt; &amp; &#34;葉&#34; &#39;芽&#39;");
       // Compare the entire fragment that applySavedPreview inserts, including every tag.
       assert.equal(await save("2"), expected);
-      assert.ok((await page(path, alice)).includes(`id="work-subjects" tabindex="-1">${expected}</div>`));
+      assert.ok((await page(path + "/submit", alice)).includes(`id="work-subjects" tabindex="-1">${expected}</div>`));
     } finally {
       assert.equal(await backEnd.faces.nameCategory("plants", "植物"), "done");
     }
@@ -574,12 +574,12 @@ describe("with the back end", () => {
       assert.equal(await backEnd.faces.removeCategory(code), "done");
     }
     assert.equal(await backEnd.faces.makeCategory("birds", "鳥"), "done");
-    assert.doesNotMatch(await page(path, alice), /value="birds"/);
+    assert.doesNotMatch(await page(path + "/submit", alice), /value="birds"/);
     await toggle("birds", "yes");
-    assert.match(await page(path, alice), /value="birds"> 鳥/);
+    assert.match(await page(path + "/submit", alice), /value="birds"> 鳥/);
     assert.equal((await post(path, [["ink", "light"], ["name", "百合"], ["subject", "birds"], ["subject", "plants"]], alice)).status, 303);
     assert.equal(await backEnd.faces.nameCategory("birds", "鳥類"), "done");
-    assert.match(await page(path, alice), /value="birds" checked> 鳥類/);
+    assert.match(await page(path + "/submit", alice), /value="birds" checked> 鳥類/);
     await toggle("birds", "no");
     assert.deepEqual(await backEnd.faces.listForStudio({
       id: "9".repeat(32), code: null, name: "百合", threads: "alice", ink: "light", shade: "standard",

@@ -58,7 +58,7 @@ export const WORK_PROBLEMS = {
   name: `作品的名稱最多 ${NAME_MOST} 個字，不能換行。`,
   confirm: "請先勾選「確定刪除這件作品」。",
   locked: "這件作品已經送審，不能再修改。",
-  missing: "這件作品還不能送審，缺少的項目列在「送審」那一段。",
+  missing: "這件作品還不能送審，請查看「送審」按鈕上方的提示。",
   changed: "請重新確認已儲存的作品內容，再送審。",
   save_changed: "這件作品已變更，請重新整理頁面後再編輯。",
   save_failed: "無法儲存變更，請稍後再試。",
@@ -320,7 +320,7 @@ const BLOCKS: Readonly<Record<WordBlock, string>> = { mark: "左上角記號裡�
 export function checked(work: Work, expandable = false): Html {
   const faint = tooFaint(leastOf(work.contrasts));
   if (faint.length === 0) {
-    return expandable ? new Html("") : html`<p data-guideline-rules="${contrastRules.text} ${contrastRules.mark}">卡上的字和記號都清楚，和後面的圖的對比都達到 ${CONTRAST_LEAST} 以上。</p>`;
+    return expandable && !mayChange(work) ? new Html("") : html`<p data-guideline-rules="${contrastRules.text} ${contrastRules.mark}">卡上的字和記號都清楚，和後面的圖的對比都達到 ${CONTRAST_LEAST} 以上。</p>`;
   }
   const [picture, words, island] = work.ink === "light" ? ["太亮", "白色的字", "淺色的島"] : ["太暗", "墨色的字", "墨色的島"];
   const details = html`<div class="problem"${new Html(expandable ? "" : ' role="status"')}>
@@ -338,6 +338,7 @@ ${details}
 
 /** Only automatic rules with a pass or fail result contribute to the total. */
 function guidelineChecks(work: Work): Html {
+  if (mayChange(work)) return checked(work, true);
   const contrasts = leastOf(work.contrasts);
   const result = (ratio: number) => ({
     passed: ratio >= CONTRAST_LEAST,
@@ -463,7 +464,13 @@ ${PREVIEW_CONTEXTS.map(([context, title]) => html`<label><input name="preview-co
 </div>
 </fieldset>
 <div id="preview-card-context" data-preview-part="standard">
-<label id="preview-zoom-choice" class="check" hidden><input id="preview-zoom" type="checkbox" autocomplete="off"> 放大檢視</label>
+<div id="preview-zoom-choice" hidden>
+<button type="button" id="preview-fit">符合視窗</button>
+<button type="button" id="preview-zoom">實際大小</button>
+<button type="button" id="zoom-out">縮小</button>
+<output id="zoom-level"></output>
+<button type="button" id="zoom-in">放大</button>
+</div>
 <div class="preview-card-window">
 <div class="preview-card-stage">
 ${accounts.map(preview)}
@@ -482,34 +489,36 @@ ${live ? html`<p class="note">你輸入的帳號只用於預覽。送審的對�
 }
 
 /** What is to be done before a work can be submitted, as its page says it. */
-const MISSING: Readonly<Record<Missing, string>> = { name: "填寫名稱", subjects: "勾選至少一個分類", contrast: "讓卡上的字和記號都清楚（見規範檢查）" };
+const MISSING: Readonly<Record<Missing, string>> = { name: "填寫名稱", subjects: "勾選至少一個分類", contrast: "回到畫布調整字色或漸層，或換一張圖，讓字和記號都清楚" };
 
-/** Autosave replaces this fragment, keeping both toolbar forms at the saved revision. */
+function saveStatus(problem: WorkProblem | null): Html {
+  return html`<div class="work-saving desktop-only">
+<p id="work-save-status" role="status" data-failed="儲存失敗" data-pending="儲存中" data-saved="已儲存">${problem ? "儲存失敗" : "已儲存"}</p>
+<button type="button" class="quiet" id="work-save-retry" hidden>重試</button>
+<p id="work-save-error" class="note" role="status" data-failed="${WORK_PROBLEMS.save_failed}"${problem ? "" : html` hidden`}>${problem ? WORK_PROBLEMS[problem] : ""}</p>
+</div>`;
+}
+
 function submitAction(work: Work, topics: Topics, unsaved = false): Html {
-  return html`<form method="get" action="/works/${work.id}/submit">
-<input type="hidden" name="revision" value="${work.revision}">
-<button type="submit"${unsaved || !allowedSubjects(work.subjects, topics) || missingOf(work).length > 0 ? html` disabled` : ""}>前往送審</button>
-</form>
-<input type="hidden" form="delete-work" name="revision" value="${work.revision}">`;
+  return html`<button type="submit"${unsaved || !allowedSubjects(work.subjects, topics) || missingOf(work).length ? html` disabled` : ""}>送審</button>`;
 }
 
 function submitNote(work: Work, topics: Topics): Html {
-  if (!topics?.length || !allowedSubjects(work.subjects, topics)) return html``;
   const missing = missingOf(work);
-  return missing.length === 0 ? html`<p class="note">送審的是已經儲存的內容。下一頁可以閱讀卡面投稿及授權條款。</p>` : html`<p>送審之前，還需要：</p>
+  if (!missing.includes("subjects") && !allowedSubjects(work.subjects, topics)) missing.push("subjects");
+  return missing.length ? html`<p>送審之前，還需要：</p>
 <ul>
 ${missing.map((m) => html`<li>${MISSING[m]}</li>`)}
-</ul>`;
+</ul>` : html``;
 }
 
-/** Native radios belong to the settings form across the two columns. */
 function appearanceResult(work: Work, appearance: typeof APPEARANCES[number]): string {
   const results = work.appearanceContrasts?.[appearance] ?? (appearance === appearanceOf(work) ? work.contrasts : undefined);
   const minimum = results === undefined ? undefined : Math.min(...results.map(({ contrast }) => contrast));
   return minimum === undefined ? "尚無結果" : `最低對比 ${contrastShown(minimum)}:1 · ${minimum >= CONTRAST_LEAST ? "通過" : "未通過"}`;
 }
 
-function appearanceChoices(work: Work, typed: WorkFields, owner: string | null): Html {
+function appearanceChoices(work: Work, owner: string | null): Html {
   const picturePath = `/works/${work.id}/copy.png?picture=${work.pictureVersion}`;
   return html`<fieldset id="work-appearance">
 <legend>字色和漸層</legend>
@@ -522,8 +531,8 @@ ${APPEARANCES.map((appearance) => {
 ${previewAccounts(owner).map(({ which, account }) => markedPreview(proofCard(checkWords(account), { face: faceOf(words), picturePath, lazy: true }), `live-card appearance-${which}`))}
 </div>
 <label>
-<input type="radio" name="appearance" value="${appearance}" form="work-editor"${appearance === appearanceOf(typed) ? html` checked` : ""} required>
-<span class="appearance-name" data-shade="${SHADE_LEVELS[words.shade].label}">${name}</span>
+<input type="radio" name="appearance" value="${appearance}" form="work-editor"${appearance === appearanceOf(work) ? html` checked` : ""} required>
+<span class="appearance-name">${name}</span>
 <span class="appearance-result">${appearanceResult(work, appearance)}</span>
 <span class="appearance-selected" aria-hidden="true">已選用</span>
 </label>
@@ -536,18 +545,25 @@ ${previewAccounts(owner).map(({ which, account }) => markedPreview(proofCard(che
 
 /** The settings form, including the values from an unaccepted save. */
 function changePart(work: Work, typed: WorkFields, series: readonly Series[], seriesTyped: SeriesTyped, topics: Topics): Html {
-  return html`<form id="work-editor" method="post" action="/works/${work.id}" data-appearance="${appearanceOf(work)}">
+  return html`<form id="work-editor" method="post" action="/works/${work.id}" autocomplete="off">
+<input type="hidden" name="details" value="yes">
+<input type="hidden" name="appearance" value="${appearanceOf(typed)}">
 <input type="hidden" name="revision" value="${work.revision}">
 <h2>作品資料</h2>
 <label for="name">名稱</label>
 <input id="name" name="name" type="text" autocomplete="off" value="${typed.name}" aria-describedby="name-note">
-<p class="note" id="name-note">作品上架時顯示的名稱，最多 ${NAME_MOST} 個字。</p>
+<p class="note" id="name-note">送審前請填寫作品名稱，最多 ${NAME_MOST} 個字。</p>
+<figure class="series-example">
+<div aria-hidden="true"><strong>海邊</strong><span>白天</span><span>夜晚</span></div>
+<figcaption>上架後，同一系列的作品會在你的設計師頁面上一起顯示。不加入系列也可以送審。</figcaption>
+</figure>
 <div id="work-series">${seriesFields(series, seriesTyped)}</div>
 <fieldset>
 <legend>分類</legend>
-<p class="note">這張圖畫的是什麼？可複選。</p>
+<p class="note">這張圖畫的是什麼？送審前請勾選至少一個分類，可複選。</p>
 <div id="work-subjects" tabindex="-1">${subjectBoxes(typed.subjects, topics)}</div>
 </fieldset>
+<noscript><button type="submit">儲存作品</button></noscript>
 </form>`;
 }
 
@@ -667,7 +683,7 @@ ${listedNow === true ? takedownSent ? html`<p role="status">已送出下架要�
   return new Html("");
 }
 
-/** The editor (`/works/<ID>`), with the author's list alongside the selected work. */
+/** The editor (`/works/<ID>`), or the read-only view with the author's list. */
 export function workPage(
   setting: StudioSetting,
   work: Work,
@@ -676,47 +692,35 @@ export function workPage(
     previewAccount = null,
     topics = null,
     works = [work],
-    series = [],
-    typed,
     proofs,
     listing,
     statuses,
     takedownSent = false,
-    seriesTyped = { series: work.series?.id ?? "none", name: "" },
-  }: { topics?: Topics; previewAccount?: string | null; works?: readonly Work[]; series?: readonly Series[]; typed?: WorkFields; listing?: ListingStatus; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, boolean | null>; takedownSent?: boolean; seriesTyped?: SeriesTyped } = {},
+  }: { topics?: Topics; previewAccount?: string | null; works?: readonly Work[]; listing?: ListingStatus; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, boolean | null>; takedownSent?: boolean } = {},
 ): string {
   // The original approval remains locked in storage. Only its label in
   // this view uses the recovered receipt, never the desk or quota.
   const recovered = work.state === "approved" && listing?.result === "written" ? listing : undefined;
   const displayed = recovered ? { ...work, listed: { ...recovered.first, at: Date.parse(recovered.first.at) } } : work;
   const editable = mayChange(work);
-  const unsaved = typed !== undefined;
+
   return page(
     setting,
     nameOf(work),
     html`<header class="work-toolbar">
 <div class="work-identity">
-<a href="/">回到設計師後台</a>
+${editable ? html`<a href="/#works" data-back>回到作品管理</a>` : html`<a href="/">回到設計師後台</a>`}
 <h1>${nameOf(work)}</h1>
 <p class="note" id="current-work-state">${listingState(displayed, statuses?.get(work.id))}</p>
 </div>
-${editable ? html`<div class="work-saving desktop-only">
-<p id="work-save-status" role="status" data-failed="儲存失敗" data-pending="儲存中" data-saved="已儲存">${unsaved ? "儲存失敗" : "已儲存"}</p>
-<button type="button" class="quiet" id="work-save-retry" hidden>重試</button>
-<p id="work-save-error" class="note" role="status" data-failed="${WORK_PROBLEMS.save_failed}"${unsaved ? "" : html` hidden`}>${unsaved ? WORK_PROBLEMS[problem ?? "save_failed"] : ""}</p>
-</div>
-<div class="desktop-only" id="work-submit">${submitAction(work, topics, unsaved)}</div>` : ""}
-${mayDelete(work) ? html`<details class="work-menu desktop-only">
-<summary>刪除</summary>
-${DELETE_WARNING}
-<form id="delete-work" method="post" action="/works/${work.id}/delete">
-<label class="check"><input type="checkbox" name="confirm" value="yes" required> ${DELETE_CONFIRM}</label>
-<button type="submit" class="quiet">刪除</button>
-</form>
-</details>` : ""}
+${editable ? html`${saveStatus(null)}
+<form class="desktop-only" id="work-submit" method="get" action="/works/${work.id}/submit">
+<input type="hidden" name="revision" value="${work.revision}">
+<button type="submit">下一步</button>
+</form>` : ""}
 </header>
-<div class="workspace">
-<aside class="work-list">${workList(setting, recovered ? works.map((item) => item.id === work.id ? displayed : item) : works, null, work.id, statuses)}</aside>
+<div class="workspace${editable ? " canvas" : ""}">
+${editable ? PHONE_NOTE : html`<aside class="work-list">${workList(setting, recovered ? works.map((item) => item.id === work.id ? displayed : item) : works, null, work.id, statuses)}</aside>`}
 <div class="work-preview desktop-only">
 ${editable ? html`<div id="picture-feedback">
 <p class="note" id="picture-drop-hint" hidden>放開即可換圖。</p>
@@ -726,7 +730,6 @@ ${editable ? html`<div id="picture-feedback">
 ${editable ? convertedPicture("replacement-picture-preview", SOURCE_IMAGE_COPY.replace) : ""}
 ${statePart(setting, work, proofs, statuses?.get(work.id), takedownSent, listing)}
 ${previews(work, `/works/${work.id}`, { switchable: true, live: editable, owner: previewAccount })}
-${editable ? appearanceChoices(work, typed ?? work, previewAccount) : ""}
 </div>
 <div class="work-settings${hasReturn(work) ? "" : " desktop-only"}">
 ${hasReturn(work) ? html`<section class="work-return">
@@ -739,17 +742,20 @@ ${work.reasonRules.some((id) => id === contrastRules.text || id === contrastRule
 ${work.state === "returned" ? html`<p>修改之後，可以再次送審。</p>` : ""}
 </section>` : ""}
 <div class="desktop-only">
-${problemOf(setting, unsaved ? null : problem)}
+${problemOf(setting, problem)}
+${editable ? html`<form id="work-editor" method="post" action="/works/${work.id}" data-appearance="${appearanceOf(work)}" autocomplete="off">
+<input type="hidden" name="revision" value="${work.revision}">
+<input type="hidden" name="canvas" value="yes">
+</form>
+${appearanceChoices(work, previewAccount)}` : ""}
 <section class="work-guidelines">
-<h2>規範檢查</h2>
+<h2>${editable ? "可讀性" : "規範檢查"}</h2>
 <div class="work-check">
 ${editable ? html`<p id="work-checking" role="status" data-pending="正在更新對比結果。" data-failed="對比未能更新。">正在更新對比結果。</p>` : ""}
 <div id="work-contrast">${guidelineChecks(work)}</div>
 </div>
 </section>
-${editable ? html`${changePart(work, typed ?? work, series, seriesTyped, topics)}
-${replacePart(work)}
-<div id="work-submit-note">${submitNote(work, topics)}</div>` : submittedPart(work, topics)}
+${editable ? replacePart(work) : submittedPart(work, topics)}
 </div>
 </div>
 </div>`,
@@ -766,8 +772,8 @@ export interface SeriesTyped {
 function seriesFields(series: readonly Series[], typed: SeriesTyped): Html {
   const choice = (value: string, says: string): Html => html`<label class="check"><input type="radio" name="series" value="${value}" required${new Html(typed.series === value ? " checked" : "")}> ${says}</label>`;
   return html`<fieldset>
-<legend>系列</legend>
-<p class="note">用同一種畫法畫的作品可以放在同一個系列。作品上架時，系列的名稱會公開；上架之後，不能再換系列。</p>
+<legend>系列（選填）</legend>
+<p class="note">作品上架時，系列的名稱會公開；上架之後，不能再換系列。</p>
 ${choice("none", "不屬於任何系列")}
 ${series.map((s) => choice(s.id, s.name))}
 ${choice("new", "新的系列")}
@@ -778,31 +784,53 @@ ${choice("new", "新的系列")}
 `;
 }
 
-/** The terms and consent for the saved work; both checkboxes are always blank. */
-export function submitPage(setting: StudioSetting, work: Work, problem: WorkProblem | null = null): string {
-  return page(
-    setting,
-    `送審：${work.name}`,
-    html`${PHONE_NOTE}
+/** Only the saved revision is submitted. Editing and consent use separate forms. */
+export function submitPage(setting: StudioSetting, work: Work, problem: WorkProblem | null = null, {
+  owner = null, series = [], topics = null, typed, seriesTyped = { series: work.series?.id ?? "none", name: "" },
+}: { owner?: string | null; series?: readonly Series[]; topics?: Topics; typed?: WorkFields; seriesTyped?: SeriesTyped } = {}): string {
+  const title = `送審：${nameOf(work)}`;
+  const card = proofCard(checkWords(owner ?? CHECK_ACCOUNTS[0]), { face: faceOf(typed ?? work), picturePath: `/works/${work.id}/copy.png?picture=${work.pictureVersion}`, heading: "h2" });
+  return page(setting, title, html`<header class="work-toolbar">
+<div class="work-identity">
+<a href="/works/${work.id}" data-back>回到畫布</a>
+<h1>${title}</h1>
+</div>
+${saveStatus(typed ? problem : null)}
+</header>
+<div class="submission">
+${PHONE_NOTE}
 <div class="desktop-only">
-${problemOf(setting, problem)}
-<form method="post" action="/works/${work.id}/submit">
+${problemOf(setting, typed ? null : problem)}
+${hasReturn(work) ? html`<section class="work-return"><h2>退回理由</h2>${returnedReason(work)}</section>` : ""}
+<div class="work-details">
+<figure>
+${markedPreview(card, "live-card")}
+<figcaption>${owner ? html`署名：@${owner}` : ""}</figcaption>
+<p class="note">卡上的帳號、「第 N 張」和日期都是例子。</p>
+</figure>
+${changePart(work, typed ?? work, series, seriesTyped, topics)}
+</div>
+<div class="work-rights">
+<p>作品上架時，作品名稱、系列名稱和署名會公開。上架後，不能再換圖或調整字色和漸層。</p>
 <h2>權利摘要</h2>
 <ul>
 ${RIGHTS_SUMMARY.map((point) => html`<li>${point}</li>`)}
 </ul>
 <h2>卡面投稿及授權條款</h2>
-<div class="terms">
+<div class="terms" tabindex="0">
 ${TERMS.map((p) => html`<p>${p}</p>`)}
 </div>
+<form id="work-confirm" method="post" action="/works/${work.id}/submit" autocomplete="off">
 <input type="hidden" name="revision" value="${work.revision}">
 <input type="hidden" name="terms" value="${TERMS_SHA256}">
 <label class="check"><input type="checkbox" name="rights" value="yes" required> ${CONFIRM_RIGHTS}</label>
 <label class="check"><input type="checkbox" name="agree" value="yes" required> ${AGREE_TO_TERMS}</label>
-<button type="submit">送審</button>
+<noscript><p>本網站只會送出已儲存的作品內容。如有修改，請先按「儲存作品」再送審。</p></noscript>
+<div id="work-submit-note" role="status">${submitNote(work, topics)}</div>
+<div id="work-submit">${submitAction(work, topics, !!typed)}</div>
 <p class="note">送審之後不能修改。審核的結果會顯示在作品的頁面上；作品上架或被退回時，會寄信通知你。</p>
 </form>
 </div>
-<p><a href="/works/${work.id}">回到這件作品</a></p>`,
-  );
+</div>
+</div>`, { workspace: true, editor: true });
 }
