@@ -58,7 +58,7 @@ import { type CodeLimits, type StudioSetting, codeLimitsOf, isReviewSetting, isS
 import { STUDIO_CSS } from "./style.ts";
 import { Uploads } from "./uploads.ts";
 import { TERMS_SHA256 } from "./terms.ts";
-import { FIRST_WORDS, type PictureKind, type SeriesChoice, type Work, type WorkFields, isAppearance, isSubject, mayChange, missingOf } from "./work.ts";
+import { type PictureKind, type SeriesChoice, type Work, type WorkFields, firstAppearance, isAppearance, isSubject, mayChange, missingOf, wordsForAppearance } from "./work.ts";
 import { WORK_PROBLEMS, type SeriesTyped, type WorkProblem, deskPage, hasNewPictureForm, savedPicture, savedSettings, submitPage, workPage } from "./work-pages.ts";
 
 export { Accounts } from "./accounts.ts";
@@ -452,7 +452,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     return upload(asked, designer, true, refused, async (file) => {
       const taken = await takePicture(file);
       if (typeof taken === "string") return refused(taken);
-      const added = await accounts.addWork(designer.token, { name: "", subjects: [], ...FIRST_WORDS }, taken.contrasts, taken.pictures, now().getTime());
+      const words = wordsForAppearance(firstAppearance(taken.contrasts));
+      const added = await accounts.addWork(designer.token, { name: "", subjects: [], ...words }, taken.contrasts, taken.pictures, now().getTime());
       return typeof added === "string" ? refused(added) : seeOther(workAddress(added.id));
     });
   }),
