@@ -437,7 +437,7 @@ function changePart(work: Work, typed: WorkFields, series: readonly Series[], se
 <fieldset>
 <legend>分類</legend>
 <p class="note">這張圖畫的是什麼？可複選。</p>
-${subjectBoxes(typed.subjects, topics)}
+<div id="work-subjects" tabindex="-1">${subjectBoxes(typed.subjects, topics)}</div>
 </fieldset>
 </form>`;
 }
@@ -465,6 +465,7 @@ function savedPreview(work: Work, topics: Topics) {
       short: previewFrames(work.contrasts, CHECK_ACCOUNTS[0]).map((frame) => frame.text).join(""),
       long: previewFrames(work.contrasts, CHECK_ACCOUNTS[1]).map((frame) => frame.text).join(""),
     },
+    subjects: subjectBoxes(work.subjects, topics).text,
     submit: submitAction(work, topics).text,
     submitNote: submitNote(work, topics).text,
   };

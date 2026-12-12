@@ -304,6 +304,26 @@ describe("a work", () => {
     assert.match(await (await get(path, alice)).text(), /name="appearance" value="deep" form="work-editor" checked/);
   });
 
+  test("clearing the last visible topic still saves an empty draft when the service then goes away", async () => {
+    const alice = await designer();
+    const path = await add(alice, dark);
+    const settings = { REVIEW, CODES_PER_DAY: "1000" };
+    const save = (fields: Record<string, string>) => post(path, { appearance: "none", ...fields }, alice, { ...SAME, Accept: "application/json" });
+    assert.equal((await save({ revision: "1", subject: "plants" })).status, 200);
+    assert.match(await (await get(path, alice)).text(), /value="plants" checked/);
+    await studio.setSettings({ ...settings, TEST_TOPICS_UNAVAILABLE: true });
+    try {
+      const cleared = await save({ revision: "2" });
+      assert.equal(cleared.status, 200);
+      assert.doesNotMatch((await studio.stored()).works[0]!.subjects as string, /plants/);
+      assert.ok((await cleared.json() as { subjects: string }).subjects.includes(block("studio-topics.md", "分類提示")[0]!));
+    } finally {
+      await studio.setSettings(settings);
+    }
+    const restored = await save({ revision: "3", "keep-subjects": "yes" });
+    assert.match((await restored.json() as { subjects: string }).subjects, /value="plants">/);
+  });
+
   test("an outage or empty list never clears saved topics and cannot authorize submission", async () => {
     const alice = await designer();
     const path = await add(alice, dark);

@@ -587,6 +587,16 @@ describe("with the back end", () => {
       assert.ok(form.includes(block("studio-topics.md", "重新上架")[0]!));
       assert.match(form, /value="animals"/);
       assert.doesNotMatch(form, /value="plants"/);
+      const others = originalTopics.filter(t => t.code !== "plants" && t.code !== "food");
+      for (const { code } of others) await toggle(code, "no");
+      try {
+        const empty = await (await backEnd.fetch(origin + "/admin/faces/birds/relist", { headers })).text();
+        assert.ok(empty.includes(block("studio-topics.md", "分類提示")[1]!));
+        assert.match(empty, /type="submit" disabled/);
+        assert.doesNotMatch(empty, /name="category"/);
+      } finally {
+        for (const { code } of others) await toggle(code, "yes");
+      }
       assert.equal(await backEnd.faces.relist("birds", ["animals"]), "done");
       assert.deepEqual(await assigned(), ["plants", "animals", "birds"]);
     } finally {

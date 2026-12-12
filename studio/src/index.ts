@@ -217,6 +217,12 @@ async function showWork(
   return answer(status, { ...headers, "Content-Type": "text/html; charset=utf-8" }, body);
 }
 
+/** Recheck both on entering the confirmation page and on sending it. */
+async function checkSubmissionTopics(asked: WorkRequest, token: string, work: Work): Promise<Response | null> {
+  const topics = await readTopics(asked.env.BACK_END);
+  return allowedSubjects(work.subjects, topics) ? null : showWork(asked, token, work, { status: 409, topics });
+}
+
 /** What a change of a work is answered that was not made: submitted meanwhile, or gone. */
 const notChanged = (asked: WorkRequest, token: string, now: Work | null): Response | Promise<Response> =>
   now === null ? text(404, "not found\n") : showWork(asked, token, now, { problem: "locked" });
@@ -489,13 +495,13 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const subjects = form.getAll("subject");
     // Each checkbox occurs once. A duplicate is a malformed form, not a retired topic.
     if (new Set(subjects).size !== subjects.length) return text(400, "bad request\n");
-    const keepSubjects = !subjects.length && (form.has("keep-subjects") || !topics?.length);
+    const keepSubjects = !subjects.length && form.get("keep-subjects") === "yes";
     const chosen = form.get("series");
     const series = { series: chosen ?? work.series?.id ?? "none", name: (form.get("series_name") ?? "").trim() };
     const typed = { name, ink, shade: selected ?? work.shade, subjects } satisfies WorkFields;
     const refused = (problem: WorkProblem): Response | Promise<Response> =>
       autosave ? saveProblem(problem) : showWork(asked, token, work, { problem, typed, seriesTyped: series, topics });
-    if (!keepSubjects && !allowedSubjects(subjects, topics)) return refused(topics === null ? "unavailable" : topics.length ? "stale" : "empty");
+    if (subjects.length && !allowedSubjects(subjects, topics)) return refused(topics === null ? "unavailable" : topics.length ? "stale" : "empty");
     if (name !== "" && !isWords(name, WORK_NAME_MOST)) return refused("name");
     let choice: SeriesChoice | undefined;
     if (chosen === "new") {
@@ -566,8 +572,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const revision = new URL(asked.request.url).searchParams.get("revision");
     if (revision !== null && revision !== String(work.revision)) return showWork(asked, token, work, { problem: "changed" });
     if (!mayChange(work) || missingOf(work).length > 0) return seeOther(workAddress(work.id));
-    const topics = await readTopics(asked.env.BACK_END);
-    if (!allowedSubjects(work.subjects, topics)) return showWork(asked, token, work, { status: 409, topics });
+    const blocked = await checkSubmissionTopics(asked, token, work);
+    if (blocked) return blocked;
     return page(200, submitPage(asked.setting, work));
   }),
   "POST /works/:work/submit": ofOpenWork(async (asked, { token }, work) => {
@@ -581,8 +587,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (form.get("terms") !== TERMS_SHA256) return page(400, submitPage(setting, work, "terms"));
     if (form.get("rights") !== "yes") return page(400, submitPage(setting, work, "rights"));
     if (form.get("agree") !== "yes") return page(400, submitPage(setting, work, "agree"));
-    const topics = await readTopics(env.BACK_END);
-    if (!allowedSubjects(work.subjects, topics)) return showWork(asked, token, work, { status: 409, topics });
+    const blocked = await checkSubmissionTopics(asked, token, work);
+    if (blocked) return blocked;
     const came = await accounts.submitWork(token, work, TERMS_SHA256, now().getTime());
     if (came === "submitted") {
       reportReviewCounts(env, asked.ctx);

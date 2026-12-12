@@ -226,14 +226,18 @@ export class Faces extends DurableObject<Env> {
     ).map(({ code, name, position }) => ({ code, name, position }));
   }
 
+  #openTopics(): Set<string> {
+    return new Set(this.topics().map(topic => topic.code));
+  }
+
   /** Only a submission needs an open topic to come back. Keep its curated memberships. */
   forAdmin(): AdminFaces {
     const now = this.now();
-    const openTopics = this.topics().map(topic => topic.code);
-    const covered = new Set(now.categories.filter(c => openTopics.includes(c.code)).flatMap(c => c.faces));
+    const openTopics = this.#openTopics();
+    const covered = new Set(now.categories.filter(c => openTopics.has(c.code)).flatMap(c => c.faces));
     const missingTopic = this.#sql.exec<{ code: string }>("SELECT code FROM faces WHERE work IS NOT NULL AND unlisted_at IS NOT NULL")
       .toArray().map(f => f.code).filter(code => !covered.has(code));
-    return { ...now, openTopics, missingTopic };
+    return { ...now, openTopics: [...openTopics], missingTopic };
   }
 
   /** The most recent private reason for each face, for the admin page only. */
@@ -458,7 +462,7 @@ export class Faces extends DurableObject<Env> {
     if (written === undefined && inFile.some((f) => f.code === code)) return { why: "code_taken" };
     const why = this.mayAdd(code, work.designer, series, categories);
     if (why !== null) return { why };
-    const open = new Set(this.topics().map(topic => topic.code));
+    const open = this.#openTopics();
     return categories.every(c => open.has(c)) ? { code } : { why: "categories" };
   }
 
@@ -702,7 +706,7 @@ export class Faces extends DurableObject<Env> {
       const current = this.#sql.exec<{ category: string }>("SELECT category FROM category_faces WHERE face = ?", code).toArray();
       if (!categories.length && !current.length) return "no_category";
       if (this.#sql.exec("SELECT 1 FROM faces WHERE code = ? AND work IS NOT NULL", code).toArray().length) {
-        const open = new Set(this.topics().map(topic => topic.code));
+        const open = this.#openTopics();
         if (new Set(categories).size !== categories.length || categories.some(c => !open.has(c))) return "unknown_category";
         if (!categories.length && !current.some(c => open.has(c.category))) return "no_category";
       }
