@@ -811,25 +811,6 @@ summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-off
   .work-list { grid-column: auto; max-height: none; border-bottom: 0; border-inline-end: 1px solid var(--line); }
 }
 
-@media (width < 760px) {
-  body { font-size: var(--size-body-phone); }
-  .bar-in, main { padding-left: var(--gutter-phone); padding-right: var(--gutter-phone); }
-  h1 { font-size: var(--size-h3-phone); }
-  .entry-page { font-size: var(--size-body-phone); }
-  .entry-page .bar-in nav { margin-inline-start: 0; }
-  .studio-entry { grid-template-columns: minmax(0, 1fr); gap: 24px; padding-block: 24px 48px; }
-  .entry-intro { padding-block-start: 0; }
-  .entry-panel { padding: 16px; }
-  .entry-panel input[type="email"], .entry-panel input[type="text"], .entry-panel button:not(.link) { min-height: var(--min-target); }
-  .desktop-only { display: none; }
-  .phone-only { display: block; }
-  .studio-workspace { --button-height: var(--min-target); padding: 0; }
-  .studio-workspace a { display: inline-flex; align-items: center; min-height: var(--min-target); min-width: var(--min-target); }
-  .work-toolbar { padding: 12px 16px; }
-  .work-settings:has(.work-return) { grid-row: 1; padding-bottom: 0; }
-  .accounts h2, .accounts h3 { font-size: var(--size-body-phone); }
-}
-
 /* Account settings and their forms use the existing Studio header. */
 body:has(.account-flow) .bar-in, main:has(> .account-flow) { max-width: 840px; }
 main:has(> .account-flow) {
@@ -892,15 +873,30 @@ main:has(> .account-flow) > h1 { font-size: 24px; }
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--bg);
-  box-shadow: 0 4px 12px #0002;
+  box-shadow: 0 4px 12px var(--line);
 }
 .account-menu-actions form { margin: 0; }
 .account-menu-actions a[aria-current="page"] { color: var(--ink); font-weight: var(--weight-heading); }
-@media (width >= 760px) {
-  .account-overview > .account-menu { position: absolute; top: 32px; inset-inline-end: var(--gutter); }
-}
+.account-overview > .account-menu { position: absolute; top: 32px; inset-inline-end: var(--gutter); }
+
 @media (width < 760px) {
-  .account-overview > .account-menu { margin-bottom: 16px; }
+  body { font-size: var(--size-body-phone); }
+  .bar-in, main { padding-left: var(--gutter-phone); padding-right: var(--gutter-phone); }
+  h1 { font-size: var(--size-h3-phone); }
+  .entry-page { font-size: var(--size-body-phone); }
+  .entry-page .bar-in nav { margin-inline-start: 0; }
+  .studio-entry { grid-template-columns: minmax(0, 1fr); gap: 24px; padding-block: 24px 48px; }
+  .entry-intro { padding-block-start: 0; }
+  .entry-panel { padding: 16px; }
+  .entry-panel input[type="email"], .entry-panel input[type="text"], .entry-panel button:not(.link) { min-height: var(--min-target); }
+  .desktop-only { display: none; }
+  .phone-only { display: block; }
+  .studio-workspace { --button-height: var(--min-target); padding: 0; }
+  .studio-workspace a { display: inline-flex; align-items: center; min-height: var(--min-target); min-width: var(--min-target); }
+  .work-toolbar { padding: 12px 16px; }
+  .work-settings:has(.work-return) { grid-row: 1; padding-bottom: 0; }
+  .accounts h2, .accounts h3 { font-size: var(--size-body-phone); }
+  .account-overview > .account-menu { position: relative; inset: auto; margin-bottom: 16px; }
   .account-menu-actions { inset-inline: 0 auto; }
   .account-summary > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .account-flow button:not(.link), .account-menu > summary { min-height: var(--min-target); }
