@@ -130,13 +130,16 @@ const forDesigner = (answers: (asked: Asked, designer: Designer) => Promise<Resp
     ? answers(asked, designer)
     : Promise.resolve(seeOther("/")));
 
-type WorkRequest = Asked & { readonly previewAccount: string | null };
+type WorkRequest = Asked & { readonly previewAccount: string | null; readonly designer?: string };
 
 /** A route of one work: of the designer's own only. Another's, and one that is not there, are the same 404. */
 const ofWork = (answers: (asked: WorkRequest, designer: Designer, work: Work) => Promise<Response>): ((asked: Asked) => Promise<Response>) =>
   forDesigner(async (asked, designer) => {
     const work = await accountsOf(asked.env).work(designer.token, asked.work, now().getTime());
-    return work === null ? text(404, "not found\n") : answers({ ...asked, previewAccount: designer.account.threads }, designer, work);
+    return work === null ? text(404, "not found\n") : answers({
+      ...asked, previewAccount: designer.account.threads,
+      designer: "designer" in designer.account && typeof designer.account.designer === "string" ? designer.account.designer : undefined,
+    }, designer, work);
   });
 
 /** Reads usage after the work's ownership has been checked. A failed read leaves the work page available. */
@@ -207,12 +210,22 @@ async function showWork(
     }
   }
   const current = listing?.result === "written" ? listing.current : undefined;
-  const listedAt = current?.state === "unlisted" ? null : current?.at;
   const usage = work.listed && current?.state === "listed" ? await listedProofs(asked.env, work.listed.code) : undefined;
-  const takedownSent = typeof listedAt === "string" && work.takedownFor === listedAt;
+  // A takedown between the two reads is not a confirmed empty list.
+  const listedAt = usage?.listedAt === null ? undefined : current?.state === "unlisted" ? null : current?.at;
   const statuses = await listingStatuses(asked.env, works, { id: work.id, listedAt });
   if (work.state === "approved" && current) statuses.set(work.id, current.state === "listed");
-  const body = workPage(asked.setting, work, problem, { previewAccount: asked.previewAccount, topics: choices, works, series, typed, seriesTyped, listing, proofs: usage?.proofs, statuses, takedownSent });
+  if (work.state === "listed") {
+    const takedownSent = typeof listedAt === "string" && work.takedownFor === listedAt;
+    const referrer = URL.parse(asked.request.headers.get("Referer") ?? "");
+    const back = referrer?.origin === new URL(asked.request.url).origin && referrer.pathname === "/" ? wallAddress(referrer.searchParams.get("state")) : "/";
+    const body = workPage(asked.setting, work, problem, {
+      previewAccount: asked.previewAccount, designer: asked.designer, back, topics: choices, works, statuses, takedownSent,
+      listing: usage?.listedAt === null ? { result: "unknown" } : listing, proofs: usage?.proofs,
+    });
+    return answer(status, { ...(hasNewPictureForm(works) ? PICTURE_FORM_HEADERS : COPY_HEADERS), "Content-Type": "text/html; charset=utf-8" }, body);
+  }
+  const body = workPage(asked.setting, work, problem, { previewAccount: asked.previewAccount, topics: choices, works, series, typed, seriesTyped, listing, statuses });
   const headers = mayChange(work) ? EDITOR_HEADERS : hasNewPictureForm(works) ? PICTURE_FORM_HEADERS : STUDIO_HEADERS;
   return answer(status, { ...headers, "Content-Type": "text/html; charset=utf-8" }, body);
 }

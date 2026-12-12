@@ -1,3 +1,4 @@
+import { LISTED_CSS } from "./listed-work-page.ts";
 import { CARD_CSS } from "./card-css.ts";
 import contract from "../../design/face-contract.json" with { type: "json" };
 import tokens from "../../design/tokens.json" with { type: "json" };
@@ -873,6 +874,7 @@ summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-off
 .work-upload > :last-child { margin-bottom: 0; }
 
 @media (min-width: 760px) {
+${LISTED_CSS}
   main:has(> .guidelines) > h1 { margin-inline-start: calc(var(--guideline-sidebar) + var(--guideline-gap)); }
   .guidelines {
     display: grid;
