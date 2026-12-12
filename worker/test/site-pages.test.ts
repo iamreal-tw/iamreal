@@ -942,7 +942,7 @@ describe("how it works", () => {
     assert.equal(two.length, 2);
     assert.deepEqual([...main.matchAll(/<ol[^>]*>([\s\S]*?)<\/ol>/g)].map((m) => [...m[1]!.matchAll(/<li>([^<]*)<\/li>/g)].map((li) => li[1])), [two.map((l) => l.replace(/^\d+\. /, ""))]);
     // Section 6: a question or 其他限制 is a small heading; the quiz's statements, each its mark and why under it;
-    // the points under 如果島民證明用到的密碼技術被破解…… and 其他限制 led by their first sentence in bold, the others not. A
+    // the points under 如果島民證明用到的密碼技術被破解…… and 其他限制 led by their first sentence in bold in a list of leads, the others in a plain list. A
     // point's words are how.md's; the page makes one of them a link, checked below.
     const six = block("how.md", "6. ").filter((l) => l.trim() !== "");
     const isHeading = (l: string): boolean => l === "其他限制" || (l.endsWith("？") && !l.startsWith("("));
@@ -957,7 +957,10 @@ describe("how it works", () => {
     );
     let led = false;
     const unlink = (h: string): string => h.replace(/<a\s[^>]*>([^<]*)<\/a>/g, "$1");
-    const items = [...main.matchAll(/<li>(.*?)<\/li>/g)].map((m) => unlink(m[1]!));
+    const itemsOf = (list: string): string[] =>
+      [...main.matchAll(new RegExp(`<ul class="${list}">([\\s\\S]*?)</ul>`, "g"))].flatMap((u) => [...u[1]!.matchAll(/<li>(.*?)<\/li>/g)].map((m) => unlink(m[1]!)));
+    const leads = itemsOf("leads");
+    const plain = itemsOf("points");
     let points = 0;
     for (const l of six) {
       if (isHeading(l)) led = l === "其他限制" || l.startsWith("如果島民證明用到的密碼技術被破解");
@@ -965,7 +968,7 @@ describe("how it works", () => {
       const point = l.slice(2);
       const lead = point.slice(0, point.indexOf("。") + 1);
       const want = led ? `<strong>${lead}</strong>${point.slice(lead.length)}` : point;
-      assert.ok(items.includes(want), `the point ${lead}${led ? ", led in bold" : ""}`);
+      assert.ok((led ? leads : plain).includes(want), `the point ${lead}${led ? ", led in bold, in a list of leads" : ", in a plain list"}`);
       points++;
     }
     assert.equal(points, 12, "how.md section 6 has twelve points");

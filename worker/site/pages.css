@@ -3293,7 +3293,6 @@ body.how .quiz .statement {
 }
 
 body.how .quiz .mark {
-  font-variant-numeric: tabular-nums;
   color: var(--mute);
 }
 
