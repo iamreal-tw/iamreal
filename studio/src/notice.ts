@@ -1,3 +1,4 @@
+import { now } from "#target";
 import type { ListingStatus } from "../../worker/src/studio-listing.ts";
 import { isListingTime } from "./listing.ts";
 import { accountsOf } from "./accounts.ts";
@@ -24,53 +25,75 @@ export interface LegacyNotice {
   version: number | null;
   receivedAt: string | null;
   failed?: boolean;
+  /** Verified against the original receipt and the ordered public file.
+   * The timestamp alone cannot order events within the same second. */
+  removedAfterReceipt?: { version: number; at: string };
 }
 
 type Written = Extract<ListingStatus, { result: "written" }>;
 const FORTNIGHT = 14 * 24 * 60 * 60 * 1000;
 
 function checkNotice(notice: LegacyNotice, status: Written | undefined, time: number) {
-  const { code, listedAt, version, receivedAt } = notice;
-  const ref = { code, listedAt, version };
-  if (!isListingTime(listedAt) || !isListingTime(receivedAt) || Date.parse(receivedAt) < Date.parse(listedAt) || Date.parse(receivedAt) > time) {
-    return { ...ref, next: notice.failed ? "check_delivery" : "find_receipt", due: null };
-  }
-  const deadline = Date.parse(receivedAt) + FORTNIGHT;
-  const dated = { ...ref, due: new Date(deadline).toISOString() };
-  if (!status) return { ...dated, next: "check_public_history" };
+  const { code, listedAt, version, receivedAt, removedAfterReceipt } = notice;
+  const deadline = receivedAt === null ? null : Date.parse(receivedAt) + FORTNIGHT;
+  const ref = { code, listedAt, version, due: deadline === null ? null : new Date(deadline).toISOString() };
+  const check = (next: string) => ({ ...ref, next, bucket: "check" as const });
+  if (receivedAt === null || deadline === null) return check(notice.failed ? "check_delivery" : "find_receipt");
+  if (!status) return check("check_public_history");
   const { first, current } = status;
-  if (version === null || !Number.isSafeInteger(version) || version < 1 || (version === 1 && first.at !== listedAt)) {
-    return { ...dated, next: "check_version" };
+  if (version === null || !Number.isSafeInteger(version) || version < 1 || (version === 1 && first.at !== listedAt)) return check("check_version");
+  if (current.state === "listed" && status.version === version && current.at === listedAt) {
+    return { ...ref, next: time >= deadline ? "overdue" : "handle", bucket: "unfinished" as const };
   }
-  if (current.state === "unlisted") {
-    // Only the original listing and its immediate removal can be checked
-    // here without reconstructing intermediate versions from the file.
-    const removed = version === 1 && status.version === 2 && Date.parse(current.at) >= Date.parse(receivedAt);
-    return { ...dated, next: removed ? "resolved" : "check_version" };
-  }
-  if (status.version !== version || current.at !== listedAt) return { ...dated, next: "check_version" };
-  return { ...dated, next: time >= deadline ? "overdue" : "handle" };
+  // An immediate removal may still be visible. After relisting, require
+  // the intervening record and its order relative to the original mail.
+  const removed = current.state === "unlisted" && version === 1 && status.version === 2 && Date.parse(current.at) > Date.parse(receivedAt);
+  const relisted = current.state === "listed" && status.version === version + 2 &&
+    removedAfterReceipt?.version === version + 1 && isListingTime(removedAfterReceipt.at) &&
+    Date.parse(receivedAt) <= Date.parse(removedAfterReceipt.at) && Date.parse(removedAfterReceipt.at) <= Date.parse(current.at);
+  if (!removed && !relisted) return check("check_version");
+  return { ...ref, next: "resolved", bucket: "resolved" as const };
 }
 
 /** The rehearsal's independent inbox survives a fake account deletion.
  * Keep only public identifiers and delivery evidence. Duplicate deliveries
  * never move a deadline later. No operation here mails or removes a face. */
 export class LegacyInbox {
-  readonly #requests = new Map<string, LegacyNotice>();
+  readonly #requests = new Map<string, Map<number | null, LegacyNotice>>();
 
   remember(notice: LegacyNotice) {
-    const key = `${notice.code}/${notice.listedAt}/`;
-    if (notice.version !== null) this.#requests.delete(key);
-    else if ([...this.#requests.keys()].some(k => k.startsWith(key) && k !== key)) return;
-    const id = key + (notice.version ?? "");
-    const prior = this.#requests.get(id);
-    if (!prior || (prior.failed && notice.failed === false) ||
-        (isListingTime(notice.receivedAt) && (!isListingTime(prior.receivedAt) || Date.parse(notice.receivedAt) < Date.parse(prior.receivedAt)))) {
-      this.#requests.set(id, notice);
+    const { code, listedAt, version, receivedAt } = notice;
+    const key = `${code}/${listedAt}`;
+    const versions = this.#requests.get(key) ?? new Map<number | null, LegacyNotice>();
+    this.#requests.set(key, versions);
+    const prior = versions.get(version);
+    const verified = !notice.failed && isListingTime(listedAt) && isListingTime(receivedAt) &&
+      Date.parse(listedAt) <= Date.parse(receivedAt) && Date.parse(receivedAt) <= now().getTime();
+    if (!verified) {
+      if (!prior || (prior.failed && notice.failed === false)) versions.set(version, { code, listedAt, version, receivedAt: null, failed: notice.failed });
+      return;
     }
+    const earliest = prior?.receivedAt && Date.parse(prior.receivedAt) < Date.parse(receivedAt) ? prior.receivedAt : receivedAt;
+    versions.set(version, { ...notice, receivedAt: earliest, removedAfterReceipt: notice.removedAfterReceipt ?? prior?.removedAfterReceipt });
   }
 
   report(statuses: ReadonlyMap<string, Written>, time: number) {
-    return [...this.#requests.values()].map(notice => checkNotice(notice, statuses.get(notice.code), time));
+    const rows = [];
+    for (const versions of this.#requests.values()) {
+      const unknown = versions.get(null);
+      const known = [...versions.values()].filter(n => n.version !== null);
+      const current = unknown && statuses.get(unknown.code);
+      // A marker without a receipt adds no evidence once matched. A dated
+      // notice can only be folded into one unambiguous listing.
+      if (unknown && known.length === 0) rows.push(unknown);
+      else if (unknown?.receivedAt && !known.some(n => n.receivedAt === unknown.receivedAt)) {
+        const only = known[0];
+        if (known.length === 1 && only?.version === 1 && current?.version === 1 && current.first.at === unknown.listedAt) {
+          if (!only.receivedAt || Date.parse(unknown.receivedAt) < Date.parse(only.receivedAt)) known[0] = { ...only, receivedAt: unknown.receivedAt };
+        } else rows.push(unknown);
+      }
+      rows.push(...known);
+    }
+    return rows.map(notice => checkNotice(notice, statuses.get(notice.code), time));
   }
 }

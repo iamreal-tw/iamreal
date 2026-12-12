@@ -284,6 +284,7 @@ export async function review(request: Request, env: Env, setting: StudioSetting,
 interface LegacyAccounts {
   legacyWorks(): Promise<LegacyWork[]>;
   backToDraft(work: LegacyWork): Promise<boolean>;
+  retireFulfilled(work: LegacyWork): Promise<void>;
 }
 
 export interface LegacyEvidence {
@@ -296,11 +297,12 @@ export async function reconcileLegacy(env: Env, accounts: LegacyAccounts, eviden
   const statuses = new Map<string, Extract<ListingStatus, { result: "written" }>>();
   for (const notice of evidence.notices ?? []) inbox.remember(notice);
   const works = [];
-  for (const work of await accounts.legacyWorks()) {
+  const inventory = await accounts.legacyWorks();
+  for (const work of inventory) {
     const { id, revision, state } = work;
     if (work.code && work.takedown_for) inbox.remember({ code: work.code, listedAt: work.takedown_for, version: null, receivedAt: null });
     if (active.has(id)) {
-      works.push({ id, next: "processing" });
+      works.push({ id, next: "processing", bucket: "check" as const });
       continue;
     }
     if (state === "approved" || state === "listed") {
@@ -309,23 +311,28 @@ export async function reconcileLegacy(env: Env, accounts: LegacyAccounts, eviden
         const { first, current } = status;
         statuses.set(first.code, status);
         const kept = state === "listed" || await accountsOf(env).wasListed(id, first, Date.parse(first.at), revision);
-        works.push({ id, next: kept ? current.state : "recheck" });
+        works.push(kept ? { id, next: current.state, bucket: "resolved" as const } : { id, next: "recheck", bucket: "check" as const });
         continue;
       }
       if (status.result !== "not_written" || state === "listed") {
-        works.push({ id, next: status.result });
+        works.push({ id, next: status.result, bucket: "check" as const });
         continue;
       }
       if (!evidence.drained?.some(approval => approval.id === id && approval.revision === revision)) {
-        works.push({ id, revision, next: "verify_drain" });
+        works.push({ id, revision, next: "verify_drain", bucket: "check" as const });
         continue;
       }
     }
     const draft = state === "draft" || await accounts.backToDraft(work);
-    works.push({ id, next: draft ? "draft" : "recheck" });
+    works.push(draft ? { id, next: "draft", bucket: "resolved" as const } : { id, next: "recheck", bucket: "check" as const });
   }
   const notices = inbox.report(statuses, now().getTime());
-  const resolved = works.filter(w => ["draft", "listed", "unlisted"].includes(w.next)).length + notices.filter(n => n.next === "resolved").length;
-  const unfinished = notices.filter(n => n.next === "handle" || n.next === "overdue").length;
-  return { works, notices, counts: { resolved, check: works.length + notices.length - resolved - unfinished, unfinished } };
+  for (const work of inventory) {
+    if (!work.code || !work.takedown_for || statuses.get(work.code)?.current.state !== "listed") continue;
+    const matches = notices.filter(n => n.code === work.code && n.listedAt === work.takedown_for);
+    if (matches.length && matches.every(n => n.bucket === "resolved")) await accounts.retireFulfilled(work);
+  }
+  const counts = { resolved: 0, check: 0, unfinished: 0 };
+  for (const entry of [...works, ...notices]) counts[entry.bucket]++;
+  return { works, notices, counts };
 }

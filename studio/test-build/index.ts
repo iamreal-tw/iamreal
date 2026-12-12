@@ -130,6 +130,12 @@ export class Accounts extends DeployedAccounts {
     return returnLegacyDraft(this.ctx.storage.sql, work);
   }
 
+  retireFulfilled(work: LegacyWork) {
+    this.ctx.storage.sql.exec(`UPDATE works SET takedown_for = NULL
+      WHERE id = ? AND revision = ? AND code = ? AND takedown_for = ? AND state = 'listed'`,
+      work.id, work.revision, work.code, work.takedown_for);
+  }
+
   /** Stand in for the delivery log, independent of the private account.
    * The mail attempt itself proves neither receipt nor listing version. */
   override async requestTakedown(...args: Parameters<DeployedAccounts["requestTakedown"]>) {
