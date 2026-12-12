@@ -181,6 +181,39 @@ test("successful challenges warm both verifiers in parallel at most once per UTC
   assert.deepEqual(await worker.connectionLog(), []);
 });
 
+test("a transport replay counts once per submission and accepts only once", async (t) => {
+  let calls = 0;
+  const origin = await listenContainer(t, (request, response) => {
+    if (request.url === "/crl-tree") return sendTreeRoot(request, response);
+    request.resume();
+    request.on("end", () => {
+      calls++;
+      if (!request.headers["x-iamreal-retry-by"]) {
+        response.writeHead(502, { "X-Iamreal-Retry-By": String(Date.now() + 35_000) }).end();
+      } else {
+        response.end(calls === 10 ? "valid\n" : "invalid\n");
+      }
+    });
+  });
+  const worker = await startWorker({ proofContainerUrl: origin });
+  t.after(() => worker.close());
+  await worker.setClock(NOON);
+  const submission = await sub(worker, CARD, await publishG3(worker), "threads:alice");
+  const send = () => worker.fetch("/api/v1/records", { method: "POST", body: JSON.stringify(submission) });
+  for (let n = 0; n < 4; n++) assert.deepEqual(await jsonOf(await send()), { error: "proof" });
+  const accepted = await send();
+  assert.equal(accepted.status, 201, await accepted.text());
+  assert.equal(accepted.headers.get("X-Iamreal-Retry-By"), null);
+  assert.equal(accepted.headers.get("X-Iamreal-Verdict-By"), null);
+  assert.deepEqual(await jsonOf(await send()), { error: "challenge_used" });
+  assert.equal(calls, 10);
+  // The API responds before the connection log write finishes.
+  await t.waitFor(async () => {
+    const entries = await worker.connectionLog();
+    assert.deepEqual(entries.map(({ entry }) => entry.result).sort(), [201, 400, 400, 400, 400]);
+  }, { timeout: 5000 });
+});
+
 test("submit timing is live only for counted test-site submissions with the switch on", async (t) => {
   let optedIn: string | undefined;
   let failure: "unavailable" | "disconnected" | undefined;
@@ -195,7 +228,7 @@ test("submit timing is live only for counted test-site submissions with the swit
       }
       return response.writeHead(200, {
         "X-Iamreal-Submit-Timing": "1",
-        "X-Iamreal-Container-Timing": "1,3200",
+        "X-Iamreal-Container-Timing": "1,3200,reply,1,1,230",
         "X-Iamreal-Verifier-Timing": "1,4200,750",
         "X-Iamreal-Verifier-Cold": "1",
       }).end("valid\n");
@@ -243,6 +276,14 @@ test("submit timing is live only for counted test-site submissions with the swit
           issuer: "G3",
           cold_start: true,
           ready_ms: 3200,
+          verifier_stage: "reply",
+          joined_start: true,
+          joined_warm: true,
+          warm_wait_ms: 230,
+          retry_stage: null,
+          retryable: false,
+          overloaded: false,
+          verifier_status: 200,
           key_loaded: true,
           key_load_ms: 4200,
           verify_ms: 750,
@@ -266,6 +307,14 @@ test("submit timing is live only for counted test-site submissions with the swit
             const line = worker.logLines().find((line) => line.includes('"event":"submit_timing"') && line.includes(`"id":"${id}"`));
             assert.ok(line);
             const event = JSON.parse(line);
+            // The local proxy may turn a dropped connection into an HTTP error.
+            if (outage === "disconnected" && event.verifier_status === null) {
+              assert.equal(event.verifier_stage, "stub");
+            } else {
+              assert.equal(event.verifier_stage, "reply");
+              assert.ok(event.verifier_status >= 500 && event.verifier_status < 600);
+              if (outage === "unavailable") assert.equal(event.verifier_status, 503);
+            }
             assert.equal(event.key_loaded, keyLoaded);
             assert.equal(event.key_load_ms, keyLoadMs);
             assert.equal(event.verify_ms, null);
@@ -1048,33 +1097,27 @@ describe("the setting that says which proof log the environment serves", () => {
   });
 });
 
-test("the proof container counts verification queued behind either kind of cold key load", { timeout: 15_000 }, async (t) => {
+test("the proof container counts a verification queued behind another on-demand key load", { timeout: 15_000 }, async (t) => {
   const replies: (() => void)[] = [];
   let cold = true;
   const origin = await listenContainer(t, (request, response) => {
     request.resume();
     const headers = cold ? { "X-Iamreal-Verifier-Cold": "1" } : {};
     cold = false;
-    replies.push(() => {
-      if (request.url?.startsWith("/warm/")) response.writeHead(204, headers).end();
-      else response.writeHead(200, headers).end("valid\n");
-    });
+    replies.push(() => response.writeHead(200, headers).end("valid\n"));
   });
   const worker = await startWorker({ proofContainerUrl: origin });
   t.after(() => worker.close());
-  const send = (operation: "warm" | "verify") => worker.fetch(`/__test/proof-container/${operation}/${circuitOf("G3")}`, { method: "POST" });
-  for (const initiator of ["verify", "warm"] as const) {
-    cold = true;
-    const first = send(initiator);
-    await t.waitFor(() => assert.equal(replies.length, 1), { timeout: 3000 });
-    const queued = send("verify");
-    await t.waitFor(() => assert.equal(replies.length, 2), { timeout: 3000 });
-    replies.shift()!();
-    assert.equal((await first).headers.get("X-Iamreal-Verifier-Cold"), "1");
-    replies.shift()!();
-    assert.equal((await queued).headers.get("X-Iamreal-Verifier-Cold"), "1");
-  }
-  const alreadyWarm = send("verify");
+  const send = () => worker.fetch(`/__test/proof-container/verify/${circuitOf("G3")}`, { method: "POST" });
+  const first = send();
+  await t.waitFor(() => assert.equal(replies.length, 1), { timeout: 3000 });
+  const queued = send();
+  await t.waitFor(() => assert.equal(replies.length, 2), { timeout: 3000 });
+  replies.shift()!();
+  assert.equal((await first).headers.get("X-Iamreal-Verifier-Cold"), "1");
+  replies.shift()!();
+  assert.equal((await queued).headers.get("X-Iamreal-Verifier-Cold"), "1");
+  const alreadyWarm = send();
   await t.waitFor(() => assert.equal(replies.length, 1), { timeout: 3000 });
   replies.shift()!();
   assert.equal((await alreadyWarm).headers.get("X-Iamreal-Verifier-Cold"), null);

@@ -14,7 +14,7 @@ import { PROBLEMS, changeThreadsPage, codePage, loginPage, completeThreadsPage, 
 import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
 import type { Work } from "../src/work.ts";
 import { TERMS, TERMS_SHA256 } from "../src/terms.ts";
-import { TEMPLATE, WORK_PROBLEMS, deskPage, submitPage, workPage } from "../src/work-pages.ts";
+import { TEMPLATE, WORK_PROBLEMS, deskPage, listingResult, submitPage, workPage } from "../src/work-pages.ts";
 import { SOURCE_IMAGE_COPY } from "../src/source-image-script.ts";
 import { REVIEW_PROBLEMS, designersPage, registrationsPage, reviewProblemPage } from "../src/review/pages.ts";
 import { REVIEW_WORK_PROBLEMS, refusedSays, reviewWorkPage, reviewWorksPage } from "../src/review/work-pages.ts";
@@ -49,12 +49,14 @@ const bar = (): string => {
   return brand! + SETTING.host + shown(links);
 };
 
+const trialBar = () => bar() + shown(block("studio-trial.md", "入口"));
+
 test("the sign-up page is the copy file's", () => {
-  assert.equal(textOf(signupPage(SETTING)), bar() + shown(block(COPY, "註冊")));
+  assert.equal(textOf(signupPage(SETTING)), trialBar() + shown(block(COPY, "註冊")));
 });
 
 test("the login page is the copy file's", () => {
-  assert.equal(textOf(loginPage(SETTING)), bar() + shown(block(COPY, "登入")));
+  assert.equal(textOf(loginPage(SETTING)), trialBar() + shown(block(COPY, "登入")));
 });
 
 test("the page that takes a code is the copy file's", () => {
@@ -66,16 +68,20 @@ test("the page of an account that waits is the copy file's", () => {
 });
 
 test("the pending registration and its other states use the copy file", () => {
-  const [title, instructions, label, message, button, ...rest] = block(COPY, "等待確認").filter(Boolean);
+  const waiting = block(COPY, "等待確認");
+  const [title] = waiting;
   const page = registrationPage(SETTING, "alice", { status: "waiting", code: "7K2Q9F" });
+  const message = waiting.find((line) => line.startsWith("我申請"));
+  assert.ok(message);
   assert.ok(page.includes(`readonly>${message}</textarea>`));
   const [copied, failed] = block(COPY, "等待確認", 1);
   assert.ok(page.includes(`data-copied="${copied}" data-failed="${failed}"`));
-  assert.equal(textOf(page), bar() + shown([title!, instructions!, label!, message!, button!, ...rest]));
+  assert.equal(textOf(page), trialBar() + shown(waiting));
   for (const [status, copy] of [["expired", 2], ["taken", 3], ["rejected", 4], ["reserved", 5]] as const) {
     const lines = block(COPY, "等待確認", copy);
-    const tail = status === "expired" ? ["[ 取得新代碼 ]", "[ 登出 ]", "[刪除帳號](網址)"] : ["[ 登出 ]", "[刪除帳號](網址)"];
-    assert.equal(textOf(registrationPage(SETTING, "alice", { status })), bar() + shown([...(status === "expired" || status === "reserved" ? [title!] : []), ...lines, ...tail]));
+    const actions = ["[ 登出 ]", "[刪除帳號](網址)", "[樣板和例圖](網址)"];
+    const tail = status === "expired" ? ["[ 取得新代碼 ]", ...actions] : actions;
+    assert.equal(textOf(registrationPage(SETTING, "alice", { status })), trialBar() + shown([...(status === "expired" || status === "reserved" ? [title!] : []), ...lines, ...tail]));
   }
 });
 
@@ -153,7 +159,7 @@ test("the page of an account that is approved is the copy file's, with its works
   assert.ok(!deskPage(SETTING, ALICE, []).includes("<ul"));
   // The listed ones are by themselves, and not counted among the ten.
   const home = "設計師後台" + phoneNote() + shown(block(COPY, "設計師的作品").slice(1));
-  const at = home.indexOf("帳號Email");
+  const at = home.indexOf("帳號帳號選單");
   assert.equal(textOf(deskPage(SETTING, ALICE, [work(LISTED_WORK), work(), unnamed])), bar() + home.slice(0, at) + shown(block(COPY, "設計師的作品", 2)) + home.slice(at));
   assert.ok(deskPage(SETTING, ALICE, Array.from({ length: 10 }, () => work(LISTED_WORK))).includes('type="file"'));
 });
@@ -351,10 +357,15 @@ test("the mails are the copy file's, subject and text", () => {
 });
 
 test("the account pages and takedown controls use the copy file's words", () => {
-  const variants = [accountSettingsPage(SETTING, ALICE), emailChangePage(SETTING), emailChangeCodePage(SETTING, ALICE.email), deleteAccountPage(SETTING)];
+  const variants = [accountSettingsPage(SETTING, ALICE), emailChangePage(SETTING), emailChangeCodePage(SETTING, ALICE.email), deleteAccountPage(SETTING, ALICE)];
   for (const [i, variant] of variants.entries()) assert.equal(textOf(variant), bar() + shown(block(COPY, "帳號設定", i)));
   assert.deepEqual(Object.values(ACCOUNT_PROBLEMS), block(COPY, "帳號設定", 4));
   assert.match(variants[3]!, /href="\/#works">作品清單<\/a>/);
+  const waiting = deleteAccountPage(SETTING, { ...ALICE, registration: { status: "waiting", code: "7K2Q9F" } });
+  const [back] = block(COPY, "帳號設定", 5);
+  const deleteCopy = block(COPY, "帳號設定", 3).filter((line) => !line.includes("[作品清單]"));
+  deleteCopy[deleteCopy.length - 1] = back!;
+  assert.equal(textOf(waiting), bar() + shown(deleteCopy));
   const [advice, request, sent, unlisted] = block(COPY, "要求下架");
   const listed = work(LISTED_WORK);
   const statuses = (active: boolean): ReadonlyMap<string, boolean> => new Map([[listed.id, active]]);
@@ -379,6 +390,23 @@ test("public status and past listing dates use the copy file's words", () => {
     const detail = textOf(workPage(SETTING, listed, null, { statuses }));
     assert.ok(detail.includes(shown([state!])) && detail.includes(date!.replace("2026-11-20", "2026-12-05")));
   }
+});
+
+test("first listing, current availability and disclosure of reasons use the copy file", () => {
+  const section = "單件作品的上架結果";
+  const [time, listed, unlisted, designer, ...reasons] = block(COPY, section);
+  const at = "2026-12-05T00:00:00Z";
+  const receipt = { result: "written", first: { ...LISTED_WORK.listed, at, series: null }, version: 1 } as const;
+  const down = { state: "unlisted", at, canRestore: false } as const;
+  assert.equal(textOf(listingResult({ ...receipt, current: { state: "listed", at, canRestore: false } }).text), time! + listed);
+  assert.equal(textOf(listingResult({ ...receipt, current: { ...down, by: "designer", reason: "requested" } }).text), time! + designer);
+  for (const [i, reason] of (["requested", "curation", "technical", "review", "unknown"] as const).entries()) {
+    const by = reason === "unknown" ? "unknown" : "maintainer";
+    assert.equal(textOf(listingResult({ ...receipt, current: { ...down, by, reason } }).text), time! + (by === "unknown" ? unlisted : "") + reasons[i]);
+  }
+  const messages = (["not_written", "partial", "processing", "unknown", "unavailable"] as const).map((result) => textOf(listingResult({ result }).text));
+  assert.deepEqual(messages, block(COPY, section, 1));
+  assert.ok(workPage(SETTING, work({ state: "approved" }), null, { listing: { result: "unknown" } }).includes(block(COPY, section, 2)[0]!));
 });
 
 test("the account and takedown mails use the copy file's subject and text", () => {
@@ -450,7 +478,7 @@ test("what the review pages say was not changed is the copy file's list, each li
   assert.deepEqual(Object.values(REVIEW_PROBLEMS), [...block(COPY, "Threads 帳號確認清單", 2), ...block(COPY, REVIEW, 11)]);
   for (const problem of Object.keys(REVIEW_PROBLEMS) as (keyof typeof REVIEW_PROBLEMS)[]) {
     const [title, back] = block(COPY, REVIEW, problem.endsWith("not_mailed") || problem === "not_kept" ? 10 : 9).filter((l) => l !== "");
-    assert.equal(textOf(reviewProblemPage(SETTING, problem, "/admin/works")), reviewBar() + (problem === "change_unavailable" ? block(COPY, "Threads 帳號確認清單", 3)[0]! : problem === "not_answered" ? "還沒有上架" : title) + REVIEW_PROBLEMS[problem] + back);
+    assert.equal(textOf(reviewProblemPage(SETTING, problem, "/admin/works")), reviewBar() + (problem === "change_unavailable" ? block(COPY, "Threads 帳號確認清單", 3)[0]! : problem === "not_answered" ? block(COPY, "單件作品的上架結果", 2)[1] : title) + REVIEW_PROBLEMS[problem] + back);
   }
 });
 

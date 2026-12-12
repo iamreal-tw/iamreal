@@ -2,16 +2,15 @@
 // feedback, one feedback with the form of its marks, the page of the switch
 // that stops taking card proofs, and the page that says what was not found
 // or not done; the pages of faces are faces-page.ts and arrange-page.ts, and
-// the frame they are all in is frame.ts. They are
-// the maintainers' pages, not the public's, so their words are written here
-// (the states and the filters in views.ts) and not in design/copy/, as the maintainers' page of counts
-// (scripts/maintainer-page.ts) does.
+// the frame they are all in is frame.ts. The face report panel draws its
+// wording from design/copy/admin.md. Feedback states and filters are in views.ts.
 //
 // Every field of a feedback came from a stranger: each is put in with
 // `html` (pages/html.ts), which escapes it, so a `<script>` in a text shows
 // as the characters it is. There is no script on these pages at all
-// (headers.ts, ADMIN_HEADERS), and nothing a feedback holds is put in an
-// address, but its name, which is in its form (feedback-store.ts, NAME).
+// (headers.ts, ADMIN_HEADERS). Address components derived from a feedback
+// are limited to its storage name and a validated face code on the configured
+// public site (feedback-store.ts, NAME and reportedFaceCode).
 // A screenshot is an <img> of the admin's own address for it, which answers
 // it as one of the two types it was checked as when it was received, with
 // nosniff (index.ts): a file that only says it is an image is not a page.
@@ -20,14 +19,15 @@
 // parts. A row of the list is one link, so it has the feedback's issues as
 // text, not as links of their own. The times are in Taiwan (time.ts).
 import type { Client } from "iamreal-protocol/counts.ts";
+import type { Face } from "../face-list.ts";
 import { type Html, html, thousands } from "../pages/html.ts";
 import { type CardProofsSwitchState, PAUSES_KEY, REASON_MOST } from "../card-proofs-switch.ts";
 import { type PauseReason, pauseReasonFromSetting } from "../settings.ts";
 import { FEEDBACK_KEPT_DAYS } from "../feedback.ts";
 import { type CardProofs, type Frame, layout, NO_REVIEW_COUNTS, receivedReviewTime, reviewAddress } from "./frame.ts";
-import { type Glance, type Listed, type Marks, STATES, type State, type Stored, receivedOf } from "./feedback-store.ts";
+import { type Glance, type Listed, type Marks, type RelatedReports, STATES, type State, type Stored, receivedOf } from "./feedback-store.ts";
 import { taiwanDate, taiwanTime, taiwanTimeWithZone } from "./time.ts";
-import { type Around, DEFAULT_FILTER, FILTERS, OVERVIEW, STATE_NAMES, type View, feedbackAddress, viewAddress } from "./views.ts";
+import { type Around, DEFAULT_FILTER, FILTERS, OVERVIEW, STATE_NAMES, type View, feedbackAddress, viewAddress, viewOf } from "./views.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -193,8 +193,30 @@ ${next !== null ? html`<p><a class="next" href="${next}">下一頁</a></p>` : ht
   );
 }
 
+interface FaceReport {
+  readonly href: string;
+  /** Undefined when the face list is unavailable, null when the code is absent from it. */
+  readonly face: Face | null | undefined;
+  readonly related: RelatedReports | null;
+}
+
+function faceReportPanel({ href, face, related }: FaceReport, name: string, view: View): Html {
+  const allFeedback = viewOf("all")!;
+  const relatedRows = related?.matches.map(({ name: other, marks, sameMessage }) => html`<li><a href="${feedbackAddress(other, allFeedback)}">${taiwanTimeWithZone(receivedOf(other))} 收到的回饋</a>・${STATE_NAMES[marks.state]}${sameMessage ? "・內文相同" : ""}</li>`) ?? [];
+  const before = related?.before ?? null;
+  const next = before === null ? null : `/admin/feedback/${name}?${new URLSearchParams({ show: view.show, "report-before": before })}#face-report`;
+  return html`<section class="panel" id="face-report">
+<h2>回饋提到的卡面</h2>
+${face === undefined ? html`<p>暫時無法確認卡面狀態。</p>` : face === null ? html`<p>找不到這張卡面。</p>` : html`<p><a href="${href}" rel="noreferrer">${face.name}</a></p>
+<p>${face.unlistedAt === null ? "目前上架中。" : "這張卡面已下架。"}</p>`}
+<h3>同一卡面的其他回饋</h3>
+${related === null ? html`<p class="none">暫時讀不到其他回饋。</p>` : relatedRows.length === 0 ? html`<p class="none">這一批沒有同一卡面的其他回饋。</p>` : html`<ul>${relatedRows}</ul>`}
+${next === null ? html`` : html`<p><a href="${next}">查較早收到的回饋</a></p>`}
+</section>`;
+}
+
 /** One feedback (`GET /admin/feedback/<name>`), opened from `view`: what it holds, the form of its marks, the ones before and after it there, and the button that deletes it early. */
-export function feedbackPage(frame: Frame, name: string, f: Stored, view: View, around: Around, now: Date): string {
+export function feedbackPage(frame: Frame, name: string, f: Stored, view: View, around: Around, now: Date, report: FaceReport | null): string {
   const step = (to: string | null, says: string): Html => (to === null ? html`` : html`<a class="step" href="${feedbackAddress(to, view)}">${says}</a>`);
   const d = deletion(f.received, now);
   const device = DEVICE_FIELD_NAMES.flatMap(([field, label]) => {
@@ -222,6 +244,7 @@ export function feedbackPage(frame: Frame, name: string, f: Stored, view: View, 
 <h2>內文</h2>
 <pre class="message">${f.message}</pre>
 </section>
+${report === null ? html`` : faceReportPanel(report, name, view)}
 <section class="panel">
 <h2>Email</h2>
 ${f.email !== null ? html`<p>${f.email}</p>` : html`<p class="none">沒有填</p>`}

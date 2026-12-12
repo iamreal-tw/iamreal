@@ -34,7 +34,7 @@ const state = async (): Promise<unknown> => [(await worker.files("faces/")).map(
 const sha = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
 test("the entrypoint confirms Threads, changes attribution, lists a face, reports review counts and reads public face usage, with no fetch", async () => {
-  assert.deepEqual(await worker.faces.forStudioHas(), [true, "constructor", "hasValidThreadsProof", "changeDesignerThreads", "list", "reportReviewCounts", "proofsUsingFace"]);
+  assert.deepEqual(await worker.faces.forStudioHas(), [true, "constructor", "hasValidThreadsProof", "changeDesignerThreads", "list", "listingStatus", "reportReviewCounts", "proofsUsingFace"]);
   // It is the one entrypoint by name of the Worker: every other class index.ts exports is a Durable Object's.
   const index = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
   assert.deepEqual([...index.matchAll(/^export (?!default)(.*)$/gm)].map((m) => /^\{ (\w+) \} from/.exec(m[1]!)?.[1]).sort(), ["CardProofsSwitch", "Counts", "DisplayStops", "Faces", "ForStudio", "ProofContainer", "ProofLog", "Starts", "VerifierStats"]);
@@ -253,8 +253,11 @@ test("a write that fails is no refusal: asked again it is listed", async () => {
 test("a line of this same work that is in the file although its face is not in the list is the one it is listed by: the file has no second code for it", async () => {
   const line = { time: "2026-12-02T00:00:00Z", action: "list", code: "d-0rphan00", name: "黑面琵鷺", ink: "light", shade: true, sha256: sha(dark), licence: "face-terms", designer: ALICE, series: null };
   await worker.putFile(FACES_KEY, `${await listFile()}${JSON.stringify(line)}\n`, FACES_CACHE, FACES_TYPE);
-  const came = await worker.faces.listForStudio(work({ name: "黑面琵鷺" }));
+  const query = { id: idOf(1486), designer: ALICE, code: null, sha256: sha(dark), at: null };
+  const came = await worker.faces.listForStudio(work({ id: query.id, name: "黑面琵鷺" }));
   assert.ok(came.came === "listed" && came.code === "d-0rphan00", JSON.stringify(came));
+  const { came: _, ...first } = came;
+  assert.deepEqual(await status(query), { result: "written", first, version: 2, current: { state: "listed", at: first.at, canRestore: false } });
   assert.deepEqual(facesOfLines(await listFile()).filter((f) => f.name === "黑面琵鷺").map((f) => f.code), ["d-0rphan00"]);
 });
 
@@ -277,6 +280,107 @@ test("the back end measures and records the shade the studio sent", async () => 
   assert.deepEqual(await worker.faces.listForStudio(work({ shade: "yes" })), { came: "refused", why: "shade" });
 });
 
+async function status(query: unknown): Promise<unknown> {
+  const res = await worker.fetch("/__test/faces/listing-status", { method: "POST", body: JSON.stringify(query) });
+  assert.equal(res.status, 200);
+  return res.json();
+}
+
+test("only the original operation and owner recover a lost listing reply, without publishing again", async () => {
+  const query = { id: idOf(1488), designer: ALICE, code: null, sha256: sha(dark), at: null };
+  const during = await worker.fetch("/__test/faces/while-listing", { method: "POST", body: JSON.stringify(query) });
+  assert.deepEqual(await during.json(), { result: "processing" });
+  assert.deepEqual(await status(query), { result: "not_written" });
+  const listed = await worker.faces.listForStudio(work({ id: query.id }));
+  assert.ok(listed.came === "listed");
+  const before = await state();
+  const { came, ...first } = listed;
+  const expected = { result: "written", first, version: 1, current: { state: "listed", at: first.at, canRestore: false } };
+  assert.deepEqual(await status(query), expected);
+  assert.deepEqual(await status({ ...query, code: first.code, at: first.at }), expected);
+  for (const invalid of [{ designer: "official" }, { designer: "ds-00000000" }, { id: idOf(0), code: first.code }, { id: undefined }, { code: "wrong" }, { sha256: "0".repeat(64) }, { at: "2025-01-01T00:00:00Z", code: first.code }]) {
+    assert.deepEqual(await status({ ...query, ...invalid }), { result: "unknown" });
+  }
+  assert.deepEqual(await state(), before);
+});
+
+test("the previous studio still receives its original reply and cannot relist after a lost response", async () => {
+  const legacy = work({ id: idOf(771), code: "legacy", shade: true });
+  const reply = await worker.faces.listForStudio(legacy);
+  assert.ok(reply.came === "listed");
+  const listed = await state();
+  assert.deepEqual(await worker.faces.listForStudio(legacy), reply);
+  assert.deepEqual(await state(), listed);
+  assert.equal(await worker.faces.unlist(reply.code), "done");
+  const removed = await state();
+  assert.deepEqual(await worker.faces.listForStudio(legacy), { came: "refused", why: "unlisted" });
+  assert.deepEqual(await state(), removed);
+});
+
+test("readers never complete a pending unlisting, restore a face or lose its first listing time", async () => {
+  const query = { id: idOf(1489), designer: ALICE, code: "read-only", sha256: sha(dark), at: null };
+  const came = await worker.faces.listForStudio(work({ id: query.id, code: query.code }));
+  assert.ok(came.came === "listed");
+  await worker.faces.failWrites("unconfirmed");
+  try {
+    assert.equal(await worker.faces.unlist(query.code), "not_written");
+  } finally {
+    await worker.faces.failWrites(false);
+  }
+  const pending = await state();
+  assert.deepEqual(await status(query), { result: "processing" });
+  assert.deepEqual(await state(), pending);
+  assert.equal(await worker.faces.unlist(query.code), "unchanged");
+  const first = { code: came.code, series: null, picture: came.picture, at: came.at };
+  const before = await state();
+  const at = facesOfLines(await listFile()).find((f) => f.code === query.code)!.unlistedAt;
+  assert.deepEqual(await status(query), { result: "written", first, version: 2, current: { state: "unlisted", at, by: "maintainer", reason: "curation", canRestore: false } });
+  assert.deepEqual(await state(), before);
+  await worker.setClock(new Date("2027-01-01T00:00:00Z"));
+  assert.equal(await worker.faces.relist(query.code), "done");
+  const latest = facesOfLines(await listFile()).find((f) => f.code === query.code)!.listedAt;
+  assert.notEqual(latest, first.at);
+  assert.deepEqual(await status({ ...query, at: first.at }), { result: "written", first, version: 3, current: { state: "listed", at: latest, canRestore: false } });
+});
+
+test("legacy requests are not self-removals and private decisions never leave the back end", async () => {
+  const query = { id: idOf(1492), designer: ALICE, code: "reasons", sha256: sha(dark), at: null };
+  const receipt = await worker.faces.listForStudio(work({ id: query.id, code: query.code }));
+  assert.ok(receipt.came === "listed");
+  const { came, ...first } = receipt;
+  let version = 1;
+  for (const [internal, reason] of Object.entries({ designer_request: "requested", technical: "technical", copyright: "review", legal: "review", account_control: "review", other_content: "review" })) {
+    if (version > 1) assert.equal(await worker.faces.relist(query.code), "done");
+    const response = await worker.fetch(`/__test/faces/unlist?reason=${internal}`, { method: "POST", body: query.code });
+    assert.equal(await response.json(), "done");
+    const at = facesOfLines(await listFile()).find((f) => f.code === query.code)!.unlistedAt;
+    const expected = { result: "written", first, version: ++version, current: { state: "unlisted", at, by: "maintainer", reason, canRestore: false } };
+    assert.deepEqual(await status(query), expected);
+    await worker.fetch("/__test/faces/before-reasons", { method: "POST", body: query.code });
+    assert.deepEqual(await status(query), { ...expected, current: { ...expected.current, by: "unknown", reason: "unknown" } });
+    version++;
+  }
+});
+
+test("neither half of a listing alone is a receipt", async () => {
+  const query = { id: idOf(1490), designer: ALICE, code: "partial", sha256: sha(dark), at: null };
+  const before = await listFile();
+  const listed = await worker.faces.listForStudio(work({ id: query.id, code: query.code }));
+  assert.ok(listed.came === "listed");
+  const full = await listFile();
+  await worker.putFile(FACES_KEY, before, FACES_CACHE, FACES_TYPE);
+  assert.deepEqual(await status(query), { result: "partial" });
+  await worker.putFile(FACES_KEY, full, FACES_CACHE, FACES_TYPE);
+  const orphan = JSON.parse(full.trimEnd().split("\n").at(-1)!);
+  orphan.code = "orphan";
+  await worker.putFile(FACES_KEY, full + JSON.stringify(orphan) + "\n", FACES_CACHE, FACES_TYPE);
+  const was = await state();
+  assert.deepEqual(await status({ ...query, id: idOf(1491), code: null }), { result: "partial" });
+  assert.deepEqual(await status({ ...query, id: idOf(1491), code: orphan.code }), { result: "partial" });
+  assert.deepEqual(await state(), was);
+  await worker.putFile(FACES_KEY, full, FACES_CACHE, FACES_TYPE);
+});
+
 test("usage is withheld for project faces, including rows from before designer numbers", async () => {
   const official = "project-use";
   const { listed } = await worker.faces.list({ code: official, name: "黑熊", credit: "島民證明", creditUrl: "", ink: "light", shade: "standard", licence: "repository", designer: "official", series: null }, ["animals"], dark);
@@ -293,7 +397,12 @@ test("usage is withheld for project faces, including rows from before designer n
     return response.json();
   };
   assert.deepEqual(await using(), [], "project faces with the official marker have no usage list");
+  const query = { id: idOf(8888), code: official, designer: ALICE, sha256: sha(dark), at: null };
+  assert.equal((await worker.faces.listForStudio(work({ id: query.id }))).came, "listed");
+  assert.deepEqual(await status(query), { result: "unknown" });
   await worker.faces.beforeDesigners();
+  assert.deepEqual(await status(query), { result: "unknown" });
+  assert.deepEqual(await status({ ...query, code: null }), { result: "unknown" });
   assert.equal((await worker.faces.now()).faces.find((face) => face.code === official)?.designer, null);
   assert.deepEqual(await using(), [], "legacy project faces have no usage list either");
 });

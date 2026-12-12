@@ -36,7 +36,7 @@
 //   of the works, before they were submitted (#770).
 import worker from "../src/index.ts";
 import { Accounts as DeployedAccounts, SUBMISSION_COLUMNS, accountsOf } from "../src/accounts.ts";
-import type { AskedByStudio, StudioListing } from "../../worker/src/studio-listing.ts";
+import type { AskedByStudio, ListingStatus, StudioListing } from "../../worker/src/studio-listing.ts";
 import { now, setTestAccessCerts, setTestClock, takeAccessCertsAsked } from "./target.ts";
 
 let testSettings: Record<string, unknown> = {};
@@ -64,15 +64,23 @@ const backEnd: AskedByStudio = {
     return username !== "no_proof";
   },
   async changeDesignerThreads() {
-    throw new Error("Use both Workers to change the designer’s Threads account");
+    if (backEndDoes === "throws") throw new Error("the test makes the back end give no answer");
+    return "saved";
   },
   async reportReviewCounts(counts) {
     reviewCounts.push(counts);
     if (backEndDoes === "throws") throw new Error("the test makes the back end give no answer");
     return true;
   },
+  async listingStatus({ code, at, sha256 }) {
+    if (backEndDoes === "throws") throw new Error("no answer");
+    if ("TEST_STATUS" in testSettings) return testSettings.TEST_STATUS as ListingStatus;
+    if (backEndDoes === "waits") return { result: "processing" };
+    if (code === null || at === null) return { result: "not_written" };
+    return { result: "written", first: { code, at, picture: `faces/${sha256}.png`, series: null }, version: 1, current: { state: "listed", at, canRestore: false } };
+  },
   async proofsUsingFace(code, withStatus) {
-    if (backEndDoes === "throws") throw new Error("the test makes the back end give no answer");
+    if (backEndDoes === "throws" || testSettings.TEST_USAGE_UNAVAILABLE === true) throw new Error("the test makes the back end give no answer");
     const proofs = code === "d-standin0" ? [{ username: "alice", shortId: "7K2Q9FM4XD" }] : [];
     return withStatus ? { listedAt: "2026-12-05T00:00:00Z", proofs } : proofs;
   },
@@ -104,7 +112,8 @@ const base64 = (bytes: ArrayBuffer): string => {
 /** The deployed object with the tests' doors. */
 export class Accounts extends DeployedAccounts {
   constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, { ...env, MAIL: mail });
+    // The browser harness runs Studio alone. Two-Worker tests have a real binding.
+    super(ctx, { ...env, MAIL: mail, BACK_END: env.BACK_END ?? (backEnd as unknown as Env["BACK_END"]) });
   }
 
   stored(): Record<string, unknown[]> {
