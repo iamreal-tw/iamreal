@@ -12,17 +12,6 @@ const b64 = (hex) => Buffer.from(hex.replace(/^0x/, ""), "hex").toString("base64
 
 export const circuits = ["card_proof_rs2048", "card_proof_rs4096"];
 
-// Fixed bincode fields of U immediately before the public inputs.
-export function assertCardProofInstance(proof) {
-  assert.equal(proof.readUInt16LE(0), 0, "absent shared and precommitted commitments");
-  assert.equal(proof.readBigUInt64LE(2), 2048n);
-  const sizes = 10 + 2048 * 33;
-  assert.equal(proof.readBigUInt64LE(sizes), 0n);
-  assert.equal(proof.readBigUInt64LE(sizes + 8), 0n);
-  assert.equal(proof.readBigUInt64LE(sizes + 16), 1n << 21n);
-  assert.equal(proof.readUInt8(sizes + 24), 0, "blind_vars must be None");
-}
-
 export function nativeProofFixture(circuit, { spartan = false } = {}) {
   const card = cases.find((c) => c.circuit === circuit && c.scope_string.startsWith("iamreal-test:"));
   assert.ok(card, `no test-log case for ${circuit}`);
