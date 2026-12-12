@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { FACES_KEY } from "../src/face-list.ts";
 import { runPatrol } from "../src/admin/face-patrol.ts";
+import { taiwanTimeWithZone } from "../src/admin/time.ts";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, serviceTokenClaims, signingKey } from "./access.ts";
 import { block } from "./copy.ts";
 import { darkPicture } from "./face-pictures.ts";
@@ -58,13 +59,17 @@ test("a failed check cannot stop publication; a maintainer can inspect and resol
   await runPatrol(data, store, () => next, { authorized: () => true, inspect: async () => ["image", "name"] });
   const page = await (await admin(path)).text();
   assert.match(page, /黑熊 &lt;山林&gt;/);
-  for (const i of [0, 1, 4, 5, 6, 9, 10, 11, 12, 13, 14]) assert.ok(page.includes(copy[i]!), copy[i]);
+  for (const i of [0, 1, 4, 5, 6, 9, 10, 11, 13, 14]) assert.ok(page.includes(copy[i]!), copy[i]);
+  const deadline = new Date(next.getTime() + 90 * 86_400_000);
+  const retention = `${copy[12]}　${taiwanTimeWithZone(deadline.toISOString())}`;
+  assert.ok(page.includes(retention), retention);
   assert.doesNotMatch(page, /@alice/);
   const version = /name="version" value="([^"]+)"/.exec(page)![1]!;
   const body = `code=bear&version=${version}&result=dismissed`;
   const url = `${path}/image?code=bear&version=${version}`;
   assert.deepEqual(new Uint8Array(await (await admin(url)).arrayBuffer()), picture);
   assert.equal((await admin(path, body, ai)).status, 403);
+  await worker.setClock(new Date(next.getTime() + 86_400_000));
   const saved = await admin(path, body);
   assert.equal(saved.status, 303, await saved.text());
   assert.equal(saved.headers.get("location"), path + "#bear");
@@ -72,7 +77,9 @@ test("a failed check cannot stop publication; a maintainer can inspect and resol
   assert.equal(stale.status, 409);
   const notice = await stale.text();
   assert.ok(notice.includes(copy[15]!) && notice.includes(copy[16]!));
-  assert.ok((await (await admin(path)).text()).includes(copy[3]!));
+  const resolved = await (await admin(path)).text();
+  assert.ok(resolved.includes(copy[3]!));
+  assert.ok(resolved.slice(resolved.indexOf('id="bear"')).includes(retention), retention);
   assert.deepEqual((await worker.files()).find(f => f.key === FACES_KEY), files.find(f => f.key === FACES_KEY));
   assert.equal(await worker.faces.unlist("bear"), "done");
   assert.equal((await admin(url)).status, 404);
@@ -80,7 +87,7 @@ test("a failed check cannot stop publication; a maintainer can inspect and resol
 
   // Even with the provider turned off, the deployed hourly entry must clean
   // both pending and resolved cases without a visit to the admin.
-  await worker.setClock(new Date(next.getTime() + 90 * 86_400_000));
+  await worker.setClock(deadline);
   await worker.runSchedule();
   const progress = (await worker.connectionLog()).find(f => f.key === "admin/face-patrol.json");
   assert.ok(progress);
