@@ -17,6 +17,7 @@ export interface ContainerVerifier extends ProofVerifier {
   warm(): Promise<void>;
 }
 
+const CONTAINER_ORIGIN = "http://container";
 const INSTANCE: Record<IssuerName, string> = { G2: "proof-g2", G3: "proof-g3" };
 
 const VALID = new TextEncoder().encode("valid\n");
@@ -52,7 +53,7 @@ export function containerVerifier(send: (request: Request, instance: string) => 
     async warm() {
       // Keep the other issuer's request alive even if one instance fails.
       await Promise.allSettled(Object.values(CIRCUITS).map(async (row) => {
-        const request = new Request(`http://container/warm/${row.verificationKeySha256}`, {
+        const request = new Request(new URL(`/warm/${row.verificationKeySha256}`, CONTAINER_ORIGIN), {
           method: "POST", redirect: "manual",
         });
         const response = await send(request, INSTANCE[row.issuer]);
@@ -68,7 +69,7 @@ export function containerVerifier(send: (request: Request, instance: string) => 
       const body = new Uint8Array(proof.length + 32 * publicInputs.length);
       body.set(proof);
       for (const [index, input] of publicInputs.entries()) body.set(input, proof.length + 32 * index);
-      const request = new Request(new URL(`/verify/${row.verificationKeySha256}`, "http://container"), {
+      const request = new Request(new URL(`/verify/${row.verificationKeySha256}`, CONTAINER_ORIGIN), {
         method: "POST",
         body,
         headers: { "Content-Type": "application/octet-stream" },
