@@ -62,11 +62,10 @@ pub(super) fn prove_assignment(
 
 fn check_serialized_proof(issuer: IssuerName, bytes: &[u8]) -> Result<(), &'static str> {
     // A retained blind_vars changes the length. Check the raw bytes first so
-    // the native fake-card tests can report the field when no proof returns.
+    // the tests below can name the field. The core prints nothing.
     // Cargo examples can activate dev-dependencies even in a release build.
     #[cfg(all(not(target_os = "wasi"), any(test, feature = "testing")))]
-    check_serialized_instance(bytes)
-        .inspect_err(|field| eprintln!("invalid serialized card proof: {field}"))?;
+    check_serialized_instance(bytes)?;
 
     let expected_len = match issuer {
         IssuerName::G2 => 112_459,
