@@ -72,9 +72,9 @@ test("the designer can use the desktop entry pages, recover from a wrong code, a
   await page.goto(`${origin}/login`);
   assert.equal(await page.text("h1"), "登入設計師後台");
   await capture(page, "login");
-  await tabsTo(page, "header .bar-in > a", 'header a[href="/guidelines"]', 'main a[href="/signup"]', "#email", "main button[type=submit]");
+  await tabsTo(page, "header .bar-in > a", 'header a[href="/guidelines"]', "#trial-entry", 'main a[href="/signup"]', "#email", "main button[type=submit]");
   await navigateBy(page, 'a[href="/signup"]');
-  await tabsTo(page, "header .bar-in > a", 'header a[href="/guidelines"]', "#email", "#threads", "main button[type=submit]");
+  await tabsTo(page, "header .bar-in > a", 'header a[href="/guidelines"]', "#trial-entry", "#email", "#threads", "main button[type=submit]");
   await page.type("#email", email);
   await page.type("#threads", threads);
   await capture(page, "signup");
@@ -100,7 +100,7 @@ test("the designer can use the desktop entry pages, recover from a wrong code, a
   assert.equal(await page.eval('document.querySelector(\'form[action="/works"]\') === null'), true);
   await page.waitFor('!document.querySelector("#copy-registration").hidden', "the copy button");
   await capture(page, "waiting");
-  await tabsTo(page, "header .bar-in > a", 'header a[href="/guidelines"]',
+  await tabsTo(page, "header .bar-in > a", 'header a[href="/guidelines"]', "#trial-entry",
     "#registration-message", "#copy-registration", 'form[action="/threads/code"] button', 'form[action="/logout"] button',
     'a[href="/account/delete"]', 'a[href="/guidelines#template-and-examples"]');
   const message = await page.eval<string>('document.querySelector("#registration-message").value');

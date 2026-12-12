@@ -69,7 +69,8 @@ const backEnd: AskedByStudio = {
     return username !== "no_proof";
   },
   async changeDesignerThreads() {
-    throw new Error("Use both Workers to change the designer’s Threads account");
+    if (backEndDoes === "throws") throw new Error("the test makes the back end give no answer");
+    return "saved";
   },
   async reportReviewCounts(counts) {
     reviewCounts.push(counts);
@@ -116,7 +117,8 @@ const base64 = (bytes: ArrayBuffer): string => {
 /** The deployed object with the tests' doors. */
 export class Accounts extends DeployedAccounts {
   constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, { ...env, MAIL: mail });
+    // The browser harness runs Studio alone. Two-Worker tests have a real binding.
+    super(ctx, { ...env, MAIL: mail, BACK_END: env.BACK_END ?? (backEnd as unknown as Env["BACK_END"]) });
   }
 
   stored(): Record<string, unknown[]> {

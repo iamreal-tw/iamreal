@@ -306,16 +306,17 @@ describe("with the back end", () => {
   test("a designer can replace their Threads account without relisting work", async () => {
     const alice = await designer();
     const bob = await designer("bob@example.com");
-    const id = await submit(alice);
-    assert.equal((await approve(id)).status, 303);
+    const ids = [await submit(alice), await submit(alice, { series: "new", series_name: "玻璃" })];
+    for (const id of ids) assert.equal((await approve(id)).status, 303);
     await studio.mails();
     const { works, accounts } = await studio.stored();
-    const { code } = works[0]!;
+    const urls = works.map(({ code }) => `/faces/${String(code)}`);
+    assert.equal(new Set(urls).size, 2);
     const designerNumber = accounts.find((account) => account.threads === "alice")?.designer;
     assert.ok(designerNumber);
-    const url = `/faces/${String(code)}`;
     const before = await listFile();
-    assert.match(await page("/", alice), /href="\/threads\/change"/);
+    assert.match(await page("/", alice), /href="\/account"/);
+    assert.match(await page("/account", alice), /href="\/threads\/change"/);
     assert.equal((await changeThreads({}, "carol")).headers.get("Location"), "/login");
     assert.equal((await changeThreads(alice, "no_proof")).status, 400);
     assert.equal((await changeThreads(alice, "@BOB")).status, 409);
@@ -324,8 +325,8 @@ describe("with the back end", () => {
     const requested = await changeThreads(alice, " @CAROL ");
     assert.deepEqual([requested.status, requested.headers.get("Location")], [303, "/threads/change"]);
     assert.match(await page("/threads/change", alice), /我申請更換島民證明設計師的 Threads 帳號，代碼：[A-HJ-NP-Z2-9]{6}/);
-    assert.match(await page("/", alice), /<dd>@alice<\/dd>/);
-    assert.match(await (await backEnd.fetch(url)).text(), />@alice<\/a>/);
+    assert.match(await page("/account", alice), /<dd>@alice<\/dd>/);
+    for (const url of urls) assert.match(await (await backEnd.fetch(url)).text(), />@alice<\/a>/);
     assert.equal(await listFile(), before);
 
     const request = await changeRequest(alice);
@@ -334,7 +335,7 @@ describe("with the back end", () => {
       assert.equal((await decideChange(request)).status, 503);
       assert.equal((await decideChange(request)).status, 409, "the approval code has been used");
       assert.equal(await listFile(), before);
-      assert.match(await page("/", alice), /<dd>@alice<\/dd>/);
+      assert.match(await page("/account", alice), /<dd>@alice<\/dd>/);
       assert.match(await page("/threads/change", alice), /value="@carol"[^>]*readonly/);
       assert.equal((await changeThreads(alice, "dora")).status, 409);
       assert.equal((await changeThreads(bob, "carol")).status, 409);
@@ -342,13 +343,33 @@ describe("with the back end", () => {
       await backEnd.faces.failWrites(false);
     }
 
+    await backEnd.faces.failWrites("unconfirmed");
+    let interrupted: string;
+    try {
+      const retry = await changeThreads(alice, "carol");
+      assert.equal(retry.status, 503);
+      assert.ok((await retry.text()).includes(block("studio.md", "錯誤訊息")[8]!));
+      assert.match(await page("/account", alice), /<dd>@alice<\/dd>/);
+      interrupted = await listFile();
+      assert.ok(interrupted.startsWith(before));
+      assert.equal(JSON.parse(interrupted.slice(before.length)).threads, "carol");
+    } finally {
+      await backEnd.faces.failWrites(false);
+    }
+
     const changed = await changeThreads(alice, "carol");
-    assert.deepEqual([changed.status, changed.headers.get("Location")], [303, "/"]);
-    assert.match(await page("/", alice), /<dd>@carol<\/dd>/);
-    const rendered = await backEnd.fetch(url);
-    assert.equal(rendered.status, 200);
-    assert.ok((await rendered.text()).includes(`<a href="/designers/${designerNumber}">@carol</a>`));
-    assert.ok((await listFile()).startsWith(before));
+    assert.deepEqual([changed.status, changed.headers.get("Location")], [303, "/account"]);
+    assert.match(await page("/account", alice), /<dd>@carol<\/dd>/);
+    for (const url of urls) {
+      const rendered = await backEnd.fetch(url);
+      assert.equal(rendered.status, 200);
+      assert.ok((await rendered.text()).includes(`<a href="/designers/${designerNumber}">@carol</a>`));
+    }
+    const designerPage = await backEnd.fetch(`/designers/${designerNumber}`);
+    assert.equal(designerPage.status, 200);
+    const portfolio = await designerPage.text();
+    for (const url of urls) assert.ok(portfolio.includes(`href="${url}"`));
+    assert.equal(await listFile(), interrupted, "retry recovers the public attribution without appending it twice");
     assert.equal((await studio.mails()).at(-1)?.to, "alice@example.com");
     await designer("alice@other.example");
 
@@ -408,7 +429,7 @@ describe("with the back end", () => {
       assert.equal((await decideChange(await changeRequest(alice))).status, 303);
       const newer = await listFile();
       assert.equal((await changeThreads(alice, "bob", "2")).status, 409);
-      assert.match(await page("/", alice), /<dd>@alice_retry<\/dd>/);
+      assert.match(await page("/account", alice), /<dd>@alice_retry<\/dd>/);
       assert.equal(await listFile(), newer);
     } finally {
       await backEnd.setClock(START);
@@ -450,7 +471,7 @@ describe("with the back end", () => {
       assert.equal(await listFile(), before);
       assert.equal((await decideChange(winner)).status, 303);
       assert.equal((await decideChange(competing)).status, 409);
-      assert.match(await page("/", alice), /<dd>@alice<\/dd>/);
+      assert.match(await page("/account", alice), /<dd>@alice<\/dd>/);
       assert.match(await page("/threads/change", alice), /已由另一個設計師帳號確認/);
       const added = JSON.parse((await listFile()).slice(before.length));
       assert.equal(added.threads, "carol");
@@ -505,7 +526,7 @@ describe("with the back end", () => {
     const retry = await changeThreads(alice, "carol");
     assert.equal(retry.status, 502);
     assert.match(await retry.text(), /Threads 帳號已更換/);
-    assert.match(await page("/", alice), /<dd>@carol<\/dd>/);
+    assert.match(await page("/account", alice), /<dd>@carol<\/dd>/);
     assert.equal(JSON.parse((await listFile()).slice(before.length)).threads, "carol");
   });
 
@@ -518,7 +539,7 @@ describe("with the back end", () => {
     const headers = { "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(START)) };
     const toggle = async (code: string, open: string, status = 303) => {
       const changed = await backEnd.fetch(origin + "/admin/face-settings/category/submissions", {
-        method: "POST", headers: { ...SAME, ...headers, Origin: origin, "Content-Type": "application/x-www-form-urlencoded" },
+        method: "POST", redirect: "manual", headers: { ...SAME, ...headers, Origin: origin, "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ code, open }).toString(),
       });
       assert.equal(changed.status, status, await changed.text());

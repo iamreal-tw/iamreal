@@ -2,9 +2,9 @@
 // listed yet. accounts.ts keeps them, work-pages.ts shows them. This file holds no
 // code of the Worker's runtime, so that the pages and the tests read it on
 // their own.
-import { DEFAULT_SHADE, SHADE_ORDER } from "../../worker/src/face-shade.ts";
+import { SHADE_ORDER } from "../../worker/src/face-shade.ts";
 import contract from "../../design/face-contract.json" with { type: "json" };
-import { type BlockContrast, tooFaint } from "../../worker/src/face-check.ts";
+import { type BlockContrast, CONTRAST_LEAST, tooFaint } from "../../worker/src/face-check.ts";
 import type { Shade } from "../../worker/src/face-shade.ts";
 import type { AskedByStudio, Topic } from "../../worker/src/studio-listing.ts";
 import { CATEGORY_NAME_MOST, isCode, isWords } from "../../worker/src/face-list.ts";
@@ -62,8 +62,25 @@ export function wordsForAppearance(appearance: Appearance): WordsOn {
 export const isAppearance = (value: string): value is Appearance => APPEARANCES.some((appearance) => appearance === value);
 export type AppearanceContrasts = Readonly<Record<Appearance, readonly BlockContrast[]>>;
 
-/** How a new work starts: white words with their shade, as faces do unless they say otherwise (design/DESIGN.md, 字後面的漸層). */
-export const FIRST_WORDS: WordsOn = { ink: "light", shade: DEFAULT_SHADE };
+/** Prefer no shade, then the lightest passing shade. On ties keep the earlier choice. */
+export function firstAppearance(measurements: AppearanceContrasts): Appearance {
+  const minimum = (appearance: Appearance) => Math.min(...measurements[appearance].map(({ contrast }) => contrast));
+  const white = minimum("none");
+  const ink = minimum("ink");
+  let best: Appearance = ink > white ? "ink" : "none";
+  let highest = Math.max(white, ink);
+  if (highest >= CONTRAST_LEAST) return best;
+  for (const shade of SHADE_ORDER) {
+    if (shade === "none") continue;
+    const ratio = minimum(shade);
+    if (ratio >= CONTRAST_LEAST) return shade;
+    if (ratio > highest) {
+      best = shade;
+      highest = ratio;
+    }
+  }
+  return best;
+}
 
 /** What its designer says of a work. */
 export interface WorkFields extends WordsOn {
