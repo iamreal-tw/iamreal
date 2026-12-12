@@ -381,6 +381,20 @@ impl<E: Engine> SpartanWitness<E> for SatisfyingAssignment<E> {
     is_small: bool,
     transcript: &mut E::TE,
   ) -> Result<(SplitR1CSInstance<E>, R1CSWitness<E>), SpartanError> {
+    Self::finish_witness(ps, S, ck, circuit, is_small, transcript, false)
+  }
+}
+
+impl<E: Engine> SatisfyingAssignment<E> {
+  pub(crate) fn finish_witness<C: SpartanCircuit<E>>(
+    ps: &mut PrecommittedState<E>,
+    S: &SplitR1CSShape<E>,
+    ck: &CommitmentKey<E>,
+    circuit: &C,
+    is_small: bool,
+    transcript: &mut E::TE,
+    consume: bool,
+  ) -> Result<(SplitR1CSInstance<E>, R1CSWitness<E>), SpartanError> {
     let (_synth_span, synth_t) = start_span!("circuit_synthesize_rest");
 
     // partial commitment to precommitted witness variables
@@ -441,6 +455,10 @@ impl<E: Engine> SpartanWitness<E> for SatisfyingAssignment<E> {
           ..S.num_shared_unpadded + S.num_precommitted_unpadded + S.num_rest_unpadded],
       );
 
+    if consume {
+      drop(std::mem::take(&mut ps.cs.aux_assignment));
+    }
+
     // commit to the rest with partial commitment
     let (_commit_rest_span, commit_rest_t) = start_span!("commit_witness_rest");
     let r_W_rest = PCS::<E>::blind(ck, S.num_rest);
@@ -475,7 +493,11 @@ impl<E: Engine> SpartanWitness<E> for SatisfyingAssignment<E> {
 
     let r_W = PCS::<E>::combine_blinds(&blinds)?;
 
-    let W = R1CSWitness::<E>::new_unchecked(ps.W.clone(), r_W, is_small)?;
+    let W = R1CSWitness::<E>::new_unchecked(
+      if consume { std::mem::take(&mut ps.W) } else { ps.W.clone() },
+      r_W,
+      is_small,
+    )?;
 
     info!(elapsed_ms = %synth_t.elapsed().as_millis(), "circuit_synthesize_rest");
 

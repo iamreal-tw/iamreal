@@ -278,7 +278,7 @@ mod reactor {
         let Some(wires) = decode_wires(witness.into_vec()) else {
             return std::ptr::null_mut();
         };
-        let Some(circuit) = Assignment::checked(&wires, &expected) else {
+        let Some(circuit) = Assignment::checked(wires, &expected) else {
             return std::ptr::null_mut();
         };
         // Rayon falls back to one thread on the non-threaded WASI target.

@@ -44,7 +44,7 @@ bellpepper-core = "=0.4.0"
 bincode = "=1.3.3"
 ff = "=0.13.1"
 rayon = "=1.12.0"
-spartan2 = { git = "https://github.com/0xVikasRushi/Spartan2.git", rev = "0578977f51cf0989dc90ec4fec5a951e5cec7fe8", default-features = false }
+spartan2 = { path = "../vendor/spartan2", default-features = false }
 
 [target.'cfg(any(target_os = "android", target_os = "linux"))'.dependencies]
 # Apply this feature to the getrandom version used by Spartan2's OsRng.

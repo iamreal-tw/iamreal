@@ -32,7 +32,7 @@ import sys
 core, root, here = map(Path, sys.argv[1:])
 device_core = root / "device-core"
 tracked = subprocess.check_output(
-    ["git", "ls-files", "-z", "--", "checks", "prover"], cwd=device_core,
+    ["git", "ls-files", "-z", "--", "checks", "prover", "vendor/spartan2"], cwd=device_core,
 ).decode().split("\0")
 for name in filter(None, tracked):
     dest = core / name

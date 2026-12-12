@@ -26,13 +26,10 @@ function commitments(proof: Buffer): Buffer[] {
   const rows = vector(33);
   assert.equal(rows.length, 2048 * 33);
   const parts = Array.from({ length: rows.length / 33 }, (_, i) => rows.subarray(i * 33, (i + 1) * 33));
-  take(3 * 8);
-  if (present()) {
-    for (let i = 0; i < 4; i++) {
-      if (present()) take(32);
-      take(12);
-    }
-  }
+  assert.equal(take(8).readBigUInt64LE(), 0n, "shared variables");
+  assert.equal(take(8).readBigUInt64LE(), 0n, "precommitted variables");
+  assert.equal(take(8).readBigUInt64LE(), 1n << 21n, "rest variables");
+  assert.equal(present(), false, "blind_vars must be None");
   vector(32); // public values
   vector(32); // challenges
   const ipa = () => {

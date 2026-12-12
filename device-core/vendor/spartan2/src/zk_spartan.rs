@@ -106,44 +106,31 @@ impl<E: Engine> DigestHelperTrait<E> for SpartanVerifierKey<E> {
 }
 
 /// Binds "row" variables of (A, B, C) matrices viewed as 2d multilinear polynomials
-pub(crate) fn compute_eval_table_sparse<E: Engine>(
-  S: &SplitR1CSShape<E>,
+fn folded_eval_table<E: Engine>(
+  shape: &SplitR1CSShape<E>,
   rx: &[E::Scalar],
-) -> (Vec<E::Scalar>, Vec<E::Scalar>, Vec<E::Scalar>) {
-  assert_eq!(rx.len(), S.num_cons);
-
-  let inner = |M: &SparseMatrix<E::Scalar>, M_evals: &mut Vec<E::Scalar>| {
-    for (row_idx, ptrs) in M.indptr.windows(2).enumerate() {
-      for (val, col_idx) in M.get_row_unchecked(ptrs.try_into().unwrap()) {
-        M_evals[*col_idx] += rx[row_idx] * val;
+  r: E::Scalar,
+) -> Vec<E::Scalar> {
+  assert_eq!(rx.len(), shape.num_cons);
+  let evaluate = |matrix: &SparseMatrix<E::Scalar>, table: &mut [E::Scalar]| {
+    for (row, ptrs) in matrix.indptr.windows(2).enumerate() {
+      for (value, column) in matrix.get_row_unchecked(ptrs.try_into().unwrap()) {
+        table[*column] += rx[row] * value;
       }
     }
   };
-
-  let num_vars = S.num_shared + S.num_precommitted + S.num_rest;
-  let (A_evals, (B_evals, C_evals)) = rayon::join(
-    || {
-      let mut A_evals: Vec<E::Scalar> = vec![E::Scalar::ZERO; 2 * num_vars];
-      inner(&S.A, &mut A_evals);
-      A_evals
-    },
-    || {
-      rayon::join(
-        || {
-          let mut B_evals: Vec<E::Scalar> = vec![E::Scalar::ZERO; 2 * num_vars];
-          inner(&S.B, &mut B_evals);
-          B_evals
-        },
-        || {
-          let mut C_evals: Vec<E::Scalar> = vec![E::Scalar::ZERO; 2 * num_vars];
-          inner(&S.C, &mut C_evals);
-          C_evals
-        },
-      )
-    },
-  );
-
-  (A_evals, B_evals, C_evals)
+  let columns = 2 * (shape.num_shared + shape.num_precommitted + shape.num_rest);
+  let mut combined = vec![E::Scalar::ZERO; columns];
+  let mut scratch = vec![E::Scalar::ZERO; columns];
+  evaluate(&shape.A, &mut combined);
+  for (matrix, weight) in [(&shape.B, r), (&shape.C, r * r)] {
+    evaluate(matrix, &mut scratch);
+    combined.par_iter_mut().zip(&mut scratch).for_each(|(out, term)| {
+      *out += weight * *term;
+      *term = E::Scalar::ZERO;
+    });
+  }
+  combined
 }
 
 /// A type that holds the pre-processed state for proving
@@ -211,10 +198,7 @@ where
     circuit: C,
     is_small: bool, // do witness elements fit in machine words?
   ) -> Result<Self::PrepSNARK, SpartanError> {
-    let mut ps = SatisfyingAssignment::shared_witness(&pk.S, &pk.ck, &circuit, is_small)?;
-    SatisfyingAssignment::precommitted_witness(&mut ps, &pk.S, &pk.ck, &circuit, is_small)?;
-
-    Ok(PrepSNARK { ps })
+    Self::prep_prove_borrowed(pk, &circuit, is_small)
   }
 
   /// produces a succinct proof of satisfiability of an R1CS instance
@@ -224,30 +208,7 @@ where
     prep_snark: &Self::PrepSNARK,
     is_small: bool,
   ) -> Result<Self, SpartanError> {
-    let mut prep_snark = prep_snark.clone(); // make a copy so we can modify it
-
-    let mut transcript = <E as Engine>::TE::new(b"R1CSSNARK");
-    transcript.absorb(b"vk", &pk.vk_digest);
-
-    let public_values = circuit
-      .public_values()
-      .map_err(|e| SpartanError::SynthesisError {
-        reason: format!("Circuit does not provide public IO: {e}"),
-      })?;
-
-    // absorb the public values into the transcript
-    transcript.absorb(b"public_values", &public_values.as_slice());
-
-    let (U, W) = SatisfyingAssignment::r1cs_instance_and_witness(
-      &mut prep_snark.ps,
-      &pk.S,
-      &pk.ck,
-      &circuit,
-      is_small,
-      &mut transcript,
-    )?;
-
-    Self::prove_inner(pk, &U, &W, &mut transcript)
+    Self::prove_once(pk, circuit, prep_snark.clone(), is_small)
   }
 
   /// verifies a proof of satisfiability of a `RelaxedR1CS` instance
@@ -444,6 +405,52 @@ where
   pub fn comm_W_shared(&self) -> &Option<PartialCommitment<E>> {
     &self.U.comm_W_shared
   }
+  /// Prepare a circuit whose wire buffer will be moved into the one-shot prover.
+  pub fn prep_prove_borrowed<C: SpartanCircuit<E>>(
+    pk: &SpartanProverKey<E>,
+    circuit: &C,
+    is_small: bool,
+  ) -> Result<PrepSNARK<E>, SpartanError> {
+    let mut ps = SatisfyingAssignment::shared_witness(&pk.S, &pk.ck, circuit, is_small)?;
+    SatisfyingAssignment::precommitted_witness(&mut ps, &pk.S, &pk.ck, circuit, is_small)?;
+
+    Ok(PrepSNARK { ps })
+  }
+
+  /// Prove once with owned preprocessing; the reusable trait entry clones its input.
+  pub fn prove_once<C: SpartanCircuit<E>>(
+    pk: &SpartanProverKey<E>,
+    circuit: C,
+    mut prep_snark: PrepSNARK<E>,
+    is_small: bool,
+  ) -> Result<Self, SpartanError> {
+    let mut transcript = <E as Engine>::TE::new(b"R1CSSNARK");
+    transcript.absorb(b"vk", &pk.vk_digest);
+
+    let public_values = circuit
+      .public_values()
+      .map_err(|e| SpartanError::SynthesisError {
+        reason: format!("Circuit does not provide public IO: {e}"),
+      })?;
+
+    // absorb the public values into the transcript
+    transcript.absorb(b"public_values", &public_values.as_slice());
+
+    let (U, W) = SatisfyingAssignment::finish_witness(
+      &mut prep_snark.ps,
+      &pk.S,
+      &pk.ck,
+      &circuit,
+      is_small,
+      &mut transcript,
+      true,
+    )?;
+    drop(prep_snark);
+    drop(circuit);
+
+    Self::prove_inner(pk, &U, &W, &mut transcript)
+  }
+
   ///
   pub fn prove_inner(
     pk: &<Self as R1CSSNARKTrait<E>>::ProverKey,
@@ -475,19 +482,11 @@ where
     }
 
     // compute the full satisfying assignment by concatenating W.W, 1, and U.X
-    let mut z = [
-      W.W.clone(),
-      vec![E::Scalar::ONE],
-      U.public_values.clone(),
-      U.challenges.clone(),
-    ]
-    .concat();
-
-    let num_vars = pk.S.num_shared + pk.S.num_precommitted + pk.S.num_rest;
-    let (num_rounds_x, num_rounds_y) = (
-      usize::try_from(pk.S.num_cons.ilog2()).unwrap(),
-      (usize::try_from(num_vars.ilog2()).unwrap() + 1),
-    );
+    let mut z = Vec::with_capacity(W.W.len() + 1 + U.public_values.len() + U.challenges.len());
+    z.extend_from_slice(&W.W);
+    z.push(E::Scalar::ONE);
+    z.extend_from_slice(&U.public_values);
+    z.extend_from_slice(&U.challenges);
 
     // outer sum-check preparation
     let tau = (0..num_rounds_x)
@@ -551,6 +550,8 @@ where
         transcript,
       )?;
 
+    drop((poly_tau, poly_Az, poly_Bz, poly_Cz));
+
     let (ipa_proof_outer, ipa_instance_outer) = {
       let mask_eval = masks
         .iter()
@@ -587,21 +588,13 @@ where
     info!(elapsed_ms = %r_t.elapsed().as_millis(), "prepare_inner_claims");
 
     let (_eval_rx_span, eval_rx_t) = start_span!("compute_eval_rx");
-    let evals_rx = EqPolynomial::evals_from_points(&r_x.clone());
+    let evals_rx = EqPolynomial::evals_from_points(&r_x);
     info!(elapsed_ms = %eval_rx_t.elapsed().as_millis(), "compute_eval_rx");
 
     let (_sparse_span, sparse_t) = start_span!("compute_eval_table_sparse");
-    let (evals_A, evals_B, evals_C) = compute_eval_table_sparse(&pk.S, &evals_rx);
+    let poly_ABC = folded_eval_table(&pk.S, &evals_rx, r);
+    drop(evals_rx);
     info!(elapsed_ms = %sparse_t.elapsed().as_millis(), "compute_eval_table_sparse");
-
-    let (_abc_span, abc_t) = start_span!("prepare_poly_ABC");
-    assert_eq!(evals_A.len(), evals_B.len());
-    assert_eq!(evals_A.len(), evals_C.len());
-    let poly_ABC = (0..evals_A.len())
-      .into_par_iter()
-      .map(|i| evals_A[i] + r * evals_B[i] + r * r * evals_C[i])
-      .collect::<Vec<E::Scalar>>();
-    info!(elapsed_ms = %abc_t.elapsed().as_millis(), "prepare_poly_ABC");
 
     let (_z_span, z_t) = start_span!("prepare_poly_z");
     let poly_z = {

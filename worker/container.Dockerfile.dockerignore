@@ -26,6 +26,14 @@ device-core/checks/**
 !device-core/checks/Cargo.toml
 !device-core/checks/src/
 !device-core/checks/src/**
+!device-core/vendor/
+device-core/vendor/**
+!device-core/vendor/spartan2/
+device-core/vendor/spartan2/**
+!device-core/vendor/spartan2/Cargo.toml
+!device-core/vendor/spartan2/src/
+device-core/vendor/spartan2/src/**
+!device-core/vendor/spartan2/src/lib.rs
 !device-core/prover/
 device-core/prover/**
 !device-core/prover/Cargo.toml

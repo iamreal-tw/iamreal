@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
-import { circuits, nativeProofFixture } from "../../web/test/fixtures/native-proof-randomness.mjs";
+import { assertCardProofInstance, circuits, nativeProofFixture } from "../../web/test/fixtures/native-proof-randomness.mjs";
 
 const load = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const inputs = JSON.parse(load("../../spec/vectors/circuit-inputs.json")).cases;
@@ -60,7 +60,10 @@ try {
     const header = Buffer.alloc(8);
     header.writeUInt32BE(Number(size), 0);
     header.writeUInt32BE(Number(count), 4);
-    for (const { proof } of [first, second]) assert.equal(proof.length, Number(size));
+    for (const { proof } of [first, second]) {
+      assert.equal(proof.length, Number(size));
+      assertCardProofInstance(proof);
+    }
     const verify = spawnSync(IAMREAL_SPARTAN_VERIFY, [
       join(IAMREAL_CARD_PROOF_BUILD, circuit.slice(-4), "verifying.key"), circuitId, size, count,
     ], {
