@@ -41,6 +41,7 @@ function checkNotice(notice: LegacyNotice, status: Written | undefined, time: nu
   if (receivedAt === null || deadline === null) return check(notice.failed ? "check_delivery" : "find_receipt");
   if (!status) return check("check_public_history");
   const { first, current } = status;
+  if (Date.parse(first.at) > Date.parse(listedAt) || Date.parse(current.at) > time) return check("check_version");
   if (version === null || !Number.isSafeInteger(version) || version < 1 || (version === 1 && first.at !== listedAt)) return check("check_version");
   if (current.state === "listed" && status.version === version && current.at === listedAt) {
     return { ...ref, next: time >= deadline ? "overdue" : "handle", bucket: "unfinished" as const };
@@ -60,10 +61,12 @@ function checkNotice(notice: LegacyNotice, status: Written | undefined, time: nu
  * never move a deadline later. No operation here mails or removes a face. */
 export class LegacyInbox {
   readonly #requests = new Map<string, Map<number | null, LegacyNotice>>();
+  readonly #matchedReceipts = new Set<string>();
 
   remember(notice: LegacyNotice) {
     const { code, listedAt, version, receivedAt } = notice;
     const key = `${code}/${listedAt}`;
+    if (version === null && receivedAt && this.#matchedReceipts.has(`${key}/${receivedAt}`)) return;
     const versions = this.#requests.get(key) ?? new Map<number | null, LegacyNotice>();
     this.#requests.set(key, versions);
     const prior = versions.get(version);
@@ -86,10 +89,17 @@ export class LegacyInbox {
       // A marker without a receipt adds no evidence once matched. A dated
       // notice can only be folded into one unambiguous listing.
       if (unknown && known.length === 0) rows.push(unknown);
-      else if (unknown?.receivedAt && !known.some(n => n.receivedAt === unknown.receivedAt)) {
+      else if (unknown?.receivedAt) {
         const only = known[0];
-        if (known.length === 1 && only?.version === 1 && current?.version === 1 && current.first.at === unknown.listedAt) {
-          if (!only.receivedAt || Date.parse(unknown.receivedAt) < Date.parse(only.receivedAt)) known[0] = { ...only, receivedAt: unknown.receivedAt };
+        const firstListing = known.length === 1 && only?.version === 1 && current?.version === 1 && current.first.at === unknown.listedAt;
+        if (firstListing || known.some(n => n.receivedAt === unknown.receivedAt)) {
+          // Keep this match across later removals and account deletion.
+          if (firstListing) {
+            this.remember({ ...unknown, version: 1 });
+            known[0] = versions.get(1)!;
+          }
+          this.#matchedReceipts.add(`${unknown.code}/${unknown.listedAt}/${unknown.receivedAt}`);
+          versions.delete(null);
         } else rows.push(unknown);
       }
       rows.push(...known);

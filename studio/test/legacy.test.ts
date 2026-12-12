@@ -261,7 +261,7 @@ test("a completed removal is counted once and concurrent cutover cannot replay t
 });
 
 test("the earliest valid receipt survives version matching in either order and corrections", async (t) => {
-  const { studio } = await listed(t);
+  const { studio, first } = await listed(t);
   await studio.setClock(new Date("2026-12-15T00:00:00Z"));
   const unknown = { ...original, version: null };
   const later = { ...original, receivedAt: "2026-12-09T10:30:00Z" };
@@ -272,7 +272,15 @@ test("the earliest valid receipt survives version matching in either order and c
   assert.equal((await notice(later)).due, due);
   assert.equal((await notice(invalid)).due, due);
   const earlier = { ...unknown, receivedAt: "2026-12-07T10:30:00Z" };
-  assert.equal((await notice(earlier)).due, "2026-12-21T10:30:00.000Z");
+  const earliest = "2026-12-21T10:30:00.000Z";
+  assert.equal((await notice(earlier)).due, earliest);
+  const current = { state: "unlisted", at: "2026-12-10T00:00:00Z", by: "maintainer", reason: "requested", canRestore: false };
+  await studio.setSettings({ REVIEW, TEST_STATUS: { result: "written", first, current, version: 2 } });
+  const removed = await rehearse(studio);
+  assert.equal(removed.notices.length, 1);
+  assert.equal(removed.notices[0]?.due, earliest);
+  assert.equal(removed.notices[0]?.next, "resolved");
+  assert.deepEqual(await rehearse(studio, { notices: [unknown, later, earlier] }), removed);
 });
 
 test("retire only a fulfilled request after relisting, including verified same-second changes", async (t) => {
@@ -297,10 +305,13 @@ test("a later relisting needs proof of removal after receipt before retiring the
   const { studio, alice, id, first, post } = await listed(t);
   assert.equal((await post(`/works/${id}/takedown`, {}, alice)).status, 303);
   await studio.mails();
-  await studio.setClock(new Date("2026-12-15T00:00:00Z"));
+  await studio.setClock(new Date("2026-12-08T12:00:00Z"));
   const current = { state: "listed", at: "2026-12-11T00:00:00Z", canRestore: false };
   await studio.setSettings({ REVIEW, TEST_STATUS: { result: "written", first, current, version: 3 } });
   const check = (at: string) => rehearse(studio, { notices: [{ ...original, removedAfterReceipt: { version: 2, at } }] });
+  assert.equal((await check("2026-12-09T00:00:00Z")).notices[0]?.next, "check_version");
+  assert.equal((await studio.stored()).works[0]?.takedown_for, listedAt);
+  await studio.setClock(new Date("2026-12-15T00:00:00Z"));
   for (const invalid of ["2026-12-06T00:00:00Z", "2026-12-12T00:00:00Z"]) {
     assert.equal((await check(invalid)).notices[0]?.next, "check_version");
     assert.equal((await studio.stored()).works[0]?.takedown_for, listedAt);
