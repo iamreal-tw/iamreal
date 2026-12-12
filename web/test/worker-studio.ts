@@ -488,9 +488,11 @@ async function autosave(ctx: Workspace) {
   })()`), "the selected radio receives keyboard focus");
   await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 });
   await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 });
-  check(await page.eval<boolean>(`document.querySelector('input[name="appearance"]:checked').value === "ink"
+  check(await page.eval<boolean>(`document.querySelector('input[name="appearance"]:checked').value === "deep"
     && document.querySelector(".preview-short .proof-card").classList.contains("ink-dark")
-    && !document.querySelector(".preview-short .shade")`), "the arrow key selects ink and updates the preview immediately");
+    && !document.querySelector(".preview-short .shade")`), "the arrow key previews ink without selecting it");
+  await ctx.keyPress("Enter", 13);
+  check(await page.eval<boolean>(`document.querySelector('input[name="appearance"]:checked').value === "ink"`), "Enter selects ink");
   const workUrl = await here();
   await loads(page, () => page.click("#work-submit button"));
   check(await visible("#work-submit-note") && await page.eval<boolean>('document.querySelector("#work-submit button").disabled'), "an incomplete draft can read the terms and see the missing fields");

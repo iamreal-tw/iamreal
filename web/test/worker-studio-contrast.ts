@@ -1,0 +1,175 @@
+// Run against the local Studio with node --experimental-strip-types test/worker-studio-contrast.ts.
+import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { mailedCode } from "../../studio/test/harness.ts";
+import { uploadFile } from "../../studio/test/work-forms.ts";
+import { block } from "../../worker/test/copy.ts";
+import { FACE_HEIGHT, FACE_WIDTH } from "../../worker/src/face-list.ts";
+import { png } from "../../worker/src/raster.ts";
+import { lightPicture } from "../../worker/test/face-pictures.ts";
+import { ALICE, loads, register, waitForWorkEditor, waitForWorkSave, withStudio, workRevision } from "./worker-studio-browser.ts";
+
+await withStudio("worker-studio-contrast", async ctx => {
+  const { page, studio, ORIGIN, browser, width, keyPress } = ctx;
+  await width(1440);
+  await register(ctx);
+  await page.goto(ORIGIN + "/login");
+  await page.type("#email", ALICE.email);
+  await loads(page, () => page.click('form[action="/login"] button'));
+  await page.type("#code", await mailedCode(studio, ALICE.email));
+  await loads(page, () => page.click('form[action="/login/code"] button'));
+  const [cookie] = await ctx.sessionCookies();
+  const upload = await uploadFile(studio, ORIGIN + "/works", await lightPicture(), {
+    Origin: ORIGIN, "Sec-Fetch-Site": "same-origin", Cookie: cookie!.name + "=" + cookie!.value,
+  });
+  assert.equal(upload.status, 303);
+  const url = ORIGIN + upload.headers.get("Location");
+  await page.goto(url);
+  await waitForWorkEditor(page);
+  const posts = () => browser.requests.filter(r => r.url === url && r.method === "POST").length;
+  const chosen = () => page.eval('document.querySelector("[name=appearance]:checked").value');
+  const shown = () => page.eval(`(() => {
+    const card = document.querySelector(".preview-short .proof-card");
+    return card.matches(".ink-dark") ? "ink" : card.querySelector(".shade-deep") ? "deep"
+      : card.querySelector(".shade-light") ? "light" : card.querySelector(".shade") ? "standard" : "none";
+  })()`);
+  const move = async (selector: string) => {
+    const point = await page.eval<{ x: number; y: number }>(`(() => {
+      const box = document.querySelector('${selector}').getBoundingClientRect();
+      return { x: box.left + 10, y: box.top + 10 };
+    })()`);
+    await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
+  };
+  assert.equal(await chosen(), "ink");
+  for (const value of ["none", "light", "standard", "deep", "ink"]) {
+    await move('.appearance-option:has(input[value="' + value + '"])');
+    assert.equal(await shown(), value);
+    assert.equal(await chosen(), "ink");
+    await move(".preview-card-window");
+    assert.equal(await shown(), "ink");
+  }
+  const left = async () => {
+    for (const type of ["keyDown", "keyUp"]) {
+      await page.send("Input.dispatchKeyEvent", { type, key: "ArrowLeft", code: "ArrowLeft", windowsVirtualKeyCode: 37 });
+    }
+  };
+  await page.eval('document.querySelector("[name=appearance]:checked").focus()');
+  await left();
+  assert.equal(await shown(), "deep");
+  assert.equal(await chosen(), "ink");
+  await page.eval("new Promise(resolve => setTimeout(resolve, 600))");
+  await keyPress("Tab", 9);
+  assert.equal(await shown(), "ink");
+  assert.equal(posts(), 0);
+  const revision = await workRevision(page);
+  await page.eval('document.querySelector("[name=appearance]:checked").focus()');
+  await left();
+  await keyPress("Enter", 13);
+  await waitForWorkSave(page, revision, "confirmed appearance");
+  assert.equal(await chosen(), "deep");
+  assert.equal(posts(), 1);
+
+  const copy = block("studio-contrast.md", "固定帳號的對比");
+  assert.equal(await page.text("[data-preview-hint]"), block("studio-contrast.md", "暫看外觀")[0]);
+  await page.click("#work-contrast summary");
+  const table = await page.text("#work-contrast table");
+  for (const line of copy.slice(0, 4)) assert.ok(table.includes(line));
+  assert.equal(await page.text("[data-jump-hint]"), copy[4]);
+  assert.equal(await page.text("[data-apply]"), copy[6]);
+  await page.click('[name=preview][value=custom]');
+  await page.type("#preview-account", "alice.test");
+  await page.click('[name=preview-context][value=small]');
+  await page.eval('document.querySelector("#work-appearance").scrollIntoView()');
+  await move('.appearance-option:has(input[value="ink"])');
+  assert.ok(await ctx.visible(".preview-short .ink-dark"), "even thumbnail previews can try the lettering");
+  await move(".preview-card-window");
+  assert.ok(await ctx.visible('[data-preview-part="small"]'));
+  assert.equal(await chosen(), "deep");
+  assert.equal(await page.text("#work-contrast table"), table);
+  const target = '[data-jump="long"][data-block="signed"]';
+  await page.eval(`document.querySelector('${target}').focus()`);
+  await keyPress("Enter", 13);
+  await ctx.previewLoaded("long");
+  assert.ok(await ctx.visible('.preview-long .contrast-frames [data-block="signed"][stroke-width]'));
+  assert.ok(await ctx.visible(".preview-long .preview-mark"));
+  assert.ok(await page.eval(`document.activeElement.matches('${target}:focus-visible')`));
+  assert.equal(posts(), 1);
+  const shots = async (name: string) => {
+    for (const w of [1024, 1440, 1920]) {
+      await width(w);
+      await page.eval("document.fonts.ready");
+      assert.equal(await ctx.sideways(), 0);
+      assert.ok(await page.eval(`[...document.querySelectorAll(".work-settings,#work-contrast")].every(e => e.scrollWidth <= e.clientWidth)`));
+      await ctx.shot(name + "-" + w + ".png", w);
+    }
+  };
+  await shots("jump");
+  const beforeApply = await workRevision(page);
+  await page.click("[data-apply]");
+  await waitForWorkSave(page, beforeApply, "apply the passing ink option");
+  assert.equal(posts(), 2);
+  assert.equal(await chosen(), "ink");
+  assert.ok(await ctx.visible("#work-contrast summary[data-guideline-rules]"));
+  assert.ok(!await ctx.visible("[data-jump]"));
+  assert.ok(await page.eval('document.activeElement.matches("#work-contrast summary")'));
+  await page.goto(url);
+  await waitForWorkEditor(page);
+  assert.equal(await page.eval('document.querySelector("#work-contrast details").open'), false);
+  await shots("pass");
+
+  // The first response is already on its way when the designer selects again.
+  const select = (value: string) => page.eval(`document.querySelector('[name=appearance][value="${value}"]').click()`);
+  const paused = () => new Promise<string>(resolve => {
+    const off = browser.on((method, params, session) => {
+      if (session === page.sessionId && method === "Fetch.requestPaused") {
+        off();
+        resolve(params.requestId);
+      }
+    });
+  });
+  await page.send("Fetch.enable", { patterns: [{ urlPattern: url, requestStage: "Response" }] });
+  const first = paused();
+  await select("standard");
+  const requestId = await first;
+  const second = paused();
+  await select("ink");
+  await page.send("Fetch.continueRequest", { requestId });
+  const latest = await second;
+  assert.equal(await page.text("#work-checking"), block("studio.md", "對比的摘要")[1]);
+  assert.ok(!await ctx.visible("#work-contrast summary"));
+  assert.ok(await page.eval('!!document.querySelector("#work-contrast summary[data-guideline-rules]")'), "a superseded response never replaces the last displayed check");
+  await page.send("Fetch.continueRequest", { requestId: latest });
+  await page.send("Fetch.disable");
+  await waitForWorkSave(page, beforeApply + 2, "latest result");
+
+  const other = await browser.newPage();
+  await other.goto(url);
+  await waitForWorkEditor(other);
+  // The bright date and black background behind the username cannot both pass.
+  const rgb = new Uint8Array(FACE_WIDTH * FACE_HEIGHT * 3);
+  rgb.fill(200, 0, rgb.length / 2);
+  const file = join(ctx.out, "split.png");
+  writeFileSync(file, await png({ width: FACE_WIDTH, height: FACE_HEIGHT, rgb }));
+  const { root } = await page.send("DOM.getDocument");
+  const { nodeId } = await page.send("DOM.querySelector", { nodeId: root.nodeId, selector: "#replacement-picture" });
+  await page.send("DOM.setFileInputFiles", { nodeId, files: [file] });
+  const previous = await workRevision(page);
+  await page.click("#picture-form button");
+  await waitForWorkSave(page, previous, "replacement measurements");
+  await page.click("#work-contrast summary");
+  await page.click('[data-jump="short"][data-block="account"]');
+  assert.ok((await page.text("#work-contrast")).includes(copy[8]!));
+  assert.ok(!await ctx.visible("[data-apply]"));
+  await shots("no-solution");
+  await select("deep");
+  await waitForWorkSave(page, previous + 1, "save even with no passing combination");
+
+  await other.click('.appearance-option:has(input[value="light"])');
+  await other.waitFor('!document.querySelector("#work-save-error").hidden', "a stale tab must reload");
+  assert.equal(await other.text("#work-checking"), block("studio.md", "對比的摘要")[2]);
+  assert.equal(await other.text("#work-save-status"), block("studio.md", "自動儲存的狀態")[2]);
+  await other.click("#work-submit button");
+  assert.equal(await other.eval("location.href"), url);
+  assert.ok(await other.eval('document.activeElement.matches("#work-save-retry")'));
+});

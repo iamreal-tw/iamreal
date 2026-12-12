@@ -79,7 +79,7 @@ export function previewFrames(contrasts: readonly BlockContrast[], account: stri
       ? markShapes(mark.x, mark.y, mark.size, { card: ink, chip: ink, island: ink, around: ink }).at(-1)!.outlines
       : lines.filter((line) => line.block === block).flatMap(lineOutlines);
     const { left, top, right, bottom } = boundsOf(outlines);
-    return html`<rect x="${left}" y="${top}" width="${right - left}" height="${bottom - top}"/>`;
+    return html`<rect x="${left}" y="${top}" width="${right - left}" height="${bottom - top}" data-block="${block}"/>`;
   });
 }
 
