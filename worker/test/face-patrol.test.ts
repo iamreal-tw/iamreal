@@ -27,18 +27,19 @@ function fixture() {
     },
   };
   const files = new Map<string, string>();
+  const file = (key: string) => {
+    reads.add(key);
+    const text = files.get(key);
+    return text === undefined ? null : { etag: createHash("sha256").update(text).digest("hex"), text: async () => text };
+  };
   const store = {
-    async get(key: string) {
-      reads.add(key);
-      const text = files.get(key);
-      return text === undefined ? null : { etag: createHash("sha256").update(text).digest("hex"), text: async () => text };
-    },
+    async get(key: string) { return file(key); },
     async put(key: string, text: string, options: { onlyIf: Headers | { etagMatches: string } }) {
-      const before = await this.get(key);
+      const before = file(key);
       const { onlyIf } = options;
       if (onlyIf instanceof Headers ? before || onlyIf.get("If-None-Match") !== "*" : before?.etag !== onlyIf.etagMatches) return null;
       files.set(key, text);
-      return this.get(key);
+      return file(key);
     },
   };
   const service: PatrolService = {
@@ -276,4 +277,88 @@ test("the last hourly sweep before the deadline erases a case created between ti
   f.advance(90 * day - 59 * 60_000);
   await runPatrol(f.data, f.store, f.now);
   assert.doesNotMatch([...f.files.values()].join(""), /image|created/);
+});
+
+test("repeating a listing while it is still up keeps the original decision, but a relisting needs a new check", async () => {
+  const f = fixture();
+  await f.run();
+  const [first] = await patrolQueue(f.data, f.store, f.now);
+  assert.ok(first);
+  assert.ok(await resolveConcern(f.data, f.store, f.now, first.code, first.version, "handled"));
+  f.lines.push(listing);
+  f.advance(day);
+  await f.run();
+  assert.equal(f.sent.length, 1);
+  assert.equal((await patrolQueue(f.data, f.store, f.now))[0]?.result, "handled");
+  f.lines.push(unlist, listing);
+  f.advance(day);
+  await f.run();
+  assert.equal(f.sent.length, 2);
+});
+
+test("a withdrawal while reading the decision record prevents saving a stale form", async () => {
+  const f = fixture();
+  await f.run();
+  const [first] = await patrolQueue(f.data, f.store, f.now);
+  assert.ok(first);
+  const get = f.store.get;
+  f.store.get = async key => {
+    f.lines.push(unlist);
+    return get(key);
+  };
+  assert.equal(await resolveConcern(f.data, f.store, f.now, first.code, first.version, "handled"), false);
+  assert.doesNotMatch([...f.files.values()].join(""), /handled/);
+});
+
+test("after interruption later in the round, a failed request still waits until the next Taiwan day", async () => {
+  const f = fixture();
+  f.lines.push({ ...listing, code: "deer", name: "水鹿" });
+  const inspect = f.service.inspect;
+  const attempts: string[] = [];
+  f.service.inspect = async (input, signal) => {
+    attempts.push(input.name);
+    if (attempts.length === 1) throw new Error("offline");
+    return inspect(input, signal);
+  };
+  const put = f.store.put.bind(f.store);
+  f.store.put = async (...args) => {
+    if (attempts.length === 2) throw new Error("lost write");
+    return put(...args);
+  };
+  await assert.rejects(f.run(), /lost write/);
+  f.store.put = put;
+  await f.run();
+  assert.deepEqual(attempts, ["黑熊", "水鹿", "水鹿"]);
+  f.advance(day);
+  await f.run();
+  assert.deepEqual(attempts, ["黑熊", "水鹿", "水鹿", "黑熊"]);
+});
+
+test("a delayed hourly sweep retries after a competing write and leaves only progress", async () => {
+  const f = fixture();
+  await f.run();
+  f.advance(90 * day - 90 * 60_000);
+  const put = f.store.put.bind(f.store);
+  let conflict = true;
+  f.store.put = async (...args) => {
+    if (conflict) {
+      conflict = false;
+      return null;
+    }
+    return put(...args);
+  };
+  await runPatrol(f.data, f.store, f.now);
+  f.advance(91 * 60_000);
+  assert.doesNotMatch([...f.files.values()].join(""), /image|created/);
+  assert.equal(conflict, false);
+});
+
+test("concurrent decisions on different works both survive, without changing the original deadlines", async () => {
+  const f = fixture();
+  f.lines.push({ ...listing, code: "deer", name: "水鹿" });
+  await f.run();
+  const cases = await patrolQueue(f.data, f.store, f.now);
+  const saved = await Promise.all(cases.map(c => resolveConcern(f.data, f.store, f.now, c.code, c.version, "handled")));
+  assert.deepEqual(saved, [true, true]);
+  assert.deepEqual((await patrolQueue(f.data, f.store, f.now)).map(c => c.result), ["handled", "handled"]);
 });

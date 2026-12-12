@@ -70,6 +70,10 @@ export default {
     // cannot be listed or the file cannot be written, the file keeps its earlier time, which is what a check
     // from outside sees; here it is one line in the live log.
     const time = now();
+    // Start expiry immediately, independently of the mirror or publishing.
+    const patrol = runPatrol(env.DATA, env.CONNECTION_LOG, now).catch(() => {
+      console.error(JSON.stringify({ event: "face_patrol_incomplete" }));
+    });
     // A bucket that does not answer must not keep the mirror waiting: half a minute, then it is this hour's trouble.
     const inTime = async <T>(work: Promise<T>): Promise<T> => {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -154,12 +158,7 @@ export default {
     } catch (e) {
       console.error(JSON.stringify({ event: "count_totals_not_made", error: e instanceof Error ? e.name : "unknown" }));
     }
-    // Expire cases hourly, inspect changes once a day, independently of publishing.
-    try {
-      await runPatrol(env.DATA, env.CONNECTION_LOG, now);
-    } catch {
-      console.error(JSON.stringify({ event: "face_patrol_incomplete" }));
-    }
+    await patrol;
     if (mirrorFailed !== null) throw mirrorFailed.error;
   },
 } satisfies ExportedHandler<Env>;

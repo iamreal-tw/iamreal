@@ -25,22 +25,19 @@ interface Concern {
 
 interface Progress {
   day: string;
-  checked: Record<string, { version: string; concern?: Concern }>;
+  checked: Record<string, { version: string; failedOn?: string; concern?: Concern }>;
 }
 
 const LIFETIME = 90 * 86_400_000;
-const HOUR = 3_600_000;
+// Leave two spare hourly runs for a late start or a failed sweep.
+const SWEEP_AHEAD = 3 * 3_600_000;
 
 interface Snapshot {
   state: Progress;
   onlyIf: Condition;
 }
 
-async function read(store: Store, now: () => Date, ahead = 0): Promise<Snapshot> {
-  const file = await store.get(KEY);
-  const state: Progress = file ? JSON.parse(await file.text()) : { day: "", checked: {} };
-  const onlyIf = file ? { etagMatches: file.etag } : new Headers({ "If-None-Match": "*" });
-  const cutoff = now().getTime() + ahead - LIFETIME;
+function dropExpired(state: Progress, cutoff: number) {
   let changed = false;
   for (const item of Object.values(state.checked)) {
     if (item.concern && item.concern.created <= cutoff) {
@@ -48,17 +45,26 @@ async function read(store: Store, now: () => Date, ahead = 0): Promise<Snapshot>
       changed = true;
     }
   }
-  if (changed) {
-    await save(store, { state, onlyIf });
-    return read(store, now);
-  }
-  return { state, onlyIf };
+  return changed;
 }
 
 // A single conditional write keeps a decision and its original deadline
 // together. Concurrent jobs cannot overwrite a decision or revive a case.
 async function save(store: Store, { state, onlyIf }: Snapshot) {
-  if (await store.put(KEY, JSON.stringify(state), { onlyIf }) === null) throw new Error("patrol changed");
+  return await store.put(KEY, JSON.stringify(state), { onlyIf }) !== null;
+}
+
+async function loadAndPurge(store: Store, now: () => Date, ahead = 0): Promise<Snapshot> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const file = await store.get(KEY);
+    const state: Progress = file ? JSON.parse(await file.text()) : { day: "", checked: {} };
+    const onlyIf = file ? { etagMatches: file.etag } : new Headers({ "If-None-Match": "*" });
+    const snapshot = { state, onlyIf };
+    if (!dropExpired(state, now().getTime() + ahead - LIFETIME)) return snapshot;
+    // Reload after either success or a concurrent write. Both change the ETag.
+    await save(store, snapshot);
+  }
+  throw new Error("patrol cleanup incomplete");
 }
 
 async function listed(data: PublicFiles) {
@@ -73,8 +79,11 @@ async function listed(data: PublicFiles) {
     if (!raw) return;
     const { action, code, name, series = null } = JSON.parse(raw);
     if (action === "list") {
-      listing.set(code, i + 1);
+      // An uncertain append can repeat a list line without a withdrawal.
+      if (!listing.has(code)) listing.set(code, i + 1);
       if (!edits.has(code)) edits.set(code, { name, series, line: 0 });
+    } else if (action === "unlist") {
+      listing.delete(code);
     } else if (action === "update") {
       const last = edits.get(code);
       if (last?.name !== name || last?.series !== series) edits.set(code, { name, series, line: i + 1 });
@@ -91,8 +100,8 @@ async function listed(data: PublicFiles) {
 
 type Work = Awaited<ReturnType<typeof listed>>[number];
 
-async function current(data: PublicFiles, work: Work) {
-  return (await listed(data)).some(w => w.code === work.code && w.version === work.version);
+async function current(data: PublicFiles, { code, version }: Pick<Work, "code" | "version">) {
+  return (await listed(data)).some(w => w.code === code && w.version === version);
 }
 
 async function check(data: PublicFiles, work: Work, service: PatrolService): Promise<Concern["parts"] | null> {
@@ -120,13 +129,14 @@ async function check(data: PublicFiles, work: Work, service: PatrolService): Pro
 }
 
 export async function runPatrol(data: PublicFiles, store: Store, now: () => Date, service: PatrolService | null = patrolService) {
-  // Sweep before the next hourly tick would exceed 90 days. Even with
-  // the provider disabled, and even on days with no new listings.
-  let snapshot = await read(store, now, HOUR);
+  // Clean up even with the provider disabled or today's round finished.
+  let snapshot = await loadAndPurge(store, now, SWEEP_AHEAD);
   const day = taiwanDate(now().getTime());
   if (!service || snapshot.state.day === day) return;
   for (const work of await listed(data)) {
-    if (snapshot.state.checked[work.code]?.version === work.version || !isFaceCode(work.code)) continue;
+    if (!isFaceCode(work.code)) continue;
+    const previous = snapshot.state.checked[work.code];
+    if (previous?.version === work.version && (!previous.failedOn || previous.failedOn === day)) continue;
     let parts;
     try {
       parts = await check(data, work, service);
@@ -134,12 +144,12 @@ export async function runPatrol(data: PublicFiles, store: Store, now: () => Date
     } catch {
       // Leave this version outstanding for tomorrow. Never log a provider
       // response (even an error), and let the rest of the round proceed.
-      continue;
+      parts = null;
     }
-    const concern = parts.length ? { parts, created: now().getTime(), result: null } : undefined;
-    snapshot.state.checked[work.code] = { version: work.version, concern };
-    await save(store, snapshot);
-    snapshot = await read(store, now);
+    const concern = parts?.length ? { parts, created: now().getTime(), result: null } : undefined;
+    snapshot.state.checked[work.code] = { version: work.version, concern, failedOn: parts ? undefined : day };
+    if (!await save(store, snapshot)) return;
+    snapshot = await loadAndPurge(store, now);
   }
   snapshot.state.day = day;
   await save(store, snapshot);
@@ -147,7 +157,7 @@ export async function runPatrol(data: PublicFiles, store: Store, now: () => Date
 
 export async function patrolQueue(data: PublicFiles, store: Store, now: () => Date) {
   const works = await listed(data);
-  const { state } = await read(store, now);
+  const { state } = await loadAndPurge(store, now);
   return works.flatMap(work => {
     const checked = state.checked[work.code];
     if (checked?.version !== work.version || !checked.concern) return [];
@@ -156,12 +166,14 @@ export async function patrolQueue(data: PublicFiles, store: Store, now: () => Da
 }
 
 export async function resolveConcern(data: PublicFiles, store: Store, now: () => Date, code: string, version: string, result: "dismissed" | "handled") {
-  const work = (await listed(data)).find(w => w.code === code && w.version === version);
-  if (!work) return false;
-  const snapshot = await read(store, now);
-  const checked = snapshot.state.checked[code];
-  if (checked?.version !== version || checked.concern?.result !== null) return false;
-  checked.concern.result = result;
-  await save(store, snapshot);
-  return true;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const snapshot = await loadAndPurge(store, now);
+    const checked = snapshot.state.checked[code];
+    if (checked?.version !== version || checked.concern?.result !== null) return false;
+    if (!await current(data, { code, version })) return false;
+    if (now().getTime() >= checked.concern.created + LIFETIME) return false;
+    checked.concern.result = result;
+    if (await save(store, snapshot)) return true;
+  }
+  throw new Error("patrol decision not saved");
 }
