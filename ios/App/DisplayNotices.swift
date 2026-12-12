@@ -44,7 +44,16 @@ enum ProofDisplay: String, Codable {
     case other
     case unavailable
 
-    var hidesCard: Bool { self == .accountOwner || self == .other || self == .redacted }
+    var hidesCard: Bool { hiddenNotice != nil }
+
+    var hiddenNotice: String? {
+        switch self {
+        case .accountOwner: return "display_stop.owner_hidden"
+        case .redacted: return "display_stop.redacted"
+        case .other: return "display_stop.other_hidden"
+        case .pending, .unavailable: return nil
+        }
+    }
 
     init?(flag: Any?) {
         switch flag {
@@ -57,14 +66,14 @@ enum ProofDisplay: String, Codable {
     }
 
     func blocks(_ copy: Copy) -> [Block] {
+        let notice: [Block] = hiddenNotice.map { [.strong(copy($0))] } ?? []
         switch self {
         case .pending: return []
-        case .redacted: return [.strong(copy("display_stop.redacted"))]
+        case .redacted: return notice
         case .accountOwner:
-            return [.strong(copy("display_stop.owner_hidden")), .small(copy("display_stop.replacement_card"))]
+            return notice + [.small(copy("display_stop.replacement_card"))]
         case .other:
-            return [
-                .strong(copy("display_stop.other_hidden")),
+            return notice + [
                 .linked("", Button(label: copy("display_stop.terms"), action: .openDisplayTerms), "", small: true),
             ]
         case .unavailable:

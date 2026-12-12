@@ -182,13 +182,8 @@ extension Screens {
             checked = appCopy("home.checked", ["days": String(days)])
         }
         let handle = kept.hiddenBy == nil ? Platform.handle(kept.platform, kept.account) : ""
-        let spoken: String
-        switch kept.hiddenBy {
-        case .accountOwner: spoken = copy("display_stop.owner_hidden")
-        case .other: spoken = copy("display_stop.other_hidden")
-        case .redacted: spoken = copy("display_stop.redacted")
-        default: spoken = cardTold(platform: platform.name, account: handle, ordinal: kept.ordinal, date: kept.lastCardProof)
-        }
+        let spoken = kept.hiddenBy?.hiddenNotice.map { copy($0) }
+            ?? cardTold(platform: platform.name, account: handle, ordinal: kept.ordinal, date: kept.lastCardProof)
         let card = Button(label: handle, action: .openProof, spoken: spoken)
         let share = Button(label: appCopy("home.share"), action: .shareOn(platform.id))
         let shareOther = Button(label: copy("app_done.share_other"), action: .share)
@@ -198,7 +193,7 @@ extension Screens {
         var rows: [HomeRow] = []
         // More than three months: updating is the main button, sharing the first of the rows (#736, 定了的, 4).
         if state.display != nil {
-            rows = [faces]
+            rows = kept.hiddenBy == nil ? [faces] : []
         } else if stale {
             rows = [HomeRow(button: share), faces]
         } else {
@@ -250,7 +245,7 @@ extension Screens {
     /// card as it is now (spec/records-response.md). Only this link carries
     /// it: the one for the profiles is the card's page.
     func shared(_ kept: KeptProof, page: URL) -> String? {
-        guard let platform = Platform.of(kept.platform) else { return nil }
+        guard kept.hiddenBy == nil, let platform = Platform.of(kept.platform) else { return nil }
         let values = ["platform": platform.name, "account": Platform.handle(kept.platform, kept.account)]
         let text = kept.ordinal.map { copy("done.share_text", values.merging(["ordinal": Self.thousands($0)]) { $1 }) } ?? copy("done.share_text_unnumbered", values)
         let link = kept.cardImageVersion.map { "\(page.absoluteString)?v=\($0)" } ?? page.absoluteString

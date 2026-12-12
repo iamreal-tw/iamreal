@@ -30,8 +30,9 @@ class HomeViewTest {
         val hidden = alice.copy(account = "", hiddenBy = ProofDisplay.ACCOUNT_OWNER, cardImageVersion = null)
         val view = on("2026-11-18", hidden, finished = JustFinished(Finished.SWITCHED, LocalDate.parse("2026-11-18")))
         assertEquals(card.say("display_stop.owner_hidden"), view.cardTold)
-        assertEquals(HomeAction.UPDATE, view.main.action)
-        assertFalse(view.rows.any { it.action == HomeAction.HANG || it.action == HomeAction.SHARE })
+        assertEquals(HomeAction.UPDATE, view.main?.action)
+        assertFalse(view.rows.any { it.action == HomeAction.HANG || it.action == HomeAction.SHARE || it.action == HomeAction.FACES })
+        assertNull(on("2026-11-18", hidden, paused = true).main)
         assertEquals("", view.shared)
         assertNull(view.finishedTitle)
     }
@@ -41,8 +42,8 @@ class HomeViewTest {
         val v = on("2026-11-18")
         assertEquals("上次用自然人憑證簽署：12 天前", v.checked)
         assertFalse(v.stale)
-        assertEquals(HomeAction.SHARE, v.main.action)
-        assertEquals("分享到 Threads", v.main.label)
+        assertEquals(HomeAction.SHARE, v.main?.action)
+        assertEquals("分享到 Threads", v.main?.label)
         assertEquals(listOf("換一張卡面", "更新島民證明", "放到 Threads 個人檔案上", "提醒我更新"), v.rows.map { it.label })
         assertEquals(listOf(HomeAction.FACES, HomeAction.UPDATE, HomeAction.HANG, HomeAction.REMIND), v.rows.map { it.action })
     }
@@ -53,7 +54,7 @@ class HomeViewTest {
         for ((did, title) in listOf(Finished.GOT to "你的島民證明完成了", Finished.UPDATED to "島民證明更新好了", Finished.SWITCHED to "島民證明改到 @alice 了")) {
             val v = on("2026-11-06", finished = JustFinished(did, LocalDate.parse("2026-11-06")))
             assertEquals(title to share, v.finishedTitle to v.finishedShare)
-            assertEquals(HomeAction.SHARE, v.main.action)
+            assertEquals(HomeAction.SHARE, v.main?.action)
         }
         // The app still open the next day: no longer.
         val later = on("2026-11-07", finished = JustFinished(Finished.GOT, LocalDate.parse("2026-11-06")))
@@ -81,8 +82,8 @@ class HomeViewTest {
         val v = on("2027-02-14")
         assertEquals("上次用自然人憑證簽署是 100 天前，超過建議的三個月", v.checked)
         assertTrue(v.stale)
-        assertEquals(HomeAction.UPDATE, v.main.action)
-        assertEquals("更新島民證明", v.main.label)
+        assertEquals(HomeAction.UPDATE, v.main?.action)
+        assertEquals("更新島民證明", v.main?.label)
         assertEquals(listOf("分享到 Threads", "換一張卡面", "放到 Threads 個人檔案上", "提醒我更新"), v.rows.map { it.label })
         assertEquals(listOf(HomeAction.SHARE, HomeAction.FACES, HomeAction.HANG, HomeAction.REMIND), v.rows.map { it.action })
     }
@@ -140,7 +141,7 @@ class HomeViewTest {
     fun `card proofs stopped, 更新島民證明 is not there, the sentence is in its place`() {
         for (today in listOf("2026-11-18", "2027-03-01")) {
             val v = on(today, paused = true)
-            assertEquals(HomeAction.SHARE, v.main.action)
+            assertEquals(HomeAction.SHARE, v.main?.action)
             assertEquals(listOf(HomeAction.FACES, HomeAction.HANG, HomeAction.REMIND), v.rows.map { it.action })
         }
     }

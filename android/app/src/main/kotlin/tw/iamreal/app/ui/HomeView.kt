@@ -35,7 +35,7 @@ internal data class HomeAsk(val question: String, val yes: String, val no: Strin
 internal class HomeView(
     val checked: String,
     val stale: Boolean,
-    val main: HomeRow,
+    val main: HomeRow?,
     val rows: List<HomeRow>,
     val ask: HomeAsk?,
     val expires: String?,
@@ -91,11 +91,13 @@ internal fun homeView(
         if (reminder.ask) null else remindRow(app, reminder),
     )
     val main = when {
+        kept.hiddenBy != null && paused -> null
         display != null && paused -> faces
         display != null || (stale && !paused) -> update
         else -> share
     }
     val actions = when {
+        kept.hiddenBy != null -> emptyList()
         display != null -> listOf(faces).filter { it != main }
         paused -> listOf(faces)
         stale -> listOf(share, faces)
@@ -115,12 +117,8 @@ internal fun homeView(
         expires = reminder.expires,
         // The link with the version of its link preview, so a platform that keeps previews by address shows the card as it is now.
         shared = if (kept.hiddenBy != null) "" else Messages.sharedWith(Messages.shareText(card, threads.name, account, kept.ordinal), page, kept.cardImageVersion),
-        cardTold = when (kept.hiddenBy) {
-            ProofDisplay.REDACTED -> card.say("display_stop.redacted")
-            ProofDisplay.ACCOUNT_OWNER -> card.say("display_stop.owner_hidden")
-            ProofDisplay.OTHER -> card.say("display_stop.other_hidden")
-            else -> Messages.cardTold(card, threads.name, account, kept.ordinal, kept.lastCardProof.toString())
-        },
+        cardTold = kept.hiddenBy?.noticeKey?.let { card.say(it) }
+            ?: Messages.cardTold(card, threads.name, account, kept.ordinal, kept.lastCardProof.toString()),
         page = page,
         finishedTitle = when (did) {
             null -> null

@@ -72,7 +72,7 @@ interface CardPages {
 /** What pulling down did: replaced what is kept, deleted it (the server has no such card), or nothing (no answer that could be used). */
 enum class Refreshed { KEPT, GONE, FAILED }
 
-/** A public card-page notice, kept only in memory. */
+/** Only reasons for hiding a card are stored with the receipt. */
 enum class ProofDisplay {
     PENDING, ACCOUNT_OWNER, OTHER, REDACTED, UNAVAILABLE;
 
@@ -321,6 +321,8 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
             imageCame()
         }
         val said = readPage()
+        // Publish a stop immediately. Its generation change discards the outstanding image.
+        if (kept?.hiddenBy != null) return said
         image.join()
         // The server said another version: that one's. One that did not come is not asked for again at once, and the one of a
         // face chosen meanwhile is asked for by whoever chose it ([chose]).

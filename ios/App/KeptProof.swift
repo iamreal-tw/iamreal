@@ -333,7 +333,8 @@ final class KeptProofs {
             return hide(kept, card, turn) ? .kept : .failed
         }
         // Another card proof may have been done meanwhile, or another face chosen.
-        acceptDisplay(card.display)
+        // A hidden receipt has no name to share until the replacement is ready.
+        acceptDisplay(proof?.hiddenBy ?? card.display)
         guard generation == at, turn > answered else { return .failed }
         var image: Data?
         if card.cardImageVersion == kept.cardImageVersion, let early {
@@ -358,6 +359,7 @@ final class KeptProofs {
         }
         answered = turn
         keep(now)
+        if answeredDisplay == turn { setDisplay(card.display) }
         return .kept
     }
 

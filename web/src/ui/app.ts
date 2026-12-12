@@ -1234,10 +1234,10 @@ export function startApp(o: AppOptions): void {
       if (!linkedFace) return yourCard(st);
       void st.listed.then(async () => {
         const category = st.list === null || st.list === "unavailable" ? null : categoryOfFace(st.list, linkedFace);
-        if (st.stopped) return;
+        if (st.choosing.stopped) return;
         if (category === null) return yourCard(st);
         await st.cardPage;
-        if (st.stopped) return;
+        if (st.choosing.stopped) return;
         st.choosing.preview(linkedFace);
         facesPage(st, { linkedCategory: category });
       });
@@ -1285,8 +1285,7 @@ export function startApp(o: AppOptions): void {
     single: string | null;
     choosing: FaceChoosing;
     cardPage: Promise<void>;
-    stopped: boolean;
-    displayStop: "unavailable" | null | undefined;
+    lookupState: "unavailable" | null | undefined;
     list: FaceList | "unavailable" | null;
     listed: Promise<void>;
     images: Map<string, Promise<ImageBitmap>>;
@@ -1297,7 +1296,7 @@ export function startApp(o: AppOptions): void {
 
   function loadCardDisplay(st: Faces): Promise<void> {
     st.cardPage = st.choosing.load().then((page) => {
-      st.displayStop = page === null ? "unavailable" : null;
+      st.lookupState = page === null ? "unavailable" : null;
     });
     return st.cardPage;
   }
@@ -1309,7 +1308,6 @@ export function startApp(o: AppOptions): void {
       choose: (permit, code) => cardFaces.choose(d, permit, code),
       cardPage: () => cardFaces.cardPage(d.shortId, d.ordinal),
       onHidden: (page) => {
-        st.stopped = true;
         listeners.abort();
         choosing.changed = choosing.notChosen = () => {};
         for (const image of st.drawn.values()) image.close();
@@ -1327,7 +1325,7 @@ export function startApp(o: AppOptions): void {
     const st: Faces = {
       done: d, single, choosing,
       cardPage: Promise.resolve(),
-      stopped: false, displayStop: undefined,
+      lookupState: undefined,
       list: null, listed: Promise.resolve(), images: new Map(), drawn: new Map(), thumbnails: new Map(),
     };
     void loadCardDisplay(st);
@@ -1360,7 +1358,7 @@ export function startApp(o: AppOptions): void {
     if (p === undefined) {
       p = cardFaces.preview(st.done.shortId, code).then((blob) => createImageBitmap(blob));
       p.then(
-        (image) => st.stopped ? image.close() : st.drawn.set(code, image),
+        (image) => st.choosing.stopped ? image.close() : st.drawn.set(code, image),
         // A failure is asked again next time.
         () => st.images.delete(code),
       );
@@ -1379,7 +1377,7 @@ export function startApp(o: AppOptions): void {
   async function drawRow(st: Faces): Promise<void> {
     if (st.list === null || st.list === "unavailable") return;
     for (const code of st.list.row) {
-      if (st.stopped) return;
+      if (st.choosing.stopped) return;
       try {
         await imageOf(st, code);
       } catch {
@@ -1423,7 +1421,7 @@ export function startApp(o: AppOptions): void {
     const ctx = canvas.getContext("2d");
     /** The server's image of the face `code`, unless another face is shown by now. */
     const draw = (code: string, image: ImageBitmap): void => {
-      if (st.stopped || canvas.dataset.face !== code || canvas.dataset.drawn === code) return;
+      if (st.choosing.stopped || canvas.dataset.face !== code || canvas.dataset.drawn === code) return;
       ctx?.drawImage(image, 0, 0, canvas.width, canvas.height);
       canvas.dataset.drawn = code;
     };
@@ -1597,7 +1595,7 @@ export function startApp(o: AppOptions): void {
     });
     const node = el("div", { class: "share" });
     const showAvailable = (): void => {
-      const available = links.filter(({ platform }) => platform !== "threads" || st.displayStop === null);
+      const available = links.filter(({ platform }) => platform !== "threads" || st.lookupState === null);
       replace(node, ...available.map(({ a }) => a));
       node.hidden = available.length === 0;
     };
@@ -1681,8 +1679,8 @@ export function startApp(o: AppOptions): void {
     });
     const drawDisplay = (): void => {
       share.showAvailable();
-      display.hidden = st.displayStop === null;
-      if (st.displayStop === "unavailable") {
+      display.hidden = st.lookupState === null;
+      if (st.lookupState === "unavailable") {
         replace(display, el("p", { class: "stop" }, COPY.display_stop.after_unavailable), retryDisplay);
       }
       display.dataset.displayReady = "";
@@ -1717,7 +1715,7 @@ export function startApp(o: AppOptions): void {
     const next = primary(view.hangs ? COPY.common.next : COPY.common.done, async () => {
       await st.cardPage;
       if (st.choosing.pending && !(await waitUntilChosen(st, next, message))) return;
-      if (st.stopped) return;
+      if (st.choosing.stopped) return;
       if (view.hangs) hangScreen(viewOf(st));
       else toCardPage(st.done.shortId);
     });

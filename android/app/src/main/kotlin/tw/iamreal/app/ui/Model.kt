@@ -1874,6 +1874,9 @@ internal class Model(
         if (messages.recorded(d).isEmpty()) afterRecorded() else step = Step.RECORDED
     }
 
+    private fun hiddenAfterRecording(d: CardProof.Done) = keptDisplay?.hidesCard == true &&
+        kept?.shortId == d.shortId && kept?.ordinal == d.answer.ordinal
+
     /**
      * For a card that had no account before, 選一張卡面; for another account, 放到 Threads 個人檔案; the home screen for the same one,
      * once the card it puts down is here.
@@ -1881,6 +1884,7 @@ internal class Model(
     fun afterRecorded() {
         val d = done ?: return
         when {
+            hiddenAfterRecording(d) -> finish()
             !messages.hadAccount(d) -> step = Step.FACES
             messages.ending(d) == Ending.CHANGED -> step = Step.HANG
             finishing -> {}
@@ -2094,6 +2098,7 @@ internal class Model(
 
     private fun openFacesFromHome(list: FaceList?) {
         val k = kept ?: return
+        if (k.hiddenBy != null) return
         val now = System.currentTimeMillis()
         // Sent alone: the phone keeps no scoped ID to name the card with.
         val permit = keptProofs.permit(now)?.let { Permit(it.text, null, it.expires * 1000, it) }
@@ -2265,7 +2270,12 @@ internal class Model(
         if (keptPicture != null) pictureWait.came()
         if (kept == null) onForgotten()
         // The server has no such card any more, told while its link was shown: the introduction, not a screen with nothing on it.
-        if (kept == null && hangFromHome) backFromHangFromHome()
+        if ((kept == null || kept?.hiddenBy != null) && hangFromHome) backFromHangFromHome()
+        if (kept?.hiddenBy != null && facesPage) {
+            facesPage = false
+            show(null)
+        }
+        if ((step == Step.FACES || step == Step.HANG) && done?.let(::hiddenAfterRecording) == true) finish()
     }
 
     var keptDisplay by mutableStateOf(keptProofs.display)

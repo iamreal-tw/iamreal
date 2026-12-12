@@ -979,7 +979,7 @@ final class CardProofModel: ObservableObject {
     /// the screen that shows it is drawn again.
     private func redraw() {
         // Gone meanwhile (the server has no such card any more): nothing to hang.
-        if hangingKept, deps.kept?.proof == nil {
+        if hangingKept, deps.kept?.proof == nil || deps.kept?.proof?.hiddenBy != nil {
             hangingKept = false
             screen = before()
             return
@@ -990,13 +990,17 @@ final class CardProofModel: ObservableObject {
             screen = screens.hangFromLimit(status, copied: copied, demoPlaying: demoPlaying, demoPlayed: demoPlayed)
         } else if facesPage, facesFromHome {
             // Gone meanwhile, from the home screen: nothing to choose a face for.
-            if facesFromHome, deps.kept?.proof == nil {
+            if deps.kept?.proof == nil || deps.kept?.proof?.hiddenBy != nil {
                 leaveFacesForHome()
                 screen = before()
             } else {
                 screen = screens.facesPage(faceState())
             }
         } else if let finished {
+            if (after == .yours || after == .hang), faceCard == nil, deps.kept?.proof?.hiddenBy != nil {
+                goHome()
+                return
+            }
             screen = afterSending(finished)
         } else if flow == nil, onHome {
             screen = before()
@@ -2083,7 +2087,7 @@ final class CardProofModel: ObservableObject {
     /// once (`card-page`): the page says before a card is read that it
     /// cannot be read again today (#736, 定了的, 23).
     private func openFacesPage(linkedFace: String? = nil) {
-        guard finished == nil, flow == nil, screen.home != nil, let kept = deps.kept, let proof = kept.proof else { return }
+        guard finished == nil, flow == nil, screen.home != nil, let kept = deps.kept, let proof = kept.proof, proof.hiddenBy == nil else { return }
         facesFromHome = true
         previewed = nil
         previewedFromLink = false

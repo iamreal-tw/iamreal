@@ -71,6 +71,10 @@ export class FaceChoosing {
   private failures = 0;
   private hidden = false;
 
+  get stopped(): boolean {
+    return this.hidden;
+  }
+
   constructor(o: FaceChoosingOptions) {
     this.o = o;
     this.permit = o.permit;
@@ -83,7 +87,11 @@ export class FaceChoosing {
     if (page?.displayStop) {
       this.hidden = true;
       this.letGo();
-      this.previewed = this.current = this.version = this.permit = this.unsure = null;
+      this.previewed = null;
+      this.current = null;
+      this.version = null;
+      this.permit = null;
+      this.unsure = null;
       this.o.onHidden?.(page);
     }
     return page;

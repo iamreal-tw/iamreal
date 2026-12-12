@@ -199,6 +199,9 @@ final class HomeTests: XCTestCase {
             XCTAssertEqual(reopened.display, display)
             pages.page = .success(Pages.cards([Self.card("alice", 128)]))
             pages.images[128] = Data([9])
+            pages.onCardImage = {
+                XCTAssertEqual(reopened.display, display, "sharing waits until the account is back")
+            }
             let restored = await reopened.refresh()
             XCTAssertEqual(restored, .kept)
             XCTAssertNil(reopened.display)
@@ -238,7 +241,7 @@ final class HomeTests: XCTestCase {
         guard case .kept(let kept) = screen.home else { return XCTFail("the proof is still shown") }
         XCTAssertNil(kept.image)
         XCTAssertEqual(kept.card.label, "")
-        XCTAssertFalse(kept.rows.contains { $0.button.action == .hangKept })
+        XCTAssertFalse(kept.rows.contains { $0.button.action == .hangKept || $0.button.action == .allFaces })
         if #available(iOS 16.4, *) {
             let view = ScreenView(screen: screen, copy: copy, pinText: .constant(""), perform: { _ in }, type: { _, _ in }, unscrolled: true)
             let image = await ScreensTests.draw(view, height: nil)

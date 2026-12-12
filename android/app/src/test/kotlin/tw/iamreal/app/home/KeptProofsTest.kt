@@ -9,6 +9,8 @@ import org.junit.Test
 import tw.iamreal.app.backend.Backend
 import tw.iamreal.app.backend.ServerException
 import java.time.LocalDate
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * What the phone keeps of the island proof it last got (ADR-0016, "app 在手機上留下什麼"; #736, 定了的, 6 and 7): kept
@@ -354,6 +356,27 @@ class KeptProofsTest {
     )
 
     @Test
+    fun `the stop reaches the home screen before a late image and the image is discarded`() {
+        keepAlice()
+        server.image = png
+        server.page = stopped("account_owner")
+        val release = CountDownLatch(1)
+        val finished = CountDownLatch(1)
+        server.duringPage = { server.waitFor("card-image 7K2Q9FM4XD 128") }
+        server.duringImage = { release.await(5, TimeUnit.SECONDS) }
+        try {
+            assertEquals(Refreshed.KEPT, proofs.afterCardProof { finished.countDown() })
+            assertEquals(ProofDisplay.ACCOUNT_OWNER, proofs.display)
+            assertEquals(1L, finished.count)
+        } finally {
+            release.countDown()
+        }
+        assertTrue(finished.await(5, TimeUnit.SECONDS))
+        assertNull(storage.image)
+        assertNull(proofs.imageNow)
+    }
+
+    @Test
     fun `a stopped card loses its name and image across restarts until it is visible again`() {
         for ((reason, status) in listOf("account_owner" to ProofDisplay.ACCOUNT_OWNER, "other" to ProofDisplay.OTHER)) {
             keepAlice()
@@ -599,6 +622,7 @@ internal class FakePages : CardPages {
 
     /** Done while `card-page` is on its way. */
     var duringPage: () -> Unit = {}
+    var duringImage: () -> Unit = {}
 
     fun waitFor(request: String) {
         for (i in 0 until 500) if (request in asked) return else Thread.sleep(10)
@@ -615,6 +639,7 @@ internal class FakePages : CardPages {
 
     override fun cardImage(shortId: String, ordinal: Long): ByteArray {
         asked += "card-image $shortId $ordinal"
+        duringImage()
         fail?.let { throw it }
         during()
         return image

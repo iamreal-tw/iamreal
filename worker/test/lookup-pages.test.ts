@@ -190,6 +190,9 @@ describe("preparing a Threads message", () => {
     wantLines(empty.page, [noCard()]);
     assert.doesNotMatch(empty.page, /value="only" disabled|value="clear"/);
     assert.match(empty.page, /data-owner-link/);
+    const label = block("account-owner-settings.md", "管理後台")[5]!;
+    const invalidLink = block("account-owner-settings.md", "管理後台", 2)[3]!;
+    wantLines(empty.page, [label, invalidLink]);
     assert.doesNotMatch(empty.page, /name="proof"/);
     const post = await worker.fetch("/threads/@alice/settings", { method: "POST" });
     assert.deepEqual([post.status, post.headers.get("allow")], [405, "GET, HEAD"]);
@@ -279,6 +282,12 @@ describe("preparing a Threads message", () => {
       link.value = value;
       choices.dispatchEvent(new Event("input"));
     };
+    const vectors = JSON.parse(readFileSync(join(WORKER_DIR, "../spec/vectors/scoped-id.json"), "utf8"));
+    for (const { typed, reads_as } of vectors.short_id_in_urls) {
+      paste(link.dataset.prefix + typed);
+      assert.equal(message.textContent, reads_as === null ? "" : only(reads_as), typed);
+      assert.equal(linkError.hidden, reads_as !== null, typed);
+    }
     paste(`https://test.iamreal.tw/p/${CARD_A}?v=abcdef123456`);
     copy();
     assert.equal(clipboard.at(-1), only(CARD_A));

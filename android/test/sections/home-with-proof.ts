@@ -152,6 +152,7 @@ async function displayNotices(): Promise<void> {
     await waitText(say("display_stop.replacement_card"), "the shared replacement-card instructions");
     await shot("owner-display-stopped");
     await check(!(await wholeScreen()).includes(app("home.share")), "the hidden proof is not offered for sharing");
+    await check(!(await wholeScreen()).includes(app("home.faces")), "the hidden proof has no face picker");
     const prefs = await emulator.shell(`cat ${KEPT_PREFS}`);
     await check(prefs.includes(island.shortId) && !prefs.includes("alice") && !prefs.includes("image_version") && !prefs.includes("face_code"), "only the hidden receipt remains");
     await check(!(await keptFiles()).includes(KEPT_IMAGE), "the saved picture is deleted");
