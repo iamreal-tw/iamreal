@@ -1,6 +1,6 @@
 // Purchases through HTTP. Both OAuth and the Play API go to this loopback server.
 import assert from "node:assert/strict";
-import { generateKeyPairSync, verify } from "node:crypto";
+import { createHash, generateKeyPairSync, verify } from "node:crypto";
 import { createServer } from "node:http";
 import { after, before, test } from "node:test";
 import { type TestWorker, startWorker } from "./harness.ts";
@@ -18,6 +18,10 @@ let settings: typeof secrets & {PROOF_LOG_OBJECT_NAME: string};
 let root: string;
 let clock = START;
 const calls: string[] = [];
+const failAck = new Map<string,number>();
+const voided: string[] = [];
+let failPage = false;
+const completed = new Map<string,string>();
 const acknowledged = new Set<string>();
 const server = createServer(async (req, res) => {
   let body = "";
@@ -45,22 +49,35 @@ const server = createServer(async (req, res) => {
   assert.equal(req.headers.authorization, "Bearer test-access");
   assert.ok(url.pathname.startsWith(base));
   const path = url.pathname.slice(base.length);
-  if (path === "voidedpurchases") return json({});
+  if (path === "voidedpurchases") {
+    if (url.searchParams.has("pageSelection.token")) {
+      assert.equal(url.searchParams.get("pageSelection.token"), "page-2");
+      if (failPage) return json({}, 503);
+      return json({voidedPurchases: voided.map((purchaseToken) => ({purchaseToken}))});
+    }
+    assert.equal(url.searchParams.get("type"),"0");
+    assert.ok(Number(url.searchParams.get("startTime")) < Number(url.searchParams.get("endTime")));
+    return json({tokenPagination: {nextPageToken:"page-2"}});
+  }
   const key = decodeURIComponent(path.split("/").at(-1)!.replace(/:acknowledge$/, ""));
   if (req.method === "POST") {
     assert.equal(path, "products/" + product + "/tokens/" + encodeURIComponent(key) + ":acknowledge");
     assert.deepEqual(JSON.parse(body), {});
+    if (failAck.has(key)) return json({},failAck.get(key));
     acknowledged.add(key);
+    if (key === "lost") return json({},503);
     res.writeHead(204).end();
     return;
   }
   assert.equal(path, "productsv2/tokens/" + encodeURIComponent(key));
-  if (key === "bad") return json({}, 404);
+  if (key === "bad" || /^[a-f0-9]{64}$/.test(key)) return json({}, 404);
+  if (key === "slow") return json({},429);
+  if (!completed.has(key)) completed.set(key,clock.toISOString());
   return json({
     productLineItem: [{productId: key === "wrong" ? "another" : product, productOfferDetails: {quantity: 1}}],
     purchaseStateContext: {purchaseState: key === "pending" ? "PENDING" : "PURCHASED"},
-    testPurchaseContext: {fopType: "TEST"},
-    purchaseCompletionTime: clock.toISOString(),
+    ...(key !== "other-environment" && {testPurchaseContext: {fopType: "TEST"}}),
+    purchaseCompletionTime: completed.get(key),
     acknowledgementState: "ACKNOWLEDGEMENT_STATE_" + (acknowledged.has(key) ? "ACKNOWLEDGED" : "PENDING"),
   });
 });
@@ -126,6 +143,7 @@ test("a valid purchase moves between permitted cards, never by order number or h
   assert.deepEqual(await choose({...b,face_permit:a.face_permit}),error("permit_card"));
   assert.deepEqual(await post("card-face",{...a,face:"paid",store:"google",credential:token,device_id:"extra"}),error("malformed"));
   assert.equal(calls.length,checked);
+  assert.deepEqual(await choose(a,createHash("sha256").update(token).digest("hex")),error("purchase_invalid"));
   assert.deepEqual(await choose(a,"bad"),error("purchase_invalid"));
   assert.deepEqual(await choose(a,"wrong"),error("product_mismatch"));
   assert.equal((await choose(a)).status,200);
@@ -138,4 +156,131 @@ test("a valid purchase moves between permitted cards, never by order number or h
   assert.equal(await faceOf(b),"free");
   assert.deepEqual(await worker.connectionLog(),[]);
   assert.ok(!worker.logLines().join("").includes(token));
+});
+
+async function advance(seconds: number) {
+  clock = new Date(clock.getTime() + seconds * 1000);
+  await worker.setClock(clock);
+}
+const reads = (key: string) => calls.filter((c) => c.endsWith("/tokens/" + encodeURIComponent(key))).length;
+
+test("a lost response is checked, transient failures keep only a sealed retry, and revoked jobs stop", async () => {
+  assert.deepEqual(await register("slow"),error("busy",503));
+  assert.deepEqual(await register("lost"),active);
+  assert.equal(reads("lost"),2);
+  for (const key of ["try-again","void-job","permanent"]) {
+    const permanent = key === "permanent";
+    failAck.set(key,permanent ? 400 : 503);
+    assert.deepEqual(await register(key),permanent ? error("purchase_invalid") : error("busy",503));
+  }
+  voided.push("void-job");
+  failAck.clear();
+  const before = calls.length;
+  await advance(65);
+  await worker.runSchedule();
+  assert.ok(acknowledged.has("try-again"));
+  assert.deepEqual(calls.slice(before).filter((c) => c.includes("/tokens/")).map((c) => c.split("/").at(-1)),["try-again","try-again:acknowledge"]);
+  await advance(65);
+  const after = calls.length;
+  await worker.runSchedule();
+  assert.equal(calls.length,after);
+  assert.deepEqual(await register("void-job"),error("purchase_revoked"));
+});
+
+test("a rotated key cannot unlock a job, expiration removes it even if the shop is disabled", async () => {
+  failAck.set("rotate",503);
+  assert.deepEqual(await register("rotate"),error("busy",503));
+  await worker.setSettings({...settings, PLAY_ACK_KEY:"cd".repeat(32)});
+  const before = reads("rotate");
+  await advance(65);
+  await worker.runSchedule();
+  assert.equal(reads("rotate"),before);
+  assert.match(worker.logLines().join(""),/purchase_ack_decrypt_failed/);
+  await worker.setSettings({...settings, PLAY_ACK_KEY:""});
+  assert.deepEqual(await register("disabled"),error("busy",503));
+  assert.equal(reads("disabled"),0);
+  const scoped_id = newCard();
+  const {face_permit} = await mustSubmit(worker, await sub(worker,scoped_id,root,"threads:alice"),"threads first");
+  const free = {scope_string: TEST_SCOPE,scoped_id,face_permit,face:"free"};
+  assert.equal((await post("card-face",free)).status,200);
+  assert.deepEqual(await post("card-face",{...free,face:"paid",credential:"rotate",store:"google"}),error("busy",503));
+  await advance(116);
+  await worker.proofLog.runAlarm();
+  assert.match(worker.logLines().join(""),/purchase_ack_expired/);
+  await worker.setSettings(settings);
+  await worker.runSchedule();
+  assert.equal(reads("rotate"),before);
+  failAck.clear();
+});
+
+test("a daily refund after rebuild removes only the current assignment and cannot be undone by stale Play replies", async () => {
+  const id = newCard();
+  const {face_permit} = await mustSubmit(worker, await sub(worker,id,root,"threads:alice"),"threads first");
+  const choice = {face_permit,scoped_id:id,scope_string:TEST_SCOPE,face:"paid",store:"google",credential:token};
+  assert.equal((await post("card-face",choice)).status,200);
+  const page = async () => (await worker.fetch("/p/" + id.slice(0,10))).text();
+  await worker.proofLog.holdAlarm(true);
+  assert.ok(await worker.proofLog.beginRebuild("paid-faces"));
+  for (let n = 0; (await worker.proofLog.rebuildStatus())!.status === "running"; n++) {
+    assert.ok(n < 20);
+    await worker.proofLog.runAlarm();
+  }
+  assert.equal((await worker.proofLog.rebuildStatus())!.status,"swapped");
+  assert.match(await page(),/proof-card face-picture/);
+  voided.push(token);
+  failPage = true;
+  await advance(86400);
+  await worker.runSchedule();
+  assert.match(await page(),/proof-card face-picture/);
+  failPage = false;
+  await advance(3600);
+  await worker.runSchedule();
+  assert.match(await page(),/proof-card face-island/);
+  assert.deepEqual(await register(token),error("purchase_revoked"));
+  const fresh = newCard();
+  const proof = await mustSubmit(worker, await sub(worker,fresh,root,"threads:alice"),"threads first");
+  assert.deepEqual(await post("card-face",{...choice, scoped_id:fresh,face_permit:proof.face_permit}),error("purchase_revoked"));
+  for (const f of await worker.files("proof-log/")) assert.ok(!new TextDecoder().decode(f.bytes).includes(token));
+  for (const value of [token,encodeURIComponent(token),"test-access",secrets.PLAY_CLIENT_EMAIL,secrets.PLAY_ACK_KEY]) assert.ok(!worker.logLines().join("").includes(value));
+});
+
+test("signed permits need no card fields, and a later refund leaves a free choice intact", async () => {
+  clock = START;
+  const key = "5a".repeat(32);
+  const name = await freshProofLog(worker,{facePermitKey:key});
+  root = await publishG3(worker);
+  await worker.setSettings({...secrets, PROOF_LOG_OBJECT_NAME:name, FACE_PERMIT_KEY:key});
+  const id = newCard();
+  const {face_permit} = await mustSubmit(worker,await sub(worker,id,root,"threads:alice"),"threads first");
+  const paid = {face_permit,face:"paid",store:"google",credential:"signed"};
+  assert.deepEqual(await post("card-face",{face_permit,face:"paid"}), error("purchase_required"));
+  assert.equal((await post("card-face",paid)).status,200);
+  assert.equal(await worker.faces.unlist("paid"),"done");
+  assert.deepEqual(await post("card-face",paid),error("face_unknown"));
+  const page = async () => (await worker.fetch("/p/" + id.slice(0,10))).text();
+  assert.match(await page(),/proof-card face-island/);
+  assert.equal(await worker.faces.relist("paid"),"done");
+  assert.match(await page(),/proof-card face-picture/);
+  assert.equal((await post("card-face",{face_permit,face:"free"})).status,200);
+  voided.push("signed");
+  await worker.runSchedule();
+  assert.deepEqual(await register("signed"),error("purchase_revoked"));
+  assert.match(await page(),/proof-card face-picture/);
+});
+
+test("the package and test context are enforced and a flood from distinct IPs has a shared cap", async () => {
+  assert.deepEqual(await register("other-environment"),error("purchase_invalid"));
+  const config = {packageName:"tw.iamreal.app.test", allowTest:true, perMinute:1, perDay:1000};
+  const request = async (play: object) => {
+    await worker.setSettings({...settings, PLAY:play});
+    return register("bad");
+  };
+  await advance(120);
+  const before = calls.length;
+  assert.deepEqual(await request({...config,packageName:"tw.iamreal.app"}),error("busy",503));
+  assert.deepEqual(await request({...config,perDay:0}),error("busy",503));
+  assert.equal(calls.length,before);
+  assert.deepEqual(await request(config),error("purchase_invalid"));
+  assert.deepEqual(await request(config),error("busy",503));
+  assert.equal(calls.length,before+1);
 });

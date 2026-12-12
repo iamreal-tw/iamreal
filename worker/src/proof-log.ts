@@ -1319,6 +1319,61 @@ export class ProofLog extends DurableObject<Env> {
     return status;
   }
 
+  /** Permanent refusals do not warrant holding a retry credential. */
+  forgetJob({store,tx}: Purchase): void {
+    this.#checkTables();
+    this.ctx.storage.sql.exec("DELETE FROM ack_jobs WHERE store=? AND tx=?",store,tx);
+  }
+
+  dueJobs(store: string): Job[] {
+    this.#checkTables();
+    const time = now().getTime();
+    this.#expiredJobs.run(time);
+    return this.ctx.storage.sql.exec<Job>(
+      `SELECT store,tx,product,iv,ciphertext,deadline FROM ack_jobs JOIN purchases USING(store,tx)
+       WHERE store=? AND retry<=? ORDER BY retry LIMIT 50`, store,time).toArray();
+  }
+
+  /** Only the scheduled scan uses these keys (a store without a voided list). */
+  knownPurchases(store: string): string[] {
+    this.#checkTables();
+    return this.ctx.storage.sql.exec<{tx:string}>("SELECT tx FROM purchases WHERE store=? AND status!='revoked'",store).toArray().map((p) => p.tx);
+  }
+
+  // The fixed end of a window survives retries. The last completed end advances
+  // only with the final page. A short lease prevents overlapping cron runs.
+  beginVoids(store: string): {start: number; end: number; cursor: string | null} | null {
+    this.#checkTables();
+    const kv = this.ctx.storage.kv;
+    const key = "voids:" + store;
+    const time = now().getTime();
+    const day = 86_400_000;
+    const last = kv.get<number>(key + ":end");
+    if (last && time - last < day) return null;
+    if ((kv.get<number>(key + ":lease") ?? 0) > time) return null;
+    kv.put(key + ":lease",time + 60_000);
+    const page = kv.get<{start: number; end: number; cursor: string}>(key);
+    if (page && page.start > time - 30 * day) return page;
+    if (last && last < time - 30 * day) console.error('{"event":"purchase_voids_gap"}');
+    // Keep a margin for clock skew and network transit at the 30-day boundary.
+    const earliest = time - 30 * day + 60_000;
+    return {start: Math.max(earliest,(last ?? time) - day), end: time, cursor: null};
+  }
+
+  applyVoids(store: string, window: {start: number; end: number}, revoked: string[], next: string | null): void {
+    this.#checkTables();
+    const key = "voids:" + store;
+    const {kv,sql} = this.ctx.storage;
+    this.ctx.storage.transactionSync(() => {
+      for (const tx of revoked) revoke(sql,store,tx);
+      if (next) kv.put(key,{start: window.start,end: window.end,cursor: next});
+      else {
+        kv.delete(key);
+        kv.put(key + ":end",window.end);
+      }
+    });
+  }
+
   #expiredJobs: TimedWork = {
     due: () => this.ctx.storage.sql.exec<{due: number | null}>("SELECT MIN(deadline) AS due FROM ack_jobs").one().due,
     run: (time) => {
