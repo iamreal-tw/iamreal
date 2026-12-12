@@ -158,7 +158,8 @@ async function displayNotices(): Promise<void> {
     await check(!(await keptFiles()).includes(KEPT_IMAGE), "the saved picture is deleted");
     await startAgain();
     await waitText(owner, "the display stop survives restart");
-    await check(!(await wholeScreen()).includes("alice"), "no account in the offline card or its description");
+    const offline = await find((n) => n.id === "home-card", "the stopped card, offline");
+    await check(offline.description === owner && !(await wholeScreen()).some((line) => line.includes("alice")), "no account in the offline card or its description");
     server.cardDisplayBlocked = false;
     await pull();
     await waitText(app("home.share"), "an unset account has the usual home screen again", 20_000);
