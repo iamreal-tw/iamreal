@@ -18,44 +18,44 @@ export async function noClockOfThePin(): Promise<void> {
   const challenges = "POST /api/v1/challenges";
   const handed = pinsHanded;
   await getToSign();
-  const later = clockFromHere();
-  typePin();
-  later(60 * 60);
+  const later = await clockFromHere();
+  await typePin();
+  await later(60 * 60);
   await sleep(3_000);
-  check(visible().some(signButton) && field("pin").text.length === PIN.length, "the PIN an hour in its field: still there");
+  await check((await visible()).some(signButton) && (await field("pin")).text.length === PIN.length, "the PIN an hour in its field: still there");
 
   // The system's back while the tap is prepared: the challenge of the start is too old, and another is asked for before the panel opens.
   const go = holdAnswer(challenges);
   const challengesBefore = asked.get(challenges) ?? 0;
-  pressSign();
-  check(await waitUntil(() => (asked.get(challenges) ?? 0) === challengesBefore + 1, 20_000), "a challenge too old: another is asked for before the tap");
-  emulator.shell("input keyevent KEYCODE_BACK");
+  await pressSign();
+  await check(await waitUntil(() => (asked.get(challenges) ?? 0) === challengesBefore + 1, 20_000), "a challenge too old: another is asked for before the tap");
+  await emulator.shell("input keyevent KEYCODE_BACK");
   await sleep(1_500);
-  check(textsOf(visible()).includes(SIGN) && !visible().some(signButton) && waitingTaps.length === 0, "the system's back while the tap is prepared: still the same screen, no panel yet");
+  await check(textsOf(await visible()).includes(SIGN) && !(await visible()).some(signButton) && waitingTaps.length === 0, "the system's back while the tap is prepared: still the same screen, no panel yet");
   go();
   await waitText(PANEL, "the panel, the challenge answered", 20_000);
   await tap();
   await waitText(say("app_sign.confirm_title"), "the confirmation", 120_000);
-  const confirm = field("declare");
+  const confirm = await field("declare");
 
   // 下一步 pressed twice on the accounts: the second press is where the confirmation's button comes up. It sends nothing. How far
   // apart the two presses are is the emulator's; they are made where it is quick enough for a person's.
-  press(say("common.back"));
+  await press(say("common.back"));
   const next = await waitText(say("common.next"), "the accounts as the card has them, from the confirmation", 10_000);
-  const twice = (a: { x: number; y: number }, b: { x: number; y: number }): number => {
-    const [from, to] = emulator.shell(`input tap ${a.x} ${a.y}; date +%s%N; input tap ${b.x} ${b.y}; date +%s%N`).trim().split("\n").map((n) => Number(BigInt(n.trim()) / 1_000_000n));
+  const twice = async (a: { x: number; y: number }, b: { x: number; y: number }): Promise<number> => {
+    const [from, to] = (await emulator.shell(`input tap ${a.x} ${a.y}; date +%s%N; input tap ${b.x} ${b.y}; date +%s%N`)).trim().split("\n").map((n) => Number(BigInt(n.trim()) / 1_000_000n));
     return to! - from!;
   };
   // On the title, which takes no press.
-  const title = find((n) => /^第 \d+ 步/.test(n.text), "the accounts' step");
+  const title = await find((n) => /^第 \d+ 步/.test(n.text), "the accounts' step");
   let apart = Number.POSITIVE_INFINITY;
-  for (let i = 0; i < 20 && apart > 350; i++) apart = twice(title, title);
-  apart = twice(next, confirm);
+  for (let i = 0; i < 20 && apart > 350; i++) apart = await twice(title, title);
+  apart = await twice(next, confirm);
   await sleep(2_000);
-  check(apart < 600 && textsOf(visible()).includes(say("app_sign.confirm_title")) && recordsSent() === sent, `下一步 pressed twice, ${apart} ms apart, the second on the confirmation's button: still the confirmation, and no record was sent`);
-  press(say("common.cancel"));
+  await check(apart < 600 && textsOf(await visible()).includes(say("app_sign.confirm_title")) && recordsSent() === sent, `下一步 pressed twice, ${apart} ms apart, the second on the confirmation's button: still the confirmation, and no record was sent`);
+  await press(say("common.cancel"));
   await atHome("the home screen, after 取消", 20_000);
-  later(0);
-  check(recordsSent() === sent && pinsHanded === handed + 1, "the PIN an hour in its field: no record was sent, and the PIN was handed to a card once");
+  await later(0);
+  await check(recordsSent() === sent && pinsHanded === handed + 1, "the PIN an hour in its field: no record was sent, and the PIN was handed to a card once");
   server.taps = 0;
 }

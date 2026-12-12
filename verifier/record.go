@@ -15,11 +15,6 @@ import (
 const RecordVersion = "iamreal-record-v1"
 
 const (
-	// ProofLength is the length of a proof in bytes.
-	ProofLength = 14656
-	// ProofTextLength is the length of a proof in a record: standard base64
-	// with padding.
-	ProofTextLength = 19544
 	// MaxSeq is the largest `seq`, 2^53 − 1.
 	MaxSeq = 1<<53 - 1
 )
@@ -108,21 +103,29 @@ func (r *Record) Hash() string {
 func (r *Record) Date() (Date, error) { return ParseChallenge(r.Challenge) }
 
 // ProofBytes decodes the proof, which must be the one base64 spelling of
-// exactly ProofLength bytes.
+// a length listed for an accepted circuit.
 func (r *Record) ProofBytes() ([]byte, error) { return decodeProof(r.Proof) }
 
 func decodeProof(s string) ([]byte, error) {
-	if len(s) != ProofTextLength {
-		return nil, fmt.Errorf("proof: %d characters, not %d", len(s), ProofTextLength)
+	validTextLength := false
+	for _, circuit := range acceptedCircuits {
+		validTextLength = validTextLength || len(s) == base64.StdEncoding.EncodedLen(circuit.ProofLength)
+	}
+	if !validTextLength {
+		return nil, fmt.Errorf("proof: unexpected base64 length %d", len(s))
 	}
 	b, err := base64.StdEncoding.Strict().DecodeString(s)
 	if err != nil {
 		return nil, fmt.Errorf("proof: %w", err)
 	}
-	if len(b) != ProofLength || base64.StdEncoding.EncodeToString(b) != s {
-		return nil, errors.New("proof: not the one base64 spelling of 14,656 bytes")
+	if base64.StdEncoding.EncodeToString(b) == s {
+		for _, circuit := range acceptedCircuits {
+			if len(b) == circuit.ProofLength {
+				return b, nil
+			}
+		}
 	}
-	return b, nil
+	return nil, errors.New("proof: expected canonical base64 of an accepted proof length")
 }
 
 // CheckValues checks every value against its format (spec/record.md,
@@ -139,7 +142,7 @@ func (r *Record) CheckValues(proofLog ProofLog) error {
 	if scope.LastSeq != 0 && r.Seq > scope.LastSeq {
 		return fmt.Errorf("scope_string: the scope accepts records up to seq %d", scope.LastSeq)
 	}
-	if _, err := ParseScopedID(r.ScopedID); err != nil {
+	if _, err := ParseRecordScopedID(r.ScopedID); err != nil {
 		return err
 	}
 	if err := CheckAccounts(proofLog, r.Accounts); err != nil {

@@ -46,10 +46,10 @@ const tests: [string, FakeCardSpec | null, string, string, Parameters<typeof sto
     "a circuit file with other bytes",
     main.spec(),
     C.stops.artifact,
-    "server",
+    "download",
     {
       setup: () =>
-        intercept("*/circuits/card_proof_rs4096.json", (p) =>
+        intercept("*/spartan/card_proof_rs4096.wasm", (p) =>
           page.send("Fetch.fulfillRequest", { requestId: p.requestId, responseCode: 200, responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from("{}").toString("base64") }),
         ),
       screenshot: "stop-2-artifact",
@@ -59,14 +59,14 @@ const tests: [string, FakeCardSpec | null, string, string, Parameters<typeof sto
     "the server does not answer",
     main.spec(),
     fill(C.stops.server_unreadable, { code: "network" }),
-    "server",
+    "download",
     { setup: () => intercept("*/api/v1/config", (p) => page.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "ConnectionFailed" })), screenshot: "stop-2-server" },
   ],
   [
     "a platform table the page cannot read (no row in the one form of a format)",
     main.spec(),
     fill(C.stops.server_unreadable, { code: "malformed_response" }),
-    "server",
+    "download",
     { setup: () => rewrite("*/api/v1/config", (b) => void (b.platforms = b.platforms.map((p: Record<string, string>) => ({ ...p, username_format: "^[a-z]+$" })))), screenshot: "stop-2-platform-table", requestId: true },
   ],
 ];

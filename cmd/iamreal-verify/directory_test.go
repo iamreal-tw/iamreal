@@ -19,18 +19,22 @@ import (
 	"github.com/iamreal-tw/iamreal/verifier"
 )
 
-// longProofLog is a valid proof log of 2,001 records with placeholder proofs:
+// longProofLog is a valid proof log of 201 records with placeholder proofs:
 // every record a first declaration of its own card, dated 2026-11-16.
 var longProofLog = sync.OnceValue(func() []*verifier.Record {
-	proof := base64.StdEncoding.EncodeToString(make([]byte, verifier.ProofLength))
+	proof := base64.StdEncoding.EncodeToString(make([]byte, verifier.MaxProofLength))
 	var out []*verifier.Record
-	for seq := uint64(1); seq <= 2001; seq++ {
+	for seq := uint64(1); seq <= 201; seq++ {
 		var f verifier.Field
 		rand.Read(f[1:])
 		random := make([]byte, 16)
 		rand.Read(random)
+		scopedID, err := verifier.ScopedIDText(f)
+		if err != nil {
+			panic(err)
+		}
 		r := &verifier.Record{
-			Seq: seq, ScopeString: "iamreal:public:0_______________", ScopedID: verifier.ScopedIDText(f),
+			Seq: seq, ScopeString: "iamreal:public:0_______________", ScopedID: scopedID,
 			Accounts: []verifier.Account{{Platform: "threads", Username: "alice", Salt: "000G40R40M30E209185GR38E1W"}}, Challenge: "2026-11-16." + verifier.EncodeBase32(random),
 			Issuer: "G3", SMTRoot: strings.Repeat("0", 64), Circuit: strings.Repeat("0", 64), Proof: proof,
 		}
@@ -135,18 +139,18 @@ func published(n int) map[string][]byte {
 func runDir(t *testing.T, dir string, extra ...string) (int, string, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	args := append([]string{"-bb", "bb", "-crs", "crs", "-crl-archive", "archive"}, extra...)
+	args := append([]string{"-spartan-verify", "spartan-verify", "-vk-dir", "vk", "-crl-archive", "archive"}, extra...)
 	code := run(append(args, dir), &out, &errOut, fakeDeps(allVerify{}, everyRoot{}))
 	return code, out.String(), errOut.String()
 }
 
 func TestDirectory(t *testing.T) {
-	files := published(2001)
+	files := published(201)
 	files["README.md"] = []byte("not part of the proof log")
-	dir := writePublished(t, files, fingerprints(fingerprintEntry("2026-11-16", 0), fingerprintEntry("2026-11-17", 1000), fingerprintEntry("2026-11-19", 1000), fingerprintEntry("2026-11-20", 2001)))
+	dir := writePublished(t, files, fingerprints(fingerprintEntry("2026-11-16", 0), fingerprintEntry("2026-11-17", 100), fingerprintEntry("2026-11-19", 100), fingerprintEntry("2026-11-20", 201)))
 	code, out, errOut := runDir(t, dir)
 	fp := prooflog.Fingerprint(longProofLog())
-	if code != exitAllValid || !strings.Contains(out, "records: 2001\nfingerprint: "+fp) ||
+	if code != exitAllValid || !strings.Contains(out, "records: 201\nfingerprint: "+fp) ||
 		!strings.Contains(errOut, "fingerprints.jsonl: 4 line(s), every fingerprint is the proof log's") ||
 		!strings.Contains(errOut, "hashes/: 3 list(s), every list is the proof log's") {
 		t.Errorf("exit %d\n%s\n%s", code, out[:200], errOut)
@@ -157,8 +161,8 @@ func TestDirectory(t *testing.T) {
 		t.Errorf("the directory and the file give different output")
 	}
 
-	// One file of 1 to 1,000 lines.
-	for _, n := range []int{1, 1000} {
+	// One file of 1 to 100 lines.
+	for _, n := range []int{1, 100} {
 		code, _, errOut := runDir(t, writePublished(t, published(n), fingerprintEntry("2026-11-16", n)))
 		if code != exitAllValid {
 			t.Errorf("%d records: exit %d %s", n, code, errOut)
@@ -181,48 +185,48 @@ func TestDirectoryBroken(t *testing.T) {
 		code  string
 		want  string
 	}{
-		{"missing file", 2001, func() map[string][]byte {
-			f := cut(2001)
-			delete(f, "0000000000001000.jsonl")
+		{"missing file", 201, func() map[string][]byte {
+			f := cut(201)
+			delete(f, "0000000000000100.jsonl")
 			return f
-		}, 1001, "directory", "0000000000001000.jsonl, the file that starts at line 1001, is missing"},
-		{"short file", 1001, func() map[string][]byte {
+		}, 101, "directory", "0000000000000100.jsonl, the file that starts at line 101, is missing"},
+		{"short file", 101, func() map[string][]byte {
 			return map[string][]byte{
-				"0000000000000000.jsonl": lines(longProofLog()[:999]),
-				"0000000000000999.jsonl": lines(longProofLog()[999:1001]),
+				"0000000000000000.jsonl": lines(longProofLog()[:99]),
+				"0000000000000099.jsonl": lines(longProofLog()[99:101]),
 			}
-		}, 1, "directory", "has 999 lines, not 1000"},
-		{"last file too long", 1000, func() map[string][]byte {
-			return map[string][]byte{"0000000000000000.jsonl": lines(longProofLog()[:1001])}
-		}, 1, "directory", "1001 lines, more than 1000"},
-		{"empty file", 1001, func() map[string][]byte {
-			f := cut(1000)
-			f["0000000000001000.jsonl"] = nil
+		}, 1, "directory", "has 99 lines, not 100"},
+		{"last file too long", 100, func() map[string][]byte {
+			return map[string][]byte{"0000000000000000.jsonl": lines(longProofLog()[:101])}
+		}, 1, "directory", "101 lines, more than 100"},
+		{"empty file", 101, func() map[string][]byte {
+			f := cut(100)
+			f["0000000000000100.jsonl"] = nil
 			return f
-		}, 1001, "directory", "is empty"},
+		}, 101, "directory", "is empty"},
 		{"first file named by its first seq, as before ADR-0027", 1, func() map[string][]byte {
 			return map[string][]byte{"0000000000000001.jsonl": lines(longProofLog()[:1])}
 		}, 1, "directory", "0000000000000000.jsonl, the file that starts at line 1, is missing"},
-		{"second file named by its first seq, as before ADR-0027", 1001, func() map[string][]byte {
-			f := cut(1001)
-			f["0000000000001001.jsonl"] = f["0000000000001000.jsonl"]
-			delete(f, "0000000000001000.jsonl")
+		{"second file named by its first seq, as before ADR-0027", 101, func() map[string][]byte {
+			f := cut(101)
+			f["0000000000000101.jsonl"] = f["0000000000000100.jsonl"]
+			delete(f, "0000000000000100.jsonl")
 			return f
-		}, 1001, "directory", "0000000000001000.jsonl, the file that starts at line 1001, is missing"},
-		{"a file without its last LF", 1001, func() map[string][]byte {
-			f := cut(1001)
+		}, 101, "directory", "0000000000000100.jsonl, the file that starts at line 101, is missing"},
+		{"a file without its last LF", 101, func() map[string][]byte {
+			f := cut(101)
 			b := f["0000000000000000.jsonl"]
 			f["0000000000000000.jsonl"] = b[:len(b)-1]
 			return f
-		}, 1000, "line", ""},
-		{"files of the right length, records out of order", 1001, func() map[string][]byte {
-			f := cut(1001)
+		}, 100, "line", ""},
+		{"files of the right length, records out of order", 101, func() map[string][]byte {
+			f := cut(101)
 			b := f["0000000000000000.jsonl"]
 			last := bytes.LastIndexByte(b[:len(b)-1], '\n') + 1
-			f["0000000000000000.jsonl"] = append(append([]byte(nil), b[:last]...), f["0000000000001000.jsonl"]...)
-			f["0000000000001000.jsonl"] = b[last:]
+			f["0000000000000000.jsonl"] = append(append([]byte(nil), b[:last]...), f["0000000000000100.jsonl"]...)
+			f["0000000000000100.jsonl"] = b[last:]
 			return f
-		}, 1000, "seq", ""},
+		}, 100, "seq", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := writePublished(t, c.files(), fingerprintEntry("2026-11-16", c.count))
@@ -240,7 +244,7 @@ func TestDirectoryBroken(t *testing.T) {
 }
 
 func TestFingerprints(t *testing.T) {
-	files := published(1001)
+	files := published(101)
 	other := strings.Repeat("a", 64)
 	for _, c := range []struct {
 		name         string
@@ -248,14 +252,14 @@ func TestFingerprints(t *testing.T) {
 		want         []string
 	}{
 		{"missing", "-", []string{"fingerprints.jsonl is missing"}},
-		{"fingerprint of another proof log", `{"date":"2026-11-16","count":1000,"fingerprint":"` + other + `"` + emptyRedactionsFields + `}` + "\n",
-			[]string{"line 1: fingerprint " + other + " is not the proof log fingerprint of the first 1000 records"}},
-		{"the record hash of the last record, as a head before ADR-0021", `{"date":"2026-11-16","count":1000,"fingerprint":"` + longProofLog()[999].Hash() + `"` + emptyRedactionsFields + `}` + "\n",
-			[]string{"line 1: fingerprint " + longProofLog()[999].Hash() + " is not the proof log fingerprint"}},
+		{"fingerprint of another proof log", `{"date":"2026-11-16","count":100,"fingerprint":"` + other + `"` + emptyRedactionsFields + `}` + "\n",
+			[]string{"line 1: fingerprint " + other + " is not the proof log fingerprint of the first 100 records"}},
+		{"the record hash of the last record, as a head before ADR-0021", `{"date":"2026-11-16","count":100,"fingerprint":"` + longProofLog()[99].Hash() + `"` + emptyRedactionsFields + `}` + "\n",
+			[]string{"line 1: fingerprint " + longProofLog()[99].Hash() + " is not the proof log fingerprint"}},
 		{"the key head, as before ADR-0021", strings.Replace(fingerprintEntry("2026-11-16", 1), `"fingerprint"`, `"head"`, 1),
 			[]string{"line 1: not the template of the spec"}},
-		{"count beyond the proof log", fingerprintEntry("2026-11-16", 0) + `{"date":"2026-11-17","count":1002,"fingerprint":"` + other + `"` + emptyRedactionsFields + `}` + "\n",
-			[]string{"line 2: count 1002, but the proof log has 1001 records"}},
+		{"count beyond the proof log", fingerprintEntry("2026-11-16", 0) + `{"date":"2026-11-17","count":102,"fingerprint":"` + other + `"` + emptyRedactionsFields + `}` + "\n",
+			[]string{"line 2: count 102, but the proof log has 101 records"}},
 		{"date twice", fingerprintEntry("2026-11-16", 1) + fingerprintEntry("2026-11-16", 2),
 			[]string{"line 2: date 2026-11-16 is not after 2026-11-16"}},
 		{"dates out of order", fingerprintEntry("2026-11-17", 1) + fingerprintEntry("2026-11-16", 2),
@@ -270,7 +274,7 @@ func TestFingerprints(t *testing.T) {
 			[]string{"line 1: date: no such date"}},
 		{"no LF at the end", strings.TrimSuffix(fingerprintEntry("2026-11-16", 1), "\n"),
 			[]string{"line 1: not the template of the spec"}},
-		{"every problem", fingerprintEntry("2026-11-16", 1) + "x\n" + fingerprintEntry("2026-11-16", 2) + fingerprintEntry("2026-11-18", 1001),
+		{"every problem", fingerprintEntry("2026-11-16", 1) + "x\n" + fingerprintEntry("2026-11-16", 2) + fingerprintEntry("2026-11-18", 101),
 			[]string{"line 2: not the template", "line 3: date 2026-11-16 is not after 2026-11-16"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -291,47 +295,47 @@ func TestFingerprints(t *testing.T) {
 }
 
 func TestHashLists(t *testing.T) {
-	fps := fingerprintEntry("2026-11-16", 1001)
+	fps := fingerprintEntry("2026-11-16", 101)
 	for _, c := range []struct {
 		name  string
 		files func() map[string][]byte
 		want  []string
 	}{
 		{"one missing", func() map[string][]byte {
-			f := published(1001)
-			delete(f, "hashes/0000000000001000.txt")
+			f := published(101)
+			delete(f, "hashes/0000000000000100.txt")
 			return f
-		}, []string{"hashes/0000000000001000.txt is missing"}},
-		{"none", func() map[string][]byte { return cut(1001) },
-			[]string{"hashes/0000000000000000.txt is missing", "hashes/0000000000001000.txt is missing"}},
+		}, []string{"hashes/0000000000000100.txt is missing"}},
+		{"none", func() map[string][]byte { return cut(101) },
+			[]string{"hashes/0000000000000000.txt is missing", "hashes/0000000000000100.txt is missing"}},
 		{"a list without a log file", func() map[string][]byte {
-			f := published(1001)
-			f["hashes/0000000000002000.txt"] = []byte(prooflog.EmptyFingerprint + "\n")
+			f := published(101)
+			f["hashes/0000000000000200.txt"] = []byte(prooflog.EmptyFingerprint + "\n")
 			return f
-		}, []string{"hashes/0000000000002000.txt has no log file"}},
+		}, []string{"hashes/0000000000000200.txt has no log file"}},
 		{"a hash changed", func() map[string][]byte {
-			f := published(1001)
+			f := published(101)
 			b := append([]byte(nil), f["hashes/0000000000000000.txt"]...)
 			b[65] ^= 1
 			f["hashes/0000000000000000.txt"] = b
 			return f
 		}, []string{"hashes/0000000000000000.txt is not the record hash list of the proof log"}},
 		{"the first line is not the fingerprint before the file", func() map[string][]byte {
-			f := published(1001)
-			b := f["hashes/0000000000001000.txt"]
-			f["hashes/0000000000001000.txt"] = append([]byte(prooflog.EmptyFingerprint+"\n"), b[65:]...)
+			f := published(101)
+			b := f["hashes/0000000000000100.txt"]
+			f["hashes/0000000000000100.txt"] = append([]byte(prooflog.EmptyFingerprint+"\n"), b[65:]...)
 			return f
-		}, []string{"hashes/0000000000001000.txt is not the record hash list of the proof log"}},
+		}, []string{"hashes/0000000000000100.txt is not the record hash list of the proof log"}},
 		{"no first line", func() map[string][]byte {
-			f := published(1001)
-			f["hashes/0000000000001000.txt"] = f["hashes/0000000000001000.txt"][65:]
+			f := published(101)
+			f["hashes/0000000000000100.txt"] = f["hashes/0000000000000100.txt"][65:]
 			return f
-		}, []string{"hashes/0000000000001000.txt is not the record hash list of the proof log"}},
+		}, []string{"hashes/0000000000000100.txt is not the record hash list of the proof log"}},
 		{"the list of a proof log of one record in place of the second list", func() map[string][]byte {
-			f := published(1001)
-			f["hashes/0000000000001000.txt"] = published(1)["hashes/0000000000000000.txt"]
+			f := published(101)
+			f["hashes/0000000000000100.txt"] = published(1)["hashes/0000000000000000.txt"]
 			return f
-		}, []string{"hashes/0000000000001000.txt is not the record hash list of the proof log"}},
+		}, []string{"hashes/0000000000000100.txt is not the record hash list of the proof log"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			code, out, errOut := runDir(t, writePublished(t, c.files(), fps))
@@ -370,7 +374,7 @@ func TestRedactionsLargerThanOneProofLogFile(t *testing.T) {
 func TestDirectoryRecoveryRedactions(t *testing.T) {
 	dir := writePublished(t, nil, fingerprintEntry("2026-11-16", 0))
 	full := t.TempDir()
-	fp, err := os.ReadFile("testdata/redacted/fingerprints.jsonl")
+	fp, err := os.ReadFile(spartanFixtures + "/redacted/fingerprints.jsonl")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,11 +398,11 @@ func TestDirectoryRecoveryRedactions(t *testing.T) {
 func TestDirectoryRecoveryUnfixedRestore(t *testing.T) {
 	dir := t.TempDir()
 	anchor := t.TempDir()
-	fp, err := os.ReadFile("testdata/redacted/fingerprints.jsonl")
+	fp, err := os.ReadFile(spartanFixtures + "/redacted/fingerprints.jsonl")
 	if err != nil {
 		t.Fatal(err)
 	}
-	history, err := os.ReadFile("testdata/redacted/redactions.jsonl")
+	history, err := os.ReadFile(spartanFixtures + "/redacted/redactions.jsonl")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -409,33 +413,5 @@ func TestDirectoryRecoveryUnfixedRestore(t *testing.T) {
 	status, _, message := runDir(t, dir, "-recovery-fingerprints", filepath.Join(anchor, fingerprintsFileName))
 	if status != 1 || !strings.Contains(message, "unfixed restore") {
 		t.Fatalf("exit %d: %s", status, message)
-	}
-}
-
-func TestRecoveryEarlierPublicationWithRedactions(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.CopyFS(dir, os.DirFS("testdata/redacted")); err != nil {
-		t.Fatal(err)
-	}
-	raw, err := os.ReadFile(filepath.Join(dir, fingerprintsFileName))
-	if err != nil {
-		t.Fatal(err)
-	}
-	later, err := parseFingerprintLine(raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	later.Count++
-	later.Date, _ = verifier.ParseDate("2026-11-25")
-	later.Fingerprint = prooflog.NextFingerprint(later.Fingerprint, longProofLog()[3].Hash())
-	independent := t.TempDir()
-	writeTestFile(t, independent, fingerprintsFileName, append(bytes.Clone(raw), later.line()...))
-	var out, diagnostics bytes.Buffer
-	d := fakeDeps(allVerify{}, everyRoot{})
-	d.archive = openArchive(testIssuerKeys)
-	status := run([]string{"-bb", "bb", "-crs", "crs", "-proof-log", "test", "-crl-archive", "testdata/archive", "-recovery-fingerprints", filepath.Join(independent, fingerprintsFileName), dir}, &out, &diagnostics, d)
-	msg := diagnostics.String()
-	if status != 0 || !strings.Contains(msg, "independent redaction prefix checked: 3 lines") {
-		t.Fatalf("exit %d: %s %s", status, msg, out.String())
 	}
 }

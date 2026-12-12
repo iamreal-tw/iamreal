@@ -86,8 +86,9 @@ describe("reading the request: malformed, scope, platform", () => {
       "smt_root uppercase": { smt_root: `${"0".repeat(63)}A` },
       "smt_root not below p": { smt_root: "f".repeat(64) },
       circuit: { circuit: good.circuit.slice(0, 63) },
-      "proof one byte short": { proof: Buffer.alloc(14655).toString("base64") },
-      "proof one byte long": { proof: Buffer.alloc(14657).toString("base64") },
+      "proof one byte short": { proof: Buffer.alloc(113_002).toString("base64") },
+      "proof one byte long": { proof: Buffer.alloc(113_004).toString("base64") },
+      "Noir proof length": { proof: Buffer.alloc(14_656).toString("base64") },
       "proof without padding": { proof: good.proof.replace(/=+$/, "") },
       "proof in another spelling": { proof: `${good.proof.slice(0, -2)}B=` },
       "proof with a line feed": { proof: `${good.proof.slice(0, 100)}\n${good.proof.slice(101)}` },
@@ -122,15 +123,16 @@ describe("reading the request: malformed, scope, platform", () => {
       "a username null": withAccounts('[{"platform":"threads","username":null}]'),
       "a bad entry and an unknown platform": withAccounts('[{"platform":"instagram","username":"alice"},{"platform":"threads"}]'),
       "a byte order mark": `﻿${text}`,
-      "longer than 64 KB": text.replace("{", `{${" ".repeat(65536)}`),
     };
     for (const [name, body] of Object.entries(bodies)) assert.deepEqual(await submitText(worker, body), { status: 400, body: { error: "malformed" } }, name);
+
+    assert.deepEqual(await submitText(worker, text.padEnd(163_841)), { status: 400, body: { error: "malformed" } });
 
     // None of these counted as a submission of the challenge, and none wrote anything.
     assert.equal(await count(), 0);
     // Whitespace and the order of the keys are free; the order of the accounts is not.
     const spaced = withAccounts(` [ {"username":"a-b", "salt":"${good.accounts[0]!.salt}", "platform":"test-example"} , ${JSON.stringify(good.accounts[1])} ] `).replace("{", "{ ");
-    const answer = await submitText(worker, spaced);
+    const answer = await submitText(worker, spaced.padEnd(163_840));
     assert.equal(answer.status, 201, JSON.stringify(answer.body));
     assert.equal(kindsOf(answer.body), "test-example first, threads first");
     await wantError(worker, good, 400, "challenge_used");
@@ -296,8 +298,7 @@ describe("the proof", () => {
       const s = await sub(worker, newCard(), root, "threads:alice");
       await wantError(worker, { ...s, circuit: "0".repeat(64) }, 400, "proof", "no such circuit");
       await wantError(worker, { ...s, circuit: circuitOf("G2") }, 400, "proof", "the other issuer's circuit");
-      await wantError(worker, s, 400, "proof", "placeholder bytes are no proof");
-      for (let i = 0; i < 2; i++) await wantError(worker, s, 400, "proof");
+      for (let i = 0; i < 3; i++) await wantError(worker, s, 500, "internal", "the test Worker has no Container");
       await wantError(worker, s, 400, "challenge_attempts");
     } finally {
       await worker.setVerifier("stand-in");
@@ -314,7 +315,7 @@ describe("the proof", () => {
     assert.equal(res.status, 500);
     assert.deepEqual(JSON.parse(await res.text()), { error: "internal" });
     const lines = worker.logLines().slice(before);
-    assert.deepEqual(lines.map((l) => JSON.parse(l)), [{ event: "internal_error", id: res.headers.get("X-Request-Id"), endpoint: "/api/v1/records", where: "verifier", error: "EngineError" }]);
+    assert.deepEqual(lines.map((l) => JSON.parse(l)), [{ event: "internal_error", id: res.headers.get("X-Request-Id"), endpoint: "/api/v1/records", where: "verifier", error: "Error" }]);
     assert.equal(await count(), 0);
     assert.equal((await state(s.scoped_id)).last_card_proof, null);
     await mustSubmit(worker, s, "threads first");
@@ -361,7 +362,7 @@ describe("the CRLs", () => {
     await publishCrl(worker, { issuer: "G3", number: 2, thisUpdate: new Date(CRL_TIME.getTime() + 4 * DAY_MS), serials: [11, 12] });
     await mustSubmit(worker, await sub(worker, newCard(), root, "threads:alice"), "threads first");
     // An issuer without a CRL in the mirror is stale too.
-    await wantError(worker, { ...(await sub(worker, newCard(), root, "threads:alice")), issuer: "G2", circuit: circuitOf("G2") }, 503, "crl_stale");
+    await wantError(worker, { ...(await sub(worker, newCard(), root, "threads:alice")), issuer: "G2", circuit: circuitOf("G2"), proof: proofText(0, 0, "G2") }, 503, "crl_stale");
   });
 
   // The CRLs of these tests: A, then B an hour later, each with a revocation more, so each has a root of its own.
@@ -405,6 +406,31 @@ describe("the CRLs", () => {
     // The next round finds nothing new and tells the object the same two CRLs.
     await worker.runSchedule();
     await wantError(worker, await sub(worker, newCard(), a, "threads:alice"), 400, "root");
+  });
+
+  test("a same-number CRL that repeats an older root starts its own two-minute grace period", async () => {
+    await fresh();
+    const r1 = "01".repeat(32);
+    const r2 = "02".repeat(32);
+    const crl = (root: string, sha256: string) => ({ root, sha256, crlNumber: "1", crlDate: "2026-11-20" });
+    const a = crl(r1, "a".repeat(64));
+    const b = crl(r2, "b".repeat(64));
+    const c = crl(r1, "c".repeat(64));
+    await worker.proofLog.setNewestCrls({ G2: [], G3: [a] });
+    await worker.setClock(later(3 * MINUTE));
+    await worker.proofLog.setNewestCrls({ G2: [], G3: [b, a] });
+    const arrived = 4 * MINUTE;
+    await worker.setClock(later(arrived));
+    await worker.proofLog.setNewestCrls({ G2: [], G3: [c, b] });
+
+    await worker.setClock(later(arrived + 1000));
+    await mustSubmit(worker, await sub(worker, newCard(), r2, "threads:alice"), "threads first");
+    await worker.setClock(later(arrived + GRACE));
+    await worker.proofLog.restart();
+    await mustSubmit(worker, await sub(worker, newCard(), r2, "threads:alice"), "threads first");
+    await worker.setClock(later(arrived + GRACE + 1));
+    await wantError(worker, await sub(worker, newCard(), r2, "threads:alice"), 400, "root");
+    await mustSubmit(worker, await sub(worker, newCard(), r1, "threads:alice"), "threads first");
   });
 
   test("two rounds of the mirror at once, the slower one telling an older pair: once the newest is told again, it has its first time, and the older ones are not taken for new", async () => {
@@ -704,10 +730,10 @@ describe("which verifier `records` asks in the test build", () => {
   });
   after(() => own.close());
 
-  test("the deployed one, unless a test asks for the stand-in: placeholder bytes the stand-in accepts are proof", async () => {
+  test("the default verifier refuses writes when the Container is unavailable", async () => {
     await freshProofLog(own);
     const root = await publishG3(own);
-    await wantError(own, await sub(own, newCard(), root, "threads:alice"), 400, "proof");
+    await wantError(own, await sub(own, newCard(), root, "threads:alice"), 500, "internal");
     assert.equal((await checkProofLog(own)).length, 0);
   });
 
@@ -719,7 +745,7 @@ describe("which verifier `records` asks in the test build", () => {
     await own.restart();
     // The clock and the settings went with the restart: the same again, on a new proof log.
     await freshProofLog(own);
-    await wantError(own, await sub(own, newCard(), await publishG3(own), "threads:alice"), 400, "proof");
+    await wantError(own, await sub(own, newCard(), await publishG3(own), "threads:alice"), 500, "internal");
     assert.equal((await checkProofLog(own)).length, 0);
   });
 });

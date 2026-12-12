@@ -20,7 +20,7 @@
 
 ### 寫滿的紀錄檔搬到 R2
 
-證明紀錄每 1,000 筆切一檔（`spec/record.md`「The published proof log」）。一檔寫滿之後，證明紀錄的 Durable Object 把它和它的雜湊清單寫進資料儲存桶（ADR-0027），讀回來核對過，才刪掉自己存的那 1,000 筆。程式在 [`src/proof-log.ts`](../src/proof-log.ts) 的 `#moveFile` 和 [`src/proof-log-files.ts`](../src/proof-log-files.ts)；檔名和雜湊清單的寫法在 `protocol/`（`proofLogFileName`、`hashListName`、`hashList`），拿 `spec/vectors/record.json` 的紀錄目錄核對。測試在 [`test/proof-log-files.test.ts`](../test/proof-log-files.test.ts)。
+證明紀錄每 100 筆切一檔（`spec/record.md`「The published proof log」）。一檔寫滿之後，證明紀錄的 Durable Object 把它和它的雜湊清單寫進資料儲存桶（ADR-0027），讀回來核對過，才刪掉自己存的那 100 筆。程式在 [`src/proof-log.ts`](../src/proof-log.ts) 的 `#moveFile` 和 [`src/proof-log-files.ts`](../src/proof-log-files.ts)；檔名和雜湊清單的寫法在 `protocol/`（`proofLogFileName`、`hashListName`、`hashList`），拿 `spec/vectors/record-circom.json` 的紀錄目錄核對。測試在 [`test/proof-log-files.test.ts`](../test/proof-log-files.test.ts)。
 
 寫滿的紀錄檔送 `public, max-age=3600`。雜湊清單送 `public, max-age=31536000, immutable`。部署後，每小時的排程依檔案順序檢查最多八個寫滿的檔。舊檔的位元組和物件記下的 SHA-256 相符，才用一小時的標頭重寫並讀回核對。舊標頭已送出的回應仍可能被快取一年。維護者可依[清除資料網域快取的步驟](clear-test-proof-log.md#清空測試的證明紀錄)清除 CDN 快取。瀏覽器與第三方已存的副本仍在。
 
@@ -30,20 +30,20 @@
 - 紀錄檔標 `application/x-ndjson`。這不是 IANA 註冊的型別，只是這種一行一個 JSON 的檔常見的寫法；`iamreal-verify` 和照規格讀證明紀錄的人都不看它。
 - 清冊存檔（`crl/` 底下）的物件寫入時沒有設 `Content-Type`，已經寫出去的不動，所以兩邊不同。
 
-**寫入第 1,000 筆的回應不等 R2。** 寫 R2 是非同步的，放不進寫入一筆的那個 SQLite 交易；等 R2 的時候，物件照常收別的請求，新的紀錄屬於下一檔，搬檔不讀它們。
+**寫入第 100 筆的回應不等 R2。** 寫 R2 是非同步的，放不進寫入一筆的那個 SQLite 交易；等 R2 的時候，物件照常收別的請求，新的紀錄屬於下一檔，搬檔不讀它們。
 
 - **先寫紀錄檔，再寫清單。** 規格說沒有紀錄檔的雜湊清單是一個問題（「There is no list without a log file」），所以任何時刻儲存桶裡不會有清單而沒有它的紀錄檔。
 - **失敗後重做，第一次只等一分鐘也不更短**，是為了避開 R2 的限制：同一個物件一秒最多寫一次，超過回 `429`（[R2 limits](https://developers.cloudflare.com/r2/platform/limits/)：「Maximum concurrent writes to the same object name (key)：1 per second」，2026-11-20 讀的）。
 - **寫入時帶著 SHA-256**（`put` 的 `sha256` 選項）。只靠讀回來核對的話，錯的位元組要等寫進去之後才看得出來，那時它已經帶著可快取的標頭在公開的網址上，至少留到一分鐘後重寫。R2 的文件寫這個選項是「A SHA-256 hash to use to check the received object's integrity」（[R2 Workers API](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/)，2026-11-20 讀的），沒有寫不符時會怎樣。**不符時的行為是在本機的 workerd 上看到的，Cloudflare 上還沒確認**：`put` 丟例外（「The SHA-256 checksum you specified did not match what we received」），物件沒有被寫入。所以讀回來核對照樣留著：它不靠這個選項，也管得到「R2 存下來的和它收到的不同」和標頭。
 - **讀回來核對靠得住的理由**：R2 的寫入是強一致的，寫入成功之後的讀取一定看得到新的物件（[R2 Workers API](https://developers.cloudflare.com/r2/api/workers/workers-api-reference/)：「R2 writes are strongly consistent. Once the Promise resolves, all subsequent read operations will see this key value pair globally」，2026-11-20 讀的）。
 
-**最後一檔和寫滿的檔同名，所以最後一檔只能從 alarm 的定時工作裡寫**：定時工作在一次 alarm 裡一件做完才做下一件，寫最後一檔就不會落在搬檔「讀回來核對過」和「刪掉紀錄」之間；從別的地方寫，可能把剛核對過的 1,000 行蓋成比較短的舊檔，而物件接著就刪了那 1,000 筆。
+**最後一檔和寫滿的檔同名，所以最後一檔只能從 alarm 的定時工作裡寫**：定時工作在一次 alarm 裡一件做完才做下一件，寫最後一檔就不會落在搬檔「讀回來核對過」和「刪掉紀錄」之間；從別的地方寫，可能把剛核對過的 100 行蓋成比較短的舊檔，而物件接著就刪了那 100 筆。
 
-**記憶體**：一檔約 20 MB（一筆約 20 KB，幾乎都是證明）。搬檔時各行直接寫進一塊緩衝區，寫入後讀回來是邊讀邊比，不另外存一份。重建衍生表的那條路不一樣：一次讀一檔，但那一檔同時有位元組、解出來的字串和切好的 1,000 行在記憶體裡，另外有一張每張卡片一項的表（規則的狀態），隨卡片數變大、沒有上限。都沒有量過。
+**記憶體**：一個寫滿 G3 紀錄的檔案約 15 MB（一筆約 151 KB，幾乎都是證明）。搬檔時各行直接寫進一塊緩衝區，寫入後讀回來是邊讀邊比，不另外存一份。重建衍生表的那條路不一樣：一次讀一檔，但那一檔同時有位元組、解出來的字串和切好的 100 行在記憶體裡，另外有一張每張卡片一項的表（規則的狀態），隨卡片數變大、沒有上限。都沒有量過。
 
-**只在本機的 workerd 上跑過，Cloudflare 上還沒看過的**：一次寫一個 20 MB 的物件、讀回來要多久；搬檔時物件的記憶體高點；R2 寫入失敗時實際丟的是什麼。測試的證明紀錄現在不到 1,000 筆，第一次寫滿時要看 `wrangler tail` 有沒有 `full_file_not_moved`，和 `test-data.iamreal.tw/proof-log/0000000000000000.jsonl` 的回應標頭。
+**只在本機的 workerd 上跑過，Cloudflare 上還沒看過的**：一次寫一個約 15 MB 的物件、讀回來要多久；搬檔時物件的記憶體高點；R2 寫入失敗時實際丟的是什麼。切換後測試的證明紀錄第一次寫滿時要看 `wrangler tail` 有沒有 `full_file_not_moved`，和 `test-data.iamreal.tw/proof-log/0000000000000000.jsonl` 的回應標頭。
 
-**Go 讀得懂**：`test/proof-log-files.test.ts` 寫入 2,001 筆，把 R2 的模擬裡的紀錄目錄抄到一個目錄，跑 `go test -run '^TestWorkerDirectory$' ./cmd/iamreal-verify`（環境變數 `IAMREAL_WORKER_DIRECTORY` 指到那個目錄；[`cmd/iamreal-verify/worker_directory_test.go`](../../cmd/iamreal-verify/worker_directory_test.go)）。要有 `go`；沒有時跳過，設了 `CI` 或 `IAMREAL_BB` 時沒有 `go` 是失敗。
+**Go 讀得懂**：`test/proof-log-files.test.ts` 寫入 201 筆，把 R2 的模擬裡的紀錄目錄抄到一個目錄，跑 `go test -run '^TestWorkerDirectory$' ./cmd/iamreal-verify`（環境變數 `IAMREAL_WORKER_DIRECTORY` 指到那個目錄；[`cmd/iamreal-verify/worker_directory_test.go`](../../cmd/iamreal-verify/worker_directory_test.go)）。要有 `go`；沒有時跳過，設了 `CI` 或 `IAMREAL_SPARTAN_VERIFY` 時沒有 `go` 是失敗。
 
 ### 每天換日公布證明紀錄
 
@@ -78,7 +78,7 @@
   - 複本讀兩遍：第一遍算長度和 SHA-256（`crypto.DigestStream`），第二遍當串流寫給 R2（`writeStreamAndReadBack`）。R2 只收知道長度的串流，所以串流接過一個給定長度的 `FixedLengthStream`。
   - 這幾件在本機的 workerd 上試過（2026-11-21）：給長度的串流 `put` 寫得進去，邊讀邊算的 SHA-256 和整塊算的相同；SHA-256 給錯、長度不符時 `put` 失敗，儲存桶裡沒有那個物件；沒給長度的串流 `put` 直接被拒。
 - **宣告總覽**一列約 150 個位元組加每個帳號約 60 個位元組。卡片很多時要多久、物件要等多久，還沒量：`test/publication-size.ts` 只寫卡片狀態表、沒有紀錄，衍生表是空的（#196 一起量）。
-- **最後一檔**最多 999 行，和搬檔一樣直接寫進一塊緩衝區（`#storedFile`），只有一份位元組，快寫滿時約 20 MB；它和雜湊清單寫完、放掉之後才開始寫卡片狀態檔。
+- **最後一檔**最多 99 行，和搬檔一樣直接寫進一塊緩衝區（`#storedFile`），只有一份位元組，快寫滿 G3 紀錄時約 15 MB；它和雜湊清單寫完、放掉之後才開始寫卡片狀態檔。
 - 複本在 SQLite 裡複製，不經過 JavaScript。SQLite 複製時用的記憶體算不算在 isolate 的 128 MB 裡（[Workers limits](https://developers.cloudflare.com/workers/platform/limits/)：「Each isolate can consume up to 128 MB of memory, including the JavaScript heap and WebAssembly allocations」，2026-11-20 讀的），還沒量（#196）。
 
 **本機 workerd 上量到的**（2026-11-21，Apple Silicon 的 Mac）：
@@ -111,11 +111,11 @@
 
 | | [`test/publication-verify.test.ts`](../test/publication-verify.test.ts) | [`test/records-real.test.ts`](../test/records-real.test.ts) 的第二項 |
 |---|---|---|
-| 證明 | 佔位的位元組；後端用替身驗證器，Go 用它測試的假驗證器 | 真的證明；後端用部署的驗證器，Go 用原生的 `bb`（要設 `IAMREAL_BB`） |
-| Go 怎麼跑 | `go test -run '^TestWorkerData$' ./cmd/iamreal-verify`：指令的 `run`，只給 `-proof-log test -data <R2 的模擬抄下來的目錄>` | `go build -tags iamrealtest` 建出來的執行檔，`-data` 加測試建置才有的 `-test-issuers` |
+| 證明 | 佔位的位元組；後端用替身驗證器，Go 用它測試的假驗證器 | 真的證明；後端用部署的驗證器，Go 用原生的 `spartan-verify`（需指定驗證器和金鑰目錄） |
+| Go 怎麼跑 | `go test -run '^TestWorkerData$' ./cmd/iamreal-verify`：指令的 `run`，只給 `-proof-log test -data <R2 的模擬抄下來的目錄>` | `go build -tags iamrealtest` 建出來的執行檔，給 `-spartan-verify`、`-vk-dir`、`-data` 和測試建置的 `-test-issuers` |
 | 結果 | 結束碼 0；2,003 筆每一筆有效、指紋相同；指紋檔三行、三份雜湊清單都對；卡片狀態檔 1,998 張都是相同、沒有跳過；清冊存檔的索引和重建的相同；三張改過清單的卡片的現況和 `card-state` 相同 | 結束碼 0；11 筆每一筆有效；指紋檔的每一行、一份雜湊清單都對；卡片狀態檔 2 張都是相同 |
 
-假卡片的那一個比不到的只有證明；真的證明的那一個只有 11 筆，沒有跨過 1,000 筆。
+假卡片的那一個比不到的只有證明；真的證明的那一個只有 11 筆，沒有跨過 100 筆。
 
 ### 紀錄規則和 Go 的 `prooflog/` 逐筆比對
 
@@ -136,7 +136,7 @@ IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.
 
 **什麼時候要跑第 3 層**：改到紀錄規則的狀態怎麼存、怎麼讀的時候，也就是 `src/proof-log.ts` 的 `ruleState`、`keepRuleState`、`accountCards`，`src/card-table.ts`，數卡片查的衍生表（`src/views.ts` 的 `viewOf`、`writeView`、`accountCards`），和這些表的結構；刪掉舊的後端之前也要跑一次。PR 的說明寫跑的結果。為什麼不是每個 PR 都跑：規則本身的不同由第 2 層擋著，存了再讀的不同由第 1 層擋著（標準答案的每一案，每筆之間重啟），兩層都在改到 `typescript` 清單的 PR 和合併佇列跑；第 3 層多守的是長序列累積出來的狀態存了再讀，只有上面那幾處會改變它，而每個 PR 多跑約 2 分鐘（維護者 2026-11-20 決定）。CI 上不在這些路徑有改時自動跑。這是 [#69](https://github.com/iamreal-tw/iamreal/issues/69) 施工時定的（那張票把這個問題留給施工的人），不是量過之後的結論，維護者可以改。理由：`checks.yml` 的工作固定是四個必要檢查，要照路徑多跑一項就得多一個工作流程檔和它在 `test/workflows.ts` 的一份白名單，換來的只是上面那幾處有改時少一個手動的步驟。所以改到上面那幾處、或要刪掉舊的後端時，在這個目錄手動跑 `IAMREAL_SEQUENCE_STORAGE=1 node --experimental-strip-types --test test/sequence.test.ts`，PR 的說明寫結果；沒改到的 PR 寫明沒改到。
 
-要有 `go`：沒有時跳過，但設了 `CI` 或 `IAMREAL_BB` 時沒有 `go` 是失敗，和 `test/workflows.test.ts` 相同。
+要有 `go`：沒有時跳過，但設了 `CI` 或 `IAMREAL_SPARTAN_VERIFY` 時沒有 `go` 是失敗，和 `test/workflows.test.ts` 相同。
 
 測試把序列寫進 `worker/test-output/sequence-…/events.json`，跑 `go test -count=1 -run '^TestSequenceAnswers$' ./prooflog`（環境變數 `IAMREAL_PROOF_LOG_SEQUENCE` 指到那個目錄），Go 把答案寫成同一個目錄的 `answers.json`。`test-output/` 不進版控（`worker/.gitignore`）：每一項都過時刪掉這個目錄；有任何一項失敗（包括 Go 那邊失敗、最後的現況不同）時留著，失敗的訊息寫著路徑。產生序列和比對的程式在 [`test/sequence.ts`](../test/sequence.ts) 和 [`prooflog/sequence_test.go`](../../prooflog/sequence_test.go)。
 

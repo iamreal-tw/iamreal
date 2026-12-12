@@ -36,7 +36,7 @@
 - 連線紀錄、使用統計：ADR-0022、ADR-0032、`privacy/`
 - 證明紀錄只增不改、每天公布指紋：ADR-0005、ADR-0021、`spec/record.md`「Record hash and the proof log fingerprint」
 - 證明紀錄公開在資料網域：ADR-0027；開頭的「證明紀錄」連到 `/proof-log`（「所有島民證明」，`proof-log-page.md`），那一頁有下載
-- 任何人都能重算：ADR-0025、ADR-0030、`cmd/iamreal-verify/README.md`。這一頁不寫我們每天自己重算、不寫兩份實作（維護者 2026-12-06 定）：寫兩份實作時要照實寫出共用 Barretenberg 的那一層（ADR-0030），這一頁不講到那一層，就整件不寫。對外的頁面現在都沒有說明每天的獨立驗證
+- 任何人都能重算：ADR-0025、ADR-0030、`cmd/iamreal-verify/README.md`。這一頁不寫我們每天自己重算、不寫兩份實作（維護者 2026-12-06 定）：寫兩份實作時要說明兩邊共用 Spartan2 和 `spartan-verify` 做證明的密碼學驗證（ADR-0030），這一頁不講到那一層，就整件不寫。對外的頁面現在都沒有說明每天的獨立驗證
 - 一個 Threads 帳號、最多改 5 次：ADR-0017、ADR-0018
 - 演算法由 AI 做過設計層面的檢查，還沒有外部的專家審查：ADR-0007（不寫模型名稱，和 ADR-0007 一致）
 - 島民證明的限制：

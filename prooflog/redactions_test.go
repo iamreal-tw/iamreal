@@ -114,7 +114,7 @@ func TestRedactedSlotsAndHistories(t *testing.T) {
 		for i, list := range lists {
 			seq := uint64(i + 1)
 			day := fmt.Sprintf("2026-12-%02d", seq)
-			r := verifier.Record{Seq: seq, ScopeString: "iamreal-test:public:0__________", ScopedID: "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880", Challenge: day + ".000G40R40M30E209185GR38E1W", Issuer: "G3", SMTRoot: rootOf(seq), Circuit: strings.Repeat("0", 64), Proof: base64.StdEncoding.EncodeToString(make([]byte, verifier.ProofLength))}
+			r := verifier.Record{Seq: seq, ScopeString: "iamreal-test:public:0__________", ScopedID: "7K2Q9FM4XD000000000000000000000000000000000000000000", Challenge: day + ".000G40R40M30E209185GR38E1W", Issuer: "G3", SMTRoot: rootOf(seq), Circuit: strings.Repeat("0", 64), Proof: base64.StdEncoding.EncodeToString(make([]byte, verifier.MaxProofLength))}
 			for _, a := range list {
 				r.Accounts = append(r.Accounts, verifier.Account{Platform: a.Platform, Username: a.Username, Salt: a.Salt, HiddenCommitment: a.Commitment})
 			}

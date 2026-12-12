@@ -1,8 +1,7 @@
 // Opens a running page (for example `pnpm local`'s) in headless Chrome, at
 // the first screen (step 1, before you start), and stops there, before "read the card": the component is never
 // asked anything, so this can run with a real card in the reader. Checks the
-// headers, that the page is cross-origin isolated, that the proof engine
-// started, that no Content-Security-Policy was violated and that the page
+// headers, that the page runs without cross-origin isolation, that no Content-Security-Policy was violated and that the page
 // connected only to its own origin.
 //
 // The Content-Security-Policy it expects is the one of the build at that
@@ -17,11 +16,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { COPY } from "../../src/ui/copy.ts";
 import { Browser } from "./cdp.ts";
-import { CONTENT_SECURITY_POLICY, ISOLATION_HEADERS, OPENER_HEADERS, TEST_SITE_CONTENT_SECURITY_POLICY } from "./headers.ts";
+import { CONTENT_SECURITY_POLICY, OPENER_HEADERS, TEST_SITE_CONTENT_SECURITY_POLICY } from "./headers.ts";
 
 const url = process.argv[2];
 if (!url) throw new Error("usage: smoke.ts URL");
-/** The production log's site (worker/src/settings.ts, SITE_HOSTS); any other is a test log's. */
+/** The production log's site (worker/src/site-hosts.ts, SITE_HOSTS); any other is a test log's. */
 const production = new URL(url).hostname === "iamreal.tw";
 const out = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "test-output", "smoke");
 mkdirSync(out, { recursive: true });
@@ -42,11 +41,9 @@ check(
   doc?.headers["content-security-policy"] === (production ? CONTENT_SECURITY_POLICY : TEST_SITE_CONTENT_SECURITY_POLICY),
   `Content-Security-Policy, the ${production ? "production" : "test"} log's site's`,
 );
-check(doc?.headers["document-isolation-policy"] === ISOLATION_HEADERS["Document-Isolation-Policy"], "Document-Isolation-Policy");
+check(doc?.headers["document-isolation-policy"] === undefined, "Document-Isolation-Policy");
 check(doc?.headers["cross-origin-opener-policy"] === OPENER_HEADERS["Cross-Origin-Opener-Policy"], "Cross-Origin-Opener-Policy");
-check(await page.eval<boolean>("crossOriginIsolated"), "cross-origin isolated");
-const engine = await page.waitFor<number>(`performance.getEntriesByName("iamreal:engine_engine_total")[0]?.duration`, "the engine", 60_000).catch(() => 0);
-check(engine > 0, `the proof engine started (${Math.round(engine)} ms)`);
+check(!(await page.eval<boolean>("crossOriginIsolated")), "the page runs without cross-origin isolation");
 check((await page.text()).includes(COPY.before.title), "the first screen, step 1 (nothing clicked)");
 const origin = new URL(url).origin;
 const outside = browser.requests.filter((r) => ["page", "worker"].includes(r.targetType) && !r.url.startsWith("about:") && new URL(r.url).origin !== origin);

@@ -1,14 +1,14 @@
 // A production build (vite.config.ts, mode "production") holds MOICA's
 // issuer keys and the component's real address, the public proof log's scope
-// string, the data domain https://data.iamreal.tw (ADR-0027), and nothing of
+// string, its data and proving key domains (ADR-0027), and nothing of
 // the tests: no fake card, no test issuer keys, no fake component, no test
 // platform. The build for a real card on this computer (mode "localcard",
 // worker/'s `pnpm local`) holds MOICA's keys and the real component too and nothing
 // of the tests, but signs the test log's scope string and knows the test
-// log's platforms; it fetches the CRL from its own origin (the local
-// server), so it names no data domain. The test site's build (mode
+// log's platforms; it fetches the CRL and keys from its own origin, the local
+// server. The test site's build (mode
 // "testsite", what a deploy of test.iamreal.tw serves at /proof) is the local
-// one with the test log's data domain, https://test-data.iamreal.tw, and
+// one with the test site's data and proving key domains, and
 // the mark of a test log (design/copy/test-site.md) with the date it is
 // built with.
 import assert from "node:assert/strict";
@@ -61,10 +61,10 @@ function loadedBy(files: Map<string, string>, page: string): string[] {
 }
 
 /**
- * What both builds hold, and what neither does. `dataOrigin` is the one other origin the build may name, if any;
+ * `fileOrigins` are the domains from which this build can fetch files;
  * `appLink`, the app domain's link, the one other the screens link to (not a request: a link the cardholder follows).
  */
-function realCardOnly(code: string, mode: string, dataOrigin: string | null, appLink: string | null = null): void {
+function realCardOnly(code: string, mode: string, fileOrigins: readonly string[], appLink: string | null = null): void {
   assert.ok(code.length > 100_000, `${mode}: the build has its scripts`);
   // MOICA's component and issuer keys (the first hex digits of G2's and G3's moduli).
   assert.ok(code.includes("http://localhost:61161"), `${mode}: the component's address`);
@@ -73,15 +73,15 @@ function realCardOnly(code: string, mode: string, dataOrigin: string | null, app
   for (const s of ["the card signs 31 bytes", "__IAMREAL_TEST", "FakeCard", "fake-component", "testIssuer", "PRIVATE KEY", "pkcs8"]) {
     assert.ok(!code.includes(s), `${mode}: the build contains ${JSON.stringify(s)}`);
   }
-  // The only addresses outside the page's own origin are the component's and the data domain's, and the app domain's link.
+  // The only addresses outside the page's own origin are the component's, the public file domains and the app domain's link.
   const urls = new Set([...code.matchAll(/https?:\/\/[A-Za-z0-9.-]+(?::\d+)?/g)].map((m) => m[0]));
   for (const u of urls) {
     // Names in comments of the libraries (licences, specifications) are not requests; the page's CSP
-    // allows only its own origin and the data domain, so these could not be fetched anyway.
-    if (u === "http://localhost:61161" || u === dataOrigin || (appLink !== null && u === new URL(appLink).origin)) continue;
+    // allows only its own origin and the public file domains.
+    if (u === "http://localhost:61161" || fileOrigins.includes(u) || (appLink !== null && u === new URL(appLink).origin)) continue;
     assert.ok(!/localhost|127\.0\.0\.1|iamreal/.test(u), `${mode}: the build names ${u}`);
   }
-  if (dataOrigin !== null) assert.ok(urls.has(dataOrigin), `${mode}: the data domain ${dataOrigin}`);
+  for (const origin of fileOrigins) assert.ok(urls.has(origin), `${mode}: uses ${origin}`);
   // The link whole, as the QR code holds it; no app domain at all in a build without one.
   if (appLink !== null) assert.match(code, new RegExp(`["'\`]${appLink.replaceAll(".", "\\.")}["'\`]`), `${mode}: the app domain's link ${appLink}`);
   else assert.ok(!/["'`]https:\/\/[a-z-]*app\.iamreal\.tw/.test(code), `${mode}: no app domain`);
@@ -89,7 +89,7 @@ function realCardOnly(code: string, mode: string, dataOrigin: string | null, app
 
 test("a production build holds nothing of the tests, and signs the public proof log's scope string", async () => {
   const code = await codeOf("production");
-  realCardOnly(code, "production", "https://data.iamreal.tw");
+  realCardOnly(code, "production", ["https://data.iamreal.tw", "https://keys.iamreal.tw"]);
   assert.ok(code.includes("iamreal:public:0_______________"), "the public proof log's scope string");
   // The test log's second platform is not in it (src/presentations/test-example.ts).
   assert.ok(!code.includes("Example (no real service)"), "the production build has test-example's definition");
@@ -97,7 +97,7 @@ test("a production build holds nothing of the tests, and signs the public proof 
 
 test("the local build (pnpm local): MOICA's keys and component, nothing of the tests, the test log's scope string, Threads only", async () => {
   const code = await codeOf("localcard");
-  realCardOnly(code, "localcard", null);
+  realCardOnly(code, "localcard", []);
   // The proof log of src/target-local.ts: the test one. Both scope strings are in the table of
   // protocol/src/scope.ts; the target picks the test one (checked in Node below).
   assert.ok(code.includes("iamreal-test:public:0__________"), "the test log's scope string");
@@ -110,10 +110,10 @@ const CLEARED_ON = "2026-10-31";
 /** The sentence beside the mark of a test log (design/copy/test-site.md), up to its date. */
 const MARK = /```\n(.*)\d{4}-\d{2}-\d{2}\n```/.exec(readFileSync(join(web, "..", "design", "copy", "test-site.md"), "utf8"))![1]!;
 
-test("the test site's build: MOICA's keys and component, nothing of the tests, the test log's scope string, its data domain and no other address, the test site's links, the mark of a test log", async () => {
+test("the test site's build: MOICA's keys and component, nothing of the tests, the test log's scope string, its data and proving key domains, the test site's links, the mark of a test log", async () => {
   process.env.IAMREAL_TEST_PROOF_LOG_CLEARED_ON = CLEARED_ON;
   const { files, code } = await buildOf("testsite").finally(() => delete process.env.IAMREAL_TEST_PROOF_LOG_CLEARED_ON);
-  realCardOnly(code, "testsite", "https://test-data.iamreal.tw", "https://test-app.iamreal.tw/");
+  realCardOnly(code, "testsite", ["https://test-data.iamreal.tw", "https://test-keys.iamreal.tw"], "https://test-app.iamreal.tw/");
   assert.ok(code.includes("iamreal-test:public:0__________"), "the test log's scope string");
   assert.ok(!code.includes("Example (no real service)"), "the test site's build has test-example's definition (#309: Threads only)");
   assert.ok(!code.includes("https://data.iamreal.tw"), "not the production log's data domain");
@@ -171,12 +171,14 @@ test("the local target signs the test log's scope string; the production target 
   // The CRL archive: on the data domain (ADR-0027); the local build's on the local server, its own origin.
   assert.equal(production.DATA_ORIGIN, "https://data.iamreal.tw");
   assert.equal(local.DATA_ORIGIN, "");
+  assert.equal(local.PROVING_KEY_ORIGIN, "");
+  assert.equal(production.PROVING_KEY_ORIGIN, "https://keys.iamreal.tw");
   // Threads only in every build of a real card (#309); test-example is the headless tests' (test/e2e/target.ts).
   assert.deepEqual(local.PRESENTATIONS.map((p) => p.platform), ["threads"]);
   assert.deepEqual(production.PRESENTATIONS.map((p) => p.platform), ["threads"]);
 });
 
-test("the test site's target is the local one but for the data domain and the site: the test log's, https://test-data.iamreal.tw and test.iamreal.tw", async () => {
+test("the test site's target uses the test data and proving key domains and links to the test site", async () => {
   const site = await import("../src/target-test-site.ts");
   const local = await import("../src/target-local.ts");
   const { scopeOf } = await import("iamreal-protocol/scope.ts");
@@ -186,6 +188,7 @@ test("the test site's target is the local one but for the data domain and the si
   assert.equal(site.IDLE_LIMIT_MS, local.IDLE_LIMIT_MS);
   assert.deepEqual(site.PRESENTATIONS, local.PRESENTATIONS);
   assert.equal(site.DATA_ORIGIN, "https://test-data.iamreal.tw");
+  assert.equal(site.PROVING_KEY_ORIGIN, "https://test-keys.iamreal.tw");
   // The link of the last screen: the card's page on the site of the build's proof log. On the test site, as
   // design/copy/test-site.md writes the address of a page of a card (寫出島民證明網址的地方).
   const copy = readFileSync(join(web, "..", "design", "copy", "test-site.md"), "utf8");

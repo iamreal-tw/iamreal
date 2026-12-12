@@ -14,6 +14,7 @@ import tw.iamreal.app.card.Card
 import tw.iamreal.app.card.CardConnection
 import tw.iamreal.app.card.CardException
 import tw.iamreal.app.card.TapCancel
+import tw.iamreal.app.core.ProofFiles
 import tw.iamreal.app.core.DeviceCore
 import java.time.Instant
 
@@ -239,7 +240,7 @@ class CountsTest {
         override val card = card
         override fun config() = config()
         override fun openSession(): Long = throw AssertionError("no session before the card is read")
-        override fun bundled(name: String): ByteArray = throw AssertionError("no file before the card is read")
+        override fun proofFiles(issuer: String): ProofFiles = throw AssertionError("no file before the card is read")
         override fun now() = r.nowMs
         override val appBuild = 1
         override val crlNumbers = object : CardProof.CrlNumbers {

@@ -48,7 +48,7 @@
 | 多感應的一次：卡片離開（PIN 是第一次感應時卡片接受過的那一個時，不論這一次送出了沒有）、沒有感應到、換了卡（第一代的卡片也算）、在面板上按了「取消」 | 停在輸入 PIN 的畫面，PIN 留在記憶體，欄位不能改，「再感應一次」只重做那一次；按畫面上的「取消」時，app 清除 PIN 和簽章，回到主畫面 |
 | 多感應的一次，PIN 是重新輸入的（到過「確認」又按「上一步」） | 在面板上按「取消」，不寫原因，PIN 回到欄位裡，可以改；其他情況欄位不能改，卡片接受了 PIN 之後才離開也是，按鈕是「上一步」「再感應一次」，「上一步」回到「你的 Threads 帳號」，PIN 清除。停下來寫的句子照上一列 |
 | 離開 app 或鎖上手機，PIN 還在記憶體裡（#947） | 馬上清除 PIN。卡片還沒簽時，回來看到的是輸入 PIN 的畫面，欄位是空的，重新輸入就能接著做；卡片已經簽好時，過卡留在原地；正在感應時，不管卡片貼上來了沒有，這一次感應都中斷、面板收起來，app 不再送任何指令給卡片：PIN 還沒送出的不會送出；PIN 已經送出、卡片還沒簽完的，這一次的簽章不用，也要重新輸入。正在向伺服器拿的東西（題目、清冊、現況）不中斷。已經簽好的簽章留著，照下一列計時；更新和換卡面例外：送出之前離開，app 清除簽章，回到主畫面，最上面寫這次沒有完成。PIN 自己沒有計時：在簽署的畫面停多久都不會結束。算離開的是 app 進到背景（`scenePhase` 是 `.background`）：回主畫面、切到別的 app、鎖上手機。被系統的東西蓋住（`.inactive`）不算：感應卡片的面板、通知中心、控制中心、系統的對話框、開著 app 切換器還沒選別的 app |
-| 卡片簽完滿 5 分鐘還沒按確認 | 5 分鐘從卡片簽好兩段的那一次感應算起，檢查廢止清冊、查現況的時間算在內，多感應的一次不會重新計算。app 清除簽章，還留著等再感應的 PIN 也一起清除，回到主畫面，上面寫原因。請求或感應做到一半時也一樣：面板以失敗收起來，之後才到的回答不再有作用。最後半分鐘不開始多感應的那一次，還在等卡片的面板收起來，一樣回到主畫面（`CardProofFlow.lastTapSeconds`，和 Android 相同）；這之前貼上來的卡片會簽完。app 每秒檢查一次時間，打開面板之前、卡片貼上來要送出 PIN 的那一刻、app 回到前景的那一刻再各檢查一次。按下「確認」的按鈕之後就不再計時，算證明和送出會做完 |
+| 卡片簽完滿 5 分鐘還沒按確認 | 5 分鐘從卡片簽好兩段的那一次感應算起，檢查廢止清冊、查現況的時間算在內，多感應的一次不會重新計算。app 清除簽章，還留著等再感應的 PIN 也一起清除，回到主畫面，上面寫原因。請求或感應做到一半時也一樣：面板以失敗收起來，之後才到的回答不再有作用。最後半分鐘不開始多感應的那一次，還在等卡片的面板收起來，一樣回到主畫面（`CardProofFlow.lastTapSeconds`，和 Android 相同）；及時貼上卡片後，送出 VERIFY 前還會再核對期限。若讀卡或建立安全通道時到期，app 會清除 PIN 並結束感應。app 每秒檢查一次時間，打開面板之前、卡片貼上來要送出 PIN 的那一刻、app 回到前景的那一刻再各檢查一次。按下「確認」的按鈕之後就不再計時，算證明和送出會做完 |
 | app 被系統結束 | 從主畫面重新開始（[PIN、憑證、簽章在哪裡的「不寫磁碟」](#pin憑證簽章在哪裡)） |
 | 這一版比 `config` 的最低版本舊（`min_app`，由核心的 `idc_min_app` 讀，`spec/min-app.md`） | 起算日之前：主畫面最上面提醒（在過卡提醒的那一段上面），照常過卡。起算日當天起：整個畫面換掉主畫面，沒有任何通到感應或 PIN 的按鈕；打開 app、回到 app、回到主畫面、開始一次過卡、按下感應的按鈕的時候各看一次；`config` 之後說可以了，畫面換回主畫面 |
 | `min_app` 讀不懂（包括 app 自己的 build number 不是整數） | 和 `config` 讀不懂相同：留在主畫面，最上面寫原因，不問 PIN、不讀卡 |
@@ -102,7 +102,7 @@
 | `Config/Shared.xcconfig`、`Config/Test.xcconfig` | 最低的 iOS 版本、只做 iPhone、連結哪一份核心；三種 app 的識別碼和測試網站的環境 |
 | `Config/Info.plist`、`Config/IamrealApp.entitlements`、`Config/IamrealAppDev.entitlements` | 讀卡要的宣告（[讀卡的宣告](nfc-declarations.md)）和 app 網域（[app 網域](app-domain.md)）。`Info.plist` 的其他項目照專案檔的設定產生，和這個檔合在一起；entitlement 檔正式 app 和測試 app 用第一個，開發用 build 用第二個 |
 | `IamrealApp.xcodeproj` | 手寫的 Xcode 專案，兩個 target：`IamrealApp`、`IamrealAppTests`。`App/`、`Tests/` 是跟著資料夾走的群組，加檔案不用改專案檔 |
-| `build-core.sh` | 編 `device-core/` 給 iOS 用，並下載、核對 Barretenberg 的靜態函式庫和參數檔 |
+| `build-core.sh` | 編譯 iOS 核心及見證程式，核對並封裝兩代證明產物 |
 | `check-app.sh`、`check-app-test.sh` | 建置時的檢查，和它自己的測試 |
 | `archive.sh`、`check-archive.sh`、`check-archive-test.sh`、`ExportOptions.plist` | 上傳到 TestFlight 的 archive、對它的檢查和檢查的測試、簽章和上傳的設定（[上傳到 TestFlight](upload-to-testflight.md)） |
 | `Tests/` | 在模擬器上跑的測試，包含假卡片（`Tests/FakeCard.swift`） |
@@ -121,7 +121,8 @@
 
 要檢查它們有沒有離開手機，看這幾個檔就夠：
 
-- **PIN**：從畫面的欄位（`CardProofView` 的 `SecureField`，值在 `CardProofModel.pinText`）進 `PIN`（按簽署畫面的「感應卡片，……」時，`CardProofModel.toRead`），同時交給 `CardProofFlow`。卡片簽好的那一刻欄位清空。`PIN` 先保留：確定不用再感應（到了「確認」）時蓋成零，要多感應一次時留到那一次送出之後。PIN 沒有計時（#947）；取消、停下來、卡片回 PIN 不正確、安全通道建立不起來、憑證沒有通過檢查、送 PIN 時卡片離開而卡片還沒有接受過這個 PIN、卡片回了不認得的答案、離開 app 或鎖上手機、簽章滿 5 分鐘時蓋成零。感應沒有做完而 PIN 可以再用時（沒有感應到、卡片離開、換了卡、在面板上按取消），留著等下一次感應。規則是**欄位裡是什麼就送什麼**：感應停下來時按「上一步」，PIN 在欄位裡，可以改、可以刪掉；改過的是另一個 `PIN` 物件，刪掉就沒有 PIN，按下按鈕後不會開始感應。多感應的一次在輸入 PIN 的畫面按（`CardProofModel.confirmCard`）：欄位可以改時，送給卡片的是按下感應的按鈕那一刻欄位裡的字；欄位不能改時（`Screen.takesPIN`），「再感應一次」送的是為這一次感應留著的那一個，感應途中進到欄位的字不算 PIN。卡片有沒有接受過，記在那一個 `PIN` 物件上；再輸入一次就是另一個物件，app 當作卡片沒有接受過。離開 app 時，`CardProofFlow.forgetPIN` 清除 PIN，並中斷正在進行的感應。面板還在等卡片、或正在讀憑證時，貼上來的卡片收不到 PIN（`CardProofFlow.mayBeSent`，在把 PIN 複製給這一次感應之前檢查，檢查和複製之間不等任何東西）；複製之後，`GpkiCard` 送每一道指令之前都看感應中斷了沒有，送 PIN 的那一道也是，檢查和送出之間不等任何東西。複製的那一份在加密成那一道指令之後、送出之前就蓋成零；沒有走到那裡就停下來時，感應結束時蓋成零。收 PIN 的對外介面只有 `CardConnection` 的 `sign` 和 `signTwo`：`GpkiCard` 把它補成 VERIFY 的資料（`CardChannel.pinBlock`），只在安全通道建立之後、加密著送給卡片；安全通道建立不起來（`CardFailure.channel`）、是第一代的卡片（`CardFailure.firstGeneration`）時不送。PIN 的長度或字元沒有卡片收（6 到 10 個可列印的 ASCII 字元以外，`CardChannel.cardTakes`）時，按下按鈕後不會開始感應，app 清除 PIN，請持卡人再輸入一次。`Backend`、`DeviceCore` 沒有任何函式收 PIN
+- **PIN**：從畫面的欄位（`CardProofView` 的 `SecureField`，值在 `CardProofModel.pinText`）進 `PIN`（按簽署畫面的「感應卡片，……」時，`CardProofModel.toRead`），交給 `CardProofFlow` 的 `PinHolder`。第一次感應簽完兩段時，欄位清空，持有者開始計五分鐘。之後重打 PIN 或重做感應都沿用同一期限。到「確認」、取消、停下來或期限到時，持有者蓋成零。離開 app 或鎖上手機時，`CardProofFlow.forgetPIN` 立即清除 PIN 並中斷感應。卡片離開且依規則可重試時，持有者在期限內保留原 PIN。規則是**欄位裡是什麼就送什麼**：感應停下來時按「上一步」，PIN 在欄位裡，可以改、可以刪掉；改過的是另一個 `PIN` 物件，刪掉就沒有 PIN，按下按鈕後不會開始感應。多感應的一次在輸入 PIN 的畫面按（`CardProofModel.confirmCard`）：欄位可以改時，送給卡片的是按下感應的按鈕那一刻欄位裡的字；欄位不能改時（`Screen.takesPIN`），「再感應一次」送的是為這一次感應留著的那一個，感應途中進到欄位的字不算 PIN。卡片有沒有接受過，記在那一個 `PIN` 物件上；再輸入一次就是另一個物件，app 當作卡片沒有接受過。
+- **VERIFY 的 PIN**：`CardConnection.sign` 和 `signTwo` 一開始只收到 `PinSource`。讀過憑證、檢查安全通道之後，`GpkiCard` 才以 `take` 同步核對期限並取出一份明文，只能取用一次。過期會清除持有者的 PIN 並結束過卡。取出的明文和補成 10 個位元組的資料在送出加密指令前蓋成零。等待卡片回應時，持有者仍可保留重試用的 PIN。第一次感應另有 `SecureField` 綁定的 `pinText` 字串，兩段簽好時才清空；重試回填欄位時會用 `PIN.text` 產生字串。流程自己的計時器到期時中斷感應、清除 PIN、憑證和簽章，再通知畫面。畫面計時延後時，VERIFY 照樣核對期限。`Backend` 和 `DeviceCore` 沒有函式收 PIN
 - **送 PIN 的感應**：`CardProofFlow.withPIN` 每一次都先讀憑證，通過了才把 PIN 交給卡片。第一次感應時，核心檢查這張卡片的憑證（`CardProofFlow.checkCard`，在手機上做，不用網路），沒有通過的卡片收不到 PIN；每重做一次就重新檢查一次。卡片已經接受過這個 PIN，或是多感應的一次時，之前的那一張憑證要在裡面，不在就是 `CardFailure.otherCard`，PIN 沒有送。持卡人在面板等卡片時離開這一次過卡，卡片也收不到 PIN
 - **憑證和簽章**：選定的憑證和兩個簽章從感應起留在 `CardProofFlow`。取得、改帳號、停用等持卡人按下「確認」的按鈕才算證明；更新和換卡面查到現況後直接算。證明算完、取消、停下來（廢止清冊的檢查沒有通過也是）、簽完滿 5 分鐘還沒按確認、更新和換卡面在送出之前離開 app、查到今天已經到了一天的上限時蓋成零；核心自己的那一份跟著 session 蓋掉
 - **姓名**：核心檢查憑證後回傳遮掉中間的姓名（`masked_name`），app 沒有拿到完整的姓名。它寫在兩個地方：第一次取得的第 1 步讀完卡片之後，和卡片回 PIN 不正確之後，主畫面最上面那一段的第二行

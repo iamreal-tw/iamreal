@@ -40,7 +40,7 @@ import { ProofLog as DeployedProofLog, proofLogOf } from "../src/proof-log.ts";
 import { fingerprintLine } from "iamreal-protocol/record.ts";
 import { MEASURE_ROOT, madeUpFields, madeUpFingerprintFile, madeUpLogFile } from "./log.ts";
 
-export { CardProofsSwitch, Counts, DisplayStops, Faces, Starts } from "../src/index.ts";
+export { CardProofsSwitch, Counts, DisplayStops, Faces, ProofContainer, Starts } from "../src/index.ts";
 
 /** The deployed proof log's object, and what the measurement reads of it and does to it. */
 export class ProofLog extends DeployedProofLog {
@@ -150,7 +150,7 @@ async function door(request: Request, env: MeasureEnv, pathname: string, url: UR
     case "GET /__measure/short-ids":
       return json(await log.measureShortIds(Math.min(10_000, Math.max(1, Number(url.searchParams.get("n") ?? "100") || 100))));
     case "POST /__measure/crls": {
-      const crl = { root: MEASURE_ROOT, crlNumber: "1", crlDate: formatDay(taiwanDay(Date.now())) };
+      const crl = { root: MEASURE_ROOT, crlNumber: "1", crlDate: formatDay(taiwanDay(Date.now())), sha256: MEASURE_ROOT };
       await log.setNewestCrls({ G2: [crl], G3: [crl] });
       return json({ ok: true });
     }

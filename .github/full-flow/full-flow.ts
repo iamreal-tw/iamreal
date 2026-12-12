@@ -1,9 +1,9 @@
 // Writes to GitHub whether the full card proof flow of both apps passed on
 // the commit of main that is checked out, as that commit's status
 // "full-flow" (#837). The two tests (android/test/card-proof.ts, ios/'s
-// CardProofTests, each started by web/test/app-backend.ts) need a simulator,
-// a local back end and bb. The iPhone's runs here, on the maintainer's
-// computer, after the merge, on a schedule (README.md, next to this file:
+// CardProofTests, each started by web/test/app-backend.ts) use a simulator,
+// a local Worker, iamreal-crl-root and spartan-verify. The iPhone's runs
+// here, on the maintainer's computer, on a schedule after the merge (README.md:
 // how it is installed, stopped and read). Android's runs on GitHub, on every
 // push to main (.github/workflows/android-flow.yml, #911), and this reads
 // what came of it; --local-android runs it here too, as before that
@@ -53,7 +53,6 @@
 // have written (the status, the issue, the comment) without writing it.
 //
 // What it reads from the environment:
-//   IAMREAL_BB                        the bb 6.0.0 app-backend.ts verifies the proofs with (required)
 //   IAMREAL_FULL_FLOW_IOS_DESTINATION xcodebuild's -destination (default: the simulator named iPhone 17)
 //   IAMREAL_FULL_FLOW_LOCK            a command and its arguments, separated by spaces, put before every
 //                                     step's command: a lock that makes heavy tests on this computer take turns
@@ -109,9 +108,15 @@ const backend = (kinds: string): string[] => ["node", "--experimental-strip-type
 const localAndroid: Step[] = [
   {
     name: "android-setup",
-    what: "Android：Rust 的 target 和參數檔（`device-core/fetch-crs.sh`）",
-    cwd: "device-core",
-    command: ["bash", "-c", "rustup target add aarch64-linux-android x86_64-linux-android && ./fetch-crs.sh"],
+    what: "Android：安裝 Rust target、準備電路與金鑰、建置建樹與驗證指令",
+    cwd: ".",
+    command: ["bash", "-c", [
+      "(cd device-core && rustup target add aarch64-linux-android x86_64-linux-android)",
+      'artifacts="${IAMREAL_CARD_PROOF_BUILD:-$PWD/android/build/card-proof}"',
+      'if [ ! -d "$artifacts" ]; then mkdir -p "$(dirname "$artifacts")" && circuits/card-proof/rebuild.sh "$artifacts"; fi',
+      "cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml -p iamreal-device-checks --bin iamreal-crl-root",
+      "cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml",
+    ].join(" && ")],
     after: "install",
   },
   {
@@ -131,9 +136,14 @@ export const steps = (iosDestination: string, { withAndroid }: { withAndroid: bo
   ...(withAndroid ? localAndroid : []),
   {
     name: "ios-setup",
-    what: "iOS：編 `device-core/` 給模擬器（`ios/build-core.sh simulator`）",
+    what: "iOS：建置模擬器核心、建樹與驗證指令",
     cwd: "ios",
-    command: ["bash", "-c", "(cd ../device-core && rustup target add aarch64-apple-ios-sim) && ./build-core.sh simulator"],
+    command: ["bash", "-c", [
+      "(cd ../device-core && rustup target add aarch64-apple-ios-sim)",
+      "./build-core.sh simulator",
+      "cargo +1.99.1 build --locked --release --manifest-path ../device-core/Cargo.toml -p iamreal-device-checks --bin iamreal-crl-root",
+      "cargo +1.99.1 build --locked --release --manifest-path ../verifier/spartan-verify/Cargo.toml --target-dir build/core/verifier",
+    ].join(" && ")],
     after: "install",
   },
   {
@@ -570,10 +580,6 @@ async function main(args: string[]): Promise<number> {
     return 2;
   }
   const env = process.env;
-  if (!env.IAMREAL_BB || !existsSync(env.IAMREAL_BB)) {
-    console.error("IAMREAL_BB is not set, or names no file: the bb 6.0.0 that iamreal-verify verifies the proofs with (verifier/README.md)");
-    return 2;
-  }
   const minutes = Number(env.IAMREAL_FULL_FLOW_STEP_MINUTES ?? "180");
   if (!(minutes > 0)) {
     console.error("IAMREAL_FULL_FLOW_STEP_MINUTES is not a number of minutes");

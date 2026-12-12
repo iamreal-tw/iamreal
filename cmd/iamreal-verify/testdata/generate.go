@@ -1,19 +1,12 @@
 //go:build ignore
 
-// Writes the end-to-end test data of this directory: a CRL archive signed by
-// throwaway issuer keys, and a test log whose records carry real proofs
-// against the roots of those CRLs. Run from the repository root:
-//
-//	go run ./cmd/iamreal-verify/testdata/generate.go -bb <bb> -crs <dir>
-//
-// The CRS directory needs the 2^18-point bn254_g1.dat that bb prove reads.
-// Each run makes new keys, so every file changes. The private keys are not
-// kept. See README.md.
+// Rebuilds the synthetic Spartan2 fixtures. Run from the repository root.
 package main
 
 import (
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
@@ -30,14 +23,13 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/iamreal-tw/iamreal/cmd/iamreal-verify/testdata/fixturegen"
 	"github.com/iamreal-tw/iamreal/crl"
+	"github.com/iamreal-tw/iamreal/prooflog"
 	"github.com/iamreal-tw/iamreal/verifier"
 )
 
-const (
-	dir   = "cmd/iamreal-verify/testdata"
-	scope = "iamreal-test:public:0__________"
-)
+const scope = "iamreal-test:public:0__________"
 
 // The circuit of each issuer key (spec/record.md, "Accepted circuits").
 var circuits = map[string]string{"G2": "card_proof_rs2048", "G3": "card_proof_rs4096"}
@@ -83,23 +75,23 @@ var records = []recordSpec{
 }
 
 func main() {
-	bb := flag.String("bb", "", "bb 6.0.0")
-	crs := flag.String("crs", "", "directory with the 2^18-point bn254_g1.dat")
+	build := flag.String("build", "", "directory from circuits/card-proof/rebuild.sh")
+	reactor := flag.String("reactor", "web/spartan/browser_proof.wasm", "project's browser proving reactor")
+	outDir := flag.String("out", "cmd/iamreal-verify/testdata/spartan", "output directory")
 	flag.Parse()
-	if *crs == "" {
+	if *build == "" {
 		flag.Usage()
 		os.Exit(2)
 	}
-	// Before anything is written: an empty or missing bb is what
-	// $(circuits/find-bb.sh) gives when its SHA-256 check fails.
-	if fi, err := os.Stat(*bb); err != nil || !fi.Mode().IsRegular() {
-		log.Fatalf("bb %q is not a file (see the message of circuits/find-bb.sh)", *bb)
-	}
 	var err error
-	if work, err = os.MkdirTemp("", "iamreal-e2e-"); err != nil {
+	if work, err = os.MkdirTemp("", "iamreal-verify-log-"); err != nil {
 		log.Fatal(err)
 	}
 	defer os.RemoveAll(work)
+	dir := filepath.Join(work, "fixtures")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		fatal(err)
+	}
 
 	// Issuer keys, and a self-signed issuer certificate for each, which
 	// x509.CreateRevocationList needs to sign a CRL.
@@ -110,7 +102,7 @@ func main() {
 		name string
 		bits int
 	}{{"G2", 2048}, {"G3", 4096}} {
-		k, err := rsa.GenerateKey(rand.Reader, is.bits)
+		k, err := fixturegen.RSAKey("verify-log/issuer/"+is.name, is.bits)
 		if err != nil {
 			fatal(err)
 		}
@@ -131,7 +123,6 @@ func main() {
 	cards := map[string][]byte{"G2": serials(r, 1)[0], "G3": serials(r, 1)[0]}
 
 	archive := filepath.Join(dir, "archive")
-	os.RemoveAll(archive)
 	if err := os.MkdirAll(archive, 0o755); err != nil {
 		fatal(err)
 	}
@@ -185,7 +176,11 @@ func main() {
 			fatal(err)
 		}
 		in.Issuers[name] = inIssuer{k.N.BitLen(), string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: p8}))}
-		in.Cards[name] = map[string]string{"serial": hex.EncodeToString(cards[name])}
+		cardPEM, err := fixturegen.CardPEM("verify-log/card/" + name)
+		if err != nil {
+			fatal(err)
+		}
+		in.Cards[name] = map[string]string{"serial": hex.EncodeToString(cards[name]), "key_pem": cardPEM}
 	}
 	for _, rec := range records {
 		var revoked []string
@@ -196,13 +191,12 @@ func main() {
 	}
 	j, _ := json.Marshal(in)
 	write(filepath.Join(work, "input.json"), j)
-	cmd := exec.Command("node", filepath.Join(dir, "make-proofs.mjs"), *bb, *crs, work)
+	cmd := exec.Command("node", "--experimental-strip-types", "cmd/iamreal-verify/testdata/make-proofs.mjs", *build, *reactor, work)
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	if err := cmd.Run(); err != nil {
 		fatal(err)
 	}
 	var out struct {
-		Commit  string `json:"circuits_commit"`
 		Records []struct {
 			SMTRoot         string `json:"smt_root"`
 			DeclarationCode string `json:"declaration_code"`
@@ -219,6 +213,7 @@ func main() {
 
 	// The proof log.
 	var proofLog []byte
+	var redacted []*verifier.Record
 	for i, rec := range records {
 		o := out.Records[i]
 		// The reference tree of circuits/ and crl/ agree on the root.
@@ -247,8 +242,12 @@ func main() {
 				vk = c.VKSHA256
 			}
 		}
+		scopedID, err := verifier.ScopedIDText(f)
+		if err != nil {
+			fatal(err)
+		}
 		rr := &verifier.Record{
-			Seq: uint64(i + 1), ScopeString: scope, ScopedID: verifier.ScopedIDText(f),
+			Seq: uint64(i + 1), ScopeString: scope, ScopedID: scopedID,
 			Accounts: rec.accounts, Challenge: in.Records[i].Challenge, Issuer: rec.issuer,
 			SMTRoot: o.SMTRoot, Circuit: vk, Proof: base64.StdEncoding.EncodeToString(proof),
 		}
@@ -256,10 +255,72 @@ func main() {
 			fatalf("record %d is not well formed: %v", i+1, err)
 		}
 		proofLog = append(proofLog, rr.Line()...)
+		hideThreads(rr)
+		redacted = append(redacted, rr)
 	}
 	write(filepath.Join(dir, "proof-log.jsonl"), proofLog)
-	write(filepath.Join(dir, "circuits-commit"), []byte(out.Commit+"\n"))
+	writeRedacted(dir, redacted)
+	if err := fixturegen.Publish(dir, *outDir); err != nil {
+		fatal(err)
+	}
 	fmt.Fprintf(os.Stderr, "roots: A %s, B = C %s\n", roots[0], roots[1])
+}
+
+// The published redaction fixture hides every Threads account and retains
+// test-example. Redaction preserves the proof and record hash.
+func hideThreads(record *verifier.Record) {
+	hash := record.Hash()
+	for i, account := range record.Accounts {
+		if account.Platform == "threads" {
+			record.Accounts[i] = verifier.Account{Platform: "threads", HiddenCommitment: account.Commitment()}
+		}
+	}
+	if record.Hash() != hash {
+		fatalf("redacting record %d changed its hash", record.Seq)
+	}
+}
+
+func writeRedacted(dir string, records []*verifier.Record) {
+	redacted := filepath.Join(dir, "redacted")
+	if err := os.MkdirAll(filepath.Join(redacted, prooflog.HashListDir), 0o755); err != nil {
+		fatal(err)
+	}
+	for _, part := range prooflog.DirectoryFiles(records) {
+		write(filepath.Join(redacted, part.ProofLogFile.Name), part.ProofLogFile.Data)
+		write(filepath.Join(redacted, part.HashList.Name), part.HashList.Data)
+	}
+	var history []byte
+	for i, kind := range []string{"first", "first", "refresh"} {
+		history = fmt.Appendf(history, `{"date":"2026-11-24","action":"redact","seq":%d,"platform":"threads","reason":"law","kind":"%s"}`+"\n", i+1, kind)
+	}
+	write(filepath.Join(redacted, "redactions.jsonl"), history)
+	fingerprints := fmt.Appendf(nil, `{"date":"2026-11-24","count":%d,"fingerprint":"%s","redactions":3,"redactions_hash":"%x"}`+"\n",
+		len(records), prooflog.Fingerprint(records), sha256.Sum256(history))
+	write(filepath.Join(redacted, "fingerprints.jsonl"), fingerprints)
+
+	// The first card still has its first declaration. The second refreshed
+	// its hidden Threads declaration and withdrew test-example on record 3.
+	cardState := func(record *verifier.Record) prooflog.CardRow {
+		date, err := verifier.ParseDate(record.Challenge[:10])
+		if err != nil {
+			fatal(err)
+		}
+		commitment := record.Accounts[0].HiddenCommitment
+		return prooflog.CardRow{ScopeString: record.ScopeString, ScopedID: record.ScopedID, LastSeq: record.Seq,
+			State: prooflog.CardState{LastCardProof: &date, Slots: map[string]prooflog.Slot{
+				"threads": {CurrentCommitment: commitment, LastCommitment: commitment},
+			}}}
+	}
+	first, second := cardState(records[0]), cardState(records[2])
+	second.State.Slots["test-example"] = prooflog.Slot{LastDeclared: &records[1].Accounts[0].Username}
+	published, err := verifier.ParseDate("2026-11-24")
+	if err != nil {
+		fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(redacted, prooflog.CardStateDir), 0o755); err != nil {
+		fatal(err)
+	}
+	write(filepath.Join(redacted, prooflog.CardStateName(published)), prooflog.CardStateFile([]prooflog.CardRow{first, second}))
 }
 
 // work holds the private keys while the program runs; fatal removes it.
@@ -324,8 +385,7 @@ func mustKey(serial []byte) crl.Key {
 }
 
 func challenge(date string) string {
-	b := make([]byte, 16)
-	rand.Read(b)
+	b := fixturegen.Bytes("verify-log/challenge/"+date, 16)
 	return date + "." + verifier.EncodeBase32(b)
 }
 

@@ -9,21 +9,27 @@ import { readFileSync } from "node:fs";
 import { describe, test } from "node:test";
 import { CardError } from "../src/card/card.ts";
 import { FakeCard } from "../src/card/fake.ts";
-import { buildWith } from "../src/crl/build.ts";
+import { HipkiCard } from "../src/card/hipki.ts";
+import { PinHolder } from "../src/card/pin-holder.ts";
+import type { TreeBuilder } from "../src/crl/build.ts";
+import { keyAt } from "../src/crl/crl.ts";
+import type { TreeRequest } from "../src/crl/tree-worker.ts";
+import { TREE_DEPTH, TREE_PART_BYTES } from "../src/crl/tree.ts";
+import { createTreeBuilder } from "../src/crl/wasm-tree.ts";
 import { DEVICE_ID_KEY, type FlowCounts, cardProofCounts, reasonOf } from "../src/counts.ts";
 import { CardProofFlow, type CardStatus, type Choice, type Consequence, FlowStop, HELD_CHALLENGE_MS, IDLE_MS, NewDay, type Progress, type Stop } from "../src/flow.ts";
 import type { IssuerName } from "../src/issuers.ts";
-import { ArtifactError, loadCircuit } from "../src/prover/artifacts.ts";
+import { ArtifactError, CIRCUITS, provingKeyPath } from "../src/prover/artifacts.ts";
 import type { Prover } from "../src/prover/prover.ts";
 import { memoryStore } from "../src/storage.ts";
+import { readItemOf } from "../src/ui/messages.ts";
 import { readCount } from "iamreal-protocol/counts.ts";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { declarationCode } from "iamreal-protocol/declaration-code.ts";
-import { pack31 } from "iamreal-protocol/field.ts";
-import { poseidon } from "./bb.ts";
 import { type BackendOptions, FakeBackend } from "./fixtures/backend.ts";
 import { IDP } from "./fixtures/crls.ts";
 import { makeKey } from "./fixtures/der-build.ts";
+import { fakeTreePart } from "./fixtures/tree-part.ts";
 import { withoutRandomIds } from "./random-ids.ts";
 import { type World, makeWorld, mirror, randomSerials } from "./fixtures/world.ts";
 
@@ -34,15 +40,12 @@ const daysBefore = (n: number) => new Date(CRL_TIME.getTime() - n * 86_400_000);
 const PIN = "123456";
 const SCOPE = "iamreal-test:public:0__________";
 
-const circuitFiles = new Map(
-  ["card_proof_rs2048", "card_proof_rs4096"].map((c) => [`/circuits/${c}.json`, new Uint8Array(readFileSync(new URL(`../circuits/${c}.json`, import.meta.url)))]),
-);
-
 interface Setup {
   w: World;
   backend: FakeBackend;
   /** The data domain (ADR-0027): the CRL archive's files, and nothing else. */
   data: FakeBackend;
+  dataRequests: { path: string; signal: AbortSignal | undefined }[];
   card: FakeCard;
   flow: CardProofFlow;
   store: ReturnType<typeof memoryStore>;
@@ -110,6 +113,7 @@ async function setup(o: {
   signer?: "signing" | "encryption";
   /** The flow's clock at the start; NOW by default. */
   start?: number;
+  omitOnIdle?: boolean;
   /** What becomes of a count the page sends: answered (by default), refused by the network, or never answered. */
   countsAre?: "answered" | "failing" | "held";
   /** The card reader's name the card reports; none by default. */
@@ -118,49 +122,34 @@ async function setup(o: {
   card?: { triesLeft?: number; silentTries?: boolean };
   /** Until it settles, the CRL's files are not answered. */
   crlHeld?: Promise<void>;
+  treeBuilder?: TreeBuilder;
+  onTreeSignal?: (signal: AbortSignal) => void;
   /** How long the flow's clock moves while each timed step runs, in milliseconds; not at all by default. */
   takes?: { crl?: number; tree?: number; proved?: number };
 } = {}): Promise<Setup> {
   const w = o.world ?? (await makeWorld());
-  const files = new Map<string, Uint8Array>(circuitFiles);
-  if (o.tamperCircuit) {
-    const c = files.get("/circuits/card_proof_rs4096.json")!.slice();
-    c[c.length - 3]! ^= 1;
-    files.set("/circuits/card_proof_rs4096.json", c);
-  }
   const crlFiles = new Map<string, Uint8Array>();
   for (const f of await mirror(w, o.crls ?? [{ serials: randomSerials(300), crlNumber: 100n, thisUpdate: CRL_TIME }])) crlFiles.set(f.path, f.bytes);
-  const backend = new FakeBackend({ files, clock: () => NOW, ...o.backend });
+  const backend = new FakeBackend({ files: new Map(), clock: () => NOW, ...o.backend });
   const data = new FakeBackend({ files: crlFiles, clock: () => NOW });
   const signingCertificate = o.signer === "signing" ? w.signingCert : o.signer === "encryption" ? w.encryptionCert : undefined;
   const card = new FakeCard({ certificates: [w.encryptionCert, w.signingCert], signingKey: w.card.privateKey, pin: PIN, signingCertificate, readerName: o.readerName, ...o.card });
-  const p = await poseidon();
   const proveCalls: Record<string, unknown>[] = [];
   const prover: Prover = {
     ready: async () => {
-      if (o.engineFails) throw new ArtifactError("/crs/bn254_g1_compressed_2p18.dat", "SHA-256 is not the expected one");
-      return { multithreaded: false, threads: 1, reportedThreads: null };
+      if (o.engineFails) throw new ArtifactError("/spartan/browser_proof.wasm", "SHA-256 is not the expected one");
+      return { threads: 1 };
     },
-    hash2: async (a, b) => p.hash2(a, b),
-    preloadCircuit: async (name) => void (await loadCircuit(backend.fetch, name)),
-    prove: async (_name, inputs) => {
+    preloadCircuit: async (name) => {
+      if (o.tamperCircuit) throw new ArtifactError(CIRCUITS[name].path, "SHA-256 is not the expected one");
+    },
+    loadKey: async () => undefined,
+    prove: async (name, inputs, expected) => {
       proveCalls.push(inputs);
       // After the step began: the flow reads its clock once the call returns.
       await Promise.resolve();
       now += o.takes?.proved ?? 0;
-      if (!o.echoPublicInputs) return { proof: new Uint8Array(14_656), publicInputs: [] };
-      const big = (x: unknown) => BigInt(x as string);
-      let nullifier = 0n;
-      for (const limb of inputs.scope_signature as string[]) nullifier = p.hash2(nullifier, big(limb));
-      const publicInputs = [
-        ...(inputs.issuer_modulus as string[]).map(big),
-        big(inputs.smt_root),
-        big(inputs.current_time),
-        nullifier,
-        pack31(Uint8Array.from(inputs.scope as number[])),
-        pack31(Uint8Array.from(inputs.declaration_code as number[])),
-      ];
-      return { proof: new Uint8Array(14_656), publicInputs };
+      return { proof: new Uint8Array(CIRCUITS[name].proofLength), publicInputs: o.echoPublicInputs ? expected : [] };
     },
   };
   const store = memoryStore(o.remembered);
@@ -199,6 +188,7 @@ async function setup(o: {
   const timers: { at: number; f: () => void; done: boolean }[] = [];
   let crlTaken = false;
   let beforeCrl: string[] | null = null;
+  const dataRequests: Setup["dataRequests"] = [];
   const idleStops: Stop[] = [];
   const progress: Progress[] = [];
   const flow = new CardProofFlow(
@@ -209,6 +199,7 @@ async function setup(o: {
       knownPlatforms: new Set(o.knownPlatforms ?? ["test-example", "threads"]),
       fetch: gatedFetch,
       dataFetch: async (path, init) => {
+        dataRequests.push({ path, signal: init?.signal });
         beforeCrl ??= backend.log.map((r) => `${r.method} ${r.path}`);
         await o.crlHeld;
         const res = await data.fetch(path, init);
@@ -223,16 +214,24 @@ async function setup(o: {
       store,
       card,
       prover,
-      startTreeBuilder: async () => ({
-        build: (k, n, s) =>
-          buildWith([p.runner(), p.runner()], k, n, s).then((r) => {
+      startTreeBuilder: async (signal) => {
+        o.onTreeSignal?.(signal);
+        return o.treeBuilder ?? {
+          build: async (keys, count, serial) => {
+            await Promise.resolve();
             now += o.takes?.tree ?? 0;
-            return r;
-          }),
-        close: () => undefined,
-      }),
+            for (let i = 0; i < count; i++) {
+              if (keyAt(keys, i) === serial) return { inTree: true, root: 1n };
+            }
+            // A flow test substitutes the absence proof alongside the prover.
+            // The browser test runs the real tree and prover against shared vectors.
+            return { inTree: false, proof: { root: 1n, siblings: Array<bigint>(128).fill(0n), isOld0: true, oldKey: 0n, oldValue: 0n } };
+          },
+          close: () => undefined,
+        };
+      },
       onBackgroundStop: onStop,
-      onIdle: (s) => idleStops.push(s),
+      ...(o.omitOnIdle ? {} : { onIdle: (s: Stop) => idleStops.push(s) }),
       onProgress: (p) => progress.push(p),
       counts,
       setTimer: (ms, f) => {
@@ -251,7 +250,7 @@ async function setup(o: {
       }
     }
   };
-  return { w, backend, data, card, flow, store, backgroundStop, proveCalls, advance, fireTimers, idleStops, progress, prover, hold, counted, counts, idStorage, beforeCrl: () => beforeCrl };
+  return { w, backend, data, dataRequests, card, flow, store, backgroundStop, proveCalls, advance, fireTimers, idleStops, progress, prover, hold, counted, counts, idStorage, beforeCrl: () => beforeCrl };
 }
 
 /** A slot of the card-state answer (docs/api/card-proof.md): empty unless the test says otherwise. */
@@ -329,8 +328,8 @@ function refused(f: () => unknown): Stop | null {
 /** The rows of a consequence, in short. */
 const rowsOf = (cq: Consequence) => cq.rows.map((r) => [r.platform, r.kind, r.username, r.current, r.previous, r.switchesLeftAfter]);
 
-/** The flow's PIN, for tests only (it is private). */
-const heldPin = (f: CardProofFlow): unknown => (f as unknown as { pin: unknown }).pin;
+/** Probe only after the flow should have cleared the holder. */
+const takeHeldPin = (f: CardProofFlow): string | null => (f as unknown as { pinHolder: PinHolder }).pinHolder.take();
 
 async function stopOf(p: Promise<unknown>): Promise<Stop> {
   try {
@@ -403,7 +402,10 @@ describe("the maintainer stopped taking card proofs (config's paused, #105)", ()
   const THREADS_ROW = { platform: "threads", display_name: "Threads", username_format: "[a-z0-9._]{1,30}" };
   test("config says paused while the card is read: stopped before the PIN, under the server's item; nothing signed, no card-state", async () => {
     const s = await setup({ backend: { config: { paused: true, crl_max_age_days: 3, platforms: [THREADS_ROW] } } });
+    const keys: string[] = [];
+    s.prover.loadKey = async (name) => { keys.push(name); };
     assert.deepEqual(await readAndWait(s), { code: "server", server: "paused", status: 200 });
+    assert.deepEqual(keys, []);
     assert.equal(s.card.signed.length, 0);
     assertNoCardState(s);
   });
@@ -499,14 +501,14 @@ describe("the flow, with a server that gives values the device must not accept",
     { crls: [{ serials: randomSerials(10), crlNumber: 100n, thisUpdate: CRL_TIME, indexSha: "ab".repeat(32) }] },
     { code: "revocation", problem: { code: "crl_unavailable", detail: "file: http_404" } },
   );
-  await crlCase("a circuit file whose SHA-256 is not the one in the page", { tamperCircuit: true }, { code: "artifact", path: "/circuits/card_proof_rs4096.json" });
+  await crlCase("a circuit file whose SHA-256 is not the one in the page", { tamperCircuit: true }, { code: "artifact", path: "/spartan/card_proof_rs4096.wasm" });
   await crlCase(
     "the card's serial number is on the CRL",
     { crls: [{ serials: [...randomSerials(50), 0x1234567890abcdef1234567890abcdefn], crlNumber: 100n, thisUpdate: CRL_TIME }] },
     { code: "revoked" },
   );
 
-  await crlCase("a CRS file whose SHA-256 is not the one in the page", { engineFails: true }, { code: "artifact", path: "/crs/bn254_g1_compressed_2p18.dat" });
+  await crlCase("a WASM engine that cannot start", { engineFails: true }, { code: "artifact", path: "/spartan/browser_proof.wasm" });
 
   // The platform table: without one the device can read, it has nothing to offer and nothing to check an account against.
   const row = (platform: string, username_format: string, display_name = platform) => ({ platform, display_name, username_format });
@@ -526,7 +528,7 @@ describe("the flow, with a server that gives values the device must not accept",
   for (const [name, o, expected] of [
     ["serial on the CRL", { crls: [{ serials: [...randomSerials(50), 0x1234567890abcdef1234567890abcdefn], crlNumber: 100n, thisUpdate: CRL_TIME }] }, { code: "revoked" }],
     ["CRL not usable", { crls: [{ serials: randomSerials(10), crlNumber: 100n, thisUpdate: CRL_TIME, extraExtensions: [IDP] }] }, { code: "revocation", problem: { code: "crl_unusable", reason: "not_usable_partitioned" } }],
-    ["circuit hash wrong", { tamperCircuit: true }, { code: "artifact", path: "/circuits/card_proof_rs4096.json" }],
+    ["circuit hash wrong", { tamperCircuit: true }, { code: "artifact", path: "/spartan/card_proof_rs4096.wasm" }],
     ["platform table unreadable", { backend: { platforms: [] } }, MALFORMED],
   ] as const) {
     test(`PIN given before the checks finish (${name}): no signature, no card-state`, async () => {
@@ -1134,19 +1136,18 @@ describe("the PIN, the card and the windows", () => {
     const cq = pick(s, { threads: "alice" });
     await s.flow.proceed(cq.accounts);
     assert.equal(s.card.signed.length, 2);
-    assert.equal(heldPin(s.flow), null, "the PIN is dropped after the second signature");
+    assert.equal(takeHeldPin(s.flow), null, "the PIN is dropped after the second signature");
 
     // The timer fires: the PIN, the certificate and the signature are dropped; the screen is told.
     const t = await setup();
     await toStatus(t);
-    assert.equal(heldPin(t.flow), PIN, "held between the two signatures");
     const n = t.backend.log.length;
     t.advance(IDLE_MS);
     t.fireTimers();
     assert.deepEqual(t.flow.stop, { code: "idle" });
     assert.deepEqual(t.idleStops, [{ code: "idle" }]);
     assert.equal(t.flow.phase, "stopped");
-    assert.equal(heldPin(t.flow), null);
+    assert.equal(takeHeldPin(t.flow), null);
     const held = t.flow as unknown as { cert: unknown; scopeSignature: unknown };
     assert.equal(held.cert, null);
     assert.equal(held.scopeSignature, null);
@@ -1162,11 +1163,30 @@ describe("the PIN, the card and the windows", () => {
     assert.deepEqual(await stopOf(u.flow.proceed(cqu.accounts)), { code: "idle" });
     assert.deepEqual(u.idleStops, [{ code: "idle" }]);
     assert.equal(u.card.signed.length, 1);
-    assert.equal(heldPin(u.flow), null);
+    assert.equal(takeHeldPin(u.flow), null);
+  });
+
+  test("the deadline stops the flow and wipes its secrets without an onIdle callback", async () => {
+    const s = await setup({ omitOnIdle: true });
+    await toStatus(s);
+    const { cert, scopeSignature } = s.flow as unknown as {
+      cert: { der: Uint8Array; tbs: Uint8Array; issuerSignature: Uint8Array };
+      scopeSignature: Uint8Array;
+    };
+    const secretBytes = [cert.der, cert.tbs, cert.issuerSignature, scopeSignature];
+    assert.ok(secretBytes.every((bytes) => bytes.some((b) => b !== 0)));
+
+    s.advance(IDLE_MS);
+    s.fireTimers();
+
+    assert.deepEqual(s.flow.stop, { code: "idle" });
+    assert.equal(s.flow.phase, "stopped");
+    assertNothingHeld(s.flow, "the deadline passed");
+    assert.ok(secretBytes.every((bytes) => bytes.every((b) => b === 0)));
   });
 
   test("cancel (取消 on steps 4 and 5): the PIN, the certificate and the signature are dropped, as when the wait runs out", async () => {
-    type Held = { pin: unknown; cert: { der: Uint8Array; tbs: Uint8Array; issuerSignature: Uint8Array } | null; scopeSignature: Uint8Array | null; chosen: unknown };
+    type Held = { cert: { der: Uint8Array; tbs: Uint8Array; issuerSignature: Uint8Array } | null; scopeSignature: Uint8Array | null; chosen: unknown };
     for (const where of ["status_known", "chosen"] as const) {
       const s = await setup();
       await toStatus(s);
@@ -1179,7 +1199,7 @@ describe("the PIN, the card and the windows", () => {
       const n = s.backend.log.length;
       s.flow.cancel();
       assert.equal(s.flow.phase, "stopped", where);
-      assert.equal(heldPin(s.flow), null, `${where}: the PIN`);
+      assert.equal(takeHeldPin(s.flow), null, `${where}: the PIN`);
       assert.equal(held.cert, null, `${where}: the certificate`);
       assert.equal(held.scopeSignature, null, `${where}: the signature`);
       assert.equal(held.chosen, null, `${where}: the list`);
@@ -1211,7 +1231,7 @@ describe("the PIN, the card and the windows", () => {
     assert.deepEqual(await stopOf(s.flow.confirmCard(PIN)), { code: "card", card: "popup_blocked" });
     assert.equal(first.blocked(), 1);
     assert.equal(s.flow.stop, null);
-    assert.equal(heldPin(s.flow), null, "the PIN is not kept after a blocked window");
+    assert.equal(takeHeldPin(s.flow), null, "the PIN is not kept after a blocked window");
     assertNoCardState(s);
     await s.flow.confirmCard(PIN);
     const cq = pick(s, { threads: "alice" });
@@ -1249,7 +1269,7 @@ describe("the PIN, the card and the windows", () => {
     const stop = { code: "card", card: "pin_incorrect", triesLeft: 2 };
     assert.deepEqual(await stopOf(s.flow.confirmCard("000000")), stop);
     assert.deepEqual(s.flow.stop, stop);
-    assert.equal(heldPin(s.flow), null);
+    assert.equal(takeHeldPin(s.flow), null);
     assert.equal(s.card.signed.length, 0);
     // The card's state was not asked, and nothing was submitted.
     assert.deepEqual(s.backend.log.filter((r) => r.path.includes("card-state") || r.path === "/api/v1/records"), []);
@@ -1288,7 +1308,7 @@ describe("the PIN, the card and the windows", () => {
     const stop = { code: "card", card: "pin_incorrect", triesLeft: 2 };
     assert.deepEqual(await stopOf(s.flow.proceed(s.flow.choose(listOf(status, { threads: "alice" })).accounts)), stop);
     assert.deepEqual(s.flow.stop, stop);
-    assert.equal(heldPin(s.flow), null);
+    assert.equal(takeHeldPin(s.flow), null);
     assert.equal(s.backend.submissions.length, 0);
   });
 
@@ -1339,13 +1359,13 @@ async function untilRequested(s: Setup, path: string, count = 1): Promise<void> 
   assert.ok(got(), `fewer than ${count} requests on ${path}`);
 }
 
-type Held = { pin: unknown; cert: unknown; scopeSignature: unknown; codeSignature: unknown };
+type Held = { cert: unknown; scopeSignature: unknown; codeSignature: unknown };
 const held = (f: CardProofFlow): Held => f as unknown as Held;
 
 /** Nothing secret is left on the flow object. */
 function assertNothingHeld(f: CardProofFlow, label: string): void {
   const h = held(f);
-  assert.equal(h.pin, null, `${label}: the PIN`);
+  assert.equal(takeHeldPin(f), null, `${label}: the PIN`);
   assert.equal(h.cert, null, `${label}: the certificate`);
   assert.equal(h.scopeSignature, null, `${label}: the first signature`);
   assert.equal(h.codeSignature, null, `${label}: the second signature`);
@@ -1355,9 +1375,9 @@ function assertNothingHeld(f: CardProofFlow, label: string): void {
 function countSigns(card: FakeCard): () => number {
   let n = 0;
   const original = card.sign.bind(card);
-  card.sign = (m, p) => {
+  card.sign = (m, takePin, signal) => {
     n++;
-    return original(m, p);
+    return original(m, takePin, signal);
   };
   return () => n;
 }
@@ -1455,13 +1475,16 @@ describe("cancel() while a step waits: nothing is written, nothing is sent", () 
     const s = await setup();
     await s.flow.readCard();
     await s.flow.checksDone();
-    const hash2 = s.prover.hash2;
-    let n = 0;
-    s.prover.hash2 = async (a, b) => {
-      if (n++ === 0) s.flow.cancel();
-      return hash2(a, b);
+    const digest = crypto.subtle.digest;
+    crypto.subtle.digest = function (algorithm, bytes) {
+      s.flow.cancel();
+      return digest.call(this, algorithm, bytes);
     };
-    assert.deepEqual(await stopOf(s.flow.confirmCard(PIN)), { code: "state" });
+    try {
+      assert.deepEqual(await stopOf(s.flow.confirmCard(PIN)), { code: "state" });
+    } finally {
+      crypto.subtle.digest = digest;
+    }
     assertNoCardState(s);
     assertNothingHeld(s.flow, "cancelled");
   });
@@ -1472,8 +1495,8 @@ describe("cancel() while a step waits: nothing is written, nothing is sent", () 
     await s.flow.checksDone();
     const sign = s.card.sign.bind(s.card);
     const returned: { signature: Uint8Array; certificate: Uint8Array | null }[] = [];
-    s.card.sign = async (m, p) => {
-      const r = await sign(m, p);
+    s.card.sign = async (m, takePin, signal) => {
+      const r = await sign(m, takePin, signal);
       s.flow.cancel();
       returned.push(r);
       return r;
@@ -1529,14 +1552,253 @@ describe("cancel() while a step waits: nothing is written, nothing is sent", () 
     const s = await setup({ echoPublicInputs: true });
     const cq = await toChosen(s);
     const prove = s.prover.prove;
-    s.prover.prove = async (name, inputs) => {
-      const r = await prove(name, inputs);
+    s.prover.prove = async (name, inputs, expected, signal) => {
+      const r = await prove(name, inputs, expected, signal);
       s.flow.cancel();
       return r;
     };
     assert.deepEqual(await stopOf(s.flow.proceed(cq.accounts)), { code: "state" });
     assert.equal(s.backend.submissions.length, 0);
     assertNothingHeld(s.flow, "cancelled");
+  });
+});
+
+describe("proving key preparation alongside the CRL checks", () => {
+  test("only the card's key, after config, with the CRL checks and the PIN still gated", async () => {
+    let releaseCrl!: () => void;
+    const s = await setup({ crlHeld: new Promise<void>((resolve) => { releaseCrl = resolve; }) });
+    const keys: string[] = [];
+    let releaseKey!: () => void;
+    const keyHeld = new Promise<void>((resolve) => { releaseKey = resolve; });
+    s.prover.loadKey = async (name) => {
+      keys.push(name);
+      await keyHeld;
+    };
+    const releaseConfig = s.hold("/api/v1/config");
+    const releaseChallenge = s.hold("/api/v1/challenges");
+    try {
+      await s.flow.readCard();
+      await untilRequested(s, "/api/v1/config");
+      assert.deepEqual(keys, []);
+      releaseConfig();
+      await until(() => keys.length > 0, "the key starts while the challenge is pending");
+      assert.deepEqual(keys, ["card_proof_rs4096"]);
+      assert.equal(s.beforeCrl(), null);
+      releaseChallenge();
+      await until(() => s.beforeCrl() !== null, "the CRL request starts while the key is loading");
+      assert.deepEqual(s.beforeCrl(), ["GET /api/v1/config", "POST /api/v1/challenges"]);
+      releaseCrl();
+      await until(() => s.progress.includes("tree"), "the tree is built while the key is loading");
+      assert.equal(s.flow.phase, "checking");
+      assert.equal(s.progress.includes("engine"), false);
+      assert.equal(s.card.signed.length, 0);
+      assertNoCardState(s);
+      releaseKey();
+      await s.flow.checksDone();
+      assert.equal(s.flow.phase, "ready_for_pin");
+      assert.deepEqual(keys, ["card_proof_rs4096"]);
+    } finally {
+      s.flow.cancel();
+      releaseConfig();
+      releaseChallenge();
+      releaseCrl();
+      releaseKey();
+    }
+  });
+
+  test("the first key failure stops the pending CRL even if it would revoke the card", async () => {
+    let releaseCrl!: () => void;
+    const crlHeld = new Promise<void>((resolve) => { releaseCrl = resolve; });
+    const w = await makeWorld();
+    const s = await setup({ world: w, crlHeld, crls: [{ serials: [w.serial], crlNumber: 100n, thisUpdate: CRL_TIME }] });
+    const path = provingKeyPath("card_proof_rs4096");
+    let rejectKey!: (error: Error) => void;
+    s.prover.loadKey = () => new Promise<void>((_resolve, reject) => { rejectKey = reject; });
+    try {
+      await s.flow.readCard();
+      await until(() => !!rejectKey && s.dataRequests.length === 1, "both requests are pending");
+      rejectKey(new ArtifactError(path, "could not load proving key"));
+      const stop: Stop = { code: "artifact", path };
+      assert.deepEqual(await settledWithin(s.flow.checksDone()), stop);
+      assert.deepEqual(await s.backgroundStop, stop);
+      assert.equal(s.dataRequests[0]?.signal?.aborted, true);
+      releaseCrl();
+      await until(() => s.data.log.length > 0, "the fake server eventually delivers the index anyway");
+      assert.deepEqual(s.dataRequests.map((request) => request.path), ["/crl/index.jsonl"]);
+      assert.equal(s.store.get("G3"), null);
+      assertNoCardState(s);
+    } finally {
+      s.flow.cancel();
+      releaseCrl();
+    }
+  });
+
+  test("a failing witness calculator immediately aborts the key and the running tree worker", async () => {
+    let rejectTree!: (error: Error) => void;
+    let treeClosed = false;
+    let treeSignal: AbortSignal | undefined;
+    const s = await setup({
+      onTreeSignal: (signal) => { treeSignal = signal; },
+      treeBuilder: {
+        build: () => new Promise((_resolve, reject) => { rejectTree = reject; }),
+        close: () => {
+          treeClosed = true;
+          rejectTree?.(new Error("tree closed"));
+        },
+      },
+    });
+    let rejectCircuit!: (error: Error) => void;
+    s.prover.preloadCircuit = () => new Promise<void>((_resolve, reject) => { rejectCircuit = reject; });
+    let keySignal: AbortSignal | undefined;
+    s.prover.loadKey = (_name, signal) => new Promise<void>((_resolve, reject) => {
+      keySignal = signal;
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+    try {
+      await s.flow.readCard();
+      await until(() => keySignal !== undefined && !!rejectTree, "key download and tree work are pending");
+      const path = CIRCUITS.card_proof_rs4096.path;
+      rejectCircuit(new ArtifactError(path, "SHA-256 is not the expected one"));
+      const stop: Stop = { code: "artifact", path };
+      assert.deepEqual(await settledWithin(s.flow.checksDone()), stop);
+      assert.deepEqual(await s.backgroundStop, stop);
+      assert.equal(keySignal?.aborted, true);
+      assert.equal(treeSignal, keySignal);
+      assert.equal(treeSignal?.aborted, true);
+      assert.equal(treeClosed, true);
+      assertNoCardState(s);
+    } finally {
+      s.flow.cancel();
+    }
+  });
+
+  test("a failing tree worker reports its operation and aborts the key", async () => {
+    let rejectTree!: (error: Error) => void;
+    const s = await setup({ treeBuilder: {
+      build: () => new Promise((_resolve, reject) => { rejectTree = reject; }),
+      close: () => undefined,
+    } });
+    let keySignal: AbortSignal | undefined;
+    s.prover.loadKey = (_name, signal) => new Promise<void>((_resolve, reject) => {
+      keySignal = signal;
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    });
+    try {
+      await s.flow.readCard();
+      await until(() => keySignal !== undefined && !!rejectTree, "key download and tree work are pending");
+      rejectTree(new Error("tree worker failed"));
+      const stop: Stop = { code: "engine", operation: "tree", detail: "tree worker failed" };
+      assert.deepEqual(await settledWithin(s.flow.checksDone()), stop);
+      assert.deepEqual(await s.backgroundStop, stop);
+      assert.equal(keySignal?.aborted, true);
+      assertNoCardState(s);
+    } finally {
+      s.flow.cancel();
+    }
+  });
+
+  for (const split of [0, 1, 2] as const) {
+    for (const { label, reply, failPart = false } of [
+      { label: "an incomplete absence proof", reply: { result: { inTree: false } } },
+      { label: "only progress", reply: { progress: 1 } },
+      { label: "an invalid error artifact", reply: { error: true, artifact: { toString: 0, valueOf: 0 } } },
+      ...(split === 0 ? [] : [{
+        label: "a same-sized subtree missing its count and path end",
+        reply: { result: new ArrayBuffer(TREE_PART_BYTES) },
+        failPart: true,
+      }]),
+    ]) {
+      test(`${1 << split} tree workers stop at the CRL check after receiving ${label}`, async (t) => {
+        const module = new WebAssembly.Module(Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0));
+        const started: FakeTreeWorker[] = [];
+        class FakeTreeWorker {
+          onmessage?: (event: { data: unknown }) => void;
+          terminated = false;
+          constructor() { started.push(this); }
+          postMessage(request: TreeRequest) {
+            let data: unknown = reply;
+            if (request.kind === "part" && !(failPart && request.serial !== undefined)) {
+              data = { result: fakeTreePart(request) };
+            } else if (request.kind === "join" && failPart) {
+              const tree = { inTree: false, proof: {
+                root: 0n, siblings: Array<bigint>(TREE_DEPTH).fill(0n), oldKey: 0n, oldValue: 0n, isOld0: true,
+              } };
+              data = { result: { tree, count: 0 } };
+            }
+            queueMicrotask(() => this.onmessage?.({ data }));
+          }
+          terminate() { this.terminated = true; }
+        }
+        const current = Object.getOwnPropertyDescriptor(globalThis, "Worker");
+        Object.defineProperty(globalThis, "Worker", { configurable: true, value: FakeTreeWorker });
+        t.after(() => {
+          if (current) Object.defineProperty(globalThis, "Worker", current);
+          else Reflect.deleteProperty(globalThis, "Worker");
+        });
+        const world = await makeWorld();
+        const s = await setup({
+          world,
+          crls: failPart ? [{ serials: [world.serial], crlNumber: 100n, thisUpdate: CRL_TIME }] : undefined,
+          treeBuilder: createTreeBuilder(module, () => split),
+        });
+        try {
+          await s.flow.readCard();
+          const stop = await settledWithin(s.flow.checksDone());
+          assert.notEqual(stop, "still running");
+          assert.ok(typeof stop === "object" && stop.code === "engine" && stop.operation === "tree");
+          assert.equal(readItemOf(stop), "crl");
+          assert.equal(s.flow.phase, "stopped");
+          assert.equal(s.progress.includes("tree"), false);
+          assert.equal(s.card.signed.length, 0);
+          assert.equal(started.length, split === 0 ? 1 : (1 << split) + Number(!failPart));
+          assert.ok(started.every((worker) => worker.terminated));
+        } finally {
+          s.flow.cancel();
+        }
+      });
+    }
+  }
+
+  test("cancelling at the end of CRL verification leaves the remembered number unchanged", async () => {
+    const s = await setup({ remembered: { G3: 99n } });
+    s.store.get = (issuer) => {
+      s.flow.cancel();
+      return s.store.values[issuer] ?? null;
+    };
+    await s.flow.readCard();
+    assert.deepEqual(await stopOf(s.flow.checksDone()), { code: "state" });
+    assert.equal(s.store.values.G3, 99n);
+    assertNoCardState(s);
+  });
+
+  test("cancelling with both requests pending aborts the key without signing or reporting a failure", async () => {
+    let releaseCrl!: () => void;
+    const s = await setup({ crlHeld: new Promise<void>((resolve) => { releaseCrl = resolve; }) });
+    let keySignal: AbortSignal | undefined;
+    s.prover.loadKey = async (_name, signal) => {
+      keySignal = signal;
+      await new Promise<never>((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    };
+    try {
+      await s.flow.readCard();
+      await until(() => keySignal !== undefined && s.beforeCrl() !== null, "both requests are pending");
+      const checking = stopOf(s.flow.checksDone());
+      const progress = s.progress.slice();
+      s.flow.cancel();
+      assert.equal(keySignal?.aborted, true);
+      releaseCrl();
+      assert.deepEqual(await checking, { code: "state" });
+      assert.deepEqual(s.progress, progress);
+      assert.equal(s.counted.some((event) => event.event === "stop"), false);
+      assert.equal(s.card.signed.length, 0);
+      assertNoCardState(s);
+      assertNothingHeld(s.flow, "cancelled during the checks");
+    } finally {
+      s.flow.cancel();
+      releaseCrl();
+    }
   });
 });
 
@@ -1981,8 +2243,8 @@ describe("what the flow wipes besides its own fields", () => {
     s.card.readCertificates = async () => (ders = await read());
     const sign = s.card.sign.bind(s.card);
     const reported: Uint8Array[] = [];
-    s.card.sign = async (m, p) => {
-      const r = await sign(m, p);
+    s.card.sign = async (m, takePin, signal) => {
+      const r = await sign(m, takePin, signal);
       reported.push(r.certificate!);
       return r;
     };
@@ -1996,9 +2258,9 @@ describe("what the flow wipes besides its own fields", () => {
     assert.ok(reported[1]!.every((b) => b === 0), "the certificate the second signature came with: zeros");
     assert.ok(ders[1]!.every((b) => b === 0), "the chosen certificate after the submission: zeros");
     const inputs = s.proveCalls[0]!;
-    for (const k of ["tbs", "scope", "declaration_code"]) assert.ok((inputs[k] as number[]).every((x) => x === 0), `inputs.${k}: zeros`);
+    assert.ok((inputs.tbs as number[]).every((x) => x === 0), "inputs.tbs: zeros");
     for (const k of ["scope_signature", "declaration_code_signature", "issuer_signature"]) {
-      assert.ok((inputs[k] as string[]).every((x) => x === "0x0"), `inputs.${k}: no longer the signature's limbs`);
+      assert.ok((inputs[k] as string[]).every((x) => x === "0"), `inputs.${k}: no longer the signature's limbs`);
     }
   });
 });
@@ -2019,9 +2281,9 @@ function holdSigns(card: FakeCard): () => void {
   let open!: () => void;
   const gate = new Promise<void>((r) => (open = r));
   const sign = card.sign.bind(card);
-  card.sign = async (m, p) => {
+  card.sign = async (m, takePin, signal) => {
     await gate;
-    return sign(m, p);
+    return sign(m, takePin, signal);
   };
   return open;
 }
@@ -2062,7 +2324,6 @@ describe("a step called again while it is under way", () => {
       const status = await first;
       assert.equal(status.slots.length, 2);
       assert.equal(s.flow.phase, "status_known");
-      assert.equal(heldPin(s.flow), PIN, "the first's PIN is held, as after any first signature");
       assert.equal(signs(), 1, "the card was asked once");
       assert.equal(s.card.signed.length, 1, "the card signed once");
       assert.equal(requestsOn(s, "/api/v1/card-state"), 1, "one card-state");
@@ -2191,11 +2452,11 @@ describe("what the flow tells the screen as it goes (onProgress)", () => {
     await s.flow.readCard();
     await s.flow.checksDone();
     assert.deepEqual(s.progress.slice(0, 3), ["component", "certificates", "certificate"]);
-    assert.deepEqual([...s.progress.slice(3)].sort(), ["circuit", "config", "crl", "engine", "tree"]);
+    assert.deepEqual([...s.progress.slice(3)].sort(), ["circuit", "config", "crl", "crl_started", "engine", "prepared", "tree"]);
     assert.ok(s.progress.indexOf("config") < s.progress.indexOf("crl") && s.progress.indexOf("crl") < s.progress.indexOf("tree"), "in each chain, in its order");
     const cq = await toChosenFromRead(s);
     await s.flow.proceed(cq.accounts);
-    assert.deepEqual(s.progress.slice(8), ["challenge", "signed", "proved"]);
+    assert.deepEqual(s.progress.slice(10), ["challenge", "signed", "proved"]);
   });
 
   test("a revoked card: the CRL, but no tree; the screen hears nothing more once the flow stopped", async () => {
@@ -2353,14 +2614,93 @@ describe("a resubmission answered challenge_used (a fake server)", () => {
 // The PIN is held until the second signature and no longer. Dropping it
 // before the submission (dropSecrets) would hide a flow that kept it through the proof.
 describe("the PIN after the second signature", () => {
+  for (const timing of ["timer fired before readiness", "timer delayed beyond readiness", "reply held after delivery"] as const) {
+    test(`the PIN at component delivery: ${timing}`, async () => {
+      const s = await setup();
+      const cq = await toChosen(s);
+      const origin = "http://127.0.0.1:12345";
+      const bridge = new HipkiCard(origin);
+      const globals = globalThis as { window?: unknown };
+      const before = globals.window;
+      let receive!: (message: { origin: string; data: string }) => void;
+      let signalReady!: () => void;
+      const waiting = new Promise<void>((resolve) => { signalReady = resolve; });
+      let posted = 0;
+      let closed = false;
+      const ready = () => receive({ origin, data: '{"func":"getTbs"}' });
+      const reply = () => receive({ origin, data: '{"ret_code":1980760070,"last_error":160}' });
+      globals.window = {
+        open: () => ({
+          get closed() { return closed; },
+          close: () => { closed = true; },
+          postMessage: () => { posted++; },
+        }),
+        addEventListener: (_: string, listener: typeof receive) => { receive = listener; signalReady(); },
+        removeEventListener: () => undefined,
+      };
+      let takes = 0;
+      s.card.sign = (message, takePin, signal) => {
+        assert.equal(typeof takePin, "function", "the bridge receives a PIN supplier while waiting");
+        return bridge.sign(message, () => {
+          takes++;
+          return takePin();
+        }, signal);
+      };
+      try {
+        s.advance(IDLE_MS - 1_000);
+        const proceeding = s.flow.proceed(cq.accounts);
+        const pending = stopOf(proceeding);
+        await waiting;
+        assert.equal(takes, 0, "the bridge has not obtained the PIN before readiness");
+        if (timing === "reply held after delivery") {
+          ready();
+          const pinInMatchState = [
+            RegExp.$_, RegExp.lastMatch, RegExp.lastParen, RegExp.leftContext, RegExp.rightContext,
+            RegExp.$1, RegExp.$2, RegExp.$3, RegExp.$4, RegExp.$5, RegExp.$6, RegExp.$7, RegExp.$8, RegExp.$9,
+          ].some((text) => text.includes(PIN));
+          assert.equal(takes, 1);
+          assert.equal(posted, 1);
+          assert.equal(takeHeldPin(s.flow), null, "the request went out and the PIN is gone while the reply is held");
+          s.advance(2_000);
+          s.fireTimers();
+          assert.deepEqual(s.idleStops, [], "the wait ended when the request was delivered");
+          reply();
+          assert.deepEqual(await pending, { code: "card", card: "pin_incorrect" });
+          assert.equal(pinInMatchState, false, "RegExp match state held no PIN before the reply");
+          assert.equal(requestsOn(s, "/api/v1/records"), 0);
+          return;
+        }
+        s.advance(2_000);
+        if (timing === "timer fired before readiness") {
+          s.fireTimers();
+          assert.deepEqual(await settledWithin(proceeding), { code: "idle" }, "waiting is cancelled before the component becomes ready");
+          assert.equal(takeHeldPin(s.flow), null);
+        }
+        // Keep a copy of the listener to model an already queued event.
+        ready();
+        if (posted !== 0) reply();
+        assert.equal(posted, 0, "a late readiness event cannot send the PIN");
+        assert.equal(takes, timing === "timer fired before readiness" ? 0 : 1);
+        assert.deepEqual(await pending, { code: "idle" });
+        assert.equal(takeHeldPin(s.flow), null);
+        assert.deepEqual(s.idleStops, [{ code: "idle" }]);
+        assert.equal(requestsOn(s, "/api/v1/records"), 0);
+      } finally {
+        await bridge.release();
+        globals.window = before;
+        assert.equal(closed, true);
+      }
+    });
+  }
+
   test("dropped as soon as the card signed the declaration code: not held while the proof is made", async () => {
     const s = await setup({ echoPublicInputs: true });
     const cq = await toChosen(s);
     let pinWhileProving: unknown = "prove() not called";
     const prove = s.prover.prove;
-    s.prover.prove = async (name, inputs) => {
-      pinWhileProving = heldPin(s.flow);
-      return prove(name, inputs);
+    s.prover.prove = async (name, inputs, expected, signal) => {
+      pinWhileProving = takeHeldPin(s.flow);
+      return prove(name, inputs, expected, signal);
     };
     await s.flow.proceed(cq.accounts);
     assert.equal(pinWhileProving, null);
@@ -2371,7 +2711,7 @@ describe("the PIN after the second signature", () => {
     const cq = await toChosen(s);
     await stopOf(s.flow.proceed(cq.accounts));
     assert.equal(s.flow.phase, "submit_failed");
-    assert.equal(heldPin(s.flow), null);
+    assert.equal(takeHeldPin(s.flow), null);
   });
 });
 
@@ -2446,8 +2786,8 @@ describe("one proof for the card's signatures (spec/device-checks.md)", () => {
     const s = await setup({ echoPublicInputs: true });
     const cq = await toChosen(s);
     const prove = s.prover.prove;
-    s.prover.prove = async (name, inputs) => {
-      await prove(name, inputs);
+    s.prover.prove = async (name, inputs, expected, signal) => {
+      await prove(name, inputs, expected, signal);
       throw new Error("the circuit has no proof for these inputs");
     };
     const stop = await stopOf(s.flow.proceed(cq.accounts));
@@ -2741,8 +3081,8 @@ describe("the counts the page sends (spec/counts.md; ADR-0032, ADR-0039)", () =>
     await stopOf(toChosen(s));
     const counted = await sent(s);
     assert.deepEqual(counted.filter((c) => c.event === "duration" && c.step === "proved"), []);
-    // The CRL was done before the engine failed: its duration was sent.
-    assert.deepEqual(counted.filter((c) => c.event === "duration" && c.step === "crl").map((c) => c.took), ["1s_3s"]);
+    // The engine fails before the CRL checks can finish.
+    assert.deepEqual(counted.filter((c) => c.event === "duration" && c.step === "crl"), []);
   });
 
   for (const countsAre of ["failing", "held"] as const) {

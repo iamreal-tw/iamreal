@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.fail
 import org.junit.Test
+import tw.iamreal.app.core.ProofFiles
 import tw.iamreal.app.backend.Backend
 import tw.iamreal.app.card.Card
 import tw.iamreal.app.card.CardConnection
@@ -38,7 +39,7 @@ class MinAppTest {
             override val card = card
             override fun config() = config
             override fun openSession(): Long = fail("no session before the card is read").let { 0L }
-            override fun bundled(name: String): ByteArray = fail("no file before the card is read").let { ByteArray(0) }
+            override fun proofFiles(issuer: String): ProofFiles = throw AssertionError("no file before the card is read")
             override fun now() = nowMs
             override val appBuild = build
             override val crlNumbers = object : CardProof.CrlNumbers {

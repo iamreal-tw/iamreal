@@ -5,21 +5,21 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { extname, join } from "node:path";
 import { build } from "vite";
-import { sleep } from "../cdp.ts";
-import { CONTENT_SECURITY_POLICY, ISOLATION_HEADERS, OPENER_HEADERS } from "../headers.ts";
+import { type Browser, sleep } from "../cdp.ts";
+import { CONTENT_SECURITY_POLICY, OPENER_HEADERS } from "../headers.ts";
 import { out, web, check } from "../tools/run.ts";
 import { C } from "../tools/copy.ts";
-import { browser } from "../tools/browser.ts";
-import { step, step1Links } from "../tools/screen.ts";
+import { step, step1LinksOn } from "../tools/screen-copy.ts";
 import { screenshot } from "../tools/screenshots.ts";
-import { tryStep } from "../tools/try-step.ts";
 
 // The production build's step 1: it knows Threads only, and there is no platform table yet, so
 // step 1 goes by that: the one platform named, and nothing about accounts listed together. The
 // page is served from a plain local server with the page's headers and opened to step 1 only:
 // nothing is clicked, and any request to MOICA's component (the real one's address) is failed
 // and counted (there should be none).
-await tryStep("the production build's step 1: one platform, named", async () => {
+export const name = "the production build's step 1: one platform, named";
+
+export async function checkBuild(browser: Browser): Promise<void> {
   const prodDist = join(out, "dist-production");
   await build({ root: web, configFile: join(web, "vite.config.ts"), mode: "production", logLevel: "warn", build: { outDir: prodDist, emptyOutDir: true } });
   const types: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".json": "application/json", ".svg": "image/svg+xml", ".woff2": "font/woff2" };
@@ -35,7 +35,7 @@ await tryStep("the production build's step 1: one platform, named", async () => 
       res.writeHead(404).end();
       return;
     }
-    res.writeHead(200, { "Content-Type": types[extname(file)] ?? "application/octet-stream", "Content-Security-Policy": CONTENT_SECURITY_POLICY, ...ISOLATION_HEADERS, ...OPENER_HEADERS }).end(body);
+    res.writeHead(200, { "Content-Type": types[extname(file)] ?? "application/octet-stream", "Content-Security-Policy": CONTENT_SECURITY_POLICY, ...OPENER_HEADERS }).end(body);
   });
   await new Promise<void>((r) => site.listen(0, "127.0.0.1", r));
   const prodUrl = `http://localhost:${(site.address() as AddressInfo).port}/proof`;
@@ -58,16 +58,36 @@ await tryStep("the production build's step 1: one platform, named", async () => 
       [C.before.title, C.before.duration, C.before.prepare_card, C.before.citizens_only, C.before.why_physical, C.before.how_to_get].every((x) => s1.includes(x)) && !s1.includes("島民證明只接受本國國民的自然人憑證"),
       "the production build's step 1: the words of card-proof.md",
     );
-    await step1Links("the production build's step 1", prod);
+    await step1LinksOn("the production build's step 1", prod);
     check(!(await prod.eval<boolean>(`!!document.querySelector('[data-listed-together]')`)) && !(await prod.text()).includes(C.before.listed_together), "the production build's step 1 does not say the accounts are listed together");
-    await screenshot("single-1-before", prod);
+    await screenshot("production-1-before", prod);
     await prod.eval(`document.querySelectorAll('details').forEach((d) => (d.open = true))`);
-    await screenshot("single-1-before-open", prod);
+    await screenshot("production-1-before-open", prod);
+    await prod.send("Emulation.setUserAgentOverride", { userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile/15E148 Safari/604.1" });
+    await prod.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true });
+    await prod.goto(prodUrl);
+    await prod.waitFor(step("mobile"), "the production build's phone screen");
+    check((await prod.text("main h1")) === C.choose.mobile_reader_title && (await prod.text()).includes("iamreal.tw/proof"), "phone without an app domain: open this page on a computer");
+    check(!(await prod.text("main")).includes("app") && !(await prod.eval<boolean>(`!!document.querySelector('[data-app-link]')`)), "phone without an app domain: only the computer instructions");
+    check(!(await prod.eval<boolean>(`!!document.querySelector("main button")`)), "phone: no reader path");
+    await screenshot("mobile-browser", prod);
+    await prod.send("Emulation.setUserAgentOverride", {
+      userAgent: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36",
+      platform: "Linux x86_64",
+    });
+    await prod.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    await prod.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
+    const beforeTablet = browser.requests.length;
+    await prod.goto(prodUrl);
+    await prod.waitFor(step("mobile"), "the Android tablet in desktop mode");
+    check(!(await prod.eval<boolean>(`!!document.querySelector("main button")`)), "Android desktop mode: no reader path");
+    await screenshot("android-tablet-desktop-mode", prod);
     await sleep(1000);
+    check(browser.requests.slice(beforeTablet).every(r => !/\.wasm(?:$|\?)|\/popupForm/.test(r.url)), "Android desktop mode: no WASM or component requests");
     check(componentRequests.length === 0, `the production build's step 1 asked nothing of the component ${JSON.stringify(componentRequests)}`);
   } finally {
     off();
     await browser.send("Target.closeTarget", { targetId: prod.targetId }).catch(() => undefined);
     await new Promise((r) => site.close(r));
   }
-});
+}

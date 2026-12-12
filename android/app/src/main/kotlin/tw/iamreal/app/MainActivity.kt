@@ -29,6 +29,9 @@ import androidx.compose.ui.platform.ComposeView
 import kotlinx.coroutines.delay
 import org.json.JSONObject
 import androidx.activity.result.PickVisualMediaRequest
+import tw.iamreal.app.core.DeviceCore
+import tw.iamreal.app.core.androidProofBudget
+import tw.iamreal.app.core.androidProofFiles
 import tw.iamreal.app.backend.Backend
 import tw.iamreal.app.faces.linkedFace
 import tw.iamreal.app.feedback.Device
@@ -36,6 +39,7 @@ import tw.iamreal.app.feedback.Feedback
 import tw.iamreal.app.feedback.Screenshots
 import tw.iamreal.app.flow.CardProof
 import tw.iamreal.app.flow.Counts
+import tw.iamreal.app.flow.InterruptedProof
 import tw.iamreal.app.flow.Platforms
 import tw.iamreal.app.home.StoredProof
 import tw.iamreal.app.ui.AccountsMode
@@ -344,7 +348,8 @@ class MainActivity : ComponentActivity() {
         /** The one card proof of this process. */
         private fun model(context: Context): Model = model ?: Model(
             wiring(context),
-            bundled = { name -> context.assets.open(name).use { it.readBytes() } },
+            proofFiles = { issuer -> androidProofFiles(context, issuer) },
+            proofBudget = { androidProofBudget(context) },
             crlNumbers = StoredCrlNumbers(context),
             copy = Copy(context.resources.openRawResource(R.raw.card_proof_copy).use { String(it.readBytes(), Charsets.UTF_8) }),
             hangMotion = { context.resources.openRawResource(R.raw.hang_motion).use { String(it.readBytes(), Charsets.UTF_8) } },
@@ -352,7 +357,11 @@ class MainActivity : ComponentActivity() {
             deviceIdStore = StoredDeviceId(context),
             appVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "",
             keptStorage = StoredProof(context),
-        ).also { model = it }
+            interruptedProof = InterruptedProof(context.noBackupFilesDir),
+        ).also {
+            DeviceCore.cleanProofCache(context.cacheDir)
+            model = it
+        }
 
         private var feedback: FeedbackModel? = null
 
@@ -393,8 +402,7 @@ class MainActivity : ComponentActivity() {
  * Per issuer key, the highest CRL number the phone has used
  * (spec/device-checks.md), in the app's own preferences. A CRL number is
  * public; no certificate, signature, PIN, scoped ID or account is ever
- * stored. The one other thing a card proof stores is the card proof device
- * ID ([StoredDeviceId]).
+ * stored.
  */
 private class StoredCrlNumbers(context: Context) : CardProof.CrlNumbers {
     private val preferences = context.getSharedPreferences("highest_crl_number", Context.MODE_PRIVATE)

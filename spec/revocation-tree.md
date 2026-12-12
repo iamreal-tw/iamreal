@@ -113,15 +113,78 @@ read as an unsigned big-endian integer. This is the value the circuit reads
 from the certificate. A serial number has at most 20 content bytes. The
 serial number 0 gives the key 0.
 
-**Shape.** circomlib's sparse Merkle tree, hashed with `Poseidon2`
-([`scoped-id.md`](scoped-id.md)). For a set `S` of keys at level `l`,
-starting from `l = 0` at the root:
+**Hash.** All coordinates are elements of the Tom-256 scalar field, the
+P-256 base field with prime modulus
+`p = 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff`.
+For width `t` = 3 or 4, apply 54 rounds, numbered 0 through 53. Arithmetic
+is modulo `p`.
+
+1. Add round constant `C[r*t+i]` to coordinate `i`.
+2. Raise every coordinate to the seventh power in rounds 0–3 and 50–53.
+   In rounds 4–49 raise only coordinate 0 to the seventh power.
+   Since `gcd(7, p-1) = 1`, this S-box permutes the field.
+3. Multiply the state as a column vector by the width's MDS matrix.
+   Output coordinate `i` is `sum(M[i,j] * state[j])`.
+
+`H2(a,b)` is coordinate 0 of the permutation of `[0,a,b]`.
+`H3(a,b,c)` is coordinate 0 of the permutation of `[0,a,b,c]`.
+Each hashes once with initial capacity 0. A leaf and a branch use
+different widths and parameters, and a leaf also includes the two ones.
+There is no additional type tag.
+
+The tree relies on three computational assumptions: finding a collision
+in either fixed-arity hash is infeasible, finding a leaf and a branch
+with the same hash is infeasible, and finding a nonempty node whose
+hash is zero is infeasible.
+
+**Reproducing the parameters.** Use SageMath 10.10 and the Poseidon authors'
+[parameter generator at commit `208b5a164c6a252b137997694d90931b2bb851c5`](https://extgit.isec.tugraz.at/krypto/hadeshash/-/blob/208b5a164c6a252b137997694d90931b2bb851c5/code/generate_params_poseidon.sage).
+The arguments select a prime field, the power S-box, 256 field bits, the
+state width, exponent 7, a 128-bit security target and the explicit prime.
+The script's round selection includes its security margin and the updated
+Gröbner bound ([ePrint 2023/537](https://eprint.iacr.org/2023/537)).
+It selects 8 full and 46 partial rounds for both widths.
+
+From the repository root, with Git, SageMath and Python 3:
+
+```sh
+set -e
+repo=$(pwd)
+work=$(mktemp -d)
+git clone https://extgit.isec.tugraz.at/krypto/hadeshash.git "$work/hadeshash"
+git -C "$work/hadeshash" checkout --detach 208b5a164c6a252b137997694d90931b2bb851c5
+cd "$work"
+cp hadeshash/code/generate_params_poseidon.sage .
+shasum -a 256 generate_params_poseidon.sage
+for t in 3 4; do
+  sage generate_params_poseidon.sage 1 0 256 "$t" 7 128 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffff
+  raw=poseidon_params_n256_t${t}_alpha7_M128.txt
+  python3 "$repo/spec/vectors/pack-poseidon7.py" "$raw" > "poseidon7-t$t.txt"
+  shasum -a 256 "$raw" "poseidon7-t$t.txt"
+  cmp "poseidon7-t$t.txt" "$repo/spec/vectors/poseidon7-t$t.txt"
+done
+```
+
+The checked-in files contain the round constants in round and coordinate
+order, followed by the matrix in row-major order. Each word is 64 lowercase
+hex digits, big-endian, followed by LF.
+
+| File | SHA-256 |
+|---|---|
+| `generate_params_poseidon.sage` | `a451c8b8d8f1ba051c6825ace499591c29635241ef0da8e40a5e3de634ba8577` |
+| `poseidon_params_n256_t3_alpha7_M128.txt` | `6de2a94f976e71e7f27702e47f9ed72d9b0da1530b491fd71936cf8890da491b` |
+| `poseidon_params_n256_t4_alpha7_M128.txt` | `001fe1fa1f793806dff0d8ff7a9256ba2f8d6d8f3a57b194fb9e616484deab5b` |
+| [`poseidon7-t3.txt`](vectors/poseidon7-t3.txt) | `e807473dad1f6f19d20334901ed27adc5a55d0a64f887753af2aab289d6568be` |
+| [`poseidon7-t4.txt`](vectors/poseidon7-t4.txt) | `afee7f44add339cabed7b425f886eb4f56ac8442261601b46902187873c8a5bf` |
+
+**Shape.** For a set `S` of keys at level `l`, starting from `l = 0` at
+the root, use circomlib's sparse Merkle tree shape:
 
 ```
 node(S, l) = 0                              if S is empty
-           = Poseidon2(k, 1, 1)             if S = {k}
-           = Poseidon2(node(S0, l+1),       otherwise, where S0 holds the
-                       node(S1, l+1))       keys whose bit l is 0, S1 those
+           = H3(k, 1, 1)             if S = {k}
+           = H2(node(S0, l+1),       otherwise, where S0 holds the
+                node(S1, l+1))       keys whose bit l is 0, S1 those
                                             whose bit l is 1
 root       = node(all keys, 0)
 ```
@@ -224,7 +287,20 @@ become, so that widening the rule from 3 days does not require updating
 installed apps.
 
 **The server**, when accepting a card proof, looks at the two newest CRLs of
-that issuer in the mirror (the usable ones with the highest `cRLNumber`):
+that issuer in the mirror, ordered by the archive index order below. For
+one issuer, compare the usable CRLs by numeric `cRLNumber` and then by the
+lowercase SHA-256 of their files. The greater one is newer, including when
+two files have the same number. The server uses that same order to prevent
+a delayed mirror notification from rolling intake back. It logs a
+same-number conflict with the issuer, number and file digests. The device
+still declines to choose when the highest number has different digests
+([`device-checks.md`](device-checks.md), "The CRL"). Possible server-policy
+changes for these conflicts are tracked in
+[#1357](https://github.com/iamreal-tw/iamreal/issues/1357). The shared
+[CRL index ordering vectors](vectors/crl-index-order.json) cover this
+ordering in the mirror and the Go index.
+
+Under that order:
 
 - it accepts the root of the newest one;
 - it accepts the root of the second newest one only if the challenge was
@@ -370,13 +446,17 @@ same file, and they differ only in size.
 
 ## Test vectors
 
-[`vectors/poseidon2.json`](vectors/poseidon2.json), `revocation_tree`: small
-trees with their roots and proofs of absence.
-[`vectors/revocation-tree.json`](vectors/revocation-tree.json): CRLs in
-MOICA's layout, signed by test keys (not MOICA's), with their roots, and the
-proofs of absence of serial numbers in them, in the form of the circuit's
-inputs ([`circuit-inputs.md`](circuit-inputs.md)) that `iamreal-crl prove`
-prints; a serial number in the tree has none.
+[`vectors/poseidon7.json`](vectors/poseidon7.json) gives both full
+permutations and hashes, small trees, the deepest allowed absence path and
+a pair of keys with a low-127-bit collision. Omitted trailing siblings in
+the small trees are zero.
+[`vectors/revocation-tree.json`](vectors/revocation-tree.json) supplies
+signed synthetic CRLs and their issuer keys. Rebuild each named CRL and
+compare its root and paths against
+[`revocation-tree-poseidon7.json`](vectors/revocation-tree-poseidon7.json).
+A serial in the tree has no absence path. The source fixture also holds
+the frozen Noir answers. See [Circuit inputs](circuit-inputs.md#test-vectors)
+for the pinned source and instructions for regenerating the signed fixtures.
 [`vectors/record-rules.json`](vectors/record-rules.json): records whose root
 is or is not recognized.
 [`../crl/testdata/`](../crl/testdata): synthetic CRLs, with whether each is

@@ -148,7 +148,28 @@ extension CardProofTests {
         try await press(Copy.bundled()("common.back"), in: refused)
         checkRedactedRetry(refused.screen, typed: "bob")
         keptStore.proof = receipt
-        let model = makeModel(keeping: true)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let marker = directory.appendingPathComponent("proof-calculation/proof-in-progress")
+        let holdProof = directory.appendingPathComponent("hold")
+        let proofHeld = directory.appendingPathComponent("held")
+        let releaseProof = DispatchSemaphore(value: 0)
+        weak var markerModel: CardProofModel?
+        let markerStore = InterruptedProof(directory: directory, remove: { file in
+            XCTAssertEqual(markerModel?.holdsSignatures, false)
+            XCTAssertEqual(markerModel?.holdsPIN, false)
+            return (try? FileManager.default.removeItem(at: file)) != nil
+        })
+        let model = makeModel(keeping: true, interruptedProof: markerStore, beforeProof: { _ in
+            guard FileManager.default.fileExists(atPath: holdProof.path) else { return }
+            try Data().write(to: proofHeld, options: .atomic)
+            if releaseProof.wait(timeout: .now() + 20) == .timedOut {
+                XCTFail("the test did not release its calculation")
+            }
+            throw CardProofFlow.Stop.state
+        })
+        markerModel = model
         while let work = model.work { await work.value }
         let say = Copy.bundled()
         let kept = try XCTUnwrap(keptStore.proof)
@@ -186,16 +207,26 @@ extension CardProofTests {
         let hold = asked.hold
         for proving in [false, true] {
             try await start(.update, in: model)
-            asked.hold = { [unowned self, unowned model] what in
-                guard what == "card-state" else { return }
-                if !proving { return model.seen(.gone) }
-                Task { @MainActor in
-                    // Once the card's state is known: the fifth of the six items.
-                    while model.screen.step == .read, self.items(on: model.screen).filter({ $0.state == .done }).count < 4 { try? await Task.sleep(nanoseconds: 1_000_000) }
-                    model.seen(.gone)
+            if proving {
+                try Data().write(to: holdProof)
+                defer {
+                    try? FileManager.default.removeItem(at: holdProof)
+                    releaseProof.signal()
                 }
+                let signing = Task { try await signs(model) }
+                try await until("the update entered calculation") { FileManager.default.fileExists(atPath: proofHeld.path) }
+                XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path))
+                model.seen(.gone)
+                XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path))
+                XCTAssertFalse(InterruptedProof(directory: directory).consume())
+                releaseProof.signal()
+                try await signing.value
+            } else {
+                asked.hold = { [unowned model] what in
+                    if what == "card-state" { model.seen(.gone) }
+                }
+                try await signs(model)
             }
-            try await signs(model)
             try await until("the home screen, the app left") { model.screen.step == .home }
             asked.hold = hold
             model.seen(.front)

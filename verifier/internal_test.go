@@ -9,12 +9,12 @@ import (
 func wellFormed() *Record {
 	return &Record{
 		Seq: 1, ScopeString: "iamreal:public:0_______________",
-		ScopedID:  "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+		ScopedID:  "7K2Q9FM4XD000000000000000000000000000000000000000000",
 		Accounts:  []Account{{Platform: "threads", Username: "alice", Salt: "000G40R40M30E209185GR38E1W"}},
 		Challenge: "2026-11-16.000G40R40M30E209185GR38E1W", Issuer: "G3",
 		SMTRoot: "12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32",
-		Circuit: "bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2",
-		Proof:   base64.StdEncoding.EncodeToString(make([]byte, ProofLength)),
+		Circuit: "fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35",
+		Proof:   base64.StdEncoding.EncodeToString(make([]byte, MaxProofLength)),
 	}
 }
 
@@ -104,7 +104,7 @@ func TestSingleByteChangesInAccounts(t *testing.T) {
 	}
 }
 
-// Check 1 without bb: the circuit must be accepted and go with the issuer.
+// Check 1: the circuit must be accepted and go with the issuer.
 func TestPublicInputsCircuitAndIssuer(t *testing.T) {
 	r := wellFormed()
 	if _, in, err := PublicInputs(r); err != nil || len(in) != 40 {
@@ -114,11 +114,11 @@ func TestPublicInputsCircuitAndIssuer(t *testing.T) {
 	if _, _, err := PublicInputs(r); err == nil {
 		t.Errorf("G2 with the G3 circuit accepted")
 	}
-	r.Circuit = "816406c75c5422cefab5acd70276f3dc8ce5d269736aefd9795e230569bd3ac8"
+	r.Circuit = "0831e66d3a9f7dc9f553648a8659349a8caaf9a019bbb5a0fbb54fc650d4a9b1"
 	if _, in, err := PublicInputs(r); err != nil || len(in) != 23 {
 		t.Errorf("G2: %d inputs, %v", len(in), err)
 	}
-	r.Circuit = "816406c75c5422cefab5acd70276f3dc8ce5d269736aefd9795e230569bd3ac9"
+	r.Circuit = "0831e66d3a9f7dc9f553648a8659349a8caaf9a019bbb5a0fbb54fc650d4a9b0"
 	if _, _, err := PublicInputs(r); err == nil {
 		t.Errorf("unknown circuit accepted")
 	}
@@ -147,9 +147,8 @@ func FuzzParseLine(f *testing.F) {
 // another well-formed line written exactly as its template.
 func TestSingleByteChanges(t *testing.T) {
 	line := wellFormed().Line()
-	// Only the part before the proof: the proof is 19,544 characters of the
-	// same kind.
-	head := len(line) - ProofTextLength - 3
+	// Mutate the header. Proof encoding and length have separate vector cases.
+	head := bytes.Index(line, []byte(`"proof":`))
 	accepted := 0
 	for i := 0; i < head; i++ {
 		for _, c := range []byte{0, '\n', ' ', '"', '\\', '0', '1', 'a', 'A', 'G', 'f', ':', ',', '_', 0xff} {

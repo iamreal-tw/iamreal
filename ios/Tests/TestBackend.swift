@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import XCTest
 @testable import IamrealApp
@@ -20,15 +21,21 @@ struct TestBackend {
     /// The card's key: PKCS #1 RSAPrivateKey, DER.
     let privateKey: Data
     let pin: String
+    /// The harness runs either the first-record test or the full flow against this Worker.
+    let firstRecordOnly: Bool
     /// Another card, of the same PIN; `expired`: the certificate it had before.
     let second: (certificates: [Data], expired: [Data], privateKey: Data)
 
-    static func load() throws -> TestBackend {
+    static func load(skipMessage: String = "no back end: run these tests through web/test/app-backend.ts") throws -> TestBackend {
         // Not a file of the repository: the script writes it for the length of its run.
         guard let file = try? Data(contentsOf: Repository.root.appendingPathComponent("web/test-output/app/backend.json")) else {
-            throw XCTSkip("no back end: run these tests through web/test/app-backend.ts (ios/README.md)")
+            throw XCTSkip(skipMessage)
         }
         let json = try XCTUnwrap(try JSONSerialization.jsonObject(with: file) as? [String: Any])
+        return try decode(json)
+    }
+
+    static func decode(_ json: [String: Any]) throws -> TestBackend {
         let time = ISO8601DateFormatter()
         time.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let second = try XCTUnwrap(json["second"] as? [String: Any])
@@ -40,6 +47,7 @@ struct TestBackend {
             signing: try XCTUnwrap(json["signing"] as? Int),
             privateKey: try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(json["private_key"] as? String))),
             pin: try XCTUnwrap(json["pin"] as? String),
+            firstRecordOnly: json["first_record_only"] as? Bool ?? false,
             second: (
                 certificates: try XCTUnwrap(second["certificates"] as? [String]).map { try XCTUnwrap(Data(base64Encoded: $0)) },
                 expired: try XCTUnwrap(second["expired"] as? [String]).map { try XCTUnwrap(Data(base64Encoded: $0)) },
@@ -51,7 +59,7 @@ struct TestBackend {
         request.httpMethod = "PUT"
         request.httpBody = Data(shortID.utf8)
         let (data, response) = try await URLSession.shared.data(for: request)
-        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204, String(decoding: data, as: UTF8.self))
+        try requireNoContent(response, for: "redact Threads", detail: String(decoding: data, as: UTF8.self))
     }
 
     func checkThreads(_ shortID: String, current: String?, kind: String, switches: Int) async throws {
@@ -59,7 +67,7 @@ struct TestBackend {
         request.httpMethod = "PUT"
         request.httpBody = try JSONSerialization.data(withJSONObject: ["shortId": shortID, "current": current ?? NSNull(), "kind": kind, "switches": switches] as [String: Any])
         let (data, response) = try await URLSession.shared.data(for: request)
-        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204, String(decoding: data, as: UTF8.self))
+        try requireNoContent(response, for: "check the Threads state after \(kind)", detail: String(decoding: data, as: UTF8.self))
     }
 
     /// From now on the Worker's clock shows `time`.
@@ -69,6 +77,21 @@ struct TestBackend {
         request.httpBody = Data(ISO8601DateFormatter().string(from: time).utf8)
         let (_, response) = try await URLSession.shared.data(for: request)
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204)
+    }
+
+    private func requireNoContent(_ response: URLResponse, for step: String, detail: String = "") throws {
+        let status = (response as? HTTPURLResponse)?.statusCode
+        if status != 204 { throw StateCheckFailed(step: step, status: status, detail: detail) }
+    }
+
+    private struct StateCheckFailed: LocalizedError {
+        let step: String
+        let status: Int?
+        let detail: String
+
+        var errorDescription: String? {
+            "\(step) expected HTTP 204, got \(status.map(String.init) ?? "no HTTP status")\(detail.isEmpty ? "" : " (\(detail))")"
+        }
     }
 
     /// From now on the maintainer has stopped taking card proofs, or taken
@@ -118,6 +141,20 @@ final class MemoryCRLNumbers: CRLNumbers {
     }
 }
 
+/// Read the test process directly at the proof boundaries, even if the host's ps is delayed.
+func recordProofMemory(_ phase: String) {
+    var info = task_vm_info_data_t()
+    var count = mach_msg_type_number_t(MemoryLayout.size(ofValue: info) / MemoryLayout<integer_t>.size)
+    let result = withUnsafeMutablePointer(to: &info) { data in
+        data.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+            task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+        }
+    }
+    guard result == KERN_SUCCESS else { return }
+    let atMs = Int64(Date().timeIntervalSince1970 * 1_000)
+    print("app memory \(phase) atMs=\(atMs) pid=\(getpid()) rssBytes=\(info.resident_size) footprintBytes=\(info.phys_footprint)")
+}
+
 /// A back end that counts the requests on their way to the real one; a test can turn them away, and hold their answers back.
 final class CountingBackend: Backend {
     private let backend: Backend
@@ -133,7 +170,9 @@ final class CountingBackend: Backend {
     var beforeSubmit: (() async throws -> Void)?
     /// Told the server's answer to a record, before the app has it.
     var submissionReply: Data?
-    var submitAnswered: (@MainActor (Data) -> Void)?
+    var submitAnswered: (@MainActor (Data, Date) -> Void)?
+    var measuresProofMemory = false
+    var requestStarted: ((String) -> Void)?
     /// Waited for before an answer goes to the app, but a record's: for a test to hold the answers back.
     var hold: (@MainActor (String) async -> Void)?
     /// The record does not reach the server: as a phone that lost the network.
@@ -159,6 +198,7 @@ final class CountingBackend: Backend {
 
     /// Counts a request to `path`, and throws what the test turns it away with.
     private func request(_ path: String) throws {
+        requestStarted?(path)
         lock.lock()
         defer { lock.unlock() }
         counted[path, default: 0] += 1
@@ -180,19 +220,24 @@ final class CountingBackend: Backend {
     }
 
     func crlIndex() async throws -> Data {
+        requestStarted?("crl/index.jsonl")
         let answer = try await backend.crlIndex()
         await hold?("crl/index.jsonl")
         return answer
     }
     func crl(sha256: String) async throws -> Data {
+        requestStarted?("crl")
         let answer = try await backend.crl(sha256: sha256)
         await hold?("crl")
         return answer
     }
+    /// Called before the app's `card-state` request is passed to the backend.
+    var beforeCardState: (@MainActor () -> Void)?
     /// Changes the server's answer to `card-state`: for a card's state the test back end cannot make without
     /// records a test does not want in the proof log (3 records today).
     var cardStateAnswer: ((Data) throws -> Data)?
     func cardState(_ body: Data) async throws -> Data {
+        await beforeCardState?()
         try request("card-state")
         let answer = try await backend.cardState(body)
         await hold?("card-state")
@@ -210,12 +255,18 @@ final class CountingBackend: Backend {
     }
     func submit(_ body: Data) async throws -> Data {
         try await beforeSubmit?()
+        if measuresProofMemory { recordProofMemory("submit") }
         submitted.append(body)
         try request("records")
         if submitFails { throw BackendFailure(code: "network", requestID: nil) }
-        if let submissionReply { return submissionReply }
-        let answer = try await backend.submit(body)
-        await submitAnswered?(answer)
+        let answer: Data
+        if let submissionReply {
+            answer = submissionReply
+        } else {
+            answer = try await backend.submit(body)
+        }
+        let receivedAt = Date()
+        await submitAnswered?(answer, receivedAt)
         return answer
     }
 }

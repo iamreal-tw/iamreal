@@ -367,7 +367,7 @@ func TestOffsiteCopyFollowsRedactions(t *testing.T) {
 	const historyKey = "proof-log/redactions.jsonl"
 	read := func(name string) []byte {
 		t.Helper()
-		data, err := os.ReadFile(filepath.Join("testdata", name))
+		data, err := os.ReadFile(filepath.Join(spartanFixtures, name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -502,7 +502,7 @@ func testMixedRestore(t *testing.T, days []int) {
 	anchor := dirSource(t.TempDir())
 	part := "proof-log/0000000000000000.jsonl"
 	read := func(name string) []byte {
-		b, err := os.ReadFile("testdata/" + name)
+		b, err := os.ReadFile(spartanFixtures + "/" + name)
 		if err != nil {
 			t.Fatal(err)
 		}

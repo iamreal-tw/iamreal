@@ -4,7 +4,7 @@
 
 - 沒有執行期的套件。開發用的只有 TypeScript 和 `@types/node`，版本和 `web/` 的相同
 - 不引用 `web/`、`worker/`，也不引用這個程式庫的其他 TypeScript
-- 不做 I/O：雜湊用 WebCrypto（瀏覽器、Node、Workers 都有）；匿名編號要的 Poseidon2 由呼叫的人傳進來（`scoped-id.ts` 的 `Hash2`），這裡不帶證明引擎
+- 不做 I/O。雜湊用 WebCrypto（瀏覽器、Node、Workers 都有），匿名編號用 SHA-256 計算
 
 ## 內容
 
@@ -28,12 +28,12 @@
 | `versions.ts` | `spec/counts.md`「A version number」 | 從 `User-Agent` 讀瀏覽器和作業系統的版本（`versionsOf`），只在 `User-Agent` 寫的是真的版本時才給。過卡的頁面的使用統計和回饋的表單頁都用它；它也是 `worker/site/feedback.js` 的一部分。測試在 `web/test/counts.test.ts` |
 | `date.ts` | | 日期換成天數、台灣的日期（UTC+8，不看裝置的時區） |
 | `base32.ts` | | 題目和匿名編號用的 base32，只認一種寫法 |
-| `field.ts` | `spec/scoped-id.md`、`spec/proof-verification.md` | BN254 的模數、公開輸入的 32 個位元組、31 個位元組打包成一個值 |
+| `field.ts` | `spec/scoped-id.md`、`spec/proof-verification.md` | Tom-256 的模數、公開輸入的 32 個位元組、31 個位元組打包成一個值 |
 | `bytes.ts` | | 共用的位元組和整數小工具、SHA-256。不對應哪一份 `spec/`：上面幾個檔用到其中一部分，`wipe`、`equalBytes`、`concatBytes` 等只有 `web/` 用。從 `web/` 整個檔一起搬過來，是為了不留兩份 |
 
 ## 怎麼引用
 
-這個目錄是根目錄 pnpm workspace 的一員（`pnpm-workspace.yaml`），套件名稱 `iamreal-protocol`。要用它的目錄在 `package.json` 的 `dependencies` 寫 `"iamreal-protocol": "workspace:*"`，照檔名引用：
+這個目錄是根目錄 pnpm workspace 的一員（`pnpm-workspace.yaml`），套件名稱 `iamreal-protocol`。要用它的目錄在 `package.json` 的 `dependencies` 寫 `"iamreal-protocol": "workspace:*"`。匯入路徑以本套件 `package.json` 的 `exports` 為準。
 
 ```ts
 import { scopeOf } from "iamreal-protocol/scope.ts";
@@ -58,6 +58,7 @@ pnpm test
 - `scope.json`：兩個場合字串和打包值，標準答案裡標成不收的場合字串每一案都不收；每份證明紀錄的平台表（`platformsOf`）和標準答案、`spec/scope.md` 的表相同（代號、顯示名稱、格式）；平台代號；帳號名稱照它的平台的格式（格式字串從 `spec/scope.md` 的平台表讀出來，交給 `username-format.ts` 自己解析，和標準答案逐案相同；格式字串不是那一種寫法時讀不懂）
 - `declaration-code.json`：整份清單的原文、SHA-256、宣告碼、打包值
 - `scoped-id.json`：匿名編號的文字寫法、短編號 10 個字元、讀不懂的寫法
+- `scoped-id-noir.json` 由 `test/noir-scoped-id.ts` 的編解碼核對凍結 Noir 電路的匿名編號格式
 - `counts.json`（`test/counts.test.ts`）：表和這裡寫的逐項相同；每一案收下或丟掉和標準答案相同；`spec/counts.md` 每一張表列的代碼、適用的客戶端、順序和這裡的相同。標準答案由 `test/generate/counts.ts` 寫出（在 `protocol/` 跑 `node --experimental-strip-types test/generate/counts.ts`）：表從 `src/counts.ts` 來，每一案收不收是手寫的，和 `src/counts.ts` 讀出來的不同就不寫檔
 - `min-app.json`：每個案例的 `config`、平台、app 自己的版本、裝置時鐘的時間，讀出來的結果（照常、照常但先提醒起算日、停下來、讀不懂）和標準答案相同。這份標準答案由 `test/generate/min-app.ts` 寫出（在 `protocol/` 跑 `node --experimental-strip-types test/generate/min-app.ts`）：每一案的結果手寫在裡面，寫檔前先用 `src/min-app.ts` 讀一次，有一案不同就不寫
 
@@ -70,7 +71,7 @@ pnpm test
 
 `test/record.test.ts`：
 
-- `record.json`：兩份證明紀錄的每一筆紀錄，清單的寫法、紀錄檔的那一行、紀錄雜湊、加上它之後的指紋都和標準答案相同；每一行格式正確的都讀得出來，重寫一次位元組相同；71 種格式不對的行都讀不出來。`generated_proof_log` 的五個紀錄目錄（0、1、1,000、1,001、2,001 筆）：每個紀錄檔和每份雜湊清單的檔名、行數、第一行和最後一行、SHA-256 都和標準答案相同；兩份三筆的證明紀錄的雜湊清單（`hash_list`）也是。指紋檔的一行（`fingerprintLine`）：五個紀錄目錄的 `fingerprint_file` 和 `fingerprint_files` 裡每一份合格的指紋檔，每一行從日期、筆數、指紋重寫出來位元組相同。紀錄檔成立或不成立的案例和不合格的指紋檔（`files`、`fingerprint_files` 的其餘案例）這裡沒有讀：後端只寫指紋檔、不讀它，也不照「Check a file」檢查整份紀錄檔（它重建衍生表時會把寫滿的檔整個讀回來，核對的是 SHA-256 和行數，再一行一行讀）；檢查這些的是 Go 的 `iamreal-verify`
+- `record-circom.json`：兩份證明紀錄的每一筆紀錄，清單的寫法、紀錄檔的那一行、紀錄雜湊、加上它之後的指紋都和標準答案相同；每一行格式正確的都讀得出來，重寫一次位元組相同；每一行格式不對的都讀不出來。`generated_proof_log` 的五個紀錄目錄（0、1、100、101、201 筆）：每個紀錄檔和每份雜湊清單的檔名、行數、第一行和最後一行、SHA-256 都和標準答案相同；兩份三筆的證明紀錄的雜湊清單（`hash_list`）也是。指紋檔的一行（`fingerprintLine`）：五個紀錄目錄的 `fingerprint_file` 和 `fingerprint_files` 裡每一份合格的指紋檔，每一行從日期、筆數、指紋重寫出來位元組相同。紀錄檔成立或不成立的案例和不合格的指紋檔（`files`、`fingerprint_files` 的其餘案例）這裡沒有讀：後端只寫指紋檔、不讀它，也不照「Check a file」檢查整份紀錄檔（它重建衍生表時會把寫滿的檔整個讀回來，核對的是 SHA-256 和行數，再一行一行讀）；檢查這些的是 Go 的 `iamreal-verify`
 
 `test/face-id.test.ts`：
 

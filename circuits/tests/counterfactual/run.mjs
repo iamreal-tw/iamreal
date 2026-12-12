@@ -7,10 +7,10 @@
 //   node tests/counterfactual/run.mjs NAME...    only these
 //   KEEP=1 node tests/counterfactual/run.mjs ... keep the builds, print where
 //
-// Needs `nargo compile --workspace` to have run in circuits/ (the library
+// Needs `nargo compile --workspace` to have run in circuits/noir/ (the library
 // sources are copied from ~/nargo, where nargo fetched them). Uses the nargo
 // of fetch-nargo.sh and the bb of find-bb.sh, and compares each variant's
-// verification keys with verifier/vk/. Variants are built in a temporary
+// verification keys with the frozen ones (noir/frozen.sha256). Variants are built in a temporary
 // directory outside the repository (inside it, nargo finds the repository's
 // own workspace instead) and removed afterwards; the table goes to
 // out/counterfactual/result.md.
@@ -22,6 +22,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const NOIR = join(ROOT, "noir");
 const OUT = join(ROOT, "out", "counterfactual");
 const WORK = join(tmpdir(), `circuits-counterfactual-${process.pid}`);
 const NARGO_HOME = join(homedir(), "nargo", "github.com");
@@ -33,7 +34,7 @@ const LIBS = {
 };
 // The pinned tools, each checked against its SHA-256 by the script that finds it.
 const tool = (script) => {
-  const r = spawnSync(join(ROOT, script), { encoding: "utf8" });
+  const r = spawnSync(join(NOIR, script), { encoding: "utf8" });
   if (r.status !== 0) throw new Error(`${script} failed\n${r.stderr}`);
   return dirname(r.stdout.trim());
 };
@@ -136,6 +137,8 @@ const VARIANTS = [
 ];
 
 // ---- building -------------------------------------------------------------
+// The SHA-256 of each frozen file, by name.
+const FROZEN = new Map(readFileSync(join(NOIR, "frozen.sha256"), "utf8").trim().split("\n").map((l) => l.split(/\s+/).reverse()));
 const MEMBERS = ["lib", "card_proof_rs2048", "card_proof_rs4096", "comparison/lib", "comparison/cert_chain_rs2048",
   "tests/probes/hash_vectors", "tests/probes/canonical_signature", "tests/probes/sha256_var"];
 
@@ -151,7 +154,7 @@ const pathDep = (file, name, path) =>
 function build(v) {
   const dir = join(WORK, v.name);
   rmSync(dir, { recursive: true, force: true });
-  for (const m of MEMBERS) cpSync(join(ROOT, m), join(dir, m), { recursive: true });
+  for (const m of MEMBERS) cpSync(join(NOIR, m), join(dir, m), { recursive: true });
   for (const [name, at] of Object.entries(LIBS)) {
     if (!existsSync(join(NARGO_HOME, at))) throw new Error(`${join(NARGO_HOME, at)} not found: run nargo compile first`);
     cpSync(join(NARGO_HOME, at), join(dir, "libs", name), { recursive: true });
@@ -173,10 +176,10 @@ function build(v) {
   for (const circuit of ["card_proof_rs2048", "card_proof_rs4096"]) {
     const out = join(dir, "target", "vk", circuit);
     mkdirSync(out, { recursive: true });
-    const w = spawnSync("bb", ["write_vk", "-b", join(dir, "target", `${circuit}.json`), "-o", out, "-c", join(ROOT, ".crs"), "-t", "noir-recursive"], { env, encoding: "utf8" });
+    const w = spawnSync("bb", ["write_vk", "-b", join(dir, "target", `${circuit}.json`), "-o", out, "-c", join(NOIR, ".crs"), "-t", "noir-recursive"], { env, encoding: "utf8" });
     if (w.status !== 0) throw new Error(`${v.name}: bb write_vk failed for ${circuit}`);
     const sha = (f) => createHash("sha256").update(readFileSync(f)).digest("hex");
-    vks[circuit] = sha(join(out, "vk")) === sha(join(ROOT, "..", "verifier", "vk", `${circuit}.vk`)) ? "same" : "different";
+    vks[circuit] = sha(join(out, "vk")) === FROZEN.get(`${circuit}.vk`) ? "same" : "different";
   }
   return { dir, vks };
 }

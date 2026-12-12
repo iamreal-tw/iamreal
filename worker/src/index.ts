@@ -5,13 +5,12 @@
 // domain's two files and page (app-domain.ts), the admin (admin/), the
 // object of the list of faces (faces.ts), and the one thing the designers'
 // studio may ask (for-studio.ts), which no domain leads to.
-import { CRL_CATCH_UP_MS, CRL_SOURCES, CRL_TIMEOUT_MS, ISSUERS, now } from "#target";
+import { CRL_CATCH_UP_MS, CRL_SOURCES, CRL_TIMEOUT_MS, CRL_TREE_TIMEOUT_MS, ISSUERS, now } from "#target";
 import { admin, isAdminHost, isAdminPath, notOnThisDomain } from "./admin/index.ts";
 import { clearLeftOver } from "./admin/feedback-store.ts";
-import { type ApiParts, api, isApiPath } from "./api.ts";
+import { api, isApiPath } from "./api.ts";
 import { cardFacesOf } from "./card-faces.ts";
 import { appDomain, isAppDomainHost } from "./app-domain.ts";
-import { poseidon2Hash, proofVerifier } from "./in-worker.ts";
 import { checkIssuerTable } from "./issuers.ts";
 import { CONNECTION_LOG_PREFIX, OLDEST_KEY, isOverdue, oldestDay, oldestFile } from "./connection-log.ts";
 import { COUNT_TOTALS_OLDEST_KEY, DAY_TOTALS_PREFIX, type TotalsProofLog, countTotals } from "./count-totals.ts";
@@ -24,6 +23,7 @@ import { type CrlMirror, crlMirrorInWorker } from "./mirror.ts";
 import { pageDataOfProofLog } from "./page-data.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { proofLogSettingsOf } from "./settings.ts";
+import { crlTreeBuilderOf, proofVerifierOf } from "./proof-container.ts";
 import { type VisitorParts, visitor } from "./visitor.ts";
 
 export { CardProofsSwitch } from "./card-proofs-switch.ts";
@@ -31,14 +31,12 @@ export { DisplayStops } from "./display-stops.ts";
 export { Counts } from "./counts.ts";
 export { Faces } from "./faces.ts";
 export { ForStudio } from "./for-studio.ts";
+export { ProofContainer } from "./proof-container.ts";
 export { ProofLog } from "./proof-log.ts";
 export { Starts } from "./starts.ts";
 
 // A build whose issuer keys are not one G2 and one G3 key does not start.
 checkIssuerTable(ISSUERS);
-
-/** The only place that says which proof verifier it is (src/verify.ts, `ProofVerifier`): the one that runs in the Worker. */
-const API_PARTS: ApiParts = { verifier: proofVerifier };
 
 export default {
   async fetch(request, env, ctx): Promise<Response> {
@@ -49,7 +47,7 @@ export default {
     if (isAdminPath(url.pathname)) return notOnThisDomain();
     // Then the app domain (src/app-domain.ts): on it there is no API and no page of the site.
     if (isAppDomainHost(env, url.hostname)) return appDomain(request, env, cardFacesOf(env));
-    if (isApiPath(url.pathname)) return api(request, env, API_PARTS, (work) => ctx.waitUntil(work));
+    if (isApiPath(url.pathname)) return api(request, env, { verifier: proofVerifierOf(env) }, (work) => ctx.waitUntil(work));
     // The only place that says where the pages read the proof log from (src/page-data.ts, `PageData`): its Durable Object;
     // and the faces of cards (src/card-faces.ts, `CardFaces`): the object of the list of faces and the data bucket.
     const parts: VisitorParts = { pageData: pageDataOfProofLog(env), faces: cardFacesOf(env) };
@@ -168,13 +166,17 @@ async function mirrorRound(env: Env): Promise<void> {
     timeoutMs: CRL_TIMEOUT_MS,
     catchUpMs: CRL_CATCH_UP_MS,
     issuers: ISSUERS,
-    hash: poseidon2Hash,
-    tell: async (newest) => {
+    buildTree: crlTreeBuilderOf(env, CRL_TREE_TIMEOUT_MS),
+    beginTree: async (issuer, candidate) => {
+      proofLogSettingsOf(env);
+      await proofLogOf(env).beginCrlTree(issuer, candidate);
+    },
+    tell: async () => {
       // The settings are read where everything reads them, before the
       // object is asked: with settings that do not fit each other nothing
       // is told (settings.ts).
       proofLogSettingsOf(env);
-      await proofLogOf(env).setNewestCrls(newest);
+      await proofLogOf(env).syncCrlArchive();
     },
   });
   const round = await mirror.round();
@@ -185,7 +187,7 @@ async function mirrorRound(env: Env): Promise<void> {
     if (f.result === "failed") console.log(JSON.stringify({ event: "crl_index", at, ...f }));
     else {
       const { issuer, crlNumber, crlDate, sha256, root } = f.line;
-      console.log(JSON.stringify({ event: "crl_index", at, result: f.result, sha256, issuer, crl_number: crlNumber, crl_date: crlDate, root, entries: f.entries, keys: f.keys, hashes: f.hashes, read_ms: f.readMs, tree_ms: f.treeMs }));
+      console.log(JSON.stringify({ event: "crl_index", at, result: f.result, sha256, issuer, crl_number: crlNumber, crl_date: crlDate, root, entries: f.entries, keys: f.keys, read_ms: f.readMs, tree_ms: f.treeMs }));
     }
   }
   for (const p of round.patches) console.log(JSON.stringify({ event: "crl_patch", at, ...p }));

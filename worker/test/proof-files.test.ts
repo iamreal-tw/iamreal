@@ -20,8 +20,7 @@ const FILES: Readonly<Record<string, string>> = {
   "index.html": '<!DOCTYPE html><title>the card proof page</title><script type="module" src="/proof/assets/index.js"></script>',
   "assets/index.js": "console.log('the page');",
   "circuits/card_proof_rs2048.json": "{}",
-  "crs/bn254_g2.dat": "\u0000\u0001",
-  "bb/barretenberg.wasm.gz": "\u001f\u008b",
+  "spartan/browser_proof.wasm": "\u0000asm",
 };
 
 let worker: TestWorker;
@@ -43,9 +42,9 @@ after(async () => {
 });
 
 /**
- * The three headers as web/docs/page-headers.md ("頁面需要的標頭") writes them for a site of that kind of proof log: the policy in
+ * The two headers as web/docs/page-headers.md ("頁面需要的標頭") writes them for a site of that kind of proof log: the policy in
  * the code blocks of its section (the first the production log's site's, the second the test log's, which
- * differ in the data domain alone), the other two in their headings.
+ * differ in the data domain alone), the opener policy in its heading.
  */
 function headersInPageHeadersDoc(kind: "test" | "production"): Record<string, string> {
   const section = readFileSync(join(WORKER_DIR, "..", "web", "docs", "page-headers.md"), "utf8");
@@ -53,11 +52,11 @@ function headersInPageHeadersDoc(kind: "test" | "production"): Record<string, st
   const policies = [...(/### `Content-Security-Policy`\n([\s\S]*?)\n### /.exec(section)?.[1] ?? "").matchAll(/\n```\n([^\n]+)\n```\n/g)].map((m) => m[1]!);
   assert.equal(policies.length, 2, "web/docs/page-headers.md quotes the policy of the production log's site, then the test log's");
   const others = [...section.matchAll(/^### `([A-Za-z-]+): ([^`]+)`$/gm)].map((m) => [m[1]!.toLowerCase(), m[2]!]);
-  assert.equal(others.length, 2, "web/docs/page-headers.md has a heading for each of the other two headers");
+  assert.equal(others.length, 1, "web/docs/page-headers.md has a heading for the opener policy");
   return { "content-security-policy": policies[kind === "production" ? 0 : 1]!, ...Object.fromEntries(others) };
 }
 
-/** What a response of the card proof page has for headers: the three of web/docs/page-headers.md, nosniff, and on a test log noindex; what describes the file aside. */
+/** What a response of the card proof page has for headers: the two of web/docs/page-headers.md, nosniff, and on a test log noindex; what describes the file aside. */
 function checkProofHeaders(what: string, res: Response, expect: { test?: boolean; more?: readonly string[] } = {}): void {
   const want = { ...headersInPageHeadersDoc(expect.test === false ? "production" : "test"), "x-content-type-options": "nosniff", ...(expect.test !== false && { "x-robots-tag": "noindex" }) };
   const got: Record<string, string> = {};
@@ -69,25 +68,25 @@ function checkProofHeaders(what: string, res: Response, expect: { test?: boolean
   assert.equal(res.headers.get("set-cookie"), null, `${what}: no cookie`);
 }
 
-test("web/docs/page-headers.md quotes the three headers the page needs for each kind of proof log, and they are the ones of src/headers.ts", () => {
+test("web/docs/page-headers.md quotes the two headers the page needs for each kind of proof log, and they are the ones of src/headers.ts", () => {
   for (const kind of ["production", "test"] as const) {
     const quoted = headersInPageHeadersDoc(kind);
-    assert.deepEqual(Object.keys(quoted).sort(), ["content-security-policy", "cross-origin-opener-policy", "document-isolation-policy"]);
+    assert.deepEqual(Object.keys(quoted).sort(), ["content-security-policy", "cross-origin-opener-policy"]);
     assert.deepEqual(quoted, Object.fromEntries(Object.entries(proofPageHeaders(kind)).map(([name, value]) => [name.toLowerCase(), value])), kind);
   }
 });
 
-test("the page may connect to its own origin and to the data domain of its proof log, and to no other: the two sites' policies differ in that domain alone", () => {
+test("the page may connect to its own origin and the two domains of its environment", () => {
   const connect = (kind: "test" | "production"): string | undefined => /(?:^|; )connect-src ([^;]*)/.exec(proofPageHeaders(kind)["Content-Security-Policy"]!)?.[1];
-  assert.equal(connect("production"), "'self' https://data.iamreal.tw");
-  assert.equal(connect("test"), "'self' https://test-data.iamreal.tw");
-  assert.equal(proofPageHeaders("test")["Content-Security-Policy"]!.replace("https://test-data.iamreal.tw", "https://data.iamreal.tw"), proofPageHeaders("production")["Content-Security-Policy"]);
+  assert.equal(connect("production"), "'self' https://data.iamreal.tw https://keys.iamreal.tw");
+  assert.equal(connect("test"), "'self' https://test-data.iamreal.tw https://test-keys.iamreal.tw");
+  assert.equal(proofPageHeaders("test")["Content-Security-Policy"]!.replace("https://test-data.iamreal.tw", "https://data.iamreal.tw").replace("https://test-keys.iamreal.tw", "https://keys.iamreal.tw"), proofPageHeaders("production")["Content-Security-Policy"]);
 });
 
 test("site/_headers and site/_redirects in the repository are the ones written from src/headers.ts for a test log", () => {
   assert.equal(readFileSync(join(WORKER_DIR, "site", "_headers"), "utf8"), siteHeaders("test"));
   assert.equal(readFileSync(join(WORKER_DIR, "site", "_redirects"), "utf8"), SITE_REDIRECTS);
-  // A production log's differ in three things: no noindex, its own data domain in the card proof page's policy, and its own
+  // A production log's differ in three things: no noindex, its own data and proving key domains in the card proof page's policy, and its own
   // admin's domain, on which every file is sandboxed (src/headers.ts, ADMIN_SITE_FILE_HEADERS).
   assert.equal(
     siteHeaders("production"),
@@ -95,6 +94,7 @@ test("site/_headers and site/_redirects in the repository are the ones written f
       .replace(/^  X-Robots-Tag: noindex\n/gm, "")
       .replace("a test log", "a production log")
       .replaceAll("https://test-data.iamreal.tw", "https://data.iamreal.tw")
+      .replaceAll("https://test-keys.iamreal.tw", "https://keys.iamreal.tw")
       .replace("https://test-admin.iamreal.tw/*", "https://admin.iamreal.tw/*"),
   );
   assert.ok(!siteHeaders("production").includes("X-Robots-Tag") && siteHeaders("test").includes("X-Robots-Tag: noindex"));

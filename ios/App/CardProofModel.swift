@@ -178,11 +178,10 @@ final class CardProofModel: ObservableObject {
     /// What the server's lowest version says of this build, as the config
     /// last said. Until the config answers: as if it were not too old.
     private var version = MinApp.ok
-    /// Looks again at what is held when its time is over (watchHeld).
-    private var watch: Task<Void, Never>?
     /// Why the card proof before ended on the home screen, or did not start: what it held was held too long, the card refused the PIN, the
     /// server could not be asked. Said until the next one starts.
     private var ended: Notice?
+    private var showInterruptedProof: Bool
     /// The card proof done last withdrew every account: the home screen says so until the next one starts. Not kept on the phone.
     private var withdrawnNote: Notice?
     /// The card proof done last left an account: what it did, which the home screen says that day until the next one starts, and
@@ -294,6 +293,7 @@ final class CardProofModel: ObservableObject {
 
     init(_ deps: Dependencies) {
         self.deps = deps
+        showInterruptedProof = deps.flow.interruptedProof?.consume() == true
         pictures = FacePictures(deps.faces, clock: deps.flow.clock)
         screens = Screens(copy: deps.copy, appCopy: deps.appCopy, host: deps.site.host ?? "", storePage: deps.storePage != nil)
         shown = Screen(step: .unavailable, blocks: [])
@@ -397,14 +397,18 @@ final class CardProofModel: ObservableObject {
 
     func perform(_ action: Action) {
         // The signatures have been held for five minutes: back to the start, whatever was pressed.
-        if endIfHeldTooLong() { return }
+        if flow?.expireIfHeldTooLong() == true { return }
         switch action {
+        case .dismissInterruptedProof:
+            showInterruptedProof = false
+            redraw()
         case .start(let intent):
             // Not from a screen that stands in the place of the home screen.
             guard deps.canReadCards(), !version.stops else { return }
             begin(intent)
         case .newCard:
             guard work == nil, flow == nil, deps.canReadCards(), !version.stops else { return }
+            showInterruptedProof = false
             reset()
             screen = screens.newCard()
         case .getWithThisCard: getWithThisCard()
@@ -566,7 +570,8 @@ final class CardProofModel: ObservableObject {
         // The home screen, in the place of step 1 (#736, 定了的, 2): what step 1 said, around the introduction or the kept card.
         let state = Screens.HomeState(
             notice: notice, pauseReason: pauseReason, updateFrom: updateFrom, ended: ended, withdrawn: withdrawnNote, finished: justFinished, cardLands: cardLands, busy: startTurnedAway, starting: starting != nil,
-            reminder: reminderScreens.home(deps.reminders), today: Self.taiwanDay(deps.flow.clock()), display: deps.kept?.display)
+            reminder: reminderScreens.home(deps.reminders), today: Self.taiwanDay(deps.flow.clock()), display: deps.kept?.display,
+            interruptedProof: showInterruptedProof)
         return screens.home(deps.kept?.proof, state)
     }
 
@@ -620,7 +625,10 @@ final class CardProofModel: ObservableObject {
     private func begin(_ intent: Intent) {
         if let kept = deps.kept?.proof, kept.redacted == true, let left = kept.switchesLeft {
             switch intent {
-            case .update, .face: showRedacted(kept.shortID, left: left); return
+            case .update, .face:
+                showInterruptedProof = false
+                showRedacted(kept.shortID, left: left)
+                return
             default: break
             }
         }
@@ -633,6 +641,7 @@ final class CardProofModel: ObservableObject {
         }
         let waiting = starting != nil
         guard waiting || work == nil else { return }
+        showInterruptedProof = false
         screens.retryingRedactedAccount = intent == .switchAccount && (screen.step == .confirm || screen.step == .redacted)
         starting = intent
         reset()
@@ -720,6 +729,12 @@ final class CardProofModel: ObservableObject {
     /// The flow of the card proof that begins.
     private func take(_ flow: CardProofFlow) {
         self.flow = flow
+        flow.heldExpired = { [weak self, weak flow] in
+            guard let self, let flow, self.flow === flow else { return }
+            self.dropWork()
+            self.flow = nil
+            self.endOnHome(.heldTooLong)
+        }
         flow.cardCame = { [weak self, weak flow] in
             guard let self, let flow, self.flow === flow else { return }
             self.cardCame = true
@@ -798,46 +813,6 @@ final class CardProofModel: ObservableObject {
         }
     }
 
-    // What is held for five minutes at most ------------------------------------------------
-
-    /// The seconds the card's signatures may still wait for the
-    /// confirmation, from the tap (issue #949). Nil when there are none: the
-    /// PIN has no clock (issue #947).
-    private var heldFor: TimeInterval? { flow?.heldFor }
-
-    /// Looks at the signatures once a second, as long as there are any: a
-    /// panel may open or close, the system may hold the app meanwhile, and
-    /// the phone's clock may be set.
-    private func watchHeld() {
-        watch?.cancel()
-        watch = Task { [weak self] in
-            while !Task.isCancelled {
-                guard let left = self?.heldFor else { return }
-                try? await Task.sleep(nanoseconds: UInt64(min(left, 1) * 1_000_000_000))
-                if self?.endIfHeldTooLong() == true { return }
-            }
-        }
-    }
-
-    /// The signatures have waited for five minutes, or a panel still waits
-    /// for a card half a minute before (`CardProofFlow.over`): they are
-    /// dropped with the card proof, and a PIN kept with them, and the home
-    /// screen says why (card-proof.md, app：每個畫面). Whatever is under way is broken off:
-    /// the system's panel closes, and an answer that still comes is no
-    /// one's. Nothing is held any more once the confirmation was pressed.
-    /// True when it did so.
-    @discardableResult
-    private func endIfHeldTooLong() -> Bool {
-        guard CardProofFlow.over(heldFor, waits: flow?.waitsForCard == true) else { return false }
-        workNumber += 1
-        work?.cancel()
-        work = nil
-        attempt?.stop("idle")
-        ended = screens.heldTooLongNote(hadConfirmation: confirmShown != nil)
-        goHome()
-        return true
-    }
-
     /// How much of the app the cardholder sees (IamrealApp, the scene's phase).
     enum Seen {
         case front
@@ -896,8 +871,7 @@ final class CardProofModel: ObservableObject {
     func cameBack() {
         // The system does not run the app's clock while it is held in the background, nor while the phone sleeps: what is left
         // is counted from now.
-        if endIfHeldTooLong() { return }
-        watchHeld()
+        if flow?.expireIfHeldTooLong() == true { return }
         // The system's panel covered the confirmation, or another app did: it is seen only now.
         if screen.step == .confirm { confirmShown = deps.flow.elapsed() }
         // The maintainer may have stopped card proofs, or resumed them, meanwhile.
@@ -1028,7 +1002,7 @@ final class CardProofModel: ObservableObject {
 
     // ---------------------------------------------------------------------------
 
-    private func run(_ step: @escaping () async -> Void) {
+    private func run(_ step: @escaping @MainActor () async -> Void) {
         guard work == nil else { return }
         leftWithPIN = false
         workNumber += 1
@@ -1038,7 +1012,7 @@ final class CardProofModel: ObservableObject {
             guard number == self.workNumber else { return }
             self.work = nil
             // The five minutes may have ended meanwhile.
-            if !self.endIfHeldTooLong() { self.watchHeld() }
+            self.flow?.expireIfHeldTooLong()
         }
     }
 
@@ -1053,8 +1027,6 @@ final class CardProofModel: ObservableObject {
     private func dropPIN() {
         flow?.cancel()
         flow = nil
-        watch?.cancel()
-        watch = nil
         pin?.clear()
         pin = nil
         pinText = ""
@@ -1410,7 +1382,6 @@ final class CardProofModel: ObservableObject {
                     // The PIN is the flow's alone from here on, and what the card signed is held for five minutes.
                     self.pinText = ""
                     self.reached = self.tapList.signed
-                    self.watchHeld()
                     // The app was left as the card signed.
                     if self.leftWithPIN, self.signsDirectly { return self.giveUpLeft() }
                 case .checked: self.reached = self.tapList.checked
@@ -1863,13 +1834,19 @@ final class CardProofModel: ObservableObject {
             reset()
             self.route = route
             fromReminder = nil
-            // Set again from today, as last chosen.
-            await deps.reminders.cardProofDone(
-                validUntil: done.accounts.isEmpty ? nil : done.notAfter.flatMap(Screens.dateOfCertificateTime).flatMap(Day.init(iso:)))
             finished = (done, single)
             after = .going
             // Kept for the home screen, in the place of what was; then the rest of it asked for (#736, 定了的, 6 and 7).
-            if let kept = deps.kept, kept.keep(done) { askForCard(kept) }
+            if let kept = deps.kept, kept.keep(done) {
+                await withCheckedContinuation { (started: CheckedContinuation<Void, Never>) in
+                    askForCard(kept) { started.resume() }
+                }
+            }
+            flow.countDone()
+            // The card can arrive while the system schedules the reminder. Keep this step active until the reminder is set
+            // so that neither another card proof nor the home screen's reminder controls can get ahead of it.
+            await deps.reminders.cardProofDone(
+                validUntil: done.accounts.isEmpty ? nil : done.notAfter.flatMap(Screens.dateOfCertificateTime).flatMap(Day.init(iso:)))
             // Everything withdrawn: no card to show and no link to hang. The home screen says so; before it, what the
             // server recorded, when that is not what step 5 said (card-proof.md, 停用島民證明之後).
             if done.accounts.isEmpty {
@@ -2257,10 +2234,10 @@ final class CardProofModel: ObservableObject {
     }
 
     /// The server asked what the card is now, and for its image.
-    private func askForCard(_ kept: KeptProofs) {
+    private func askForCard(_ kept: KeptProofs, requestsStarted: (() -> Void)? = nil) {
         askingForCard += 1
         Task {
-            await kept.refresh()
+            await kept.refresh(requestsStarted: requestsStarted)
             askingForCard -= 1
         }
     }

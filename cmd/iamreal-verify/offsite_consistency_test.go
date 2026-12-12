@@ -28,7 +28,7 @@ type publicationFixture struct {
 func newPublicationFixture(t *testing.T) publicationFixture {
 	t.Helper()
 	read := func(path string) []byte {
-		b, err := os.ReadFile(filepath.Join("testdata", path))
+		b, err := os.ReadFile(filepath.Join(spartanFixtures, path))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -250,11 +250,11 @@ func TestOffsiteLaterDataPutChangesCurrentVersion(t *testing.T) {
 	f := newPublicationFixture(t)
 	s := &snapshotTestPartPutHook{memoryCopy: snapshotTestStore()}
 	// Begin with the original named publication.
-	original, err := os.ReadFile("testdata/proof-log.jsonl")
+	original, err := os.ReadFile(spartanFixtures + "/proof-log.jsonl")
 	if err != nil {
 		t.Fatal(err)
 	}
-	hidden, err := os.ReadFile("testdata/redacted/0000000000000000.jsonl")
+	hidden, err := os.ReadFile(spartanFixtures + "/redacted/0000000000000000.jsonl")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -376,7 +376,7 @@ func TestOffsiteWorkflowGuard(t *testing.T) {
 
 func TestOffsiteMissingCurrentPartCannotShortenSnapshot(t *testing.T) {
 	f, s := newPublicationFixture(t), snapshotTestStore()
-	original, err := os.ReadFile("testdata/proof-log.jsonl")
+	original, err := os.ReadFile(spartanFixtures + "/proof-log.jsonl")
 	if err != nil {
 		t.Fatal(err)
 	}

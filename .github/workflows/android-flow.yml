@@ -3,9 +3,10 @@
 # again, switches and withdraws, against a local back end, and what that back
 # end published re-verified.
 #
-# In eight parts (#1034), each on a runner of its own at the same time as the
-# others, with a phone, a card and a back end that have nothing as it begins;
-# about 14 minutes. What is in each part is in android/test/parts.ts. A part
+# Two jobs build inputs from this checkout (#1379). One rebuilds and checks
+# the circuits, then assembles the fake APK using those circuits. The other
+# builds the Linux test tools in parallel. Eight parts (#1034) check those
+# inputs and each start with a fresh phone, card and back end. A part
 # that fails does not stop the others: one run says what is wrong with each.
 # The job android-flow is the result of them all. It passes only when every
 # part passed and what they went through, as each wrote it down, is every
@@ -51,8 +52,9 @@ on:
     paths:
       - android/**
       - device-core/**
-      - web/circuits/**
-      - verifier/vk/**
+      - circuits/card-proof/**
+      - circuits/sha256.sh
+      - spec/proof-verification.md
       - spec/vectors/**
       - design/fonts/**
       - design/copy/app.json
@@ -62,11 +64,16 @@ on:
       - docs/api/card-proof/**
       - .github/workflows/cache.yml
       - .github/workflows/gradle-retry.sh
+      - web/scripts/build-wasm.sh
+      - verifier/spartan-verify/**
       - web/test/app-backend.ts
+      - worker/container-verify.py
+      - worker/test/native-container.ts
       - web/test/e2e/redacted-slot.ts
       - worker/test/access.ts
       - web/test/e2e/worker-site.ts
       - web/test/fixtures/**
+      - .github/workflows/android-flow.inputs.sh
       - .github/workflows/android-emulator.sh
       - .github/workflows/android-flow.sh
       - .github/workflows/android-flow.yml
@@ -84,12 +91,191 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  IAMREAL_BB: ${{ github.workspace }}/web/node_modules/@aztec-foundation/bb.js/build/amd64-linux/bb
   WRANGLER_SEND_METRICS: "false"
   WRANGLER_HIDE_BANNER: "true"
 
 jobs:
+  build-app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      sha256: ${{ steps.digest.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.23.4
+          package-manager-cache: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/registry
+          key: android-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: device-core/target/release
+          key: android-target-host-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: device-core/target/aarch64-linux-android
+          key: android-target-aarch64-linux-android-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: device-core/target/x86_64-linux-android
+          key: android-target-x86_64-linux-android-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: gradle-caches
+        with:
+          path: ~/.gradle/caches
+          key: android-gradle-caches-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.gradle/wrapper
+          key: android-gradle-wrapper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+      - name: Install the native witness build prerequisites
+        run: sh android/install-ci-host-deps.sh
+      - name: Install the Rust of rust-toolchain.toml, with the targets of Android
+        working-directory: device-core
+        run: rustup toolchain install && rustup target add aarch64-linux-android x86_64-linux-android
+      - name: Install the parts of the Android SDK that android/app/build.gradle.kts names
+        run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;29.0.14206865" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+      - name: Identify Android native input caches
+        id: native-keys
+        continue-on-error: true
+        run: python3 android/native-cache.py keys "$ANDROID_HOME/ndk/29.0.14206865"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: native-gmp-arm64-v8a
+        if: steps.native-keys.outputs.gmp-arm64-v8a != ''
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/android-native-restore/gmp-arm64-v8a
+          key: ${{ steps.native-keys.outputs.gmp-arm64-v8a }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: native-witness-arm64-v8a
+        if: steps.native-keys.outputs.witness-arm64-v8a != ''
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/android-native-restore/witness-arm64-v8a
+          key: ${{ steps.native-keys.outputs.witness-arm64-v8a }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: native-gmp-x86_64
+        if: steps.native-keys.outputs.gmp-x86_64 != ''
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/android-native-restore/gmp-x86_64
+          key: ${{ steps.native-keys.outputs.gmp-x86_64 }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: native-witness-x86_64
+        if: steps.native-keys.outputs.witness-x86_64 != ''
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/android-native-restore/witness-x86_64
+          key: ${{ steps.native-keys.outputs.witness-x86_64 }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: circuit-pk
+        timeout-minutes: 5
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/pk
+          key: circuit-artifacts-v1-pk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: circuit-vk
+        timeout-minutes: 5
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/vk
+          key: circuit-artifacts-v1-vk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: circuit-witness
+        timeout-minutes: 5
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/witness
+          key: circuit-artifacts-v1-witness-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - name: Check tracked checkout files after restoring circuit artifacts
+        id: circuit-checkout
+        run: changes=$(git status --porcelain --untracked-files=no) && if [ -z "$changes" ]; then echo "clean=true" >> "$GITHUB_OUTPUT"; else printf '%s\n' "Circuit cache rejected because tracked checkout files changed." "$changes"; git restore --source=HEAD --staged --worktree -- .; fi
+      - name: Verify and install the cached circuit artifacts
+        id: circuit-artifacts
+        if: steps.circuit-checkout.outputs.clean == 'true' && steps.circuit-pk.outcome == 'success' && steps.circuit-pk.outputs.cache-hit == 'true' && steps.circuit-vk.outcome == 'success' && steps.circuit-vk.outputs.cache-hit == 'true' && steps.circuit-witness.outcome == 'success' && steps.circuit-witness.outputs.cache-hit == 'true'
+        continue-on-error: true
+        run: python3 circuits/card-proof/artifact-cache.py install "$RUNNER_TEMP/circuit-artifact-cache" "$RUNNER_TEMP/card-proof" pk vk witness
+      - name: Rebuild and check the G2 and G3 circuit artifacts
+        if: steps.circuit-artifacts.outcome != 'success'
+        run: if [ -d "$RUNNER_TEMP/circuit-artifact-cache" ] && [ ! -L "$RUNNER_TEMP/circuit-artifact-cache" ]; then chmod -R u+w "$RUNNER_TEMP/circuit-artifact-cache" || true; fi; rm -rf -- "$RUNNER_TEMP/circuit-artifact-cache" || true; circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"
+      - name: Verify and prepare cached Android native inputs
+        id: native-inputs
+        if: steps.circuit-checkout.outputs.clean == 'true'
+        continue-on-error: true
+        env:
+          HIT_GMP_ARM64_V8A: ${{ steps.native-gmp-arm64-v8a.outcome == 'success' && steps.native-gmp-arm64-v8a.outputs.cache-hit == 'true' }}
+          HIT_WITNESS_ARM64_V8A: ${{ steps.native-witness-arm64-v8a.outcome == 'success' && steps.native-witness-arm64-v8a.outputs.cache-hit == 'true' }}
+          HIT_GMP_X86_64: ${{ steps.native-gmp-x86_64.outcome == 'success' && steps.native-gmp-x86_64.outputs.cache-hit == 'true' }}
+          HIT_WITNESS_X86_64: ${{ steps.native-witness-x86_64.outcome == 'success' && steps.native-witness-x86_64.outputs.cache-hit == 'true' }}
+        run: python3 android/native-cache.py prepare "$RUNNER_TEMP/android-native-restore" "$RUNNER_TEMP/card-proof"
+      - name: Build the app of the test (build type fake)
+        working-directory: android
+        env:
+          GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
+          IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
+          IAMREAL_ANDROID_NATIVE_INPUTS: ${{ steps.native-inputs.outcome == 'success' && steps.native-inputs.outputs.directory || '' }}
+        run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon :app:assembleFake
+      - name: Stage and hash the fake APK and verification keys
+        id: digest
+        run: bash .github/workflows/android-flow.inputs.sh stage-app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: android-fake-app-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/android-fake-app
+          if-no-files-found: error
+          retention-days: 14
+  build-tools:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+      sha256: ${{ steps.digest.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - name: Build spartan-verify from this checkout
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/spartan-verify
+        run: cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml
+      - name: Build the host CRL tree builder
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/crl-root
+        run: cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml -p iamreal-device-checks --bin iamreal-crl-root
+      - name: Build the Go verifier for the test proof log
+        run: go build -tags iamrealtest -o "$RUNNER_TEMP/iamreal-verify" ./cmd/iamreal-verify
+      - name: Stage and hash the Linux test tools
+        id: digest
+        run: bash .github/workflows/android-flow.inputs.sh stage-tools
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: upload
+        with:
+          name: android-test-tools-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/android-test-tools
+          if-no-files-found: error
+          retention-days: 14
   part:
+    needs:
+      - build-app
+      - build-tools
     strategy:
       fail-fast: false
       matrix:
@@ -103,15 +289,35 @@ jobs:
           - 7
           - 8
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
+    env:
+      ANDROID_SERIAL: emulator-5554
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - name: Prepare the artifact downloads
+        id: downloads
+        env:
+          APP_ARTIFACT_ID: ${{ needs.build-app.outputs.artifact-id }}
+          TOOLS_ARTIFACT_ID: ${{ needs.build-tools.outputs.artifact-id }}
+        run: bash .github/workflows/android-flow.inputs.sh prepare-download
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          go-version-file: go.mod
-          cache: false
+          artifact-ids: ${{ needs.build-app.outputs.artifact-id }}
+          path: ${{ steps.downloads.outputs.directory }}/android-fake-app
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build-tools.outputs.artifact-id }}
+          path: ${{ steps.downloads.outputs.directory }}/android-test-tools
+          merge-multiple: true
+      - name: Verify and install the test inputs
+        env:
+          DOWNLOAD_DIR: ${{ steps.downloads.outputs.directory }}
+          APP_SHA256: ${{ needs.build-app.outputs.sha256 }}
+          TOOLS_SHA256: ${{ needs.build-tools.outputs.sha256 }}
+        run: bash .github/workflows/android-flow.inputs.sh verify
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22.23.4
@@ -120,60 +326,25 @@ jobs:
         run: npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@10.16.1
       - name: Install the packages
         run: pnpm install --frozen-lockfile
-      - name: bb is the one of bb.js 6.0.0
-        run: echo "5bbb64800d431c6760a70d8723be4eaf37ed10e8fbfe2842bb85b8436180c130  $IAMREAL_BB" | sha256sum --check --strict
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cargo/registry
-          key: android-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: device-core/target/release
-          key: android-target-host-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties', 'device-core/checks/**', 'device-core/prover/**') }}
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: device-core/target/aarch64-linux-android
-          key: android-target-aarch64-linux-android-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties', 'device-core/checks/**', 'device-core/prover/**') }}
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: device-core/target/x86_64-linux-android
-          key: android-target-x86_64-linux-android-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties', 'device-core/checks/**', 'device-core/prover/**') }}
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: gradle-caches
-        with:
-          path: ~/.gradle/caches
-          key: android-gradle-caches-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.gradle/wrapper
-          key: android-gradle-wrapper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
-      - name: Give the sources of device-core/ an old time, so that cargo keeps what was built from exactly these files
-        run: find device-core/checks device-core/prover -type f -exec touch -t 202001010000 {} +
-      - name: Install libc++ (Barretenberg's static library is built with it)
-        run: for attempt in 1 2 3 4; do sudo timeout 120 apt-get update && sudo timeout 120 apt-get install --yes --no-install-recommends libc++-dev libc++abi-dev && exit 0; echo "::warning::apt-get failed, attempt $attempt of 4"; [ "$attempt" = 4 ] || sleep $((attempt * 30)); done; exit 1
-      - name: Install the Rust of rust-toolchain.toml, with the targets of Android
-        working-directory: device-core
-        run: rustup toolchain install && rustup target add aarch64-linux-android x86_64-linux-android
-      - name: Install the parts of the Android SDK that android/app/build.gradle.kts names
-        run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;29.0.14206865" "platforms;android-36" "build-tools;36.0.0" > /dev/null
-      - name: Get the parameter files
-        working-directory: device-core
-        run: ./fetch-crs.sh
-      - name: Build the app of the test (build type fake)
-        working-directory: android
-        env:
-          GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
-        run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon :app:assembleFake
       - name: Start the emulator
         timeout-minutes: 15
         run: mkdir -p "$RUNNER_TEMP/flow" "$RUNNER_TEMP/emulator" && bash .github/workflows/android-emulator.sh "$RUNNER_TEMP/emulator" "$RUNNER_TEMP/flow/emulator.log"
+      - name: Verify both generations of proofs from the fake app
+        if: matrix.part == 1
+        env:
+          IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/android-fake-app
+          IAMREAL_SPARTAN_VERIFY: ${{ runner.temp }}/android-test-tools/spartan-verify
+        run: ANDROID_HOME="$RUNNER_TEMP/emulator/sdk" node android/test/proof-randomness.mjs
       - name: This part of the card proof flow
         timeout-minutes: 25
         working-directory: web
         env:
-          ANDROID_SERIAL: emulator-5554
           IAMREAL_SKIP_BUILD: "1"
-        run: export ANDROID_HOME="$RUNNER_TEMP/emulator/sdk"; if [ "${{ matrix.part }}" = 1 ]; then node ../android/test/proof-randomness.mjs; fi; bash ../.github/workflows/android-flow.sh "$RUNNER_TEMP/flow/flow.log" ${{ matrix.part }}
+          IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/android-fake-app
+          IAMREAL_SPARTAN_VERIFY: ${{ runner.temp }}/android-test-tools/spartan-verify
+          IAMREAL_CRL_ROOT: ${{ runner.temp }}/android-test-tools/iamreal-crl-root
+          IAMREAL_VERIFY: ${{ runner.temp }}/android-test-tools/iamreal-verify
+        run: export ANDROID_HOME="$RUNNER_TEMP/emulator/sdk"; bash ../.github/workflows/android-flow.sh "$RUNNER_TEMP/flow/flow.log" ${{ matrix.part }}
       - name: The screens and the logs the test left, beside the two logs
         if: always()
         run: mkdir -p "$RUNNER_TEMP/flow" && for d in android/test-output android/test-failures; do if [ -d "$d" ]; then cp -R "$d" "$RUNNER_TEMP/flow/"; fi; done

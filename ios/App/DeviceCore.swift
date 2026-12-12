@@ -37,10 +37,15 @@ enum DeviceCore {
     /// IDC_ABI_VERSION of the header this file was compiled against.
     static var headerABIVersion: UInt32 { UInt32(IDC_ABI_VERSION) }
 
-    /// Checks that the Barretenberg linked into the library answers.
+    /// Checks the core against a Poseidon7 known answer.
     static func selfCheck() throws {
         let code = idc_self_check()
         guard code == IDC_OK else { throw Failure(code: code) }
+    }
+
+    /// The device's estimates in the form the core uses to select a thread count.
+    static func proofBudget(memoryAvailable: Int, activeCPUs: Int) -> idc_proof_budget {
+        idc_proof_budget(memory_available: UInt64(clamping: memoryAvailable), available_cpus: UInt32(clamping: activeCPUs))
     }
 
     /// The scope string a card signs for `proofLog`: 31 bytes.
@@ -223,8 +228,8 @@ enum DeviceCore {
 
         /// Step 4: the files the app carries are the ones written into the core.
         func checkArtifacts(_ files: ProofFiles) throws {
-            let code = files.with { c, v, g1, g2 in
-                idc_session_check_artifacts(handle, c.bytes, c.count, v.bytes, v.count, g1.bytes, g1.count, g2.bytes, g2.count)
+            let code = files.with { witness, key in
+                idc_session_check_artifacts(handle, witness.bytes, witness.count, key.bytes, key.count)
             }
             guard code == IDC_OK else { throw Failure(code: code) }
         }
@@ -252,14 +257,18 @@ enum DeviceCore {
 
         /// The body of POST /api/v1/records, with the proof. Takes seconds.
         func recordsRequest(_ files: ProofFiles, accounts: Data, challenge: Data, scopeSignature: Data, declarationCodeSignature: Data) throws -> Data {
-            try accounts.withUnsafeBytes { a in
+            let budget = DeviceCore.proofBudget(
+                memoryAvailable: os_proc_available_memory(),
+                activeCPUs: ProcessInfo.processInfo.activeProcessorCount
+            )
+            return try accounts.withUnsafeBytes { a in
                 try challenge.withUnsafeBytes { ch in
                     try scopeSignature.withUnsafeBytes { s in
                         try declarationCodeSignature.withUnsafeBytes { d in
                             try output { out in
-                                files.with { c, v, g1, g2 in
+                                files.with { witness, key in
                                     idc_session_records_request(
-                                        handle, c.bytes, c.count, v.bytes, v.count, g1.bytes, g1.count, g2.bytes, g2.count,
+                                        handle, witness.bytes, witness.count, key.bytes, key.count, budget,
                                         a.bytes, a.count, ch.bytes, ch.count, s.bytes, s.count, d.bytes, d.count, out)
                                 }
                             }
@@ -270,21 +279,14 @@ enum DeviceCore {
         }
     }
 
-    /// The four files a proof needs (ADR-0035): the circuit of the
-    /// certificate's issuer, its verification key, and the CRS.
+    /// The witness data and read-only proving key for the certificate's issuer (ADR-0035).
     struct ProofFiles {
-        let circuit: Data
-        let verificationKey: Data
-        let crsG1: Data
-        let crsG2: Data
+        let witnessData: Data
+        let provingKey: ProvingKey
 
-        fileprivate func with<T>(_ body: (UnsafeRawBufferPointer, UnsafeRawBufferPointer, UnsafeRawBufferPointer, UnsafeRawBufferPointer) -> T) -> T {
-            circuit.withUnsafeBytes { c in
-                verificationKey.withUnsafeBytes { v in
-                    crsG1.withUnsafeBytes { g1 in
-                        crsG2.withUnsafeBytes { g2 in body(c, v, g1, g2) }
-                    }
-                }
+        fileprivate func with<T>(_ body: (UnsafeRawBufferPointer, UnsafeRawBufferPointer) -> T) -> T {
+            witnessData.withUnsafeBytes { witness in
+                provingKey.withBytes { key in body(witness, key) }
             }
         }
     }

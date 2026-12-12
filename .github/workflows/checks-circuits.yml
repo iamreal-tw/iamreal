@@ -1,10 +1,13 @@
 # The circuits' check of a pull request (#247, ADR-0038). It rebuilds the
-# two card proof circuits and their verification keys from circuits/ and
-# compares them, byte for byte, with web/circuits/ and verifier/vk/
-# (circuits/rebuild.sh); runs nargo's tests and the JavaScript tests of
-# circuits/; and runs the case-by-case comparison with the circom circuit of
-# PSE's zkID (ADR-0012), built from the commit in circuits/zkid-commit. The
-# table the comparison writes must be the committed one,
+# two frozen Noir card proof circuits and their verification keys from
+# circuits/noir/ and compares them, byte for byte, with web/circuits/ and
+# verifier/vk/, and their SHA-256 with circuits/noir/frozen.sha256
+# (circuits/noir/rebuild.sh); rebuilds the circom card proof circuits and
+# their Spartan2 keys and checks them (circuits/card-proof/rebuild.sh); runs
+# nargo's tests and the JavaScript tests of circuits/; and runs the
+# case-by-case comparison of the circom card proof with the frozen Noir one
+# (ADR-0012), on the witness generators the circom rebuild wrote. The table
+# the comparison writes must be the committed one,
 # circuits/results/equivalence.md: a new difference, or a case whose circom
 # column is "not run", fails the check (circuits/README.md).
 #
@@ -17,14 +20,12 @@
 # holds every file outside circuits/ that the sources of circuits/ name.
 #
 # What the job downloads, each checked before use: nargo 1.0.0
-# (circuits/fetch-nargo.sh, against circuits/nargo.sha256) and circom 2.2.3
-# (circuits/fetch-circom.sh, against circuits/circom.sha256), from their
-# projects' GitHub releases. bb comes in the package @aztec-foundation/bb.js
-# 6.0.0 (pnpm-lock.yaml); circuits/find-bb.sh checks it against
-# circuits/bb.sha256. circuits/build-circom.sh fetches the one commit of
-# https://github.com/iamreal-tw/zkID and installs its JavaScript packages as
-# its yarn.lock says, running no install script, with the yarn 1.22.22 its
-# package.json names (corepack checks that yarn's hash).
+# (circuits/noir/fetch-nargo.sh, against circuits/noir/nargo.sha256), from
+# Noir's GitHub release. bb comes in the package @aztec-foundation/bb.js
+# 6.0.0 (pnpm-lock.yaml); circuits/noir/find-bb.sh checks it against
+# circuits/noir/bb.sha256. circuits/card-proof/rebuild.sh fetches and checks
+# the pinned sources of circom, zkID and Spartan2 (circuits/card-proof/
+# README.md).
 #
 # A workflow skipped by `paths` reports no check (.github/docs/README.md).
 name: checks-circuits
@@ -37,7 +38,14 @@ on:
       - verifier/vk/**
       - spec/vectors/poseidon2.json
       - spec/vectors/declaration-code.json
-      - web/scripts/strip-circuit.mjs
+      - spec/proof-verification.md
+      - spec/vectors/circuit-inputs.json
+      - spec/vectors/circuit-inputs-circom.json
+      - spec/vectors/scoped-id.json
+      - spec/vectors/revocation-tree-poseidon7.json
+      - spec/vectors/poseidon7.json
+      - spec/vectors/poseidon7-t3.txt
+      - spec/vectors/poseidon7-t4.txt
       - pnpm-lock.yaml
       - pnpm-workspace.yaml
       - protocol/package.json
@@ -68,9 +76,9 @@ concurrency:
 jobs:
   circuits:
     runs-on: ubuntu-24.04
-    # The first run on GitHub (2026-11-21, #262) took about 8.5 minutes, 4 of them building circom:
-    # 30 is about 3.5 times that, the limit of the other jobs.
-    timeout-minutes: 30
+    # Allow time to build the pinned Rust tools and both proving keys from
+    # source, and to run every case of the comparison on both circuits.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -83,24 +91,28 @@ jobs:
         run: npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@10.16.1
       - name: Install the packages (noir_js, and bb.js with its bb)
         run: pnpm install --frozen-lockfile
-      # Fails, naming the file and both SHA-256, unless the two circuits and the two keys are the committed ones.
-      - name: Rebuild the two circuits and their verification keys, and compare them with the committed ones
-        working-directory: circuits
+      # Fails, naming the file and both SHA-256, unless the two circuits and the two keys are the committed and the frozen ones.
+      - name: Rebuild the two frozen Noir circuits and their verification keys, and compare them with the committed and the frozen ones
+        working-directory: circuits/noir
         run: ./rebuild.sh
-      # The tests run the compiled circuits in target/: the two card proof circuits, the comparison's and the probes.
-      - name: Compile every circuit of the workspace
-        working-directory: circuits
+      # The tests run the compiled circuits in circuits/noir/target/: the two card proof circuits, the comparison's and the probes.
+      - name: Compile every circuit of the Noir workspace
+        working-directory: circuits/noir
         run: '"$(./fetch-nargo.sh)" compile --workspace'
       - name: nargo test
-        working-directory: circuits
+        working-directory: circuits/noir
         run: '"$(./fetch-nargo.sh)" test --workspace'
-      # circom is put first on PATH for build-circom.sh alone; the witness generators go to circuits/.zkID/.
-      - name: Build the circom witness generators
-        working-directory: circuits
-        run: circom="$(./fetch-circom.sh)" && PATH="${circom%/*}:$PATH" ./build-circom.sh
+      - name: Install the pinned Rust compiler for circom and Spartan2
+        run: rustup toolchain install 1.99.1 --profile minimal
+      # Also writes the witness generators the comparison runs, to $RUNNER_TEMP/card-proof/2048/ and 4096/.
+      - name: Rebuild Spartan2 keys and verify the G2 and G3 public test cards
+        run: circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"
+      - name: Check the generated C++ witness sources
+        working-directory: ${{ runner.temp }}/card-proof
+        run: sha256sum --check "$GITHUB_WORKSPACE/circuits/card-proof/witness-cpp.sha256"
       - name: pnpm test, with the case-by-case comparison
         working-directory: circuits
-        run: pnpm test
+        run: CARD_PROOF_BUILD="$RUNNER_TEMP/card-proof" pnpm test
       # The committed table has a circom verdict for every case (worker/test/workflows.test.ts checks it).
       - name: The comparison's table is the committed one, every case run against circom
         working-directory: circuits

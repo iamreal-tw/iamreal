@@ -23,9 +23,8 @@
 # - only FaceLink.swift can receive an opening URL (#1050), and the app
 #   registers no URL scheme of its own (#92);
 # - iPhone only;
-# - the two circuits, the two verification keys, the two files of sentences
-#   and the typeface in the app are the files of this repository, and the
-#   CRS has the SHA-256 of device-core/crs.sha256;
+# - both witness files and decompressed proving keys match the circuit
+#   digests, and the copy, fonts and motion match the repository;
 # - the app carries its privacy manifest, PrivacyInfo.xcprivacy, as
 #   App/PrivacyInfo.xcprivacy writes it; it says the app does not track;
 #   and the required reason APIs it declares are the ones the app uses, no
@@ -33,11 +32,11 @@
 # - nothing in the app links AdSupport or AppTrackingTransparency, the app
 #   embeds no framework and the project names no Swift package;
 # - the sources (App/) do not read identifierForVendor and write nothing to
-#   a log or to standard output, and neither do the sources of device-core/
+#   a log or to standard output, and neither do the libraries of device-core/
 #   (so a release build logs nothing of its own);
 # - the sources reach C only through App/Bridge.h: it is the app's
-#   bridging header, it is one #include of the header of device-core/, and
-#   App/ holds no other C, Objective-C or module map. The tests have one of
+#   bridging header includes only the core, the public-key mapping helper
+#   and the system's process-memory API. The tests have one of
 #   their own, Tests/Bridge.h, which is one #include of the header of the
 #   library of the tests;
 # - only a Debug build for the simulator is linked with the library of the
@@ -45,8 +44,7 @@
 #   that opens a session trusting issuer keys other than MOICA's
 #   (build-core.sh).
 #
-# What it does not see: what Barretenberg's own code prints, what Rust
-# prints when the core panics (README.md, on logs), a required reason API
+# What it does not see: what Rust prints when the core panics (README.md, on logs), a required reason API
 # reached in a way the names it looks for do not show, whether the reason
 # the privacy manifest gives for an API is the true one, and anything a
 # later change hides from these patterns. It guards against slips; it does not
@@ -237,10 +235,6 @@ while read -r name source; do
     problem "$name in the app is not $source"
   fi
 done <<LIST
-card_proof_rs2048.json web/circuits/card_proof_rs2048.json
-card_proof_rs4096.json web/circuits/card_proof_rs4096.json
-card_proof_rs2048.vk verifier/vk/card_proof_rs2048.vk
-card_proof_rs4096.vk verifier/vk/card_proof_rs4096.vk
 card-proof.json design/copy/card-proof.json
 app.json design/copy/app.json
 GenRyuMin2TW-B.otf design/fonts/GenRyuMin2TW-B.otf
@@ -248,9 +242,16 @@ hang.json design/motion/hang.json
 sense.json design/motion/sense.json
 LIST
 while read -r want name; do
-  got=$( (shasum -a 256 "$app/$name" 2>/dev/null || true) | cut -d ' ' -f 1)
-  [ "$got" = "$want" ] || problem "$name in the app does not have the SHA-256 of device-core/crs.sha256"
-done < "$repo/device-core/crs.sha256"
+  case "$name" in
+    *.dat) got=$(shasum -a 256 "$app/$name" 2>/dev/null | cut -d ' ' -f 1) ;;
+    *.proving.key)
+      name="$name.gz"
+      got=$(python3 "$here/check-proving-key.py" "$app/$name") || got=
+      ;;
+    *) continue ;;
+  esac
+  [ "$got" = "$want" ] || problem "$name in the app does not match circuits/card-proof/artifacts.sha256"
+done < "$repo/circuits/card-proof/artifacts.sha256"
 
 # The privacy manifest (issue #445). Apple's list of required reason APIs
 # has five categories ("Describing use of required reason API",
@@ -259,7 +260,7 @@ done < "$repo/device-core/crs.sha256"
 #   UserDefaults     the sources (App/) name UserDefaults
 #   FileTimestamp    an executable of the app refers to stat, fstat, fstatat,
 #                    lstat or one of the getattrlist functions (device-core/
-#                    links them in: Barretenberg and Rust's standard library),
+#                    links them in: Rust's standard library and the key mapper),
 #                    or the sources name a file's creation or modification date
 #   SystemBootTime   an executable refers to mach_absolute_time, or the
 #                    sources name systemUptime
@@ -337,20 +338,25 @@ forbidden "the address the app was opened with read (#92)" "$sources" \
   "$B(onContinueUserActivity|handlesExternalEvents|NSUserActivity|NSUserActivityTypeBrowsingWeb|webpageURL|userActivity|URLContexts|openURLContexts|launchOptions|connectionOptions|UIApplicationDelegateAdaptor|UIApplicationDelegate|UIWindowSceneDelegate|UISceneDelegate|CFBundleURLTypes)([^A-Za-z0-9_]|\$)"
 forbidden "C reached another way than App/Bridge.h" "$sources" \
   "@_silgen_name|@_cdecl|@_extern|$B(dlsym|dlopen|bbapi)"
+# The standalone CRL builder writes its binary result to stdout. Cargo links
+# the checks library into the app and builds this entry point only as a binary.
+host_crl_builder="$repo/device-core/checks/src/bin/iamreal-crl-root.rs"
+core_logging="$B(println|eprintln|print|eprint|dbg)!|$B(stdout|stderr)\\(\\)"
 for crate in checks prover; do
-  forbidden "the core writes to standard output" "$repo/device-core/$crate/src" \
-    "$B(println|eprintln|print|eprint|dbg)!" \
-    "$B(stdout|stderr)\\(\\)"
+  found=$(find "$repo/device-core/$crate/src" -type f ! -path "$host_crl_builder" -exec grep -nH -E -- "$core_logging" {} + || true)
+  [ -z "$found" ] || problem "the core writes to standard output: $(printf '%s\n' "$found" | head -n 1)"
 done
 
-# C only through App/Bridge.h, which is the one #include.
+# C only through the expected headers in App/Bridge.h.
 other=$(find "$sources" -type f \( -name '*.h' -o -name '*.c' -o -name '*.m' -o -name '*.mm' -o -name '*.cpp' -o -name '*.modulemap' \) ! -path "$sources/Bridge.h")
 [ -z "$other" ] || problem "C, Objective-C or a module map in the sources other than Bridge.h: $(printf '%s\n' "$other" | head -n 1)"
 if [ ! -f "$sources/Bridge.h" ]; then
   problem "no Bridge.h in the sources"
 else
   code=$(grep -v -E '^[[:space:]]*(//.*)?$' "$sources/Bridge.h" || true)
-  [ "$code" = '#include "iamreal_device_core.h"' ] || problem "App/Bridge.h is more than the #include of iamreal_device_core.h"
+  [ "$code" = '#include "iamreal_device_core.h"
+#include "key_mapping.h"
+#include <os/proc.h>' ] || problem "App/Bridge.h is more than the expected includes"
 fi
 if [ ! -f "$tests/Bridge.h" ]; then
   problem "no Bridge.h in the tests' sources"

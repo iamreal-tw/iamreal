@@ -23,41 +23,41 @@ async function anotherAccountTyped(current: string, date: string): Promise<void>
   await pinAndTap();
   const account = `@${current}`;
   await waitText(say("accounts.refresh"), "the accounts as the card has them", 120_000);
-  shot("accounts-other-phone");
+  await shot("accounts-other-phone");
   {
-    const s = wholeScreen();
-    shows(s, "the accounts as the card has them", [step(2, 5), say("accounts.title_single", { platform: THREADS }), say("accounts.last_proof", { days_ago: 1 }), say("accounts.declared_now"), account, say("accounts.refresh"), say("accounts.refresh_note"), say("app_accounts.tap_again"), say("accounts.switch"), say("accounts.withdraw", { account }), say("common.cancel")]);
-    for (const a of [say("accounts.none_yet"), say("accounts.last_proof_today"), say("accounts.title"), say("accounts.edit_list"), say("common.next"), say("common.back"), say("app_new_card.another_accounts")]) check(!s.includes(a), `the accounts as the card has them do not say "${a.slice(0, 40)}"`);
-    check(field("current-threads").text === account && recordsSent() === sent, `the accounts: the card has ${account}, not the @carol typed before the PIN, and nothing was sent`);
+    const s = await wholeScreen();
+    await shows(s, "the accounts as the card has them", [step(2, 5), say("accounts.title_single", { platform: THREADS }), say("accounts.last_proof", { days_ago: 1 }), say("accounts.declared_now"), account, say("accounts.refresh"), say("accounts.refresh_note"), say("app_accounts.tap_again"), say("accounts.switch"), say("accounts.withdraw", { account }), say("common.cancel")]);
+    for (const a of [say("accounts.none_yet"), say("accounts.last_proof_today"), say("accounts.title"), say("accounts.edit_list"), say("common.next"), say("common.back"), say("app_new_card.another_accounts")]) await check(!s.includes(a), `the accounts as the card has them do not say "${a.slice(0, 40)}"`);
+    await check((await field("current-threads")).text === account && recordsSent() === sent, `the accounts: the card has ${account}, not the @carol typed before the PIN, and nothing was sent`);
   }
   const handed = pinsHanded;
-  press(say("accounts.refresh"));
+  await press(say("accounts.refresh"));
   // Another tap, with the PIN kept since the first: the panel at once, nothing typed. What stops it is said where the PIN is.
   await waitText(PANEL, "the panel of the third tap", 20_000);
-  press(say("common.cancel"));
+  await press(say("common.cancel"));
   await waitText(say("app_stops.tap_cancelled"), "the third tap: the sentence for a panel given up", 20_000);
   await waitUntil(() => waitingTaps.length === 0);
-  const stopped = (what: string, sentence: string): void => {
-    const s = wholeScreen();
-    shows(s, `the third tap, ${what},`, [step(3, 4), say("app_sign.title"), sentence, say("app_read.tap_again"), say("common.cancel")]);
-    check(!s.includes(say("app_sign.button_sign")) && !s.includes(say("common.back")) && !visible().some((n) => n.id === "framed-sentence"), `the third tap, ${what}: the buttons are 再感應一次 and 取消, and nothing is said of @carol`);
+  const stopped = async (what: string, sentence: string): Promise<void> => {
+    const s = await wholeScreen();
+    await shows(s, `the third tap, ${what},`, [step(3, 4), say("app_sign.title"), sentence, say("app_read.tap_again"), say("common.cancel")]);
+    await check(!s.includes(say("app_sign.button_sign")) && !s.includes(say("common.back")) && !(await visible()).some((n) => n.id === "framed-sentence"), `the third tap, ${what}: the buttons are 再感應一次 and 取消, and nothing is said of @carol`);
   };
-  stopped("its panel given up", say("app_stops.tap_cancelled"));
-  press(say("app_read.tap_again"));
+  await stopped("its panel given up", say("app_stops.tap_cancelled"));
+  await press(say("app_read.tap_again"));
   await hold(otherCard);
   await waitText(say("app_stops.other_card_declare"), "the third tap: the sentence for another card", 20_000);
-  stopped("another card", say("app_stops.other_card_declare"));
-  check(pinsHanded === handed, "the third tap: no PIN was handed over, by the panel given up or to the other card");
-  press(say("app_read.tap_again"));
+  await stopped("another card", say("app_stops.other_card_declare"));
+  await check(pinsHanded === handed, "the third tap: no PIN was handed over, by the panel given up or to the other card");
+  await press(say("app_read.tap_again"));
   await hold(leaving("signing"));
   await waitText(say("app_stops.dropped"), "the third tap: the sentence for a card that left after the PIN", 20_000);
-  press(say("app_read.tap_again"));
+  await press(say("app_read.tap_again"));
   await tap();
   await waitText(say("app_sign.confirm_title"), "the confirmation", 120_000);
-  shows(wholeScreen(), "the confirmation, the account as it is,", [step(4, 4), date, say("app_sign.button_publish_proof")]);
-  toTop();
-  check(framed() === framedAs(account), "the confirmation: the frame has the account the card has");
-  emulator.tap(field("declare"));
+  await shows(await wholeScreen(), "the confirmation, the account as it is,", [step(4, 4), date, say("app_sign.button_publish_proof")]);
+  await toTop();
+  await check(await framed() === framedAs(account), "the confirmation: the frame has the account the card has");
+  await emulator.tap(await field("declare"));
   await recorded({ name: "other-phone", does: "update", account: current, newImage: true }, { tapsBefore, taps: 5, handed: handed + 2, recordsBefore: sent, doneBefore });
 }
 
@@ -69,11 +69,11 @@ async function anotherAccountTyped(current: string, date: string): Promise<void>
 export async function anotherAccountWithoutImage(): Promise<void> {
   const letImageGo = holdAnswer(CARD_IMAGE);
   await anotherAccountTyped("alice", island.day);
-  const without = !imageIsNow();
+  const without = !await imageIsNow();
   letImageGo();
-  check(without, "an update: the home screen came up without the card's image, which did not come");
-  check(await waitUntil(imageIsNow, 20_000), "an update: the card's image is kept once it came, the home screen up");
+  await check(without, "an update: the home screen came up without the card's image, which did not come");
+  await check(await waitUntil(imageIsNow, 20_000), "an update: the card's image is kept once it came, the home screen up");
   await homeSaysDone(app("home.finished_updated"), "updated on a phone that kept nothing");
-  check(cardTold(HANDLE.alice).test((await waitNode((n) => n.id === "home-card", "the card of the home screen", 20_000)).description), "the phone keeps the island proof of the card from now on");
-  check(storedDay() === weeksAfter(island.day, 12), `the card proof set the reminder again, from its day: ${storedDay()}`);
+  await check(cardTold(HANDLE.alice).test((await waitNode((n) => n.id === "home-card", "the card of the home screen", 20_000)).description), "the phone keeps the island proof of the card from now on");
+  await check(await storedDay() === weeksAfter(island.day, 12), `the card proof set the reminder again, from its day: ${await storedDay()}`);
 }

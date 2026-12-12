@@ -1,24 +1,29 @@
 ## 怎麼單獨執行和測試
 
-需要 Node 22（22.6 以上）、pnpm 10。
+需要 Node 22、pnpm 10、Python 3.11、Go 及 rustup。瀏覽器測試可用 `CHROME` 指定無頭測試使用的 Chrome。
 
-```
-pnpm install --frozen-lockfile     # 在根目錄：pnpm workspace，web/ 和 protocol/ 一起裝
-cd web
-pnpm fetch-crs        # 下載通用參數到 crs/（不進版控），核對 SHA-256
-pnpm typecheck
-pnpm test             # Node 裡的測試，約 20 秒（含一次正式的建置）
-IAMREAL_BB=/path/to/bb pnpm test:e2e     # 引擎對本機的 Worker，無頭的 Chrome，約 3 分鐘
-IAMREAL_BB=/path/to/bb pnpm test:ui      # 畫面、橋接對本機的 Worker，無頭的 Chrome，約 6 分鐘（要 Go：建置 iamreal-verify）；只跑其中一半用 test:ui:1 或 test:ui:2
-pnpm test:worker      # 過卡之後訪客的頁面、管理後台的按鈕、「所有島民證明」的「更多」，對本機的 Worker，無頭的 Chrome，約 50 秒
-pnpm build            # 正式的建置，到 dist/
-IAMREAL_TEST_PROOF_LOG_CLEARED_ON=2026-11-19 pnpm build:test-site   # 測試網站的建置，到 dist/
+從程式庫根目錄執行：
+
+```sh
+pnpm install --frozen-lockfile
+circuits/card-proof/rebuild.sh "$PWD/card-proof-build"
+export IAMREAL_CIRCOM_ARTIFACTS="$PWD/card-proof-build"
+cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml
+export IAMREAL_SPARTAN_VERIFY="$PWD/verifier/spartan-verify/target/release/spartan-verify"
+export IAMREAL_CARD_PROOF_BUILD="$IAMREAL_CIRCOM_ARTIFACTS"
+cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml -p iamreal-device-checks --bin iamreal-crl-root
+pnpm --dir web build:wasm
+pnpm --dir web typecheck
+pnpm --dir web test
+pnpm --dir web test:e2e
+pnpm --dir web test:ui:1
+pnpm --dir web test:ui:2
+pnpm --dir web test:worker
 ```
 
-- `pnpm fetch-crs` 是這個目錄的程式唯一對外的連線（`worker/` 的 `pnpm local` 另外讓後端的清冊鏡像抓內政部的清冊）：從 `https://crs.aztec-cdn.foundation/` 下載 2^18 個點的 `g1_compressed.dat` 開頭 8 MiB（SHA-256 `5107a7926d504236331b4872b7218a1ca18921b5358d894822576e1aeb684934`）和 `g2.dat`（128 個位元組，`01797bfc4de5a96f0e516a9ea4537d18786dc30cb991aca4274c95822b69c32f`）。G1 的雜湊和 `bb` 自己下載、檢查過的兩份副本相同；G2 從 Aztec 的兩個網域下載的相同。頁面執行時從自己的網域拿這兩個檔案。
-- `IAMREAL_BB` 是 `bb` 6.0.0（取得方式見 `verifier/README.md`）。`CHROME` 可以指定 Chrome 的路徑，預設是 macOS 的 Google Chrome。
-- 三套無頭瀏覽器的測試都對本機 workerd 裡的 Worker 跑（`worker/` 測試專用的建置，[測試的工具](../../worker/docs/test-tools.md)），用到的埠都由系統分配：Worker、它前面的小服務、假的內政部和假元件各自的埠，以及 Chrome 的除錯埠。所以不同工作樹的測試可以同時跑。同一個工作樹裡，同一套測試一次只跑一份：每一套的建置和輸出寫在 `test-output/` 裡各自固定的位置，開始時會清空或覆寫。上面的時間是 2026-11-21 在一台同時跑著別的測試的 M1 Max 上量的。
-- `pnpm test:e2e` 後面可以接設定，例如 `G3-dip G3-none G2-dip G3-dip-t4`：發證金鑰的大小、頁面是否跨來源隔離、證明的執行緒上限。
+`pnpm --dir web build` 建正式頁面。建測試網站的頁面時，用 `IAMREAL_TEST_PROOF_LOG_CLEARED_ON=2026-11-19 pnpm --dir web build:test-site` 指定清空日。兩者都建 WASM，輸出到 `web/dist/`。只建頁面時可以省略前面的電路重建與獨立驗證器，建置指令會從固定版本編譯兩代見證計算器。
+
+證明金鑰由獨立的金鑰網域提供，路徑是 `/proving-keys/<未壓縮金鑰的 SHA-256>.key.gz`。上傳的是 gzip 檔，`Content-Type` 用 `application/gzip`，保留 gzip 檔的內容供瀏覽器串流解壓，`Access-Control-Allow-Origin` 允許該網站。金鑰物件不能有 `Content-Encoding`，瀏覽器才能用跨來源回應的 `Content-Length` 顯示壓縮檔總量；部署時會檢查這一點。證明金鑰的雜湊見 `circuits/card-proof/artifacts.sha256`。瀏覽器把解壓後的資料填入 WASM 記憶體，逐段算 SHA-256，核對後才用金鑰算證明。第一次長度或 SHA-256 核對不符時，瀏覽器略過 HTTP 快取重抓一次，再完整核對。
 
 ### Node 裡的測試（`pnpm test`）
 
@@ -28,9 +33,9 @@ IAMREAL_TEST_PROOF_LOG_CLEARED_ON=2026-11-19 pnpm build:test-site   # 測試網�
 | `test/list-consequence.test.ts` | `spec/vectors/list-consequence.json` 的每一案：`requestConfig` 讀平台表、`requestCardState` 讀現況（只留頁面有自己那一份的平台）、`consequenceOfChoice`（`src/flow.ts`）算清單在每個平台上的後果，和標準答案相同。`device-core/` 讀同一份 |
 | `test/card-status.test.ts` | `spec/vectors/card-status.json` 的每一案：同樣讀平台表和現況，`statusOf`（`src/flow.ts`）算出「你的帳號」那個畫面要的現況（後端今天是不是已經不收這張卡片、後端一天的上限、每一列還剩幾次、原樣保留的帳號），上次過卡到今天幾天用 `daysBetween`（`src/ui/messages.ts`），和標準答案相同。`device-core/` 讀同一份 |
 | `test/records-response.test.ts` | `spec/vectors/records-response.json` 的每一案：`submitRecord`（`src/api.ts`）讀送出後後端回的 201（`seq`、`record_hash`、`ordinal`、`kinds`、`account_cards`），`mismatchesOf`（`src/flow.ts`）比對確認畫面那幾列，和標準答案相同。`device-core/` 讀同一份 |
-| `test/crl.test.ts` | `spec/vectors/poseidon2.json`（`hash_2`、`hash_3`、匿名編號、廢止清冊的樹和「不在樹裡」的證明，分 1、2、4 份建）；`spec/vectors/revocation-tree.json`（整份清冊可用、樹根，清冊裡每個序號的路徑或「在樹裡」，分 1、2、4 份建）；`crl/testdata/` 的每一份清冊，可不可用、原因代碼、編號、清冊日期、樹根都和 `crl/testdata/expected.json`（Go 的結果）相同；`crl/testdata/times/` 的每一份（時間的各種寫法），哪些收、哪些是 `not_usable_der`，收的 `thisUpdate` 和清冊日期和 `times/expected.json` 相同（最後十六份不是時間：延伸欄位的 OID，規格「Object identifiers」；元素後面多了東西）；時間欄位寫成 30 萬個字元的清冊是 `not_usable_der`，不是丟出別種例外（[#227](https://github.com/iamreal-tw/iamreal/issues/227)）；分份建樹和一次建的結果相同 |
+| `test/crl.test.ts` | 對共同向量驗清冊、核對清冊中的序號；依 Go 測試用的清冊檢查可用性、原因、編號和日期。網頁的實際樹根由瀏覽器測試驗算，凍結的 Noir 輸入由 `circuits/tests/card-proof-vectors.test.mjs` 驗算。 |
 | `test/device-checks.test.ts` | `spec/vectors/device-checks.json`（`spec/device-checks.md`）：選憑證和檢查憑證（`src/certificate.ts` 的 `selectCertificate`），每一案的結果是選出的憑證和讀到的值，或原因；`crl_max_age_days` 哪些值讀得懂、清冊多舊算過期的 `L`、從索引選哪個檔、鏡像給的清冊用不用（`src/api.ts` 的 `requestConfig`，`src/crl/revocation.ts` 的 `crlMaxAge`、`chooseFromIndex`、`loadCrl`），每一案的結果是用的清冊或原因，和之後記住的編號。標準答案由 `test/generate/device-checks.ts` 用 `test/fixtures/` 產生，每一案的結果手寫在產生器裡（見 `spec/device-checks.md`「Test vectors」） |
-| `test/circuit-inputs.test.ts` | `spec/vectors/circuit-inputs.json`：每一案的憑證通過檢查、選到的電路，電路的輸入（`src/prover/inputs.ts`）和預期的公開輸入都和標準答案相同。標準答案由 `test/generate/circuit-inputs.ts` 從 `test/fixtures/` 產生，產生時讓電路執行過每一案 |
+| `test/circuit-inputs.test.ts` | `spec/vectors/circuit-inputs.json`：每一案的憑證通過檢查、選到的電路，Circom 的輸入依 `circuit-inputs-circom.json` 和 `revocation-tree-poseidon7.json` 驗算 |
 | `test/certificate.test.ts` | 照電路的走法預先檢查憑證時，每一次讀取都在 TBS 裡面（標準答案表達不了的部分） |
 | `test/copy.test.ts` | `design/copy/card-proof.json` 和 `card-proof.md` 的句子兩個方向都相同（Markdown 的每個程式碼區塊和表格裡畫面的那幾欄；剩下的只能是照原樣顯示的值和畫按鈕、清單的符號，見[畫面和引擎怎麼分層](layers.md)）；app 的句子（`app_` 開頭的組）不寫「這台裝置」「這台電腦」；`src/ui/` 和 HTML 裡沒有中日韓文字 |
 | `test/face-choosing.test.ts` | 第 6 步點卡面：停下來之後只送最後一張、一次一個請求、點回現在的卡面不送；「分享到 Threads」「下一步」馬上送、等到後端換好；許可過期、其他失敗、沒有回應而後端其實換好了 |
@@ -38,8 +43,8 @@ IAMREAL_TEST_PROOF_LOG_CLEARED_ON=2026-11-19 pnpm build:test-site   # 測試網�
 | `test/ui.test.ts` | 每個平台的寫法（Threads 的前綴、格式的提示、帳號的網址；沒有寫法的平台沒有前綴、提示、預覽）、場合字串；每一種停止原因的句子和它寫在讀取卡片清單的哪一項下面（包括 `no_reader`、兩張憑證都通過、後端的 `daily_limit`、`switch_limit`、`empty`、`platform`，沒有提示的平台的格式）；清單每一項的狀態（由上到下、同時做完的照順序顯示、停住的那項、上面沒完成的不顯示）；進行中停住後的按鈕（PIN 還在是「回到上一步」，丟掉了是「再讀一次卡片」，送不出去多「再試一次」）；第 4 步（一個平台和不只一個平台時，還沒宣告過、全部收回過的上方幾行、每一列下面有沒有那一行和下方的說明；已經有宣告時目前的帳號、上次過卡、更新島民證明，一個平台時改成別的帳號和收回，不只一個平台時修改帳號清單；改成別的帳號的那幾句：還可以更換幾次、最後一次、次數用完沒有欄位；上次過卡是今天；每一列下面的那一行的每一種：沒宣告過、更換 0 到 5 次、收回過、不能再更換時可以清空或只能填回；裝置不認得的平台那一列；今天已經到了後端的上限，句子裡的次數是上限 1、3、20 時各自的數字）；第 5 步（每一列的名稱、代號、帳號、會發生什麼和更換後的那一句的每一種；按鈕的每一種；有收回時；全部收回時的兩點；「所有紀錄公開後無法刪除」是自己的一段，畫面用粗體；只有一個平台時第一句）；只有一個平台的條件（後端的表上裝置認得的平台數、不認得的平台上有帳號時當成超過一個）和第 1 步看建置認得幾個平台；送出之後（共幾步：新宣告、都不變、收回過再宣告、更換、收回一部分、全部收回、後端記下的不同、讀不出 `kinds`；第 7 步每一次都是同一個畫面，沒有短版；只有一個平台時第 7 步的標題和理由、島民證明的清單、卡片頁的連結、分享的文字、收回後連結可以拿掉、別的卡片也宣告了、`kinds` 讀不懂、後端記下的和第 5 步說的不同時那一列加代碼）（`src/ui/messages.ts`）；後端的錯誤帶請求編號；畫面用頁面自己的平台名稱，不用後端的；後端記下的和第 5 步說的不同時最上面那一句、那一列下面的「確認時畫面說的是：……」和「這次用掉了一次改帳號的機會。」；`201` 讀不懂時的那一句；不認得的平台上的帳號照原樣（含空白） |
 | `test/hipki.test.ts` | 元件的回應怎麼讀：沒有讀卡機（`no_reader`）、讀卡機沒有卡片（`no_card`）、憑證、簽章和附的憑證；PIN 錯、鎖卡、其他代碼（照讀程式得知的格式，見[元件的橋接信任什麼](component-bridge.md)）。元件的視窗每次一個新的亂數名稱，上一個關了才開下一個；第一次關不掉的視窗，再看一次時關掉，關掉了就不再關 |
 | `test/api.test.ts` | 請求的時間上限（換掉 `setTimeout`）：現況不回答，30 秒到時當成沒有回應、請求被中斷；`fetch` 不理會中斷也一樣；回應的標頭來了、內容不來，當成沒有回應而不是讀不懂；靜態檔 30 秒時還在等、5 分鐘到時停；`requestConfig` 讀得懂哪幾列、整張表讀不懂的 9 種 |
-| `test/build.test.ts` | 正式的建置有內政部的發證金鑰、`http://localhost:61161`、公開的證明紀錄的場合字串，沒有假卡片、測試的發證金鑰、假元件、`test-example` 的那一份，`localhost` 以外的本機網址一個都沒有；本機用真卡片的建置（`localcard`）一樣有內政部的金鑰和元件、沒有任何測試的東西，但簽的是測試的證明紀錄的場合字串，和正式的建置一樣只認得 Threads（沒有 `test-example` 的那一份）；測試網站的建置（`testsite`）和本機用真卡片的相同，另外只寫了 `https://test-data.iamreal.tw` 這一個資料網域（沒有正式的那一個，也沒有這個專案的其他網址），連結的網域是 `test.iamreal.tw`，有測試的證明紀錄的標示（一段 JSON：句子、建置時給的日期、測試的證明紀錄的場合字串），頁面載入它；正式的建置沒有標示的檔和字，只有一個 HTML（沒有說明頁）；其他建置沒有標示；沒給日期、或日期不在日曆上，測試網站的建置做不出來 |
-| `test/flow.test.ts` | 伺服器或鏡像給了不該接受的值，每一個都停下來，之後沒有請求，沒有請求帶著原因：日期不是今天的題目、寫法不唯一的題目（6 種）、章不對的清冊、舊於 `L` 天的清冊、`/api/v1/config` 回 365、編號比記住的低的清冊、分段的清冊、索引指到不存在的檔案、內容和檔名的雜湊不符的清冊、雜湊不對的電路檔、序號在清冊上。平台表讀不懂（8 種：不是清單、一列都讀不懂、代號重複或沒照順序等）時停在讀卡，不簽章、沒有 `card-state`；格式不是 `[…]{m,n}`、顯示名稱有控制字元的那一列是裝置不認得的平台。現況讀不懂（45 種：結構不對、紀錄規則產生不出來的名額和卡片、裝置不認得的平台上不合最低限度檢查的帳號）停在 `malformed_response`，規則產生得出來的照常。卡片簽的場合字串只有公開的證明紀錄的那一個；裝置不認得的平台上的帳號原樣保留、照位元組順序排進清單、簽進宣告碼、送出；平台表上有、現況裡沒有那一項的平台不提供。每個平台的種類（`first`、`refresh`、收回後的 `refresh`、`switch`、`withdraw`）；當天換成別的帳號也是更換，5 次用完時是 `switch_limit`；第 4、第 5 次照常是更換，5 次之後是 `switch_limit`，流程不結束，清空或不改那一列照常；空清單是 `empty`；後端今天已經寫入 `daily_limit` 筆時是 `daily_limit`，在更換的原因之後；上限是 1、3、20 時，停止原因帶的是現況的上限，送出時後端回 `daily_limit` 也一樣。帳號用了別的平台的格式、帳號沒有剛好涵蓋提供的平台，引擎拒絕；`proceed` 傳的清單不是引擎算的那一份（4 種）時不簽第二次；跨過午夜時，同一份清單換上新的日期再確認一次才簽，四種都有（改成別的帳號、帳號不變、停用、不只一個平台）。送出的內容（鍵的順序、`accounts`）。回應的 `kinds` 讀不懂（9 種）時是 `null`、照樣完成；`account_cards` 讀不懂只有那一項是 `null`；`seq`、`record_hash` 不對照舊是 `malformed_response`。送出後比對：畫面說不變、記下的是更換（漏洞 M9）、別的帳號、少一個平台、多一個平台、收回而不是不變。再送得到 `challenge_used`（假的後端）：整份清單和 `last_card_proof` 相符時完成（`kinds` 是 `null`）；不相符（7 種，含多一個帳號、少一項）停在 `challenge_used`；現況讀不懂時停在那個原因；第一次送出就得到 `challenge_used` 時不查現況。另外，和改之前相同的：過期的憑證在任何請求之前停下；PIN 錯一次就結束這次過卡（帶著元件回報的剩下次數）、PIN 不留、沒有查現況也沒有送出，第二次簽章時也一樣；第 4、5 步來回不簽章、不發請求；PIN 最多等 5 分鐘（換掉時鐘和計時器）；`cancel()` 在每一種等待中；三次點擊各被擋一次；序號在清冊上、清冊不可用、電路檔或通用參數雜湊不對時卡片沒有被要求簽章、沒有 `card-state`；`crl_stale` 結束流程、`internal` 可以原封不動再送；讀卡機說簽章的憑證不是選出的那一張；伺服器拖住回答；過卡跨過午夜；清掉的憑證、簽章和電路的輸入；一步進行中又被呼叫；給畫面的事件；沒有讀卡機、兩張都通過的憑證；確認的畫面出現之後過了午夜（按下之前、題目在路上時）：卡片不簽第二次，不送出，清單換上新的日期，再確認一次才簽，紀錄是新的日期（#1031）；題目在讀卡時、下載清冊索引之前要（#553）：清冊在下載之後換了（假的後端只收換之前發的題目），照樣送出、只要一個題目；第一次簽章距離要題目差 1 毫秒到 3 分鐘時用同一個、滿 3 分鐘或時鐘倒退時再要一個，卡片簽的是送出的那一個；第一次簽章來得及、按下確認在將近 5 分鐘後，照樣用讀卡時的；讀卡時那一次被擋（`busy`、`rate_limited`、`paused`、`internal`）或沒有回應時照常讀卡、不送使用統計，按下確認時再要；視窗被擋之後再按，簽的還是讀卡時的那一個；跨過午夜時再要一個；`201` 的內容讀不懂（`seq`、`record_hash` 讀不懂、不是 JSON、是清單、空的）：完成，`kinds` 是 `null`；後端的表有、頁面沒有自己那一份的平台：有帳號就原樣保留、不能改，沒有就不顯示；PIN 在算證明時已經不在（第二次簽章後就丟），送不出去時也不在。`src/flow.ts` 清 PIN 的每一處，拿掉任何一處都有測試變紅 |
+| `test/build.test.ts` | 正式的建置有內政部的發證金鑰、`http://localhost:61161`、公開的證明紀錄的場合字串，沒有假卡片、測試的發證金鑰、假元件、`test-example` 的那一份，`localhost` 以外的本機網址一個都沒有；本機用真卡片的建置（`localcard`）一樣有內政部的金鑰和元件、沒有任何測試的東西，但簽的是測試的證明紀錄的場合字串，和正式的建置一樣只認得 Threads（沒有 `test-example` 的那一份）；測試網站的建置（`testsite`）和本機用真卡片的相同，另外寫入測試網站的資料網域 `https://test-data.iamreal.tw` 和證明金鑰網域 `https://test-keys.iamreal.tw`，連結的網域是 `test.iamreal.tw`，有測試的證明紀錄的標示（一段 JSON：句子、建置時給的日期、測試的證明紀錄的場合字串），頁面載入它；正式的建置沒有標示的檔和字，只有一個 HTML（沒有說明頁）；其他建置沒有標示；沒給日期、或日期不在日曆上，測試網站的建置做不出來 |
+| `test/flow.test.ts` | 伺服器或鏡像給了不該接受的值，每一個都停下來，之後沒有請求，沒有請求帶著原因：日期不是今天的題目、寫法不唯一的題目（6 種）、章不對的清冊、舊於 `L` 天的清冊、`/api/v1/config` 回 365、編號比記住的低的清冊、分段的清冊、索引指到不存在的檔案、內容和檔名的雜湊不符的清冊、雜湊不對的電路檔、序號在清冊上。平台表讀不懂（8 種：不是清單、一列都讀不懂、代號重複或沒照順序等）時停在讀卡，不簽章、沒有 `card-state`；格式不是 `[…]{m,n}`、顯示名稱有控制字元的那一列是裝置不認得的平台。現況讀不懂（45 種：結構不對、紀錄規則產生不出來的名額和卡片、裝置不認得的平台上不合最低限度檢查的帳號）停在 `malformed_response`，規則產生得出來的照常。卡片簽的場合字串只有公開的證明紀錄的那一個；裝置不認得的平台上的帳號原樣保留、照位元組順序排進清單、簽進宣告碼、送出；平台表上有、現況裡沒有那一項的平台不提供。每個平台的種類（`first`、`refresh`、收回後的 `refresh`、`switch`、`withdraw`）；當天換成別的帳號也是更換，5 次用完時是 `switch_limit`；第 4、第 5 次照常是更換，5 次之後是 `switch_limit`，流程不結束，清空或不改那一列照常；空清單是 `empty`；後端今天已經寫入 `daily_limit` 筆時是 `daily_limit`，在更換的原因之後；上限是 1、3、20 時，停止原因帶的是現況的上限，送出時後端回 `daily_limit` 也一樣。帳號用了別的平台的格式、帳號沒有剛好涵蓋提供的平台，引擎拒絕；`proceed` 傳的清單不是引擎算的那一份（4 種）時不簽第二次；跨過午夜時，同一份清單換上新的日期再確認一次才簽，四種都有（改成別的帳號、帳號不變、停用、不只一個平台）。送出的內容（鍵的順序、`accounts`）。回應的 `kinds` 讀不懂（9 種）時是 `null`、照樣完成；`account_cards` 讀不懂只有那一項是 `null`；`seq`、`record_hash` 不對照舊是 `malformed_response`。送出後比對：畫面說不變、記下的是更換（漏洞 M9）、別的帳號、少一個平台、多一個平台、收回而不是不變。再送得到 `challenge_used`（假的後端）：整份清單和 `last_card_proof` 相符時完成（`kinds` 是 `null`）；不相符（7 種，含多一個帳號、少一項）停在 `challenge_used`；現況讀不懂時停在那個原因；第一次送出就得到 `challenge_used` 時不查現況。另外，和改之前相同的：過期的憑證在任何請求之前停下；PIN 錯一次就結束這次過卡（帶著元件回報的剩下次數）、PIN 不留、沒有查現況也沒有送出，第二次簽章時也一樣；第 4、5 步來回不簽章、不發請求；PIN 最多等 5 分鐘（換掉時鐘和計時器）；`cancel()` 在每一種等待中；三次點擊各被擋一次；序號在清冊上、清冊不可用、電路檔或證明程式的雜湊不符時卡片沒有被要求簽章、沒有 `card-state`；`crl_stale` 結束流程、`internal` 可以原封不動再送；讀卡機說簽章的憑證不是選出的那一張；伺服器拖住回答；過卡跨過午夜；清掉的憑證、簽章和電路的輸入；一步進行中又被呼叫；給畫面的事件；沒有讀卡機、兩張都通過的憑證；確認的畫面出現之後過了午夜（按下之前、題目在路上時）：卡片不簽第二次，不送出，清單換上新的日期，再確認一次才簽，紀錄是新的日期（#1031）；題目在讀卡時、下載清冊索引之前要（#553）：清冊在下載之後換了（假的後端只收換之前發的題目），照樣送出、只要一個題目；第一次簽章距離要題目差 1 毫秒到 3 分鐘時用同一個、滿 3 分鐘或時鐘倒退時再要一個，卡片簽的是送出的那一個；第一次簽章來得及、按下確認在將近 5 分鐘後，照樣用讀卡時的；讀卡時那一次被擋（`busy`、`rate_limited`、`paused`、`internal`）或沒有回應時照常讀卡、不送使用統計，按下確認時再要；視窗被擋之後再按，簽的還是讀卡時的那一個；跨過午夜時再要一個；`201` 的內容讀不懂（`seq`、`record_hash` 讀不懂、不是 JSON、是清單、空的）：完成，`kinds` 是 `null`；後端的表有、頁面沒有自己那一份的平台：有帳號就原樣保留、不能改，沒有就不顯示；PIN 在算證明時已經不在（第二次簽章後就丟），送不出去時也不在。`src/flow.ts` 清 PIN 的每一處，拿掉任何一處都有測試變紅 |
 
 ### 標準答案的產生器
 
@@ -63,15 +68,9 @@ node --experimental-strip-types test/generate/records-response.ts
 
 ### 無頭瀏覽器的測試（`pnpm test:e2e`）
 
-`test/e2e/run.ts` 用 Vite 建置測試頁（`test/e2e/`），在本機的 Worker（`worker/` 測試專用的建置）前面起一個小服務（`test/e2e/worker-site.ts`）：測試頁和它的檔案由這個服務帶著上面的 CSP 提供，清冊存檔從 R2 的模擬讀出來（扮演資料網域），`/api/…` 原樣交給 Worker。清冊由 Worker 自己的排程從假的內政部鏡像進來，是自製的，大小接近內政部的（G3 176,000 筆、G2 340,000 筆）。開無頭的 Chrome、全新的設定檔，用假卡片跑兩次過卡（同一次頁面載入、同一個證明引擎；證明紀錄在 Worker 裡，第二次看得到第一次：第一次宣告 `test-example` 和 `threads` 兩個帳號，第二次收回 `test-example`、`threads` 不變）。跑完檢查：
+`test/e2e/run.ts` 用假卡、已簽章的假清冊和本機 API 跑過卡流程。測試從送出的紀錄重建公開輸入，交給本樹的 `spartan-verify`。原始輸入應驗過，改了宣告碼應驗不過。可以在指令後加 `G2` 或 `G3` 單獨驗一代。
 
-- 兩次都送出了：Worker 用部署的那一個驗證器驗過證明、寫進證明紀錄，證明紀錄裡的那一行就是頁面回報的紀錄，清單照平台代號排、每一次的種類和簽之前畫面說的相同；
-- 從紀錄的欄位（宣告碼由整份清單算）重建公開輸入，用原生的 `bb verify -t noir-recursive` 和 `verifier/vk/` 的驗證金鑰也驗得過；改一個公開輸入就驗不過；
-- `crossOriginIsolated`、引擎的執行緒數和 bb.js 自己說開的相同；
-- 沒有違反 CSP，沒有測試頁的服務和 Worker 都答不出來的請求；
-- 瀏覽器的儲存空間只有清冊編號和過卡裝置編號。
-
-發證金鑰是測試當場產生的，不是內政部的；Worker 測試專用的建置認的也是這兩把。從畫面上走的每一種情況在 `pnpm test:ui`。
+整合測試會另外啟動本機 Worker 和映像內同一支 HTTP 服務。Worker 從兩代已簽章的假清冊建樹，驗證及寫入瀏覽器送來的證明。畫面測試會公布證明紀錄，並用 Go 的 `iamreal-verify` 和獨立驗證器重驗。若把 Rust 產物建到別處，用 `IAMREAL_CRL_ROOT` 指到建樹指令。
 
 ### 畫面、橋接和後端（`pnpm test:ui`）
 
@@ -89,16 +88,16 @@ node --experimental-strip-types test/generate/records-response.ts
    - 第 2 天：全部收回（「按下後，證明紀錄會公開記下這張卡片不再宣告任何帳號：」、「收回所有帳號」、送出之後直接在島民證明頁，沒有第 6、7 步）、沒有帳號時送空清單是「請至少填一個帳號。」、兩個平台都宣告回去（「再次宣告，不算更換」）。
    - 第 3 天：把現況的 Threads 帳號改成 @dave（後端記的是 @bob），按「更新島民證明」：畫面說不變，證明紀錄記下的是第 3 次更換，那一列下面是代碼 `kind_mismatch`（送出後比對）；第 6 步最上面是「公開的紀錄和你確認時畫面說的不同。……」，那一列下面是「確認時畫面說的是：不變」和「這次用掉了一次改帳號的機會。」；第 5 步寫「共 6 步」，送出之後寫「共 7 步」。
    - 第 4 天：沒有過卡（第 3 次更換在第 3 天）。
-   - 第 5 天：更換過 3 次的那一列是「更換過 3 次，還可以更換 2 次。」；第 5 步的「取消」；把後端的平台表拿掉 `test-example`：那一列變成不能修改的「test-example a-b」和「這一頁還不認得這個平台。……」，第 5 步寫「不變」，送出的清單原樣帶著它、照位元組順序；從島民證明頁按瀏覽器的上一頁回到第 1 步；之後同一次頁面載入裡：第 4 步的「取消」、第 3 步的「上一步」（回到第 2 步、沒有讀過的樣子；再讀一次卡片，卡片只被讀、沒有簽章；PIN 欄位是空的）、PIN 等太久（回到第 1 步、顯示那一句、沒有第二次簽章）、過卡（每次回到第 1、2 步都檢查：上一次的 PIN、姓名、兩張憑證、卡片的簽章都不在頁面上；這段通用參數只下載一次、證明引擎只啟動一次）。
+   - 第 5 天：更換過 3 次的那一列是「更換過 3 次，還可以更換 2 次。」；第 5 步的「取消」；把後端的平台表拿掉 `test-example`：那一列變成不能修改的「test-example a-b」和「這一頁還不認得這個平台。……」，第 5 步寫「不變」，送出的清單原樣帶著它、照位元組順序；從島民證明頁按瀏覽器的上一頁回到第 1 步；之後同一次頁面載入裡：第 4 步的「取消」、第 3 步的「上一步」（回到第 2 步、沒有讀過的樣子；再讀一次卡片，卡片只被讀、沒有簽章；PIN 欄位是空的）、PIN 等太久（回到第 1 步、顯示那一句、沒有第二次簽章）、過卡（每次回到第 1、2 步都檢查：上一次的 PIN、姓名、兩張憑證、卡片的簽章都不在頁面上；共用證明程式的 WASM 檔只下載一次）。
    - 整個 Worker 連同證明紀錄的 Durable Object 重新啟動（存著的證明紀錄和儲存桶的檔案留著，同一個網址）。第 6、7 天：第 4、第 5 次更換在網頁上照常做（第 5 步是「之後還可以更換 1 次」和「用掉最後一次更換。……」），都被接受。第 8 天：第 4 步那一列是「已經更換 5 次，這個平台不能再更換。」「這一列不能改成別的帳號，可以清空。」；照樣輸入別的帳號，引擎拒絕、那一列下面是「這一列不能改成別的帳號。請填回原本的帳號，或清空。」、卡片沒簽、沒要題目；把現況的次數改成 2 再換，後端回 `switch_limit`（紀錄規則）：「清單裡有一個平台不能再更換，……」。
    - 之後：鎖卡（句子在 PIN 欄位下面，「確認卡片」不能按，「上一步」可以）；PIN 含 `+`、`%`、全形數字（畫面的那一句、元件沒收到簽章的請求）；現況的回答沒有 `platforms`（PIN 欄位下面「伺服器的回應不正確……（代碼 malformed_response）」，沒有清單）；題目的日期不是今天（「連上島民證明的伺服器」停住，只有「再讀一次卡片」）；送出時後端說題目過期（`challenge_unknown`，只有「再讀一次卡片」，PIN 要重新輸入）；按「確認卡片」後拖住現況的回答，期間 PIN 欄位、「確認卡片」、「上一步」都不能按，再輸入、再按一次，卡片只簽一次、只有一個 `card-state`；每一種在輸入 PIN 之前停下的情況，各自的句子寫在清單的哪一項下面：元件不回應（句子後面唯一的連結是「用電腦和讀卡機要準備什麼」，在新分頁開 `/prepare`）、沒有讀卡機、沒有卡片、卡片沒有憑證、過期、還沒生效、不是國民正卡、格式不支援、兩張憑證都通過、不是內政部簽發、電路檔內容不符、後端不回應、平台表讀不懂（每一列的格式都不是 `[…]{m,n}`）、在清冊上、清冊 5 天沒更新、鏡像沒有可用的清冊、清冊比這台電腦用過的舊。每一種都檢查那一項寫「停在這裡」、下面的項目沒有狀態、沒有 PIN 欄位、卡片沒有簽、沒有 `card-state` 請求、「再讀一次卡片」可以按。
    - 證明紀錄公布、獨立驗證之後，另外兩張卡片：一張宣告 `@zoe`、另一張也宣告 `@zoe`（`account_cards` 2：「還有別的卡片也宣告了 @zoe。……」）；第二張再次過卡時把回應的 `kinds` 換成一個不認得的種類（第 6 步最上面是「這一頁讀不出伺服器回報每個帳號記成什麼。……」，島民證明照樣顯示）；第二張再過一次卡時把回應換成讀不懂的 `201`（同一句，不是失敗；分享的文字不寫第幾張）；第一張再次過卡時讓第一次送出到達後端、把回答丟掉，按「再試一次」：後端回 `challenge_used`，頁面再查一次現況、清單相符，到第 6 步（同一句），證明紀錄只多一筆；第一張最後全部收回，現況的回答裡的帳號在傳送途中被改掉：第 5 步說的和後端記下的不同，多一個畫面說明，再到島民證明頁。
    - 再一張新的卡片，後端的平台表只留 Threads，從第一次宣告走到全部收回，每一種都用第 4 步給它的按鈕：第 4 步只有 Threads 一列，標題是「你的 Threads 帳號」、上方是「填上你的 Threads 帳號。」，欄位下面沒有那一行、沒有更換的規則、沒有「系統無法確認……」，第 5 步是「按下後，會公開下列資訊：」和框（沒有「這些帳號會公開列在……」）、兩點、按鈕「公開島民證明」，30 個字元的帳號在 1280、390、320 像素寬的畫面上都只有一行，不超出框，第 7 步是「放到 Threads 個人檔案」和只講一個帳號的那一句；卡片在午夜前 17 秒簽第一次，午夜前在第 5 步按「更新島民證明」，題目過了午夜才到：先開的元件視窗關掉，畫面換上新的日期，再按一次才送出；隔天再一次，過了午夜才按：畫面換上新的日期和「已經過了午夜，……」，沒有開元件的視窗，卡片沒有簽第二次，沒有再要題目，證明紀錄沒有多一筆，再按一次才送出；隔天「這張卡片現在對應：」、@帳號、「上次用自然人憑證簽署：1 天前」，按「更新島民證明」，第 5 步的按鈕也是「更新島民證明」，「上一步」來回；同一天按「改成別的帳號」：欄位、「改了之後，……」和「這次之後還可以改 4 次。」，欄位空著按「下一步」是「請至少填一個帳號。」，「上一步」回去，再換成別的帳號，「上一步」回來欄位照樣留著；同一天按「停用 @帳號 的島民證明」：第 5 步三點、按鈕同一句，送出的清單是空的；隔天第 4 步是全部收回過的樣子，欄位下面是上一次宣告的帳號和還可以更換幾次。（後端的表少了 `test-example`、卡片在那裡有帳號的那一案，照超過一個平台的寫法。）更新島民證明沒有第 7 步；更換的第 7 步按「完成」。
    - 正式的建置（`vite build --mode production`）用一個本機的小伺服器帶著頁面的標頭在 `/proof` 提供，只開到第 1 步、什麼都不按：沒有「一張自然人憑證換一張島民證明……」「你宣告的帳號會公開列在……」，申辦那一題的兩個連結；對元件的網址（`localhost:61161`）的請求一律擋下並記下次數，應該是 0。
-   - 最後，測試網站的建置（`vite build --mode testsite`）放進另一個 Worker 的 Static Assets，和部署出去的一樣由它送出，只開到第 1 步、什麼都不按：頁面最上面是測試的證明紀錄的標示，句子和日期跟 Worker 自己產生的首頁上的那一行相同，日期在自己的 `<time>` 裡；頁面說它讓卡片簽的是測試的證明紀錄的場合字串；第 1 步是只有 Threads 一個平台的寫法（沒有「一張自然人憑證換一張島民證明……」「你宣告的帳號會公開列在……」）；送給頁面的程式寫連結用的是 `test.iamreal.tw`、不是 `iamreal.tw`（`iamreal.tw` 只出現在頁首網站的名字 `common.site_name`）（第 6、7 步要過卡才到得了，這份建置只認真卡片，所以是讀程式）；說明頁的舊網址 `/proof/help.html` 轉到 `/prepare`；標頭是測試網站的那一組（CSP 的資料網域是 `test-data.iamreal.tw`、`X-Robots-Tag: noindex`）；頁面是跨來源隔離的、只連自己的網域、沒有違反 CSP；對元件的請求是 0。截圖是 `testsite-1-before.png` 和手機寬度的 `testsite-1-before-phone.png`。
+   - 最後，測試網站的建置（`vite build --mode testsite`）放進另一個 Worker 的 Static Assets，和部署出去的一樣由它送出，只開到第 1 步、什麼都不按：頁面最上面是測試的證明紀錄的標示，句子和日期跟 Worker 自己產生的首頁上的那一行相同，日期在自己的 `<time>` 裡；頁面說它讓卡片簽的是測試的證明紀錄的場合字串；第 1 步是只有 Threads 一個平台的寫法（沒有「一張自然人憑證換一張島民證明……」「你宣告的帳號會公開列在……」）；送給頁面的程式寫連結用的是 `test.iamreal.tw`、不是 `iamreal.tw`（`iamreal.tw` 只出現在頁首網站的名字 `common.site_name`）（第 6、7 步要過卡才到得了，這份建置只認真卡片，所以是讀程式）；說明頁的舊網址 `/proof/help.html` 轉到 `/prepare`；標頭是測試網站的那一組（CSP 的資料網域是 `test-data.iamreal.tw`、證明金鑰網域是 `test-keys.iamreal.tw`、`X-Robots-Tag: noindex`）；頁面使用單執行緒、只連自己的網域、沒有違反 CSP；對元件的請求是 0。截圖是 `testsite-1-before.png` 和手機寬度的 `testsite-1-before-phone.png`。
 5. Worker 照換日時的做法公布證明紀錄（最後一檔和雜湊清單、卡片狀態檔、指紋檔的一行），測試把它寫進 R2 的模擬的每個檔複製出來，用 `iamreal-verify` 照預設的讀法（`-data`）獨立驗證，證明是真的：證明紀錄成立，每一筆有效，十四筆每個平台的種類和畫面送出之後顯示的相同，最後的現況（這張卡片的清單 `test-example:a-b`、`threads:frank`，上次過卡是第 7 天）和畫面最後顯示的相同，畫面上的島民編號是這張卡片的。
 
-6. 頁面的標頭（含 `Cross-Origin-Opener-Policy`）、跨來源隔離、多執行緒；沒有違反 CSP；頁面和它的 worker 只連到自己的網域、元件的視窗只連到元件；在自己的網域上只拿 `/proof`、`/proof/` 底下的檔案（程式、電路、通用參數、WebAssembly 都在那裡）、`/api/`、`/crl/`、卡面的縮圖和做完要打開的島民證明頁（那一頁自己的請求不算在裡面：它是訪客的頁面）；一次元件的請求一個視窗（被擋的點擊沒有開出視窗；PIN 不送時，點擊開的視窗沒用就關掉），上一個視窗關了才開下一個；沒有不帶 PIN 的簽章請求；用過 PIN 之後、PIN 等太久之後頁面上找不到它；姓名在第 3 步之後不在頁面上；瀏覽器的儲存空間只有清冊編號和過卡裝置編號。
+6. 頁面的標頭（含 `Cross-Origin-Opener-Policy`）與單執行緒；沒有違反 CSP；頁面和它的 worker 只連到自己的網域、元件的視窗只連到元件；在自己的網域上只拿 `/proof`、`/proof/` 底下的檔案（程式和 WebAssembly 都在那裡）、`/api/`、`/crl/`、卡面的縮圖和做完要打開的島民證明頁（那一頁自己的請求不算在裡面：它是訪客的頁面）；一次元件的請求一個視窗（被擋的點擊沒有開出視窗；PIN 不送時，點擊開的視窗沒用就關掉），上一個視窗關了才開下一個；沒有不帶 PIN 的簽章請求；用過 PIN 之後、PIN 等太久之後頁面上找不到它；姓名在第 3 步之後不在頁面上；瀏覽器的儲存空間只有清冊編號和過卡裝置編號。
 
 截圖在 `test-output/ui/1/screens/`、`test-output/ui/2/screens/`（`pnpm screens` 從這裡拿過卡流程的那幾張，`design/screens/README.md`「重拍」），獨立驗證的輸出在 `test-output/ui/1/verify.json`，兩半的 Worker 寫的紀錄各在自己目錄的 `worker.log`。
 
@@ -114,7 +113,7 @@ node --experimental-strip-types test/generate/records-response.ts
 
 | 指令 | 做什麼 |
 |---|---|
-| `node --experimental-strip-types test/e2e/check-component.ts` | 對**真的**元件只送 `CheckEnvir`（環境檢查，不讀憑證、不簽章），頁面在 `http://localhost:<埠>`、帶後端的兩個標頭：看頁面是不是跨來源隔離、元件能不能來回 |
+| `node --experimental-strip-types test/e2e/check-component.ts` | 對**真的**元件只送 `CheckEnvir`（環境檢查，不讀憑證、不簽章），頁面在 `http://localhost:<埠>`、帶後端的兩個標頭：檢查元件能不能來回 |
 | `node --experimental-strip-types test/e2e/smoke.ts <網址>` | 對跑著的頁面（例如 `pnpm local`）開到第一個畫面為止，不碰元件 |
 | `node --experimental-strip-types test/e2e/background.ts [次數]` | 量分頁在背景時過卡的時間（見[時間](timings.md)） |
 | `node --experimental-strip-types test/crl-size.ts <目錄>` | 量讀清冊的記憶體高點和時間（見[讀清冊的記憶體](crl-memory.md)） |

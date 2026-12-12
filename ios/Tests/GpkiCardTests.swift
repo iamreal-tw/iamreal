@@ -349,13 +349,14 @@ final class GpkiCardTests: XCTestCase {
     }
 
     /// The PIN handed over is overwritten before the card signs with it, whatever the card answers to it.
-    func testThePINHandedOverIsGoneOnceTheCardAnsweredIt() async throws {
+    func testThePINHandedOverIsGoneBeforeVERIFYWaitsForTheCard() async throws {
         for (typed, quirks) in [("123456", SimulatedGpkiCard.Quirks()), ("654321", .init()), ("123456", .init(leavesAt: 0x20)), ("123456", .init(pinAnswer: 0x6f00))] {
             let card = try SimulatedGpkiCard(quirks: quirks)
             let connection = GpkiCard(card)
             let pin = PIN(typed)
             var signing = false
             card.onCommand = { _, ins in
+                if ins == 0x20 { XCTAssertTrue(pin.isEmpty) }
                 guard ins == 0xea else { return }
                 signing = true
                 XCTAssertTrue(pin.isEmpty, "still there as the card signs")
@@ -367,9 +368,55 @@ final class GpkiCardTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testVERIFYChecksTheClockAfterTheLastSecureSelectWithoutATimer() async throws {
+        let card = try SimulatedGpkiCard()
+        let connection = GpkiCard(card)
+        _ = try await connection.certificates()
+        var elapsed: TimeInterval = 0
+        let holder = PinHolder(lifetime: 300) {
+            HeldSince(wall: Date(timeIntervalSince1970: elapsed), elapsed: elapsed)
+        }
+        let retained = PIN("123456")
+        holder.put(retained)
+        holder.signed()
+        elapsed = 299
+        var channelOpen = false
+        var selects = 0
+        card.onCommand = { _, ins in
+            if ins == 0x82 { channelOpen = true }
+            if channelOpen && ins == 0xa4 {
+                selects += 1
+                if selects == 2 { elapsed = 300 }
+            }
+        }
+        let pin = holder.source(for: retained)
+        do {
+            _ = try await connection.signTwo(message, second, pin: pin)
+            XCTFail("VERIFY took an expired PIN")
+        } catch is PinHolder.Expired {
+            XCTAssertEqual(selects, 2)
+            XCTAssertEqual(card.pinsReceived, 0)
+            XCTAssertTrue(retained.isEmpty)
+        }
+    }
+
     private static func unhex(_ s: String) -> [UInt8] {
         stride(from: 0, to: s.count, by: 2).map { i in
             UInt8(s[s.index(s.startIndex, offsetBy: i)..<s.index(s.startIndex, offsetBy: i + 2)], radix: 16)!
         }
+    }
+}
+
+// Fixed input for the command-vector tests. The flow supplies a deadline-aware source.
+extension CardConnection {
+    @MainActor
+    func sign(_ message: Data, pin: PIN) async throws -> Data {
+        try await sign(message, pin: PinSource(validating: pin) { pin })
+    }
+
+    @MainActor
+    func signTwo(_ first: Data, _ second: Data, pin: PIN) async throws -> (Data, Data) {
+        try await signTwo(first, second, pin: PinSource(validating: pin) { pin })
     }
 }

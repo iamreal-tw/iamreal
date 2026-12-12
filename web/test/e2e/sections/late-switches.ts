@@ -14,9 +14,9 @@ import { tryStep } from "../tools/try-step.ts";
 import { checkReport } from "../tools/turned-away.ts";
 import { toAccounts, checkRows, checkConfirm, finish, backAtTheBeginning } from "../tools/proof.ts";
 
-/** A fourth or fifth switch, made on the web like the first three; the server records it. */
-async function lateSwitch(label: string, from: string, to: string, used: number): Promise<void> {
-  const st = await toAccounts();
+/** A fourth or fifth switch, made on the web like the first three. */
+async function confirmLateSwitch(label: string, from: string, to: string, used: number): Promise<void> {
+  await toAccounts();
   checkRows(label, (await openEdit()).rows, { [EXAMPLE]: [EXAMPLE_NAME, "a-b", [count(0)]], [THREADS]: [THREADS_NAME, from, [count(used)]] });
   await typeRows({ [THREADS]: to });
   checkConfirm(
@@ -28,6 +28,9 @@ async function lateSwitch(label: string, from: string, to: string, used: number)
     ],
     C.confirm.button_declare,
   );
+}
+
+async function recordLateSwitch(label: string, from: string, to: string): Promise<void> {
   await finish({
     label,
     button: C.confirm.button_declare,
@@ -43,13 +46,15 @@ async function lateSwitch(label: string, from: string, to: string, used: number)
 }
 
 await setDay(6);
-await tryStep("the fourth switch, accepted by default (@dave to @erin)", () => lateSwitch("the fourth switch", "dave", "erin", 3));
+await tryStep("confirm the fourth switch (@dave to @erin)", () => confirmLateSwitch("the fourth switch", "dave", "erin", 3));
+await tryStep("the fourth switch is recorded", () => recordLateSwitch("the fourth switch", "dave", "erin"));
 await setDay(7);
-await tryStep("the fifth switch (@erin to @frank)", () => lateSwitch("the fifth switch", "erin", "frank", 4));
+await tryStep("confirm the fifth switch (@erin to @frank)", () => confirmLateSwitch("the fifth switch", "erin", "frank", 4));
+await tryStep("the fifth switch is recorded", () => recordLateSwitch("the fifth switch", "erin", "frank"));
 await setDay(8);
 
-await tryStep("5 switches: step 4 says none is left; another account typed anyway is refused; a sixth refused by the record rules (switch_limit)", async () => {
-  const st = await toAccounts();
+await tryStep("5 switches: step 4 refuses another account", async () => {
+  await toAccounts();
   checkRows("five switches", (await openEdit()).rows, { [EXAMPLE]: [EXAMPLE_NAME, "a-b", [count(0)]], [THREADS]: [THREADS_NAME, "frank", [count(5), A.row_can_clear]] });
   await screenshot("used-up-4-accounts");
   const requests = componentCount();
@@ -61,6 +66,8 @@ await tryStep("5 switches: step 4 says none is left; another account typed anywa
   check(componentCount() === requests && challengeCount() === challenges, "refused: nothing asked of the component, no challenge");
   await page.clickButton(C.common.cancel);
   await backAtTheBeginning("取消 after 5 switches");
+});
+await tryStep("a sixth switch is refused by the record rules (switch_limit)", async () => {
   const undo = await rewrite("*/api/v1/card-state", (b) => void (b.platforms.threads.switch_count = 2));
   try {
     await toAccounts({ samePage: true });

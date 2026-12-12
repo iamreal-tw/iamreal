@@ -38,6 +38,8 @@
     "busy": "現在人太多，請稍後再來。"
   },
   "choose": {
+    "mobile_title": "請改用 app 或電腦",
+    "mobile_reader_title": "請改用電腦",
     "title": "你要用什麼裝置讀卡？",
     "by_phone": "用手機（不用讀卡機）",
     "by_phone_what": "用手機感應自然人憑證。需要有 NFC 的 iPhone 或 Android 手機。",
@@ -58,7 +60,9 @@
     "reader": "找到讀卡機和卡片",
     "certificate": "讀取卡片",
     "check": "檢查卡片",
-    "server": "連線",
+    "download": "下載簽署島民證明需要的檔案",
+    "downloaded": "已下載 {received} MB",
+    "downloaded_total": "已下載 {received} MB，共 {total} MB",
     "crl": "確認這張卡片沒有被停用",
     "read_card": "讀取卡片",
     "read_again": "再讀一次卡片",
@@ -208,8 +212,9 @@
     "keep_open": "請不要關閉這一頁，也不要切到別的分頁。",
     "server": "連線",
     "sign": "卡片確認",
-    "compute": "正在這台裝置上計算，大約 10 到 30 秒",
+    "compute": "正在這台裝置上計算證明",
     "submit": "送出",
+    "elapsed": "已經過 {seconds} 秒",
     "back": "回到上一步",
     "retry": "再試一次"
   },

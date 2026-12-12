@@ -11,7 +11,7 @@ import (
 )
 
 func TestRebuildHashLists(t *testing.T) {
-	fps := fingerprints(fingerprintEntry("2026-11-17", 1000), fingerprintEntry("2026-11-20", 2001))
+	fps := fingerprints(fingerprintEntry("2026-11-17", 100), fingerprintEntry("2026-11-20", 201))
 	for _, tt := range []struct {
 		name string
 		edit func(map[string][]byte)
@@ -19,19 +19,19 @@ func TestRebuildHashLists(t *testing.T) {
 	}{
 		{name: "published files"},
 		{name: "record changed after the first checkpoint", edit: func(files map[string][]byte) {
-			name := prooflog.ProofLogFileName(1000)
+			name := prooflog.ProofLogFileName(100)
 			files[name] = bytes.Replace(files[name], []byte(`"username":"alice"`), []byte(`"username":"other"`), 1)
-		}, want: "hashes/0000000000001000.txt through hashes/0000000000002000.txt"},
+		}, want: "hashes/0000000000000100.txt through hashes/0000000000000200.txt"},
 		{name: "no checkpoint", edit: func(files map[string][]byte) {
 			files[fingerprintsFileName] = nil
 		}, want: "has no published line"},
 		{name: "wrong tail length", edit: func(files map[string][]byte) {
-			name := prooflog.ProofLogFileName(2000)
+			name := prooflog.ProofLogFileName(200)
 			files[name] = bytes.Repeat(files[name], 2)
-		}, want: "0000000000002000.jsonl: got 2 records, expected 1"},
+		}, want: "0000000000000200.jsonl: got 2 records, expected 1"},
 		{name: "extra file", edit: func(files map[string][]byte) {
-			files[prooflog.ProofLogFileName(3000)] = []byte("extra\n")
-		}, want: "0000000000003000.jsonl: outside the published proof log"},
+			files[prooflog.ProofLogFileName(300)] = []byte("extra\n")
+		}, want: "0000000000000300.jsonl: outside the published proof log"},
 		{name: "empty published log", edit: func(files map[string][]byte) {
 			for k := range files {
 				delete(files, k)
@@ -41,7 +41,7 @@ func TestRebuildHashLists(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := dirSource(t.TempDir())
-			files := cut(2001)
+			files := cut(201)
 			files[fingerprintsFileName] = []byte(fps)
 			if tt.edit != nil {
 				tt.edit(files)

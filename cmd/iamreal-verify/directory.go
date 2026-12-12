@@ -1,7 +1,7 @@
 package main
 
 // The published proof log (spec/record.md, "The published proof log"): a proof log
-// directory, cut every 1,000 lines, its record hash lists and its
+// directory, cut every 100 lines, its record hash lists and its
 // fingerprint file. A re-verifier checks the proof log up to the count of the
 // fingerprint file's last line; records after it are not published yet.
 
@@ -64,12 +64,12 @@ const (
 // says how many records are published (its last line's count,
 // publishedCount), and so which log files there are: the file that
 // follows the first b records is named b in 16 digits, for every b below
-// the count in steps of 1,000. Nothing is listed, so src can be a URL.
+// the count in steps of 100. Nothing is listed, so src can be a URL.
 // Without a count (no fingerprint file, or no line of it as the spec
 // writes it) it does as without says; checkFingerprints reports why.
 //
-// The cut: every file holds exactly 1,000 lines but the last, which holds
-// 1 to 1,000; there is no empty file; with a count, every file below it is
+// The cut: every file holds exactly 100 lines but the last, which holds
+// 1 to 100; there is no empty file; with a count, every file below it is
 // there. Lines are counted by LF, plus one for bytes after the last LF; a
 // file whose lines are not well formed is then found by the checks of the
 // log file. A last file with fewer records than the count is not a

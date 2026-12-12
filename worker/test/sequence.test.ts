@@ -198,9 +198,9 @@ describe("scenarios: the cases a sequence must hold often, counted from its even
 
 // The answers come from Go. Without go the comparison is skipped on a
 // computer; where the whole check is expected (CI, which GitHub Actions
-// sets, or IAMREAL_BB), a missing go is a failure, as in workflows.test.ts.
+// sets, or IAMREAL_SPARTAN_VERIFY), a missing go is a failure, as in workflows.test.ts.
 const hasGo = spawnSync("go", ["version"]).status === 0;
-const goRequired = Boolean(process.env.CI) || Boolean(process.env.IAMREAL_BB);
+const goRequired = Boolean(process.env.CI) || Boolean(process.env.IAMREAL_SPARTAN_VERIFY);
 const skip = !hasGo && !goRequired ? "go is not installed: no answers from Go's prooflog/" : false;
 
 // The run on the Durable Object's storage takes about 107 s, nearly all the
@@ -246,7 +246,7 @@ describe(`a sequence of ${LENGTH} records of seed ${SEED}: Go's prooflog/ gives 
     mkdirSync(output, { recursive: true });
     dir = mkdtempSync(join(output, "sequence-"));
     writeFileSync(join(dir, "events.json"), JSON.stringify(sequence));
-    assert.ok(hasGo, `go is not installed, and CI or IAMREAL_BB is set: this comparison must run here. ${kept()}`);
+    assert.ok(hasGo, `go is not installed, and CI or IAMREAL_SPARTAN_VERIFY is set: this comparison must run here. ${kept()}`);
     const started = performance.now();
     const run = spawnSync("go", ["test", "-count=1", "-run", "^TestSequenceAnswers$", "./prooflog"], { cwd: join(WORKER_DIR, ".."), env: { ...process.env, IAMREAL_PROOF_LOG_SEQUENCE: dir }, encoding: "utf8" });
     goMs = performance.now() - started;

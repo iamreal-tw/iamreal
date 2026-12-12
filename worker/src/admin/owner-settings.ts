@@ -5,7 +5,7 @@ import { isThreadsUsername } from "../face-list.ts";
 import { applyOwnerReply, ownerCard } from "../owner-replies.ts";
 import { PROOF_LOG_PAGE_CACHE_SECONDS } from "../headers.ts";
 import { html } from "../pages/html.ts";
-import { SITE_HOSTS } from "../settings.ts";
+import { SITE_HOSTS } from "../site-hosts.ts";
 
 export const DISPLAY_STOPS_PATH = "/admin/display-stops";
 

@@ -1530,6 +1530,28 @@ final class ScreensTests: XCTestCase {
         try Self.save(splash, as: "app-splash-phone")
     }
 
+    func testTheInterruptedProofNoticeSitsAboveBothHomeScreens() async throws {
+        guard #available(iOS 16.4, *) else { throw XCTSkip("pictures are drawn on iOS 16.4 or later") }
+        var state = Self.homeState()
+        state.interruptedProof = true
+        let title = appCopy("interrupted_proof.title")
+        let body = appCopy("interrupted_proof.body")
+        let close = appCopy("interrupted_proof.close")
+        let examples: [(String, KeptProof?)] = [
+            ("app-home-proof-interrupted-phone", nil),
+            ("app-home-kept-proof-interrupted-phone", try Self.keptAlice()),
+        ]
+        for (name, kept) in examples {
+            let screen = screens.home(kept, state)
+            XCTAssertEqual(Array(screen.texts.prefix(3)), [title, body, close])
+            XCTAssertEqual(screen.warnings.first?.button?.action, .dismissInterruptedProof)
+            for sentence in [title, body, close] { XCTAssertTrue(document.contains(sentence)) }
+            let view = ScreenView(screen: screen, copy: copy, pinText: .constant(""), perform: { _ in }, type: { _, _ in }, unscrolled: true)
+            let drawn = await Self.draw(view, height: nil)
+            try Self.save(try XCTUnwrap(drawn), as: name)
+        }
+    }
+
     /// The demonstration of hanging the link at moments of its timeline, drawn as the
     /// app draws it, 350 points wide (a phone's screen less the margins),
     /// to web/test-output/app/screens-ios/demo/: what each of its five

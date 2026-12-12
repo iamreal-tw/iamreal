@@ -5,15 +5,13 @@ import { join } from "node:path";
 import { build } from "vite";
 import { fill } from "../../../src/ui/copy.ts";
 import { qrCode } from "../../../src/ui/qr.ts";
-import { Page, sleep } from "../cdp.ts";
-import { ISOLATION_HEADERS, OPENER_HEADERS, TEST_SITE_CONTENT_SECURITY_POLICY } from "../headers.ts";
+import { type Browser, type Page, sleep } from "../cdp.ts";
+import { OPENER_HEADERS, TEST_SITE_CONTENT_SECURITY_POLICY } from "../headers.ts";
 import { startWorkerSite } from "../worker-site.ts";
 import { check, out, web, repo, SCOPE } from "../tools/run.ts";
 import { C } from "../tools/copy.ts";
-import { browser } from "../tools/browser.ts";
-import { checkHeader, step, stepLine } from "../tools/screen.ts";
+import { checkHeaderOn, step, stepLine } from "../tools/screen-copy.ts";
 import { screenshot } from "../tools/screenshots.ts";
-import { tryStep } from "../tools/try-step.ts";
 
 /** The test site's app domain (design/copy/app-domain.md, src/target-test-site.ts): what the choice of a way links to. */
 const TEST_APP_LINK = "https://test-app.iamreal.tw/";
@@ -33,7 +31,7 @@ async function checkWays(tab: Page): Promise<void> {
   const ch = C.choose;
   check(!(await tab.eval<boolean>(`!!document.querySelector("[data-where]")`)), "the choice of a way is not numbered");
   check((await tab.eval<string>("document.title")) === ch.title, `the choice of a way: its title "${await tab.eval<string>("document.title")}"`);
-  await checkHeader("choose", "the choice of a way", tab);
+  await checkHeaderOn("choose", "the choice of a way", tab);
   const wide = await tab.text();
   const onComputer = [ch.title, ch.by_phone, ch.by_phone_what, ch.scan, ch.after_scan, ch.or, ch.by_reader, ch.by_reader_what, ch.use_reader];
   for (const t of onComputer) check(wide.includes(t), `the choice of a way, on a computer, says "${t}"`);
@@ -80,7 +78,9 @@ async function checkWays(tab: Page): Promise<void> {
 // The test site's build (mode "testsite"), served as a deploy serves it: by a Worker's Static Assets, with the
 // headers of a test log's site. Opened to the choice of a way and step 1 only, nothing else clicked: MOICA's keys and
 // the real component's address are in this build, so any request to the component is failed and counted (there should be none).
-await tryStep("the test site's build: the mark of a test log, the test site's headers", async () => {
+export const name = "the test site's build: the mark of a test log, the test site's headers";
+
+export async function checkBuild(browser: Browser): Promise<void> {
   const CLEARED_ON = "2026-10-31";
   const siteDist = join(out, "dist-testsite");
   process.env.IAMREAL_TEST_PROOF_LOG_CLEARED_ON = CLEARED_ON;
@@ -136,12 +136,12 @@ await tryStep("the test site's build: the mark of a test log, the test site's he
     const doc = browser.responses.filter((r) => r.url === `${testSite.origin}/proof`).at(-1);
     check(
       doc?.headers["content-security-policy"] === TEST_SITE_CONTENT_SECURITY_POLICY &&
-        doc.headers["document-isolation-policy"] === ISOLATION_HEADERS["Document-Isolation-Policy"] &&
+        doc.headers["document-isolation-policy"] === undefined &&
         doc.headers["cross-origin-opener-policy"] === OPENER_HEADERS["Cross-Origin-Opener-Policy"] &&
         doc.headers["x-robots-tag"] === "noindex",
       `the test site's headers on the page: ${JSON.stringify(doc?.headers)}`,
     );
-    check(await tab.eval<boolean>("crossOriginIsolated"), "the test site's build is cross-origin isolated");
+    check(!(await tab.eval<boolean>("crossOriginIsolated")), "the test site runs without cross-origin isolation");
     // Threads only, as the production build (#309): step 1 of one platform.
     check(!(await tab.eval<boolean>(`!!document.querySelector('[data-one-proof]')`)), "the test site's build's step 1 is the one of one platform: no sentence of what the proof lists");
     check(!(await tab.text()).includes(C.before.listed_together), "the test site's build's step 1 does not say the accounts are listed together");
@@ -149,7 +149,17 @@ await tryStep("the test site's build: the mark of a test log, the test site's he
     await tab.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true });
     await screenshot("testsite-1-before-phone", tab);
     await tab.send("Emulation.clearDeviceMetricsOverride");
+    await tab.send("Emulation.setUserAgentOverride", { userAgent: "Mozilla/5.0 (Linux; Android 14) Mobile Chrome/130.0.0.0" });
+    await tab.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true });
+    const mobileRequests = browser.requests.length;
+    await tab.goto(`${testSite.origin}/proof`);
+    await tab.waitFor(step("mobile"), "the test site's phone screen");
+    check((await tab.text("main h1")) === C.choose.mobile_title && (await tab.text()).includes("test.iamreal.tw/proof"), "phone with an app domain: use the app or open the site on a computer");
+    check(await tab.eval<string>(`document.querySelector("[data-app-link]")?.href`) === "https://test-app.iamreal.tw/" && (await tab.text("[data-app-link]")) === C.choose.use_app, "phone: the app button uses the test site's app origin");
+    check(!(await tab.eval<boolean>(`!!document.querySelector("main button")`)), "phone with an app domain: no reader path");
+    await screenshot("testsite-mobile-browser", tab);
     await sleep(1000);
+    check(browser.requests.slice(mobileRequests).every(r => !/\.wasm(?:$|\?)|\/popupForm/.test(r.url)), "phone: no WASM or component requests");
     const requests = browser.requests.filter((r) => r.sessionId === tab.sessionId || browser.sessions.get(r.sessionId)?.url.startsWith(testSite.origin)).map((r) => r.url);
     check(requests.length > 0 && requests.every((u) => u.startsWith("about:") || new URL(u).origin === testSite.origin), `the test site's build's step 1 asked for nothing outside its own origin ${JSON.stringify(requests.filter((u) => !u.startsWith(testSite.origin)).slice(0, 5))}`);
     check(componentRequests.length === 0, `the test site's build's step 1 asked nothing of the component ${JSON.stringify(componentRequests)}`);
@@ -164,4 +174,4 @@ await tryStep("the test site's build: the mark of a test log, the test site's he
     await browser.send("Target.closeTarget", { targetId: tab.targetId }).catch(() => undefined);
     await testSite.close();
   }
-});
+}

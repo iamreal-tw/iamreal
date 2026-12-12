@@ -39,7 +39,7 @@ final class FakeCard: Card {
     var whileWaiting: (() async -> Void)?
     /// Done once, when the next tap has read the certificates: before they are checked and a PIN goes to the card.
     var onceRead: (() async -> Void)?
-    /// Done once, when the next tap has handed the PIN over: before it goes to the card, as the real one first reads its keys and
+    /// Done once at the signing call of the next tap: before taking the PIN, as the real one first reads its keys and
     /// sets up the channel.
     var onceHanded: (() async -> Void)?
     /// Done once, when the card has accepted the PIN of the next tap: before its first signature.
@@ -78,30 +78,32 @@ final class FakeCard: Card {
             return card.certificates
         }
 
-        func sign(_ message: Data, pin: PIN) async throws -> Data {
+        func sign(_ message: Data, pin: PinSource) async throws -> Data {
             try await verify(pin)
             return try signVerified(message)
         }
 
-        func signTwo(_ first: Data, _ second: Data, pin: PIN) async throws -> (Data, Data) {
+        func signTwo(_ first: Data, _ second: Data, pin: PinSource) async throws -> (Data, Data) {
             try await verify(pin)
             card.declarationCodes.append(second)
             return (try signVerified(first), try signVerified(second))
         }
 
-        private func verify(_ pin: PIN) async throws {
+        @MainActor
+        private func verify(_ pin: PinSource) async throws {
             let handed = card.onceHanded
             card.onceHanded = nil
             await handed?()
             // Given up by the app: no other command goes to the card (GpkiCard).
             if Task.isCancelled { throw CardFailure.cancelled }
             if !card.nextSignsFail.isEmpty { throw card.nextSignsFail.removeFirst() }
+            let matches = try pin.take { $0.withBytes { $0.elementsEqual(card.pin.utf8) } }
             card.pinsReceived += 1
             if card.triesLeft == 0 {
                 card.refusal = .lockedBefore
                 throw CardFailure.locked
             }
-            if pin.withBytes({ Array($0) }) == Array(card.pin.utf8) {
+            if matches {
                 let accepted = card.onceAccepted
                 card.onceAccepted = nil
                 await accepted?()

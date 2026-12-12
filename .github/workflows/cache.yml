@@ -1,5 +1,5 @@
-# Writes the caches the checks of a pull request restore, with each push
-# to main (ADR-0029). This is the only workflow with cache-mode: write.
+# Writes the caches that pull request checks restore from main (ADR-0029).
+# This is the only workflow with cache-mode: write.
 # The checks that restore caches have cache-mode: read. The deploys and
 # uploads have cache-mode: none (worker/test/workflows.ts). "Access
 # is enforced with scoped cache tokens, so a job cannot restore or save
@@ -7,38 +7,27 @@
 # cache-mode): that holds for whatever a step runs, not only for the cache
 # actions.
 #
-# Under that, GitHub's scopes: "Workflow runs can restore caches created in
-# either the current branch or the default branch (usually main)", and a
-# cache a pull request's run creates is scoped to its merge ref and "can only
-# be restored by re-runs of the pull request" (GitHub's "Dependency caching",
-# "Restrictions for accessing a cache"). So what a check restores
-# was written by a run of this file on main, or by nothing. This file refers
-# to no secret and its GITHUB_TOKEN can only read (contents: read): the step
-# that saves holds a token that can write the cache and nothing else.
-# What is left: code that got into main can leave something in a cache for
-# later checks. It is in main, so every later check runs it anyway; the
-# deploys and the uploads read no cache.
+# GitHub lets a pull request restore caches created on the default branch
+# ("Restrictions for accessing a cache"). Only pushes to main populate the
+# caches. This workflow has a read-only GITHUB_TOKEN and a scoped token
+# for cache writes. Deployments and uploads have no cache access.
 #
-# Each job builds what its job of the checks builds, with the same commands,
-# so that cargo finds in target/, and Gradle in its caches, what it would
-# have built or downloaded. device-core's tests are built, not run
-# (--no-run); the one library a test has cargo build while it runs (c_link)
-# is built by a step of its own.
+# Each job uses the build settings of its check, so that Cargo finds its
+# compiled dependencies in target/ and Gradle finds what it would have
+# built or downloaded. The device-core job compiles its tests with --no-run.
+# It also builds the library that c_link builds when the test runs.
 # android's job runs the whole `gradlew build`, with --no-daemon, so that no
 # Gradle is left running when the caches are saved, then takes Gradle's lock
 # files and gc.properties out of ~/.gradle/caches ("Do not copy the *.lock or
 # gc.properties files if they exist", Gradle's "Dependency caching").
-# The keys hold the hash of every file that decides what the dependencies
-# are built from and with, and of this file, which holds the commands; the
-# keys of the caches that hold target/ also hold the hash of every file of
-# device-core/checks/ and device-core/prover/, so that the two packages are
-# restored built, for exactly these sources (#838). cargo takes a source
-# newer than what was built from it as changed, and a checkout writes every
-# file anew: the step after the caches gives those files one old time. With
-# no restore-keys a cache is restored for exactly those files or not at all.
-# A key that already has a cache is not saved again: the job then restores
-# it, finds next to nothing to build and leaves the cache as it is. So a
-# change to this file, a comment too, is a new key.
+# The target/ keys hash inputs to dependency builds, including this file
+# with the build commands. Before the caches are saved, each job removes
+# the workspace crates' artifacts and fingerprints from the release
+# targets it built. Readers build checks and prover from their checkout
+# and reuse the compiled dependencies (#1380).
+# With no restore-keys, the cache key has to match exactly. A key that
+# already has a cache is not saved again. A change to this file, a comment
+# too, is a new key.
 # ASCII only, comments included (worker/test/workflows.ts).
 name: cache
 
@@ -52,20 +41,114 @@ permissions:
 
 cache-mode: write
 
-# One run at a time, the newest last; a running one is not stopped halfway,
-# so that pushes that follow each other closely still leave a cache.
+# Keep the running build and newest pending build.
 concurrency:
-  group: cache
+  group: cache-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  # Populate each missing archive from one independent build.
+  cache-circuit-artifacts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: circuit-pk
+        timeout-minutes: 5
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/pk
+          key: circuit-artifacts-v1-pk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: circuit-vk
+        timeout-minutes: 5
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/vk
+          key: circuit-artifacts-v1-vk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: circuit-witness
+        timeout-minutes: 5
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/witness
+          key: circuit-artifacts-v1-witness-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - name: Check tracked checkout files after restoring circuit artifacts
+        id: circuit-checkout
+        run: changes=$(git status --porcelain --untracked-files=no) && if [ -z "$changes" ]; then echo "clean=true" >> "$GITHUB_OUTPUT"; else printf '%s\n' "Circuit cache rejected because tracked checkout files changed." "$changes"; git restore --source=HEAD --staged --worktree -- .; fi
+      - name: Check which circuit artifacts are missing or unusable
+        id: missing
+        if: steps.circuit-checkout.outputs.clean == 'true'
+        env:
+          PK_HIT: ${{ steps.circuit-pk.outcome == 'success' && steps.circuit-pk.outputs.cache-hit == 'true' }}
+          PK_KEY: ${{ steps.circuit-pk.outputs.cache-primary-key }}
+          VK_HIT: ${{ steps.circuit-vk.outcome == 'success' && steps.circuit-vk.outputs.cache-hit == 'true' }}
+          VK_KEY: ${{ steps.circuit-vk.outputs.cache-primary-key }}
+          WITNESS_HIT: ${{ steps.circuit-witness.outcome == 'success' && steps.circuit-witness.outputs.cache-hit == 'true' }}
+          WITNESS_KEY: ${{ steps.circuit-witness.outputs.cache-primary-key }}
+        run: python3 circuits/card-proof/artifact-cache.py inspect "$RUNNER_TEMP/circuit-artifact-cache"
+      - name: Remove restored circuit artifacts before rebuilding
+        if: steps.circuit-checkout.outputs.clean != 'true' || steps.missing.outputs.rebuild == 'true'
+        run: if [ -d "$RUNNER_TEMP/circuit-artifact-cache" ] && [ ! -L "$RUNNER_TEMP/circuit-artifact-cache" ]; then chmod -R u+w "$RUNNER_TEMP/circuit-artifact-cache" || true; fi; rm -rf -- "$RUNNER_TEMP/circuit-artifact-cache" || true
+      - name: Install the circuit build prerequisites
+        if: steps.circuit-checkout.outputs.clean != 'true' || steps.missing.outputs.rebuild == 'true'
+        run: sh android/install-ci-host-deps.sh
+      - name: Install the pinned Rust compiler for circom and Spartan2
+        if: steps.circuit-checkout.outputs.clean != 'true' || steps.missing.outputs.rebuild == 'true'
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.circuit-checkout.outputs.clean != 'true' || steps.missing.outputs.rebuild == 'true'
+        with:
+          node-version: 22.23.4
+          package-manager-cache: false
+      - name: Rebuild and check the G2 and G3 circuit artifacts
+        if: steps.circuit-checkout.outputs.clean != 'true' || steps.missing.outputs.rebuild == 'true'
+        run: circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"
+      - name: Stage the verified pk archive
+        id: stage-pk
+        if: steps.missing.outputs.pk == 'true'
+        continue-on-error: true
+        run: python3 circuits/card-proof/artifact-cache.py stage "$RUNNER_TEMP/circuit-artifact-cache" pk "$RUNNER_TEMP/card-proof"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.stage-pk.outcome == 'success'
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/pk
+          key: circuit-artifacts-v1-pk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - name: Stage the verified vk archive
+        id: stage-vk
+        if: steps.missing.outputs.vk == 'true'
+        continue-on-error: true
+        run: python3 circuits/card-proof/artifact-cache.py stage "$RUNNER_TEMP/circuit-artifact-cache" vk "$RUNNER_TEMP/card-proof"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.stage-vk.outcome == 'success'
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/vk
+          key: circuit-artifacts-v1-vk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - name: Stage the verified witness archive
+        id: stage-witness
+        if: steps.missing.outputs.witness == 'true'
+        continue-on-error: true
+        run: python3 circuits/card-proof/artifact-cache.py stage "$RUNNER_TEMP/circuit-artifact-cache" witness "$RUNNER_TEMP/card-proof"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.stage-witness.outcome == 'success'
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/witness
+          key: circuit-artifacts-v1-witness-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+
   # What the device-core job of checks.yml compiles: clippy's check of every
   # target, the tests, and the library the test c_link has cargo build, all
-  # with --release, in device-core/ with the Barretenberg
-  # fetch-barretenberg.sh checked.
+  # with --release, in device-core/ with the rebuilt native circom witness.
   cache-device-core:
+    needs: cache-circuit-artifacts
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -73,36 +156,83 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/registry
-          key: device-core-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh') }}
+          key: device-core-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh') }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: device-core/target
-          key: device-core-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'device-core/checks/**', 'device-core/prover/**') }}
-      - name: Give the sources of device-core/ an old time, so that cargo keeps what was built from exactly these files
-        run: find device-core/checks device-core/prover -type f -exec touch -t 202001010000 {} +
-      - name: Install libc++ (Barretenberg's static library is built with it)
-        run: for attempt in 1 2 3 4; do sudo timeout 120 apt-get update && sudo timeout 120 apt-get install --yes --no-install-recommends libc++-dev libc++abi-dev && exit 0; echo "::warning::apt-get failed, attempt $attempt of 4"; [ "$attempt" = 4 ] || sleep $((attempt * 30)); done; exit 1
+          key: device-core-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh') }}
+      - name: Install m4 and zlib for the host witness and key loader
+        run: for attempt in 1 2 3 4; do sudo timeout 120 apt-get update && sudo timeout 120 apt-get install --yes --no-install-recommends m4 zlib1g-dev && exit 0; echo "::warning::apt-get failed, attempt $attempt of 4"; [ "$attempt" = 4 ] || sleep $((attempt * 30)); done; exit 1
       - name: Install the Rust of rust-toolchain.toml
         working-directory: device-core
         run: rustup toolchain install
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.23.4
+          package-manager-cache: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: circuit-pk
+        timeout-minutes: 5
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/pk
+          key: circuit-artifacts-v1-pk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: circuit-vk
+        timeout-minutes: 5
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/vk
+          key: circuit-artifacts-v1-vk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: circuit-witness
+        timeout-minutes: 5
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/witness
+          key: circuit-artifacts-v1-witness-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - name: Check tracked checkout files after restoring circuit artifacts
+        id: circuit-checkout
+        run: changes=$(git status --porcelain --untracked-files=no) && if [ -z "$changes" ]; then echo "clean=true" >> "$GITHUB_OUTPUT"; else printf '%s\n' "Circuit cache rejected because tracked checkout files changed." "$changes"; git restore --source=HEAD --staged --worktree -- .; fi
+      - name: Verify and install the cached circuit artifacts
+        id: circuit-artifacts
+        if: steps.circuit-checkout.outputs.clean == 'true' && steps.circuit-pk.outcome == 'success' && steps.circuit-pk.outputs.cache-hit == 'true' && steps.circuit-vk.outcome == 'success' && steps.circuit-vk.outputs.cache-hit == 'true' && steps.circuit-witness.outcome == 'success' && steps.circuit-witness.outputs.cache-hit == 'true'
+        continue-on-error: true
+        run: python3 circuits/card-proof/artifact-cache.py install "$RUNNER_TEMP/circuit-artifact-cache" "$RUNNER_TEMP/card-proof" pk vk witness
+      - name: Rebuild and check the G2 and G3 circuit artifacts
+        if: steps.circuit-artifacts.outcome != 'success'
+        run: if [ -d "$RUNNER_TEMP/circuit-artifact-cache" ] && [ ! -L "$RUNNER_TEMP/circuit-artifact-cache" ]; then chmod -R u+w "$RUNNER_TEMP/circuit-artifact-cache" || true; fi; rm -rf -- "$RUNNER_TEMP/circuit-artifact-cache" || true; circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"
+      - name: Build the native circom witness calculators
+        run: device-core/prover/native/build.sh "$RUNNER_TEMP/card-proof" "$RUNNER_TEMP/card-proof/native"
       - name: cargo clippy
         working-directory: device-core
-        run: BB_LIB_DIR="$(./fetch-barretenberg.sh)" && export BB_LIB_DIR && cargo clippy --locked --release --all-targets -- -D warnings
+        env:
+          IAMREAL_NATIVE_WITNESS_DIR: ${{ runner.temp }}/card-proof/native
+        run: cargo clippy --locked --release --all-targets -- -D warnings
       - name: cargo test, built and not run
         working-directory: device-core
-        run: BB_LIB_DIR="$(./fetch-barretenberg.sh)" && export BB_LIB_DIR && IAMREAL_BB= cargo test --locked --release --no-run
+        env:
+          IAMREAL_NATIVE_WITNESS_DIR: ${{ runner.temp }}/card-proof/native
+        run: cargo test --locked --release --no-run
       - name: cargo build, the library the test c_link links
         working-directory: device-core
-        run: BB_LIB_DIR="$(./fetch-barretenberg.sh)" && export BB_LIB_DIR && cargo build --locked --package iamreal-device-core --lib --release
+        env:
+          IAMREAL_NATIVE_WITNESS_DIR: ${{ runner.temp }}/card-proof/native
+        run: cargo build --locked --package iamreal-device-core --lib --release
+      - name: Clean workspace crates from the Rust target cache
+        working-directory: device-core
+        run: cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core
 
-  # What the android job of checks.yml runs, the same steps: Gradle's build of
-  # both installers, the unit tests on the JVM and lint, and the builds
-  # of device-core/ in it (two Android targets, with and without the feature
-  # of the tests, and this machine's for the unit tests). Gradle runs through gradle-retry.sh, as there (#573), and
-  # with --offline first when this key already has a cache (#825).
+  # Gradle builds both installers, runs the JVM tests and standard lint,
+  # and builds device-core/ for the host and both Android targets, with the
+  # features for each build type. checks.yml also asks Gradle to run lintRelease
+  # and lintTrial. Both run through gradle-retry.sh (#573) and try --offline
+  # first when the Gradle cache was restored (#825).
   cache-android:
+    needs: cache-circuit-artifacts
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -110,47 +240,159 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/registry
-          key: android-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          key: android-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: device-core/target/release
-          key: android-target-host-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties', 'device-core/checks/**', 'device-core/prover/**') }}
+          key: android-target-host-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: device-core/target/aarch64-linux-android
-          key: android-target-aarch64-linux-android-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties', 'device-core/checks/**', 'device-core/prover/**') }}
+          key: android-target-aarch64-linux-android-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: device-core/target/x86_64-linux-android
-          key: android-target-x86_64-linux-android-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties', 'device-core/checks/**', 'device-core/prover/**') }}
+          key: android-target-x86_64-linux-android-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: gradle-caches
         with:
           path: ~/.gradle/caches
-          key: android-gradle-caches-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          key: android-gradle-caches-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.gradle/wrapper
-          key: android-gradle-wrapper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
-      - name: Give the sources of device-core/ an old time, so that cargo keeps what was built from exactly these files
-        run: find device-core/checks device-core/prover -type f -exec touch -t 202001010000 {} +
-      - name: Install libc++ (Barretenberg's static library is built with it)
-        run: for attempt in 1 2 3 4; do sudo timeout 120 apt-get update && sudo timeout 120 apt-get install --yes --no-install-recommends libc++-dev libc++abi-dev && exit 0; echo "::warning::apt-get failed, attempt $attempt of 4"; [ "$attempt" = 4 ] || sleep $((attempt * 30)); done; exit 1
+          key: android-gradle-wrapper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.23.4
+          package-manager-cache: false
+      - name: Install the native witness build prerequisites
+        run: sh android/install-ci-host-deps.sh
       - name: Install the Rust of rust-toolchain.toml, with the targets of Android
         working-directory: device-core
         run: rustup toolchain install && rustup target add aarch64-linux-android x86_64-linux-android
       - name: Install the parts of the Android SDK that android/app/build.gradle.kts names
         run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;29.0.14206865" "platforms;android-36" "build-tools;36.0.0" > /dev/null
-      - name: Get the parameter files
-        working-directory: device-core
-        run: ./fetch-crs.sh
+      - name: Identify Android native input caches
+        id: native-keys
+        continue-on-error: true
+        run: python3 android/native-cache.py keys "$ANDROID_HOME/ndk/29.0.14206865"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: native-gmp-arm64-v8a
+        if: steps.native-keys.outputs.gmp-arm64-v8a != ''
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/android-native-restore/gmp-arm64-v8a
+          key: ${{ steps.native-keys.outputs.gmp-arm64-v8a }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: native-witness-arm64-v8a
+        if: steps.native-keys.outputs.witness-arm64-v8a != ''
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/android-native-restore/witness-arm64-v8a
+          key: ${{ steps.native-keys.outputs.witness-arm64-v8a }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: native-gmp-x86_64
+        if: steps.native-keys.outputs.gmp-x86_64 != ''
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/android-native-restore/gmp-x86_64
+          key: ${{ steps.native-keys.outputs.gmp-x86_64 }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: native-witness-x86_64
+        if: steps.native-keys.outputs.witness-x86_64 != ''
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/android-native-restore/witness-x86_64
+          key: ${{ steps.native-keys.outputs.witness-x86_64 }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: circuit-pk
+        timeout-minutes: 5
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/pk
+          key: circuit-artifacts-v1-pk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: circuit-witness
+        timeout-minutes: 5
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/witness
+          key: circuit-artifacts-v1-witness-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - name: Check tracked checkout files after restoring circuit artifacts
+        id: circuit-checkout
+        run: changes=$(git status --porcelain --untracked-files=no) && if [ -z "$changes" ]; then echo "clean=true" >> "$GITHUB_OUTPUT"; else printf '%s\n' "Circuit cache rejected because tracked checkout files changed." "$changes"; git restore --source=HEAD --staged --worktree -- .; fi
+      - name: Verify and install the cached circuit artifacts
+        id: circuit-artifacts
+        if: steps.circuit-checkout.outputs.clean == 'true' && steps.circuit-pk.outcome == 'success' && steps.circuit-pk.outputs.cache-hit == 'true' && steps.circuit-witness.outcome == 'success' && steps.circuit-witness.outputs.cache-hit == 'true'
+        continue-on-error: true
+        run: python3 circuits/card-proof/artifact-cache.py install "$RUNNER_TEMP/circuit-artifact-cache" "$RUNNER_TEMP/card-proof" pk witness
+      - name: Rebuild and check the G2 and G3 circuit artifacts
+        if: steps.circuit-artifacts.outcome != 'success'
+        run: if [ -d "$RUNNER_TEMP/circuit-artifact-cache" ] && [ ! -L "$RUNNER_TEMP/circuit-artifact-cache" ]; then chmod -R u+w "$RUNNER_TEMP/circuit-artifact-cache" || true; fi; rm -rf -- "$RUNNER_TEMP/circuit-artifact-cache" || true; circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"
+      - name: Verify and prepare cached Android native inputs
+        id: native-inputs
+        if: steps.circuit-checkout.outputs.clean == 'true'
+        continue-on-error: true
+        env:
+          HIT_GMP_ARM64_V8A: ${{ steps.native-gmp-arm64-v8a.outcome == 'success' && steps.native-gmp-arm64-v8a.outputs.cache-hit == 'true' }}
+          HIT_WITNESS_ARM64_V8A: ${{ steps.native-witness-arm64-v8a.outcome == 'success' && steps.native-witness-arm64-v8a.outputs.cache-hit == 'true' }}
+          HIT_GMP_X86_64: ${{ steps.native-gmp-x86_64.outcome == 'success' && steps.native-gmp-x86_64.outputs.cache-hit == 'true' }}
+          HIT_WITNESS_X86_64: ${{ steps.native-witness-x86_64.outcome == 'success' && steps.native-witness-x86_64.outputs.cache-hit == 'true' }}
+        run: python3 android/native-cache.py prepare "$RUNNER_TEMP/android-native-restore" "$RUNNER_TEMP/card-proof"
       - name: gradlew build
         working-directory: android
         env:
           GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
+          IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
+          IAMREAL_ANDROID_NATIVE_INPUTS: ${{ steps.native-inputs.outcome == 'success' && steps.native-inputs.outputs.directory || '' }}
+          IAMREAL_ANDROID_NATIVE_CACHE_STAGE: ${{ runner.temp }}/android-native-stage
+          MISS_GMP_ARM64_V8A: ${{ steps.native-keys.outputs.gmp-arm64-v8a != '' && steps.native-gmp-arm64-v8a.outcome == 'success' && steps.native-gmp-arm64-v8a.outputs.cache-hit != 'true' }}
+          MISS_WITNESS_ARM64_V8A: ${{ steps.native-keys.outputs.witness-arm64-v8a != '' && steps.native-witness-arm64-v8a.outcome == 'success' && steps.native-witness-arm64-v8a.outputs.cache-hit != 'true' }}
+          MISS_GMP_X86_64: ${{ steps.native-keys.outputs.gmp-x86_64 != '' && steps.native-gmp-x86_64.outcome == 'success' && steps.native-gmp-x86_64.outputs.cache-hit != 'true' }}
+          MISS_WITNESS_X86_64: ${{ steps.native-keys.outputs.witness-x86_64 != '' && steps.native-witness-x86_64.outcome == 'success' && steps.native-witness-x86_64.outputs.cache-hit != 'true' }}
         run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon build
+      - name: Publish staged native inputs at their restore paths
+        id: native-archives
+        continue-on-error: true
+        run: python3 android/native-cache.py publish "$RUNNER_TEMP/android-native-stage" "$RUNNER_TEMP/android-native-restore"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.native-keys.outputs.gmp-arm64-v8a != '' && steps.native-gmp-arm64-v8a.outcome == 'success' && steps.native-gmp-arm64-v8a.outputs.cache-hit != 'true' && steps.native-archives.outputs.gmp-arm64-v8a == 'true'
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/android-native-restore/gmp-arm64-v8a
+          key: ${{ steps.native-keys.outputs.gmp-arm64-v8a }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.native-keys.outputs.witness-arm64-v8a != '' && steps.native-witness-arm64-v8a.outcome == 'success' && steps.native-witness-arm64-v8a.outputs.cache-hit != 'true' && steps.native-archives.outputs.witness-arm64-v8a == 'true'
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/android-native-restore/witness-arm64-v8a
+          key: ${{ steps.native-keys.outputs.witness-arm64-v8a }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.native-keys.outputs.gmp-x86_64 != '' && steps.native-gmp-x86_64.outcome == 'success' && steps.native-gmp-x86_64.outputs.cache-hit != 'true' && steps.native-archives.outputs.gmp-x86_64 == 'true'
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/android-native-restore/gmp-x86_64
+          key: ${{ steps.native-keys.outputs.gmp-x86_64 }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.native-keys.outputs.witness-x86_64 != '' && steps.native-witness-x86_64.outcome == 'success' && steps.native-witness-x86_64.outputs.cache-hit != 'true' && steps.native-archives.outputs.witness-x86_64 == 'true'
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/android-native-restore/witness-x86_64
+          key: ${{ steps.native-keys.outputs.witness-x86_64 }}
       - name: Leave Gradle's lock files and gc.properties out of the cache
         run: find "$HOME/.gradle/caches" -type f \( -name "*.lock" -o -name gc.properties \) -delete
+      - name: Clean workspace crates from the Rust target cache
+        working-directory: device-core
+        run: cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core && cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core --target aarch64-linux-android --target x86_64-linux-android
 
   # What the ios job of checks-ios.yml builds of device-core/, the same steps
   # with the same Xcode (#838): the library for the simulator, the one of the
@@ -158,7 +400,7 @@ jobs:
   # is cached.
   cache-ios:
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
@@ -170,13 +412,11 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cargo/registry
-          key: ios-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
+          key: ios-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: device-core/target
-          key: ios-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'device-core/.cargo/config.toml', 'device-core/barretenberg.sha256', 'device-core/fetch-barretenberg.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig', 'device-core/checks/**', 'device-core/prover/**') }}
-      - name: Give the sources of device-core/ an old time, so that cargo keeps what was built from exactly these files
-        run: find device-core/checks device-core/prover -type f -exec touch -t 202001010000 {} +
+          key: ios-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
       - name: Install the Rust of rust-toolchain.toml, with the simulator's target
         working-directory: device-core
         run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
@@ -189,6 +429,9 @@ jobs:
       - name: Build device-core/ for the iPhone
         working-directory: ios
         run: ./build-core.sh device
+      - name: Clean workspace crates from the Rust target cache
+        working-directory: device-core
+        run: cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core && cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core --target aarch64-apple-ios --target aarch64-apple-ios-sim && cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core --target-dir target/test-issuers --target aarch64-apple-ios-sim
 
   # The exact Ubuntu package used for Chinese text in browser screenshots.
   cache-browser-fonts:

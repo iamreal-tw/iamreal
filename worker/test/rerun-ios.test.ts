@@ -133,14 +133,26 @@ test("rerun-ios.sh: an untaken proof job can be retried, a missing or failed pro
   assert.equal(rerun(t, { jobs: [CHANGES, JOB, buildsPassed, on(PROOF, "failure"), CHECK, SKIPPED] }).reran, false);
 });
 
-test("rerun-ios.sh: the jobs it does not look at are the aggregate check and the one that comments, by name: with changes, they are the jobs on no macOS machine", () => {
-  assert.deepEqual(Object.entries(IOS_JOBS).filter(([, job]) => job["runs-on"] !== IOS_RUNNER).map(([name]) => name), ["changes", "ios", "comment-ios"]);
+test("rerun-ios.sh: the aggregate and comment are ignored, but the Linux verifier result is counted", (t) => {
+  assert.deepEqual(Object.entries(IOS_JOBS).filter(([, job]) => job["runs-on"] !== IOS_RUNNER).map(([name]) => name), ["changes", "ios-card-proof-verify", "ios", "comment-ios"]);
   assert.match(readFileSync(SCRIPT, "utf8"), /map\(select\(\.name != "ios" and \.name != "comment-ios"\) \|/);
+  const jobs = [CHANGES, JOB, on(BUILDS, "success"), PROOF_PASSED, { ...on(JOB, "failure"), name: "ios-card-proof-verify" }, CHECK, SKIPPED];
+  assert.equal(rerun(t, { jobs }).reran, false);
 });
 
-test("rerun-ios.sh: the jobs it wants to see are the ones on a macOS machine", () => {
-  const named = /\(\[("[^\]]+")\] - map\(\.name\)/.exec(readFileSync(SCRIPT, "utf8"));
-  assert.deepEqual(named?.[1]!.split(", ").map((n) => JSON.parse(n) as string), Object.entries(IOS_JOBS).filter(([, job]) => job["runs-on"] === IOS_RUNNER).map(([name]) => name));
+test("rerun-ios.sh: retries untaken jobs in the split proof flow and preserves real failures", (t) => {
+  assert.deepEqual(Object.entries(IOS_JOBS).filter(([, job]) => job["runs-on"] === IOS_RUNNER).map(([name]) => name),
+    ["ios-tests", "ios-builds", "ios-card-proof-build", "ios-card-proof"]);
+  const common = [CHANGES, on(JOB, "success"), on(BUILDS, "success"), CHECK, SKIPPED];
+  const proofBuild = { ...JOB, name: "ios-card-proof-build" };
+  const proofSkipped = { ...SKIPPED, name: "ios-card-proof" };
+  const verifierSkipped = { ...SKIPPED, name: "ios-card-proof-verify" };
+  assert.equal(rerun(t, { jobs: [...common, proofBuild, proofSkipped, verifierSkipped] }).reran, true);
+  assert.equal(rerun(t, { jobs: [...common, on(proofBuild, "success"), PROOF, verifierSkipped] }).reran, true);
+  assert.equal(rerun(t, { jobs: [...common, proofBuild, proofSkipped] }).reran, false);
+  assert.equal(rerun(t, { jobs: [...common, proofBuild, proofSkipped, on(verifierSkipped, "failure")] }).reran, false);
+  assert.equal(rerun(t, { jobs: [...common, on(proofBuild, "cancelled"), proofSkipped, verifierSkipped] }).reran, false);
+  assert.equal(rerun(t, { jobs: [...common, on(proofBuild, "success"), proofSkipped, verifierSkipped] }).reran, false);
 });
 
 test("rerun-ios.sh: any other run is left as it is", (t) => {

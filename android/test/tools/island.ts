@@ -34,19 +34,19 @@ export async function ownProof(account: "alice" | "bob"): Promise<void> {
   await pinAndTap();
   await waitText(say("app_sign.confirm_title"), "the confirmation", 120_000);
   const opening = new RegExp(`^${say("confirm.short_id", { short_id: "([0-9A-Z]{10})" })}$`);
-  const shortId = wholeScreen().map((t) => opening.exec(t)?.[1]).find((x) => x !== undefined) ?? "";
-  check(shortId !== "", `the confirmation shows how the card's short ID begins: ${shortId}`);
-  emulator.tap(field("declare"));
+  const shortId = (await wholeScreen()).map((t) => opening.exec(t)?.[1]).find((x) => x !== undefined) ?? "";
+  await check(shortId !== "", `the confirmation shows how the card's short ID begins: ${shortId}`);
+  await emulator.tap(await field("declare"));
   await recorded({ name: OWN.name, does: "get", account, newImage: true }, o);
-  emulator.tap(await useButton());
+  await emulator.tap(await useButton());
   await waitNode((n) => n.id === "hang-copy", "放到 Threads 個人檔案", 20_000);
-  press(say("common.done"));
+  await press(say("common.done"));
   await waitNode((n) => n.id === "home-card", "the card of the home screen", 20_000);
   // 開啟提醒 of the home screen's question opens the screen of the interval and the time, with the same words at its end.
-  press(app("reminder.turn_on"));
+  await press(app("reminder.turn_on"));
   await waitText(app("reminder.how_often"), "the screen of the interval and the time, from the home screen's question");
-  press(app("reminder.turn_on"));
+  await press(app("reminder.turn_on"));
   await atHome("the home screen, the reminder on", 10_000);
-  check(storedDay() === weeksAfter(today, 12), `開啟提醒 of the home screen's question, and of the screen it opens: the reminder is 12 weeks on: ${storedDay()}`);
+  await check(await storedDay() === weeksAfter(today, 12), `開啟提醒 of the home screen's question, and of the screen it opens: the reminder is 12 weeks on: ${await storedDay()}`);
   keeps(shortId, `@${account}`);
 }

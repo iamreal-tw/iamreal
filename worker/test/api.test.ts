@@ -19,8 +19,8 @@ const NOON = new Date("2026-11-20T04:00:00.000Z");
 
 const TEST_SCOPE = "iamreal-test:public:0__________";
 /** Scoped IDs in their one spelling (spec/vectors/scoped-id.json, "encoding"). */
-const CARD = "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880";
-const OTHER_CARD = "00001W4KYQGM74BGQ5WMHT1K51ENH0C1PS2N1E19M0RY2WJECGR0";
+const CARD = "7K2Q9FM4XD000000000000000000000000000000000000000000";
+const OTHER_CARD = "00001W4KYQ000000000000000000000000000000000000000000";
 const THIRD_CARD = "0400000000000000000000000000000000000000000000000000";
 
 async function jsonOf(res: Response): Promise<unknown> {
@@ -192,7 +192,7 @@ describe("POST /api/v1/card-state", () => {
     "lowercase scoped ID": `{"scope_string":"${TEST_SCOPE}","scoped_id":"${CARD.toLowerCase()}"}`,
     "short scoped ID": `{"scope_string":"${TEST_SCOPE}","scoped_id":"${CARD.slice(0, 51)}"}`,
     "short ID in place of the scoped ID": `{"scope_string":"${TEST_SCOPE}","scoped_id":"${CARD.slice(0, 10)}"}`,
-    "scoped ID not below p": `{"scope_string":"${TEST_SCOPE}","scoped_id":"${"Z".repeat(51)}0"}`,
+    "scoped ID not below 2^248": `{"scope_string":"${TEST_SCOPE}","scoped_id":"${"Z".repeat(51)}0"}`,
     "scoped ID with a space after it": `{"scope_string":"${TEST_SCOPE}","scoped_id":"${CARD} "}`,
     "too long": `{"scope_string":"${TEST_SCOPE}","scoped_id":"${CARD}"${" ".repeat(64 * 1024)}}`,
     "nested too deep to be a request": "[".repeat(40_000) + "]".repeat(40_000),

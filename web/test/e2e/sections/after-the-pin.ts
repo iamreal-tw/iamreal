@@ -179,6 +179,8 @@ await tryStep("the challenge expired when sent (challenge_unknown): 再讀一次
     }),
   );
   await page.clickButton(C.confirm.button_declare);
+  await page.waitFor(`document.querySelector('[data-item="compute"][data-state="now"]') || null`, "computing the proof");
+  await screenshot("independent-5-progress");
   const d = await waitDoneOrMessage();
   await undo();
   check(!d.done && d.item === "submit" && d.message === C.stops.challenge_expired, `the challenge expired, under 送出: "${d.message}" (${d.item})`);

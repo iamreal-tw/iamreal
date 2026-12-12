@@ -25,7 +25,7 @@
 
 | 路徑 | 內容 | 規格 |
 |---|---|---|
-| `proof-log/0000000000000000.jsonl`、`proof-log/0000000000001000.jsonl`…… | 證明紀錄的紀錄檔。一行一筆紀錄，每 1,000 筆存成一個檔案，檔名是這個檔案之前的筆數，寫成 16 位數字。一筆紀錄約 20 KB，大部分是零知識證明 | [`spec/record.md`](../spec/record.md#fields)「Fields」「The published proof log」 |
+| `proof-log/0000000000000000.jsonl`、`proof-log/0000000000000100.jsonl`…… | 證明紀錄的紀錄檔。每行一筆，每 100 筆存成一個檔案。檔名以 16 位數字表示這個檔案之前的筆數。以 G3 為例，一筆紀錄約 151 KB，寫滿一個檔案約 15 MB，其中大部分是以 base64 編碼的 Spartan2 零知識證明 | [`spec/record.md`](../spec/record.md#fields)「Fields」「The published proof log」及[電路表](../spec/proof-verification.md#circuits-and-proving-system) |
 | `proof-log/hashes/<同樣的檔名>.txt` | 雜湊清單：每一個紀錄檔一份，列出每筆紀錄的雜湊 | [`spec/record.md`](../spec/record.md#the-published-proof-log)「The published proof log」 |
 | `proof-log/fingerprints.jsonl` | 指紋檔：公布證明紀錄的每一天一行，`date`、`count`（到那一刻的筆數）、`fingerprint`、`redactions`（這次固定的遮蔽紀錄行數，只計入與已公布紀錄相符的前綴）、`redactions_hash`（遮蔽紀錄前 `redactions` 行位元組的 SHA-256 雜湊） | 同上 |
 | `proof-log/redactions.jsonl` | 遮蔽紀錄：每次遮蔽或恢復，受影響的紀錄各加一行。如果證明紀錄尚未公布，伺服器會在首次公布該筆紀錄時，一併寫入對應的遮蔽與恢復紀錄 | 同上 |
@@ -128,7 +128,7 @@
 
 ## 怎麼下載
 
-- **更新的時間。** 每天台灣時間午夜過後，伺服器公布到那一刻為止的證明紀錄：還沒寫滿的最後一個紀錄檔、它的雜湊清單、指紋檔的新一行，接著寫當天的宣告總覽。寫滿 1,000 筆的紀錄檔不等到午夜，寫滿就公布。例行更新可在每天公布後下載。已公布的紀錄在遮蔽或恢復時更新。對尚未公布的紀錄，伺服器會在首次公布該筆紀錄時依序寫出每一次遮蔽和恢復。
+- **更新的時間。** 每天台灣時間午夜過後，伺服器公布到那一刻為止的證明紀錄：還沒寫滿的最後一個紀錄檔、它的雜湊清單、指紋檔的新一行，接著寫當天的宣告總覽。紀錄檔一寫滿 100 筆，伺服器就會公布該檔案。例行更新可在每天公布後下載。已公布的紀錄在遮蔽或恢復時更新。對尚未公布的紀錄，伺服器會在首次公布該筆紀錄時依序寫出每一次遮蔽和恢復。
 - **用 ETag。** 每個檔案都帶 `ETag`。再次下載時帶上 `If-None-Match`，內容沒有變時會收到 `304`，不必重新下載。用 curl 的話：
 
   ```sh
@@ -192,11 +192,11 @@ for (const card of cardsToDisplay(summary, ownerSettings, "threads", "alice")) {
 
 ### 獨立驗證
 
-不想相信伺服器算出來的結果時，可以自己從證明紀錄重算：[`cmd/iamreal-verify`](../cmd/iamreal-verify/README.md) 下載證明紀錄、遮蔽紀錄和清冊存檔，驗證每一筆紀錄的零知識證明，照紀錄規則算出現況。它讀的是任何人都下載得到的同一份檔案。
+你可以下載公開的證明紀錄、遮蔽紀錄及清冊存檔，從第 1 筆紀錄起重算證明紀錄的指紋。請依[安裝說明](../cmd/iamreal-verify/README.md#安裝)建置 `iamreal-verify` 與 `spartan-verify` 並準備驗證金鑰，再依[下載與驗證說明](../cmd/iamreal-verify/README.md#下載)選擇正式或測試的證明紀錄。驗證工具會驗證廢止清冊的簽章、重建清冊索引、使用 Spartan2 驗證每筆紀錄的零知識證明，並依紀錄規則算出各張卡片的現況。
 
 獨立驗證會回報每筆紀錄有效、無效（附代碼），或有效且某個平台的帳號已遮蔽。已遮蔽的名額種類取自遮蔽紀錄。遮蔽紀錄與紀錄檔不一致，或已公布的遮蔽紀錄雜湊與指紋檔不符時，驗證工具會回報 `redactions`。
 
-從資料網域驗證時，也可以[比對宣告總覽](../cmd/iamreal-verify/README.md#宣告總覽)。
+若只要核對某一份清冊的樹根，請依[清冊索引的核對步驟](../crl/README.md#核對公布的清冊索引)下載原檔並重算。從資料網域完整驗證時，若對應日期的宣告總覽已公布，驗證工具也會[比對宣告總覽](../cmd/iamreal-verify/README.md#宣告總覽)。
 
 ## 呈現的建議
 

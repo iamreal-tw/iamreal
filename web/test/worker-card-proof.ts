@@ -91,16 +91,19 @@ import { VISIT_ID_KEY, readCount } from "iamreal-protocol/counts.ts";
 import { familiesOf } from "iamreal-protocol/families.ts";
 import { versionsOf } from "iamreal-protocol/versions.ts";
 import { block, copySection } from "../../worker/test/copy.ts";
+import { startNativeContainer } from "../../worker/test/native-container.ts";
 import { COPY } from "../src/ui/copy.ts";
 import { Browser, type Page, sleep } from "./e2e/cdp.ts";
 import { facesLoaded } from "./e2e/faces.ts";
 import { FakeComponent } from "./e2e/fake-component.ts";
+import { serveProvingKeys } from "./e2e/proving-key-files.ts";
 import { startWorkerSite } from "./e2e/worker-site.ts";
 import { AUTHORITY_KEY_ID, KEY_USAGE_ENCRYPTION, SUBJECT_KEY_ID, buildTbs, certificate, name } from "./fixtures/certs.ts";
 import { makeCrl } from "./fixtures/crls.ts";
 import { EXIF_CAMERA, holds, jpegMarkers, jpegSize, pngSize, withExifPlace } from "./fixtures/exif.ts";
 import { hex, makeKey } from "./fixtures/der-build.ts";
 import { randomSerials, testIssuerKeys } from "./fixtures/world.ts";
+
 
 const here = dirname(fileURLToPath(import.meta.url));
 const web = join(here, "..");
@@ -170,7 +173,11 @@ await build({
 });
 
 console.log("starting the Worker (test build) with that page");
-const site = await startWorkerSite({ proofFiles: dist, issuers });
+const container = await startNativeContainer(out);
+const site = await startWorkerSite({ proofFiles: dist, issuers, own: serveProvingKeys, proofContainerUrl: container.origin }).catch(async (error: unknown) => {
+  await Promise.all([component.stop(), container.close()]);
+  throw error;
+});
 const { worker } = site;
 let browser: Browser | undefined;
 
@@ -186,7 +193,7 @@ try {
   const ORIGIN = site.origin;
   component.card = { certificates: [encryption, signing], signingCertificate: signing, signingKey: cardKey.privateKey, pin: PIN, tries: 3 };
 
-  // 5. The seven steps --------------------------------------------------------------
+  // 5. Get a record for the visitor pages.
   browser = await Browser.launch({ dir: out, args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1"] });
   const page = await browser.newPage();
   await page.send("Page.enable");
@@ -204,7 +211,7 @@ try {
   await page.goto(`${ORIGIN}/proof`);
   await waitStep("before", "step 1");
   check((await where()).includes(stepLine(1)), `step 1 (開始之前): "${await where()}"`);
-  check(await page.eval<boolean>("crossOriginIsolated"), "the page is cross-origin isolated: the Worker sent the headers it needs");
+  check(!(await page.eval<boolean>("crossOriginIsolated")), "the page runs without cross-origin isolation");
   await page.clickButton(C.common.next);
   await waitStep("read", "step 2");
   check((await where()).includes(stepLine(2)), "step 2 (讀取卡片)");
@@ -659,8 +666,9 @@ try {
     all.every((c) => JSON.stringify(readCount(c)) === JSON.stringify(c)),
     "every count kept is one the table takes, as it was kept",
   );
-  check(all.every((c) => !(c.visit_id !== undefined && c.device_id !== undefined)) && all.some((c) => c.event === "step" && c.device_id !== undefined) && all.some((c) => c.visit_id !== undefined), "the visitors' counts carry no card proof device ID, and the card proof's no visit ID");
+  check(all.every((c) => !(c.visit_id !== undefined && c.device_id !== undefined)) && all.some((c) => c.visit_id !== undefined), "the visitors' counts carry no card proof device ID");
   check(!JSON.stringify(all).includes("secret"), "nothing of an address's query or of the Referer's path is in a count");
+  check(all.some((c) => c.event === "step" && c.device_id !== undefined), "the card proof step counts carry a device ID");
   // The two pressed after the card proof was done (5.): one each, with the attempt ID of the card proof that was done, and only the members of a card proof's count.
   const doneAttempt = all.find((c) => c.event === "step" && c.step === "done")?.attempt_id;
   const afterDone = all.filter((c) => c.event === "action" && c.action?.startsWith("done_") === true);
@@ -927,7 +935,7 @@ try {
 } finally {
   await browser?.close().catch(() => undefined);
   await component.stop().catch(() => undefined);
-  await site.close();
+  await Promise.all([site.close(), container.close()]);
 }
 
 console.log(failures === 0 ? "\nall passed" : `\n${failures} failed`);

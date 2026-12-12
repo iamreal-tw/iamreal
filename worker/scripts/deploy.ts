@@ -10,9 +10,7 @@
 // 2. `buildDeploy(outDir)`: the deploy build of the Worker, bundled into a
 //    directory by a wrangler dry run, with no token, then checked
 //    (deploy-build-checks.ts). `bundleWorker` under it is the only place a
-//    build of the Worker is made, the test build included (test/build.ts):
-//    what has to happen before bundling (now: the proof verifier's files,
-//    engine-files.ts) is done there and nowhere else.
+//    build of the Worker is made, the test build included (test/build.ts).
 // 3. `uploadArgs(entry)`: wrangler uploads that directory as it is
 //    (`--no-bundle`), with the token. With it wrangler uploads the files
 //    of Static Assets, which are not in that directory: it reads them from
@@ -33,8 +31,8 @@ import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkClearedOn, checkDeployBuild, checkProofPages, configuredClearedOn, configuredProofPages } from "./deploy-build-checks.ts";
-import { prepareEngineFiles } from "./engine-files.ts";
-import { PROOF_DIR, buildProofPage, fetchCrs } from "./proof-page.ts";
+import { PROOF_DIR, buildProofPage, prepareProofWasm } from "./proof-page.ts";
+import { deployEnvironment } from "./deploy-environment.ts";
 
 export const WORKER_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -69,28 +67,34 @@ export function wranglerSafeFlags(): string[] {
 }
 
 /** The arguments after `wrangler` that bundle the deploy build into `outDir` and upload nothing. */
-export const buildArgs = (outDir: string): string[] => ["deploy", ...WRANGLER_ARGS, "--dry-run", "--outdir", outDir];
+export const buildArgs = (outDir: string): string[] => ["deploy", ...WRANGLER_ARGS, "--dry-run", "--containers-rollout=none", "--outdir", outDir];
 
 /**
  * The arguments after `wrangler` that upload a build made by `buildDeploy`:
- * `entry` is its `index.js`. wrangler takes the other modules of the
- * directory with it (Barretenberg's module, the verification keys), by its
- * rules for file types, and the bindings from wrangler.jsonc.
+ * `entry` is its `index.js`. wrangler takes the bindings from the selected configuration.
  */
-export const uploadArgs = (entry: string): string[] => ["deploy", entry, "--no-bundle", ...WRANGLER_ARGS];
+export const uploadArgs = (entry: string, config = "wrangler.jsonc"): string[] =>
+  ["deploy", entry, "--no-bundle", "--config", config, "--env", "test", ...wranglerSafeFlags()];
+
+/** Select the manifest digest Docker recorded for the registry we pushed to. */
+export function pushedContainerReference(repository: string, repoDigests: string): string {
+  const matches = repoDigests.trim().split(/\r?\n/).filter((line) => line.startsWith(`${repository}@`));
+  if (matches.length !== 1 || !/^sha256:[a-f0-9]{64}$/.test(matches[0]!.slice(repository.length + 1))) {
+    throw new Error("Expected one SHA-256 manifest digest for the pushed proof verifier image");
+  }
+  return matches[0]!;
+}
 
 /** wrangler under node_modules. */
 export const WRANGLER = join(WORKER_DIR, "node_modules", ".bin", "wrangler");
 
 /**
  * Makes a build of the Worker in `outDir` with `wrangler deploy --dry-run`,
- * after putting the proof verifier's files into `generated/` (their SHA-256
- * checked: engine-files.ts). `entry` and `extraArgs` are the test build's
+ * without building the Container image. `entry` and `extraArgs` are the test build's
  * (test/build.ts); the deploy build has neither. Runs wrangler with no
  * token. Returns what wrangler printed (the bindings, among other things).
  */
 export function bundleWorker(outDir: string, test?: { entry: string; extraArgs: readonly string[] }): string {
-  prepareEngineFiles();
   const args = buildArgs(outDir);
   if (test) {
     args.splice(1, 0, test.entry);
@@ -109,16 +113,13 @@ const DEPLOYED_ENV = "test";
  * (emptied first: whatever a computer had there is gone) and checks it;
  * throws if a check fails. The date beside the page's mark of a test
  * log is `TEST_PROOF_LOG_CLEARED_ON` of wrangler.jsonc, checked to be a
- * date before the build is given it. Before the build it has the common
- * reference string checked against its SHA-256, and downloaded if this
- * checkout has none (`fetchCrs`): the same on a computer and in the
- * workflow. It runs web/'s build and reads wrangler.jsonc; it has no token,
- * and that download is the only request it sends.
+ * date before the build is given it. Before the page build it compiles the
+ * pinned WASM and checks the two witness calculator digests.
  */
 export function buildSite(): void {
   const configured = configuredClearedOn();
   checkClearedOn(configured);
-  fetchCrs();
+  prepareProofWasm();
   buildProofPage(PROOF_DIR, configured[DEPLOYED_ENV]!.clearedOn as string);
   checkProofPages(configuredProofPages());
 }
@@ -224,15 +225,12 @@ export const hidingRemoteValues = (command: string): string => `set -o pipefail;
 /**
  * The environment wrangler runs in: the shell's, without any variable that
  * tells wrangler or Cloudflare's client where to send requests or who it is
- * (`CLOUDFLARE_*`, `CF_*`, `WRANGLER_*`), plus the ones set here. So a
+ * (`CLOUDFLARE_*`, `CF_*`, `WRANGLER_*`, `R2_PROVING_KEYS_*`), plus the ones set here. So a
  * `CLOUDFLARE_API_BASE_URL` or another token left in the shell does not
  * reach wrangler; with `token`, the only credential is that one.
  */
 export function wranglerEnv(shell: Readonly<Record<string, string | undefined>>, token?: DeployToken): Record<string, string> {
-  const env: Record<string, string> = {};
-  for (const [name, value] of Object.entries(shell)) {
-    if (value !== undefined && !/^(CLOUDFLARE_|CF_|WRANGLER_)/i.test(name)) env[name] = value;
-  }
+  const env = deployEnvironment(shell);
   Object.assign(env, WRANGLER_QUIET);
   if (token) {
     env.CLOUDFLARE_API_TOKEN = token.token;

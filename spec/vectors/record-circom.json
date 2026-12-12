@@ -1,0 +1,1243 @@
+{
+  "spec": "record",
+  "version": "iamreal-record-v1",
+  "status": "draft",
+  "note": "Circom record fixtures. Expand each proof token using its recipe: repeat the ASCII block 'block' 'repeat' times and append 'suffix'. The decoded placeholder bytes exercise the record format, hashes and fingerprints. The generated log uses line_template with @SEQ@ replaced by the sequence number. The accounts_text field has the account list as written in the line.",
+  "tokens": {
+    "@PROOF1@": {
+      "block": "AAAA",
+      "repeat": 37667,
+      "suffix": "AAA="
+    },
+    "@PROOF2@": {
+      "block": "BBBB",
+      "repeat": 37667,
+      "suffix": "AAE="
+    },
+    "@PROOF3@": {
+      "block": "CCCC",
+      "repeat": 37667,
+      "suffix": "AAI="
+    },
+    "@PROOF_BADPAD@": {
+      "block": "AAAA",
+      "repeat": 37667,
+      "suffix": "AAB="
+    },
+    "@PROOF_LINEBREAK@": {
+      "block": "AAAA",
+      "repeat": 37667,
+      "suffix": "\\nAAA="
+    },
+    "@PROOF_SHORT@": {
+      "block": "AAAA",
+      "repeat": 37667,
+      "suffix": "AA=="
+    },
+    "@PROOF_NOPAD@": {
+      "block": "AAAA",
+      "repeat": 37667,
+      "suffix": "AAA"
+    },
+    "@PROOF_G2@": {
+      "block": "AAAA",
+      "repeat": 37486,
+      "suffix": "AA=="
+    },
+    "@PROOF_NOIR@": {
+      "block": "AAAA",
+      "repeat": 4885,
+      "suffix": "AA=="
+    }
+  },
+  "fingerprint_version": "iamreal-fingerprint-v1",
+  "empty_fingerprint": "0000000000000000000000000000000000000000000000000000000000000000",
+  "proof_logs": [
+    {
+      "proof_log": "production",
+      "records": [
+        {
+          "record": {
+            "seq": 1,
+            "scope_string": "iamreal:public:0_______________",
+            "scoped_id": "7K2Q9FM4XD000000000000000000000000000000000000000000",
+            "accounts": [
+              {
+                "platform": "threads",
+                "username": "alice",
+                "salt": "000G40R40M30E209185GR38E1W"
+              }
+            ],
+            "challenge": "2026-11-16.000G40R40M30E209185GR38E1W",
+            "issuer": "G3",
+            "smt_root": "c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7",
+            "circuit": "fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35",
+            "proof": "@PROOF1@"
+          },
+          "accounts_text": "[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}]",
+          "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+          "preimage_sha256": "11a4bcdee17f1d8ecd92e4a6a7016837ae7684508dab3c29a5cf9646665ed24e",
+          "record_hash": "11a4bcdee17f1d8ecd92e4a6a7016837ae7684508dab3c29a5cf9646665ed24e",
+          "fingerprint": "373afafdf8fabe2bb4d8c8a8c3557b3aec85f616dfd1e0ecfe49541ee8ac1fc3"
+        },
+        {
+          "record": {
+            "seq": 2,
+            "scope_string": "iamreal:public:0_______________",
+            "scoped_id": "7K2Q9FM4XD000000000000000000000000000000000000000000",
+            "accounts": [],
+            "challenge": "2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR",
+            "issuer": "G3",
+            "smt_root": "c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7",
+            "circuit": "fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35",
+            "proof": "@PROOF2@"
+          },
+          "accounts_text": "[]",
+          "line": "{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF2@\"}\n",
+          "preimage_sha256": "36823326c33a9546b8f48f0e514a2f6bf9660da1024c1d47847247af438ed90a",
+          "record_hash": "36823326c33a9546b8f48f0e514a2f6bf9660da1024c1d47847247af438ed90a",
+          "fingerprint": "4bf72876040f771f5254580986a848b4fbe05f866fbd52763f5ee143fc7ee251"
+        },
+        {
+          "record": {
+            "seq": 3,
+            "scope_string": "iamreal:public:0_______________",
+            "scoped_id": "7K2Q9FM4XD000000000000000000000000000000000000000000",
+            "accounts": [
+              {
+                "platform": "threads",
+                "username": "bob_02",
+                "salt": "000G40R40M30E209185GR38E1W"
+              }
+            ],
+            "challenge": "2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW",
+            "issuer": "G3",
+            "smt_root": "c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7",
+            "circuit": "fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35",
+            "proof": "@PROOF3@"
+          },
+          "accounts_text": "[{\"platform\":\"threads\",\"username\":\"bob_02\",\"salt\":\"000G40R40M30E209185GR38E1W\"}]",
+          "line": "{\"seq\":3,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"bob_02\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF3@\"}\n",
+          "preimage_sha256": "16bec3d310f9c545d557c8f1b89b22bdacbbb1a46c3ea2b6418d29ac1ba617f0",
+          "record_hash": "16bec3d310f9c545d557c8f1b89b22bdacbbb1a46c3ea2b6418d29ac1ba617f0",
+          "fingerprint": "0b591b9d27a12bc2f8141e32fadc924ba733e808b598ce38accf6e24803db127"
+        }
+      ],
+      "fingerprint": "0b591b9d27a12bc2f8141e32fadc924ba733e808b598ce38accf6e24803db127",
+      "hash_list": "0000000000000000000000000000000000000000000000000000000000000000\n11a4bcdee17f1d8ecd92e4a6a7016837ae7684508dab3c29a5cf9646665ed24e\n36823326c33a9546b8f48f0e514a2f6bf9660da1024c1d47847247af438ed90a\n16bec3d310f9c545d557c8f1b89b22bdacbbb1a46c3ea2b6418d29ac1ba617f0\n"
+    },
+    {
+      "proof_log": "test",
+      "records": [
+        {
+          "record": {
+            "seq": 1,
+            "scope_string": "iamreal-test:public:0__________",
+            "scoped_id": "7K2Q9FM4XD000000000000000000000000000000000000000000",
+            "accounts": [
+              {
+                "platform": "test-example",
+                "username": "a-b",
+                "salt": "041061050R3GG28A1C60T3GF20"
+              },
+              {
+                "platform": "threads",
+                "username": "alice",
+                "salt": "000G40R40M30E209185GR38E1W"
+              }
+            ],
+            "challenge": "2026-11-16.000G40R40M30E209185GR38E1W",
+            "issuer": "G3",
+            "smt_root": "c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7",
+            "circuit": "fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35",
+            "proof": "@PROOF1@"
+          },
+          "accounts_text": "[{\"platform\":\"test-example\",\"username\":\"a-b\",\"salt\":\"041061050R3GG28A1C60T3GF20\"},{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}]",
+          "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\",\"salt\":\"041061050R3GG28A1C60T3GF20\"},{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+          "preimage_sha256": "4cf3509e81bde25c6e5231d43a9c075ebed20ca24f36d8a95daced159b0be02a",
+          "record_hash": "4cf3509e81bde25c6e5231d43a9c075ebed20ca24f36d8a95daced159b0be02a",
+          "fingerprint": "b677d9c662f4cdfbd82191b547ae8afe9eb758f9bf9f1b66c5df60d8ef226633"
+        },
+        {
+          "record": {
+            "seq": 2,
+            "scope_string": "iamreal-test:public:0__________",
+            "scoped_id": "7K2Q9FM4XD000000000000000000000000000000000000000000",
+            "accounts": [
+              {
+                "platform": "test-example",
+                "username": "a-b",
+                "salt": "041061050R3GG28A1C60T3GF20"
+              }
+            ],
+            "challenge": "2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR",
+            "issuer": "G3",
+            "smt_root": "c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7",
+            "circuit": "fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35",
+            "proof": "@PROOF2@"
+          },
+          "accounts_text": "[{\"platform\":\"test-example\",\"username\":\"a-b\",\"salt\":\"041061050R3GG28A1C60T3GF20\"}]",
+          "line": "{\"seq\":2,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\",\"salt\":\"041061050R3GG28A1C60T3GF20\"}],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF2@\"}\n",
+          "preimage_sha256": "253bec05370359fe4c57fb4484efea4c99b178ad84bec8596277fdf0b8323aaa",
+          "record_hash": "253bec05370359fe4c57fb4484efea4c99b178ad84bec8596277fdf0b8323aaa",
+          "fingerprint": "d3daf0a420f1958a3c5c9db1dcc8870f2ce32cd1f3cb306e7496a522577e344b"
+        },
+        {
+          "record": {
+            "seq": 3,
+            "scope_string": "iamreal-test:public:0__________",
+            "scoped_id": "7K2Q9FM4XD000000000000000000000000000000000000000000",
+            "accounts": [],
+            "challenge": "2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW",
+            "issuer": "G3",
+            "smt_root": "c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7",
+            "circuit": "fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35",
+            "proof": "@PROOF3@"
+          },
+          "accounts_text": "[]",
+          "line": "{\"seq\":3,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF3@\"}\n",
+          "preimage_sha256": "572c28c8d78c118b98c0fdf959c78fe27c73fdf6a11c946a8df9217a9f9dfe99",
+          "record_hash": "572c28c8d78c118b98c0fdf959c78fe27c73fdf6a11c946a8df9217a9f9dfe99",
+          "fingerprint": "1cfe2eb2e549a5ccece5f329a6ed744a0b95658a1f1f1230da1b2da98dd3c6e8"
+        }
+      ],
+      "fingerprint": "1cfe2eb2e549a5ccece5f329a6ed744a0b95658a1f1f1230da1b2da98dd3c6e8",
+      "hash_list": "0000000000000000000000000000000000000000000000000000000000000000\n4cf3509e81bde25c6e5231d43a9c075ebed20ca24f36d8a95daced159b0be02a\n253bec05370359fe4c57fb4484efea4c99b178ad84bec8596277fdf0b8323aaa\n572c28c8d78c118b98c0fdf959c78fe27c73fdf6a11c946a8df9217a9f9dfe99\n"
+    }
+  ],
+  "well_formed_lines": [
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF2@\"}\n"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":3,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"bob_02\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF3@\"}\n"
+    },
+    {
+      "proof_log": "test",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\",\"salt\":\"041061050R3GG28A1C60T3GF20\"},{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n"
+    },
+    {
+      "proof_log": "test",
+      "line": "{\"seq\":2,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\",\"salt\":\"041061050R3GG28A1C60T3GF20\"}],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF2@\"}\n"
+    },
+    {
+      "proof_log": "test",
+      "line": "{\"seq\":3,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF3@\"}\n"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"abababababababababababababababababababababababababababababababab\",\"proof\":\"@PROOF1@\"}\n",
+      "note": "well formed; the record does not verify (circuit not accepted)"
+    },
+    {
+      "proof_log": "test",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "note": "one account on threads in a test log"
+    },
+    {
+      "proof_log": "test",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"0-9\",\"salt\":\"041061050R3GG28A1C60T3GF20\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "note": "one account on test-example"
+    },
+    {
+      "proof_log": "test",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"aaaaaaaaaaaaaaaaaaaa\",\"salt\":\"041061050R3GG28A1C60T3GF20\"},{\"platform\":\"threads\",\"username\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "note": "two accounts, usernames of the greatest length"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"commitment\":\"347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n"
+    },
+    {
+      "proof_log": "test",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\",\"salt\":\"041061050R3GG28A1C60T3GF20\"},{\"platform\":\"threads\",\"commitment\":\"347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G2\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"0831e66d3a9f7dc9f553648a8659349a8caaf9a019bbb5a0fbb54fc650d4a9b1\",\"proof\":\"@PROOF_G2@\"}\n"
+    }
+  ],
+  "malformed_lines": [
+    {
+      "proof_log": "production",
+      "line": "{\"seq\": 1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "whitespace"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"scope_string\":\"iamreal:public:0_______________\",\"seq\":1,\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "keys in another order"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"\\u0047\\u0033\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "escape sequence"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"issuer\":\"G2\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "duplicate key"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\",\"note\":\"x\"}\n",
+      "reason": "extra key"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "missing key"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"Issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "key in another case"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":null,\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "null"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":\"1\",\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "seq as a string"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1.0,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "seq with a fraction"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1e0,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "seq with an exponent"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":01,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "seq with a leading zero"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":0,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "seq 0"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":9007199254740992,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "seq above 2^53 - 1"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\r\n",
+      "reason": "CR LF"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}",
+      "reason": "no LF at the end"
+    },
+    {
+      "proof_log": "production",
+      "line": " {\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "leading space"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "test scope string in the production log"
+    },
+    {
+      "proof_log": "test",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\",\"salt\":\"041061050R3GG28A1C60T3GF20\"},{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "production scope string in a test log"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:00______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "scope string not accepted"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:threads:0______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "a scope of one platform, from a draft before ADR-0017"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1X\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "challenge padding bits not zero"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7k2q9fm4xd000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "scoped_id lowercase"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"C4B40761FB3B2006CF18298B468F51A6C15BD42785C5AFFAF5271081C8A53DD7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "smt_root uppercase hex"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"ffffffff00000001000000000000000000000000ffffffffffffffffffffffff\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "smt_root equal to the Tom-256 scalar modulus"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "smt_root above p"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"prev\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "a prev key, from a draft before ADR-0021"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"FA82B2729940F12B6A59C5029260243E41BF76DC381A89F1BE6C84DA0A07FD35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "circuit uppercase hex"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G4\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "issuer not G2 or G3"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF_BADPAD@\"}\n",
+      "reason": "proof: unused bits of the last character not zero"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF_LINEBREAK@\"}\n",
+      "reason": "proof with an escaped line break inside"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF_SHORT@\"}\n",
+      "reason": "proof of 113,002 bytes"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF_NOPAD@\"}\n",
+      "reason": "proof without padding"
+    },
+    {
+      "proof_log": "production",
+      "line": "[{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}]\n",
+      "reason": "not a JSON object"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\\n\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "escaped line feed at the end of a value"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\n\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "raw line feed inside a value"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "accounts missing"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":null,\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "accounts null"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"},\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "accounts an object instead of a list"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":\"[]\",\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "accounts a string"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[\"threads:alice\"],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "an account as a string"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "accounts twice"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"Accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "accounts key in another case"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"instagram\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "a platform not in the table"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"Threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "a platform in another spelling: uppercase"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads_\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "a platform in another spelling: trailing `_`"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\",\"salt\":\"041061050R3GG28A1C60T3GF20\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "a test platform in the production log"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"},{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "a platform twice, with the same username"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"},{\"platform\":\"threads\",\"username\":\"bob\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "a platform twice, with different usernames"
+    },
+    {
+      "proof_log": "test",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"},{\"platform\":\"test-example\",\"username\":\"a-b\",\"salt\":\"041061050R3GG28A1C60T3GF20\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "two accounts in descending order"
+    },
+    {
+      "proof_log": "test",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a.b\",\"salt\":\"041061050R3GG28A1C60T3GF20\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "a username in another platform's format: `a.b` on test-example"
+    },
+    {
+      "proof_log": "test",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"a-b\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "a username in another platform's format: `a-b` on threads"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"Alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "a username not in its platform's format: uppercase"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "an empty username"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"username\":\"alice\",\"platform\":\"threads\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "the keys of an account in the other order"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"note\":\"x\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "an extra key in an account"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "an account without username"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "an account without platform"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"username\":\"bob\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "a key twice in an account"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "platform twice in an account"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"Platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "a key of an account in another case"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":null,\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "a username null"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"\\u0074hreads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "an escape sequence in a platform"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\\n\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "an escaped line feed at the end of a username"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[ {\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "whitespace inside the list"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\": \"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "whitespace inside an account"
+    },
+    {
+      "proof_log": "test",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\",\"salt\":\"041061050R3GG28A1C60T3GF20\"}, {\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "whitespace between two accounts"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[ ],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "whitespace inside the empty list"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"},],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "a trailing comma"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}]],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "a list inside the list"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "an empty account"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "salt outside its canonical spelling"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W0\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "salt outside its canonical spelling"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000g40r40m30e209185gr38e1w\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "salt outside its canonical spelling"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1X\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "salt outside its canonical spelling"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\\n\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "salt outside its canonical spelling"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"I00G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "salt outside its canonical spelling"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "missing salt"
+    },
+    {
+      "proof_log": "test",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\",\"salt\":\"041061050R3GG28A1C60T3GF20\"},{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\",\"commitment\":\"347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "both full and redacted keys"
+    },
+    {
+      "proof_log": "test",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\",\"salt\":\"041061050R3GG28A1C60T3GF20\"},{\"platform\":\"threads\",\"commitment\":\"347D180373A304BD1E0EBC66F1A606BC8F65B478E1E1AC8F633123EA5BD6A4E2\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "uppercase commitment",
+      "invalid_commitment": "347D180373A304BD1E0EBC66F1A606BC8F65B478E1E1AC8F633123EA5BD6A4E2"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"commitment\":\"347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2\",\"note\":0}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "redacted account with an extra key"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"commitment\":\"347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "redacted account missing its platform"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "redacted account missing its commitment"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"commitment\":\"347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2\",\"platform\":\"threads\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "redacted account with reversed keys"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"commitment\":\"347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "short redacted commitment",
+      "invalid_commitment": "347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e"
+    },
+    {
+      "proof_log": "production",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"commitment\":\"347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e20\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "reason": "long redacted commitment",
+      "invalid_commitment": "347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e20"
+    },
+    {
+      "proof_log": "production",
+      "reason": "proof of 14,656 bytes",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF_NOIR@\"}\n"
+    },
+    {
+      "proof_log": "production",
+      "reason": "scoped ID equal to 2^248",
+      "line": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"000000000000000000000000000000000000000000000000000G\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n"
+    }
+  ],
+  "files": [
+    {
+      "name": "empty proof log",
+      "proof_log": "production",
+      "content": "",
+      "valid": true,
+      "fingerprint": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "name": "one record",
+      "proof_log": "production",
+      "content": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "valid": true,
+      "fingerprint": "373afafdf8fabe2bb4d8c8a8c3557b3aec85f616dfd1e0ecfe49541ee8ac1fc3"
+    },
+    {
+      "name": "three records",
+      "proof_log": "production",
+      "content": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF2@\"}\n{\"seq\":3,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"bob_02\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF3@\"}\n",
+      "valid": true,
+      "fingerprint": "0b591b9d27a12bc2f8141e32fadc924ba733e808b598ce38accf6e24803db127"
+    },
+    {
+      "name": "byte order mark",
+      "proof_log": "production",
+      "content": "﻿{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF2@\"}\n{\"seq\":3,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"bob_02\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF3@\"}\n",
+      "valid": false,
+      "line": 1,
+      "code": "line"
+    },
+    {
+      "name": "no LF after the last line",
+      "proof_log": "production",
+      "content": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF2@\"}\n{\"seq\":3,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"bob_02\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF3@\"}",
+      "valid": false,
+      "line": 3,
+      "code": "line"
+    },
+    {
+      "name": "empty line",
+      "proof_log": "production",
+      "content": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n\n{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF2@\"}\n",
+      "valid": false,
+      "line": 2,
+      "code": "line"
+    },
+    {
+      "name": "seq skips 2",
+      "proof_log": "production",
+      "content": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n{\"seq\":3,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"bob_02\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF3@\"}\n",
+      "valid": false,
+      "line": 2,
+      "code": "seq"
+    },
+    {
+      "name": "seq starts at 2",
+      "proof_log": "production",
+      "content": "{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "valid": false,
+      "line": 1,
+      "code": "seq"
+    },
+    {
+      "name": "records out of order",
+      "proof_log": "production",
+      "content": "{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF2@\"}\n{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "valid": false,
+      "line": 1,
+      "code": "seq"
+    },
+    {
+      "name": "CR LF",
+      "proof_log": "production",
+      "content": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF2@\"}\r\n",
+      "valid": false,
+      "line": 2,
+      "code": "line"
+    },
+    {
+      "name": "line 1 has the wrong seq, line 2 is garbage: line by line, line 1 fails first",
+      "proof_log": "production",
+      "content": "{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\ngarbage\n",
+      "valid": false,
+      "line": 1,
+      "code": "seq"
+    },
+    {
+      "name": "line 2 has a prev key, line 3 a wrong seq: line 2 fails first",
+      "proof_log": "production",
+      "content": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n{\"seq\":2,\"prev\":\"d9c71d317d2c5015930aaf0f007b0bb257a8525983e1cbe58a0b7e368b4aba6c\",\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF2@\"}\n{\"seq\":4,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"bob_02\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF3@\"}\n",
+      "valid": false,
+      "line": 2,
+      "code": "line"
+    },
+    {
+      "name": "three records of a test log: two accounts, one, none",
+      "proof_log": "test",
+      "content": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\",\"salt\":\"041061050R3GG28A1C60T3GF20\"},{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n{\"seq\":2,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\",\"salt\":\"041061050R3GG28A1C60T3GF20\"}],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF2@\"}\n{\"seq\":3,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF3@\"}\n",
+      "valid": true,
+      "fingerprint": "1cfe2eb2e549a5ccece5f329a6ed744a0b95658a1f1f1230da1b2da98dd3c6e8"
+    },
+    {
+      "name": "a test log read as a production log",
+      "proof_log": "production",
+      "content": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\",\"salt\":\"041061050R3GG28A1C60T3GF20\"},{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n{\"seq\":2,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\",\"salt\":\"041061050R3GG28A1C60T3GF20\"}],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF2@\"}\n{\"seq\":3,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF3@\"}\n",
+      "valid": false,
+      "line": 1,
+      "code": "line"
+    },
+    {
+      "name": "a production log read as a test log",
+      "proof_log": "test",
+      "content": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF2@\"}\n{\"seq\":3,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"bob_02\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2028-02-29.XN3EZGS7BY184KGTFKYAKE4DCW\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF3@\"}\n",
+      "valid": false,
+      "line": 1,
+      "code": "line"
+    },
+    {
+      "name": "line 2 lists a platform twice: the file is broken there, not the record invalid",
+      "proof_log": "production",
+      "content": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n{\"seq\":2,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"},{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2027-01-01.BQC3JFKB1AYNR9ZE3YV4H4AYRR\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF2@\"}\n",
+      "valid": false,
+      "line": 2,
+      "code": "line"
+    }
+  ],
+  "generated_proof_log": {
+    "proof_log": "production",
+    "line_template": "{\"seq\":@SEQ@,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+    "fingerprints": [
+      {
+        "count": 0,
+        "fingerprint": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      {
+        "count": 1,
+        "fingerprint": "373afafdf8fabe2bb4d8c8a8c3557b3aec85f616dfd1e0ecfe49541ee8ac1fc3"
+      },
+      {
+        "count": 2,
+        "fingerprint": "5d70cddcae33e4acb440a4e3fed0acbb580da414d63c3c52724247d93ef9e5a6"
+      },
+      {
+        "count": 99,
+        "fingerprint": "8e16a115b2dacdfbbebaad3d1814df6a67175334642d07fc93960417ae4292e8"
+      },
+      {
+        "count": 100,
+        "fingerprint": "a301a4a34f808800d3f45bff846265a520feb371c7f7f1de02b24fe0c1dae70a"
+      },
+      {
+        "count": 101,
+        "fingerprint": "18b1edf089d5769183b569e8cc1adbcb4c8223b0d89abbe538103ba25a38423d"
+      },
+      {
+        "count": 200,
+        "fingerprint": "e0b9d41908a872e3d2dca12e6ba1fe523c9e3f75f5888fa1e63cb513dc3827b3"
+      },
+      {
+        "count": 201,
+        "fingerprint": "a192bc57ba18a28157e1b2f84d93bd44baa86020334b25df3b251240ff7ca081"
+      }
+    ],
+    "directories": [
+      {
+        "name": "0 records",
+        "proof_log": "production",
+        "count": 0,
+        "files": [],
+        "hash_lists": [],
+        "fingerprint": "0000000000000000000000000000000000000000000000000000000000000000",
+        "fingerprint_file": {
+          "name": "fingerprints.jsonl",
+          "content": "{\"date\":\"2026-11-16\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n"
+        }
+      },
+      {
+        "name": "1 record",
+        "proof_log": "production",
+        "count": 1,
+        "files": [
+          {
+            "name": "0000000000000000.jsonl",
+            "first_seq": 1,
+            "lines": 1,
+            "sha256": "6857a1e0d768a78d8039e9ba03634e51a247ecf2dab4ad8ba7374d7b4fc378e4"
+          }
+        ],
+        "hash_lists": [
+          {
+            "name": "hashes/0000000000000000.txt",
+            "lines": 2,
+            "first_line": "0000000000000000000000000000000000000000000000000000000000000000",
+            "last_line": "11a4bcdee17f1d8ecd92e4a6a7016837ae7684508dab3c29a5cf9646665ed24e",
+            "sha256": "59aa8c4a98075dfcfeda1fea496296a253021b537387c04bbd7659d9b07db3f5"
+          }
+        ],
+        "fingerprint": "373afafdf8fabe2bb4d8c8a8c3557b3aec85f616dfd1e0ecfe49541ee8ac1fc3",
+        "fingerprint_file": {
+          "name": "fingerprints.jsonl",
+          "content": "{\"date\":\"2026-11-16\",\"count\":1,\"fingerprint\":\"373afafdf8fabe2bb4d8c8a8c3557b3aec85f616dfd1e0ecfe49541ee8ac1fc3\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n"
+        }
+      },
+      {
+        "name": "100 records",
+        "proof_log": "production",
+        "count": 100,
+        "files": [
+          {
+            "name": "0000000000000000.jsonl",
+            "first_seq": 1,
+            "lines": 100,
+            "sha256": "90df10d3ff4042a9bb9d845c9de96c6ba8482ae45276b887eb4b69752b3419a2"
+          }
+        ],
+        "hash_lists": [
+          {
+            "name": "hashes/0000000000000000.txt",
+            "lines": 101,
+            "first_line": "0000000000000000000000000000000000000000000000000000000000000000",
+            "last_line": "2c7bb3b7600d5d19a78f886eb2a51f1cf0ef40760d88c8c33bc1a85a844b6988",
+            "sha256": "b866ee3989461eb24defc951a365e3974ad31661c8931ef6b6af3306d51508e5"
+          }
+        ],
+        "fingerprint": "a301a4a34f808800d3f45bff846265a520feb371c7f7f1de02b24fe0c1dae70a",
+        "fingerprint_file": {
+          "name": "fingerprints.jsonl",
+          "content": "{\"date\":\"2026-11-16\",\"count\":100,\"fingerprint\":\"a301a4a34f808800d3f45bff846265a520feb371c7f7f1de02b24fe0c1dae70a\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n"
+        }
+      },
+      {
+        "name": "101 records",
+        "proof_log": "production",
+        "count": 101,
+        "files": [
+          {
+            "name": "0000000000000000.jsonl",
+            "first_seq": 1,
+            "lines": 100,
+            "sha256": "90df10d3ff4042a9bb9d845c9de96c6ba8482ae45276b887eb4b69752b3419a2"
+          },
+          {
+            "name": "0000000000000100.jsonl",
+            "first_seq": 101,
+            "lines": 1,
+            "sha256": "6cf57ca491fdd3653cafd4d8751537cd89a83ec73e3424707fcd007e097ee236"
+          }
+        ],
+        "hash_lists": [
+          {
+            "name": "hashes/0000000000000000.txt",
+            "lines": 101,
+            "first_line": "0000000000000000000000000000000000000000000000000000000000000000",
+            "last_line": "2c7bb3b7600d5d19a78f886eb2a51f1cf0ef40760d88c8c33bc1a85a844b6988",
+            "sha256": "b866ee3989461eb24defc951a365e3974ad31661c8931ef6b6af3306d51508e5"
+          },
+          {
+            "name": "hashes/0000000000000100.txt",
+            "lines": 2,
+            "first_line": "a301a4a34f808800d3f45bff846265a520feb371c7f7f1de02b24fe0c1dae70a",
+            "last_line": "96e67fd083a2a3a83c81c1d5d0639272d4d9120dd5306c505d7046ac4c568e7f",
+            "sha256": "0d4a82247d2c89d1ab5dd92b81309b3db5e7a52c5f0385819051538286126907"
+          }
+        ],
+        "fingerprint": "18b1edf089d5769183b569e8cc1adbcb4c8223b0d89abbe538103ba25a38423d",
+        "fingerprint_file": {
+          "name": "fingerprints.jsonl",
+          "content": "{\"date\":\"2026-11-16\",\"count\":101,\"fingerprint\":\"18b1edf089d5769183b569e8cc1adbcb4c8223b0d89abbe538103ba25a38423d\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n"
+        }
+      },
+      {
+        "name": "201 records",
+        "proof_log": "production",
+        "count": 201,
+        "files": [
+          {
+            "name": "0000000000000000.jsonl",
+            "first_seq": 1,
+            "lines": 100,
+            "sha256": "90df10d3ff4042a9bb9d845c9de96c6ba8482ae45276b887eb4b69752b3419a2"
+          },
+          {
+            "name": "0000000000000100.jsonl",
+            "first_seq": 101,
+            "lines": 100,
+            "sha256": "3fd4c5fc2068eeebf639b7d1cd22e66f19405f1438cdd8e5a61837b8ff5ad12a"
+          },
+          {
+            "name": "0000000000000200.jsonl",
+            "first_seq": 201,
+            "lines": 1,
+            "sha256": "074bc1b8af668479fca971cb618b51d0bccb934b25cf823602add7c15ae647b6"
+          }
+        ],
+        "hash_lists": [
+          {
+            "name": "hashes/0000000000000000.txt",
+            "lines": 101,
+            "first_line": "0000000000000000000000000000000000000000000000000000000000000000",
+            "last_line": "2c7bb3b7600d5d19a78f886eb2a51f1cf0ef40760d88c8c33bc1a85a844b6988",
+            "sha256": "b866ee3989461eb24defc951a365e3974ad31661c8931ef6b6af3306d51508e5"
+          },
+          {
+            "name": "hashes/0000000000000100.txt",
+            "lines": 101,
+            "first_line": "a301a4a34f808800d3f45bff846265a520feb371c7f7f1de02b24fe0c1dae70a",
+            "last_line": "8a95650270811771b2351826757b1cf89f27ae77d3c9b8970b6f6811056f7f7a",
+            "sha256": "06ec26150a78caa1356225e6bc562c00a2271ba900d0709f2d6043b0e12bb041"
+          },
+          {
+            "name": "hashes/0000000000000200.txt",
+            "lines": 2,
+            "first_line": "e0b9d41908a872e3d2dca12e6ba1fe523c9e3f75f5888fa1e63cb513dc3827b3",
+            "last_line": "b876bc335876d1721b2d535097c6b42188286f7235b46ad6e328093184553c40",
+            "sha256": "b4cd9de0c77f51fe8586eb99e3452848bc08614010595b8cead50b3d7eabf6da"
+          }
+        ],
+        "fingerprint": "a192bc57ba18a28157e1b2f84d93bd44baa86020334b25df3b251240ff7ca081",
+        "fingerprint_file": {
+          "name": "fingerprints.jsonl",
+          "content": "{\"date\":\"2026-11-16\",\"count\":201,\"fingerprint\":\"a192bc57ba18a28157e1b2f84d93bd44baa86020334b25df3b251240ff7ca081\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n"
+        }
+      }
+    ]
+  },
+  "fingerprint_files": [
+    {
+      "name": "three days: 0, 1 and 3 records",
+      "records_of": "production",
+      "content": "{\"date\":\"2026-11-16\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n{\"date\":\"2026-11-17\",\"count\":1,\"fingerprint\":\"373afafdf8fabe2bb4d8c8a8c3557b3aec85f616dfd1e0ecfe49541ee8ac1fc3\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n{\"date\":\"2028-02-29\",\"count\":3,\"fingerprint\":\"0b591b9d27a12bc2f8141e32fadc924ba733e808b598ce38accf6e24803db127\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+      "valid": true
+    },
+    {
+      "name": "one day, every record",
+      "records_of": "production",
+      "content": "{\"date\":\"2028-02-29\",\"count\":3,\"fingerprint\":\"0b591b9d27a12bc2f8141e32fadc924ba733e808b598ce38accf6e24803db127\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+      "valid": true
+    },
+    {
+      "name": "a day with no new record: the count stays",
+      "records_of": "production",
+      "content": "{\"date\":\"2026-11-17\",\"count\":1,\"fingerprint\":\"373afafdf8fabe2bb4d8c8a8c3557b3aec85f616dfd1e0ecfe49541ee8ac1fc3\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n{\"date\":\"2026-11-18\",\"count\":1,\"fingerprint\":\"373afafdf8fabe2bb4d8c8a8c3557b3aec85f616dfd1e0ecfe49541ee8ac1fc3\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+      "valid": true
+    },
+    {
+      "name": "a count beyond the proof log",
+      "records_of": "production",
+      "content": "{\"date\":\"2028-03-01\",\"count\":4,\"fingerprint\":\"0b591b9d27a12bc2f8141e32fadc924ba733e808b598ce38accf6e24803db127\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+      "valid": false,
+      "line": 1
+    },
+    {
+      "name": "the fingerprint of the test log",
+      "records_of": "production",
+      "content": "{\"date\":\"2028-02-29\",\"count\":3,\"fingerprint\":\"1cfe2eb2e549a5ccece5f329a6ed744a0b95658a1f1f1230da1b2da98dd3c6e8\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+      "valid": false,
+      "line": 1
+    },
+    {
+      "name": "the record hash of the last record in place of the fingerprint",
+      "records_of": "production",
+      "content": "{\"date\":\"2028-02-29\",\"count\":3,\"fingerprint\":\"16bec3d310f9c545d557c8f1b89b22bdacbbb1a46c3ea2b6418d29ac1ba617f0\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+      "valid": false,
+      "line": 1
+    },
+    {
+      "name": "the fingerprint of another count",
+      "records_of": "production",
+      "content": "{\"date\":\"2026-11-17\",\"count\":1,\"fingerprint\":\"0b591b9d27a12bc2f8141e32fadc924ba733e808b598ce38accf6e24803db127\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+      "valid": false,
+      "line": 1
+    },
+    {
+      "name": "a date twice",
+      "records_of": "production",
+      "content": "{\"date\":\"2026-11-16\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n{\"date\":\"2026-11-16\",\"count\":1,\"fingerprint\":\"373afafdf8fabe2bb4d8c8a8c3557b3aec85f616dfd1e0ecfe49541ee8ac1fc3\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+      "valid": false,
+      "line": 2
+    },
+    {
+      "name": "a date before the line before",
+      "records_of": "production",
+      "content": "{\"date\":\"2026-11-17\",\"count\":1,\"fingerprint\":\"373afafdf8fabe2bb4d8c8a8c3557b3aec85f616dfd1e0ecfe49541ee8ac1fc3\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n{\"date\":\"2026-11-15\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+      "valid": false,
+      "line": 2
+    },
+    {
+      "name": "the count decreases",
+      "records_of": "production",
+      "content": "{\"date\":\"2026-11-17\",\"count\":1,\"fingerprint\":\"373afafdf8fabe2bb4d8c8a8c3557b3aec85f616dfd1e0ecfe49541ee8ac1fc3\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n{\"date\":\"2026-11-18\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+      "valid": false,
+      "line": 2
+    },
+    {
+      "name": "the key head, from a draft before ADR-0021",
+      "records_of": "production",
+      "content": "{\"date\":\"2028-02-29\",\"count\":3,\"head\":\"0b591b9d27a12bc2f8141e32fadc924ba733e808b598ce38accf6e24803db127\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+      "valid": false,
+      "line": 1
+    },
+    {
+      "name": "whitespace",
+      "records_of": "production",
+      "content": "{\"date\":\"2028-02-29\",\"count\": 3,\"fingerprint\":\"0b591b9d27a12bc2f8141e32fadc924ba733e808b598ce38accf6e24803db127\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+      "valid": false,
+      "line": 1
+    },
+    {
+      "name": "keys in another order",
+      "records_of": "production",
+      "content": "{\"count\":3,\"date\":\"2028-02-29\",\"fingerprint\":\"0b591b9d27a12bc2f8141e32fadc924ba733e808b598ce38accf6e24803db127\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+      "valid": false,
+      "line": 1
+    },
+    {
+      "name": "count with a leading zero",
+      "records_of": "production",
+      "content": "{\"date\":\"2028-02-29\",\"count\":03,\"fingerprint\":\"0b591b9d27a12bc2f8141e32fadc924ba733e808b598ce38accf6e24803db127\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+      "valid": false,
+      "line": 1
+    },
+    {
+      "name": "a count as a string",
+      "records_of": "production",
+      "content": "{\"date\":\"2028-02-29\",\"count\":\"3\",\"fingerprint\":\"0b591b9d27a12bc2f8141e32fadc924ba733e808b598ce38accf6e24803db127\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+      "valid": false,
+      "line": 1
+    },
+    {
+      "name": "a date that does not exist",
+      "records_of": "production",
+      "content": "{\"date\":\"2026-02-30\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+      "valid": false,
+      "line": 1
+    },
+    {
+      "name": "the fingerprint in uppercase hex",
+      "records_of": "production",
+      "content": "{\"date\":\"2028-02-29\",\"count\":3,\"fingerprint\":\"0B591B9D27A12BC2F8141E32FADC924BA733E808B598CE38ACCF6E24803DB127\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+      "valid": false,
+      "line": 1
+    },
+    {
+      "name": "no LF after the last line",
+      "records_of": "production",
+      "content": "{\"date\":\"2026-11-16\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n{\"date\":\"2026-11-17\",\"count\":1,\"fingerprint\":\"373afafdf8fabe2bb4d8c8a8c3557b3aec85f616dfd1e0ecfe49541ee8ac1fc3\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n{\"date\":\"2028-02-29\",\"count\":3,\"fingerprint\":\"0b591b9d27a12bc2f8141e32fadc924ba733e808b598ce38accf6e24803db127\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}",
+      "valid": false,
+      "line": 3
+    },
+    {
+      "name": "CR LF",
+      "records_of": "production",
+      "content": "{\"date\":\"2026-11-16\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\r\n{\"date\":\"2026-11-17\",\"count\":1,\"fingerprint\":\"373afafdf8fabe2bb4d8c8a8c3557b3aec85f616dfd1e0ecfe49541ee8ac1fc3\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+      "valid": false,
+      "line": 1
+    },
+    {
+      "name": "an empty line",
+      "records_of": "production",
+      "content": "{\"date\":\"2026-11-16\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n\n{\"date\":\"2026-11-17\",\"count\":1,\"fingerprint\":\"373afafdf8fabe2bb4d8c8a8c3557b3aec85f616dfd1e0ecfe49541ee8ac1fc3\",\"redactions\":0,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+      "valid": false,
+      "line": 2
+    },
+    {
+      "name": "missing redactions",
+      "records_of": "production",
+      "content": "{\"date\":\"2026-11-16\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+      "valid": false,
+      "line": 1
+    },
+    {
+      "name": "missing redactions hash",
+      "records_of": "production",
+      "content": "{\"date\":\"2026-11-16\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"redactions\":0}\n",
+      "valid": false,
+      "line": 1
+    },
+    {
+      "name": "nonempty redactions",
+      "code": "redactions",
+      "records_of": "production",
+      "content": "{\"date\":\"2026-11-16\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"redactions\":1,\"redactions_hash\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\"}\n",
+      "valid": false,
+      "line": 1
+    },
+    {
+      "name": "wrong empty redactions hash",
+      "code": "redactions",
+      "records_of": "production",
+      "content": "{\"date\":\"2026-11-16\",\"count\":0,\"fingerprint\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"redactions\":0,\"redactions_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\"}\n",
+      "valid": false,
+      "line": 1
+    }
+  ],
+  "smt_root_format": [
+    {
+      "name": "BN254 scalar modulus minus one",
+      "smt_root": "30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000000",
+      "well_formed": true
+    },
+    {
+      "name": "BN254 scalar modulus",
+      "smt_root": "30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001",
+      "well_formed": true
+    },
+    {
+      "name": "Tom-256 scalar modulus minus one",
+      "smt_root": "ffffffff00000001000000000000000000000000fffffffffffffffffffffffe",
+      "well_formed": true
+    },
+    {
+      "name": "Tom-256 scalar modulus",
+      "smt_root": "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff",
+      "well_formed": false
+    }
+  ],
+  "record_forms": [
+    {
+      "proof_log": "production",
+      "full": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "redacted": "{\"seq\":1,\"scope_string\":\"iamreal:public:0_______________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"threads\",\"commitment\":\"347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "record_hash": "11a4bcdee17f1d8ecd92e4a6a7016837ae7684508dab3c29a5cf9646665ed24e",
+      "fingerprint": "373afafdf8fabe2bb4d8c8a8c3557b3aec85f616dfd1e0ecfe49541ee8ac1fc3"
+    },
+    {
+      "proof_log": "test",
+      "full": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\",\"salt\":\"041061050R3GG28A1C60T3GF20\"},{\"platform\":\"threads\",\"username\":\"alice\",\"salt\":\"000G40R40M30E209185GR38E1W\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "redacted": "{\"seq\":1,\"scope_string\":\"iamreal-test:public:0__________\",\"scoped_id\":\"7K2Q9FM4XD000000000000000000000000000000000000000000\",\"accounts\":[{\"platform\":\"test-example\",\"username\":\"a-b\",\"salt\":\"041061050R3GG28A1C60T3GF20\"},{\"platform\":\"threads\",\"commitment\":\"347d180373a304bd1e0ebc66f1a606bc8f65b478e1e1ac8f633123ea5bd6a4e2\"}],\"challenge\":\"2026-11-16.000G40R40M30E209185GR38E1W\",\"issuer\":\"G3\",\"smt_root\":\"c4b40761fb3b2006cf18298b468f51a6c15bd42785c5affaf5271081c8a53dd7\",\"circuit\":\"fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35\",\"proof\":\"@PROOF1@\"}\n",
+      "record_hash": "4cf3509e81bde25c6e5231d43a9c075ebed20ca24f36d8a95daced159b0be02a",
+      "fingerprint": "b677d9c662f4cdfbd82191b547ae8afe9eb758f9bf9f1b66c5df60d8ef226633"
+    }
+  ]
+}

@@ -2,64 +2,31 @@
 //! over the scope string, written as text, and its short ID.
 
 use crate::base32;
-use crate::field::{Fe, is_field_element};
-use crate::hash::{HashFailed, Poseidon2};
+use crate::field::Fe;
+use crate::hash::Sha256;
 
 pub const SIGNATURE_LENGTH: usize = 256;
 pub const SCOPED_ID_TEXT_LENGTH: usize = 52;
 /// The length of the short ID.
 pub const SHORT_ID_LENGTH: usize = 10;
 
-const LIMBS: usize = 18;
-/// A limb is 120 bits: 15 bytes.
-const LIMB_BYTES: usize = 15;
-
-/// The 18 limbs of 120 bits of a signature read as a big-endian integer,
-/// least significant first.
-pub fn signature_limbs(signature: &[u8; SIGNATURE_LENGTH]) -> [Fe; LIMBS] {
-    let mut limbs = [[0u8; 32]; LIMBS];
-    let mut end = SIGNATURE_LENGTH;
-    for limb in &mut limbs {
-        // The last limb has the one byte left: 17 × 15 = 255.
-        let start = end.saturating_sub(LIMB_BYTES);
-        limb[32 - (end - start)..].copy_from_slice(&signature[start..end]);
-        end = start;
-    }
-    limbs
-}
-
-/// `state = 0; for each limb: state = Poseidon2(state, limb)`. The
-/// signature must already be known to be below the card's modulus (the
-/// circuit requires it; a larger one gives no proof).
-pub fn scoped_id(
-    signature: &[u8; SIGNATURE_LENGTH],
-    hash: &mut impl Poseidon2,
-) -> Result<Fe, HashFailed> {
-    let mut limbs = signature_limbs(signature);
-    let mut state: Result<Fe, HashFailed> = Ok([0u8; 32]);
-    for limb in &limbs {
-        state = state.and_then(|s| {
-            let mut inputs = [s, *limb];
-            let next = hash.poseidon2(&inputs);
-            for input in &mut inputs {
-                crate::wipe(input);
-            }
-            next
-        });
-    }
-    // The limbs are the signature, and every state before the last is
-    // computed from it. What the caller's hash copied is the caller's to
-    // wipe; if that hash panics, nothing here is wiped.
-    for limb in &mut limbs {
-        crate::wipe(limb);
-    }
-    state
+/// Hash the fixed-width signature, retaining any leading zeros.
+pub fn scoped_id(signature: &[u8; SIGNATURE_LENGTH], hash: &mut impl Sha256) -> Fe {
+    const TAG: &[u8] = b"iamreal/scoped-id/v2\0";
+    let mut preimage = [0; TAG.len() + SIGNATURE_LENGTH];
+    preimage[..TAG.len()].copy_from_slice(TAG);
+    preimage[TAG.len()..].copy_from_slice(signature);
+    let digest = hash.sha256(&preimage);
+    crate::wipe(&mut preimage);
+    let mut id = [0; 32];
+    id[1..].copy_from_slice(&digest[..31]);
+    id
 }
 
 /// The text form: the 32 bytes little-endian, base32, 52 characters.
-/// `None` if `id` is not a field element.
+/// `None` if `id` is at least 2^248.
 pub fn scoped_id_text(id: &Fe) -> Option<String> {
-    if !is_field_element(id) {
+    if id[0] != 0 {
         return None;
     }
     let mut le = *id;
@@ -67,11 +34,11 @@ pub fn scoped_id_text(id: &Fe) -> Option<String> {
     Some(base32::encode(&le))
 }
 
-/// The strict reading: 52 characters, one spelling, below the field modulus.
+/// The strict reading: 52 characters, one spelling, below 2^248.
 pub fn parse_scoped_id(text: &[u8]) -> Option<Fe> {
     let mut id: Fe = base32::decode_strict(text, 32)?.try_into().ok()?;
     id.reverse();
-    is_field_element(&id).then_some(id)
+    (id[0] == 0).then_some(id)
 }
 
 /// The first 10 characters of a scoped ID's text form; `None` for a text

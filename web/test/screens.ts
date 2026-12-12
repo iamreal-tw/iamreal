@@ -17,7 +17,7 @@
 //   pages        a production proof log of made-up card proofs in the test
 //                Worker (worker/test/harness.ts), each page opened in headless
 //                Chrome; nothing is asked of Threads or any other site
-//   card-proof   pnpm test:ui (needs IAMREAL_BB and pnpm fetch-crs, web/README.md)
+//   card-proof   pnpm test:ui (circuit artifacts and local tools, web/docs/run-and-test.md)
 //   studio       test/worker-studio.ts
 //   maintainer   worker/test/maintainer-page-browser.ts
 //   ios          ios/Tests/ScreensTests.swift in a simulator (a Mac, and ios/build-core.sh simulator first;
@@ -71,6 +71,7 @@ export const CARD_PROOF: Readonly<Record<string, string>> = {
   "card-proof-web-1-before-desktop.png": "single-1-before",
   "card-proof-web-1-busy-desktop.png": "busy-1-before",
   "card-proof-web-2-read-desktop.png": "single-2-read",
+  "card-proof-web-2-download-desktop.png": "single-2-download",
   "card-proof-web-2-read-revoked-desktop.png": "stop-2-revoked",
   "card-proof-web-3-pin-desktop.png": "single-3-pin",
   "card-proof-web-3-busy-desktop.png": "busy-3-pin",
@@ -82,6 +83,7 @@ export const CARD_PROOF: Readonly<Record<string, string>> = {
   "card-proof-web-5-confirm-switch-desktop.png": "single-5-confirm-switch",
   "card-proof-web-5-confirm-withdraw-desktop.png": "single-5-confirm-withdraw",
   "card-proof-web-5-progress-desktop.png": "single-switch-5-progress",
+  "card-proof-web-5-submit-desktop.png": "single-switch-5-submit",
   "card-proof-web-5-busy-desktop.png": "busy-5-challenge",
   "card-proof-web-6-your-card-desktop.png": "single-6-your-card",
   "card-proof-web-6-your-card-picked-desktop.png": "single-refresh-6-your-card",
@@ -312,9 +314,13 @@ function run(cwd: string, command: string, args: readonly string[], env: Readonl
 }
 const node = (cwd: string, args: readonly string[], env?: Readonly<Record<string, string>>): void => run(cwd, process.execPath, ["--experimental-strip-types", ...args], env);
 
+function expectedScreens(group: Group): string[] {
+  return listed().filter(({ group: listedGroup }) => listedGroup === group).map(({ file }) => file);
+}
+
 /** Copies the group's files from where a test left them. `from` gives a file's name there. */
 function copy(group: Group, dir: string, out: string, from: (file: string) => string = (file) => file): void {
-  for (const { file } of listed().filter((l) => l.group === group)) copyFileSync(join(dir, from(file)), join(out, file));
+  for (const file of expectedScreens(group)) copyFileSync(join(dir, from(file)), join(out, file));
 }
 
 const TAKE: Readonly<Record<Group, (out: string, lastRun: boolean) => void | Promise<void>>> = {
@@ -374,7 +380,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { groups, out, lastRun } = readArgs(process.argv.slice(2));
   mkdirSync(out, { recursive: true });
   for (const group of groups) {
-    const files = listed().filter((l) => l.group === group).map((l) => l.file);
+    const files = expectedScreens(group);
     // What an earlier run left is not what this one took.
     for (const file of files) rmSync(join(out, file), { force: true });
     await TAKE[group](out, lastRun);

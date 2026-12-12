@@ -30,8 +30,10 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CIRCUIT_NAMES } from "../src/circuits.ts";
+import { PROVING_KEY_ORIGINS } from "iamreal-protocol/circuits.ts";
+import { deployEnvironment } from "./deploy-environment.ts";
 import { DATA_ORIGINS } from "../src/headers.ts";
+import { SITE_HOSTS } from "../src/site-hosts.ts";
 import { moduliInSpec } from "./issuers-in-spec.ts";
 import type { ProofLogKind } from "./site-files.ts";
 
@@ -41,16 +43,10 @@ const WEB_DIR = join(WORKER_DIR, "..", "web");
 /** Where a deploy has the page: site/proof/ beside wrangler.jsonc. */
 export const PROOF_DIR = join(WORKER_DIR, "site", "proof");
 
-/**
- * Has web/crs/ hold the common reference string the page proves with: runs
- * web/scripts/fetch-crs.mjs, which checks each of the two files against its
- * SHA-256 and downloads the ones that are missing or differ (from Aztec's
- * CDN: the one request a deploy build sends, and only then). Throws if a
- * file cannot be had with its SHA-256.
- */
-export function fetchCrs(): void {
-  const r = spawnSync(process.execPath, [join(WEB_DIR, "scripts", "fetch-crs.mjs")], { cwd: WEB_DIR, encoding: "utf8" });
-  if (r.status !== 0) throw new Error(`web/scripts/fetch-crs.mjs:\n${r.stdout}\n${r.stderr}${r.error ? `\n${r.error.message}` : ""}`);
+/** Builds the pinned Spartan2 reactor and circom witness calculators. */
+export function prepareProofWasm(): void {
+  const r = spawnSync("sh", [join(WEB_DIR, "scripts", "build-wasm.sh")], { cwd: WEB_DIR, stdio: "inherit", env: deployEnvironment() });
+  if (r.status !== 0) throw new Error("web/scripts/build-wasm.sh failed", { cause: r.error });
 }
 
 /** A build of the page, as the checks look at it. */
@@ -72,7 +68,7 @@ export function buildProofPage(outDir: string, clearedOn: string): void {
   const r = spawnSync(vite, ["build", "--mode", "testsite", "--outDir", outDir, "--emptyOutDir", "--logLevel", "warn"], {
     cwd: WEB_DIR,
     encoding: "utf8",
-    env: { ...process.env, IAMREAL_TEST_PROOF_LOG_CLEARED_ON: clearedOn },
+    env: { ...deployEnvironment(), IAMREAL_TEST_PROOF_LOG_CLEARED_ON: clearedOn },
   });
   if (r.status !== 0) throw new Error(`vite build --mode testsite in web/:\n${r.stdout}\n${r.stderr}${r.error ? `\n${r.error.message}` : ""}`);
 }
@@ -102,13 +98,11 @@ export function readProofPage(dir: string): ProofPage | null {
 /** The files the page cannot do without, besides its scripts under assets/ (web/vite.config.ts). */
 const NEEDED: readonly string[] = [
   "index.html",
-  "bb/barretenberg.wasm.gz",
-  "bb/barretenberg-threads.wasm.gz",
-  ...CIRCUIT_NAMES.map((circuit) => `circuits/${circuit}.json`),
-  "crs/bn254_g1_compressed_2p18.dat",
-  "crs/bn254_g2.dat",
+  "spartan/browser_proof.wasm",
+  "spartan/card_proof_rs2048.wasm",
+  "spartan/card_proof_rs4096.wasm",
 ];
-/** What the build writes under assets/: scripts, a style sheet, Noir's WebAssembly, the headings' typeface (the slices of design/fonts/web/). */
+/** What the build writes under assets/: scripts, a style sheet, the headings' typeface (the slices of design/fonts/web/). */
 const ASSET = /^assets\/[A-Za-z0-9_.-]+\.(js|css|wasm|woff2)$/;
 /** MOICA's component on the cardholder's computer (web/src/target.ts). */
 const COMPONENT = "http://localhost:61161";
@@ -118,9 +112,6 @@ const TEST_ONLY: readonly string[] = ["the card signs 31 bytes", "__IAMREAL_TEST
 const MARK = "測試的證明紀錄";
 /** The scope string of each kind of proof log (spec/scope.md). */
 const SCOPES: Readonly<Record<ProofLogKind, string>> = { production: "iamreal:public:0_______________", test: "iamreal-test:public:0__________" };
-/** The domain of each kind of proof log's site (ADR-0028; src/settings.ts, `SITE_HOSTS`, which a script of Node cannot import). */
-const SITE_HOSTS: Readonly<Record<ProofLogKind, string>> = { production: "iamreal.tw", test: "test.iamreal.tw" };
-
 /**
  * Throws unless `page` is the card proof page of a site of that kind of
  * proof log, built with `clearedOn` as the date beside its mark, and with the
@@ -142,18 +133,19 @@ export function checkProofPage(page: ProofPage | null, kind: ProofLogKind, clear
   assert.ok(code.includes(COMPONENT), `the card proof page names the component, ${COMPONENT}`);
   for (const modulus of moduliInSpec()) assert.ok(code.includes(modulus), "the card proof page holds MOICA's issuer keys, the two of spec/vectors/issuers.json");
   for (const s of TEST_ONLY) assert.ok(!code.includes(s), `the card proof page contains ${JSON.stringify(s)}`);
-  // The only addresses of this computer or of the project: the component's, the proof log's data domain, and the
-  // site's app domain (a link the screen gives, not a request).
+  // The component, the data and proving key domains, and the site's app link.
   const dataOrigin = DATA_ORIGINS[kind];
+  const keyOrigin = PROVING_KEY_ORIGINS[kind];
   const appOrigin = appHost === null ? null : `https://${appHost}`;
   const addresses = new Set([...code.matchAll(/https?:\/\/[A-Za-z0-9.-]+(?::\d+)?/g)].map((m) => m[0]));
   for (const address of addresses) {
-    if (address === COMPONENT || address === dataOrigin || address === appOrigin) continue;
+    if (address === COMPONENT || address === dataOrigin || address === keyOrigin || address === appOrigin) continue;
     // Names in the libraries' comments (licences, specifications) are not requests; the page's policy lets it
-    // connect to its own origin and the data domain only.
+    // connect to its own origin and the two public file domains only.
     assert.ok(!/localhost|127\.0\.0\.1|iamreal/.test(address), `the card proof page names ${address}`);
   }
-  assert.ok(addresses.has(dataOrigin), `the card proof page takes the CRL archive from ${dataOrigin}`);
+  assert.ok(addresses.has(dataOrigin), `the card proof page uses the data origin ${dataOrigin}`);
+  assert.ok(addresses.has(keyOrigin), `the card proof page uses the proving key origin ${keyOrigin}`);
   // The app domain's link whole, as the QR code and the phone's button hold it: no path (web/src/target-test-site.ts).
   if (appOrigin !== null) {
     const escaped = appOrigin.replaceAll(".", "\\.");

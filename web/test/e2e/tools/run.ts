@@ -27,8 +27,6 @@ if ((HALF !== "1" && HALF !== "2") || process.argv.length > 3) throw new Error("
 export const run: { half: "1" | "2" | "both" } = { half: "1" };
 export const inThisHalf = (): boolean => run.half === "both" || run.half === HALF;
 export const out = join(web, "test-output", "ui", HALF);
-export const BB = process.env.IAMREAL_BB ?? "";
-if (!BB) throw new Error("set IAMREAL_BB to the bb 6.0.0 executable (verifier/README.md)");
 export const PIN = "834271";
 /** The test log's scope string: the first signature signs it (protocol/src/scope.ts). */
 export const SCOPE = scopeOf("test");

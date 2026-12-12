@@ -18,7 +18,7 @@ import { toAccounts, checkRows, backAtTheBeginning, checkConfirm, finish } from 
 await setDay(5);
 
 await tryStep("3 switches: the row says 2 are left; 取消 on step 5", async () => {
-  const st = await toAccounts();
+  await toAccounts();
   checkRows("three switches", (await openEdit()).rows, { [EXAMPLE]: [EXAMPLE_NAME, "a-b", [count(0)]], [THREADS]: [THREADS_NAME, "dave", [count(3)]] });
   const signs = componentCount("MakeSignature");
   const challenges = challengeCount();
@@ -33,8 +33,10 @@ await tryStep("3 switches: the row says 2 are left; 取消 on step 5", async () 
 // The server's config without the test-example row: a platform the page does
 // not know, on which the card has an account. The row cannot be changed, and
 // the account goes back into the list as it is (docs/api/card-proof.md).
-await tryStep("a platform the page does not know: the account kept in the list as it is", async () => {
-  const undo = await rewrite("*/api/v1/config", (b) => void (b.platforms = b.platforms.filter((p: { platform: string }) => p.platform !== EXAMPLE)));
+await tryStep("a platform the page does not know: the account stays in the displayed list", async () => {
+  const undo = await rewrite("*/api/v1/config", (body) => {
+    body.platforms = body.platforms.filter((p: { platform: string }) => p.platform !== EXAMPLE);
+  });
   let st: AccountsSeen;
   try {
     st = await toAccounts();
@@ -56,28 +58,30 @@ await tryStep("a platform the page does not know: the account kept in the list a
     C.confirm.button_refresh,
   );
   await screenshot("unknown-5-confirm");
-  const submissions: Record<string, unknown>[] = [];
-  await finish({
-    label: "unknown kept",
-    button: C.confirm.button_refresh,
-    card: [
-      [EXAMPLE, "a-b"],
-      [THREADS_NAME, at("dave")],
-    ],
-    record: [
-      [EXAMPLE, "a-b", [K.unchanged]],
-      [THREADS_NAME, at("dave"), [K.unchanged]],
-    ],
-    submissions,
-    screenshots: "unknown",
+  await tryStep("the unknown platform account is written with the record", async () => {
+    const submissions: Record<string, unknown>[] = [];
+    await finish({
+      label: "unknown kept",
+      button: C.confirm.button_refresh,
+      card: [
+        [EXAMPLE, "a-b"],
+        [THREADS_NAME, at("dave")],
+      ],
+      record: [
+        [EXAMPLE, "a-b", [K.unchanged]],
+        [THREADS_NAME, at("dave"), [K.unchanged]],
+      ],
+      submissions,
+      screenshots: "unknown",
+    });
+    const accounts = submissions[0]?.accounts as { platform: string; username: string; salt: string }[] | undefined;
+    check(
+      submissions.length === 1 && Array.isArray(accounts) && accounts.length === 2 &&
+        accounts[0]?.platform === EXAMPLE && accounts[0].username === "a-b" &&
+        accounts[1]?.platform === THREADS && accounts[1].username === "dave" &&
+        accounts.every((account) => validSalt(account.salt)) && accounts[0].salt !== accounts[1].salt &&
+        submissions.every((s) => !("action" in s) && !("username" in s)),
+      "the list sent: the kept account in its place, in byte order, with fresh salts",
+    );
   });
-  const accounts = submissions[0]?.accounts as { platform: string; username: string; salt: string }[] | undefined;
-  check(
-    submissions.length === 1 && Array.isArray(accounts) && accounts.length === 2 &&
-      accounts[0]?.platform === EXAMPLE && accounts[0].username === "a-b" &&
-      accounts[1]?.platform === THREADS && accounts[1].username === "dave" &&
-      accounts.every((account) => validSalt(account.salt)) && accounts[0].salt !== accounts[1].salt &&
-      submissions.every((s) => !("action" in s) && !("username" in s)),
-    "the list sent: the kept account in its place, in byte order, with fresh salts",
-  );
 });

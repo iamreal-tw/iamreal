@@ -1,145 +1,140 @@
-// The page's proof engine: one Barretenberg (bb.js) per page load, started
-// as soon as the page opens, reused for every retry (ADR-0013). Browser only.
-//
-// - bb.js's WebAssembly comes from the page's own origin (`wasmPath`, built
-//   by vite.config.ts), not from a data: URL or a CDN.
-// - The CRS is fetched from the page's own origin and checked against the
-//   SHA-256 in artifacts.ts before it is handed to bb.js; bb.js's own CRS
-//   download (Aztec's CDN, cached in IndexedDB) is never used.
-// - Proofs are always made with VERIFIER_TARGET; no caller and no server
-//   chooses the settings.
-import { BackendType, Barretenberg, UltraHonkBackend } from "@aztec-foundation/bb.js";
-import { Noir, acvm, abi } from "@noir-lang/noir_js";
+import { bigintOfBytes } from "iamreal-protocol/bytes.ts";
 import type { Fetch } from "../api.ts";
-import { bigintOfBytes, bytesOfBigint } from "iamreal-protocol/bytes.ts";
 import type { CircuitName } from "../issuers.ts";
-import { CRS, CRS_POINTS, type CompiledCircuit, fetchChecked, loadCircuit } from "./artifacts.ts";
-import { PROOF_BYTES, type ProofResult, type Prover, type ThreadMode, VERIFIER_TARGET } from "./prover.ts";
+import { ArtifactError, CIRCUITS, fetchChecked } from "./artifacts.ts";
+import type { KeyCache, ProofRequest } from "./proof-worker.ts";
+import type { KeyDownloadProgress, ProofResult, Prover, ThreadMode } from "./prover.ts";
+import { copyInto, REACTOR_PATH, startReactor } from "./wasm.ts";
+import type { WitnessRequest } from "./witness-worker.ts";
+import { workerCall, workerSession } from "./worker-call.ts";
 
-/**
- * The most threads a proof uses when the page is cross-origin isolated. On a
- * 10-core M1 Max in Chrome (README.md, "Times"), a card_proof_rs4096 proof
- * took 3.4 to 3.8 s with 4 threads, 2.4 to 2.9 s with 8 and 2.7 to 3.2 s
- * with 10: more than 8 bought nothing, and 8 leaves cores to the page.
- */
-export const MAX_PROOF_THREADS = 8;
-
-export function threadMode(maxThreads: number = MAX_PROOF_THREADS): Omit<ThreadMode, "reportedThreads"> {
-  const g = globalThis as { crossOriginIsolated?: boolean; SharedArrayBuffer?: unknown; navigator?: { hardwareConcurrency?: number } };
-  const multithreaded = g.crossOriginIsolated === true && typeof g.SharedArrayBuffer !== "undefined";
-  const cores = g.navigator?.hardwareConcurrency ?? 1;
-  return { multithreaded, threads: multithreaded ? Math.max(1, Math.min(maxThreads, cores)) : 1 };
-}
-
-export interface EngineOptions {
+interface EngineOptions {
   fetch: Fetch;
-  /** Absolute URL of bb.js's single-threaded WebAssembly; the threaded one is next to it. */
-  wasmPath: string;
-  /** For measurements only; the page uses MAX_PROOF_THREADS. */
-  maxThreads?: number;
-  /** Times of each step, for the caller's progress display and measurements. */
+  dataOrigin: string;
   onTiming?: (step: string, ms: number) => void;
 }
 
-let noirReady: Promise<void> | null = null;
-function initNoir(): Promise<void> {
-  // The web builds of acvm_js and noirc_abi load their WebAssembly next to
-  // their module (a file of this page's build).
-  const init = (m: unknown): Promise<unknown> => {
-    const f = (m as { default?: () => Promise<unknown> }).default;
-    return typeof f === "function" ? f() : Promise.resolve();
-  };
-  noirReady ??= Promise.all([init(acvm), init(abi)]).then(() => undefined);
-  return noirReady;
+let reactor: Promise<WebAssembly.Module> | undefined;
+declare const __REACTOR_SHA256__: string;
+
+/** Only the compiled module is shared. Each job gets its own linear memory. */
+export function reactorModule(fetch: Fetch): Promise<WebAssembly.Module> {
+  reactor ??= fetchChecked(fetch, REACTOR_PATH, __REACTOR_SHA256__)
+    .then((bytes) => WebAssembly.compile(bytes as BufferSource))
+    .catch((error) => {
+      reactor = undefined;
+      throw error;
+    });
+  return reactor;
+}
+
+async function proofPublicInputs(module: WebAssembly.Module, proof: Uint8Array, name: CircuitName): Promise<bigint[]> {
+  const { proofLength, publicInputCount } = CIRCUITS[name];
+  if (proof.length !== proofLength) return [];
+  // Use a fresh instance after closing the proving worker. The page reads
+  // the bytes it will send, without trusting side data from the worker.
+  const reactor = await startReactor(module);
+  const input = copyInto(reactor, proof);
+  const out = reactor.alloc(publicInputCount * 32) >>> 0;
+  if (!reactor.proof_public_inputs(input, proof.length, out, publicInputCount)) return [];
+  const bytes = new Uint8Array(reactor.memory.buffer, out, publicInputCount * 32);
+  return Array.from({ length: publicInputCount }, (_, i) => bigintOfBytes(bytes.subarray(i * 32, (i + 1) * 32)));
 }
 
 class Engine implements Prover {
   private readonly opts: EngineOptions;
-  private readonly started: Promise<{ api: Barretenberg; mode: ThreadMode }>;
-  private readonly circuits = new Map<CircuitName, Promise<CompiledCircuit>>();
+  private readonly keys = new WeakMap<AbortSignal, { name: CircuitName; worker: ReturnType<typeof workerSession> }>();
+  private readonly circuits = new Map<CircuitName, Promise<Uint8Array>>();
 
   constructor(opts: EngineOptions) {
     this.opts = opts;
-    this.started = this.start();
-    // Nobody may be waiting yet; the error is reported to whoever calls ready().
-    this.started.catch(() => undefined);
   }
 
-  private time<T>(step: string, p: Promise<T>): Promise<T> {
-    const t = performance.now();
-    return p.then((v) => {
-      this.opts.onTiming?.(step, performance.now() - t);
-      return v;
-    });
-  }
-
-  private async start(): Promise<{ api: Barretenberg; mode: ThreadMode }> {
-    const t0 = performance.now();
-    const base = threadMode(this.opts.maxThreads);
-    let reportedThreads: number | null = null;
-    const logger = (msg: string): void => {
-      const m = /threads: (\d+); shared memory: (true|false)/.exec(String(msg));
-      if (m) reportedThreads = Number(m[1]);
-    };
-    const [api, g1, g2] = await Promise.all([
-      this.time(
-        "bb_backend",
-        Barretenberg.new({ backend: BackendType.WasmWorker, threads: base.threads, wasmPath: this.opts.wasmPath, skipSrsInit: true, logger }),
-      ),
-      this.time("crs_g1_fetch", fetchChecked(this.opts.fetch, CRS.g1.path, CRS.g1.sha256)),
-      this.time("crs_g2_fetch", fetchChecked(this.opts.fetch, CRS.g2.path, CRS.g2.sha256)),
-      this.time("noir_init", initNoir()),
-    ]);
-    // Hand bb.js the checked bytes. It returns the decompressed points so a
-    // caller could cache them; the page does not keep them anywhere.
-    await this.time("crs_init", api.srsInitSrs({ pointsBuf: g1, numPoints: CRS_POINTS, g2Point: g2 }));
-    this.opts.onTiming?.("engine_total", performance.now() - t0);
-    return { api, mode: { ...base, reportedThreads } };
+  private async time<T>(step: string, promise: Promise<T>): Promise<T> {
+    const start = performance.now();
+    const result = await promise;
+    this.opts.onTiming?.(step, performance.now() - start);
+    return result;
   }
 
   async ready(): Promise<ThreadMode> {
-    return (await this.started).mode;
+    await reactorModule(this.opts.fetch);
+    return { threads: 1 };
   }
 
-  async hash2(a: bigint, b: bigint): Promise<bigint> {
-    const { api } = await this.started;
-    const { hash } = await api.poseidon2Hash({ inputs: [bytesOfBigint(a, 32), bytesOfBigint(b, 32)] });
-    return bigintOfBytes(hash);
-  }
-
-  private circuit(name: CircuitName): Promise<CompiledCircuit> {
-    let c = this.circuits.get(name);
-    if (!c) {
-      c = this.time(`circuit_${name}`, loadCircuit(this.opts.fetch, name));
-      this.circuits.set(name, c);
-      // A failed load is not cached: a retry fetches again (and checks again).
-      c.catch(() => this.circuits.delete(name));
+  private circuit(name: CircuitName): Promise<Uint8Array> {
+    let wasm = this.circuits.get(name);
+    if (!wasm) {
+      const { path, sha256 } = CIRCUITS[name];
+      wasm = this.time(`circuit_${name}`, fetchChecked(this.opts.fetch, path, sha256)).catch((error) => {
+        this.circuits.delete(name);
+        throw error;
+      });
+      this.circuits.set(name, wasm);
     }
-    return c;
+    return wasm;
   }
 
   async preloadCircuit(name: CircuitName): Promise<void> {
     await this.circuit(name);
   }
 
-  async prove(name: CircuitName, inputs: Record<string, unknown>): Promise<ProofResult> {
-    const [{ api }, circuit] = await Promise.all([this.started, this.circuit(name)]);
-    const noir = new Noir(circuit as ConstructorParameters<typeof Noir>[0]);
-    const { witness } = await this.time("witness", noir.execute(inputs as Parameters<typeof noir.execute>[0]));
-    const backend = new UltraHonkBackend(circuit.bytecode, api);
-    const proof = await this.time("prove", backend.generateProof(witness, { verifierTarget: VERIFIER_TARGET }));
-    if (proof.proof.length !== PROOF_BYTES) throw new Error(`proof of ${proof.proof.length} bytes, not ${PROOF_BYTES}`);
-    return { proof: proof.proof, publicInputs: proof.publicInputs.map((h) => BigInt(h)) };
+  async loadKey(name: CircuitName, signal: AbortSignal, onDownload?: (progress: KeyDownloadProgress) => void): Promise<void> {
+    const module = await reactorModule(this.opts.fetch);
+    const prepare = async (cache: KeyCache) => {
+      const worker = workerSession(
+        () => new Worker(new URL("./proof-worker.ts", import.meta.url), { type: "module" }),
+        signal,
+      );
+      try {
+        const request: ProofRequest = { prepare: { name, module, dataOrigin: this.opts.dataOrigin, cache } };
+        await worker.call<null, KeyDownloadProgress>(request, [], (progress) => onDownload?.(progress));
+        return worker;
+      } catch (error) {
+        worker.close();
+        throw error;
+      }
+    };
+    const worker = await this.time("key", prepare("default").catch((error: unknown) => {
+      if (!(error instanceof ArtifactError) || !error.integrity) throw error;
+      // Retry once in a fresh worker, after releasing the rejected key's memory.
+      signal.throwIfAborted();
+      onDownload?.({ received: 0, total: null });
+      return prepare("reload");
+    }));
+    this.keys.set(signal, { name, worker });
   }
+
+  async prove(name: CircuitName, inputs: Record<string, unknown>, expected: bigint[], signal: AbortSignal): Promise<ProofResult> {
+    const prepared = this.keys.get(signal);
+    if (!prepared || prepared.name !== name) throw new Error("proving key not ready");
+    this.keys.delete(signal);
+    const { worker } = prepared;
+    let witness: Uint8Array<ArrayBuffer> | undefined;
+    let proof: Uint8Array;
+    try {
+      const wasm = await this.circuit(name);
+      witness = await this.time("witness", workerCall<Uint8Array<ArrayBuffer>>(
+        () => new Worker(new URL("./witness-worker.ts", import.meta.url), { type: "module" }),
+        { wasm, inputs } satisfies WitnessRequest, [], signal,
+      ));
+      // The witness worker is gone before Spartan2 allocates its working memory.
+      proof = await this.time("prove", worker.call<Uint8Array>(
+        { prove: { witness, expected } } satisfies ProofRequest, [witness.buffer],
+      ));
+    } finally {
+      worker.close();
+      if (witness?.byteLength) witness.fill(0);
+    }
+    signal.throwIfAborted();
+    const module = await reactorModule(this.opts.fetch);
+    signal.throwIfAborted();
+    return { proof, publicInputs: await proofPublicInputs(module, proof, name) };
+  }
+
 }
 
-let pageEngine: Engine | null = null;
-
-/**
- * The page's one engine. The first call starts it; later calls return the
- * same engine whatever their options (ADR-0013: retries reuse it).
- */
+/** The page uses one engine for its checked circuit assets. */
 export function proofEngine(opts: EngineOptions): Prover {
-  pageEngine ??= new Engine(opts);
-  return pageEngine;
+  return new Engine(opts);
 }

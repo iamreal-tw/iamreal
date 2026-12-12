@@ -7,7 +7,7 @@
 | 卡片的兩個簽章 | 卡片（`Card.sign`） | 只進證明的私有輸入。場合字串的簽章在裝置上算成匿名編號。流程物件手上的那一份在送出後、取消、流程停下時清成 0；交給電路的輸入在算完證明後覆寫掉（見[已知的限制](known-limits.md)） |
 | 帳號清單 | 這張卡片的現況（`card-state`），持卡人在第 4 步改；裝置不認得的平台上的帳號原樣保留 | 宣告碼、紀錄（送出時）；按「預覽個人檔案」時，只有那一列的帳號放進平台帳號頁面的網址，在新分頁開（見[預覽個人檔案](profile-preview.md)） |
 | 平台表（有哪些平台、帳號名稱的格式） | 後端（`GET /api/v1/config`） | 只用來決定提供哪些平台和檢查輸入的帳號；不決定場合字串；顯示名稱不用 |
-| 匿名編號 | 裝置自己算（`protocol/src/scoped-id.ts`） | `POST /api/v1/card-state` 的內容（不放網址）；紀錄；換卡面時 `POST /api/v1/card-face` 的內容 |
+| 匿名編號 | 裝置對場合字串的簽章依規格算 SHA-256（`protocol/src/scoped-id.ts`） | `POST /api/v1/card-state` 的內容（不放網址）；紀錄；換卡面時 `POST /api/v1/card-face` 的內容 |
 | 短編號 | 送出的結果（`Done.shortId`） | 第 6 步：`POST /api/v1/card-page`、`POST /api/v1/face-preview` 的內容，不放網址（#736 第 25 點）。卡是後端自己畫的那一張時不要它的圖（`/p/<短編號>/card.png` 會把短編號放在網址上），放頁面自己排的小卡 |
 | 換卡面的許可 | 送出的結果（`face_permit`） | 只放在記憶體（`Done.facePermit`）；換卡面時 `POST /api/v1/card-face` 的內容。後端說過期了就丟掉 |
 | 場合字串 | 寫死的公開的證明紀錄的那一個（`protocol/src/scope.ts`，哪一份證明紀錄由建置決定：`src/target.ts` 的 `PROOF_LOG`） | 卡片簽；紀錄 |

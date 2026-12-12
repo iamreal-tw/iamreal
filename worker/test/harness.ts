@@ -3,15 +3,16 @@
 // A test sends it HTTP requests, runs its schedule, reads the files it wrote
 // to the simulated R2 bucket, and sets its clock. Nothing here needs a
 // Cloudflare account, and nothing sends a request to MOICA.
+import { spawn } from "node:child_process";
 import { copyFileSync, cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { Agent, type Server, createServer, request as httpRequest } from "node:http";
+import { Agent, type IncomingMessage, type Server, type ServerResponse, createServer, request as httpRequest } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import { join } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import * as zlib from "node:zlib";
 import { createTestHarness, unstable_readConfig } from "wrangler";
 import { siteHeaders } from "../scripts/site-files.ts";
-import { CIRCUITS } from "../src/circuits.ts";
+import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import type { NewestCrls } from "../src/crl-index.ts";
 import type { FaceFields, FacesNow, Listing, Relisting, SeriesMade, Setting, Step } from "../src/face-list.ts";
 import type { IssuerKey, IssuerName } from "../src/issuers.ts";
@@ -23,6 +24,26 @@ import { WORKER_DIR, buildWorker } from "./build.ts";
 import { testIssuers } from "./crls.ts";
 
 export { testIssuers } from "./crls.ts";
+
+/** The same Rust binary built into the image. Ordinary Worker tests need no Docker. */
+export const CRL_ROOT_COMMAND = process.env.IAMREAL_CRL_ROOT ?? join(WORKER_DIR, "../device-core/target/release/iamreal-crl-root");
+
+export function sendTreeRoot(req: IncomingMessage, res: ServerResponse): void {
+  const child = spawn(CRL_ROOT_COMMAND, { stdio: ["pipe", "pipe", "ignore"] });
+  const chunks: Buffer[] = [];
+  child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+  child.on("error", () => res.writeHead(503).end("Build iamreal-crl-root before running the mirror tests"));
+  child.stdin.on("error", () => {}); // The exit status is the verdict.
+  child.on("close", (code) => {
+    if (res.writableEnded) return;
+    if (code !== 0) res.writeHead(503).end();
+    else res.end(Buffer.concat(chunks));
+  });
+  res.on("close", () => {
+    if (!res.writableFinished) child.kill();
+  });
+  req.pipe(child.stdin);
+}
 
 /** The cron expression of the test environment (wrangler.jsonc). */
 export const HOURLY = "0 * * * *";
@@ -66,6 +87,7 @@ export class FakeMoica {
     const moica = new FakeMoica(server);
     server.on("request", (req, res) => {
       const path = req.url ?? "";
+      if (req.method === "POST" && path === "/crl-tree") return sendTreeRoot(req, res);
       const issuer = (Object.keys(TEST_CRL_PATHS) as IssuerName[]).find((i) => TEST_CRL_PATHS[i] === path);
       moica.requests.push({ issuer, path, userAgent: req.headers["user-agent"], headers: req.headers });
       const answer = moica.#answers.get(path);
@@ -144,7 +166,7 @@ export interface StoredFile {
 
 /** What the tests use of an R2 bucket binding. */
 interface Bucket {
-  put(key: string, value: Uint8Array | string, options?: { httpMetadata?: { cacheControl?: string; contentType?: string } }): Promise<unknown>;
+  put(key: string, value: Uint8Array | string, options?: { httpMetadata?: { cacheControl?: string; contentType?: string }; customMetadata?: Record<string, string> }): Promise<unknown>;
   delete(key: string): Promise<void>;
   list(options?: { prefix?: string; cursor?: string }): Promise<{ objects: { key: string }[]; truncated: boolean; cursor?: string }>;
   get(key: string): Promise<{ arrayBuffer(): Promise<ArrayBuffer>; httpMetadata?: { cacheControl?: string; contentType?: string }; uploaded: Date; etag: string } | null>;
@@ -167,7 +189,7 @@ export interface TestWorker {
    * `Cache-Control` and the `Content-Type` the file carries; without
    * them, none.
    */
-  putFile(key: string, bytes: Uint8Array | string, cacheControl?: string, contentType?: string): Promise<void>;
+  putFile(key: string, bytes: Uint8Array | string, cacheControl?: string, contentType?: string, customMetadata?: Record<string, string>): Promise<void>;
   deleteFile(key: string): Promise<void>;
   /**
    * The objects of the connection log's bucket (ADR-0022), in the order of
@@ -315,11 +337,6 @@ export interface TestWorker {
    * tests that are about everything but the proof.
    */
   setVerifier(which: "real" | "stand-in"): Promise<void>;
-  /**
-   * Asks the Worker's proof verifier (src/in-worker.ts) through the test
-   * build's `POST /__test/verify`: true if the proof is accepted.
-   */
-  verify(circuit: string, proof: Uint8Array, publicInputs: readonly Uint8Array[]): Promise<boolean>;
   /**
    * The object of a proof log that was cleared: one the settings named before
    * they were given another name (README.md, "清空測試的證明紀錄"). No request
@@ -496,10 +513,7 @@ export interface TestWorker {
     stored(): Promise<StoredProofLog>;
     /**
      * How many records the object keeps, and the first and the last `seq`
-     * among them (test build, `GET /__test/proof-log/kept`): for a proof log
-     * that keeps more than `stored()` can answer with, which is some 1,600
-     * records (test-build/card-door.ts, `KeptRecords`, says what is known
-     * of that limit).
+     * among them (test build, `GET /__test/proof-log/kept`), without reading the records.
      */
     kept(): Promise<KeptRecords>;
     /** The names of the tables of the object's SQLite, in byte order (test build, `GET /__test/proof-log/tables`). */
@@ -555,8 +569,14 @@ export type { BucketFault, CardToWrite, KeptRecords, RuleEvent, RuleStateAnswer,
 const DEPLOYED_PROOF_LOG_OBJECT = String(unstable_readConfig({ config: join(WORKER_DIR, "wrangler.jsonc"), env: "test" }, { hideWarnings: true }).vars.PROOF_LOG_OBJECT_NAME);
 
 export interface StartOptions {
+  /** Loopback address of the verifier server for the real proof vectors. */
+  readonly proofContainerUrl?: string;
+  /** Timestamp the app harness's requests in Node and in the test Worker. */
+  readonly requestTiming?: boolean;
   /** How long the mirror waits for the fake MOICA, in milliseconds. The deployed build waits minutes (src/target.ts). */
   readonly crlTimeoutMs?: number;
+  /** Override the build deadline to exercise timeout without a minute-long wait. */
+  readonly crlTreeTimeoutMs?: number;
   /**
    * Settings of the environment to start with in place of wrangler.jsonc's:
    * which proof log (`PROOF_LOG_KIND`) and the name of its object
@@ -719,8 +739,9 @@ function decoded(answer: WorkerAnswer): Buffer {
  * 500; a redirect to the same origin is followed as fetch follows one, and one to another origin, which would leave the
  * local workerd, is an error.
  */
-async function toWorker(connections: Connections, entry: URL, input: string, init: RequestInit = {}): Promise<Response> {
+async function toWorker(connections: Connections, entry: URL, input: string, init: RequestInit = {}, requestTiming = false): Promise<Response> {
   const first = new Request(new URL(input, entry), init);
+  const timingId = requestTiming ? first.headers.get("x-iamreal-test-request-id") : null;
   let target = new URL(first.url);
   let method = first.method;
   let body = first.body === null ? undefined : Buffer.from(await first.arrayBuffer());
@@ -741,9 +762,16 @@ async function toWorker(connections: Connections, entry: URL, input: string, ini
       "mf-disable-pretty-error": "true",
       ...(body !== undefined && { "content-length": String(body.length) }),
     };
+    const dispatched = timingId === null ? 0 : performance.now();
     const answer = await connections.roundTrip(method, `${target.pathname}${target.search}`, headers, body, init.signal ?? undefined);
+    const received = timingId === null ? 0 : performance.now();
     const bytes = decoded(answer);
     const encoding = answer.headers.get("content-encoding");
+    if (timingId !== null) {
+      console.log(`app-backend timing ${JSON.stringify({ phase: "worker_body", id: timingId, atMs: Date.now(), status: answer.status,
+        roundTripMs: +(received - dispatched).toFixed(2), decodeMs: +(performance.now() - received).toFixed(2),
+        encodedBytes: answer.bytes.length, decodedBytes: bytes.length })}`);
+    }
     if (encoding !== null) {
       answer.headers.delete("content-encoding");
       answer.headers.set("mf-content-encoding", encoding);
@@ -783,13 +811,13 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
   const moica = await FakeMoica.start();
   mkdirSync(join(WORKER_DIR, "test-output"), { recursive: true });
   const dir = mkdtempSync(join(WORKER_DIR, "test-output", "worker-"));
-  // The Worker runs from a copy of wrangler.jsonc (byte for byte, unless the test asked for other per-IP limits) in a directory of this test's own: the
-  // configuration is the deployed one, and "assets.directory" (./site) is then this test's, so that tests
-  // running at once do not share the card proof page's files. The files of site/ in the repository (the style
-  // sheet) are copied as they are.
+  // The assets resolve beside the copy. Only the Container tests start an
+  // image, separately, with rebuilt keys. Most suites use the stand-in.
   const run = mkdtempSync(join(WORKER_DIR, "test-output", "run-"));
-  if (options.rateLimits === undefined) copyFileSync(join(WORKER_DIR, "wrangler.jsonc"), join(run, "wrangler.jsonc"));
-  else writeFileSync(join(run, "wrangler.jsonc"), withRateLimits(readFileSync(join(WORKER_DIR, "wrangler.jsonc"), "utf8"), options.rateLimits));
+  copyFileSync(join(WORKER_DIR, "container.Dockerfile"), join(run, "container.Dockerfile"));
+  const configured = readFileSync(join(WORKER_DIR, "wrangler.jsonc"), "utf8")
+    .replace(/^\{/m, '{\n  "dev": { "enable_containers": false },');
+  writeFileSync(join(run, "wrangler.jsonc"), options.rateLimits === undefined ? configured : withRateLimits(configured, options.rateLimits));
   cpSync(join(WORKER_DIR, "site"), join(run, "site"), { recursive: true, filter: (source) => source !== join(WORKER_DIR, "site", "proof") });
   if (options.proofFiles !== undefined) cpSync(options.proofFiles, join(run, "site", "proof"), { recursive: true });
   // site/_headers in the repository is a test log's site's; a production log's has its own.
@@ -797,7 +825,15 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
   const server = createTestHarness({ root: run, workers: [{ configPath: "wrangler.jsonc", env: "test", prebuiltWorkerDir: dir }, ...(options.alongside ?? [])] });
   let url: URL;
   try {
-    buildWorker("test", dir, { moica: moica.origin, issuers: options.issuers ?? testIssuers(), crlTimeoutMs: options.crlTimeoutMs ?? 2000, crlCatchUpMs: options.crlCatchUpMs ?? CRL_CATCH_UP_MS });
+    buildWorker("test", dir, {
+      moica: moica.origin,
+      proofContainerUrl: options.proofContainerUrl,
+      requestTiming: options.requestTiming,
+      crlTreeTimeoutMs: options.crlTreeTimeoutMs,
+      issuers: options.issuers ?? testIssuers(),
+      crlTimeoutMs: options.crlTimeoutMs ?? 2000,
+      crlCatchUpMs: options.crlCatchUpMs ?? CRL_CATCH_UP_MS,
+    });
     ({ url } = await server.listen());
   } catch (e) {
     await moica.close();
@@ -822,7 +858,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
   };
   const connections = new Connections(url);
   /** A request to the Worker (`toWorker`): the harness's own to `/__test/…`, and those of `fetch` below, which also keeps the challenges it is given. */
-  const send = (input: string, init?: RequestInit): Promise<Response> => toWorker(connections, url, input, init);
+  const send = (input: string, init?: RequestInit): Promise<Response> => toWorker(connections, url, input, init, options.requestTiming);
   let settings: TestSettings = {};
   const proofLogObject = (): { name: string } => ({ name: settings.PROOF_LOG_OBJECT_NAME ?? DEPLOYED_PROOF_LOG_OBJECT });
   /** The objects the settings named before and no longer do, that `switchProofLog` has yet to start with settings that make them replaced ones. */
@@ -927,14 +963,9 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       const res = await send("/__test/verifier", { method: "PUT", body: which });
       if (res.status !== 204) throw new Error(`choosing the verifier: HTTP ${res.status}`);
     },
-    async verify(circuit, proof, publicInputs) {
-      const hex = (b: Uint8Array): string => Buffer.from(b).toString("hex");
-      const res = await send("/__test/verify", { method: "POST", body: JSON.stringify({ circuit, proof: hex(proof), publicInputs: publicInputs.map(hex) }) });
-      if (res.status !== 200) throw new Error(`verifying: HTTP ${res.status} ${await res.text()}`);
-      return ((await res.json()) as { verified: boolean }).verified;
-    },
-    async putFile(key, bytes, cacheControl, contentType) {
-      await (await bindings()).DATA.put(key, bytes, { httpMetadata: { ...(cacheControl !== undefined && { cacheControl }), ...(contentType !== undefined && { contentType }) } });
+
+    async putFile(key, bytes, cacheControl, contentType, customMetadata) {
+      await (await bindings()).DATA.put(key, bytes, { ...(customMetadata && { customMetadata }), httpMetadata: { ...(cacheControl !== undefined && { cacheControl }), ...(contentType !== undefined && { contentType }) } });
     },
     async deleteFile(key) {
       await (await bindings()).DATA.delete(key);
@@ -1148,9 +1179,10 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
             challenge,
             issuer: "G3",
             smt_root: "0".repeat(64),
-            circuit: CIRCUITS.card_proof_rs4096.verificationKeySha256,
-            // Placeholder bytes: no proof for the real verifier, and rejected by the stand-in (first byte 1).
-            proof: Buffer.concat([Buffer.from([1]), Buffer.alloc(14655)]).toString("base64"),
+            // A challenge lookup happens before circuit selection. An unknown
+            // digest avoids invoking the Container for a known challenge.
+            circuit: "0".repeat(64),
+            proof: Buffer.alloc(CIRCUITS.card_proof_rs4096.proofLength, 1).toString("base64"),
           };
           const res = await send("/api/v1/records", { method: "POST", body: JSON.stringify(body) });
           const { error } = (await res.json()) as { error?: string };

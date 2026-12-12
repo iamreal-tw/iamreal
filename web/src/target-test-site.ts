@@ -41,6 +41,7 @@ export const COMPONENT_ORIGIN = "http://localhost:61161";
 
 /** The test log's data domain (ADR-0027, ADR-0028). The test site's Content-Security-Policy allows it in `connect-src` (README.md). */
 export const DATA_ORIGIN = "https://test-data.iamreal.tw";
+export { TEST_PROVING_KEY_ORIGIN as PROVING_KEY_ORIGIN } from "iamreal-protocol/circuits.ts";
 
 export const IDLE_LIMIT_MS: number = IDLE_MS;
 

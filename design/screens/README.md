@@ -50,17 +50,17 @@ Android 的圖，功能的 PR 不重拍、不提交；要換的時候另開一�
 ```
 pnpm screens          # 全部：網站，加上兩個 app（要 Mac、Xcode、開著的 Android 模擬器）
 pnpm screens web      # 網站的全部
-pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
+pnpm screens pages    # 只拍訪客的頁面，一分鐘以內
 ```
 
 | 組 | 拍什麼 | 另外要什麼 |
 |---|---|---|
 | `pages` | 訪客的頁面 | 無 |
-| `card-proof` | 網頁的過卡流程（跑 `pnpm test:ui`） | `IAMREAL_BB`、`pnpm fetch-crs`（[怎麼單獨執行和測試](../../web/docs/run-and-test.md)） |
+| `card-proof` | 網頁的過卡流程（跑 `pnpm test:ui`） | 依[瀏覽器測試的準備步驟](../../web/docs/run-and-test.md)重建電路產物，建置本機驗證器、建樹指令和 WASM |
 | `studio` | 設計師後台（跑 `test/worker-studio.ts`） | 無 |
 | `maintainer` | 維護者看數字的那一頁 | 無 |
 | `ios` | 實作版（iOS）的那幾張 | 先在 `ios/` 跑 `./build-core.sh simulator`；模擬器不是 iPhone 17 時設 `IAMREAL_IOS_DESTINATION` |
-| `android` | 實作版（Android）的那幾張 | `IAMREAL_BB`、一個開著的模擬器（[模擬器上過一次卡](../../android/docs/build.md#模擬器上過一次卡)） |
+| `android` | 實作版（Android）的那幾張 | 依[模擬器上過一次卡](../../android/docs/build.md#模擬器上過一次卡)準備電路產物、本機驗證器和建樹指令，並開啟模擬器 |
 
 網站的每一組都要 Chrome；不在 macOS 預設的位置時設 `CHROME`。`--out <目錄>` 寫到別的地方；`--last-run` 拿測試上一次拍的，不重跑測試。
 
@@ -118,6 +118,7 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 | `card-proof-web-3-busy-desktop.png` | 第 3 步：卡片簽完、查現況時人太多，「再試一次」 | 實作版 |
 | `card-proof-web-5-busy-desktop.png` | 第 5 步：拿題目時人太多，「回到上一步」「再試一次」 | 實作版 |
 | `card-proof-web-2-read-desktop.png` | 第 2 步：讀取卡片 | 實作版 |
+| `card-proof-web-2-download-desktop.png` | 第 2 步：下載檔案的進度 | 實作版 |
 | `card-proof-web-2-read-revoked-desktop.png` | 第 2 步：憑證已經被廢止，停在這裡 | 實作版 |
 | `card-proof-web-3-pin-desktop.png` | 第 3 步：輸入 PIN 碼 | 實作版 |
 | `card-proof-web-4-accounts-first-desktop.png` | 第 4 步：你的帳號，還沒宣告過 | 實作版 |
@@ -128,6 +129,7 @@ pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
 | `card-proof-web-5-confirm-switch-desktop.png` | 第 5 步：確認，更換 | 實作版 |
 | `card-proof-web-5-confirm-withdraw-desktop.png` | 第 5 步：確認，停用 @帳號 的島民證明 | 實作版 |
 | `card-proof-web-5-progress-desktop.png` | 第 5 步：進行中 | 實作版 |
+| `card-proof-web-5-submit-desktop.png` | 第 5 步：等待送出回應的時間 | 實作版 |
 | `card-proof-web-6-your-card-desktop.png` | 第 6 步：你的島民證明，這張卡片的第一筆紀錄，還沒選過卡面（清單裡沒有預設的卡面，放頁面自己排的小卡） | 實作版 |
 | `card-proof-web-6-your-card-picked-desktop.png` | 第 6 步，共 6 步：帳號沒變，沒有那一排卡面，也沒有「放到 Threads」；按「換一張卡面」換過一張，卡是那一張。卡面是測試自己的圖 | 實作版 |
 | `card-proof-web-6-faces-desktop.png` | 第 6 步：按「看全部」之後的卡面頁，點了另一張，還沒有換 | 實作版 |

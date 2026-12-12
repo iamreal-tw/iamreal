@@ -1,15 +1,11 @@
 // Build of web/. Besides bundling, it makes the page load everything from its
-// own origin, but the CRL archive, which is on the data domain of the build's
-// target (README.md, "Content-Security-Policy" and "資料網域"):
+// own origin, except the CRL archive and proving keys, whose domains come
+// from the build's target (docs/urls.md).
 //
-// - bb.js ships its WebAssembly as data: URLs inside two JavaScript modules.
-//   The build writes them out as files (bb/barretenberg.wasm.gz and
-//   bb/barretenberg-threads.wasm.gz) and replaces the two modules with empty
-//   ones; the engine passes bb.js the file's URL (`wasmPath`).
-// - The compiled circuits (circuits/) and the CRS (crs/, fetched by
-//   scripts/fetch-crs.mjs) are copied to the same paths in the build. The
-//   page checks each against the SHA-256 in src/prover/artifacts.ts.
-//
+// The browser prover and the witness calculators are built by
+// scripts/build-wasm.sh and served from this origin. The proving keys
+// are fetched separately from the target's proving key domain.
+
 // Modes (the pages' four are built for the path /proof/, `base`; engine for /):
 //
 // - production (`pnpm build`): the page (index.html), with MOICA's issuer
@@ -35,8 +31,8 @@
 //   YYYY-MM-DD: who builds for a deploy passes the one of the Worker's
 //   settings (worker/wrangler.jsonc). Without it this mode is not built.
 // - engine: the engine's own headless test page (test/e2e/run.ts, its root).
-import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { createRequire } from "node:module";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type Plugin, defineConfig } from "vite";
@@ -45,33 +41,23 @@ import { type Plugin, defineConfig } from "vite";
 import { type ProofLog, scopeOf } from "../protocol/src/scope.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const require = createRequire(import.meta.url);
-// The package's "require" entry is dest/node-cjs/index.js; the browser build is next to it.
-const bbBrowser = join(dirname(require.resolve("@aztec-foundation/bb.js")), "..", "browser");
-const BB_WASM_MODULES: Record<string, string> = {
-  "barretenberg.js": "bb/barretenberg.wasm.gz",
-  "barretenberg-threads.js": "bb/barretenberg-threads.wasm.gz",
-};
-const fetchCodeDir = join(bbBrowser, "barretenberg_wasm", "fetch_code", "browser");
+const spartan = join(here, "spartan");
+const calculatorModule = "iamreal:witness-calculator";
+const reactorFile = join(spartan, "browser_proof.wasm");
 
-function wasmOfModule(file: string): Uint8Array {
-  const text = readFileSync(join(fetchCodeDir, file), "utf8");
-  const m = /"data:application\/gzip;base64,([A-Za-z0-9+/=]+)"/.exec(text);
-  if (!m) throw new Error(`no data: URL in bb.js ${file}`);
-  return Buffer.from(m[1]!, "base64");
-}
-
-/** bb.js's two data: URL modules become empty; the page and the tree workers pass `wasmPath`. */
-function noDataUrlWasm(): Plugin {
+function witnessCalculator(): Plugin {
+  const id = `\0${calculatorModule}`;
   return {
-    name: "iamreal-no-data-url-wasm",
-    enforce: "pre",
-    load(id) {
-      const file = id.split("?")[0]!;
-      for (const name of Object.keys(BB_WASM_MODULES)) {
-        if (file === join(fetchCodeDir, name)) return `export default "";`;
-      }
-      return null;
+    name: "iamreal-witness-calculator",
+    resolveId: (source) => source === calculatorModule ? id : undefined,
+    load(source) {
+      if (source !== id) return;
+      const calculator = join(spartan, "witness-calculator.js");
+      this.addWatchFile(calculator);
+      // Asset-free build tests still exercise the page and its bundle.
+      if (existsSync(calculator)) return readFileSync(calculator, "utf8");
+      if (existsSync(reactorFile)) this.error("spartan/witness-calculator.js is missing: run scripts/build-wasm.sh");
+      return 'export default () => { throw new Error("witness calculator unavailable"); }';
     },
   };
 }
@@ -80,19 +66,13 @@ function ownOriginAssets(): Plugin {
   return {
     name: "iamreal-own-origin-assets",
     generateBundle() {
-      for (const [name, out] of Object.entries(BB_WASM_MODULES)) {
-        this.emitFile({ type: "asset", fileName: out, source: wasmOfModule(name) });
-      }
-      for (const f of readdirSync(join(here, "circuits")).filter((f) => f.endsWith(".json"))) {
-        this.emitFile({ type: "asset", fileName: `circuits/${f}`, source: readFileSync(join(here, "circuits", f)) });
-      }
-      const crs = join(here, "crs");
-      if (!existsSync(crs)) {
-        this.warn("crs/ is missing: run `node scripts/fetch-crs.mjs`; the page cannot prove without it");
-        return;
-      }
-      for (const f of readdirSync(crs).filter((f) => f.endsWith(".dat"))) {
-        this.emitFile({ type: "asset", fileName: `crs/${f}`, source: readFileSync(join(crs, f)) });
+      for (const f of ["browser_proof.wasm", "card_proof_rs2048.wasm", "card_proof_rs4096.wasm"]) {
+        const path = join(spartan, f);
+        if (!existsSync(path)) {
+          this.warn(`spartan/${f} is missing: run scripts/build-wasm.sh before serving the page`);
+          continue;
+        }
+        this.emitFile({ type: "asset", fileName: `spartan/${f}`, source: readFileSync(path) });
       }
     },
   };
@@ -162,17 +142,18 @@ export default defineConfig(({ mode }) => {
     // The pages are served under /proof/ (the card proof page at /proof,
     // worker/README.md "Static Assets"); the engine's own test page at /. src/base.ts reads it for the page's own paths.
     base: pages ? "/proof/" : "/",
-    plugins: [noDataUrlWasm(), ownOriginAssets(), ...(Object.hasOwn(OTHER_TARGETS, mode) ? [otherTarget(OTHER_TARGETS[mode]!)] : []), ...(mode === "testsite" ? [testProofLogEntry()] : [])],
+    plugins: [ownOriginAssets(), ...(Object.hasOwn(OTHER_TARGETS, mode) ? [otherTarget(OTHER_TARGETS[mode]!)] : []), ...(mode === "testsite" ? [testProofLogEntry()] : [])],
     // The JSON text, as a string in the script: JSON.stringify twice.
-    ...(mode === "testsite" && { define: { __IAMREAL_TEST_PROOF_LOG_MARK__: JSON.stringify(testProofLogMark()) } }),
+    define: {
+      __REACTOR_SHA256__: JSON.stringify(existsSync(reactorFile) ? createHash("sha256").update(readFileSync(reactorFile)).digest("hex") : ""),
+      ...(mode === "testsite" && { __IAMREAL_TEST_PROOF_LOG_MARK__: JSON.stringify(testProofLogMark()) }),
+    },
     build: {
       target: "es2022",
       assetsInlineLimit: 0,
       sourcemap: false,
       ...(pages && { rollupOptions: { input: { index: join(here, "index.html") } } }),
     },
-    // Worker bundles are built separately and need the plugin too.
-    worker: { format: "es" as const, plugins: () => [noDataUrlWasm()] },
-    optimizeDeps: { exclude: ["@aztec-foundation/bb.js", "@noir-lang/noir_js"] },
+    worker: { format: "es" as const, plugins: () => [witnessCalculator()] },
   };
 });

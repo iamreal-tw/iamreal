@@ -57,6 +57,7 @@ extension Screens {
         /// Today, Taiwan's date: how long ago the last card proof was is counted to it.
         var today: Day
         var display: ProofDisplay? = nil
+        var interruptedProof = false
     }
 
     /// What a card proof that left an account did, as the home screen says it right after it (#1003).
@@ -112,6 +113,12 @@ extension Screens {
     /// The home screen. `kept`: the island proof the phone keeps, if any.
     func home(_ kept: KeptProof?, _ state: HomeState) -> Screen {
         var warnings: [Notice] = []
+        if state.interruptedProof {
+            warnings.append(Notice(
+                text: appCopy("interrupted_proof.body"),
+                button: Button(label: appCopy("interrupted_proof.close"), action: .dismissInterruptedProof),
+                stop: true, title: appCopy("interrupted_proof.title")))
+        }
         if let updateFrom = state.updateFrom {
             warnings.append(Notice(text: copy("app_before.update_soon", ["min_app_from": updateFrom, "store": Self.store]), button: update))
         }

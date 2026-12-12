@@ -5,7 +5,7 @@
 // is built or started; the one Go program here is iamreal-verify, which
 // re-verifies what the Worker published.
 //
-//   IAMREAL_BB=/path/to/bb node --experimental-strip-types test/e2e/ui.ts [1|2]
+//   node --experimental-strip-types test/e2e/ui.ts [1|2]
 //
 // In two halves, each with a back end, a component and a browser of its own,
 // so that the workflow can run them at the same time (#1034,
@@ -72,7 +72,7 @@
 //    (the sentence that says so), and an answer lost after the server appended the
 //    record (challenge_used, then the card's state shows the list); a
 //    platform table with Threads only (steps 5 and 7 name the one platform).
-// 6. Checks the response headers, that the page is cross-origin isolated,
+// 6. Checks the response headers, that the page runs without cross-origin isolation,
 //    that no Content-Security-Policy was violated, that the page and its
 //    workers connected to nothing but their own origin (the component's
 //    window aside), and that the browser's storage holds the CRL numbers
@@ -98,7 +98,20 @@
 //              before it left (the card's records, the day), and begins
 //              with the half and the day it is in when they change
 
-await import("./tools/run.ts");
+import type { Browser } from "./cdp.ts";
+import { HALF, check } from "./tools/run.ts";
+
+/** Each half runs one build check. Neither needs a card or a proof. */
+async function checkBuild(browser: Browser): Promise<void> {
+  const build = HALF === "1" ? await import("./sections/production-build.ts") : await import("./sections/test-site-build.ts");
+  console.log(`\n== ${build.name}`);
+  try {
+    await build.checkBuild(browser);
+  } catch (e) {
+    check(false, `${build.name}: ${e instanceof Error ? e.stack : String(e)}`);
+  }
+}
+
 await import("./tools/copy.ts");
 await import("./tools/cards.ts");
 await import("./tools/server.ts");
@@ -135,8 +148,7 @@ await import("./sections/storage.ts");
 await import("./sections/older-crl.ts");
 await import("./sections/connections.ts");
 await import("./sections/opened-by-another-site.ts");
-await import("./sections/production-build.ts");
-await import("./sections/test-site-build.ts");
+await checkBuild((await import("./tools/browser.ts")).browser);
 await import("./sections/the-end.ts");
 
 export {};

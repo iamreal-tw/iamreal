@@ -264,17 +264,28 @@ final class KeptProofs {
     /// the kept ordinal: a short ID is not certain to be one card's (#732).
     /// None with that ordinal, or none at all: it is gone, and deleted.
     @discardableResult
-    func refresh() async -> Refreshed {
-        guard let kept = proof, let backend else { return .failed }
+    func refresh(requestsStarted: (() -> Void)? = nil) async -> Refreshed {
+        guard let kept = proof, let backend else {
+            requestsStarted?()
+            return .failed
+        }
         let at = generation
         asked += 1
         let turn = asked
+        let needsEarlyImage = kept.ordinal != nil && kept.cardImageVersion != nil &&
+            (kept.cardImage == nil || kept.cardImageOf != kept.cardImageVersion)
+        var starting = needsEarlyImage ? 2 : 1
+        func started() {
+            starting -= 1
+            if starting == 0 { requestsStarted?() }
+        }
         // The version is known and its image is not here (right after a card proof, whose answer gave it): asked for at the
         // same time, not once the server said the version again (#880).
         let early: Task<Void, Never>? = kept.ordinal.flatMap { ordinal in
-            guard kept.cardImageVersion != nil, kept.cardImage == nil || kept.cardImageOf != kept.cardImageVersion else { return nil }
+            guard needsEarlyImage else { return nil }
             return Task {
                 // Kept as soon as it is here, whether or not `card-page` answers.
+                started()
                 guard let image = try? await backend.cardImage(shortID: kept.shortID, ordinal: ordinal),
                       generation == at, var now = proof, now.cardImageVersion == kept.cardImageVersion
                 else { return }
@@ -290,6 +301,7 @@ final class KeptProofs {
         }
         let body: Data
         do {
+            started()
             body = try await backend.cardPage(shortID: kept.shortID)
         } catch let failure as BackendFailure where failure.code == "proof_unknown" {
             if generation == at, turn > answered, turn > answeredDisplay { forget() } else { acceptDisplay(.unavailable) }

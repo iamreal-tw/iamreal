@@ -91,16 +91,16 @@ func dataFiles(n int, fps string) map[string][]byte {
 func runData(t *testing.T, source string, extra ...string) (int, string, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	args := append([]string{"-bb", "bb", "-crs", "crs", "-data", source}, extra...)
+	args := append([]string{"-spartan-verify", "spartan-verify", "-vk-dir", "vk", "-data", source}, extra...)
 	code := run(args, &out, &errOut, fakeDeps(allVerify{}, everyRoot{}))
 	return code, out.String(), errOut.String()
 }
 
 func TestDataURL(t *testing.T) {
-	fps := fingerprints(fingerprintEntry("2026-11-16", 0), fingerprintEntry("2026-11-17", 1000), fingerprintEntry("2026-11-20", 2001))
-	srv := serveData(t, dataFiles(2001, fps))
+	fps := fingerprints(fingerprintEntry("2026-11-16", 0), fingerprintEntry("2026-11-17", 100), fingerprintEntry("2026-11-20", 201))
+	srv := serveData(t, dataFiles(201, fps))
 	code, out, errOut := runData(t, srv.URL)
-	if code != exitAllValid || !strings.Contains(out, "records: 2001\nfingerprint: "+prooflog.Fingerprint(longProofLog())) ||
+	if code != exitAllValid || !strings.Contains(out, "records: 201\nfingerprint: "+prooflog.Fingerprint(longProofLog())) ||
 		!strings.Contains(errOut, "fingerprints.jsonl: 3 line(s), every fingerprint is the proof log's") ||
 		!strings.Contains(errOut, "hashes/: 3 list(s), every list is the proof log's") {
 		t.Fatalf("exit %d\n%.300s\n%s", code, out, errOut)
@@ -114,10 +114,10 @@ func TestDataURL(t *testing.T) {
 	// summary (not there: a 404 each).
 	want := []string{
 		"GET crl/index.jsonl",
-		"GET proof-log/0000000000000000.jsonl", "GET proof-log/0000000000001000.jsonl", "GET proof-log/0000000000002000.jsonl",
+		"GET proof-log/0000000000000000.jsonl", "GET proof-log/0000000000000100.jsonl", "GET proof-log/0000000000000200.jsonl",
 		"GET proof-log/card-state/2026-11-20.jsonl",
 		"GET proof-log/fingerprints.jsonl",
-		"GET proof-log/hashes/0000000000000000.txt", "GET proof-log/hashes/0000000000001000.txt", "GET proof-log/hashes/0000000000002000.txt",
+		"GET proof-log/hashes/0000000000000000.txt", "GET proof-log/hashes/0000000000000100.txt", "GET proof-log/hashes/0000000000000200.txt",
 		"GET proof-log/redactions.jsonl",
 		"GET summary/2026-11-20.jsonl",
 	}
@@ -128,10 +128,10 @@ func TestDataURL(t *testing.T) {
 
 // The same layout in a local directory.
 func TestDataDirectory(t *testing.T) {
-	fps := fingerprints(fingerprintEntry("2026-11-16", 0), fingerprintEntry("2026-11-20", 2001))
-	dir := writeDir(t, dataFiles(2001, fps), "-")
+	fps := fingerprints(fingerprintEntry("2026-11-16", 0), fingerprintEntry("2026-11-20", 201))
+	dir := writeDir(t, dataFiles(201, fps), "-")
 	code, out, errOut := runData(t, dir)
-	if code != exitAllValid || !strings.Contains(out, "records: 2001\n") || !strings.Contains(errOut, "every list is the proof log's") {
+	if code != exitAllValid || !strings.Contains(out, "records: 201\n") || !strings.Contains(errOut, "every list is the proof log's") {
 		t.Fatalf("exit %d\n%.300s\n%s", code, out, errOut)
 	}
 }
@@ -146,9 +146,9 @@ func TestOnlyUpToTheCount(t *testing.T) {
 		count     int
 		asked     int // log files asked for
 	}{
-		{"a full file after the count", 1001, 1000, 1},
-		{"records after the count in the last file", 1000, 999, 1},
-		{"both", 2001, 1500, 2},
+		{"a full file after the count", 200, 100, 1},
+		{"records after the count in the last file", 100, 99, 1},
+		{"both", 201, 150, 2},
 		{"nothing published yet", 1, 0, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -178,16 +178,16 @@ func TestOnlyUpToTheCount(t *testing.T) {
 // The record hash list of the last file may hold more hashes than the
 // count: the ones up to the count are checked.
 func TestHashListUpToTheCount(t *testing.T) {
-	files := dataFiles(1000, fingerprintEntry("2026-11-16", 999))
+	files := dataFiles(100, fingerprintEntry("2026-11-16", 99))
 	list := files["proof-log/hashes/0000000000000000.txt"]
 	changed := append([]byte(nil), list...)
-	changed[len(changed)-2] ^= 1 // the hash of record 1,000, not published
+	changed[len(changed)-2] ^= 1 // the hash of record 100, not published
 	files["proof-log/hashes/0000000000000000.txt"] = changed
 	if code, _, errOut := runData(t, serveData(t, files).URL); code != exitAllValid {
 		t.Errorf("a hash after the count changed: exit %d\n%s", code, errOut)
 	}
 	changed = append([]byte(nil), list...)
-	changed[len(changed)-67] ^= 1 // the hash of record 999
+	changed[len(changed)-67] ^= 1 // the hash of record 99
 	files["proof-log/hashes/0000000000000000.txt"] = changed
 	if code, _, errOut := runData(t, serveData(t, files).URL); code != exitInvalid ||
 		!strings.Contains(errOut, "hashes/0000000000000000.txt is not the record hash list of the proof log") {
@@ -200,7 +200,7 @@ func TestHashListUpToTheCount(t *testing.T) {
 // (crl/patches/), and the test log of testdata/.
 func testDataDomain(t *testing.T) map[string][]byte {
 	t.Helper()
-	proofLogFile, err := os.ReadFile(filepath.Join("testdata", "proof-log.jsonl"))
+	proofLogFile, err := os.ReadFile(filepath.Join(spartanFixtures, "proof-log.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func testDataDomain(t *testing.T) map[string][]byte {
 	files["proof-log/"+fingerprintsFileName] = fmt.Appendf(nil, `{"date":"2026-11-24","count":3,"fingerprint":"%s"`+emptyRedactionsFields+`}`+"\n", fp)
 	// The card state file the server writes with that line: the states
 	// after the three records, by the rules with the archive of testdata/.
-	crls, _, err := openArchive(testIssuerKeys)(crlFiles{dir: filepath.Join("testdata", "archive")}, true, nil)
+	crls, _, err := openArchive(spartanFixtureIssuerKeys)(crlFiles{dir: filepath.Join(spartanFixtures, "archive")}, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +229,7 @@ func testDataDomain(t *testing.T) map[string][]byte {
 	files["proof-log/card-state/2026-11-24.jsonl"] = prooflog.CardStateFile(x.CardRows())
 	read := map[string][]byte{}
 	for _, name := range []string{crlA, crlB, crlC, crl.IndexFileName} {
-		b, err := os.ReadFile(filepath.Join("testdata", "archive", name))
+		b, err := os.ReadFile(filepath.Join(spartanFixtures, "archive", name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -252,17 +252,24 @@ func testPatchB2C(b, c []byte) string {
 func runDataArchive(t *testing.T, source string, extra ...string) (int, string, string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	args := append([]string{"-bb", "bb", "-crs", "crs", "-proof-log", "test", "-data", source}, extra...)
+	args := append([]string{"-spartan-verify", "spartan-verify", "-vk-dir", "vk", "-proof-log", "test", "-data", source}, extra...)
 	mk := func(verifier.Config) (proofVerifier, error) { return allVerify{}, nil }
-	code := run(args, &out, &errOut, deps{mk, openArchive(testIssuerKeys)})
+	code := run(args, &out, &errOut, deps{mk, openArchive(spartanFixtureIssuerKeys)})
 	return code, out.String(), errOut.String()
+}
+
+func checkRebuiltArchive(t *testing.T, code int, diagnostics string) {
+	t.Helper()
+	if code != exitAllValid || !strings.Contains(diagnostics, "rebuilding") || strings.Contains(diagnostics, "the index differs from the files:") {
+		t.Fatalf("archive rebuild: exit %d\n%s", code, diagnostics)
+	}
 }
 
 func TestDataCRLArchive(t *testing.T) {
 	files := testDataDomain(t)
 	archived := map[string][]byte{}
 	for _, name := range []string{crlA, crlB, crlC} {
-		b, err := os.ReadFile(filepath.Join("testdata", "archive", name))
+		b, err := os.ReadFile(filepath.Join(spartanFixtures, "archive", name))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -275,13 +282,11 @@ func TestDataCRLArchive(t *testing.T) {
 	// first of each issuer key; C from its patch.
 	srv := serveData(t, files)
 	code, out, errOut := runDataArchive(t, srv.URL)
+	checkRebuiltArchive(t, code, errOut)
 	for _, r := range allValid {
 		if !strings.Contains(out, "  "+r+"\n") {
 			t.Errorf("no %q", r)
 		}
-	}
-	if code != exitAllValid || !strings.Contains(errOut, "rebuilding") {
-		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 	}
 	var asked []string
 	for _, p := range srv.paths() {
@@ -293,7 +298,9 @@ func TestDataCRLArchive(t *testing.T) {
 		t.Errorf("asked for\n%s\nwant\n%s", strings.Join(asked, "\n"), strings.Join(want, "\n"))
 	}
 	// The same output as with the archive in a directory, read whole.
-	if _, dirOut, _ := runDataArchive(t, writeDir(t, files, "-")); dirOut != out {
+	dirCode, dirOut, dirDiagnostics := runDataArchive(t, writeDir(t, files, "-"))
+	checkRebuiltArchive(t, dirCode, dirDiagnostics)
+	if dirOut != out {
 		t.Errorf("a directory gives\n%s", dirOut)
 	}
 
@@ -348,7 +355,7 @@ func TestDataErrors(t *testing.T) {
 		{"-data", "ftp://example.org/"},
 	} {
 		var out, errOut bytes.Buffer
-		if code := run(append([]string{"-bb", "bb", "-crs", "crs"}, args...), &out, &errOut, fakeDeps(allVerify{}, everyRoot{})); code != exitError {
+		if code := run(append([]string{"-spartan-verify", "spartan-verify", "-vk-dir", "vk"}, args...), &out, &errOut, fakeDeps(allVerify{}, everyRoot{})); code != exitError {
 			t.Errorf("%v: exit %d\n%s", args, code, errOut.String())
 		}
 	}

@@ -132,9 +132,7 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 	}
 	fs := flag.NewFlagSet("iamreal-verify", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	bb := fs.String("bb", "", "path of the `bb` 6.0.0 executable (required)")
-	crs := fs.String("crs", "", "`directory` holding "+verifier.CRSFile+" (required)")
-	timeout := fs.Duration("timeout", verifier.DefaultTimeout, "time one `bb verify` may take before the proof counts as rejected")
+	verifyFlags := addVerifierFlags(fs)
 	kind := fs.String("proof-log", "production", "whose accepted scopes apply: production or test")
 	asJSON := fs.Bool("json", false, "print the result as JSON")
 	data := fs.String("data", defaultData, "`URL or directory` of the published files, without a log file: the log directory under proof-log/, the CRL archive under crl/")
@@ -144,7 +142,7 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 	cardState := fs.String("card-state", "", "`date` (YYYY-MM-DD) of the card state file to compare, for a log directory; by default that of the fingerprint file's last line")
 	summaryDate := fs.String("summary", "", "`date` (YYYY-MM-DD) of the declaration summary to compare, with -data; by default that of the fingerprint file's last line")
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "usage: iamreal-verify -bb <bb> -crs <dir> [flags] [log file | log directory | -]")
+		fmt.Fprintln(stderr, verifierUsage)
 		fmt.Fprintln(stderr, "       iamreal-verify verify-part -directory <URL or directory> [-proof-log test] <record file>")
 		fmt.Fprintln(stderr, "      ", rebuildHashListsUsage)
 		fs.PrintDefaults()
@@ -162,7 +160,7 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 			return exitError
 		}
 	}
-	if fs.NArg() > 1 || *bb == "" || *crs == "" {
+	if fs.NArg() > 1 || !verifyFlags.ready() {
 		fs.Usage()
 		return exitError
 	}
@@ -306,14 +304,14 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 		defer cleanup()
 		files = made
 	}
-	// Before the index is rebuilt, as it always was: a `bb` or a CRS that
-	// cannot be used is said before the minutes of rebuilding, and, now that
-	// the files of a URL are downloaded as the index is rebuilt, before
-	// they are downloaded too.
-	v, err := d.verifier(verifier.Config{BB: *bb, CRSDir: *crs, Timeout: *timeout})
+	// Check the verifier executable before rebuilding the CRL archive.
+	v, err := d.verifier(verifyFlags.config())
 	if err != nil {
 		fmt.Fprintf(stderr, "iamreal-verify: %v\n", err)
 		return exitError
+	}
+	if closer, ok := v.(io.Closer); ok {
+		defer closer.Close()
 	}
 	crls, archiveProblems, err := openCRLs(d, files, *trustIndex, stderr)
 	if err != nil {
@@ -322,28 +320,28 @@ func run(args []string, stdout, stderr io.Writer, d deps) int {
 	}
 	var rep *prooflog.Report
 	var history *prooflog.Redactions
+	diagnostics := proofDiagnostics{proofVerifier: v}
+	defer diagnostics.summarize(stderr)
 	if pub != nil {
 		history = pub.history
 	}
 	if pub != nil && pub.broken != nil {
 		rep = &prooflog.Report{Broken: pub.broken}
-	} else if rep, err = prooflog.CheckRedactions(proofLogFile, r, v, crls, history); err != nil {
+	} else if rep, err = prooflog.CheckRedactions(proofLogFile, r, &diagnostics, crls, history); err != nil {
+		diagnostics.report(stderr, false)
 		fmt.Fprintf(stderr, "iamreal-verify: %v\n", err)
 		return exitError
 	}
 	if pub != nil {
 		rep.PendingRedactions = pub.pending
 	}
+	diagnostics.report(stderr, rep.Broken == nil)
 	// The record hash lists and the fingerprint file of a valid proof log
 	// directory: each is checked against the records; every problem is
 	// reported.
 	var dirProblems []string
-	var records []*verifier.Record
-	if rep.Broken == nil {
-		records, _, _ = prooflog.ReadFile(proofLogFile, r) // valid: Check read it
-		warnRepeatedRandomness(stderr, records)
-	}
 	if pub != nil && rep.Broken == nil {
+		records, _, _ := prooflog.ReadFile(proofLogFile, r) // valid: Check read it
 		listProblems, lists, err := checkHashLists(dirSrc, pub, records)
 		if err != nil {
 			fmt.Fprintf(stderr, "iamreal-verify: %v\n", err)

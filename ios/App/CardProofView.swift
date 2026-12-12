@@ -413,6 +413,10 @@ struct ScreenView: View {
     /// A box above the step: the note of the reminder the app was opened from, or a warning (why the last card proof stopped, on its own ground).
     private func notice(_ notice: Notice) -> some View {
         VStack(alignment: .leading, spacing: 12) {
+            if let title = notice.title {
+                Text(title).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
+                    .accessibilityAddTraits(.isHeader)
+            }
             Text(notice.text).font(Theme.body(Theme.sizeKicker)).foregroundColor(Theme.ink.color)
                 .lineSpacing(Theme.spacing(Theme.leadingSmall, Theme.sizeKicker))
                 .fixedSize(horizontal: false, vertical: true)

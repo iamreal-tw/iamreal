@@ -95,4 +95,4 @@
 
 - 公開的程式庫已經公開
 - 證明紀錄和廢止清冊的存檔放上 `data.iamreal.tw`（ADR-0027）
-- `cmd/iamreal-verify/README.md` 寫得讓 AI 程式助理照著做得完（下載的網址 `data.iamreal.tw`、`bb` 怎麼取得）
+- `cmd/iamreal-verify/README.md` 寫得讓 AI 程式助理照著做得完（去哪裡下載紀錄、怎麼建置 `spartan-verify`、怎麼準備驗證金鑰）

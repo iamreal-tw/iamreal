@@ -6,13 +6,11 @@ import (
 	"math/big"
 )
 
-// FieldModulus is p, the modulus of the BN254 scalar field (spec/scoped-id.md).
-// Every public input of a proof is an integer below p.
-var FieldModulus, _ = new(big.Int).SetString("30644e72e131a029b85045b68181585d2833e84879b9709143e1f593f0000001", 16)
+// FieldModulus is the scalar field modulus used by the verifier.
+var FieldModulus = new(big.Int).Set(recordFieldModulus)
 
-// Field is one public input: a 32-byte big-endian integer, the form bb reads
-// (spec/proof-verification.md, "Encoding"). Nothing about the type keeps it
-// below p; CheckField does.
+// Field stores a public input as a 32-byte big-endian integer. CheckField
+// checks the range specified in spec/proof-verification.md.
 type Field [32]byte
 
 // BigInt returns f as an integer.
@@ -33,7 +31,7 @@ func FieldFromBigInt(x *big.Int) (Field, error) {
 
 // CheckField reports whether f is below p.
 func CheckField(f Field) error {
-	if f.BigInt().Cmp(FieldModulus) >= 0 {
+	if f.BigInt().Cmp(recordFieldModulus) >= 0 {
 		return errors.New("not below the field modulus")
 	}
 	return nil

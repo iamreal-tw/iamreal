@@ -8,22 +8,7 @@ import { scopedId } from "iamreal-protocol/scoped-id.ts";
 import { checkCertificate } from "../src/certificate.ts";
 import type { IssuerKey } from "../src/issuers.ts";
 import { circuitInputs, circuitOf, expectedPublicInputs } from "../src/prover/inputs.ts";
-import { poseidon } from "./bb.ts";
 import { vectors } from "./vectors.ts";
-
-// One spelling for comparing an input map: field elements and limbs as
-// bigint, byte arrays as arrays of numbers.
-const BYTE_ARRAYS = new Set(["tbs", "scope", "declaration_code"]);
-function canonical(map: Record<string, unknown>): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(map)) {
-    if (BYTE_ARRAYS.has(k)) out[k] = typeof v === "string" ? Array.from(bytesOfHex(v)) : v;
-    else if (Array.isArray(v)) out[k] = v.map((x) => BigInt(x as string));
-    else if (typeof v === "string") out[k] = BigInt(v);
-    else out[k] = v;
-  }
-  return out;
-}
 
 /** The Taiwan date of a `current_time` (YYMMDD155959). */
 function dayOfCurrentTime(t: number): number {
@@ -33,7 +18,8 @@ function dayOfCurrentTime(t: number): number {
 
 describe("circuit-inputs.json", async () => {
   const v = vectors("circuit-inputs.json");
-  const p = await poseidon();
+  const publicVectors = vectors("circuit-inputs-circom.json").cases;
+  const pathVectors = vectors("revocation-tree-poseidon7.json").cases;
   const issuers: IssuerKey[] = v.issuers.map((i: { issuer: "G2" | "G3"; modulus_bits: 2048 | 4096; modulus: string }) => ({
     name: i.issuer,
     modulus: BigInt(i.modulus),
@@ -56,12 +42,13 @@ describe("circuit-inputs.json", async () => {
       const scope = asciiBytes(c.scope_string);
       const code = asciiBytes(c.declaration_code);
       const scopeSignature = bytesOfHex(c.scope_signature);
+      const path = pathVectors.find((x: { crl: string; serial: string; in_tree: boolean }) => x.crl === c.crl && BigInt(x.serial) === cert.serial && !x.in_tree).path;
       const tree = {
-        root: BigInt(c.path.smt_root),
-        siblings: c.path.smt_siblings.map((x: string) => BigInt(x)),
-        isOld0: c.path.smt_is_old0,
-        oldKey: BigInt(c.path.smt_old_key),
-        oldValue: BigInt(c.path.smt_old_value),
+        root: BigInt(path.smt_root),
+        siblings: path.smt_siblings.map((x: string) => BigInt(x)),
+        isOld0: path.smt_is_old0,
+        oldKey: BigInt(path.smt_old_key),
+        oldValue: BigInt(path.smt_old_value),
       };
       const inputs = circuitInputs({
         cert,
@@ -69,14 +56,20 @@ describe("circuit-inputs.json", async () => {
         currentTime: BigInt(c.current_time),
         scope,
         scopeSignature,
+        scopedId: await scopedId(scopeSignature),
         declarationCode: code,
         declarationCodeSignature: bytesOfHex(c.declaration_code_signature),
       });
-      assert.deepEqual(canonical(inputs), canonical(c.inputs));
+      const publicInputs = publicVectors.find((x: { crl: string }) => x.crl === c.crl).public_inputs.map((x: string) => BigInt(x));
 
-      const id = await scopedId(scopeSignature, async (a, b) => p.hash2(a, b));
+      const id = await scopedId(scopeSignature);
       const expected = expectedPublicInputs(cert, tree.root, BigInt(c.current_time), id, scope, code);
-      assert.deepEqual(expected, c.public_inputs.map((x: string) => BigInt(x)));
+      assert.deepEqual(expected, publicInputs);
+      assert.equal(inputs.nullifier, String(id));
+      assert.equal(inputs.serial, String(cert.serial));
+      assert.equal(inputs.scope_packed, String(publicInputs.at(-2)));
+      assert.equal(inputs.declaration_code_packed, String(publicInputs.at(-1)));
+      assert.equal(inputs.smt_root, String(tree.root));
     });
   }
 });

@@ -6,17 +6,10 @@
 # worker/test/workflows.ts holds this file's jobs, exactly, and
 # worker/test/workflows.test.ts checks this file against them.
 #
-# It is the command anyone runs, on the files anyone reads: the job builds
-# iamreal-verify from this repository (Go), takes the native bb 6.0.0 of the
-# package @aztec-foundation/bb.js (pnpm-lock.yaml) after checking its
-# SHA-256, and reverify.sh, beside this file, runs iamreal-verify against
-# the public address of the proof log. It holds no key of the back end and
-# cannot stop card proofs: the maintainer does that by hand (ADR-0025).
-#
-# Nothing here refers to a secret, the token can only read, no cache is
-# restored or saved, and every action is pinned to a commit. The packages
-# are installed without their install scripts and without a .pnpmfile.cjs,
-# from npm's registry: only web/'s, where bb is.
+# The job builds the Go and Rust verification commands from this repository,
+# rebuilds the pinned verification keys, and reads the public proof log.
+# The token can only read, no step restores or saves a cache, and actions
+# are pinned to commits. The job has no backend credentials.
 #
 # The schedule: 16:30 UTC is 00:30 in Taiwan. The back end publishes once
 # the date in Taiwan has changed (worker/README.md, on the daily
@@ -47,12 +40,6 @@ concurrency:
   group: reverify
   cancel-in-progress: false
 
-env:
-  # bb 6.0.0, the native executable that comes in the package
-  # @aztec-foundation/bb.js 6.0.0 (pnpm-lock.yaml), for Linux on x86-64. Each
-  # job checks its SHA-256 before using it (the value: worker/test/workflows.ts).
-  IAMREAL_BB: ${{ github.workspace }}/web/node_modules/@aztec-foundation/bb.js/build/amd64-linux/bb
-
 jobs:
   # The test proof log (ADR-0028). The limit is 6 hours, the most a job gets;
   # a run that takes more than one is the sign to make the progress file.
@@ -71,12 +58,12 @@ jobs:
         with:
           node-version: 22.23.4
           package-manager-cache: false
-      - name: Install pnpm
-        run: npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@10.16.1
-      - name: Install the packages of web/ (for bb), running no install script
-        run: pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-web
-      - name: bb is the one of bb.js 6.0.0
-        run: echo "5bbb64800d431c6760a70d8723be4eaf37ed10e8fbfe2842bb85b8436180c130  $IAMREAL_BB" | sha256sum --check --strict
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - name: Build spartan-verify
+        run: cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml --target-dir "$RUNNER_TEMP/spartan-verify"
+      - name: Rebuild the verification keys
+        run: verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof"
       - name: Build iamreal-verify
         run: go build -o "$RUNNER_TEMP/iamreal-verify" ./cmd/iamreal-verify
       - name: Re-verify the test proof log from record 1
@@ -104,12 +91,12 @@ jobs:
         with:
           node-version: 22.23.4
           package-manager-cache: false
-      - name: Install pnpm
-        run: npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@10.16.1
-      - name: Install the packages of web/ (for bb), running no install script
-        run: pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-web
-      - name: bb is the one of bb.js 6.0.0
-        run: echo "5bbb64800d431c6760a70d8723be4eaf37ed10e8fbfe2842bb85b8436180c130  $IAMREAL_BB" | sha256sum --check --strict
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - name: Build spartan-verify
+        run: cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml --target-dir "$RUNNER_TEMP/spartan-verify"
+      - name: Rebuild the verification keys
+        run: verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof"
       - name: Build iamreal-verify
         run: go build -o "$RUNNER_TEMP/iamreal-verify" ./cmd/iamreal-verify
       - name: Re-verify the production proof log from record 1

@@ -66,38 +66,20 @@ final class BuildTests: XCTestCase {
         XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "UIDeviceFamily") as? [Int], [1])
     }
 
-    /// The circuits and verification keys are the files of this repository.
-    func testTheBundledCircuitsAndVerificationKeysAreTheOnesOfTheRepository() throws {
-        let sources: [BundledFile: String] = [
-            .circuitRS2048: "web/circuits/card_proof_rs2048.json",
-            .circuitRS4096: "web/circuits/card_proof_rs4096.json",
-            .verificationKeyRS2048: "verifier/vk/card_proof_rs2048.vk",
-            .verificationKeyRS4096: "verifier/vk/card_proof_rs4096.vk",
-        ]
-        for (file, path) in sources {
-            XCTAssertEqual(try file.load(), try Repository.data(path), file.rawValue)
-        }
-    }
-
-    /// The CRS has the SHA-256 of device-core/crs.sha256.
-    func testTheBundledCRSHasTheExpectedSHA256() throws {
-        var expected: [String: String] = [:]
-        for line in try Repository.text("device-core/crs.sha256").split(separator: "\n") {
-            let parts = line.components(separatedBy: "  ")
-            XCTAssertEqual(parts.count, 2)
-            expected[parts[1]] = parts[0]
-        }
-        for file in [BundledFile.crsG1, .crsG2] {
-            let hash = SHA256.hash(data: try file.load()).map { String(format: "%02x", $0) }.joined()
-            XCTAssertEqual(hash, try XCTUnwrap(expected[file.rawValue]), file.rawValue)
-        }
-        XCTAssertEqual(try BundledFile.crsG1.load().count, 262_144 * 32)
-    }
-
-    func testEveryBundledFileIsThere() throws {
-        XCTAssertEqual(BundledFile.allCases.count, 6)
-        for file in BundledFile.allCases {
-            XCTAssertFalse(try file.load().isEmpty, file.rawValue)
+    func testBothBundledProvingArtifactsMatchTheCircuitDigests() throws {
+        let hashes = try Repository.text("circuits/card-proof/artifacts.sha256")
+        let expected = Dictionary(uniqueKeysWithValues: hashes.split(separator: "\n").map { line in
+            let parts = line.split(separator: " ")
+            return (String(parts[1]), String(parts[0]))
+        })
+        for (issuer, bits) in [("G2", "2048"), ("G3", "4096")] {
+            let files = try BundledFile.proofFiles(for: issuer)
+            var keyHash = SHA256()
+            files.provingKey.withBytes { keyHash.update(bufferPointer: $0) }
+            let keyDigest = keyHash.finalize().map { String(format: "%02x", $0) }.joined()
+            let witnessDigest = SHA256.hash(data: files.witnessData).map { String(format: "%02x", $0) }.joined()
+            XCTAssertEqual(keyDigest, try XCTUnwrap(expected["card_proof_rs\(bits).proving.key"]))
+            XCTAssertEqual(witnessDigest, try XCTUnwrap(expected["card_proof_rs\(bits).dat"]))
         }
     }
 
@@ -135,18 +117,6 @@ final class BuildTests: XCTestCase {
     /// once in Info.plist so that no build waits on it (README.md, "上傳之後維護者做的").
     func testTheAppSaysItUsesOnlyExemptEncryption() {
         XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "ITSAppUsesNonExemptEncryption") as? Bool, false)
-    }
-
-    /// The hashes of the CRS are the ones the page's download checks.
-    func testTheCRSHashesAreTheOnesOfThePage() throws {
-        let page = try Repository.text("web/scripts/fetch-crs.mjs")
-        let lines = try Repository.text("device-core/crs.sha256").split(separator: "\n")
-        XCTAssertEqual(lines.count, 2)
-        for line in lines {
-            let parts = line.components(separatedBy: "  ")
-            XCTAssertTrue(page.contains("name: \"\(parts[1])\""), parts[1])
-            XCTAssertTrue(page.contains("sha256: \"\(parts[0])\""), parts[1])
-        }
     }
 
     /// The sentences the app carries are design/copy/card-proof.json, as it is in the repository.
@@ -218,24 +188,22 @@ final class BuildTests: XCTestCase {
         XCTAssertEqual(appKeys, all.subtracting(["name.production", "name.test", "name.dev", "notification.channel", "settings.forget_failed", "nfc.usage"]))
     }
 
-    /// The PIN and a card proof under way are in memory only: the sources
-    /// use nothing that writes a file, nothing the system saves and
-    /// restores a scene with, and no content type on a field, by which the
-    /// system would offer to save what is typed. What is kept: the highest
-    /// CRL number of each issuer, in App/CRLNumbers.swift, and the four
-    /// settings of the reminder or the mark that it was asked about, in App/Reminder.swift (ADR-0016), and the
-    /// card proof device ID, in App/Counts.swift (ADR-0039), and the last
-    /// island proof's card page, in App/KeptProof.swift, a file left out of
-    /// backups (ADR-0016; Tests/HomeTests.swift checks what it holds).
+    /// The PIN and the private inputs to a card proof stay in memory. The
+    /// sources cannot save scene state or suggest saving what is typed.
+    /// ADR-0016 allows the reminder, the last island proof's public content,
+    /// its face permit, and the proof calculation marker. HomeTests checks
+    /// what the kept proof holds, and InterruptedProofTests checks that the
+    /// marker holds exactly the fixed calculation state. CRLNumbers and
+    /// Counts keep the highest CRL numbers and the card proof device ID.
     func testNothingOfACardProofIsWrittenToDisk() throws {
         let forbidden = try NSRegularExpression(pattern: #"SceneStorage|AppStorage|NSUserActivity|restorationIdentifier|encodeRestorableState|UserDefaults|FileManager|NSKeyedArchiver|\.write\(|Keychain|SecItem|NSUbiquitous|CoreData|UIPasteboard|textContentType"#)
         var allowed = 0
         for (name, source) in try appSources() {
             for match in forbidden.matches(in: source, range: NSRange(source.startIndex..., in: source)) {
                 let word = String(source[try XCTUnwrap(Range(match.range, in: source))])
-                // The CRL numbers, the reminder, the device ID; the link the cardholder asks to copy; the kept island proof's file.
+                // Preferences, a link copied at the cardholder's request, and the two file stores.
                 if (["CRLNumbers.swift", "Reminder.swift", "Counts.swift"].contains(name) && word == "UserDefaults") || (name == "IamrealApp.swift" && word == "UIPasteboard")
-                    || (name == "KeptProof.swift" && ["FileManager", ".write("].contains(word)) {
+                    || (["KeptProof.swift", "InterruptedProof.swift"].contains(name) && ["FileManager", ".write("].contains(word)) {
                     allowed += 1
                     continue
                 }

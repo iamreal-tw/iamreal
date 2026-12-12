@@ -8,9 +8,9 @@
 // levels of CONTRIBUTING.md (LEVEL_ONE and LEVEL_TWO, below).
 //
 // Level one, the workflows that deploy, upload, re-verify every day and
-// re-run the iOS check: only the deploy job's upload step has the token,
-// nothing before it in that job runs code of the repository or of a
-// package's install scripts; the keys of the apps' uploads are only in the
+// re-run the iOS check: deploy credentials are scoped to their upload
+// steps, and the deploy jobs do not run package install scripts. The
+// keys of the apps' uploads are only in the
 // upload jobs, which build nothing (upload-android.yml,
 // upload-android-test.yml: in the env of the two steps that use them;
 // upload-ios.yml, upload-ios-test.yml: the distribution certificate and the
@@ -30,7 +30,7 @@
 // its screens can write to pull requests, run none of its code, and are
 // written here exactly: `screensComment`); every action one of a short list
 // at a fixed commit; no pull_request_target; only cache.yml can save a
-// cache, and only on a push to main; the checks main requires are there
+// cache, and only on a push to an allowed branch; the checks main requires are there
 // under their ids; the paths they run by are the lists written here.
 //
 // What it is not: a replacement for reading every line of a change to
@@ -40,7 +40,7 @@
 //   repository's code, by design, with no secret and a token that can only
 //   read. Who changes them and who reviews the change read each line;
 // - what the commands of cache.yml leave in the caches it saves: they run
-//   the code of main (the builds of device-core/ and android/), and every
+//   the code of the branch pushed (the builds of device-core/ and android/), and every
 //   later check that restores a cache builds on what that run left in it;
 // - what the scripts the two Android uploads run do (android-version.sh,
 //   android-sign.sh, play-upload.sh): test/upload-android.test.ts runs them,
@@ -236,9 +236,11 @@ export const ACTIONS: Readonly<Record<string, { readonly sha: string; readonly v
   "actions/upload-artifact": { sha: "cf430e030ddbb5b0abf93d22962f4752f3646cd9", version: "v7.0.2" },
   "actions/download-artifact": { sha: "9000827ccba6bdab643e8b6fd33ac0654aef8333", version: "v8.0.2" },
   // One repository, one commit: `actions/cache` restores and has a step after the job that saves;
-  // `actions/cache/restore` only restores. Which workflow may use which: CACHE_MODE, below.
+  // `actions/cache/restore` only restores, and `actions/cache/save` only saves.
+  // Which workflow may use which: CACHE_MODE, below.
   "actions/cache": { sha: "55cc8345863c7cc4c66a329aec7e433d2d1c52a9", version: "v6.1.0" },
   "actions/cache/restore": { sha: "55cc8345863c7cc4c66a329aec7e433d2d1c52a9", version: "v6.1.0" },
+  "actions/cache/save": { sha: "55cc8345863c7cc4c66a329aec7e433d2d1c52a9", version: "v6.1.0" },
 };
 
 /**
@@ -273,6 +275,7 @@ export const BROWSER_PATHS: readonly string[] = [
   "design/**",
   "spec/**",
   "worker/**",
+  "device-core/**",
   "studio/**",
   "verifier/**",
   "prooflog/**",
@@ -282,7 +285,8 @@ export const BROWSER_PATHS: readonly string[] = [
   "go.sum",
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
-  "circuits/package.json",
+  "circuits/**",
+  "device-core/**",
   ...ROOT_FILES_PATHS,
   ".github/workflows/browser-fonts.sh",
   ".github/workflows/checks-browser.yml",
@@ -291,8 +295,8 @@ export const BROWSER_PATHS: readonly string[] = [
 /**
  * The paths whose change runs the iOS check on main (checks-ios.yml): the
  * app, the core it links, what the app carries (the circuits, the
- * verification keys) and what its tests read (the vectors, the copy, the
- * hashes of the page's CRS), the local Worker, the fake card and the Go
+ * verification keys) and what its tests read (the vectors and the copy),
+ * the local Worker, the fake card and the Go
  * proof log verifier, cache.yml and the workflow itself. Package manifests
  * are included because pnpm checks them against the lockfile.
  * test/workflows.test.ts checks that every path the tests of ios/Tests/ and
@@ -301,6 +305,9 @@ export const BROWSER_PATHS: readonly string[] = [
 export const IOS_PUSH_PATHS: readonly string[] = [
   "ios/**",
   "device-core/**",
+  "circuits/card-proof/**",
+  "circuits/sha256.sh",
+  "spec/proof-verification.md",
   "spec/vectors/**",
   "design/copy/**",
   "design/fonts/**",
@@ -310,8 +317,9 @@ export const IOS_PUSH_PATHS: readonly string[] = [
   "design/screens/proof-og-image.png",
   "docs/api/card-proof/**",
   "web/circuits/**",
-  "web/scripts/fetch-crs.mjs",
+  "web/scripts/build-wasm.sh",
   "web/test/app-backend.ts",
+  "web/test/verify-ios-proofs.ts",
   "web/test/e2e/redacted-slot.ts",
   "web/test/e2e/worker-site.ts",
   "web/test/fixtures/**",
@@ -373,6 +381,8 @@ export const IOS_PATHS: readonly string[] = IOS_PUSH_PATHS.flatMap((path) => {
     "worker/test/crls.ts",
     "worker/test/face-pictures.ts",
     "worker/test/harness.ts",
+    "worker/test/native-container.ts",
+    "worker/test/ios-proof-recording.ts",
   ];
   return [path];
 });
@@ -381,9 +391,8 @@ export const IOS_PATHS: readonly string[] = IOS_PUSH_PATHS.flatMap((path) => {
  * The paths whose change runs the circuits' check (checks-circuits.yml),
  * exactly (#247): the circuits' source, scripts and tests (circuits/, its
  * package.json among them), the files the rebuild compares with
- * (web/circuits/, verifier/vk/) and strips with
- * (web/scripts/strip-circuit.mjs), the vectors the tests read
- * (spec/vectors/poseidon2.json, spec/vectors/declaration-code.json), what is installed (the lockfile, the
+ * (web/circuits/, verifier/vk/), the vectors the tests read
+ * (spec/vectors/), what is installed (the lockfile, the
  * workspace, and the package.json of the workspace's other packages, which
  * `pnpm install --frozen-lockfile` compares the lockfile with too), the
  * files at the root that change every check once added (ROOT_FILES_PATHS:
@@ -398,7 +407,14 @@ export const CIRCUITS_PATHS: readonly string[] = [
   "verifier/vk/**",
   "spec/vectors/poseidon2.json",
   "spec/vectors/declaration-code.json",
-  "web/scripts/strip-circuit.mjs",
+  "spec/proof-verification.md",
+  "spec/vectors/circuit-inputs.json",
+  "spec/vectors/circuit-inputs-circom.json",
+  "spec/vectors/scoped-id.json",
+  "spec/vectors/revocation-tree-poseidon7.json",
+  "spec/vectors/poseidon7.json",
+  "spec/vectors/poseidon7-t3.txt",
+  "spec/vectors/poseidon7-t4.txt",
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
   "protocol/package.json",
@@ -425,11 +441,6 @@ export const PNPM_VERSION = "10.16.1";
 /** How every job installs pnpm: from npm's registry, named here so no `.npmrc` can point elsewhere, running no install script. */
 export const INSTALL_PNPM = `npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@${PNPM_VERSION}`;
 
-/** The SHA-256 of build/amd64-linux/bb in the package @aztec-foundation/bb.js 6.0.0: bb 6.0.0 for Linux on x86-64 (test/workflows.test.ts checks it against the installed package). */
-export const BB_AMD64_LINUX_SHA256 = "5bbb64800d431c6760a70d8723be4eaf37ed10e8fbfe2842bb85b8436180c130";
-export const BB_PATH = "${{ github.workspace }}/web/node_modules/@aztec-foundation/bb.js/build/amd64-linux/bb";
-export const CHECK_BB = `echo "${BB_AMD64_LINUX_SHA256}  $IAMREAL_BB" | sha256sum --check --strict`;
-
 /**
  * The script every job that runs Gradle runs it through, from android/:
  * it runs Gradle again when it failed resolving a plugin or a library,
@@ -440,18 +451,6 @@ export const CHECK_BB = `echo "${BB_AMD64_LINUX_SHA256}  $IAMREAL_BB" | sha256su
 export const GRADLE_RETRY_SCRIPT = "gradle-retry.sh";
 /** How a job runs the Gradle wrapper of the repository, with the runner's JDK 17, through GRADLE_RETRY_SCRIPT, with these arguments after --no-daemon. */
 export const gradlewThroughRetry = (args: string): string => `JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/${GRADLE_RETRY_SCRIPT} ./gradlew --no-daemon ${args}`;
-/**
- * How a job installs libc++ (#825): apt-get, run again when it fails, four
- * times at most with a wait of 30, 60 and 90 seconds between, each apt-get
- * stopped after two minutes, so that four tries end well inside the job's
- * 30 minutes (on 2026-12-01 Ubuntu's archive answered 503 after three
- * minutes, run 46674066913; an apt-get that works takes under half a minute). Written in the step itself, not in
- * a script of the repository: the production app's upload runs this step on
- * a commit that may be older than main (testedParts, below) and may not
- * have the script. test/download-retries.test.ts runs the line, with apt-get replaced.
- */
-export const APT_INSTALL_LIBCXX =
-  'for attempt in 1 2 3 4; do sudo timeout 120 apt-get update && sudo timeout 120 apt-get install --yes --no-install-recommends libc++-dev libc++abi-dev && exit 0; echo "::warning::apt-get failed, attempt $attempt of 4"; [ "$attempt" = 4 ] || sleep $((attempt * 30)); done; exit 1';
 /** How that job gets the NDK, the platform and the build tools android/app/build.gradle.kts names, with the SDK manager the runner has. */
 export const ANDROID_SDK_PARTS = '$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;29.0.14206865" "platforms;android-36" "build-tools;36.0.0" > /dev/null';
 /**
@@ -500,7 +499,7 @@ type Screens = keyof typeof SCREENS;
  * The job that says on a pull request where its screens are, exactly. The
  * two of them are the only jobs of a pull request's checks with a token that
  * can write, so each has what a job with such a token must have: no checkout, no action, no code
- * of the pull request; nothing the job before it made, only that it passed;
+ * of the pull request; no outputs from another job, only GitHub's job results;
  * and permission for pull requests alone ("If you specify the access for any
  * of these permissions, all of those that are not specified are set to
  * none", https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#permissions).
@@ -513,9 +512,17 @@ type Screens = keyof typeof SCREENS;
  */
 export const SCREENS_COMMENT_RUN =
   'id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --jq \'.[] | select(.user.login == "github-actions[bot]" and (.body | contains(env.MARK))) | .id\') && if [ -n "$id" ]; then gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/${id%%[!0-9]*}" --raw-field "body=$BODY $MARK"; else gh api --silent "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --raw-field "body=$BODY $MARK"; fi';
+export const IOS_PROOF_RESULTS = {
+  CARD_PROOF: "${{ needs.ios-card-proof.result }}",
+  PROOF_VERIFICATION: "${{ needs.ios-card-proof-verify.result }}",
+};
+export const IOS_SCREENS_COMMENT_RUN = String.raw`if [ "$SCREENSHOTS" != success ]; then BODY="[iOS workflow run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"; fi; if [ "$CARD_PROOF" != success ] || [ "$PROOF_VERIFICATION" != success ]; then BODY=$(printf '%s\n\nios-card-proof %s / ios-card-proof-verify %s' "$BODY" "$CARD_PROOF" "$PROOF_VERIFICATION"); fi; ${SCREENS_COMMENT_RUN}`;
+const sameRepositoryPullRequest = "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository";
 const screensComment = (kind: Screens): YamlMap => ({
-  needs: SCREENS[kind].job,
-  if: "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository",
+  needs: kind === "ios" ? ["ios", "ios-tests", "ios-card-proof", "ios-card-proof-verify"] : SCREENS[kind].job,
+  if: kind === "ios"
+    ? `always() && !cancelled() && ${sameRepositoryPullRequest} && (needs.ios.result == 'success' || needs.ios-card-proof.result != 'success' || needs.ios-card-proof-verify.result != 'success')`
+    : sameRepositoryPullRequest,
   "runs-on": "ubuntu-24.04",
   "timeout-minutes": "5",
   permissions: { "pull-requests": "write" },
@@ -527,8 +534,9 @@ const screensComment = (kind: Screens): YamlMap => ({
         NUMBER: "${{ github.event.pull_request.number }}",
         MARK: `<!-- screens-${kind} -->`,
         BODY: `${SCREENS[kind].what} at \${{ github.event.pull_request.head.sha }}: [screens-${kind}](\${{ github.server_url }}/\${{ github.repository }}/actions/runs/\${{ github.run_id }}#artifacts), under Artifacts at the end of the page (design/screens/README.md).`,
+        ...(kind === "ios" ? { SCREENSHOTS: "${{ needs.ios-tests.result }}", ...IOS_PROOF_RESULTS } : {}),
       },
-      run: SCREENS_COMMENT_RUN,
+      run: kind === "ios" ? IOS_SCREENS_COMMENT_RUN : SCREENS_COMMENT_RUN,
     },
   ],
 });
@@ -539,9 +547,9 @@ const step = (action: string): YamlMap => ({ uses: uses(action), with: WITH[acti
 /**
  * The caches (#203, ADR-0029).
  *
- * Who may write one: only cache.yml, which runs on pushes to main and on
- * nothing else. What holds the others to that is `cache-mode`, at the top of
- * every workflow: `read` "allows cache restores but prevents cache saves",
+ * Who may write one: only cache.yml, which runs on pushes to main. The others
+ * are held to `cache-mode`, at the top of every workflow: `read` "allows
+ * cache restores but prevents cache saves",
  * `none` "prevents all cache access"
  * (https://github.blog/changelog/2026-09-10-control-github-actions-cache-access-with-cache-mode),
  * and "Access is enforced with scoped cache tokens, so a job cannot restore
@@ -558,12 +566,13 @@ const step = (action: string): YamlMap => ({ uses: uses(action), with: WITH[acti
  *
  * Under that, GitHub scopes a cache to the branch of the run that made it:
  * "Workflow runs can restore caches created in either the current branch or
- * the default branch (usually `main`)", and a cache a pull request's run
- * makes "can only be restored by re-runs of the pull request"
+ * the default branch (usually `main`)". Pull requests can also read their
+ * base branch's caches. A cache created by a pull request run can only be
+ * restored by reruns of that pull request.
  * (https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#restrictions-for-accessing-a-cache).
  *
  * The actions follow the mode, so that the file says what it does:
- * android-flow.yml, checks.yml, checks-browser.yml and checks-ios.yml (`read`) use only `actions/cache/restore`,
+ * android-flow.yml, checks.yml, checks-browser.yml, checks-ios.yml and ios-card-proof-nightly.yml (`read`) use only `actions/cache/restore`,
  * which "works similarly to the `cache` action except that it doesn't have a
  * post step to save the cache" (https://github.com/actions/cache/blob/v6.1.0/restore/README.md);
  * a workflow with `none` uses no cache action. A step that is not permitted
@@ -574,10 +583,12 @@ const step = (action: string): YamlMap => ({ uses: uses(action), with: WITH[acti
  * a new one too, must say `none`.
  */
 export const CACHE_WORKFLOW = "cache.yml";
-export const CACHE_MODE: Readonly<Record<string, "read" | "write">> = { "android-flow.yml": "read", "checks.yml": "read", "checks-browser.yml": "read", "checks-ios.yml": "read", [CACHE_WORKFLOW]: "write" };
+export const IOS_NIGHTLY_WORKFLOW = "ios-card-proof-nightly.yml";
+const IOS_NIGHTLY_ON: Yaml = { schedule: [{ cron: "23 18 * * *" }], workflow_dispatch: null };
+
+export const CACHE_MODE: Readonly<Record<string, "read" | "write">> = { "android-flow.yml": "read", "checks.yml": "read", "checks-browser.yml": "read", "checks-ios.yml": "read", [IOS_NIGHTLY_WORKFLOW]: "read", [CACHE_WORKFLOW]: "write" };
 const cacheMode = (file: string): "read" | "write" | "none" => CACHE_MODE[file] ?? "none";
-/** The action each mode is written with. `actions/cache/save` is in no list: nothing here needs it. */
-const CACHE_ACTION = { read: "actions/cache/restore", write: "actions/cache" } as const;
+const CACHE_RESTORE = "actions/cache/restore";
 
 /**
  * The steps that make a runner ready to build the Android app, in the build
@@ -585,17 +596,16 @@ const CACHE_ACTION = { read: "actions/cache/restore", write: "actions/cache" } a
  * android-flow.yml have the same steps, each in its own file.
  */
 const ANDROID_SETUP: readonly YamlMap[] = [
-  { name: "Install libc++ (Barretenberg's static library is built with it)", run: APT_INSTALL_LIBCXX },
+  step("actions/setup-node"),
+  { name: "Install the native witness build prerequisites", run: "sh android/install-ci-host-deps.sh" },
   { name: "Install the Rust of rust-toolchain.toml, with the targets of Android", "working-directory": "device-core", run: "rustup toolchain install && rustup target add aarch64-linux-android x86_64-linux-android" },
   { name: "Install the parts of the Android SDK that android/app/build.gradle.kts names", run: ANDROID_SDK_PARTS },
-  { name: "Get the parameter files", "working-directory": "device-core", run: "./fetch-crs.sh" },
+  { name: "Rebuild and check the G2 and G3 circuit artifacts", run: 'mkdir -p android/build && circuits/card-proof/rebuild.sh "$PWD/android/build/card-proof"' },
 ];
 /**
  * Three steps test the iOS build checks themselves (#1084): check-app-test.sh
  * in ios-tests and check-archive-test.sh for both archives in ios-builds.
- * Both jobs wait for changes. On a pull request, the steps are skipped only
- * when changes writes `false` for IOS_REVERSE_TESTS. Builds and archives keep
- * running, with their regular checks. On other events changes writes `true`.
+ * Both jobs wait for changes, which chooses the reverse tests by path.
  * If changes fails, both jobs are skipped and the aggregate ios check fails.
  *
  * The list: the two checks, their tests and the script that archives; what
@@ -617,6 +627,7 @@ export const IOS_REVERSE_TESTS = "reverse-tests";
 export const IOS_REVERSE_TESTS_PATHS: readonly string[] = [
   "ios/check-app.sh",
   "ios/check-app-test.sh",
+  "ios/check-proving-key.py",
   "ios/check-archive.sh",
   "ios/check-archive-test.sh",
   "ios/archive.sh",
@@ -636,29 +647,36 @@ export const IOS_REVERSE_TESTS_PATHS: readonly string[] = [
  * The line of the upload step: the arguments of `uploadArgs` (scripts/deploy.ts), with wrangler kept quiet, and
  * what it prints of the Worker's settings at Cloudflare without their values (`hidingRemoteValues`).
  */
-export const UPLOAD = hidingRemoteValues(
+const CONTAINER_UPLOAD = "set -e -o pipefail; [[ \"$CLOUDFLARE_ACCOUNT_ID\" =~ ^[a-f0-9]{32}$ ]]; image=\"iamreal-proof-verifier:$GITHUB_SHA\"; repository=\"registry.cloudflare.com/$CLOUDFLARE_ACCOUNT_ID/iamreal-proof-verifier\"; WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true node_modules/.bin/wrangler containers push \"$image\" --env-file=/dev/null; digests=$(docker image inspect --format '{{join .RepoDigests \"\\n\"}}' \"$repository:$GITHUB_SHA\"); reference=$(printf '%s\\n' \"$digests\" | awk -v prefix=\"$repository@\" 'index($0, prefix) == 1'); if ! [[ \"$reference\" == \"$repository@\"* && \"${reference#*@}\" =~ ^sha256:[a-f0-9]{64}$ ]]; then printf \"%s\\n\" \"Expected one manifest digest for the pushed proof Container\" >&2; exit 1; fi; sed \"s|\\\"\\./container\\.Dockerfile\\\"|\\\"$reference\\\"|\" wrangler.jsonc > wrangler-upload.jsonc; grep -Fq \"\\\"$reference\\\"\" wrangler-upload.jsonc; ";
+export const UPLOAD = CONTAINER_UPLOAD + hidingRemoteValues(
   `${Object.entries(WRANGLER_QUIET)
     .map(([k, v]) => `${k}=${v}`)
-    .join(" ")} node_modules/.bin/wrangler ${uploadArgs('"$RUNNER_TEMP/worker-build/index.js"').join(" ")}`,
-);
+    .join(" ")} node_modules/.bin/wrangler ${uploadArgs('"$RUNNER_TEMP/worker-build/index.js"', "wrangler-upload.jsonc").join(" ")}`,
+).replace(/^set -o pipefail; /, "");
 
 /** The deploy workflow's jobs, exactly. */
 export const DEPLOY_JOBS: YamlMap = {
   build: {
     "runs-on": "ubuntu-24.04",
-    "timeout-minutes": "15",
+    "timeout-minutes": "45",
     steps: [
       step("actions/checkout"),
       step("actions/setup-node"),
       { name: "Install pnpm", run: INSTALL_PNPM },
       { run: "pnpm install --frozen-lockfile" },
       { name: "Build the card proof page and the Worker, and check both builds", "working-directory": "worker", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build"' },
+      { name: "Install the pinned Rust toolchain", run: "rustup toolchain install 1.99.1 --profile minimal" },
+      { name: "Build the proof and CRL tree Container", run: "verifier/spartan-verify/rebuild-keys.sh \"$RUNNER_TEMP/card-proof\" && node --experimental-strip-types worker/scripts/build-container.ts \"$RUNNER_TEMP/card-proof/vk\" \"iamreal-proof-verifier:$GITHUB_SHA\" && docker save \"iamreal-proof-verifier:$GITHUB_SHA\" -o \"$RUNNER_TEMP/proof-container.tar\"" },
+      { name: "Pack the rebuilt web proving keys", run: 'gzip --version && node --experimental-strip-types worker/scripts/proving-keys.ts pack "$RUNNER_TEMP/card-proof" "$RUNNER_TEMP/proving-keys"' },
+      { uses: uses("actions/upload-artifact"), with: { name: "proving-keys", path: "${{ runner.temp }}/proving-keys", "if-no-files-found": "error", "compression-level": "0" } },
+      { uses: uses("actions/upload-artifact"), with: { name: "proof-container", path: "${{ runner.temp }}/proof-container.tar", "if-no-files-found": "error" } },
       step("actions/upload-artifact"),
       { uses: uses("actions/upload-artifact"), with: { ...PROOF_PAGE_ARTIFACT, "if-no-files-found": "error" } },
     ],
   },
   deploy: {
     needs: "build",
+    environment: "test",
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": "15",
     steps: [
@@ -671,12 +689,26 @@ export const DEPLOY_JOBS: YamlMap = {
       },
       step("actions/download-artifact"),
       { uses: uses("actions/download-artifact"), with: PROOF_PAGE_ARTIFACT },
+      { uses: uses("actions/download-artifact"), with: { name: "proof-container", path: "${{ runner.temp }}" } },
+      { name: "Load the prebuilt proof Container", run: 'docker load -i "$RUNNER_TEMP/proof-container.tar"' },
+      { uses: uses("actions/download-artifact"), with: { name: "proving-keys", path: "${{ runner.temp }}/proving-keys" } },
+      {
+        name: "Publish the web proving keys",
+        env: {
+          CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+          R2_PROVING_KEYS_ACCESS_KEY_ID: "${{ secrets.R2_PROVING_KEYS_ACCESS_KEY_ID_TEST }}",
+          R2_PROVING_KEYS_SECRET_ACCESS_KEY: "${{ secrets.R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST }}",
+        },
+        run: 'node --experimental-strip-types worker/scripts/proving-keys.ts upload test "$RUNNER_TEMP/proving-keys"',
+      },
+      { name: "Check the public web proving keys before deploying", run: 'node --experimental-strip-types worker/scripts/proving-keys.ts check test "$RUNNER_TEMP/proving-keys"' },
       {
         name: "Upload to iamreal-test",
         "working-directory": "worker",
         env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}", CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" },
         run: UPLOAD,
       },
+      { name: "Check the published web proving keys", run: 'node --experimental-strip-types worker/scripts/proving-keys.ts check test "$RUNNER_TEMP/proving-keys"' },
     ],
   },
 };
@@ -858,8 +890,9 @@ export const APP_ENVIRONMENT = "app-test";
  * The jobs of each, exactly, the same but for the step that archives, the
  * app the signing is for, and the production app's first job, "tested"
  * (above). "build" has no key and runs the repository's code, of the commit
- * "tested" handed on in the production app's: the core for an iPhone (ios/build-core.sh, which checks
- * Barretenberg's library and the CRS against their SHA-256), then
+ * "tested" handed on in the production app's: the core for an iPhone
+ * (ios/build-core.sh, which checks the proving keys and witness data against
+ * their SHA-256), then
  * ios/archive.sh, which archives the app unsigned and checks it
  * (ios/check-archive.sh): the production app with the run number as its
  * build, or with --test-app the test app with the run number and 1,000,000
@@ -1043,13 +1076,7 @@ export const REVERIFY_GROUP = "reverify";
 export const REVERIFY_SCRIPT = "reverify.sh";
 /** Where each proof log is published (ADR-0027, ADR-0028). */
 export const REVERIFY_DATA = { test: "https://test-data.iamreal.tw/", production: "https://data.iamreal.tw/" } as const;
-/**
- * The job that re-verifies one proof log, exactly. It runs the repository's
- * Go (the build of iamreal-verify) and the one script; the packages it
- * installs are web/'s only, for bb, with no install script and no
- * .pnpmfile.cjs, from npm's registry, and bb's SHA-256 is checked before
- * the script uses it. 360 minutes is the most a job gets.
- */
+/** The job builds both commands and rebuilds the keys from pinned sources. */
 const reverifyJob = (proofLog: keyof typeof REVERIFY_DATA): YamlMap => ({
   "runs-on": "ubuntu-24.04",
   "timeout-minutes": "360",
@@ -1057,19 +1084,12 @@ const reverifyJob = (proofLog: keyof typeof REVERIFY_DATA): YamlMap => ({
     step("actions/checkout"),
     step("actions/setup-go"),
     step("actions/setup-node"),
-    { name: "Install pnpm", run: INSTALL_PNPM },
-    {
-      name: "Install the packages of web/ (for bb), running no install script",
-      run: "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-web",
-    },
-    { name: "bb is the one of bb.js 6.0.0", run: CHECK_BB },
+    { name: "Install the pinned Rust toolchain", run: "rustup toolchain install 1.99.1 --profile minimal" },
+    { name: "Build spartan-verify", run: 'cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml --target-dir "$RUNNER_TEMP/spartan-verify"' },
+    { name: "Rebuild the verification keys", run: 'verifier/spartan-verify/rebuild-keys.sh "$RUNNER_TEMP/card-proof"' },
     { name: "Build iamreal-verify", run: 'go build -o "$RUNNER_TEMP/iamreal-verify" ./cmd/iamreal-verify' },
     { name: `Re-verify the ${proofLog} proof log from record 1`, id: "reverify", run: `bash .github/workflows/${REVERIFY_SCRIPT} ${proofLog} ${REVERIFY_DATA[proofLog]}` },
-    {
-      name: "Notify maintainer of repeated proof randomness",
-      if: "steps.reverify.outputs.repeated-randomness == 'true'",
-      run: `echo "::warning::The ${proofLog} proof log passed re-verification with repeated proof randomness. See the re-verification step for the affected records."; exit 1`,
-    },
+    { name: "Notify maintainer of repeated proof randomness", if: "steps.reverify.outputs.repeated-randomness == 'true'", run: `echo "::warning::The ${proofLog} proof log passed re-verification with repeated proof randomness. See the re-verification step for the affected records."; exit 1` },
   ],
 });
 /**
@@ -1081,10 +1101,7 @@ export const REVERIFY_JOBS: YamlMap = {
   production: { if: "false", ...reverifyJob("production") },
 };
 
-/**
- * How cache.yml is triggered and its concurrency group: pushes to main, one
- * run at a time, none cancelled. The group's name is no other workflow's.
- */
+/** Cache writers are triggered only by pushes to main. */
 export const CACHE_ON: Yaml = { push: { branches: ["main"] } };
 /**
  * upload-android.yml (#175, ADR-0036) and upload-android-test.yml
@@ -1223,6 +1240,9 @@ export const UPLOAD_ANDROID_TEST_JOBS: YamlMap = androidUploadJobs({
 export const SECRET_LINES: readonly string[] = [
   "deploy-studio-test.yml:          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}",
   "deploy-studio-test.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+  "deploy-test.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+  "deploy-test.yml:          R2_PROVING_KEYS_ACCESS_KEY_ID: ${{ secrets.R2_PROVING_KEYS_ACCESS_KEY_ID_TEST }}",
+  "deploy-test.yml:          R2_PROVING_KEYS_SECRET_ACCESS_KEY: ${{ secrets.R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST }}",
   "deploy-test.yml:          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}",
   "deploy-test.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
   "upload-android-test.yml:          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}",
@@ -1263,27 +1283,42 @@ export const SECRET_LINES: readonly string[] = [
  */
 export const REQUIRED_CHECKS: readonly string[] = ["go", "typescript", "device-core", "android"];
 
-/** The jobs of checks.yml that run by what a pull request changed, each with the output of the changes job it runs by: the required checks, and the parts the typescript check waits for. */
-export const GATED_JOBS: Readonly<Record<string, string>> = { go: "go", "typescript-parts": "typescript", typescript: "typescript", "device-core": "device-core", android: "android" };
+const ANDROID_PARTS = ["android-apk", "android-jvm"] as const;
+const ANDROID_AGGREGATE_STEP: YamlMap = {
+  name: "Both Android parts passed",
+  env: { APK: "${{ needs.android-apk.result }}", JVM: "${{ needs.android-jvm.result }}" },
+  run: 'printf \'android-apk %s / android-jvm %s\\n\' "$APK" "$JVM" && [ "$APK" = success ] && [ "$JVM" = success ]',
+};
+const GO_PARTS = ["go-tests", "go-container"] as const;
+const GO_AGGREGATE_STEP: YamlMap = {
+  name: "Both Go parts passed",
+  env: { TESTS: "${{ needs.go-tests.result }}", CONTAINER: "${{ needs.go-container.result }}" },
+  run: 'printf \'go-tests %s / go-container %s\\n\' "$TESTS" "$CONTAINER" && [ "$TESTS" = success ] && [ "$CONTAINER" = success ]',
+};
+const SPLIT_CHECKS = {
+  go: { parts: GO_PARTS, label: "Go", aggregate: GO_AGGREGATE_STEP },
+  android: { parts: ANDROID_PARTS, label: "Android", aggregate: ANDROID_AGGREGATE_STEP },
+} as const;
 
-/** The `if` of such a job. always(): without it GitHub skips the job when the changes job failed or was skipped, and a skipped job is a check that passed. */
-const gatedIf = (output: string): string => `always() && (needs.changes.result != 'success' || github.event_name != 'pull_request' || needs.changes.outputs.${output} == 'true')`;
+/** Each required check and build part uses this output of the changes job. */
+export const GATED_JOBS: Readonly<Record<string, string>> = {
+  "go-tests": "go", "go-container": "go", go: "go",
+  "typescript-parts": "typescript", typescript: "typescript", "device-core": "device-core",
+  "android-apk": "android", "android-jvm": "android", android: "android",
+};
 
-/** Its first step: the job runs when the changes job did not succeed, and fails here. */
-const CHANGES_SUCCEEDED_STEP: YamlMap = { name: "The changes job succeeded", env: { CHANGES_RESULT: "${{ needs.changes.result }}" }, run: 'test "$CHANGES_RESULT" = success' };
+/** always() lets the check run if changes fails. Only an explicit false from a successful changes job allows a skip. */
+const gatedIf = (output: string): string => `always() && (needs.changes.result != 'success' || needs.changes.outputs.${output} != 'false')`;
 
 /**
- * Skipping by path (#206). On a pull request each required check runs only
- * when the pull request changes a file its list below names; in the merge
- * queue all four always run, so a file missing from a list cannot turn main
- * red. When "A job is skipped by a conditional", "The job reports "Success""
+ * Skipping by path (#206, #1379). On a pull request or a merge group, each
+ * check runs when a changed file matches its list. All checks run when
+ * changes fails or a merge group contains an unclassified path. When "A
+ * job is skipped by a conditional", "The job reports "Success""
  * (https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks#handling-skipped-but-required-checks).
  *
- * The lists have the format of BROWSER_PATHS and IOS_PATHS and are matched
- * the same way: a pattern matches the whole path from the repository's root,
- * and `**` matches any characters, `/` included. Only two forms are written
- * here, and `pathsProblems` turns away any other: a path with no wildcard
- * (that one file), and `<directory>/**` (every file under it). The lists are
+ * The lists accept a literal path, `<directory>/**`, a basename anywhere
+ * in the tree and the suffix pattern for Go files. The lists are
  * given to the changes job as its env, each joined with spaces, and
  * .github/workflows/changed-paths.sh reads them from there: there is no
  * second copy. test/workflows.test.ts checks that each list holds what its
@@ -1300,21 +1335,92 @@ export const EVERY_CHECK_PATHS: readonly string[] = [
   "pnpm-workspace.yaml",
   "go.mod",
   "go.sum",
+  "**/.gitattributes",
   ...ROOT_FILES_PATHS,
 ];
 /**
- * The go job: every directory with a Go package, what their tests read
+ * The go job: all Go files, every directory with a Go package, what their tests read
  * (the vectors and the specifications they quote, the copy), and the package.json files
- * `pnpm install --frozen-lockfile` compares the lockfile with (bb comes from it).
+ * `pnpm install --frozen-lockfile` compares with the lockfile.
+ * The Container step also exercises the Worker test build, record submission,
+ * publication and redaction through the shared protocol code.
  */
 export const GO_PATHS: readonly string[] = [
   ...EVERY_CHECK_PATHS,
+  "**/*.go",
+  "**/go.mod",
+  ".pnpmfile.js",
+  ".pnpmfile.mjs",
+  "patches/**",
   "cmd/**",
   "crl/**",
   "prooflog/**",
   "verifier/**",
   "spec/**",
   "design/copy/**",
+  "design/face-contract.json",
+  "design/fonts/web/**",
+  "worker/container-verify.py",
+  "worker/container.Dockerfile",
+  "worker/container.Dockerfile.dockerignore",
+  "worker/scripts/build-container.ts",
+  "worker/src/**",
+  "worker/site/**",
+  "worker/tsconfig.json",
+  "device-core/**",
+  "worker/src/proof-container.ts",
+  "worker/src/container-tree.ts",
+  "worker/src/mirror.ts",
+  "worker/src/verify.ts",
+  "protocol/src/**",
+  "worker/src/admin/access.ts",
+  "worker/src/admin/index.ts",
+  "worker/src/admin/redactions.ts",
+  "worker/src/admin/routes.ts",
+  "worker/src/api.ts",
+  "worker/src/card-proofs-switch.ts",
+  "worker/src/card-table.ts",
+  "worker/src/crl-index.ts",
+  "worker/src/crl-patch.ts",
+  "worker/src/crl-time.ts",
+  "worker/src/crl.ts",
+  "worker/src/index.ts",
+  "worker/src/issuers.ts",
+  "worker/src/json.ts",
+  "worker/src/proof-log-files.ts",
+  "worker/src/proof-log.ts",
+  "worker/src/rate-limit.ts",
+  "worker/src/rebuild.ts",
+  "worker/src/record-proof.ts",
+  "worker/src/redaction-write.ts",
+  "worker/src/round-budget.ts",
+  "worker/src/settings.ts",
+  "worker/src/submission.ts",
+  "worker/src/views.ts",
+  "worker/scripts/deploy.ts",
+  "worker/scripts/deploy-build-checks.ts",
+  "worker/scripts/face-css.ts",
+  "worker/scripts/issuers-in-spec.ts",
+  "worker/scripts/proof-page.ts",
+  "worker/scripts/site-files.ts",
+  "worker/test-build/**",
+  "worker/test/access.ts",
+  "worker/test/build.ts",
+  "worker/test/harness.ts",
+  "worker/test/records-real.test.ts",
+  "worker/test/records.ts",
+  "worker/test/proofs.ts",
+  "worker/test/check-container.sh",
+  "worker/test/container-verifier.test.ts",
+  "worker/test/crl-testdata.test.ts",
+  "worker/test/crls.ts",
+  "worker/test/container-capacity.py",
+  "worker/test/container-capacity-fixture.ts",
+  "worker/test/records-spartan.test.ts",
+  "worker/wrangler.jsonc",
+  "circuits/card-proof/**",
+  "circuits/sha256.sh",
+  "web/scripts/build-wasm.sh",
   "circuits/package.json",
   "protocol/package.json",
   "studio/package.json",
@@ -1324,15 +1430,20 @@ export const GO_PATHS: readonly string[] = [
 /**
  * The typescript job: the four packages, what their tests read, the Go
  * programs worker/'s tests build and run, and android/, ios/, device-core/,
- * circuits/ and the workflows, which test/workflows.test.ts reads, and
- * .github/docs/ (the workflows' README and the files it lists), which
- * test/docs-index.test.ts reads. That is every directory of the repository
- * but docs/, of which the tests read docs/api/card-proof.md and the files of
+ * circuits/ and .github/, which the workflow and documentation tests read.
+ * The tests also forbid package configuration files across the repository.
+ * In docs/ the tests read docs/api/card-proof.md and the files of
  * docs/api/card-proof/ (test/docs-index.test.ts; where the card is on its image)
  * and the example in docs/developers.md (test/display-stops.test.ts).
  */
 export const TYPESCRIPT_PATHS: readonly string[] = [
   ...EVERY_CHECK_PATHS,
+  "**/*.go",
+  "**/.npmrc",
+  "**/.pnpmfile.cjs",
+  "**/.pnpmfile.js",
+  "**/.pnpmfile.mjs",
+  "patches/**",
   "protocol/**",
   "worker/**",
   "studio/**",
@@ -1350,16 +1461,17 @@ export const TYPESCRIPT_PATHS: readonly string[] = [
   ".github/workflows/**",
   ".github/full-flow/**",
   ".github/docs/**",
+  ".github/**",
   "circuits/**",
 ];
 /**
- * The device-core job: the Rust, the files of the repository its tests
- * read, and cache.yml, which is hashed into the key of the caches the job
- * restores (a change to it is a job that builds from nothing).
+ * The device-core job: the Rust, circom witness build inputs, and files
+ * that the tests read.
  */
-export const DEVICE_CORE_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "device-core/**", "spec/**", "crl/testdata/**", "web/circuits/**", "verifier/vk/**", ".github/workflows/cache.yml"];
+export const DEVICE_CORE_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "device-core/**", "spec/**", "crl/testdata/**", "web/circuits/**", "verifier/vk/**", ".github/workflows/cache.yml", "circuits/card-proof/**", "circuits/sha256.sh", "verifier/spartan-verify/**", "rustfmt.toml", ".rustfmt.toml", "clippy.toml", ".clippy.toml", "web/scripts/build-wasm.sh"];
+const ANDROID_UNIT_TEST_PATHS: readonly string[] = ["design/tokens.json", "design/face-contract.json", "design/screens/proof-og-image-over.png"];
 /** The android job: the app, the Rust it links, the files Gradle bundles into the app, the ones its unit tests read, cache.yml, hashed into the keys of its caches like device-core's, and the script it runs Gradle through. */
-export const ANDROID_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "android/**", "device-core/**", "web/circuits/**", "verifier/vk/**", "spec/vectors/**", "design/fonts/**", "design/copy/**", "design/motion/**", "design/screens/proof-og-image.png", "docs/api/card-proof/**", ".github/workflows/cache.yml", `.github/workflows/${GRADLE_RETRY_SCRIPT}`];
+export const ANDROID_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "android/**", "device-core/**", "circuits/card-proof/**", "circuits/sha256.sh", "spec/proof-verification.md", "spec/vectors/**", "design/fonts/**", "design/copy/**", "design/motion/**", "design/screens/proof-og-image.png", "docs/api/card-proof/**", ".github/workflows/cache.yml", `.github/workflows/${GRADLE_RETRY_SCRIPT}`, ...ANDROID_UNIT_TEST_PATHS, "web/scripts/build-wasm.sh"];
 /** A list of patterns for each required check, by the check's name. */
 export type CheckLists = Readonly<Record<string, readonly string[]>>;
 /** Each required check's list. */
@@ -1373,7 +1485,11 @@ export function matchesPaths(patterns: readonly string[], path: string): boolean
   for (const pattern of patterns) {
     const exclude = pattern.startsWith("!");
     const p = exclude ? pattern.slice(1) : pattern;
-    const matches = p.endsWith("/**") ? path.startsWith(p.slice(0, -2)) : path === p;
+    let matches: boolean;
+    if (p === "**/*.go") matches = path.endsWith(".go");
+    else if (p.startsWith("**/")) matches = path.split("/").at(-1) === p.slice(3);
+    else if (p.endsWith("/**")) matches = path.startsWith(p.slice(0, -2));
+    else matches = path === p;
     if (matches) included = !exclude;
   }
   return included;
@@ -1390,7 +1506,10 @@ export function pathsProblems(lists: CheckLists, isDirectory: (path: string) => 
   const problems: string[] = [];
   if (!same(Object.keys(lists).sort(), [...REQUIRED_CHECKS].sort())) problems.push(`the lists are not one for each required check: ${Object.keys(lists).join(", ")}`);
   for (const [check, list] of Object.entries(lists)) {
-    for (const p of list) if (!/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*(\/\*\*)?$/.test(p) || p.split("/").some((part) => part === "." || part === "..")) problems.push(`${check}: not a path or <directory>/**: ${p}`);
+    for (const p of list) {
+      const valid = p === "**/*.go" || /^\*\*\/[A-Za-z0-9._-]+$/.test(p) || /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*(\/\*\*)?$/.test(p);
+      if (!valid || p.split("/").some((part) => part === "." || part === "..")) problems.push(`${check}: invalid path pattern: ${p}`);
+    }
     for (const p of list) if (!p.endsWith("/**") && isDirectory(p)) problems.push(`${check}: a directory without /**: ${p}`);
     for (const p of EVERY_CHECK_PATHS) if (!list.includes(p)) problems.push(`${check}: ${p} is not in the list`);
   }
@@ -1409,7 +1528,8 @@ const extra = (v: YamlMap, allowed: readonly string[]): string[] => Object.keys(
  * The problems with caches (CACHE_MODE) that are read line by line as
  * written, so that they hold whatever job or step the line is in: a
  * `cache-mode` below the top level, which would override the workflow's, and
- * a cache action the workflow's mode does not go with. A line with
+ * a cache action the workflow's mode does not go with. Cache keys must
+ * match exactly, so no workflow may set `restore-keys`. A line with
  * `actions/cache` in it that is not a comment is a use of a cache action. The
  * caches the other actions keep are off where the jobs written here use
  * them: WITH gives setup-node `package-manager-cache: false` and setup-go
@@ -1422,11 +1542,12 @@ function cacheProblems(file: string, text: string): string[] {
   for (const [i, l] of text.split("\n").entries()) {
     if (/^ *#/.test(l)) continue;
     if (/cache-mode/.test(l) && !/^cache-mode: /.test(l)) problems.push(`${file}: line ${i + 1}: cache-mode below the top level, or not written as the key of a line`);
+    if (/^ *["']?restore-keys["']? *:/.test(l)) problems.push(`${file}: line ${i + 1}: restore-keys allows a partial cache match`);
     if (!/actions\/cache/.test(l)) continue;
     const action = /uses: (actions\/cache(?:\/[\w.-]+)*)@/.exec(l)?.[1] ?? "actions/cache";
     const p = (s: string): number => problems.push(`${file}: line ${i + 1}: uses ${action}${s}`);
     if (mode === "none") p(": this workflow may use no cache");
-    else if (mode === "read" && action !== CACHE_ACTION.read) p(", which saves a cache: this workflow may only restore one");
+    else if (mode === "read" && action !== CACHE_RESTORE) p(", which saves a cache: this workflow may only restore one");
   }
   return problems;
 }
@@ -1497,19 +1618,28 @@ const OFFSITE_COPY_JOBS: YamlMap = {
  * changes the file and whoever reviews the change to see.
  *
  * The paths are the android job's own (what the app is built from), and what
- * starts the flow: web/test/app-backend.ts, what it imports of web/test/, and
- * the scripts of the workflow. Of design/copy/, the two files the app carries
+ * starts the flow: the test backend and its native Container harness, and the
+ * scripts of the workflow. Of design/copy/, the two files the app carries
  * and the flow reads, not the directory: the rest is the website's pages,
  * and what only the app's unit tests read (the android job's). Not the back end (worker/ and what it
  * imports): most of its changes are not the app's, and main's run, which has
  * no paths, has them all.
  */
 export const ANDROID_FLOW_WORKFLOW = "android-flow.yml";
-export const ANDROID_FLOW_SCRIPTS: readonly string[] = ["android-emulator.sh", "android-flow.sh"];
+export const ANDROID_FLOW_PARTS = PARTS.map((_, index) => String(index + 1));
+export const ANDROID_FLOW_INPUT_SCRIPT = "android-flow.inputs.sh";
+export const ANDROID_FLOW_INPUTS = {
+  "build-app": "android-fake-app",
+  "build-tools": "android-test-tools",
+} as const;
+export const ANDROID_FLOW_SCRIPTS: readonly string[] = [ANDROID_FLOW_INPUT_SCRIPT, "android-emulator.sh", "android-flow.sh"];
 export const ANDROID_FLOW_COPY: readonly string[] = ["design/copy/app.json", "design/copy/card-proof.json"];
 export const ANDROID_FLOW_PATHS: readonly string[] = [
-  ...ANDROID_PATHS.filter((p) => !EVERY_CHECK_PATHS.includes(p)).flatMap((p) => (p === "design/copy/**" ? ANDROID_FLOW_COPY : [p])),
+  ...ANDROID_PATHS.filter((p) => !EVERY_CHECK_PATHS.includes(p) && !ANDROID_UNIT_TEST_PATHS.includes(p)).flatMap((p) => (p === "design/copy/**" ? ANDROID_FLOW_COPY : [p])),
+  "verifier/spartan-verify/**",
   "web/test/app-backend.ts",
+  "worker/container-verify.py",
+  "worker/test/native-container.ts",
   "web/test/e2e/redacted-slot.ts",
   "worker/test/access.ts",
   "web/test/e2e/worker-site.ts",
@@ -1533,7 +1663,7 @@ export const ANDROID_FLOW_PATHS: readonly string[] = [
  * A file with a secret or a token that can write is turned away here, so it
  * can only be of level one.
  */
-export const LEVEL_ONE: readonly string[] = [STUDIO_DEPLOY_WORKFLOW, "deploy-test.yml", OFFSITE_COPY_WORKFLOW, RERUN_IOS_WORKFLOW, REVERIFY_WORKFLOW, UPLOAD_ANDROID_TEST_WORKFLOW, UPLOAD_ANDROID_WORKFLOW, IOS_TEST_UPLOAD_WORKFLOW, IOS_UPLOAD_WORKFLOW];
+export const LEVEL_ONE: readonly string[] = [STUDIO_DEPLOY_WORKFLOW, "deploy-test.yml", OFFSITE_COPY_WORKFLOW, RERUN_IOS_WORKFLOW, REVERIFY_WORKFLOW, IOS_NIGHTLY_WORKFLOW, UPLOAD_ANDROID_TEST_WORKFLOW, UPLOAD_ANDROID_WORKFLOW, IOS_TEST_UPLOAD_WORKFLOW, IOS_UPLOAD_WORKFLOW];
 export const CHECKS_WORKFLOW = "checks.yml";
 export const LEVEL_TWO: readonly string[] = [ANDROID_FLOW_WORKFLOW, CACHE_WORKFLOW, "checks-browser.yml", "checks-circuits.yml", "checks-ios.yml", CHECKS_WORKFLOW, "pr-description.yml", "watch-test.yml"];
 export const WORKFLOW_FILES: readonly string[] = [...LEVEL_ONE, ...LEVEL_TWO].sort();
@@ -1626,7 +1756,7 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
       // The schedule and by hand only: no push, pull request or other workflow starts it.
       if (!same(doc.on, REVERIFY_ON)) p(`not triggered by its schedule and by hand only: ${JSON.stringify(doc.on)}`);
       if (!same(doc.concurrency, { group: REVERIFY_GROUP, "cancel-in-progress": "false" })) p(`concurrency is not group ${REVERIFY_GROUP}, one run at a time and none cancelled`);
-      if (!same(doc.env, { IAMREAL_BB: BB_PATH })) p("the env at the top is not the one in test/workflows.ts");
+      if (doc.env !== undefined) p("an env at the top");
       if (!same(doc.jobs, REVERIFY_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
       continue;
     }
@@ -1663,6 +1793,14 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
       if (!same(doc.jobs, OFFSITE_COPY_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
       continue;
     }
+    if (f === IOS_NIGHTLY_WORKFLOW) {
+      if (!same(doc.on, IOS_NIGHTLY_ON)) p(`not triggered by its daily schedule and by hand only: ${JSON.stringify(doc.on)}`);
+      if (!same(doc.concurrency, { group: "ios-card-proof-nightly-${{ github.ref }}", "cancel-in-progress": "false" })) p("nightly runs can overlap or cancel a running flow on the same ref");
+      if (!same(doc.env, { DEVELOPER_DIR: IOS_DEVELOPER_DIR })) p("the env at the top is not the one in test/workflows.ts");
+      if (!isMap(doc.jobs) || !same(Object.keys(doc.jobs), ["ios-card-proof-build", "ios-card-proof", "ios-card-proof-verify"])) p("the nightly workflow must run exactly the three iOS proof jobs");
+      for (const x of levelTwoProblems(f, doc, checkPaths)) p(x);
+      continue;
+    }
     if (LEVEL_ONE.includes(f)) {
       p("a workflow of level one whose jobs are not written in test/workflows.ts");
       continue;
@@ -1697,10 +1835,8 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
   const on = events(doc.on);
   if (on.length === 0 || on.includes("")) p("on is not an event, a list of events or a map of them");
   if (on.includes("pull_request_target")) p("triggered by pull_request_target");
-  // Whatever saves a cache runs on pushes to main and nothing else: on any other event (a pull
-  // request, a merge group, a run started by hand on a branch) the code that runs before the
-  // save is not main's.
-  if (cacheMode(f) === "write" && !same(doc.on, CACHE_ON)) p(`saves a cache and is not triggered by a push to main only: ${JSON.stringify(doc.on)}`);
+  // Limit cache writers to pushes to main.
+  if (cacheMode(f) === "write" && !same(doc.on, CACHE_ON)) p(`saves a cache outside the allowed push triggers: ${JSON.stringify(doc.on)}`);
   if (!isMap(doc.jobs) || Object.keys(doc.jobs).length === 0) return [...problems, "no jobs"];
   const jobs = doc.jobs;
 
@@ -1726,16 +1862,30 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
       if (!isMap(job)) p(`no job ${check}, a check main requires`);
       else if (job.name !== undefined) p(`job ${check}: a name, so the check reports under it and not as ${check}`);
     }
-    // A job GitHub skips counts as a check that passed. So each of these jobs always runs when
-    // the changes job did not succeed, and its first step fails then: a pull request cannot be
-    // merged without its tests because the job that decides which to run failed or was skipped.
+    for (const [check, { parts, label, aggregate }] of Object.entries(SPLIT_CHECKS)) {
+      const job = jobs[check];
+      if (isMap(job)) {
+        if (!same(job.needs, [CHANGES_JOB, ...parts])) p(`job ${check}: does not wait for both ${label} parts and changes`);
+        if (!same(job.steps, [aggregate]) || job["continue-on-error"] !== undefined) {
+          p(`job ${check}: does not require both ${label} parts to succeed`);
+        }
+      }
+      for (const part of parts) {
+        const job = jobs[part];
+        if (!isMap(job)) p(`no job ${part}, a part of the ${label} check`);
+        else if (job.needs !== CHANGES_JOB || job["continue-on-error"] !== undefined) {
+          p(`job ${part}: must run independently after changes and report its own result`);
+        }
+      }
+    }
+    // A job GitHub skips counts as a check that passed. Require the tests to
+    // run when changes failed or was skipped, regardless of any path outputs.
     for (const [name, output] of Object.entries(GATED_JOBS)) {
       const job = jobs[name];
       if (!isMap(job)) continue;
       const needs = typeof job.needs === "string" ? [job.needs] : Array.isArray(job.needs) ? job.needs : [];
       if (!needs.includes(CHANGES_JOB)) p(`job ${name}: does not need ${CHANGES_JOB}`);
       if (job.if !== gatedIf(output)) p(`job ${name}: its if is not ${gatedIf(output)}`);
-      if (!Array.isArray(job.steps) || !same(job.steps[0], CHANGES_SUCCEEDED_STEP)) p(`job ${name}: its first step is not the one that fails unless the ${CHANGES_JOB} job succeeded`);
     }
   }
 
@@ -1760,7 +1910,13 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
   if (f === CHECKS_WORKFLOW) {
     for (const x of pathsProblems(checkPaths)) p(x);
     // A file hashed into the key of a cache a job restores: a change to it changes what the job restores, so the job runs.
-    for (const [check, list] of Object.entries(checkPaths)) for (const file of new Set(hashedIn(jobs[check]))) if (!matchesPaths(list, file)) p(`${check}: ${file} is in the key of a cache the job restores, and not in the list`);
+    for (const [check, list] of Object.entries(checkPaths)) {
+      const split = Object.entries(SPLIT_CHECKS).find(([name]) => name === check)?.[1];
+      const checkJobs = [check, ...(split?.parts ?? [])];
+      for (const file of new Set(checkJobs.flatMap((name) => hashedIn(jobs[name])))) {
+        if (!matchesPaths(list, file)) p(`${check}: ${file} is in the key of a cache the job restores, and not in the list`);
+      }
+    }
   } else if (paths !== undefined) {
     for (const file of new Set(hashedIn(jobs))) if (!matchesPaths(paths, file)) p(`${file} is in the key of a cache a job restores, and not in the paths`);
   }

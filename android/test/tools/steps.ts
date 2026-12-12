@@ -30,10 +30,10 @@ export async function atHome(what: string, ms = 60_000): Promise<Node> {
   const until = clock() + ms;
   let last: Node[] = [];
   while (clock() < until) {
-    last = visible();
+    last = await visible();
     const found = last.find(atHomeButton);
     if (found) return found;
-    if (last.some((n) => n.text === say("before.why_physical") || n.text === say("before.how_to_get"))) emulator.scrollUp();
+    if (last.some((n) => n.text === say("before.why_physical") || n.text === say("before.how_to_get"))) await emulator.scrollUp();
     await sleep(300);
   }
   throw new Error(`${what}: the screen never showed the home screen. It shows: ${JSON.stringify(textsOf(last))}`);
@@ -46,19 +46,19 @@ export async function homeSaysDone(title: string | undefined, what: string): Pro
   if (title !== undefined) await waitNode((n) => n.id === "home-finished", `the home screen's headline, ${what}`, 20_000);
   // The card at rest, after its 640 ms. The screen has just come up, at its top: scrolling there would pull it down to refresh.
   await sleep(1_000);
-  const now = visible();
+  const now = await visible();
   const said = now.find((n) => n.id === "home-finished");
   const share = now.find((n) => n.id === "home-finished-share");
   if (title === undefined) {
-    check(said === undefined && share === undefined, `${what}: the home screen does not say that a card proof was done`);
+    await check(said === undefined && share === undefined, `${what}: the home screen does not say that a card proof was done`);
     return;
   }
   const card = now.find((n) => n.id === "home-card");
-  check(said?.text === title && card !== undefined && said.bottom <= card.top, `${what}: ${title}, above the card (${said?.text})`);
-  check(share?.text === app("home.finished_share") && card !== undefined && share.top >= card.bottom, `${what}: under the card, ${app("home.finished_share")}`);
+  await check(said?.text === title && card !== undefined && said.bottom <= card.top, `${what}: ${title}, above the card (${said?.text})`);
+  await check(share?.text === app("home.finished_share") && card !== undefined && share.top >= card.bottom, `${what}: under the card, ${app("home.finished_share")}`);
 }
 /** Begins a card proof from the home screen. */
-export const startFromHome = (): void => emulator.tap(find(atHomeButton, "the home screen's button for a card proof"));
+export const startFromHome = async (): Promise<void> => await emulator.tap(await find(atHomeButton, "the home screen's button for a card proof"));
 /** The introduction's headline, in its two lines. */
 export const HOME_TITLE = `${app("home.title_1")}\n${app("home.title_2")}`;
 /** Where the home screen's first part is, its headline or its card: what stands above it is above everything of it. */
@@ -78,15 +78,15 @@ export const tap = async (): Promise<void> => hold(await card());
 /** The button of 用自然人憑證簽署, by its name: its words are the card proof's. */
 export const signButton = (n: Node): boolean => n.id === "sign";
 export const atSign = async (what: string, ms = 20_000): Promise<Node> => waitNode(signButton, what, ms);
-export const pressSign = (): void => emulator.tap(field("sign"));
+export const pressSign = async (): Promise<void> => await emulator.tap(await field("sign"));
 /** The frame of what is signed or made public: one element to a screen reader, its sentence and the account. */
-export const framed = (): string => field("framed-sentence").description;
+export const framed = async (): Promise<string> => (await field("framed-sentence")).description;
 export const framedAs = (account: string): string => `${say("app_sign.sentence", { platform: THREADS })}\n${account}`;
 
 /** 開始感應 of 感應卡片, and a card: read without a PIN. */
 export async function firstTap(held?: string): Promise<void> {
   await waitNode((n) => n.id === "card-start", "開始感應");
-  emulator.tap(field("card-start"));
+  await emulator.tap(await field("card-start"));
   await waitText(PANEL, "the panel of the first tap");
   await hold(held ?? (await card()));
 }
@@ -94,42 +94,48 @@ export async function firstTap(held?: string): Promise<void> {
 /** From the card that was read to the signing: the account typed into its field. */
 export async function accountToSign(account = "alice"): Promise<void> {
   await waitNode((n) => n.id === "card-name", "the name of the card that was read", 60_000);
-  press(say("common.next"));
+  await press(say("common.next"));
   await waitText(BEFORE, "the account before the PIN");
-  if (field("account-threads").text !== account) {
-    emulator.tap(field("account-threads"));
-    emulator.type(account);
-    hideKeyboard();
+  if ((await field("account-threads")).text !== account) {
+    await emulator.tap(await field("account-threads"));
+    await emulator.type(account);
+    await hideKeyboard();
   }
-  // In the background: `input tap` ends once the app has handled the tap, and the app asks this process whether NFC is on as it does
-  // (FakeCard.nfcOn), which cannot answer while it waits for the command.
-  const next = find((n) => n.text === say("common.next"), "the button 下一步");
-  emulator.shell(`input tap ${next.x} ${next.y} > /dev/null 2>&1 &`);
+  // Run the tap in the background while the app handles it and asks the test server about NFC.
+  const next = await find((n) => n.text === say("common.next"), "the button 下一步");
+  await emulator.shell(`input tap ${next.x} ${next.y} > /dev/null 2>&1 &`);
   if (server.phoneNfcOn) return void (await atSign("用自然人憑證簽署"));
-  // Nor while it reads the screen: the app takes NFC to be on when it has no answer in 2 seconds.
+  // Give the NFC check time to update the signing screen.
   await sleep(4_000);
   await waitText(say("app_pin.nfc_off"), "用自然人憑證簽署, NFC turned off", 20_000);
 }
 
 /** From 取得我的島民證明 to the signing: the card read, the account typed. */
 export async function getToSign(account = "alice"): Promise<void> {
-  startFromHome();
+  await startFromHome();
   await firstTap();
   await accountToSign(account);
 }
 
 /** Types a PIN into its field, which is empty. */
-export function typePin(pin = PIN): void {
-  emulator.tap(field("pin"));
-  emulator.type(pin);
-  hideKeyboard();
+export async function typePin(pin = PIN): Promise<void> {
+  await emulator.tap(await field("pin"));
+  await emulator.type(pin);
+  await hideKeyboard();
 }
 
 /** The PIN typed and the tap made: the card signs both. */
 export async function pinAndTap(held?: string): Promise<void> {
   await atSign("用自然人憑證簽署");
-  typePin();
-  pressSign();
+  await emulator.tap(await field("pin"));
+  // On a busy emulator the signing screen can be visible before its PIN input takes focus.
+  await waitNode((n) => n.id === "pin" && n.focused, "the PIN field has focus");
+  await emulator.type(PIN);
+  await waitNode((n) => n.id === "pin" && n.text.length === PIN.length, "the masked PIN is in the field");
+  await hideKeyboard();
+  // A display notice can push the signing button below the visible screen.
+  if (!(await field("sign")).enabled) await waitNode((n) => signButton(n) && n.enabled, "signing is ready");
+  await pressSign();
   await hold(held ?? (await card()));
 }
 

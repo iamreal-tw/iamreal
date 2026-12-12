@@ -3,19 +3,16 @@ import UIKit
 import XCTest
 @testable import IamrealApp
 
-/// Card proofs from the screens, with a card made of test keys, against
-/// the Worker in the local workerd (web/test/app-backend.ts): what the
-/// screens of each route say, what goes to the card, and what the proof log then holds,
-/// which the script has Go's iamreal-verify re-verify once these tests end.
-///
-/// The model is driven the way the screen drives it: a button is pressed by
-/// the words on it, so a button the screen does not show cannot be pressed.
-///
-/// This file holds what every test shares and the test of the four kinds. Its sections, and the other tests by
-/// what they are about, are extensions in CardProof/Sections/; what they share is in CardProof/Tools/.
+/// The card proof screens with fake cards and a local backend substitute.
+/// The complete flow installs the Worker fixture and independently checks the log it writes.
 @MainActor
 final class CardProofTests: XCTestCase {
     var backend: TestBackend!
+    private var offline: OfflineCardProofBackend?
+    var backendClient: any Backend & CardPageBackend & FaceBackend {
+        if let offline { return offline }
+        return HTTPBackend(site: backend.origin, publicFiles: backend.origin)
+    }
     var card: FakeCard!
     /// The device's clock, and the one that only goes forward: `pass` moves both, as time does.
     var now = Date()
@@ -48,6 +45,7 @@ final class CardProofTests: XCTestCase {
     var facesAsked: [String] = []
     /// Of each card proof of a model that keeps one, not a withdrawal: what was asked of the card after it, the last one last.
     var askings: [Asking] = []
+    var checkFirstCardOrder = false
     /// The card's image does not come, for as long as this is set.
     var imageHeld = false
     var screens: Set<AnyCancellable> = []
@@ -58,7 +56,21 @@ final class CardProofTests: XCTestCase {
     var submitted: [Data] = []
 
     override func setUp() async throws {
-        backend = try TestBackend.load()
+        let fixture = try OfflineCardProofBackend.load()
+        offline = fixture.client
+        try openFixture(fixture.card)
+    }
+
+    func setBackendClock(_ date: Date) async throws {
+        if let offline {
+            offline.clock = date
+        } else {
+            try await backend.setClock(date)
+        }
+    }
+
+    private func openFixture(_ fixture: TestBackend) throws {
+        backend = fixture
         card = FakeCard(certificates: backend.certificates, privateKey: backend.privateKey, pin: backend.pin)
         now = backend.start
         Answers.thumbnails = 0
@@ -83,16 +95,25 @@ final class CardProofTests: XCTestCase {
 
     // The four kinds, one card ------------------------------------------------------
 
-    /// A first declaration, three card proofs again, a switch, a new card's first declaration and a withdrawal of the one before it,
-    /// in that order: the proof log then holds `first`, `refresh`, `refresh`, `refresh`, `switch`, `first`, `withdraw` on Threads.
-    /// Those from the last `refresh` on are on the next day: the back end writes at most 3 records of a card a day. Each is started where a
-    /// cardholder starts it (#736, 定了的, 9 to 14), and goes through the
-    /// screens of that route.
-    func testACardDeclaresComesAgainSwitchesAndWithdraws() async throws {
+    private func declareWithWorker(throughFirstRecordOnly: Bool) async throws {
+        let worker = try TestBackend.load()
+        try XCTSkipIf(worker.firstRecordOnly != throughFirstRecordOnly, "the Worker fixture selects the other card proof test")
+        offline = nil
+        try openFixture(worker)
         try await backend.setClock(now)
         // Card proofs stopped and taken again (#394, #402): the first declaration is the card proof that goes through after.
         try await cardProofsStopped()
-        try await declares()
+        try await declares(throughFirstRecordOnly: throughFirstRecordOnly)
+    }
+
+    func testAFirstRecordIsAccepted() async throws {
+        try await declareWithWorker(throughFirstRecordOnly: true)
+    }
+
+    /// The full sequence starts each card proof where a cardholder does.
+    /// It advances the clock after three records the first day, the daily limit for one card.
+    func testACardDeclaresComesAgainSwitchesAndWithdraws() async throws {
+        try await declareWithWorker(throughFirstRecordOnly: false)
         try await comesAgain()
         try await changesTheFaceFromTheHomeScreen()
         now = backend.start.addingTimeInterval(24 * 3600)

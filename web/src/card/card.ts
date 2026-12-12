@@ -50,10 +50,11 @@ export interface Card {
    */
   readCertificates(onConnected?: () => void): Promise<Uint8Array[]>;
   /**
-   * The card's signing key signs exactly 31 bytes. Needs the PIN; the
-   * implementation passes it to the card and keeps no copy.
+   * The card's signing key signs exactly 31 bytes. Call takePin once, only
+   * when able to send the signing request synchronously. A null PIN stops
+   * delivery. The signal cancels the wait before delivery.
    */
-  sign(message: Uint8Array, pin: string): Promise<CardSignature>;
+  sign(message: Uint8Array, takePin: () => string | null, signal: AbortSignal): Promise<CardSignature>;
   /**
    * The name of the card reader the last readCertificates() read from, as
    * the card's reader names it; null if it did not say, or there was more

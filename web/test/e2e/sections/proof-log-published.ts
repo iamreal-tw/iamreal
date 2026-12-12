@@ -4,9 +4,9 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
-import { THREADS, EXAMPLE, out, BB, check, SCOPE } from "../tools/run.ts";
+import { THREADS, EXAMPLE, out, check, SCOPE } from "../tools/run.ts";
 import { issuersDir, dayOf } from "../tools/cards.ts";
-import { worker, verifyBin, crsDir } from "../tools/server.ts";
+import { worker, verifyBin, container } from "../tools/server.ts";
 import { tryStep, shown } from "../tools/try-step.ts";
 import { doneScreens } from "../tools/done.ts";
 
@@ -41,11 +41,12 @@ await tryStep("the proof log published, and iamreal-verify", async () => {
     mkdirSync(dirname(join(data, f.key)), { recursive: true });
     writeFileSync(join(data, f.key), f.bytes);
   }
-  const v = JSON.parse(execFileSync(verifyBin, ["-bb", BB, "-crs", crsDir, "-proof-log", "test", "-json", "-test-issuers", issuersDir, "-data", data], { stdio: ["ignore", "pipe", "pipe"] }).toString());
+  check(doneScreens === KINDS.length, `the screens showed ${doneScreens} card proofs done`);
+  const v = JSON.parse(execFileSync(verifyBin, ["-spartan-verify", container.verifier, "-vk-dir", container.keys,
+    "-proof-log", "test", "-json", "-test-issuers", issuersDir, "-data", data], { stdio: ["ignore", "pipe", "pipe"] }).toString());
   writeFileSync(join(out, "verify.json"), JSON.stringify(v, null, 2));
   const kinds = v.results.map((r: { valid: boolean; kinds?: { platform: string; kind: string }[] }) => (r.valid ? r.kinds!.map((k) => [k.platform, k.kind]) : null));
   check(v.valid === true && v.results.every((r: { valid: boolean }) => r.valid) && JSON.stringify(kinds) === JSON.stringify(KINDS), `iamreal-verify: valid, every record valid, the kinds the screens showed: ${JSON.stringify(kinds)}`);
-  check(doneScreens === KINDS.length, `the screens showed ${doneScreens} card proofs done`);
   const scope = v.state.find((s: { scope_string: string }) => s.scope_string === SCOPE);
   const cards = scope?.cards ?? [];
   check(

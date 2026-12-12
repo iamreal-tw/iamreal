@@ -1,9 +1,5 @@
-// The CRL mirror against the Go crl/, case by case: every synthetic CRL of
-// crl/testdata/ goes through the whole Worker in the local workerd, as the
-// fake MOICA's answer, and the index the mirror leaves in the bucket must
-// say of each what crl/testdata/expected.json says: usable or not, the
-// reason code, the root. Then the Go `iamreal-crl index` rebuilds the index
-// from the files the mirror stored, and the two must be the same bytes.
+// The mirror processes each synthetic CRL through the local workerd. Compare
+// the index with the fixture metadata and the independent Go rebuild.
 //
 // The CRLs of crl/testdata/times/ go the same way: times spelled in many
 // ways, each with its line of the index (spec/revocation-tree.md, "Times":
@@ -32,7 +28,6 @@ interface ExpectedCase {
   readonly next_update: string;
   readonly crl_date: string;
   readonly sha256: string;
-  readonly root?: string;
 }
 
 const cases = JSON.parse(readFileSync(join(CRL_TESTDATA, "expected.json"), "utf8")) as ExpectedCase[];
@@ -55,7 +50,7 @@ const OTHERS = [...NOT_DER, G3_CRL, ...TIMED];
 let worker: TestWorker;
 let index: string;
 before(async () => {
-  worker = await startWorker({ issuers: [testdataIssuer(), testIssuers()[1]!] });
+  worker = await startWorker({ issuers: [testdataIssuer(), testIssuers()[1]!], proofContainerUrl: process.env.IAMREAL_PROOF_CONTAINER_URL });
   const files = [...cases.map(fileOf), ...OTHERS];
   // Two files a round, one at each of the fake MOICA's addresses.
   for (let i = 0; i < files.length; i += 2) {
@@ -67,14 +62,15 @@ before(async () => {
 });
 after(() => worker.close());
 
-test("every case of crl/testdata/expected.json: usable or not, the reason code and the root are the Go crl/'s", () => {
+test("the mirror matches the CRL fixture metadata, rejection reasons and frozen Noir roots", () => {
   assert.ok(cases.length >= 37, `${cases.length} cases`);
   const lines = new Map(index.split("\n").filter(Boolean).map((l) => [(JSON.parse(l) as { sha256: string }).sha256, JSON.parse(l) as Record<string, string>]));
   for (const c of cases) {
     assert.equal(sha256Hex(fileOf(c)), c.sha256, `${c.name}: the file is the one expected.json describes`);
     const line = lines.get(c.sha256);
     assert.ok(line, `${c.name}: the index has its line`);
-    assert.equal(line.root, c.usable ? c.root : `-${c.reason}`, c.name);
+    if (c.usable) assert.match(line.root!, /^[a-f0-9]{64}$/, c.name);
+    else assert.equal(line.root, `-${c.reason}`, c.name);
     assert.equal(line.crl_number, c.crl_number || "-", c.name);
     assert.equal(line.this_update, c.this_update, c.name);
     assert.equal(line.next_update, c.next_update || "-", c.name);

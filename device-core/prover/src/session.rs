@@ -8,8 +8,7 @@
 //! 1. the certificate is chosen and checked;
 //! 2. a CRL is chosen from the mirror's index, then checked;
 //! 3. the tree is built, and the certificate's serial number is not in it;
-//! 4. the circuit, its verification key and the common reference string
-//!    are the files written into the core.
+//! 4. the witness data and proving key match the digests built into the core.
 //!
 //! Only a session that passed all four computes a scoped ID or writes
 //! anything meant for the server. The app cannot make such a session any
@@ -42,15 +41,15 @@ use iamreal_device_checks::revocation::{
 };
 use iamreal_device_checks::scope::{ProofLog, scope_string};
 use iamreal_device_checks::scoped_id::{SIGNATURE_LENGTH, scoped_id, scoped_id_text};
-use iamreal_device_checks::tree::{AbsenceProof, TreeResult};
+use iamreal_device_checks::tree::{AbsenceProof, TreeResult, build_revocation_tree};
 use iamreal_device_checks::wipe;
 use serde_json::{Value, json};
 
 use crate::artifacts::{self, Artifacts};
-use crate::hashes::{Barretenberg, Sha2};
+use crate::hashes::Sha2;
 use crate::proof::prove;
-use crate::witness::{Circuit, WitnessError};
-use crate::{IDC_ERR_ARGUMENT, IDC_ERR_INPUT, IDC_ERR_INTERNAL, IDC_ERR_REFUSED};
+use crate::witness;
+use crate::{IDC_ERR_ARGUMENT, IDC_ERR_INPUT, IDC_ERR_INTERNAL, IDC_ERR_REFUSED, IdcProofBudget};
 
 /// What a session checks against. An app's sessions use [`Trust::built_in`]
 /// and nothing else; tests put test keys here.
@@ -574,7 +573,7 @@ pub fn build_tree(handle: u64) -> Result<(), i32> {
             .serial();
         session.path = None;
         let keys = session.crl_keys.take().ok_or(IDC_ERR_REFUSED)?;
-        match crate::tree::build_tree(&keys, serial) {
+        match build_revocation_tree(&keys, serial) {
             Ok(TreeResult::Absent(path)) => {
                 session.path = Some(path);
                 Ok(())
@@ -586,41 +585,16 @@ pub fn build_tree(handle: u64) -> Result<(), i32> {
     })
 }
 
-/// Step 4: checks the files the app carries against the SHA-256 written
-/// into the core (ADR-0035): the compiled circuit of the certificate's
-/// issuer, its verification key, and the two files of the common
-/// reference string. The core keeps none of them.
-///
-/// `IDC_ERR_INPUT` when any of them is not the file written into the
-/// core; `IDC_ERR_REFUSED` before a certificate was chosen.
-pub fn check_artifacts(
-    handle: u64,
-    circuit: &[u8],
-    verification_key: &[u8],
-    crs_g1: &[u8],
-    crs_g2: &[u8],
-) -> Result<(), i32> {
+/// Step 4: checks the witness data and proving key against the fixed
+/// SHA-256 for the selected issuer. The caller keeps both files.
+pub fn check_artifacts(handle: u64, files: &Files<'_>) -> Result<(), i32> {
     with(handle, |session| {
-        let issuer = session
-            .certificate
-            .as_ref()
-            .ok_or(IDC_ERR_REFUSED)?
-            .issuer();
-        // Step 4 again: what follows it does not count.
+        let issuer = session.certificate.as_ref().ok_or(IDC_ERR_REFUSED)?.issuer();
         session.challenge = None;
         session.artifacts_checked = session.trust.artifacts.match_files(
-            issuer,
-            circuit,
-            verification_key,
-            crs_g1,
-            crs_g2,
-            &mut Sha2,
+            issuer, files.witness_data, files.proving_key, &mut Sha2,
         );
-        if session.artifacts_checked {
-            Ok(())
-        } else {
-            Err(IDC_ERR_INPUT)
-        }
+        if session.artifacts_checked { Ok(()) } else { Err(IDC_ERR_INPUT) }
     })
 }
 
@@ -765,22 +739,15 @@ pub fn require_passed(handle: u64) -> Result<(), i32> {
     })
 }
 
-/// The four files the app carries (ADR-0035), as it passes them to a call.
+/// Read-only artifacts borrowed from the caller during a call.
 pub struct Files<'a> {
-    /// The compiled circuit of the certificate's issuer.
-    pub circuit: &'a [u8],
-    pub verification_key: &'a [u8],
-    pub crs_g1: &'a [u8],
-    pub crs_g2: &'a [u8],
+    pub witness_data: &'a [u8],
+    pub proving_key: &'a [u8],
 }
 
-/// The scoped ID of a signature that verified (256 bytes). The copy made
-/// here is overwritten.
 fn scoped_id_of(signature: &[u8]) -> Result<[u8; 32], i32> {
-    let mut signature: [u8; SIGNATURE_LENGTH] = signature.try_into().map_err(|_| IDC_ERR_INPUT)?;
-    let id = Barretenberg::new().and_then(|mut hash| scoped_id(&signature, &mut hash));
-    wipe(&mut signature);
-    id.map_err(|_| IDC_ERR_INTERNAL)
+    let signature = signature.try_into().map_err(|_| IDC_ERR_INPUT)?;
+    Ok(scoped_id(signature, &mut Sha2))
 }
 
 /// The two messages a card signs: the scope string, and the code of what
@@ -809,6 +776,7 @@ struct Proved {
 fn prove_signed(
     session: &mut Session,
     files: &Files<'_>,
+    budget: IdcProofBudget,
     challenge: &[u8],
     scope_signature: &[u8],
     code_signature: &[u8],
@@ -831,10 +799,8 @@ fn prove_signed(
         .issuer();
     session.artifacts_checked = session.trust.artifacts.match_files(
         issuer,
-        files.circuit,
-        files.verification_key,
-        files.crs_g1,
-        files.crs_g2,
+        files.witness_data,
+        files.proving_key,
         &mut Sha2,
     );
     if !session.artifacts_checked {
@@ -885,33 +851,26 @@ fn prove_signed(
     }
     // The checks of the certificate and the tree leave no other case.
     let inputs = inputs.ok_or(IDC_ERR_INTERNAL)?;
-    // The file is the one written into the core: it is a circuit.
-    let circuit = Circuit::read(files.circuit).map_err(|_| IDC_ERR_INTERNAL)?;
-    let mut witness = circuit.solve(&inputs).map_err(|error| match error {
-        WitnessError::Unsatisfied => IDC_ERR_INPUT,
-        WitnessError::Circuit => IDC_ERR_INTERNAL,
+    let expected = inputs.expected_public_inputs(&id);
+    // An unwind in the prover spends the challenge without poisoning the
+    // session lock. The prover only borrows the checked inputs here.
+    let proof = crate::quiet::guarded(|| {
+        prove(
+            issuer,
+            files.witness_data,
+            files.proving_key,
+            budget,
+            witness::Input { card: &inputs, serial: passed.certificate.serial().to_fe(), scoped_id: id },
+            &expected,
+        )
     })?;
-    let proof = prove(
-        circuit.bytecode(),
-        files.verification_key,
-        &witness,
-        files.crs_g1,
-        files.crs_g2,
-    );
-    wipe(&mut witness);
-    let proof = proof.map_err(|_| IDC_ERR_INTERNAL)?;
-    // A proof that says anything else is not sent
-    // (spec/circuit-inputs.md, "Public inputs the device expects").
-    if proof.public_inputs != inputs.expected_public_inputs(&id) {
-        return Err(IDC_ERR_INTERNAL);
-    }
     Ok(Proved {
         scope,
         scoped_id: scoped_id_text(&id).ok_or(IDC_ERR_INTERNAL)?,
         issuer,
         smt_root: hex(&passed.path.root),
         circuit: hex(&session.trust.artifacts.circuit_of(issuer).verification_key),
-        proof: base64::engine::general_purpose::STANDARD.encode(&proof.proof),
+        proof: base64::engine::general_purpose::STANDARD.encode(&proof),
     })
 }
 
@@ -925,7 +884,7 @@ fn text(bytes: &[u8]) -> Result<&str, i32> {
 /// here from the session's certificate and path, the card's two
 /// signatures and the challenge.
 ///
-/// - `files`: the same four files as step 4, checked against the SHA-256
+/// - `files`: the same files as step 4, checked against the SHA-256
 ///   written into the core once more, because the core kept none of them.
 /// - `accounts`: the whole list the card declares, in the record's order.
 /// - `challenge`: as the server issued it; its date gives `current_time`.
@@ -958,6 +917,7 @@ fn text(bytes: &[u8]) -> Result<&str, i32> {
 pub fn records_request(
     handle: u64,
     files: &Files<'_>,
+    budget: IdcProofBudget,
     accounts: &[Account<'_>],
     challenge: &[u8],
     scope_signature: &[u8],
@@ -967,6 +927,7 @@ pub fn records_request(
         let proved = prove_signed(
             session,
             files,
+            budget,
             challenge,
             scope_signature,
             declaration_code_signature,

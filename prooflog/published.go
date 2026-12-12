@@ -38,7 +38,7 @@ func Fingerprint(records []*verifier.Record) string {
 
 // LinesPerFile is the number of lines of a full file of the proof log
 // directory.
-const LinesPerFile = 1000
+const LinesPerFile = 100
 
 // ProofLogFileName is the name of the file of the log directory that
 // follows the first before records: before in 16 digits, then ".jsonl".

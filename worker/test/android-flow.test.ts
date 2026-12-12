@@ -9,17 +9,51 @@
 // The workflow's jobs are checked by test/workflows.test.ts.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { ANDROID_WORKFLOW, steps } from "../../.github/full-flow/full-flow.ts";
-import { type Done, OWN, PARTS, SECTIONS, type Section, type SectionName, plan, wrongWithAll } from "../../android/test/parts.ts";
+import { Emulator } from "../../android/test/emulator.ts";
+import { type Done, NO_RECORD_PARTS, OWN, PARTS, SECTIONS, type Section, type SectionName, plan, wrongWithAll } from "../../android/test/parts.ts";
 import { WORKER_DIR } from "./build.ts";
 import { ANDROID_FLOW_COPY, ANDROID_FLOW_PATHS, ANDROID_FLOW_WORKFLOW, jobsIn, matchesPaths, type Yaml } from "./workflows.ts";
 
 const REPO = join(WORKER_DIR, "..");
 const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
+
+test("the test can handle other work while adb waits for the emulator", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-adb-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const adb = join(dir, "adb");
+  const ready = join(dir, "ready");
+  writeFileSync(adb, `#!/bin/sh
+i=0
+while [ "$i" -lt 100 ]; do
+  if [ -f "$(dirname "$0")/ready" ]; then
+    echo ready
+    exit 0
+  fi
+  sleep 0.02
+  i=$((i + 1))
+done
+exit 1
+`, { mode: 0o755 });
+
+  const emulator = new Emulator(adb, "emulator-5554");
+  const responding = new Promise<void>((resolve, reject) => setImmediate(() => {
+    try {
+      writeFileSync(ready, "");
+      resolve();
+    } catch (error) {
+      reject(error);
+    }
+  }));
+  const [reply, response] = await Promise.allSettled([emulator.shell("slow command"), responding]);
+  if (response.status === "rejected") throw response.reason;
+  if (reply.status === "rejected") throw reply.reason;
+  assert.equal(reply.value, "ready\n");
+});
 
 test("the workflow whose runs full-flow.ts asks for is android-flow.yml, and it is there", () => {
   assert.equal(ANDROID_WORKFLOW, `.github/workflows/${ANDROID_FLOW_WORKFLOW}`);
@@ -44,20 +78,48 @@ test("the shared Android flow passes each part's planned record kinds to the pro
   // Stand-ins for the flow's plan and backend. The backend reports the arguments it would verify.
   writeFileSync(join(android, "parts.ts"), `
     export const PARTS = [["withoutProofs"], ["withProofs"]];
+    export const NO_RECORD_PARTS = [["withoutProofs"], []];
     export const plan = ([section]) => ({
       proofs: (section === "withProofs" ? ["first", "refresh", "refresh", "withdraw"] : []).map((kind) => ({ kind })),
     });
     export const wrongWithAll = () => [];
   `);
-  writeFileSync(join(web, "test", "app-backend.ts"), 'console.log(JSON.stringify(process.argv.slice(2)));\n');
+  writeFileSync(join(web, "test", "app-backend.ts"), `
+    console.log(JSON.stringify(process.argv.slice(2)));
+    console.log("artifacts", process.env.IAMREAL_CARD_PROOF_BUILD);
+    console.log("verifier", process.env.IAMREAL_SPARTAN_VERIFY);
+  `);
   const start = steps("", { withAndroid: true }).find((s) => s.name === "android")!;
-  const result = spawnSync(process.execPath, start.command.slice(1), { cwd: join(dir, start.cwd), encoding: "utf8" });
+  const result = spawnSync(process.execPath, start.command.slice(1), {
+    cwd: join(dir, start.cwd), encoding: "utf8",
+    env: { ...process.env, IAMREAL_CARD_PROOF_BUILD: undefined, IAMREAL_SPARTAN_VERIFY: undefined, IAMREAL_ANDROID_NO_RECORDS: undefined },
+  });
   assert.equal(result.status, 0, result.stderr || result.stdout);
+  assert.ok(result.stdout.includes(`artifacts ${join(realpathSync(dir), "android/build/card-proof")}\n`), result.stdout);
+  assert.ok(result.stdout.includes(`verifier ${join(realpathSync(dir), "verifier/spartan-verify/target/release/spartan-verify")}\n`), result.stdout);
   const calls = result.stdout.split("\n").filter((line) => line.startsWith("[")).map((line) => JSON.parse(line));
   assert.deepEqual(calls, [
     ["none", "--", "node", "--experimental-strip-types", "../android/test/card-proof.ts", "1"],
     ["first,refresh,refresh,withdraw", "--", "node", "--experimental-strip-types", "../android/test/card-proof.ts", "2"],
   ]);
+  const independent = spawnSync(process.execPath, start.command.slice(1), {
+    cwd: join(dir, start.cwd),
+    encoding: "utf8",
+    env: { ...process.env, IAMREAL_ANDROID_NO_RECORDS: "1", IAMREAL_CARD_PROOF_BUILD: "/keys", IAMREAL_SPARTAN_VERIFY: "/verifier" },
+  });
+  assert.equal(independent.status, 0, independent.stderr || independent.stdout);
+  assert.ok(independent.stdout.includes("artifacts /keys\n"));
+  assert.ok(independent.stdout.includes("verifier /verifier\n"));
+  const independentCalls = independent.stdout.split("\n").filter((line) => line.startsWith("[")).map((line) => JSON.parse(line));
+  assert.deepEqual(independentCalls, calls.slice(0, 1));
+});
+
+test("the optional no-records sections never require intake", () => {
+  assert.deepEqual(NO_RECORD_PARTS.flat(), [
+    "interruptions", "anotherCardThenCancel", "noSecureChannel", "noClockOfThePin", "leavingTheApp",
+    "oldVersionAndNoNfc", "feedbackForms", "stoppedTakingCardProofs",
+  ]);
+  for (const sections of NO_RECORD_PARTS) assert.deepEqual(plan(sections).proofs, []);
 });
 
 test("every section runs once and the parts cover both paths from a visible receipt", () => {
@@ -182,8 +244,11 @@ test("android-emulator.sh: everything it downloads has a SHA-256, and the port i
   assert.equal(script.match(/\bcurl\b/g)!.length, 1);
   assert.ok(script.indexOf("curl ") < script.indexOf("sha256sum --check --strict") && script.indexOf("sha256sum --check --strict") < script.indexOf("unzip "));
   const port = /^port=(\d+)$/m.exec(script)![1]!;
-  const steps = jobsIn(readFileSync(join(WORKFLOWS_DIR, ANDROID_FLOW_WORKFLOW), "utf8")).part!.steps as { env?: Record<string, Yaml> }[];
-  assert.deepEqual(steps.flatMap((s) => (s.env?.ANDROID_SERIAL === undefined ? [] : [s.env.ANDROID_SERIAL])), [`emulator-${port}`]);
+  const part = jobsIn(readFileSync(join(WORKFLOWS_DIR, ANDROID_FLOW_WORKFLOW), "utf8")).part!;
+  const env = part.env as Record<string, Yaml>;
+  assert.equal(env.ANDROID_SERIAL, `emulator-${port}`);
+  const steps = part.steps as { env?: Record<string, Yaml> }[];
+  for (const step of steps) assert.equal(step.env?.ANDROID_SERIAL, undefined);
 });
 
 test("android-emulator.sh recovers when adbd loses the first root request", (t) => {

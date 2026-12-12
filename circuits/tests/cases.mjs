@@ -1,9 +1,9 @@
-// Every test case of the circom circuit (wallet-unit-poc/circom/tests/circuits
-// of PSE zkID, https://github.com/iamreal-tw/zkID at the commit in
-// circuits/zkid-commit; MIT License, Copyright (c) 2026 Ethereum Foundation),
-// rebuilt on throwaway keys, plus the cases added here. Each case is one set
-// of bytes fed to the circom circuit, to the Noir comparison circuit of the
-// same shape, and to the card proof circuit.
+// Every test case of PSE zkID's circom circuit (wallet-unit-poc/circom/tests/
+// circuits, https://github.com/iamreal-tw/zkID at commit
+// e95abdf5800529a2f33c0fad2a2ac3ffeb08cfda; MIT License, Copyright (c) 2026
+// Ethereum Foundation), rebuilt on throwaway keys, plus the cases added here.
+// Each case is one set of bytes, made into a whole card proof and fed to the
+// circom card proof (card-proof/) and to the frozen Noir card proof (noir/).
 //
 // The upstream RS2048 / RS4096 / linking / audit tests read fixture files made
 // from a real certificate. Here they run on synthetic certificates instead.
@@ -12,8 +12,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   AUTHORITY_KEY_ID, buildTbs, cardHolderRank, CERT_POLICIES, keyUsage, KEY_USAGE_ENCRYPTION,
-  KEY_USAGE_SIGNING, makeKey, name, opaqueExtension, SUBJECT_DIR_ATTRS, SUBJECT_KEY_ID,
-  spkiOfModulus, subjectDirectoryAttributes, subjectOfLength, truncate,
+  KEY_USAGE_SIGNING, makeKey, makeKeyWithFirstByte, name, opaqueExtension, SUBJECT_DIR_ATTRS, SUBJECT_KEY_ID,
+  serialOf, spkiOfModulus, subjectDirectoryAttributes, subjectOfLength, truncate,
 } from "./lib/cert.mjs";
 import { chainCase, sigCase } from "./lib/inputs.mjs";
 
@@ -65,9 +65,9 @@ export function buildCases() {
   /**
    * kind: "chain2048" | "chain4096" (the certificate, under a 2048- or
    * 4096-bit issuer key) | "scope" (the signature over the scope string) |
-   * "code" (the signature over the declaration code) | "link". expect: true =
-   * accept. circomExpect: what the circom circuit does where it differs on
-   * purpose (it has one signature circuit, with no check of the message kind).
+   * "code" (the signature over the declaration code) | "link" (all three
+   * of one card). expect: true = accept. Each case becomes a whole card proof
+   * (tests/equivalence.test.mjs), the rest of it honest.
    */
   const add = (source, title, kind, expect, body, extra = {}) =>
     cases.push({ source, title, kind, expect, ...extra, ...body });
@@ -104,10 +104,10 @@ export function buildCases() {
   add(src, "a subject Name of 256 content bytes", "chain2048", false, chain({ subject: subjectOfLength(256) }));
   add(src, "a 4096-bit RSA subject key", "chain2048", false, chain({ spki: makeKey(4096).spki }));
   // An extension that starts like a 2048-bit modulus INTEGER. The extracted
-  // key must be the real one: same pk_commit as the plain certificate.
+  // key must be the real one: the card's two signatures verify only under it.
   const decoy = Buffer.concat([hex("0282010100"), Buffer.alloc(256, 0xab)]);
-  add(src, "a decoy modulus prefix elsewhere in the TBS (same pk_commit as without it)", "chain2048", true,
-    chain({ extraExtensions: [opaqueExtension(decoy)] }), { sameCommitAs: 0 });
+  add(src, "a decoy modulus prefix elsewhere in the TBS (the card's signatures still verify)", "chain2048", true,
+    chain({ extraExtensions: [opaqueExtension(decoy)] }));
 
   // --- certChainKeyUsage.test.ts
   src = "certChainKeyUsage";
@@ -173,26 +173,39 @@ export function buildCases() {
   // --- auditV2Regression.test.ts
   src = "auditV2Regression";
   add(src, "baseline: the honest witness", "chain2048", true, chain());
-  // The circom circuit takes the serial number as an input and checks it
+  // The circom card proof takes the serial number as an input and checks it
   // against the TBS; these point it at other INTEGERs in the TBS. The Noir
-  // circuits read the serial themselves and have no such input.
+  // circuit reads the serial itself and has no such input.
   for (const [forged, what] of [[2n, "version INTEGER"], [65537n, "RSA exponent INTEGER"]]) {
     add(src, `forged serialNumber = ${forged} (${what})`, "chain2048", false,
-      { ...chain(), serialNumber: forged }, { noirNotApplicable: "no serial-number input" });
+      { ...chain(), serialNumber: forged }, { noirNotApplicable: "the Noir circuit has no serial-number input" });
+  }
+  {
+    // The same forgeries where they would matter: the card's own serial is on
+    // the revocation list, and circom is given the forged serial with its
+    // proof of absence. The Noir circuit reads the revoked serial itself.
+    const c = chain();
+    for (const [forged, what] of [[2n, "version INTEGER"], [65537n, "RSA exponent INTEGER"]]) {
+      add(src, `forged serialNumber = ${forged} (${what}), the card's own serial revoked`, "chain2048", false,
+        { ...c, serialNumber: forged, revoked: [serialOf(c.tbs)] },
+        { note: "Noir: the serial it reads is revoked; circom: the forged serial is not the TBS's" });
+    }
   }
   add(src, "baseline: canonical 31-byte payload", "scope", true, sigCase({ key: user, message: SCOPE }));
   add(src, "a 32-byte payload (appended tail)", "scope", false,
     sigCase({ key: user, message: Buffer.concat([SCOPE, Buffer.from([0x42])]) }),
-    { noirNotApplicable: "the signed message is a fixed 31-byte input" });
+    { note: "both card proofs take 31 bytes: given the first 31 with the signature over all 32" });
 
   // --- userSigRS2048.test.ts
   src = "userSigRS2048";
   add(src, "valid user signature inputs", "scope", true, sigCase({ key: user, message: SCOPE }));
   add(src, "any value for the per-session challenge", "scope", true, sigCase({ key: user, message: SCOPE, challenge: 12345n }),
-    { note: "challenge given to circom only: the Noir circuits have no challenge input" });
+    { note: "neither card proof has a challenge input (ADR-0013): the same card proof as the case above" });
 
   // --- pk_commit_linking.test.ts
   src = "pk_commit_linking";
+  // A card proof has no pk_commit: the key read from the certificate checks
+  // both signatures inside the one proof. The case is that card, whole.
   add(src, "the certificate part and both signature parts give the same pk_commit", "link", true,
     { chain: chain(), sig: sigCase({ key: user, message: SCOPE }), code: sigCase({ key: user, message: CODE }) });
 
@@ -250,32 +263,46 @@ export function buildCases() {
       chain({ spki: spkiOfModulus(makeKey(1024).modulus) }));
     const top = Buffer.from(spki.subarray(33, 33 + 256));
     const withFirstByte = (b) => spkiOfModulus(BigInt("0x" + Buffer.concat([Buffer.from([b]), top.subarray(1)]).toString("hex")));
-    add(src, "a subject key whose first modulus byte is 0x80", "chain2048", true, chain({ spki: withFirstByte(0x80) }),
-      { note: "no card proof: nobody holds the private key of this modulus", noCardProof: true });
+    // A key made with that first byte, so the card proof's signatures are its own.
+    const key80 = makeKeyWithFirstByte(0x80);
+    add(src, "a subject key whose first modulus byte is 0x80", "chain2048", true,
+      { ...chain({ spki: key80.spki }), cardKey: key80 });
     add(src, "a subject key whose first modulus byte is 0x7f", "chain2048", false, chain({ spki: withFirstByte(0x7f) }));
-    // The signature part on its own. circom's UserSigRSA256 does not look at
-    // the key length; its certificate part does (the two cases above), and
-    // the key commitment ties the two. The Noir part rejects by itself.
-    add(src, "a signature by a 2047-bit key", "scope", false, sigCase({ key: short, message: SCOPE }),
-      { circomExpect: true, partLevel: "circom checks the key length in its certificate part only; rejected there (the 2047-bit case above)" });
+    // A valid signature by that key, in a card proof whose certificate
+    // carries the key.
+    add(src, "a signature by a 2047-bit key", "scope", false, sigCase({ key: short, message: SCOPE }));
   }
 
-  // --- message kinds: the first signed byte (no counterpart in circom)
+  // --- message kinds: the first signed byte (ADR-0013; no counterpart in PSE's tests)
   src = "(kind)";
-  const KIND_NOTE = { intended: "circom has no kind check" };
   add(src, "as the scope string: a signature over a declaration code", "scope", false,
-    sigCase({ key: user, message: CODE }), { circomExpect: true, ...KIND_NOTE });
+    sigCase({ key: user, message: CODE }));
   add(src, "as the declaration code: a signature over a declaration code", "code", true, sigCase({ key: user, message: CODE }));
   add(src, "as the declaration code: a signature over a scope string", "code", false,
-    sigCase({ key: user, message: SCOPE }), { circomExpect: true, ...KIND_NOTE });
+    sigCase({ key: user, message: SCOPE }));
   for (const [first, kind] of FIRST_BYTES) {
     const message = Buffer.concat([Buffer.from(first, "latin1"), SCOPE.subarray(1)]);
     const shown = /^[A-Za-z0-9_{@[]$/.test(first) ? `\`${first}\`` : `0x${message[0].toString(16).padStart(2, "0")}`;
     for (const [position, label] of [["scope", "the scope string"], ["code", "the declaration code"]]) {
       const expect = kind === position;
       add(src, `as ${label}: a message starting with ${shown}`, position, expect,
-        sigCase({ key: user, message }), expect ? {} : { circomExpect: true, ...KIND_NOTE });
+        sigCase({ key: user, message }));
     }
+  }
+
+  // --- the revocation tree (no counterpart in PSE's tests). Each side gets
+  // the same list as a tree over its own hash (ADR-0012): Poseidon2 for the
+  // Noir circuit, Poseidon x^7 for the circom one.
+  src = "(revocation tree)";
+  {
+    const c = chain();
+    const serial = serialOf(c.tbs);
+    add(src, "a list of other serials; the card's path ends at another serial's leaf", "chain2048", true,
+      { ...c, revoked: [serial ^ 8n, serial ^ 1n] });
+    add(src, "a list of other serials; the card's path ends at an empty subtree", "chain2048", true,
+      { ...c, revoked: [serial ^ 1n, serial ^ 3n] });
+    add(src, "a list that holds the card's serial (the proof of the list without it)", "chain2048", false,
+      { ...c, revoked: [serial ^ 8n, serial] });
   }
 
   return { cases, ca, user };

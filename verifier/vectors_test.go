@@ -287,94 +287,6 @@ func TestVectorsDeclarationCode(t *testing.T) {
 	}
 }
 
-func TestVectorsScopedID(t *testing.T) {
-	var v struct {
-		FieldModulus string `json:"field_modulus"`
-		Encoding     []struct {
-			Label             string `json:"label"`
-			FieldElement      string `json:"field_element"`
-			BytesLittleEndian string `json:"bytes_little_endian"`
-			ScopedID          string `json:"scoped_id"`
-			ShortID           string `json:"short_id"`
-		} `json:"encoding"`
-		Invalid []struct {
-			ScopedID string `json:"scoped_id"`
-			Reason   string `json:"reason"`
-		} `json:"invalid"`
-		ShortIDInURLs []struct {
-			Typed   string  `json:"typed"`
-			ReadsAs *string `json:"reads_as"`
-			Reason  string  `json:"reason"`
-		} `json:"short_id_in_urls"`
-	}
-	loadVectors(t, "scoped-id.json", &v)
-	t.Run("field_modulus", func(t *testing.T) {
-		if got := "0x" + fmt.Sprintf("%064x", verifier.FieldModulus); got != v.FieldModulus {
-			t.Errorf("p = %s, want %s", got, v.FieldModulus)
-		}
-	})
-	for _, c := range v.Encoding {
-		t.Run("encoding/"+c.Label, func(t *testing.T) {
-			x, _ := new(big.Int).SetString(strings.TrimPrefix(c.FieldElement, "0x"), 16)
-			f, err := verifier.FieldFromBigInt(x)
-			if err != nil {
-				t.Fatal(err)
-			}
-			le := make([]byte, 32)
-			for i := range le {
-				le[i] = f[31-i]
-			}
-			if got := hex.EncodeToString(le); got != c.BytesLittleEndian {
-				t.Errorf("little-endian bytes %s, want %s", got, c.BytesLittleEndian)
-			}
-			text := verifier.ScopedIDText(f)
-			if text != c.ScopedID {
-				t.Errorf("text %s, want %s", text, c.ScopedID)
-			}
-			if got := verifier.ShortID(text); got != c.ShortID {
-				t.Errorf("short ID %s, want %s", got, c.ShortID)
-			}
-			back, err := verifier.ParseScopedID(c.ScopedID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if back != f {
-				t.Errorf("parsing gives %s", back.Hex())
-			}
-			// The nullifier public input rebuilt from a record.
-			r := testRecord()
-			r.ScopedID = c.ScopedID
-			inputs := publicInputs(t, r)
-			if got := inputs[len(inputs)-3]; got != f {
-				t.Errorf("nullifier public input %s", got.Hex())
-			}
-		})
-	}
-	for _, c := range v.Invalid {
-		t.Run("invalid/"+c.Reason, func(t *testing.T) {
-			if _, err := verifier.ParseScopedID(c.ScopedID); err == nil {
-				t.Errorf("accepted %s (%s)", c.ScopedID, c.Reason)
-			}
-			r := testRecord()
-			r.ScopedID = c.ScopedID
-			if _, err := verifier.ParseLine(r.Line(), verifier.Production); err == nil {
-				t.Errorf("line check accepted it")
-			}
-		})
-	}
-	for _, c := range v.ShortIDInURLs {
-		t.Run("url/"+c.Typed, func(t *testing.T) {
-			got, ok := verifier.ReadShortIDInURL(c.Typed)
-			switch {
-			case c.ReadsAs == nil && ok:
-				t.Errorf("reads as %s, want no short ID (%s)", got, c.Reason)
-			case c.ReadsAs != nil && (!ok || got != *c.ReadsAs):
-				t.Errorf("reads as %q (%v), want %s", got, ok, *c.ReadsAs)
-			}
-		})
-	}
-}
-
 func TestVectorsIssuers(t *testing.T) {
 	var v struct {
 		Issuers []struct {
@@ -444,7 +356,7 @@ func TestVectorsIssuers(t *testing.T) {
 	}
 }
 
-// vectorRecord is a record as record.json writes it.
+// vectorRecord is a record as record-circom.json writes it.
 type vectorRecord struct {
 	Seq         uint64          `json:"seq"`
 	ScopeString string          `json:"scope_string"`
@@ -457,10 +369,14 @@ type vectorRecord struct {
 	Proof       string          `json:"proof"`
 }
 
-// recordVectors is spec/vectors/record.json with its tokens replaced.
+// recordVectors is spec/vectors/record-circom.json with its tokens replaced.
 type recordVectors struct {
-	Version   string            `json:"version"`
-	Tokens    map[string]string `json:"tokens"`
+	Version string `json:"version"`
+	Tokens  map[string]struct {
+		Block  string
+		Repeat int
+		Suffix string
+	} `json:"tokens"`
 	ProofLogs []struct {
 		ProofLog string `json:"proof_log"`
 		Records  []struct {
@@ -483,7 +399,7 @@ type recordVectors struct {
 	} `json:"malformed_lines"`
 }
 
-// loadRecordVectors reads record.json and replaces every token, as its note
+// loadRecordVectors reads record-circom.json and replaces every token, as its note
 // says.
 func loadRecordVectors(t *testing.T, path string) *recordVectors {
 	t.Helper()
@@ -497,7 +413,7 @@ func loadRecordVectors(t *testing.T, path string) *recordVectors {
 	}
 	sub := func(s string) string {
 		for k, val := range v.Tokens {
-			s = strings.ReplaceAll(s, k, val)
+			s = strings.ReplaceAll(s, k, strings.Repeat(val.Block, val.Repeat)+val.Suffix)
 		}
 		return s
 	}
@@ -517,21 +433,22 @@ func loadRecordVectors(t *testing.T, path string) *recordVectors {
 }
 
 func TestVectorsRecord(t *testing.T) {
-	v := loadRecordVectors(t, filepath.Join(vectorsDir, "record.json"))
+	v := loadRecordVectors(t, filepath.Join(vectorsDir, "record-circom.json"))
 	if v.Version != verifier.RecordVersion {
 		t.Errorf("version %q", v.Version)
 	}
+	subProofToken := func(k string) string { val := v.Tokens[k]; return strings.Repeat(val.Block, val.Repeat) + val.Suffix }
 	t.Run("tokens", func(t *testing.T) {
 		for _, k := range []string{"@PROOF1@", "@PROOF2@", "@PROOF3@"} {
 			r := testRecord()
-			r.Proof = v.Tokens[k]
+			r.Proof = subProofToken(k)
 			if _, err := r.ProofBytes(); err != nil {
 				t.Errorf("%s: %v", k, err)
 			}
 		}
 		for _, k := range []string{"@PROOF_BADPAD@", "@PROOF_LINEBREAK@", "@PROOF_SHORT@", "@PROOF_NOPAD@"} {
 			r := testRecord()
-			r.Proof = v.Tokens[k]
+			r.Proof = subProofToken(k)
 			if _, err := r.ProofBytes(); err == nil {
 				t.Errorf("%s decodes", k)
 			}
@@ -595,18 +512,18 @@ func testRecord() *verifier.Record {
 	return &verifier.Record{
 		Seq:         1,
 		ScopeString: "iamreal:public:0_______________",
-		ScopedID:    "QSP7N676SNSV57YS61FXVMVQDD9ETF5SGJ2N0CNGFF2EN8D0V880",
+		ScopedID:    "7K2Q9FM4XD000000000000000000000000000000000000000000",
 		Accounts:    []verifier.Account{{Platform: "threads", Username: "alice", Salt: "000G40R40M30E209185GR38E1W"}},
 		Challenge:   "2026-11-16.000G40R40M30E209185GR38E1W",
 		Issuer:      "G3",
 		SMTRoot:     "12b47395d98620576c5a8c714a9407c9b2d3a7ff91661f67ffb79c2b03b7ea32",
-		Circuit:     "bed43ed823a5273292150785bce9a24a24162711a25e8c3a4337a61bdc9f38c2",
-		Proof:       base64.StdEncoding.EncodeToString(make([]byte, verifier.ProofLength)),
+		Circuit:     "fa82b2729940f12b6a59c5029260243e41bf76dc381a89f1be6c84da0a07fd35",
+		Proof:       base64.StdEncoding.EncodeToString(make([]byte, verifier.MaxProofLength)),
 	}
 }
 
 // publicInputs rebuilds the public inputs of r with the production issuer
-// table. It does not run bb.
+// table.
 func publicInputs(t *testing.T, r *verifier.Record) []verifier.Field {
 	t.Helper()
 	_, inputs, err := verifier.PublicInputs(r)
@@ -614,4 +531,93 @@ func publicInputs(t *testing.T, r *verifier.Record) []verifier.Field {
 		t.Fatal(err)
 	}
 	return inputs
+}
+
+func TestVectorsScopedID(t *testing.T) {
+	var v struct {
+		Computation []struct {
+			Label, Signature string
+			Prefix           string `json:"prefix_31"`
+			Text             string `json:"scoped_id"`
+			Short            string `json:"short_id"`
+		}
+		Encoding []struct {
+			Label string
+			Field string `json:"field_element"`
+			Text  string `json:"scoped_id"`
+			Short string `json:"short_id"`
+		}
+		Invalid []struct {
+			Text string `json:"scoped_id"`
+		}
+		InvalidEncoding []struct {
+			Label string
+			Field string `json:"field_element"`
+		} `json:"invalid_encoding"`
+		ShortIDInURLs []struct {
+			Typed   string
+			ReadsAs *string `json:"reads_as"`
+			Reason  string
+		} `json:"short_id_in_urls"`
+	}
+	loadVectors(t, "scoped-id.json", &v)
+	check := func(t *testing.T, id verifier.Field, text, short string) {
+		t.Helper()
+		got, err := verifier.ScopedIDText(id)
+		if err != nil || got != text || verifier.ShortID(got) != short {
+			t.Fatalf("encode %s: %q, %v", id.Hex(), got, err)
+		}
+		parsed, err := verifier.ParseScopedID(text)
+		if err != nil || parsed != id {
+			t.Fatalf("parse %q: %s, %v", text, parsed.Hex(), err)
+		}
+	}
+	field := func(t *testing.T, s string) verifier.Field {
+		t.Helper()
+		raw, err := hex.DecodeString(strings.TrimPrefix(s, "0x"))
+		if err != nil || len(raw) != 32 {
+			t.Fatalf("invalid vector field %q", s)
+		}
+		return verifier.Field(raw)
+	}
+	for _, c := range v.Computation {
+		t.Run(c.Label, func(t *testing.T) {
+			sig, err := hex.DecodeString(c.Signature)
+			if err != nil || len(sig) != 256 {
+				t.Fatal("expected a 256-byte signature")
+			}
+			id := verifier.ScopedID((*[256]byte)(sig))
+			if id != field(t, "00"+c.Prefix) {
+				t.Fatalf("unexpected digest prefix %s", id.Hex())
+			}
+			check(t, id, c.Text, c.Short)
+		})
+	}
+	for _, c := range v.Encoding {
+		t.Run(c.Label, func(t *testing.T) { check(t, field(t, c.Field), c.Text, c.Short) })
+	}
+	for _, c := range v.Invalid {
+		if _, err := verifier.ParseScopedID(c.Text); err == nil {
+			t.Errorf("accepted text %q", c.Text)
+		}
+	}
+	for _, c := range v.InvalidEncoding {
+		if _, err := verifier.ScopedIDText(field(t, c.Field)); err == nil {
+			t.Errorf("encoded %s", c.Label)
+		}
+	}
+	if len(v.ShortIDInURLs) == 0 {
+		t.Fatal("missing short ID URL vectors")
+	}
+	for _, c := range v.ShortIDInURLs {
+		t.Run("url/"+c.Typed, func(t *testing.T) {
+			got, ok := verifier.ReadShortIDInURL(c.Typed)
+			switch {
+			case c.ReadsAs == nil && ok:
+				t.Errorf("reads as %q, want no short ID (%s)", got, c.Reason)
+			case c.ReadsAs != nil && (!ok || got != *c.ReadsAs):
+				t.Errorf("reads as %q (%t), want %q", got, ok, *c.ReadsAs)
+			}
+		})
+	}
 }
