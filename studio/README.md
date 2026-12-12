@@ -229,7 +229,7 @@ pnpm typecheck   # 型別檢查
 - **通過之後不能刪除。** 那時後端可能已經上架了，刪掉這裡的紀錄，卡面還在清單裡，就沒有人知道它是哪一件。要求下架是 #774
 - **帳號停用時還有已通過、沒有回應的作品**：作品跟著帳號刪掉，這裡就不知道後端有沒有上架過它。停用之後，到管理後台的「卡面」看那個設計師編號的卡面。在後端處理的同時停用、而後端上架了的話，按「通過」的那一頁會寫出來
 - **沒有回應或寫入失敗時，即時紀錄有一行** `work_not_listed`，帶錯誤的名稱，不帶作品和設計師的資料
-- 分類的代號這裡和後端各有一份：設計師能選的七個（`src/work.ts` 的 `SUBJECTS`：`taiwan`、`plants`、`animals`、`food`、`nature`、`culture`、`other`）要先在管理後台的「分類和排列」建好。沒有建的分類，上架會被拒絕，審核頁會寫明
+- 先部署後端，再部署設計師後台。到管理後台的「分類和排列」核對[投稿題材](../worker/docs/face-list.md#正式網站上線時的-28-張卡面)。既有的 `taiwan`、`plants`、`animals`、`food`、`nature`、`culture`、`other` 沿用原本的投稿資格。新建或刪除後重建的分類要按「開放投稿」，沒有卡面也可以開放。編輯和審核頁都從 `ForStudio.topics` 讀取清單。停止接受投稿不會移除卡面原有的分類。
 
 ## 審核頁
 
@@ -461,7 +461,7 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 | GitHub 的 Actions secrets | `CLOUDFLARE_API_TOKEN_STUDIO_TEST`：上面那一把。`CLOUDFLARE_ACCOUNT_ID` 已經有了 | 同上 | 2026-12-05 |
 | Email Service | 登記寄件的網域 `studio.iamreal.tw`。它加了六筆 DNS 紀錄，都在 `studio.iamreal.tw` 底下：`cf-bounce.studio.iamreal.tw` 的三筆 MX 和 SPF、`cf-bounce._domainkey.studio.iamreal.tw` 的 DKIM、`_dmarc.studio.iamreal.tw` 的 DMARC；`iamreal.tw` 本身的 MX、SPF、DMARC 沒有變（[Domains](https://developers.cloudflare.com/email-service/configuration/domains/)）。Message preview 預設打開，留著（規格 #764 Further Notes） | `MAIL` 的寄件地址要在登記過的網域上。測試環境的後台也從這個網域寄 | 2026-12-05 |
 | Zero Trust → Access | 一個 self-hosted 應用程式，**審核頁自己的，不加進管理後台的那一個**（[為什麼](#為什麼審核頁要自己的-access-應用程式)）：只涵蓋 `test-studio.iamreal.tw` 的路徑 `admin`（設計師的註冊、登入頁不在 Access 後面）；一次性密碼登入；policy 是 Allow、Include 維護者的 email，和管理後台同一份名單；不發 service token。它的 AUD（Application Audience Tag）寫在 `wrangler.jsonc` 測試環境的 `vars.REVIEW.aud`；`team_domain` 和 `worker/wrangler.jsonc` 的 `ADMIN.team_domain` 相同，`notify_to` 是維護者的信箱。重建應用程式會換 AUD，要走 PR 改設定檔 | 審核頁。沒有 `REVIEW` 之前，`/admin/` 底下一律 `404`，也不寄通知信 | 2026-12-05 |
-| 測試網站的管理後台 →「分類和排列」 | 建好設計師能選的七個分類，代號照[上架](#上架)最後一點 | 上架。少了一個，選了那個分類的作品上架會被拒絕 | 還沒做：分類的內容還沒定 |
+| 測試網站的管理後台 →「分類和排列」 | 依[上架](#上架)最後一點核對並開放投稿題材 | 送審、上架及重新上架都需要仍開放的題材 | 在編輯和審核頁核對開放的選項 |
 | 部署之後 | 在 `https://test-studio.iamreal.tw/signup` 用自己的信箱註冊一次，確認收得到信、登得進去；順便在儀表板看寄送紀錄留多久（上面「還沒對過的」） | | 還沒做 |
 
 正式環境上線時照同一份再做一次，名稱換成正式的：Worker、自訂網域 `studio.iamreal.tw`、它自己的一把權杖（只放在 GitHub 的 `production` environment，ADR-0029）。寄件的網域兩個環境共用，不用再登記。審核頁的 Access 應用程式正式環境另建一個，只涵蓋 `studio.iamreal.tw` 的路徑 `admin`。

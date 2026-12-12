@@ -304,12 +304,73 @@ describe("a work", () => {
     assert.match(await (await get(path, alice)).text(), /name="appearance" value="deep" form="work-editor" checked/);
   });
 
+  test("clearing the last visible topic still saves an empty draft when the service then goes away", async () => {
+    const alice = await designer();
+    const path = await add(alice, dark);
+    const settings = { REVIEW, CODES_PER_DAY: "1000" };
+    const save = (fields: Record<string, string>) => post(path, { appearance: "none", ...fields }, alice, { ...SAME, Accept: "application/json" });
+    assert.equal((await save({ revision: "1", subject: "plants" })).status, 200);
+    assert.match(await (await get(path, alice)).text(), /value="plants" checked/);
+    await studio.setSettings({ ...settings, TEST_TOPICS_UNAVAILABLE: true });
+    try {
+      const cleared = await save({ revision: "2" });
+      assert.equal(cleared.status, 200);
+      assert.doesNotMatch((await studio.stored()).works[0]!.subjects as string, /plants/);
+      assert.ok((await cleared.json() as { subjects: string }).subjects.includes(block("studio-topics.md", "分類提示")[0]!));
+    } finally {
+      await studio.setSettings(settings);
+    }
+    const restored = await save({ revision: "3", "keep-subjects": "yes" });
+    assert.match((await restored.json() as { subjects: string }).subjects, /value="plants">/);
+  });
+
+  test("an outage or empty list never clears saved topics and cannot authorize submission", async () => {
+    const alice = await designer();
+    const path = await add(alice, dark);
+    const settings = { REVIEW, CODES_PER_DAY: "1000" };
+    const [unavailable, empty] = block("studio-topics.md", "分類提示");
+    assert.equal((await post(path, { name: "百合", ink: "light", subject: "plants" }, alice)).status, 303);
+    let revision = 2;
+    for (const [failure, message] of [[{ TEST_TOPICS_UNAVAILABLE: true }, unavailable], [{ TEST_TOPICS: "empty" }, empty]] as const) {
+      await studio.setSettings({ ...settings, ...failure });
+      try {
+        const html = await (await get(path, alice)).text();
+        assert.ok(html.includes(message!) && html.includes('name="keep-subjects"'));
+        assert.doesNotMatch(html, /name="subject"/);
+        const saved = await post(path, { name: "百合二", appearance: "deep", revision: String(revision), "keep-subjects": "yes" }, alice, { ...SAME, Accept: "application/json" });
+        assert.equal(saved.status, 200);
+        assert.match((await saved.json() as { submit: string }).submit, /disabled/);
+        revision++;
+        assert.equal((await post(path + "/submit", { ...AGREED, revision: String(revision) }, alice)).status, 409);
+      } finally {
+        await studio.setSettings(settings);
+      }
+      const restored = await (await get(path, alice)).text();
+      assert.match(restored, /value="plants" checked/);
+      assert.match(restored, /value="百合二"/);
+
+      // A second tab still shows the form from the outage. An unrelated error
+      // must redisplay the saved selection now that the choices are back.
+      const form = { appearance: "deep", revision: String(revision), "keep-subjects": "yes" };
+      const failed = await post(path, { ...form, name: "花".repeat(41) }, alice);
+      assert.equal(failed.status, 400);
+      const corrected = await failed.text();
+      assert.match(corrected, /name="subject" value="plants" checked/);
+      assert.doesNotMatch(corrected, /name="keep-subjects"/);
+      assert.equal((await post(path, { appearance: "deep", revision: String(revision), name: "百合二", subject: "plants" }, alice)).status, 303);
+      revision++;
+    }
+  });
+
   test("other words, or other shade: the check and the card follow; a name and subjects are kept as they are", async () => {
     const alice = await designer();
     const path = await add(alice, light);
     await selectStandard(path, alice);
     const before = Buffer.from(await bytesOf(await get(`${path}/short.png`, alice)));
-    assert.equal((await post(path, [["name", "  海棠花玻璃・夜晚 "], ["ink", "dark"], ["shade", "yes"], ["subject", "plants"], ["subject", "taiwan"], ["subject", "official"], ["subject", "plants"]], alice)).status, 303);
+    for (const invalid of ["plants", "official", "politics", "popular", "new-listings", "default", "curated", ""]) {
+      assert.equal((await post(path, [["ink", "dark"], ["subject", "plants"], ["subject", invalid]], alice)).status, 400);
+    }
+    assert.equal((await post(path, [["name", "  海棠花玻璃・夜晚 "], ["ink", "dark"], ["shade", "yes"], ["subject", "plants"], ["subject", "taiwan"]], alice)).status, 303);
     const page = await (await get(path, alice)).text();
     assert.ok(page.includes(ALL_CHECKS_PASSED), "ink words can be read on a light picture");
     assert.ok(page.includes("<h1>海棠花玻璃・夜晚</h1>") && page.includes('value="ink" form="work-editor" checked') && page.includes('value="plants" checked') && page.includes('value="taiwan" checked') && !page.includes('value="food" checked'));
@@ -1046,8 +1107,11 @@ describe("a maintainer", () => {
     const alice = await designer();
     const { path, at } = await submitted(alice);
     assert.doesNotMatch(await (await review(at)).text(), /是不是政治類|name="political"/);
+    for (const invalid of ["plants", "politics", "official", "popular", "new-listings", "curated", "default", ""]) {
+      assert.equal((await review(`${at}/approve`, [["revision", "3"], ["subject", "plants"], ["subject", invalid]])).status, 409);
+    }
     for (const [fields, says] of [
-      [{ ...PASS, subject: "official" }, "請勾選至少一個分類。"],
+      [{ revision: "3", code: "" }, "請勾選至少一個分類。"],
       [{ ...PASS, code: "Night" }, "代號的格式不對"],
       [{ ...PASS, code: "a-code-too-long" }, "代號的格式不對"],
       [{ ...PASS, code: "island" }, "代號的格式不對"],

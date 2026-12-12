@@ -34,10 +34,25 @@ const state = async (): Promise<unknown> => [(await worker.files("faces/")).map(
 const sha = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
 test("the entrypoint confirms Threads, changes attribution, lists a face, reports review counts and reads public face usage, with no fetch", async () => {
-  assert.deepEqual(await worker.faces.forStudioHas(), [true, "constructor", "hasValidThreadsProof", "changeDesignerThreads", "list", "listingStatus", "reportReviewCounts", "proofsUsingFace"]);
+  assert.deepEqual(await worker.faces.forStudioHas(), [true, "constructor", "hasValidThreadsProof", "changeDesignerThreads", "list", "listingStatus", "topics", "reportReviewCounts", "proofsUsingFace"]);
   // It is the one entrypoint by name of the Worker: every other class index.ts exports is a Durable Object's.
   const index = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
   assert.deepEqual([...index.matchAll(/^export (?!default)(.*)$/gm)].map((m) => /^\{ (\w+) \} from/.exec(m[1]!)?.[1]).sort(), ["CardProofsSwitch", "Counts", "DisplayStops", "Faces", "ForStudio", "ProofContainer", "ProofLog", "Starts"]);
+});
+
+test("only open topics cross the binding, even before the first listing", async () => {
+  const topics = async () => (await worker.fetch("/__test/faces/topics")).json();
+  const expected = [
+    { code: "animals", name: "animals", position: 1 },
+    { code: "plants", name: "plants", position: 2 },
+  ];
+  assert.deepEqual(await topics(), expected);
+  for (const code of ["politics", "curated", "default"]) {
+    assert.equal(await worker.faces.makeCategory(code, code), "done");
+    assert.deepEqual(await worker.faces.listForStudio(work({ categories: ["animals", code] })), { came: "refused", why: "categories" });
+    assert.equal(await worker.faces.removeCategory(code), "done");
+  }
+  assert.deepEqual(await topics(), expected);
 });
 
 test("account confirmation returns exactly a boolean for missing, current and withdrawn proofs", async () => {
@@ -74,7 +89,9 @@ test("what is refused leaves nothing behind: no picture, no series, no line, no 
   assert.equal(await why({ series: { name: "" } }), "series");
   assert.equal(await why({ series: { name: "字".repeat(41) } }), "series");
   assert.equal(await why({ series: { code: "s-nonesuch" } }), "series");
-  assert.equal(await why({ categories: [], series: NEW }), "categories");
+  for (const categories of [[], null, "plants", ["plants", "plants"], [""], ["plants", " "], ["popular"], ["new-listings"]]) {
+    assert.equal(await why({ categories, series: NEW }), "categories");
+  }
   assert.equal(await why({ categories: ["animals", "nowhere"], series: NEW }), "categories");
   assert.equal(await why({ categories: ["official"], series: NEW }), "official_only");
   assert.equal(await why({ picture: new Uint8Array([1, 2, 3]), series: NEW }), "not_png");

@@ -1128,6 +1128,7 @@ export default {
       return json(await listFace(deployedEnv, fields, categories, new Uint8Array(await request.arrayBuffer())));
     }
     // What another Worker can call of an entrypoint is what its class has, up to WorkerEntrypoint, which has nothing of its own.
+    if (route === "GET /__test/faces/topics") return json(await new ForStudio(ctx, deployedEnv).topics());
     if (route === "POST /__test/faces/confirm-threads") {
       return json(await new ForStudio(ctx, testEnv(deployedEnv)).hasValidThreadsProof(await request.json() as string));
     }

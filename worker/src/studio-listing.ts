@@ -83,12 +83,20 @@ export type FaceUsage = { readonly listedAt: string | null; readonly proofs: rea
 /** Only the result of the attribution change crosses back to the studio. */
 export type DesignerThreadsChange = "saved" | "no_proof" | "not_written";
 
+/** Only categories open to submissions, in display order. No membership or settings. */
+export interface Topic {
+  readonly code: string;
+  readonly name: string;
+  readonly position: number;
+}
+
 /** What the entrypoint of the back end has (for-studio.ts, `ForStudio`), and nothing more. */
 export interface AskedByStudio {
   hasValidThreadsProof(username: string): Promise<boolean>;
   changeDesignerThreads(designer: string, threads: string): Promise<DesignerThreadsChange>;
   list(work: StudioWork): Promise<StudioListing>;
   listingStatus(query: ListingQuery): Promise<ListingStatus>;
+  topics(): Promise<readonly Topic[]>;
   reportReviewCounts(counts: ReviewCounts): Promise<boolean>;
   /** The current public list. The status option keeps the older Worker reply readable during rollout. */
   proofsUsingFace(code: string, withStatus?: true): Promise<FaceUsage | readonly FaceProof[] | null>;

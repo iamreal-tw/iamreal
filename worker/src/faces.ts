@@ -39,6 +39,7 @@
 // What a face is and what its fields may be is face-list.ts.
 import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
+import { type AdminFaces, mayOpenTopic } from "./studio-topics.ts";
 import { appendLine, inTime } from "./append-line.ts";
 import { type BlockContrast, faceContrast, tooFaint } from "./face-check.ts";
 import { pageCopyOf } from "./face-copies.ts";
@@ -49,7 +50,11 @@ import { proofLogOf } from "./proof-log.ts";
 import { type PictureFace, pictureFaceOf } from "./pages/proof-card.ts";
 import { PngRefused, readPng } from "./png-read.ts";
 import type { Pixels } from "./raster.ts";
-import type { CurrentListing, DesignerThreadsChange, ListingQuery, ListingStatus, StudioListing, StudioRefusal, StudioWork } from "./studio-listing.ts";
+import type { CurrentListing, DesignerThreadsChange, ListingQuery, ListingStatus, StudioListing, StudioRefusal, StudioWork, Topic } from "./studio-listing.ts";
+
+// A null setting belongs to a category from before #1497. Match by stable
+// code, even if renamed. New categories (including reused codes) start closed.
+const LEGACY_TOPICS = new Set(["taiwan", "plants", "animals", "food", "nature", "culture", "other"]);
 
 /** The name of the one object (`idFromName`). */
 export const FACES_OBJECT = "faces";
@@ -161,6 +166,9 @@ export class Faces extends DurableObject<Env> {
    * face of the admin's. It is in no answer and no line. Protected for the test build's door to it.
    */
   protected addColumns(): void {
+    if (!this.#sql.exec("SELECT 1 FROM pragma_table_info('categories') WHERE name = 'submissions'").toArray().length) {
+      this.#sql.exec("ALTER TABLE categories ADD COLUMN submissions INTEGER");
+    }
     for (const column of ["designer", "series", "work"]) {
       if (this.ctx.storage.sql.exec("SELECT 1 FROM pragma_table_info('faces') WHERE name = ?", column).toArray().length === 0) this.ctx.storage.sql.exec(`ALTER TABLE faces ADD COLUMN ${column} TEXT`);
     }
@@ -208,6 +216,28 @@ export class Faces extends DurableObject<Env> {
     const set = sql.exec<{ face: string }>("SELECT face FROM default_face WHERE id = 1").toArray();
     const series = sql.exec<SeriesRow>("SELECT code, designer, name FROM series ORDER BY code").toArray().map(seriesOfRow);
     return { faces, categories, row, defaultFace: set[0]?.face ?? null, series };
+  }
+
+  topics(): Topic[] {
+    return this.#sql.exec<{ code: string; name: string; position: number; submissions: number | null }>(
+      "SELECT code, name, position, submissions FROM categories ORDER BY position, code",
+    ).toArray().filter(({ code, submissions }) =>
+      mayOpenTopic(code) && (submissions === null ? LEGACY_TOPICS.has(code) : submissions === 1)
+    ).map(({ code, name, position }) => ({ code, name, position }));
+  }
+
+  #openTopics(): Set<string> {
+    return new Set(this.topics().map(topic => topic.code));
+  }
+
+  /** Only a submission needs an open topic to come back. Keep its curated memberships. */
+  forAdmin(): AdminFaces {
+    const now = this.now();
+    const openTopics = this.#openTopics();
+    const covered = new Set(now.categories.filter(c => openTopics.has(c.code)).flatMap(c => c.faces));
+    const missingTopic = this.#sql.exec<{ code: string }>("SELECT code FROM faces WHERE work IS NOT NULL AND unlisted_at IS NOT NULL")
+      .toArray().map(f => f.code).filter(code => !covered.has(code));
+    return { ...now, openTopics: [...openTopics], missingTopic };
   }
 
   /** The most recent private reason for each face, for the admin page only. */
@@ -420,6 +450,7 @@ export class Faces extends DurableObject<Env> {
   async #place(work: WorkFields, sha256: string, categories: readonly string[]): Promise<{ readonly there: Face } | { readonly why: ListRefusal } | { readonly code: string }> {
     const there = this.#ofWork(work.id);
     if (there !== null) return { there };
+    if (!Array.isArray(categories) || !categories.every(isCode)) return { why: "categories" };
     const inFile = await this.#inFile();
     if (inFile === "not_read") return { why: "not_written" };
     // A series that is not there yet has no face, in the list or in the file.
@@ -430,7 +461,9 @@ export class Faces extends DurableObject<Env> {
     const code = written?.code ?? work.code ?? unusedCode((c) => this.#face(c) !== null || inFile.some((f) => f.code === c));
     if (written === undefined && inFile.some((f) => f.code === code)) return { why: "code_taken" };
     const why = this.mayAdd(code, work.designer, series, categories);
-    return why !== null ? { why } : { code };
+    if (why !== null) return { why };
+    const open = this.#openTopics();
+    return categories.every(c => open.has(c)) ? { code } : { why: "categories" };
   }
 
   /** What a work of the studio's comes to before its picture is stored: the face it was listed as, what keeps it from being listed, or null. */
@@ -670,7 +703,13 @@ export class Faces extends DurableObject<Env> {
       if (face.unlistedAt === null) return "unchanged";
       if (!categories.every((c) => this.#isCategory(c))) return "unknown_category";
       if (!categories.every((c) => mayBeIn(c, face.designer))) return "official_only";
-      if (categories.length === 0 && this.#sql.exec("SELECT 1 FROM category_faces WHERE face = ?", code).toArray().length === 0) return "no_category";
+      const current = this.#sql.exec<{ category: string }>("SELECT category FROM category_faces WHERE face = ?", code).toArray();
+      if (!categories.length && !current.length) return "no_category";
+      if (this.#sql.exec("SELECT 1 FROM faces WHERE code = ? AND work IS NOT NULL", code).toArray().length) {
+        const open = this.#openTopics();
+        if (new Set(categories).size !== categories.length || categories.some(c => !open.has(c))) return "unknown_category";
+        if (!categories.length && !current.some(c => open.has(c.category))) return "no_category";
+      }
       const { sha256 } = face;
       this.#queuePictureJob(sha256);
       if (!(await this.#tryPictureChange(sha256, () => this.#restorePicture(sha256)))) {
@@ -809,7 +848,14 @@ export class Faces extends DurableObject<Env> {
       if (!isWords(name, CATEGORY_NAME_MOST)) throw new NotSet("name");
       const there = this.now().categories.find((c) => c.code === code);
       if (there !== undefined && there.name !== name) throw new NotSet("code_taken");
-      if (there === undefined) this.#sql.exec("INSERT INTO categories (code, name, position) VALUES (?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM categories))", code, name);
+      if (there === undefined) this.#sql.exec("INSERT INTO categories (code, name, submissions, position) VALUES (?, ?, 0, (SELECT COALESCE(MAX(position), 0) + 1 FROM categories))", code, name);
+    });
+  }
+
+  setSubmissions(code: string, open: boolean): Promise<Setting> {
+    return this.set(() => {
+      if (!this.#isCategory(code) || !mayOpenTopic(code)) throw new NotSet("unknown_category");
+      this.#sql.exec("UPDATE categories SET submissions = ? WHERE code = ?", open ? 1 : 0, code);
     });
   }
 

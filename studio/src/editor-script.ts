@@ -212,6 +212,17 @@ if (document.querySelector("#work-editor")) {
     for (const [which, frame] of Object.entries(frames)) frame.innerHTML = result.frames[which];
     submit.innerHTML = result.submit;
     submitNote.innerHTML = result.submitNote;
+    // A later edit already owns the checkboxes. Its save will refresh them.
+    const subjects = editor.querySelector("#work-subjects");
+    if (subjects && edit === savedEdit && typeof result.subjects === "string") {
+      const active = document.activeElement;
+      const focused = subjects.contains(active);
+      subjects.innerHTML = result.subjects;
+      if (focused) {
+        const same = [...subjects.querySelectorAll("input[name=subject]")].find(input => input.value === active.value);
+        (same || subjects).focus({ preventScroll: true });
+      }
+    }
   }
 
   function save() {
