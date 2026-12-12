@@ -1,10 +1,10 @@
 // Build of web/. Besides bundling, it makes the page load everything from its
-// own origin, but the CRL archive, which is on the data domain of the build's
-// target (README.md, "Content-Security-Policy" and "資料網域"):
+// own origin, except the CRL archive and proving keys, whose domains come
+// from the build's target (docs/urls.md).
 //
 // The browser prover and the witness calculators are built by
 // scripts/build-wasm.sh and served from this origin. The proving keys
-// are fetched separately from the target's data domain.
+// are fetched separately from the target's proving key domain.
 
 // Modes (the pages' four are built for the path /proof/, `base`; engine for /):
 //

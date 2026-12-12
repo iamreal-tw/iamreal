@@ -20,7 +20,7 @@ import { CONTENT_SECURITY_POLICY, OPENER_HEADERS, TEST_SITE_CONTENT_SECURITY_POL
 
 const url = process.argv[2];
 if (!url) throw new Error("usage: smoke.ts URL");
-/** The production log's site (worker/src/settings.ts, SITE_HOSTS); any other is a test log's. */
+/** The production log's site (worker/src/site-hosts.ts, SITE_HOSTS); any other is a test log's. */
 const production = new URL(url).hostname === "iamreal.tw";
 const out = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "test-output", "smoke");
 mkdirSync(out, { recursive: true });

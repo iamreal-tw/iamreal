@@ -12,7 +12,7 @@
 | 什麼時候向後端查現況 | （裝置決定） | 不需要簽章就能做的檢查全部通過之後，卡片才簽第一次、裝置才帶著匿名編號查現況：憑證的預先檢查、清冊下載並驗過、樹建完、序號不在樹裡、證明器、見證 WASM 和證明金鑰的雜湊相符。否則後端會看到「這個匿名編號查過現況、之後沒有下文」，能和它的鏡像給的清冊對起來（ADR-0015、ADR-0016）。檢查還沒完成時 `phase` 是 `checking`，畫面不顯示 PIN 欄位；`checksDone()` 通過後是 `ready_for_pin`。`confirmCard` 自己也先等這些檢查 | `src/flow.ts` 的 `startBackground`、`checksDone`、`confirmCard` |
 | 證明器 WASM | `/proof/spartan/browser_proof.wasm` | Vite 建置時把 SHA-256 寫入頁面，裝置核對下載的位元組後才編譯 | `src/prover/engine.ts`、`vite.config.ts` |
 | Circom 見證計算器 | `/proof/spartan/card_proof_rs*.wasm` | 核對固定的 SHA-256 | `src/prover/artifacts.ts` |
-| 證明金鑰 | 資料網域的 `/proving-keys/<SHA-256>.key.gz` | 串流解壓，核對未壓縮長度和固定的 SHA-256 | `src/prover/proof-worker.ts`、`device-core/prover` |
+| 證明金鑰 | 證明金鑰網域的 `/proving-keys/<SHA-256>.key.gz` | 串流解壓，核對未壓縮長度和固定的 SHA-256 | `src/prover/proof-worker.ts`、`device-core/prover` |
 | 送出的結果 | `POST /api/v1/records` | 狀態碼 `201` 就是記下了：`seq`、`record_hash` 讀不懂、或內容根本不是 JSON 物件，當成「記下了、讀不出每個平台記成什麼」；`kinds` 讀不懂也一樣；讀得懂就和第 5 步說的逐個平台比（[送出後比對](flow.md)）；只顯示 | `src/api.ts` 的 `submitRecord`、`src/flow.ts` 的 `done` |
 | 什麼時候回答 | 每個請求 | 每個請求有時間上限，連回應的內容一起算；到了就中斷請求，當成沒有回應（`network`），和連不上走同一條路。設定、現況、題目、送出 30 秒（`API_TIMEOUT_MS`：都是小的 JSON，後端從記憶體回答或驗一份證明）；清冊索引、清冊、證明器、見證 WASM 和證明金鑰 5 分鐘（`FILE_TIMEOUT_MS`，都在第一次簽章前；金鑰含解壓讀到結尾）。兩次簽章之間的 5 分鐘不靠這些上限，見[PIN 經過哪些程式](pin-path.md) | `src/api.ts` 的 `withTimeout` |
 | 卡面的清單 | `GET /api/v1/faces` | 一張卡面要有代號（`[a-z0-9-]{1,40}`）、名稱和署名（1 到 200 個字元）、縮圖是這個網站的路徑（`/` 開頭、不是 `//`、只有一般的字元）；讀不懂的那一張略過。署名的網址只收 `https:`，其他的當成沒有連結。分類和那一排只留清單裡有的代號、去掉重複；沒有卡面的分類略過；分類的順序和名稱照後端的。清單拿不到或是空的：「現在無法載入卡面的清單。」 | `src/api.ts` 的 `requestFaces` |

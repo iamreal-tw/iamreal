@@ -10,9 +10,11 @@
 // computer there is no such domain: the page of this build
 // (web/src/target-local.ts) takes them from its own origin, so `GET` and
 // `HEAD` of /crl/… and /proof-log/… are answered here from the simulated
-// bucket, read-only, with the headers the object was written with. Every
-// other request, and the schedule, is the deployed Worker's.
+// bucket, read-only, with the headers the object was written with. A
+// pinned proving key is streamed from the test key domain. Other requests
+// and the schedule go to the deployed Worker.
 import deployed from "../src/index.ts";
+import { localProvingKey } from "./proving-keys.ts";
 
 export { CardProofsSwitch, Counts, DisplayStops, Faces, ProofContainer, ProofLog, Starts } from "../src/index.ts";
 
@@ -21,6 +23,8 @@ const DATA_PATHS = /^\/(crl|proof-log)\/./;
 
 export default {
   async fetch(request, env, ctx): Promise<Response> {
+    const key = await localProvingKey(request);
+    if (key !== null) return key;
     const { pathname } = new URL(request.url);
     if (DATA_PATHS.test(pathname) && (request.method === "GET" || request.method === "HEAD")) {
       const object = await env.DATA.get(decodeURIComponent(pathname.slice(1)));

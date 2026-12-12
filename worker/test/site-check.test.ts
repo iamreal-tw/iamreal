@@ -3,10 +3,13 @@
 // thing it is for makes it fail. The data domain is the simulated R2 bucket,
 // with the CORS rule the maintainer set on the real one: GET from every origin.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+import { gzipSync } from "node:zlib";
+import { provingKeyPath } from "iamreal-protocol/circuits.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { CRL_TIME, freshProofLog, publishCrl, tw } from "./records.ts";
 import { type Reader, checkSite } from "./site-check.ts";
@@ -14,6 +17,15 @@ import { type Reader, checkSite } from "./site-check.ts";
 /** The date the pages of this test's proof log say it was last cleared on: the test's own, not wrangler.jsonc's. It is the day the proof log's object first runs. */
 const CLEARED_ON = "2026-11-20";
 const SITE_ORIGIN = "https://test.iamreal.tw";
+const FIXTURE_KEYS = [
+  { keySha256: "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824", raw: "hello" },
+  { keySha256: "486ea46224d1bb4fb680f34f7c9ad96a8f24ec88be73ea8e5a6c65260e9cb8a7", raw: "world" },
+].map((key) => ({ ...key, keyBytes: Buffer.byteLength(key.raw), gzipSha256: createHash("sha256").update(gzipSync(key.raw)).digest("hex") }));
+const KEY_HEADERS = {
+  "Content-Type": "application/gzip",
+  "Access-Control-Allow-Origin": SITE_ORIGIN,
+  "Cache-Control": "public, max-age=31536000, immutable",
+};
 
 let worker: TestWorker;
 let proofFiles: string;
@@ -45,8 +57,19 @@ const data: Reader = async (path, headers) => {
   return new Response(new Blob([new Uint8Array(file.bytes)]), { headers: { "Cache-Control": file.cacheControl ?? "", ...(headers?.Origin !== undefined && { "Access-Control-Allow-Origin": "*" }) } });
 };
 
+const keys: Reader = async (path, headers) => {
+  const key = FIXTURE_KEYS.find((key) => provingKeyPath(key) === path);
+  assert.ok(key, `unexpected key request ${path}`);
+  if (headers?.Origin === "https://example.com" || headers?.Origin === "https://iamreal.tw") return new Response();
+  assert.equal(headers?.Origin, SITE_ORIGIN);
+  return new Response(new Uint8Array(gzipSync(key.raw)), { headers: KEY_HEADERS });
+};
+
+const keyWith = (path: string, answer: (headers?: Readonly<Record<string, string>>) => Response): Reader =>
+  (p, headers) => p === path ? Promise.resolve(answer(headers)) : keys(p, headers);
+
 type Parts = Parameters<typeof checkSite>[0];
-const AS_DEPLOYED: Parts = { site, data, today: "2026-11-21", clearedOn: CLEARED_ON };
+const AS_DEPLOYED: Parts = { site, data, keys, today: "2026-11-21", clearedOn: CLEARED_ON, provingKeys: FIXTURE_KEYS };
 /** What each failing line is about: its text up to the problem. */
 const failed = async (parts: Partial<Parts>): Promise<string[]> => (await checkSite({ ...AS_DEPLOYED, ...parts })).filter((l) => !l.ok).map((l) => l.what);
 /** The site, with the answer for one path changed. */
@@ -70,9 +93,48 @@ async function failsOnly(parts: Partial<Parts>, line: string, saying?: RegExp): 
 test("every check passes on the Worker as it is deployed, with a card proof page and CRLs of both issuer keys", async () => {
   const lines = await checkSite(AS_DEPLOYED);
   assert.deepEqual(lines.filter((l) => !l.ok), []);
-  assert.equal(lines.length, 36, "a line for each thing checked");
+  assert.equal(lines.length, 38, "a line for each thing checked");
   // The day after, before the alarm of midnight has run, the last line is yesterday's: that passes too.
   assert.deepEqual(await failed({ today: "2026-11-22" }), []);
+});
+
+test("downloads both proving keys and rejects missing, inaccessible or invalid gzip files", async () => {
+  for (const key of FIXTURE_KEYS) {
+    const path = provingKeyPath(key);
+    await failsOnly({ keys: keyWith(path, () => new Response(null, { status: 404 })) }, `the proving key domain: GET ${path}`, /HTTP 404/);
+  }
+  const path = provingKeyPath(FIXTURE_KEYS[0]!);
+  const cases = [
+    ["hello", { "Access-Control-Allow-Origin": "https://example.com" }, /Access-Control-Allow-Origin/],
+    ["hello", { "Access-Control-Allow-Origin": "*" }, /Access-Control-Allow-Origin/],
+    ["hello", { "Cache-Control": "public, max-age=31536000" }, /Cache-Control/],
+    ["hello", { "Content-Type": "application/octet-stream" }, /gzip HTTP metadata/],
+    ["hello", { "Content-Encoding": "gzip" }, /gzip HTTP metadata/],
+    ["hi", {}, /uncompressed length/],
+    ["world", {}, /uncompressed SHA-256/],
+  ] as const;
+  for (const [raw, headers, reason] of cases) {
+    const reader = keyWith(path, () => new Response(new Uint8Array(gzipSync(raw)), { headers: { ...KEY_HEADERS, ...headers } }));
+    await failsOnly({ keys: reader }, `the proving key domain: GET ${path}`, reason);
+  }
+  const gzip = gzipSync("hello");
+  const altered = [
+    [gzipSync("hello", { level: 1 }), /public gzip SHA-256 differs from R2/],
+    [Buffer.concat([gzip, Buffer.from([0])]), /gzip has trailing data or another member/],
+    [Buffer.concat([gzip, gzipSync("")]), /gzip has trailing data or another member/],
+  ] as const;
+  for (const [body, reason] of altered) {
+    await failsOnly({
+      keys: keyWith(path, () => new Response(new Uint8Array(body), { headers: KEY_HEADERS })),
+    }, `the proving key domain: GET ${path}`, reason);
+  }
+  await failsOnly({
+    keys: keyWith(path, (headers) => headers?.Origin === "https://example.com"
+      ? new Response()
+      : new Response(new Uint8Array(gzipSync("hello")), {
+        headers: { ...KEY_HEADERS, "Access-Control-Allow-Origin": headers!.Origin! },
+      })),
+  }, `the proving key domain: GET ${path}`, /set for https:\/\/iamreal\.tw/);
 });
 
 test("a CRL older than 3 days fails, and so does an issuer key without a usable CRL", async () => {

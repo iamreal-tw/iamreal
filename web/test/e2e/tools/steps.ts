@@ -18,7 +18,7 @@ export const items = (list: "read" | "progress") =>
   page.eval<Item[]>(
     `[...document.querySelectorAll('[data-list="${list}"] [data-item]')].map((li) => ({ item: li.dataset.item, state: li.dataset.state, st: li.querySelector(".st").innerText, label: li.querySelector(".label").innerText, why: li.querySelector("[data-why]")?.innerText ?? "" }))`,
   );
-export const READ_KEYS = ["component", "reader", "certificate", "check", "server", "crl"];
+export const READ_KEYS = ["component", "reader", "certificate", "check", "download", "crl"];
 /** Step 2's list is on the screen: not before 讀取卡片 is pressed; after, through a stop and another try (#738). */
 export const readListShown = () => page.eval<boolean>(`(() => { const l = document.querySelector('[data-list="read"]'); return !!l && l.checkVisibility(); })()`);
 
@@ -64,15 +64,17 @@ export async function readCard(label = C.read.read_card): Promise<{ done: boolea
 /** The states step 2's list went through, each "state,state,…" ("-" for none). */
 export const listsSeen = () => page.eval<string[]>(`window.__lists ?? []`);
 
-/** Every state the list showed: done items on top, then at most one in progress, then nothing. */
+/** Reading the card is sequential. The last two checks can run independently. */
 export function listInOrder(seen: string[]): boolean {
   return seen.every((s) => {
-    const st = s.split(",");
+    const [component, reader, certificate, check, download, crl] = s.split(",");
+    const st = [component, reader, certificate, check];
     let i = 0;
     while (i < st.length && st[i] === "done") i++;
+    if (i === st.length) return true;
     if (i < st.length && st[i] === "now") i++;
     while (i < st.length && st[i] === "-") i++;
-    return i === st.length;
+    return i === st.length && download === "-" && crl === "-";
   });
 }
 

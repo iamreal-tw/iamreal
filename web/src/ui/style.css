@@ -498,6 +498,22 @@ code,
   color: var(--mute);
 }
 
+.task-detail {
+  grid-column: 2 / -1;
+  font-size: var(--size-small);
+  color: var(--mute);
+  font-variant-numeric: tabular-nums;
+}
+
+.task-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .task[data-state="now"],
 .task[data-state="done"],
 .task[data-state="halt"] {

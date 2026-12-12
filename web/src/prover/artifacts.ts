@@ -2,7 +2,7 @@
 // circuits/card-proof/artifacts.sha256 and spec/proof-verification.md.
 import { type Fetch, getBytes } from "../api.ts";
 import { BASE } from "../base.ts";
-import { CIRCUITS as FORMATS } from "iamreal-protocol/circuits.ts";
+import { CIRCUITS as FORMATS, PROVING_KEYS, provingKeyPath as pathOfKey } from "iamreal-protocol/circuits.ts";
 import { sha256Hex } from "iamreal-protocol/bytes.ts";
 import type { CircuitName } from "../issuers.ts";
 
@@ -23,28 +23,28 @@ export const CIRCUITS: Readonly<Record<CircuitName, Readonly<CircuitFiles>>> = O
     bits: 2048,
     path: `${BASE}spartan/card_proof_rs2048.wasm`,
     sha256: "ab98de02e6ed3cd536ff23c009ea48ed3e8e35b0350aedde7fc55d361f985a95",
-    keyBytes: 507_637_274,
-    keySha256: "bee591ddab9fd9090989aa7daf8928f92bea5d39d69d45d961f5a7f425c48f12",
+    ...PROVING_KEYS.card_proof_rs2048,
   }),
   card_proof_rs4096: Object.freeze({
     ...FORMATS.card_proof_rs4096,
     bits: 4096,
     path: `${BASE}spartan/card_proof_rs4096.wasm`,
     sha256: "ded345d7532a4a2d010d7ee498c8e7598c4c3055eef4ad2388473c893d3713a3",
-    keyBytes: 618_502_234,
-    keySha256: "3217b764d89861d100ba4d68430f4f2a2defb7b8a710ca7583500bf2192cf1d8",
+    ...PROVING_KEYS.card_proof_rs4096,
   }),
 });
 
 export function provingKeyPath(name: CircuitName): string {
-  return `/proving-keys/${CIRCUITS[name].keySha256}.key.gz`;
+  return pathOfKey(CIRCUITS[name]);
 }
 
 export class ArtifactError extends Error {
   readonly path: string;
-  constructor(path: string, detail: string) {
+  readonly integrity: boolean;
+  constructor(path: string, detail: string, integrity = false) {
     super(`${path}: ${detail}`);
     this.path = path;
+    this.integrity = integrity;
   }
 }
 

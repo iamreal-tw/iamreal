@@ -109,6 +109,8 @@ test("wrangler gets nothing of the shell that says where to send requests or as 
     WRANGLER_API_ENVIRONMENT: "staging",
     WRANGLER_SEND_METRICS: "true",
     WRANGLER_LOG_PATH: "/somewhere",
+    R2_PROVING_KEYS_ACCESS_KEY_ID: "an-r2-access-key",
+    r2_proving_keys_secret_access_key: "an-r2-secret",
     UNSET: undefined,
   };
   assert.deepEqual(wranglerEnv(shell, { token: TOKEN, accountId: ACCOUNT }), {
@@ -207,7 +209,7 @@ test("both ways of deploying build and check the card proof page before the Work
   const increasing = (at: readonly number[]): boolean => at.every((n, i) => n >= 0 && (i === 0 || n > at[i - 1]!));
 
   const local = statements("deploy-test.ts");
-  assert.ok(increasing(order(local, ["buildSite();", "buildDeploy(dir);", "await buildContainerImage(", "deployTokenOf(", '["containers", "push"'])), "deploy-test.ts: the page, the Worker's build, the token, the upload, in that order");
+  assert.ok(increasing(order(local, ["buildSite();", "buildDeploy(build);", "rebuild-keys.sh", "await packProvingKeys(", "await buildContainerImage(", "deployTokenOf(", "await uploadProvingKeys(", "checkPublicProvingKeys(packed);", '["containers", "push"', "uploadArgs(entry, config)", "if (!draft && status === 0) checkPublicProvingKeys(packed);"])), "deploy-test.ts: build, publish keys, check public downloads, upload Worker, check again");
   assert.equal(local.split("buildSite();").length, 2, "deploy-test.ts builds the page once");
   // What it built is not left for a later upload to find.
   assert.match(local, /finally \{[\s\S]*?rmSync\(PROOF_DIR, \{ recursive: true, force: true \}\);/);
