@@ -60,7 +60,7 @@ test("a maintainer can stop and restore one card's declaration independently of 
     method: "POST",
     redirect: "manual",
     headers: { "Cf-Access-Jwt-Assertion": jwt, Origin: origin },
-    body: new URLSearchParams(action === "resume" ? fields : { short_id: CARD_A, username: "alice", category: "police_report", receiving_unit: "測試分局", received_on: "2026-11-20", profile_has_no_link: "yes", ...fields }),
+    body: new URLSearchParams(action === "resume" ? fields : { short_id: CARD_A, username: "alice", category: "official_document", authority: "測試機關", reference: "測字第001號", ...fields }),
   });
   const resume = async (stopId?: string) => turn("resume", {
     stop_id: stopId ?? /name="stop_id" value="([^"]+)"/.exec(await admin())?.[1] ?? "",
@@ -82,7 +82,7 @@ test("a maintainer can stop and restore one card's declaration independently of 
   const original = await inputs();
   assert.ok(original.some(([key]) => key === "summary/latest.jsonl"));
 
-  assert.equal((await turn("stop", { profile_has_no_link: "" })).status, 400);
+  assert.equal((await turn("stop", { reference: "" })).status, 400);
   assert.equal((await turn("stop", { notes: "a free-form note" })).status, 400);
   assert.deepEqual((await Promise.all([turn("stop"), turn("stop")])).map((r) => r.status).sort(), [303, 409]);
   wantLines(await admin(), block("display-stops.md", "管理後台").filter((line) => line !== "目前沒有停止顯示的帳號。"));
@@ -122,12 +122,12 @@ test("a maintainer can stop and restore one card's declaration independently of 
   assert.equal((await worker.fetch(image)).status, 200);
   assert.deepEqual(await usage(), both);
   assert.deepEqual(await inputs(), original);
-  assert.doesNotMatch(await admin(), /測試分局/);
+  assert.doesNotMatch(await admin(), /測試機關/);
   const file = (await worker.files("display-stops.jsonl"))[0]!;
   const firstPublicLines = new TextDecoder().decode(file.bytes);
   assert.equal(firstPublicLines,
-    '{"date":"2026-11-21","action":"stop","category":"police_report"}\n' +
-    '{"date":"2026-11-21","action":"resume","category":"police_report"}\n');
+    '{"date":"2026-11-21","action":"stop","category":"official_document"}\n' +
+    '{"date":"2026-11-21","action":"resume","category":"official_document"}\n');
 
   assert.equal((await turn("stop", { category: "official_document", authority: "測試機關", reference: "測字第001號" })).status, 303);
   assert.match(await admin(), /測試機關.*測字第001號/);
@@ -196,11 +196,17 @@ test("the owner form reviews a full proof link and explains field errors on the 
 
   const controls = block("account-owner-settings.md", "管理後台");
   const reviewCopy = block("account-owner-settings.md", "管理後台", 1);
+  const errors = block("account-owner-settings.md", "管理後台", 2);
+  wantLines(badPage, [errors[3]!]);
   const link = `https://iamreal.tw/p/${CARD_A}?v=a123`;
+  const unused = await turn("set", { ...form(link), choice: "none" });
+  assert.equal(unused.status, 400);
+  wantLines(await unused.text(), [errors[4]!]);
+
   const reviewed = await turn("set", form(link));
   assert.equal(reviewed.status, 200);
   const preview = await reviewed.text();
-  wantLines(preview, [reviewCopy[1]!, reviewCopy[3]!, reviewCopy[2]!]);
+  wantLines(preview, [controls[1]!, reviewCopy[1]!, reviewCopy[3]!, reviewCopy[2]!, reviewCopy[4]!, reviewCopy[6]!]);
   assert.match(preview, new RegExp(CARD_A));
   assert.deepEqual(await (await worker.fetch("/api/v1/account-display", { method: "POST", body: '{"account":"alice"}' })).json(), { selection: null });
   const apply = confirmation(preview, "set");
@@ -217,7 +223,7 @@ test("the owner form reviews a full proof link and explains field errors on the 
   assert.equal(reviewedClear.status, 200);
   const clearPreview = await reviewedClear.text();
   assert.match(clearPreview, new RegExp(CARD_A));
-  wantLines(clearPreview, [reviewCopy[5]!, reviewCopy[7]!]);
+  wantLines(clearPreview, [controls[1]!, reviewCopy[5]!, reviewCopy[7]!]);
   await mustSubmit(worker, await sub(worker, cardStarting(CARD_B), root, "threads:alice"), "threads first");
   const next = await turn("set", form(CARD_B));
   assert.equal(next.status, 200);
@@ -324,11 +330,6 @@ test("a maintainer can set and clear display for an entire Threads account", asy
 
   const firstSetting = /name="setting_id" value="([^"]+)"/.exec(await admin())![1]!;
   const stop = { short_id: CARD_A, username: "alice" };
-  assert.equal((await turn("stop", { ...stop, category: "police_report", receiving_unit: "測試分局", received_on: "2026-11-20", profile_has_no_link: "yes" })).status, 303);
-  await advance(120);
-  const stopped = await get(`/p/${CARD_A}`);
-  wantLines(stopped, [block("display-stops.md", "島民證明頁")[0]!]);
-  assert.ok(!stopped.includes(block(words, "島民證明頁")[1]!));
   assert.equal((await set(CARD_A)).status, 303);
   assert.equal((await turn("clear", { setting_id: firstSetting, phase: "apply", verified_reply: "yes" })).status, 409);
   await advance(180);
@@ -358,11 +359,14 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   wantLines(blockedByDocument, [lookupCopy[1]!.replace("2026-11-20", "2026-11-21"), lookupCopy[2]!]);
   await clear();
   await advance(360);
-  assert.ok(!(await get(lookup)).includes("帳號主人於"));
+  const restored = await get(lookup);
+  assert.ok(!restored.includes("帳號主人於"));
+  assert.ok(restored.includes(`/p/${CARD_A}`));
+  assert.ok(!restored.includes(`/p/${CARD_B}`), "restoring the account must leave an official stop in place");
   assert.deepEqual(await inputs(), beforeMoreSettings);
   const file = (await worker.files("display-stops.jsonl"))[0]!;
   assert.deepEqual(new TextDecoder().decode(file.bytes).trim().split("\n").map((line) => JSON.parse(line)),
-    [["set", "account_owner"], ["stop", "police_report"], ["set", "account_owner"], ["clear", "account_owner"], ["stop", "official_document"], ["set", "account_owner"], ["clear", "account_owner"]]
+    [["set", "account_owner"], ["set", "account_owner"], ["clear", "account_owner"], ["stop", "official_document"], ["set", "account_owner"], ["clear", "account_owner"]]
       .map(([action, category]) => ({ date: "2026-11-21", action, category })));
 });
 
@@ -449,8 +453,6 @@ test("the documented owner settings download agrees with the lookup page", async
   await compareLookup([a, b]);
 
   await change("stop", { username: "alice", short_id: CARD_A, category: "official_document", authority: "測試機關", reference: "測字第001號" });
-  assert.equal(await readSettings(), "");
-  await change("stop", { username: "alice", short_id: CARD_B, category: "police_report", receiving_unit: "測試分局", received_on: "2026-11-21", profile_has_no_link: "yes" });
   assert.equal(await readSettings(), "");
 
   await set("", "bob");

@@ -89,6 +89,11 @@ test("the environments of wrangler.jsonc are the ones checked here", () => {
   assert.equal(rawConfig.r2_buckets, undefined);
 });
 
+test("the test environment uses live logs without storing Workers Logs", () => {
+  const config = unstable_readConfig({ config: join(WORKER_DIR, "wrangler.jsonc"), env: "test" });
+  assert.equal(config.observability?.enabled, false);
+});
+
 test("altered copies of the test environment's settings are turned away, each for its own reason", () => {
   const real = read("test");
   const expected = ENVIRONMENTS.test!;

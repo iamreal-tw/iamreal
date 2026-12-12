@@ -29,7 +29,7 @@
 
 關於這個參數：
 
-- 它是 wrangler 4.160.1 的隱藏參數，每個指令都收，`wrangler deploy --help` 不列；預設是 `true`，別名 `x-provision`。升級 wrangler 時要確認它還在。
+- 它是 wrangler 4.171.0 的隱藏參數，每個指令都收，`wrangler deploy --help` 不列；預設是 `true`，別名 `x-provision`。升級 wrangler 時要確認它還在。
 - 設成 `false` 只是跳過「資源在不在、要不要建」那一步，上傳的內容不變。
 - 什麼時候非帶不可：Worker 上還沒有這個 binding 的時候，也就是第一次部署和之後新增 binding。照 wrangler 的程式讀，已部署的 Worker 上有同名、同 `bucket_name` 的 binding 時它不會去問 R2，所以之後不帶應該也過；這一點沒有試過。
 - 儲存桶是維護者在儀表板建的（ADR-0029），部署不該建任何資源，所以指令一律帶著。

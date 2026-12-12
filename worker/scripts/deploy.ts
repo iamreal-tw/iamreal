@@ -42,7 +42,7 @@ export const WORKER_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
  * - `--config wrangler.jsonc`: that file and no other. Without it wrangler
  *   would follow a `.wrangler/deploy/config.json` to another one.
  * - `--env test`: the test environment, the only one this deploys.
- * - `--experimental-provision=false`: wrangler 4.160.1 otherwise asks
+ * - `--experimental-provision=false`: wrangler 4.171.0 otherwise asks
  *   Cloudflare whether each bound resource exists before it uploads, to
  *   create the ones that do not. The deploy token may not read R2
  *   (ADR-0029), that question is answered "Authentication error [code:
@@ -51,7 +51,7 @@ export const WORKER_DIR = join(dirname(fileURLToPath(import.meta.url)), "..");
  *   dashboard, never by a deploy, so there is nothing to ask. The flag is a
  *   hidden one of wrangler, true by default; what is uploaded is the same
  *   with and without it. README.md, "第一次部署量到的", has the details.
- * - `--env-file=/dev/null`: wrangler 4.160.1 loads `.env`, `.env.local`,
+ * - `--env-file=/dev/null`: wrangler 4.171.0 loads `.env`, `.env.local`,
  *   `.env.test` and `.env.test.local` from its working directory into its
  *   own environment when it starts, unless `--env-file` names the files to
  *   load instead (wrangler-dist/cli.js: `args["env-file"] ??
@@ -168,7 +168,7 @@ export function envFileValue(text: string, name: string, file: string): string {
  */
 export const WRANGLER_QUIET: Readonly<Record<string, string>> = { WRANGLER_SEND_METRICS: "false", WRANGLER_HIDE_BANNER: "true" };
 
-/** The sentence wrangler 4.160.1 prints before the differences between the Worker's settings at Cloudflare and wrangler.jsonc. */
+/** The sentence wrangler 4.171.0 prints before the differences between the Worker's settings at Cloudflare and wrangler.jsonc. */
 export const REMOTE_DIFF_STARTS = "differs from the remote configuration";
 
 /** The sentence it prints after them. */
