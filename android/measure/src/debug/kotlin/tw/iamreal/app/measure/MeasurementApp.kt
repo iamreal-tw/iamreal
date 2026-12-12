@@ -14,11 +14,12 @@ internal class MeasurementApp : Application() {
     val log by lazy { MeasurementLog(this) }
     private val handler = Handler(Looper.getMainLooper())
     private var connection: RunConnection? = null
-    val activeRun: String? get() = connection?.id
+    val activeBatch: String? get() = connection?.id
 
-    fun start(issuer: String, single: Boolean) {
+    fun start(issuer: String, single: Boolean, count: Int) {
         check(connection == null)
-        val row = log.start(issuer, single)
+        require(count > 0)
+        val row = log.start(issuer, single, count)
         val binding = RunConnection(row.getString("id"))
         connection = binding
         val intent = Intent(this, ProofService::class.java).putExtra(ProofService.RUN_ID, binding.id)
@@ -49,8 +50,8 @@ internal class MeasurementApp : Application() {
         private fun release() {
             if (connection !== this) return
             handler.removeCallbacks(timeout)
-            unbindService(this)
             connection = null
+            unbindService(this)
         }
     }
 }
