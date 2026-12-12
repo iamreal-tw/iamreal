@@ -504,7 +504,7 @@ describe("signing up and logging in", () => {
     for (const [fields, problem] of cases) {
       const res = await post("/signup", fields);
       assert.equal(res.status, 400, JSON.stringify(fields));
-      assert.ok((await res.text()).includes(`<p class="problem" role="alert">${problem}</p>`), JSON.stringify(fields));
+      assert.ok((await res.text()).includes(`role="alert" id="entry-problem" tabindex="0">${problem}</p>`), JSON.stringify(fields));
     }
     const res = await post("/login", { email: "not an email" });
     assert.equal(res.status, 400);
@@ -753,7 +753,7 @@ describe("a mail that cannot be sent", () => {
     const res = await post("/signup", ALICE);
     assert.equal(res.status, 503);
     const page = await res.text();
-    assert.ok(page.includes('<p class="problem" role="alert">現在寄不出驗證碼，請稍後再試。</p>'));
+    assert.ok(page.includes('role="alert" id="entry-problem" tabindex="0">現在寄不出驗證碼，請稍後再試。</p>'));
     assert.ok(page.includes('value="alice@example.com"'), "the form keeps what was typed");
     assert.deepEqual((await studio.stored()).codes, []);
     const line = studio.logLines().filter((l) => l.includes("mail_not_sent")).at(-1);

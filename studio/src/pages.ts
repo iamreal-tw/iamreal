@@ -1,7 +1,7 @@
 // The studio's pages: their words are design/copy/studio.md's, line for
 // line (test/copy.test.ts). Every value a designer typed goes through `html`
-// (worker/src/pages/html.ts), which escapes it. No page has a script or an
-// inline style (headers.ts).
+// (worker/src/pages/html.ts), which escapes it. Pages allow no inline
+// scripts or styles (headers.ts).
 import { Html, html } from "../../worker/src/pages/html.ts";
 import type { Account, Signup, ThreadsRegistration } from "./account.ts";
 import type { StudioSetting } from "./setting.ts";
@@ -27,7 +27,9 @@ const NOTHING = new Html("");
 export const GUIDELINES_LINK = html`<a href="/guidelines">卡面設計規範</a>`;
 
 /** A whole page: the bar on top, then `body`. The pages of a designer's works (work-pages.ts) are made with it too. */
-export function page(setting: StudioSetting, title: string, body: Html, { indexable = false, workspace = false, editor = false, copyRegistration = false }: { indexable?: boolean; workspace?: boolean; editor?: boolean; copyRegistration?: boolean } = {}): string {
+export function page(setting: StudioSetting, title: string, body: Html, {
+  indexable = false, workspace = false, editor = false, copyRegistration = false, entry = false,
+}: { indexable?: boolean; workspace?: boolean; editor?: boolean; copyRegistration?: boolean; entry?: boolean } = {}): string {
   return html`<!doctype html>
 <html lang="zh-Hant-TW">
 <head>
@@ -39,10 +41,10 @@ ${indexable ? NOTHING : html`<meta name="robots" content="noindex">`}
 ${editor ? html`<script src="/editor.js" defer></script>` : NOTHING}
 ${copyRegistration ? html`<script src="/copy-registration.js" defer></script>` : NOTHING}
 </head>
-<body${workspace ? html` class="work-page"` : NOTHING}>
+<body${workspace ? html` class="work-page"` : entry ? html` class="entry-page"` : NOTHING}>
 <header class="bar"><div class="bar-in"><a href="/">島民證明　設計師後台</a> <span class="host">${setting.host}</span> <nav>${GUIDELINES_LINK}</nav></div></header>
-<main${workspace ? html` class="studio-workspace"` : NOTHING}>
-${workspace ? NOTHING : html`<h1>${title}</h1>`}
+<main${workspace ? html` class="studio-workspace"` : entry ? html` class="studio-entry"` : NOTHING}>
+${workspace || entry ? NOTHING : html`<h1>${title}</h1>`}
 ${body}
 </main>
 </body>
@@ -50,7 +52,21 @@ ${body}
 `.text;
 }
 
-const problemOf = (problem: Problem | null): Html => (problem === null ? NOTHING : html`<p class="problem" role="alert">${PROBLEMS[problem]}</p>`);
+function entryPage(setting: StudioSetting, title: string, introduction: Html, panel: Html, copyRegistration = false): string {
+  return page(setting, title, html`<div class="entry-intro">
+<h1>${title}</h1>
+${introduction}
+</div>
+<div class="entry-panel">${panel}</div>`, { entry: true, copyRegistration });
+}
+
+const problemOf = (problem: Problem | null, entry = false): Html => problem === null ? NOTHING : html`
+<p class="problem" role="alert"${entry ? html` id="entry-problem" tabindex="0"` : NOTHING}>${PROBLEMS[problem]}</p>`;
+
+function entryFieldState(invalid: boolean, note?: string): Html {
+  const descriptions = [note, invalid ? "entry-problem" : undefined].filter(Boolean).join(" ");
+  return html`${invalid ? html` aria-invalid="true"` : NOTHING}${descriptions ? html` aria-describedby="${descriptions}"` : NOTHING}`;
+}
 
 /** What the sign-up form holds, to show again when something is wrong with it. */
 export interface SignupFields {
@@ -58,22 +74,28 @@ export interface SignupFields {
   readonly threads: string;
 }
 
-const threadsField = (typed: string): Html => html`<label for="threads">Threads 帳號</label>
-<input id="threads" name="threads" type="text" required autocomplete="off" value="${typed}" aria-describedby="threads-note">
+const emailField = (typed: string, invalid: boolean, note?: string): Html => html`<label for="email">Email</label>
+<input id="email" name="email" type="email" required maxlength="254" autocomplete="email" value="${typed}"${entryFieldState(invalid, note)}>`;
+
+const threadsField = (typed: string, problem: Problem | null): Html => html`<label for="threads">Threads 帳號</label>
+<input id="threads" name="threads" type="text" required autocomplete="off" value="${typed}"${entryFieldState(problem === "threads" || problem === "no_proof" || problem === "threads_taken", "threads-note")}>
 <p class="note" id="threads-note">請填寫島民證明上列出的 Threads 帳號。作品上架時，這個帳號會公開顯示為署名。</p>`;
 
 /** The sign-up form (`/signup`). */
 export function signupPage(setting: StudioSetting, fields: SignupFields = { email: "", threads: "" }, problem: Problem | null = null): string {
-  return page(
+  return entryPage(
     setting,
     "註冊設計師帳號",
-    html`<p>想投稿島民證明卡的卡面，請先註冊設計師帳號。</p>
-${problemOf(problem)}
+    html`<ol class="entry-steps">
+<li>請準備一個列在有效島民證明上的 Threads 帳號。</li>
+<li>收取 Email 驗證碼並登入後，請用這個 Threads 帳號私訊 @iamreal.tw。</li>
+<li>等我們核對帳號和代碼後，就能上傳作品。</li>
+</ol>`,
+    html`${problemOf(problem, true)}
 <form method="post" action="/signup">
-<label for="email">Email</label>
-<input id="email" name="email" type="email" required maxlength="254" autocomplete="email" value="${fields.email}" aria-describedby="email-note">
+${emailField(fields.email, problem === "email", "email-note")}
 <p class="note" id="email-note">驗證碼會寄到這個信箱。</p>
-${threadsField(fields.threads)}
+${threadsField(fields.threads, problem)}
 <button type="submit">寄送驗證碼</button>
 </form>
 <p>已經有帳號？<a href="/login">登入</a></p>
@@ -83,16 +105,16 @@ ${threadsField(fields.threads)}
 
 /** The login form (`/login`). */
 export function loginPage(setting: StudioSetting, email = "", problem: Problem | null = null): string {
-  return page(
+  return entryPage(
     setting,
     "登入設計師後台",
-    html`${problemOf(problem)}
+    html`<p>第一次投稿？請先註冊設計師帳號。已有帳號可直接用 Email 登入。</p>
+<p><a href="/signup">註冊</a></p>`,
+    html`${problemOf(problem, true)}
 <form method="post" action="/login">
-<label for="email">Email</label>
-<input id="email" name="email" type="email" required maxlength="254" autocomplete="email" value="${email}">
+${emailField(email, problem === "email")}
 <button type="submit">寄送驗證碼</button>
-</form>
-<p>還沒有帳號？<a href="/signup">註冊</a></p>`,
+</form>`,
   );
 }
 
@@ -104,16 +126,16 @@ export function loginPage(setting: StudioSetting, email = "", problem: Problem |
  */
 export function codePage(setting: StudioSetting, email: string, signup: Signup | null = null, problem: Problem | null = null): string {
   const carried = signup === null ? NOTHING : html`<input type="hidden" name="threads" value="${signup.threads}">`;
-  return page(
+  return entryPage(
     setting,
     "輸入驗證碼",
-    html`<p>信已寄到 ${email}。請輸入信裡的六位數驗證碼，驗證碼 10 分鐘內有效。</p>
-${problemOf(problem)}
+    html`<p>信已寄到 ${email}。請輸入信裡的六位數驗證碼，驗證碼 10 分鐘內有效。</p>`,
+    html`${problemOf(problem, true)}
 <form method="post" action="/login/code">
 <input type="hidden" name="email" value="${email}">
 ${carried}
 <label for="code">驗證碼</label>
-<input id="code" name="code" type="text" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code">
+<input id="code" name="code" type="text" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"${entryFieldState(problem === "code")}>
 <button type="submit">登入</button>
 </form>
 <form method="post" action="${signup === null ? "/login" : "/signup"}" class="again">
@@ -137,16 +159,18 @@ export const accountPart = (account: Account): Html => html`<dl>
 </form>`;
 
 export function completeThreadsPage(setting: StudioSetting, typed = "", problem: Problem | null = null): string {
-  return page(setting, "補填 Threads 帳號", html`<p>請補填島民證明上列出的 Threads 帳號。</p>
-${problemOf(problem)}
+  return entryPage(setting, "補填 Threads 帳號", html`<p>請補填島民證明上列出的 Threads 帳號。</p>`, html`
+${problemOf(problem, true)}
 <form method="post" action="/threads">
-${threadsField(typed)}
+${threadsField(typed, problem)}
 <button type="submit">儲存帳號</button>
 </form>
+<div class="entry-actions">
 <form method="post" action="/logout">
 <button type="submit" class="quiet">登出</button>
 </form>
-<p><a href="/account/delete">刪除帳號</a></p>
+<a href="/account/delete">刪除帳號</a>
+</div>
 <p class="note">這些資料如何保存、誰看得到，請見<a href="https://${setting.site}/privacy#designers">隱私權說明</a>。</p>`);
 }
 
@@ -166,17 +190,22 @@ export function registrationPage(setting: StudioSetting, threads: string, regist
     reserved: { title: "等待確認", text: "目前無法確認這個 Threads 帳號，請稍後再查看。" },
     expired: { title: "等待確認", text: "這組代碼已過期。請取得新代碼，再從 Threads 私訊。" },
   };
-  return page(setting, status === "waiting" ? "等待確認" : notices[status].title, html`
-${status !== "waiting" ? html`<p>${notices[status].text}</p>` : html`
-${threadsMessage(threads, registration.code, "我申請成為島民證明設計師")}
-<p>我們會核對私訊的傳訊帳號和代碼，避免別人冒用你的署名。確認後，我們會寄信通知你。你就可以開始上傳卡面。</p>`}
+  const introduction = status === "waiting"
+    ? html`<p>我們會核對私訊的傳訊帳號和代碼，避免別人冒用你的署名。確認後，我們會寄信通知你。你就可以開始上傳卡面。</p>`
+    : html`<p>${notices[status].text}</p>`;
+  return entryPage(setting, status === "waiting" ? "等待確認" : notices[status].title, introduction, html`
+${status === "waiting" ? html`
+<div class="entry-message">${threadsMessage(threads, registration.code, "我申請成為島民證明設計師")}</div>` : NOTHING}
+<div class="entry-actions">
 ${status === "waiting" || status === "expired" ? html`<form method="post" action="/threads/code">
-<button type="submit">取得新代碼</button>
+<button type="submit"${status === "waiting" ? html` class="quiet"` : NOTHING}>取得新代碼</button>
 </form>` : NOTHING}
 <form method="post" action="/logout">
 <button type="submit" class="quiet">登出</button>
 </form>
-<p><a href="/account/delete">刪除帳號</a></p>`, { copyRegistration: status === "waiting" });
+<a href="/account/delete">刪除帳號</a>
+</div>
+<p class="entry-resources"><a href="/guidelines#template-and-examples">樣板和例圖</a></p>`, status === "waiting");
 }
 
 export function changeThreadsPage(setting: StudioSetting, account: Account, typed = "", problem: Problem | null = null): string {

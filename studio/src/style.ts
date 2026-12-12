@@ -226,6 +226,42 @@ button.quiet:hover { background: var(--soft); border-color: var(--ink); }
 button.link { display: inline; width: auto; min-height: 0; margin: 0; padding: 0; border: 0; background: none; color: var(--you); font-weight: inherit; text-decoration: underline; }
 button.link:hover { background: none; color: var(--you-hover); }
 
+/* Entry pages: instructions beside a compact form or the next action. */
+.entry-page { font-size: 14px; line-height: 1.65; }
+.entry-page .bar-in, .studio-entry { max-width: 1016px; }
+.entry-page .host, .studio-entry .note { font-size: 13px; }
+.entry-page .bar-in nav { margin-inline-start: auto; }
+.studio-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 330px) minmax(0, 1fr);
+  align-items: start;
+  gap: clamp(32px, 6vw, 72px);
+  padding-block: 64px;
+}
+.entry-intro { padding-block-start: 20px; }
+.entry-intro h1 { font-size: 24px; margin-bottom: 18px; }
+.entry-intro > :last-child, .entry-panel > :last-child { margin-bottom: 0; }
+.entry-steps { margin: 0; padding-inline-start: 1.5em; }
+.entry-steps li { padding-inline-start: 6px; }
+.entry-steps li + li { margin-top: 12px; }
+.entry-steps li::marker { font-weight: var(--weight-heading); }
+.entry-panel { padding: 24px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--soft); }
+.entry-panel form { margin-block-end: 16px; }
+.entry-panel form label:first-of-type, .entry-message label { margin-top: 0; }
+.entry-panel input[type="email"], .entry-panel input[type="text"] { width: min(100%, 360px); min-height: 36px; padding-inline: 10px; }
+.entry-panel #threads { width: min(100%, 290px); }
+.entry-panel #code { width: min(100%, 14ch); }
+.entry-panel textarea { padding: 8px 10px; }
+.entry-panel button:not(.link) { width: auto; min-height: 36px; margin-top: 14px; padding-inline: 14px; }
+.entry-panel button.quiet { min-height: 32px; }
+.entry-panel .problem { margin-bottom: 16px; padding: 8px 12px; background: var(--bg); }
+.entry-panel .problem:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: 2px; }
+.entry-message, .entry-actions { margin-bottom: 16px; }
+.entry-message [role="status"]:not(:empty) { display: block; margin-top: 6px; }
+.entry-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.entry-actions form, .entry-actions button:not(.link) { margin: 0; }
+.entry-resources { padding-top: 12px; border-top: 1px solid var(--line); }
+
 /* The account as it was signed up: a name of a field, then its value, set apart by lines. */
 dl { margin: 24px 0 0; border-top: 1px solid var(--line); }
 dt { margin-top: 12px; color: var(--mute); font-size: var(--size-small); line-height: var(--leading-small); }
@@ -747,6 +783,12 @@ summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-off
   body { font-size: var(--size-body-phone); }
   .bar-in, main { padding-left: var(--gutter-phone); padding-right: var(--gutter-phone); }
   h1 { font-size: var(--size-h3-phone); }
+  .entry-page { font-size: var(--size-body-phone); }
+  .entry-page .bar-in nav { margin-inline-start: 0; }
+  .studio-entry { grid-template-columns: minmax(0, 1fr); gap: 24px; padding-block: 24px 48px; }
+  .entry-intro { padding-block-start: 0; }
+  .entry-panel { padding: 16px; }
+  .entry-panel input[type="email"], .entry-panel input[type="text"], .entry-panel button:not(.link) { min-height: var(--min-target); }
   .desktop-only { display: none; }
   .phone-only { display: block; }
   .studio-workspace { --button-height: var(--min-target); padding: 0; }
