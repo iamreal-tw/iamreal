@@ -23,6 +23,7 @@ export const PROBLEMS = {
 export type Problem = keyof typeof PROBLEMS;
 
 const NOTHING = new Html("");
+const CONTACT_NOTICE = html`<p id="contact-notice">島民證明可能透過你的 Threads 帳號，與你聯繫作品相關事宜，包括作品管理、創作邀請及授權合作。任何超出原授權範圍的商業利用，皆須另行取得你的同意。</p>`;
 
 type TrialOrigin = "login" | "signup" | "waiting" | "guidelines";
 
@@ -99,12 +100,21 @@ export function signupPage(setting: StudioSetting, fields: SignupFields = { emai
 ${emailField(fields.email, problem === "email", "email-note")}
 <p class="note" id="email-note">驗證碼會寄到這個信箱。</p>
 ${threadsField(fields.threads, problem)}
+${CONTACT_NOTICE}
 <button type="submit">寄送驗證碼</button>
 </form>
 <p>已經有帳號？<a href="/login">登入</a></p>
 <p class="note">這些資料如何保存、誰看得到，請見<a href="https://${setting.site}/privacy#designers">隱私權說明</a>。</p>`,
     "signup",
   );
+}
+
+/** Once after login for an account retained on the test site. */
+export function contactNoticePage(setting: StudioSetting): string {
+  return page(setting, "設計師後台", html`<div class="account-flow">
+${CONTACT_NOTICE}
+<p><a href="/">返回後台</a></p>
+</div>`);
 }
 
 /** The login form (`/login`). */

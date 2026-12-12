@@ -156,7 +156,12 @@ export class Accounts extends DeployedAccounts {
   }
 
   stored(): Record<string, unknown[]> {
-    return Object.fromEntries(TABLES.map((t) => [t, this.ctx.storage.sql.exec(`SELECT * FROM ${t}`).toArray().map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v instanceof ArrayBuffer ? base64(v) : v])))]));
+    const sql = this.ctx.storage.sql;
+    const tables = new Set(sql.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'").toArray().map(({ name }) => name));
+    return Object.fromEntries(TABLES.map((table) => {
+      const rows = tables.has(table) ? sql.exec(`SELECT * FROM ${table}`).toArray() : [];
+      return [table, rows.map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v instanceof ArrayBuffer ? base64(v) : v])))];
+    }));
   }
 
   /** Works of other designers, without pictures, until the object keeps `n` in all. */
@@ -197,8 +202,23 @@ export class Accounts extends DeployedAccounts {
     this.submittable();
   }
 
+  beforeContactNotice(email: string, choices: boolean[]): void {
+    const sql = this.ctx.storage.sql;
+    sql.exec("CREATE TABLE IF NOT EXISTS collaboration_consents (id INTEGER PRIMARY KEY, designer TEXT NOT NULL, consented INTEGER NOT NULL, at INTEGER NOT NULL)");
+    for (const [i, choice] of choices.entries()) {
+      sql.exec("INSERT INTO collaboration_consents (designer, consented, at) SELECT designer, ?, created + ? FROM accounts WHERE email = ?", Number(choice), i + 1, email);
+    }
+    sql.exec("ALTER TABLE accounts DROP COLUMN contact_notice_shown");
+    sql.exec("ALTER TABLE sessions DROP COLUMN show_contact_notice");
+    this.migrateContactNotice();
+  }
+
   empty(): void {
-    for (const t of TABLES) this.ctx.storage.sql.exec(`DELETE FROM ${t}`);
+    const sql = this.ctx.storage.sql;
+    sql.exec("DROP TABLE IF EXISTS collaboration_consents");
+    for (const table of TABLES) {
+      if (table !== "collaboration_consents") sql.exec(`DELETE FROM ${table}`);
+    }
   }
 }
 
@@ -259,6 +279,11 @@ export default {
       if (route === "POST /__test/legacy-account") {
         const { email, pending } = await request.json<{ email: string; pending: boolean }>();
         await accounts.asLegacyAccount(email, pending);
+        return done();
+      }
+      if (route === "POST /__test/before-contact-notice") {
+        const { email, choices } = await request.json<{ email: string; choices: boolean[] }>();
+        await accounts.beforeContactNotice(email, choices);
         return done();
       }
       if (route === "POST /__test/before-threads-confirmation") {

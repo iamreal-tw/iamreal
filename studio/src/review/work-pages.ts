@@ -11,7 +11,7 @@ import { RETURN_RULES } from "../guidelines.ts";
 import { CURATION_DIRECTION, allowedSubjects, type InReview, REASON_MOST, type Topics } from "../work.ts";
 import { subjectBoxes } from "../subject-boxes.ts";
 import { checked, listingResult, previews } from "../work-pages.ts";
-import { type ReviewSite, collaborationStatus, minuteOf, page } from "./pages.ts";
+import { type ReviewSite, minuteOf, page } from "./pages.ts";
 
 const RETURN_INSTRUCTION = "請勾選至少一項理由，或填寫補充說明。";
 export const RETURN_OPTIONS = [
@@ -91,7 +91,6 @@ ${result}
 ${works.length === 0 ? html`` : html`<ul class="works">
 ${works.map((w) => html`<li><a href="/admin/works/${w.work.id}"><img src="/admin/works/${w.work.id}/thumbnail.png" alt="" width="180" height="114"><span>${w.work.name}</span></a>
 <p class="note">署名：${w.credit}</p>
-<p class="note">${collaborationStatus(w.collaborationConsent)}</p>
 <p class="note">${submittedAt(w)} 送審</p></li>`)}
 </ul>`}
 ${approved.length === 0 ? html`` : html`<section>
@@ -101,7 +100,6 @@ ${approved.length === 0 ? html`` : html`<section>
 ${approved.map((w) => html`<li id="work-${w.work.id}" tabindex="-1"${selected?.id === w.work.id ? html` autofocus` : ""}>
 <h3>${w.work.name}</h3>
 <p>署名：${w.credit}</p>
-<p>${collaborationStatus(w.collaborationConsent)}</p>
 <form method="get" action="/admin/works">
 <input type="hidden" name="status" value="${w.work.id}">
 <button type="submit" class="quiet">查詢上架結果</button>
@@ -130,7 +128,7 @@ export function reviewWorkPage(site: ReviewSite, found: InReview, problem: Revie
 <dt>系列</dt>
 <dd>${work.series?.name ?? "不屬於任何系列"}</dd>
 <dt>設計師</dt>
-<dd>${found.email}<br>${collaborationStatus(found.collaborationConsent)}</dd>
+<dd>${found.email}</dd>
 <dt>署名</dt>
 <dd>${found.credit}</dd>
 ${found.link === null ? html`` : html`<dt>署名的連結</dt>

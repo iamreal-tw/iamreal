@@ -35,11 +35,6 @@ ${problemOf(problem)}
 <dd><a href="/threads/change">更換 Threads 帳號</a></dd>
 </div>
 </dl>
-<form method="post" action="/account/collaboration">
-<label class="check"><input type="checkbox" name="collaboration" value="yes" aria-describedby="collaboration-note"${account.collaborationConsent ? html` checked` : NOTHING}> 我願意透過 Threads 接收島民證明的創作及商業合作邀請</label>
-<p class="note" id="collaboration-note">你可以隨時取消勾選並儲存，撤回同意。這項選擇不影響投稿和上架。同意接收邀請不代表同意任何商業利用。</p>
-<button type="submit" class="quiet">儲存合作邀請設定</button>
-</form>
 <p class="account-delete-link"><a href="/account/delete">刪除帳號</a></p>
 <p><a href="/">返回後台</a></p>
 </div>`);

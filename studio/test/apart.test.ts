@@ -50,7 +50,7 @@ describe("the studio's paths", () => {
   test("are the account, sign-up, Threads, login, work and public guideline paths, and the studio assets", () => {
     const work = `/works/${"0".repeat(32)}`;
     assert.deepEqual(PATHS, [
-      "/account", "/account/collaboration", "/account/email", "/account/email/code", "/account/delete",
+      "/account", "/account/email", "/account/email/code", "/account/delete",
       "/signup", "/threads", "/threads/code", "/copy-registration.js", "/threads/change", "/login", "/login/code", "/logout",
       "/works", work, `${work}/picture`, `${work}/delete`, `${work}/submit`, `${work}/takedown`, `${work}/withdraw`,
       `${work}/short.png`, `${work}/long.png`, `${work}/copy.png`, `${work}/original.png`, `${work}/thumbnail.png`,
