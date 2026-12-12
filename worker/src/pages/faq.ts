@@ -28,6 +28,8 @@ interface Entry {
 export interface FaqSite {
   /** The most card proofs of one card a day (settings.ts, `dailyLimit`): on a test log's site its setting (design/copy/test-site.md), 3 on the production log's. */
   readonly dailyLimit: number;
+  /** Whether this is a test log's site: its designers' studio is the test one (design/copy/faq.md, 我想支持島民證明，可以做什麼？). */
+  readonly testLog: boolean;
 }
 
 /** One category: its name, its id on the FAQ page (faq.md, under each category) and its questions, in faq.md's order. */
@@ -224,6 +226,16 @@ export const CATEGORIES: readonly Category[] = [
         id: "who",
         question: "誰在做島民證明？",
         answer: new Html(`<p><strong>Opass Chang，一個希望能改善台灣網路討論環境、減少假帳號協同行為的台灣軟體工程師。</strong>目前由本人負擔開發與伺服器維護費用，沒有政黨、政府或公司出資。如果你想了解我，歡迎到我的 <a href="https://opasschang.com">Blog</a>。</p>`),
+      },
+      {
+        id: "support",
+        question: "我想支持島民證明，可以做什麼？",
+        answer: (site) => new Html(`<p><strong>下面三件事最有幫助。</strong></p>
+<ul class="dots">
+<li>把島民證明放到 Threads 個人檔案：取得島民證明之後，把它的連結貼到個人檔案，大家就看得到。</li>
+<li>邀朋友取得島民證明：邀請持有本國國民的自然人憑證的朋友，取得自己的島民證明。</li>
+<li>投稿卡面：如果你是設計師，歡迎你設計島民證明的卡面，請先<a href="${site.testLog ? "https://test-studio.iamreal.tw/signup" : "https://studio.iamreal.tw/signup"}">註冊設計師帳號</a>。</li>
+</ul>`),
       },
       {
         id: "politics",

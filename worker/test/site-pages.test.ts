@@ -51,7 +51,7 @@ describe("the FAQ", () => {
     // The six the most asked (#713, #1019): their answers open.
     assert.deepEqual(mostAsked.questions.map((q) => q.question), ["我的個資會外流嗎？", "政府會知道我是哪個帳號嗎？", "這個服務要錢嗎？", "有島民證明，就代表不是網軍嗎？", "沒有島民證明，就代表不是台灣人嗎？", "我還沒有自然人憑證，怎麼辦？"]);
     const questions = faqQuestions();
-    assert.equal(questions.length, 26, "faq.md has the 26 questions the page writes");
+    assert.equal(questions.length, 27, "faq.md has the 27 questions the page writes");
     // The title, the categories' names (the list of them), then 最多人問的 and each category: its name, its questions and their
     // answers; after the last, the button (faq.md, 最後一題下面).
     const want = [...copyLines(codeBlocks(readCopy("faq.md"))[0]!), ...categories.map((c) => c.name)];
@@ -114,9 +114,11 @@ describe("the FAQ", () => {
     // An answer answers the question: it sends no one to another page of the site or another question to read on (faq.md, at the top).
     // Its links go out of the site; a link to a feature of the site, the one other kind faq.md allows, would be named here.
     // The one exception faq.md writes: 島民證明服務安全嗎？ ends with a link to /how (#713).
+    // The one link to a feature of the site: 我想支持島民證明 to the sign-up page of the designers' studio.
     for (const q of questions) {
       for (const { words, href } of faqLinks(q.answer)) {
         if (q.id === "security" && href === "/how") assert.equal(words, "島民證明如何運作");
+        else if (q.id === "support") assert.equal(href, "https://studio.iamreal.tw/signup");
         else assert.match(href, /^https:\/\/(?![^/]*iamreal\.tw)/, `${q.question}: ${words} goes to ${href}, not out of the site`);
       }
     }
@@ -129,7 +131,7 @@ describe("the FAQ", () => {
     assert.equal(use.questions[0]!.id, "who-can-use");
     for (const gone of ["not-a-citizen", "under-18", "mobile-certificate"]) assert.ok(!ids.includes(gone), `#${gone} is no longer on the page`);
     const who = categories.find((c) => c.id === "cat-who")!;
-    assert.deepEqual(who.questions.slice(0, 2).map((q) => q.id), ["who", "politics"]);
+    assert.deepEqual(who.questions.slice(0, 3).map((q) => q.id), ["who", "support", "politics"]);
     assert.equal(faqByQuestion("島民證明有政治立場嗎？").id, "politics");
     assert.equal(faqByQuestion("可以替別人的帳號取得島民證明嗎？").id, "someone-else");
     assert.equal(faqByQuestion("有人在簽署島民證明時填了我的帳號，怎麼辦？").id, "owner-settings");
@@ -167,6 +169,20 @@ describe("the FAQ", () => {
       assert.deepEqual(await sentence(), [production], set);
     }
     assert.deepEqual(testSiteFaqAnswer(answer, 3), answer, "with 3, the test site's sentence is the production site's");
+  });
+
+  test("the link to the sign-up page of the designers' studio: the test studio's on a test log's site, faq.md's own on the production site", async () => {
+    const link = async (): Promise<string | undefined> => {
+      // Not getPage: its headers are a test log's site's.
+      const res = await worker.fetch("/faq");
+      assert.equal(res.status, 200);
+      return /<a href="([^"]*)">註冊設計師帳號<\/a>/.exec(await res.text())?.[1];
+    };
+    const written = faqLinks(faqByQuestion("我想支持島民證明，可以做什麼？").answer)[0]!.href;
+    await pagesWorld(worker, "2026-11-18", []);
+    assert.equal(await link(), written.replace("//studio.", "//test-studio."));
+    await pagesWorld(worker, "2026-11-18", [], { kind: "production" });
+    assert.equal(await link(), written);
   });
 
   test("the home page's six questions are the FAQ's, the same HTML, the ones faq.md marks, in home.md's order", async () => {
