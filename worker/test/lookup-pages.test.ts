@@ -156,7 +156,13 @@ describe("preparing a Threads message", () => {
     await exampleCards(true);
     const path = "/threads/@alice/settings";
     const proof = (await getPage(worker, `/p/${CARD_A}`)).page;
-    assert.ok(proof.includes(`<p class="small"><a class="owner-settings-link" href="${path}">`));
+    const entry = block("proof-page.md", "4. ", 1)[2]!;
+    const [, question, link, href] = /^(.+)\[([^\]]+)\]\(([^)]+)\)$/.exec(entry)!;
+    assert.equal(href, path);
+    const start = proof.indexOf('<section class="bottom">');
+    const bottom = proof.slice(start, proof.indexOf("</section>", start));
+    assert.ok(bottom.includes(`<p class="small"><span id="owner-account-0">${question}</span><a class="owner-settings-link" href="${path}" aria-describedby="owner-account-0">${link}</a></p>`));
+    assert.equal(proof.split('class="owner-settings-link"').length - 1, 1);
     const { status, page } = await getPage(worker, path);
     assert.equal(status, 200);
     assert.match(page, /<script src="\/copy\.js" defer><\/script>/);

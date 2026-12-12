@@ -184,13 +184,14 @@ function whatThisIs(account: string): Html {
  * 6), when one of them has an account.
  */
 function bottom(shortId: string, button: boolean, accounts: readonly string[]): Html {
-  const entry = "我的 Threads 帳號出現在別人簽署的島民證明上";
+  const question = "這是你的 Threads 帳號，但這張島民證明不是你簽署的？";
   return html`<section class="bottom">
 <p><a class="to-check" href="/check">完整的檢查方法</a></p>
 <p class="small yours">這是你的島民證明？<a href="/proof" data-count="start_card_proof">更新島民證明</a>・<a href="/hang/${shortId}">放到 Threads 個人檔案上</a></p>
-${accounts.map((account, i) => accounts.length === 1
-    ? html`<p class="small"><a class="owner-settings-link" href="${ownerSettingsPath(account)}">${entry}</a></p>`
-    : html`<p class="small"><span id="owner-account-${i}">@${account}</span> <a class="owner-settings-link" href="${ownerSettingsPath(account)}" aria-describedby="owner-account-${i}">${entry}</a></p>`)}${button ? html`
+${accounts.map((account, i) => {
+    const label = accounts.length === 1 ? question : `@${account} ${question}`;
+    return html`<p class="small"><span id="owner-account-${i}">${label}</span><a class="owner-settings-link" href="${ownerSettingsPath(account)}" aria-describedby="owner-account-${i}">看看你可以怎麼做</a></p>`;
+  })}${button ? html`
 <p>${MINE_BUTTON}</p>` : new Html("")}
 </section>`;
 }

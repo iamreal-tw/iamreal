@@ -95,7 +95,7 @@ test("a maintainer can stop and restore one card's declaration independently of 
   assert.equal((await worker.fetch(image)).status, 404);
   await worker.setClock(new Date(time.getTime() + 60_000));
   const stopped = await get(path);
-  assert.doesNotMatch(stopped, /@alice/);
+  assert.doesNotMatch(stopped, /@alice|owner-settings-link|owner-account-/);
   assert.ok(stopped.includes(`<title>${block("display-stops.md", "島民證明頁")[0]!}`));
   assert.doesNotMatch(stopped, /這張島民證明現在沒有任何帳號/);
   const termsLink = /href="([^"]+)">使用條款第四段<\/a>/.exec(stopped)?.[1];
@@ -295,7 +295,7 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   assert.doesNotMatch(card, /@alice/);
   const hiddenCardCopy = block(words, "島民證明頁").map((line) => line.replace("{N}", "1"));
   wantLines(card, hiddenCardCopy);
-  assert.doesNotMatch(card, /\/threads\/@alice\/settings/);
+  assert.doesNotMatch(card, /owner-settings-link|owner-account-|\/threads\/@alice\/settings/);
   const hiddenSettings = await get("/threads/@alice/settings");
   assert.ok(hidden.includes('href="/threads/@alice/settings"'));
   assert.doesNotMatch(hiddenSettings, /value="only" disabled/);
