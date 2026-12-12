@@ -1136,6 +1136,16 @@ export default {
       return json(await new ForStudio(ctx, deployedEnv).changeDesignerThreads(designer, threads));
     }
     if (route === "GET /__test/faces/for-studio") return json([Object.getPrototypeOf(ForStudio) === WorkerEntrypoint, ...Object.getOwnPropertyNames(ForStudio.prototype)]);
+    if (route === "POST /__test/faces/while-listing") {
+      const query = await request.json() as { designer: string; id: string; code: null; sha256: string; at: null };
+      const studio = new ForStudio(ctx, deployedEnv);
+      let result;
+      await facesOf(deployedEnv).whileListing(query.designer, query.id, async () => {
+        result = await studio.listingStatus(query);
+        return { came: "not_written" };
+      });
+      return json(result);
+    }
     if (route === "POST /__test/faces/listing-status") return json(await new ForStudio(ctx, deployedEnv).listingStatus(await request.json() as never));
     if (route === "POST /__test/faces/proofs-using-face") return json(await new ForStudio(ctx, testEnv(deployedEnv)).proofsUsingFace(await request.text()));
     if (route === "PUT /__test/display-stops/fail-writes") {

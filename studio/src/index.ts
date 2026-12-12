@@ -204,6 +204,7 @@ async function showWork(
   const usage = work.listed && current?.state === "listed" ? await listedProofs(asked.env, work.listed.code) : undefined;
   const takedownSent = typeof listedAt === "string" && work.takedownFor === listedAt;
   const statuses = await listingStatuses(asked.env, works, { id: work.id, listedAt });
+  if (work.state === "approved" && current) statuses.set(work.id, current.state === "listed");
   const body = workPage(asked.setting, work, problem, { works, series, typed, seriesTyped, listing, proofs: usage?.proofs, statuses, takedownSent });
   const headers = mayChange(work) ? EDITOR_HEADERS : hasNewPictureForm(works) ? PICTURE_FORM_HEADERS : STUDIO_HEADERS;
   return answer(status, { ...headers, "Content-Type": "text/html; charset=utf-8" }, body);

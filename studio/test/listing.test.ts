@@ -441,13 +441,14 @@ describe("with the back end", () => {
     const before = await everything();
     for (const html of [await page(path, alice), await review(check)]) {
       assert.ok(html.includes("首次上架") && html.includes("目前上架中。") && html.includes(`/faces/${receipt.code}`));
-      assert.doesNotMatch(html, /\/(list|takedown|delete)"/);
+      assert.doesNotMatch(html, /\/(list|takedown|delete)"|還沒上架的作品：1 件/);
     }
     assert.deepEqual(await everything(), before);
     assert.equal(await backEnd.faces.unlist(receipt.code), "done");
     const after = await everything();
     for (const html of [await page(path, alice), await review(check)]) {
       assert.match(html, /首次上架[\s\S]*我們因策展需要將作品下架。/);
+      assert.doesNotMatch(html, /還沒上架的作品：1 件/);
       assert.doesNotMatch(html, /\/(list|takedown|delete)"|查看公開卡面/);
     }
     const stale = await list(id);
@@ -502,6 +503,7 @@ describe("with the back end", () => {
     await backEnd.setClock(new Date(START.getTime() + 1_000));
     assert.equal(await backEnd.faces.relist("alice-down"), "done");
     assert.match(await page(`/works/${id}`, alice), /<button[^>]*>送出下架要求<\/button>/);
+    assert.match(await review(`/admin/works?listed=${id}`), /首次上架[\s\S]*目前上架中。/);
     const before = (await backEnd.faces.now()).faces.find((face) => face.code === "alice-down");
     const draft = await submit(alice);
     assert.equal((await deleteAccount(alice)).status, 303);
@@ -625,6 +627,7 @@ describe("with a stand-in for the back end", () => {
       assert.equal((await list(id)).status, 502);
       assert.equal((await requestTakedown(listed, alice)).status, 503);
     }
+    assert.match(await page(`/works/${listed}`, alice), /class="work-preview desktop-only"[\s\S]*曾於 2026-11-20 上架。/);
     assert.deepEqual(await studio.askedOfBackEnd(), []);
     assert.deepEqual(await studio.mails(), []);
   });
@@ -676,7 +679,7 @@ describe("with a stand-in for the back end", () => {
     assert.deepEqual(rest, { code: "qx-night", name: "海棠花玻璃・夜晚", threads: "alice", ink: "light", shade: "standard", series: { name: "玻璃" }, categories: ["plants"] }, "and nothing else: no email, no link");
     assert.deepEqual([(await stored()).state, (await stored()).picture, number], ["listed", `faces/${picture}.png`, (await studio.stored()).accounts[0]!.designer]);
     assert.equal((await studio.mails()).length, 1);
-    assert.ok(!(await review("/admin/works")).includes("還沒上架"));
+    assert.ok(!(await review("/admin/works")).includes(`id="work-${id}"`));
     assert.equal((await list(id)).status, 409, "listed already");
     assert.equal((await remove(id, alice)).status, 409);
     assert.equal((await studio.askedOfBackEnd()).length, 0);

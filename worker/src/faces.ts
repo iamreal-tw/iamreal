@@ -57,6 +57,25 @@ export const FACES_OBJECT = "faces";
 /** Now, as the lines of the public file and the list write a time: UTC, to the second. */
 const thisSecond = (): string => `${now().toISOString().slice(0, 19)}Z`;
 
+/** facesOfLines verifies the current face but does not retain its history.
+ * Count only this code's changes in the same snapshot. A lost append can
+ * leave duplicate list lines before the SQL commit: use the last one
+ * before the first unlisting as the original receipt. */
+function listingHistory(text: string, code: string) {
+  let at: string | null = null;
+  let version = 0;
+  let removed = false;
+  for (const raw of text.split("\n")) {
+    if (raw === "") continue;
+    const line = JSON.parse(raw) as FaceLine;
+    if ((line.action !== "list" && line.action !== "unlist") || line.code !== code) continue;
+    version++;
+    if (line.action === "unlist") removed = true;
+    else if (!removed) at = line.time;
+  }
+  return { at, version };
+}
+
 interface FaceRow extends Record<string, SqlStorageValue> {
   code: string;
   name: string;
@@ -139,7 +158,7 @@ export class Faces extends DurableObject<Env> {
   /**
    * An object made before designers were written down (#919) has faces without the two columns: those faces have neither.
    * `work` is the studio's own ID of the work a face was listed for (#771), random digits that say nothing by themselves; null for a
-   * face of the admin's. It is read by `#ofWork` only, and is in no answer and no line. Protected for the test build's door to it.
+   * face of the admin's. It is in no answer and no line. Protected for the test build's door to it.
    */
   protected addColumns(): void {
     for (const column of ["designer", "series", "work"]) {
@@ -314,6 +333,23 @@ export class Faces extends DurableObject<Env> {
     return { listed: true, face };
   }
 
+  // The picture is checked in the calling Worker, before addWork enters
+  // the write queue. Keep the call open on the same object that answers
+  // queries, even if another isolate handles the read. No durable marker.
+  readonly #listing = new Map<string, number>();
+
+  async whileListing(designer: string, id: string, list: () => Promise<StudioListing>): Promise<StudioListing> {
+    const key = `${designer}/${id}`;
+    this.#listing.set(key, (this.#listing.get(key) ?? 0) + 1);
+    try {
+      return await list();
+    } finally {
+      const left = this.#listing.get(key)! - 1;
+      if (left === 0) this.#listing.delete(key);
+      else this.#listing.set(key, left);
+    }
+  }
+
   /** Do not enter #one: it recovers pending writes. An in-flight change can
    * leave the file ahead of SQL, so only compare a stable snapshot. */
   async listingStatus(query: ListingQuery): Promise<ListingStatus> {
@@ -322,7 +358,7 @@ export class Faces extends DurableObject<Env> {
     if (await Promise.race([change, busy]) === busy) return { result: "processing" };
     const file = await inTime(this.bucket.get(FACES_KEY));
     const text = file === null ? "" : await inTime(file.text());
-    if (change !== this.#changing) return { result: "processing" };
+    if (change !== this.#changing || this.#listing.has(`${query.designer}/${query.id}`)) return { result: "processing" };
 
     const faces = facesOfLines(text, false);
     const face = this.#ofWork(query.id);
@@ -347,15 +383,11 @@ export class Faces extends DurableObject<Env> {
     const stored = faces.find((f) => f.code === face.code);
     if (!stored || !sameFace(stored, face) || stored.listedAt !== face.listedAt || stored.unlistedAt !== face.unlistedAt) return { result: "partial" };
 
-    const changes = text.split("\n").filter(Boolean).map((line) => JSON.parse(line) as FaceLine)
-      .filter((line) => (line.action === "list" || line.action === "unlist") && line.code === face.code);
-    // A lost append can leave duplicate list lines before the SQL commit.
-    // The final one before the first unlisting is the original receipt.
-    const end = changes.findIndex((line) => line.action === "unlist");
-    const at = changes[(end < 0 ? changes.length : end) - 1]!.time;
+    const { at, version } = listingHistory(text, face.code);
+    if (at === null) return { result: "partial" };
     if (query.at !== null && query.at !== at) return { result: "unknown" };
     const first = { code: face.code, series: face.series, picture: faceKey(face.sha256), at };
-    return { result: "written", first, version: changes.length, current: this.#currentListing(face) };
+    return { result: "written", first, version, current: this.#currentListing(face) };
   }
 
   #currentListing(face: Face): CurrentListing {

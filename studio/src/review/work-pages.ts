@@ -79,7 +79,7 @@ export function reviewWorksPage(
   const result = outcome?.state === "listed" && outcome.code !== null
     ? status && !active
       ? html`<h2>${outcome.name}</h2>${listingResult(status)}`
-      : html`<p role="status">「${outcome.name}」已上架。<a href="${facePageAddress(site, outcome.code)}">查看公開卡面</a></p>`
+      : html`<p role="status">「${outcome.name}」已上架。<a href="${facePageAddress(site, outcome.code)}">查看公開卡面</a></p>${status ? listingResult(status) : ""}`
     : "";
   return page(
     site,
@@ -97,11 +97,14 @@ ${approved.length === 0 ? html`` : html`<section>
 <h2>已通過審核、待核對的作品</h2>
 <p>請先查詢上架結果。查詢不會讓作品上架。</p>
 <ul class="accounts">
-${approved.map((w) => html`<li id="work-${w.work.id}" tabindex="-1">
+${approved.map((w) => html`<li id="work-${w.work.id}" tabindex="-1"${selected?.id === w.work.id ? html` autofocus` : ""}>
 <h3>${w.work.name}</h3>
 <p>署名：${w.credit}</p>
 <p>${collaborationStatus(w.collaborationConsent)}</p>
-<a href="/admin/works?status=${w.work.id}#work-${w.work.id}">查詢上架結果</a>
+<form method="get" action="/admin/works">
+<input type="hidden" name="status" value="${w.work.id}">
+<button type="submit" class="quiet">查詢上架結果</button>
+</form>
 ${selected?.id !== w.work.id ? "" : html`${listingResult(selected.status, site)}
 ${selected.status.result === "not_written" ? html`<form method="post" action="/admin/works/${w.work.id}/list">
 <button type="submit">上架</button>

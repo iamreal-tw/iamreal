@@ -15,6 +15,7 @@ import type { Account } from "./account.ts";
 import { GUIDELINE_RULES } from "./guidelines.ts";
 import { PREVIEW_FACES } from "./guidelines-picture.ts";
 import { GUIDELINES_LINK, accountPart, page } from "./pages.ts";
+import { minuteOf } from "./review/pages.ts";
 import { faceOf, previewFrames } from "./picture.ts";
 import { SOURCE_IMAGE_COPY } from "./source-image-script.ts";
 import { type StudioSetting, addressesOf, facePageAddress } from "./setting.ts";
@@ -111,8 +112,8 @@ const nameOf = (work: Work): string => (work.name === "" ? "還沒有名稱的�
 const stateOf = (work: Work): string => {
   if (work.state === "in_review") return "送審中";
   if (work.state === "returned") return "被退回";
-  if (work.state === "approved") return "已通過審核";
   if (work.listed !== null) return `${dayOf(work.listed.at)} 上架`;
+  if (work.state === "approved") return "已通過審核";
   return tooFaint(work.contrasts).length === 0 ? "草稿，字和記號都清楚" : "草稿，有字或記號不清楚";
 };
 
@@ -160,7 +161,7 @@ ${convertedPicture("new-picture-preview", SOURCE_IMAGE_COPY.upload)}
   const library = html`
 <section id="works">
 <h2>你的作品</h2>
-<p>還沒上架的作品：${others.length} 件，最多 ${WORKS_MOST} 件。</p>
+${selected && others.some((work) => work.id === selected && work.state === "approved") ? "" : html`<p>還沒上架的作品：${others.length} 件，最多 ${WORKS_MOST} 件。</p>`}
 ${others.length === 0 ? new Html("") : list(others)}
 </section>
 ${([
@@ -508,7 +509,7 @@ const REMOVAL = {
 export function listingResult(status: ListingStatus, linkFrom?: Pick<StudioSetting, "site">): Html {
   if (status.result !== "written") return html`<p role="status">${INCOMPLETE[status.result]}</p>`;
   const { first, current } = status;
-  const time = new Date(Date.parse(first.at) + 8 * 60 * 60 * 1000).toISOString().slice(0, 16).replace("T", " ");
+  const time = minuteOf(Date.parse(first.at));
   return html`<div role="status">
 <p class="note">首次上架：<time datetime="${first.at}">${time}</time></p>
 ${current.state === "listed" ? html`<p>目前上架中。${linkFrom ? html` <a href="${facePageAddress(linkFrom, first.code)}">查看公開卡面</a>` : ""}</p>`
@@ -519,7 +520,8 @@ ${current.state === "listed" ? html`<p>目前上架中。${linkFrom ? html` <a h
 /** What the page of a work says of its state, above everything else of it; nothing of a draft. */
 function statePart(setting: StudioSetting, work: Work, proofs: readonly FaceProof[] | null | undefined, listedNow: boolean | null | undefined, takedownSent: boolean, listing?: ListingStatus): Html {
   if (listing && (work.listed === null || listing.result !== "written" || listing.current.state !== "listed")) {
-    return html`${listingResult(listing, setting)}<p><a href="/works/${work.id}">查詢上架結果</a></p>`;
+    const past = listing.result !== "written" && work.listed ? html`<p class="note">${formerlyListed(work.listed.at)}</p>` : "";
+    return html`${past}${listingResult(listing, setting)}<p><a href="/works/${work.id}">查詢上架結果</a></p>`;
   }
   const link = (address: string): Html => html`<a href="${address}">${address}</a>`;
   if (work.listed !== null) {
@@ -557,6 +559,10 @@ export function workPage(
     seriesTyped = { series: work.series?.id ?? "none", name: "" },
   }: { works?: readonly Work[]; series?: readonly Series[]; typed?: WorkFields; listing?: ListingStatus; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, boolean | null>; takedownSent?: boolean; seriesTyped?: SeriesTyped } = {},
 ): string {
+  // The original approval remains locked in storage. Only its label in
+  // this view uses the recovered receipt, never the desk or quota.
+  const recovered = work.state === "approved" && listing?.result === "written" ? listing : undefined;
+  const displayed = recovered ? { ...work, listed: { ...recovered.first, at: Date.parse(recovered.first.at) } } : work;
   const editable = mayChange(work);
   const unsaved = typed !== undefined;
   return page(
@@ -566,7 +572,7 @@ export function workPage(
 <div class="work-identity">
 <a href="/">回到設計師後台</a>
 <h1>${nameOf(work)}</h1>
-<p class="note" id="current-work-state">${listingState(work, statuses?.get(work.id))}</p>
+<p class="note" id="current-work-state">${listingState(displayed, statuses?.get(work.id))}</p>
 </div>
 ${editable ? html`<div class="work-saving desktop-only">
 <p id="work-save-status" role="status" data-failed="儲存失敗" data-pending="儲存中" data-saved="已儲存">${unsaved ? "儲存失敗" : "已儲存"}</p>
@@ -584,7 +590,7 @@ ${mayDelete(work) ? html`<details class="work-menu desktop-only">
 </details>` : ""}
 </header>
 <div class="workspace">
-<aside class="work-list">${workList(setting, works, null, work.id, statuses)}</aside>
+<aside class="work-list">${workList(setting, recovered ? works.map((item) => item.id === work.id ? displayed : item) : works, null, work.id, statuses)}</aside>
 <div class="work-preview desktop-only">
 ${editable ? html`<div id="picture-feedback">
 <p class="note" id="picture-drop-hint" hidden>放開即可換圖。</p>

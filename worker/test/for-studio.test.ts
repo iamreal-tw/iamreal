@@ -253,8 +253,11 @@ test("a write that fails is no refusal: asked again it is listed", async () => {
 test("a line of this same work that is in the file although its face is not in the list is the one it is listed by: the file has no second code for it", async () => {
   const line = { time: "2026-12-02T00:00:00Z", action: "list", code: "d-0rphan00", name: "黑面琵鷺", ink: "light", shade: true, sha256: sha(dark), licence: "face-terms", designer: ALICE, series: null };
   await worker.putFile(FACES_KEY, `${await listFile()}${JSON.stringify(line)}\n`, FACES_CACHE, FACES_TYPE);
-  const came = await worker.faces.listForStudio(work({ name: "黑面琵鷺" }));
+  const query = { id: idOf(1486), designer: ALICE, code: null, sha256: sha(dark), at: null };
+  const came = await worker.faces.listForStudio(work({ id: query.id, name: "黑面琵鷺" }));
   assert.ok(came.came === "listed" && came.code === "d-0rphan00", JSON.stringify(came));
+  const { came: _, ...first } = came;
+  assert.deepEqual(await status(query), { result: "written", first, version: 2, current: { state: "listed", at: first.at, canRestore: false } });
   assert.deepEqual(facesOfLines(await listFile()).filter((f) => f.name === "黑面琵鷺").map((f) => f.code), ["d-0rphan00"]);
 });
 
@@ -285,6 +288,8 @@ async function status(query: unknown): Promise<unknown> {
 
 test("only the original operation and owner recover a lost listing reply, without publishing again", async () => {
   const query = { id: idOf(1488), designer: ALICE, code: null, sha256: sha(dark), at: null };
+  const during = await worker.fetch("/__test/faces/while-listing", { method: "POST", body: JSON.stringify(query) });
+  assert.deepEqual(await during.json(), { result: "processing" });
   assert.deepEqual(await status(query), { result: "not_written" });
   const listed = await worker.faces.listForStudio(work({ id: query.id }));
   assert.ok(listed.came === "listed");
@@ -297,6 +302,19 @@ test("only the original operation and owner recover a lost listing reply, withou
     assert.deepEqual(await status({ ...query, ...invalid }), { result: "unknown" });
   }
   assert.deepEqual(await state(), before);
+});
+
+test("the previous studio still receives its original reply and cannot relist after a lost response", async () => {
+  const legacy = work({ id: idOf(771), code: "legacy", shade: true });
+  const reply = await worker.faces.listForStudio(legacy);
+  assert.ok(reply.came === "listed");
+  const listed = await state();
+  assert.deepEqual(await worker.faces.listForStudio(legacy), reply);
+  assert.deepEqual(await state(), listed);
+  assert.equal(await worker.faces.unlist(reply.code), "done");
+  const removed = await state();
+  assert.deepEqual(await worker.faces.listForStudio(legacy), { came: "refused", why: "unlisted" });
+  assert.deepEqual(await state(), removed);
 });
 
 test("readers never complete a pending unlisting, restore a face or lose its first listing time", async () => {

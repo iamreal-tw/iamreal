@@ -31,7 +31,7 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
 
   /** Lists a work a maintainer approved. Asked again for the same one, it gives the face that is there. */
   list(work: StudioWork): Promise<StudioListing> {
-    return listStudioWork(this.env, work);
+    return facesOf(this.env).whileListing(work.designer, work.id, () => listStudioWork(this.env, work));
   }
 
   /** Read only. Never fall back to a public code or replay a listing. */
