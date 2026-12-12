@@ -15,7 +15,10 @@ import { FACE_HEIGHT, FACE_WIDTH } from "../../worker/src/face-list.ts";
 import { readPng } from "../../worker/src/png-read.ts";
 import { Canvas, png } from "../../worker/src/raster.ts";
 import { block } from "../../worker/test/copy.ts";
-import { ALICE, BOB, DESKTOP, HOST, PHONE, REVIEW_TIME, loads, register, tabTools, web, withStudio, type StudioBrowser } from "./worker-studio-browser.ts";
+import {
+  ALICE, BOB, DESKTOP, HOST, PHONE, REVIEW_TIME, loads, register, saveAppearance, tabTools,
+  waitForWorkEditor, waitForWorkSave, web, withStudio, workRevision, type StudioBrowser,
+} from "./worker-studio-browser.ts";
 
 const TWO_COLUMNS = 960;
 let failures = 0;
@@ -321,14 +324,9 @@ async function upload(ctx: Workspace) {
 async function previews(ctx: Workspace) {
   const { page, browser, width, shot, sideways, here, visible, previewLoaded, both, customChoice, customInput,
     showsAccount, contextChoice, comparisonMeasurements, workFields } = ctx;
+  await waitForWorkEditor(page);
   // Test the low-contrast white lettering independently of the upload recommendation.
-  if (!await page.eval<boolean>('document.querySelector("input[name=appearance][value=standard]").checked')) {
-    await page.click('.appearance-option:has(input[value="standard"]) label');
-    const saved = block("studio.md", "自動儲存的狀態")[1];
-    await page.waitFor<boolean>(`document.querySelector("#work-save-status").textContent === ${JSON.stringify(saved)}
-      && document.querySelector("input[name=appearance][value=standard]").checked`, "white lettering with standard shade is saved");
-    await page.goto(await here());
-  }
+  if (await saveAppearance(page, "standard")) await page.goto(await here());
   check(await page.eval<boolean>(`(() => {
     const rules = [...document.querySelectorAll(".work-rules li")];
     const manual = [...document.querySelectorAll("#work-manual-rules li")];
@@ -465,6 +463,7 @@ async function previews(ctx: Workspace) {
 
 async function autosave(ctx: Workspace) {
   const { page, browser, visible, previewLoaded, here, baseline } = ctx;
+  await waitForWorkEditor(page);
   check(await page.eval<boolean>(`(() => {
     const script = document.createElement("script");
     script.textContent = 'document.documentElement.dataset.inlineRan = "yes"';
@@ -474,6 +473,7 @@ async function autosave(ctx: Workspace) {
   check(await page.eval<boolean>("!Array.from(document.querySelectorAll('#work-editor button')).length"), "the editor has no Save button");
   check(!await visible("#work-save-retry"), "the retry action is hidden until a request fails");
   check(await page.eval<boolean>('document.querySelectorAll(".preview-short .contrast-frames rect").length === 4'), "the initial preview has four faint blocks");
+  const beforeShade = await workRevision(page);
   check(await page.eval<boolean>(`(() => {
     const card = document.querySelector(".preview-short .proof-card");
     const previous = getComputedStyle(card.querySelector(".shade")).backgroundImage;
@@ -487,7 +487,7 @@ async function autosave(ctx: Workspace) {
       && document.querySelector("[data-current-shade]").textContent === "深"
       && getComputedStyle(document.querySelector("#work-checking")).visibility === "visible";
   })()`), "shade changes the HTML card before the save");
-  await page.waitFor<boolean>('document.querySelector("#work-save-status").textContent === "已儲存"', "the shade saves");
+  await waitForWorkSave(page, beforeShade, "the shade saves");
   check(await page.eval<boolean>(`(() => {
     const card = document.querySelector(".preview-short .proof-card");
     const contrast = document.querySelector("#work-contrast");
@@ -507,12 +507,19 @@ async function autosave(ctx: Workspace) {
     && document.querySelector(".preview-short .proof-card").classList.contains("ink-dark")
     && !document.querySelector(".preview-short .shade")`), "the arrow key selects ink and updates the preview immediately");
   await page.type("#name", "百合");
-  await page.click('input[name="subject"][value="plants"]');
-  await page.click('input[name="series"][value="new"]');
+  const plants = 'input[name="subject"][value="plants"]';
+  const newSeries = 'input[name="series"][value="new"]';
+  await page.click(plants);
+  await page.click(newSeries);
+  must(await page.eval<boolean>(`document.querySelector(${JSON.stringify(plants)}).checked
+    && document.querySelector(${JSON.stringify(newSeries)}).checked`), "plants and the new series are selected");
+  const beforeSeries = await workRevision(page);
   await page.type("#series-name", "花的");
-  await page.waitFor<boolean>('document.querySelector("#work-save-status").textContent === "已儲存"', "a pause while typing saves the settings");
+  await waitForWorkSave(page, beforeSeries, "a pause while typing saves the settings");
   check(await page.eval<boolean>('document.activeElement.id === "series-name" && document.activeElement.value === "花的"'), "autosave keeps focus and the draft series name");
+  const beforeSeriesSuffix = await workRevision(page);
   await page.send("Input.insertText", { text: "系列" });
+  await waitForWorkSave(page, beforeSeriesSuffix, "the complete series name saves");
   await page.waitFor<boolean>(`document.querySelector("h1").textContent === "百合"
     && document.querySelector(".check-total").textContent === "4 項自動檢查通過，共 4 項"
     && document.querySelector("[data-current-shade]").textContent === "不加"
@@ -539,17 +546,20 @@ async function autosave(ctx: Workspace) {
   check(await page.text("#work-save-error") === errors[17], "the failed request explains how to retry");
   await baseline("save-error", { error: "#work-save-error" });
   await page.send("Network.setBlockedURLs", { urls: [] });
+  const beforeRetry = await workRevision(page);
   await page.click("#work-save-retry");
-  await page.waitFor<boolean>(`document.querySelector("#work-save-status").textContent === "已儲存"
-    && document.querySelector("h1").textContent === document.querySelector("#name").value
-    && !document.querySelector("#work-submit button").disabled`, "retry saves the original edit and enables submission");
+  await waitForWorkSave(page, beforeRetry, "the retry saves");
+  check(await page.eval<boolean>(`document.querySelector("h1").textContent === document.querySelector("#name").value
+    && !document.querySelector("#work-submit button").disabled`), "retry saves the original edit and enables submission");
   check(await page.eval<boolean>('dispatchEvent(new Event("beforeunload", { cancelable: true }))'), "a saved work can be left without a warning");
+  const beforeRestore = await workRevision(page);
   await page.eval(`(() => {
     const name = document.querySelector("#name");
     name.value = "百合";
     name.dispatchEvent(new Event("input", { bubbles: true }));
   })()`);
-  await page.waitFor<boolean>('document.querySelector("h1").textContent === "百合"', "the original name is restored");
+  await waitForWorkSave(page, beforeRestore, "the original name saves again");
+  check(await page.text("h1") === "百合", "the original name is restored");
   await otherTab.send("Page.bringToFront");
   await otherTab.type("#name", "舊");
   await otherTab.waitFor(`document.querySelector("#work-save-error").innerText === ${JSON.stringify(errors[16])}`, "the stale editor is told to reload");

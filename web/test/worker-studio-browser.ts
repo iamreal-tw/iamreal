@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { confirmRegistration } from "../../studio/test/registration.ts";
 import { mailedCode, VARS, startStudio, type TestStudio } from "../../studio/test/harness.ts";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
+import { block } from "../../worker/test/copy.ts";
 import { Browser, type Page } from "./e2e/cdp.ts";
 
 export const web = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -38,6 +39,42 @@ export async function loads(page: Page, act: () => Promise<void>): Promise<void>
   });
   await act();
   await loaded;
+}
+
+export async function waitForWorkEditor(page: Page): Promise<void> {
+  // The defer script reveals the context choices during initialization.
+  await page.waitFor<boolean>(`document.readyState === "complete"
+    && !!document.querySelector('#work-editor')
+    && !!document.querySelector('link[href="/studio.css"]')?.sheet
+    && !!document.querySelector('#preview-contexts:not([hidden])')`, "the loaded work editor");
+}
+
+const revisionValue = `Number(document.querySelector('#work-editor input[name="revision"]').value)`;
+const [, saved] = block("studio.md", "自動儲存的狀態");
+
+export function workRevision(page: Page): Promise<number> {
+  return page.eval<number>(revisionValue);
+}
+
+export async function waitForWorkSave(page: Page, previousRevision: number, what: string): Promise<void> {
+  // The editor applies this revision from the successful save response.
+  await page.waitFor<boolean>(`${revisionValue} > ${previousRevision}
+    && document.querySelector("#work-save-status").textContent === ${JSON.stringify(saved)}`, what);
+}
+
+/** Returns whether selecting the appearance needed a save. */
+export async function saveAppearance(page: Page, value: "standard" | "ink"): Promise<boolean> {
+  const input = `.appearance-option input[value="${value}"]`;
+  const checked = () => page.eval<boolean>(`document.querySelector(${JSON.stringify(input)}).checked`);
+  if (await checked()) {
+    assert.equal(await page.text("#work-save-status"), saved);
+    return false;
+  }
+  const before = await workRevision(page);
+  await page.eval(`document.querySelector(${JSON.stringify(input)}).click()`);
+  assert.ok(await checked(), `the ${value} appearance is selected`);
+  await waitForWorkSave(page, before, `the ${value} appearance saves`);
+  return true;
 }
 
 export function tabTools(page: Page, screens: string) {

@@ -7,11 +7,12 @@ import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { startStudio, VARS } from "../../studio/test/harness.ts";
 import { confirmRegistration } from "../../studio/test/registration.ts";
-import { darkPicture, lightPicture } from "../../worker/test/face-pictures.ts";
+import { DARK, encodePng, lightPicture } from "../../worker/test/face-pictures.ts";
 import { readPng } from "../../worker/test/png.ts";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { block } from "../../worker/test/copy.ts";
 import { Browser, type Page } from "./e2e/cdp.ts";
+import { saveAppearance, waitForWorkEditor, waitForWorkSave, workRevision } from "./worker-studio-browser.ts";
 
 const out = fileURLToPath(new URL("../test-output/studio-preview/", import.meta.url));
 mkdirSync(out, { recursive: true });
@@ -25,7 +26,7 @@ async function choose(page: Page, selector: string, file: string) {
   await page.send("DOM.setFileInputFiles", { nodeId, files: [file] });
 }
 
-const widths = [1024, 1440, 1920];
+const widths = [1024, 1440, 1920] as const;
 async function resize(page: Page, width: number) {
   await page.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
 }
@@ -33,13 +34,13 @@ async function resize(page: Page, width: number) {
 async function shot(page: Page, width: number, view: string) {
   await page.eval('document.querySelector(".work-preview")?.scrollTo(0, 0)');
   await page.waitFor('[...document.images].every(e => !e.getClientRects().length || e.naturalWidth > 0)', view + " images");
+  await page.eval(`Promise.all([...document.images].filter(img => img.getClientRects().length).map(img => img.decode()))`);
   await page.eval("document.fonts.ready");
   assert.ok(await page.eval("document.documentElement.scrollWidth <= innerWidth"), view);
   const { data } = await page.send("Page.captureScreenshot", { format: "png" });
   writeFileSync(join(out, `${width}-${view}.png`), Buffer.from(data, "base64"));
 }
 
-const [, saved] = block("studio.md", "自動儲存的狀態");
 const [mark] = block("studio.md", "預覽標記");
 async function marked(page: Page, selector: string, count: number) {
   const results = await page.eval(`[...document.querySelectorAll('${selector}')].filter(e => e.getClientRects().length).map(e => {
@@ -66,7 +67,17 @@ try {
   await studio.setAccessCerts(certsOf(key));
   await studio.setSettings({ STUDIO: { ...VARS.STUDIO, host }, REVIEW: review });
   const reviewer = { "Cf-Access-Jwt-Assertion": await accessJwt(key, { ...maintainerClaims(new Date()), aud: [review.aud] }) };
-  browser = await Browser.launch({ dir: out, args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"] });
+  browser = await Browser.launch({
+    dir: out,
+    args: [
+      "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1",
+      // Paint whole tiles before capture and keep fading scrollbars out of the screenshots.
+      "--disable-gpu",
+      "--disable-partial-raster",
+      "--hide-scrollbars",
+      "--run-all-compositor-stages-before-draw",
+    ],
+  });
   const page = await browser.newPage();
   // Keep @alice for the fixed short example. Distinct synthetic variants
   // catch a default stuck on that example and identify any custom input sent.
@@ -75,10 +86,10 @@ try {
   await page.type("#email", "alice@example.com");
   await page.type("#threads", "@" + owner);
   await page.clickButton("寄送驗證碼");
-  await page.waitFor('!!document.querySelector("#code")', "email code");
+  await page.waitFor('document.readyState === "complete" && !!document.querySelector("#code")', "email code");
   await page.type("#code", /驗證碼是 ([0-9]{6})，/.exec((await studio.mails())[0]!.text)![1]!);
   await page.clickButton("登入");
-  await page.waitFor('!!document.querySelector("#copy-registration")', "pending registration");
+  await page.waitFor('document.readyState === "complete" && !!document.querySelector("#copy-registration")', "pending registration");
   const { cookies } = await page.send("Network.getCookies", { urls: [origin] });
   const cookie = "__Host-studio-session=" + cookies.find((c: { name: string }) => c.name === "__Host-studio-session").value;
   await confirmRegistration(studio, cookie, reviewer, origin);
@@ -89,14 +100,10 @@ try {
   writeFileSync(file, original);
   await choose(page, '#new-picture-form input[type="file"]', file);
   await page.clickButton("上傳");
-  await page.waitFor('!!document.querySelector("#work-editor")', "the uploaded work");
+  await waitForWorkEditor(page);
   const work = await page.eval<string>("location.href");
   // Pin the appearance even if Studio recommends a different one on upload.
-  const appearance = async (value: string) => {
-    await page.click(`.appearance-option:has(input[value="${value}"]) label`);
-    await page.waitFor(`document.querySelector("#work-save-status").textContent === ${JSON.stringify(saved)}`, "saved appearance");
-  };
-  await appearance("standard");
+  await saveAppearance(page, "standard");
   // Reference pixels before the overlay, independent of PNG compression.
   const reference = {
     short: "b375c477739346ee53266956dced2bbf50d5984153c477ad972c307f2b7be815",
@@ -152,9 +159,12 @@ try {
   await account("custom");
   await page.type("#preview-account", custom);
   assert.deepEqual(await shown(), Array(6).fill("@" + custom));
+  const beforeSettings = await workRevision(page);
   await page.type("#name", "百合");
   await page.click('input[name="subject"][value="plants"]');
-  await page.waitFor(`document.querySelector("h1").textContent === "百合" && document.querySelector("#work-save-status").textContent === ${JSON.stringify(saved)}`, "saved settings");
+  assert.ok(await page.eval(`document.querySelector('input[name="subject"][value="plants"]').checked`), "plants selected");
+  await waitForWorkSave(page, beforeSettings, "saved settings");
+  assert.equal(await page.text("h1"), "百合");
   assert.deepEqual(await hashes(1), before);
   await checkMeasurements();
   assert.equal(await page.eval("location.href"), work);
@@ -205,11 +215,16 @@ try {
   await context("standard");
   await account("custom");
   await page.type("#preview-account", custom);
-  await appearance("ink");
+  await saveAppearance(page, "ink");
   await page.waitFor('!document.querySelector("#work-submit button").disabled', "ink passes the contrast check");
   await marked(page, ".work-preview .live-card", 6);
+  // Load the replacement at the first comparison width.
+  await resize(page, widths[0]);
   const replacement = join(out, "replacement.png");
-  writeFileSync(replacement, await darkPicture());
+  // A solid replacement stays visually distinct without resampling artwork edges.
+  const { width, height } = readPng(original);
+  const row = Buffer.alloc(width * 3, Buffer.from(DARK.field));
+  writeFileSync(replacement, encodePng({ width, height, colourType: 2, rows: Array.from({ length: height }, () => row) }));
   await choose(page, "#replacement-picture", replacement);
   await page.click("#picture-form button");
   await page.waitFor('!document.querySelector("#picture-history").hidden', "replacement available");
@@ -242,12 +257,12 @@ try {
     await marked(page, ".work-preview .live-card", 6);
   }
   await page.click("#work-submit button");
-  await page.waitFor('!!document.querySelector("input[name=rights]")', "submission form");
+  await page.waitFor('document.readyState === "complete" && !!document.querySelector("input[name=rights]")', "submission form");
   await page.click("input[name=rights]");
   await page.click("input[name=agree]");
   assert.ok(await page.eval('document.querySelector("form").checkValidity()'), "both consents checked");
   await page.clickButton("送審");
-  await page.waitFor('location.href === ' + JSON.stringify(work), "read-only work", 10000);
+  await page.waitFor(`document.readyState === "complete" && location.href === ${JSON.stringify(work)}`, "read-only work", 10000);
   assert.ok(await page.eval('!!document.querySelector(".preview-png")'), await page.text("body"));
   await marked(page, ".previews .live-card", 1);
   await account("short");
