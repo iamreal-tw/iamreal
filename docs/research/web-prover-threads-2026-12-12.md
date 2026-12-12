@@ -2,9 +2,11 @@
 
 ## 結論與數字
 
-建議先在測試站用 **2 條執行緒**試辦。M1 Max 上，同一份假卡輸入的第 5 步，G2 從 **25.04 降到 19.17 秒**，G3 從 **30.51 降到 24.23 秒**，各省約 **6 秒**（23% 與 21%）。兩代的見證時間各維持約 6.9、10.9 秒，省下的是 Spartan2 出證時間。4 條也有改善，8 條的兩輪結果接近原本的單執行緒。正式站先維持現行做法，等真卡、回退和低記憶體電腦的結果再決定。 [重跑指令](scratch/web-prover-threads/README.md) · [原始逐筆結果](scratch/web-prover-threads/measurements.jsonl)
+維護者於 2026-12-12 決定先不做網頁證明本體的多執行緒。第一輪量到約 6 秒的改善，維護者判斷這點效益不足以抵銷新增的 WASM 建置與跨來源隔離標頭的複雜度。
 
-Chrome 158 的假元件實測顯示，標準的 `COOP: same-origin` 加 `COEP: require-corp` 或 `credentialless` 會切斷讀卡視窗。依真元件記載的視窗通訊方式，預期也會失敗。Chrome 158 以原有 `COOP: same-origin-allow-popups` 配 `Document-Isolation-Policy: isolate-and-credentialless`，能同時取得共享記憶體、完成假元件讀卡和簽章，並切斷外站開啟者的參照。Firefox 160 在相同 DIP 設定下仍無隔離。若採用，限過卡頁及其 Worker 加 DIP，舊引擎可繼續使用非隔離的單執行緒 WASI。部署前要在測試站用真卡驗證。
+M1 Max 的第一輪假卡量測中，2 條執行緒讓第 5 步的 G2 從 **25.04 降到 19.17 秒**，G3 從 **30.51 降到 24.23 秒**，各省約 **6 秒**（23% 與 21%）。兩代的見證時間各維持約 6.9、10.9 秒，省下的是 Spartan2 出證時間。4 條也有改善，8 條的兩次結果接近原本的單執行緒。這輪的一分鐘負載約 10.8–66.7，執行緒數的相對表現可能受 CPU 爭用影響。 [重跑指令](scratch/web-prover-threads/README.md) · [原始逐筆結果](scratch/web-prover-threads/measurements.jsonl)
+
+Chrome 158 的假元件實測顯示，標準的 `COOP: same-origin` 加 `COEP: require-corp` 或 `credentialless` 會切斷讀卡視窗。依真元件記載的視窗通訊方式，預期也會失敗。Chrome 158 以原有 `COOP: same-origin-allow-popups` 配 `Document-Isolation-Policy: isolate-and-credentialless`，能同時取得共享記憶體、完成假元件讀卡和簽章，並切斷外站開啟者的參照。Firefox 160 在相同 DIP 設定下仍無隔離。若日後重新評估，可把 DIP 限於過卡頁及其 Worker，並保留非隔離的單執行緒 WASI 路徑。真 HiPKI 在這組標頭下的行為仍須實機確認。
 
 下面是 Chrome 158 主矩陣，每格兩次，秒數為中位數（最小–最大）。第 5 步為同一次的見證和證明時間相加。最後一欄各取兩次最高值，單位為 GiB。原有 WASI 版用現行標頭，共享版用標準隔離標頭。20 份證明全部通過原有驗證器。
 
@@ -21,9 +23,9 @@ Chrome 158 的假元件實測顯示，標準的 `COOP: same-origin` 加 `COEP: r
 | G3 | 共享，4 | 10.97（10.94–11.01） | 13.76（13.72–13.80） | 24.73（24.66–24.80） | 3.74 / 2.58 |
 | G3 | 共享，8 | 11.20（10.94–11.45） | 19.20（19.20–19.20） | 30.40（30.15–30.65） | 3.75 / 2.58 |
 
-共享版的 2 條執行緒同樣比共享版的 1 條快，證明本體中位數由 G2 18.10 降到 12.34 秒，G3 19.16 降到 13.33 秒。兩代各增加約 2 MiB WASM 線性記憶體。瀏覽器 RSS 取樣最高值約 3.56／3.73 GiB，與基準同量級。8 條的池啟動時間波動較大，G3 有一次約 1.64 秒。試跑前後的一分鐘負載約 10.8–66.7，機器同時有其他工作。兩輪只能支持本機的選擇，低核心或低記憶體裝置須另量。 [原始逐筆結果](scratch/web-prover-threads/measurements.jsonl)
+共享版的 2 條執行緒同樣比共享版的 1 條快，證明本體中位數由 G2 18.10 降到 12.34 秒，G3 19.16 降到 13.33 秒。兩代各增加約 2 MiB WASM 線性記憶體。瀏覽器 RSS 取樣最高值約 3.56／3.73 GiB，與基準同量級。8 條的池啟動時間波動較大，G3 有一次約 1.64 秒。試跑前後的一分鐘負載約 10.8–66.7，機器同時有其他工作。這批資料無法確定在低負載下幾條執行緒最快。 [原始逐筆結果](scratch/web-prover-threads/measurements.jsonl)
 
-另用預定的 DIP 標頭跑 4 條執行緒，G2／G3 證明本體各為 13.33／13.46 秒，兩份都驗過。Chrome DevTools 記錄證明期間 renderer 累計耗用 30.19／33.15 CPU 秒，分別約為牆鐘時間的 2.3／2.5 倍。這確認有同時運算。這兩次的系統負載高，另列於原始資料。 [DIP 與 CPU 取樣程式](scratch/web-prover-threads/run.ts) · [原始逐筆結果](scratch/web-prover-threads/measurements.jsonl)
+另在 DIP 標頭下跑 4 條執行緒，G2／G3 證明本體各為 13.33／13.46 秒，兩份都驗過。Chrome DevTools 記錄證明期間 renderer 累計耗用 30.19／33.15 CPU 秒，分別約為牆鐘時間的 2.3／2.5 倍。這確認有同時運算。這兩次的系統負載高，另列於原始資料。 [DIP 與 CPU 取樣程式](scratch/web-prover-threads/run.ts) · [原始逐筆結果](scratch/web-prover-threads/measurements.jsonl)
 
 第 5 步的結果不含下載、驗金鑰、建樹與送出。在同日近 34 萬筆假序號的樣本，單執行緒建樹就用約一分鐘。若要改善第 2 步，仍應追蹤已另外研究的多 Worker 建樹和金鑰載入。 [同日建樹研究](https://github.com/iamreal-tw/iamreal/blob/2c709817/docs/research/browser-tree-build-2026-12-12.md)
 
@@ -53,7 +55,7 @@ Chrome 158 的假元件實測顯示，標準的 `COOP: same-origin` 加 `COEP: r
 **規格與程式推論。**
 
 - **HiPKI。** 既有元件文件記錄它提供 `/popupForm`，視窗靠 `opener.postMessage` 回報就緒、接收請求，再回傳結果。依 HTML 的 COOP 開啟規則，`same-origin` 會把跨來源且無相配政策的元件視窗放進不同的 browsing context group。COEP `credentialless` 只改跨來源 no-CORS 資源的憑據處理，無法把切斷的視窗參照接回。公開文件也記載元件沒有 CORS，所以改成跨來源 `fetch` 讀取回應仍不可行，給證明頁或資料網域加 CORP 也無法修復這個通訊。支援 DIP 的瀏覽器可由文件層取得隔離，維持 `same-origin-allow-popups` 的視窗政策。 [HTML COOP](https://html.spec.whatwg.org/multipage/browsers.html#cross-origin-opener-policies) · [HTML COEP](https://html.spec.whatwg.org/multipage/browsers.html#coep) · [Chrome DIP 文件](https://developer.chrome.com/blog/document-isolation-policy) · [元件通訊文件](../../web/docs/component-bridge.md)
-- **清冊與證明金鑰。** 正式站兩者都走 `data.iamreal.tw`，測試站兩者都走 `test-data.iamreal.tw`。本機真卡片建置的清冊走同來源、金鑰走測試資料網域。跨來源的 GET 已用 `mode: "cors"`、`credentials: "omit"`、`referrerPolicy: "no-referrer"`，測試資料桶的設定文件列出 `GET` 和 `Access-Control-Allow-Origin: *`。若沿用這些 CORS 和 CSP 設定，正式資料網域預期也可讀取，回應標頭仍待核對。若改成第三個金鑰網域，該網域也要有 CORS，且須加到 `connect-src`。用 CORP 放行 no-CORS 請求也只會得到 opaque 回應，讀不到要驗雜湊的資料。 [各環境來源](../../web/docs/urls.md#資料網域) · [取檔程式](../../web/src/api.ts#L59-L72) · [金鑰 Worker](../../web/src/prover/proof-worker.ts#L15-L21) · [R2 設定](../../worker/docs/maintainer-setup.md) · [Fetch CORS 與 CORP](https://fetch.spec.whatwg.org/#http-cors-protocol)
+- **清冊與證明金鑰。** 清冊走資料網域，正式建置使用 `data.iamreal.tw`，測試網站使用 `test-data.iamreal.tw`。#1412 為證明金鑰接上獨立網域，正式建置使用 `keys.iamreal.tw`，測試網站使用 `test-keys.iamreal.tw`。本機真卡片建置從同來源讀清冊與金鑰，金鑰由本機 Worker 從 `test-keys.iamreal.tw` 轉送。跨來源 GET 使用 `mode: "cors"`、`credentials: "omit"`、`referrerPolicy: "no-referrer"`。清冊的 CORS 允許任意來源讀取，金鑰網域只允許對應網站來源的 GET。過卡頁的 CSP `connect-src` 已列入各環境的資料和金鑰網域。只靠 CORP 放行的 no-CORS 回應會是 opaque，頁面仍需用 CORS 讀取檔案並核對。這輪實測用 loopback 替身，這些網域和政策按 #1412 的建置與規格記錄。 [#1412](https://github.com/iamreal-tw/iamreal/pull/1412) · [各環境來源](https://github.com/iamreal-tw/iamreal/blob/56abea9b/web/docs/urls.md) · [公開檔案規格](https://github.com/iamreal-tw/iamreal/blob/56abea9b/docs/api/card-proof/public-files.md) · [CSP](https://github.com/iamreal-tw/iamreal/blob/56abea9b/worker/src/headers.ts#L125-L129) · [Fetch CORS 與 CORP](https://fetch.spec.whatwg.org/#http-cors-protocol)
 - **字型、腳本與其他頁面。** 字型、腳本、Worker、WASM、CSS、圖片都在同來源。現有 `font-src 'self'` 可保留。新增跨來源字型時，須同時擴 CSP 和讓字型服務允許 CORS，因為 CSS 字型下載本身用 CORS。其他跨來源 no-CORS 子資源在 `require-corp` 下需要允許的 CORP 或改為 CORS，`credentialless` 允許省略憑據的跨來源 no-CORS 子資源，兩者仍受 CSP 約束。Threads 預覽是另開分頁；若把隔離標頭擴到訪客頁，島民證明及查詢頁另有 Threads iframe，須另外驗證，Chrome 的 `credentialless` iframe 屬性也有自己的行為。 [頁面標頭](../../web/docs/page-headers.md) · [CSS Fonts 字型下載](https://drafts.csswg.org/css-fonts/#font-fetching-requirements) · [Threads 預覽](../../web/docs/profile-preview.md) · [Threads iframe](../../worker/src/pages/proof.ts#L44) · [Chrome credentialless iframe 文件](https://developer.chrome.com/blog/iframe-credentialless)
 
 **待維護者用真卡確認。** 本研究全程使用現有的假元件，未向真元件送出請求。本機測試互動和部署過的 HTTPS 站連到 loopback 仍有差異。若要把 DIP 恢復到過卡頁，維護者要在測試站用實際 HiPKI 版本確認開窗、讀取、兩次簽章及關窗重試，並從別的網站開過卡頁完成一次。使用沒有 DIP 的瀏覽器，驗證單執行緒流程也能完成。2026-11-16 的 `CheckEnvir` 記錄只覆蓋 Chrome 與本機來源。部署前另外核對正式樣式的 `/proof`、Worker、清冊和金鑰在瀏覽器拿到的實際回應標頭。 [舊版真元件記錄](https://github.com/iamreal-tw/iamreal/blob/98d55869/web/README.md#在本機用真卡片過卡) · [目前已知範圍](../../web/docs/known-limits.md)
@@ -68,6 +70,12 @@ Chrome 158 的假元件實測顯示，標準的 `COOP: same-origin` 加 `COEP: r
 
 Chrome 行程樹的 RSS 約每 100 ms 取樣一次，報最高值。它包含瀏覽器固定開銷，共享實體頁在不同程序可能重複計入，取樣也可能漏掉瞬間尖峰。證明呼叫完成時另記單調成長的 WASM 線性記憶體長度，同一份共享記憶體只計一次。這兩種實測值的範圍不同。 [取樣程式](scratch/web-prover-threads/run.ts)
 
+## 補測方法與比較界線
+
+低負載補測未執行。原訂每 15 秒讀取 `uptime`，等一分鐘負載連續三分鐘低於 3 才開始。等待超過五小時，只有一筆讀到 2.83，下一筆就回升到 3.60。維護者決定暫緩後停止等待。報告保留第一輪的瀏覽器數字，沒有低負載的 6 執行緒樣本，也沒有原生 Rayon 1／2／4／6 條執行緒的出證秒數。現有數字不足以量化 CPU 爭用、瀏覽器實作和演算法各自的影響。 [第一輪逐筆結果](scratch/web-prover-threads/measurements.jsonl) · [原生執行緒池](../../device-core/prover/src/proof.rs)
+
+同一個證明內本來有序列工作。金鑰由單次 bincode 反序列化，sumcheck 每輪要根據前一輪的 transcript 取下一個 challenge。釘住的 Spartan2 在已進入 Rayon 執行緒時，`zk_sumcheck.rs` 的 `par_for` 也走序列迴圈，其他段落則用 `rayon::join` 或平行迭代。這些是兩版共用的實作限制。要拆解瀏覽器端的記憶體頻寬、配置器和同步成本，需要另外量各段及硬體計數器。 [共用出證實作](../../device-core/prover/src/proof/assignment.rs) · [Spartan2 的 sumcheck 一輪](https://github.com/0xVikasRushi/Spartan2/blob/0578977f51cf0989dc90ec4fec5a951e5cec7fe8/src/zk_sumcheck.rs#L520-L580) · [平行分支](https://github.com/0xVikasRushi/Spartan2/blob/0578977f51cf0989dc90ec4fec5a951e5cec7fe8/src/zk_sumcheck.rs#L69-L105)
+
 ## 工具鏈、重建與退回路徑
 
 - **共享版建置。** 這次用 Rust nightly-2026-11-14（`rustc 1.102.0-nightly`，`5f4effd57`）、`rust-src`、`-Zbuild-std=std,panic_abort`、`wasm32-unknown-unknown` 及 `+atomics,+bulk-memory,+mutable-globals`。連結器指定 shared/imported memory、4 GiB 上限，並匯出 heap 與 TLS 符號。用鎖檔原有的 `wasm-bindgen` 0.2.122，配同版 CLI 將 Rust 輸出轉成瀏覽器 WASM 及 JS。最小連結對照中，Rust 1.99.1 和該 nightly 自帶的 `wasm32-unknown-unknown` 標準函式庫，都因缺少 atomics 或 bulk-memory 而被 `rust-lld --shared-memory` 拒絕。這條工具鏈要連標準函式庫一起建。Rust 1.99.1 也列有 `wasm32-wasip1-threads`，這台未安裝該 target 的 sysroot。若改走這條路，須驗證瀏覽器端的 WASI threads 宿主、記憶體上限及出證。 [建置命令](scratch/web-prover-threads/build.sh) · [Rust WASI threads 目標](https://doc.rust-lang.org/rustc/platform-support/wasm32-wasip1-threads.html) · [wasm-bindgen 的 TLS 與堆疊](https://github.com/wasm-bindgen/wasm-bindgen/blob/0.2.122/crates/cli-support/src/transforms/threads/mod.rs)
@@ -78,7 +86,6 @@ Chrome 158 在本機未隔離頁面中，也能把同一個共享版留在單一
 
 在釘住的版本下，此次共享產物 WASM 為 921,639 B，配套的 JS 為 11,234 B，WASI 基準試作用的 WASM 為 821,079 B。共享檔的 SHA-256 為 `06b1db02406a5b3a73867873c097dc0e56d56b1f14dc7804590b48ce4fc0df62`，配套 JS 為 `9e475d033f3ab784600f82cb53c466fc99c20ed04db4cbd6329157f04068613f`。以相同工具鏈在原建置快取中重編試作、重新連結及轉換，兩個檔案各自逐位元組相同。將同一連結產物在另一個目錄轉換也相同。乾淨環境全量重建及跨平台比對仍待驗。 [試作建置](scratch/web-prover-threads/build.sh)
 
-
 ## 見證可另外加速的範圍
 
 用 `getSharedRWMemoryStart()` 讀出同一個 WASM 暫存區的位置，逐元素用 `Uint32Array.set` 取代每個 32 位元字一次的 JS→WASM 呼叫。各代各跑一次，G2 取出見證從約 0.30 秒降到 0.08 秒，G3 從 0.34 降到 0.09 秒。見證 SHA-256 各代分別相同，兩筆試作證明均通過既有驗證器。這是可獨立做的小幅改善，電路求值仍各約 6.6、10.6 秒。 [見證 Worker](scratch/web-prover-threads/witness-worker.js)
@@ -87,4 +94,4 @@ Chrome 158 在本機未隔離頁面中，也能把同一個共享版留在單一
 
 **可平行的範圍，依電路資料依賴判斷。** 清冊缺席路徑和匿名編號雜湊各自只讀原始輸入，可以和憑證檢查同時做。卡片對場合字串及宣告碼的兩份驗簽，都要等憑證解出的卡片 RSA 模數，拿到模數後兩份可同時做。清冊缺席路徑每一層的 `node[d]` 依賴下一層，憑證的 SHA-256 也要依序把每個區塊的狀態交給下一塊。這些依賴限制在單一見證裡切工作的粒度。這是電路的資料依賴，沒有由此估算秒數。 [過卡電路](../../circuits/card-proof/card.circom#L59-L83) · [DER 與 RSA](../../circuits/card-proof/certificate.circom) · [清冊路徑](../../circuits/card-proof/revocation.circom#L44-L75) · [釘住的 SHA-256 子元件](https://www.npmjs.com/package/@zk-email/circuits/v/6.3.4)
 
-**下一輪查哪裡。** 釘住的兩份見證 WASM 都有函式名稱區段，可用 Chrome DevTools 對見證 Worker 取樣，分別看餵最後一個輸入時的 `setInputSignal` 呼叫樹和輸出見證的分配／複製。先排出 RSA／SHA-256／清冊雜湊各自用掉的秒數，再決定要試同一 R1CS 的 C++→WASM 執行緒後端、另一個相容的見證執行器，或改善 WASM 與 JS 的資料傳輸。C++→WASM 仍需對應的 pthread、共用記憶體與瀏覽器 Worker 支援，還要量額外的 WASM 大小與記憶體，這輪只確認了 C++ 產出器有平行程式。任何替代方案都應和現在的生成器逐個比較見證元素及公開輸入順序，再用同一固定金鑰與現有驗證器驗證，並保留既有的逐案對照。調整 `calculateBinWitness` 的第二個參數會切換 sanity check。它是檢查旗標，應保留目前的設定。 [輸入與輸出迴圈](https://github.com/iden3/circom/blob/ad44e915a12bb047b05745c2884aad9cc8326bc6/code_producers/src/wasm_elements/common/witness_calculator.js#L131-L209) · [C++ pthread 介接文件](https://emscripten.org/docs/porting/pthreads.html) · [重建與對照](../../circuits/card-proof/README.md)
+**後續研究由 #1423 追蹤。** 釘住的兩份見證 WASM 都有函式名稱區段，可用 Chrome DevTools 對見證 Worker 取樣，分別看餵最後一個輸入時的 `setInputSignal` 呼叫樹和輸出見證的分配／複製。先排出 RSA／SHA-256／清冊雜湊各自用掉的秒數，再決定要試同一 R1CS 的 C++→WASM 執行緒後端、另一個相容的見證執行器，或改善 WASM 與 JS 的資料傳輸。C++→WASM 仍需對應的 pthread、共用記憶體與瀏覽器 Worker 支援，還要量額外的 WASM 大小與記憶體，這輪只確認了 C++ 產出器有平行程式。任何替代方案都應和現在的生成器逐個比較見證元素及公開輸入順序，再用同一固定金鑰與現有驗證器驗證，並保留既有的逐案對照。調整 `calculateBinWitness` 的第二個參數會切換 sanity check。它是檢查旗標，應保留目前的設定。 [#1423](https://github.com/iamreal-tw/iamreal/issues/1423) · [輸入與輸出迴圈](https://github.com/iden3/circom/blob/ad44e915a12bb047b05745c2884aad9cc8326bc6/code_producers/src/wasm_elements/common/witness_calculator.js#L131-L209) · [C++ pthread 介接文件](https://emscripten.org/docs/porting/pthreads.html) · [重建與對照](../../circuits/card-proof/README.md)
