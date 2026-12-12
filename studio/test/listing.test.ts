@@ -530,6 +530,27 @@ describe("with the back end", () => {
     assert.equal(JSON.parse((await listFile()).slice(before.length)).threads, "carol");
   });
 
+  test("renaming a topic changes only the label text in the autosave fragment and editor", async () => {
+    const alice = await designer();
+    const path = (await uploadFile(studio, "/works", dark, { ...SAME, ...alice })).headers.get("Location")!;
+    const save = async (revision: string) => {
+      const response = await post(path, { revision, ink: "light", subject: "plants" }, { ...alice, Accept: "application/json" });
+      assert.equal(response.status, 200);
+      return (await response.json() as { subjects: string }).subjects;
+    };
+    const before = await save("1");
+    assert.match(before, /value="plants" checked> 植物<\/label>/);
+    assert.equal(await backEnd.faces.nameCategory("plants", `<b>花</b> & "葉" '芽'`), "done");
+    try {
+      const expected = before.replace("植物", "&lt;b&gt;花&lt;/b&gt; &amp; &#34;葉&#34; &#39;芽&#39;");
+      // Compare the entire fragment that applySavedPreview inserts, including every tag.
+      assert.equal(await save("2"), expected);
+      assert.ok((await page(path, alice)).includes(`id="work-subjects" tabindex="-1">${expected}</div>`));
+    } finally {
+      assert.equal(await backEnd.faces.nameCategory("plants", "植物"), "done");
+    }
+  });
+
   test("an empty new topic, renamed and closed between steps, governs both forms and relisting", async () => {
     const alice = await designer();
     const path = (await uploadFile(studio, "/works", dark, { ...SAME, ...alice })).headers.get("Location")!;
