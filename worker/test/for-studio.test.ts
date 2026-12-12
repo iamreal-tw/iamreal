@@ -95,7 +95,7 @@ test("a work is listed: the terms' licence and the Threads attribution; a code t
   assert.equal(now.faces.length, 1);
   assert.equal(came.at, now.faces[0]!.listedAt);
   const { listedAt: _, ...face } = now.faces[0]!;
-  assert.deepEqual(face, { code: came.code, name: "黑熊", credit: "@alice", creditUrl: "https://www.threads.com/@alice", ink: "light", shade: "standard", licence: "face-terms", designer: ALICE, series: came.series, sha256: sha(dark), unlistedAt: null });
+  assert.deepEqual(face, { code: came.code, name: "黑熊", credit: "@alice", creditUrl: "https://www.threads.com/@alice", ink: "light", shade: "standard", licence: "face-terms", designer: ALICE, series: came.series, productId: null, saleEndDate: null, sha256: sha(dark), unlistedAt: null });
   assert.deepEqual(now.categories.find((c) => c.code === "animals")!.faces, [came.code]);
   assert.deepEqual(now.series, [{ code: came.series, designer: ALICE, name: "山裡的動物" }]);
   const lines = (await listFile()).trimEnd().split("\n").map((line) => JSON.parse(line));
