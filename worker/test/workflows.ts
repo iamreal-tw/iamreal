@@ -655,6 +655,7 @@ const deployUpload = (kind: "test" | "production"): string => CONTAINER_UPLOAD +
     .join(" ")} node_modules/.bin/wrangler ${uploadArgs('"$RUNNER_TEMP/worker-build/index.js"', "wrangler-upload.jsonc", kind).join(" ")}`,
 ).replace(/^set -o pipefail; /, "");
 
+export const UPLOAD = deployUpload("test");
 export const PRODUCTION_DEPLOY_WORKFLOW = "deploy-production.yml";
 export const TEST_DEPLOY_SUCCEEDED_SCRIPT = "test-deploy-succeeded.sh";
 
