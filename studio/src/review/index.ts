@@ -30,7 +30,7 @@ import { CHECK_ACCOUNTS } from "../../../worker/src/face-check.ts";
 import { isFaceCode } from "../../../worker/src/face-list.ts";
 import { emailOf, formOf, linesOf } from "../forms.ts";
 import { STUDIO_HEADERS } from "../headers.ts";
-import { type Came, listWork } from "../listing.ts";
+import { type Came, listingStatus, listWork } from "../listing.ts";
 import { sendMail } from "../mail.ts";
 import { previewOf } from "../picture.ts";
 import { reportReviewCounts } from "../review-counts.ts";
@@ -113,7 +113,7 @@ async function listed({ env, setting, work }: Pick<Asked, "env" | "setting" | "w
     case "not_mailed":
       return problem(setting, 502, "list_not_mailed", WORKS, reviewedPath("listed", work));
     case "not_answered":
-      return problem(setting, 502, "not_answered", WORKS);
+      return problem(setting, 502, "not_answered", WORKS, `${WORKS}?status=${work}#work-${work}`);
     // By another press of the button: what was asked for is done.
     case "already":
       return typed !== undefined ? seeOther(reviewedPath("listed", work)) : problem(setting, 409, "not_approved", WORKS);
@@ -178,7 +178,9 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
       accounts.inReview(null, "approved"),
       id === null ? null : accounts.reviewOutcome(id, state),
     ]);
-    return page(200, reviewWorksPage(setting, works, approved, outcome === null ? null : { ...outcome, state }));
+    const selected = state === "listed" && outcome ? id : approved.find(({ work }) => work.id === query.get("status"))?.work.id;
+    const result = selected ? { id: selected, status: await listingStatus(env, selected, "review") } : undefined;
+    return page(200, reviewWorksPage(setting, works, approved, outcome === null ? null : { ...outcome, state }, result));
   },
   "GET /admin/works/:work": ofWork(async ({ setting }, found) => page(200, reviewWorkPage(setting, found))),
   "GET /admin/works/:work/picture.png": pictureOf("whole"),
@@ -203,6 +205,14 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
     }
   }, noSubmission),
   "POST /admin/works/:work/list": async (asked) => {
+    const status = await listingStatus(asked.env, asked.work, "review");
+    if (status.result !== "not_written") {
+      const accounts = accountsOf(asked.env);
+      const [approved] = await accounts.inReview(asked.work, "approved");
+      if (!approved) return problem(asked.setting, 409, "not_approved", WORKS);
+      if (status.result === "written") return page(409, reviewWorksPage(asked.setting, await accounts.inReview(), await accounts.inReview(null, "approved"), null, { id: asked.work, status }));
+      return listed(asked, { came: "not_answered" });
+    }
     const came = await listWork(asked.env, asked.setting, asked.work);
     if (came.came === "refused") reportReviewCounts(asked.env, asked.ctx);
     return listed(asked, came);

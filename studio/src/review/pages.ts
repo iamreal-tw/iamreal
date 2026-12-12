@@ -26,8 +26,8 @@ export const REVIEW_PROBLEMS = {
   changed: "打開這件作品的頁面之後，作品有了變動。請回到清單重新查看。",
   withdrawn: "設計師已經撤回這件作品",
   return_not_mailed: "作品已經退回，但通知信沒有寄出。設計師登入後，可以在作品的頁面讀到理由。",
-  not_approved: "這件作品已經不在「已通過、還沒上架的作品」的清單裡。",
-  not_answered: "作品已通過，但島民證明的伺服器沒有回應或寫入失敗，所以還沒有上架。請回到清單，在「已通過、還沒上架的作品」按「上架」再試一次。",
+  not_approved: "這件作品已經不在「已通過審核、待核對的作品」的清單裡。",
+  not_answered: "作品已通過審核，但目前無法確認是否已上架。請回到清單查詢上架結果。",
   list_not_mailed: "作品已經上架，但通知信沒有寄出。設計師登入後，可以在作品的頁面看到可以分享的連結。",
   threads_missing: "作品已通過審核。設計師的 Threads 帳號確認後，就可以上架。",
   not_kept: "作品已經上架，但設計師的帳號在上架的同時停用了，所以設計師後台沒有這件作品的紀錄，也沒有寄信。要下架這張卡面，請到管理後台。",
@@ -109,6 +109,6 @@ ${registrations.map(({ designer, threads, code, requested }) => html`<li>
 
 /** The page that says what was not changed, or what went wrong after it was, with the way back to `back`. */
 export function reviewProblemPage(site: ReviewSite, problem: ReviewProblem, back: ReviewList, href: string = back): string {
-  return page(site, problem === "change_unavailable" ? "更換結果尚未確認" : problem === "not_answered" ? "還沒有上架" : problem === "list_not_mailed" || problem === "not_kept" || problem === "return_not_mailed" || problem === "registration_not_mailed" ? "通知信沒有寄出" : "沒有改動", html`<p class="problem" role="alert">${REVIEW_PROBLEMS[problem]}</p>
+  return page(site, problem === "change_unavailable" ? "更換結果尚未確認" : problem === "not_answered" ? "上架結果尚未確認" : problem === "list_not_mailed" || problem === "not_kept" || problem === "return_not_mailed" || problem === "registration_not_mailed" ? "通知信沒有寄出" : "沒有改動", html`<p class="problem" role="alert">${REVIEW_PROBLEMS[problem]}</p>
 <p><a href="${href}">回到清單</a></p>`, back);
 }

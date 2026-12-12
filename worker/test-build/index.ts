@@ -365,6 +365,11 @@ export class Faces extends DeployedFaces {
     this.addColumns();
   }
 
+  /** Simulate an unlisting from before private reasons were kept. */
+  testBeforeReasons(code: string): void {
+    this.ctx.storage.sql.exec("DELETE FROM face_unlistings WHERE code = ?", code);
+  }
+
   /** Seeds the value that an earlier Worker could have written to this row. */
   testSetLegacyPoliticalFlag(code: string): void {
     const changed = this.ctx.storage.sql.exec("UPDATE faces SET political = 1 WHERE code = ?", code).rowsWritten;
@@ -1131,6 +1136,7 @@ export default {
       return json(await new ForStudio(ctx, deployedEnv).changeDesignerThreads(designer, threads));
     }
     if (route === "GET /__test/faces/for-studio") return json([Object.getPrototypeOf(ForStudio) === WorkerEntrypoint, ...Object.getOwnPropertyNames(ForStudio.prototype)]);
+    if (route === "POST /__test/faces/listing-status") return json(await new ForStudio(ctx, deployedEnv).listingStatus(await request.json() as never));
     if (route === "POST /__test/faces/proofs-using-face") return json(await new ForStudio(ctx, testEnv(deployedEnv)).proofsUsingFace(await request.text()));
     if (route === "PUT /__test/display-stops/fail-writes") {
       const fault = await request.text();
@@ -1161,6 +1167,10 @@ export default {
       await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testBeforeDesigners();
       return new Response(null, { status: 204 });
     }
+    if (route === "POST /__test/faces/before-reasons") {
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testBeforeReasons(await request.text());
+      return new Response(null, { status: 204 });
+    }
     if (route === "PUT /__test/faces/legacy-political") {
       await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testSetLegacyPoliticalFlag(await request.text());
       return new Response(null, { status: 204 });
@@ -1172,7 +1182,7 @@ export default {
     }
     if (route === "POST /__test/faces/unlist" || route === "POST /__test/faces/relist") {
       const code = await request.text();
-      return json(await (route.endsWith("unlist") ? facesOf(deployedEnv).unlist(code, "curation") : facesOf(deployedEnv).relist(code, new URL(request.url).searchParams.getAll("category"))));
+      return json(await (route.endsWith("unlist") ? facesOf(deployedEnv).unlist(code, new URL(request.url).searchParams.get("reason") ?? "curation") : facesOf(deployedEnv).relist(code, new URL(request.url).searchParams.getAll("category"))));
     }
     const env = testEnv(deployedEnv);
     if (route === "PUT /__test/faces/chosen") {

@@ -5,11 +5,11 @@
 // (pages.ts).
 import { FACE_HEIGHT, FACE_WIDTH, MAX_FACE_ID_LENGTH } from "../../../worker/src/face-list.ts";
 import { Html, html } from "../../../worker/src/pages/html.ts";
-import type { StudioRefusal } from "../../../worker/src/studio-listing.ts";
+import type { ListingStatus, StudioRefusal } from "../../../worker/src/studio-listing.ts";
 import { facePageAddress } from "../setting.ts";
 import { RETURN_RULES } from "../guidelines.ts";
 import { CURATION_DIRECTION, type InReview, REASON_MOST, type Subject } from "../work.ts";
-import { checked, previews, subjectBoxes } from "../work-pages.ts";
+import { checked, listingResult, previews, subjectBoxes } from "../work-pages.ts";
 import { type ReviewSite, collaborationStatus, minuteOf, page } from "./pages.ts";
 
 const RETURN_INSTRUCTION = "請勾選至少一項理由，或填寫補充說明。";
@@ -72,12 +72,20 @@ export function reviewWorksPage(
   works: readonly InReview[],
   approved: readonly InReview[] = [],
   outcome: { name: string; state: "listed" | "returned"; code: string | null } | null = null,
+  selected?: { id: string; status: ListingStatus },
 ): string {
+  const status = selected?.status;
+  const active = status?.result === "written" && status.current.state === "listed";
+  const result = outcome?.state === "listed" && outcome.code !== null
+    ? status && !active
+      ? html`<h2>${outcome.name}</h2>${listingResult(status)}`
+      : html`<p role="status">「${outcome.name}」已上架。<a href="${facePageAddress(site, outcome.code)}">查看公開卡面</a></p>`
+    : "";
   return page(
     site,
     "待審的作品",
     html`${outcome?.state === "returned" ? html`<p role="status">「${outcome.name}」已退回。</p>` : ""}
-${outcome?.state === "listed" && outcome.code !== null ? html`<p role="status">「${outcome.name}」已上架。<a href="${facePageAddress(site, outcome.code)}">查看公開卡面</a></p>` : ""}
+${result}
 <p>${works.length === 0 ? "現在沒有等待審核的作品。" : `${works.length} 件作品等待審核。`}</p>
 ${works.length === 0 ? html`` : html`<ul class="works">
 ${works.map((w) => html`<li><a href="/admin/works/${w.work.id}"><img src="/admin/works/${w.work.id}/thumbnail.png" alt="" width="180" height="114"><span>${w.work.name}</span></a>
@@ -86,16 +94,18 @@ ${works.map((w) => html`<li><a href="/admin/works/${w.work.id}"><img src="/admin
 <p class="note">${submittedAt(w)} 送審</p></li>`)}
 </ul>`}
 ${approved.length === 0 ? html`` : html`<section>
-<h2>已通過、還沒上架的作品</h2>
-<p>作品通過之後，如果島民證明的伺服器沒有回應或寫入失敗，會列在這裡。按「上架」會用通過時填的資料再試一次；同一件作品不會上架兩次。</p>
+<h2>已通過審核、待核對的作品</h2>
+<p>請先查詢上架結果。查詢不會讓作品上架。</p>
 <ul class="accounts">
-${approved.map((w) => html`<li>
+${approved.map((w) => html`<li id="work-${w.work.id}" tabindex="-1">
 <h3>${w.work.name}</h3>
 <p>署名：${w.credit}</p>
 <p>${collaborationStatus(w.collaborationConsent)}</p>
-<form method="post" action="/admin/works/${w.work.id}/list">
+<a href="/admin/works?status=${w.work.id}#work-${w.work.id}">查詢上架結果</a>
+${selected?.id !== w.work.id ? "" : html`${listingResult(selected.status, site)}
+${selected.status.result === "not_written" ? html`<form method="post" action="/admin/works/${w.work.id}/list">
 <button type="submit">上架</button>
-</form>
+</form>` : ""}`}
 </li>`)}
 </ul>
 </section>`}`,

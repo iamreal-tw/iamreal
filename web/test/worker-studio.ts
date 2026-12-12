@@ -1079,9 +1079,10 @@ try {
   await studio.mails();
   await studio.setBackEnd("throws");
   await loads(reviewer, () => reviewer.clickButton("通過並上架"));
-  check((await reviewer.text("h1")) === "還沒有上架", "通過: the browser's own form is taken, and the page says the back end did not answer", await reviewer.text("body"));
+  check((await reviewer.text("h1")) === "上架結果尚未確認", "通過: the browser's own form is taken, and the page says the back end did not answer", await reviewer.text("body"));
   await studio.setBackEnd(null);
   await reviewBoth("/admin/works", "review-approved");
+  await loads(reviewer, () => reviewer.click('.accounts a[href*="?status="]'));
   await loads(reviewer, () => reviewer.clickButton("上架"));
   check((await reviewer.eval<string>("location.pathname")) === "/admin/works" && !(await reviewer.text("main")).includes("還沒上架"), "上架: the browser's own form is taken, and no approved work is left to list", await reviewer.text("body"));
   const facePage = `https://${VARS.STUDIO.site}/faces/d-standin0`;

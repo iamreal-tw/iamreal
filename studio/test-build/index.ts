@@ -36,7 +36,7 @@
 //   of the works, before they were submitted (#770).
 import worker from "../src/index.ts";
 import { Accounts as DeployedAccounts, SUBMISSION_COLUMNS, accountsOf } from "../src/accounts.ts";
-import type { AskedByStudio, StudioListing } from "../../worker/src/studio-listing.ts";
+import type { AskedByStudio, ListingStatus, StudioListing } from "../../worker/src/studio-listing.ts";
 import { now, setTestAccessCerts, setTestClock, takeAccessCertsAsked } from "./target.ts";
 
 let testSettings: Record<string, unknown> = {};
@@ -70,6 +70,13 @@ const backEnd: AskedByStudio = {
     reviewCounts.push(counts);
     if (backEndDoes === "throws") throw new Error("the test makes the back end give no answer");
     return true;
+  },
+  async listingStatus({ code, at, sha256 }) {
+    if (backEndDoes === "throws") throw new Error("no answer");
+    if ("TEST_STATUS" in testSettings) return testSettings.TEST_STATUS as ListingStatus;
+    if (backEndDoes === "waits") return { result: "processing" };
+    if (code === null || at === null) return { result: "not_written" };
+    return { result: "written", first: { code, at, picture: `faces/${sha256}.png`, series: null }, version: 1, current: { state: "listed", at, canRestore: false } };
   },
   async proofsUsingFace(code, withStatus) {
     if (backEndDoes === "throws") throw new Error("the test makes the back end give no answer");
