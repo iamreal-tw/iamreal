@@ -48,7 +48,9 @@ async function readVerdict(body: ReadableStream<Uint8Array> | null): Promise<boo
 }
 
 /** The verifier's private HTTP interface, reached through its Durable Object. */
-export function containerVerifier(send: (request: Request, instance: string) => Promise<Response>): ContainerVerifier {
+export function containerVerifier(send: (
+  request: Request, instance: string, verification?: { body: Uint8Array<ArrayBuffer>; timing?: VerificationTiming },
+) => Promise<Response>): ContainerVerifier {
   return {
     async warm() {
       // Keep the other issuer's request alive even if one instance fails.
@@ -79,7 +81,7 @@ export function containerVerifier(send: (request: Request, instance: string) => 
       const started = timing === undefined ? 0 : performance.now();
       let response: Response | undefined;
       try {
-        response = await send(request, INSTANCE[row.issuer]);
+        response = await send(request, INSTANCE[row.issuer], { body, timing });
         if (response.status !== 200) {
           await response.body?.cancel();
           throw new Error("Proof verification unavailable");
