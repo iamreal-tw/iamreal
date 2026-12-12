@@ -109,13 +109,14 @@ async function retryJob(log: Ledger, store: Store, key: CryptoKey, job: Job): Pr
 
 /** Allow one authorization retry per page within 30 requests per 30 seconds. */
 async function collectVoids(log: Ledger, store: Store): Promise<void> {
+  if (!store.revocations) return;
   const window = await log.beginVoids(store.name);
   if (!window) return;
   let cursor = window.cursor;
   const stop = Date.now() + 10_000;
   try {
     for (let page = 0; page < 15 && Date.now() < stop; page++) {
-      const { revoked, next } = await store.revocations(window, cursor, () => log.knownPurchases(store.name));
+      const { revoked, next } = await store.revocations(window, cursor);
       if (next && next === cursor) throw new Error("Repeated page");
       await log.applyVoids(store.name, window, revoked, next);
       if (!next) break;

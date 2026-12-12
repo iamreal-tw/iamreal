@@ -49,6 +49,10 @@ export interface TestSettings {
   readonly PLAY_PRIVATE_JWK?: string;
   readonly PLAY_ACK_KEY?: string;
   readonly PLAY?: object;
+  readonly APPLE?: object;
+  readonly APPLE_ISSUER_ID?: string;
+  readonly APPLE_KEY_ID?: string;
+  readonly APPLE_PRIVATE_JWK?: string;
   readonly PROOF_LOG_KIND?: string;
   readonly PROOF_LOG_OBJECT_NAME?: string;
   /** The maintainer stopped taking card proofs (src/settings.ts): "true" stops it. wrangler.jsonc sets "false". */

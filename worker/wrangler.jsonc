@@ -154,6 +154,7 @@
         // and test/environments.test.ts fails before that.
         "PROOF_LOG_KIND": "test",
         // The test app of APP_DOMAIN. These are public settings, never the service account or encryption keys.
+        "APPLE": { "bundleId": "tw.iamreal.app.test", "environment": "Sandbox", "perMinute": 30, "perDay": 1000 },
         "PLAY": { "packageName": "tw.iamreal.app.test", "allowTest": true, "perMinute": 30, "perDay": 1000 },
         // "true" stops taking card proofs; "false" takes them, unless the admin's switch stops them (ADR-0033,
         // ADR-0041; README.md, "停止和恢復收過卡"). The maintainer stops them from the admin; this one is for

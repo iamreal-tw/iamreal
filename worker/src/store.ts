@@ -1,7 +1,8 @@
 // ADR for paid faces (#1445). No card or account information crosses this boundary.
+import { apple } from "./apple.ts";
 import { googlePlay } from "./google-play.ts";
 
-export const stores = new Map<string, (env: Env) => Store | null>([["google", googlePlay]]);
+export const stores = new Map<string, (env: Env) => Store | null>([["google", googlePlay], ["apple", apple]]);
 
 export type Purchase = { store: string; tx: string; product: string };
 export type Refusal = "purchase_invalid" | "product_mismatch" | "purchase_pending" | "purchase_revoked" | "busy";
@@ -17,5 +18,6 @@ export interface Store {
 
   verify(credential: string, product: string, deadline?: number): Promise<Verification>;
   acknowledge?(credential: string, product: string, deadline: number): Promise<"ok" | "temporary" | "unavailable">;
-  revocations(window: Window, cursor: string | null, knownKeys: () => Promise<string[]>): Promise<{ revoked: string[]; next: string | null }>;
+  revoked?(purchase: Purchase, timeout?: number): Promise<boolean>;
+  revocations?(window: Window, cursor: string | null): Promise<{ revoked: string[]; next: string | null }>;
 }

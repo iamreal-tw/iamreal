@@ -19,6 +19,7 @@ import {
   checkBundleModules,
   checkKeys,
   checkPlay,
+  checkApple,
   configuredAppDomains,
   checkNothingOfTheTestBuild,
   checkOgImagePath,
@@ -80,6 +81,19 @@ test("the link preview's image in the deploy build is at the path with the hash 
   assert.throws(() => checkOgImagePath({ ...deploy, code: deploy.code.replaceAll(ogImagePath(), "/preview.png") }), /gives the path/);
 });
 
+test("Apple selects only this site's app and the pinned root, without a test override or secret", () => {
+  const configured = configuredAppDomains();
+  const site = configured.test!;
+  const apple = site.apple as Record<string, unknown>;
+  assert.deepEqual(apple, { bundleId: "tw.iamreal.app.test", environment: "Sandbox", perMinute: 30, perDay: 1000 });
+  checkApple(deploy, { ...configured, production: { kind: "production", appDomain: undefined } });
+  assert.throws(() => checkApple(testBuild, configured));
+  assert.throws(() => checkApple(deploy, { production: { kind: "production", appDomain: undefined, apple } }));
+  for (const change of [{ bundleId: "tw.iamreal.app" }, { environment: "Production" }, { perMinute: -1 }, { perDay: null }, { APPLE_PRIVATE_JWK: "example" }]) {
+    assert.throws(() => checkApple(deploy, { test: { ...site, apple: { ...apple, ...change } } }));
+  }
+});
+
 test("Play settings select the test package, have their own quotas and contain no secret", () => {
   const configured = configuredAppDomains();
   checkPlay(configured);
@@ -109,10 +123,10 @@ test("neither deploy environment can opt into the local iOS proof recorder", () 
   assert.doesNotMatch(readFileSync(join(WORKER_DIR, "wrangler.jsonc"), "utf8"), recorder);
 });
 
-test("the test environment's only settings are the proof log's object, the data bucket, the connection log's bucket, the eleven per-IP limits, Play settings, the counts' object and how many counts a minute holds, the site-wide limit's object and its number, the object of the admin's switch that stops taking card proofs, how many feedback a day holds, the mail of new feedback and its two addresses, the object's name, which proof log it is, the date it was last cleared on, the most records of a card a day, whether card proofs are taken, the name of a rebuild asked for, the app domain and the admin's domain", () => {
+test("the test environment's only settings are the proof log's object, the data bucket, the connection log's bucket, the eleven per-IP limits, Apple and Play settings, the counts' object and how many counts a minute holds, the site-wide limit's object and its number, the object of the admin's switch that stops taking card proofs, how many feedback a day holds, the mail of new feedback and its two addresses, the object's name, which proof log it is, the date it was last cleared on, the most records of a card a day, whether card proofs are taken, the name of a rebuild asked for, the app domain and the admin's domain", () => {
   checkBindings(deploy.output);
   // Not the files of Static Assets: with a binding to them the Worker could read and send them itself.
-  assert.deepEqual(Object.keys(bindingsIn(deploy.output)).sort(), ["ADMIN", "APP_DOMAIN", "CARD_PROOFS_PAUSED", "CARD_PROOFS_SWITCH", "CARD_PROOF_STARTS_PER_MINUTE", "CONNECTION_LOG", "COUNTS", "COUNT_EVENTS_PER_MINUTE", "DATA", "DISPLAY_STOPS", "FACES", "FEEDBACK_MAIL", "FEEDBACK_NOTICE", "FEEDBACK_PER_DAY", "PLAY", "PROOF_CONTAINER", "PROOF_LOG", "PROOF_LOG_KIND", "PROOF_LOG_OBJECT_NAME", "RATE_CARD_FACE", "RATE_CARD_PAGES", "RATE_CARD_STATE", "RATE_CHALLENGES", "RATE_COUNTS", "RATE_FACE_PREVIEWS", "RATE_FEEDBACK", "RATE_PAGES", "RATE_PUBLIC_READS", "RATE_PURCHASES", "RATE_RECORDS", "REBUILD_PROOF_LOG", "STARTS", "TEST_DAILY_LIMIT", "TEST_PROOF_LOG_CLEARED_ON"]);
+  assert.deepEqual(Object.keys(bindingsIn(deploy.output)).sort(), ["ADMIN", "APPLE", "APP_DOMAIN", "CARD_PROOFS_PAUSED", "CARD_PROOFS_SWITCH", "CARD_PROOF_STARTS_PER_MINUTE", "CONNECTION_LOG", "COUNTS", "COUNT_EVENTS_PER_MINUTE", "DATA", "DISPLAY_STOPS", "FACES", "FEEDBACK_MAIL", "FEEDBACK_NOTICE", "FEEDBACK_PER_DAY", "PLAY", "PROOF_CONTAINER", "PROOF_LOG", "PROOF_LOG_KIND", "PROOF_LOG_OBJECT_NAME", "RATE_CARD_FACE", "RATE_CARD_PAGES", "RATE_CARD_STATE", "RATE_CHALLENGES", "RATE_COUNTS", "RATE_FACE_PREVIEWS", "RATE_FEEDBACK", "RATE_PAGES", "RATE_PUBLIC_READS", "RATE_PURCHASES", "RATE_RECORDS", "REBUILD_PROOF_LOG", "STARTS", "TEST_DAILY_LIMIT", "TEST_PROOF_LOG_CLEARED_ON"]);
   assert.throws(() => checkBindings(`${deploy.output}\nenv.ASSETS      Assets\n`));
 });
 

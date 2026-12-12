@@ -7,11 +7,15 @@ import { startWorker, type TestWorker } from "./harness.ts";
 import { darkPicture, lightPicture } from "./face-pictures.ts";
 import { freshProofLog, mustSubmit, newCard, publishG3, START, sub, TEST_SCOPE } from "./records.ts";
 
+import { apiKey, appleSecrets, chain, issuerCert, pin, signingCert, transaction } from "./apple-fixture.ts";
+
+const appleResponses = new Map<string, string | number>();
+const appleCalls: string[] = [];
 const product = "support.2027";
 const token = "fake+secret/token";
 const purchase = { store: "google", credential: token, product_id: product };
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-const secrets = { PLAY_CLIENT_EMAIL: "test@example.com", PLAY_PRIVATE_JWK: JSON.stringify(privateKey.export({ format: "jwk" })), PLAY_ACK_KEY: "ab".repeat(32) };
+const secrets = { ...appleSecrets, PLAY_CLIENT_EMAIL: "test@example.com", PLAY_PRIVATE_JWK: JSON.stringify(privateKey.export({ format: "jwk" })), PLAY_ACK_KEY: "ab".repeat(32) };
 let base = "/androidpublisher/v3/applications/tw.iamreal.app.test/purchases/";
 let worker: TestWorker;
 let settings: typeof secrets & { PROOF_LOG_OBJECT_NAME: string };
@@ -45,6 +49,29 @@ const server = createServer(async (req, res) => {
   let body = "";
   for await (const chunk of req) body += chunk;
   const url = new URL(req.url!, "http://127.0.0.1");
+  if (url.pathname.startsWith("/api.storekit")) {
+    const id = decodeURIComponent(url.pathname.split("/").at(-1)!);
+    const production = url.hostname === "api.storekit.apple.com" || url.pathname.startsWith("/api.storekit.apple.com/");
+    const host = production ? "api.storekit.apple.com" : "api.storekit-sandbox.apple.com";
+    assert.equal(req.url, "/" + host + "/inApps/v1/transactions/" + encodeURIComponent(id));
+    assert.equal(req.method, "GET");
+    assert.equal(body, "");
+    assert.match(req.headers.authorization!, /^Bearer /);
+    const [h, p, s] = req.headers.authorization!.slice(7).split(".");
+    assert.ok(verify("sha256", Buffer.from(h + "." + p), { key: apiKey.publicKey, dsaEncoding: "ieee-p1363" }, Buffer.from(s!, "base64url")));
+    assert.deepEqual(JSON.parse(Buffer.from(h!, "base64url").toString()), { alg: "ES256", typ: "JWT", kid: "test-key" });
+    const iat = Math.floor(clock.getTime() / 1000);
+    const bundleId = production ? "tw.iamreal.app" : "tw.iamreal.app.test";
+    assert.deepEqual(JSON.parse(Buffer.from(p!, "base64url").toString()), { iss: "test-issuer", iat, exp: iat + 300, aud: "appstoreconnect-v1", bid: bundleId });
+    appleCalls.push(id);
+    const answer = appleResponses.get(id) ?? transaction(id, { bundleId, environment: production ? "Production" : "Sandbox" });
+    await holds.get("apple:" + id)?.();
+    if (typeof answer === "number") {
+      if (answer === 429) res.setHeader("Retry-After", String(clock.getTime() + 120000));
+      res.writeHead(answer).end("{}");
+    } else res.writeHead(200).end(JSON.stringify({ signedTransactionInfo: answer }));
+    return;
+  }
   calls.push(req.method + " " + req.url);
   const json = (value: unknown, status = 200) => {
     if (status === 401) {
@@ -127,7 +154,8 @@ before(async () => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   assert.ok(address && typeof address !== "string");
-  worker = await startWorker({ playOrigin: "http://127.0.0.1:" + address.port });
+  const origin = "http://127.0.0.1:" + address.port;
+  worker = await startWorker({ playOrigin: origin, apple: { origin, pin } });
   await worker.setVerifier("stand-in");
   settings = { ...secrets, PROOF_LOG_OBJECT_NAME: await freshProofLog(worker) };
   root = await publishG3(worker);
@@ -642,4 +670,73 @@ test("a face permit that expires during verification cannot change the card", { 
   }
   assert.deepEqual(await pending, error("permit_expired"));
   assert.match(await card.page(), /proof-card face-island/);
+});
+
+const appleRegister = (credential: string) => post("purchases", { store: "apple", credential, product_id: product });
+
+test("Apple registration verifies a restore against the signed original transaction", async () => {
+  await freshShop();
+  const id = "90071992547409931";
+  const restored = transaction(id, { transactionId: "90071992547409932" });
+  assert.deepEqual(await appleRegister(restored), active);
+  assert.equal(appleCalls.at(-1), id);
+  appleResponses.set(id, transaction(id, { revocationDate: clock.getTime() }));
+  assert.deepEqual(await appleRegister(restored), error("purchase_revoked"));
+  appleResponses.delete(id);
+  assert.deepEqual(await appleRegister(restored), error("purchase_revoked"));
+});
+
+test("Apple refuses malformed chains, signatures and unrelated entitlements before lookup", async () => {
+  await freshShop();
+  await advance(240);
+  const before = appleCalls.length;
+  const id = "2000000000000009";
+  const valid = transaction(id);
+  const flip = (base64: string) => base64.slice(0, -6) + (base64.at(-6) === "a" ? "b" : "a") + base64.slice(-5);
+  const leaf = chain[0]!, issuer = chain[1]!, anchor = chain[2]!;
+  const changed = (cert: string) => transaction(id, {}, { x5c: [cert, issuer, anchor] });
+  for (const credential of [
+    valid + ".", flip(valid), transaction(id, {}, { alg: "none" }), transaction(id, {}, { crit: ["unknown"] }),
+    ...[[leaf, issuer], [issuer, leaf, anchor], [leaf, issuer, flip(anchor)], [leaf, flip(issuer), anchor],
+        [leaf, issuerCert({ marker: false }), anchor], [leaf, issuerCert({ ca: false }), anchor],
+        [leaf, issuerCert({ expired: true }), anchor]].map(x5c => transaction(id, {}, { x5c })),
+    changed(flip(leaf)), changed("MAA="), changed(Buffer.concat([Buffer.from(leaf, "base64"), Buffer.of(0)]).toString("base64")),
+    ...[{ marker: false }, { usage: true }, { issuer: "Other" }, { ca: true }, { expired: true },
+        { extra: Buffer.from("300b06022a030101ff04020500", "hex") }].map(opt => changed(signingCert(opt))),
+    ...[{ bundleId: "tw.iamreal.app" }, { environment: "Production" }, { environment: "Xcode" }, { type: "Consumable" },
+      { inAppOwnershipType: "FAMILY_SHARED" }, { inAppOwnershipType: "ASSIGNED" }, { originalTransactionId: 123 },
+      { revocationDate: null }, { signedDate: clock.getTime() + 61000 }].map(fields => transaction(id, fields)),
+  ]) assert.deepEqual(await appleRegister(credential), error("purchase_invalid"));
+  await advance(60);
+  assert.deepEqual(await appleRegister(transaction(id, { productId: "another" })), error("product_mismatch"));
+  assert.equal(appleCalls.length, before);
+  assert.deepEqual(await appleRegister(valid), active);
+});
+
+test("Apple lookup errors never revoke, activate or fall back to another environment", async () => {
+  await freshShop();
+  await advance(480);
+  const id = "2000000000000010";
+  const credential = transaction(id);
+  const before = appleCalls.length;
+  for (const answer of [400, 401, 403, 404, 500, "bad", transaction(id, { productId: "wrong" }),
+    transaction(id, { originalTransactionId: "another" }), transaction(id, { transactionId: "another", revocationDate: 1 }),
+    transaction(id, { environment: "Production" }), transaction(id, { revocationDate: "bad" }), 429]) {
+    appleResponses.set(id, answer);
+    assert.deepEqual(await appleRegister(credential), error("busy", 503));
+  }
+  appleResponses.delete(id);
+  await advance(119);
+  assert.deepEqual(await appleRegister(credential), error("busy", 503));
+  assert.equal(appleCalls.length - before, 12);
+  await advance(1);
+  assert.deepEqual(await appleRegister(credential), active);
+  assert.deepEqual(await appleRegister(transaction(id, { revocationDate: 1 })), error("purchase_revoked"));
+  assert.deepEqual(await appleRegister(credential), error("purchase_revoked"));
+  const prod = await freshProduction();
+  await advance(720);
+  const official = transaction(id, { bundleId: "tw.iamreal.app", environment: "Production" });
+  await worker.setSettings({ ...prod, APPLE: { bundleId: "tw.iamreal.app", environment: "Production", perDay: 1000, perMinute: 30 } });
+  assert.deepEqual(await appleRegister(credential), error("purchase_invalid"));
+  assert.deepEqual(await appleRegister(official), active);
 });

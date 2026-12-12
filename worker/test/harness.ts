@@ -570,6 +570,7 @@ const DEPLOYED_PROOF_LOG_OBJECT = String(unstable_readConfig({ config: join(WORK
 
 export interface StartOptions {
   readonly playOrigin?: string;
+  readonly apple?: { origin: string; pin: string };
   /** Loopback address of the verifier server for the real proof vectors. */
   readonly proofContainerUrl?: string;
   /** Timestamp the app harness's requests in Node and in the test Worker. */
@@ -828,6 +829,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
   try {
     buildWorker("test", dir, {
       playOrigin: options.playOrigin,
+      apple: options.apple,
       moica: moica.origin,
       proofContainerUrl: options.proofContainerUrl,
       requestTiming: options.requestTiming,

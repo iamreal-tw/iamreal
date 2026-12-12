@@ -19,6 +19,7 @@ export interface TestBuildValues {
   /** The fake MOICA's origin. */
   readonly moica: string;
   readonly playOrigin?: string;
+  readonly apple?: { origin: string; pin: string };
   readonly proofContainerUrl?: string;
   readonly requestTiming?: boolean;
   readonly issuers: readonly IssuerKey[];
@@ -39,6 +40,8 @@ export function buildWorker(kind: "deploy" | "test", outDir: string, values?: Te
     extraArgs: [
       "--define",
       `__IAMREAL_TEST_PLAY__:${JSON.stringify(values!.playOrigin ?? "")}`,
+      "--define",
+      `__IAMREAL_TEST_APPLE__:${JSON.stringify(values!.apple ?? { origin: "", pin: "" })}`,
       "--alias",
       "#target:./test-build/target.ts",
       "--define",

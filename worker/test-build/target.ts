@@ -60,6 +60,14 @@ export function takeAccessCertsAsked(): string[] {
   return accessCertsAsked.splice(0);
 }
 
+declare const __IAMREAL_TEST_APPLE__: { origin: string; pin: string };
+export const APPLE_ROOT_SHA256 = __IAMREAL_TEST_APPLE__.pin;
+export function appleFetch(url: string, init: RequestInit): Promise<Response> {
+  if (!__IAMREAL_TEST_APPLE__.origin) throw new Error("No fake Apple server");
+  const { hostname, pathname, search } = new URL(url);
+  return fetch(__IAMREAL_TEST_APPLE__.origin + "/" + hostname + pathname + search, init);
+}
+
 declare const __IAMREAL_TEST_PLAY__: string;
 export async function playFetch(url: string, init: RequestInit): Promise<Response> {
   if (!__IAMREAL_TEST_PLAY__) throw new Error("No fake Play server");

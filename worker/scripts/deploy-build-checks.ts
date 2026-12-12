@@ -224,6 +224,10 @@ export const PAGE_ADDRESSES: readonly string[] = [
 ];
 
 // Machine endpoints and the scope in the service account assertion. No configurable origin.
+const APPLE_ADDRESSES = [
+  "https://api.storekit.apple.com/inApps/v1/transactions/",
+  "https://api.storekit-sandbox.apple.com/inApps/v1/transactions/",
+];
 const PLAY_ADDRESSES = [
   "https://oauth2.googleapis.com/token",
   "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/",
@@ -233,8 +237,8 @@ const PLAY_ADDRESSES = [
 export function checkAddresses(b: BuildContents): void {
   assert.deepEqual(
     urlsIn(b.code),
-    [...addressesInCrlReadme(), ...PAGE_ADDRESSES, ...PLAY_ADDRESSES, "http://container", "http://container/crl-tree", "http://container/health"].sort(),
-    "the deploy build may contact the internal Container, MOICA, Google Play, and the page destinations",
+    [...addressesInCrlReadme(), ...PAGE_ADDRESSES, ...APPLE_ADDRESSES, ...PLAY_ADDRESSES, "http://container", "http://container/crl-tree", "http://container/health"].sort(),
+    "the deploy build may contact the internal Container, MOICA, Apple, Google Play, and the page destinations",
   );
 }
 
@@ -286,7 +290,7 @@ export function checkNothingOfTheTestBuild(b: BuildContents): void {
 export function checkBindings(wranglerOutput: string): void {
   assert.deepEqual(
     bindingsIn(wranglerOutput),
-    { PROOF_LOG: "Durable Object", PROOF_CONTAINER: "Durable Object", DATA: "R2 Bucket", CONNECTION_LOG: "R2 Bucket", RATE_CHALLENGES: "Rate Limit", RATE_CARD_STATE: "Rate Limit", RATE_RECORDS: "Rate Limit", RATE_CARD_FACE: "Rate Limit", RATE_PURCHASES: "Rate Limit", PLAY: "Environment Variable", RATE_PUBLIC_READS: "Rate Limit", RATE_PAGES: "Rate Limit", RATE_COUNTS: "Rate Limit", RATE_FEEDBACK: "Rate Limit", RATE_FACE_PREVIEWS: "Rate Limit", RATE_CARD_PAGES: "Rate Limit", COUNTS: "Durable Object", COUNT_EVENTS_PER_MINUTE: "Environment Variable", STARTS: "Durable Object", CARD_PROOFS_SWITCH: "Durable Object", DISPLAY_STOPS: "Durable Object", FACES: "Durable Object", CARD_PROOF_STARTS_PER_MINUTE: "Environment Variable", FEEDBACK_PER_DAY: "Environment Variable", FEEDBACK_MAIL: "Send Email", FEEDBACK_NOTICE: "Environment Variable", PROOF_LOG_OBJECT_NAME: "Environment Variable", PROOF_LOG_KIND: "Environment Variable", CARD_PROOFS_PAUSED: "Environment Variable", REBUILD_PROOF_LOG: "Environment Variable", TEST_PROOF_LOG_CLEARED_ON: "Environment Variable", TEST_DAILY_LIMIT: "Environment Variable", APP_DOMAIN: "Environment Variable", ADMIN: "Environment Variable" },
+    { PROOF_LOG: "Durable Object", PROOF_CONTAINER: "Durable Object", DATA: "R2 Bucket", CONNECTION_LOG: "R2 Bucket", RATE_CHALLENGES: "Rate Limit", RATE_CARD_STATE: "Rate Limit", RATE_RECORDS: "Rate Limit", RATE_CARD_FACE: "Rate Limit", RATE_PURCHASES: "Rate Limit", PLAY: "Environment Variable", APPLE: "Environment Variable", RATE_PUBLIC_READS: "Rate Limit", RATE_PAGES: "Rate Limit", RATE_COUNTS: "Rate Limit", RATE_FEEDBACK: "Rate Limit", RATE_FACE_PREVIEWS: "Rate Limit", RATE_CARD_PAGES: "Rate Limit", COUNTS: "Durable Object", COUNT_EVENTS_PER_MINUTE: "Environment Variable", STARTS: "Durable Object", CARD_PROOFS_SWITCH: "Durable Object", DISPLAY_STOPS: "Durable Object", FACES: "Durable Object", CARD_PROOF_STARTS_PER_MINUTE: "Environment Variable", FEEDBACK_PER_DAY: "Environment Variable", FEEDBACK_MAIL: "Send Email", FEEDBACK_NOTICE: "Environment Variable", PROOF_LOG_OBJECT_NAME: "Environment Variable", PROOF_LOG_KIND: "Environment Variable", CARD_PROOFS_PAUSED: "Environment Variable", REBUILD_PROOF_LOG: "Environment Variable", TEST_PROOF_LOG_CLEARED_ON: "Environment Variable", TEST_DAILY_LIMIT: "Environment Variable", APP_DOMAIN: "Environment Variable", ADMIN: "Environment Variable" },
     "the deploy build's bindings",
   );
 }
@@ -364,6 +368,7 @@ export interface ConfiguredAppDomain {
   readonly kind: unknown;
   readonly appDomain: unknown;
   readonly play?: unknown;
+  readonly apple?: unknown;
 }
 
 /** `PROOF_LOG_KIND` and `APP_DOMAIN` of every environment of wrangler.jsonc, each read the way wrangler reads it for `--env <name>` (as `configuredCpuMs` reads). */
@@ -372,7 +377,7 @@ export function configuredAppDomains(): Record<string, ConfiguredAppDomain> {
   const out: Record<string, ConfiguredAppDomain> = {};
   for (const env of Object.keys(rawConfig.env ?? {})) {
     const { vars } = unstable_readConfig({ config: WRANGLER_CONFIG, env }, { hideWarnings: true });
-    out[env] = { kind: vars.PROOF_LOG_KIND, appDomain: vars.APP_DOMAIN, play: vars.PLAY };
+    out[env] = { kind: vars.PROOF_LOG_KIND, appDomain: vars.APP_DOMAIN, play: vars.PLAY, apple: vars.APPLE };
   }
   return out;
 }
@@ -425,6 +430,27 @@ export function checkAppDomains(configured: Readonly<Record<string, ConfiguredAp
       if (APPS_NOT_ON_GOOGLE_PLAY_YET.includes(app.id)) assert.equal(app.android_sha256.length, 0, `${app.id} is not on Google Play yet: no signing key of it in the ${env} environment's app domain (take it off APPS_NOT_ON_GOOGLE_PLAY_YET with its key)`);
       else assert.ok(app.android_sha256.length > 0, `${app.id} has a signing key in the ${env} environment's app domain`);
     }
+  }
+}
+
+/** Match the reviewed DER digest in the deployment, independently of #target. */
+export function checkApple(b: BuildContents, configured: Readonly<Record<string, ConfiguredAppDomain>>): void {
+  const root = readFileSync(join(REPO, "worker/apple/AppleRootCA-G3.cer"));
+  const hash = createHash("sha256").update(root).digest("hex");
+  assert.equal(hash, "63343abfb89a6a03ebb57e9b3f5fa7be7c4f5c756f3017b3a8c488c3653e9179");
+  assert.ok(b.code.includes(hash), "the Worker pins Apple Root CA - G3");
+  for (const [env, { kind, appDomain, apple }] of Object.entries(configured)) {
+    if (kind === "production" && appDomain === undefined) {
+      assert.equal(apple, undefined, `APPLE of ${env} needs an app domain`);
+      continue;
+    }
+    assert.ok(apple && typeof apple === "object" && !Array.isArray(apple), `APPLE of ${env} must be configured`);
+    assert.deepEqual(Object.keys(apple).sort(), ["bundleId", "environment", "perDay", "perMinute"]);
+    const settings = apple as Record<string, unknown>;
+    assert.equal(settings.environment, kind === "test" ? "Sandbox" : "Production");
+    assert.equal(settings.bundleId, kind === "test" ? "tw.iamreal.app.test" : "tw.iamreal.app");
+    assert.ok((appDomain as AppDomain).apps.some(app => app.id === settings.bundleId));
+    for (const n of [settings.perMinute, settings.perDay]) assert.ok(typeof n === "number" && Number.isSafeInteger(n) && n >= 0);
   }
 }
 
@@ -780,6 +806,7 @@ export function checkDeployBuild(dir: string, wranglerOutput: string): void {
   const domains = configuredAppDomains();
   checkAppDomains(domains);
   checkPlay(domains);
+  checkApple(b, domains);
   checkAdmins(configuredAdmins());
   checkFeedbackNotices(configuredFeedbackNotices());
 }

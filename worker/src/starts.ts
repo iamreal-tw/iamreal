@@ -43,6 +43,17 @@ export class Starts extends DurableObject<Env> {
     return true;
   }
 
+  // Shared by foreground requests and scheduled Apple lookups. Retry-After
+  // is an absolute time. A late response must not shorten an existing pause.
+  pauseStore(until: number): void {
+    const kv = this.ctx.storage.kv;
+    kv.put("retryAfter", Math.max(kv.get<number>("retryAfter") ?? 0, until));
+  }
+
+  storePaused(): boolean {
+    return (this.ctx.storage.kv.get<number>("retryAfter") ?? 0) > now().getTime();
+  }
+
   /** A separate named object for purchase checks. Only two UTC counters survive restarts, never IPs or credentials. */
   purchase(perMinute: number, perDay: number): boolean {
     const minute = Math.floor(now().getTime() / 60_000);
