@@ -22,7 +22,9 @@
 
 登記當下同步[確認](https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.products/acknowledge)。確認成功、得知撤銷或永久失敗就刪除暫存。暫時失敗短暫退避再試，app 也要重送。排程每小時補試，不能靠它趕上測試購買的期限。到期停止使用，由物件鬧鐘清除，排程也清除逾期資料。期限從付款完成起算，[一般三天](https://developer.android.com/google/play/billing/integrate)，[license tester 三分鐘](https://developer.android.com/google/play/billing/test/one-time)。物件鬧鐘預定在期限前六小時告警一次。首次暫存時剩餘不超過三分鐘的交易，改在期限前一分鐘告警。已過提醒時間就立即排入。鬧鐘延遲或服務中斷可能推遲實際刪除。
 
-交易長期保留商店、[token 的 SHA-256](https://developer.android.com/google/play/billing/security)、品項和狀態。換上期間另存該交易與匿名編號的關聯。任何持有完整憑證和目標卡有效許可的人都可以移轉，後端無法辨認商店帳號本人。重建保留購買、選擇與尚未到期的暫存，公開檔案不含這些資料。
+交易長期保留商店、[token 的 SHA-256](https://developer.android.com/google/play/billing/security)、品項和狀態。若先查到撤銷且尚未登記，只記商店、交易鍵及已撤銷狀態，品項留空。換上期間另存該交易與匿名編號的關聯。任何持有完整憑證和目標卡有效許可的人都可以移轉，後端無法辨認商店帳號本人。重建保留購買、選擇與尚未到期的暫存，公開檔案不含這些資料。
+
+這些期限指現行表內資料。[平台還原點](pages-and-files.md#保存期限與還原)涵蓋過去 30 天，可能仍含已刪除的交易關聯與密文。還原點不供排程使用，但若能還原並持有對應金鑰，仍可解密。測試站換物件前，按[清空步驟](clear-test-proof-log.md#切換前先清購買資料)先刪除舊表的購買資料。
 
 輪替 `PLAY_ACK_KEY` 前，先讓待確認的購買完成。需要確保沒有舊密文時，在維護期間暫停新購買，等最後一筆待確認購買過了上述期限。重新產生獨立的 32 位元組，編輯同名 secret，用新購買驗證。緊急輪替不用等。沒有雙金鑰過渡期，舊密文解不開會記 `purchase_ack_decrypt_failed`，不會因此授權。app 在期限內重送可用新金鑰重建暫存。看到 `purchase_ack_near_deadline`、`purchase_ack_failed`、`purchase_ack_expired` 時核對金鑰、權限、商店服務及配額，勿把 token、請求或購買明細貼進日誌。
 

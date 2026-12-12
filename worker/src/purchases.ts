@@ -1,6 +1,6 @@
 // ADR for paid faces (#1445). The credential never crosses into ProofLog
 // in plaintext. No client identifiers go to a store.
-import { now } from "#target";
+import { clearPurchasesFor, now } from "#target";
 import { proofLogOf } from "./proof-log.ts";
 import type { Job, Sealed } from "./purchase-ledger.ts";
 import { type Purchase, type Refusal, type Store, stores, type Verification } from "./store.ts";
@@ -71,6 +71,7 @@ async function confirm(log: Ledger, store: Store, credential: string, product: s
 
 export async function register(env: Env, receipt: Receipt, product: string): Promise<Result> {
   try {
+    if (env.PROOF_LOG_KIND === "test" && clearPurchasesFor(env) === env.PROOF_LOG_OBJECT_NAME) return "busy";
     const store = stores.get(receipt.store)?.(env);
     if (!store || (store.acknowledge && !store.retryKey)) return "busy";
     const limits = env.STARTS.get(env.STARTS.idFromName("purchase-checks:" + store.name));

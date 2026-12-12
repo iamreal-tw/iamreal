@@ -44,6 +44,7 @@ export interface RuleStateAnswer {
 
 /** The settings of the environment a test may replace (`PUT /__test/settings`); wrangler.jsonc has the deployed ones. */
 export interface TestSettings {
+  readonly clearPurchasesFor?: string;
   readonly PLAY_CLIENT_EMAIL?: string;
   readonly PLAY_PRIVATE_JWK?: string;
   readonly PLAY_ACK_KEY?: string;

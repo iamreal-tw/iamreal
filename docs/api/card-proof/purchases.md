@@ -49,4 +49,6 @@ The server keeps the store, SHA-256 of the token, product and status.
 Only while confirmation is outstanding, the server keeps an encrypted
 token for retries until confirmation, revocation or the deadline, whichever
 comes first. Purchases and assignments survive a proof log rebuild and are
-absent from its public files. See ADR for paid faces (#1445).
+absent from its public files. Deletion here refers to live storage. Platform
+restore points cover the previous 30 days and can still contain encrypted
+tokens and past assignments. See ADR for paid faces (#1445).

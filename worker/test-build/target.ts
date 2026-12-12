@@ -69,3 +69,7 @@ export async function playFetch(url: string, init: RequestInit): Promise<Respons
   // transport restores the fake server's challenge.
   return response.headers.has("X-Test-Play-Unauthorized") ? new Response(response.body, { status: 401 }) : response;
 }
+
+export function clearPurchasesFor(env: Env): string | null {
+  return (env as Env & { clearPurchasesFor?: string }).clearPurchasesFor ?? null;
+}

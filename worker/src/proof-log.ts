@@ -32,16 +32,17 @@
 // `face_permits` and `card_faces` are neither: they are no part of the proof
 // log and are computed from nothing in it. A rebuild from the proof log
 // (rebuild.ts) does not touch them; clearing the test log, which is a new
-// object, leaves them behind with the old one.
+// object, leaves permits and free choices behind. The pre-clear build
+// removes paid choices with their assignments before the switch.
 //
 // Whether a record is valid is never decided here: that is the record rules'
 // (protocol/, applyRecord), called with the state this object keeps. What
 // this file decides is the back end's own: the challenge and which roots it
 // takes today (docs/api/card-proof.md).
 import { DurableObject } from "cloudflare:workers";
-import { PURCHASE_TABLES, type Job, type Sealed, type Status, remember, revoke, choose, statusOf } from "./purchase-ledger.ts";
+import { PURCHASE_TABLES, type Job, type Sealed, type Status, remember, retirePurchases, revoke, choose, statusOf } from "./purchase-ledger.ts";
 import type { Purchase, Window } from "./store.ts";
-import { now } from "#target";
+import { clearPurchasesFor, now } from "#target";
 import { sha256Hex } from "iamreal-protocol/bytes.ts";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
@@ -643,6 +644,7 @@ export class ProofLog extends DurableObject<Env> {
    * alarm: it would publish its proof log over the new one's.
    */
   readonly #replaced: boolean;
+  readonly #purchasesClosed: boolean;
   /**
    * Whether the views the pages read (views.ts) reflect every record, as
    * the object found or made them when it started. When they do not, a page
@@ -698,6 +700,13 @@ export class ProofLog extends DurableObject<Env> {
     // tables are of another version: nothing of it is read or written.
     if (this.#tablesAreThisVersion) dropRetiredTables(sql);
     if (this.#tablesAreThisVersion && this.#replaced) sql.exec("DELETE FROM ack_jobs");
+    if (this.#tablesAreThisVersion && !this.#replaced && this.settings.kind === "test" && clearPurchasesFor(env) === env.PROOF_LOG_OBJECT_NAME) {
+      retirePurchases(ctx.storage);
+      ctx.waitUntil(ctx.storage.sync().then(() => {
+        console.log(JSON.stringify({ event: "test_purchases_cleared", object: env.PROOF_LOG_OBJECT_NAME }));
+      }));
+    }
+    this.#purchasesClosed = this.#replaced || (this.#tablesAreThisVersion && ctx.storage.kv.get("purchases_closed") === true);
     this.#paused = rules_version !== RULES_VERSION || sql.exec("SELECT 1 FROM missing_redaction_records").toArray().length > 0;
     // Views that are not at the last record are written again from the records: an object that has records
     // from before it had the views, or whose views were cleared. Not while the proof log is paused: the stored
@@ -1313,7 +1322,7 @@ export class ProofLog extends DurableObject<Env> {
 
   async rememberPurchase(purchase: Purchase, state: Status, job?: Sealed): Promise<Status> {
     this.#checkTables();
-    if (this.#replaced) throw new Error("Replaced proof log");
+    if (this.#purchasesClosed) throw new Error("Purchases closed");
     const status = this.ctx.storage.transactionSync(() => remember(this.ctx.storage.sql, purchase, state, now().getTime(), job));
     if (job) await this.setAlarmForTimedWork();
     return status;
@@ -1330,6 +1339,7 @@ export class ProofLog extends DurableObject<Env> {
   claimJob(store: string): Job | null {
     this.#checkTables();
     const time = now().getTime();
+    if (this.#purchasesClosed) return null;
     this.#expiredJobs.run(time);
     const sql = this.ctx.storage.sql;
     const job = sql.exec<Job>(
@@ -1350,6 +1360,7 @@ export class ProofLog extends DurableObject<Env> {
   // only with the final page. A short lease prevents overlapping cron runs.
   beginVoids(store: string): (Window & { cursor: string | null }) | null {
     this.#checkTables();
+    if (this.#purchasesClosed) return null;
     const kv = this.ctx.storage.kv;
     const key = "voids:" + store;
     const time = now().getTime();
@@ -1371,11 +1382,13 @@ export class ProofLog extends DurableObject<Env> {
 
   restartVoids(store: string, window: Window): void {
     this.#checkTables();
+    if (this.#purchasesClosed) return;
     this.ctx.storage.kv.put("voids:" + store, { start: window.start, end: window.end, cursor: null });
   }
 
   applyVoids(store: string, window: Window, revoked: string[], next: string | null): void {
     this.#checkTables();
+    if (this.#purchasesClosed) return;
     const key = "voids:" + store;
     const { kv, sql } = this.ctx.storage;
     this.ctx.storage.transactionSync(() => {

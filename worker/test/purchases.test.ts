@@ -203,11 +203,13 @@ test("a lost response is checked, transient failures keep only a sealed retry, a
   assert.deepEqual(await register("lost-404"), error("busy", 503));
   assert.deepEqual(await register("lost-pending"), error("purchase_pending", 409));
   voided.push("void-job");
+  assert.equal((await counts())[2], 4);
   failAck.clear();
   const before = calls.length;
   await advance(65);
   await worker.runSchedule();
   assert.ok(acknowledged.has("try-again"));
+  assert.equal((await counts())[2], 0);
   const retried = ["try-again", "unknown-400", "lost-404"];
   assert.deepEqual(calls.slice(before).filter((c) => c.includes("/tokens/")).map((c) => c.split("/").at(-1)).sort(), retried.flatMap(k => [k, k + ":acknowledge"]).sort());
   await advance(65);
@@ -241,6 +243,7 @@ test("a rotated key cannot unlock a job, expiration removes it even if the shop 
   await advance(60);
   await worker.proofLog.runAlarm();
   assert.match(worker.logLines().join(""), /purchase_ack_expired/);
+  assert.equal((await counts())[2], 0);
   await worker.setSettings(settings);
   await worker.runSchedule();
   assert.equal(reads("rotate"), before);
@@ -326,15 +329,20 @@ test("the package and test context are enforced and a flood from distinct IPs ha
   assert.equal(calls.length, before + 1);
 });
 
-test("production rejects test payments by default and stops retries three days from completion", async () => {
+async function freshProduction() {
   clock = START;
   const log = await freshProofLog(worker, { kind: "production" });
   const play = { packageName: "tw.iamreal.app", perMinute: 30, perDay: 1000, allowTest: false };
   base = "/androidpublisher/v3/applications/tw.iamreal.app/purchases/";
   const production = { ...secrets, PROOF_LOG_OBJECT_NAME: log, PROOF_LOG_KIND: "production", PLAY: play };
   await worker.setSettings(production);
+  return production;
+}
+
+test("production rejects test payments by default and stops retries three days from completion", async () => {
+  const production = await freshProduction();
   assert.deepEqual(await register("test-on-production"), error("purchase_invalid"));
-  await worker.setSettings({ ...production, PLAY: { ...play, allowTest: true } });
+  await worker.setSettings({ ...production, PLAY: { ...production.PLAY, allowTest: true } });
   assert.deepEqual(await register("test-on-production"), active);
   await worker.setSettings(production);
   failAck.set("real-outage", 503);
@@ -359,26 +367,32 @@ test("production rejects test payments by default and stops retries three days f
 });
 
 test("Publisher 401 refreshes once, rechecks after a failed acknowledgement and keeps the job through a GET outage", async () => {
+  await freshProduction();
   const key = "real-auth";
   const before = calls.length;
   failAck.set(key, 401);
   assert.deepEqual(await register(key), error("busy", 503));
-  assert.deepEqual(calls.slice(before).map(c => c === "POST /token" ? "oauth" : c.split(" ")[0]), ["oauth", "GET", "POST", "oauth", "POST", "oauth", "GET"]);
+  const requests = calls.slice(before).map(c => c === "POST /token" ? "oauth" : c.split(" ")[0]);
+  if (requests[0] === "oauth") requests.shift();
+  assert.deepEqual(requests, ["GET", "POST", "oauth", "POST", "oauth", "GET"]);
   assert.match(worker.logLines().join(""), /purchase_play_authorization_failed/);
   failAck.clear();
   failGet.set(key, 401);
   await advance(3600);
   await worker.runSchedule();
   assert.equal(reads(key), 4);
+  assert.equal((await counts())[2], 1);
   assert.ok(!acknowledged.has(key));
   failGet.set(key, 403);
   await advance(3600);
   await worker.runSchedule();
   assert.equal(reads(key), 5);
+  assert.equal((await counts())[2], 1);
   failGet.clear();
   await advance(3600);
   await worker.runSchedule();
   assert.ok(acknowledged.has(key));
+  assert.equal((await counts())[2], 0);
   assert.equal(reads(key), 6);
   await advance(3600);
   await worker.runSchedule();
@@ -469,4 +483,57 @@ test("a failed first scan keeps the same end but respects the moving 30-day lowe
   await worker.runSchedule();
   assert.equal(latest().get("endTime"), first.get("endTime"));
   assert.equal(Number(latest().get("startTime")) - Number(first.get("startTime")), 3600_000);
+});
+
+async function counts() {
+  return await (await worker.fetch("/__test/proof-log/purchase-counts")).json() as [number, number, number];
+}
+
+test("clear purchases on the named test log before switching, and never accept a late write there", async () => {
+  await freshShop();
+  const card = await permittedCard("before-clear");
+  assert.equal((await card.choose()).status, 200);
+  assert.deepEqual(await counts(), [1, 1, 0]);
+  failAck.set("clear-job", 503);
+  assert.deepEqual(await register("clear-job"), error("busy", 503));
+  failAck.clear();
+  assert.deepEqual(await counts(), [2, 1, 1]);
+  const name = settings.PROOF_LOG_OBJECT_NAME;
+  await worker.setSettings({ ...settings, clearPurchasesFor: name + "-other" });
+  await worker.proofLog.restart();
+  assert.deepEqual(await counts(), [2, 1, 1]);
+  const since = worker.logLines().length;
+  const hold = holdLookup("in-flight");
+  const pending = register("in-flight");
+  try {
+    await hold.arrived;
+    await worker.setSettings({ ...settings, clearPurchasesFor: name });
+    await worker.proofLog.restart();
+    assert.deepEqual(await counts(), [0, 0, 0]);
+  } finally {
+    hold.release();
+  }
+  assert.deepEqual(await pending, error("busy", 503));
+  assert.deepEqual(await counts(), [0, 0, 0]);
+  assert.match(await card.page(), /proof-card face-island/);
+  assert.deepEqual(await register("after-clear"), error("busy", 503));
+  assert.ok(worker.logLines().slice(since).some(l => l.includes(JSON.stringify({ event: "test_purchases_cleared", object: name }))));
+  await worker.setSettings(settings);
+  await worker.proofLog.restart();
+  assert.deepEqual(await register("after-clear"), error("busy", 503));
+  await worker.runSchedule();
+  assert.deepEqual(await counts(), [0, 0, 0]);
+  await freshShop();
+  assert.deepEqual(await counts(), [0, 0, 0]);
+  assert.deepEqual(await register("after-clear"), active);
+});
+
+test("the test clearing step cannot retire a production log", async () => {
+  const env = await freshProduction();
+  const name = env.PROOF_LOG_OBJECT_NAME;
+  assert.deepEqual(await register("real-keep"), active);
+  await worker.setSettings({ ...env, clearPurchasesFor: name });
+  await worker.proofLog.restart();
+  assert.deepEqual(await counts(), [1, 0, 0]);
+  assert.deepEqual(await register("real-keep"), active);
 });

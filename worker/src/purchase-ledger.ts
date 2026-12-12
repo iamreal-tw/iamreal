@@ -77,3 +77,19 @@ export function remember(sql: SqlStorage, p: Purchase, state: Status, time: numb
   );
   return state;
 }
+
+// Run only on the current test object before changing its name or schema.
+// Mark it closed in the same transaction so an in-flight reply cannot refill it.
+export function retirePurchases(storage: DurableObjectStorage): void {
+  const { sql, kv } = storage;
+  storage.transactionSync(() => {
+    sql.exec("DELETE FROM card_faces WHERE (scope_string,scoped_id) IN (SELECT scope_string,scoped_id FROM purchase_use)");
+    sql.exec("DELETE FROM purchase_use");
+    sql.exec("DELETE FROM ack_jobs");
+    sql.exec("DELETE FROM purchases");
+    for (const [key] of [...kv.list({ prefix: "voids:" })]) kv.delete(key);
+    if (sql.exec("SELECT 1 FROM purchases UNION ALL SELECT 1 FROM purchase_use UNION ALL SELECT 1 FROM ack_jobs LIMIT 1").toArray().length ||
+        [...kv.list({ prefix: "voids:", limit: 1 })].length) throw new Error("Purchase cleanup incomplete");
+    kv.put("purchases_closed", true);
+  });
+}
