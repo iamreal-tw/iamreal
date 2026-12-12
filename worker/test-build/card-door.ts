@@ -46,6 +46,7 @@ export interface RuleStateAnswer {
 export interface TestSettings {
   readonly PROOF_LOG_KIND?: string;
   readonly PROOF_LOG_OBJECT_NAME?: string;
+  readonly SUBMIT_TIMING?: string;
   /** The maintainer stopped taking card proofs (src/settings.ts): "true" stops it. wrangler.jsonc sets "false". */
   readonly CARD_PROOFS_PAUSED?: string;
   /** The name of a rebuild from the proof log the maintainer asks for (src/settings.ts). wrangler.jsonc sets "". */

@@ -408,9 +408,13 @@ export async function cardProof(p: Proof): Promise<string> {
     await emulator.tap(await field("declare"));
   }
   if (p.thorough) {
-    const progress = say("progress.title");
-    const s = textsOf(await waitScreen(progress, "the confirmation in progress", 20_000));
-    await shows(s, "the confirmation, in progress,", [at!, say("app_progress.keep_open"), ...PROGRESS_ITEMS]);
+    const expectation = say("app_progress.expect");
+    const screen = await waitScreen(expectation, "the confirmation producing a proof", 20_000);
+    const s = textsOf(screen);
+    await shows(s, "the confirmation, in progress,", [at!, say("progress.title"), expectation, ...PROGRESS_ITEMS]);
+    const elapsed = screen.find((node) => node.id === "proof-elapsed")?.text;
+    const seconds = Number(elapsed?.match(/\d+/)?.[0]);
+    await check(Number.isInteger(seconds) && elapsed === say("progress.elapsed", { seconds }), "the confirmation shows elapsed seconds");
     for (const a of [say("progress.server"), say("app_read.lift")]) await check(!s.includes(a), `the confirmation, in progress, does not say "${a}"`);
     await shot("step-in-progress");
     await designShot("card-proof-app-5-progress-phone.png");
@@ -435,7 +439,8 @@ async function interruptedWhilePublishing(recordsBefore: number): Promise<void> 
     const now = await visible();
     const s = textsOf(now);
     await check(
-      s.includes(say("app_progress.keep_open")) && !now.some((n) => n.id === "pin") && !s.includes(say("common.cancel")) && !s.includes(say("common.back")),
+      s.includes(say("app_progress.keep_open")) && !s.includes(say("app_progress.expect")) &&
+        !now.some((n) => n.id === "pin") && !s.includes(say("common.cancel")) && !s.includes(say("common.back")),
       `an update being published, ${what}: it goes on, nothing to press (${JSON.stringify(s).slice(0, 160)})`,
     );
   };
