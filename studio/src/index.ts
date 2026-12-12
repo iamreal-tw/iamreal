@@ -39,7 +39,10 @@ import { accountSettingsPage, deleteAccountPage, emailChangeCodePage, emailChang
 import { emailOf, fileOf, formOf, lineOf } from "./forms.ts";
 import { ASSURANCE, LOW_CONTRAST, guidelinesPage } from "./guidelines.ts";
 import { bundledArtwork, lilyExample } from "./guidelines-picture.ts";
-import { COPY_HEADERS, EDITOR_HEADERS, GUIDELINES_HEADERS, NO_SESSION_COOKIE, PICTURE_FORM_HEADERS, STUDIO_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
+import { COPY_HEADERS, EDITOR_HEADERS, GUIDELINES_HEADERS, NO_SESSION_COOKIE, PICTURE_FORM_HEADERS, STUDIO_HEADERS, TRIAL_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
+import { trialPage } from "./trial.ts";
+import { TRIAL_CSS } from "./trial-style.ts";
+import { TRIAL_SCRIPT } from "./trial-script.ts";
 import { EDITOR_SCRIPT } from "./editor-script.ts";
 import { RETRY_AFTER_SECONDS, networkOfRequest, withinLimit } from "./limits.ts";
 import { listingStatus } from "./listing.ts";
@@ -621,6 +624,9 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "GET /guidelines/low-contrast.svg": async () => answer(200, { "Content-Type": "image/svg+xml" }, LOW_CONTRAST),
   "GET /guidelines/assurance.svg": async () => answer(200, { "Content-Type": "image/svg+xml" }, ASSURANCE),
   "GET /studio.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, STUDIO_CSS),
+  "GET /trial": async ({ setting }) => answer(200, { ...TRIAL_HEADERS, "Content-Type": "text/html; charset=utf-8" }, trialPage(setting)),
+  "GET /trial.js": async () => answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, TRIAL_SCRIPT),
+  "GET /trial.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, TRIAL_CSS),
   "GET /editor.js": async () => answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, EDITOR_SCRIPT),
 };
 

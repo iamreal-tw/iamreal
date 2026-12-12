@@ -49,12 +49,14 @@ const bar = (): string => {
   return brand! + SETTING.host + shown(links);
 };
 
+const trialBar = () => bar() + shown(block("studio-trial.md", "入口"));
+
 test("the sign-up page is the copy file's", () => {
-  assert.equal(textOf(signupPage(SETTING)), bar() + shown(block(COPY, "註冊")));
+  assert.equal(textOf(signupPage(SETTING)), trialBar() + shown(block(COPY, "註冊")));
 });
 
 test("the login page is the copy file's", () => {
-  assert.equal(textOf(loginPage(SETTING)), bar() + shown(block(COPY, "登入")));
+  assert.equal(textOf(loginPage(SETTING)), trialBar() + shown(block(COPY, "登入")));
 });
 
 test("the page that takes a code is the copy file's", () => {
@@ -74,12 +76,12 @@ test("the pending registration and its other states use the copy file", () => {
   assert.ok(page.includes(`readonly>${message}</textarea>`));
   const [copied, failed] = block(COPY, "等待確認", 1);
   assert.ok(page.includes(`data-copied="${copied}" data-failed="${failed}"`));
-  assert.equal(textOf(page), bar() + shown(waiting));
+  assert.equal(textOf(page), trialBar() + shown(waiting));
   for (const [status, copy] of [["expired", 2], ["taken", 3], ["rejected", 4], ["reserved", 5]] as const) {
     const lines = block(COPY, "等待確認", copy);
     const actions = ["[ 登出 ]", "[刪除帳號](網址)", "[樣板和例圖](網址)"];
     const tail = status === "expired" ? ["[ 取得新代碼 ]", ...actions] : actions;
-    assert.equal(textOf(registrationPage(SETTING, "alice", { status })), bar() + shown([...(status === "expired" || status === "reserved" ? [title!] : []), ...lines, ...tail]));
+    assert.equal(textOf(registrationPage(SETTING, "alice", { status })), trialBar() + shown([...(status === "expired" || status === "reserved" ? [title!] : []), ...lines, ...tail]));
   }
 });
 

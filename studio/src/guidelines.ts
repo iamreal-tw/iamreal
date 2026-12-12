@@ -133,7 +133,7 @@ const body = html`<div class="guidelines">
   </article>
 </div>`;
 
-export const guidelinesPage = (setting: StudioSetting, indexable: boolean): string => page(setting, title, body, { indexable });
+export const guidelinesPage = (setting: StudioSetting, indexable: boolean): string => page(setting, title, body, { indexable, trialFrom: "guidelines" });
 
 const { widthUnits: sketchWidth, heightUnits: sketchHeight, cornerRadiusWidthPercent } = contract.card;
 const sketchRadius = Math.round(sketchWidth * cornerRadiusWidthPercent / 100);
