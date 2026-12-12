@@ -6,9 +6,7 @@ import { appendLine } from "./append-line.ts";
 import { displayStop, type DisplayStop, type OwnerChoice, type StopCategory } from "./display-policy.ts";
 import { PROOF_LOG_PAGE_REVALIDATE } from "./headers.ts";
 
-export type Evidence =
-  | { readonly category: "official_document"; readonly authority: string; readonly reference: string }
-  | { readonly category: "police_report"; readonly receivingUnit: string; readonly receivedOn: string };
+export type Evidence = { readonly category: "official_document"; readonly authority: string; readonly reference: string };
 
 export interface Declaration {
   readonly scopedId: string;
@@ -67,11 +65,9 @@ export class DisplayStops extends DurableObject<Env> {
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS display_stops (
       scoped_id TEXT NOT NULL, username TEXT NOT NULL, date TEXT NOT NULL,
       stop_id TEXT NOT NULL UNIQUE, ordinal INTEGER NOT NULL,
-      category TEXT NOT NULL CHECK (category IN ('official_document', 'police_report')),
-      authority TEXT, reference TEXT, receiving_unit TEXT, received_on TEXT,
-      PRIMARY KEY (scoped_id, username),
-      CHECK ((category = 'official_document' AND authority IS NOT NULL AND reference IS NOT NULL AND receiving_unit IS NULL AND received_on IS NULL)
-          OR (category = 'police_report' AND authority IS NULL AND reference IS NULL AND receiving_unit IS NOT NULL AND received_on IS NOT NULL))
+      category TEXT NOT NULL CHECK (category = 'official_document'),
+      authority TEXT NOT NULL, reference TEXT NOT NULL,
+      PRIMARY KEY (scoped_id, username)
     )`);
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS owner_settings (
       username TEXT PRIMARY KEY NOT NULL, only_scoped_id TEXT,
@@ -146,15 +142,11 @@ export class DisplayStops extends DurableObject<Env> {
   list(): Stop[] {
     const rows = this.ctx.storage.sql.exec<{
       scopedId: string; ordinal: number; username: string; date: string; stopId: string; category: StopCategory;
-      authority: string | null; reference: string | null; receivingUnit: string | null; receivedOn: string | null;
-    }>(`SELECT scoped_id AS scopedId, ordinal, username, date, stop_id AS stopId, category, authority, reference,
-      receiving_unit AS receivingUnit, received_on AS receivedOn
+      authority: string; reference: string;
+    }>(`SELECT scoped_id AS scopedId, ordinal, username, date, stop_id AS stopId, category, authority, reference
       FROM display_stops ORDER BY date DESC, scoped_id, username`);
-    return rows.toArray().map(({ scopedId, ordinal, username, date, stopId, category, authority, reference, receivingUnit, receivedOn }) => ({
-      stopId, ordinal, username, date, shortId: shortId(scopedId),
-      ...(category === "official_document"
-        ? { category, authority: authority!, reference: reference! }
-        : { category, receivingUnit: receivingUnit!, receivedOn: receivedOn! }),
+    return rows.toArray().map(({ scopedId, ordinal, username, date, stopId, category, authority, reference }) => ({
+      stopId, ordinal, username, date, shortId: shortId(scopedId), category, authority, reference,
     }));
   }
 
@@ -313,12 +305,9 @@ export class DisplayStops extends DurableObject<Env> {
       const { evidence } = change;
       if (!(await this.#append({ date, action: "stop", category: evidence.category }))) return "not_written";
       sql.exec(`INSERT INTO display_stops
-        (scoped_id, username, date, stop_id, ordinal, category, authority, reference, receiving_unit, received_on)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, scopedId, username, date, crypto.randomUUID(), ordinal, evidence.category,
-      evidence.category === "official_document" ? evidence.authority : null,
-      evidence.category === "official_document" ? evidence.reference : null,
-      evidence.category === "police_report" ? evidence.receivingUnit : null,
-      evidence.category === "police_report" ? evidence.receivedOn : null);
+        (scoped_id, username, date, stop_id, ordinal, category, authority, reference)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, scopedId, username, date, crypto.randomUUID(), ordinal, evidence.category,
+      evidence.authority, evidence.reference);
     } else if (change.action === "set") {
       const { username, only, noteDate } = change.setting;
       const previous = this.#ownerSetting(username);
