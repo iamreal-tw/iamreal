@@ -431,14 +431,19 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     // account, which is made only of what the page it is made from carried (accounts.ts, `tryCode`).
     const threads = threadsOf(form.get("threads"));
     const signup = threads === null ? null : { threads };
-    const showContactNotice = signup !== null && form.get("contact_notice") !== "shown";
+    const signupNoticeShown = form.get("contact_notice") === "shown";
+    const showContactNotice = signup !== null && !signupNoticeShown;
     if (!/^[0-9]{6}$/.test(code)) return page(400, codePage(setting, email, signup, "code", showContactNotice));
     if (signup !== null) {
       const problem = await confirmThreads(env, signup.threads);
       if (problem === "proof_unavailable") return page(503, codePage(setting, email, signup, problem, showContactNotice));
       if (problem !== null) return page(400, signupPage(setting, { email, threads: signup.threads }, problem));
     }
-    const login = await accountsOf(env).tryCode(email, code, signup, now().getTime(), isTestStudio(setting));
+    const login = await accountsOf(env).tryCode(email, code, signup, now().getTime(), {
+      shownAtSignup: signupNoticeShown,
+      showAtLogin: isTestStudio(setting),
+    });
+    if (login === "contact_notice") return page(200, codePage(setting, email, signup, null, true));
     if (login === null) return page(400, codePage(setting, email, signup, "code", showContactNotice));
     if (login.registered) reportReviewCounts(env, ctx);
     const headers = { "Set-Cookie": sessionCookie(login.token, SESSION_MS / 1000) };

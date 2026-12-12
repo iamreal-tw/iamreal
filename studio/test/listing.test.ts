@@ -69,7 +69,7 @@ function pagesOf(studio: () => TestStudio) {
       const who = { email, threads: email.split("@")[0]! };
       assert.equal((await post("/signup", who, {})).status, 200);
       const code = await mailedCode(studio(), email);
-      const login = await post("/login/code", { ...who, code }, {});
+      const login = await post("/login/code", { contact_notice: "shown", ...who, code }, {});
       assert.equal(login.status, 303, await login.text());
       const Cookie = login.headers.get("Set-Cookie")!.split(";")[0]!;
       await confirmRegistration(studio(), Cookie, await jwt());

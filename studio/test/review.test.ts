@@ -105,7 +105,7 @@ const codeIn = (mail: Mail | undefined): string => /驗證碼是 ([0-9]{6})，/.
 /** Signs up `who` and logs in with the mailed code; the session's token. */
 async function signUp(who = ALICE, confirmed = true): Promise<string> {
   assert.equal((await post("/signup", who)).status, 200);
-  const res = await post("/login/code", { ...who, code: codeIn((await studio.mails())[0]) });
+  const res = await post("/login/code", { contact_notice: "shown", ...who, code: codeIn((await studio.mails())[0]) });
   assert.equal(res.status, 303, await res.text());
   const token = /^__Host-studio-session=([A-Za-z0-9_-]{43});/.exec(res.headers.get("Set-Cookie") ?? "")![1]!;
   if (confirmed) {

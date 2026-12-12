@@ -209,7 +209,6 @@ export class Accounts extends DeployedAccounts {
       sql.exec("INSERT INTO collaboration_consents (designer, consented, at) SELECT designer, ?, created + ? FROM accounts WHERE email = ?", Number(choice), i + 1, email);
     }
     sql.exec("ALTER TABLE accounts DROP COLUMN contact_notice_shown");
-    sql.exec("ALTER TABLE codes DROP COLUMN contact_notice_shown");
     this.migrateContactNotice();
   }
 

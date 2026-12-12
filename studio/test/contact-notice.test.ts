@@ -72,7 +72,6 @@ for (const legacyChoices of [[], [true], [true, false]]) {
     assert.deepEqual((await studio.stored()).collaboration_consents, before.collaboration_consents);
     assert.equal((await post("/account/delete", { confirm: "yes" }, cookie)).headers.get("Location"), "/login");
     assert.deepEqual((await studio.stored()).collaboration_consents, []);
-
   });
 }
 
@@ -88,16 +87,20 @@ test("an old signup tab shows the notice before the verification code is submitt
   assert.ok(!(await (await get("/", sessionOf(login))).text()).includes(notice!));
 });
 
-test("a signup code issued before the notice cannot create an account without renewal", async () => {
-  assert.equal((await post("/signup", ALICE)).status, 200);
+test("an old verification page cannot use a fresh signup code until it shows the notice", async () => {
+  assert.equal((await post("/signup", SIGNUP)).status, 200);
   const code = await mailedCode(studio, ALICE.email);
-  await studio.beforeContactNotice(ALICE.email, []);
   const old = await post("/login/code", { ...ALICE, code });
-  assert.equal(old.status, 400);
-  assert.ok((await old.text()).includes(notice!));
+  assert.equal(old.status, 200);
+  const shown = await old.text();
+  assert.ok(shown.includes(`<p id="contact-notice">${notice}</p>`));
+  assert.ok(shown.includes('name="contact_notice" value="shown"'));
   assert.equal(old.headers.get("Set-Cookie"), null);
   assert.deepEqual((await studio.stored()).accounts, []);
-  assert.equal((await verifyCode(true)).headers.get("Location"), "/");
+
+  const login = await post("/login/code", { ...SIGNUP, code });
+  assert.equal(login.headers.get("Location"), "/");
+  assert.ok(!(await (await get("/", sessionOf(login))).text()).includes(notice!));
 });
 
 test("an empty production studio registers and logs in without a test account", async () => {
