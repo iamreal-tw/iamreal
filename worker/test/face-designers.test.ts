@@ -1,10 +1,8 @@
-// Who made a face and which series it is in (#919; src/face-list.ts,
-// src/faces.ts): both are written down when the face is listed, in the list
-// and in the public file, and neither changes afterwards; a series is one
-// designer's and has a name that may be written again; the public file, read
-// from its first line, comes to what the list holds; and the lines written
-// before designers were are read as faces with neither.
+// The public list records each face's designer and series (#919). A face
+// can change series within one designer's work (#1489). Older listings
+// without a designer have no series.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { FACES_CACHE, FACES_KEY, FACES_TYPE, type Face, type FaceFields, facesOfLines, generatedSeriesCode, isSeriesCode, listLine, seriesOfLines, wrongField } from "../src/face-list.ts";
 import { OFFICIAL, generatedDesigner, isDesigner } from "../src/generated-id.ts";
@@ -184,10 +182,58 @@ test("the lines written before designers were: a listing with neither key is a f
   const again = JSON.stringify(listLine("2026-12-05T00:00:00Z", face!));
   assert.equal(again, old.replace("2026-12-02T03:04:05Z", "2026-12-05T00:00:00Z").replace('"shade":true', '"shade":"standard"').replace(',"political":true', ''));
   assert.deepEqual(facesOfLines(`${old}\n{"time":"2026-12-04T00:00:00Z","action":"unlist","code":"black-bear"}\n${again}\n`), [{ ...face!, listedAt: "2026-12-05T00:00:00Z" }]);
-  // The same code with a designer is another face: a face is never changed.
+  // A relisting cannot give a legacy face a designer.
   const withDesigner = again.replace("}", ',"designer":"official","series":null}');
   assert.throws(() => facesOfLines(`${old}\n${withDesigner}\n`), /other fields than before/);
   assert.deepEqual(seriesOfLines(`${old}\n`), []);
+});
+
+test("the public file example keeps the latest name, series and attribution on relisting", () => {
+  const spec = readFileSync(new URL("../../docs/api/card-proof/public-files.md", import.meta.url), "utf8");
+  const sample = spec.split("#### Offline example")[1]!;
+  const text = sample.match(/```jsonl\n([\s\S]*?)```/)![1]!;
+  const [face, legacy] = facesOfLines(text);
+  assert.deepEqual(face, {
+    code: "d-7k2q9fm4", name: "乙", series: "s-x3p8d0qa", designer: ALICE,
+    credit: "@alice", creditUrl: "https://www.threads.com/@alice",
+    ink: "light", shade: "standard", sha256: "1".repeat(64), licence: "face-terms",
+    listedAt: "2026-12-04T00:00:00Z", unlistedAt: null,
+  });
+  assert.deepEqual(seriesOfLines(text), [{ code: face!.series, designer: ALICE, name: "夏" }]);
+  assert.deepEqual([legacy!.designer, legacy!.series, legacy!.shade], [null, null, "none"]);
+  assert.equal(facesOfLines(text, false)[0]!.credit, "舊署名");
+});
+
+test("face and series names must be valid and membership requires a series already recorded for that designer", () => {
+  const time = "2026-12-03T01:00:00Z";
+  const code = "d-7k2q9fm4";
+  const series = "s-x3p8d0qa";
+  const spring = { time, action: "series", code: series, designer: ALICE, name: "春" };
+  const list = { time, action: "list", code, designer: ALICE, name: "甲", series: null, ink: "light", shade: "standard", licence: "face-terms", sha256: "1".repeat(64) };
+  const join = { time, action: "update", code, name: "乙", series };
+  const jsonl = (...lines: object[]) => lines.map((line) => JSON.stringify(line)).join("\n");
+  const replay = (...lines: object[]) => facesOfLines(jsonl(...lines));
+
+  for (const name of [undefined, "", " 春", "春 ", "春\n夏", "春".repeat(41)]) {
+    const rename = { ...spring, name };
+    assert.throws(() => replay(spring, rename), /line 2.*series/);
+    assert.throws(() => seriesOfLines(jsonl(spring, rename)), /line 2.*series/);
+    assert.throws(() => replay({ ...list, name }), /line 1.*name/);
+  }
+  assert.throws(() => replay(join, list), /line 1.*never listed/);
+  assert.throws(() => replay(list, join, spring), /line 2.*series/);
+  assert.throws(() => replay({ ...spring, designer: BOB }, list, join), /line 3.*series/);
+  assert.throws(() => replay(spring, { ...list, series, designer: BOB }), /line 2.*series/);
+  assert.throws(() => replay(spring, list, join, { ...spring, designer: BOB }), /line 4.*another designer/);
+
+  const unlist = { time: "2026-12-04T01:00:00Z", action: "unlist", code };
+  const leave = { ...join, time: "2026-12-05T01:00:00Z", name: "丙", series: null };
+  const [first] = replay(list);
+  assert.deepEqual(replay(list, spring, join, unlist, leave), [{ ...first, name: "丙", unlistedAt: unlist.time }]);
+  const relist = { ...list, time: "2026-12-06T01:00:00Z" };
+  assert.deepEqual(replay(list, spring, join, unlist, leave, relist), [{ ...first, name: "丙", listedAt: relist.time }]);
+  assert.throws(() => replay(list, spring, join, unlist, { ...relist, series }), /line 5.*other fields/);
+  assert.deepEqual(replay(spring, { ...list, series }, leave, { ...relist, series }), [{ ...first, name: "丙", listedAt: relist.time }]);
 });
 
 test("a line of an action this does not know is passed over; a series is never given to another designer", () => {
