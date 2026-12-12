@@ -811,6 +811,74 @@ summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-off
   .work-list { grid-column: auto; max-height: none; border-bottom: 0; border-inline-end: 1px solid var(--line); }
 }
 
+/* Account settings and their forms use the existing Studio header. */
+body:has(.account-flow) .bar-in, main:has(> .account-flow) { max-width: 840px; }
+main:has(> .account-flow) {
+  position: relative;
+  font-size: 14px;
+  line-height: 1.65;
+}
+main:has(> .account-flow) > h1 { font-size: 24px; }
+.account-flow { --button-height: 36px; }
+.account-flow .note, .account-summary dt { font-size: 13px; }
+.account-flow form { margin-bottom: 20px; }
+.account-flow label { margin-top: 0; }
+.account-flow input[type="email"] { width: min(100%, 320px); }
+.account-flow input[type="text"] { width: min(100%, 280px); }
+.account-flow #code { width: min(100%, 14ch); }
+.account-flow textarea { max-width: 520px; }
+.account-flow #registration-copy-status { display: block; margin-block: 8px; }
+.account-flow button:not(.link), .account-menu button {
+  width: auto;
+  min-height: 36px;
+  margin-top: 12px;
+  padding: 0 12px;
+}
+.account-flow button.quiet, .account-menu button { min-height: 32px; }
+.account-flow input + .note { margin-top: 8px; }
+.account-flow .note p { margin: 8px 0; }
+.account-flow [tabindex]:focus-visible {
+  outline: var(--focus-ring) solid var(--ink);
+  outline-offset: 2px;
+}
+.account-summary { margin: 0 0 20px; }
+.account-summary > div {
+  display: grid;
+  grid-template-columns: minmax(104px, 1fr) minmax(0, 3fr) auto;
+  align-items: baseline;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.account-summary :is(dt, dd) { margin: 0; padding: 0; border: 0; }
+.account-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.account-delete-link { padding-top: 16px; border-top: 1px solid var(--line); }
+.account-menu { position: relative; width: fit-content; font-size: 14px; }
+.account-menu > summary {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.account-menu > summary:hover { background: var(--soft); }
+.account-menu > summary > span { margin-inline-start: 6px; color: var(--mute); }
+.account-menu-actions {
+  position: absolute;
+  z-index: 1;
+  inset-inline-end: 0;
+  margin-top: 4px;
+  min-width: 154px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  box-shadow: 0 4px 12px var(--line);
+}
+.account-menu-actions form { margin: 0; }
+.account-menu-actions a[aria-current="page"] { color: var(--ink); font-weight: var(--weight-heading); }
+.account-overview > .account-menu { position: absolute; top: 32px; inset-inline-end: var(--gutter); }
+
 @media (width < 760px) {
   body { font-size: var(--size-body-phone); }
   .bar-in, main { padding-left: var(--gutter-phone); padding-right: var(--gutter-phone); }
@@ -828,5 +896,9 @@ summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-off
   .work-toolbar { padding: 12px 16px; }
   .work-settings:has(.work-return) { grid-row: 1; padding-bottom: 0; }
   .accounts h2, .accounts h3 { font-size: var(--size-body-phone); }
+  .account-overview > .account-menu { position: relative; inset: auto; margin-bottom: 16px; }
+  .account-menu-actions { inset-inline: 0 auto; }
+  .account-summary > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .account-flow button:not(.link), .account-menu > summary { min-height: var(--min-target); }
 }
 `;

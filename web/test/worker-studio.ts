@@ -4,7 +4,7 @@
 // of screenshots under test-output/worker-studio/screens/.
 import { readFileSync, truncateSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { execFile } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
 import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
@@ -108,8 +108,11 @@ async function accounts(ctx: StudioBrowser) {
       && notices[0].text.includes(block("studio.md", "帳號與下架的信", 7)[0]!), `${which}: confirmation sends one notice to the designer`);
     await page.goto(`${ORIGIN}/`);
     must((await page.text("h1")) === "設計師後台", `${which}: the workspace opens after review`, await page.text("body"));
+    await loads(page, () => page.click('a[href="/account"]'));
+    const account = await page.text("main");
+    check(account.includes(who.email) && account.includes(who.threads), `${which}: settings shows the account as it was signed up`, account);
+    await page.goto(`${ORIGIN}/`);
     const main = await page.text("main");
-    check(main.includes(who.email) && main.includes(who.threads), `${which}: it shows the account as it was signed up`, main);
     const workspace = which === "desktop" ? "上傳卡面" : "請用電腦上傳和編輯";
     check(main.includes(workspace), `${which}: the workspace shows the controls for this screen width`, main);
     check((await sideways()) === 0, `${which}: the account's page does not scroll sideways`, String(await sideways()));
@@ -135,6 +138,7 @@ async function accounts(ctx: StudioBrowser) {
     // A reload is still logged in; then log out.
     await page.goto(`${ORIGIN}/`);
     check((await page.text("h1")) === "設計師後台", `${which}: still logged in after a reload`);
+    await page.click(".account-menu > summary");
     await loads(page, () => page.clickButton("登出"));
     must((await here()) === `${ORIGIN}/login`, `${which}: after 登出 the login page is back`, await here());
     check((await sessionCookies()).length === 0, `${which}: the browser keeps the cookie no more`);
@@ -150,6 +154,7 @@ async function accounts(ctx: StudioBrowser) {
     await loads(page, () => page.clickButton("登入"));
     check((await here()) === `${ORIGIN}/` && (await page.text("h1")) === "設計師後台", `${which}: and it logs in to the same account`, `${await here()}: ${await page.text("body")}`);
     check((await page.text("main")).includes(who.threads), `${which}: signing back in retains the confirmed credit`);
+    await page.click(".account-menu > summary");
     await loads(page, () => page.clickButton("登出"));
   }
 }
@@ -1182,11 +1187,16 @@ await withStudio(scenario === "all" ? "worker-studio" : `worker-studio-${scenari
   const asked = browser.requests.filter((r) => /^https?:/.test(r.url));
   // /favicon.ico is the browser's own asking, which the studio answers 404.
   const paths = [...new Set(asked.map((r) => `${r.method} ${new URL(r.url).pathname.replace(/\/works\/[0-9a-f]{32}/, "/works/<ID>")}`))].sort();
-  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /copy-registration.js", "GET /editor.js", "GET /favicon.ico", "GET /guidelines/lily.png", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/copy.png", "GET /works/<ID>/long.png", "GET /works/<ID>/original.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /threads/code", "POST /works", "POST /works/<ID>", "POST /works/<ID>/picture", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));
+  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /account", "GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /copy-registration.js", "GET /editor.js", "GET /favicon.ico", "GET /guidelines/lily.png", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/copy.png", "GET /works/<ID>/long.png", "GET /works/<ID>/original.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /threads/code", "POST /works", "POST /works/<ID>", "POST /works/<ID>/picture", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));
 });
 
 if (failures > 0) {
   console.error(`\n${failures} check(s) failed`);
   process.exit(1);
+}
+if (scenario === "all" || scenario === "account") {
+  const settings = spawnSync(process.execPath, ["--experimental-strip-types", "--test", join(web, "test", "worker-studio-account.ts")], { stdio: "inherit" });
+  if (settings.error) throw settings.error;
+  if (settings.status !== 0) process.exit(settings.status ?? 1);
 }
 console.log("\nall checks passed");

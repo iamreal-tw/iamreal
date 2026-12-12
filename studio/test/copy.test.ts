@@ -159,7 +159,7 @@ test("the page of an account that is approved is the copy file's, with its works
   assert.ok(!deskPage(SETTING, ALICE, []).includes("<ul"));
   // The listed ones are by themselves, and not counted among the ten.
   const home = "設計師後台" + phoneNote() + shown(block(COPY, "設計師的作品").slice(1));
-  const at = home.indexOf("帳號Email");
+  const at = home.indexOf("帳號帳號選單");
   assert.equal(textOf(deskPage(SETTING, ALICE, [work(LISTED_WORK), work(), unnamed])), bar() + home.slice(0, at) + shown(block(COPY, "設計師的作品", 2)) + home.slice(at));
   assert.ok(deskPage(SETTING, ALICE, Array.from({ length: 10 }, () => work(LISTED_WORK))).includes('type="file"'));
 });
@@ -357,10 +357,15 @@ test("the mails are the copy file's, subject and text", () => {
 });
 
 test("the account pages and takedown controls use the copy file's words", () => {
-  const variants = [accountSettingsPage(SETTING, ALICE), emailChangePage(SETTING), emailChangeCodePage(SETTING, ALICE.email), deleteAccountPage(SETTING)];
+  const variants = [accountSettingsPage(SETTING, ALICE), emailChangePage(SETTING), emailChangeCodePage(SETTING, ALICE.email), deleteAccountPage(SETTING, ALICE)];
   for (const [i, variant] of variants.entries()) assert.equal(textOf(variant), bar() + shown(block(COPY, "帳號設定", i)));
   assert.deepEqual(Object.values(ACCOUNT_PROBLEMS), block(COPY, "帳號設定", 4));
   assert.match(variants[3]!, /href="\/#works">作品清單<\/a>/);
+  const waiting = deleteAccountPage(SETTING, { ...ALICE, registration: { status: "waiting", code: "7K2Q9F" } });
+  const [back] = block(COPY, "帳號設定", 5);
+  const deleteCopy = block(COPY, "帳號設定", 3).filter((line) => !line.includes("[作品清單]"));
+  deleteCopy[deleteCopy.length - 1] = back!;
+  assert.equal(textOf(waiting), bar() + shown(deleteCopy));
   const [advice, request, sent, unlisted] = block(COPY, "要求下架");
   const listed = work(LISTED_WORK);
   const statuses = (active: boolean): ReadonlyMap<string, boolean> => new Map([[listed.id, active]]);

@@ -34,7 +34,7 @@ import { CHECK_ACCOUNTS } from "../../worker/src/face-check.ts";
 import type { AskedByStudio, FaceProof } from "../../worker/src/studio-listing.ts";
 import { SESSION_MS, accountsOf } from "./accounts.ts";
 import { FACE_MOST_BYTES, NAME_MOST as WORK_NAME_MOST, SERIES_NAME_MOST, isWords } from "../../worker/src/face-list.ts";
-import type { Account, Signup } from "./account.ts";
+import { hasConfirmedThreads, type Account, type Signup } from "./account.ts";
 import { accountSettingsPage, deleteAccountPage, emailChangeCodePage, emailChangePage } from "./account-pages.ts";
 import { emailOf, fileOf, formOf, lineOf } from "./forms.ts";
 import { ASSURANCE, LOW_CONTRAST, guidelinesPage } from "./guidelines.ts";
@@ -126,9 +126,9 @@ const forAccount =
 
 /** Work and settings routes require a confirmed Threads account. */
 const forDesigner = (answers: (asked: Asked, designer: Designer) => Promise<Response>) =>
-  forAccount((asked, designer) => designer.account.threads === null || designer.account.registration !== undefined
-    ? Promise.resolve(seeOther("/"))
-    : answers(asked, designer));
+  forAccount((asked, designer) => hasConfirmedThreads(designer.account)
+    ? answers(asked, designer)
+    : Promise.resolve(seeOther("/")));
 
 type WorkRequest = Asked & { readonly previewAccount: string | null };
 
@@ -336,11 +336,11 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     }
     return seeOther("/account");
   }),
-  "GET /account/delete": forAccount(async ({ setting }) => page(200, deleteAccountPage(setting))),
-  "POST /account/delete": forAccount(async ({ request, setting, env, ctx }, { token }) => {
+  "GET /account/delete": forAccount(async ({ setting }, { account }) => page(200, deleteAccountPage(setting, account))),
+  "POST /account/delete": forAccount(async ({ request, setting, env, ctx }, { token, account }) => {
     const form = await formOf(request);
     if (form === null) return text(400, "bad request\n");
-    if (form.get("confirm") !== "yes") return page(400, deleteAccountPage(setting, "confirm"));
+    if (form.get("confirm") !== "yes") return page(400, deleteAccountPage(setting, account, "confirm"));
     if (await accountsOf(env).deleteAccount(token, now().getTime())) reportReviewCounts(env, ctx);
     return seeOther("/login", { "Set-Cookie": NO_SESSION_COOKIE });
   }),
@@ -394,15 +394,15 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const result = await accounts.changeThreads(token, threads, revision, action);
     if (result === "confirmation_updated") {
       reportReviewCounts(env, ctx);
-      return seeOther("/threads/change");
+      return seeOther(action === "cancel" ? "/account" : "/threads/change");
     }
     if (typeof result === "object") {
       reportReviewCounts(env, ctx);
       return await sendMail(env, setting, result.email, { kind: "threads_confirmed" })
-        ? seeOther("/")
+        ? seeOther("/account")
         : page(502, threadsChangeMailProblemPage(setting));
     }
-    if (result === "saved") return seeOther("/");
+    if (result === "saved") return seeOther("/account");
     if (result === "gone") return seeOther("/login");
     const current = await accounts.accountOf(token, now().getTime());
     if (current === null) return seeOther("/login");
