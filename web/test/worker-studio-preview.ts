@@ -203,6 +203,15 @@ try {
       const m = document.querySelector(".preview-long .preview-mark").getBoundingClientRect();
       return m.left >= win.left && m.right <= win.right;
     })()`), "the mark stays in the viewport while panning");
+    for (let count = 0; count < 5; count++) await page.click("#zoom-in");
+    for (const top of [0, 3000]) {
+      await page.eval(`document.querySelector(".preview-card-window").scrollTo(3000, ${top})`);
+      await page.waitFor(`(() => {
+        const win = document.querySelector(".preview-card-window").getBoundingClientRect();
+        const mark = document.querySelector(".preview-long .preview-mark").getBoundingClientRect();
+        return mark.top >= win.top && mark.bottom <= win.bottom && mark.left >= win.left && mark.right <= win.right;
+      })()`, "panning at maximum zoom keeps the preview mark visible");
+    }
     await page.click("#preview-fit");
     await account("short");
     for (const view of ["desktop", "phone", "link", "small"]) {
@@ -221,7 +230,7 @@ try {
   await account("custom");
   await page.type("#preview-account", custom);
   await saveAppearance(page, "ink");
-  await page.waitFor('!document.querySelector("#work-submit button").disabled', "ink passes the contrast check");
+  await page.waitFor('!!document.querySelector("#work-contrast [data-guideline-rules]")', "ink passes the contrast check");
   await marked(page, ".canvas .live-card", 6);
   // Load the replacement at the first comparison width.
   await resize(page, widths[0]);

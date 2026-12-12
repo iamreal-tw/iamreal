@@ -499,17 +499,16 @@ function saveStatus(problem: WorkProblem | null): Html {
 </div>`;
 }
 
-function submitAction(work: Work, topics: Topics, unsaved = false): Html {
-  return html`<button type="submit"${unsaved || !allowedSubjects(work.subjects, topics) || missingOf(work).length ? html` disabled` : ""}>送審</button>`;
-}
-
-function submitNote(work: Work, topics: Topics): Html {
-  const missing = missingOf(work);
-  if (!missing.includes("subjects") && !allowedSubjects(work.subjects, topics)) missing.push("subjects");
-  return missing.length ? html`<p>送審之前，還需要：</p>
+function submissionControls(work: Work, topics: Topics, unsaved = false) {
+  const topicProblem = topics === null ? TOPIC_MESSAGES.unavailable : topics.length === 0 ? TOPIC_MESSAGES.empty
+    : allowedSubjects(work.subjects, topics) ? null : TOPIC_MESSAGES.stale;
+  const missing = missingOf(work).filter(field => field !== "subjects" || !topicProblem);
+  const canSubmit = !unsaved && !topicProblem && missing.length === 0;
+  const note = html`${topicProblem ? html`<p>${topicProblem}</p>` : ""}${missing.length ? html`<p>送審之前，還需要：</p>
 <ul>
 ${missing.map((m) => html`<li>${MISSING[m]}</li>`)}
-</ul>` : html``;
+</ul>` : ""}`;
+  return { canSubmit, note };
 }
 
 function appearanceResult(work: Work, appearance: typeof APPEARANCES[number]): string {
@@ -546,7 +545,7 @@ ${previewAccounts(owner).map(({ which, account }) => markedPreview(proofCard(che
 /** The settings form, including the values from an unaccepted save. */
 function changePart(work: Work, typed: WorkFields, series: readonly Series[], seriesTyped: SeriesTyped, topics: Topics): Html {
   return html`<form id="work-editor" method="post" action="/works/${work.id}" autocomplete="off">
-<input type="hidden" name="details" value="yes">
+<input type="hidden" name="step" value="details">
 <input type="hidden" name="appearance" value="${appearanceOf(typed)}">
 <input type="hidden" name="revision" value="${work.revision}">
 <h2>作品資料</h2>
@@ -581,6 +580,7 @@ ${pictureField("replacement-picture")}
 
 /** The workbench fragments from one committed revision. */
 function savedPreview(work: Work, topics: Topics) {
+  const { canSubmit, note } = submissionControls(work, topics);
   return {
     revision: work.revision,
     name: nameOf(work),
@@ -591,8 +591,14 @@ function savedPreview(work: Work, topics: Topics) {
       long: previewFrames(work.contrasts, CHECK_ACCOUNTS[1]).map((frame) => frame.text).join(""),
     },
     subjects: subjectBoxes(work.subjects, topics).text,
-    submit: submitAction(work, topics).text,
-    submitNote: submitNote(work, topics).text,
+    // Already-open single-page editors replace the whole navigation form and the delete revision.
+    submit: html`<form method="get" action="/works/${work.id}/submit">
+<input type="hidden" name="revision" value="${work.revision}">
+<button type="submit"${canSubmit ? "" : html` disabled`}>前往送審</button>
+</form>
+<input type="hidden" form="delete-work" name="revision" value="${work.revision}">`.text,
+    canSubmit,
+    submitNote: note.text,
   };
 }
 
@@ -745,7 +751,7 @@ ${work.state === "returned" ? html`<p>修改之後，可以再次送審。</p>` 
 ${problemOf(setting, problem)}
 ${editable ? html`<form id="work-editor" method="post" action="/works/${work.id}" data-appearance="${appearanceOf(work)}" autocomplete="off">
 <input type="hidden" name="revision" value="${work.revision}">
-<input type="hidden" name="canvas" value="yes">
+<input type="hidden" name="step" value="canvas">
 </form>
 ${appearanceChoices(work, previewAccount)}` : ""}
 <section class="work-guidelines">
@@ -789,6 +795,7 @@ export function submitPage(setting: StudioSetting, work: Work, problem: WorkProb
   owner = null, series = [], topics = null, typed, seriesTyped = { series: work.series?.id ?? "none", name: "" },
 }: { owner?: string | null; series?: readonly Series[]; topics?: Topics; typed?: WorkFields; seriesTyped?: SeriesTyped } = {}): string {
   const title = `送審：${nameOf(work)}`;
+  const { canSubmit, note } = submissionControls(work, topics, !!typed);
   const card = proofCard(checkWords(owner ?? CHECK_ACCOUNTS[0]), { face: faceOf(typed ?? work), picturePath: `/works/${work.id}/copy.png?picture=${work.pictureVersion}`, heading: "h2" });
   return page(setting, title, html`<header class="work-toolbar">
 <div class="work-identity">
@@ -826,8 +833,8 @@ ${TERMS.map((p) => html`<p>${p}</p>`)}
 <label class="check"><input type="checkbox" name="rights" value="yes" required> ${CONFIRM_RIGHTS}</label>
 <label class="check"><input type="checkbox" name="agree" value="yes" required> ${AGREE_TO_TERMS}</label>
 <noscript><p>本網站只會送出已儲存的作品內容。如有修改，請先按「儲存作品」再送審。</p></noscript>
-<div id="work-submit-note" role="status">${submitNote(work, topics)}</div>
-<div id="work-submit">${submitAction(work, topics, !!typed)}</div>
+<div id="work-submit-note" role="status">${note}</div>
+<div id="work-submit"><button type="submit"${canSubmit ? "" : html` disabled`}>送審</button></div>
 <p class="note">送審之後不能修改。審核的結果會顯示在作品的頁面上；作品上架或被退回時，會寄信通知你。</p>
 </form>
 </div>

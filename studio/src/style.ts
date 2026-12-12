@@ -505,6 +505,7 @@ main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: 
 #picture-history:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 8px; }
 #picture-history button { width: auto; margin: 0; }
 #picture-comparison:not([hidden]) {
+  width: 100%;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
@@ -901,6 +902,7 @@ summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-off
   overflow: auto;
   display: flex;
 }
+[data-preview-part="standard"] .preview-band { top: clamp(var(--mark-top, 0px), 36%, var(--mark-bottom, 100%)); }
 [data-preview-part="standard"] .preview-card-stage { flex: none; width: 100%; margin: auto; }
 .canvas .preview-card-stage figure { margin: 0; }
 .canvas [data-preview-part="small"] { max-width: 100%; margin: auto; }

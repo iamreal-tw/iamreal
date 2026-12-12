@@ -490,6 +490,24 @@ async function autosave(ctx: Workspace) {
   await loads(page, () => page.click("#work-submit button"));
   check(await visible("#work-submit-note") && await page.eval<boolean>('document.querySelector("#work-submit button").disabled'), "an incomplete draft can read the terms and see the missing fields");
   await baseline("details", { focus: "#name" });
+  await baseline("terms", { focus: ".terms" });
+  await ctx.keyPress("Tab", 9);
+  await ctx.keyPress("Tab", 9);
+  check(await page.eval<boolean>('document.activeElement.matches("input[name=agree]:focus-visible")'),
+    "both agreements follow the scrollable terms in the tab order");
+  for (const w of [1024, 1440, 1920]) {
+    await ctx.width(w);
+    check(await page.eval<boolean>(`(() => {
+      document.querySelector("#work-submit").scrollIntoView({ block: "end" });
+      return document.activeElement.getBoundingClientRect().top > 0
+        && document.querySelector("#work-submit-note").getBoundingClientRect().bottom < innerHeight;
+    })()`), w + ": missing fields and agreement are visible together");
+    // Full-page capture resets the scroll position of the submission pane.
+    await page.eval("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+    const { data } = await page.send("Page.captureScreenshot", { format: "png" });
+    writeFileSync(join(ctx.screens, `studio-missing-${w}.png`), Buffer.from(data, "base64"));
+  }
+  await ctx.width(DESKTOP);
   await page.type("#name", "百合");
   const plants = 'input[name="subject"][value="plants"]';
   const newSeries = 'input[name="series"][value="new"]';

@@ -476,27 +476,26 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (appearance !== null && !isAppearance(appearance)) return text(400, "bad request\n");
     const ink = appearance === null ? form.get("ink") : appearance === "ink" ? "dark" : "light";
     if (ink !== "light" && ink !== "dark") return text(400, "bad request\n");
-    const canvas = form.get("canvas") === "yes";
-    const details = form.get("details") === "yes";
-    const versioned = autosave || appearance !== null || canvas || details;
+    const step = form.get("step");
+    const versioned = autosave || appearance !== null || step !== null;
     const saveChanged = async (): Promise<Response> => {
       if (autosave) return saveProblem("save_changed");
       const current = await accounts.work(token, work.id, now().getTime());
       if (!current || !mayChange(current)) return notChanged(asked, token, current);
-      return details ? showDetails(asked, token, current, "changed") : showWork(asked, token, current, { problem: "changed" });
+      return step === "details" ? showDetails(asked, token, current, "changed") : showWork(asked, token, current, { problem: "changed" });
     };
     if (versioned && form.get("revision") !== String(work.revision)) return saveChanged();
-    const name = canvas ? work.name : (form.get("name") ?? "").trim();
+    const name = step === "canvas" ? work.name : (form.get("name") ?? "").trim();
     const shade = appearance === null ? form.get("shade") : appearance === "ink" ? null : appearance;
     if (shade !== null && shade !== "yes" && !isShade(shade)) return text(400, "bad request\n");
     // Autosave sends the remembered level even if it was chosen just before
     // switching to dark ink. Older form posts omit or ignore it with dark ink.
     const selected = ink === "dark" && !autosave ? null : shade === "yes" ? readShade(true)! : shade;
     const topics = await readTopics(env.BACK_END);
-    const subjects = canvas ? [] : form.getAll("subject");
+    const subjects = step === "canvas" ? [] : form.getAll("subject");
     // Each checkbox occurs once. A duplicate is a malformed form, not a retired topic.
     if (new Set(subjects).size !== subjects.length) return text(400, "bad request\n");
-    const keepSubjects = canvas || !subjects.length && form.get("keep-subjects") === "yes";
+    const keepSubjects = step === "canvas" || !subjects.length && form.get("keep-subjects") === "yes";
     const chosen = form.get("series");
     const series = { series: chosen ?? work.series?.id ?? "none", name: (form.get("series_name") ?? "").trim() };
     const fieldsOf = (of: Work): WorkFields => ({ name, ink, shade: selected ?? of.shade, subjects: keepSubjects ? of.subjects : subjects });
@@ -527,7 +526,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       }
       const saved = await accounts.changeWork(token, of, fields, contrasts, null, now().getTime(), choice);
       if (typeof saved !== "string") {
-        return autosave ? json(200, savedSettings(saved, await accounts.series(token, now().getTime()), topics)) : seeOther(workAddress(work.id) + (details ? "/submit" : ""));
+        return autosave ? json(200, savedSettings(saved, await accounts.series(token, now().getTime()), topics)) : seeOther(workAddress(work.id) + (step === "details" ? "/submit" : ""));
       }
       if (saved === "series") return refused("series");
       if (versioned) return saveChanged();

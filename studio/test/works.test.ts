@@ -112,7 +112,6 @@ function chunksOf(file: Uint8Array): string[] {
 const rounded = (contrasts: readonly BlockContrast[]): unknown[] => contrasts.map((c) => [c.block, c.account, c.contrast.toFixed(6)]);
 const READ = "卡上的字和記號都清楚，和後面的圖的對比都達到 3 以上。";
 const NOT_READ = "下列的字或記號不清楚";
-
 const selectedAppearance = (page: string): string | undefined =>
   /name="appearance" value="([^"]+)" form="work-editor" checked/.exec(page)?.[1];
 
@@ -309,7 +308,7 @@ describe("a work", () => {
     const settings = { REVIEW, CODES_PER_DAY: "1000" };
     const save = (fields: Record<string, string>) => post(path, { appearance: "none", ...fields }, alice, { ...SAME, Accept: "application/json" });
     assert.equal((await save({ revision: "1", subject: "plants" })).status, 200);
-    assert.match(await (await get(path, alice)).text(), /value="plants" checked/);
+    assert.match(await (await get(path + "/submit", alice)).text(), /value="plants" checked/);
     await studio.setSettings({ ...settings, TEST_TOPICS_UNAVAILABLE: true });
     try {
       const cleared = await save({ revision: "2" });
@@ -840,10 +839,10 @@ test("canvas and details round-trip independently, and an older details tab cann
   const first = await get(details, alice);
   assert.equal(first.status, 200);
   assert.ok((await first.text()).includes("署名：@alice"));
-  const fields = { details: "yes", revision: "1", appearance: "none", name: "百合", series: "new", series_name: "花", subject: "plants" };
+  const fields = { step: "details", revision: "1", appearance: "none", name: "百合", series: "new", series_name: "花", subject: "plants" };
   const saved = await post(path, fields, alice);
   assert.equal(saved.headers.get("Location"), details);
-  const canvas = await post(path, { canvas: "yes", appearance: "deep", revision: "2" }, alice);
+  const canvas = await post(path, { step: "canvas", appearance: "deep", revision: "2" }, alice);
   assert.equal(canvas.status, 303);
   const reopened = await (await get(details, alice)).text();
   for (const field of ['value="百合"', 'checked> 花</label>', 'value="plants" checked', 'name="appearance" value="deep"']) {

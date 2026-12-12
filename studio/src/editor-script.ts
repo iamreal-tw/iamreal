@@ -35,6 +35,7 @@ if (document.querySelector("#work-editor")) {
   let saving;
   let timer;
   let replacing = false;
+
   function warnOfChanges(event) {
     event.preventDefault();
     event.returnValue = true;
@@ -70,7 +71,7 @@ if (document.querySelector("#work-editor")) {
     confirmation.reset();
     confirmation.elements.revision.value = result.revision;
     if (edit !== savedEdit) return;
-    submit.innerHTML = result.submit;
+    submit.querySelector("button").disabled = !result.canSubmit;
     submitNote.innerHTML = result.submitNote;
     const heading = document.querySelector("h1");
     heading.textContent = "送審：" + result.name;
@@ -93,6 +94,16 @@ if (document.querySelector("#work-editor")) {
     if (saving || savedEdit === edit) return saving;
     saving = saveSettings().finally(() => { saving = undefined; });
     return saving;
+  }
+
+  // Wait for an earlier request, then flush only the edit that prompted navigation or replacement.
+  async function flush() {
+    const requested = edit;
+    clearTimeout(timer);
+    await saving;
+    if (requested !== edit || !error.hidden) return false;
+    if (edit !== savedEdit) await save();
+    return requested === edit && edit === savedEdit;
   }
 
   async function saveSettings() {
@@ -247,6 +258,13 @@ if (document.querySelector("#work-editor")) {
     const actual = ${contract.pageCopyWidthPx};
     let scale;
 
+    // At high zoom the mark's normal position can scroll off either vertical edge.
+    function keepMarkVisible() {
+      viewport.style.setProperty("--mark-top", viewport.scrollTop + 26 + "px");
+      viewport.style.setProperty("--mark-bottom", viewport.scrollTop + viewport.clientHeight - 26 + "px");
+    }
+    viewport.addEventListener("scroll", keepMarkVisible);
+
     function drawZoom() {
       if (cardContext.dataset.previewPart !== "standard") {
         stage.style.removeProperty("width");
@@ -254,6 +272,7 @@ if (document.querySelector("#work-editor")) {
       }
       const width = scale ? actual * scale : Math.min(viewport.clientWidth, viewport.clientHeight * ${contract.card.widthUnits / contract.card.heightUnits});
       stage.style.width = Math.floor(width) + "px";
+      keepMarkVisible();
       document.querySelector("#zoom-level").value = Math.round(width / actual * 100) + "%";
     }
 
@@ -335,14 +354,9 @@ if (document.querySelector("#work-editor")) {
       pictureError.textContent = "";
       pictureStatus.textContent = pictureStatus.dataset.pending;
       try {
-        await saving;
-        if (edit !== savedEdit) {
-          clearTimeout(timer);
-          await save();
-          if (edit !== savedEdit) {
-            pictureError.textContent = error.textContent;
-            return;
-          }
+        if (!await flush()) {
+          pictureError.textContent = error.textContent;
+          return;
         }
         let original;
         if (!restoring) {
@@ -477,12 +491,7 @@ if (document.querySelector("#work-editor")) {
     event.preventDefault();
     if (!error.hidden) { retry.focus(); return; }
     const target = event.currentTarget;
-    const leavingEdit = edit;
-    clearTimeout(timer);
-    await saving;
-    if (leavingEdit !== edit) return;
-    if (edit !== savedEdit && error.hidden) await save();
-    if (edit !== leavingEdit || edit !== savedEdit || replacing) return;
+    if (!await flush() || replacing) return;
     if (target === submit) submit.requestSubmit();
     else location.assign(target.href);
   }

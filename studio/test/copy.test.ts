@@ -15,7 +15,7 @@ import { PROBLEMS, changeThreadsPage, codePage, loginPage, completeThreadsPage, 
 import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
 import type { Work } from "../src/work.ts";
 import { TERMS, TERMS_SHA256 } from "../src/terms.ts";
-import { TEMPLATE, WORK_PROBLEMS, deskPage, listingResult, submitPage, workPage } from "../src/work-pages.ts";
+import { TEMPLATE, WORK_PROBLEMS, deskPage, listingResult, savedPicture, savedSettings, submitPage, workPage } from "../src/work-pages.ts";
 import { SOURCE_IMAGE_COPY } from "../src/source-image-script.ts";
 import { REVIEW_PROBLEMS, designersPage, registrationsPage, reviewProblemPage } from "../src/review/pages.ts";
 import { REVIEW_WORK_PROBLEMS, refusedSays, reviewWorkPage, reviewWorksPage } from "../src/review/work-pages.ts";
@@ -190,6 +190,22 @@ test("the canvas opens work details even before the name and topics are chosen",
   assert.ok(details.includes('class="preview-mark"') && details.includes('disabled>送審'));
 });
 
+test("the submission action gives the actual topic problem, and an older editor can still proceed", () => {
+  const draft = work();
+  const [unavailable, empty, stale] = block("studio-topics.md", "分類提示");
+  for (const [topics, reason] of [[null, unavailable], [[], empty], [originalTopics.filter(t => t.code !== "plants"), stale]] as const) {
+    const details = submitPage(SETTING, draft, null, { topics });
+    const action = details.split('id="work-submit-note"')[1]!;
+    assert.ok(action.includes(reason!) && action.includes("disabled>送審"));
+    assert.ok(!action.includes("勾選至少一個分類"));
+  }
+  for (const result of [savedSettings(draft, [], originalTopics), savedPicture(draft, originalTopics)]) {
+    assert.ok(result.submit.includes(`<form method="get" action="/works/${draft.id}/submit">`));
+    assert.ok(result.submit.includes(`form="delete-work" name="revision" value="${draft.revision}"`));
+    assert.ok(result.submit.includes(shown(block(COPY, "舊版編輯器"))));
+  }
+});
+
 test("the page of a work is the copy file's, and what is wrong with it is the copy file's line for each block", () => {
   const editor = workPage(SETTING, work(), null, { topics: originalTopics });
   const [pending, saved, failed, retry] = block(COPY, "自動儲存的狀態");
@@ -288,6 +304,7 @@ test("what the list and the page of a work say of its state is the copy file's",
   }
   const said = (n: number): string => shown(block(COPY, "一件作品", n));
   const inReviewPage = workPage(SETTING, inReview, null, { topics: originalTopics });
+  assert.ok(inReviewPage.includes(shown(block(COPY, "唯讀作品"))));
   const approvedPage = workPage(SETTING, approved, null, { topics: originalTopics });
   assert.ok(textOf(inReviewPage).includes(said(4)) && textOf(inReviewPage).includes(said(7)));
   assert.ok(textOf(approvedPage).includes(said(5)) && textOf(approvedPage).includes(said(7)));

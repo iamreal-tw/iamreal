@@ -69,11 +69,11 @@ pnpm typecheck   # 型別檢查
 | `POST /login/code` | 試驗證碼：`email`、`code`（從註冊頁來的那一頁另外帶著 `threads`，要和驗證碼保存的資料相同）。對了就設 cookie、`303` 到 `/`；不對就再回那一頁 | 是 |
 | `POST /logout` | 登出：存著的登入狀態作廢、清掉 cookie，`303` 到 `/login` | 是 |
 | `POST /works` | 上傳一件作品（`multipart/form-data`）：`picture`。`303` 到它的頁；圖沒有被接受就回 `/` 那一頁，寫原因 | 是 |
-| `GET /works/:work` | 一件作品：檢查的結果、兩張預覽、改它的表單 | |
-| `POST /works/:work` | 改名稱、字色、漸層、分類和系列。自動儲存帶 `Accept: application/json` 和 `revision`，回同一版的對比、紅框和送審條件。舊表單收到 `303` | 是 |
+| `GET /works/:work` | 草稿和被退回的作品開啟畫布，其他作品只供檢視 | |
+| `POST /works/:work` | 畫布（`step=canvas`）改字色和漸層，送審頁（`step=details`）改名稱、分類和系列。自動儲存帶 `Accept: application/json` 和 `revision`，回同一版的對比、紅框和送審條件。舊表單收到 `303` | 是 |
 | `POST /works/:work/picture` | 換圖（`multipart/form-data`）：`picture`。其他的不變 | 是 |
 | `POST /works/:work/delete` | 刪除自己的草稿或被退回的作品。`confirm` 要是 `yes`，`revision` 要和作品目前的版本相同。`303` 回 `/`，從作品選單刪除時保留 `state` 篩選 | 是 |
-| `GET /works/:work/submit` | 送審頁。現在不能送審的作品回作品頁 | |
+| `GET /works/:work/submit` | 填寫作品資料、閱讀條款和送審。草稿缺項仍可開啟，不能再編輯的作品回作品頁 | |
 | `POST /works/:work/submit` | 送審的 `rights` 和 `agree` 都要是 `yes`，`terms` 是頁面上那一版條款的 SHA-256，`revision` 是頁面上那一版作品。`303` 回它的頁 | 是 |
 | `POST /works/:work/withdraw` | 將送審中的作品撤回成草稿，`revision` 要符合頁面上那一版作品。`303` 回作品頁，狀態或版本不符時回 `409` | 是 |
 | `GET /works/:work/short.png`、`GET /works/:work/long.png` | 預覽：短的帳號、30 個字元的帳號 | |
