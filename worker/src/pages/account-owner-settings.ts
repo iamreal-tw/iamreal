@@ -27,7 +27,7 @@ ${cards.length === 0 ? noAccountCards(owner) : html``}
 <fieldset class="settings-scope" aria-labelledby="owner-settings-title">
 <label><input type="radio" name="scope" value="none"> <span>不讓任何一張顯示我的帳號</span></label>
 <label><input type="radio" name="scope" value="only"> <span>只讓這一張顯示我的帳號</span></label>
-${owner === undefined ? html`` : html`<label><input type="radio" name="scope" value="clear"> <span>我要讓島民證明恢復顯示我的帳號</span></label>`}
+${owner === undefined ? html`` : html`<label><input type="radio" name="scope" value="clear"> <span>恢復顯示我的帳號</span></label>`}
 </fieldset>
 <fieldset class="settings-proofs" data-owner-proofs hidden>
 <legend>選擇你自己簽署的那張島民證明</legend>
