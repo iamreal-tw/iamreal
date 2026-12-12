@@ -18,6 +18,7 @@ export interface Store {
 
   verify(credential: string, product: string, deadline?: number): Promise<Verification>;
   acknowledge?(credential: string, product: string, deadline: number): Promise<"ok" | "temporary" | "unavailable">;
+  paused?(): Promise<boolean>;
   revoked?(purchase: Purchase, timeout?: number): Promise<boolean>;
   revocations?(window: Window, cursor: string | null): Promise<{ revoked: string[]; next: string | null }>;
 }

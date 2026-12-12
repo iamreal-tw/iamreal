@@ -106,6 +106,7 @@ export function apple(env: Env): Store | null {
       const cancelled = purchase.product === product && await revoked(purchase);
       return { state: cancelled || signed.revoked ? "revoked" : "active", purchase };
     },
+    paused: () => limits.storePaused(),
     revoked,
   };
 }

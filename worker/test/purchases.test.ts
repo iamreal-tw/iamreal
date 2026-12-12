@@ -459,11 +459,13 @@ test("without an acknowledgement key the shop still collects revocations and ale
   assert.deepEqual(await register(key), error("purchase_revoked"));
 });
 
-async function permittedCard(credential: string) {
+async function permittedCard(credential: string, store = "google") {
   const scoped_id = newCard();
   const { face_permit } = await mustSubmit(worker, await sub(worker, scoped_id, root, "threads:alice"), "threads first");
   return {
-    choose: () => post("card-face", { face_permit, scope_string: TEST_SCOPE, scoped_id, face: "paid", store: "google", credential }),
+    choose: () => post("card-face", { face_permit, scope_string: TEST_SCOPE, scoped_id, face: "paid", store, credential }),
+    free: () => post("card-face", { face_permit, scope_string: TEST_SCOPE, scoped_id, face: "free" }),
+    without: () => post("card-face", { face_permit, scope_string: TEST_SCOPE, scoped_id, face: "paid" }),
     page: async () => (await worker.fetch("/p/" + scoped_id.slice(0, 10))).text(),
   };
 }
@@ -711,6 +713,157 @@ test("Apple refuses malformed chains, signatures and unrelated entitlements befo
   assert.deepEqual(await appleRegister(transaction(id, { productId: "another" })), error("product_mismatch"));
   assert.equal(appleCalls.length, before);
   assert.deepEqual(await appleRegister(valid), active);
+});
+
+for (const store of ["apple", "google"]) {
+  test(store + " transfers one purchase, then rolls back only its current assignment on a refund", { timeout: 30000 }, async () => {
+    await freshShop();
+    const id = "2000000000000081";
+    const credential = store === "apple" ? transaction(id) : id;
+    const a = await permittedCard(credential, store), b = await permittedCard(credential, store);
+    await worker.emptyConnectionLog();
+    assert.deepEqual(await a.without(), error("purchase_required"));
+    const hold = holdRequest(store === "apple" ? "apple:" + id : id);
+    const choice = a.choose();
+    try {
+      await hold.wait(choice);
+      assert.equal((await b.choose()).status, 200);
+      assert.match(await b.page(), /proof-card face-picture/);
+    } finally {
+      hold.release();
+    }
+    assert.equal((await choice).status, 200);
+    assert.match(await b.page(), /proof-card face-island/);
+    assert.equal((await b.free()).status, 200);
+    assert.match(await a.page(), /proof-card face-picture/);
+    await worker.proofLog.holdAlarm(true);
+    assert.ok(await worker.proofLog.beginRebuild("paid-faces"));
+    for (let n = 0; (await worker.proofLog.rebuildStatus())!.status === "running"; n++) {
+      assert.ok(n < 20);
+      await worker.proofLog.runAlarm();
+    }
+    assert.equal((await worker.proofLog.rebuildStatus())!.status, "swapped");
+    assert.match(await a.page(), /proof-card face-picture/);
+    if (store === "apple") appleResponses.set(id, transaction(id, { revocationDate: clock.getTime() }));
+    else voided.push(id);
+    await advance(86400);
+    await worker.runSchedule();
+    assert.match(await a.page(), /proof-card face-island/);
+    assert.match(await b.page(), /proof-card face-picture/);
+    appleResponses.delete(id);
+    assert.deepEqual(await post("purchases", { store, credential, product_id: product }), error("purchase_revoked"));
+    assert.deepEqual(await worker.connectionLog(), []);
+    assert.ok(!worker.logLines().join("").includes(id));
+    await worker.proofLog.runAlarm();
+    const files = await worker.files("proof-log/");
+    assert.ok(files.length);
+    for (const file of files) assert.ok(!new TextDecoder().decode(file.bytes).includes(id));
+  });
+}
+
+test("Apple retries a persistent lookup failure each hour without rescanning successful purchases", async () => {
+  await freshShop();
+  await advance(840);
+  const bad = "2000000000000077", good = "2000000000000078";
+  for (const id of [bad, good]) assert.deepEqual(await appleRegister(transaction(id)), active);
+  appleResponses.set(bad, 403);
+  const at = appleCalls.length;
+  await worker.runSchedule();
+  await advance(3600);
+  await worker.runSchedule();
+  appleResponses.set(bad, transaction(bad, { revocationDate: clock.getTime() }));
+  await advance(3600);
+  await worker.runSchedule();
+  assert.deepEqual(appleCalls.slice(at), [bad, good, bad, bad]);
+  appleResponses.delete(bad);
+  assert.deepEqual(await appleRegister(transaction(bad)), error("purchase_revoked"));
+  assert.deepEqual(await appleRegister(transaction(good)), active);
+});
+
+test("Apple scans in bounded pages, keeps moving after failures and warns only past seven days", { timeout: 60000 }, async () => {
+  await freshShop();
+  await advance(960);
+  const keys = Array.from({ length: 62 }, (_, i) => String(1000000000 + i));
+  for (let i = 0; i < keys.length; i++) {
+    if (i && i % 25 === 0) await advance(60);
+    assert.deepEqual(await appleRegister(transaction(keys[i]!)), active);
+  }
+  const first = keys[0]!, last = keys.at(-1)!;
+  appleResponses.set(first, 404);
+  appleResponses.set(last, transaction(last, { revocationDate: clock.getTime() }));
+  const at = appleCalls.length;
+  await worker.runSchedule();
+  assert.deepEqual(appleCalls.slice(at), keys.slice(0, 60));
+  await worker.runSchedule();
+  assert.equal(appleCalls.length, at + 60);
+  const since = worker.logLines().length;
+  assert.doesNotMatch(worker.logLines().join(""), /purchase_apple_scan_overdue/);
+  await advance(7 * 86400 + 1);
+  await worker.proofLog.restart();
+  appleResponses.set(first, transaction(first, { revocationDate: clock.getTime() }));
+  await worker.runSchedule();
+  assert.match(worker.logLines().slice(since).join(""), /purchase_apple_scan_overdue/);
+  assert.deepEqual(appleCalls.slice(at + 60).sort(), [first, ...keys.slice(60)]);
+  for (const id of [first, last]) {
+    appleResponses.delete(id);
+    assert.deepEqual(await appleRegister(transaction(id)), error("purchase_revoked"));
+  }
+});
+
+test("a revocation beats a delayed Apple restore even before the first local purchase", { timeout: 15000 }, async () => {
+  await freshShop();
+  const id = "2000000000000071";
+  const token = transaction(id);
+  const card = await permittedCard(token, "apple");
+  const hold = holdRequest("apple:" + id);
+  const pending = card.choose();
+  try {
+    await hold.wait(pending);
+    appleResponses.set(id, transaction(id, { revocationDate: clock.getTime() }));
+    assert.deepEqual(await appleRegister(token), error("purchase_revoked"));
+  } finally {
+    appleResponses.delete(id);
+    hold.release();
+  }
+  assert.deepEqual(await pending, error("purchase_revoked"));
+  assert.match(await card.page(), /proof-card face-island/);
+});
+
+test("Apple rechecks the permit after lookup and cannot write to a cleared test log", { timeout: 15000 }, async () => {
+  await freshShop();
+  const id = "2000000000000072";
+  const token = transaction(id);
+  const card = await permittedCard(token, "apple");
+  const hold = holdRequest("apple:" + id);
+  const pending = card.choose();
+  try {
+    await hold.wait(pending);
+    await advance(1860);
+  } finally {
+    hold.release();
+  }
+  assert.deepEqual(await pending, error("permit_expired"));
+  assert.match(await card.page(), /proof-card face-island/);
+  const next = await permittedCard(token, "apple");
+  assert.equal((await next.choose()).status, 200);
+  const scan = holdRequest("apple:" + id);
+  const schedule = worker.runSchedule();
+  try {
+    await scan.wait(schedule);
+    await worker.setSettings({ ...settings, clearPurchasesFor: settings.PROOF_LOG_OBJECT_NAME });
+    await worker.proofLog.restart();
+  } finally {
+    scan.release();
+  }
+  await schedule;
+  assert.match(await next.page(), /proof-card face-island/);
+  await worker.setSettings(settings);
+  await worker.proofLog.restart();
+  assert.deepEqual(await appleRegister(token), error("busy", 503));
+  const at = appleCalls.length;
+  await advance(86400);
+  await worker.runSchedule();
+  assert.equal(appleCalls.length, at);
 });
 
 test("Apple lookup errors never revoke, activate or fall back to another environment", async () => {

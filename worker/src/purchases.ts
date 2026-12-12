@@ -129,17 +129,41 @@ async function collectVoids(log: Ledger, store: Store): Promise<void> {
   }
 }
 
+async function scanOriginals(log: Ledger, store: Store): Promise<void> {
+  if (!store.revoked || await store.paused?.()) return;
+  const stop = Date.now() + 25_000;
+  let next = 0;
+  for (const lookup of await log.appleLookups()) {
+    const wait = next - Date.now();
+    if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
+    const remaining = stop - Date.now();
+    if (remaining <= 0) break;
+    next = Date.now() + 334;
+    let result: "failed" | "active" | "revoked";
+    try {
+      result = await store.revoked(lookup.purchase, Math.min(5000, remaining)) ? "revoked" : "active";
+    } catch {
+      console.error('{"event":"purchase_apple_lookup_failed"}');
+      result = "failed";
+    }
+    await log.finishAppleLookup(lookup, result);
+    if (result === "failed" && await store.paused?.()) break;
+  }
+}
+
 export async function maintainPurchases(env: Env): Promise<void> {
-  for (const make of stores.values()) {
+  // Both stores get their own budget inside the scheduler's 30 seconds.
+  await Promise.all([...stores.values()].map(async make => {
     const store = make(env);
-    if (!store) continue;
+    if (!store) return;
     const log = proofLogOf(env);
     try {
-      await collectVoids(log, store);
+      if (store.revoked) await scanOriginals(log, store);
+      else await collectVoids(log, store);
     } catch {
       console.error('{"event":"purchase_voids_failed"}');
     }
-    if (!store.retryKey) continue;
+    if (!store.retryKey) return;
     const key = await store.retryKey();
     const stop = Date.now() + 10_000;
     for (let i = 0; i < 50 && Date.now() < stop; i++) {
@@ -147,5 +171,5 @@ export async function maintainPurchases(env: Env): Promise<void> {
       if (!job) break;
       await retryJob(log, store, key, job);
     }
-  }
+  }));
 }

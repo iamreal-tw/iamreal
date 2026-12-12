@@ -40,7 +40,8 @@
 // this file decides is the back end's own: the challenge and which roots it
 // takes today (docs/api/card-proof.md).
 import { DurableObject } from "cloudflare:workers";
-import { PURCHASE_TABLES, type Job, type Remembered, type Sealed, type Status, remember, retirePurchases, revoke, choose, statusOf } from "./purchase-ledger.ts";
+import { PURCHASE_TABLES, type Job, type Remembered, type Sealed, type Status, remember, retirePurchases, revoke, choose, statusOf,
+  appleBatch, finishAppleLookup, type Lookup } from "./purchase-ledger.ts";
 import type { Purchase, Window } from "./store.ts";
 import { clearPurchasesFor, now } from "#target";
 import { sha256Hex } from "iamreal-protocol/bytes.ts";
@@ -1350,10 +1351,14 @@ export class ProofLog extends DurableObject<Env> {
     return job;
   }
 
-  /** Only the scheduled scan uses these keys (a store without a voided list). */
-  knownPurchases(store: string): string[] {
+  appleLookups(): Lookup[] {
     this.#checkTables();
-    return this.ctx.storage.sql.exec<{ tx: string }>("SELECT tx FROM purchases WHERE store=? AND status!='revoked'", store).toArray().map((p) => p.tx);
+    return this.#purchasesClosed ? [] : appleBatch(this.ctx.storage, now().getTime());
+  }
+
+  finishAppleLookup(lookup: Lookup, result: "failed" | "revoked" | "active"): void {
+    this.#checkTables();
+    if (!this.#purchasesClosed) finishAppleLookup(this.ctx.storage, lookup, result);
   }
 
   // The fixed end of a window survives retries. The last completed end advances
