@@ -900,7 +900,7 @@ function howPictures(): { picture: string[]; told: string }[] {
 }
 
 describe("how it works", () => {
-  test("every sentence of how.md, in order, with its two pictures where it places them, then the foot; its title the <h1> and each section's heading an <h2>; the two things anyone can check a numbered list; the nine limits, each led by its first sentence in bold; its seven links, to the source and the proof log, the privacy statement, the government's certificate policy and the three ways on, and no button to get one; the preview; counted", async () => {
+  test("every sentence of how.md, in order, with its two pictures where it places them, then the foot; its title the <h1> and each section's heading an <h2>; the two things anyone can check a numbered list; section 6's questions small headings, the quiz's statements each with its mark and why under it, its points led by their first sentence in bold where how.md says; its seven links, to the source and the proof log, the privacy statement, the government's certificate policy and the three ways on, and no button to get one; the preview; counted", async () => {
     await pagesWorld(worker, "2026-11-18", []);
     const res = await worker.fetch("/how");
     const page = await res.text();
@@ -941,15 +941,37 @@ describe("how it works", () => {
     const two = block("how.md", "5. ").filter((l) => /^\d+\. /.test(l));
     assert.equal(two.length, 2);
     assert.deepEqual([...main.matchAll(/<ol[^>]*>([\s\S]*?)<\/ol>/g)].map((m) => [...m[1]!.matchAll(/<li>([^<]*)<\/li>/g)].map((li) => li[1])), [two.map((l) => l.replace(/^\d+\. /, ""))]);
-    // Section 6: nine limits, each led by its first sentence in bold. A limit's words are how.md's; the page
-    // makes some of them a link, checked below.
-    const limits = block("how.md", "6. ").filter((l) => l.startsWith("· ")).map((l) => l.slice(2));
-    assert.equal(limits.length, 9, "how.md section 6 has nine limits");
-    const things = [...main.matchAll(/<li><strong>([^<]*)<\/strong>(.*?)<\/li>/g)].map((m) => m[1] + m[2]!.replace(/<a\s[^>]*>([^<]*)<\/a>/g, "$1"));
-    for (const limit of limits) {
-      const lead = limit.slice(0, limit.indexOf("。") + 1);
-      assert.ok(main.includes(`<li><strong>${lead}</strong>`) && things.includes(limit), `the limit ${lead}`);
+    // Section 6: a question or 其他限制 is a small heading; the quiz's statements, each its mark and why under it;
+    // the points under 如果島民證明用到的密碼技術被破解…… and 其他限制 led by their first sentence in bold in a list of leads, the others in a plain list. A
+    // point's words are how.md's; the page makes one of them a link, checked below.
+    const six = block("how.md", "6. ").filter((l) => l.trim() !== "");
+    const isHeading = (l: string): boolean => l === "其他限制" || (l.endsWith("？") && !l.startsWith("("));
+    assert.deepEqual([...main.matchAll(/<h3[^>]*>([^<]*)<\/h3>/g)].map((m) => m[1]), six.slice(1).filter(isHeading), "the questions and 其他限制 are the small headings");
+    assert.doesNotMatch(main, /<h3[^>]*>Q\./, "no Q. before a question");
+    const statements = six.flatMap((l, i) => (/^\((O|X)\) /.test(l) ? [{ mark: l.slice(0, 3), says: l.slice(4), why: six[i + 1]! }] : []));
+    assert.deepEqual(statements.map((s) => s.mark), ["(O)", "(X)", "(X)", "(X)", "(X)", "(X)"], "one statement right, five not");
+    const quiz = firstMatch(/<ul class="quiz">([\s\S]*?)<\/ul>/, main);
+    assert.deepEqual(
+      [...quiz.matchAll(/<li[^>]*>[\s\S]*?<\/li>/g)].map((m) => m[0]),
+      statements.map((s) => `<li${s.mark === "(O)" ? ' class="right"' : ""}><p class="statement"><span class="mark">${s.mark}</span> ${s.says}</p><p>${s.why}</p></li>`),
+    );
+    let led = false;
+    const unlink = (h: string): string => h.replace(/<a\s[^>]*>([^<]*)<\/a>/g, "$1");
+    const itemsOf = (list: string): string[] =>
+      [...main.matchAll(new RegExp(`<ul class="${list}">([\\s\\S]*?)</ul>`, "g"))].flatMap((u) => [...u[1]!.matchAll(/<li>(.*?)<\/li>/g)].map((m) => unlink(m[1]!)));
+    const leads = itemsOf("leads");
+    const plain = itemsOf("points");
+    let points = 0;
+    for (const l of six) {
+      if (isHeading(l)) led = l === "其他限制" || l.startsWith("如果島民證明用到的密碼技術被破解");
+      if (!l.startsWith("· ")) continue;
+      const point = l.slice(2);
+      const lead = point.slice(0, point.indexOf("。") + 1);
+      const want = led ? `<strong>${lead}</strong>${point.slice(lead.length)}` : point;
+      assert.ok((led ? leads : plain).includes(want), `the point ${lead}${led ? ", led in bold, in a list of leads" : ", in a plain list"}`);
+      points++;
     }
+    assert.equal(points, 12, "how.md section 6 has twelve points");
     // The page's seven links, where how.md says they go; nothing else in <main> is a link, so no button to get one.
     const linked: [string, string, string][] = [
       ["1. ", "程式碼", "https://github.com/iamreal-tw/iamreal"],

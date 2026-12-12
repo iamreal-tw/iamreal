@@ -3180,8 +3180,9 @@ body.developers .document a {
 /* Laid out after design/DESIGN.md, as wide as the site (body.prepare main): six sections after the opening, a thin
    line between each two, each laid out its own way: the card's two texts side by side; what answers the question in
    the size of a lead; the two pictures (how.md, 示意圖); what the proof log shows and its fingerprint side by side; the
-   two things anyone can check side by side, each under its number; the nine limits in two columns, each led by its
-   first sentence in bold; the three ways on in a row. */
+   two things anyone can check side by side, each under its number; what a proof proves, its questions as small
+   headings, the quiz's statements each with its mark and why under it, the points led by their first sentence in bold
+   in two columns; the three ways on in a row. */
 body.how .part {
   margin-top: var(--section);
   padding-top: var(--section);
@@ -3253,7 +3254,64 @@ body.how .two li::before {
   line-height: var(--leading-h2);
 }
 
-body.how .nine {
+/* Section 6: a small heading for each question, then its answer. */
+body.how .part h3 {
+  max-width: var(--measure);
+  margin: 56px 0 16px;
+  font-family: var(--font-display);
+  font-weight: var(--weight-heading);
+  font-size: var(--size-lead);
+  line-height: var(--leading-h3);
+  color: var(--ink);
+}
+
+body.how .part h2 + h3 {
+  margin-top: 0;
+}
+
+/* The quiz: each statement, its mark first, and why under it. */
+body.how .quiz {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+body.how .quiz li {
+  max-width: var(--measure);
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+
+body.how .quiz p {
+  margin: 0;
+}
+
+body.how .quiz .statement {
+  margin-bottom: 4px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+body.how .quiz .mark {
+  color: var(--mute);
+}
+
+body.how .quiz .right .mark {
+  color: var(--ink);
+}
+
+body.how .points {
+  max-width: var(--measure);
+  margin: 0;
+  padding-left: 1.2em;
+}
+
+body.how .points li + li {
+  margin-top: 12px;
+}
+
+/* Points led by their first sentence in bold, in two columns. */
+body.how .leads {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   column-gap: var(--column-gap);
@@ -3262,12 +3320,12 @@ body.how .nine {
   list-style: none;
 }
 
-body.how .nine li {
+body.how .leads li {
   padding: 20px 0;
   border-top: 1px solid var(--line);
 }
 
-body.how .nine strong {
+body.how .leads strong {
   display: block;
   margin-bottom: 6px;
   font-family: var(--font-display);
@@ -5314,7 +5372,7 @@ body.account-not-a-name .title {
 
   body.how .texts,
   body.how .two,
-  body.how .nine {
+  body.how .leads {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -5324,7 +5382,8 @@ body.account-not-a-name .title {
   }
 
   body.how .says,
-  body.how .nine strong,
+  body.how .part h3,
+  body.how .leads strong,
   body.how .ways a {
     font-size: var(--size-lead-phone);
   }
