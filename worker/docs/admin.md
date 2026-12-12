@@ -2,6 +2,21 @@
 
 管理後台是維護者看回饋、標記處理狀態的地方（ADR-0041「管理後台」，[#612](https://github.com/iamreal-tw/iamreal/issues/612)）。程式在 [`src/admin/`](../src/admin)，測試在 [`test/admin.test.ts`](../test/admin.test.ts)。能進入管理後台的身分有兩種：維護者用一次性密碼登入，維護者電腦上的 AI 用 service token 進入（[AI 用 service token 進來](#ai-用-service-token-進來)，[#614](https://github.com/iamreal-tw/iamreal/issues/614)）；AI 能做的事比維護者少。Cloudflare 上先設好的項目和施工前查清楚的事，寫在下面從[Cloudflare 上設了什麼](#cloudflare-上設了什麼)起的幾節（[#611](https://github.com/iamreal-tw/iamreal/issues/611)）。
 
+### 處理投稿卡面的下架和恢復申請
+
+在「卡面」找出作品，核對代號與圖文。設計師來信要求代辦時選「設計師要求」，策展或技術問題選各自的原因。這三種都不加違規限制。舊件缺下架者時，先查原紀錄，不能從原因判定設計師自行下架或作品違規。
+
+查核後需要限制重新上架時，依下表選擇。作品已下架也能按「限制重新上架」。填寫處理依據時，只寫判斷所需的事實，不貼聯絡資料、檢舉原文或巡查報告。下架和限制的紀錄另存，巡查結果到期不影響限制。
+
+| 選項 | 適用情形 |
+|---|---|
+| 帳號控制權有疑慮 | 需要確認 Threads 帳號的控制權 |
+| 侵權 | 僅限著作權爭議。設計師會看到「作品涉及著作權爭議。」 |
+| 法律要求 | 依法必須限制重新上架 |
+| 其他內容問題 | 其他需要查核的作品內容，包含著作權以外的權利爭議 |
+
+收到聯絡信箱的恢復申請，先核對原處理依據與補充資料。確認可解除後，按「解除限制」並記下依據。操作中斷或頁面過期時，回到清單查看最新狀態。解除後卡面仍下架，設計師仍須逐件重新授權。原樣復架流程開放前，不要從管理後台另建卡面代替。
+
 ### 網域和登入
 
 - **網域**：測試網站的管理後台在 `test-admin.iamreal.tw`，寫在 `wrangler.jsonc` 的 `vars.ADMIN.host`。請求的主機是它時，Worker 在看路徑之前就把請求交給 `src/admin/`，`/api/` 也一樣：Worker 在這個網域上只回答管理後台。Static Assets 的檔案（`wrangler.jsonc` 的 `run_worker_first` 排除的那些：`/pages.css`、`/fonts/…`、`/proof` 等）在這個網域上照樣由 Cloudflare 直接送、不跑 Worker，前面只有 Access 擋著，和 [app 網域](app-domain.md#照主機分流)的情形相同。所以 `site/_headers` 有一條只套用在這個網域的規則（`https://test-admin.iamreal.tw/*`，`src/headers.ts` 的 `ADMIN_SITE_FILE_HEADERS`）：這些檔案在這裡多帶一個 `Content-Security-Policy: sandbox`；檔案原本帶的 `Content-Security-Policy` 和這個 `sandbox`，瀏覽器會同時套用。在這個網域上打開過卡頁面這類帶程式的頁面時，頁面裡的程式不會執行，頁面的來源也不是管理後台的來源。所以在管理後台的網域上，Worker 和 Static Assets 送出的頁面都不執行程式，這些頁面不能借用維護者的登入讀取回饋或執行管理後台的操作；Cloudflare 自己的 `/cdn-cgi/` 頁面和瀏覽器的擴充功能不在這個範圍內。這條規則的效果是在本機的 workerd 裡看到的（`test/admin.test.ts`）；Cloudflare 上還沒看過，第一次部署後要看（[部署後的確認](app-domain.md#部署後的確認)）。
