@@ -139,6 +139,10 @@ pnpm typecheck   # 型別檢查
 
 記錄幾個套件為什麼釘在現在的版本。見 [`docs/packages.md`](docs/packages.md)。
 
+## Apple 購買的設定與撤銷
+
+分站金鑰、查驗限制、退款及送審前要核對的事，見 [`docs/apple.md`](docs/apple.md)。
+
 ## 副本的 AWS
 
 列出副本（ADR-0033）在 AWS 上建了什麼、怎麼照著重建和核對，以及抄副本的工作流程要照的。見 [`docs/offsite-copy.md`](docs/offsite-copy.md)。

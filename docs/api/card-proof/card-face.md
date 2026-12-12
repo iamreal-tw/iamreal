@@ -18,9 +18,14 @@ holds a permit chooses with it: a device keeps it to itself.
   is the one of the record the permit names. A request that names another
   card than that one is refused as `permit_unknown`.
 - For a paid face add `"store":"google"` and `"credential":"<purchase token>"`
+  or `"store":"apple"` and `"credential":"<signed transaction JWS>"`
   to either form. Omit both for a free face. Never send `device_id`.
   The server takes the product from the listed face and verifies the
   purchase again. A restored purchase can be registered at this step.
+  For Apple send the same StoreKit 2 JWS as for [registration](purchases.md).
+  The server checks the signed original with Apple on every valid paid
+  application. If unavailable, the choice is unchanged and the server
+  returns `503 busy`.
   Whoever holds the valid purchase credential and the destination card's
   valid permit can move the face. The previous card returns to the default.
   Switching away releases the purchase. Unlisting retains the choice and
@@ -28,7 +33,7 @@ holds a permit chooses with it: a device keeps it to itself.
   and returns that card to the default. Expiry of the sale does not affect use.
 - All choices have the per-IP limit in "Rules for every endpoint".
   The record limit `daily_limit` does not apply. Paid choices also share
-  [registration's token limits and site-wide verification quota](purchases.md)
+  [registration's credential limits and site-wide verification quota per store](purchases.md)
   of 30 per minute and 1,000 per UTC day. Even the first request from an IP
   can receive `503 busy`. Wait at least `Retry-After` (60 seconds) before
   retrying. The quota may remain exhausted until the next UTC day.
@@ -56,9 +61,9 @@ holds a permit chooses with it: a device keeps it to itself.
   | `400` | `face_unknown` | No face of the list has this code, or it was taken off the list |
   | `400` | `purchase_required` | A paid face requires a purchase, including on older clients |
   | `400` | `purchase_invalid`, `product_mismatch`, `purchase_revoked` | As for [registration](purchases.md) |
-  | `409` | `purchase_pending` | Payment is pending |
+  | `409` | `purchase_pending` | Payment is pending (Play only) |
   | `429` | `rate_limited` | ("Rules for every endpoint") |
-  | `503` | `busy` | Site or store unavailable, including verification quota, authorization failure or an unclassified Publisher 4xx. Retry as above. |
+  | `503` | `busy` | Site or store unavailable, including verification quota, authorization failure or an unclassified Publisher 4xx or a failed Apple lookup. Retry as above. |
 
   At a site that signs its permits, the permit is looked at in this order:
   its format; whether its `seq` is that of a card's last record, one that
