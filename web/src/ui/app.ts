@@ -1084,38 +1084,56 @@ export function startApp(o: AppOptions): void {
     const c = COPY.progress;
     const list = taskList("progress", PROGRESS_ITEMS);
     const buttons = el("div", { class: "actions", attrs: { "data-progress-actions": "" } });
+    const expectation = el("p", { class: "lead", attrs: { "data-progress-expectation": "" } }, c.expect);
+    const elapsed = el("p", { class: "proof-elapsed", attrs: { "data-progress-elapsed": "" } });
+    elapsed.hidden = true;
+    const longerAnnouncement = el("div", { class: "task-announcement", attrs: { role: "status" } });
+    const segments = PROGRESS_ITEMS.flatMap(({ key }, index) =>
+      key === "server" || key === "sign" ? [] : [{ mark: el("span"), index }],
+    );
+    const bar = el("div", { class: "proof-stages", attrs: { "aria-hidden": "true" } }, ...segments.map(({ mark }) => mark));
     const seen = new Set<Progress>();
-    let elapsed: { key: string; started: number; timer: ReturnType<typeof setInterval> } | null = null;
-    const showElapsed = (key: string, started: number): void => {
-      list.detail(key, fill(c.elapsed, { seconds: Math.floor((performance.now() - started) / 1000) }));
-    };
-    const stopElapsed = (): void => {
-      if (!elapsed) return;
-      clearInterval(elapsed.timer);
-      showElapsed(elapsed.key, elapsed.started);
-      elapsed = null;
-    };
-    const render = (): void => {
-      const states = itemStates(PROGRESS_ITEMS, seen, { running: true, stoppedAt: null });
-      list.render(states);
-      const key = PROGRESS_ITEMS[states.indexOf("now")]?.key;
-      if (key === elapsed?.key) return;
-      stopElapsed();
-      if (key === "compute" || key === "submit") {
-        const started = performance.now();
-        showElapsed(key, started);
-        const timer = setInterval(() => {
-          if (flow !== f || !list.node.isConnected) stopElapsed();
-          else showElapsed(key, started);
-        }, 1000);
-        elapsed = { key, started, timer };
+    let started: number | null = null;
+    let timer: ReturnType<typeof setInterval> | undefined;
+    let warned = false;
+    const showElapsed = (running: boolean): void => {
+      if (started === null) return;
+      const ms = performance.now() - started;
+      elapsed.textContent = fill(c.elapsed, { seconds: Math.floor(ms / 1000) });
+      elapsed.hidden = false;
+      if (running && ms > 60_000 && !warned) {
+        warned = true;
+        expectation.textContent = c.longer;
+        longerAnnouncement.textContent = c.longer;
       }
     };
-    onProgress = (step) => {
-      seen.add(step);
-      render();
+    const stopElapsed = (): void => {
+      clearInterval(timer);
+      timer = undefined;
+      showElapsed(false);
+      expectation.hidden = true;
+      longerAnnouncement.textContent = "";
     };
-    render();
+    const renderList = (states: ItemState[], why?: { at: number; message: Message }): void => {
+      list.render(states, why);
+      for (const { mark, index } of segments) mark.dataset.state = states[index]!;
+    };
+    const renderRunning = (): void => {
+      renderList(itemStates(PROGRESS_ITEMS, seen, { running: true, stoppedAt: null }));
+      expectation.hidden = false;
+      if (seen.has("signed")) {
+        started ??= performance.now();
+        timer ??= setInterval(() => {
+          if (flow !== f || !list.node.isConnected) stopElapsed();
+          else showElapsed(true);
+        }, 1000);
+        showElapsed(true);
+      }
+    };
+    const report = (step: Progress): void => {
+      seen.add(step);
+      renderRunning();
+    };
     o.prover.ready().then((mode) => (list.node.dataset.threads = String(mode.threads)), () => undefined);
 
     const finish = (work: Promise<Done>): void => {
@@ -1123,6 +1141,7 @@ export function startApp(o: AppOptions): void {
         async (done) => {
           stopElapsed();
           if (flow !== f) return;
+          renderList(itemStates(PROGRESS_ITEMS, seen, { running: false, stoppedAt: null, allDone: true }));
           await card.release();
           if (flow !== f) return;
           onProgress = null;
@@ -1142,7 +1161,7 @@ export function startApp(o: AppOptions): void {
           const states = itemStates(PROGRESS_ITEMS, seen, { running: false, stoppedAt: null });
           const at = firstNotDone(states);
           const m = stopMessage(stop, f.phase === "submit_failed");
-          list.render(itemStates(PROGRESS_ITEMS, seen, { running: false, stoppedAt: at }), { at, message: m });
+          renderList(itemStates(PROGRESS_ITEMS, seen, { running: false, stoppedAt: at }), { at, message: m });
           // The PIN still in the engine (a blocked window: nothing reached the card):
           // back to step 5, the same button again. Otherwise the engine dropped the
           // PIN: the card proof starts again, reading the card in this click.
@@ -1165,14 +1184,11 @@ export function startApp(o: AppOptions): void {
                   if (again && !f.dayIsOver && !card.open()) {
                     // Nothing was sent: the same button, once the browser allows the window.
                     pageCounts().retry("popup_blocked");
-                    return void list.render(itemStates(PROGRESS_ITEMS, seen, { running: false, stoppedAt: at }), { at, message: stopMessage({ code: "card", card: "popup_blocked" }) });
+                    return void renderList(itemStates(PROGRESS_ITEMS, seen, { running: false, stoppedAt: at }), { at, message: stopMessage({ code: "card", card: "popup_blocked" }) });
                   }
                   replace(buttons);
-                  render();
-                  onProgress = (step) => {
-                    seen.add(step);
-                    render();
-                  };
+                  renderRunning();
+                  onProgress = report;
                   finish(again ? f.proceed(cq.accounts) : f.resubmit());
                 })
               : null,
@@ -1180,7 +1196,9 @@ export function startApp(o: AppOptions): void {
         },
       );
     };
-    show(5, el("section", { class: "step", attrs: { "data-step": "progress" } }, el("h1", {}, c.title), el("p", { class: "lead" }, c.keep_open), list.node, list.announcement, buttons), confirmSteps(cq));
+    show(5, el("section", { class: "step", attrs: { "data-step": "progress" } }, el("h1", {}, c.title), expectation, bar, elapsed, list.node, list.announcement, longerAnnouncement, buttons), confirmSteps(cq));
+    renderRunning();
+    onProgress = report;
     finish(f.proceed(cq.accounts));
   }
 

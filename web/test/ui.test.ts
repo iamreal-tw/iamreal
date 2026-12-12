@@ -239,7 +239,7 @@ describe("the lists of steps 2 and 5", () => {
     );
     assert.deepEqual(
       PROGRESS_ITEMS.map((i) => (COPY.progress as Record<string, string>)[i.key]),
-      [COPY.progress.server, COPY.progress.sign, COPY.progress.compute, COPY.progress.submit],
+      [COPY.progress.server, COPY.progress.sign, COPY.progress.witness, COPY.progress.prove, COPY.progress.submit],
     );
   });
 
@@ -294,8 +294,22 @@ describe("the lists of steps 2 and 5", () => {
     const p = (seen: Progress[]) => itemStates(PROGRESS_ITEMS, new Set(seen), { running: false, stoppedAt: null });
     assert.equal(firstNotDone(p([])), 0);
     assert.equal(firstNotDone(p(["challenge"])), 1);
-    assert.equal(firstNotDone(p(["challenge", "signed", "proved"])), 3);
-    assert.deepEqual(itemStates(PROGRESS_ITEMS, new Set<Progress>(["challenge", "signed", "proved"]), { running: false, stoppedAt: 3 }), ["done", "done", "done", "halt"]);
+    assert.equal(firstNotDone(p(["challenge", "signed"])), 2);
+    assert.equal(firstNotDone(p(["challenge", "signed", "witness"])), 3);
+    const proved = new Set<Progress>(["challenge", "signed", "witness", "proved"]);
+    assert.equal(firstNotDone(p([...proved])), 4);
+    assert.deepEqual(itemStates(PROGRESS_ITEMS, proved, { running: false, stoppedAt: 4 }), ["done", "done", "done", "done", "halt"]);
+  });
+
+  test("step 5 advances from witness to proof to submission as each finishes", () => {
+    const seen = new Set<Progress>(["challenge", "signed"]);
+    const states = () => itemStates(PROGRESS_ITEMS, seen, { running: true, stoppedAt: null });
+    assert.deepEqual(states(), ["done", "done", "now", "", ""]);
+    seen.add("witness");
+    assert.deepEqual(states(), ["done", "done", "done", "now", ""]);
+    seen.add("proved");
+    assert.deepEqual(states(), ["done", "done", "done", "done", "now"]);
+    assert.deepEqual(itemStates(PROGRESS_ITEMS, seen, { running: false, stoppedAt: null, allDone: true }), ["done", "done", "done", "done", "done"]);
   });
 });
 

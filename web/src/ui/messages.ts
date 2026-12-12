@@ -239,7 +239,8 @@ export type ReadItem = typeof READ_ITEMS[number]["key"];
 export const PROGRESS_ITEMS: readonly ListItem[] = [
   { key: "server", doneWhen: ["challenge"] },
   { key: "sign", doneWhen: ["signed"] },
-  { key: "compute", doneWhen: ["proved"] },
+  { key: "witness", doneWhen: ["witness"] },
+  { key: "prove", doneWhen: ["proved"] },
   { key: "submit", doneWhen: [] },
 ];
 

@@ -144,8 +144,9 @@ async function setup(o: {
       if (o.tamperCircuit) throw new ArtifactError(CIRCUITS[name].path, "SHA-256 is not the expected one");
     },
     loadKey: async () => undefined,
-    prove: async (name, inputs, expected) => {
+    prove: async (name, inputs, expected, _signal, onWitnessReady?: () => void) => {
       proveCalls.push(inputs);
+      onWitnessReady?.();
       // After the step began: the flow reads its clock once the call returns.
       await Promise.resolve();
       now += o.takes?.proved ?? 0;
@@ -2456,7 +2457,7 @@ describe("what the flow tells the screen as it goes (onProgress)", () => {
     assert.ok(s.progress.indexOf("config") < s.progress.indexOf("crl") && s.progress.indexOf("crl") < s.progress.indexOf("tree"), "in each chain, in its order");
     const cq = await toChosenFromRead(s);
     await s.flow.proceed(cq.accounts);
-    assert.deepEqual(s.progress.slice(10), ["challenge", "signed", "proved"]);
+    assert.deepEqual(s.progress.slice(10), ["challenge", "signed", "witness", "proved"]);
   });
 
   test("a revoked card: the CRL, but no tree; the screen hears nothing more once the flow stopped", async () => {

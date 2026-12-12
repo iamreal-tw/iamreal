@@ -105,7 +105,7 @@ class Engine implements Prover {
     this.keys.set(signal, { name, worker });
   }
 
-  async prove(name: CircuitName, inputs: Record<string, unknown>, expected: bigint[], signal: AbortSignal): Promise<ProofResult> {
+  async prove(name: CircuitName, inputs: Record<string, unknown>, expected: bigint[], signal: AbortSignal, onWitnessReady?: () => void): Promise<ProofResult> {
     const prepared = this.keys.get(signal);
     if (!prepared || prepared.name !== name) throw new Error("proving key not ready");
     this.keys.delete(signal);
@@ -119,6 +119,8 @@ class Engine implements Prover {
         { wasm, inputs } satisfies WitnessRequest, [], signal,
       ));
       // The witness worker is gone before Spartan2 allocates its working memory.
+      signal.throwIfAborted();
+      onWitnessReady?.();
       proof = await this.time("prove", worker.call<Uint8Array>(
         { prove: { witness, expected } } satisfies ProofRequest, [witness.buffer],
       ));

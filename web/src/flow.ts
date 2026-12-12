@@ -280,9 +280,10 @@ export const HELD_CHALLENGE_MS = 3 * 60_000;
  *   proceed():
  *     challenge      the challenge was fetched and checked
  *     signed         the card signed the declaration code, and it verified
+ *     witness        the device calculated the witness
  *     proved         the proof was made and passed the device's own check
  */
-export type Progress = "component" | "certificates" | "certificate" | "config" | "circuit" | "prepared" | "engine" | "crl_started" | "crl" | "tree" | "challenge" | "signed" | "proved";
+export type Progress = "component" | "certificates" | "certificate" | "config" | "circuit" | "prepared" | "engine" | "crl_started" | "crl" | "tree" | "challenge" | "signed" | "witness" | "proved";
 
 /**
  * What the cardholder picks once the card's state is known: for every
@@ -1263,7 +1264,9 @@ export class CardProofFlow {
     const expected = expectedPublicInputs(cert, bg.tree.root, ct, this.scopedIdValue!, this.scopeBytes, code);
     let proof;
     try {
-      proof = await this.timed("proof", this.deps.prover.prove(circuit, inputs, expected, this.work.signal), "proved");
+      proof = await this.timed("proof", this.deps.prover.prove(
+        circuit, inputs, expected, this.work.signal, () => this.progress("witness"),
+      ), "proved");
     } catch (e) {
       this.live();
       this.fail(toStop(e));
