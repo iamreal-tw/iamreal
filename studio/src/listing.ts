@@ -27,7 +27,7 @@ import type { StudioSetting } from "./setting.ts";
  */
 export type Came = { readonly came: "listed" | "already" | "not_mailed" | "not_answered" | "threads_missing" | "gone" | "not_kept" } | { readonly came: "refused"; readonly why: StudioRefusal };
 
-const isListingTime = (value: unknown): value is string =>
+export const isListingTime = (value: unknown): value is string =>
   typeof value === "string" && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().replace(".000Z", "Z") === value;
 
 /** A missing method, old answer or incomplete receipt never authorizes a change. */
