@@ -147,9 +147,17 @@ await withStudio("worker-studio-trial", async ({ page, browser, ORIGIN, width, b
   assert.deepEqual(await page.eval("[localStorage.length, sessionStorage.length]"), [0, 0]);
 
   async function leave(path: string, ...extra: string[]) {
-    await loads(page, () => page.click("#return"));
+    await loads(page, () => page.click("#return a:target"));
     assert.equal(await page.eval("location.href"), ORIGIN + path + "#trial-entry");
     await page.waitFor('document.activeElement.id === "trial-entry"', "return focus", 5000);
+    if (path === "/guidelines") {
+      const images = browser.requests.slice(offset).filter(r => r.url.startsWith(ORIGIN + "/guidelines/"));
+      for (const image of images) {
+        const resource = image.url.slice(ORIGIN.length);
+        assert.match(resource, /^\/guidelines\/(?:lily|none|light|standard|deep|assurance|low-contrast)\.(png|svg)(\?artwork=lily)?$/);
+        extra.push("GET " + resource);
+      }
+    }
     record("return to " + path, ["GET " + path, "GET /studio.css", ...extra]);
   }
   await leave("/login");
@@ -162,12 +170,7 @@ await withStudio("worker-studio-trial", async ({ page, browser, ORIGIN, width, b
 
   await page.goto(ORIGIN + "/guidelines");
   await enter("guidelines");
-  await loads(page, () => page.click("#return"));
-  assert.equal(await page.eval("location.href"), ORIGIN + "/guidelines#trial-entry");
-  assert.equal(await page.eval("document.activeElement.id"), "trial-entry");
-  const examples = browser.requests.slice(offset).filter(r => r.url.startsWith(ORIGIN + "/guidelines/"));
-  assert.ok(examples.every(r => /^\/guidelines\/[a-z-]+\.(png|svg)(\?artwork=lily)?$/.test(r.url.slice(ORIGIN.length))));
-  record("return to guidelines", ["GET /guidelines", "GET /studio.css", ...examples.map(r => "GET " + r.url.slice(ORIGIN.length))]);
+  await leave("/guidelines");
   await page.goto(ORIGIN + "/signup");
   await enter("signup");
   await leave("/signup");
@@ -194,6 +197,17 @@ await withStudio("worker-studio-trial", async ({ page, browser, ORIGIN, width, b
   await leave("/", "GET /copy-registration.js");
   assert.equal(await page.eval('!!document.querySelector("#copy-registration")'), true);
   assert.deepEqual(await sessionCookies(), cookies);
+  // Check the visible return link without relying on any trial script.
+  await page.send("Emulation.setScriptExecutionDisabled", { value: true });
+  for (const [fragment, path] of [["login", "/login"], ["signup", "/signup"], ["waiting", "/"], ["guidelines", "/guidelines"]]) {
+    await page.goto(ORIGIN + "/trial#" + fragment);
+    const { root } = await page.send("DOM.getDocument");
+    const { nodeId } = await page.send("DOM.querySelector", { nodeId: root.nodeId, selector: "#return a:target" });
+    assert.ok((await page.send("DOM.getBoxModel", { nodeId })).model.width > 0);
+    assert.ok((await page.send("DOM.getAttributes", { nodeId })).attributes.includes(path + "#trial-entry"));
+    await page.goto(ORIGIN + "/login");
+  }
+  await page.send("Emulation.setScriptExecutionDisabled", { value: false });
   assert.deepEqual(browser.logs.filter(entry => entry.source === "security"), [], "no blocked attempts during the trial");
   assert.deepEqual(await studio.stored(), stored, "no account, session, draft, upload or quota change");
 });

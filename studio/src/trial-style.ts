@@ -4,6 +4,9 @@ body { --button-height: 36px; font-size: 14px; line-height: 1.65; accent-color: 
 .bar-in nav { margin-inline-start: auto; }
 h1 { font-size: 24px; }
 .trial { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 32px; }
+/* The fragment selects a fixed return link even when scripts are disabled. */
+#return a:not(:target) { display: none; }
+#return:not(:has(:target)) #guidelines { display: inline; }
 aside p:last-of-type { border-top: 1px solid var(--line); padding-top: 16px; }
 .note { font-size: 13px; }
 [hidden], #error:empty, #status:empty { display: none !important; }

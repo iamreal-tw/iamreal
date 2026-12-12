@@ -13,17 +13,14 @@ const words = {
   converted: `已將圖檔轉成 PNG，尺寸為 ${widthPx}×${heightPx} 像素。`,
 };
 
-const widths = Object.fromEntries(Array.from({ length: 95 }, (_, i) => String.fromCharCode(i + 32))
+const accountWidths = Object.fromEntries(Array.from({ length: 95 }, (_, i) => String.fromCharCode(i + 32))
   .filter(ch => ch === "@" || threadsFormat.accepts(ch))
   .map(ch => [ch, accountCharacterWidth(ch)]));
-const choices = Array.from({ length: threadsFormat.max + 1 }, (_, length) => accountSizesForLength(length));
+const sizesByLength = Array.from({ length: threadsFormat.max + 1 }, (_, length) => accountSizesForLength(length));
 
 export const TRIAL_SCRIPT = String.raw`
 "use strict";
 ${sourceImageScript(words)}
-const origins = new Map([["#login", "/login"], ["#signup", "/signup"], ["#waiting", "/"]]);
-document.querySelector("#return").href = (origins.get(location.hash) ?? "/guidelines") + "#trial-entry";
-
 const choose = document.querySelector("#choose");
 const picture = document.querySelector("#picture");
 const preview = document.querySelector("#preview");
@@ -39,9 +36,9 @@ function report(message, error = "") {
 }
 
 // Apply the proof card's actual glyph widths and size choices locally.
-const widths = ${JSON.stringify(widths)};
+const accountWidths = ${JSON.stringify(accountWidths)};
 const sizes = ${JSON.stringify(ACCOUNT_SIZES)};
-const choices = ${JSON.stringify(choices)};
+const sizesByLength = ${JSON.stringify(sizesByLength)};
 
 function updateAccount() {
   const selected = preview.querySelector("[name=preview]:checked").value;
@@ -59,8 +56,8 @@ function updateAccount() {
   input.setAttribute("aria-invalid", String(!!issue));
   if (issue) return;
   const handle = "@" + account;
-  const width = [...handle].reduce((total, ch) => total + widths[ch], 0);
-  const size = choices[length].find(name => width * sizes[name] <= ${ACCOUNT_LINE}) ?? choices[length].at(-1);
+  const width = [...handle].reduce((total, ch) => total + accountWidths[ch], 0);
+  const size = sizesByLength[length].find(name => width * sizes[name] <= ${ACCOUNT_LINE}) ?? sizesByLength[length].at(-1);
   for (const label of preview.querySelectorAll(".card-account")) {
     label.textContent = handle;
     label.className = "card-account " + size;
@@ -94,13 +91,11 @@ async function select(files) {
     const next = URL.createObjectURL(prepared.file);
     if (url) URL.revokeObjectURL(url);
     url = next;
-    if (!preview.childElementCount) {
-      const cards = document.querySelector("#cards").content.cloneNode(true);
-      for (const image of cards.querySelectorAll("img")) image.src = url;
+    const cards = preview.childElementCount ? preview : document.querySelector("#cards").content.cloneNode(true);
+    for (const image of cards.querySelectorAll("img")) image.src = url;
+    if (cards !== preview) {
       preview.append(cards);
       showAppearance();
-    } else {
-      for (const image of preview.querySelectorAll("img")) image.src = url;
     }
     choose.textContent = choose.dataset.replace;
     report(prepared.before ? imageWords.converted : "");

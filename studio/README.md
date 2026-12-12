@@ -397,7 +397,7 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 
 等待確認頁及編輯頁另有同源程式，標頭和用途見[作品編輯器](docs/accounts-and-workers.md#作品編輯器)。
 
-只有 `/trial` 允許同源的試作程式（`script-src 'self'`），圖片只用瀏覽器在本機產生的網址（`img-src blob:`）。試作不需要連線、送表單或另開背景程式，因此 `connect-src`、`form-action` 和 `worker-src` 都設為 `'none'`。在根目錄執行 `node --experimental-strip-types web/test/worker-studio-trial.ts`，逐步核對瀏覽器送出的請求，清單和三種寬度的畫面在 `web/test-output/worker-studio-trial/`。
+只有 `/trial` 載入 `/trial.js`。這一頁允許同源程式（`script-src 'self'`），圖片只用瀏覽器在本機產生的網址（`img-src blob:`）。試作不需要連線、送表單或另開背景程式，因此 `connect-src`、`form-action` 和 `worker-src` 都設為 `'none'`。在根目錄執行 `node --experimental-strip-types web/test/worker-studio-trial.ts`，逐步核對瀏覽器送出的請求，清單和三種寬度的畫面在 `web/test-output/worker-studio-trial/`。
 
 頁面的字逐字照 `design/copy/studio.md`（`test/copy.test.ts`）。樣式表（[`src/style.ts`](src/style.ts)）用 `design/tokens.json` 的數值、系統的字體，不帶字型檔（[`test/style.test.ts`](test/style.test.ts)）。
 

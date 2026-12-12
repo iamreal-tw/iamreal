@@ -77,7 +77,12 @@ export function trialPage(setting: StudioSetting): string {
 <p><strong>離開試作頁後不會留下草稿。</strong></p>
 <p>試作只供預覽，不檢查文字對比，也不會用掉上傳次數。</p>
 <p>投稿前，請先完成 Threads 帳號確認。要投稿，請另行上傳圖檔。</p>
-<a id="return" href="/guidelines#trial-entry">返回</a>
+<div id="return">
+<a id="login" href="/login#trial-entry">返回</a>
+<a id="signup" href="/signup#trial-entry">返回</a>
+<a id="waiting" href="/#trial-entry">返回</a>
+<a id="guidelines" href="/guidelines#trial-entry">返回</a>
+</div>
 </aside>
 <div id="canvas">
 <noscript>啟用 JavaScript 後才能試作卡面。</noscript>
