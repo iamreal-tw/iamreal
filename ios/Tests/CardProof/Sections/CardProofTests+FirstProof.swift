@@ -9,12 +9,24 @@ extension CardProofTests {
         try await toConfirmation(model)
         let copy = Copy.bundled()
         let detail = copy("progress.submit_detail")
+        let elapsedTemplate = copy("progress.elapsed")
+        func clock(in screen: Screen) -> ProofProgressTime? {
+            for case .proofElapsed(_, let clock) in screen.blocks { return clock }
+            return nil
+        }
         var attempts = 0
         asked.beforeSubmit = {
             await MainActor.run {
                 attempts += 1
                 XCTAssertEqual(self.items(on: model.screen).last?.state, .working)
                 XCTAssertEqual(self.items(on: model.screen).last?.workingDetail, detail)
+                XCTAssertTrue(model.screen.texts.contains(copy("app_progress.keep_open")))
+                XCTAssertFalse(model.screen.texts.contains(copy("app_progress.expect")))
+                let start = attempts == 1 ? "0" : "3"
+                XCTAssertEqual(clock(in: model.screen)?.text(elapsedTemplate, at: self.elapsed), copy("progress.elapsed", ["seconds": start]))
+                self.pass(3)
+                let later = attempts == 1 ? "3" : "6"
+                XCTAssertEqual(clock(in: model.screen)?.text(elapsedTemplate, at: self.elapsed), copy("progress.elapsed", ["seconds": later]))
             }
         }
         asked.submitFails = true
@@ -22,6 +34,9 @@ extension CardProofTests {
         XCTAssertEqual(attempts, 1)
         XCTAssertEqual(items(on: model.screen).last?.state, .halted)
         XCTAssertFalse(model.screen.texts.contains(detail))
+        XCTAssertFalse(model.screen.texts.contains(copy("app_progress.expect")))
+        pass(10)
+        XCTAssertEqual(clock(in: model.screen)?.text(elapsedTemplate, at: elapsed), copy("progress.elapsed", ["seconds": "3"]))
 
         asked.submitFails = false
         asked.submissionReply = Data(#"{"seq":1,"record_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ordinal":1,"card_image_version":"0123456789ab","kinds":[{"platform":"threads","kind":"first","username":"bob","account_cards":1}]}"#.utf8)
@@ -30,6 +45,7 @@ extension CardProofTests {
         XCTAssertEqual(asked.submitted.count, 2)
         XCTAssertNotEqual(model.screen.step, .confirm)
         XCTAssertFalse(model.screen.texts.contains(detail))
+        XCTAssertNil(clock(in: model.screen))
     }
 
     private struct ReminderCardPages: CardPageBackend {

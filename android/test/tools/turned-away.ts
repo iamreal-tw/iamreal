@@ -3,7 +3,7 @@ import { sleep } from "../emulator.ts";
 import { app, say } from "./copy.ts";
 import { bringBack } from "./phone.ts";
 import { check, waitUntil } from "./run.ts";
-import { find, press, shot, shows, textsOf, visible, waitText, wholeScreen } from "./screen.ts";
+import { field, find, press, shot, shows, textsOf, visible, waitText, wholeScreen } from "./screen.ts";
 import { designShot } from "./screenshots.ts";
 import { SUBMISSION, asked, away, holdAnswer, pinsHanded, server, turnAway, waitingTaps } from "./server.ts";
 import { HOME_UPDATE, STATE_ITEM, anyStep, atHome, recordsSent, signButton, startFromHome } from "./steps.ts";
@@ -78,6 +78,9 @@ export async function turnedAwayAtSubmission(answerFirst: () => void): Promise<v
   await waitText(say("stops.too_many"), "the submission turned away", 10_000);
   const s = await wholeScreen();
   await check(!s.includes(detail), "a stopped submission hides the verification detail");
+  const pausedElapsed = (await field("proof-elapsed")).text;
+  await sleep(1_100);
+  await check((await field("proof-elapsed")).text === pausedElapsed, "a stopped submission freezes elapsed time");
   await shows(s, "the submission turned away,", [say("progress.title"), item, say("common.halted"), say("stops.too_many"), say("progress.retry"), say("common.cancel")]);
   await check(!s.includes(say("stops.report")), "the submission turned away: no 回報問題");
   const halted = s.indexOf(say("common.halted"));

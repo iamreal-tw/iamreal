@@ -89,6 +89,13 @@ final class ScreensTests: XCTestCase {
         return route
     }
 
+    private let proofTimeAtFiveSeconds: ProofProgressTime = {
+        var time = ProofProgressTime()
+        time.resume(at: 0)
+        time.pause(at: 5)
+        return time
+    }()
+
     /// The screens of a first island proof, by the name of their picture. 選一張卡面, the fifth, is FacesTests'.
     private func firstDeclaration() -> [(String, Screen)] {
         let (consequence, done) = declaration()
@@ -100,7 +107,7 @@ final class ScreensTests: XCTestCase {
             ("card-proof-app-3-pin-phone", screens.pin(state: .waiting([]), signs: .declares("@alice"))),
             ("card-proof-app-3-signing-phone", screens.read(.running(reached: 0), list: .signs)),
             ("card-proof-app-5-confirm-phone", screens.confirm(newCard, consequence)),
-            ("card-proof-app-5-progress-phone", screens.progress(reached: 0, stop: nil)),
+            ("card-proof-app-5-progress-phone", screens.progress(reached: 0, stop: nil, proofTime: proofTimeAtFiveSeconds)),
             ("card-proof-app-6-hang-phone", screens.hang(done, single: "Threads", copied: false)),
         ].map { ($0, placed($1, route(.get, nil, .changed))) }
     }
@@ -127,7 +134,7 @@ final class ScreensTests: XCTestCase {
         [
             ("card-proof-app-update-3-sign-phone", placed(screens.pin(state: .waiting([]), signs: published, first: true), route(.update, nil))),
             ("card-proof-app-update-3-dropped-phone", placed(screens.pin(state: .waiting(screens.message(.card(.dropped(.sent)), tap: 1)), signs: published, first: true), route(.update, nil))),
-            ("card-proof-app-update-5-progress-phone", placed(screens.read(.running(reached: 4), list: .publishes), route(.update, nil))),
+            ("card-proof-app-update-5-progress-phone", placed(screens.read(.running(reached: 4), list: .publishes, proofTime: proofTimeAtFiveSeconds), route(.update, nil))),
             ("card-proof-app-4-accounts-existing-phone", placed(screens.accounts(card(), typed: ["threads": "alice"], errors: [:], message: nil, taps: Screens.TapsAgain(refresh: true, withdraw: true)), route(.get, .declared))),
             ("card-proof-app-4-accounts-switch-phone", placed(screens.accountsBefore(switching: true, now: "@alice", typed: ["threads": "carol.tw"], errors: [:]), route(.switchAccount, nil))),
             ("card-proof-app-3-sign-switch-phone", placed(screens.pin(state: .waiting([]), signs: .declares("@carol.tw")), route(.switchAccount, nil))),
@@ -136,7 +143,7 @@ final class ScreensTests: XCTestCase {
             ("card-proof-app-3-sign-withdraw-phone", placed(screens.pin(state: .waiting([]), signs: .withdraws("@alice"), first: true), route(.withdraw, nil))),
             ("card-proof-app-5-confirm-withdraw-phone", placed(screens.confirm(card(), consequence("withdraw", "alice")), route(.withdraw, nil, .withdrawn))),
             ("card-proof-app-4-accounts-withdraw-phone", placed(screens.accounts(card(), mode: .withdrawing, typed: ["threads": "alice"], errors: [:], message: nil), route(.withdraw, .declared))),
-            ("card-proof-app-account-refused-phone", placed(screens.progress(reached: 1, stop: .server(BackendFailure(code: "account_redacted", requestID: nil, status: 400))), route(.get, nil, .changed))),
+            ("card-proof-app-account-refused-phone", placed(screens.progress(reached: 1, stop: .server(BackendFailure(code: "account_redacted", requestID: nil, status: 400)), proofTime: proofTimeAtFiveSeconds), route(.get, nil, .changed))),
             // With a new card (#1017).
             ("app-new-card-phone", screens.newCard()),
             ("card-proof-app-another-card-phone", screens.anotherCard()),
@@ -621,6 +628,8 @@ final class ScreensTests: XCTestCase {
             XCTAssertEqual(items.compactMap(\.workingDetail), [detail])
             XCTAssertEqual(items.last?.workingDetail, detail)
             XCTAssertTrue(screen.texts.contains(detail))
+            XCTAssertTrue(screen.texts.contains(copy("app_progress.keep_open")))
+            XCTAssertFalse(screen.texts.contains(copy("app_progress.expect")))
         }
         for screen in [
             screens.progress(reached: 0, stop: nil),
@@ -632,6 +641,13 @@ final class ScreensTests: XCTestCase {
         ] {
             XCTAssertFalse(screen.texts.contains(detail))
         }
+    }
+
+    func testProofCoreFailureHasTheAppMessage() {
+        let screen = screens.progress(reached: 0, stop: .core(-1))
+        XCTAssertTrue(screen.texts.contains(copy("stops.engine")))
+        XCTAssertFalse(screen.texts.contains(copy("stops.web_engine")))
+        document.check(screen)
     }
 
     func testTheDailyLimitSaysTheServersNumber() {
@@ -1116,7 +1132,7 @@ final class ScreensTests: XCTestCase {
         switch list {
         case .signs: return [copy("app_sign.item_sign"), state]
         case .all: return firstItems + [state]
-        case .publishes: return firstItems + [state, copy("app_progress.compute", ["seconds": "5"]), copy("progress.submit")]
+        case .publishes: return firstItems + [state, copy("progress.prove"), copy("progress.submit")]
         }
     }
 
@@ -1132,7 +1148,8 @@ final class ScreensTests: XCTestCase {
                 XCTAssertEqual(screen.blocks.first, .title(copy(reached == 0 ? "app_sign.busy_title" : "app_sign.title")), "\(tap) \(reached)")
                 XCTAssertEqual(screen.texts.contains(copy("app_read.lift")), reached > 0, "\(tap) \(reached)")
                 // An update is given up when the app is left before it was sent: said while that can be.
-                XCTAssertEqual(screen.texts.contains(copy("app_progress.keep_open")), tap == .publishes && reached > 0, "\(tap) \(reached)")
+                XCTAssertEqual(screen.texts.contains(copy("app_progress.keep_open")), tap == .publishes && reached > 0 && reached != tap.known, "\(tap) \(reached)")
+                XCTAssertEqual(screen.texts.contains(copy("app_progress.expect")), tap == .publishes && reached == tap.known, "\(tap) \(reached)")
                 XCTAssertEqual(screen.buttons, [], "\(tap) \(reached)")
                 XCTAssertNil(screen.cancel, "\(tap) \(reached)")
                 document.check(screen)
@@ -1480,7 +1497,7 @@ final class ScreensTests: XCTestCase {
 
     func testTheScreensAsTheAppDrawsThem() async throws {
         guard #available(iOS 16.4, *) else { throw XCTSkip("pictures are drawn on iOS 16.4 or later") }
-        let submitting = placed(screens.progress(reached: 1, stop: nil), route(.get, nil, .changed))
+        let submitting = placed(screens.progress(reached: 1, stop: nil, proofTime: proofTimeAtFiveSeconds), route(.get, nil, .changed))
         for (name, screen) in firstDeclaration() + laterCardProofs() + [
             ("card-proof-app-face-3-sign-phone", try anotherFace()),
             ("card-proof-app-5-submit-phone", submitting),

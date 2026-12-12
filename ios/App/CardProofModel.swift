@@ -882,7 +882,9 @@ final class CardProofModel: ObservableObject {
     private var onHome: Bool { screen.step == .home || screen.step == .unavailable }
 
     /// The tap of 用自然人憑證簽署, as it is now.
-    private func read(_ state: Screens.ReadState) -> Screen { screens.read(state, list: tapList, came: cardCame) }
+    private func read(_ state: Screens.ReadState, proofTime: ProofProgressTime? = nil) -> Screen {
+        screens.read(state, list: tapList, came: cardCame, proofTime: proofTime)
+    }
 
     private var tapList: Screens.TapList {
         if signsDirectly { return .publishes }
@@ -1039,6 +1041,7 @@ final class CardProofModel: ObservableObject {
         ownerDisplay.removeAll()
         checkingDisplay.removeAll()
         confirmShown = nil
+        proofTime = ProofProgressTime()
         dropPIN()
         route = route.map { Route($0.intent) }
         status = nil
@@ -1803,10 +1806,14 @@ final class CardProofModel: ObservableObject {
         run { await self.proveAndSubmit() }
     }
 
+    private var proofTime = ProofProgressTime()
+
     private func proveAndSubmit() async {
         guard let flow else { return }
         let direct = route?.direct == true
-        screen = direct ? read(.running(reached: tapList.known)) : screens.progress(reached: 0, stop: nil)
+        proofTime.resume(at: deps.flow.elapsed())
+        screen = direct ? read(.running(reached: tapList.known), proofTime: proofTime)
+                        : screens.progress(reached: 0, stop: nil, proofTime: proofTime)
         do {
             try await flow.prove()
             guard self.flow === flow else { return }
@@ -1814,7 +1821,8 @@ final class CardProofModel: ObservableObject {
             guard self.flow === flow else { return }
             let stop = error as? CardProofFlow.Stop ?? .state
             if case .heldTooLong = stop { return pinStopped(stop) }
-            screen = screens.progress(reached: 0, stop: stop)
+            proofTime.pause(at: deps.flow.elapsed())
+            screen = screens.progress(reached: 0, stop: stop, proofTime: proofTime)
             return
         }
         await submit()
@@ -1823,12 +1831,16 @@ final class CardProofModel: ObservableObject {
     private func submit() async {
         guard let flow, let status else { return }
         let direct = route?.direct == true && signsDirectly && !flow.handedOver
-        screen = direct ? read(.running(reached: tapList.known + 1)) : screens.progress(reached: 1, stop: nil)
+        proofTime.resume(at: deps.flow.elapsed())
+        screen = direct ? read(.running(reached: tapList.known + 1), proofTime: proofTime)
+                        : screens.progress(reached: 1, stop: nil, proofTime: proofTime)
         do {
             let done = try await flow.submit()
             guard self.flow === flow else { return }
             // The progress screen can stay up while the app loads the card face.
-            screen = direct ? read(.running(reached: tapList.known + 2)) : screens.progress(reached: 2, stop: nil)
+            proofTime.pause(at: deps.flow.elapsed())
+            screen = direct ? read(.running(reached: tapList.known + 2), proofTime: proofTime)
+                            : screens.progress(reached: 2, stop: nil, proofTime: proofTime)
             let single = Screens.onePlatform(status)
             // As the server recorded it, from here on.
             var route = self.route
@@ -1889,7 +1901,9 @@ final class CardProofModel: ObservableObject {
             if case .server(let failure) = stop, failure.code == "account_redacted" {
                 redactedCard = flow.displayScopedID
             }
-            screen = screens.progress(reached: 1, stop: stop, submitFailed: flow.phase == .submitFailed, recordsPerDay: status.recordsPerDay)
+            proofTime.pause(at: deps.flow.elapsed())
+            screen = screens.progress(reached: 1, stop: stop, submitFailed: flow.phase == .submitFailed,
+                                      recordsPerDay: status.recordsPerDay, proofTime: proofTime)
         }
     }
 

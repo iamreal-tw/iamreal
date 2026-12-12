@@ -300,7 +300,7 @@ extension CardProofTests {
             "檢查卡片", "完成",
             "確認這張卡片沒有被停用", "完成",
             "查這張卡片現在對應的 Threads 帳號", "進行中……",
-            "正在這支手機上計算，大約 5 秒",
+            Copy.bundled()("progress.prove"),
             "送出",
         ])
         XCTAssertEqual(card.taps - tapsThen, 1)
