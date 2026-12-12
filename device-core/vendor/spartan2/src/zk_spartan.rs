@@ -41,6 +41,8 @@ use serde::{Deserialize, Serialize};
 use tracing::{debug, info, info_span};
 use web_time::Instant;
 
+mod checked_key;
+
 /// A type that represents the prover's key
 #[derive(Serialize, Deserialize)]
 #[serde(bound = "")]

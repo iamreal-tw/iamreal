@@ -12,7 +12,7 @@
 
 ## 核對出證程式
 
-在主機設定 `device-core/README.md` 列出的測試環境後，執行 `cargo test --locked --release`。測試會比對裝置交給原版驗證器的證明。
+在主機設定 `device-core/README.md` 列出的測試環境後，執行 `cargo test --locked --release`。測試會比對兩代重建金鑰的 Hyrax 生成元、每份矩陣的遮罩列，以及裝置交給原版驗證器的證明。
 
 從原版和此版本的 `device-core/` 各以 `cargo build --release --locked --target wasm32-wasip1 --features browser-bench --example browser-proof` 建置，再從根目錄執行 `node --experimental-strip-types web/test/browser-proof/compare-witness.mjs <原版測試 WASM> <新版測試 WASM> <電路重建目錄>`。同一假見證先用原版記下當次 WASI 亂數，再在新版逐次重播，比對整份序列化證明，最後用新實例與新亂數逐欄檢查遮罩。重播只存在 Node 測試程式中，使用的原始出證入口由 `browser-bench` 啟用。
 

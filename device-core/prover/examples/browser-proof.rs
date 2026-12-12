@@ -5,6 +5,12 @@
 #[path = "../src/proof/assignment.rs"]
 mod assignment;
 
+#[cfg(all(target_os = "wasi", feature = "browser-bench"))]
+#[rustfmt::skip]
+#[path = "../src/artifacts.rs"]
+#[allow(dead_code)]
+mod artifacts;
+
 #[cfg(target_os = "wasi")]
 mod reactor {
     use crate::assignment::{Assignment, decode_wires, prove_assignment};
@@ -275,6 +281,13 @@ mod reactor {
             4096 => IssuerName::G3,
             _ => return std::ptr::null_mut(),
         };
+        // The benchmark also exports this raw entry without the streaming download.
+        #[cfg(feature = "browser-bench")]
+        if Sha256::digest(&key).as_slice()
+            != crate::artifacts::BUILT_IN.circuit_of(issuer).proving_key
+        {
+            return std::ptr::null_mut();
+        }
         let Some(wires) = decode_wires(witness.into_vec()) else {
             return std::ptr::null_mut();
         };

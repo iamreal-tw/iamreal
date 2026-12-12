@@ -1,7 +1,6 @@
 //! Prove a checked circom assignment using the pinned Spartan2.
 
 use bellpepper_core::{ConstraintSystem, SynthesisError, num::AllocatedNum};
-use bincode::Options;
 use ff::{Field, PrimeField};
 use iamreal_device_checks::{field::Fe, issuers::IssuerName};
 use spartan2::{
@@ -29,10 +28,8 @@ pub(super) fn prove_assignment(
     proving_key: &[u8],
     circuit: Assignment,
 ) -> Option<Vec<u8>> {
-    let key: SpartanProverKey<T256HyraxEngine> = bincode::DefaultOptions::new()
-        .with_fixint_encoding()
-        .deserialize(proving_key)
-        .ok()?;
+    let key: SpartanProverKey<T256HyraxEngine> =
+        SpartanProverKey::from_authenticated_bytes(proving_key)?;
     let [
         _,
         shared,

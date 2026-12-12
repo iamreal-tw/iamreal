@@ -44,6 +44,7 @@ example = core / "prover/examples/browser-proof.rs"
 source = example.read_text()
 assert source.count('#[cfg(target_os = "wasi")]') == 2
 source = source.replace('#[cfg(target_os = "wasi")]', '')
+source = source.replace('all(target_os = "wasi", feature = "browser-bench")', 'feature = "browser-bench"')
 for name in ("alloc", "prove"):
     declaration = f'extern "C" fn {name}('
     assert source.count(declaration) == 1
