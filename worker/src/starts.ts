@@ -54,8 +54,9 @@ export class Starts extends DurableObject<Env> {
     return (this.ctx.storage.kv.get<number>("retryAfter") ?? 0) > now().getTime();
   }
 
-  /** A separate named object for purchase checks. Only two UTC counters survive restarts, never IPs or credentials. */
+  /** A separate named object for purchase checks. Only UTC counters and the store pause survive restarts, never IPs or credentials. */
   purchase(perMinute: number, perDay: number): boolean {
+    if (this.storePaused()) return false;
     const minute = Math.floor(now().getTime() / 60_000);
     const day = Math.floor(minute / 1440);
     const kv = this.ctx.storage.kv;

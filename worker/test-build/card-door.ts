@@ -49,7 +49,7 @@ export interface TestSettings {
   readonly PLAY_PRIVATE_JWK?: string;
   readonly PLAY_ACK_KEY?: string;
   readonly PLAY?: object;
-  readonly APPLE?: object;
+  readonly APPLE?: object | null;
   readonly APPLE_ISSUER_ID?: string;
   readonly APPLE_KEY_ID?: string;
   readonly APPLE_PRIVATE_JWK?: string;

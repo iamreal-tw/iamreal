@@ -23,6 +23,7 @@ type Ledger = ReturnType<typeof proofLogOf>;
 // lookup. A pending payment has no entitlement and no retry credential.
 async function checked(log: Ledger, verification: Verification, product: string, previous?: Purchase): Promise<Extract<Verification, { purchase: Purchase }> | Refusal> {
   if (!("purchase" in verification)) {
+    if (verification.state === "busy" || verification.state === "product_mismatch") return verification.state;
     if (previous) await log.forgetJob(previous);
     return verification.state === "pending" ? "purchase_pending" : "purchase_invalid";
   }
@@ -77,10 +78,12 @@ async function confirm(log: Ledger, store: Store, credential: string, product: s
 export async function register(env: Env, receipt: Receipt, product: string): Promise<Result> {
   try {
     if (env.PROOF_LOG_KIND === "test" && clearPurchasesFor(env) === env.PROOF_LOG_OBJECT_NAME) return "busy";
-    const store = stores.get(receipt.store)?.(env);
+    const store = await stores.get(receipt.store)?.(env);
     if (!store || (store.acknowledge && !store.retryKey)) return "busy";
-    const limits = env.STARTS.get(env.STARTS.idFromName("purchase-checks:" + store.name));
-    if (!await limits.purchase(store.limits.perMinute, store.limits.perDay)) return "busy";
+    if (store.limits !== "atLookup") {
+      const limits = env.STARTS.getByName("purchase-checks:" + store.name);
+      if (!await limits.purchase(store.limits.perMinute, store.limits.perDay)) return "busy";
+    }
     return await confirm(proofLogOf(env), store, receipt.credential, product);
   } catch {
     console.error('{"event":"purchase_unavailable"}');
@@ -154,7 +157,7 @@ async function scanOriginals(log: Ledger, store: Store): Promise<void> {
 export async function maintainPurchases(env: Env): Promise<void> {
   // Both stores get their own budget inside the scheduler's 30 seconds.
   await Promise.all([...stores.values()].map(async make => {
-    const store = make(env);
+    const store = await make(env);
     if (!store) return;
     const log = proofLogOf(env);
     try {

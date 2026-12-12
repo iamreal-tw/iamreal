@@ -32,8 +32,12 @@ UTF-16 code units in `credential`, excluding U+0000–U+0020 and U+007F
 (`malformed`). A token consisting solely of `.` or `..` is refused as
 `purchase_invalid`. These are local input limits. Send the credential unchanged.
 
-Both endpoints share site-wide limits per store on entering verification,
-currently 30 per minute and 1,000 per UTC day, in addition to per-IP limits.
+Both endpoints share site-wide limits per store, currently 30 per minute
+and 1,000 per UTC day, in addition to per-IP limits. Play counts entry
+into verification. Apple counts foreground lookups after local signature,
+app, environment and product checks. Requests during an Apple rate-limit
+pause do not use this quota. Local Apple validation errors still return
+400 when the lookup quota is exhausted. Per-IP limits still apply.
 Exhaustion or a store or service-account failure, including an unclassified
 Publisher 4xx or any failed Apple lookup (including 404), returns `503 busy`. Wait at least `Retry-After` (60 seconds)
 before retrying. Capacity may still be exhausted until the next UTC day.

@@ -54,24 +54,36 @@ async function verifySigned(value: unknown, config: Settings): Promise<Signed | 
   }
 }
 
-export function apple(env: Env): Store | null {
+function configurationError(): null {
+  console.error('{"event":"purchase_apple_configuration_unavailable"}');
+  return null;
+}
+
+export async function apple(env: Env): Promise<Store | null> {
   const config = env.APPLE as Settings;
   const test = env.PROOF_LOG_KIND === "test";
   const { APPLE_ISSUER_ID: iss, APPLE_KEY_ID: kid, APPLE_PRIVATE_JWK: jwk } = env as Env & {
     APPLE_ISSUER_ID?: string; APPLE_KEY_ID?: string; APPLE_PRIVATE_JWK?: string;
   };
+  if (config == null && iss === undefined && kid === undefined && jwk === undefined) return null;
   if (!config || config.bundleId !== (test ? "tw.iamreal.app.test" : "tw.iamreal.app") ||
       config.environment !== (test ? "Sandbox" : "Production") ||
       !(env.APP_DOMAIN as AppDomain)?.apps?.some(a => a.id === config.bundleId) ||
       ![config.perMinute, config.perDay].every(n => Number.isSafeInteger(n) && n >= 0) || !iss || !kid || !jwk) {
-    console.error('{"event":"purchase_apple_configuration_unavailable"}');
-    return null;
+    return configurationError();
+  }
+
+  // Import once per foreground request or scheduled batch. No scan work is
+  // claimed if the key cannot be used to sign ES256 assertions.
+  let key: CryptoKey;
+  try {
+    key = await crypto.subtle.importKey("jwk", JSON.parse(jwk), { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  } catch {
+    return configurationError();
   }
 
   const limits = env.STARTS.getByName("purchase-checks:apple");
-  async function revoked({ tx, product }: Purchase, timeout = 5000): Promise<boolean> {
-    if (await limits.storePaused()) throw new Error("Store paused");
-    const key = await crypto.subtle.importKey("jwk", JSON.parse(jwk!), { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  async function lookupRevocation({ tx, product }: Purchase, timeout = 5000): Promise<boolean> {
     const iat = Math.floor(now().getTime() / 1000);
     const data = encoded({ alg: "ES256", kid, typ: "JWT" }) + "." +
       encoded({ iss, iat, exp: iat + 300, aud: "appstoreconnect-v1", bid: config.bundleId });
@@ -81,9 +93,12 @@ export function apple(env: Env): Store | null {
       headers: { Authorization: "Bearer " + data + "." + base64url(new Uint8Array(sig)) },
     });
     if (response.status === 429) {
-      const retry = Number(response.headers.get("Retry-After"));
+      const header = response.headers.get("Retry-After") ?? "";
+      const retry = /^\d+$/.test(header) ? Number(header) : 0;
       const time = now().getTime();
-      await limits.pauseStore(Number.isSafeInteger(retry) && retry > time ? retry : time + 60_000);
+      const latest = time + 3_600_000;
+      if (retry > latest) console.error('{"event":"purchase_apple_retry_after_capped"}');
+      await limits.pauseStore(retry > time ? Math.min(retry, latest) : time + 60_000);
       console.error('{"event":"purchase_apple_rate_limited"}');
     }
     if (response.status === 401 || response.status === 403) console.error('{"event":"purchase_apple_authorization_failed"}');
@@ -97,17 +112,21 @@ export function apple(env: Env): Store | null {
   }
 
   return {
-    name: "apple", limits: config,
+    name: "apple", limits: "atLookup",
     async verify(credential, product): Promise<Verification> {
       const signed = await verifySigned(credential, config);
       if (!signed) return { state: "invalid" };
       const { purchase } = signed;
       // The device may have an old snapshot. Only the signed lookup can
-      // establish a new revocation. checked() rejects mismatches first.
-      const cancelled = purchase.product === product && await revoked(purchase);
-      return { state: cancelled ? "revoked" : "active", purchase };
+      // establish a new revocation. Never spend quota on a mismatched item.
+      if (purchase.product !== product) return { state: "product_mismatch" };
+      if (!await limits.purchase(config.perMinute, config.perDay)) return { state: "busy" };
+      return { state: await lookupRevocation(purchase) ? "revoked" : "active", purchase };
     },
     paused: () => limits.storePaused(),
-    revoked,
+    async revoked(purchase, timeout) {
+      if (await limits.storePaused()) throw new Error("Store paused");
+      return lookupRevocation(purchase, timeout);
+    },
   };
 }

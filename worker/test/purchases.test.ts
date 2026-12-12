@@ -5,12 +5,13 @@ import { createServer } from "node:http";
 import { after, before, test } from "node:test";
 import { startWorker, type TestWorker } from "./harness.ts";
 import { darkPicture, lightPicture } from "./face-pictures.ts";
-import { freshProofLog, mustSubmit, newCard, publishG3, START, sub, TEST_SCOPE } from "./records.ts";
+import { day, freshProofLog, mustSubmit, newCard, publishG3, START, sub, TEST_SCOPE } from "./records.ts";
 
-import { apiKey, appleSecrets, chain, issuerCert, pin, signingCert, transaction } from "./apple-fixture.ts";
+import { apiKey, appleSecrets, chain, issuerCert, pin, rootCert, signingCert, transaction } from "./apple-fixture.ts";
 
 const appleResponses = new Map<string, string | number>();
 const appleCalls: string[] = [];
+const appleRetryMs = new Map<string, number>();
 const product = "support.2027";
 const token = "fake+secret/token";
 const purchase = { store: "google", credential: token, product_id: product };
@@ -76,7 +77,7 @@ const server = createServer(async (req, res) => {
     const answer = appleResponses.get(id) ?? transaction(id, { bundleId, environment: production ? "Production" : "Sandbox" });
     await holds.get("apple:" + id)?.();
     if (typeof answer === "number") {
-      if (answer === 429) res.setHeader("Retry-After", String(clock.getTime() + 120000));
+      if (answer === 429) res.setHeader("Retry-After", String(clock.getTime() + (appleRetryMs.get(id) ?? 120000)));
       return json({}, answer);
     }
     return json({ signedTransactionInfo: answer });
@@ -161,12 +162,17 @@ before(async () => {
   settings = { ...secrets, PROOF_LOG_OBJECT_NAME: await freshProofLog(worker) };
   root = await publishG3(worker);
   await worker.setSettings(settings);
+  await listFaces(worker);
+});
+
+async function listFaces(worker: TestWorker) {
   assert.equal(await worker.faces.setCategory("animals", "動物", 1, []), "done");
   const fields = { name: "測試", credit: "島民證明提供", creditUrl: "", shade: true, licence: "repository", designer: "official", series: null };
   // All purchases exercise a listed face whose sale has already ended.
   assert.ok((await worker.faces.list({ ...fields, code: "paid", ink: "light", productId: product, saleEndDate: "2026-11-19" }, ["animals"], await darkPicture())).listed);
   assert.ok((await worker.faces.list({ ...fields, code: "free", ink: "dark" }, ["animals"], await lightPicture())).listed);
-});
+}
+
 after(async () => {
   await worker?.close();
   server.closeAllConnections();
@@ -702,7 +708,12 @@ test("Apple refuses malformed chains, signatures and unrelated entitlements befo
   const leaf = chain[0]!, issuer = chain[1]!, anchor = chain[2]!;
   const changed = (cert: string) => transaction(id, {}, { x5c: [cert, issuer, anchor] });
   for (const credential of [
-    valid + ".", flip(valid), transaction(id, {}, { alg: "none" }), transaction(id, {}, { crit: ["unknown"] }),
+    valid + ".", flip(valid),
+    ...[63, 65].map(n => valid.slice(0, valid.lastIndexOf(".") + 1) + Buffer.alloc(n).toString("base64url")),
+    transaction(id, {}, { b64: true }), transaction(id, {}, { b64: false }),
+    transaction(id, {}, '{"alg":"none","alg":"ES256","x5c":' + JSON.stringify(chain) + '}'),
+    transaction(id, { signedDate: Date.parse("2019-12-31T23:59:59Z") }),
+    transaction(id, {}, { alg: "none" }), transaction(id, {}, { crit: ["unknown"] }),
     ...[[leaf, issuer], [issuer, leaf, anchor], [leaf, issuer, flip(anchor)], [leaf, flip(issuer), anchor],
         [leaf, issuerCert({ marker: false }), anchor], [leaf, issuerCert({ ca: false }), anchor],
         [leaf, issuerCert({ expired: true }), anchor]].map(x5c => transaction(id, {}, { x5c })),
@@ -922,4 +933,132 @@ test("Apple lookup errors never revoke, activate or fall back to another environ
   await worker.setSettings({ ...prod, APPLE: { bundleId: "tw.iamreal.app", environment: "Production", perDay: 1000, perMinute: 30 } });
   assert.deepEqual(await appleRegister(credential), error("purchase_invalid"));
   assert.deepEqual(await appleRegister(official), active);
+});
+
+const sandboxSettings = { bundleId: "tw.iamreal.app.test", environment: "Sandbox", perMinute: 30, perDay: 2 };
+
+test("Apple spends the shared quota only after local verification, never during a pause", async () => {
+  await freshShop();
+  const id = "2000000000000101";
+  const credential = transaction(id);
+  // A new UTC day for the site's counters, independent of prior tests.
+  await day(worker, 2);
+  clock = new Date(START.getTime() + 2 * 86400_000);
+  const card = await permittedCard(credential, "apple");
+  const invalid = await permittedCard(transaction(id, { bundleId: "other" }), "apple");
+  await worker.setSettings({ ...settings, APPLE: sandboxSettings });
+  const before = appleCalls.length;
+  assert.deepEqual(await invalid.choose(), error("purchase_invalid"));
+  assert.deepEqual(await appleRegister("bad"), error("purchase_invalid"));
+  assert.deepEqual(await appleRegister(transaction(id, { environment: "Production" })), error("purchase_invalid"));
+  assert.deepEqual(await appleRegister(transaction(id, { productId: "another" })), error("product_mismatch"));
+  assert.equal(appleCalls.length, before);
+  appleResponses.set(id, 429);
+  assert.deepEqual(await appleRegister(credential), error("busy", 503));
+  appleResponses.delete(id);
+  await advance(60);
+  assert.deepEqual(await appleRegister(credential), error("busy", 503));
+  assert.equal(appleCalls.length, before + 1);
+  await advance(60);
+  assert.equal((await card.choose()).status, 200);
+  assert.deepEqual(await appleRegister(credential), error("busy", 503));
+  assert.deepEqual(await card.choose(), error("busy", 503));
+  assert.deepEqual(await appleRegister("bad"), error("purchase_invalid"));
+  assert.deepEqual(await invalid.choose(), error("purchase_invalid"));
+  assert.equal(appleCalls.length, before + 2);
+});
+
+test("an excessive Apple Retry-After pauses both paths for only an hour and alerts", async () => {
+  await freshShop();
+  await advance(3 * 86400);
+  const id = "2000000000000102", token = transaction(id);
+  assert.deepEqual(await appleRegister(token), active);
+  const since = worker.logLines().length;
+  appleResponses.set(id, 429);
+  appleRetryMs.set(id, 24 * 3600_000);
+  assert.deepEqual(await appleRegister(token), error("busy", 503));
+  appleResponses.delete(id);
+  appleRetryMs.delete(id);
+  const at = appleCalls.length;
+  await advance(3599);
+  await worker.runSchedule();
+  assert.deepEqual(await appleRegister(token), error("busy", 503));
+  assert.equal(appleCalls.length, at);
+  await advance(1);
+  assert.deepEqual(await appleRegister(token), active);
+  await worker.runSchedule();
+  assert.deepEqual(appleCalls.slice(at), [id, id]);
+  assert.match(worker.logLines().slice(since).join(""), /purchase_apple_retry_after_capped/);
+});
+
+test("an unconfigured Apple store is quiet, partial settings and bad keys stop before scanning", async () => {
+  await freshShop();
+  const site = { PROOF_LOG_OBJECT_NAME: settings.PROOF_LOG_OBJECT_NAME };
+  const token = transaction("2000000000000103");
+  await advance(4 * 86400);
+  assert.deepEqual(await appleRegister(token), active);
+  const at = appleCalls.length;
+  const configEvent = /purchase_apple_configuration_unavailable/;
+  await worker.setSettings({ ...site, APPLE: null });
+  const disabled = worker.logLines().length;
+  await worker.runSchedule();
+  assert.deepEqual(await appleRegister(token), error("busy", 503));
+  assert.doesNotMatch(worker.logLines().slice(disabled).join(""), configEvent);
+
+  for (const config of [site, { ...settings, APPLE_PRIVATE_JWK: "{" },
+    { ...settings, APPLE_PRIVATE_JWK: JSON.stringify(apiKey.publicKey.export({ format: "jwk" })) }]) {
+    await worker.setSettings(config);
+    const start = worker.logLines().length;
+    await worker.runSchedule();
+    assert.match(worker.logLines().slice(start).join(""), configEvent);
+    assert.deepEqual(await appleRegister(token), error("busy", 503));
+    assert.doesNotMatch(worker.logLines().slice(start).join(""), /purchase_apple_lookup_failed|purchase_unavailable/);
+  }
+  assert.equal(appleCalls.length, at);
+  await worker.setSettings(settings);
+  await worker.runSchedule();
+  assert.equal(appleCalls.length, at + 1);
+});
+
+test("Apple accepts a signed JWS at 8192 characters and refuses an extra character before lookup", async () => {
+  await freshShop();
+  await advance(5 * 86400);
+  // ES256 uses 86 characters and the two separators use two. Align the
+  // header to a full base64 quantum so the payload can fill the rest.
+  const id = "2000000000000104";
+  const head = JSON.stringify({ alg: "ES256", x5c: chain });
+  const padded = head.padEnd(Math.ceil(head.length / 3) * 3);
+  const empty = transaction(id, { padding: "" }, padded);
+  const used = Buffer.from(empty.split(".")[1]!, "base64url").length;
+  const length = (8192 - 88) * 3 / 4 - padded.length - used;
+  const exact = transaction(id, { padding: "x".repeat(length) }, padded);
+  assert.equal(exact.length, 8192);
+  const before = appleCalls.length;
+  assert.deepEqual(await appleRegister(exact), active);
+  assert.deepEqual(await appleRegister(exact + "x"), error("malformed"));
+  assert.equal(appleCalls.length, before + 1);
+});
+
+test("a pinned Apple root with pathLen zero cannot issue an intermediate", async () => {
+  const anchor = rootCert(0);
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const other = await startWorker({ apple: {
+    origin: "http://127.0.0.1:" + address.port,
+    pin: createHash("sha256").update(Buffer.from(anchor, "base64")).digest("hex"),
+  } });
+  try {
+    await other.setClock(START);
+    await other.setSettings(appleSecrets);
+    await listFaces(other);
+    const credential = transaction("2000000000000105", {}, { x5c: [chain[0], chain[1], anchor] });
+    const before = appleCalls.length;
+    const res = await other.fetch("/api/v1/purchases", {
+      method: "POST", body: JSON.stringify({ store: "apple", credential, product_id: product }),
+    });
+    assert.deepEqual({ status: res.status, body: await res.json() }, error("purchase_invalid"));
+    assert.equal(appleCalls.length, before);
+  } finally {
+    await other.close();
+  }
 });

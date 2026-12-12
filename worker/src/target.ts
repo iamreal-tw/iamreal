@@ -62,8 +62,10 @@ export function accessCerts(url: string): Promise<Response> {
   return fetch(url, { headers: { Accept: "application/json" } });
 }
 
-/** The test build sends the same requests to its loopback server. */
+/** SHA-256 of the complete DER root. See worker/apple/README.md. */
 export const APPLE_ROOT_SHA256 = "63343abfb89a6a03ebb57e9b3f5fa7be7c4f5c756f3017b3a8c488c3653e9179";
+
+/** The test build routes both stores to its loopback server. */
 export function appleFetch(url: string, init: RequestInit): Promise<Response> {
   return fetch(url, init);
 }
