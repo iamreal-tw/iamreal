@@ -3,10 +3,12 @@
 // requests, reads the mails it sent from the test build's stand-in for the
 // mail binding, says what the stand-in for the back end answers, reads what its object keeps, and sets its clock. Nothing
 // here needs a Cloudflare account, and no mail is sent.
+import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createTestHarness, unstable_readConfig } from "wrangler";
 import type { ReviewCounts, StudioListing } from "../../worker/src/studio-listing.ts";
+import { block } from "../../worker/test/copy.ts";
 import { type TestWorker, startWorker } from "../../worker/test/harness.ts";
 import { STUDIO_DIR, buildStudio } from "./build.ts";
 
@@ -28,6 +30,17 @@ export interface Mail {
   readonly from: string;
   readonly subject: string;
   readonly text: string;
+}
+
+/** Consume a single signup or login mail from the local binding. */
+export async function mailedCode(studio: TestStudio, email: string): Promise<string> {
+  const mails = await studio.mails();
+  assert.deepEqual(mails.map(({ to, subject }) => [to, subject]), [[email, block("studio.md", "信")[0]]]);
+  const firstLine = mails[0]!.text.split("\n")[0]!;
+  const code = /\b[0-9]{6}\b/.exec(firstLine)?.[0];
+  assert.ok(code, "the mail has a six-digit code");
+  assert.equal(firstLine, block("studio.md", "信", 1)[0]!.replace("123456", code));
+  return code;
 }
 
 /** What the accounts' object keeps: every row of each table. */

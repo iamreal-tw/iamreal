@@ -18,7 +18,7 @@ import { TERMS_SHA256 } from "../src/terms.ts";
 import { REASON_MOST, WORKS_MOST, WORKS_MOST_ALL, UPLOADS_PER_DAY } from "../src/work.ts";
 import { WORK_PROBLEMS } from "../src/work-pages.ts";
 import { confirmRegistration } from "./registration.ts";
-import { ORIGIN, type TestStudio, startStudio } from "./harness.ts";
+import { mailedCode, ORIGIN, type TestStudio, startStudio } from "./harness.ts";
 import { AGREED, type WorkSettings, uploadFile, workInReview } from "./work-forms.ts";
 
 const COOKIE = "__Host-studio-session";
@@ -61,7 +61,7 @@ async function signUp(email: string): Promise<string> {
   const who = { email, threads: email.split("@")[0]! };
   await studio.mails();
   assert.equal((await post("/signup", who, null)).status, 200);
-  const code = /驗證碼是 ([0-9]{6})，/.exec((await studio.mails())[0]!.text)![1]!;
+  const code = await mailedCode(studio, who.email);
   const res = await post("/login/code", { ...who, code }, null);
   assert.equal(res.status, 303);
   const token = /=([A-Za-z0-9_-]{43});/.exec(res.headers.get("Set-Cookie")!)![1]!;
@@ -156,6 +156,7 @@ describe("a work", () => {
     assert.match(faint.frames.long, /<rect /);
     const stale = await save(1, { name: "舊分頁", ink: "dark" });
     assert.equal(stale.status, 409);
+    assert.deepEqual(await stale.json(), { message: block("studio.md", "作品的錯誤訊息")[16] });
     const next = await save(2, { name: "百合", ink: "dark", shade: "light", subject: "plants" });
     assert.equal(next.status, 200);
     const clear = await next.json() as typeof faint;
@@ -426,6 +427,32 @@ describe("a file", () => {
 });
 
 describe("who can", () => {
+  test("an existing designer completing Threads cannot access even their own draft until confirmation", async () => {
+    const alice = await designer();
+    const path = await add(alice, dark);
+    const original = await bytesOf(await get(`${path}/original.png?picture=1`, alice));
+    await studio.asLegacyAccount("alice@example.com", true);
+    const blocked = async () => {
+      for (const res of [
+        await get(path, alice),
+        await get(`${path}/original.png?picture=1`, alice),
+        await get(`${path}/thumbnail.png`, alice),
+        await upload("/works", light, alice),
+        await upload(`${path}/picture`, light, alice),
+        await post(path, { name: "百合", ink: "light", subject: "plants" }, alice),
+        await post(`${path}/submit`, { revision: "1", ...AGREED }, alice),
+        await post(`${path}/delete`, { confirm: "yes" }, alice),
+      ]) assert.deepEqual([res.status, res.headers.get("Location")], [303, "/"]);
+      assert.ok(!(await (await get("/", alice)).text()).includes(path));
+    };
+    await blocked();
+    assert.equal((await post("/threads", { threads: "@alice" }, alice)).status, 303);
+    await blocked();
+    await confirmRegistration(studio, `${COOKIE}=${alice}`, await jwt());
+    assert.deepEqual(await bytesOf(await get(`${path}/original.png?picture=1`, alice)), original);
+    assert.ok((await (await get("/", alice)).text()).includes(path));
+  });
+
   test("nobody but its designer reads or changes a work: not without a login, not after one, not another designer", async () => {
     const [alice, bob] = [await designer(), await designer("bob@example.com")];
     const path = await add(alice, dark);
