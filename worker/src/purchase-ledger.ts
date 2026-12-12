@@ -105,14 +105,20 @@ export function retirePurchases(storage: DurableObjectStorage): void {
 const scanKey = "voids:apple";
 const retryPrefix = scanKey + ":retry:";
 const day = 86_400_000;
-type Scan = { lease: number; start: number; through: string; after: string; retryAfter?: string };
+const scanLimit = 60;
+type Scan = { lease: number; start: number; through: string; after: string; retryCursor?: string };
 export type Lookup = { purchase: Purchase; retry: boolean; lease: number };
 
-export function appleBatch({ kv, sql }: DurableObjectStorage, time: number): Lookup[] {
+function warnIfOverdue(scan: Scan, time: number): void {
+  if (scan.through && time - scan.start > 7 * day) console.error('{"event":"purchase_apple_scan_overdue"}');
+}
+
+export function appleBatch({ kv, sql }: DurableObjectStorage, time: number, paused: boolean): Lookup[] {
   const scan = kv.get<Scan>(scanKey) ?? { start: 0, through: "", after: "", lease: 0 };
   const hour = (ms: number) => Math.floor(ms / 3_600_000);
   if (hour(scan.lease) === hour(time) || time - scan.lease < 60_000) return [];
-  if (scan.through && time - scan.start > 7 * day) console.error('{"event":"purchase_apple_scan_overdue"}');
+  warnIfOverdue(scan, time);
+  if (paused) return [];
   if (!scan.through && time - scan.start >= day) {
     scan.through = sql.exec<{ tx: string }>(
       "SELECT tx FROM purchases WHERE store='apple' AND status='active' ORDER BY tx DESC LIMIT 1",
@@ -121,20 +127,20 @@ export function appleBatch({ kv, sql }: DurableObjectStorage, time: number): Loo
     if (scan.through) scan.start = time;
   }
   const rows = sql.exec<Purchase>(
-    "SELECT store,tx,product FROM purchases WHERE store='apple' AND status='active' AND tx>? AND tx<=? ORDER BY tx LIMIT 60",
-    scan.after, scan.through,
+    "SELECT store,tx,product FROM purchases WHERE store='apple' AND status='active' AND tx>? AND tx<=? ORDER BY tx LIMIT ?",
+    scan.after, scan.through, scanLimit,
   ).toArray();
   if (!rows.length) scan.through = "";
   scan.lease = time;
 
   // Alternate outstanding failures and new keys so even a slow failure
   // cannot starve the remainder. Don't retry a key also on this page.
-  const retries = [...kv.list<Purchase>({ prefix: retryPrefix, startAfter: scan.retryAfter, limit: 60 })];
-  if (scan.retryAfter && retries.length < 60) {
+  const retries = [...kv.list<Purchase>({ prefix: retryPrefix, startAfter: scan.retryCursor, limit: scanLimit })];
+  if (scan.retryCursor && retries.length < scanLimit) {
     // Wrap immediately. A single persistently failing key gets a turn every hour.
-    const remaining = 60 - retries.length;
+    const remaining = scanLimit - retries.length;
     for (const entry of kv.list<Purchase>({ prefix: retryPrefix, limit: remaining })) {
-      if (entry[0] > scan.retryAfter) break;
+      if (entry[0] > scan.retryCursor) break;
       retries.push(entry);
     }
   }
@@ -149,10 +155,10 @@ export function appleBatch({ kv, sql }: DurableObjectStorage, time: number): Loo
     else if (!rows.some(r => r.tx === purchase.tx)) batch.push({ purchase, retry: true, lease: time });
   }
   kv.put(scanKey, scan);
-  return batch.slice(0, 60);
+  return batch.slice(0, scanLimit);
 }
 
-export function finishAppleLookup(storage: DurableObjectStorage, lookup: Lookup, result: "failed" | "revoked" | "active"): void {
+export function finishAppleLookup(storage: DurableObjectStorage, time: number, lookup: Lookup, result: "failed" | "revoked" | "active"): void {
   const { kv, sql } = storage;
   const { purchase, retry, lease } = lookup;
   const scan = kv.get<Scan>(scanKey);
@@ -162,10 +168,13 @@ export function finishAppleLookup(storage: DurableObjectStorage, lookup: Lookup,
     const key = retryPrefix + purchase.tx;
     if (result === "failed" && statusOf(sql, purchase) === "active") kv.put(key, purchase);
     else kv.delete(key);
-    if (retry) scan.retryAfter = key;
+    if (retry) scan.retryCursor = key;
     else {
       scan.after = purchase.tx;
-      if (scan.after === scan.through) scan.through = "";
+      if (scan.after === scan.through) {
+        if (lease - scan.start <= 7 * day) warnIfOverdue(scan, time);
+        scan.through = "";
+      }
     }
     kv.put(scanKey, scan);
   });

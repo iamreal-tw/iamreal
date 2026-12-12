@@ -102,9 +102,10 @@ export function apple(env: Env): Store | null {
       const signed = await verifySigned(credential, config);
       if (!signed) return { state: "invalid" };
       const { purchase } = signed;
-      // checked() reports product mismatches before applying either state.
+      // The device may have an old snapshot. Only the signed lookup can
+      // establish a new revocation. checked() rejects mismatches first.
       const cancelled = purchase.product === product && await revoked(purchase);
-      return { state: cancelled || signed.revoked ? "revoked" : "active", purchase };
+      return { state: cancelled ? "revoked" : "active", purchase };
     },
     paused: () => limits.storePaused(),
     revoked,

@@ -65,17 +65,21 @@ export const APPLE_ROOT_SHA256 = __IAMREAL_TEST_APPLE__.pin;
 export function appleFetch(url: string, init: RequestInit): Promise<Response> {
   if (!__IAMREAL_TEST_APPLE__.origin) throw new Error("No fake Apple server");
   const { hostname, pathname, search } = new URL(url);
-  return fetch(__IAMREAL_TEST_APPLE__.origin + "/" + hostname + pathname + search, init);
+  return storeFetch(__IAMREAL_TEST_APPLE__.origin + "/" + hostname + pathname + search, init);
 }
 
 declare const __IAMREAL_TEST_PLAY__: string;
 export async function playFetch(url: string, init: RequestInit): Promise<Response> {
   if (!__IAMREAL_TEST_PLAY__) throw new Error("No fake Play server");
   const { pathname, search } = new URL(url);
-  const response = await fetch(__IAMREAL_TEST_PLAY__ + pathname + search, init);
+  return storeFetch(__IAMREAL_TEST_PLAY__ + pathname + search, init);
+}
+
+async function storeFetch(url: string, init: RequestInit) {
+  const response = await fetch(url, init);
   // The local runtime replaces loopback 401s with 500s. Only the test
   // transport restores the fake server's challenge.
-  return response.headers.has("X-Test-Play-Unauthorized") ? new Response(response.body, { status: 401 }) : response;
+  return response.headers.has("X-Test-Store-Unauthorized") ? new Response(response.body, { status: 401 }) : response;
 }
 
 export function clearPurchasesFor(env: Env): string | null {

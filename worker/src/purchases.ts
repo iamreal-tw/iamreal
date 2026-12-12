@@ -130,10 +130,10 @@ async function collectVoids(log: Ledger, store: Store): Promise<void> {
 }
 
 async function scanOriginals(log: Ledger, store: Store): Promise<void> {
-  if (!store.revoked || await store.paused?.()) return;
+  if (!store.revoked) return;
   const stop = Date.now() + 25_000;
   let next = 0;
-  for (const lookup of await log.appleLookups()) {
+  for (const lookup of await log.appleLookups(await store.paused?.() ?? false)) {
     const wait = next - Date.now();
     if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
     const remaining = stop - Date.now();

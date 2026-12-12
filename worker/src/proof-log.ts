@@ -1351,14 +1351,14 @@ export class ProofLog extends DurableObject<Env> {
     return job;
   }
 
-  appleLookups(): Lookup[] {
+  appleLookups(paused: boolean): Lookup[] {
     this.#checkTables();
-    return this.#purchasesClosed ? [] : appleBatch(this.ctx.storage, now().getTime());
+    return this.#purchasesClosed ? [] : appleBatch(this.ctx.storage, now().getTime(), paused);
   }
 
   finishAppleLookup(lookup: Lookup, result: "failed" | "revoked" | "active"): void {
     this.#checkTables();
-    if (!this.#purchasesClosed) finishAppleLookup(this.ctx.storage, lookup, result);
+    if (!this.#purchasesClosed) finishAppleLookup(this.ctx.storage, now().getTime(), lookup, result);
   }
 
   // The fixed end of a window survives retries. The last completed end advances

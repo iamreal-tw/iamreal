@@ -49,9 +49,18 @@ const server = createServer(async (req, res) => {
   let body = "";
   for await (const chunk of req) body += chunk;
   const url = new URL(req.url!, "http://127.0.0.1");
+  const json = (value: unknown, status = 200) => {
+    if (status === 401) {
+      res.setHeader("X-Test-Store-Unauthorized", "1");
+      status = 200;
+    }
+    res.writeHead(status, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(value));
+  };
+  assert.doesNotMatch(String(req.headers["cf-connecting-ip"]), /^203\.0\.113\./);
   if (url.pathname.startsWith("/api.storekit")) {
     const id = decodeURIComponent(url.pathname.split("/").at(-1)!);
-    const production = url.hostname === "api.storekit.apple.com" || url.pathname.startsWith("/api.storekit.apple.com/");
+    const production = url.pathname.startsWith("/api.storekit.apple.com/");
     const host = production ? "api.storekit.apple.com" : "api.storekit-sandbox.apple.com";
     assert.equal(req.url, "/" + host + "/inApps/v1/transactions/" + encodeURIComponent(id));
     assert.equal(req.method, "GET");
@@ -68,20 +77,12 @@ const server = createServer(async (req, res) => {
     await holds.get("apple:" + id)?.();
     if (typeof answer === "number") {
       if (answer === 429) res.setHeader("Retry-After", String(clock.getTime() + 120000));
-      res.writeHead(answer).end("{}");
-    } else res.writeHead(200).end(JSON.stringify({ signedTransactionInfo: answer }));
-    return;
+      return json({}, answer);
+    }
+    return json({ signedTransactionInfo: answer });
   }
   calls.push(req.method + " " + req.url);
-  const json = (value: unknown, status = 200) => {
-    if (status === 401) {
-      res.setHeader("X-Test-Play-Unauthorized", "1");
-      status = 200;
-    }
-    res.writeHead(status, { "Content-Type": "application/json" });
-    res.end(JSON.stringify(value));
-  };
-  assert.doesNotMatch(String(req.headers["cf-connecting-ip"]), /^203\.0\.113\./);
+
   if (url.pathname === "/token") {
     const params = new URLSearchParams(body);
     assert.equal(params.get("grant_type"), "urn:ietf:params:oauth:grant-type:jwt-bearer");
@@ -162,7 +163,8 @@ before(async () => {
   await worker.setSettings(settings);
   assert.equal(await worker.faces.setCategory("animals", "動物", 1, []), "done");
   const fields = { name: "測試", credit: "島民證明提供", creditUrl: "", shade: true, licence: "repository", designer: "official", series: null };
-  assert.ok((await worker.faces.list({ ...fields, code: "paid", ink: "light", productId: product, saleEndDate: "2027-12-31" }, ["animals"], await darkPicture())).listed);
+  // All purchases exercise a listed face whose sale has already ended.
+  assert.ok((await worker.faces.list({ ...fields, code: "paid", ink: "light", productId: product, saleEndDate: "2026-11-19" }, ["animals"], await darkPicture())).listed);
   assert.ok((await worker.faces.list({ ...fields, code: "free", ink: "dark" }, ["animals"], await lightPicture())).listed);
 });
 after(async () => {
@@ -679,6 +681,8 @@ const appleRegister = (credential: string) => post("purchases", { store: "apple"
 test("Apple registration verifies a restore against the signed original transaction", async () => {
   await freshShop();
   const id = "90071992547409931";
+  // The API decides the first registration even for an older, superseded JWS.
+  assert.deepEqual(await appleRegister(transaction(id, { revocationDate: 1 })), active);
   const restored = transaction(id, { transactionId: "90071992547409932" });
   assert.deepEqual(await appleRegister(restored), active);
   assert.equal(appleCalls.at(-1), id);
@@ -761,6 +765,24 @@ for (const store of ["apple", "google"]) {
   });
 }
 
+test("Apple 401 alerts and a failed transfer leaves both cards unchanged", async () => {
+  await freshShop();
+  const id = "2000000000000791";
+  const credential = transaction(id);
+  const a = await permittedCard(credential, "apple"), b = await permittedCard(credential, "apple");
+  assert.equal((await a.choose()).status, 200);
+  const start = worker.logLines().length;
+  appleResponses.set(id, 401);
+  assert.deepEqual(await b.choose(), error("busy", 503));
+  assert.match(worker.logLines().slice(start).join(""), /purchase_apple_authorization_failed/);
+  appleResponses.set(id, 404);
+  assert.deepEqual(await b.choose(), error("busy", 503));
+  assert.match(await a.page(), /proof-card face-picture/);
+  assert.match(await b.page(), /proof-card face-island/);
+  appleResponses.delete(id);
+  assert.equal((await b.choose()).status, 200);
+});
+
 test("Apple retries a persistent lookup failure each hour without rescanning successful purchases", async () => {
   await freshShop();
   await advance(840);
@@ -798,10 +820,19 @@ test("Apple scans in bounded pages, keeps moving after failures and warns only p
   assert.equal(appleCalls.length, at + 60);
   const since = worker.logLines().length;
   assert.doesNotMatch(worker.logLines().join(""), /purchase_apple_scan_overdue/);
-  await advance(7 * 86400 + 1);
+  await advance(7 * 86400);
   await worker.proofLog.restart();
   appleResponses.set(first, transaction(first, { revocationDate: clock.getTime() }));
-  await worker.runSchedule();
+  const hold = holdRequest("apple:" + last);
+  const completing = worker.runSchedule();
+  try {
+    await hold.wait(completing);
+    assert.doesNotMatch(worker.logLines().slice(since).join(""), /purchase_apple_scan_overdue/);
+    await advance(1);
+  } finally {
+    hold.release();
+  }
+  await completing;
   assert.match(worker.logLines().slice(since).join(""), /purchase_apple_scan_overdue/);
   assert.deepEqual(appleCalls.slice(at + 60).sort(), [first, ...keys.slice(60)]);
   for (const id of [first, last]) {
@@ -884,8 +915,7 @@ test("Apple lookup errors never revoke, activate or fall back to another environ
   assert.equal(appleCalls.length - before, 12);
   await advance(1);
   assert.deepEqual(await appleRegister(credential), active);
-  assert.deepEqual(await appleRegister(transaction(id, { revocationDate: 1 })), error("purchase_revoked"));
-  assert.deepEqual(await appleRegister(credential), error("purchase_revoked"));
+  assert.deepEqual(await appleRegister(transaction(id, { revocationDate: 1 })), active);
   const prod = await freshProduction();
   await advance(720);
   const official = transaction(id, { bundleId: "tw.iamreal.app", environment: "Production" });

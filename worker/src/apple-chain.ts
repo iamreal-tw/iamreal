@@ -118,17 +118,17 @@ function extensions(list: Der, role: Role) {
   if (role === "leaf") check(seen.has("2a864886f76364060b01"));
 }
 
-const sha384 = "06082a8648ce3d040303";
+const ecdsaWithSha384 = "06082a8648ce3d040303";
 async function certificate(bytes: Bytes, role: Role, signed: number) {
   const cert = new Der(bytes).only();
   const tbs = cert.read(48, true);
-  check(hexOf(cert.read(48)) === sha384);
+  check(hexOf(cert.read(48)) === ecdsaWithSha384);
   const sig = signature(cert.read(3));
   cert.end();
   const fields = new Der(tbs).only();
   check(hexOf(fields.read(160)) === "020102");
   fields.unsigned(); // serial number
-  check(hexOf(fields.read(48)) === sha384);
+  check(hexOf(fields.read(48)) === ecdsaWithSha384);
   const issuer = fields.read(48);
   const validity = fields.child();
   check(validity.time() <= signed && validity.time() >= signed);

@@ -23,7 +23,8 @@ Both endpoints verify the JWS and [look up the original transaction](https://dev
 before granting access. Only purchaser-owned non-consumables qualify.
 Test accepts only Sandbox for `tw.iamreal.app.test`, production only
 Production for `tw.iamreal.app`. There is no environment fallback.
-A signed revocation is permanent here, including after a refund reversal.
+The signed lookup determines the current state. Once the server records a
+revocation it is permanent here, including after a refund reversal.
 Registration never assigns or moves a face. It is safe to repeat.
 
 For both registration and a paid face change the site accepts 1–8,192

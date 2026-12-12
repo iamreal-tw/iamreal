@@ -22,7 +22,7 @@
 
 ### 查撤銷和異常處理
 
-- [Get Transaction Info](https://developer.apple.com/documentation/appstoreserverapi/get-transaction-info) 用原交易號查一次，核對[回傳交易號](https://developer.apple.com/documentation/appstoreserverapi/transactioninforesponse)、原號、品項、站別和簽章。有 [revocationDate](https://developer.apple.com/documentation/appstoreserverapi/revocationdate) 時收回目前綁定，已換別張的不動。重建保留帳本與進度。測試站換物件前須完成[清站確認](clear-test-proof-log.md#切換前先清購買資料)。
+- [Get Transaction Info](https://developer.apple.com/documentation/appstoreserverapi/get-transaction-info) 用原交易號查一次，核對[回傳交易號](https://developer.apple.com/documentation/appstoreserverapi/transactioninforesponse)、原號、品項、站別和簽章。以查回的原交易為準，手機的舊 JWS 不單獨決定狀態。原交易有 [revocationDate](https://developer.apple.com/documentation/appstoreserverapi/revocationdate) 時收回目前綁定，已換別張的不動。重建保留帳本與進度。測試站換物件前須完成[清站確認](clear-test-proof-log.md#切換前先清購買資料)。
 - 每天至多開一輪，按交易鍵逐筆查未撤銷的交易，固定上界。每小時續查，最多 60 次，含補查，間隔至少 334 毫秒，預算 25 秒。若每小時查足 60 筆，N 筆需要 ⌈N ÷ 60⌉ 個小時批次，平均每輪間隔至少 max(1, ⌈N ÷ 60⌉ ÷ 24) 天。1,440 筆約一天，10,080 筆約七天。新增且游標已越過的鍵等下一輪。回應慢、補查、失敗會延長。看到 `purchase_apple_scan_overdue` 代表本輪已超過七天，檢查排程、交易量、錯誤及配額，評估調整批次上限。
 - 前景另受每分鐘 30 次、每天 UTC 1,000 次的全站查驗上限。[Apple 限額](https://developer.apple.com/documentation/appstoreserverapi/identifying-rate-limits)依 app、端點按小時計量，正式每秒 50 次，沙盒為十分之一。遇 `purchase_apple_rate_limited`，兩路依 429 的 Retry-After（Unix 毫秒）暫停，缺值或異常先等一分鐘。app 收到的 503 Retry-After 則是等待秒數。
 - `purchase_apple_configuration_unavailable` 查設定及三項 secret，`purchase_apple_authorization_failed` 查金鑰、時鐘和 bundle ID。看到 `purchase_unavailable`、`purchase_apple_lookup_failed` 或 `purchase_voids_failed`，檢查服務狀態、回應、簽章鏈與下一輪結果。包括 [404](https://developer.apple.com/documentation/appstoreserverapi/transactionidnotfounderror) 在內的失敗都保留現狀、停止本次授權。排程的單筆失敗另排補查，其他交易繼續。
