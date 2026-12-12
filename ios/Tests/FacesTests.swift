@@ -618,7 +618,7 @@ final class FacesTests: XCTestCase {
         try await until("the price from the store") { model.screen.texts.contains(store.price) }
         XCTAssertTrue(model.screen.texts.contains(copy("app_support.apple_refund_policy")))
         XCTAssertFalse(model.screen.texts.contains(copy("app_support.apple_refund")))
-        await Snapshot.save(model, as: "app-support-price-phone")
+        await Snapshot.save(model, as: "app-support-phone")
         defer { Snapshot.clear() }
         model.perform(.buyFace(Self.supportFace))
         try await until("purchase owned without a proof") {
@@ -627,7 +627,6 @@ final class FacesTests: XCTestCase {
         XCTAssertEqual(registered, [store.receipt])
         XCTAssertTrue(model.screen.texts.contains(copy("app_support.apple_refund")))
         XCTAssertEqual(pages.asked, [])
-        await Snapshot.save(model, as: "app-support-owned-phone")
     }
 
     func testThePickerPreviewsAnUnownedFaceThenSupportLetsTheBuyerApplyIt() async throws {

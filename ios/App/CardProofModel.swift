@@ -62,6 +62,7 @@ final class CardProofModel: ObservableObject {
             next.place = hangingKept || hangingFromLimit ? nil : route?.place(of: next.step)
             next.underWay = hangingFromLimit ? nil : underWay(on: next.step)
             shown = next
+            if !next.homeFaceTiles.isEmpty { pictures.show(next.homeFaceTiles.map(\.code)) }
         }
     }
     struct DisplayTarget: Hashable {
@@ -305,11 +306,7 @@ final class CardProofModel: ObservableObject {
         shown = Screen(step: .unavailable, blocks: [])
         screen = home()
         pictures.changed = { [weak self] in self?.redraw() }
-        deps.purchases?.changed = { [weak self] in
-            guard let self else { return }
-            if self.onHome, self.deps.kept?.proof != nil { self.pictures.show(self.homeFaceCodes()) }
-            self.redraw()
-        }
+        deps.purchases?.changed = { [weak self] in self?.redraw() }
         deps.reminders.observe { [weak self] in self?.redraw() }
         deps.kept?.observe { [weak self] in
             guard let self else { return }
@@ -1964,7 +1961,6 @@ final class CardProofModel: ObservableObject {
         refreshPurchaseOwnership()
         Task {
             await pictures.loadList()
-            pictures.show(homeFaceCodes())
             await refreshPurchasePrices()
         }
     }
@@ -1972,10 +1968,7 @@ final class CardProofModel: ObservableObject {
     private func refreshPurchaseOwnership() {
         guard let purchases = deps.purchases else { return }
         purchases.observe()
-        Task {
-            await purchases.refreshOwnership()
-            if deps.kept?.proof != nil { pictures.show(homeFaceCodes()) }
-        }
+        Task { await purchases.refreshOwnership() }
     }
 
     private func refreshPurchasePrices() async {
@@ -2390,7 +2383,6 @@ final class CardProofModel: ObservableObject {
             Task {
                 await pictures.loadList()
                 showFaces()
-                pictures.show(homeFaceCodes())
                 await refreshPurchasePrices()
             }
             return redraw()

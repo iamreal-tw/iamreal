@@ -13,15 +13,19 @@ final class StoreKitFaceStore: FaceStore {
     }
 
     func entitlements() async -> [FaceStoreTransaction] {
-        var unfinished: Set<UInt64> = []
-        for await result in Transaction.unfinished {
-            if let transaction = Self.owned(result) { unfinished.insert(transaction.id) }
-        }
         var owned: [FaceStoreTransaction] = []
         for await result in Transaction.currentEntitlements {
-            guard var transaction = Self.owned(result) else { continue }
-            transaction.needsRegistration = unfinished.contains(transaction.id)
-            owned.append(transaction)
+            if let transaction = Self.owned(result) { owned.append(transaction) }
+        }
+        guard !owned.isEmpty else { return [] }
+        // Read unfinished after entitlements so a purchase that appears while
+        // querying ownership cannot be mistaken for a previously finished one.
+        var unfinished: Set<UInt64> = []
+        for await result in Transaction.unfinished {
+            if case .verified(let transaction) = result { unfinished.insert(transaction.id) }
+        }
+        for index in owned.indices {
+            owned[index].needsRegistration = unfinished.contains(owned[index].id)
         }
         return owned
     }
