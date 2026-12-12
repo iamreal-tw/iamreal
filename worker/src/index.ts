@@ -9,6 +9,7 @@ import { CRL_CATCH_UP_MS, CRL_SOURCES, CRL_TIMEOUT_MS, CRL_TREE_TIMEOUT_MS, ISSU
 import { admin, isAdminHost, isAdminPath, notOnThisDomain } from "./admin/index.ts";
 import { clearLeftOver } from "./admin/feedback-store.ts";
 import { api, isApiPath } from "./api.ts";
+import { maintainPurchases } from "./purchases.ts";
 import { cardFacesOf } from "./card-faces.ts";
 import { appDomain, isAppDomainHost } from "./app-domain.ts";
 import { checkIssuerTable } from "./issuers.ts";
@@ -78,6 +79,8 @@ export default {
         if (timer !== undefined) clearTimeout(timer);
       }
     };
+    // Run independently so a slow store does not delay publication or the CRL mirror.
+    const purchases = inTime(maintainPurchases(env)).catch(() => console.error('{"event":"purchase_maintenance_failed"}'));
     try {
       await inTime(proofLogOf(env).maintainFileCache());
     } catch (e) {
@@ -153,6 +156,7 @@ export default {
     } catch (e) {
       console.error(JSON.stringify({ event: "count_totals_not_made", error: e instanceof Error ? e.name : "unknown" }));
     }
+    await purchases;
     if (mirrorFailed !== null) throw mirrorFailed.error;
   },
 } satisfies ExportedHandler<Env>;

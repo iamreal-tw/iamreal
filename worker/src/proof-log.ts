@@ -32,16 +32,17 @@
 // `face_permits` and `card_faces` are neither: they are no part of the proof
 // log and are computed from nothing in it. A rebuild from the proof log
 // (rebuild.ts) does not touch them; clearing the test log, which is a new
-// object, leaves them behind with the old one.
+// object, leaves permits and free choices behind. The pre-clear build
+// removes paid choices with their assignments before the switch.
 //
 // Whether a record is valid is never decided here: that is the record rules'
 // (protocol/, applyRecord), called with the state this object keeps. What
 // this file decides is the back end's own: the challenge and which roots it
 // takes today (docs/api/card-proof.md).
 import { DurableObject } from "cloudflare:workers";
-import { PURCHASE_TABLES, type Job, type Sealed, type Status, remember, revoke, choose, statusOf } from "./purchase-ledger.ts";
-import type { Purchase } from "./store.ts";
-import { now } from "#target";
+import { PURCHASE_TABLES, type Job, type Remembered, type Sealed, type Status, remember, retirePurchases, revoke, choose, statusOf } from "./purchase-ledger.ts";
+import type { Purchase, Window } from "./store.ts";
+import { clearPurchasesFor, now } from "#target";
 import { sha256Hex } from "iamreal-protocol/bytes.ts";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
@@ -643,6 +644,7 @@ export class ProofLog extends DurableObject<Env> {
    * alarm: it would publish its proof log over the new one's.
    */
   readonly #replaced: boolean;
+  readonly #purchasesClosed: boolean;
   /**
    * Whether the views the pages read (views.ts) reflect every record, as
    * the object found or made them when it started. When they do not, a page
@@ -698,6 +700,13 @@ export class ProofLog extends DurableObject<Env> {
     // tables are of another version: nothing of it is read or written.
     if (this.#tablesAreThisVersion) dropRetiredTables(sql);
     if (this.#tablesAreThisVersion && this.#replaced) sql.exec("DELETE FROM ack_jobs");
+    if (this.#tablesAreThisVersion && !this.#replaced && this.settings.kind === "test" && clearPurchasesFor(env) === env.PROOF_LOG_OBJECT_NAME) {
+      retirePurchases(ctx.storage);
+      ctx.waitUntil(ctx.storage.sync().then(() => {
+        console.log(JSON.stringify({ event: "test_purchases_cleared", object: env.PROOF_LOG_OBJECT_NAME }));
+      }));
+    }
+    this.#purchasesClosed = this.#replaced || (this.#tablesAreThisVersion && ctx.storage.kv.get("purchases_closed") === true);
     this.#paused = rules_version !== RULES_VERSION || sql.exec("SELECT 1 FROM missing_redaction_records").toArray().length > 0;
     // Views that are not at the last record are written again from the records: an object that has records
     // from before it had the views, or whose views were cleared. Not while the proof log is paused: the stored
@@ -1311,18 +1320,92 @@ export class ProofLog extends DurableObject<Env> {
     return { chosen: true, page: this.#cardsOfShortId(shortId(chooses.scopedId)) };
   }
 
-  async rememberPurchase(purchase: Purchase, state: Status, job?: Sealed): Promise<Status> {
+  async rememberPurchase(purchase: Purchase, state: Status, job?: Sealed): Promise<Remembered> {
     this.#checkTables();
-    if (this.#replaced) throw new Error("Replaced proof log");
+    if (this.#purchasesClosed) throw new Error("Purchases closed");
     const status = this.ctx.storage.transactionSync(() => remember(this.ctx.storage.sql, purchase, state, now().getTime(), job));
     if (job) await this.setAlarmForTimedWork();
     return status;
   }
 
+  /** Permanent refusals do not warrant holding a retry credential. */
+  forgetJob({ store, tx }: Purchase): void {
+    this.#checkTables();
+    this.ctx.storage.sql.exec("DELETE FROM ack_jobs WHERE store=? AND tx=?", store, tx);
+  }
+
+  /** Advance retry before doing I/O. Even jobs sealed with a retired key
+   * yield their turn to other purchases. Only claim work we can start. */
+  claimJob(store: string): Job | null {
+    this.#checkTables();
+    const time = now().getTime();
+    if (this.#purchasesClosed) return null;
+    this.#expiredJobs.run(time);
+    const sql = this.ctx.storage.sql;
+    const job = sql.exec<Job>(
+      `SELECT store, tx, product, iv, ciphertext, deadline FROM ack_jobs JOIN purchases USING(store, tx)
+       WHERE store=? AND retry<=? ORDER BY retry, deadline LIMIT 1`, store, time).toArray()[0];
+    if (!job) return null;
+    sql.exec("UPDATE ack_jobs SET retry=? WHERE store=? AND tx=?", time + 60_000, store, job.tx);
+    return job;
+  }
+
+  /** Only the scheduled scan uses these keys (a store without a voided list). */
+  knownPurchases(store: string): string[] {
+    this.#checkTables();
+    return this.ctx.storage.sql.exec<{ tx: string }>("SELECT tx FROM purchases WHERE store=? AND status!='revoked'", store).toArray().map((p) => p.tx);
+  }
+
+  // The fixed end of a window survives retries. The last completed end advances
+  // only with the final page. A short lease prevents overlapping cron runs.
+  beginVoids(store: string): (Window & { cursor: string | null }) | null {
+    this.#checkTables();
+    if (this.#purchasesClosed) return null;
+    const kv = this.ctx.storage.kv;
+    const key = "voids:" + store;
+    const time = now().getTime();
+    const day = 86_400_000;
+    const last = kv.get<number>(key + ":end");
+    if (last && time - last < day) return null;
+    if ((kv.get<number>(key + ":lease") ?? 0) > time) return null;
+    kv.put(key + ":lease", time + 60_000);
+    const page = kv.get<Window & { cursor: string | null }>(key);
+    const earliest = time - 30 * day + 60_000;
+    if (page && (page.start >= earliest || page.cursor !== null)) return page;
+    if ((last && last < earliest) || (page && page.start < earliest)) console.error('{"event":"purchase_voids_gap"}');
+    // Overlap by one day. On first use, scan the available history and
+    // keep the same end across failures, even if page one fails.
+    const window = { start: last ? Math.max(earliest, last - day) : earliest, end: page && page.end > earliest ? page.end : time, cursor: null };
+    kv.put(key, window);
+    return window;
+  }
+
+  restartVoids(store: string, window: Window): void {
+    this.#checkTables();
+    if (this.#purchasesClosed) return;
+    this.ctx.storage.kv.put("voids:" + store, { start: window.start, end: window.end, cursor: null });
+  }
+
+  applyVoids(store: string, window: Window, revoked: string[], next: string | null): void {
+    this.#checkTables();
+    if (this.#purchasesClosed) return;
+    const key = "voids:" + store;
+    const { kv, sql } = this.ctx.storage;
+    this.ctx.storage.transactionSync(() => {
+      for (const tx of revoked) revoke(sql, store, tx);
+      if (next) kv.put(key, { start: window.start, end: window.end, cursor: next });
+      else {
+        kv.delete(key);
+        kv.put(key + ":end", window.end);
+      }
+    });
+  }
+
   #expiredJobs: TimedWork = {
-    due: () => this.ctx.storage.sql.exec<{due: number | null}>("SELECT MIN(deadline) AS due FROM ack_jobs").one().due,
+    due: () => this.ctx.storage.sql.exec<{ due: number | null }>("SELECT MIN(t) AS due FROM (SELECT MIN(deadline) AS t FROM ack_jobs UNION ALL SELECT MIN(warn_ms) FROM ack_jobs)").one().due,
     run: (time) => {
-      if (this.ctx.storage.sql.exec("DELETE FROM ack_jobs WHERE deadline<=?",time).rowsWritten) console.error('{"event":"purchase_ack_expired"}');
+      if (this.ctx.storage.sql.exec("DELETE FROM ack_jobs WHERE deadline<=?", time).rowsWritten) console.error('{"event":"purchase_ack_expired"}');
+      if (this.ctx.storage.sql.exec("UPDATE ack_jobs SET warn_ms=NULL WHERE warn_ms<=?", time).rowsWritten) console.error('{"event":"purchase_ack_near_deadline"}');
     },
   };
 
