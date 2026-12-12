@@ -32,7 +32,7 @@ import { now } from "#target";
 import { isShade, readShade } from "../../worker/src/face-shade.ts";
 import { CHECK_ACCOUNTS } from "../../worker/src/face-check.ts";
 import type { AskedByStudio, FaceProof } from "../../worker/src/studio-listing.ts";
-import { SESSION_MS, type SessionAccount, accountsOf } from "./accounts.ts";
+import { SESSION_MS, accountsOf } from "./accounts.ts";
 import { FACE_MOST_BYTES, NAME_MOST as WORK_NAME_MOST, SERIES_NAME_MOST, isWords } from "../../worker/src/face-list.ts";
 import type { Account, Signup } from "./account.ts";
 import { accountSettingsPage, deleteAccountPage, emailChangeCodePage, emailChangePage } from "./account-pages.ts";
@@ -101,7 +101,7 @@ function threadsChangeResponse(status: number, setting: StudioSetting, account: 
 /** Who asks for something of works: an account with confirmed Threads, and the token of its session, which the accounts' object goes by (accounts.ts). */
 interface Designer {
   readonly token: string;
-  readonly account: SessionAccount;
+  readonly account: Account;
 }
 
 /** The account a request's session logs in, with the session's token; null without one. */
@@ -161,9 +161,7 @@ async function listingStatuses(env: Env, works: readonly Work[], selected?: { id
 async function showDesk({ env, setting, request }: Asked, { token, account }: Designer, problem: WorkProblem | null = null): Promise<Response> {
   const works = await accountsOf(env).works(token, now().getTime());
   const status = problem === null ? 200 : statusOf(problem);
-  const body = deskPage(setting, account, works, problem, await listingStatuses(env, works), {
-    designer: account.designer, query: new URL(request.url).searchParams,
-  });
+  const body = deskPage(setting, account, works, problem, await listingStatuses(env, works), new URL(request.url).searchParams.get("state"));
   return hasNewPictureForm(works)
     ? answer(status, { ...PICTURE_FORM_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body)
     : page(status, body);

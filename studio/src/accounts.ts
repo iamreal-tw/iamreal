@@ -61,9 +61,6 @@ import { type AppearanceContrasts, type Approval, type InReview, type PictureKin
 import { confirmThreads } from "./threads.ts";
 import type { AskedByStudio, DesignerThreadsChange, ReviewCounts, StudioWork } from "../../worker/src/studio-listing.ts";
 
-/** A pending registration has no portfolio link. */
-export type SessionAccount = Account & { readonly designer?: string };
-
 /** How long a code lasts: 10 minutes. */
 export const CODE_MS = 10 * 60 * 1000;
 /** How many wrong tries a code has: at the fifth it is gone. */
@@ -589,7 +586,7 @@ export class Accounts extends DurableObject<Env> {
   }
 
   /** The account a non-expired session logs in. */
-  async accountOf(token: string, time: number): Promise<SessionAccount | null> {
+  async accountOf(token: string, time: number): Promise<Account | Listed | null> {
     const account = this.ctx.storage.sql.exec<{ email: string; threads: string | null; pending_threads: string | null; threads_revision: number; threads_confirmed: number | null; designer: string; collaboration_consent: number }>(
       `SELECT a.email, a.threads, a.pending_threads, a.threads_revision, a.threads_confirmed, a.designer, ${COLLABORATION_CONSENT} AS collaboration_consent FROM sessions s JOIN accounts a ON a.email = s.email WHERE s.hash = ? AND s.expires > ?`,
       await tokenHash(token), time,

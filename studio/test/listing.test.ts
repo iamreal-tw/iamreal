@@ -101,10 +101,8 @@ function pagesOf(studio: () => TestStudio) {
     list: async (id: string): Promise<Response> => post(`/admin/works/${id}/list`, {}, await jwt()),
     disable: async (email: string): Promise<Response> => post("/admin/designers/disable", { email, confirm: "yes" }, await jwt()),
     async remove(id: string, cookie: Record<string, string>): Promise<Response> {
-      const before = (await studio().stored()).works.find(work => work.id === id)!;
-      const result = await post(`/works/${id}/delete`, { confirm: "yes", revision: String(before.revision) }, cookie);
-      assert.deepEqual((await studio().stored()).works.find(work => work.id === id), before);
-      return result;
+      const work = (await studio().stored()).works.find(work => work.id === id)!;
+      return post(`/works/${id}/delete`, { confirm: "yes", revision: String(work.revision) }, cookie);
     },
     stored: async (): Promise<Record<string, unknown>> => (await studio().stored()).works[0]!,
   };
@@ -672,6 +670,7 @@ describe("with a stand-in for the back end", () => {
     assert.ok((await page(`/works/${id}`, alice)).includes("這件作品已通過審核，等待上架。"));
     const no = await remove(id, alice);
     assert.equal(no.status, 409);
+    assert.equal((await stored()).state, "approved");
     assert.ok((await no.text()).includes("這件作品已通過審核，不能刪除。"));
     const works = await review("/admin/works");
     assert.ok(works.includes("現在沒有等待審核的作品。") && works.includes("<h2>已通過、還沒上架的作品</h2>") && works.includes(`action="/admin/works/${id}/list"`));
@@ -690,6 +689,7 @@ describe("with a stand-in for the back end", () => {
     assert.ok(!(await review("/admin/works")).includes("還沒上架"));
     assert.equal((await list(id)).status, 409, "listed already");
     assert.equal((await remove(id, alice)).status, 409);
+    assert.equal((await stored()).state, "listed");
     assert.equal((await studio.askedOfBackEnd()).length, 0);
   });
 

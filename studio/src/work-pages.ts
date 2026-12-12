@@ -11,7 +11,7 @@ import { Html, html } from "../../worker/src/pages/html.ts";
 import { CARD_VIEW, proofCard } from "../../worker/src/pages/proof-card.ts";
 import type { PngRefusal } from "../../worker/src/png-read.ts";
 import type { FaceProof } from "../../worker/src/studio-listing.ts";
-import type { Account } from "./account.ts";
+import type { Account, Listed } from "./account.ts";
 import { GUIDELINE_RULES } from "./guidelines.ts";
 import { PREVIEW_FACES } from "./guidelines-picture.ts";
 import { GUIDELINES_LINK, accountPart, page } from "./pages.ts";
@@ -203,23 +203,22 @@ function wallState(work: Work, status: boolean | null | undefined): Filter {
 }
 
 const DELETE_WARNING = html`<p>刪除之後無法恢復。</p>`;
-const DELETE_CONFIRM = html`<label class="check"><input type="checkbox" name="confirm" value="yes" required> 確定刪除這件作品</label>`;
+const DELETE_CONFIRM = "確定刪除這件作品";
 
-function wallMenu(work: Work, filter: Filter, focus: boolean): Html {
+function wallMenu(work: Work, filter: Filter): Html {
   if (work.state === "in_review") return withdrawForm(work);
   if (!mayDelete(work)) return html``;
   const menu = `menu-${work.id}`;
   return html`<div class="desk-menu desktop-only">
-<button type="button" class="quiet" popovertarget="${menu}"${focus ? html` autofocus` : ""} aria-label="${nameOf(work)}的作品選單">選單</button>
+<button type="button" class="quiet" popovertarget="${menu}" aria-label="${nameOf(work)}的作品選單">選單</button>
 <div popover id="${menu}" role="group" aria-labelledby="title-${menu}">
 <h3 id="title-${menu}">${nameOf(work)}</h3>
 ${DELETE_WARNING}
 <form method="post" action="/works/${work.id}/delete">
 <input type="hidden" name="revision" value="${work.revision}">
 <input type="hidden" name="state" value="${filter}">
-${DELETE_CONFIRM}
-<button type="submit" class="quiet" form="cancel-delete" name="focus" value="${work.id}">取消</button>
-<button type="submit">刪除</button>
+<button type="button" class="quiet" popovertarget="${menu}" popovertargetaction="hide" autofocus>取消</button>
+<button type="submit" name="confirm" value="yes">${DELETE_CONFIRM}</button>
 </form>
 </div></div>`;
 }
@@ -236,7 +235,7 @@ function groupedBy<Key>(works: readonly Work[], keyOf: (work: Work) => Key): Map
 }
 
 /** Group only after filtering. A portfolio without series needs no extra headings. */
-function wallGroups(works: readonly Work[], statuses: ReadonlyMap<string, boolean | null>, filter: Filter, focus: string | null): Html {
+function wallGroups(works: readonly Work[], statuses: ReadonlyMap<string, boolean | null>, filter: Filter): Html {
   const groups = groupedBy(works, work => work.series?.id);
   let thumbnails = 0;
   return html`${[...groups.values()].map(group => {
@@ -248,7 +247,7 @@ ${group.map(work => html`<li>
 <a href="/works/${work.id}"><img src="/works/${work.id}/thumbnail.png" alt="" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}"${thumbnails++ < 6 ? "" : html` loading="lazy"`}><span>${nameOf(work)}</span></a>
 <p class="note work-state">${listingState(work, statuses.get(work.id) ?? null)}</p>
 ${work.state === "returned" ? returnedReason(work) : ""}
-${wallMenu(work, filter, focus === work.id)}
+${wallMenu(work, filter)}
 </li>`)}
 </ul></section>`;
   })}`;
@@ -257,18 +256,18 @@ ${wallMenu(work, filter, focus === work.id)}
 /** The approved designer's home (design/copy/studio.md, "設計師的作品"). */
 export function deskPage(
   setting: StudioSetting,
-  account: Account,
+  account: Account | Listed,
   works: readonly Work[],
   problem: WorkProblem | null = null,
   statuses: ReadonlyMap<string, boolean | null> = new Map(),
-  { designer, query = new URLSearchParams() }: { designer?: string; query?: URLSearchParams } = {},
+  state: string | null = null,
 ): string {
-  const filter = filterOf(query.get("state"));
+  const filter = filterOf(state);
   const byState = groupedBy(works, work => wallState(work, statuses.get(work.id)));
   const visible = filter === "all" ? works : byState.get(filter) ?? [];
   const choices = Object.keys(FILTERS) as Filter[];
   const full = !hasNewPictureForm(works);
-  const publicPage = byState.has("listed") ? designer : undefined;
+  const publicPage = byState.has("listed") && "designer" in account ? account.designer : undefined;
   return page(setting, "設計師後台", html`${PHONE_NOTE}
 <div class="desk">
 <aside class="desk-side">
@@ -293,10 +292,7 @@ ${choices.map(key => {
     return count || key === filter || key === "all" ? html`<a href="${wallAddress(key)}#works"${key === filter ? html` aria-current="page"` : ""}>${FILTERS[key]} <span>${count}</span></a>` : html``;
   })}
 </nav>` : ""}
-<form hidden method="get" id="cancel-delete" action="/">
-<input type="hidden" name="state" value="${filter}">
-</form>
-${visible.length ? wallGroups(visible, statuses, filter, query.get("focus")) : html`<p role="status">${filter === "all" ? "還沒有作品。" : "沒有符合篩選條件的作品。"}</p>`}
+${visible.length ? wallGroups(visible, statuses, filter) : html`<p role="status">${filter === "all" ? "還沒有作品。" : "沒有符合篩選條件的作品。"}</p>`}
 </div></div>`, { editor: !full });
 }
 
@@ -656,7 +652,7 @@ ${mayDelete(work) ? html`<details class="work-menu desktop-only">
 <summary>刪除</summary>
 ${DELETE_WARNING}
 <form id="delete-work" method="post" action="/works/${work.id}/delete">
-${DELETE_CONFIRM}
+<label class="check"><input type="checkbox" name="confirm" value="yes" required> ${DELETE_CONFIRM}</label>
 <button type="submit" class="quiet">刪除</button>
 </form>
 </details>` : ""}
