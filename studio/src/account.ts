@@ -13,6 +13,10 @@ export interface Account {
   readonly collaborationConsent?: boolean;
 }
 
+export function hasConfirmedThreads(account: Account): boolean {
+  return account.threads !== null && account.registration === undefined;
+}
+
 export interface Signup {
   readonly threads: string;
 }

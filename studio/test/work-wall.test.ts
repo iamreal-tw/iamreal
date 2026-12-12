@@ -18,6 +18,10 @@ test("an empty wall offers templates and upload; one work stays flat; series kee
   const empty = deskPage(setting, alice, []);
   for (const entry of ["/account", "/guidelines", "face-template.psd", 'action="/works"']) assert.ok(empty.includes(entry));
   assert.doesNotMatch(empty, /\/designers\//);
+  const sidebar = empty.split('<aside class="desk-side">')[1]!.split("</aside>")[0]!;
+  assert.match(sidebar, /<nav>[\s\S]*href="\/account">帳號設定<\/a>[\s\S]*<\/nav>/);
+  assert.match(sidebar, /<details class="account-menu">[\s\S]*@alice[\s\S]*action="\/logout"/);
+  assert.ok(!sidebar.includes(alice.email) && !sidebar.includes("/threads/change"));
   const flat = deskPage(setting, alice, [work(1)]);
   assert.doesNotMatch(flat, /未加入系列/);
   for (const count of [20, 25]) {

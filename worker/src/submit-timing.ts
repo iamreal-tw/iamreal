@@ -10,7 +10,28 @@ export function elapsedMs(started: number): number {
   return Math.round(performance.now() - started);
 }
 
+export interface ContainerTiming {
+  stage: "start" | "warm" | "body" | "port" | "reply";
+  joinedStart: boolean;
+  joinedWarm: boolean;
+  warmWaitMs: number;
+  coldStart: boolean;
+  readyMs: number;
+}
+
+export function containerTimingHeader(t: ContainerTiming): string {
+  return [Number(t.coldStart), t.readyMs, t.stage, Number(t.joinedStart), Number(t.joinedWarm), t.warmWaitMs].join(",");
+}
+
 export interface VerificationTiming {
+  stage?: ContainerTiming["stage"] | "stub";
+  joinedStart?: boolean;
+  joinedWarm?: boolean;
+  warmWaitMs?: number;
+  retryStage?: "port" | "stub";
+  retryable?: boolean;
+  overloaded?: boolean;
+  status?: number;
   roundTripMs?: number;
   coldStart?: boolean;
   readyMs?: number;
@@ -19,15 +40,19 @@ export interface VerificationTiming {
   verifyMs?: number;
 }
 
-/**
- * Private HTTP response formats: cold,ready_ms from the DO, and
- * loaded,key_load_ms[,verify_ms] from Python. Flags are 0 or 1.
- */
+// Accept the previous two-field header during rollout. Never log arbitrary
+// header text. Both attempts contribute to the time spent waiting.
 export function readVerificationTiming(headers: Headers, timing: VerificationTiming): void {
-  const container = /^([01]),([0-9]{1,6})$/.exec(headers.get(CONTAINER_TIMING_HEADER) ?? "");
+  const container = /^([01]),([0-9]{1,6})(?:,(start|warm|body|port|reply),([01]),([01]),([0-9]{1,6}))?$/.exec(headers.get(CONTAINER_TIMING_HEADER) ?? "");
   if (container !== null) {
-    timing.coldStart = container[1] === "1";
-    timing.readyMs = Number(container[2]);
+    timing.coldStart ||= container[1] === "1";
+    timing.readyMs = (timing.readyMs ?? 0) + Number(container[2]);
+    if (container[3]) {
+      timing.stage = container[3] as ContainerTiming["stage"];
+      timing.joinedStart ||= container[4] === "1";
+      timing.joinedWarm ||= container[5] === "1";
+      timing.warmWaitMs = (timing.warmWaitMs ?? 0) + Number(container[6]);
+    }
   }
 
   const verifier = /^([01]),([0-9]{1,6})(?:,([0-9]{1,6}))?$/.exec(headers.get(VERIFIER_TIMING_HEADER) ?? "");

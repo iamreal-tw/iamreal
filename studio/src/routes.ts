@@ -62,6 +62,9 @@ export const STUDIO_ROUTES = [
   { method: "GET", path: "/guidelines/assurance.svg", changes: false, code: false, what: "the implied-assurance illustration" },
   { method: "GET", path: "/studio.css", changes: false, code: false, what: "the studio's style sheet" },
   { method: "GET", path: "/editor.js", changes: false, code: false, what: "the studio editor’s browser script" },
+  { method: "GET", path: "/trial", changes: false, code: false, what: "a public, browser-only card preview" },
+  { method: "GET", path: "/trial.js", changes: false, code: false, what: "the local preview script" },
+  { method: "GET", path: "/trial.css", changes: false, code: false, what: "the local preview layout" },
 ] as const satisfies readonly StudioRoute[];
 
 /** A route as `<method> <path>`, the key of its answer (index.ts, ANSWERS). */

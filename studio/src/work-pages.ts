@@ -14,7 +14,7 @@ import type { FaceProof, ListingStatus } from "../../worker/src/studio-listing.t
 import type { Account, Listed } from "./account.ts";
 import { GUIDELINE_RULES } from "./guidelines.ts";
 import { PREVIEW_FACES } from "./guidelines-picture.ts";
-import { GUIDELINES_LINK, accountPart, page } from "./pages.ts";
+import { GUIDELINES_LINK, accountMenu, accountSettingsLink, page } from "./pages.ts";
 import { minuteOf } from "./review/pages.ts";
 import { faceOf, previewFrames } from "./picture.ts";
 import { SOURCE_IMAGE_COPY } from "./source-image-script.ts";
@@ -275,10 +275,10 @@ export function deskPage(
 <nav>
 <a href="/" aria-current="page">作品管理</a>
 ${GUIDELINES_LINK}
-<a href="/account">帳號設定</a>
+${accountSettingsLink()}
 ${publicPage ? html`<a href="${new URL(`designers/${publicPage}`, `https://${setting.site}/`).href}">查看公開的設計師頁面</a>` : ""}
 </nav>
-${accountPart(account)}
+${accountMenu(account)}
 </aside>
 <div class="wall" id="works">
 <header><h2>你的作品</h2>

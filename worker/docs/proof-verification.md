@@ -6,7 +6,9 @@ Worker 依規格重建 Tom-256 公開輸入，經 Durable Object 把證明和公
 
 測試網站共用一個私有 Container application、一份映像和 `ProofContainer` 類別。三個固定名稱各對應一個實例，`proof-g2` 和 `proof-g3` 各只載入自己那一代的驗證金鑰，`crl-tree` 只建清冊樹。每個實例 1 vCPU、3,072 MiB 記憶體、4,000 MB 磁碟，閒置 5 分鐘休眠。`max_instances` 從 2 調到 3，同時運轉的記憶體上限由 6 GiB 增至 9 GiB。 [實例路由](https://developers.cloudflare.com/containers/configuration/scaling-and-routing/) · [測試環境設定](../wrangler.jsonc)
 
-成功[發題目](../../docs/api/card-proof/challenges.md)後，Worker 用 `waitUntil` 在背景並行叫醒兩代。題目請求沒有世代。內部各送一個空的 `POST /warm/<驗證金鑰 SHA-256>`，摘要來自電路表，不轉送裝置的網址、標頭、內文或題目。Python 等 `spartan-verify` 回覆 `ready`，後續驗證重用該行程。若送出時還在載入，同一實例的驗證會排在後面。叫醒失敗、持卡人停留到實例休眠或子行程退出，驗證仍可按需載入。 [背景工作的時限](https://developers.cloudflare.com/workers/runtime-apis/context/#waituntil)
+成功[發題目](../../docs/api/card-proof/challenges.md)後，Worker 用 `waitUntil` 在背景並行叫醒兩代。題目請求沒有世代。內部各送一個空的 `POST /warm/<驗證金鑰 SHA-256>`，摘要來自電路表，不轉送裝置的網址、標頭、內文或題目。Python 等 `spartan-verify` 回覆 `ready`，後續驗證重用該行程。若送出時還在載入，同代的驗證會先等叫醒完成，避免在單執行緒的服務忙著載入時再開一條連線。叫醒失敗、持卡人停留到實例休眠或子行程退出，驗證仍可按需載入。 [背景工作的時限](https://developers.cloudflare.com/workers/runtime-apis/context/#waituntil)
+
+HTTP 就緒只表示可以接請求。啟動與探測共用 20 秒期限，之後等金鑰、讀取請求、驗證及必要的重新探測共用 35 秒。連線暫時中斷且還沒收到驗證回應時，Worker 最多用新連線重送一次同一份驗證，題目的送出次數與寫入流程各只執行一次。若連 Durable Object 的回應都沒收到，無法得知啟動耗時，重送的 35 秒從第一次呼叫物件起算。裝置可能先逾時，仍需實測從裝置送出到收到回應的耗時。
 
 題目沿用每來源限流。全站另用 `Starts` 的 `verifier-warmup` 物件，每個 UTC 分鐘最多放行一組，覆寫保存最後放行的分鐘，沒有請求或持卡人的欄位。這不占用 `config?start` 的額度。限流服務失敗就略過叫醒，發題目不等限流或容器回應。叫醒不寫連線紀錄。
 
@@ -29,14 +31,20 @@ pnpm exec wrangler tail --env test --env-file=/dev/null --format json --method P
 
 驗收時，維護者先讓兩個驗證實例閒置超過 5 分鐘，期間不取題目。照正常流程過卡，先 G2 再 G3，另一輪閒置後反過來。每筆取新題目，也用 iPhone 不停在確認畫面的更新流程量一輪。從裝置送出 `records` 到讀完回應，逐筆核對是否在 10 秒內。另記發題目到送出的間隔，區分剛部署和閒置後的第一筆。
 
-`cold_start` 和 `key_loaded` 只描述送出這筆請求時的工作。兩者都是 false 也可能還在等先前叫醒的金鑰載入。若 `verifier_rtt_ms` 明顯高於驗證時間，需考慮這段排隊、轉送和同代併發的影響。
+`cold_start` 和 `key_loaded` 只描述送出這筆請求時的工作。兩者都是 false 也可能還在等先前叫醒的金鑰載入，對照 `joined_warm` 和 `warm_wait_ms`。若 `verifier_rtt_ms` 明顯高於驗證時間，需考慮這段排隊、轉送和同代併發的影響。
 
 一筆已計入題目送出次數的請求，若 Worker 準備好回應，會輸出一行 JSON。用 `id` 對應回應的 `X-Request-Id`，`issuer` 是 G2 或 G3。各耗時都是毫秒：
 
 | 欄位 | 起訖 |
 |---|---|
 | `before_verify_ms` | API 進入至呼叫驗證流程，含收件、限流和首次題目檢查 |
-| `ready_ms` | 這筆在 Durable Object 等 HTTP 就緒，原本就緒為 0 |
+| `ready_ms` | 這筆在 Durable Object 等 HTTP 就緒的總時間，含重新探測 |
+| `joined_start`、`joined_warm` | 曾遇到同代啟動中、叫醒中，兩者可同時成立 |
+| `warm_wait_ms` | HTTP 就緒後等先前叫醒完成的總時間 |
+| `verifier_stage` | 最後一次呼叫停在哪一步。`stub` 表示沒有拿到物件回應，`start` 為啟動或探測，`warm` 為等叫醒，`body` 為讀請求，`port` 為轉送，`reply` 為已取得內部回應 |
+| `verifier_status` | 最後一次物件回應的 HTTP 狀態，物件內部轉送失敗可為 502。對外狀態另看 `records` |
+| `retry_stage` | 觸發重送的 `stub` 或 `port`，沒有觸發為 `null` |
+| `retryable`、`overloaded` | 是否曾遇到可重試的連線錯誤、最後一次是否過載 |
 | `key_load_ms` | Python 啟動驗證子行程至金鑰就緒，重用為 0 |
 | `verify_ms` | Python 從開始寫入驗證封包到收到判定 |
 | `verifier_rtt_ms` | Worker 送出私有請求至讀完判定，含轉送和排隊 |
