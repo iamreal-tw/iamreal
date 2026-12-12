@@ -408,8 +408,12 @@ export class Faces extends DeployedFaces {
     this.addColumns();
   }
 
-  /** Simulate an unlisting from before private reasons were kept. */
-  testBeforeReasons(code: string): void {
+  /** Seed self-removal or legacy records without exposing a studio mutation. */
+  testBeforeReasons(code: string, actor: string | null): void {
+    if (actor === "designer" || actor === "unknown") {
+      this.ctx.storage.sql.exec("UPDATE face_unlistings SET actor = ? WHERE code = ?", actor === "designer" ? actor : null, code);
+      return;
+    }
     this.ctx.storage.sql.exec("DELETE FROM face_unlistings WHERE code = ?", code);
   }
 
@@ -1238,7 +1242,7 @@ export default {
       return new Response(null, { status: 204 });
     }
     if (route === "POST /__test/faces/before-reasons") {
-      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testBeforeReasons(await request.text());
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testBeforeReasons(await request.text(), new URL(request.url).searchParams.get("actor"));
       return new Response(null, { status: 204 });
     }
     if (route === "PUT /__test/faces/legacy-political") {

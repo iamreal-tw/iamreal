@@ -1345,7 +1345,7 @@ describe("the pages of faces", () => {
       const res = await post(`/admin/faces/${FACE}/unlist`, "reason=curation");
       assert.equal(res.status, 503);
       const told = await res.text();
-      assert.ok(told.includes("公開的清單檔寫不進去") && told.includes(`<a class="back" href="/admin/faces/${FACE}/unlist">`), "said, with the way back to the page that asks");
+      assert.ok(told.includes(block("studio.md", "單件作品的上架結果", 1)[2]!) && told.includes(`<a class="back" href="/admin/faces">`), "check the current state before trying again");
     } finally {
       await worker.faces.failWrites(false);
     }

@@ -276,9 +276,10 @@ if (document.querySelector("#work-editor")) {
         stage.style.removeProperty("width");
         return;
       }
-      // Small cards and picture comparison hide the viewport until it can be measured again.
-      if (!viewport.clientWidth || !viewport.clientHeight) return;
-      const width = scale ? actual * scale : Math.min(viewport.clientWidth, viewport.clientHeight * ${contract.card.widthUnits / contract.card.heightUnits});
+      // Fit the borderless standard view without the scrollbars left by the previous zoom.
+      const { offsetWidth, offsetHeight } = viewport;
+      if (!offsetWidth || !offsetHeight) return;
+      const width = scale ? actual * scale : Math.min(offsetWidth, offsetHeight * ${contract.card.widthUnits / contract.card.heightUnits});
       stage.style.width = Math.floor(width) + "px";
       keepMarkVisible();
       document.querySelector("#zoom-level").value = Math.round(width / actual * 100) + "%";

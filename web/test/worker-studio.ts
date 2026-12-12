@@ -372,6 +372,20 @@ async function previews(ctx: Workspace) {
     await page.click("#zoom-out");
     await page.click("#preview-fit");
     check(await page.eval<number>('document.querySelector(".preview-card-stage").offsetWidth') === fitted, "fit restores the full card");
+    // Force classic scrollbars even on systems with overlay scrollbars. Measure in the
+    // click's own task, before ResizeObserver can correct a fit based on the old zoom.
+    check(await page.eval<boolean>(`(() => {
+      const viewport = document.querySelector(".preview-card-window");
+      const stage = document.querySelector(".preview-card-stage");
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(".preview-card-window::-webkit-scrollbar { width: 15px; height: 15px; }");
+      document.adoptedStyleSheets.push(sheet);
+      document.querySelector("#preview-zoom").click();
+      const hasGutter = viewport.clientWidth < viewport.offsetWidth;
+      document.querySelector("#preview-fit").click();
+      document.adoptedStyleSheets.pop();
+      return hasGutter && stage.offsetWidth === ${fitted};
+    })()`), "fit immediately restores the full card after zoom adds scrollbars");
     for (const context of ["standard", "desktop", "phone", "link", "small"]) {
       await page.click(contextChoice(context));
       check(await visible(`[data-preview-part="${context}"]`), `the ${context} preview is visible`);
