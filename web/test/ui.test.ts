@@ -100,8 +100,8 @@ describe("stops", () => {
     [{ code: "certificate", problem: "ambiguous_certificate" }, COPY.stops.two_certificates, "check"],
     [{ code: "certificate", problem: "unknown_issuer" }, COPY.stops.unknown_issuer, "check"],
     [{ code: "artifact", path: "/crs/bn254_g2.dat" }, COPY.stops.artifact, "download"],
-    [{ code: "engine", detail: "x" }, COPY.stops.engine, "download"],
-    [{ code: "engine", detail: "x", operation: "tree" }, COPY.stops.engine, "crl"],
+    [{ code: "engine", detail: "x" }, COPY.stops.web_engine, "download"],
+    [{ code: "engine", detail: "x", operation: "tree" }, COPY.stops.web_engine, "crl"],
     [{ code: "server", server: "network", status: 0 }, fill(COPY.stops.server_unreadable, { code: "network" }), "download"],
     // Also a platform table the device cannot read (config) and a card's state it cannot read (card-state).
     [{ code: "server", server: "malformed_response", status: 200 }, fill(COPY.stops.server_unreadable, { code: "malformed_response" }), "download"],
@@ -310,6 +310,19 @@ describe("the lists of steps 2 and 5", () => {
     seen.add("proved");
     assert.deepEqual(states(), ["done", "done", "done", "done", "now"]);
     assert.deepEqual(itemStates(PROGRESS_ITEMS, seen, { running: false, stoppedAt: null, allDone: true }), ["done", "done", "done", "done", "done"]);
+  });
+
+  test("the three segments show where the witness or proof failed", () => {
+    for (const { seen, item, segments } of [
+      { seen: ["challenge", "signed"], item: "witness", segments: ["halt", "", ""] },
+      { seen: ["challenge", "signed", "witness"], item: "prove", segments: ["done", "halt", ""] },
+    ] satisfies { seen: Progress[]; item: string; segments: ItemState[] }[]) {
+      const progress = new Set(seen);
+      const stoppedAt = firstNotDone(itemStates(PROGRESS_ITEMS, progress, { running: false, stoppedAt: null }));
+      assert.equal(PROGRESS_ITEMS[stoppedAt]?.key, item);
+      const states = itemStates(PROGRESS_ITEMS, progress, { running: false, stoppedAt });
+      assert.deepEqual(states.slice(2), segments);
+    }
   });
 });
 

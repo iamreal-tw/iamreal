@@ -164,7 +164,7 @@ function messageOf(stop: Stop, submitFailed: boolean, slot?: SlotStatus): Messag
     case "artifact":
       return say(s.artifact);
     case "engine":
-      return say(s.engine);
+      return say(s.web_engine);
     case "proof_check":
       return say(s.proof_check);
     case "username":

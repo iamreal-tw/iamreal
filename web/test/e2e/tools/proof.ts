@@ -278,7 +278,12 @@ export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { but
           o.submissions?.push(JSON.parse(p.request.postData));
           if (captureProgress) {
             const started = await page.text(elapsedSelector);
-            check(Number(started.match(/\d+/)?.[0]) > 0, `submission continues the proof clock: ${started}`);
+            const seconds = Number(started.match(/\d+/)?.[0]);
+            const proofMs = await page.eval<number>(`performance.getEntriesByName("iamreal:proof").at(-1).duration`);
+            check(
+              started === fill(C.progress.elapsed, { seconds }) && seconds >= Math.floor(proofMs / 1000),
+              `submission continues the proof clock: ${started} after ${proofMs.toFixed(0)} ms of proving`,
+            );
             const submissionStages = (await items("progress")).slice(2).map((i) => i.state);
             check(JSON.stringify(submissionStages) === JSON.stringify(["done", "done", "now"]), `both computing stages finished before submission: ${submissionStages}`);
             check(await page.eval<boolean>(`[...document.querySelectorAll('.proof-stages span')].map((n) => n.dataset.state).join() === 'done,done,now'`), "the three visual segments follow the stages");
@@ -355,7 +360,7 @@ export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { but
     check((await page.text("[data-progress-expectation]")) === C.progress.expect, "in progress: a waiting-time expectation");
     const labels = (await items("progress")).map((i) => i.label);
     check(JSON.stringify(labels.slice(2)) === JSON.stringify([C.progress.witness, C.progress.prove, C.progress.submit]), `in progress: three proving and submission stages ${labels.slice(2)}`);
-    await page.waitFor<boolean>(`document.querySelector('[data-item="witness"]')?.dataset.state === "now" || !!(${AFTER_SUBMISSION}) || null`, "preparing the witness", 120_000);
+    await page.waitFor<boolean>(`!!document.querySelector('[data-item="witness"]:is([data-state="now"], [data-state="done"])') || !!(${AFTER_SUBMISSION}) || null`, "witness preparation has started", 120_000);
     await noLinkOut("in progress");
     const threadsUsed = Number(await page.waitFor<string>(`document.querySelector('[data-list="progress"]')?.dataset.threads`, "the engine's threads", 30_000).catch(() => "0"));
     check(threadsUsed === 1, `in progress: the prover uses ${threadsUsed} thread`);

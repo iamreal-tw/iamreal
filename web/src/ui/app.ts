@@ -62,6 +62,7 @@ import { button, el, oneLine, replace, sentence } from "./dom.ts";
 import { frame } from "./frame.ts";
 import { IMAGE, drawInterimCard } from "./interim-card.ts";
 import { logo } from "./logo.ts";
+import { proofProgressClock } from "./proof-progress.ts";
 import { qrSvg } from "./qr.ts";
 import {
   type AccountRowView,
@@ -1093,24 +1094,24 @@ export function startApp(o: AppOptions): void {
     );
     const bar = el("div", { class: "proof-stages", attrs: { "aria-hidden": "true" } }, ...segments.map(({ mark }) => mark));
     const seen = new Set<Progress>();
-    let started: number | null = null;
+    const clock = proofProgressClock(() => performance.now());
     let timer: ReturnType<typeof setInterval> | undefined;
-    let warned = false;
-    const showElapsed = (running: boolean): void => {
-      if (started === null) return;
-      const ms = performance.now() - started;
-      elapsed.textContent = fill(c.elapsed, { seconds: Math.floor(ms / 1000) });
+    const showElapsed = (): void => {
+      const { seconds, announceLonger } = clock.sample();
+      elapsed.textContent = fill(c.elapsed, { seconds });
       elapsed.hidden = false;
-      if (running && ms > 60_000 && !warned) {
-        warned = true;
+      if (announceLonger) {
         expectation.textContent = c.longer;
         longerAnnouncement.textContent = c.longer;
       }
     };
     const stopElapsed = (): void => {
-      clearInterval(timer);
-      timer = undefined;
-      showElapsed(false);
+      if (timer !== undefined) {
+        clock.pause();
+        clearInterval(timer);
+        timer = undefined;
+        showElapsed();
+      }
       expectation.hidden = true;
       longerAnnouncement.textContent = "";
     };
@@ -1122,12 +1123,12 @@ export function startApp(o: AppOptions): void {
       renderList(itemStates(PROGRESS_ITEMS, seen, { running: true, stoppedAt: null }));
       expectation.hidden = false;
       if (seen.has("signed")) {
-        started ??= performance.now();
+        clock.resume();
         timer ??= setInterval(() => {
           if (flow !== f || !list.node.isConnected) stopElapsed();
-          else showElapsed(true);
+          else showElapsed();
         }, 1000);
-        showElapsed(true);
+        showElapsed();
       }
     };
     const report = (step: Progress): void => {
