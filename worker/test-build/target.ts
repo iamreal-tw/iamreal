@@ -61,8 +61,15 @@ export function takeAccessCertsAsked(): string[] {
 }
 
 declare const __IAMREAL_TEST_PLAY__: string;
-export function playFetch(url: string, init: RequestInit): Promise<Response> {
+export async function playFetch(url: string, init: RequestInit): Promise<Response> {
   if (!__IAMREAL_TEST_PLAY__) throw new Error("No fake Play server");
   const { pathname, search } = new URL(url);
-  return fetch(__IAMREAL_TEST_PLAY__ + pathname + search, init);
+  const response = await fetch(__IAMREAL_TEST_PLAY__ + pathname + search, init);
+  // The local runtime replaces loopback 401s with 500s. Only the test
+  // transport restores the fake server's challenge.
+  return response.headers.has("X-Test-Play-Unauthorized") ? new Response(response.body, { status: 401 }) : response;
+}
+
+export function clearPurchasesFor(env: Env): string | null {
+  return (env as Env & { clearPurchasesFor?: string }).clearPurchasesFor ?? null;
 }

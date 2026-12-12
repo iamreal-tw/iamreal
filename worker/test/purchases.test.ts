@@ -1,31 +1,57 @@
 // Purchases through HTTP. Both OAuth and the Play API go to this loopback server.
 import assert from "node:assert/strict";
-import { generateKeyPairSync, verify } from "node:crypto";
+import { createHash, generateKeyPairSync, verify } from "node:crypto";
 import { createServer } from "node:http";
 import { after, before, test } from "node:test";
-import { type TestWorker, startWorker } from "./harness.ts";
+import { startWorker, type TestWorker } from "./harness.ts";
 import { darkPicture, lightPicture } from "./face-pictures.ts";
-import { START, TEST_SCOPE, freshProofLog, mustSubmit, newCard, publishG3, sub } from "./records.ts";
+import { freshProofLog, mustSubmit, newCard, publishG3, START, sub, TEST_SCOPE } from "./records.ts";
 
 const product = "support.2027";
 const token = "fake+secret/token";
 const purchase = { store: "google", credential: token, product_id: product };
 const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
-const secrets = { PLAY_CLIENT_EMAIL: "test@example.com", PLAY_PRIVATE_JWK: JSON.stringify(privateKey.export({format: "jwk"})), PLAY_ACK_KEY: "ab".repeat(32) };
-const base = "/androidpublisher/v3/applications/tw.iamreal.app.test/purchases/";
+const secrets = { PLAY_CLIENT_EMAIL: "test@example.com", PLAY_PRIVATE_JWK: JSON.stringify(privateKey.export({ format: "jwk" })), PLAY_ACK_KEY: "ab".repeat(32) };
+let base = "/androidpublisher/v3/applications/tw.iamreal.app.test/purchases/";
 let worker: TestWorker;
-let settings: typeof secrets & {PROOF_LOG_OBJECT_NAME: string};
+let settings: typeof secrets & { PROOF_LOG_OBJECT_NAME: string };
 let root: string;
 let clock = START;
 const calls: string[] = [];
+const failGet = new Map<string, number>();
+let expireDuringRefresh = false;
+const expireOn401 = new Set<string>();
+const failAck = new Map<string, number>();
+const voided: string[] = [];
+let failPage = false;
+const completed = new Map<string, string>();
 const acknowledged = new Set<string>();
+// Hold only the first matching request, leaving other HTTP calls free to finish.
+const holds = new Map<string, () => Promise<void>>();
+function holdRequest(key: string) {
+  let signal!: () => void;
+  let release!: () => void;
+  const arrived = new Promise<void>(resolve => { signal = resolve; });
+  const resume = new Promise<void>(resolve => { release = resolve; });
+  holds.set(key, () => {
+    holds.delete(key);
+    signal();
+    return resume;
+  });
+  const wait = (request: Promise<unknown>) => Promise.race([arrived, request.then(() => assert.fail("Request finished before reaching the fake store"))]);
+  return { wait, release };
+}
 const server = createServer(async (req, res) => {
   let body = "";
   for await (const chunk of req) body += chunk;
   const url = new URL(req.url!, "http://127.0.0.1");
   calls.push(req.method + " " + req.url);
   const json = (value: unknown, status = 200) => {
-    res.writeHead(status, {"Content-Type": "application/json"});
+    if (status === 401) {
+      res.setHeader("X-Test-Play-Unauthorized", "1");
+      status = 200;
+    }
+    res.writeHead(status, { "Content-Type": "application/json" });
     res.end(JSON.stringify(value));
   };
   assert.doesNotMatch(String(req.headers["cf-connecting-ip"]), /^203\.0\.113\./);
@@ -40,27 +66,59 @@ const server = createServer(async (req, res) => {
     assert.equal(claims.scope, "https://www.googleapis.com/auth/androidpublisher");
     assert.ok(claims.exp > claims.iat && claims.exp <= claims.iat + 3600);
     assert.ok(verify("RSA-SHA256", Buffer.from(head + "." + payload), publicKey, Buffer.from(signature!, "base64url")));
-    return json({access_token: "test-access", expires_in: 3600, token_type: "Bearer"});
+    if (expireDuringRefresh) {
+      expireDuringRefresh = false;
+      await advance(2);
+    }
+    return json({ access_token: "test-access", expires_in: 3600, token_type: "Bearer" });
   }
   assert.equal(req.headers.authorization, "Bearer test-access");
   assert.ok(url.pathname.startsWith(base));
   const path = url.pathname.slice(base.length);
-  if (path === "voidedpurchases") return json({});
+  if (path === "voidedpurchases") {
+    if (url.searchParams.has("pageSelection.token")) {
+      assert.equal(url.searchParams.get("pageSelection.token"), "page-2");
+      if (failPage) return json({}, 503);
+      return json({ voidedPurchases: voided.map((purchaseToken) => ({ purchaseToken })) });
+    }
+    assert.equal(url.searchParams.get("type"), "0");
+    assert.ok(Number(url.searchParams.get("startTime")) < Number(url.searchParams.get("endTime")));
+    return json({ tokenPagination: { nextPageToken: "page-2" } });
+  }
   const key = decodeURIComponent(path.split("/").at(-1)!.replace(/:acknowledge$/, ""));
   if (req.method === "POST") {
     assert.equal(path, "products/" + product + "/tokens/" + encodeURIComponent(key) + ":acknowledge");
     assert.deepEqual(JSON.parse(body), {});
+    const held = holds.get(key + ":acknowledge");
+    if (held) {
+      await held();
+      return json({}, 409);
+    }
+    if (expireOn401.delete(key)) {
+      expireDuringRefresh = true;
+      return json({}, 401);
+    }
+    if (failAck.has(key)) return json({}, failAck.get(key));
     acknowledged.add(key);
+    if (key === "lost") return json({}, 503);
     res.writeHead(204).end();
     return;
   }
   assert.equal(path, "productsv2/tokens/" + encodeURIComponent(key));
-  if (key === "bad") return json({}, 404);
+  if (failGet.has(key)) return json({}, failGet.get(key));
+  if (key === "bad" || /^[a-f0-9]{64}$/.test(key)) return json({ purchaseStateContext: {}, productLineItem: [], testPurchaseContext: {} });
+  if (failAck.has(key) && calls.some((c) => c.endsWith("/" + key + ":acknowledge"))) {
+    if (key === "lost-404") return json({}, 404);
+    if (key === "lost-pending") return json({ purchaseStateContext: { purchaseState: "PENDING" }, testPurchaseContext: {}, productLineItem: [{ productId: product }] });
+  }
+  if (key === "slow") return json({}, 429);
+  await holds.get(key)?.();
+  if (!completed.has(key)) completed.set(key, clock.toISOString());
   return json({
-    productLineItem: [{productId: key === "wrong" ? "another" : product, productOfferDetails: {quantity: 1}}],
-    purchaseStateContext: {purchaseState: key === "pending" ? "PENDING" : "PURCHASED"},
-    testPurchaseContext: {fopType: "TEST"},
-    purchaseCompletionTime: clock.toISOString(),
+    productLineItem: [{ productId: key === "wrong" ? "another" : product, productOfferDetails: { quantity: 1 } }],
+    purchaseStateContext: { purchaseState: key === "pending" ? "PENDING" : "PURCHASED" },
+    ...(!key.startsWith("real-") && key !== "other-environment" && { testPurchaseContext: { fopType: "TEST" } }),
+    purchaseCompletionTime: completed.get(key),
     acknowledgementState: "ACKNOWLEDGEMENT_STATE_" + (acknowledged.has(key) ? "ACKNOWLEDGED" : "PENDING"),
   });
 });
@@ -69,15 +127,15 @@ before(async () => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   assert.ok(address && typeof address !== "string");
-  worker = await startWorker({playOrigin: "http://127.0.0.1:" + address.port});
+  worker = await startWorker({ playOrigin: "http://127.0.0.1:" + address.port });
   await worker.setVerifier("stand-in");
-  settings = {...secrets, PROOF_LOG_OBJECT_NAME: await freshProofLog(worker)};
+  settings = { ...secrets, PROOF_LOG_OBJECT_NAME: await freshProofLog(worker) };
   root = await publishG3(worker);
   await worker.setSettings(settings);
   assert.equal(await worker.faces.setCategory("animals", "動物", 1, []), "done");
-  const fields = {name: "測試", credit: "島民證明提供", creditUrl: "", shade: true, licence: "repository", designer: "official", series: null};
-  assert.ok((await worker.faces.list({...fields, code: "paid", ink: "light", productId: product, saleEndDate: "2027-12-31"}, ["animals"], await darkPicture())).listed);
-  assert.ok((await worker.faces.list({...fields, code: "free", ink: "dark"}, ["animals"], await lightPicture())).listed);
+  const fields = { name: "測試", credit: "島民證明提供", creditUrl: "", shade: true, licence: "repository", designer: "official", series: null };
+  assert.ok((await worker.faces.list({ ...fields, code: "paid", ink: "light", productId: product, saleEndDate: "2027-12-31" }, ["animals"], await darkPicture())).listed);
+  assert.ok((await worker.faces.list({ ...fields, code: "free", ink: "dark" }, ["animals"], await lightPicture())).listed);
 });
 after(async () => {
   await worker?.close();
@@ -86,56 +144,502 @@ after(async () => {
 });
 let ip = 1;
 async function post(path: string, body: object) {
-  const res = await worker.fetch("/api/v1/" + path, {method: "POST", body: JSON.stringify(body), headers: {"CF-Connecting-IP": "203.0.113." + ++ip}});
-  return {status: res.status, body: await res.json()};
+  const res = await worker.fetch("/api/v1/" + path, { method: "POST", body: JSON.stringify(body), headers: { "CF-Connecting-IP": "203.0.113." + ++ip } });
+  return { status: res.status, body: await res.json() };
 }
-const register = (credential: string) => post("purchases", {...purchase, credential});
-const error = (error: string, status = 400) => ({status, body: {error}});
-const active = {status: 200, body: {status: "active"}};
+const register = (credential: string) => post("purchases", { ...purchase, credential });
+const error = (error: string, status = 400) => ({ status, body: { error } });
+const active = { status: 200, body: { status: "active" } };
 
 test("registration has no card, verifies the actual item and acknowledges only completed purchases", async () => {
   await worker.emptyConnectionLog();
-  for (const extra of ["device_id","short_id","scoped_id","face_permit"]) assert.deepEqual(await post("purchases",{...purchase,[extra]:"ignored"}),error("malformed"));
-  assert.deepEqual(await post("purchases",{...purchase,product_id:"unknown"}),error("product_mismatch"));
+  for (const extra of ["device_id", "short_id", "scoped_id", "face_permit"]) {
+    assert.deepEqual(await post("purchases", { ...purchase, [extra]: "ignored" }), error("malformed"));
+  }
+  assert.deepEqual(await post("purchases", { ...purchase, product_id: "unknown" }), error("product_mismatch"));
   assert.equal(calls.length, 0);
   const pending = await register("pending");
-  assert.deepEqual(pending,error("purchase_pending",409));
-  assert.deepEqual(await register("bad"),error("purchase_invalid"));
-  assert.deepEqual(await register("wrong"),error("product_mismatch"));
-  assert.deepEqual(await register(token),active);
-  assert.deepEqual(await register(token),active);
-  assert.deepEqual([...acknowledged],[token]);
-  assert.equal(calls.filter((c) => c.endsWith(":acknowledge")).length,1);
-  assert.deepEqual(await worker.connectionLog(),[]);
+  assert.deepEqual(pending, error("purchase_pending", 409));
+  assert.deepEqual(await register("bad"), error("purchase_invalid"));
+  assert.deepEqual(await register("wrong"), error("product_mismatch"));
+  assert.deepEqual(await register(token), active);
+  assert.deepEqual(await register(token), active);
+  assert.deepEqual([...acknowledged], [token]);
+  assert.equal(calls.filter((c) => c.endsWith(":acknowledge")).length, 1);
+  assert.deepEqual(await worker.connectionLog(), []);
 });
 
 test("a valid purchase moves between permitted cards, never by order number or hash", async () => {
   const card = async (user: string) => {
     const scoped_id = newCard();
-    const {face_permit} = await mustSubmit(worker, await sub(worker, scoped_id, root, "threads:" + user), "threads first");
-    return {scoped_id, scope_string: TEST_SCOPE, face_permit};
+    const { face_permit } = await mustSubmit(worker, await sub(worker, scoped_id, root, "threads:" + user), "threads first");
+    return { scoped_id, scope_string: TEST_SCOPE, face_permit };
   };
-  const a = await card("alice"), b = await card("bob");
-  const choose = (who: typeof a, credential = token) => post("card-face", {...who,face:"paid",store:"google",credential});
+  const a = await card("alice"), b = await card("alice");
+  const choose = (who: typeof a, credential = token) => post("card-face", { ...who, face: "paid", store: "google", credential });
   const faceOf = async (who: typeof a) => {
-    const {body} = await post("card-page", {short_id: who.scoped_id.slice(0,10)});
-    return (body as {cards: {face: {code: string} | null}[]}).cards[0]!.face?.code ?? null;
+    const { body } = await post("card-page", { short_id: who.scoped_id.slice(0, 10) });
+    return (body as { cards: { face: { code: string } | null }[] }).cards[0]!.face?.code ?? null;
   };
   await worker.emptyConnectionLog();
   const checked = calls.length;
-  assert.deepEqual(await choose({...b,face_permit:a.face_permit}),error("permit_card"));
-  assert.deepEqual(await post("card-face",{...a,face:"paid",store:"google",credential:token,device_id:"extra"}),error("malformed"));
-  assert.equal(calls.length,checked);
-  assert.deepEqual(await choose(a,"bad"),error("purchase_invalid"));
-  assert.deepEqual(await choose(a,"wrong"),error("product_mismatch"));
-  assert.equal((await choose(a)).status,200);
-  assert.equal(await faceOf(a),"paid");
-  assert.equal((await choose(b)).status,200);
-  assert.equal(await faceOf(a),null);
-  assert.equal(await faceOf(b),"paid");
-  assert.equal((await post("card-face",{...b,face:"free"})).status,200);
-  assert.equal((await choose(a)).status,200);
-  assert.equal(await faceOf(b),"free");
-  assert.deepEqual(await worker.connectionLog(),[]);
+  assert.deepEqual(await choose({ ...b, face_permit: a.face_permit }), error("permit_card"));
+  assert.deepEqual(await post("card-face", { ...a, face: "paid", store: "google", credential: token, device_id: "extra" }), error("malformed"));
+  assert.equal(calls.length, checked);
+  assert.deepEqual(await choose(a, createHash("sha256").update(token).digest("hex")), error("purchase_invalid"));
+  assert.deepEqual(await choose(a, "bad"), error("purchase_invalid"));
+  assert.deepEqual(await choose(a, "wrong"), error("product_mismatch"));
+  assert.equal((await choose(a)).status, 200);
+  assert.equal(await faceOf(a), "paid");
+  assert.equal((await choose(b)).status, 200);
+  assert.equal(await faceOf(a), null);
+  assert.equal(await faceOf(b), "paid");
+  assert.equal((await post("card-face", { ...b, face: "free" })).status, 200);
+  assert.equal((await choose(a)).status, 200);
+  assert.equal(await faceOf(b), "free");
+  assert.deepEqual(await worker.connectionLog(), []);
   assert.ok(!worker.logLines().join("").includes(token));
+});
+
+async function advance(seconds: number) {
+  clock = new Date(clock.getTime() + seconds * 1000);
+  await worker.setClock(clock);
+}
+const reads = (key: string) => calls.filter((c) => c.endsWith("/tokens/" + encodeURIComponent(key))).length;
+
+test("a lost response is checked, transient failures keep only a sealed retry, and revoked jobs stop", async () => {
+  assert.deepEqual(await register("slow"), error("busy", 503));
+  assert.deepEqual(await register("lost"), active);
+  assert.equal(reads("lost"), 2);
+  for (const key of ["try-again", "void-job", "unknown-400"]) {
+    failAck.set(key, key === "unknown-400" ? 400 : 503);
+    assert.deepEqual(await register(key), error("busy", 503));
+  }
+  for (const key of ["lost-404", "lost-pending"]) failAck.set(key, 503);
+  assert.deepEqual(await register("lost-404"), error("busy", 503));
+  assert.deepEqual(await register("lost-pending"), error("purchase_pending", 409));
+  voided.push("void-job");
+  failAck.clear();
+  const before = calls.length;
+  await advance(65);
+  await worker.runSchedule();
+  assert.ok(acknowledged.has("try-again"));
+  const retried = ["try-again", "unknown-400", "lost-404"];
+  assert.deepEqual(calls.slice(before).filter((c) => c.includes("/tokens/")).map((c) => c.split("/").at(-1)).sort(), retried.flatMap(k => [k, k + ":acknowledge"]).sort());
+  await advance(65);
+  const after = calls.length;
+  await worker.runSchedule();
+  assert.equal(calls.length, after);
+  assert.deepEqual(await register("void-job"), error("purchase_revoked"));
+});
+
+test("a rotated key cannot unlock a job, expiration removes it even if the shop is disabled", async () => {
+  failAck.set("rotate", 503);
+  assert.deepEqual(await register("rotate"), error("busy", 503));
+  await worker.setSettings({ ...settings, PLAY_ACK_KEY: "cd".repeat(32) });
+  const before = reads("rotate");
+  await advance(65);
+  await worker.runSchedule();
+  assert.equal(reads("rotate"), before);
+  assert.match(worker.logLines().join(""), /purchase_ack_decrypt_failed/);
+  await worker.setSettings({ ...settings, PLAY_ACK_KEY: "" });
+  assert.deepEqual(await register("disabled"), error("busy", 503));
+  assert.equal(reads("disabled"), 0);
+  const scoped_id = newCard();
+  const { face_permit } = await mustSubmit(worker, await sub(worker, scoped_id, root, "threads:alice"), "threads first");
+  const free = { scope_string: TEST_SCOPE, scoped_id, face_permit, face: "free" };
+  assert.equal((await post("card-face", free)).status, 200);
+  assert.deepEqual(await post("card-face", { ...free, face: "paid", credential: "rotate", store: "google" }), error("busy", 503));
+  const since = worker.logLines().length;
+  await advance(56);
+  await worker.proofLog.runAlarm();
+  assert.match(worker.logLines().slice(since).join(""), /purchase_ack_near_deadline/);
+  await advance(60);
+  await worker.proofLog.runAlarm();
+  assert.match(worker.logLines().join(""), /purchase_ack_expired/);
+  await worker.setSettings(settings);
+  await worker.runSchedule();
+  assert.equal(reads("rotate"), before);
+  failAck.clear();
+});
+
+test("a daily refund after rebuild removes only the current assignment and cannot be undone by stale Play replies", async () => {
+  await freshShop();
+  await worker.runSchedule();
+  const id = newCard();
+  const { face_permit } = await mustSubmit(worker, await sub(worker, id, root, "threads:alice"), "threads first");
+  const choice = { face_permit, scoped_id: id, scope_string: TEST_SCOPE, face: "paid", store: "google", credential: token };
+  assert.equal((await post("card-face", choice)).status, 200);
+  const page = async () => (await worker.fetch("/p/" + id.slice(0, 10))).text();
+  await worker.proofLog.holdAlarm(true);
+  assert.ok(await worker.proofLog.beginRebuild("paid-faces"));
+  for (let n = 0; (await worker.proofLog.rebuildStatus())!.status === "running"; n++) {
+    assert.ok(n < 20);
+    await worker.proofLog.runAlarm();
+  }
+  assert.equal((await worker.proofLog.rebuildStatus())!.status, "swapped");
+  assert.match(await page(), /proof-card face-picture/);
+  voided.push(token);
+  failPage = true;
+  await advance(86400);
+  await worker.runSchedule();
+  assert.match(await page(), /proof-card face-picture/);
+  failPage = false;
+  const restarts = calls.filter((c) => c.includes("startTime="));
+  await advance(3600);
+  await worker.runSchedule();
+  assert.equal(calls.filter((c) => c.includes("startTime=")).length, restarts.length + 1);
+  assert.equal(calls.filter((c) => c.includes("startTime=")).at(-1), restarts.at(-1));
+  assert.match(await page(), /proof-card face-island/);
+  assert.deepEqual(await register(token), error("purchase_revoked"));
+  const fresh = newCard();
+  const proof = await mustSubmit(worker, await sub(worker, fresh, root, "threads:alice"), "threads first");
+  assert.deepEqual(await post("card-face", { ...choice, scoped_id: fresh, face_permit: proof.face_permit }), error("purchase_revoked"));
+  for (const f of await worker.files("proof-log/")) assert.ok(!new TextDecoder().decode(f.bytes).includes(token));
+  for (const value of [token, encodeURIComponent(token), "test-access", secrets.PLAY_CLIENT_EMAIL, secrets.PLAY_ACK_KEY]) {
+    assert.ok(!worker.logLines().join("").includes(value));
+  }
+});
+
+test("signed permits need no card fields, and a later refund leaves a free choice intact", async () => {
+  clock = START;
+  const key = "5a".repeat(32);
+  const name = await freshProofLog(worker, { facePermitKey: key });
+  root = await publishG3(worker);
+  await worker.setSettings({ ...secrets, PROOF_LOG_OBJECT_NAME: name, FACE_PERMIT_KEY: key });
+  const id = newCard();
+  const { face_permit } = await mustSubmit(worker, await sub(worker, id, root, "threads:alice"), "threads first");
+  const paid = { face_permit, face: "paid", store: "google", credential: "signed" };
+  assert.deepEqual(await post("card-face", { face_permit, face: "paid" }), error("purchase_required"));
+  assert.equal((await post("card-face", paid)).status, 200);
+  assert.equal(await worker.faces.unlist("paid"), "done");
+  assert.deepEqual(await post("card-face", paid), error("face_unknown"));
+  const page = async () => (await worker.fetch("/p/" + id.slice(0, 10))).text();
+  assert.match(await page(), /proof-card face-island/);
+  assert.equal(await worker.faces.relist("paid"), "done");
+  assert.match(await page(), /proof-card face-picture/);
+  assert.equal((await post("card-face", { face_permit, face: "free" })).status, 200);
+  voided.push("signed");
+  await worker.runSchedule();
+  assert.deepEqual(await register("signed"), error("purchase_revoked"));
+  assert.match(await page(), /proof-card face-picture/);
+});
+
+test("the package and test context are enforced and a flood from distinct IPs has a shared cap", async () => {
+  assert.deepEqual(await register("other-environment"), error("purchase_invalid"));
+  const config = { packageName: "tw.iamreal.app.test", allowTest: true, perMinute: 1, perDay: 1000 };
+  const request = async (play: object) => {
+    await worker.setSettings({ ...settings, PLAY: play });
+    return register("bad");
+  };
+  await advance(120);
+  const before = calls.length;
+  assert.deepEqual(await request({ ...config, packageName: "tw.iamreal.app" }), error("busy", 503));
+  assert.deepEqual(await request({ ...config, perDay: 0 }), error("busy", 503));
+  assert.equal(calls.length, before);
+  assert.deepEqual(await request(config), error("purchase_invalid"));
+  assert.deepEqual(await request(config), error("busy", 503));
+  assert.equal(calls.length, before + 1);
+});
+
+async function freshProduction() {
+  clock = START;
+  const log = await freshProofLog(worker, { kind: "production" });
+  const play = { packageName: "tw.iamreal.app", perMinute: 30, perDay: 1000, allowTest: false };
+  base = "/androidpublisher/v3/applications/tw.iamreal.app/purchases/";
+  const production = { ...secrets, PROOF_LOG_OBJECT_NAME: log, PROOF_LOG_KIND: "production", PLAY: play };
+  await worker.setSettings(production);
+  return production;
+}
+
+test("production rejects test payments by default and stops retries three days from completion", async () => {
+  const production = await freshProduction();
+  assert.deepEqual(await register("test-on-production"), error("purchase_invalid"));
+  await worker.setSettings({ ...production, PLAY: { ...production.PLAY, allowTest: true } });
+  assert.deepEqual(await register("test-on-production"), active);
+  await worker.setSettings(production);
+  failAck.set("real-outage", 503);
+  failAck.set("real-hour", 503);
+  for (const key of failAck.keys()) assert.deepEqual(await register(key), error("busy", 503));
+  failAck.delete("real-hour");
+  await advance(3600);
+  await worker.runSchedule();
+  assert.ok(acknowledged.has("real-hour"));
+  assert.ok(!acknowledged.has("real-outage"));
+  const since = worker.logLines().length;
+  await advance(70 * 3600);
+  await worker.runSchedule();
+  assert.match(worker.logLines().slice(since).join(""), /purchase_ack_near_deadline/);
+  const previous = reads("real-outage");
+  failAck.clear();
+  await advance(3600);
+  await worker.proofLog.runAlarm();
+  await worker.runSchedule();
+  assert.equal(reads("real-outage"), previous);
+  assert.ok(!acknowledged.has("real-outage"));
+});
+
+test("Publisher 401 refreshes once, rechecks after a failed acknowledgement and keeps the job through a GET outage", async () => {
+  await freshProduction();
+  const key = "real-auth";
+  const before = calls.length;
+  failAck.set(key, 401);
+  assert.deepEqual(await register(key), error("busy", 503));
+  const requests = calls.slice(before).map(c => c === "POST /token" ? "oauth" : c.split(" ")[0]);
+  if (requests[0] === "oauth") requests.shift();
+  assert.deepEqual(requests, ["GET", "POST", "oauth", "POST", "oauth", "GET"]);
+  assert.match(worker.logLines().join(""), /purchase_play_authorization_failed/);
+  failAck.clear();
+  failGet.set(key, 401);
+  await advance(3600);
+  await worker.runSchedule();
+  assert.equal(reads(key), 4);
+  assert.ok(!acknowledged.has(key));
+  failGet.set(key, 403);
+  await advance(3600);
+  await worker.runSchedule();
+  assert.equal(reads(key), 5);
+  failGet.clear();
+  await advance(3600);
+  await worker.runSchedule();
+  assert.ok(acknowledged.has(key));
+  assert.equal(reads(key), 6);
+  await advance(3600);
+  await worker.runSchedule();
+  assert.equal(reads(key), 6);
+});
+
+async function freshShop() {
+  clock = START;
+  base = "/androidpublisher/v3/applications/tw.iamreal.app.test/purchases/";
+  settings = { ...secrets, PROOF_LOG_OBJECT_NAME: await freshProofLog(worker) };
+  root = await publishG3(worker);
+  await worker.setSettings(settings);
+}
+
+test("without an acknowledgement key the shop still collects revocations and alerts", async () => {
+  await freshShop();
+  const key = "missing-key";
+  assert.deepEqual(await register(key), active);
+  voided.push(key);
+  await worker.setSettings({ ...settings, PLAY_ACK_KEY: "" });
+  const since = worker.logLines().length;
+  await worker.runSchedule();
+  assert.match(worker.logLines().slice(since).join(""), /purchase_ack_key_unavailable/);
+  assert.deepEqual(await register(key), error("busy", 503));
+  await worker.setSettings(settings);
+  assert.deepEqual(await register(key), error("purchase_revoked"));
+});
+
+async function permittedCard(credential: string) {
+  const scoped_id = newCard();
+  const { face_permit } = await mustSubmit(worker, await sub(worker, scoped_id, root, "threads:alice"), "threads first");
+  return {
+    choose: () => post("card-face", { face_permit, scope_string: TEST_SCOPE, scoped_id, face: "paid", store: "google", credential }),
+    page: async () => (await worker.fetch("/p/" + scoped_id.slice(0, 10))).text(),
+  };
+}
+
+test("a void before the first local record defeats a delayed successful restore", { timeout: 15000 }, async () => {
+  await freshShop();
+  const key = "void-before-first";
+  acknowledged.add(key);
+  const a = await permittedCard(key);
+  const hold = holdRequest(key);
+  const pending = a.choose();
+  try {
+    await hold.wait(pending);
+    voided.push(key);
+    await worker.runSchedule();
+  } finally {
+    hold.release();
+  }
+  assert.deepEqual(await pending, error("purchase_revoked"));
+  assert.match(await a.page(), /proof-card face-island/);
+  assert.deepEqual(await register(key), error("purchase_revoked"));
+});
+
+test("two cards use the same purchase concurrently and only the last committed choice survives", { timeout: 15000 }, async () => {
+  await freshShop();
+  const key = "concurrent";
+  acknowledged.add(key);
+  const a = await permittedCard(key);
+  const b = await permittedCard(key);
+  const hold = holdRequest(key);
+  const first = a.choose();
+  try {
+    await hold.wait(first);
+    assert.equal((await b.choose()).status, 200);
+    assert.match(await b.page(), /proof-card face-picture/);
+  } finally {
+    hold.release();
+  }
+  assert.equal((await first).status, 200);
+  assert.match(await a.page(), /proof-card face-picture/);
+  assert.match(await b.page(), /proof-card face-island/);
+});
+
+test("a failed first scan keeps the same end but respects the moving 30-day lower bound", async () => {
+  await freshShop();
+  const latest = () => new URL(calls.filter(c => c.includes("startTime=")).at(-1)!.slice(4), "http://127.0.0.1").searchParams;
+  failPage = true;
+  try {
+    await worker.runSchedule();
+  } finally {
+    failPage = false;
+  }
+  const first = latest();
+  await advance(3600);
+  await worker.runSchedule();
+  assert.equal(latest().get("endTime"), first.get("endTime"));
+  assert.equal(Number(latest().get("startTime")) - Number(first.get("startTime")), 3600_000);
+});
+
+test("clear purchases on the named test log before switching, and never accept a late write there", { timeout: 15000 }, async () => {
+  await freshShop();
+  const card = await permittedCard("before-clear");
+  assert.equal((await card.choose()).status, 200);
+  failAck.set("clear-job", 503);
+  assert.deepEqual(await register("clear-job"), error("busy", 503));
+  failAck.clear();
+  const name = settings.PROOF_LOG_OBJECT_NAME;
+  await worker.setSettings({ ...settings, clearPurchasesFor: name + "-other" });
+  await worker.proofLog.restart();
+  assert.match(await card.page(), /proof-card face-picture/);
+  const since = worker.logLines().length;
+  const hold = holdRequest("in-flight");
+  const pending = register("in-flight");
+  try {
+    await hold.wait(pending);
+    await worker.setSettings({ ...settings, clearPurchasesFor: name });
+    await worker.proofLog.restart();
+  } finally {
+    hold.release();
+  }
+  assert.deepEqual(await pending, error("busy", 503));
+  assert.match(await card.page(), /proof-card face-island/);
+  assert.deepEqual(await register("after-clear"), error("busy", 503));
+  assert.ok(worker.logLines().slice(since).some(l => l.includes(JSON.stringify({ event: "test_purchases_cleared", object: name }))));
+  await worker.setSettings(settings);
+  await worker.proofLog.restart();
+  assert.deepEqual(await register("after-clear"), error("busy", 503));
+  const before = reads("clear-job");
+  await advance(65);
+  await worker.runSchedule();
+  assert.equal(reads("clear-job"), before);
+  assert.ok(!acknowledged.has("clear-job"));
+  await freshShop();
+  assert.deepEqual(await register("after-clear"), active);
+});
+
+test("the test clearing step cannot retire a production log", async () => {
+  const env = await freshProduction();
+  const name = env.PROOF_LOG_OBJECT_NAME;
+  assert.deepEqual(await register("real-keep"), active);
+  await worker.setSettings({ ...env, clearPurchasesFor: name });
+  await worker.proofLog.restart();
+  assert.deepEqual(await register("real-keep"), active);
+});
+
+for (const source of ["foreground", "scheduled"]) {
+  test(source + " acknowledgement never sends the token again when OAuth refresh crosses expiry", async () => {
+    await freshShop();
+    const key = "expiry-" + source;
+    completed.set(key, clock.toISOString());
+    if (source === "scheduled") {
+      failAck.set(key, 403);
+      assert.deepEqual(await register(key), error("busy", 503));
+      failAck.delete(key);
+    }
+    await advance(179);
+    const before = calls.length;
+    expireOn401.add(key);
+    const result = source === "scheduled" ? await worker.runSchedule() : await register(key);
+    const sent = calls.slice(before).filter(c => c.includes(key) || c === "POST /token");
+    assert.deepEqual(sent.map(c => c === "POST /token" ? "oauth" : c.split(" ")[0]).slice(-3), ["GET", "POST", "oauth"]);
+    assert.equal(sent.filter(c => c.includes(key)).length, 2);
+    assert.ok(!acknowledged.has(key));
+    if (source === "foreground") assert.deepEqual(result, error("purchase_invalid"));
+    await advance(3600);
+    await worker.runSchedule();
+    assert.ok(!acknowledged.has(key));
+  });
+}
+
+test("resubmission keeps the earlier deadline together with its authenticated ciphertext", async () => {
+  await freshShop();
+  const keys = ["later-completion", "earlier-completion"];
+  for (const key of keys) {
+    failAck.set(key, 403);
+    assert.deepEqual(await register(key), error("busy", 503));
+  }
+  await advance(30);
+  completed.set("later-completion", clock.toISOString());
+  completed.set("earlier-completion", new Date(START.getTime() - 30_000).toISOString());
+  for (const key of keys) assert.deepEqual(await register(key), error("busy", 503));
+  const before = keys.map(reads);
+  await advance(65);
+  await worker.runSchedule();
+  // A mismatched IV, deadline or ciphertext would have prevented these retries.
+  assert.deepEqual(keys.map(reads), before.map(n => n + 2));
+  failAck.clear();
+  // The revised earlier deadline is at 150 seconds, the original at 180.
+  for (const advanceBy of [56, 30]) {
+    const since = worker.logLines().length;
+    await advance(advanceBy);
+    await worker.proofLog.runAlarm();
+    assert.match(worker.logLines().slice(since).join(""), /purchase_ack_expired/);
+  }
+  await worker.runSchedule();
+  assert.deepEqual(keys.map(reads), before.map(n => n + 2));
+});
+
+test("a foreground resend cannot move the original deadline past an OAuth refresh", async () => {
+  await freshShop();
+  const key = "cannot-extend";
+  failAck.set(key, 403);
+  assert.deepEqual(await register(key), error("busy", 503));
+  failAck.delete(key);
+  await advance(179);
+  completed.set(key, new Date(START.getTime() + 30_000).toISOString());
+  expireOn401.add(key);
+  assert.deepEqual(await register(key), error("purchase_invalid"));
+  assert.ok(!acknowledged.has(key));
+  await worker.runSchedule();
+  assert.ok(!acknowledged.has(key));
+});
+
+test("registration and face selection both see a pending acknowledgement and converge after a duplicate reply", { timeout: 15000 }, async () => {
+  await freshShop();
+  const key = "duplicate";
+  const card = await permittedCard(key);
+  const hold = holdRequest(key + ":acknowledge");
+  const registration = register(key);
+  try {
+    await hold.wait(registration);
+    assert.equal((await card.choose()).status, 200);
+  } finally {
+    hold.release();
+  }
+  assert.deepEqual(await registration, active);
+  assert.equal(calls.filter(c => c.endsWith("/" + key + ":acknowledge")).length, 2);
+  assert.equal(reads(key), 3);
+  assert.match(await card.page(), /proof-card face-picture/);
+});
+
+test("a face permit that expires during verification cannot change the card", { timeout: 15000 }, async () => {
+  await freshShop();
+  const key = "expiring-permit";
+  acknowledged.add(key);
+  const card = await permittedCard(key);
+  const hold = holdRequest(key);
+  const pending = card.choose();
+  try {
+    await hold.wait(pending);
+    await advance(31 * 60);
+  } finally {
+    hold.release();
+  }
+  assert.deepEqual(await pending, error("permit_expired"));
+  assert.match(await card.page(), /proof-card face-island/);
 });

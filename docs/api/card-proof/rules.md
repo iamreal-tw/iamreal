@@ -1,6 +1,6 @@
 ## Rules for every endpoint
 
-- Same origin as the page. No cookies, no credentials, no CORS headers.
+- Same origin as the page. No cookies, no HTTP authentication, no CORS headers.
 - Requests and responses are JSON (`application/json`, UTF-8) unless stated.
 - Responses carry `Cache-Control: no-store`, except the static files and
   the list of faces (`faces`).
@@ -36,9 +36,9 @@
 - **Every endpoint can answer `429` `rate_limited`**, with a `Retry-After`
   header: the number of seconds to wait, a whole minute at most. The server
   counts the requests of one network in each minute, an IPv4 address by
-  itself and an IPv6 address by its /64, and counts them apart in ten
+  itself and an IPv6 address by its /64, and counts them apart in eleven
   classes, so that being over one's limit does not stop the others
-  (ADR-0026): `challenges`; `card-state`; `records`; `card-face`; the public reads `config`, `fingerprint`,
+  (ADR-0026): `challenges`; `card-state`; `records`; `card-face`; `purchases`; the public reads `config`, `fingerprint`,
   `rebuild`, `faces` and `account-display` together; `counts`; `feedback`
   ([`feedback.md`](../feedback.md)); `face-preview` and `card-image`
   together; `card-page`; and the visitors' pages.
@@ -77,7 +77,7 @@
     it takes to reproduce a failed verification.
 
   Nothing is written for any other request: a page, a static file,
-  `config`, `challenges`, `card-state`, `card-face`, `fingerprint`, `faces`,
+  `config`, `challenges`, `card-state`, `card-face`, `purchases`, `fingerprint`, `faces`,
   `face-preview`, `card-page`, `card-image`, a count (`counts`,
   which is kept elsewhere and without an address: see there), a feedback
   (`feedback.md`, kept elsewhere and without an address too), and a

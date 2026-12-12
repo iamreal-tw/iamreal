@@ -350,7 +350,7 @@ async function postCardFace(request: Request, env: Env): Promise<Reply> {
   const fields = receipt ?? readStrings(text, named) ?? readStrings(text, keys);
   if (!fields || (receipt && !validReceipt(receipt))) return MALFORMED;
   const card = "scope_string" in fields && "scoped_id" in fields && typeof fields.scope_string === "string" && typeof fields.scoped_id === "string"
-    ? {scopeString: fields.scope_string, scopedId: fields.scoped_id} : null;
+    ? { scopeString: fields.scope_string, scopedId: fields.scoped_id } : null;
   if (card && (!lookupScope(kind, card.scopeString) || parseScopedId(card.scopedId) === null)) return MALFORMED;
   const lookup = () => askFaces<string | null | false>(() => facesOf(env).choiceProduct(fields.face));
   const product = await lookup();
@@ -360,7 +360,7 @@ async function postCardFace(request: Request, env: Env): Promise<Reply> {
   if (!choice.chosen && choice.why === "purchase_required" && receipt && typeof product === "string") {
     const purchase = await register(env, receipt, product);
     if (typeof purchase === "string") return purchaseFailure(purchase);
-    if (await lookup() !== product) return fail(400,"face_unknown");
+    if (await lookup() !== product) return fail(400, "face_unknown");
     choice = await askProofLog<FaceChoice>(() => log.chooseFace(card, fields.face_permit, fields.face, product, purchase));
   }
   if (!choice.chosen) return fail(400, choice.why);

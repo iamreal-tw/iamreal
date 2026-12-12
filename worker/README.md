@@ -103,6 +103,10 @@ pnpm typecheck   # 型別檢查
 
 記錄卡面的清單為什麼這樣存、授權、量測的結果、簽許可的密鑰怎麼設，以及維護者怎麼上架。見 [`docs/face-list.md`](docs/face-list.md)。
 
+## Google Play 購買的設定與退款
+
+維護者分站設定商店、輪替金鑰、處理退款和核對實機行為的步驟，見 [`docs/google-play.md`](docs/google-play.md)。
+
 ## 一天的上限
 
 說明一張卡片一天最多可以寫入幾筆，以及測試網站的上限如何設定。見 [`docs/daily-limit.md`](docs/daily-limit.md)。

@@ -66,3 +66,9 @@ export function accessCerts(url: string): Promise<Response> {
 export function playFetch(url: string, init: RequestInit): Promise<Response> {
   return fetch(url, init);
 }
+
+// Only a reviewed, temporary pre-clear build names the current test object.
+// No request, runtime binding or dashboard setting can trigger this step.
+export function clearPurchasesFor(_env: Env): string | null {
+  return null;
+}
