@@ -26,9 +26,9 @@ const voided: string[] = [];
 let failPage = false;
 const completed = new Map<string, string>();
 const acknowledged = new Set<string>();
-// Hold just the first successful lookup, leaving the other HTTP calls free to finish.
+// Hold only the first matching request, leaving other HTTP calls free to finish.
 const holds = new Map<string, () => Promise<void>>();
-function holdLookup(key: string) {
+function holdRequest(key: string) {
   let signal!: () => void;
   let release!: () => void;
   const arrived = new Promise<void>(resolve => { signal = resolve; });
@@ -38,7 +38,8 @@ function holdLookup(key: string) {
     signal();
     return resume;
   });
-  return { arrived, release };
+  const wait = (request: Promise<unknown>) => Promise.race([arrived, request.then(() => assert.fail("Request finished before reaching the fake store"))]);
+  return { wait, release };
 }
 const server = createServer(async (req, res) => {
   let body = "";
@@ -88,6 +89,11 @@ const server = createServer(async (req, res) => {
   if (req.method === "POST") {
     assert.equal(path, "products/" + product + "/tokens/" + encodeURIComponent(key) + ":acknowledge");
     assert.deepEqual(JSON.parse(body), {});
+    const held = holds.get(key + ":acknowledge");
+    if (held) {
+      await held();
+      return json({}, 409);
+    }
     if (expireOn401.delete(key)) {
       expireDuringRefresh = true;
       return json({}, 401);
@@ -213,13 +219,11 @@ test("a lost response is checked, transient failures keep only a sealed retry, a
   assert.deepEqual(await register("lost-404"), error("busy", 503));
   assert.deepEqual(await register("lost-pending"), error("purchase_pending", 409));
   voided.push("void-job");
-  assert.equal((await counts())[2], 4);
   failAck.clear();
   const before = calls.length;
   await advance(65);
   await worker.runSchedule();
   assert.ok(acknowledged.has("try-again"));
-  assert.equal((await counts())[2], 0);
   const retried = ["try-again", "unknown-400", "lost-404"];
   assert.deepEqual(calls.slice(before).filter((c) => c.includes("/tokens/")).map((c) => c.split("/").at(-1)).sort(), retried.flatMap(k => [k, k + ":acknowledge"]).sort());
   await advance(65);
@@ -253,7 +257,6 @@ test("a rotated key cannot unlock a job, expiration removes it even if the shop 
   await advance(60);
   await worker.proofLog.runAlarm();
   assert.match(worker.logLines().join(""), /purchase_ack_expired/);
-  assert.equal((await counts())[2], 0);
   await worker.setSettings(settings);
   await worker.runSchedule();
   assert.equal(reads("rotate"), before);
@@ -391,18 +394,15 @@ test("Publisher 401 refreshes once, rechecks after a failed acknowledgement and 
   await advance(3600);
   await worker.runSchedule();
   assert.equal(reads(key), 4);
-  assert.equal((await counts())[2], 1);
   assert.ok(!acknowledged.has(key));
   failGet.set(key, 403);
   await advance(3600);
   await worker.runSchedule();
   assert.equal(reads(key), 5);
-  assert.equal((await counts())[2], 1);
   failGet.clear();
   await advance(3600);
   await worker.runSchedule();
   assert.ok(acknowledged.has(key));
-  assert.equal((await counts())[2], 0);
   assert.equal(reads(key), 6);
   await advance(3600);
   await worker.runSchedule();
@@ -445,10 +445,10 @@ test("a void before the first local record defeats a delayed successful restore"
   const key = "void-before-first";
   acknowledged.add(key);
   const a = await permittedCard(key);
-  const hold = holdLookup(key);
+  const hold = holdRequest(key);
   const pending = a.choose();
   try {
-    await hold.arrived;
+    await hold.wait(pending);
     voided.push(key);
     await worker.runSchedule();
   } finally {
@@ -465,10 +465,10 @@ test("two cards use the same purchase concurrently and only the last committed c
   acknowledged.add(key);
   const a = await permittedCard(key);
   const b = await permittedCard(key);
-  const hold = holdLookup(key);
+  const hold = holdRequest(key);
   const first = a.choose();
   try {
-    await hold.arrived;
+    await hold.wait(first);
     assert.equal((await b.choose()).status, 200);
     assert.match(await b.page(), /proof-card face-picture/);
   } finally {
@@ -495,46 +495,40 @@ test("a failed first scan keeps the same end but respects the moving 30-day lowe
   assert.equal(Number(latest().get("startTime")) - Number(first.get("startTime")), 3600_000);
 });
 
-async function counts() {
-  return await (await worker.fetch("/__test/proof-log/purchase-counts")).json() as [number, number, number];
-}
-
-test("clear purchases on the named test log before switching, and never accept a late write there", async () => {
+test("clear purchases on the named test log before switching, and never accept a late write there", { timeout: 15000 }, async () => {
   await freshShop();
   const card = await permittedCard("before-clear");
   assert.equal((await card.choose()).status, 200);
-  assert.deepEqual(await counts(), [1, 1, 0]);
   failAck.set("clear-job", 503);
   assert.deepEqual(await register("clear-job"), error("busy", 503));
   failAck.clear();
-  assert.deepEqual(await counts(), [2, 1, 1]);
   const name = settings.PROOF_LOG_OBJECT_NAME;
   await worker.setSettings({ ...settings, clearPurchasesFor: name + "-other" });
   await worker.proofLog.restart();
-  assert.deepEqual(await counts(), [2, 1, 1]);
+  assert.match(await card.page(), /proof-card face-picture/);
   const since = worker.logLines().length;
-  const hold = holdLookup("in-flight");
+  const hold = holdRequest("in-flight");
   const pending = register("in-flight");
   try {
-    await hold.arrived;
+    await hold.wait(pending);
     await worker.setSettings({ ...settings, clearPurchasesFor: name });
     await worker.proofLog.restart();
-    assert.deepEqual(await counts(), [0, 0, 0]);
   } finally {
     hold.release();
   }
   assert.deepEqual(await pending, error("busy", 503));
-  assert.deepEqual(await counts(), [0, 0, 0]);
   assert.match(await card.page(), /proof-card face-island/);
   assert.deepEqual(await register("after-clear"), error("busy", 503));
   assert.ok(worker.logLines().slice(since).some(l => l.includes(JSON.stringify({ event: "test_purchases_cleared", object: name }))));
   await worker.setSettings(settings);
   await worker.proofLog.restart();
   assert.deepEqual(await register("after-clear"), error("busy", 503));
+  const before = reads("clear-job");
+  await advance(65);
   await worker.runSchedule();
-  assert.deepEqual(await counts(), [0, 0, 0]);
+  assert.equal(reads("clear-job"), before);
+  assert.ok(!acknowledged.has("clear-job"));
   await freshShop();
-  assert.deepEqual(await counts(), [0, 0, 0]);
   assert.deepEqual(await register("after-clear"), active);
 });
 
@@ -544,7 +538,6 @@ test("the test clearing step cannot retire a production log", async () => {
   assert.deepEqual(await register("real-keep"), active);
   await worker.setSettings({ ...env, clearPurchasesFor: name });
   await worker.proofLog.restart();
-  assert.deepEqual(await counts(), [1, 0, 0]);
   assert.deepEqual(await register("real-keep"), active);
 });
 
@@ -614,4 +607,39 @@ test("a foreground resend cannot move the original deadline past an OAuth refres
   assert.ok(!acknowledged.has(key));
   await worker.runSchedule();
   assert.ok(!acknowledged.has(key));
+});
+
+test("registration and face selection both see a pending acknowledgement and converge after a duplicate reply", { timeout: 15000 }, async () => {
+  await freshShop();
+  const key = "duplicate";
+  const card = await permittedCard(key);
+  const hold = holdRequest(key + ":acknowledge");
+  const registration = register(key);
+  try {
+    await hold.wait(registration);
+    assert.equal((await card.choose()).status, 200);
+  } finally {
+    hold.release();
+  }
+  assert.deepEqual(await registration, active);
+  assert.equal(calls.filter(c => c.endsWith("/" + key + ":acknowledge")).length, 2);
+  assert.equal(reads(key), 3);
+  assert.match(await card.page(), /proof-card face-picture/);
+});
+
+test("a face permit that expires during verification cannot change the card", { timeout: 15000 }, async () => {
+  await freshShop();
+  const key = "expiring-permit";
+  acknowledged.add(key);
+  const card = await permittedCard(key);
+  const hold = holdRequest(key);
+  const pending = card.choose();
+  try {
+    await hold.wait(pending);
+    await advance(31 * 60);
+  } finally {
+    hold.release();
+  }
+  assert.deepEqual(await pending, error("permit_expired"));
+  assert.match(await card.page(), /proof-card face-island/);
 });

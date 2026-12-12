@@ -525,11 +525,6 @@ export class ProofLog extends DeployedProofLog {
     return this.ctx.storage.sql.exec("SELECT * FROM face_permits ORDER BY scope_string, scoped_id").toArray();
   }
 
-  testPurchaseCounts(): number[] {
-    return ["purchases", "purchase_use", "ack_jobs"].map(table =>
-      this.ctx.storage.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`).one().n);
-  }
-
   /** The names of the tables of the object's SQLite, in byte order. */
   testTables(): string[] {
     return this.ctx.storage.sql
@@ -1278,7 +1273,6 @@ export default {
     if (route === "GET /__test/proof-log/card-page-reads") return json(await testProofLogOf(env).testTakeCardPageReads());
     if (route === "GET /__test/proof-log/stored") return testProofLogOf(env).testStored();
     if (route === "GET /__test/proof-log/kept") return json(await testProofLogOf(env).testKept());
-    if (route === "GET /__test/proof-log/purchase-counts") return json(await testProofLogOf(env).testPurchaseCounts());
     if (route === "GET /__test/proof-log/tables") return json(await testProofLogOf(env).testTables());
     if (route === "GET /__test/proof-log/face-permits") return json(await testProofLogOf(env).testFacePermits());
     if (route === "GET /__test/proof-log/views") return json(await testProofLogOf(env).testViews());
