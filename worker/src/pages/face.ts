@@ -43,6 +43,7 @@ export function facePage(face: Face, faces: FacesNow["faces"], showStores: boole
 ${listed ? fullCardFace(pictureFaceOf(face)) : html``}
 <p class="face-credit small">繪：${designerCredit(face)}</p>
 ${listed ? useFace(face, showStores, appHost) : html`<p class="face-status">這張卡面已下架。</p>`}
+<p class="small"><a id="report-problem" href="/feedback#${facePagePath(face.code)}">回報問題</a></p>
 </section>
 ${relatedFaces(face, faces)}
 </div>`,
