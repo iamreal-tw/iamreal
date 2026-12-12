@@ -23,6 +23,7 @@ export const PURCHASE_TABLES = [
 export type Sealed = { iv: ArrayBuffer; ciphertext: ArrayBuffer; deadline: number };
 export type Job = Purchase & Sealed;
 export type Status = "active" | "revoked" | "unacknowledged";
+export type Remembered = "active" | "revoked" | { deadline: number };
 
 export function statusOf(sql: SqlStorage, { store, tx, product }: Purchase): Status | null {
   return sql.exec<{ status: Status }>("SELECT status FROM purchases WHERE store=? AND tx=? AND (product=? OR status='revoked')", store, tx, product).toArray()[0]?.status ?? null;
@@ -53,7 +54,7 @@ export function choose(sql: SqlStorage, scope: string, id: string, face: string,
 }
 
 // A late reply cannot undo a revocation or replace a confirmed purchase with a job.
-export function remember(sql: SqlStorage, p: Purchase, state: Status, time: number, job?: Sealed): Status {
+export function remember(sql: SqlStorage, p: Purchase, state: Status, time: number, job?: Sealed): Remembered {
   const { store, tx, product } = p;
   sql.exec("INSERT OR IGNORE INTO purchases VALUES (?,?,?,?)", store, tx, product, state);
   const old = statusOf(sql, p);
@@ -68,14 +69,19 @@ export function remember(sql: SqlStorage, p: Purchase, state: Status, time: numb
     return "active";
   }
   if (!job || job.deadline <= time) throw new Error("Expired acknowledgement");
-  // A retry must not rearm a warning that has already fired.
+  // This transaction chooses a complete sealed job. Its deadline is part of
+  // the authenticated data and cannot be changed independently of its bytes.
+  const previous = sql.exec<{ deadline: number }>("SELECT deadline FROM ack_jobs WHERE store=? AND tx=?", store, tx).toArray()[0];
+  if (previous && previous.deadline < job.deadline) return { deadline: previous.deadline };
+  // An earlier deadline can advance a warning, never rearm one that fired.
   const warning = Math.max(time, job.deadline - (job.deadline - time <= 180_000 ? 60_000 : 6 * 3_600_000));
   sql.exec(
     `INSERT INTO ack_jobs(store,tx,iv,ciphertext,deadline,retry,warn_ms) VALUES (?,?,?,?,?,?,?)
-     ON CONFLICT(store,tx) DO UPDATE SET iv=excluded.iv,ciphertext=excluded.ciphertext,deadline=excluded.deadline,retry=excluded.retry`,
+     ON CONFLICT(store,tx) DO UPDATE SET iv=excluded.iv,ciphertext=excluded.ciphertext,deadline=excluded.deadline,
+       retry=excluded.retry,warn_ms=MIN(ack_jobs.warn_ms,excluded.warn_ms)`,
     store, tx, job.iv, job.ciphertext, job.deadline, time + 60_000, warning,
   );
-  return state;
+  return { deadline: job.deadline };
 }
 
 // Run only on the current test object before changing its name or schema.

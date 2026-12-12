@@ -572,3 +572,46 @@ for (const source of ["foreground", "scheduled"]) {
     assert.ok(!acknowledged.has(key));
   });
 }
+
+test("resubmission keeps the earlier deadline together with its authenticated ciphertext", async () => {
+  await freshShop();
+  const keys = ["later-completion", "earlier-completion"];
+  for (const key of keys) {
+    failAck.set(key, 403);
+    assert.deepEqual(await register(key), error("busy", 503));
+  }
+  await advance(30);
+  completed.set("later-completion", clock.toISOString());
+  completed.set("earlier-completion", new Date(START.getTime() - 30_000).toISOString());
+  for (const key of keys) assert.deepEqual(await register(key), error("busy", 503));
+  const before = keys.map(reads);
+  await advance(65);
+  await worker.runSchedule();
+  // A mismatched IV, deadline or ciphertext would have prevented these retries.
+  assert.deepEqual(keys.map(reads), before.map(n => n + 2));
+  failAck.clear();
+  // The revised earlier deadline is at 150 seconds, the original at 180.
+  for (const advanceBy of [56, 30]) {
+    const since = worker.logLines().length;
+    await advance(advanceBy);
+    await worker.proofLog.runAlarm();
+    assert.match(worker.logLines().slice(since).join(""), /purchase_ack_expired/);
+  }
+  await worker.runSchedule();
+  assert.deepEqual(keys.map(reads), before.map(n => n + 2));
+});
+
+test("a foreground resend cannot move the original deadline past an OAuth refresh", async () => {
+  await freshShop();
+  const key = "cannot-extend";
+  failAck.set(key, 403);
+  assert.deepEqual(await register(key), error("busy", 503));
+  failAck.delete(key);
+  await advance(179);
+  completed.set(key, new Date(START.getTime() + 30_000).toISOString());
+  expireOn401.add(key);
+  assert.deepEqual(await register(key), error("purchase_invalid"));
+  assert.ok(!acknowledged.has(key));
+  await worker.runSchedule();
+  assert.ok(!acknowledged.has(key));
+});

@@ -42,15 +42,16 @@ async function confirm(log: Ledger, store: Store, credential: string, product: s
   const p = first.purchase;
   if (first.state === "unacknowledged") {
     if (!store.retryKey || !store.acknowledge) return "busy";
-    const deadline = Math.min(first.deadline, job?.deadline ?? Infinity);
-    if (deadline <= now().getTime()) {
+    const proposed = Math.min(first.deadline, job?.deadline ?? Infinity);
+    if (proposed <= now().getTime()) {
       await log.forgetJob(p);
       return "purchase_invalid";
     }
-    const sealed = await seal(await store.retryKey(), p, credential, deadline);
+    const sealed = await seal(await store.retryKey(), p, credential, proposed);
     const state = await log.rememberPurchase(p, "unacknowledged", sealed);
     if (state === "revoked") return "purchase_revoked";
     if (state === "active") return p;
+    const { deadline } = state;
     // One short retry in the foreground. The hourly job makes one attempt.
     for (let attempt = 0;; attempt++) {
       if (deadline <= now().getTime()) {

@@ -40,7 +40,7 @@
 // this file decides is the back end's own: the challenge and which roots it
 // takes today (docs/api/card-proof.md).
 import { DurableObject } from "cloudflare:workers";
-import { PURCHASE_TABLES, type Job, type Sealed, type Status, remember, retirePurchases, revoke, choose, statusOf } from "./purchase-ledger.ts";
+import { PURCHASE_TABLES, type Job, type Remembered, type Sealed, type Status, remember, retirePurchases, revoke, choose, statusOf } from "./purchase-ledger.ts";
 import type { Purchase, Window } from "./store.ts";
 import { clearPurchasesFor, now } from "#target";
 import { sha256Hex } from "iamreal-protocol/bytes.ts";
@@ -1320,7 +1320,7 @@ export class ProofLog extends DurableObject<Env> {
     return { chosen: true, page: this.#cardsOfShortId(shortId(chooses.scopedId)) };
   }
 
-  async rememberPurchase(purchase: Purchase, state: Status, job?: Sealed): Promise<Status> {
+  async rememberPurchase(purchase: Purchase, state: Status, job?: Sealed): Promise<Remembered> {
     this.#checkTables();
     if (this.#purchasesClosed) throw new Error("Purchases closed");
     const status = this.ctx.storage.transactionSync(() => remember(this.ctx.storage.sql, purchase, state, now().getTime(), job));
