@@ -13,6 +13,18 @@ token. Never put either a token or a permit in a URL. Do not send a
 the purchase with Play and acknowledges it synchronously if needed.
 Registration never assigns or moves a face. It is safe to repeat.
 
+For both registration and a paid face change the site accepts 1–8,192
+UTF-16 code units in `credential`, excluding U+0000–U+0020 and U+007F
+(`malformed`). A token consisting solely of `.` or `..` is refused as
+`purchase_invalid`. These are local input limits. Send the token unchanged.
+
+Both endpoints share site-wide limits on entering store verification,
+currently 30 per minute and 1,000 per UTC day, in addition to per-IP limits.
+Exhaustion or a store or service-account failure, including an unclassified
+Publisher 4xx, returns `503 busy`. Wait at least `Retry-After` (60 seconds)
+before retrying. Capacity may still be exhausted until the next UTC day.
+A 503 does not establish that the purchase is invalid.
+
 | HTTP | Body or error code | Client action |
 |---|---|---|
 | 200 | `{"status":"active"}` | Purchase confirmed. Applying it requires [a permit](card-face.md). |

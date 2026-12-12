@@ -11,7 +11,7 @@ const encoder = new TextEncoder();
 const hash = (token: string) => sha256Hex(encoder.encode(token));
 const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
 const encoded = (value: object) => base64(encoder.encode(JSON.stringify(value)));
-const temporary = (status: number) => status === 429 || status >= 500 || status < 400;
+const uncertain = (status: number) => status >= 400 && status < 500 && status !== 429;
 const fields = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 type Settings = { packageName: string; allowTest: boolean; perMinute: number; perDay: number };
@@ -46,31 +46,39 @@ export function googlePlay(env: Env): Store | null {
   const config = playSettings(env);
   const { PLAY_CLIENT_EMAIL: issuer, PLAY_PRIVATE_JWK: jwk } = env as Env & { PLAY_CLIENT_EMAIL?: string; PLAY_PRIVATE_JWK?: string };
   const retryKey = (env as Env & { PLAY_ACK_KEY?: string }).PLAY_ACK_KEY;
-  if (!config || !issuer || !jwk || !retryKey || !/^[0-9a-f]{64}$/.test(retryKey)) return null;
+  if (!config || !issuer || !jwk) return null;
+  const canSeal = !!retryKey && /^[0-9a-f]{64}$/.test(retryKey);
+  if (!canSeal) console.error('{"event":"purchase_ack_key_unavailable"}');
   const prefix = PUBLISHER + encodeURIComponent(config.packageName) + "/purchases/";
   const request = async (path: string, post = false) => {
-    const bearer = await access(issuer, jwk);
-    const response = await playFetch(prefix + path, {
+    const send = (bearer: string) => playFetch(prefix + path, {
       method: post ? "POST" : "GET",
       redirect: "manual",
       signal: AbortSignal.timeout(5000),
       headers: { Authorization: "Bearer " + bearer, ...(post && { "Content-Type": "application/json" }) },
       ...(post && { body: "{}" }),
     });
-    if (response.status === 401) cached = undefined;
+    let bearer = await access(issuer, jwk);
+    let response = await send(bearer);
+    if (response.status === 401) {
+      if (cached?.token === bearer) cached = undefined;
+      bearer = await access(issuer, jwk);
+      response = await send(bearer);
+      if (response.status === 401 && cached?.token === bearer) cached = undefined;
+    }
+    // No documented HTTP error alone proves a purchase invalid.
+    if (response.status === 401 || response.status === 403) console.error('{"event":"purchase_play_authorization_failed"}');
+    else if (uncertain(response.status)) console.error('{"event":"purchase_play_unclassified_response"}');
     return response;
   };
   return {
     name: "google",
     limits: config,
-    retryKey: () => crypto.subtle.importKey("raw", bytesOfHex(retryKey), "AES-GCM", false, ["encrypt", "decrypt"]),
+    ...(canSeal && { retryKey: () => crypto.subtle.importKey("raw", bytesOfHex(retryKey), "AES-GCM", false, ["encrypt", "decrypt"]) }),
     async verify(token): Promise<Verification> {
       if (token === "." || token === "..") return { state: "invalid" };
       const res = await request("productsv2/tokens/" + encodeURIComponent(token));
-      if (!res.ok) {
-        if (temporary(res.status)) throw new Error("Play unavailable");
-        return { state: "invalid" };
-      }
+      if (!res.ok) throw new Error("Play unavailable");
       const v = await res.json();
       if (!fields(v) || !fields(v.purchaseStateContext)) throw new Error("Play response");
       const test = "testPurchaseContext" in v;
@@ -91,7 +99,7 @@ export function googlePlay(env: Env): Store | null {
     async acknowledge(token, product) {
       try {
         const res = await request("products/" + encodeURIComponent(product) + "/tokens/" + encodeURIComponent(token) + ":acknowledge", true);
-        return res.ok ? "ok" : temporary(res.status) ? "temporary" : "invalid";
+        return res.ok ? "ok" : uncertain(res.status) ? "unavailable" : "temporary";
       } catch {
         return "temporary";
       }

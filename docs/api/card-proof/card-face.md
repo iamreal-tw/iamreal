@@ -26,9 +26,12 @@ holds a permit chooses with it: a device keeps it to itself.
   Switching away releases the purchase. Unlisting retains the choice and
   assignment for relisting. Revocation clears only its current assignment
   and returns that card to the default. Expiry of the sale does not affect use.
-- A choice counts toward no limit of a day (`daily_limit` is of records):
-  the limit of this endpoint is the one by IP address ("Rules for every
-  endpoint").
+- All choices have the per-IP limit in "Rules for every endpoint".
+  The record limit `daily_limit` does not apply. Paid choices also share
+  [registration's token limits and site-wide verification quota](purchases.md)
+  of 30 per minute and 1,000 per UTC day. Even the first request from an IP
+  can receive `503 busy`. Wait at least `Retry-After` (60 seconds) before
+  retrying. The quota may remain exhausted until the next UTC day.
 - Response `200`: `{"card_image_version":"5e3d92c8bbb9"}`: the version of
   the link preview of the page of the card's short ID with the face, as
   `card_image_version` under `records`; null when that page has no image of
@@ -55,7 +58,7 @@ holds a permit chooses with it: a device keeps it to itself.
   | `400` | `purchase_invalid`, `product_mismatch`, `purchase_revoked` | As for [registration](purchases.md) |
   | `409` | `purchase_pending` | Payment is pending |
   | `429` | `rate_limited` | ("Rules for every endpoint") |
-  | `503` | `busy` | ("Rules for every endpoint") |
+  | `503` | `busy` | Site or store unavailable, including verification quota, authorization failure or an unclassified Publisher 4xx. Retry as above. |
 
   At a site that signs its permits, the permit is looked at in this order:
   its format; whether its `seq` is that of a card's last record, one that

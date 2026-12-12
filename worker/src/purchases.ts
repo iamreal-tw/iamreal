@@ -62,11 +62,7 @@ async function confirm(log: Ledger, store: Store, credential: string, product: s
       const again = await checked(log, await store.verify(credential, product), product, p);
       if (typeof again === "string") return again;
       if (again.state === "active") break;
-      if (outcome === "invalid") {
-        await log.forgetJob(p);
-        return "purchase_invalid";
-      }
-      if (job || attempt > 0) return "busy";
+      if (outcome === "unavailable" || job || attempt > 0) return "busy";
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
   }
@@ -76,7 +72,7 @@ async function confirm(log: Ledger, store: Store, credential: string, product: s
 export async function register(env: Env, receipt: Receipt, product: string): Promise<Result> {
   try {
     const store = stores.get(receipt.store)?.(env);
-    if (!store) return "busy";
+    if (!store || (store.acknowledge && !store.retryKey)) return "busy";
     const limits = env.STARTS.get(env.STARTS.idFromName("purchase-checks:" + store.name));
     if (!await limits.purchase(store.limits.perMinute, store.limits.perDay)) return "busy";
     return await confirm(proofLogOf(env), store, receipt.credential, product);
@@ -105,14 +101,14 @@ async function retryJob(log: Ledger, store: Store, key: CryptoKey, job: Job): Pr
   }
 }
 
-/** At most 25 pages per hourly run, within both voided-list quotas. */
+/** Allow one authorization retry per page within 30 requests per 30 seconds. */
 async function collectVoids(log: Ledger, store: Store): Promise<void> {
   const window = await log.beginVoids(store.name);
   if (!window) return;
   let cursor = window.cursor;
   const stop = Date.now() + 10_000;
   try {
-    for (let page = 0; page < 25 && Date.now() < stop; page++) {
+    for (let page = 0; page < 15 && Date.now() < stop; page++) {
       const { revoked, next } = await store.revocations(window, cursor, () => log.knownPurchases(store.name));
       if (next && next === cursor) throw new Error("Repeated page");
       await log.applyVoids(store.name, window, revoked, next);

@@ -6,7 +6,7 @@
 
 1. 依[服務帳戶設定指南](https://developers.google.com/android-publisher/getting_started)啟用 Google Play Android Developer API，邀請各站自己的服務帳戶，只給該站 app 的權限。指南列出「View financial data, orders, and cancellation survey responses」和「Manage orders and subscriptions」。[撤銷指南](https://developers.google.com/android-publisher/voided-purchases)另寫「View financial reports」。請在 Play Console 核對實際名稱，分別測查驗、確認和查撤銷。文件沒有列出 acknowledge 單獨需要哪些最小權限。
 2. 核對 [Android 的 applicationId 與測試後綴](../../android/app/build.gradle.kts)和 [wrangler.jsonc](../wrangler.jsonc) 的 `APP_DOMAIN.apps`。測試站的 `PLAY.packageName` 是 `tw.iamreal.app.test`，`allowTest` 為 true，只收測試購買。先確認測試 app 已在 Play Console 設好。上線前連測試站的正式 app 不會通過這項核對。增加正式環境時指定 `tw.iamreal.app`，`allowTest` 預設設為 false。只有維護者決定開放測試交易時才改成 true。
-3. 在各站 Worker 的 Variables and Secrets 以 **Secret** 設下表三項，核對類型與遮罩。不要填進一般變數、GitHub Actions、版控、終端命令列參數或訊息。缺少任何一項時該站不受理購買，免費卡面照常。先在測試站完成下列實機檢查才上架。
+3. 在各站 Worker 的 Variables and Secrets 以 **Secret** 設下表三項，核對類型與遮罩。不要填進一般變數、GitHub Actions、版控、終端命令列參數或訊息。缺少任何一項時該站不受理購買，免費卡面照常。只有加密金鑰缺失或格式錯誤時，仍查撤銷，記 `purchase_ack_key_unavailable`，暫停登記、付費換面及補試。先在測試站完成下列實機檢查才上架。
 
 | Worker secret | 準備方式 |
 |---|---|
@@ -29,7 +29,7 @@
 ### 查驗上限
 
 - 每個 IPv4 或 IPv6 /64 登記每分鐘 10 次，換卡面 30 次。兩個入口共用 `PLAY.perMinute` 30 次、`PLAY.perDay` 1,000 次（UTC 日）的全站購買查驗上限。改設定時保留確認、失敗重查和排程補試的餘裕。這裡算進入查驗流程的次數，向商店送出的請求可能超過這個數字。參考 [API 配額](https://developers.google.com/android-publisher/quotas)。
-- 每天查一次撤銷，失敗或還有下一頁則下一小時接續。一次最多 25 頁，正常排程一天最多 600 次，低於[撤銷指南](https://developers.google.com/android-publisher/voided-purchases)每 30 秒 30 次、太平洋時間每日 6,000 次的限制。以系統偵測時間查詢，重疊一天。遇到 `purchase_voids_failed` 要檢查權限與分頁。看到 `purchase_voids_gap` 表示落後超過 30 天，API 無法補齊，須由維護者核對漏掉的期間。
+- 每天查一次撤銷，失敗或還有下一頁則下一小時接續。一次最多 15 頁，每頁預留一次授權重試，正常排程每輪最多 30 次、一天最多 720 次，符合[撤銷指南](https://developers.google.com/android-publisher/voided-purchases)每 30 秒 30 次、太平洋時間每日 6,000 次的限制。以系統偵測時間查詢，重疊一天。遇到 `purchase_voids_failed` 要檢查權限與分頁。看到 `purchase_voids_gap` 表示落後超過 30 天，API 無法補齊，須由維護者核對漏掉的期間。
 
 ### 退款
 
@@ -38,5 +38,6 @@
 ### 實機要確認的事
 
 - 用 license tester 驗證付款處理中、完成、立即確認、重送、停售後還原、退款並撤銷。核對單件商品的數量與測試欄位、[撤銷回應](https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.voidedpurchases)是否都有原 token。缺 token 會停止推進該頁。
-- 官方未說明重複確認、已退款或過期的確切回應。本站假設確認失敗後重查一次，以重查結果為準。仍待確認時，網路錯誤、429、5xx 視為暫時失敗，其他 4xx 視為永久失敗。實機驗證這項分類及已確認但回應遺失的情況。
+- 官方未說明重複確認、已退款或過期的確切回應。本站假設確認失敗後重查一次，以重查結果為準。Publisher 回 401 時清除失效的 OAuth 快取，用更新後的權杖重試一次。仍回 401 或收到 403 時檢查 `purchase_play_authorization_failed` 和服務帳戶權限。其他未分類的 4xx（429 除外）記 `purchase_play_unclassified_response`。若重查仍待確認或無法查明，保留工作與原期限並回 503。網路錯誤、429、5xx 另有短暫退避。尚無可單獨判定購買無效的 HTTP 4xx。請記錄並行重複確認、回應遺失及無效購買的實際狀態與錯誤類別，勿記 token。
+- 核對真實 token 是否符合[本站輸入限制](../../docs/api/card-proof/purchases.md)，包括長度、控制字元、空格與單獨的 `.`、`..`。Google 文件未保證格式或長度。
 - [API 參考頁](https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.voidedpurchases/list)使用 `pageSelection.token`，[指南](https://developers.google.com/android-publisher/voided-purchases)使用 `token`。先採參考頁，實機核對下一頁沒有重複或遺漏。

@@ -18,6 +18,7 @@ let settings: typeof secrets & { PROOF_LOG_OBJECT_NAME: string };
 let root: string;
 let clock = START;
 const calls: string[] = [];
+const failGet = new Map<string, number>();
 const failAck = new Map<string, number>();
 const voided: string[] = [];
 let failPage = false;
@@ -29,6 +30,10 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url!, "http://127.0.0.1");
   calls.push(req.method + " " + req.url);
   const json = (value: unknown, status = 200) => {
+    if (status === 401) {
+      res.setHeader("X-Test-Play-Unauthorized", "1");
+      status = 200;
+    }
     res.writeHead(status, { "Content-Type": "application/json" });
     res.end(JSON.stringify(value));
   };
@@ -70,9 +75,10 @@ const server = createServer(async (req, res) => {
     return;
   }
   assert.equal(path, "productsv2/tokens/" + encodeURIComponent(key));
-  if (key === "bad" || /^[a-f0-9]{64}$/.test(key)) return json({}, 404);
+  if (failGet.has(key)) return json({}, failGet.get(key));
+  if (key === "bad" || /^[a-f0-9]{64}$/.test(key)) return json({ purchaseStateContext: {}, productLineItem: [], testPurchaseContext: {} });
   if (failAck.has(key) && calls.some((c) => c.endsWith("/" + key + ":acknowledge"))) {
-    if (key === "lost-invalid") return json({}, 404);
+    if (key === "lost-404") return json({}, 404);
     if (key === "lost-pending") return json({ purchaseStateContext: { purchaseState: "PENDING" }, testPurchaseContext: {}, productLineItem: [{ productId: product }] });
   }
   if (key === "slow") return json({}, 429);
@@ -174,13 +180,12 @@ test("a lost response is checked, transient failures keep only a sealed retry, a
   assert.deepEqual(await register("slow"), error("busy", 503));
   assert.deepEqual(await register("lost"), active);
   assert.equal(reads("lost"), 2);
-  for (const key of ["try-again", "void-job", "permanent"]) {
-    const permanent = key === "permanent";
-    failAck.set(key, permanent ? 400 : 503);
-    assert.deepEqual(await register(key), permanent ? error("purchase_invalid") : error("busy", 503));
+  for (const key of ["try-again", "void-job", "unknown-400"]) {
+    failAck.set(key, key === "unknown-400" ? 400 : 503);
+    assert.deepEqual(await register(key), error("busy", 503));
   }
-  for (const key of ["lost-invalid", "lost-pending"]) failAck.set(key, 503);
-  assert.deepEqual(await register("lost-invalid"), error("purchase_invalid"));
+  for (const key of ["lost-404", "lost-pending"]) failAck.set(key, 503);
+  assert.deepEqual(await register("lost-404"), error("busy", 503));
   assert.deepEqual(await register("lost-pending"), error("purchase_pending", 409));
   voided.push("void-job");
   failAck.clear();
@@ -188,7 +193,8 @@ test("a lost response is checked, transient failures keep only a sealed retry, a
   await advance(65);
   await worker.runSchedule();
   assert.ok(acknowledged.has("try-again"));
-  assert.deepEqual(calls.slice(before).filter((c) => c.includes("/tokens/")).map((c) => c.split("/").at(-1)), ["try-again", "try-again:acknowledge"]);
+  const retried = ["try-again", "unknown-400", "lost-404"];
+  assert.deepEqual(calls.slice(before).filter((c) => c.includes("/tokens/")).map((c) => c.split("/").at(-1)).sort(), retried.flatMap(k => [k, k + ":acknowledge"]).sort());
   await advance(65);
   const after = calls.length;
   await worker.runSchedule();
@@ -333,4 +339,53 @@ test("production rejects test payments by default and stops retries three days f
   await worker.runSchedule();
   assert.equal(reads("real-outage"), previous);
   assert.ok(!acknowledged.has("real-outage"));
+});
+
+test("Publisher 401 refreshes once, rechecks after a failed acknowledgement and keeps the job through a GET outage", async () => {
+  const key = "real-auth";
+  const before = calls.length;
+  failAck.set(key, 401);
+  assert.deepEqual(await register(key), error("busy", 503));
+  assert.deepEqual(calls.slice(before).map(c => c === "POST /token" ? "oauth" : c.split(" ")[0]), ["oauth", "GET", "POST", "oauth", "POST", "oauth", "GET"]);
+  assert.match(worker.logLines().join(""), /purchase_play_authorization_failed/);
+  failAck.clear();
+  failGet.set(key, 401);
+  await advance(3600);
+  await worker.runSchedule();
+  assert.equal(reads(key), 4);
+  assert.ok(!acknowledged.has(key));
+  failGet.set(key, 403);
+  await advance(3600);
+  await worker.runSchedule();
+  assert.equal(reads(key), 5);
+  failGet.clear();
+  await advance(3600);
+  await worker.runSchedule();
+  assert.ok(acknowledged.has(key));
+  assert.equal(reads(key), 6);
+  await advance(3600);
+  await worker.runSchedule();
+  assert.equal(reads(key), 6);
+});
+
+async function freshShop() {
+  clock = START;
+  base = "/androidpublisher/v3/applications/tw.iamreal.app.test/purchases/";
+  settings = { ...secrets, PROOF_LOG_OBJECT_NAME: await freshProofLog(worker) };
+  root = await publishG3(worker);
+  await worker.setSettings(settings);
+}
+
+test("without an acknowledgement key the shop still collects revocations and alerts", async () => {
+  await freshShop();
+  const key = "missing-key";
+  assert.deepEqual(await register(key), active);
+  voided.push(key);
+  await worker.setSettings({ ...settings, PLAY_ACK_KEY: "" });
+  const since = worker.logLines().length;
+  await worker.runSchedule();
+  assert.match(worker.logLines().slice(since).join(""), /purchase_ack_key_unavailable/);
+  assert.deepEqual(await register(key), error("busy", 503));
+  await worker.setSettings(settings);
+  assert.deepEqual(await register(key), error("purchase_revoked"));
 });
