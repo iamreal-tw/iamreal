@@ -7,10 +7,11 @@ import { fieldBytes, pack31, parseFieldHex } from "iamreal-protocol/field.ts";
 import { type RecordFields, decodeProof } from "iamreal-protocol/record.ts";
 import { parseScopedId } from "iamreal-protocol/scoped-id.ts";
 import type { IssuerKey } from "./issuers.ts";
+import type { VerificationTiming } from "./submit-timing.ts";
 import type { ProofVerifier } from "./verify.ts";
 
 /** Whether the proof verifies for the public inputs reconstructed from the record. */
-export async function recordVerifies(fields: RecordFields, issuers: readonly IssuerKey[], verifier: ProofVerifier): Promise<boolean> {
+export async function recordVerifies(fields: RecordFields, issuers: readonly IssuerKey[], verifier: ProofVerifier, timing?: VerificationTiming): Promise<boolean> {
   const circuit = CIRCUIT_NAMES.find((name) => CIRCUITS[name].verificationKeySha256 === fields.circuit);
   if (circuit === undefined) return false;
   const row = CIRCUITS[circuit];
@@ -35,5 +36,5 @@ export async function recordVerifies(fields: RecordFields, issuers: readonly Iss
     pack31(code),
   ];
   if (inputs.length !== row.publicInputCount) return false;
-  return verifier.verify(circuit, proof, inputs.map(fieldBytes));
+  return verifier.verify(circuit, proof, inputs.map(fieldBytes), timing);
 }

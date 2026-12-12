@@ -1,13 +1,14 @@
 import { bigintOfBytes } from "iamreal-protocol/bytes.ts";
 import { CIRCUITS, type CircuitName } from "iamreal-protocol/circuits.ts";
 import { TOM256_SCALAR_MODULUS } from "iamreal-protocol/field.ts";
+import { SUBMIT_TIMING_HEADER, elapsedMs, readVerificationTiming, type VerificationTiming } from "./submit-timing.ts";
 
 export interface ProofVerifier {
   /** Check the proof against the expected 32-byte big-endian public inputs.
    * A verifier outage rejects the promise so the API can distinguish it from
    * a rejected proof. Both outcomes prevent the record from being written.
    */
-  verify(circuit: string, proof: Uint8Array, publicInputs: readonly Uint8Array[]): Promise<boolean>;
+  verify(circuit: string, proof: Uint8Array, publicInputs: readonly Uint8Array[], timing?: VerificationTiming): Promise<boolean>;
 }
 
 const VALID = new TextEncoder().encode("valid\n");
@@ -40,7 +41,7 @@ async function readVerdict(body: ReadableStream<Uint8Array> | null): Promise<boo
 /** The verifier's private HTTP interface, reached through its Durable Object. */
 export function containerVerifier(send: (request: Request) => Promise<Response>): ProofVerifier {
   return {
-    async verify(circuit, proof, publicInputs) {
+    async verify(circuit, proof, publicInputs, timing) {
       if (!Object.hasOwn(CIRCUITS, circuit)) return false;
       const row = CIRCUITS[circuit as CircuitName];
       if (proof.length !== row.proofLength || publicInputs.length !== row.publicInputCount) return false;
@@ -49,17 +50,28 @@ export function containerVerifier(send: (request: Request) => Promise<Response>)
       const body = new Uint8Array(proof.length + 32 * publicInputs.length);
       body.set(proof);
       for (const [index, input] of publicInputs.entries()) body.set(input, proof.length + 32 * index);
-      const response = await send(new Request(new URL(`/verify/${row.verificationKeySha256}`, "http://container"), {
+      const request = new Request(new URL(`/verify/${row.verificationKeySha256}`, "http://container"), {
         method: "POST",
         body,
         headers: { "Content-Type": "application/octet-stream" },
         redirect: "manual",
-      }));
-      if (response.status !== 200) {
-        await response.body?.cancel();
-        throw new Error("Proof verification unavailable");
+      });
+      if (timing !== undefined) request.headers.set(SUBMIT_TIMING_HEADER, "1");
+      const started = timing === undefined ? 0 : performance.now();
+      let response: Response | undefined;
+      try {
+        response = await send(request);
+        if (response.status !== 200) {
+          await response.body?.cancel();
+          throw new Error("Proof verification unavailable");
+        }
+        return await readVerdict(response.body);
+      } finally {
+        if (timing !== undefined) {
+          timing.roundTripMs = elapsedMs(started);
+          if (response !== undefined) readVerificationTiming(response.headers, timing);
+        }
       }
-      return readVerdict(response.body);
     },
   };
 }
