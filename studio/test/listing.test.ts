@@ -100,7 +100,12 @@ function pagesOf(studio: () => TestStudio) {
     },
     list: async (id: string): Promise<Response> => post(`/admin/works/${id}/list`, {}, await jwt()),
     disable: async (email: string): Promise<Response> => post("/admin/designers/disable", { email, confirm: "yes" }, await jwt()),
-    remove: (id: string, cookie: Record<string, string>): Promise<Response> => post(`/works/${id}/delete`, { confirm: "yes" }, cookie),
+    async remove(id: string, cookie: Record<string, string>): Promise<Response> {
+      const before = (await studio().stored()).works.find(work => work.id === id)!;
+      const result = await post(`/works/${id}/delete`, { confirm: "yes", revision: String(before.revision) }, cookie);
+      assert.deepEqual((await studio().stored()).works.find(work => work.id === id), before);
+      return result;
+    },
     stored: async (): Promise<Record<string, unknown>> => (await studio().stored()).works[0]!,
   };
 }

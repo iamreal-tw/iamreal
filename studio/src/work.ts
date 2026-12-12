@@ -108,8 +108,8 @@ export interface Work extends WorkFields {
 /** Whether its designer may change a work: not once it is submitted, until it is returned. */
 export const mayChange = (work: Pick<Work, "state">): boolean => work.state === "draft" || work.state === "returned";
 
-/** Whether its designer may delete a work: not once it is approved. From then on it is the back end's to list, and a listed face stays in the list. */
-export const mayDelete = (work: Pick<Work, "state">): boolean => work.state !== "approved" && work.state !== "listed";
+/** A submission must be withdrawn before its designer can delete it. */
+export const mayDelete = mayChange;
 
 /** What a work has to have before it is submitted. */
 export type Missing = "name" | "subjects" | "contrast";

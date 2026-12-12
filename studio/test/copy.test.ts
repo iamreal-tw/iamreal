@@ -149,14 +149,14 @@ test("the wall, filters, empty states and delete menu follow the copy file", () 
   const unnamed = work({ name: "", id: "f".repeat(32) }, { signed: 2.415 });
   const listed = work({ ...LISTED_WORK, id: "e".repeat(32) });
   const drafts = [work(), unnamed];
-  const home = deskPage(SETTING, { ...ALICE, designer: "ds-7k2q9fm4" }, [...drafts, listed], null, new Map([[listed.id, true]]));
+  const home = deskPage(SETTING, ALICE, [...drafts, listed], null, new Map([[listed.id, true]]), { designer: "ds-7k2q9fm4" });
   const text = textOf(home);
   assert.ok(text.startsWith(bar() + "設計師後台" + phoneNote()));
   for (const line of [...block(COPY, section), ...block(COPY, section, 2)]) assert.ok(text.includes(shown([line])), line);
   const [empty, noMatch, noSeries] = block(COPY, section, 3);
   assert.ok(text.includes(noSeries!));
   assert.ok(textOf(deskPage(SETTING, ALICE, [])).includes(empty!));
-  assert.ok(textOf(deskPage(SETTING, ALICE, drafts, null, undefined, "returned")).includes(noMatch!));
+  assert.ok(textOf(deskPage(SETTING, ALICE, drafts, null, undefined, { query: new URLSearchParams({ state: "returned" }) })).includes(noMatch!));
   const [label, ...filters] = block(COPY, section, 4);
   const states = ["draft", "in_review", "returned", "approved", "listed", "listed", "listed"] as const;
   const works = states.map((state, i) => work({ ...(state === "listed" ? LISTED_WORK : {}), state, id: String(i).repeat(32) }));
@@ -264,6 +264,9 @@ test("what the list and the page of a work say of its state is the copy file's",
     assert.ok(page.includes(`<p class="phone-only">${phoneNote()}</p>`));
   }
 
+  for (const page of [aside(workPage(SETTING, inReview)), deskPage(SETTING, ALICE, [inReview])]) {
+    for (const note of block(COPY, "手機版作品清單", 2)) assert.ok(page.includes(note));
+  }
   const said = (n: number): string => shown(block(COPY, "一件作品", n));
   const inReviewPage = workPage(SETTING, inReview);
   const approvedPage = workPage(SETTING, approved);

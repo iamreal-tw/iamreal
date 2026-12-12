@@ -357,7 +357,7 @@ main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: 
   background: var(--bg);
 }
 .desk-menu [popover]::backdrop { background: color-mix(in srgb, var(--ink) 36%, transparent); }
-.desk-menu form { display: flex; flex-wrap: wrap; justify-content: end; gap: 12px; }
+.desk-menu form:not([hidden]) { display: flex; flex-wrap: wrap; justify-content: end; gap: 12px; }
 .desk-menu label.check { width: 100%; }
 .desk-menu input { width: 18px; height: 18px; vertical-align: middle; }
 

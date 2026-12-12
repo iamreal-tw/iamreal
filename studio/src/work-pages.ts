@@ -19,7 +19,7 @@ import { faceOf, previewFrames } from "./picture.ts";
 import { SOURCE_IMAGE_COPY } from "./source-image-script.ts";
 import { type StudioSetting, addressesOf } from "./setting.ts";
 import { TERMS, TERMS_SHA256 } from "./terms.ts";
-import { APPEARANCES, CURATION_DIRECTION, appearanceOf, type Missing, SUBJECTS, type Series, type Subject, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, missingOf, wordsForAppearance } from "./work.ts";
+import { APPEARANCES, CURATION_DIRECTION, appearanceOf, type Missing, SUBJECTS, type Series, type Subject, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf, wordsForAppearance } from "./work.ts";
 
 const CONFIRM_RIGHTS = "我確認有權投稿和授權這件作品";
 const AGREE_TO_TERMS = "我已閱讀並同意卡面投稿及授權條款";
@@ -202,20 +202,23 @@ function wallState(work: Work, status: boolean | null | undefined): Filter {
   return status === true ? "listed" : status === false ? "unlisted" : "unknown";
 }
 
-function wallMenu(work: Work, filter: Filter): Html {
+const DELETE_WARNING = html`<p>刪除之後無法恢復。</p>`;
+const DELETE_CONFIRM = html`<label class="check"><input type="checkbox" name="confirm" value="yes" required> 確定刪除這件作品</label>`;
+
+function wallMenu(work: Work, filter: Filter, focus: boolean): Html {
   if (work.state === "in_review") return withdrawForm(work);
-  if (!mayChange(work)) return html``;
+  if (!mayDelete(work)) return html``;
   const menu = `menu-${work.id}`;
   return html`<div class="desk-menu desktop-only">
-<button type="button" class="quiet" popovertarget="${menu}" aria-label="${nameOf(work)}的作品選單">選單</button>
+<button type="button" class="quiet" popovertarget="${menu}"${focus ? html` autofocus` : ""} aria-label="${nameOf(work)}的作品選單">選單</button>
 <div popover id="${menu}" role="group" aria-labelledby="title-${menu}">
 <h3 id="title-${menu}">${nameOf(work)}</h3>
-<p>刪除之後無法恢復。</p>
+${DELETE_WARNING}
 <form method="post" action="/works/${work.id}/delete">
 <input type="hidden" name="revision" value="${work.revision}">
 <input type="hidden" name="state" value="${filter}">
-<label class="check"><input type="checkbox" name="confirm" value="yes" required> 確定刪除這件作品</label>
-<button type="button" class="quiet" popovertarget="${menu}" popovertargetaction="hide">取消</button>
+${DELETE_CONFIRM}
+<button type="submit" class="quiet" form="cancel-delete" name="focus" value="${work.id}">取消</button>
 <button type="submit">刪除</button>
 </form>
 </div></div>`;
@@ -233,7 +236,7 @@ function groupedBy<Key>(works: readonly Work[], keyOf: (work: Work) => Key): Map
 }
 
 /** Group only after filtering. A portfolio without series needs no extra headings. */
-function wallGroups(works: readonly Work[], statuses: ReadonlyMap<string, boolean | null>, filter: Filter): Html {
+function wallGroups(works: readonly Work[], statuses: ReadonlyMap<string, boolean | null>, filter: Filter, focus: string | null): Html {
   const groups = groupedBy(works, work => work.series?.id);
   let thumbnails = 0;
   return html`${[...groups.values()].map(group => {
@@ -245,20 +248,27 @@ ${group.map(work => html`<li>
 <a href="/works/${work.id}"><img src="/works/${work.id}/thumbnail.png" alt="" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}"${thumbnails++ < 6 ? "" : html` loading="lazy"`}><span>${nameOf(work)}</span></a>
 <p class="note work-state">${listingState(work, statuses.get(work.id) ?? null)}</p>
 ${work.state === "returned" ? returnedReason(work) : ""}
-${wallMenu(work, filter)}
+${wallMenu(work, filter, focus === work.id)}
 </li>`)}
 </ul></section>`;
   })}`;
 }
 
 /** The approved designer's home (design/copy/studio.md, "設計師的作品"). */
-export function deskPage(setting: StudioSetting, account: Account & { designer?: string }, works: readonly Work[], problem: WorkProblem | null = null, statuses: ReadonlyMap<string, boolean | null> = new Map(), state: string | null = null): string {
-  const filter = filterOf(state);
+export function deskPage(
+  setting: StudioSetting,
+  account: Account,
+  works: readonly Work[],
+  problem: WorkProblem | null = null,
+  statuses: ReadonlyMap<string, boolean | null> = new Map(),
+  { designer, query = new URLSearchParams() }: { designer?: string; query?: URLSearchParams } = {},
+): string {
+  const filter = filterOf(query.get("state"));
   const byState = groupedBy(works, work => wallState(work, statuses.get(work.id)));
   const visible = filter === "all" ? works : byState.get(filter) ?? [];
   const choices = Object.keys(FILTERS) as Filter[];
   const full = !hasNewPictureForm(works);
-  const publicPage = byState.has("listed") ? account.designer : undefined;
+  const publicPage = byState.has("listed") ? designer : undefined;
   return page(setting, "設計師後台", html`${PHONE_NOTE}
 <div class="desk">
 <aside class="desk-side">
@@ -266,7 +276,7 @@ export function deskPage(setting: StudioSetting, account: Account & { designer?:
 <a href="/" aria-current="page">作品管理</a>
 ${GUIDELINES_LINK}
 <a href="/account">帳號設定</a>
-${publicPage ? html`<a href="https://${setting.site}/designers/${publicPage}">查看公開的設計師頁面</a>` : ""}
+${publicPage ? html`<a href="${new URL(`designers/${publicPage}`, `https://${setting.site}/`).href}">查看公開的設計師頁面</a>` : ""}
 </nav>
 ${accountPart(account)}
 </aside>
@@ -283,7 +293,10 @@ ${choices.map(key => {
     return count || key === filter || key === "all" ? html`<a href="${wallAddress(key)}#works"${key === filter ? html` aria-current="page"` : ""}>${FILTERS[key]} <span>${count}</span></a>` : html``;
   })}
 </nav>` : ""}
-${visible.length ? wallGroups(visible, statuses, filter) : html`<p role="status">${filter === "all" ? "還沒有作品。" : "沒有符合篩選條件的作品。"}</p>`}
+<form hidden method="get" id="cancel-delete" action="/">
+<input type="hidden" name="state" value="${filter}">
+</form>
+${visible.length ? wallGroups(visible, statuses, filter, query.get("focus")) : html`<p role="status">${filter === "all" ? "還沒有作品。" : "沒有符合篩選條件的作品。"}</p>`}
 </div></div>`, { editor: !full });
 }
 
@@ -295,7 +308,9 @@ export const hasNewPictureForm = (works: readonly Work[]): boolean => notYetList
 const withdrawForm = (work: Work): Html => html`<form method="post" action="/works/${work.id}/withdraw">
 <input type="hidden" name="revision" value="${work.revision}">
 <button type="submit" class="quiet">撤回</button>
-</form>`;
+</form>
+<p class="note desktop-only">要刪除這件作品，請先撤回，再刪除草稿。</p>
+<p class="note phone-only">要刪除這件作品，請先撤回，再用電腦刪除草稿。</p>`;
 
 const BLOCKS: Readonly<Record<WordBlock, string>> = { mark: "左上角記號裡的台灣島", name: "左上角的「島民證明」", ordinal: "右上角的「第 N 張」", signed: "右上角的日期", say: "帳號名稱上方的那一句話", account: "帳號名稱" };
 
@@ -637,11 +652,11 @@ ${editable ? html`<div class="work-saving desktop-only">
 <p id="work-save-error" class="note" role="status" data-failed="${WORK_PROBLEMS.save_failed}"${unsaved ? "" : html` hidden`}>${unsaved ? WORK_PROBLEMS[problem ?? "save_failed"] : ""}</p>
 </div>
 <div class="desktop-only" id="work-submit">${submitAction(work, unsaved)}</div>` : ""}
-${editable ? html`<details class="work-menu desktop-only">
+${mayDelete(work) ? html`<details class="work-menu desktop-only">
 <summary>刪除</summary>
-<p>刪除之後無法恢復。</p>
+${DELETE_WARNING}
 <form id="delete-work" method="post" action="/works/${work.id}/delete">
-<label class="check"><input type="checkbox" name="confirm" value="yes" required> 確定刪除這件作品</label>
+${DELETE_CONFIRM}
 <button type="submit" class="quiet">刪除</button>
 </form>
 </details>` : ""}
