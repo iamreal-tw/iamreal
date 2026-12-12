@@ -4,17 +4,19 @@ ADR-0026 的三層裡，這裡做的是第三層：Worker 裡照 IP 算的上限
 
 程式在 [`src/rate-limit.ts`](../src/rate-limit.ts) 和 [`src/network.ts`](../src/network.ts)，用的是 Workers 的 [Rate Limiting binding](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)；測試在 [`test/rate-limit.test.ts`](../test/rate-limit.test.ts)。
 
-**十類分開算**，一類一個綁定，上限寫在 [`wrangler.jsonc`](../wrangler.jsonc) 的 `ratelimits`（起始值，待維護者定）。全站的總量上限不照 IP，也不是綁定，見[下面](#全站的總量上限)。
+**十一類分開算**，一類一個綁定，上限寫在 [`wrangler.jsonc`](../wrangler.jsonc) 的 `ratelimits`（起始值，待維護者定）。全站的總量上限不照 IP，也不是綁定，見[下面](#全站的總量上限)。
 
 - **擋得住的是在同一條連線上連發的來源**：綁定的計數器在 Cloudflare 的每台機器各一份（下面「這個綁定的性質」）。每次開新連線的來源，請求散到很多台機器，每一台都沒到上限，這一層擋不住，要靠第二層的 WAF 規則（[維護者的說明](#維護者的說明)）。
 - **`config` 放在公開的讀取**：規格說不帶記號的 `config` 只受照 IP 的上限，沒有說哪一類。它不問 Durable Object；和 `fingerprint`、`rebuild`、`faces` 放在一起是因為都是誰都能隨時問的讀取。一次過卡現在問 `config` 兩次（網頁版），app 在打開、回到主畫面和開始時各問一次。上限照一次過卡最多問 6 次算，所以是題目那一類的 6 倍：題目的上限還沒到之前，`config` 不會先被擋。卡面的清單客戶端在選卡面時才問，而且可以快取 5 分鐘，算在同一類不會讓 `config` 先被擋；客戶端開始問之後照量測再看要不要調。過卡途中問的 `config`（不帶記號）被限流時不停下，用開始時拿到的那一份；沒有那一份時才停在讀卡之前。
+
+- 登記購買用 `RATE_PURCHASES`，換面沿用 `RATE_CARD_FACE`。商店查驗另有[全站上限](google-play.md#查驗上限)，和開始過卡分開算。
 
 **這個綁定的性質**（[文件](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)，2026-11-26 讀的）：
 
 - 期間只能是 10 或 60 秒（「Must be either 10 or 60」）
 - 「Rate limits are approximate and apply separately in each Cloudflare location.」文件說每個機房各算各的，是近似值。**實際量到的是每台機器各一份**（2026-11-27，[#466](https://github.com/iamreal-tw/iamreal/issues/466)，測試網站，連線都進 SJC）：同一條連線連送 50 次 `POST /api/v1/challenges`，29 次 `200`、21 次 `429`；每次開新連線平行送 100 次，3 秒內全部 `200`；緊接著再用新連線送 40 次，只有 4 次 `429`，是落到剛才那台機器的。文件寫的「Cloudflare updates shared counts in the background within the same Cloudflare location」在一分鐘內看不出效果
 - 文件寫「It is not recommended to use IP addresses or locations (regions or countries)」當鍵，理由是很多人可能共用一個 IP。這裡照 ADR-0026 用 IP：上限訂成共用 IP 的家庭或辦公室也用不完的量，擋的是單一來源的大量請求；之後查詢介面發金鑰時，帶金鑰的請求改用金鑰當鍵
-- `namespace_id` 是帳號裡自己取的正整數，「unique within your Cloudflare account」：兩個綁定用同一個就會算在一起。測試環境用 1001 到 1007 和 1009 到 1011（1009 給預覽卡面、1010 給島民證明的現況、1011 給選卡面那一類用）；正式環境要另外十個。1008 用過（送票，之後是送出水啦，兩類都拿掉了），現在沒有綁定用它。1007 用過（2026-11-26 到 11-27 的全站總量上限），現在給回饋那一類用
+- `namespace_id` 是帳號裡自己取的正整數，「unique within your Cloudflare account」：兩個綁定用同一個就會算在一起。測試環境用 1001 到 1007 和 1009 到 1012（1009 給預覽卡面、1010 給島民證明的現況、1011 給選卡面、1012 給登記購買）；正式環境要另外十一個。1008 用過（送票，之後是送出水啦，兩類都拿掉了），現在沒有綁定用它。1007 用過（2026-11-26 到 11-27 的全站總量上限），現在給回饋那一類用
 
 **改上限**：改 `wrangler.jsonc` 那一行的 `limit`，合併到 `main`，部署後生效。這是「部署會執行到的東西」，維護者看過才合併（`CONTRIBUTING.md`）。照 Cloudflare 的分析裡被擋的量調；被擋的請求後端自己不留紀錄。新開一個環境（正式的）時要在它底下另外寫 `ratelimits`：綁定不會從別的環境繼承。
 
