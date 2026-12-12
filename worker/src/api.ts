@@ -36,6 +36,7 @@ import { type CountedSubmission, entryOf, writeEntry } from "./connection-log.ts
 import { countsOf, countsPerMinuteOf } from "./counts.ts";
 import { facesOf } from "./faces.ts";
 import { type Feedback, MAX_FEEDBACK_BYTES, MAX_FEEDBACK_FORM_BYTES, type Screenshot, dayIsFull, feedbackFile, feedbackKeyOf, feedbackName, feedbackPerDayOf, readFeedback, readFeedbackForm, receivedAt, screenshotKeyOf } from "./feedback.ts";
+import type { IssuerName } from "./issuers.ts";
 import { parseJson, readStrings } from "./json.ts";
 import { RETRY_AFTER_SECONDS, type RateClass, isOverloaded, withinLimit, withinStarts } from "./rate-limit.ts";
 import { recordVerifies } from "./record-proof.ts";
@@ -49,6 +50,7 @@ import { cardImageOf, currentRedacted } from "./pages/proof.ts";
 import { type PauseReason, proofLogSettingsOf } from "./settings.ts";
 import { type SlotJson, slotToJson } from "./slot-json.ts";
 import { readSubmission } from "./submission.ts";
+import { elapsedMs, submitTimingEnabled, type VerificationTiming } from "./submit-timing.ts";
 import type { ProofVerifier } from "./verify.ts";
 
 /** The default request body limit in bytes. A longer body is `malformed`. */
@@ -81,6 +83,13 @@ interface Reply {
  */
 interface Notes {
   counted?: CountedSubmission;
+  timing?: {
+    readonly started: number;
+    readonly verification: VerificationTiming;
+    issuer?: IssuerName;
+    beforeVerifyMs?: number;
+    acceptMs?: number;
+  };
   /**
    * Called by `postRecord` the moment the object counted the submission.
    * From then on the request is kept alive until its entry is written, also
@@ -276,16 +285,27 @@ async function postRecord(request: Request, env: Env, parts: ApiParts, notes: No
   if (begun !== "ok") return refuse(begun);
   notes.count({ deviceId, body: text });
 
+  const timing = notes.timing;
+  const { issuer } = fields;
+  if (timing !== undefined && (issuer === "G2" || issuer === "G3")) {
+    timing.issuer = issuer;
+    timing.beforeVerifyMs = elapsedMs(timing.started);
+  }
   let verifies: boolean;
   try {
-    verifies = await recordVerifies(fields, ISSUERS, parts.verifier);
+    verifies = await recordVerifies(fields, ISSUERS, parts.verifier, timing?.verification);
   } catch (e) {
     throw new Internal("verifier", e);
   }
   if (!verifies) return fail(400, "proof");
 
-  // The type is named: left to itself it is inferred from the first member of the union alone.
-  const answer = await askProofLog<AcceptAnswer>(() => proofLog.accept(fields));
+  const acceptStarted = timing === undefined ? 0 : performance.now();
+  let answer: AcceptAnswer;
+  try {
+    answer = await askProofLog<AcceptAnswer>(() => proofLog.accept(fields));
+  } finally {
+    if (timing !== undefined) timing.acceptMs = elapsedMs(acceptStarted);
+  }
   if (answer.outcome === "refused") return refuse(answer.code);
   const { seq, recordHash, ordinal, kinds, page, facePermit, facePermitExpires } = answer.record;
   // The record is written: its answer is a `201` whatever comes of the version, which is then none (the device
@@ -805,17 +825,21 @@ function requestId(): string {
  * wait for (the request's `waitUntil`): the entry of the connection log.
  */
 export async function api(request: Request, env: Env, parts: ApiParts, later: (work: Promise<unknown>) => void): Promise<Response> {
+  const { pathname } = new URL(request.url);
+  const timing: Notes["timing"] = pathname === "/api/v1/records" && request.method === "POST" && submitTimingEnabled(env)
+    ? { started: performance.now(), verification: {} }
+    : undefined;
   const id = requestId();
   // The entry's write is promised to the runtime when the submission is counted, not when the answer is ready:
   // a request whose client left in between is still worked to its end, and its entry written.
   let written: () => void = () => {};
   const notes: Notes = {
+    timing,
     count(submission) {
       this.counted = submission;
       later(new Promise<void>((resolve) => (written = resolve)));
     },
   };
-  const { pathname } = new URL(request.url);
   const endpoint = ENDPOINTS.get(pathname);
   let reply: Reply;
   if (endpoint === undefined) reply = fail(404, "not_found");
@@ -858,5 +882,23 @@ export async function api(request: Request, env: Env, parts: ApiParts, later: (w
   });
   if (reply.allow !== undefined) headers.set("Allow", reply.allow);
   if (reply.retryAfter !== undefined) headers.set("Retry-After", String(reply.retryAfter));
-  return new Response(reply.image ?? (reply.body === undefined ? null : JSON.stringify(reply.body)), { status: reply.status, headers });
+  const response = new Response(reply.image ?? (reply.body === undefined ? null : JSON.stringify(reply.body)), { status: reply.status, headers });
+  if (timing !== undefined && timing.issuer !== undefined) {
+    const verification = timing.verification;
+    console.log(JSON.stringify({
+      event: "submit_timing",
+      id,
+      issuer: timing.issuer,
+      before_verify_ms: timing.beforeVerifyMs ?? null,
+      cold_start: verification.coldStart ?? null,
+      ready_ms: verification.readyMs ?? null,
+      key_loaded: verification.keyLoaded ?? null,
+      key_load_ms: verification.keyLoadMs ?? null,
+      verify_ms: verification.verifyMs ?? null,
+      verifier_rtt_ms: verification.roundTripMs ?? null,
+      accept_ms: timing.acceptMs ?? null,
+      total_ms: elapsedMs(timing.started),
+    }));
+  }
+  return response;
 }

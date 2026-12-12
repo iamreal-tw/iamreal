@@ -94,6 +94,11 @@ test("production uses rate-limit namespaces separate from the test site", () => 
   assert.equal(new Set(ids).size, ids.length);
 });
 
+test("the test environment uses live logs without storing Workers Logs", () => {
+  const config = unstable_readConfig({ config: join(WORKER_DIR, "wrangler.jsonc"), env: "test" });
+  assert.equal(config.observability?.enabled, false);
+});
+
 test("altered copies of the test environment's settings are turned away, each for its own reason", () => {
   const real = read("test");
   const expected = ENVIRONMENTS.test!;

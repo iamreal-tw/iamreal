@@ -205,6 +205,7 @@ function mirrorBucket(bucket: R2Bucket): R2Bucket {
 
 const testEnv = (env: Env): Env => ({
   ...env,
+  SUBMIT_TIMING: "0",
   // APP_DOMAIN is any value a test gives, a setting the Worker must turn away included (src/app-domain.ts).
   ...(testSettings as Partial<Env>),
   PROOF_CONTAINER: testProofContainer(env.PROOF_CONTAINER),

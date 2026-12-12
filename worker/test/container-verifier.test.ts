@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import type { VerificationTiming } from "../src/submit-timing.ts";
 import { containerVerifier } from "../src/verify.ts";
 
 const vectors = new URL("../../spec/vectors/spartan-verify/", import.meta.url);
@@ -89,6 +91,27 @@ test("the Worker cancels an oversized verdict without draining its stream", asyn
   assert.equal(cancelled, true);
 });
 
+test("missing and malformed private timings cannot decide a verdict", async () => {
+  const valid = proof("valid.proof");
+  const fields = inputs("public-inputs.bin");
+  for (const headers of [
+    {},
+    { "X-Iamreal-Container-Timing": "1,1234567", "X-Iamreal-Verifier-Timing": "1,alice,3" },
+    { "X-Iamreal-Container-Timing": "0,-1", "X-Iamreal-Verifier-Timing": "0,1,3" },
+  ] as HeadersInit[]) {
+    for (const [body, expected] of [["valid\n", true], ["invalid\n", false]] as const) {
+      const verifier = containerVerifier(async () => new Response(body, { headers }));
+      const timing: VerificationTiming = {};
+      assert.equal(await verifier.verify(circuit, valid, fields, timing), expected);
+      assert.deepEqual(Object.keys(timing), ["roundTripMs"]);
+    }
+  }
+  const verifier = containerVerifier(async () => new Response("valid\nextra", {
+    headers: { "X-Iamreal-Container-Timing": "0,0", "X-Iamreal-Verifier-Timing": "0,0,3" },
+  }));
+  await assert.rejects(verifier.verify(circuit, valid, fields, {}), /Oversized/);
+});
+
 function fieldsOf(bytes: Uint8Array): Uint8Array[] {
   return Array.from({ length: bytes.length / 32 }, (_, i) => bytes.slice(i * 32, (i + 1) * 32));
 }
@@ -102,18 +125,71 @@ function endpoint(url: string): URL {
   return result;
 }
 
+test("the Python verifier reports the key load after a failed or timed-out verdict", async (t) => {
+  const { startNativeContainer } = await import("./native-container.ts");
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-verifier-failure-"));
+  let server: Awaited<ReturnType<typeof startNativeContainer>> | undefined;
+  t.after(async () => {
+    await server?.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const verifier = join(dir, "fake-verifier");
+  writeFileSync(verifier, `#!/usr/bin/env python3
+import sys
+import time
+
+sys.stdout.buffer.write(b"ready\\n")
+sys.stdout.buffer.flush()
+length = 8 + int(sys.argv[3]) + 32 * int(sys.argv[4])
+frame = sys.stdin.buffer.read(length)
+if frame[8] == 0:
+    sys.exit(1)
+time.sleep(5)
+`, { mode: 0o700 });
+  server = await startNativeContainer(dir, { artifacts: dir, verifier, verdictTimeoutSeconds: 1 });
+  const target = new URL(`/verify/${record.circuit}`, endpoint(server.origin));
+  for (const [scenario, firstByte] of [["process exits", 0], ["verdict times out", 1]] as const) {
+    await t.test(scenario, async () => {
+      const bytes = proof("valid.proof");
+      bytes[0] = firstByte;
+      const response = await fetch(target, {
+        method: "POST",
+        headers: { "X-Iamreal-Submit-Timing": "1" },
+        body: Buffer.concat([bytes, proof("public-inputs.bin")]),
+      });
+      assert.equal(response.status, 503);
+      assert.equal(await response.text(), "");
+      assert.match(response.headers.get("X-Iamreal-Verifier-Timing") ?? "", /^1,[0-9]{1,6}$/);
+    });
+  }
+});
+
 test("the HTTP verifier agrees with the shared Spartan2 vectors", { skip: !origin }, async () => {
   const base = endpoint(origin!);
-  const verifier = containerVerifier(async (request) => fetch(new URL(new URL(request.url).pathname, base), {
-    method: request.method,
-    headers: request.headers,
-    body: await request.arrayBuffer(),
-    redirect: "error",
-  }));
+  const verifier = containerVerifier(async (request) => {
+    const response = await fetch(new URL(new URL(request.url).pathname, base), {
+      method: request.method,
+      headers: request.headers,
+      body: await request.arrayBuffer(),
+      redirect: "error",
+    });
+    if (!request.headers.has("X-Iamreal-Submit-Timing")) {
+      assert.equal(response.headers.get("X-Iamreal-Verifier-Timing"), null);
+    }
+    return response;
+  });
   const valid = proof("valid.proof");
   const fields = inputs("public-inputs.bin");
-  assert.equal(await verifier.verify(circuit, valid, fields), true);
-  assert.equal(await verifier.verify(circuit, proof("changed-bit.proof"), fields), false);
+  async function checkTimed(circuitName: string, bytes: Uint8Array, publicInputs: readonly Uint8Array[], accepted: boolean, loaded: boolean): Promise<void> {
+    const timing: VerificationTiming = {};
+    assert.equal(await verifier.verify(circuitName, bytes, publicInputs, timing), accepted);
+    assert.equal(timing.keyLoaded, loaded);
+    if (loaded) assert.ok(timing.keyLoadMs! > 0);
+    else assert.equal(timing.keyLoadMs, 0);
+    assert.ok(Number.isInteger(timing.verifyMs) && timing.verifyMs! >= 0);
+  }
+  await checkTimed(circuit, valid, fields, true, true);
+  await checkTimed(circuit, proof("changed-bit.proof"), fields, false, false);
   assert.equal(await verifier.verify(circuit, valid, inputs("changed-input.bin")), false);
   const short = await fetch(new URL(`/verify/${record.circuit}`, base), {
     method: "POST",
@@ -124,7 +200,8 @@ test("the HTTP verifier agrees with the shared Spartan2 vectors", { skip: !origi
   if (g3 !== undefined) {
     const g3Proof = new Uint8Array(readFileSync(join(g3, "card.proof")));
     const g3Fields = fieldsOf(new Uint8Array(readFileSync(join(g3, "expected.bin"))));
-    assert.equal(await verifier.verify("card_proof_rs4096", g3Proof, g3Fields), true);
+    await checkTimed("card_proof_rs4096", g3Proof, g3Fields, true, true);
+    await checkTimed(circuit, valid, fields, true, true);
   }
   assert.equal(await verifier.verify(circuit, valid, fields), true);
 });
