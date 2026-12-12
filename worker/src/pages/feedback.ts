@@ -61,6 +61,7 @@ export function feedbackPage(): Document {
 <button type="submit" class="button" disabled hidden>送出</button>
 <noscript><p class="error">這一頁要開啟 JavaScript 才能送出。</p></noscript>
 </form>
-<p class="done" data-done role="status" hidden>收到了，謝謝你的回饋。</p>`;
+<p class="done" data-done role="status" hidden>收到了，謝謝你的回饋。</p>
+<p class="small" data-face-back hidden><a>查看卡面</a></p>`;
   return { title: "意見回饋", preview: false, feedback: true, kind: "feedback", content };
 }

@@ -42,6 +42,8 @@
 // browser does not send what is after the # to any server. It goes with the
 // feedback only as a part of the text, if the sender leaves it there.
 const REQUEST_ID = /^#([0-9a-f]{1,64})$/;
+// A face page passes its public path the same way, in place of a request ID.
+const FACE_PATH = /^#(\/faces\/[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?)$/;
 /** A thumbnail's side, in the canvas's pixels: twice the widest a cell is shown (a third of the form's measure), for a screen of two pixels to one. */
 const THUMBNAIL_SIDE = 384;
 const form = document.getElementById("feedback");
@@ -63,11 +65,17 @@ if (form !== null) {
   const fields = { client: "web", browser, os, ...versions };
 
   const requestId = REQUEST_ID.exec(location.hash)?.[1];
+  const facePath = FACE_PATH.exec(location.hash)?.[1];
   if (requestId !== undefined && text.value === "") {
     text.value = `${sentences.requestLine.replace("{request_id}", requestId)}\n\n`;
     const note = form.querySelector("[data-request-note]");
     note.hidden = false;
     text.setAttribute("aria-describedby", `${text.getAttribute("aria-describedby")} ${note.id}`);
+  } else if (facePath !== undefined) {
+    if (text.value === "") text.value = `${location.origin}${facePath}\n\n`;
+    const back = document.querySelector("[data-face-back]");
+    back.querySelector("a").href = `${facePath}#report-problem`;
+    back.hidden = false;
   }
 
   /** While the feedback is being sent: the button stays disabled, whatever is typed meanwhile. */
@@ -303,6 +311,7 @@ if (form !== null) {
     }
     tell(undefined);
     const label = button.textContent;
+    const restoreFocus = facePath !== undefined && document.activeElement === button;
     button.textContent = sentences.sending;
     button.disabled = true;
     sending = true;
@@ -312,6 +321,10 @@ if (form !== null) {
       if (res.status === 204) {
         form.hidden = true;
         received.hidden = false;
+        if (facePath !== undefined) {
+          received.tabIndex = -1;
+          received.focus();
+        }
         return;
       }
       let code = "";
@@ -330,5 +343,6 @@ if (form !== null) {
     }
     button.textContent = label;
     update();
+    if (restoreFocus && document.activeElement === document.body) button.focus();
   });
 }

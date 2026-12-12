@@ -36,6 +36,7 @@ import { REASON_MOST, type Turn, cardProofsSwitchOf, isReason } from "../card-pr
 import { isPauseReason, proofLogSettingsOf } from "../settings.ts";
 import { removeFromLocalCache } from "../local-cache.ts";
 import { publicSiteRoot } from "../pages/layout.ts";
+import { facePagePath } from "../pages/face-links.ts";
 import { thumbnailOf } from "../face-copies.ts";
 import { FACE_MOST_BYTES, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Setting, type Step, archivedFaceKey, facePageCopyKey, faceSmallPath, faceThumbnailPath, isCode } from "../face-list.ts";
 import { OFFICIAL } from "../generated-id.ts";
@@ -45,7 +46,7 @@ import { SCREENSHOTS_MOST } from "../feedback-limits.ts";
 import { ADMIN_HEADERS, ADMIN_THUMBNAIL_CACHE, EVERY_RESPONSE } from "../headers.ts";
 import { readPng } from "../png-read.ts";
 import { type Identity, identityOf } from "./access.ts";
-import { ISSUE, type Listed, MOST_ISSUES, type Marks, NAME, deleteFeedback, isState, glanceOf, listFeedback, markFeedback, readFeedbackOf, readScreenshot, receivedOf, setState } from "./feedback-store.ts";
+import { ISSUE, type Listed, MOST_ISSUES, type Marks, NAME, deleteFeedback, isState, glanceOf, listFeedback, markFeedback, readFeedbackOf, readScreenshot, receivedOf, relatedReports, reportedFaceCode, setState } from "./feedback-store.ts";
 import { SERIES_PROBLEMS, SETTING_PROBLEMS, arrangePage, faceIdIn, listId } from "./arrange-page.ts";
 import { type FaceForm, PICTURE_NOT_MOVED, RELIST_PROBLEMS, UNLIST_REASON_REQUIRED, facesPage, listFacePage, listProblem, relistPage, unlistPage } from "./faces-page.ts";
 import { type Frame, sectionOf } from "./frame.ts";
@@ -460,8 +461,21 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     }
     const view = viewOf(asked.url.searchParams.get("show"));
     if (view === null) return notFound(asked);
+    const before = asked.url.searchParams.get("report-before");
+    if (before !== null && !NAME.test(before)) return notFound(asked);
     const listed = await listedOrNull(env);
-    return page(200, feedbackPage(await frameOf(asked, { listed }), name, f, view, aroundIn(view, listed ?? [], name), now()));
+    const root = publicSiteRoot({ host: proofLogSettingsOf(env).siteHost });
+    const code = reportedFaceCode(f.message, root);
+    let report = null;
+    if (code !== null) {
+      const href = new URL(facePagePath(code), root).href;
+      const [faces, related] = await Promise.all([
+        orNull("reported_face", () => facesOf(env).now()),
+        listed === null ? null : orNull("related_reports", () => relatedReports(env.CONNECTION_LOG, listed, href, { name, message: f.message }, before)),
+      ]);
+      report = { href, face: faces === null ? undefined : faces.faces.find((face) => face.code === code) ?? null, related };
+    }
+    return page(200, feedbackPage(await frameOf(asked, { listed }), name, f, view, aroundIn(view, listed ?? [], name), now(), report));
   },
   "GET /admin/feedback/{name}/screenshots/{n}": async (asked) => {
     const shot = await readScreenshot(asked.env.CONNECTION_LOG, asked.name, asked.n);
