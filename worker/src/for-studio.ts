@@ -14,7 +14,7 @@ import { isFaceCode, isThreadsUsername } from "./face-list.ts";
 import { isDesigner, OFFICIAL } from "./generated-id.ts";
 import { facesOf, listStudioWork } from "./faces.ts";
 import { proofLogOf } from "./proof-log.ts";
-import type { AskedByStudio, DesignerThreadsChange, FaceProof, FaceUsage, ListingQuery, ListingStatus, ReviewCounts, StudioListing, StudioWork } from "./studio-listing.ts";
+import type { AskedByStudio, DesignerThreadsChange, FaceProof, FaceUsage, ListingQuery, ListingStatus, ReviewCounts, StudioListing, StudioWork, Topic } from "./studio-listing.ts";
 
 export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
   /** Whether a valid record currently declares this Threads account. */
@@ -48,6 +48,10 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
     } catch {
       return { result: "unavailable" };
     }
+  }
+
+  topics(): Promise<readonly Topic[]> {
+    return facesOf(this.env).topics();
   }
 
   reportReviewCounts(counts: ReviewCounts): Promise<boolean> {

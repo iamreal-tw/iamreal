@@ -20,7 +20,8 @@ import { faceOf, previewFrames } from "./picture.ts";
 import { SOURCE_IMAGE_COPY } from "./source-image-script.ts";
 import { type StudioSetting, addressesOf, facePageAddress } from "./setting.ts";
 import { TERMS, TERMS_SHA256 } from "./terms.ts";
-import { APPEARANCES, CURATION_DIRECTION, appearanceOf, type Missing, SUBJECTS, type Series, type Subject, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf, wordsForAppearance } from "./work.ts";
+import { subjectBoxes, TOPIC_MESSAGES } from "./subject-boxes.ts";
+import { APPEARANCES, CURATION_DIRECTION, appearanceOf, type Missing, allowedSubjects, type Series, type Topics, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf, wordsForAppearance } from "./work.ts";
 
 const CONFIRM_RIGHTS = "我確認有權投稿和授權這件作品";
 const AGREE_TO_TERMS = "我已閱讀並同意卡面投稿及授權條款";
@@ -71,6 +72,7 @@ export const WORK_PROBLEMS = {
   kept: "這件作品已通過審核，不能刪除。",
   takedown_unavailable: "目前無法送出下架要求，請稍後再試。",
   takedown_unlisted: "只有上架中的作品可以要求下架。",
+  ...TOPIC_MESSAGES,
 } as const satisfies Record<PngRefusal | UploadRefusal, string> & Record<string, string>;
 export type WorkProblem = keyof typeof WORK_PROBLEMS;
 
@@ -479,23 +481,20 @@ ${smallCardPreview(work, at)}` : accounts.map(preview)}
 ${live ? html`<p class="note">你輸入的帳號只用於預覽。送審的對比檢查固定使用 @${short} 和 @${long}。</p>` : ""}`;
 }
 
-/** The subjects as boxes to tick; `ticked` are those that are. */
-export const subjectBoxes = (ticked: readonly Subject[]): readonly Html[] =>
-  Object.entries(SUBJECTS).map(([code, says]) => html`<label class="check"><input type="checkbox" name="subject" value="${code}"${new Html((ticked as readonly string[]).includes(code) ? " checked" : "")}> ${says}</label>`);
-
 /** What is to be done before a work can be submitted, as its page says it. */
 const MISSING: Readonly<Record<Missing, string>> = { name: "填寫名稱", subjects: "勾選至少一個分類", contrast: "讓卡上的字和記號都清楚（見規範檢查）" };
 
 /** Autosave replaces this fragment, keeping both toolbar forms at the saved revision. */
-function submitAction(work: Work, unsaved = false): Html {
+function submitAction(work: Work, topics: Topics, unsaved = false): Html {
   return html`<form method="get" action="/works/${work.id}/submit">
 <input type="hidden" name="revision" value="${work.revision}">
-<button type="submit"${unsaved || missingOf(work).length > 0 ? html` disabled` : ""}>前往送審</button>
+<button type="submit"${unsaved || !allowedSubjects(work.subjects, topics) || missingOf(work).length > 0 ? html` disabled` : ""}>前往送審</button>
 </form>
 <input type="hidden" form="delete-work" name="revision" value="${work.revision}">`;
 }
 
-function submitNote(work: Work): Html {
+function submitNote(work: Work, topics: Topics): Html {
+  if (!topics?.length || !allowedSubjects(work.subjects, topics)) return html``;
   const missing = missingOf(work);
   return missing.length === 0 ? html`<p class="note">送審的是已經儲存的內容。下一頁可以閱讀卡面投稿及授權條款。</p>` : html`<p>送審之前，還需要：</p>
 <ul>
@@ -536,7 +535,7 @@ ${previewAccounts(owner).map(({ which, account }) => markedPreview(proofCard(che
 }
 
 /** The settings form, including the values from an unaccepted save. */
-function changePart(work: Work, typed: WorkFields, series: readonly Series[], seriesTyped: SeriesTyped): Html {
+function changePart(work: Work, typed: WorkFields, series: readonly Series[], seriesTyped: SeriesTyped, topics: Topics): Html {
   return html`<form id="work-editor" method="post" action="/works/${work.id}" data-appearance="${appearanceOf(work)}">
 <input type="hidden" name="revision" value="${work.revision}">
 <h2>作品資料</h2>
@@ -547,7 +546,7 @@ function changePart(work: Work, typed: WorkFields, series: readonly Series[], se
 <fieldset>
 <legend>分類</legend>
 <p class="note">這張圖畫的是什麼？可複選。</p>
-${subjectBoxes(typed.subjects)}
+<div id="work-subjects" tabindex="-1">${subjectBoxes(typed.subjects, topics)}</div>
 </fieldset>
 </form>`;
 }
@@ -565,7 +564,7 @@ ${pictureField("replacement-picture")}
 }
 
 /** The workbench fragments from one committed revision. */
-function savedPreview(work: Work) {
+function savedPreview(work: Work, topics: Topics) {
   return {
     revision: work.revision,
     name: nameOf(work),
@@ -575,33 +574,34 @@ function savedPreview(work: Work) {
       short: previewFrames(work.contrasts, CHECK_ACCOUNTS[0]).map((frame) => frame.text).join(""),
       long: previewFrames(work.contrasts, CHECK_ACCOUNTS[1]).map((frame) => frame.text).join(""),
     },
-    submit: submitAction(work).text,
-    submitNote: submitNote(work).text,
+    subjects: subjectBoxes(work.subjects, topics).text,
+    submit: submitAction(work, topics).text,
+    submitNote: submitNote(work, topics).text,
   };
 }
 
-export function savedSettings(work: Work, series: readonly Series[]) {
+export function savedSettings(work: Work, series: readonly Series[], topics: Topics) {
   return {
-    ...savedPreview(work),
+    ...savedPreview(work, topics),
     series: seriesFields(series, { series: work.series?.id ?? "none", name: "" }).text,
   };
 }
 
 /** Checks and addresses for the replacement that was committed. */
-export function savedPicture(work: Work) {
+export function savedPicture(work: Work, topics: Topics) {
   return {
-    ...savedPreview(work),
+    ...savedPreview(work, topics),
     pictureVersion: work.pictureVersion,
     appearances: Object.fromEntries(APPEARANCES.map((choice) => [choice, appearanceResult(work, choice)])),
   };
 }
 
 /** What a work was submitted with, once it cannot be changed. */
-const submittedPart = (work: Work): Html => html`<dl>
+const submittedPart = (work: Work, topics: Topics): Html => html`<dl>
 <dt>系列</dt>
 <dd>${work.series?.name ?? "不屬於任何系列"}</dd>
 <dt>分類</dt>
-<dd>${work.subjects.map((s) => SUBJECTS[s]).join("、")}</dd>
+<dd>${work.subjects.map(s => topics?.find(t => t.code === s)?.name ?? s).join("、")}</dd>
 </dl>`;
 
 /** A fresh view of the public proofs for a listed work, using the studio's site in this environment. */
@@ -674,6 +674,7 @@ export function workPage(
   problem: WorkProblem | null = null,
   {
     previewAccount = null,
+    topics = null,
     works = [work],
     series = [],
     typed,
@@ -682,7 +683,7 @@ export function workPage(
     statuses,
     takedownSent = false,
     seriesTyped = { series: work.series?.id ?? "none", name: "" },
-  }: { previewAccount?: string | null; works?: readonly Work[]; series?: readonly Series[]; typed?: WorkFields; listing?: ListingStatus; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, boolean | null>; takedownSent?: boolean; seriesTyped?: SeriesTyped } = {},
+  }: { topics?: Topics; previewAccount?: string | null; works?: readonly Work[]; series?: readonly Series[]; typed?: WorkFields; listing?: ListingStatus; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, boolean | null>; takedownSent?: boolean; seriesTyped?: SeriesTyped } = {},
 ): string {
   // The original approval remains locked in storage. Only its label in
   // this view uses the recovered receipt, never the desk or quota.
@@ -704,7 +705,7 @@ ${editable ? html`<div class="work-saving desktop-only">
 <button type="button" class="quiet" id="work-save-retry" hidden>重試</button>
 <p id="work-save-error" class="note" role="status" data-failed="${WORK_PROBLEMS.save_failed}"${unsaved ? "" : html` hidden`}>${unsaved ? WORK_PROBLEMS[problem ?? "save_failed"] : ""}</p>
 </div>
-<div class="desktop-only" id="work-submit">${submitAction(work, unsaved)}</div>` : ""}
+<div class="desktop-only" id="work-submit">${submitAction(work, topics, unsaved)}</div>` : ""}
 ${mayDelete(work) ? html`<details class="work-menu desktop-only">
 <summary>刪除</summary>
 ${DELETE_WARNING}
@@ -746,9 +747,9 @@ ${editable ? html`<p id="work-checking" role="status" data-pending="正在更新
 <div id="work-contrast">${guidelineChecks(work)}</div>
 </div>
 </section>
-${editable ? html`${changePart(work, typed ?? work, series, seriesTyped)}
+${editable ? html`${changePart(work, typed ?? work, series, seriesTyped, topics)}
 ${replacePart(work)}
-<div id="work-submit-note">${submitNote(work)}</div>` : submittedPart(work)}
+<div id="work-submit-note">${submitNote(work, topics)}</div>` : submittedPart(work, topics)}
 </div>
 </div>
 </div>`,

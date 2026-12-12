@@ -14,10 +14,10 @@ import type { TestWorker } from "../../worker/test/harness.ts";
 import { CARD_A, cardStarting } from "../../worker/test/pages.ts";
 import { START, TEST_SCOPE, day, mustSubmit, newCard, publishG3, sub } from "../../worker/test/records.ts";
 import { refusedSays } from "../src/review/work-pages.ts";
-import { SUBJECTS } from "../src/work.ts";
+import { originalTopics } from "../test-build/topics.ts";
 import { mailedCode, ORIGIN, type TestStudio, startStudio, startWithBackEnd } from "./harness.ts";
 import { confirmRegistration, registrationFields } from "./registration.ts";
-import { workInReview } from "./work-forms.ts";
+import { AGREED, uploadFile, workInReview } from "./work-forms.ts";
 
 const REVIEW = { team_domain: ADMIN.team_domain, aud: "ab".repeat(32), notify_to: "maintainer@example.com" };
 const SAME = { "Sec-Fetch-Site": "same-origin", Origin: ORIGIN };
@@ -46,6 +46,7 @@ function pagesOf(studio: () => TestStudio) {
   const post = (path: string, fields: Record<string, string> | [string, string][], headers: Record<string, string>): Promise<Response> =>
     studio().fetch(path, { method: "POST", headers: { ...SAME, ...headers, "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString() });
   return {
+    post, jwt,
     confirmRequest: async (cookie: Record<string, string>) => {
       await confirmRegistration(studio(), cookie.Cookie!, await jwt());
       await studio().mails();
@@ -112,7 +113,7 @@ function pagesOf(studio: () => TestStudio) {
 describe("with the back end", () => {
   let studio: TestStudio;
   let backEnd: TestWorker;
-  const { start, setStudioClock, designer, confirmRequest, changeThreads, changeRequest, decideChange, submit, page, approve, list, review, disable, stored, requestTakedown, deleteAccount } = pagesOf(() => studio);
+  const { start, post, jwt, setStudioClock, designer, confirmRequest, changeThreads, changeRequest, decideChange, submit, page, approve, list, review, disable, stored, requestTakedown, deleteAccount } = pagesOf(() => studio);
   before(async () => {
     ({ studio, backEnd } = await startWithBackEnd(LIMITS));
     await backEnd.setVerifier("stand-in");
@@ -121,7 +122,9 @@ describe("with the back end", () => {
     for (const username of ["alice", "bob", "carol", "dora"]) {
       await mustSubmit(backEnd, await sub(backEnd, newCard(), root, `threads:${username}`), "threads first");
     }
-    for (const [i, [code, name]] of Object.entries(SUBJECTS).entries()) if (code !== "food") assert.equal(await backEnd.faces.setCategory(code, name, i + 1, []), "done");
+    for (const { code, name, position } of originalTopics) assert.equal(await backEnd.faces.setCategory(code, name, position, []), "done");
+    assert.deepEqual(await (await backEnd.fetch("/__test/faces/topics")).json(), originalTopics);
+    assert.equal(await backEnd.faces.removeCategory("food"), "done");
   });
   after(() => studio?.close());
   beforeEach(start);
@@ -188,7 +191,8 @@ describe("with the back end", () => {
       assert.equal(res.status, 409);
       const text = await res.text();
       assert.ok(text.includes(refusedSays(why)), why);
-      assert.ok(text.includes(`name="subject" value="${"subject" in more ? more.subject : "plants"}" checked`) && text.includes(`value="${"code" in more ? more.code : ""}"`), "what was filled in is there still");
+      if ("subject" in more) assert.doesNotMatch(text, /name="subject" value="food"/);
+      else assert.ok(text.includes('name="subject" value="plants" checked') && text.includes(`value="${more.code}"`));
       const kept = await stored();
       assert.deepEqual([kept.state, kept.code], ["in_review", null]);
     }
@@ -529,10 +533,105 @@ describe("with the back end", () => {
     assert.equal(JSON.parse((await listFile()).slice(before.length)).threads, "carol");
   });
 
+  test("renaming a topic changes only the label text in the autosave fragment and editor", async () => {
+    const alice = await designer();
+    const path = (await uploadFile(studio, "/works", dark, { ...SAME, ...alice })).headers.get("Location")!;
+    const save = async (revision: string) => {
+      const response = await post(path, { revision, ink: "light", subject: "plants" }, { ...alice, Accept: "application/json" });
+      assert.equal(response.status, 200);
+      return (await response.json() as { subjects: string }).subjects;
+    };
+    const before = await save("1");
+    assert.match(before, /value="plants" checked> 植物<\/label>/);
+    assert.equal(await backEnd.faces.nameCategory("plants", `<b>花</b> & "葉" '芽'`), "done");
+    try {
+      const expected = before.replace("植物", "&lt;b&gt;花&lt;/b&gt; &amp; &#34;葉&#34; &#39;芽&#39;");
+      // Compare the entire fragment that applySavedPreview inserts, including every tag.
+      assert.equal(await save("2"), expected);
+      assert.ok((await page(path, alice)).includes(`id="work-subjects" tabindex="-1">${expected}</div>`));
+    } finally {
+      assert.equal(await backEnd.faces.nameCategory("plants", "植物"), "done");
+    }
+  });
+
+  test("an empty new topic, renamed and closed between steps, governs both forms and relisting", async () => {
+    const alice = await designer();
+    const path = (await uploadFile(studio, "/works", dark, { ...SAME, ...alice })).headers.get("Location")!;
+    const at = "/admin" + path;
+    const origin = `https://${ADMIN.host}`;
+    await backEnd.setAccessCerts(certsOf(key));
+    const headers = { "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(START)) };
+    const toggle = async (code: string, open: string, status = 303) => {
+      const changed = await backEnd.fetch(origin + "/admin/face-settings/category/submissions", {
+        method: "POST", redirect: "manual", headers: { ...SAME, ...headers, Origin: origin, "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ code, open }).toString(),
+      });
+      assert.equal(changed.status, status, await changed.text());
+    };
+    for (const code of ["politics", "official", "default", "curated"]) {
+      assert.equal(await backEnd.faces.makeCategory(code, code), "done");
+      await toggle(code, "yes", 400);
+      assert.equal(await backEnd.faces.removeCategory(code), "done");
+    }
+    assert.equal(await backEnd.faces.makeCategory("birds", "鳥"), "done");
+    assert.doesNotMatch(await page(path, alice), /value="birds"/);
+    await toggle("birds", "yes");
+    assert.match(await page(path, alice), /value="birds"> 鳥/);
+    assert.equal((await post(path, [["ink", "light"], ["name", "百合"], ["subject", "birds"], ["subject", "plants"]], alice)).status, 303);
+    assert.equal(await backEnd.faces.nameCategory("birds", "鳥類"), "done");
+    assert.match(await page(path, alice), /value="birds" checked> 鳥類/);
+    await toggle("birds", "no");
+    assert.deepEqual(await backEnd.faces.listForStudio({
+      id: "9".repeat(32), code: null, name: "百合", threads: "alice", ink: "light", shade: "standard",
+      designer: "ds-7k2q9fm4", series: null, categories: ["plants", "birds"], picture: dark,
+    }), { came: "refused", why: "categories" });
+    const send = () => post(path + "/submit", { ...AGREED, revision: "2" }, alice);
+    const stale = await send();
+    assert.equal(stale.status, 409);
+    assert.ok((await stale.text()).includes(block("studio-topics.md", "分類提示")[2]!));
+    await toggle("birds", "yes");
+    assert.equal((await send()).status, 303);
+    assert.match(await review(at), /value="birds" checked> 鳥類/);
+    const accept = async () => post(at + "/approve", [["revision", "3"], ["code", "birds"], ["subject", "birds"], ["subject", "plants"]], await jwt());
+    await toggle("birds", "no");
+    assert.equal((await accept()).status, 409);
+    assert.doesNotMatch(await review(at), /value="birds"/);
+    await toggle("birds", "yes");
+    assert.equal((await accept()).status, 303);
+    const assigned = async () => (await backEnd.faces.now()).categories.filter(c => c.faces.includes("birds")).map(c => c.code);
+    assert.deepEqual(await assigned(), ["plants", "birds"]);
+    await toggle("birds", "no");
+    await toggle("plants", "no");
+    try {
+      assert.deepEqual(await assigned(), ["plants", "birds"]);
+      assert.equal(await backEnd.faces.unlist("birds"), "done");
+      assert.equal(await backEnd.faces.relist("birds"), "no_category");
+      assert.equal(await backEnd.faces.relist("birds", ["animals", "birds"]), "unknown_category");
+      const form = await (await backEnd.fetch(origin + "/admin/faces/birds/relist", { headers })).text();
+      assert.ok(form.includes(block("studio-topics.md", "重新上架")[0]!));
+      assert.match(form, /value="animals"/);
+      assert.doesNotMatch(form, /value="plants"/);
+      const others = originalTopics.filter(t => t.code !== "plants" && t.code !== "food");
+      for (const { code } of others) await toggle(code, "no");
+      try {
+        const empty = await (await backEnd.fetch(origin + "/admin/faces/birds/relist", { headers })).text();
+        assert.ok(empty.includes(block("studio-topics.md", "分類提示")[1]!));
+        assert.match(empty, /type="submit" disabled/);
+        assert.doesNotMatch(empty, /name="category"/);
+      } finally {
+        for (const { code } of others) await toggle(code, "yes");
+      }
+      assert.equal(await backEnd.faces.relist("birds", ["animals"]), "done");
+      assert.deepEqual(await assigned(), ["plants", "animals", "birds"]);
+    } finally {
+      await toggle("plants", "yes");
+    }
+  });
+
   test("no domain of the back end leads to the entrypoint", async () => {
     const was = await everything();
     for (const host of ["https://test.iamreal.tw", "https://test-app.iamreal.tw", `https://${ADMIN.host}`]) {
-      for (const path of ["/list", "/ForStudio", "/ForStudio/list", "/ForStudio/listingStatus", "/listingStatus", "/for-studio/list", "/faces", "/api/v1/for-studio", "/api/v1/faces"]) {
+      for (const path of ["/list", "/ForStudio", "/ForStudio/list", "/ForStudio/listingStatus", "/ForStudio/topics", "/topics", "/listingStatus", "/for-studio/list", "/faces", "/api/v1/for-studio", "/api/v1/faces"]) {
         const res = await backEnd.fetch(`${host}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
         assert.ok(res.status >= 400, `${host}${path}: ${res.status}`);
       }

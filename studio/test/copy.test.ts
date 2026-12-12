@@ -2,6 +2,7 @@
 // every page, rendered and read as text, is its code block of the copy
 // file, line for line and nothing more; every mail is its two blocks. The
 // sentences are read from the copy file, never written again here.
+import { originalTopics } from "../test-build/topics.ts";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -180,7 +181,7 @@ test("the wall, filters, empty states and delete menu follow the copy file", () 
 });
 
 test("the page of a work is the copy file's, and what is wrong with it is the copy file's line for each block", () => {
-  const editor = workPage(SETTING, work());
+  const editor = workPage(SETTING, work(), null, { topics: originalTopics });
   const [pending, saved, failed, retry] = block(COPY, "自動儲存的狀態");
   const toolbar = /<header class="work-toolbar">([\s\S]*?)<\/header>/.exec(editor)![1]!;
   assert.ok(toolbar.includes(`data-failed="${failed}" data-pending="${pending}" data-saved="${saved}">${saved}</p>`));
@@ -276,8 +277,8 @@ test("what the list and the page of a work say of its state is the copy file's",
     for (const note of block(COPY, "手機版作品清單", 2)) assert.ok(page.includes(note));
   }
   const said = (n: number): string => shown(block(COPY, "一件作品", n));
-  const inReviewPage = workPage(SETTING, inReview);
-  const approvedPage = workPage(SETTING, approved);
+  const inReviewPage = workPage(SETTING, inReview, null, { topics: originalTopics });
+  const approvedPage = workPage(SETTING, approved, null, { topics: originalTopics });
   assert.ok(textOf(inReviewPage).includes(said(4)) && textOf(inReviewPage).includes(said(7)));
   assert.ok(textOf(approvedPage).includes(said(5)) && textOf(approvedPage).includes(said(7)));
   assert.doesNotMatch(approvedPage, /class="work-menu"/);
@@ -292,7 +293,7 @@ test("what the list and the page of a work say of its state is the copy file's",
   assert.ok(!textOf(preview).includes(said(6)));
   assert.ok(textOf(workPage(SETTING, work({ ...submitted, series: null, state: "approved" }))).includes("系列不屬於任何系列"));
   // What a draft lacks before it is submitted.
-  assert.ok(textOf(workPage(SETTING, work({ name: "", subjects: [] }, { signed: 2 }))).includes(said(3)));
+  assert.ok(textOf(workPage(SETTING, work({ name: "", subjects: [] }, { signed: 2 }), null, { topics: originalTopics })).includes(said(3)));
 });
 
 test("the page that submits a work is the copy file's, with the terms of design/face-terms.md word for word", () => {
@@ -313,7 +314,7 @@ test("the page that submits a work is the copy file's, with the terms of design/
 });
 
 test("what is wrong with an upload is the copy file's list, each line once", () => {
-  assert.deepEqual(Object.values(WORK_PROBLEMS), block(COPY, "作品的錯誤訊息").map((line) => line.replace("[隱私權說明](網址)", "隱私權說明")));
+  assert.deepEqual(Object.values(WORK_PROBLEMS), [...block(COPY, "作品的錯誤訊息").map((line) => line.replace("[隱私權說明](網址)", "隱私權說明")), ...block("studio-topics.md", "分類提示")]);
   assert.ok(textOf(deskPage(SETTING, ALICE, [], "studio_full")).includes(WORK_PROBLEMS.studio_full));
   assert.ok(textOf(workPage(SETTING, work(), "size")).includes(WORK_PROBLEMS.size));
 });
@@ -486,7 +487,7 @@ test("the review pages of works are the copy file's, with one and with none, and
     .map(({ title, number }) => `第 ${number} 條　${title}`);
   const workCopy = block(COPY, REVIEW, 6).flatMap((line) => line === "第 N 條　規範名稱" ? reviewRules : [line]);
   assert.ok(reviewRules.length > 0);
-  assert.equal(textOf(reviewWorkPage(SETTING, IN_REVIEW)), reviewBar() + shown(workCopy));
+  assert.equal(textOf(reviewWorkPage(SETTING, IN_REVIEW, null, undefined, originalTopics)), reviewBar() + shown(workCopy));
   assert.deepEqual(Object.values(REVIEW_WORK_PROBLEMS), block(COPY, REVIEW, 7));
   assert.deepEqual((["code_taken", "unlisted", "categories", "credit"] as const).map(refusedSays), block(COPY, REVIEW, 8));
   assert.ok(textOf(reviewWorkPage(SETTING, IN_REVIEW, { refused: "code_taken" })).includes(`海棠花玻璃・夜晚${refusedSays("code_taken")}系列`));
@@ -515,7 +516,7 @@ test("no review page has a script, an inline style or a handler, and each loads 
 });
 
 test("without JavaScript, the editor offers a form submission", () => {
-  const editor = workPage(SETTING, work());
+  const editor = workPage(SETTING, work(), null, { topics: originalTopics });
   const save = block(COPY, "一件作品").find((line) => line === "[ 儲存作品 ]")!;
   assert.ok(editor.includes(`<noscript><button form="work-editor" type="submit">${shown([save])}</button></noscript>`));
 });
