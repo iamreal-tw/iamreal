@@ -283,7 +283,7 @@ export const HELD_CHALLENGE_MS = 3 * 60_000;
  *     witness        the device calculated the witness
  *     proved         the proof was made and passed the device's own check
  */
-export type Progress = "component" | "certificates" | "certificate" | "config" | "circuit" | "prepared" | "engine" | "crl_started" | "crl" | "tree" | "challenge" | "signed" | "witness" | "proved";
+export type Progress = "component" | "certificates" | "certificate" | "config" | "circuit" | "prepared" | "engine" | "crl_started" | "crl" | "tree" | "challenge" | "signed" | "witness" | "proved" | "checking_submission";
 
 /**
  * What the cardholder picks once the card's state is known: for every
@@ -1368,6 +1368,7 @@ export class CardProofFlow {
    * carried already.
    */
   private async foundInCardState(s: Submission, used: ServerError): Promise<Done> {
+    this.progress("checking_submission");
     let state: CardStateResponse;
     try {
       state = await requestCardState(this.deps.fetch, s.scope_string, s.scoped_id, this.background!.done!.platforms, this.today());

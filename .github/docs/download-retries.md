@@ -1,6 +1,10 @@
-## 其他下載失敗時重試（#825）
+## 從外部抓取固定的建置來源（#825、#1409）
 
-- Android 的 `checks.yml`、`cache.yml`、`android-flow.yml` 和兩個上傳工作流程都呼叫 `android/install-ci-host-deps.sh`。腳本從 Ubuntu 官方封存下載固定的 amd64 修訂並核對 SHA-256。m4 用 1.4.19-4build1。zlib 的執行期和開發套件都用 1:1.3.dfsg-3.1ubuntu2.3。全部核對後才交給 `dpkg` 安裝。 [Ubuntu m4](https://packages.ubuntu.com/noble/m4) · [Ubuntu zlib](https://packages.ubuntu.com/noble/zlib1g)
-- `device-core/prover/native/build-gmp.sh` 下載 GMP 6.3.0 時先試 GNU 主站，再試 GMP 官方站。每個來源最多試三次，間隔五秒。建置前核對封存的同一個固定 SHA-256。 [GMP 6.3.0 發布公告](https://gmplib.org/list-archives/gmp-announce/2023-July/000050.html)
-- `circuits/noir/fetch-nargo.sh` 和 `android/install-ci-host-deps.sh` 的 `curl` 使用 `--retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 30 --speed-limit 1024 --speed-time 60`：下載失敗時等 10 秒再試，最多再試 5 次；連線 30 秒連不上，或連續 60 秒每秒收不到 1024 位元組，算一次失敗。網址不存在這類重試也不會過的失敗，會多等約 50 秒才失敗。兩支腳本都在下載後比對 SHA-256，對不上就停。2026-12-01，當時的 `checks-ios.yml` 下載 Barretenberg 時 GitHub 回應 502（run 46707307277 的第一次嘗試）。
-- **`checks-ios.yml` 和 `cache.yml` 的 `cache-ios` 先等到 runner 連得到 github.com 才往下跑。** 第一個步驟用 `curl --head --max-time 10 https://github.com` 試，每一次最多 10 秒，失敗後等 10 秒再試，連得到就往下，最多試 30 次（約 5 到 10 分鐘），都連不到就失敗。2026-12-02 一台 runner 啟動時 DNS 還查不到 `github.com`，`actions/checkout` 在 32 秒內試了三次都失敗（run 46790218906 的第一次嘗試）。這個步驟在 checkout 之前，所以這一行指令也直接寫在步驟裡，不寫成程式庫裡的腳本。
+- `checks.yml` 的 `device-core`、`cache.yml` 的 `cache-device-core` 和 Android 的檢查、快取、完整流程及上傳工作共用 `android/install-ci-host-deps.sh`。從 Ubuntu 官方封存抓 m4 1.4.19-4build1、zlib 執行期和開發套件 1:1.3.dfsg-3.1ubuntu2.3 的 amd64 套件。三個 SHA-256 都核對成功後才交給 `dpkg`。瀏覽器字型也直接從 Ubuntu 官方封存下載固定的套件。這些步驟無須更新 runner 的套件清單。
+- `circuits/card-proof/toolchain.py` 抓釘住的 circom 和 zkID 提交，以及 crates.io、npm 的版本資料和兩份電路函式庫的封存。iOS 的 `build-core.sh` 在沒有電路產物時會經過這條路徑。Git 的淺層下載和 HTTP 讀取各最多試三次，失敗後分別等 5、10 秒。Git 依傳輸診斷和暫時性 HTTP 狀態決定是否再試。下載成功後仍核對指定提交、鎖定檔與封存的完整性。
+- Ubuntu 套件、`circuits/noir/fetch-nargo.sh` 的 nargo、`android-emulator.sh` 的三份 Android SDK 封存、`device-core/prover/native/build-gmp.sh` 的 GMP 6.3.0，都用 `circuits/download.sh`。DNS 或連線失敗、傳輸中斷、逾時及暫時性 HTTP 錯誤（408、429、500、502、503、504）最多試三次，間隔 5、10 秒。連線逾時是 30 秒。傳輸連續 60 秒低於每秒 1024 位元組也算一次失敗。GMP 在第三次嘗試時換到 GMP 官方站，三次共用同一個上限。
+- 固定提交不存在、HTTP 403 或 404、憑證驗證失敗及雜湊不符都會立即失敗。每次成功下載後才進入原有的核對、解封或安裝步驟，這些步驟的失敗會直接結束工作。
+
+## macOS runner 連線檢查
+
+`checks-ios.yml`、`ios-card-proof-nightly.yml` 和 `cache.yml` 的 macOS 工作在 checkout 前用 `curl --head --max-time 10 https://github.com` 試連線，每次最多 10 秒，間隔 10 秒，最多試 30 次。2026-12-02 一台 runner 啟動時 DNS 還查不到 `github.com`，`actions/checkout` 在 32 秒內試了三次都失敗（run 46790218906 的第一次嘗試）。

@@ -26,6 +26,7 @@ import { STORAGE_KEY_PREFIX } from "../../src/storage.ts";
 import { FakeBackend } from "../fixtures/backend.ts";
 import { makeCrl } from "../fixtures/crls.ts";
 import { makeWorld, mirror, testIssuerKeys } from "../fixtures/world.ts";
+import { readCardProofInstance } from "../fixtures/spartan-instance.mjs";
 import { Browser } from "./cdp.ts";
 import { CONTENT_SECURITY_POLICY } from "./headers.ts";
 import { assertFreshProofRandomness } from "./spartan-randomness.ts";
@@ -325,6 +326,7 @@ for (const { name, scenario } of cases) {
       pack31(code),
     ];
     const proof = Buffer.from(record.proof, "base64");
+    readCardProofInstance(proof);
     assert.equal(proof.length, circuit.proofLength);
     assert.equal(publicInputs.length, circuit.publicInputCount);
     const header = Buffer.alloc(8);

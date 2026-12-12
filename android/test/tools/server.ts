@@ -276,6 +276,7 @@ export const front = createServer(async (req, res) => {
     const turned = turnAway.get(line)?.shift();
     if (turned !== undefined) {
       for await (const _ of req) void _;
+      await heldAnswers.get(line);
       return void res.writeHead(turned.status, { "Content-Type": "application/json", "Cache-Control": "no-store", "Retry-After": "60" }).end(JSON.stringify({ error: turned.code }));
     }
     const chunks: Buffer[] = [];

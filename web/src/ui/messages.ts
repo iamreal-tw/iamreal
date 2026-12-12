@@ -216,6 +216,8 @@ export type ItemState = "" | "now" | "done" | "halt";
 export interface ListItem {
   /** The key of its label in the copy's group (read or progress). */
   key: string;
+  /** Detail shown and announced while the item is in progress. */
+  workingDetail?: string;
   /** The engine's Progress events that, all seen, complete the item. */
   doneWhen: readonly Progress[];
 }
@@ -241,7 +243,7 @@ export const PROGRESS_ITEMS: readonly ListItem[] = [
   { key: "sign", doneWhen: ["signed"] },
   { key: "witness", doneWhen: ["witness"] },
   { key: "prove", doneWhen: ["proved"] },
-  { key: "submit", doneWhen: [] },
+  { key: "submit", doneWhen: [], workingDetail: COPY.progress.submit_detail },
 ];
 
 /**

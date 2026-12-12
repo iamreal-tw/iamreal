@@ -434,7 +434,11 @@ enum Block: Equatable {
             return [before + terms.label + between + privacy.label + after]
         case .points(let points, _): return points
         case .question(let question, let answer): return [question] + answer.flatMap(\.texts)
-        case .items(let items): return items.flatMap { [$0.label] + ($0.status.isEmpty ? [] : [$0.status]) + $0.why + ($0.report.map { [$0.label] } ?? []) }
+        case .items(let items):
+            return items.flatMap { item in
+                [item.label] + (item.status.isEmpty ? [] : [item.status]) +
+                    (item.workingDetail.map { [$0] } ?? []) + item.why + (item.report.map { [$0.label] } ?? [])
+            }
         case .pinField(let label, _): return [label]
         case .account(let row): return [row.name] + (row.preview.map { [$0.label] } ?? []) + row.lines + (row.error.map { [$0] } ?? [])
         case .row(let name, let account, let lines): return [name, account] + lines
@@ -526,6 +530,8 @@ struct Item: Equatable {
     var state: State
     /// The words after it: in progress, done, stopped here; none before its turn.
     var status: String
+    /// Under an item in progress, to explain what it is doing.
+    var workingDetail: String? = nil
     /// Under a halted item: why, and the request ID to report.
     var why: [String] = []
     /// Under `why`: 回報問題, where the stop is an error to report.

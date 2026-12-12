@@ -82,11 +82,15 @@ struct Screens {
     /// `reached` is in progress while `running`, or stopped there with
     /// `why`; the ones after it show nothing yet.
     /// `report`: 回報問題 under why the halted item stopped.
-    func items(_ labels: [String], reached: Int, running: Bool, why: [String]?, report: Button? = nil) -> [Item] {
+    /// `submitLast`: the last item submits the proof to the server.
+    func items(_ labels: [String], reached: Int, running: Bool, why: [String]?, report: Button? = nil, submitLast: Bool = false) -> [Item] {
         labels.enumerated().map { index, label in
             if index < reached { return Item(label: label, state: .done, status: copy("common.done")) }
             if index == reached, let why { return Item(label: label, state: .halted, status: copy("common.halted"), why: why, report: report) }
-            if index == reached, running { return Item(label: label, state: .working, status: copy("common.working")) }
+            if index == reached, running {
+                let detail = submitLast && index == labels.count - 1 ? copy("progress.submit_detail") : nil
+                return Item(label: label, state: .working, status: copy("common.working"), workingDetail: detail)
+            }
             return Item(label: label, state: .pending, status: "")
         }
     }
@@ -350,7 +354,7 @@ struct Screens {
             return Screen(step: .read, blocks: [title] + message(stop, tap: 1).map(Block.message), buttons: [back, Button(label: copy("progress.retry"), action: .readCard)], cancel: cancel)
         case .running(let reached):
             if reached == 0, !came { return Screen(step: .read, blocks: waitsForCard) }
-            let progress = Block.items(items(labels, reached: reached, running: true, why: nil))
+            let progress = Block.items(items(labels, reached: reached, running: true, why: nil, submitLast: list == .publishes))
             if reached < list.signed { return Screen(step: .read, blocks: [.title(copy("app_sign.busy_title")), progress]) }
             // An update is given up when the app is left before it was sent.
             let keep = list == .publishes ? [Block.text(copy("app_progress.keep_open"))] : []
@@ -797,7 +801,7 @@ struct Screens {
         let labels = [copy("app_progress.compute", ["seconds": "5"]), copy("progress.submit")]
         var blocks: [Block] = [.title(copy("progress.title")), .text(copy("app_progress.keep_open"))]
         let why = stop.map { submitFailed && !$0.tooMany ? [copy("stops.submit_failed")] : message($0, tap: 1, recordsPerDay: recordsPerDay) }
-        blocks.append(.items(items(labels, reached: reached, running: stop == nil, why: why, report: stop.flatMap(reportButton))))
+        blocks.append(.items(items(labels, reached: reached, running: stop == nil, why: why, report: stop.flatMap(reportButton), submitLast: true)))
         guard let stop else { return Screen(step: .confirm, blocks: blocks) }
         if stop.tooMany {
             // Too many people: the record sent again; the card is not read again.

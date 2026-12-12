@@ -36,3 +36,16 @@ CHROME="/path/to/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for 
 | 瀏覽器 | G2（成功／試跑、總時間中位數、最高 RSS） | G3（成功／試跑、總時間中位數、最高 RSS） |
 |---|---|---|
 | Safari 27.2 | 3／3、26.19 秒、3.70 GiB | 3／3、31.62 秒、4.06 GiB |
+
+## 用同一份假卡見證檢查出證亂數
+
+從程式庫根目錄執行。準備 G2、G3 的重建產物和 `spartan-verify`，再建置平常發行使用的瀏覽器 WASM。
+
+```sh
+export IAMREAL_CIRCOM_ARTIFACTS="$PWD/card-proof-build"
+export IAMREAL_SPARTAN_VERIFY="$PWD/verifier/spartan-verify/target/release/spartan-verify"
+sh web/scripts/build-wasm.sh
+node --experimental-strip-types web/test/browser-proof/randomness.ts
+```
+
+測試用無頭 Chrome。可用 `CHROME` 指定執行檔。結果會印出各代及整次測試的耗時。

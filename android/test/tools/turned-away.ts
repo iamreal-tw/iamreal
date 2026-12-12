@@ -3,10 +3,10 @@ import { sleep } from "../emulator.ts";
 import { app, say } from "./copy.ts";
 import { bringBack } from "./phone.ts";
 import { check, waitUntil } from "./run.ts";
-import { press, shot, shows, textsOf, visible, waitText, wholeScreen } from "./screen.ts";
+import { find, press, shot, shows, textsOf, visible, waitText, wholeScreen } from "./screen.ts";
 import { designShot } from "./screenshots.ts";
-import { asked, away, pinsHanded, server, turnAway, waitingTaps } from "./server.ts";
-import { HOME_UPDATE, STATE_ITEM, anyStep, atHome, signButton, startFromHome } from "./steps.ts";
+import { SUBMISSION, asked, away, holdAnswer, pinsHanded, server, turnAway, waitingTaps } from "./server.ts";
+import { HOME_UPDATE, STATE_ITEM, anyStep, atHome, recordsSent, signButton, startFromHome } from "./steps.ts";
 
 // 8. Too many people ---------------------------------------------------------------
 // (Called from cardProof, for the card proof again.)
@@ -64,12 +64,20 @@ export async function turnedAwayAtCardState(): Promise<void> {
 }
 
 /** An update stopped at the submission, turned away: stops.too_many, 再試一次 and 取消; 再試一次 sends the same record again, and the card proof goes on. */
-export async function turnedAwayAtSubmission(): Promise<void> {
+export async function turnedAwayAtSubmission(answerFirst: () => void): Promise<void> {
   console.log("too many people: the submission");
   const item = say("progress.submit");
+  const detail = say("progress.submit_detail");
+  try {
+    await check(await waitUntil(() => (turnAway.get(SUBMISSION) ?? []).length === 0, 300_000), "the first submission reached the server");
+    await find((node) => node.text === detail, "the first submission's verification detail");
+  } finally {
+    answerFirst();
+  }
   await waitText(say("progress.title"), "the submission, stopped", 300_000);
   await waitText(say("stops.too_many"), "the submission turned away", 10_000);
   const s = await wholeScreen();
+  await check(!s.includes(detail), "a stopped submission hides the verification detail");
   await shows(s, "the submission turned away,", [say("progress.title"), item, say("common.halted"), say("stops.too_many"), say("progress.retry"), say("common.cancel")]);
   await check(!s.includes(say("stops.report")), "the submission turned away: no 回報問題");
   const halted = s.indexOf(say("common.halted"));
@@ -83,7 +91,14 @@ export async function turnedAwayAtSubmission(): Promise<void> {
   await waitText(say("stops.submit_failed"), "the submission received no answer", 20_000);
   await shows(await wholeScreen(), "the submission received no answer,", [item, say("stops.submit_failed"), say("progress.retry"), say("common.cancel")]);
   await shot("submission-with-no-answer");
-  await press(say("progress.retry"));
-  await sleep(1_000);
+  const attempts = recordsSent();
+  const answerRetry = holdAnswer(SUBMISSION);
+  try {
+    await press(say("progress.retry"));
+    await check(await waitUntil(() => recordsSent() > attempts, 20_000), "the retry reached the server");
+    await find((node) => node.text === detail, "the retry's verification detail");
+  } finally {
+    answerRetry();
+  }
   await check(server.taps === tapsBefore && pinsHanded === handed && waitingTaps.length === 0, "再試一次 after the submission: the card was not held to the phone again");
 }

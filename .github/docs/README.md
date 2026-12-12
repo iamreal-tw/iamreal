@@ -145,7 +145,7 @@ Spartan2 的重建另外讀七個檔案：`spec/proof-verification.md` 及 `spec
 
 說明跑 Gradle 的工作在下載失敗時如何重跑。見 [`docs/gradle-retry.md`](gradle-retry.md)。
 
-## 其他下載失敗時重試（#825）
+## 從外部抓取固定的建置來源（#825、#1409）
 
 說明其他會下載的步驟在失敗時如何重試。見 [`docs/download-retries.md`](download-retries.md)。
 

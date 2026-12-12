@@ -32,10 +32,10 @@ class ConfirmViewTest {
     )
 
     private val sentence = "有人用一張自然人憑證，表示這個 Threads 帳號是台灣人"
-    private val private = "公開的資訊不含姓名、身分證字號和自然人憑證卡號。" to null
-    private val cannotDelete = "公開之後無法刪除。"
+    private val private = copy.say("app_sign.private") to null
+    private val cannotDelete = copy.say("app_sign.cannot_delete")
     private val kept = listOf(private, "公開之後無法刪除。即使之後改帳號或停用島民證明，已公開的紀錄也會永久保留。" to cannotDelete)
-    private val withdrawn = listOf(private, "公開之後無法刪除。停用後，任何人還是看得到這張島民證明寫過哪些帳號。" to cannotDelete)
+    private val withdrawn = listOf(private, copy.say("app_sign.withdraw_kept", "cannot_delete" to cannotDelete) to cannotDelete)
     private val dated = listOf("簽署日期" to "2026-11-16", "島民編號" to "7K2Q9FM4XD 開頭")
 
     private fun notes(view: List<Messages.Note>) = view.map { it.text to it.strong }

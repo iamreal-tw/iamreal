@@ -58,6 +58,8 @@ unsafe impl<A: GlobalAlloc> GlobalAlloc for ZeroOnFree<A> {
         // to free.
         unsafe {
             zero(ptr, layout.size());
+            #[cfg(test)]
+            tests::observe_witness_drop(ptr, layout.size());
             self.0.dealloc(ptr, layout);
         }
     }
@@ -87,15 +89,46 @@ mod tests {
     use super::*;
     use std::cell::Cell;
 
+    thread_local! {
+        static WATCHED: Cell<(usize, Option<bool>)> = const { Cell::new((0, None)) };
+    }
+
+    // Called after the wipe, while the allocation still belongs to Rust.
+    pub(super) unsafe fn observe_witness_drop(ptr: *mut u8, len: usize) {
+        let _ = WATCHED.try_with(|watch| {
+            if watch.get().0 == ptr as usize {
+                // SAFETY: this is the allocated block, before the underlying free.
+                let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
+                watch.set((0, Some(bytes.iter().all(|&v| v == 0))));
+            }
+        });
+    }
+
+    #[test]
+    fn early_error_drops_and_clears_the_entire_vec_capacity() {
+        fn partial_assignment() -> Result<(), ()> {
+            let mut witness = vec![0xa5u8; 256];
+            witness.truncate(64);
+            WATCHED.with(|watch| watch.set((witness.as_ptr() as usize, None)));
+            Err(())
+        }
+        assert!(partial_assignment().is_err());
+        assert_eq!(WATCHED.with(Cell::get), (0, Some(true)));
+    }
+
     /// Gives out blocks of the system and, when one comes back, records
     /// whether it was all zeros.
     struct Watching {
         all_zero: Cell<Option<bool>>,
+        fail_next: Cell<bool>,
     }
 
     // SAFETY: passes everything on to `System`.
     unsafe impl GlobalAlloc for Watching {
         unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            if self.fail_next.replace(false) {
+                return std::ptr::null_mut();
+            }
             // SAFETY: the caller's promise.
             unsafe { System.alloc(layout) }
         }
@@ -129,6 +162,7 @@ mod tests {
         for size in [1, 7, 8, 9, 31, 256, 4097] {
             let allocator = ZeroOnFree(Watching {
                 all_zero: Cell::new(None),
+                fail_next: Cell::new(false),
             });
             let (ptr, layout) = filled(&allocator, size);
             // SAFETY: the block allocated above.
@@ -141,6 +175,7 @@ mod tests {
     fn a_block_that_grows_leaves_zeros_behind_and_keeps_its_bytes() {
         let allocator = ZeroOnFree(Watching {
             all_zero: Cell::new(None),
+            fail_next: Cell::new(false),
         });
         let (ptr, layout) = filled(&allocator, 100);
         // SAFETY: the block allocated above, grown and then freed.
@@ -154,5 +189,22 @@ mod tests {
             );
             allocator.dealloc(grown, Layout::from_size_align(1000, 1).unwrap());
         }
+    }
+    #[test]
+    fn failed_growth_preserves_the_block_for_zeroing_on_error() {
+        let allocator = ZeroOnFree(Watching {
+            all_zero: Cell::new(None),
+            fail_next: Cell::new(false),
+        });
+        let (ptr, layout) = filled(&allocator, 96);
+        allocator.0.fail_next.set(true);
+        // SAFETY: a failed realloc leaves this original allocation live.
+        unsafe {
+            assert!(allocator.realloc(ptr, layout, 256).is_null());
+            assert_eq!(allocator.0.all_zero.get(), None);
+            assert_eq!(*ptr, 0xa5);
+            allocator.dealloc(ptr, layout);
+        }
+        assert_eq!(allocator.0.all_zero.get(), Some(true));
     }
 }

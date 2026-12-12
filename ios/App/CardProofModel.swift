@@ -1822,10 +1822,13 @@ final class CardProofModel: ObservableObject {
 
     private func submit() async {
         guard let flow, let status else { return }
-        screen = route?.direct == true && signsDirectly && !flow.handedOver ? read(.running(reached: tapList.known + 1)) : screens.progress(reached: 1, stop: nil)
+        let direct = route?.direct == true && signsDirectly && !flow.handedOver
+        screen = direct ? read(.running(reached: tapList.known + 1)) : screens.progress(reached: 1, stop: nil)
         do {
             let done = try await flow.submit()
             guard self.flow === flow else { return }
+            // The progress screen can stay up while the app loads the card face.
+            screen = direct ? read(.running(reached: tapList.known + 2)) : screens.progress(reached: 2, stop: nil)
             let single = Screens.onePlatform(status)
             // As the server recorded it, from here on.
             var route = self.route

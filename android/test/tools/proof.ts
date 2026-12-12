@@ -374,7 +374,7 @@ export async function cardProof(p: Proof): Promise<string> {
   const [statesBefore, recordsBefore, handedBefore] = [asked.get("POST /api/v1/card-state") ?? 0, recordsSent(), pinsHanded];
   // The card's state held back in the first card proof: the screen as it is while that is asked for.
   const answerState = p.thorough ? holdAnswer("POST /api/v1/card-state") : undefined;
-  const answerRecord = p.interrupted ? holdAnswer("POST /api/v1/records") : undefined;
+  const answerRecord = p.interrupted || p.turnedAway ? holdAnswer("POST /api/v1/records") : undefined;
   if (p.turnedAway) await press(say("progress.retry"));
   else await emulator.tap(sign);
   if (p.thorough) {
@@ -415,8 +415,8 @@ export async function cardProof(p: Proof): Promise<string> {
     await shot("step-in-progress");
     await designShot("card-proof-app-5-progress-phone.png");
   }
-  if (p.turnedAway) await turnedAwayAtSubmission();
-  if (answerRecord !== undefined) {
+  if (p.turnedAway && answerRecord) await turnedAwayAtSubmission(answerRecord);
+  if (p.interrupted && answerRecord) {
     await interruptedWhilePublishing(recordsBefore);
     answerRecord();
   }
@@ -478,6 +478,9 @@ export async function recorded(p: Pick<Proof, "name" | "does" | "turnedAway" | "
       await press(say("common.next"));
     }
     await waitText(HOME_GET, "the introduction after withdrawal", 300_000);
+  }
+  if (p.turnedAway) {
+    await check(!textsOf(await visible()).includes(say("progress.submit_detail")), "a successful retry hides the submission detail");
   }
   await check(server.taps - o.tapsBefore === o.taps, `the card was held to the phone ${o.taps} times (${server.taps - o.tapsBefore})`);
   await check(waitingTaps.length === 0 && pinsHanded === o.handed, "after the card signed, it was not asked for, nor handed a PIN");

@@ -2,6 +2,7 @@
 # Installs the Ubuntu 24.04 amd64 build prerequisites at reviewed revisions.
 set -eu
 
+here=$(cd "$(dirname "$0")" && pwd)
 packages=$(mktemp -d)
 trap 'rm -rf "$packages"' EXIT
 cd "$packages"
@@ -10,10 +11,7 @@ fetch() {
     path=$1
     sha256=$2
     name=${path##*/}
-    curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
-        --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 30 \
-        --speed-limit 1024 --speed-time 60 \
-        --output "$name" "https://archive.ubuntu.com/ubuntu/pool/main/$path"
+    sh "$here/../circuits/download.sh" "$name" "https://archive.ubuntu.com/ubuntu/pool/main/$path"
     printf '%s  %s\n' "$sha256" "$name" | sha256sum --check --strict
 }
 

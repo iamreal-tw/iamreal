@@ -44,7 +44,7 @@ pub fn prove(
     let _guard = serialize_proofs();
     let wires =
         decode_wires(witness::calculate(issuer, witness_data, input)?).ok_or(IDC_ERR_INTERNAL)?;
-    let circuit = Assignment::checked(&wires, expected).ok_or(IDC_ERR_INTERNAL)?;
+    let circuit = Assignment::checked(wires, expected).ok_or(IDC_ERR_INTERNAL)?;
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(threads(budget) as usize)
         .spawn_handler(|thread| {

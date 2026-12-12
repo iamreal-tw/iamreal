@@ -8,6 +8,8 @@ WORKDIR /src/device-core
 COPY device-core/Cargo.toml device-core/Cargo.lock ./
 COPY device-core/checks/Cargo.toml ./checks/
 COPY device-core/checks/src ./checks/src
+COPY device-core/vendor/spartan2/Cargo.toml ./vendor/spartan2/
+COPY device-core/vendor/spartan2/src/lib.rs ./vendor/spartan2/src/
 COPY device-core/prover/Cargo.toml ./prover/
 COPY device-core/prover/src/lib.rs ./prover/src/
 COPY device-core/prover/examples/browser-proof.rs ./prover/examples/

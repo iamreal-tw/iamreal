@@ -4,6 +4,7 @@
 [workspace]
 resolver = "3"
 members = ["checks", "prover"]
+exclude = ["vendor/spartan2"]
 
 [workspace.package]
 version = "0.0.0"
