@@ -27,7 +27,8 @@
     // gives that one a new name, leaves the list.
     { "tag": "v6", "new_sqlite_classes": ["Faces"] },
     { "tag": "v7", "new_sqlite_classes": ["DisplayStops"] },
-    { "tag": "v8", "new_sqlite_classes": ["ProofContainer"] }
+    { "tag": "v8", "new_sqlite_classes": ["ProofContainer"] },
+    { "tag": "v9", "new_sqlite_classes": ["VerifierStats"] }
   ],
   // The CPU time one invocation may use, in every environment: 300,000 ms, the most that can
   // be set. Without it the hourly schedule was stopped after about 30 seconds, less than the
@@ -93,6 +94,7 @@
         "bindings": [
           { "name": "PROOF_LOG", "class_name": "ProofLog" },
           { "name": "PROOF_CONTAINER", "class_name": "ProofContainer" },
+          { "name": "VERIFIER_STATS", "class_name": "VerifierStats" },
           { "name": "COUNTS", "class_name": "Counts" },
           { "name": "STARTS", "class_name": "Starts" },
           { "name": "CARD_PROOFS_SWITCH", "class_name": "CardProofsSwitch" },

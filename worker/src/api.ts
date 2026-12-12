@@ -22,7 +22,7 @@
 // `500`.
 import { ISSUERS, now } from "#target";
 import { hexOf } from "iamreal-protocol/bytes.ts";
-import { type Day, formatDay } from "iamreal-protocol/date.ts";
+import { type Day, formatDay, taiwanDay } from "iamreal-protocol/date.ts";
 import { EMPTY_REDACTIONS, EMPTY_FINGERPRINT } from "iamreal-protocol/record.ts";
 import { EMPTY_SLOT, MAX_SWITCHES } from "iamreal-protocol/record-rules.ts";
 import { lookupScope, scopeOf } from "iamreal-protocol/scope.ts";
@@ -52,6 +52,8 @@ import { type SlotJson, slotToJson } from "./slot-json.ts";
 import { readSubmission } from "./submission.ts";
 import { elapsedMs, submitTimingEnabled, type VerificationTiming } from "./submit-timing.ts";
 import type { ContainerVerifier } from "./verify.ts";
+import { submitBand } from "./verifier-stats-data.ts";
+import { verifierStatsOf } from "./verifier-stats.ts";
 
 /** The default request body limit in bytes. A longer body is `malformed`. */
 export const MAX_BODY_BYTES = 64 * 1024;
@@ -85,6 +87,7 @@ interface Notes {
   later(work: Promise<unknown>): void;
   counted?: CountedSubmission;
   timing?: {
+    readonly day: Day;
     readonly started: number;
     readonly verification: VerificationTiming;
     issuer?: IssuerName;
@@ -300,7 +303,7 @@ async function postRecord(request: Request, env: Env, parts: ApiParts, notes: No
   const { issuer } = fields;
   if (timing !== undefined && (issuer === "G2" || issuer === "G3")) {
     timing.issuer = issuer;
-    timing.beforeVerifyMs = elapsedMs(timing.started);
+    if (timing.verification.detailed) timing.beforeVerifyMs = elapsedMs(timing.started);
   }
   let verifies: boolean;
   try {
@@ -310,12 +313,12 @@ async function postRecord(request: Request, env: Env, parts: ApiParts, notes: No
   }
   if (!verifies) return fail(400, "proof");
 
-  const acceptStarted = timing === undefined ? 0 : performance.now();
+  const acceptStarted = timing?.verification.detailed ? performance.now() : 0;
   let answer: AcceptAnswer;
   try {
     answer = await askProofLog<AcceptAnswer>(() => proofLog.accept(fields));
   } finally {
-    if (timing !== undefined) timing.acceptMs = elapsedMs(acceptStarted);
+    if (timing?.verification.detailed) timing.acceptMs = elapsedMs(acceptStarted);
   }
   if (answer.outcome === "refused") return refuse(answer.code);
   const { seq, recordHash, ordinal, kinds, page, facePermit, facePermitExpires } = answer.record;
@@ -837,8 +840,8 @@ function requestId(): string {
  */
 export async function api(request: Request, env: Env, parts: ApiParts, later: (work: Promise<unknown>) => void): Promise<Response> {
   const { pathname } = new URL(request.url);
-  const timing: Notes["timing"] = pathname === "/api/v1/records" && request.method === "POST" && submitTimingEnabled(env)
-    ? { started: performance.now(), verification: {} }
+  const timing: Notes["timing"] = pathname === "/api/v1/records" && request.method === "POST"
+    ? { started: performance.now(), day: taiwanDay(now().getTime()), verification: { detailed: submitTimingEnabled(env) } }
     : undefined;
   const id = requestId();
   // The entry's write is promised to the runtime when the submission is counted, not when the answer is ready:
@@ -896,21 +899,27 @@ export async function api(request: Request, env: Env, parts: ApiParts, later: (w
   if (reply.retryAfter !== undefined) headers.set("Retry-After", String(reply.retryAfter));
   const response = new Response(reply.image ?? (reply.body === undefined ? null : JSON.stringify(reply.body)), { status: reply.status, headers });
   if (timing !== undefined && timing.issuer !== undefined) {
-    const verification = timing.verification;
-    console.log(JSON.stringify({
-      event: "submit_timing",
-      id,
-      issuer: timing.issuer,
-      before_verify_ms: timing.beforeVerifyMs ?? null,
-      cold_start: verification.coldStart ?? null,
-      ready_ms: verification.readyMs ?? null,
-      key_loaded: verification.keyLoaded ?? null,
-      key_load_ms: verification.keyLoadMs ?? null,
-      verify_ms: verification.verifyMs ?? null,
-      verifier_rtt_ms: verification.roundTripMs ?? null,
-      accept_ms: timing.acceptMs ?? null,
-      total_ms: elapsedMs(timing.started),
-    }));
+    const { day, issuer, verification } = timing;
+    const duration = performance.now() - timing.started;
+    const band = submitBand(duration);
+    const cold = verification.cold === true;
+    later(Promise.resolve().then(() => verifierStatsOf(env).addSubmission(day, issuer, band, cold)).catch(() => {}));
+    if (verification.detailed) {
+      console.log(JSON.stringify({
+        event: "submit_timing",
+        id,
+        issuer,
+        before_verify_ms: timing.beforeVerifyMs ?? null,
+        cold_start: verification.coldStart ?? null,
+        ready_ms: verification.readyMs ?? null,
+        key_loaded: verification.keyLoaded ?? null,
+        key_load_ms: verification.keyLoadMs ?? null,
+        verify_ms: verification.verifyMs ?? null,
+        verifier_rtt_ms: verification.roundTripMs ?? null,
+        accept_ms: timing.acceptMs ?? null,
+        total_ms: Math.round(duration),
+      }));
+    }
   }
   return response;
 }

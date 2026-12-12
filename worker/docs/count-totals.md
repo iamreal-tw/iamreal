@@ -35,3 +35,16 @@ node --experimental-strip-types scripts/maintainer-page.ts [--days 30] [--out <�
 - 營運的狀況讀公開的東西，不用權杖：公開資料網域的 `proof-log/fingerprints.jsonl`（最後 14 行）、`crl/index.jsonl`（兩把發證金鑰各自最新的一行），和 GitHub 公開的 API 上 `reverify.yml`、`watch-test.yml` 在 `main` 最近一次跑完的結果。這兩個請求不登入，帶一般的 `User-Agent`；GitHub 對沒登入的請求照 IP 算，「The primary rate limit for unauthenticated requests is 60 requests per hour」（[Rate limits for the REST API](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)，2026-11-27 讀的），一次跑用兩個
 
 頁面上有什麼在指令裡，測試在 [`test/maintainer-page.test.ts`](../test/maintainer-page.test.ts)。[`test/maintainer-page-browser.ts`](../test/maintainer-page-browser.ts)（不在 `pnpm test` 裡，要 Chrome）用無頭的 Chrome 打開固定的那一頁，記下所有的請求，除了檔案本身有任何一個就失敗，再照桌機寬度截圖到 `design/screens/maintainer-page-desktop.png`（不在版控裡；`pnpm screens maintainer` 跑的就是它，`design/screens/README.md`）。
+
+### 驗證容器的每日加總
+
+維護者用本機指令從各環境的私有 R2 取出已結束的台灣日期。兩端日期都含在內。測試網站用 `iamreal-test-logs`，正式網站用正式環境的 `CONNECTION_LOG` 儲存桶名稱。權杖和金鑰檔照[查連線紀錄的做法](connection-log.md#讀儲存桶的權杖要查的時候才建查完刪掉)，權杖限這次要查的那一個儲存桶。輸出的 CSV 只供維護者使用。
+
+```sh
+cd worker
+node --experimental-strip-types scripts/verifier-stats.ts iamreal-test-logs 2026-12-01 2026-12-31
+```
+
+每小時的排程將每日加總寫到 `count-totals/verifier/YYYY-MM-DD.json`，永久保存。統計從啟用那天開始，首日可能只有部分時段；當天結束後至少留一分鐘給背景寫入。匯出失敗後的排程會接著寫，每次最多補 31 天。缺少日期表示該日尚未匯出或當時未啟用統計。每一列只有台灣日期和計數，由後端直接累加，和客戶端的 `count-events/` 明細是分開的。統計物件在內部覆寫各代的到期分鐘，只留最新的值和共用的計算進度。匯出檔只存日期和數字。詳見[重新評估驗證用量](proof-verification.md#重新評估驗證用量)。
+
+設定正式環境時，照測試環境加上 `VERIFIER_STATS`，綁到該環境自己的 `VerifierStats`，並保留每小時排程。使用該環境現有的私有 `CONNECTION_LOG` 儲存桶，確認永久加總的前綴不在到期規則內。

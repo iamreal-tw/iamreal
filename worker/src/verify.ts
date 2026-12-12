@@ -2,7 +2,7 @@ import { bigintOfBytes } from "iamreal-protocol/bytes.ts";
 import { CIRCUITS, type CircuitName } from "iamreal-protocol/circuits.ts";
 import { TOM256_SCALAR_MODULUS } from "iamreal-protocol/field.ts";
 import type { IssuerName } from "./issuers.ts";
-import { SUBMIT_TIMING_HEADER, elapsedMs, readVerificationTiming, type VerificationTiming } from "./submit-timing.ts";
+import { SUBMIT_TIMING_HEADER, VERIFIER_COLD_HEADER, elapsedMs, readVerificationTiming, type VerificationTiming } from "./submit-timing.ts";
 
 export interface ProofVerifier {
   /** Check the proof against the expected 32-byte big-endian public inputs.
@@ -75,8 +75,9 @@ export function containerVerifier(send: (request: Request, instance: string) => 
         headers: { "Content-Type": "application/octet-stream" },
         redirect: "manual",
       });
-      if (timing !== undefined) request.headers.set(SUBMIT_TIMING_HEADER, "1");
-      const started = timing === undefined ? 0 : performance.now();
+      const detailed = timing !== undefined && timing.detailed !== false;
+      if (detailed) request.headers.set(SUBMIT_TIMING_HEADER, "1");
+      const started = detailed ? performance.now() : 0;
       let response: Response | undefined;
       try {
         response = await send(request, INSTANCE[row.issuer]);
@@ -87,8 +88,11 @@ export function containerVerifier(send: (request: Request, instance: string) => 
         return await readVerdict(response.body);
       } finally {
         if (timing !== undefined) {
-          timing.roundTripMs = elapsedMs(started);
-          if (response !== undefined) readVerificationTiming(response.headers, timing);
+          if (response?.headers.get(VERIFIER_COLD_HEADER) === "1") timing.cold = true;
+          if (detailed) {
+            timing.roundTripMs = elapsedMs(started);
+            if (response !== undefined) readVerificationTiming(response.headers, timing);
+          }
         }
       }
     },

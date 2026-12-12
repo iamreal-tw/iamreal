@@ -1,6 +1,7 @@
 export const SUBMIT_TIMING_HEADER = "X-Iamreal-Submit-Timing";
 export const CONTAINER_TIMING_HEADER = "X-Iamreal-Container-Timing";
 export const VERIFIER_TIMING_HEADER = "X-Iamreal-Verifier-Timing";
+export const VERIFIER_COLD_HEADER = "X-Iamreal-Verifier-Cold";
 
 export function submitTimingEnabled(env: { readonly PROOF_LOG_KIND?: string; readonly SUBMIT_TIMING?: string }): boolean {
   return env.PROOF_LOG_KIND === "test" && env.SUBMIT_TIMING === "1";
@@ -11,6 +12,9 @@ export function elapsedMs(started: number): number {
 }
 
 export interface VerificationTiming {
+  /** The daily totals only need the cold flag. Detailed timings are opt-in on the test site. */
+  detailed?: boolean;
+  cold?: boolean;
   roundTripMs?: number;
   coldStart?: boolean;
   readyMs?: number;
