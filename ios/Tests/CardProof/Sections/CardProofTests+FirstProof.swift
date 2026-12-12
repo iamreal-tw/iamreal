@@ -3,6 +3,35 @@ import XCTest
 
 // The first declaration, shared by the first-record and full-flow tests.
 extension CardProofTests {
+    func testSubmissionDetailFollowsAnAttemptAndItsRetry() async throws {
+        try await onTheLastDay()
+        let model = makeModel(recordBody: Data("{}".utf8))
+        try await toConfirmation(model)
+        let copy = Copy.bundled()
+        let detail = copy("progress.submit_detail")
+        var attempts = 0
+        asked.beforeSubmit = {
+            await MainActor.run {
+                attempts += 1
+                XCTAssertEqual(self.items(on: model.screen).last?.state, .working)
+                XCTAssertEqual(self.items(on: model.screen).last?.workingDetail, detail)
+            }
+        }
+        asked.submitFails = true
+        try await press(copy("app_sign.button_publish_proof"), in: model)
+        XCTAssertEqual(attempts, 1)
+        XCTAssertEqual(items(on: model.screen).last?.state, .halted)
+        XCTAssertFalse(model.screen.texts.contains(detail))
+
+        asked.submitFails = false
+        asked.submissionReply = Data(#"{"seq":1,"record_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","ordinal":1,"card_image_version":"0123456789ab","kinds":[{"platform":"threads","kind":"first","username":"bob","account_cards":1}]}"#.utf8)
+        try await press(copy("progress.retry"), in: model)
+        XCTAssertEqual(attempts, 2)
+        XCTAssertEqual(asked.submitted.count, 2)
+        XCTAssertNotEqual(model.screen.step, .confirm)
+        XCTAssertFalse(model.screen.texts.contains(detail))
+    }
+
     private struct ReminderCardPages: CardPageBackend {
         func cardPage(shortID: String) async throws -> Data { Data(#"{"cards":[],"daily_limit":3}"#.utf8) }
         func cardImage(shortID: String, ordinal: Int) async throws -> Data { Data() }

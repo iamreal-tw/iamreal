@@ -596,8 +596,8 @@ describe("confirm (step 5)", () => {
     "公開之後無法刪除。即使之後改帳號或停用島民證明，已公開的紀錄也會永久保留。",
   ];
   const POINTS_WITHDRAW = [
-    "公開的資訊不含姓名、身分證字號和自然人憑證卡號。",
-    "公開之後無法刪除。停用後，任何人還是看得到這張島民證明寫過哪些帳號。",
+    COPY.app_sign.private,
+    fill(COPY.app_sign.withdraw_kept, { cannot_delete: COPY.app_sign.cannot_delete }),
   ];
   const framedOf = (v: ConfirmView) => ({ sentence: v.framed!.sentence, account: v.framed!.account, facts: v.framed!.facts.map((f) => [f.label, t(f.value)]) });
   const FACTS = [["簽署日期", TODAY], ["島民編號", "7K2Q9FM4XD 開頭"]];

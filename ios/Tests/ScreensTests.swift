@@ -610,6 +610,30 @@ final class ScreensTests: XCTestCase {
         XCTAssertTrue(screen.texts.contains(copy("stops.account_redacted")))
     }
 
+    func testSubmissionExplainsWhatTheServerIsDoingWhileWorking() throws {
+        let detail = copy("progress.submit_detail")
+        let stop = Flow.Stop.server(CountingBackend.busy)
+        let progress = screens.progress(reached: 1, stop: nil)
+        let update = screens.read(.running(reached: 5), list: .publishes)
+        for screen in [progress, update] {
+            let items = try list(of: screen)
+            XCTAssertEqual(items.last?.label, copy("progress.submit"))
+            XCTAssertEqual(items.compactMap(\.workingDetail), [detail])
+            XCTAssertEqual(items.last?.workingDetail, detail)
+            XCTAssertTrue(screen.texts.contains(detail))
+        }
+        for screen in [
+            screens.progress(reached: 0, stop: nil),
+            screens.progress(reached: 2, stop: nil),
+            screens.progress(reached: 1, stop: stop),
+            screens.read(.running(reached: 4), list: .publishes),
+            screens.read(.running(reached: 6), list: .publishes),
+            screens.read(.over(stop, reached: 5), list: .publishes),
+        ] {
+            XCTAssertFalse(screen.texts.contains(detail))
+        }
+    }
+
     func testTheDailyLimitSaysTheServersNumber() {
         for limit in [1, 3, 20] {
             let want = "這張卡片今天已經到了一天 \(limit) 次的上限，明天才能再取得或更新島民證明。"
@@ -1456,7 +1480,11 @@ final class ScreensTests: XCTestCase {
 
     func testTheScreensAsTheAppDrawsThem() async throws {
         guard #available(iOS 16.4, *) else { throw XCTSkip("pictures are drawn on iOS 16.4 or later") }
-        for (name, screen) in firstDeclaration() + laterCardProofs() + [("card-proof-app-face-3-sign-phone", try anotherFace())] {
+        let submitting = placed(screens.progress(reached: 1, stop: nil), route(.get, nil, .changed))
+        for (name, screen) in firstDeclaration() + laterCardProofs() + [
+            ("card-proof-app-face-3-sign-phone", try anotherFace()),
+            ("card-proof-app-5-submit-phone", submitting),
+        ] {
             let view = ScreenView(screen: screen, copy: copy, pinText: .constant(screen.takesPIN ? "123456" : ""), perform: { _ in }, type: { _, _ in }, unscrolled: true)
             let drawn = await Self.draw(view, height: nil)
             let image = try XCTUnwrap(drawn)

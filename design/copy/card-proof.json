@@ -217,6 +217,7 @@
     "witness": "準備證明所需的資料",
     "prove": "產生證明",
     "submit": "送出",
+    "submit_detail": "伺服器正在驗證這份證明，大約需要 10 秒。",
     "elapsed": "已經過 {seconds} 秒",
     "back": "回到上一步",
     "retry": "再試一次"
@@ -419,7 +420,7 @@
     "date": "簽署日期",
     "date_today": "{date}（今天）",
     "withdraw_search": "停用後，在網站上搜尋 {account}，會找不到你的島民證明。之後想恢復，可以再簽署一次。",
-    "withdraw_kept": "{cannot_delete}停用後，任何人還是看得到這張島民證明寫過哪些帳號。",
+    "withdraw_kept": "{cannot_delete}停用後，先前的紀錄仍然公開，任何人還是看得到這張島民證明用過的帳號。",
     "switch_now": "現在是 {account}，要改成哪個帳號？",
     "face_title": "選一張卡面",
     "face_use": "選這張卡面"

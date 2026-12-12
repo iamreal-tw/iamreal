@@ -36,11 +36,13 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -62,6 +64,7 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -495,9 +498,16 @@ internal fun Mark(state: ItemState) {
     }
 }
 
-/** A list of what the app is doing: each item, its state after it, and under the one that stopped, why. */
+/** A list of what the app is doing, with details below the active submission or the item that stopped. */
 @Composable
-internal fun TaskList(copy: Copy, labels: List<String>, states: List<ItemState>, message: String?, tag: String) = Column(Modifier.fillMaxWidth().padding(top = 12.dp).testTag(tag)) {
+internal fun TaskList(
+    copy: Copy,
+    labels: List<String>,
+    states: List<ItemState>,
+    message: String?,
+    tag: String,
+    submissionAnnouncement: SubmissionAnnouncement? = null,
+) = Column(Modifier.fillMaxWidth().padding(top = 12.dp).testTag(tag)) {
     Rule()
     for ((i, label) in labels.withIndex()) {
         val state = states[i]
@@ -514,6 +524,18 @@ internal fun TaskList(copy: Copy, labels: List<String>, states: List<ItemState>,
                 if (status != null) {
                     val strong = state == ItemState.NOW || state == ItemState.HALT
                     BasicText(status, style = style(Type.sizeSmall, Type.leadingSmall, if (strong) Colours.ink else Colours.mute, if (strong) Type.weightHeading else Type.weightBody))
+                }
+            }
+            val announcement = submissionAnnouncement?.takeIf { i == labels.lastIndex }
+            submissionDetail(copy, state, isSubmission = announcement != null)?.let { detail ->
+                Small(detail, Modifier.padding(start = 38.dp))
+                val view = LocalView.current
+                LaunchedEffect(announcement, detail) {
+                    // An update's submission row can be below the viewport.
+                    withFrameNanos {}
+                    if (announcement?.take() != true) return@LaunchedEffect
+                    @Suppress("DEPRECATION")
+                    view.announceForAccessibility(detail)
                 }
             }
             if (state == ItemState.HALT && message != null) Row {

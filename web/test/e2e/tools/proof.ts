@@ -272,6 +272,33 @@ export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { but
   // The request bodies of the submission, as the page sent them.
   const captureProgress = o.screenshots === "single-switch";
   const elapsedSelector = "[data-progress-elapsed]";
+  const submitRow = '[data-list="progress"] [data-item="submit"]';
+  const submissionDetailVisible = () => page.eval<boolean>(`document.querySelector(${JSON.stringify(`${submitRow} .task-detail`)})?.checkVisibility() ?? false`);
+  const showsSubmissionDetail = () => page.eval<boolean>(`(() => {
+    const detail = document.querySelector(${JSON.stringify(`${submitRow} .task-detail`)});
+    return !!detail?.checkVisibility() && detail.textContent === ${JSON.stringify(C.progress.submit_detail)};
+  })()`);
+  if (captureProgress || o.dropFirstSubmission) {
+    await page.eval(`(() => {
+      window.__submissionAnnouncements = 0;
+      window.__submissionHiddenWhenDone = false;
+      const expected = ${JSON.stringify(C.progress.submit_detail)};
+      let sawProgress = false;
+      const observer = new MutationObserver((records) => {
+        for (const record of records) {
+          if (record.target.matches?.('[role="status"]') &&
+              [...record.addedNodes].some((node) => node.textContent.split("\\n").includes(expected))) {
+            window.__submissionAnnouncements++;
+          }
+        }
+        const completedDetail = document.querySelector(${JSON.stringify(`${submitRow}[data-state="done"] .task-detail`)});
+        if (completedDetail) window.__submissionHiddenWhenDone = !completedDetail.checkVisibility();
+        if (document.querySelector('[data-step="progress"]')) sawProgress = true;
+        else if (sawProgress) observer.disconnect();
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    })()`);
+  }
   const undoCapture = o.submissions || captureProgress
     ? await intercept("*/api/v1/records", async (p) => {
         try {
@@ -287,6 +314,7 @@ export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { but
             const submissionStages = (await items("progress")).slice(2).map((i) => i.state);
             check(JSON.stringify(submissionStages) === JSON.stringify(["done", "done", "now"]), `both computing stages finished before submission: ${submissionStages}`);
             check(await page.eval<boolean>(`[...document.querySelectorAll('.proof-stages span')].map((n) => n.dataset.state).join() === 'done,done,now'`), "the three visual segments follow the stages");
+            check(await showsSubmissionDetail(), `under 送出 while working: ${C.progress.submit_detail}`);
             await screenshot("single-switch-5-submit");
 
             // Advance only the displayed clock while the server request is held.
@@ -318,6 +346,7 @@ export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { but
               `the longer wait message is shown and announced once across ticks: ${announcements}`,
             );
             check(JSON.stringify((await items("progress")).slice(2).map((i) => i.state)) === JSON.stringify(submissionStages), "a longer wait leaves submission in progress");
+            check(await page.eval<number>(`window.__submissionAnnouncements`) === 1, "the submission detail is announced once across timer ticks");
           }
         } catch (error) {
           check(false, `checking progress while holding submission: ${error}`);
@@ -335,18 +364,33 @@ export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { but
     let dropped = false;
     const undo = await intercept("*/api/v1/records", async (p) => {
       if (!dropped) {
+        check(await showsSubmissionDetail(), "the first attempt shows the submission detail");
+        check(await page.eval<number>(`window.__submissionAnnouncements`) === 1, "the first attempt announces the submission detail once");
         dropped = true;
         await page.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "ConnectionFailed" });
-      } else await page.send("Fetch.continueRequest", { requestId: p.requestId });
+      } else {
+        try {
+          check(await showsSubmissionDetail(), "retrying shows the submission detail again");
+          check(await page.eval<number>(`window.__submissionAnnouncements`) === 1, "the retry announces the submission detail once");
+        } finally {
+          await page.send("Fetch.continueRequest", { requestId: p.requestId });
+        }
+      }
     });
     try {
       await page.clickButton(o.button);
       const d1 = await waitDoneOrMessage();
       check(d1.item === "submit" && d1.message === C.stops.submit_failed, `a submission that did not get through, under 送出: "${d1.message}" (${d1.item})`);
+      check(!(await submissionDetailVisible()), "the submission detail is hidden after a failed submission");
+      check(await page.eval<number>(`window.__submissionAnnouncements`) === 1, "stopping the first attempt does not announce the detail again");
+      await page.waitFor<boolean>(`!!document.querySelector('[data-progress-actions] button') || null`, "submission retry actions");
       check(JSON.stringify(await buttonTexts()) === JSON.stringify([C.read.read_again, C.progress.retry]), `stopped at 送出 (the PIN dropped after the second signature): 再讀一次卡片 and 再試一次: ${JSON.stringify(await buttonTexts())}`);
       if (o.screenshots) await screenshot(`${o.screenshots}-5-submit-failed`);
+      await page.eval(`window.__submissionAnnouncements = 0`);
       await page.clickButton(C.progress.retry);
       const d = await waitDoneOrMessage();
+      check(await page.eval<boolean>(`window.__submissionHiddenWhenDone`), "the submission detail is hidden when the retried row reaches done");
+      check(await page.eval<number>(`window.__submissionAnnouncements`) === 1, "completing the retry does not announce the detail again");
       seen = d.done ? await readDone() : null;
       checkDone(o, seen, d.message);
     } finally {
@@ -356,6 +400,11 @@ export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { but
     const at5 = await whereText();
     await page.clickButton(o.button);
     await waitStep("progress", "in progress");
+    check(await page.eval<boolean>(`(() => {
+      const row = document.querySelector(${JSON.stringify(submitRow)});
+      const detail = row?.querySelector(".task-detail");
+      return !!detail && row.dataset.state === "" && !detail.checkVisibility();
+    })()`), "the submission row exists with its detail hidden before submission");
     check((await whereText()) === at5 && [5, 6, 7].some((n) => at5.includes(stepLine(5, n))), `in progress: still step 5, of as many "${at5}"`);
     check((await page.text("[data-progress-expectation]")) === C.progress.expect, "in progress: a waiting-time expectation");
     const labels = (await items("progress")).map((i) => i.label);
@@ -373,8 +422,10 @@ export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { but
     }
     if (o.screenshots) await screenshot(`${o.screenshots}-5-progress`);
     const d = await waitDoneOrMessage();
+    if (captureProgress) check(await page.eval<boolean>(`window.__submissionHiddenWhenDone`), "the submission detail is hidden when the row reaches done");
     seen = d.done ? await readDone() : null;
     checkDone(o, seen, d.message);
+    check(!(await submissionDetailVisible()), "the submission detail is hidden after submission");
   }
   await undoCapture?.();
   if (o.chosenOnNext) {

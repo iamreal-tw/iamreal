@@ -123,9 +123,18 @@ await tryStep("the answer to the submission lost, the record appended: 再試一
   // The first submission reaches the server; its answer is dropped on the way back.
   let dropped = false;
   const undo = await intercept(
-    "*/api/v1/records",
+    ["*/api/v1/records", "*/api/v1/card-state"],
     async (p) => {
-      if (!dropped) {
+      if (p.request.url.endsWith("/api/v1/card-state")) {
+        try {
+          check(await page.eval<boolean>(`(() => {
+            const detail = document.querySelector('[data-list="progress"] [data-item="submit"] .task-detail');
+            return !!detail && !detail.checkVisibility();
+          })()`), "challenge_used hides the submission detail while the card state request is pending");
+        } finally {
+          await page.send("Fetch.continueRequest", { requestId: p.requestId });
+        }
+      } else if (!dropped) {
         dropped = true;
         await page.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "ConnectionReset" });
       } else await page.send("Fetch.continueRequest", { requestId: p.requestId });
@@ -137,6 +146,7 @@ await tryStep("the answer to the submission lost, the record appended: 再試一
     const d1 = await waitDoneOrMessage();
     check(d1.item === "submit" && d1.message === C.stops.submit_failed, `the answer lost: "${d1.message}" under ${d1.item}`);
     check((await recordCount()) === before + 1, "the server appended the record all the same");
+    await page.waitFor<boolean>(`!!document.querySelector('[data-progress-actions] button') || null`, "submission retry actions");
     await page.clickButton(C.progress.retry);
     const d = await waitDoneOrMessage();
     const challengeUsed = browser.responses.some((r) => r.url.endsWith("/api/v1/records") && r.status === 400) && refused("challenge_used");
