@@ -18,7 +18,7 @@ import type { FaceFields, FacesNow, Listing, Relisting, SeriesMade, Setting, Ste
 import type { IssuerKey, IssuerName } from "../src/issuers.ts";
 import { CRL_CATCH_UP_MS } from "../src/round-budget.ts";
 import type { StudioListing, StudioWork } from "../src/studio-listing.ts";
-import type { BucketFault, CardToWrite, KeptRecords, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestSettings } from "../test-build/card-door.ts";
+import type { BucketFault, CardToWrite, KeptRecords, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestContainerUrl, TestSettings } from "../test-build/card-door.ts";
 import { TEST_CRL_PATHS } from "../test-build/crl-paths.ts";
 import { WORKER_DIR, buildWorker } from "./build.ts";
 import { testIssuers } from "./crls.ts";
@@ -569,8 +569,8 @@ export type { BucketFault, CardToWrite, KeptRecords, RuleEvent, RuleStateAnswer,
 const DEPLOYED_PROOF_LOG_OBJECT = String(unstable_readConfig({ config: join(WORKER_DIR, "wrangler.jsonc"), env: "test" }, { hideWarnings: true }).vars.PROOF_LOG_OBJECT_NAME);
 
 export interface StartOptions {
-  /** Loopback address of the verifier server for the real proof vectors. */
-  readonly proofContainerUrl?: string;
+  /** Loopback address of a shared verifier or one address per issuer. */
+  readonly proofContainerUrl?: TestContainerUrl;
   /** Timestamp the app harness's requests in Node and in the test Worker. */
   readonly requestTiming?: boolean;
   /** How long the mirror waits for the fake MOICA, in milliseconds. The deployed build waits minutes (src/target.ts). */

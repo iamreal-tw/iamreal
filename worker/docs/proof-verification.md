@@ -2,7 +2,15 @@
 
 Worker 依規格重建 Tom-256 公開輸入，經 Durable Object 把證明和公開輸入交給 Container。Container 執行獨立驗證也使用的 `spartan-verify`。Worker 讀到回應結尾後，逐位元組比對 `valid\n` 或 `invalid\n`，只保留最多 8 個位元組。驗證成立才進入紀錄寫入流程。證明驗不過回 `400 proof`，逾時、斷線及格式錯誤等驗證服務問題會阻止寫入。 [證明驗證規格](../../spec/proof-verification.md)
 
-測試網站用同一個私有 Container application、同一個映像和同一個 `ProofContainer` Durable Object class。固定名稱 `proof` 的物件處理驗證並保留已載入的金鑰，`crl-tree` 的物件用自己的實例算清冊樹根。兩個實例各用 1 vCPU、3 GiB 記憶體、4,000 MB 磁碟，設定最多同時兩個。兩邊各自按需啟動，閒置五分鐘後停止。 [Cloudflare Container 實例路由](https://developers.cloudflare.com/containers/configuration/scaling-and-routing/)
+### 分代驗證與提早載入金鑰
+
+測試網站共用一個私有 Container application、一份映像和 `ProofContainer` 類別。三個固定名稱各對應一個實例，`proof-g2` 和 `proof-g3` 各只載入自己那一代的驗證金鑰，`crl-tree` 只建清冊樹。每個實例 1 vCPU、3,072 MiB 記憶體、4,000 MB 磁碟，閒置 5 分鐘休眠。`max_instances` 從 2 調到 3，同時運轉的記憶體上限由 6 GiB 增至 9 GiB。 [實例路由](https://developers.cloudflare.com/containers/configuration/scaling-and-routing/) · [測試環境設定](../wrangler.jsonc)
+
+成功[發題目](../../docs/api/card-proof/challenges.md)後，Worker 用 `waitUntil` 在背景並行叫醒兩代。題目請求沒有世代。內部各送一個空的 `POST /warm/<驗證金鑰 SHA-256>`，摘要來自電路表，不轉送裝置的網址、標頭、內文或題目。Python 等 `spartan-verify` 回覆 `ready`，後續驗證重用該行程。若送出時還在載入，同一實例的驗證會排在後面。叫醒失敗、持卡人停留到實例休眠或子行程退出，驗證仍可按需載入。 [背景工作的時限](https://developers.cloudflare.com/workers/runtime-apis/context/#waituntil)
+
+題目沿用每來源限流。全站另用 `Starts` 的 `verifier-warmup` 物件，每個 UTC 分鐘最多放行一組，覆寫保存最後放行的分鐘，沒有請求或持卡人的欄位。這不占用 `config?start` 的額度。限流服務失敗就略過叫醒，發題目不等限流或容器回應。叫醒不寫連線紀錄。
+
+**費用差異。** 相對於只在送出時啟動一個驗證實例，兩代都冷時，兩個實例各自閒置 5 分鐘的記憶體與磁碟費用合計約為原來的兩倍（未扣內含額度）。多出的 5 分鐘用掉 900 GiB 秒記憶體、1,200 GB 秒磁碟。假設載入多用 15 vCPU 秒，千次合計約 250 GiB 小時、333 GB 小時、250 vCPU 分鐘，另計載入期間的記憶體和磁碟、提早啟動的時間及 Worker 和 Durable Object 的用量。依[計費表](https://developers.cloudflare.com/containers/platform/pricing/)扣掉剩餘內含額度後分項計算。密集發題目會共用實例，交替驗證可省去換代載入。只拿題目沒送出也會叫醒兩代，持續拿題目能讓兩代一直運轉。
 
 iOS 的完整過卡測試在同一台 runner 跑模擬器和原生 HTTP 驗證服務。測試先送一份無效的 G3 封包載入金鑰，再啟動 App 的過卡測試。本機驗證程式用四條 Rayon 執行緒，判定期限為 20 秒。在 macOS arm64 以一份有效 G3 假卡證明量三次，載入金鑰後，一條執行緒花 0.76–0.80 秒，四條花 0.25–0.27 秒。Linux 映像容量測試使用一條執行緒、映像的 10 秒驗證時限與 Worker 的 35 秒請求期限。
 
@@ -19,7 +27,9 @@ pnpm exec wrangler tail --env test --env-file=/dev/null --format json --method P
 
 原始 tail 的請求標頭可能帶 IP，**不要保存原始輸出或貼到 issue、PR 或聊天**。只擷取 `submit_timing` 事件，回報時分享不含請求編號的彙整。這是 Worker 的即時輸出。原有連線紀錄及其保存期限見[連線紀錄](connection-log.md)。
 
-維護者用 G3 卡片，固定裝置和網路。每輪先閒置超過 5 分鐘，送 G3 第一筆，緊接用同代再送一筆，重複兩到三輪。有兩代卡時，可在同代兩筆後換另一代送一筆，再緊接用換代後的同代送一筆。另從另一代起跑一輪，以量到兩個方向。每筆用新題目。用 `cold_start` 確認是否啟動或共等該次啟動，用 `key_loaded` 確認是否載入。沒有收到事件，或預期冷啟動的首筆顯示實例仍暖時，另記量測條件並補跑。
+驗收時，維護者先讓兩個驗證實例閒置超過 5 分鐘，期間不取題目。照正常流程過卡，先 G2 再 G3，另一輪閒置後反過來。每筆取新題目，也用 iPhone 不停在確認畫面的更新流程量一輪。從裝置送出 `records` 到讀完回應，逐筆核對是否在 10 秒內。另記發題目到送出的間隔，區分剛部署和閒置後的第一筆。
+
+`cold_start` 和 `key_loaded` 只描述送出這筆請求時的工作。兩者都是 false 也可能還在等先前叫醒的金鑰載入。若 `verifier_rtt_ms` 明顯高於驗證時間，需考慮這段排隊、轉送和同代併發的影響。
 
 一筆已計入題目送出次數的請求，若 Worker 準備好回應，會輸出一行 JSON。用 `id` 對應回應的 `X-Request-Id`，`issuer` 是 G2 或 G3。各耗時都是毫秒：
 
@@ -44,7 +54,7 @@ pnpm exec wrangler tail --env test --env-file=/dev/null --format json --method P
 | G2 | 4.98–5.35 秒 | 0.71–1.03 秒 | 1.14 GiB |
 | G3 | 6.06–6.50 秒 | 0.81–1.25 秒 | 1.35 GiB |
 
-載入金鑰占了第一筆的大半時間，所以同一代的後續請求共用已載入的金鑰。Container 採需求啟動，閒置五分鐘後停止。換代時先釋放舊金鑰再載入另一把。
+載入金鑰占了第一筆的大半時間，所以同一代的後續請求共用已載入的金鑰。以下交錯測試量的是分代前共用一個實例的情況，換代時先釋放舊金鑰再載入另一把。
 
 ### 兩代同時送出
 

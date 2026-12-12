@@ -79,7 +79,7 @@ class Verifier:
             f"timer_sent_kill={timer_sent_kill} exit={child.poll()} elapsed={monotonic() - started:.3f}s"
         )
 
-    def verify(self, digest, body, timing=None):
+    def warm(self, digest, timing=None):
         proof_bytes, input_count = CIRCUITS[digest]
         key_state = "reused"
         key_load_ms = 0
@@ -111,6 +111,15 @@ class Verifier:
                           f"pid={self.child.pid} elapsed={monotonic() - began:.3f}s", file=sys.stderr, flush=True)
             if timing is not None:
                 timing.update(key_loaded=key_state != "reused", key_load_ms=key_load_ms)
+            return key_state
+        except OSError:
+            self.close()
+            raise
+
+    def verify(self, digest, body, timing=None):
+        key_state = self.warm(digest, timing)
+        proof_bytes, input_count = CIRCUITS[digest]
+        try:
             frame = struct.pack(">II", proof_bytes, input_count) + body
             verify_started = monotonic() if timing is not None else 0
             verdict = self.exchange(self.verdict_timeout, (b"valid\n", b"invalid\n"), key_state, frame)
@@ -185,7 +194,8 @@ class ProofHandler(BaseHTTPRequestHandler):
     def reply(self, status, body=b"", timing=None):
         self.timing_status = status
         self.send_response(status)
-        self.send_header("Content-Length", str(len(body)))
+        if status != 204:
+            self.send_header("Content-Length", str(len(body)))
         if timing:
             value = f"{int(timing['key_loaded'])},{timing['key_load_ms']}"
             if "verify_ms" in timing:
@@ -202,10 +212,22 @@ class ProofHandler(BaseHTTPRequestHandler):
             self.build_tree()
             return
         path = self.path.split("/")
-        if len(path) != 3 or path[1] != "verify" or path[2] not in CIRCUITS:
+        if len(path) != 3 or path[1] not in ("verify", "warm") or path[2] not in CIRCUITS:
             self.reply(404)
             return
         digest = path[2]
+        if path[1] == "warm":
+            if (self.headers.get_all("Content-Length") not in (None, ["0"])
+                    or self.headers.get("Transfer-Encoding") is not None):
+                self.reply(400)
+                return
+            try:
+                self.server.verifier.warm(digest)
+            except OSError:
+                self.reply(503)
+                return
+            self.reply(204)
+            return
         proof_bytes, input_count = CIRCUITS[digest]
         expected = proof_bytes + 32 * input_count
         if (self.headers.get_all("Content-Length") != [str(expected)]

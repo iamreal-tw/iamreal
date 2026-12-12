@@ -10,6 +10,7 @@
 //
 // test/bundle.test.ts checks that the deploy build holds nothing of the
 // test build.
+import type { TestContainerUrl } from "../test-build/card-door.ts";
 import { WORKER_DIR, bundleWorker } from "../scripts/deploy.ts";
 import type { IssuerKey } from "../src/issuers.ts";
 
@@ -18,7 +19,7 @@ export { WORKER_DIR };
 export interface TestBuildValues {
   /** The fake MOICA's origin. */
   readonly moica: string;
-  readonly proofContainerUrl?: string;
+  readonly proofContainerUrl?: TestContainerUrl;
   readonly requestTiming?: boolean;
   readonly issuers: readonly IssuerKey[];
   /** How long the mirror waits for the fake MOICA, in milliseconds. */

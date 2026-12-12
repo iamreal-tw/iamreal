@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { TREE_URL, containerTreeBuilder } from "./container-tree.ts";
 import { CONTAINER_TIMING_HEADER, SUBMIT_TIMING_HEADER, elapsedMs, submitTimingEnabled } from "./submit-timing.ts";
-import { containerVerifier, type ProofVerifier } from "./verify.ts";
+import { containerVerifier, type ContainerVerifier } from "./verify.ts";
 
 const PORT = 8080;
 const IDLE_MS = 5 * 60 * 1_000;
@@ -76,8 +76,8 @@ export class ProofContainer extends DurableObject<Env> {
   }
 }
 
-export function proofVerifierOf(env: Env): ProofVerifier {
-  return containerVerifier((request) => env.PROOF_CONTAINER.getByName("proof").fetch(request));
+export function proofVerifierOf(env: Env): ContainerVerifier {
+  return containerVerifier((request, instance) => env.PROOF_CONTAINER.getByName(instance).fetch(request));
 }
 
 export function crlTreeBuilderOf(env: Env, timeoutMs: number) {
