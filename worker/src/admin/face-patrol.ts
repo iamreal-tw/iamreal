@@ -1,0 +1,167 @@
+// ADR-0043: only the public picture and the two public names cross the
+// service boundary. A licence kind alone does not identify the terms in force.
+import { hexOf } from "iamreal-protocol/bytes.ts";
+import { FACES_KEY, faceKey, facesOfLines, isFaceCode, seriesOfLines } from "../face-list.ts";
+import { taiwanDate } from "./time.ts";
+import { patrolService, type PatrolService, type Submission } from "./patrol-service.ts";
+
+interface PublicFiles {
+  get(key: string): Promise<{ text(): Promise<string>; arrayBuffer(): Promise<ArrayBuffer> } | null>;
+}
+
+type Condition = Headers | { etagMatches: string };
+
+interface Store {
+  get(key: string): Promise<{ etag: string; text(): Promise<string> } | null>;
+  put(key: string, text: string, options: { onlyIf: Condition }): Promise<unknown>;
+}
+
+const KEY = "admin/face-patrol.json";
+interface Concern {
+  parts: readonly (keyof Submission | "terms")[];
+  created: number;
+  result: "dismissed" | "handled" | null;
+}
+
+interface Progress {
+  day: string;
+  checked: Record<string, { version: string; concern?: Concern }>;
+}
+
+const LIFETIME = 90 * 86_400_000;
+const HOUR = 3_600_000;
+
+interface Snapshot {
+  state: Progress;
+  onlyIf: Condition;
+}
+
+async function read(store: Store, now: () => Date, ahead = 0): Promise<Snapshot> {
+  const file = await store.get(KEY);
+  const state: Progress = file ? JSON.parse(await file.text()) : { day: "", checked: {} };
+  const onlyIf = file ? { etagMatches: file.etag } : new Headers({ "If-None-Match": "*" });
+  const cutoff = now().getTime() + ahead - LIFETIME;
+  let changed = false;
+  for (const item of Object.values(state.checked)) {
+    if (item.concern && item.concern.created <= cutoff) {
+      delete item.concern;
+      changed = true;
+    }
+  }
+  if (changed) {
+    await save(store, { state, onlyIf });
+    return read(store, now);
+  }
+  return { state, onlyIf };
+}
+
+// A single conditional write keeps a decision and its original deadline
+// together. Concurrent jobs cannot overwrite a decision or revive a case.
+async function save(store: Store, { state, onlyIf }: Snapshot) {
+  if (await store.put(KEY, JSON.stringify(state), { onlyIf }) === null) throw new Error("patrol changed");
+}
+
+async function listed(data: PublicFiles) {
+  const text = await (await data.get(FACES_KEY))?.text() ?? "";
+  const series = new Map(seriesOfLines(text).map(s => [s.code, s.name]));
+  // Timestamps can tie. Index just the positions in the append-only file;
+  // face-list.ts still decides membership and which names are current.
+  const listing = new Map<string, number>();
+  const edits = new Map<string, { name: string; series: string | null; line: number }>();
+  const renames = new Map<string, { name: string; line: number }>();
+  text.split("\n").forEach((raw, i) => {
+    if (!raw) return;
+    const { action, code, name, series = null } = JSON.parse(raw);
+    if (action === "list") {
+      listing.set(code, i + 1);
+      if (!edits.has(code)) edits.set(code, { name, series, line: 0 });
+    } else if (action === "update") {
+      const last = edits.get(code);
+      if (last?.name !== name || last?.series !== series) edits.set(code, { name, series, line: i + 1 });
+    } else if (action === "series" && renames.get(code)?.name !== name) {
+      renames.set(code, { name, line: i + 1 });
+    }
+  });
+  return facesOfLines(text, false).filter(f => f.unlistedAt === null).map(f => {
+    const line = listing.get(f.code)!;
+    const version = [line, edits.get(f.code)!.line, f.series === null ? 0 : renames.get(f.series)!.line].join("-");
+    return { code: f.code, version, line, sha256: f.sha256, name: f.name, series: f.series === null ? null : series.get(f.series)! };
+  });
+}
+
+type Work = Awaited<ReturnType<typeof listed>>[number];
+
+async function current(data: PublicFiles, work: Work) {
+  return (await listed(data)).some(w => w.code === work.code && w.version === work.version);
+}
+
+async function check(data: PublicFiles, work: Work, service: PatrolService): Promise<Concern["parts"] | null> {
+  if (!service.authorized(work.code, work.line)) return ["terms"];
+  if (!/^[0-9a-f]{64}$/.test(work.sha256)) throw new Error("invalid picture key");
+  const image = await (await data.get(faceKey(work.sha256)))?.arrayBuffer();
+  if (!image || hexOf(new Uint8Array(await crypto.subtle.digest("SHA-256", image))) !== work.sha256) throw new Error("missing or incorrect picture");
+  if (!await current(data, work)) return null;
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new Error("patrol timeout"));
+      }, 10_000);
+    });
+    const input = { image: new Uint8Array(image), name: work.name, series: work.series };
+    const parts = await Promise.race([service.inspect(input, controller.signal), timeout]);
+    if (!Array.isArray(parts) || parts.some(p => p !== "image" && p !== "name" && p !== "series")) throw new Error("invalid patrol reply");
+    return [...new Set(parts)];
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+export async function runPatrol(data: PublicFiles, store: Store, now: () => Date, service: PatrolService | null = patrolService) {
+  // Sweep before the next hourly tick would exceed 90 days. Even with
+  // the provider disabled, and even on days with no new listings.
+  let snapshot = await read(store, now, HOUR);
+  const day = taiwanDate(now().getTime());
+  if (!service || snapshot.state.day === day) return;
+  for (const work of await listed(data)) {
+    if (snapshot.state.checked[work.code]?.version === work.version || !isFaceCode(work.code)) continue;
+    let parts;
+    try {
+      parts = await check(data, work, service);
+      if (!parts || !await current(data, work)) continue;
+    } catch {
+      // Leave this version outstanding for tomorrow. Never log a provider
+      // response (even an error), and let the rest of the round proceed.
+      continue;
+    }
+    const concern = parts.length ? { parts, created: now().getTime(), result: null } : undefined;
+    snapshot.state.checked[work.code] = { version: work.version, concern };
+    await save(store, snapshot);
+    snapshot = await read(store, now);
+  }
+  snapshot.state.day = day;
+  await save(store, snapshot);
+}
+
+export async function patrolQueue(data: PublicFiles, store: Store, now: () => Date) {
+  const works = await listed(data);
+  const { state } = await read(store, now);
+  return works.flatMap(work => {
+    const checked = state.checked[work.code];
+    if (checked?.version !== work.version || !checked.concern) return [];
+    return [{ ...work, ...checked.concern, expires: checked.concern.created + LIFETIME }];
+  });
+}
+
+export async function resolveConcern(data: PublicFiles, store: Store, now: () => Date, code: string, version: string, result: "dismissed" | "handled") {
+  const work = (await listed(data)).find(w => w.code === code && w.version === version);
+  if (!work) return false;
+  const snapshot = await read(store, now);
+  const checked = snapshot.state.checked[code];
+  if (checked?.version !== version || checked.concern?.result !== null) return false;
+  checked.concern.result = result;
+  await save(store, snapshot);
+  return true;
+}

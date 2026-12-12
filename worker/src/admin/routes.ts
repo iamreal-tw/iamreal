@@ -66,6 +66,9 @@ export const ADMIN_ROUTES = [
   { method: "POST", path: "/admin/face-settings/faces/drop", changes: true, who: ["maintainer"], what: "takes a face out of a category, or of the row: `category`, `face`; 303 to it" },
   { method: "POST", path: "/admin/face-settings/series", changes: true, who: ["maintainer"], what: "makes a series of the official faces, or names one again: `code` (empty to make one, whose code the server makes), `name`; 303 to the settings" },
   { method: "POST", path: "/admin/face-settings/default", changes: true, who: ["maintainer"], what: "sets the default face: `face`, a code, or empty for the one the Worker draws; 303 to the settings" },
+  { method: "GET", path: "/admin/patrol", changes: false, who: ["maintainer"], what: "patrol concerns and decisions for current public versions" },
+  { method: "GET", path: "/admin/patrol/image", changes: false, who: ["maintainer"], what: "public PNG for the case identified by code and version" },
+  { method: "POST", path: "/admin/patrol", changes: true, who: ["maintainer"], what: "record a human decision for one pending version without changing the listing" },
 ] as const satisfies readonly AdminRoute[];
 
 /** A route as `<method> <path>`, the key of its answer (index.ts, ANSWERS). */

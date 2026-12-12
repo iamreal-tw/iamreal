@@ -7,6 +7,7 @@
 // studio may ask (for-studio.ts), which no domain leads to.
 import { CRL_CATCH_UP_MS, CRL_SOURCES, CRL_TIMEOUT_MS, CRL_TREE_TIMEOUT_MS, ISSUERS, now } from "#target";
 import { admin, isAdminHost, isAdminPath, notOnThisDomain } from "./admin/index.ts";
+import { runPatrol } from "./admin/face-patrol.ts";
 import { clearLeftOver } from "./admin/feedback-store.ts";
 import { api, isApiPath } from "./api.ts";
 import { cardFacesOf } from "./card-faces.ts";
@@ -152,6 +153,12 @@ export default {
       await countTotals(env.CONNECTION_LOG, asked, now());
     } catch (e) {
       console.error(JSON.stringify({ event: "count_totals_not_made", error: e instanceof Error ? e.name : "unknown" }));
+    }
+    // Expire cases hourly, inspect changes once a day, independently of publishing.
+    try {
+      await runPatrol(env.DATA, env.CONNECTION_LOG, now);
+    } catch {
+      console.error(JSON.stringify({ event: "face_patrol_incomplete" }));
     }
     if (mirrorFailed !== null) throw mirrorFailed.error;
   },
