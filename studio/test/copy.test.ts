@@ -66,15 +66,19 @@ test("the page of an account that waits is the copy file's", () => {
 });
 
 test("the pending registration and its other states use the copy file", () => {
-  const [title, instructions, label, message, button, ...rest] = block(COPY, "等待確認").filter(Boolean);
+  const waiting = block(COPY, "等待確認");
+  const [title] = waiting;
   const page = registrationPage(SETTING, "alice", { status: "waiting", code: "7K2Q9F" });
+  const message = waiting.find((line) => line.startsWith("我申請"));
+  assert.ok(message);
   assert.ok(page.includes(`readonly>${message}</textarea>`));
   const [copied, failed] = block(COPY, "等待確認", 1);
   assert.ok(page.includes(`data-copied="${copied}" data-failed="${failed}"`));
-  assert.equal(textOf(page), bar() + shown([title!, instructions!, label!, message!, button!, ...rest]));
+  assert.equal(textOf(page), bar() + shown(waiting));
   for (const [status, copy] of [["expired", 2], ["taken", 3], ["rejected", 4], ["reserved", 5]] as const) {
     const lines = block(COPY, "等待確認", copy);
-    const tail = status === "expired" ? ["[ 取得新代碼 ]", "[ 登出 ]", "[刪除帳號](網址)"] : ["[ 登出 ]", "[刪除帳號](網址)"];
+    const actions = ["[ 登出 ]", "[刪除帳號](網址)", "[樣板和例圖](網址)"];
+    const tail = status === "expired" ? ["[ 取得新代碼 ]", ...actions] : actions;
     assert.equal(textOf(registrationPage(SETTING, "alice", { status })), bar() + shown([...(status === "expired" || status === "reserved" ? [title!] : []), ...lines, ...tail]));
   }
 });

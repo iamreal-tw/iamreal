@@ -58,11 +58,12 @@ if (document.querySelector("#work-editor")) {
   const comparison = document.querySelector("#picture-comparison");
   const compare = document.querySelector("#picture-compare");
   const restore = document.querySelector("#picture-restore");
-  const [shortAccount, longAccount] = ${JSON.stringify(CHECK_ACCOUNTS)};
+  const shortAccount = ${JSON.stringify(CHECK_ACCOUNTS[0])};
+  const defaultChoice = previewChoice.querySelector("input[checked]");
   const widths = ${JSON.stringify(accountWidths)};
   const sizes = ${JSON.stringify(ACCOUNT_SIZES)};
   const byLength = ${JSON.stringify(sizesByLength)};
-  let shownAccount = shortAccount;
+  let shownAccount = defaultChoice.dataset.account;
   const selectedWork = document.querySelector(".works [aria-current=page]");
   const request = window.fetch.bind(window);
   const value = (name) => editor.elements.namedItem(name).value;
@@ -93,7 +94,8 @@ if (document.querySelector("#work-editor")) {
 
   function drawComparison() {
     if (comparison.hidden) return;
-    const which = previewChoice.querySelector("input:checked").value === "long" ? "long" : "short";
+    const choice = previewChoice.querySelector("input:checked").value;
+    const which = choice === "custom" ? "short" : choice;
     const card = document.querySelector(".preview-" + which + " .proof-card");
     const before = card.cloneNode(true);
     before.querySelector("img.face").src = previousUrl;
@@ -105,7 +107,7 @@ if (document.querySelector("#work-editor")) {
     comparison.hidden = !open;
     compare.setAttribute("aria-expanded", String(open));
     if (open) drawComparison();
-    else for (const card of comparison.querySelectorAll(".live-card")) card.replaceChildren();
+    else for (const card of comparison.querySelectorAll("#picture-before, #picture-after")) card.replaceChildren();
   }
 
   function clearPreviousPicture() {
@@ -116,10 +118,10 @@ if (document.querySelector("#work-editor")) {
   }
 
   function drawPreviewAccount() {
-    const choice = previewChoice.querySelector("input[name=preview]:checked").value;
-    customField.hidden = choice !== "custom";
-    if (choice !== "custom") {
-      shownAccount = choice === "long" ? longAccount : shortAccount;
+    const choice = previewChoice.querySelector("input[name=preview]:checked");
+    customField.hidden = choice.value !== "custom";
+    if (choice.value !== "custom") {
+      shownAccount = choice.dataset.account;
       showAccount(shortAccount);
       return;
     }
@@ -398,7 +400,7 @@ if (document.querySelector("#work-editor")) {
     clearPreviousPicture();
   });
 
-  previewChoice.querySelector('input[value="short"]').checked = true;
+  defaultChoice.checked = true;
   customInput.value = "";
   customChoice.hidden = false;
   previewChoice.addEventListener("input", drawPreviewAccount);
