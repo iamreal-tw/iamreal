@@ -86,7 +86,7 @@ export type Publication = Omit<StudioWork, "code" | "shade"> & PublicationQuery 
   readonly agree: true;
 };
 
-export type PublicationStatus = ListingStatus | { readonly result: "reserved" };
+export type PublicationStatus = ListingStatus | { readonly result: "reserved" } | { readonly result: "refused" };
 
 /** The two totals that may cross from the studio to the back end. */
 export interface ReviewCounts {

@@ -130,6 +130,7 @@ const stateOf = (work: Work): string => {
   if (work.state === "returned") return "被退回";
   if (work.listed !== null) return `${dayOf(work.listed.at)} 上架`;
   if (work.state === "approved") return "已通過審核";
+  if (!completeCheck(work.contrasts)) return "草稿";
   return tooFaint(work.contrasts).length === 0 ? "草稿，字和記號都清楚" : "草稿，有字或記號不清楚";
 };
 
@@ -354,6 +355,7 @@ ${details}
 
 /** Only automatic rules with a pass or fail result contribute to the total. */
 function guidelineChecks(work: Work): Html {
+  if (!completeCheck(work.contrasts)) return html`<p role="alert">無法取得完整的對比結果。</p>`;
   if (mayChange(work)) return checked(work, true);
   const contrasts = leastOf(work.contrasts);
   const result = (ratio: number) => ({
@@ -530,8 +532,9 @@ ${missing.map((m) => html`<li>${MISSING[m]}</li>`)}
 
 function appearanceResult(work: Work, appearance: typeof APPEARANCES[number]): string {
   const results = work.appearanceContrasts?.[appearance] ?? (appearance === appearanceOf(work) ? work.contrasts : undefined);
-  const minimum = results === undefined ? undefined : Math.min(...results.map(({ contrast }) => contrast));
-  return minimum === undefined ? "尚無結果" : `最低對比 ${contrastShown(minimum)}:1 · ${minimum >= CONTRAST_LEAST ? "通過" : "未通過"}`;
+  if (!completeCheck(results)) return "尚無結果";
+  const minimum = Math.min(...results.map(({ contrast }) => contrast));
+  return `最低對比 ${contrastShown(minimum)}:1 · ${minimum >= CONTRAST_LEAST ? "通過" : "未通過"}`;
 }
 
 function appearanceChoices(work: Work, owner: string | null): Html {
@@ -838,9 +841,9 @@ ${(publication?.paragraphs ?? TERMS).map((p) => html`<p>${p}</p>`)}
 ${publication ? html`<input type="hidden" name="publish" value="${owner ?? ""}">` : ""}
 <label class="check"><input type="checkbox" name="rights" value="yes" required> ${CONFIRM_RIGHTS}</label>
 <label class="check"><input type="checkbox" name="agree" value="yes" required> ${AGREE_TO_TERMS}</label>
-<noscript><p>本網站只會送出已儲存的作品內容。如有修改，請先按「儲存作品」再${publication ? "發布" : "送審"}。</p></noscript>
+<noscript><p>${publication ? "啟用 JavaScript 後才能發布作品。" : "本網站只會送出已儲存的作品內容。如有修改，請先按「儲存作品」再送審。"}</p></noscript>
 <div id="work-submit-note" role="status">${note}</div>
-<div id="work-submit"><button type="submit"${canSubmit ? "" : html` disabled`}>${publication ? "發布" : "送審"}</button></div>
+<div id="work-submit"><button type="submit"${!canSubmit ? html` disabled` : publication ? html` disabled data-publish-ready` : ""}>${publication ? "發布" : "送審"}</button></div>
 ${publication ? "" : html`<p class="note">送審之後不能修改。審核的結果會顯示在作品的頁面上；作品上架或被退回時，會寄信通知你。</p>`}
 </form>
 </div>

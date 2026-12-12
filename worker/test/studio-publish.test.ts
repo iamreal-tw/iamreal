@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { after, before, test } from "node:test";
-import { FACES_KEY, faceKey, facePageCopyKey, facesOfLines } from "../src/face-list.ts";
+import { FACES_CACHE, FACES_KEY, FACES_TYPE, faceKey, facePageCopyKey, facesOfLines } from "../src/face-list.ts";
 import type { Publication, PublicationQuery, PublicationStatus, StudioListing } from "../src/studio-listing.ts";
 import { darkPicture, lightPicture } from "./face-pictures.ts";
 import { CARD_A, cardStarting, getPage, pagesWorld, r } from "./pages.ts";
@@ -91,6 +91,28 @@ test("one operation owns a fresh code, including when the PNG is shared", async 
   assert.ok(other.came === "listed" && other.code !== a.code && other.picture === a.picture);
 });
 
+test("a definitive refusal prevents a delayed retry of the same operation after topics reopen", async () => {
+  const asked = { ...work(), categories: ["nature"] };
+  assert.equal((await publish(asked)).came, "refused");
+  assert.equal((await status(asked)).result, "refused");
+  assert.equal(await worker.faces.setCategory("nature", "自然", 4, []), "done");
+  assert.equal((await publish(asked)).came, "refused");
+  assert.equal((await publish({ ...asked, revision: 3, operation: id() })).came, "listed");
+});
+
+test("an interrupted credit change blocks the old signature before any upload", async () => {
+  const asked = work();
+  const before = await history();
+  const interrupted = before + JSON.stringify({ action: "designer", time: "2026-12-12T00:00:00Z", designer: asked.designer, threads: "bob" }) + "\n";
+  await worker.putFile(FACES_KEY, interrupted, FACES_CACHE, FACES_TYPE);
+  try {
+    assert.equal((await publish(asked)).came, "not_written");
+    assert.equal(await history(), interrupted);
+  } finally {
+    await worker.putFile(FACES_KEY, before, FACES_CACHE, FACES_TYPE);
+  }
+});
+
 test("the original operation alone completes an unconfirmed append, without a second public line", async () => {
   const asked = { ...work(), name: "山" };
   const prior = await history();
@@ -145,6 +167,10 @@ test("neither a replay nor another work can replace a corrupt shared original or
       assert.equal((await publish(work())).came, "not_written");
       assert.equal(await history(), before);
       assert.equal(new TextDecoder().decode((await worker.files(key))[0]!.bytes), "wrong PNG");
+      await worker.deleteFile(key);
+      assert.equal((await publish(asked)).came, "not_written");
+      assert.equal((await status(asked)).result, "partial");
+      assert.deepEqual(await worker.files(key), []);
     } finally {
       await worker.putFile(key, original!.bytes, original!.cacheControl, original!.contentType);
     }
@@ -164,6 +190,12 @@ test("the first receipt survives removal but a replay cannot authorize relisting
   assert.deepEqual(await publish(asked), { came: "refused", why: "unlisted" });
   assert.equal(await worker.faces.relist(receipt.code), "authorization_required");
   assert.equal(await history(), before);
+});
+
+test("a staged backend still accepts actual legacy approvals", async () => {
+  const { id, name, threads, ink, shade, designer, series, categories, picture } = work();
+  const approved = await worker.faces.listForStudio({ id, code: null, name, threads, ink, shade, designer, series, categories, picture });
+  assert.equal(approved.came, "listed");
 });
 
 test("the holder's rendered proof card and sharing image survive a conflicting replay and a new code", async () => {

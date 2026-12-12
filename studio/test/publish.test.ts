@@ -4,7 +4,7 @@ import { after, before, test } from "node:test";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { block } from "../../worker/test/copy.ts";
 import { darkPicture, lightPicture } from "../../worker/test/face-pictures.ts";
-import { publicationPage, submitPage } from "../src/work-pages.ts";
+import { publicationPage, submitPage, workPage } from "../src/work-pages.ts";
 import type { Work } from "../src/work.ts";
 import { originalTopics } from "../test-build/topics.ts";
 import { TERMS_SHA256 } from "../src/terms.ts";
@@ -61,11 +61,14 @@ test("publication messages use the approved copy, and an incomplete check disabl
     series: null, revision: 2, pictureVersion: 1, submitted: null, reason: null, reasonRules: [], listed: null,
   };
   const edition = { hash: terms, paragraphs: publicationText };
-  const [, changed, incomplete] = block("studio-publish.md", "作品資料", 1);
+  const [, changed, incomplete, canvas] = block("studio-publish.md", "作品資料", 1);
   for (const publication of [null, edition]) {
     const body = submitPage(VARS.STUDIO, work, null, { publication, topics: originalTopics });
     assert.ok(body.includes(incomplete!) && body.includes('<button type="submit" disabled>' + (publication ? "發布" : "送審")));
   }
+  const editor = workPage(VARS.STUDIO, work);
+  assert.ok(editor.includes(canvas!));
+  assert.doesNotMatch(editor, /Infinity|最低對比 [^<]*通過|草稿，字和記號都清楚/);
   const details = submitPage(VARS.STUDIO, work, "changed", { publication: edition });
   assert.ok(details.includes(changed!));
   const pages = (["pending", "refused", "retry", "not_mailed"] as const).map(result => publicationPage(VARS.STUDIO, work, result));
@@ -82,7 +85,7 @@ test("only the configured edition shows publication and its complete terms", asy
   assert.equal((await post(path, { ...AGREED, terms, revision: "2", publish: "alice" })).status, 400);
   await studio.setSettings(enabled);
   const body = await page(path);
-  assert.ok(body.includes(">發布</button>") && body.includes(terms));
+  assert.ok(body.includes('disabled data-publish-ready>發布</button>') && body.includes(terms));
   assert.ok(!body.includes("送審"));
   for (const section of ["作品資料", "權利摘要"]) {
     for (const line of block("studio-publish.md", section)) assert.ok(body.includes(line), line);
@@ -244,9 +247,34 @@ test("the bound Workers publish the exact preview with no review, including ink 
     assert.deepEqual(series, [{ code: face.series, name: "海邊", designer: face.designer }]);
     assert.ok((await page(path)).includes("/faces/" + face.code));
     assert.equal((await studio.mails()).length, 1);
+    // Lose the back end's acknowledgement after the public line was written.
+    // This work has its own PNG. The public line must keep both sizes available.
+    const second = await draft();
+    await backEnd.faces.failWrites("unconfirmed");
+    try {
+      const response = await post(second + "/submit", consent);
+      assert.ok((await response.text()).includes("上架結果尚未確認"));
+    } finally {
+      await backEnd.faces.failWrites(false);
+    }
+    const pictures = await backEnd.files("faces/");
+    assert.equal(pictures.filter(f => f.contentType === "image/png").length, 4);
+    const check = await post(second + "/submit", { action: "check", revision: "2" });
+    assert.ok((await check.text()).includes("重試這次發布"));
+    assert.deepEqual(await studio.mails(), []);
+    const retry = () => post(second + "/submit", { action: "retry", revision: "2" });
+    await Promise.all([retry(), retry()]);
+    const listed = (await backEnd.faces.now()).faces;
+    assert.equal(listed.length, 2);
+    const recovered = listed.find(f => f.name === "夜晚")!;
+    assert.ok((await page(second)).includes("/faces/" + recovered.code));
+    const mails = await studio.mails();
+    assert.equal(mails.length, 1);
+    assert.ok(mails[0]!.text.includes("/faces/" + recovered.code));
+
     assert.equal((await post("/account/delete", { confirm: "yes" })).status, 303);
     assert.deepEqual((await studio.stored()).publications, []);
-    assert.deepEqual((await backEnd.faces.now()).faces, faces);
+    assert.deepEqual((await backEnd.faces.now()).faces, listed);
   } finally {
     await pair.studio.close();
     studio = local;

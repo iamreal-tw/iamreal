@@ -16,7 +16,7 @@
 import type { AskedByStudio, Publication, ListingQuery, ListingStatus, StudioListing, StudioRefusal } from "../../worker/src/studio-listing.ts";
 import { faceKey, isFaceCode, isSeriesCode } from "../../worker/src/face-list.ts";
 import { accountsOf } from "./accounts.ts";
-import { publicationTerms } from "./terms.ts";
+import { hex, publicationTerms } from "./terms.ts";
 import { sendMail } from "./mail.ts";
 import type { StudioSetting } from "./setting.ts";
 
@@ -92,7 +92,11 @@ export async function publishWork(env: Env, setting: StudioSetting, work: Public
   const accounts = accountsOf(env);
   const backend = env.BACK_END as unknown as AskedByStudio;
   const digest = await crypto.subtle.digest("SHA-256", work.picture as Uint8Array<ArrayBuffer>);
-  const sha256 = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  const sha256 = hex(digest);
+  const release = async () => {
+    await accounts.refusePublication(query);
+    return "refused" as const;
+  };
   let unlisted = false;
   let answer: StudioListing;
   try {
@@ -100,6 +104,7 @@ export async function publishWork(env: Env, setting: StudioSetting, work: Public
       answer = await backend.publish(work);
     } else {
       const status = await backend.publicationStatus(query);
+      if (status.result === "refused") return await release();
       if (status.result === "reserved" || status.result === "not_written") {
         if ((await publicationTerms(env))?.hash !== work.terms) return "pending";
         if (action === "check") return "retry";
@@ -113,9 +118,8 @@ export async function publishWork(env: Env, setting: StudioSetting, work: Public
     }
     if (answer?.came === "refused") {
       // A delayed refusal must not release a work with a reserved code or a public line.
-      if (answer.why === "unlisted" || (await backend.publicationStatus(query)).result !== "not_written") return "pending";
-      await accounts.refusePublication(query);
-      return "refused";
+      if ((await backend.publicationStatus(query)).result !== "refused") return "pending";
+      return await release();
     }
   } catch {
     return "pending";

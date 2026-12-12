@@ -515,6 +515,7 @@ if (document.querySelector("#work-editor")) {
     schedule();
   }
   editor.addEventListener("input", changed);
+  if (confirmation && submit.querySelector("[data-publish-ready]")) submit.querySelector("button").disabled = false;
   options?.addEventListener("input", changed);
   editor.addEventListener("submit", (event) => {
     event.preventDefault();

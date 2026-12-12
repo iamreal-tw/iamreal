@@ -42,7 +42,7 @@ import worker from "../src/index.ts";
 import { LegacyInbox } from "../src/notice.ts";
 import { reconcileLegacy, type LegacyEvidence } from "../src/review/index.ts";
 import { Accounts as DeployedAccounts, SUBMISSION_COLUMNS, accountsOf, legacyInventory, returnLegacyDraft, type LegacyWork } from "../src/accounts.ts";
-import type { AskedByStudio, ListingStatus, Publication, StudioListing, StudioWork } from "../../worker/src/studio-listing.ts";
+import type { AskedByStudio, ListingStatus, Publication, PublicationStatus, StudioListing, StudioWork } from "../../worker/src/studio-listing.ts";
 import { now, setTestAccessCerts, setTestClock, takeAccessCertsAsked } from "./target.ts";
 
 let testSettings: Record<string, unknown> = {};
@@ -122,7 +122,8 @@ const backEnd: AskedByStudio = {
   publish: fakeListing,
   async publicationStatus() {
     if (backEndDoes === "throws") throw new Error("no answer");
-    return (testSettings.TEST_STATUS as ListingStatus | undefined) ?? { result: "not_written" };
+    if ("TEST_STATUS" in testSettings) return testSettings.TEST_STATUS as PublicationStatus;
+    return { result: backEndDoes && typeof backEndDoes === "object" && "came" in backEndDoes && backEndDoes.came === "refused" ? "refused" : "not_written" };
   },
   list: fakeListing,
 };

@@ -38,7 +38,9 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
 
   /** Lists a work a maintainer approved. Asked again for the same one, it gives the face that is there. */
   list(work: StudioWork): Promise<StudioListing> {
-    if ("operation" in work || publicationEdition(this.env)) return Promise.resolve({ came: "refused", why: "licence" });
+    // The back end can deploy first. A staged edition cannot strand approvals
+    // that the studio still issues under review terms.
+    if ("operation" in work || "terms" in work || "rights" in work || "agree" in work) return Promise.resolve({ came: "refused", why: "licence" });
     return facesOf(this.env).whileListing(work.designer, work.id, () => listStudioWork(this.env, work));
   }
 
@@ -50,7 +52,13 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
     }
     if (Object.keys(work).some(key => !["designer", "id", "threads", "name", "series", "categories", "ink", "shade",
       "picture", "operation", "revision", "terms", "rights", "agree"].includes(key))) return { came: "refused", why: "code_taken" };
-    return facesOf(this.env).whileListing(work.designer, work.id, () => listStudioWork(this.env, work));
+    const faces = facesOf(this.env);
+    const { designer, id, operation, revision } = work;
+    return faces.whileListing(designer, id, async () => {
+      const result = await listStudioWork(this.env, work);
+      if (result.came === "refused") await faces.finishRefusal({ designer, id, operation, revision });
+      return result;
+    });
   }
 
   async publicationStatus(query: PublicationQuery): Promise<PublicationStatus> {

@@ -58,6 +58,7 @@ import { generatedDesigner } from "../../worker/src/generated-id.ts";
 import type { Account, Listed, Listing, NewOnes, Signup, ThreadsRegistration, ThreadsConfirmation } from "./account.ts";
 import type { CodeLimits, StudioSetting } from "./setting.ts";
 import { type AppearanceContrasts, type Approval, type InReview, type PictureKind, type Pictures, type Series, type SeriesChoice, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, WORKS_MOST_ALL, type Work, type WorkFields, type WorkState, appearanceOf, completeCheck, mayChange, missingOf } from "./work.ts";
+import { hex } from "./terms.ts";
 import { confirmThreads } from "./threads.ts";
 import type { AskedByStudio, DesignerThreadsChange, ListingQuery, Publication, PublicationQuery, ReviewCounts, StudioWork } from "../../worker/src/studio-listing.ts";
 
@@ -87,7 +88,6 @@ const uploadsOf = (designer: string): string => `uploads:${designer}`;
 /** The most bytes of a picture in one row: 1 MiB. */
 const PART_BYTES = 1024 * 1024;
 
-const hex = (bytes: ArrayBuffer): string => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const sha256 = async (text: string): Promise<string> => hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
 
 /** The hash a code is kept as: of the email and the code, so that one hash is not every email's. */

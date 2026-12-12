@@ -27,6 +27,8 @@ export const TERMS: readonly string[] = [
  */
 export const TERMS_SHA256 = REVIEW_TERMS_SHA256;
 
+export const hex = (bytes: ArrayBuffer): string => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
 export type PublicationTerms = { readonly paragraphs: readonly string[]; readonly hash: string };
 
 /** Only the test build supplies the next edition until the coordinated cutover.
@@ -37,6 +39,5 @@ export async function publicationTerms(settings: object): Promise<PublicationTer
   const { publicationText: paragraphs = TERMS } = settings as { publicationText?: readonly string[] };
   if (!paragraphs.length) return null;
   const bytes = new TextEncoder().encode(paragraphs.join(""));
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  return hash === Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("") ? { paragraphs, hash } : null;
+  return hash === hex(await crypto.subtle.digest("SHA-256", bytes)) ? { paragraphs, hash } : null;
 }

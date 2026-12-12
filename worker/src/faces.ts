@@ -158,6 +158,9 @@ const TABLES = [
   `CREATE INDEX IF NOT EXISTS face_unlistings_by_code ON face_unlistings (code, id DESC)`,
   `CREATE TABLE IF NOT EXISTS pending_face_change (id INTEGER PRIMARY KEY CHECK (id = 1), change TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS face_picture_jobs (sha256 TEXT UNIQUE NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS refused_publications (
+    operation TEXT PRIMARY KEY, work TEXT NOT NULL, designer TEXT NOT NULL, revision INTEGER NOT NULL
+  ) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS face_publications (
     work TEXT PRIMARY KEY, designer TEXT NOT NULL, operation TEXT NOT NULL UNIQUE, revision INTEGER NOT NULL,
     fingerprint TEXT NOT NULL, code TEXT NOT NULL UNIQUE, sha256 TEXT NOT NULL, ink TEXT NOT NULL,
@@ -509,7 +512,7 @@ export class Faces extends DurableObject<Env> {
     const written = isNew ? undefined : inFile.find((f) => this.#face(f.code) === null && !this.#reserved(f.code) && (work.code === null || work.code === f.code) && sameFace(f, { ...f, ...withoutCredit(fieldsOf(work, f.code, series)), sha256 }));
     // An orphan can recover an interrupted first append, never a removal.
     if (written && written.unlistedAt !== null) return { why: "code_taken" };
-    const code = written?.code ?? work.code ?? unusedCode((c) => this.#face(c) !== null || this.#reserved(c) || inFile.some((f) => f.code === c));
+    const code = written?.code ?? work.code ?? this.#availableCode(inFile);
     if (written === undefined && inFile.some((f) => f.code === code)) return { why: "code_taken" };
     const why = this.mayAdd(code, work.designer, series, categories);
     if (why !== null) return { why };
@@ -582,6 +585,33 @@ export class Faces extends DurableObject<Env> {
     return this.#sql.exec("SELECT 1 FROM face_publications WHERE code = ?", code).toArray().length > 0;
   }
 
+  /** A read of an empty queue cannot cancel a retry that has yet to arrive.
+   * Close a refused operation under the very lock that reserves new codes. */
+  finishRefusal({ id, designer, operation, revision }: PublicationQuery): Promise<void> {
+    return this.#one(async () => {
+      if (this.#publication(id) || this.#ofWork(id)) return;
+      this.#sql.exec("INSERT OR IGNORE INTO refused_publications VALUES (?, ?, ?, ?)", operation, id, designer, revision);
+    });
+  }
+
+  /** Check the designer and the open topics both before decoding and in the write queue. */
+  async publicationProblem(work: WorkFields, code: string, categories: readonly string[]): Promise<ListRefusal | null> {
+    const { designer, series } = work;
+    const why = this.mayAdd(code, designer, series && "code" in series ? series.code : null, categories);
+    if (why) return why;
+    const open = this.#openTopics();
+    if (!categories.every(c => open.has(c))) return "categories";
+    const author = this.#sql.exec<{ threads: string }>("SELECT threads FROM designers WHERE designer = ?", designer).toArray()[0];
+    const file = await inTime(this.bucket.get(FACES_KEY));
+    const written = file && designersOfLines(await inTime(file.text())).get(designer);
+    if (author && author.threads !== written) return "not_written";
+    return written && written !== work.threads ? "credit" : null;
+  }
+
+  #availableCode(file: readonly Face[]): string {
+    return unusedCode(c => this.#reserved(c) || this.#face(c) !== null || file.some(f => f.code === c));
+  }
+
   /** A query never enters the recovery queue. A reservation is private
    * evidence of intent, not proof that the public append completed. */
   async publicationStatus(query: PublicationQuery): Promise<PublicationStatus> {
@@ -589,9 +619,20 @@ export class Faces extends DurableObject<Env> {
     if (this.#listing.has(`${designer}/${id}`)) return { result: "processing" };
     const saved = this.#publication(id);
     const face = this.#ofWork(id);
-    if (!saved) return { result: face ? "unknown" : "not_written" };
+    if (!saved) {
+      if (face) return { result: "unknown" };
+      const refused = this.#sql.exec("SELECT 1 FROM refused_publications WHERE work = ? AND operation = ? AND designer = ? AND revision = ?", id, operation, designer, revision);
+      return { result: refused.toArray().length ? "refused" : "not_written" };
+    }
     if (saved.designer !== designer || saved.operation !== operation || saved.revision !== revision) return { result: "unknown" };
-    if (!face) return { result: saved.first_at || this.#face(saved.code) ? "partial" : "reserved" };
+    if (!face) {
+      if (saved.first_at || this.#face(saved.code)) return { result: "partial" };
+      const file = await this.#inFile();
+      if (file === "not_read") return { result: "unavailable" };
+      const line = file.find(f => f.code === saved.code);
+      if (line && (!matchesFirst(saved, line) || line.unlistedAt !== null || !await this.#intact(line))) return { result: "partial" };
+      return { result: "reserved" };
+    }
     if (!saved.first_at || !matchesFirst(saved, face) || !await this.#intact(face)) return { result: "partial" };
     return this.listingStatus({ id, designer, sha256: saved.sha256, code: saved.code, at: saved.first_at });
   }
@@ -616,6 +657,7 @@ export class Faces extends DurableObject<Env> {
       const face = this.#ofWork(id);
       const conflict = { listed: false, why: "code_taken" } as const;
       const pending = { listed: false, why: "not_written" } as const;
+      if (this.#sql.exec("SELECT 1 FROM refused_publications WHERE operation = ?", operation).toArray().length) return conflict;
       if (saved) {
         if (operation !== saved.operation || revision !== saved.revision || fingerprint !== saved.fingerprint ||
             designer !== saved.designer || picture.sha256 !== saved.sha256 || ink !== saved.ink || shade !== saved.shade ||
@@ -631,16 +673,17 @@ export class Faces extends DurableObject<Env> {
       const file = await this.#inFile();
       if (file === "not_read") return pending;
 
-      const code = saved?.code ?? unusedCode(c => this.#reserved(c) || this.#face(c) !== null || file.some(f => f.code === c));
+      const code = saved?.code ?? this.#availableCode(file);
       const existing = file.find(f => f.code === code);
       const series = work.series === null ? null : "code" in work.series ? work.series.code : this.#seriesNamed(designer, work.series.name)?.code ?? null;
       if (existing && (!saved || !matchesFirst(saved, existing) || existing.unlistedAt !== null ||
           existing.name !== work.name || existing.series !== series || (work.series && !series))) return conflict;
-      const open = this.#openTopics();
-      const why = this.mayAdd(code, designer, series, categories) ?? (categories.every(c => open.has(c)) ? null : "categories");
+      const why = await this.publicationProblem(work, code, categories);
       if (why) return saved ? pending : { listed: false, why };
-      const author = this.#sql.exec<{ threads: string }>("SELECT threads FROM designers WHERE designer = ?", designer).toArray()[0];
-      if (author && author.threads !== work.threads) return saved ? pending : { listed: false, why: "credit" };
+      if (existing) {
+        if (!await this.#intact(existing)) return pending;
+        return this.#add(fieldsOf(work, code, series), picture, categories, id);
+      }
       if (!saved) {
         this.#sql.exec(`INSERT INTO face_publications (work, designer, operation, revision, fingerprint, code, sha256, ink, shade, licence)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'face-terms')`, id, designer, operation, revision, fingerprint, code, picture.sha256, ink, shade);
@@ -836,6 +879,17 @@ export class Faces extends DurableObject<Env> {
       if (this.hasListedPicture(sha256)) {
         await this.#restorePicture(sha256);
       } else {
+        // A lost append acknowledgement can leave a public listing ahead of SQL.
+        // Keep both files until its original operation fills the missing row.
+        const reservations = this.#sql.exec<{ code: string }>("SELECT code FROM face_publications WHERE sha256 = ? AND first_at IS NULL", sha256).toArray();
+        if (reservations.length) {
+          const file = await this.#inFile();
+          if (file === "not_read") throw new Error("unknown publication result");
+          if (reservations.some(r => file.some(f => f.code === r.code && f.unlistedAt === null))) {
+            this.#sql.exec("DELETE FROM face_picture_jobs WHERE sha256 = ?", sha256);
+            return;
+          }
+        }
         const everListed = this.#sql.exec("SELECT 1 FROM faces WHERE sha256 = ? LIMIT 1", sha256).toArray().length > 0;
         if (everListed) await this.#archivePicture(sha256);
         await this.bucket.delete(pictureKeys(sha256));
@@ -1201,7 +1255,10 @@ export async function listStudioWork(env: Env, asked: StudioWork | Publication):
   if (file.length > FACE_MOST_BYTES) return refused("too_large");
   // Legacy approvals can return a receipt by work ID. A publication must
   // match its own measured bytes and original grant even on a replay.
-  if (!publication) {
+  if (publication) {
+    const problem = await faces.publicationProblem(work, face.code, categories);
+    if (problem) return not(problem);
+  } else {
     const before = await faces.before(work, await digest(file), categories);
     if (typeof before === "string") return not(before);
     if (before !== null) return answer(before);
