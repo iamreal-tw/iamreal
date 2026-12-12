@@ -1,7 +1,5 @@
-// The values the comparison expects of the circom card proof are computed by
-// tests/lib/circom.mjs. These tests hold that file to the specification's
-// answers (spec/vectors/), which Go and Rust read too: the Poseidon x^7
-// permutation and hashes, the revocation tree, and the v2 scoped ID.
+// Check the fixture builders against the protocol's standard answers
+// (spec/vectors/), which Go and Rust also read.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
