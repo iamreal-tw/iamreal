@@ -72,7 +72,7 @@ pnpm typecheck   # 型別檢查
 | `GET /works/:work` | 一件作品：檢查的結果、兩張預覽、改它的表單 | |
 | `POST /works/:work` | 改名稱、字色、漸層、分類和系列。自動儲存帶 `Accept: application/json` 和 `revision`，回同一版的對比、紅框和送審條件。舊表單收到 `303` | 是 |
 | `POST /works/:work/picture` | 換圖（`multipart/form-data`）：`picture`。其他的不變 | 是 |
-| `POST /works/:work/delete` | 刪除，`confirm` 要是 `yes`。`303` 到 `/` | 是 |
+| `POST /works/:work/delete` | 刪除自己的草稿或被退回的作品。`confirm` 要是 `yes`，`revision` 要和作品目前的版本相同。`303` 回 `/`，從作品選單刪除時保留 `state` 篩選 | 是 |
 | `GET /works/:work/submit` | 送審頁。現在不能送審的作品回作品頁 | |
 | `POST /works/:work/submit` | 送審的 `rights` 和 `agree` 都要是 `yes`，`terms` 是頁面上那一版條款的 SHA-256，`revision` 是頁面上那一版作品。`303` 回它的頁 | 是 |
 | `POST /works/:work/withdraw` | 將送審中的作品撤回成草稿，`revision` 要符合頁面上那一版作品。`303` 回作品頁，狀態或版本不符時回 `409` | 是 |
@@ -192,7 +192,7 @@ pnpm typecheck   # 型別檢查
 | 狀態 | 設計師能做什麼 | 怎麼離開 |
 |---|---|---|
 | 草稿 `draft` | 改、換圖、刪除、送審 | 送審 → 送審中 |
-| 送審中 `in_review` | 撤回、刪除 | 撤回 → 草稿；維護者通過或退回 |
+| 送審中 `in_review` | 撤回後可刪除 | 撤回 → 草稿；維護者通過或退回 |
 | 被退回 `returned` | 和草稿相同 | 再次送審 → 送審中 |
 | 已通過 `approved` | 看 | 後端上架 → 已上架；後端不讓它上架 → 送審中（[上架](#上架)）。後端沒有回應時留在這裡 |
 | 已上架 `listed` | 看 | 不離開：上架的卡面不能改。要下架，由維護者在管理後台下架，這裡的狀態不會跟著變（#774） |

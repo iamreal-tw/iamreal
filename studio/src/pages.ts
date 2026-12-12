@@ -168,9 +168,6 @@ ${accountSettingsLink(current)}
 </details>`;
 }
 
-// Used by the existing work desk until it renders the account menu in its sidebar.
-export { accountMenu as accountPart };
-
 export const backToAccount = html`<p><a href="/account">返回帳號頁</a></p>`;
 
 export function accountProblem(message?: string): Html {

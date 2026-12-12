@@ -59,7 +59,7 @@ import { STUDIO_CSS } from "./style.ts";
 import { Uploads } from "./uploads.ts";
 import { TERMS_SHA256 } from "./terms.ts";
 import { type PictureKind, type SeriesChoice, type Topics, type Work, type WorkFields, allowedSubjects, firstAppearance, isAppearance, mayChange, missingOf, readTopics, wordsForAppearance } from "./work.ts";
-import { WORK_PROBLEMS, type SeriesTyped, type WorkProblem, deskPage, hasNewPictureForm, savedPicture, savedSettings, submitPage, workPage } from "./work-pages.ts";
+import { WORK_PROBLEMS, type SeriesTyped, type WorkProblem, deskPage, hasNewPictureForm, savedPicture, savedSettings, submitPage, wallAddress, workPage } from "./work-pages.ts";
 
 export { Accounts } from "./accounts.ts";
 
@@ -164,10 +164,10 @@ async function listingStatuses(env: Env, works: readonly Work[], selected?: { id
   return statuses;
 }
 
-async function showDesk({ env, setting }: Asked, { token, account }: Designer, problem: WorkProblem | null = null): Promise<Response> {
+async function showDesk({ env, setting, request }: Asked, { token, account }: Designer, problem: WorkProblem | null = null): Promise<Response> {
   const works = await accountsOf(env).works(token, now().getTime());
   const status = problem === null ? 200 : statusOf(problem);
-  const body = deskPage(setting, account, works, problem, await listingStatuses(env, works));
+  const body = deskPage(setting, account, works, problem, await listingStatuses(env, works), new URL(request.url).searchParams.get("state"));
   return hasNewPictureForm(works)
     ? answer(status, { ...PICTURE_FORM_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body)
     : page(status, body);
@@ -227,7 +227,7 @@ async function checkSubmissionTopics(asked: WorkRequest, token: string, work: Wo
 const notChanged = (asked: WorkRequest, token: string, now: Work | null): Response | Promise<Response> =>
   now === null ? text(404, "not found\n") : showWork(asked, token, now, { problem: "locked" });
 
-const WORK_STATUS: Readonly<Partial<Record<WorkProblem, number>>> = { too_large: 413, works: 409, locked: 409, kept: 409, missing: 409, changed: 409, save_changed: 409, takedown_unavailable: 503, takedown_unlisted: 409, studio_full: 503, uploads: 429, busy: 503 };
+const WORK_STATUS: Readonly<Partial<Record<WorkProblem, number>>> = { too_large: 413, works: 409, locked: 409, kept: 409, delete_changed: 409, missing: 409, changed: 409, save_changed: 409, takedown_unavailable: 503, takedown_unlisted: 409, studio_full: 503, uploads: 429, busy: 503 };
 const statusOf = (problem: WorkProblem): number => WORK_STATUS[problem] ?? 400;
 
 const workAddress = (id: string): string => `/works/${id}`;
@@ -563,10 +563,14 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const form = await formOf(request);
     if (form === null) return text(400, "bad request\n");
     if (form.get("confirm") !== "yes") return showWork(asked, token, work, { problem: "confirm" });
-    if (await accountsOf(env).deleteWork(token, work.id, now().getTime())) return seeOther("/");
-    // Approved or listed, or deleted meanwhile from another window.
-    const is = await accountsOf(env).work(token, work.id, now().getTime());
-    return is === null ? seeOther("/") : showWork(asked, token, is, { problem: "kept" });
+    if (form.get("revision") === String(work.revision) && await accountsOf(env).deleteWork(token, work, now().getTime())) {
+      const state = form.get("state");
+      return seeOther(state === null ? "/" : wallAddress(state) + "#quota");
+    }
+    const current = await accountsOf(env).work(token, work.id, now().getTime());
+    if (!current) return seeOther("/");
+    const problem = current.state === "approved" || current.state === "listed" ? "kept" : "delete_changed";
+    return showWork(asked, token, current, { problem });
   }),
   "GET /works/:work/submit": ofWork(async (asked, { token }, work) => {
     const revision = new URL(asked.request.url).searchParams.get("revision");

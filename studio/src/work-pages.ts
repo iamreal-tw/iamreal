@@ -11,10 +11,10 @@ import { Html, html } from "../../worker/src/pages/html.ts";
 import { CARD_VIEW, proofCard } from "../../worker/src/pages/proof-card.ts";
 import type { PngRefusal } from "../../worker/src/png-read.ts";
 import type { FaceProof, ListingStatus } from "../../worker/src/studio-listing.ts";
-import type { Account } from "./account.ts";
+import type { Account, Listed } from "./account.ts";
 import { GUIDELINE_RULES } from "./guidelines.ts";
 import { PREVIEW_FACES } from "./guidelines-picture.ts";
-import { GUIDELINES_LINK, accountPart, page } from "./pages.ts";
+import { GUIDELINES_LINK, accountMenu, accountSettingsLink, page } from "./pages.ts";
 import { minuteOf } from "./review/pages.ts";
 import { faceOf, previewFrames } from "./picture.ts";
 import { SOURCE_IMAGE_COPY } from "./source-image-script.ts";
@@ -68,6 +68,7 @@ export const WORK_PROBLEMS = {
   series: "你選的系列已經不存在，請重新選擇。",
   series_name: `請填寫新系列的名稱，最多 ${SERIES_NAME_MOST} 個字，不能換行。`,
   series_unclear: "你填了新系列的名稱，但沒有選「新的系列」。請選「新的系列」，或清空名稱。",
+  delete_changed: "未刪除這件作品。請重新確認作品狀態。",
   kept: "這件作品已通過審核，不能刪除。",
   takedown_unavailable: "目前無法送出下架要求，請稍後再試。",
   takedown_unlisted: "只有上架中的作品可以要求下架。",
@@ -142,18 +143,9 @@ ${work.reasonRules.includes(CURATION_DIRECTION) ? html`<p class="reason">這件�
 ${work.reason === null ? "" : html`<p class="reason">${work.reason}</p>`}`;
 }
 
-/** The works and upload form shared by the desk and the editor. */
-function workList(setting: StudioSetting, works: readonly Work[], problem: WorkProblem | null = null, selected?: string, statuses: ReadonlyMap<string, boolean | null> = new Map()): Html {
-  const [listed, others] = [works.filter((w) => w.state === "listed"), works.filter((w) => w.state !== "listed")];
-  const full = !hasNewPictureForm(works);
-  const list = (these: readonly Work[]): Html => html`<ul class="works">
-${these.map((w) => html`<li><a href="/works/${w.id}"${new Html(w.id === selected ? ' aria-current="page"' : "")}><img src="/works/${w.id}/thumbnail.png" alt="" width="180" height="114"${new Html(selected === undefined ? "" : ' loading="lazy"')}><span>${nameOf(w)}</span></a>
-<p class="note work-state">${listingState(w, statuses.get(w.id))}</p>
-${selected === undefined && hasReturn(w) ? returnedReason(w) : ""}
-${w.state === "in_review" ? withdrawForm(w) : new Html("")}</li>`)}
-</ul>`;
-  const upload = html`<p>上傳之後，你會看到卡面配上字的預覽，以及卡上的字是否讀得清楚的檢查結果。</p>
-${full ? new Html("") : html`<form id="new-picture-form" method="post" action="/works" enctype="multipart/form-data">
+function uploadForm(full: boolean): Html {
+  return html`<p>上傳之後，你會看到卡面配上字的預覽，以及卡上的字是否讀得清楚的檢查結果。</p>
+${full ? "" : html`<form id="new-picture-form" method="post" action="/works" enctype="multipart/form-data">
 ${pictureField("picture")}
 <button type="submit">上傳</button>
 <p class="note picture-message" id="new-picture-status" role="status"></p>
@@ -162,6 +154,17 @@ ${convertedPicture("new-picture-preview", SOURCE_IMAGE_COPY.upload)}
 </form>`}
 <p>還沒開始畫？請下載樣板：<a href="${TEMPLATE.psd}">分層的 PSD</a>、<a href="${TEMPLATE.all}">其他格式和說明</a></p>
 `;
+}
+
+/** The compact list in the editor. */
+function workList(setting: StudioSetting, works: readonly Work[], problem: WorkProblem | null, selected: string, statuses: ReadonlyMap<string, boolean | null> = new Map()): Html {
+  const [listed, others] = [works.filter((w) => w.state === "listed"), works.filter((w) => w.state !== "listed")];
+  const full = !hasNewPictureForm(works);
+  const list = (these: readonly Work[]): Html => html`<ul class="works">
+${these.map((w) => html`<li><a href="/works/${w.id}"${new Html(w.id === selected ? ' aria-current="page"' : "")}><img src="/works/${w.id}/thumbnail.png" alt="" width="180" height="114" loading="lazy"><span>${nameOf(w)}</span></a>
+<p class="note work-state">${listingState(w, statuses.get(w.id))}</p>
+${w.state === "in_review" ? withdrawForm(w) : new Html("")}</li>`)}
+</ul>`;
   const uploadProblem = problemOf(setting, full ? "works" : problem);
   const library = html`
 <section id="works">
@@ -177,37 +180,139 @@ ${([
 <h2>${title}</h2>
 ${list(works)}
 </section>`)}`;
-  return selected === undefined
-    ? html`${PHONE_NOTE}
-<div class="desktop-only">${uploadProblem}</div>
-<section class="desktop-only"><h2>上傳卡面</h2>
-${upload}</section>
-${library}`
-    : html`${PHONE_NOTE}
+  return html`${PHONE_NOTE}
 ${library}
 <div class="desktop-only">${uploadProblem}
-<details class="work-upload"><summary>上傳卡面</summary>${upload}</details>
+<details class="work-upload"><summary>上傳卡面</summary>${uploadForm(full)}</details>
 </div>
 <p>${GUIDELINES_LINK} · <a href="/account">帳號</a></p>`;
 }
 
-/** The approved designer's home (design/copy/studio.md, "核准之後"). */
-export function deskPage(setting: StudioSetting, account: Account, works: readonly Work[], problem: WorkProblem | null = null, statuses?: ReadonlyMap<string, boolean | null>): string {
-  return page(setting, "設計師後台", html`${workList(setting, works, problem, undefined, statuses)}
-<section>
-<h2><a href="/account">帳號</a></h2>
-${accountPart(account)}
-</section>`, { editor: hasNewPictureForm(works) });
+const FILTERS = {
+  all: "全部", draft: "草稿", in_review: "送審中", returned: "被退回", approved: "已通過審核",
+  listed: "已上架的作品", unlisted: "已下架的作品", unknown: "上架狀態待確認",
+};
+type Filter = keyof typeof FILTERS;
+
+function filterOf(value: string | null): Filter {
+  return value && Object.hasOwn(FILTERS, value) ? value as Filter : "all";
 }
 
-export const hasNewPictureForm = (works: readonly Work[]): boolean =>
-  works.filter((work) => work.state !== "listed").length < WORKS_MOST;
+export function wallAddress(value: string | null): string {
+  const state = filterOf(value);
+  return state === "all" ? "/" : `/?state=${state}`;
+}
+
+function wallState(work: Work, status: boolean | null | undefined): Filter {
+  if (work.state !== "listed") return work.state;
+  return status === true ? "listed" : status === false ? "unlisted" : "unknown";
+}
+
+const DELETE_WARNING = html`<p>刪除之後無法恢復。</p>`;
+const DELETE_CONFIRM = "確定刪除這件作品";
+
+function wallMenu(work: Work, filter: Filter): Html {
+  if (work.state === "in_review") return withdrawForm(work);
+  if (!mayDelete(work)) return html``;
+  const menu = `menu-${work.id}`;
+  return html`<div class="desk-menu desktop-only">
+<button type="button" class="quiet" popovertarget="${menu}" aria-label="${nameOf(work)}的作品選單">選單</button>
+<div popover id="${menu}" role="group" aria-labelledby="title-${menu}">
+<h3 id="title-${menu}">${nameOf(work)}</h3>
+${DELETE_WARNING}
+<form method="post" action="/works/${work.id}/delete">
+<input type="hidden" name="revision" value="${work.revision}">
+<input type="hidden" name="state" value="${filter}">
+<button type="button" class="quiet" popovertarget="${menu}" popovertargetaction="hide" autofocus>取消</button>
+<button type="submit" name="confirm" value="yes">${DELETE_CONFIRM}</button>
+</form>
+</div></div>`;
+}
+
+function groupedBy<Key>(works: readonly Work[], keyOf: (work: Work) => Key): Map<Key, Work[]> {
+  const groups = new Map<Key, Work[]>();
+  for (const work of works) {
+    const id = keyOf(work);
+    const group = groups.get(id);
+    if (group) group.push(work);
+    else groups.set(id, [work]);
+  }
+  return groups;
+}
+
+/** Group only after filtering. A portfolio without series needs no extra headings. */
+function wallGroups(works: readonly Work[], statuses: ReadonlyMap<string, boolean | null>, filter: Filter): Html {
+  const groups = groupedBy(works, work => work.series?.id);
+  let thumbnails = 0;
+  return html`${[...groups.values()].map(group => {
+    const series = group[0]!.series;
+    return html`<section>
+${series || groups.size > 1 ? html`<h3>${series?.name ?? "未加入系列"}</h3>` : ""}
+<ul class="works">
+${group.map(work => html`<li>
+<a href="/works/${work.id}"><img src="/works/${work.id}/thumbnail.png" alt="" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}"${thumbnails++ < 6 ? "" : html` loading="lazy"`}><span>${nameOf(work)}</span></a>
+<p class="note work-state">${listingState(work, statuses.get(work.id) ?? null)}</p>
+${hasReturn(work) ? returnedReason(work) : ""}
+${wallMenu(work, filter)}
+</li>`)}
+</ul></section>`;
+  })}`;
+}
+
+/** The approved designer's home (design/copy/studio.md, "設計師的作品"). */
+export function deskPage(
+  setting: StudioSetting,
+  account: Account | Listed,
+  works: readonly Work[],
+  problem: WorkProblem | null = null,
+  statuses: ReadonlyMap<string, boolean | null> = new Map(),
+  state: string | null = null,
+): string {
+  const filter = filterOf(state);
+  const byState = groupedBy(works, work => wallState(work, statuses.get(work.id)));
+  const visible = filter === "all" ? works : byState.get(filter) ?? [];
+  const choices = Object.keys(FILTERS) as Filter[];
+  const full = !hasNewPictureForm(works);
+  const publicPage = byState.has("listed") && "designer" in account ? account.designer : undefined;
+  return page(setting, "設計師後台", html`${PHONE_NOTE}
+<div class="desk">
+<aside class="desk-side">
+<nav>
+<a href="/" aria-current="page">作品管理</a>
+${GUIDELINES_LINK}
+${accountSettingsLink()}
+${publicPage ? html`<a href="${new URL(`designers/${publicPage}`, `https://${setting.site}/`).href}">查看公開的設計師頁面</a>` : ""}
+</nav>
+${accountMenu(account)}
+</aside>
+<div class="wall" id="works">
+<header><h2>你的作品</h2>
+<p class="note" id="quota" tabindex="-1">還沒上架的作品：${notYetListedCount(works)} 件，最多 ${WORKS_MOST} 件。</p></header>
+<div class="desktop-only">
+${problemOf(setting, full ? "works" : problem)}
+${full ? "" : html`<details class="work-upload"${works.length === 0 || problem ? html` open` : ""}><summary>上傳卡面</summary>${uploadForm(full)}</details>`}
+</div>
+${works.length || filter !== "all" ? html`<nav class="filters" aria-label="作品狀態">
+${choices.map(key => {
+    const count = key === "all" ? works.length : byState.get(key)?.length ?? 0;
+    return count || key === filter || key === "all" ? html`<a href="${wallAddress(key)}#works"${key === filter ? html` aria-current="page"` : ""}>${FILTERS[key]} <span>${count}</span></a>` : html``;
+  })}
+</nav>` : ""}
+${visible.length ? wallGroups(visible, statuses, filter) : html`<p role="status">${filter === "all" ? "還沒有作品。" : "沒有符合篩選條件的作品。"}</p>`}
+</div></div>`, { editor: !full });
+}
+
+const notYetListedCount = (works: readonly Work[]): number => works.filter(work => work.state !== "listed").length;
+
+export const hasNewPictureForm = (works: readonly Work[]): boolean => notYetListedCount(works) < WORKS_MOST;
 
 /** A submission can be withdrawn even at phone widths. */
 const withdrawForm = (work: Work): Html => html`<form method="post" action="/works/${work.id}/withdraw">
 <input type="hidden" name="revision" value="${work.revision}">
 <button type="submit" class="quiet">撤回</button>
-</form>`;
+</form>
+<p class="note desktop-only">要刪除這件作品，請先撤回，再刪除草稿。</p>
+<p class="note phone-only">要刪除這件作品，請先撤回，再用電腦刪除草稿。</p>`;
 
 const BLOCKS: Readonly<Record<WordBlock, string>> = { mark: "左上角記號裡的台灣島", name: "左上角的「島民證明」", ordinal: "右上角的「第 N 張」", signed: "右上角的日期", say: "帳號名稱上方的那一句話", account: "帳號名稱" };
 
@@ -379,12 +484,13 @@ ${live ? html`<p class="note">你輸入的帳號只用於預覽。送審的對�
 /** What is to be done before a work can be submitted, as its page says it. */
 const MISSING: Readonly<Record<Missing, string>> = { name: "填寫名稱", subjects: "勾選至少一個分類", contrast: "讓卡上的字和記號都清楚（見規範檢查）" };
 
-/** The toolbar sends only the saved revision, including without JavaScript. */
+/** Autosave replaces this fragment, keeping both toolbar forms at the saved revision. */
 function submitAction(work: Work, topics: Topics, unsaved = false): Html {
   return html`<form method="get" action="/works/${work.id}/submit">
 <input type="hidden" name="revision" value="${work.revision}">
 <button type="submit"${unsaved || !allowedSubjects(work.subjects, topics) || missingOf(work).length > 0 ? html` disabled` : ""}>前往送審</button>
-</form>`;
+</form>
+<input type="hidden" form="delete-work" name="revision" value="${work.revision}">`;
 }
 
 function submitNote(work: Work, topics: Topics): Html {
@@ -602,9 +708,9 @@ ${editable ? html`<div class="work-saving desktop-only">
 <div class="desktop-only" id="work-submit">${submitAction(work, topics, unsaved)}</div>` : ""}
 ${mayDelete(work) ? html`<details class="work-menu desktop-only">
 <summary>刪除</summary>
-<p>刪除之後無法恢復。</p>
-<form method="post" action="/works/${work.id}/delete">
-<label class="check"><input type="checkbox" name="confirm" value="yes" required> 確定刪除這件作品</label>
+${DELETE_WARNING}
+<form id="delete-work" method="post" action="/works/${work.id}/delete">
+<label class="check"><input type="checkbox" name="confirm" value="yes" required> ${DELETE_CONFIRM}</label>
 <button type="submit" class="quiet">刪除</button>
 </form>
 </details>` : ""}
