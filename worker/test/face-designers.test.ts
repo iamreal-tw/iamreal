@@ -121,10 +121,10 @@ test("a series is named again with a line; whose it is, its code and its faces s
   assert.deepEqual(facesOfLines(text), now.faces);
 });
 
-test("unlisting and listing again keep the designer and the series", async () => {
+test("an unauthorized relisting leaves the face down with its original designer and series", async () => {
   const before = (await worker.faces.now()).faces.find((f) => f.code === "her-night")!;
   assert.equal(await worker.faces.unlist("her-night"), "done");
-  assert.equal(await worker.faces.relist("her-night"), "done");
+  assert.equal(await worker.faces.relist("her-night"), "authorization_required");
   const now = await worker.faces.now();
   const again = now.faces.find((f) => f.code === "her-night")!;
   assert.deepEqual([again.designer, again.series], [before.designer, before.series]);
