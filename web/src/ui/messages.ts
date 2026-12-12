@@ -164,7 +164,7 @@ function messageOf(stop: Stop, submitFailed: boolean, slot?: SlotStatus): Messag
     case "artifact":
       return say(s.artifact);
     case "engine":
-      return say(s.engine);
+      return say(s.web_engine);
     case "proof_check":
       return say(s.proof_check);
     case "username":
@@ -239,7 +239,8 @@ export type ReadItem = typeof READ_ITEMS[number]["key"];
 export const PROGRESS_ITEMS: readonly ListItem[] = [
   { key: "server", doneWhen: ["challenge"] },
   { key: "sign", doneWhen: ["signed"] },
-  { key: "compute", doneWhen: ["proved"] },
+  { key: "witness", doneWhen: ["witness"] },
+  { key: "prove", doneWhen: ["proved"] },
   { key: "submit", doneWhen: [] },
 ];
 

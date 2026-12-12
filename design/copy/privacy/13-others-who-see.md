@@ -14,4 +14,4 @@
 · Anthropic 可能收到回饋文字及隨附資料。Gmail 保存你寄來的信、我們回覆的信及往來的電子郵件地址。見上方「回饋」。
 ```
 
-讀卡元件那一條和「島民證明如何運作」（`how.md` 第 3 段、第 6 段「用電腦和讀卡機時，你的資料會經過內政部的讀卡元件。」）講的事實相同；常見問題的 `/faq#security` 原本也寫這件事，#720 縮短那一題時移到 `/how`。PIN 碼傳給元件時不經過伺服器，元件自己的行為則沒有檢查過。Apple 和 Google 那一條照「app 的計數、當機回報和商店的隱私標示」（#94）的第 6 點；「Apple 的隱私權政策」連到 https://www.apple.com/legal/privacy/ ，「Google 的隱私權政策」連到 https://policies.google.com/privacy 。
+讀卡元件那一條和「島民證明如何運作」（`how.md` 第 3 段、第 6 段「其他限制」「用電腦和讀卡機時，你的資料會經過內政部的讀卡元件。」）講的事實相同；常見問題的 `/faq#security` 原本也寫這件事，#720 縮短那一題時移到 `/how`。PIN 碼傳給元件時不經過伺服器，元件自己的行為則沒有檢查過。Apple 和 Google 那一條照「app 的計數、當機回報和商店的隱私標示」（#94）的第 6 點；「Apple 的隱私權政策」連到 https://www.apple.com/legal/privacy/ ，「Google 的隱私權政策」連到 https://policies.google.com/privacy 。

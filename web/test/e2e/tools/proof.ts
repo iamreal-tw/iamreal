@@ -271,21 +271,56 @@ export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { but
   const stored = await storageNow();
   // The request bodies of the submission, as the page sent them.
   const captureProgress = o.screenshots === "single-switch";
+  const elapsedSelector = "[data-progress-elapsed]";
   const undoCapture = o.submissions || captureProgress
     ? await intercept("*/api/v1/records", async (p) => {
         try {
           o.submissions?.push(JSON.parse(p.request.postData));
           if (captureProgress) {
-            const selector = '[data-item="submit"][data-state="now"] .task-detail';
-            const started = await page.text(selector);
-            check(started === fill(C.progress.elapsed, { seconds: 0 }), `submission starts its own clock: ${started}`);
-            const updated = await page.waitFor<string>(`(() => {
-              const text = document.querySelector(${JSON.stringify(selector)})?.textContent;
-              return text && text !== ${JSON.stringify(fill(C.progress.elapsed, { seconds: 0 }))} ? text : null;
-            })()`, "elapsed submission time", 5000);
-            check(updated === fill(C.progress.elapsed, { seconds: Number(updated.match(/\d+/)?.[0]) }), `submission shows elapsed time: ${updated}`);
+            const started = await page.text(elapsedSelector);
+            const seconds = Number(started.match(/\d+/)?.[0]);
+            const proofMs = await page.eval<number>(`performance.getEntriesByName("iamreal:proof").at(-1).duration`);
+            check(
+              started === fill(C.progress.elapsed, { seconds }) && seconds >= Math.floor(proofMs / 1000),
+              `submission continues the proof clock: ${started} after ${proofMs.toFixed(0)} ms of proving`,
+            );
+            const submissionStages = (await items("progress")).slice(2).map((i) => i.state);
+            check(JSON.stringify(submissionStages) === JSON.stringify(["done", "done", "now"]), `both computing stages finished before submission: ${submissionStages}`);
+            check(await page.eval<boolean>(`[...document.querySelectorAll('.proof-stages span')].map((n) => n.dataset.state).join() === 'done,done,now'`), "the three visual segments follow the stages");
             await screenshot("single-switch-5-submit");
+
+            // Advance only the displayed clock while the server request is held.
+            const announcements = await page.eval<number>(`new Promise((resolve) => {
+              const screen = document.querySelector('[data-step="progress"]');
+              const expected = ${JSON.stringify(C.progress.longer)};
+              let announcements = 0;
+              const observer = new MutationObserver((records) => {
+                for (const record of records) {
+                  for (const node of record.addedNodes) {
+                    if (node.textContent === expected) announcements++;
+                  }
+                }
+              });
+              for (const region of screen.querySelectorAll('[role="status"]')) observer.observe(region, { childList: true, subtree: true });
+              const now = performance.now.bind(performance);
+              performance.now = () => {
+                if (screen.isConnected) return now() + 61_000;
+                delete performance.now;
+                return now();
+              };
+              setTimeout(() => {
+                observer.disconnect();
+                resolve(announcements);
+              }, 2_200);
+            })`);
+            check(
+              (await page.text("[data-progress-expectation]")) === C.progress.longer && announcements === 1,
+              `the longer wait message is shown and announced once across ticks: ${announcements}`,
+            );
+            check(JSON.stringify((await items("progress")).slice(2).map((i) => i.state)) === JSON.stringify(submissionStages), "a longer wait leaves submission in progress");
           }
+        } catch (error) {
+          check(false, `checking progress while holding submission: ${error}`);
         } finally {
           await page.send("Fetch.continueRequest", { requestId: p.requestId });
         }
@@ -322,16 +357,16 @@ export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { but
     await page.clickButton(o.button);
     await waitStep("progress", "in progress");
     check((await whereText()) === at5 && [5, 6, 7].some((n) => at5.includes(stepLine(5, n))), `in progress: still step 5, of as many "${at5}"`);
-    check((await page.text()).includes(C.progress.keep_open), "in progress: keep the page open");
+    check((await page.text("[data-progress-expectation]")) === C.progress.expect, "in progress: a waiting-time expectation");
     const labels = (await items("progress")).map((i) => i.label);
-    check(labels[2] === C.progress.compute, `in progress: computing the proof "${labels[2]}"`);
-    await page.waitFor<boolean>(`document.querySelector('[data-item="compute"]')?.dataset.state === "now" || !!(${AFTER_SUBMISSION}) || null`, "computing", 120_000);
+    check(JSON.stringify(labels.slice(2)) === JSON.stringify([C.progress.witness, C.progress.prove, C.progress.submit]), `in progress: three proving and submission stages ${labels.slice(2)}`);
+    await page.waitFor<boolean>(`!!document.querySelector('[data-item="witness"]:is([data-state="now"], [data-state="done"])') || !!(${AFTER_SUBMISSION}) || null`, "witness preparation has started", 120_000);
     await noLinkOut("in progress");
     const threadsUsed = Number(await page.waitFor<string>(`document.querySelector('[data-list="progress"]')?.dataset.threads`, "the engine's threads", 30_000).catch(() => "0"));
     check(threadsUsed === 1, `in progress: the prover uses ${threadsUsed} thread`);
     if (captureProgress) {
       const detail = await page.waitFor<string>(`(() => {
-        const text = document.querySelector('[data-item="compute"][data-state="now"] .task-detail')?.textContent;
+        const text = document.querySelector(${JSON.stringify(elapsedSelector)})?.textContent;
         return text && text !== ${JSON.stringify(fill(C.progress.elapsed, { seconds: 0 }))} ? text : null;
       })()`, "elapsed proving time");
       check(detail === fill(C.progress.elapsed, { seconds: Number(detail.match(/\d+/)?.[0]) }), `the proof shows elapsed time ${detail}`);

@@ -22,5 +22,5 @@ export interface Prover {
   /** Downloads and authenticates the proving key before the card signs. */
   loadKey(name: CircuitName, signal: AbortSignal, onDownload?: (progress: KeyDownloadProgress) => void): Promise<void>;
   /** Makes at most one proof, after checking the witness's public inputs. */
-  prove(name: CircuitName, inputs: Record<string, unknown>, expected: bigint[], signal: AbortSignal): Promise<ProofResult>;
+  prove(name: CircuitName, inputs: Record<string, unknown>, expected: bigint[], signal: AbortSignal, onWitnessReady?: () => void): Promise<ProofResult>;
 }

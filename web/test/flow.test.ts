@@ -107,6 +107,7 @@ async function setup(o: {
   remembered?: Partial<Record<IssuerName, bigint>>;
   tamperCircuit?: boolean;
   engineFails?: boolean;
+  proveFailsAt?: "witness" | "proof";
   /** The stub prover returns the public inputs the circuit would (the proof bytes stay zeros). */
   echoPublicInputs?: boolean;
   /** Which certificate the fake card reports with each signature, like MOICA's component; none by default. */
@@ -144,10 +145,13 @@ async function setup(o: {
       if (o.tamperCircuit) throw new ArtifactError(CIRCUITS[name].path, "SHA-256 is not the expected one");
     },
     loadKey: async () => undefined,
-    prove: async (name, inputs, expected) => {
+    prove: async (name, inputs, expected, _signal, onWitnessReady) => {
       proveCalls.push(inputs);
-      // After the step began: the flow reads its clock once the call returns.
       await Promise.resolve();
+      if (o.proveFailsAt === "witness") throw new Error("witness failed");
+      onWitnessReady?.();
+      await Promise.resolve();
+      if (o.proveFailsAt === "proof") throw new Error("proof failed");
       now += o.takes?.proved ?? 0;
       return { proof: new Uint8Array(CIRCUITS[name].proofLength), publicInputs: o.echoPublicInputs ? expected : [] };
     },
@@ -2456,8 +2460,20 @@ describe("what the flow tells the screen as it goes (onProgress)", () => {
     assert.ok(s.progress.indexOf("config") < s.progress.indexOf("crl") && s.progress.indexOf("crl") < s.progress.indexOf("tree"), "in each chain, in its order");
     const cq = await toChosenFromRead(s);
     await s.flow.proceed(cq.accounts);
-    assert.deepEqual(s.progress.slice(10), ["challenge", "signed", "proved"]);
+    assert.deepEqual(s.progress.slice(10), ["challenge", "signed", "witness", "proved"]);
   });
+
+  for (const stage of ["witness", "proof"] as const) {
+    test(`a ${stage} failure reports only the proving stages that finished`, async () => {
+      const s = await setup({ proveFailsAt: stage });
+      const cq = await toChosen(s);
+      const eventsBeforeConfirmation = s.progress.length;
+      assert.deepEqual(await stopOf(s.flow.proceed(cq.accounts)), { code: "engine", detail: `${stage} failed` });
+      assert.deepEqual(s.progress.slice(eventsBeforeConfirmation), stage === "witness"
+        ? ["challenge", "signed"]
+        : ["challenge", "signed", "witness"]);
+    });
+  }
 
   test("a revoked card: the CRL, but no tree; the screen hears nothing more once the flow stopped", async () => {
     const s = await setup({ crls: [{ serials: [...randomSerials(50), 0x1234567890abcdef1234567890abcdefn], crlNumber: 100n, thisUpdate: CRL_TIME }] });

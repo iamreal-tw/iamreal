@@ -514,6 +514,35 @@ code,
   white-space: nowrap;
 }
 
+.proof-stages {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  margin-top: 20px;
+}
+
+.proof-stages span {
+  height: 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.proof-stages [data-state="now"],
+.proof-stages [data-state="halt"] {
+  border-color: var(--ink);
+}
+
+.proof-stages [data-state="done"] {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+
+.proof-elapsed {
+  color: var(--mute);
+  font-size: var(--size-small);
+  font-variant-numeric: tabular-nums;
+}
+
 .task[data-state="now"],
 .task[data-state="done"],
 .task[data-state="halt"] {
