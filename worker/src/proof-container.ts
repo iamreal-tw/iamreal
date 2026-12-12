@@ -5,7 +5,7 @@ import {
   CONTAINER_TIMING_HEADER, SUBMIT_TIMING_HEADER, containerTimingHeader, readVerificationTiming,
   submitTimingEnabled, type ContainerTiming,
 } from "./submit-timing.ts";
-import { containerVerifier, type ContainerVerifier } from "./verify.ts";
+import { VERDICT_BY, beforeDeadline, containerVerifier, remaining, type ContainerVerifier } from "./verify.ts";
 
 const PORT = 8080;
 const IDLE_MS = 5 * 60 * 1_000;
@@ -16,40 +16,16 @@ const TREE_PORT_TIMEOUT_MS = 45_000;
 // Only the DO may request a replay. Never forward this header to Python.
 const RETRY_BY = "X-Iamreal-Retry-By";
 
-function retryable(error: unknown): boolean {
-  return error instanceof Error && error.name !== "AbortError" && error.name !== "TimeoutError"
-    && "retryable" in error && error.retryable === true && !isOverloaded(error);
-}
-
-function connectionLost(error: unknown): boolean {
+function retryable(error: unknown, transport: "stub" | "port"): boolean {
   if (!(error instanceof Error) || isOverloaded(error) || error.name === "AbortError" || error.name === "TimeoutError") return false;
+  if ("retryable" in error) return error.retryable === true;
+  if (transport === "stub") return false;
+  // A port disconnect may surface as a socket error without the DO flag.
   if ("code" in error && ["ECONNRESET", "ECONNREFUSED", "EPIPE"].includes(String(error.code))) return true;
-  return retryable(error) || /\b(ECONNRESET|ECONNREFUSED|EPIPE|network connection lost|connection (?:refused|reset|closed))\b/i.test(error.message);
+  return /\b(ECONNRESET|ECONNREFUSED|EPIPE|network connection lost|connection (?:refused|reset|closed))\b/i.test(error.message);
 }
 
 type RuntimeContainer = NonNullable<DurableObjectState["container"]>;
-
-function remaining(deadline: number): number {
-  const ms = deadline - Date.now();
-  if (!Number.isSafeInteger(ms) || ms <= 0) throw new Error("Proof Container deadline exceeded");
-  return ms;
-}
-
-// A shared operation may outlive this caller's budget. Never abort it on
-// behalf of just one waiter.
-async function before<T>(deadline: number, work: Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("Proof Container deadline exceeded")), remaining(deadline));
-  });
-  try {
-    const result = await Promise.race([work, timeout]);
-    remaining(deadline);
-    return result;
-  } finally {
-    if (timer !== undefined) clearTimeout(timer);
-  }
-}
 
 /** Each named object manages its own private instance of the proof image. */
 export class ProofContainer extends DurableObject<Env> {
@@ -124,7 +100,7 @@ export class ProofContainer extends DurableObject<Env> {
       const waitStarted = Date.now();
       let warmed: boolean;
       try {
-        warmed = await before(deadline, warming);
+        warmed = await beforeDeadline(deadline, warming);
       } finally {
         if (timing) timing.warmWaitMs = Date.now() - waitStarted;
       }
@@ -134,18 +110,22 @@ export class ProofContainer extends DurableObject<Env> {
     // Preserve the known body size when workerd streams the DO request.
     const headers = new Headers({ "Content-Type": "application/octet-stream" });
     if (timing) headers.set(SUBMIT_TIMING_HEADER, "1");
-    const body = await before(deadline, request.arrayBuffer());
+    const body = await beforeDeadline(deadline, request.arrayBuffer());
     if (timing) timing.stage = "port";
     try {
-      const response = await before(deadline, container.getTcpPort(PORT).fetch(request.url, {
+      const response = await beforeDeadline(deadline, container.getTcpPort(PORT).fetch(request.url, {
         method: request.method, headers, body, redirect: "manual",
         signal: AbortSignal.timeout(remaining(deadline)),
       }));
       if (response.headers.has(RETRY_BY)) throw new Error("Unexpected verifier response header");
       if (timing) timing.stage = "reply";
-      return response;
+      if (response.status !== 200 || request.url === TREE_URL) return response;
+      // The Worker must also finish reading the verdict before this deadline.
+      const reply = new Response(response.body, { status: response.status, headers: response.headers });
+      reply.headers.set(VERDICT_BY, String(deadline));
+      return reply;
     } catch (error) {
-      if (!connectionLost(error)) throw error;
+      if (!retryable(error, "port")) throw error;
       this.listening = false;
       if (!new URL(request.url).pathname.startsWith("/verify/")) throw error;
       return new Response(null, { status: 502, headers: { [RETRY_BY]: String(deadline) } });
@@ -161,13 +141,13 @@ export class ProofContainer extends DurableObject<Env> {
     const started = Date.now();
     const startup = this.starting ??= {
       coldStart,
-      ready: before(deadline, this.ready(container, coldStart, deadline))
+      ready: beforeDeadline(deadline, this.ready(container, coldStart, deadline))
         .then(() => { this.listening = true; })
         .finally(() => { this.starting = undefined; }),
     };
     if (timing) timing.coldStart ||= startup.coldStart;
     try {
-      await before(deadline, startup.ready);
+      await beforeDeadline(deadline, startup.ready);
     } finally {
       if (timing) timing.readyMs += Date.now() - started;
     }
@@ -200,7 +180,7 @@ export function proofVerifierOf(env: Env): ContainerVerifier {
     const { timing } = verification;
     const send = async (req: Request, deadline: number) => {
       try {
-        const response = await before(deadline, env.PROOF_CONTAINER.getByName(instance).fetch(req));
+        const response = await beforeDeadline(deadline, env.PROOF_CONTAINER.getByName(instance).fetch(req));
         if (timing) {
           timing.status = response.status;
           timing.stage = "reply";
@@ -213,7 +193,7 @@ export function proofVerifierOf(env: Env): ContainerVerifier {
           timing.stage = "stub";
           timing.status = undefined;
           timing.overloaded = isOverloaded(error);
-          timing.retryable ||= retryable(error);
+          timing.retryable ||= retryable(error, "stub");
         }
         throw error;
       }
@@ -233,7 +213,7 @@ export function proofVerifierOf(env: Env): ContainerVerifier {
         timing.retryStage = "port";
       }
     } catch (error) {
-      if (!retryable(error)) throw error;
+      if (!retryable(error, "stub")) throw error;
       if (timing) timing.retryStage = "stub";
       // A lost stub response cannot tell us when startup finished. Charge
       // the entire elapsed time against the shorter budget in this case.

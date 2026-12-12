@@ -204,10 +204,14 @@ test("a transport replay counts once per submission and accepts only once", asyn
   const accepted = await send();
   assert.equal(accepted.status, 201, await accepted.text());
   assert.equal(accepted.headers.get("X-Iamreal-Retry-By"), null);
+  assert.equal(accepted.headers.get("X-Iamreal-Verdict-By"), null);
   assert.deepEqual(await jsonOf(await send()), { error: "challenge_used" });
   assert.equal(calls, 10);
-  const entries = await worker.connectionLog();
-  assert.deepEqual(entries.map(({ entry }) => entry.result).sort(), [201, 400, 400, 400, 400]);
+  // The API responds before the connection log write finishes.
+  await t.waitFor(async () => {
+    const entries = await worker.connectionLog();
+    assert.deepEqual(entries.map(({ entry }) => entry.result).sort(), [201, 400, 400, 400, 400]);
+  }, { timeout: 5000 });
 });
 
 test("submit timing is live only for counted test-site submissions with the switch on", async (t) => {

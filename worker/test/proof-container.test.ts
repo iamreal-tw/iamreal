@@ -71,7 +71,12 @@ function site(port: Port, stubError?: (attempt: number) => Error | undefined) {
   const verifier = proofVerifierOf(env);
   function submit(timing?: VerificationTiming, circuit: keyof typeof CIRCUITS = "card_proof_rs4096") {
     const row = CIRCUITS[circuit];
-    return verifier.verify(circuit, new Uint8Array(row.proofLength), Array.from({ length: row.publicInputCount }, () => new Uint8Array(32)), timing);
+    const inputs = Array.from({ length: row.publicInputCount }, (_, i) => {
+      const field = new Uint8Array(32);
+      field[31] = i;
+      return field;
+    });
+    return verifier.verify(circuit, new Uint8Array(row.proofLength).fill(42), inputs, timing);
   }
   return { calls, submit, warm: verifier.warm, container };
 }
@@ -169,6 +174,7 @@ test("a stale port is probed again and only the exact verification bytes are rep
   const bodies: Buffer[] = [];
   const { submit, calls } = site(async (op, init) => {
     if (op === "verify") {
+      assert.equal(new Headers(init.headers).has("X-Iamreal-Retry-By"), false);
       bodies.push(Buffer.from(init.body as ArrayBuffer));
       if (bodies.length === 1) throw new Error("Network connection lost.");
     }
@@ -177,6 +183,8 @@ test("a stale port is probed again and only the exact verification bytes are rep
   assert.equal(await submit(), true);
   assert.deepEqual(calls, ["start", "health", "verify", "health", "verify"]);
   assert.equal(bodies[0]!.length, 114283);
+  assert.equal(bodies[0]![0], 42);
+  assert.equal(bodies[0]!.at(-1), 39);
   assert.deepEqual(bodies[0], bodies[1]);
 });
 
@@ -322,4 +330,27 @@ test("a warm failure clears the shared wait and a subsequent warm can succeed", 
   await warm();
   assert.equal(await submit(), true);
   assert.deepEqual(calls, ["start", "health", "warm", "health", "warm", "verify"]);
+});
+
+test("a 200 is not a verdict until EOF within the same 35s, even after retry", async (t) => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
+  let cancelled = false;
+  let tries = 0;
+  const { submit, calls } = site(async (op) => {
+    if (op !== "verify") return valid();
+    if (++tries === 1) {
+      t.mock.timers.tick(34_900);
+      throw transient();
+    }
+    return new Response(new ReadableStream({
+      start(controller) { controller.enqueue(new TextEncoder().encode("valid\n")); },
+      cancel() { cancelled = true; },
+    }));
+  });
+  const result = assert.rejects(submit());
+  await turn();
+  t.mock.timers.tick(100);
+  await result;
+  assert.equal(cancelled, true);
+  assert.deepEqual(calls, ["start", "health", "verify", "health", "verify"]);
 });

@@ -23,22 +23,51 @@ const INSTANCE: Record<IssuerName, string> = { G2: "proof-g2", G3: "proof-g3" };
 const VALID = new TextEncoder().encode("valid\n");
 const INVALID = new TextEncoder().encode("invalid\n");
 
-async function readVerdict(body: ReadableStream<Uint8Array> | null): Promise<boolean> {
+export const VERDICT_BY = "X-Iamreal-Verdict-By";
+
+export function remaining(deadline: number): number {
+  const ms = deadline - Date.now();
+  if (!Number.isSafeInteger(ms) || ms <= 0) throw new Error("Proof Container deadline exceeded");
+  return ms;
+}
+
+// A shared operation may outlive this caller's budget. Never abort it on
+// behalf of just one waiter.
+export async function beforeDeadline<T>(deadline: number, work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Proof Container deadline exceeded")), remaining(deadline));
+  });
+  try {
+    const result = await Promise.race([work, timeout]);
+    remaining(deadline);
+    return result;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+async function readVerdict(response: Response): Promise<boolean> {
+  const { body } = response;
+  const deadline = response.headers.get(VERDICT_BY);
   if (body === null) throw new Error("Missing proof verification response");
   const reader = body.getReader();
   const bytes = new Uint8Array(INVALID.length);
   let size = 0;
   try {
     for (;;) {
-      const { done, value } = await reader.read();
+      const read = reader.read();
+      const { done, value } = await (deadline === null ? read : beforeDeadline(Number(deadline), read));
       if (done) break;
       if (value.length > bytes.length - size) {
-        void reader.cancel().catch(() => {});
         throw new Error("Oversized proof verification response");
       }
       bytes.set(value, size);
       size += value.length;
     }
+  } catch (error) {
+    void reader.cancel().catch(() => {});
+    throw error;
   } finally {
     reader.releaseLock();
   }
@@ -86,7 +115,7 @@ export function containerVerifier(send: (
           await response.body?.cancel();
           throw new Error("Proof verification unavailable");
         }
-        return await readVerdict(response.body);
+        return await readVerdict(response);
       } finally {
         if (timing !== undefined) {
           timing.roundTripMs = elapsedMs(started);
