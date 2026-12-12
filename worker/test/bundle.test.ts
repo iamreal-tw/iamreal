@@ -83,7 +83,10 @@ test("the link preview's image in the deploy build is at the path with the hash 
 test("Play settings select the test package, have their own quotas and contain no secret", () => {
   const configured = configuredAppDomains();
   checkPlay(configured);
+  const production = { kind: "production", appDomain: undefined };
+  checkPlay({ ...configured, production });
   const site = configured.test!;
+  assert.throws(() => checkPlay({ production: { ...production, play: site.play } }), /needs an app domain/);
   const play = site.play as Record<string, unknown>;
   assert.deepEqual(play, { packageName: "tw.iamreal.app.test", allowTest: true, perMinute: 30, perDay: 1000 });
   for (const change of [{ packageName: "tw.iamreal.app" }, { perMinute: -1 }, { perDay: null }, { allowTest: "true" }, { PLAY_ACK_KEY: "example" }]) {

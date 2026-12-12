@@ -431,6 +431,11 @@ export function checkAppDomains(configured: Readonly<Record<string, ConfiguredAp
 /** Public settings only. The package must be the Android app of this environment. */
 export function checkPlay(configured: Readonly<Record<string, ConfiguredAppDomain>>): void {
   for (const [env, { kind, appDomain, play }] of Object.entries(configured)) {
+    // Before launch a production log has no app domain (ADR-0036).
+    if (kind === "production" && appDomain === undefined) {
+      assert.equal(play, undefined, `PLAY of ${env} needs an app domain`);
+      continue;
+    }
     assert.ok(play && typeof play === "object" && !Array.isArray(play), `PLAY of ${env} must be configured`);
     assert.deepEqual(Object.keys(play).sort(), ["allowTest", "packageName", "perDay", "perMinute"]);
     const settings = play as Record<string, unknown>;
