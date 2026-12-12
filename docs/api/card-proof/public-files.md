@@ -56,7 +56,9 @@ The reader also accepts `update` as specified below. The server does not
 yet write it. See [ADR-0043](../../adr/0043-designer-studio.md).
 
 Read in file order, including lines with the same time. Apply repeated
-lines in place. Skip unknown actions.
+lines in place. Skip unknown actions. Face and series names contain
+1–40 Unicode code points with no control characters, line breaks or
+leading or trailing whitespace.
 
 - The first `list` for a code fixes its original fields and sets its
   current name and series. Use `sha256` alone to locate the picture.
@@ -73,11 +75,9 @@ lines in place. Skip unknown actions.
   series must already exist and belong to the face's designer.
 - An `update` line carries only `time`, `action`, `code`, `name` and `series`.
   It replaces both current values without changing the listing time or
-  status. Give the full name (1–40 Unicode code points, no control
-  characters, line breaks or leading or trailing whitespace) and the
-  series code, or `null` to leave a series. Repeating the same values has
-  no further effect. Reject an `update` or `unlist` before the first
-  `list` for that face.
+  status. Give the full name and the series code, or `null` to leave
+  a series. Repeating the same values has no further effect. Reject an
+  `update` or `unlist` before the first `list` for that face.
 
 A designer record is `{"time":"…","action":"designer","designer":"ds-7k2q9fm4","threads":"alice"}`.
 The latest such record for a designer number supplies `@alice` and
@@ -95,19 +95,19 @@ continue to track unlistings and relistings.
 
 These fictional records include an older face without a designer and
 a second face that starts as 甲 with no series. It becomes 乙 and joins
-春. The series becomes 夏 before the face is unlisted and listed again.
+春. The series becomes 夏 and the designer record supplies `@alice`.
+The face is then unlisted and listed again with its original credit.
 
 ```jsonl
 {"time":"2026-12-01T00:00:00Z","action":"list","code":"legacy","name":"山","credit":"島民證明提供","credit_url":"","ink":"dark","shade":false,"sha256":"0000000000000000000000000000000000000000000000000000000000000000","licence":"repository","political":true}
-{"time":"2026-12-02T00:00:00Z","action":"designer","designer":"ds-7k2q9fm4","threads":"alice_old"}
-{"time":"2026-12-02T00:00:01Z","action":"list","code":"d-7k2q9fm4","name":"甲","ink":"light","shade":"standard","sha256":"1111111111111111111111111111111111111111111111111111111111111111","licence":"face-terms","designer":"ds-7k2q9fm4","series":null}
+{"time":"2026-12-02T00:00:01Z","action":"list","code":"d-7k2q9fm4","name":"甲","credit":"舊署名","credit_url":"","ink":"light","shade":"standard","sha256":"1111111111111111111111111111111111111111111111111111111111111111","licence":"face-terms","designer":"ds-7k2q9fm4","series":null}
 {"time":"2026-12-03T00:00:00Z","action":"series","code":"s-x3p8d0qa","designer":"ds-7k2q9fm4","name":"春"}
 {"time":"2026-12-03T00:00:00Z","action":"update","code":"d-7k2q9fm4","name":"乙","series":"s-x3p8d0qa"}
 {"time":"2026-12-03T00:00:00Z","action":"update","code":"d-7k2q9fm4","name":"乙","series":"s-x3p8d0qa"}
 {"time":"2026-12-03T00:00:00Z","action":"series","code":"s-x3p8d0qa","designer":"ds-7k2q9fm4","name":"夏"}
 {"time":"2026-12-03T00:00:00Z","action":"designer","designer":"ds-7k2q9fm4","threads":"alice"}
 {"time":"2026-12-03T00:00:00Z","action":"unlist","code":"d-7k2q9fm4"}
-{"time":"2026-12-04T00:00:00Z","action":"list","code":"d-7k2q9fm4","name":"甲","ink":"light","shade":"standard","sha256":"1111111111111111111111111111111111111111111111111111111111111111","licence":"face-terms","designer":"ds-7k2q9fm4","series":null}
+{"time":"2026-12-04T00:00:00Z","action":"list","code":"d-7k2q9fm4","name":"甲","credit":"舊署名","credit_url":"","ink":"light","shade":"standard","sha256":"1111111111111111111111111111111111111111111111111111111111111111","licence":"face-terms","designer":"ds-7k2q9fm4","series":null}
 ```
 
 With the workspace dependencies installed and the earlier commit in
@@ -127,7 +127,8 @@ for reader in current deed7f802158273fbb2ff0f5b218954794d6dc2f; do
     cat <<'JS'
 import { readFileSync } from "node:fs";
 const doc = readFileSync("../../docs/api/card-proof/public-files.md", "utf8");
-const text = doc.split("```jsonl\n")[1].split("```")[0];
+const sample = doc.split("#### Offline example")[1];
+const text = sample.split("```jsonl\n")[1].split("```")[0];
 const face = facesOfLines(text).find(f => f.code === "d-7k2q9fm4");
 const group = seriesOfLines(text).find(s => s.code === face.series);
 console.log(face.name, group?.name ?? null, face.credit, face.unlistedAt === null, face.listedAt);

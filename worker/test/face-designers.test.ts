@@ -190,7 +190,8 @@ test("the lines written before designers were: a listing with neither key is a f
 
 test("the public file example keeps the latest name, series and attribution on relisting", () => {
   const spec = readFileSync(new URL("../../docs/api/card-proof/public-files.md", import.meta.url), "utf8");
-  const text = spec.match(/```jsonl\n([\s\S]*?)```/)![1]!;
+  const sample = spec.split("#### Offline example")[1]!;
+  const text = sample.match(/```jsonl\n([\s\S]*?)```/)![1]!;
   const [face, legacy] = facesOfLines(text);
   assert.deepEqual(face, {
     code: "d-7k2q9fm4", name: "乙", series: "s-x3p8d0qa", designer: ALICE,
@@ -200,18 +201,25 @@ test("the public file example keeps the latest name, series and attribution on r
   });
   assert.deepEqual(seriesOfLines(text), [{ code: face!.series, designer: ALICE, name: "夏" }]);
   assert.deepEqual([legacy!.designer, legacy!.series, legacy!.shade], [null, null, "none"]);
-  assert.equal(facesOfLines(text, false)[0]!.credit, "");
+  assert.equal(facesOfLines(text, false)[0]!.credit, "舊署名");
 });
 
-test("a face can join only a series already recorded for its own designer", () => {
+test("face and series names must be valid and membership requires a series already recorded for that designer", () => {
   const time = "2026-12-03T01:00:00Z";
   const code = "d-7k2q9fm4";
   const series = "s-x3p8d0qa";
   const spring = { time, action: "series", code: series, designer: ALICE, name: "春" };
   const list = { time, action: "list", code, designer: ALICE, name: "甲", series: null, ink: "light", shade: "standard", licence: "face-terms", sha256: "1".repeat(64) };
   const join = { time, action: "update", code, name: "乙", series };
-  const replay = (...lines: object[]) => facesOfLines(lines.map((line) => JSON.stringify(line)).join("\n"));
+  const jsonl = (...lines: object[]) => lines.map((line) => JSON.stringify(line)).join("\n");
+  const replay = (...lines: object[]) => facesOfLines(jsonl(...lines));
 
+  for (const name of [undefined, "", " 春", "春 ", "春\n夏", "春".repeat(41)]) {
+    const rename = { ...spring, name };
+    assert.throws(() => replay(spring, rename), /line 2.*series/);
+    assert.throws(() => seriesOfLines(jsonl(spring, rename)), /line 2.*series/);
+    assert.throws(() => replay({ ...list, name }), /line 1.*name/);
+  }
   assert.throws(() => replay(join, list), /line 1.*never listed/);
   assert.throws(() => replay(list, join, spring), /line 2.*series/);
   assert.throws(() => replay({ ...spring, designer: BOB }, list, join), /line 3.*series/);

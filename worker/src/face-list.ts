@@ -358,7 +358,7 @@ function recordDesigner(designers: Map<string, string>, line: DesignerLine, n: n
 
 function recordSeries(series: Map<string, Series>, line: SeriesLine, n: number): void {
   const { code, designer, name } = line;
-  if (!isSeriesCode(code) || !isDesigner(designer)) throw new Error(`faces: line ${n} has an invalid series`);
+  if (!isSeriesCode(code) || !isDesigner(designer) || !isWords(name, SERIES_NAME_MOST)) throw new Error(`faces: line ${n} has an invalid series`);
   const before = series.get(code);
   if (before !== undefined && before.designer !== designer) throw new Error(`faces: line ${n} gives a series to another designer`);
   series.set(code, { code, designer, name });
@@ -384,15 +384,15 @@ export function facesOfLines(text: string, attribution = true): Face[] {
     } else if (line.action === "series") {
       recordSeries(series, line as SeriesLine, n);
     } else if (line.action === "update") {
-      const l = line as UpdateLine;
-      const before = faces.get(l.code);
+      const update = line as UpdateLine;
+      const before = faces.get(update.code);
       if (before === undefined) throw new Error(`faces: line ${n} updates a face never listed`);
-      const extra = Object.keys(l).some((key) => !["time", "action", "code", "name", "series"].includes(key));
-      if (extra || typeof l.time !== "string" || !isWords(l.name, NAME_MOST)) {
+      const extra = Object.keys(update).some((key) => !["time", "action", "code", "name", "series"].includes(key));
+      if (extra || typeof update.time !== "string" || !isWords(update.name, NAME_MOST)) {
         throw new Error(`faces: line ${n} has an invalid update`);
       }
-      checkMembership(series, l.series, before.designer, n);
-      faces.set(l.code, { ...before, name: l.name, series: l.series });
+      checkMembership(series, update.series, before.designer, n);
+      faces.set(update.code, { ...before, name: update.name, series: update.series });
     } else if (line.action === "unlist") {
       const l = line as Extract<FaceLine, { action: "unlist" }>;
       const before = faces.get(l.code);
@@ -402,6 +402,7 @@ export function facesOfLines(text: string, attribution = true): Face[] {
     } else if (line.action === "list") {
       const l = line as ReadListingLine;
       const original = originals.get(l.code);
+      if (!isWords(l.name, NAME_MOST)) throw new Error(`faces: line ${n} has an invalid name`);
       const shade = readShade(l.shade);
       if (shade === undefined) throw new Error(`faces: line ${n} has an invalid shade`);
       const face: Face = { code: l.code, name: l.name, credit: l.credit ?? "", creditUrl: l.credit_url ?? "", ink: l.ink, shade, licence: l.licence, designer: l.designer ?? null, series: l.series ?? null, sha256: l.sha256, listedAt: l.time, unlistedAt: null };
