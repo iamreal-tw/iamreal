@@ -317,9 +317,9 @@ if (document.querySelector("#work-editor")) {
     options.querySelector("[data-preview-hint]").hidden = false;
     for (const [index, input] of choices.entries()) {
       const option = input.closest(".appearance-option");
-      option.addEventListener("pointerenter", () => preview(input.value));
-      option.addEventListener("pointerleave", () => preview());
-      input.addEventListener("focus", () => preview(input.value));
+      option.addEventListener("pointerenter", () => preview(input));
+      option.addEventListener("pointerleave", () => preview(choices.find(choice => choice === document.activeElement && !choice.checked)));
+      input.addEventListener("focus", () => preview(input));
       input.addEventListener("blur", () => preview());
       input.addEventListener("keydown", event => {
         if (event.altKey || event.metaKey || event.ctrlKey) return;
@@ -337,7 +337,7 @@ if (document.querySelector("#work-editor")) {
 
     function draw() {
       if (contextChoices.querySelector('input[value="small"]').checked) drawPreviewContext();
-      const choice = trial ?? appearance();
+      const choice = trial?.value ?? appearance();
       const white = choice !== "ink";
       const shade = white ? choice : "none";
       for (const card of cards) {
@@ -359,11 +359,14 @@ if (document.querySelector("#work-editor")) {
     const checkPending = () => edit !== savedEdit || replacing;
     function showCheck(failed = !error.hidden) {
       const waiting = checkPending();
-      checking.textContent = failed ? checking.dataset.failed : checking.dataset.pending;
-      contrast.parentElement.toggleAttribute("data-checking", waiting);
-      currentState.hidden = waiting;
-      const hideFrames = waiting || (trial !== undefined && trial !== appearance());
-      for (const frame of Object.values(frames)) frame.classList.toggle("outdated", hideFrames);
+      const trying = trial !== undefined && !trial.checked;
+      checking.textContent = trying && !waiting
+        ? trial.closest("label").querySelector(".appearance-result").textContent
+        : failed ? checking.dataset.failed : checking.dataset.pending;
+      const hideSaved = waiting || trying;
+      contrast.parentElement.toggleAttribute("data-checking", hideSaved);
+      currentState.hidden = hideSaved;
+      for (const frame of Object.values(frames)) frame.classList.toggle("outdated", hideSaved);
     }
 
     function pictureAddress(kind, version) {

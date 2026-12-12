@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import contract from "../../design/face-contract.json" with { type: "json" };
 import { mailedCode } from "../../studio/test/harness.ts";
 import { uploadFile } from "../../studio/test/work-forms.ts";
 import { block } from "../../worker/test/copy.ts";
@@ -50,6 +51,11 @@ await withStudio("worker-studio-contrast", async ctx => {
   await page.eval('document.querySelector("[name=appearance]:checked").focus()');
   await keyPress("ArrowLeft", 37);
   assert.equal(await shown(), "deep");
+  await move('.appearance-option:has(input[value="none"])');
+  assert.equal(await shown(), "none");
+  await move(".preview-card-window");
+  assert.equal(await shown(), "deep", "leaving the hover restores the keyboard preview");
+  assert.equal(await page.text("#work-checking"), await page.text('.appearance-option:has(input[value="deep"]) .appearance-result'));
   assert.equal(await chosen(), "ink");
   await page.eval("new Promise(resolve => setTimeout(resolve, 600))");
   await keyPress("Tab", 9);
@@ -146,10 +152,14 @@ await withStudio("worker-studio-contrast", async ctx => {
   await other.goto(url);
   await waitForWorkEditor(other);
   // The bright date and black background behind the username cannot both pass.
-  const bright = new Uint8Array(2022 * 3).fill(200);
+  const { widthPx, heightPx } = contract.submission;
+  const bright = new Uint8Array(widthPx * 3).fill(200);
   const dark = new Uint8Array(bright.length);
   const file = join(ctx.out, "split.png");
-  writeFileSync(file, encodePng({ width: 2022, height: 1276, colourType: 2, rows: Array.from({ length: 1276 }, (_, y) => y < 638 ? bright : dark) }));
+  writeFileSync(file, encodePng({
+    width: widthPx, height: heightPx, colourType: 2,
+    rows: Array.from({ length: heightPx }, (_, y) => y < heightPx / 2 ? bright : dark),
+  }));
   const { root } = await page.send("DOM.getDocument");
   const { nodeId } = await page.send("DOM.querySelector", { nodeId: root.nodeId, selector: "#replacement-picture" });
   await page.send("DOM.setFileInputFiles", { nodeId, files: [file] });
