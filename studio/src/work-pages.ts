@@ -10,14 +10,15 @@ import { IMAGE_HEIGHT, IMAGE_WIDTH, type WordBlock } from "../../worker/src/page
 import { Html, html } from "../../worker/src/pages/html.ts";
 import { CARD_VIEW, proofCard } from "../../worker/src/pages/proof-card.ts";
 import type { PngRefusal } from "../../worker/src/png-read.ts";
-import type { FaceProof } from "../../worker/src/studio-listing.ts";
+import type { FaceProof, ListingStatus } from "../../worker/src/studio-listing.ts";
 import type { Account } from "./account.ts";
 import { GUIDELINE_RULES } from "./guidelines.ts";
 import { PREVIEW_FACES } from "./guidelines-picture.ts";
 import { GUIDELINES_LINK, accountPart, page } from "./pages.ts";
+import { minuteOf } from "./review/pages.ts";
 import { faceOf, previewFrames } from "./picture.ts";
 import { SOURCE_IMAGE_COPY } from "./source-image-script.ts";
-import { type StudioSetting, addressesOf } from "./setting.ts";
+import { type StudioSetting, addressesOf, facePageAddress } from "./setting.ts";
 import { TERMS, TERMS_SHA256 } from "./terms.ts";
 import { APPEARANCES, CURATION_DIRECTION, appearanceOf, type Missing, SUBJECTS, type Series, type Subject, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf, wordsForAppearance } from "./work.ts";
 
@@ -111,8 +112,8 @@ const nameOf = (work: Work): string => (work.name === "" ? "還沒有名稱的�
 const stateOf = (work: Work): string => {
   if (work.state === "in_review") return "送審中";
   if (work.state === "returned") return "被退回";
-  if (work.state === "approved") return "已通過審核";
   if (work.listed !== null) return `${dayOf(work.listed.at)} 上架`;
+  if (work.state === "approved") return "已通過審核";
   return tooFaint(work.contrasts).length === 0 ? "草稿，字和記號都清楚" : "草稿，有字或記號不清楚";
 };
 
@@ -160,7 +161,7 @@ ${convertedPicture("new-picture-preview", SOURCE_IMAGE_COPY.upload)}
   const library = html`
 <section id="works">
 <h2>你的作品</h2>
-<p>還沒上架的作品：${others.length} 件，最多 ${WORKS_MOST} 件。</p>
+${selected && others.some((work) => work.id === selected && work.state === "approved") ? "" : html`<p>還沒上架的作品：${others.length} 件，最多 ${WORKS_MOST} 件。</p>`}
 ${others.length === 0 ? new Html("") : list(others)}
 </section>
 ${([
@@ -503,12 +504,44 @@ ${proofs.length === 0 ? "" : html`<ul>${proofs.map(({ shortId, username }) => ht
 </section>`;
 }
 
+const INCOMPLETE = {
+  not_written: "公開清單上還沒有這件作品的上架紀錄。",
+  partial: "上架紀錄不完整或不一致，目前無法確認上架結果。",
+  processing: "卡面異動的結果尚未確認，請稍後再查。",
+  unknown: "目前查不到相符的上架紀錄。",
+  unavailable: "暫時無法讀取上架結果，請稍後再查。",
+};
+
+const REMOVAL = {
+  requested: "我們已依設計師的要求將作品下架。",
+  curation: "我們因策展需要將作品下架。",
+  technical: "我們因技術問題將作品下架。",
+  review: "我們已將這件作品下架。",
+  unknown: "目前無法確認下架原因。",
+};
+
+/** Show the original operation separately from what is true now. */
+export function listingResult(status: ListingStatus, linkFrom?: Pick<StudioSetting, "site">): Html {
+  if (status.result !== "written") return html`<p role="status">${INCOMPLETE[status.result]}</p>`;
+  const { first, current } = status;
+  const time = minuteOf(Date.parse(first.at));
+  return html`<div role="status">
+<p class="note">首次上架：<time datetime="${first.at}">${time}</time></p>
+${current.state === "listed" ? html`<p>目前上架中。${linkFrom ? html` <a href="${facePageAddress(linkFrom, first.code)}">查看公開卡面</a>` : ""}</p>`
+    : html`<p>${current.by === "designer" ? "設計師已自行下架這件作品。" : current.by === "unknown" ? UNLISTED + REMOVAL.unknown : REMOVAL[current.reason]}</p>`}
+</div>`;
+}
+
 /** What the page of a work says of its state, above everything else of it; nothing of a draft. */
-function statePart(setting: StudioSetting, work: Work, proofs: readonly FaceProof[] | null | undefined, listedNow: boolean | null | undefined, takedownSent: boolean): Html {
+function statePart(setting: StudioSetting, work: Work, proofs: readonly FaceProof[] | null | undefined, listedNow: boolean | null | undefined, takedownSent: boolean, listing?: ListingStatus): Html {
+  if (listing && (work.listed === null || listing.result !== "written" || listing.current.state !== "listed")) {
+    const past = listing.result !== "written" && work.listed ? html`<p class="note">${formerlyListed(work.listed.at)}</p>` : "";
+    return html`${past}${listingResult(listing, setting)}<p><a href="/works/${work.id}">查詢上架結果</a></p>`;
+  }
   const link = (address: string): Html => html`<a href="${address}">${address}</a>`;
   if (work.listed !== null) {
     const addresses = addressesOf(setting, work.listed);
-    return html`${listedNow === false || listedNow === null ? html`<p>${listedNow === false ? UNLISTED : STATUS_UNAVAILABLE} ${formerlyListed(work.listed.at)}</p>` : html`<p>這件作品已經在 ${dayOf(work.listed.at)} 上架。上架之後，不能修改或刪除。</p>`}
+    return html`${listing ? html`<p role="status">目前上架中。</p>` : ""}${listedNow === false || listedNow === null ? html`<p>${listedNow === false ? UNLISTED : STATUS_UNAVAILABLE} ${formerlyListed(work.listed.at)}</p>` : html`<p>這件作品已經在 ${dayOf(work.listed.at)} 上架。上架之後，不能修改或刪除。</p>`}
 <p>可以分享的連結：</p>
 <ul class="links">
 <li>島民證明的網站：${link(addresses.site)}</li>
@@ -521,7 +554,7 @@ ${listedNow === true ? takedownSent ? html`<p role="status">已送出下架要�
 </form>` : ""}`;
   }
   if (work.state === "in_review") return html`<p>這件作品正在等待審核。審核期間不能修改；要修改，請先撤回，作品會回到草稿。</p>`;
-  if (work.state === "approved") return html`<p>這件作品已通過審核，等待上架。</p>`;
+  if (work.state === "approved") return html`<p role="status">上架結果尚未確認</p>`;
   return new Html("");
 }
 
@@ -536,11 +569,16 @@ export function workPage(
     series = [],
     typed,
     proofs,
+    listing,
     statuses,
     takedownSent = false,
     seriesTyped = { series: work.series?.id ?? "none", name: "" },
-  }: { previewAccount?: string | null; works?: readonly Work[]; series?: readonly Series[]; typed?: WorkFields; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, boolean | null>; takedownSent?: boolean; seriesTyped?: SeriesTyped } = {},
+  }: { previewAccount?: string | null; works?: readonly Work[]; series?: readonly Series[]; typed?: WorkFields; listing?: ListingStatus; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, boolean | null>; takedownSent?: boolean; seriesTyped?: SeriesTyped } = {},
 ): string {
+  // The original approval remains locked in storage. Only its label in
+  // this view uses the recovered receipt, never the desk or quota.
+  const recovered = work.state === "approved" && listing?.result === "written" ? listing : undefined;
+  const displayed = recovered ? { ...work, listed: { ...recovered.first, at: Date.parse(recovered.first.at) } } : work;
   const editable = mayChange(work);
   const unsaved = typed !== undefined;
   return page(
@@ -550,7 +588,7 @@ export function workPage(
 <div class="work-identity">
 <a href="/">回到設計師後台</a>
 <h1>${nameOf(work)}</h1>
-<p class="note" id="current-work-state">${listingState(work, statuses?.get(work.id))}</p>
+<p class="note" id="current-work-state">${listingState(displayed, statuses?.get(work.id))}</p>
 </div>
 ${editable ? html`<div class="work-saving desktop-only">
 <p id="work-save-status" role="status" data-failed="儲存失敗" data-pending="儲存中" data-saved="已儲存">${unsaved ? "儲存失敗" : "已儲存"}</p>
@@ -568,7 +606,7 @@ ${mayDelete(work) ? html`<details class="work-menu desktop-only">
 </details>` : ""}
 </header>
 <div class="workspace">
-<aside class="work-list">${workList(setting, works, null, work.id, statuses)}</aside>
+<aside class="work-list">${workList(setting, recovered ? works.map((item) => item.id === work.id ? displayed : item) : works, null, work.id, statuses)}</aside>
 <div class="work-preview desktop-only">
 ${editable ? html`<div id="picture-feedback">
 <p class="note" id="picture-drop-hint" hidden>放開即可換圖。</p>
@@ -576,7 +614,7 @@ ${editable ? html`<div id="picture-feedback">
 <p class="problem" id="picture-error" role="alert" data-single="請一次拖放一張圖。" data-changed="${WORK_PROBLEMS.save_changed}" data-failed="無法換圖，請稍後再試。"></p>
 </div>` : ""}
 ${editable ? convertedPicture("replacement-picture-preview", SOURCE_IMAGE_COPY.replace) : ""}
-${statePart(setting, work, proofs, statuses?.get(work.id), takedownSent)}
+${statePart(setting, work, proofs, statuses?.get(work.id), takedownSent, listing)}
 ${previews(work, `/works/${work.id}`, { switchable: true, live: editable, owner: previewAccount })}
 ${editable ? appearanceChoices(work, typed ?? work, previewAccount) : ""}
 </div>

@@ -42,6 +42,7 @@ import { bundledArtwork, lilyExample } from "./guidelines-picture.ts";
 import { COPY_HEADERS, EDITOR_HEADERS, GUIDELINES_HEADERS, NO_SESSION_COOKIE, PICTURE_FORM_HEADERS, STUDIO_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
 import { EDITOR_SCRIPT } from "./editor-script.ts";
 import { RETRY_AFTER_SECONDS, networkOfRequest, withinLimit } from "./limits.ts";
+import { listingStatus } from "./listing.ts";
 import { sendMail } from "./mail.ts";
 import { changeThreadsPage, codePage, completeThreadsPage, loginPage, registrationPage, signupPage, threadsChangeMailProblemPage, tooManyRequestsPage } from "./pages.ts";
 import { confirmThreads, threadsOf } from "./threads.ts";
@@ -187,10 +188,10 @@ async function showWork(
 ): Promise<Response> {
   const accounts = accountsOf(asked.env);
   const time = now().getTime();
-  const [works, series, usage] = await Promise.all([
+  const [works, series, listing] = await Promise.all([
     accounts.works(token, time),
     mayChange(work) ? accounts.series(token, time) : [],
-    work.listed === null ? undefined : listedProofs(asked.env, work.listed.code),
+    work.state === "listed" || work.state === "approved" ? listingStatus(asked.env, work.id, { token, time }) : undefined,
   ]);
   if (mayChange(work) && work.appearanceContrasts === undefined) {
     const picture = await accounts.picture(token, work.id, "whole", time);
@@ -200,10 +201,13 @@ async function showWork(
       work = { ...work, appearanceContrasts };
     }
   }
-  const listedAt = usage?.listedAt;
+  const current = listing?.result === "written" ? listing.current : undefined;
+  const listedAt = current?.state === "unlisted" ? null : current?.at;
+  const usage = work.listed && current?.state === "listed" ? await listedProofs(asked.env, work.listed.code) : undefined;
   const takedownSent = typeof listedAt === "string" && work.takedownFor === listedAt;
   const statuses = await listingStatuses(asked.env, works, { id: work.id, listedAt });
-  const body = workPage(asked.setting, work, problem, { previewAccount: asked.previewAccount, works, series, typed, seriesTyped, proofs: usage?.proofs, statuses, takedownSent });
+  if (work.state === "approved" && current) statuses.set(work.id, current.state === "listed");
+  const body = workPage(asked.setting, work, problem, { previewAccount: asked.previewAccount, works, series, typed, seriesTyped, listing, proofs: usage?.proofs, statuses, takedownSent });
   const headers = mayChange(work) ? EDITOR_HEADERS : hasNewPictureForm(works) ? PICTURE_FORM_HEADERS : STUDIO_HEADERS;
   return answer(status, { ...headers, "Content-Type": "text/html; charset=utf-8" }, body);
 }
@@ -575,9 +579,10 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /works/:work/takedown": ofWork(async (asked, { token }, work) => {
     if (work.listed === null) return showWork(asked, token, work, { problem: "takedown_unlisted" });
     const { env, setting } = asked;
-    const { listedAt } = await listedProofs(env, work.listed.code);
-    if (listedAt === null) return showWork(asked, token, work, { problem: "takedown_unlisted" });
-    if (listedAt === undefined || !isReviewSetting(env.REVIEW)) return showWork(asked, token, work, { problem: "takedown_unavailable" });
+    const status = await listingStatus(env, work.id, { token, time: now().getTime() });
+    if (status.result !== "written" || !isReviewSetting(env.REVIEW)) return showWork(asked, token, work, { problem: "takedown_unavailable" });
+    if (status.current.state === "unlisted") return showWork(asked, token, work, { problem: "takedown_unlisted" });
+    const listedAt = status.current.at;
     const result = await accountsOf(env).requestTakedown(token, work.id, listedAt, setting, env.REVIEW.notify_to, now().getTime());
     if (result === "gone") return text(404, "not found\n");
     if (result === "unavailable") return showWork(asked, token, work, { problem: "takedown_unavailable" });
