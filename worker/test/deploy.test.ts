@@ -161,7 +161,7 @@ test("deploying is two commands: a build of the test environment, then an upload
 });
 
 test("wrangler reads none of the .env files it would read by default", () => {
-  // wrangler 4.160.1 loads `.env`, `.env.local`, `.env.<env>` and `.env.<env>.local` from its working
+  // wrangler 4.171.0 loads `.env`, `.env.local`, `.env.<env>` and `.env.<env>.local` from its working
   // directory into its environment unless `--env-file` names others; one of them could set
   // CLOUDFLARE_API_BASE_URL and send the token elsewhere. Each file here sets
   // WRANGLER_OUTPUT_FILE_PATH, which wrangler writes to right after loading them, so the file
@@ -314,7 +314,7 @@ test("when the sentence after the list never comes, nothing after the first one 
 
 test("the wrangler of the lockfile prints the two sentences the filter looks for", () => {
   const cli = readFileSync(join(WORKER_DIR, "node_modules", "wrangler", "wrangler-dist", "cli.js"), "utf8");
-  const warning = cli.indexOf(`${REMOTE_DIFF_STARTS} of your Worker set via the Cloudflare Dashboard:\n\${configDiff.diff}\n\n${REMOTE_DIFF_ENDS} with your local one.`);
+  const warning = cli.indexOf(`${REMOTE_DIFF_STARTS} of your Worker set via the Cloudflare Dashboard:\\n\${configDiff.diff}\\n\\n${REMOTE_DIFF_ENDS} with your local one.`);
   assert.notEqual(warning, -1, "wrangler words the warning differently: scripts/deploy.ts, HIDE_REMOTE_VALUES");
   // The differences are printed nowhere else.
   assert.equal(cli.split("configDiff.diff}").length - 1, 1);

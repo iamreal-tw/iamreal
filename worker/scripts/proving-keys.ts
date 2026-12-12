@@ -128,7 +128,7 @@ export async function provingKeyBucket(env: ProofLogKind): Promise<string> {
   const { experimental_readRawConfig } = await import("wrangler");
   const config = fileURLToPath(new URL("../wrangler.jsonc", import.meta.url));
   const { rawConfig } = experimental_readRawConfig({ config });
-  const configs: { r2_buckets?: { binding: string; bucket_name: string }[] }[] = [rawConfig, ...Object.values(rawConfig.env ?? {})];
+  const configs: { r2_buckets?: { binding: string; bucket_name?: string }[] }[] = [rawConfig, ...Object.values(rawConfig.env ?? {})];
   if (configs.some(({ r2_buckets }) => r2_buckets?.some((r2) => r2.binding === "DATA" && r2.bucket_name === bucket))) {
     throw new Error(`The ${env} proving key bucket must be separate from DATA`);
   }

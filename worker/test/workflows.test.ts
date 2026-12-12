@@ -2676,7 +2676,7 @@ test("the Go parts retain the Go, Rust, Container and capacity checks (#1379)", 
 
 test("deploying runs no command of the repository: the wrangler configuration has no build command", () => {
   // wrangler runs `build.command` before it uploads, with --no-bundle too: getEntry
-  // (src/deployment-bundle/entry.ts in wrangler 4.160.1) calls runCustomBuild whatever the flag,
+  // (src/deployment-bundle/entry.ts in wrangler 4.171.0) calls runCustomBuild whatever the flag,
   // and Cloudflare's documentation says the command "will be run as part of `wrangler dev` and
   // `npx wrangler deploy`" (https://developers.cloudflare.com/workers/wrangler/custom-builds/).
   // A command there would run in the step that has the token.
@@ -2686,8 +2686,9 @@ test("deploying runs no command of the repository: the wrangler configuration ha
 
 test("the proof and CRL tree objects have room for two instances in the same Container application", () => {
   const config = unstable_readConfig({ config: join(WORKER_DIR, "wrangler.jsonc"), env: "test" });
-  assert.equal(config.containers.length, 1);
-  const [application] = config.containers;
+  const containers = config.containers ?? [];
+  assert.equal(containers.length, 1);
+  const [application] = containers;
   assert.equal(application!.class_name, "ProofContainer");
   assert.equal(application!.max_instances, 2);
   assert.deepEqual(application!.instance_type, { vcpu: 1, memory_mib: 3072, disk_mb: 4000 });
