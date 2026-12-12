@@ -1,8 +1,9 @@
+import { LISTED_CSS } from "./listed-work-page.ts";
 import { CARD_CSS } from "./card-css.ts";
 import contract from "../../design/face-contract.json" with { type: "json" };
 import tokens from "../../design/tokens.json" with { type: "json" };
 
-const { linkPreview, card, smallCard: { cropUnits } } = contract;
+const { linkPreview, card, pageCopyWidthPx, smallCard: { cropUnits } } = contract;
 const linkCardWidth = (linkPreview.heightPx - 2 * linkPreview.verticalInsetPx) * card.widthUnits / card.heightUnits;
 
 // The studio's style sheet (`GET /studio.css`): the site's tokens
@@ -574,6 +575,12 @@ ${PREVIEW_CSS}
 [data-preview-part]:not([data-preview-part="desktop"], [data-preview-part="phone"]) .preview-face-credit,
 [data-preview-part="small"][hidden] { display: none; }
 
+#preview-card-context:has(#preview-zoom:checked) .preview-card-window {
+  overflow: auto;
+  padding-bottom: 24px;
+}
+#preview-card-context:has(#preview-zoom:checked) .preview-card-stage { width: ${pageCopyWidthPx}px; }
+
 /* At a 1440px desktop viewport the proof page reaches its 600px card cap
    (worker/site/pages.css, body.proof). Its 375px phone layout has one
    column, with the site's phone gutter on each side. */
@@ -896,14 +903,14 @@ summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-off
 }
 #preview-zoom-choice button { min-height: 32px; font-size: 13px; border-color: var(--line); }
 #zoom-level { width: 5ch; text-align: center; font-variant-numeric: tabular-nums; }
-[data-preview-part="standard"] .preview-card-window {
+.canvas [data-preview-part="standard"] .preview-card-window {
   flex: 1;
   min-height: 0;
   overflow: auto;
   display: flex;
 }
-[data-preview-part="standard"] .preview-band { top: clamp(var(--mark-top, 0px), 36%, var(--mark-bottom, 100%)); }
-[data-preview-part="standard"] .preview-card-stage { flex: none; width: 100%; margin: auto; }
+.canvas [data-preview-part="standard"] .preview-band { top: clamp(var(--mark-top, 0px), 36%, var(--mark-bottom, 100%)); }
+.canvas [data-preview-part="standard"] .preview-card-stage { flex: none; width: 100%; margin: auto; }
 .canvas .preview-card-stage figure { margin: 0; }
 .canvas [data-preview-part="small"] { max-width: 100%; margin: auto; }
 .canvas .work-preview > .note { margin: 6px auto 0; text-align: center; }
@@ -949,6 +956,7 @@ summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-off
 #work-confirm #work-submit { margin: 12px 0 8px; }
 
 @media (min-width: 760px) {
+${LISTED_CSS}
   main:has(> .guidelines) > h1 { margin-inline-start: calc(var(--guideline-sidebar) + var(--guideline-gap)); }
   .guidelines {
     display: grid;

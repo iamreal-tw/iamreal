@@ -2,6 +2,7 @@ import contract from "../../design/face-contract.json" with { type: "json" };
 import { CHECK_ACCOUNTS } from "../../worker/src/face-check.ts";
 import { threadsFormat } from "../../worker/src/face-list.ts";
 import { ACCOUNT_LINE, ACCOUNT_SIZES, accountCharacterWidth, accountSizesForLength } from "../../worker/src/pages/proof-card.ts";
+import { listedWorkScript } from "./listed-work-page.ts";
 import { PICTURE_PICKER_SCRIPT, SOURCE_IMAGE_SCRIPT } from "./source-image-script.ts";
 
 const accountWidths = Object.fromEntries(Array.from({ length: 95 }, (_, i) => String.fromCharCode(i + 32))
@@ -15,6 +16,7 @@ export const EDITOR_SCRIPT = String.raw`
 "use strict";
 ${SOURCE_IMAGE_SCRIPT}
 ${PICTURE_PICKER_SCRIPT}
+${listedWorkScript(accountWidths, sizesByLength)}
 if (document.querySelector("#work-editor")) {
   const editor = document.querySelector("#work-editor");
   const options = document.querySelector("#work-appearance");
@@ -74,7 +76,7 @@ if (document.querySelector("#work-editor")) {
     submit.querySelector("button").disabled = !result.canSubmit;
     submitNote.innerHTML = result.submitNote;
     const heading = document.querySelector("h1");
-    heading.textContent = "送審：" + result.name;
+    heading.textContent = result.submissionTitle;
     document.title = heading.textContent + document.title.slice(document.title.lastIndexOf("｜"));
     if (location.href !== confirmation.action) window.history.replaceState(null, "", confirmation.action);
     // A later edit already owns the checkboxes. Its save will refresh them.
@@ -270,6 +272,8 @@ if (document.querySelector("#work-editor")) {
         stage.style.removeProperty("width");
         return;
       }
+      // Small cards and picture comparison hide the viewport until it can be measured again.
+      if (!viewport.clientWidth || !viewport.clientHeight) return;
       const width = scale ? actual * scale : Math.min(viewport.clientWidth, viewport.clientHeight * ${contract.card.widthUnits / contract.card.heightUnits});
       stage.style.width = Math.floor(width) + "px";
       keepMarkVisible();

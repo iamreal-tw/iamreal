@@ -183,7 +183,7 @@ export async function register({ studio, ORIGIN, reviewerHeaders }: StudioBrowse
   });
   assert.equal((await post("/signup", who)).status, 200);
   const code = await mailedCode(studio, who.email);
-  const login = await post("/login/code", { ...who, code });
+  const login = await post("/login/code", { contact_notice: "shown", ...who, code });
   assert.equal(login.status, 303);
   const cookie = login.headers.get("Set-Cookie")!.split(";")[0]!;
   await confirmRegistration(studio, cookie, reviewerHeaders, ORIGIN);

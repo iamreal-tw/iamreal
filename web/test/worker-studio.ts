@@ -406,6 +406,8 @@ async function previews(ctx: Workspace) {
             && images.at(-1).matches(".current-face");
         })()`), "the three bundled posters, lily and the work appear side by side");
         check(!(await visible(".preview-short .proof-card")), "the artwork thumbnails replace the large card");
+        check(await page.eval<boolean>(`document.querySelector(".preview-card-window").clientWidth === 0
+          && parseInt(document.querySelector("#zoom-level").value) > 0`), "a hidden card does not report zero zoom");
       }
       await page.eval('document.querySelector(".work-preview").scrollTop = 0');
       await shot(`studio-context-${context}.png`);
@@ -418,6 +420,9 @@ async function previews(ctx: Workspace) {
         && document.querySelector(".preview-short .proof-card").getBoundingClientRect().width === 600;
     })()`), "a narrow workbench scrolls the desktop frame without shrinking its card");
     await page.click(contextChoice("standard"));
+    check(await page.eval<boolean>(`document.querySelector("#zoom-level").value ===
+      Math.round(document.querySelector(".preview-card-stage").offsetWidth / ${contract.pageCopyWidthPx} * 100) + "%"`),
+      "returning to the standard preview reports the fitted size");
     await width(DESKTOP);
   }
   await page.type(customInput, "a");
@@ -1089,6 +1094,13 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
   })()`), "the designer sees the account linked to its public proof", await page.text("main"));
   await both("work-listed");
   await baseline("listed", { focus: ".links a" });
+  await page.click("#preview-zoom");
+  check(await page.eval<boolean>(`document.querySelector("#preview-zoom").checked
+    && document.querySelector(".listed-card .preview-card-stage").offsetWidth === ${contract.pageCopyWidthPx}`),
+    "the listed detail keeps its original full-size preview checkbox");
+  await page.click('input[name="preview-context"][value="phone"]');
+  check(await page.eval<boolean>(`!document.querySelector("#preview-zoom").checked
+    && document.querySelector("#preview-zoom-choice").hidden`), "the listed detail resets zoom when switching previews");
   check(await page.eval<boolean>(`document.scripts.length === 1 && document.scripts[0].getAttribute("src") === "/editor.js"
     && document.querySelector("#picture-form, #work-editor") === null && document.querySelector("#new-picture-form") !== null`),
   "the listed work page can start a new work and cannot edit the listed work");

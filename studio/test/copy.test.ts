@@ -11,7 +11,7 @@ import contract from "../../design/face-contract.json" with { type: "json" };
 import { block, codeBlocks, copySection } from "../../worker/test/copy.ts";
 import { ACCOUNT_PROBLEMS, accountSettingsPage, deleteAccountPage, emailChangeCodePage, emailChangePage } from "../src/account-pages.ts";
 import { mailOf } from "../src/mails.ts";
-import { PROBLEMS, changeThreadsPage, codePage, loginPage, completeThreadsPage, registrationPage, signupPage, threadsChangeMailProblemPage, tooManyRequestsPage } from "../src/pages.ts";
+import { PROBLEMS, changeThreadsPage, codePage, contactNoticePage, loginPage, completeThreadsPage, registrationPage, signupPage, threadsChangeMailProblemPage, tooManyRequestsPage } from "../src/pages.ts";
 import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
 import type { Work } from "../src/work.ts";
 import { TERMS, TERMS_SHA256 } from "../src/terms.ts";
@@ -54,6 +54,10 @@ const trialBar = () => bar() + shown(block("studio-trial.md", "入口"));
 
 test("the sign-up page is the copy file's", () => {
   assert.equal(textOf(signupPage(SETTING)), trialBar() + shown(block(COPY, "註冊")));
+});
+
+test("the first login notice is the copy file's", () => {
+  assert.equal(textOf(contactNoticePage(SETTING)), bar() + shown(block(COPY, "保留的測試帳號首次登入")));
 });
 
 test("the login page is the copy file's", () => {
@@ -156,7 +160,7 @@ test("the wall, filters, empty states and delete menu follow the copy file", () 
   const unnamed = work({ name: "", id: "f".repeat(32) }, { signed: 2.415 });
   const listed = work({ ...LISTED_WORK, id: "e".repeat(32) });
   const drafts = [work(), unnamed];
-  const home = deskPage(SETTING, { ...ALICE, designer: "ds-7k2q9fm4", collaborationConsent: false }, [...drafts, listed], null, new Map([[listed.id, true]]));
+  const home = deskPage(SETTING, { ...ALICE, designer: "ds-7k2q9fm4" }, [...drafts, listed], null, new Map([[listed.id, true]]));
   const text = textOf(home);
   assert.ok(text.startsWith(bar() + "設計師後台" + phoneNote()));
   const sidebar = home.split('<aside class="desk-side">')[1]!.split("</aside>")[0]!;
@@ -190,7 +194,7 @@ test("the canvas opens work details even before the name and topics are chosen",
   assert.ok(details.includes('class="preview-mark"') && details.includes('disabled>送審'));
 });
 
-test("the submission action gives the actual topic problem, and an older editor can still proceed", () => {
+test("the submission action gives the actual topic problem", () => {
   const draft = work();
   const [unavailable, empty, stale] = block("studio-topics.md", "分類提示");
   for (const [topics, reason] of [[null, unavailable], [[], empty], [originalTopics.filter(t => t.code !== "plants"), stale]] as const) {
@@ -198,11 +202,6 @@ test("the submission action gives the actual topic problem, and an older editor 
     const action = details.split('id="work-submit-note"')[1]!;
     assert.ok(action.includes(reason!) && action.includes("disabled>送審"));
     assert.ok(!action.includes("勾選至少一個分類"));
-  }
-  for (const result of [savedSettings(draft, [], originalTopics), savedPicture(draft, originalTopics)]) {
-    assert.ok(result.submit.includes(`<form method="get" action="/works/${draft.id}/submit">`));
-    assert.ok(result.submit.includes(`form="delete-work" name="revision" value="${draft.revision}"`));
-    assert.ok(result.submit.includes(shown(block(COPY, "舊版編輯器"))));
   }
 });
 
@@ -223,6 +222,9 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
   for (const line of [uploading, replaced, restored, single, failure]) assert.ok(editor.includes(`="${line}"`), line);
   const [controls, link, small] = codeBlocks(copySection(COPY, "情境預覽"));
   assert.ok(controls && link && small);
+  const listed = workPage(SETTING, work(LISTED_WORK));
+  assert.ok(textOf(listed).includes(shown(block(COPY, "情境預覽", 3))));
+  assert.ok(listed.includes('id="preview-zoom" type="checkbox"'));
   const [picker, ...artwork] = small;
   const crop = artwork.pop();
   for (const line of [...controls, ...link, picker!, crop!]) assert.ok(text.includes(shown([line]).replace("　", "")), line);
@@ -311,9 +313,10 @@ test("what the list and the page of a work say of its state is the copy file's",
   assert.doesNotMatch(approvedPage, /class="work-menu"/);
   const listed = work(LISTED_WORK);
   const uses = block(COPY, "誰選用了這張卡面");
-  assert.ok(textOf(workPage(SETTING, listed, null, { proofs: [{ shortId: "7K2Q9FM4XD", username: "alice" }] })).includes(said(8) + shown(uses)));
-  assert.ok(textOf(workPage(SETTING, listed, null, { proofs: [] })).includes(said(8) + shown([uses[0]!, uses[1]!.replace(/^1 /, "0 ")])));
-  assert.ok(textOf(workPage(SETTING, listed, null, { proofs: null })).includes(said(8) + shown([uses[0]!, ...block(COPY, "誰選用了這張卡面", 1)])));
+  const statuses = new Map([[listed.id, true]]);
+  assert.ok(textOf(workPage(SETTING, listed, null, { statuses, proofs: [{ shortId: "7K2Q9FM4XD", username: "alice" }] })).includes(said(8) + shown(uses)));
+  assert.ok(textOf(workPage(SETTING, listed, null, { statuses, proofs: [] })).includes(said(8) + shown([uses[0]!, uses[1]!.replace(/^1 /, "0 ")])));
+  assert.ok(textOf(workPage(SETTING, listed, null, { statuses, proofs: null })).includes(said(8) + shown([uses[0]!, ...block(COPY, "誰選用了這張卡面", 1)])));
   const returnBox = /<section class="work-return">([\s\S]*?)<\/section>/.exec(citedPage)![1]!;
   assert.ok(textOf(returnBox).endsWith(said(6)));
   const preview = /<div class="work-preview desktop-only">([\s\S]*?)<div class="previews/.exec(citedPage)![1]!;
@@ -332,6 +335,10 @@ test("the page that submits a work is the copy file's, with the terms of design/
     '<input type="checkbox" name="rights" value="yes" required>',
     '<input type="checkbox" name="agree" value="yes" required>',
   ]);
+  assert.ok(page.includes(`<h1>${copy[0]}</h1>`));
+  const saved = savedSettings(work(), [], originalTopics);
+  assert.equal(saved.submissionTitle, copy[0]);
+  for (const result of [saved, savedPicture(work(), originalTopics)]) assert.ok(!("submit" in result));
   assert.ok(textOf(page).includes(copy[0]! + "已儲存"));
   assert.ok(textOf(page).includes(shown(copy.slice(1, -2))));
   assert.ok(textOf(confirmation).includes(shown(copy.slice(-2))));
@@ -488,11 +495,11 @@ const reviewBar = (): string => {
 };
 /** 2026-12-01 03:04 UTC, which is 11:04 in Taiwan: when the copy file's example signed up. */
 const SIGNED_UP = Date.UTC(2026, 11, 1, 3, 4);
-const LISTED = { email: "alice@example.com", threads: "alice", designer: "ds-7k2q9fm4", collaborationConsent: false };
+const LISTED = { email: "alice@example.com", threads: "alice", designer: "ds-7k2q9fm4" };
 
 test("the review page of the designers is the copy file's, with one and with none", () => {
   assert.equal(textOf(designersPage(SETTING, { accounts: [LISTED], disabled: 0 })), reviewBar() + shown(block(COPY, REVIEW, 1)));
-  const none = block(COPY, REVIEW, 1).filter((l) => !/alice|Alice|^設計師編號|^合作邀請|^確定停用這個帳號$|^\[ /.test(l)).map((l) => l.replace("設計師帳號：1 個。", block(COPY, REVIEW, 2)[0]!));
+  const none = block(COPY, REVIEW, 1).filter((l) => !/alice|Alice|^設計師編號|^確定停用這個帳號$|^\[ /.test(l)).map((l) => l.replace("設計師帳號：1 個。", block(COPY, REVIEW, 2)[0]!));
   assert.equal(textOf(designersPage(SETTING, { accounts: [], disabled: 0 })), reviewBar() + shown(none));
 });
 
@@ -503,7 +510,7 @@ test("the registration review list uses the copy file, with a request or empty",
 });
 
 /** The work of the copy file's example, in review since the sign-up's time. */
-const IN_REVIEW = { work: work({ state: "in_review", submitted: SIGNED_UP, series: { id: "0123456789abcdef", name: "海棠花玻璃" } }), email: "alice@example.com", credit: "@alice", link: null, collaborationConsent: false };
+const IN_REVIEW = { work: work({ state: "in_review", submitted: SIGNED_UP, series: { id: "0123456789abcdef", name: "海棠花玻璃" } }), email: "alice@example.com", credit: "@alice", link: null };
 
 test("the review pages of works are the copy file's, with one and with none, and what was not filled in is its list", () => {
   assert.equal(textOf(reviewWorksPage(SETTING, [IN_REVIEW])), reviewBar() + shown(block(COPY, REVIEW, 3)));

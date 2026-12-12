@@ -63,7 +63,7 @@ async function signUp(email: string): Promise<string> {
   await studio.mails();
   assert.equal((await post("/signup", who, null)).status, 200);
   const code = await mailedCode(studio, who.email);
-  const res = await post("/login/code", { ...who, code }, null);
+  const res = await post("/login/code", { contact_notice: "shown", ...who, code }, null);
   assert.equal(res.status, 303);
   const token = /=([A-Za-z0-9_-]{43});/.exec(res.headers.get("Set-Cookie")!)![1]!;
   await confirmRegistration(studio, `${COOKIE}=${token}`, await jwt());
@@ -337,7 +337,7 @@ describe("a work", () => {
         assert.doesNotMatch(html, /name="subject"/);
         const saved = await post(path, { name: "百合二", appearance: "deep", revision: String(revision), "keep-subjects": "yes" }, alice, { ...SAME, Accept: "application/json" });
         assert.equal(saved.status, 200);
-        assert.match((await saved.json() as { submit: string }).submit, /disabled/);
+        assert.equal((await saved.json() as { canSubmit: boolean }).canSubmit, false);
         revision++;
         assert.equal((await post(path + "/submit", { ...AGREED, revision: String(revision) }, alice)).status, 409);
       } finally {
