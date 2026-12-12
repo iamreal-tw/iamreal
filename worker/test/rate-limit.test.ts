@@ -15,7 +15,7 @@ import { block, copyLines, wantLines, wantPreview } from "./copy.ts";
 import { type RateBinding, type TestWorker, minuteWithRoom, startWorker, withRateLimits } from "./harness.ts";
 import { TEST_SCOPE, freshProofLog, newCard, publishG3, sub } from "./records.ts";
 
-const LIMITS: Readonly<Record<RateBinding, number>> = { RATE_CHALLENGES: 3, RATE_CARD_STATE: 4, RATE_RECORDS: 2, RATE_CARD_FACE: 3, RATE_PUBLIC_READS: 5, RATE_PAGES: 6, RATE_COUNTS: 7, RATE_FEEDBACK: 3, RATE_FACE_PREVIEWS: 4, RATE_CARD_PAGES: 5 };
+const LIMITS: Readonly<Record<RateBinding, number>> = { RATE_CHALLENGES: 3, RATE_CARD_STATE: 4, RATE_RECORDS: 2, RATE_CARD_FACE: 3, RATE_PURCHASES: 3, RATE_PUBLIC_READS: 5, RATE_PAGES: 6, RATE_COUNTS: 7, RATE_FEEDBACK: 3, RATE_FACE_PREVIEWS: 4, RATE_CARD_PAGES: 5 };
 
 let worker: TestWorker;
 before(async () => {
@@ -50,6 +50,7 @@ const REQUESTS: Readonly<Record<string, { binding: RateBinding; send: (ip: strin
   // Not a submission: it is counted all the same, before it is read.
   records: { binding: "RATE_RECORDS", send: (ip) => ask("/api/v1/records", ip, { method: "POST", body: "{" }), ok: 400 },
   // Not a permit the back end gave: it is counted all the same, before it is read.
+  purchases: { binding: "RATE_PURCHASES", send: (ip) => ask("/api/v1/purchases", ip, { method: "POST", body: "{" }), ok: 400 },
   "card-face": { binding: "RATE_CARD_FACE", send: (ip) => ask("/api/v1/card-face", ip, { method: "POST", body: "{" }), ok: 400 },
   config: { binding: "RATE_PUBLIC_READS", send: (ip) => ask("/api/v1/config", ip), ok: 200 },
   fingerprint: { binding: "RATE_PUBLIC_READS", send: (ip) => ask("/api/v1/fingerprint", ip), ok: 200 },

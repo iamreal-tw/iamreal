@@ -37,14 +37,15 @@ import { isLoopback, networkOf } from "./network.ts";
 export { networkOf };
 
 /** The classes of request that are counted apart. */
-export type RateClass = "challenges" | "card_state" | "records" | "card_face" | "public_reads" | "pages" | "counts" | "feedback" | "face_previews" | "card_pages";
+export type RateClass = "challenges" | "card_state" | "records" | "card_face" | "purchases" | "public_reads" | "pages" | "counts" | "feedback" | "face_previews" | "card_pages";
 
 /** The binding of each class (wrangler.jsonc, "ratelimits"). */
-const BINDINGS: Readonly<Record<RateClass, "RATE_CHALLENGES" | "RATE_CARD_STATE" | "RATE_RECORDS" | "RATE_CARD_FACE" | "RATE_PUBLIC_READS" | "RATE_PAGES" | "RATE_COUNTS" | "RATE_FEEDBACK" | "RATE_FACE_PREVIEWS" | "RATE_CARD_PAGES">> = {
+const BINDINGS: Readonly<Record<RateClass, "RATE_CHALLENGES" | "RATE_CARD_STATE" | "RATE_RECORDS" | "RATE_CARD_FACE" | "RATE_PURCHASES" | "RATE_PUBLIC_READS" | "RATE_PAGES" | "RATE_COUNTS" | "RATE_FEEDBACK" | "RATE_FACE_PREVIEWS" | "RATE_CARD_PAGES">> = {
   challenges: "RATE_CHALLENGES",
   card_state: "RATE_CARD_STATE",
   records: "RATE_RECORDS",
   card_face: "RATE_CARD_FACE",
+  purchases: "RATE_PURCHASES",
   public_reads: "RATE_PUBLIC_READS",
   pages: "RATE_PAGES",
   counts: "RATE_COUNTS",

@@ -569,6 +569,7 @@ export type { BucketFault, CardToWrite, KeptRecords, RuleEvent, RuleStateAnswer,
 const DEPLOYED_PROOF_LOG_OBJECT = String(unstable_readConfig({ config: join(WORKER_DIR, "wrangler.jsonc"), env: "test" }, { hideWarnings: true }).vars.PROOF_LOG_OBJECT_NAME);
 
 export interface StartOptions {
+  readonly playOrigin?: string;
   /** Loopback address of the verifier server for the real proof vectors. */
   readonly proofContainerUrl?: string;
   /** Timestamp the app harness's requests in Node and in the test Worker. */
@@ -615,7 +616,7 @@ export interface StartOptions {
 }
 
 /** The bindings of the per-IP limits (wrangler.jsonc, "ratelimits"). */
-export type RateBinding = "RATE_CHALLENGES" | "RATE_CARD_STATE" | "RATE_RECORDS" | "RATE_CARD_FACE" | "RATE_PUBLIC_READS" | "RATE_PAGES" | "RATE_COUNTS" | "RATE_FEEDBACK" | "RATE_FACE_PREVIEWS" | "RATE_CARD_PAGES";
+export type RateBinding = "RATE_CHALLENGES" | "RATE_CARD_STATE" | "RATE_RECORDS" | "RATE_CARD_FACE" | "RATE_PURCHASES" | "RATE_PUBLIC_READS" | "RATE_PAGES" | "RATE_COUNTS" | "RATE_FEEDBACK" | "RATE_FACE_PREVIEWS" | "RATE_CARD_PAGES";
 
 /** The text of wrangler.jsonc with the limit of each binding named in `limits` replaced. Throws if a binding is not there once. */
 export function withRateLimits(config: string, limits: Readonly<Partial<Record<RateBinding, number>>>): string {
@@ -826,6 +827,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
   let url: URL;
   try {
     buildWorker("test", dir, {
+      playOrigin: options.playOrigin,
       moica: moica.origin,
       proofContainerUrl: options.proofContainerUrl,
       requestTiming: options.requestTiming,

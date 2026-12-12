@@ -39,6 +39,8 @@
 // this file decides is the back end's own: the challenge and which roots it
 // takes today (docs/api/card-proof.md).
 import { DurableObject } from "cloudflare:workers";
+import { PURCHASE_TABLES, type Job, type Sealed, type Status, remember, revoke, choose, statusOf } from "./purchase-ledger.ts";
+import type { Purchase } from "./store.ts";
 import { now } from "#target";
 import { sha256Hex } from "iamreal-protocol/bytes.ts";
 import { encodeBase32 } from "iamreal-protocol/base32.ts";
@@ -245,6 +247,7 @@ const CRL_ARRIVAL_KEPT_MS = 7 * 24 * 3600 * 1000;
  */
 const encoder = new TextEncoder();
 const TABLES: readonly string[] = [
+  ...PURCHASE_TABLES,
   "CREATE TABLE IF NOT EXISTS redaction_job (id INTEGER PRIMARY KEY CHECK (id = 1), job TEXT NOT NULL)",
   "CREATE TABLE IF NOT EXISTS redaction_file_digest (records_before INTEGER PRIMARY KEY, sha TEXT NOT NULL)",
   `CREATE TABLE IF NOT EXISTS withheld_accounts (
@@ -430,7 +433,7 @@ export interface Accepted {
 export type AcceptAnswer = { readonly outcome: "written"; readonly record: Accepted } | { readonly outcome: "refused"; readonly code: RecordRefusal };
 
 /** Why a face is not chosen (docs/api/card-proof.md, `card-face`). `permit_card` is an unsigned permit's alone. */
-export type FaceChoiceRefusal = "permit_unknown" | "permit_expired" | "permit_card" | "face_unknown" | "purchase_required";
+export type FaceChoiceRefusal = "permit_unknown" | "permit_expired" | "permit_card" | "face_unknown" | "purchase_required" | "purchase_revoked";
 
 /** A card as a request names it. */
 export interface CardNamed {
@@ -694,6 +697,7 @@ export class ProofLog extends DurableObject<Env> {
     // What an object of an earlier build kept and this one does not (retired-tables.ts). Not on an object whose
     // tables are of another version: nothing of it is read or written.
     if (this.#tablesAreThisVersion) dropRetiredTables(sql);
+    if (this.#tablesAreThisVersion && this.#replaced) sql.exec("DELETE FROM ack_jobs");
     this.#paused = rules_version !== RULES_VERSION || sql.exec("SELECT 1 FROM missing_redaction_records").toArray().length > 0;
     // Views that are not at the last record are written again from the records: an object that has records
     // from before it had the views, or whose views were cleared. Not while the proof log is paused: the stored
@@ -1259,7 +1263,7 @@ export class ProofLog extends DurableObject<Env> {
    * one of another card, `permit_card`; a face not listed,
    * `face_unknown`.
    */
-  async chooseFace(card: CardNamed | null, permit: string, face: string, product: string | null | false): Promise<FaceChoice> {
+  async chooseFace(card: CardNamed | null, permit: string, face: string, product: string | null | false, purchase?: Purchase): Promise<FaceChoice> {
     this.#checkTables();
     const sql = this.ctx.storage.sql;
     const key = this.#facePermitKey;
@@ -1296,11 +1300,31 @@ export class ProofLog extends DurableObject<Env> {
       chooses = card;
     }
     if (product === false) return { chosen: false, why: "face_unknown" };
-    if (product !== null) return { chosen: false, why: "purchase_required" };
+    if (product !== null && purchase?.product !== product) return { chosen: false, why: "purchase_required" };
     this.#checkViews();
-    sql.exec("INSERT OR REPLACE INTO card_faces (scope_string, scoped_id, face) VALUES (?, ?, ?)", chooses.scopeString, chooses.scopedId, face);
+    const written = this.ctx.storage.transactionSync(() => {
+      if (purchase && statusOf(sql, purchase) !== "active") return false;
+      choose(sql, chooses.scopeString, chooses.scopedId, face, purchase);
+      return true;
+    });
+    if (!written) return { chosen: false, why: "purchase_revoked" };
     return { chosen: true, page: this.#cardsOfShortId(shortId(chooses.scopedId)) };
   }
+
+  async rememberPurchase(purchase: Purchase, state: Status, job?: Sealed): Promise<Status> {
+    this.#checkTables();
+    if (this.#replaced) throw new Error("Replaced proof log");
+    const status = this.ctx.storage.transactionSync(() => remember(this.ctx.storage.sql, purchase, state, now().getTime(), job));
+    if (job) await this.setAlarmForTimedWork();
+    return status;
+  }
+
+  #expiredJobs: TimedWork = {
+    due: () => this.ctx.storage.sql.exec<{due: number | null}>("SELECT MIN(deadline) AS due FROM ack_jobs").one().due,
+    run: (time) => {
+      if (this.ctx.storage.sql.exec("DELETE FROM ack_jobs WHERE deadline<=?",time).rowsWritten) console.error('{"event":"purchase_ack_expired"}');
+    },
+  };
 
   /** The code of the face the card of this scoped ID, in the scope the pages show, chose; null for none (card-faces.ts). */
   pageFace(scopedId: string): string | null {
@@ -2773,7 +2797,7 @@ export class ProofLog extends DurableObject<Env> {
 
   /** Every piece of timed work of the object (TimedWork). Whatever comes to need the alarm is added here. */
   protected timedWork(): readonly TimedWork[] {
-    return [this.#expiredChallenges, this.#expiredFacePermits, this.#rebuild, this.#viewsBehind, this.#dailyPublication, this.#fullFiles, this.#dailySummary];
+    return [this.#expiredJobs, this.#expiredChallenges, this.#expiredFacePermits, this.#rebuild, this.#viewsBehind, this.#dailyPublication, this.#fullFiles, this.#dailySummary];
   }
 
   /**

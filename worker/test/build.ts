@@ -18,6 +18,7 @@ export { WORKER_DIR };
 export interface TestBuildValues {
   /** The fake MOICA's origin. */
   readonly moica: string;
+  readonly playOrigin?: string;
   readonly proofContainerUrl?: string;
   readonly requestTiming?: boolean;
   readonly issuers: readonly IssuerKey[];
@@ -36,6 +37,8 @@ export function buildWorker(kind: "deploy" | "test", outDir: string, values?: Te
   return bundleWorker(outDir, {
     entry: "test-build/index.ts",
     extraArgs: [
+      "--define",
+      `__IAMREAL_TEST_PLAY__:${JSON.stringify(values!.playOrigin ?? "")}`,
       "--alias",
       "#target:./test-build/target.ts",
       "--define",

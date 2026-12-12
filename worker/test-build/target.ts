@@ -59,3 +59,10 @@ export function setTestAccessCerts(certs: unknown): void {
 export function takeAccessCertsAsked(): string[] {
   return accessCertsAsked.splice(0);
 }
+
+declare const __IAMREAL_TEST_PLAY__: string;
+export function playFetch(url: string, init: RequestInit): Promise<Response> {
+  if (!__IAMREAL_TEST_PLAY__) throw new Error("No fake Play server");
+  const { pathname, search } = new URL(url);
+  return fetch(__IAMREAL_TEST_PLAY__ + pathname + search, init);
+}

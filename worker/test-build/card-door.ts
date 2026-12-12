@@ -44,6 +44,10 @@ export interface RuleStateAnswer {
 
 /** The settings of the environment a test may replace (`PUT /__test/settings`); wrangler.jsonc has the deployed ones. */
 export interface TestSettings {
+  readonly PLAY_CLIENT_EMAIL?: string;
+  readonly PLAY_PRIVATE_JWK?: string;
+  readonly PLAY_ACK_KEY?: string;
+  readonly PLAY?: object;
   readonly PROOF_LOG_KIND?: string;
   readonly PROOF_LOG_OBJECT_NAME?: string;
   /** The maintainer stopped taking card proofs (src/settings.ts): "true" stops it. wrangler.jsonc sets "false". */

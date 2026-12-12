@@ -223,11 +223,18 @@ export const PAGE_ADDRESSES: readonly string[] = [
   "https://raw.githubusercontent.com/iamreal-tw/iamreal/main/spec/proof-verification.md",
 ];
 
+// Machine endpoints and the scope in the service account assertion. No configurable origin.
+const PLAY_ADDRESSES = [
+  "https://oauth2.googleapis.com/token",
+  "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/",
+  "https://www.googleapis.com/auth/androidpublisher",
+];
+
 export function checkAddresses(b: BuildContents): void {
   assert.deepEqual(
     urlsIn(b.code),
-    [...addressesInCrlReadme(), ...PAGE_ADDRESSES, "http://container", "http://container/crl-tree", "http://container/health"].sort(),
-    "the deploy build may contact the internal Container, MOICA, and the page destinations",
+    [...addressesInCrlReadme(), ...PAGE_ADDRESSES, ...PLAY_ADDRESSES, "http://container", "http://container/crl-tree", "http://container/health"].sort(),
+    "the deploy build may contact the internal Container, MOICA, Google Play, and the page destinations",
   );
 }
 
@@ -279,7 +286,7 @@ export function checkNothingOfTheTestBuild(b: BuildContents): void {
 export function checkBindings(wranglerOutput: string): void {
   assert.deepEqual(
     bindingsIn(wranglerOutput),
-    { PROOF_LOG: "Durable Object", PROOF_CONTAINER: "Durable Object", DATA: "R2 Bucket", CONNECTION_LOG: "R2 Bucket", RATE_CHALLENGES: "Rate Limit", RATE_CARD_STATE: "Rate Limit", RATE_RECORDS: "Rate Limit", RATE_CARD_FACE: "Rate Limit", RATE_PUBLIC_READS: "Rate Limit", RATE_PAGES: "Rate Limit", RATE_COUNTS: "Rate Limit", RATE_FEEDBACK: "Rate Limit", RATE_FACE_PREVIEWS: "Rate Limit", RATE_CARD_PAGES: "Rate Limit", COUNTS: "Durable Object", COUNT_EVENTS_PER_MINUTE: "Environment Variable", STARTS: "Durable Object", CARD_PROOFS_SWITCH: "Durable Object", DISPLAY_STOPS: "Durable Object", FACES: "Durable Object", CARD_PROOF_STARTS_PER_MINUTE: "Environment Variable", FEEDBACK_PER_DAY: "Environment Variable", FEEDBACK_MAIL: "Send Email", FEEDBACK_NOTICE: "Environment Variable", PROOF_LOG_OBJECT_NAME: "Environment Variable", PROOF_LOG_KIND: "Environment Variable", CARD_PROOFS_PAUSED: "Environment Variable", REBUILD_PROOF_LOG: "Environment Variable", TEST_PROOF_LOG_CLEARED_ON: "Environment Variable", TEST_DAILY_LIMIT: "Environment Variable", APP_DOMAIN: "Environment Variable", ADMIN: "Environment Variable" },
+    { PROOF_LOG: "Durable Object", PROOF_CONTAINER: "Durable Object", DATA: "R2 Bucket", CONNECTION_LOG: "R2 Bucket", RATE_CHALLENGES: "Rate Limit", RATE_CARD_STATE: "Rate Limit", RATE_RECORDS: "Rate Limit", RATE_CARD_FACE: "Rate Limit", RATE_PURCHASES: "Rate Limit", PLAY: "Environment Variable", RATE_PUBLIC_READS: "Rate Limit", RATE_PAGES: "Rate Limit", RATE_COUNTS: "Rate Limit", RATE_FEEDBACK: "Rate Limit", RATE_FACE_PREVIEWS: "Rate Limit", RATE_CARD_PAGES: "Rate Limit", COUNTS: "Durable Object", COUNT_EVENTS_PER_MINUTE: "Environment Variable", STARTS: "Durable Object", CARD_PROOFS_SWITCH: "Durable Object", DISPLAY_STOPS: "Durable Object", FACES: "Durable Object", CARD_PROOF_STARTS_PER_MINUTE: "Environment Variable", FEEDBACK_PER_DAY: "Environment Variable", FEEDBACK_MAIL: "Send Email", FEEDBACK_NOTICE: "Environment Variable", PROOF_LOG_OBJECT_NAME: "Environment Variable", PROOF_LOG_KIND: "Environment Variable", CARD_PROOFS_PAUSED: "Environment Variable", REBUILD_PROOF_LOG: "Environment Variable", TEST_PROOF_LOG_CLEARED_ON: "Environment Variable", TEST_DAILY_LIMIT: "Environment Variable", APP_DOMAIN: "Environment Variable", ADMIN: "Environment Variable" },
     "the deploy build's bindings",
   );
 }

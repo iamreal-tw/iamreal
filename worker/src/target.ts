@@ -61,3 +61,8 @@ export function now(): Date {
 export function accessCerts(url: string): Promise<Response> {
   return fetch(url, { headers: { Accept: "application/json" } });
 }
+
+/** The test build sends the same requests to its loopback server. */
+export function playFetch(url: string, init: RequestInit): Promise<Response> {
+  return fetch(url, init);
+}

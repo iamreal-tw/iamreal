@@ -241,6 +241,11 @@ export class Faces extends DurableObject<Env> {
     return face === null || face.unlistedAt !== null ? null : pictureFaceOf(this.#credited(face));
   }
 
+  /** A purchase can finish after the product goes off sale or its face is unlisted. */
+  knowsProduct(product: string): boolean {
+    return this.#sql.exec("SELECT 1 FROM faces WHERE product_id=?", product).toArray().length === 1;
+  }
+
   /** False for an unavailable face, null for a free one, otherwise its immutable product. */
   choiceProduct(code: string): string | null | false {
     const face = this.#face(code);

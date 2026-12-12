@@ -1,0 +1,69 @@
+// Private tables of ProofLog, outside the rebuild and every public file.
+// Only purchase_use relates a transaction to a card. No history of moves.
+import type { Purchase } from "./store.ts";
+
+export const PURCHASE_TABLES = [
+  `CREATE TABLE IF NOT EXISTS purchases (
+    store TEXT NOT NULL, tx TEXT NOT NULL, product TEXT NOT NULL, status TEXT NOT NULL,
+    PRIMARY KEY (store,tx)
+  ) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS purchase_use (
+    store TEXT NOT NULL, tx TEXT NOT NULL, scope_string TEXT NOT NULL, scoped_id TEXT NOT NULL,
+    PRIMARY KEY (store,tx), UNIQUE(scope_string,scoped_id)
+  ) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS ack_jobs (
+    store TEXT NOT NULL, tx TEXT NOT NULL, iv BLOB NOT NULL, ciphertext BLOB NOT NULL,
+    deadline INTEGER NOT NULL, retry INTEGER NOT NULL, PRIMARY KEY(store,tx)
+  ) WITHOUT ROWID`,
+  "CREATE INDEX IF NOT EXISTS ack_deadline ON ack_jobs(deadline)",
+  "CREATE INDEX IF NOT EXISTS ack_retry ON ack_jobs(retry)",
+];
+
+export type Sealed = {iv: ArrayBuffer; ciphertext: ArrayBuffer; deadline: number};
+export type Job = Purchase & Sealed;
+export type Status = "active" | "revoked" | "unacknowledged";
+
+export function statusOf(sql: SqlStorage, {store,tx,product}: Purchase): Status | null {
+  return sql.exec<{status: Status}>("SELECT status FROM purchases WHERE store=? AND tx=? AND product=?",store,tx,product).toArray()[0]?.status ?? null;
+}
+
+// Called only inside the same transaction as the new selection or revocation.
+function detach(sql: SqlStorage, store: string, tx: string): void {
+  sql.exec("DELETE FROM card_faces WHERE (scope_string,scoped_id) IN (SELECT scope_string,scoped_id FROM purchase_use WHERE store=? AND tx=?)",store,tx);
+  sql.exec("DELETE FROM purchase_use WHERE store=? AND tx=?",store,tx);
+}
+
+export function revoke(sql: SqlStorage, store: string, tx: string): void {
+  sql.exec("UPDATE purchases SET status='revoked' WHERE store=? AND tx=?",store,tx);
+  sql.exec("DELETE FROM ack_jobs WHERE store=? AND tx=?",store,tx);
+  detach(sql,store,tx);
+}
+
+export function choose(sql: SqlStorage, scope: string, id: string, face: string, purchase?: Purchase): void {
+  sql.exec("DELETE FROM purchase_use WHERE scope_string=? AND scoped_id=?",scope,id);
+  if (purchase) {
+    detach(sql,purchase.store,purchase.tx);
+    sql.exec("INSERT INTO purchase_use VALUES (?,?,?,?)",purchase.store,purchase.tx,scope,id);
+  }
+  sql.exec("INSERT OR REPLACE INTO card_faces (scope_string,scoped_id,face) VALUES (?,?,?)",scope,id,face);
+}
+
+// A late reply cannot undo a revocation or replace a confirmed purchase with a job.
+export function remember(sql: SqlStorage, p: Purchase, state: Status, time: number, job?: Sealed): Status {
+  const {store,tx,product} = p;
+  sql.exec("INSERT OR IGNORE INTO purchases VALUES (?,?,?,?)",store,tx,product,state);
+  const old = statusOf(sql,p);
+  if (old === null) throw new Error("Product conflict");
+  if (old === "revoked" || state === "revoked") {
+    revoke(sql,store,tx);
+    return "revoked";
+  }
+  if (state === "active" || old === "active") {
+    sql.exec("UPDATE purchases SET status='active' WHERE store=? AND tx=?",store,tx);
+    sql.exec("DELETE FROM ack_jobs WHERE store=? AND tx=?",store,tx);
+    return "active";
+  }
+  if (!job || job.deadline <= time) throw new Error("Expired acknowledgement");
+  sql.exec("INSERT OR REPLACE INTO ack_jobs VALUES (?,?,?,?,?,?)",store,tx,job.iv,job.ciphertext,job.deadline,time + 60_000);
+  return state;
+}

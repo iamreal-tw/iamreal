@@ -43,6 +43,19 @@ export class Starts extends DurableObject<Env> {
     return true;
   }
 
+  /** A separate named object for purchase checks. Only two UTC counters survive restarts, never IPs or credentials. */
+  purchase(perMinute: number, perDay: number): boolean {
+    const minute = Math.floor(now().getTime() / 60_000);
+    const day = Math.floor(minute / 1440);
+    const kv = this.ctx.storage.kv;
+    const last = kv.get<{minute: number; day: number; checks: number; total: number}>("checks");
+    const checks = last?.minute === minute ? last.checks : 0;
+    const total = last?.day === day ? last.total : 0;
+    if (checks >= perMinute || total >= perDay) return false;
+    kv.put("checks", {minute, day, checks: checks + 1, total: total + 1});
+    return true;
+  }
+
   /** Starts the timer that runs out when the clock's minute is over, unless it runs already. */
   #keepUntilOver(): void {
     if (this.#timer !== null) return;

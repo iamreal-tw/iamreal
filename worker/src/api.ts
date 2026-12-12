@@ -34,6 +34,8 @@ import { displayStopsOf } from "./display-stops.ts";
 import { cardProofsSwitchOf } from "./card-proofs-switch.ts";
 import { type CountedSubmission, entryOf, writeEntry } from "./connection-log.ts";
 import { countsOf, countsPerMinuteOf } from "./counts.ts";
+import { register, validReceipt } from "./purchases.ts";
+import type { Refusal } from "./store.ts";
 import { facesOf } from "./faces.ts";
 import { type Feedback, MAX_FEEDBACK_BYTES, MAX_FEEDBACK_FORM_BYTES, type Screenshot, dayIsFull, feedbackFile, feedbackKeyOf, feedbackName, feedbackPerDayOf, readFeedback, readFeedbackForm, receivedAt, screenshotKeyOf } from "./feedback.ts";
 import { parseJson, readStrings } from "./json.ts";
@@ -92,6 +94,21 @@ interface Notes {
 const ok = (body: unknown): Reply => ({ status: 200, body });
 const fail = (status: number, code: string): Reply => ({ status, body: { error: code } });
 const MALFORMED = fail(400, "malformed");
+
+function purchaseFailure(reason: Refusal): Reply {
+  if (reason === "busy") return { ...fail(503, reason), retryAfter: RETRY_AFTER_SECONDS };
+  return fail(reason === "purchase_pending" ? 409 : 400, reason);
+}
+
+async function postPurchase(request: Request, env: Env): Promise<Reply> {
+  settings(env);
+  const text = await readBody(request);
+  const fields = text === null ? null : readStrings(text, ["store", "credential", "product_id"]);
+  if (!fields || !validReceipt(fields)) return MALFORMED;
+  if (!await askFaces<boolean>(() => facesOf(env).knowsProduct(fields.product_id))) return fail(400, "product_mismatch");
+  const result = await register(env, fields, fields.product_id);
+  return typeof result === "string" ? purchaseFailure(result) : ok({ status: "active" });
+}
 
 /**
  * The status of each code the proof log's object refuses a challenge or a
@@ -319,27 +336,33 @@ async function previewVersion(env: Env, page: CardsOfShortId): Promise<string | 
 /**
  * `POST /api/v1/card-face`: chooses a face of the list for a card, with the
  * permit its last card proof gave (#900, 許可; docs/api/card-proof.md).
- * The request is read as `card-state` reads its own, with two keys more, or
- * with those two keys alone (a signed permit says which card;
- * face-permits.ts); the face is looked up in the list, then the proof log's
- * object checks the permit and writes the choice (proof-log.ts,
- * `chooseFace`). The answer is the version of the card page's link preview
- * with the face. Nothing of the proof log changes, and nothing is kept of
- * the request: it is no submission, and has no entry in the connection log.
- * No line the back end writes has the permit: a failure's line holds
- * nothing of the request (`Internal`).
+ * The first choice without a purchase checks the permit. For a paid face
+ * it makes no change. After the store answers we look up the listing again
+ * and the object rechecks the permit and the purchase at the write.
  */
 async function postCardFace(request: Request, env: Env): Promise<Reply> {
   const { kind } = settings(env);
   const text = await readBody(request);
   if (text === null) return MALFORMED;
-  const named = readStrings(text, ["scope_string", "scoped_id", "face_permit", "face"]);
-  const fields = named ?? readStrings(text, ["face_permit", "face"]);
-  if (fields === null) return MALFORMED;
-  if (named !== null && (!lookupScope(kind, named.scope_string) || parseScopedId(named.scoped_id) === null)) return MALFORMED;
-  const card = named === null ? null : { scopeString: named.scope_string, scopedId: named.scoped_id };
-  const product = await askFaces<string | null | false>(() => facesOf(env).choiceProduct(fields.face));
-  const choice = await askProofLog<FaceChoice>(() => proofLogOf(env).chooseFace(card, fields.face_permit, fields.face, product));
+  const keys = ["face_permit", "face"] as const;
+  const named = ["scope_string", "scoped_id", ...keys] as const;
+  const receipt = readStrings(text, [...named, "store", "credential"]) ?? readStrings(text, [...keys, "store", "credential"]);
+  const fields = receipt ?? readStrings(text, named) ?? readStrings(text, keys);
+  if (!fields || (receipt && !validReceipt(receipt))) return MALFORMED;
+  const card = "scope_string" in fields && "scoped_id" in fields && typeof fields.scope_string === "string" && typeof fields.scoped_id === "string"
+    ? {scopeString: fields.scope_string, scopedId: fields.scoped_id} : null;
+  if (card && (!lookupScope(kind, card.scopeString) || parseScopedId(card.scopedId) === null)) return MALFORMED;
+  const lookup = () => askFaces<string | null | false>(() => facesOf(env).choiceProduct(fields.face));
+  const product = await lookup();
+  if (product === null && receipt) return MALFORMED;
+  const log = proofLogOf(env);
+  let choice = await askProofLog<FaceChoice>(() => log.chooseFace(card, fields.face_permit, fields.face, product));
+  if (!choice.chosen && choice.why === "purchase_required" && receipt && typeof product === "string") {
+    const purchase = await register(env, receipt, product);
+    if (typeof purchase === "string") return purchaseFailure(purchase);
+    if (await lookup() !== product) return fail(400,"face_unknown");
+    choice = await askProofLog<FaceChoice>(() => log.chooseFace(card, fields.face_permit, fields.face, product, purchase));
+  }
   if (!choice.chosen) return fail(400, choice.why);
   return ok({ card_image_version: await previewVersion(env, choice.page) });
 }
@@ -779,6 +802,7 @@ const ENDPOINTS: ReadonlyMap<string, Endpoint> = new Map([
   ["/api/v1/challenges", { method: "POST", rate: "challenges", handle: postChallenge }],
   ["/api/v1/card-state", { method: "POST", rate: "card_state", handle: postCardState }],
   ["/api/v1/records", { method: "POST", rate: "records", handle: postRecord }],
+  ["/api/v1/purchases", { method: "POST", rate: "purchases", handle: postPurchase }],
   ["/api/v1/card-face", { method: "POST", rate: "card_face", handle: postCardFace }],
   ["/api/v1/config", { method: "GET", rate: "public_reads", handle: getConfig }],
   ["/api/v1/fingerprint", { method: "GET", rate: "public_reads", handle: getFingerprint }],
