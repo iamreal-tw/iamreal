@@ -148,7 +148,7 @@ await tryStep("a challenge dated another day: stopped under 連線", async () =>
   await undo();
   check(!d.done && d.item === "server" && d.message === C.stops.date_mismatch, `challenge of another day, under 連線: "${d.message}" (${d.item})`);
   const list = await items("progress");
-  check(JSON.stringify(list.map((i) => i.state)) === JSON.stringify(["halt", "", "", ""]), `in progress: 停在這裡, then nothing ${JSON.stringify(list.map((i) => i.state))}`);
+  check(JSON.stringify(list.map((i) => i.state)) === JSON.stringify(["halt", "", "", "", ""]), `in progress: 停在這裡, then nothing ${JSON.stringify(list.map((i) => i.state))}`);
   check(JSON.stringify(await buttonTexts()) === JSON.stringify([C.read.read_again]), "再讀一次卡片 only");
   await screenshot("date-5-progress");
   await sleep(500);
@@ -179,7 +179,7 @@ await tryStep("the challenge expired when sent (challenge_unknown): 再讀一次
     }),
   );
   await page.clickButton(C.confirm.button_declare);
-  await page.waitFor(`document.querySelector('[data-item="compute"][data-state="now"]') || null`, "computing the proof");
+  await page.waitFor(`document.querySelector('[data-item="witness"][data-state="now"]') || null`, "computing the witness");
   await screenshot("independent-5-progress");
   const d = await waitDoneOrMessage();
   await undo();
