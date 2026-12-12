@@ -332,7 +332,7 @@ describe("the settings, a step at a time", () => {
     assert.equal(await own.faces.addFaces("official", ["one"]), "done");
     assert.equal(await own.faces.unlist("hers"), "done");
     assert.equal(await own.faces.relist("hers", ["official"]), "official_only");
-    assert.equal(await own.faces.relist("hers"), "done");
+    assert.equal(await own.faces.relist("hers"), "authorization_required");
     assert.equal((await own.faces.list(fields("ours"), ["official"], dark)).listed, true);
   });
 

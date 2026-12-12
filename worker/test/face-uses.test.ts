@@ -194,11 +194,16 @@ test("Studio sees only current, explicit choices with public accounts, and the p
   await worker.faces.choose(card, "blue-magpie");
   assert.deepEqual(await usage(), []);
   await worker.faces.choose(card, face.code);
-  assert.equal(await worker.faces.unlist(face.code), "done");
-  assert.deepEqual(await usage(), []);
-  assert.equal(await worker.faces.relist(face.code), "done");
   assert.deepEqual(await usage(), chosen);
   await day(worker, 1);
   await mustSubmit(worker, await sub(worker, card, root), "threads withdraw");
+  assert.deepEqual(await usage(), []);
+
+  await day(worker, 2);
+  await mustSubmit(worker, await sub(worker, card, root, account), "threads refresh");
+  assert.deepEqual(await usage(), chosen);
+  assert.equal(await worker.faces.unlist(face.code), "done");
+  assert.deepEqual(await usage(), []);
+  assert.equal(await worker.faces.relist(face.code), "authorization_required");
   assert.deepEqual(await usage(), []);
 });

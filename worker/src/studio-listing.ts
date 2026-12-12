@@ -2,6 +2,7 @@
 // is answered (ADR-0043): listing a face, reporting review counts, and reading public face usage.
 // No code of the runtime and no binding is here: the studio
 // (studio/) reads its types from this file.
+import type { Violation } from "./face-hold.ts";
 import type contract from "../../design/face-contract.json";
 import type { BlockContrast } from "./face-check.ts";
 import type { Ink, ListRefusal } from "./face-list.ts";
@@ -30,7 +31,7 @@ export interface StudioWork {
 /**
  * Why a work is not listed, and nothing was: what `ListRefusal` says, or
  * `unlisted`: the face of this work was listed before and is
- * unlisted now, which only the admin lists again. Not in it: `not_written`.
+ * unlisted now. A retry cannot restore it. Not in it: `not_written`.
  */
 export type StudioRefusal = Exclude<ListRefusal, "not_written"> | Extract<keyof typeof contract.listingRefusals, "unlisted">;
 
@@ -58,7 +59,7 @@ export interface ListingQuery {
 
 export type CurrentListing =
   | { readonly state: "listed"; readonly at: string; readonly canRestore: false }
-  | { readonly state: "unlisted"; readonly at: string; readonly by: "designer" | "maintainer" | "unknown"; readonly reason: "requested" | "curation" | "technical" | "review" | "unknown"; readonly canRestore: false };
+  | { readonly state: "unlisted"; readonly at: string; readonly by: "designer" | "maintainer" | "unknown"; readonly reason: "requested" | "curation" | "technical" | "review" | "unknown"; readonly restriction?: Violation | "released"; readonly canRestore: false };
 
 /** Version counts public listing changes of this face, including same-second changes. */
 export type ListingStatus =

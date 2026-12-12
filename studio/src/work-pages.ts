@@ -12,6 +12,7 @@ import { CARD_VIEW, proofCard } from "../../worker/src/pages/proof-card.ts";
 import type { PngRefusal } from "../../worker/src/png-read.ts";
 import type { FaceProof, ListingStatus } from "../../worker/src/studio-listing.ts";
 import type { Account, Listed } from "./account.ts";
+import { holdNotice } from "./hold-notice.ts";
 import { GUIDELINE_RULES } from "./guidelines.ts";
 import { PREVIEW_FACES } from "./guidelines-picture.ts";
 import { GUIDELINES_LINK, accountMenu, accountSettingsLink, page } from "./pages.ts";
@@ -632,6 +633,7 @@ export function listingResult(status: ListingStatus, linkFrom?: Pick<StudioSetti
 <p class="note">首次上架：<time datetime="${first.at}">${time}</time></p>
 ${current.state === "listed" ? html`<p>目前上架中。${linkFrom ? html` <a href="${facePageAddress(linkFrom, first.code)}">查看公開卡面</a>` : ""}</p>`
     : html`<p>${current.by === "designer" ? "設計師已自行下架這件作品。" : current.by === "unknown" ? UNLISTED + REMOVAL.unknown : REMOVAL[current.reason]}</p>`}
+${holdNotice(current, linkFrom)}
 </div>`;
 }
 
@@ -670,7 +672,7 @@ export function workPage(
       active: state === "listed", proofs, takedownSent, designer, owner: previewAccount, query: wallQuery(wallFilter),
       returnAddress: wallAddress(wallFilter === state ? wallFilter : null),
       latest: current?.state === "listed" && Date.parse(current.at) !== work.listed.at ? current.at : undefined,
-      result: listing ? listingResult(listing) : html``,
+      result: listing ? listingResult(listing, state === "unlisted" ? setting : undefined) : html``,
       state: listingState(work, state === "unlisted" ? false : null),
       problem: problemOf(setting, problem),
       sidebar: workList(setting, works, null, work.id, statuses),

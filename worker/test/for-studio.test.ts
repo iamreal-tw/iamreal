@@ -128,12 +128,12 @@ test("a work is listed: the terms' licence and the Threads attribution; a code t
   assert.deepEqual(await worker.faces.listForStudio(work({ id: BEAR, code: came.code })), came);
   assert.deepEqual(await state(), was);
 
-  // Unlisted since: only the admin lists it again.
+  // Neither a retry nor the admin can renew the authorization.
   assert.equal(await worker.faces.unlist(came.code), "done");
   const unlisted = await state();
   assert.deepEqual(await worker.faces.listForStudio(work({ id: BEAR })), { came: "refused", why: "unlisted" });
   assert.deepEqual(await state(), unlisted);
-  assert.equal(await worker.faces.relist(came.code), "done");
+  assert.equal(await worker.faces.relist(came.code), "authorization_required");
   // The ID of the work is in nothing public.
   assert.ok(!(await listFile()).includes(BEAR) && !JSON.stringify(await worker.faces.now()).includes(BEAR));
 });
@@ -354,28 +354,24 @@ test("readers never complete a pending unlisting, restore a face or lose its fir
   assert.deepEqual(await status(query), { result: "written", first, version: 2, current: { state: "unlisted", at, by: "maintainer", reason: "curation", canRestore: false } });
   assert.deepEqual(await state(), before);
   await worker.setClock(new Date("2027-01-01T00:00:00Z"));
-  assert.equal(await worker.faces.relist(query.code), "done");
-  const latest = facesOfLines(await listFile()).find((f) => f.code === query.code)!.listedAt;
-  assert.notEqual(latest, first.at);
-  assert.deepEqual(await status({ ...query, at: first.at }), { result: "written", first, version: 3, current: { state: "listed", at: latest, canRestore: false } });
+  assert.equal(await worker.faces.relist(query.code), "authorization_required");
+  assert.deepEqual(await state(), before);
 });
 
 test("legacy requests are not self-removals and private decisions never leave the back end", async () => {
-  const query = { id: idOf(1492), designer: ALICE, code: "reasons", sha256: sha(dark), at: null };
-  const receipt = await worker.faces.listForStudio(work({ id: query.id, code: query.code }));
-  assert.ok(receipt.came === "listed");
-  const { came, ...first } = receipt;
-  let version = 1;
+  let id = 1492;
   for (const [internal, reason] of Object.entries({ designer_request: "requested", technical: "technical", copyright: "review", legal: "review", account_control: "review", other_content: "review" })) {
-    if (version > 1) assert.equal(await worker.faces.relist(query.code), "done");
+    const query = { id: idOf(++id), designer: ALICE, code: `reason-${id}`, sha256: sha(dark), at: null };
+    const receipt = await worker.faces.listForStudio(work({ id: query.id, code: query.code }));
+    assert.ok(receipt.came === "listed");
+    const { came, ...first } = receipt;
     const response = await worker.fetch(`/__test/faces/unlist?reason=${internal}`, { method: "POST", body: query.code });
     assert.equal(await response.json(), "done");
     const at = facesOfLines(await listFile()).find((f) => f.code === query.code)!.unlistedAt;
-    const expected = { result: "written", first, version: ++version, current: { state: "unlisted", at, by: "maintainer", reason, canRestore: false } };
+    const expected = { result: "written", first, version: 2, current: { state: "unlisted", at, by: "maintainer", reason, canRestore: false } };
     assert.deepEqual(await status(query), expected);
     await worker.fetch("/__test/faces/before-reasons", { method: "POST", body: query.code });
     assert.deepEqual(await status(query), { ...expected, current: { ...expected.current, by: "unknown", reason: "unknown" } });
-    version++;
   }
 });
 

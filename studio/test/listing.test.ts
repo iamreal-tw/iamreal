@@ -15,7 +15,7 @@ import { CARD_A, cardStarting } from "../../worker/test/pages.ts";
 import { START, TEST_SCOPE, day, mustSubmit, newCard, publishG3, sub } from "../../worker/test/records.ts";
 import { refusedSays } from "../src/review/work-pages.ts";
 import { originalTopics } from "../test-build/topics.ts";
-import { mailedCode, ORIGIN, type TestStudio, startStudio, startWithBackEnd } from "./harness.ts";
+import { mailedCode, ORIGIN, VARS, type TestStudio, startStudio, startWithBackEnd } from "./harness.ts";
 import { confirmRegistration, registrationFields } from "./registration.ts";
 import { AGREED, uploadFile, workInReview } from "./work-forms.ts";
 
@@ -605,24 +605,12 @@ describe("with the back end", () => {
     try {
       assert.deepEqual(await assigned(), ["plants", "birds"]);
       assert.equal(await backEnd.faces.unlist("birds"), "done");
-      assert.equal(await backEnd.faces.relist("birds"), "no_category");
-      assert.equal(await backEnd.faces.relist("birds", ["animals", "birds"]), "unknown_category");
-      const form = await (await backEnd.fetch(origin + "/admin/faces/birds/relist", { headers })).text();
-      assert.ok(form.includes(block("studio-topics.md", "重新上架")[0]!));
-      assert.match(form, /value="animals"/);
-      assert.doesNotMatch(form, /value="plants"/);
-      const others = originalTopics.filter(t => t.code !== "plants" && t.code !== "food");
-      for (const { code } of others) await toggle(code, "no");
-      try {
-        const empty = await (await backEnd.fetch(origin + "/admin/faces/birds/relist", { headers })).text();
-        assert.ok(empty.includes(block("studio-topics.md", "分類提示")[1]!));
-        assert.match(empty, /type="submit" disabled/);
-        assert.doesNotMatch(empty, /name="category"/);
-      } finally {
-        for (const { code } of others) await toggle(code, "yes");
-      }
-      assert.equal(await backEnd.faces.relist("birds", ["animals"]), "done");
-      assert.deepEqual(await assigned(), ["plants", "animals", "birds"]);
+      assert.equal(await backEnd.faces.relist("birds"), "authorization_required");
+      assert.equal(await backEnd.faces.relist("birds", ["animals", "birds"]), "authorization_required");
+      const form = await backEnd.fetch(origin + "/admin/faces/birds/relist", { headers, redirect: "manual" });
+      assert.equal(form.status, 303);
+      assert.equal(await backEnd.faces.relist("birds", ["animals"]), "authorization_required");
+      assert.deepEqual(await assigned(), ["plants", "birds"]);
     } finally {
       await toggle("plants", "yes");
     }
@@ -713,9 +701,21 @@ describe("with the back end", () => {
       assert.ok((await backEnd.files(key)).some((file) => file.key === key));
     }
     await backEnd.setClock(new Date(START.getTime() + 1_000));
-    assert.equal(await backEnd.faces.relist("alice-down"), "done");
-    assert.match(await page(`/works/${id}`, alice), /<button[^>]*>送出下架要求<\/button>/);
-    assert.match(await review(`/admin/works?listed=${id}`), /首次上架[\s\S]*目前上架中。/);
+    assert.equal(await backEnd.faces.relist("alice-down"), "authorization_required");
+    const origin = `https://${ADMIN.host}`;
+    await backEnd.setAccessCerts(certsOf(key));
+    const held = await backEnd.fetch(origin + "/admin/faces/alice-down/unlist", {
+      method: "POST", redirect: "manual", body: "version=0&reason=copyright&basis=private-evidence",
+      headers: { Origin: origin, "Content-Type": "application/x-www-form-urlencoded", "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(START)) },
+    });
+    assert.equal(held.status, 303);
+    const own = await page(`/works/${id}`, alice);
+    assert.ok(own.includes(block("studio-hold.md", "設計師查看限制")[2]!));
+    assert.ok(own.includes(`href="https://${VARS.STUDIO.site}/privacy">隱私權說明</a>`));
+    assert.doesNotMatch(own, /private-evidence|mailto:/);
+    assert.equal((await studio.fetch(`/works/${id}`, { headers: other })).status, 404);
+    assert.doesNotMatch(await page(`/works/${id}`, alice), /<button[^>]*>送出下架要求<\/button>/);
+    assert.doesNotMatch(await review(`/admin/works?listed=${id}`), /目前上架中。/);
     const before = (await backEnd.faces.now()).faces.find((face) => face.code === "alice-down");
     const draft = await submit(alice);
     assert.equal((await deleteAccount(alice)).status, 303);
@@ -784,10 +784,6 @@ describe("with the back end", () => {
       assert.ok(res.status >= 400, `${host}: ${res.status}`);
       assert.ok(!(await res.text()).includes(CARD_A));
     }
-    assert.equal(await backEnd.faces.unlist("alice-usage"), "done");
-    assert.doesNotMatch(await page(path, alice), /proof-uses|送出下架要求/);
-    assert.equal(await backEnd.faces.relist("alice-usage"), "done");
-    await sees(1);
     await choose("other-usage");
     await sees(0);
     assert.ok((await page(`/works/${otherId}`, other)).includes(link));
@@ -795,6 +791,10 @@ describe("with the back end", () => {
     await day(backEnd, 1);
     await mustSubmit(backEnd, await sub(backEnd, card, root), "threads withdraw");
     await sees(0);
+    assert.equal(await backEnd.faces.unlist("alice-usage"), "done");
+    assert.doesNotMatch(await page(path, alice), /proof-uses|送出下架要求/);
+    assert.equal(await backEnd.faces.relist("alice-usage"), "authorization_required");
+    assert.doesNotMatch(await page(path, alice), /proof-uses|送出下架要求/);
   });
 });
 
