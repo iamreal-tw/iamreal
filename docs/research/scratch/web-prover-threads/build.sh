@@ -32,7 +32,7 @@ import sys
 core, root, here = map(Path, sys.argv[1:])
 device_core = root / "device-core"
 tracked = subprocess.check_output(
-    ["git", "ls-files", "-z", "--", "checks", "prover"], cwd=device_core,
+    ["git", "ls-files", "-z", "--", "checks", "prover", "vendor/spartan2"], cwd=device_core,
 ).decode().split("\0")
 for name in filter(None, tracked):
     dest = core / name
@@ -44,6 +44,7 @@ example = core / "prover/examples/browser-proof.rs"
 source = example.read_text()
 assert source.count('#[cfg(target_os = "wasi")]') == 2
 source = source.replace('#[cfg(target_os = "wasi")]', '')
+source = source.replace('all(target_os = "wasi", feature = "browser-bench")', 'feature = "browser-bench"')
 for name in ("alloc", "prove"):
     declaration = f'extern "C" fn {name}('
     assert source.count(declaration) == 1

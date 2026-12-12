@@ -221,7 +221,7 @@ jobs:
         run: cargo build --locked --package iamreal-device-core --lib --release
       - name: Clean workspace crates from the Rust target cache
         working-directory: device-core
-        run: cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core
+        run: cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core -p spartan2
 
   # Gradle builds both installers, runs the JVM tests and standard lint,
   # and builds device-core/ for the host and both Android targets, with the
@@ -392,7 +392,7 @@ jobs:
         run: find "$HOME/.gradle/caches" -type f \( -name "*.lock" -o -name gc.properties \) -delete
       - name: Clean workspace crates from the Rust target cache
         working-directory: device-core
-        run: cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core && cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core --target aarch64-linux-android --target x86_64-linux-android
+        run: cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core -p spartan2 && cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core -p spartan2 --target aarch64-linux-android --target x86_64-linux-android
 
   # What the ios job of checks-ios.yml builds of device-core/, the same steps
   # with the same Xcode (#838): the library for the simulator, the one of the
@@ -431,7 +431,7 @@ jobs:
         run: ./build-core.sh device
       - name: Clean workspace crates from the Rust target cache
         working-directory: device-core
-        run: cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core && cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core --target aarch64-apple-ios --target aarch64-apple-ios-sim && cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core --target-dir target/test-issuers --target aarch64-apple-ios-sim
+        run: cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core -p spartan2 && cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core -p spartan2 --target aarch64-apple-ios --target aarch64-apple-ios-sim && cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core -p spartan2 --target-dir target/test-issuers --target aarch64-apple-ios-sim
 
   # The exact Ubuntu package used for Chinese text in browser screenshots.
   cache-browser-fonts:

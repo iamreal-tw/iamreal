@@ -1049,7 +1049,6 @@ checksum = "d0d5d4b1981b8bbbb7aed204cae5726d683d5d6ac7e74ec54122ea28f315e7c8"
 [[package]]
 name = "spartan2"
 version = "0.4.0"
-source = "git+https://github.com/0xVikasRushi/Spartan2.git?rev=0578977f51cf0989dc90ec4fec5a951e5cec7fe8#0578977f51cf0989dc90ec4fec5a951e5cec7fe8"
 dependencies = [
  "bellpepper",
  "bellpepper-core",

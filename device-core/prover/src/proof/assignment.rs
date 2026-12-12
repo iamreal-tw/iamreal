@@ -1,12 +1,11 @@
 //! Prove a checked circom assignment using the pinned Spartan2.
 
 use bellpepper_core::{ConstraintSystem, SynthesisError, num::AllocatedNum};
-use bincode::Options;
 use ff::{Field, PrimeField};
 use iamreal_device_checks::{field::Fe, issuers::IssuerName};
 use spartan2::{
     provider::T256HyraxEngine,
-    traits::{Engine, circuit::SpartanCircuit, snark::R1CSSNARKTrait},
+    traits::{Engine, circuit::SpartanCircuit},
     zk_spartan::{R1CSSNARK, SpartanProverKey},
 };
 
@@ -27,12 +26,10 @@ pub(super) fn decode_wires(wires: Vec<Fe>) -> Option<Vec<Scalar>> {
 pub(super) fn prove_assignment(
     issuer: IssuerName,
     proving_key: &[u8],
-    circuit: Assignment<'_>,
+    circuit: Assignment,
 ) -> Option<Vec<u8>> {
-    let key: SpartanProverKey<T256HyraxEngine> = bincode::DefaultOptions::new()
-        .with_fixint_encoding()
-        .deserialize(proving_key)
-        .ok()?;
+    let key: SpartanProverKey<T256HyraxEngine> =
+        SpartanProverKey::from_authenticated_bytes(proving_key)?;
     let [
         _,
         shared,
@@ -49,15 +46,15 @@ pub(super) fn prove_assignment(
         != (
             0,
             0,
-            circuit.private.len() + SPARTAN_BLINDING_WIRES,
-            circuit.public.len(),
+            circuit.private().len() + SPARTAN_BLINDING_WIRES,
+            circuit.public().len(),
             0,
         )
     {
         return None;
     }
-    let prep = Snark::prep_prove(&key, circuit, false).ok()?;
-    let proof = Snark::prove(&key, circuit, &prep, false).ok()?;
+    let prep = Snark::prep_prove_borrowed(&key, &circuit, false).ok()?;
+    let proof = Snark::prove_once(&key, circuit, prep, false).ok()?;
     let bytes = bincode::serialize(&proof).ok()?;
     let expected_len = match issuer {
         IssuerName::G2 => 112_459,
@@ -72,16 +69,23 @@ pub(super) fn prove_assignment(
 // Circom's first wire is the implicit constant one. Then come the public
 // wires, followed by auxiliary wires in R1CS order. The authenticated key
 // already contains the constraints.
-#[derive(Clone, Copy)]
-pub(super) struct Assignment<'a> {
-    public: &'a [Scalar],
-    private: &'a [Scalar],
+pub(super) struct Assignment {
+    wires: Vec<Scalar>,
+    private_start: usize,
 }
 
-impl<'a> Assignment<'a> {
-    pub(super) fn checked(wires: &'a [Scalar], expected: &[Fe]) -> Option<Self> {
+impl Assignment {
+    fn public(&self) -> &[Scalar] {
+        &self.wires[1..self.private_start]
+    }
+
+    fn private(&self) -> &[Scalar] {
+        &self.wires[self.private_start..]
+    }
+
+    pub(super) fn checked(wires: Vec<Scalar>, expected: &[Fe]) -> Option<Self> {
         let (one, assignments) = wires.split_first()?;
-        let (public, private) = assignments.split_at_checked(expected.len())?;
+        let (public, _) = assignments.split_at_checked(expected.len())?;
         if *one != Scalar::ONE
             || !public
                 .iter()
@@ -90,13 +94,16 @@ impl<'a> Assignment<'a> {
         {
             return None;
         }
-        Some(Self { public, private })
+        Some(Self {
+            wires,
+            private_start: 1 + expected.len(),
+        })
     }
 }
 
-impl SpartanCircuit<T256HyraxEngine> for Assignment<'_> {
+impl SpartanCircuit<T256HyraxEngine> for Assignment {
     fn public_values(&self) -> Result<Vec<Scalar>, SynthesisError> {
-        Ok(self.public.to_vec())
+        Ok(self.public().to_vec())
     }
 
     fn shared<CS: ConstraintSystem<Scalar>>(
@@ -125,10 +132,10 @@ impl SpartanCircuit<T256HyraxEngine> for Assignment<'_> {
         _: &[AllocatedNum<Scalar>],
         _: Option<&[Scalar]>,
     ) -> Result<(), SynthesisError> {
-        for value in self.public {
+        for value in self.public() {
             cs.alloc_input(|| "public wire", || Ok(*value))?;
         }
-        for value in self.private {
+        for value in self.private() {
             cs.alloc(|| "private wire", || Ok(*value))?;
         }
         Ok(())

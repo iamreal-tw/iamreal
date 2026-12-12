@@ -1446,8 +1446,8 @@ test("each job restores its exact Rust target archives from the corresponding ca
   }
 });
 
-test("cache.yml cleans both workspace crates from all cached targets after building (#1380)", () => {
-  const clean = "cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core";
+test("cache.yml cleans the workspace crates and vendored Spartan2 from all cached targets after building (#1380)", () => {
+  const clean = "cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core -p spartan2";
   const cleanTargets = {
     "cache-device-core": [""],
     "cache-android": ["", " --target aarch64-linux-android --target x86_64-linux-android"],
@@ -1472,11 +1472,13 @@ test("a restored Rust target archive rebuilds an older checkout's tests and reus
   const writer = join(dir, "writer");
   const reader = join(dir, "reader");
   const fixture = {
-    "Cargo.toml": '[workspace]\nmembers = ["checks", "prover"]\nexclude = ["dependency"]\nresolver = "3"\n',
+    "Cargo.toml": '[workspace]\nmembers = ["checks", "prover"]\nexclude = ["dependency", "spartan2"]\nresolver = "3"\n',
     "checks/Cargo.toml": '[package]\nname = "iamreal-device-checks"\nversion = "0.0.0"\nedition = "2024"\n[dependencies]\ncache-fixture-dependency = { path = "../dependency" }\n',
     "checks/src/lib.rs": '#[test]\nfn checkout_marker() { assert_eq!(cache_fixture_dependency::marker(), 1); }\n',
     "checks/tests/checkout-integration.rs": '#[test]\nfn integration_marker() {}\n',
-    "prover/Cargo.toml": '[package]\nname = "iamreal-device-core"\nversion = "0.0.0"\nedition = "2024"\n[lib]\ncrate-type = ["staticlib", "rlib"]\n',
+    "spartan2/Cargo.toml": '[package]\nname = "spartan2"\nversion = "0.0.0"\nedition = "2024"\n',
+    "spartan2/src/lib.rs": 'pub fn source_marker() {}\n',
+    "prover/Cargo.toml": '[package]\nname = "iamreal-device-core"\nversion = "0.0.0"\nedition = "2024"\n[lib]\ncrate-type = ["staticlib", "rlib"]\n[dependencies]\nspartan2 = { path = "../spartan2" }\n',
     "prover/build.rs": 'fn main() { std::fs::write(std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("build-output"), "marker").unwrap(); }\n',
     "prover/src/lib.rs": 'pub fn marker() {}\n',
     "dependency/Cargo.toml": '[package]\nname = "cache-fixture-dependency"\nversion = "0.0.0"\nedition = "2024"\n',
@@ -1521,7 +1523,7 @@ test("a restored Rust target archive rebuilds an older checkout's tests and reus
   assert.ok(statSync(readerSource).mtimeMs < statSync(testDepInfo).mtimeMs);
   const clean = spawnSync("bash", ["-e", "-c", commandOf(K, "cache-device-core", cleanWorkspaceStep)], { cwd: writer, env, encoding: "utf8" });
   assert.equal(clean.status, 0, output(clean));
-  assert.deepEqual(filesUnder(target).filter((file) => /iamreal[-_]device[-_](checks|core)|checkout_integration/.test(relative(target, file))), []);
+  assert.deepEqual(filesUnder(target).filter((file) => /iamreal[-_]device[-_](checks|core)|spartan2|checkout_integration/.test(relative(target, file))), []);
 
   cpSync(target, join(reader, "target"), { recursive: true, preserveTimestamps: true });
   result = cargo(reader, ["test", "-v", ...lockedRelease, "-p", "iamreal-device-checks", "--lib", "checkout_marker"]);
@@ -3756,6 +3758,30 @@ test("the device-core check verifies C proofs using both rebuilt circuits and th
     IAMREAL_NATIVE_WITNESS_DIR: "${{ runner.temp }}/card-proof/native",
     IAMREAL_SPARTAN_VERIFY: "${{ runner.temp }}/spartan-verify/release/spartan-verify",
   });
+});
+
+test("CI checks release entries on the products already built for browser and device-core", () => {
+  const script = "node device-core/prover/tests/check-release-entries.mjs";
+  for (const [file, job, build, check, args, condition] of [
+    [B, "browser-tests", "Build the browser WASM", "Check the release WASM entries", "--wasm web/spartan/browser_proof.wasm", "matrix.tests == 'test:ui:1'"],
+    [C, "device-core", "cargo test, including C proofs for G2 and G3", "Check the release native library entries", "--native device-core/target/release/libiamreal_device_core.a", undefined],
+  ] as const) {
+    const steps = stepsOf(file, job);
+    const built = steps.findIndex((s) => s.name === build);
+    const checked = steps.findIndex((s) => s.name === check);
+    assert.ok(built >= 0 && checked > built);
+    assert.equal(steps[checked]!.run, `${script} ${args}`);
+    assert.equal(steps[checked]!.if, condition);
+    assert.equal(steps[checked]!["continue-on-error"], undefined);
+  }
+  assert.ok(browserParts().includes("test:ui:1"));
+});
+
+test("the device-core check compares Spartan2 with at most three upstream fetch attempts", () => {
+  const step = stepsOf(C, "device-core").find((s) => s.name === "Compare the vendored Spartan2 with the pinned upstream tree");
+  assert.equal(step?.run, "python3 device-core/vendor/verify-spartan2.py --fetch-attempts 3");
+  assert.equal(step.if, undefined);
+  assert.equal(step["continue-on-error"], undefined);
 });
 
 test("the device-core cache builds with the same native witness as the check", () => {

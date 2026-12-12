@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { nativeProofFixture } from "../web/test/fixtures/native-proof-randomness.mjs";
+import { assertCardProofInstance, nativeProofFixture } from "../web/test/fixtures/native-proof-randomness.mjs";
 
 const [destination, xctestrun, resultDirectory] = process.argv.slice(2);
 assert.ok(destination, "give an Xcode simulator destination");
@@ -23,8 +23,7 @@ function assertMasksChanged(first, second) {
   const offset = 10;
   const pointBytes = 33;
   for (const proof of [first, second]) {
-    assert.deepEqual(proof.subarray(0, 2), Buffer.alloc(2));
-    assert.equal(proof.readBigUInt64LE(2), 2048n);
+    assertCardProofInstance(proof);
     assert.ok(proof.length >= offset + 2048 * pointBytes);
   }
   for (let row = 0; row < 2048; row++) {

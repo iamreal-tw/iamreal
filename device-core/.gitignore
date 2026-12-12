@@ -1,2 +1,7 @@
 target/
-vendor/
+/vendor/*
+!/vendor/spartan2/
+!/vendor/README.md
+!/vendor/.gitattributes
+!/vendor/verify-spartan2.py
+!/vendor/spartan2-changes.txt

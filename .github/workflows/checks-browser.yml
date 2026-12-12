@@ -162,6 +162,9 @@ jobs:
         env:
           IAMREAL_CIRCOM_ARTIFACTS: ${{ runner.temp }}/card-proof
         run: sh web/scripts/build-wasm.sh
+      - name: Check the release WASM entries
+        if: matrix.tests == 'test:ui:1'
+        run: node device-core/prover/tests/check-release-entries.mjs --wasm web/spartan/browser_proof.wasm
       - name: Build the verifier for the Worker and proof log replay
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/spartan-verify

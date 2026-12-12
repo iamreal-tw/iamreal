@@ -724,6 +724,7 @@ val nativeSources = files(
     rootProject.file("../circuits/sha256.sh"),
     cardProofBuild.map { dir -> generations.map { bits -> dir.resolve(witnessPath(bits)) } },
     fileTree(core.resolve("checks")) { include("Cargo.toml", "build.rs", "src/**") },
+    fileTree(core.resolve("vendor/spartan2")) { include("Cargo.toml", "src/**") },
     fileTree(core.resolve("prover")) { include("Cargo.toml", "build.rs", "src/**") },
 )
 

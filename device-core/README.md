@@ -153,7 +153,7 @@ Android 另外有一層 JNI，把這些 C 函式包成 Kotlin 呼叫得到的函
 
 ## 怎麼單獨建置和測試
 
-Rust 版本釘在 `rust-toolchain.toml`，Spartan2 的提交和 Rust 套件版本在 Cargo 檔內。主機建置需要 Rust、Python 3.11、C/C++ 工具鏈、m4、make 和 zlib。電路重建也需要 Node.js。GMP 從 [GNU 的 6.3.0 原始碼封存](https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz) 靜態編譯。封存的 SHA-256 釘在 `prover/native/build-gmp.sh`。
+Rust 版本釘在 `rust-toolchain.toml`，Rust 套件版本記在 Cargo 檔內。裝置出證用的 Spartan2 副本、上游提交與比對方法見 [vendor/README.md](vendor/README.md)。主機建置需要 Rust、Python 3.11、C/C++ 工具鏈、m4、make 和 zlib。電路重建也需要 Node.js。GMP 從 [GNU 的 6.3.0 原始碼封存](https://ftp.gnu.org/gnu/gmp/gmp-6.3.0.tar.xz) 靜態編譯。封存的 SHA-256 釘在 `prover/native/build-gmp.sh`。
 
 在程式庫根目錄執行。選兩個尚未存在的輸出目錄，並預留至少 8 GiB。重建指令核對電路和金鑰，測試使用它產生的兩代證明金鑰和見證資料。
 
