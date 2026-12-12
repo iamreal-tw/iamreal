@@ -498,9 +498,9 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const keepSubjects = !subjects.length && form.get("keep-subjects") === "yes";
     const chosen = form.get("series");
     const series = { series: chosen ?? work.series?.id ?? "none", name: (form.get("series_name") ?? "").trim() };
-    const typed = { name, ink, shade: selected ?? work.shade, subjects } satisfies WorkFields;
+    const fieldsOf = (of: Work): WorkFields => ({ name, ink, shade: selected ?? of.shade, subjects: keepSubjects ? of.subjects : subjects });
     const refused = (problem: WorkProblem): Response | Promise<Response> =>
-      autosave ? saveProblem(problem) : showWork(asked, token, work, { problem, typed, seriesTyped: series, topics });
+      autosave ? saveProblem(problem) : showWork(asked, token, work, { problem, typed: fieldsOf(work), seriesTyped: series, topics });
     if (subjects.length && !allowedSubjects(subjects, topics)) return refused(topics === null ? "unavailable" : topics.length ? "stale" : "empty");
     if (name !== "" && !isWords(name, WORK_NAME_MOST)) return refused("name");
     let choice: SeriesChoice | undefined;
@@ -514,7 +514,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     // Use measurements of the same picture as the revision being saved.
     let of: Work | null = work;
     for (; of !== null && mayChange(of); of = await accounts.work(token, work.id, now().getTime())) {
-      const fields: WorkFields = { name, ink, shade: selected ?? of.shade, subjects: keepSubjects ? of.subjects : subjects };
+      const fields = fieldsOf(of);
       let contrasts = of.appearanceContrasts;
       if (contrasts === undefined) {
         const whole = await accounts.picture(token, work.id, "whole", now().getTime());

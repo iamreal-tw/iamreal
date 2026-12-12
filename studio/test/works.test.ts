@@ -348,6 +348,17 @@ describe("a work", () => {
       const restored = await (await get(path, alice)).text();
       assert.match(restored, /value="plants" checked/);
       assert.match(restored, /value="百合二"/);
+
+      // A second tab still shows the form from the outage. An unrelated error
+      // must redisplay the saved selection now that the choices are back.
+      const form = { appearance: "deep", revision: String(revision), "keep-subjects": "yes" };
+      const failed = await post(path, { ...form, name: "花".repeat(41) }, alice);
+      assert.equal(failed.status, 400);
+      const corrected = await failed.text();
+      assert.match(corrected, /name="subject" value="plants" checked/);
+      assert.doesNotMatch(corrected, /name="keep-subjects"/);
+      assert.equal((await post(path, { appearance: "deep", revision: String(revision), name: "百合二", subject: "plants" }, alice)).status, 303);
+      revision++;
     }
   });
 
