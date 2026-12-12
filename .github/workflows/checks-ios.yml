@@ -44,8 +44,8 @@
 # The first step waits until the runner reaches github.com, 30 tries at most
 # with 10 seconds between: a runner has started before its DNS answered, and
 # the checkout failed its three tries within 32 seconds (run 46790218906,
-# #825). The two scripts that download have curl try again
-# (.github/docs/README.md).
+# #825). Pinned source downloads also retry transient network failures
+# (.github/docs/download-retries.md).
 #
 # When GitHub has no macOS machine for a job, it cancels the job after about
 # 15 minutes; rerun-ios.yml then runs what did not pass again, once (#869).
@@ -62,6 +62,7 @@ on:
       - device-core/**
       - circuits/card-proof/**
       - circuits/sha256.sh
+      - circuits/download.sh
       - spec/proof-verification.md
       - spec/vectors/**
       - design/copy/app.json
@@ -141,6 +142,7 @@ on:
       - device-core/**
       - circuits/card-proof/**
       - circuits/sha256.sh
+      - circuits/download.sh
       - spec/proof-verification.md
       - spec/vectors/**
       - design/copy/**

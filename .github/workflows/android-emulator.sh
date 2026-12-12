@@ -11,6 +11,7 @@
 # image carries is used, so what is tested on does not change with it.
 set -euo pipefail
 
+here=$(cd "$(dirname "$0")" && pwd)
 dir=$1
 log=$2
 sdk=$dir/sdk
@@ -21,9 +22,7 @@ from=https://dl.google.com/android/repository
 fetch() {
   local archive
   archive=$dir/$(basename "$2")
-  curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
-    --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 30 \
-    --speed-limit 1024 --speed-time 60 --output "$archive" "$from/$2"
+  sh "$here/../../circuits/download.sh" "$archive" "$from/$2"
   echo "$1  $archive" | sha256sum --check --strict
   mkdir -p "$3"
   unzip -q "$archive" -d "$3"

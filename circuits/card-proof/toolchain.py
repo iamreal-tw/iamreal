@@ -4,13 +4,21 @@ import argparse
 import base64
 import concurrent.futures
 import datetime
+import errno
 import hashlib
+import http.client
 import io
 import json
+import os
 import re
+import socket
+import ssl
 import subprocess
+import sys
 import tarfile
+import time
 import tomllib
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -21,18 +29,78 @@ REVISIONS = {
     "zkid": ("ethereum/zkID", "81b26d0c899ceb5e2435714c1b6804e2bc5e0c50"),
 }
 INCLUDES = {"circomlib": "2.0.5", "@zk-email/circuits": "6.3.4"}
+TRANSIENT_HTTP = {408, 429, 500, 502, 503, 504}
+TRANSIENT_ERRNO = {
+    errno.ECONNABORTED, errno.ECONNREFUSED, errno.ECONNRESET, errno.EHOSTUNREACH,
+    errno.ENETDOWN, errno.ENETRESET, errno.ENETUNREACH, errno.EPIPE, errno.ETIMEDOUT,
+}
+
+
+def retry_network(label, download, is_transient):
+    for attempt in range(1, 4):
+        try:
+            return download()
+        except Exception as error:
+            if attempt == 3 or not is_transient(error):
+                raise
+            delay = attempt * 5
+            print(f"{label}: network failure (attempt {attempt} of 3), retrying in {delay}s",
+                  file=sys.stderr)
+            time.sleep(delay)
+
+
+def transient_http_error(error):
+    if isinstance(error, urllib.error.HTTPError):
+        return error.code in TRANSIENT_HTTP
+    if isinstance(error, urllib.error.URLError):
+        error = error.reason
+    if isinstance(error, socket.gaierror):
+        return error.errno == socket.EAI_AGAIN
+    return (isinstance(error, (TimeoutError, http.client.IncompleteRead, ssl.SSLEOFError))
+            or isinstance(error, OSError) and error.errno in TRANSIENT_ERRNO)
 
 
 def fetch(url):
-    with urllib.request.urlopen(url, timeout=90) as response:
-        return response.read()
+    def read():
+        with urllib.request.urlopen(url, timeout=90) as response:
+            return response.read()
+
+    return retry_network(url, read, transient_http_error)
+
+
+def transient_git_error(error):
+    if not isinstance(error, subprocess.CalledProcessError):
+        return False
+    output = error.stderr
+    if re.search(r"not our ref|couldn't find remote ref|unadvertised object", output):
+        return False
+    status = re.search(r"The requested URL returned error: (\d{3})", output)
+    if status:
+        return int(status[1]) in TRANSIENT_HTTP
+    return bool(re.search(
+        r"RPC failed; curl (?:5|6|7|16|18|28|52|55|56|92)\b"
+        r"|unable to access .*: (?:Could not resolve (?:host|proxy)|Failed to connect"
+        r"|Connection timed out|Operation timed out|Recv failure|Send failure)",
+        output,
+    ))
 
 
 def checkout(target, project):
     repo, commit = REVISIONS[project]
     subprocess.run(["git", "init", "--quiet", target], check=True)
     git = ["git", "-C", target]
-    subprocess.run([*git, "fetch", "--quiet", "--depth=1", f"https://github.com/{repo}.git", commit], check=True)
+    url = f"https://github.com/{repo}.git"
+
+    def fetch_commit():
+        # Git's exit status is also used for permanent failures. Match its
+        # transport diagnostics in English, keeping the original output.
+        result = subprocess.run([*git, "fetch", "--quiet", "--depth=1", url, commit],
+                                stderr=subprocess.PIPE, encoding="utf-8", errors="replace",
+                                env={**os.environ, "LC_ALL": "C"})
+        sys.stderr.write(result.stderr)
+        result.check_returncode()
+
+    retry_network(f"{repo}@{commit}", fetch_commit, transient_git_error)
     subprocess.run([*git, "checkout", "--quiet", "--detach", commit], check=True)
     subprocess.run([*git, "apply", "--unidiff-zero", HERE / f"{project}-lock.patch"], check=True)
 

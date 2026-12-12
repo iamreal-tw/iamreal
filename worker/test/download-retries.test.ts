@@ -35,17 +35,16 @@ function runLine(line: string, failing: string, failures: number, only = "") {
     };
     const note = `echo "$(basename "$0") $*" >> "${dir}/calls"`;
     standIn("sudo", 'exec "$@"');
-    standIn("timeout", `echo "timeout $1" >> "${dir}/calls"\nshift\nexec "$@"`);
     standIn("sleep", note);
     standIn("dpkg", note);
     standIn("sha256sum", `${note}
 read -r digest name
 echo "digest $digest $name" >> "${dir}/calls"
 ${failing === "sha256sum" ? "exit 1" : ""}`);
-    {
-      const fails = failing === "curl" ? `case "$*" in *${only}*) n=$(( $(cat "${dir}/failed" 2>/dev/null || echo 0) + 1 )); if [ "$n" -le ${failures} ]; then echo "$n" > "${dir}/failed"; exit 100; fi ;; esac` : "";
-      standIn("curl", `${note}\n${fails}`);
-    }
+    const curlFailure = failing === "curl" ? "exit 100" : failing === "timeout" ? "exit 28" :
+      failing === "http-502" ? "printf 502; exit 22" : "";
+    const fails = curlFailure ? `case "$*" in *${only}*) n=$(( $(cat "${dir}/failed" 2>/dev/null || echo 0) + 1 )); if [ "$n" -le ${failures} ]; then echo "$n" > "${dir}/failed"; ${curlFailure}; fi ;; esac` : "";
+    standIn("curl", `${note}\n${fails}`);
     const r = spawnSync("bash", ["-e", "-c", line], { cwd: dir, encoding: "utf8", env: { PATH: `${bin}:${process.env.PATH ?? ""}` } });
     let calls: string[] = [];
     try {
@@ -71,7 +70,7 @@ test("Android host packages are downloaded from Ubuntu, checked and then install
     assert.match(hash!, /^[0-9a-f]{64}$/);
     assert.match(name!, /_[^_]+_amd64\.deb$/);
     assert.ok(r.calls.some((download) => download.startsWith("curl ") &&
-      download.includes("--retry 5 --retry-delay 10") &&
+      download.includes("--connect-timeout 30 --speed-limit 1024 --speed-time 60") &&
       download.includes("https://archive.ubuntu.com/ubuntu/pool/main/") && download.endsWith("/" + name)));
     return name;
   });
@@ -83,7 +82,26 @@ test("Android does not install a package on a failed download or checksum", () =
     const r = runLine(ANDROID_HOST_DEPS, failing, 1);
     assert.notEqual(r.status, 0);
     assert.equal(r.count("dpkg"), 0);
+    assert.equal(r.count("curl "), 1);
+    assert.deepEqual(r.slept, []);
   }
+});
+
+test("Android retries a timeout or a transient HTTP failure before verifying the packages", () => {
+  for (const failure of ["timeout", "http-502"]) {
+    const recovered = runLine(ANDROID_HOST_DEPS, failure, 2, "m4_");
+    assert.equal(recovered.status, 0);
+    assert.equal(recovered.count("curl "), 5);
+    assert.equal(recovered.count("sha256sum "), 3);
+    assert.equal(recovered.count("dpkg"), 1);
+    assert.deepEqual(recovered.slept, ["5", "10"]);
+  }
+  const exhausted = runLine(ANDROID_HOST_DEPS, "timeout", 3, "m4_");
+  assert.equal(exhausted.status, 28);
+  assert.equal(exhausted.count("curl "), 3);
+  assert.equal(exhausted.count("sha256sum "), 0);
+  assert.equal(exhausted.count("dpkg"), 0);
+  assert.deepEqual(exhausted.slept, ["5", "10"]);
 });
 
 test("WAIT_FOR_GITHUB: a runner that reaches github.com at once goes on, with no wait", () => {

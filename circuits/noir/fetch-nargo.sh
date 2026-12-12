@@ -38,10 +38,7 @@ fi
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 \
-  --retry 5 --retry-delay 10 --retry-all-errors --connect-timeout 30 \
-  --speed-limit 1024 --speed-time 60 \
-  --output "$tmp/$archive" "https://github.com/noir-lang/noir/releases/download/$path"
+sh "$here/../download.sh" "$tmp/$archive" "https://github.com/noir-lang/noir/releases/download/$path"
 got=$("$here/../sha256.sh" "$tmp/$archive")
 if [ "$got" != "$want" ]; then
   echo "fetch-nargo: the SHA-256 of $archive is $got, not the one in nargo.sha256 ($want)" >&2

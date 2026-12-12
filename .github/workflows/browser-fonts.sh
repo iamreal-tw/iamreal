@@ -11,7 +11,9 @@ case "$mode" in
 esac
 
 # https://packages.ubuntu.com/noble/all/fonts-noto-cjk/download
-version='1:20230817+repack1-3'
+here=$(cd "$(dirname "$0")" && pwd)
+package='fonts-noto-cjk_20230817+repack1-3_all.deb'
+url="https://archive.ubuntu.com/ubuntu/pool/main/f/fonts-noto-cjk/$package"
 sha256='7d64b985f6fe128c99eae5610d5c047338e572bdcfb2bb09736be01b824a7f6c'
 cache_dir="${RUNNER_TEMP:?}/browser-fonts"
 archive="$cache_dir/fonts-noto-cjk.deb"
@@ -25,24 +27,6 @@ fail() {
   exit 1
 }
 
-download() {
-  local attempt
-  for attempt in 1 2 3 4; do
-    rm -f -- "$staging/"*.deb
-    if sudo timeout 120 apt-get update &&
-      (cd "$staging" && timeout 120 apt-get download "fonts-noto-cjk=$version"); then
-      set -- "$staging"/fonts-noto-cjk_*.deb
-      if [ "$#" = 1 ] && [ -f "$1" ] && verify "$1"; then
-        mv -- "$1" "$archive"
-        return
-      fi
-    fi
-    echo "::warning::Chinese font download or verification failed (attempt $attempt of 4)."
-    [ "$attempt" = 4 ] || sleep "$((attempt * 30))"
-  done
-  fail 'Chinese font download failed.'
-}
-
 if [ -f "$archive" ]; then
   if ! verify "$archive"; then
     fail 'Cached Chinese font package failed SHA-256 verification.'
@@ -51,7 +35,11 @@ else
   mkdir -p "$cache_dir"
   staging=$(mktemp -d "${RUNNER_TEMP}/browser-fonts.XXXXXX")
   trap 'rm -rf -- "$staging"' EXIT
-  download
+  DOWNLOAD_MAX_TIME=120 sh "$here/../../circuits/download.sh" "$staging/$package" "$url" ||
+    fail 'Chinese font download failed.'
+  verify "$staging/$package" ||
+    fail 'Chinese font download SHA-256 verification failed.'
+  mv -- "$staging/$package" "$archive"
 fi
 
 if [ "$mode" != download ] && ! sudo dpkg --install "$archive"; then

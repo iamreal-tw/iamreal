@@ -296,7 +296,7 @@ const CHANGES: Record<string, Change[]> = {
   "462 the typescript check running the tests itself, with no parts": [replace(C, "    strategy:\n      fail-fast: false\n", "")],
   "138 a secret in the env at the top of checks.yml, which a merge group's run would be given": [replace(C, '  WRANGLER_HIDE_BANNER: "true"\n', `  WRANGLER_HIDE_BANNER: "true"\n  T: ${SECRET}\n`)],
   "139 checks.yml asking for an OIDC token": [replace(C, "permissions:\n  contents: read\n", "permissions:\n  contents: read\n  id-token: write\n")],
-  // Downloads that fail (#825): apt-get and the runner's network are tried again, and Gradle is told whether its cache was restored.
+  // Downloads that fail (#825): pinned downloads and the runner's network are tried again, and Gradle is told whether its cache was restored.
   "145 an env on another step of checks.yml": [replace(C, "      - name: cargo fmt --check\n", "      - name: cargo fmt --check\n        env:\n          RUSTFLAGS: -A warnings\n")],
   // Skipping by path (#206, #1379): the changes job chooses which checks to run.
   "217 the changes job with an action that is not GitHub's, in place of the checkout": [replace(C, CHANGES_CHECKOUT, `      - uses: dorny/paths-filter@${SHA} # v3.0.2\n`)],
@@ -2289,6 +2289,103 @@ test("the reader reads the part of YAML the workflows are written in, values as 
   assert.deepEqual(readYaml("a: 'it''s # not a comment' # a comment\nb:\n  - x\n  - y: z\n    w: v\n"), { a: "it's # not a comment", b: ["x", { y: "z", w: "v" }] });
 });
 
+test("card-proof tool preparation retries a dropped Git transfer but stops on a missing revision (#1409)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-toolchain-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const git = join(dir, "git");
+  const pin = "81b26d0c899ceb5e2435714c1b6804e2bc5e0c50";
+  writeFileSync(git, `#!/bin/sh
+if [ "$1" = init ]; then
+  mkdir "$3"
+  exit
+fi
+target=$2
+shift 2
+printf '%s\\n' "$*" >> "$CALLS"
+case "$1" in
+  fetch)
+    count=$(wc -l < "$CALLS")
+    case "$FAILURE" in
+      missing)
+        printf '%s\\n' 'fatal: remote error: upload-pack: not our ref ${pin}' >&2
+        exit 128 ;;
+      timeout|recover)
+        if [ "$FAILURE" = timeout ] || [ "$count" -lt 3 ]; then
+          printf '%s\\n' 'error: RPC failed; curl 56 Recv failure: Operation timed out' 'fatal: early EOF' >&2
+          exit 128
+        fi ;;
+    esac ;;
+  checkout) [ "$FAILURE" != checkout ] || exit 128 ;;
+  apply) printf 'package = []\\n' > "$target/Cargo.lock" ;;
+esac
+`, { mode: 0o755 });
+
+  const run = (failure: string) => {
+    const calls = join(dir, `${failure}.log`);
+    const result = spawnSync("python3", [
+      "-c", "import runpy, sys, time; time.sleep = lambda seconds: print(seconds, flush=True); sys.argv.pop(0); runpy.run_path(sys.argv[0], run_name='__main__')",
+      join(REPO, "circuits/card-proof/toolchain.py"), join(dir, failure), "--zkid-only",
+    ], { encoding: "utf8", env: { ...process.env, PATH: `${dir}:${process.env.PATH ?? ""}`, CALLS: calls, FAILURE: failure } });
+    return { ...result, calls: readFileSync(calls, "utf8").trim().split("\n") };
+  };
+  const fetch = `fetch --quiet --depth=1 https://github.com/ethereum/zkID.git ${pin}`;
+  const checkout = `checkout --quiet --detach ${pin}`;
+  const recovered = run("recover");
+  assert.equal(recovered.status, 0, recovered.stderr);
+  assert.equal(recovered.stdout.trim(), "5\n10");
+  assert.deepEqual(recovered.calls.slice(0, 4), [fetch, fetch, fetch, checkout]);
+  assert.match(recovered.calls[4] ?? "", /^apply --unidiff-zero .*zkid-lock\.patch$/);
+
+  for (const [failure, calls, sleeps] of [
+    ["timeout", [fetch, fetch, fetch], "5\n10"],
+    ["missing", [fetch], ""],
+    ["checkout", [fetch, checkout], ""],
+  ] as const) {
+    const result = run(failure);
+    assert.notEqual(result.status, 0);
+    assert.equal(result.stdout.trim(), sleeps);
+    assert.deepEqual(result.calls, calls);
+  }
+});
+
+test("card-proof tool preparation retries interrupted HTTP reads only (#1409)", () => {
+  const result = spawnSync("python3", ["-c", `
+import http.client
+import io
+import runpy
+import ssl
+import sys
+import time
+import urllib.error
+import urllib.request
+from unittest.mock import Mock
+
+fetch = runpy.run_path(sys.argv[1])["fetch"]
+url = "https://example.invalid/input"
+for failure, attempts, delays in [
+    (http.client.IncompleteRead(b"partial"), 3, [5, 10]),
+    (urllib.error.HTTPError(url, 503, "unavailable", None, None), 3, [5, 10]),
+    (urllib.error.HTTPError(url, 404, "missing", None, None), 1, []),
+    (urllib.error.URLError(ssl.SSLCertVerificationError("untrusted")), 1, []),
+]:
+    sleeps = []
+    time.sleep = sleeps.append
+    urllib.request.urlopen = Mock(side_effect=[failure, failure, io.BytesIO(b"complete")])
+    if attempts == 3:
+        assert fetch(url) == b"complete"
+    else:
+        try:
+            fetch(url)
+        except type(failure):
+            pass
+        else:
+            raise AssertionError("permanent failure was swallowed")
+    assert urllib.request.urlopen.call_count == attempts
+    assert sleeps == delays
+`, join(REPO, "circuits/card-proof/toolchain.py")], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+});
+
 const FONT_STEP = "Install a typeface with Chinese, for the screens";
 
 test("the browser jobs restore the same pinned font package that main caches (#998)", () => {
@@ -2315,23 +2412,39 @@ test("the browser jobs restore the same pinned font package that main caches (#9
   }
 });
 
-test("browser fonts use the mirror only on a miss and are verified before install (#998)", (t) => {
+test("device-core checks and cache install the same pinned Ubuntu packages as Android (#1409)", () => {
+  for (const [file, job] of [[C, "device-core"], ["cache.yml", "cache-device-core"]] as const) {
+    assert.equal(commandOf(file, job, "Install m4 and zlib for the host witness and key loader"),
+      "sh android/install-ci-host-deps.sh");
+  }
+  assert.ok(matchesPaths(CHECK_PATHS["device-core"]!, "android/install-ci-host-deps.sh"));
+  assert.ok(!readdirSync(WORKFLOWS_DIR).some((file) =>
+    /apt-get\s+update/.test(readFileSync(join(WORKFLOWS_DIR, file), "utf8"))));
+});
+
+test("browser fonts use the official archive only on a miss and are verified before install (#998)", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "iamreal-browser-fonts-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const bin = join(dir, "bin");
   mkdirSync(bin);
   const cache = join(dir, "browser-fonts");
   const archive = join(cache, "fonts-noto-cjk.deb");
-  const pin = "fonts-noto-cjk=1:20230817+repack1-3";
+  const url = "https://archive.ubuntu.com/ubuntu/pool/main/f/fonts-noto-cjk/fonts-noto-cjk_20230817+repack1-3_all.deb";
   const checksum = "7d64b985f6fe128c99eae5610d5c047338e572bdcfb2bb09736be01b824a7f6c";
   for (const [name, body] of Object.entries({
     sudo: 'exec "$@"',
-    timeout: '[ "$1" = 120 ] || exit 99\nshift\nexec "$@"',
     sleep: 'echo "sleep $*"',
-    "apt-get": `echo "apt-get $*"
-[ "$1" = update ] && exit 0
-[ "$1" = download ] && [ "$2" = "${pin}" ] && [ "$DOWNLOAD" != fail ] || exit 1
-printf '%s' "$DOWNLOAD" > 'fonts-noto-cjk_1%3a20230817+repack1-3_all.deb'`,
+    "apt-get": 'echo "unexpected apt-get $*"\nexit 99',
+    curl: `while [ "$1" != --output ]; do shift; done
+out=$2
+shift 2
+echo "curl $*" >&3
+[ "$*" = "${url}" ] || exit 99
+case "$DOWNLOAD" in
+  fail) exit 28 ;;
+  missing) printf 404; exit 22 ;;
+esac
+printf '%s' "$DOWNLOAD" > "$out"`,
     sha256sum: `echo verify
 [ "$*" = "--check --strict" ] || exit 1
 read -r hash file
@@ -2341,7 +2454,7 @@ read -r hash file
 
   const install = commandOf(B, "browser-tests", FONT_STEP);
   const download = commandOf("cache.yml", "cache-browser-fonts", "Download the verified Chinese typeface package");
-  const run = (cmd: string, result = "authentic") => spawnSync("bash", ["-e", "-c", cmd], {
+  const run = (cmd: string, result = "authentic") => spawnSync("bash", ["-e", "-c", `exec 3>&1; ${cmd}`], {
     cwd: REPO,
     encoding: "utf8",
     env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}`, RUNNER_TEMP: dir, DOWNLOAD: result },
@@ -2350,7 +2463,7 @@ read -r hash file
 
   const warm = run(download);
   assert.equal(warm.status, 0, warm.stderr);
-  assert.deepEqual(commands(warm), ["apt-get update", `apt-get download ${pin}`, "verify"]);
+  assert.deepEqual(commands(warm), [`curl ${url}`, "verify"]);
   assert.equal(readFileSync(archive, "utf8"), "authentic");
 
   const hit = run(install, "fail");
@@ -2370,16 +2483,18 @@ read -r hash file
   rmSync(archive);
   const miss = run(install);
   assert.equal(miss.status, 0, miss.stderr);
-  assert.deepEqual(commands(miss), ["apt-get update", `apt-get download ${pin}`, "verify", "dpkg --install"]);
+  assert.deepEqual(commands(miss), [`curl ${url}`, "verify", "dpkg --install"]);
 
   rmSync(archive);
-  for (const result of ["fail", "corrupt"]) {
+  for (const [result, expected] of [
+    ["fail", [`curl ${url}`, "sleep 5", `curl ${url}`, "sleep 10", `curl ${url}`]],
+    ["missing", [`curl ${url}`]],
+    ["corrupt", [`curl ${url}`, "verify"]],
+  ] as const) {
     const failed = run(install, result);
     assert.notEqual(failed.status, 0);
-    assert.deepEqual(commands(failed).filter((line) => line.startsWith("sleep ")), ["sleep 30", "sleep 60", "sleep 90"]);
-    assert.equal(commands(failed).filter((line) => line === `apt-get download ${pin}`).length, 4);
-    assert.doesNotMatch(failed.stdout, /^dpkg /m);
-    assert.match(failed.stdout, /Chinese font download failed\. Browser tests did not start\./);
+    assert.deepEqual(commands(failed), expected);
+    assert.match(failed.stdout, /Chinese font download (?:SHA-256 verification )?failed\. Browser tests did not start\./);
     assert.equal(existsSync(archive), false);
   }
 });
@@ -3328,6 +3443,8 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     ["the description of the API that says where the card is on its image", ["docs/api/card-proof/face-preview.md"], ["typescript", "android"]],
     ["a specification", ["spec/record-rules.md"], ["go", "typescript", "device-core"]],
     ["the old browser circuits", ["web/circuits/x.json"], ["typescript", "device-core"]],
+    ["the pinned download script", ["circuits/download.sh"], ["go", "typescript", "device-core", "android"]],
+    ["the shared Ubuntu host dependencies installer", ["android/install-ci-host-deps.sh"], ["typescript", "device-core", "android"]],
     ["the circom circuit artifacts", ["circuits/card-proof/artifacts.sha256"], ["go", "typescript", "device-core", "android"]],
     ["a directory whose name starts like one of a list", ["specs/x.md", "webx/y.ts", "cmd.md"], [], ALL],
     ["an unclassified file after a known Worker path", ["worker/src/x.ts", "zzz/unclassified.md"], ["go", "typescript"], ALL],

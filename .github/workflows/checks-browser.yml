@@ -191,7 +191,7 @@ jobs:
     needs: browser-tests
     if: always()
     runs-on: ubuntu-24.04
-    # A cold font cache can use up to 19 minutes of download attempts and backoff.
+    # A cold font cache can use up to 6 minutes and 15 seconds for download attempts and backoff.
     timeout-minutes: 25
     env:
       # The runner image installs Google Chrome there (actions/runner-images,

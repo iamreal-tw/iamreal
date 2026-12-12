@@ -240,9 +240,9 @@ test("android-emulator.sh: everything it downloads has a SHA-256, and the port i
   const fetched = script.split("\n").filter((l) => /^ *fetch /.test(l));
   assert.equal(fetched.length, 3);
   for (const l of fetched) assert.match(l, /^fetch [0-9a-f]{64} \S+\.zip "\$sdk/);
-  // One curl, in fetch(), and what it got is checked before it is unpacked.
-  assert.equal(script.match(/\bcurl\b/g)!.length, 1);
-  assert.ok(script.indexOf("curl ") < script.indexOf("sha256sum --check --strict") && script.indexOf("sha256sum --check --strict") < script.indexOf("unzip "));
+  const download = 'sh "$here/../../circuits/download.sh" "$archive" "$from/$2"';
+  assert.ok(script.includes(download));
+  assert.ok(script.indexOf(download) < script.indexOf("sha256sum --check --strict") && script.indexOf("sha256sum --check --strict") < script.indexOf("unzip "));
   const port = /^port=(\d+)$/m.exec(script)![1]!;
   const part = jobsIn(readFileSync(join(WORKFLOWS_DIR, ANDROID_FLOW_WORKFLOW), "utf8")).part!;
   const env = part.env as Record<string, Yaml>;
