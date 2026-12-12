@@ -1,8 +1,8 @@
-# Google Play 購買的設定與退款
+## Google Play 購買的設定與退款
 
 由維護者分站操作。上架前先讀[登記購買的契約](../../docs/api/card-proof/purchases.md)及[卡面上架步驟](face-list.md#上架付費卡面)。實機檢查見 #1444。
 
-## 分站設定
+### 分站設定
 
 1. 依[服務帳戶設定指南](https://developers.google.com/android-publisher/getting_started)啟用 Google Play Android Developer API，邀請各站自己的服務帳戶，只給該站 app 的權限。指南列出「View financial data, orders, and cancellation survey responses」和「Manage orders and subscriptions」。[撤銷指南](https://developers.google.com/android-publisher/voided-purchases)另寫「View financial reports」。請在 Play Console 核對實際名稱，分別測查驗、確認和查撤銷。文件沒有列出 acknowledge 單獨需要哪些最小權限。
 2. 核對 [Android 的 applicationId 與測試後綴](../../android/app/build.gradle.kts)和 [wrangler.jsonc](../wrangler.jsonc) 的 `APP_DOMAIN.apps`。測試站的 `PLAY.packageName` 是 `tw.iamreal.app.test`，`allowTest` 為 true，只收測試購買。先確認測試 app 已在 Play Console 設好。上線前連測試站的正式 app 不會通過這項核對。增加正式環境時指定 `tw.iamreal.app`，`allowTest` 預設設為 false。只有維護者決定開放測試交易時才改成 true。
@@ -16,26 +16,26 @@
 
 服務帳戶私鑰用於簽 [OAuth JWT](https://developers.google.com/identity/protocols/oauth2/service-account)，短期存取權杖只在記憶體快取。更換私鑰時先換對應 Worker 的 JWK，確認取得新權杖後能查驗，再停用舊私鑰。若懷疑外洩，立即撤銷。
 
-## 暫存和輪替
+### 暫存和輪替
 
-[查驗](https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.productsv2/getproductpurchasev2)以 [v2 欄位](https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.productsv2) 判斷付款完成且尚未確認，才把 purchase token 用 AES-GCM 加密寫入私有的 `ack_jobs`。每次獨立產生 96 位元 IV，連同密文、交易鍵、下次補試時間和期限暫存。持有 Worker 金鑰和密文就能還原 token。付款處理中不暫存。
+[查驗](https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.productsv2/getproductpurchasev2)以 [v2 欄位](https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.productsv2) 判斷付款完成且尚未確認，才把 purchase token 用 AES-GCM 加密寫入私有的 `ack_jobs`。每次獨立產生 96 位元 IV，連同密文、交易鍵、下次補試時間、提醒時間和期限暫存。持有 Worker 金鑰和密文就能還原 token。付款處理中不暫存。
 
-登記當下同步[確認](https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.products/acknowledge)。確認成功、得知撤銷或永久失敗就刪除暫存。暫時失敗短暫退避再試，app 也要重送。排程每小時補試，不能靠它趕上測試購買的期限。到期停止使用，由物件鬧鐘清除，排程也清除逾期資料。期限從付款完成起算，[一般三天](https://developer.android.com/google/play/billing/integrate)，[license tester 三分鐘](https://developer.android.com/google/play/billing/test/one-time)。鬧鐘延遲或服務中斷可能推遲實際刪除。
+登記當下同步[確認](https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.products/acknowledge)。確認成功、得知撤銷或永久失敗就刪除暫存。暫時失敗短暫退避再試，app 也要重送。排程每小時補試，不能靠它趕上測試購買的期限。到期停止使用，由物件鬧鐘清除，排程也清除逾期資料。期限從付款完成起算，[一般三天](https://developer.android.com/google/play/billing/integrate)，[license tester 三分鐘](https://developer.android.com/google/play/billing/test/one-time)。物件鬧鐘預定在期限前六小時告警一次。首次暫存時剩餘不超過三分鐘的交易，改在期限前一分鐘告警。已過提醒時間就立即排入。鬧鐘延遲或服務中斷可能推遲實際刪除。
 
 交易長期保留商店、[token 的 SHA-256](https://developer.android.com/google/play/billing/security)、品項和狀態。換上期間另存該交易與匿名編號的關聯。任何持有完整憑證和目標卡有效許可的人都可以移轉，後端無法辨認商店帳號本人。重建保留購買、選擇與尚未到期的暫存，公開檔案不含這些資料。
 
 輪替 `PLAY_ACK_KEY` 前，先讓待確認的購買完成。需要確保沒有舊密文時，在維護期間暫停新購買，等最後一筆待確認購買過了上述期限。重新產生獨立的 32 位元組，編輯同名 secret，用新購買驗證。緊急輪替不用等。沒有雙金鑰過渡期，舊密文解不開會記 `purchase_ack_decrypt_failed`，不會因此授權。app 在期限內重送可用新金鑰重建暫存。看到 `purchase_ack_near_deadline`、`purchase_ack_failed`、`purchase_ack_expired` 時核對金鑰、權限、商店服務及配額，勿把 token、請求或購買明細貼進日誌。
 
-## 查驗上限
+### 查驗上限
 
 - 每個 IPv4 或 IPv6 /64 登記每分鐘 10 次，換卡面 30 次。兩個入口共用 `PLAY.perMinute` 30 次、`PLAY.perDay` 1,000 次（UTC 日）的全站購買查驗上限。改設定時保留確認、失敗重查和排程補試的餘裕。這裡算進入查驗流程的次數，向商店送出的請求可能超過這個數字。參考 [API 配額](https://developers.google.com/android-publisher/quotas)。
 - 每天查一次撤銷，失敗或還有下一頁則下一小時接續。一次最多 25 頁，正常排程一天最多 600 次，低於[撤銷指南](https://developers.google.com/android-publisher/voided-purchases)每 30 秒 30 次、太平洋時間每日 6,000 次的限制。以系統偵測時間查詢，重疊一天。遇到 `purchase_voids_failed` 要檢查權限與分頁。看到 `purchase_voids_gap` 表示落後超過 30 天，API 無法補齊，須由維護者核對漏掉的期間。
 
-## 退款
+### 退款
 
 在 Play Console 找到購買，退款時**一併勾選撤銷（revoke）**，確認後再送出。只退款未撤銷的交易不會列入 [Voided Purchases](https://developers.google.com/android-publisher/voided-purchases)。下一次成功查完撤銷後，核對仍套著該筆購買的卡片已回到預設卡面。已改成其他選擇的卡片應維持原樣。
 
-## 實機要確認的事
+### 實機要確認的事
 
 - 用 license tester 驗證付款處理中、完成、立即確認、重送、停售後還原、退款並撤銷。核對單件商品的數量與測試欄位、[撤銷回應](https://developers.google.com/android-publisher/api-ref/rest/v3/purchases.voidedpurchases)是否都有原 token。缺 token 會停止推進該頁。
 - 官方未說明重複確認、已退款或過期的確切回應。本站假設確認失敗後重查一次，以重查結果為準。仍待確認時，網路錯誤、429、5xx 視為暫時失敗，其他 4xx 視為永久失敗。實機驗證這項分類及已確認但回應遺失的情況。

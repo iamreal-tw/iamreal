@@ -1,6 +1,6 @@
 // The checks of a deploy build, a directory made by `buildDeploy`
 // (deploy.ts): what gets deployed holds MOICA's two issuer keys and MOICA's
-// two CRL addresses, written into the code, no other address but the ones
+// two CRL addresses, the Play constants, Container addresses and those
 // the pages write (`PAGE_ADDRESSES`), the link preview's image at the path
 // with its hash (`checkOgImagePath`), and nothing of the test build:
 // no other key, no fake MOICA, no switch for the clock; none of these is a
@@ -128,7 +128,7 @@ export const NOT_DEPLOYED: readonly string[] = ["127.0.0.1", "localhost", "__IAM
  * The addresses the pages and their headers write, each as the code has it
  * (`urlsIn` reads up to the next quote or space, so what follows an address
  * in the same string is part of it here). None of them is fetched: the
- * Worker requests nothing but MOICA's two CRLs and the keys of the Access
+ * Worker also requests Play and OAuth, both CRLs, and the keys of the Access
  * team domain of the setting `ADMIN` (src/admin/access.ts), whose address is
  * made from that setting and is not in the code.
  *
@@ -275,7 +275,7 @@ export function checkNothingOfTheTestBuild(b: BuildContents): void {
  * name of a rebuild from the proof log the maintainer asks for
  * (`REBUILD_PROOF_LOG`, changed the same way: README.md, "從證明紀錄重建"), the
  * object that takes the counts and how many a minute holds (README.md, "使用統計"),
- * the per-IP limits and the object that keeps the site-wide limit with its
+ * the Play package, test policy and quotas, the per-IP limits and the object that keeps the site-wide limit with its
  * number (README.md, "限流"), the app domain with the apps it opens (README.md, "app 網域"), the admin's
  * domain with the Access team domain and AUD its JWT is checked against (README.md, "管理後台"), and the mail of
  * new feedback, its binding and its two addresses (README.md, "回饋"; `checkFeedbackNotices`): so the issuer keys, MOICA's addresses and the clock cannot be
@@ -363,6 +363,7 @@ export function checkClearedOn(configured: Readonly<Record<string, { kind: unkno
 export interface ConfiguredAppDomain {
   readonly kind: unknown;
   readonly appDomain: unknown;
+  readonly play?: unknown;
 }
 
 /** `PROOF_LOG_KIND` and `APP_DOMAIN` of every environment of wrangler.jsonc, each read the way wrangler reads it for `--env <name>` (as `configuredCpuMs` reads). */
@@ -371,7 +372,7 @@ export function configuredAppDomains(): Record<string, ConfiguredAppDomain> {
   const out: Record<string, ConfiguredAppDomain> = {};
   for (const env of Object.keys(rawConfig.env ?? {})) {
     const { vars } = unstable_readConfig({ config: WRANGLER_CONFIG, env }, { hideWarnings: true });
-    out[env] = { kind: vars.PROOF_LOG_KIND, appDomain: vars.APP_DOMAIN };
+    out[env] = { kind: vars.PROOF_LOG_KIND, appDomain: vars.APP_DOMAIN, play: vars.PLAY };
   }
   return out;
 }
@@ -424,6 +425,21 @@ export function checkAppDomains(configured: Readonly<Record<string, ConfiguredAp
       if (APPS_NOT_ON_GOOGLE_PLAY_YET.includes(app.id)) assert.equal(app.android_sha256.length, 0, `${app.id} is not on Google Play yet: no signing key of it in the ${env} environment's app domain (take it off APPS_NOT_ON_GOOGLE_PLAY_YET with its key)`);
       else assert.ok(app.android_sha256.length > 0, `${app.id} has a signing key in the ${env} environment's app domain`);
     }
+  }
+}
+
+/** Public settings only. The package must be the Android app of this environment. */
+export function checkPlay(configured: Readonly<Record<string, ConfiguredAppDomain>>): void {
+  for (const [env, { kind, appDomain, play }] of Object.entries(configured)) {
+    assert.ok(play && typeof play === "object" && !Array.isArray(play), `PLAY of ${env} must be configured`);
+    assert.deepEqual(Object.keys(play).sort(), ["allowTest", "packageName", "perDay", "perMinute"]);
+    const settings = play as Record<string, unknown>;
+    const apps = (appDomain as AppDomain).apps.filter((app) => app.id.endsWith(".test") === (kind === "test"));
+    assert.equal(apps.length, 1);
+    assert.equal(settings.packageName, apps[0]!.id);
+    assert.equal(typeof settings.allowTest, "boolean");
+    if (kind === "test") assert.equal(settings.allowTest, true);
+    for (const n of [settings.perMinute, settings.perDay]) assert.ok(typeof n === "number" && Number.isSafeInteger(n) && n >= 0);
   }
 }
 
@@ -756,7 +772,9 @@ export function checkDeployBuild(dir: string, wranglerOutput: string): void {
   checkCpuLimit(configuredCpuMs());
   checkSiteFiles(configuredSites());
   checkClearedOn(configuredClearedOn());
-  checkAppDomains(configuredAppDomains());
+  const domains = configuredAppDomains();
+  checkAppDomains(domains);
+  checkPlay(domains);
   checkAdmins(configuredAdmins());
   checkFeedbackNotices(configuredFeedbackNotices());
 }

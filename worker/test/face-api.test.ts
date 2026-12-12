@@ -351,5 +351,6 @@ test("the product stays with its face after the last sale day, including across 
   const paid = catalog.faces.find((f) => f.code === "support27")!;
   assert.equal(paid.product_id, sale.productId);
   assert.equal(paid.sale_end_date, sale.saleEndDate);
+  // Read the category name from design/copy/faces.md once #1445 lands.
   assert.deepEqual(catalog.categories.find((c) => c.code === "support"), {code: "support", name: "支持島民證明", faces: ["support27"]});
 });

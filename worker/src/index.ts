@@ -79,11 +79,8 @@ export default {
         if (timer !== undefined) clearTimeout(timer);
       }
     };
-    try {
-      await inTime(maintainPurchases(env));
-    } catch {
-      console.error('{"event":"purchase_maintenance_failed"}');
-    }
+    // Run independently so a slow store does not delay publication or the CRL mirror.
+    const purchases = inTime(maintainPurchases(env)).catch(() => console.error('{"event":"purchase_maintenance_failed"}'));
     try {
       await inTime(proofLogOf(env).maintainFileCache());
     } catch (e) {
@@ -159,6 +156,7 @@ export default {
     } catch (e) {
       console.error(JSON.stringify({ event: "count_totals_not_made", error: e instanceof Error ? e.name : "unknown" }));
     }
+    await purchases;
     if (mirrorFailed !== null) throw mirrorFailed.error;
   },
 } satisfies ExportedHandler<Env>;
