@@ -374,7 +374,7 @@ async function unlistOrRelist(asked: Asked, action: "unlist" | "relist"): Promis
     const missing = (await facesOf(env).forAdmin()).missingTopic.includes(code);
     return problem(asked, 400, missing ? RELIST_TOPIC : RELIST_PROBLEMS[done], `${FACES}/${code}/relist`);
   }
-  if (done === "not_written") return problem(asked, 503, "公開的清單檔寫不進去，沒有改。請再試一次。", action === "unlist" ? `${FACES}/${code}/unlist` : FACES);
+  if (done === "not_written") return problem(asked, 503, "卡面異動的結果尚未確認，請稍後再查。", back);
   if (done === "unchanged") return problem(asked, 409, action === "unlist" ? "這張卡面已經下架了。" : "這張卡面已經在架上。", FACES);
   return seeOther(back);
 }

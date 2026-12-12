@@ -4,6 +4,7 @@ import { OFFICIAL } from "./generated-id.ts";
 /** Pre-designer rows, like official faces, were listed by the admin. */
 export const isSubmission = (face: Face): boolean => face.designer !== null && face.designer !== OFFICIAL;
 
+export type RemovalActor = "designer" | "maintainer" | null;
 export type Violation = Exclude<UnlistReason, "designer_request" | "curation" | "technical">;
 export const isViolation = (reason: UnlistReason): reason is Violation =>
   reason !== "designer_request" && reason !== "curation" && reason !== "technical";
@@ -22,5 +23,13 @@ export type Decision = {
   basis: string;
 };
 
-export const held = (decision: Decision | undefined): boolean =>
-  decision != null && decision.reason !== null && isViolation(decision.reason);
+export function restrictionOf(decision?: Decision): Violation | "released" | undefined {
+  if (!decision) return undefined;
+  if (decision.reason === null) return "released";
+  return isViolation(decision.reason) ? decision.reason : undefined;
+}
+
+export function held(decision?: Decision): boolean {
+  const restriction = restrictionOf(decision);
+  return restriction !== undefined && restriction !== "released";
+}

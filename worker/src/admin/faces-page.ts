@@ -12,7 +12,7 @@
 // admin's own address for it (index.ts), which answers what the Worker drew
 // itself, as `image/png`: the copy made when the face was listed, or the
 // thumbnail drawn from it.
-import { BASIS_LIMIT, type Decision, held, isSubmission, isViolation } from "../face-hold.ts";
+import { BASIS_LIMIT, type Decision, type RemovalActor, held, isSubmission, isViolation, restrictionOf } from "../face-hold.ts";
 import contract from "../../../design/face-contract.json" with { type: "json" };
 import { CONTRAST_LEAST, type BlockContrast, contrastShown, tooFaint } from "../face-check.ts";
 import { CREDIT_MOST, FACES_KEY, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FacesNow, type Licence, type ListRefusal, NAME_MOST, OFFICIAL_CATEGORY, UNLIST_REASONS, type UnlistReason, mayBeIn } from "../face-list.ts";
@@ -103,7 +103,7 @@ export const RELIST_PROBLEMS: Readonly<Record<"no_category" | "unknown_category"
 
 interface Removal {
   readonly reason: UnlistReason | null;
-  readonly actor: string | null;
+  readonly actor: RemovalActor;
   readonly decision?: Decision;
 }
 
@@ -113,7 +113,8 @@ const NO_RELIST = "解除限制不會自動恢復授權或上架。";
 
 function decisionSummary(decision?: Decision): Html {
   if (!decision) return html``;
-  return html`${decision.reason === null ? html`<p>已解除限制</p>` : isViolation(decision.reason) ? html`<p><strong>限制重新上架</strong> · ${UNLIST_REASON_NAMES[decision.reason]}</p>` : ""}
+  const restriction = restrictionOf(decision);
+  return html`${restriction === "released" ? html`<p>已解除限制</p>` : restriction ? html`<p><strong>${HOLD}</strong> · ${UNLIST_REASON_NAMES[restriction]}</p>` : ""}
 <p class="due">處理依據：${decision.basis}</p>`;
 }
 
@@ -259,7 +260,7 @@ ${down ? "" : html`<p>選擇「帳號控制權有疑慮」、「侵權」、「�
 export function unlistPage(frame: Frame, now: FacesNow, face: Face, cards: number | null, decision?: Decision): string {
   if (face.unlistedAt !== null) {
     const title = held(decision) ? RELEASE : HOLD;
-    return layout(title, frame, html`<p><a class="back" href="/admin/faces#face-${face.code}">← 回卡面</a></p>
+    return layout(title, frame, html`<p><a class="back" href="/admin/faces#face-${face.code}">回卡面</a></p>
 <div class="head"><h1>${title}</h1></div>
 <div class="sections"><section class="panel">
 <h2>${face.name} · <code>${face.code}</code></h2>
