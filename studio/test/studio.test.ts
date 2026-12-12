@@ -256,13 +256,6 @@ test("the guidelines are public, with stable rule links and the source text", as
   const html = await response.text();
   assert.doesNotMatch(html, /<script\b/);
   assert.deepEqual([...html.matchAll(/<li id="([a-z-]+)" data-rule-type="([a-z-]+)">/g)].map((m) => [m[1], m[2]]), Object.entries(contract.rules));
-  assert.deepEqual([...html.matchAll(/<h2>([^<]+)<\/h2>\s*<ol class="guideline-rules"(?: start="(\d+)")?>/g)]
-    .map(([, heading, start]) => [heading, Number(start ?? 1)]), [
-    ["內容和信任", 1],
-    ["呈現和可讀性", 9],
-    ["圖檔規格", 13],
-    ["創作建議", 16],
-  ]);
   assert.match(html, /<strong>帳號中立<\/strong>是卡面審查的最高原則/);
   assert.match(html, /<a href="https:\/\/github\.com\/iamreal-tw\/iamreal\/blob\/main\/design\/face-terms\.md"[^>]*>卡面投稿及授權條款<\/a>/);
   for (const id of ["canvas", "text-contrast", "mark-visibility", "impersonation", "implied-assurance", "targeted-attacks"]) {
@@ -278,18 +271,21 @@ test("the guidelines are public, with stable rule links and the source text", as
   assert.ok(html.includes(`對比至少要 ${contrastMinimumRatio}:1`));
   const source = substituteFaceContract(readFileSync(new URL("../../design/face-guidelines.md", import.meta.url), "utf8"));
   const visible = (html.match(/<main>([\s\S]+)<\/main>/)?.[1] ?? "")
-    .replace(/<\/(?:p|h[12]|li|figcaption)>/g, "\n").replace(/<[^>]+>/g, "").split("\n").map((line) => line.trim()).filter(Boolean);
-  const original = source.split("\n").map((line) => line
-    .replace(/^(?:#+ |- |\d+\. \{#[a-z-]+\} )/, "")
+    .replace(/<nav[\s\S]*?<\/nav>/, "")
+    .replace(/<\/(?:p|h[1-3]|li|figcaption|th|td)>/g, "\n").replace(/<[^>]+>/g, "").split("\n").map((line) => line.trim()).filter(Boolean);
+  const original = source.split("\n").flatMap((line) => {
+    if (line === "|---|---|") return [];
+    return line.startsWith("|") ? line.slice(1, -1).split("|") : [line];
+  }).map((line) => line
+    .replace(/^(?:#+ (?:\{#[a-z-]+\} )?|- |\d+\. \{#[a-z-]+\} )/, "")
     .replace(/^!\[([^\]]+)\]\([^)]+\)$/, "$1")
     .replace(/\*\*([^*]+)\*\*/g, "$1")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1").trim()).filter(Boolean);
   assert.deepEqual(visible, original);
-  assert.match(html, /href="https:\/\/github\.com\/iamreal-tw\/iamreal\/raw\/main\/design\/face-template\/face-template\.psd"/);
-  assert.match(html, /href="https:\/\/github\.com\/iamreal-tw\/iamreal\/tree\/main\/design\/face-template"/);
   assert.deepEqual([...html.matchAll(/<img src="([^"]+)"/g)].map((m) => m[1]), [
+    "/guidelines/lily.png", "/guidelines/assurance.svg", "/guidelines/low-contrast.svg",
     ...Object.entries(contract.shade.levels).sort(([, a], [, b]) => a.displayOrder - b.displayOrder).map(([level]) => `/guidelines/${level}.png`),
-    "/guidelines/lily.png", "/guidelines/low-contrast.svg", "/guidelines/assurance.svg",
+    "/guidelines/lily.png?artwork=lily#comment-card", "/guidelines/lily.png?artwork=lily",
   ]);
   for (const name of ["low-contrast", "assurance"]) {
     const illustration = await get(`/guidelines/${name}.svg`);
@@ -308,6 +304,62 @@ test("the guidelines are public, with stable rule links and the source text", as
     const body = await res.text();
     assert.match(body, /<meta name="robots" content="noindex">/);
     assert.match(body, /<header[^>]*>[^\n]*href="\/guidelines"/);
+  }
+});
+
+test("the guidelines outline links to keyboard-focusable headings for each topic", async () => {
+  const page = await (await get("/guidelines")).text();
+  const outline = page.match(/<nav[^>]*aria-label="章節目錄"[\s\S]*?<\/nav>/)?.[0] ?? "";
+  const items = [...outline.matchAll(/<a href="#([a-z-]+)">([^<]+)<\/a>/g)].map(([, id, label]) => [id, label]);
+  assert.deepEqual(items, [
+    ["quick-start", "快速開始"],
+    ["content", "內容和信任"],
+    ["technical", "技術規格"],
+    ["canvas-spec", "畫布"],
+    ["text-area", "文字範圍"],
+    ["contrast", "對比"],
+    ["appearance", "字色與漸層"],
+    ["output", "輸出格式"],
+    ["creative", "創作建議"],
+    ["small-cards", "小卡的兩種顯示方式"],
+  ]);
+  for (const [id, label] of items) assert.match(page, new RegExp(`<h[23] id="${id}" tabindex="-1">${label}</h[23]>`));
+  assert.match(page, /<table[^>]*>[\s\S]*<th scope="row">伺服器接收的圖檔<\/th><td>2022 × 1276 像素的 PNG，最大 12 MiB<\/td>/);
+});
+
+test("quick start links directly to the six existing template files", async () => {
+  const page = await (await get("/guidelines")).text();
+  const quickStart = page.match(/<h2 id="quick-start"[\s\S]*?<\/section>/)?.[0] ?? "";
+  const downloads = [...quickStart.matchAll(/href="https:\/\/github\.com\/iamreal-tw\/iamreal\/raw\/main\/design\/face-template\/([^"]+)"/g)]
+    .map(([, file]) => file!);
+  assert.deepEqual(downloads, [
+    "face-template.psd",
+    "face-template.svg",
+    "face-template-white-short.png",
+    "face-template-white-long.png",
+    "face-template-ink-short.png",
+    "face-template-ink-long.png",
+  ]);
+
+  const { widthPx, heightPx } = contract.submission;
+  for (const file of downloads) {
+    const bytes = readFileSync(new URL(`../../design/face-template/${file}`, import.meta.url));
+    if (file.endsWith(".psd")) {
+      assert.equal(bytes.toString("ascii", 0, 4), "8BPS");
+      assert.equal(bytes.readUInt32BE(14), heightPx);
+      assert.equal(bytes.readUInt32BE(18), widthPx);
+      // Skip the color-mode data and image resources to reach the layer and mask section.
+      const resources = 30 + bytes.readUInt32BE(26);
+      const layers = resources + 4 + bytes.readUInt32BE(resources);
+      assert.ok(bytes.readUInt32BE(layers) > 0 && bytes.readUInt32BE(layers + 4) > 0, "PSD has layer data");
+      assert.notEqual(bytes.readInt16BE(layers + 8), 0, "PSD has layers");
+    } else if (file.endsWith(".svg")) {
+      assert.match(bytes.toString(), new RegExp(`<svg [^>]*width="${widthPx}" height="${heightPx}"`));
+    } else {
+      assert.equal(bytes.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+      assert.equal(bytes.readUInt32BE(16), widthPx);
+      assert.equal(bytes.readUInt32BE(20), heightPx);
+    }
   }
 });
 
