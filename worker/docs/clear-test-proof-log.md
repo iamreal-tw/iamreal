@@ -52,7 +52,7 @@
      - 新的證明紀錄已經公布過才做這一步的話，`proof-log/0000000000000000.jsonl` 可能是新的證明紀錄還沒寫滿的最後一檔：`200`，`Cache-Control` 是 `public, max-age=60`，不是一年的那一種。
      - 這個指令問到的應該只是回答這一次請求的那個 Cloudflare 機房：這是從文件推的，沒有實測。文件寫清掉的檔之後是在「the specific Cloudflare data center that served the request」重新放進快取（[Purge by single-file](https://developers.cloudflare.com/cache/how-to/purge-cache/purge-by-single-file/)），也就是每個機房各有自己的一份；其他機房沒辦法從外面一個一個問。
 5. **確認。**
-   - `node --experimental-strip-types test/site-check.ts`（[部署之後不插卡的檢查](site-check.md#部署之後不插卡的檢查)）全過。新的證明紀錄還沒公布過，所以指紋檔那兩項比的是「沒有檔、介面回的日期是 `null`」。**它全過不表示可以過卡**：它只送 `GET`，看不到證明紀錄是不是 `paused`，也看不到新的物件知不知道清冊，這兩種狀態下每個 `GET` 的回答都和平常一樣
+   - `IAMREAL_PROVING_KEYS_DIR=/path/to/proving-keys node --experimental-strip-types test/site-check.ts`（[部署之後不插卡的檢查](site-check.md#部署之後不插卡的檢查)）全過。新的證明紀錄還沒公布過，所以指紋檔那兩項比的是「沒有檔、介面回的日期是 `null`」。**它全過不表示可以過卡**：它只送 `GET`，看不到證明紀錄是不是 `paused`，也看不到新的物件知不知道清冊，這兩種狀態下每個 `GET` 的回答都和平常一樣
    - **證明紀錄收不收過卡**：送一次 `curl -s -X POST https://test.iamreal.tw/api/v1/challenges`。這是唯一會寫入的確認：後端存一個題目，10 分鐘後不認得，之後定時刪掉（[過期的題目怎麼刪](challenge-card-state-settings.md#過期的題目怎麼刪)），證明紀錄裡不留任何東西。agent 送之前要維護者同意。
 
      | 回應 | 意思 |

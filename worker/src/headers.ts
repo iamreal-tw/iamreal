@@ -8,6 +8,7 @@
 // the Worker's code, with the headers of site/_headers, which
 // scripts/site-files.ts writes from the values here.
 import type { ProofLog as ProofLogKind } from "iamreal-protocol/scope.ts";
+import { PROVING_KEY_ORIGINS } from "iamreal-protocol/circuits.ts";
 
 /** Sent with every response. */
 export const EVERY_RESPONSE: Readonly<Record<string, string>> = {
@@ -116,14 +117,14 @@ export const ADMIN_SITE_FILE_HEADERS: Readonly<Record<string, string>> = {
  * a site of that kind of proof log, besides EVERY_RESPONSE: the pages, their
  * scripts, workers and WASM. Static Assets sends them,
  * by site/_headers; nothing of the Worker's code does. The page may connect
- * to its own origin and to its proof log's data domain, so the two kinds
- * differ in that one address. web/README.md, "頁面需要的標頭", explains each
+ * to its own origin and to its data and proving key domains.
+ * web/docs/page-headers.md explains each
  * and quotes both policies; a test checks that what is sent is what it
  * quotes (test/proof-files.test.ts).
  */
 export function proofPageHeaders(kind: ProofLogKind): Readonly<Record<string, string>> {
   return {
-    "Content-Security-Policy": `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' ${DATA_ORIGINS[kind]}; img-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+    "Content-Security-Policy": `default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' ${DATA_ORIGINS[kind]} ${PROVING_KEY_ORIGINS[kind]}; img-src 'self'; style-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
     "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
   };
 }
