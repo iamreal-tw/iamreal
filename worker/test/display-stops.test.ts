@@ -5,9 +5,24 @@ import { setTimeout as pause } from "node:timers/promises";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "./access.ts";
 import { block, copyLines, wantLines } from "./copy.ts";
 import { darkPicture } from "./face-pictures.ts";
-import { startWorker } from "./harness.ts";
+import { startWorker, type TestWorker } from "./harness.ts";
 import { CARD_A, CARD_B, cardStarting } from "./pages.ts";
 import { freshProofLog, mustSubmit, publishG3, sub, tw } from "./records.ts";
+
+async function expectHidden(worker: TestWorker, reason: "account_owner" | "other", face?: string) {
+  const post = (path: string, fields = {}) => worker.fetch(`/api/v1/${path}`, { method: "POST", body: JSON.stringify({ short_id: CARD_A, ...fields }) });
+  const page = await post("card-page");
+  assert.equal(page.status, 200);
+  const { cards } = await page.json() as { cards: Record<string, unknown>[] };
+  assert.equal(cards.length, 1);
+  const { account, face: shown, card_image_version, display_stop, ordinal } = cards[0]!;
+  assert.deepEqual([account, shown, card_image_version, display_stop], [null, null, null, reason]);
+  assert.equal(typeof ordinal, "number");
+  for (const response of [await post("card-image", { ordinal }), ...(face ? [await post("face-preview", { face })] : [])]) {
+    assert.equal(response.status, 404);
+    assert.equal((await response.json() as { error: string }).error, "proof_unknown");
+  }
+}
 
 test("a maintainer can stop and restore one card's declaration independently of the proof log", async (t) => {
   const worker = await startWorker({ visitorCache: true });
@@ -80,7 +95,7 @@ test("a maintainer can stop and restore one card's declaration independently of 
   assert.equal((await worker.fetch(image)).status, 404);
   await worker.setClock(new Date(time.getTime() + 60_000));
   const stopped = await get(path);
-  assert.doesNotMatch(stopped, /@alice/);
+  assert.doesNotMatch(stopped, /@alice|owner-settings-link|owner-account-/);
   assert.ok(stopped.includes(`<title>${block("display-stops.md", "島民證明頁")[0]!}`));
   assert.doesNotMatch(stopped, /這張島民證明現在沒有任何帳號/);
   const termsLink = /href="([^"]+)">使用條款第四段<\/a>/.exec(stopped)?.[1];
@@ -95,10 +110,6 @@ test("a maintainer can stop and restore one card's declaration independently of 
   assert.deepEqual(await usage(), [usingB]);
   assert.equal((await worker.fetch(image)).status, 404);
   assert.equal((await worker.fetch(`/hang/${CARD_A}`, { redirect: "manual" })).headers.get("Location"), "/hang");
-  const app = await worker.fetch("/api/v1/card-page", { method: "POST", body: JSON.stringify({ short_id: CARD_A }) });
-  assert.equal(app.status, 200);
-  const { cards } = await app.json() as { cards: { account: string; display_stop: string }[] };
-  assert.deepEqual(cards.map(({ account, display_stop }) => [account, display_stop]), [["alice", "other"]]);
   assert.deepEqual(await inputs(), original);
 
   const oldStopId = /name="stop_id" value="([^"]+)"/.exec(await admin())![1]!;
@@ -120,6 +131,7 @@ test("a maintainer can stop and restore one card's declaration independently of 
 
   assert.equal((await turn("stop", { category: "official_document", authority: "測試機關", reference: "測字第001號" })).status, 303);
   assert.match(await admin(), /測試機關.*測字第001號/);
+  await expectHidden(worker, "other", face.code);
   assert.equal((await resume(oldStopId)).status, 409, "an earlier stop cannot resume this one");
   const freshPage = async () => (await worker.fetch(path, { headers: { "Cache-Control": "no-cache" } })).text();
   await mustSubmit(worker, await sub(worker, a, root, "threads:alice"), "threads refresh");
@@ -184,11 +196,17 @@ test("the owner form reviews a full proof link and explains field errors on the 
 
   const controls = block("account-owner-settings.md", "管理後台");
   const reviewCopy = block("account-owner-settings.md", "管理後台", 1);
+  const errors = block("account-owner-settings.md", "管理後台", 2);
+  wantLines(badPage, [errors[3]!]);
   const link = `https://iamreal.tw/p/${CARD_A}?v=a123`;
+  const unused = await turn("set", { ...form(link), choice: "none" });
+  assert.equal(unused.status, 400);
+  wantLines(await unused.text(), [errors[4]!]);
+
   const reviewed = await turn("set", form(link));
   assert.equal(reviewed.status, 200);
   const preview = await reviewed.text();
-  wantLines(preview, [reviewCopy[1]!, reviewCopy[3]!, reviewCopy[2]!]);
+  wantLines(preview, [controls[1]!, reviewCopy[1]!, reviewCopy[3]!, reviewCopy[2]!, reviewCopy[4]!, reviewCopy[6]!]);
   assert.match(preview, new RegExp(CARD_A));
   assert.deepEqual(await (await worker.fetch("/api/v1/account-display", { method: "POST", body: '{"account":"alice"}' })).json(), { selection: null });
   const apply = confirmation(preview, "set");
@@ -205,6 +223,7 @@ test("the owner form reviews a full proof link and explains field errors on the 
   assert.equal(reviewedClear.status, 200);
   const clearPreview = await reviewedClear.text();
   assert.match(clearPreview, new RegExp(CARD_A));
+  wantLines(clearPreview, [controls[1]!, reviewCopy[5]!, reviewCopy[7]!]);
   await mustSubmit(worker, await sub(worker, cardStarting(CARD_B), root, "threads:alice"), "threads first");
   const next = await turn("set", form(CARD_B));
   assert.equal(next.status, 200);
@@ -282,16 +301,22 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   assert.doesNotMatch(card, /@alice/);
   const hiddenCardCopy = block(words, "島民證明頁").map((line) => line.replace("{N}", "1"));
   wantLines(card, hiddenCardCopy);
-  assert.doesNotMatch(card, /\/threads\/@alice\/settings/);
+  assert.doesNotMatch(card, /owner-settings-link|owner-account-|\/threads\/@alice\/settings/);
   const hiddenSettings = await get("/threads/@alice/settings");
-  wantLines(hiddenSettings, [lookupCopy[2]!]);
+  assert.ok(hidden.includes('href="/threads/@alice/settings"'));
+  assert.doesNotMatch(hiddenSettings, /value="only" disabled/);
+  assert.match(hiddenSettings, /type="text" data-owner-link/);
+  assert.match(hiddenSettings, /name="scope" value="clear"/);
+  const choices = block(words, "準備 Threads 私訊");
+  const messages = block(words, "準備 Threads 私訊", 1);
+  wantLines(hiddenSettings, [lookupCopy[2]!, ...choices.slice(2, 6), ...choices.slice(8, 12), ...messages]);
+  assert.ok(hiddenSettings.includes(`data-owner-clear>${messages[2]}</blockquote>`));
   assert.doesNotMatch(hiddenSettings, new RegExp(`${CARD_A}|${CARD_B}|class="proof-card`));
   assert.ok(card.includes(`<h1 class="title">${hiddenCardCopy[1]!}</h1>`));
   wantLines(/<ol class="log">[\s\S]*?<\/ol>/.exec(card)![0], [hiddenCardCopy[2]!]);
   assert.equal((await worker.fetch(`/p/${CARD_A}/card.png`, { redirect: "manual" })).status, 404);
   assert.equal((await worker.fetch(`/hang/${CARD_A}`, { redirect: "manual" })).headers.get("Location"), "/hang");
-  const app = await worker.fetch("/api/v1/card-page", { method: "POST", body: JSON.stringify({ short_id: CARD_A }) });
-  assert.deepEqual((await app.json() as { cards: { account: string; display_stop: string }[] }).cards.map(({ account, display_stop }) => [account, display_stop]), [["alice", "account_owner"]]);
+  await expectHidden(worker, "account_owner");
 
   const thirdShortId = "4M8T1RZ6WA";
   const c = cardStarting(thirdShortId);
@@ -334,7 +359,10 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   wantLines(blockedByDocument, [lookupCopy[1]!.replace("2026-11-20", "2026-11-21"), lookupCopy[2]!]);
   await clear();
   await advance(360);
-  assert.ok(!(await get(lookup)).includes("帳號主人於"));
+  const restored = await get(lookup);
+  assert.ok(!restored.includes("帳號主人於"));
+  assert.ok(restored.includes(`/p/${CARD_A}`));
+  assert.ok(!restored.includes(`/p/${CARD_B}`), "restoring the account must leave an official stop in place");
   assert.deepEqual(await inputs(), beforeMoreSettings);
   const file = (await worker.files("display-stops.jsonl"))[0]!;
   assert.deepEqual(new TextDecoder().decode(file.bytes).trim().split("\n").map((line) => JSON.parse(line)),
@@ -503,7 +531,7 @@ test("an owner can move the selection to a replacement card, and withdrawal does
   await adminCount(1);
 });
 
-test("fixed-format replies are private, ordered and idempotent even after cancellation", async (t) => {
+test("fixed-format replies are private, ordered and idempotent even after display resumes", async (t) => {
   const worker = await startWorker();
   t.after(() => worker.close());
   await worker.setVerifier("stand-in");
@@ -524,7 +552,7 @@ test("fixed-format replies are private, ordered and idempotent even after cancel
   });
   const deny = "不同意任何島民證明";
   const choose = `只同意 ${CARD_A}`;
-  const cancel = "取消設定";
+  const restore = block("account-owner-settings.md", "準備 Threads 私訊", 1)[2]!;
   const snapshot = async () => new TextDecoder().decode((await worker.files("account-owner-settings.jsonl"))[0]!.bytes);
   const row = (only: string | null) => JSON.stringify({
     platform: "threads", username: "alice", only, date: "2026-11-21",
@@ -548,10 +576,10 @@ test("fixed-format replies are private, ordered and idempotent even after cancel
   assert.equal(await snapshot(), row(card));
   assert.equal((await reply("1706", deny, first)).status, 409);
   assert.ok((await lookup()).includes(`/p/${CARD_A}`));
-  assert.equal((await reply("1703", ` ${cancel}　\n`, third)).status, 303);
+  assert.equal((await reply("1703", ` ${restore}　\n`, third)).status, 303);
   assert.doesNotMatch(await admin(), /1701|1702|1703/);
   assert.equal((await reply("1701", deny, first)).status, 409);
-  assert.equal((await reply("1703", cancel, third)).status, 409);
+  assert.equal((await reply("1703", restore, third)).status, 409);
   assert.equal((await reply("1704", deny, "2026-11-20T23:00:00Z")).status, 409);
   assert.equal((await reply("1705", deny, "2026-11-19T23:00:00Z")).status, 409);
   assert.equal((await reply("1707", deny, third)).status, 409);

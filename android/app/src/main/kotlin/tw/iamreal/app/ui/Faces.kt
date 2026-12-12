@@ -90,6 +90,9 @@ private fun account(m: Model): String = m.done?.accounts?.firstOrNull { it.first
  */
 @Composable
 private fun FacesCard(m: Model, s: FacesState) {
+    if (m.kept?.hiddenBy != null && m.kept?.shortId == m.facesShortId) {
+        return Body(m.copy.say("done.proof"))
+    }
     val handle = Platforms.handle(Platforms.THREADS.platform, account(m))
     // The card of this card proof, else the one the phone keeps: its ordinal and day are told with the sentence (#923).
     val (ordinal, date) = m.done?.let { it.answer.ordinal to it.date } ?: (m.kept?.ordinal to m.kept?.lastCardProof?.toString())

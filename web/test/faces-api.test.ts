@@ -100,9 +100,9 @@ describe("the short ID goes in the body, never in the address (#736, 定了的, 
   });
 
   test("card-page: the matching card supplies its own display stop", async () => {
-    const s = cards({ ...card(7, null, "aa"), display_stop: "other" }, { ...card(128, null, "bb"), display_stop: "account_owner" });
-    assert.equal((await requestCardPage(s.fetch, SHORT, 128)).displayStop, "account_owner");
-    assert.equal((await requestCardPage(s.fetch, SHORT, 7)).displayStop, "other");
+    const s = cards({ ...card(7, bear, "aa"), display_stop: "other" }, { ...card(128, null, null), account: null, display_stop: "account_owner" });
+    assert.deepEqual(await requestCardPage(s.fetch, SHORT, 128), { displayStop: "account_owner", face: null, cardImageVersion: null });
+    assert.deepEqual(await requestCardPage(s.fetch, SHORT, 7), { displayStop: "other", face: null, cardImageVersion: null });
     const hidden = cards({ ...card(128, null, null), account: null, display_stop: "redacted" });
     assert.equal((await requestCardPage(hidden.fetch, SHORT, 128)).displayStop, "redacted");
   });

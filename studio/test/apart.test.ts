@@ -4,7 +4,7 @@
 //
 // - The studio's paths are not there on the site, on the app domain or on
 //   the admin's domain: the back end answers none of them.
-// - While a designer signs up, logs in and logs out on the studio, nothing
+// - While a designer signs up, submits a work and withdraws it, nothing
 //   of the back end changes: the public data's files, the proof log's and
 //   its fingerprint's among them, are the same byte for byte, and the
 //   connection log has no entry more. Only the review-counts snapshot changes.
@@ -12,10 +12,13 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { type TestWorker } from "../../worker/test/harness.ts";
+import { darkPicture } from "../../worker/test/face-pictures.ts";
 import { START, checkProofLog, day, mustSubmit, newCard, publishG3, sub } from "../../worker/test/records.ts";
 import { REVIEW_ROUTES } from "../src/review/routes.ts";
 import { STUDIO_ROUTES } from "../src/routes.ts";
-import { ORIGIN, type TestStudio, startWithBackEnd } from "./harness.ts";
+import { mailedCode, ORIGIN, type TestStudio, startWithBackEnd } from "./harness.ts";
+import { confirmRegistration } from "./registration.ts";
+import { AGREED, uploadFile } from "./work-forms.ts";
 
 const SITE = "https://test.iamreal.tw";
 const APP = "https://test-app.iamreal.tw";
@@ -121,14 +124,19 @@ describe("the studio's paths", () => {
   });
 });
 
-describe("while a designer signs up, logs in and logs out", () => {
+describe("while a designer signs up, logs in and submits a work", () => {
   /** Everything the back end keeps that a test can read: the public data's files and the connection log's entries. */
   const kept = async (): Promise<{ files: string[]; connectionLog: string[] }> => ({
     files: (await backEnd.files()).map((f) => `${f.key} ${f.cacheControl} ${f.contentType} ${Buffer.from(f.bytes).toString("base64")}`),
     connectionLog: (await backEnd.connectionLog()).filter((e) => e.key !== "admin/review-counts.json").map((e) => `${e.key} ${e.etag} ${e.text}`),
   });
 
-  test("account confirmation uses the real binding and leaves proof and connection logs byte for byte the same", async () => {
+  async function checkCounts(registrations: number, works: number) {
+    const counts = (await backEnd.connectionLog()).find((e) => e.key === "admin/review-counts.json");
+    assert.deepEqual(JSON.parse(counts?.text ?? "{}"), { registrations, works, receivedAt: new Date(START.getTime() + 86_400_000).toISOString() });
+  }
+
+  test("only review counts change before publication, including on withdrawal and account deletion", async () => {
     // A proof log with a record in it, published: its files and the fingerprint's are in the public data.
     await backEnd.setClock(START);
     const root = await publishG3(backEnd);
@@ -138,6 +146,10 @@ describe("while a designer signs up, logs in and logs out", () => {
     await backEnd.proofLog.runAlarm();
     assert.equal((await checkProofLog(backEnd)).length, 1);
     const before = await kept();
+    await studio.setClock(START);
+    await studio.setAccessCerts(certsOf(key));
+    const aud = "ab".repeat(32);
+    await studio.setSettings({ REVIEW: { team_domain: ADMIN.team_domain, aud, notify_to: "maintainer@example.com" } });
     assert.ok(before.files.some((f) => f.startsWith("proof-log/fingerprints.jsonl ")), "the fingerprint's file is there");
     assert.ok(before.files.filter((f) => f.startsWith("proof-log/")).length >= 3, "and the proof log's files");
     assert.equal(before.connectionLog.length, 1, "the one record's entry");
@@ -145,17 +157,50 @@ describe("while a designer signs up, logs in and logs out", () => {
     const post = (path: string, fields: Record<string, string>, cookie?: string): Promise<Response> =>
       studio.fetch(path, { method: "POST", headers: { "CF-Connecting-IP": "203.0.113.9", "Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Site": "same-origin", Origin: ORIGIN, ...(cookie !== undefined && { Cookie: cookie }) }, body: new URLSearchParams(fields).toString() });
     assert.equal((await post("/signup", { email: "alice@example.com", threads: "alice" })).status, 200);
-    const code = /驗證碼是 ([0-9]{6})，/.exec((await studio.mails())[0]!.text)![1]!;
+    const code = await mailedCode(studio, "alice@example.com");
     assert.equal((await post("/login/code", { email: "alice@example.com", code: code === "000000" ? "000001" : "000000" })).status, 400);
     const login = await post("/login/code", { email: "alice@example.com", threads: "alice", code });
     assert.equal(login.status, 303);
     const cookie = login.headers.get("Set-Cookie")!.split(";")[0]!;
     assert.equal((await studio.fetch("/", { headers: { Cookie: cookie } })).status, 200);
+    await checkCounts(1, 0);
     assert.equal((await post("/logout", {}, cookie)).status, 303);
     assert.equal((await post("/login", { email: "nobody@example.com" })).status, 200);
-
-    const counts = (await backEnd.connectionLog()).find((e) => e.key === "admin/review-counts.json");
-    assert.deepEqual(JSON.parse(counts?.text ?? "{}"), { registrations: 1, works: 0, receivedAt: new Date(START.getTime() + 86_400_000).toISOString() });
+    await checkCounts(1, 0);
+    assert.deepEqual(await kept(), before);
+    await studio.mails();
+    const email = "alice@example.com";
+    assert.equal((await post("/login", { email })).status, 200);
+    const again = await mailedCode(studio, "alice@example.com");
+    const session = (await post("/login/code", { email, code: again })).headers.get("Set-Cookie")!.split(";")[0]!;
+    const reviewer = { "Cf-Access-Jwt-Assertion": await accessJwt(key, { ...maintainerClaims(START), aud: [aud] }) };
+    await confirmRegistration(studio, session, reviewer);
+    await checkCounts(0, 0);
+    const upload = await uploadFile(studio, "/works", await darkPicture(), { Cookie: session, Origin: ORIGIN, "Sec-Fetch-Site": "same-origin" });
+    assert.equal(upload.status, 303);
+    const path = upload.headers.get("Location")!;
+    const inQueue = async () => {
+      const response = await studio.fetch("/admin/works", { headers: reviewer });
+      assert.equal(response.status, 200);
+      return (await response.text()).includes(`/admin${path}`);
+    };
+    assert.equal((await post(path, { name: "百合", ink: "light", shade: "standard", subject: "plants" }, session)).status, 303);
+    await checkCounts(0, 0);
+    assert.deepEqual(await kept(), before);
+    assert.equal((await post(`${path}/submit`, { ...AGREED, revision: "2" }, session)).status, 303);
+    await checkCounts(0, 1);
+    assert.ok(await inQueue());
+    assert.deepEqual(await kept(), before);
+    assert.equal((await post(`${path}/withdraw`, { revision: "3" }, session)).status, 303);
+    assert.ok(!await inQueue());
+    // Withdrawal changes the queue immediately. The hourly report refreshes the back end's snapshot.
+    await studio.scheduled();
+    await checkCounts(0, 0);
+    assert.equal((await post(`${path}/submit`, { ...AGREED, revision: "4" }, session)).status, 303);
+    await checkCounts(0, 1);
+    assert.equal((await post("/account/delete", { confirm: "yes" }, session)).status, 303);
+    await checkCounts(0, 0);
+    assert.equal((await studio.fetch(path, { headers: { Cookie: session } })).headers.get("Location"), "/login");
     assert.deepEqual(await kept(), before);
     assert.equal((await checkProofLog(backEnd)).length, 1, "and the proof log still verifies, with its one record");
   });

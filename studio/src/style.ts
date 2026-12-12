@@ -82,11 +82,43 @@ h1 { color: var(--ink); font-size: var(--size-h3); font-weight: var(--weight-hea
 p { margin: 0 0 16px; }
 .note { color: var(--mute); font-size: var(--size-small); line-height: var(--leading-small); }
 
-/* The public guidelines: the rule links and their examples. */
-.guideline-rules { padding-inline-start: 1.5em; }
-.guideline-rules li { margin-bottom: 16px; padding-inline-start: 4px; scroll-margin-top: 24px; }
+/* The public guidelines. */
+body:has(.guidelines) .bar-in { max-width: 1480px; }
+main:has(> .guidelines) {
+  --guideline-sidebar: 220px;
+  --guideline-gap: clamp(24px, 3vw, 48px);
+  max-width: 1480px;
+  font-size: 14px;
+  line-height: 1.7;
+}
+main:has(> .guidelines) > h1 { font-size: 24px; margin-block-end: 8px; }
+.guideline-outline { align-self: start; padding: 8px; border-inline-end: 1px solid var(--line); }
+.guideline-outline ul { list-style: none; padding: 0; margin: 0; }
+.guideline-outline ul ul { padding-inline-start: 16px; }
+.guideline-outline a {
+  display: flex;
+  align-items: center;
+  min-block-size: 34px;
+  padding: 3px 8px;
+  border-radius: var(--radius);
+  color: var(--ink);
+  text-decoration: none;
+}
+.guideline-outline > ul > li > a { font-weight: var(--weight-heading); }
+.guideline-outline a:hover, .guideline-outline a:focus-visible { background: var(--soft); text-decoration: underline; }
+.guideline-content { min-width: 0; container: guideline-content / inline-size; }
+.guideline-date { color: var(--mute); font-size: 13px; }
+.guideline-chapter { margin: 36px 0 0; padding-block-start: 24px; border-block-start: 1px solid var(--line); }
+.guideline-chapter:first-of-type { margin: 0; }
+.guideline-chapter h2 { font-size: 20px; }
+.guideline-chapter h3 { margin: 24px 0 8px; font-size: 16px; }
+.guideline-chapter [id] { scroll-margin-block-start: 24px; }
+.guideline-chapter :is(h2, h3):focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: 3px; }
+.guideline-chapter p, .guideline-rules { max-width: 76ch; }
+.guideline-rules { margin-block: 8px 20px; padding-inline-start: 2em; }
+.guideline-rules li { margin-block-end: 12px; padding-inline-start: 4px; }
 .guideline-rules li:target { background: var(--soft); }
-a[href="/guidelines"], .rule-link, .guideline-link {
+a[href="/guidelines"] {
   display: inline-flex;
   align-items: center;
   min-block-size: var(--min-target);
@@ -94,10 +126,60 @@ a[href="/guidelines"], .rule-link, .guideline-link {
   max-inline-size: 100%;
 }
 .rule-link { font-weight: var(--weight-heading); }
-.guideline-examples { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 16px; margin-bottom: 24px; }
+.guideline-downloads { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.guideline-download {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 36px;
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-weight: var(--weight-heading);
+  text-decoration: none;
+}
+.guideline-download:hover { border-color: var(--you-hover); text-decoration: underline; }
+.guideline-specs { width: 100%; max-width: 76ch; border-collapse: collapse; text-align: start; }
+.guideline-specs th, .guideline-specs td {
+  padding: 8px 12px;
+  border-block-end: 1px solid var(--line);
+  vertical-align: top;
+  text-align: start;
+}
+.guideline-specs thead { background: var(--soft); }
+.guideline-specs th:first-child { width: 25%; }
+.guideline-examples {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 16px;
+  margin-block: 16px 24px;
+}
 .guideline-examples figure { margin: 0; }
+.guideline-examples figure:only-child { max-width: 320px; }
 .guideline-examples img { display: block; width: 100%; height: auto; }
-.guideline-examples figcaption { color: var(--mute); font-size: var(--size-small); }
+.guideline-examples figcaption { margin-block-start: 4px; color: var(--mute); font-size: 13px; }
+.guideline-comment-crop {
+  position: relative;
+  aspect-ratio: ${cropUnits.width} / ${cropUnits.height};
+  overflow: hidden;
+}
+.guideline-comment-crop img {
+  position: absolute;
+  inset-inline-start: ${-100 * cropUnits.x / cropUnits.width}%;
+  inset-block-start: ${-100 * cropUnits.y / cropUnits.height}%;
+  width: ${100 * card.widthUnits / cropUnits.width}%;
+  max-width: none;
+}
+.guideline-quick-start figure:only-child { max-width: none; }
+.guideline-quick-start h3 { margin: 16px 0 8px; }
+@container guideline-content (min-width: 610px) {
+  .guideline-quick-start {
+    display: grid;
+    grid-template-columns: minmax(290px, 1fr) minmax(0, 1.12fr);
+    align-items: center;
+    gap: var(--guideline-gap);
+  }
+  .guideline-quick-start .guideline-examples { margin: 0; }
+}
 
 /* What is wrong with a form, above it: a line of ink on the soft grey, never red. */
 .problem { margin: 0 0 24px; padding: 12px 16px; border-left: 4px solid var(--ink); background: var(--soft); color: var(--ink); font-weight: var(--weight-heading); }
@@ -631,6 +713,18 @@ summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-off
 .work-upload > :last-child { margin-bottom: 0; }
 
 @media (min-width: 760px) {
+  main:has(> .guidelines) > h1 { margin-inline-start: calc(var(--guideline-sidebar) + var(--guideline-gap)); }
+  .guidelines {
+    display: grid;
+    grid-template-columns: var(--guideline-sidebar) minmax(0, 1fr);
+    gap: var(--guideline-gap);
+  }
+  .guideline-outline {
+    position: sticky;
+    top: 24px;
+    max-height: calc(100dvh - 48px);
+    overflow-y: auto;
+  }
   .work-page { overflow: hidden; }
   .studio-workspace { display: grid; height: 100dvh; grid-template-rows: auto minmax(0, 1fr); }
   .work-toolbar { max-height: 28dvh; overflow: auto; }

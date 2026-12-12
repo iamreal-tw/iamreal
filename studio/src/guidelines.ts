@@ -1,6 +1,7 @@
 // The public guidelines (design/face-guidelines.md). The source uses headings,
-// paragraphs, numbered rules with stable IDs, figures, and links.
+// paragraphs, numbered rules with stable IDs, a specs table, figures, and links.
 import contract from "../../design/face-contract.json" with { type: "json" };
+import { PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH } from "../../worker/src/face-list.ts";
 import { Html, html } from "../../worker/src/pages/html.ts";
 import { IMAGE_HEIGHT, IMAGE_WIDTH } from "../../worker/src/pages/card-image.ts";
 import { GUIDELINES } from "./guidelines-assets.ts";
@@ -9,8 +10,11 @@ import type { StudioSetting } from "./setting.ts";
 
 const [heading, ...lines] = GUIDELINES.split("\n");
 const title = heading!.slice(2);
+const chapterHeading = /^## \{#([a-z-]+)\} (.+)$/;
+const subheading = /^### (?:\{#([a-z-]+)\} )?(.+)$/;
 const rule = /^(\d+)\. \{#([a-z-]+)\} ([^。]+)。(.*)$/;
-const figure = /^!\[([^\]]+)\]\((\/guidelines\/[a-z-]+\.(png|svg))\)$/;
+const figure = /^!\[([^\]]+)\]\((\/guidelines\/[a-z-]+\.(png|svg)(?:\?artwork=[a-z-]+(?:#comment-card)?)?)\)$/;
+const templatePsd = "https://github.com/iamreal-tw/iamreal/raw/main/design/face-template/face-template.psd";
 
 /** Returned works use the same order and anchors as the public page. */
 export const GUIDELINE_RULES = lines.flatMap((line) => {
@@ -34,13 +38,16 @@ export const RETURN_RULES = GUIDELINE_RULES.filter(({ id, type }) =>
 function inlineCopy(line: string): Html {
   const pieces: Html[] = [];
   let start = 0;
-  for (const match of line.matchAll(/\*\*([^*]+)\*\*|\[([^\]]+)\]\((https:\/\/github\.com\/iamreal-tw\/iamreal\/[^\s)]+)\)/g)) {
+  for (const match of line.matchAll(/\*\*([^*]+)\*\*|\[([^\]]+)\]\((https:\/\/github\.com\/iamreal-tw\/iamreal\/[^\s)]+|face-template\/[a-z.-]+)\)/g)) {
     const [markup, emphasis, label, url] = match;
     pieces.push(html`${line.slice(start, match.index)}`);
     if (emphasis !== undefined) {
       pieces.push(html`<strong>${emphasis}</strong>`);
+    } else if (url?.startsWith("face-template/")) {
+      const file = url.slice("face-template/".length);
+      pieces.push(html`<a href="${new URL(file, templatePsd).href}" class="guideline-download">${label!}</a>`);
     } else {
-      pieces.push(html`<a href="${url!}" class="guideline-link">${label!}</a>`);
+      pieces.push(html`<a href="${url!}">${label!}</a>`);
     }
     start = match.index + markup.length;
   }
@@ -48,27 +55,83 @@ function inlineCopy(line: string): Html {
   return new Html(pieces.map((piece) => piece.text).join(""));
 }
 
-function render(): Html {
-  return html`${lines.join("\n").trim().split(/\n\n+/).map((block) => {
-    if (block.startsWith("## ")) return html`<h2>${block.slice(3)}</h2>`;
-    if (rule.test(block.split("\n")[0]!)) {
-      const entries = block.split("\n").map((line) => rulesById.get(rule.exec(line)![2]!)!);
-      const start = entries[0]!.number;
-      return html`<ol class="guideline-rules"${start === 1 ? "" : html` start="${start}"`}>${entries.map(({ id, type, title, detail }) =>
-        html`<li id="${id}" data-rule-type="${type}"><a class="rule-link" href="#${id}">${title}。</a>${inlineCopy(detail)}</li>`)}</ol>`;
-    }
-    if (figure.test(block.split("\n")[0]!)) {
-      return html`<div class="guideline-examples">${block.split("\n").map((line) => {
-        const [, caption, path, extension] = figure.exec(line)!;
-        const [width, height] = extension === "png" ? [IMAGE_WIDTH, IMAGE_HEIGHT] : [contract.card.widthUnits, contract.card.heightUnits];
-        return html`<figure><img src="${path!}" alt="" width="${width}" height="${height}" loading="lazy"><figcaption>${caption!}</figcaption></figure>`;
-      })}</div>`;
-    }
-    return html`<p>${inlineCopy(block)}</p>`;
-  })}`;
+function renderTable(rows: string[]): Html {
+  const cells = rows.map((row) => row.slice(1, -1).split("|").map((cell) => cell.trim()));
+  const [head, , ...body] = cells;
+  return html`<table class="guideline-specs">
+  <thead><tr>${head!.map((cell) => html`<th scope="col">${cell}</th>`)}</tr></thead>
+  <tbody>${body.map(([label, value]) => html`<tr><th scope="row">${label!}</th><td>${value!}</td></tr>`)}</tbody>
+</table>`;
 }
 
-const body = render();
+function renderExamples(rows: string[], eager: boolean): Html {
+  return html`<div class="guideline-examples">${rows.map((row) => {
+    const [, caption, path, extension] = figure.exec(row)!;
+    const artwork = path!.includes("?artwork=");
+    const crop = path!.endsWith("#comment-card");
+    const [width, height] = artwork ? [PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT]
+      : extension === "png" ? [IMAGE_WIDTH, IMAGE_HEIGHT] : [contract.card.widthUnits, contract.card.heightUnits];
+    const image = html`<img src="${path!}" alt="" width="${width}" height="${height}" loading="${eager ? "eager" : "lazy"}">`;
+    return html`<figure>${crop ? html`<div class="guideline-comment-crop">${image}</div>` : image}<figcaption>${caption!}</figcaption></figure>`;
+  })}</div>`;
+}
+
+function renderBlock(block: string): Html {
+  const rows = block.split("\n");
+  const first = rows[0]!;
+  const sub = subheading.exec(first);
+  if (sub !== null) {
+    const [, id, name] = sub;
+    return html`<h3${id === undefined ? "" : html` id="${id}" tabindex="-1"`}>${name!}</h3>`;
+  }
+  if (first.startsWith("|")) return renderTable(rows);
+  if (first.startsWith("- [")) {
+    return html`<ul class="guideline-downloads">${rows.map((row) => html`<li>${inlineCopy(row.slice(2))}</li>`)}</ul>`;
+  }
+  if (rule.test(first)) {
+    const entries = rows.map((line) => rulesById.get(rule.exec(line)![2]!)!);
+    const start = entries[0]!.number;
+    return html`<ol class="guideline-rules"${start === 1 ? "" : html` start="${start}"`}>${entries.map(({ id, type, title, detail }) =>
+      html`<li id="${id}" data-rule-type="${type}"><a class="rule-link" href="#${id}">${title}。</a>${inlineCopy(detail)}</li>`)}</ol>`;
+  }
+  if (figure.test(first)) return renderExamples(rows, false);
+  return html`<p>${inlineCopy(block)}</p>`;
+}
+
+const [date, ...sections] = lines.join("\n").trim().split(/(?=^## )/m);
+const chapters = sections.map((chapter) => {
+  const [title, ...blocks] = chapter.trim().split(/\n\n+/);
+  const [, id, label] = chapterHeading.exec(title!)!;
+  return { id: id!, label: label!, blocks };
+});
+
+function renderChapter({ id, label, blocks }: typeof chapters[number]): Html {
+  const heading = html`<h2 id="${id}" tabindex="-1">${label}</h2>`;
+  const lastBlock = blocks.at(-1)?.split("\n");
+  if (id === "quick-start" && lastBlock !== undefined && figure.test(lastBlock[0]!)) {
+    return html`<section class="guideline-chapter guideline-quick-start">
+      <div>${heading}${blocks.slice(0, -1).map(renderBlock)}</div>
+      ${renderExamples(lastBlock, true)}
+    </section>`;
+  }
+  return html`<section class="guideline-chapter">${heading}${blocks.map(renderBlock)}</section>`;
+}
+
+const body = html`<div class="guidelines">
+  <nav class="guideline-outline" aria-label="章節目錄">
+    <ul>${chapters.map(({ id, label, blocks }) => {
+      const subsections = blocks.flatMap((block) => {
+        const match = subheading.exec(block);
+        return match?.[1] === undefined ? [] : [html`<li><a href="#${match[1]}">${match[2]!}</a></li>`];
+      });
+      return html`<li><a href="#${id}">${label}</a>${subsections.length === 0 ? "" : html`<ul>${subsections}</ul>`}</li>`;
+    })}</ul>
+  </nav>
+  <article class="guideline-content">
+    <p class="guideline-date">${date!.trim()}</p>
+    ${chapters.map(renderChapter)}
+  </article>
+</div>`;
 
 export const guidelinesPage = (setting: StudioSetting, indexable: boolean): string => page(setting, title, body, { indexable });
 
