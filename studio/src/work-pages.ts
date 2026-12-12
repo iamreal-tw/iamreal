@@ -18,7 +18,8 @@ import { GUIDELINES_LINK, accountMenu, accountSettingsLink, page } from "./pages
 import { minuteOf } from "./review/pages.ts";
 import { faceOf, previewFrames } from "./picture.ts";
 import { SOURCE_IMAGE_COPY } from "./source-image-script.ts";
-import { type StudioSetting, addressesOf, facePageAddress } from "./setting.ts";
+import { type StudioSetting, facePageAddress } from "./setting.ts";
+import { listedWorkPage } from "./listed-work-page.ts";
 import { TERMS, TERMS_SHA256 } from "./terms.ts";
 import { subjectBoxes, TOPIC_MESSAGES } from "./subject-boxes.ts";
 import { APPEARANCES, CURATION_DIRECTION, appearanceOf, type Missing, allowedSubjects, type Series, type Topics, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf, wordsForAppearance } from "./work.ts";
@@ -198,10 +199,12 @@ function filterOf(value: string | null): Filter {
   return value && Object.hasOwn(FILTERS, value) ? value as Filter : "all";
 }
 
-export function wallAddress(value: string | null): string {
+export function wallQuery(value: string | null): string {
   const state = filterOf(value);
-  return state === "all" ? "/" : `/?state=${state}`;
+  return state === "all" ? "" : `?state=${state}`;
 }
+
+export const wallAddress = (value: string | null): string => "/" + wallQuery(value);
 
 function wallState(work: Work, status: boolean | null | undefined): Filter {
   if (work.state !== "listed") return work.state;
@@ -250,7 +253,7 @@ function wallGroups(works: readonly Work[], statuses: ReadonlyMap<string, boolea
 ${series || groups.size > 1 ? html`<h3>${series?.name ?? "未加入系列"}</h3>` : ""}
 <ul class="works">
 ${group.map(work => html`<li>
-<a href="/works/${work.id}"><img src="/works/${work.id}/thumbnail.png" alt="" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}"${thumbnails++ < 6 ? "" : html` loading="lazy"`}><span>${nameOf(work)}</span></a>
+<a${work.listed ? html` id="work-${work.id}"` : ""} href="/works/${work.id}${work.listed ? wallQuery(filter) : ""}"><img src="/works/${work.id}/thumbnail.png" alt="" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}"${thumbnails++ < 6 ? "" : html` loading="lazy"`}><span>${nameOf(work)}</span></a>
 <p class="note work-state">${listingState(work, statuses.get(work.id) ?? null)}</p>
 ${hasReturn(work) ? returnedReason(work) : ""}
 ${wallMenu(work, filter)}
@@ -448,15 +451,15 @@ ${live ? html`<label class="check" id="preview-custom-choice" hidden><input name
 <p class="note" id="preview-account-error" role="status" data-empty="請輸入帳號。" data-long="帳號最多 ${threadsFormat.max} 個字元。" data-format="帳號只能用小寫英文字母、數字、句點和底線。"></p>
 </div>` : ""}
 </fieldset>` : new Html("")}
-${live ? html`<div id="picture-history" hidden>
+${live && !work.listed ? html`<div id="picture-history" hidden>
 <button type="button" id="picture-compare" class="quiet" aria-controls="picture-comparison" aria-expanded="false">比較換圖前後</button>
 <button type="button" id="picture-restore" class="quiet">還原成換圖前</button>
 </div>
 <div id="picture-comparison" hidden>
 <figure><figcaption>換圖前</figcaption>${markedPreview(html`<div id="picture-before"></div>`, "live-card")}</figure>
 <figure><figcaption>換圖後</figcaption>${markedPreview(html`<div id="picture-after"></div>`, "live-card")}</figure>
-</div>
-<fieldset id="preview-contexts" hidden>
+</div>` : ""}
+${live ? html`<fieldset id="preview-contexts" hidden>
 <legend class="sr">預覽情境</legend>
 <div class="preview-context-options">
 ${PREVIEW_CONTEXTS.map(([context, title]) => html`<label><input name="preview-context" type="radio" value="${context}" autocomplete="off"${context === "standard" ? html` checked` : ""}> ${title}</label>`)}
@@ -478,7 +481,7 @@ ${accounts.map(preview)}
 ${smallCardPreview(work, at)}` : accounts.map(preview)}
 </div>
 <p class="note">卡上的帳號、「第 N 張」和日期都是例子。</p>
-${live ? html`<p class="note">你輸入的帳號只用於預覽。送審的對比檢查固定使用 @${short} 和 @${long}。</p>` : ""}`;
+${live ? html`<p class="note">你輸入的帳號只用於預覽。${work.listed ? "" : `送審的對比檢查固定使用 @${short} 和 @${long}。`}</p>` : ""}`;
 }
 
 /** What is to be done before a work can be submitted, as its page says it. */
@@ -604,15 +607,6 @@ const submittedPart = (work: Work, topics: Topics): Html => html`<dl>
 <dd>${work.subjects.map(s => topics?.find(t => t.code === s)?.name ?? s).join("、")}</dd>
 </dl>`;
 
-/** A fresh view of the public proofs for a listed work, using the studio's site in this environment. */
-function proofUses(site: string, proofs: readonly FaceProof[] | null): Html {
-  return html`<section class="proof-uses">
-<h2>誰選用了這張卡面</h2>
-${proofs === null ? html`<p>暫時無法顯示使用這張卡面的島民證明清單。</p>` : html`<p>${proofs.length} 張島民證明正在用這張卡面</p>
-${proofs.length === 0 ? "" : html`<ul>${proofs.map(({ shortId, username }) => html`<li><a href="${new URL(`p/${shortId}`, site).href}">@${username}</a></li>`)}</ul>`}`}
-</section>`;
-}
-
 const INCOMPLETE = {
   not_written: "公開清單上還沒有這件作品的上架紀錄。",
   partial: "上架紀錄不完整或不一致，目前無法確認上架結果。",
@@ -642,26 +636,8 @@ ${current.state === "listed" ? html`<p>目前上架中。${linkFrom ? html` <a h
 }
 
 /** What the page of a work says of its state, above everything else of it; nothing of a draft. */
-function statePart(setting: StudioSetting, work: Work, proofs: readonly FaceProof[] | null | undefined, listedNow: boolean | null | undefined, takedownSent: boolean, listing?: ListingStatus): Html {
-  if (listing && (work.listed === null || listing.result !== "written" || listing.current.state !== "listed")) {
-    const past = listing.result !== "written" && work.listed ? html`<p class="note">${formerlyListed(work.listed.at)}</p>` : "";
-    return html`${past}${listingResult(listing, setting)}<p><a href="/works/${work.id}">查詢上架結果</a></p>`;
-  }
-  const link = (address: string): Html => html`<a href="${address}">${address}</a>`;
-  if (work.listed !== null) {
-    const addresses = addressesOf(setting, work.listed);
-    return html`${listing ? html`<p role="status">目前上架中。</p>` : ""}${listedNow === false || listedNow === null ? html`<p>${listedNow === false ? UNLISTED : STATUS_UNAVAILABLE} ${formerlyListed(work.listed.at)}</p>` : html`<p>這件作品已經在 ${dayOf(work.listed.at)} 上架。上架之後，不能修改或刪除。</p>`}
-<p>可以分享的連結：</p>
-<ul class="links">
-<li>島民證明的網站：${link(addresses.site)}</li>
-<li>這張卡面的圖檔：${link(addresses.picture)}</li>
-<li><a href="${addresses.facePage}">這張卡面的頁面</a></li>
-</ul>${proofs === undefined ? "" : proofUses(addresses.site, proofs)}
-${listedNow === true ? takedownSent ? html`<p role="status">已送出下架要求，由我們處理。</p>` : html`<form method="post" action="/works/${work.id}/takedown">
-<p>你送出下架要求後，後台會通知我們處理。下架後，公開清單仍會保留紀錄。我們會保留圖檔供重新上架。等最後一張使用這個圖檔的卡面下架後，我們才會收回原網址的圖檔。快取中的圖檔可能暫時還能下載。</p>
-<button type="submit" class="quiet">送出下架要求</button>
-</form>` : ""}`;
-  }
+function statePart(setting: StudioSetting, work: Work, listing?: ListingStatus): Html {
+  if (listing) return html`${listingResult(listing, setting)}<p><a href="/works/${work.id}">查詢上架結果</a></p>`;
   if (work.state === "in_review") return html`<p>這件作品正在等待審核。審核期間不能修改；要修改，請先撤回，作品會回到草稿。</p>`;
   if (work.state === "approved") return html`<p role="status">上架結果尚未確認</p>`;
   return new Html("");
@@ -674,6 +650,8 @@ export function workPage(
   problem: WorkProblem | null = null,
   {
     previewAccount = null,
+    designer,
+    wallFilter = null,
     topics = null,
     works = [work],
     series = [],
@@ -683,8 +661,23 @@ export function workPage(
     statuses,
     takedownSent = false,
     seriesTyped = { series: work.series?.id ?? "none", name: "" },
-  }: { topics?: Topics; previewAccount?: string | null; works?: readonly Work[]; series?: readonly Series[]; typed?: WorkFields; listing?: ListingStatus; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, boolean | null>; takedownSent?: boolean; seriesTyped?: SeriesTyped } = {},
+  }: { topics?: Topics; previewAccount?: string | null; designer?: string; wallFilter?: string | null; works?: readonly Work[]; series?: readonly Series[]; typed?: WorkFields; listing?: ListingStatus; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, boolean | null>; takedownSent?: boolean; seriesTyped?: SeriesTyped } = {},
 ): string {
+  if (work.listed) {
+    const current = listing?.result === "written" ? listing.current : undefined;
+    const state = listing ? current?.state ?? "unknown" : wallState(work, statuses?.get(work.id));
+    return listedWorkPage(setting, { ...work, listed: work.listed }, {
+      active: state === "listed", proofs, takedownSent, designer, owner: previewAccount, query: wallQuery(wallFilter),
+      returnAddress: wallAddress(wallFilter === state ? wallFilter : null),
+      latest: current?.state === "listed" && Date.parse(current.at) !== work.listed.at ? current.at : undefined,
+      result: listing ? listingResult(listing) : html``,
+      state: listingState(work, state === "unlisted" ? false : null),
+      problem: problemOf(setting, problem),
+      sidebar: workList(setting, works, null, work.id, statuses),
+      preview: previews(work, `/works/${work.id}`, { switchable: true, live: true, owner: previewAccount }),
+      fields: submittedPart(work, topics),
+    });
+  }
   // The original approval remains locked in storage. Only its label in
   // this view uses the recovered receipt, never the desk or quota.
   const recovered = work.state === "approved" && listing?.result === "written" ? listing : undefined;
@@ -724,7 +717,7 @@ ${editable ? html`<div id="picture-feedback">
 <p class="problem" id="picture-error" role="alert" data-single="請一次拖放一張圖。" data-changed="${WORK_PROBLEMS.save_changed}" data-failed="無法換圖，請稍後再試。"></p>
 </div>` : ""}
 ${editable ? convertedPicture("replacement-picture-preview", SOURCE_IMAGE_COPY.replace) : ""}
-${statePart(setting, work, proofs, statuses?.get(work.id), takedownSent, listing)}
+${statePart(setting, work, listing)}
 ${previews(work, `/works/${work.id}`, { switchable: true, live: editable, owner: previewAccount })}
 ${editable ? appearanceChoices(work, typed ?? work, previewAccount) : ""}
 </div>

@@ -11,6 +11,7 @@ import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "./acces
 import { codeBlocks, copySection } from "./copy.ts";
 import { darkPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
+import { CARD_A, cardStarting } from "./pages.ts";
 import { START, TEST_SCOPE, day, freshProofLog, mustSubmit, newCard, publishG3, sub } from "./records.ts";
 
 let worker: TestWorker;
@@ -167,4 +168,37 @@ describe("the admin's page that asks before a face is unlisted", () => {
       await worker.proofLog.viewsFilled();
     }
   });
+});
+
+test("Studio sees only current, explicit choices with public accounts, and the public face page has no usage list", async () => {
+  await freshProofLog(worker);
+  await day(worker, 0);
+  const face = await worker.faces.listForStudio({
+    id: "1".repeat(32), code: null, name: "海棠花玻璃", threads: "alice", designer: "ds-7k2q9fm4",
+    ink: "light", shade: true, series: null, categories: ["animals"], picture: await darkPicture(),
+  });
+  assert.equal(face.came, "listed");
+  const usage = async () => (await worker.fetch("/__test/faces/proofs-using-face", { method: "POST", body: face.code })).json();
+  const card = cardStarting(CARD_A);
+  const account = "threads:alice";
+  await mustSubmit(worker, await sub(worker, card, root, account), "threads first");
+  const chosen = [{ username: "alice", shortId: CARD_A }];
+  assert.equal(await worker.faces.setDefault(face.code), "done");
+  assert.deepEqual(await usage(), []);
+  assert.equal(await worker.faces.setDefault(null), "done");
+  await worker.faces.choose(card, face.code);
+  assert.deepEqual(await usage(), chosen);
+  const page = await worker.fetch(`/faces/${face.code}`);
+  assert.equal(page.status, 200);
+  assert.doesNotMatch(await page.text(), /7K2Q9FM4XD|proof-uses|preview-mark|\/works\//);
+  await worker.faces.choose(card, "blue-magpie");
+  assert.deepEqual(await usage(), []);
+  await worker.faces.choose(card, face.code);
+  assert.equal(await worker.faces.unlist(face.code), "done");
+  assert.deepEqual(await usage(), []);
+  assert.equal(await worker.faces.relist(face.code), "done");
+  assert.deepEqual(await usage(), chosen);
+  await day(worker, 1);
+  await mustSubmit(worker, await sub(worker, card, root), "threads withdraw");
+  assert.deepEqual(await usage(), []);
 });

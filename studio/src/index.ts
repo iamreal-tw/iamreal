@@ -59,7 +59,7 @@ import { STUDIO_CSS } from "./style.ts";
 import { Uploads } from "./uploads.ts";
 import { TERMS_SHA256 } from "./terms.ts";
 import { type PictureKind, type SeriesChoice, type Topics, type Work, type WorkFields, allowedSubjects, firstAppearance, isAppearance, mayChange, missingOf, readTopics, wordsForAppearance } from "./work.ts";
-import { WORK_PROBLEMS, type SeriesTyped, type WorkProblem, deskPage, hasNewPictureForm, savedPicture, savedSettings, submitPage, wallAddress, workPage } from "./work-pages.ts";
+import { WORK_PROBLEMS, type SeriesTyped, type WorkProblem, deskPage, hasNewPictureForm, savedPicture, savedSettings, submitPage, wallAddress, wallQuery, workPage } from "./work-pages.ts";
 
 export { Accounts } from "./accounts.ts";
 
@@ -131,13 +131,16 @@ const forDesigner = (answers: (asked: Asked, designer: Designer) => Promise<Resp
     ? answers(asked, designer)
     : Promise.resolve(seeOther("/")));
 
-type WorkRequest = Asked & { readonly previewAccount: string | null };
+type WorkRequest = Asked & { readonly previewAccount: string | null; readonly designer?: string };
 
 /** A route of one work: of the designer's own only. Another's, and one that is not there, are the same 404. */
 const ofWork = (answers: (asked: WorkRequest, designer: Designer, work: Work) => Promise<Response>): ((asked: Asked) => Promise<Response>) =>
   forDesigner(async (asked, designer) => {
     const work = await accountsOf(asked.env).work(designer.token, asked.work, now().getTime());
-    return work === null ? text(404, "not found\n") : answers({ ...asked, previewAccount: designer.account.threads }, designer, work);
+    return work === null ? text(404, "not found\n") : answers({
+      ...asked, previewAccount: designer.account.threads,
+      designer: "designer" in designer.account && typeof designer.account.designer === "string" ? designer.account.designer : undefined,
+    }, designer, work);
   });
 
 /** Reads usage after the work's ownership has been checked. A failed read leaves the work page available. */
@@ -193,7 +196,7 @@ async function showWork(
 ): Promise<Response> {
   const accounts = accountsOf(asked.env);
   const time = now().getTime();
-  const [works, series, listing, choices] = await Promise.all([
+  const [works, series, initial, choices] = await Promise.all([
     accounts.works(token, time),
     mayChange(work) ? accounts.series(token, time) : [],
     work.state === "listed" || work.state === "approved" ? listingStatus(asked.env, work.id, { token, time }) : undefined,
@@ -207,13 +210,33 @@ async function showWork(
       work = { ...work, appearanceContrasts };
     }
   }
+  let listing = initial;
+  let proofs: readonly FaceProof[] | null = null;
+  if (work.listed && initial?.result === "written" && initial.current.state === "listed") {
+    const usage = await listedProofs(asked.env, work.listed.code);
+    // The work may have been taken down or relisted between reads.
+    if (usage.listedAt !== undefined && usage.listedAt !== initial.current.at) {
+      listing = await listingStatus(asked.env, work.id, { token, time: now().getTime() });
+      if (listing.result === "written" && listing.current.state === "listed" && usage.listedAt !== listing.current.at) {
+        listing = { result: "unknown" };
+      }
+    }
+    proofs = usage.proofs;
+  }
   const current = listing?.result === "written" ? listing.current : undefined;
   const listedAt = current?.state === "unlisted" ? null : current?.at;
-  const usage = work.listed && current?.state === "listed" ? await listedProofs(asked.env, work.listed.code) : undefined;
-  const takedownSent = typeof listedAt === "string" && work.takedownFor === listedAt;
   const statuses = await listingStatuses(asked.env, works, { id: work.id, listedAt });
   if (work.state === "approved" && current) statuses.set(work.id, current.state === "listed");
-  const body = workPage(asked.setting, work, problem, { previewAccount: asked.previewAccount, topics: choices, works, series, typed, seriesTyped, listing, proofs: usage?.proofs, statuses, takedownSent });
+  if (work.state === "listed") {
+    const takedownSent = typeof listedAt === "string" && work.takedownFor === listedAt;
+    const wallFilter = new URL(asked.request.url).searchParams.get("state");
+    const body = workPage(asked.setting, work, problem, {
+      previewAccount: asked.previewAccount, designer: asked.designer, wallFilter, topics: choices, works, statuses, takedownSent,
+      listing, proofs,
+    });
+    return answer(status, { ...(hasNewPictureForm(works) ? PICTURE_FORM_HEADERS : COPY_HEADERS), "Content-Type": "text/html; charset=utf-8" }, body);
+  }
+  const body = workPage(asked.setting, work, problem, { previewAccount: asked.previewAccount, topics: choices, works, series, typed, seriesTyped, listing, statuses });
   const headers = mayChange(work) ? EDITOR_HEADERS : hasNewPictureForm(works) ? PICTURE_FORM_HEADERS : STUDIO_HEADERS;
   return answer(status, { ...headers, "Content-Type": "text/html; charset=utf-8" }, body);
 }
@@ -613,7 +636,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const result = await accountsOf(env).requestTakedown(token, work.id, listedAt, setting, env.REVIEW.notify_to, now().getTime());
     if (result === "gone") return text(404, "not found\n");
     if (result === "unavailable") return showWork(asked, token, work, { problem: "takedown_unavailable" });
-    return seeOther(workAddress(work.id));
+    return seeOther(workAddress(work.id) + wallQuery(new URL(asked.request.url).searchParams.get("state")));
   }),
   "POST /works/:work/withdraw": ofWork(async (asked, { token }, work) => {
     const { request, env } = asked;

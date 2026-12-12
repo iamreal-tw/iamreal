@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
+import { block } from "../../worker/test/copy.ts";
+import { deskPage, workPage } from "../src/work-pages.ts";
+import type { Work } from "../src/work.ts";
+
+const setting = { host: "test-studio.iamreal.tw", site: "test.iamreal.tw", data: "test-data.iamreal.tw", mail_from: "no-reply@example.com" };
+const first = { code: "d-7k2q9fm4", at: "2026-12-04T17:00:00Z", picture: `faces/${"a".repeat(64)}.png`, series: "s-7k2q9fm4" };
+const work: Work = {
+  id: "1".repeat(32), name: "海棠花玻璃", ink: "light", shade: "standard", subjects: ["plants"],
+  contrasts: CHECK_ACCOUNTS.flatMap(account => WORD_BLOCKS.map(block => ({ account, block, contrast: 9 }))),
+  revision: 4, pictureVersion: 1, state: "listed", series: { id: "2".repeat(16), name: "花與海" },
+  submitted: 0, reason: null, reasonRules: [], listed: { ...first, at: Date.parse(first.at) },
+};
+const listing = { result: "written", first, version: 1, current: { state: "listed", at: first.at, canRestore: false } } as const;
+const alice = { username: "alice", shortId: "7K2Q9FM4XD" };
+const uses = block("studio.md", "誰選用了這張卡面");
+
+test("two accounts on one proof link to the same public page and count once", () => {
+  const page = workPage(setting, work, null, { listing, proofs: [alice, { ...alice, username: "alice.art" }] });
+  assert.ok(page.includes(uses[1]!));
+  for (const name of ["alice", "alice.art"]) {
+    assert.ok(page.includes(`<a href="https://test.iamreal.tw/p/7K2Q9FM4XD">@${name}</a>`));
+  }
+});
+
+test("the finished work has its current credit, series, topics, first listing and latest relisting, with no editing controls", () => {
+  const current = { ...listing.current, at: "2026-12-09T22:30:00Z" };
+  const page = workPage(setting, work, null, {
+    listing: { ...listing, version: 3, current }, proofs: [alice], designer: "ds-7k2q9fm4", previewAccount: "alice",
+    topics: [{ code: "plants", name: "植物", position: 1 }],
+  });
+  assert.ok(page.includes('<a href="https://test.iamreal.tw/designers/ds-7k2q9fm4">@alice</a>'));
+  const [credit, latest] = block("studio.md", "已上架作品詳情");
+  assert.ok(page.includes(`<dt>${credit}</dt>`));
+  assert.ok(page.replace(/<[^>]*>/g, "").includes(latest!));
+  for (const text of [work.name, "花與海", "植物", "2026-12-05 01:00",
+    'href="https://test.iamreal.tw/faces/d-7k2q9fm4"', 'id="preview-contexts"', 'id="preview-account"', 'class="preview-mark"']) {
+    assert.ok(page.includes(text), text);
+  }
+  assert.doesNotMatch(page, /id="(?:work-editor|picture-form|picture-history|work-appearance)"|\/delete"/);
+});
+
+test("a missing or uncertain listing and a takedown never expose sharing or uses, even with stale rows", () => {
+  const removed = { ...listing, current: { state: "unlisted", by: "maintainer", at: first.at, reason: "curation", canRestore: false } } as const;
+  for (const status of [undefined, { result: "unknown" } as const, removed]) {
+    const page = workPage(setting, work, null, { listing: status, proofs: [alice] });
+    assert.doesNotMatch(page, /id="face-page"|proof-uses|\/p\/7K2Q9FM4XD|\/takedown"/);
+  }
+});
+
+test("sharing targets the public face page even when uses are unavailable, distinct from zero", () => {
+  const words = block("studio.md", "已上架作品詳情");
+  for (const proofs of [null, []]) {
+    const page = workPage(setting, work, null, { listing, proofs });
+    const zero = uses[1]!.replace(/^1 /, "0 ");
+    assert.equal(page.includes(zero), proofs !== null);
+    assert.equal(page.includes(block("studio.md", "誰選用了這張卡面", 1)[0]!), proofs === null);
+    assert.ok(page.includes('id="face-page"><a href="https://test.iamreal.tw/faces/d-7k2q9fm4">'));
+    for (const line of words.slice(2)) assert.ok(page.includes(line.replace(/^\[ | \]$/g, "")), line);
+    assert.ok(page.includes('id="copy-face"'));
+  }
+});
+
+test("retrying the original listing does not add a second listing date", () => {
+  const page = workPage(setting, work, null, { listing: { ...listing, version: 2 }, proofs: [] });
+  assert.equal(page.split("2026-12-05 01:00").length - 1, 1);
+});
+
+test("the wall filter and selected thumbnail survive a status retry or takedown request", () => {
+  const statuses = new Map([[work.id, true]]);
+  const home = deskPage(setting, { email: "alice@example.com", threads: "alice" }, [work], null, statuses, "listed");
+  assert.ok(home.includes(`id="work-${work.id}" href="/works/${work.id}?state=listed"`));
+  const options = { wallFilter: "listed", statuses };
+  const page = workPage(setting, work, null, { ...options, listing });
+  assert.ok(page.includes(`href="/?state=listed#work-${work.id}"`));
+  assert.ok(page.includes(`action="/works/${work.id}/takedown?state=listed"`));
+  const retry = workPage(setting, work, null, { ...options, listing: { result: "unknown" } });
+  assert.ok(retry.includes(`href="/works/${work.id}?state=listed"`));
+  const confirmed = workPage(setting, work, null, { listing, wallFilter: "unknown" });
+  assert.ok(confirmed.includes(`href="/#work-${work.id}"`));
+  assert.ok(retry.includes(`href="/#work-${work.id}"`));
+  const invalid = workPage(setting, work, null, { listing, wallFilter: "other" });
+  assert.ok(invalid.includes(`href="/#work-${work.id}"`));
+});
