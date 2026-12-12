@@ -53,6 +53,18 @@ test("filters distinguish all current states and keep the quota independent of t
   assert.doesNotMatch(past, /\/designers\//);
 });
 
+test("legacy drafts keep the reason or guideline for the return under the draft filter", () => {
+  const reason = "請調整文字對比。";
+  const drafts = [{ ...work(1), reason }, { ...work(2), reasonRules: ["text-contrast"] }, work(3)];
+  const wall = deskPage(setting, alice, drafts, null, undefined, "draft");
+  assert.ok(wall.includes(reason));
+  assert.ok(wall.includes('href="/guidelines#text-contrast"'));
+  assert.equal(wall.match(/class="reason"/g)?.length, 2);
+  assert.equal(wall.match(/\/delete"/g)?.length, 3);
+  const returned = deskPage(setting, alice, drafts, null, undefined, "returned");
+  assert.ok(!returned.includes(reason) && !returned.includes("/thumbnail.png"));
+});
+
 test("opening or dismissing the menu cannot carry confirmation into another attempt", () => {
   const draft = work(1);
   const home = deskPage(setting, alice, [draft]);

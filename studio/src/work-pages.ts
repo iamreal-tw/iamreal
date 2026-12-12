@@ -130,6 +130,9 @@ function listingState(work: Work, current: boolean | null | undefined): string {
 
 const PHONE_NOTE = html`<p class="phone-only">請用電腦上傳和編輯</p>`;
 
+const hasReturn = (work: Work): boolean => work.state === "returned" ||
+  (work.state === "draft" && (work.reason !== null || work.reasonRules.length > 0));
+
 /** Show the curation reason and citations to rules still in the guidelines. */
 function returnedReason(work: Work): Html {
   const rules = GUIDELINE_RULES.filter(({ id }) => work.reasonRules.includes(id));
@@ -247,7 +250,7 @@ ${series || groups.size > 1 ? html`<h3>${series?.name ?? "未加入系列"}</h3>
 ${group.map(work => html`<li>
 <a href="/works/${work.id}"><img src="/works/${work.id}/thumbnail.png" alt="" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}"${thumbnails++ < 6 ? "" : html` loading="lazy"`}><span>${nameOf(work)}</span></a>
 <p class="note work-state">${listingState(work, statuses.get(work.id) ?? null)}</p>
-${work.state === "returned" ? returnedReason(work) : ""}
+${hasReturn(work) ? returnedReason(work) : ""}
 ${wallMenu(work, filter)}
 </li>`)}
 </ul></section>`;
@@ -724,15 +727,15 @@ ${statePart(setting, work, proofs, statuses?.get(work.id), takedownSent, listing
 ${previews(work, `/works/${work.id}`, { switchable: true, live: editable, owner: previewAccount })}
 ${editable ? appearanceChoices(work, typed ?? work, previewAccount) : ""}
 </div>
-<div class="work-settings${work.state === "returned" ? "" : " desktop-only"}">
-${work.state === "returned" ? html`<section class="work-return">
+<div class="work-settings${hasReturn(work) ? "" : " desktop-only"}">
+${hasReturn(work) ? html`<section class="work-return">
 <h2>退回理由</h2>
 ${returnedReason(work)}
 <p class="desktop-only">
 ${work.reasonRules.some((id) => id === contrastRules.text || id === contrastRules.mark) ? html`<a href="#work-appearance">調整字的顏色和漸層</a> · ` : ""}
 <a href="#work-picture">換圖</a>
 </p>
-<p>修改之後，可以再次送審。</p>
+${work.state === "returned" ? html`<p>修改之後，可以再次送審。</p>` : ""}
 </section>` : ""}
 <div class="desktop-only">
 ${problemOf(setting, unsaved ? null : problem)}

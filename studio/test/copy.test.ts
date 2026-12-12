@@ -158,6 +158,8 @@ test("the wall, filters, empty states and delete menu follow the copy file", () 
   const home = deskPage(SETTING, { ...ALICE, designer: "ds-7k2q9fm4", collaborationConsent: false }, [...drafts, listed], null, new Map([[listed.id, true]]));
   const text = textOf(home);
   assert.ok(text.startsWith(bar() + "設計師後台" + phoneNote()));
+  const sidebar = home.split('<aside class="desk-side">')[1]!.split("</aside>")[0]!;
+  assert.equal(textOf(sidebar), shown(block(COPY, "作品管理側欄")));
   for (const line of [...block(COPY, section), ...block(COPY, section, 2)]) assert.ok(text.includes(shown([line])), line);
   const [empty, noMatch, noSeries] = block(COPY, section, 3);
   assert.ok(text.includes(noSeries!));
