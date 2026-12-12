@@ -1,6 +1,7 @@
 package tw.iamreal.app.ui
 
 import android.graphics.BitmapFactory
+import android.os.SystemClock
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -65,6 +66,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import tw.iamreal.app.Environment
 import tw.iamreal.app.flow.CardProof
 import tw.iamreal.app.home.ProofDisplay
@@ -400,18 +402,25 @@ private fun Read(m: Model, outside: Outside) {
         TapList.ALL -> listOf(c.say("read.certificate"), c.say("read.check"), c.say("read.crl"), state)
         TapList.PUBLISHES -> listOf(
             c.say("read.certificate"), c.say("read.check"), c.say("read.crl"), state,
-            c.say("app_progress.compute", "seconds" to COMPUTE_SECONDS), c.say("progress.submit"),
+            c.say("progress.prove"), c.say("progress.submit"),
         )
     }
     val list = @Composable {
         val announcement = m.submissionAnnouncement.takeIf { m.tapList == TapList.PUBLISHES }
         TaskList(c, labels, m.readItems, m.readMessage, "read-list", submissionAnnouncement = announcement)
+        if (m.tapList == TapList.PUBLISHES) m.proofTime?.let { ProofElapsed(c, it) }
     }
     if (m.tapRuns) {
         Title(c.say(if (m.readSigned) "app_sign.title" else "app_sign.busy_title"))
         if (m.readSigned) Body(c.say("app_read.lift"), strong = true)
         // An update is given up when the app is left before it was sent.
-        if (m.readSigned && m.tapList == TapList.PUBLISHES) Body(c.say("app_progress.keep_open"))
+        if (m.readSigned && m.tapList == TapList.PUBLISHES) {
+            val time = m.proofTime
+            if (time == null || time.startedAt != null) {
+                val proving = m.readItems[m.tapList.known] == ItemState.NOW
+                Body(c.say(if (proving) "app_progress.expect" else "app_progress.keep_open"))
+            }
+        }
         return list()
     }
     Title(c.say("app_sign.title"))
@@ -826,14 +835,18 @@ private fun Confirm(m: Model, outside: Outside, ownerDisplay: OwnerDisplayLookup
 @Composable
 private fun Progress(m: Model) {
     val c = m.copy
+    val time = m.proofTime
     Title(c.say("progress.title"))
-    Body(c.say("app_progress.keep_open"))
+    if (time?.startedAt != null) {
+        Body(c.say(if (m.progressItems.first() == ItemState.NOW) "app_progress.expect" else "app_progress.keep_open"))
+    }
     // The card signed before the confirmation: the proof and the submission, nothing of the card.
     TaskList(
         c,
-        listOf(c.say("app_progress.compute", "seconds" to COMPUTE_SECONDS), c.say("progress.submit")),
+        listOf(c.say("progress.prove"), c.say("progress.submit")),
         m.progressItems, m.progressMessage, "progress-list", submissionAnnouncement = m.submissionAnnouncement,
     )
+    time?.let { ProofElapsed(c, it) }
     m.progressStop?.let { StopNotes(m, it) }
     when (m.progressButton) {
         ProgressButton.CHANGE_ACCOUNT -> Button(m.copy.say("accounts.switch"), Modifier.fillMaxWidth(), primary = true) { m.start(Purpose.Switch) }
@@ -845,6 +858,19 @@ private fun Progress(m: Model) {
         }
         ProgressButton.RESTART -> Actions { Button(c.say("accounts.restart"), Modifier.fillMaxWidth(), primary = true) { m.cancel() } }
     }
+}
+
+@Composable
+private fun ProofElapsed(c: Copy, time: ProofProgressTime) {
+    var seconds by remember(time) { mutableStateOf(time.elapsedAt(SystemClock.elapsedRealtime()) / 1000) }
+    if (time.startedAt != null) LaunchedEffect(time) {
+        while (true) {
+            val elapsed = time.elapsedAt(SystemClock.elapsedRealtime())
+            seconds = elapsed / 1000
+            delay(1000 - elapsed % 1000)
+        }
+    }
+    Small(c.say("progress.elapsed", "seconds" to seconds), Modifier.testTag("proof-elapsed"))
 }
 
 /**
@@ -1042,6 +1068,3 @@ private fun TapPanel(m: Model, tap: CardProof.Tap) {
         }
     }
 }
-
-/** The seconds step 5 says the proof takes on Android (design/copy/card-proof.md, "5. 確認", app). */
-private const val COMPUTE_SECONDS = 10

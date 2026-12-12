@@ -685,6 +685,14 @@ struct ScreenView: View {
                 Divider().overlay(Theme.line.color)
             }
             .padding(.top, 24)
+        case .proofElapsed(let template, let time):
+            if time.startedAt != nil {
+                TimelineView(.periodic(from: .now, by: 1)) { _ in
+                    small(time.text(template, at: HeldSince.sinceStart()))
+                }
+            } else {
+                small(time.text(template, at: 0))
+            }
         case .pinField(let label, let open):
             VStack(alignment: .leading, spacing: 10) {
                 Text(label).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)

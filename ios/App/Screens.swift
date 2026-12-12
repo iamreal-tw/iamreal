@@ -334,13 +334,13 @@ struct Screens {
 
     /// The tap of 用自然人憑證簽署, and what follows it. Until the card came (`came`), where it goes, above the system's panel; then
     /// the list. It goes on by itself.
-    func read(_ state: ReadState, list: TapList = .all, came: Bool = true) -> Screen {
+    func read(_ state: ReadState, list: TapList = .all, came: Bool = true, proofTime: ProofProgressTime? = nil) -> Screen {
         let state4 = says("app_read.state", single: "app_read.state_single")
         let labels: [String]
         switch list {
         case .signs: labels = [copy("app_sign.item_sign"), state4]
         case .all: labels = [copy("read.certificate"), copy("read.check"), copy("read.crl"), state4]
-        case .publishes: labels = [copy("read.certificate"), copy("read.check"), copy("read.crl"), state4, copy("app_progress.compute", ["seconds": "5"]), copy("progress.submit")]
+        case .publishes: labels = [copy("read.certificate"), copy("read.check"), copy("read.crl"), state4] + proofLabels
         }
         let title = Block.title(copy("app_sign.title"))
         let back = Button(label: copy("common.back"), action: .back)
@@ -357,8 +357,13 @@ struct Screens {
             let progress = Block.items(items(labels, reached: reached, running: true, why: nil, submitLast: list == .publishes))
             if reached < list.signed { return Screen(step: .read, blocks: [.title(copy("app_sign.busy_title")), progress]) }
             // An update is given up when the app is left before it was sent.
-            let keep = list == .publishes ? [Block.text(copy("app_progress.keep_open"))] : []
-            return Screen(step: .read, blocks: [title, .text(copy("app_read.lift"))] + keep + [progress])
+            var blocks: [Block] = [title, .text(copy("app_read.lift"))]
+            if list == .publishes, reached < labels.count {
+                blocks.append(.text(copy(reached == list.known ? "app_progress.expect" : "app_progress.keep_open")))
+            }
+            blocks.append(progress)
+            if let proofTime { blocks.append(.proofElapsed(copy("progress.elapsed"), proofTime)) }
+            return Screen(step: .read, blocks: blocks)
         case .tapAgain(let stop):
             return Screen(step: .read, blocks: [title, halted(stop, at: 0)], buttons: [back, Button(label: copy("app_read.tap_again"), action: .readCard)], cancel: cancel)
         case .retry(let stop):
@@ -791,17 +796,22 @@ struct Screens {
             cancel: cancel)
     }
 
+    private var proofLabels: [String] { [copy("progress.prove"), copy("progress.submit")] }
+
     /// Step 5 once the button was pressed, no card asked for: it signed
     /// before the confirmation. `reached`: how many items are done (0 to
     /// 2); `stop`: why it stopped at the next one, and whether the record
     /// can be sent again as it is; `recordsPerDay`: the server's limit of a
     /// day as the card's state had it, for `daily_limit`.
-    func progress(reached: Int, stop: Flow.Stop?, submitFailed: Bool = false, recordsPerDay: Int? = nil) -> Screen {
-        // The seconds are the copy's figure for an iPhone (card-proof.md, step 5, "app").
-        let labels = [copy("app_progress.compute", ["seconds": "5"]), copy("progress.submit")]
-        var blocks: [Block] = [.title(copy("progress.title")), .text(copy("app_progress.keep_open"))]
+    func progress(reached: Int, stop: Flow.Stop?, submitFailed: Bool = false, recordsPerDay: Int? = nil,
+                  proofTime: ProofProgressTime? = nil) -> Screen {
+        var blocks: [Block] = [.title(copy("progress.title"))]
+        if stop == nil, reached < proofLabels.count {
+            blocks.append(.text(copy(reached == 0 ? "app_progress.expect" : "app_progress.keep_open")))
+        }
         let why = stop.map { submitFailed && !$0.tooMany ? [copy("stops.submit_failed")] : message($0, tap: 1, recordsPerDay: recordsPerDay) }
-        blocks.append(.items(items(labels, reached: reached, running: stop == nil, why: why, report: stop.flatMap(reportButton), submitLast: true)))
+        blocks.append(.items(items(proofLabels, reached: reached, running: stop == nil, why: why, report: stop.flatMap(reportButton), submitLast: true)))
+        if let proofTime { blocks.append(.proofElapsed(copy("progress.elapsed"), proofTime)) }
         guard let stop else { return Screen(step: .confirm, blocks: blocks) }
         if stop.tooMany {
             // Too many people: the record sent again; the card is not read again.
