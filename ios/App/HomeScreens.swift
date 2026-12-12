@@ -181,8 +181,15 @@ extension Screens {
         } else {
             checked = appCopy("home.checked", ["days": String(days)])
         }
-        let handle = kept.redacted == true ? "" : Platform.handle(kept.platform, kept.account)
-        let card = Button(label: handle, action: .openProof, spoken: kept.redacted == true ? copy("display_stop.redacted") : cardTold(platform: platform.name, account: handle, ordinal: kept.ordinal, date: kept.lastCardProof))
+        let handle = kept.hiddenBy == nil ? Platform.handle(kept.platform, kept.account) : ""
+        let spoken: String
+        switch kept.hiddenBy {
+        case .accountOwner: spoken = copy("display_stop.owner_hidden")
+        case .other: spoken = copy("display_stop.other_hidden")
+        case .redacted: spoken = copy("display_stop.redacted")
+        default: spoken = cardTold(platform: platform.name, account: handle, ordinal: kept.ordinal, date: kept.lastCardProof)
+        }
+        let card = Button(label: handle, action: .openProof, spoken: spoken)
         let share = Button(label: appCopy("home.share"), action: .shareOn(platform.id))
         let shareOther = Button(label: copy("app_done.share_other"), action: .share)
         let update = Button(label: appCopy("home.update"), action: .start(.update), enabled: !state.starting)
@@ -212,7 +219,7 @@ extension Screens {
         }
         let home = HomeKept(
             image: kept.imageNow, card: card, checked: checked, stale: stale, rows: rows, ask: ask, expires: state.reminder.expires, name: copy("common.service_name"), refresh: appCopy("home.refresh"),
-            finished: state.finished.flatMap { $0.on == state.today && kept.redacted != true ? $0 : nil }.map { HomeFinished(title: finishedTitle($0.did, account: handle), share: state.display == nil ? appCopy("home.finished_share") : nil, cardLands: state.cardLands, others: $0.others) },
+            finished: state.finished.flatMap { $0.on == state.today && kept.hiddenBy == nil ? $0 : nil }.map { HomeFinished(title: finishedTitle($0.did, account: handle), share: state.display == nil ? appCopy("home.finished_share") : nil, cardLands: state.cardLands, others: $0.others) },
             lands: state.cardLands)
         let blocks = blocks + (state.display?.blocks(copy) ?? [])
         if stale || state.display != nil {

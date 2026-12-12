@@ -6,6 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import tw.iamreal.app.home.KeptProof
+import tw.iamreal.app.home.ProofDisplay
 import java.io.File
 import java.time.LocalDate
 
@@ -23,6 +24,17 @@ class HomeViewTest {
 
     private fun on(today: String, kept: KeptProof = alice, reminder: HomeReminder = off, paused: Boolean = false, finished: JustFinished? = null) =
         homeView(app, card, kept, LocalDate.parse(today), reminder, "https://test.iamreal.tw", paused, finished)
+
+    @Test
+    fun `the offline home screen reads the stop notice and offers no sharing`() {
+        val hidden = alice.copy(account = "", hiddenBy = ProofDisplay.ACCOUNT_OWNER, cardImageVersion = null)
+        val view = on("2026-11-18", hidden, finished = JustFinished(Finished.SWITCHED, LocalDate.parse("2026-11-18")))
+        assertEquals(card.say("display_stop.owner_hidden"), view.cardTold)
+        assertEquals(HomeAction.UPDATE, view.main.action)
+        assertFalse(view.rows.any { it.action == HomeAction.HANG || it.action == HomeAction.SHARE })
+        assertEquals("", view.shared)
+        assertNull(view.finishedTitle)
+    }
 
     @Test
     fun `12 days on, the date line, and 分享到 Threads is the main button`() {

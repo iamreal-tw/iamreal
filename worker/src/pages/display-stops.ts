@@ -2,6 +2,7 @@ import { threadsProfileUrl } from "../face-list.ts";
 import { html } from "./html.ts";
 
 export const OFFICIAL_THREADS_ACCOUNT = "iamreal.tw";
+export const OWNER_SETTINGS_TITLE = "你要讓哪一張島民證明顯示你的 Threads 帳號？";
 export const OWNER_SETTINGS_SUFFIX = "/settings";
 export const ownerSettingsPath = (account: string): string => `/threads/@${account}${OWNER_SETTINGS_SUFFIX}`;
 

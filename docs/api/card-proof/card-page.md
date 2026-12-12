@@ -33,7 +33,11 @@ read (#736, 定了的, 23).
   - `display_stop`: present when the website suppresses this account on this
     card. `other` covers an official document or a police report, and
     `account_owner` indicates an account owner's display setting. The response
-    still includes the card and its account so that the device can retain it.
+    keeps the card's ordinal, date and daily count. Both stops return
+    `account: null`, `face: null` and `card_image_version: null`. Neither
+    changes the proof log or carries a redaction sequence. The device clears
+    the saved name, face, image and version, keeps the reason and shows the
+    notice. A later visible response can restore the card.
   - `proofs_today`: the card's records dated today (Taiwan's date), out of
     `daily_limit`, as in `card-state`.
 
@@ -45,7 +49,7 @@ read (#736, 定了的, 23).
 
 What the device does with it: replaces what it keeps of the card page with
 the card of the ordinal it keeps; with `proof_unknown`, or no card of that
-ordinal, deletes what it keeps. A `card_image_version` other than the one
+ordinal, deletes what it keeps. A non-null `card_image_version` other than the one
 it keeps, it asks `card-image` for the image. With `proofs_today` at
 `daily_limit` it says before a card is read that the card can be read again
 tomorrow.

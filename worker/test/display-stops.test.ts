@@ -5,9 +5,24 @@ import { setTimeout as pause } from "node:timers/promises";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "./access.ts";
 import { block, copyLines, wantLines } from "./copy.ts";
 import { darkPicture } from "./face-pictures.ts";
-import { startWorker } from "./harness.ts";
+import { startWorker, type TestWorker } from "./harness.ts";
 import { CARD_A, CARD_B, cardStarting } from "./pages.ts";
 import { freshProofLog, mustSubmit, publishG3, sub, tw } from "./records.ts";
+
+async function expectHidden(worker: TestWorker, reason: "account_owner" | "other", face?: string) {
+  const post = (path: string, fields = {}) => worker.fetch(`/api/v1/${path}`, { method: "POST", body: JSON.stringify({ short_id: CARD_A, ...fields }) });
+  const page = await post("card-page");
+  assert.equal(page.status, 200);
+  const { cards } = await page.json() as { cards: Record<string, unknown>[] };
+  assert.equal(cards.length, 1);
+  const { account, face: shown, card_image_version, display_stop, ordinal } = cards[0]!;
+  assert.deepEqual([account, shown, card_image_version, display_stop], [null, null, null, reason]);
+  assert.equal(typeof ordinal, "number");
+  for (const response of [await post("card-image", { ordinal }), ...(face ? [await post("face-preview", { face })] : [])]) {
+    assert.equal(response.status, 404);
+    assert.equal((await response.json() as { error: string }).error, "proof_unknown");
+  }
+}
 
 test("a maintainer can stop and restore one card's declaration independently of the proof log", async (t) => {
   const worker = await startWorker({ visitorCache: true });
@@ -95,10 +110,7 @@ test("a maintainer can stop and restore one card's declaration independently of 
   assert.deepEqual(await usage(), [usingB]);
   assert.equal((await worker.fetch(image)).status, 404);
   assert.equal((await worker.fetch(`/hang/${CARD_A}`, { redirect: "manual" })).headers.get("Location"), "/hang");
-  const app = await worker.fetch("/api/v1/card-page", { method: "POST", body: JSON.stringify({ short_id: CARD_A }) });
-  assert.equal(app.status, 200);
-  const { cards } = await app.json() as { cards: { account: string; display_stop: string }[] };
-  assert.deepEqual(cards.map(({ account, display_stop }) => [account, display_stop]), [["alice", "other"]]);
+  await expectHidden(worker, "other", face.code);
   assert.deepEqual(await inputs(), original);
 
   const oldStopId = /name="stop_id" value="([^"]+)"/.exec(await admin())![1]!;
@@ -284,14 +296,17 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   wantLines(card, hiddenCardCopy);
   assert.doesNotMatch(card, /\/threads\/@alice\/settings/);
   const hiddenSettings = await get("/threads/@alice/settings");
-  wantLines(hiddenSettings, [lookupCopy[2]!]);
+  assert.ok(hidden.includes('href="/threads/@alice/settings"'));
+  assert.doesNotMatch(hiddenSettings, /value="only" disabled/);
+  assert.match(hiddenSettings, /type="text" data-owner-link/);
+  assert.match(hiddenSettings, /name="scope" value="clear"/);
+  wantLines(hiddenSettings, [lookupCopy[2]!, block(words, "準備 Threads 私訊")[7]!, block(words, "管理後台", 1)[7]!]);
   assert.doesNotMatch(hiddenSettings, new RegExp(`${CARD_A}|${CARD_B}|class="proof-card`));
   assert.ok(card.includes(`<h1 class="title">${hiddenCardCopy[1]!}</h1>`));
   wantLines(/<ol class="log">[\s\S]*?<\/ol>/.exec(card)![0], [hiddenCardCopy[2]!]);
   assert.equal((await worker.fetch(`/p/${CARD_A}/card.png`, { redirect: "manual" })).status, 404);
   assert.equal((await worker.fetch(`/hang/${CARD_A}`, { redirect: "manual" })).headers.get("Location"), "/hang");
-  const app = await worker.fetch("/api/v1/card-page", { method: "POST", body: JSON.stringify({ short_id: CARD_A }) });
-  assert.deepEqual((await app.json() as { cards: { account: string; display_stop: string }[] }).cards.map(({ account, display_stop }) => [account, display_stop]), [["alice", "account_owner"]]);
+  await expectHidden(worker, "account_owner");
 
   const thirdShortId = "4M8T1RZ6WA";
   const c = cardStarting(thirdShortId);

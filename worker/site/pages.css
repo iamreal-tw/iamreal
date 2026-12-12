@@ -5087,6 +5087,19 @@ body.account-owner-settings .settings-proofs label {
   margin-top: 14px;
 }
 
+body.account-owner-settings .settings-proofs .settings-link {
+  flex-direction: column;
+  margin-top: 16px;
+}
+
+body.account-owner-settings .settings-link input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--min-target);
+  padding: 8px;
+  font: inherit;
+}
+
 body.account-owner-settings .settings-proofs li > p {
   margin: 6px 0 0;
 }

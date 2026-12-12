@@ -80,7 +80,7 @@ internal fun signsOf(purpose: Purpose, kept: KeptProof?, typed: String, again: B
     return when {
         again -> Signs.Chosen
         fillsFirst(purpose) -> Signs.Declares(Platforms.handle(threads, typed))
-        kept == null || kept.redacted -> Signs.Chosen
+        kept == null || kept.hiddenBy != null -> Signs.Chosen
         purpose == Purpose.Withdraw -> Signs.Withdraws(Platforms.handle(threads, kept.account))
         Platforms.known.size != 1 -> Signs.Declares(Platforms.handle(threads, kept.account))
         else -> Signs.Publishes(Platforms.handle(threads, kept.account), Published(kept.account, today, kept.shortId))
@@ -456,7 +456,7 @@ internal class Model(
 
     val beforeAccounts: Messages.BeforeView
         get() {
-            val current = kept?.takeUnless { it.redacted || retryingRedactedAccount }
+            val current = kept?.takeUnless { it.hiddenBy != null || retryingRedactedAccount }
             return messages.beforeView(purpose == Purpose.Switch, current?.let { Platforms.handle(Platforms.THREADS.platform, it.account) })
         }
 
@@ -1957,7 +1957,7 @@ internal class Model(
     private fun facePage(shortId: String, ordinal: Long?): ByteArray = try {
         keptProofs.facePage(shortId, ordinal)
     } finally {
-        if (keptProofs.kept?.redacted == true) keptChanged()
+        if (keptProofs.kept?.hiddenBy != null) keptChanged()
     }
 
     /** [run] for [c] on the faces' thread, then what it shows, if [c] is still the one on the screen. */
@@ -2268,7 +2268,7 @@ internal class Model(
         if (kept == null && hangFromHome) backFromHangFromHome()
     }
 
-    var keptDisplay by mutableStateOf<ProofDisplay?>(null)
+    var keptDisplay by mutableStateOf(keptProofs.display)
         private set
 
     /**

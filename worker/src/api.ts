@@ -22,15 +22,14 @@
 // `500`.
 import { ISSUERS, now } from "#target";
 import { hexOf } from "iamreal-protocol/bytes.ts";
-import { type Day, formatDay } from "iamreal-protocol/date.ts";
+import { formatDay } from "iamreal-protocol/date.ts";
 import { EMPTY_REDACTIONS, EMPTY_FINGERPRINT } from "iamreal-protocol/record.ts";
 import { EMPTY_SLOT, MAX_SWITCHES } from "iamreal-protocol/record-rules.ts";
 import { lookupScope, scopeOf } from "iamreal-protocol/scope.ts";
 import { parseScopedId, readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
 import { readCountText } from "iamreal-protocol/counts.ts";
 import { POLITICS_CATEGORY } from "iamreal-protocol/face-categories.ts";
-import { type CardFaces, cardFacesOf, facesOfCards, withPicture } from "./card-faces.ts";
-import { displayStopsOf } from "./display-stops.ts";
+import { cardFacesOf, facesOfCards, withPicture } from "./card-faces.ts";
 import { cardProofsSwitchOf } from "./card-proofs-switch.ts";
 import { type CountedSubmission, entryOf, writeEntry } from "./connection-log.ts";
 import { countsOf, countsPerMinuteOf } from "./counts.ts";
@@ -43,9 +42,9 @@ import { type AcceptAnswer, CRL_MAX_AGE_DAYS, type FaceChoice, OTHER_SCHEMA, typ
 import { type CardsOfShortId, pageDataOfProofLog } from "./page-data.ts";
 import { type Face, NEW_LISTINGS, POPULAR, byNumber, faceThumbnailPath, isServerCategory, isThreadsUsername } from "./face-list.ts";
 import { OFFICIAL } from "./generated-id.ts";
-import { type CardImage, cardImagePng, cardImageVersion } from "./pages/card-image.ts";
-import { ISLAND_FACE, isPicture } from "./pages/proof-card.ts";
-import { cardImageOf, currentRedacted } from "./pages/proof.ts";
+import { cardImagePng, cardImageVersion } from "./pages/card-image.ts";
+import { isPicture } from "./pages/proof-card.ts";
+import { cardImageOf, currentRedacted, currentStop, visibleAccount } from "./pages/proof.ts";
 import { type PauseReason, proofLogSettingsOf } from "./settings.ts";
 import { type SlotJson, slotToJson } from "./slot-json.ts";
 import { readSubmission } from "./submission.ts";
@@ -596,22 +595,6 @@ async function readShortIdBody<K extends string>(request: Request, keys: readonl
 }
 
 /**
- * The card page of a short ID as the link preview draws it (pages/proof.ts,
- * `cardImageOf`), with the face it is drawn with now, and the card's scoped
- * ID and the date it was read on; null when the short ID resolves to no card
- * with an account on Threads (none, several, or one withdrawn from every
- * account), which is the page with no link preview of its own.
- */
-async function cardPageOf(env: Env, faces: CardFaces, short: string): Promise<{ image: CardImage; scopedId: string; today: Day } | null> {
-  const found = await askProofLog(() => proofLogOf(env).pageCards(short));
-  if (found.cards.length !== 1) return null;
-  const { scopedId } = found.cards[0]!;
-  const face = await askFaces(async () => (await faces.shown(await faces.chosen(scopedId))) ?? ISLAND_FACE);
-  const image = cardImageOf(found, new Map([[scopedId, face]]));
-  return image === null ? null : { image, scopedId, today: found.today };
-}
-
-/**
  * `POST /api/v1/face-preview`: the link preview's image of the card page of
  * a short ID as it would be with another face of the list (#687, 定了的, 5):
  * the account, the ordinal and the date are the card's, the face is the one
@@ -626,28 +609,11 @@ async function postFacePreview(request: Request, env: Env): Promise<Reply> {
   const faces = cardFacesOf(env);
   const face = await askFaces(() => faces.listed(fields.face));
   if (face === null) return fail(404, "face_unknown");
-  const card = await cardPageOf(env, faces, fields.short_id);
-  if (card === null) return fail(404, "proof_unknown");
-  const image = await askFaces(() => withPicture(faces, { ...card.image, face }));
+  const page = await askProofLog(() => pageDataOfProofLog(env).cards(fields.short_id));
+  const preview = cardImageOf(page);
+  if (preview === null) return fail(404, "proof_unknown");
+  const image = await askFaces(() => withPicture(faces, { ...preview, face }));
   return { status: 200, body: undefined, image: await cardImagePng(image) };
-}
-
-/**
- * The cards a short ID resolves to that have an account on Threads, in
- * ascending order of scoped ID, each as the link preview of a page of that
- * card alone draws it (pages/proof.ts, `cardImageOf`), with the face it is
- * drawn with now; and the date of today. A card withdrawn from every
- * account is left out: there is no card to draw.
- */
-async function drawnCardsOf(env: Env, faces: CardFaces, short: string): Promise<{ cards: { image: CardImage; scopedId: string }[]; redacted: { scopedId: string; ordinal: number; lastCardProof: Day; redactedSeq?: number }[]; today: Day }> {
-  const found = await askProofLog(() => proofLogOf(env).pageCards(short));
-  const cards: { image: CardImage; scopedId: string }[] = [];
-  for (const card of found.cards) {
-    const face = await askFaces(async () => (await faces.shown(await faces.chosen(card.scopedId))) ?? ISLAND_FACE);
-    const image = cardImageOf({ ...found, cards: [card] }, new Map([[card.scopedId, face]]));
-    if (image !== null) cards.push({ image, scopedId: card.scopedId });
-  }
-  return { cards, redacted: found.cards.filter(currentRedacted).map(({ scopedId, ordinal, lastCardProof, redactedSeq }) => ({ scopedId, ordinal, lastCardProof, redactedSeq })), today: found.today };
 }
 
 /**
@@ -666,36 +632,41 @@ async function postCardPage(request: Request, env: Env): Promise<Reply> {
   const fields = await readShortIdBody(request, ["short_id"]);
   if (fields === null) return MALFORMED;
   const faces = cardFacesOf(env);
-  const { cards, redacted, today } = await drawnCardsOf(env, faces, fields.short_id);
-  if (!cards.length && !redacted.length) return fail(404, "proof_unknown");
-  const list = cards.some((c) => isPicture(c.image.face)) ? (await askFaces(() => faces.now())).faces : [];
-  const stops = await displayStopsOf(env).decisions(cards.map(({ image, scopedId }) => ({ scopedId, username: image.words.account })));
+  const { cards, today } = await askProofLog(() => pageDataOfProofLog(env).cards(fields.short_id));
+  const visible = cards.filter((card) => visibleAccount(card) !== null);
+  const shown = await askFaces(() => facesOfCards(faces, visible));
+  const list = [...shown.values()].some(isPicture) ? (await askFaces(() => faces.now())).faces : [];
   const out = [];
-  for (const [index, { image, scopedId }] of cards.entries()) {
-    const { words, face } = image;
+  for (const card of cards) {
+    const image = cardImageOf({ cards: [card], today }, shown);
+    const stop = currentStop(card);
+    const redacted = currentRedacted(card);
+    if (image === null && !stop && !redacted) continue; // Withdrawn.
+    const { proofsOnLastDate, card: state } = await askProofLog(() => proofLogOf(env).cardState(scopeOf(kind), card.scopedId));
+    const common = {
+      ordinal: card.ordinal,
+      last_card_proof: formatDay(card.lastCardProof),
+      proofs_today: card.lastCardProof === today ? proofsOnLastDate : 0,
+    };
+    if (image === null) {
+      const slot = redacted && state?.slots.get("threads");
+      out.push({
+        ...common, account: null, face: null, card_image_version: null,
+        display_stop: redacted ? "redacted" : stop,
+        ...(redacted && { redacted_seq: card.redactedSeq }),
+        ...(slot && { switches_left: MAX_SWITCHES - slot.switchCount }),
+      });
+      continue;
+    }
+    const { face } = image;
     const listed = isPicture(face) ? list.find((f) => f.code === face.name) : undefined;
-    const { proofsOnLastDate } = await askProofLog(() => proofLogOf(env).cardState(scopeOf(kind), scopedId));
     out.push({
-      account: words.account,
-      ordinal: words.ordinal,
-      last_card_proof: formatDay(words.checkedOn),
+      ...common, account: image.words.account,
       face: listed === undefined ? null : faceJson(listed),
       card_image_version: await cardImageVersion(image),
-      proofs_today: words.checkedOn === today ? proofsOnLastDate : 0,
-      ...(stops[index] === null ? {} : { display_stop: stops[index] }),
     });
   }
-  for (const card of redacted) {
-    const { proofsOnLastDate, card: state } = await askProofLog(() => proofLogOf(env).cardState(scopeOf(kind), card.scopedId));
-    const slot = state?.slots.get("threads");
-    out.push({ account: null, ordinal: card.ordinal, last_card_proof: formatDay(card.lastCardProof), face: null,
-      ...(slot && { switches_left: MAX_SWITCHES - slot.switchCount }),
-      card_image_version: null, redacted_seq: card.redactedSeq, proofs_today: card.lastCardProof === today ? proofsOnLastDate : 0, display_stop: "redacted" });
-  }
-  if (redacted.length) {
-    const ids = new Map([...cards.map(c => [c.image.words.ordinal, c.scopedId] as const), ...redacted.map(c => [c.ordinal, c.scopedId] as const)]);
-    out.sort((a, b) => ids.get(a.ordinal)! < ids.get(b.ordinal)! ? -1 : 1);
-  }
+  if (!out.length) return fail(404, "proof_unknown");
   return ok({ cards: out, daily_limit: dailyLimit });
 }
 
@@ -739,10 +710,13 @@ async function postCardImage(request: Request, env: Env): Promise<Reply> {
   const fields = await readCardImageBody(request);
   if (fields === null) return MALFORMED;
   const faces = cardFacesOf(env);
-  const { cards } = await drawnCardsOf(env, faces, fields.short_id);
-  const card = cards.find((c) => c.image.words.ordinal === fields.ordinal);
-  if (card === undefined) return fail(404, "proof_unknown");
-  const image = await askFaces(() => withPicture(faces, card.image));
+  const { cards, today } = await askProofLog(() => pageDataOfProofLog(env).cards(fields.short_id));
+  const card = cards.find((c) => c.ordinal === fields.ordinal);
+  if (!card || visibleAccount(card) === null) return fail(404, "proof_unknown");
+  const shown = await askFaces(() => facesOfCards(faces, [card]));
+  const current = cardImageOf({ cards: [card], today }, shown);
+  if (!current) return fail(404, "proof_unknown");
+  const image = await askFaces(() => withPicture(faces, current));
   return { status: 200, body: undefined, image: await cardImagePng(image) };
 }
 

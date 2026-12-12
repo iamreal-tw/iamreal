@@ -349,33 +349,49 @@ class KeptProofsTest {
         assertNull(proofs.image)
     }
 
+    private fun stopped(reason: String) = cards(
+        """{"account":null,"ordinal":128,"last_card_proof":"2026-12-01","face":null,"card_image_version":null,"proofs_today":0,"display_stop":"$reason"}""",
+    )
+
     @Test
-    fun `a stopped card remains on the phone and its display status can be retried`() {
-        keepAlice()
-        server.page = cards(card().dropLast(1) + ""","display_stop":"account_owner"}""")
-        assertEquals(Refreshed.KEPT, proofs.refresh())
-        assertEquals("alice", proofs.kept?.account)
-        assertEquals(ProofDisplay.ACCOUNT_OWNER, proofs.display)
-        assertNull(KeptProofs(storage, server).display)
-        server.page = "{}"
-        assertEquals(Refreshed.FAILED, proofs.refresh())
-        assertEquals(ProofDisplay.UNAVAILABLE, proofs.display)
-        assertEquals("alice", proofs.kept?.account)
-        server.page = cards(card())
-        assertEquals(Refreshed.KEPT, proofs.refresh())
-        assertNull(proofs.display)
+    fun `a stopped card loses its name and image across restarts until it is visible again`() {
+        for ((reason, status) in listOf("account_owner" to ProofDisplay.ACCOUNT_OWNER, "other" to ProofDisplay.OTHER)) {
+            keepAlice()
+            server.image = png
+            proofs.fillImage()
+            server.page = stopped(reason)
+            assertEquals(Refreshed.KEPT, proofs.refresh())
+            assertEquals(status, proofs.display)
+            assertNull(storage.values["account"])
+            assertNull(storage.image)
+            val reopened = KeptProofs(storage, server)
+            assertEquals(status, reopened.display)
+            assertEquals(128L, reopened.kept?.ordinal)
+            assertEquals("", reopened.kept?.account)
+            assertNull(reopened.image)
+            server.page = "{}"
+            assertEquals(Refreshed.FAILED, reopened.refresh())
+            assertEquals(status, reopened.display)
+            server.page = cards(card())
+            assertEquals(Refreshed.KEPT, reopened.refresh())
+            assertNull(reopened.display)
+            assertEquals("alice", reopened.kept?.account)
+            assertArrayEquals(png, reopened.imageNow)
+        }
     }
 
     @Test
-    fun `choosing a face while the page is in flight still resolves the display status`() {
+    fun `a display stop from the face page overrides both earlier and later face choices`() {
         keepAlice()
         val face = KeptFace("black-bear", "台灣黑熊", "島民證明提供")
-        server.page = cards(card().dropLast(1) + ""","display_stop":"account_owner"}""")
+        server.page = stopped("account_owner")
         server.duringPage = { proofs.chose("7K2Q9FM4XD", 128, face, "fedcba987654", png) }
-        proofs.refresh()
+        proofs.facePage("7K2Q9FM4XD", 128)
+        proofs.chose("7K2Q9FM4XD", 128, face, "fedcba987654", png)
         assertEquals(ProofDisplay.ACCOUNT_OWNER, proofs.display)
-        assertEquals(face, proofs.kept?.face)
-        assertEquals("fedcba987654", proofs.kept?.cardImageVersion)
+        assertNull(proofs.kept?.face)
+        assertNull(proofs.kept?.cardImageVersion)
+        assertNull(storage.image)
     }
 
     @Test

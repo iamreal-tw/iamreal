@@ -22,9 +22,11 @@ data class KeptProof(
     val face: KeptFace?,
     val cardImageVersion: String?,
     val recordSeq: Long? = null,
-    val redacted: Boolean = false,
+    val hiddenBy: ProofDisplay? = null,
     val switchesLeft: Int? = null,
-)
+) {
+    val redacted get() = hiddenBy == ProofDisplay.REDACTED
+}
 
 /** A face of the list as `card-page` names it: its code, name and credit. */
 data class KeptFace(val code: String, val name: String, val credit: String)
@@ -71,7 +73,11 @@ interface CardPages {
 enum class Refreshed { KEPT, GONE, FAILED }
 
 /** A public card-page notice, kept only in memory. */
-enum class ProofDisplay { PENDING, ACCOUNT_OWNER, OTHER, REDACTED, UNAVAILABLE }
+enum class ProofDisplay {
+    PENDING, ACCOUNT_OWNER, OTHER, REDACTED, UNAVAILABLE;
+
+    val hidesCard get() = this == ACCOUNT_OWNER || this == OTHER || this == REDACTED
+}
 
 /**
  * The one island proof this phone keeps (#736, 定了的, 6 and 7): kept when a card proof is done, the newest one, and
@@ -88,7 +94,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     var kept: KeptProof? = read(storage.read())
         private set
     @Volatile
-    var display: ProofDisplay? = if (kept?.redacted == true) ProofDisplay.REDACTED else null
+    var display: ProofDisplay? = kept?.hiddenBy
         private set
 
     @Volatile
@@ -102,7 +108,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     val image: ByteArray?
         @Synchronized get() {
             if (!imageRead) {
-                imageBytes = if (kept?.redacted == false) storage.readImage() else null
+                imageBytes = if (kept != null && kept?.hiddenBy == null) storage.readImage() else null
                 imageRead = true
             }
             return imageBytes
@@ -177,7 +183,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     fun fillImage(): Boolean {
         val (p, at) = synchronized(this) {
             val p = kept ?: return true
-            if (p.redacted || image != null && imageVersion == p.cardImageVersion) return true
+            if (p.hiddenBy != null || image != null && imageVersion == p.cardImageVersion) return true
             p to generation
         }
         val ordinal = p.ordinal ?: return true
@@ -190,7 +196,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         synchronized(this) {
             // What the server said of the card meanwhile ([refresh]) stays; the image is of the version it was asked for.
             val now = kept
-            if (generation != at || now == null || now.redacted) return true
+            if (generation != at || now == null || now.hiddenBy != null) return true
             try {
                 storage.writeImage(png)
             } catch (e: java.io.IOException) {
@@ -228,7 +234,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         // Without an ordinal kept (an answer that had none), one card is the card; several cannot be told apart.
         val card = if (p.ordinal != null) cards.firstOrNull { it.ordinal == p.ordinal } else if (cards.size > 1) return displayFailed(turn) else cards.singleOrNull()
         if (card == null) return gone(at, turn)
-        if (card.display == ProofDisplay.REDACTED) {
+        if (card.display?.hidesCard == true) {
             return hide(p, card, turn)
         }
         val account = card.account ?: return gone(at, turn)
@@ -257,15 +263,21 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     private fun hide(p: KeptProof, card: Card, turn: Int): Refreshed {
         if (turn <= answeredDisplay || kept?.shortId != p.shortId || kept?.ordinal != p.ordinal) return Refreshed.FAILED
         redactedName = when {
-            card.redactedSeq == null || p.recordSeq != card.redactedSeq -> null
+            card.display != ProofDisplay.REDACTED || card.redactedSeq == null || p.recordSeq != card.redactedSeq -> null
             p.redacted -> redactedName
             else -> p.account
         }
-        val hidden = p.copy(account = "", recordSeq = card.redactedSeq, redacted = true, switchesLeft = card.switchesLeft, lastCardProof = card.lastCardProof, face = null, cardImageVersion = null)
+        val redacted = card.display == ProofDisplay.REDACTED
+        val hidden = KeptProof(
+            p.shortId, "", p.ordinal ?: card.ordinal.takeIf { it > 0 }, card.lastCardProof, null, null,
+            recordSeq = card.redactedSeq.takeIf { redacted }, hiddenBy = card.display,
+            switchesLeft = card.switchesLeft.takeIf { redacted },
+        )
+        generation++
         imageRead = true
         imageBytes = null
         kept = hidden
-        acceptDisplay(turn, ProofDisplay.REDACTED)
+        acceptDisplay(turn, card.display)
         val saved = write(hidden, null)
         if (!saved) {
             // SharedPreferences may already expose the replacement in memory after a failed commit.
@@ -286,14 +298,14 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         return if (cleanupPending) Refreshed.FAILED else Refreshed.KEPT
     }
 
-    /** The face page asks for today's count. Apply any redaction from the very same response. */
+    /** The face page asks for today's count. Apply any display stop from the very same response. */
     fun facePage(shortId: String, ordinal: Long?): ByteArray {
         val (p, turn) = synchronized(this) { kept to ++displayRequests }
         val body = pages.cardPage(shortId)
         if (p == null || p.shortId != shortId || p.ordinal != ordinal) return body
         val cards = readCards(body) ?: throw JSONException("invalid card page")
         val card = if (ordinal == null) cards.singleOrNull() else cards.firstOrNull { it.ordinal == ordinal }
-        if (card?.display == ProofDisplay.REDACTED && hide(p, card, turn) == Refreshed.FAILED) throw JSONException("redaction incomplete")
+        if (card?.display?.hidesCard == true && hide(p, card, turn) == Refreshed.FAILED) throw JSONException("display cleanup incomplete")
         return body
     }
 
@@ -325,7 +337,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     fun chose(shortId: String, ordinal: Long?, face: KeptFace?, cardImageVersion: String?, image: ByteArray?) {
         synchronized(this) {
             val p = kept ?: return
-            if (p.redacted || p.shortId != shortId || p.ordinal != ordinal) return
+            if (p.hiddenBy != null || p.shortId != shortId || p.ordinal != ordinal) return
             generation++
             val now = p.copy(face = face, cardImageVersion = cardImageVersion)
             val shown = image?.takeIf(::isPng)
@@ -370,7 +382,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
             storage.writeImage(null)
             storage.write(emptyMap())
         } catch (e: java.io.IOException) {
-            if (kept?.redacted != true) display = ProofDisplay.UNAVAILABLE
+            if (kept?.hiddenBy == null) display = ProofDisplay.UNAVAILABLE
             return false
         }
         kept = null
@@ -393,14 +405,18 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     private fun acceptDisplay(turn: Int, status: ProofDisplay?) {
         if (turn <= answeredDisplay) return
         answeredDisplay = turn
-        display = if (status == ProofDisplay.UNAVAILABLE && kept?.redacted == true) ProofDisplay.REDACTED else status
+        display = if (status == ProofDisplay.UNAVAILABLE) kept?.hiddenBy ?: status else status
     }
 
     private fun write(p: KeptProof, imageVersion: String?): Boolean {
         val values =
             buildMap {
                 put(SHORT_ID, p.shortId)
-                if (p.redacted) put(REDACTED, "1") else put(ACCOUNT, p.account)
+                when {
+                    p.redacted -> put(REDACTED, "1")
+                    p.hiddenBy != null -> put(DISPLAY_STOP, p.hiddenBy.name)
+                    else -> put(ACCOUNT, p.account)
+                }
                 p.switchesLeft?.let { put("switches_left", it.toString()) }
                 p.recordSeq?.let { put(RECORD_SEQ, it.toString()) }
                 p.ordinal?.let { put(ORDINAL, it.toString()) }
@@ -423,7 +439,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
             storage.write(values)
             true
         } catch (e: java.io.IOException) {
-            if (!p.redacted) display = ProofDisplay.UNAVAILABLE
+            if (p.hiddenBy == null) display = ProofDisplay.UNAVAILABLE
             false
         }
     }
@@ -458,6 +474,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     private companion object {
         const val SHORT_ID = "short_id"
         const val REDACTED = "redacted"
+        const val DISPLAY_STOP = "display_stop"
         const val RECORD_SEQ = "record_seq"
         const val ACCOUNT = "account"
         const val ORDINAL = "ordinal"
@@ -494,11 +511,12 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
 
         fun read(values: Map<String, String>): KeptProof? {
             val shortId = values[SHORT_ID] ?: return null
-            val redacted = values[REDACTED] == "1"
-            val account = if (redacted) "" else values[ACCOUNT] ?: return null
+            val hiddenBy = if (values[REDACTED] == "1") ProofDisplay.REDACTED
+                else ProofDisplay.entries.firstOrNull { it.hidesCard && it.name == values[DISPLAY_STOP] }
+            val account = if (hiddenBy != null) "" else values[ACCOUNT] ?: return null
             val date = values[LAST_CARD_PROOF]?.let(::parseDate) ?: return null
             val face = values[FACE_CODE]?.let { KeptFace(it, values[FACE_NAME] ?: "", values[FACE_CREDIT] ?: "") }
-            return KeptProof(shortId, account, values[ORDINAL]?.toLongOrNull(), date, face, values[CARD_IMAGE_VERSION], values[RECORD_SEQ]?.toLongOrNull(), redacted, values["switches_left"]?.toIntOrNull()?.takeIf { it in 0..5 })
+            return KeptProof(shortId, account, values[ORDINAL]?.toLongOrNull(), date, face, values[CARD_IMAGE_VERSION], values[RECORD_SEQ]?.toLongOrNull(), hiddenBy, values["switches_left"]?.toIntOrNull()?.takeIf { it in 0..5 })
         }
     }
 }

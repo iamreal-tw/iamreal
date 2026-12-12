@@ -1234,8 +1234,10 @@ export function startApp(o: AppOptions): void {
       if (!linkedFace) return yourCard(st);
       void st.listed.then(async () => {
         const category = st.list === null || st.list === "unavailable" ? null : categoryOfFace(st.list, linkedFace);
+        if (st.stopped) return;
         if (category === null) return yourCard(st);
         await st.cardPage;
+        if (st.stopped) return;
         st.choosing.preview(linkedFace);
         facesPage(st, { linkedCategory: category });
       });
@@ -1283,8 +1285,8 @@ export function startApp(o: AppOptions): void {
     single: string | null;
     choosing: FaceChoosing;
     cardPage: Promise<void>;
-    switchesLeft?: number;
-    displayStop: CardPage["displayStop"] | "unavailable" | null;
+    stopped: boolean;
+    displayStop: "unavailable" | null | undefined;
     list: FaceList | "unavailable" | null;
     listed: Promise<void>;
     images: Map<string, Promise<ImageBitmap>>;
@@ -1295,8 +1297,7 @@ export function startApp(o: AppOptions): void {
 
   function loadCardDisplay(st: Faces): Promise<void> {
     st.cardPage = st.choosing.load().then((page) => {
-      st.switchesLeft = page?.switchesLeft;
-      st.displayStop = page === null ? "unavailable" : page.displayStop ?? null;
+      st.displayStop = page === null ? "unavailable" : null;
     });
     return st.cardPage;
   }
@@ -1307,16 +1308,26 @@ export function startApp(o: AppOptions): void {
       version: d.cardImageVersion,
       choose: (permit, code) => cardFaces.choose(d, permit, code),
       cardPage: () => cardFaces.cardPage(d.shortId, d.ordinal),
+      onHidden: (page) => {
+        st.stopped = true;
+        listeners.abort();
+        choosing.changed = choosing.notChosen = () => {};
+        for (const image of st.drawn.values()) image.close();
+        st.drawn.clear();
+        st.images.clear();
+        stoppedCard(page, d.scopedId, d.shortId, viewOf(st).url);
+      },
       faceOf: (code) => faceOf(st, code),
       failureOf,
     });
     // Closed, reloaded, another tab or app in front: not waiting for more presses.
-    document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && choosing.leaving());
-    window.addEventListener("pagehide", () => choosing.leaving());
+    const listeners = new AbortController();
+    document.addEventListener("visibilitychange", () => document.visibilityState === "hidden" && choosing.leaving(), { signal: listeners.signal });
+    window.addEventListener("pagehide", () => choosing.leaving(), { signal: listeners.signal });
     const st: Faces = {
       done: d, single, choosing,
       cardPage: Promise.resolve(),
-      displayStop: undefined,
+      stopped: false, displayStop: undefined,
       list: null, listed: Promise.resolve(), images: new Map(), drawn: new Map(), thumbnails: new Map(),
     };
     void loadCardDisplay(st);
@@ -1349,7 +1360,7 @@ export function startApp(o: AppOptions): void {
     if (p === undefined) {
       p = cardFaces.preview(st.done.shortId, code).then((blob) => createImageBitmap(blob));
       p.then(
-        (image) => st.drawn.set(code, image),
+        (image) => st.stopped ? image.close() : st.drawn.set(code, image),
         // A failure is asked again next time.
         () => st.images.delete(code),
       );
@@ -1368,6 +1379,7 @@ export function startApp(o: AppOptions): void {
   async function drawRow(st: Faces): Promise<void> {
     if (st.list === null || st.list === "unavailable") return;
     for (const code of st.list.row) {
+      if (st.stopped) return;
       try {
         await imageOf(st, code);
       } catch {
@@ -1411,7 +1423,7 @@ export function startApp(o: AppOptions): void {
     const ctx = canvas.getContext("2d");
     /** The server's image of the face `code`, unless another face is shown by now. */
     const draw = (code: string, image: ImageBitmap): void => {
-      if (canvas.dataset.face !== code || canvas.dataset.drawn === code) return;
+      if (st.stopped || canvas.dataset.face !== code || canvas.dataset.drawn === code) return;
       ctx?.drawImage(image, 0, 0, canvas.width, canvas.height);
       canvas.dataset.drawn = code;
     };
@@ -1585,7 +1597,7 @@ export function startApp(o: AppOptions): void {
     });
     const node = el("div", { class: "share" });
     const showAvailable = (): void => {
-      const available = st.displayStop === "redacted" ? [] : links.filter(({ platform }) => platform !== "threads" || st.displayStop === null);
+      const available = links.filter(({ platform }) => platform !== "threads" || st.displayStop === null);
       replace(node, ...available.map(({ a }) => a));
       node.hidden = available.length === 0;
     };
@@ -1595,6 +1607,47 @@ export function startApp(o: AppOptions): void {
     };
     showAvailable();
     return { node, draw, showAvailable };
+  }
+
+  /** Replace the whole result, including the local card, its accessible name and any share URLs. */
+  function stoppedCard(page: CardPage, scopedId: string, shortId: string, url: string): void {
+    const display = el("div", { attrs: { "data-display-stop": "", "data-display-ready": "" } });
+    if (page.displayStop === "account_owner") {
+      const words = COPY.display_stop;
+      const feedback = el("p", { class: "small", attrs: { "aria-live": "polite" } });
+      const copy = secondary(COPY.hang.copy, async () => {
+        pageCounts().action("done_copy_link");
+        try {
+          await navigator.clipboard.writeText(url);
+          replace(copy, COPY.done.copied);
+          replace(feedback);
+        } catch {
+          replace(feedback, words.copy_failed);
+        }
+      });
+      copy.dataset.ownerProofCopy = "";
+      replace(display,
+        el("p", { class: "stop" }, words.owner_hidden),
+        el("p", { class: "small" }, words.replacement_card),
+        el("p", { class: "linkbox" }, newTab(url, { class: "id", "data-owner-proof-link": "" }, url)),
+        copy,
+        feedback,
+      );
+    } else if (page.displayStop === "redacted") {
+      if (page.switchesLeft !== undefined) return redactedCurrent(scopedId, page.switchesLeft);
+      showAccounts("redacted", "open", el("h1", {}, COPY.display_stop.redacted),
+        primary(COPY.read.read_again, () => read({ now: true })));
+      return;
+    } else if (page.displayStop === "other") {
+      replace(display,
+        el("p", { class: "stop" }, COPY.display_stop.other_hidden),
+        el("p", { class: "small" }, newTab(`${TERMS_HREF}#display`, {}, COPY.display_stop.terms)),
+      );
+    }
+    show(YOUR_CARD_STEP, el("section", { class: "step", attrs: { "data-step": "your-card" } },
+      el("h1", {}, COPY.faces.title), display,
+      actionsEnd(primary(COPY.common.done, () => toCardPage(shortId))),
+    ), YOUR_CARD_STEP);
   }
 
   /**
@@ -1620,7 +1673,6 @@ export function startApp(o: AppOptions): void {
     const display = el("div", { attrs: { "aria-live": "polite", "data-display-stop": "" } });
     display.hidden = true;
     const share = shareButtons(st, message);
-    const hangs = () => view.hangs && st.displayStop !== "account_owner" && st.displayStop !== "other" && st.displayStop !== "redacted";
     const retryDisplay = secondary(COPY.progress.retry, () => {
       retryDisplay.disabled = true;
       void loadCardDisplay(st).then(() => {
@@ -1630,45 +1682,8 @@ export function startApp(o: AppOptions): void {
     const drawDisplay = (): void => {
       share.showAvailable();
       display.hidden = st.displayStop === null;
-      if (st.displayStop === "account_owner") {
-        display.hidden = false;
-        const words = COPY.display_stop;
-        const feedback = el("p", { class: "small", attrs: { "aria-live": "polite" } });
-        const copy = secondary(COPY.hang.copy, async () => {
-          pageCounts().action("done_copy_link");
-          try {
-            await navigator.clipboard.writeText(view.url);
-            replace(copy, COPY.done.copied);
-            replace(feedback);
-          } catch {
-            replace(feedback, words.copy_failed);
-          }
-        });
-        copy.dataset.ownerProofCopy = "";
-        replace(display,
-          el("p", { class: "stop" }, words.owner_hidden),
-          el("p", { class: "small" }, words.replacement_card),
-          el("p", { class: "linkbox" }, newTab(view.url, { class: "id", "data-owner-proof-link": "" }, view.url)),
-          copy,
-          feedback,
-        );
-      } else if (st.displayStop === "redacted") {
-        if (st.switchesLeft !== undefined) return redactedCurrent(st.done.scopedId, st.switchesLeft);
-        showAccounts("redacted", "open", el("h1", {}, COPY.display_stop.redacted),
-          primary(COPY.read.read_again, () => read({ now: true })));
-        return;
-      } else if (st.displayStop === "other") {
-        display.hidden = false;
-        replace(display,
-          el("p", { class: "stop" }, COPY.display_stop.other_hidden),
-          el("p", { class: "small" }, newTab(`${TERMS_HREF}#display`, {}, COPY.display_stop.terms)),
-        );
-      } else if (st.displayStop === "unavailable") {
+      if (st.displayStop === "unavailable") {
         replace(display, el("p", { class: "stop" }, COPY.display_stop.after_unavailable), retryDisplay);
-      }
-      if (view.hangs && !hangs()) {
-        replace(next, COPY.common.done);
-        root.querySelector("[data-where]")?.replaceWith(stepIndicator(YOUR_CARD_STEP, YOUR_CARD_STEP));
       }
       display.dataset.displayReady = "";
     };
@@ -1702,7 +1717,8 @@ export function startApp(o: AppOptions): void {
     const next = primary(view.hangs ? COPY.common.next : COPY.common.done, async () => {
       await st.cardPage;
       if (st.choosing.pending && !(await waitUntilChosen(st, next, message))) return;
-      if (hangs()) hangScreen(viewOf(st));
+      if (st.stopped) return;
+      if (view.hangs) hangScreen(viewOf(st));
       else toCardPage(st.done.shortId);
     });
     show(

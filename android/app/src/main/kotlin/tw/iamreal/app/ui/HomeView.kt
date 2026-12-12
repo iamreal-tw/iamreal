@@ -72,9 +72,9 @@ internal fun homeView(
     site: String,
     paused: Boolean = false,
     finished: JustFinished? = null,
-    display: ProofDisplay? = null,
+    display: ProofDisplay? = kept.hiddenBy,
 ): HomeView {
-    val just = finished?.takeIf { it.on == today && !kept.redacted }
+    val just = finished?.takeIf { it.on == today && kept.hiddenBy == null }
     val did = just?.did
     val days = ChronoUnit.DAYS.between(kept.lastCardProof, today).coerceAtLeast(0)
     val stale = isStale(kept.lastCardProof, today)
@@ -114,8 +114,13 @@ internal fun homeView(
         ask = if (reminder.ask) HomeAsk(app.say("home.remind_ask"), yes = app.say("reminder.turn_on"), no = app.say("home.remind_no")) else null,
         expires = reminder.expires,
         // The link with the version of its link preview, so a platform that keeps previews by address shows the card as it is now.
-        shared = Messages.sharedWith(Messages.shareText(card, threads.name, account, kept.ordinal), page, kept.cardImageVersion),
-        cardTold = if (kept.redacted) card.say("display_stop.redacted") else Messages.cardTold(card, threads.name, account, kept.ordinal, kept.lastCardProof.toString()),
+        shared = if (kept.hiddenBy != null) "" else Messages.sharedWith(Messages.shareText(card, threads.name, account, kept.ordinal), page, kept.cardImageVersion),
+        cardTold = when (kept.hiddenBy) {
+            ProofDisplay.REDACTED -> card.say("display_stop.redacted")
+            ProofDisplay.ACCOUNT_OWNER -> card.say("display_stop.owner_hidden")
+            ProofDisplay.OTHER -> card.say("display_stop.other_hidden")
+            else -> Messages.cardTold(card, threads.name, account, kept.ordinal, kept.lastCardProof.toString())
+        },
         page = page,
         finishedTitle = when (did) {
             null -> null

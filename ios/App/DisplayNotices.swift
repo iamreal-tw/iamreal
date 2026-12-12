@@ -37,12 +37,14 @@ enum OwnerDisplay: Equatable {
     }
 }
 
-enum ProofDisplay: Equatable {
+enum ProofDisplay: String, Codable {
     case pending
     case accountOwner
     case redacted
     case other
     case unavailable
+
+    var hidesCard: Bool { self == .accountOwner || self == .other || self == .redacted }
 
     init?(flag: Any?) {
         switch flag {

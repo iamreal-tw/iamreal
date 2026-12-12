@@ -73,7 +73,7 @@ const NO_ACCOUNT = "這張島民證明現在沒有任何帳號";
 const TERMS = html`<a href="/terms#display">使用條款第四段</a>`;
 const stoppedWords = (stop: DisplayStop): string => stop === "account_owner" ? OWNER_STOPPED : STOPPED;
 const stopNotice = (stop: DisplayStop): Html => html`${stoppedWords(stop)} ${TERMS}`;
-const currentStop = (card: PageCard): DisplayStop | undefined => {
+export const currentStop = (card: PageCard): DisplayStop | undefined => {
   const account = declaredAccount(card);
   return account === null ? undefined : card.displayStops?.get(account);
 };

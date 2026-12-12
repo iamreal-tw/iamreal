@@ -4,7 +4,7 @@ import { PIN, backend, toBackend, today } from "../tools/backend.ts";
 import { app, cardTold, say, weeksAfter } from "../tools/copy.ts";
 import { OPEN, backHome, wholeHang } from "../tools/hang.ts";
 import { island } from "../tools/island.ts";
-import { KEPT_IMAGE, KEPT_NAMES, KEPT_PREFS, REMINDER_FILE, cardRequests, keptFiles } from "../tools/kept.ts";
+import { KEPT_IMAGE, KEPT_NAMES, KEPT_PREFS, REMINDER_FILE, cardRequests, keptFiles, startAgain } from "../tools/kept.ts";
 import { onTop } from "../tools/phone.ts";
 import { APP, DEVICE_PORT, NAME, SITE, check, emulator, waitUntil } from "../tools/run.ts";
 import { find, press, shot, shows, textsOf, toTop, visible, waitNode, waitScreen, waitText, wholeScreen } from "../tools/screen.ts";
@@ -141,7 +141,6 @@ export async function homeAndPage(): Promise<void> {
 
 async function displayNotices(): Promise<void> {
   const failure = { status: 503, code: "busy", requestId: "5d0b7e3a9c2f4e61" };
-  const saved = await emulator.shell(`cat ${KEPT_PREFS}`);
   const owner = say("display_stop.owner_hidden");
   server.cardDisplayBlocked = true;
   try {
@@ -153,8 +152,18 @@ async function displayNotices(): Promise<void> {
     await waitText(say("display_stop.replacement_card"), "the shared replacement-card instructions");
     await shot("owner-display-stopped");
     await check(!(await wholeScreen()).includes(app("home.share")), "the hidden proof is not offered for sharing");
-    await check(await emulator.shell(`cat ${KEPT_PREFS}`) === saved, "a display stop leaves the proof and permit in storage unchanged");
+    const prefs = await emulator.shell(`cat ${KEPT_PREFS}`);
+    await check(prefs.includes(island.shortId) && !prefs.includes("alice") && !prefs.includes("image_version") && !prefs.includes("face_code"), "only the hidden receipt remains");
+    await check(!(await keptFiles()).includes(KEPT_IMAGE), "the saved picture is deleted");
+    await startAgain();
+    await waitText(owner, "the display stop survives restart");
+    await check(!(await wholeScreen()).includes("alice"), "no account in the offline card or its description");
+    server.cardDisplayBlocked = false;
+    await pull();
+    await waitText(app("home.share"), "an unset account has the usual home screen again", 20_000);
+    await check(!(await wholeScreen()).includes(owner), "removing the setting clears the display notice");
 
+    // A later change to the public setting is checked again before signing.
     const previously = ownerDisplayBodies.length;
     failNext.set("POST /api/v1/account-display", failure);
     server.ownerDisplayBlocked = true;
@@ -173,8 +182,4 @@ async function displayNotices(): Promise<void> {
     server.cardDisplayBlocked = false;
     server.ownerDisplayBlocked = false;
   }
-  await toTop();
-  await pull();
-  await waitText(app("home.share"), "an unset account has the usual home screen again", 20_000);
-  await check(!(await wholeScreen()).includes(owner), "removing the setting clears the display notice");
 }

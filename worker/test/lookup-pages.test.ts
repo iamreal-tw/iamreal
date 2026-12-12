@@ -188,7 +188,8 @@ describe("preparing a Threads message", () => {
     const empty = await getPage(worker, "/threads/@nobody/settings");
     assert.equal(empty.status, 200);
     wantLines(empty.page, [noCard()]);
-    assert.match(empty.page, /name="scope" value="only" disabled/);
+    assert.doesNotMatch(empty.page, /value="only" disabled|value="clear"/);
+    assert.match(empty.page, /data-owner-link/);
     assert.doesNotMatch(empty.page, /name="proof"/);
     const post = await worker.fetch("/threads/@alice/settings", { method: "POST" });
     assert.deepEqual([post.status, post.headers.get("allow")], [405, "GET, HEAD"]);
@@ -225,7 +226,11 @@ describe("preparing a Threads message", () => {
     const message = { hidden: true, textContent: "" };
     const button = Object.assign(new EventTarget(), { hidden: true, dataset: { copied } });
     const status = { textContent: "" };
+    const clear = block("account-owner-settings.md", "管理後台", 1)[7]!;
+    const linkError = { hidden: true };
+    const link = { value: "", setAttribute() {}, dataset: { prefix: "https://test.iamreal.tw/p/", message: onlyTemplate } };
     const elements = new Map<string, unknown>([
+      ["#owner-link-error", linkError], ["[data-owner-link]", link], ["[data-owner-clear]", { textContent: clear }],
       ["[data-owner-choices]", choices], ["[data-owner-proofs]", proofs], ["[data-owner-result]", result],
       ["[data-owner-fallback]", fallback], ["[data-owner-deny]", { textContent: none }],
       ["[data-owner-message]", message], ["[data-owner-copy]", button], ["[data-owner-status]", status],
@@ -267,6 +272,27 @@ describe("preparing a Threads message", () => {
     finishCopy();
     await Promise.resolve();
     assert.equal(status.textContent, copied);
+    selected = undefined;
+    scope = "only";
+    change();
+    const paste = (value: string) => {
+      link.value = value;
+      choices.dispatchEvent(new Event("input"));
+    };
+    paste(`https://test.iamreal.tw/p/${CARD_A}?v=abcdef123456`);
+    copy();
+    assert.equal(clipboard.at(-1), only(CARD_A));
+    for (const value of ["", "https://elsewhere.example/p/" + CARD_A, link.dataset.prefix + "UUUUUUUUUU", link.dataset.prefix + CARD_A + "/extra"]) {
+      paste(value);
+      assert.equal(result.hidden, true);
+      assert.equal(message.textContent, "");
+      assert.equal(linkError.hidden, value === "");
+    }
+    scope = "clear";
+    change();
+    assert.equal(result.hidden, false);
+    copy();
+    assert.equal(clipboard.at(-1), clear);
   });
 });
 

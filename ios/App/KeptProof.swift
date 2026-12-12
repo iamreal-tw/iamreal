@@ -34,7 +34,10 @@ struct KeptProof: Equatable, Codable {
     /// card proof gave none with its moment, or it is over.
     var facePermit: Permit? = nil
     var recordSeq: Int? = nil
+    // Keep the legacy key for receipts written before display stops were persisted.
     var redacted: Bool? = nil
+    var displayStop: ProofDisplay? = nil
+    var hiddenBy: ProofDisplay? { redacted == true ? .redacted : displayStop }
     var switchesLeft: Int? = nil
 
     /// A permit to choose a face as the server's answer had it (`face_permit`, never read), and the moment it
@@ -147,7 +150,7 @@ final class KeptProofs {
         self.store = store
         self.backend = backend
         proof = store.load()
-        if proof?.redacted == true { display = .redacted }
+        display = proof?.hiddenBy
     }
 
     /// Calls `changed` each time the kept proof changes.
@@ -199,7 +202,7 @@ final class KeptProofs {
     /// without it there is none until it is asked for (`refresh`), never the one with the face before.
     /// Another card's changes nothing.
     func chose(shortID: String, ordinal: Int?, face: KeptProof.Face, version: String?, image: Data?) {
-        guard var now = proof, now.redacted != true, now.shortID == shortID, now.ordinal == ordinal else { return }
+        guard var now = proof, now.hiddenBy == nil, now.shortID == shortID, now.ordinal == ordinal else { return }
         generation += 1
         now.face = face
         now.cardImageVersion = version
@@ -297,7 +300,7 @@ final class KeptProofs {
         func acceptDisplay(_ display: ProofDisplay?) {
             guard turn > answeredDisplay else { return }
             answeredDisplay = turn
-            setDisplay(display == .unavailable && proof?.redacted == true ? .redacted : display)
+            setDisplay(display == .unavailable ? proof?.hiddenBy ?? display : display)
         }
         let body: Data
         do {
@@ -326,12 +329,12 @@ final class KeptProofs {
             return .gone
         }
         guard turn > answeredDisplay else { return .failed }
-        acceptDisplay(card.display)
-        // Another card proof may have been done meanwhile, or another face chosen: that is what is kept.
-        guard (generation == at || card.display == .redacted), turn > answered else { return .failed }
-        if card.display == .redacted {
+        if card.display?.hidesCard == true {
             return hide(kept, card, turn) ? .kept : .failed
         }
+        // Another card proof may have been done meanwhile, or another face chosen.
+        acceptDisplay(card.display)
+        guard generation == at, turn > answered else { return .failed }
         var image: Data?
         if card.cardImageVersion == kept.cardImageVersion, let early {
             await early.value
@@ -341,6 +344,7 @@ final class KeptProofs {
         guard generation == at, turn > answered, var now = proof else { return .failed }
         redactedName = nil
         now.redacted = nil
+        now.displayStop = nil
         now.switchesLeft = nil
         if card.account != now.account { now.recordSeq = nil }
         now.account = card.account ?? kept.account
@@ -371,16 +375,19 @@ final class KeptProofs {
 
     private func hide(_ kept: KeptProof, _ card: Card, _ turn: Int) -> Bool {
         guard proof?.shortID == kept.shortID, proof?.ordinal == kept.ordinal else { return false }
-        if card.redactedSeq == nil || card.redactedSeq != kept.recordSeq {
+        let redacted = card.display == .redacted
+        if !redacted || card.redactedSeq == nil || card.redactedSeq != kept.recordSeq {
             redactedName = nil
         } else if kept.redacted != true {
             redactedName = kept.account
         }
         var hidden = kept
         hidden.account = ""
-        hidden.redacted = true
-        hidden.switchesLeft = card.switchesLeft
-        hidden.recordSeq = card.redactedSeq
+        if card.ordinal > 0 { hidden.ordinal = card.ordinal }
+        hidden.redacted = redacted ? true : nil
+        hidden.displayStop = redacted ? nil : card.display
+        hidden.switchesLeft = redacted ? card.switchesLeft : nil
+        hidden.recordSeq = redacted ? card.redactedSeq : nil
         hidden.lastCardProof = card.lastCardProof
         hidden.cardImage = nil
         hidden.cardImageOf = nil
@@ -388,7 +395,8 @@ final class KeptProofs {
         hidden.face = nil
         answered = turn
         answeredDisplay = turn
-        setDisplay(.redacted)
+        generation += 1
+        setDisplay(card.display)
         // A failed atomic replacement may have left the old file. A retry must
         // write it even when the in-memory value already hides the name.
         if proof == hidden {
@@ -396,10 +404,12 @@ final class KeptProofs {
         } else {
             keep(hidden)
         }
-        return store.load() == hidden
+        let saved = store.load() == hidden
+        if !saved && !redacted { store.forget() }
+        return saved
     }
 
-    /// Reuse the face page's limit lookup to clear a redacted card.
+    /// Reuse the face page's limit lookup to clear a hidden card.
     func askToday() async -> (proofs: Int, limit: Int)? {
         guard let kept = proof, let backend else { return nil }
         asked += 1
@@ -407,10 +417,10 @@ final class KeptProofs {
         guard let body = try? await backend.cardPage(shortID: kept.shortID),
               turn > answeredDisplay, proof?.shortID == kept.shortID, proof?.ordinal == kept.ordinal else { return nil }
         if let raw = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
-           let rows = raw["cards"] as? [[String: Any]], rows.contains(where: { $0["display_stop"] as? String == "redacted" }) {
+           let rows = raw["cards"] as? [[String: Any]], rows.contains(where: { ProofDisplay(flag: $0["display_stop"])?.hidesCard == true }) {
             guard let cards = Self.cards(body) else { return nil }
             let card = kept.ordinal.flatMap { id in cards.first { $0.ordinal == id } } ?? (kept.ordinal == nil && cards.count == 1 ? cards.first : nil)
-            if let card, card.display == .redacted, !hide(kept, card, turn) { return nil }
+            if let card, card.display?.hidesCard == true, !hide(kept, card, turn) { return nil }
         }
         return Self.today(body, ordinal: kept.ordinal)
     }
@@ -455,9 +465,9 @@ final class KeptProofs {
         var out: [Card] = []
         for card in cards {
             let account = card["account"] as? String
-            let hidden = card["display_stop"] as? String == "redacted"
-            if hidden && !(card["account"] is NSNull) { return nil }
-            guard hidden || account.map(Self.isAccount) == true,
+            let display = ProofDisplay(flag: card["display_stop"])
+            if display == .redacted && !(card["account"] is NSNull) { return nil }
+            guard display?.hidesCard == true || account.map(Self.isAccount) == true,
                   let ordinal = card["ordinal"] as? Int, ordinal > 0,
                   let last = card["last_card_proof"] as? String, Day(iso: last) != nil
             else { return nil }
@@ -469,7 +479,7 @@ final class KeptProofs {
             let version = (card["card_image_version"] as? String).flatMap { v in
                 v.utf8.count == 12 && v.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) ? v : nil
             }
-            out.append(Card(account: account, ordinal: ordinal, lastCardProof: last, face: face, cardImageVersion: version, display: ProofDisplay(flag: card["display_stop"]), redactedSeq: (card["redacted_seq"] as? Int).flatMap { $0 > 0 ? $0 : nil }, switchesLeft: (card["switches_left"] as? Int).flatMap { (0...5).contains($0) ? $0 : nil }))
+            out.append(Card(account: account, ordinal: ordinal, lastCardProof: last, face: face, cardImageVersion: version, display: display, redactedSeq: (card["redacted_seq"] as? Int).flatMap { $0 > 0 ? $0 : nil }, switchesLeft: (card["switches_left"] as? Int).flatMap { (0...5).contains($0) ? $0 : nil }))
         }
         return out
     }

@@ -72,6 +72,10 @@ the faces (#736, 定了的, 6 and 7).
   it keeps. What it keeps changes only after the cardholder did something
   and the server answered (`card-page`). The line that says more than three
   months have passed is computed by the phone, from the date it keeps.
+- When `card-page` reports an account owner setting or an individual display
+  stop for this card, the app removes the saved account, face, image and
+  version. It keeps the short ID, ordinal, date and reason for the notice
+  across restarts. A later refresh can restore the visible card.
 - A receipt may include its public record sequence. After a card-page refresh reports
   redaction, the device removes the saved name and old card image, keeping the
   proof, its public display state and the remaining switch count for Threads. Only a matching record sequence permits a
