@@ -5,6 +5,10 @@ import tw.iamreal.app.flow.CardProof
 import tw.iamreal.app.flow.Platforms
 import tw.iamreal.app.flow.Stop
 
+/** The note beneath the submission row while it is in progress. */
+internal fun submissionDetail(copy: Copy, state: ItemState, isSubmission: Boolean): String? =
+    if (isSubmission && state == ItemState.NOW) copy.say("progress.submit_detail") else null
+
 /**
  * Which sentence of the copy a screen shows (design/copy/card-proof.md,
  * the parts marked app and the shared ones): for each reason a card proof

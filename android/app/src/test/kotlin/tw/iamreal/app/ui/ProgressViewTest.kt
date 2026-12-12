@@ -1,0 +1,19 @@
+package tw.iamreal.app.ui
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+import java.io.File
+
+class ProgressViewTest {
+    private val copy = Copy(File(System.getProperty("iamreal.copy"), "card-proof.json").readText())
+
+    @Test
+    fun `the server verification detail belongs only to an active submission`() {
+        assertEquals(copy.say("progress.submit_detail"), submissionDetail(copy, ItemState.NOW, isSubmission = true))
+        for (state in ItemState.entries) {
+            assertNull(submissionDetail(copy, state, isSubmission = false))
+            if (state != ItemState.NOW) assertNull(submissionDetail(copy, state, isSubmission = true))
+        }
+    }
+}

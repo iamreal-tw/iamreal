@@ -918,6 +918,11 @@ struct ScreenView: View {
                         .foregroundColor(item.state == .done ? Theme.mute.color : Theme.ink.color)
                 }
             }
+            if let detail = item.workingDetail {
+                small(detail)
+                    .padding(.leading, 36)
+                    .onAppear { UIAccessibility.post(notification: .announcement, argument: detail) }
+            }
             if !item.why.isEmpty || item.report != nil {
                 StopBox(lines: item.why, report: item.report, perform: perform).padding(.leading, 36)
             }

@@ -1820,11 +1820,12 @@ internal class Model(
             {
                 run(events(f) {
                     doneCount++
-                    // The last one goes on until the next screen is there: the home screen waits for the card it puts down.
                     if (doneCount < 2) show(doneCount, true)
                 })
             },
             { done ->
+                // The progress screen can stay up while the app loads the card face.
+                show(2, false)
                 this.done = done
                 dropAll(keepDone = true)
                 keep(done)

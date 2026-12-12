@@ -215,11 +215,11 @@ function taskList(group: "read" | "progress", items: readonly ListItem[]) {
   const labels = COPY[group] as Record<string, string>;
   const rows = items.map((item) => {
     const st = el("span", { class: "st" });
-    const detail = el("span", { class: "task-detail" });
+    const detail = el("span", { class: "task-detail" }, item.workingDetail ?? "");
     detail.hidden = true;
     const label = labels[item.key]!;
     const li = el("li", { class: "task", attrs: { "data-item": item.key, "data-state": "" } }, el("span", { class: "mark", attrs: { "aria-hidden": "true" } }), el("span", { class: "label" }, label), st, detail);
-    return { li, st, detail, label, key: item.key };
+    return { li, st, detail, label, key: item.key, workingDetail: item.workingDetail };
   });
   const node = el("ol", { class: "tasks", attrs: { "data-list": group } }, ...rows.map((r) => r.li));
   const announcement = el("div", { class: "task-announcement", attrs: { role: "status" } });
@@ -236,7 +236,11 @@ function taskList(group: "read" | "progress", items: readonly ListItem[]) {
       const changes: string[] = [];
       for (const [i, r] of rows.entries()) {
         const state = states[i] ?? "";
-        if (state && state !== r.li.dataset.state) changes.push(`${r.label} ${words[state]}`);
+        if (state && state !== r.li.dataset.state) {
+          changes.push(`${r.label} ${words[state]}`);
+          if (state === "now" && r.workingDetail) changes.push(r.workingDetail);
+        }
+        if (r.workingDetail) r.detail.hidden = state !== "now";
         r.li.dataset.state = state;
         replace(r.st, words[state]);
         r.li.querySelector(".why")?.remove();

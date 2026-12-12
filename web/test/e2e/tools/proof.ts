@@ -272,6 +272,28 @@ export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { but
   // The request bodies of the submission, as the page sent them.
   const captureProgress = o.screenshots === "single-switch";
   const elapsedSelector = "[data-progress-elapsed]";
+  const showsSubmissionDetail = () => page.eval<boolean>(`(() => {
+    const detail = document.querySelector('[data-list="progress"] [data-item="submit"] .task-detail');
+    return !!detail?.checkVisibility() && detail.textContent === ${JSON.stringify(C.progress.submit_detail)};
+  })()`);
+  if (captureProgress || o.dropFirstSubmission) {
+    await page.eval(`(() => {
+      window.__submissionAnnouncements = 0;
+      const expected = ${JSON.stringify(C.progress.submit_detail)};
+      let sawProgress = false;
+      const observer = new MutationObserver((records) => {
+        for (const record of records) {
+          if (record.target.matches?.('[role="status"]') &&
+              [...record.addedNodes].some((node) => node.textContent.split("\\n").includes(expected))) {
+            window.__submissionAnnouncements++;
+          }
+        }
+        if (document.querySelector('[data-step="progress"]')) sawProgress = true;
+        else if (sawProgress) observer.disconnect();
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    })()`);
+  }
   const undoCapture = o.submissions || captureProgress
     ? await intercept("*/api/v1/records", async (p) => {
         try {
@@ -287,6 +309,7 @@ export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { but
             const submissionStages = (await items("progress")).slice(2).map((i) => i.state);
             check(JSON.stringify(submissionStages) === JSON.stringify(["done", "done", "now"]), `both computing stages finished before submission: ${submissionStages}`);
             check(await page.eval<boolean>(`[...document.querySelectorAll('.proof-stages span')].map((n) => n.dataset.state).join() === 'done,done,now'`), "the three visual segments follow the stages");
+            check(await showsSubmissionDetail(), `under 送出 while working: ${C.progress.submit_detail}`);
             await screenshot("single-switch-5-submit");
 
             // Advance only the displayed clock while the server request is held.
@@ -318,6 +341,7 @@ export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { but
               `the longer wait message is shown and announced once across ticks: ${announcements}`,
             );
             check(JSON.stringify((await items("progress")).slice(2).map((i) => i.state)) === JSON.stringify(submissionStages), "a longer wait leaves submission in progress");
+            check(await page.eval<number>(`window.__submissionAnnouncements`) === 1, "the submission detail is announced once across timer ticks");
           }
         } catch (error) {
           check(false, `checking progress while holding submission: ${error}`);
@@ -335,14 +359,23 @@ export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { but
     let dropped = false;
     const undo = await intercept("*/api/v1/records", async (p) => {
       if (!dropped) {
+        check(await showsSubmissionDetail(), "the first attempt shows the submission detail");
         dropped = true;
         await page.send("Fetch.failRequest", { requestId: p.requestId, errorReason: "ConnectionFailed" });
-      } else await page.send("Fetch.continueRequest", { requestId: p.requestId });
+      } else {
+        try {
+          check(await showsSubmissionDetail(), "retrying shows the submission detail again");
+          check(await page.eval<number>(`window.__submissionAnnouncements`) === 2, "the submission detail is announced once per attempt");
+        } finally {
+          await page.send("Fetch.continueRequest", { requestId: p.requestId });
+        }
+      }
     });
     try {
       await page.clickButton(o.button);
       const d1 = await waitDoneOrMessage();
       check(d1.item === "submit" && d1.message === C.stops.submit_failed, `a submission that did not get through, under 送出: "${d1.message}" (${d1.item})`);
+      check(!(await showsSubmissionDetail()), "the submission detail is hidden after a failed submission");
       check(JSON.stringify(await buttonTexts()) === JSON.stringify([C.read.read_again, C.progress.retry]), `stopped at 送出 (the PIN dropped after the second signature): 再讀一次卡片 and 再試一次: ${JSON.stringify(await buttonTexts())}`);
       if (o.screenshots) await screenshot(`${o.screenshots}-5-submit-failed`);
       await page.clickButton(C.progress.retry);
@@ -360,6 +393,7 @@ export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { but
     check((await page.text("[data-progress-expectation]")) === C.progress.expect, "in progress: a waiting-time expectation");
     const labels = (await items("progress")).map((i) => i.label);
     check(JSON.stringify(labels.slice(2)) === JSON.stringify([C.progress.witness, C.progress.prove, C.progress.submit]), `in progress: three proving and submission stages ${labels.slice(2)}`);
+    check(await page.eval<boolean>(`!document.querySelector('[data-list="progress"] [data-item="submit"]:not([data-state="now"]) .task-detail')?.checkVisibility()`), "the submission detail is hidden before submission");
     await page.waitFor<boolean>(`!!document.querySelector('[data-item="witness"]:is([data-state="now"], [data-state="done"])') || !!(${AFTER_SUBMISSION}) || null`, "witness preparation has started", 120_000);
     await noLinkOut("in progress");
     const threadsUsed = Number(await page.waitFor<string>(`document.querySelector('[data-list="progress"]')?.dataset.threads`, "the engine's threads", 30_000).catch(() => "0"));
@@ -375,6 +409,7 @@ export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { but
     const d = await waitDoneOrMessage();
     seen = d.done ? await readDone() : null;
     checkDone(o, seen, d.message);
+    check(!(await showsSubmissionDetail()), "the submission detail is hidden after submission");
   }
   await undoCapture?.();
   if (o.chosenOnNext) {
