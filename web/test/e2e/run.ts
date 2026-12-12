@@ -256,7 +256,7 @@ for (const { name, scenario } of cases) {
       storage: { localStorage: Record<string, string>; sessionStorage: number; indexedDB: string[]; caches: string[]; cookies: string };
     }>("window.iamrealProofReport", "browser proof report", 300_000);
     assert.equal(result.error, undefined);
-    if (name === testIssuer && scenario === "good") console.log("ok tree workers: 1, 2 and 4 match the shared vectors and fixed-seed trees");
+    if (name === testIssuer && scenario === "good") console.log("ok tree workers: 1, 2, 4 and 8 match the shared vectors and fixed-seed trees");
     if (scenario === "bad-key" || scenario === "short-key" || scenario === "stalled-key" || scenario === "bad-reactor") {
       const path = scenario === "bad-reactor" ? "/spartan/browser_proof.wasm" : provingKeyPath(circuitName);
       const stopped = { stop: { code: "artifact", path }, signed: 0 };

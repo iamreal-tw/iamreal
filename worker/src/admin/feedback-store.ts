@@ -20,6 +20,8 @@
 // the lifecycle rule deleted (`clearLeftOver`), before the oldest feedback's
 // date is published (index.ts), which would otherwise be held back by it.
 import { FEEDBACK_PREFIX, SCREENSHOT_OBJECT, SCREENSHOT_TYPES, type ScreenshotType, feedbackKeyOf, ownPrefixOf, screenshotKeyOf } from "../feedback.ts";
+import { isFaceCode } from "../face-list.ts";
+import { facePagePath } from "../pages/face-links.ts";
 import { visibleStrings, visibleText } from "../visible-text.ts";
 
 /** The four states (ADR-0041): 新的, 待處理, 不處理, 處理完. */
@@ -216,6 +218,36 @@ export async function glanceOf(bucket: R2Bucket, name: string, chars: number): P
   const message = f.message.replace(/\s+/g, " ").trim();
   const cut = [...message];
   return { opening: cut.length > chars ? `${cut.slice(0, chars).join("")}…` : message, client: f.device.client, email: f.email !== null };
+}
+
+/** A pasted return link may include the fragment that focuses the report link. */
+const openingLink = (message: string): string => message.split("\n", 1)[0]!.trim().replace(/#report-problem$/, "");
+
+/** Only the canonical public link of this site's face, on the first line of the editable text. */
+export function reportedFaceCode(message: string, siteRoot: string): string | null {
+  const prefix = new URL(facePagePath(""), siteRoot).href;
+  const line = openingLink(message);
+  const code = line.slice(prefix.length);
+  return line.startsWith(prefix) && isFaceCode(code) ? code : null;
+}
+
+export interface RelatedReports {
+  readonly matches: readonly (Pick<Listed, "name" | "marks"> & { readonly sameMessage: boolean })[];
+  readonly before: string | null;
+}
+
+/** Search a bounded batch of retained feedback without adding an index or reading screenshots. */
+export async function relatedReports(bucket: R2Bucket, listed: readonly Listed[], href: string, report: { name: string; message: string }, before: string | null): Promise<RelatedReports> {
+  const batchSize = 20;
+  const candidates = listed.filter(({ name }) => name !== report.name && (before === null || name < before)).slice(-(batchSize + 1)).reverse();
+  const batch = candidates.slice(0, batchSize);
+  const matches = await Promise.all(batch.map(async ({ name, marks }) => {
+    const object = await bucket.get(feedbackKeyOf(name));
+    if (object === null) return [];
+    const { message } = readStored(await object.text(), name);
+    return openingLink(message) === href ? [{ name, marks, sameMessage: message.trim() === report.message.trim() }] : [];
+  }));
+  return { matches: matches.flat(), before: candidates.length > batchSize ? batch.at(-1)!.name : null };
 }
 
 /**
