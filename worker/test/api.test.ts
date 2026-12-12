@@ -128,15 +128,22 @@ const PRODUCTION_SCOPE = "iamreal:public:0_______________";
 
 test("submit timing is live only for counted test-site submissions with the switch on", async (t) => {
   let optedIn: string | undefined;
+  let failure: "unavailable" | "disconnected" | undefined;
   const container = createServer((request, response) => {
     if (request.url === "/crl-tree") return sendTreeRoot(request, response);
     optedIn = request.headers["x-iamreal-submit-timing"] as string | undefined;
     request.resume();
-    request.on("end", () => response.writeHead(200, {
-      "X-Iamreal-Submit-Timing": "1",
-      "X-Iamreal-Container-Timing": "1,3200",
-      "X-Iamreal-Verifier-Timing": "1,4200,750",
-    }).end("valid\n"));
+    request.on("end", () => {
+      if (failure === "disconnected") return response.destroy();
+      if (failure === "unavailable") {
+        return response.writeHead(503, { "X-Iamreal-Verifier-Timing": "1,4200" }).end();
+      }
+      return response.writeHead(200, {
+        "X-Iamreal-Submit-Timing": "1",
+        "X-Iamreal-Container-Timing": "1,3200",
+        "X-Iamreal-Verifier-Timing": "1,4200,750",
+      }).end("valid\n");
+    });
   });
   await new Promise<void>((resolve) => container.listen(0, "127.0.0.1", resolve));
   t.after(() => {
@@ -192,6 +199,28 @@ test("submit timing is live only for counted test-site submissions with the swit
         });
         for (const duration of [before_verify_ms, verifier_rtt_ms, accept_ms, total_ms]) {
           assert.ok(Number.isInteger(duration) && duration >= 0);
+        }
+
+        for (const [outage, keyLoaded, keyLoadMs] of [
+          ["unavailable", true, 4200],
+          ["disconnected", null, null],
+        ] as const) {
+          await t.test(`timing preserves the API error when the verifier is ${outage}`, async (t) => {
+            failure = outage;
+            t.after(() => { failure = undefined; });
+            const response = await send(await worker.issueChallenge());
+            assert.equal(response.status, 500);
+            assert.deepEqual(await jsonOf(response), { error: "internal" });
+            for (const [name] of response.headers) assert.doesNotMatch(name, /^x-iamreal-.*timing$/i);
+            const id = response.headers.get("X-Request-Id");
+            const line = worker.logLines().find((line) => line.includes('"event":"submit_timing"') && line.includes(`"id":"${id}"`));
+            assert.ok(line);
+            const event = JSON.parse(line);
+            assert.equal(event.key_loaded, keyLoaded);
+            assert.equal(event.key_load_ms, keyLoadMs);
+            assert.equal(event.verify_ms, null);
+            assert.equal(event.accept_ms, null);
+          });
         }
       }
     });

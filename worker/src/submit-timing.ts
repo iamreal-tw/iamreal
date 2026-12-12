@@ -21,7 +21,7 @@ export interface VerificationTiming {
 
 /**
  * Private HTTP response formats: cold,ready_ms from the DO, and
- * loaded,key_load_ms,verify_ms from Python. Flags are 0 or 1.
+ * loaded,key_load_ms[,verify_ms] from Python. Flags are 0 or 1.
  */
 export function readVerificationTiming(headers: Headers, timing: VerificationTiming): void {
   const container = /^([01]),([0-9]{1,6})$/.exec(headers.get(CONTAINER_TIMING_HEADER) ?? "");
@@ -30,13 +30,13 @@ export function readVerificationTiming(headers: Headers, timing: VerificationTim
     timing.readyMs = Number(container[2]);
   }
 
-  const verifier = /^([01]),([0-9]{1,6}),([0-9]{1,6})$/.exec(headers.get(VERIFIER_TIMING_HEADER) ?? "");
+  const verifier = /^([01]),([0-9]{1,6})(?:,([0-9]{1,6}))?$/.exec(headers.get(VERIFIER_TIMING_HEADER) ?? "");
   if (verifier !== null) {
     const keyLoaded = verifier[1] === "1";
     const keyLoadMs = Number(verifier[2]);
     if (!keyLoaded && keyLoadMs !== 0) return;
     timing.keyLoaded = keyLoaded;
     timing.keyLoadMs = keyLoadMs;
-    timing.verifyMs = Number(verifier[3]);
+    if (verifier[3] !== undefined) timing.verifyMs = Number(verifier[3]);
   }
 }

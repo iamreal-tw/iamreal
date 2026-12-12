@@ -8,7 +8,7 @@ iOS 的完整過卡測試在同一台 runner 跑模擬器和原生 HTTP 驗證�
 
 ### 測試網站的送出耗時量測
 
-量測期間在 `wrangler.jsonc` 的 `env.test.vars` 設 `SUBMIT_TIMING: "1"`，照[測試環境部署](deploy-test.md)部署。Worker 只在 `PROOF_LOG_KIND` 為 `test` 時接受這個開關。**量完改為 `"0"` 並重新部署。** Workers Logs 保存維持關閉，查閱時開 Workers & Pages → `iamreal-test` → Logs → Live，篩選 `submit_timing`。 [Cloudflare 即時紀錄](https://developers.cloudflare.com/workers/observability/logs/real-time-logs/)
+量測期間在 `wrangler.jsonc` 的 `env.test.vars` 設 `SUBMIT_TIMING: "1"`，照[測試環境部署](deploy-test.md)部署。Worker 只在 `PROOF_LOG_KIND` 為 `test` 時接受這個開關。**量完改為 `"0"` 並重新部署。** 先請維護者在 Cloudflare 儀表板確認 Workers Logs 保存關閉，再開 Workers & Pages → `iamreal-test` → Logs → Live，篩選 `submit_timing`。 [Cloudflare 即時紀錄](https://developers.cloudflare.com/workers/observability/logs/real-time-logs/)
 
 也可在 `worker/` 使用已放入環境的測試部署權杖（`CLOUDFLARE_API_TOKEN` 和 `CLOUDFLARE_ACCOUNT_ID`），不用 `wrangler login`。
 
@@ -19,7 +19,7 @@ pnpm exec wrangler tail --env test --env-file=/dev/null --format json --method P
 
 原始 tail 的請求標頭可能帶 IP，**不要保存原始輸出或貼到 issue、PR 或聊天**。只擷取 `submit_timing` 事件，回報時分享不含請求編號的彙整。這是 Worker 的即時輸出。原有連線紀錄及其保存期限見[連線紀錄](connection-log.md)。
 
-維護者用測試網站支援的卡片，固定裝置和網路。閒置超過五分鐘後送第一筆 G2，接著同代再送一筆，換 G3 再送。同樣從 G3 開始跑一輪，對照反向換代。每筆用新題目。用 `cold_start` 確認是否啟動或共等該次啟動，用 `key_loaded` 確認是否載入。窗口內未收到事件或實例仍暖時，另記量測條件並補跑。
+維護者用 G3 卡片，固定裝置和網路。每輪先閒置超過 5 分鐘，送 G3 第一筆，緊接用同代再送一筆，重複兩到三輪。有兩代卡時，可在同代兩筆後換另一代送一筆，再緊接用換代後的同代送一筆。另從另一代起跑一輪，以量到兩個方向。每筆用新題目。用 `cold_start` 確認是否啟動或共等該次啟動，用 `key_loaded` 確認是否載入。沒有收到事件，或預期冷啟動的首筆顯示實例仍暖時，另記量測條件並補跑。
 
 一筆已計入題目送出次數的請求，若 Worker 準備好回應，會輸出一行 JSON。用 `id` 對應回應的 `X-Request-Id`，`issuer` 是 G2 或 G3。各耗時都是毫秒：
 
@@ -33,7 +33,7 @@ pnpm exec wrangler tail --env test --env-file=/dev/null --format json --method P
 | `accept_ms` | Worker 等證明紀錄的 `accept` RPC，含紀錄規則與寫入 |
 | `total_ms` | API 進入到回應準備好，未含裝置往返或後續連線紀錄寫入 |
 
-未執行或拿不到的段落為 `null`。雲端 Worker 及 Durable Object 的時鐘只在 I/O 後前進，純 CPU 工作可能反映在下一段或未計入。Python 的金鑰與驗證時間另以單調時鐘計。 [Cloudflare 計時](https://developers.cloudflare.com/workers/runtime-apis/performance/)
+未執行或拿不到的段落為 `null`。若金鑰已就緒，驗證服務隨後以 HTTP 回報失敗或逾時，事件仍會記下 `key_loaded` 和 `key_load_ms`。雲端 Worker 及 Durable Object 的時鐘只在 I/O 後前進，純 CPU 工作可能反映在下一段或未計入。Python 的金鑰與驗證時間另以單調時鐘計。 [Cloudflare 計時](https://developers.cloudflare.com/workers/runtime-apis/performance/)
 
 ### 載入金鑰與驗一份證明
 

@@ -109,12 +109,13 @@ class Verifier:
                 if self.report_errors:
                     print(f"Local verifier: key load ready; key={key_state} digest={digest} "
                           f"pid={self.child.pid} elapsed={monotonic() - began:.3f}s", file=sys.stderr, flush=True)
+            if timing is not None:
+                timing.update(key_loaded=key_state != "reused", key_load_ms=key_load_ms)
             frame = struct.pack(">II", proof_bytes, input_count) + body
             verify_started = monotonic() if timing is not None else 0
             verdict = self.exchange(self.verdict_timeout, (b"valid\n", b"invalid\n"), key_state, frame)
             if timing is not None:
-                timing.update(key_loaded=key_state != "reused", key_load_ms=key_load_ms,
-                              verify_ms=round((monotonic() - verify_started) * 1_000))
+                timing["verify_ms"] = round((monotonic() - verify_started) * 1_000)
             return verdict
         except OSError:
             self.close()
@@ -185,9 +186,11 @@ class ProofHandler(BaseHTTPRequestHandler):
         self.timing_status = status
         self.send_response(status)
         self.send_header("Content-Length", str(len(body)))
-        if timing is not None:
-            self.send_header("X-Iamreal-Verifier-Timing",
-                             f"{int(timing['key_loaded'])},{timing['key_load_ms']},{timing['verify_ms']}")
+        if timing:
+            value = f"{int(timing['key_loaded'])},{timing['key_load_ms']}"
+            if "verify_ms" in timing:
+                value += f",{timing['verify_ms']}"
+            self.send_header("X-Iamreal-Verifier-Timing", value)
         self.end_headers()
         self.wfile.write(body)
 
@@ -220,7 +223,7 @@ class ProofHandler(BaseHTTPRequestHandler):
         except OSError as error:
             if self.server.verifier.report_errors:
                 print(f"Local verifier: {error}", file=sys.stderr, flush=True)
-            self.reply(503)
+            self.reply(503, timing=timing)
             return
         self.reply(200, verdict, timing)
 

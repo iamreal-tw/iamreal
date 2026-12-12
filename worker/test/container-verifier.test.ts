@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import type { VerificationTiming } from "../src/submit-timing.ts";
@@ -123,6 +124,45 @@ function endpoint(url: string): URL {
   assert.notEqual(result.port, "61161");
   return result;
 }
+
+test("the Python verifier reports the key load after a failed or timed-out verdict", async (t) => {
+  const { startNativeContainer } = await import("./native-container.ts");
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-verifier-failure-"));
+  let server: Awaited<ReturnType<typeof startNativeContainer>> | undefined;
+  t.after(async () => {
+    await server?.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const verifier = join(dir, "fake-verifier");
+  writeFileSync(verifier, `#!/usr/bin/env python3
+import sys
+import time
+
+sys.stdout.buffer.write(b"ready\\n")
+sys.stdout.buffer.flush()
+length = 8 + int(sys.argv[3]) + 32 * int(sys.argv[4])
+frame = sys.stdin.buffer.read(length)
+if frame[8] == 0:
+    sys.exit(1)
+time.sleep(5)
+`, { mode: 0o700 });
+  server = await startNativeContainer(dir, { artifacts: dir, verifier, verdictTimeoutSeconds: 1 });
+  const target = new URL(`/verify/${record.circuit}`, endpoint(server.origin));
+  for (const [scenario, firstByte] of [["process exits", 0], ["verdict times out", 1]] as const) {
+    await t.test(scenario, async () => {
+      const bytes = proof("valid.proof");
+      bytes[0] = firstByte;
+      const response = await fetch(target, {
+        method: "POST",
+        headers: { "X-Iamreal-Submit-Timing": "1" },
+        body: Buffer.concat([bytes, proof("public-inputs.bin")]),
+      });
+      assert.equal(response.status, 503);
+      assert.equal(await response.text(), "");
+      assert.match(response.headers.get("X-Iamreal-Verifier-Timing") ?? "", /^1,[0-9]{1,6}$/);
+    });
+  }
+});
 
 test("the HTTP verifier agrees with the shared Spartan2 vectors", { skip: !origin }, async () => {
   const base = endpoint(origin!);
