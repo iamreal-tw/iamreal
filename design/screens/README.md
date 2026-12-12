@@ -50,17 +50,17 @@ Android 的圖，功能的 PR 不重拍、不提交；要換的時候另開一�
 ```
 pnpm screens          # 全部：網站，加上兩個 app（要 Mac、Xcode、開著的 Android 模擬器）
 pnpm screens web      # 網站的全部
-pnpm screens pages    # 只拍訪客的頁面，不用 bb，一分鐘以內
+pnpm screens pages    # 只拍訪客的頁面，一分鐘以內
 ```
 
 | 組 | 拍什麼 | 另外要什麼 |
 |---|---|---|
 | `pages` | 訪客的頁面 | 無 |
-| `card-proof` | 網頁的過卡流程（跑 `pnpm test:ui`） | `IAMREAL_BB`、`pnpm fetch-crs`（[怎麼單獨執行和測試](../../web/docs/run-and-test.md)） |
+| `card-proof` | 網頁的過卡流程（跑 `pnpm test:ui`） | 依[瀏覽器測試的準備步驟](../../web/docs/run-and-test.md)重建電路產物，建置本機驗證器、建樹指令和 WASM |
 | `studio` | 設計師後台（跑 `test/worker-studio.ts`） | 無 |
 | `maintainer` | 維護者看數字的那一頁 | 無 |
 | `ios` | 實作版（iOS）的那幾張 | 先在 `ios/` 跑 `./build-core.sh simulator`；模擬器不是 iPhone 17 時設 `IAMREAL_IOS_DESTINATION` |
-| `android` | 實作版（Android）的那幾張 | `IAMREAL_BB`、一個開著的模擬器（[模擬器上過一次卡](../../android/docs/build.md#模擬器上過一次卡)） |
+| `android` | 實作版（Android）的那幾張 | 依[模擬器上過一次卡](../../android/docs/build.md#模擬器上過一次卡)準備電路產物、本機驗證器和建樹指令，並開啟模擬器 |
 
 網站的每一組都要 Chrome；不在 macOS 預設的位置時設 `CHROME`。`--out <目錄>` 寫到別的地方；`--last-run` 拿測試上一次拍的，不重跑測試。
 

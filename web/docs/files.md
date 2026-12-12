@@ -18,8 +18,8 @@
 | `src/card/` | 卡片的介面、元件的橋接（`hipki.ts`）、假卡片 |
 | `src/storage.ts` | 儲存：清冊編號（另一樣是 `src/counts.ts` 的過卡裝置編號） |
 | `src/counts.ts` | 使用統計（[使用統計](counts.md)）：停止原因對到哪個代碼、過卡裝置編號和嘗試編號、瀏覽器和系統的類別、送出 |
-| `circuits/` | 編譯好的電路，見裡面的 `README.md` |
-| `scripts/` | `build-wasm.sh` 建置網頁證明器與見證計算器。下載通用參數和整理 Noir 產物的腳本供凍結版測試使用 |
+| `circuits/` | 凍結的 Noir 對照電路，見裡面的 `README.md` |
+| `scripts/` | `build-wasm.sh` 建置網頁證明器與見證計算器。`strip-circuit.mjs` 整理凍結 Noir 對照電路的編譯輸出 |
 | `test/` | 測試；`test/fixtures/` 是測試金鑰做的憑證、清冊和假伺服器（Node 裡的測試用）；`test/generate/` 從它們產生 `spec/vectors/` 的標準答案（不是測試，`pnpm test` 不跑）；`test/e2e/` 是無頭瀏覽器的測試、假元件、Worker 前面扮演資料網域的小服務（`worker-site.ts`）、量測。無頭瀏覽器的測試引用 `worker/test/` 的測試工具來啟動 Worker |
 
 瀏覽器的程式依賴此程式庫的 `protocol/`、`device-core/prover` 建出的 WASM 和固定版 Circom 產物。Vite、TypeScript、`@types/node` 的版本鎖在根目錄的 `pnpm-lock.yaml`。

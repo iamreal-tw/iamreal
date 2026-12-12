@@ -1,5 +1,5 @@
-# Writes the caches that pull request checks restore from main or their base
-# branch (ADR-0029). This is the only workflow with cache-mode: write.
+# Writes the caches that pull request checks restore from main (ADR-0029).
+# This is the only workflow with cache-mode: write.
 # The checks that restore caches have cache-mode: read. The deploys and
 # uploads have cache-mode: none (worker/test/workflows.ts). "Access
 # is enforced with scoped cache tokens, so a job cannot restore or save
@@ -7,11 +7,10 @@
 # cache-mode): that holds for whatever a step runs, not only for the cache
 # actions.
 #
-# GitHub lets a pull request restore caches created on its base branch and
-# the default branch ("Restrictions for accessing a cache"). Only pushes to
-# the branches listed below populate their caches. This workflow has a
-# read-only GITHUB_TOKEN and a scoped token for cache writes. Deployments and
-# uploads have no cache access.
+# GitHub lets a pull request restore caches created on the default branch
+# ("Restrictions for accessing a cache"). Only pushes to main populate the
+# caches. This workflow has a read-only GITHUB_TOKEN and a scoped token
+# for cache writes. Deployments and uploads have no cache access.
 #
 # Each job uses the build settings of its check, so that Cargo finds its
 # compiled dependencies in target/ and Gradle finds what it would have
@@ -32,19 +31,17 @@
 # ASCII only, comments included (worker/test/workflows.ts).
 name: cache
 
-# Remove integration/proof-migration when #1328 merges it into main.
 on:
   push:
     branches:
       - main
-      - integration/proof-migration
 
 permissions:
   contents: read
 
 cache-mode: write
 
-# Keep the running build and newest pending build for each branch.
+# Keep the running build and newest pending build.
 concurrency:
   group: cache-${{ github.ref }}
   cancel-in-progress: false

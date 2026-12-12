@@ -7,7 +7,7 @@
 - Android：`android/test/card-proof.ts`（[`android/README.md`「模擬器上過一次卡」](../../android/docs/build.md#模擬器上過一次卡)）
 - iOS：`CardProofTests`（[`ios/README.md`「用假卡片過卡」](../../ios/docs/build-and-test.md#用假卡片過卡)）
 
-它們需要模擬器、本機的後端和原生的 `bb`。合併之後，兩套都在 `main` 上跑：
+兩套都在模擬器上跑，使用本機 Worker、`iamreal-crl-root` 和 `spartan-verify`。合併之後，兩套都在 `main` 上跑：
 
 1. Android 的測試在 GitHub 上跑：`main` 每次合併之後，工作流程 [`android-flow`](../workflows/android-flow.yml) 跑一次（#911，[`../docs/README.md`「Android 的完整過卡流程」](../docs/android-flow.md#android-的完整過卡流程911)）
 2. iOS 的測試在維護者的電腦上跑：電腦每小時執行一次 [`full-flow.ts`](full-flow.ts)，在最新的 `main` 上跑這一套，再讀同一個提交在 GitHub 上的 Android 結果

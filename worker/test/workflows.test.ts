@@ -991,9 +991,9 @@ for (const check of REQUIRED_CHECKS) {
   }
 }
 
-// The caches (#203): only cache.yml, on pushes to the listed branches, may save one; checks.yml and checks-ios.yml only restore;
-// the other workflows use none. Each change here must be turned away for the reason given, not
-// only because a job is no longer the one written in test/workflows.ts.
+// The caches (#203): only cache.yml, on pushes to main, may save one.
+// Each change here must be turned away for the reason given, not only
+// because a job is no longer the one written in test/workflows.ts.
 const K = "cache.yml";
 const REGISTRY = cacheAt(C, "~/.cargo/registry");
 const TARGET = cacheAt(C, "device-core/target");
@@ -1051,7 +1051,7 @@ const CACHE_CHANGES: Record<string, { changes: Change[]; problem: RegExp }> = {
     changes: [replace(K, "on:\n", "on:\n  workflow_dispatch:\n")],
     problem: CACHE_TRIGGER_PROBLEM,
   },
-  "cache.yml also on a push to a different integration branch": {
+  "cache.yml also on a push to an integration branch": {
     changes: [replace(K, "      - main\n", "      - main\n      - integration/other\n")],
     problem: CACHE_TRIGGER_PROBLEM,
   },

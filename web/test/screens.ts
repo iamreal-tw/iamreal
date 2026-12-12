@@ -17,7 +17,7 @@
 //   pages        a production proof log of made-up card proofs in the test
 //                Worker (worker/test/harness.ts), each page opened in headless
 //                Chrome; nothing is asked of Threads or any other site
-//   card-proof   pnpm test:ui (needs IAMREAL_BB and pnpm fetch-crs, web/README.md)
+//   card-proof   pnpm test:ui (circuit artifacts and local tools, web/docs/run-and-test.md)
 //   studio       test/worker-studio.ts
 //   maintainer   worker/test/maintainer-page-browser.ts
 //   ios          ios/Tests/ScreensTests.swift in a simulator (a Mac, and ios/build-core.sh simulator first;

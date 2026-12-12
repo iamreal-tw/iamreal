@@ -764,7 +764,7 @@ changed:
 
 ### When proofs can no longer be trusted
 
-This is the one exception. If a circuit lacks a constraint, if Barretenberg
+This is the one exception. If a circuit lacks a constraint, if the proof verifier
 accepts a proof it should not, or if a MOICA issuer key leaks, someone can
 make valid proofs in bulk. Forged records then re-verify like real ones,
 and the promise above cannot keep them valid for good. The records of one

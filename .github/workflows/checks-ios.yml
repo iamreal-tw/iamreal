@@ -37,7 +37,7 @@
 # checkout's spartan-verify and independent Go command.
 #
 # cargo's registry and device-core/target/ are restored from the caches
-# cache.yml saved on the base or default branch, with exact key matches.
+# cache.yml saved on main, with exact key matches.
 # The target/ archive contains compiled dependencies. Cargo builds the two
 # workspace crates from this checkout (#1380). The uploads have cache-mode: none.
 #
