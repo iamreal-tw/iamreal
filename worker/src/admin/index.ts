@@ -39,7 +39,7 @@ import { removeFromLocalCache } from "../local-cache.ts";
 import { publicSiteRoot } from "../pages/layout.ts";
 import { facePagePath } from "../pages/face-links.ts";
 import { thumbnailOf } from "../face-copies.ts";
-import { FACE_MOST_BYTES, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Setting, type Step, archivedFaceKey, facePageCopyKey, faceSmallPath, faceThumbnailPath, isCode } from "../face-list.ts";
+import { faceKey, FACE_MOST_BYTES, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Setting, type Step, archivedFaceKey, facePageCopyKey, faceSmallPath, faceThumbnailPath, isCode } from "../face-list.ts";
 import { OFFICIAL } from "../generated-id.ts";
 import { cardFacesOf } from "../card-faces.ts";
 import { facesOf, listFace } from "../faces.ts";
@@ -52,6 +52,8 @@ import { SERIES_PROBLEMS, SETTING_PROBLEMS, arrangePage, faceIdIn, listId } from
 import { type FaceForm, PICTURE_NOT_MOVED, RELIST_PROBLEMS, UNLIST_REASON_REQUIRED, facesPage, listFacePage, listProblem, relistPage, unlistPage } from "./faces-page.ts";
 import { type Frame, sectionOf } from "./frame.ts";
 import { type ListItem, type Switches, cardProofsOf, cardProofsPage, deletion, feedbackPage, type Marked, listPage, noPage, overviewPage, problemPage } from "./pages.ts";
+import { patrolQueue, resolveConcern } from "./face-patrol.ts";
+import { patrolPage, staleCasePage } from "./patrol-page.ts";
 import { readReviewCounts } from "./review-counts.ts";
 import { displayStopsOf } from "../display-stops.ts";
 import { proofLogOf } from "../proof-log.ts";
@@ -557,6 +559,23 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /admin/display-stops/set": (asked) => turnOwnerSetting(asked, "set"),
   "POST /admin/display-stops/clear": (asked) => turnOwnerSetting(asked, "clear"),
   "POST /admin/display-stops/reply": (asked) => turnDisplayStop(asked, "reply"),
+  "GET /admin/patrol": async asked => page(200, patrolPage(await frameOf(asked), await patrolQueue(asked.env.DATA, asked.env.CONNECTION_LOG, now))),
+  "GET /admin/patrol/image": async asked => {
+    const { env, url } = asked;
+    const cases = await patrolQueue(env.DATA, env.CONNECTION_LOG, now);
+    const item = cases.find(c => c.code === url.searchParams.get("code") && c.version === url.searchParams.get("version"));
+    const file = item && await env.DATA.get(faceKey(item.sha256));
+    return file ? answer(200, { "Content-Type": "image/png" }, file.body) : notFound(asked);
+  },
+  "POST /admin/patrol": async asked => {
+    const form = await formOf(asked.request);
+    const code = form?.get("code");
+    const version = form?.get("version");
+    const result = form?.get("result");
+    if (!code || !version || (result !== "dismissed" && result !== "handled")) return notForm(asked, "/admin/patrol");
+    const saved = await resolveConcern(asked.env.DATA, asked.env.CONNECTION_LOG, now, code, version, result);
+    return saved ? seeOther(`/admin/patrol#${code}`) : page(409, staleCasePage(await frameOf(asked)));
+  },
   "GET /admin/faces": async (asked) => {
     const faces = facesOf(asked.env);
     const [frame, now, reasons] = await Promise.all([frameOf(asked), faces.now(), faces.unlistReasons()]);

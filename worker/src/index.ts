@@ -7,6 +7,7 @@
 // studio may ask (for-studio.ts), which no domain leads to.
 import { CRL_CATCH_UP_MS, CRL_SOURCES, CRL_TIMEOUT_MS, CRL_TREE_TIMEOUT_MS, ISSUERS, now } from "#target";
 import { admin, isAdminHost, isAdminPath, notOnThisDomain } from "./admin/index.ts";
+import { runPatrol } from "./admin/face-patrol.ts";
 import { clearLeftOver } from "./admin/feedback-store.ts";
 import { api, isApiPath } from "./api.ts";
 import { cardFacesOf } from "./card-faces.ts";
@@ -71,6 +72,10 @@ export default {
     // cannot be listed or the file cannot be written, the file keeps its earlier time, which is what a check
     // from outside sees; here it is one line in the live log.
     const time = now();
+    // Start expiry immediately, independently of the mirror or publishing.
+    const patrol = runPatrol(env.DATA, env.CONNECTION_LOG, now).catch(() => {
+      console.error(JSON.stringify({ event: "face_patrol_incomplete" }));
+    });
     // A bucket that does not answer must not keep the mirror waiting: half a minute, then it is this hour's trouble.
     const inTime = async <T>(work: Promise<T>): Promise<T> => {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -158,7 +163,7 @@ export default {
     } catch (e) {
       console.error(JSON.stringify({ event: "count_totals_not_made", error: e instanceof Error ? e.name : "unknown" }));
     }
-    await verifierStats;
+    await Promise.all([patrol, verifierStats]);
     if (mirrorFailed !== null) throw mirrorFailed.error;
   },
 } satisfies ExportedHandler<Env>;

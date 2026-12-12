@@ -208,6 +208,31 @@ type ThreadsChange = { email: string } | "saved" | "confirmation_updated" | "gon
 type ThreadsChangeForm = "request" | "renew" | "cancel";
 type ThreadsPublication = "changed" | "no_proof" | "change_unavailable";
 
+/** Private inventory for the local rehearsal only. No designer, email or
+ * draft contents leave the accounts object. A withdrawal kept submitted. */
+export type LegacyWork = {
+  id: string;
+  revision: number;
+  state: WorkState | "withdrawn";
+  code: string | null;
+  takedown_for: string | null;
+};
+
+export function legacyInventory(sql: SqlStorage): LegacyWork[] {
+  return sql.exec<LegacyWork>(`SELECT id, revision, code, takedown_for,
+    CASE WHEN state = 'draft' AND submitted IS NOT NULL THEN 'withdrawn' ELSE state END AS state
+    FROM works ORDER BY id`).toArray();
+}
+
+/** No migration on startup. Only the test build exposes this operation.
+ * Compare the revision again after the lookup, including for owner edits. */
+export function returnLegacyDraft(sql: SqlStorage, work: LegacyWork): boolean {
+  const state = work.state === "withdrawn" ? "draft" : work.state;
+  return sql.exec(`UPDATE works SET state = 'draft', submitted = NULL, terms = NULL, code = NULL, revision = revision + 1
+    WHERE id = ? AND revision = ? AND state = ? AND submitted IS NOT NULL AND listed IS NULL`,
+    work.id, work.revision, state).rowsWritten === 1;
+}
+
 export class Accounts extends DurableObject<Env> {
   // Keep each designer’s updates in order across the service call and account disabling.
   #accountChanges = new Map<string, Promise<unknown>>();
@@ -1004,14 +1029,16 @@ export class Accounts extends DurableObject<Env> {
    * The back end listed a work: its code, its series' and where its picture is are kept, and the whole picture, which is
    * public now, is deleted. The email of its designer, who is to be told; `listed` for one that was by another press of
    * the button; null for one that is not here any more. Taken for a work that is back in review too: a press that
-   * was refused may have come between, and what is listed is.
+   * was refused may have come between, and what is listed is. Recovering
+   * a lost receipt instead requires the exact approval that was checked.
    */
-  async wasListed(id: string, face: { readonly code: string; readonly series: string | null; readonly picture: string }, time: number): Promise<{ readonly email: string } | "listed" | null> {
+  async wasListed(id: string, face: { readonly code: string; readonly series: string | null; readonly picture: string }, time: number, recoveryRevision?: number): Promise<{ readonly email: string } | "listed" | null> {
     return this.ctx.storage.transactionSync(() => {
       const sql = this.ctx.storage.sql;
-      const row = sql.exec<{ email: string; state: WorkState }>("SELECT a.email AS email, w.state AS state FROM works w JOIN accounts a ON a.designer = w.designer WHERE w.id = ?", id).toArray()[0];
+      const row = sql.exec<{ email: string; state: WorkState; revision: number }>("SELECT a.email AS email, w.state AS state, w.revision FROM works w JOIN accounts a ON a.designer = w.designer WHERE w.id = ?", id).toArray()[0];
       if (row === undefined) return null;
       if (row.state === "listed") return "listed";
+      if (recoveryRevision !== undefined && (row.state !== "approved" || row.revision !== recoveryRevision)) return null;
       sql.exec("UPDATE works SET state = 'listed', code = ?, listed = ?, picture = ?, reason = NULL, reason_rules = NULL, revision = revision + 1 WHERE id = ?", face.code, time, face.picture, id);
       if (face.series !== null) sql.exec("UPDATE series SET code = ? WHERE id = (SELECT series FROM works WHERE id = ?)", face.series, id);
       sql.exec("DELETE FROM pictures WHERE work = ? AND kind = 'whole'", id);
