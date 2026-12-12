@@ -24,6 +24,20 @@ const voided: string[] = [];
 let failPage = false;
 const completed = new Map<string, string>();
 const acknowledged = new Set<string>();
+// Hold just the first successful lookup, leaving the other HTTP calls free to finish.
+const holds = new Map<string, () => Promise<void>>();
+function holdLookup(key: string) {
+  let signal!: () => void;
+  let release!: () => void;
+  const arrived = new Promise<void>(resolve => { signal = resolve; });
+  const resume = new Promise<void>(resolve => { release = resolve; });
+  holds.set(key, () => {
+    holds.delete(key);
+    signal();
+    return resume;
+  });
+  return { arrived, release };
+}
 const server = createServer(async (req, res) => {
   let body = "";
   for await (const chunk of req) body += chunk;
@@ -82,6 +96,7 @@ const server = createServer(async (req, res) => {
     if (key === "lost-pending") return json({ purchaseStateContext: { purchaseState: "PENDING" }, testPurchaseContext: {}, productLineItem: [{ productId: product }] });
   }
   if (key === "slow") return json({}, 429);
+  await holds.get(key)?.();
   if (!completed.has(key)) completed.set(key, clock.toISOString());
   return json({
     productLineItem: [{ productId: key === "wrong" ? "another" : product, productOfferDetails: { quantity: 1 } }],
@@ -233,6 +248,8 @@ test("a rotated key cannot unlock a job, expiration removes it even if the shop 
 });
 
 test("a daily refund after rebuild removes only the current assignment and cannot be undone by stale Play replies", async () => {
+  await freshShop();
+  await worker.runSchedule();
   const id = newCard();
   const { face_permit } = await mustSubmit(worker, await sub(worker, id, root, "threads:alice"), "threads first");
   const choice = { face_permit, scoped_id: id, scope_string: TEST_SCOPE, face: "paid", store: "google", credential: token };
@@ -388,4 +405,68 @@ test("without an acknowledgement key the shop still collects revocations and ale
   assert.deepEqual(await register(key), error("busy", 503));
   await worker.setSettings(settings);
   assert.deepEqual(await register(key), error("purchase_revoked"));
+});
+
+async function permittedCard(credential: string) {
+  const scoped_id = newCard();
+  const { face_permit } = await mustSubmit(worker, await sub(worker, scoped_id, root, "threads:alice"), "threads first");
+  return {
+    choose: () => post("card-face", { face_permit, scope_string: TEST_SCOPE, scoped_id, face: "paid", store: "google", credential }),
+    page: async () => (await worker.fetch("/p/" + scoped_id.slice(0, 10))).text(),
+  };
+}
+
+test("a void before the first local record defeats a delayed successful restore", { timeout: 15000 }, async () => {
+  await freshShop();
+  const key = "void-before-first";
+  acknowledged.add(key);
+  const a = await permittedCard(key);
+  const hold = holdLookup(key);
+  const pending = a.choose();
+  try {
+    await hold.arrived;
+    voided.push(key);
+    await worker.runSchedule();
+  } finally {
+    hold.release();
+  }
+  assert.deepEqual(await pending, error("purchase_revoked"));
+  assert.match(await a.page(), /proof-card face-island/);
+  assert.deepEqual(await register(key), error("purchase_revoked"));
+});
+
+test("two cards use the same purchase concurrently and only the last committed choice survives", { timeout: 15000 }, async () => {
+  await freshShop();
+  const key = "concurrent";
+  acknowledged.add(key);
+  const a = await permittedCard(key);
+  const b = await permittedCard(key);
+  const hold = holdLookup(key);
+  const first = a.choose();
+  try {
+    await hold.arrived;
+    assert.equal((await b.choose()).status, 200);
+    assert.match(await b.page(), /proof-card face-picture/);
+  } finally {
+    hold.release();
+  }
+  assert.equal((await first).status, 200);
+  assert.match(await a.page(), /proof-card face-picture/);
+  assert.match(await b.page(), /proof-card face-island/);
+});
+
+test("a failed first scan keeps the same end but respects the moving 30-day lower bound", async () => {
+  await freshShop();
+  const latest = () => new URL(calls.filter(c => c.includes("startTime=")).at(-1)!.slice(4), "http://127.0.0.1").searchParams;
+  failPage = true;
+  try {
+    await worker.runSchedule();
+  } finally {
+    failPage = false;
+  }
+  const first = latest();
+  await advance(3600);
+  await worker.runSchedule();
+  assert.equal(latest().get("endTime"), first.get("endTime"));
+  assert.equal(Number(latest().get("startTime")) - Number(first.get("startTime")), 3600_000);
 });

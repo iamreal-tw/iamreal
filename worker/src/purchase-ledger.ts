@@ -25,7 +25,7 @@ export type Job = Purchase & Sealed;
 export type Status = "active" | "revoked" | "unacknowledged";
 
 export function statusOf(sql: SqlStorage, { store, tx, product }: Purchase): Status | null {
-  return sql.exec<{ status: Status }>("SELECT status FROM purchases WHERE store=? AND tx=? AND product=?", store, tx, product).toArray()[0]?.status ?? null;
+  return sql.exec<{ status: Status }>("SELECT status FROM purchases WHERE store=? AND tx=? AND (product=? OR status='revoked')", store, tx, product).toArray()[0]?.status ?? null;
 }
 
 // Called only inside the same transaction as the new selection or revocation.
@@ -35,7 +35,10 @@ function detach(sql: SqlStorage, store: string, tx: string): void {
 }
 
 export function revoke(sql: SqlStorage, store: string, tx: string): void {
-  sql.exec("UPDATE purchases SET status='revoked' WHERE store=? AND tx=?", store, tx);
+  // A void can arrive before the very first lookup returns. No product is
+  // known in that case. Empty is never a valid product in the catalog.
+  sql.exec(`INSERT INTO purchases(store,tx,product,status) VALUES (?,?,'','revoked')
+            ON CONFLICT(store,tx) DO UPDATE SET status='revoked'`, store, tx);
   sql.exec("DELETE FROM ack_jobs WHERE store=? AND tx=?", store, tx);
   detach(sql, store, tx);
 }
