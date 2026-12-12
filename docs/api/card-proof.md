@@ -28,6 +28,10 @@ The state of one card, as computed by the record rules. See [`card-proof/card-st
 
 Submits one card proof: the card's whole list of accounts. See [`card-proof/records.md`](card-proof/records.md).
 
+## `POST /api/v1/purchases`
+
+Registers a store purchase without a card. See [`card-proof/purchases.md`](card-proof/purchases.md).
+
 ## `POST /api/v1/card-face`
 
 Chooses a face for a card, with the permit its last card proof gave. See [`card-proof/card-face.md`](card-proof/card-face.md).
