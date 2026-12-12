@@ -4,13 +4,13 @@
 // to the simulated R2 bucket, and sets its clock. Nothing here needs a
 // Cloudflare account, and nothing sends a request to MOICA.
 import { spawn } from "node:child_process";
-import { copyFileSync, cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { Agent, type IncomingMessage, type Server, type ServerResponse, createServer, request as httpRequest } from "node:http";
 import type { AddressInfo, Socket } from "node:net";
 import { join } from "node:path";
 import { setImmediate } from "node:timers/promises";
 import * as zlib from "node:zlib";
-import { createTestHarness, unstable_readConfig } from "wrangler";
+import { type Unstable_RawConfig, createTestHarness, experimental_readRawConfig, unstable_readConfig } from "wrangler";
 import { siteHeaders } from "../scripts/site-files.ts";
 import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import type { NewestCrls } from "../src/crl-index.ts";
@@ -617,13 +617,14 @@ export interface StartOptions {
 /** The bindings of the per-IP limits (wrangler.jsonc, "ratelimits"). */
 export type RateBinding = "RATE_CHALLENGES" | "RATE_CARD_STATE" | "RATE_RECORDS" | "RATE_CARD_FACE" | "RATE_PUBLIC_READS" | "RATE_PAGES" | "RATE_COUNTS" | "RATE_FEEDBACK" | "RATE_FACE_PREVIEWS" | "RATE_CARD_PAGES";
 
-/** The text of wrangler.jsonc with the limit of each binding named in `limits` replaced. Throws if a binding is not there once. */
-export function withRateLimits(config: string, limits: Readonly<Partial<Record<RateBinding, number>>>): string {
-  let out = config;
+/** Replaces the specified limits in a copy of the test environment's configuration. */
+export function withRateLimits(config: Unstable_RawConfig, limits: Readonly<Partial<Record<RateBinding, number>>>): Unstable_RawConfig {
+  const out = structuredClone(config);
+  const bindings = out.env?.test?.ratelimits ?? [];
   for (const [name, limit] of Object.entries(limits)) {
-    const line = new RegExp(`("name": "${name}", "namespace_id": "[0-9]+", "simple": \\{ "limit": )[0-9]+(, "period": (?:10|60) \\})`, "g");
-    if ([...out.matchAll(line)].length !== 1) throw new Error(`wrangler.jsonc has no one line for the limit of ${name}`);
-    out = out.replace(line, `$1${limit}$2`);
+    const matching = bindings.filter((binding) => binding.name === name);
+    if (matching.length !== 1) throw new Error(`Expected exactly one test environment rate limit for ${name}`);
+    matching[0]!.simple.limit = limit;
   }
   return out;
 }
@@ -808,21 +809,23 @@ export async function minuteWithRoom(): Promise<void> {
 
 /** Builds the test build and starts it in the local workerd, with a fake MOICA that has no CRL yet. */
 export async function startWorker(options: StartOptions = {}): Promise<TestWorker> {
-  const moica = await FakeMoica.start();
+  // Validate the overrides before opening the fake MOICA server.
+  const { rawConfig } = experimental_readRawConfig({ config: join(WORKER_DIR, "wrangler.jsonc") });
+  const config = options.rateLimits === undefined ? rawConfig : withRateLimits(rawConfig, options.rateLimits);
+  config.dev = { ...config.dev, enable_containers: false };
   mkdirSync(join(WORKER_DIR, "test-output"), { recursive: true });
   const dir = mkdtempSync(join(WORKER_DIR, "test-output", "worker-"));
   // The assets resolve beside the copy. Only the Container tests start an
   // image, separately, with rebuilt keys. Most suites use the stand-in.
   const run = mkdtempSync(join(WORKER_DIR, "test-output", "run-"));
   copyFileSync(join(WORKER_DIR, "container.Dockerfile"), join(run, "container.Dockerfile"));
-  const configured = readFileSync(join(WORKER_DIR, "wrangler.jsonc"), "utf8")
-    .replace(/^\{/m, '{\n  "dev": { "enable_containers": false },');
-  writeFileSync(join(run, "wrangler.jsonc"), options.rateLimits === undefined ? configured : withRateLimits(configured, options.rateLimits));
+  writeFileSync(join(run, "wrangler.jsonc"), JSON.stringify(config));
   cpSync(join(WORKER_DIR, "site"), join(run, "site"), { recursive: true, filter: (source) => source !== join(WORKER_DIR, "site", "proof") });
   if (options.proofFiles !== undefined) cpSync(options.proofFiles, join(run, "site", "proof"), { recursive: true });
   // site/_headers in the repository is a test log's site's; a production log's has its own.
   if (options.settings?.PROOF_LOG_KIND === "production") writeFileSync(join(run, "site", "_headers"), siteHeaders("production"));
   const server = createTestHarness({ root: run, workers: [{ configPath: "wrangler.jsonc", env: "test", prebuiltWorkerDir: dir }, ...(options.alongside ?? [])] });
+  const moica = await FakeMoica.start();
   let url: URL;
   try {
     buildWorker("test", dir, {
@@ -836,7 +839,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
     });
     ({ url } = await server.listen());
   } catch (e) {
-    await moica.close();
+    await Promise.allSettled([server.close(), moica.close()]);
     rmSync(dir, { recursive: true, force: true });
     rmSync(run, { recursive: true, force: true });
     throw e;

@@ -7,9 +7,10 @@
 // that going over one takes a few requests; where a request comes from is
 // the header Cloudflare would set.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
+import { experimental_readRawConfig } from "wrangler";
 import { WORKER_DIR } from "./build.ts";
 import { block, copyLines, wantLines, wantPreview } from "./copy.ts";
 import { type RateBinding, type TestWorker, minuteWithRoom, startWorker, withRateLimits } from "./harness.ts";
@@ -206,22 +207,39 @@ describe("a request that is turned away leaves nothing", () => {
 });
 
 describe("the limits are settings", () => {
-  test("the Worker above runs with the numbers it was started with, not wrangler.jsonc's; the repository's file has one binding to each class, each with a namespace of its own", () => {
-    const config = readFileSync(join(WORKER_DIR, "wrangler.jsonc"), "utf8");
-    const limitOf = (text: string, name: string): number => Number(new RegExp(`"name": "${name}", "namespace_id": "[0-9]+", "simple": \\{ "limit": ([0-9]+), "period": 60 \\}`).exec(text)?.[1]);
+  test("rate limit overrides change only the requested values in the test environment", () => {
+    const { rawConfig: config } = experimental_readRawConfig({ config: join(WORKER_DIR, "wrangler.jsonc") });
+    const original = structuredClone(config);
+    const expected = structuredClone(config);
+    const testBindings = expected.env!.test!.ratelimits!;
     const changed = withRateLimits(config, LIMITS);
-    for (const [name, limit] of Object.entries(LIMITS)) {
-      assert.ok(limitOf(config, name) > limit, `${name}: the repository's limit is above the test's`);
-      assert.equal(limitOf(changed, name), limit);
+    assert.deepEqual(testBindings.map(({ name }) => name).sort(), Object.keys(LIMITS).sort());
+    for (const binding of testBindings) {
+      const limit = LIMITS[binding.name as RateBinding];
+      assert.match(binding.namespace_id, /^[0-9]+$/, `${binding.name}: the namespace is numeric`);
+      assert.equal(binding.simple.period, 60, `${binding.name}: the test uses fixed minute windows`);
+      assert.ok(binding.simple.limit > limit, `${binding.name}: the repository's limit is above the test's`);
+      binding.simple.limit = limit;
     }
-    // Nothing else of the file changes, and a binding that is not there is an error, not a silent no.
-    assert.equal(changed.replace(/"limit": [0-9]+/g, ""), config.replace(/"limit": [0-9]+/g, ""));
-    assert.throws(() => withRateLimits(config.replace("RATE_PAGES", "RATE_OTHER"), { RATE_PAGES: 1 }));
-    // Each counter is its own: no two bindings share a namespace, whichever pull requests added them, and there is one
-    // binding to each class the test limits.
-    const namespaces = [...config.matchAll(/"namespace_id": "([0-9]+)"/g)].map((m) => m[1]!);
-    assert.deepEqual(namespaces.filter((n, i) => namespaces.indexOf(n) !== i), [], "a namespace_id given to two bindings");
-    assert.equal(namespaces.length, Object.keys(LIMITS).length);
+    assert.deepEqual(changed, expected);
+    assert.deepEqual(config, original);
+
+    const testEnv = expected.env!.test!;
+    const pages = testBindings.find(({ name }) => name === "RATE_PAGES")!;
+    testEnv.ratelimits = testBindings.filter((binding) => binding !== pages);
+    assert.throws(() => withRateLimits(expected, { RATE_PAGES: 1 }), /exactly one test environment rate limit/);
+    testEnv.ratelimits = [...testBindings, pages];
+    assert.throws(() => withRateLimits(expected, { RATE_PAGES: 1 }), /exactly one test environment rate limit/);
+  });
+
+  test("a process with an invalid rate limit override can exit after startWorker rejects it", () => {
+    const result = spawnSync(process.execPath, ["--experimental-strip-types", "--input-type=module", "--eval", `
+      import assert from "node:assert/strict";
+      import { startWorker } from "./test/harness.ts";
+      await assert.rejects(startWorker({ rateLimits: { RATE_MISSING: 1 } }), /test environment rate limit for RATE_MISSING/);
+    `], { cwd: WORKER_DIR, encoding: "utf8", timeout: 15_000 });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stdout + result.stderr);
   });
 
   test("another Worker, started with another number for one class, stops that class at that number", async () => {
