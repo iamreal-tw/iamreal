@@ -266,6 +266,101 @@ figcaption { margin-top: 6px; }
 label.check { margin: 0 0 12px; font-weight: normal; }
 
 /* The work page has its own density and keeps the preview in the viewport. */
+/* The designer's home. The editor and review lists keep their compact rows. */
+body:has(.desk) .bar-in, main:has(> .desk) { max-width: 1920px; }
+body:has(.desk) .bar-in nav { display: none; }
+main:has(> .desk) { padding-top: 0; font-size: 14px; line-height: 1.65; }
+main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.desk { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: clamp(24px, 3vw, 48px); }
+.desk button { width: auto; min-height: 32px; margin: 0; padding: 4px 14px; }
+.desk-side {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  max-height: 100dvh;
+  overflow: auto;
+  padding: 28px 20px 16px 6px;
+  border-right: 1px solid var(--line);
+}
+.desk-side nav { display: grid; gap: 4px; }
+.desk-side nav a, .filters a {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 4px 12px;
+  border-radius: var(--radius);
+  color: var(--ink);
+  text-decoration: none;
+}
+.desk-side nav a:hover, .filters a:hover { background: var(--soft); text-decoration: underline; }
+.desk-side nav [aria-current] { background: var(--soft); color: var(--you); box-shadow: inset 3px 0 var(--you); font-weight: bold; }
+.desk-side dl { margin: 24px 0 12px; padding: 0 12px; }
+.desk-side dt, .desk .note { font-size: 13px; }
+.desk-side dd { border: 0; padding: 0; }
+.desk-side p, .desk-side form { margin: 12px; }
+.wall { padding-top: 28px; min-width: 0; }
+.wall section { margin-top: 0; }
+.wall:has(.work-upload:not([open])) { position: relative; }
+.wall:has(.work-upload:not([open])) header { padding-right: 120px; }
+.wall .work-upload:not([open]) { position: absolute; top: 28px; right: 0; }
+.wall header { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: baseline; margin-bottom: 16px; }
+.wall h2 { margin: 0; font-size: 24px; }
+.wall h3 { margin: 0 0 12px; font-size: 17px; }
+.wall #quota { margin: 0; scroll-margin: 52px; }
+.wall #quota:target { color: var(--ink); outline: 2px solid var(--you); outline-offset: 4px; }
+.wall .work-upload { margin: 0 0 16px; padding: 0; border: 0; }
+.wall .work-upload summary {
+  width: fit-content;
+  padding: 6px 16px;
+  min-height: 36px;
+  border-radius: var(--radius);
+  background: var(--you);
+  color: var(--bg);
+}
+.wall .work-upload summary:hover { background: var(--you-hover); }
+.wall .work-upload[open] { max-width: 680px; padding: 20px 24px; background: var(--soft); border-radius: var(--radius); }
+.wall .work-upload[open] summary { padding: 0; background: transparent; color: var(--ink); font-size: 18px; }
+.wall .work-upload p:last-child { margin-bottom: 0; }
+.wall .work-upload form { margin: 0 0 16px; }
+.wall .work-upload input { padding: 8px; background: var(--bg); margin-bottom: 8px; }
+.wall .work-upload button { min-height: 36px; }
+.wall .filters { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--line); padding-bottom: 12px; margin-bottom: 24px; }
+.wall .filters a { gap: 8px; min-height: 32px; padding: 4px 10px; }
+.filters span { font-size: 13px; font-variant-numeric: tabular-nums; }
+.filters [aria-current] { background: var(--ink); color: var(--bg); }
+.filters [aria-current]:hover { background: var(--ink); }
+.wall .works {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 252px), 1fr));
+  gap: 28px 22px;
+  margin: 0 0 32px;
+  border: 0;
+}
+.wall .works > li { position: relative; min-width: 0; padding: 0; border: 0; }
+.wall .works > li > a { display: block; color: var(--ink); text-decoration: none; }
+.wall .works > li > a:hover { text-decoration: underline; }
+.wall .works > li > a:focus-visible { outline-offset: -3px; outline-color: transparent; text-decoration: underline; }
+.wall .works > li > a:focus-visible img { outline: var(--focus-ring) solid var(--ink); outline-offset: 2px; }
+.wall .works img { display: block; width: 100%; height: auto; margin-bottom: 10px; background: var(--soft); }
+.wall .works a span { display: block; font-size: 16px; }
+.wall .works li:has(.desk-menu, form) :is(a span, .work-state) { padding-right: 68px; }
+.wall .works .note { margin-top: 2px; }
+.wall .works :is(.desk-menu, li > form) { position: absolute; top: calc((100cqw * ${contract.submission.heightPx / contract.submission.widthPx}) + 10px); right: 0; margin: 0; }
+.wall .works li { container-type: inline-size; }
+.wall .works button.quiet { border-color: var(--line); padding-inline: 10px; }
+.desk-menu [popover] {
+  width: min(360px, 90vw);
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--ink);
+  background: var(--bg);
+}
+.desk-menu [popover]::backdrop { background: color-mix(in srgb, var(--ink) 36%, transparent); }
+.desk-menu form { display: flex; flex-wrap: wrap; justify-content: end; gap: 12px; }
+.desk-menu label.check { width: 100%; }
+.desk-menu input { width: 18px; height: 18px; vertical-align: middle; }
+
 .phone-only { display: none; }
 .work-page > .bar { display: none; }
 .studio-workspace {
@@ -749,6 +844,15 @@ summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-off
   h1 { font-size: var(--size-h3-phone); }
   .desktop-only { display: none; }
   .phone-only { display: block; }
+  .desk { display: block; }
+  .desk-side { position: static; padding: 0; max-height: none; overflow: visible; border-right: 0; }
+  .desk-side nav { display: flex; flex-wrap: wrap; }
+  .desk-side dl { margin-top: 8px; display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; padding-top: 8px; }
+  .desk-side dt { margin: 0; }
+  .desk-side p, .desk-side form { display: inline-block; margin-block: 0; }
+  .wall:has(.work-upload:not([open])) header { padding-right: 0; }
+  .wall .works li:has(.desk-menu) :is(a span, .work-state) { padding-right: 0; }
+  main:has(> .desk) > .phone-only { margin: 16px 0; }
   .studio-workspace { --button-height: var(--min-target); padding: 0; }
   .studio-workspace a { display: inline-flex; align-items: center; min-height: var(--min-target); min-width: var(--min-target); }
   .work-toolbar { padding: 12px 16px; }

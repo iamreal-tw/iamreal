@@ -152,7 +152,7 @@ describe("with the back end", () => {
     assert.ok(!kept.pictures.some((p) => p.kind === "whole"), "the whole picture is public now, and kept here no more");
 
     const home = await page("/", alice);
-    assert.ok(home.includes("<h2>已上架的作品</h2>") && home.includes(" 上架</p>") && home.includes("還沒上架的作品：0 件"));
+    assert.ok(home.includes("已上架的作品") && home.includes(`href="https://test.iamreal.tw/designers/${number}"`) && home.includes(" 上架</p>") && home.includes("還沒上架的作品：0 件"));
     const work = await page(`/works/${id}`, alice);
     const address = `https://test-data.iamreal.tw/faces/${face.sha256}.png`;
     const facePage = `https://test.iamreal.tw/faces/${face.code}`;
@@ -522,7 +522,8 @@ describe("with the back end", () => {
     const otherWork = await submit(alice);
     for (const path of ["/", `/works/${id}`, `/works/${otherWork}`]) {
       const html = await page(path, alice);
-      assert.match(html, new RegExp(`已下架的作品</h2>[\\s\\S]*?href="/works/${id}"[\\s\\S]*?曾於 2026-11-20 上架`), path);
+      if (path === "/") assert.doesNotMatch(html, /\/designers\//);
+      assert.match(html, new RegExp(`已下架的作品[\\s\\S]*?href="/works/${id}"[\\s\\S]*?曾於 2026-11-20 上架`), path);
     }
     assert.equal((await requestTakedown(id, alice)).status, 409);
     const pictureKey = new URL(picture).pathname.slice(1);

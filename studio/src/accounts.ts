@@ -586,7 +586,7 @@ export class Accounts extends DurableObject<Env> {
   }
 
   /** The account a non-expired session logs in. */
-  async accountOf(token: string, time: number): Promise<Account | null> {
+  async accountOf(token: string, time: number): Promise<(Account & { designer?: string }) | null> {
     const account = this.ctx.storage.sql.exec<{ email: string; threads: string | null; pending_threads: string | null; threads_revision: number; threads_confirmed: number | null; designer: string; collaboration_consent: number }>(
       `SELECT a.email, a.threads, a.pending_threads, a.threads_revision, a.threads_confirmed, a.designer, ${COLLABORATION_CONSENT} AS collaboration_consent FROM sessions s JOIN accounts a ON a.email = s.email WHERE s.hash = ? AND s.expires > ?`,
       await tokenHash(token), time,
@@ -600,7 +600,7 @@ export class Accounts extends DurableObject<Env> {
     };
     const change = threads === null || pending?.confirmed ? undefined : this.#threadsChangeRequest(account.designer, threads);
     return {
-      email, threads, threadsRevision: threads_revision, collaborationConsent: account.collaboration_consent === 1,
+      email, threads, designer: account.designer, threadsRevision: threads_revision, collaborationConsent: account.collaboration_consent === 1,
       ...(pending === undefined ? {} : { pendingThreads: pending }),
       ...(change === undefined ? {} : { threadsChange: { threads: change, confirmation: this.#threadsConfirmationStatus(account.designer, change, time) } }),
     };
@@ -871,11 +871,15 @@ export class Accounts extends DurableObject<Env> {
     );
   }
 
-  /** Deletes a work of the session's account, with its pictures, if its designer may (work.ts, `mayDelete`). Whether it did. */
-  async deleteWork(token: string, id: string, time: number): Promise<boolean> {
+  /** Only the editable revision the designer confirmed, even if another tab has since submitted and withdrawn it. */
+  async deleteWork(token: string, { id, revision }: Pick<Work, "id" | "revision">, time: number): Promise<boolean> {
     const session = await tokenHash(token);
     return this.ctx.storage.transactionSync(() => {
-      if (this.ctx.storage.sql.exec("DELETE FROM works WHERE id = ? AND designer = ? AND state NOT IN ('approved', 'listed')", id, this.#confirmed(session, time)).rowsWritten === 0) return false;
+      const deleted = this.ctx.storage.sql.exec(
+        "DELETE FROM works WHERE id = ? AND designer = ? AND revision = ? AND state IN ('draft', 'returned')",
+        id, this.#confirmed(session, time), revision,
+      );
+      if (deleted.rowsWritten === 0) return false;
       this.ctx.storage.sql.exec("DELETE FROM pictures WHERE work = ?", id);
       this.#dropSeries();
       return true;

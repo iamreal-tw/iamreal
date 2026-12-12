@@ -144,18 +144,31 @@ test("browser conversion copy follows the designers' copy file", () => {
   }
 });
 
-test("the page of an account that is approved is the copy file's, with its works; with as many as it may have, no form and why", () => {
+test("the wall, filters, empty states and delete menu follow the copy file", () => {
+  const section = "設計師的作品";
   const unnamed = work({ name: "", id: "f".repeat(32) }, { signed: 2.415 });
-  assert.equal(textOf(deskPage(SETTING, ALICE, [work(), unnamed])), bar() + "設計師後台" + phoneNote() + shown(block(COPY, "設計師的作品").slice(1)));
+  const listed = work({ ...LISTED_WORK, id: "e".repeat(32) });
+  const drafts = [work(), unnamed];
+  const home = deskPage(SETTING, { ...ALICE, designer: "ds-7k2q9fm4" }, [...drafts, listed], null, new Map([[listed.id, true]]));
+  const text = textOf(home);
+  assert.ok(text.startsWith(bar() + "設計師後台" + phoneNote()));
+  for (const line of [...block(COPY, section), ...block(COPY, section, 2)]) assert.ok(text.includes(shown([line])), line);
+  const [empty, noMatch, noSeries] = block(COPY, section, 3);
+  assert.ok(text.includes(noSeries!));
+  assert.ok(textOf(deskPage(SETTING, ALICE, [])).includes(empty!));
+  assert.ok(textOf(deskPage(SETTING, ALICE, drafts, null, undefined, "returned")).includes(noMatch!));
+  const [label, ...filters] = block(COPY, section, 4);
+  const states = ["draft", "in_review", "returned", "approved", "listed", "listed", "listed"] as const;
+  const works = states.map((state, i) => work({ ...(state === "listed" ? LISTED_WORK : {}), state, id: String(i).repeat(32) }));
+  const all = deskPage(SETTING, ALICE, works, null, new Map([[works[4]!.id, true], [works[5]!.id, false], [works[6]!.id, null]]));
+  const nav = all.split(`aria-label="${label}">`)[1]!.split("</nav>")[0]!;
+  assert.deepEqual([...nav.matchAll(/>([^<]+) <span>/g)].map(m => m[1]), filters);
+  const [menu, ...actions] = block(COPY, section, 5);
+  assert.ok(home.includes(`aria-label="${menu}"`) && text.includes(shown(actions)));
   const full = deskPage(SETTING, ALICE, Array.from({ length: 10 }, () => work()));
-  assert.ok(textOf(full).includes(`設計師後台${phoneNote()}${WORK_PROBLEMS.works}上傳卡面`) && textOf(full).includes("還沒上架的作品：10 件，最多 10 件。"));
-  assert.ok(!full.includes('type="file"') && !full.includes("[ 上傳 ]"));
-  assert.ok(!deskPage(SETTING, ALICE, []).includes("<ul"));
-  // The listed ones are by themselves, and not counted among the ten.
-  const home = "設計師後台" + phoneNote() + shown(block(COPY, "設計師的作品").slice(1));
-  const at = home.indexOf("帳號Email");
-  assert.equal(textOf(deskPage(SETTING, ALICE, [work(LISTED_WORK), work(), unnamed])), bar() + home.slice(0, at) + shown(block(COPY, "設計師的作品", 2)) + home.slice(at));
-  assert.ok(deskPage(SETTING, ALICE, Array.from({ length: 10 }, () => work(LISTED_WORK))).includes('type="file"'));
+  assert.ok(textOf(full).includes(WORK_PROBLEMS.works) && textOf(full).includes("還沒上架的作品：10 件，最多 10 件。"));
+  assert.ok(!full.includes('type="file"'));
+  assert.ok(deskPage(SETTING, ALICE, Array.from({ length: 10 }, () => listed)).includes('type="file"'));
 });
 
 test("the page of a work is the copy file's, and what is wrong with it is the copy file's line for each block", () => {
@@ -301,7 +314,7 @@ test("only pages with work forms load the local editor script; work pages have n
     assert.ok(!/<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));
     assert.ok([...page.matchAll(/src="([^"]*)"/g)].every(([, src]) =>
       src === "/editor.js" || src!.startsWith("/works/") || /^\/guidelines\/lily\.png\?artwork=(p-turtle|p-temple|p-hsr|lily)$/.test(src!)));
-    const others = [...page.matchAll(/(?:href|action)="([^"]*)"/g)].map((m) => m[1]!).filter((u) => !u.startsWith("/") && !u.startsWith("#"));
+    const others = [...page.matchAll(/\b(?:href|action)="([^"]*)"/g)].map((m) => m[1]!).filter((u) => !u.startsWith("/") && !u.startsWith("#"));
     assert.deepEqual(others, [
       ...(page.includes(`href="${TEMPLATE.psd}"`) ? [TEMPLATE.psd, TEMPLATE.all] : []),
       ...(page.includes("可以分享的連結") ? ["https://iamreal.tw/", `https://data.iamreal.tw/${LISTED_WORK.listed.picture}`, "https://iamreal.tw/faces/d-7k2q9fm4"] : []),
@@ -375,7 +388,8 @@ test("public status and past listing dates use the copy file's words", () => {
   const listed = work(LISTED_WORK);
   for (const [active, title, state] of [[false, unlisted, block(COPY, "要求下架")[3]], [null, past, unavailable]] as const) {
     const statuses = new Map([[listed.id, active]]);
-    assert.ok(textOf(deskPage(SETTING, ALICE, [listed], null, statuses)).includes(shown([title!])));
+    assert.ok(textOf(deskPage(SETTING, ALICE, [listed], null, statuses)).includes(shown([state!])));
+    assert.ok(textOf(workPage(SETTING, listed, null, { works: [listed], statuses })).includes(shown([title!])));
     const detail = textOf(workPage(SETTING, listed, null, { statuses }));
     assert.ok(detail.includes(shown([state!])) && detail.includes(date!.replace("2026-11-20", "2026-12-05")));
   }

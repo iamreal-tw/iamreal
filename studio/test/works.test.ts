@@ -344,6 +344,42 @@ describe("a work", () => {
     assert.deepEqual(rounded(JSON.parse(kept!.contrasts as string) as BlockContrast[]), rounded(contrastsOf({ ...FACE, ink: kept!.ink as "dark" | "light" }, pixels)));
   });
 
+  test("the wall deletes only the confirmed revision, restores room and returns to the same filter", async () => {
+    const alice = await designer();
+    const path = await add(alice, dark);
+    const home = await (await get("/?state=draft", alice)).text();
+    const form = home.split(`action="${path}/delete">`)[1]!.split("</form>")[0]!;
+    const fields = Object.fromEntries([...form.matchAll(/name="(revision|state)" value="([^"]+)"/g)].map(m => [m[1]!, m[2]!]));
+    assert.deepEqual(fields, { revision: "1", state: "draft" });
+    assert.equal((await post(`${path}/delete`, fields, alice)).status, 400);
+    assert.equal((await post(path, { name: "百合", ink: "light", subject: "plants" }, alice)).status, 303);
+    const remove = (revision: string) => post(`${path}/delete`, { ...fields, revision, confirm: "yes" }, alice);
+    const stale = await remove("1");
+    assert.equal(stale.status, 409);
+    assert.ok((await stale.text()).includes(WORK_PROBLEMS.delete_changed));
+    assert.equal((await send(path, AGREED, alice)).status, 303);
+    assert.doesNotMatch(await (await get("/?state=draft", alice)).text(), /thumbnail.png/);
+    assert.equal((await remove("2")).status, 409);
+    assert.equal((await post(`${path}/withdraw`, { revision: "3" }, alice)).status, 303);
+    assert.equal((await remove("2")).status, 409);
+    const result = await remove("4");
+    assert.deepEqual([result.status, result.headers.get("Location")], [303, "/?state=draft#quota"]);
+    const back = await (await get(result.headers.get("Location")!, alice)).text();
+    assert.match(back, /還沒上架的作品：0 件，最多 10 件。/);
+    assert.match(back, /沒有符合篩選條件的作品。/);
+    assert.equal((await remove("4")).status, 404);
+  });
+
+  test("a delete form from an expired session leaves the work intact", async () => {
+    const alice = await designer();
+    const path = await add(alice, dark);
+    await studio.setClock(new Date(START.getTime() + 31 * 86400000));
+    const expired = await post(`${path}/delete`, { confirm: "yes", revision: "1" }, alice);
+    assert.equal(expired.headers.get("Location"), "/login");
+    await studio.setClock(START);
+    assert.equal((await get(path, alice)).status, 200);
+  });
+
   test("deleted, once the box is ticked: nothing of it is kept", async () => {
     const alice = await designer();
     const path = await add(alice, dark);
@@ -351,7 +387,7 @@ describe("a work", () => {
     assert.equal(unticked.status, 400);
     assert.ok((await unticked.text()).includes(WORK_PROBLEMS.confirm));
     assert.equal((await studio.stored()).works.length, 1);
-    const res = await post(`${path}/delete`, { confirm: "yes" }, alice);
+    const res = await post(`${path}/delete`, { confirm: "yes", revision: "1" }, alice);
     assert.deepEqual([res.status, res.headers.get("Location")], [303, "/"]);
     const stored = await studio.stored();
     assert.deepEqual([stored.works, stored.pictures], [[], []]);
@@ -441,7 +477,7 @@ describe("who can", () => {
         await upload(`${path}/picture`, light, alice),
         await post(path, { name: "百合", ink: "light", subject: "plants" }, alice),
         await post(`${path}/submit`, { revision: "1", ...AGREED }, alice),
-        await post(`${path}/delete`, { confirm: "yes" }, alice),
+        await post(`${path}/delete`, { confirm: "yes", revision: "1" }, alice),
       ]) assert.deepEqual([res.status, res.headers.get("Location")], [303, "/"]);
       assert.ok(!(await (await get("/", alice)).text()).includes(path));
     };
@@ -461,7 +497,7 @@ describe("who can", () => {
       ...(await Promise.all(reads.map((p) => get(p, token)))),
       await post(path, { name: "x", ink: "dark" }, token),
       await upload(`${path}/picture`, light, token),
-      await post(`${path}/delete`, { confirm: "yes" }, token),
+      await post(`${path}/delete`, { confirm: "yes", revision: "1" }, token),
     ];
     for (const res of await tries(null)) assert.deepEqual([res.status, res.headers.get("Location")], [303, "/login"]);
     const missing = `/works/${"0".repeat(32)}`;
@@ -483,7 +519,7 @@ describe("who can", () => {
       assert.equal((await upload("/works", dark, alice, headers)).status, 403);
       assert.equal((await upload(`${path}/picture`, light, alice, headers)).status, 403);
       assert.equal((await post(path, { name: "x", ink: "dark" }, alice, headers)).status, 403);
-      assert.equal((await post(`${path}/delete`, { confirm: "yes" }, alice, headers)).status, 403);
+      assert.equal((await post(`${path}/delete`, { confirm: "yes", revision: "1" }, alice, headers)).status, 403);
     }
     assert.equal((await studio.stored()).works[0]!.revision, 1);
   });
@@ -513,7 +549,7 @@ describe("how many", () => {
     assert.equal((await studio.stored()).works.length, WORKS_MOST);
     // Another picture for one of them is no work more.
     assert.equal((await upload(`${paths[0]}/picture`, light, alice)).status, 303);
-    await post(`${paths[0]}/delete`, { confirm: "yes" }, alice);
+    await post(`${paths[0]}/delete`, { confirm: "yes", revision: "2" }, alice);
     await add(alice, dark);
   });
 
@@ -555,7 +591,7 @@ describe("how many", () => {
     assert.equal(res.status, 503);
     assert.match(await res.text(), /空間已經滿了，目前無法上傳新的作品。請寫信到<a href="https:\/\/[a-z.]+\/privacy">隱私權說明<\/a>/);
     assert.equal((await upload(`${path}/picture`, light, alice)).status, 303);
-    assert.equal((await post(`${path}/delete`, { confirm: "yes" }, alice)).status, 303);
+    assert.equal((await post(`${path}/delete`, { confirm: "yes", revision: "2" }, alice)).status, 303);
     await add(alice, dark);
   });
 
@@ -833,7 +869,7 @@ describe("submitting a work", () => {
     assert.deepEqual([(await stored()).state, (await stored()).terms], ["draft", null]);
   });
 
-  test("once submitted it is as it was seen: no change, no other picture, not submitted twice; deleting it takes it back", async () => {
+  test("once submitted it is as it was seen: no change, no other picture, not submitted twice; an earlier delete form cannot take it back", async () => {
     const alice = await designer();
     const { path, at } = await submitted(alice);
     const before = await studio.stored();
@@ -846,11 +882,11 @@ describe("submitting a work", () => {
     const after = await studio.stored();
     assert.deepEqual([after.works, after.pictures, after.sends], [before.works, before.pictures, uploads]);
     const page = await (await get(path, alice)).text();
-    assert.ok(!page.includes(`action="${path}/picture"`) && !page.includes('name="appearance"') && page.includes(`action="${path}/delete"`));
-    assert.equal((await post(`${path}/delete`, { confirm: "yes" }, alice)).status, 303);
-    const gone = await review(`${at}/approve`, PASS);
-    assert.equal(gone.status, 404);
-    assert.ok((await gone.text()).includes("這件作品已經不在待審的清單裡。"));
+    assert.ok(!page.includes(`action="${path}/picture"`) && !page.includes('name="appearance"') && !page.includes(`action="${path}/delete"`));
+    for (const revision of ["2", "3"]) {
+      assert.equal((await post(`${path}/delete`, { confirm: "yes", revision }, alice)).status, 409);
+    }
+    assert.equal((await review(at)).status, 200);
   });
 
   test("only as its page showed it: not from a page opened before it was returned, or before it was changed", async () => {
@@ -944,7 +980,8 @@ describe("a series", () => {
     assert.equal((await post(path, { name: "百合", ink: "light", subject: "plants", series: "new", series_name: "夜晚" }, alice)).status, 303);
     assert.equal((await send(path, AGREED, alice)).status, 303);
     assert.deepEqual((await studio.stored()).series.map((s) => s.name), ["夜晚"]);
-    await post(`${path}/delete`, { confirm: "yes" }, alice);
+    assert.equal((await post(`${path}/withdraw`, { revision: "6" }, alice)).status, 303);
+    assert.equal((await post(`${path}/delete`, { confirm: "yes", revision: "7" }, alice)).status, 303);
     assert.deepEqual((await studio.stored()).series, []);
   });
 
