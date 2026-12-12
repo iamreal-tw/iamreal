@@ -1136,6 +1136,10 @@ export function startApp(o: AppOptions): void {
       }
     };
     const report = (step: Progress): void => {
+      if (step === "checking_submission") {
+        renderList(itemStates(PROGRESS_ITEMS, seen, { running: false, stoppedAt: null }));
+        return;
+      }
       seen.add(step);
       renderRunning();
     };
@@ -1155,18 +1159,23 @@ export function startApp(o: AppOptions): void {
         async (e) => {
           stopElapsed();
           if (flow !== f) return;
+          const stop = stopOf(e);
+          const states = itemStates(PROGRESS_ITEMS, seen, { running: false, stoppedAt: null });
+          const at = firstNotDone(states);
+          const renderStopped = (): void => {
+            const m = stopMessage(stop, f.phase === "submit_failed");
+            renderList(itemStates(PROGRESS_ITEMS, seen, { running: false, stoppedAt: at }), { at, message: m });
+          };
+          const atSubmission = PROGRESS_ITEMS[at]?.key === "submit";
+          if (atSubmission) renderStopped();
           await card.release();
           if (flow !== f) return;
           onProgress = null;
           // Midnight passed: nothing was signed or submitted. The same list with the date its record would have now.
           if (e instanceof NewDay) return confirmScreen(f, e.consequence, back, { template: COPY.confirm.new_day, values: {} });
-          const stop = stopOf(e);
           // At the second signature as at the first. Nothing was submitted.
           if (afterWrongPin(stop)) return;
-          const states = itemStates(PROGRESS_ITEMS, seen, { running: false, stoppedAt: null });
-          const at = firstNotDone(states);
-          const m = stopMessage(stop, f.phase === "submit_failed");
-          renderList(itemStates(PROGRESS_ITEMS, seen, { running: false, stoppedAt: at }), { at, message: m });
+          if (!atSubmission) renderStopped();
           // The PIN still in the engine (a blocked window: nothing reached the card):
           // back to step 5, the same button again. Otherwise the engine dropped the
           // PIN: the card proof starts again, reading the card in this click.

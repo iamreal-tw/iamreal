@@ -404,7 +404,8 @@ private fun Read(m: Model, outside: Outside) {
         )
     }
     val list = @Composable {
-        TaskList(c, labels, m.readItems, m.readMessage, "read-list", submitLast = m.tapList == TapList.PUBLISHES)
+        val announcement = m.submissionAnnouncement.takeIf { m.tapList == TapList.PUBLISHES }
+        TaskList(c, labels, m.readItems, m.readMessage, "read-list", submissionAnnouncement = announcement)
     }
     if (m.tapRuns) {
         Title(c.say(if (m.readSigned) "app_sign.title" else "app_sign.busy_title"))
@@ -831,7 +832,7 @@ private fun Progress(m: Model) {
     TaskList(
         c,
         listOf(c.say("app_progress.compute", "seconds" to COMPUTE_SECONDS), c.say("progress.submit")),
-        m.progressItems, m.progressMessage, "progress-list", submitLast = true,
+        m.progressItems, m.progressMessage, "progress-list", submissionAnnouncement = m.submissionAnnouncement,
     )
     m.progressStop?.let { StopNotes(m, it) }
     when (m.progressButton) {

@@ -61,6 +61,13 @@ import tw.iamreal.app.ui.demo.SenseDemoPlayer
 /** What an item of a list shows after it: nothing yet, in progress, done, stopped here. */
 internal enum class ItemState { NONE, NOW, DONE, HALT }
 
+/** One announcement for a submission attempt, even if its view is recreated. */
+internal class SubmissionAnnouncement {
+    private var pending = true
+
+    fun take(): Boolean = pending.also { pending = false }
+}
+
 /** The button of a tap that stopped. TAP: the tap was not asked for yet; RETRY: the server turned the card's state away as too many; PIN_AGAIN, HOME: the card proof is over. */
 internal enum class ReadButton { TAP, TAP_AGAIN, NFC, RETRY, PIN_AGAIN, HOME }
 
@@ -655,6 +662,8 @@ internal class Model(
     var consequence by mutableStateOf<CardProof.Consequence?>(null)
         private set
     var progressItems by mutableStateOf(List(2) { ItemState.NONE })
+        private set
+    var submissionAnnouncement by mutableStateOf(SubmissionAnnouncement())
         private set
     var progressMessage by mutableStateOf<String?>(null)
         private set
@@ -1807,6 +1816,7 @@ internal class Model(
     /** The proof and the submission: [run] on the card proof, the first [from] items done already. Of an update ([direct]) they are the last ones of the tap's list. */
     private fun progress(f: CardProof, from: Int, run: (CardProof.Events) -> CardProof.Done) {
         var doneCount = from
+        submissionAnnouncement = SubmissionAnnouncement()
         progressMessage = null
         progressStop = null
         progressButton = ProgressButton.NONE

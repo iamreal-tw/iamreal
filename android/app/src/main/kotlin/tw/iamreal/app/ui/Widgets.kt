@@ -506,7 +506,7 @@ internal fun TaskList(
     states: List<ItemState>,
     message: String?,
     tag: String,
-    submitLast: Boolean = false,
+    submissionAnnouncement: SubmissionAnnouncement? = null,
 ) = Column(Modifier.fillMaxWidth().padding(top = 12.dp).testTag(tag)) {
     Rule()
     for ((i, label) in labels.withIndex()) {
@@ -526,12 +526,14 @@ internal fun TaskList(
                     BasicText(status, style = style(Type.sizeSmall, Type.leadingSmall, if (strong) Colours.ink else Colours.mute, if (strong) Type.weightHeading else Type.weightBody))
                 }
             }
-            submissionDetail(copy, state, isSubmission = submitLast && i == labels.lastIndex)?.let { detail ->
+            val announcement = submissionAnnouncement?.takeIf { i == labels.lastIndex }
+            submissionDetail(copy, state, isSubmission = announcement != null)?.let { detail ->
                 Small(detail, Modifier.padding(start = 38.dp))
                 val view = LocalView.current
-                LaunchedEffect(detail) {
+                LaunchedEffect(announcement, detail) {
                     // An update's submission row can be below the viewport.
                     withFrameNanos {}
+                    if (announcement?.take() != true) return@LaunchedEffect
                     @Suppress("DEPRECATION")
                     view.announceForAccessibility(detail)
                 }
