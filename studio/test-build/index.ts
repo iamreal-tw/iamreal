@@ -66,6 +66,7 @@ const hexOf = async (bytes: Uint8Array): Promise<string> => [...new Uint8Array(a
 type BackEndDoes = StudioListing | { readonly release: StudioListing } | "throws" | "waits" | "real" | null;
 /** What the stand-in for the back end does: the test's choice, or null to list what it is asked to. */
 let backEndDoes: BackEndDoes = null;
+const closed = new Set<string>();
 const published = new Map<string, StudioWork | Publication>();
 const removed = new Map<string, string>();
 const nameVersions = new Map<string, number>();
@@ -177,8 +178,16 @@ const backEnd: AskedByStudio = {
       current: { state: "unlisted", at, by: "maintainer", reason: "review", canRestore: false } };
     return { result: "written", version: 3, at, current: { state: "listed", at, canRestore: false } };
   },
-  publish: fakeListing,
-  async publicationStatus() {
+  async publish(work) {
+    if (!work.terms) {
+      closed.add(work.operation);
+      return { came: "refused", why: "licence" };
+    }
+    return fakeListing(work);
+  },
+  async publicationStatus({ operation }) {
+    if (closed.has(operation)) return { result: "refused" };
+    if ("TEST_PUBLICATION_STATUS" in testSettings) return testSettings.TEST_PUBLICATION_STATUS as PublicationStatus;
     if (backEndDoes === "throws") throw new Error("no answer");
     if ("TEST_STATUS" in testSettings) return testSettings.TEST_STATUS as PublicationStatus;
     return { result: backEndDoes && typeof backEndDoes === "object" && "came" in backEndDoes && backEndDoes.came === "refused" ? "refused" : "not_written" };

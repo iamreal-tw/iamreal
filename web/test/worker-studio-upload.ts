@@ -142,7 +142,7 @@ async function exercise(ctx: StudioBrowser) {
   assert.equal(await page.eval(`document.querySelectorAll(".upload-thumbnail img:not([hidden])").length`), 5);
   assert.ok(!await visible("[data-refresh-quota], [data-retry-upload], [data-find-upload]"));
   assert.ok(!await visible(row(1) + " [data-confirm-conversion]"));
-  await page.eval(`document.querySelector(${JSON.stringify(row(2) + " [data-retry-upload]")}).click()`);
+  assert.equal(await page.eval('document.querySelectorAll("[data-retry-upload], [data-find-upload], [data-refresh-quota]").length'), 0);
   assert.ok(!await visible(row(2) + " input:checked"), "a hidden action cannot skip conversion confirmation");
   assert.equal(uploads().length, 0, "preparation and conversion are local");
   await page.eval('document.querySelector("#picture").focus()');
@@ -164,7 +164,7 @@ async function exercise(ctx: StudioBrowser) {
   await page.send("Fetch.disable");
   await waitForRows(["saved", "saved", "invalid", "invalid", "invalid", "ready"]);
   await page.waitFor('document.querySelectorAll("#wall-works .works > li").length === 2 && document.querySelector("[data-upload-summary]") === document.activeElement', "the two new drafts appear in the wall and the results receive focus");
-  assert.equal(await page.text("[data-upload-summary]"), copy[23]);
+  assert.equal(await page.text("[data-upload-summary]"), copy[19]);
   assert.equal(await page.text(row(1) + " [data-result]"), copy[15]);
   assert.equal(uploads().length, 2, "the saved upload with the lost response was not sent again");
   const firstOperation = new URL(uploads()[0]!.url).searchParams.get("operation");
@@ -215,7 +215,7 @@ async function exercise(ctx: StudioBrowser) {
   await page.send("Fetch.continueRequest", { requestId: held });
   await page.send("Fetch.disable");
   await waitForRows(["failed", "ready"]);
-  await page.waitFor(`document.querySelector("[data-upload-summary]").textContent === ${JSON.stringify(copy[24])}`, "this batch made no draft");
+  await page.waitFor(`document.querySelector("[data-upload-summary]").textContent === ${JSON.stringify(copy[20])}`, "this batch made no draft");
   assert.equal(await page.text(row(1) + " [data-result]"), errors[8]!.replace("[隱私權說明](網址)", "隱私權說明"));
   assert.ok(await visible(row(1) + ' [data-result] a[href$="/privacy"]'));
   await screenshots("no-room");
@@ -227,14 +227,20 @@ async function exercise(ctx: StudioBrowser) {
     headers: { ...headers, Origin: ORIGIN, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/x-www-form-urlencoded" },
     body: "confirm=yes&revision=1",
   })).status, 303);
-  const retry = row(1) + " [data-retry-upload]";
-  const missing = await pause("Request", () => page.click(retry));
+  async function selectFailed() {
+    await page.click(row(1) + " input");
+    await page.waitFor(`!document.querySelector("${submit}").disabled`, "only the selected file can be sent again");
+  }
+  await selectFailed();
+  const missing = await pause("Request", () => page.click(submit));
   await page.send("Fetch.failRequest", { requestId: missing, errorReason: "ConnectionClosed" });
   await page.send("Fetch.disable");
-  await page.waitFor(`document.querySelector("[data-upload-summary]") && document.activeElement.matches(${JSON.stringify(retry)})`, "only the failed row can be retried after checking");
-  assert.equal(await page.text(row(1) + " [data-result]"), copy[19]);
-  assert.ok(await visible(row(1) + " [data-find-upload]") && !await visible(row(1) + " [data-remove-upload]"));
-  await keyPress("Enter", 13);
+  await page.waitFor('document.activeElement.matches("[data-result]")', "the interrupted upload has focus");
+  assert.equal(await page.text(row(1) + " [data-result]"), copy[18]);
+  assert.ok(!await visible("[data-find-upload], [data-retry-upload]"));
+  await screenshots("failed");
+  await selectFailed();
+  await page.click(submit);
   await waitForRows(["saved", "ready"]);
   await page.waitFor('document.querySelectorAll("#wall-works .works > li").length === 3', "only one new draft appears after retry");
   const operations = uploads().map(r => new URL(r.url).searchParams.get("operation"));

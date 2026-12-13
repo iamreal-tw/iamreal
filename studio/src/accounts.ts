@@ -1036,13 +1036,6 @@ export class Accounts extends DurableObject<Env> {
     return inserted.rowsWritten ? grant : null;
   }
 
-  /** During rollback, a listed work may have an unfinished removal known only to the back end. */
-  async mayHavePendingChanges(token: string, time: number): Promise<boolean> {
-    const designer = this.#confirmed(await tokenHash(token), time);
-    return !!designer && this.ctx.storage.sql.exec(
-      "SELECT 1 FROM works WHERE designer = ? AND state IN ('publishing', 'listed') LIMIT 1", designer).toArray().length > 0;
-  }
-
   async pendingRelist(token: string, id: string, time: number): Promise<RelistGrant | null> {
     const designer = this.#confirmed(await tokenHash(token), time);
     const row = this.ctx.storage.sql.exec<{ snapshot: string }>(

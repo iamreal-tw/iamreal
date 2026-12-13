@@ -70,7 +70,7 @@ ${proofUses(addresses.site, details.proofs ?? null)}
 <p class="note">只計入目前選用這張卡面且帳號仍公開顯示的島民證明。</p>
 ${details.unlistVersion ? confirmation(work, details, details.unlistVersion) : details.takedownSent ? html`<p role="status">已送出下架要求，由我們處理。</p>` : html`<form method="post" action="/works/${work.id}/takedown${details.query}">
 <p>下架後，所有選用這張卡面的島民證明都會改用預設卡面。重新上架時，沒有改選的會再顯示這張卡面。</p>
-<p class="note">你送出下架要求後，後台會通知我們處理。下架後，公開清單仍會保留紀錄。我們會保留圖檔供重新上架。等最後一張使用這個圖檔的卡面下架後，我們才會收回原網址的圖檔。快取中的圖檔可能暫時還能下載。</p>
+<p class="note">你送出下架要求後，後台會通知我們處理。下架後，任何人仍能查到公開的上架紀錄。我們會保留圖檔供重新上架。等最後一張使用這個圖檔的卡面下架後，我們才會收回原網址的圖檔。快取中的圖檔可能暫時還能下載。</p>
 <button type="submit" class="quiet">送出下架要求</button>
 </form>`}
 `;
@@ -105,8 +105,7 @@ ${details.canRename ? html`<p><a id="rename" href="/works/${work.id}/rename${det
 <p class="note">這裡顯示的是作品首次上架時的系列和分類。</p>
 </section>
 ${active ? publicLinks(setting, work, details) : html`<p class="note">${details.state}</p>
-${details.canRestore ? html`<p><a id="relist" href="/works/${work.id}/relist${details.query}">重新上架</a></p>` : ""}
-<a href="/works/${work.id}${details.query}">查詢上架結果</a>`}
+${details.canRestore ? html`<p><a id="relist" href="/works/${work.id}/relist${details.query}">重新上架</a></p>` : ""}`}
 </div>
 </div>
 </div>`, { workspace: true, editor: true });

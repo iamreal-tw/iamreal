@@ -263,7 +263,8 @@ describe("with the back end", () => {
       const waiting = await page(path, alice);
       const section = "單件作品的上架結果";
       const message = failure === "lost reply" ? block("studio.md", section)[1]! : block("studio.md", section, 1)[0]!;
-      assert.ok(waiting.includes(message) && checked.includes(message));
+      assert.ok(checked.includes(message));
+      assert.ok(waiting.includes(failure === "lost reply" ? message : block("studio-publish.md", "發布結果")[1]!));
       assert.doesNotMatch(waiting, /class="links"|class="proof-uses"/);
       assert.equal(await listFile(), interrupted);
       assert.deepEqual(await studio.mails(), []);
@@ -832,14 +833,16 @@ describe("with a stand-in for the back end", () => {
         await studio.setBackEnd(null);
         await studio.setSettings({ REVIEW, TEST_STATUS: reply });
       }
-      for (const body of [await page(`/works/${id}`, alice), await page(`/works/${listed}`, alice), await review(`/admin/works?status=${id}`)]) {
+      const detail = await page(`/works/${listed}`, alice);
+      assert.ok(detail.includes(block("studio-publish.md", "發布結果")[1]!));
+      for (const body of [await page(`/works/${id}`, alice), detail, await review(`/admin/works?status=${id}`)]) {
         assert.doesNotMatch(body, /\/(list|takedown|delete)"|proof-uses|查看公開卡面|目前上架中/);
-        assert.match(body, /role="status"/);
+        assert.ok(body.includes(body === detail ? 'role="alert"' : 'role="status"'));
       }
       assert.equal((await list(id)).status, 502);
       assert.equal((await requestTakedown(listed, alice)).status, 503);
     }
-    assert.match(await page(`/works/${listed}`, alice), /class="work-preview desktop-only"[\s\S]*曾於 2026-11-20 上架。/);
+    assert.ok((await page(`/works/${listed}`, alice)).includes(block("studio-publish.md", "發布結果")[1]!));
     assert.deepEqual(await studio.askedOfBackEnd(), []);
     assert.deepEqual(await studio.mails(), []);
   });
@@ -873,7 +876,7 @@ describe("with a stand-in for the back end", () => {
     await studio.setBackEnd({ came: "not_written" });
     assert.equal((await list(id)).status, 502);
     assert.deepEqual([(await stored()).state, (await studio.mails()).length], ["approved", 0]);
-    assert.match(await page(`/works/${id}`, alice), /公開清單上還沒有/);
+    assert.ok((await page(`/works/${id}`, alice)).includes(block("studio-publish.md", "發布結果")[1]!));
     const no = await remove(id, alice);
     assert.equal(no.status, 409);
     assert.equal((await stored()).state, "approved");
@@ -906,7 +909,7 @@ describe("with a stand-in for the back end", () => {
     await studio.setSettings({ REVIEW, TEST_USAGE_AT: "2026-12-10T00:00:00Z" });
     const stale = await page(`/works/${id}`, alice);
     assert.doesNotMatch(stale, /proof-uses|id="copy-face"|\/takedown/);
-    assert.ok(stale.includes(block("studio.md", "單件作品的上架結果", 2)[0]!));
+    assert.ok(stale.includes(block("studio-publish.md", "發布結果")[1]!));
   });
 
   test("an unavailable usage list is not zero, and recovery restores the public status", async () => {
@@ -925,7 +928,7 @@ describe("with a stand-in for the back end", () => {
     try {
       const unavailable = await page(path, alice);
       assert.ok(!unavailable.includes("proof-uses") && !unavailable.includes(zero));
-      assert.ok(unavailable.includes(block("studio.md", "單件作品的上架結果", 1)[4]!));
+      assert.doesNotMatch(unavailable, /查詢上架結果|重試下架/);
       assert.ok(unavailable.includes(block("studio.md", "作品的公開狀態")[2]!));
       assert.ok(!unavailable.includes(`action="${path}/takedown"`));
     } finally {

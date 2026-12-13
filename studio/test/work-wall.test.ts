@@ -41,14 +41,17 @@ test("an empty wall offers templates and upload; one work stays flat; series kee
 test("filters distinguish all current states and keep the quota independent of the selection", () => {
   const works = [work(1), work(2, "returned"), work(3, "in_review"), work(4, "approved"), work(5, "listed"), work(6, "listed"), work(7, "listed")];
   const statuses = new Map<string, WallStatus>([[work(5).id, "listed"], [work(6).id, "unlisted"], [work(7).id, "unknown"]]);
-  for (const [index, state] of ["draft", "returned", "in_review", "approved", "listed", "unlisted", "unknown"].entries()) {
+  for (const [index, state] of ["draft", "returned", "in_review", "approved", "listed", "unlisted"].entries()) {
     const home = deskPage(setting, alice, works, null, statuses, state);
     assert.deepEqual([...home.matchAll(/src="\/works\/(\d+)\/thumbnail.png"/g)].map(m => Number(m[1])), [index + 1]);
     assert.ok(home.includes("還沒上架的作品：4 件，最多 10 件。"));
     assert.equal(home.includes('/withdraw"'), state === "in_review");
     assert.equal(home.includes('/delete"'), state === "draft" || state === "returned");
-    if (state === "unknown") assert.match(home, /目前無法確認作品是否仍在上架。/);
   }
+  const all = deskPage(setting, alice, works, null, statuses, "unknown");
+  assert.match(all, /暫時無法確認這件作品的狀態，請稍後再試。/);
+  assert.doesNotMatch(all, /state=unknown|上架狀態待確認/);
+  assert.equal(all.match(/\/thumbnail.png/g)?.length, works.length);
   const past = deskPage(setting, alice, works.slice(5), null, statuses);
   assert.doesNotMatch(past, /\/designers\//);
 });
