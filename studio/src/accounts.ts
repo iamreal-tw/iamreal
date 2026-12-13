@@ -1167,7 +1167,7 @@ export class Accounts extends DurableObject<Env> {
 
   /** Freeze the signature and series as shown. The original stays in pictures
    * under the edit/delete lock, even when a response never arrives. */
-  async beginPublication(token: string, id: string, revision: number, threads: string, terms: string, time: number): Promise<Publication | null> {
+  async beginPublication(token: string, id: string, revision: number, threads: string, terms: string, time: number): Promise<Publication | "series_duplicate" | null> {
     const session = await tokenHash(token);
     return this.ctx.storage.transactionSync(() => {
       const sql = this.ctx.storage.sql;
@@ -1180,6 +1180,9 @@ export class Accounts extends DurableObject<Env> {
       const work = workOfRow(row);
       if (!mayChange(work) || missingOf(work).length) return null;
       const { name, ink, shade, subjects, series } = work;
+      if (series && row.series_code === null && sql.exec(
+        "SELECT 1 FROM series WHERE designer = ? AND name = ? AND code IS NOT NULL", designer, series.name,
+      ).toArray().length) return "series_duplicate";
       if (series && sql.exec(`SELECT 1 FROM works WHERE designer = ? AND json_extract(organizing, '$.change.kind') = 'rename'
         AND json_extract(organizing, '$.change.series') = ?`, designer, row.series_code).toArray().length) return null;
       const operation = hex(crypto.getRandomValues(new Uint8Array(16)).buffer);
@@ -1308,7 +1311,17 @@ export class Accounts extends DurableObject<Env> {
       }
       if (typeof recovery === "number" && (row.state !== "approved" || row.revision !== recovery)) return null;
       sql.exec("UPDATE works SET state = 'listed', code = ?, listed = ?, picture = ?, reason = NULL, reason_rules = NULL, revision = revision + 1 WHERE id = ?", face.code, time, face.picture, id);
-      if (face.series !== null) sql.exec("UPDATE series SET code = ? WHERE id = (SELECT series FROM works WHERE id = ?)", face.series, id);
+      if (face.series !== null) {
+        // A concurrent first use can already have attached the public code. Link only this
+        // confirmed work to it, never a second private key or the other drafts.
+        const existing = sql.exec<{ id: string }>(
+          "SELECT id FROM series WHERE designer = (SELECT designer FROM works WHERE id = ?) AND code = ?", id, face.series,
+        ).toArray()[0];
+        if (existing) {
+          sql.exec("UPDATE works SET series = ? WHERE id = ?", existing.id, id);
+          this.#dropSeries();
+        } else sql.exec("UPDATE series SET code = ? WHERE id = (SELECT series FROM works WHERE id = ?)", face.series, id);
+      }
       sql.exec("DELETE FROM pictures WHERE work = ? AND kind = 'whole'", id);
       return { email: row.email };
     });

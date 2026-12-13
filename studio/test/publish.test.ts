@@ -772,3 +772,28 @@ test("organize distinguishes legacy names by public code across both workers and
     assert.deepEqual(after.faces.flatMap(face => face.series ?? []), [summer.code]);
   });
 });
+
+test("organize requires fresh consent and explicit selection when a maintainer renames a series over a draft name", async () => {
+  await withWorkers(async backEnd => {
+    const into = (path: string, series: string, series_name = "") =>
+      post(path, { name: "晨光", ink: "light", shade: "none", subject: "plants", series, series_name });
+    const listed = await draft();
+    await into(listed, "new", "春");
+    assert.equal((await post(listed + "/submit", { ...consent, revision: "3" })).status, 303);
+    const group = (await studio.stored()).series[0]!;
+    const linked = await draft();
+    await into(linked, String(group.id));
+    const separate = await draft();
+    await into(separate, "new", "夏");
+    const form = { ...consent, revision: "3" };
+    assert.ok((await page(linked + "/submit")).includes("春"));
+    assert.ok((await backEnd.faces.nameSeries(String(group.code), "夏")).made);
+    assert.equal((await post(linked + "/submit", form)).status, 409);
+    assert.equal((await post(separate + "/submit", form)).status, 409);
+    assert.equal((await backEnd.faces.now()).faces.length, 1);
+    assert.equal((await into(separate, String(group.id))).status, 303);
+    assert.equal((await post(separate + "/submit", { ...consent, revision: "4" })).status, 303);
+    assert.equal((await studio.stored()).series.length, 1);
+    assert.deepEqual((await backEnd.faces.now()).faces.map(f => f.series), [group.code, group.code]);
+  });
+});

@@ -736,6 +736,7 @@ test("organize rejects cross-owner, mixed fields, bad names, duplicate names and
   assert.equal((await arrange(edit)).result, "written");
   assert.ok((await worker.faces.nameSeries(other.series.code, "🌙".repeat(40))).made);
   assert.equal((await arrange(await organize(asked, code, { kind: "create", name: "🌙".repeat(40) }))).result, "duplicate");
+  assert.equal((await publish({ ...work(), designer: asked.designer, series: { name: "🌙".repeat(40) } })).came, "refused");
   const another = await publish({ ...work(), designer: asked.designer, series: { code: other.series.code } });
   assert.ok(another.came === "listed");
   const publicPage = await (await worker.fetch("/designers/" + asked.designer)).text();

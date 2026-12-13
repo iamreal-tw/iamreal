@@ -341,7 +341,8 @@ async function organize(asked: WorkRequest, { token }: Designer, work: Work): Pr
     if (selected === "new" || draft) {
       const name = draft?.name ?? input;
       if (!isWords(name, SERIES_NAME_MOST)) return problem("invalid");
-      if (offer.choices.filter(s => s.name === name).length > 1) return problem("duplicate");
+      const matches = offer.choices.filter(s => s.name === name);
+      if (matches.length > 1 || (matches.length && (draft || drafts.some(s => s.name === name)))) return problem("duplicate");
       change = { kind: "create", name };
     } else {
       if (selected !== "none" && !offer.choices.some(s => s.code === selected)) return refused();
@@ -834,7 +835,9 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (!allowedSubjects(work.subjects, topics)) return showDetails(asked, token, work, null, { status: 409, topics });
     if (publication) {
       if (!asked.previewAccount || form.get("publish") !== asked.previewAccount || form.size !== 5) return showDetails(asked, token, work, "changed");
+      if (work.series && !await accounts.refreshSeries(token, now().getTime())) return showDetails(asked, token, work, "changed");
       const confirmed = await accounts.beginPublication(token, work.id, work.revision, asked.previewAccount, publication.hash, now().getTime());
+      if (confirmed === "series_duplicate") return showDetails(asked, token, work, confirmed, { status: 409 });
       if (confirmed) return result(await publishWork(env, asked.setting, confirmed, "publish"));
       const current = await accounts.work(token, work.id, now().getTime());
       return current && mayChange(current) ? showDetails(asked, token, current, "changed") : seeOther(workAddress(work.id));

@@ -663,6 +663,9 @@ export class Faces extends DurableObject<Env> {
   /** Check the designer and the open topics both before decoding and in the write queue. */
   async publicationProblem(work: WorkFields, code: string, categories: readonly string[]): Promise<ListRefusal | null> {
     const { designer, series } = work;
+    if (series && "name" in series && this.#sql.exec(
+      "SELECT 1 FROM series WHERE designer = ? AND name = ? LIMIT 2", designer, series.name,
+    ).toArray().length > 1) return "series";
     const why = this.mayAdd(code, designer, series && "code" in series ? series.code : null, categories);
     if (why) return why;
     const open = this.#openTopics();
