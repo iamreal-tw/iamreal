@@ -31,7 +31,7 @@
 import { now } from "#target";
 import { isShade, readShade } from "../../worker/src/face-shade.ts";
 import { CHECK_ACCOUNTS } from "../../worker/src/face-check.ts";
-import { renameOperation, type Rename, type TopicResult } from "../../worker/src/studio-listing.ts";
+import { renameOperation, topicOperation, type Rename, type TopicResult } from "../../worker/src/studio-listing.ts";
 import type { AskedByStudio, FaceProof } from "../../worker/src/studio-listing.ts";
 import { SESSION_MS, accountsOf } from "./accounts.ts";
 import { FACE_MOST_BYTES, NAME_MOST as WORK_NAME_MOST, SERIES_NAME_MOST, isWords } from "../../worker/src/face-list.ts";
@@ -314,11 +314,11 @@ async function editTopics(asked: WorkRequest, { token }: Designer, work: Work): 
   if (form.get("version") !== topics.version) return page(409, topicsPage(setting, work, query, topics, "stale"));
   if (!allowedSubjects(subjects, topics.choices)) return page(409, topicsPage(setting, work, query, topics, "invalid"));
   if (!subjects.length) return page(400, topicsPage(setting, work, query, topics, "missing"));
+  const change = { designer, code: work.listed.code, version: topics.version, subjects };
+  const operation = await topicOperation(work.id, change);
   let result: TopicResult;
   try {
-    result = await (env.BACK_END as unknown as AskedByStudio).changeTopics({
-      designer, code: work.listed.code, version: topics.version, subjects,
-    });
+    result = await (env.BACK_END as unknown as AskedByStudio).changeTopics({ ...change, operation });
   } catch {
     result = "unavailable";
   }
@@ -328,6 +328,8 @@ async function editTopics(asked: WorkRequest, { token }: Designer, work: Work): 
     return page(409, topicsPage(setting, work, query, latest, latest ? "stale" : "unavailable"));
   }
   if (result === "refused") return page(409, topicsPage(setting, work, query, null, "refused"));
+  // A lost reply is success only if this exact operation has a receipt.
+  if (listedTopics(await read())?.lastOperation === operation) return seeOther(back);
   return page(503, topicsPage(setting, work, query, null, "unknown"));
 }
 

@@ -170,9 +170,10 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
   async changeTopics(query: TopicChange): Promise<TopicResult> {
     if (!publicationEdition(this.env) || !query || !isDesigner(query.designer) || query.designer === OFFICIAL ||
         !isFaceCode(query.code) || typeof query.version !== "string" || !/^[0-9a-f]{64}$/.test(query.version) ||
+        typeof query.operation !== "string" || !/^[0-9a-f]{64}$/.test(query.operation) ||
         !Array.isArray(query.subjects) || !query.subjects.length || !query.subjects.every(isCode) ||
         new Set(query.subjects).size !== query.subjects.length ||
-        Object.keys(query).some(k => !["designer", "code", "version", "subjects"].includes(k))) return "refused";
+        Object.keys(query).some(k => !["designer", "code", "version", "subjects", "operation"].includes(k))) return "refused";
     try {
       return await facesOf(this.env).changeTopics(query);
     } catch {

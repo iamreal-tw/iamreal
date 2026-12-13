@@ -68,6 +68,7 @@ type BackEndDoes = StudioListing | { readonly release: StudioListing } | "throws
 let backEndDoes: BackEndDoes = null;
 const published = new Map<string, StudioWork | Publication>();
 const removed = new Map<string, string>();
+const lastTopicEdits = new Map<string, string>();
 const topicVersions = new Map<string, number>();
 const nameVersions = new Map<string, number>();
 const listingTimes = new Map<string, string>();
@@ -91,6 +92,7 @@ async function fakeListing(work: StudioWork | Publication): Promise<StudioListin
   const code = ("code" in work ? work.code : null) ?? "d-standin0";
   const at = `${now().toISOString().slice(0, 19)}Z`;
   published.set(code, work);
+  lastTopicEdits.delete(code);
   topicVersions.set(code, 1);
   nameVersions.set(code, 1);
   removed.delete(code);
@@ -129,7 +131,7 @@ const backEnd: AskedByStudio = {
     const version = String(topicVersions.get(code)).padStart(64, "0");
     return { result: "written", first: { code, at, picture: `faces/${sha256}.png`, series: null }, version: 1,
       ...(work && { rename: { version: nameVersions.get(code)!, name: work.name },
-        topics: { version, choices, selected: work.categories.filter(c => choices.some(t => t.code === c)) } }),
+        topics: { version, choices, lastOperation: lastTopicEdits.get(code), selected: work.categories.filter(c => choices.some(t => t.code === c)) } }),
       current: { state: "listed", at, canRestore: false } };
   },
   async changeTopics(query) {
@@ -141,6 +143,8 @@ const backEnd: AskedByStudio = {
     if (query.version !== String(version).padStart(64, "0")) return "stale";
     published.set(query.code, { ...work, categories: query.subjects });
     topicVersions.set(query.code, version + 1);
+    lastTopicEdits.set(query.code, query.operation);
+    if (testSettings.TEST_TOPICS_AFTER_WRITE) throw new Error("lost reply");
     return "saved";
   },
   async proofsUsingFace(code, withStatus) {

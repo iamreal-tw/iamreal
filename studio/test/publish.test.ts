@@ -807,6 +807,7 @@ test("listed topics follow the admin catalogue and change only the owner's open 
     const path = await draft();
     const url = path + "/topics?state=listed";
     assert.equal((await post(path + "/submit", consent)).status, 303);
+    await studio.mails();
     const original = (await backEnd.faces.now()).faces[0]!;
     const { code } = original;
     const card = cardStarting(CARD_A);
@@ -886,4 +887,24 @@ test("listed topics follow the admin catalogue and change only the owner's open 
     assert.ok(!(await page(path)).includes("/topics"));
     assert.equal((await send(last, ["birds"])).status, 409);
   });
+});
+
+test("listed topics recover the exact receipt when only the reply was lost", async () => {
+  await studio.setSettings(enabled);
+  await studio.setBackEnd(null);
+  const path = await draft();
+  assert.equal((await post(path + "/submit", consent)).status, 303);
+  const url = path + "/topics";
+  const version = /name="version" value="([a-f0-9]{64})"/.exec(await page(url))![1]!;
+  await studio.askedOfBackEnd();
+  await studio.setSettings({ ...enabled, TEST_TOPICS_AFTER_WRITE: true });
+  try {
+    const fields = { version, subject: "animals" };
+    assert.equal((await post(url, fields)).headers.get("location"), path + "#topics");
+    assert.ok((await page(url)).includes('value="animals" checked'));
+    assert.equal((await post(url, fields)).status, 409);
+    assert.deepEqual((await studio.askedOfBackEnd()).map(c => c.method), ["changeTopics"]);
+  } finally {
+    await studio.setSettings(enabled);
+  }
 });

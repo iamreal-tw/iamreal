@@ -276,7 +276,7 @@ await withStudio("worker-studio-publish", async ctx => {
   await baseline("topics-unknown", { error: "[role=alert]" });
   const edits = await studio.askedOfBackEnd();
   assert.deepEqual(edits.map(e => e.method), ["changeTopics", "changeTopics"]);
-  assert.deepEqual(Object.keys(edits[0]!).sort(), ["code", "designer", "method", "subjects", "version"]);
+  assert.deepEqual(Object.keys(edits[0]!).sort(), ["code", "designer", "method", "operation", "subjects", "version"]);
   await studio.setSettings(settings);
 
   await page.goto(ORIGIN + "/account/delete");

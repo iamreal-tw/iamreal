@@ -51,12 +51,15 @@ import { proofLogOf } from "./proof-log.ts";
 import { type PictureFace, pictureFaceOf } from "./pages/proof-card.ts";
 import { PngRefused, readPng } from "./png-read.ts";
 import type { Pixels } from "./raster.ts";
-import { publicationEdition, renameOperation, type Rename, type RenameStatus, type RelistGrant, type RelistRequest, type RelistQuery, type RelistStatus, unlistOperation, type Unlisting, type UnlistStatus } from "./studio-listing.ts";
+import { publicationEdition, renameOperation, topicOperation, type Rename, type RenameStatus, type RelistGrant, type RelistRequest, type RelistQuery, type RelistStatus, unlistOperation, type Unlisting, type UnlistStatus } from "./studio-listing.ts";
 import type { CurrentListing, DesignerThreadsChange, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, StudioListing, StudioRefusal, StudioWork, Topic, ListedTopics, TopicChange, TopicResult } from "./studio-listing.ts";
 
 // A null setting belongs to a category from before #1497. Match by stable
 // code, even if renamed. New categories (including reused codes) start closed.
 const LEGACY_TOPICS = new Set(["taiwan", "plants", "animals", "food", "nature", "culture", "other"]);
+
+// The catalogue revision shares the table with faces. No face has an empty code.
+const TOPIC_CATALOGUE = "";
 
 /** The name of the one object (`idFromName`). */
 export const FACES_OBJECT = "faces";
@@ -183,7 +186,7 @@ const TABLES = [
     operation TEXT PRIMARY KEY, code TEXT NOT NULL, designer TEXT NOT NULL, version INTEGER NOT NULL,
     restore_version TEXT NOT NULL, fingerprint TEXT NOT NULL, listed_at TEXT
   ) WITHOUT ROWID`,
-  `CREATE TABLE IF NOT EXISTS topic_versions (code TEXT PRIMARY KEY, revision INTEGER NOT NULL) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS topic_versions (code TEXT PRIMARY KEY, revision INTEGER NOT NULL, operation TEXT) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS pending_face_rename (code TEXT PRIMARY KEY, request TEXT NOT NULL, line TEXT NOT NULL, etag TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS refused_publications (
     operation TEXT PRIMARY KEY, work TEXT NOT NULL, designer TEXT NOT NULL, revision INTEGER NOT NULL
@@ -283,10 +286,10 @@ export class Faces extends DurableObject<Env> {
     return new Set(this.topics().map(topic => topic.code));
   }
 
-  // The empty key is the open catalogue. A per-face revision prevents
-  // an old form becoming valid again after a change and its reversal.
-  #advanceTopics(code: string): void {
-    this.#sql.exec("INSERT INTO topic_versions VALUES (?, 1) ON CONFLICT(code) DO UPDATE SET revision = revision + 1", code);
+  /** Reversing an edit must not make an old form valid again. */
+  #advanceTopics(code: string, operation: string | null = null): void {
+    this.#sql.exec(`INSERT INTO topic_versions VALUES (?, 1, ?)
+      ON CONFLICT(code) DO UPDATE SET revision = revision + 1, operation = excluded.operation`, code, operation);
   }
 
   async #listedTopics(id: string, face: Face, listing: number): Promise<ListedTopics> {
@@ -294,10 +297,12 @@ export class Faces extends DurableObject<Env> {
     const memberships = new Set(this.#sql.exec<{ category: string }>(
       "SELECT category FROM category_faces WHERE face = ?", face.code).toArray().map(r => r.category));
     const selected = choices.map(t => t.code).filter(code => memberships.has(code));
-    const revisions = this.#sql.exec("SELECT code, revision FROM topic_versions WHERE code IN ('', ?) ORDER BY code", face.code).toArray();
+    const revisions = this.#sql.exec<{ code: string; revision: number; operation: string | null }>(
+      "SELECT code, revision, operation FROM topic_versions WHERE code IN (?, ?) ORDER BY code", TOPIC_CATALOGUE, face.code).toArray();
+    const lastOperation = revisions.find(row => row.code === face.code)?.operation;
     const snapshot = [id, face.designer, face.code, listing, this.decision(face.code)?.id, revisions, choices, selected];
     const version = await digest(new TextEncoder().encode(JSON.stringify(snapshot)));
-    return { choices, selected, version };
+    return { choices, selected, version, ...(lastOperation && { lastOperation }) };
   }
 
   /** Keep closed categories and the position of every retained membership. */
@@ -312,21 +317,20 @@ export class Faces extends DurableObject<Env> {
     return this.#one(async () => {
       const { code, designer, subjects } = query;
       const face = this.#face(code);
-      const id = this.#sql.exec<{ work: string | null }>("SELECT work FROM faces WHERE code = ?", code).toArray()[0]?.work;
+      const id = await this.#operationOwner(query);
       if (!id || !face || face.designer !== designer || face.unlistedAt !== null || held(this.decision(code)) ||
           this.#pendingChange()?.code === code || this.#pendingRemoval(code) || this.#pendingRename(code)) return "refused";
       const file = await inTime(this.bucket.get(FACES_KEY));
       if (!file) return "unavailable";
       const text = await inTime(file.text());
       const { at, renameVersion } = listingHistory(text, code);
-      if (!this.#hasOriginal(id, face, at) || !sameListing(facesOfLines(text, false).find(f => f.code === code), face) ||
-          !await this.#intact(face)) return "refused";
+      if (!await this.#verifiedOriginal(id, face, at, text)) return "refused";
       const current = await this.#listedTopics(id, face, renameVersion);
       if (query.version !== current.version) return "stale";
       if (!subjects.length || !subjects.every(c => current.choices.some(t => t.code === c))) return "refused";
       this.ctx.storage.transactionSync(() => {
         this.#replaceTopics(code, subjects);
-        this.#advanceTopics(code);
+        this.#advanceTopics(code, query.operation);
       });
       return "saved";
     });
@@ -829,10 +833,17 @@ export class Faces extends DurableObject<Env> {
     return !!first && !!at && matchesFirst(first, face) && first.first_at === at && first.licence === "face-terms";
   }
 
-  async #operationOwner(query: Rename | Unlisting): Promise<string | null> {
+  async #verifiedOriginal(id: string, face: Face, at: string | null, text: string): Promise<boolean> {
+    return this.#hasOriginal(id, face, at) && sameListing(facesOfLines(text, false).find(f => f.code === face.code), face)
+      && await this.#intact(face);
+  }
+
+  async #operationOwner(query: Rename | Unlisting | TopicChange): Promise<string | null> {
     const { code, designer, version, operation } = query;
     const row = this.#sql.exec<{ work: string | null }>("SELECT work FROM faces WHERE code = ? AND designer = ?", code, designer).toArray()[0];
     if (!row?.work) return null;
+    if ("subjects" in query) return operation === await topicOperation(row.work, query) ? row.work : null;
+    if (typeof version !== "number") return null;
     const expected = "name" in query ? renameOperation(row.work, designer, code, version, query.name)
       : unlistOperation(row.work, designer, code, version);
     return operation === await expected ? row.work : null;
@@ -853,8 +864,7 @@ export class Faces extends DurableObject<Env> {
     const text = await inTime(file.text());
     const { at, renameVersion, nextUpdate } = listingHistory(text, code, version);
     const written = nextUpdate?.name === name;
-    if (!this.#hasOriginal(id, face, at) || !sameListing(facesOfLines(text, false).find(f => f.code === code), face) ||
-        !await this.#intact(face)) return { result: written || pending ? "unavailable" : "refused" } as const;
+    if (!await this.#verifiedOriginal(id, face, at, text)) return { result: written || pending ? "unavailable" : "refused" } as const;
     const latest = { name: face.name, version: renameVersion };
     if (written) return { result: "written", ...latest } as const;
     if (face.unlistedAt !== null || held(this.decision(code))) return { result: "refused" } as const;
@@ -1509,7 +1519,7 @@ export class Faces extends DurableObject<Env> {
         this.ctx.storage.transactionSync(() => {
           const catalogue = JSON.stringify(this.topics());
           change();
-          if (JSON.stringify(this.topics()) !== catalogue) this.#advanceTopics("");
+          if (JSON.stringify(this.topics()) !== catalogue) this.#advanceTopics(TOPIC_CATALOGUE);
           const left = this.#sql.exec("SELECT code FROM faces WHERE unlisted_at IS NULL AND code NOT IN (SELECT face FROM category_faces) LIMIT 1").toArray();
           if (left.length > 0) throw new NotSet("face_without_category");
         });

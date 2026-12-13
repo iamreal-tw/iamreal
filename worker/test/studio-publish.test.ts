@@ -640,15 +640,20 @@ test("rename validates the actual bytes, original receipt, owner, exact intent a
   assert.equal(await history(), after);
 });
 
+function topicChange(asked: Publication, code: string, version: string, subjects: string[]) {
+  const { id, designer } = asked;
+  const operation = digest(new TextEncoder().encode(JSON.stringify(["topics", id, designer, code, version, ...[...subjects].sort()])));
+  return { designer, code, operation, version, subjects };
+}
+
 test("listed topics are an owner-only edit of open memberships, preserving positions, choices and history", async () => {
   const asked = work();
   const receipt = await publish(asked);
   assert.ok(receipt.came === "listed");
   const { code } = receipt;
-  const { designer } = asked;
   const card = cardStarting(CARD_A);
   await worker.faces.choose(card, code);
-  const neighbor = await publish({ ...work(), categories: ["plants", "animals"] });
+  const neighbor = await publish({ ...work(), designer: "ds-0000000b", threads: "bob", categories: ["plants", "animals"] });
   assert.ok(neighbor.came === "listed");
   assert.equal(await worker.faces.setDefault(neighbor.code), "done");
   const before = await worker.faces.now();
@@ -656,14 +661,14 @@ test("listed topics are an owner-only edit of open memberships, preserving posit
   const state = await status(asked);
   assert.ok(state.result === "written" && state.topics);
   assert.deepEqual(state.topics.selected, ["plants"]);
-  const edit = { designer, code, version: state.topics.version, subjects: ["plants", "animals"] };
+  const edit = topicChange(asked, code, state.topics.version, ["plants", "animals"]);
   const save = (query: object) => rpc("change-topics", query);
-  for (const patch of [{ designer: "ds-0000000b" }, { code: neighbor.code }, { picture: "a" }, { shade: "deep" }, { ink: "dark" },
+  for (const patch of [{ designer: "ds-0000000b" }, { code: neighbor.code }, { subjects: ["animals"] }, { picture: "a" }, { shade: "deep" }, { ink: "dark" },
     { defaultFace: code }, { row: [] }, { categories: ["plants"] }, { version: "0".repeat(64) }]) {
     assert.notEqual(await save({ ...edit, ...patch }), "saved");
   }
   for (const subjects of [[], ["plants", "plants"], ...["politics", "official", "popular", "new-listings", "default", "curated", "absent"].map(c => ["animals", c])]) {
-    assert.notEqual(await save({ ...edit, subjects }), "saved");
+    assert.equal(await save(topicChange(asked, code, edit.version, subjects)), "refused");
   }
   assert.deepEqual(await worker.faces.now(), before);
   const answers = await Promise.all([save(edit), save(edit)]);
@@ -674,7 +679,8 @@ test("listed topics are an owner-only edit of open memberships, preserving posit
   const fresh = await status(asked);
   assert.ok(fresh.result === "written" && fresh.topics);
   assert.deepEqual(fresh.topics.selected, ["plants", "animals"]);
-  assert.equal(await save({ ...edit, version: fresh.topics.version, subjects: ["plants"] }), "saved");
+  assert.equal(fresh.topics.lastOperation, edit.operation);
+  assert.equal(await save(topicChange(asked, code, fresh.topics.version, ["plants"])), "saved");
   assert.equal(await save(edit), "stale");
   assert.deepEqual(await worker.faces.now(), before);
   assert.equal(await history(), file);
@@ -692,10 +698,14 @@ test("listed topics require the original publication and intact image after an a
   const change = async () => {
     const state = await status(asked);
     assert.ok(state.result === "written" && state.topics);
-    return { code, designer: asked.designer, version: state.topics.version, subjects: ["animals"] };
+    return topicChange(asked, code, state.topics.version, ["animals"]);
   };
   const stale = await change();
-  assert.equal(await worker.faces.addFaces("animals", [code]), "done");
+  const editPlants = topicChange(asked, code, stale.version, ["plants"]);
+  const [saved, added] = await Promise.all([rpc("change-topics", editPlants), worker.faces.addFaces("animals", [code])]);
+  assert.ok(saved === "stale" || saved === "saved");
+  assert.equal(added, "done");
+  assert.ok((await worker.faces.now()).categories.find(c => c.code === "animals")!.faces.includes(code));
   assert.equal(await worker.faces.dropFace("animals", code), "done");
   assert.equal(await rpc("change-topics", stale), "stale");
   const old = await change();
