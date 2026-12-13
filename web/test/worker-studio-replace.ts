@@ -91,7 +91,7 @@ async function replace(ctx: StudioBrowser, screens = ctx.screens) {
   await waitForWorkSave(page, 2, "saved even though ink fails on the new picture");
   assert.deepEqual(await viewPosition(), position);
   assert.equal(await page.text("#picture-history .note"), lifetime);
-  assert.ok(await visible("#picture-compare:focus-visible"));
+  await page.waitForFocus("#picture-compare:focus-visible");
   await ctx.keyPress("Enter", 13);
   assert.deepEqual(await viewPosition(), position);
   assert.notDeepEqual(await measurements(), light);
@@ -152,16 +152,7 @@ async function replace(ctx: StudioBrowser, screens = ctx.screens) {
   // Drop the response after the server has already written the picture.
   async function loseResponse(start: () => Promise<void>) {
     await page.send("Fetch.enable", { patterns: [{ urlPattern: url + "/picture?*", requestStage: "Response" }] });
-    const paused = new Promise<string>(resolve => {
-      const off = ctx.browser.on((method, params, session) => {
-        if (session === page.sessionId && method === "Fetch.requestPaused") {
-          off();
-          resolve(params.requestId);
-        }
-      });
-    });
-    await start();
-    const requestId = await paused;
+    const { requestId } = await page.during("Fetch.requestPaused", start);
     assert.ok(!await visible("#work-contrast, #current-work-state"));
     assert.ok(await page.eval('document.querySelector("#picture-restore").disabled'));
     await page.send("Fetch.failRequest", { requestId, errorReason: "ConnectionClosed" });

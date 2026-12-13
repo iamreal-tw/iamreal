@@ -63,10 +63,10 @@ await withStudio(demo ? "worker-studio-rehearsal" : "worker-studio-decisions", a
   await page.eval(`document.querySelector('${action("change")}').focus()`);
   await keyPress("Enter", 13);
   assert.equal(await page.text("#decision-title"), changeTitle);
-  assert.ok(await page.eval("document.activeElement.matches('#decision .quiet')"));
+  await page.waitForFocus("#decision .quiet");
   await screenshots("change");
   await keyPress("Escape", 27);
-  assert.ok(await page.eval(`document.activeElement.matches('${action("change")}')`));
+  await page.waitForFocus(action("change"));
   await decide("change");
   await expect(confirmed!);
   assert.equal((await studio.mails()).length, 1);
@@ -76,20 +76,14 @@ await withStudio(demo ? "worker-studio-rehearsal" : "worker-studio-decisions", a
   const oldCode = await page.text(".decisions li:has([data-decision=reject]) strong");
   const reject = ORIGIN + registrations + "/reject";
   await page.send("Fetch.enable", { patterns: [{ urlPattern: reject, requestStage: "Response" }] });
-  const paused = new Promise<string>(resolve => {
-    const off = browser.on((method, params, session) => {
-      if (session === page.sessionId && method === "Fetch.requestPaused") {
-        off();
-        resolve(params.requestId);
-      }
-    });
-  });
   await page.click(action("reject"));
   await screenshots("reject");
-  await page.click(submit);
-  await page.waitFor("document.querySelector('#decision button[type=submit]').disabled", "locked submission", 5000);
-  await keyPress("Enter", 13);
-  await page.send("Fetch.failRequest", { requestId: await paused, errorReason: "Failed" });
+  const { requestId } = await page.during("Fetch.requestPaused", async () => {
+    await page.click(submit);
+    await page.waitFor("document.querySelector('#decision button[type=submit]').disabled", "locked submission", 5000);
+    await keyPress("Enter", 13);
+  });
+  await page.send("Fetch.failRequest", { requestId, errorReason: "Failed" });
   await page.send("Fetch.disable");
   await expect(unknown!);
   await screenshots("unknown");
@@ -140,7 +134,7 @@ await withStudio(demo ? "worker-studio-rehearsal" : "worker-studio-decisions", a
   await page.click(submit);
   await expect("alice+5@example.com　" + disabled);
   await keyPress("Tab", 9);
-  assert.ok(await page.eval(`document.activeElement.matches('${at(6)}')`));
+  await page.waitForFocus(at(6));
   await keyPress("Enter", 13);
   await page.click("#decision input");
   await page.click(submit);
@@ -149,7 +143,7 @@ await withStudio(demo ? "worker-studio-rehearsal" : "worker-studio-decisions", a
   assert.equal(await page.eval(`document.querySelectorAll('input[value="alice+6@example.com"]').length`), 0);
 
   await keyPress("Tab", 9);
-  assert.ok(await page.eval(`document.activeElement.matches('${at(7)}')`), "the result does not displace the next row");
+  await page.waitForFocus(at(7), "the result does not displace the next row");
   await studio.setClock(new Date(REVIEW_TIME.getTime() + 8 * 86400000));
   await requestRegistration(ctx, { threads: "alice_test", email: "alice+test@example.com" });
   await page.goto(ORIGIN + registrations);
@@ -172,6 +166,6 @@ await withStudio(demo ? "worker-studio-rehearsal" : "worker-studio-decisions", a
   await expect(confirmed!);
   assert.equal(await page.eval("document.querySelectorAll('.decisions form').length"), 1);
   await keyPress("Tab", 9);
-  assert.ok(await page.eval("document.activeElement.matches('form:has(input[value=alice_next]) [data-decision=register]')"), "the next request is still reachable when two rows leave");
+  await page.waitForFocus("form:has(input[value=alice_next]) [data-decision=register]", "the next request is still reachable when two rows leave");
   console.log("ok    Studio review, keyboard, notification failure, expiry and lost response");
 }, !demo);

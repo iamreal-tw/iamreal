@@ -17,7 +17,7 @@ import { confirmRegistration } from "../../studio/test/registration.ts";
 import { mailedCode, VARS, startStudio, type TestStudio } from "../../studio/test/harness.ts";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { block } from "../../worker/test/copy.ts";
-import { Browser, type Page } from "./e2e/cdp.ts";
+import { Browser, bounded, withCleanup, type Page } from "./e2e/cdp.ts";
 import { STUDIO_DESKTOP_WIDTHS } from "./screen-list.ts";
 
 export const web = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -27,6 +27,8 @@ export const PHONE = 375;
 export const REVIEW_TIME = new Date("2026-12-05T00:00:00Z");
 export const ALICE = { email: "alice@example.com", threads: "@alice" };
 export const BOB = { email: "bob@example.com", threads: "@bob" };
+
+export { loads } from "./e2e/cdp.ts";
 
 /** Exercise the 15 px scrollbar used by the Linux browser on the current page. */
 export async function studioScrollbar(page: Page): Promise<void> {
@@ -44,20 +46,6 @@ export async function studioScrollbar(page: Page): Promise<void> {
     const style = getComputedStyle(el);
     return el.offsetWidth - el.clientWidth - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth);
   })()`), 15);
-}
-
-/** Runs `act` and waits for the tab's next load. */
-export async function loads(page: Page, act: () => Promise<void>): Promise<void> {
-  const loaded = new Promise<void>((resolve) => {
-    const off = page.browser.on((m, _p, s) => {
-      if (m === "Page.loadEventFired" && s === page.sessionId) {
-        off();
-        resolve();
-      }
-    });
-  });
-  await act();
-  await loaded;
 }
 
 const studioPageLoaded = `document.readyState === "complete"
@@ -98,37 +86,10 @@ export async function saveAppearance(page: Page, value: "standard" | "ink"): Pro
   return true;
 }
 
-function focusState(page: Page, selector: string) {
-  return page.eval(`(() => {
-    const el = document.activeElement;
-    const style = getComputedStyle(el);
-    return {
-      activeElement: { tag: el.tagName, id: el.id, name: el.getAttribute("name"), class: el.className },
-      matchesTarget: el.matches(${JSON.stringify(selector)}),
-      rectCount: el.getClientRects().length,
-      focusVisible: el.matches(":focus-visible"),
-      outline: style.outline,
-      outlineStyle: style.outlineStyle,
-      outlineWidth: style.outlineWidth,
-    };
-  })()`);
-}
-
 export function tabTools(page: Page, screens: string) {
-  const width = (w: number, height = 900): Promise<unknown> => page.send("Emulation.setDeviceMetricsOverride", { width: w, height, deviceScaleFactor: 1, mobile: w < 600 });
+  const width = (w: number, height = 900) => page.resize(w, height);
   const shot = async (file: string, windowWidth?: number): Promise<void> => {
-    const m = await page.send("Page.getLayoutMetrics");
-    // clientWidth excludes Chrome's scrollbar on tall pages.
-    const viewport = m.cssLayoutViewport ?? m.layoutViewport;
-    const w = windowWidth ?? Math.ceil(viewport.clientWidth);
-    const height = Math.max(Math.ceil(m.cssContentSize?.height ?? m.contentSize.height), 600);
-    // captureBeyondViewport can briefly resize Chrome to 1x1, hiding .desktop-only
-    // and blurring the focused control. Don't resize for a viewport-sized shot.
-    const capture = w === viewport.clientWidth && height === viewport.clientHeight
-      ? {}
-      : { captureBeyondViewport: true, clip: { x: 0, y: 0, width: w, height, scale: 1 } };
-    const { data } = await page.send("Page.captureScreenshot", { format: "png", ...capture });
-    const bytes = Buffer.from(data, "base64");
+    const bytes = await page.fullPagePng(file);
     if (windowWidth !== undefined) assert.equal(bytes.readUInt32BE(16), windowWidth, file);
     writeFileSync(join(screens, file), bytes);
   };
@@ -147,6 +108,13 @@ export function tabTools(page: Page, screens: string) {
       });
     }
   };
+
+  /** Stop tabbing as soon as the target receives focus. The focus ring can follow later. */
+  async function tabTo(selector: string, limit: number) {
+    const matches = `document.activeElement.matches(${JSON.stringify(selector)})`;
+    for (let i = 0; i < limit && !await page.eval(matches); i++) await keyPress("Tab", 9);
+    await page.waitForFocus(selector + ":focus-visible", "Tab reaches the control");
+  }
 
   /** Capture the same state without resubmitting forms or changing the draft. */
   async function baseline(name: string, target: { focus: string } | { error: string }) {
@@ -174,11 +142,7 @@ export function tabTools(page: Page, screens: string) {
       assert.equal(await sideways(), 0, `${w}: ${name} does not scroll sideways`);
       // The viewport width can be observable before the keyboard focus ring is.
       const focus = "focus" in target
-        ? await page.waitFor<string>(visibleFocus, `${w}: ${name} keyboard focus is visible`, 5_000).catch(async error => {
-          const state = await focusState(page, target.focus).catch(() => "unavailable");
-          console.error(`${w}: ${name} expected ${target.focus}`, state);
-          throw error;
-        })
+        ? await page.waitFor<string>(visibleFocus, `${w}: ${name} keyboard focus is visible on ${target.focus}`, 5_000)
         : await page.eval<string>(visibleFocus);
       const error = "error" in target ? await page.text(target.error) : "";
       if ("error" in target) assert.ok(error && await visible(target.error), `${w}: ${name} error is visible`);
@@ -186,9 +150,10 @@ export function tabTools(page: Page, screens: string) {
       await shot(`studio-${name}-${w}.png`, w);
     }
     await width(previous);
+    if ("focus" in target) await page.waitForFocus(target.focus + ":focus-visible", name);
   }
 
-  return { page, width, shot, sideways, here, visible, previewLoaded, keyPress, baseline };
+  return { page, width, shot, sideways, here, visible, previewLoaded, keyPress, tabTo, baseline };
 }
 
 function context(studio: TestStudio, browser: Browser, page: Page, out: string, reviewerHeaders: Record<string, string>) {
@@ -202,31 +167,36 @@ function context(studio: TestStudio, browser: Browser, page: Page, out: string, 
 
 export type StudioBrowser = ReturnType<typeof context>;
 
+async function prepareReview(studio: TestStudio) {
+  // The review pages' Access application, as a test's own: its keys are the test's (studio/test/review.test.ts).
+  const REVIEW = { team_domain: ADMIN.team_domain, aud: "ab".repeat(32), notify_to: "maintainer@example.com" };
+  const key = await signingKey("test-key-1");
+  await studio.setAccessCerts(certsOf(key));
+  await studio.setSettings({ STUDIO: { ...VARS.STUDIO, host: HOST }, REVIEW });
+  await studio.setClock(REVIEW_TIME);
+  return { "Cf-Access-Jwt-Assertion": await accessJwt(key, { ...maintainerClaims(REVIEW_TIME), aud: [REVIEW.aud] }) };
+}
+
 export async function withStudio(scenario: string, run: (ctx: StudioBrowser) => Promise<void>, headless = true) {
   assert.match(scenario, /^worker-studio(?:-[a-z0-9-]+)?$/);
   const out = join(web, "test-output", scenario);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
-  const studio = await startStudio({ rateLimits: { RATE_STUDIO: 10000, RATE_STUDIO_CODES: 1000 } });
+  console.log(`start ${scenario}`);
+  const studio = await bounded(startStudio({ rateLimits: { RATE_STUDIO: 10000, RATE_STUDIO_CODES: 1000 } }), `${scenario} startup`, 60_000);
   let browser: Browser | undefined;
-  try {
-    // The review pages' Access application, as a test's own: its keys are the test's (studio/test/review.test.ts).
-    const REVIEW = { team_domain: ADMIN.team_domain, aud: "ab".repeat(32), notify_to: "maintainer@example.com" };
-    const key = await signingKey("test-key-1");
-    await studio.setAccessCerts(certsOf(key));
-    await studio.setSettings({ STUDIO: { ...VARS.STUDIO, host: HOST }, REVIEW });
-    await studio.setClock(REVIEW_TIME);
-    const reviewerHeaders = { "Cf-Access-Jwt-Assertion": await accessJwt(key, { ...maintainerClaims(REVIEW_TIME), aud: [REVIEW.aud] }) };
+  await withCleanup(async () => {
+    const reviewerHeaders = await bounded(prepareReview(studio), `${scenario} review setup`, 30_000);
     browser = await Browser.launch({ dir: out, headless, args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"] });
     const page = await browser.newPage();
     const ctx = context(studio, browser, page, out, reviewerHeaders);
-    await run(ctx);
+    // Also bound fixture calls that never pass through DevTools. Only the
+    // interactive rehearsal waits for a person to close it.
+    if (headless) await page.withState(scenario, run(ctx), 300_000);
+    else await run(ctx);
     const outside = browser.requests.filter(r => /^https?:/.test(r.url) && !r.url.startsWith(ctx.ORIGIN + "/"));
     assert.deepEqual(outside.map(r => r.url), [], "the pages only requested local studio resources");
-  } finally {
-    await browser?.close();
-    await studio.close();
-  }
+  }, () => browser?.close(), () => bounded(studio.close(), `${scenario} shutdown`, 15_000));
 }
 
 /** Start a later scenario without walking through the registration UI. */
