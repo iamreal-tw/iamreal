@@ -121,7 +121,7 @@ export function tabTools(page: Page, screens: string) {
     page.eval<boolean>(`[...document.querySelectorAll(${JSON.stringify(selector)})].some((element) => element.getClientRects().length > 0)`);
   const previewLoaded = (which: "short" | "long"): Promise<boolean> =>
     page.waitFor<boolean>(`[...document.querySelectorAll('.preview-${which} img')].some((img) => img.naturalWidth > 0 && img.getClientRects().length > 0)`, `the ${which} account preview`);
-  const keyPress = async (key: "Tab" | "Enter" | "ArrowLeft" | "ArrowRight", code: number): Promise<void> => {
+  const keyPress = async (key: "Tab" | "Enter" | "Escape" | "ArrowLeft" | "ArrowRight", code: number): Promise<void> => {
     for (const type of ["keyDown", "keyUp"]) {
       await page.send("Input.dispatchKeyEvent", {
         type, key, code: key, windowsVirtualKeyCode: code,
@@ -184,7 +184,7 @@ function context(studio: TestStudio, browser: Browser, page: Page, out: string, 
 
 export type StudioBrowser = ReturnType<typeof context>;
 
-export async function withStudio(scenario: string, run: (ctx: StudioBrowser) => Promise<void>) {
+export async function withStudio(scenario: string, run: (ctx: StudioBrowser) => Promise<void>, headless = true) {
   assert.match(scenario, /^worker-studio(?:-[a-z0-9-]+)?$/);
   const out = join(web, "test-output", scenario);
   rmSync(out, { recursive: true, force: true });
@@ -199,7 +199,7 @@ export async function withStudio(scenario: string, run: (ctx: StudioBrowser) => 
     await studio.setSettings({ STUDIO: { ...VARS.STUDIO, host: HOST }, REVIEW });
     await studio.setClock(REVIEW_TIME);
     const reviewerHeaders = { "Cf-Access-Jwt-Assertion": await accessJwt(key, { ...maintainerClaims(REVIEW_TIME), aud: [REVIEW.aud] }) };
-    browser = await Browser.launch({ dir: out, args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"] });
+    browser = await Browser.launch({ dir: out, headless, args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"] });
     const page = await browser.newPage();
     const ctx = context(studio, browser, page, out, reviewerHeaders);
     await run(ctx);
@@ -212,7 +212,7 @@ export async function withStudio(scenario: string, run: (ctx: StudioBrowser) => 
 }
 
 /** Start a later scenario without walking through the registration UI. */
-export async function register({ studio, ORIGIN, reviewerHeaders }: StudioBrowser, who = ALICE) {
+export async function requestRegistration({ studio, ORIGIN }: StudioBrowser, who = ALICE) {
   const post = (path: string, fields: Record<string, string>) => studio.fetch(ORIGIN + path, {
     method: "POST", headers: { Origin: ORIGIN, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(fields).toString(),
@@ -221,7 +221,13 @@ export async function register({ studio, ORIGIN, reviewerHeaders }: StudioBrowse
   const code = await mailedCode(studio, who.email);
   const login = await post("/login/code", { contact_notice: "shown", ...who, code });
   assert.equal(login.status, 303);
-  const cookie = login.headers.get("Set-Cookie")!.split(";")[0]!;
+  return login.headers.get("Set-Cookie")!.split(";")[0]!;
+}
+
+export async function register(ctx: StudioBrowser, who = ALICE) {
+  const { studio, ORIGIN, reviewerHeaders } = ctx;
+  const cookie = await requestRegistration(ctx, who);
   await confirmRegistration(studio, cookie, reviewerHeaders, ORIGIN);
   await studio.mails();
+  return cookie;
 }
