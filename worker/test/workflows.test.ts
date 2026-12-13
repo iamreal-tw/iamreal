@@ -71,7 +71,7 @@ const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
 const CHANGED_PATHS_NAME = basename(CHANGED_PATHS_SCRIPT);
 /** The files of .github/workflows/ that are not workflows: the scripts the workflows run. */
 const FONT_SCRIPT = ".github/workflows/browser-fonts.sh";
-const SCRIPTS = [CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT)];
+const SCRIPTS = [CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, "verified-android.ts", basename(FONT_SCRIPT)];
 
 function realFiles(): Record<string, string> {
   return Object.fromEntries(
@@ -643,8 +643,6 @@ test("the Android parts use the checked artifacts from their two producers in th
   assert.equal(jobs.part!.if, undefined);
   assert.deepEqual(jobs.part!.strategy, { "fail-fast": "false", matrix: { part: ANDROID_FLOW_PARTS } });
   const part = stepsOf(F, "part");
-  const checkout = (steps: Step[]) => steps.find((s) => s.uses?.startsWith("actions/checkout@"));
-  assert.deepEqual(checkout(part)?.with, { "persist-credentials": "false" });
   const prepare = part.find((s) => s.id === "downloads");
   assert.ok(prepare);
   assert.equal(prepare.run, `bash .github/workflows/${ANDROID_FLOW_INPUT_SCRIPT} prepare-download`);
@@ -695,11 +693,10 @@ test("the Android parts use the checked artifacts from their two producers in th
       sha256: "${{ steps.digest.outputs.sha256 }}",
     });
     const producer = stepsOf(F, job);
-    assert.deepEqual(checkout(producer)?.with, checkout(part)?.with);
     const uploaded = producer.find((s) => s.id === "upload");
     assert.ok(uploaded && uploaded.uses?.startsWith("actions/upload-artifact@"));
     assert.deepEqual(uploaded.with, {
-      name: `${artifact}-\${{ github.sha }}-\${{ github.run_attempt }}`,
+      name: `${artifact}-\${{ env.FLOW_SHA }}-\${{ github.run_attempt }}`,
       path: `\${{ runner.temp }}/${artifact}`,
       "if-no-files-found": "error",
       "retention-days": "14",

@@ -22,6 +22,10 @@
 # (.github/full-flow/README.md). Only a run that a push to main started
 # counts there; nothing here writes a status, and this job could not.
 #
+# Only the serialized candidate calls this workflow with a pinned SHA
+# (#1600). Its jobs belong to the caller's run and do not count for
+# full-flow. Keep its queue and its part reports separate from main.
+#
 # On main a run is never cancelled by a later one, and of those that wait
 # GitHub keeps the latest (the concurrency group): merges that follow each
 # other closely leave commits whose run is cancelled, and those have no
@@ -81,6 +85,11 @@ on:
   push:
     branches:
       - main
+  workflow_call:
+    inputs:
+      candidate:
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -88,10 +97,12 @@ permissions:
 cache-mode: read
 
 concurrency:
-  group: android-flow-${{ github.event.pull_request.number || github.ref }}
+  group: android-flow-${{ inputs.candidate && format('supplement-{0}', github.run_id) || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
+  FLOW_SHA: ${{ inputs.candidate || github.sha }}
+  PART_PREFIX: ${{ inputs.candidate && format('android-supplement-{0}-{1}', inputs.candidate, github.run_attempt) || 'android-flow' }}
   WRANGLER_SEND_METRICS: "false"
   WRANGLER_HIDE_BANNER: "true"
 
@@ -106,6 +117,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ env.FLOW_SHA }}
+      - name: Verify Android checkout ${{ env.FLOW_SHA }}
+        run: test "$(git rev-parse HEAD)" = "$FLOW_SHA"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22.23.4
@@ -233,7 +247,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
         with:
-          name: android-fake-app-${{ github.sha }}-${{ github.run_attempt }}
+          name: android-fake-app-${{ env.FLOW_SHA }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/android-fake-app
           if-no-files-found: error
           retention-days: 14
@@ -247,6 +261,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ env.FLOW_SHA }}
+      - name: Verify Android checkout ${{ env.FLOW_SHA }}
+        run: test "$(git rev-parse HEAD)" = "$FLOW_SHA"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
@@ -269,7 +286,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: upload
         with:
-          name: android-test-tools-${{ github.sha }}-${{ github.run_attempt }}
+          name: android-test-tools-${{ env.FLOW_SHA }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/android-test-tools
           if-no-files-found: error
           retention-days: 14
@@ -297,6 +314,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ env.FLOW_SHA }}
+      - name: Verify Android checkout ${{ env.FLOW_SHA }}
+        run: test "$(git rev-parse HEAD)" = "$FLOW_SHA"
       - name: Prepare the artifact downloads
         id: downloads
         env:
@@ -352,7 +372,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: android-flow-${{ matrix.part }}
+          name: ${{ env.PART_PREFIX }}-${{ matrix.part }}
           path: ${{ runner.temp }}/flow
           retention-days: 14
           overwrite: true
@@ -369,13 +389,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ env.FLOW_SHA }}
+      - name: Verify Android checkout ${{ env.FLOW_SHA }}
+        run: test "$(git rev-parse HEAD)" = "$FLOW_SHA"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22.23.4
           package-manager-cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: android-flow-*
+          pattern: ${{ env.PART_PREFIX }}-*
           path: ${{ runner.temp }}/parts
       - name: The parts are the whole flow
         run: node --experimental-strip-types android/test/flow.ts --all-of "$RUNNER_TEMP/parts"

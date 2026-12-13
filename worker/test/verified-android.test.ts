@@ -1,0 +1,120 @@
+// The candidate's decision consumes the read-only verdict of #1599. It never
+// starts Actions or writes an app status. The serialized parent owns dispatch.
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { decideAndroid } from "../../.github/workflows/verified-android.ts";
+
+const request = { sha: "a".repeat(40), main: "b".repeat(40), version: 1 };
+const source = (run_id: number, attempt = 1) => ({
+  run_id, attempt, url: `https://github.com/iamreal-tw/iamreal/actions/runs/${run_id}/attempts/${attempt}`,
+});
+const native = {
+  sha: request.sha, version: 1, state: "success", reason: "complete", sources: [source(41, 2)],
+  supplement: { state: "none", sources: [] },
+};
+
+test("reuse the complete native push with its run and attempt, without starting a second flow", async () => {
+  const result = await decideAndroid(request, () => native);
+  assert.deepEqual(result, { ...native, action: "use", source: "push" });
+});
+
+const running = { ...native, state: "in_progress", reason: "queued" };
+const absent = { ...native, state: "unknown", reason: "no_native_run", sources: [] };
+const superseded = {
+  ...native, state: "superseded", reason: "replaced_while_pending", sources: [source(41)],
+  replacement: { ...source(42), sha: request.main },
+};
+
+async function decide(answers: unknown[], reconcile = false) {
+  const seen: unknown[] = [];
+  const result = await decideAndroid(request, (input) => {
+    seen.push(input);
+    return answers[seen.length - 1];
+  }, { reconcile, polls: 3, interval: 0 });
+  assert.deepEqual(seen, answers.map(() => request));
+  return result;
+}
+
+test("wait for the same native run, stop at the limit even during reconciliation", async () => {
+  assert.equal((await decide([running, native])).action, "use");
+  const timedOut = await decide([running, running, running], true);
+  assert.deepEqual([timedOut.action, timedOut.state, timedOut.reason], ["stop", "unknown", "timeout"]);
+});
+
+test("only a confirmed replacement or reconciled absence may start one supplement, after a fresh query", async () => {
+  assert.equal((await decide([absent])).action, "stop");
+  for (const eligible of [superseded, absent]) {
+    const reconcile = eligible === absent;
+    assert.equal((await decide([eligible, eligible], reconcile)).action, "supplement");
+    assert.equal((await decide([eligible, native], reconcile)).action, "use");
+    assert.equal((await decide([eligible, running, native], reconcile)).action, "use");
+    assert.equal((await decide([eligible, { ...native, state: "failure" }], reconcile)).action, "stop");
+  }
+});
+
+const supplement = (state: string) => ({ state, sources: [source(55)] });
+
+test("recheck both sources across rounds and use a complete supplement only for the common checks", async () => {
+  const active = { ...superseded, supplement: supplement("in_progress") };
+  const done = { ...superseded, supplement: supplement("success") };
+  const result = await decide([superseded, active, done]);
+  assert.deepEqual(result, { ...done, action: "use", source: "supplement" });
+  assert.equal((await decide([done])).action, "use");
+  for (const state of ["unknown", "failure"]) {
+    assert.equal((await decide([superseded, { ...done, supplement: supplement(state) }])).action, "stop");
+  }
+  for (const state of ["unknown", "failure"]) {
+    assert.equal((await decide([{ ...native, state, supplement: supplement("success") }])).action, "stop");
+  }
+});
+
+test("ambiguous, incomplete, conflicting and failed results never pass or start a supplement", async () => {
+  for (const invalid of [
+    null, {}, { ...native, sha: request.main }, { ...native, version: 2 }, { ...native, sources: [] },
+    { ...native, sources: [{ ...source(41), attempt: 0 }] }, { ...native, supplement: undefined },
+    { ...native, supplement: { state: "none", sources: [source(55)] } },
+    { ...superseded, replacement: undefined }, { ...superseded, replacement: { ...source(42), sha: request.sha } },
+    { ...superseded, supplement: { state: "success", sources: [] } },
+    { ...superseded, supplement: supplement("failure") }, { ...superseded, supplement: supplement("unknown") },
+    { ...native, state: "failure" }, { ...native, state: "unknown", reason: "no_native_run" },
+    ...["cancellation_unattributed", "api_error", "insufficient_evidence", "conflict"].map((reason) => ({ ...absent, reason })),
+  ]) assert.equal((await decide([invalid], true)).action, "stop", JSON.stringify(invalid));
+  assert.equal((await decide([superseded, absent], true)).action, "stop");
+  assert.equal((await decideAndroid(request, () => { throw new Error("unavailable"); })).action, "stop");
+});
+
+test("a run disappearing while we wait is not evidence of absence", async () => {
+  const active = { ...superseded, supplement: supplement("in_progress") };
+  assert.equal((await decide([active, superseded])).action, "stop");
+  assert.equal((await decide([running, absent], true)).action, "stop");
+});
+
+test("the CLI pins every query to the same S, main and checklist; only reconciliation may fill a confirmed gap", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "verified-android-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const dir = join(cwd, ".github/workflows");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "verified-commit.sh"), `set -eu
+test "$#" = 1 && test "$1" = android || exit 1
+cat >> requests
+echo "$ANSWER"
+exit "$EXIT"
+`);
+  const cli = (args: string[], answer = JSON.stringify(absent), exit = "0") => {
+    const script = new URL("../../.github/workflows/verified-android.ts", import.meta.url);
+    const r = spawnSync(process.execPath, ["--experimental-strip-types", decodeURIComponent(script.pathname), request.sha, request.main, "1", ...args],
+      { cwd, encoding: "utf8", env: { PATH: process.env.PATH, ANSWER: answer, EXIT: exit } });
+    assert.ok(r.stdout, r.stderr);
+    return [r.status, JSON.parse(r.stdout).action];
+  };
+  assert.deepEqual(cli([]), [1, "stop"]);
+  assert.deepEqual(cli(["--reconcile"]), [0, "supplement"]);
+  assert.deepEqual(cli([], JSON.stringify(native)), [0, "use"]);
+  assert.deepEqual(readFileSync(join(cwd, "requests"), "utf8").trim().split("\n").map((s) => JSON.parse(s)), Array(4).fill(request));
+  assert.deepEqual(cli([], "incomplete"), [1, "stop"]);
+  assert.deepEqual(cli([], JSON.stringify(native), "1"), [1, "stop"]);
+});
