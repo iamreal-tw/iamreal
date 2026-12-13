@@ -1,5 +1,7 @@
 // Run from this directory with Node 22 --experimental-strip-types.
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { widths, file } from "./inventory.mjs";
 import { createHash } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, openSync, closeSync, symlinkSync, writeFileSync, truncateSync, readFileSync, appendFileSync } from "node:fs";
@@ -54,19 +56,19 @@ try {
       const start = performance.now();
       const child = spawn(process.execPath, args, {
         env: { ...process.env, TRIAL: out, TEST_COOKIE: cookie, FAULT: fault ? "blur" : "" },
-        stdio: ["ignore", log, log], timeout: 90_000,
+        stdio: ["ignore", log, log], detached: true,
       });
       closeSync(log);
-      const code = await new Promise((resolve, reject) => child.on("error", reject).on("close", resolve));
+      const code = await waitForRun(child);
       const ms = Math.round(performance.now() - start);
       const output = readFileSync(join(out, "run.log"), "utf8");
       const record = { round, name, fault, code, ms, captureRetry: output.includes("Activating the tab for one retry") };
       if (!fault && code === 0) {
         record.interaction = Number(readFileSync(join(out, "interaction-ms")));
         record.png = [];
-        for (const width of [1024, 1440, 1920]) {
+        for (const width of widths) {
           const layout = readFileSync(join(out, width + ".json"), "utf8");
-          const png = readFileSync(join(out, "screens/studio-upload-selection-" + width + ".png"));
+          const png = readFileSync(join(out, "screens", file(width)));
           const hash = createHash("sha256").update(png).digest("hex");
           if (!expected.has(width)) expected.set(width, layout);
           assert.equal(layout, expected.get(width), "matching viewport, document, scroll and fonts");
@@ -81,6 +83,30 @@ try {
   assert.ok(!(await studio.askedOfBackEnd()).some(entry => entry.kind === "publish"));
 } finally {
   await studio.close();
+}
+
+// Each run owns a process group on macOS and Linux, including Chrome and the test worker.
+async function waitForRun(child) {
+  const stop = () => {
+    if (!child.pid) return;
+    try {
+      process.kill(-child.pid, "SIGKILL");
+    } catch (error) {
+      if (error.code !== "ESRCH") throw error;
+    }
+  };
+  const timer = setTimeout(stop, 90_000);
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+  try {
+    const [code, signal] = await once(child, "exit");
+    if (signal) throw new Error("Trial terminated by " + signal);
+    return code;
+  } finally {
+    clearTimeout(timer);
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
+  }
 }
 
 async function artwork() {

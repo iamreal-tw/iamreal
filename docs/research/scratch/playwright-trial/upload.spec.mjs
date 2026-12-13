@@ -1,8 +1,9 @@
 import { chromium, expect, test } from "@playwright/test";
 import { join } from "node:path";
-import { launch, startTiming, out, ORIGIN, files, screens, file, widths, ready, images, layout, ring, confirm, checked, dimensions, verifyPng, inventory } from "./checks.mjs";
+import { launch, startTiming, out, ORIGIN, files, screens, ready, images, layout, focused, confirm, checked, dimensions, verifyPng } from "./checks.mjs";
+import { file, widths, inventory } from "./inventory.mjs";
 
-test("Tab to the second picture, capture the background tab, confirm with Enter", async () => {
+test("Tab to the second picture, capture after returning to the foreground, confirm with Enter", async () => {
   test.setTimeout(60000);
   // Use the exact control executable and flags. A normal Playwright context
   // emulates focus on every tab, masking the visibility transition under test.
@@ -24,10 +25,7 @@ test("Tab to the second picture, capture the background tab, confirm with Enter"
     await page.locator("#picture").focus();
     for (let i = 0; i < 12 && !await page.locator(confirm + ":focus").count(); i++) await page.keyboard.press("Tab");
     const focus = (target, where) => test.step(where, async () => {
-      const el = page.locator(target + ":focus-visible");
-      await expect(el, where).toBeFocused();
-      await expect(el, where).toBeVisible();
-      await expect.poll(() => page.evaluate(ring), { message: where + " outline" }).toBe(true);
+      await page.waitForFunction(focused, target, { timeout: 5000 });
     });
     await focus(confirm, "Tab reaches the control");
     const other = await context.newPage();
@@ -67,7 +65,7 @@ test("Tab to the second picture, capture the background tab, confirm with Enter"
       await page.keyboard.press("Enter");
       await focus(checked, "after Enter");
       expect(chrome.requests.some(r => r.method === "POST" && new URL(r.url).pathname === "/works")).toBe(false);
-      inventory();
+      inventory(screens);
       finish();
     } finally {
       if (process.env.FAULT) await context.tracing.stop({ path: join(out, "trace.zip") });

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { STUDIO_DESKTOP_WIDTHS, expectedScreens } from "../../../../web/test/screen-list.ts";
+import { file } from "./inventory.mjs";
 
 export const out = process.env.TRIAL;
 export const screens = join(out, "screens");
@@ -18,9 +18,6 @@ export function startTiming() {
   return () => writeFileSync(join(out, "interaction-ms"), String(Math.round(performance.now() - start)));
 }
 
-export const widths = STUDIO_DESKTOP_WIDTHS;
-assert.deepEqual(widths, [1024, 1440, 1920]);
-export const file = w => "studio-upload-selection-" + w + ".png";
 export const confirm = ".upload-queue > li:nth-child(2) [data-confirm-conversion]";
 export const checked = ".upload-queue > li:nth-child(2) input:checked";
 export const ready = () => JSON.stringify([...document.querySelectorAll(".upload-queue > li")].map(row => row.dataset.phase))
@@ -28,10 +25,12 @@ export const ready = () => JSON.stringify([...document.querySelectorAll(".upload
 export const images = () => [...document.images].every(img => !img.getClientRects().length || img.naturalWidth > 0);
 export const layout = `document.documentElement.scrollWidth === document.documentElement.clientWidth &&
   [...document.querySelectorAll(".upload-queue > li")].every(row => row.scrollWidth <= row.clientWidth)`;
-export const ring = `(() => {
-  const s = getComputedStyle(document.activeElement);
-  return s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0 && s.outlineColor !== "rgba(0, 0, 0, 0)";
-})()`;
+export function focused(target) {
+  const el = document.activeElement;
+  if (!el.matches(target + ":focus-visible") || !el.getClientRects().length) return false;
+  const s = getComputedStyle(el);
+  return s.visibility === "visible" && s.outlineStyle !== "none" && parseFloat(s.outlineWidth) > 0 && s.outlineColor !== "rgba(0, 0, 0, 0)";
+}
 export const dimensions = `({ width: innerWidth, height: innerHeight, x: scrollX, y: scrollY,
   full: Math.max(innerHeight, document.documentElement.scrollHeight),
   font: getComputedStyle(document.body).font, fonts: [...document.fonts].filter(f => f.status === "loaded").map(f => f.family).sort() })`;
@@ -45,10 +44,4 @@ export function verifyPng(w, before, after) {
   assert.equal(bytes.toString("ascii", bytes.length - 8, bytes.length - 4), "IEND");
   assert.deepEqual([bytes.readUInt32BE(16), bytes.readUInt32BE(20)], [w, before.full]);
   writeFileSync(join(out, w + ".json"), JSON.stringify(before));
-}
-
-export function inventory() {
-  const expected = expectedScreens("studio").filter(f => f.startsWith("studio-upload-selection-")).sort();
-  assert.deepEqual(expected, widths.map(file).sort());
-  assert.deepEqual(readdirSync(screens).sort(), expected);
 }

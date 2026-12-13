@@ -13,7 +13,7 @@ pnpm install --ignore-workspace --ignore-scripts --frozen-lockfile
 node --experimental-strip-types run.mjs 10
 ```
 
-[主程序](run.mjs)印出暫存目錄，從 Git 讀出對照組的三個檔案。兩邊共用本機 Studio、固定時間、測試帳號和同一批圖片。每輪各啟動一個新程序和 Chrome，交替誰先跑，最多等各 90 秒。[對照組](cdp.mjs)直接用原本的 `tabTools` 和 `Page`。[試行組](upload.spec.mjs)用 Playwright Test 連到同一種設定啟動的 Chrome。它們[共用檢查條件](checks.mjs)，將三張圖對照現有 Studio 清單的這一列，另查缺圖、多圖和尺寸。既有整套測試的 `checkScreens` 仍負責全清單。
+[主程序](run.mjs)印出暫存目錄，從 Git 讀出對照組的三個檔案。兩邊共用本機 Studio、固定時間、測試帳號和同一批圖片。每輪各啟動一個新程序和 Chrome，交替誰先跑，每次上限 90 秒，在 macOS 與 Linux 逾時會停止該次的程序群組。[對照組](cdp.mjs)直接用原本的 `tabTools` 和 `Page`。[試行組](upload.spec.mjs)用 Playwright Test 連到同一種設定啟動的 Chrome。它們[共用檢查條件](checks.mjs)，將三張圖[對照現有 Studio 清單的這一列](inventory.mjs)，另查缺圖、多圖和尺寸。既有整套測試的 `checkScreens` 仍負責全清單。
 
 `runs.jsonl` 逐次記錄執行結果、程序時間和互動時間（毫秒）及各寬度 PNG 的 SHA-256。每輪各有獨立目錄，存有版面與字型紀錄、圖片和 `run.log`。雜湊只供兩組比對，不當作跨機器的標準答案。
 

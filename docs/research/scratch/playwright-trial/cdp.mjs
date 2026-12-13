@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { baseline, launch, startTiming, ORIGIN, files, screens, file, widths, ready, images, layout, ring, confirm, checked, dimensions, verifyPng, inventory } from "./checks.mjs";
+import { baseline, launch, startTiming, ORIGIN, files, screens, ready, images, layout, focused, confirm, checked, dimensions, verifyPng } from "./checks.mjs";
+import { file, widths, inventory } from "./inventory.mjs";
 
 const { tabTools } = await import(join(baseline, "worker-studio-browser.ts"));
 const browser = await launch();
@@ -24,10 +25,7 @@ try {
   await other.goto(ORIGIN + "/");
   assert.equal(await page.eval("document.visibilityState"), "hidden");
   await page.send("Page.bringToFront");
-  const focus = async (target, where) => {
-    await page.waitForFocus(target + ":focus-visible", where);
-    await page.waitFor(ring, where + " outline", 5000);
-  };
+  const focus = (target, where) => page.waitFor(`(${focused})(${JSON.stringify(target)})`, where + " on " + target, 5000);
   for (const w of widths) {
     await width(w);
     await page.eval("document.fonts.ready");
@@ -46,7 +44,7 @@ try {
   await keyPress("Enter", 13);
   await focus(checked, "after Enter");
   assert.ok(!browser.requests.some(r => r.method === "POST" && new URL(r.url).pathname === "/works"));
-  inventory();
+  inventory(screens);
   finish();
 } finally {
   await browser.close();
