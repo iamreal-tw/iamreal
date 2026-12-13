@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { block } from "../../worker/test/copy.ts";
 import { STUDIO_DESKTOP_WIDTHS } from "./screen-list.ts";
-import { waitForWorkEditor, type StudioBrowser } from "./worker-studio-browser.ts";
+import { loads, waitForWorkEditor, type StudioBrowser } from "./worker-studio-browser.ts";
 
 /** Exercise copies after the designer has published a work in the browser. */
 export async function copyDraft(ctx: StudioBrowser, settings: Record<string, unknown>) {
@@ -10,9 +10,14 @@ export async function copyDraft(ctx: StudioBrowser, settings: Record<string, unk
   const original = await here();
   const detail = `${original}?state=listed`;
   const action = "#copy-work-button";
-  const retry = 'main button[type="submit"]';
-  const waitForRetry = () => page.waitFor(`location.pathname.endsWith("/copy") && document.readyState === "complete"
-    && document.activeElement.matches(${JSON.stringify(retry)})`, "the failed copy puts focus on retry", 5000);
+  const [failed] = block("studio-publish.md", "發布結果");
+  const operation = () => page.eval<string>('document.querySelector("#copy-work [name=operation]").value');
+  const failCopy = async () => {
+    await loads(page, () => keyPress("Enter", 13));
+    assert.equal(await here(), detail);
+    assert.equal(await page.text("[role=alert]"), failed);
+    assert.ok(await page.eval('!document.querySelector("main form")'));
+  };
   async function screens(name: string, focus: string) {
     for (const w of STUDIO_DESKTOP_WIDTHS) {
       await width(w);
@@ -31,20 +36,18 @@ export async function copyDraft(ctx: StudioBrowser, settings: Record<string, unk
   await page.goto(detail);
   for (const line of copy.slice(0, 5)) assert.ok((await page.text("#copy-work")).includes(line));
   await screens("entry", action);
-  await keyPress("Enter", 13);
-  await waitForRetry();
-  assert.equal(await page.text("main h1"), copy[0]);
-  assert.equal(await page.text("[role=alert]"), copy[5]);
-  await screens("retry", retry);
-  const operation = await page.eval<string>('document.querySelector("[name=operation]").value');
-  await page.click('main a[href$="#copy-work-button"]');
-  await page.waitFor(`document.activeElement.matches(${JSON.stringify(action)})`, "focus returns to the original copy button", 5000);
-  assert.equal(await here(), detail + "#copy-work-button");
-  await keyPress("Enter", 13);
-  await waitForRetry();
+  const first = await operation();
+  await failCopy();
+  await screens("failed", "[data-reload-work]");
+  await loads(page, () => keyPress("Enter", 13));
+  assert.equal(await here(), detail);
+  assert.notEqual(await operation(), first, "opening the original allows a new action");
+  await ctx.tabTo(action, 35);
+  await failCopy();
   await studio.setSettings(settings);
-  const retried = await page.eval<string>('document.querySelector("[name=operation]").value');
-  assert.notEqual(retried, operation, "opening the original allows a new action");
+  await loads(page, async () => { await page.send("Page.reload"); });
+  assert.equal(await here(), detail);
+  await ctx.tabTo(action, 35);
   await keyPress("Enter", 13);
   await waitForWorkEditor(page);
   const newDraft = await here();

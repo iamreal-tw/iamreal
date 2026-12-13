@@ -88,7 +88,7 @@ R2 憑證的範圍最小到一個桶。金鑰桶與 `DATA` 分開，讓部署的
 
 整合分支目前沒有正式網站的部署工作流程或 Wrangler 環境。正式接線另開票處理。
 
-1. 依 ADR-0029，用指向已部署過測試網站之提交的版本標籤觸發。正式上傳工作使用 `production` environment，須保留維護者核准。第一次部署正式 Container 前，按 #1352 收回兩把測試部署權杖對共用帳號的暫時 `Containers Edit`。
+1. 依 ADR-0029，用指向已部署過測試網站之提交的版本標籤觸發。正式上傳工作使用 `production` environment，須保留維護者核准。第一次部署正式 Container 前，按 #1352 移除兩把測試部署權杖對共用帳號的暫時 `Containers Edit`。
 2. 在無部署憑證的 `build` 工作，以 Vite `production` mode 建置過卡頁面，生成正式的 Static Assets `_headers`（`siteHeaders("production")`）。部署前驗證頁面使用正式資料網域和金鑰網域，CSP 的 `connect-src` 包含 `https://data.iamreal.tw` 和 `https://keys.iamreal.tw`。
 3. 同一個建置工作從原始碼重建金鑰，執行 `node --experimental-strip-types worker/scripts/proving-keys.ts pack <重建目錄> <輸出目錄>`，把兩個 gzip 和 `gzip.sha256` 交給同一次執行的上傳工作。
 4. 正式工作核准後，僅在發布金鑰步驟讀取該環境的 R2 憑證與帳號編號，執行 `node --experimental-strip-types worker/scripts/proving-keys.ts upload production <封裝目錄>`。

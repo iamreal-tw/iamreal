@@ -66,6 +66,7 @@ const hexOf = async (bytes: Uint8Array): Promise<string> => [...new Uint8Array(a
 type BackEndDoes = StudioListing | { readonly release: StudioListing } | "throws" | "waits" | "real" | null;
 /** What the stand-in for the back end does: the test's choice, or null to list what it is asked to. */
 let backEndDoes: BackEndDoes = null;
+const closed = new Set<string>();
 const published = new Map<string, StudioWork | Publication>();
 const removed = new Map<string, string>();
 const groups = new Map<string, string>();
@@ -167,6 +168,8 @@ const backEnd: AskedByStudio = {
   },
   async organizeStatus(query) {
     asked.push({ method: "organizeStatus", ...query });
+    if (backEndDoes === "throws") throw new Error("no answer");
+    if (testSettings.TEST_SERIES_LOST) return { result: "unavailable" };
     return { result: "not_written" };
   },
   async rename(query) {
@@ -215,9 +218,15 @@ const backEnd: AskedByStudio = {
     return { result: "written", version: 3, at, current: { state: "listed", at, canRestore: false } };
   },
   async publish(work) {
-    return "cancel" in work ? { came: "refused", why: "series" } : fakeListing(work);
+    if ("cancel" in work) {
+      closed.add(work.operation);
+      return { came: "refused", why: "series" };
+    }
+    return fakeListing(work);
   },
-  async publicationStatus() {
+  async publicationStatus({ operation }) {
+    if (closed.has(operation)) return { result: "refused" };
+    if ("TEST_PUBLICATION_STATUS" in testSettings) return testSettings.TEST_PUBLICATION_STATUS as PublicationStatus;
     if (backEndDoes === "throws") throw new Error("no answer");
     if ("TEST_STATUS" in testSettings) return testSettings.TEST_STATUS as PublicationStatus;
     return { result: backEndDoes && typeof backEndDoes === "object" && "came" in backEndDoes && backEndDoes.came === "refused" ? "refused" : "not_written" };

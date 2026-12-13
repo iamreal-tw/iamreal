@@ -231,7 +231,7 @@ pending redaction lines: 0
 
 現況的輸出方式如下。
 
-- 每張卡片列出上次過卡日（`last card proof`，也就是提示詞裡的「上次用自然人憑證簽署」）、順序號碼（`ordinal`：這張卡片第一筆有效的紀錄，在證明紀錄裡是第幾張卡片的第一筆有效紀錄，`spec/record-rules.md`「The ordinal」；島民證明的頁面上「第 N 張島民證明」就是這個數字）和現在的清單（每個平台一行，照平台排）；收回了全部帳號的卡片仍然列出，寫 `no account`。
+- 每張卡片列出上次過卡日（`last card proof`，也就是提示詞裡的「上次用自然人憑證簽署」）、順序號碼（`ordinal`：這張卡片第一筆有效的紀錄，在證明紀錄裡是第幾張卡片的第一筆有效紀錄，`spec/record-rules.md`「The ordinal」；島民證明的頁面上「第 N 張島民證明」就是這個數字）和現在的清單（每個平台一行，照平台排）；已停用島民證明的卡片仍然列出，寫 `no account`。
 - 每個帳號是（平台、帳號名稱），照平台再照帳號名稱排，底下是現在在那個平台宣告它的卡片。同一個帳號名稱在兩個平台是兩個帳號。
 
 逐帳號的索引只列出名稱可見的宣告。逐卡片的清單仍保留平台，遮蔽項目寫成 `{"platform":"threads","username":null,"redacted":true}`。文字輸出的 `redacted declarations` 和 JSON 的 `redacted_declarations` 都表示各張卡片目前共有幾個帳號名稱遭到遮蔽。同一個帳號名稱出現在兩張卡片上時，分別計算。

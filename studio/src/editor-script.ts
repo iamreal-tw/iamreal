@@ -18,6 +18,9 @@ export const EDITOR_SCRIPT = String.raw`
 ${SOURCE_IMAGE_SCRIPT}
 ${PICTURE_PICKER_SCRIPT}
 ${BATCH_UPLOAD_SCRIPT}
+// Reload the work with GET instead of resubmitting an unanswered POST.
+const reloadWork = document.querySelector("[data-reload-work]");
+if (reloadWork) history.replaceState(null, "", reloadWork.href);
 const newPictureForm = document.querySelector("#new-picture-form");
 if (newPictureForm && !batchUpload(newPictureForm)) newPicturePicker(newPictureForm);
 ${listedWorkScript(accountWidths, sizesByLength)}

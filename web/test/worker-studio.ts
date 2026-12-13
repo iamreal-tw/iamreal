@@ -1244,7 +1244,8 @@ if (process.argv[3] === "--legacy") {
   if (scenario === "all" || scenario === "account") await runScript("worker-studio-account");
   if (runEditor) {
     const screens = join(web, "test-output", suite, "screens");
-    for (const child of editorScripts) {
+    const accountScreens = scenario === "all" ? ["worker-studio-account-menu", "worker-studio-account-delete"] : [];
+    for (const child of [...editorScripts, ...accountScreens]) {
       cpSync(join(web, "test-output", child, "screens"), screens, { recursive: true, force: false, errorOnExist: true });
     }
     if (scenario === "all") checkScreens("studio", screens);
