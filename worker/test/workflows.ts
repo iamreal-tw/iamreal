@@ -289,6 +289,7 @@ export const BROWSER_PATHS: readonly string[] = [
   "device-core/**",
   ...ROOT_FILES_PATHS,
   ".github/workflows/browser-fonts.sh",
+  ".github/workflows/cache-summary.py",
   ".github/workflows/checks-browser.yml",
 ];
 

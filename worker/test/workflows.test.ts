@@ -70,7 +70,7 @@ const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
 const CHANGED_PATHS_NAME = basename(CHANGED_PATHS_SCRIPT);
 /** The files of .github/workflows/ that are not workflows: the scripts the workflows run. */
 const FONT_SCRIPT = ".github/workflows/browser-fonts.sh";
-const SCRIPTS = [CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT)];
+const SCRIPTS = ["cache-summary.py", CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT)];
 
 function realFiles(): Record<string, string> {
   return Object.fromEntries(
@@ -2500,6 +2500,45 @@ read -r hash file
     assert.match(failed.stdout, /Chinese font download (?:SHA-256 verification )?failed\. Browser tests did not start\./);
     assert.equal(existsSync(archive), false);
   }
+});
+
+test("the cache summary distinguishes subsecond hits from misses, failures and skips (#1380)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "restore-time-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const summary = join(dir, "summary");
+  const env = { PATH: process.env.PATH, RUNNER_TEMP: dir, GITHUB_STEP_SUMMARY: summary };
+  const script = join(WORKFLOWS_DIR, "cache-summary.py");
+  execFileSync("python3", ["-I", script], { env });
+  for (const [outcome, outputs, key, expected] of [
+    ["success", { "cache-hit": "true", "cache-primary-key": "font-key" }, "", /fonts.*hit.*\d+\.\d{3} s.*font-key/],
+    ["success", { "cache-primary-key": "new-key" }, "", /fonts.*miss.*\d+\.\d{3} s.*new-key/],
+    ["success", { "cache-hit": "true" }, "writer-key", /fonts.*hit.*writer-key/],
+    ["failure", {}, "", /fonts.*failure/],
+    ["skipped", {}, "", /fonts.*skipped.*n\/a/],
+  ] as const) {
+    execFileSync("python3", ["-I", script, "fonts"], { env: {
+      ...env, KEY: key, RESTORE: JSON.stringify({ outcome, outputs }),
+    } });
+    assert.match(readFileSync(summary, "utf8").trimEnd().split("\n").at(-1)!, expected);
+  }
+});
+
+test("the browser shards build their own WASM and run against the same circuit directory (#1379)", () => {
+  const steps = stepsOf(B, "browser-tests");
+  const build = steps.findIndex(step => step.name === "Build the browser WASM");
+  const run = steps.findIndex(step => step.name === "The tests of this part, one after the other");
+  assert.ok(build >= 0 && run > build);
+  const artifacts = "${{ runner.temp }}/card-proof";
+  assert.deepEqual(steps[build], {
+    name: "Build the browser WASM",
+    env: { IAMREAL_CIRCOM_ARTIFACTS: artifacts },
+    run: "sh web/scripts/build-wasm.sh",
+  });
+  const env = steps[run]!.env as unknown as Record<string, string>;
+  assert.equal(env.IAMREAL_CARD_PROOF_BUILD, artifacts);
+  assert.equal(env.IAMREAL_CIRCOM_ARTIFACTS, artifacts);
+  assert.equal(steps[run]!.if, undefined);
+  assert.equal(steps[run]!["continue-on-error"], undefined);
 });
 
 /** The parts of the browser tests, as the matrix of checks-browser.yml has them: the scripts of web/ each part runs. */
