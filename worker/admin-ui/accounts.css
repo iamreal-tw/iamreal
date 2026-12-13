@@ -1,0 +1,78 @@
+
+main:has(#accounts) { padding: 0; max-width: none; }
+#accounts { display: flex; height: 100dvh; }
+.workspace { min-width: 0; flex: 1; overflow: auto; }
+.workspace .content { max-width: 960px; margin: auto; padding: 36px 40px; }
+#accounts h1 { font-size: 24px; margin: 4px 0 28px; }
+#accounts h2 { font-size: 16px; margin: 0; }
+#accounts .muted, #accounts dt, #accounts time { color: var(--mute); font-size: 13px; }
+#accounts label { font-weight: var(--weight-heading); }
+#accounts button, #accounts select { min-height: var(--tool-control); width: auto; }
+.search > div { min-width: 0; }
+.search { margin: 8px 0; }
+.search svg { position: absolute; left: 12px; top: 8px; width: 18px; color: var(--mute); }
+.search input { width: 100%; min-height: var(--tool-control); font: inherit; color: inherit; padding: 0 12px 0 38px; border: 1px solid var(--mute); border-radius: var(--radius); }
+.list-title { margin: 36px 0 12px; }
+#accounts .columns {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 100px 12px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  text-align: left;
+  font-weight: normal;
+  background: var(--soft);
+}
+#accounts button.columns { background: var(--bg); color: var(--ink); min-height: 64px; }
+#accounts button.columns:hover, #accounts button.columns[aria-expanded="true"] { background: var(--soft); }
+#accounts code { font-family: var(--font-mono); font-size: 14px; }
+#accounts .columns code { color: var(--mute); font-size: 12px; }
+#accounts .columns > [aria-hidden] { font-size: 22px; color: var(--mute); }
+#accounts .empty, #accounts .failure { padding: 24px 0; border-block: 1px solid var(--line); }
+#accounts footer { margin-top: 24px; }
+#accounts a { display: inline-block; padding-block: 12px; text-underline-offset: 3px; }
+#accounts dialog {
+  position: static;
+  margin: 0;
+  padding: 0 28px 32px;
+  width: min(40%, 480px);
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  overflow: auto;
+  border: none;
+  border-left: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--ink);
+}
+#accounts dialog .environment { display: none; }
+#accounts dialog header > div { min-width: 0; overflow-wrap: anywhere; }
+#accounts dialog header { position: sticky; top: 0; padding: 24px 0; background: var(--bg); border-bottom: 1px solid var(--line); margin-bottom: 24px; }
+#accounts dialog header button { color: var(--ink); background: var(--bg); border-color: var(--line); min-width: 4em; }
+#accounts dialog header button:hover { background: var(--soft); }
+#accounts #account-title { font-size: 21px; outline: none; }
+#accounts dl > div { display: grid; grid-template-columns: 8em 1fr; align-items: baseline; }
+#accounts dd { margin: 0; font-weight: var(--weight-heading); }
+#accounts dialog section { margin: 24px 0 12px; padding: 22px 0; border-block: 1px solid var(--line); }
+#accounts dialog section h2 { margin-bottom: 12px; }
+#accounts dialog ul { list-style: none; margin: 12px 0; padding: 0; }
+#accounts dialog li { padding: 10px 12px; background: var(--soft); margin-bottom: 4px; }
+#accounts dialog .muted { margin-top: 16px; }
+@media (width < 1100px) {
+  #accounts dialog .environment { display: inline-block; margin-bottom: 6px; }
+  #accounts dialog { position: fixed; inset: 0 0 0 auto; width: min(480px, 100%); }
+}
+@media (width < 760px) {
+  #accounts { height: auto; }
+  .workspace .content { padding: 22px 16px; }
+  #accounts .columns { grid-template-columns: minmax(0, 1fr) 100px 12px; padding-inline: 8px; gap: 8px; }
+  #accounts .columns > :nth-child(3) { display: none; }
+  #accounts dialog { padding-inline: 20px; }
+  #accounts button, #accounts select, .search input { min-height: var(--min-target); }
+  .search input { font-size: var(--tool-size-input-phone); }
+  .search svg { top: 13px; }
+}

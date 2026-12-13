@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { ADMIN, type SigningKey, accessJwt, certsOf, maintainerClaims, serviceTokenClaims, signingKey } from "../../worker/test/access.ts";
 import { darkPicture } from "../../worker/test/face-pictures.ts";
-import { copySection } from "../../worker/test/copy.ts";
+import { block, copySection } from "../../worker/test/copy.ts";
 import { REVIEW_ROUTES } from "../src/review/routes.ts";
 import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness.ts";
 import { confirmRegistration, registrationCode, registrationFields } from "./registration.ts";
@@ -500,7 +500,9 @@ test("review lists share the admin sidebar, stylesheet and current section", asy
     assert.match(body, /href="\/admin\/admin\.css"/);
     assert.match(body, /class="side"/);
     assert.match(body, /href="\/admin\/" aria-current="true"[^>]*>審核/);
-    for (const link of ["/admin/", "/admin/feedback", "/admin/faces", "/admin/face-settings", "/admin/card-proofs"]) {
+    assert.ok(body.includes(`class="environment">${block("admin.md", "分組導覽")[1]}</span>`));
+    assert.doesNotMatch(body, /<script|accounts\.(js|css)/);
+    for (const link of ["/admin/", "/admin/feedback", "/admin/accounts", "/admin/faces", "/admin/face-settings", "/admin/patrol", "/admin/card-proofs", "/admin/display-stops", "/admin/redactions"]) {
       assert.ok(body.includes(`href="https://test-admin.iamreal.tw${link}"`), link);
     }
   }
