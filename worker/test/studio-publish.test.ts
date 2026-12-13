@@ -684,7 +684,8 @@ test("listed topics are an owner-only edit of open memberships, preserving posit
   const fresh = await status(asked);
   assert.ok(fresh.result === "written" && fresh.topics);
   assert.deepEqual(fresh.topics.selected, ["plants", "animals"]);
-  assert.equal(fresh.topics.lastOperation, edit.operation);
+  assert.deepEqual(Object.keys(fresh.topics).sort(), ["choices", "selected", "version"]);
+  assert.equal(await rpc("topic-receipt", code), edit.operation);
   assert.equal(await save(topicChange(asked, code, fresh.topics.version, ["plants"])), "saved");
   assert.equal(await save(edit), "stale");
   assert.deepEqual(await worker.faces.now(), before);

@@ -862,10 +862,12 @@ test("rename pairs the current public name with its version even when the privat
   await studio.setSettings({ ...enabled, TEST_RENAME_LOST: true });
   assert.ok((await (await post(path + "/rename", { name: "夏夜", version: "1" })).text()).includes(failed!));
   assert.ok((await page(path)).includes("<h1>夜晚</h1>"));
-  await studio.setSettings({ ...enabled, TEST_STATUS: { result: "written", first, current, version: 1, rename: { version: 2, name: "夏夜" } } });
+  const topics = { version: "a".repeat(64), choices: originalTopics, selected: ["plants"] };
+  await studio.setSettings({ ...enabled, TEST_STATUS: { result: "written", first, current, version: 1, topics, rename: { version: 2, name: "夏夜" } } });
   try {
     assert.ok((await page(path)).includes("<h1>夏夜</h1>"));
     assert.ok((await page("/")).includes("夏夜"));
+    assert.ok((await page(path + "/topics")).includes("<h2>夏夜</h2>"));
     const form = await page(path + "/rename");
     assert.ok(form.includes('name="version" value="2"') && form.includes('name="name" value="夏夜"'));
   } finally {
@@ -948,6 +950,8 @@ test("rename is owner-only, requires the current listed version and preserves th
   });
 });
 
+const topicVersion = (body: string) => /name="version" value="([a-f0-9]{64})"/.exec(body)![1]!;
+
 test("listed topics follow the admin catalogue and change only the owner's open memberships", async () => {
   await withWorkers(async backEnd => {
     const path = await draft();
@@ -968,18 +972,17 @@ test("listed topics follow the admin catalogue and change only the owner's open 
       const response = await backEnd.fetch(settings + "/" + action, { headers: admin, method: "POST", redirect: "manual", body });
       assert.equal(response.status, 303, (await response.text()).slice(0, 120));
     };
-    const version = (body: string) => /name="version" value="([a-f0-9]{64})"/.exec(body)![1]!;
     const send = (revision: string, subjects: string[]) => {
       const fields = new URLSearchParams({ version: revision });
       for (const s of subjects) fields.append("subject", s);
       return studio.fetch(url, { method: "POST", headers: { ...headers, ...same, "Content-Type": "application/x-www-form-urlencoded" }, body: fields.toString() });
     };
     assert.ok((await page(path + "?state=listed")).includes(url));
-    const first = version(await page(url));
+    const first = topicVersion(await page(url));
     await arrange("category/new", "code=birds&name=Birds");
     await arrange("category/submissions", "code=birds&open=yes");
     assert.equal((await send(first, ["plants"])).status, 409);
-    const beforeRename = version(await page(url));
+    const beforeRename = topicVersion(await page(url));
     await arrange("category/name", "code=birds&name=" + encodeURIComponent("鳥類"));
     await arrange("category/new", "code=politics&name=Politics");
     await arrange("faces/add", "category=politics&face=" + code);
@@ -988,7 +991,7 @@ test("listed topics follow the admin catalogue and change only the owner's open 
     const form = await page(url);
     assert.ok(form.includes('value="birds"> 鳥類') && form.includes('value="plants" checked'));
     assert.ok(!form.includes("politics") && !form.includes("Politics"));
-    const current = version(form);
+    const current = topicVersion(form);
     const before = await backEnd.faces.now();
     await studio.setBackEnd(null);
     const other = await signup("bob");
@@ -1010,10 +1013,10 @@ test("listed topics follow the admin catalogue and change only the owner's open 
     assert.equal(saved.headers.get("location"), path + "?state=listed#topics", await saved.text());
     assert.equal((await send(current, ["plants"])).status, 409);
     assert.ok((await page(path)).includes("植物、鳥類"));
-    const latest = version(await page(url));
+    const latest = topicVersion(await page(url));
     await arrange("category/submissions", "code=plants&open=no");
     assert.equal((await send(latest, ["birds"])).status, 409);
-    assert.equal((await send(version(await page(url)), ["birds"])).status, 303);
+    assert.equal((await send(topicVersion(await page(url)), ["birds"])).status, 303);
     const now = await backEnd.faces.now();
     assert.deepEqual(now, { ...before, categories: before.categories.map(c => c.code === "birds" ? { ...c, faces: [code] } : c) });
     const arranged = await (await backEnd.fetch(settings, { headers: admin })).text();
@@ -1021,7 +1024,7 @@ test("listed topics follow the admin catalogue and change only the owner's open 
     const catalogue = await (await backEnd.fetch("/api/v1/faces")).json() as { categories: { code: string; faces: string[] }[] };
     assert.deepEqual(catalogue.categories.filter(c => c.faces.includes(code)).map(c => c.code), ["plants", "birds", "politics"]);
     assert.equal(await (await backEnd.fetch("/__test/faces/chosen", { method: "POST", body: card })).json(), code);
-    const last = version(await page(url));
+    const last = topicVersion(await page(url));
     await arrange("category/submissions", "code=birds&open=no");
     assert.equal((await send(last, ["birds"])).status, 409);
     assert.ok((await page(url)).includes(block("studio-topics.md", "分類提示")[1]!));
@@ -1041,7 +1044,7 @@ test("a topic edit never runs while the status is unreadable and an unwritten ch
   const path = await draft();
   assert.equal((await post(path + "/submit", consent)).status, 303);
   const url = path + "/topics?state=listed";
-  const version = /name="version" value="([a-f0-9]{64})"/.exec(await page(url))![1]!;
+  const version = topicVersion(await page(url));
   const fields = { version, subject: "animals" };
   await studio.askedOfBackEnd();
   try {
@@ -1052,7 +1055,7 @@ test("a topic edit never runs while the status is unreadable and an unwritten ch
     await studio.setSettings({ ...enabled, TEST_STATUS: { result: "unavailable" } });
     const blocked = await page(path);
     assert.ok(blocked.includes(unavailable!));
-    assert.doesNotMatch(blocked, /<form|調整題材/);
+    assert.doesNotMatch(blocked, /<form|id="topics"/);
     assert.equal((await post(url, fields)).status, 503);
     assert.equal((await studio.fetch(url, { headers })).headers.get("location"), path + "?state=listed");
     await studio.setSettings(enabled);
@@ -1071,7 +1074,7 @@ test("listed topics show the committed selection on reload when the reply was lo
   const path = await draft();
   assert.equal((await post(path + "/submit", consent)).status, 303);
   const url = path + "/topics";
-  const version = /name="version" value="([a-f0-9]{64})"/.exec(await page(url))![1]!;
+  const version = topicVersion(await page(url));
   await studio.askedOfBackEnd();
   await studio.setSettings({ ...enabled, TEST_TOPICS_AFTER_WRITE: true });
   try {

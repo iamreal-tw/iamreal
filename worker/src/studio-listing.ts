@@ -198,7 +198,6 @@ export interface Topic {
 
 /** Only the current designer's editable memberships, with the choices from the same read. */
 export interface ListedTopics {
-  readonly lastOperation?: string;
   readonly version: string;
   readonly choices: readonly Topic[];
   readonly selected: readonly string[];

@@ -474,15 +474,16 @@ async function editTopics(asked: WorkRequest, { token }: Designer, work: Work): 
   const status = await read();
   if (status.result !== "written") return request.method === "POST" ? operationFailed(asked, work) : seeOther(detail);
   const topics = listedTopics(status);
-  const refused = () => page(409, topicsPage(setting, work, query, null, "refused"));
+  const displayed = currentName(work, status);
+  const refused = (source = displayed) => page(409, topicsPage(setting, source, query, null, "refused"));
   if (!topics) return refused();
-  if (request.method === "GET") return page(200, topicsPage(setting, work, query, topics));
+  if (request.method === "GET") return page(200, topicsPage(setting, displayed, query, topics));
   const form = await formOf(request);
   if (!form || form.getAll("version").length !== 1 || form.size !== 1 + form.getAll("subject").length) return text(400, "bad request\n");
   const subjects = form.getAll("subject");
-  if (form.get("version") !== topics.version) return page(409, topicsPage(setting, work, query, topics, "stale"));
-  if (!allowedSubjects(subjects, topics.choices)) return page(409, topicsPage(setting, work, query, topics, "invalid"));
-  if (!subjects.length) return page(400, topicsPage(setting, work, query, topics, "missing"));
+  if (form.get("version") !== topics.version) return page(409, topicsPage(setting, displayed, query, topics, "stale"));
+  if (!allowedSubjects(subjects, topics.choices)) return page(409, topicsPage(setting, displayed, query, topics, "invalid"));
+  if (!subjects.length) return page(400, topicsPage(setting, displayed, query, topics, "missing"));
   const change = { designer, code: work.listed.code, version: topics.version, subjects };
   const operation = await topicOperation(work.id, change);
   let result: TopicResult;
@@ -495,11 +496,12 @@ async function editTopics(asked: WorkRequest, { token }: Designer, work: Work): 
   if (result === "refused") return refused();
   // Memberships and their receipt commit together. Reload reads the current
   // selection without replaying this edit, even if a newer edit has won.
-  if (result !== "stale") return operationFailed(asked, work);
+  if (result !== "stale") return operationFailed(asked, displayed);
   const latest = await read();
-  if (latest.result !== "written") return operationFailed(asked, work);
+  if (latest.result !== "written") return operationFailed(asked, displayed);
   const current = listedTopics(latest);
-  return current ? page(409, topicsPage(setting, work, query, current, "stale")) : refused();
+  const updated = currentName(work, latest);
+  return current ? page(409, topicsPage(setting, updated, query, current, "stale")) : refused(updated);
 }
 
 async function rename(asked: WorkRequest, { token }: Designer, work: Work): Promise<Response> {

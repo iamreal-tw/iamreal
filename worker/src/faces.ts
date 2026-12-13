@@ -318,10 +318,9 @@ export class Faces extends DurableObject<Env> {
     const selected = choices.map(t => t.code).filter(code => memberships.has(code));
     const revisions = this.#sql.exec<{ code: string; revision: number; operation: string | null }>(
       "SELECT code, revision, operation FROM topic_versions WHERE code IN (?, ?) ORDER BY code", TOPIC_CATALOGUE, face.code).toArray();
-    const lastOperation = revisions.find(row => row.code === face.code)?.operation;
     const snapshot = [id, face.designer, face.code, listing, this.decision(face.code)?.id, revisions, choices, selected];
     const version = await digest(new TextEncoder().encode(JSON.stringify(snapshot)));
-    return { choices, selected, version, ...(lastOperation && { lastOperation }) };
+    return { choices, selected, version };
   }
 
   /** Keep closed categories and the position of every retained membership. */

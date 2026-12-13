@@ -69,7 +69,6 @@ let backEndDoes: BackEndDoes = null;
 const closed = new Set<string>();
 const published = new Map<string, StudioWork | Publication>();
 const removed = new Map<string, string>();
-const lastTopicEdits = new Map<string, string>();
 const topicVersions = new Map<string, number>();
 const groups = new Map<string, string>();
 let groupVersion = 1;
@@ -99,7 +98,6 @@ async function fakeListing(work: StudioWork | Publication): Promise<StudioListin
   membership = work.series ? "code" in work.series ? work.series.code : "s-standin0" : null;
   if (work.series && membership && "name" in work.series) groups.set(membership, work.series.name);
   published.set(code, work);
-  lastTopicEdits.delete(code);
   topicVersions.set(code, 1);
   nameVersions.set(code, 1);
   removed.delete(code);
@@ -138,7 +136,7 @@ const backEnd: AskedByStudio = {
     const version = String(topicVersions.get(code)).padStart(64, "0");
     return { result: "written", first: { code, at, picture: `faces/${sha256}.png`, series: null }, version: 1,
       ...(work && { organize: { version: groupVersion, current: membership }, rename: { version: nameVersions.get(code)!, name: work.name },
-        topics: { version, choices, lastOperation: lastTopicEdits.get(code), selected: work.categories.filter(c => choices.some(t => t.code === c)) } }),
+        topics: { version, choices, selected: work.categories.filter(c => choices.some(t => t.code === c)) } }),
       current: { state: "listed", at, canRestore: false, ...(work && !testSettings.TEST_HOLD && { canCopy: true as const }) } };
   },
   async changeTopics(query) {
@@ -150,7 +148,6 @@ const backEnd: AskedByStudio = {
     if (query.version !== String(version).padStart(64, "0")) return "stale";
     published.set(query.code, { ...work, categories: query.subjects });
     topicVersions.set(query.code, version + 1);
-    lastTopicEdits.set(query.code, query.operation);
     if (testSettings.TEST_TOPICS_AFTER_WRITE) throw new Error("lost reply");
     return "saved";
   },

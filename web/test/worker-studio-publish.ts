@@ -10,7 +10,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { mailedCode, publicationText, VARS } from "../../studio/test/harness.ts";
 import { block } from "../../worker/test/copy.ts";
 import { darkPicture } from "../../worker/test/face-pictures.ts";
-import { ALICE, HOST, loads, register, waitForWorkSave, withStudio, workRevision } from "./worker-studio-browser.ts";
+import { ALICE, HOST, loads, register, studioScrollbar, waitForWorkSave, withStudio, workRevision } from "./worker-studio-browser.ts";
 
 await withStudio("worker-studio-publish", async ctx => {
   const { studio, page, ORIGIN, out, baseline, width, screens } = ctx;
@@ -236,6 +236,10 @@ await withStudio("worker-studio-publish", async ctx => {
   assert.equal(await ctx.here(), detail + "#rename");
   assert.equal(await page.text("main h1"), "夏夜");
 
+  async function topicScreen(name: string, target: Parameters<typeof baseline>[1]) {
+    await studioScrollbar(page);
+    await baseline("topics-" + name, target);
+  }
   const section = "在架作品的題材";
   const [edit, label, , note] = block("studio-topics.md", section);
   const [chooseTopics, explanation, saveTopics] = block("studio-topics.md", section, 1);
@@ -247,26 +251,26 @@ await withStudio("worker-studio-publish", async ctx => {
   const selected = () => page.eval<string[]>('[...document.querySelectorAll("[name=subject]:checked")].map(box => box.value)');
   assert.equal(await page.text(topicsLink), edit);
   for (const line of [label, note]) assert.ok((await page.text(".listed-details")).includes(line!));
-  await baseline("topics-entry", { focus: topicsLink });
+  await topicScreen("entry", { focus: topicsLink });
   await loads(page, () => ctx.keyPress("Enter", 13));
   assert.equal(await ctx.here(), topicsURL);
   assert.equal(await page.text("main h1"), edit);
   assert.equal(await page.text("legend"), chooseTopics);
   assert.ok((await page.text("main")).includes(explanation!));
   assert.deepEqual(await selected(), ["nature"]);
-  await baseline("topics-form", { focus: '[name=subject][value=nature]' });
+  await topicScreen("form", { focus: '[name=subject][value=nature]' });
   const oldVersion = await page.eval<string>('document.querySelector("[name=version]").value');
   await page.click("[value=nature]");
   await submitTopics();
   assert.equal(await page.text("[role=alert]"), missing);
-  await baseline("topics-required", { error: "[role=alert]" });
+  await topicScreen("required", { error: "[role=alert]" });
   await page.click("[value=plants]");
   await page.click("[value=animals]");
   await submitTopics();
   assert.equal(await ctx.here(), detail + topicsLink);
   await page.waitFor('document.activeElement.id === "topics"', "focus returns to the topics link");
   assert.ok((await page.text(".listed-details")).includes("植物、動物"));
-  await baseline("topics-saved", { focus: topicsLink });
+  await topicScreen("saved", { focus: topicsLink });
   await openTopics();
   assert.deepEqual(await selected(), ["plants", "animals"]);
   await page.eval(`document.querySelector("[name=version]").value = ${JSON.stringify(oldVersion)}`);
@@ -274,12 +278,12 @@ await withStudio("worker-studio-publish", async ctx => {
   await submitTopics();
   assert.equal(await page.text("[role=alert]"), stale);
   assert.deepEqual(await selected(), ["plants", "animals"]);
-  await baseline("topics-stale", { error: "[role=alert]" });
+  await topicScreen("stale", { error: "[role=alert]" });
   await studio.setSettings({ ...settings, TEST_TOPICS: "empty" });
   await page.goto(topicsURL);
   assert.equal(await page.text("[role=alert]"), block("studio-topics.md", "分類提示")[1]);
   assert.equal(await page.eval('document.querySelector("main form") === null'), true);
-  await baseline("topics-empty", { error: "[role=alert]" });
+  await topicScreen("empty", { error: "[role=alert]" });
   await loads(page, () => page.click('main a[href$="#topics"]'));
   assert.equal(await ctx.here(), detail + topicsLink);
   await studio.setSettings({ ...settings, TEST_TOPICS_LOST: true });
@@ -289,12 +293,12 @@ await withStudio("worker-studio-publish", async ctx => {
   assert.equal(await ctx.here(), detail);
   assert.equal(await page.text("[role=alert]"), failed);
   assert.ok(!await ctx.visible("main form"));
-  await baseline("topics-failed", { error: "[role=alert]" });
+  await topicScreen("failed", { error: "[role=alert]" });
   await studio.setSettings({ ...settings, TEST_STATUS: { result: "unavailable" } });
   await reload();
   assert.equal(await page.text("[role=alert]"), unavailable);
   assert.ok(!await ctx.visible("main form") && !await ctx.visible(topicsLink));
-  await baseline("topics-unavailable", { error: "[role=alert]" });
+  await topicScreen("unavailable", { error: "[role=alert]" });
   await studio.setSettings({ ...settings, TEST_TOPICS_AFTER_WRITE: true });
   await reload();
   assert.ok((await page.text(".listed-details")).includes("植物、動物"));

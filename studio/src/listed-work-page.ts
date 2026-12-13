@@ -114,7 +114,7 @@ ${details.fields}
 ${details.canRename ? html`<p><a id="rename" href="/works/${work.id}/rename${details.query}">修改作品名稱</a></p>` : ""}
 ${details.canOrganize ? html`<p><a id="series" href="/works/${work.id}/series${details.query}">整理系列</a></p>` : ""}
 ${details.canEditTopics ? html`<p><a id="topics" href="/works/${work.id}/topics${details.query}">調整題材</a></p>
-<p class="note">這裡只列出目前開放投稿的題材。</p>` : html`<p class="note">${details.selfPublish ? "這裡顯示的是作品首次上架時的分類。" : "這裡顯示的是作品首次上架時的系列和分類。"}</p>`}
+<p class="note">這裡只列出這件作品已選用且目前仍開放投稿的題材。</p>` : html`<p class="note">${details.selfPublish ? "這裡顯示的是作品首次上架時的分類。" : "這裡顯示的是作品首次上架時的系列和分類。"}</p>`}
 </section>
 ${active ? publicLinks(setting, work, details) : html`<p class="note">${details.state}</p>
 ${details.canRestore ? html`<p><a id="relist" href="/works/${work.id}/relist${details.query}">重新上架</a></p>` : ""}`}
