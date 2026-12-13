@@ -15,6 +15,7 @@ import { FACE_HEIGHT, FACE_WIDTH } from "../../worker/src/face-list.ts";
 import { readPng } from "../../worker/src/png-read.ts";
 import { Canvas, png } from "../../worker/src/raster.ts";
 import { block } from "../../worker/test/copy.ts";
+import { checkScreens } from "./screen-list.ts";
 import {
   ALICE, BOB, DESKTOP, HOST, PHONE, REVIEW_TIME, loads, register, saveAppearance, tabTools,
   waitForWorkEditor, waitForWorkSave, web, withStudio, workRevision, type StudioBrowser,
@@ -1171,6 +1172,7 @@ await withStudio(scenario === "all" ? "worker-studio" : `worker-studio-${scenari
   await review(workspace, reviewer, work);
 
   if (scenario !== "all") return;
+  checkScreens("studio", ctx.screens);
   const asked = browser.requests.filter((r) => /^https?:/.test(r.url));
   // /favicon.ico is the browser's own asking, which the studio answers 404.
   const paths = [...new Set(asked.map((r) => `${r.method} ${new URL(r.url).pathname.replace(/\/works\/[0-9a-f]{32}/, "/works/<ID>")}`))].sort();

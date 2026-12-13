@@ -3,10 +3,12 @@
 // checked by the command itself, which fails on a file it did not write.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { CARD_PROOF, PAGE_FILES, SCREENS_DIR, listed, readArgs } from "./screens.ts";
+import { SCREENS_DIR, checkScreens, listed } from "./screen-list.ts";
+import { CARD_PROOF, PAGE_FILES, readArgs } from "./screens.ts";
 
 const filesOf = (group: string | null): string[] => listed().filter((l) => l.group === group).map((l) => l.file).sort();
 
@@ -19,6 +21,22 @@ test("the README lists each screen once", () => {
 test("the pages and the steps of the web card proof the README lists are the ones screens.ts takes", () => {
   assert.deepEqual([...PAGE_FILES].sort(), filesOf("pages"));
   assert.deepEqual(Object.keys(CARD_PROOF).sort(), filesOf("card-proof"));
+});
+
+test("the Studio browser test names each missing screenshot, even when there are extra files", () => {
+  const dir = mkdtempSync(join(tmpdir(), "studio-screens-"));
+  try {
+    const missing = ["studio-work-1440.png", "studio-details-1440.png"];
+    const files = filesOf("studio");
+    for (const file of [...files, "extra.png"]) {
+      if (!missing.includes(file)) writeFileSync(join(dir, file), "");
+    }
+    assert.throws(() => checkScreens("studio", dir), { message: `studio did not take ${missing.join(", ")}` });
+    for (const file of missing) writeFileSync(join(dir, file), "");
+    checkScreens("studio", dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("the screens of the apps the README lists are named in the tests that take them", () => {
