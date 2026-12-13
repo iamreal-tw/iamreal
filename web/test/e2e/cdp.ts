@@ -28,6 +28,27 @@ export async function bounded<T>(task: Promise<T>, what: string, ms: number): Pr
   }
 }
 
+/** A failed restore or shutdown must not replace the original diagnostic. */
+export async function withCleanup<T>(run: () => Promise<T>, ...cleanup: (() => Promise<unknown> | undefined)[]): Promise<T> {
+  const errors: unknown[] = [];
+  let result: T;
+  try {
+    result = await run();
+  } catch (error) {
+    errors.push(error);
+  }
+  for (const close of cleanup) {
+    try {
+      await close();
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length > 1) throw new AggregateError(errors, "multiple failures during test and cleanup");
+  if (errors.length) throw errors[0];
+  return result!;
+}
+
 export interface RequestSeen {
   url: string;
   method: string;
@@ -297,19 +318,19 @@ export class Page {
       "({ width: innerWidth, height: innerHeight, x: scrollX, y: scrollY })",
     );
     const grow = height > original.height;
-    try {
+    return withCleanup(async () => {
       if (grow) {
         await this.resize(original.width, height);
         await this.eval("scrollTo(0, 0)");
       }
       const { data } = await this.send("Page.captureScreenshot", { format: "png" });
       return Buffer.from(data, "base64");
-    } finally {
+    }, async () => {
       if (grow) {
         await this.resize(original.width, original.height);
         await this.eval(`scrollTo(${original.x}, ${original.y})`);
       }
-    }
+    });
   }
 
   /** A real mouse click in the middle of the element (scrolled into view). */

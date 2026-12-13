@@ -40,7 +40,7 @@ import { block } from "../../worker/test/copy.ts";
 import { workspace } from "../../worker/test/account-workspace.ts";
 import { CARD_A, CARD_B, cardStarting, pagesWorld, r } from "../../worker/test/pages.ts";
 import { START } from "../../worker/test/records.ts";
-import { Browser, loads } from "./e2e/cdp.ts";
+import { Browser, loads, withCleanup } from "./e2e/cdp.ts";
 
 const web = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(web, "test-output", "worker-admin");
@@ -924,7 +924,7 @@ try {
   await page.clickButton(list[16]!);
   await expectPanel(choices[2]!);
   await page.send("Fetch.enable", { patterns: [{ urlPattern: accounts + "/data", requestStage: "Response" }] });
-  try {
+  await withCleanup(async () => {
     const lost = await page.during("Fetch.requestPaused", confirmChoice, 5000);
     await expectPanel(choices[19]!);
     const read = await page.during("Fetch.requestPaused", () =>
@@ -932,9 +932,9 @@ try {
     await expectPanel(warnings[4]!);
     await page.send("Fetch.continueRequest", { requestId: read.requestId });
     await expectPanel(warnings[7]!);
-  } finally {
+  }, async () => {
     await page.send("Fetch.disable");
-  }
+  });
   check(await page.eval('!document.querySelector(".confirm")'), "a lost receipt is followed by a read, never a second write");
   await expectPanel(recheck[1]!);
   await expectPanel(recheck[2]!);

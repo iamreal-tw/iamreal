@@ -1,5 +1,6 @@
 // Run with node --experimental-strip-types web/test/worker-studio-upload-series.ts.
 import assert from "node:assert/strict";
+import { withCleanup } from "./e2e/cdp.ts";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -94,14 +95,14 @@ async function exercise(ctx: StudioBrowser) {
       ? page.send("Fetch.failRequest", { requestId, errorReason: "ConnectionClosed" })
       : page.send("Fetch.continueRequest", { requestId }));
   });
-  try {
+  await withCleanup(async () => {
     await page.click(SEND);
     await hasDrafts(2);
     await Promise.all(pending);
-  } finally {
+  }, async () => {
     off();
     await page.send("Fetch.disable");
-  }
+  });
   assert.equal(seen, 3);
   const partial = await page.text(SUMMARY);
   assert.ok(partial.startsWith(batchCopy[23]!) && partial.endsWith(copy[4]!));

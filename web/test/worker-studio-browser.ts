@@ -17,7 +17,7 @@ import { confirmRegistration } from "../../studio/test/registration.ts";
 import { mailedCode, VARS, startStudio, type TestStudio } from "../../studio/test/harness.ts";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { block } from "../../worker/test/copy.ts";
-import { Browser, bounded, type Page } from "./e2e/cdp.ts";
+import { Browser, bounded, withCleanup, type Page } from "./e2e/cdp.ts";
 import { STUDIO_DESKTOP_WIDTHS } from "./screen-list.ts";
 
 export const web = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -167,8 +167,7 @@ export async function withStudio(scenario: string, run: (ctx: StudioBrowser) => 
   console.log(`start ${scenario}`);
   const studio = await bounded(startStudio({ rateLimits: { RATE_STUDIO: 10000, RATE_STUDIO_CODES: 1000 } }), `${scenario} startup`, 60_000);
   let browser: Browser | undefined;
-  const errors: unknown[] = [];
-  try {
+  await withCleanup(async () => {
     const reviewerHeaders = await bounded(prepareReview(studio), `${scenario} review setup`, 30_000);
     browser = await Browser.launch({ dir: out, headless, args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"] });
     const page = await browser.newPage();
@@ -179,15 +178,7 @@ export async function withStudio(scenario: string, run: (ctx: StudioBrowser) => 
     else await run(ctx);
     const outside = browser.requests.filter(r => /^https?:/.test(r.url) && !r.url.startsWith(ctx.ORIGIN + "/"));
     assert.deepEqual(outside.map(r => r.url), [], "the pages only requested local studio resources");
-  } catch (error) {
-    errors.push(error);
-  } finally {
-    // Keep the first failure and its page state even if cleanup also fails.
-    await browser?.close().catch(error => errors.push(error));
-    await bounded(studio.close(), `${scenario} shutdown`, 15_000).catch(error => errors.push(error));
-  }
-  if (errors.length > 1) throw new AggregateError(errors, scenario);
-  if (errors.length) throw errors[0];
+  }, () => browser?.close(), () => bounded(studio.close(), `${scenario} shutdown`, 15_000));
 }
 
 /** Start a later scenario without walking through the registration UI. */

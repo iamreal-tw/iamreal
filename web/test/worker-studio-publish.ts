@@ -1,5 +1,6 @@
 // The publication rehearsal, including an edit made before the deferred script takes over.
 import assert from "node:assert/strict";
+import { withCleanup } from "./e2e/cdp.ts";
 import { STUDIO_DESKTOP_WIDTHS } from "./screen-list.ts";
 import { unlist } from "./worker-studio-unlist.ts";
 import { copyDraft } from "./worker-studio-copy-draft.ts";
@@ -67,7 +68,7 @@ await withStudio("worker-studio-publish", async ctx => {
 
   // Pause the deferred script, then the autosave triggered by its initialization.
   await page.send("Fetch.enable", { patterns: [{ urlPattern: "*/editor.js" }, { urlPattern: "*/works/*", resourceType: "Fetch" }] });
-  try {
+  await withCleanup(async () => {
     const { requestId: script } = await page.during("Fetch.requestPaused", () => page.send("Page.reload", { ignoreCache: true }), 10_000);
     await page.waitFor('document.readyState === "interactive" && document.querySelector("#work-confirm") !== null', "form without its script");
     assert.ok(await page.eval('document.querySelector("#work-submit button").disabled'));
@@ -88,9 +89,9 @@ await withStudio("worker-studio-publish", async ctx => {
     await waitForWorkSave(page, saved, "save the edit made before the script loaded");
     assert.ok(await page.eval('!document.querySelector("#work-submit button").disabled && !document.querySelector("#work-confirm :checked")'));
     assert.ok((await page.text("h1")).includes("夜晚"));
-  } finally {
+  }, async () => {
     await page.send("Fetch.disable");
-  }
+  });
 
   await loads(page, () => page.click("[data-back]"));
   await loads(page, () => page.clickButton("下一步"));

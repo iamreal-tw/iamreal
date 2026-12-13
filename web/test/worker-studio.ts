@@ -4,7 +4,8 @@
 // of screenshots under test-output/worker-studio/screens/.
 import { cpSync, readFileSync, truncateSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { execFile, spawnSync } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { promisify } from "node:util";
 import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
@@ -1198,26 +1199,38 @@ async function legacy(ctx: StudioBrowser) {
 
 // A timer on the main thread cannot interrupt a blocked synchronous fixture
 // build. Run each existing entry point serially with an independent deadline.
-function runScript(script: string, ...args: string[]) {
+async function runScript(script: string, ...args: string[]) {
   const file = join(web, "test", script + ".ts");
   const flags = script === "worker-studio-account" ? ["--test"] : [];
-  const child = spawnSync(process.execPath, ["--experimental-strip-types", ...flags, file, ...args], {
-    stdio: "inherit", timeout: 420_000, killSignal: "SIGKILL",
+  // Give each scenario its own process group on Linux and macOS so the hard
+  // deadline also stops its Chrome and local Worker, leaving other tests alone.
+  const group = process.platform !== "win32";
+  const child = spawn(process.execPath, ["--experimental-strip-types", ...flags, file, ...args], {
+    stdio: "inherit", detached: group,
   });
-  if (child.error) throw new Error(`${script} ${args.join(" ")} failed (limit 420 s)`, { cause: child.error });
-  if (child.status !== 0) throw new Error(`${script} exited with ${child.signal ?? child.status}`);
+  const timer = setTimeout(() => {
+    console.error(`${script} ${args.join(" ")} exceeded 420 s (pid ${child.pid})`);
+    if (group && child.pid) process.kill(-child.pid, "SIGKILL");
+    else child.kill("SIGKILL");
+  }, 420_000);
+  try {
+    const [status, signal] = await once(child, "exit");
+    if (status !== 0) throw new Error(`${script} exited with ${signal ?? status}`);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 if (process.argv[3] === "--legacy") {
   await withStudio(suite, legacy);
   if (failures > 0) throw new Error(`${failures} check(s) failed`);
 } else {
-  runScript("worker-studio", scenario, "--legacy");
-  if (scenario === "all" || scenario === "review") runScript("worker-studio-decisions");
+  await runScript("worker-studio", scenario, "--legacy");
+  if (scenario === "all" || scenario === "review") await runScript("worker-studio-decisions");
   const runEditor = scenario === "all" || scenario === "editor";
   const editorScripts = ["worker-studio-upload", "worker-studio-upload-series", "worker-studio-replace", "worker-studio-contrast", "worker-studio-publish"];
-  if (runEditor) for (const script of editorScripts) runScript(script);
-  if (scenario === "all" || scenario === "account") runScript("worker-studio-account");
+  if (runEditor) for (const script of editorScripts) await runScript(script);
+  if (scenario === "all" || scenario === "account") await runScript("worker-studio-account");
   if (runEditor) {
     const screens = join(web, "test-output", suite, "screens");
     for (const child of editorScripts) {
