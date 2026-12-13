@@ -685,6 +685,33 @@ describe("who can", () => {
 });
 
 describe("how many", () => {
+  test("a draft upload can be found and replayed by its designer even after the last place was taken", async () => {
+    const alice = await designer();
+    const bob = await designer("bob@example.com");
+    const operation = "344d6425-1872-4f83-814d-c43217706221";
+    const query = `/works/upload?operation=${operation}`;
+    const send = `/works?operation=${operation}`;
+    const headers = { ...SAME, Accept: "application/json" };
+    for (let i = 0; i < WORKS_MOST - 1; i++) await add(alice, dark);
+    assert.deepEqual(await (await get(query, alice)).json(), { drafts: 1, today: 21, result: null });
+    const first = await upload(send, light, alice, headers);
+    assert.equal(first.status, 201);
+    const found = await (await get(query, alice)).json() as { drafts: number; today: number; result: { id: string } };
+    assert.equal(found.drafts, 0);
+    assert.equal(found.today, 20);
+    const { id } = found.result;
+    assert.match(id, /^[0-9a-f]{32}$/);
+    assert.equal(selectedAppearance(await (await get(`/works/${id}`, alice)).text()), "ink");
+    assert.deepEqual(await (await get(query, bob)).json(), { drafts: 10, today: 30, result: null });
+    assert.equal((await get(query, null)).headers.get("Location"), "/login");
+    assert.equal((await upload(send, dark, alice, { ...headers, Origin: "https://example.com" })).status, 403);
+    assert.deepEqual(await (await upload(send, dark, alice, headers)).json(), { id });
+    assert.deepEqual(await (await get(query, alice)).json(), found);
+    assert.equal((await post(`/works/${id}/delete`, { confirm: "yes", revision: "1" }, alice)).status, 303);
+    assert.deepEqual(await (await get(query, alice)).json(), { drafts: 1, today: 20, result: { deleted: true } });
+    assert.deepEqual(await (await upload(send, light, alice, headers)).json(), { deleted: true });
+  });
+
   test(`an account has ${WORKS_MOST} works at the most: no form for another, and one that is sent is refused; deleting one makes room`, async () => {
     const alice = await designer();
     const paths: string[] = [];
@@ -704,8 +731,14 @@ describe("how many", () => {
   test("of two uploads at once for the last place one is taken", async () => {
     const alice = await designer();
     for (let i = 0; i < WORKS_MOST - 1; i++) await add(alice, dark);
-    const both = await Promise.all([upload("/works", dark, alice), upload("/works", dark, alice)]);
-    assert.deepEqual(both.map((r) => r.status).sort(), [303, 409]);
+    const operations = [crypto.randomUUID(), crypto.randomUUID()];
+    const both = await Promise.all(operations.map(operation => upload(`/works?operation=${operation}`, dark, alice)));
+    assert.deepEqual(both.map((r) => r.status).sort(), [201, 409]);
+    for (const [index, operation] of operations.entries()) {
+      const result = await (await get(`/works/upload?operation=${operation}`, alice)).json();
+      assert.equal(result.drafts, 0);
+      assert.equal(Boolean(result.result?.id), both[index]?.status === 201);
+    }
     assert.equal((await studio.stored()).works.length, WORKS_MOST);
   });
 
@@ -722,9 +755,12 @@ describe("how many", () => {
 
   test("of many uploads at once each is taken or is told to try again, and the ones that are not taken are not counted", async () => {
     const alice = await designer();
-    const all = await Promise.all(Array.from({ length: 6 }, () => upload("/works", dark, alice)));
-    const taken = all.filter((r) => r.status === 303).length;
-    for (const res of all) if (res.status !== 303) assert.ok(res.status === 503 && (await res.text()).includes(WORK_PROBLEMS.busy));
+    const all = await Promise.all(Array.from({ length: 6 }, () => upload(`/works?operation=${crypto.randomUUID()}`, dark, alice)));
+    const taken = all.filter((r) => r.status === 201).length;
+    for (const res of all) if (res.status !== 201) {
+      assert.equal(res.status, 503);
+      assert.deepEqual(await res.json(), { problem: "busy", message: WORK_PROBLEMS.busy });
+    }
     assert.ok(taken >= 1);
     const stored = await studio.stored();
     assert.equal(stored.works.length, taken);
@@ -751,6 +787,7 @@ describe("how many", () => {
     assert.equal(over.status, 429);
     assert.ok((await over.text()).includes(WORK_PROBLEMS.uploads));
     assert.equal((await upload(`${path}/picture?revision=1`, dark, alice)).status, 429);
+    assert.deepEqual(await (await get("/works/upload", alice)).json(), { drafts: 9, today: 0, result: null });
     await add(bob, dark);
     // 16:00 UTC is midnight in Taiwan.
     await studio.setClock(new Date(Date.UTC(2026, 11, 1, 15, 59, 59)));

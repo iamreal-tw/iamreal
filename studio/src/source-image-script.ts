@@ -37,11 +37,13 @@ const imageWords = ${JSON.stringify(words)};
 class SourceImageError extends Error {}
 
 const imageSize = (width, height) => width + "×" + height;
+const fitsSourceBudget = (width, height) => width > 0 && height > 0 &&
+  width <= sourceImage.maxSidePx && height <= sourceImage.maxSidePx && width * height <= sourceImage.maxPixels;
 
 function checkCardDimensions(width, height) {
   if (!width || !height) throw new SourceImageError(imageWords.damaged);
   const size = imageSize(width, height);
-  if (width > sourceImage.maxSidePx || height > sourceImage.maxSidePx || width * height > sourceImage.maxPixels) {
+  if (!fitsSourceBudget(width, height)) {
     throw new SourceImageError(imageWords.pixels.replace("{size}", size));
   }
   if (width < submission.widthPx || height < submission.heightPx ||
@@ -318,7 +320,7 @@ function unrotatedPicture(file, buffer, format, exif) {
 }
 
 function drawUpright(context, bitmap, orientation) {
-  const { widthPx: width, heightPx: height } = submission;
+  const { width, height } = context.canvas;
   const transform = [
     [1, 0, 0, 1, 0, 0], [-1, 0, 0, 1, width, 0],
     [-1, 0, 0, -1, width, height], [1, 0, 0, -1, 0, height],
@@ -329,7 +331,19 @@ function drawUpright(context, bitmap, orientation) {
   context.drawImage(bitmap, 0, 0, orientation >= 5 ? height : width, orientation >= 5 ? width : height);
 }
 
-async function preparePicture(file, canConvert) {
+async function pictureThumbnail(bitmap, orientation) {
+  const thumb = imageCanvas();
+  const [width, height] = orientation >= 5 ? [bitmap.height, bitmap.width] : [bitmap.width, bitmap.height];
+  const scale = Math.min(240 / width, 152 / height, 1);
+  thumb.canvas.width = Math.max(1, Math.round(width * scale));
+  thumb.canvas.height = Math.max(1, Math.round(height * scale));
+  drawUpright(thumb, bitmap, orientation);
+  const preview = await new Promise(resolve => thumb.canvas.toBlob(resolve));
+  thumb.canvas.width = thumb.canvas.height = 0;
+  return preview;
+}
+
+async function preparePicture(file, canConvert, inspect) {
   if (file.size > sourceImage.maxBytes) throw new SourceImageError(imageWords.bytes);
   if (typeof file.arrayBuffer !== "function") {
     if (file.type !== sourceImage.formats.png) throw new SourceImageError(imageWords.unsupported);
@@ -339,15 +353,23 @@ async function preparePicture(file, canConvert) {
   const buffer = await file.arrayBuffer();
   const { format, width, height, orientation, exif, validPng, srgb, alpha, highPrecisionAlpha, profile } = imageHeader(buffer);
   const typed = file.slice(0, file.size, sourceImage.formats[format]);
+  const [uprightWidth, uprightHeight] = orientation >= 5 ? [height, width] : [width, height];
+  if (inspect) inspect.size = imageSize(uprightWidth, uprightHeight);
   if (!canConvert) {
     if (!validPng || width !== submission.widthPx || height !== submission.heightPx) {
       throw new SourceImageError(imageWords.unsupported);
     }
     if (file.size > submission.maxBytes) throw new SourceImageError(imageWords.pngBytes);
+    if (inspect) inspect.thumbnail = typed;
     return { file: typed };
   }
-  const [uprightWidth, uprightHeight] = orientation >= 5 ? [height, width] : [width, height];
-  checkCardDimensions(uprightWidth, uprightHeight);
+  let dimensionsProblem;
+  try {
+    checkCardDimensions(uprightWidth, uprightHeight);
+  } catch (error) {
+    if (!inspect || !fitsSourceBudget(uprightWidth, uprightHeight)) throw error;
+    dimensionsProblem = error;
+  }
   // Browser decoders may round a nearly opaque 16-bit alpha sample to 255.
   if (highPrecisionAlpha) throw new SourceImageError(imageWords.alphaDepth);
   const unchanged = validPng && orientation === 1 && width === submission.widthPx && height === submission.heightPx &&
@@ -361,9 +383,9 @@ async function preparePicture(file, canConvert) {
     throw new SourceImageError(imageWords.damaged);
   }
   try {
-    if (orientation >= 5) checkCardDimensions(bitmap.height, bitmap.width);
-    else checkCardDimensions(bitmap.width, bitmap.height);
     if (bitmap.width !== width || bitmap.height !== height) throw new SourceImageError(imageWords.damaged);
+    if (inspect) inspect.thumbnail = await pictureThumbnail(bitmap, orientation);
+    if (dimensionsProblem) throw dimensionsProblem;
     if (format === "webp" || alpha) requireOpaque(bitmap);
     if (unchanged) return { file: typed };
     const output = imageCanvas({ alpha: false });
@@ -487,8 +509,7 @@ function picturePicker(input, preview, send, report, supported = canConvertPictu
   };
 }
 
-const newPictureForm = document.querySelector("#new-picture-form");
-if (newPictureForm) {
+function newPicturePicker(newPictureForm) {
   const input = newPictureForm.elements.namedItem("picture");
   const status = document.querySelector("#new-picture-status");
   const error = document.querySelector("#new-picture-error");

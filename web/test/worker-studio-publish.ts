@@ -43,7 +43,8 @@ await withStudio("worker-studio-publish", async ctx => {
   const { root } = await page.send("DOM.getDocument");
   const { nodeId } = await page.send("DOM.querySelector", { nodeId: root.nodeId, selector: "#picture" });
   await page.send("DOM.setFileInputFiles", { nodeId, files: [file] });
-  await loads(page, () => page.clickButton("上傳"));
+  await page.waitFor('!document.querySelector("[data-upload-submit]").disabled', "the picture can be uploaded");
+  await loads(page, () => page.click("[data-upload-submit]"));
   await loads(page, () => page.clickButton("下一步"));
   assert.ok(await page.text("#work-submit-note"));
   await confirmation("missing");
