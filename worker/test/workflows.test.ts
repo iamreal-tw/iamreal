@@ -31,6 +31,7 @@ import {
   browserSelection,
   candidateCallProblems,
   CHANGED_PATHS_SCRIPT,
+  VERIFIED_COMMIT_SCRIPTS,
   CHANGES_JOB,
   CHECK_PATHS,
   CIRCUITS_PATHS,
@@ -74,7 +75,7 @@ const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
 const CHANGED_PATHS_NAME = basename(CHANGED_PATHS_SCRIPT);
 /** The files of .github/workflows/ that are not workflows: the scripts the workflows run. */
 const FONT_SCRIPT = ".github/workflows/browser-fonts.sh";
-const SCRIPTS = ["test-deploy-evidence.sh", "cache-summary.py", CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT), basename(BROWSER_SELECTOR)];
+const SCRIPTS = ["test-deploy-evidence.sh", "cache-summary.py", CHANGED_PATHS_NAME, ...VERIFIED_COMMIT_SCRIPTS, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT), basename(BROWSER_SELECTOR)];
 
 function realFiles(): Record<string, string> {
   return Object.fromEntries(
@@ -4434,11 +4435,11 @@ test("the candidate caller uses only local checks, a single fixed input and no c
   const calls = [C, B, I, CIRCUITS_WORKFLOW].map(file => [
     `  ${file.slice(0, -4)}:`,
     `    name: ${file}`,
-    "    needs: plan",
-    ...(file === CIRCUITS_WORKFLOW ? ["    if: needs.plan.outputs.cold_rebuild == 'true'", "    cache-mode: none"] : []),
+    "    needs: verified-plan",
+    ...(file === CIRCUITS_WORKFLOW ? ["    if: needs.verified-plan.outputs.cold_rebuild == 'true'", "    cache-mode: none"] : []),
     `    uses: ./.github/workflows/${file}`,
     "    with:",
-    "      candidate: ${{ needs.plan.outputs.sha }}",
+    "      candidate: ${{ needs.verified-plan.outputs.sha }}",
   ].join("\n")).join("\n");
   const fixture = "jobs:\n" + calls + "\n";
   assert.deepEqual(candidateCallProblems(parent, jobsIn(fixture)), []);
@@ -4447,7 +4448,7 @@ test("the candidate caller uses only local checks, a single fixed input and no c
     ["./.github", "elsewhere/repo/.github"], ["workflows/checks.yml", "workflows/checks.yml@main"],
     ["    name: checks.yml\n", ""], ["name: checks.yml", "name: checks-ios.yml"],
     ["workflows/checks.yml", "workflows/deploy-test.yml"], ["workflows/checks.yml", "workflows/checks-ios.yml"],
-    ["needs.plan.outputs.sha", "github.sha"], ["    with:", "    with:\n      ref: main"],
+    ["needs.verified-plan.outputs.sha", "github.sha"], ["    with:", "    with:\n      ref: main"],
     ["    with:", "    secrets: inherit\n    with:"], ["    with:", "    permissions: write-all\n    with:"],
     ["    cache-mode: none\n", ""], ["cache-mode: none", "cache-mode: read"],
     ["cold_rebuild == 'true'", "cold_rebuild != 'false'"],

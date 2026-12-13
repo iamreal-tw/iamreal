@@ -1542,6 +1542,8 @@ export function pathsProblems(lists: CheckLists, isDirectory: (path: string) => 
   return problems;
 }
 
+// Level one: verify the complete evidence before a future deployment (#1599).
+export const VERIFIED_COMMIT_SCRIPTS = ["verified-commit.sh", "verified_commit.py"] as const;
 /** The script the changes job (CHANGES_JOB) runs. */
 export const CHANGED_PATHS_SCRIPT = ".github/workflows/changed-paths.sh";
 /** The name of the env variable that hands a check's list to the script: GO_PATHS, DEVICE_CORE_PATHS. */
@@ -1862,10 +1864,10 @@ export function candidateCallProblems(file: string, jobs: YamlMap): string[] {
     const id = child.slice(0, -4);
     const expected = {
       name: child,
-      needs: "plan",
-      ...(child === "checks-circuits.yml" ? { if: "needs.plan.outputs.cold_rebuild == 'true'", "cache-mode": "none" } : {}),
+      needs: "verified-plan",
+      ...(child === "checks-circuits.yml" ? { if: "needs.verified-plan.outputs.cold_rebuild == 'true'", "cache-mode": "none" } : {}),
       uses: `./.github/workflows/${child}`,
-      with: { candidate: "${{ needs.plan.outputs.sha }}" },
+      with: { candidate: "${{ needs.verified-plan.outputs.sha }}" },
     };
     if (!same(jobs[id], expected)) problems.push(`unexpected call to ${child}`);
   }
