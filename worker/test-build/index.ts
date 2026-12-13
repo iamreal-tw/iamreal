@@ -335,6 +335,11 @@ export class CardProofsSwitch extends DeployedCardProofsSwitch {
 }
 
 export class DisplayStops extends DeployedDisplayStops {
+  // Use the same currently selected proof log as the visitor pages.
+  protected override get logEnv(): Env {
+    return testEnv(this.env);
+  }
+
   #failWrites: false | "before" | "after" | "owner-settings" = false;
 
   protected override get bucket(): R2Bucket {

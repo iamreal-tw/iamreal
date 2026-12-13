@@ -53,7 +53,8 @@ import { ISSUE, type Listed, MOST_ISSUES, type Marks, NAME, deleteFeedback, isSt
 import { SERIES_PROBLEMS, SETTING_PROBLEMS, arrangePage, faceIdIn, listId } from "./arrange-page.ts";
 import { BASIS_LIMIT, isSubmission } from "../face-hold.ts";
 import { AUTHORIZATION_REQUIRED, type FaceForm, PICTURE_NOT_MOVED, RELIST_PROBLEMS, RELIST_TOPIC, UNLIST_REASON_REQUIRED, facesPage, listFacePage, listProblem, relistPage, unconfirmedFacePage, unlistPage } from "./faces-page.ts";
-import { type Account, type Row, lookupName } from "./account-lookup.ts";
+import { taiwanDate, taiwanTimeWithZone } from "./time.ts";
+import { type Account, type Review, type Row, lookupName } from "./account-lookup.ts";
 import assets from "./account-assets.ts";
 import { html } from "../pages/html.ts";
 import { type Frame, layout, sectionOf } from "./frame.ts";
@@ -479,6 +480,25 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     // Use the visitor's read, including official stops, without the page cache.
     const { owner, cards } = await pageDataOfProofLog(env).account("threads", username);
     return json(200, { username, setting: owner ?? null, visible: prefixes(cards.map(card => card.scopedId)) } satisfies Account);
+  },
+  "POST /admin/accounts/data": async ({ request, env, url }) => {
+    const bad = () => json(400, { error: "invalid_request" });
+    const form = await formOf(request);
+    if (url.search || !form) return bad();
+    const username = lookupName(form.get("username") ?? "");
+    const choice = form.get("choice");
+    const phase = form.get("phase");
+    const version = form.get("version");
+    if (!isThreadsUsername(username) || (choice !== "none" && choice !== "clear")) return bad();
+    if (phase === "apply") {
+      if (form.size !== 5 || !version || !/^[a-f0-9]{64}$/.test(version) || form.get("verified_reply") !== "yes") return bad();
+    } else if (phase !== "preview" || form.size !== 3) return bad();
+    const result = await displayStopsOf(env).reviewOwner(username, choice, version);
+    const root = publicSiteRoot({ host: proofLogSettingsOf(env).siteHost });
+    return json(result.status, {
+      ...result.impact, url: root + "threads/@" + username,
+      ...(result.at === undefined ? {} : { date: taiwanDate(result.at), saved: taiwanTimeWithZone(new Date(result.at).toISOString()) }),
+    } satisfies Review);
   },
   "GET /admin/feedback": async (asked) => {
     const { url, env, who } = asked;
