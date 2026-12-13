@@ -573,6 +573,31 @@ test("rename still reconciles if its PUT lands after the first recovery read", a
   }
 });
 
+test("an unverifiable pending rename does not block another work's removal", async () => {
+  const asked = work();
+  const other = { ...work(), picture: light, ink: "dark" as const };
+  const first = await publish(asked);
+  const second = await publish(other);
+  assert.ok(first.came === "listed" && second.came === "listed");
+  const query = rename(asked, first.code, 1, "夏");
+  await worker.faces.failWrites("unconfirmed");
+  try {
+    assert.equal((await changeName(query)).result, "unavailable");
+  } finally {
+    await worker.faces.failWrites(false);
+  }
+  await worker.putFile(first.picture, light, FACE_CACHE, "image/png");
+  try {
+    await remove(other, second.code);
+    assert.equal((await changeName(query)).result, "unavailable");
+    assert.equal((await worker.faces.now()).faces.find(f => f.code === first.code)?.name, asked.name);
+  } finally {
+    await worker.putFile(first.picture, dark, FACE_CACHE, "image/png");
+  }
+  assert.equal((await changeName(query)).result, "written");
+  assert.equal((await worker.faces.now()).faces.find(f => f.code === first.code)?.name, "夏");
+});
+
 test("rename validates the actual bytes, original receipt, owner, exact intent and Unicode name", async () => {
   const asked = work();
   const first = await publish(asked);

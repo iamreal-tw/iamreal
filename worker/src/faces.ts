@@ -881,9 +881,10 @@ export class Faces extends DurableObject<Env> {
       }
       const id = await this.#operationOwner(request);
       const face = this.#face(code);
+      // Keep this receipt pending without blocking changes to other faces.
       if (!id || !face || renameVersion !== request.version + 1 ||
           !sameListing(faces.find(f => f.code === code), { ...face, name: request.name }) ||
-          !this.#hasOriginal(id, face, at) || !await this.#intact(face)) throw new Error("cannot reconcile pending rename");
+          !this.#hasOriginal(id, face, at) || !await this.#intact(face)) continue;
       this.#finishRename(request);
     }
   }
