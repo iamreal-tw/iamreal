@@ -272,7 +272,7 @@ export interface TestWorker {
   /** Takes every object out of the connection log's bucket. */
   emptyConnectionLog(): Promise<void>;
   /** Puts an object into the connection log's bucket behind the Worker's back, under any key. */
-  putInConnectionLogBucket(key: string, text: string): Promise<void>;
+  putInConnectionLogBucket(key: string, body: string | Uint8Array, contentType?: string): Promise<void>;
   /** Takes one object out of the connection log's bucket behind the Worker's back. */
   deleteInConnectionLogBucket(key: string): Promise<void>;
   /**
@@ -1060,8 +1060,8 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       if (res.status !== 200) throw new Error(`reading what was asked of the Access certs: HTTP ${res.status}`);
       return (await res.json()) as string[];
     },
-    async putInConnectionLogBucket(key, text) {
-      await (await bindings()).CONNECTION_LOG.put(key, text);
+    async putInConnectionLogBucket(key, body, contentType) {
+      await (await bindings()).CONNECTION_LOG.put(key, body, contentType ? { httpMetadata: { contentType } } : undefined);
     },
     async deleteInConnectionLogBucket(key) {
       await (await bindings()).CONNECTION_LOG.delete(key);
