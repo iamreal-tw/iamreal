@@ -202,6 +202,13 @@ pnpm screens pages    # 只拍訪客的頁面，一分鐘以內
 | `studio-rename-retry-1024.png`、`studio-rename-retry-1440.png`、`studio-rename-retry-1920.png` | 查詢後重試同一次改名 | 實作版 |
 | `studio-rename-done-1024.png`、`studio-rename-done-1440.png`、`studio-rename-done-1920.png` | 回到同一件作品查看新名稱 | 實作版 |
 | `studio-rename-stale-1024.png`、`studio-rename-stale-1440.png`、`studio-rename-stale-1920.png` | 過期表單無法覆蓋新名稱 | 實作版 |
+| `studio-topics-entry-1024.png`、`studio-topics-entry-1440.png`、`studio-topics-entry-1920.png` | 在架作品的開放投稿題材和調整入口 | 實作版 |
+| `studio-topics-form-1024.png`、`studio-topics-form-1440.png`、`studio-topics-form-1920.png` | 核對目前選擇，複選開放投稿的題材 | 實作版 |
+| `studio-topics-required-1024.png`、`studio-topics-required-1440.png`、`studio-topics-required-1920.png` | 未勾選題材時提示至少選一項 | 實作版 |
+| `studio-topics-saved-1024.png`、`studio-topics-saved-1440.png`、`studio-topics-saved-1920.png` | 儲存後回到原作品，焦點回到調整題材 | 實作版 |
+| `studio-topics-stale-1024.png`、`studio-topics-stale-1440.png`、`studio-topics-stale-1920.png` | 過期表單重新顯示目前選擇 | 實作版 |
+| `studio-topics-empty-1024.png`、`studio-topics-empty-1440.png`、`studio-topics-empty-1920.png` | 沒有開放投稿的題材時暫停儲存 | 實作版 |
+| `studio-topics-unknown-1024.png`、`studio-topics-unknown-1440.png`、`studio-topics-unknown-1920.png` | 無法確認儲存結果時回到作品頁核對 | 實作版 |
 | `studio-relist-entry-1024.png`、`studio-relist-entry-1440.png`、`studio-relist-entry-1920.png` | 自行下架後可重新上架的作品詳情 | 實作版 |
 | `studio-relist-confirm-1024.png`、`studio-relist-confirm-1440.png`、`studio-relist-confirm-1920.png` | 重新上架前核對原作、署名與分類 | 實作版 |
 | `studio-relist-rights-1024.png`、`studio-relist-rights-1440.png`、`studio-relist-rights-1920.png` | 現行條款與兩項未勾選的授權確認 | 實作版 |

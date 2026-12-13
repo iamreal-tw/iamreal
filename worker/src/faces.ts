@@ -52,7 +52,7 @@ import { type PictureFace, pictureFaceOf } from "./pages/proof-card.ts";
 import { PngRefused, readPng } from "./png-read.ts";
 import type { Pixels } from "./raster.ts";
 import { publicationEdition, renameOperation, type Rename, type RenameStatus, type RelistGrant, type RelistRequest, type RelistQuery, type RelistStatus, unlistOperation, type Unlisting, type UnlistStatus } from "./studio-listing.ts";
-import type { CurrentListing, DesignerThreadsChange, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, StudioListing, StudioRefusal, StudioWork, Topic } from "./studio-listing.ts";
+import type { CurrentListing, DesignerThreadsChange, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, StudioListing, StudioRefusal, StudioWork, Topic, ListedTopics, TopicChange, TopicResult } from "./studio-listing.ts";
 
 // A null setting belongs to a category from before #1497. Match by stable
 // code, even if renamed. New categories (including reused codes) start closed.
@@ -183,6 +183,7 @@ const TABLES = [
     operation TEXT PRIMARY KEY, code TEXT NOT NULL, designer TEXT NOT NULL, version INTEGER NOT NULL,
     restore_version TEXT NOT NULL, fingerprint TEXT NOT NULL, listed_at TEXT
   ) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS topic_versions (code TEXT PRIMARY KEY, revision INTEGER NOT NULL) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS pending_face_rename (code TEXT PRIMARY KEY, request TEXT NOT NULL, line TEXT NOT NULL, etag TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS refused_publications (
     operation TEXT PRIMARY KEY, work TEXT NOT NULL, designer TEXT NOT NULL, revision INTEGER NOT NULL
@@ -280,6 +281,55 @@ export class Faces extends DurableObject<Env> {
 
   #openTopics(): Set<string> {
     return new Set(this.topics().map(topic => topic.code));
+  }
+
+  // The empty key is the open catalogue. A per-face revision prevents
+  // an old form becoming valid again after a change and its reversal.
+  #advanceTopics(code: string): void {
+    this.#sql.exec("INSERT INTO topic_versions VALUES (?, 1) ON CONFLICT(code) DO UPDATE SET revision = revision + 1", code);
+  }
+
+  async #listedTopics(id: string, face: Face, listing: number): Promise<ListedTopics> {
+    const choices = this.topics();
+    const memberships = new Set(this.#sql.exec<{ category: string }>(
+      "SELECT category FROM category_faces WHERE face = ?", face.code).toArray().map(r => r.category));
+    const selected = choices.map(t => t.code).filter(code => memberships.has(code));
+    const revisions = this.#sql.exec("SELECT code, revision FROM topic_versions WHERE code IN ('', ?) ORDER BY code", face.code).toArray();
+    const snapshot = [id, face.designer, face.code, listing, this.decision(face.code)?.id, revisions, choices, selected];
+    const version = await digest(new TextEncoder().encode(JSON.stringify(snapshot)));
+    return { choices, selected, version };
+  }
+
+  /** Keep closed categories and the position of every retained membership. */
+  #replaceTopics(code: string, subjects: readonly string[]): void {
+    for (const topic of this.#openTopics()) {
+      if (!subjects.includes(topic)) this.#sql.exec("DELETE FROM category_faces WHERE face = ? AND category = ?", code, topic);
+    }
+    for (const topic of subjects) this.#append(topic, code);
+  }
+
+  changeTopics(query: TopicChange): Promise<TopicResult> {
+    return this.#one(async () => {
+      const { code, designer, subjects } = query;
+      const face = this.#face(code);
+      const id = this.#sql.exec<{ work: string | null }>("SELECT work FROM faces WHERE code = ?", code).toArray()[0]?.work;
+      if (!id || !face || face.designer !== designer || face.unlistedAt !== null || held(this.decision(code)) ||
+          this.#pendingChange()?.code === code || this.#pendingRemoval(code) || this.#pendingRename(code)) return "refused";
+      const file = await inTime(this.bucket.get(FACES_KEY));
+      if (!file) return "unavailable";
+      const text = await inTime(file.text());
+      const { at, renameVersion } = listingHistory(text, code);
+      if (!this.#hasOriginal(id, face, at) || !sameListing(facesOfLines(text, false).find(f => f.code === code), face) ||
+          !await this.#intact(face)) return "refused";
+      const current = await this.#listedTopics(id, face, renameVersion);
+      if (query.version !== current.version) return "stale";
+      if (!subjects.length || !subjects.every(c => current.choices.some(t => t.code === c))) return "refused";
+      this.ctx.storage.transactionSync(() => {
+        this.#replaceTopics(code, subjects);
+        this.#advanceTopics(code);
+      });
+      return "saved";
+    });
   }
 
   /** Only a submission needs an open topic to come back. Keep its curated memberships. */
@@ -501,7 +551,9 @@ export class Faces extends DurableObject<Env> {
     if (change !== this.#changing) return { result: "processing" };
     const editable = publicationEdition(this.env) && face.unlistedAt === null && !held(this.decision(face.code))
       && this.#hasOriginal(query.id, face, at);
-    return { result: "written", first, version, current, ...(editable && { rename: { version: renameVersion, name: face.name } }) };
+    const topics = editable ? await this.#listedTopics(query.id, face, renameVersion) : undefined;
+    if (change !== this.#changing) return { result: "processing" };
+    return { result: "written", first, version, current, ...(editable && { rename: { version: renameVersion, name: face.name }, topics }) };
   }
 
   #lastRemoval(code: string) {
@@ -1204,11 +1256,10 @@ export class Faces extends DurableObject<Env> {
         this.#sql.exec("DELETE FROM face_picture_jobs WHERE sha256 = ?", face.sha256);
         if (change.grant) {
           this.#recordRelist(change.grant, time);
-          for (const topic of this.#openTopics()) {
-            if (!change.categories.includes(topic)) this.#sql.exec("DELETE FROM category_faces WHERE face = ? AND category = ?", code, topic);
-          }
+          this.#replaceTopics(code, change.categories);
+        } else {
+          for (const category of change.categories) this.#append(category, code);
         }
-        for (const category of change.categories) this.#append(category, code);
       }
       this.#sql.exec("DELETE FROM pending_face_change WHERE id = 1");
       this.#sql.exec("DELETE FROM pending_designer_unlistings WHERE code = ?", code);
@@ -1456,7 +1507,9 @@ export class Faces extends DurableObject<Env> {
     return this.#one(async () => {
       try {
         this.ctx.storage.transactionSync(() => {
+          const catalogue = JSON.stringify(this.topics());
           change();
+          if (JSON.stringify(this.topics()) !== catalogue) this.#advanceTopics("");
           const left = this.#sql.exec("SELECT code FROM faces WHERE unlisted_at IS NULL AND code NOT IN (SELECT face FROM category_faces) LIMIT 1").toArray();
           if (left.length > 0) throw new NotSet("face_without_category");
         });
@@ -1481,7 +1534,14 @@ export class Faces extends DurableObject<Env> {
   /** Makes these the faces of a category (its code), or of the row under "你的島民證明" (null), in this order. */
   protected put(category: string | null, faces: readonly string[]): void {
     if (category === null) this.#sql.exec("DELETE FROM row_faces");
-    else this.#sql.exec("DELETE FROM category_faces WHERE category = ?", category);
+    else {
+      if (this.#openTopics().has(category)) {
+        const previous = new Set(this.#sql.exec<{ face: string }>("SELECT face FROM category_faces WHERE category = ?", category).toArray().map(r => r.face));
+        for (const face of faces) if (!previous.delete(face)) this.#advanceTopics(face);
+        for (const face of previous) this.#advanceTopics(face);
+      }
+      this.#sql.exec("DELETE FROM category_faces WHERE category = ?", category);
+    }
     for (const [i, face] of faces.entries()) {
       if (category === null) this.#sql.exec("INSERT INTO row_faces (face, position) VALUES (?, ?)", face, i + 1);
       else this.#sql.exec("INSERT INTO category_faces (category, face, position) VALUES (?, ?, ?)", category, face, i + 1);

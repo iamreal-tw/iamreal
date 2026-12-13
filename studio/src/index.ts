@@ -31,7 +31,7 @@
 import { now } from "#target";
 import { isShade, readShade } from "../../worker/src/face-shade.ts";
 import { CHECK_ACCOUNTS } from "../../worker/src/face-check.ts";
-import { renameOperation, type Rename } from "../../worker/src/studio-listing.ts";
+import { renameOperation, type Rename, type TopicResult } from "../../worker/src/studio-listing.ts";
 import type { AskedByStudio, FaceProof } from "../../worker/src/studio-listing.ts";
 import { SESSION_MS, accountsOf } from "./accounts.ts";
 import { FACE_MOST_BYTES, NAME_MOST as WORK_NAME_MOST, SERIES_NAME_MOST, isWords } from "../../worker/src/face-list.ts";
@@ -42,6 +42,7 @@ import { ASSURANCE, LOW_CONTRAST, guidelinesPage } from "./guidelines.ts";
 import { bundledArtwork, lilyExample } from "./guidelines-picture.ts";
 import { COPY_HEADERS, EDITOR_HEADERS, GUIDELINES_HEADERS, NO_SESSION_COOKIE, PICTURE_FORM_HEADERS, STUDIO_HEADERS, TRIAL_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
 import { trialPage } from "./trial.ts";
+import { topicsPage } from "./listed-topics.ts";
 import { TRIAL_CSS } from "./trial-style.ts";
 import { TRIAL_SCRIPT } from "./trial-script.ts";
 import { EDITOR_SCRIPT } from "./editor-script.ts";
@@ -59,7 +60,7 @@ import { type CodeLimits, type StudioSetting, codeLimitsOf, isReviewSetting, isS
 import { STUDIO_CSS } from "./style.ts";
 import { type DraftUploadResult, isUploadOperation, Uploads } from "./uploads.ts";
 import { publicationTerms, TERMS_SHA256 } from "./terms.ts";
-import { type PictureKind, type SeriesChoice, type Topics, type Work, type WorkFields, allowedSubjects, completeAppearances, firstAppearance, isAppearance, mayChange, readTopics, wordsForAppearance } from "./work.ts";
+import { type PictureKind, type SeriesChoice, type Topics, type Work, type WorkFields, allowedSubjects, completeAppearances, firstAppearance, isAppearance, listedTopics, mayChange, readTopics, wordsForAppearance } from "./work.ts";
 import { WORK_PROBLEMS, type SeriesTyped, type WallStatus, type WorkProblem, deskPage, hasNewPictureForm, savedPicture, savedSettings, publicationPage, relistPage, renamePage, unlistPage, submitPage, wallAddress, wallQuery, workPage } from "./work-pages.ts";
 
 export { Accounts } from "./accounts.ts";
@@ -292,6 +293,42 @@ async function deleteAccount({ request, setting, env, ctx }: Asked, { token, acc
   const selfPublish = !!await publicationTerms(env);
   const pending = !selfPublish && await accounts.mayHavePendingChanges(token, now().getTime());
   return page(post ? 400 : 200, deleteAccountPage(setting, account, { selfPublish, pending, problem: post ? "confirm" : undefined }));
+}
+
+async function editTopics(asked: WorkRequest, { token }: Designer, work: Work): Promise<Response> {
+  const { env, setting, request, designer } = asked;
+  if (!work.listed || !designer || !await publicationTerms(env)) return text(404, "not found\n");
+  const query = wallQuery(new URL(request.url).searchParams.get("state"));
+  const back = workAddress(work.id) + query + "#topics";
+  const read = async () => listingStatus(env, work.id, { token, time: now().getTime() });
+  const status = await read();
+  const topics = listedTopics(status);
+  if (!topics) {
+    const unavailable = status.result === "unavailable" || status.result === "unknown";
+    return page(unavailable ? 503 : 409, topicsPage(setting, work, query, null, unavailable ? "unavailable" : "refused"));
+  }
+  if (request.method === "GET") return page(200, topicsPage(setting, work, query, topics));
+  const form = await formOf(request);
+  if (!form || form.getAll("version").length !== 1 || form.size !== 1 + form.getAll("subject").length) return text(400, "bad request\n");
+  const subjects = form.getAll("subject");
+  if (form.get("version") !== topics.version) return page(409, topicsPage(setting, work, query, topics, "stale"));
+  if (!allowedSubjects(subjects, topics.choices)) return page(409, topicsPage(setting, work, query, topics, "invalid"));
+  if (!subjects.length) return page(400, topicsPage(setting, work, query, topics, "missing"));
+  let result: TopicResult;
+  try {
+    result = await (env.BACK_END as unknown as AskedByStudio).changeTopics({
+      designer, code: work.listed.code, version: topics.version, subjects,
+    });
+  } catch {
+    result = "unavailable";
+  }
+  if (result === "saved") return seeOther(back);
+  if (result === "stale") {
+    const latest = listedTopics(await read());
+    return page(409, topicsPage(setting, work, query, latest, latest ? "stale" : "unavailable"));
+  }
+  if (result === "refused") return page(409, topicsPage(setting, work, query, null, "refused"));
+  return page(503, topicsPage(setting, work, query, null, "unknown"));
 }
 
 async function rename(asked: WorkRequest, { token }: Designer, work: Work): Promise<Response> {
@@ -791,6 +828,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const is = await accounts.work(token, work.id, now().getTime());
     return is !== null && mayChange(is) && (came === "missing" || came === "changed") ? showDetails(asked, token, is, came) : notChanged(asked, token, is);
   }),
+  "GET /works/:work/topics": ofWork(editTopics),
+  "POST /works/:work/topics": ofWork(editTopics),
   "GET /works/:work/rename": ofWork(rename),
   "POST /works/:work/rename": ofWork(rename),
   "GET /works/:work/relist": ofWork(relist),

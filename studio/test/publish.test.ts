@@ -801,3 +801,89 @@ test("rename is owner-only, requires the current listed version and preserves th
     assert.deepEqual(await studio.mails(), []);
   });
 });
+
+test("listed topics follow the admin catalogue and change only the owner's open memberships", async () => {
+  await withWorkers(async backEnd => {
+    const path = await draft();
+    const url = path + "/topics?state=listed";
+    assert.equal((await post(path + "/submit", consent)).status, 303);
+    const original = (await backEnd.faces.now()).faces[0]!;
+    const { code } = original;
+    const card = cardStarting(CARD_A);
+    await backEnd.faces.choose(card, code);
+    const history = (await backEnd.files("faces/index.jsonl"))[0]!.bytes;
+    const origin = "https://" + ADMIN.host;
+    const settings = origin + "/admin/face-settings";
+    await backEnd.setClock(START);
+    await backEnd.setAccessCerts(certsOf(key));
+    const admin = { Origin: origin, "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(START)), "Content-Type": "application/x-www-form-urlencoded" };
+    const arrange = async (action: string, body: string) => {
+      const response = await backEnd.fetch(settings + "/" + action, { headers: admin, method: "POST", redirect: "manual", body });
+      assert.equal(response.status, 303, (await response.text()).slice(0, 120));
+    };
+    const version = (body: string) => /name="version" value="([a-f0-9]{64})"/.exec(body)![1]!;
+    const send = (revision: string, subjects: string[]) => {
+      const fields = new URLSearchParams({ version: revision });
+      for (const s of subjects) fields.append("subject", s);
+      return studio.fetch(url, { method: "POST", headers: { ...headers, ...same, "Content-Type": "application/x-www-form-urlencoded" }, body: fields.toString() });
+    };
+    assert.ok((await page(path + "?state=listed")).includes(url));
+    const first = version(await page(url));
+    await arrange("category/new", "code=birds&name=Birds");
+    await arrange("category/submissions", "code=birds&open=yes");
+    assert.equal((await send(first, ["plants"])).status, 409);
+    const beforeRename = version(await page(url));
+    await arrange("category/name", "code=birds&name=" + encodeURIComponent("鳥類"));
+    await arrange("category/new", "code=politics&name=Politics");
+    await arrange("faces/add", "category=politics&face=" + code);
+    await arrange("faces/add", "category=&face=" + code);
+    assert.equal((await send(beforeRename, ["birds"])).status, 409);
+    const form = await page(url);
+    assert.ok(form.includes('value="birds"> 鳥類') && form.includes('value="plants" checked'));
+    assert.ok(!form.includes("politics") && !form.includes("Politics"));
+    const current = version(form);
+    const before = await backEnd.faces.now();
+    await studio.setBackEnd(null);
+    const other = await signup("bob");
+    await studio.setBackEnd("real");
+    assert.equal((await post(url, { version: current, subject: "birds" }, other)).status, 404);
+    await studio.setSettings({ REVIEW });
+    assert.ok(!(await page(path)).includes("/topics"));
+    assert.equal((await post(url, { version: current, subject: "birds" })).status, 404);
+    await studio.setSettings(enabled);
+    for (const field of ["picture", "ink", "shade", "default", "category", "code", "designer", "series"]) {
+      assert.equal((await post(url, { version: current, subject: "birds", [field]: "other" })).status, 400);
+    }
+    assert.equal((await send(current, [])).status, 400);
+    for (const values of [["plants", "plants"], ["birds", "politics"], ["unknown"]]) {
+      assert.equal((await send(current, values)).status, 409);
+    }
+    assert.deepEqual(await backEnd.faces.now(), before);
+    const saved = await send(current, ["plants", "birds"]);
+    assert.equal(saved.headers.get("location"), path + "?state=listed#topics", await saved.text());
+    assert.equal((await send(current, ["plants"])).status, 409);
+    assert.ok((await page(path)).includes("植物、鳥類"));
+    const latest = version(await page(url));
+    await arrange("category/submissions", "code=plants&open=no");
+    assert.equal((await send(latest, ["birds"])).status, 409);
+    assert.equal((await send(version(await page(url)), ["birds"])).status, 303);
+    const now = await backEnd.faces.now();
+    assert.deepEqual(now, { ...before, categories: before.categories.map(c => c.code === "birds" ? { ...c, faces: [code] } : c) });
+    const arranged = await (await backEnd.fetch(settings, { headers: admin })).text();
+    for (const c of ["plants", "birds", "politics"]) assert.ok(arranged.includes('id="category.' + c + "." + code + '"'));
+    const catalogue = await (await backEnd.fetch("/api/v1/faces")).json() as { categories: { code: string; faces: string[] }[] };
+    assert.deepEqual(catalogue.categories.filter(c => c.faces.includes(code)).map(c => c.code), ["plants", "birds", "politics"]);
+    assert.equal(await (await backEnd.fetch("/__test/faces/chosen", { method: "POST", body: card })).json(), code);
+    const last = version(await page(url));
+    await arrange("category/submissions", "code=birds&open=no");
+    assert.equal((await send(last, ["birds"])).status, 409);
+    assert.ok((await page(url)).includes(block("studio-topics.md", "分類提示")[1]!));
+    await arrange("category/submissions", "code=birds&open=yes");
+    assert.equal((await send(last, ["birds"])).status, 409);
+    assert.deepEqual((await backEnd.files("faces/index.jsonl"))[0]!.bytes, history);
+    assert.deepEqual((await backEnd.faces.now()).faces, [original]);
+    assert.equal((await post(path + "/takedown", { version: "1", action: "confirm" })).status, 303);
+    assert.ok(!(await page(path)).includes("/topics"));
+    assert.equal((await send(last, ["birds"])).status, 409);
+  });
+});

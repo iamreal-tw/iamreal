@@ -28,6 +28,7 @@ interface Details {
   unlistVersion?: number;
   canRestore: boolean;
   canRename: boolean;
+  canEditTopics: boolean;
   designer?: string;
   owner: string | null;
   query: string;
@@ -102,7 +103,8 @@ ${latest ? html`<p>最近一次上架：<time datetime="${latest}">${minuteOf(Da
 ${owner ? html`<dl><dt>設計師</dt><dd>${active && designer ? html`<a href="${new URL(`designers/${designer}`, `https://${setting.site}/`).href}">@${owner}</a>` : `@${owner}`}</dd></dl>` : ""}
 ${details.fields}
 ${details.canRename ? html`<p><a id="rename" href="/works/${work.id}/rename${details.query}">修改作品名稱</a></p>` : ""}
-<p class="note">這裡顯示的是作品首次上架時的系列和分類。</p>
+${details.canEditTopics ? html`<p><a id="topics" href="/works/${work.id}/topics${details.query}">調整題材</a></p>
+<p class="note">這裡顯示的是首次上架時的系列和目前選用的投稿題材。</p>` : html`<p class="note">這裡顯示的是作品首次上架時的系列和分類。</p>`}
 </section>
 ${active ? publicLinks(setting, work, details) : html`<p class="note">${details.state}</p>
 ${details.canRestore ? html`<p><a id="relist" href="/works/${work.id}/relist${details.query}">重新上架</a></p>` : ""}

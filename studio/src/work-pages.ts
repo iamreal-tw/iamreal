@@ -10,7 +10,7 @@ import { IMAGE_HEIGHT, IMAGE_WIDTH, type WordBlock } from "../../worker/src/page
 import { Html, html } from "../../worker/src/pages/html.ts";
 import { CARD_VIEW, proofCard } from "../../worker/src/pages/proof-card.ts";
 import type { PngRefusal } from "../../worker/src/png-read.ts";
-import type { FaceProof, ListingStatus, RestoreOffer } from "../../worker/src/studio-listing.ts";
+import type { FaceProof, ListedTopics, ListingStatus, RestoreOffer } from "../../worker/src/studio-listing.ts";
 import type { Account, Listed } from "./account.ts";
 import { BATCH_SERIES_COPY, BATCH_UPLOAD_COPY as BATCH } from "./batch-upload-copy.ts";
 import { holdNotice } from "./hold-notice.ts";
@@ -24,7 +24,7 @@ import { type StudioSetting, facePageAddress } from "./setting.ts";
 import { listedWorkPage } from "./listed-work-page.ts";
 import { type PublicationTerms, TERMS, TERMS_SHA256 } from "./terms.ts";
 import { subjectBoxes, TOPIC_MESSAGES } from "./subject-boxes.ts";
-import { APPEARANCES, CURATION_DIRECTION, type Appearance, appearanceOf, completeCheck, firstAppearance, type Missing, allowedSubjects, type Series, type Topics, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf, wordsForAppearance } from "./work.ts";
+import { APPEARANCES, CURATION_DIRECTION, type Appearance, appearanceOf, completeCheck, firstAppearance, type Missing, allowedSubjects, listedTopics, type Series, type Topics, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf, wordsForAppearance } from "./work.ts";
 
 const CONFIRM_RIGHTS = "我確認有權投稿和授權這件作品";
 const AGREE_TO_TERMS = "我已閱讀並同意卡面投稿及授權條款";
@@ -745,12 +745,13 @@ export function savedPicture(work: Work, topics: Topics) {
   };
 }
 
-/** What a work was submitted with, once it cannot be changed. */
-const submittedPart = (work: Work, topics: Topics): Html => html`<dl>
+/** Keep the submission snapshot intact even when displaying live memberships. */
+const submittedPart = (work: Work, topics: Topics, current?: ListedTopics | null): Html => html`<dl>
 <dt>系列</dt>
 <dd>${work.series?.name ?? "不屬於任何系列"}</dd>
-<dt>分類</dt>
-<dd>${work.subjects.map(s => topics?.find(t => t.code === s)?.name ?? s).join("、")}</dd>
+<dt>${current ? "開放投稿的題材" : "分類"}</dt>
+<dd>${current ? current.choices.filter(t => current.selected.includes(t.code)).map(t => t.name).join("、") || "目前沒有符合的題材"
+  : work.subjects.map(s => topics?.find(t => t.code === s)?.name ?? s).join("、")}</dd>
 </dl>`;
 
 const INCOMPLETE = {
@@ -811,6 +812,7 @@ export function workPage(
   if (work.listed) {
     const current = listing?.result === "written" ? listing.current : undefined;
     const state = listing ? current?.state ?? "unknown" : wallState(work, statuses?.get(work.id));
+    const editableTopics = selfUnlist ? listedTopics(listing) : null;
     return listedWorkPage(setting, { ...work, listed: work.listed }, {
       canRename: selfUnlist && state === "listed" && listing?.result === "written" && !!listing.rename,
       canRestore: selfUnlist && current?.canRestore === true && current.credit === "@" + previewAccount,
@@ -823,7 +825,8 @@ export function workPage(
       problem: problemOf(setting, problem),
       sidebar: workList(setting, works, null, work.id, statuses),
       preview: previews(work, `/works/${work.id}`, { switchable: true, live: true, owner: previewAccount }),
-      fields: submittedPart(work, topics),
+      fields: submittedPart(work, topics, editableTopics),
+      canEditTopics: !!editableTopics,
     });
   }
   // The original approval remains locked in storage. Only its label in

@@ -10,12 +10,12 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { displayStopsOf } from "./display-stops.ts";
 import { keepReviewCounts } from "./admin/review-counts.ts";
-import { isWords, NAME_MOST, isFaceCode, isThreadsUsername } from "./face-list.ts";
+import { isCode, isWords, NAME_MOST, isFaceCode, isThreadsUsername } from "./face-list.ts";
 import { isDesigner, OFFICIAL } from "./generated-id.ts";
 import { facesOf, listStudioWork } from "./faces.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { publicationEdition } from "./studio-listing.ts";
-import type { AskedByStudio, Rename, RenameStatus, RelistRequest, RelistQuery, RelistStatus, Unlisting, UnlistStatus, DesignerThreadsChange, FaceProof, FaceUsage, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, ReviewCounts, StudioListing, StudioWork, Topic } from "./studio-listing.ts";
+import type { AskedByStudio, TopicChange, TopicResult, Rename, RenameStatus, RelistRequest, RelistQuery, RelistStatus, Unlisting, UnlistStatus, DesignerThreadsChange, FaceProof, FaceUsage, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, ReviewCounts, StudioListing, StudioWork, Topic } from "./studio-listing.ts";
 
 function validOperation(query: PublicationQuery): boolean {
   const id = (value: unknown) => typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
@@ -165,6 +165,19 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
 
   topics(): Promise<readonly Topic[]> {
     return facesOf(this.env).topics();
+  }
+
+  async changeTopics(query: TopicChange): Promise<TopicResult> {
+    if (!publicationEdition(this.env) || !query || !isDesigner(query.designer) || query.designer === OFFICIAL ||
+        !isFaceCode(query.code) || typeof query.version !== "string" || !/^[0-9a-f]{64}$/.test(query.version) ||
+        !Array.isArray(query.subjects) || !query.subjects.length || !query.subjects.every(isCode) ||
+        new Set(query.subjects).size !== query.subjects.length ||
+        Object.keys(query).some(k => !["designer", "code", "version", "subjects"].includes(k))) return "refused";
+    try {
+      return await facesOf(this.env).changeTopics(query);
+    } catch {
+      return "unavailable";
+    }
   }
 
   reportReviewCounts(counts: ReviewCounts): Promise<boolean> {

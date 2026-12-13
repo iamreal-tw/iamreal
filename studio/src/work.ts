@@ -6,7 +6,7 @@ import { SHADE_ORDER } from "../../worker/src/face-shade.ts";
 import contract from "../../design/face-contract.json" with { type: "json" };
 import { type BlockContrast, CONTRAST_LEAST, completeCheck, tooFaint } from "../../worker/src/face-check.ts";
 import type { Shade } from "../../worker/src/face-shade.ts";
-import type { AskedByStudio, StudioRefusal, Topic } from "../../worker/src/studio-listing.ts";
+import type { AskedByStudio, ListedTopics, ListingStatus, StudioRefusal, Topic } from "../../worker/src/studio-listing.ts";
 import { CATEGORY_NAME_MOST, isCode, isWords } from "../../worker/src/face-list.ts";
 import type { Ink } from "../../worker/src/face-list.ts";
 
@@ -35,11 +35,23 @@ export type Topics = readonly Topic[] | null;
 export async function readTopics(binding: unknown): Promise<Topics> {
   try {
     const topics = await (binding as AskedByStudio).topics();
-    if (!Array.isArray(topics) || !topics.every(t => isCode(t.code) && isWords(t.name, CATEGORY_NAME_MOST) && Number.isSafeInteger(t.position))) return null;
-    return new Set(topics.map(t => t.code)).size === topics.length ? topics : null;
+    return validTopics(topics) ? topics : null;
   } catch {
     return null;
   }
+}
+
+function validTopics(topics: readonly Topic[]): boolean {
+  return Array.isArray(topics) && topics.every(t => t && isCode(t.code) && isWords(t.name, CATEGORY_NAME_MOST) && Number.isSafeInteger(t.position))
+    && new Set(topics.map(t => t.code)).size === topics.length;
+}
+
+/** The choices, selection and version have to come from one owner-checked reply. */
+export function listedTopics(listing?: ListingStatus): ListedTopics | null {
+  if (listing?.result !== "written" || listing.current.state !== "listed") return null;
+  const topics = listing.topics;
+  return topics && typeof topics.version === "string" && /^[0-9a-f]{64}$/.test(topics.version) && validTopics(topics.choices)
+    && Array.isArray(topics.selected) && allowedSubjects(topics.selected, topics.choices) ? topics : null;
 }
 
 export function allowedSubjects(subjects: readonly string[], topics: Topics): boolean {

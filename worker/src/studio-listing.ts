@@ -81,7 +81,7 @@ export type CurrentListing =
 
 /** Version counts public listing changes of this face, including same-second changes. */
 export type ListingStatus =
-  | { readonly result: "written"; readonly first: Omit<Extract<StudioListing, { came: "listed" }>, "came">; readonly version: number; readonly current: CurrentListing; readonly rename?: { readonly version: number; readonly name: string } }
+  | { readonly result: "written"; readonly first: Omit<Extract<StudioListing, { came: "listed" }>, "came">; readonly version: number; readonly current: CurrentListing; readonly rename?: { readonly version: number; readonly name: string }; readonly topics?: ListedTopics }
   | { readonly result: "processing"; readonly unlistVersion?: number }
   | { readonly result: "not_written" | "partial" | "unknown" | "unavailable" };
 
@@ -167,6 +167,21 @@ export interface Topic {
   readonly position: number;
 }
 
+/** Only the current designer's editable memberships, with the choices from the same read. */
+export interface ListedTopics {
+  readonly version: string;
+  readonly choices: readonly Topic[];
+  readonly selected: readonly string[];
+}
+
+export interface TopicChange {
+  readonly designer: string;
+  readonly code: string;
+  readonly version: string;
+  readonly subjects: readonly string[];
+}
+export type TopicResult = "saved" | "stale" | "refused" | "unavailable";
+
 /** What the entrypoint of the back end has (for-studio.ts, `ForStudio`), and nothing more. */
 export interface AskedByStudio {
   hasValidThreadsProof(username: string): Promise<boolean>;
@@ -182,6 +197,7 @@ export interface AskedByStudio {
   relistStatus(query: RelistQuery): Promise<RelistStatus>;
   listingStatus(query: ListingQuery): Promise<ListingStatus>;
   topics(): Promise<readonly Topic[]>;
+  changeTopics(query: TopicChange): Promise<TopicResult>;
   reportReviewCounts(counts: ReviewCounts): Promise<boolean>;
   /** The current public list. The status option keeps the older Worker reply readable during rollout. */
   proofsUsingFace(code: string, withStatus?: true): Promise<FaceUsage | readonly FaceProof[] | null>;
