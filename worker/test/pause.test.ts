@@ -137,14 +137,31 @@ describe("the admin's switch (ADR-0041, #615)", () => {
   /** A JWT of a maintainer, or of the AI's service token, made at START: valid for a month, while the tests' clock is in it. */
   const jwtOf = (who: "maintainer" | "ai"): Promise<string> => accessJwt(key, who === "maintainer" ? maintainerClaims(START) : serviceTokenClaims(START));
 
-  /** Turns the admin's switch as its page's form does, by `who`. */
-  async function turnResponse(action: "pause" | "resume" | "change-reason", reason: string, who: "maintainer" | "ai" = "maintainer", pauseReason?: string): Promise<Response> {
+  /** Send the same form for the initial read and the final confirmation. */
+  async function submitTurn(action: "pause" | "resume" | "change-reason", reason: string, who: "maintainer" | "ai" = "maintainer", pauseReason?: string, confirm?: string): Promise<Response> {
     return worker.fetch(`${ADMIN_ORIGIN}/admin/card-proofs/${action}`, {
       method: "POST",
       redirect: "manual",
       headers: { "Cf-Access-Jwt-Assertion": await jwtOf(who), "Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Site": "same-origin", Origin: ADMIN_ORIGIN },
-      body: new URLSearchParams({ reason, ...(pauseReason === undefined ? {} : { pause_reason: pauseReason }) }).toString(),
+      body: new URLSearchParams({ reason, ...(confirm && { confirm }), ...(pauseReason === undefined ? {} : { pause_reason: pauseReason }) }).toString(),
     });
+  }
+
+  const warnings = block("admin.md", "過卡警示");
+  const controls = block("admin.md", "過卡開關");
+  const confirmCopy = block("admin.md", "過卡核對");
+  const failures = block("admin.md", "過卡變更未確認");
+
+  const confirmation = (body: string): string => {
+    const match = /name="confirm" value="([0-9a-f]{64})"/.exec(body);
+    assert.ok(match, body.slice(-600));
+    return match[1]!;
+  };
+
+  async function turnResponse(action: "pause" | "resume" | "change-reason", reason: string, who: "maintainer" | "ai" = "maintainer", pauseReason?: string): Promise<Response> {
+    const preview = await submitTurn(action, reason, who, pauseReason);
+    if (preview.status !== 200) return preview;
+    return submitTurn(action, reason, who, pauseReason, confirmation(await preview.text()));
   }
 
   async function turn(...args: Parameters<typeof turnResponse>): Promise<number> {
@@ -161,6 +178,33 @@ describe("the admin's switch (ADR-0041, #615)", () => {
     assert.ok(text.endsWith("\n"), "every line ends with a newline");
     return text.slice(0, -1).split("\n").map((l) => JSON.parse(l) as Record<string, unknown>);
   }
+
+  test("the preview writes nothing, and confirmation applies only to the same reason, switches and action", async () => {
+    name = await freshProofLog(worker);
+    await worker.setAccessCerts(certsOf(key));
+    const reason = "<b>測試</b> & @alice";
+    const preview = await submitTurn("pause", reason);
+    assert.equal(preview.status, 200);
+    const html = await preview.text();
+    assert.ok(!html.includes(reason) && html.includes("&lt;b&gt;測試&lt;/b&gt;"));
+    assert.deepEqual(await lines(), []);
+    wantLines(html, [confirmCopy[3]!, ...confirmCopy.slice(6)]);
+    const token = confirmation(html);
+    assert.equal((await submitTurn("pause", "changed", "maintainer", undefined, token)).status, 409);
+    assert.equal((await submitTurn("pause", reason, "maintainer", "proof_untrusted", token)).status, 409);
+    assert.equal((await submitTurn("pause", reason, "ai", undefined, token)).status, 403);
+    await pause("true");
+    const stale = await submitTurn("pause", reason, "maintainer", undefined, token);
+    assert.equal(stale.status, 409);
+    wantLines(await stale.text(), [failures[0]!, warnings[7]!]);
+    assert.deepEqual(await lines(), []);
+    assert.equal(await turn("pause", "停。"), 303);
+    const resume = confirmation(await (await submitTurn("resume", "恢復。")).text());
+    assert.equal(await turn("change-reason", "測試", "maintainer", "proof_untrusted"), 303);
+    assert.equal((await submitTurn("resume", "恢復。", "maintainer", undefined, resume)).status, 409);
+    assert.equal((await lines()).length, 2);
+    assert.equal((await config()).pause_reason, "proof_untrusted");
+  });
 
   test("stopped from the admin: config says so; challenges and records answer 503 paused; the proof log takes nothing; resumed, it takes them; each turn is a line", async () => {
     name = await freshProofLog(worker);
@@ -228,9 +272,13 @@ describe("the admin's switch (ADR-0041, #615)", () => {
       headers: { "Cf-Access-Jwt-Assertion": await jwtOf("maintainer"), "Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Site": "same-origin", Origin: ADMIN_ORIGIN },
       body: "reason=x",
     });
-    assert.match(await again.text(), /管理後台的開關已經是照常收過卡。/);
+    wantLines(await again.text(), [warnings[2]!, failures[0]!]);
     await worker.failCardProofsSwitchWrites("before");
-    assert.equal(await turn("pause", "寫不進去。"), 503);
+    const failed = await turnResponse("pause", "寫不進去。");
+    assert.equal(failed.status, 503);
+    const body = await failed.text();
+    wantLines(body, [failures[1]!, controls[6]!, controls[8]!]);
+    assert.ok(!body.includes("<form"));
     await worker.failCardProofsSwitchWrites(false);
     assert.equal((await config()).paused, false, "the switch did not change without its line");
     assert.deepEqual(await lines(), []);
@@ -278,7 +326,7 @@ describe("the admin's switch (ADR-0041, #615)", () => {
       return res.text();
     };
     let page = await read();
-    assert.match(page, /現在照常收過卡/);
+    wantLines(page, [warnings[2]!, ...controls, confirmCopy[0]!]);
     assert.match(page, /管理後台的開關<\/th><td><span class="state">照常<\/span>/);
     assert.match(page, /action="\/admin\/card-proofs\/pause"/);
     assert.doesNotMatch(page, /action="\/admin\/card-proofs\/change-reason"/);
@@ -289,7 +337,7 @@ describe("the admin's switch (ADR-0041, #615)", () => {
     await pause("yes");
     page = await read();
     assert.match(page, /現在停止收過卡/);
-    assert.match(page, /設定值無效/);
+    wantLines(page, [warnings[5]!]);
     assert.doesNotMatch(page, /action="\/admin\/card-proofs\/change-reason"/);
     await pause("false");
     assert.equal(await turn("pause", "停。"), 303);
@@ -302,7 +350,9 @@ describe("the admin's switch (ADR-0041, #615)", () => {
     wantLines(page, block("admin.md", "更改停止原因"));
     wantLines(page, block("admin.md", "公開檔"));
     await pause("true");
-    assert.match(await read(), /設定值也是停止/);
+    wantLines(await read(), [warnings[7]!, confirmCopy[1]!, confirmCopy[2]!]);
+    const preview = await submitTurn("resume", "恢復。");
+    wantLines(await preview.text(), [confirmCopy[5]!, warnings[7]!]);
     await pause("false");
     assert.equal(await turn("resume", "恢復。"), 303);
   });
@@ -417,7 +467,15 @@ describe("the admin's switch (ADR-0041, #615)", () => {
         assert.deepEqual([res.status, await res.json()], [503, { error: "busy" }], path);
       }
       assert.ok(worker.logLines().some((l) => l.includes('"event":"card_proofs_switch_overloaded"')));
+      const page = async () => (await worker.fetch(ADMIN_ORIGIN + "/admin/card-proofs", { headers: { "Cf-Access-Jwt-Assertion": await jwtOf("maintainer") } })).text();
+      const unknown = await page();
+      wantLines(unknown, [warnings[3]!, warnings[4]!]);
+      assert.ok(!unknown.includes("<form"));
+      const denied = await submitTurn("pause", "測試");
+      assert.equal(denied.status, 503);
+      wantLines(await denied.text(), [failures[2]!]);
       await pause("true");
+      wantLines(await page(), [warnings[0]!, warnings[4]!, warnings[6]!]);
       assert.equal((await config()).paused, true);
       assert.equal((await config()).pause_reason, undefined, "the other switch might be a proof incident");
       assert.deepEqual(await challenge(), { status: 503, body: { error: "paused" } });

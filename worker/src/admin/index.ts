@@ -32,6 +32,7 @@
 // counted: Access is in front, and the requests are the maintainers' and
 // the AI's.
 import { now } from "#target";
+import { hexOf } from "iamreal-protocol/bytes.ts";
 import { REASON_MOST, type Turn, cardProofsSwitchOf, isReason } from "../card-proofs-switch.ts";
 import { isPauseReason, proofLogSettingsOf } from "../settings.ts";
 import { SITE_HOSTS } from "../site-hosts.ts";
@@ -58,7 +59,7 @@ import { type Account, type Review, type Row, lookupName } from "./account-looku
 import assets from "./account-assets.ts";
 import { html } from "../pages/html.ts";
 import { type Frame, layout, sectionOf } from "./frame.ts";
-import { type ListItem, type Switches, cardProofsOf, cardProofsPage, deletion, feedbackPage, type Marked, listPage, noPage, overviewPage, problemPage } from "./pages.ts";
+import { type ListItem, type Switches, cardProofsOf, cardProofsPage, cardWarning, confirmSwitchPage, deletion, feedbackPage, type Marked, listPage, noPage, overviewPage, problemPage } from "./pages.ts";
 import { patrolService } from "./patrol-service.ts";
 import { patrolQueue, pendingPatrolCount, resolveConcern, unresolvedCount } from "./face-patrol.ts";
 import { patrolPage, staleCasePage } from "./patrol-page.ts";
@@ -157,7 +158,7 @@ async function frameOf({ env, setting, url }: Asking, known: { readonly listed?:
     newFeedback: listed?.filter(l => l.marks.state === "new").length ?? null,
     pendingFeedback: listed?.filter(l => l.marks.state === "pending").length ?? null,
     patrol: { enabled: patrolService !== null, pending },
-    cardProofs: cardProofsOf(switches), reviewCounts,
+    cardProofs: cardProofsOf(switches), cardWarning: cardWarning(switches), reviewCounts,
   };
 }
 
@@ -221,17 +222,29 @@ async function turnSwitch(asked: Asked, turn: Turn): Promise<Response> {
   if (!isReason(reason)) return problem(asked, 400, reason.trim() === "" ? "要寫理由。" : `理由最多 ${REASON_MOST} 字。`, back);
   const pauseReason = turn === "resume" ? "maintenance" : (form.get("pause_reason") ?? (turn === "pause" ? "maintenance" : null));
   if (!isPauseReason(pauseReason)) return problem(asked, 400, "選一種停止原因。", back);
-  const turned = await cardProofsSwitchOf(env).turn(turn, reason, pauseReason);
-  if (turned === "not_written") return problem(asked, 503, "公開檔寫不進去，開關沒有改。請再試一次。", back);
-  if (turned === "unchanged") {
-    const message = {
-      pause: "管理後台的開關已經是停止。",
-      resume: "管理後台的開關已經是照常收過卡。",
-      change_reason: "停止原因未變更。請確認管理後台的開關狀態。",
-    }[turn];
-    return problem(asked, 409, message, back);
+  const switches = await switchesOf(env);
+  const { admin } = switches;
+  const show = async (status: number, current: Switches, issue: "stale" | "uncertain" | "unavailable") =>
+    page(status, cardProofsPage(await frameOf(asked, { switches: current }), current, issue));
+  if (admin === null) return show(503, switches, "unavailable");
+  if ((turn === "pause") === admin.paused || (turn === "change_reason" && admin.pauseReason === pauseReason)) {
+    if (turn === "change_reason") return problem(asked, 409, "停止原因未變更。請確認管理後台的開關狀態。", back);
+    return show(409, switches, "stale");
   }
-  return seeOther(back);
+
+  // Bind the confirmation to the exact content and both switches. This is
+  // a comparison, not authorization: both POSTs go through the same checks.
+  const change = { turn, reason, pauseReason };
+  const snapshot = JSON.stringify([asked.setting.host, change, admin.pauseReason, admin.reason, switches.setting]);
+  const digest = hexOf(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(snapshot))));
+  if (!form.has("confirm")) {
+    return page(200, confirmSwitchPage(await frameOf(asked, { switches }), switches, change, digest));
+  }
+  if (form.get("confirm") !== digest) return show(409, switches, "stale");
+  const turned = await orNull("turn_switch", () => cardProofsSwitchOf(env).turn(turn, reason, pauseReason, admin));
+  if (turned === "turned") return seeOther(back + "#status");
+  // Even a failed append can leave a public line. Never retry automatically.
+  return turned === "unchanged" ? show(409, await switchesOf(env), "stale") : show(503, await switchesOf(env), "uncertain");
 }
 
 /** The list of faces, the form that lists one, and the settings beside the list: where the routes of each lead back to. */
@@ -608,7 +621,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     return seeOther(viewAddress(view, after, markedQuery({ state, marked: marked.length, missing: missing.length })));
   },
   "GET /admin/card-proofs": async (asked) => {
-    const switches = { admin: await cardProofsSwitchOf(asked.env).state(), setting: pausedSettingOf(asked.env) };
+    const switches = await switchesOf(asked.env);
     return page(200, cardProofsPage(await frameOf(asked, { switches }), switches));
   },
   "POST /admin/card-proofs/pause": (asked) => turnSwitch(asked, "pause"),

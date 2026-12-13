@@ -125,7 +125,7 @@ const BODIES: Readonly<Record<string, string>> = {
   "POST /admin/feedback/{name}/state": "state=pending&issues=12&replied=yes",
   "POST /admin/feedback/{name}/delete": "confirm=yes",
   "POST /admin/feedback/state": "name={name}&state=wontfix",
-  // Stops, then takes card proofs again: ROUTES has them in this order, and each test leaves the switch as it was.
+  // These POSTs only preview. readyFor prepares the switch independently for each route.
   "POST /admin/card-proofs/pause": "reason=test",
   "POST /admin/card-proofs/resume": "reason=test",
   "POST /admin/card-proofs/change-reason": "reason=test&pause_reason=proof_untrusted",
@@ -206,6 +206,14 @@ async function readyFaces(route: string): Promise<void> {
   }
 }
 
+async function confirmedSwitch(path: string, body = "reason=test"): Promise<Response> {
+  const preview = await ask(path, { method: "POST", body });
+  if (preview.status !== 200) return preview;
+  const token = /name="confirm" value="([a-f0-9]{64})"/.exec(await preview.text());
+  assert.ok(token);
+  return ask(path, { method: "POST", body: body + "&confirm=" + token[1] });
+}
+
 /**
  * Prepares the switch or the list of faces for the route. Changing the reason
  * needs the admin's switch stopped with the default reason.
@@ -218,7 +226,7 @@ async function readyFor(route: string): Promise<void> {
   const from = route === "POST /admin/card-proofs/pause" ? "resume"
     : route === "POST /admin/card-proofs/resume" || route === "POST /admin/card-proofs/change-reason" ? "pause" : null;
   if (from === null) return;
-  const res = await ask(`/admin/card-proofs/${from}`, { method: "POST", body: "reason=test" });
+  const res = await confirmedSwitch(`/admin/card-proofs/${from}`);
   assert.ok(res.status === 303 || res.status === 409, `${res.status}`);
 }
 
@@ -226,7 +234,7 @@ async function readyFor(route: string): Promise<void> {
 const dataFiles = async (): Promise<string[]> => (await worker.files()).map((f) => `${f.key} ${Buffer.from(f.bytes).toString("base64")}`);
 
 /** The status each route answers a maintainer with, when what it is asked for is there. */
-const ANSWERED: Readonly<Record<string, number>> = { "GET /admin/accounts": 200, "GET /admin/accounts/app.js": 200, "GET /admin/accounts/app.css": 200, "GET /admin/accounts/data": 200, "POST /admin/accounts/data": 400, "GET /": 303, "GET /admin/": 200, "GET /admin/admin.css": 200, "GET /admin/feedback": 200, "GET /admin/feedback/{name}": 200, "GET /admin/feedback/{name}/screenshots/{n}": 200, "POST /admin/feedback/{name}/state": 303, "POST /admin/feedback/{name}/delete": 303, "POST /admin/feedback/state": 303, "GET /admin/card-proofs": 200, "POST /admin/card-proofs/pause": 303, "POST /admin/card-proofs/resume": 303, "POST /admin/card-proofs/change-reason": 303, "GET /admin/redactions": 200, "POST /admin/redactions/preview": 400, "POST /admin/redactions/confirm": 400, "POST /admin/redactions/restore": 400, "GET /admin/display-stops": 200, "POST /admin/display-stops/stop": 400, "POST /admin/display-stops/resume": 400, "POST /admin/display-stops/reply": 400, "GET /admin/faces": 200, "GET /admin/faces/list": 200, "GET /admin/faces/{code}/unlist": 200, "GET /admin/face-settings": 200, "GET /admin/faces/{code}/thumbnail": 200, "GET /admin/faces/{code}/relist": 200, "POST /admin/face-settings/category/new": 303, "POST /admin/face-settings/category/name": 303, "POST /admin/face-settings/category/submissions": 303, "POST /admin/face-settings/category/move": 303, "POST /admin/face-settings/faces/add": 303, "POST /admin/face-settings/faces/move": 303, "POST /admin/face-settings/faces/drop": 303, "GET /admin/faces/{code}/picture": 200, "POST /admin/faces/list": 303, "POST /admin/faces/{code}/unlist": 303, "POST /admin/faces/{code}/relist": 303, "POST /admin/face-settings/category/remove": 303, "POST /admin/face-settings/series": 303, "POST /admin/face-settings/default": 303, "GET /admin/patrol": 200, "GET /admin/patrol/image": 404, "POST /admin/patrol": 400 };
+const ANSWERED: Readonly<Record<string, number>> = { "GET /admin/accounts": 200, "GET /admin/accounts/app.js": 200, "GET /admin/accounts/app.css": 200, "GET /admin/accounts/data": 200, "POST /admin/accounts/data": 400, "GET /": 303, "GET /admin/": 200, "GET /admin/admin.css": 200, "GET /admin/feedback": 200, "GET /admin/feedback/{name}": 200, "GET /admin/feedback/{name}/screenshots/{n}": 200, "POST /admin/feedback/{name}/state": 303, "POST /admin/feedback/{name}/delete": 303, "POST /admin/feedback/state": 303, "GET /admin/card-proofs": 200, "POST /admin/card-proofs/pause": 200, "POST /admin/card-proofs/resume": 200, "POST /admin/card-proofs/change-reason": 200, "GET /admin/redactions": 200, "POST /admin/redactions/preview": 400, "POST /admin/redactions/confirm": 400, "POST /admin/redactions/restore": 400, "GET /admin/display-stops": 200, "POST /admin/display-stops/stop": 400, "POST /admin/display-stops/resume": 400, "POST /admin/display-stops/reply": 400, "GET /admin/faces": 200, "GET /admin/faces/list": 200, "GET /admin/faces/{code}/unlist": 200, "GET /admin/face-settings": 200, "GET /admin/faces/{code}/thumbnail": 200, "GET /admin/faces/{code}/relist": 200, "POST /admin/face-settings/category/new": 303, "POST /admin/face-settings/category/name": 303, "POST /admin/face-settings/category/submissions": 303, "POST /admin/face-settings/category/move": 303, "POST /admin/face-settings/faces/add": 303, "POST /admin/face-settings/faces/move": 303, "POST /admin/face-settings/faces/drop": 303, "GET /admin/faces/{code}/picture": 200, "POST /admin/faces/list": 303, "POST /admin/faces/{code}/unlist": 303, "POST /admin/faces/{code}/relist": 303, "POST /admin/face-settings/category/remove": 303, "POST /admin/face-settings/series": 303, "POST /admin/face-settings/default": 303, "GET /admin/patrol": 200, "GET /admin/patrol/image": 404, "POST /admin/patrol": 400 };
 
 test("the admin's table of routes is the one this test goes through", () => {
   assert.deepEqual(
@@ -251,6 +259,9 @@ describe("the frame every page is in", () => {
       assert.ok(body.includes(`>${label}</span>`));
       for (const path of ["", "registrations", "works"]) assert.ok(body.includes(`href="https://${studio}/admin/${path}"`));
       assert.ok(!body.includes(`https://${studio.startsWith("test-") ? "studio" : "test-studio"}.iamreal.tw/`));
+      const log = await (await ask("/admin/card-proofs", { host: `https://${host}` })).text();
+      const data = host === ADMIN.host ? "test-data" : "data";
+      assert.ok(log.includes(`href="https://${data}.iamreal.tw/card-proof-pauses.jsonl" rel="noreferrer"`));
       for (const word of navigation) assert.ok(body.includes(word), word);
     }
   });
@@ -342,15 +353,25 @@ describe("the frame every page is in", () => {
 
   test("過卡 says it while card proofs are stopped, by either switch, on every page", async () => {
     const cardProofsOf = async (path: string): Promise<string> => sidebar(await (await ask(path)).text()).find(i => i.href === "/admin/card-proofs")!.words;
-    const PATHS = ["/admin/", "/admin/feedback", "/admin/faces", "/admin/card-proofs", "/admin/nothing"];
-    assert.equal((await ask("/admin/card-proofs/pause", { method: "POST", body: "reason=test" })).status, 303);
+    const PATHS = ["/admin/", "/admin/feedback", "/admin/accounts", "/admin/faces", "/admin/card-proofs", "/admin/nothing"];
+    const [notice, entry] = block("admin.md", "過卡警示");
+    const warning = async (path: string) => {
+      const body = await (await ask(path)).text();
+      const alert = /<main>\s*<div class="switch-alert"[^>]*>([\s\S]*?)<\/a>/.exec(body)?.[1];
+      assert.ok(alert?.includes(notice!) && alert.includes(MAINTENANCE!) && alert.includes(`href="/admin/card-proofs">${entry}`), path);
+    };
+    assert.equal((await confirmedSwitch("/admin/card-proofs/pause")).status, 303);
     try {
-      for (const path of PATHS) assert.equal(await cardProofsOf(path), `${CARD_PROOFS} ${PAUSED}`, path);
+      for (const path of PATHS) {
+        assert.equal(await cardProofsOf(path), `${CARD_PROOFS} ${PAUSED}`, path);
+        await warning(path);
+      }
     } finally {
-      assert.equal((await ask("/admin/card-proofs/resume", { method: "POST", body: "reason=test" })).status, 303);
+      assert.equal((await confirmedSwitch("/admin/card-proofs/resume")).status, 303);
     }
     for (const path of PATHS) assert.equal(await cardProofsOf(path), `過卡 ${TAKEN}`, path);
     await worker.setSettings({ CARD_PROOFS_PAUSED: "true" });
+    for (const path of PATHS) await warning(path);
     for (const path of PATHS) assert.equal(await cardProofsOf(path), `${CARD_PROOFS} ${PAUSED}`, path);
   });
 });
@@ -430,7 +451,7 @@ describe("the overview", () => {
     const admin = ADMIN_STOP!.replace("{原因}", MAINTENANCE!) + " " + REASON!.replace("{理由}", "<b>獨立驗證</b>沒有通過");
     const setting = SETTING_STOP!.replace("{原因}", UNTRUSTED!);
     assert.ok(!stopped(await overview()));
-    assert.equal((await ask("/admin/card-proofs/pause", { method: "POST", body: new URLSearchParams({ reason: "<b>獨立驗證</b>沒有通過" }).toString() })).status, 303);
+    assert.equal((await confirmedSwitch("/admin/card-proofs/pause", new URLSearchParams({ reason: "<b>獨立驗證</b>沒有通過" }).toString())).status, 303);
     try {
       let body = await overview();
       assert.equal(boxes(body)[0], `${stop} ${admin}`);
@@ -444,7 +465,7 @@ describe("the overview", () => {
       body = await overview();
       assert.equal(boxes(body)[0], `${stop} ${admin} ${setting}`);
     } finally {
-      assert.equal((await ask("/admin/card-proofs/resume", { method: "POST", body: "reason=test" })).status, 303);
+      assert.equal((await confirmedSwitch("/admin/card-proofs/resume")).status, 303);
     }
     const body = await overview();
     assert.equal(boxes(body)[0], `${stop} ${setting}`);
@@ -875,14 +896,14 @@ describe("a feedback is shown as text", () => {
     assert.ok(!visible(body).includes("build"), visible(body));
   });
 
-  test("the pages have no script, no inline style and nothing of another site but links to issues and to the studio's review pages", async () => {
+  test("the pages have no script, no inline style and nothing of another site but links to issues, to the public pause log and to the studio's review pages", async () => {
     const name = await sendFeedback("hello");
     await ask(`/admin/feedback/${name}/state`, { method: "POST", body: "state=pending&issues=12" });
     for (const path of [`/admin/feedback/${name}`, "/admin/", "/admin/feedback", "/admin/feedback?show=all", "/admin/card-proofs", "/admin/faces", "/admin/nothing"]) {
       const body = await (await ask(path)).text();
       assert.ok(!/<script|<style|\sstyle=|\son[a-z]+=/i.test(body), path);
       const addresses = [...body.matchAll(/(?:href|src|action)="([^"]*)"/g)].map((m) => m[1]!);
-      for (const a of addresses) assert.match(a, /^(\/admin\/|https:\/\/github\.com\/iamreal-tw\/iamreal\/issues\/[0-9]+$|https:\/\/test-studio\.iamreal\.tw\/admin\/(?:works|registrations)?$)/, `${path}: ${a}`);
+      for (const a of addresses) assert.match(a, /^(\/admin\/|https:\/\/github\.com\/iamreal-tw\/iamreal\/issues\/[0-9]+$|https:\/\/test-studio\.iamreal\.tw\/admin\/(?:works|registrations)?$|https:\/\/test-data\.iamreal\.tw\/card-proof-pauses\.jsonl$)/, `${path}: ${a}`);
     }
   });
 });

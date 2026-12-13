@@ -445,17 +445,66 @@ try {
   await loads(page, () => page.clickButton("重新上架"));
   check(!(await unlisted()) && (await inSample()).includes("third"), "with a category chosen it is listed again, in it");
 
-  // The switch that stops taking card proofs: 停止收過卡 and 恢復收過卡 at a phone's width, and between them the pages that say it is stopped.
-  await page.goto(`${ORIGIN}/admin/card-proofs`);
-  const paused = async (): Promise<unknown> => ((await (await worker.fetch("/api/v1/config")).json()) as { paused: unknown }).paused;
+  // Inspect both switches, the confirmation, and the resulting public file.
+  const switchPage = `${ORIGIN}/admin/card-proofs`;
+  const warn = block("admin.md", "過卡警示");
+  const review = block("admin.md", "過卡核對");
+  const issue = block("admin.md", "過卡變更未確認");
+  const paused = async () => (await (await worker.fetch("/api/v1/config")).json()) as { paused: boolean; pause_reason?: string };
+  const captureSwitch = async (file: string) => {
+    for (const [w, which] of sizes) {
+      await width(w);
+      check((await sideways()) === 0, which + ": " + file + " fits");
+      await shot(`switch-${file}-${which}.png`);
+    }
+  };
   const cardProofsBeyondWindow = (): Promise<number> =>
     page.eval<number>(`[...document.querySelectorAll('.side a[href="/admin/card-proofs"]')].find(a => a.getClientRects().length).getBoundingClientRect().right - document.documentElement.clientWidth`);
-  for (const [button, reason, after] of [["停止收過卡", "獨立驗證沒有通過，先停下來查。", "現在停止收過卡"], ["恢復收過卡", "查完了。", "現在照常收過卡"]] as const) {
-    await page.type('input[name="reason"]', reason);
-    await loads(page, () => page.clickButton(button));
+  const previewTurn = async (index: number, reason: string) => {
+    const section = ["pause", "change-reason", "resume"][index];
+    if (index === 1) await page.eval('document.querySelector("#change-reason select").value = "proof_untrusted"');
+    await page.type(`#${section} input[name="reason"]`, reason);
+    await loads(page, () => page.clickButton(review[index]!));
+    must(await page.text("h1") === review[index + 3], "opens the right confirmation", await page.text("main"));
+    check((await page.text(".switch-reason")) === reason && (await page.text(".switch-check")).includes(review[8]!), "review shows the public reason and the limit on editing");
+    await page.waitFor('document.activeElement.matches(".switch-check .press")', "cancel has focus first", 5000);
+  };
+  const commitTurn = async () => {
+    await keyPress("Tab", 9);
+    must(await page.eval('document.activeElement.matches(".switch-check button:focus-visible")'), "Tab reaches confirm");
+    await loads(page, () => keyPress("Enter", 13));
+  };
+  await width(1440);
+  await page.goto(switchPage);
+  await previewTurn(0, "測試取消。");
+  await loads(page, () => keyPress("Enter", 13));
+  await page.waitFor('document.activeElement.id === "pause"', "return to the original action", 5000);
+  check(!(await paused()).paused, "cancelling leaves the switch unchanged");
+  await page.goto(switchPage);
+  await captureSwitch("ready");
+  for (const [index, reason, fileName] of [[0, "獨立驗證沒有通過，先停下來查。", "pause"], [1, "測試更改原因。", "change"], [2, "查完了。", "resume"]] as const) {
+    if (index === 2) {
+      await worker.setSettings({ CARD_PROOFS_PAUSED: "true" });
+      await page.goto(switchPage);
+    }
+    await previewTurn(index, reason);
+    if (index === 2) check((await page.text(".switch-check")).includes(warn[7]!), "resuming just one switch still leaves a stop");
+    await captureSwitch(fileName);
+    if (index === 1) await width(1440);
+    await commitTurn();
     const at = await page.eval<string>("location.href");
-    must(at === `${ORIGIN}/admin/card-proofs` && (await page.text("h1")) === after, `after ${button} the page of the switch says ${after}`, `${at}: ${await page.text("body")}`);
-    if (button === "停止收過卡") {
+    const after = warn[0]!;
+    must(at === switchPage + "#status" && (await page.text("h1")) === after, fileName + ": the result re-reads both switches", `${at}: ${await page.text("body")}`);
+    await page.waitFor('document.activeElement.id === "status"', "focus moves to the result after the fragment navigation", 5000);
+    check(await page.eval('document.activeElement.getBoundingClientRect().bottom <= innerHeight'), "the focused status is in view");
+    check((await paused()).paused, "visitor requests are paused");
+    if (index === 1) check((await paused()).pause_reason === "proof_untrusted", "the new incident category is effective");
+    if (index === 2) {
+      check((await page.text(".switches")).includes(warn[7]!), "the other stop is visible after resume");
+      await captureSwitch("other-stop");
+    }
+    if (index === 0) {
+
       for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
         await look(w, which, ["/admin/", "總覽", "總覽", "overview-paused"]);
         check((await page.text(".tiles .stopped")).includes(reason), `${which}: the overview says why`, await page.text(".tiles"));
@@ -474,13 +523,35 @@ try {
       const right = await cardProofsBeyondWindow();
       check(right <= 0, "phone: the sidebar's 過卡 is in sight with review counts", `${right} px beyond the window`);
       check((await sideways()) === 0, "phone: the overview with review counts does not scroll sideways", String(await sideways()));
-      await page.goto(`${ORIGIN}/admin/card-proofs`);
+      await page.goto(`${ORIGIN}/admin/feedback`);
+      await captureSwitch("warning");
+      await loads(page, () => page.click(".switch-alert a"));
+      await captureSwitch("stopped");
     }
-    check((await paused()) === (button === "停止收過卡"), `after ${button} config says paused is ${button === "停止收過卡"}`);
   }
   const file = (await worker.files()).find((f) => f.key === "card-proof-pauses.jsonl");
   const lines = file === undefined ? [] : new TextDecoder().decode(file.bytes).trim().split("\n").map((l) => (JSON.parse(l) as { action: string; reason: string }));
-  check(JSON.stringify(lines.map((l) => [l.action, l.reason])) === JSON.stringify([["pause", "獨立驗證沒有通過，先停下來查。"], ["resume", "查完了。"]]), "the public file has a line for each", JSON.stringify(lines));
+  check(JSON.stringify(lines.map((l) => [l.action, l.reason])) === JSON.stringify([["pause", "獨立驗證沒有通過，先停下來查。"], ["change_reason", "測試更改原因。"], ["resume", "查完了。"]]), "the public file has a line for each", JSON.stringify(lines));
+  await worker.setSettings({});
+  await page.goto(switchPage);
+  await worker.failCardProofsSwitchWrites("before");
+  try {
+    await previewTurn(0, "測試未寫入。");
+    await commitTurn();
+    check((await page.text("main")).includes(issue[1]!) && await page.eval('!document.querySelector("form")'), "recheck is required after failure");
+    await captureSwitch("failed");
+  } finally {
+    await worker.failCardProofsSwitchWrites(false);
+  }
+  check(!(await paused()).paused, "a failed append never turns the switch");
+  await worker.overloadCardProofsSwitch(true);
+  try {
+    await page.goto(switchPage);
+    await captureSwitch("unknown");
+    check((await page.text("h1")) === warn[3], "unknown is not normal");
+  } finally {
+    await worker.overloadCardProofsSwitch(false);
+  }
   // The lookup never leaves the admin. Start with a declaration without a setting.
   await worker.setVerifier("stand-in");
   await pagesWorld(worker, "2026-11-20", [r("2026-11-20", cardStarting(CARD_A), "threads:alice")]);

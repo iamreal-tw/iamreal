@@ -27,6 +27,7 @@ export interface Frame {
   readonly patrol: { readonly enabled: boolean; readonly pending: number | null };
   readonly readAt: string;
   readonly cardProofs: CardProofs;
+  readonly cardWarning?: Html;
   /** No report yet is undefined. Failure to read one is null. */
   readonly reviewCounts?: (ReviewCounts & { readonly receivedAt: string }) | null;
 }
@@ -144,6 +145,7 @@ ${resources}
 <body>
 ${sidebar(frame)}
 <main>
+${frame.section === "review" ? html`` : frame.cardWarning ?? html``}
 ${body}
 </main>
 </body>
