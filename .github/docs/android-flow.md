@@ -27,13 +27,15 @@ node --experimental-strip-types .github/workflows/verified-android.ts "$S" "$MAI
 
 指令以 `verified-commit.sh android`（#1599）查證兩種來源。查證端按 S 的 `worker/test/verified-checklist.json` 裡的 `workflows["android-flow.yml"]` 核對同一 attempt 的工作和步驟。兩個建置、八片和彙整都要成功。彙整要通過 `Every part passed` 和 `The parts are the whole flow`，後者核對每段恰好一次。缺查證指令、清單或可回查的來源就停止。
 
-父流程讀回傳 JSON 的 `action`，保留整份回應。只有 `use` 能採認。
+父流程讀回傳 JSON 的 `action`，保留整份回應。決策只適用於 `query=android` 的這個 `main`、`sha` 和 `version`。`evidence` 保留查證端的原生與補驗結果。只有 `use` 才有 `workflows["android-flow.yml"]` 分項，列出 `state`、`reason` 和實際採認的 `sources`。
 
 | action | 父流程怎麼做 |
 | --- | --- |
-| `use` | `source=push` 讀 `sources`，`source=supplement` 讀 `supplement.sources`，留下實際 run ID、attempt 和連結 |
+| `use` | `source=push` 代表原生，`source=supplement` 代表補驗。從 Android 分項的 `sources` 留下 run ID、attempt 和連結 |
 | `supplement` | 只呼叫一次同庫的 `./.github/workflows/android-flow.yml`，傳 `candidate: S`。等它結束後再查證，不能再補一次 |
 | `stop` 或指令失敗 | 不放行。不重跑，不改用另一個提交 |
+
+完整查證由 `verified-commit.sh` 負責。它的 `latest` 在主線上限內選版，`exact` 固定查指定的 S。完整回應頂層的 `sources` 屬於整輪驗證，與 Android 分項的執行可以不同。部署前仍須重新核對同版 `exact` 的完整結果，不能用 Android 分項或 `latest` 代替。Android 決策也不接受這兩種完整回應作為原生查詢結果。
 
 每次查詢上限一分鐘。原生或補驗還在跑就隔一分鐘再查，總共最多查 61 次。只有能證實原生尚未開始就被取代，或對帳已核實該版沒有原生執行，且歷次均未補過，才立即複查。兩次依據一致才可補驗。[這次取消](https://github.com/iamreal-tw/iamreal/actions/runs/49111782557) 即使沒有工作，也查不到取消原因，不能補驗。
 

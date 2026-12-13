@@ -24,8 +24,16 @@ const source = (s: Source) => positive(s.run_id) && positive(s.attempt) &&
   s.url === `https://github.com/iamreal-tw/iamreal/actions/runs/${s.run_id}/attempts/${s.attempt}`;
 
 function matches(request: Request, value: unknown): value is Verdict {
+  if (!value || typeof value !== "object") return false;
+  // The android response can omit the full-query envelope. Never use a
+  // round's sources as Android's, even if its candidate happens to match.
+  if ("workflows" in value || "base" in value || "cold_rebuild" in value) return false;
+  if ("query" in value || "main" in value) {
+    if (!("query" in value) || value.query !== "android") return false;
+    if (!("main" in value) || value.main !== request.main) return false;
+  }
   const v = value as Verdict;
-  return v?.sha === request.sha && v.version === request.version && typeof v.reason === "string" && v.reason.length > 0 &&
+  return v.sha === request.sha && v.version === request.version && typeof v.reason === "string" && v.reason.length > 0 &&
     nativeStates.includes(v.state) && supplementStates.includes(v.supplement?.state) &&
     Array.isArray(v.sources) && v.sources.every(source) &&
     Array.isArray(v.supplement.sources) && v.supplement.sources.every(source) &&
@@ -43,7 +51,19 @@ function supplementEvidenceKey(v: Verdict) {
 
 export async function decideAndroid(request: Request, read: (request: Request) => unknown,
   { reconcile = false, polls = 61, interval = 60_000 } = {}) {
-  const stop = (reason: string) => ({ sha: request.sha, version: request.version, action: "stop", state: "unknown", reason });
+  const scope = { query: "android", sha: request.sha, main: request.main, version: request.version };
+  const stop = (reason: string, evidence?: Verdict) => ({
+    ...scope, action: "stop" as const, reason, evidence,
+    state: evidence?.state === "failure" || evidence?.supplement.state === "failure" ? "failure" : "unknown",
+  });
+  // Only the full verifier can supply the round's top-level sources.
+  const use = (evidence: Verdict, source: "push" | "supplement") => {
+    const sources = source === "push" ? evidence.sources : evidence.supplement.sources;
+    return {
+      ...scope, action: "use" as const, source, evidence,
+      workflows: { "android-flow.yml": { state: "success", reason: "complete", sources } },
+    };
+  };
   if (!sha(request.sha) || !sha(request.main) || !positive(request.version)) return stop("invalid_request");
   let confirmation: string | undefined;
   let previous: Verdict | undefined;
@@ -57,24 +77,25 @@ export async function decideAndroid(request: Request, read: (request: Request) =
       if (previous?.sources.some((old) => !v.sources.some((s) => s.run_id === old.run_id && s.attempt >= old.attempt)) ||
           previous?.supplement.sources.some((old) => old.url !== extra.sources[0]?.url)) return stop("missing_run");
       previous = v;
-      if (extra.state === "failure" || extra.state === "unknown" || v.state === "failure") return { ...v, action: "stop" };
+      if (v.state === "failure" || extra.state === "unknown") return stop(v.reason, v);
+      if (extra.state === "failure") return stop("supplement_failed", v);
       const evidence = supplementEvidenceKey(v);
       const passed = v.state === "success" && v.sources.length > 0;
-      if (passed && extra.state !== "in_progress") return { ...v, action: "use", source: "push" };
-      if (evidence && extra.state === "success") return { ...v, action: "use", source: "supplement" };
+      if (passed && extra.state !== "in_progress") return use(v, "push");
+      if (evidence && extra.state === "success") return use(v, "supplement");
       if ((v.state === "in_progress" && v.sources.length) || ((passed || evidence) && extra.state === "in_progress")) {
         confirmation = undefined;
         if (i + 1 < polls) await new Promise((resolve) => setTimeout(resolve, interval));
         continue;
       }
-      if (!evidence || extra.state !== "none" || (evidence === "absent" && !reconcile)) return { ...v, action: "stop" };
+      if (!evidence || extra.state !== "none" || (evidence === "absent" && !reconcile)) return stop(v.reason, v);
       if (confirmation) {
         if (confirmation !== evidence) return stop("conflicting_evidence");
-        return { ...v, action: "supplement" };
+        return { ...scope, action: "supplement" as const, state: "unknown", reason: v.reason, evidence: v };
       }
       confirmation = evidence;
     }
-    return stop("timeout");
+    return stop("timeout", previous);
   } catch {
     return stop("query_failed");
   }
