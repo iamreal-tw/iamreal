@@ -1572,7 +1572,7 @@ const rehearsalJobs = {
   },
   "verified-plan": {
     needs: "select", if: "needs.select.outputs.action == 'start'",
-    "runs-on": "ubuntu-24.04", "timeout-minutes": "25",
+    "runs-on": "ubuntu-24.04", "timeout-minutes": "60",
     outputs: {
       sha: "${{ steps.freeze.outputs.sha }}", android: "${{ steps.freeze.outputs.action }}",
       cold_rebuild: "${{ steps.freeze.outputs.cold_rebuild }}",

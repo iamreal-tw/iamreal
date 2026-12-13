@@ -119,13 +119,15 @@ def select(commits, runs, current):
 
 
 def android_source(sha, data, commits, wait=False):
-    for poll in range(16):
+    deadline = time.monotonic() + 45 * 60
+    while True:
         reader.runs.cache_clear()
         result = reader.native_result(sha, data["workflows"][reader.ANDROID], commits)
         if not wait or result["state"] != "in_progress":
             break
-        require(poll < 15, "android_timeout")
-        time.sleep(60)
+        remaining = deadline - time.monotonic()
+        require(remaining > 0, "android_timeout")
+        time.sleep(min(60, remaining))
     require(result["state"] == "success", "android_" + result["reason"])
     source = result["sources"][0]
     return f"{source['run_id']}.{source['attempt']}"
@@ -172,10 +174,15 @@ def expected_jobs(data, cold):
     return expected
 
 
+def timestamp(value):
+    require(isinstance(value, str), "invalid_timing")
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    require(parsed.tzinfo is not None, "invalid_timing")
+    return parsed
+
+
 def seconds(start, end):
-    def parse(value):
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
-    elapsed = (parse(end) - parse(start)).total_seconds()
+    elapsed = (timestamp(end) - timestamp(start)).total_seconds()
     require(elapsed >= 0, "invalid_timing")
     return int(elapsed)
 
@@ -298,13 +305,45 @@ def finish(commits, current):
     return result
 
 
+def previous_finish(commits, runs, current, first):
+    # Observe actual handovers, not SHA order, updated_at, or the reusable base.
+    # A tie at second precision cannot identify one run.
+    cutoff = timestamp(first)
+    latest, source = None, (None, None)
+    for row in runs:
+        if row["id"] == current["id"] or row["status"] != "completed" or timestamp(row["created_at"]) > cutoff:
+            continue
+        jobs = jobs_of(row, commits)
+        ends = [j["completed_at"] for j in jobs if j["conclusion"] != "skipped"]
+        if not ends:
+            continue
+        moment, end = max((timestamp(value), value) for value in ends)
+        if moment > cutoff:
+            continue
+        if latest is None or moment > latest:
+            latest, source = moment, (end, row["id"])
+        elif moment == latest:
+            source = None, None
+    return source
+
+
 def execute(mode, commits, runs):
     if mode == "reconcile":
         return reconcile(commits, runs)
     if mode == "inspect":
         run = next((r for r in runs if str(r["id"]) == sys.argv[2]), None)
         require(run and reader.passed(run), "not_completed_success")
-        return verify(run, jobs_of(run, commits), commits, runs)
+        jobs = jobs_of(run, commits)
+        result = verify(run, jobs, commits, runs)
+        first = None
+        try:
+            first = min((j["started_at"] for j in jobs if j["conclusion"] != "skipped"), key=timestamp)
+            end, rid = previous_finish(commits, runs, run, first)
+        except (Unknown, reader.ApiError, LookupError, TypeError, ValueError):
+            # Optional timing cannot change the evidence verified above.
+            end, rid = None, None
+        return dict(result, created_at=run["created_at"], first_job_started_at=first,
+                    previous_completed_at=end, previous_run_id=rid)
     current = dispatched(runs)
     if mode == "select":
         return select(commits, runs, current)

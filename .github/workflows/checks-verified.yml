@@ -40,7 +40,7 @@ jobs:
     needs: select
     if: needs.select.outputs.action == 'start'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 60
     outputs:
       sha: ${{ steps.freeze.outputs.sha }}
       android: ${{ steps.freeze.outputs.action }}
