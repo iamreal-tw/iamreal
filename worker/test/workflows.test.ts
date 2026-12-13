@@ -2287,14 +2287,13 @@ for (const [file, mode, kinds, proofTest, feedback] of [
   [IOS_NIGHTLY_WORKFLOW, "full", "first,refresh,refresh,refresh,switch,first,withdraw,switch,withdraw", "testACardDeclaresComesAgainSwitchesAndWithdraws", true],
 ] as const) test(`${file} runs and re-verifies the ${mode} iOS proof flow`, () => {
   const steps = stepsOf(file, "ios-card-proof");
-  const build = stepsOf(file, "ios-card-proof-build");
   const verify = stepsOf(file, "ios-card-proof-verify");
   const tests = steps.find((step) => step.run?.includes(`CardProofTests/${proofTest}`));
   const feedbackTest = "-only-testing:IamrealAppTests/FeedbackTests/testAFeedbackReachesTheBackEndAsShown";
   assert.ok(tests, "the card proof flow has a simulator test step");
   assert.equal(tests.if, undefined);
   assert.deepEqual(steps.filter((step) => step.run?.includes(feedbackTest)), feedback ? [tests] : [], "feedback runs with the full card proof flow");
-  for (const name of ["Install pnpm", "Install the packages", "Restore the simulator test products on this runner"]) {
+  for (const name of ["Install pnpm", "Install the packages", "Verify and install the simulator inputs", "Point the simulator tests at this checkout"]) {
     const step = steps.find((candidate) => candidate.name === name);
     assert.ok(step, name);
     assert.equal(step.if, undefined);
@@ -2319,11 +2318,19 @@ for (const [file, mode, kinds, proofTest, feedback] of [
   assert.ok(memory, "the runner memory trace has an artifact step");
   assert.ok(memory.uses?.startsWith("actions/upload-artifact@"), "the runner memory trace is uploaded");
   assert.equal(memory.if, "always()");
-  assert.ok(build.some((step) => step.run?.endsWith("build build-for-testing")), "the builder produces the test bundle");
-  assert.ok(build.some((step) => step.run?.includes("--bin iamreal-crl-root")), "the builder produces the macOS tree builder");
+  const app = steps.findIndex(step => step.run?.endsWith("build build-for-testing"));
+  assert.ok(app >= 0, "the proof job produces its own test bundle");
+  assert.equal(steps[app]!.if, undefined);
+  assert.equal(steps[app]!["working-directory"], "ios");
+  assert.deepEqual(steps.slice(app + 1, app + 4), [
+    { name: "Point the simulator tests at this checkout", run: 'python3 ios/test-checkout.py ios/build/Build/Products/*.xctestrun "$GITHUB_WORKSPACE"' },
+    { name: "Install the pinned Rust toolchain", run: "rustup toolchain install 1.99.1 --profile minimal" },
+    { name: "Build the host CRL tree builder", run: "cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml -p iamreal-device-checks --bin iamreal-crl-root" },
+  ]);
   const masks = steps.find((step) => step.run?.includes("ios/test-proof-randomness.mjs"));
   assert.ok(masks, "the G2 and G3 mask checks run in the proof job");
   assert.equal(masks.if, undefined);
+  assert.ok(app + 3 < steps.indexOf(masks) && steps.indexOf(masks) < steps.indexOf(tests));
   assert.match(masks.run!, /^python3 ios\/test-runner-memory\.py "\$IAMREAL_IOS_PROOF_ARTIFACT\/mask-runner-memory\.jsonl" node ios\/test-proof-randomness\.mjs .* "\$RUNNER_TEMP"$/);
   const crash = steps.find((step) => step.name === "What Xcode and macOS wrote about the failure");
   assert.equal(crash?.if, "failure()");
@@ -2354,23 +2361,24 @@ const publishCore = [
   },
 ];
 
-test("one required simulator build supplies both Xcode jobs by artifact id and digest (#1379)", () => {
+test("one required simulator build supplies all three Xcode jobs by artifact id and digest (#1379)", () => {
   const jobs = jobsOf(I);
   const build = stepsOf(I, producer);
   const core = build.findIndex(step => step.run === "./build-core.sh simulator");
   assert.ok(core >= 0);
   assert.deepEqual(build[core], { name: "Build device-core/ for the simulator", "working-directory": "ios", run: "./build-core.sh simulator" });
-  assert.deepEqual(build.slice(core + 1, core + 3), publishCore);
+  assert.deepEqual(build.slice(core + 1), publishCore, "release the three jobs as soon as the core is uploaded");
   assert.deepEqual(jobs[producer]!.outputs, coreOutputs);
   assert.deepEqual(Object.values(jobs).flatMap(job => (job.steps as Step[]).filter(s => s.run?.includes("build-core.sh simulator"))), [build[core]]);
-  for (const job of [producer, "ios-tests", "ios-builds"]) {
+  for (const job of [producer, "ios-tests", "ios-builds", "ios-card-proof"]) {
     assert.equal(jobs[job]!["runs-on"], "xcode-27");
     assert.equal(jobs[job]!["continue-on-error"], undefined);
     const checkout = stepsOf(I, job).find(s => s.uses?.startsWith("actions/checkout@"));
     assert.deepEqual(checkout?.with, { "persist-credentials": "false" });
   }
-  for (const mode of ["tests", "builds"]) {
-    const steps = stepsOf(I, "ios-" + mode);
+  for (const job of ["ios-tests", "ios-builds", "ios-card-proof"]) {
+    const mode = job === "ios-builds" ? "builds" : "tests";
+    const steps = stepsOf(I, job);
     const xcode = steps.findIndex(s => s.run?.startsWith("xcodebuild "));
     assert.ok(xcode >= 3);
     assert.deepEqual(steps.slice(xcode - 3, xcode), [
@@ -2415,17 +2423,7 @@ test("the nightly iOS proof jobs use the same build, runners, evidence and nativ
           return { ...rebuild, run: rebuild.run!.slice(CIRCUIT_CACHE_CLEANUP.length + 2) };
         }),
     });
-    const nightly = withoutFlowSelection(definition);
-    if (job === producer) {
-      // Nightly has no other consumers. Only the PR publishes the shared inputs.
-      const core = nightly.steps.findIndex(s => s.run === "./build-core.sh simulator");
-      assert.ok(core >= 0);
-      assert.deepEqual({ ...nightly, outputs: coreOutputs, steps: [
-        ...nightly.steps.slice(0, core + 1), ...publishCore, ...nightly.steps.slice(core + 1),
-      ] }, withoutFlowSelection(jobsOf(I)[job]!));
-    } else {
-      assert.deepEqual(nightly, withoutFlowSelection(jobsOf(I)[job]!));
-    }
+    assert.deepEqual(withoutFlowSelection(definition), withoutFlowSelection(jobsOf(I)[job]!));
   }
 });
 

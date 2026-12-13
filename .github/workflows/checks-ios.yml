@@ -1,8 +1,8 @@
 # The iOS check of a pull request: builds device-core/ for the simulator,
 # builds the app of ios/ and runs its tests in the simulator, and archives
 # the production app and the test app for an iPhone the way upload-ios.yml
-# and upload-ios-test.yml do (ios/README.md). The iOS proof flow builds and
-# runs its simulator tests on separate Mac jobs, and Linux verifies the proofs.
+# and upload-ios-test.yml do (ios/README.md). Three Mac jobs use the same
+# simulator core. The proof job builds and runs its tests, then Linux verifies.
 # The ios job requires the ordinary suite, archives, proof build, first-record
 # flow and Linux verification to pass. ios-card-proof-nightly.yml runs the
 # complete flow separately (#1377).
@@ -400,19 +400,6 @@ jobs:
           path: ${{ runner.temp }}/ios-simulator-core
           if-no-files-found: error
           retention-days: 7
-      - name: Build the app and its tests for the simulator
-        working-directory: ios
-        run: xcodebuild -project IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build build-for-testing
-      - name: Build the host CRL tree builder
-        run: cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml -p iamreal-device-checks --bin iamreal-crl-root
-      - name: Pack the simulator test products with their executable permissions
-        run: xcodebuild -version > ios/build/Build/xcode-version.txt && tar -czf "$RUNNER_TEMP/ios-proof-products.tar.gz" ios/build/Build/Products ios/build/Build/xcode-version.txt device-core/target/release/iamreal-crl-root
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ios-proof-products
-          path: ${{ runner.temp }}/ios-proof-products.tar.gz
-          if-no-files-found: error
-          retention-days: 7
 
   ios-card-proof:
     needs: ios-card-proof-build
@@ -429,12 +416,28 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Require the simulator artifact ID
+        env:
+          CORE_ID: ${{ needs.ios-card-proof-build.outputs.core-id }}
+        run: '[[ "$CORE_ID" =~ ^[0-9]+$ ]]'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ios-proof-products
-          path: ${{ runner.temp }}/ios-proof-products
-      - name: Restore the simulator test products on this runner
-        run: tar -xzf "$RUNNER_TEMP/ios-proof-products/ios-proof-products.tar.gz" && xcodebuild -version | diff - ios/build/Build/xcode-version.txt && python3 ios/test-checkout.py ios/build/Build/Products/*.xctestrun "$GITHUB_WORKSPACE"
+          artifact-ids: ${{ needs.ios-card-proof-build.outputs.core-id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/ios-simulator-core
+      - name: Verify and install the simulator inputs
+        env:
+          CORE_SHA256: ${{ needs.ios-card-proof-build.outputs.core-sha256 }}
+        run: XCODE_VERSION="$(xcodebuild -version)" python3 ios/ci-simulator-core.py tests
+      - name: Build the app and its tests for the simulator
+        working-directory: ios
+        run: xcodebuild -project IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build build-for-testing
+      - name: Point the simulator tests at this checkout
+        run: python3 ios/test-checkout.py ios/build/Build/Products/*.xctestrun "$GITHUB_WORKSPACE"
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - name: Build the host CRL tree builder
+        run: cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml -p iamreal-device-checks --bin iamreal-crl-root
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22.23.4

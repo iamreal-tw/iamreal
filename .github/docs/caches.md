@@ -4,7 +4,7 @@
 
 每份快取的還原結果、秒數和鍵列在工作的摘要。看 `hit` 或 `miss` 判斷有沒有命中，步驟清單顯示 0 秒也可能已下載。秒數從還原前量到還原後，含 runner 切換步驟的時間。`skipped` 表示沒有嘗試還原。命中後，電路和原生產物仍須通過檢查才能用。寫入工作的還原結果也只代表讀取，寫入要看存檔步驟的紀錄。
 
-`checks-ios.yml` 的 `ios-tests` 和 `ios-builds` 從同一次執行的 `ios-card-proof-build` 拿模擬器建置（#1379）。用產出工作的 artifact ID 下載，重跑其中一個工作也能拿到同一份。`ios/ci-simulator-core.py` 限定檔名，核對涵蓋執行編號、提交、Xcode 版本、檔名與內容的 SHA-256，才放到各自的建置目錄。一般測試用測試發證機構版本，Release 用正式版本。手機建置沿用電路輸出，另編 iPhone 的原生函式庫。
+`checks-ios.yml` 的 `ios-tests`、`ios-builds` 和 `ios-card-proof` 從同一次執行的 `ios-card-proof-build` 拿模擬器建置（#1379）。用產出工作的 artifact ID 下載，重跑其中一個工作也能拿到同一份。`ios/ci-simulator-core.py` 限定檔名，核對涵蓋執行編號、提交、Xcode 版本、檔名與內容的 SHA-256，才放到各自的建置目錄。一般測試和過卡測試用測試發證機構版本，Release 用正式版本。手機建置沿用電路輸出，另編 iPhone 的原生函式庫。
 
 五份 `target/` 快取只存依賴的產物與指紋。每個讀取工作都從自己的 checkout 建置 `checks` 和 `prover`。只改兩個 crate 的原始碼仍用同一個鍵，改它們的 `Cargo.toml` 則會換鍵。測試、`cargo clippy` 和 Android 的 lint 每次照跑。四個上傳 app 的工作流程（`upload-*.yml`）每次從頭編（`cache-mode: none`）。
 
