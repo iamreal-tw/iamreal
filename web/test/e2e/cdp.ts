@@ -248,7 +248,7 @@ export class Page {
       });
       return {
         path: location.pathname, ready: document.readyState, viewport: [innerWidth, innerHeight],
-        activeElement: describe(document.activeElement),
+        visibility: document.visibilityState, hasFocus: document.hasFocus(), activeElement: describe(document.activeElement),
         rows: [...document.querySelectorAll("[data-phase]")].slice(0, 10).map(row =>
           ({ phase: row.dataset.phase, input: describe(row.querySelector("input")) })),
       };
@@ -312,7 +312,30 @@ export class Page {
     return this.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
   }
 
-  async fullPagePng(): Promise<Buffer> {
+  /** Retry only a missing capture reply. Never replay the actions or assertions around it. */
+  async capturePng(file: string, clip?: Json): Promise<Buffer> {
+    const params = { format: "png", clip };
+    const capture = () => this.withState(`Page.captureScreenshot for ${file}`,
+      this.browser.send("Page.captureScreenshot", params, this.sessionId, 3000));
+    const { data } = await capture().catch(async error => {
+      if (!(error instanceof PageTimeout)) throw error;
+      console.warn(`${error.message}. Activating the tab for one retry.`);
+      await this.send("Page.bringToFront", {}, 1500);
+      // Force layout on the live, visible page before Chrome requests a new
+      // surface snapshot. Animation callbacks cannot run on no-script pages.
+      const visible = await this.eval<boolean>(`document.visibilityState === "visible"
+        && document.documentElement.getBoundingClientRect().width > 0`, 1500);
+      if (!visible) throw new Error(`cannot retry ${file} without a visible page`, { cause: error });
+      return capture();
+    });
+    const bytes = Buffer.from(data, "base64");
+    if (bytes.toString("hex", 0, 8) !== "89504e470d0a1a0a" || bytes.toString("ascii", bytes.length - 8, bytes.length - 4) !== "IEND") {
+      throw new Error(`invalid screenshot for ${file}`);
+    }
+    return bytes;
+  }
+
+  async fullPagePng(file: string): Promise<Buffer> {
     const m = await this.send("Page.getLayoutMetrics");
     const height = Math.max(Math.ceil(m.cssContentSize?.height ?? m.contentSize.height), 600);
     // captureBeyondViewport briefly emulates 1x1, hiding .desktop-only and
@@ -327,8 +350,7 @@ export class Page {
         await this.resize(original.width, height);
         await this.eval("scrollTo(0, 0)");
       }
-      const { data } = await this.send("Page.captureScreenshot", { format: "png" });
-      return Buffer.from(data, "base64");
+      return this.capturePng(file);
     }, async () => {
       if (grow) {
         await this.resize(original.width, original.height);

@@ -26,11 +26,11 @@ await withStudio("worker-studio-publish", async ctx => {
         const form = document.querySelector("#work-confirm").getBoundingClientRect();
         return form.top >= 0 && form.bottom <= innerHeight + 1;
       })()`, w + ": both checks and the publication button are visible together");
-      const { data } = await page.send("Page.captureScreenshot", { format: "png" });
       const name = view === "relist" ? "relist-rights" : "publish-" + view;
-      const bytes = Buffer.from(data, "base64");
+      const file = `studio-${name}-${w}.png`;
+      const bytes = await page.capturePng(file);
       assert.equal(bytes.readUInt32BE(16), w);
-      writeFileSync(join(screens, `studio-${name}-${w}.png`), bytes);
+      writeFileSync(join(screens, file), bytes);
     }
     await width(1440);
   }

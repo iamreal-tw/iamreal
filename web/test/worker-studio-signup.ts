@@ -42,8 +42,8 @@ async function capture(page: Page, screen: string): Promise<void> {
     assert.ok(!layout.wide, `${screen} fits at ${width}px`);
     for (const field of layout.fieldWidths) assert.ok(field < width / 2, `${screen} keeps fields compact at ${width}px`);
     for (const button of layout.buttons) assert.ok(button < 200, `${screen} keeps buttons compact at ${width}px`);
-    const { data } = await page.send("Page.captureScreenshot", { format: "png", clip: { x: 0, y: 0, width, height: 900, scale: 1 } });
-    writeFileSync(`${out}${screen}-${width}.png`, Buffer.from(data, "base64"));
+    const file = `${screen}-${width}.png`;
+    writeFileSync(out + file, await page.capturePng(file, { x: 0, y: 0, width, height: 900, scale: 1 }));
   }
   await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 }

@@ -532,8 +532,8 @@ async function autosave(ctx: Workspace) {
     })()`), w + ": missing fields and agreement are visible together");
     // Full-page capture resets the scroll position of the submission pane.
     await page.eval("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
-    const { data } = await page.send("Page.captureScreenshot", { format: "png" });
-    writeFileSync(join(ctx.screens, `studio-missing-${w}.png`), Buffer.from(data, "base64"));
+    const file = `studio-missing-${w}.png`;
+    writeFileSync(join(ctx.screens, file), await page.capturePng(file));
   }
   await ctx.width(DESKTOP);
   await page.type("#name", "百合");

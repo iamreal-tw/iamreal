@@ -105,6 +105,8 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
     for (const w of [1024, 1440, 1920]) {
       await width(w);
       await page.eval("document.fonts.ready");
+      await page.waitFor('document.visibilityState === "visible"', `${name} at ${w} is in front`, 2000);
+      await page.eval("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))", 2000);
       assert.equal(await ctx.sideways(), 0);
       assert.ok(await page.eval(`[...document.querySelectorAll(".work-settings,#work-contrast")].every(e => e.scrollWidth <= e.clientWidth)`));
       await shot(`studio-contrast-${name}-${w}.png`, w);
@@ -149,6 +151,9 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
   const other = await browser.newPage();
   await other.goto(url);
   await waitForWorkEditor(other);
+  // The other editor stays open for the stale-save check. A hidden tab can
+  // receive clicks yet stop producing frames for Page.captureScreenshot.
+  await page.send("Page.bringToFront");
   // The bright date and black background behind the username cannot both pass.
   const { widthPx, heightPx } = contract.submission;
   const bright = new Uint8Array(widthPx * 3).fill(200);
@@ -185,6 +190,7 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
   await select("deep");
   await waitForWorkSave(page, previous + 1, "save even with no passing combination");
 
+  await other.send("Page.bringToFront");
   await other.click('.appearance-option:has(input[value="light"])');
   await other.waitFor('!document.querySelector("#work-save-error").hidden', "a stale tab must reload");
   assert.equal(await other.text("#work-checking"), block("studio.md", "對比的摘要")[2]);

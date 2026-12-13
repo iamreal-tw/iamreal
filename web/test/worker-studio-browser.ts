@@ -89,7 +89,7 @@ export async function saveAppearance(page: Page, value: "standard" | "ink"): Pro
 export function tabTools(page: Page, screens: string) {
   const width = (w: number, height = 900) => page.resize(w, height);
   const shot = async (file: string, windowWidth?: number): Promise<void> => {
-    const bytes = await page.fullPagePng();
+    const bytes = await page.fullPagePng(file);
     if (windowWidth !== undefined) assert.equal(bytes.readUInt32BE(16), windowWidth, file);
     writeFileSync(join(screens, file), bytes);
   };
