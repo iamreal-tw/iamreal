@@ -137,35 +137,18 @@ const UPLOAD_RUN = "        run: set -e -o pipefail;";
 const DOWNLOAD = "      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2\n";
 const BUILD_JOB = "  build:\n    runs-on: ubuntu-24.04\n";
 const DEPLOY_JOB = "  deploy:\n    needs: build\n";
-test("both test sites build and unpack S even when the notification points to T", () => {
-  const sha = "a".repeat(40);
-  const env = { PATH: process.env.PATH, GITHUB_SHA: "b".repeat(40), DEPLOY_SHA: sha };
-  const dir = mkdtempSync(join(tmpdir(), "deploy-commit-"));
-  try {
-    writeFileSync(join(dir, "git"), '#!/bin/sh\ntest "$*" = "rev-parse HEAD" && echo "$FAKE_HEAD"\n', { mode: 0o755 });
-    for (const file of [D, S]) {
-      const build = stepsOf(file, "build");
-      const deploy = stepsOf(file, "deploy");
-      for (const steps of [build, deploy]) {
-        const at = steps.findIndex(s => s.uses?.startsWith("actions/checkout@"));
-        assert.deepEqual(steps[at]!.with, { "persist-credentials": "false", ref: "${{ env.DEPLOY_SHA }}" });
-        const command = steps[at + 1]!.run!;
-        for (const head of [sha, env.GITHUB_SHA, sha.slice(0, 7)]) {
-          const result = spawnSync("bash", ["-c", command], { env: { ...env, FAKE_HEAD: head, PATH: dir + ":" + env.PATH } });
-          assert.equal(result.status === 0, head === sha);
-        }
-      }
-      const artifacts = (steps: Step[], action: string) => steps.filter(s => s.uses?.startsWith("actions/" + action + "@"))
-        .map(s => (s.with as unknown as { name: string }).name).sort();
-      const names = artifacts(build, "upload-artifact");
-      assert.equal(names.length, file === D ? 4 : 1);
-      assert.deepEqual(artifacts(deploy, "download-artifact"), names);
-      for (const name of names) assert.ok(name.endsWith("-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}"));
-      assert.ok(!JSON.stringify([build, deploy]).includes("GITHUB_SHA"));
-      assert.ok(!JSON.stringify(build).includes("secrets."));
-    }
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+test("both sites only download artifacts of this build and attempt", () => {
+  for (const file of [D, S]) {
+    const build = stepsOf(file, "build");
+    const deploy = stepsOf(file, "deploy");
+    const artifacts = (steps: Step[], action: string) => steps.filter(s => s.uses?.startsWith("actions/" + action + "@"))
+      .map(s => (s.with as unknown as { name: string }).name).sort();
+    const names = artifacts(build, "upload-artifact");
+    assert.equal(names.length, file === D ? 4 : 1);
+    assert.deepEqual(artifacts(deploy, "download-artifact"), names);
+    for (const name of names) assert.ok(name.endsWith("-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}"));
+    assert.ok(!JSON.stringify([build, deploy]).includes("GITHUB_SHA"));
+    assert.ok(!JSON.stringify(build).includes("secrets."));
   }
 });
 

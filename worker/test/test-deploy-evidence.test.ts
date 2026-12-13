@@ -1,11 +1,12 @@
 // The deployment receipts and the read-only rehearsal use only made-up replies.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { WORKER_DIR } from "./build.ts";
+import { ACTIONS, jobsIn, readYaml, type Yaml } from "./workflows.ts";
 
 const script = join(WORKER_DIR, "../.github/workflows/test-deploy-evidence.sh");
 const sha = "a".repeat(40);
@@ -83,6 +84,42 @@ exit "$STATUS"
 `);
 }
 
+test("a notification at T hands the exact result S to both sites without enabling the upload job", () => {
+  const dir = mkdtempSync(join(tmpdir(), "deploy-commit-"));
+  try {
+    verifier(dir);
+    const pin = call(dir, ["pin", main, sha], { ANSWER: JSON.stringify(exact), STATUS: "0" });
+    assert.equal(pin.status, 0);
+    const notification = { event_name: "workflow_run", sha: main };
+    const inputs = { verified_sha: pin.stdout.trim() };
+    writeFileSync(join(dir, "git"), '#!/bin/sh\ntest "$*" = "rev-parse HEAD" && echo "$FAKE_HEAD"\n', { mode: 0o755 });
+    for (const file of ["deploy-test.yml", "deploy-studio-test.yml"]) {
+      const yaml = readFileSync(join(WORKER_DIR, "../.github/workflows", file), "utf8");
+      // Stand in for the runner's expression and checkout. Neither workflow accepts this event.
+      const flow = readYaml(yaml) as Record<string, Yaml>;
+      assert.deepEqual(flow.on, { push: { branches: ["main"] } });
+      assert.deepEqual(flow.env, { DEPLOY_SHA: "${{ github.event_name == 'push' && github.sha || inputs.verified_sha }}" });
+      const selected = notification.event_name === "push" ? notification.sha : inputs.verified_sha;
+      assert.equal(selected, sha);
+      const jobs = jobsIn(yaml);
+      assert.equal(jobs.deploy!.if, "github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'iamreal-tw/iamreal'");
+      for (const job of [jobs.build!, jobs.deploy!]) {
+        const steps = job.steps as { uses?: string; with?: unknown; run?: string }[];
+        const at = steps.findIndex(s => s.uses?.startsWith("actions/checkout@"));
+        assert.deepEqual(steps[at]!.with, { "persist-credentials": "false", ref: "${{ env.DEPLOY_SHA }}" });
+        for (const head of [selected, notification.sha, sha.slice(0, 7)]) {
+          const result = spawnSync("bash", ["-c", steps[at + 1]!.run!], {
+            env: { GITHUB_SHA: notification.sha, DEPLOY_SHA: selected, FAKE_HEAD: head, PATH: dir + ":" + process.env.PATH },
+          });
+          assert.equal(result.status === 0, head === sha);
+        }
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("pin only the requested S after a complete exact query at T", () => {
   const dir = mkdtempSync(join(tmpdir(), "exact-"));
   try {
@@ -94,7 +131,9 @@ test("pin only the requested S after a complete exact query at T", () => {
     const first = { ...exact, base: null, cold_rebuild: true, workflows: { ...workflows, "checks-circuits.yml": complete } };
     assert.equal(pin(first).stdout.trim(), sha);
     assert.notEqual(pin(exact, 1).status, 0);
+    const rerun = { ...source, attempt: 2, url: source.url.replace("attempts/1", "attempts/2") };
     for (const answer of [
+      { ...exact, workflows: { ...workflows, "checks-ios.yml": { ...complete, sources: [rerun] } } },
       "private", JSON.stringify(exact) + "\n{}", { ...exact, sha: main }, { ...exact, main: sha },
       { ...exact, query: "android" }, { ...exact, query: "latest" }, { ...exact, state: "unknown" },
       { ...exact, version: null }, { ...exact, base: null }, { ...exact, cold_rebuild: true },
@@ -128,12 +167,14 @@ function evidence(name: string, id: string) {
     name: title, head_sha: sha, run_id: run.id, run_attempt: 2, status: "completed", conclusion: "success",
     steps: ["Check the deployment commit", ...steps].map(name => ({ name, status: "completed", conclusion: "success" })),
   });
+  const copies = (action: string) => Array<string>(web ? 4 : 1).fill("Run " + action + "@" + ACTIONS[action]!.sha);
   const jobs = { total_count: 2, jobs: [
-    job("build", web ? [
+    job("build", [...(web ? [
       "Build the card proof page and the Worker, and check both builds",
       "Build the proof and CRL tree Container", "Pack the rebuilt web proving keys",
-    ] : ["Build the studio's Worker, and check the build"]),
+    ] : ["Build the studio's Worker, and check the build"]), ...copies("actions/upload-artifact")]),
     job("deploy", [
+      ...copies("actions/download-artifact"),
       ...(web ? ["Load the prebuilt proof Container", "Publish the web proving keys", "Check the public web proving keys before deploying"] : []),
       "Upload to " + name, ...(web ? ["Check the published web proving keys"] : []),
       "Record the test deployment", "Keep the test deployment receipt",
@@ -193,8 +234,14 @@ esac
     const onlyBuild = structuredClone(designer);
     onlyBuild.jobs.jobs.pop();
     assert.notEqual(replay(onlyBuild).status, 0);
+    for (const job of [0, 1]) {
+      const incomplete = structuredClone(designer);
+      const steps = incomplete.jobs.jobs[job]!.steps;
+      steps.splice(steps.findIndex(s => s.name.includes("-artifact@")), 1);
+      assert.notEqual(replay(incomplete).status, 0);
+    }
     const skipped = structuredClone(designer);
-    skipped.jobs.jobs[1]!.steps[1]!.conclusion = "skipped";
+    skipped.jobs.jobs[1]!.steps.find(s => s.name === "Upload to " + studio)!.conclusion = "skipped";
     assert.notEqual(replay(skipped).status, 0);
     for (const observation of [null, observe(version), { ...observe(other), checked_at: "2026-01-01T00:01:01Z" },
       { ...observe(other), versions: [{ version_id: other, percentage: 50 }] },

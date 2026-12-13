@@ -65,7 +65,7 @@ Worker 上傳步驟使用 `test` environment 的 `CLOUDFLARE_API_TOKEN_TEST` 和
 
 **無憑證演練（#1605）。** 在 `worker/` 執行 `node --experimental-strip-types --test --test-concurrency=1 test/test-deploy-evidence.test.ts test/deploy.test.ts test/workflows.test.ts`。測試用替身回答完整查證、GitHub 執行、成品和兩站流量，不接觸部署權杖。
 
-[查證腳本](../../.github/workflows/test-deploy-evidence.sh) 的 `pin T S` 從受審查的同目錄呼叫 #1599 的 `exact`，只有同一主線上限 T 與指定 S 的完整成功才輸出 S。缺少查證腳本、無法核對或證據不齊都停止。部署流程目前只呼叫 `record`，沒有接入新觸發。
+[查證腳本](../../.github/workflows/test-deploy-evidence.sh) 的 `pin T S` 從受審查的同目錄呼叫 #1599 的 `exact`，只有同一主線上限 T 與指定 S 的完整成功才輸出 S。缺少查證腳本、無法核對或證據不齊都停止。切換前，核對[主站](../../.github/workflows/deploy-test.yml)和[後台](../../.github/workflows/deploy-studio-test.yml)的觸發條件都只有推送到 `main`，且只在上傳後呼叫 `record`。回查時以 S 當時的清單為準，由 `exact` 核對該版的工作和步驟。
 
 `rehearse T S <主站 run ID> <attempt> <後台 run ID> <attempt>` 重新查證 S，按本庫兩個 push 流程的 ID、路徑、分支與 S，讀回各自的[執行與嘗試](https://docs.github.com/en/rest/actions/workflow-runs)、[工作與步驟](https://docs.github.com/en/rest/actions/workflow-jobs)及同次收據。T、S 均為完整 SHA。標準輸入只供替身模擬同一時刻的兩站觀測，以站名為鍵，值含 UTC 時間 `checked_at` 與[部署紀錄](https://developers.cloudflare.com/api/workers/deployments/methods/list/)中的 `versions`。只接受兩站完成後各自 100% 流量指向該站上傳版本的結果。這條路徑固定標為 `rehearsal: true` 和 `release_eligible: false`。即使演練配對成功，也不能作為發布證據。
 

@@ -7,13 +7,21 @@ sha_re='^[0-9a-f]{40}$'
 number='^[1-9][0-9]{0,14}$'
 uuid='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 
-record() {
-  local site=$1 workflow upload=unknown version=
-  case "$site" in
-    iamreal-test) workflow=deploy-test.yml ;;
-    iamreal-studio-test) workflow=deploy-studio-test.yml ;;
+site_details() {
+  case "$1" in
+    iamreal-test)
+      workflow=deploy-test.yml id=424562882 count=4
+      build="Build the card proof page and the Worker, and check both builds" ;;
+    iamreal-studio-test)
+      workflow=deploy-studio-test.yml id=437843837 count=1
+      build="Build the studio's Worker, and check the build" ;;
     *) return 1 ;;
   esac
+}
+
+record() {
+  local site=$1 workflow id build count upload=unknown version=
+  site_details "$site"
   [[ $DEPLOY_SHA =~ $sha_re && $GITHUB_RUN_ID =~ $number && $GITHUB_RUN_ATTEMPT =~ $number ]]
   if [[ $UPLOAD_RESULT == skipped ]]; then
     upload=skipped
@@ -46,6 +54,8 @@ pin() {
   [[ $main =~ $sha_re && $sha =~ $sha_re ]]
   answer=$(printf '{"main":"%s","sha":"%s"}\n' "$main" "$sha" |
     bash "$(dirname "$0")/verified-commit.sh" exact)
+  # exact checks the checklist at S. Only the response schema and consistency
+  # of the sources are checked here, never the jobs in a newer checklist.
   jq -es --arg main "$main" --arg sha "$sha" --arg repo "$repo" '
     def positive: type == "number" and . > 0 and . == floor and . < 1e15;
     def sources: type == "array" and length > 0 and all(.[];
@@ -57,6 +67,7 @@ pin() {
       (.version | positive) and (.cold_rebuild | type == "boolean") and has("base") and
       (if .base == null then .cold_rebuild else (.base | length == 40 and test("^[a-f0-9]{40}$")) and .base != $sha end) and
       (.workflows | keys == ["android-flow.yml","checks-browser.yml","checks-circuits.yml","checks-ios.yml","checks.yml"]) and
+      ([.sources[], .workflows[].sources[]] | group_by(.run_id) | all(.[]; (map(.attempt) | unique | length) == 1)) and
       (.cold_rebuild as $cold | (.workflows | to_entries | all(.[];
         if .key == "checks-circuits.yml" and ($cold | not)
         then .value.state == "not_applicable" and .value.sources == []
@@ -67,25 +78,18 @@ pin() {
 # Only the two existing push workflows have a known identity. Their run
 # head must be S. Never use the notification's newer HEAD as that proof.
 read_site() {
-  local site=$1 run=$2 attempt=$3 workflow id build dir="$work/$1"
+  local site=$1 run=$2 attempt=$3 workflow id build count dir="$work/$1"
   [[ $run =~ $number && $attempt =~ $number ]]
-  case "$site" in
-    iamreal-test)
-      workflow=deploy-test.yml id=424562882
-      build="Build the card proof page and the Worker, and check both builds" ;;
-    iamreal-studio-test)
-      workflow=deploy-studio-test.yml id=437843837
-      build="Build the studio's Worker, and check the build" ;;
-    *) return 1 ;;
-  esac
+  site_details "$site"
   local path="repos/$repo/actions/runs/$run/attempts/$attempt"
   mkdir "$dir"
   gh api "$path" > "$dir/run"
   gh api "$path/jobs" > "$dir/jobs"
   # Exactly two jobs, both from this attempt. A partial page fails closed.
-  jq -es --arg repo "$repo" --arg sha "$sha" --arg site "$site" --arg build "$build" \
+  jq -es --arg repo "$repo" --arg sha "$sha" --arg site "$site" --arg build "$build" --argjson count "$count" \
     --arg path ".github/workflows/$workflow" --argjson id "$id" --argjson run "$run" --argjson attempt "$attempt" '
     def passed: .status == "completed" and .conclusion == "success";
+    def copies($action): [.steps[] | select(.name == ("Run actions/" + $action))] | length == $count;
     def step($name): [.steps[] | select(.name == $name)] | length == 1 and (.[0] | passed);
     length == 2 and (.[0] | passed and .id == $run and .run_attempt == $attempt and .workflow_id == $id and
       .repository.full_name == $repo and .head_repository.full_name == $repo and .path == $path and
@@ -94,8 +98,10 @@ read_site() {
       all(.jobs[]; passed and .run_id == $run and .run_attempt == $attempt and .head_sha == $sha and
         all(.steps[]; passed) and step("Check the deployment commit") and
         (if .name == "build" then step($build) and
+           copies("upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9") and
            ($site != "iamreal-test" or (step("Build the proof and CRL tree Container") and step("Pack the rebuilt web proving keys")))
-         else step("Upload to " + $site) and step("Record the test deployment") and step("Keep the test deployment receipt") and
+         else copies("download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333") and
+           step("Upload to " + $site) and step("Record the test deployment") and step("Keep the test deployment receipt") and
            ($site != "iamreal-test" or (step("Load the prebuilt proof Container") and step("Publish the web proving keys") and
            step("Check the public web proving keys before deploying") and step("Check the published web proving keys")))
          end)))' "$dir/run" "$dir/jobs" >/dev/null
