@@ -251,7 +251,7 @@ test("only one new listing per grant, including concurrent retries and later rem
   assert.equal((await restore(next)).result, "written");
 });
 
-test("rename preserves the rendered proof card and sharing image through relisting and a conflicting replay", async () => {
+test("rename and organize preserve the rendered proof card and sharing image through relisting and a conflicting replay", async () => {
   const card = cardStarting(CARD_A);
   await pagesWorld(worker, "2026-11-20", [r("2026-11-06", card, "threads:alice")]);
   const asked = { ...work(), designer: "ds-0000000a" };
@@ -287,6 +287,10 @@ test("rename preserves the rendered proof card and sharing image through relisti
   assert.equal(catalogue.faces.find(f => f.code === receipt.code)?.name, name);
   const info = await worker.fetch("/api/v1/card-page", { method: "POST", body: JSON.stringify({ short_id: CARD_A }) });
   assert.equal((await info.json() as { cards: { face: { name: string } }[] }).cards[0]!.face.name, name);
+  assert.deepEqual(await rendered("after"), before);
+  const group = await arrange(await organize(asked, receipt.code, { kind: "create", name: "海邊" }));
+  assert.equal(group.result, "written");
+  assert.equal((await arrange(await organize(asked, receipt.code, { kind: "rename", series: group.series!.code, name: "潮間帶" }))).result, "written");
   assert.deepEqual(await rendered("after"), before);
   assert.equal((await publish({ ...asked, shade: "deep" })).came, "refused");
   assert.equal((await publish({ ...asked, picture: light, ink: "dark" })).came, "refused");
@@ -638,4 +642,151 @@ test("rename validates the actual bytes, original receipt, owner, exact intent a
   assert.equal((await worker.fetch("/__test/faces/forget-publication", { method: "POST", body: code })).status, 204);
   assert.equal((await changeName(rename(asked, code, 2, "乙"))).result, "refused");
   assert.equal(await history(), after);
+});
+
+type Change = { kind: "create"; name: string } | { kind: "move"; series: string | null } | { kind: "rename"; series: string; name: string };
+async function organize(asked: Publication, code: string, change: Change) {
+  const offer = await status(asked);
+  assert.ok(offer.result === "written" && offer.organize);
+  const { designer } = asked;
+  const { version } = offer.organize;
+  const operation = digest(new TextEncoder().encode(JSON.stringify(["series", asked.id, designer, code, version, change.kind,
+    "series" in change ? change.series : null, "name" in change ? change.name : null])));
+  return { designer, code, version, operation, change };
+}
+const arrange = (query: object) => rpc<{ result: string; series: { code: string; name: string } | null }>("organize", query);
+
+test("organize creates and joins once, moves, renames a group and leaves without changing a face", async () => {
+  const a = { ...work(), designer: "ds-abc12345" };
+  const b = { ...work(), designer: a.designer, shade: "deep" as const };
+  const x = await publish(a);
+  const y = await publish(b);
+  assert.ok(x.came === "listed" && y.came === "listed");
+  const before = await history();
+  const original = (await worker.faces.now()).faces.find(f => f.code === x.code)!;
+  const make = await organize(a, x.code, { kind: "create", name: "春" });
+  const reply = await arrange(make);
+  assert.equal(reply.result, "written");
+  const series = reply.series!.code;
+  assert.deepEqual(await arrange(make), reply);
+  const lines = (await history()).slice(before.length).trim().split("\n").map(raw => JSON.parse(raw));
+  assert.deepEqual(lines.map(l => l.action), ["series", "update"]);
+  assert.equal(lines[1].series, series);
+  assert.equal((await arrange(await organize(b, y.code, { kind: "create", name: "春" }))).series?.code, series);
+  assert.equal((await arrange(await organize(a, x.code, { kind: "rename", series, name: "<夏>" }))).result, "written");
+  assert.ok((await (await worker.fetch("/designers/" + a.designer)).text()).includes("<h2>&lt;夏&gt;</h2>"));
+  const related = async () => (await (await worker.fetch("/faces/" + x.code)).text()).includes("/faces/" + y.code);
+  assert.ok(await related());
+  assert.equal((await arrange(await organize(a, x.code, { kind: "move", series: null }))).series, null);
+  assert.ok(!await related());
+  assert.equal((await arrange(await organize(a, x.code, { kind: "move", series }))).result, "written");
+  const catalogue = await (await worker.fetch("/api/v1/faces")).json() as { faces: { code: string; series: string }[]; series: { code: string; name: string }[] };
+  for (const { code } of [x, y]) assert.equal(catalogue.faces.find(f => f.code === code)?.series, series);
+  assert.equal(catalogue.series.find(g => g.code === series)?.name, "<夏>");
+  const grant = await remove(a, x.code);
+  assert.equal((await restore(grant)).result, "written");
+  const actual = (await worker.faces.now()).faces.find(f => f.code === x.code)!;
+  assert.deepEqual(actual, { ...original, listedAt: actual.listedAt, series });
+  assert.deepEqual(facesOfLines(await history()).find(f => f.code === x.code), actual);
+  assert.deepEqual((await arrange(make)).series, { code: series, name: "<夏>" });
+  const text = await history();
+  assert.ok(text.startsWith(before));
+  const linesAfter = text.slice(before.length).trim().split("\n").map(l => JSON.parse(l));
+  assert.deepEqual(linesAfter.map(l => l.action), ["series", "update", "update", "series", "update", "update", "unlist", "list"]);
+  assert.equal(linesAfter[4].series, null);
+  assert.equal(linesAfter.at(-1).series, null);
+  const folder = new URL("../test-output/studio-publish/", import.meta.url);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(new URL("series.jsonl", folder), text);
+});
+
+test("organize rejects cross-owner, mixed fields, bad names, duplicate names and stale versions", async () => {
+  const asked = { ...work(), designer: "ds-abc23456", series: { name: "草木" } };
+  const first = await publish(asked);
+  assert.ok(first.came === "listed" && first.series);
+  const { code, series } = first;
+  const stale = await organize(asked, code, { kind: "move", series: null });
+  for (const designer of ["official", "ds-00000123"]) {
+    const foreign = await worker.faces.makeSeries(designer, "別組");
+    assert.ok(foreign.made);
+    const target = foreign.series.code;
+    assert.equal((await arrange(await organize(asked, code, { kind: "move", series: target }))).result, "refused");
+    assert.equal((await arrange(await organize(asked, code, { kind: "rename", series: target, name: "森林" }))).result, "refused");
+  }
+  const other = await worker.faces.makeSeries(asked.designer, "森林");
+  assert.ok(other.made);
+  const before = await history();
+  assert.equal((await arrange(stale)).result, "refused");
+  assert.equal((await arrange(await organize(asked, code, { kind: "rename", series, name: "森林" }))).result, "duplicate");
+  for (const name of ["", " 前", "後　", "斷\n行", "甲\u2028乙", "\u0000", "a\u009f", "🌙".repeat(41)]) {
+    for (const change of [{ kind: "rename", series, name }, { kind: "create", name }] as const) {
+      assert.equal((await arrange(await organize(asked, code, change))).result, "refused");
+    }
+  }
+  const edit = await organize(asked, code, { kind: "rename", series, name: "🌙".repeat(40) });
+  for (const more of [{ sha256: digest(dark) }, { ink: "dark" }, { shade: "deep" }, { picture: [1, 2] }, { name: "夾帶" }]) {
+    assert.equal((await arrange({ ...edit, ...more })).result, "refused");
+    assert.equal((await arrange({ ...edit, change: { ...edit.change, ...more } })).result, "refused");
+  }
+  assert.equal((await arrange({ ...edit, operation: "0".repeat(64) })).result, "refused");
+  assert.equal(await history(), before);
+  assert.equal((await arrange(edit)).result, "written");
+  assert.ok((await worker.faces.nameSeries(other.series.code, "🌙".repeat(40))).made);
+  assert.equal((await arrange(await organize(asked, code, { kind: "create", name: "🌙".repeat(40) }))).result, "duplicate");
+  const another = await publish({ ...work(), designer: asked.designer, series: { code: other.series.code } });
+  assert.ok(another.came === "listed");
+  const publicPage = await (await worker.fetch("/designers/" + asked.designer)).text();
+  for (const number of [series, other.series.code]) assert.ok(publicPage.includes("🌙".repeat(40) + "（" + number + "）"));
+  assert.equal((await arrange(await organize(asked, code, { kind: "move", series: other.series.code }))).series?.code, other.series.code);
+});
+
+test("organize keeps one atomic append on lost replies and checks every member before renaming", async () => {
+  const a = { ...work(), designer: "ds-abc34567" };
+  const x = await publish(a);
+  assert.ok(x.came === "listed");
+  const query = await organize(a, x.code, { kind: "create", name: "夏" });
+  const before = await history();
+  await worker.faces.failWrites("before");
+  try {
+    assert.equal((await arrange(query)).result, "recover");
+  } finally {
+    await worker.faces.failWrites(false);
+  }
+  assert.equal(await history(), before);
+  assert.equal((await worker.faces.now()).faces.find(f => f.code === x.code)?.series, null);
+  await worker.faces.failWrites("unconfirmed");
+  try {
+    assert.equal((await arrange(query)).result, "unavailable");
+  } finally {
+    await worker.faces.failWrites(false);
+  }
+  const written = await history();
+  await worker.restart();
+  assert.deepEqual(await rpc("organize-status", query), { result: "recover" });
+  assert.equal((await worker.faces.now()).faces.find(f => f.code === x.code)?.series, null);
+  await worker.putFile(x.picture, light, FACE_CACHE, "image/png");
+  try {
+    assert.equal((await arrange(query)).result, "unavailable");
+    assert.equal((await worker.faces.now()).faces.find(f => f.code === x.code)?.series, null);
+  } finally {
+    await worker.putFile(x.picture, dark, FACE_CACHE, "image/png");
+  }
+  const result = await arrange(query);
+  assert.equal(result.result, "written");
+  assert.equal(await history(), written);
+  assert.equal(written.slice(before.length).trim().split("\n").length, 2);
+  const series = result.series!.code;
+  const second = await publish({ ...work(), designer: a.designer, series: { code: series }, ink: "dark", picture: light });
+  assert.ok(second.came === "listed");
+  const edit = await organize(a, x.code, { kind: "rename", series, name: "秋" });
+  const unchanged = await history();
+  await worker.putFile(second.picture, dark, FACE_CACHE, "image/png");
+  try {
+    assert.equal((await arrange(edit)).result, "refused");
+  } finally {
+    await worker.putFile(second.picture, light, FACE_CACHE, "image/png");
+  }
+  await worker.fetch("/__test/faces/forget-publication", { method: "POST", body: second.code });
+  assert.equal((await arrange(edit)).result, "refused");
+  assert.equal(await history(), unchanged);
 });

@@ -60,7 +60,7 @@ import type { CodeLimits, StudioSetting } from "./setting.ts";
 import { type AppearanceContrasts, type Approval, type InReview, type PictureKind, type Pictures, type Series, type SeriesChoice, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, WORKS_MOST_ALL, type Work, type WorkFields, type WorkState, appearanceOf, mayChange, missingOf } from "./work.ts";
 import { hex } from "./terms.ts";
 import { confirmThreads } from "./threads.ts";
-import type { AskedByStudio, DesignerThreadsChange, ListingQuery, Publication, PublicationQuery, RelistGrant, Rename, ReviewCounts, StudioWork } from "../../worker/src/studio-listing.ts";
+import type { AskedByStudio, DesignerThreadsChange, ListingQuery, Publication, PublicationQuery, RelistGrant, Rename, Organize, PublicSeries, ReviewCounts, StudioWork } from "../../worker/src/studio-listing.ts";
 import type { DraftUploadResult } from "./uploads.ts";
 
 /** How long a code lasts: 10 minutes. */
@@ -181,7 +181,8 @@ const workOfRow = (r: WorkRow): Work => ({
   listed: r.listed === null || r.listed_code === null || r.picture === null ? null : { at: r.listed, code: r.listed_code, picture: r.picture },
 });
 /** What `workOfRow` reads, of WORK_TABLES. Only the public code of a listed face is read for its designer. */
-const WORK_COLUMNS = "w.id AS id, w.name AS name, w.ink AS ink, w.shade AS shade, w.subjects AS subjects, w.contrasts AS contrasts, w.appearance_contrasts AS appearance_contrasts, w.picture_version AS picture_version, w.revision AS revision, w.state AS state, w.submitted AS submitted, w.reason AS reason, w.reason_rules AS reason_rules, w.takedown_for AS takedown_for, w.listed AS listed, CASE WHEN w.state = 'listed' THEN w.code END AS listed_code, w.picture AS picture, w.series AS series, s.name AS series_name";
+const SERIES_LABEL = "CASE WHEN s.code IS NOT NULL AND EXISTS (SELECT 1 FROM series t WHERE t.designer = s.designer AND t.name = s.name AND t.id != s.id) THEN s.name || '（' || s.code || '）' ELSE s.name END";
+const WORK_COLUMNS = "w.id AS id, w.name AS name, w.ink AS ink, w.shade AS shade, w.subjects AS subjects, w.contrasts AS contrasts, w.appearance_contrasts AS appearance_contrasts, w.picture_version AS picture_version, w.revision AS revision, w.state AS state, w.submitted AS submitted, w.reason AS reason, w.reason_rules AS reason_rules, w.takedown_for AS takedown_for, w.listed AS listed, CASE WHEN w.state = 'listed' THEN w.code END AS listed_code, w.picture AS picture, w.series AS series, " + SERIES_LABEL + " AS series_name";
 const WORK_TABLES = "works w LEFT JOIN series s ON s.id = w.series";
 
 /** What submitting a work came to: `locked` for one that is submitted already, `changed` for one that is not the one the page showed, `missing` for one that lacks something (work.ts, `missingOf`). */
@@ -264,8 +265,9 @@ export class Accounts extends DurableObject<Env> {
     sql.exec(`CREATE TABLE IF NOT EXISTS draft_uploads (
       designer TEXT NOT NULL, operation TEXT NOT NULL, work TEXT UNIQUE, PRIMARY KEY (designer, operation)
     ) WITHOUT ROWID`);
-    sql.exec("CREATE TABLE IF NOT EXISTS series (id TEXT PRIMARY KEY, designer TEXT NOT NULL, name TEXT NOT NULL, UNIQUE (designer, name)) WITHOUT ROWID");
+    sql.exec("CREATE TABLE IF NOT EXISTS series (id TEXT PRIMARY KEY, designer TEXT NOT NULL, name TEXT NOT NULL) WITHOUT ROWID");
     sql.exec("CREATE TABLE IF NOT EXISTS pictures (work TEXT NOT NULL, kind TEXT NOT NULL, part INTEGER NOT NULL, bytes BLOB NOT NULL, PRIMARY KEY (work, kind, part))");
+    if (sql.exec("SELECT 1 FROM pragma_table_info('works') WHERE name = 'organizing'").toArray().length === 0) sql.exec("ALTER TABLE works ADD COLUMN organizing TEXT");
     if (sql.exec("SELECT 1 FROM pragma_table_info('works') WHERE name = 'renaming'").toArray().length === 0) sql.exec("ALTER TABLE works ADD COLUMN renaming TEXT");
     if (sql.exec("SELECT 1 FROM pragma_table_info('works') WHERE name = 'appearance_contrasts'").toArray().length === 0) sql.exec("ALTER TABLE works ADD COLUMN appearance_contrasts TEXT");
     if (sql.exec("SELECT 1 FROM pragma_table_info('works') WHERE name = 'picture_version'").toArray().length === 0) sql.exec("ALTER TABLE works ADD COLUMN picture_version INTEGER NOT NULL DEFAULT 1");
@@ -431,6 +433,15 @@ export class Accounts extends DurableObject<Env> {
     for (const [name, type] of Object.entries(SUBMISSION_COLUMNS)) if (!has.has(name)) sql.exec(`ALTER TABLE works ADD COLUMN ${name} ${type}`);
     // The code the back end gives a series (#771): none has one before a work of it is listed.
     if (sql.exec("SELECT 1 FROM pragma_table_info('series') WHERE name = 'code'").toArray().length === 0) sql.exec("ALTER TABLE series ADD COLUMN code TEXT");
+    // Historical public series may share a name. Preserve their private keys and all references.
+    if (sql.exec("SELECT 1 FROM pragma_index_list('series') WHERE origin = 'u'").toArray().length) {
+      this.ctx.storage.transactionSync(() => {
+        sql.exec("CREATE TABLE series_by_id (id TEXT PRIMARY KEY, designer TEXT NOT NULL, name TEXT NOT NULL, code TEXT) WITHOUT ROWID");
+        sql.exec("INSERT INTO series_by_id SELECT id, designer, name, code FROM series");
+        sql.exec("DROP TABLE series");
+        sql.exec("ALTER TABLE series_by_id RENAME TO series");
+      });
+    }
   }
 
   /** An object made before designer numbers (#919) has accounts without one: each gets its own. Public for the test build's door to it. */
@@ -974,9 +985,10 @@ export class Accounts extends DurableObject<Env> {
   }
 
   /** The series of the session's account, by name. */
-  async series(token: string, time: number): Promise<Series[]> {
+  async series(token: string, time: number): Promise<(Series & { code: string | null })[]> {
     const designer = this.#confirmed(await tokenHash(token), time);
-    return this.ctx.storage.sql.exec<Series & Record<string, SqlStorageValue>>("SELECT id, name FROM series WHERE designer = ? ORDER BY name", designer).toArray().map(({ id, name }) => ({ id, name }));
+    return this.ctx.storage.sql.exec<Series & { code: string | null } & Record<string, SqlStorageValue>>(
+      `SELECT id, code, ${SERIES_LABEL} AS name FROM series s WHERE designer = ? ORDER BY name, code`, designer).toArray();
   }
 
   /** A new series whose name already exists is the existing one. */
@@ -984,15 +996,66 @@ export class Accounts extends DurableObject<Env> {
     if (choice.kind === "none") return null;
     const sql = this.ctx.storage.sql;
     if (choice.kind === "new") {
-      sql.exec("INSERT OR IGNORE INTO series (id, designer, name) VALUES (?, ?, ?)", hex(crypto.getRandomValues(new Uint8Array(8)).buffer), designer, choice.name);
-      return sql.exec<{ id: string }>("SELECT id FROM series WHERE designer = ? AND name = ?", designer, choice.name).toArray()[0]?.id;
+      const matches = sql.exec<{ id: string }>("SELECT id FROM series WHERE designer = ? AND name = ?", designer, choice.name).toArray();
+      if (matches.length) return matches.length === 1 ? matches[0]!.id : undefined;
+      const id = hex(crypto.getRandomValues(new Uint8Array(8)).buffer);
+      sql.exec("INSERT INTO series (id, designer, name) VALUES (?, ?, ?)", id, designer, choice.name);
+      return id;
     }
     return sql.exec<{ id: string }>("SELECT id FROM series WHERE designer = ? AND id = ?", designer, choice.id).toArray()[0]?.id;
   }
 
-  /** Deletes the series no work is in: one is kept for the works that are in it. */
+  /** Empty public groups remain selectable by their original code. */
   #dropSeries(): void {
-    this.ctx.storage.sql.exec("DELETE FROM series WHERE id NOT IN (SELECT series FROM works WHERE series IS NOT NULL)");
+    this.ctx.storage.sql.exec("DELETE FROM series WHERE code IS NULL AND id NOT IN (SELECT series FROM works WHERE series IS NOT NULL)");
+  }
+
+  async pendingSeries(token: string, id: string, time: number): Promise<Organize | null> {
+    const owner = this.#confirmed(await tokenHash(token), time);
+    const row = this.ctx.storage.sql.exec<{ organizing: string }>(
+      "SELECT organizing FROM works WHERE id = ? AND designer = ? AND organizing IS NOT NULL", id, owner).toArray()[0];
+    return row ? JSON.parse(row.organizing) : null;
+  }
+
+  /** Serialize changes for the whole group through the reply, even across sessions. */
+  async beginSeries(token: string, id: string, revision: number, request: Organize, time: number) {
+    const owner = this.#confirmed(await tokenHash(token), time);
+    if (owner !== request.designer) return "refused";
+    const sql = this.ctx.storage.sql;
+    const { change } = request;
+    if (change.kind === "rename" && sql.exec(
+      "SELECT 1 FROM series WHERE designer = ? AND name = ? AND (code IS NULL OR code != ?)",
+      owner, change.name, change.series).toArray().length) return "duplicate";
+    const saved = sql.exec(
+      `UPDATE works SET organizing = ? WHERE id = ? AND designer = ? AND code = ? AND state = 'listed'
+       AND revision = ? AND renaming IS NULL
+       AND NOT EXISTS (SELECT 1 FROM works WHERE designer = ? AND organizing IS NOT NULL)
+       AND NOT EXISTS (SELECT 1 FROM publications WHERE work = works.id AND result = 'relisting')`,
+      JSON.stringify(request), id, owner, request.code, revision, owner);
+    return saved.rowsWritten ? "ready" : "refused";
+  }
+
+  /** Keep the private key so every draft, submission menu and wall group follows a rename. */
+  finishSeries(id: string, request: Organize, result: PublicSeries | null | "refused"): void {
+    const sql = this.ctx.storage.sql;
+    const { designer, operation } = request;
+    this.ctx.storage.transactionSync(() => {
+      if (!sql.exec(`UPDATE works SET organizing = NULL WHERE id = ? AND designer = ?
+        AND json_extract(organizing, '$.operation') = ?`, id, designer, operation).rowsWritten || result === "refused") return;
+      let group = null;
+      if (result) {
+        const { code, name } = result;
+        const byCode = sql.exec<{ id: string; name: string }>("SELECT id, name FROM series WHERE designer = ? AND code = ?", designer, code).toArray()[0];
+        const draft = sql.exec<{ id: string }>("SELECT id FROM series WHERE designer = ? AND code IS NULL AND name = ?", designer, name).toArray()[0];
+        group = byCode?.id ?? draft?.id ?? hex(crypto.getRandomValues(new Uint8Array(8)).buffer);
+        if (byCode && byCode.name !== name) {
+          sql.exec("UPDATE works SET revision = revision + 1 WHERE series = ? AND state IN ('draft', 'returned')", group);
+        }
+        if (byCode || draft) sql.exec("UPDATE series SET name = ?, code = ? WHERE id = ?", name, code, group);
+        else sql.exec("INSERT INTO series (id, designer, name, code) VALUES (?, ?, ?, ?)", group, designer, name, code);
+      }
+      sql.exec("UPDATE works SET series = ?, revision = revision + 1 WHERE id = ?", group, id);
+    });
   }
 
   /** Hold the exact request through lost replies, including across sessions. */
@@ -1000,7 +1063,7 @@ export class Accounts extends DurableObject<Env> {
     const owner = this.#confirmed(await tokenHash(token), time);
     return owner === request.designer && this.ctx.storage.sql.exec(
       `UPDATE works SET renaming = ? WHERE id = ? AND designer = ? AND code = ? AND state = 'listed'
-       AND revision = ? AND renaming IS NULL
+       AND revision = ? AND renaming IS NULL AND organizing IS NULL
        AND NOT EXISTS (SELECT 1 FROM publications WHERE work = works.id AND result = 'relisting')`,
       JSON.stringify(request), id, owner, request.code, revision).rowsWritten === 1;
   }
@@ -1026,7 +1089,7 @@ export class Accounts extends DurableObject<Env> {
     if (!designer) return null;
     const sql = this.ctx.storage.sql;
     const row = sql.exec<{ code: string }>(`SELECT w.code FROM works w JOIN accounts a ON a.designer = w.designer
-      WHERE w.id = ? AND w.designer = ? AND a.threads = ? AND w.state = 'listed' AND w.renaming IS NULL AND w.revision = ?`,
+      WHERE w.id = ? AND w.designer = ? AND a.threads = ? AND w.state = 'listed' AND w.renaming IS NULL AND w.organizing IS NULL AND w.revision = ?`,
       id, designer, threads, revision).toArray()[0];
     if (!row) return null;
     const operation = hex(crypto.getRandomValues(new Uint8Array(16)).buffer);

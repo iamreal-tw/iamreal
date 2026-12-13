@@ -641,3 +641,62 @@ test("rename is owner-only, requires the current listed version and preserves th
     assert.deepEqual(await studio.mails(), []);
   });
 });
+
+test("organize links a draft group only on use, renames every menu and resumes a lost reply", async () => {
+  await withWorkers(async backEnd => {
+    const path = await draft();
+    const url = path + "/series?state=listed";
+    assert.equal((await post(path + "/submit", consent)).status, 303);
+    const other = await draft();
+    const save = (name: string) => post(other, { name: "海", ink: "light", shade: "none", subject: "plants", series: "new", series_name: name });
+    const copy = block("studio-publish.md", "整理系列");
+    assert.equal((await save(" 山林")).status, 400);
+    assert.equal((await save("山林")).status, 303);
+    assert.equal((await backEnd.faces.now()).series.length, 0);
+    assert.ok((await page(path + "?state=listed")).includes(url));
+    const form = await page(url);
+    const version = /name="version" value="(\d+)"/.exec(form)![1]!;
+    const id = (await studio.stored()).series.find(s => s.name === "山林")!.id;
+    assert.ok(typeof id === "string" && form.includes(id));
+    const join = { version, action: "move", series: id, name: "" };
+    await studio.setBackEnd(null);
+    const bob = await signup("bob");
+    await studio.setBackEnd("real");
+    assert.equal((await post(url, join, bob)).status, 404);
+    await studio.setSettings({ REVIEW });
+    assert.ok(!(await page(path)).includes("/series"));
+    assert.equal((await post(url, join)).status, 404);
+    await studio.setSettings(enabled);
+    assert.equal((await post(url, { ...join, shade: "deep" })).status, 400);
+    assert.equal((await post(url, { ...join, series: "new", name: " 山" })).status, 400);
+    await backEnd.faces.failWrites("unconfirmed");
+    try {
+      assert.equal((await post(url, join)).status, 200);
+    } finally {
+      await backEnd.faces.failWrites(false);
+    }
+    const pending = await page(path);
+    const operation = /name="operation" value="([0-9a-f]+)"/.exec(pending)![1]!;
+    assert.ok(pending.includes(copy[12]!) && pending.includes(copy[13]!));
+    assert.ok((await (await post(url, { operation, action: "check" })).text()).includes(copy[14]!));
+    const file = (await backEnd.files("faces/index.jsonl"))[0]!.bytes;
+    const done = await post(url, { operation, action: "retry" });
+    assert.equal(done.headers.get("location"), path + "?state=listed#series");
+    assert.deepEqual((await backEnd.files("faces/index.jsonl"))[0]!.bytes, file);
+    assert.equal((await post(url, join)).status, 409);
+    const code = (await backEnd.faces.now()).series[0]!.code;
+    const linked = await page(url);
+    for (const index of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 16, 17]) assert.ok(linked.includes(copy[index]!), copy[index]);
+    assert.ok((await page(path)).includes(copy[15]!));
+    const rename = { action: "rename", version: /name="version" value="(\d+)"/.exec(linked)![1]!, series: code, name: "山景" };
+    assert.equal((await post(url, rename)).status, 303);
+    for (const location of ["/", path, other + "/submit"]) {
+      const updated = await page(location);
+      assert.ok(updated.includes("山景") && !updated.includes("山林"), location);
+    }
+    const empty = { ...join, series: "none", version: /name="version" value="(\d+)"/.exec(await page(url))![1]! };
+    assert.equal((await post(url, empty)).status, 303);
+    assert.equal((await backEnd.faces.now()).faces[0]!.series, null);
+    assert.ok((await page(other + "/submit")).includes("山景"));
+  });
+});

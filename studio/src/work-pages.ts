@@ -812,6 +812,8 @@ export function workPage(
     const current = listing?.result === "written" ? listing.current : undefined;
     const state = listing ? current?.state ?? "unknown" : wallState(work, statuses?.get(work.id));
     return listedWorkPage(setting, { ...work, listed: work.listed }, {
+      canOrganize: selfUnlist && state === "listed" && listing?.result === "written" && !!listing.organize,
+      selfPublish: selfUnlist,
       canRename: selfUnlist && state === "listed" && listing?.result === "written" && !!listing.rename,
       canRestore: selfUnlist && current?.canRestore === true && current.credit === "@" + previewAccount,
       unlistVersion: selfUnlist && listing?.result === "written" ? listing.version : undefined,

@@ -14,8 +14,8 @@
 // - no answer, or the back end could not write: the work stays approved,
 //   and the review pages have a button that asks again.
 import { unlistOperation } from "../../worker/src/studio-listing.ts";
-import type { AskedByStudio, Publication, RelistGrant, Rename, ListingQuery, ListingStatus, StudioListing } from "../../worker/src/studio-listing.ts";
-import { NAME_MOST, isWords, faceKey, isFaceCode, isSeriesCode } from "../../worker/src/face-list.ts";
+import type { AskedByStudio, Organize, Publication, RelistGrant, Rename, ListingQuery, ListingStatus, StudioListing } from "../../worker/src/studio-listing.ts";
+import { SERIES_NAME_MOST, NAME_MOST, isWords, faceKey, isFaceCode, isSeriesCode } from "../../worker/src/face-list.ts";
 import { accountsOf } from "./accounts.ts";
 import { hex, publicationTerms } from "./terms.ts";
 import { sendMail } from "./mail.ts";
@@ -141,6 +141,26 @@ export async function publishWork(env: Env, setting: StudioSetting, work: Public
   if (!kept) return "pending";
   if (kept === "listed") return "listed";
   return await sendMail(env, setting, kept.email, { kind: "published", code, picture, unlisted }) ? "listed" : "not_mailed";
+}
+
+/** Preserve the stored operation until the back end confirms the public value. */
+export async function organizeWork(env: Env, id: string, edit: Organize, action: "confirm" | "check" | "retry") {
+  const backend = env.BACK_END as unknown as AskedByStudio;
+  try {
+    let answer = action === "confirm" ? await backend.organize(edit) : await backend.organizeStatus(edit);
+    if (action === "retry" && (answer.result === "not_written" || answer.result === "recover")) answer = await backend.organize(edit);
+    if (answer.result === "not_written" || answer.result === "recover") return "retry";
+    if (answer.result === "refused" || answer.result === "duplicate") {
+      await accountsOf(env).finishSeries(id, edit, "refused");
+      return answer.result;
+    }
+    if (answer.result !== "written" || (answer.series !== null &&
+        (!isSeriesCode(answer.series.code) || !isWords(answer.series.name, SERIES_NAME_MOST)))) return "pending";
+    await accountsOf(env).finishSeries(id, edit, answer.series);
+    return "done";
+  } catch {
+    return "pending";
+  }
 }
 
 /** Only a retry may finish an interrupted write. A check never publishes a name. */
