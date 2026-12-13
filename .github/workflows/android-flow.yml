@@ -49,6 +49,12 @@ name: android-flow
 
 on:
   pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+      - converted_to_draft
     paths:
       - android/**
       - device-core/**
@@ -97,6 +103,7 @@ env:
 
 jobs:
   build-app:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
@@ -238,6 +245,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   build-tools:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
@@ -274,6 +282,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
   part:
+    if: github.event.pull_request.draft != true
     needs:
       - build-app
       - build-tools
@@ -358,7 +367,7 @@ jobs:
           overwrite: true
   android-flow:
     needs: part
-    if: always()
+    if: always() && github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

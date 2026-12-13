@@ -55,6 +55,12 @@ name: checks-ios
 
 on:
   pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+      - converted_to_draft
     # Keep the proof page, routes, API, and harness. The exclusions cover
     # visitor-only rendering, admin presentation and Worker-only tests.
     paths:
@@ -203,6 +209,7 @@ jobs:
   # Whether the simulator and archive reverse tests run. As the changes job of
   # checks.yml: GitHub's checkout with the whole history, then the script.
   changes:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -324,6 +331,7 @@ jobs:
         run: ./check-archive-test.sh --test-app build/IamrealApp-test.xcarchive 2026.1.1 1000001
 
   ios-card-proof-build:
+    if: github.event.pull_request.draft != true
     runs-on: xcode-27
     timeout-minutes: 75
     env:
@@ -495,7 +503,7 @@ jobs:
       - ios-card-proof-build
       - ios-card-proof
       - ios-card-proof-verify
-    if: always()
+    if: always() && github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -525,7 +533,7 @@ jobs:
       - ios-tests
       - ios-card-proof
       - ios-card-proof-verify
-    if: always() && !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (needs.ios.result == 'success' || needs.ios-card-proof.result != 'success' || needs.ios-card-proof-verify.result != 'success')
+    if: always() && github.event.pull_request.draft != true && !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (needs.ios.result == 'success' || needs.ios-card-proof.result != 'success' || needs.ios-card-proof-verify.result != 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

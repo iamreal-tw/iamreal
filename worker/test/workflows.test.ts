@@ -69,8 +69,9 @@ const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
 /** The script the changes job of checks.yml runs. */
 const CHANGED_PATHS_NAME = basename(CHANGED_PATHS_SCRIPT);
 /** The files of .github/workflows/ that are not workflows: the scripts the workflows run. */
+const BROWSER_SELECTOR = ".github/workflows/checks-browser.mjs";
 const FONT_SCRIPT = ".github/workflows/browser-fonts.sh";
-const SCRIPTS = [CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT)];
+const SCRIPTS = [CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT), basename(BROWSER_SELECTOR)];
 
 function realFiles(): Record<string, string> {
   return Object.fromEntries(
@@ -125,7 +126,7 @@ const C = "checks.yml";
 const B = "checks-browser.yml";
 const I = "checks-ios.yml";
 const CIRCUITS_WORKFLOW = "checks-circuits.yml";
-const BROWSER_JOB = "  browser:\n    needs: browser-tests\n";
+const BROWSER_JOB = "  browser:\n    needs:\n      - changes\n      - browser-tests\n";
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const SECRET = "${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}";
 const UPLOAD_ENV = `        env:\n          CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}\n          CLOUDFLARE_ACCOUNT_ID: \${{ secrets.CLOUDFLARE_ACCOUNT_ID }}\n`;
@@ -588,9 +589,24 @@ test("the two levels: every workflow is in one, a new one is in neither, and one
 
 test("android-flow.yml on main only when some paths change, the paths of its pull requests, so that a commit there has no result", () => {
   const files = realFiles();
-  const paths = /\n  pull_request:\n(    paths:\n(?:      - .*\n)+)/.exec(files[F]!)![1]!;
+  const paths = /\n  pull_request:\n    types:\n(?:      - .*\n)+(    paths:\n(?:      - .*\n)+)/.exec(files[F]!)![1]!;
   files[F] = files[F]!.replace(FLOW_PUSH, `${FLOW_PUSH}${paths}`);
   assert.deepEqual(workflowProblems(files), [`${F}: paths on push, so that a commit of main has no run`]);
+});
+
+test("draft pull requests skip the heavy jobs until ready for review (#1590)", () => {
+  for (const [file, roots, aggregate] of [
+    [B, ["changes"], "browser"],
+    [I, ["changes", "ios-card-proof-build"], "ios"],
+    [F, ["build-app", "build-tools"], "android-flow"],
+  ] as const) {
+    const { on } = readYaml(realFiles()[file]!) as { on: { pull_request: { types: string[] } } };
+    assert.deepEqual(on.pull_request.types, ["opened", "synchronize", "reopened", "ready_for_review", "converted_to_draft"]);
+    const jobs = jobsOf(file);
+    assert.deepEqual(Object.keys(jobs).filter(id => !jobs[id]!.needs), roots);
+    for (const root of roots) assert.equal(jobs[root]!.if, "github.event.pull_request.draft != true");
+    assert.equal(jobs[aggregate]!.if, "always() && github.event.pull_request.draft != true");
+  }
 });
 
 test("the Android check builds all APKs and runs lint and JVM tests in their two parts (#1379)", () => {
@@ -637,7 +653,7 @@ test("every Android part runs the fake app's full flow against the local Worker"
 test("the Android parts use the checked artifacts from their two producers in this run", () => {
   const jobs = jobsOf(F);
   assert.deepEqual(jobs.part!.needs, Object.keys(ANDROID_FLOW_INPUTS));
-  assert.equal(jobs.part!.if, undefined);
+  assert.equal(jobs.part!.if, "github.event.pull_request.draft != true");
   assert.deepEqual(jobs.part!.strategy, { "fail-fast": "false", matrix: { part: ANDROID_FLOW_PARTS } });
   const part = stepsOf(F, "part");
   const checkout = (steps: Step[]) => steps.find((s) => s.uses?.startsWith("actions/checkout@"));
@@ -818,7 +834,7 @@ test("Android parts install only the verified APK and run read-only test tools",
 test("the Android flow still checks every part's result during integration", () => {
   const aggregate = jobsOf(F)["android-flow"]!;
   assert.equal(aggregate.needs, "part");
-  assert.equal(aggregate.if, "always()");
+  assert.equal(aggregate.if, "always() && github.event.pull_request.draft != true");
   const steps = stepsOf(F, "android-flow");
   const status = steps[0]!;
   assert.equal(status.name, "Every part passed");
@@ -2080,7 +2096,7 @@ test("the iOS check requires the ordinary tests, builds and both proof jobs (#13
   const jobs = jobsOf(I);
   const required = { TESTS: "ios-tests", BUILDS: "ios-builds", PROOF_BUILD: "ios-card-proof-build", CARD_PROOF: "ios-card-proof", PROOF_VERIFICATION: "ios-card-proof-verify" };
   assert.deepEqual(jobs.ios!.needs, Object.values(required));
-  assert.equal(jobs.ios!.if, "always()");
+  assert.equal(jobs.ios!.if, "always() && github.event.pull_request.draft != true");
   const [report, aggregate] = stepsOf(I, "ios");
   assert.ok(report && aggregate);
   assert.deepEqual(report.env, IOS_PROOF_RESULTS);
@@ -2096,7 +2112,7 @@ test("the iOS check requires the ordinary tests, builds and both proof jobs (#13
   assert.equal(result(success), 0);
   for (const [key, id] of Object.entries(required)) {
     assert.ok(jobs[id], `${id} must be defined`);
-    if (id !== "ios-card-proof-verify") assert.equal(jobs[id]!.if, undefined, `${id} must run when its prerequisites pass`);
+    if (id !== "ios-card-proof-verify") assert.equal(jobs[id]!.if, id === "ios-card-proof-build" ? "github.event.pull_request.draft != true" : undefined, `${id} must run when its prerequisites pass`);
     for (const state of ["failure", "cancelled", "skipped", ""]) {
       assert.notEqual(result({ ...success, [key]: state }), 0, `${id}: ${state || "missing"}`);
     }
@@ -2203,7 +2219,7 @@ test("the iOS check still runs the regular simulator tests and uploads screensho
 
 test("the nightly iOS proof jobs use the same build, runners, evidence and native verifier as the PR jobs", () => {
   for (const [job, definition] of Object.entries(jobsOf(IOS_NIGHTLY_WORKFLOW))) {
-    const withoutFlowSelection = (source: Job) => ({
+    const withoutFlowSelection = (source: Job): Job => ({
       ...source,
       steps: (source.steps as Step[]).filter(step =>
         !step.run?.includes("test/app-backend.ts") && !step.run?.includes("web/test/verify-ios-proofs.ts") &&
@@ -2215,7 +2231,13 @@ test("the nightly iOS proof jobs use the same build, runners, evidence and nativ
           return { ...rebuild, run: rebuild.run!.slice(CIRCUIT_CACHE_CLEANUP.length + 2) };
         }),
     });
-    assert.deepEqual(withoutFlowSelection(definition), withoutFlowSelection(jobsOf(I)[job]!));
+    const pr = withoutFlowSelection(jobsOf(I)[job]!);
+    if (job === "ios-card-proof-build") {
+      assert.equal(definition.if, undefined);
+      assert.equal(pr.if, "github.event.pull_request.draft != true");
+      delete pr.if;
+    }
+    assert.deepEqual(withoutFlowSelection(definition), pr);
   }
 });
 
@@ -2502,13 +2524,96 @@ read -r hash file
   }
 });
 
-/** The parts of the browser tests, as the matrix of checks-browser.yml has them: the scripts of web/ each part runs. */
-const browserParts = (): string[] => (jobsOf(B)["browser-tests"]!.strategy as Record<string, Record<string, string[]>>).matrix!.tests!;
+/** The selector receives git diff -z on PRs and no paths on main or manual runs. */
+function browserSelection(...paths: string[]) {
+  const output = execFileSync(process.execPath, [join(REPO, BROWSER_SELECTOR)], {
+    input: paths.map(path => path + "\0").join(""), encoding: "utf8",
+  });
+  const values = Object.fromEntries(output.trim().split("\n").map(line => line.split("=")));
+  return { parts: JSON.parse(values.tests) as string[], screens: values.screens, pages: values.pages };
+}
+
+const browserParts = () => browserSelection().parts;
+
+test("browser selection only narrows known inputs, including both sides of a rename (#1590)", () => {
+  const all = browserSelection();
+  assert.deepEqual(all, {
+    parts: ["test:ui:1", "test:ui:2 test:worker:studio", "test:e2e test:worker:pages test:worker:admin"],
+    screens: "pages card-proof studio maintainer", pages: "true",
+  });
+  for (const path of [
+    "design/copy/admin.md", "protocol/src/field.ts", "spec/vector.json", "pnpm-lock.yaml", BROWSER_SELECTOR,
+    ".github/workflows/checks-browser.yml", "web/package.json", "studio/package.json", "worker/test/harness.ts",
+    "web/test/e2e/cdp.ts", "web/test/screen-list.ts", "worker/src/admin/frame.ts", "worker/src/admin/style.ts",
+    "worker/src/admin/time.ts", "worker/src/admin/redactions.ts", "worker/src/index.ts", "worker/src/pages/html.ts",
+    "worker/src/admin/new.ts", "worker/src/unknown\nfile.ts",
+  ]) {
+    assert.ok(matchesPaths(BROWSER_PATHS, path), path);
+    assert.deepEqual(browserSelection("web/test/worker-admin.ts", path), all, path);
+  }
+  for (const path of ["worker/admin-ui/accounts.css", "worker/src/admin/pages.ts", "worker/src/admin/face-assets.ts", "web/test/worker-admin.ts"]) {
+    assert.deepEqual(browserSelection(path), { parts: ["test:worker:admin"], screens: "maintainer", pages: "false" }, path);
+  }
+  for (const path of ["studio/src/index.ts", "web/test/worker-studio-browser.ts"]) {
+    assert.deepEqual(browserSelection(path), { parts: ["test:worker:studio"], screens: "studio", pages: "false" }, path);
+  }
+  assert.deepEqual(browserSelection("worker/src/admin/pages.ts", "studio/src/style.ts"), {
+    parts: ["test:worker:studio", "test:worker:admin"], screens: "studio maintainer", pages: "false",
+  });
+  for (const path of ["web/src/index.ts", "web/test/worker-proof-log.ts", "worker/src/pages/faq.ts"]) {
+    assert.deepEqual(browserSelection(path), {
+      parts: ["test:ui:1", "test:ui:2", "test:e2e test:worker:pages"], screens: "pages card-proof", pages: "true",
+    }, path);
+  }
+});
+
+test("only selected browser parts run and the aggregate requires both selection and matrix success (#1590)", () => {
+  const jobs = jobsOf(B);
+  const changes = jobs.changes!;
+  assert.deepEqual(changes.outputs, {
+    tests: "${{ steps.paths.outputs.tests }}", screens: "${{ steps.paths.outputs.screens }}", pages: "${{ steps.paths.outputs.pages }}",
+  });
+  const [checkout, select] = stepsOf(B, "changes");
+  assert.deepEqual(checkout?.with, { "persist-credentials": "false", "fetch-depth": "0" });
+  assert.equal(select?.id, "paths");
+  assert.equal(select?.shell, "bash");
+  assert.deepEqual(select?.env, { BASE_SHA: "${{ github.event.pull_request.base.sha }}", HEAD_SHA: "${{ github.event.pull_request.head.sha }}" });
+  const matrix = jobs["browser-tests"]!;
+  assert.equal(matrix.needs, "changes");
+  assert.equal(matrix.if, undefined);
+  assert.equal(matrix["continue-on-error"], undefined);
+  assert.deepEqual(matrix.strategy, { "fail-fast": "false", matrix: { tests: "${{ fromJSON(needs.changes.outputs.tests) }}" } });
+  const run = stepsOf(B, "browser-tests").find(step => step.name === "The tests of this part, one after the other")!;
+  assert.equal(run.if, undefined);
+  assert.equal(run["continue-on-error"], undefined);
+  assert.equal((run.env as unknown as Job).TESTS, "${{ matrix.tests }}");
+  const build = stepsOf(B, "browser-tests");
+  for (const step of ["Install the pinned Rust toolchain", "Build the CRL tree builder for the Worker"]) {
+    // worker-admin.ts -> pagesWorld -> publishCrl also builds a tree.
+    assert.equal(build.find(s => s.name === step)?.if, "matrix.tests != 'test:worker:studio'");
+  }
+  for (const step of ["Rebuild the fake-card test artifacts", "Build the browser WASM", "Build the verifier for the Worker and proof log replay"]) {
+    assert.equal(build.find(s => s.name === step)?.if, "needs.changes.outputs.pages == 'true'");
+  }
+  const aggregate = jobs.browser!;
+  assert.deepEqual(aggregate.needs, ["changes", "browser-tests"]);
+  const first = stepsOf(B, "browser")[0]!;
+  assert.equal(first.if, undefined);
+  assert.equal(first["continue-on-error"], undefined);
+  assert.deepEqual(first.env, { CHANGES: "${{ needs.changes.result }}", RESULT: "${{ needs.browser-tests.result }}" });
+  const screens = stepsOf(B, "browser").find(step => step.name?.startsWith("The screens of"));
+  assert.deepEqual(screens?.env, { SCREENS: "${{ needs.changes.outputs.screens }}" });
+  assert.equal(screens?.run, 'pnpm screens $SCREENS --last-run --out "$RUNNER_TEMP/screens-web"');
+});
 
 test("the parts of the browser tests are the scripts of web/ that test in a browser, each once, test:ui in its two halves (#1034)", () => {
   const { scripts } = JSON.parse(readFileSync(join(REPO, "web", "package.json"), "utf8")) as { scripts: Record<string, string> };
   const browserTests = Object.keys(scripts).filter((name) => name.startsWith("test:"));
-  assert.deepEqual(browserParts().flatMap((part) => part.split(" ")).sort(), browserTests.filter((name) => name !== "test:ui").sort());
+  assert.deepEqual(browserParts().flatMap((part) => part.split(" ")).sort(), browserTests.filter((name) => name !== "test:ui" && name !== "test:worker").sort());
+  assert.equal(scripts["test:worker"], "pnpm run test:worker:pages && pnpm run test:worker:admin && pnpm run test:worker:studio");
+  assert.equal(scripts["test:worker:pages"], "node --experimental-strip-types test/worker-card-proof.ts && node --experimental-strip-types test/worker-proof-log.ts");
+  assert.equal(scripts["test:worker:admin"], "node --experimental-strip-types test/worker-admin.ts");
+  assert.equal(scripts["test:worker:studio"], "node --experimental-strip-types test/worker-studio.ts");
   for (const half of ["1", "2"]) assert.equal(scripts[`test:ui:${half}`], `${scripts["test:ui"]} ${half}`);
 });
 
@@ -2526,8 +2631,20 @@ test("a part of the browser tests fails when one of its tests does, and the chec
     assert.deepEqual(all.stdout.trim().split("\n"), tests.map((name) => `run ${name}`));
     for (const name of tests) assert.notEqual(sh(command("browser-tests", "The tests of this part, one after the other"), { TESTS: part, FAILS: name }).status, 0, name);
   }
-  const passing = ["success", "failure", "cancelled", "skipped", ""].filter((RESULT) => sh(command("browser", "Every part passed"), { RESULT }).status === 0);
-  assert.deepEqual(passing, ["success"]);
+  // In a one-part matrix, unselected scripts cannot fail the run. The selected one still can.
+  const [admin] = browserSelection("worker/src/admin/pages.ts").parts;
+  assert.ok(admin);
+  const runPart = command("browser-tests", "The tests of this part, one after the other");
+  for (const FAILS of ["test:worker:studio", "test:ui:1", "test:worker:admin"]) {
+    const result = sh(runPart, { TESTS: admin, FAILS });
+    const aggregate = sh(command("browser", "Every part passed"), { CHANGES: "success", RESULT: result.status === 0 ? "success" : "failure" });
+    assert.equal(aggregate.status === 0, FAILS !== "test:worker:admin", FAILS);
+  }
+  for (const CHANGES of ["success", "failure", "cancelled", "skipped", ""]) {
+    const passing = ["success", "failure", "cancelled", "skipped", ""].filter((RESULT) =>
+      sh(command("browser", "Every part passed"), { CHANGES, RESULT }).status === 0);
+    assert.deepEqual(passing, CHANGES === "success" ? ["success"] : []);
+  }
 });
 
 /** The parts of the typescript check, as the matrix of checks.yml has them: each one's share of worker/'s tests and its other checks. */
@@ -3522,6 +3639,26 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     assert.equal(other.status, 0, other.log);
     assert.deepEqual(other.outputs, every("true"), other.log);
   }
+
+  // Run the browser workflow's actual pipeline, including its pipefail on a bad diff.
+  const browser = (event: string, tip: string) => {
+    const output = join(dir, `browser-${n++}`);
+    const result = spawnSync("bash", ["-eo", "pipefail", "-c", commandOf(B, "changes", "Select browser tests and their screens")], {
+      cwd: repo, encoding: "utf8", env: { ...gitEnv, GITHUB_EVENT_NAME: event, BASE_SHA: beforeRename, HEAD_SHA: tip, GITHUB_OUTPUT: output },
+    });
+    return { status: result.status, output: readFileSync(output, "utf8") };
+  };
+  git("checkout", "--quiet", "--force", "-B", "pr", fork);
+  write(BROWSER_SELECTOR, readFileSync(join(REPO, BROWSER_SELECTOR), "utf8"));
+  write("worker/src/admin/pages.ts", "first");
+  const beforeRename = commit("include browser selector and admin page");
+  move("worker/src/admin/pages.ts", "studio/src/style.ts")();
+  const afterRename = commit("a rename between back offices");
+  assert.deepEqual(browser("pull_request", afterRename), { status: 0, output: 'tests=["test:worker:studio","test:worker:admin"]\nscreens=studio maintainer\npages=false\n' });
+  for (const event of ["push", "workflow_dispatch"]) {
+    assert.deepEqual(browser(event, afterRename), { status: 0, output: `tests=${JSON.stringify(browserParts())}\nscreens=pages card-proof studio maintainer\npages=true\n` });
+  }
+  assert.notEqual(browser("pull_request", "missing").status, 0);
 
   // The changes job of checks-ios.yml (#1084): the same script, with its one list. The reverse test steps
   // run when the pull request changes a file of that list, and on every other event.
