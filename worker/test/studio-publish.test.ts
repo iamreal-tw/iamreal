@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { Canvas, png } from "../src/raster.ts";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "./access.ts";
+import { block } from "./copy.ts";
 import { START } from "./records.ts";
 import { FACE_HEIGHT, FACE_WIDTH, FACE_CACHE, archivedFaceKey, FACES_CACHE, FACES_KEY, FACES_TYPE, faceKey, facePageCopyKey, facesOfLines } from "../src/face-list.ts";
 import { unlistOperation, type RelistQuery, type RelistStatus } from "../src/studio-listing.ts";
@@ -736,7 +737,10 @@ test("organize rejects cross-owner, mixed fields, bad names, duplicate names and
   const another = await publish({ ...work(), designer: asked.designer, series: { code: other.series.code } });
   assert.ok(another.came === "listed");
   const publicPage = await (await worker.fetch("/designers/" + asked.designer)).text();
-  for (const number of [series, other.series.code]) assert.ok(publicPage.includes("🌙".repeat(40) + "（" + number + "）"));
+  const label = block("designer-page.md", "同名系列")[0]!;
+  for (const number of [series, other.series.code]) {
+    assert.ok(publicPage.includes(label.replace("春日", "🌙".repeat(40)).replace("s-7k2q9fm4", number)));
+  }
   assert.equal((await arrange(await organize(asked, code, { kind: "move", series: other.series.code }))).series?.code, other.series.code);
 });
 

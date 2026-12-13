@@ -77,6 +77,8 @@ export const WORK_PROBLEMS = {
   agree: `請先閱讀卡面投稿及授權條款，再勾選「${AGREE_TO_TERMS}」。`,
   terms: "卡面投稿及授權條款已更新，請重新閱讀後再勾選同意。",
   series: "你選的系列已經不存在，請重新選擇。",
+  series_duplicate: "有多個同名系列，請依代號選擇要加入的系列。",
+  series_pending: "這個系列正在改名，請先查詢變更結果。",
   series_name: `請填寫新系列的名稱，最多 ${SERIES_NAME_MOST} 個字，不能換行。`,
   series_unclear: "你填了新系列的名稱，但沒有選「新的系列」。請選「新的系列」，或清空名稱。",
   delete_changed: "未刪除這件作品。請重新確認作品狀態。",
@@ -176,7 +178,7 @@ function uploadSeries(choices: readonly Series[], selected: string | null): Html
 <label for="upload-series">${BATCH_SERIES_COPY.label}</label>
 <select id="upload-series" name="series">
 <option value="none">${SERIES_COPY.none}</option>
-${choices.map(series => html`<option value="${series.id}"${series.id === selected ? html` selected` : ""}>${series.name}</option>`)}
+${choices.map(series => html`<option value="${series.id}"${series.id === selected ? html` selected` : ""}>${series.label ?? series.name}</option>`)}
 <option value="new">${SERIES_COPY.create}</option>
 </select>
 <div data-upload-series-name>
@@ -329,8 +331,8 @@ function wallGroups(works: readonly Work[], statuses: ReadonlyMap<string, WallSt
     const series = group[0]!.series;
     return html`<section>
 ${series || groups.size > 1 ? html`<div class="wall-series">
-<h3>${series?.name ?? "未加入系列"}</h3>
-${series && mayUpload ? html`<a class="desktop-only" data-upload-series="${series.id}" href="${wallAddress(filter)}${filter === "all" ? "?" : "&"}series=${series.id}#work-upload" aria-label="${BATCH_SERIES_COPY.addTo.replace("{series}", () => series.name)}">${BATCH_SERIES_COPY.add}</a>` : ""}
+<h3>${series?.label ?? series?.name ?? "未加入系列"}</h3>
+${series && mayUpload ? html`<a class="desktop-only" data-upload-series="${series.id}" href="${wallAddress(filter)}${filter === "all" ? "?" : "&"}series=${series.id}#work-upload" aria-label="${BATCH_SERIES_COPY.addTo.replace("{series}", () => series.label ?? series.name)}">${BATCH_SERIES_COPY.add}</a>` : ""}
 </div>` : ""}
 <ul class="works">
 ${group.map(work => html`<li>
@@ -748,7 +750,7 @@ export function savedPicture(work: Work, topics: Topics) {
 /** What a work was submitted with, once it cannot be changed. */
 const submittedPart = (work: Work, topics: Topics): Html => html`<dl>
 <dt>系列</dt>
-<dd>${work.series?.name ?? "不屬於任何系列"}</dd>
+<dd>${work.series?.label ?? work.series?.name ?? "不屬於任何系列"}</dd>
 <dt>分類</dt>
 <dd>${work.subjects.map(s => topics?.find(t => t.code === s)?.name ?? s).join("、")}</dd>
 </dl>`;
@@ -905,7 +907,7 @@ function seriesFields(series: readonly Series[], typed: SeriesTyped, publish: bo
 <legend>系列（選填）</legend>
 ${publish ? "" : html`<p class="note">作品上架時，系列的名稱會公開；上架之後，不能再換系列。</p>`}
 ${choice("none", SERIES_COPY.none)}
-${series.map((s) => choice(s.id, s.name))}
+${series.map((s) => choice(s.id, s.label ?? s.name))}
 ${choice("new", SERIES_COPY.create)}
 </fieldset>
 <label for="series-name">${SERIES_COPY.name}</label>

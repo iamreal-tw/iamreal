@@ -105,7 +105,6 @@ export interface SeriesOffer {
   /** Number of public series, listing, removal and update lines for this designer. */
   readonly version: number;
   readonly current: string | null;
-  readonly choices: readonly PublicSeries[];
 }
 export type SeriesChange =
   | { readonly kind: "create"; readonly name: string }

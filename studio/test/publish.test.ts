@@ -659,6 +659,7 @@ test("organize links a draft group only on use, renames every menu and resumes a
     const id = (await studio.stored()).series.find(s => s.name === "山林")!.id;
     assert.ok(typeof id === "string" && form.includes(id));
     const join = { version, action: "move", series: id, name: "" };
+    await studio.mails();
     await studio.setBackEnd(null);
     const bob = await signup("bob");
     await studio.setBackEnd("real");
@@ -677,6 +678,7 @@ test("organize links a draft group only on use, renames every menu and resumes a
     }
     const pending = await page(path);
     const operation = /name="operation" value="([0-9a-f]+)"/.exec(pending)![1]!;
+    assert.ok((await page(path + "?state=listed")).includes('/?state=listed#works'));
     assert.ok(pending.includes(copy[12]!) && pending.includes(copy[13]!));
     assert.ok((await (await post(url, { operation, action: "check" })).text()).includes(copy[14]!));
     const file = (await backEnd.files("faces/index.jsonl"))[0]!.bytes;
@@ -698,5 +700,40 @@ test("organize links a draft group only on use, renames every menu and resumes a
     assert.equal((await post(url, empty)).status, 303);
     assert.equal((await backEnd.faces.now()).faces[0]!.series, null);
     assert.ok((await page(other + "/submit")).includes("山景"));
+  });
+});
+
+test("organize cannot rename under a pending first publication or let a draft claim the pending name", async () => {
+  await withWorkers(async backEnd => {
+    const listed = await draft();
+    await post(listed + "/submit", consent);
+    const next = await draft();
+    const into = (path: string, name: string) => post(path, { name: "晨光", ink: "light", shade: "none", subject: "plants", series: "new", series_name: name });
+    assert.equal((await into(next, "春")).status, 303);
+    await studio.setBackEnd("throws");
+    await post(next + "/submit", { ...consent, revision: "3" });
+    await studio.setBackEnd("real");
+    const url = listed + "/series";
+    const version = async () => /name="version" value="(\d+)"/.exec(await page(url))![1]!;
+    assert.equal((await post(url, { version: await version(), action: "move", series: "new", name: "春" })).status, 303);
+    const series = (await backEnd.faces.now()).series[0]!.code;
+    const rename = async () => post(url, { version: await version(), action: "rename", name: "夏", series });
+    assert.equal((await rename()).status, 409);
+    assert.equal((await post(next + "/submit", { action: "retry", revision: "3" })).status, 303);
+    const third = await draft();
+    await backEnd.faces.failWrites("unconfirmed");
+    try {
+      assert.equal((await rename()).status, 200);
+    } finally {
+      await backEnd.faces.failWrites(false);
+    }
+    assert.equal((await into(third, "夏")).status, 400);
+    const operation = /name="operation" value="([a-f0-9]+)"/.exec(await page(url))![1]!;
+    assert.equal((await post(url, { operation, action: "retry" })).status, 303);
+    assert.equal((await into(third, "夏")).status, 303);
+    const stored = await studio.stored();
+    assert.equal(stored.series.length, 1);
+    assert.ok(stored.works.every(w => w.series === stored.series[0]!.id));
+    assert.deepEqual((await backEnd.faces.now()).faces.map(f => f.series), [series, series]);
   });
 });

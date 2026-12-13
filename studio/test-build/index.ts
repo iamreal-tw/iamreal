@@ -128,7 +128,7 @@ const backEnd: AskedByStudio = {
       current: { state: "unlisted", by: "designer", at: removed.get(code)!, reason: "requested",
         ...(testSettings.TEST_HOLD || !work ? { restriction: "copyright" as const, canRestore: false as const } : { canRestore: true as const, restoreVersion: "a".repeat(64),
           credit: "@" + work.threads, name: work.name, seriesName: work.series && "name" in work.series ? work.series.name : null, categories: work.categories }) } };
-    return { result: "written", first: { code, at, picture: `faces/${sha256}.png`, series: null }, version: 1, ...(work && { organize: { version: groupVersion, current: membership, choices: [...groups].map(([code, name]) => ({ code, name })) }, rename: { version: nameVersions.get(code)!, name: work.name } }), current: { state: "listed", at, canRestore: false } };
+    return { result: "written", first: { code, at, picture: `faces/${sha256}.png`, series: null }, version: 1, ...(work && { organize: { version: groupVersion, current: membership }, rename: { version: nameVersions.get(code)!, name: work.name } }), current: { state: "listed", at, canRestore: false } };
   },
   async proofsUsingFace(code, withStatus) {
     if (removed.has(code)) return { listedAt: null, proofs: [] };

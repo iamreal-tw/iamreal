@@ -307,8 +307,11 @@ async function organize(asked: WorkRequest, { token }: Designer, work: Work): Pr
   const status = await listingStatus(env, work.id, { token, time: now().getTime() });
   if (status.result !== "written" || status.current.state !== "listed" || !status.organize ||
       !Number.isSafeInteger(status.organize.version) || status.organize.version < 1) return post ? refused() : seeOther(detail);
-  const offer = status.organize;
-  const drafts = (await accounts.series(token, now().getTime())).filter(s => !s.code);
+  const local = await accounts.series(token, now().getTime());
+  const choices = local.flatMap(({ code, name }) => code ? [{ code, name }] : []);
+  const offer = { ...status.organize, choices };
+  if (offer.current && !choices.some(s => s.code === offer.current)) return refused();
+  const drafts = local.filter(s => !s.code);
   if (!form) return page(200, seriesPage(setting, work, query, { offer, drafts }));
   if (form.get("version") !== String(offer.version)) return refused();
   const action = form.get("action");
@@ -751,7 +754,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       if (typeof saved !== "string") {
         return autosave ? json(200, savedSettings(saved, await accounts.series(token, now().getTime()), topics, !!await publicationTerms(env))) : seeOther(workAddress(work.id) + (step === "details" ? "/submit" : ""));
       }
-      if (saved === "series") return refused("series");
+      if (saved !== "changed") return refused(saved);
       if (versioned) return saveChanged();
     }
     return notChanged(asked, token, of);

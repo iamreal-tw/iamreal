@@ -143,12 +143,19 @@ export async function publishWork(env: Env, setting: StudioSetting, work: Public
   return await sendMail(env, setting, kept.email, { kind: "published", code, picture, unlisted }) ? "listed" : "not_mailed";
 }
 
+async function editResult<T extends { result: string }>(
+  action: "confirm" | "check" | "retry", check: () => Promise<T>, write: () => Promise<T>,
+): Promise<T> {
+  if (action === "confirm") return write();
+  const answer = await check();
+  return action === "retry" && (answer.result === "not_written" || answer.result === "recover") ? write() : answer;
+}
+
 /** Preserve the stored operation until the back end confirms the public value. */
 export async function organizeWork(env: Env, id: string, edit: Organize, action: "confirm" | "check" | "retry") {
   const backend = env.BACK_END as unknown as AskedByStudio;
   try {
-    let answer = action === "confirm" ? await backend.organize(edit) : await backend.organizeStatus(edit);
-    if (action === "retry" && (answer.result === "not_written" || answer.result === "recover")) answer = await backend.organize(edit);
+    const answer = await editResult(action, () => backend.organizeStatus(edit), () => backend.organize(edit));
     if (answer.result === "not_written" || answer.result === "recover") return "retry";
     if (answer.result === "refused" || answer.result === "duplicate") {
       await accountsOf(env).finishSeries(id, edit, "refused");
@@ -167,10 +174,7 @@ export async function organizeWork(env: Env, id: string, edit: Organize, action:
 export async function renameWork(env: Env, id: string, request: Rename, action: "confirm" | "check" | "retry") {
   const backend = env.BACK_END as unknown as AskedByStudio;
   try {
-    let answer = action === "confirm" ? await backend.rename(request) : await backend.renameStatus(request);
-    if (action === "retry" && (answer.result === "recover" || answer.result === "not_written")) {
-      answer = await backend.rename(request);
-    }
+    const answer = await editResult(action, () => backend.renameStatus(request), () => backend.rename(request));
     if (answer.result === "recover" || answer.result === "not_written") return "retry";
     if (answer.result === "refused") {
       await accountsOf(env).finishRename(id, request.operation, null);

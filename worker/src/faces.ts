@@ -102,8 +102,7 @@ function seriesOffer(text: string, face: Face): SeriesOffer {
     if (line.action === "series" ? line.designer === face.designer :
         (line.action === "list" || line.action === "update" || line.action === "unlist") && codes.has(line.code)) version++;
   }
-  const choices = seriesOfLines(text).filter(s => s.designer === face.designer).map(({ code, name }) => ({ code, name }));
-  return { version, current: face.series, choices };
+  return { version, current: face.series };
 }
 
 interface FaceRow extends Record<string, SqlStorageValue> {
@@ -893,11 +892,12 @@ export class Faces extends DurableObject<Env> {
       const text = await inTime(file.text());
       const offer = seriesOffer(text, face);
       if (offer.version !== version || !await this.#checkMembers(text, query)) return pending ? unavailable : refused;
-      const sameName = offer.choices.filter(s => "name" in change && s.name === change.name);
+      const choices = seriesOfLines(text).filter(s => s.designer === designer);
+      const sameName = choices.filter(s => "name" in change && s.name === change.name);
       const target = change.kind === "create" ? sameName[0]?.code : change.series;
       if (change.kind === "create" && sameName.length > 1) return { result: "duplicate" };
-      if (target && !offer.choices.some(s => s.code === target)) return refused;
-      for (const group of offer.choices) {
+      if (target && !choices.some(s => s.code === target)) return refused;
+      for (const group of choices) {
         const stored = this.#series(group.code);
         if (!stored || stored.designer !== designer || stored.name !== group.name) return unavailable;
       }

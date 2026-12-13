@@ -1,11 +1,11 @@
 import { html } from "../../worker/src/pages/html.ts";
-import type { SeriesOffer } from "../../worker/src/studio-listing.ts";
+import type { PublicSeries, SeriesOffer } from "../../worker/src/studio-listing.ts";
 import { page } from "./pages.ts";
 import type { StudioSetting } from "./setting.ts";
 import type { Series, Work } from "./work.ts";
 
 type SeriesForm = {
-  offer: SeriesOffer;
+  offer: SeriesOffer & { choices: PublicSeries[] };
   drafts: readonly Series[];
   problem?: "invalid" | "duplicate" | "unclear";
   input?: string;
@@ -26,12 +26,12 @@ export function seriesPage(setting: StudioSetting, work: Work, query: string, st
 <input type="hidden" name="operation" value="${state.operation}">
 ${state.retry ? html`<button name="action" value="retry">重試這次變更</button>`
     : html`<button name="action" value="check">查詢變更結果</button>`}
-</form>${back}`);
+</form><p><a href="/${query}#works">回到作品管理</a></p>`);
   const { offer, drafts, problem, input = "" } = state;
   const current = offer.choices.find(s => s.code === offer.current);
   const selected = state.selected ?? offer.current ?? "none";
   const option = (id: string, name: string) => html`<option value="${id}"${id === selected ? html` selected` : ""}>${name}</option>`;
-  const label = (s: SeriesOffer["choices"][number]) => offer.choices.some(g => g.code !== s.code && g.name === s.name)
+  const label = (s: PublicSeries) => offer.choices.some(g => g.code !== s.code && g.name === s.name)
     ? `${s.name}（${s.code}）` : s.name;
   const version = html`<input type="hidden" name="version" value="${offer.version}">`;
   const nameField = (rename: boolean) => {

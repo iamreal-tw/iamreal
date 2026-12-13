@@ -160,6 +160,7 @@ interface WorkRow extends Record<string, SqlStorageValue> {
   picture: string | null;
   series: string | null;
   series_name: string | null;
+  series_label: string | null;
 }
 
 const workOfRow = (r: WorkRow): Work => ({
@@ -173,16 +174,21 @@ const workOfRow = (r: WorkRow): Work => ({
   revision: r.revision,
   pictureVersion: r.picture_version,
   state: r.state as WorkState,
-  series: r.series === null || r.series_name === null ? null : { id: r.series, name: r.series_name },
+  series: r.series === null || r.series_name === null ? null : {
+    id: r.series, name: r.series_name,
+    ...(r.series_label && r.series_label !== r.series_name ? { label: r.series_label } : {}),
+  },
   submitted: r.submitted,
   reason: r.reason,
   reasonRules: r.reason_rules === null ? [] : JSON.parse(r.reason_rules) as readonly string[],
   ...(r.takedown_for === null ? {} : { takedownFor: r.takedown_for }),
   listed: r.listed === null || r.listed_code === null || r.picture === null ? null : { at: r.listed, code: r.listed_code, picture: r.picture },
 });
+type SeriesProblem = "series" | "series_duplicate" | "series_pending";
+
 /** What `workOfRow` reads, of WORK_TABLES. Only the public code of a listed face is read for its designer. */
 const SERIES_LABEL = "CASE WHEN s.code IS NOT NULL AND EXISTS (SELECT 1 FROM series t WHERE t.designer = s.designer AND t.name = s.name AND t.id != s.id) THEN s.name || '（' || s.code || '）' ELSE s.name END";
-const WORK_COLUMNS = "w.id AS id, w.name AS name, w.ink AS ink, w.shade AS shade, w.subjects AS subjects, w.contrasts AS contrasts, w.appearance_contrasts AS appearance_contrasts, w.picture_version AS picture_version, w.revision AS revision, w.state AS state, w.submitted AS submitted, w.reason AS reason, w.reason_rules AS reason_rules, w.takedown_for AS takedown_for, w.listed AS listed, CASE WHEN w.state = 'listed' THEN w.code END AS listed_code, w.picture AS picture, w.series AS series, " + SERIES_LABEL + " AS series_name";
+const WORK_COLUMNS = "w.id AS id, w.name AS name, w.ink AS ink, w.shade AS shade, w.subjects AS subjects, w.contrasts AS contrasts, w.appearance_contrasts AS appearance_contrasts, w.picture_version AS picture_version, w.revision AS revision, w.state AS state, w.submitted AS submitted, w.reason AS reason, w.reason_rules AS reason_rules, w.takedown_for AS takedown_for, w.listed AS listed, CASE WHEN w.state = 'listed' THEN w.code END AS listed_code, w.picture AS picture, w.series AS series, s.name AS series_name, " + SERIES_LABEL + " AS series_label";
 const WORK_TABLES = "works w LEFT JOIN series s ON s.id = w.series";
 
 /** What submitting a work came to: `locked` for one that is submitted already, `changed` for one that is not the one the page showed, `missing` for one that lacks something (work.ts, `missingOf`). */
@@ -901,7 +907,7 @@ export class Accounts extends DurableObject<Env> {
   }
 
   /** Adds a work to the session's account and gives its ID, or why it may have none more: looked at again here, as two uploads may have come at once. */
-  async addWork(token: string, fields: WorkFields, measurements: AppearanceContrasts, pictures: Pictures, time: number, operation: string | null, choice?: SeriesChoice): Promise<DraftUploadResult | UploadRefusal | "series"> {
+  async addWork(token: string, fields: WorkFields, measurements: AppearanceContrasts, pictures: Pictures, time: number, operation: string | null, choice?: SeriesChoice): Promise<DraftUploadResult | UploadRefusal | SeriesProblem> {
     const session = await tokenHash(token);
     const id = hex(crypto.getRandomValues(new Uint8Array(16)).buffer);
     return this.ctx.storage.transactionSync(() => {
@@ -913,6 +919,7 @@ export class Accounts extends DurableObject<Env> {
       if (full !== null) return full;
       const series = choice === undefined ? null : this.#seriesId(designer, choice);
       if (series === undefined) return "series";
+      if (series === "series_duplicate" || series === "series_pending") return series;
       this.ctx.storage.sql.exec("INSERT INTO works (id, designer, made, name, ink, shade, subjects, contrasts, appearance_contrasts, series, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)", id, designer, time, fields.name, fields.ink, SHADE_LEVELS[fields.shade].storedCode, JSON.stringify(fields.subjects), JSON.stringify(measurements[appearanceOf(fields)]), JSON.stringify(measurements), series);
       this.#keepPictures(id, pictures);
       if (operation !== null) this.ctx.storage.sql.exec(
@@ -930,7 +937,7 @@ export class Accounts extends DurableObject<Env> {
    * (work.ts, `mayChange`). If a series was chosen, keeps it in the same
    * transaction; an unavailable series leaves the entire work unchanged.
    */
-  async changeWork(token: string, of: Work, fields: WorkFields, measurements: AppearanceContrasts, pictures: Pictures | null, time: number, choice?: SeriesChoice): Promise<Work | "changed" | "series"> {
+  async changeWork(token: string, of: Work, fields: WorkFields, measurements: AppearanceContrasts, pictures: Pictures | null, time: number, choice?: SeriesChoice): Promise<Work | "changed" | SeriesProblem> {
     const session = await tokenHash(token);
     return this.ctx.storage.transactionSync(() => {
       const designer = this.#confirmed(session, time);
@@ -938,6 +945,7 @@ export class Accounts extends DurableObject<Env> {
       const sql = this.ctx.storage.sql;
       const series = choice === undefined ? of.series?.id ?? null : this.#seriesId(designer, choice);
       if (series === undefined) return "series";
+      if (series === "series_duplicate" || series === "series_pending") return series;
       const { rowsWritten } = sql.exec(
         "UPDATE works SET name = ?, ink = ?, shade = ?, subjects = ?, contrasts = ?, series = ?, revision = revision + 1 WHERE id = ? AND designer = ? AND revision = ? AND state IN ('draft', 'returned')",
         fields.name,
@@ -988,7 +996,7 @@ export class Accounts extends DurableObject<Env> {
   async series(token: string, time: number): Promise<(Series & { code: string | null })[]> {
     const designer = this.#confirmed(await tokenHash(token), time);
     return this.ctx.storage.sql.exec<Series & { code: string | null } & Record<string, SqlStorageValue>>(
-      `SELECT id, code, ${SERIES_LABEL} AS name FROM series s WHERE designer = ? ORDER BY name, code`, designer).toArray();
+      `SELECT id, code, name, ${SERIES_LABEL} AS label FROM series s WHERE designer = ? ORDER BY name, code`, designer).toArray();
   }
 
   /** A new series whose name already exists is the existing one. */
@@ -997,7 +1005,9 @@ export class Accounts extends DurableObject<Env> {
     const sql = this.ctx.storage.sql;
     if (choice.kind === "new") {
       const matches = sql.exec<{ id: string }>("SELECT id FROM series WHERE designer = ? AND name = ?", designer, choice.name).toArray();
-      if (matches.length) return matches.length === 1 ? matches[0]!.id : undefined;
+      if (matches.length) return matches.length === 1 ? matches[0]!.id : "series_duplicate";
+      if (sql.exec(`SELECT 1 FROM works WHERE designer = ? AND json_extract(organizing, '$.change.kind') = 'rename'
+        AND json_extract(organizing, '$.change.name') = ?`, designer, choice.name).toArray().length) return "series_pending";
       const id = hex(crypto.getRandomValues(new Uint8Array(8)).buffer);
       sql.exec("INSERT INTO series (id, designer, name) VALUES (?, ?, ?)", id, designer, choice.name);
       return id;
@@ -1026,6 +1036,10 @@ export class Accounts extends DurableObject<Env> {
     if (change.kind === "rename" && sql.exec(
       "SELECT 1 FROM series WHERE designer = ? AND name = ? AND (code IS NULL OR code != ?)",
       owner, change.name, change.series).toArray().length) return "duplicate";
+    // A publication frozen by name must resolve against that name before it can change.
+    if (change.kind === "rename" && sql.exec(`SELECT 1 FROM publications p JOIN works w ON w.id = p.work
+      JOIN series s ON w.series = s.id WHERE w.designer = ? AND s.code = ? AND p.result = 'pending'
+      AND json_extract(p.snapshot, '$.series.name') IS NOT NULL`, owner, change.series).toArray().length) return "refused";
     const saved = sql.exec(
       `UPDATE works SET organizing = ? WHERE id = ? AND designer = ? AND code = ? AND state = 'listed'
        AND revision = ? AND renaming IS NULL
@@ -1133,6 +1147,8 @@ export class Accounts extends DurableObject<Env> {
       const work = workOfRow(row);
       if (!mayChange(work) || missingOf(work).length) return null;
       const { name, ink, shade, subjects, series } = work;
+      if (series && sql.exec(`SELECT 1 FROM works WHERE designer = ? AND json_extract(organizing, '$.change.kind') = 'rename'
+        AND json_extract(organizing, '$.change.series') = ?`, designer, row.series_code).toArray().length) return null;
       const operation = hex(crypto.getRandomValues(new Uint8Array(16)).buffer);
       const snapshot: Omit<Publication, "picture"> = {
         id, designer, operation, revision, terms, rights: true, agree: true, threads, name, ink, shade: ink === "dark" ? "none" : shade, categories: subjects,
@@ -1250,6 +1266,8 @@ export class Accounts extends DurableObject<Env> {
       const row = sql.exec<{ email: string; state: WorkState; revision: number }>("SELECT a.email AS email, w.state AS state, w.revision FROM works w JOIN accounts a ON a.designer = w.designer WHERE w.id = ?", id).toArray()[0];
       if (row === undefined) return null;
       if (row.state === "listed") return "listed";
+      if (sql.exec(`SELECT 1 FROM works w JOIN series s ON s.id = w.series
+        WHERE w.id = ? AND s.code IS NOT NULL AND s.code IS NOT ?`, id, face.series).toArray().length) return null;
       if (typeof recovery === "object" || row.state === "publishing") {
         if (typeof recovery !== "object" || row.state !== "publishing" || !sql.exec(
           "UPDATE publications SET result = 'listed' WHERE operation = ? AND work = ? AND revision = ? AND result = 'pending'",
