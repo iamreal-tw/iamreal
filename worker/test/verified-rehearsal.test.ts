@@ -374,3 +374,15 @@ test("the failure marker is emitted only for an unavailable lookup", (t) => {
   assert.equal(f.call("select", a, { GITHUB_OUTPUT: file }).exit, 1);
   assert.equal(readFileSync(file, "utf8").trim(), "retryable=true");
 });
+
+test("a still-running Android source on a historical base cannot claim a timeout", (t) => {
+  const f = fixture(t);
+  const a = run(f.commit("A"), 10, "success");
+  f.add(a, children(a));
+  f.add(run(a.head_sha, 11, "in_progress", android));
+  const c = f.add(run(f.commit("C"), 30));
+  const file = join(f.cwd, "retry-output");
+  const result = f.call("plan", c, { GITHUB_OUTPUT: file });
+  assert.equal(result.reason, "android_native_in_progress");
+  assert.equal(readFileSync(file, "utf8"), "");
+});

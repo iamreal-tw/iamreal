@@ -122,8 +122,9 @@ def android_source(sha, data, commits, wait=False):
     for poll in range(16):
         reader.runs.cache_clear()
         result = reader.native_result(sha, data["workflows"][reader.ANDROID], commits)
-        if not wait or result["state"] != "in_progress" or poll == 15:
+        if not wait or result["state"] != "in_progress":
             break
+        require(poll < 15, "android_timeout")
         time.sleep(60)
     require(result["state"] == "success", "android_" + result["reason"])
     source = result["sources"][0]
@@ -324,7 +325,7 @@ def report(mode, result):
         return
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
         if result.get("action") == "stop":
-            if mode in ("select", "plan") and result["reason"] in ("api_error", "android_native_in_progress"):
+            if mode in ("select", "plan") and result["reason"] in ("api_error", "android_timeout"):
                 print("retryable=true", file=output)
             return
         if mode == "select":
