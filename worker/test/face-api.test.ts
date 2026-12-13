@@ -237,9 +237,10 @@ describe("the image of a card", () => {
     const res = await post("/api/v1/card-image", { short_id: CARD_A, ordinal: 1 });
     assert.equal(res.status, 200, await res.clone().text());
     assert.deepEqual([res.headers.get("Content-Type"), res.headers.get("Cache-Control")], ["image/png", "no-store"]);
+    const pixels = readPng(new Uint8Array(await res.arrayBuffer())).rgb;
     const link = await worker.fetch(`/p/${CARD_A}/card.png?v=${cardVersion("alice", "2026-11-06", 1)}`);
     assert.equal(link.status, 200);
-    assert.ok(readPng(new Uint8Array(await res.arrayBuffer())).rgb.equals(readPng(new Uint8Array(await link.arrayBuffer())).rgb));
+    assert.ok(pixels.equals(readPng(new Uint8Array(await link.arrayBuffer())).rgb));
     await worker.faces.choose(SCOPED_A, "black-bear");
     try {
       const chosen = readPng(new Uint8Array(await (await post("/api/v1/card-image", { short_id: CARD_A, ordinal: 1 })).arrayBuffer()));
@@ -300,9 +301,10 @@ describe("a short ID of two cards", () => {
     });
     // The page of the short ID has no link preview of its own; each card's image is drawn all the same.
     const alice = await post("/api/v1/card-image", { short_id: CARD_A, ordinal: 3 });
+    const aliceImage = Buffer.from(await alice.arrayBuffer());
     const bob = await post("/api/v1/card-image", { short_id: CARD_A, ordinal: 1 });
     assert.deepEqual([alice.status, bob.status], [200, 200]);
-    assert.ok(!Buffer.from(await alice.arrayBuffer()).equals(Buffer.from(await bob.arrayBuffer())));
+    assert.ok(!aliceImage.equals(Buffer.from(await bob.arrayBuffer())));
     assert.equal((await post("/api/v1/card-image", { short_id: CARD_A, ordinal: 2 })).status, 404, "the withdrawn card");
   });
 });

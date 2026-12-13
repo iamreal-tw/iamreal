@@ -881,8 +881,8 @@ describe("with a stand-in for the back end", () => {
     assert.match(await page(`/works/${id}`, alice), /公開清單上還沒有/);
     const no = await remove(id, alice);
     assert.equal(no.status, 409);
-    assert.equal((await stored()).state, "approved");
     assert.ok((await no.text()).includes("這件作品已通過審核，不能刪除。"));
+    assert.equal((await stored()).state, "approved");
     const works = await review(`/admin/works?status=${id}`);
     assert.ok(works.includes("現在沒有等待審核的作品。") && works.includes("<h2>已通過審核、待核對的作品</h2>") && works.includes(`action="/admin/works/${id}/list"`));
 

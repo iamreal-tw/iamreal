@@ -506,12 +506,14 @@ describe("what the back end writes down about a request", () => {
       const logged = worker.logLines().length;
       const sent = { headers: { "X-Forwarded-For": "203.0.113.7", "CF-Connecting-IP": "203.0.113.7", "User-Agent": "a-browser-of-the-test/1.0", Cookie: "session=of-the-test" } };
       const challenge = ((await jsonOf(await worker.fetch("/api/v1/challenges", { method: "POST", ...sent }))) as { challenge: string }).challenge;
-      const answers: Response[] = [
-        await worker.fetch("/api/v1/config", sent),
-        await worker.fetch("/api/v1/card-state", { method: "POST", body: JSON.stringify({ scope_string: TEST_SCOPE, scoped_id: CARD }), ...sent }),
-        await worker.fetch("/api/v1/card-state", { method: "POST", body: JSON.stringify({ scope_string: TEST_SCOPE, scoped_id: OTHER_CARD, username: "alice", challenge }), ...sent }),
-        await worker.fetch(`/api/v1/card-state/${CARD}?challenge=${challenge}`, sent),
-        await worker.fetch("/api/v1/challenges", sent),
+      const answerText = async (res: Response) =>
+        [await res.text(), ...[...res.headers].map(([name, value]) => `${name}: ${value}`)].join("\n");
+      const answers = [
+        await answerText(await worker.fetch("/api/v1/config", sent)),
+        await answerText(await worker.fetch("/api/v1/card-state", { method: "POST", body: JSON.stringify({ scope_string: TEST_SCOPE, scoped_id: CARD }), ...sent })),
+        await answerText(await worker.fetch("/api/v1/card-state", { method: "POST", body: JSON.stringify({ scope_string: TEST_SCOPE, scoped_id: OTHER_CARD, username: "alice", challenge }), ...sent })),
+        await answerText(await worker.fetch(`/api/v1/card-state/${CARD}?challenge=${challenge}`, sent)),
+        await answerText(await worker.fetch("/api/v1/challenges", sent)),
       ];
       // A record that is written, the same one again, one whose proof does not verify, and one that cannot be read.
       const record = { scope_string: TEST_SCOPE, scoped_id: CARD, accounts: [{ platform: "threads", username: "alice", salt: "000G40R40M30E209185GR38E1W" }], challenge, issuer: "G3", smt_root: root, circuit: circuitOf("G3"), proof: GOOD_PROOF };
@@ -519,12 +521,11 @@ describe("what the back end writes down about a request", () => {
       for (const [body, status] of [[record, 201], [record, 400], [{ ...record, challenge: second, proof: BAD_PROOF }, 400], [{ ...record, challenge: second, username: "alice" }, 400]] as const) {
         const res = await worker.fetch("/api/v1/records", { method: "POST", body: JSON.stringify(body), ...sent });
         assert.equal(res.status, status);
-        answers.push(res);
+        answers.push(await answerText(res));
       }
-      answers.push(await worker.fetch("/api/v1/records", sent));
+      answers.push(await answerText(await worker.fetch("/api/v1/records", sent)));
       // The state of the card names its account, as it must; nothing else that came in is in any answer.
-      for (const res of answers) {
-        const text = [await res.text(), ...[...res.headers].map(([name, value]) => `${name}: ${value}`)].join("\n");
+      for (const text of answers) {
         for (const secret of [challenge, second, CARD, OTHER_CARD, root, GOOD_PROOF.slice(0, 64), "203.0.113.7", "a-browser-of-the-test", "of-the-test"]) assert.ok(!text.includes(secret), `an answer holds ${secret}`);
       }
       assert.deepEqual(worker.logLines().slice(logged), []);
@@ -540,12 +541,13 @@ describe("what the back end writes down about a request", () => {
       const challenge = await issue(worker);
       await worker.proofLog.breakTables();
 
-      const failed = [
-        await worker.fetch("/api/v1/challenges", { method: "POST", headers: { "X-Forwarded-For": "203.0.113.7" } }),
-        await worker.fetch("/api/v1/card-state", { method: "POST", body: JSON.stringify({ scope_string: TEST_SCOPE, scoped_id: CARD }), headers: { "X-Forwarded-For": "203.0.113.7" } }),
+      const requests = [
+        () => worker.fetch("/api/v1/challenges", { method: "POST", headers: { "X-Forwarded-For": "203.0.113.7" } }),
+        () => worker.fetch("/api/v1/card-state", { method: "POST", body: JSON.stringify({ scope_string: TEST_SCOPE, scoped_id: CARD }), headers: { "X-Forwarded-For": "203.0.113.7" } }),
       ];
       const ids: string[] = [];
-      for (const res of failed) {
+      for (const request of requests) {
+        const res = await request();
         assert.equal(res.status, 500);
         assert.equal(res.headers.get("Content-Type"), "application/json");
         assert.equal(res.headers.get("Cache-Control"), "no-store");
@@ -927,6 +929,12 @@ describe("a stored state of a card that the rules cannot have left", () => {
 describe("the setting that says which proof log the environment serves", () => {
   const cardState = (worker: TestWorker, scope: string): Promise<Response> => worker.fetch("/api/v1/card-state", { method: "POST", body: JSON.stringify({ scope_string: scope, scoped_id: CARD }) });
 
+  async function internalErrorId(res: Response) {
+    assert.equal(res.status, 500);
+    assert.deepEqual(await jsonOf(res), { error: "internal" });
+    return res.headers.get("X-Request-Id");
+  }
+
   // The name of a test log's object starts with `test-`, that of the production log's does not.
   const WRONG: [why: string, kind: string, name: string][] = [
     ["a kind that names no proof log", "staging", "test-1"],
@@ -944,23 +952,19 @@ describe("the setting that says which proof log the environment serves", () => {
       const worker = await startWorker({ settings: { PROOF_LOG_KIND: kind, PROOF_LOG_OBJECT_NAME: name } });
       try {
         await worker.setClock(NOON);
-        const answers = [
-          await worker.fetch("/api/v1/challenges", { method: "POST" }),
-          await cardState(worker, TEST_SCOPE),
-          await cardState(worker, PRODUCTION_SCOPE),
-          await worker.fetch("/api/v1/config"),
+        const ids = [
+          await internalErrorId(await worker.fetch("/api/v1/challenges", { method: "POST" })),
+          await internalErrorId(await cardState(worker, TEST_SCOPE)),
+          await internalErrorId(await cardState(worker, PRODUCTION_SCOPE)),
+          await internalErrorId(await worker.fetch("/api/v1/config")),
         ];
-        for (const res of answers) {
-          assert.equal(res.status, 500);
-          assert.deepEqual(await jsonOf(res), { error: "internal" });
-        }
         assert.deepEqual(
           failuresIn(worker).map((l) => [l.endpoint, l.where, l.id]),
           [
-            ["/api/v1/challenges", "settings", answers[0]!.headers.get("X-Request-Id")],
-            ["/api/v1/card-state", "settings", answers[1]!.headers.get("X-Request-Id")],
-            ["/api/v1/card-state", "settings", answers[2]!.headers.get("X-Request-Id")],
-            ["/api/v1/config", "settings", answers[3]!.headers.get("X-Request-Id")],
+            ["/api/v1/challenges", "settings", ids[0]],
+            ["/api/v1/card-state", "settings", ids[1]],
+            ["/api/v1/card-state", "settings", ids[2]],
+            ["/api/v1/config", "settings", ids[3]],
           ],
         );
         // What does not need the settings is as ever.
@@ -1028,20 +1032,16 @@ describe("the setting that says which proof log the environment serves", () => {
       await worker.proofLog.setStoredSchemaVersion("another");
       await worker.proofLog.restart();
 
-      const refuse = async (): Promise<Response[]> => {
-        const answers = [await worker.fetch("/api/v1/challenges", { method: "POST" }), await cardState(worker, TEST_SCOPE)];
-        for (const res of answers) {
-          assert.equal(res.status, 500);
-          assert.deepEqual(await jsonOf(res), { error: "internal" });
-        }
-        return answers;
-      };
+      const refuse = async () => [
+        await internalErrorId(await worker.fetch("/api/v1/challenges", { method: "POST" })),
+        await internalErrorId(await cardState(worker, TEST_SCOPE)),
+      ];
       const refused = await refuse();
       assert.deepEqual(
         failuresIn(worker).map((l) => [l.endpoint, l.where, l.id]),
         [
-          ["/api/v1/challenges", "schema", refused[0]!.headers.get("X-Request-Id")],
-          ["/api/v1/card-state", "schema", refused[1]!.headers.get("X-Request-Id")],
+          ["/api/v1/challenges", "schema", refused[0]],
+          ["/api/v1/card-state", "schema", refused[1]],
         ],
       );
       // What does not ask the object is as ever: config, which the Worker answers by itself, and the paths that are no endpoint.
@@ -1078,10 +1078,10 @@ describe("the setting that says which proof log the environment serves", () => {
       // As a deploy with the wrong setting would: the setting changes and the object starts again.
       await worker.setSettings({ PROOF_LOG_KIND: "production" });
       await worker.proofLog.restart();
-      for (const res of [await worker.fetch("/api/v1/challenges", { method: "POST" }), await cardState(worker, PRODUCTION_SCOPE), await cardState(worker, TEST_SCOPE), await worker.fetch("/api/v1/config")]) {
-        assert.equal(res.status, 500);
-        assert.deepEqual(await jsonOf(res), { error: "internal" });
-      }
+      await internalErrorId(await worker.fetch("/api/v1/challenges", { method: "POST" }));
+      await internalErrorId(await cardState(worker, PRODUCTION_SCOPE));
+      await internalErrorId(await cardState(worker, TEST_SCOPE));
+      await internalErrorId(await worker.fetch("/api/v1/config"));
       assert.deepEqual(failuresIn(worker).map((l) => l.where), ["settings", "settings", "settings", "settings"]);
 
       // The object was stopped and nothing has started it since: with the setting put back it starts from what it stored.
