@@ -168,6 +168,9 @@ pnpm screens pages    # 只拍訪客的頁面，一分鐘以內
 | `studio-save-error-1024.png`、`studio-save-error-1440.png`、`studio-save-error-1920.png` | 自動儲存失敗，可以重試 | 實作版 |
 | `studio-conflict-1024.png`、`studio-conflict-1440.png`、`studio-conflict-1920.png` | 另一個分頁已經儲存新版的作品 | 實作版 |
 | `studio-works-desktop.png`、`studio-works-phone.png` | 登入之後，有一件作品 | 實作版 |
+| `studio-upload-selection-1024.png`、`studio-upload-selection-1440.png`、`studio-upload-selection-1920.png` | 六張圖的縮圖、尺寸、轉檔和檢查結果，焦點在第二張的「確認轉檔」 | 實作版 |
+| `studio-upload-results-1024.png`、`studio-upload-results-1440.png`、`studio-upload-results-1920.png` | 批次上傳後，保留逐張結果並在作品管理顯示新增的草稿 | 實作版 |
+| `studio-upload-no-room-1024.png`、`studio-upload-no-room-1440.png`、`studio-upload-no-room-1920.png` | 另一個分頁用掉最後一個名額，提示目前沒有建立草稿 | 實作版 |
 | `studio-submit-desktop.png`、`studio-submit-phone.png` | 送審：投稿的條款 | 實作版 |
 | `studio-publish-details-1024.png`、`studio-publish-details-1440.png`、`studio-publish-details-1920.png` | 自行發布前的作品資料、署名、系列和分類 | 實作版 |
 | `studio-publish-missing-1024.png`、`studio-publish-missing-1440.png`、`studio-publish-missing-1920.png` | 發布前尚未填寫名稱和分類的提示 | 實作版 |

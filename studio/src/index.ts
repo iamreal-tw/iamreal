@@ -56,7 +56,7 @@ import { measureKept, previewOf, takePicture } from "./picture.ts";
 import { type RouteKey, routeOf } from "./routes.ts";
 import { type CodeLimits, type StudioSetting, codeLimitsOf, isReviewSetting, isStudioSetting } from "./setting.ts";
 import { STUDIO_CSS } from "./style.ts";
-import { Uploads } from "./uploads.ts";
+import { type DraftUploadResult, isUploadOperation, Uploads } from "./uploads.ts";
 import { publicationTerms, TERMS_SHA256 } from "./terms.ts";
 import { type PictureKind, type SeriesChoice, type Topics, type Work, type WorkFields, allowedSubjects, completeAppearances, firstAppearance, isAppearance, mayChange, readTopics, wordsForAppearance } from "./work.ts";
 import { WORK_PROBLEMS, type SeriesTyped, type WallStatus, type WorkProblem, deskPage, hasNewPictureForm, savedPicture, savedSettings, publicationPage, relistPage, unlistPage, submitPage, wallAddress, wallQuery, workPage } from "./work-pages.ts";
@@ -187,7 +187,7 @@ async function showDesk({ env, setting, request }: Asked, { token, account }: De
   const status = problem === null ? 200 : statusOf(problem);
   const body = deskPage(setting, account, works, problem, await listingStatuses(env, works, { token }), new URL(request.url).searchParams.get("state"));
   return hasNewPictureForm(works)
-    ? answer(status, { ...PICTURE_FORM_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body)
+    ? answer(status, { ...EDITOR_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body)
     : page(status, body);
 }
 
@@ -349,12 +349,12 @@ const UPLOADS = new Uploads();
  * its file, and `refused` answers why there is none. Counted, and looked at
  * for whether it may be uploaded, before anything of it is read.
  */
-async function upload({ request, env }: Asked, { token }: Designer, another: boolean, refused: (problem: WorkProblem) => Response | Promise<Response>, takes: (file: Uint8Array) => Promise<Response>): Promise<Response> {
+async function upload({ request, env }: Asked, { token }: Designer, another: boolean, refused: (problem: WorkProblem) => Response | Promise<Response>, takes: (file: Uint8Array) => Promise<Response>, operation: string | null = null): Promise<Response> {
   const done = UPLOADS.start(now().getTime());
   if (done === null) return refused("busy");
   try {
-    const no = await accountsOf(env).mayUpload(token, another, now().getTime());
-    if (no !== null) return await refused(no);
+    const admission = await accountsOf(env).mayUpload(token, another, now().getTime(), operation);
+    if (admission !== null) return typeof admission === "string" ? await refused(admission) : json(200, admission);
     const file = await fileOf(request, "picture", FACE_MOST_BYTES);
     if (file === null) return text(400, "bad request\n");
     return await (typeof file === "string" ? refused(file) : takes(file));
@@ -548,18 +548,29 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (token !== null) await accountsOf(env).logout(token);
     return seeOther("/login", { "Set-Cookie": NO_SESSION_COOKIE });
   },
+  "GET /works/upload": forDesigner(async ({ request, env }, { token }) => {
+    const operation = new URL(request.url).searchParams.get("operation");
+    if (operation !== null && !isUploadOperation(operation)) return text(400, "bad request\n");
+    const status = await accountsOf(env).draftUploadStatus(token, now().getTime(), operation);
+    return status === null ? seeOther("/login") : json(200, status);
+  }),
   "POST /works": forDesigner(async (asked, designer) => {
+    const operation = new URL(asked.request.url).searchParams.get("operation");
+    if (operation !== null && !isUploadOperation(operation)) return text(400, "bad request\n");
     const accounts = accountsOf(asked.env);
-    const refused = (problem: WorkProblem): Promise<Response> => showDesk(asked, designer, problem);
+    const refused = (problem: WorkProblem) => operation === null ? showDesk(asked, designer, problem)
+      : json(statusOf(problem), { problem, message: WORK_PROBLEMS[problem] });
+    const addedWork = (added: DraftUploadResult) => operation !== null ? json(201, added)
+      : "id" in added ? seeOther(workAddress(added.id)) : text(409, "draft deleted\n");
     return upload(asked, designer, true, refused, async (file) => {
       const taken = await takePicture(file);
       if (typeof taken === "string") return refused(taken);
       const choice = firstAppearance(taken.contrasts);
       if (choice === null) return refused("measurement");
       const words = wordsForAppearance(choice);
-      const added = await accounts.addWork(designer.token, { name: "", subjects: [], ...words }, taken.contrasts, taken.pictures, now().getTime());
-      return typeof added === "string" ? refused(added) : seeOther(workAddress(added.id));
-    });
+      const added = await accounts.addWork(designer.token, { name: "", subjects: [], ...words }, taken.contrasts, taken.pictures, now().getTime(), operation);
+      return typeof added === "string" ? refused(added) : addedWork(added);
+    }, operation);
   }),
   "GET /works/:work": ofWork(async (asked, { token }, work) => showWork(asked, token, work)),
   "POST /works/:work": ofWork(async (asked, { token }, work) => {

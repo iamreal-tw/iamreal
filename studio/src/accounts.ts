@@ -61,6 +61,7 @@ import { type AppearanceContrasts, type Approval, type InReview, type PictureKin
 import { hex } from "./terms.ts";
 import { confirmThreads } from "./threads.ts";
 import type { AskedByStudio, DesignerThreadsChange, ListingQuery, Publication, PublicationQuery, RelistGrant, ReviewCounts, StudioWork } from "../../worker/src/studio-listing.ts";
+import type { DraftUploadResult } from "./uploads.ts";
 
 /** How long a code lasts: 10 minutes. */
 export const CODE_MS = 10 * 60 * 1000;
@@ -260,6 +261,9 @@ export class Accounts extends DurableObject<Env> {
     ) WITHOUT ROWID`);
     sql.exec("CREATE TABLE IF NOT EXISTS works (id TEXT PRIMARY KEY, designer TEXT NOT NULL, made INTEGER NOT NULL, name TEXT NOT NULL, ink TEXT NOT NULL, shade INTEGER NOT NULL, subjects TEXT NOT NULL, contrasts TEXT NOT NULL, revision INTEGER NOT NULL) WITHOUT ROWID");
     sql.exec("CREATE INDEX IF NOT EXISTS works_designer ON works (designer)");
+    sql.exec(`CREATE TABLE IF NOT EXISTS draft_uploads (
+      designer TEXT NOT NULL, operation TEXT NOT NULL, work TEXT UNIQUE, PRIMARY KEY (designer, operation)
+    ) WITHOUT ROWID`);
     sql.exec("CREATE TABLE IF NOT EXISTS series (id TEXT PRIMARY KEY, designer TEXT NOT NULL, name TEXT NOT NULL, UNIQUE (designer, name)) WITHOUT ROWID");
     sql.exec("CREATE TABLE IF NOT EXISTS pictures (work TEXT NOT NULL, kind TEXT NOT NULL, part INTEGER NOT NULL, bytes BLOB NOT NULL, PRIMARY KEY (work, kind, part))");
     if (sql.exec("SELECT 1 FROM pragma_table_info('works') WHERE name = 'appearance_contrasts'").toArray().length === 0) sql.exec("ALTER TABLE works ADD COLUMN appearance_contrasts TEXT");
@@ -817,10 +821,43 @@ export class Accounts extends DurableObject<Env> {
     return bytes;
   }
 
-  /** Why the account of this designer number may have no work more, or null. The listed ones do not count. */
+  #draftRoom(designer: string): { own: number; studio: number } {
+    const { own, total } = this.ctx.storage.sql.exec<{ own: number; total: number }>(
+      "SELECT COUNT(CASE WHEN designer = ? THEN 1 END) AS own, COUNT(*) AS total FROM works WHERE state != 'listed'",
+      designer,
+    ).one();
+    return { own: WORKS_MOST - own, studio: WORKS_MOST_ALL - total };
+  }
+
+  /** Why another draft would not fit. Previously published works do not count. */
   #noRoom(designer: string): UploadRefusal | null {
-    const count = (where: string, ...values: string[]): number => this.ctx.storage.sql.exec<{ n: number }>(`SELECT COUNT(*) AS n FROM works ${where}`, ...values).one().n;
-    return count("WHERE state != 'listed' AND designer = ?", designer) >= WORKS_MOST ? "works" : count("WHERE state != 'listed'") >= WORKS_MOST_ALL ? "studio_full" : null;
+    const { own, studio } = this.#draftRoom(designer);
+    return own <= 0 ? "works" : studio <= 0 ? "studio_full" : null;
+  }
+
+  #uploadsToday(designer: string, time: number): number {
+    return this.ctx.storage.sql.exec<{ n: number }>("SELECT n FROM sends WHERE day = ? AND key = ?", dayOf(time), uploadsOf(designer)).toArray()[0]?.n ?? 0;
+  }
+
+  #draftUploadResult(designer: string, operation: string | null): DraftUploadResult | null {
+    if (operation === null) return null;
+    const row = this.ctx.storage.sql.exec<{ id: string | null }>(
+      "SELECT w.id FROM draft_uploads u LEFT JOIN works w ON w.id = u.work AND w.designer = u.designer WHERE u.designer = ? AND u.operation = ?",
+      designer, operation,
+    ).toArray()[0];
+    // A late retry must not bring back a draft the designer deleted.
+    return row === undefined ? null : row.id === null ? { deleted: true } : { id: row.id };
+  }
+
+  async draftUploadStatus(token: string, time: number, operation: string | null) {
+    const designer = this.#confirmed(await tokenHash(token), time);
+    if (designer === null) return null;
+    const { own, studio } = this.#draftRoom(designer);
+    return {
+      drafts: Math.max(0, Math.min(own, studio)),
+      today: Math.max(0, UPLOADS_PER_DAY - this.#uploadsToday(designer, time)),
+      result: this.#draftUploadResult(designer, operation),
+    };
   }
 
   /**
@@ -829,15 +866,16 @@ export class Accounts extends DurableObject<Env> {
    * in the day's then, before the file is read, so that one that is not
    * taken counts too. Without a session of a confirmed account: `works`.
    */
-  async mayUpload(token: string, another: boolean, time: number): Promise<UploadRefusal | null> {
+  async mayUpload(token: string, another: boolean, time: number, operation: string | null): Promise<DraftUploadResult | UploadRefusal | null> {
     const sql = this.ctx.storage.sql;
     const designer = this.#confirmed(await tokenHash(token), time);
     if (designer === null) return "works";
+    const result = this.#draftUploadResult(designer, operation);
+    if (result !== null) return result;
     const full = another ? this.#noRoom(designer) : null;
     if (full !== null) return full;
     const [day, key] = [dayOf(time), uploadsOf(designer)];
-    const uploaded = sql.exec<{ n: number }>("SELECT n FROM sends WHERE day = ? AND key = ?", day, key).toArray()[0]?.n ?? 0;
-    if (uploaded >= UPLOADS_PER_DAY) return "uploads";
+    if (this.#uploadsToday(designer, time) >= UPLOADS_PER_DAY) return "uploads";
     sql.exec("INSERT INTO sends (day, key, n) VALUES (?, ?, 1) ON CONFLICT (day, key) DO UPDATE SET n = n + 1", day, key);
     return null;
   }
@@ -851,15 +889,21 @@ export class Accounts extends DurableObject<Env> {
   }
 
   /** Adds a work to the session's account and gives its ID, or why it may have none more: looked at again here, as two uploads may have come at once. */
-  async addWork(token: string, fields: WorkFields, measurements: AppearanceContrasts, pictures: Pictures, time: number): Promise<{ readonly id: string } | UploadRefusal> {
+  async addWork(token: string, fields: WorkFields, measurements: AppearanceContrasts, pictures: Pictures, time: number, operation: string | null): Promise<DraftUploadResult | UploadRefusal> {
     const session = await tokenHash(token);
     const id = hex(crypto.getRandomValues(new Uint8Array(16)).buffer);
     return this.ctx.storage.transactionSync(() => {
       const designer = this.#confirmed(session, time);
-      const full = designer === null ? "works" : this.#noRoom(designer);
+      if (designer === null) return "works";
+      const result = this.#draftUploadResult(designer, operation);
+      if (result !== null) return result;
+      const full = this.#noRoom(designer);
       if (full !== null) return full;
       this.ctx.storage.sql.exec("INSERT INTO works (id, designer, made, name, ink, shade, subjects, contrasts, appearance_contrasts, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)", id, designer, time, fields.name, fields.ink, SHADE_LEVELS[fields.shade].storedCode, JSON.stringify(fields.subjects), JSON.stringify(measurements[appearanceOf(fields)]), JSON.stringify(measurements));
       this.#keepPictures(id, pictures);
+      if (operation !== null) this.ctx.storage.sql.exec(
+        "INSERT INTO draft_uploads (designer, operation, work) VALUES (?, ?, ?)", designer, operation, id,
+      );
       return { id };
     });
   }
@@ -918,6 +962,7 @@ export class Accounts extends DurableObject<Env> {
         id, this.#confirmed(session, time), revision,
       );
       if (deleted.rowsWritten === 0) return false;
+      this.ctx.storage.sql.exec("UPDATE draft_uploads SET work = NULL WHERE work = ?", id);
       this.ctx.storage.sql.exec("DELETE FROM publications WHERE work = ?", id);
       this.ctx.storage.sql.exec("DELETE FROM pictures WHERE work = ?", id);
       this.#dropSeries();
@@ -1209,6 +1254,7 @@ export class Accounts extends DurableObject<Env> {
       if (account?.designer !== designer) return false;
       sql.exec("DELETE FROM pictures WHERE work IN (SELECT id FROM works WHERE designer = ?)", account.designer);
       sql.exec("DELETE FROM publications WHERE work IN (SELECT id FROM works WHERE designer = ?)", account.designer);
+      sql.exec("DELETE FROM draft_uploads WHERE designer = ?", account.designer);
       sql.exec("DELETE FROM works WHERE designer = ?", account.designer);
       sql.exec("DELETE FROM series WHERE designer = ?", account.designer);
       sql.exec("DELETE FROM sends WHERE key = ?", uploadsOf(account.designer));

@@ -1,0 +1,250 @@
+// Run with node --experimental-strip-types web/test/worker-studio-upload.ts.
+import assert from "node:assert/strict";
+import { truncateSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import contract from "../../design/face-contract.json" with { type: "json" };
+import { mailedCode } from "../../studio/test/harness.ts";
+import { block } from "../../worker/test/copy.ts";
+import { darkPicture, encodePng, lightPicture, smallPicture } from "../../worker/test/face-pictures.ts";
+import { Canvas, png } from "../../worker/src/raster.ts";
+import type { Page } from "./e2e/cdp.ts";
+import { STUDIO_DESKTOP_WIDTHS } from "./screen-list.ts";
+import { ALICE, loads, register, tabTools, waitForWorkEditor, withStudio, type StudioBrowser } from "./worker-studio-browser.ts";
+
+const { widthPx, heightPx } = contract.submission;
+const ROWS = ".upload-queue > li";
+const row = (number: number) => ROWS + ":nth-child(" + number + ")";
+const submit = "[data-upload-submit]";
+
+async function choose(page: Page, files: readonly string[]) {
+  const { root } = await page.send("DOM.getDocument");
+  const { nodeId } = await page.send("DOM.querySelector", { nodeId: root.nodeId, selector: "#picture" });
+  await page.send("DOM.setFileInputFiles", { nodeId, files });
+}
+
+async function drop(page: Page, files: readonly string[]) {
+  const point = await page.eval<{ x: number; y: number }>(`(() => {
+    const zone = document.querySelector("[data-upload-drop]");
+    zone.scrollIntoView({ block: "center" });
+    const box = zone.getBoundingClientRect();
+    return { x: box.left + 20, y: box.top + 20 };
+  })()`);
+  for (const type of ["dragEnter", "dragOver", "drop"]) {
+    await page.send("Input.dispatchDragEvent", { type, ...point, data: { items: [], files, dragOperationsMask: 1 } });
+  }
+}
+
+async function artwork({ page, out }: StudioBrowser): Promise<string[]> {
+  const files = ["night.png", "double.png", "small.png", "clear.png", "too-big.png", "warm.jpg"].map(name => join(out, name));
+  const clear = new Uint8Array(widthPx * 4).fill(240);
+  clear[3] = 0;
+  const transparent = encodePng({ width: widthPx, height: heightPx, colourType: 6, rows: Array(heightPx).fill(clear) });
+  const jpeg = await page.eval<string>(`(() => {
+    const canvas = document.createElement("canvas");
+    canvas.width = ${widthPx};
+    canvas.height = ${heightPx};
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#a75f34";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg").split(",")[1];
+  })()`);
+  const pictures = [
+    await darkPicture(), await png(new Canvas(widthPx * 2, heightPx * 2, [236, 240, 232])),
+    await smallPicture(), transparent, await lightPicture(), Buffer.from(jpeg, "base64"),
+  ];
+  files.forEach((file, index) => writeFileSync(file, pictures[index]!));
+  truncateSync(files[4]!, contract.sourceImage.maxBytes + 1);
+  return files;
+}
+
+export function runUpload() {
+  return withStudio("worker-studio-upload", exercise);
+}
+
+async function exercise(ctx: StudioBrowser) {
+  const { page, studio, ORIGIN, browser, width, keyPress, sideways, shot, visible } = ctx;
+  const copy = block("studio.md", "一次上傳多張卡面");
+  const conversion = block("studio.md", "瀏覽器轉檔");
+  const errors = block("studio.md", "作品的錯誤訊息");
+  await width(1440);
+  await register(ctx);
+  await page.goto(ORIGIN + "/login");
+  await page.type("#email", ALICE.email);
+  await loads(page, () => page.click('form[action="/login"] button'));
+  await page.type("#code", await mailedCode(studio, ALICE.email));
+  await loads(page, () => page.click('form[action="/login/code"] button'));
+  const files = await artwork(ctx);
+  const uploads = () => browser.requests.filter(r => r.method === "POST" && new URL(r.url).pathname === "/works");
+  const waitForRows = (phases: string[]) => page.waitFor(
+    `JSON.stringify([...document.querySelectorAll(${JSON.stringify(ROWS)})].map(row => row.dataset.phase)) === ${JSON.stringify(JSON.stringify(phases))}`,
+    `upload results ${phases.join(", ")}`,
+  );
+  const screenshots = async (name: string) => {
+    for (const w of STUDIO_DESKTOP_WIDTHS) {
+      await width(w);
+      await page.eval("document.fonts.ready");
+      assert.equal(await sideways(), 0, `${w}: the wall fits within the browser's content width`);
+      assert.ok(await page.eval(`[...document.querySelectorAll(".upload-queue > li")].every(row => row.scrollWidth <= row.clientWidth)`));
+      await page.waitFor('[...document.images].every(img => !img.getClientRects().length || img.naturalWidth > 0)', "visible artwork thumbnails");
+      await shot(`studio-upload-${name}-${w}.png`, w);
+    }
+    await width(1440);
+  };
+
+  // Preserve the real response boundary, both before and after a write.
+  async function pause(stage: "Request" | "Response", start: () => Promise<void>): Promise<string> {
+    await page.send("Fetch.enable", { patterns: [{ urlPattern: ORIGIN + "/works?operation=*", requestStage: stage }] });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let off: (() => void) | undefined;
+    const paused = new Promise<string>((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error(`draft upload never reached ${stage}`)), 15_000);
+      off = browser.on((method, params, session) => {
+        if (method === "Fetch.requestPaused" && session === page.sessionId) resolve(params.requestId);
+      });
+    });
+    try {
+      await start();
+      return await paused;
+    } finally {
+      clearTimeout(timer);
+      off?.();
+    }
+  }
+
+  await page.eval(`(() => {
+    const bitmap = window.createImageBitmap;
+    let calls = 0;
+    window.createImageBitmap = async (...args) => {
+      if (++calls === 2) await new Promise(resolve => { window.resumeConversion = resolve; });
+      return bitmap.call(window, ...args);
+    };
+  })()`);
+  await choose(page, files);
+  await waitForRows(["ready", "checking", "checking", "checking", "checking", "checking"]);
+  await page.waitFor('typeof window.resumeConversion === "function"', "the second picture is still being decoded");
+  assert.ok(await visible(submit + ":disabled"), "all rows must finish inspection before the selection can be sent");
+  await page.eval(`document.querySelector("#new-picture-form").requestSubmit()`);
+  assert.equal(uploads().length, 0);
+  await page.eval("window.resumeConversion()");
+  await waitForRows(["ready", "conversion", "invalid", "invalid", "invalid", "conversion"]);
+  await page.waitFor(`!document.querySelector("${submit}").disabled`, "one conforming picture can be sent");
+  const enabledSubmitColour = await page.eval(`getComputedStyle(document.querySelector("${submit}")).backgroundColor`);
+  assert.equal(await page.text("[data-upload-hint]"), copy[0]);
+  assert.equal(await page.text(submit), copy[1]);
+  assert.equal(await page.text(`${row(1)} [data-result]`), copy[7]);
+  assert.equal(await page.text(`${row(2)} [data-result]`), conversion[3] + " " + copy[8]);
+  assert.equal(await page.text(`${row(3)} [data-result]`), conversion[9]!.replace("1200×757", "1712×1080"));
+  assert.equal(await page.text(`${row(4)} [data-result]`), conversion[12]);
+  assert.equal(await page.text(`${row(5)} [data-result]`), conversion[8]);
+  assert.deepEqual(await page.eval(`[...document.querySelectorAll(".upload-queue [data-size]")].map(note => note.textContent)`),
+    ["2022×1276 px", "4044×2552 px", "1712×1080 px", "2022×1276 px", "", "2022×1276 px"]);
+  assert.equal(await page.eval(`document.querySelectorAll(".upload-thumbnail img:not([hidden])").length`), 5);
+  assert.ok(!await visible("[data-refresh-quota], [data-retry-upload], [data-find-upload]"));
+  assert.ok(!await visible(row(1) + " [data-confirm-conversion]"));
+  await page.eval(`document.querySelector(${JSON.stringify(row(2) + " [data-retry-upload]")}).click()`);
+  assert.ok(!await visible(row(2) + " input:checked"), "a hidden action cannot skip conversion confirmation");
+  assert.equal(uploads().length, 0, "preparation and conversion are local");
+  await page.eval('document.querySelector("#picture").focus()');
+  const confirm = row(2) + " [data-confirm-conversion]";
+  for (let i = 0; i < 12 && !await visible(confirm + ":focus-visible"); i++) await keyPress("Tab", 9);
+  assert.ok(await visible(confirm + ":focus-visible"), "each conversion can be confirmed from the keyboard");
+  await screenshots("selection");
+  await keyPress("Enter", 13);
+  assert.ok(await visible(row(2) + " input:checked:focus-visible"));
+  await drop(page, [files[0]!]);
+  await waitForRows(["ready", "ready", "invalid", "invalid", "invalid", "conversion", "ready"]);
+  await page.click(row(7) + " [data-remove-upload]");
+  await page.click(row(6) + " [data-confirm-conversion]");
+  await page.click(row(6) + " input");
+  assert.equal(uploads().length, 0, "confirmation selects a picture without sending it");
+  const first = await pause("Response", () => page.click(submit));
+  assert.equal(uploads().length, 1, "the second picture waits for the first response");
+  await page.send("Fetch.failRequest", { requestId: first, errorReason: "ConnectionClosed" });
+  await page.send("Fetch.disable");
+  await waitForRows(["saved", "saved", "invalid", "invalid", "invalid", "ready"]);
+  await page.waitFor('document.querySelectorAll("#wall-works .works > li").length === 2 && document.querySelector("[data-upload-summary]") === document.activeElement', "the two new drafts appear in the wall and the results receive focus");
+  assert.equal(await page.text("[data-upload-summary]"), copy[23]);
+  assert.equal(await page.text(row(1) + " [data-result]"), copy[15]);
+  assert.equal(uploads().length, 2, "the saved upload with the lost response was not sent again");
+  const firstOperation = new URL(uploads()[0]!.url).searchParams.get("operation");
+  assert.ok(firstOperation);
+  assert.ok(browser.requests.some(r => r.method === "GET" && r.url === ORIGIN + "/works/upload?operation=" + firstOperation));
+  const links = await page.eval<string[]>(`[...document.querySelectorAll("[data-open-draft]:not([hidden])")].map(link => link.href)`);
+  assert.equal(new Set(links).size, 2);
+  const [cookie] = await ctx.sessionCookies();
+  const headers = { Cookie: cookie!.name + "=" + cookie!.value };
+  for (const [i, expected] of ["none", "ink"].entries()) {
+    const editor = await studio.fetch(links[i]!, { headers });
+    const html = await editor.text();
+    assert.match(html, /<h1>還沒有名稱的作品<\/h1>/);
+    assert.match(html, new RegExp('name="appearance" value="' + expected + '" form="work-editor" checked'));
+  }
+  await screenshots("results");
+
+  // The site now has room for only one draft. Upload it in another tab
+  // after the first tab checked its allowance, before its POST is read.
+  await studio.fillWorks(499);
+  await page.goto(ORIGIN + "/");
+  await page.click(".work-upload summary");
+  await drop(page, [files[0]!, files[0]!]);
+  await waitForRows(["ready", "ready"]);
+  await page.waitFor(`document.querySelector("[data-upload-warning]").textContent === ${JSON.stringify(copy[12])}`, "two selected files exceed the remaining place");
+  assert.equal(await page.text("[data-upload-quota]"), copy[10]!.replace("2 件", "1 件").replace("30 次", "28 次"));
+  assert.ok(await visible(submit + ":disabled"));
+  assert.notEqual(await page.eval(`getComputedStyle(document.querySelector("${submit}")).backgroundColor`), enabledSubmitColour);
+  assert.equal(uploads().length, 2);
+  await page.click(row(2) + " input");
+  const held = await pause("Request", () => page.click(submit));
+
+  const other = await browser.newPage();
+  await tabTools(other, ctx.screens).width(1440);
+  await other.goto(ORIGIN + "/");
+  await other.click(".work-upload summary");
+  await choose(other, [files[0]!]);
+  await other.waitFor(`!document.querySelector("${submit}").disabled`, "the other tab can use the last draft place");
+  await loads(other, () => other.click(submit));
+  await waitForWorkEditor(other);
+  const draft = await other.eval<string>("location.pathname");
+  const back = await other.eval<string>('document.querySelector("[data-back]").hash');
+  assert.equal(back, "#work-" + draft.split("/").at(-1));
+  await loads(other, () => other.click("[data-back]"));
+  assert.ok(await other.eval("document.querySelector(location.hash).matches(':target')"));
+
+  await page.send("Page.bringToFront");
+  await page.send("Fetch.continueRequest", { requestId: held });
+  await page.send("Fetch.disable");
+  await waitForRows(["failed", "ready"]);
+  await page.waitFor(`document.querySelector("[data-upload-summary]").textContent === ${JSON.stringify(copy[24])}`, "this batch made no draft");
+  assert.equal(await page.text(row(1) + " [data-result]"), errors[8]!.replace("[隱私權說明](網址)", "隱私權說明"));
+  assert.ok(await visible(row(1) + ' [data-result] a[href$="/privacy"]'));
+  await screenshots("no-room");
+
+  // Remove the competing draft. The first retry loses the connection before
+  // it reaches Studio, so only the failed row can be sent again.
+  assert.equal((await studio.fetch(ORIGIN + draft + "/delete", {
+    method: "POST",
+    headers: { ...headers, Origin: ORIGIN, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/x-www-form-urlencoded" },
+    body: "confirm=yes&revision=1",
+  })).status, 303);
+  const retry = row(1) + " [data-retry-upload]";
+  const missing = await pause("Request", () => page.click(retry));
+  await page.send("Fetch.failRequest", { requestId: missing, errorReason: "ConnectionClosed" });
+  await page.send("Fetch.disable");
+  await page.waitFor(`document.querySelector("[data-upload-summary]") && document.activeElement.matches(${JSON.stringify(retry)})`, "only the failed row can be retried after checking");
+  assert.equal(await page.text(row(1) + " [data-result]"), copy[19]);
+  assert.ok(await visible(row(1) + " [data-find-upload]") && !await visible(row(1) + " [data-remove-upload]"));
+  await keyPress("Enter", 13);
+  await waitForRows(["saved", "ready"]);
+  await page.waitFor('document.querySelectorAll("#wall-works .works > li").length === 3', "only one new draft appears after retry");
+  const operations = uploads().map(r => new URL(r.url).searchParams.get("operation"));
+  assert.equal(operations[2], operations[4]);
+  assert.equal(operations[2], operations[5]);
+  assert.equal(new Set(operations).size, 4);
+
+  await page.click(row(2) + " [data-remove-upload]");
+  assert.ok(await visible("#picture:focus"), "removing the last queued item returns focus to file selection");
+  assert.ok(!(await studio.askedOfBackEnd()).some(entry => entry.kind === "publish"));
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) await runUpload();

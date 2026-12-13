@@ -1,5 +1,6 @@
 // The publication rehearsal, including an edit made before the deferred script takes over.
 import assert from "node:assert/strict";
+import { STUDIO_DESKTOP_WIDTHS } from "./screen-list.ts";
 import { unlist } from "./worker-studio-unlist.ts";
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
@@ -13,7 +14,7 @@ await withStudio("worker-studio-publish", async ctx => {
   const { studio, page, ORIGIN, out, baseline, width, screens } = ctx;
   // Full-page screenshots reset the scroll position of the submission pane.
   async function confirmation(view: "missing" | "noscript" | "rights" | "relist") {
-    for (const w of [1024, 1440, 1920]) {
+    for (const w of STUDIO_DESKTOP_WIDTHS) {
       await width(w);
       assert.equal(await ctx.sideways(), 0);
       const block = view === "relist" ? "center" : "end";
@@ -49,7 +50,8 @@ await withStudio("worker-studio-publish", async ctx => {
   const { root } = await page.send("DOM.getDocument");
   const { nodeId } = await page.send("DOM.querySelector", { nodeId: root.nodeId, selector: "#picture" });
   await page.send("DOM.setFileInputFiles", { nodeId, files: [file] });
-  await loads(page, () => page.clickButton("上傳"));
+  await page.waitFor('!document.querySelector("[data-upload-submit]").disabled', "the picture can be uploaded");
+  await loads(page, () => page.click("[data-upload-submit]"));
   await loads(page, () => page.clickButton("下一步"));
   assert.ok(await page.text("#work-submit-note"));
   await confirmation("missing");
