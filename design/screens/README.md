@@ -30,7 +30,7 @@
 
 不在版控裡的圖，`.gitignore` 擋著，PR 不提交。畫面上的 PR 因此不會在截圖上衝突（#859）。要看它們：
 
-- **一個 PR 的**：GitHub Actions 在 PR 上拍，放成那次執行的 artifact，檢查通過後在 PR 上留一則留言連過去（從 fork 開的 PR 沒有留言，從檢查的頁面進去看）。網站的是 `screens-web`（`checks-browser.yml`），iPhone app 的是 `screens-ios`（`checks-ios.yml`）
+- **一個 PR 的**：從 PR 說明裡的執行連結或 Checks 進入該次 GitHub Actions 執行，在 Artifacts 下載。網站的是 `screens-web`（`checks-browser.yml`），iPhone app 的是 `screens-ios`（`checks-ios.yml`）
 - **`main` 現在的**：合併之後同樣的兩個工作流程在 `main` 上再拍一次。合併的提交改到測試用到的檔才會觸發。最近一次成功的就是現在的樣子，除非它後面還有正在跑的或失敗的。artifact 過期了（GitHub 預設留 90 天），在 Actions 頁面手動跑一次
 
   ```

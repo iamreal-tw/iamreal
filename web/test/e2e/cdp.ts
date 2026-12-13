@@ -12,6 +12,43 @@ export const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Con
 
 type Json = Record<string, any>;
 
+// A missing event, a blocked command and a hung action must all have a deadline.
+class WaitTimeout extends Error {}
+class PageTimeout extends WaitTimeout {}
+
+export async function bounded<T>(task: Promise<T>, what: string, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new WaitTimeout(`timed out waiting for ${what} (${ms} ms)`)), ms);
+  });
+  try {
+    return await Promise.race([task, expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** A failed restore or shutdown must not replace the original diagnostic. */
+export async function withCleanup<T>(run: () => Promise<T>, ...cleanup: (() => Promise<unknown> | undefined)[]): Promise<T> {
+  const errors: unknown[] = [];
+  let result: T;
+  try {
+    result = await run();
+  } catch (error) {
+    errors.push(error);
+  }
+  for (const close of cleanup) {
+    try {
+      await close();
+    } catch (error) {
+      errors.push(error);
+    }
+  }
+  if (errors.length > 1) throw new AggregateError(errors, "multiple failures during test and cleanup");
+  if (errors.length) throw errors[0];
+  return result!;
+}
+
 export interface RequestSeen {
   url: string;
   method: string;
@@ -63,22 +100,33 @@ export class Browser {
       "about:blank",
     ];
     b.proc = spawn(CHROME, args, { stdio: "ignore" });
-    const portFile = join(b.profile, "DevToolsActivePort");
-    const t0 = Date.now();
-    while (!existsSync(portFile) || readFileSync(portFile, "utf8").split("\n").length < 2) {
-      if (Date.now() - t0 > 20_000) throw new Error("Chrome did not start");
-      await sleep(100);
-    }
-    const [port, path] = readFileSync(portFile, "utf8").split("\n");
-    b.ws = new WebSocket(`ws://127.0.0.1:${port}${path}`);
-    await new Promise<void>((resolve, reject) => {
-      b.ws.onopen = () => resolve();
-      b.ws.onerror = () => reject(new Error("cannot connect to Chrome"));
-    });
-    b.ws.onmessage = (ev) => b.onMessage(JSON.parse(String(ev.data)));
-    b.on((method, params, sessionId) => b.record(method, params, sessionId));
-    await b.send("Target.setDiscoverTargets", { discover: true });
-    await b.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+    let ready = false;
+    await withCleanup(async () => {
+      const portFile = join(b.profile, "DevToolsActivePort");
+      let launchError: Error | undefined;
+      b.proc.once("error", error => { launchError = error; });
+      const t0 = Date.now();
+      while (!existsSync(portFile) || readFileSync(portFile, "utf8").split("\n").length < 2) {
+        if (launchError) throw launchError;
+        if (Date.now() - t0 > 20_000) throw new Error("Chrome did not start");
+        await sleep(100);
+      }
+      const [port, path] = readFileSync(portFile, "utf8").split("\n");
+      b.ws = new WebSocket(`ws://127.0.0.1:${port}${path}`);
+      await bounded(new Promise<void>((resolve, reject) => {
+        b.ws.onopen = () => resolve();
+        b.ws.onerror = () => reject(new Error("cannot connect to Chrome"));
+      }), "Chrome WebSocket", 10_000);
+      b.ws.onclose = () => {
+        for (const command of b.pending.values()) command.reject(new Error(`Chrome disconnected during ${command.method}`));
+        b.pending.clear();
+      };
+      b.ws.onmessage = (ev) => b.onMessage(JSON.parse(String(ev.data)));
+      b.on((method, params, sessionId) => b.record(method, params, sessionId));
+      await b.send("Target.setDiscoverTargets", { discover: true });
+      await b.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+      ready = true;
+    }, () => ready ? undefined : b.close());
     return b;
   }
 
@@ -99,14 +147,15 @@ export class Browser {
     return () => this.listeners.splice(this.listeners.indexOf(f), 1);
   }
 
-  send(method: string, params: Json = {}, sessionId?: string): Promise<Json> {
+  send(method: string, params: Json = {}, sessionId?: string, timeoutMs = 60_000): Promise<Json> {
     const id = this.nextId++;
     const msg: Json = { id, method, params };
     if (sessionId) msg.sessionId = sessionId;
-    return new Promise((resolve, reject) => {
+    const reply = new Promise<Json>((resolve, reject) => {
       this.pending.set(id, { resolve, reject, method });
       this.ws.send(JSON.stringify(msg));
     });
+    return bounded(reply, method, timeoutMs).finally(() => this.pending.delete(id));
   }
 
   /** Every target that attaches (pages, popups, workers, their workers): record its requests, attach to its children, let it run. */
@@ -153,7 +202,7 @@ export class Browser {
 
   async close(): Promise<void> {
     try {
-      await Promise.race([this.send("Browser.close"), sleep(2000)]);
+      if (this.ws?.readyState === WebSocket.OPEN) await this.send("Browser.close", {}, undefined, 2000);
     } catch {
       // closing anyway
     }
@@ -173,26 +222,75 @@ export class Page {
     this.targetId = targetId;
   }
 
-  send(method: string, params: Json = {}): Promise<Json> {
-    return this.browser.send(method, params, this.sessionId);
+  private scriptsDisabled = false;
+
+  async send(method: string, params: Json = {}, timeoutMs?: number): Promise<Json> {
+    const result = await this.withState(method, this.browser.send(method, params, this.sessionId, timeoutMs));
+    if (method === "Emulation.setScriptExecutionDisabled") this.scriptsDisabled = params.value;
+    return result;
+  }
+
+  async withState<T>(what: string, task: Promise<T>, timeoutMs?: number): Promise<T> {
+    try {
+      return await (timeoutMs === undefined ? task : bounded(task, what, timeoutMs));
+    } catch (error) {
+      if (!(error instanceof WaitTimeout) || error instanceof PageTimeout) throw error;
+      throw await this.failure(what, error);
+    }
+  }
+
+  // Use a separate, short command even if the renderer stopped responding.
+  // Never include form values, authentication headers or URL parameters.
+  private async failure(what: string, cause?: unknown): Promise<Error> {
+    const expression = `(() => {
+      const describe = el => el && ({
+        tag: el.tagName, id: el.id, name: el.getAttribute("name"), class: el.getAttribute("class"),
+        checked: el.checked, disabled: el.disabled, visible: !!el.getClientRects().length,
+        rectCount: el.getClientRects().length, outlineStyle: getComputedStyle(el).outlineStyle,
+        outlineWidth: getComputedStyle(el).outlineWidth,
+        focusVisible: el.matches(":focus-visible"), outline: getComputedStyle(el).outline,
+      });
+      return {
+        path: location.pathname, ready: document.readyState, viewport: [innerWidth, innerHeight],
+        visibility: document.visibilityState, hasFocus: document.hasFocus(), activeElement: describe(document.activeElement),
+        rows: [...document.querySelectorAll("[data-phase]")].slice(0, 10).map(row =>
+          ({ phase: row.dataset.phase, input: describe(row.querySelector("input")) })),
+      };
+    })()`;
+    const state = await this.browser.send("Runtime.evaluate", { expression, returnByValue: true }, this.sessionId, 1000)
+      .then(reply => reply.result.value).catch(() => undefined);
+    return new PageTimeout(`timed out waiting for ${what}: ${JSON.stringify(state ?? "renderer unavailable")}`, { cause });
+  }
+
+  /** Subscribe before the action, including when the event precedes its return. */
+  async during(event: "Page.loadEventFired" | "Fetch.requestPaused", act: () => Promise<unknown>, timeoutMs = 15_000): Promise<Json> {
+    let off: (() => void) | undefined;
+    const received = new Promise<Json>(resolve => {
+      off = this.browser.on((method, params, session) => {
+        if (method === event && session === this.sessionId) resolve(params);
+      });
+    });
+    try {
+      const [params] = await this.withState(event, Promise.all([received, act()]), timeoutMs);
+      return params;
+    } finally {
+      off?.();
+    }
   }
 
   async goto(url: string): Promise<void> {
-    const loaded = new Promise<void>((resolve) => {
-      const off = this.browser.on((m, _p, s) => {
-        if (m === "Page.loadEventFired" && s === this.sessionId) {
-          off();
-          resolve();
-        }
-      });
-    });
-    await this.send("Page.navigate", { url });
-    await loaded;
+    await this.during("Page.loadEventFired", () => this.send("Page.navigate", { url }), 60_000);
+  }
+
+  /** Observe the real keyboard result. Do not focus the target or repeat the key. */
+  async waitForFocus(selector: string, what = "visible focus"): Promise<void> {
+    await this.waitFor(`document.activeElement.matches(${JSON.stringify(selector)}) &&
+      document.activeElement.getClientRects().length > 0`, `${what} on ${selector}`, 5000);
   }
 
   /** Evaluates an expression in the page and returns its value. */
-  async eval<T = any>(expression: string): Promise<T> {
-    const r = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+  async eval<T = any>(expression: string, timeoutMs?: number): Promise<T> {
+    const r = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, timeoutMs);
     if (r.exceptionDetails) throw new Error(`evaluate: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
     const literal: string | undefined = r.result.unserializableValue;
     if (literal === undefined) return r.result.value as T;
@@ -201,13 +299,75 @@ export class Page {
 
   /** Waits until the expression is truthy; returns its value. */
   async waitFor<T = any>(expression: string, what: string, timeoutMs = 60_000): Promise<T> {
-    const t0 = Date.now();
-    for (;;) {
-      const v = await this.eval<T>(expression).catch(() => undefined);
+    const until = Date.now() + timeoutMs;
+    while (Date.now() < until) {
+      const v = await this.eval<T>(expression, Math.max(1, until - Date.now())).catch(error => {
+        // A navigation can destroy the execution context. A command timeout
+        // already carries the bounded diagnostic, so do not discard it.
+        if (error instanceof WaitTimeout) throw error;
+        return undefined;
+      });
       if (v) return v;
-      if (Date.now() - t0 > timeoutMs) throw new Error(`timed out waiting for ${what}`);
       await sleep(100);
     }
+    throw await this.failure(what);
+  }
+
+  /** Both back offices use CSS pixels at scale 1 and mobile emulation below 600px. */
+  resize(width: number, height = 900): Promise<Json> {
+    return this.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
+  }
+
+  /** Let Chrome present a frame between callbacks. No-script pages can
+   * only force layout before the capture command requests a redraw. */
+  async waitForPaint(file: string): Promise<void> {
+    const visible = `document.visibilityState === "visible" && document.documentElement.getBoundingClientRect().width > 0`;
+    const ready = this.scriptsDisabled ? visible : `${visible} &&
+      new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(${visible}))))`;
+    if (!await this.eval<boolean>(ready, 2000)) throw new Error(`no visible page for ${file}`);
+  }
+
+  /** Retry only a missing capture reply. Never replay the actions or assertions around it. */
+  async capturePng(file: string, clip?: Json): Promise<Buffer> {
+    const params = { format: "png", clip };
+    const capture = () => this.withState(`Page.captureScreenshot for ${file}`,
+      this.browser.send("Page.captureScreenshot", params, this.sessionId, 3000));
+    const { data } = await capture().catch(async error => {
+      if (!(error instanceof PageTimeout)) throw error;
+      console.warn(`${error.message}. Activating the tab for one retry.`);
+      await this.send("Page.bringToFront", {}, 1500);
+      await this.waitForPaint(file);
+      return capture();
+    });
+    const bytes = Buffer.from(data, "base64");
+    if (bytes.toString("hex", 0, 8) !== "89504e470d0a1a0a" || bytes.toString("ascii", bytes.length - 8, bytes.length - 4) !== "IEND") {
+      throw new Error(`invalid screenshot for ${file}`);
+    }
+    return bytes;
+  }
+
+  async fullPagePng(file: string): Promise<Buffer> {
+    const m = await this.send("Page.getLayoutMetrics");
+    const height = Math.max(Math.ceil(m.cssContentSize?.height ?? m.contentSize.height), 600);
+    // captureBeyondViewport briefly emulates 1x1, hiding .desktop-only and
+    // blurring its controls. Grow vertically instead, retaining the desktop
+    // breakpoint. A full-page image starts at the top even after tabbing.
+    const original = await this.eval<{ width: number; height: number; x: number; y: number }>(
+      "({ width: innerWidth, height: innerHeight, x: scrollX, y: scrollY })",
+    );
+    const grow = height > original.height;
+    return withCleanup(async () => {
+      if (grow) {
+        await this.resize(original.width, height);
+        await this.eval("scrollTo(0, 0)");
+      }
+      return this.capturePng(file);
+    }, async () => {
+      if (grow) {
+        await this.resize(original.width, original.height);
+        await this.eval(`scrollTo(${original.x}, ${original.y})`);
+      }
+    });
   }
 
   /** A real mouse click in the middle of the element (scrolled into view). */
@@ -248,6 +408,11 @@ export class Page {
   text(selector = "main"): Promise<string> {
     return this.eval<string>(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? ""`);
   }
+}
+
+/** Wait for a navigation on this tab only. */
+export async function loads(page: Page, act: () => Promise<void>): Promise<void> {
+  await page.during("Page.loadEventFired", act);
 }
 
 function lower(h: Json): Record<string, string> {

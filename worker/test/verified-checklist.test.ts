@@ -6,11 +6,9 @@ import { BROWSER_SELECTOR, browserSelection, jobsIn, REQUIRED_CHECKS } from "./w
 import checklist from "./verified-checklist.json" with { type: "json" };
 
 const fullBrowser = browserSelection();
-const isComment = (file: string, name: string) =>
-  (file === "checks-browser.yml" && name === "comment-web") || (file === "checks-ios.yml" && name === "comment-ios");
 const jobsOf = (file: string) => jobsIn(readFileSync(new URL(`../../.github/workflows/${file}`, import.meta.url), "utf8"));
 
-test("the checklist names every full job, expanding the matrices and leaving out PR comments", () => {
+test("the checklist names every full job, expanding the matrices", () => {
   assert.deepEqual(Object.keys(checklist.workflows).sort(), [
     "android-flow.yml", "checks-browser.yml", "checks-circuits.yml", "checks-ios.yml", "checks.yml",
   ]);
@@ -35,7 +33,6 @@ function variantsOf(id: string, matrix: Matrix): string[] {
 function checkWorkflow(file: string, required: Record<string, string[]>): void {
   const names: string[] = [];
   for (const [id, job] of Object.entries(jobsOf(file))) {
-    if (isComment(file, id)) continue;
     const matrix = (job.strategy as { matrix: Matrix } | undefined)?.matrix;
     const expanded = matrix ? variantsOf(id, matrix).map((value) => `${id} (${value})`) : [id];
     names.push(...expanded);
@@ -64,6 +61,7 @@ const requiredCommands: Record<string, string[]> = {
   changes: ["changed-paths.sh"],
   "go-tests": ["go test -count=1"],
   "go-container": ["worker/test/check-container.sh", "worker/test/container-capacity-fixture.ts"],
+  typescript: ['test "$PART0"'],
   "typescript-parts": ["for check in $CHECKS", "--test-shard="],
   "device-core": ["cargo test --locked"],
   "android-apk": ["./gradlew --no-daemon build"],
@@ -126,7 +124,8 @@ test("the browser matrix runs the reviewed entry points and collects all website
   assert.equal(aggregate.filter((s) => s.name === "Every part passed").length, 1);
   assert.equal(fullBrowser.screens, "pages card-proof studio maintainer");
   assert.equal(aggregate.filter((s) => s.run?.startsWith("pnpm screens $SCREENS --last-run ")).length, 1);
-  assert.deepEqual(required.browser, ["Every part passed", "screens:web"]);
+  assert.equal(aggregate.filter((s) => s.name === "Require all three candidate parts").length, 1);
+  assert.deepEqual(required.browser, ["Every part passed", "Require all three candidate parts", "screens:web"]);
 });
 
 // Test fixtures only. A snapshot belongs to S, including its screenshot inventory.
@@ -156,7 +155,7 @@ function expectedJobs({ snapshot, circuits }: Candidate) {
   return Object.entries(snapshot.workflows).flatMap(([file, jobs]) => {
     if (file === "checks-circuits.yml" && circuits === "unrelated") return [];
     return Object.entries(jobs).map(([name, items]) => ({
-      file, name, items: items.flatMap((item) => item === "screens:web" ? snapshot.screens : [item]),
+      file, name, items: items.flatMap((item) => item === "screens:web" ? snapshot.screens.map(screen => `screen:${screen}`) : [item]),
     }));
   });
 }
@@ -174,7 +173,7 @@ function checkRound(plan: Candidate, evidence: ReturnType<typeof passingRound>):
   assert.equal(evidence.circuits, plan.circuits);
   assert.match(plan.sha, /^[0-9a-f]{40}$/);
   const expected = expectedJobs(plan);
-  const relevant = evidence.jobs.filter(({ file, name }) => Object.hasOwn(plan.snapshot.workflows, file) && !isComment(file, name));
+  const relevant = evidence.jobs.filter(({ file }) => Object.hasOwn(plan.snapshot.workflows, file));
   assert.equal(relevant.length, expected.length);
   for (const { file, name, items } of expected) {
     const matches = relevant.filter((job) => job.file === file && job.name === name);
@@ -216,8 +215,8 @@ test("a missing shard, duplicate name or omitted scenario cannot hide behind a s
   }
   const browser = round.jobs.find((job) => job.name === "browser")!;
   assert.equal(new Set(browser.items).size, browser.items.length);
-  assert.ok(browser.items.includes("maintainer-page-desktop.png"));
-  browser.items[browser.items.indexOf("maintainer-page-desktop.png")] = "card-proof-web-1-before-desktop.png";
+  assert.ok(browser.items.includes("screen:maintainer-page-desktop.png"));
+  browser.items[browser.items.indexOf("screen:maintainer-page-desktop.png")] = "screen:card-proof-web-1-before-desktop.png";
   assert.throws(() => checkRound(candidate, round), /browser/);
 });
 
@@ -253,8 +252,10 @@ test("historical evidence uses S's version, jobs and screens after a checklist r
 
 test("unrelated results neither block a full round nor stand in for it", () => {
   const round = passingRound(candidate);
+  for (const [file, name] of [["checks-ios.yml", "comment-ios"], ["checks-browser.yml", "comment-web"]] as const) {
+    assert.throws(() => checkRound(candidate, { ...round, jobs: [...round.jobs, { ...round.jobs[0]!, file, name }] }));
+  }
   const unrelated = [
-    ["checks-ios.yml", "comment-ios"], ["checks-browser.yml", "comment-web"],
     ["ios-card-proof-nightly.yml", "ios-card-proof"], ["commit-status", "full-flow"],
     ["deploy-test.yml", "deploy"], ["deploy-studio-test.yml", "deploy"], ["pr-description.yml", "ticket"],
     ["cache.yml", "cache-android"], ["watch-test.yml", "test"],
@@ -266,6 +267,7 @@ test("unrelated results neither block a full round nor stand in for it", () => {
 
 test("removing a required step from the checklist itself breaks the workflow contract", () => {
   for (const [file, name, step] of [
+    ["checks.yml", "typescript", "Require all three candidate parts"],
     ["checks-ios.yml", "ios-circuits", "Stage only the verified proving keys and witness files"],
     ["checks-ios.yml", "ios-tests", "Verify and install the circuit inputs for build-core.sh"],
     ["checks-ios.yml", "ios-tests", "check-app.sh turns away what it should"],
