@@ -3,7 +3,7 @@
 // it. Their words are design/copy/studio.md's ("核准之後", "一件作品", "送審",
 // "作品的錯誤訊息"), line for line (test/copy.test.ts).
 import contract from "../../design/face-contract.json" with { type: "json" };
-import { CHECK_ACCOUNTS, CONTRAST_LEAST, checkWords, contrastShown, leastOf, tooFaint } from "../../worker/src/face-check.ts";
+import { CHECK_ACCOUNTS, CONTRAST_LEAST, WORD_BLOCKS, checkWords, contrastShown, leastOf, tooFaint } from "../../worker/src/face-check.ts";
 import { SHADE_LEVELS } from "../../worker/src/face-shade.ts";
 import { FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, NAME_MOST, SERIES_NAME_MOST, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH, threadsFormat } from "../../worker/src/face-list.ts";
 import { IMAGE_HEIGHT, IMAGE_WIDTH, type WordBlock } from "../../worker/src/pages/card-image.ts";
@@ -23,7 +23,7 @@ import { type StudioSetting, facePageAddress } from "./setting.ts";
 import { listedWorkPage } from "./listed-work-page.ts";
 import { TERMS, TERMS_SHA256 } from "./terms.ts";
 import { subjectBoxes, TOPIC_MESSAGES } from "./subject-boxes.ts";
-import { APPEARANCES, CURATION_DIRECTION, appearanceOf, type Missing, allowedSubjects, type Series, type Topics, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf, wordsForAppearance } from "./work.ts";
+import { APPEARANCES, CURATION_DIRECTION, type Appearance, appearanceOf, firstAppearance, type Missing, allowedSubjects, type Series, type Topics, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf, wordsForAppearance } from "./work.ts";
 
 const CONFIRM_RIGHTS = "我確認有權投稿和授權這件作品";
 const AGREE_TO_TERMS = "我已閱讀並同意卡面投稿及授權條款";
@@ -75,6 +75,7 @@ export const WORK_PROBLEMS = {
   takedown_unavailable: "目前無法送出下架要求，請稍後再試。",
   takedown_unlisted: "只有上架中的作品可以要求下架。",
   ...TOPIC_MESSAGES,
+  measurement: "無法取得完整的對比結果。請重新整理頁面。",
 } as const satisfies Record<PngRefusal | UploadRefusal, string> & Record<string, string>;
 export type WorkProblem = keyof typeof WORK_PROBLEMS;
 
@@ -121,6 +122,7 @@ const stateOf = (work: Work): string => {
   if (work.state === "returned") return "被退回";
   if (work.listed !== null) return `${dayOf(work.listed.at)} 上架`;
   if (work.state === "approved") return "已通過審核";
+  if (!completeCheck(work.contrasts)) return "草稿";
   return tooFaint(work.contrasts).length === 0 ? "草稿，字和記號都清楚" : "草稿，有字或記號不清楚";
 };
 
@@ -322,11 +324,52 @@ const withdrawForm = (work: Work): Html => html`<form method="post" action="/wor
 
 const BLOCKS: Readonly<Record<WordBlock, string>> = { mark: "左上角記號裡的台灣島", name: "左上角的「島民證明」", ordinal: "右上角的「第 N 張」", signed: "右上角的日期", say: "帳號名稱上方的那一句話", account: "帳號名稱" };
 
+const appearanceName = (appearance: Appearance) => appearance === "ink" ? "墨色字" : `白字・${SHADE_LEVELS[appearance].label}`;
+
+function completeCheck(results: Work["contrasts"] | undefined): results is Work["contrasts"] {
+  return results?.length === CHECK_ACCOUNTS.length * WORD_BLOCKS.length &&
+    CHECK_ACCOUNTS.every(account => WORD_BLOCKS.every(block =>
+      results.some(c => c.account === account && c.block === block && Number.isFinite(c.contrast) && c.contrast >= 1)));
+}
+
+function contrastTable(work: Work): Html {
+  return html`<table class="note">
+<caption>各區最低對比（門檻 ${CONTRAST_LEAST}:1）</caption>
+<thead><tr><th scope="col">區域</th><th scope="col">短帳號</th><th scope="col">30 個字元</th></tr></thead>
+<tbody>
+${WORD_BLOCKS.map(block => html`<tr><th scope="row">${BLOCKS[block]}</th>
+${CHECK_ACCOUNTS.map(account => {
+    const result = work.contrasts.find(c => c.block === block && c.account === account)!;
+    const ratio = `${contrastShown(result.contrast)}:1`;
+    if (result.contrast >= CONTRAST_LEAST) return html`<td>${ratio}</td>`;
+    const which = account === CHECK_ACCOUNTS[0] ? "short" : "long";
+    return html`<td><button type="button" class="link" disabled data-jump="${which}" data-block="${block}" aria-label="查看 @${account} 的預覽，${BLOCKS[block]}，對比 ${ratio}">${ratio}</button></td>`;
+  })}</tr>`)}
+</tbody>
+</table>`;
+}
+
+function contrastHelp(work: Work): Html {
+  const measurements = work.appearanceContrasts;
+  if (!measurements || !APPEARANCES.every(key => completeCheck(measurements[key]))) return html`<p>${WORK_PROBLEMS.measurement}</p>`;
+  const choice = firstAppearance(measurements);
+  return tooFaint(measurements[choice]).length === 0
+    ? html`<p><button type="button" hidden data-apply="${choice}">套用${appearanceName(choice)}</button></p>`
+    : html`<p>五種組合的對比都不足。你可以先儲存草稿。請參考紅框的位置修改圖案，再換圖。對比達到門檻後才能送審。</p>`;
+}
+
 /** Contrast details in the workbench, or the full check on the review page. */
 export function checked(work: Work, expandable = false): Html {
+  if (!completeCheck(work.contrasts)) return html`<p role="alert">${WORK_PROBLEMS.measurement}</p>`;
   const faint = tooFaint(leastOf(work.contrasts));
   if (faint.length === 0) {
-    return expandable && !mayChange(work) ? new Html("") : html`<p data-guideline-rules="${contrastRules.text} ${contrastRules.mark}">卡上的字和記號都清楚，和後面的圖的對比都達到 ${CONTRAST_LEAST} 以上。</p>`;
+    const summary = `卡上的字和記號都清楚，和後面的圖的對比都達到 ${CONTRAST_LEAST} 以上。`;
+    const rules = `${contrastRules.text} ${contrastRules.mark}`;
+    if (!expandable) return html`<p data-guideline-rules="${rules}">${summary}</p>`;
+    return mayChange(work) ? html`<details>
+<summary data-guideline-rules="${rules}">${summary}</summary>
+${contrastTable(work)}
+</details>` : html``;
   }
   const [picture, words, island] = work.ink === "light" ? ["太亮", "白色的字", "淺色的島"] : ["太暗", "墨色的字", "墨色的島"];
   const details = html`<div class="problem"${new Html(expandable ? "" : ' role="status"')}>
@@ -338,6 +381,9 @@ ${expandable ? "" : html`<p>你可以換字的顏色${work.ink === "light" && wo
 </div>`;
   return expandable ? html`<details>
 <summary>有 ${faint.length} 處對比未達 ${CONTRAST_LEAST}:1。</summary>
+${mayChange(work) ? html`${contrastHelp(work)}
+<p class="note" hidden data-jump-hint>選取未達門檻的數值，在預覽中查看對應的紅框。</p>
+${contrastTable(work)}` : ""}
 ${details}
 </details>` : details;
 }
@@ -506,6 +552,7 @@ function saveStatus(problem: WorkProblem | null): Html {
 }
 
 function submissionControls(work: Work, topics: Topics, unsaved = false) {
+  if (!completeCheck(work.contrasts)) return { canSubmit: false, note: html`<p>${WORK_PROBLEMS.measurement}</p>` };
   const topicProblem = topics === null ? TOPIC_MESSAGES.unavailable : topics.length === 0 ? TOPIC_MESSAGES.empty
     : allowedSubjects(work.subjects, topics) ? null : TOPIC_MESSAGES.stale;
   const missing = missingOf(work).filter(field => field !== "subjects" || !topicProblem);
@@ -519,25 +566,26 @@ ${missing.map((m) => html`<li>${MISSING[m]}</li>`)}
 
 function appearanceResult(work: Work, appearance: typeof APPEARANCES[number]): string {
   const results = work.appearanceContrasts?.[appearance] ?? (appearance === appearanceOf(work) ? work.contrasts : undefined);
-  const minimum = results === undefined ? undefined : Math.min(...results.map(({ contrast }) => contrast));
-  return minimum === undefined ? "尚無結果" : `最低對比 ${contrastShown(minimum)}:1 · ${minimum >= CONTRAST_LEAST ? "通過" : "未通過"}`;
+  if (!completeCheck(results)) return "尚無結果";
+  const minimum = Math.min(...results.map(({ contrast }) => contrast));
+  return `最低對比 ${contrastShown(minimum)}:1 · ${minimum >= CONTRAST_LEAST ? "通過" : "未通過"}`;
 }
 
 function appearanceChoices(work: Work, owner: string | null): Html {
   const picturePath = `/works/${work.id}/copy.png?picture=${work.pictureVersion}`;
   return html`<fieldset id="work-appearance">
 <legend>字色和漸層</legend>
+<p class="note" hidden data-preview-hint>滑鼠移到選項上或按方向鍵即可預覽。按一下或按 Enter 鍵即可選用並儲存。</p>
 <div class="appearance-options">
 ${APPEARANCES.map((appearance) => {
     const words = wordsForAppearance(appearance);
-    const name = appearance === "ink" ? "墨色字" : `白字・${SHADE_LEVELS[appearance].label}`;
     return html`<div class="appearance-option">
 <div class="appearance-art" aria-hidden="true">
 ${previewAccounts(owner).map(({ which, account }) => markedPreview(proofCard(checkWords(account), { face: faceOf(words), picturePath, lazy: true }), `live-card appearance-${which}`))}
 </div>
 <label>
 <input type="radio" name="appearance" value="${appearance}" form="work-editor"${appearance === appearanceOf(work) ? html` checked` : ""} required>
-<span class="appearance-name">${name}</span>
+<span class="appearance-name">${appearanceName(appearance)}</span>
 <span class="appearance-result">${appearanceResult(work, appearance)}</span>
 <span class="appearance-selected" aria-hidden="true">已選用</span>
 </label>
@@ -589,6 +637,8 @@ function savedPreview(work: Work, topics: Topics) {
   const { canSubmit, note } = submissionControls(work, topics);
   return {
     revision: work.revision,
+    pictureVersion: work.pictureVersion,
+    appearance: appearanceOf(work),
     state: stateOf(work),
     contrast: guidelineChecks(work).text,
     frames: {
@@ -613,7 +663,6 @@ export function savedSettings(work: Work, series: readonly Series[], topics: Top
 export function savedPicture(work: Work, topics: Topics) {
   return {
     ...savedPreview(work, topics),
-    pictureVersion: work.pictureVersion,
     appearances: Object.fromEntries(APPEARANCES.map((choice) => [choice, appearanceResult(work, choice)])),
   };
 }
@@ -740,7 +789,7 @@ ${work.state === "returned" ? html`<p>修改之後，可以再次送審。</p>` 
 </section>` : ""}
 <div class="desktop-only">
 ${problemOf(setting, problem)}
-${editable ? html`<form id="work-editor" method="post" action="/works/${work.id}" data-appearance="${appearanceOf(work)}" autocomplete="off">
+${editable ? html`<form id="work-editor" method="post" action="/works/${work.id}" autocomplete="off">
 <input type="hidden" name="revision" value="${work.revision}">
 <input type="hidden" name="step" value="canvas">
 </form>

@@ -23,7 +23,7 @@ import { APPEARANCES, type AppearanceContrasts, type Pictures, type WordsOn, wor
 export const faceOf = ({ ink, shade }: WordsOn): PictureFace => ({ name: "work", ink, shade, sha256: "", listed: { name: "", credit: "", designer: null } });
 
 /** What is kept of an uploaded file, and its five appearance measurements; or why it is not taken. */
-export async function takePicture(file: Uint8Array): Promise<{ pictures: Pictures; contrasts: AppearanceContrasts } | PngRefusal> {
+export async function takePicture(file: Uint8Array): Promise<{ pictures: Pictures; contrasts: AppearanceContrasts } | PngRefusal | "measurement"> {
   let pixels: Pixels;
   try {
     pixels = await readPng(file, FACE_WIDTH, FACE_HEIGHT);
@@ -31,18 +31,27 @@ export async function takePicture(file: Uint8Array): Promise<{ pictures: Picture
     if (e instanceof PngRefused) return e.why;
     throw e;
   }
+  const contrasts = measureAppearances(pixels);
+  if (!contrasts) return "measurement";
   const copy = await pageCopyOf(pixels);
-  return { pictures: { whole: await png(pixels), copy, thumbnail: await thumbnailOf(await readPng(copy, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT)) }, contrasts: measureAppearances(pixels) };
+  return { pictures: { whole: await png(pixels), copy, thumbnail: await thumbnailOf(await readPng(copy, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT)) }, contrasts };
 }
 
 /** All appearances, measured against the fixed accounts used for submission. */
-export function measureAppearances(pixels: Pixels): AppearanceContrasts {
+export function measureAppearances(pixels: Pixels): AppearanceContrasts | null {
   const faces = APPEARANCES.map((appearance) => faceOf(wordsForAppearance(appearance)));
-  const measurements = contrastsForFaces(faces, pixels);
-  return Object.fromEntries(APPEARANCES.map((appearance, index): [typeof appearance, readonly BlockContrast[]] => [appearance, measurements[index]!])) as AppearanceContrasts;
+  try {
+    const measurements = contrastsForFaces(faces, pixels);
+    return Object.fromEntries(APPEARANCES.map((appearance, index): [typeof appearance, readonly BlockContrast[]] => [appearance, measurements[index]!])) as AppearanceContrasts;
+  } catch {
+    return null;
+  }
 }
 
-export const measureKept = async (whole: Uint8Array): Promise<AppearanceContrasts> => measureAppearances(await readPng(whole, FACE_WIDTH, FACE_HEIGHT));
+export async function measureKept(whole: Uint8Array): Promise<AppearanceContrasts | null> {
+  const pixels = await readPng(whole, FACE_WIDTH, FACE_HEIGHT).catch(() => null);
+  return pixels && measureAppearances(pixels);
+}
 
 /** How far the frame of a block is from its words, and how wide its line and the white around the line are, in pixels of the image. */
 const FRAME = { away: 6, line: 3, around: 7 } as const;
@@ -79,7 +88,7 @@ export function previewFrames(contrasts: readonly BlockContrast[], account: stri
       ? markShapes(mark.x, mark.y, mark.size, { card: ink, chip: ink, island: ink, around: ink }).at(-1)!.outlines
       : lines.filter((line) => line.block === block).flatMap(lineOutlines);
     const { left, top, right, bottom } = boundsOf(outlines);
-    return html`<rect x="${left}" y="${top}" width="${right - left}" height="${bottom - top}"/>`;
+    return html`<rect x="${left}" y="${top}" width="${right - left}" height="${bottom - top}" data-block="${block}"/>`;
   });
 }
 

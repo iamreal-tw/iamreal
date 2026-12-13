@@ -352,7 +352,7 @@ test("the page that submits a work is the copy file's, with the terms of design/
 });
 
 test("what is wrong with an upload is the copy file's list, each line once", () => {
-  assert.deepEqual(Object.values(WORK_PROBLEMS), [...block(COPY, "作品的錯誤訊息").map((line) => line.replace("[隱私權說明](網址)", "隱私權說明")), ...block("studio-topics.md", "分類提示")]);
+  assert.deepEqual(Object.values(WORK_PROBLEMS), [...block(COPY, "作品的錯誤訊息").map((line) => line.replace("[隱私權說明](網址)", "隱私權說明")), ...block("studio-topics.md", "分類提示"), block("studio-contrast.md", "固定帳號的對比").at(-1)]);
   assert.ok(textOf(deskPage(SETTING, ALICE, [], "studio_full")).includes(WORK_PROBLEMS.studio_full));
   assert.ok(textOf(workPage(SETTING, work(), "size")).includes(WORK_PROBLEMS.size));
 });

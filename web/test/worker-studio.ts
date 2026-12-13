@@ -16,6 +16,7 @@ import { readPng } from "../../worker/src/png-read.ts";
 import { Canvas, png } from "../../worker/src/raster.ts";
 import { block } from "../../worker/test/copy.ts";
 import { checkScreens } from "./screen-list.ts";
+import { runContrast } from "./worker-studio-contrast.ts";
 import {
   ALICE, BOB, DESKTOP, HOST, PHONE, REVIEW_TIME, loads, register, saveAppearance, tabTools,
   waitForWorkEditor, waitForWorkSave, web, withStudio, workRevision, type StudioBrowser,
@@ -501,11 +502,12 @@ async function autosave(ctx: Workspace) {
     document.querySelector('input[name="appearance"][value="deep"]').focus();
     return document.activeElement.checked;
   })()`), "the selected radio receives keyboard focus");
-  await page.send("Input.dispatchKeyEvent", { type: "keyDown", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 });
-  await page.send("Input.dispatchKeyEvent", { type: "keyUp", key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 });
-  check(await page.eval<boolean>(`document.querySelector('input[name="appearance"]:checked').value === "ink"
+  await ctx.keyPress("ArrowRight", 39);
+  check(await page.eval<boolean>(`document.querySelector('input[name="appearance"]:checked').value === "deep"
     && document.querySelector(".preview-short .proof-card").classList.contains("ink-dark")
-    && !document.querySelector(".preview-short .shade")`), "the arrow key selects ink and updates the preview immediately");
+    && !document.querySelector(".preview-short .shade")`), "the arrow key previews ink without selecting it");
+  await ctx.keyPress("Enter", 13);
+  check(await page.eval<boolean>(`document.querySelector('input[name="appearance"]:checked').value === "ink"`), "Enter selects ink");
   const workUrl = await here();
   await loads(page, () => page.click("#work-submit button"));
   check(await visible("#work-submit-note") && await page.eval<boolean>('document.querySelector("#work-submit button").disabled'), "an incomplete draft can read the terms and see the missing fields");
@@ -723,9 +725,11 @@ async function replacePicture(ctx: Workspace, images: Awaited<ReturnType<typeof 
   await drag(dropZone, webp);
   await page.eval("window.releaseFirstPicture()");
   const latest = await sourcePreview("#replacement-picture-preview");
+  check(!await visible("#work-appearance, #work-contrast"), "a pending conversion hides actions on the previous card");
   check(latest.left[0]! < 60 && latest.left[1]! > 100 && latest.left[2]! > 140,
     "a WebP dropped during JPEG conversion replaces the pending preview");
   await page.click("#replacement-picture-preview [data-picture-cancel]");
+  check(await visible("#work-appearance") && await visible("#work-contrast"), "cancel restores the saved card's controls");
 
   const cases = [
     { label: "Exif JPEG", pick: () => drag(dropZone, jpeg) },
@@ -1143,7 +1147,8 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
 
 const scenario = process.argv[2] ?? "all";
 if (!["all", "account", "editor", "review"].includes(scenario)) throw new Error("expected account, editor or review");
-await withStudio(scenario === "all" ? "worker-studio" : `worker-studio-${scenario}`, async (ctx) => {
+const suite = scenario === "all" ? "worker-studio" : `worker-studio-${scenario}`;
+await withStudio(suite, async (ctx) => {
   const { page, browser, studio, ORIGIN, reviewerHeaders } = ctx;
   if (scenario === "all" || scenario === "account") await accounts(ctx);
   else {
@@ -1172,7 +1177,6 @@ await withStudio(scenario === "all" ? "worker-studio" : `worker-studio-${scenari
   await review(workspace, reviewer, work);
 
   if (scenario !== "all") return;
-  checkScreens("studio", ctx.screens);
   const asked = browser.requests.filter((r) => /^https?:/.test(r.url));
   // /favicon.ico is the browser's own asking, which the studio answers 404.
   const paths = [...new Set(asked.map((r) => `${r.method} ${new URL(r.url).pathname.replace(/\/works\/[0-9a-f]{32}/, "/works/<ID>")}`))].sort();
@@ -1182,6 +1186,11 @@ await withStudio(scenario === "all" ? "worker-studio" : `worker-studio-${scenari
 if (failures > 0) {
   console.error(`\n${failures} check(s) failed`);
   process.exit(1);
+}
+if (scenario === "all" || scenario === "editor") {
+  const screens = join(web, "test-output", suite, "screens");
+  await runContrast(screens);
+  if (scenario === "all") checkScreens("studio", screens);
 }
 if (scenario === "all" || scenario === "account") {
   const settings = spawnSync(process.execPath, ["--experimental-strip-types", "--test", join(web, "test", "worker-studio-account.ts")], { stdio: "inherit" });
