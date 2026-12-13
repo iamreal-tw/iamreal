@@ -29,6 +29,7 @@ import {
   BROWSER_PATHS,
   BROWSER_SELECTOR,
   browserSelection,
+  candidateCallProblems,
   CHANGED_PATHS_SCRIPT,
   CHANGES_JOB,
   CHECK_PATHS,
@@ -2315,6 +2316,7 @@ test("only the iOS reverse tests are skipped by path (#1084)", () => {
   assert.equal(always.filter((r) => /^xcodebuild .* -configuration Release build$/.test(r)).length, 1);
   assert.deepEqual(always.filter((r) => r.startsWith("./archive.sh ")).map((r) => r.includes("--test-app")), [false, true]);
   assert.match(readFileSync(join(REPO, "ios/archive.sh"), "utf8"), /^"\$here\/check-archive\.sh" /m);
+  assert.equal((jobs[CHANGES_JOB]!.env as Job).EVENT_NAME, "${{ inputs.candidate && 'candidate' || github.event_name }}");
   assert.deepEqual(jobs[CHANGES_JOB]!.outputs, { [IOS_REVERSE_TESTS]: "${{ steps.paths.outputs.reverse-tests }}" });
 
   // Written out, not read from the list: what the ticket names.
@@ -3717,6 +3719,9 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
   const webOnly = commit("a PR that changes only the web page");
   const webGroup = run({ ...queue, HEAD_SHA: webOnly });
   assert.equal(webGroup.status, 0, webGroup.log);
+  const candidate = { EVENT_NAME: "candidate", BASE_SHA: base, HEAD_SHA: webOnly };
+  assert.deepEqual(run(candidate).outputs, every("true"));
+  assert.deepEqual(run(candidate, listsOfTheChangesJob(I, [IOS_REVERSE_TESTS])).outputs, { [IOS_REVERSE_TESTS]: "true" });
   assert.deepEqual(webGroup.outputs, { ...every("false"), typescript: "true" }, webGroup.log);
 
   git("checkout", "--quiet", "--force", "-B", "queue", base);
@@ -4327,13 +4332,15 @@ test("a candidate call pins each checkout to the requested commit before running
       assert.equal(checkout.ref, "${{ inputs.candidate }}");
       assert.equal(checkout["persist-credentials"], "false");
       const guard = steps[at + 1]!;
-      assert.equal(guard.if, `github.workflow != '${file.slice(0, -4)}' || inputs.candidate != ''`);
+      assert.equal(guard.if, "github.workflow_ref != job.workflow_ref || inputs.candidate != ''");
       assert.equal(guard["continue-on-error"], undefined);
       const verify = (candidate: string, ref = caller) => spawnSync("bash", ["-e", "-c", guard.run!], {
         cwd: REPO, env: { PATH: process.env.PATH, CANDIDATE: candidate, GITHUB_WORKFLOW_REF: ref },
       }).status;
       assert.equal(verify(sha), 0, job);
-      assert.notEqual(verify(sha, caller.replace("main", "other")), 0, job);
+      for (const other of [caller.replace("main", "other"), caller.replace("iamreal-tw", "elsewhere"), caller.replace("verified", "other")]) {
+        assert.notEqual(verify(sha, other), 0, job);
+      }
       for (const wrong of ["", "main", sha.slice(0, 8), SHA, sha.toUpperCase()]) assert.notEqual(verify(wrong), 0, job);
     }
   }
@@ -4361,11 +4368,34 @@ test("only the four reviewed checks can be called, with one input and the comple
   }
 });
 
-test("candidate matrix receipts require each distinct successful part in its slot (#1601)", () => {
+test("candidate matrix receipts require each distinct successful part in its slot (#1601)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "iamreal-candidate-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
   for (const [file, job, parts] of [
     [C, "typescript", ["1/3", "2/3", "3/3"]],
     [B, "browser", ["test:ui:1", "test:ui:2", "test:e2e test:worker:pages test:worker:admin test:worker:studio"]],
   ] as const) {
+    const matrix = file === C ? "typescript-parts" : "browser-tests";
+    const record = stepsOf(file, matrix).at(-1)!;
+    assert.equal(record.id, "complete");
+    assert.equal(record.if, "inputs.candidate != ''");
+    assert.deepEqual(record.env, {
+      INDEX: "${{ strategy.job-index }}", COUNT: "${{ strategy.job-total }}",
+      PART: file === C ? "${{ matrix.shard }}" : "${{ matrix.tests }}",
+    });
+    const requireAll = stepsOf(file, job).find(s => s.name === "Require all three candidate parts")!;
+    assert.equal(requireAll.if, "inputs.candidate != ''");
+    for (const [index, part] of parts.entries()) {
+      const output = join(dir, file + index);
+      const emit = (count: string) => spawnSync("bash", ["-e", "-c", record.run!], {
+        env: { INDEX: String(index), COUNT: count, PART: part, GITHUB_OUTPUT: output },
+      }).status;
+      assert.notEqual(emit("2"), 0);
+      assert.equal(emit("3"), 0);
+      assert.equal(readFileSync(output, "utf8"), `part${index}=${part}\n`);
+      assert.equal((jobsOf(file)[matrix]!.outputs as Job)[`part${index}`], `\${{ steps.complete.outputs.part${index} }}`);
+      assert.equal((requireAll.env as unknown as Job)[`PART${index}`], `\${{ needs.${matrix}.outputs.part${index} }}`);
+    }
     const run = commandOf(file, job, "Require all three candidate parts");
     const result = (values: readonly string[]) => spawnSync("bash", ["-e", "-c", run], {
       env: Object.fromEntries(values.map((v, i) => ["PART" + i, v])),
@@ -4375,4 +4405,32 @@ test("candidate matrix receipts require each distinct successful part in its slo
       for (const bad of ["", "failure", parts[(i + 1) % 3]!]) assert.notEqual(result(parts.map((v, j) => i === j ? bad : v)), 0);
     }
   }
+});
+
+// #1602 will register the parent separately. Test its four call sites without
+// allowing a new workflow, a new trigger or arbitrary job-level uses here.
+test("the candidate caller uses only local checks, a single fixed input and no cache for circuits (#1601)", () => {
+  const parent = "checks-verified.yml";
+  const calls = [C, B, I, CIRCUITS_WORKFLOW].map(file => [
+    `  ${file.slice(0, -4)}:`,
+    "    needs: plan",
+    ...(file === CIRCUITS_WORKFLOW ? ["    if: needs.plan.outputs.cold_rebuild == 'true'", "    cache-mode: none"] : []),
+    `    uses: ./.github/workflows/${file}`,
+    "    with:",
+    "      candidate: ${{ needs.plan.outputs.sha }}",
+  ].join("\n")).join("\n");
+  const fixture = "jobs:\n" + calls + "\n";
+  assert.deepEqual(candidateCallProblems(parent, jobsIn(fixture)), []);
+  assert.ok(candidateCallProblems(C, jobsIn(fixture)).length);
+  for (const [from, to] of [
+    ["./.github", "elsewhere/repo/.github"], ["checks.yml", "checks.yml@main"],
+    ["checks.yml", "deploy-test.yml"], ["checks.yml", "checks-ios.yml"],
+    ["needs.plan.outputs.sha", "github.sha"], ["    with:", "    with:\n      ref: main"],
+    ["    with:", "    secrets: inherit\n    with:"], ["    with:", "    permissions: write-all\n    with:"],
+    ["    cache-mode: none\n", ""], ["cache-mode: none", "cache-mode: read"],
+    ["cold_rebuild == 'true'", "cold_rebuild != 'false'"],
+  ] as const) {
+    assert.ok(candidateCallProblems(parent, jobsIn(fixture.replace(from, to))).length, to);
+  }
+  assert.ok(candidateCallProblems(parent, jobsIn(fixture.slice(0, fixture.indexOf("  checks-circuits:")))).length);
 });

@@ -84,7 +84,7 @@ jobs:
           persist-credentials: false
           ref: ${{ inputs.candidate }}
       - name: Verify the candidate checkout
-        if: github.workflow != 'checks-circuits' || inputs.candidate != ''
+        if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''
         run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:

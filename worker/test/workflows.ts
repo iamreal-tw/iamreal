@@ -1738,6 +1738,9 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
       p("not a map");
       continue;
     }
+    if (isMap(doc.jobs) && (f === "checks-verified.yml" || Object.values(doc.jobs).some(job => isMap(job) && job.uses !== undefined))) {
+      for (const problem of candidateCallProblems(f, doc.jobs)) p(problem);
+    }
     const wrong = extra(doc, ["name", "on", "permissions", "cache-mode", "concurrency", "env", "jobs"]);
     if (wrong.length) p(`keys not allowed at the top: ${wrong.join(", ")}`);
     if (!same(doc.permissions, { contents: "read" })) p("permissions is not exactly contents: read");
@@ -1837,6 +1840,25 @@ const candidateJobs: Record<string, string[]> = {
   "checks-ios.yml": ["changes", "ios-tests", "ios-builds", "ios-card-proof-build", "ios-card-proof", "ios-card-proof-verify", "ios"],
   "checks-circuits.yml": ["circuits"],
 };
+
+/** Check the call sites independently of admitting the parent workflow (#1602). */
+export function candidateCallProblems(file: string, jobs: YamlMap): string[] {
+  if (file !== "checks-verified.yml") return ["unexpected caller"];
+  const calls = Object.entries(jobs).filter(([, job]) => isMap(job) && job.uses !== undefined);
+  const problems: string[] = [];
+  if (calls.length !== Object.keys(candidateJobs).length) problems.push("expected four calls");
+  for (const child of Object.keys(candidateJobs)) {
+    const id = child.slice(0, -4);
+    const expected = {
+      needs: "plan",
+      ...(child === "checks-circuits.yml" ? { if: "needs.plan.outputs.cold_rebuild == 'true'", "cache-mode": "none" } : {}),
+      uses: `./.github/workflows/${child}`,
+      with: { candidate: "${{ needs.plan.outputs.sha }}" },
+    };
+    if (!same(jobs[id], expected)) problems.push(`unexpected call to ${child}`);
+  }
+  return problems;
+}
 
 function candidateProblems(file: string, doc: YamlMap, jobs: YamlMap): string[] {
   const required = candidateJobs[file];
