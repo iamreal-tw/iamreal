@@ -193,7 +193,16 @@ describe("the routes", () => {
   });
 
   test("every answer has the studio's headers", async () => {
-    for (const res of [await get("/login"), await get("/"), await get("/nothing"), await get("/studio.css"), await post("/login", { email: "nobody" }), await get("/login", { host: "https://test.iamreal.tw" })]) {
+    const requests = [
+      () => get("/login"),
+      () => get("/"),
+      () => get("/nothing"),
+      () => get("/studio.css"),
+      () => post("/login", { email: "nobody" }),
+      () => get("/login", { host: "https://test.iamreal.tw" }),
+    ];
+    for (const request of requests) {
+      const res = await request();
       assert.equal(res.headers.get("Content-Security-Policy"), CSP);
       assert.equal(res.headers.get("X-Content-Type-Options"), "nosniff");
       assert.equal(res.headers.get("Cache-Control"), "no-store");
@@ -748,10 +757,11 @@ describe("a session", () => {
     assert.match(await account.text(), /alice@example.com[\s\S]+@alice/);
     const taken = await post("/account/email", { email: "bob@example.com" }, { cookie });
     assert.equal(taken.status, 200);
+    const takenPage = (await taken.text()).replaceAll("bob@example.com", email);
     assert.deepEqual(await studio.mails(), []);
     const available = await post("/account/email", { email }, { cookie });
     assert.equal(available.status, 200);
-    assert.equal((await taken.text()).replaceAll("bob@example.com", email), await available.text());
+    assert.equal(takenPage, await available.text());
     const [sent] = await studio.mails();
     assert.equal(sent?.to, email);
     const code = /驗證碼是 ([0-9]{6})，/.exec(sent?.text ?? "")![1]!;
