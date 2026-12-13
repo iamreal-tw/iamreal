@@ -133,17 +133,19 @@ test("rerun-ios.sh: an untaken proof job can be retried, a missing or failed pro
   assert.equal(rerun(t, { jobs: [CHANGES, JOB, buildsPassed, on(PROOF, "failure"), CHECK, SKIPPED] }).reran, false);
 });
 
-test("rerun-ios.sh: the aggregate and comment are ignored, but the Linux verifier result is counted", (t) => {
-  assert.deepEqual(Object.entries(IOS_JOBS).filter(([, job]) => job["runs-on"] !== IOS_RUNNER).map(([name]) => name), ["changes", "ios-card-proof-verify", "ios", "comment-ios"]);
+test("rerun-ios.sh: the aggregate and comment are ignored, but Linux circuit preparation and verification count", (t) => {
+  assert.deepEqual(Object.entries(IOS_JOBS).filter(([, job]) => job["runs-on"] !== IOS_RUNNER).map(([name]) => name), ["changes", "ios-circuits", "ios-card-proof-verify", "ios", "comment-ios"]);
   assert.match(readFileSync(SCRIPT, "utf8"), /map\(select\(\.name != "ios" and \.name != "comment-ios"\) \|/);
-  const jobs = [CHANGES, JOB, on(BUILDS, "success"), PROOF_PASSED, { ...on(JOB, "failure"), name: "ios-card-proof-verify" }, CHECK, SKIPPED];
-  assert.equal(rerun(t, { jobs }).reran, false);
+  for (const name of ["ios-circuits", "ios-card-proof-verify"]) {
+    const jobs = [CHANGES, JOB, on(BUILDS, "success"), PROOF_PASSED, { ...on(JOB, "failure"), name }, CHECK, SKIPPED];
+    assert.equal(rerun(t, { jobs }).reran, false, name);
+  }
 });
 
 test("rerun-ios.sh: retries untaken jobs in the split proof flow and preserves real failures", (t) => {
   assert.deepEqual(Object.entries(IOS_JOBS).filter(([, job]) => job["runs-on"] === IOS_RUNNER).map(([name]) => name),
     ["ios-tests", "ios-builds", "ios-card-proof-build", "ios-card-proof"]);
-  const common = [CHANGES, on(JOB, "success"), on(BUILDS, "success"), CHECK, SKIPPED];
+  const common = [CHANGES, { ...CHANGES, name: "ios-circuits" }, on(JOB, "success"), on(BUILDS, "success"), CHECK, SKIPPED];
   const proofBuild = { ...JOB, name: "ios-card-proof-build" };
   const proofSkipped = { ...SKIPPED, name: "ios-card-proof" };
   const verifierSkipped = { ...SKIPPED, name: "ios-card-proof-verify" };
