@@ -490,7 +490,13 @@ try {
   const placement = block("admin.md", "卡面與推薦列排列草稿", 1);
   const decisions = block("admin.md", "卡面與推薦列排列草稿", 2);
   const inSample = async (): Promise<readonly string[]> => (await worker.faces.now()).categories.find((c) => c.code === "sample")!.faces;
-  const group = (code: string) => page.click(`[data-group="${code}"]`);
+  // Tab changes restore the scroll position on the next frame. Let that finish
+  // before the next mouse press and release can land on different elements.
+  const clickAndWaitForScroll = async (selector: string) => {
+    await page.click(selector);
+    await page.eval("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+  };
+  const group = (code: string) => clickAndWaitForScroll(`[data-group="${code}"]`);
   const tick = (code: string) => page.click(`[data-place="${code}"] input`);
   const waitMessage = (line: string) => page.waitFor(`document.querySelector("#arrangement").innerText.includes(${JSON.stringify(line)})`, line, 5000);
   const draftScreens = async (state: string) => {
@@ -536,29 +542,30 @@ try {
   await dragFace("more-6", "[data-group=plants]");
   await waitMessage(messages[0]!.replace("{項數}", "1"));
   check(await visibleOrder() === "more-6", "drop onto another category adds the face");
-  await page.click("#discard");
+  await clickAndWaitForScroll("#discard");
   check(!await dirtyWarning() && (await worker.faces.now()).categories.find(c => c.code === "plants")!.faces.length === 0, "discard writes nothing");
   await group("sample");
   await tick("more-6");
+  must(await page.eval('document.querySelector("[data-place=more-6] input").checked'), "the face is checked after restoring the category position");
   await page.click("#apply-selection");
   await page.click("#save");
   await waitMessage(messages[4]!);
   check(JSON.stringify(await inSample()) === originalOrder, "an invalid final state leaves all categories in place");
-  await page.click("#discard");
-  await page.click("[data-place=more-5] button");
+  await clickAndWaitForScroll("#discard");
+  await clickAndWaitForScroll("[data-place=more-5] button");
   await group("");
-  await page.click(".tabs button:last-child");
+  await clickAndWaitForScroll(".tabs button:last-child");
   await page.type(".placements input[type=search]", "more-");
   await tick("more-5");
   await tick("more-6");
   await draftScreens("ticked");
-  await page.click("#apply-selection");
+  await clickAndWaitForScroll("#apply-selection");
   await tick("dark");
   await page.click("#apply-selection");
   await group("plants");
-  await page.click(".tabs button:last-child");
+  await clickAndWaitForScroll(".tabs button:last-child");
   await tick("more-6");
-  await page.click("#apply-selection");
+  await clickAndWaitForScroll("#apply-selection");
   await waitMessage(messages[0]!.replace("{項數}", "3"));
   await group("sample");
   await draftScreens("draft");
