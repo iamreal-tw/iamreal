@@ -17,6 +17,7 @@ import { faceSmallPath } from "../src/face-list.ts";
 import { CARD_VIEW, ISLAND_FACE, type PictureFace, cardFace, facePicturePath, islandDots, proofCard } from "../src/pages/proof-card.ts";
 import type { Shade } from "../src/face-shade.ts";
 import { faceCredit } from "../src/pages/face-credit.ts";
+import { listProblem } from "../src/admin/faces-page.ts";
 import { block } from "./copy.ts";
 import { Canvas, type Colour, type Outline, type Pixels, roundedRect } from "../src/raster.ts";
 import { WORKER_DIR } from "./build.ts";
@@ -208,6 +209,10 @@ test("face contrast needs complete readings before taking the minimum for each b
     see(NaN, 0, 0, 1);
   });
   assert.throws(() => faceContrast(face("light", "none"), picture(DARK_FIELD)), /incomplete contrast/);
+});
+
+test("a contrast refusal without readings reports a measurement failure", () => {
+  assert.equal(listProblem("contrast"), block("studio-contrast.md", "固定帳號的對比")[9]);
 });
 
 test("non-finite readings never meet the contrast threshold", () => {

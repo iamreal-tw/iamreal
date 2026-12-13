@@ -990,7 +990,9 @@ describe("with a stand-in for the back end", () => {
       await studio.setBackEnd({ came: "refused", why } satisfies StudioListing);
       const res = await approve(id, { revision: String((await stored()).revision) });
       assert.equal(res.status, 409);
-      assert.ok((await res.text()).includes(refusedSays(why)), why);
+      const page = await res.text();
+      assert.ok(page.includes(refusedSays(why)), why);
+      if (why === "contrast") assert.ok(page.includes(block("studio-contrast.md", "固定帳號的對比")[9]!));
     }
     assert.equal(new Set(whys.map(refusedSays)).size, whys.length);
   });

@@ -6,7 +6,7 @@ import { SHADE_ORDER } from "../../worker/src/face-shade.ts";
 import contract from "../../design/face-contract.json" with { type: "json" };
 import { type BlockContrast, CONTRAST_LEAST, completeCheck, tooFaint } from "../../worker/src/face-check.ts";
 import type { Shade } from "../../worker/src/face-shade.ts";
-import type { AskedByStudio, Topic } from "../../worker/src/studio-listing.ts";
+import type { AskedByStudio, StudioRefusal, Topic } from "../../worker/src/studio-listing.ts";
 import { CATEGORY_NAME_MOST, isCode, isWords } from "../../worker/src/face-list.ts";
 import type { Ink } from "../../worker/src/face-list.ts";
 
@@ -167,6 +167,13 @@ export interface InReview {
   readonly credit: string;
   readonly link: string | null;
 }
+
+/** A contrast refusal without readings means the back end could not measure the picture. */
+export type ReviewRefusal = StudioRefusal | "measurement";
+
+/** The approval form and its handler require a complete reading and available topics. */
+export const mayApprove = (work: Work, topics: Topics): boolean =>
+  topics !== null && topics.length > 0 && completeCheck(work.contrasts);
 
 /** What a maintainer says of a work that is approved. The back end is asked to list it with this, and with the same again if it did not answer. */
 export interface Approval {

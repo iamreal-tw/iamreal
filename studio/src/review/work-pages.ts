@@ -8,9 +8,9 @@ import { Html, html } from "../../../worker/src/pages/html.ts";
 import type { ListingStatus, StudioRefusal } from "../../../worker/src/studio-listing.ts";
 import { facePageAddress } from "../setting.ts";
 import { RETURN_RULES } from "../guidelines.ts";
-import { CURATION_DIRECTION, allowedSubjects, completeCheck, type InReview, REASON_MOST, type Topics } from "../work.ts";
+import { CURATION_DIRECTION, allowedSubjects, type InReview, mayApprove, REASON_MOST, type ReviewRefusal, type Topics } from "../work.ts";
 import { subjectBoxes } from "../subject-boxes.ts";
-import { checked, listingResult, previews } from "../work-pages.ts";
+import { WORK_PROBLEMS, checked, listingResult, previews } from "../work-pages.ts";
 import { type ReviewSite, minuteOf, page } from "./pages.ts";
 
 const RETURN_INSTRUCTION = "請勾選至少一項理由，或填寫補充說明。";
@@ -49,7 +49,8 @@ const REFUSED_PARTS: Readonly<Record<Exclude<StudioRefusal, "code_taken" | "unli
 };
 
 /** Why the back end did not list a work, as its page says it. */
-export function refusedSays(why: StudioRefusal): string {
+export function refusedSays(why: ReviewRefusal): string {
+  if (why === "measurement") return `${refusedSays("contrast")} ${WORK_PROBLEMS.measurement}`;
   if (why === "code_taken") return "沒有上架：這個代號已經有別的卡面使用，已下架的卡面也算。請換一個代號，或把代號留空。";
   if (why === "unlisted") return "沒有上架：同一張卡面以前上架過，現在是下架的狀態。要重新上架，請到管理後台的「卡面」。";
   if (why === "categories") return "沒有上架。請重新勾選開放投稿的分類，每個分類只能選一次。";
@@ -116,7 +117,7 @@ ${selected.status.result === "not_written" ? html`<form method="post" action="/a
 }
 
 /** A work in review (`GET /admin/works/<ID>`). Both forms carry the revision that is shown: what is approved or returned is what was seen. */
-export function reviewWorkPage(site: ReviewSite, found: InReview, problem: ReviewWorkProblem | { readonly refused: StudioRefusal } | null = null, typed: ReviewTyped = { subjects: found.work.subjects, code: "", reason: "" }, topics: Topics = null): string {
+export function reviewWorkPage(site: ReviewSite, found: InReview, problem: ReviewWorkProblem | { readonly refused: ReviewRefusal } | null = null, typed: ReviewTyped = { subjects: found.work.subjects, code: "", reason: "" }, topics: Topics = null): string {
   const { work } = found;
   const at = `/admin/works/${work.id}`;
   const seen = html`<input type="hidden" name="revision" value="${work.revision}">`;
@@ -156,7 +157,7 @@ ${subjectBoxes(typed.subjects, topics)}
 <label for="code">代號</label>
 <input id="code" name="code" type="text" autocomplete="off" value="${typed.code}" aria-describedby="code-note">
 <p class="note" id="code-note">可以留空，上架時會自動產生。自己取的代號只能用小寫英文、數字和連字號，最多 ${MAX_FACE_ID_LENGTH} 個字元。設計師後台不會向設計師顯示代號，但上架之後，代號會寫在公開的卡面清單裡。</p>
-<button type="submit"${topics?.length && completeCheck(work.contrasts) ? "" : html` disabled`}>通過並上架</button>
+<button type="submit"${mayApprove(work, topics) ? "" : html` disabled`}>通過並上架</button>
 <p class="note">通過之後，會立刻請島民證明的伺服器上架；上架成功時，設計師會收到一封信。上架之後不能修改；要下架，請到管理後台。</p>
 </form>
 </section>

@@ -44,7 +44,7 @@ import { type AdminFaces, mayOpenTopic } from "./studio-topics.ts";
 import { appendLine, inTime } from "./append-line.ts";
 import { type BlockContrast, faceContrast, tooFaint } from "./face-check.ts";
 import { pageCopyOf } from "./face-copies.ts";
-import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type DesignerWorks, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, designersOfLines, facesOfLines, generatedSeriesCode, isCode, isSeriesCode, isServerCategory, isThreadsUsername, isUnlistReason, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, threadsProfileUrl, unusedCode, withDesignerCredit, wrongField } from "./face-list.ts";
+import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type ContrastRefusal, type DesignerWorks, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, designersOfLines, facesOfLines, generatedSeriesCode, isCode, isSeriesCode, isServerCategory, isThreadsUsername, isUnlistReason, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, threadsProfileUrl, unusedCode, withDesignerCredit, wrongField } from "./face-list.ts";
 import { type Shade, SHADE_LEVELS, readShade, storedShade } from "./face-shade.ts";
 import { OFFICIAL, isDesigner } from "./generated-id.ts";
 import { proofLogOf } from "./proof-log.ts";
@@ -800,7 +800,8 @@ export class Faces extends DurableObject<Env> {
         return null;
       });
       if (!stored) return "picture_not_moved";
-      if (contrastProblem(pictureFaceOf(face), stored.picture)) return "contrast";
+      const problem = contrastProblem(pictureFaceOf(face), stored.picture);
+      if (problem) return problem;
       this.#queuePictureJob(sha256);
       if (!(await this.#tryPictureChange(sha256, () => this.#publishPictures(stored.files)))) {
         await this.#finishPictureJob(sha256);
@@ -1079,7 +1080,7 @@ async function lookAt(face: FaceFields, file: Uint8Array): Promise<Seen | { read
 }
 
 /** Missing readings and measurement errors refuse listing without reporting invented ratios. */
-function contrastProblem(face: PictureFace, picture: Pixels): { why: "contrast"; contrasts?: BlockContrast[] } | null {
+function contrastProblem(face: PictureFace, picture: Pixels): ContrastRefusal | null {
   let contrasts: BlockContrast[];
   try {
     contrasts = faceContrast(face, picture);

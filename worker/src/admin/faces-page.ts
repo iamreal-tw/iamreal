@@ -74,7 +74,7 @@ export function listProblem(why: ListRefusal, contrasts?: readonly BlockContrast
     format: `PNG 要是 ${contract.submission.png.bitDepth} 位元的 RGB 或 RGBA，不交錯（non-interlaced）。`,
     transparent: "圖有透明的像素；卡面要鋪滿整張卡。",
     damaged: "圖檔讀不出來，可能壞了。",
-    contrast: `字和後面的圖對比不到 ${CONTRAST_LEAST}:1。`,
+    contrast: "無法取得完整的對比結果。請重新整理頁面。",
     not_written: "儲存桶寫不進去，沒有上架。請再試一次。",
   };
   return problems[why];

@@ -71,7 +71,6 @@ test("a failed measurement refuses a studio listing without publishing anything"
   });
   assert.deepEqual(result, { came: "refused", why: "contrast" });
   assert.deepEqual(await own.files("faces/"), []);
-  assert.deepEqual(await own.files(FACES_KEY), []);
 });
 
 test("a failed measurement keeps an unlisted face and its files private", async t => {
@@ -82,9 +81,8 @@ test("a failed measurement keeps an unlisted face and its files private", async 
   assert.equal(await own.faces.unlist("bear"), "done");
   const history = await own.files(FACES_KEY);
   assert.equal((await own.fetch("/__test/faces/fail-measurement", { method: "PUT" })).status, 204);
-  assert.equal(await own.faces.relist("bear"), "contrast");
-  assert.deepEqual(await own.files("faces/"), []);
-  assert.deepEqual(await own.files(FACES_KEY), history);
+  assert.deepEqual(await own.faces.relist("bear"), { why: "contrast" });
+  assert.deepEqual(await own.files("faces/"), history, "only the unchanged listing history is public");
 });
 
 test("the last unlisting of a shared picture removes all of its public URLs; relisting restores the same bytes", async () => {

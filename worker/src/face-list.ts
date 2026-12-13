@@ -255,14 +255,20 @@ export type Listing = { readonly listed: true; readonly face: Face } | { readonl
 /** What making a series, or naming one again, came to: the series as it is now, or why not (`unknown`: no series of that code). */
 export type SeriesMade = { readonly made: true; readonly series: Series } | { readonly made: false; readonly why: "designer" | "name" | "unknown" | "not_written" };
 
+export interface ContrastRefusal {
+  readonly why: "contrast";
+  /** Absent if the measurement itself failed. */
+  readonly contrasts?: readonly BlockContrast[];
+}
+
 /**
  * What unlisting or listing again came to: done, `unknown` code, `unchanged`
  * (it was that way already), `not_written` (the line was not, and nothing
  * changed), or `picture_not_moved` (a storage operation needs retrying). Of
- * unlisting only: `bad_reason`. Of listing again only: `contrast` (the words did not pass), `no_category` (it would be in none),
+ * unlisting only: `bad_reason`. Of listing again only: `ContrastRefusal`, `no_category` (it would be in none),
  * `unknown_category` and `official_only` of a category it was to go into.
  */
-export type Relisting = "done" | "unknown" | "unchanged" | "not_written" | "bad_reason" | "contrast" | "picture_not_moved" | "no_category" | "unknown_category" | "official_only";
+export type Relisting = "done" | "unknown" | "unchanged" | "not_written" | "bad_reason" | ContrastRefusal | "picture_not_moved" | "no_category" | "unknown_category" | "official_only";
 
 /** What changing a setting came to: done, or what is wrong with it. */
 export type Setting = "done" | "code" | "code_taken" | "name" | "unknown_face" | "unlisted_face" | "unknown_category" | "face_without_category" | "official_only";
