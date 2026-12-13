@@ -192,7 +192,7 @@ export interface AskedByStudio {
   hasValidThreadsProof(username: string): Promise<boolean>;
   changeDesignerThreads(designer: string, threads: string): Promise<DesignerThreadsChange>;
   list(work: StudioWork): Promise<StudioListing>;
-  publish(work: Publication): Promise<StudioListing>;
+  publish(work: Publication | (PublicationQuery & { readonly cancel: true })): Promise<StudioListing>;
   publicationStatus(query: PublicationQuery): Promise<PublicationStatus>;
   seriesNames(designer: string, codes: string[]): Promise<PublicSeries[] | null>;
   organize(query: Organize): Promise<SeriesResult>;

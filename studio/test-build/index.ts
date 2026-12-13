@@ -197,7 +197,9 @@ const backEnd: AskedByStudio = {
     asked.push({ method: "relistStatus", ...query });
     return { result: "not_written" };
   },
-  publish: fakeListing,
+  async publish(work) {
+    return "cancel" in work ? { came: "refused", why: "series" } : fakeListing(work);
+  },
   async publicationStatus() {
     if (backEndDoes === "throws") throw new Error("no answer");
     if ("TEST_STATUS" in testSettings) return testSettings.TEST_STATUS as PublicationStatus;

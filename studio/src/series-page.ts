@@ -5,7 +5,7 @@ import type { StudioSetting } from "./setting.ts";
 import type { Series, Work } from "./work.ts";
 
 type SeriesForm = {
-  offer: SeriesOffer & { choices: PublicSeries[] };
+  offer: SeriesOffer & { choices: (PublicSeries & { label?: string })[] };
   drafts: readonly Series[];
   problem?: "invalid" | "duplicate" | "unclear";
   input?: string;
@@ -31,8 +31,6 @@ ${state.retry ? html`<button name="action" value="retry">重試這次變更</but
   const current = offer.choices.find(s => s.code === offer.current);
   const selected = state.selected ?? offer.current ?? "none";
   const option = (id: string, name: string) => html`<option value="${id}"${id === selected ? html` selected` : ""}>${name}</option>`;
-  const label = (s: PublicSeries) => offer.choices.some(g => g.code !== s.code && g.name === s.name)
-    ? `${s.name}（${s.code}）` : s.name;
   const version = html`<input type="hidden" name="version" value="${offer.version}">`;
   const nameField = (rename: boolean) => {
     const id = rename ? "group-name" : "new-series";
@@ -54,7 +52,7 @@ ${version}
 <label for="membership">這件作品要放在哪個系列？</label>
 <select name="series" id="membership">
 ${option("none", "不屬於任何系列")}
-${offer.choices.map(s => option(s.code, label(s)))}
+${offer.choices.map(s => option(s.code, s.label ?? s.name))}
 ${drafts.map(d => option(d.id, d.name))}
 ${option("new", "新的系列")}
 </select>
@@ -66,7 +64,7 @@ ${nameField(false)}
 </form>
 ${current ? html`<form action="${url}" method="post">
 <h2>修改整個系列的名稱</h2>
-<p>${label(current)}</p>
+<p>${current.label ?? current.name}</p>
 <p>改名後，這個系列裡的所有作品和草稿都會顯示新名稱。</p>
 ${version}<input type="hidden" name="series" value="${current.code}">
 ${nameField(true)}

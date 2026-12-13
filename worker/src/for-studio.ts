@@ -75,10 +75,16 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
   }
 
   /** Separate RPC so a previous build cannot interpret a publication as approval. */
-  async publish(work: Publication): Promise<StudioListing> {
+  async publish(work: Publication | (PublicationQuery & { readonly cancel: true })): Promise<StudioListing> {
     if (!validOperation(work)) return { came: "refused", why: "licence" };
     const faces = facesOf(this.env);
     const { designer, id, operation, revision } = work;
+    if ("cancel" in work) {
+      if (work.cancel === true && Object.keys(work).sort().join(",") === "cancel,designer,id,operation,revision") {
+        await faces.finishRefusal({ designer, id, operation, revision });
+      }
+      return { came: "refused", why: "series" };
+    }
     const edition = publicationEdition(this.env);
     if (!edition || work.terms !== edition || work.rights !== true || work.agree !== true) {
       await faces.finishRefusal({ designer, id, operation, revision });

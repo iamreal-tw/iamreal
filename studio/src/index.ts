@@ -317,7 +317,7 @@ async function organize(asked: WorkRequest, { token }: Designer, work: Work): Pr
       !Number.isSafeInteger(status.organize.version) || status.organize.version < 1) return post ? refused() : seeOther(detail);
   if (!await accounts.refreshSeries(token, now().getTime())) return refused();
   const local = await accounts.series(token, now().getTime());
-  const choices = local.flatMap(({ code, name }) => code ? [{ code, name }] : []);
+  const choices = local.flatMap(({ code, name, label }) => code ? [{ code, name, label }] : []);
   const offer = { ...status.organize, choices };
   if (offer.current && !choices.some(s => s.code === offer.current)) return refused();
   const drafts = local.filter(s => !s.code);
@@ -823,7 +823,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       if ((action !== "check" && action !== "retry") || form.get("revision") !== String(work.revision)) return seeOther(workAddress(work.id));
       const pending = await accounts.pendingPublication(token, work.id, now().getTime());
       if (!pending || pending.revision !== work.revision) return seeOther(workAddress(work.id));
-      return result(await publishWork(env, asked.setting, pending, action));
+      return result(await publishWork(env, asked.setting, pending, action, { token, series: work.series?.id, time: now().getTime() }));
     }
     if (!mayChange(work)) return notChanged(asked, token, work);
     // Never apply consent to a different revision or accept a legacy series choice here.

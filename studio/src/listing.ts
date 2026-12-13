@@ -95,7 +95,8 @@ export async function listWork(env: Env, setting: StudioSetting, id: string): Pr
 export type PublicationResult = "listed" | "not_mailed" | "pending" | "retry" | "refused";
 
 /** A check never publishes. Even an explicit retry must check first. */
-export async function publishWork(env: Env, setting: StudioSetting, work: Publication, action: "publish" | "check" | "retry"): Promise<PublicationResult> {
+export async function publishWork(env: Env, setting: StudioSetting, work: Publication, action: "publish" | "check" | "retry",
+  viewer?: { token: string; series?: string; time: number }): Promise<PublicationResult> {
   const { id, designer, operation, revision } = work;
   const query = { id, designer, operation, revision };
   const accounts = accountsOf(env);
@@ -117,7 +118,15 @@ export async function publishWork(env: Env, setting: StudioSetting, work: Public
       if (status.result === "reserved" || status.result === "not_written") {
         if ((await publicationTerms(env))?.hash !== work.terms) return "pending";
         if (action === "check") return "retry";
-        answer = await backend.publish(work);
+        // A maintainer can give a different group the draft's name while this request is outstanding.
+        // Only the backend can close an unwritten operation against a delayed first request.
+        let conflict = false;
+        if (status.result === "not_written" && work.series && "name" in work.series) {
+          if (!viewer || !await accounts.refreshSeries(viewer.token, viewer.time)) return "pending";
+          const name = work.series.name;
+          conflict = (await accounts.series(viewer.token, viewer.time)).some(s => s.name === name && s.id !== viewer.series);
+        }
+        answer = await backend.publish(conflict ? { ...query, cancel: true } : work);
       } else {
         const checked = checkedStatus({ id, designer, code: null, at: null, sha256 }, status);
         if (checked.result !== "written") return "pending";

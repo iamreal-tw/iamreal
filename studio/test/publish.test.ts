@@ -789,11 +789,32 @@ test("organize requires fresh consent and explicit selection when a maintainer r
     assert.ok((await page(linked + "/submit")).includes("春"));
     assert.ok((await backEnd.faces.nameSeries(String(group.code), "夏")).made);
     assert.equal((await post(linked + "/submit", form)).status, 409);
+    assert.ok((await page(listed + "/series")).includes(`夏（${group.code}）`));
     assert.equal((await post(separate + "/submit", form)).status, 409);
     assert.equal((await backEnd.faces.now()).faces.length, 1);
     assert.equal((await into(separate, String(group.id))).status, 303);
     assert.equal((await post(separate + "/submit", { ...consent, revision: "4" })).status, 303);
     assert.equal((await studio.stored()).series.length, 1);
     assert.deepEqual((await backEnd.faces.now()).faces.map(f => f.series), [group.code, group.code]);
+  });
+});
+
+test("organize never joins a newly conflicting public series on an unwritten first publication retry", async () => {
+  await withWorkers(async backEnd => {
+    const into = (path: string, name: string) =>
+      post(path, { name: "晨光", ink: "light", shade: "none", subject: "plants", series: "new", series_name: name });
+    const listed = await draft();
+    await into(listed, "春");
+    await post(listed + "/submit", { ...consent, revision: "3" });
+    const other = await draft();
+    await into(other, "夏");
+    await studio.setBackEnd("throws");
+    assert.equal((await post(other + "/submit", { ...consent, revision: "3" })).status, 200);
+    await studio.setBackEnd("real");
+    const group = (await backEnd.faces.now()).series[0]!;
+    assert.ok((await backEnd.faces.nameSeries(group.code, "夏")).made);
+    assert.equal((await post(other + "/submit", { action: "retry", revision: "3" })).status, 409);
+    assert.equal((await backEnd.faces.now()).faces.length, 1);
+    assert.equal((await studio.stored()).works.find(w => other.endsWith(String(w.id)))!.state, "draft");
   });
 });
