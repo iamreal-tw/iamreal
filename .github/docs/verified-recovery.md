@@ -33,22 +33,28 @@ gh api --paginate "$attempt/jobs?per_page=100" --jq '
 | `latest` | `{"main":"M"}` | 從 M 沿第一父系往回找，略過未驗、執行中和實質失敗的提交。遇到證據不明就停下。回傳的 `sha` 不可用來改寫當輪的 V |
 | `android` | `{"main":"M","sha":"S","version":2}` | 只查 S 的 Android 原生執行和補驗。把 2 換成 S 當時的清單版本 |
 
-先看頂層 `state`，分辨未驗（`unverified`）、執行中（`in_progress`）、實質失敗（`failure`）、證據不足或矛盾（`unknown`）和通過（`success`）。用 `reason` 定位問題。循頂層與 `workflows` 各項的 `sources` 查回 `run_id`、`attempt` 和 `url`，比對當輪的 `base`、`version` 與 `cold_rebuild`。沒有可核對的輪次時，`base` 也可能是 `null`，不能據此推論從未驗過。排程實際選取的 S 無法核實時，保留 `unknown`。
+三種查詢只要退出碼非零、輸出無法解析為一份 JSON、缺少必要欄位或回應與查詢不符，就停下。退出碼為 0 仍須查證結果。
+
+查 `exact` 或 `latest` 時，先看頂層 `state`，分辨未驗（`unverified`）、執行中（`in_progress`）、實質失敗（`failure`）、證據不足或矛盾（`unknown`）和通過（`success`）。用 `reason` 定位問題。循頂層與 `workflows` 各項的 `sources` 查回 `run_id`、`attempt` 和 `url`，比對當輪的 `base`、`version` 與 `cold_rebuild`。沒有可核對的輪次時，`base` 也可能是 `null`，不能據此推論從未驗過。排程實際選取的 S 無法核實時，保留 `unknown`。
 
 部署前對選定的提交重查 `exact`。指令須正常退出、輸出可解析的 JSON，且 `query` 為 `exact`、`main` 和 `sha` 逐字符合請求、頂層 `state` 為 `success`。還要確認來源完整、各項均通過，只有確定免冷重建的電路可為 `not_applicable`。任何一項不符都停下，不能自動改用較舊版本。
 
 ### 哪一類失敗
 
+下表的補驗指重新完整驗證候選提交。Android 原生推送缺件時，先依下節判斷，不能直接補跑 Android。
+
 | 情況 | 要核對的證據 | 下一步與確認人 |
 |---|---|---|
 | 沒分到機器 | 工作在執行前取消、`runner_id` 為 0、沒有步驟執行，註記明說沒取得機器 | 接手的人分開記錄等候時間與被連帶跳過的工作。維護者確認原因並安排完整補驗。[iOS 自動重跑](rerun-ios.md)只處理特定 PR |
-| 結果缺失或來源不明 | 分頁讀不完、必要工作消失、只剩彙整、部分重跑缺件、無法判明取消原因或證據過期 | 接手的人列出缺項，恢復查詢後重新核對。仍無法核實時由維護者安排補驗，不能當成沒分到機器或已通過 |
+| 結果缺失或來源不明 | 分頁讀不完、必要工作消失、只剩彙整、部分重跑缺件、無法判明取消原因或證據過期 | 接手的人列出缺項，恢復查詢後重新核對。仍無法核實時交維護者確認，不能當成沒分到機器或已通過 |
 | 疑似偶發失敗 | 同一 S、同一輸入及工具版本，診斷結果時好時壞 | 負責該測試的人比對失敗步驟、執行環境與時序，保留成功和失敗的紀錄。維護者確認原因。診斷通過不能消除原來的失敗 |
 | 可穩定重現 | 固定條件重做會在同一處得到相同錯誤，對照版能通過 | 變更作者依下節縮小範圍，審查者重現失敗並確認修正是否有效 |
 
 ### Android 缺少結果時
 
-查同一 S 的[主線推送](android-flow.md)。原生執行中只等有限時間，逾時回報未知。實質失敗、無法歸因的取消（`cancellation_unattributed`）或 API 錯誤都不補驗。原生執行或補驗查無紀錄時，即使已讀完所有分頁，若無可信證據確認保存期涵蓋 S 且索引已更新，仍記為 `unknown / insufficient_evidence`，不能補驗。
+用 `android` 查同一 S 的[主線推送](android-flow.md)。先依三種查詢的共通條件檢查退出碼和 JSON，核對提交與清單版本。分別查原生執行的 `state`、`reason`、`sources` 和補驗的 `supplement.state`、`supplement.sources`。必要欄位缺漏就停止，不補驗。
+
+原生執行中只等有限時間，逾時回報未知。實質失敗、無法歸因的取消（`cancellation_unattributed`）或 API 錯誤都不補驗。原生執行或補驗查無紀錄時，即使已讀完所有分頁，若無可信證據確認保存期涵蓋 S 且索引已更新，仍記為 `unknown / insufficient_evidence`，不能補驗。
 
 只有下列兩種情形才考慮補驗。目前這兩種情形及 `supplement.state` 為 `none` 的證據都只能用測試替身模擬，不能由呼叫端自行宣告。
 
