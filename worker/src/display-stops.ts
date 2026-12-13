@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { sha256Hex } from "iamreal-protocol/bytes.ts";
-import type { Choice, Impact } from "./admin/account-lookup.ts";
+import type { Impact, Selection } from "./admin/account-lookup.ts";
 import { prefixes } from "./pages/proof.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { now } from "#target";
@@ -27,7 +27,6 @@ export interface OwnerReply {
 export type OwnerSetting = OwnerChoice & {
   readonly username: string;
   readonly reply: OwnerReply | null;
-  readonly noteDate?: string | null;
 };
 type OwnerRow = OwnerChoice & {
   readonly username: string;
@@ -37,7 +36,6 @@ type OwnerRow = OwnerChoice & {
   readonly replyUsername: string | null;
   readonly replyText: string | null;
   readonly replyTime: string | null;
-  readonly noteDate: string | null;
   readonly settingId: string;
 };
 type ReplyChange = { readonly action: "apply_reply"; readonly reply: OwnerReply } & (
@@ -56,13 +54,19 @@ type Audit = { readonly date: string } & (
 const KEY = "display-stops.jsonl";
 const OWNER_SETTINGS_KEY = "account-owner-settings.jsonl";
 const OWNER_COLUMNS = `username, only_scoped_id AS "only", source, set_at AS setAt, setting_id AS settingId,
-  reply_id AS replyId, reply_username AS replyUsername, reply_text AS replyText, reply_time AS replyTime, note_date AS noteDate`;
+  reply_id AS replyId, reply_username AS replyUsername, reply_text AS replyText, reply_time AS replyTime`;
 const RECENT_REPLY_MS = 24 * 60 * 60 * 1000;
 const OWNER_SETTINGS_RETRY_MS = 5_000;
 const dateOf = (at = now().getTime()) => formatDay(taiwanDay(at));
 
 function summary({ only, setAt }: Pick<OwnerRow, "only" | "setAt">) {
   return { only: only === null ? null : shortId(only), date: dateOf(setAt) };
+}
+
+export async function ownerCard(env: Env, username: string, shortId: string): Promise<string | null> {
+  const { cards } = await proofLogOf(env).pageCards(shortId);
+  const matches = cards.filter((card) => card.history.some((row) => row.platform === "threads" && row.after === username));
+  return matches.length === 1 ? matches[0]!.scopedId : null;
 }
 
 export class DisplayStops extends DurableObject<Env> {
@@ -80,13 +84,11 @@ export class DisplayStops extends DurableObject<Env> {
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS owner_settings (
       username TEXT PRIMARY KEY NOT NULL, only_scoped_id TEXT,
       source TEXT NOT NULL CHECK (source IN ('reply', 'manual')), set_at INTEGER NOT NULL,
-      reply_id TEXT, reply_username TEXT, reply_text TEXT, reply_time TEXT, setting_id TEXT NOT NULL UNIQUE, note_date TEXT,
+      reply_id TEXT, reply_username TEXT, reply_text TEXT, reply_time TEXT, setting_id TEXT NOT NULL UNIQUE,
       CHECK ((reply_id IS NOT NULL AND reply_username IS NOT NULL AND reply_text IS NOT NULL AND reply_time IS NOT NULL)
         OR (source = 'manual' AND reply_id IS NULL AND reply_username IS NULL AND reply_text IS NULL AND reply_time IS NULL))
     )`);
-    if (!ctx.storage.sql.exec<{ name: string }>("PRAGMA table_info(owner_settings)").toArray().some(({ name }) => name === "note_date")) {
-      ctx.storage.sql.exec("ALTER TABLE owner_settings ADD COLUMN note_date TEXT");
-    }
+    this.removeNoteDate();
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS owner_reply_progress (
       singleton INTEGER PRIMARY KEY CHECK (singleton = 1), through INTEGER NOT NULL
     )`);
@@ -96,6 +98,13 @@ export class DisplayStops extends DurableObject<Env> {
     ctx.storage.sql.exec(`CREATE TABLE IF NOT EXISTS owner_settings_publication (
       singleton INTEGER PRIMARY KEY CHECK (singleton = 1)
     )`);
+  }
+
+  protected removeNoteDate(): void {
+    const sql = this.ctx.storage.sql;
+    if (sql.exec<{ name: string }>("PRAGMA table_info(owner_settings)").toArray().some(row => row.name === "note_date")) {
+      sql.exec("ALTER TABLE owner_settings DROP COLUMN note_date");
+    }
   }
 
   decisions(declarations: readonly Declaration[]): (DisplayStop | null)[] {
@@ -125,13 +134,15 @@ export class DisplayStops extends DurableObject<Env> {
 
   // Read the live declarations inside the same queue as manual changes,
   // replies and document stops. Never derive impact from overview counts.
-  reviewOwner(username: string, choice: Choice, expected: string | null) {
+  reviewOwner(username: string, selection: Selection, expected: string | null) {
     return this.#serialize(async () => {
+      const { choice } = selection;
+      const only = choice === "only" ? await ownerCard(this.logEnv, username, selection.only) : null;
       const { cards } = await proofLogOf(this.logEnv).pageAccount("threads", username);
       const ids = cards.map(card => card.scopedId);
       const previous = this.#ownerSetting(username);
       const categories = ids.map(id => this.#category(id, username));
-      const target = choice === "clear" ? undefined : { only: null };
+      const target = choice === "clear" ? undefined : { only };
       const labels = prefixes(ids);
       const visible = (owner: OwnerChoice | undefined) =>
         labels.filter((_, i) => displayStop(categories[i], owner, ids[i]!) === null);
@@ -139,13 +150,17 @@ export class DisplayStops extends DurableObject<Env> {
         username, visible: visible(previous),
         setting: previous ? summary(previous) : null,
       };
+      // A lost receipt still needs a current account read if the match has changed.
+      const source = previous?.source ?? null;
+      if (choice === "only" && only === null) return { error: "not_unique", before, source };
       const after = visible(target);
-      const state = [this.logEnv.PROOF_LOG_OBJECT_NAME, username, choice, previous?.settingId, ids, categories];
+      const state = [this.logEnv.PROOF_LOG_OBJECT_NAME, username, choice, only, previous?.settingId, ids, categories];
       const version = await sha256Hex(new TextEncoder().encode(JSON.stringify(state)));
       const from = new Set(before.visible);
       const to = new Set(after);
       const impact: Impact = {
-        before, choice, after, version, declarations: ids.length, previousAbsent: !!previous?.only && !ids.includes(previous.only),
+        before, source, choice, after, version, declarations: ids.length, previousAbsent: !!previous?.only && !ids.includes(previous.only),
+        selected: only === null ? null : shortId(only), selectedAbsent: only !== null && !ids.includes(only),
         hidden: before.visible.filter(id => !to.has(id)),
         shown: after.filter(id => !from.has(id)),
         limited: labels.filter((_, i) => categories[i] !== undefined),
@@ -164,10 +179,10 @@ export class DisplayStops extends DurableObject<Env> {
   }
 
   ownerSettings() {
-    return this.ctx.storage.sql.exec<OwnerRow>(
-      `SELECT ${OWNER_COLUMNS} FROM owner_settings ORDER BY username`,
-    ).toArray().map(({ username, only, source, setAt, settingId, noteDate }) => ({
-      username, ...summary({ only, setAt }), source, settingId, noteDate,
+    return this.ctx.storage.sql.exec<Pick<OwnerRow, "username" | "only" | "source" | "setAt">>(
+      'SELECT username, only_scoped_id AS "only", source, set_at AS setAt FROM owner_settings ORDER BY username',
+    ).toArray().map(({ username, only, source, setAt }) => ({
+      username, ...summary({ only, setAt }), source,
     }));
   }
 
@@ -272,12 +287,12 @@ export class DisplayStops extends DurableObject<Env> {
   #writeOwnerSetting(setting: OwnerSetting, source: OwnerRow["source"], at: number): void {
     const { username, only, reply } = setting;
     this.ctx.storage.sql.exec(`INSERT INTO owner_settings
-      (username, only_scoped_id, source, set_at, reply_id, reply_username, reply_text, reply_time, setting_id, note_date)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (username) DO UPDATE SET
+      (username, only_scoped_id, source, set_at, reply_id, reply_username, reply_text, reply_time, setting_id)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (username) DO UPDATE SET
       only_scoped_id = excluded.only_scoped_id, source = excluded.source, set_at = excluded.set_at,
       reply_id = excluded.reply_id, reply_username = excluded.reply_username, reply_text = excluded.reply_text,
-      reply_time = excluded.reply_time, setting_id = excluded.setting_id, note_date = excluded.note_date`,
-    username, only, source, at, reply?.id ?? null, reply?.username ?? null, reply?.text ?? null, reply?.time ?? null, crypto.randomUUID(), setting.noteDate ?? null);
+      reply_time = excluded.reply_time, setting_id = excluded.setting_id`,
+    username, only, source, at, reply?.id ?? null, reply?.username ?? null, reply?.text ?? null, reply?.time ?? null, crypto.randomUUID());
   }
 
   #advanceReplyProgress(at: number): void {
@@ -357,11 +372,10 @@ export class DisplayStops extends DurableObject<Env> {
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, scopedId, username, date, crypto.randomUUID(), ordinal, evidence.category,
       evidence.authority, evidence.reference);
     } else if (change.action === "set") {
-      const { username, only, noteDate } = change.setting;
+      const { username, only } = change.setting;
       const previous = this.#ownerSetting(username);
       if ((previous?.settingId ?? null) !== change.expected) return "unchanged";
-      if (previous?.source === "manual" && previous.only === only && previous.noteDate === (noteDate ?? null) &&
-          previous.replyId === null) return "unchanged";
+      if (previous?.source === "manual" && previous.only === only && previous.replyId === null) return "unchanged";
       // The pending marker and the setting commit together. An alarm is
       // already waiting if this request stops before the R2 write.
       await this.#armAlarm(Date.now() + OWNER_SETTINGS_RETRY_MS);

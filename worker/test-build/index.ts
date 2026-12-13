@@ -340,6 +340,18 @@ export class DisplayStops extends DeployedDisplayStops {
     return testEnv(this.env);
   }
 
+  testLegacyDate() {
+    const sql = this.ctx.storage.sql;
+    const rows = () => sql.exec("SELECT * FROM owner_settings ORDER BY username").toArray();
+    const before = rows();
+    // Adding the legacy column must succeed on a newly created database.
+    sql.exec("ALTER TABLE owner_settings ADD COLUMN note_date TEXT");
+    sql.exec("UPDATE owner_settings SET note_date = '2026-11-20'");
+    this.removeNoteDate();
+    this.removeNoteDate();
+    return before.length > 0 && JSON.stringify(rows()) === JSON.stringify(before);
+  }
+
   #failWrites: false | "before" | "after" | "owner-settings" = false;
 
   protected override get bucket(): R2Bucket {
@@ -1227,6 +1239,9 @@ export default {
     }
     if (route === "POST /__test/faces/listing-status") return json(await new ForStudio(ctx, deployedEnv).listingStatus(await request.json() as never));
     if (route === "POST /__test/faces/proofs-using-face") return json(await new ForStudio(ctx, testEnv(deployedEnv)).proofsUsingFace(await request.text()));
+    if (route === "POST /__test/display-stops/legacy-date") {
+      return json(await (displayStopsOf(deployedEnv) as unknown as DurableObjectStub<DisplayStops>).testLegacyDate());
+    }
     if (route === "PUT /__test/display-stops/fail-writes") {
       const fault = await request.text();
       await (displayStopsOf(deployedEnv) as unknown as DurableObjectStub<DisplayStops>)
