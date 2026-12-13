@@ -1275,7 +1275,17 @@ describe("a maintainer", () => {
     assert.equal((await upload(`${path}/picture?revision=4`, dark, alice)).status, 303);
     assert.equal((await send(path, AGREED, alice)).status, 303);
     // One with something wrong in it too: it does not come back as a page of the work as it is now.
-    for (const res of [await review(`${at}/approve`, PASS), await review(`${at}/approve`, { ...PASS, code: "BAD" }), await review(`${at}/return`, { revision: "3", reason: "x" }), await review(`${at}/return`, { revision: "3", reason: "" }), await review(`${at}/approve`, { ...PASS, revision: "" })]) {
+    const staleReviews = [
+      ["approve", PASS],
+      ["approve", { ...PASS, code: "BAD" }],
+      ["return", { revision: "3", reason: "x" }],
+      ["return", { revision: "3", reason: "" }],
+      ["approve", { ...PASS, revision: "" }],
+    ] as const;
+    // Read each body before the next request. Miniflare wraps Undici's stream,
+    // which Undici can cancel when its original response is garbage-collected.
+    for (const [action, fields] of staleReviews) {
+      const res = await review(`${at}/${action}`, fields);
       assert.equal(res.status, 409);
       assert.ok((await res.text()).includes("打開這件作品的頁面之後，作品有了變動。"));
     }
