@@ -68,22 +68,6 @@ export async function saveAppearance(page: Page, value: "standard" | "ink"): Pro
   return true;
 }
 
-function focusState(page: Page, selector: string) {
-  return page.eval(`(() => {
-    const el = document.activeElement;
-    const style = getComputedStyle(el);
-    return {
-      activeElement: { tag: el.tagName, id: el.id, name: el.getAttribute("name"), class: el.className },
-      matchesTarget: el.matches(${JSON.stringify(selector)}),
-      rectCount: el.getClientRects().length,
-      focusVisible: el.matches(":focus-visible"),
-      outline: style.outline,
-      outlineStyle: style.outlineStyle,
-      outlineWidth: style.outlineWidth,
-    };
-  })()`, 1000);
-}
-
 export function tabTools(page: Page, screens: string) {
   const width = (w: number, height = 900) => page.resize(w, height);
   const shot = async (file: string, windowWidth?: number): Promise<void> => {
@@ -140,11 +124,7 @@ export function tabTools(page: Page, screens: string) {
       assert.equal(await sideways(), 0, `${w}: ${name} does not scroll sideways`);
       // The viewport width can be observable before the keyboard focus ring is.
       const focus = "focus" in target
-        ? await page.waitFor<string>(visibleFocus, `${w}: ${name} keyboard focus is visible`, 5_000).catch(async error => {
-          const state = await focusState(page, target.focus).catch(() => "unavailable");
-          console.error(`${w}: ${name} expected ${target.focus}`, state);
-          throw error;
-        })
+        ? await page.waitFor<string>(visibleFocus, `${w}: ${name} keyboard focus is visible on ${target.focus}`, 5_000)
         : await page.eval<string>(visibleFocus);
       const error = "error" in target ? await page.text(target.error) : "";
       if ("error" in target) assert.ok(error && await visible(target.error), `${w}: ${name} error is visible`);
@@ -187,6 +167,7 @@ export async function withStudio(scenario: string, run: (ctx: StudioBrowser) => 
   console.log(`start ${scenario}`);
   const studio = await bounded(startStudio({ rateLimits: { RATE_STUDIO: 10000, RATE_STUDIO_CODES: 1000 } }), `${scenario} startup`, 60_000);
   let browser: Browser | undefined;
+  const errors: unknown[] = [];
   try {
     const reviewerHeaders = await bounded(prepareReview(studio), `${scenario} review setup`, 30_000);
     browser = await Browser.launch({ dir: out, headless, args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"] });
@@ -198,13 +179,15 @@ export async function withStudio(scenario: string, run: (ctx: StudioBrowser) => 
     else await run(ctx);
     const outside = browser.requests.filter(r => /^https?:/.test(r.url) && !r.url.startsWith(ctx.ORIGIN + "/"));
     assert.deepEqual(outside.map(r => r.url), [], "the pages only requested local studio resources");
+  } catch (error) {
+    errors.push(error);
   } finally {
-    try {
-      await browser?.close();
-    } finally {
-      await bounded(studio.close(), `${scenario} shutdown`, 15_000);
-    }
+    // Keep the first failure and its page state even if cleanup also fails.
+    await browser?.close().catch(error => errors.push(error));
+    await bounded(studio.close(), `${scenario} shutdown`, 15_000).catch(error => errors.push(error));
   }
+  if (errors.length > 1) throw new AggregateError(errors, scenario);
+  if (errors.length) throw errors[0];
 }
 
 /** Start a later scenario without walking through the registration UI. */

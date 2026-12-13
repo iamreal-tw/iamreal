@@ -14,6 +14,7 @@ type Json = Record<string, any>;
 
 // A missing event, a blocked command and a hung action must all have a deadline.
 class WaitTimeout extends Error {}
+class PageTimeout extends WaitTimeout {}
 
 export async function bounded<T>(task: Promise<T>, what: string, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -204,7 +205,7 @@ export class Page {
     try {
       return await (timeoutMs === undefined ? task : bounded(task, what, timeoutMs));
     } catch (error) {
-      if (!(error instanceof WaitTimeout) || error.cause) throw error;
+      if (!(error instanceof WaitTimeout) || error instanceof PageTimeout) throw error;
       throw await this.failure(what, error);
     }
   }
@@ -216,6 +217,8 @@ export class Page {
       const describe = el => el && ({
         tag: el.tagName, id: el.id, name: el.getAttribute("name"), class: el.getAttribute("class"),
         checked: el.checked, disabled: el.disabled, visible: !!el.getClientRects().length,
+        rectCount: el.getClientRects().length, outlineStyle: getComputedStyle(el).outlineStyle,
+        outlineWidth: getComputedStyle(el).outlineWidth,
         focusVisible: el.matches(":focus-visible"), outline: getComputedStyle(el).outline,
       });
       return {
@@ -227,7 +230,7 @@ export class Page {
     })()`;
     const state = await this.browser.send("Runtime.evaluate", { expression, returnByValue: true }, this.sessionId, 1000)
       .then(reply => reply.result.value).catch(() => undefined);
-    return new WaitTimeout(`timed out waiting for ${what}: ${JSON.stringify(state ?? "renderer unavailable")}`, { cause });
+    return new PageTimeout(`timed out waiting for ${what}: ${JSON.stringify(state ?? "renderer unavailable")}`, { cause });
   }
 
   /** Subscribe before the action, including when the event precedes its return. */
