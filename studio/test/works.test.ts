@@ -1195,6 +1195,7 @@ describe("submitting a work", () => {
 
 describe("a series", () => {
   test("several uploads keep one private series, including a retry after part of the batch failed", async () => {
+    await studio.askedOfBackEnd();
     const alice = await designer();
     const bob = await designer("bob@example.com");
     const send = (operation: string, file: Uint8Array, fields: Record<string, string>, token = alice) =>
