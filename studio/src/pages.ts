@@ -18,7 +18,7 @@ export const PROBLEMS = {
   code: "驗證碼不正確或已經過期，請按「重新寄送驗證碼」。",
   change_unavailable: "目前無法確認更換結果。請再次送出同一個 Threads 帳號。",
   change_stale: "這份表單已過期。請確認要更換的 Threads 帳號後再送出。",
-  change_choose_other: "這個 Threads 帳號先前已送出。目前公開清單仍有寫入結果未確認，請填寫另一個帳號。",
+  change_choose_other: "這個 Threads 帳號先前已送出。目前無法確認新的署名是否已記入公開的上架紀錄，請填寫另一個帳號。",
 } as const;
 export type Problem = keyof typeof PROBLEMS;
 
@@ -263,7 +263,7 @@ ${change.confirmation.status === "waiting"
     : html`<p>${changeNotices[change.confirmation.status]}</p>`}
 <p>${pending === undefined
     ? "確認前，你的卡面仍以目前的 Threads 帳號署名。"
-    : "先前的更換可能已寫入公開清單。取消只會作廢這次的代碼。"}</p>
+    : "公開的上架紀錄裡可能已有你先前更換的署名。取消只會作廢這次的代碼。"}</p>
 <form class="account-actions" method="post" action="/threads/change">
 ${revision}
 <input type="hidden" name="threads" value="${change.threads}">

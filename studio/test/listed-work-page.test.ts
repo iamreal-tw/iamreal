@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
 import { block } from "../../worker/test/copy.ts";
 import { type WallStatus, deskPage, workPage } from "../src/work-pages.ts";
+import { topicsPage } from "../src/listed-topics.ts";
 import type { Work } from "../src/work.ts";
 
 const setting = { host: "test-studio.iamreal.tw", site: "test.iamreal.tw", data: "test-data.iamreal.tw", mail_from: "no-reply@example.com" };
@@ -95,10 +96,37 @@ test("the wall filter and selected thumbnail survive a status retry or takedown 
   assert.ok(page.includes(`href="/?state=listed#work-${work.id}"`));
   assert.ok(page.includes(`action="/works/${work.id}/takedown?state=listed"`));
   const retry = workPage(setting, work, null, { ...options, listing: { result: "unknown" } });
-  assert.ok(retry.includes(`href="/works/${work.id}?state=listed"`));
+  assert.doesNotMatch(retry, /查詢上架結果|重試下架|\/takedown|\/rename/);
+  assert.ok(retry.includes(block("studio-publish.md", "發布結果")[1]!));
   const confirmed = workPage(setting, work, null, { listing, wallFilter: "unknown" });
   assert.ok(confirmed.includes(`href="/#work-${work.id}"`));
   assert.ok(retry.includes(`href="/#work-${work.id}"`));
   const invalid = workPage(setting, work, null, { listing, wallFilter: "other" });
   assert.ok(invalid.includes(`href="/#work-${work.id}"`));
+});
+
+test("the current topics replace only the listed view's submission snapshot, with no stale edit controls", () => {
+  const section = "在架作品的題材";
+  const [edit, label, none, note] = block("studio-topics.md", section);
+  const choices = [{ code: "birds", name: "鳥類", position: 2 }];
+  const topics = { choices, version: "a".repeat(64), selected: [] };
+  const detail = (selfUnlist: boolean, version: string) => workPage(setting, work, null, {
+    selfUnlist, listing: { ...listing, topics: { ...topics, version } },
+  });
+  const current = detail(true, topics.version);
+  assert.ok(detail(true, "bad").includes(block("studio-publish.md", "整理系列")[12]!));
+  for (const line of [edit, label, none, note]) assert.ok(current.includes(line!), line);
+  assert.ok(!current.includes("<dd>plants</dd>"));
+  for (const body of [detail(false, topics.version), detail(true, "bad")]) {
+    assert.ok(!body.includes("/topics") && body.includes("<dd>plants</dd>"));
+  }
+  const form = topicsPage(setting, work, "", topics);
+  for (const line of block("studio-topics.md", section, 1)) assert.ok(form.includes(line), line);
+  const labels = block("studio-topics.md", section, 2);
+  for (const [i, reason] of (["missing", "stale", "refused"] as const).entries()) {
+    const editable = i < 2;
+    const body = topicsPage(setting, work, "", editable ? topics : null, reason);
+    assert.ok(body.includes(labels[i]!), reason);
+    assert.equal(body.includes('name="subject"'), editable);
+  }
 });

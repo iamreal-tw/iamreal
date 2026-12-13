@@ -66,8 +66,10 @@ const hexOf = async (bytes: Uint8Array): Promise<string> => [...new Uint8Array(a
 type BackEndDoes = StudioListing | { readonly release: StudioListing } | "throws" | "waits" | "real" | null;
 /** What the stand-in for the back end does: the test's choice, or null to list what it is asked to. */
 let backEndDoes: BackEndDoes = null;
+const closed = new Set<string>();
 const published = new Map<string, StudioWork | Publication>();
 const removed = new Map<string, string>();
+const topicVersions = new Map<string, number>();
 const groups = new Map<string, string>();
 let groupVersion = 1;
 let membership: string | null = null;
@@ -96,6 +98,7 @@ async function fakeListing(work: StudioWork | Publication): Promise<StudioListin
   membership = work.series ? "code" in work.series ? work.series.code : "s-standin0" : null;
   if (work.series && membership && "name" in work.series) groups.set(membership, work.series.name);
   published.set(code, work);
+  topicVersions.set(code, 1);
   nameVersions.set(code, 1);
   removed.delete(code);
   listingTimes.set(code, at);
@@ -129,9 +132,24 @@ const backEnd: AskedByStudio = {
       current: { state: "unlisted", by: "designer", at: removed.get(code)!, reason: "requested",
         ...(testSettings.TEST_HOLD || !work ? { restriction: "copyright" as const, canRestore: false as const } : { canRestore: true as const, restoreVersion: "a".repeat(64),
           credit: "@" + work.threads, name: work.name, seriesName: work.series && "name" in work.series ? work.series.name : null, categories: work.categories }) } };
+    const choices = await backEnd.topics();
+    const version = String(topicVersions.get(code)).padStart(64, "0");
     return { result: "written", first: { code, at, picture: `faces/${sha256}.png`, series: null }, version: 1,
-      ...(work && { organize: { version: groupVersion, current: membership }, rename: { version: nameVersions.get(code)!, name: work.name } }),
+      ...(work && { organize: { version: groupVersion, current: membership }, rename: { version: nameVersions.get(code)!, name: work.name },
+        topics: { version, choices, selected: work.categories.filter(c => choices.some(t => t.code === c)) } }),
       current: { state: "listed", at, canRestore: false, ...(work && !testSettings.TEST_HOLD && { canCopy: true as const }) } };
+  },
+  async changeTopics(query) {
+    asked.push({ method: "changeTopics", ...query });
+    const work = published.get(query.code);
+    if (!work || removed.has(query.code) || work.designer !== query.designer) return "refused";
+    if (testSettings.TEST_TOPICS_LOST) throw new Error("no answer");
+    const version = topicVersions.get(query.code)!;
+    if (query.version !== String(version).padStart(64, "0")) return "stale";
+    published.set(query.code, { ...work, categories: query.subjects });
+    topicVersions.set(query.code, version + 1);
+    if (testSettings.TEST_TOPICS_AFTER_WRITE) throw new Error("lost reply");
+    return "saved";
   },
   async copyPicture({ designer, code }) {
     asked.push({ method: "copyPicture", designer, code });
@@ -167,6 +185,8 @@ const backEnd: AskedByStudio = {
   },
   async organizeStatus(query) {
     asked.push({ method: "organizeStatus", ...query });
+    if (backEndDoes === "throws") throw new Error("no answer");
+    if (testSettings.TEST_SERIES_LOST) return { result: "unavailable" };
     return { result: "not_written" };
   },
   async rename(query) {
@@ -215,9 +235,15 @@ const backEnd: AskedByStudio = {
     return { result: "written", version: 3, at, current: { state: "listed", at, canRestore: false } };
   },
   async publish(work) {
-    return "cancel" in work ? { came: "refused", why: "series" } : fakeListing(work);
+    if ("cancel" in work) {
+      closed.add(work.operation);
+      return { came: "refused", why: "series" };
+    }
+    return fakeListing(work);
   },
-  async publicationStatus() {
+  async publicationStatus({ operation }) {
+    if (closed.has(operation)) return { result: "refused" };
+    if ("TEST_PUBLICATION_STATUS" in testSettings) return testSettings.TEST_PUBLICATION_STATUS as PublicationStatus;
     if (backEndDoes === "throws") throw new Error("no answer");
     if ("TEST_STATUS" in testSettings) return testSettings.TEST_STATUS as PublicationStatus;
     return { result: backEndDoes && typeof backEndDoes === "object" && "came" in backEndDoes && backEndDoes.came === "refused" ? "refused" : "not_written" };

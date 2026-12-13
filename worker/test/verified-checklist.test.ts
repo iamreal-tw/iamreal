@@ -2,9 +2,10 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { jobsIn, REQUIRED_CHECKS } from "./workflows.ts";
+import { BROWSER_SELECTOR, browserSelection, jobsIn, REQUIRED_CHECKS } from "./workflows.ts";
 import checklist from "./verified-checklist.json" with { type: "json" };
 
+const fullBrowser = browserSelection();
 const isComment = (file: string, name: string) =>
   (file === "checks-browser.yml" && name === "comment-web") || (file === "checks-ios.yml" && name === "comment-ios");
 const jobsOf = (file: string) => jobsIn(readFileSync(new URL(`../../.github/workflows/${file}`, import.meta.url), "utf8"));
@@ -20,21 +21,30 @@ test("the checklist names every full job, expanding the matrices and leaving out
 type Matrix = {
   include: { shard: string; checks: string }[];
   part: string[];
-  tests: string[];
+  tests: string;
 };
+
+function variantsOf(id: string, matrix: Matrix): string[] {
+  if (id === "typescript-parts") return matrix.include.map(({ shard, checks }) => `${shard}, ${checks}`);
+  if (id === "part") return matrix.part;
+  assert.equal(id, "browser-tests");
+  assert.equal(matrix.tests, "${{ fromJSON(needs.changes.outputs.tests) }}");
+  return fullBrowser.parts;
+}
 
 function checkWorkflow(file: string, required: Record<string, string[]>): void {
   const names: string[] = [];
   for (const [id, job] of Object.entries(jobsOf(file))) {
     if (isComment(file, id)) continue;
     const matrix = (job.strategy as { matrix: Matrix } | undefined)?.matrix;
-    const variants = id === "typescript-parts"
-      ? matrix!.include.map(({ shard, checks }) => `${shard}, ${checks}`)
-      : matrix?.[id === "part" ? "part" : "tests"];
-    const expanded = variants ? variants.map((value) => `${id} (${value})`) : [id];
+    const expanded = matrix ? variantsOf(id, matrix).map((value) => `${id} (${value})`) : [id];
     names.push(...expanded);
     if (file === "checks-browser.yml") continue; // Checked by scenario below.
-    const steps = job.steps as { name: string; run?: string }[];
+    // main always runs the full shards. The narrower PR and queue steps
+    // cannot satisfy an item on the checklist (#1611, workflows.test.ts).
+    const steps = (job.steps as { name: string; run?: string; if?: string }[]).filter(
+      (step) => id !== "typescript-parts" || !step.if?.startsWith("env.BACKOFFICE != ''"),
+    );
     for (const name of expanded) {
       const items = required[name]!;
       assert.ok(items, name);
@@ -83,7 +93,10 @@ function checkBrowserParts(parts: string[][]): void {
 test("the browser matrix runs the reviewed entry points and collects all website screens", () => {
   const jobs = jobsOf("checks-browser.yml");
   const parts = jobs["browser-tests"]!;
-  const { tests } = (parts.strategy as { matrix: { tests: string[] } }).matrix;
+  const selection = jobs.changes!.steps as { name: string; run?: string }[];
+  const selectors = selection.filter((s) => s.run?.includes(BROWSER_SELECTOR));
+  assert.equal(selectors.length, 1);
+  assert.deepEqual(checklist.workflows["checks-browser.yml"].changes, selectors.map((s) => s.name));
   const steps = parts.steps as { name: string; if?: string; run: string }[];
   const wasm = steps.filter((s) => s.run?.includes("check-release-entries.mjs --wasm web/spartan/browser_proof.wasm"));
   assert.equal(wasm.length, 1);
@@ -98,7 +111,7 @@ test("the browser matrix runs the reviewed entry points and collects all website
     "test/worker-proof-log.ts": ["proof-log"],
   };
   const required: Record<string, string[]> = checklist.workflows["checks-browser.yml"];
-  checkBrowserParts(tests.map((part) => {
+  checkBrowserParts(fullBrowser.parts.map((part) => {
     const actual = part.split(" ").flatMap((script) => scripts[script]!.split(" && ")).flatMap((command) => {
       const entry = command.match(/^node --experimental-strip-types (.+)$/)?.[1];
       assert.ok(entry && scenarios[entry], command);
@@ -110,7 +123,8 @@ test("the browser matrix runs the reviewed entry points and collects all website
   }));
   const aggregate = jobs.browser!.steps as { name: string; run?: string }[];
   assert.equal(aggregate.filter((s) => s.name === "Every part passed").length, 1);
-  assert.equal(aggregate.filter((s) => s.run?.startsWith("pnpm screens web --last-run ")).length, 1);
+  assert.equal(fullBrowser.screens, "pages card-proof studio maintainer");
+  assert.equal(aggregate.filter((s) => s.run?.startsWith("pnpm screens $SCREENS --last-run ")).length, 1);
   assert.deepEqual(required.browser, ["Every part passed", "screens:web"]);
 });
 

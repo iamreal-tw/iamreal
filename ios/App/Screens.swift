@@ -901,7 +901,7 @@ struct Screens {
 
     /// The card declared an account before this record (更新, 改成別的帳號): 你的島民證明 has no row of faces then (#1002).
     /// By the card's state as step 5 had it: what the server recorded does not tell an update from the same account again
-    /// after 停用, both `refresh` (spec/record-rules.md).
+    /// after 停用島民證明, both `refresh` (spec/record-rules.md).
     static func hadAccount(_ done: Flow.Done) -> Bool { done.expected.contains { $0.current != nil } }
 
     /// What step 5's list does to the card's accounts.

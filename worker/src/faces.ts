@@ -29,7 +29,7 @@
 //   chose again once that is listed again.
 // - The categories, the row under "你的島民證明" and which face is the
 //   default are settings beside the list: a maintainer changes them at any
-//   time, one step at a time (`moveFace` and its like), and they are in no
+//   time, including the whole arrangement at once, and they are in no
 //   public file. A step that was made already, by a button pressed twice or
 //   in another window, is done and changes nothing.
 // - Every listed face is in a category (ADR-0043). An unlisted one holds no
@@ -37,6 +37,8 @@
 //   in none then is listed again into one (`relist`).
 //
 // What a face is and what its fields may be is face-list.ts.
+import { type Arrangement, type Order, type SavedArrangement, mergeArrangement, sameOrder } from "./arrangement.ts";
+import { visibleText } from "./visible-text.ts";
 import { DurableObject } from "cloudflare:workers";
 import { BASIS_LIMIT, type Decision, type DecisionForm, type FaceHistory, type RemovalActor, held, isSubmission, isViolation, restrictionOf } from "./face-hold.ts";
 import { now } from "#target";
@@ -44,20 +46,23 @@ import { type AdminFaces, mayOpenTopic } from "./studio-topics.ts";
 import { appendLine, inTime } from "./append-line.ts";
 import { type BlockContrast, faceContrast, tooFaint } from "./face-check.ts";
 import { pageCopyOf } from "./face-copies.ts";
-import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type ContrastRefusal, type DesignerWorks, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, designersOfLines, facesOfLines, generatedSeriesCode, isCode, isSeriesCode, isServerCategory, isThreadsUsername, isUnlistReason, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, threadsProfileUrl, unusedCode, withDesignerCredit, wrongField } from "./face-list.ts";
+import { CATEGORY_NAME_MOST, OFFICIAL_CATEGORY, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type ContrastRefusal, type DesignerWorks, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, designersOfLines, facesOfLines, generatedSeriesCode, isCode, isSeriesCode, isServerCategory, isThreadsUsername, isUnlistReason, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, threadsProfileUrl, unusedCode, withDesignerCredit, wrongField } from "./face-list.ts";
 import { type Shade, SHADE_LEVELS, isShade, readShade, storedShade } from "./face-shade.ts";
 import { OFFICIAL, isDesigner } from "./generated-id.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { type PictureFace, pictureFaceOf } from "./pages/proof-card.ts";
 import { PngRefused, readPng } from "./png-read.ts";
 import type { Pixels } from "./raster.ts";
-import { seriesOperation, type Organize, type SeriesOffer, type SeriesResult, publicationEdition, renameOperation, type Rename, type RenameStatus, type RelistGrant, type RelistRequest, type RelistQuery, type RelistStatus, unlistOperation, type Unlisting, type UnlistStatus } from "./studio-listing.ts";
-import type { CurrentListing, DesignerThreadsChange, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, StudioListing, StudioRefusal, StudioWork, Topic } from "./studio-listing.ts";
+import { seriesOperation, type Organize, type SeriesOffer, type SeriesResult, publicationEdition, renameOperation, topicOperation, type Rename, type RenameStatus, type RelistGrant, type RelistRequest, type RelistQuery, type RelistStatus, unlistOperation, type Unlisting, type UnlistStatus } from "./studio-listing.ts";
+import type { CurrentListing, DesignerThreadsChange, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, StudioListing, StudioRefusal, StudioWork, Topic, ListedTopics, TopicChange, TopicResult } from "./studio-listing.ts";
 import type { CopyPicture, CopyPictureQuery } from "./studio-listing.ts";
 
 // A null setting belongs to a category from before #1497. Match by stable
 // code, even if renamed. New categories (including reused codes) start closed.
 const LEGACY_TOPICS = new Set(["taiwan", "plants", "animals", "food", "nature", "culture", "other"]);
+
+// The catalogue revision shares the table with faces. No face has an empty code.
+const TOPIC_CATALOGUE = "";
 
 /** The name of the one object (`idFromName`). */
 export const FACES_OBJECT = "faces";
@@ -197,6 +202,7 @@ const TABLES = [
     operation TEXT PRIMARY KEY, code TEXT NOT NULL, designer TEXT NOT NULL, version INTEGER NOT NULL,
     restore_version TEXT NOT NULL, fingerprint TEXT NOT NULL, listed_at TEXT
   ) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS topic_versions (code TEXT PRIMARY KEY, revision INTEGER NOT NULL, operation TEXT) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS pending_series_edits (designer TEXT PRIMARY KEY, request TEXT NOT NULL, etag TEXT NOT NULL, offset INTEGER NOT NULL, lines TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS series_receipts (operation TEXT PRIMARY KEY)`,
   `CREATE TABLE IF NOT EXISTS pending_face_rename (code TEXT PRIMARY KEY, request TEXT NOT NULL, line TEXT NOT NULL, etag TEXT NOT NULL)`,
@@ -297,6 +303,55 @@ export class Faces extends DurableObject<Env> {
 
   #openTopics(): Set<string> {
     return new Set(this.topics().map(topic => topic.code));
+  }
+
+  /** Reversing an edit must not make an old form valid again. */
+  #advanceTopics(code: string, operation: string | null = null): void {
+    this.#sql.exec(`INSERT INTO topic_versions VALUES (?, 1, ?)
+      ON CONFLICT(code) DO UPDATE SET revision = revision + 1, operation = excluded.operation`, code, operation);
+  }
+
+  async #listedTopics(id: string, face: Face, listing: number): Promise<ListedTopics> {
+    const choices = this.topics();
+    const memberships = new Set(this.#sql.exec<{ category: string }>(
+      "SELECT category FROM category_faces WHERE face = ?", face.code).toArray().map(r => r.category));
+    const selected = choices.map(t => t.code).filter(code => memberships.has(code));
+    const revisions = this.#sql.exec<{ code: string; revision: number; operation: string | null }>(
+      "SELECT code, revision, operation FROM topic_versions WHERE code IN (?, ?) ORDER BY code", TOPIC_CATALOGUE, face.code).toArray();
+    const snapshot = [id, face.designer, face.code, listing, this.decision(face.code)?.id, revisions, choices, selected];
+    const version = await digest(new TextEncoder().encode(JSON.stringify(snapshot)));
+    return { choices, selected, version };
+  }
+
+  /** Keep closed categories and the position of every retained membership. */
+  #replaceTopics(code: string, subjects: readonly string[]): void {
+    for (const topic of this.#openTopics()) {
+      if (!subjects.includes(topic)) this.#sql.exec("DELETE FROM category_faces WHERE face = ? AND category = ?", code, topic);
+    }
+    for (const topic of subjects) this.#append(topic, code);
+  }
+
+  changeTopics(query: TopicChange): Promise<TopicResult> {
+    return this.#one(async () => {
+      const { code, designer, subjects } = query;
+      const face = this.#face(code);
+      const id = await this.#operationOwner(query);
+      if (!id || !face || face.designer !== designer || face.unlistedAt !== null || held(this.decision(code)) ||
+          this.#pendingChange()?.code === code || this.#pendingRemoval(code) || this.#pendingRename(code)) return "refused";
+      const file = await inTime(this.bucket.get(FACES_KEY));
+      if (!file) return "unavailable";
+      const text = await inTime(file.text());
+      const { at, renameVersion } = listingHistory(text, code);
+      if (!await this.#verifiedOriginal(id, face, at, text)) return "refused";
+      const current = await this.#listedTopics(id, face, renameVersion);
+      if (query.version !== current.version) return "stale";
+      if (!subjects.length || !subjects.every(c => current.choices.some(t => t.code === c))) return "refused";
+      this.ctx.storage.transactionSync(() => {
+        this.#replaceTopics(code, subjects);
+        this.#advanceTopics(code, query.operation);
+      });
+      return "saved";
+    });
   }
 
   /** Only a submission needs an open topic to come back. Keep its curated memberships. */
@@ -565,9 +620,11 @@ export class Faces extends DurableObject<Env> {
     if (change !== this.#changing) return { result: "processing" };
     const active = publicationEdition(this.env) && current.state === "listed" && !held(this.decision(face.code));
     const editable = active && this.#hasOriginal(query.id, face, at);
+    const topics = editable ? await this.#listedTopics(query.id, face, renameVersion) : undefined;
+    if (change !== this.#changing) return { result: "processing" };
     const canCopy = active && !this.#pendingRename(face.code);
     return { result: "written", first, version, current: canCopy ? { ...current, canCopy: true } : current,
-      ...(editable && { organize: seriesOffer(text, face), rename: { version: renameVersion, name: face.name } }) };
+      ...(editable && { organize: seriesOffer(text, face), topics, rename: { version: renameVersion, name: face.name } }) };
   }
 
   /** No repair or archive access. Discard the read if a writer starts while it is in flight. */
@@ -874,6 +931,11 @@ export class Faces extends DurableObject<Env> {
     return !!first && !!at && matchesFirst(first, face) && first.first_at === at && first.licence === "face-terms";
   }
 
+  async #verifiedOriginal(id: string, face: Face, at: string | null, text: string): Promise<boolean> {
+    return this.#hasOriginal(id, face, at) && sameListing(facesOfLines(text, false).find(f => f.code === face.code), face)
+      && await this.#intact(face);
+  }
+
   /** Check every requested public name against the same history used for edits. */
   async seriesNames(designer: string, codes: string[]) {
     const file = await inTime(this.bucket.get(FACES_KEY));
@@ -1035,10 +1097,12 @@ export class Faces extends DurableObject<Env> {
     });
   }
 
-  async #operationOwner(query: Rename | Unlisting | Organize): Promise<string | null> {
+  async #operationOwner(query: Rename | Unlisting | Organize | TopicChange): Promise<string | null> {
     const { code, designer, version, operation } = query;
     const row = this.#sql.exec<{ work: string | null }>("SELECT work FROM faces WHERE code = ? AND designer = ?", code, designer).toArray()[0];
     if (!row?.work) return null;
+    if ("subjects" in query) return operation === await topicOperation(row.work, query) ? row.work : null;
+    if (typeof version !== "number") return null;
     const expected = "change" in query ? seriesOperation(row.work, query)
       : "name" in query ? renameOperation(row.work, designer, code, version, query.name)
       : unlistOperation(row.work, designer, code, version);
@@ -1060,8 +1124,7 @@ export class Faces extends DurableObject<Env> {
     const text = await inTime(file.text());
     const { at, renameVersion, nextUpdate } = listingHistory(text, code, version);
     const written = nextUpdate?.name === name;
-    if (!this.#hasOriginal(id, face, at) || !sameListing(facesOfLines(text, false).find(f => f.code === code), face) ||
-        !await this.#intact(face)) return { result: written || pending ? "unavailable" : "refused" } as const;
+    if (!await this.#verifiedOriginal(id, face, at, text)) return { result: written || pending ? "unavailable" : "refused" } as const;
     const latest = { name: face.name, version: renameVersion };
     if (written) return { result: "written", ...latest } as const;
     if (face.unlistedAt !== null || held(this.decision(code))) return { result: "refused" } as const;
@@ -1463,11 +1526,10 @@ export class Faces extends DurableObject<Env> {
         this.#sql.exec("DELETE FROM face_picture_jobs WHERE sha256 = ?", face.sha256);
         if (change.grant) {
           this.#recordRelist(change.grant, time);
-          for (const topic of this.#openTopics()) {
-            if (!change.categories.includes(topic)) this.#sql.exec("DELETE FROM category_faces WHERE face = ? AND category = ?", code, topic);
-          }
+          this.#replaceTopics(code, change.categories);
+        } else {
+          for (const category of change.categories) this.#append(category, code);
         }
-        for (const category of change.categories) this.#append(category, code);
       }
       this.#sql.exec("DELETE FROM pending_face_change WHERE id = 1");
       this.#sql.exec("DELETE FROM pending_designer_unlistings WHERE code = ?", code);
@@ -1710,12 +1772,53 @@ export class Faces extends DurableObject<Env> {
     return failed === null;
   }
 
+  arrangement(): Arrangement {
+    const now = this.forAdmin();
+    const frozen = new Set(now.pending);
+    return {
+      cards: now.faces.map(f => ({
+        code: f.code, name: visibleText(f.name), credit: visibleText(f.credit),
+        official: mayBeIn(OFFICIAL_CATEGORY, f.designer), available: f.unlistedAt === null && !frozen.has(f.code),
+      })),
+      lists: [...now.categories.map(c => ({
+        code: c.code, name: visibleText(c.name), topic: now.openTopics.includes(c.code), faces: [...c.faces],
+      })), { code: "", name: "", topic: false, faces: [...now.row] }],
+    };
+  }
+
+  /** Merge after recovery in the same queue as listings. Readers see one
+   * synchronous commit across all categories and the recommendation row. */
+  saveArrangement(base: Order[], draft: Order[]): Promise<SavedArrangement | null> {
+    return this.#one<SavedArrangement | null>(async () => {
+      const current = this.arrangement();
+      const known = new Set(current.cards.map(f => f.code));
+      if ([...base, ...draft].some(list => list.faces.some(f => !known.has(f)))) return null;
+      const merged = mergeArrangement(base, draft, current);
+      if (merged.conflicts.length) return { ...merged, result: "conflict", invalid: [] };
+      const official = merged.draft.find(list => list.code === OFFICIAL_CATEGORY);
+      const permitted = new Set(current.cards.filter(f => f.official).map(f => f.code));
+      const invalid = official?.faces.filter(f => !permitted.has(f)) ?? [];
+      if (invalid.length) return { ...merged, result: "official_only", invalid };
+      const covered = new Set(merged.draft.flatMap(list => list.code ? list.faces : []));
+      const missing = current.cards.filter(f => f.available && !covered.has(f.code)).map(f => f.code);
+      if (missing.length) return { ...merged, result: "face_without_category", invalid: missing };
+      this.ctx.storage.transactionSync(() => {
+        for (const [i, list] of merged.draft.entries()) {
+          if (!sameOrder(current.lists[i]!.faces, list.faces)) this.put(list.code || null, list.faces);
+        }
+      });
+      return { ...merged, result: "done", current: this.arrangement(), invalid: [] };
+    });
+  }
+
   /** A setting, made whole or not at all; afterwards every listed face is in a category still. Protected, as the two under it, for the test build, which sets a whole category or row at once. */
   protected set(change: () => void): Promise<Setting> {
     return this.#one(async () => {
       try {
         this.ctx.storage.transactionSync(() => {
+          const catalogue = JSON.stringify(this.topics());
           change();
+          if (JSON.stringify(this.topics()) !== catalogue) this.#advanceTopics(TOPIC_CATALOGUE);
           const left = this.#sql.exec("SELECT code FROM faces WHERE unlisted_at IS NULL AND code NOT IN (SELECT face FROM category_faces) LIMIT 1").toArray();
           if (left.length > 0) throw new NotSet("face_without_category");
         });
@@ -1740,7 +1843,14 @@ export class Faces extends DurableObject<Env> {
   /** Makes these the faces of a category (its code), or of the row under "你的島民證明" (null), in this order. */
   protected put(category: string | null, faces: readonly string[]): void {
     if (category === null) this.#sql.exec("DELETE FROM row_faces");
-    else this.#sql.exec("DELETE FROM category_faces WHERE category = ?", category);
+    else {
+      if (this.#openTopics().has(category)) {
+        const previous = new Set(this.#sql.exec<{ face: string }>("SELECT face FROM category_faces WHERE category = ?", category).toArray().map(r => r.face));
+        for (const face of faces) if (!previous.delete(face)) this.#advanceTopics(face);
+        for (const face of previous) this.#advanceTopics(face);
+      }
+      this.#sql.exec("DELETE FROM category_faces WHERE category = ?", category);
+    }
     for (const [i, face] of faces.entries()) {
       if (category === null) this.#sql.exec("INSERT INTO row_faces (face, position) VALUES (?, ?)", face, i + 1);
       else this.#sql.exec("INSERT INTO category_faces (category, face, position) VALUES (?, ?, ?)", category, face, i + 1);

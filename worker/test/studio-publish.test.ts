@@ -645,6 +645,93 @@ test("rename validates the actual bytes, original receipt, owner, exact intent a
   assert.equal(await history(), after);
 });
 
+function topicChange(asked: Publication, code: string, version: string, subjects: string[]) {
+  const { id, designer } = asked;
+  const operation = digest(new TextEncoder().encode(JSON.stringify(["topics", id, designer, code, version, ...[...subjects].sort()])));
+  return { designer, code, operation, version, subjects };
+}
+
+test("listed topics are an owner-only edit of open memberships, preserving positions, choices and history", async () => {
+  const asked = work();
+  const receipt = await publish(asked);
+  assert.ok(receipt.came === "listed");
+  const { code } = receipt;
+  const card = cardStarting(CARD_A);
+  await worker.faces.choose(card, code);
+  const neighbor = await publish({ ...work(), designer: "ds-0000000b", threads: "bob", categories: ["plants", "animals"] });
+  assert.ok(neighbor.came === "listed");
+  assert.equal(await worker.faces.setDefault(neighbor.code), "done");
+  const before = await worker.faces.now();
+  const file = await history();
+  const state = await status(asked);
+  assert.ok(state.result === "written" && state.topics);
+  assert.deepEqual(state.topics.selected, ["plants"]);
+  const edit = topicChange(asked, code, state.topics.version, ["plants", "animals"]);
+  const save = (query: object) => rpc("change-topics", query);
+  for (const patch of [{ designer: "ds-0000000b" }, { code: neighbor.code }, { subjects: ["animals"] }, { picture: "a" }, { shade: "deep" }, { ink: "dark" },
+    { defaultFace: code }, { row: [] }, { categories: ["plants"] }, { version: "0".repeat(64) }]) {
+    assert.notEqual(await save({ ...edit, ...patch }), "saved");
+  }
+  for (const subjects of [[], ["plants", "plants"], ...["politics", "official", "popular", "new-listings", "default", "curated", "absent"].map(c => ["animals", c])]) {
+    assert.equal(await save(topicChange(asked, code, edit.version, subjects)), "refused");
+  }
+  assert.deepEqual(await worker.faces.now(), before);
+  const answers = await Promise.all([save(edit), save(edit)]);
+  assert.deepEqual(answers.sort(), ["saved", "stale"]);
+  const expected = before.categories.map(c => c.code === "animals" ? { ...c, faces: [...c.faces, code] } : c);
+  assert.deepEqual(await worker.faces.now(), { ...before, categories: expected });
+  assert.equal(await history(), file);
+  const fresh = await status(asked);
+  assert.ok(fresh.result === "written" && fresh.topics);
+  assert.deepEqual(fresh.topics.selected, ["plants", "animals"]);
+  assert.deepEqual(Object.keys(fresh.topics).sort(), ["choices", "selected", "version"]);
+  assert.equal(await rpc("topic-receipt", code), edit.operation);
+  assert.equal(await save(topicChange(asked, code, fresh.topics.version, ["plants"])), "saved");
+  assert.equal(await save(edit), "stale");
+  assert.deepEqual(await worker.faces.now(), before);
+  assert.equal(await history(), file);
+  const chosen = await worker.fetch("/__test/faces/chosen", { method: "POST", body: card });
+  assert.equal(await chosen.json(), code);
+  await remove(asked, code);
+  assert.notEqual(await save(edit), "saved");
+});
+
+test("listed topics require the original publication and intact image after an admin change or relisting", async () => {
+  const asked = work();
+  const receipt = await publish(asked);
+  assert.ok(receipt.came === "listed");
+  const { code, picture } = receipt;
+  const change = async () => {
+    const state = await status(asked);
+    assert.ok(state.result === "written" && state.topics);
+    return topicChange(asked, code, state.topics.version, ["animals"]);
+  };
+  const stale = await change();
+  const editPlants = topicChange(asked, code, stale.version, ["plants"]);
+  const [saved, added] = await Promise.all([rpc("change-topics", editPlants), worker.faces.addFaces("animals", [code])]);
+  assert.ok(saved === "stale" || saved === "saved");
+  assert.equal(added, "done");
+  assert.ok((await worker.faces.now()).categories.find(c => c.code === "animals")!.faces.includes(code));
+  assert.equal(await worker.faces.dropFace("animals", code), "done");
+  assert.equal(await rpc("change-topics", stale), "stale");
+  const old = await change();
+  const grant = await remove(asked, code);
+  assert.equal((await restore(grant)).result, "written");
+  assert.equal(await rpc("change-topics", old), "stale");
+  const edit = await change();
+  const before = await worker.faces.now();
+  const original = (await worker.files(picture))[0]!;
+  await worker.putFile(picture, light, FACE_CACHE, "image/png");
+  try {
+    assert.equal(await rpc("change-topics", edit), "refused");
+  } finally {
+    await worker.putFile(picture, original.bytes, FACE_CACHE, "image/png");
+  }
+  assert.equal((await worker.fetch("/__test/faces/forget-publication", { method: "POST", body: code })).status, 204);
+  assert.equal(await rpc("change-topics", edit), "refused");
+  assert.deepEqual(await worker.faces.now(), before);
+});
+
 type Change = { kind: "create"; name: string } | { kind: "move"; series: string | null } | { kind: "rename"; series: string; name: string };
 async function organize(asked: Publication, code: string, change: Change) {
   const offer = await status(asked);

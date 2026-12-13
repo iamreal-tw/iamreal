@@ -19,9 +19,9 @@ import { STUDIO_ROUTES } from "../src/routes.ts";
 import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness.ts";
 
 /** Every route of the studio, as `<method> <path>`: the table of src/routes.ts, written out again. */
-const ROUTES = ["GET /", "GET /account", "GET /account/email", "POST /account/email", "POST /account/email/code", "GET /account/delete", "POST /account/delete", "GET /signup", "POST /signup", "POST /threads", "POST /threads/code", "GET /copy-registration.js", "GET /threads/change", "POST /threads/change", "GET /login", "POST /login", "POST /login/code", "POST /logout", "GET /works/upload", "POST /works", "GET /works/:work", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "GET /works/:work/submit", "POST /works/:work/submit", "GET /works/:work/series", "POST /works/:work/series", "GET /works/:work/rename", "POST /works/:work/rename", "GET /works/:work/relist", "POST /works/:work/relist", "POST /works/:work/copy", "POST /works/:work/takedown", "POST /works/:work/withdraw", "GET /works/:work/short.png", "GET /works/:work/long.png", "GET /works/:work/copy.png", "GET /works/:work/original.png", "GET /works/:work/thumbnail.png", "GET /guidelines", "GET /guidelines/none.png", "GET /guidelines/light.png", "GET /guidelines/standard.png", "GET /guidelines/deep.png", "GET /guidelines/lily.png", "GET /guidelines/low-contrast.svg", "GET /guidelines/assurance.svg", "GET /studio.css", "GET /editor.js", "GET /trial", "GET /trial.js", "GET /trial.css"];
+const ROUTES = ["GET /", "GET /account", "GET /account/email", "POST /account/email", "POST /account/email/code", "GET /account/delete", "POST /account/delete", "GET /signup", "POST /signup", "POST /threads", "POST /threads/code", "GET /copy-registration.js", "GET /threads/change", "POST /threads/change", "GET /login", "POST /login", "POST /login/code", "POST /logout", "GET /works/upload", "POST /works", "GET /works/:work", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "GET /works/:work/submit", "POST /works/:work/submit", "GET /works/:work/topics", "POST /works/:work/topics", "GET /works/:work/series", "POST /works/:work/series", "GET /works/:work/rename", "POST /works/:work/rename", "GET /works/:work/relist", "POST /works/:work/relist", "POST /works/:work/copy", "POST /works/:work/takedown", "POST /works/:work/withdraw", "GET /works/:work/short.png", "GET /works/:work/long.png", "GET /works/:work/copy.png", "GET /works/:work/original.png", "GET /works/:work/thumbnail.png", "GET /guidelines", "GET /guidelines/none.png", "GET /guidelines/light.png", "GET /guidelines/standard.png", "GET /guidelines/deep.png", "GET /guidelines/lily.png", "GET /guidelines/low-contrast.svg", "GET /guidelines/assurance.svg", "GET /studio.css", "GET /editor.js", "GET /trial", "GET /trial.js", "GET /trial.css"];
 /** The routes that change something. */
-const CHANGING = ["POST /account/email", "POST /account/email/code", "POST /account/delete", "POST /signup", "POST /threads", "POST /threads/code", "POST /threads/change", "POST /login", "POST /login/code", "POST /logout", "POST /works", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "POST /works/:work/submit", "POST /works/:work/series", "POST /works/:work/rename", "POST /works/:work/relist", "POST /works/:work/copy", "POST /works/:work/takedown", "POST /works/:work/withdraw"];
+const CHANGING = ["POST /account/email", "POST /account/email/code", "POST /account/delete", "POST /signup", "POST /threads", "POST /threads/code", "POST /threads/change", "POST /login", "POST /login/code", "POST /logout", "POST /works", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "POST /works/:work/submit", "POST /works/:work/topics", "POST /works/:work/series", "POST /works/:work/rename", "POST /works/:work/relist", "POST /works/:work/copy", "POST /works/:work/takedown", "POST /works/:work/withdraw"];
 
 const CSP = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 const COOKIE = "__Host-studio-session";
@@ -193,7 +193,16 @@ describe("the routes", () => {
   });
 
   test("every answer has the studio's headers", async () => {
-    for (const res of [await get("/login"), await get("/"), await get("/nothing"), await get("/studio.css"), await post("/login", { email: "nobody" }), await get("/login", { host: "https://test.iamreal.tw" })]) {
+    const requests = [
+      () => get("/login"),
+      () => get("/"),
+      () => get("/nothing"),
+      () => get("/studio.css"),
+      () => post("/login", { email: "nobody" }),
+      () => get("/login", { host: "https://test.iamreal.tw" }),
+    ];
+    for (const request of requests) {
+      const res = await request();
       assert.equal(res.headers.get("Content-Security-Policy"), CSP);
       assert.equal(res.headers.get("X-Content-Type-Options"), "nosniff");
       assert.equal(res.headers.get("Cache-Control"), "no-store");
@@ -748,10 +757,11 @@ describe("a session", () => {
     assert.match(await account.text(), /alice@example.com[\s\S]+@alice/);
     const taken = await post("/account/email", { email: "bob@example.com" }, { cookie });
     assert.equal(taken.status, 200);
+    const takenPage = (await taken.text()).replaceAll("bob@example.com", email);
     assert.deepEqual(await studio.mails(), []);
     const available = await post("/account/email", { email }, { cookie });
     assert.equal(available.status, 200);
-    assert.equal((await taken.text()).replaceAll("bob@example.com", email), await available.text());
+    assert.equal(takenPage, await available.text());
     const [sent] = await studio.mails();
     assert.equal(sent?.to, email);
     const code = /驗證碼是 ([0-9]{6})，/.exec(sent?.text ?? "")![1]!;

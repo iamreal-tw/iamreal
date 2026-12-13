@@ -1224,6 +1224,11 @@ if (runEditor) {
   for (const child of ["worker-studio-upload", "worker-studio-upload-series", "worker-studio-replace", "worker-studio-contrast", "worker-studio-publish"]) {
     cpSync(join(web, "test-output", child, "screens"), screens, { recursive: true, force: false, errorOnExist: true });
   }
-  if (scenario === "all") checkScreens("studio", screens);
+  if (scenario === "all") {
+    for (const child of ["worker-studio-account-menu", "worker-studio-account-delete"]) {
+      cpSync(join(web, "test-output", child, "screens"), screens, { recursive: true, force: false, errorOnExist: true });
+    }
+    checkScreens("studio", screens);
+  }
 }
 console.log("\nall checks passed");
