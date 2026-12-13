@@ -1567,6 +1567,8 @@ export function pathsProblems(lists: CheckLists, isDirectory: (path: string) => 
   return problems;
 }
 
+// Level one: verify the complete evidence before a future deployment (#1599).
+export const VERIFIED_COMMIT_SCRIPTS = ["verified-commit.sh", "verified_commit.py"] as const;
 /** The script the changes job (CHANGES_JOB) runs. */
 export const CHANGED_PATHS_SCRIPT = ".github/workflows/changed-paths.sh";
 /** The name of the env variable that hands a check's list to the script: GO_PATHS, DEVICE_CORE_PATHS. */

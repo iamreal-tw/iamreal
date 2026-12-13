@@ -89,3 +89,24 @@ printf '{"main":"%s","sha":"%s","version":%s}\n' "$MAIN" "$S" "$VERSION" | bash 
 | `not_applicable` | 只用於有依據免冷重建的電路項目 |
 
 `reason` 供定位問題。指令正常退出只表示有回應。指定版要取得同一個 S 的 `exact` 完整成功結果才能繼續。非零退出、格式不符、查詢失敗或缺證據都要停下，不能自動改用更早的版。
+
+#### 哪些證據可以用
+
+從受審查的工作樹執行[判定程式](../workflows/verified_commit.py)與同版的範圍判定。需有 Git、Python 3、已能讀取本庫 Actions 的 GitHub CLI。程式只用 GET，從 S 讀取清單和截圖表等資料，不切換分支或執行 S 的程式。清單版本和內容摘要一起登記，摘要取 Python 的 `hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()`。改版要保留舊版摘要供回查。
+
+只查本庫對 main 的推送，核對工作流程 ID 和路徑、來源庫、分支、提交及每次嘗試。以每頁 100 筆讀完執行與工作，總筆數變動、重複 ID、缺頁、[篩選查詢達到 1,000 筆上限](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow)都停下。最後重查執行，避免讀工作時換了嘗試。每次嘗試都須完整且一致。同版多輪有歧義時也停下。`latest` 略過未驗、還在跑和實質失敗的版本，遇到證據不明就回報，不能拿早一版成功代替。
+
+Android 原生推送固定查 `android-flow.yml`（440151146）。[既有成功執行](https://github.com/iamreal-tw/iamreal/actions/runs/49136128357/attempts/1)可核對來源、嘗試編號、11 個工作及彙整步驟。[取消的執行](https://github.com/iamreal-tw/iamreal/actions/runs/49111782557)沒有工作，雖有同組較新推送，回應沒有取消原因。無法排除人工取消，回 `unknown / cancellation_unattributed`。保留 `superseded` 給能證明取消原因的來源，還要查原執行從未啟動工作，取代者同組且在第一父系較新。現有 API 不能單憑時間先後取得這個結果。
+
+`android` 另列 `supplement`，按同版完整入口的所有嘗試找補驗。只有 `none` 才能考慮開始，`success` 只適用網站，`failure`、`in_progress`、`unknown` 都不能再補。入口未登記時補驗狀態必為 `unknown`。原生來源查無執行時，要有前後主線推送、S 的已審查觸發條件、按流程及全庫查 S 的結果相符、同版 checks 執行成功，才回 `unknown / no_native_run`。這是對帳線索。仍須由定期對帳獨立確認沒有延遲或過期，序列化後在補驗前再查一次。其餘不明不得補驗。查詢本身不會啟動工作或上鎖。
+
+#### 接上部署前要演練的欄位
+
+正式入口尚未登記，`exact` 和 `latest` 會回 `unknown / unregistered_workflow`。以下格式只用[假資料](../../worker/test/verified-commit.test.ts)驗證。先在演練核實實際名稱、執行來源和語意，再按第一級程序審查入口 ID 與解析方式。演練結果本身不能放行。
+
+1. 核對完整入口的檔名、ID、事件、主線和真正取出的 S。假資料用 `checks-verified.yml` 的主線推送。排程事件的預設提交不能代替 S。
+2. 核對同一嘗試中 `verified-plan` 的成功步驟名稱 `sha=<S> base=<V 或 -> version=<整數> circuits=<cold 或 reuse> android=<run_id.attempt 或 supplement>`。基準無法證實時，須由 S 自己提供完整冷重建證據。免重建時要重算範圍並回查 V 本身。
+3. 核對子工作名稱 `<清單檔名> / <工作名>`、步驟名稱與結果。逐片比對情境，把 `screens:web` 展開成 S 截圖表的每個 `screen:<檔名>`，確認步驟確實逐一驗了內容。核對冷重建與補驗的執行條件，確認沒有以成功的空步驟代替測試。最後才看 `verified` 的 `Complete verified round`。只有摘要、產物或成功標記都不足以採認。
+4. 核對失敗、取消和部分重跑的 jobs API 是否能逐次重現上述明細。另查原生 Android 與補驗能否分辨，確認排程和補驗不會重複送出。無法核對的來源繼續拒絕。
+
+在 `worker/` 執行 `node --experimental-strip-types --test --test-concurrency=1 test/verified-commit.test.ts` 可重播，不連 GitHub。
