@@ -16,6 +16,8 @@ export interface AdminRoute {
   readonly path: string;
   /** Whether it changes something: only the admin's own page, or the AI, may ask (index.ts, `fromThisSite`). */
   readonly changes: boolean;
+  /** Subresources read only by this admin's own page, including read-only requests. */
+  readonly sameOrigin?: true;
   /** Who may ask it: the AI may not see a screenshot or delete a feedback (ADR-0041, the table of "AI 用 service token 進來"); anyone else is answered 403. */
   readonly who: readonly Who[];
   /** What it answers, in a few words. */
@@ -27,6 +29,10 @@ export const ADMIN_ROUTES = [
   { method: "GET", path: "/", changes: false, who: ["maintainer", "ai"], what: "to the overview (303)" },
   { method: "GET", path: "/admin/", changes: false, who: ["maintainer", "ai"], what: "the overview: how many feedback are new, the links to the studio's review pages, whether card proofs are taken, and the feedback that is new or pending; with `?show=` or `?after=`, which the list had here before, and to the AI, to the list (303)" },
   { method: "GET", path: "/admin/admin.css", changes: false, who: ["maintainer", "ai"], what: "the admin's style sheet" },
+  { method: "GET", path: "/admin/accounts", changes: false, who: ["maintainer"], what: "Threads account lookup" },
+  { method: "GET", path: "/admin/accounts/app.js", changes: false, sameOrigin: true, who: ["maintainer"], what: "the account lookup's script" },
+  { method: "GET", path: "/admin/accounts/app.css", changes: false, sameOrigin: true, who: ["maintainer"], what: "the account lookup's style sheet" },
+  { method: "GET", path: "/admin/accounts/data", changes: false, sameOrigin: true, who: ["maintainer"], what: "active account settings, or one Threads account and its visible proofs with ?username=" },
   { method: "GET", path: "/admin/feedback", changes: false, who: ["maintainer", "ai"], what: "the list of feedback: `?show=` a filter (open, new, pending, wontfix, done, all; open with none), `?after=` the name the page starts after; to the AI, each one's name, marks and when it is deleted, and none of its text" },
   { method: "GET", path: "/admin/feedback/{name}", changes: false, who: ["maintainer", "ai"], what: "one feedback: its text, email, device, screenshots and marks, the form of its marks, the ones before and after it in `?show=` (a filter of the list, or overview; open with none) and the button that deletes it; to the AI, as JSON, how many screenshots it has" },
   { method: "GET", path: "/admin/feedback/{name}/screenshots/{n}", changes: false, who: ["maintainer"], what: "one screenshot of a feedback, as it was received: `image/png` or `image/jpeg`, by the type it was taken as; the maintainer's only: words can be hidden in a picture from who looks at it, and a model reads them" },
