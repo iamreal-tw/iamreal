@@ -92,10 +92,17 @@ export async function listWork(env: Env, setting: StudioSetting, id: string): Pr
   return { came: (await sendMail(env, setting, kept.email, { kind: "listed", code, picture })) ? "listed" : "not_mailed" };
 }
 
-export type PublicationResult = "listed" | "not_mailed" | "pending" | "retry" | "refused";
+export type PublicationResult = "listed" | "not_mailed" | "pending" | "retry" | "refused" | "expired" | "renew";
+
+/** An empty edition can never authorize a write, even on the older back
+ * end. Its licence refusal closes this operation in the write queue.
+ * A concurrent reservation wins, so the caller must still check status. */
+function closeExpiredPublication(backend: AskedByStudio, work: Publication) {
+  return backend.publish({ ...work, terms: "" });
+}
 
 /** A check never publishes. Even an explicit retry must check first. */
-export async function publishWork(env: Env, setting: StudioSetting, work: Publication, action: "publish" | "check" | "retry",
+export async function publishWork(env: Env, setting: StudioSetting, work: Publication, action: "publish" | "check" | "retry" | "renew",
   viewer?: { token: string; series?: string; time: number }): Promise<PublicationResult> {
   const { id, designer, operation, revision } = work;
   const query = { id, designer, operation, revision };
@@ -103,30 +110,37 @@ export async function publishWork(env: Env, setting: StudioSetting, work: Public
   const backend = env.BACK_END as unknown as AskedByStudio;
   const digest = await crypto.subtle.digest("SHA-256", work.picture as Uint8Array<ArrayBuffer>);
   const sha256 = hex(digest);
-  const release = async () => {
-    await accounts.refusePublication(query);
-    return "refused" as const;
-  };
-  let unlisted = false;
+  let unlisted: boolean | undefined;
   let answer: StudioListing;
   try {
     if (action === "publish") {
       answer = await backend.publish(work);
     } else {
       const status = await backend.publicationStatus(query);
-      if (status.result === "refused") return await release();
+      if (status.result === "refused") {
+        await accounts.refusePublication(query);
+        return "refused";
+      }
       if (status.result === "reserved" || status.result === "not_written") {
-        if ((await publicationTerms(env))?.hash !== work.terms) return "pending";
-        if (action === "check") return "retry";
-        // A maintainer can give a different group the draft's name while this request is outstanding.
-        // Only the backend can close an unwritten operation against a delayed first request.
-        let conflict = false;
-        if (status.result === "not_written" && work.series && "name" in work.series) {
-          if (!viewer || !await accounts.refreshSeries(viewer.token, viewer.time)) return "pending";
-          const name = work.series.name;
-          conflict = (await accounts.series(viewer.token, viewer.time)).some(s => s.name === name && s.id !== viewer.series);
+        const edition = await publicationTerms(env);
+        if (!edition) return "pending";
+        if (edition.hash !== work.terms) {
+          if (status.result !== "not_written") return "pending";
+          if (action !== "renew") return "expired";
+          answer = await closeExpiredPublication(backend, work);
+          if (answer.came !== "refused") return "pending";
+        } else {
+          if (action !== "retry") return "retry";
+          // A maintainer can give a different group the draft's name while this request is outstanding.
+          // Only the backend can close an unwritten operation against a delayed first request.
+          let conflict = false;
+          if (status.result === "not_written" && work.series && "name" in work.series) {
+            if (!viewer || !await accounts.refreshSeries(viewer.token, viewer.time)) return "pending";
+            const name = work.series.name;
+            conflict = (await accounts.series(viewer.token, viewer.time)).some(s => s.name === name && s.id !== viewer.series);
+          }
+          answer = await backend.publish(conflict ? { ...query, cancel: true } : work);
         }
-        answer = await backend.publish(conflict ? { ...query, cancel: true } : work);
       } else {
         const checked = checkedStatus({ id, designer, code: null, at: null, sha256 }, status);
         if (checked.result !== "written") return "pending";
@@ -137,7 +151,8 @@ export async function publishWork(env: Env, setting: StudioSetting, work: Public
     if (answer?.came === "refused") {
       // A delayed refusal must not release a work with a reserved code or a public line.
       if ((await backend.publicationStatus(query)).result !== "refused") return "pending";
-      return await release();
+      await accounts.refusePublication(query);
+      return action === "renew" ? "renew" : "refused";
     }
   } catch {
     return "pending";
@@ -146,10 +161,19 @@ export async function publishWork(env: Env, setting: StudioSetting, work: Public
       answer.picture !== faceKey(sha256) || (work.series === null ? answer.series !== null :
         !isSeriesCode(answer.series) || ("code" in work.series && work.series.code !== answer.series))) return "pending";
   const { code, series, picture, at } = answer;
-  const kept = await accounts.wasListed(id, { code, series, picture }, Date.parse(at), { operation });
-  if (!kept) return "pending";
-  if (kept === "listed") return "listed";
-  return await sendMail(env, setting, kept.email, { kind: "published", code, picture, unlisted }) ? "listed" : "not_mailed";
+  // A successful publish returns the first receipt, even after removal.
+  // Only a status read can tell us what to say in the notification.
+  if (unlisted === undefined) {
+    const receipt = { id, designer, code, at, sha256 };
+    try {
+      const status = checkedStatus(receipt, await backend.listingStatus(receipt));
+      if (status.result !== "written") return "pending";
+      unlisted = status.current.state === "unlisted";
+    } catch {
+      return "pending";
+    }
+  }
+  return accounts.completePublication(setting, query, { code, series, picture, at, unlisted });
 }
 
 async function editResult<T extends { result: string }>(
@@ -203,18 +227,28 @@ export async function renameWork(env: Env, id: string, request: Rename, action: 
 
 /** Checks are read-only at the back end. A retry sends only the stored grant. */
 export async function relistWork(env: Env, setting: StudioSetting, id: string, picture: string,
-  grant: RelistGrant, action: "confirm" | "check" | "retry"): Promise<PublicationResult> {
+  grant: RelistGrant, action: "confirm" | "check" | "retry" | "renew"): Promise<PublicationResult> {
   const { designer, code, operation, version, restoreVersion } = grant;
   const backend = env.BACK_END as unknown as AskedByStudio;
   const accounts = accountsOf(env);
   try {
     const query = { designer, code, operation, version, restoreVersion };
-    let status = action === "confirm" ? await backend.relist(grant) : await backend.relistStatus(query);
+    // A fresh grant has never been sent. Every later attempt must look it up.
+    let status = action === "confirm" ? { result: "not_written" as const } : await backend.relistStatus(query);
     if (status.result === "recover" || status.result === "not_written") {
-      if (action === "check") return "retry";
-      if (action !== "retry") return "pending";
-      const current = (await publicationTerms(env))?.hash === grant.terms;
-      status = await backend.relist(current ? grant : { ...query, cancel: true });
+      const edition = await publicationTerms(env);
+      if (!edition) return "pending";
+      const expired = edition.hash !== grant.terms;
+      if (expired && status.result === "not_written" && action !== "renew") return "expired";
+      if (action === "check" || (!expired && action === "renew")) return "retry";
+      const answer = await backend.relist(expired ? { ...query, cancel: true } : grant);
+      if (answer.result === "refused") {
+        await accounts.finishRelist(id, operation, "refused");
+        return expired ? "renew" : "refused";
+      }
+      if (answer.result !== "written") return "pending";
+      status = await backend.relistStatus(query);
+      if (status.result !== "written" || answer.at !== status.at || status.version < answer.version) return "pending";
     }
     if (status.result === "refused") {
       await accounts.finishRelist(id, operation, "refused");
@@ -223,9 +257,8 @@ export async function relistWork(env: Env, setting: StudioSetting, id: string, p
     if (status.result !== "written" || !isListingTime(status.at) || !Number.isSafeInteger(status.version) ||
         status.version <= version || !isListingTime(status.current.at) ||
         (status.version === version + 1 && (status.current.state !== "listed" || status.current.at !== status.at))) return "pending";
-    const email = await accounts.finishRelist(id, operation, "relisted");
-    if (!email) return "listed";
-    return await sendMail(env, setting, email, { kind: "published", code, picture, unlisted: status.current.state === "unlisted" }) ? "listed" : "not_mailed";
+    return await accounts.completePublication(setting, { designer, id, operation },
+      { relisted: true, code, picture, unlisted: status.current.state === "unlisted" });
   } catch {
     return "pending";
   }

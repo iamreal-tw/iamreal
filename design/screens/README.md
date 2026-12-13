@@ -182,6 +182,10 @@ pnpm screens pages    # 只拍訪客的頁面，一分鐘以內
 | `studio-publish-refused-1024.png`、`studio-publish-refused-1440.png`、`studio-publish-refused-1920.png` | 作品未通過檢查，可返回作品資料重新確認授權 | 實作版 |
 | `studio-publish-pending-1024.png`、`studio-publish-pending-1440.png`、`studio-publish-pending-1920.png` | 上架結果尚未確認，可查詢原操作 | 實作版 |
 | `studio-publish-retry-1024.png`、`studio-publish-retry-1440.png`、`studio-publish-retry-1920.png` | 查詢後可重試同一次發布 | 實作版 |
+| `studio-publish-rollback-1024.png`、`studio-publish-rollback-1440.png`、`studio-publish-rollback-1920.png` | 暫時切回送審，仍可查詢未明的發布結果 | 實作版 |
+| `studio-publish-delete-1024.png`、`studio-publish-delete-1440.png`、`studio-publish-delete-1920.png` | 刪除帳號前可從作品管理查詢結果、下架 | 實作版 |
+| `studio-publish-delete-error-1024.png`、`studio-publish-delete-error-1440.png`、`studio-publish-delete-error-1920.png` | 尚未勾選刪除帳號，保留查詢和下架說明 | 實作版 |
+| `studio-publish-expired-1024.png`、`studio-publish-expired-1440.png`、`studio-publish-expired-1920.png` | 條款已更新，須重新確認授權 | 實作版 |
 | `studio-publish-mail-1024.png`、`studio-publish-mail-1440.png`、`studio-publish-mail-1920.png` | 上架結果已確認，通知信寄送失敗 | 實作版 |
 | `studio-publish-listed-1024.png`、`studio-publish-listed-1440.png`、`studio-publish-listed-1920.png` | 已上架的作品，鍵盤焦點在公開卡面連結 | 實作版 |
 | `studio-unlist-confirm-1024.png`、`studio-unlist-confirm-1440.png`、`studio-unlist-confirm-1920.png` | 設計師確認下架，顯示選用張數與影響 | 實作版 |
@@ -216,6 +220,8 @@ pnpm screens pages    # 只拍訪客的頁面，一分鐘以內
 | `studio-relist-rights-1024.png`、`studio-relist-rights-1440.png`、`studio-relist-rights-1920.png` | 現行條款與兩項未勾選的授權確認 | 實作版 |
 | `studio-relist-stale-1024.png`、`studio-relist-stale-1440.png`、`studio-relist-stale-1920.png` | 分類失效後重新選擇與授權 | 實作版 |
 | `studio-relist-pending-1024.png`、`studio-relist-pending-1440.png`、`studio-relist-pending-1920.png` | 重新上架結果待查詢 | 實作版 |
+| `studio-relist-expired-1024.png`、`studio-relist-expired-1440.png`、`studio-relist-expired-1920.png` | 重新上架前條款換版，須重新確認授權 | 實作版 |
+| `studio-relist-renew-1024.png`、`studio-relist-renew-1440.png`、`studio-relist-renew-1920.png` | 重新上架須重新勾選，保留原作品及新版條款 | 實作版 |
 | `studio-relist-retry-1024.png`、`studio-relist-retry-1440.png`、`studio-relist-retry-1920.png` | 查詢後可重試同一次重新上架 | 實作版 |
 | `studio-relist-done-1024.png`、`studio-relist-done-1440.png`、`studio-relist-done-1920.png` | 原卡面重新上架後的公開連結 | 實作版 |
 | `studio-work-in-review-desktop.png`、`studio-work-in-review-phone.png` | 一件作品，送審中 | 實作版 |
