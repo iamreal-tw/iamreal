@@ -52,7 +52,7 @@
 - **Workers Cache**：命中時連 Worker 也省下，會略過 Worker 照 IP 的頁面限流。Cloudflare 的文件沒有寫清楚它和 WAF 誰先，快取命中仍算 Worker 請求。[Workers Cache](https://developers.cloudflare.com/workers/cache/) · [Workers 計價](https://developers.cloudflare.com/workers/platform/pricing/) · [WAF 的執行順序](https://developers.cloudflare.com/waf/feature-interoperability/)
 - **採用 Cache API**：保留逐請求限流，命中時省下物件的讀取和 HTML 產生。快取出錯就讀來源，沒有替換來源資料或更改部署設定。[Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/)
 
-**看見更新的時間**：從開始讀資料算 60 秒。回應的 `Age` 把已用掉的秒數交給瀏覽器或代理，避免再加一個 60 秒。`must-revalidate` 要求過期後重新讀取。停用、改帳號、換卡面，正常讀取的頁面會在變更後最多 60 秒內反映。原本沒有的島民證明也可能在這段時間內仍回 `404`。預覽圖仍照版本號送，更新後的頁面會指向新版本，第三方仍照自己的時程重抓。
+**看見更新的時間**：從開始讀資料算 60 秒。回應的 `Age` 把已用掉的秒數交給瀏覽器或代理，避免再加一個 60 秒。`must-revalidate` 要求過期後重新讀取。停用島民證明、改帳號、換卡面，正常讀取的頁面會在變更後最多 60 秒內反映。原本沒有的島民證明也可能在這段時間內仍回 `404`。預覽圖仍照版本號送，更新後的頁面會指向新版本，第三方仍照自己的時程重抓。
 
 **命中時重設期限**：測試網站首次回 `max-age=60`，Cache API 命中時曾回 `max-age=14400`。這與 Cloudflare 的 Browser Cache TTL 可拉長瀏覽器快取期限、預設四小時的說明相符。回應期限由 [Worker](../src/visitor-cache.ts) 決定，避免沿用資料中心或下游代理的期限。[實測](https://github.com/iamreal-tw/iamreal/issues/472#issuecomment-7454613176)、[Browser Cache TTL](https://developers.cloudflare.com/cache/how-to/edge-browser-cache-ttl/)、[CDN-Cache-Control](https://developers.cloudflare.com/cache/concepts/cdn-cache-control/)
 
