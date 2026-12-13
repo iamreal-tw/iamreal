@@ -105,6 +105,7 @@
 
 - **`changes` 比對哪些提交。** `actions/checkout` 用 `fetch-depth: 0` 取完整歷史，再由 [`changed-paths.sh`](../workflows/changed-paths.sh) 列出改動的檔。在 `pull_request` 上，比對 PR 的頭和共同祖先（`git diff BASE...HEAD`）。在 `merge_group` 上，直接比對事件的 `merge_group.base_sha` 和 `merge_group.head_sha`（`git diff BASE..HEAD`），涵蓋整個群組的改動。兩種事件共用同一套路徑清單，改名的檔新舊名字都算。佇列遇到四份清單都沒認得的路徑時全跑，只有 `MERGE_GROUP_PATH_EXEMPTIONS` 明列的路徑可以豁免，目前沒有例外。`push` 到 `main` 後四項全跑，檢查已合併的提交。每次推送按執行 ID 分組，即使上一輪還在排隊也會保留。
 - **四個必要檢查怎麼決定。** 工作的 `if` 以 `always()` 開頭，只有 `changes` 成功且該項輸出是 `false` 才跳過。GitHub 把被條件跳過的工作算作通過，PR 和合併佇列仍收到 ruleset 等的檢查結果。缺少任一端的 SHA、checkout 或 diff 失敗時，`changes` 失敗，四項都執行各自的檢查，即使先前已寫出部分結果。成功的 `changes` 若缺少某個輸出，該項也照跑。分類步驟不得設定 `continue-on-error`，讓腳本失敗會傳到下游。[Handling skipped but required checks](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks#handling-skipped-but-required-checks)
+- **只改設計師後台或管理後台專用檔案（#1611）。** PR 或整個合併群組至少改一個檔，而且每個檔都在 `STUDIO_FILES` 或 `ADMIN_FILES`（`worker/test/workflows.ts` 和 `checks.yml`），才只跑相關檢查。兩份清單逐檔列，新增的檔不自動算進去。改名的任一端、共用程式、套件設定或其他檔只要有一個在清單外，就照原來四份路徑清單判斷。所有改動都在兩份清單涵蓋的範圍內時，`go`、`device-core`、`android` 由工作自己的條件跳過，`typescript` 仍等三份都成功。這類改動若弄壞 Android、Go 或其他專案的測試，要到合併後推到 main 才會發現。
 - **到哪裡看判斷結果。** 跑或跳過的原因印在 `changes` 的紀錄。檔名裡可印的 ASCII 以外的字元（包括換行）一律換成 `?`，避免檔名在紀錄中插入一行 workflow command。
 - **清單在哪裡。** 四份清單寫在 `worker/test/workflows.ts`（`GO_PATHS`、`TYPESCRIPT_PATHS`、`DEVICE_CORE_PATHS`、`ANDROID_PATHS`），清單接受確切路徑、`<目錄>/**`、`**/<檔名>` 和 `**/*.go`。後兩種也涵蓋根目錄的檔。Go 用 `**/*.go` 涵蓋 `gofmt -l .` 掃的整棵樹，用 `**/go.mod` 涵蓋會改變套件搜尋範圍的模組檔。目錄沒寫 `/**` 的話腳本會把它當成一個檔名、永遠比對不到，所以 `workflows.test.ts` 另外確認清單裡沒有哪一項是程式庫裡的目錄卻沒寫 `/**`。`checks.yml` 把清單寫在 `changes` 的 `env`（一份清單一行，用空白隔開），要替哪幾項做決定，也寫在那裡（`CHECKS`），腳本從那裡讀；`worker/test/workflows.ts` 的規則要求 `env` 和清單一字不差，所以沒有第二份會走樣的清單。改清單要同時改 `workflows.ts` 和 `checks.yml` 的那一行。
 - **每一份清單都有的**：`checks.yml` 和 `changed-paths.sh`、`worker/test/workflows.ts` 和 `workflows.test.ts`、`pnpm-lock.yaml`、`pnpm-workspace.yaml`、`go.mod`、`go.sum`。改 CI 或套件的 PR 四項都跑。另外有七個現在不存在的根目錄檔：`.npmrc`、`.pnpmfile.cjs`、`package.json`（改變 pnpm 從哪裡裝、怎麼裝）、`go.work`、`go.work.sum`（Go 的 workspace）、`.cargo/config.toml`（cargo 會從 `device-core/` 往上找到它）、`.gitattributes`（改變檔案取出來的樣子）。沒有萬用字元的樣式比對的是檔名，所以哪個 PR 加了其中一個，四項都跑。
@@ -114,7 +115,8 @@
 
 **`typescript` 的檢查分三份同時跑**（#1070）。還是一個工作的時候，它是四個必要檢查裡最久的：以 2026-12-05 最近 20 次 PR 上的執行計算，它的中位數是 614 秒，`android` 是 444 秒；其中 `worker/` 的測試一步占大半：較慢的[這一次](https://github.com/iamreal-tw/iamreal/actions/runs/47500481871/job/145614347042)整個工作 14 分 59 秒，這一步就占 717 秒（89 個測試檔）。群組改到 `typescript` 清單中的檔時，佇列會重跑這一項。
 
-- **怎麼分。** `typescript-parts` 分成三份，各在一台 runner 上跑。每一份跑 `worker/` 測試檔的三分之一：指令是 `worker/package.json` 的 `test` 加上參數 `--test-shard=<第幾份>/3`，Node 把測試檔照檔名排序，第 i 份分到排在第 i、i+3、i+6… 個的檔，所以每個檔恰好由一份跑（[Node 的 `--test-shard`](https://nodejs.org/docs/latest-v22.x/api/cli.html#--test-shard)）。原本同一個工作裡的其他檢查（四個套件的型別檢查，`protocol/`、`studio/`、`web/` 的測試）各寫在其中一份，在那一份的 `worker/` 測試之前跑。本機的 `pnpm test` 不變，還是一次跑全部
+- **只改設計師後台或管理後台時怎麼分。** `changes` 成功而且明確選出 `studio`、`admin` 或 `both` 時，三份分攤相關測試。設計師後台跑 studio 的型別檢查和全部測試，管理後台跑 worker 的型別檢查和管理測試（含遮蔽紀錄的 Go 重驗），兩邊都改或改到共用的頁框就兩邊都跑。兩個 Worker 的上架、下架、限制重新上架和文案等契約測試兩種改動都跑。改到兩者專用的瀏覽器測試也檢查 web 的型別。瀏覽器測試本身仍由 `checks-browser.yml` 決定。
+- **其餘情況怎麼分。** `typescript-parts` 分成三份，各在一台 runner 上跑。每一份跑 `worker/` 測試檔的三分之一：指令是 `worker/package.json` 的 `test` 加上參數 `--test-shard=<第幾份>/3`，Node 把測試檔照檔名排序，第 i 份分到排在第 i、i+3、i+6… 個的檔，所以每個檔恰好由一份跑（[Node 的 `--test-shard`](https://nodejs.org/docs/latest-v22.x/api/cli.html#--test-shard)）。原本同一個工作裡的其他檢查（四個套件的型別檢查，`protocol/`、`studio/`、`web/` 的測試）各寫在其中一份，在那一份的 `worker/` 測試之前跑。本機的 `pnpm test` 不變，還是一次跑全部
 - **少一份就不算通過。** `typescript` 是 `main` 要求的那個檢查，名稱不變。它等 `typescript-parts` 結束才跑，有一份失敗、被取消或被跳過，它就失敗，不會跟著被跳過。一份失敗時其他兩份照樣跑完（`fail-fast: false`），重跑時可以只重跑失敗的那一份
 - **兩個工作一起執行或跳過。** `typescript-parts` 和 `typescript` 讀同一個 `changes` 輸出。PR 或合併群組只要改到清單裡的檔，兩個工作就都執行。`changes` 失敗時，三份檢查照跑，由 `typescript` 回報結果。
 - **份數和每一份跑什麼寫在 `checks.yml` 的 matrix。** `worker/test/workflows.test.ts` 讀它和那兩個工作的指令，確認三件事：其他檢查合起來是四個套件的型別檢查和測試各一次（`worker/` 的測試除外）；指令是 `worker/package.json` 的 `test` 加上 `--test-shard` 這個參數；用這個指令，每一份各對測試自己建的幾個檔跑一次，每一份跑到的正是照檔名排序後輪到它的檔，每個檔恰好被跑一次
@@ -188,13 +190,4 @@
 
 ## 主線完整驗證清單（#1597）
 
-[主線完整驗證清單](verified-checklist.md) 列出同一提交必須通過的工作、情境和電路冷重建條件，以及如何重播舊版清單。
-
-## 候選入口（#1601）
-
-`checks.yml`、`checks-browser.yml`、`checks-ios.yml`、`checks-circuits.yml` 另有 `workflow_call`。四個入口現在都只讀，部署、每晚回歸和 Android 完整過卡的入口照舊。接上父流程前，這些入口不會自行啟動。
-
-- 本庫主線的 `checks-verified.yml` 用 `./.github/workflows/<檔名>` 各呼叫一次，讓父子流程的定義來自同一提交。呼叫前先核實 S 在主線第一父系上。唯一輸入 `candidate` 是固定的 S，40 位小寫十六進位。子流程取出 S 後核對呼叫來源和 HEAD。只有原有的 PR、佇列、推送與手動入口沿用事件預設的 checkout。
-- [可重用流程](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations)會收到呼叫者的事件。候選的 `changes` 一律選全部，包含 iOS 反向測試和四組網站截圖。父流程使用自己的固定併行群組。每個子流程按檔名和本次執行編號分組，不會取消父流程或同輪其他檢查。
-- 父流程依 [V 到 S 的改動](verified-checklist.md)決定是否呼叫電路。分類失敗就停止，只有證實無關才略過。呼叫電路的工作及 `checks-circuits.yml` 都指定 `cache-mode: none`。依 [GitHub 快取權限規則](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching)，呼叫端限制子流程能要求的存取範圍。兩代金鑰、C++ 見證與標準答案仍用同一套冷重建步驟。
-- 父流程在上游失敗後也要核對每個應跑的呼叫。要求工作結果為 `success`，輸出 `passed` 為 `true`，再按 S 的完整驗證清單查同一輪證據。TypeScript 與瀏覽器的三片分別在完成後回報分片內容。彙整按順序核對三個獨立輸出，缺一片或重複都失敗。單一輸出不能授予部署資格。
+[主線完整驗證清單](verified-checklist.md) 列出同一提交必須通過的工作、情境和電路冷重建條件、候選入口（#1601），以及如何重播舊版清單。
