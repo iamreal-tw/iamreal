@@ -2,9 +2,10 @@
 # What changed files call for: run by the changes job of
 # checks.yml, which decides which required checks run (#206, #1379), and by the one
 # of checks-ios.yml, which decides whether the simulator and archive jobs run their
-# reverse tests (#1084). The only place either is decided. Plain bash and git.
+# reverse tests (#1084). Both use plain bash and git, with no arguments.
+# The separate "candidate V S" mode below uses Python 3 and git (#1598).
 #
-# Reads from the environment (the env of the changes job):
+# With no arguments, reads from the environment (the env of the changes job):
 #   EVENT_NAME          the event's name
 #   BASE_SHA, HEAD_SHA  on pull_request: the tip of the base branch and the
 #                       pull request's head; on merge_group: the base and
@@ -39,6 +40,75 @@
 # checks-ios.yml ios-tests and ios-builds are skipped, and the ios check fails.
 set -euf -o pipefail
 export LC_ALL=C
+
+# Caller supplies a trusted checkout with a freshly fetched origin/main.
+# No checkout, ref writes or GITHUB_OUTPUT. Print one JSON record on success.
+if [ "${1-}" = candidate ]; then
+  [ "$#" -eq 3 ] || { echo "usage: changed-paths.sh candidate <V or -> <S>" >&2; exit 2; }
+  exec python3 -I - "$(dirname "$0")/../circuits-paths.json" "$2" "$3" <<'PY'
+import json
+import re
+import subprocess
+import sys
+
+rules, base, sha = sys.argv[1:]
+
+def git(*args):
+    try:
+        return subprocess.check_output(["git", "--no-replace-objects", *args])
+    except subprocess.CalledProcessError:
+        sys.exit("cannot verify candidate history: git " + args[0] + " failed")
+
+def position(history, value):
+    if not re.fullmatch("[0-9a-f]{40}", value):
+        sys.exit("expected a full commit SHA")
+    if value not in history:
+        sys.exit(value + " is not on the first-parent history of origin/main")
+    return history.index(value) + 1
+
+if git("rev-parse", "--is-shallow-repository").strip() != b"false":
+    sys.exit("candidate mode requires a complete history")
+main = git("show-ref", "--verify", "--hash", "refs/remotes/origin/main").decode("ascii").strip()
+history = git("rev-list", "--first-parent", "--reverse", main, "--").decode("ascii").splitlines()
+end = position(history, sha)
+base = None if base == "-" else base
+start = position(history, base) if base is not None else 0
+if start >= end:
+    sys.exit("V must precede S on the first-parent history of origin/main")
+revision = base + ".." + sha if base else sha
+
+# --first-parent affects the walk. --diff-merges selects the parent for
+# the diff too, so only the net effect of each merge enters the union.
+raw = git("log", "--first-parent", "--diff-merges=first-parent", "--root",
+          "--format=", "--name-only", "--no-renames", "--no-show-signature", "-z", revision, "--")
+paths = sorted(set(raw.decode("utf-8").split("\0")) - {""})
+
+with open(rules, encoding="utf-8") as f:
+    lists = json.load(f)
+patterns = lists["inputs"] + lists["rootFiles"] + [lists["workflow"]]
+if not lists["inputs"] or not lists["rootFiles"] or not all(re.fullmatch(r"[\w./-]+(/\*\*)?", p) for p in patterns):
+    sys.exit("invalid CIRCUITS_PATHS")
+
+def reason(path):
+    if any(path.startswith(p[:-2]) if p.endswith("/**") else path == p for p in patterns):
+        return "circuit-input"
+    if path.startswith((".github/workflows/", ".github/circuits-paths.json", "worker/test/workflows.",
+                        "worker/test/verified-", "device-core/", "verifier/", "web/scripts/",
+                        "worker/scripts/", "studio/scripts/")):
+        return "tool-or-policy"
+    # Only ordinary admin UI and backend sources are exempt. A path known to
+    # the TypeScript check, for example, need not be unrelated to the tools.
+    if path.startswith(("worker/admin-ui/", "worker/src/admin/", "studio/src/")) and path.endswith((".css", ".ts", ".tsx")):
+        return None
+    return "unclassified"
+
+reasons = sorted(set(map(reason, paths)) - {None})
+if base is None:
+    reasons.insert(0, "first")
+print(json.dumps(dict(main=main, base=base, sha=sha, commits=history[start:end],
+                      paths=paths, full=True, cold_rebuild=bool(reasons), reasons=reasons)))
+PY
+fi
 
 : "${GITHUB_OUTPUT:?}" "${EVENT_NAME:?}" "${CHECKS:?}"
 checks=$CHECKS

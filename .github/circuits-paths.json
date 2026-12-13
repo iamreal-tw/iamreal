@@ -1,0 +1,33 @@
+{
+  "inputs": [
+    "circuits/**",
+    "web/circuits/**",
+    "verifier/vk/**",
+    "spec/vectors/poseidon2.json",
+    "spec/vectors/declaration-code.json",
+    "spec/proof-verification.md",
+    "spec/vectors/circuit-inputs.json",
+    "spec/vectors/circuit-inputs-circom.json",
+    "spec/vectors/scoped-id.json",
+    "spec/vectors/revocation-tree-poseidon7.json",
+    "spec/vectors/poseidon7.json",
+    "spec/vectors/poseidon7-t3.txt",
+    "spec/vectors/poseidon7-t4.txt",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    "protocol/package.json",
+    "studio/package.json",
+    "web/package.json",
+    "worker/package.json"
+  ],
+  "rootFiles": [
+    ".npmrc",
+    ".pnpmfile.cjs",
+    "package.json",
+    "go.work",
+    "go.work.sum",
+    ".cargo/config.toml",
+    ".gitattributes"
+  ],
+  "workflow": ".github/workflows/checks-circuits.yml"
+}
