@@ -100,6 +100,7 @@ test("only the configured edition shows publication and its complete terms", asy
   assert.deepEqual(await studio.askedOfBackEnd(), []);
 });
 
+const [unconfirmed, , checkResult, retryPublication, , backToDetails, mailFailed] = block("studio-publish.md", "發布結果");
 const consent = { ...AGREED, terms, revision: "2", publish: "alice" };
 test("only the signed-in owner can confirm the saved work once and receive the public link", async () => {
   await studio.setSettings(enabled);
@@ -154,10 +155,10 @@ test("a lost response locks edits and retries only the original operation, after
   const path = await draft();
   await studio.setBackEnd("throws");
   const send = (action: string) => post(path + "/submit", { revision: "2", action });
-  assert.ok((await (await post(path + "/submit", consent)).text()).includes("上架結果尚未確認"));
+  assert.ok((await (await post(path + "/submit", consent)).text()).includes(unconfirmed!));
   const sent = await studio.askedOfBackEnd();
   assert.equal(sent.length, 1);
-  assert.ok((await page(path)).includes("查詢上架結果"));
+  assert.ok((await page(path)).includes(checkResult!));
   await post(path, { name: "改圖", ink: "light" });
   await post(path + "/delete", { revision: "2", confirm: "yes" });
   await post(path + "/submit", consent);
@@ -173,10 +174,10 @@ test("a lost response locks edits and retries only the original operation, after
   await send("retry");
   assert.deepEqual(await studio.askedOfBackEnd(), []);
   await studio.setSettings(enabled);
-  assert.ok((await (await send("check")).text()).includes("重試這次發布"));
+  assert.ok((await (await send("check")).text()).includes(retryPublication!));
   assert.deepEqual(await studio.askedOfBackEnd(), []);
   await studio.failMail(true);
-  assert.ok((await (await send("retry")).text()).includes("通知信寄送失敗"));
+  assert.ok((await (await send("retry")).text()).includes(mailFailed!));
   assert.deepEqual(await studio.askedOfBackEnd(), sent);
   await studio.failMail(false);
   await send("retry");
@@ -212,7 +213,7 @@ test("a response contradicting a pending reservation cannot release a draft", as
   await studio.setSettings({ ...enabled, TEST_STATUS: { result: "reserved" } });
   await studio.setBackEnd({ came: "refused", why: "code_taken" });
   const response = await post(path + "/submit", consent);
-  assert.ok((await response.text()).includes("查詢上架結果"));
+  assert.ok((await response.text()).includes(checkResult!));
   assert.equal((await studio.askedOfBackEnd()).length, 1);
   assert.deepEqual(await studio.mails(), []);
   await studio.setSettings(enabled);
@@ -224,7 +225,7 @@ test("a definite refusal requires a fresh confirmation with a new operation and 
   await studio.setBackEnd({ came: "refused", why: "categories" });
   const refused = await post(path + "/submit", consent);
   assert.equal(refused.status, 409);
-  assert.ok((await refused.text()).includes("回到作品資料"));
+  assert.ok((await refused.text()).includes(backToDetails!));
   await studio.setBackEnd(null);
   await post(path + "/submit", consent);
   assert.equal((await studio.askedOfBackEnd()).length, 1);
@@ -263,7 +264,7 @@ test("a back-end contrast exception closes the operation and releases the draft"
     assert.equal((await backEnd.fetch("/__test/faces/drop-check-accounts", { method: "POST" })).status, 204);
     const response = await post(path + "/submit", consent);
     assert.equal(response.status, 409);
-    assert.ok((await response.text()).includes("回到作品資料"));
+    assert.ok((await response.text()).includes(backToDetails!));
     const stored = await studio.stored();
     assert.deepEqual(stored.publications.map(p => p.result), ["refused"]);
     assert.equal(stored.works[0]?.state, "draft");
@@ -298,14 +299,14 @@ test("the bound Workers publish the exact preview with no review, including ink 
     await backEnd.faces.failWrites("unconfirmed");
     try {
       const response = await post(second + "/submit", consent);
-      assert.ok((await response.text()).includes("上架結果尚未確認"));
+      assert.ok((await response.text()).includes(unconfirmed!));
     } finally {
       await backEnd.faces.failWrites(false);
     }
     const pictures = await backEnd.files("faces/");
     assert.equal(pictures.filter(f => f.contentType === "image/png").length, 4);
     const check = await post(second + "/submit", { action: "check", revision: "2" });
-    assert.ok((await check.text()).includes("重試這次發布"));
+    assert.ok((await check.text()).includes(retryPublication!));
     assert.deepEqual(await studio.mails(), []);
     const retry = () => post(second + "/submit", { action: "retry", revision: "2" });
     await Promise.all([retry(), retry()]);
