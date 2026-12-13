@@ -494,7 +494,7 @@ try {
   const tick = (code: string) => page.click(`[data-place="${code}"] input`);
   const waitMessage = (line: string) => page.waitFor(`document.querySelector("#arrangement").innerText.includes(${JSON.stringify(line)})`, line, 5000);
   const draftScreens = async (state: string) => {
-    for (const w of [DESKTOP, PHONE]) {
+    for (const w of [1440, 390]) {
       await width(w);
       await page.eval("window.scrollTo(0,0);Promise.all([...document.querySelectorAll('.places img')].map(i => i.decode())).then(() => true)");
       check(await sideways() === 0, `${state} at ${w} fits the viewport`);
@@ -512,6 +512,17 @@ try {
   await page.goto(settingsUrl);
   await page.waitFor('!!document.querySelector("[data-place=more-5]")', "initial arrangement", 5000);
   check(await page.eval('document.querySelector(".placements input[type=search]").placeholder') === placement[3], "arrangement search label");
+  const moveLabels = block("admin.md", "卡面與推薦列排列草稿", 3);
+  const controls = await page.eval<string[]>('Array.from(document.querySelectorAll("[data-place=more-5] button"), b => b.getAttribute("aria-label"))');
+  const cardTitle = await page.text("[data-place=more-5] strong");
+  check(controls.length === 2 && controls.every((text, i) => text === moveLabels[i]!.replace("{卡面名稱}", cardTitle)), "movement buttons identify their face");
+  await width(390);
+  const scrolled = await page.eval<number>('window.scrollTo(0, 180); window.scrollY');
+  await page.eval('document.querySelector("[data-group=plants]").click()');
+  await page.waitFor("scrollY === 0", "new category starts at the top", 3000);
+  await group("sample");
+  await page.waitFor(`scrollY === ${scrolled}`, "restore the previous category position", 3000);
+  check(scrolled > 0, "switching categories returns to a scrolled list");
   const originalOrder = JSON.stringify(await inSample());
   const dirtyWarning = () => page.eval<boolean>('!window.dispatchEvent(new Event("beforeunload", {cancelable:true}))');
   await page.eval('document.querySelector("[data-place=more-5] button").focus()');

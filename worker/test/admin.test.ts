@@ -38,6 +38,7 @@ const ADMIN_CSP = "default-src 'none'; style-src 'self'; img-src 'self'; base-ur
 const ARRANGE_CSP = `${ADMIN_CSP}; script-src ${ADMIN_ORIGIN}/admin/face-settings/app.js; connect-src ${ADMIN_ORIGIN}/admin/face-settings/data`;
 const FACES_CSP = `${ADMIN_CSP}; script-src ${ADMIN_ORIGIN}/admin/faces/app.js; connect-src ${ADMIN_ORIGIN}/admin/faces/history`;
 const ACCOUNTS_CSP = `${ADMIN_CSP}; script-src ${ADMIN_ORIGIN}/admin/accounts/app.js; connect-src ${ADMIN_ORIGIN}/admin/accounts/data`;
+const workspacePolicies = new Map([["/admin/accounts", ACCOUNTS_CSP], ["/admin/faces", FACES_CSP], ["/admin/face-settings", ARRANGE_CSP]]);
 
 /** Every route of the admin, as `<method> <path>`: the table of src/admin/routes.ts, written out again. */
 const ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/accounts", "GET /admin/accounts/app.js", "GET /admin/accounts/app.css", "GET /admin/accounts/data", "POST /admin/accounts/data", "GET /admin/feedback", "GET /admin/feedback/{name}", "GET /admin/feedback/{name}/screenshots/{n}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/{name}/delete", "POST /admin/feedback/state", "GET /admin/card-proofs", "POST /admin/card-proofs/pause", "POST /admin/card-proofs/resume", "POST /admin/card-proofs/change-reason", "GET /admin/redactions", "POST /admin/redactions/preview", "POST /admin/redactions/confirm", "POST /admin/redactions/restore", "GET /admin/display-stops", "POST /admin/display-stops/stop", "POST /admin/display-stops/resume", "POST /admin/display-stops/reply", "GET /admin/faces", "GET /admin/faces/app.js", "GET /admin/faces/app.css", "GET /admin/faces/history", "GET /admin/faces/list", "GET /admin/faces/{code}/picture", "GET /admin/faces/{code}/thumbnail", "POST /admin/faces/list", "GET /admin/faces/{code}/unlist", "POST /admin/faces/{code}/unlist", "GET /admin/faces/{code}/relist", "POST /admin/faces/{code}/relist", "GET /admin/face-settings", "GET /admin/face-settings/app.js", "GET /admin/face-settings/app.css", "GET /admin/face-settings/data", "POST /admin/face-settings/data", "POST /admin/face-settings/category/new", "POST /admin/face-settings/category/name", "POST /admin/face-settings/category/submissions", "POST /admin/face-settings/category/move", "POST /admin/face-settings/category/remove", "POST /admin/face-settings/faces/add", "POST /admin/face-settings/faces/move", "POST /admin/face-settings/faces/drop", "POST /admin/face-settings/series", "POST /admin/face-settings/default", "GET /admin/patrol", "GET /admin/patrol/image", "POST /admin/patrol"];
@@ -327,7 +328,7 @@ describe("the frame every page is in", () => {
       const which = `${init?.method ?? "GET"} ${path}`;
       assert.equal(res.status, status, `${which}: ${body}`);
       assert.equal(res.headers.get("content-type"), "text/html; charset=utf-8", which);
-      assert.equal(res.headers.get("content-security-policy"), path === "/admin/faces" ? FACES_CSP : path === "/admin/face-settings" ? ARRANGE_CSP : ADMIN_CSP, which);
+      assert.equal(res.headers.get("content-security-policy"), workspacePolicies.get(path) ?? ADMIN_CSP, which);
       assert.equal(sidebar(body).length, 14, which);
       assert.deepEqual(current(body), marked, which);
       assert.doesNotMatch(body, /<a [^>]*>停止收過卡<\/a>/, which);
@@ -588,7 +589,7 @@ describe("every route answers a maintainer", () => {
       await readyFor(route);
       const res = await ask(pathOf(route, name), { method: methodOf(route), ...(await sentTo(route, name)) });
       assert.equal(res.status, ANSWERED[route], await res.clone().text());
-      assert.equal(res.headers.get("content-security-policy"), route === "GET /admin/accounts" ? ACCOUNTS_CSP : route === "GET /admin/faces" ? FACES_CSP : route === "GET /admin/face-settings" ? ARRANGE_CSP : ADMIN_CSP);
+      assert.equal(res.headers.get("content-security-policy"), workspacePolicies.get(pathOf(route, name)) ?? ADMIN_CSP);
       assert.equal(res.headers.get("cache-control"), route.endsWith("/thumbnail") ? "private, max-age=86400" : "no-store");
       // Not no-referrer: a browser would send the admin's own forms with Origin: null, which is refused (#644; web/test/worker-admin.ts).
       assert.equal(res.headers.get("referrer-policy"), "same-origin");

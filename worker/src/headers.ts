@@ -84,7 +84,7 @@ export const ADMIN_HEADERS: Readonly<Record<string, string>> = {
   "X-Robots-Tag": "noindex",
 };
 
-/** Each interactive page names just its own script and read path, including the local test port. */
+/** Each interactive page names just its own script and data path, including the local test port. */
 export function workspaceHeaders(origin: string, page: "accounts" | "faces" | "face-settings"): Record<string, string> {
   return {
     ...ADMIN_HEADERS,

@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mergeArrangement, orders, resolveConflict, type Arrangement } from "../src/arrangement.ts";
+import { availableCodes, mergeArrangement, orders, resolveConflict, withHidden, type Arrangement } from "../src/arrangement.ts";
 
 function sample(): Arrangement {
   return {
-    cards: ["sun", "fox", "leaf"].map(code => ({ code, name: code, credit: "alice", official: false, available: true })),
+    cards: ["sun", "fox", "leaf"].map(code => ({ code, name: code, credit: "@alice", official: false, available: true })),
     lists: [
       { code: "a", name: "A", topic: true, faces: ["sun", "fox", "leaf"] },
       { code: "b", name: "B", topic: true, faces: [] },
@@ -87,4 +87,39 @@ test("a disappearing category cannot swallow an unrelated recommendation", () =>
   const result = mergeArrangement(base, draft, latest);
   assert.deepEqual(result.conflicts, [{ kind: "removed", code: "b" }]);
   assert.deepEqual(result.draft.at(-1)!.faces, ["fox", "sun"]);
+});
+
+test("a concurrent sort keeps a local insertion at the front and a new listing at the end", () => {
+  const latest = sample();
+  latest.lists[0]!.faces = ["sun", "fox"];
+  const base = orders(latest);
+  const draft = orders(latest);
+  draft[0]!.faces.unshift("leaf");
+  latest.cards.push({ ...latest.cards[0]!, code: "new" });
+  latest.lists[0]!.faces = ["fox", "sun", "new"];
+  assert.deepEqual(mergeArrangement(base, draft, latest).draft[0]!.faces, ["leaf", "fox", "sun", "new"]);
+});
+
+test("taking the latest topics in reverse order restores exactly the latest order", () => {
+  const latest = sample();
+  const base = orders(latest);
+  const draft = orders(latest);
+  const faces = latest.lists[0]!.faces;
+  draft[0]!.faces = [];
+  draft[1]!.faces = faces;
+  latest.lists[0]!.faces = [];
+  latest.lists[2]!.faces = faces;
+  const merged = mergeArrangement(base, draft, latest);
+  assert.equal(merged.conflicts.length, 3);
+  const restored = merged.conflicts.reverse().reduce((lists, item) => resolveConflict(lists, latest, item), merged.draft);
+  assert.deepEqual(restored, orders(latest));
+});
+
+test("a hidden slot uses the saved position even after shortening the draft", () => {
+  const current = sample();
+  current.cards[2]!.available = false;
+  const original = current.lists[0]!.faces;
+  const visible = availableCodes(current);
+  assert.deepEqual(withHidden(["fox"], original, visible), ["fox", "leaf"]);
+  assert.deepEqual(withHidden(["sun", "fox"], original, visible), original);
 });

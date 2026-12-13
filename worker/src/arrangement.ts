@@ -13,6 +13,10 @@ export type Conflict =
   | { kind: "topics" | "order"; code: string; mine: string[]; latest: string[] }
   | { kind: "removed"; code: string };
 
+export function availableCodes(state: Arrangement): Set<string> {
+  return new Set(state.cards.filter(f => f.available).map(f => f.code));
+}
+
 export function orders(state: Arrangement): Order[] {
   return state.lists.map(({ code, faces }) => ({ code, faces: [...faces] }));
 }
@@ -50,7 +54,7 @@ export function mergeArrangement(base: Order[], draft: Order[], current: Arrange
   const originalTopics = topics(base, open);
   const myTopics = topics(draft, open);
   const latestTopics = topics(current.lists, open);
-  const available = new Set(current.cards.filter(f => f.available).map(f => f.code));
+  const available = availableCodes(current);
   const conflicts: Conflict[] = [];
   const disputed = new Set<string>();
   for (const code of available) {
@@ -70,6 +74,8 @@ export function mergeArrangement(base: Order[], draft: Order[], current: Arrange
   const merged = current.lists.map(({ code, faces, topic }) => {
     const initial = before.get(code) ?? [];
     const local = wanted.get(code) ?? [];
+    const disputedHere = topic && [...local, ...faces].some(f => disputed.has(f));
+    if (!disputedHere && sameOrder(initial, local)) return { code, faces: [...faces] };
     const was = new Set(initial);
     const selected = new Set(local);
     const now = new Set(faces);
@@ -88,10 +94,11 @@ export function mergeArrangement(base: Order[], draft: Order[], current: Arrange
     if (moved && !sameOrder(original, latest) && !sameOrder(mine, latest)) {
       conflicts.push({ kind: "order", code, mine, latest });
     }
-    const preferLocal = moved || (!sameOrder(initial, local) && sameOrder(original, latest));
-    const first = preferLocal ? local : faces;
-    const rest = preferLocal ? faces : local;
-    const result = [...new Set([...first, ...rest])].filter(f => members.has(f));
+    // Reorder the shared slots only. An insertion positioned by the
+    // maintainer keeps its slot, and new listings follow the draft.
+    let next = 0;
+    const placed = local.filter(f => members.has(f)).map(f => !moved && common(f) ? latest[next++]! : f);
+    const result = [...new Set([...placed, ...faces.filter(f => members.has(f))])];
     return { code, faces: withHidden(result, faces, available) };
   });
   return { current, draft: merged, conflicts };
@@ -100,6 +107,7 @@ export function mergeArrangement(base: Order[], draft: Order[], current: Arrange
 /** The merged draft starts with the maintainer's choice. Taking the latest
  * changes just this face's topics or just the disputed relative order. */
 export function resolveConflict(draft: Order[], current: Arrangement, conflict: Conflict): Order[] {
+  const available = availableCodes(current);
   return draft.map((list, i) => {
     const { code, faces } = list;
     if (conflict.kind === "order" && conflict.code === code) {
@@ -111,10 +119,16 @@ export function resolveConflict(draft: Order[], current: Arrangement, conflict: 
     if (conflict.kind === "topics" && current.lists[i]!.topic) {
       const wanted = conflict.latest.includes(code);
       if (wanted === faces.includes(conflict.code)) return list;
-      const at = current.lists[i]!.faces.indexOf(conflict.code);
-      const updated = faces.filter(f => f !== conflict.code);
-      if (wanted) updated.splice(at, 0, conflict.code);
-      return { code, faces: updated };
+      const original = current.lists[i]!.faces;
+      const updated = faces.filter(f => f !== conflict.code && available.has(f));
+      if (wanted) {
+        // Anchor to a surviving neighbour, not an index that counts other
+        // unresolved choices. Accepting them in any order must commute.
+        const at = original.indexOf(conflict.code);
+        const following = original.slice(at + 1).find(f => updated.includes(f));
+        updated.splice(following ? updated.indexOf(following) : updated.length, 0, conflict.code);
+      }
+      return { code, faces: withHidden(updated, original, available) };
     }
     return list;
   });

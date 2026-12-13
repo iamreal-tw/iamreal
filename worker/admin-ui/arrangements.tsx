@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type DragEvent } from "react";
 import { createRoot } from "react-dom/client";
 import {
   type Arrangement, type Conflict, type SavedArrangement,
-  mergeArrangement, orders, resolveConflict, sameOrder, withHidden,
+  availableCodes, mergeArrangement, orders, resolveConflict, sameOrder, withHidden,
 } from "../src/arrangement.ts";
 
 const endpoint = "/admin/face-settings/data";
@@ -80,13 +80,14 @@ function Editor({ initial }: { initial: Arrangement }) {
   const [busy, setBusy] = useState(false);
   const [notice, tell] = useState("");
   const [conflicts, setConflicts] = useState<Conflict[]>([]);
+  const positions = useRef(new Map<string, number>());
   const drag = useRef<string | null>(null);
   const feedback = useRef<HTMLDivElement>(null);
   const changed = draft.filter((list, i) => !sameOrder(list.faces, current.lists[i]!.faces));
   const dirty = changed.length > 0 || conflicts.length > 0;
   useLeaveWarning(dirty);
   const cards = new Map(current.cards.map(card => [card.code, card]));
-  const available = new Set(current.cards.filter(f => f.available).map(f => f.code));
+  const available = availableCodes(current);
   const index = draft.findIndex(c => c.code === active);
   const list = draft[index]!;
   const info = current.lists[index]!;
@@ -101,6 +102,9 @@ function Editor({ initial }: { initial: Arrangement }) {
   const frozen = busy || conflicts.length > 0;
 
   function tab(code: string, add = false) {
+    if (!adding) positions.current.set(active, window.scrollY);
+    const top = add ? 0 : positions.current.get(code) ?? 0;
+    requestAnimationFrame(() => window.scrollTo(0, top));
     select(code);
     setAdding(add);
     search("");
@@ -108,7 +112,7 @@ function Editor({ initial }: { initial: Arrangement }) {
   }
 
   function change(target: string, next: string[]) {
-    setDraft(draft.map(c => c.code === target ? { ...c, faces: withHidden(next, c.faces, available) } : c));
+    setDraft(draft.map((c, i) => c.code === target ? { ...c, faces: withHidden(next, current.lists[i]!.faces, available) } : c));
     tell("");
   }
 
