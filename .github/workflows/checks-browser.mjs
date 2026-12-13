@@ -24,12 +24,12 @@ const pages = selected("pages");
 const studio = selected("studio");
 const admin = selected("admin");
 
-// Keep the two UI halves parallel and the full run at three runners.
+// Keep each long UI half on its own runner and all Worker tests on the third.
 // With only one back office selected there is just one job, without WASM.
 const tests = [
   [pages && "test:ui:1"],
-  [pages && "test:ui:2", studio && "test:worker:studio"],
-  [pages && "test:e2e test:worker:pages", admin && "test:worker:admin"],
+  [pages && "test:ui:2"],
+  [pages && "test:e2e test:worker:pages", admin && "test:worker:admin", studio && "test:worker:studio"],
 ].map(part => part.filter(Boolean).join(" ")).filter(Boolean);
 const screens = [pages && "pages card-proof", studio && "studio", admin && "maintainer"];
 console.log("tests=" + JSON.stringify(tests));

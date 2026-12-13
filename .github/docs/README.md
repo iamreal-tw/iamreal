@@ -38,7 +38,7 @@
 | `worker/admin-ui/`、管理頁專用的呈現檔和 `web/test/worker-admin.ts`。管理後台的測試啟動後端，設計師後台的審核頁另外測 | `test:worker:admin` | `maintainer`，管理頁的截圖在分片的 artifact |
 | 其他路徑、空清單、推到 `main` 或手動執行。設計師後台也用 `admin/frame.ts`、`style.ts` 和 `time.ts`，過卡測試設定遮罩時也會經過 `admin/redactions.ts` 和 `admin/pages.ts` 的 `cardProofsOf`。這些檔案、共用測試工具、`design/`、`protocol/`、鎖檔和瀏覽器工作流程都全跑 | 全部 | 全部 |
 
-全跑時仍用三台。第一台跑 UI 前半，第二台跑 UI 後半和設計師後台，第三台跑端到端、過卡與訪客頁、管理後台。只改一個後台就只用一台，也不用重建電路、WASM 和驗證器。管理後台的測試透過 `pagesWorld` 和 `publishCrl` 建立假清冊，仍須建置 `iamreal-crl-root`。未選到的測試不進矩陣。`browser` 等 `changes` 和矩陣都成功才整理截圖。路徑判斷失敗、已選的工作失敗、取消或跳過都不能通過。新增或更改跨組相依時要核對選擇腳本，無法確認時保留全跑。
+全跑時仍用三台。第一台跑 UI 前半，第二台跑 UI 後半，第三台跑端到端、過卡與訪客頁、管理後台和設計師後台。只改後台就只用一台，也不用重建電路、WASM 和驗證器。管理後台的測試透過 `pagesWorld` 和 `publishCrl` 建立假清冊，仍須建置 `iamreal-crl-root`。未選到的測試不進矩陣。`browser` 等 `changes` 和矩陣都成功才整理截圖。路徑判斷失敗、已選的工作失敗、取消或跳過都不能通過。新增或更改跨組相依時要核對選擇腳本，無法確認時保留全跑。
 
 `checks-browser.yml` 的 `paths` 列出這三套測試用到的東西：頁面（`web/`、`protocol/`）、畫面上的字（`design/`）、規格和標準答案（`spec/`）、它們對著跑的後端（`worker/`，#69）和設計師後台（`studio/`，#767）、`pnpm test:ui` 建置來獨立驗證證明紀錄的 Go 程式 `iamreal-verify` 和它引用的套件（`cmd/`、`verifier/`、`prooflog/`、`crl/`、`go.mod`、`go.sum`）、套件（`pnpm-lock.yaml`、`pnpm-workspace.yaml`，和 `circuits/package.json`：它是 workspace 的套件，`pnpm install` 拿 lockfile 和它比對）、根目錄那七個現在不存在、加了就改變每個檢查怎麼安裝、建置或取出檔案的檔（`ROOT_FILES_PATHS`，下面「每一份清單都有的」那一點；這個工作也跑 `pnpm install` 和 `go build`）和這個工作流程檔自己。照 GitHub 的文件（[workflow syntax 的 `on.<event>.paths`](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onpushpull_requestpull_request_targetpathspaths-ignore)）：
 

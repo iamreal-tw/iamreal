@@ -2537,7 +2537,7 @@ function browserSelection(...paths: string[]) {
 test("browser selection only narrows known inputs, including both sides of a rename (#1590)", () => {
   const all = browserSelection();
   assert.deepEqual(all, {
-    parts: ["test:ui:1", "test:ui:2 test:worker:studio", "test:e2e test:worker:pages test:worker:admin"],
+    parts: ["test:ui:1", "test:ui:2", "test:e2e test:worker:pages test:worker:admin test:worker:studio"],
     screens: "pages card-proof studio maintainer", pages: "true",
   });
   for (const path of [
@@ -2557,7 +2557,7 @@ test("browser selection only narrows known inputs, including both sides of a ren
     assert.deepEqual(browserSelection(path), { parts: ["test:worker:studio"], screens: "studio", pages: "false" }, path);
   }
   assert.deepEqual(browserSelection("worker/src/admin/arrange-page.ts", "studio/src/style.ts"), {
-    parts: ["test:worker:studio", "test:worker:admin"], screens: "studio maintainer", pages: "false",
+    parts: ["test:worker:admin test:worker:studio"], screens: "studio maintainer", pages: "false",
   });
   for (const path of ["web/src/index.ts", "web/test/worker-proof-log.ts", "worker/src/pages/prepare.ts"]) {
     assert.deepEqual(browserSelection(path), {
@@ -3646,7 +3646,7 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
   const beforeRename = commit("include browser selector and admin page");
   move("worker/src/admin/arrange-page.ts", "studio/src/style.ts")();
   const afterRename = commit("a rename between back offices");
-  assert.deepEqual(browser("pull_request", afterRename), { status: 0, output: 'tests=["test:worker:studio","test:worker:admin"]\nscreens=studio maintainer\npages=false\n' });
+  assert.deepEqual(browser("pull_request", afterRename), { status: 0, output: 'tests=["test:worker:admin test:worker:studio"]\nscreens=studio maintainer\npages=false\n' });
   for (const event of ["push", "workflow_dispatch"]) {
     assert.deepEqual(browser(event, afterRename), { status: 0, output: `tests=${JSON.stringify(browserSelection().parts)}\nscreens=pages card-proof studio maintainer\npages=true\n` });
   }
