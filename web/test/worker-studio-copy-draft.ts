@@ -13,10 +13,9 @@ export async function copyDraft(ctx: StudioBrowser, settings: Record<string, unk
   const retry = 'main button[type="submit"]';
   const waitForRetry = () => page.waitFor(`location.pathname.endsWith("/copy") && document.readyState === "complete"
     && document.activeElement.matches(${JSON.stringify(retry)})`, "the failed copy puts focus on retry", 5000);
-  const focused = (selector: string) => page.eval<boolean>(`document.activeElement.matches(${JSON.stringify(selector + ":focus-visible")})`);
   async function keysTo(selector: string) {
-    for (let i = 0; i < 35 && !await focused(selector); i++) await keyPress("Tab", 9);
-    assert.ok(await focused(selector), selector);
+    for (let i = 0; i < 35 && !await page.eval(`document.activeElement.matches(${JSON.stringify(selector)})`); i++) await keyPress("Tab", 9);
+    await page.waitForFocus(selector + ":focus-visible");
   }
   async function screens(name: string, focus: string) {
     for (const w of STUDIO_DESKTOP_WIDTHS) {
@@ -28,7 +27,7 @@ export async function copyDraft(ctx: StudioBrowser, settings: Record<string, unk
       await shot(`studio-copy-draft-${name}-${w}.png`, w);
     }
     await width(1440);
-    await keysTo(focus);
+    await page.waitForFocus(focus + ":focus-visible");
   }
 
   await studio.askedOfBackEnd();

@@ -525,8 +525,7 @@ async function autosave(ctx: Workspace) {
   await baseline("terms", { focus: ".terms" });
   await ctx.keyPress("Tab", 9);
   await ctx.keyPress("Tab", 9);
-  check(await page.eval<boolean>('document.activeElement.matches("input[name=agree]:focus-visible")'),
-    "both agreements follow the scrollable terms in the tab order");
+  await page.waitForFocus("input[name=agree]:focus-visible", "both agreements follow the scrollable terms in the tab order");
   for (const w of [1024, 1440, 1920]) {
     await ctx.width(w);
     check(await page.eval<boolean>(`(() => {

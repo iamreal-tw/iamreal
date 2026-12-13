@@ -46,12 +46,13 @@ test("the account menu leads to settings and ends the session", { timeout: 90_00
     await keyPress("Enter", 13);
     assert.ok(await page.eval(`document.querySelector(${JSON.stringify(menu)}).open`));
     await keyPress("Tab", 9);
-    assert.ok(await page.eval(`document.activeElement.matches('${menu} ${accountLink}:focus-visible')`));
+    await page.waitForFocus(`${menu} ${accountLink}:focus-visible`);
     for (const w of [1024, 1440, 1920]) {
       await width(w);
       await shot(`studio-account-menu-open-${w}.png`, w);
     }
     await width(1440);
+    await page.waitForFocus(`${menu} ${accountLink}:focus-visible`);
     await loads(page, () => keyPress("Enter", 13));
     assert.equal(await here(), ORIGIN + "/account");
     assert.equal(await page.text("h1"), block(COPY, "帳號設定")[0]);

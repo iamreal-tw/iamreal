@@ -99,7 +99,7 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
   await ctx.previewLoaded("long");
   assert.ok(await ctx.visible('.preview-long .contrast-frames [data-block="signed"][stroke-width]'));
   assert.ok(await ctx.visible(".preview-long .preview-mark"));
-  assert.ok(await page.eval(`document.activeElement.matches('${target}:focus-visible')`));
+  await page.waitForFocus(target + ":focus-visible");
   assert.equal(posts(), 1);
   const shots = async (name: string) => {
     for (const w of [1024, 1440, 1920]) {
@@ -127,26 +127,17 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
   await page.eval('document.querySelector("[name=appearance]:checked").focus()');
   await keyPress("ArrowLeft", 37);
   await shots("preview");
+  await page.waitForFocus("[name=appearance]:focus-visible");
   await keyPress("Tab", 9);
 
   // The first response is already on its way when the designer selects again.
   const select = (value: string) => page.eval(`document.querySelector('[name=appearance][value="${value}"]').click()`);
-  const paused = () => new Promise<string>(resolve => {
-    const off = browser.on((method, params, session) => {
-      if (session === page.sessionId && method === "Fetch.requestPaused") {
-        off();
-        resolve(params.requestId);
-      }
-    });
-  });
   await page.send("Fetch.enable", { patterns: [{ urlPattern: url, requestStage: "Response" }] });
-  const first = paused();
-  await select("standard");
-  const requestId = await first;
-  const second = paused();
-  await select("ink");
-  await page.send("Fetch.continueRequest", { requestId });
-  const latest = await second;
+  const { requestId } = await page.during("Fetch.requestPaused", () => select("standard"));
+  const { requestId: latest } = await page.during("Fetch.requestPaused", async () => {
+    await select("ink");
+    await page.send("Fetch.continueRequest", { requestId });
+  });
   assert.equal(await page.text("#work-checking"), block("studio.md", "對比的摘要")[1]);
   await shots("checking");
   assert.ok(!await ctx.visible("#work-contrast summary"));
@@ -173,10 +164,9 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
   const previous = await workRevision(page);
   // A measurement refusal keeps the old picture and its result. The next attempt can succeed.
   await page.send("Fetch.enable", { patterns: [{ urlPattern: url + "/picture?*", requestStage: "Request" }] });
-  const replacement = paused();
-  await page.click("#picture-form button");
+  const { requestId: replacement } = await page.during("Fetch.requestPaused", () => page.click("#picture-form button"));
   await page.send("Fetch.fulfillRequest", {
-    requestId: await replacement, responseCode: 400,
+    requestId: replacement, responseCode: 400,
     body: Buffer.from(JSON.stringify({ message: copy[9] })).toString("base64"),
   });
   await page.send("Fetch.disable");

@@ -140,7 +140,7 @@ async function exercise(ctx: StudioBrowser) {
   const entry = `[data-upload-series="${series!.id}"]`;
   await page.eval(`document.querySelector(${JSON.stringify(entry)}).focus()`);
   await keyPress("Enter", 13);
-  assert.ok(await visible(`${SELECT}:focus-visible`));
+  await page.waitForFocus(`${SELECT}:focus-visible`);
   assert.equal(await page.eval(`document.querySelector("${SELECT}").value`), series!.id);
   assert.equal(await page.text(entry), copy[0]);
   assert.equal(await page.eval(`document.querySelector(${JSON.stringify(entry)}).getAttribute("aria-label")`), copy[1]);

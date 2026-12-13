@@ -12,6 +12,21 @@ export const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Con
 
 type Json = Record<string, any>;
 
+// A missing event, a blocked command and a hung action must all have a deadline.
+class WaitTimeout extends Error {}
+
+async function bounded<T>(task: Promise<T>, what: string, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new WaitTimeout(`timed out waiting for ${what} (${ms} ms)`)), ms);
+  });
+  try {
+    return await Promise.race([task, expired]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export interface RequestSeen {
   url: string;
   method: string;
@@ -71,10 +86,17 @@ export class Browser {
     }
     const [port, path] = readFileSync(portFile, "utf8").split("\n");
     b.ws = new WebSocket(`ws://127.0.0.1:${port}${path}`);
-    await new Promise<void>((resolve, reject) => {
+    await bounded(new Promise<void>((resolve, reject) => {
       b.ws.onopen = () => resolve();
       b.ws.onerror = () => reject(new Error("cannot connect to Chrome"));
+    }), "Chrome WebSocket", 10_000).catch(async error => {
+      await b.close();
+      throw error;
     });
+    b.ws.onclose = () => {
+      for (const command of b.pending.values()) command.reject(new Error(`Chrome disconnected during ${command.method}`));
+      b.pending.clear();
+    };
     b.ws.onmessage = (ev) => b.onMessage(JSON.parse(String(ev.data)));
     b.on((method, params, sessionId) => b.record(method, params, sessionId));
     await b.send("Target.setDiscoverTargets", { discover: true });
@@ -99,14 +121,15 @@ export class Browser {
     return () => this.listeners.splice(this.listeners.indexOf(f), 1);
   }
 
-  send(method: string, params: Json = {}, sessionId?: string): Promise<Json> {
+  send(method: string, params: Json = {}, sessionId?: string, timeoutMs = 60_000): Promise<Json> {
     const id = this.nextId++;
     const msg: Json = { id, method, params };
     if (sessionId) msg.sessionId = sessionId;
-    return new Promise((resolve, reject) => {
+    const reply = new Promise<Json>((resolve, reject) => {
       this.pending.set(id, { resolve, reject, method });
       this.ws.send(JSON.stringify(msg));
     });
+    return bounded(reply, method, timeoutMs).finally(() => this.pending.delete(id));
   }
 
   /** Every target that attaches (pages, popups, workers, their workers): record its requests, attach to its children, let it run. */
@@ -153,7 +176,7 @@ export class Browser {
 
   async close(): Promise<void> {
     try {
-      await Promise.race([this.send("Browser.close"), sleep(2000)]);
+      await this.send("Browser.close", {}, undefined, 2000);
     } catch {
       // closing anyway
     }
@@ -173,39 +196,81 @@ export class Page {
     this.targetId = targetId;
   }
 
-  send(method: string, params: Json = {}): Promise<Json> {
-    return this.browser.send(method, params, this.sessionId);
+  async send(method: string, params: Json = {}, timeoutMs?: number): Promise<Json> {
+    try {
+      return await this.browser.send(method, params, this.sessionId, timeoutMs);
+    } catch (error) {
+      if (error instanceof WaitTimeout) throw await this.failure(method, error);
+      throw error;
+    }
+  }
+
+  // Use a separate, short command even if the renderer stopped responding.
+  // Never include form values, authentication headers or URL parameters.
+  async failure(what: string, cause?: unknown): Promise<Error> {
+    const expression = `(() => {
+      const describe = el => el && ({
+        tag: el.tagName, id: el.id, name: el.getAttribute("name"), class: el.getAttribute("class"),
+        checked: el.checked, disabled: el.disabled, visible: !!el.getClientRects().length,
+        focusVisible: el.matches(":focus-visible"), outline: getComputedStyle(el).outline,
+      });
+      return {
+        path: location.pathname, ready: document.readyState, viewport: [innerWidth, innerHeight],
+        activeElement: describe(document.activeElement),
+        rows: [...document.querySelectorAll("[data-phase]")].slice(0, 10).map(row =>
+          ({ phase: row.dataset.phase, input: describe(row.querySelector("input")) })),
+      };
+    })()`;
+    const state = await this.browser.send("Runtime.evaluate", { expression, returnByValue: true }, this.sessionId, 1000)
+      .then(reply => reply.result.value).catch(() => undefined);
+    return new WaitTimeout(`timed out waiting for ${what}: ${JSON.stringify(state ?? "renderer unavailable")}`, { cause });
+  }
+
+  /** Subscribe before the action, including when the event precedes its return. */
+  async during(event: "Page.loadEventFired" | "Fetch.requestPaused", act: () => Promise<unknown>, timeoutMs = 15_000): Promise<Json> {
+    let off: (() => void) | undefined;
+    const received = new Promise<Json>(resolve => {
+      off = this.browser.on((method, params, session) => {
+        if (method === event && session === this.sessionId) resolve(params);
+      });
+    });
+    try {
+      const [params] = await bounded(Promise.all([received, act()]), event, timeoutMs);
+      return params;
+    } catch (error) {
+      if (error instanceof WaitTimeout) throw await this.failure(event, error);
+      throw error;
+    } finally {
+      off?.();
+    }
   }
 
   async goto(url: string): Promise<void> {
-    const loaded = new Promise<void>((resolve) => {
-      const off = this.browser.on((m, _p, s) => {
-        if (m === "Page.loadEventFired" && s === this.sessionId) {
-          off();
-          resolve();
-        }
-      });
-    });
-    await this.send("Page.navigate", { url });
-    await loaded;
+    await this.during("Page.loadEventFired", () => this.send("Page.navigate", { url }), 60_000);
+  }
+
+  /** Observe the real keyboard result. Do not focus the target or repeat the key. */
+  async waitForFocus(selector: string, what = "visible focus"): Promise<void> {
+    await this.waitFor(`document.activeElement.matches(${JSON.stringify(selector)}) &&
+      document.activeElement.getClientRects().length > 0`, `${what} on ${selector}`, 5000);
   }
 
   /** Evaluates an expression in the page and returns its value (JSON). */
-  async eval<T = any>(expression: string): Promise<T> {
-    const r = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+  async eval<T = any>(expression: string, timeoutMs?: number): Promise<T> {
+    const r = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, timeoutMs);
     if (r.exceptionDetails) throw new Error(`evaluate: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
     return r.result.value as T;
   }
 
   /** Waits until the expression is truthy; returns its value. */
   async waitFor<T = any>(expression: string, what: string, timeoutMs = 60_000): Promise<T> {
-    const t0 = Date.now();
-    for (;;) {
-      const v = await this.eval<T>(expression).catch(() => undefined);
+    const until = Date.now() + timeoutMs;
+    while (Date.now() < until) {
+      const v = await this.eval<T>(expression, Math.max(1, until - Date.now())).catch(() => undefined);
       if (v) return v;
-      if (Date.now() - t0 > timeoutMs) throw new Error(`timed out waiting for ${what}`);
       await sleep(100);
     }
+    throw await this.failure(what);
   }
 
   /** A real mouse click in the middle of the element (scrolled into view). */
@@ -246,6 +311,11 @@ export class Page {
   text(selector = "main"): Promise<string> {
     return this.eval<string>(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? ""`);
   }
+}
+
+/** Wait for a navigation on this tab only. */
+export async function loads(page: Page, act: () => Promise<void>): Promise<void> {
+  await page.during("Page.loadEventFired", act);
 }
 
 function lower(h: Json): Record<string, string> {

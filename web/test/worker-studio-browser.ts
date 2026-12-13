@@ -28,19 +28,7 @@ export const REVIEW_TIME = new Date("2026-12-05T00:00:00Z");
 export const ALICE = { email: "alice@example.com", threads: "@alice" };
 export const BOB = { email: "bob@example.com", threads: "@bob" };
 
-/** Runs `act` and waits for the tab's next load. */
-export async function loads(page: Page, act: () => Promise<void>): Promise<void> {
-  const loaded = new Promise<void>((resolve) => {
-    const off = page.browser.on((m, _p, s) => {
-      if (m === "Page.loadEventFired" && s === page.sessionId) {
-        off();
-        resolve();
-      }
-    });
-  });
-  await act();
-  await loaded;
-}
+export { loads } from "./e2e/cdp.ts";
 
 const studioPageLoaded = `document.readyState === "complete"
     && !!document.querySelector('link[href="/studio.css"]')?.sheet`;
@@ -100,17 +88,28 @@ export function tabTools(page: Page, screens: string) {
   const width = (w: number, height = 900): Promise<unknown> => page.send("Emulation.setDeviceMetricsOverride", { width: w, height, deviceScaleFactor: 1, mobile: w < 600 });
   const shot = async (file: string, windowWidth?: number): Promise<void> => {
     const m = await page.send("Page.getLayoutMetrics");
-    // clientWidth excludes Chrome's scrollbar on tall pages.
-    const viewport = m.cssLayoutViewport ?? m.layoutViewport;
-    const w = windowWidth ?? Math.ceil(viewport.clientWidth);
     const height = Math.max(Math.ceil(m.cssContentSize?.height ?? m.contentSize.height), 600);
-    // captureBeyondViewport can briefly resize Chrome to 1x1, hiding .desktop-only
-    // and blurring the focused control. Don't resize for a viewport-sized shot.
-    const capture = w === viewport.clientWidth && height === viewport.clientHeight
-      ? {}
-      : { captureBeyondViewport: true, clip: { x: 0, y: 0, width: w, height, scale: 1 } };
-    const { data } = await page.send("Page.captureScreenshot", { format: "png", ...capture });
-    const bytes = Buffer.from(data, "base64");
+    // captureBeyondViewport briefly emulates 1x1, hiding .desktop-only and
+    // blurring its controls. Grow vertically instead, retaining the desktop
+    // breakpoint. A full-page image starts at the top even after tabbing.
+    const original = await page.eval<{ width: number; height: number; x: number; y: number }>(
+      "({ width: innerWidth, height: innerHeight, x: scrollX, y: scrollY })",
+    );
+    const grow = height > original.height;
+    let bytes: Buffer;
+    try {
+      if (grow) {
+        await width(original.width, height);
+        await page.eval("scrollTo(0, 0)");
+      }
+      const { data } = await page.send("Page.captureScreenshot", { format: "png" });
+      bytes = Buffer.from(data, "base64");
+    } finally {
+      if (grow) {
+        await width(original.width, original.height);
+        await page.eval(`scrollTo(${original.x}, ${original.y})`);
+      }
+    }
     if (windowWidth !== undefined) assert.equal(bytes.readUInt32BE(16), windowWidth, file);
     writeFileSync(join(screens, file), bytes);
   };
@@ -168,6 +167,7 @@ export function tabTools(page: Page, screens: string) {
       await shot(`studio-${name}-${w}.png`, w);
     }
     await width(previous);
+    if ("focus" in target) await page.waitForFocus(target.focus + ":focus-visible", name);
   }
 
   return { page, width, shot, sideways, here, visible, previewLoaded, keyPress, baseline };
@@ -202,6 +202,7 @@ export async function withStudio(scenario: string, run: (ctx: StudioBrowser) => 
     browser = await Browser.launch({ dir: out, headless, args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"] });
     const page = await browser.newPage();
     const ctx = context(studio, browser, page, out, reviewerHeaders);
+    console.log(`start ${scenario}`);
     await run(ctx);
     const outside = browser.requests.filter(r => /^https?:/.test(r.url) && !r.url.startsWith(ctx.ORIGIN + "/"));
     assert.deepEqual(outside.map(r => r.url), [], "the pages only requested local studio resources");

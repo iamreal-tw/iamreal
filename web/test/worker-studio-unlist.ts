@@ -59,7 +59,7 @@ export async function unlist(ctx: StudioBrowser, settings: Record<string, unknow
   assert.ok(!await ctx.visible(button));
   await baseline("unlist-done", { focus: ".listed-toolbar a" });
   await loads(page, () => keyPress("Enter", 13));
-  assert.ok(await page.eval('document.activeElement.id === location.hash.slice(1) && location.hash.startsWith("#work-")'));
+  await page.waitFor('document.activeElement.id === location.hash.slice(1) && location.hash.startsWith("#work-")', "focus returns to the work", 5000);
   await baseline("unlist-wall", { focus: ".wall .works a" });
   await studio.setSettings({ ...settings, TEST_HOLD: true });
   await page.goto(ctx.ORIGIN + "/?state=unlisted");
@@ -77,9 +77,9 @@ export async function unlist(ctx: StudioBrowser, settings: Record<string, unknow
   assert.ok(await ctx.visible(".preview-mark"));
   await baseline("relist-confirm", { focus: "[name=subject]" });
   for (let i = 0; i < 30 && !await page.eval('document.activeElement.matches(".terms")'); i++) await keyPress("Tab", 9);
-  assert.ok(await page.eval('document.activeElement.matches(".terms:focus-visible")'));
+  await page.waitForFocus(".terms:focus-visible");
   await keyPress("Tab", 9);
-  assert.ok(await page.eval('document.activeElement.matches("[name=rights]:focus-visible")'));
+  await page.waitForFocus("[name=rights]:focus-visible");
   await confirmation();
   const blank = () => page.eval('!document.querySelector("[name=rights]:checked, [name=agree]:checked")');
   assert.ok(await blank());
