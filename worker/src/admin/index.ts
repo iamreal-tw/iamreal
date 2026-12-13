@@ -59,7 +59,8 @@ import assets from "./account-assets.ts";
 import { html } from "../pages/html.ts";
 import { type Frame, layout, sectionOf } from "./frame.ts";
 import { type ListItem, type Switches, cardProofsOf, cardProofsPage, deletion, feedbackPage, type Marked, listPage, noPage, overviewPage, problemPage } from "./pages.ts";
-import { patrolQueue, resolveConcern } from "./face-patrol.ts";
+import { patrolService } from "./patrol-service.ts";
+import { patrolQueue, pendingPatrolCount, resolveConcern, unresolvedCount } from "./face-patrol.ts";
 import { patrolPage, staleCasePage } from "./patrol-page.ts";
 import { readReviewCounts } from "./review-counts.ts";
 import { displayStopsOf } from "../display-stops.ts";
@@ -124,9 +125,8 @@ const seeOther = (location: string): Response => answer(303, { Location: locatio
 const json = (status: number, body: unknown): Response => answer(status, { "Content-Type": "application/json; charset=utf-8" }, `${JSON.stringify(body)}\n`);
 
 /** The setting CARD_PROOFS_PAUSED as it is, not checked: the admin says what the API does with a value it does not take. */
-function pausedSettingOf(env: Env): string | undefined {
-  const paused = (env as { CARD_PROOFS_PAUSED?: unknown }).CARD_PROOFS_PAUSED;
-  return paused === undefined ? undefined : String(paused);
+function pausedSettingOf(env: Env): unknown {
+  return (env as { CARD_PROOFS_PAUSED?: unknown }).CARD_PROOFS_PAUSED;
 }
 
 /** What `read` gives, or null if it fails, with a line in the log: the frame of a page is there without what it would say, so that a bucket that cannot be read does not keep a maintainer from the switch; and a face is unlisted whether its cards can be counted or not. */
@@ -145,13 +145,20 @@ const listedOrNull = (env: Env): Promise<Listed[] | null> => orNull("feedback_li
 const switchesOf = async (env: Env): Promise<Switches> => ({ admin: await orNull("card_proofs_switch", async () => cardProofsSwitchOf(env).state()), setting: pausedSettingOf(env) });
 
 /** What the frame of the page that answers `asked` says (frame.ts), from what the route read already (`known`) and the rest read now. */
-async function frameOf({ env, setting, url }: Asking, known: { readonly listed?: readonly Listed[] | null; readonly switches?: Switches } = {}): Promise<Frame> {
-  const [listed, switches, reviewCounts] = await Promise.all([
+async function frameOf({ env, setting, url }: Asking, known: { readonly listed?: readonly Listed[] | null; readonly switches?: Switches; readonly patrolPending?: number } = {}): Promise<Frame> {
+  const [listed, switches, reviewCounts, pending] = await Promise.all([
     known.listed === undefined ? listedOrNull(env) : known.listed,
     known.switches ?? switchesOf(env),
     orNull("review_counts", () => readReviewCounts(env.CONNECTION_LOG)),
+    known.patrolPending ?? orNull("patrol", () => pendingPatrolCount(env.DATA, env.CONNECTION_LOG, now)),
   ]);
-  return { host: setting.host, section: sectionOf(url.pathname), newFeedback: listed === null ? null : listed.filter((l) => l.marks.state === "new").length, cardProofs: cardProofsOf(switches), reviewCounts };
+  return {
+    host: setting.host, section: sectionOf(url.pathname), readAt: now().toISOString(),
+    newFeedback: listed?.filter(l => l.marks.state === "new").length ?? null,
+    pendingFeedback: listed?.filter(l => l.marks.state === "pending").length ?? null,
+    patrol: { enabled: patrolService !== null, pending },
+    cardProofs: cardProofsOf(switches), reviewCounts,
+  };
 }
 
 /** The feedback of a page of the list, each with what its row shows of what it holds. */
@@ -439,8 +446,11 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (who.kind === "ai" || query.size > 0) return seeOther(query.size > 0 ? `/admin/feedback?${query}` : "/admin/feedback");
     const [listed, switches, singleChoiceStops] = await Promise.all([listedOrNull(env), switchesOf(env), singleChoiceStopCount(env)]);
     const open = listed === null ? null : inView(OVERVIEW, listed);
-    const items = await withGlances(env, open?.slice(0, LIST_PAGE) ?? []);
-    return page(200, overviewPage(await frameOf(asked, { listed, switches }), { open: open?.length ?? null, items, switches, singleChoiceStops, marked: markedOf(url.searchParams) }, now()));
+    const [frame, items] = await Promise.all([
+      frameOf(asked, { listed, switches }),
+      orNull("recent_feedback", () => withGlances(env, open?.slice(0, LIST_PAGE) ?? [])),
+    ]);
+    return page(200, overviewPage(frame, { open: items === null ? null : open?.length ?? null, items: items ?? [], switches, singleChoiceStops, marked: markedOf(url.searchParams) }, now()));
   },
   "GET /admin/admin.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, ADMIN_CSS),
   "GET /admin/accounts": async asked => {
@@ -615,7 +625,11 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /admin/display-stops/stop": (asked) => turnDisplayStop(asked, "stop"),
   "POST /admin/display-stops/resume": (asked) => turnDisplayStop(asked, "resume"),
   "POST /admin/display-stops/reply": (asked) => turnDisplayStop(asked, "reply"),
-  "GET /admin/patrol": async asked => page(200, patrolPage(await frameOf(asked), await patrolQueue(asked.env.DATA, asked.env.CONNECTION_LOG, now))),
+  "GET /admin/patrol": async asked => {
+    const cases = await patrolQueue(asked.env.DATA, asked.env.CONNECTION_LOG, now);
+    const frame = await frameOf(asked, { patrolPending: unresolvedCount(cases) });
+    return page(200, patrolPage(frame, cases));
+  },
   "GET /admin/patrol/image": async asked => {
     const { env, url } = asked;
     const cases = await patrolQueue(env.DATA, env.CONNECTION_LOG, now);

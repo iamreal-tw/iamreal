@@ -33,9 +33,11 @@ export const OVERVIEW: View = { show: "overview", name: "總覽", states: DEFAUL
 /** The view of `show=`, DEFAULT_FILTER for none; null if there is no such view. */
 export const viewOf = (show: string | null): View | null => (show === null ? DEFAULT_FILTER : ([...FILTERS, OVERVIEW].find((v) => v.show === show) ?? null));
 
-/** The feedback of a view, in its order: oldest first in the list; on the overview the new ones, then the pending, the newest of each first. `listed` is oldest first. */
-export const inView = (view: View, listed: readonly Listed[]): Listed[] =>
-  view === OVERVIEW ? view.states.flatMap((state) => listed.filter((l) => l.marks.state === state).reverse()) : listed.filter((l) => view.states.includes(l.marks.state));
+/** The overview interleaves both states by receipt time. The list and AI keep their original order. */
+export function inView(view: View, listed: readonly Listed[]): Listed[] {
+  const matching = listed.filter(l => view.states.includes(l.marks.state));
+  return view === OVERVIEW ? matching.reverse() : matching;
+}
 
 /** The address of a view; of the list, the page that starts after the feedback named `after`, if one is given; with `more` in its query. */
 export function viewAddress(view: View, after: string | null = null, more: Readonly<Record<string, string>> = {}): string {
