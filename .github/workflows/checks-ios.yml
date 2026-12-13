@@ -13,12 +13,9 @@
 # always run. The checks on the actual simulator builds and archives run
 # every time the workflow runs (#1084).
 #
-# The workflow runs on macOS, whose minutes count for more than Linux's, so only when
-# the pull request changes ios/, device-core/, a file the app carries or its
-# tests read, the local Worker or its proof log verifier, cache.yml, whose hash
-# is in the keys of the caches, or this file
-# (issue #155; .github/docs/README.md).
-#
+# PRs run on app, circuit, protocol, app API, iOS test tool and cache input changes.
+# The broader main push filter still covers the local Worker and verifier.
+
 # The same rules as checks.yml, but not on merge_group: this does not run in
 # the merge queue (#180). Triggered by pull_request, never
 # pull_request_target; read-only but for the comment at the end; no secret;
@@ -55,8 +52,12 @@ name: checks-ios
 
 on:
   pull_request:
-    # Keep the proof page, routes, API, and harness. The exclusions cover
-    # visitor-only rendering, admin presentation and Worker-only tests.
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+      - converted_to_draft
     paths:
       - ios/**
       - device-core/**
@@ -70,69 +71,45 @@ on:
       - design/copy/card-proof.json
       - design/copy/card-proof.md
       - design/copy/card-proof/**
-      - design/fonts/**
-      - design/motion/**
+      - design/fonts/GenRyuMin2TW-B.otf
+      - design/motion/hang.json
+      - design/motion/sense.json
       - design/tokens.json
       - design/face-contract.json
       - design/screens/proof-og-image.png
-      - docs/api/card-proof/**
+      - design/screens/proof-og-image-over.png
+      - docs/api/card-proof/face-preview.md
       - web/circuits/**
       - web/scripts/build-wasm.sh
       - web/test/app-backend.ts
       - web/test/verify-ios-proofs.ts
-      - web/test/e2e/redacted-slot.ts
-      - web/test/e2e/worker-site.ts
-      - web/test/fixtures/**
-      - web/package.json
-      - worker/**
-      - '!worker/README.md'
-      - '!worker/docs/**'
-      - '!worker/src/pages/account.ts'
-      - '!worker/src/pages/check.ts'
-      - '!worker/src/pages/developers.ts'
-      - '!worker/src/pages/feedback.ts'
-      - '!worker/src/pages/hang.ts'
-      - '!worker/src/pages/how.ts'
-      - '!worker/src/pages/prepare.ts'
-      - '!worker/src/pages/privacy.ts'
-      - '!worker/src/pages/privacy/**'
-      - '!worker/src/pages/proof-log-page.ts'
-      - '!worker/src/pages/terms.ts'
-      - '!worker/src/pages/verify.ts'
-      - '!worker/src/pages/why.ts'
-      - '!worker/src/admin/arrange-page.ts'
-      - '!worker/src/admin/faces-page.ts'
-      - '!worker/src/admin/frame.ts'
-      - '!worker/src/admin/pages.ts'
-      - '!worker/src/admin/style.ts'
-      - '!worker/src/admin/views.ts'
-      - '!worker/test/**'
-      - worker/test/access.ts
-      - worker/test/build.ts
-      - worker/test/crls.ts
-      - worker/test/face-pictures.ts
-      - worker/test/harness.ts
-      - worker/test/native-container.ts
       - worker/test/ios-proof-recording.ts
+      - worker/src/api.ts
+      - worker/src/submission.ts
+      - worker/src/record-proof.ts
+      - worker/src/proof-log.ts
+      - worker/src/slot-json.ts
+      - worker/src/settings.ts
+      - worker/src/min-app.ts
+      - worker/src/rate-limit.ts
+      - worker/src/starts.ts
+      - worker/src/card-proofs-switch.ts
+      - worker/src/page-data.ts
+      - worker/src/pages/proof.ts
+      - worker/src/pages/card-image.ts
+      - worker/src/card-faces.ts
+      - worker/src/faces.ts
+      - worker/src/face-list.ts
+      - worker/src/visitor.ts
+      - worker/src/face-copies.ts
+      - worker/src/pages/proof-card.ts
+      - worker/src/counts.ts
+      - worker/src/feedback.ts
       - protocol/**
-      - studio/package.json
-      - circuits/package.json
-      - verifier/**
-      - prooflog/**
-      - crl/**
-      - cmd/**
-      - go.mod
-      - go.sum
-      - pnpm-lock.yaml
-      - pnpm-workspace.yaml
-      - .npmrc
-      - .pnpmfile.cjs
-      - package.json
-      - go.work
-      - go.work.sum
       - .cargo/config.toml
       - .gitattributes
       - .github/workflows/cache.yml
+      - .github/workflows/cache-summary.py
       - .github/workflows/checks-ios.yml
   push:
     branches:
@@ -180,6 +157,7 @@ on:
       - .cargo/config.toml
       - .gitattributes
       - .github/workflows/cache.yml
+      - .github/workflows/cache-summary.py
       - .github/workflows/checks-ios.yml
   workflow_dispatch:
 
@@ -203,6 +181,7 @@ jobs:
   # Whether the simulator and archive reverse tests run. As the changes job of
   # checks.yml: GitHub's checkout with the whole history, then the script.
   changes:
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -233,14 +212,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
+        id: time-ios-cargo-registry
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ios-cargo-registry
         with:
           path: ~/.cargo/registry
           key: ios-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" ios-cargo-registry
+        if: always() && steps.time-ios-cargo-registry.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.ios-cargo-registry) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ios-target
         with:
           path: device-core/target
           key: ios-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" ios-target
+        if: always() && steps.time-ios-cargo-registry.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.ios-target) }}
       - name: Install the Rust of rust-toolchain.toml, with the simulator's target
         working-directory: device-core
         run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
@@ -283,14 +274,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
+        id: time-ios-cargo-registry
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ios-cargo-registry
         with:
           path: ~/.cargo/registry
           key: ios-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" ios-cargo-registry
+        if: always() && steps.time-ios-cargo-registry.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.ios-cargo-registry) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ios-target
         with:
           path: device-core/target
           key: ios-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" ios-target
+        if: always() && steps.time-ios-cargo-registry.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.ios-target) }}
       - name: Install the Rust of rust-toolchain.toml, with the simulator's target
         working-directory: device-core
         run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
@@ -324,6 +327,7 @@ jobs:
         run: ./check-archive-test.sh --test-app build/IamrealApp-test.xcarchive 2026.1.1 1000001
 
   ios-card-proof-build:
+    if: github.event.pull_request.draft != true
     runs-on: xcode-27
     timeout-minutes: 75
     env:
@@ -335,14 +339,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
+        id: time-ios-cargo-registry
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ios-cargo-registry
         with:
           path: ~/.cargo/registry
           key: ios-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" ios-cargo-registry
+        if: always() && steps.time-ios-cargo-registry.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.ios-cargo-registry) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: ios-target
         with:
           path: device-core/target
           key: ios-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" ios-target
+        if: always() && steps.time-ios-cargo-registry.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.ios-target) }}
       - name: Install the Rust of rust-toolchain.toml, with the simulator's target
         working-directory: device-core
         run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
@@ -451,6 +467,8 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install 1.99.1
+      - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
+        id: time-circuit-vk
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: circuit-vk
         timeout-minutes: 5
@@ -458,6 +476,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/circuit-artifact-cache/vk
           key: circuit-artifacts-v1-vk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-vk
+        if: always() && steps.time-circuit-vk.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.circuit-vk) }}
       - name: Check tracked checkout files after restoring circuit artifacts
         id: circuit-checkout
         run: changes=$(git status --porcelain --untracked-files=no) && if [ -z "$changes" ]; then echo "clean=true" >> "$GITHUB_OUTPUT"; else printf '%s\n' "Circuit cache rejected because tracked checkout files changed." "$changes"; git restore --source=HEAD --staged --worktree -- .; fi
@@ -495,7 +517,7 @@ jobs:
       - ios-card-proof-build
       - ios-card-proof
       - ios-card-proof-verify
-    if: always()
+    if: always() && github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -525,7 +547,7 @@ jobs:
       - ios-tests
       - ios-card-proof
       - ios-card-proof-verify
-    if: always() && !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (needs.ios.result == 'success' || needs.ios-card-proof.result != 'success' || needs.ios-card-proof-verify.result != 'success')
+    if: always() && github.event.pull_request.draft != true && !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && (needs.ios.result == 'success' || needs.ios-card-proof.result != 'success' || needs.ios-card-proof-verify.result != 'success')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

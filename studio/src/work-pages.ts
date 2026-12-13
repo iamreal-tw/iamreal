@@ -13,6 +13,7 @@ import type { PngRefusal } from "../../worker/src/png-read.ts";
 import type { FaceProof, ListingStatus, RestoreOffer } from "../../worker/src/studio-listing.ts";
 import type { Account, Listed } from "./account.ts";
 import { BATCH_SERIES_COPY, BATCH_UPLOAD_COPY as BATCH } from "./batch-upload-copy.ts";
+import { COPY_DRAFT } from "./copy-draft-copy.ts";
 import { holdNotice } from "./hold-notice.ts";
 import { GUIDELINE_RULES } from "./guidelines.ts";
 import { PREVIEW_FACES } from "./guidelines-picture.ts";
@@ -40,7 +41,7 @@ const RIGHTS_SUMMARY = [
 
 const PUBLICATION_SUMMARY = [
   ...RIGHTS_SUMMARY.slice(0, 2),
-  "作品名稱、系列、分類、設計師編號、Threads 署名和圖檔會公開。公開清單會保留歷次名稱、系列、署名和上下架紀錄。發布中斷時，部分資料或圖檔可能已公開。",
+  "作品名稱、系列、分類、設計師編號、Threads 署名和圖檔會公開。任何人都能從公開的上架紀錄查到歷次名稱、系列、署名和上下架時間。發布中斷時，部分資料或圖檔可能已公開。",
   ...RIGHTS_SUMMARY.slice(3, 5),
   "系統檢查通過後即可上架。圖檔、字色和漸層不能更換。",
   "你可以自行下架。下架時本次授權終止，我們會保留私有圖檔。重新上架須重新授權。下架前已合法分享的內容通常不受影響。因侵權、個人資料相關問題或法律要求而下架時，我們會依實際情況處理。",
@@ -77,6 +78,8 @@ export const WORK_PROBLEMS = {
   agree: `請先閱讀卡面投稿及授權條款，再勾選「${AGREE_TO_TERMS}」。`,
   terms: "卡面投稿及授權條款已更新，請重新閱讀後再勾選同意。",
   series: "你選的系列已經不存在，請重新選擇。",
+  series_duplicate: "有多個同名系列，請依代號選擇要加入的系列。",
+  series_pending: "暫時無法使用這個系列名稱。請重新開啟你當時修改系列名稱的作品頁。",
   series_name: `請填寫新系列的名稱，最多 ${SERIES_NAME_MOST} 個字，不能換行。`,
   series_unclear: "你填了新系列的名稱，但沒有選「新的系列」。請選「新的系列」，或清空名稱。",
   delete_changed: "未刪除這件作品。請重新確認作品狀態。",
@@ -95,6 +98,16 @@ function problemOf(setting: StudioSetting, problem: WorkProblem | null): Html {
   const [before = "", after] = WORK_PROBLEMS[problem].split("隱私權說明");
   const rules = pictureRefusalRules[problem] ?? [];
   return html`<p class="problem" role="alert"${rules.length === 0 ? "" : html` data-guideline-rules="${rules.join(" ")}"`}>${before}${after === undefined ? "" : html`<a href="https://${setting.site}/privacy">隱私權說明</a>${after}`}</p>`;
+}
+
+export function copyProblemPage(setting: StudioSetting, work: Work, query: string, problem: "refused" | "deleted" | WorkProblem): string {
+  const source = `/works/${work.id}${query}`;
+  const message = problem === "refused" || problem === "deleted"
+    ? html`<p class="problem" role="alert">${COPY_DRAFT[problem]}</p>` : problemOf(setting, problem);
+  return page(setting, COPY_DRAFT.action, html`<div class="entry-intro"><h1>${COPY_DRAFT.action}</h1><p>${work.name}</p></div>
+<div class="entry-panel">${message}
+<p><a href="${source}" autofocus>${COPY_DRAFT.back}</a></p>
+</div>`, { entry: true });
 }
 
 /** Where the template for a face's artist is (design/face-template/, #724): the PSD to be downloaded, and the directory with the other files and what they are. */
@@ -128,7 +141,7 @@ const submissionTitle = (work: Work, publish: boolean): string => `${publish ? "
 
 /** What the list of works says of one: its state, and of one that is not submitted yet whether its words can be read. */
 const stateOf = (work: Work): string => {
-  if (work.state === "publishing") return "上架結果尚未確認";
+  if (work.state === "publishing") return STATUS_UNAVAILABLE;
   if (work.state === "in_review") return "送審中";
   if (work.state === "returned") return "被退回";
   if (work.listed !== null) return `${dayOf(work.listed.at)} 上架`;
@@ -138,7 +151,8 @@ const stateOf = (work: Work): string => {
 };
 
 const UNLISTED = "這件作品已下架。";
-const STATUS_UNAVAILABLE = "目前無法確認作品是否仍在上架。";
+const MAIL_FAILED = "上架結果已確認，但通知信寄送失敗。";
+const STATUS_UNAVAILABLE = "暫時無法確認這件作品的狀態，請稍後再試。";
 const formerlyListed = (at: number): string => `曾於 ${dayOf(at)} 上架。`;
 
 export type WallStatus = "listed" | "unlisted" | "unknown" | "designer" | "restricted";
@@ -176,7 +190,7 @@ function uploadSeries(choices: readonly Series[], selected: string | null): Html
 <label for="upload-series">${BATCH_SERIES_COPY.label}</label>
 <select id="upload-series" name="series">
 <option value="none">${SERIES_COPY.none}</option>
-${choices.map(series => html`<option value="${series.id}"${series.id === selected ? html` selected` : ""}>${series.name}</option>`)}
+${choices.map(series => html`<option value="${series.id}"${series.id === selected ? html` selected` : ""}>${series.label ?? series.name}</option>`)}
 <option value="new">${SERIES_COPY.create}</option>
 </select>
 <div data-upload-series-name>
@@ -203,8 +217,7 @@ ${convertedPicture("new-picture-preview", SOURCE_IMAGE_COPY.upload)}
 </div>
 ${batch ? html`<div data-batch-upload hidden>
 <div class="upload-actions">
-<p class="note" data-upload-quota role="status"></p>
-<button type="button" data-refresh-quota class="quiet" hidden>${BATCH.refreshQuota}</button>
+<p class="note" data-upload-quota role="status" tabindex="-1"></p>
 <button type="submit" data-upload-submit disabled>${BATCH.submit}</button>
 </div>
 <p class="problem" data-upload-warning role="status" tabindex="-1"></p>
@@ -221,8 +234,6 @@ ${batch ? html`<div data-batch-upload hidden>
 </div>
 <div class="upload-row-actions">
 <button type="button" data-confirm-conversion class="quiet" hidden>${BATCH.confirm}</button>
-<button type="button" data-retry-upload class="quiet" hidden>${BATCH.retry}</button>
-<button type="button" data-find-upload class="quiet" hidden>${BATCH.lookup}</button>
 <a data-open-draft hidden>${BATCH.open}</a>
 <button type="button" data-remove-upload class="quiet">${BATCH.remove}</button>
 </div>
@@ -268,7 +279,7 @@ ${library}
 
 const FILTERS = {
   all: "全部", draft: "草稿", in_review: "送審中", returned: "被退回", approved: "已通過審核",
-  listed: "已上架的作品", unlisted: "已下架的作品", unknown: "上架狀態待確認",
+  listed: "已上架的作品", unlisted: "已下架的作品",
 };
 type Filter = keyof typeof FILTERS;
 
@@ -283,7 +294,7 @@ export function wallQuery(value: string | null): string {
 
 export const wallAddress = (value: string | null): string => "/" + wallQuery(value);
 
-function wallState(work: Work, status: WallStatus | undefined): Filter {
+function wallState(work: Work, status: WallStatus | undefined): Filter | "unknown" {
   if (work.state === "publishing") return "unknown";
   if (work.state !== "listed") return work.state;
   return status === "designer" || status === "restricted" ? "unlisted" : status ?? "unknown";
@@ -329,8 +340,8 @@ function wallGroups(works: readonly Work[], statuses: ReadonlyMap<string, WallSt
     const series = group[0]!.series;
     return html`<section>
 ${series || groups.size > 1 ? html`<div class="wall-series">
-<h3>${series?.name ?? "未加入系列"}</h3>
-${series && mayUpload ? html`<a class="desktop-only" data-upload-series="${series.id}" href="${wallAddress(filter)}${filter === "all" ? "?" : "&"}series=${series.id}#work-upload" aria-label="${BATCH_SERIES_COPY.addTo.replace("{series}", () => series.name)}">${BATCH_SERIES_COPY.add}</a>` : ""}
+<h3>${series?.label ?? series?.name ?? "未加入系列"}</h3>
+${series && mayUpload ? html`<a class="desktop-only" data-upload-series="${series.id}" href="${wallAddress(filter)}${filter === "all" ? "?" : "&"}series=${series.id}#work-upload" aria-label="${BATCH_SERIES_COPY.addTo.replace("{series}", () => series.label ?? series.name)}">${BATCH_SERIES_COPY.add}</a>` : ""}
 </div>` : ""}
 <ul class="works">
 ${group.map(work => html`<li>
@@ -352,15 +363,14 @@ export function deskPage(
   statuses: ReadonlyMap<string, WallStatus> = new Map(),
   state: string | null = null,
   uploadTo: string | null = null,
+  groups: readonly Series[] = [],
 ): string {
   const filter = filterOf(state);
   const byState = groupedBy(works, work => wallState(work, statuses.get(work.id)));
   const visible = filter === "all" ? works : byState.get(filter) ?? [];
   const choices = Object.keys(FILTERS) as Filter[];
   const full = !hasNewPictureForm(works);
-  const series = [...groupedBy(works, work => work.series?.id).values()]
-    .flatMap(group => group[0]?.series ?? [])
-    .sort((a, b) => a.name.localeCompare(b.name, "zh-TW"));
+  const series = [...groups].sort((a, b) => a.name.localeCompare(b.name, "zh-TW"));
   const selected = series.some(choice => choice.id === uploadTo) ? uploadTo : null;
   const publicPage = byState.has("listed") && "designer" in account ? account.designer : undefined;
   return page(setting, "設計師後台", html`${PHONE_NOTE}
@@ -748,7 +758,7 @@ export function savedPicture(work: Work, topics: Topics) {
 /** What a work was submitted with, once it cannot be changed. */
 const submittedPart = (work: Work, topics: Topics): Html => html`<dl>
 <dt>系列</dt>
-<dd>${work.series?.name ?? "不屬於任何系列"}</dd>
+<dd>${work.series?.label ?? work.series?.name ?? "不屬於任何系列"}</dd>
 <dt>分類</dt>
 <dd>${work.subjects.map(s => topics?.find(t => t.code === s)?.name ?? s).join("、")}</dd>
 </dl>`;
@@ -784,9 +794,9 @@ ${holdNotice(current, linkFrom)}
 
 /** What the page of a work says of its state, above everything else of it; nothing of a draft. */
 function statePart(setting: StudioSetting, work: Work, listing?: ListingStatus): Html {
-  if (listing) return html`${listingResult(listing, setting)}<p><a href="/works/${work.id}">查詢上架結果</a></p>`;
+  if (listing?.result === "written") return listingResult(listing, setting);
   if (work.state === "in_review") return html`<p>這件作品正在等待審核。審核期間不能修改；要修改，請先撤回，作品會回到草稿。</p>`;
-  if (work.state === "approved") return html`<p role="status">上架結果尚未確認</p>`;
+  if (work.state === "approved") return html`<p role="status">${STATUS_UNAVAILABLE}</p>`;
   return new Html("");
 }
 
@@ -806,21 +816,25 @@ export function workPage(
     statuses,
     takedownSent = false,
     selfUnlist = false,
-  }: { topics?: Topics; previewAccount?: string | null; designer?: string; wallFilter?: string | null; works?: readonly Work[]; listing?: ListingStatus; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, WallStatus>; takedownSent?: boolean; selfUnlist?: boolean } = {},
+    mailFailed = false,
+  }: { topics?: Topics; previewAccount?: string | null; designer?: string; wallFilter?: string | null; works?: readonly Work[]; listing?: ListingStatus; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, WallStatus>; takedownSent?: boolean; selfUnlist?: boolean; mailFailed?: boolean } = {},
 ): string {
   if (work.listed) {
     const current = listing?.result === "written" ? listing.current : undefined;
     const state = listing ? current?.state ?? "unknown" : wallState(work, statuses?.get(work.id));
     return listedWorkPage(setting, { ...work, listed: work.listed }, {
+      canOrganize: selfUnlist && state === "listed" && listing?.result === "written" && !!listing.organize,
+      selfPublish: selfUnlist,
       canRename: selfUnlist && state === "listed" && listing?.result === "written" && !!listing.rename,
       canRestore: selfUnlist && current?.canRestore === true && current.credit === "@" + previewAccount,
+      canCopy: selfUnlist && current?.state === "listed" && current.canCopy === true,
       unlistVersion: selfUnlist && listing?.result === "written" ? listing.version : undefined,
       active: state === "listed", proofs, takedownSent, designer, owner: previewAccount, query: wallQuery(wallFilter),
       returnAddress: wallAddress(wallFilter === state ? wallFilter : null),
       latest: current?.state === "listed" && Date.parse(current.at) !== work.listed.at ? current.at : undefined,
-      result: listing ? listingResult(listing, state === "unlisted" ? setting : undefined) : html``,
+      result: listing?.result === "written" ? listingResult(listing, state === "unlisted" ? setting : undefined) : html``,
       state: listingState(work, state === "unlisted" ? "unlisted" : "unknown"),
-      problem: problemOf(setting, problem),
+      problem: mailFailed ? html`<p role="alert">${MAIL_FAILED}</p>` : problemOf(setting, problem),
       sidebar: workList(setting, works, null, work.id, statuses),
       preview: previews(work, `/works/${work.id}`, { switchable: true, live: true, owner: previewAccount }),
       fields: submittedPart(work, topics),
@@ -903,7 +917,7 @@ function seriesFields(series: readonly Series[], typed: SeriesTyped, publish: bo
 <legend>系列（選填）</legend>
 ${publish ? "" : html`<p class="note">作品上架時，系列的名稱會公開；上架之後，不能再換系列。</p>`}
 ${choice("none", SERIES_COPY.none)}
-${series.map((s) => choice(s.id, s.name))}
+${series.map((s) => choice(s.id, s.label ?? s.name))}
 ${choice("new", SERIES_COPY.create)}
 </fieldset>
 <label for="series-name">${SERIES_COPY.name}</label>
@@ -1016,20 +1030,13 @@ ${publication ? "" : html`<p class="note">送審之後不能修改。審核的�
 
 export function renamePage(setting: StudioSetting, work: Work, query: string, state:
   | { version: number; name: string; invalid?: string }
-  | { operation: string; name: string; retry: boolean }
   | { refused: true }): string {
   const path = `/works/${work.id}`;
   const action = path + "/rename" + query;
-  const hint = "請輸入 1 到 40 個字，不能換行、使用控制字元或在前後加空白。";
+  const hint = "長度限制 40 個字元，不能換行、使用控制字元或在前後加空白。";
   return page(setting, "修改作品名稱", html`
 ${"refused" in state ? html`<p class="problem" role="alert">請回到作品頁確認目前的名稱和上架狀態。</p>`
-    : "operation" in state ? html`<p role="status">改名結果尚未確認。</p>
-<p>新名稱：${state.name}</p>
-<form class="unlist-actions" method="post" action="${action}">
-<input type="hidden" name="operation" value="${state.operation}">
-${state.retry ? html`<button type="submit" name="action" value="retry">重試這次改名</button>`
-    : html`<button type="submit" name="action" value="check">查詢改名結果</button>`}
-</form>` : html`<p>改名後，任何人仍可從公開清單查到舊名稱。</p>
+    : html`<p>改名後，舊名稱仍會留在公開的上架紀錄裡，任何人都查得到。</p>
 <form method="post" action="${action}">
 <input type="hidden" name="version" value="${state.version}">
 <label for="new-name">作品名稱</label>
@@ -1040,36 +1047,18 @@ ${state.retry ? html`<button type="submit" name="action" value="retry">重試這
 <p><a href="${path}${query}#rename">查看作品</a></p>`);
 }
 
-export function publicationPage(setting: StudioSetting, work: Work, result: "pending" | "retry" | "expired" | "refused" | "not_mailed", relistQuery?: string): string {
+export function publicationPage(setting: StudioSetting, work: Work, result: "failed" | "unavailable" | "unavailable_not_mailed" | "refused" | "not_mailed", query?: string): string {
   const path = `/works/${work.id}`;
-  const action = relistQuery === undefined ? path + "/submit" : path + "/relist" + relistQuery;
+  const backToForm = result === "refused" && query === undefined;
+  const unavailable = result === "unavailable" || result === "unavailable_not_mailed";
+  const message = result === "failed" ? "這次沒有完成，請重新整理後再試。"
+    : unavailable ? STATUS_UNAVAILABLE
+    : result === "not_mailed" ? MAIL_FAILED
+    : "作品未通過檢查。請核對作品資料和分類，再重新確認授權。";
   return page(setting, nameOf(work), html`<div class="account-flow">
-${result === "not_mailed" ? html`<p role="alert">上架結果已確認，但通知信寄送失敗。</p>
-<a href="${path}${relistQuery ?? ""}">查看作品</a>`
-    : result === "refused" ? html`<p role="alert">作品未通過檢查。請核對作品資料和分類，再重新確認授權。</p>
-<a href="${relistQuery === undefined ? action : path + relistQuery}">${relistQuery === undefined ? "回到作品資料" : "查看作品"}</a>`
-    : html`<p role="status">上架結果尚未確認</p>
-<p>部分資料或圖檔可能已公開。確認結果前，暫時無法修改或刪除這件作品。</p>
-${result === "expired" ? html`<p>投稿條款已更新。請重新閱讀條款並確認授權，才能發布這件作品。</p>` : ""}
-<form class="publication-actions" method="post" action="${action}">
-<input type="hidden" name="revision" value="${work.revision}">
-<button type="submit" name="action" value="check"${result === "pending" ? "" : html` class="quiet"`}>查詢上架結果</button>
-${result === "retry" ? html`<button type="submit" name="action" value="retry">重試這次發布</button>` : ""}
-${result === "expired" ? html`<button type="submit" name="action" value="renew">重新確認授權</button>` : ""}
-</form>
-<p>如果仍查不到結果，請透過<a href="https://${setting.site}/privacy">隱私權說明</a>所列的聯絡信箱與我們聯繫。</p>`}
+<p role="alert">${message}</p>
+${result === "unavailable_not_mailed" ? html`<p role="alert">${MAIL_FAILED}</p>` : ""}
+${unavailable ? "" : html`<p><a${result === "failed" ? html` data-reload-work` : ""} href="${path}${backToForm ? "/submit" : query ?? ""}">${backToForm ? "回到作品資料" : "查看作品"}</a></p>`}
 <p><a href="/#work-${work.id}">回到作品管理</a></p>
-</div>`);
-}
-
-export function unlistPage(setting: StudioSetting, work: Work, version: number, query: string, result: "pending" | "retry" | "recover" | "cleanup", canRetry = true): string {
-  const path = `/works/${work.id}`;
-  return page(setting, nameOf(work), html`
-<p role="status">${result === "cleanup" ? UNLISTED : result === "retry" ? "目前上架中。" : "目前無法確認下架結果，請稍後再查詢。"}</p>
-<form class="unlist-actions" method="post" action="${path}/takedown${query}">
-<input type="hidden" name="version" value="${version}">
-<button type="submit" class="quiet" name="action" value="check">查詢下架結果</button>
-${canRetry && result !== "pending" ? html`<button type="submit" name="action" value="retry">重試下架</button>` : ""}
-</form>
-<p><a href="${path}${query}">查看作品</a></p>`);
+</div>`, { editor: result === "failed" });
 }

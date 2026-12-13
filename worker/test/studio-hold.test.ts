@@ -100,6 +100,8 @@ test("a hold and its release are private, versioned and independent of publicati
   assert.deepEqual(await status({ ...query, designer: "ds-aaaaaaaa" }), { result: "unknown" });
   const summary = await (await admin("")).text();
   for (const line of [copy[0]!, copy[1]!, copy[7]!, copy[10]!.replace("<依據>", "private-evidence")]) assert.ok(summary.includes(line));
+  assert.equal((await admin("/history?code=fox", undefined, ai)).status, 403);
+  assert.ok((await (await admin("/history?code=fox")).text()).includes("private-evidence"));
   const releasePage = await (await admin(path)).text();
   assert.ok(releasePage.includes(block("studio-hold.md", "設計師查看限制", 1)[1]!));
   assert.ok(releasePage.includes(copy[11]!));
@@ -169,7 +171,7 @@ test("recovery keeps the private decision with the single committed unlisting", 
   const once = await file();
   assert.equal((await status(query)).result, "processing");
   const list = await (await admin("")).text();
-  assert.ok(list.includes(block("studio.md", "單件作品的上架結果", 1)[2]!));
+  assert.ok(list.includes(block("admin.md", "卡面網格與詳情")[6]!));
   assert.doesNotMatch(list, /hare\/(unlist|relist)/);
   assert.equal((await admin("/hare/unlist")).status, 503);
   assert.equal((await admin("/hare/unlist", body)).status, 409);

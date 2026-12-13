@@ -27,6 +27,8 @@ import {
   ANDROID_SDK_PARTS,
   CACHE_MODE,
   BROWSER_PATHS,
+  BROWSER_SELECTOR,
+  browserSelection,
   CHANGED_PATHS_SCRIPT,
   CHANGES_JOB,
   CHECK_PATHS,
@@ -40,6 +42,7 @@ import {
   GRADLE_WRAPPER_JAR_SHA256,
   INSTALL_PNPM,
   IOS_PATHS,
+  IOS_PUSH_PATHS,
   IOS_NIGHTLY_WORKFLOW,
   IOS_PROOF_RESULTS,
   IOS_REVERSE_TESTS,
@@ -70,7 +73,7 @@ const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
 const CHANGED_PATHS_NAME = basename(CHANGED_PATHS_SCRIPT);
 /** The files of .github/workflows/ that are not workflows: the scripts the workflows run. */
 const FONT_SCRIPT = ".github/workflows/browser-fonts.sh";
-const SCRIPTS = ["cache-summary.py", CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT)];
+const SCRIPTS = ["cache-summary.py", CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT), basename(BROWSER_SELECTOR)];
 
 function realFiles(): Record<string, string> {
   return Object.fromEntries(
@@ -125,7 +128,7 @@ const C = "checks.yml";
 const B = "checks-browser.yml";
 const I = "checks-ios.yml";
 const CIRCUITS_WORKFLOW = "checks-circuits.yml";
-const BROWSER_JOB = "  browser:\n    needs: browser-tests\n";
+const BROWSER_JOB = "  browser:\n    needs:\n      - changes\n      - browser-tests\n";
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const SECRET = "${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}";
 const UPLOAD_ENV = `        env:\n          CLOUDFLARE_API_TOKEN: \${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}\n          CLOUDFLARE_ACCOUNT_ID: \${{ secrets.CLOUDFLARE_ACCOUNT_ID }}\n`;
@@ -588,9 +591,24 @@ test("the two levels: every workflow is in one, a new one is in neither, and one
 
 test("android-flow.yml on main only when some paths change, the paths of its pull requests, so that a commit there has no result", () => {
   const files = realFiles();
-  const paths = /\n  pull_request:\n(    paths:\n(?:      - .*\n)+)/.exec(files[F]!)![1]!;
+  const paths = /\n  pull_request:\n    types:\n(?:      - .*\n)+(    paths:\n(?:      - .*\n)+)/.exec(files[F]!)![1]!;
   files[F] = files[F]!.replace(FLOW_PUSH, `${FLOW_PUSH}${paths}`);
   assert.deepEqual(workflowProblems(files), [`${F}: paths on push, so that a commit of main has no run`]);
+});
+
+test("draft pull requests skip the heavy jobs until ready for review (#1590)", () => {
+  for (const [file, roots, aggregate] of [
+    [B, ["changes"], "browser"],
+    [I, ["changes", "ios-card-proof-build"], "ios"],
+    [F, ["build-app", "build-tools"], "android-flow"],
+  ] as const) {
+    const { on } = readYaml(realFiles()[file]!) as { on: { pull_request: { types: string[] } } };
+    assert.deepEqual(on.pull_request.types, ["opened", "synchronize", "reopened", "ready_for_review", "converted_to_draft"]);
+    const jobs = jobsOf(file);
+    assert.deepEqual(Object.keys(jobs).filter(id => !jobs[id]!.needs), roots);
+    for (const root of roots) assert.equal(jobs[root]!.if, "github.event.pull_request.draft != true");
+    assert.equal(jobs[aggregate]!.if, "always() && github.event.pull_request.draft != true");
+  }
 });
 
 test("the Android check builds all APKs and runs lint and JVM tests in their two parts (#1379)", () => {
@@ -637,7 +655,7 @@ test("every Android part runs the fake app's full flow against the local Worker"
 test("the Android parts use the checked artifacts from their two producers in this run", () => {
   const jobs = jobsOf(F);
   assert.deepEqual(jobs.part!.needs, Object.keys(ANDROID_FLOW_INPUTS));
-  assert.equal(jobs.part!.if, undefined);
+  assert.equal(jobs.part!.if, "github.event.pull_request.draft != true");
   assert.deepEqual(jobs.part!.strategy, { "fail-fast": "false", matrix: { part: ANDROID_FLOW_PARTS } });
   const part = stepsOf(F, "part");
   const checkout = (steps: Step[]) => steps.find((s) => s.uses?.startsWith("actions/checkout@"));
@@ -818,7 +836,7 @@ test("Android parts install only the verified APK and run read-only test tools",
 test("the Android flow still checks every part's result during integration", () => {
   const aggregate = jobsOf(F)["android-flow"]!;
   assert.equal(aggregate.needs, "part");
-  assert.equal(aggregate.if, "always()");
+  assert.equal(aggregate.if, "always() && github.event.pull_request.draft != true");
   const steps = stepsOf(F, "android-flow");
   const status = steps[0]!;
   assert.equal(status.name, "Every part passed");
@@ -1548,6 +1566,60 @@ test("every file the caches' keys hash is there: hashFiles would leave a misspel
   }
 });
 
+const restoresCache = (step: Step) => /^actions\/cache(?:\/restore)?@/.test(step.uses ?? "");
+
+const timer = 'python3 -I "$RUNNER_TEMP/cache-summary.py"';
+const startTimer = 'git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && ' + timer;
+const isReport = (step: Step) => step.run?.startsWith(timer + " ");
+
+test("every restore is timed separately and reports its own action output (#1380)", () => {
+  for (const file of Object.keys(CACHE_MODE)) {
+    for (const [job, definition] of Object.entries(jobsOf(file))) {
+      const steps = definition.steps as Step[];
+      let clock: string | undefined;
+      for (const [i, restore] of steps.entries()) {
+        if (!restoresCache(restore)) continue;
+        assert.ok(restore.id, `${file}/${job} needs a cache step id`);
+        assert.equal(steps.filter(step => step.id === restore.id).length, 1);
+        const previous = steps[i - 1]!;
+        const report = steps[i + 1]!;
+        assert.ok(previous.run === startTimer || isReport(previous), `${file}/${job}: start before ${restore.id}`);
+        if (previous.run === startTimer) {
+          clock = previous.id;
+          assert.ok(clock);
+        }
+        assert.equal(report.run, `${timer} ${restore.id}`);
+        assert.equal(report.if, `always() && steps.${clock}.outcome == 'success'`);
+        assert.deepEqual(report.env, {
+          RESTORE: "${{ toJSON(steps." + restore.id + ") }}",
+          ...(restore.uses!.startsWith("actions/cache@") ? { KEY: (restore.with as unknown as Cache).key } : {}),
+        });
+      }
+    }
+  }
+});
+
+test("the cache summary distinguishes subsecond hits from misses, failures and skips (#1380)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "restore-time-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const summary = join(dir, "summary");
+  const env = { PATH: process.env.PATH, RUNNER_TEMP: dir, GITHUB_STEP_SUMMARY: summary };
+  const script = join(WORKFLOWS_DIR, "cache-summary.py");
+  execFileSync("python3", ["-I", script], { env });
+  for (const [outcome, outputs, key, expected] of [
+    ["success", { "cache-hit": "true", "cache-primary-key": "font-key" }, "", /fonts.*hit.*\d+\.\d{3} s.*font-key/],
+    ["success", { "cache-primary-key": "new-key" }, "", /fonts.*miss.*\d+\.\d{3} s.*new-key/],
+    ["success", { "cache-hit": "true" }, "writer-key", /fonts.*hit.*writer-key/],
+    ["failure", {}, "", /fonts.*failure/],
+    ["skipped", {}, "", /fonts.*skipped.*n\/a/],
+  ] as const) {
+    execFileSync("python3", ["-I", script, "fonts"], { env: {
+      ...env, KEY: key, RESTORE: JSON.stringify({ outcome, outputs }),
+    } });
+    assert.match(readFileSync(summary, "utf8").trimEnd().split("\n").at(-1)!, expected);
+  }
+});
+
 test("every restored cache key matches a key saved by cache.yml", () => {
   const savedKeys = new Set(cachesOf(K).map((cache) => cache.key));
   for (const [file, mode] of Object.entries(CACHE_MODE)) {
@@ -1834,7 +1906,6 @@ test("only the circuit artifact consumers restore exact Linux x64 archives from 
       "go-tests": ["vk"], "go-container": groups,
       "android-apk": ["pk", "witness"], "android-jvm": ["pk", "witness"], "device-core": groups,
     },
-    [B]: { "browser-tests": groups },
     [F]: { "build-app": groups },
     [I]: { "ios-card-proof-verify": ["vk"] },
     [K]: { "cache-device-core": groups, "cache-android": ["pk", "witness"] },
@@ -2015,13 +2086,7 @@ test("a circuit archive is used only when every requested file is present and ve
   assert.equal(statSync(join(output, "2048/proving.key")).mode & 0o777, 0o444);
 });
 
-for (const [file, job] of [[C, "go-container"], [B, "browser-tests"]] as const) {
-  test(`${job} rebuilds for a rejected witness and fails on a toolchain error (#1379)`, (t) => {
-    checkRejectedWitness(t, commandOf(file, job, "Generate and verify fresh proofs from the cached circuit artifacts"));
-  });
-}
-
-function checkRejectedWitness(t: import("node:test").TestContext, step: string) {
+test("both proofs-only entry points reject a same-size corrupt witness before preparing tools (#1379)", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "iamreal-proofs-only-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const checkout = join(dir, "checkout");
@@ -2066,6 +2131,7 @@ function checkRejectedWitness(t: import("node:test").TestContext, step: string) 
     assert.equal(rejected.status, 78);
     assert.equal(rejected.stdout, "");
   }
+  const step = commandOf(C, "go-container", "Generate and verify fresh proofs from the cached circuit artifacts");
   const runStep = () => spawnSync("bash", ["-e", "-c", step], {
     cwd: checkout, encoding: "utf8", env: { ...process.env, RUNNER_TEMP: dir },
   });
@@ -2080,13 +2146,13 @@ function checkRejectedWitness(t: import("node:test").TestContext, step: string) 
   assert.equal(fallback.status, 78, "the cold toolchain failure must propagate");
   assert.equal(fallback.stdout.trim(), "toolchain");
   assert.ok(!existsSync(wrapper));
-}
+});
 
 test("the iOS check requires the ordinary tests, builds and both proof jobs (#1377)", (t) => {
   const jobs = jobsOf(I);
   const required = { TESTS: "ios-tests", BUILDS: "ios-builds", PROOF_BUILD: "ios-card-proof-build", CARD_PROOF: "ios-card-proof", PROOF_VERIFICATION: "ios-card-proof-verify" };
   assert.deepEqual(jobs.ios!.needs, Object.values(required));
-  assert.equal(jobs.ios!.if, "always()");
+  assert.equal(jobs.ios!.if, "always() && github.event.pull_request.draft != true");
   const [report, aggregate] = stepsOf(I, "ios");
   assert.ok(report && aggregate);
   assert.deepEqual(report.env, IOS_PROOF_RESULTS);
@@ -2102,7 +2168,7 @@ test("the iOS check requires the ordinary tests, builds and both proof jobs (#13
   assert.equal(result(success), 0);
   for (const [key, id] of Object.entries(required)) {
     assert.ok(jobs[id], `${id} must be defined`);
-    if (id !== "ios-card-proof-verify") assert.equal(jobs[id]!.if, undefined, `${id} must run when its prerequisites pass`);
+    if (id !== "ios-card-proof-verify") assert.equal(jobs[id]!.if, id === "ios-card-proof-build" ? "github.event.pull_request.draft != true" : undefined, `${id} must run when its prerequisites pass`);
     for (const state of ["failure", "cancelled", "skipped", ""]) {
       assert.notEqual(result({ ...success, [key]: state }), 0, `${id}: ${state || "missing"}`);
     }
@@ -2201,7 +2267,7 @@ test("the iOS check still runs the regular simulator tests and uploads screensho
 
   const { on } = readYaml(realFiles()[I]!) as { on: Record<string, { paths: string[] }> };
   for (const event of ["pull_request", "push"]) {
-    for (const path of ["worker/src/pages/face-credit.ts", "worker/test/harness.ts", "web/test/app-backend.ts", "protocol/src/families.ts", "pnpm-lock.yaml", "cmd/iamreal-verify/main.go"]) {
+    for (const path of ["worker/src/api.ts", "protocol/src/families.ts", "ios/App/Backend.swift", "device-core/Cargo.lock"]) {
       assert.ok(matchesPaths(on[event]!.paths, path), `${event}: ${path}`);
     }
   }
@@ -2209,19 +2275,25 @@ test("the iOS check still runs the regular simulator tests and uploads screensho
 
 test("the nightly iOS proof jobs use the same build, runners, evidence and native verifier as the PR jobs", () => {
   for (const [job, definition] of Object.entries(jobsOf(IOS_NIGHTLY_WORKFLOW))) {
-    const withoutFlowSelection = (source: Job) => ({
+    const withoutFlowSelection = (source: Job): Job => ({
       ...source,
       steps: (source.steps as Step[]).filter(step =>
         !step.run?.includes("test/app-backend.ts") && !step.run?.includes("web/test/verify-ios-proofs.ts") &&
         !(job === "ios-card-proof-verify" &&
-          (isCircuitArchive(step) || step.id === "circuit-artifacts" || step.id === "circuit-checkout")))
+          (step.run === startTimer || isReport(step) || isCircuitArchive(step) || step.id === "circuit-artifacts" || step.id === "circuit-checkout")))
         .map((step) => {
           if (job !== "ios-card-proof-verify" || step.if !== CIRCUIT_CACHE_FALLBACK) return step;
           const { if: _condition, ...rebuild } = step;
           return { ...rebuild, run: rebuild.run!.slice(CIRCUIT_CACHE_CLEANUP.length + 2) };
         }),
     });
-    assert.deepEqual(withoutFlowSelection(definition), withoutFlowSelection(jobsOf(I)[job]!));
+    const pr = withoutFlowSelection(jobsOf(I)[job]!);
+    if (job === "ios-card-proof-build") {
+      assert.equal(definition.if, undefined);
+      assert.equal(pr.if, "github.event.pull_request.draft != true");
+      delete pr.if;
+    }
+    assert.deepEqual(withoutFlowSelection(definition), pr);
   }
 });
 
@@ -2232,6 +2304,7 @@ test("only the iOS reverse tests are skipped by path (#1084)", () => {
   const tests = stepsOf(I, "ios-tests");
   const builds = stepsOf(I, "ios-builds");
   const reverseSteps = [...tests, ...builds, ...stepsOf(I, "ios-card-proof")]
+    .filter(s => !isReport(s))
     .filter((s) => (s.with as unknown as { name?: string })?.name !== "ios-proof-1" || s.if !== "always()")
     .filter((s) => s.if !== undefined && s.if !== "failure()" && s.if !== "${{ false }}");
   assert.deepEqual(reverseSteps.map((s) => [s.if, s.run]), [
@@ -2508,40 +2581,6 @@ read -r hash file
   }
 });
 
-test("the cache summary distinguishes subsecond hits from misses, failures and skips (#1380)", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "restore-time-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const summary = join(dir, "summary");
-  const env = { PATH: process.env.PATH, RUNNER_TEMP: dir, GITHUB_STEP_SUMMARY: summary };
-  const script = join(WORKFLOWS_DIR, "cache-summary.py");
-  execFileSync("python3", ["-I", script], { env });
-  for (const [outcome, outputs, key, expected] of [
-    ["success", { "cache-hit": "true", "cache-primary-key": "font-key" }, "", /fonts.*hit.*\d+\.\d{3} s.*font-key/],
-    ["success", { "cache-primary-key": "new-key" }, "", /fonts.*miss.*\d+\.\d{3} s.*new-key/],
-    ["success", { "cache-hit": "true" }, "writer-key", /fonts.*hit.*writer-key/],
-    ["failure", {}, "", /fonts.*failure/],
-    ["skipped", {}, "", /fonts.*skipped.*n\/a/],
-  ] as const) {
-    execFileSync("python3", ["-I", script, "fonts"], { env: {
-      ...env, KEY: key, RESTORE: JSON.stringify({ outcome, outputs }),
-    } });
-    assert.match(readFileSync(summary, "utf8").trimEnd().split("\n").at(-1)!, expected);
-  }
-});
-
-test("a Browser cache hit still generates and verifies fresh proofs before building WASM (#1379)", () => {
-  const steps = stepsOf(B, "browser-tests");
-  const install = steps.findIndex(step => step.id === "circuit-artifacts");
-  assert.ok(install >= 0);
-  assert.deepEqual(steps[install + 2], {
-    name: "Generate and verify fresh proofs from the cached circuit artifacts",
-    if: "steps.circuit-artifacts.outcome == 'success'",
-    run: commandOf(C, "go-container", "Generate and verify fresh proofs from the cached circuit artifacts")
-      .replaceAll("verifier/spartan-verify/rebuild-keys.sh", "circuits/card-proof/rebuild.sh"),
-  });
-  assert.equal(steps[install + 3]!.name, "Build the browser WASM");
-});
-
 test("the browser shards build their own WASM and run against the same circuit directory (#1379)", () => {
   const steps = stepsOf(B, "browser-tests");
   const build = steps.findIndex(step => step.name === "Build the browser WASM");
@@ -2550,6 +2589,7 @@ test("the browser shards build their own WASM and run against the same circuit d
   const artifacts = "${{ runner.temp }}/card-proof";
   assert.deepEqual(steps[build], {
     name: "Build the browser WASM",
+    if: "needs.changes.outputs.pages == 'true'",
     env: { IAMREAL_CIRCOM_ARTIFACTS: artifacts },
     run: "sh web/scripts/build-wasm.sh",
   });
@@ -2560,13 +2600,85 @@ test("the browser shards build their own WASM and run against the same circuit d
   assert.equal(steps[run]!["continue-on-error"], undefined);
 });
 
-/** The parts of the browser tests, as the matrix of checks-browser.yml has them: the scripts of web/ each part runs. */
-const browserParts = (): string[] => (jobsOf(B)["browser-tests"]!.strategy as Record<string, Record<string, string[]>>).matrix!.tests!;
+test("browser selection only narrows known inputs, including both sides of a rename (#1590)", () => {
+  const all = browserSelection();
+  assert.deepEqual(all, {
+    parts: ["test:ui:1", "test:ui:2", "test:e2e test:worker:pages test:worker:admin test:worker:studio"],
+    screens: "pages card-proof studio maintainer", pages: "true",
+  });
+  for (const path of [
+    "design/copy/admin.md", "protocol/src/field.ts", "spec/vector.json", "pnpm-lock.yaml", BROWSER_SELECTOR,
+    ".github/workflows/checks-browser.yml", "web/package.json", "studio/package.json", "worker/test/harness.ts",
+    "web/test/e2e/cdp.ts", "web/test/screen-list.ts", "worker/src/admin/frame.ts", "worker/src/admin/style.ts",
+    "worker/src/admin/time.ts", "worker/src/admin/redactions.ts", "worker/src/admin/pages.ts", "worker/src/pages/faq.ts", "worker/src/index.ts", "worker/src/pages/html.ts",
+    "worker/src/admin/new.ts", "worker/src/unknown\nfile.ts",
+  ]) {
+    assert.ok(matchesPaths(BROWSER_PATHS, path), path);
+    assert.deepEqual(browserSelection("web/test/worker-admin.ts", path), all, path);
+  }
+  for (const path of ["worker/admin-ui/accounts.css", "worker/src/admin/arrange-page.ts", "worker/src/admin/face-assets.ts", "web/test/worker-admin.ts"]) {
+    assert.deepEqual(browserSelection(path), { parts: ["test:worker:admin"], screens: "maintainer", pages: "false" }, path);
+  }
+  for (const path of ["studio/src/index.ts", "web/test/worker-studio-browser.ts"]) {
+    assert.deepEqual(browserSelection(path), { parts: ["test:worker:studio"], screens: "studio", pages: "false" }, path);
+  }
+  assert.deepEqual(browserSelection("worker/src/admin/arrange-page.ts", "studio/src/style.ts"), {
+    parts: ["test:worker:admin test:worker:studio"], screens: "studio maintainer", pages: "false",
+  });
+  for (const path of ["web/src/index.ts", "web/test/worker-proof-log.ts", "worker/src/pages/prepare.ts"]) {
+    assert.deepEqual(browserSelection(path), {
+      parts: ["test:ui:1", "test:ui:2", "test:e2e test:worker:pages"], screens: "pages card-proof", pages: "true",
+    }, path);
+  }
+});
+
+test("only selected browser parts run and the aggregate requires both selection and matrix success (#1590)", () => {
+  const jobs = jobsOf(B);
+  const changes = jobs.changes!;
+  assert.deepEqual(changes.outputs, {
+    tests: "${{ steps.paths.outputs.tests }}", screens: "${{ steps.paths.outputs.screens }}", pages: "${{ steps.paths.outputs.pages }}",
+  });
+  const [checkout, select] = stepsOf(B, "changes");
+  assert.deepEqual(checkout?.with, { "persist-credentials": "false", "fetch-depth": "0" });
+  assert.equal(select?.id, "paths");
+  assert.equal(select?.shell, "bash");
+  assert.deepEqual(select?.env, { BASE_SHA: "${{ github.event.pull_request.base.sha }}", HEAD_SHA: "${{ github.event.pull_request.head.sha }}" });
+  const matrix = jobs["browser-tests"]!;
+  assert.equal(matrix.needs, "changes");
+  assert.equal(matrix.if, undefined);
+  assert.equal(matrix["continue-on-error"], undefined);
+  assert.deepEqual(matrix.strategy, { "fail-fast": "false", matrix: { tests: "${{ fromJSON(needs.changes.outputs.tests) }}" } });
+  const run = stepsOf(B, "browser-tests").find(step => step.name === "The tests of this part, one after the other")!;
+  assert.equal(run.if, undefined);
+  assert.equal(run["continue-on-error"], undefined);
+  assert.equal((run.env as unknown as Job).TESTS, "${{ matrix.tests }}");
+  const build = stepsOf(B, "browser-tests");
+  for (const step of ["Install the pinned Rust toolchain", "Build the CRL tree builder for the Worker"]) {
+    // worker-admin.ts -> pagesWorld -> publishCrl also builds a tree.
+    assert.equal(build.find(s => s.name === step)?.if, "matrix.tests != 'test:worker:studio'");
+  }
+  for (const step of ["Rebuild the fake-card test artifacts", "Build the browser WASM", "Build the verifier for the Worker and proof log replay"]) {
+    assert.equal(build.find(s => s.name === step)?.if, "needs.changes.outputs.pages == 'true'");
+  }
+  const aggregate = jobs.browser!;
+  assert.deepEqual(aggregate.needs, ["changes", "browser-tests"]);
+  const first = stepsOf(B, "browser")[0]!;
+  assert.equal(first.if, undefined);
+  assert.equal(first["continue-on-error"], undefined);
+  assert.deepEqual(first.env, { CHANGES: "${{ needs.changes.result }}", RESULT: "${{ needs.browser-tests.result }}" });
+  const screens = stepsOf(B, "browser").find(step => step.name?.startsWith("The screens of"));
+  assert.deepEqual(screens?.env, { SCREENS: "${{ needs.changes.outputs.screens }}" });
+  assert.equal(screens?.run, 'pnpm screens $SCREENS --last-run --out "$RUNNER_TEMP/screens-web"');
+});
 
 test("the parts of the browser tests are the scripts of web/ that test in a browser, each once, test:ui in its two halves (#1034)", () => {
   const { scripts } = JSON.parse(readFileSync(join(REPO, "web", "package.json"), "utf8")) as { scripts: Record<string, string> };
   const browserTests = Object.keys(scripts).filter((name) => name.startsWith("test:"));
-  assert.deepEqual(browserParts().flatMap((part) => part.split(" ")).sort(), browserTests.filter((name) => name !== "test:ui").sort());
+  assert.deepEqual(browserSelection().parts.flatMap((part) => part.split(" ")).sort(), browserTests.filter((name) => name !== "test:ui" && name !== "test:worker").sort());
+  assert.equal(scripts["test:worker"], "pnpm run test:worker:pages && pnpm run test:worker:admin && pnpm run test:worker:studio");
+  assert.equal(scripts["test:worker:pages"], "node --experimental-strip-types test/worker-card-proof.ts && node --experimental-strip-types test/worker-proof-log.ts");
+  assert.equal(scripts["test:worker:admin"], "node --experimental-strip-types test/worker-admin.ts");
+  assert.equal(scripts["test:worker:studio"], "node --experimental-strip-types test/worker-studio.ts");
   for (const half of ["1", "2"]) assert.equal(scripts[`test:ui:${half}`], `${scripts["test:ui"]} ${half}`);
 });
 
@@ -2577,15 +2689,28 @@ test("a part of the browser tests fails when one of its tests does, and the chec
   // A pnpm that says what it was asked for, and fails for $FAILS.
   writeFileSync(join(dir, "pnpm"), '#!/bin/sh\necho "$*"\n[ "$2" != "$FAILS" ]\n', { mode: 0o755 });
   const sh = (run: string, env: Record<string, string>) => spawnSync("bash", ["-e", "-c", run], { encoding: "utf8", env: { PATH: `${dir}:${process.env.PATH ?? ""}`, ...env } });
-  for (const part of browserParts()) {
+  for (const part of browserSelection().parts) {
     const tests = part.split(" ");
     const all = sh(command("browser-tests", "The tests of this part, one after the other"), { TESTS: part, FAILS: "" });
     assert.equal(all.status, 0, all.stderr);
     assert.deepEqual(all.stdout.trim().split("\n"), tests.map((name) => `run ${name}`));
     for (const name of tests) assert.notEqual(sh(command("browser-tests", "The tests of this part, one after the other"), { TESTS: part, FAILS: name }).status, 0, name);
   }
-  const passing = ["success", "failure", "cancelled", "skipped", ""].filter((RESULT) => sh(command("browser", "Every part passed"), { RESULT }).status === 0);
-  assert.deepEqual(passing, ["success"]);
+  // In a one-part matrix, unselected scripts cannot fail the run. The selected one still can.
+  const [admin] = browserSelection("worker/src/admin/arrange-page.ts").parts;
+  assert.ok(admin);
+  const runPart = command("browser-tests", "The tests of this part, one after the other");
+  for (const FAILS of ["test:worker:studio", "test:ui:1", "test:worker:admin"]) {
+    const result = sh(runPart, { TESTS: admin, FAILS });
+    const aggregate = sh(command("browser", "Every part passed"), { CHANGES: "success", RESULT: result.status === 0 ? "success" : "failure" });
+    assert.equal(aggregate.status === 0, FAILS !== "test:worker:admin", FAILS);
+  }
+  const results = ["success", "failure", "cancelled", "skipped", ""];
+  for (const CHANGES of results) {
+    const passing = results.filter((RESULT) =>
+      sh(command("browser", "Every part passed"), { CHANGES, RESULT }).status === 0);
+    assert.deepEqual(passing, CHANGES === "success" ? ["success"] : []);
+  }
 });
 
 /** The parts of the typescript check, as the matrix of checks.yml has them: each one's share of worker/'s tests and its other checks. */
@@ -2989,51 +3114,43 @@ test(
   },
 );
 
-test("unrelated site and studio changes skip iOS on PRs, and app dependencies still trigger it (#1034)", () => {
+test("only the app, circuit inputs, protocol and app-facing Worker API trigger iOS on PRs (#1034)", () => {
   const { on } = readYaml(realFiles()[I]!) as { on: Record<string, { paths: string[] }> };
   const pr = on.pull_request!.paths;
   const push = on.push!.paths;
-  const siteOnly = [
-    "design/copy/privacy/01-opening.md",
-    "design/copy/faq.md",
-    "design/copy/studio.md",
-    "worker/src/pages/privacy/01-opening.ts",
-    "worker/src/pages/terms.ts",
-    "worker/src/admin/style.ts",
-    "worker/src/admin/pages.ts",
-    "worker/test/pages.test.ts",
-  ];
-  const appDependencies = [
-    "design/copy/app.json",
-    "design/copy/app.md",
-    "design/copy/card-proof.json",
-    "design/copy/card-proof.md",
-    "design/copy/card-proof/6-hang.md",
-    "worker/src/pages/faq.ts", // The home module resolves FAQ IDs when the Worker starts.
-    "worker/src/pages/home.ts",
-    "worker/src/pages/proof.ts",
-    "worker/src/pages/face-credit.ts",
-    "worker/src/pages/card-image.ts",
-    "worker/src/pages/proof-card.ts",
-    "worker/src/admin/feedback-store.ts",
-    "worker/test/build.ts",
-    "worker/test/crls.ts",
-    "worker/test/face-pictures.ts",
-    "worker/test/harness.ts",
-    "worker/test-build/index.ts",
-    "worker/site/_headers",
-    "worker/wrangler.jsonc",
-    "web/test/app-backend.ts",
-    "studio/package.json",
-  ];
-  for (const path of siteOnly) {
+  assert.deepEqual(push, IOS_PUSH_PATHS);
+  assert.ok(pr.every(path => !path.startsWith("!")));
+  for (const path of [
+    "design/copy/privacy/01-opening.md", "design/copy/faq.md", "design/copy/studio.md",
+    "worker/src/pages/privacy/01-opening.ts", "worker/src/pages/terms.ts", "worker/src/pages/face-credit.ts",
+    "worker/src/pages/faq.ts", "worker/src/pages/home.ts",
+    "worker/src/admin/index.ts", "worker/src/admin/style.ts", "worker/src/admin/pages.ts", "worker/src/admin/feedback-store.ts",
+    "worker/admin-ui/accounts.css", "worker/scripts/admin-assets.ts", "worker/src/for-studio.ts", "worker/src/studio-listing.ts",
+    "worker/test/pages.test.ts", "worker/test/build.ts", "worker/test/crls.ts", "worker/test/face-pictures.ts",
+    "worker/test/harness.ts", "worker/test-build/index.ts", "worker/site/_headers", "worker/wrangler.jsonc",
+    "worker/src/future.ts", "studio/package.json", "web/test/e2e/redacted-slot.ts", "web/test/e2e/worker-site.ts",
+    "web/test/fixtures/world.ts", "pnpm-lock.yaml", "cmd/iamreal-verify/main.go",
+  ]) {
     assert.equal(matchesPaths(pr, path), false, path);
     assert.equal(matchesPaths(push, path), true, path);
   }
   assert.equal(matchesPaths(pr, "studio/src/index.ts"), false);
-  for (const path of appDependencies) {
-    assert.equal(matchesPaths(pr, path), true, path);
-    assert.equal(matchesPaths(push, path), true, path);
+  for (const path of [
+    "design/copy/app.json", "design/copy/app.md", "design/copy/card-proof.json", "design/copy/card-proof.md",
+    "design/copy/card-proof/6-hang.md", "design/screens/proof-og-image.png", "docs/api/card-proof/face-preview.md",
+    "web/test/app-backend.ts", "web/test/verify-ios-proofs.ts", "worker/test/ios-proof-recording.ts",
+    "worker/src/api.ts", "worker/src/submission.ts", "worker/src/record-proof.ts", "worker/src/proof-log.ts",
+    "worker/src/card-faces.ts", "worker/src/faces.ts", "worker/src/pages/card-image.ts", "worker/src/pages/proof.ts",
+    "worker/src/settings.ts", "worker/src/card-proofs-switch.ts", "worker/src/page-data.ts", "worker/src/slot-json.ts",
+    "worker/src/face-list.ts", "worker/src/counts.ts", "worker/src/feedback.ts",
+    "worker/src/visitor.ts", "worker/src/face-copies.ts", "worker/src/pages/proof-card.ts",
+    "worker/src/min-app.ts", "worker/src/rate-limit.ts", "worker/src/starts.ts",
+  ]) {
+    assert.ok(matchesPaths(pr, path) && matchesPaths(push, path), path);
+  }
+  assert.ok(matchesPaths(pr, "design/screens/proof-og-image-over.png"));
+  for (const { key } of cachesOf(I)) {
+    for (const input of cacheInputs(key)) assert.ok(matchesPaths(pr, input.replace(/\*\*$/, "file")), input);
   }
 });
 
@@ -3062,7 +3179,7 @@ test("the paths of checks-ios.yml hold every file of the repository the iOS test
   assert.deepEqual([...read].filter((p) => !matchesPaths(IOS_PATHS, p)), []);
 });
 
-test("the iOS PR filter covers the fake backend and proof mask runners' relative imports (#1034)", () => {
+test("the iOS main push filter covers the fake backend and proof mask runners' relative imports (#1034)", () => {
   const queue = ["web/test/app-backend.ts", "ios/test-proof-randomness.mjs", "web/test/verify-ios-proofs.ts"];
   const seen = new Set<string>();
   while (queue.length > 0) {
@@ -3080,7 +3197,7 @@ test("the iOS PR filter covers the fake backend and proof mask runners' relative
       if (existsSync(imported) && statSync(imported).isFile()) queue.push(relative(REPO, imported));
     }
   }
-  assert.deepEqual([...seen].filter((path) => !matchesPaths(IOS_PATHS, path)).sort(), []);
+  assert.deepEqual([...seen].filter((path) => !matchesPaths(IOS_PUSH_PATHS, path)).sort(), []);
   for (const path of ["worker/test/harness.ts", "worker/scripts/deploy.ts", "web/test/fixtures/native-proof-randomness.mjs"]) {
     assert.ok(seen.has(path), `the import scan reached ${path}`);
   }
@@ -3581,6 +3698,26 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     assert.deepEqual(other.outputs, every("true"), other.log);
   }
 
+  // Run the browser workflow's actual pipeline, including its pipefail on a bad diff.
+  const browser = (event: string, tip: string) => {
+    const output = join(dir, `browser-${n++}`);
+    const result = spawnSync("bash", ["-eo", "pipefail", "-c", commandOf(B, "changes", "Select browser tests and their screens")], {
+      cwd: repo, encoding: "utf8", env: { ...gitEnv, GITHUB_EVENT_NAME: event, BASE_SHA: beforeRename, HEAD_SHA: tip, GITHUB_OUTPUT: output },
+    });
+    return { status: result.status, output: readFileSync(output, "utf8") };
+  };
+  git("checkout", "--quiet", "--force", "-B", "pr", fork);
+  write(BROWSER_SELECTOR, readFileSync(join(REPO, BROWSER_SELECTOR), "utf8"));
+  write("worker/src/admin/arrange-page.ts", "first");
+  const beforeRename = commit("include browser selector and admin page");
+  move("worker/src/admin/arrange-page.ts", "studio/src/style.ts")();
+  const afterRename = commit("a rename between back offices");
+  assert.deepEqual(browser("pull_request", afterRename), { status: 0, output: 'tests=["test:worker:admin test:worker:studio"]\nscreens=studio maintainer\npages=false\n' });
+  for (const event of ["push", "workflow_dispatch"]) {
+    assert.deepEqual(browser(event, afterRename), { status: 0, output: `tests=${JSON.stringify(browserSelection().parts)}\nscreens=pages card-proof studio maintainer\npages=true\n` });
+  }
+  assert.notEqual(browser("pull_request", "missing").status, 0);
+
   // The changes job of checks-ios.yml (#1084): the same script, with its one list. The reverse test steps
   // run when the pull request changes a file of that list, and on every other event.
   const iosLists = listsOfTheChangesJob(I, [IOS_REVERSE_TESTS]);
@@ -3934,7 +4071,7 @@ test("CI checks release entries on the products already built for browser and de
     assert.equal(steps[checked]!.if, condition);
     assert.equal(steps[checked]!["continue-on-error"], undefined);
   }
-  assert.ok(browserParts().includes("test:ui:1"));
+  assert.ok(browserSelection().parts.includes("test:ui:1"));
 });
 
 test("the device-core check compares Spartan2 with at most three upstream fetch attempts", () => {

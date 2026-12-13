@@ -40,7 +40,9 @@ import { fileURLToPath } from "node:url";
 import { transformSync } from "esbuild";
 import { experimental_readRawConfig, unstable_readConfig } from "wrangler";
 import { parseDay } from "iamreal-protocol/date.ts";
-import assets from "../src/admin/account-assets.ts";
+import arrangement from "../src/admin/arrangement-assets.ts";
+import accounts from "../src/admin/account-assets.ts";
+import faces from "../src/admin/face-assets.ts";
 import { type AdminSetting, adminSettingProblem } from "../src/admin/setting.ts";
 import { type AppDomain, appDomainProblem } from "../src/app-domain-setting.ts";
 import { type FeedbackNotice, feedbackNoticeProblem } from "../src/feedback-notice-setting.ts";
@@ -215,6 +217,10 @@ export const PAGE_ADDRESSES: readonly string[] = [
   // The sign-up page of the designers' studio, which the FAQ links to, the test studio's on a test log's site (src/pages/faq.ts). Links only.
   "https://studio.iamreal.tw/signup",
   "https://test-studio.iamreal.tw/signup",
+  // Production admin /admin/card-proofs: public log link only. The Worker sends no request.
+  "https://data.iamreal.tw/card-proof-pauses.jsonl",
+  // Test admin /admin/card-proofs: public log link only. The Worker sends no request.
+  "https://test-data.iamreal.tw/card-proof-pauses.jsonl",
   // The admin's links to the issues a feedback became (src/admin/pages.ts).
   "https://github.com/iamreal-tw/iamreal/issues/${n}",
   // For developers (src/pages/developers.ts).
@@ -232,19 +238,21 @@ export function checkAddresses(b: BuildContents): void {
   // React's DOM namespaces and error messages and Tailwind's copyright
   // notice are literals, not Worker destinations. Match the entire rebuilt
   // string in wrangler's esbuild spelling before separating the two checks.
-  assert.deepEqual(urlsIn(assets.script), [
-    "http://www.w3.org/1998/Math/MathML",
-    "http://www.w3.org/1999/xlink",
-    "http://www.w3.org/2000/svg",
-    "http://www.w3.org/XML/1998/namespace",
-    "https://react.dev/errors/",
-  ]);
-  assert.deepEqual(urlsIn(assets.css), ["https://tailwindcss.com"]);
   let code = b.code;
-  for (const content of [assets.script, assets.css]) {
-    const literal = transformSync(`var x = ${JSON.stringify(content)}`).code.trim().slice("var x = ".length, -1);
-    assert.ok(code.includes(literal), "the deploy build embeds the exact account asset");
-    code = code.replace(literal, '""');
+  for (const [name, assets] of Object.entries({ account: accounts, face: faces, arrangement })) {
+    assert.deepEqual(urlsIn(assets.script), [
+      "http://www.w3.org/1998/Math/MathML",
+      "http://www.w3.org/1999/xlink",
+      "http://www.w3.org/2000/svg",
+      "http://www.w3.org/XML/1998/namespace",
+      "https://react.dev/errors/",
+    ]);
+    assert.deepEqual(urlsIn(assets.css), ["https://tailwindcss.com"]);
+    for (const content of [assets.script, assets.css]) {
+      const literal = transformSync(`var x = ${JSON.stringify(content)}`).code.trim().slice("var x = ".length, -1);
+      assert.ok(code.includes(literal), `the deploy build embeds the exact ${name} asset`);
+      code = code.replace(literal, '""');
+    }
   }
   assert.deepEqual(
     urlsIn(code),

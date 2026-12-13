@@ -18,7 +18,9 @@ import { TERMS, TERMS_SHA256 } from "../src/terms.ts";
 import { type WallStatus, TEMPLATE, WORK_PROBLEMS, deskPage, listingResult, savedPicture, savedSettings, submitPage, workPage } from "../src/work-pages.ts";
 import { SOURCE_IMAGE_COPY } from "../src/source-image-script.ts";
 import { BATCH_SERIES_COPY, BATCH_UPLOAD_COPY } from "../src/batch-upload-copy.ts";
-import { REVIEW_PROBLEMS, designersPage, registrationsPage, reviewProblemPage } from "../src/review/pages.ts";
+import { COPY_DRAFT } from "../src/copy-draft-copy.ts";
+import { DECISION_COPY } from "../src/review/decisions.ts";
+import { REVIEW_PROBLEMS, designersPage, registrationsPage, reviewProblemPage, unreadListPage } from "../src/review/pages.ts";
 import { REVIEW_WORK_PROBLEMS, refusedSays, reviewWorkPage, reviewWorksPage } from "../src/review/work-pages.ts";
 
 const COPY = "studio.md";
@@ -60,6 +62,10 @@ test("the batch upload interface uses the copy file's words", () => {
   assert.deepEqual(Object.values(BATCH_SERIES_COPY).map(line => line.replace("{series}", "夜色")), block(COPY, "整批選擇系列"));
   const literal = deskPage(SETTING, ALICE, [work({ series: { id: "7".repeat(16), name: "夜色 $&" } })]);
   assert.ok(literal.includes('aria-label="在「夜色 $&amp;」系列中新增作品"'));
+});
+
+test("copying an already published work uses the copy file's words", () => {
+  assert.deepEqual(Object.values(COPY_DRAFT), block("studio-publish.md", "複製成新草稿"));
 });
 
 test("the sign-up page is the copy file's", () => {
@@ -186,6 +192,7 @@ test("the wall, filters, empty states and delete menu follow the copy file", () 
   const all = deskPage(SETTING, ALICE, works, null, new Map<string, WallStatus>([[works[4]!.id, "listed"], [works[5]!.id, "unlisted"], [works[6]!.id, "unknown"]]));
   const nav = all.split(`aria-label="${label}">`)[1]!.split("</nav>")[0]!;
   assert.deepEqual([...nav.matchAll(/>([^<]+) <span>/g)].map(m => m[1]), filters);
+  assert.ok(!nav.includes("state=unknown") && all.includes(block("studio-publish.md", "發布結果")[1]!));
   const [menu, ...actions] = block(COPY, section, 5);
   assert.ok(home.includes(`aria-label="${menu}"`) && text.includes(shown(actions)));
   const full = deskPage(SETTING, ALICE, Array.from({ length: 10 }, () => work()));
@@ -373,7 +380,7 @@ test("only pages with work forms load the local editor script; work pages have n
     assert.deepEqual(scripts, /id="(?:work-editor|new-picture-form)"/.test(page) ? ['<script src="/editor.js" defer>'] : []);
     assert.ok(!/<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));
     assert.ok([...page.matchAll(/src="([^"]*)"/g)].every(([, src]) =>
-      src === "/editor.js" || src!.startsWith("/works/") || /^\/guidelines\/lily\.png\?artwork=(p-turtle|p-temple|p-hsr|lily)$/.test(src!)));
+      src === "/editor.js" || src!.startsWith("/works/") || /^\/guidelines\/lily\.png\?artwork=(p-turtle-2|p-temple|p-hsr|lily)$/.test(src!)));
     const others = [...page.matchAll(/\b(?:href|action)="([^"]*)"/g)].map((m) => m[1]!).filter((u) => !u.startsWith("/") && !u.startsWith("#"));
     assert.deepEqual(others, [
       ...(page.includes('id="upload-full-problem"') ? ["https://iamreal.tw/privacy"] : []),
@@ -435,7 +442,7 @@ test("the account pages and takedown controls use the copy file's words", () => 
   deleteCopy[deleteCopy.length - 1] = back!;
   assert.equal(textOf(waiting), bar() + shown(deleteCopy));
   const guidance = block(COPY, "自行上下架後的刪除帳號頁");
-  const [title, , , , , ...controls] = block(COPY, "帳號設定", 3);
+  const [title, , , , ...controls] = block(COPY, "帳號設定", 3);
   const self = deleteAccountPage(SETTING, ALICE, { selfPublish: true });
   assert.equal(textOf(self), bar() + shown([title!, ...guidance, ...controls]));
   assert.ok(self.includes('href="/#works">作品管理</a>'));
@@ -480,7 +487,9 @@ test("first listing, current availability and disclosure of reasons use the copy
   }
   const messages = (["not_written", "partial", "processing", "unknown", "unavailable"] as const).map((result) => textOf(listingResult({ result }).text));
   assert.deepEqual(messages, block(COPY, section, 1));
-  assert.ok(workPage(SETTING, work({ state: "approved" }), null, { listing: { result: "unknown" } }).includes(block(COPY, section, 2)[0]!));
+  const body = workPage(SETTING, work({ state: "approved" }), null, { listing: { result: "unknown" } });
+  assert.ok(body.includes(block("studio-publish.md", "發布結果")[1]!));
+  assert.doesNotMatch(body, /查詢上架結果/);
 });
 
 test("the account and takedown mails use the copy file's subject and text", () => {
@@ -506,26 +515,45 @@ test("the privacy statement the sign-up page links to is the site's of this stud
 const REVIEW = "審核頁";
 /** The sidebar and local navigation that every review page starts with. */
 const reviewBar = (): string => {
-  const [title, overview, feedback, review, faces, arrange, proofs] = block("admin.md", "側欄和總覽的審核件數");
+  const [title, back] = block("admin.md", "設計師後台導覽");
+  const lists = block(COPY, REVIEW);
+  const [, , feedback, , faces, arrange, proofs] = block("admin.md", "側欄和總覽的審核件數");
   const [production, , menu, daily, accounts, gallery, designers, system, redact] = block("admin.md", "分組導覽");
-  return [title, production, SETTING.host, menu, overview, daily, feedback, accounts, gallery, faces, arrange,
-    block("admin.md", "作品巡查")[0], designers, review, system, proofs, block("display-stops.md", "管理後台")[0], redact,
-    ...block(COPY, REVIEW, 0)].join("");
+  return [title, production, SETTING.host, menu, back, daily, feedback, accounts, gallery, faces, arrange,
+    block("admin.md", "作品巡查")[0], designers, ...lists.slice(0, 3), system, proofs, block("display-stops.md", "管理後台")[0], redact,
+    ...lists].join("");
 };
 /** 2026-12-01 03:04 UTC, which is 11:04 in Taiwan: when the copy file's example signed up. */
 const SIGNED_UP = Date.UTC(2026, 11, 1, 3, 4);
 const LISTED = { email: "alice@example.com", threads: "alice", designer: "ds-7k2q9fm4" };
 
-test("the review page of the designers is the copy file's, with one and with none", () => {
-  assert.equal(textOf(designersPage(SETTING, { accounts: [LISTED], disabled: 0 })), reviewBar() + shown(block(COPY, REVIEW, 1)));
-  const none = block(COPY, REVIEW, 1).filter((l) => !/alice|Alice|^設計師編號|^確定停用這個帳號$|^\[ /.test(l)).map((l) => l.replace("設計師帳號：1 個。", block(COPY, REVIEW, 2)[0]!));
-  assert.equal(textOf(designersPage(SETTING, { accounts: [], disabled: 0 })), reviewBar() + shown(none));
+const DECISIONS = "設計師帳號處理";
+
+test("review list, confirmation and result text match the copy file", () => {
+  const disable = shown(block(COPY, DECISIONS, 2));
+  assert.equal(textOf(designersPage(SETTING, { accounts: [LISTED], disabled: 0 })), reviewBar() + shown(block(COPY, REVIEW, 1)) + disable);
+  const none = block(COPY, REVIEW, 1).slice(0, 3).map(l => l.replace("設計師帳號：1 個。", block(COPY, REVIEW, 2)[0]!));
+  assert.equal(textOf(designersPage(SETTING, { accounts: [], disabled: 0 })), reviewBar() + shown(none) + disable);
+  const outcomes = block(COPY, DECISIONS, 3);
+  assert.deepEqual(Object.values(DECISION_COPY), outcomes);
+  const [, , , , , , retry, unread] = outcomes;
+  for (const list of ["/admin/designers", "/admin/registrations"] as const) {
+    const error = unreadListPage(SETTING, list);
+    assert.ok(textOf(error).endsWith(unread! + retry!));
+    assert.ok(error.includes(`<a href="${list}">${retry}</a>`));
+    assert.doesNotMatch(error, /<script|<form/);
+  }
 });
 
-test("the registration review list uses the copy file, with a request or empty", () => {
+test("the registration, name change and empty queues use the copy file", () => {
   const expected = block(COPY, "Threads 帳號確認清單");
-  assert.equal(textOf(registrationsPage(SETTING, [{ designer: LISTED.designer, threads: "alice", code: "7K2Q9F", requested: SIGNED_UP }])), reviewBar() + shown(expected));
-  assert.equal(textOf(registrationsPage(SETTING, [])), reviewBar() + expected[0]! + shown(block(COPY, "Threads 帳號確認清單", 1)));
+  const check = shown(block(COPY, DECISIONS, 1));
+  const request = { designer: LISTED.designer, threads: "alice", previous: null, code: "7K2Q9F", requested: SIGNED_UP };
+  assert.equal(textOf(registrationsPage(SETTING, [request])), reviewBar() + shown(expected) + check);
+  const [change, previous] = block(COPY, DECISIONS);
+  const changed = expected.map(line => line === "首次確認（含註冊）" ? change! : line === "@alice" ? "@alice_new" + previous : line);
+  assert.equal(textOf(registrationsPage(SETTING, [{ ...request, threads: "alice_new", previous: "alice" }])), reviewBar() + shown(changed) + check);
+  assert.equal(textOf(registrationsPage(SETTING, [])), reviewBar() + expected[0]! + shown(block(COPY, "Threads 帳號確認清單", 1)) + check);
 });
 
 /** The work of the copy file's example, in review since the sign-up's time. */
@@ -559,10 +587,22 @@ test("what the review pages say was not changed is the copy file's list, each li
   }
 });
 
-test("no review page has a script, an inline style or a handler, and each loads the local shared stylesheet and links only to the corresponding admin", () => {
+test("the return link uses the studio site and is absent for an unknown environment", () => {
+  const back = block("admin.md", "設計師後台導覽")[1]!;
+  const production = registrationsPage(SETTING, []);
+  assert.ok(production.includes(`href="https://admin.iamreal.tw/admin/" rel="noreferrer">${back}</a>`));
+  assert.ok(production.includes(`class="environment">${block("admin.md", "分組導覽")[0]}</span>`));
+  const unknown = registrationsPage({ host: "studio.example.com", site: "example.com" }, []);
+  assert.ok(!unknown.includes(back) && !unknown.includes('href="https://'));
+});
+
+test("only interactive lists load the local script, no review page has an inline style or a handler, and each loads the local shared stylesheet and links only to the corresponding admin", () => {
   const accounts = { accounts: [LISTED], disabled: 2 };
-  for (const page of [designersPage(SETTING, accounts), reviewProblemPage(SETTING, "not_listed", "/admin/designers"), reviewWorksPage(SETTING, [IN_REVIEW]), reviewWorkPage(SETTING, { ...IN_REVIEW, credit: "<script>", link: "https://example.com" })]) {
-    assert.ok(!/<script|<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));
+  const interactive = [designersPage(SETTING, accounts), registrationsPage(SETTING, [])];
+  for (const page of [...interactive, reviewProblemPage(SETTING, "not_listed", "/admin/designers"), reviewWorksPage(SETTING, [IN_REVIEW]), reviewWorkPage(SETTING, { ...IN_REVIEW, credit: "<script>", link: "https://example.com" })]) {
+    const scripts = [...page.matchAll(/<script[\s\S]*?<\/script>/g)].map(m => m[0]);
+    assert.deepEqual(scripts, interactive.includes(page) ? ['<script defer src="/admin/review.js"></script>'] : []);
+    assert.ok(!/<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));
     assert.deepEqual([...page.matchAll(/<link[^>]*>/g)].map((m) => m[0]), ['<link rel="stylesheet" href="/admin/admin.css">']);
     assert.deepEqual([...page.matchAll(/(?:src|action)="([^"]*)"/g)].map((m) => m[1]).filter((u) => !u!.startsWith("/")), []);
     assert.deepEqual(

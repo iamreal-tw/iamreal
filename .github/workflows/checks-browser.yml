@@ -5,12 +5,12 @@
 # checks.yml, on every pull request. The first two took about 16 minutes on
 # GitHub's runner when they ran against the Go server (#119), so they run
 # only when the pull request changes a file they use (#123). Since #1034 they
-# run in three parts at the same time.
+# run in up to three parts at the same time.
 #
 # The same rules as checks.yml, but not on merge_group: these do not run in
 # the merge queue (#180). Triggered by pull_request, never
 # pull_request_target; read-only but for the comment at the end; no secret;
-# the font and circuit caches are read-only; ASCII only.
+# the font package cache is read-only; ASCII only.
 #
 # The screens (#859). The tests take the screens of the web card proof and of
 # the designers' studio; `pnpm screens` takes the others and puts them all
@@ -36,6 +36,12 @@ name: checks-browser
 
 on:
   pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+      - converted_to_draft
     paths:
       - web/**
       - protocol/**
@@ -63,6 +69,7 @@ on:
       - .gitattributes
       - .github/workflows/browser-fonts.sh
       - .github/workflows/cache-summary.py
+      - .github/workflows/checks-browser.mjs
       - .github/workflows/checks-browser.yml
   push:
     branches:
@@ -94,13 +101,14 @@ on:
       - .gitattributes
       - .github/workflows/browser-fonts.sh
       - .github/workflows/cache-summary.py
+      - .github/workflows/checks-browser.mjs
       - .github/workflows/checks-browser.yml
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# Only cache.yml can save the font and circuit inputs.
+# The font package can be restored, but only cache.yml can save it.
 cache-mode: read
 
 # Not the group of checks.yml: "concurrency group names must be unique across workflows to avoid
@@ -112,18 +120,34 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The three tests in three parts at the same time, each on a machine of its
-  # own (#1034): the two halves of test:ui, and the other two tests. The
-  # parts that run are the ones below and no others
-  # (worker/test/workflows.test.ts), and browser fails unless each passed.
+  changes:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      tests: ${{ steps.paths.outputs.tests }}
+      screens: ${{ steps.paths.outputs.screens }}
+      pages: ${{ steps.paths.outputs.pages }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Select browser tests and their screens
+        id: paths
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: if [ "$GITHUB_EVENT_NAME" = pull_request ]; then git diff --name-only --no-renames -z --end-of-options "${BASE_SHA:?}...${HEAD_SHA:?}" --; fi | node .github/workflows/checks-browser.mjs >> "$GITHUB_OUTPUT"
+
+  # Only selected tests enter the matrix. No skipped job counts as a pass.
   browser-tests:
+    needs: changes
     strategy:
       fail-fast: false
       matrix:
-        tests:
-          - test:ui:1
-          - test:ui:2
-          - test:e2e test:worker
+        tests: ${{ fromJSON(needs.changes.outputs.tests) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -163,61 +187,15 @@ jobs:
       - name: Install a typeface with Chinese, for the screens
         run: bash .github/workflows/browser-fonts.sh install
       - name: Install the pinned Rust toolchain
+        if: matrix.tests != 'test:worker:studio'
         working-directory: device-core
         run: rustup toolchain install
-      # Reuse only verified inputs. Each shard still proves and verifies
-      # both cases for each issuer and builds its own browser WASM.
-      - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
-        id: time-circuit-pk
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: circuit-pk
-        timeout-minutes: 5
-        continue-on-error: true
-        with:
-          path: ${{ runner.temp }}/circuit-artifact-cache/pk
-          key: circuit-artifacts-v1-pk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
-      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-pk
-        if: always() && steps.time-circuit-pk.outcome == 'success'
-        env:
-          RESTORE: ${{ toJSON(steps.circuit-pk) }}
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: circuit-vk
-        timeout-minutes: 5
-        continue-on-error: true
-        with:
-          path: ${{ runner.temp }}/circuit-artifact-cache/vk
-          key: circuit-artifacts-v1-vk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
-      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-vk
-        if: always() && steps.time-circuit-pk.outcome == 'success'
-        env:
-          RESTORE: ${{ toJSON(steps.circuit-vk) }}
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: circuit-witness
-        timeout-minutes: 5
-        continue-on-error: true
-        with:
-          path: ${{ runner.temp }}/circuit-artifact-cache/witness
-          key: circuit-artifacts-v1-witness-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
-      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-witness
-        if: always() && steps.time-circuit-pk.outcome == 'success'
-        env:
-          RESTORE: ${{ toJSON(steps.circuit-witness) }}
-      - name: Check tracked checkout files after restoring circuit artifacts
-        id: circuit-checkout
-        run: changes=$(git status --porcelain --untracked-files=no) && if [ -z "$changes" ]; then echo "clean=true" >> "$GITHUB_OUTPUT"; else printf '%s\n' "Circuit cache rejected because tracked checkout files changed." "$changes"; git restore --source=HEAD --staged --worktree -- .; fi
-      - name: Verify and install the cached circuit artifacts
-        id: circuit-artifacts
-        if: steps.circuit-checkout.outputs.clean == 'true' && steps.circuit-pk.outcome == 'success' && steps.circuit-pk.outputs.cache-hit == 'true' && steps.circuit-vk.outcome == 'success' && steps.circuit-vk.outputs.cache-hit == 'true' && steps.circuit-witness.outcome == 'success' && steps.circuit-witness.outputs.cache-hit == 'true'
-        continue-on-error: true
-        run: python3 circuits/card-proof/artifact-cache.py install "$RUNNER_TEMP/circuit-artifact-cache" "$RUNNER_TEMP/card-proof" pk vk witness
       - name: Rebuild the fake-card test artifacts
-        if: steps.circuit-artifacts.outcome != 'success'
-        run: if [ -d "$RUNNER_TEMP/circuit-artifact-cache" ] && [ ! -L "$RUNNER_TEMP/circuit-artifact-cache" ]; then chmod -R u+w "$RUNNER_TEMP/circuit-artifact-cache" || true; fi; rm -rf -- "$RUNNER_TEMP/circuit-artifact-cache" || true; circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"
-      - name: Generate and verify fresh proofs from the cached circuit artifacts
-        if: steps.circuit-artifacts.outcome == 'success'
-        # Exit 78 means the installed files failed verification before proof generation.
-        run: result=0; circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof" --proofs-only || result=$?; case "$result" in 0) ;; 78) rm -rf -- "$RUNNER_TEMP/card-proof" && circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof" ;; *) exit "$result" ;; esac
+        if: needs.changes.outputs.pages == 'true'
+        run: circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"
+      # The browser prover and its tests use the same circuit directory.
       - name: Build the browser WASM
+        if: needs.changes.outputs.pages == 'true'
         env:
           IAMREAL_CIRCOM_ARTIFACTS: ${{ runner.temp }}/card-proof
         run: sh web/scripts/build-wasm.sh
@@ -225,10 +203,12 @@ jobs:
         if: matrix.tests == 'test:ui:1'
         run: node device-core/prover/tests/check-release-entries.mjs --wasm web/spartan/browser_proof.wasm
       - name: Build the verifier for the Worker and proof log replay
+        if: needs.changes.outputs.pages == 'true'
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/spartan-verify
         run: cargo +1.99.1 build --locked --release --manifest-path verifier/spartan-verify/Cargo.toml
       - name: Build the CRL tree builder for the Worker
+        if: matrix.tests != 'test:worker:studio'
         run: cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml -p iamreal-device-checks --bin iamreal-crl-root
       - name: The tests of this part, one after the other
         working-directory: web
@@ -238,7 +218,7 @@ jobs:
           IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
           IAMREAL_SPARTAN_VERIFY: ${{ runner.temp }}/spartan-verify/release/spartan-verify
         run: for test in $TESTS; do pnpm run "$test" || exit 1; done
-      # The UI halves and the visitor/feedback tests take the screenshots.
+      # Each selected part takes screenshots.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: screens-web-part-${{ strategy.job-index }}
@@ -247,11 +227,13 @@ jobs:
           retention-days: 7
           overwrite: true
 
-  # The check of the three parts, and their screens. Without always() a part
+  # The check of the selected parts, and their screens. Without always() a part
   # that failed would leave this job skipped, which is not a failure.
   browser:
-    needs: browser-tests
-    if: always()
+    needs:
+      - changes
+      - browser-tests
+    if: always() && github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     # A cold font cache can use up to 6 minutes and 15 seconds for download attempts and backoff.
     timeout-minutes: 25
@@ -262,8 +244,9 @@ jobs:
     steps:
       - name: Every part passed
         env:
+          CHANGES: ${{ needs.changes.result }}
           RESULT: ${{ needs.browser-tests.result }}
-        run: echo "the parts together ended with $RESULT" && [ "$RESULT" = success ]
+        run: test "$CHANGES" = success && test "$RESULT" = success
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -296,10 +279,13 @@ jobs:
           path: web/test-output
           merge-multiple: true
       - name: Build the CRL tree builder for visitor screenshots
+        if: needs.changes.outputs.pages == 'true'
         run: rustup toolchain install 1.99.1 --profile minimal && cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml -p iamreal-device-checks --bin iamreal-crl-root
       - name: The screens of design/screens/README.md, with the ones the tests above took
         working-directory: web
-        run: pnpm screens web --last-run --out "$RUNNER_TEMP/screens-web"
+        env:
+          SCREENS: ${{ needs.changes.outputs.screens }}
+        run: pnpm screens $SCREENS --last-run --out "$RUNNER_TEMP/screens-web"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: screens-web

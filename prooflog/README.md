@@ -1,6 +1,6 @@
 # prooflog
 
-紀錄規則（`spec/record-rules.md`）的參考實作：讀一份紀錄檔案，檢查整份檔案，逐筆套用規則，算出每張卡片和每個帳號的現況。一筆紀錄是一張卡片的整份帳號清單（每個平台最多一個帳號）；規則對平台表上的每個平台都看一次，清單裡沒有的平台就是收回。
+紀錄規則（`spec/record-rules.md`）的參考實作：讀一份紀錄檔案，檢查整份檔案，逐筆套用規則，算出每張卡片和每個帳號的現況。一筆紀錄是一張卡片的整份帳號清單（每個平台最多一個帳號）；規則對平台表上的每個平台都看一次，上一份有帳號、這一份沒有的，就算拿掉該平台的帳號。原本有帳號的卡片送出有效的空清單，就是停用島民證明。
 
 **這個目錄讓人檢查的事：拿快照重算，得到相同的現況。** 只引用 `verifier/`，不需要後端。後端每天公開的卡片狀態檔，也拿這裡算出來的狀態逐張比；後端每天公開的宣告總覽，則用這裡寫出的宣告總覽逐行比對。
 
@@ -47,7 +47,7 @@ go test ./prooflog
 
 **宣告總覽**（`summary_test.go`，讀 `spec/vectors/declaration-summary.json`）：標準答案的 `rules_version` 等於 `RulesVersion`；每一份標準答案，把 `record_rules_case` 指到的 `record-rules.json` 案例的前 `count` 筆事件換成紀錄、`Apply`，用結果寫出宣告總覽，和 `content` 逐位元組相同。另外拿編出來的結果測規則給不出的組合（從來沒有帳號的平台 `switch`、`refresh`，沒有宣告著的帳號 `withdraw`，有過帳號的平台再 `first`，`refresh` 的帳號不是宣告著的那一個），每一種都是錯誤。`CompareSummary` 的行號由 `cmd/iamreal-verify` 的測試（`summary_test.go`）測。
 
-`incremental_test.go`：同一份 `record-rules.json`，一筆一筆用 `Rules` 套用，每一筆先 `Check` 兩次（答案相同、狀態沒變）、`CheckWithCard`（答案和 `Check` 相同；有效時的卡片狀態和 `Apply` 之後的 `Card` 相同，無效時是空的）再 `Apply`（和 `Check` 的答案相同），結果、最後的現況（含每個名額的 `current`、`last_declared`、`switch_count`）都和標準答案、整份的 `Apply` 相同；`AccountCards` 和輸出的每個帳號的卡片數一致，同一個帳號名稱在別的平台沒有卡片時是 0；`Card` 和輸出的每張卡片一致。`TestCard` 另測：沒有紀錄的卡片每個名額都沒用過；收回後保留上次宣告的帳號和更換次數；收回的種類帶著被收回的帳號；回傳的是副本。
+`incremental_test.go`：同一份 `record-rules.json`，一筆一筆用 `Rules` 套用，每一筆先 `Check` 兩次（答案相同、狀態沒變）、`CheckWithCard`（答案和 `Check` 相同；有效時的卡片狀態和 `Apply` 之後的 `Card` 相同，無效時是空的）再 `Apply`（和 `Check` 的答案相同），結果、最後的現況（含每個名額的 `current`、`last_declared`、`switch_count`）都和標準答案、整份的 `Apply` 相同；`AccountCards` 和輸出的每個帳號的卡片數一致，同一個帳號名稱在別的平台沒有卡片時是 0；`Card` 和輸出的每張卡片一致。`TestCard` 另測：沒有紀錄的卡片每個名額都沒用過；拿掉帳號後仍保留上次宣告的帳號和更換次數；`withdraw` 的結果帶著拿掉的帳號；回傳的是副本。
 
 `sequence_test.go`：`worker/` 的長序列逐筆比對（`worker/test/sequence.test.ts`，見 [紀錄規則和 Go 的 `prooflog/` 逐筆比對](../worker/docs/submit-record.md#紀錄規則和-go-的-prooflog-逐筆比對)）拿這裡當答案。`TestSequenceAnswers` 只在設了 `IAMREAL_PROOF_LOG_SEQUENCE` 時跑：讀那個目錄裡的 `events.json`，用 `Rules` 一筆一筆套用，寫 `answers.json`：每一筆的結果、每一筆之後那張卡片的狀態（`Card`，寫法和標準答案的 `slots` 相同）、到那一筆為止證明紀錄裡最晚的有效日期、每隔幾筆每個帳號底下的卡片數（`AccountCards`）、最後的現況和 `RulesVersion`。沒設時跳過。這兩個檔以 `record-rules.json` 一個案例的樣子為底，多出來的欄位（`checkpoint_every`、`cards`、`latest_valid_dates`、`checkpoints`、`rules_version`）是這個檔和 `worker/test/sequence.ts` 之間的約定，不在 `spec/` 裡；每個欄位寫在 [`worker/test/sequence.ts`](../worker/test/sequence.ts)。`Rules` 沒有匯出證明紀錄裡最晚的有效日期，這個測試照規格的定義從 `Rules` 判為有效的紀錄的日期取。算答案的同一段程式也對 `record-rules.json` 的每一案跑一次（`TestSequenceAnswersOfVectors`）：結果和最後的現況是標準答案的，每張卡片最後一筆之後的狀態是標準答案的那張卡片，最後列的帳號和卡片數是標準答案的 `accounts`。
 

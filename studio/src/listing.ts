@@ -14,8 +14,8 @@
 // - no answer, or the back end could not write: the work stays approved,
 //   and the review pages have a button that asks again.
 import { unlistOperation } from "../../worker/src/studio-listing.ts";
-import type { AskedByStudio, Publication, RelistGrant, Rename, ListingQuery, ListingStatus, StudioListing } from "../../worker/src/studio-listing.ts";
-import { NAME_MOST, isWords, faceKey, isFaceCode, isSeriesCode } from "../../worker/src/face-list.ts";
+import type { AskedByStudio, Organize, Publication, RelistGrant, Rename, ListingQuery, ListingStatus, StudioListing } from "../../worker/src/studio-listing.ts";
+import { SERIES_NAME_MOST, NAME_MOST, isWords, faceKey, isFaceCode, isSeriesCode } from "../../worker/src/face-list.ts";
 import { accountsOf } from "./accounts.ts";
 import { hex, publicationTerms } from "./terms.ts";
 import { sendMail } from "./mail.ts";
@@ -92,17 +92,10 @@ export async function listWork(env: Env, setting: StudioSetting, id: string): Pr
   return { came: (await sendMail(env, setting, kept.email, { kind: "listed", code, picture })) ? "listed" : "not_mailed" };
 }
 
-export type PublicationResult = "listed" | "not_mailed" | "pending" | "retry" | "refused" | "expired" | "renew";
+export type PublicationResult = "listed" | "not_mailed" | "pending" | "refused";
 
-/** An empty edition can never authorize a write, even on the older back
- * end. Its licence refusal closes this operation in the write queue.
- * A concurrent reservation wins, so the caller must still check status. */
-function closeExpiredPublication(backend: AskedByStudio, work: Publication) {
-  return backend.publish({ ...work, terms: "" });
-}
-
-/** A check never publishes. Even an explicit retry must check first. */
-export async function publishWork(env: Env, setting: StudioSetting, work: Publication, action: "publish" | "check" | "retry" | "renew"): Promise<PublicationResult> {
+/** A reload may only finish a reserved operation. Fence an absent one before unlocking the draft. */
+export async function publishWork(env: Env, setting: StudioSetting, work: Publication, action: "publish" | "settle"): Promise<PublicationResult> {
   const { id, designer, operation, revision } = work;
   const query = { id, designer, operation, revision };
   const accounts = accountsOf(env);
@@ -123,13 +116,11 @@ export async function publishWork(env: Env, setting: StudioSetting, work: Public
       if (status.result === "reserved" || status.result === "not_written") {
         const edition = await publicationTerms(env);
         if (!edition) return "pending";
-        if (edition.hash !== work.terms) {
-          if (status.result !== "not_written") return "pending";
-          if (action !== "renew") return "expired";
-          answer = await closeExpiredPublication(backend, work);
+        if (status.result === "not_written") {
+          answer = await backend.publish({ ...query, cancel: true });
           if (answer.came !== "refused") return "pending";
         } else {
-          if (action !== "retry") return "retry";
+          if (edition.hash !== work.terms) return "pending";
           answer = await backend.publish(work);
         }
       } else {
@@ -143,7 +134,7 @@ export async function publishWork(env: Env, setting: StudioSetting, work: Public
       // A delayed refusal must not release a work with a reserved code or a public line.
       if ((await backend.publicationStatus(query)).result !== "refused") return "pending";
       await accounts.refusePublication(query);
-      return action === "renew" ? "renew" : "refused";
+      return "refused";
     }
   } catch {
     return "pending";
@@ -167,16 +158,38 @@ export async function publishWork(env: Env, setting: StudioSetting, work: Public
   return accounts.completePublication(setting, query, { code, series, picture, at, unlisted });
 }
 
-/** Only a retry may finish an interrupted write. A check never publishes a name. */
-export async function renameWork(env: Env, id: string, request: Rename, action: "confirm" | "check" | "retry") {
+async function editResult<T extends { result: string }>(
+  env: Env, action: "confirm" | "settle", check: () => Promise<T>, write: () => Promise<T>,
+): Promise<T> {
+  if (action === "confirm") return write();
+  const answer = await check();
+  return answer.result === "recover" && await publicationTerms(env) ? write() : answer;
+}
+
+/** Preserve the stored operation until the back end confirms the public value. */
+export async function organizeWork(env: Env, id: string, edit: Organize, action: "confirm" | "settle") {
   const backend = env.BACK_END as unknown as AskedByStudio;
   try {
-    let answer = action === "confirm" ? await backend.rename(request) : await backend.renameStatus(request);
-    if (action === "retry" && (answer.result === "recover" || answer.result === "not_written")) {
-      answer = await backend.rename(request);
+    const answer = await editResult(env, action, () => backend.organizeStatus(edit), () => backend.organize(edit));
+    if (answer.result === "refused" || answer.result === "duplicate" || answer.result === "not_written") {
+      await accountsOf(env).finishSeries(id, edit, "refused");
+      return answer.result;
     }
-    if (answer.result === "recover" || answer.result === "not_written") return "retry";
-    if (answer.result === "refused") {
+    if (answer.result !== "written" || (answer.series !== null &&
+        (!isSeriesCode(answer.series.code) || !isWords(answer.series.name, SERIES_NAME_MOST)))) return "pending";
+    await accountsOf(env).finishSeries(id, edit, answer.series);
+    return "done";
+  } catch {
+    return "pending";
+  }
+}
+
+/** Only resume a rename already held in the back-end write queue. */
+export async function renameWork(env: Env, id: string, request: Rename, action: "confirm" | "settle") {
+  const backend = env.BACK_END as unknown as AskedByStudio;
+  try {
+    const answer = await editResult(env, action, () => backend.renameStatus(request), () => backend.rename(request));
+    if (answer.result === "refused" || answer.result === "not_written") {
       await accountsOf(env).finishRename(id, request.operation, null);
       return "refused";
     }
@@ -192,9 +205,9 @@ export async function renameWork(env: Env, id: string, request: Rename, action: 
   }
 }
 
-/** Checks are read-only at the back end. A retry sends only the stored grant. */
+/** Recover an interrupted relisting or close an unused grant, even across editions. */
 export async function relistWork(env: Env, setting: StudioSetting, id: string, picture: string,
-  grant: RelistGrant, action: "confirm" | "check" | "retry" | "renew"): Promise<PublicationResult> {
+  grant: RelistGrant, action: "confirm" | "settle"): Promise<PublicationResult> {
   const { designer, code, operation, version, restoreVersion } = grant;
   const backend = env.BACK_END as unknown as AskedByStudio;
   const accounts = accountsOf(env);
@@ -205,13 +218,11 @@ export async function relistWork(env: Env, setting: StudioSetting, id: string, p
     if (status.result === "recover" || status.result === "not_written") {
       const edition = await publicationTerms(env);
       if (!edition) return "pending";
-      const expired = edition.hash !== grant.terms;
-      if (expired && status.result === "not_written" && action !== "renew") return "expired";
-      if (action === "check" || (!expired && action === "renew")) return "retry";
-      const answer = await backend.relist(expired ? { ...query, cancel: true } : grant);
+      const close = (action === "settle" && status.result === "not_written") || edition.hash !== grant.terms;
+      const answer = await backend.relist(close ? { ...query, cancel: true } : grant);
       if (answer.result === "refused") {
         await accounts.finishRelist(id, operation, "refused");
-        return expired ? "renew" : "refused";
+        return "refused";
       }
       if (answer.result !== "written") return "pending";
       status = await backend.relistStatus(query);
@@ -233,7 +244,7 @@ export async function relistWork(env: Env, setting: StudioSetting, id: string, p
 
 /** Re-derive the same operation after a lost reply, never from a browser-supplied code. */
 export async function unlistWork(env: Env, id: string, viewer: { token: string; time: number },
-  version: number, action: "confirm" | "check" | "retry"): Promise<"done" | "changed" | "pending" | "retry" | "recover" | "cleanup"> {
+  version: number, action: "confirm" | "settle"): Promise<"done" | "changed" | "pending"> {
   const owner = await accountsOf(env).listingQuery(id, viewer);
   if (!owner?.code || !owner.at) return "changed";
   const { designer, code } = owner;
@@ -242,13 +253,12 @@ export async function unlistWork(env: Env, id: string, viewer: { token: string; 
   const backend = env.BACK_END as unknown as AskedByStudio;
   try {
     let status = await backend.unlistStatus(query);
-    if (status.result === "not_written" || status.result === "recover" || status.result === "cleanup") {
-      if (status.result === "not_written" && (status.version !== version || status.current.state !== "listed")) return "changed";
-      if (status.result !== "not_written" && action !== "retry") return status.result;
-      if (action === "check") return "retry";
+    if (status.result === "not_written") {
+      if (action !== "confirm" || status.version !== version || status.current.state !== "listed") return "changed";
+      status = await backend.unlist(query);
+    } else if (action === "settle" && (status.result === "recover" || status.result === "cleanup")) {
       status = await backend.unlist(query);
     }
-    if (status.result === "cleanup") return "cleanup";
     if (status.result === "stale") return "changed";
     if (status.result !== "written") return "pending";
     return status.version === version + 1 && status.current.state === "unlisted" && status.current.by === "designer" ? "done" : "changed";
