@@ -43,6 +43,7 @@ jobs:
     timeout-minutes: 25
     outputs:
       sha: ${{ steps.freeze.outputs.sha }}
+      android: ${{ steps.freeze.outputs.action }}
       cold_rebuild: ${{ steps.freeze.outputs.cold_rebuild }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

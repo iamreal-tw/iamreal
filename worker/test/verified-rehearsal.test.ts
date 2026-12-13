@@ -238,7 +238,7 @@ function passedNeeds(sha: string) {
   const pass = { result: "success", outputs: { passed: "true" } };
   return {
     select: { result: "success", outputs: { action: "start" } },
-    "verified-plan": { result: "success", outputs: { sha, cold_rebuild: "true" } },
+    "verified-plan": { result: "success", outputs: { sha, cold_rebuild: "true", android: "use" } },
     checks: pass, "checks-browser": pass, "checks-ios": pass, "checks-circuits": pass,
   };
 }
@@ -257,6 +257,11 @@ test("the live aggregate needs every passed output, job and screenshot but never
   assert.equal(result.exit, 0, JSON.stringify(result));
   assert.equal(result.eligible, false);
   assert.equal(f.call("inspect", r).exit, 1);
+  for (const action of ["supplement", "stop", "11.1", ""]) {
+    needs["verified-plan"].outputs.android = action;
+    assert.equal(finish().reason, "wrong_android_action");
+  }
+  needs["verified-plan"].outputs.android = "use";
   needs["checks-browser"] = { ...pass, outputs: { passed: "false" } };
   assert.equal(finish().reason, "checks-browser_not_passed");
   needs["checks-browser"] = pass;
@@ -327,6 +332,8 @@ test("a failed A keeps V and C includes both A and the displaced B", (t) => {
   assert.equal(plan.base, v.head_sha);
   assert.equal(plan.cold_rebuild, true);
   assert.notEqual(plan.base, a.head_sha);
+  assert.equal(plan.action, "use");
+  assert.match(readFileSync(output, "utf8"), /^action=use$/m);
   assert.ok(readFileSync(output, "utf8").includes(
     `stamp=sha=${c.head_sha} base=${v.head_sha} version=${checklist.version} circuits=cold android=31.1`));
 });
@@ -384,5 +391,5 @@ test("a still-running Android source on a historical base cannot claim a timeout
   const file = join(f.cwd, "retry-output");
   const result = f.call("plan", c, { GITHUB_OUTPUT: file });
   assert.equal(result.reason, "android_native_in_progress");
-  assert.equal(readFileSync(file, "utf8"), "");
+  assert.equal(readFileSync(file, "utf8").trim(), "action=stop");
 });

@@ -634,6 +634,7 @@ test("only the serialized main rehearsal may call the four exact candidate workf
     ["group: verified-rehearsal", "group: checks"],
     ["github.ref == 'refs/heads/main'", "true"],
     ["needs.verified-plan.outputs.sha", "github.sha"],
+    ["steps.freeze.outputs.action", "steps.freeze.outputs.android"],
     ["    cache-mode: none\n", ""],
     ["    uses: ./.github/workflows/checks.yml", "    uses: ./.github/workflows/deploy-test.yml"],
     ["    uses: ./.github/workflows/checks.yml", "    uses: ./.github/workflows/checks.yml@main"],

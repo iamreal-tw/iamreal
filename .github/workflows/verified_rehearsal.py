@@ -255,7 +255,7 @@ def prior(commits, runs, sha):
 def plan(commits, runs, sha):
     data = reader.checklist(sha)
     decision = candidate(prior(commits, runs, sha), sha)
-    return dict(sha=sha, base=decision["base"], version=data["version"], cold_rebuild=decision["cold_rebuild"],
+    return dict(action="use", sha=sha, base=decision["base"], version=data["version"], cold_rebuild=decision["cold_rebuild"],
                 reasons=decision["reasons"], android=android_source(sha, data, commits, wait=True))
 
 
@@ -281,6 +281,7 @@ def finish(commits, current):
     require(needs["select"]["outputs"]["action"] == "start", "missing_selection")
     require(needs["verified-plan"]["result"] == "success", "plan_failure")
     frozen = needs["verified-plan"]["outputs"]
+    require(frozen.get("android") == "use", "wrong_android_action")
     require(frozen["sha"] == current["head_sha"] and frozen["cold_rebuild"] in ("true", "false"), "wrong_plan")
     cold = frozen["cold_rebuild"] == "true"
     for name in ("checks", "checks-browser", "checks-ios", "checks-circuits"):
@@ -324,6 +325,8 @@ def report(mode, result):
     if "GITHUB_OUTPUT" not in os.environ:
         return
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+        if mode == "plan":
+            print("action=" + result["action"], file=output)
         if result.get("action") == "stop":
             if mode in ("select", "plan") and result["reason"] in ("api_error", "android_timeout"):
                 print("retryable=true", file=output)
