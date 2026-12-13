@@ -148,7 +148,7 @@ const backEnd: AskedByStudio = {
   list: fakeListing,
 };
 
-const TABLES = ["accounts", "codes", "email_changes", "sessions", "sends", "disabled", "kept", "works", "publications", "series", "pictures", "unresolved_threads", "threads_confirmations", "collaboration_consents"] as const;
+const TABLES = ["accounts", "codes", "email_changes", "sessions", "sends", "disabled", "kept", "works", "draft_uploads", "publications", "series", "pictures", "unresolved_threads", "threads_confirmations", "collaboration_consents"] as const;
 
 const base64 = (bytes: ArrayBuffer): string => {
   let text = "";

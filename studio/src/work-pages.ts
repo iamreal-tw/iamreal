@@ -12,6 +12,7 @@ import { CARD_VIEW, proofCard } from "../../worker/src/pages/proof-card.ts";
 import type { PngRefusal } from "../../worker/src/png-read.ts";
 import type { FaceProof, ListingStatus } from "../../worker/src/studio-listing.ts";
 import type { Account, Listed } from "./account.ts";
+import { BATCH_UPLOAD_COPY as BATCH } from "./batch-upload-copy.ts";
 import { holdNotice } from "./hold-notice.ts";
 import { GUIDELINE_RULES } from "./guidelines.ts";
 import { PREVIEW_FACES } from "./guidelines-picture.ts";
@@ -163,14 +164,46 @@ ${work.reasonRules.includes(CURATION_DIRECTION) ? html`<p class="reason">這件�
 ${work.reason === null ? "" : html`<p class="reason">${work.reason}</p>`}`;
 }
 
-function uploadForm(full: boolean): Html {
+function uploadForm(setting: StudioSetting, full: boolean, batch = false): Html {
   return html`<p>上傳之後，你會看到卡面配上字的預覽，以及卡上的字是否讀得清楚的檢查結果。</p>
 ${full ? "" : html`<form id="new-picture-form" method="post" action="/works" enctype="multipart/form-data">
+${batch ? html`<div class="upload-drop" data-upload-drop>` : ""}
 ${pictureField("picture")}
+${batch ? html`<p class="note" data-upload-hint hidden>${BATCH.drop}</p></div>` : ""}
+<div data-single-upload>
 <button type="submit">上傳</button>
 <p class="note picture-message" id="new-picture-status" role="status"></p>
 <p class="problem picture-message" id="new-picture-error" role="alert"></p>
 ${convertedPicture("new-picture-preview", SOURCE_IMAGE_COPY.upload)}
+</div>
+${batch ? html`<div data-batch-upload hidden>
+<div class="upload-actions">
+<p class="note" data-upload-quota role="status"></p>
+<button type="button" data-refresh-quota class="quiet" hidden>${BATCH.refreshQuota}</button>
+<button type="submit" data-upload-submit disabled>${BATCH.submit}</button>
+</div>
+<p class="problem" data-upload-warning role="status" tabindex="-1"></p>
+<p data-upload-summary role="status" tabindex="-1"></p>
+<ol class="upload-queue"></ol>
+<template id="upload-full-problem">${problemOf(setting, "studio_full")}</template>
+<template id="upload-row">
+<li>
+<div class="upload-thumbnail"><img alt="" hidden></div>
+<div class="upload-info">
+<label><input type="checkbox" disabled><span data-filename></span></label>
+<p class="note" data-size></p>
+<p data-result role="status"></p>
+</div>
+<div class="upload-row-actions">
+<button type="button" data-confirm-conversion class="quiet" hidden>${BATCH.confirm}</button>
+<button type="button" data-retry-upload class="quiet" hidden>${BATCH.retry}</button>
+<button type="button" data-find-upload class="quiet" hidden>${BATCH.lookup}</button>
+<a data-open-draft hidden>${BATCH.open}</a>
+<button type="button" data-remove-upload class="quiet">${BATCH.remove}</button>
+</div>
+</li>
+</template>
+</div>` : ""}
 </form>`}
 <p>還沒開始畫？請下載樣板：<a href="${TEMPLATE.psd}">分層的 PSD</a>、<a href="${TEMPLATE.all}">其他格式和說明</a></p>
 `;
@@ -203,7 +236,7 @@ ${list(works)}
   return html`${PHONE_NOTE}
 ${library}
 <div class="desktop-only">${uploadProblem}
-<details class="work-upload"><summary>上傳卡面</summary>${uploadForm(full)}</details>
+<details class="work-upload"><summary>上傳卡面</summary>${uploadForm(setting, full)}</details>
 </div>
 <p>${GUIDELINES_LINK} · <a href="/account">帳號</a></p>`;
 }
@@ -273,7 +306,7 @@ function wallGroups(works: readonly Work[], statuses: ReadonlyMap<string, WallSt
 ${series || groups.size > 1 ? html`<h3>${series?.name ?? "未加入系列"}</h3>` : ""}
 <ul class="works">
 ${group.map(work => html`<li>
-<a${work.listed ? html` id="work-${work.id}"` : ""} href="/works/${work.id}${work.listed ? wallQuery(filter) : ""}"><img src="/works/${work.id}/thumbnail.png" alt="" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}"${thumbnails++ < 6 ? "" : html` loading="lazy"`}><span>${nameOf(work)}</span></a>
+<a id="work-${work.id}" href="/works/${work.id}${work.listed ? wallQuery(filter) : ""}"><img src="/works/${work.id}/thumbnail.png" alt="" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}"${thumbnails++ < 6 ? "" : html` loading="lazy"`}><span>${nameOf(work)}</span></a>
 <p class="note work-state">${listingState(work, statuses.get(work.id))}</p>
 ${hasReturn(work) ? returnedReason(work) : ""}
 ${wallMenu(work, filter)}
@@ -313,8 +346,9 @@ ${accountMenu(account)}
 <p class="note" id="quota" tabindex="-1">還沒上架的作品：${notYetListedCount(works)} 件，最多 ${WORKS_MOST} 件。</p></header>
 <div class="desktop-only">
 ${problemOf(setting, full ? "works" : problem)}
-${full ? "" : html`<details class="work-upload"${works.length === 0 || problem ? html` open` : ""}><summary>上傳卡面</summary>${uploadForm(full)}</details>`}
+${full ? "" : html`<details class="work-upload"${works.length === 0 || problem ? html` open` : ""}><summary>上傳卡面</summary>${uploadForm(setting, full, true)}</details>`}
 </div>
+<div id="wall-works">
 ${works.length || filter !== "all" ? html`<nav class="filters" aria-label="作品狀態">
 ${choices.map(key => {
     const count = key === "all" ? works.length : byState.get(key)?.length ?? 0;
@@ -322,7 +356,7 @@ ${choices.map(key => {
   })}
 </nav>` : ""}
 ${visible.length ? wallGroups(visible, statuses, filter) : html`<p role="status">${filter === "all" ? "還沒有作品。" : "沒有符合篩選條件的作品。"}</p>`}
-</div></div>`, { editor: !full });
+</div></div></div>`, { editor: !full });
 }
 
 const notYetListedCount = (works: readonly Work[]): number => works.filter(work => work.state !== "listed").length;
@@ -768,7 +802,7 @@ export function workPage(
     nameOf(work),
     html`<header class="work-toolbar">
 <div class="work-identity">
-${editable ? html`<a href="/#works" data-back>回到作品管理</a>` : html`<a href="/">回到設計師後台</a>`}
+${editable ? html`<a href="/#work-${work.id}" data-back>回到作品管理</a>` : html`<a href="/">回到設計師後台</a>`}
 <h1>${nameOf(work)}</h1>
 <p class="note" id="current-work-state">${listingState(displayed, statuses?.get(work.id))}</p>
 </div>

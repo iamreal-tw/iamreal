@@ -389,6 +389,40 @@ main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: 
 .wall .work-upload form { margin: 0 0 16px; }
 .wall .work-upload input { padding: 8px; background: var(--bg); margin-bottom: 8px; }
 .wall .work-upload button { min-height: 36px; }
+.wall .work-upload[open]:has([data-enhanced]) { max-width: none; }
+[data-enhanced] .upload-drop {
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  padding: 16px;
+  background: var(--bg);
+}
+.upload-drop.drag-over { border-color: var(--you); outline: 2px solid var(--you); }
+[data-enhanced] .upload-drop input { width: auto; max-width: 100%; margin: 4px 0; }
+[data-enhanced] .upload-drop p { margin: 4px 0 0; }
+.upload-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; margin-top: 16px; }
+.upload-actions p { margin: 0; flex: 1 1 220px; }
+[data-upload-summary], [data-upload-warning] { scroll-margin: 60px; margin: 12px 0; }
+[data-upload-summary]:empty, [data-upload-warning]:empty { margin: 0; }
+[data-upload-warning]:empty { padding: 0; border: 0; }
+.upload-actions [hidden], .upload-row-actions [hidden] { display: none; }
+.upload-queue { list-style: none; padding: 0; margin: 0; }
+.upload-queue > li {
+  display: grid;
+  grid-template-columns: 112px minmax(160px, 1fr) minmax(0, auto);
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.upload-thumbnail { width: 112px; aspect-ratio: ${contract.submission.widthPx} / ${contract.submission.heightPx}; background: var(--line); border-radius: 4px; overflow: hidden; }
+.upload-thumbnail img { width: 100%; height: 100%; object-fit: contain; }
+.upload-info { min-width: 0; overflow-wrap: anywhere; }
+.upload-info label { display: flex; align-items: baseline; gap: 8px; cursor: pointer; }
+.wall .work-upload .upload-info input { margin: 0; padding: 0; }
+.upload-info p { margin: 2px 0 0 22px; }
+.upload-info p:empty { display: none; }
+.upload-row-actions { display: flex; justify-content: end; align-items: center; flex-wrap: wrap; gap: 8px; }
+.wall .works a:target { outline: 2px solid var(--you); outline-offset: 4px; scroll-margin: 56px; }
 .wall .filters { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--line); padding-bottom: 12px; margin-bottom: 24px; }
 .wall .filters a { gap: 8px; min-height: 32px; padding: 4px 10px; }
 .filters span { font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -457,6 +491,7 @@ main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: 
   color: var(--bg);
 }
 .studio-workspace #work-submit button:hover { background: var(--you-hover); }
+.wall [data-upload-submit]:disabled,
 .studio-workspace #work-submit button:disabled {
   border-color: var(--line);
   background: var(--soft);
