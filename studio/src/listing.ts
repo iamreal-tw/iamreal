@@ -14,8 +14,8 @@
 // - no answer, or the back end could not write: the work stays approved,
 //   and the review pages have a button that asks again.
 import { unlistOperation } from "../../worker/src/studio-listing.ts";
-import type { AskedByStudio, Publication, RelistGrant, ListingQuery, ListingStatus, StudioListing } from "../../worker/src/studio-listing.ts";
-import { faceKey, isFaceCode, isSeriesCode } from "../../worker/src/face-list.ts";
+import type { AskedByStudio, Publication, RelistGrant, Rename, ListingQuery, ListingStatus, StudioListing } from "../../worker/src/studio-listing.ts";
+import { NAME_MOST, isWords, faceKey, isFaceCode, isSeriesCode } from "../../worker/src/face-list.ts";
 import { accountsOf } from "./accounts.ts";
 import { hex, publicationTerms } from "./terms.ts";
 import { sendMail } from "./mail.ts";
@@ -165,6 +165,31 @@ export async function publishWork(env: Env, setting: StudioSetting, work: Public
     }
   }
   return accounts.completePublication(setting, query, { code, series, picture, at, unlisted });
+}
+
+/** Only a retry may finish an interrupted write. A check never publishes a name. */
+export async function renameWork(env: Env, id: string, request: Rename, action: "confirm" | "check" | "retry") {
+  const backend = env.BACK_END as unknown as AskedByStudio;
+  try {
+    let answer = action === "confirm" ? await backend.rename(request) : await backend.renameStatus(request);
+    if (action === "retry" && (answer.result === "recover" || answer.result === "not_written")) {
+      answer = await backend.rename(request);
+    }
+    if (answer.result === "recover" || answer.result === "not_written") return "retry";
+    if (answer.result === "refused") {
+      await accountsOf(env).finishRename(id, request.operation, null);
+      return "refused";
+    }
+    if ((answer.result !== "written" && answer.result !== "stale") ||
+        !Number.isSafeInteger(answer.version) || answer.version < request.version ||
+        !isWords(answer.name, NAME_MOST) ||
+        (answer.result === "written" && (answer.version === request.version ||
+          (answer.version === request.version + 1 && answer.name !== request.name)))) return "pending";
+    await accountsOf(env).finishRename(id, request.operation, answer.name);
+    return answer.result === "written" || answer.name === request.name ? "done" : "refused";
+  } catch {
+    return "pending";
+  }
 }
 
 /** Checks are read-only at the back end. A retry sends only the stored grant. */

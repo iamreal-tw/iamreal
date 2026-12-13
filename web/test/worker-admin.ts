@@ -37,7 +37,8 @@ import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../w
 import { darkPicture, lightPicture, smallPicture } from "../../worker/test/face-pictures.ts";
 import { startWorker } from "../../worker/test/harness.ts";
 import { block } from "../../worker/test/copy.ts";
-import { CARD_A, cardStarting, pagesWorld, r } from "../../worker/test/pages.ts";
+import { workspace } from "../../worker/test/account-workspace.ts";
+import { CARD_A, CARD_B, cardStarting, pagesWorld, r } from "../../worker/test/pages.ts";
 import { START } from "../../worker/test/records.ts";
 import { Browser, type Page } from "./e2e/cdp.ts";
 
@@ -464,7 +465,7 @@ try {
   check((await page.text()).includes(list[12]!), "the active list starts empty");
   check(await page.eval('document.activeElement.matches(".list-title h2")'), "retry keeps the list heading focused");
   check((await page.text("form")).includes(list[3]!) && await page.eval("document.querySelector('#username').placeholder") === list[1], "search gives an example and explains the format check");
-  await copyOf("form label, .search button, .list-title h2, footer a", [list[0]!, list[2]!, list[8]!, list[18]!]);
+  await copyOf("form label, .search button, .list-title h2", [list[0]!, list[2]!, list[8]!]);
   await copyOf("select option", list.slice(5, 8));
   check(await page.eval('document.querySelector("select").getAttribute("aria-label")') === list[4], "the filter is labelled");
   await page.type("#username", "@alice");
@@ -476,11 +477,76 @@ try {
   await keyPress("Escape", 27);
   check(await page.eval("document.activeElement.id === 'username'"), "Escape returns focus to the search field");
 
-  const saved = await worker.fetch(ORIGIN + "/admin/display-stops/set", {
-    method: "POST", redirect: "manual", headers: { "Cf-Access-Jwt-Assertion": assertion, Origin: ORIGIN },
-    body: new URLSearchParams({ username: "@alice", only: CARD_A, choice: "only", expected: "", verified_reply: "yes", phase: "apply" }),
-  });
-  must(saved.status === 303, "the existing form sets the selection");
+  const choices = block("admin.md", "變更帳號的顯示設定");
+  const done = block("admin.md", "變更帳號的顯示設定", 1);
+  const warnings = block("admin.md", "變更帳號的顯示設定", 2);
+  const recheck = block("admin.md", "變更帳號的顯示設定", 5);
+  const choose = async (value: string) => {
+    await page.click('input[value="' + value + '"]');
+    await expectPanel(choices[2]!);
+    check(await page.eval('document.querySelector(".confirm button").disabled && !document.querySelector(".confirm input").checked'), "each choice needs a new confirmation");
+  };
+  const confirmChoice = async () => {
+    await page.click(".confirm input");
+    await page.click(".confirm button");
+  };
+  const actions = workspace(worker, ORIGIN, { "Cf-Access-Jwt-Assertion": assertion, Origin: ORIGIN });
+  const one = block("admin.md", "指定一張");
+  const approved = block("admin.md", "指定一張", 1).join("\n").replaceAll("https://iamreal.tw", "https://test.iamreal.tw");
+  const proof = async (text: string) => {
+    await page.eval('document.querySelector("input[name=only]").select()');
+    await page.send("Input.insertText", { text });
+  };
+  const pickProof = async (text: string) => {
+    check(await page.eval('!document.querySelector("input[name=only]")'), "the proof field starts hidden");
+    await page.click("input[value=only]");
+    await expectPanel(one[0]!);
+    check(await page.eval('document.activeElement.name === "only"'), "focus moves to the proof field");
+    check(await page.eval('document.activeElement.offsetHeight === (innerWidth < 760 ? 44 : 34)'), "proof input uses the tool control height");
+    await proof(text);
+  };
+  const reply = async () => page.eval<string>('document.querySelector("dialog textarea").value');
+  for (const [w, device] of [[1440, "desktop"], [390, "phone"]] as const) {
+    await width(w);
+    await page.click(".search button");
+    await expectPanel(panel[1]!);
+    await pickProof("https://example.com/p/" + CARD_A);
+    await expectPanel(one[1]!);
+    await proof("https://iamreal.tw/p/" + CARD_A);
+    await expectPanel(one[6]!);
+    await expectPanel(one[4]!);
+    await expectPanel(one[5]!);
+    await page.click(".confirm input");
+    await proof(CARD_B);
+    await expectPanel(one[2]!);
+    check(await page.eval('!document.querySelector(".confirm, .receipt")'), "a missing proof cancels confirmation");
+    await proof(w === 390 ? CARD_A : "https://iamreal.tw/p/" + CARD_A);
+    await expectPanel(one[6]!);
+    check(await page.eval('document.querySelector(".confirm button").disabled'), "editing the target resets confirmation");
+    await shot(`only-preview-${device}.png`);
+    if (w === 390) {
+      await page.send("Network.setBlockedURLs", { urls: [accounts + "/data"] });
+      await confirmChoice();
+      await expectPanel(warnings[5]!);
+      check(await page.eval('!document.querySelector(".confirm, .receipt") && document.querySelector("input[name=only]").value') === CARD_A,
+        "an unknown result keeps the proof without offering submission or copy");
+      await shot("only-offline-phone.png");
+      await page.send("Network.setBlockedURLs", { urls: [] });
+      await page.clickButton(warnings[6]!);
+      await expectPanel(warnings[8]!);
+    }
+    await confirmChoice();
+    await expectPanel(done[0]!);
+    check(await reply() === approved, "the approved reply links to both pages on the test site");
+    await shot(`only-saved-${device}.png`);
+    await keyPress("Escape", 27);
+    check((await page.text("button.columns")).includes(one[7]!), "the list keeps the manual source");
+    if (w === 1440) {
+      must((await actions.change({ username: "alice", choice: "clear" })).ok, "reset the selection for the phone");
+      await page.goto(accounts);
+      await page.type("#username", "@alice");
+    }
+  }
   const filter = async (value: string) => page.eval(`(() => {
     const select = document.querySelector("select");
     select.value = "${value}";
@@ -505,7 +571,7 @@ try {
     await keyPress("Enter", 13);
     await expectPanel(panel[2]!);
     check(await page.eval('document.activeElement.id === "account-title"'), "focus moves to the panel heading");
-    await copyOf("dialog header button, dialog dt, dialog section h2, dialog a", [panel[0]!, list[10]!, panel[2]!, list[11]!, panel[3]!, list[18]!]);
+    await copyOf("dialog header button, dialog dt, dialog section h2", [panel[0]!, list[10]!, panel[2]!, list[11]!, panel[3]!]);
     const body = await page.text("dialog");
     check(body.includes(list[7]!), "the panel names the single selection");
     check(body.split(CARD_A).length === 3 && body.includes("2026-11-20") && body.includes(panel[4]!.replace("{count}", "1")), "the selection and visible proofs are separate", body);
@@ -562,35 +628,16 @@ try {
   await page.click("button.columns");
   await expectPanel(panel[5]!);
   await page.click('input[value="none"]');
-  await expectPanel(block("admin.md", "變更帳號的顯示設定", 5)[0]!);
+  await expectPanel(recheck[0]!);
   await pagesWorld(worker, "2026-11-20", [r("2026-11-20", cardStarting(CARD_A), "threads:alice")]);
   await worker.setAccessCerts(certsOf(key));
-  const original = await worker.fetch(ORIGIN + "/admin/display-stops", { headers: { "Cf-Access-Jwt-Assertion": assertion } });
-  const expected = /name="setting_id" value="([^"]+)"/.exec(await original.text())![1]!;
-  const hidden = await worker.fetch(ORIGIN + "/admin/display-stops/set", {
-    method: "POST", redirect: "manual", headers: { "Cf-Access-Jwt-Assertion": assertion, Origin: ORIGIN },
-    body: new URLSearchParams({ username: "@alice", only: "", choice: "none", expected, verified_reply: "yes", phase: "apply" }),
-  });
-  must(hidden.status === 303, "the existing form hides every proof");
+  must((await actions.change({ username: "alice", choice: "none" })).ok, "hide every proof");
   await page.goto(accounts);
   await page.waitFor('!!document.querySelector("button.columns")', "the changed setting", 5000);
   await page.click("button.columns");
   await expectPanel(panel[5]!);
   check((await page.text("dialog")).includes(list[6]!), "a setting remains visible even with zero proofs");
   await shot("accounts-none-desktop.png");
-  const choices = block("admin.md", "變更帳號的顯示設定");
-  const done = block("admin.md", "變更帳號的顯示設定", 1);
-  const warnings = block("admin.md", "變更帳號的顯示設定", 2);
-  const recheck = block("admin.md", "變更帳號的顯示設定", 5);
-  const choose = async (value: string) => {
-    await page.click('input[value="' + value + '"]');
-    await expectPanel(choices[2]!);
-    check(await page.eval('document.querySelector(".confirm button").disabled && !document.querySelector(".confirm input").checked'), "each choice needs a new confirmation");
-  };
-  const confirmChoice = async () => {
-    await page.click(".confirm input");
-    await page.click(".confirm button");
-  };
   for (const [w, device] of [[1440, "desktop"], [390, "phone"]] as const) {
     await width(w);
     await page.goto(accounts);
@@ -618,7 +665,6 @@ try {
     }
     await confirmChoice();
     await expectPanel(done[0]!);
-    const reply = async () => page.eval<string>('document.querySelector("dialog textarea").value');
     check(await reply() === block("admin.md", "變更帳號的顯示設定", 4).join("\n").replace("https://iamreal.tw", "https://test.iamreal.tw"), "the approved restore reply uses the test site");
     await visibleCopy(done.slice(1, 2).concat(done.slice(3, 7)));
     await shot(`restore-saved-${device}.png`);
@@ -676,7 +722,7 @@ try {
   await page.click(".search button");
   await expectPanel(panel[1]!);
   await page.send("Network.setBlockedURLs", { urls: [accounts + "/data"] });
-  await page.click('input[value="none"]');
+  await pickProof(CARD_A);
   await expectPanel(warnings[2]!);
   await page.send("Network.setBlockedURLs", { urls: [] });
   await page.clickButton(list[16]!);
@@ -702,7 +748,8 @@ try {
   check(await page.eval('!document.querySelector(".confirm")'), "a lost receipt is followed by a read, never a second write");
   await expectPanel(recheck[1]!);
   await expectPanel(recheck[2]!);
-  await shot("hide-recovered-desktop.png");
+  check(await reply() === approved, "the matching setting is verified before offering the reply");
+  await shot("only-recovered-desktop.png");
   // With no declarations the setting still applies to future cards.
   await pagesWorld(worker, "2026-11-20", []);
   await worker.setAccessCerts(certsOf(key));
@@ -712,6 +759,7 @@ try {
   await expectPanel(panel[5]!);
   await choose("clear");
   await expectPanel(choices[10]!);
+  await expectPanel(recheck[0]!);
   await shot("restore-empty-desktop.png");
   await confirmChoice();
   await expectPanel(done[0]!);
@@ -721,16 +769,86 @@ try {
   await expectPanel(panel[1]!);
   await choose("none");
   await expectPanel(choices[10]!);
-  const elsewhere = async (version?: string) => worker.fetch(accounts + "/data", {
-    method: "POST", headers: { "Cf-Access-Jwt-Assertion": assertion, Origin: ORIGIN },
-    body: new URLSearchParams({ username: "@alice", choice: "none", phase: version ? "apply" : "preview",
-      ...(version ? { version, verified_reply: "yes" } : {}) }),
-  });
-  const latest = await (await elsewhere()).json() as { version: string };
-  must((await elsewhere(latest.version)).ok, "another maintainer sets the same choice before any declaration");
+  must((await actions.change({ username: "alice", choice: "none" })).ok, "another maintainer sets the same choice before any declaration");
   await confirmChoice();
   await expectPanel(warnings[1]!);
   check(await page.eval('!document.querySelector(".confirm")'), "the same setting cannot be submitted twice");
+  // Swap cards without changing the count. Recheck a changed history before each write.
+  const day = "2026-11-20";
+  const a = cardStarting(CARD_A);
+  const b = cardStarting(CARD_B);
+  const first = r(day, a, "threads:alice");
+  const second = r(day, b, "threads:alice");
+  const world = async (...records: Parameters<typeof pagesWorld>[2]) => {
+    await pagesWorld(worker, day, records);
+    await worker.setAccessCerts(certsOf(key));
+  };
+  for (const [w, device] of [[1440, "desktop"], [390, "phone"]] as const) {
+    await width(w);
+    await world(first, second);
+    must((await actions.change({ username: "alice", choice: "only", only: CARD_B })).ok, "select the other proof");
+    await page.goto(accounts);
+    await page.waitFor('!!document.querySelector("button.columns")', "active setting", 5000);
+    await page.click("button.columns");
+    await expectPanel(panel[2]!);
+    await pickProof(CARD_A);
+    await expectPanel(one[6]!);
+    const changes = await page.text(".changes");
+    check(changes.includes(choices[5]!) && changes.includes(choices[6]!) &&
+      await page.eval('Array.from(document.querySelectorAll(".changes p code"), el => el.textContent).join()') === [CARD_B, CARD_A].join(),
+      "one for one shows both the hidden and the restored card", changes);
+    await world(first, second, r(day, a));
+    await confirmChoice();
+    await expectPanel(warnings[0]!);
+    await expectPanel(one[3]!);
+    check(await page.eval('!document.querySelector(".confirm input").checked'), "a withdrawal requires a new confirmation");
+    await confirmChoice();
+    await expectPanel(done[0]!);
+    check(await reply() === approved, "a unique past match can be saved with zero proofs");
+    await keyPress("Escape", 27);
+    await page.click("button.columns");
+    await expectPanel(panel[5]!);
+    await pickProof(CARD_A);
+    await expectPanel(one[3]!);
+    check(!(await page.text("dialog")).includes(recheck[0]!), "the same absent selection needs only one explanation");
+    await shot(`only-withdrawn-${device}.png`);
+    await proof(CARD_B);
+    await expectPanel(one[6]!);
+    await page.send("Network.setBlockedURLs", { urls: [accounts + "/data"] });
+    await confirmChoice();
+    await expectPanel(warnings[5]!);
+    await world(first, second, r(day, cardStarting(CARD_B), "threads:alice"));
+    await page.send("Network.setBlockedURLs", { urls: [] });
+    await page.clickButton(warnings[6]!);
+    await expectPanel(one[2]!);
+    check(await page.eval('document.querySelector("dialog dd code").textContent') === CARD_A &&
+      await page.eval('document.querySelector("input[name=only]:enabled").value') === CARD_B,
+      "a match lost while offline shows the current setting and keeps the draft editable");
+    await proof(CARD_A);
+    await expectPanel(warnings[1]!);
+    must((await actions.change({ username: "alice", choice: "none" })).ok, "the setting changes between two failed matches");
+    await world(first, r(day, cardStarting(CARD_A), "threads:alice"));
+    await proof("https://iamreal.tw/p/" + CARD_A);
+    await expectPanel(one[2]!);
+    check(await page.eval('!document.querySelector(".confirm, .receipt")'), "ambiguous history gives no confirmation or reply");
+    check((await page.text("dialog dd")) === list[6]!, "each failed match shows a fresh setting");
+    await shot(`only-unmatched-${device}.png`);
+    await proof("invalid");
+    await expectPanel(one[1]!);
+    check(await page.eval('!document.querySelector("dialog dd")'), "a failed read never presents an earlier setting as current");
+    check(await page.eval('document.querySelector("input[value=none]").disabled && !document.querySelector("input[value=clear]").disabled'),
+      "changing the proof keeps radio availability based on the latest setting");
+    await keyPress("Escape", 27);
+  }
+  const fromReply = await worker.fetch(ORIGIN + "/admin/display-stops/reply", {
+    method: "POST", redirect: "manual", headers: { "Cf-Access-Jwt-Assertion": assertion, Origin: ORIGIN },
+    body: new URLSearchParams({ reply_id: "1701", reply_username: "alice", reply_text: "不同意任何島民證明",
+      reply_time: "2026-11-20T04:00:00Z", verified_reply: "yes" }),
+  });
+  must(fromReply.status === 303, "the existing verified reply still works");
+  await page.goto(accounts);
+  await page.waitFor('!!document.querySelector("button.columns")', "setting from a reply", 5000);
+  check((await page.text("button.columns")).includes(one[8]!), "the list keeps the reply source");
   check(browser.requests.slice(start).every(req => req.url.startsWith(ORIGIN + "/admin/") || req.url === ORIGIN + "/favicon.ico"), "no external requests", browser.requests.slice(start).map(req => req.url).join(", "));
 } finally {
   await browser?.close();

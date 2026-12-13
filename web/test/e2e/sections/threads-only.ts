@@ -1,6 +1,7 @@
 // The server's table with Threads only.
 
 import { fill } from "../../../src/ui/copy.ts";
+import { workspace } from "../../../../worker/test/account-workspace.ts";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../../../worker/test/access.ts";
 import { sleep } from "../cdp.ts";
 import { THREADS, check, THREADS_NAME } from "../tools/run.ts";
@@ -281,20 +282,10 @@ await tryStep("a new card can publish before the owner moves the display setting
   await worker.setAccessCerts(certsOf(key));
   const origin = `https://${ADMIN.host}`;
   const headers = { Origin: origin, "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(new Date(Date.now() + AHEAD + day * 86_400_000 - 60_000))) };
-  const admin = (action: string, fields: Record<string, string>) => worker.fetch(`${origin}/admin/display-stops/${action}`, {
-    method: "POST", redirect: "manual", headers, body: new URLSearchParams(fields),
-  });
-  const settingId = async () => {
-    const res = await worker.fetch(`${origin}/admin/display-stops`, { headers });
-    return /name="setting_id" value="([^"]+)"/.exec(await res.text())?.[1] ?? "";
-  };
+  const { change } = workspace(worker, origin, headers);
   const choose = async (shortId: string) => {
-    const form = { username: "alice", choice: "only", only: `https://iamreal.tw/p/${shortId}` };
-    const expected = await settingId();
-    if ((await admin("set", { ...form, phase: "review" })).status !== 200 ||
-        (await admin("set", { ...form, phase: "apply", expected, verified_reply: "yes" })).status !== 303) {
-      throw new Error("could not confirm the account display setting");
-    }
+    const result = await change({ username: "alice", choice: "only", only: `https://iamreal.tw/p/${shortId}` });
+    if (result.status !== 200) throw new Error(`could not confirm the account display setting (${result.status})`);
   };
   const idOf = (confirmation: Awaited<ReturnType<typeof waitConfirm>>) => {
     const id = confirmation.facts.find(([label]) => label === C.confirm.short_id_label)?.[1]?.split(" ")[0];
@@ -377,9 +368,7 @@ await tryStep("a new card can publish before the owner moves the display setting
     await choose(cardB);
     check((await publicCard(cardB)).includes("@alice") && !(await publicCard(cardA)).includes("@alice"), "changing the setting shows the account on the new proof alone, without another signature");
   } finally {
-    const id = await settingId();
-    if (id === "" || (await admin("clear", { setting_id: id, phase: "apply", verified_reply: "yes" })).status !== 303) {
-      throw new Error("could not clear the test setting");
-    }
+    const result = await change({ username: "alice", choice: "clear" });
+    if (result.status !== 200) throw new Error(`could not clear the test setting (${result.status})`);
   }
 });
