@@ -309,8 +309,14 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   assert.match(hiddenSettings, /name="scope" value="clear"/);
   const choices = block(words, "準備 Threads 私訊");
   const messages = block(words, "準備 Threads 私訊", 1);
-  wantLines(hiddenSettings, [lookupCopy[2]!, ...choices.slice(2, 6), ...choices.slice(8, 11), ...messages]);
-  assert.ok(hiddenSettings.includes(`data-owner-clear>${messages[2]}</blockquote>`));
+  const [emptyLabel] = block(words, "準備 Threads 私訊", 2);
+  wantLines(hiddenSettings, [lookupCopy[2]!, ...choices.slice(2, 5), emptyLabel!, choices[10]!, ...messages]);
+  const fallback = /<div data-owner-fallback>\n(.*?)\n<\/div>/s.exec(hiddenSettings)?.[1];
+  assert.deepEqual(fallback?.match(/<blockquote\b[^>]*>[^<]*<\/blockquote>/g), [
+    `<blockquote class="settings-message" data-owner-deny>${messages[0]}</blockquote>`,
+    `<blockquote class="settings-message">${messages[1]}</blockquote>`,
+    `<blockquote class="settings-message" data-owner-clear>${messages[2]}</blockquote>`,
+  ]);
   assert.doesNotMatch(hiddenSettings, new RegExp(`${CARD_A}|${CARD_B}|class="proof-card`));
   assert.ok(card.includes(`<h1 class="title">${hiddenCardCopy[1]!}</h1>`));
   wantLines(/<ol class="log">[\s\S]*?<\/ol>/.exec(card)![0], [hiddenCardCopy[2]!]);
