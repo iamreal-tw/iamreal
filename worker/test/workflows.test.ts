@@ -452,6 +452,8 @@ Object.assign(CHANGES, {
 const F = "android-flow.yml";
 const FLOW_PUSH = "  push:\n    branches:\n      - main\n";
 Object.assign(CHANGES, {
+  "android-flow 1 without the push full-flow reads": [replace(F, FLOW_PUSH, "")],
+  "android-flow 2 on a different branch": [replace(F, FLOW_PUSH, FLOW_PUSH.replace("main", "candidate"))],
   "android-flow 3 on main only when some paths change, so that a commit there has no result": [replace(F, FLOW_PUSH, `${FLOW_PUSH}    paths:\n      - android/**\n`)],
   "android-flow 4 on pull_request_target": [replace(F, "  pull_request:\n", "  pull_request_target:\n")],
   "android-flow 6 a path less": [replace(F, "      - device-core/**\n", "")],

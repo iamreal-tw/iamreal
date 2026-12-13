@@ -15,6 +15,10 @@
 - **PR 上的清單**（`worker/test/workflows.ts` 的 `ANDROID_FLOW_PATHS`）是 `checks.yml` 的 `android` 自己的路徑（不含[每一份清單都有的](README.md)路徑），加上啟動這套測試的檔。`design/copy/` 只列 `app.json`、`card-proof.json`：app 包進去的、這套測試讀的都只有這兩個檔，所以只改網站的字不會跑。app 的單元測試另外讀 `app.md`、`card-proof/1-before.md`，由必要檢查 `android` 跑，那一份清單照舊是整個 `design/copy/`。後端（`worker/`）不在裡面：後端的改動大多和 app 無關；和 app 有關的，合併之後在 `main` 上的那一次執行會測到
 - **契約測試。** `worker/test/workflows.ts` 檢查權杖、觸發條件和快取權限。`worker/test/workflows.test.ts` 也執行 artifact 的核對程式，檢查建置、測試與彙總工作的依賴。其餘步驟由改動者和審查者逐行看
 
+### 同一提交的兩種用途（#1600）
+
+App 上傳前查的是 [`full-flow`](full-flow.md)。其中 Android 的結果只採認本庫 `main` 的 push 在同一提交啟動的 `android-flow.yml`。共同驗證即使在同一提交補跑全部八份，也不能代替這次 push。原執行缺席或取消，補驗成功仍不會產生成功的 `full-flow`。原執行失敗，補驗也不能蓋過失敗。
+
 ### 耗時
 
 整合分支的 PR 上，八份各自建置時整次執行約 36 分 34 秒。改用共用成品後為 32 分 19 秒，含排隊、成品傳輸和彙總。兩次合計的 runner 用量分別為 237.75 和 123.82 分鐘，按各工作的執行時間加總。改後的瓶頸是 `build-app` 的電路重建（513 秒）和第 4 份的測試本體（957 秒）。 [改前 run 48717274314](https://github.com/iamreal-tw/iamreal/actions/runs/48717274314) · [改後 run 48728297844](https://github.com/iamreal-tw/iamreal/actions/runs/48728297844)
