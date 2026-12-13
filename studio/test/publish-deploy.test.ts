@@ -47,7 +47,7 @@ async function checkTakedown(dir: string) {
       subjects: ["plants"], contrasts: [], pictureVersion: 1, revision: 2, reason: null, reasonRules: [], submitted: 0, listed: { code, picture, at: Date.parse(at) } };
     const owner = {
       accountOf: () => ({ designer, threads: "alice" }), work: () => work, works: () => [work],
-      pendingRelist: () => null, pendingRename: () => null,
+      pendingRelist: () => null, pendingRename: () => null, pendingSeries: () => null,
       listingQuery: () => ({ id, designer, code, at, sha256 }),
     };
     const env = {

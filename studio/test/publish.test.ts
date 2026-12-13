@@ -932,7 +932,9 @@ test("rename is owner-only, requires the current listed version and preserves th
     assert.equal((await backEnd.faces.now()).faces[0]!.name, "夜晚");
     const reopened = await page(path);
     assert.match(reopened, /<h1>夏夜<\/h1>/);
-    assert.doesNotMatch(reopened, /查詢改名結果|重試這次改名|name="operation"/);
+    const copyForm = /<form id="copy-work"[^>]*>[^]*?<\/form>/.exec(reopened)?.[0];
+    assert.ok(copyForm?.includes('name="operation"'));
+    assert.doesNotMatch(reopened.replace(copyForm!, ""), /查詢改名結果|重試這次改名|name="operation"/);
     assert.deepEqual((await backEnd.files("faces/index.jsonl"))[0]!.bytes, before);
     assert.equal((await backEnd.faces.now()).faces[0]!.name, edit.name);
     assert.ok((await page(path)).includes("<h1>夏夜</h1>"));
