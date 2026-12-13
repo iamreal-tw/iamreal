@@ -81,7 +81,7 @@
 
 `worker/test/workflows.ts` 的規則擋下 `changes` 拿到的清單和規則裡寫的不同（包括少一項）。`workflows.test.ts` 讀 `checks-ios.yml`，核對 `ios-tests` 和 `ios-builds` 都等 `changes`，三個反向測試依同一個條件決定是否執行，並用 `checks-ios.yml` 裡的清單實際跑 `changed-paths.sh`。
 
-**`checks-ios.yml` 的 `paths`** 涵蓋 app、核心、模擬器測試用的資源、同一份工作目錄的 Worker、假卡片工具、Go 獨立驗證器，以及套件安裝和快取用的檔。只改後端（例如島民證明頁的卡面連結）也會觸發 iOS 過卡測試。這會增加後端 PR 使用的 macOS 分鐘數（[#155](https://github.com/iamreal-tw/iamreal/issues/155)）。`worker/test/workflows.test.ts` 核對 `ios/Tests/` 和 `ios/check-app.sh` 原始碼寫明的路徑，並確認 `ios-card-proof` 透過 `app-backend.ts` 跑首筆送出並比對證明紀錄。遮罩與過卡共用建置工作產出的 App。macOS 測試後端把證明和公開輸入留給 Ubuntu，驗證完成後才算 iOS 過卡通過。
+**`checks-ios.yml` 的 `paths`** 涵蓋 app、核心、模擬器測試用的資源、同一份工作目錄的 Worker、假卡片工具、Go 獨立驗證器，以及套件安裝和快取用的檔。只改後端（例如島民證明頁的卡面連結）也會觸發 iOS 過卡測試。這會增加後端 PR 使用的 macOS 分鐘數（[#155](https://github.com/iamreal-tw/iamreal/issues/155)）。`worker/test/workflows.test.ts` 核對 `ios/Tests/` 和 `ios/check-app.sh` 原始碼寫明的路徑，並確認 `ios-card-proof` 透過 `app-backend.ts` 跑首筆送出並比對證明紀錄。遮罩與過卡共用 `ios-card-proof` 在同一台機器建好的 App。macOS 測試後端把證明和公開輸入留給 Ubuntu，驗證完成後才算 iOS 過卡通過。
 
 PR 的 iOS 篩選排除已確認只供訪客頁面或管理介面使用的呈現程式、Worker 本身的測試及維護文件。首筆過卡會核對卡圖的請求與顯示順序，Linux 會驗證公開證明紀錄，因此共用呈現程式、API、路由和假後端工具都在清單中。iOS 打包 `design/copy/app.json`、`card-proof.json`，建置或 XCTest 也會讀 `app.md`、`card-proof.md` 和後者連結的章節。推到 `main` 時仍用原來的廣泛清單。首頁在 Worker 啟動時就會核對 FAQ 的問題代號，因此兩頁的 TypeScript 仍會觸發 iOS。若新增測試會直接讀的檔案或 HTTP 路徑，請一併核對 `checks-ios.yml` 的 PR 清單。
 

@@ -2370,13 +2370,14 @@ test("one required simulator build supplies all three Xcode jobs by artifact id 
   assert.deepEqual(build.slice(core + 1), publishCore, "release the three jobs as soon as the core is uploaded");
   assert.deepEqual(jobs[producer]!.outputs, coreOutputs);
   assert.deepEqual(Object.values(jobs).flatMap(job => (job.steps as Step[]).filter(s => s.run?.includes("build-core.sh simulator"))), [build[core]]);
-  for (const job of [producer, "ios-tests", "ios-builds", "ios-card-proof"]) {
+  const consumers = ["ios-tests", "ios-builds", "ios-card-proof"];
+  for (const job of [producer, ...consumers]) {
     assert.equal(jobs[job]!["runs-on"], "xcode-27");
     assert.equal(jobs[job]!["continue-on-error"], undefined);
     const checkout = stepsOf(I, job).find(s => s.uses?.startsWith("actions/checkout@"));
     assert.deepEqual(checkout?.with, { "persist-credentials": "false" });
   }
-  for (const job of ["ios-tests", "ios-builds", "ios-card-proof"]) {
+  for (const job of consumers) {
     const mode = job === "ios-builds" ? "builds" : "tests";
     const steps = stepsOf(I, job);
     const xcode = steps.findIndex(s => s.run?.startsWith("xcodebuild "));
