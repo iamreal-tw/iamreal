@@ -4,6 +4,7 @@ import { after, before, test } from "node:test";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { block } from "../../worker/test/copy.ts";
 import { darkPicture, lightPicture } from "../../worker/test/face-pictures.ts";
+import { START, mustSubmit, newCard, publishG3, sub } from "../../worker/test/records.ts";
 import type { TestWorker } from "../../worker/test/harness.ts";
 import { publicationPage, submitPage, workPage } from "../src/work-pages.ts";
 import type { Work } from "../src/work.ts";
@@ -427,10 +428,11 @@ test("relisting takes fresh consent for the exact removal, topics and terms and 
     assert.equal((await remove("1")).status, 303);
     assert.ok((await page(path + "?state=unlisted")).includes(url));
     const form = await page(url);
-    for (const line of block("studio-publish.md", "重新上架")) assert.ok(form.includes(line), line);
+    const copy = block("studio-publish.md", "重新上架");
+    for (const line of copy) assert.ok(form.includes(line), line);
     const fields = relistFields(form);
     const { subject, ...unchecked } = fields;
-    assert.ok(subject && (await (await post(url, unchecked)).text()).includes('role="alert">請勾選至少一個分類，可複選。'));
+    assert.ok(subject && (await (await post(url, unchecked)).text()).includes('role="alert">' + copy[3]));
     for (const box of ["agree", "rights"]) assert.ok(form.includes('name="' + box + '" value="yes" required>'));
     for (const paragraph of publicationText) assert.ok(form.includes("<p>" + paragraph + "</p>"));
     for (const patch of [{ rights: "" }, { agree: "" }, { version: "1" }, { revision: "2" }, { publish: "bob" },
@@ -468,6 +470,8 @@ test("an unwritten relisting cannot reuse consent when only the studio has updat
   await withWorkers(async backEnd => {
     const path = await draft();
     assert.equal((await post(path + "/submit", consent)).status, 303);
+    // Keep the shared picture public so the failed PUT is the listing itself.
+    assert.equal((await post((await draft()) + "/submit", consent)).status, 303);
     await studio.mails();
     assert.equal((await post(path + "/takedown", { action: "confirm", version: "1" })).status, 303);
     const url = path + "/relist";
@@ -480,8 +484,8 @@ test("an unwritten relisting cannot reuse consent when only the studio has updat
     }
     await studio.setSettings(nextEdition);
     assert.equal((await post(url, { action: "retry", revision: fields.revision })).status, 409);
-    assert.ok((await backEnd.faces.now()).faces[0]!.unlistedAt);
-    assert.deepEqual((await studio.stored()).publications.map(p => p.result).sort(), ["listed", "refused"]);
+    assert.equal((await backEnd.faces.now()).faces.filter(f => f.unlistedAt).length, 1);
+    assert.deepEqual((await studio.stored()).publications.map(p => p.result).sort(), ["listed", "listed", "refused"]);
     assert.deepEqual(await studio.mails(), []);
     const form = await page(url);
     assert.ok(form.includes(nextEdition.SELF_PUBLISH_TERMS_SHA256));
@@ -497,6 +501,9 @@ test("a credit changed only at the back end invalidates the form and hides the o
     const url = path + "/relist";
     const fields = relistFields(await page(url));
     const { designer } = (await backEnd.faces.now()).faces[0]!;
+    await backEnd.setVerifier("stand-in");
+    await backEnd.setClock(START);
+    await mustSubmit(backEnd, await sub(backEnd, newCard(), await publishG3(backEnd), "threads:bob"), "threads first");
     const changed = await backEnd.fetch("/__test/faces/change-designer-threads", { method: "POST", body: JSON.stringify([designer, "bob"]) });
     assert.equal(await changed.json(), "saved");
     assert.equal((await post(url, fields)).status, 409);
