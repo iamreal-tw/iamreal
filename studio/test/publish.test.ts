@@ -4,6 +4,7 @@ import { after, before, test } from "node:test";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { block } from "../../worker/test/copy.ts";
 import { darkPicture, lightPicture } from "../../worker/test/face-pictures.ts";
+import { CARD_A, cardStarting } from "../../worker/test/pages.ts";
 import { START, mustSubmit, newCard, publishG3, sub } from "../../worker/test/records.ts";
 import type { TestWorker } from "../../worker/test/harness.ts";
 import { publicationPage, submitPage, workPage } from "../src/work-pages.ts";
@@ -181,6 +182,9 @@ test("a lost response locks edits and retries only the original operation, after
     assert.ok((await response.text()).includes(checkResult!));
   }
   await studio.setSettings({ REVIEW });
+  const fallback = await page("/account/delete");
+  assert.ok(fallback.includes(block("studio.md", "自行上下架後的刪除帳號頁")[2]!.split("。")[0]!));
+  assert.ok(fallback.includes("送出下架要求") && fallback.includes('href="/#works"'));
   await send("retry");
   assert.deepEqual(await studio.askedOfBackEnd(), []);
   await studio.setSettings(enabled);
@@ -356,6 +360,8 @@ test("the bound Workers publish the exact preview with no review, including ink 
     assert.equal(mails.length, 1);
     assert.ok(mails[0]!.text.includes("/faces/" + recovered.code));
 
+    const card = cardStarting(CARD_A);
+    await backEnd.faces.choose(card, face.code);
     // A request made before cutover is still actionable by its public code.
     await studio.setSettings({ REVIEW });
     assert.equal((await post(path + "/takedown", {})).status, 303);
@@ -380,6 +386,8 @@ test("the bound Workers publish the exact preview with no review, including ink 
     assert.equal(new Set(after.map(f => f.code)).size, 3);
     assert.ok(after.find(f => f.code === face.code)?.unlistedAt);
     assert.ok(after.some(f => f.designer !== face.designer && f.credit === "@bob"));
+    const choice = await backEnd.fetch("/__test/faces/chosen", { method: "POST", body: card });
+    assert.equal(await choice.json(), face.code);
   });
 });
 
@@ -541,7 +549,11 @@ test("an unwritten relisting cannot reuse consent when only the studio has updat
       await backEnd.faces.failWrites(false);
     }
     await studio.setSettings(nextEdition);
-    assert.equal((await post(url, { action: "retry", revision: fields.revision })).status, 409);
+    const retry = await post(url, { action: "retry", revision: fields.revision });
+    assert.equal(retry.status, 409);
+    const renewed = await retry.text();
+    assert.ok(renewed.includes(nextEdition.SELF_PUBLISH_TERMS_SHA256));
+    assert.ok(renewed.includes(block("studio.md", "作品的錯誤訊息").find(line => line.startsWith("卡面投稿及授權條款已更新"))!));
     assert.equal((await backEnd.faces.now()).faces.filter(f => f.unlistedAt).length, 1);
     assert.deepEqual((await studio.stored()).publications.map(p => p.result).sort(), ["listed", "listed", "refused"]);
     assert.deepEqual(await studio.mails(), []);
@@ -670,3 +682,19 @@ for (const removal of ["delete", "disable"]) {
     });
   });
 }
+
+test("a removal between a relisting and its reply changes the notification", async () => {
+  await studio.setSettings(enabled);
+  await studio.setBackEnd(null);
+  const path = await draft();
+  assert.equal((await post(path + "/submit", consent)).status, 303);
+  await studio.mails();
+  assert.equal((await post(path + "/takedown", { action: "confirm", version: "1" })).status, 303);
+  const url = path + "/relist";
+  const fields = relistFields(await page(url));
+  await studio.setSettings({ ...enabled, TEST_REMOVED_AFTER_RELIST: true });
+  assert.equal((await post(url, fields)).status, 303);
+  const mails = await studio.mails();
+  assert.equal(mails.length, 1);
+  assert.ok(mails[0]!.text.includes(block("studio-publish.md", "查回結果時已下架")[1]!));
+});

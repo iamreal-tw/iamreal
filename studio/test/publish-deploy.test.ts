@@ -47,6 +47,7 @@ async function checkTakedown(dir: string) {
       subjects: ["plants"], contrasts: [], pictureVersion: 1, revision: 2, reason: null, reasonRules: [], submitted: 0, listed: { code, picture, at: Date.parse(at) } };
     const owner = {
       accountOf: () => ({ designer, threads: "alice" }), work: () => work, works: () => [work],
+      pendingRelist: () => null, hasPendingPublication: () => false,
       listingQuery: () => ({ id, designer, code, at, sha256 }),
     };
     const env = {
@@ -66,6 +67,11 @@ async function checkTakedown(dir: string) {
     assert.ok(body.includes(">" + request + "</button>"));
     assert.ok(!body.includes(block("studio.md", "自行下架").at(-1)!));
     assert.ok(!body.includes('popovertarget="unlist"'));
+    const deletion = await studio.fetch(new Request(ORIGIN + "/account/delete", {
+      headers: { Cookie: "__Host-studio-session=" + "a".repeat(43) },
+    }), env, {});
+    assert.equal(deletion.status, 200);
+    assert.ok((await deletion.text()).includes(request));
   } finally {
     hooks.deregister();
   }

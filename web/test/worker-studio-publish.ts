@@ -145,6 +145,13 @@ await withStudio("worker-studio-publish", async ctx => {
   const deletion = 'a[href="/account/delete"]';
   await loads(page, () => page.click(deletion));
   const advice = block("studio.md", "自行上下架後的刪除帳號頁").map(line => line.replace(/\[([^\]]+)\]\(網址\)/g, "$1"));
+  await studio.setSettings({ STUDIO: settings.STUDIO });
+  await reload();
+  const fallback = await page.text("main");
+  assert.ok(fallback.includes(advice[2]!.split("。")[0]!) && fallback.includes("送出下架要求"));
+  await baseline("publish-rollback", { focus: 'main a[href="/#works"]' });
+  await studio.setSettings(settings);
+  await reload();
   const warning = await page.text("main");
   for (const line of advice) assert.ok(warning.includes(line), line);
   assert.ok(!warning.includes("送出下架要求"));
@@ -156,8 +163,9 @@ await withStudio("worker-studio-publish", async ctx => {
   assert.ok(await ctx.visible("[value=check]"));
   await studio.setBackEnd(null);
   const updated = [...publicationText, "新版條款。"];
-  await studio.setSettings({ ...settings, publicationText: updated,
-    SELF_PUBLISH_TERMS_SHA256: createHash("sha256").update(updated.join("")).digest("hex") });
+  const nextEdition = { ...settings, publicationText: updated,
+    SELF_PUBLISH_TERMS_SHA256: createHash("sha256").update(updated.join("")).digest("hex") };
+  await studio.setSettings(nextEdition);
   await loads(page, () => page.clickButton("查詢上架結果"));
   assert.ok(!await ctx.visible("[value=retry]"));
   await baseline("publish-expired", { focus: "[value=renew]" });
@@ -169,7 +177,7 @@ await withStudio("worker-studio-publish", async ctx => {
   await baseline("publish-mail", { error: "[role=alert]" });
   await loads(page, () => page.click('main a[href^="/works/"]'));
   await baseline("publish-listed", { focus: 'a[href*="/faces/d-standin0"]' });
-  await unlist(ctx, settings, () => confirmation("relist"));
+  await unlist(ctx, settings, nextEdition, () => confirmation("relist"));
 
   await page.goto(ORIGIN + "/account/delete");
   await loads(page, () => page.click('main a[href="/account"]'));

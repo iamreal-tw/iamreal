@@ -1011,6 +1011,14 @@ export class Accounts extends DurableObject<Env> {
     return inserted.rowsWritten ? grant : null;
   }
 
+  /** Pending grants survive a temporary rollback to review. */
+  async hasPendingPublication(token: string, time: number): Promise<boolean> {
+    const designer = this.#confirmed(await tokenHash(token), time);
+    return !!designer && this.ctx.storage.sql.exec(
+      `SELECT 1 FROM publications p JOIN works w ON w.id = p.work
+       WHERE w.designer = ? AND p.result IN ('pending', 'relisting') LIMIT 1`, designer).toArray().length > 0;
+  }
+
   async pendingRelist(token: string, id: string, time: number): Promise<RelistGrant | null> {
     const designer = this.#confirmed(await tokenHash(token), time);
     const row = this.ctx.storage.sql.exec<{ snapshot: string }>(
@@ -1021,7 +1029,7 @@ export class Accounts extends DurableObject<Env> {
 
   /** Claim and send in the same queue as deletion, disabling and email changes.
    * A late reply can neither recreate the work nor mail a former address. */
-  completePublication(setting: StudioSetting, designer: string, id: string, operation: string,
+  completePublication(setting: StudioSetting, { designer, id, operation }: Omit<PublicationQuery, "revision">,
     receipt: { code: string; picture: string; unlisted: boolean } & ({ at: string; series: string | null } | { relisted: true })):
     Promise<"listed" | "pending" | "not_mailed"> {
     return this.#oneAccountChange(designer, async () => {

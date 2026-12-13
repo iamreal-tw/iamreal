@@ -3,7 +3,7 @@ import { block } from "../../worker/test/copy.ts";
 import { loads, type StudioBrowser } from "./worker-studio-browser.ts";
 
 /** Continue with the work just published by the designer. */
-export async function unlist(ctx: StudioBrowser, settings: Record<string, unknown>, confirmation: () => Promise<void>) {
+export async function unlist(ctx: StudioBrowser, settings: Record<string, unknown>, nextEdition: Record<string, unknown>, confirmation: () => Promise<void>) {
   const { studio, page, browser, keyPress, baseline, here } = ctx;
   const [, count, unknown, impact, restore, licence, cache] = block("studio.md", "自行下架");
   const [pending] = block("studio.md", "自行下架", 1);
@@ -101,13 +101,26 @@ export async function unlist(ctx: StudioBrowser, settings: Record<string, unknow
   await loads(page, () => page.click("#relist"));
   await submit();
   await baseline("relist-pending", { focus: "[value=check]" });
-  await studio.setSettings(settings);
+  await studio.setSettings(nextEdition);
   await loads(page, () => keyPress("Enter", 13));
+  await baseline("relist-expired", { focus: "[value=renew]" });
+  await loads(page, () => keyPress("Enter", 13));
+  assert.ok(await blank());
+  await baseline("relist-renew", { error: "[role=alert]" });
+  const closed = await studio.askedOfBackEnd();
+  assert.deepEqual(closed.map(r => r.method), ["relist", "relistStatus", "relistStatus", "relist"]);
+  assert.equal(closed[3]!.cancel, true);
+  assert.equal(closed[3]!.operation, closed[0]!.operation);
+  await studio.setSettings({ ...nextEdition, TEST_RELIST_LOST: true });
+  await submit();
+  await studio.setSettings(nextEdition);
+  await loads(page, () => page.click("[value=check]"));
   await baseline("relist-retry", { focus: "[value=retry]" });
   await loads(page, () => keyPress("Enter", 13));
   assert.equal(await here(), detail + "?state=unlisted");
   const sent = await studio.askedOfBackEnd();
-  assert.deepEqual(sent.map(r => r.method), ["relist", "relistStatus", "relistStatus", "relist"]);
+  assert.deepEqual(sent.map(r => r.method), ["relist", "relistStatus", "relistStatus", "relist", "relistStatus"]);
+  assert.notEqual(sent[0]!.operation, closed[0]!.operation);
   assert.deepEqual(sent[0], sent[3]);
   assert.deepEqual(Object.keys(sent[0]!).sort(), ["agree", "categories", "code", "designer", "method", "operation", "restoreVersion", "rights", "terms", "version"]);
   await baseline("relist-done", { focus: 'a[href*="/faces/d-standin0"]' });

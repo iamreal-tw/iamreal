@@ -92,10 +92,17 @@ export async function listWork(env: Env, setting: StudioSetting, id: string): Pr
   return { came: (await sendMail(env, setting, kept.email, { kind: "listed", code, picture })) ? "listed" : "not_mailed" };
 }
 
-export type PublicationResult = "listed" | "not_mailed" | "pending" | "retry" | "refused";
+export type PublicationResult = "listed" | "not_mailed" | "pending" | "retry" | "refused" | "expired" | "renew";
+
+/** An empty edition can never authorize a write, even on the older back
+ * end. Its licence refusal closes this operation in the write queue.
+ * A concurrent reservation wins, so the caller must still check status. */
+function closeExpiredPublication(backend: AskedByStudio, work: Publication) {
+  return backend.publish({ ...work, terms: "" });
+}
 
 /** A check never publishes. Even an explicit retry must check first. */
-export async function publishWork(env: Env, setting: StudioSetting, work: Publication, action: "publish" | "check" | "retry" | "renew"): Promise<PublicationResult | "expired" | "renew"> {
+export async function publishWork(env: Env, setting: StudioSetting, work: Publication, action: "publish" | "check" | "retry" | "renew"): Promise<PublicationResult> {
   const { id, designer, operation, revision } = work;
   const query = { id, designer, operation, revision };
   const accounts = accountsOf(env);
@@ -119,10 +126,7 @@ export async function publishWork(env: Env, setting: StudioSetting, work: Public
         if (edition.hash !== work.terms) {
           if (status.result !== "not_written") return "pending";
           if (action !== "renew") return "expired";
-          // An empty edition can never authorize a write, even on the older
-          // back end. Its licence refusal closes this operation in the write
-          // queue. A concurrent reservation wins, so check the receipt again.
-          answer = await backend.publish({ ...work, terms: "" });
+          answer = await closeExpiredPublication(backend, work);
           if (answer.came !== "refused") return "pending";
         } else {
           if (action !== "retry") return "retry";
@@ -160,23 +164,33 @@ export async function publishWork(env: Env, setting: StudioSetting, work: Public
       return "pending";
     }
   }
-  return accounts.completePublication(setting, designer, id, operation, { code, series, picture, at, unlisted });
+  return accounts.completePublication(setting, query, { code, series, picture, at, unlisted });
 }
 
 /** Checks are read-only at the back end. A retry sends only the stored grant. */
 export async function relistWork(env: Env, setting: StudioSetting, id: string, picture: string,
-  grant: RelistGrant, action: "confirm" | "check" | "retry"): Promise<PublicationResult> {
+  grant: RelistGrant, action: "confirm" | "check" | "retry" | "renew"): Promise<PublicationResult> {
   const { designer, code, operation, version, restoreVersion } = grant;
   const backend = env.BACK_END as unknown as AskedByStudio;
   const accounts = accountsOf(env);
   try {
     const query = { designer, code, operation, version, restoreVersion };
-    let status = action === "confirm" ? await backend.relist(grant) : await backend.relistStatus(query);
+    // A fresh grant has never been sent. Every later attempt must look it up.
+    let status = action === "confirm" ? { result: "not_written" as const } : await backend.relistStatus(query);
     if (status.result === "recover" || status.result === "not_written") {
-      if (action === "check") return "retry";
-      if (action !== "retry") return "pending";
-      const current = (await publicationTerms(env))?.hash === grant.terms;
-      status = await backend.relist(current ? grant : { ...query, cancel: true });
+      const edition = await publicationTerms(env);
+      if (!edition) return "pending";
+      const expired = edition.hash !== grant.terms;
+      if (expired && status.result === "not_written" && action !== "renew") return "expired";
+      if (action === "check" || (!expired && action === "renew")) return "retry";
+      const answer = await backend.relist(expired ? { ...query, cancel: true } : grant);
+      if (answer.result === "refused") {
+        await accounts.finishRelist(id, operation, "refused");
+        return expired ? "renew" : "refused";
+      }
+      if (answer.result !== "written") return "pending";
+      status = await backend.relistStatus(query);
+      if (status.result !== "written" || answer.at !== status.at || status.version < answer.version) return "pending";
     }
     if (status.result === "refused") {
       await accounts.finishRelist(id, operation, "refused");
@@ -185,7 +199,7 @@ export async function relistWork(env: Env, setting: StudioSetting, id: string, p
     if (status.result !== "written" || !isListingTime(status.at) || !Number.isSafeInteger(status.version) ||
         status.version <= version || !isListingTime(status.current.at) ||
         (status.version === version + 1 && (status.current.state !== "listed" || status.current.at !== status.at))) return "pending";
-    return await accounts.completePublication(setting, designer, id, operation,
+    return await accounts.completePublication(setting, { designer, id, operation },
       { relisted: true, code, picture, unlisted: status.current.state === "unlisted" });
   } catch {
     return "pending";
