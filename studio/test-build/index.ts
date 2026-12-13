@@ -168,6 +168,7 @@ const backEnd: AskedByStudio = {
   },
   async organizeStatus(query) {
     asked.push({ method: "organizeStatus", ...query });
+    if (backEndDoes === "throws") throw new Error("no answer");
     if (testSettings.TEST_SERIES_LOST) return { result: "unavailable" };
     return { result: "not_written" };
   },

@@ -6,6 +6,7 @@ import { block } from "../../worker/test/copy.ts";
 import { darkPicture, lightPicture } from "../../worker/test/face-pictures.ts";
 import { CARD_A, cardStarting, getPage, pagesWorld, r } from "../../worker/test/pages.ts";
 import { START, mustSubmit, newCard, publishG3, sub } from "../../worker/test/records.ts";
+import { seriesOperation } from "../../worker/src/studio-listing.ts";
 import { FACE_CACHE, faceKey } from "../../worker/src/face-list.ts";
 import type { TestWorker } from "../../worker/test/harness.ts";
 import { WORK_PROBLEMS, publicationPage, submitPage, workPage } from "../src/work-pages.ts";
@@ -968,6 +969,32 @@ test("reload closes an unwritten first operation before releasing the draft, eve
     const rows = (await studio.stored()).publications;
     assert.equal(rows.length, 2);
     assert.ok(rows.some(row => row.operation !== old!.operation && row.result === "listed"));
+  });
+});
+
+test("organize shows a delayed move after an earlier read found no write", async () => {
+  await withWorkers(async backEnd => {
+    const path = await draft();
+    await post(path + "/submit", consent);
+    const { designer, code } = (await backEnd.faces.now()).faces[0]!;
+    assert.ok(designer);
+    const url = path + "/series";
+    const version = async () => Number(/name="version" value="(\d+)"/.exec(await page(url))![1]);
+    const delayed = async (change: { kind: "create"; name: string } | { kind: "move"; series: null }) => {
+      const edit = { designer, code, version: await version(), change };
+      const operation = await seriesOperation(path.split("/").at(-1)!, edit);
+      const res = await backEnd.fetch("/__test/faces/organize", { method: "POST", body: JSON.stringify({ ...edit, operation }) });
+      assert.equal((await res.json() as { result: string }).result, "written");
+    };
+    assert.ok(!(await page(path)).includes("遠山"));
+    await delayed({ kind: "create", name: "遠山" });
+    assert.ok((await page(path)).includes("遠山"));
+    assert.ok((await page(url)).includes("遠山"));
+    assert.ok((await page("/")).includes("遠山"));
+    await delayed({ kind: "move", series: null });
+    await page("/");
+    assert.equal((await studio.stored()).works.find(w => path.endsWith(String(w.id)))!.series, null);
+    assert.ok(!(await page(path)).includes("遠山"));
   });
 });
 

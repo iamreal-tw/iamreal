@@ -176,6 +176,18 @@ function currentName(work: Work, status: ListingStatus): Work {
   return isWords(name, WORK_NAME_MOST) && name !== work.name ? { ...work, name } : work;
 }
 
+/** Match private series keys to the current public membership, including a late move. */
+async function currentMembership(env: Env, token: string, work: Work, status: ListingStatus | undefined,
+  groups?: readonly { id: string; code: string | null }[]): Promise<Work | null> {
+  if (status?.result !== "written" || !status.organize || !work.listed) return work;
+  const accounts = accountsOf(env);
+  const time = now().getTime();
+  const known = work.series && (groups ?? await accounts.series(token, time)).find(s => s.id === work.series?.id)?.code;
+  const code = status.organize.current;
+  if (known === code) return work;
+  return accounts.refreshMembership(token, time, work.id, work.revision, code);
+}
+
 /** Only the owner's status reply distinguishes a restriction from voluntary removal. */
 function wallStatus(status: ListingStatus): WallStatus {
   if (status.result !== "written") return "unknown";
@@ -208,7 +220,7 @@ async function listingStatuses(env: Env, works: readonly Work[], view: { token: 
     const status = receipts.get(work.id);
     return status ? currentName(work, status) : work;
   });
-  return { statuses, displayed };
+  return { statuses, displayed, receipts };
 }
 
 async function showDesk({ env, setting, request }: Asked, { token, account }: Designer, problem: WorkProblem | null = null): Promise<Response> {
@@ -218,8 +230,17 @@ async function showDesk({ env, setting, request }: Asked, { token, account }: De
   const [works, groups] = await Promise.all([accounts.works(token, time), accounts.series(token, time)]);
   const status = problem === null ? 200 : statusOf(problem);
   const query = new URL(request.url).searchParams;
-  const { statuses, displayed } = await listingStatuses(env, works, { token });
-  const body = deskPage(setting, account, displayed, problem, statuses, query.get("state"), query.get("series"), groups);
+  const { statuses, displayed, receipts } = await listingStatuses(env, works, { token });
+  let moved = false;
+  for (const [index, work] of displayed.entries()) {
+    const current = await currentMembership(env, token, work, receipts.get(work.id), groups);
+    if (!current) statuses.set(work.id, "unknown");
+    else if (current !== work) {
+      displayed[index] = { ...current, name: work.name };
+      moved = true;
+    }
+  }
+  const body = deskPage(setting, account, displayed, problem, statuses, query.get("state"), query.get("series"), moved ? await accounts.series(token, time) : groups);
   return hasNewPictureForm(works)
     ? answer(status, { ...EDITOR_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body)
     : page(status, body);
@@ -270,7 +291,7 @@ async function reloadWork(asked: WorkRequest, { token }: Designer, work: Work): 
   } else if (work.listed) {
     const copy = new URL(asked.request.url).searchParams.get("copy");
     if (copy && isUploadOperation(copy)) {
-      const status = await accounts.draftUploadStatus(token, time, `copy/${id}/${copy}`).catch(() => null);
+      const status = await accounts.draftUploadStatus(token, time, copyOperation(id, copy)).catch(() => null);
       if (!status) return unavailableWork(asked, work);
       if (status.result && "id" in status.result) return seeOther(workAddress(status.result.id));
     }
@@ -346,7 +367,9 @@ async function showWork(
     if (!current || await accounts.pendingSeries(token, work.id, time) || await accounts.pendingRename(token, work.id, time) || await accounts.pendingRelist(token, work.id, time)) {
       return unavailableWork(asked, work, mailFailed);
     }
-    const body = workPage(asked.setting, listing ? currentName(work, listing) : work, problem, {
+    const updated = selfUnlist ? await currentMembership(asked.env, token, work, listing) : work;
+    if (!updated) return unavailableWork(asked, work, mailFailed);
+    const body = workPage(asked.setting, listing ? currentName(updated, listing) : updated, problem, {
       previewAccount: asked.previewAccount, designer: asked.designer, wallFilter, topics: choices, works: displayed, statuses, takedownSent, mailFailed,
       listing, proofs, selfUnlist,
     });
@@ -553,6 +576,8 @@ async function upload({ request, env }: Asked, { token }: Designer, another: boo
   }
 }
 
+const copyOperation = (id: string, nonce: string) => `copy/${id}/${nonce}`;
+
 async function copyWork(asked: WorkRequest, { token }: Designer, work: Work): Promise<Response> {
   const { request, env, setting, designer } = asked;
   if (!await publicationTerms(env)) return text(404, "not found\n");
@@ -566,7 +591,7 @@ async function copyWork(asked: WorkRequest, { token }: Designer, work: Work): Pr
   if (!designer || work.state !== "listed" || !work.listed) return failure("refused", 409);
 
   const accounts = accountsOf(env);
-  const operation = `copy/${work.id}/${nonce}`;
+  const operation = copyOperation(work.id, nonce);
   const admission = await accounts.checkDraftCopy(token, now().getTime(), operation);
   if (admission === "changed") return seeOther("/login");
   if (admission !== null) return typeof admission === "string" ? failure(admission, statusOf(admission)) : result(admission);
