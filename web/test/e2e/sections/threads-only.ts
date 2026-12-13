@@ -13,7 +13,7 @@ import { day, nextPagesOn, setDay, today } from "../tools/days.ts";
 import { componentCount, recordCount, popupCount, challengeCount } from "../tools/counts.ts";
 import { messageText, step, waitStep } from "../tools/screen.ts";
 import { type AccountsSeen, typeRows, waitConfirm, waitAccounts, rowsOnScreen } from "../tools/accounts.ts";
-import { screenshot, screenshotConfirm } from "../tools/screenshots.ts";
+import { atConfirmationWidth, screenshot, screenshotConfirm } from "../tools/screenshots.ts";
 import { rewrite, intercept } from "../tools/intercept.ts";
 import { tryStep } from "../tools/try-step.ts";
 import { tabsOpen, changeFace } from "../tools/faces.ts";
@@ -64,10 +64,8 @@ await tryStep("Threads only: a first declaration (the field alone)", async () =>
   const longest = "w".repeat(30);
   await typeRows({ [THREADS]: longest });
   checkConfirm("one platform, 30 letters", await waitConfirm(), [[THREADS, THREADS_NAME, at(longest), [K.first]]], C.app_sign.button_publish_proof, THREADS_NAME);
-  try {
-    for (const width of [1280, 390, 320]) {
-      await page.send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 1000 });
-      await sleep(300);
+  for (const width of [1280, 390, 320]) {
+    await atConfirmationWidth(width, 844, async () => {
       const fits = await page.eval<{ words: number; frame: number; lines: number; page: number }>(`(() => {
         const e = document.querySelector("[data-framed-account]");
         const range = document.createRange();
@@ -78,9 +76,7 @@ await tryStep("Threads only: a first declaration (the field alone)", async () =>
       })()`);
       check(fits.words <= fits.frame - 18 && fits.lines === 1 && fits.page <= 0, `step 5, an account of 30 letters, ${width} wide: on one line inside the frame ${JSON.stringify(fits)}`);
       await screenshot(`single-5-confirm-longest-${width}`);
-    }
-  } finally {
-    await page.send("Emulation.clearDeviceMetricsOverride");
+    });
   }
   await page.clickButton(C.common.back);
   await waitAccounts();

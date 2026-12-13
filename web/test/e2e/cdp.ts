@@ -253,6 +253,9 @@ export class Page {
       return {
         path: location.pathname, ready: document.readyState, viewport: [innerWidth, innerHeight],
         visibility: document.visibilityState, hasFocus: document.hasFocus(), activeElement: describe(document.activeElement),
+        step: document.querySelector("[data-step]")?.getAttribute("data-step"),
+        items: [...document.querySelectorAll("[data-item][data-state]")].slice(0, 10).map(el =>
+          [el.getAttribute("data-item"), el.getAttribute("data-state")]),
         rows: [...document.querySelectorAll("[data-phase]")].slice(0, 10).map(row =>
           ({ phase: row.dataset.phase, input: describe(row.querySelector("input")) })),
       };
