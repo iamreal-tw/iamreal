@@ -34,7 +34,7 @@ after(() => worker.close());
 const sha256 = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 const fields = (code: string, more: Partial<Record<keyof FaceFields, unknown>> = {}): Record<string, unknown> => ({ code, name: "測試的卡面", credit: "島民證明提供", creditUrl: "", ink: "light", shade: true, licence: "repository", designer: "official", series: null, ...more });
 const faceFiles = async (): Promise<string[]> => (await worker.files("faces/")).map((f) => f.key);
-const listFile = async (): Promise<string> => new TextDecoder().decode((await worker.files(FACES_KEY))[0]?.bytes ?? new Uint8Array());
+const listFile = async (from = worker): Promise<string> => new TextDecoder().decode((await from.files(FACES_KEY))[0]?.bytes ?? new Uint8Array());
 /** The version of the link preview of a card drawn with the face `face`. */
 const versionOf = (face: string, account: string, checked: string, ordinal: number): string => createHash("sha256").update(`iamreal card image ${DRAWING}\nface ${face}\naccount ${account}\nchecked ${checked}\nordinal ${ordinal}\nover none\n`).digest("hex").slice(0, 12);
 
@@ -90,8 +90,8 @@ test("a failed measurement keeps an unlisted face and its files private", async 
   assert.deepEqual(await own.files("faces/"), history, "only the unchanged listing history is public");
 });
 
-/** Re-encode the same pixels using unfiltered rows instead of the Worker's Sub filter. */
-function legacyCopy(bytes: Uint8Array, changePixel = false): Uint8Array {
+/** Use unfiltered rows instead of the Worker's Sub filter, optionally changing one channel of one pixel. */
+function legacyCopy(bytes: Uint8Array, { changePixel = false } = {}): Uint8Array {
   const { width, height, rgb } = readPng(bytes);
   if (changePixel) rgb[0] = rgb[0]! ^ 1;
   const rows = Array.from({ length: height }, (_, y) => rgb.subarray(y * width * 3, (y + 1) * width * 3));
@@ -106,15 +106,15 @@ test("a differently encoded page copy permits unlisting and relisting the origin
   const old = legacyCopy(page.bytes);
   assert.notEqual(sha256(old), sha256(page.bytes));
   await own.putFile(key, old, page.cacheControl, page.contentType);
-  const history = async () => new TextDecoder().decode((await own.files(FACES_KEY))[0]!.bytes);
   const codes = async () => {
     const list = await (await own.fetch("/api/v1/faces")).json() as { faces: { code: string }[] };
     return list.faces.map(f => f.code);
   };
-  const before = await history();
+  const before = await listFile(own);
+  assert.ok(before.length > 0);
   assert.deepEqual(await codes(), ["bear"]);
   assert.equal(await own.faces.unlist("bear"), "done");
-  const after = await history();
+  const after = await listFile(own);
   assert.ok(after.startsWith(before));
   assert.deepEqual(JSON.parse(after.slice(before.length)), { action: "unlist", code: "bear", time: facesOfLines(after)[0]!.unlistedAt });
   assert.deepEqual(await codes(), []);
@@ -130,6 +130,21 @@ test("a differently encoded page copy permits unlisting and relisting the origin
   assert.deepEqual(await codes(), ["bear"]);
   assert.deepEqual((await own.files(faceKey(sha)))[0]!.bytes, dark);
   assert.deepEqual((await own.files(key))[0]!.bytes, page.bytes);
+});
+
+test("relisting a shared face refreshes a differently encoded public copy even with current cache headers", async t => {
+  const own = await listedBear(t);
+  assert.equal((await own.faces.list(fields("owl"), ["animals"], dark)).listed, true);
+  const sha = sha256(dark);
+  const key = facePageCopyKey(sha);
+  const page = (await own.files(key))[0]!;
+  const old = legacyCopy(page.bytes);
+  await own.putFile(key, old, FACE_CACHE, "image/png");
+  assert.equal(await own.faces.unlist("bear"), "done");
+  assert.equal(sha256((await own.files(key))[0]!.bytes), sha256(old), "owl still uses the public copy");
+  assert.equal(await own.faces.relist("bear"), "done");
+  assert.equal(sha256((await own.files(key))[0]!.bytes), sha256(page.bytes));
+  assert.equal(sha256((await own.files(faceKey(sha)))[0]!.bytes), sha);
 });
 
 test("missing cache and content type metadata do not prevent unlisting", async t => {
@@ -148,7 +163,7 @@ test("a missing or wrong original and a one-pixel page mismatch stop unlisting b
   const original = faceKey(sha);
   const page = facePageCopyKey(sha);
   const copy = (await own.files(page))[0]!.bytes;
-  const wrong = legacyCopy(copy, true);
+  const wrong = legacyCopy(copy, { changePixel: true });
   const refused = async (key: string, reason: string) => {
     const before = await own.files("faces/");
     const privateFiles = await own.connectionLog();

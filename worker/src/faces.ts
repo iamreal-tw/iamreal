@@ -127,6 +127,7 @@ interface CheckedFile {
   readonly bytes: Uint8Array;
   readonly expected: string;
   readonly existing: R2Object | null;
+  readonly current: boolean;
   readonly archived: boolean;
 }
 
@@ -1472,6 +1473,7 @@ export class Faces extends DurableObject<Env> {
     const archiveKey = archivedFaceKey(key);
     const existing = await inTime(this.bucket.get(key)).catch(failedPicture("read", key));
     const archive = await inTime(this.env.CONNECTION_LOG.get(archiveKey)).catch(failedPicture("read", archiveKey));
+    let current = existing?.httpMetadata?.cacheControl === FACE_CACHE;
     let bytes = "pageCopy" in source ? source.pageCopy : source.original;
     for (const object of [existing, archive]) {
       if (!object) continue;
@@ -1484,18 +1486,20 @@ export class Faces extends DurableObject<Env> {
         if (!await samePagePixels(stored, page).catch(failedPicture("decode_page", object.key))) {
           throw new PictureFailure("pixel_mismatch", object.key);
         }
+        if (object === existing) current = false;
       }
       if (!page) bytes = stored;
     }
     if (!bytes) throw new PictureFailure("missing_original", key);
     if (!existing && !archive && !page && await digest(bytes) !== expected) throw new PictureFailure("hash_mismatch", key);
-    return { key, bytes, expected, existing, archived: archive !== null };
+    return { key, bytes, expected, existing, current, archived: archive !== null };
   }
 
   async #storedPictures(sha256: string) {
     const original = await this.#checkedFile(sha256);
     const picture = await readPng(original.bytes, FACE_WIDTH, FACE_HEIGHT).catch(failedPicture("decode_original", original.key));
-    const page = await this.#checkedFile(sha256, { pageCopy: await pageCopyOf(picture) });
+    const pageCopy = await pageCopyOf(picture).catch(failedPicture("encode_page", facePageCopyKey(sha256)));
+    const page = await this.#checkedFile(sha256, { pageCopy });
     return { picture, files: [original, page] };
   }
 
@@ -1513,19 +1517,19 @@ export class Faces extends DurableObject<Env> {
     for (const file of files) await this.#publishPicture(file);
   }
 
-  async #publishPicture({ key, expected, existing, bytes }: CheckedFile): Promise<void> {
+  async #publishPicture({ key, expected, existing, current, bytes }: CheckedFile): Promise<void> {
+    if (current) return;
     const bucket = this.bucket;
-    if (existing?.httpMetadata?.cacheControl === FACE_CACHE) return;
     const onlyIf = existing === null ? new Headers({ "If-None-Match": "*" }) : { etagMatches: existing.etag };
     try {
       await bucket.put(key, bytes, { httpMetadata: PICTURE_METADATA, onlyIf });
     } catch {
       // The write may have succeeded before its reply was lost.
     }
-    const saved = await inTime(bucket.get(key));
-    if (saved?.httpMetadata?.cacheControl !== FACE_CACHE || await digest(new Uint8Array(await inTime(saved.arrayBuffer()))) !== expected) {
-      throw new PictureFailure("publish", key);
-    }
+    const saved = await inTime(bucket.get(key)).catch(failedPicture("read", key));
+    if (saved?.httpMetadata?.cacheControl !== FACE_CACHE) throw new PictureFailure("publish", key);
+    const written = await inTime(saved.arrayBuffer()).catch(failedPicture("read_body", key));
+    if (await digest(new Uint8Array(written)) !== expected) throw new PictureFailure("publish", key);
   }
 
   /** Finish interrupted moves against the current listing state. */
@@ -1835,16 +1839,22 @@ async function samePagePixels(stored: Uint8Array, fresh: Uint8Array): Promise<bo
   return equalBytes(a.rgb, b.rgb);
 }
 
+type PictureFailureReason =
+  | "read" | "read_body" | "decode_original" | "decode_page" | "encode_page"
+  | "missing_file" | "missing_public_original" | "missing_original" | "missing_archive"
+  | "hash_mismatch" | "pixel_mismatch" | "unconfirmed_last_reference"
+  | "archive" | "publish" | "delete_public";
+
 /** Log only our own reason and object key, never a bucket's error message or file contents. */
 class PictureFailure extends Error {
   readonly key?: string;
-  constructor(reason: string, key?: string, cause?: unknown) {
+  constructor(reason: PictureFailureReason, key?: string, cause?: unknown) {
     super(reason, { cause });
     this.key = key;
   }
 }
 
-function failedPicture(reason: string, key?: string) {
+function failedPicture(reason: PictureFailureReason, key?: string) {
   return (cause: unknown): never => { throw new PictureFailure(reason, key, cause); };
 }
 
