@@ -228,17 +228,17 @@ async function turnSwitch(asked: Asked, turn: Turn): Promise<Response> {
     page(status, cardProofsPage(await frameOf(asked, { switches: current }), current, issue));
   if (admin === null) return show(503, switches, "unavailable");
   if ((turn === "pause") === admin.paused || (turn === "change_reason" && admin.pauseReason === pauseReason)) {
-    if (turn === "change_reason") return problem(asked, 409, "停止原因未變更。請確認管理後台的開關狀態。", back);
+    if (turn === "change_reason" && !form.has("confirm")) return problem(asked, 409, "停止原因未變更。請確認管理後台的開關狀態。", back);
     return show(409, switches, "stale");
   }
 
   // Bind the confirmation to the exact content and both switches. This is
   // a comparison, not authorization: both POSTs go through the same checks.
   const change = { turn, reason, pauseReason };
-  const snapshot = JSON.stringify([asked.setting.host, change, admin.pauseReason, admin.reason, switches.setting]);
+  const snapshot = JSON.stringify({ host: asked.setting.host, change, admin, setting: switches.setting });
   const digest = hexOf(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(snapshot))));
   if (!form.has("confirm")) {
-    return page(200, confirmSwitchPage(await frameOf(asked, { switches }), switches, change, digest));
+    return page(200, confirmSwitchPage(await frameOf(asked, { switches }), { ...switches, admin }, change, digest));
   }
   if (form.get("confirm") !== digest) return show(409, switches, "stale");
   const turned = await orNull("turn_switch", () => cardProofsSwitchOf(env).turn(turn, reason, pauseReason, admin));

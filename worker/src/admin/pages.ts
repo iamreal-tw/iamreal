@@ -21,7 +21,7 @@
 import type { Client } from "iamreal-protocol/counts.ts";
 import type { Face } from "../face-list.ts";
 import { type Html, html, thousands } from "../pages/html.ts";
-import { DATA_ORIGINS } from "../headers.ts";
+import { ADMIN_HOSTS } from "../headers.ts";
 import { type Turn, type CardProofsSwitchState, PAUSES_KEY, REASON_MOST } from "../card-proofs-switch.ts";
 import { type PauseReason, pauseReasonFromSetting } from "../settings.ts";
 import { FEEDBACK_KEPT_DAYS } from "../feedback.ts";
@@ -395,9 +395,12 @@ ${s.admin === null ? html`<span>${UNREADABLE}</span>` : html``}</div>
 }
 
 function publicRecord(host: string): Html {
-  const data = host === "admin.iamreal.tw" ? DATA_ORIGINS.production : host === "test-admin.iamreal.tw" ? DATA_ORIGINS.test : null;
-  return data === null ? html`` : html`<a class="next" href="${data}/${PAUSES_KEY}" rel="noreferrer">查看公開紀錄</a>`;
+  const url = host === ADMIN_HOSTS.production ? "https://data.iamreal.tw/card-proof-pauses.jsonl"
+    : host === ADMIN_HOSTS.test ? "https://test-data.iamreal.tw/card-proof-pauses.jsonl" : null;
+  return url === null ? html`` : html`<a class="next" href="${url}" rel="noreferrer">查看公開紀錄</a>`;
 }
+
+const settingState = (setting: PauseReason | null | undefined): Html => setting === undefined ? html`${SETTING_INVALID}` : stateOf(setting);
 
 function switchForm(turn: Turn, admin: CardProofsSwitchState): Html {
   const { path, name } = ACTIONS[turn];
@@ -426,14 +429,14 @@ ${issue ? html`<p class="said" role="alert">${WARNINGS[issue]}</p>` : html``}
 <h2>兩個開關</h2>
 <table class="device">
 <tr><th>管理後台的開關</th><td>${admin ? stateOf(admin.pauseReason) : html`讀不到`}</td></tr>
-<tr><th>Cloudflare 設定值</th><td>${setting === undefined ? html`${SETTING_INVALID}` : stateOf(setting)} <code>CARD_PROOFS_PAUSED</code></td></tr>
+<tr><th>Cloudflare 設定值</th><td>${settingState(setting)} <code>CARD_PROOFS_PAUSED</code></td></tr>
 <tr><th>實際狀態</th><td>${effective(s)}</td></tr>
 </table>
 ${admin?.paused ? html`<p class="switch-reason">${whyStopped({ admin, setting: undefined })}</p>` : html``}
 ${setting ? html`<p class="said">${OTHER_STOP}</p>` : html``}
 <p>任一開關停止，就會停止收過卡。</p>
 <p class="due">管理後台只能改自己的開關。Cloudflare 的設定值要在儀表板修改，部署時會套用 <code>wrangler.jsonc</code> 的值。</p>
-<a class="next" href="/admin/card-proofs#status">${CHECK}</a>
+<form method="get" action="/admin/card-proofs"><button class="press" type="submit">${CHECK}</button></form>
 </section>
 <section class="panel">
 <h2>公開紀錄</h2>
@@ -453,7 +456,7 @@ interface SwitchChange {
   readonly reason: string;
 }
 
-export function confirmSwitchPage(frame: Frame, s: Switches, change: SwitchChange, digest: string): string {
+export function confirmSwitchPage(frame: Frame, s: Switches & { admin: CardProofsSwitchState }, change: SwitchChange, digest: string): string {
   const { turn, pauseReason, reason } = change;
   const { path, name } = ACTIONS[turn];
   const setting = pauseReasonFromSetting(s.setting);
@@ -462,8 +465,8 @@ export function confirmSwitchPage(frame: Frame, s: Switches, change: SwitchChang
   return layout(name, frame, html`<section class="switch-check">
 <h1>確認${name}</h1>
 <table class="device">
-<tr><th>管理後台的開關</th><td>${stateOf(s.admin!.pauseReason)} → ${stateOf(next)}</td></tr>
-<tr><th>Cloudflare 設定值</th><td>${setting === undefined ? html`${SETTING_INVALID}` : stateOf(setting)}</td></tr>
+<tr><th>管理後台的開關</th><td>${stateOf(s.admin.pauseReason)} → ${stateOf(next)}</td></tr>
+<tr><th>Cloudflare 設定值</th><td>${settingState(setting)}</td></tr>
 <tr><th>變更後的實際狀態</th><td>${after}</td></tr>
 </table>
 ${setting ? html`<p class="said">${OTHER_STOP}</p>` : html``}

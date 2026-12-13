@@ -198,9 +198,18 @@ describe("the admin's switch (ADR-0041, #615)", () => {
     assert.equal(stale.status, 409);
     wantLines(await stale.text(), [failures[0]!, warnings[7]!]);
     assert.deepEqual(await lines(), []);
+    await worker.setSettings({ CARD_PROOFS_PAUSED: undefined });
+    const unset = confirmation(await (await submitTurn("pause", reason)).text());
+    await worker.setSettings({ CARD_PROOFS_PAUSED: null as unknown as string });
+    assert.equal((await submitTurn("pause", reason, "maintainer", undefined, unset)).status, 409);
+    await pause("true");
     assert.equal(await turn("pause", "停。"), 303);
+    const other = confirmation(await (await submitTurn("change-reason", "演練", "maintainer", "proof_untrusted")).text());
     const resume = confirmation(await (await submitTurn("resume", "恢復。")).text());
     assert.equal(await turn("change-reason", "測試", "maintainer", "proof_untrusted"), 303);
+    const overtaken = await submitTurn("change-reason", "演練", "maintainer", "proof_untrusted", other);
+    assert.equal(overtaken.status, 409);
+    wantLines(await overtaken.text(), [failures[0]!, controls[8]!]);
     assert.equal((await submitTurn("resume", "恢復。", "maintainer", undefined, resume)).status, 409);
     assert.equal((await lines()).length, 2);
     assert.equal((await config()).pause_reason, "proof_untrusted");
@@ -278,7 +287,7 @@ describe("the admin's switch (ADR-0041, #615)", () => {
     assert.equal(failed.status, 503);
     const body = await failed.text();
     wantLines(body, [failures[1]!, controls[6]!, controls[8]!]);
-    assert.ok(!body.includes("<form"));
+    assert.ok(!body.includes('<form method="post"'));
     await worker.failCardProofsSwitchWrites(false);
     assert.equal((await config()).paused, false, "the switch did not change without its line");
     assert.deepEqual(await lines(), []);
@@ -470,7 +479,7 @@ describe("the admin's switch (ADR-0041, #615)", () => {
       const page = async () => (await worker.fetch(ADMIN_ORIGIN + "/admin/card-proofs", { headers: { "Cf-Access-Jwt-Assertion": await jwtOf("maintainer") } })).text();
       const unknown = await page();
       wantLines(unknown, [warnings[3]!, warnings[4]!]);
-      assert.ok(!unknown.includes("<form"));
+      assert.ok(!unknown.includes('<form method="post"'));
       const denied = await submitTurn("pause", "測試");
       assert.equal(denied.status, 503);
       wantLines(await denied.text(), [failures[2]!]);
