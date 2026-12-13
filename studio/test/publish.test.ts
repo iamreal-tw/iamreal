@@ -862,10 +862,12 @@ test("rename pairs the current public name with its version even when the privat
   await studio.setSettings({ ...enabled, TEST_RENAME_LOST: true });
   assert.ok((await (await post(path + "/rename", { name: "夏夜", version: "1" })).text()).includes(failed!));
   assert.ok((await page(path)).includes("<h1>夜晚</h1>"));
-  await studio.setSettings({ ...enabled, TEST_STATUS: { result: "written", first, current, version: 1, rename: { version: 2, name: "夏夜" } } });
+  const topics = { version: "a".repeat(64), choices: originalTopics, selected: ["plants"] };
+  await studio.setSettings({ ...enabled, TEST_STATUS: { result: "written", first, current, version: 1, topics, rename: { version: 2, name: "夏夜" } } });
   try {
     assert.ok((await page(path)).includes("<h1>夏夜</h1>"));
     assert.ok((await page("/")).includes("夏夜"));
+    assert.ok((await page(path + "/topics")).includes("<h2>夏夜</h2>"));
     const form = await page(path + "/rename");
     assert.ok(form.includes('name="version" value="2"') && form.includes('name="name" value="夏夜"'));
   } finally {
@@ -946,6 +948,153 @@ test("rename is owner-only, requires the current listed version and preserves th
     assert.equal((await post(url, { ...edit, version: "4" })).status, 409);
     assert.deepEqual(await studio.mails(), []);
   });
+});
+
+const topicVersion = (body: string) => /name="version" value="([a-f0-9]{64})"/.exec(body)![1]!;
+
+test("listed topics follow the admin catalogue and change only the owner's open memberships", async () => {
+  await withWorkers(async backEnd => {
+    const path = await draft();
+    const url = path + "/topics?state=listed";
+    assert.equal((await post(path + "/submit", consent)).status, 303);
+    await studio.mails();
+    const original = (await backEnd.faces.now()).faces[0]!;
+    const { code } = original;
+    const card = cardStarting(CARD_A);
+    await backEnd.faces.choose(card, code);
+    const history = (await backEnd.files("faces/index.jsonl"))[0]!.bytes;
+    const origin = "https://" + ADMIN.host;
+    const settings = origin + "/admin/face-settings";
+    await backEnd.setClock(START);
+    await backEnd.setAccessCerts(certsOf(key));
+    const admin = { Origin: origin, "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(START)), "Content-Type": "application/x-www-form-urlencoded" };
+    const arrange = async (action: string, body: string) => {
+      const response = await backEnd.fetch(settings + "/" + action, { headers: admin, method: "POST", redirect: "manual", body });
+      assert.equal(response.status, 303, (await response.text()).slice(0, 120));
+    };
+    const send = (revision: string, subjects: string[]) => {
+      const fields = new URLSearchParams({ version: revision });
+      for (const s of subjects) fields.append("subject", s);
+      return studio.fetch(url, { method: "POST", headers: { ...headers, ...same, "Content-Type": "application/x-www-form-urlencoded" }, body: fields.toString() });
+    };
+    assert.ok((await page(path + "?state=listed")).includes(url));
+    const first = topicVersion(await page(url));
+    await arrange("category/new", "code=birds&name=Birds");
+    await arrange("category/submissions", "code=birds&open=yes");
+    assert.equal((await send(first, ["plants"])).status, 409);
+    const beforeRename = topicVersion(await page(url));
+    await arrange("category/name", "code=birds&name=" + encodeURIComponent("鳥類"));
+    await arrange("category/new", "code=politics&name=Politics");
+    await arrange("faces/add", "category=politics&face=" + code);
+    await arrange("faces/add", "category=&face=" + code);
+    assert.equal((await send(beforeRename, ["birds"])).status, 409);
+    const form = await page(url);
+    assert.ok(form.includes('value="birds"> 鳥類') && form.includes('value="plants" checked'));
+    assert.ok(!form.includes("politics") && !form.includes("Politics"));
+    const current = topicVersion(form);
+    const before = await backEnd.faces.now();
+    await studio.setBackEnd(null);
+    const other = await signup("bob");
+    await studio.setBackEnd("real");
+    assert.equal((await post(url, { version: current, subject: "birds" }, other)).status, 404);
+    await studio.setSettings({ REVIEW });
+    assert.ok(!(await page(path)).includes("/topics"));
+    assert.equal((await post(url, { version: current, subject: "birds" })).status, 404);
+    await studio.setSettings(enabled);
+    for (const field of ["picture", "ink", "shade", "default", "category", "code", "designer", "series"]) {
+      assert.equal((await post(url, { version: current, subject: "birds", [field]: "other" })).status, 400);
+    }
+    assert.equal((await send(current, [])).status, 400);
+    for (const values of [["plants", "plants"], ["birds", "politics"], ["unknown"]]) {
+      assert.equal((await send(current, values)).status, 409);
+    }
+    assert.deepEqual(await backEnd.faces.now(), before);
+    const saved = await send(current, ["plants", "birds"]);
+    assert.equal(saved.headers.get("location"), path + "?state=listed#topics", await saved.text());
+    assert.equal((await send(current, ["plants"])).status, 409);
+    assert.ok((await page(path)).includes("植物、鳥類"));
+    const latest = topicVersion(await page(url));
+    await arrange("category/submissions", "code=plants&open=no");
+    assert.equal((await send(latest, ["birds"])).status, 409);
+    assert.equal((await send(topicVersion(await page(url)), ["birds"])).status, 303);
+    const now = await backEnd.faces.now();
+    assert.deepEqual(now, { ...before, categories: before.categories.map(c => c.code === "birds" ? { ...c, faces: [code] } : c) });
+    const settingsData = await backEnd.fetch(settings + "/data", { headers: admin });
+    assert.equal(settingsData.status, 200);
+    const { lists } = await settingsData.json() as { lists: { code: string; topic: boolean; faces: string[] }[] };
+    const memberships = lists.filter(list => list.code && list.faces.includes(code));
+    assert.deepEqual(memberships.map(list => list.code), ["plants", "birds", "politics"]);
+    assert.deepEqual(memberships.filter(list => list.topic).map(list => list.code), ["birds"]);
+    const catalogue = await (await backEnd.fetch("/api/v1/faces")).json() as { categories: { code: string; faces: string[] }[] };
+    assert.deepEqual(catalogue.categories.filter(c => c.faces.includes(code)).map(c => c.code), memberships.map(list => list.code));
+    assert.equal(await (await backEnd.fetch("/__test/faces/chosen", { method: "POST", body: card })).json(), code);
+    const last = topicVersion(await page(url));
+    await arrange("category/submissions", "code=birds&open=no");
+    assert.equal((await send(last, ["birds"])).status, 409);
+    assert.ok((await page(url)).includes(block("studio-topics.md", "分類提示")[1]!));
+    await arrange("category/submissions", "code=birds&open=yes");
+    assert.equal((await send(last, ["birds"])).status, 409);
+    assert.deepEqual((await backEnd.files("faces/index.jsonl"))[0]!.bytes, history);
+    assert.deepEqual((await backEnd.faces.now()).faces, [original]);
+    assert.equal((await post(path + "/takedown", { version: "1", action: "confirm" })).status, 303);
+    assert.ok(!(await page(path)).includes("/topics"));
+    assert.equal((await send(last, ["birds"])).status, 409);
+  });
+});
+
+test("a topic edit never runs while the status is unreadable and an unwritten change is not replayed", async () => {
+  await studio.setSettings(enabled);
+  await studio.setBackEnd(null);
+  const path = await draft();
+  assert.equal((await post(path + "/submit", consent)).status, 303);
+  const url = path + "/topics?state=listed";
+  const version = topicVersion(await page(url));
+  const fields = { version, subject: "animals" };
+  await studio.askedOfBackEnd();
+  try {
+    await studio.setSettings({ ...enabled, TEST_TOPICS_LOST: true });
+    const failure = await (await post(url, fields)).text();
+    assert.ok(failure.includes(failed!) && failure.includes(path + "?state=listed"));
+    assert.doesNotMatch(failure, /<form|查詢|重試/);
+    await studio.setSettings({ ...enabled, TEST_STATUS: { result: "unavailable" } });
+    const blocked = await page(path);
+    assert.ok(blocked.includes(unavailable!));
+    assert.doesNotMatch(blocked, /<form|id="topics"/);
+    assert.equal((await post(url, fields)).status, 503);
+    assert.equal((await studio.fetch(url, { headers })).headers.get("location"), path + "?state=listed");
+    await studio.setSettings(enabled);
+    assert.ok((await page(path)).includes("<dd>植物</dd>"));
+    assert.deepEqual((await studio.askedOfBackEnd()).map(c => c.method), ["changeTopics"]);
+    assert.equal((await post(url, fields)).headers.get("location"), path + "?state=listed#topics");
+    assert.ok((await page(path)).includes("<dd>動物</dd>"));
+  } finally {
+    await studio.setSettings(enabled);
+  }
+});
+
+test("listed topics show the committed selection on reload when the reply was lost", async () => {
+  await studio.setSettings(enabled);
+  await studio.setBackEnd(null);
+  const path = await draft();
+  assert.equal((await post(path + "/submit", consent)).status, 303);
+  const url = path + "/topics";
+  const version = topicVersion(await page(url));
+  await studio.askedOfBackEnd();
+  await studio.setSettings({ ...enabled, TEST_TOPICS_AFTER_WRITE: true });
+  try {
+    const fields = { version, subject: "animals" };
+    const lost = await post(url, fields);
+    assert.equal(lost.status, 503);
+    const failure = await lost.text();
+    assert.ok(failure.includes(failed!) && failure.includes('data-reload-work'));
+    assert.doesNotMatch(failure, /<form|查詢|重試/);
+    assert.ok((await page(path)).includes("<dd>動物</dd>"));
+    assert.ok((await page(url)).includes('value="animals" checked'));
+    assert.equal((await post(url, fields)).status, 409);
+    assert.deepEqual((await studio.askedOfBackEnd()).map(c => c.method), ["changeTopics"]);
+  } finally {
+    await studio.setSettings(enabled);
+  }
 });
 
 test("reload closes an unwritten first operation before releasing the draft, even on the same terms", async () => {
@@ -1043,6 +1192,8 @@ test("organize links a draft group only on use, renames every menu and resumes a
     assert.doesNotMatch(blocked, /<form|查詢變更結果|重試這次變更/);
     assert.equal((await post(url, join)).headers.get("location"), path + "?state=listed");
     assert.equal((await post(path + "/copy", { operation: crypto.randomUUID() })).headers.get("location"), path);
+    assert.equal((await studio.fetch(path + "/topics", { headers })).headers.get("location"), path);
+    assert.equal((await post(path + "/topics", { version: "1", subject: "plants" })).headers.get("location"), path);
     assert.equal((await post(path + "/takedown", { version: "1", action: "confirm" })).headers.get("location"), path);
     await studio.setBackEnd("real");
     await studio.setSettings({ REVIEW });
@@ -1057,7 +1208,9 @@ test("organize links a draft group only on use, renames every menu and resumes a
     const code = (await backEnd.faces.now()).series[0]!.code;
     const linked = await page(url);
     for (const index of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 13, 14]) assert.ok(linked.includes(copy[index]!), copy[index]);
-    assert.ok((await page(path)).includes(copy[12]!));
+    const detail = await page(path);
+    assert.ok(detail.includes(block("studio-topics.md", "在架作品的題材")[3]!));
+    assert.ok(!detail.includes(copy[12]!));
     const rename = { action: "rename", version: /name="version" value="(\d+)"/.exec(linked)![1]!, series: code, name: "山景" };
     assert.equal((await post(url, rename)).status, 303);
     for (const location of ["/", path, other + "/submit"]) {
