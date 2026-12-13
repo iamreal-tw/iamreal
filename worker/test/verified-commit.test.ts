@@ -339,17 +339,20 @@ test("a supplement can complete one independently reconciled gap and cannot be r
   assert.equal(query("exact", main, gap).state, "unknown");
 });
 
+// Simulate a trusted provider, never a field supplied by a CLI caller.
+function withReplacement(reader: string) {
+  return readFileSync(join(root, reader), "utf8")
+    .replace("def replacement_id(current):", "def replacement_id(current):\n    return 21");
+}
+
 test("a newer main run alone cannot explain cancellation, even before any job started", (t) => {
   const { s, add, query, commit, write } = fixture(t);
   const newer = commit();
   add({ ...run(s, 20, android), conclusion: "cancelled" }, []);
   add(run(newer, 21, android));
   assert.equal(query("android", newer, s).reason, "cancellation_unattributed");
-  // Simulate a trusted provider, never a field supplied by a CLI caller.
   const reader = join(folder, "verified_commit.py");
-  write(reader, readFileSync(join(root, reader), "utf8")
-    .replace("FULL_ID = None", "FULL_ID = 42")
-    .replace("def replacement_id(current):", "def replacement_id(current):\n    return 21"));
+  write(reader, withReplacement(reader));
   const proof = query("android", newer, s);
   assert.equal(proof.state, "superseded");
   assert.equal(proof.replacement.sha, newer);
@@ -438,8 +441,7 @@ test("both reviewed trigger revisions must map to the same concurrency group", (
   add({ ...run(s, 20, android), conclusion: "cancelled" }, []);
   add(run(newer, 21, android));
   const reader = join(folder, "verified_commit.py");
-  const script = readFileSync(join(root, reader), "utf8")
-    .replace("def replacement_id(current):", "def replacement_id(current):\n    return 21");
+  const script = withReplacement(reader);
   write(reader, script);
   assert.equal(query("android", newer, s).state, "unknown");
   const digest = createHash("sha256").update(modified).digest("hex");
