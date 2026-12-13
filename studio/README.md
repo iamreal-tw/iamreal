@@ -76,6 +76,8 @@ pnpm typecheck   # 型別檢查
 | `POST /works/:work/delete` | 刪除自己的草稿或被退回的作品。`confirm` 要是 `yes`，`revision` 要和作品目前的版本相同。`303` 回 `/`，從作品選單刪除時保留 `state` 篩選 | 是 |
 | `GET /works/:work/submit` | 填寫作品資料、閱讀條款和送審。草稿缺項仍可開啟，不能再編輯的作品回作品頁 | |
 | `POST /works/:work/submit` | 送審的 `rights` 和 `agree` 都要是 `yes`，`terms` 是頁面上那一版條款的 SHA-256，`revision` 是頁面上那一版作品。`303` 回它的頁 | 是 |
+| `GET /works/:work/series` | 自己的在架作品可加入的系列和整組改名的影響 | |
+| `POST /works/:work/series` | 加入、新建、移動、移出或整組改名，查詢或重試原操作 | 是 |
 | `GET /works/:work/rename` | 在架作品的名稱和改名後舊名仍公開的提示 | |
 | `POST /works/:work/rename` | 依公開版本改名。結果未明時查詢或重試同一次操作 | 是 |
 | `GET /works/:work/relist` | 自行下架後核對原作、選擇題材並閱讀現行條款 | |
@@ -112,7 +114,7 @@ pnpm typecheck   # 型別檢查
 | `sessions` | 一次登入：cookie 裡那個值的雜湊、email、到期的時間 | 30 天。登出時馬上刪 |
 | `sends` | 當天（台灣時間）寄了幾封驗證碼信：照 email、照網路、全部，三種各一個數字。email 和網路存的是連同日期算的雜湊。也記每個帳號當天上傳了幾次，照設計師編號 | 只留當天的 |
 | `works` | 一件作品，已上架的也在這裡：代號、設計師編號、上傳的時間、名稱、字的顏色、漸層、分類、每塊字的對比、改過幾次；狀態、系列、最近一次送審的時間和那時同意的條款是哪一版、通知信有沒有算過它、退回的理由、維護者通過時填的代號（[送審](#送審)）；上架的時間、圖檔在資料網域的位置，代號換成後端上架用的那一個（[上架](#上架)） | 設計師刪除（通過之後就不能刪），或帳號停用時刪。退回的理由在再次送審時刪 |
-| `series` | 設計師的系列：代號、設計師編號、名稱；裡面有作品上架之後，另外有後端給的系列代號 | 裡面沒有作品就刪；帳號停用時刪 |
+| `series` | 設計師的系列：代號、設計師編號、名稱；裡面有作品上架之後，另外有後端給的系列代號 | 沒有作品也沒有公開代號就刪。帳號停用時刪 |
 | `pictures` | 作品的三張圖（原尺寸、畫預覽用的 1200 寬、縮圖），每張切成 1 MiB 一列 | 和作品一起刪；換圖時換掉。原尺寸的那一張在作品上架時刪：它已經在資料網域上，後面用不到了 |
 
 **刪掉的列，Cloudflare 那邊最多還留 30 天。** SQLite 的 Durable Object 有時間點還原，可以把整份儲存還原到「any point in the past 30 days」（[SQLite-backed Durable Object Storage](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)，2026-12-02 讀的）。還原要物件自己的程式呼叫 `ctx.storage.onNextSessionRestoreBookmark`；這裡的程式沒有呼叫它，部署前的檢查也不讓它出現在建置裡（`checkNoRestore`）。要用它救資料時，先改隱私權說明。隱私權說明照實寫了這 30 天（`design/copy/privacy/` 第 14、16 段）。
@@ -212,7 +214,7 @@ pnpm typecheck   # 型別檢查
   git show <提交>:design/face-terms.md | awk '/^## /{f=($2=="條款")} f&&!/^## /&&NF' | tr -d '\n' | shasum -a 256
   ```
 
-- **系列**在送審時選：現有的、新的（填名稱）、不屬於任何系列。新系列在送審成功時才建立；同一位設計師同名的只有一個。這裡的代號是這個 Worker 自己的，不是公開的卡面清單裡那一個；系列裡第一件作品上架時，後端給的代號存在它旁邊（[上架](#上架)）
+- **系列**可選現有的、新的（填名稱）或不屬於任何系列。新建時沿用自己的同名系列，有多個同名系列時依代號選。只有草稿的系列留在後台。系列公開時，把後端給的代號和這裡的代號存在一起。即使所有作品都移出，仍保留對照，之後才能沿用同一個公開代號（[上架](#上架)）
 - **卡面的代號**只有維護者在審核頁填得到，存在作品的那一列；設計師的頁面讀作品時不讀那一欄（`WORK_COLUMNS`）
 
 ### 上架
@@ -234,7 +236,7 @@ pnpm typecheck   # 型別檢查
 - **通過之後不能刪除。** 那時後端可能已經上架了，刪掉這裡的紀錄，卡面還在清單裡，就沒有人知道它是哪一件。要求下架是 #774
 - **帳號停用時還有已通過、沒有回應的作品**：作品跟著帳號刪掉，這裡就不知道後端有沒有上架過它。停用設計師帳號後，到管理後台的「卡面」看那個設計師編號的卡面。在後端處理的同時停用設計師帳號、而後端上架了的話，按「通過」的那一頁會寫出來
 - **沒有回應或寫入失敗時，即時紀錄有一行** `work_not_listed`，帶錯誤的名稱，不帶作品和設計師的資料
-- 先部署後端，再部署設計師後台。到管理後台的「分類和排列」核對[投稿題材](../worker/docs/face-list.md#正式網站上線時的-28-張卡面)。既有的 `taiwan`、`plants`、`animals`、`food`、`nature`、`culture`、`other` 沿用原本的投稿資格。新建或刪除後重建的分類要按「開放投稿」，沒有卡面也可以開放。編輯和審核頁都從 `ForStudio.topics` 讀取清單。停止接受投稿不會移除卡面原有的分類。
+- 先部署後端，再部署設計師後台。到管理後台的「分類和排列」核對[投稿題材](../worker/docs/face-list.md#正式網站上線時的-27-張卡面)。既有的 `taiwan`、`plants`、`animals`、`food`、`nature`、`culture`、`other` 沿用原本的投稿資格。新建或刪除後重建的分類要按「開放投稿」，沒有卡面也可以開放。編輯和審核頁都從 `ForStudio.topics` 讀取清單。停止接受投稿不會移除卡面原有的分類。
 
 ## 審核頁
 
@@ -263,8 +265,11 @@ pnpm typecheck   # 型別檢查
 |---|---|---|---|
 | `GET /admin/` | `303` 到 `/admin/works` | | 維護者 |
 | `GET /admin/admin.css` | 兩個後台共用的樣式 | | 維護者 |
-| `GET /admin/designers` | 已核准的設計師：email、Threads 帳號、設計師編號；被停用的只有數量 | | 維護者 |
-| `POST /admin/designers/disable` | 停用設計師帳號：`email`，`confirm` 要是 `yes`。`303` 回清單 | 是 | 維護者 |
+| `GET /admin/review.js` | 申請和停用清單的核對視窗及重新查詢 | | 維護者 |
+| `GET /admin/registrations` | 首次確認和更換 Threads 帳號的申請、代碼及申請時間 | | 維護者 |
+| `POST /admin/registrations/confirm`、`reject` | 核對設計師編號、帳號、代碼及申請時間。只有確認才寄信 | 是 | 維護者 |
+| `GET /admin/designers` | 設計師：email、Threads 帳號、設計師編號；被停用的只有數量 | | 維護者 |
+| `POST /admin/designers/disable` | 停用設計師帳號前核對 `email`、`designer` 和清單顯示的 `threads`，`confirm` 要是 `yes`。`303` 回清單 | 是 | 維護者 |
 | `GET /admin/works` | 待審的作品，最早送審的在最前面：縮圖、名稱、署名、送審的時間 | | 維護者 |
 | `GET /admin/works/:work` | 審一件作品：設計師的 email、署名、連結，系列，檢查的結果，兩張預覽，通過和退回的表單 | | 維護者 |
 | `GET /admin/works/:work/picture.png`、`short.png`、`long.png`、`thumbnail.png` | 它的原尺寸的圖、兩張預覽、縮圖 | | 維護者 |
@@ -280,7 +285,7 @@ pnpm typecheck   # 型別檢查
 
 ### 停用設計師帳號
 
-停用設計師帳號會刪除帳號、登入狀態、驗證碼和作品，只保留 email 的雜湊和停用時間。
+停用設計師帳號會刪除帳號、登入狀態、驗證碼和作品。停用紀錄只保留 email 的雜湊和停用時間。
 
 **停用設計師帳號後**，這個 email 在登入頁或註冊頁送出時，畫面和其他 email 完全相同（到「輸入驗證碼」那一頁），寄出的是「帳號已經停用」那一封信，裡面沒有驗證碼，所以登不進來、也註冊不了。做法和「還沒有註冊」那一封相同（[註冊過和沒註冊過的 email](#註冊過和沒註冊過的-email)）：從畫面看不出這個 email 的設計師帳號有沒有被停用，只有收得到那個信箱的人知道。這封信照算進當天的三個上限。
 
@@ -399,6 +404,10 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 | `Cross-Origin-Opener-Policy` | `same-origin` | 打開這一頁的頁面、這一頁打開的頁面都碰不到它 |
 | `X-Content-Type-Options` | `nosniff` | 回應照它寫的型別讀 |
 | `X-Robots-Tag` | `noindex` | 只有正式網站的卡面設計規範可供搜尋引擎收錄 |
+
+為了在原清單核對對象、失聯後先查詢而不重送，只有 `/admin/registrations` 和 `/admin/designers` 的清單允許載入同源的 `/admin/review.js`。`connect-src` 只列出該頁的清單和表單位址，無須讀取另一頁或另一個後台。回應格式與通知失敗的處理見 [審核頁](src/review/index.ts)和[瀏覽器測試](../web/test/worker-studio-decisions.ts)。
+
+在根目錄執行 `node --experimental-strip-types web/test/worker-studio-decisions.ts --demo` 開啟本機 Chrome 演練，使用假帳號、測試金鑰和模擬信箱。回到終端機按 Enter 結束，重新執行可重設資料。省略 `--demo` 會執行瀏覽器測試，截圖在 `web/test-output/worker-studio-decisions/screens/`。
 
 等待確認頁及編輯頁另有同源程式，標頭和用途見[作品編輯器](docs/accounts-and-workers.md#作品編輯器)。
 

@@ -29,8 +29,9 @@ export interface ReviewRoute {
 export const REVIEW_ROUTES = [
   { method: "GET", path: "/admin/", changes: false, who: ["maintainer"], what: "redirects to the works in review" },
   { method: "GET", path: "/admin/admin.css", changes: false, who: ["maintainer"], what: "the stylesheet shared with the back end's admin" },
+  { method: "GET", path: "/admin/review.js", changes: false, who: ["maintainer"], what: "the studio’s confirmation dialogs and list refresh" },
   { method: "GET", path: "/admin/designers", changes: false, who: ["maintainer"], what: "the designers: each one's email, Threads username and designer number, with the button that disables the account; and how many emails are disabled" },
-  { method: "POST", path: "/admin/designers/disable", changes: true, who: ["maintainer"], what: "disables an account: `email`, and `confirm` must be yes; the account is deleted and its email's hash kept; 303 to the designers" },
+  { method: "POST", path: "/admin/designers/disable", changes: true, who: ["maintainer"], what: "disables the listed `designer` matching `email` and `threads`, and `confirm` must be yes; the account is deleted and its email's hash kept; 303 to the designers" },
   { method: "GET", path: "/admin/registrations", changes: false, who: ["maintainer"], what: "the active Threads confirmation requests and their codes" },
   { method: "POST", path: "/admin/registrations/confirm", changes: true, who: ["maintainer"], what: "confirms the matching current request, assigns the Threads name and mails the designer" },
   { method: "POST", path: "/admin/registrations/reject", changes: true, who: ["maintainer"], what: "rejects the matching current request and invalidates its code" },

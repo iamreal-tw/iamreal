@@ -123,18 +123,38 @@ p { margin: 0 0 6px; }
   font-weight: var(--weight-heading);
   white-space: nowrap;
 }
-.side li > a:has(> time) { display: grid; grid-template-columns: minmax(0, 1fr) auto; padding-block: 4px; }
-.side li > a > time { grid-column: 1 / -1; color: var(--mute); font-size: var(--tool-size-small); }
-.badge.unknown { background: var(--line); color: var(--ink); }
+#sections > time { display: block; margin: 4px 20px; word-break: keep-all; }
+.side li > a:has(> .badge) { flex-wrap: wrap; row-gap: 0; }
+#sections > time, .side .hint { color: var(--mute); font-size: var(--tool-size-small); }
+.side .hint { margin-left: auto; }
+.side [aria-current] .hint { color: inherit; }
+.badge.quiet { background: var(--line); color: var(--ink); }
 /* Read out, not drawn. */
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 main { width: 100%; max-width: var(--max-width); padding: 16px var(--tool-gutter) 48px; }
 
-/* The overview: four boxes in a row, the one that is stopped in red. */
+/* Put the switches above the four queues, with the two other links below. */
 .tiles { list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 0 24px; padding: 0; }
-.tiles > li { display: grid; }
+.tiles > li { display: grid; min-width: 0; }
+.tiles > li:first-child { grid-column: 1 / -1; }
+.tiles > li:first-child > a { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; }
+.tiles > li:first-child .why { overflow-wrap: anywhere; }
+.tiles > li:nth-last-child(-n + 2) { grid-column: span 2; }
 .tiles > li > * { display: block; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); text-decoration: none; }
 .tiles > li > a:hover { border-color: var(--mute); color: var(--ink); }
+.tiles a { position: relative; }
+.tiles a::after {
+  content: "";
+  position: absolute;
+  top: 16px;
+  right: 12px;
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 1px 1px 0 0;
+  transform: rotate(45deg);
+}
+.tiles a .what, .tiles > li:first-child > a { padding-right: 20px; }
 .tiles .what { display: block; color: var(--mute); font-size: var(--tool-size-small); }
 .tiles strong { display: block; color: var(--ink); font-size: var(--tool-size-number); line-height: 1.4; }
 .tiles .why { display: block; font-size: var(--tool-size-small); }
