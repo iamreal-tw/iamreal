@@ -502,6 +502,7 @@ try {
     await page.click("input[value=only]");
     await expectPanel(one[0]!);
     check(await page.eval('document.activeElement.name === "only"'), "focus moves to the proof field");
+    check(await page.eval('document.activeElement.offsetHeight === (innerWidth < 760 ? 44 : 34)'), "proof input uses the tool control height");
     await proof(text);
   };
   const reply = async () => page.eval<string>('document.querySelector("dialog textarea").value');
@@ -627,7 +628,7 @@ try {
   await page.click("button.columns");
   await expectPanel(panel[5]!);
   await page.click('input[value="none"]');
-  await expectPanel(block("admin.md", "變更帳號的顯示設定", 5)[0]!);
+  await expectPanel(recheck[0]!);
   await pagesWorld(worker, "2026-11-20", [r("2026-11-20", cardStarting(CARD_A), "threads:alice")]);
   await worker.setAccessCerts(certsOf(key));
   must((await actions.change({ username: "alice", choice: "none" })).ok, "hide every proof");
@@ -758,6 +759,7 @@ try {
   await expectPanel(panel[5]!);
   await choose("clear");
   await expectPanel(choices[10]!);
+  await expectPanel(recheck[0]!);
   await shot("restore-empty-desktop.png");
   await confirmChoice();
   await expectPanel(done[0]!);
@@ -808,7 +810,22 @@ try {
     await expectPanel(panel[5]!);
     await pickProof(CARD_A);
     await expectPanel(one[3]!);
+    check(!(await page.text("dialog")).includes(recheck[0]!), "the same absent selection needs only one explanation");
     await shot(`only-withdrawn-${device}.png`);
+    await proof(CARD_B);
+    await expectPanel(one[6]!);
+    await page.send("Network.setBlockedURLs", { urls: [accounts + "/data"] });
+    await confirmChoice();
+    await expectPanel(warnings[5]!);
+    await world(first, second, r(day, cardStarting(CARD_B), "threads:alice"));
+    await page.send("Network.setBlockedURLs", { urls: [] });
+    await page.clickButton(warnings[6]!);
+    await expectPanel(one[2]!);
+    check(await page.eval('document.querySelector("dialog dd code").textContent') === CARD_A &&
+      await page.eval('document.querySelector("input[name=only]:enabled").value') === CARD_B,
+      "a match lost while offline shows the current setting and keeps the draft editable");
+    await proof(CARD_A);
+    await expectPanel(warnings[1]!);
     await world(first, r(day, cardStarting(CARD_A), "threads:alice"));
     await proof("https://iamreal.tw/p/" + CARD_A);
     await expectPanel(one[2]!);

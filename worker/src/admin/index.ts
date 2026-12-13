@@ -483,8 +483,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (phase === "apply") {
       if (form.size !== fields + 2 || !version || !/^[a-f0-9]{64}$/.test(version) || form.get("verified_reply") !== "yes") return bad();
     } else if (phase !== "preview" || form.size !== fields) return bad();
-    const result = await displayStopsOf(env).reviewOwner(username, choice, version, id);
-    if (result === null) return json(404, { error: "not_unique" });
+    const result = await displayStopsOf(env).reviewOwner(username, choice === "only" ? { choice, only: id! } : { choice }, version);
+    if ("error" in result) return json(404, result);
     const root = publicSiteRoot({ host: proofLogSettingsOf(env).siteHost });
     return json(result.status, {
       ...result.impact, url: root + "threads/@" + username,

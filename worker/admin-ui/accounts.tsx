@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-import { type Account, type Review, type Row, lookupName } from "../src/admin/account-lookup.ts";
+import { type Account, type Current, type Row, lookupName } from "../src/admin/account-lookup.ts";
 
 import { type Editing, OwnerRequest, scope } from "./owner-request.tsx";
 
@@ -93,7 +93,7 @@ function Panel({ username, close, editing }: {
         : <OwnerRequest account={result} editing={editing} focus={() => {
           ref.current!.scrollTop = 0;
           title.current!.focus({ preventScroll: true });
-        }}><Details account={result} /></OwnerRequest>}
+        }}>{current => <Details account={current} />}</OwnerRequest>}
     </div>
   </dialog>;
 }
@@ -101,15 +101,13 @@ function Panel({ username, close, editing }: {
 function Workspace() {
   const { result, setResult, retry } = useAccounts<Row[]>("");
   const [busy, lock] = useState(false);
-  function update({ before, date, choice, selected, source }: Review) {
-    const { username } = before;
-    const setting = date ? choice === "clear" ? null : { only: selected, date } : before.setting;
+  function update({ before: { username, setting }, source }: Current) {
     // A slow first read might predate the write. Discard it and fetch again.
     if (!Array.isArray(result)) return retry();
     setResult(items => {
       if (!Array.isArray(items)) return items;
       const next = items.filter(item => item.username !== username);
-      if (setting) next.push({ username, ...setting, source: date ? "manual" : source! });
+      if (setting && source) next.push({ username, ...setting, source });
       return next.sort((a, b) => a.username < b.username ? -1 : 1);
     });
   }

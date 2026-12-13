@@ -357,7 +357,7 @@ describe("the overview", () => {
     const [choiceStops, zero] = block("account-owner-settings.md", "管理總覽");
     assert.deepEqual(boxes(body), [`${NEW_FEEDBACK} 2 份`, `${PENDING_WORKS} ${NO_COUNTS}`, "收過卡 照常", `${choiceStops} ${zero!.replace("{N}", "0")}`]);
     const links = [...body.slice(body.indexOf('<ul class="tiles">'), body.indexOf("</ul>", body.indexOf('<ul class="tiles">'))).matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
-    assert.deepEqual(links, ["/admin/feedback?show=new", "https://test-studio.iamreal.tw/admin/works", "/admin/card-proofs", "/admin/display-stops"]);
+    assert.deepEqual(links, ["/admin/feedback?show=new", "https://test-studio.iamreal.tw/admin/works", "/admin/card-proofs", "/admin/accounts"]);
   });
 
   test("only the latest valid studio counts appear in the overview and sidebar", async () => {

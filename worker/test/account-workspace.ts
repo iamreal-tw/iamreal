@@ -1,6 +1,9 @@
 import type { Review } from "../src/admin/account-lookup.ts";
 import type { TestWorker } from "./harness.ts";
 
+export const displayFields = (only: string, username = "@Alice"): Record<string, string> =>
+  only ? { username, choice: "only", only } : { username, choice: "none" };
+
 /** Submit through the maintainer interface, using exactly the version returned by preview. */
 export function workspace(worker: TestWorker, origin: string, headers: Record<string, string>) {
   const post = (fields: Record<string, string>) => worker.fetch(origin + "/admin/accounts/data", {

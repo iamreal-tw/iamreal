@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { sha256Hex } from "iamreal-protocol/bytes.ts";
-import type { Choice, Impact } from "./admin/account-lookup.ts";
+import type { Impact, Selection } from "./admin/account-lookup.ts";
 import { prefixes } from "./pages/proof.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { now } from "#target";
@@ -134,10 +134,10 @@ export class DisplayStops extends DurableObject<Env> {
 
   // Read the live declarations inside the same queue as manual changes,
   // replies and document stops. Never derive impact from overview counts.
-  reviewOwner(username: string, choice: Choice, expected: string | null, id: string | null) {
+  reviewOwner(username: string, selection: Selection, expected: string | null) {
     return this.#serialize(async () => {
-      const only = id === null ? null : await ownerCard(this.logEnv, username, id);
-      if (choice === "only" && only === null) return null;
+      const { choice } = selection;
+      const only = choice === "only" ? await ownerCard(this.logEnv, username, selection.only) : null;
       const { cards } = await proofLogOf(this.logEnv).pageAccount("threads", username);
       const ids = cards.map(card => card.scopedId);
       const previous = this.#ownerSetting(username);
@@ -150,13 +150,16 @@ export class DisplayStops extends DurableObject<Env> {
         username, visible: visible(previous),
         setting: previous ? summary(previous) : null,
       };
+      // A lost receipt still needs a current account read if the match has changed.
+      const source = previous?.source ?? null;
+      if (choice === "only" && only === null) return { error: "not_unique", before, source };
       const after = visible(target);
       const state = [this.logEnv.PROOF_LOG_OBJECT_NAME, username, choice, only, previous?.settingId, ids, categories];
       const version = await sha256Hex(new TextEncoder().encode(JSON.stringify(state)));
       const from = new Set(before.visible);
       const to = new Set(after);
       const impact: Impact = {
-        before, source: previous?.source ?? null, choice, after, version, declarations: ids.length, previousAbsent: !!previous?.only && !ids.includes(previous.only),
+        before, source, choice, after, version, declarations: ids.length, previousAbsent: !!previous?.only && !ids.includes(previous.only),
         selected: only === null ? null : shortId(only), selectedAbsent: only !== null && !ids.includes(only),
         hidden: before.visible.filter(id => !to.has(id)),
         shown: after.filter(id => !from.has(id)),

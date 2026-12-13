@@ -79,7 +79,7 @@ main:has(#accounts) { padding: 0; max-width: none; }
 #accounts .edit-choice { margin-block: 12px 20px; }
 #accounts .edit-choice legend { font-size: 15px; color: var(--ink); margin-bottom: 8px; }
 #accounts .proof { display: block; margin-top: 12px; }
-#accounts .proof input { display: block; width: 100%; min-height: var(--min-target); margin-top: 6px; padding: 0 10px; font: inherit; font-size: 16px; font-weight: normal; color: inherit; border: 1px solid var(--mute); border-radius: var(--radius); }
+#accounts .proof input { display: block; width: 100%; min-height: var(--tool-control); margin-top: 6px; padding: 0 10px; font: inherit; font-size: 16px; font-weight: normal; color: inherit; border: 1px solid var(--mute); border-radius: var(--radius); }
 #accounts .choices label { font-weight: normal; }
 #accounts .choices label:has(:disabled) { color: var(--mute); cursor: default; }
 #accounts .comparison { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 12px 16px; background: var(--soft); margin: 8px 0 12px; }
@@ -96,5 +96,5 @@ main:has(#accounts) { padding: 0; max-width: none; }
 #accounts .receipt textarea { display: block; width: 100%; padding: 10px; color: inherit; font: inherit; line-height: 1.5; background: var(--soft); border: 1px solid var(--line); resize: vertical; }
 #accounts .receipt button { margin: 8px 0; }
 @media (width < 760px) {
-  #accounts .choices > label, #accounts .confirm label { min-height: var(--min-target); }
+  #accounts .proof input, #accounts .choices > label, #accounts .confirm label { min-height: var(--min-target); }
 }

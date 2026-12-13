@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
-import { workspace } from "./account-workspace.ts";
+import { displayFields, workspace } from "./account-workspace.ts";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "./access.ts";
 import { block, notOnPage, wantLines } from "./copy.ts";
 import { darkPicture } from "./face-pictures.ts";
@@ -196,7 +196,12 @@ test("the workspace matches only one historical proof and rejects a newly ambigu
   const checked = await (await preview(one("https://test.iamreal.tw/p/" + CARD_A))).json() as { version: string };
   await mustSubmit(worker, await sub(worker, cardStarting(CARD_A), root, "threads:alice"), "threads first");
   assert.equal((await confirm(one(CARD_A), checked.version)).status, 404);
-  assert.equal((await preview(one(CARD_A))).status, 404);
+  const ambiguous = await preview(one(CARD_A));
+  assert.equal(ambiguous.status, 404);
+  assert.deepEqual(await ambiguous.json(), {
+    error: "not_unique", source: "manual",
+    before: { username: "alice", setting: { date: "2026-11-21", only: null }, visible: [] },
+  });
   for (const path of ["set", "clear"]) {
     const removed = await worker.fetch(origin + "/admin/display-stops/" + path, { method: "POST", headers, body: new URLSearchParams(one(CARD_A)) });
     assert.equal(removed.status, 404);
@@ -235,7 +240,7 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   });
   const actions = workspace(worker, origin, { "Cf-Access-Jwt-Assertion": jwt, Origin: origin });
   const set = (only: string, extra: Record<string, string> = {}) => actions.change({
-    username: "@Alice", ...(only ? { choice: "only", only } : { choice: "none" }), ...extra,
+    ...displayFields(only), ...extra,
   });
   const get = async (path: string) => (await worker.fetch(path)).text();
   const advance = (seconds: number) => worker.setClock(new Date(time.getTime() + seconds * 1000));
@@ -409,9 +414,7 @@ test("the documented owner settings download agrees with the lookup page", async
     assert.equal(response.status, 200, await response.text());
     assert.deepEqual(await verificationFiles(), before);
   };
-  const set = (only: string, username = "@Alice") => change({
-    username, ...(only ? { choice: "only", only } : { choice: "none" }),
-  });
+  const set = (only: string, username?: string) => change(displayFields(only, username));
   const row = (only: string | null, date = "2026-11-21", username = "alice") =>
     JSON.stringify({ platform: "threads", username, only, date }) + "\n";
   await compareLookup([a]);
