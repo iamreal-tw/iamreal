@@ -460,13 +460,13 @@ try {
   };
   const cardProofsBeyondWindow = (): Promise<number> =>
     page.eval<number>(`[...document.querySelectorAll('.side a[href="/admin/card-proofs"]')].find(a => a.getClientRects().length).getBoundingClientRect().right - document.documentElement.clientWidth`);
-  const actions = {
+  const switchActions = {
     pause: { section: "pause", start: review[0]!, confirm: review[3]! },
     change: { section: "change-reason", start: review[1]!, confirm: review[4]! },
     resume: { section: "resume", start: review[2]!, confirm: review[5]! },
   };
-  const previewTurn = async (action: keyof typeof actions, reason: string) => {
-    const { section, start, confirm } = actions[action];
+  const previewTurn = async (action: keyof typeof switchActions, reason: string) => {
+    const { section, start, confirm } = switchActions[action];
     if (action === "change") await page.eval('document.querySelector("#change-reason select").value = "proof_untrusted"');
     await page.type(`#${section} input[name="reason"]`, reason);
     await loads(page, () => page.clickButton(start));
