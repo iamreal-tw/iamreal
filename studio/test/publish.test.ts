@@ -30,6 +30,11 @@ const post = (path: string, fields: Record<string, string>, auth = headers) => s
 });
 const page = async (path: string) => (await studio.fetch(path, { headers })).text();
 
+async function disableDesigner() {
+  const reviewer = { "Cf-Access-Jwt-Assertion": await accessJwt(key, { ...maintainerClaims(time), aud: [REVIEW.aud] }) };
+  return post("/admin/designers/disable", await disableFields(studio, reviewer), reviewer);
+}
+
 async function signup(threads: string, confirm = true) {
   const email = threads + "@example.com";
   await post("/signup", { email, threads }, {});
@@ -482,8 +487,7 @@ test("disabling a designer invalidates a previously opened confirmation", async 
     const path = await draft();
     assert.equal((await post(path + "/submit", consent)).status, 303);
     assert.ok((await page(path)).includes(confirm!));
-    const jwt = await accessJwt(key, { ...maintainerClaims(time), aud: [REVIEW.aud] });
-    assert.equal((await post("/admin/designers/disable", await disableFields(studio, { "Cf-Access-Jwt-Assertion": jwt }), { "Cf-Access-Jwt-Assertion": jwt })).status, 303);
+    assert.equal((await disableDesigner()).status, 303);
     assert.equal((await post(path + "/takedown", { version: "1", action: "confirm" })).headers.get("location"), "/login");
     assert.equal((await backEnd.faces.now()).faces[0]?.unlistedAt, null);
   });
@@ -672,8 +676,7 @@ for (const removal of ["delete", "disable"]) {
         }
         assert.equal((await studio.stored()).publications[0]?.result, "pending");
         const result = removal === "delete" ? await post("/account/delete", { confirm: "yes" })
-          : await post("/admin/designers/disable", { email: "alice@example.com", confirm: "yes" },
-            { "Cf-Access-Jwt-Assertion": await accessJwt(key, { ...maintainerClaims(time), aud: [REVIEW.aud] }) });
+          : await disableDesigner();
         assert.equal(result.status, 303);
       } finally {
         const hash = createHash("sha256").update(picture).digest("hex");
