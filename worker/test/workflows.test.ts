@@ -12,7 +12,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { test } from "node:test";
@@ -30,6 +30,7 @@ import {
   BROWSER_SELECTOR,
   browserSelection,
   CHANGED_PATHS_SCRIPT,
+  VERIFIED_COMMIT_SCRIPTS,
   CHANGES_JOB,
   CHECK_PATHS,
   CIRCUITS_PATHS,
@@ -73,7 +74,7 @@ const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
 const CHANGED_PATHS_NAME = basename(CHANGED_PATHS_SCRIPT);
 /** The files of .github/workflows/ that are not workflows: the scripts the workflows run. */
 const FONT_SCRIPT = ".github/workflows/browser-fonts.sh";
-const SCRIPTS = ["cache-summary.py", CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT), basename(BROWSER_SELECTOR)];
+const SCRIPTS = ["test-deploy-evidence.sh", "cache-summary.py", CHANGED_PATHS_NAME, ...VERIFIED_COMMIT_SCRIPTS, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, "verified-android.ts", basename(FONT_SCRIPT), basename(BROWSER_SELECTOR)];
 
 function realFiles(): Record<string, string> {
   return Object.fromEntries(
@@ -137,6 +138,21 @@ const UPLOAD_RUN = "        run: set -e -o pipefail;";
 const DOWNLOAD = "      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2\n";
 const BUILD_JOB = "  build:\n    runs-on: ubuntu-24.04\n";
 const DEPLOY_JOB = "  deploy:\n    needs: build\n";
+test("both sites only download artifacts of this build and attempt", () => {
+  for (const file of [D, S]) {
+    const build = stepsOf(file, "build");
+    const deploy = stepsOf(file, "deploy");
+    const artifacts = (steps: Step[], action: string) => steps.filter(s => s.uses?.startsWith("actions/" + action + "@"))
+      .map(s => (s.with as unknown as { name: string }).name).sort();
+    const names = artifacts(build, "upload-artifact");
+    assert.equal(names.length, file === D ? 4 : 1);
+    assert.deepEqual(artifacts(deploy, "download-artifact"), names);
+    for (const name of names) assert.ok(name.endsWith("-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}"));
+    assert.ok(!JSON.stringify([build, deploy]).includes("GITHUB_SHA"));
+    assert.ok(!JSON.stringify(build).includes("secrets."));
+  }
+});
+
 test("the deploy checks this run's public proving keys without credentials before and after the Worker upload", () => {
   const build = stepsOf(D, "build");
   const deploy = stepsOf(D, "deploy");
@@ -148,11 +164,13 @@ test("the deploy checks this run's public proving keys without credentials befor
     "Check the public web proving keys before deploying",
     "Upload to iamreal-test",
     "Check the published web proving keys",
+    "Record the test deployment",
+    "Keep the test deployment receipt",
   ]);
   assert.equal(jobsOf(D).deploy!.environment, "test");
   assert.deepEqual(deploy.filter((step) => /R2_PROVING_KEYS_/.test(JSON.stringify(step))).map((step) => step.name), [names[upload]]);
   assert.equal(deploy[upload]!.run, 'node --experimental-strip-types worker/scripts/proving-keys.ts upload test "$RUNNER_TEMP/proving-keys"');
-  for (const check of [deploy[upload + 1], deploy.at(-1)]) {
+  for (const check of [deploy[upload + 1], deploy[upload + 3]]) {
     assert.equal(check!.run, 'node --experimental-strip-types worker/scripts/proving-keys.ts check test "$RUNNER_TEMP/proving-keys"');
     assert.equal(check!.env, undefined);
   }
@@ -212,12 +230,15 @@ const CHANGES: Record<string, Change[]> = {
   "20 --ignore-scripts=false": [replace(D, "--ignore-scripts --ignore-pnpmfile", "--ignore-scripts=false --ignore-pnpmfile")],
   "21 the install continued on the next line": [replace(D, INSTALL_WRANGLER, `${INSTALL_WRANGLER.trimEnd()}\n          && node scripts/anything.js\n`)],
   "22 an action that runs a script, pinned to a commit": [replace(D, INSTALL_WRANGLER, `${INSTALL_WRANGLER}      - uses: actions/github-script@${SHA} # v9.0.0\n        with:\n          script: require("./scripts/anything.cjs")\n`)],
-  "23 the deploy job checks out another ref": [replace(D, "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n      - name: Install wrangler", "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n          ref: some-other-branch\n      - name: Install wrangler")],
+  "23 the deploy job checks out another ref": [(f) => { f[D] = f[D]!.replaceAll("ref: ${{ env.DEPLOY_SHA }}", "ref: some-other-branch"); }],
+  "23a the studio deploy can run on a notification": [replace(S, "if: github.event_name == 'push'", "if: always()")],
+  "23b the main site uses the notification SHA for its image": [replace(D, "iamreal-proof-verifier:$DEPLOY_SHA", "iamreal-proof-verifier:$GITHUB_SHA")],
+  "23c an artifact from a previous attempt": [replace(S, "-${{ github.run_attempt }}", "")],
   "24 the build job rewrites index.js before handing it on": [replace(D, "      - uses: actions/upload-artifact@", '      - run: node scripts/anything.js > "$RUNNER_TEMP/worker-build/index.js"\n      - uses: actions/upload-artifact@')],
   "25 the artifact of another run, with github.token": [replace(D, "          path: ${{ runner.temp }}/worker-build\n      # The card proof page, to", "          path: ${{ runner.temp }}/worker-build\n          run-id: 123\n          github-token: ${{ github.token }}\n      # The card proof page, to")],
   "25a the card proof page of another run": [replace(D, "          path: worker/site/proof\n      - uses: actions/download-artifact@", "          path: worker/site/proof\n          run-id: 123\n          github-token: ${{ github.token }}\n      - uses: actions/download-artifact@")],
-  "25b the deploy job uploads without the card proof page the build job checked": [replace(D, "      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2\n        with:\n          name: proof-page\n          path: worker/site/proof\n", "")],
-  "25c the build job hands on a page from another directory": [replace(D, "          name: proof-page\n          path: worker/site/proof\n          if-no-files-found: error\n", "          name: proof-page\n          path: web/dist\n          if-no-files-found: error\n")],
+  "25b the deploy job uploads without the card proof page the build job checked": [replace(D, "      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2\n        with:\n          name: proof-page-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}\n          path: worker/site/proof\n", "")],
+  "25c the build job hands on a page from another directory": [replace(D, "          name: proof-page-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}\n          path: worker/site/proof\n          if-no-files-found: error\n", "          name: proof-page-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}\n          path: web/dist\n          if-no-files-found: error\n")],
 
   "26 an if: on the upload": [replace(D, "      - name: Upload to iamreal-test\n", "      - name: Upload to iamreal-test\n        if: github.actor == 'someone'\n")],
   "26a proof key credentials in the post-deploy check": [replace(D, "      - name: Check the published web proving keys\n", "      - name: Check the published web proving keys\n        env:\n          R2_PROVING_KEYS_ACCESS_KEY_ID: ${{ secrets.R2_PROVING_KEYS_ACCESS_KEY_ID_TEST }}\n          R2_PROVING_KEYS_SECRET_ACCESS_KEY: ${{ secrets.R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST }}\n")],
@@ -332,7 +353,7 @@ const CHANGES: Record<string, Change[]> = {
   "420 the upload without pipefail, so that a failed upload is a step that passed": [replace(D, "run: set -e -o pipefail; ", "run: set -e; ")],
   "421 the studio's upload without pipefail": [replace(S, "else set -o pipefail; ", "else ")],
   "422 the upload printing the values of the Worker's settings at Cloudflare": [(f) => void (f[D] = f[D]!.replace(/ 2>&1 \| awk '.*'\n/, "\n"))],
-  "423 the studio's upload printing them": [(f) => void (f[S] = f[S]!.replace(/ 2>&1 \| awk '.*'; fi\n$/, "; fi\n"))],
+  "423 the studio's upload printing them": [(f) => void (f[S] = f[S]!.replace(/ 2>&1 \| awk '.*'; fi\n/, "; fi\n"))],
   "424 the upload's errors not through the filter": [replace(D, "--env-file=/dev/null 2>&1 | awk", "--env-file=/dev/null | awk")],
   "426 the studio's upload's errors not through the filter": [replace(S, "--env-file=/dev/null 2>&1 | awk", "--env-file=/dev/null | awk")],
   "425 the filter showing a value after its name": [replace(D, '"(value not shown)"', "$0")],
@@ -454,6 +475,8 @@ Object.assign(CHANGES, {
 const F = "android-flow.yml";
 const FLOW_PUSH = "  push:\n    branches:\n      - main\n";
 Object.assign(CHANGES, {
+  "android-flow 1 without the push full-flow reads": [replace(F, FLOW_PUSH, "")],
+  "android-flow 2 on a different branch": [replace(F, FLOW_PUSH, FLOW_PUSH.replace("main", "candidate"))],
   "android-flow 3 on main only when some paths change, so that a commit there has no result": [replace(F, FLOW_PUSH, `${FLOW_PUSH}    paths:\n      - android/**\n`)],
   "android-flow 4 on pull_request_target": [replace(F, "  pull_request:\n", "  pull_request_target:\n")],
   "android-flow 6 a path less": [replace(F, "      - device-core/**\n", "")],
@@ -599,7 +622,7 @@ test("android-flow.yml on main only when some paths change, the paths of its pul
 test("draft pull requests skip the heavy jobs until ready for review (#1590)", () => {
   for (const [file, roots, aggregate] of [
     [B, ["changes"], "browser"],
-    [I, ["changes", "ios-card-proof-build"], "ios"],
+    [I, ["changes"], "ios"],
     [F, ["build-app", "build-tools"], "android-flow"],
   ] as const) {
     const { on } = readYaml(realFiles()[file]!) as { on: { pull_request: { types: string[] } } };
@@ -658,8 +681,6 @@ test("the Android parts use the checked artifacts from their two producers in th
   assert.equal(jobs.part!.if, "github.event.pull_request.draft != true");
   assert.deepEqual(jobs.part!.strategy, { "fail-fast": "false", matrix: { part: ANDROID_FLOW_PARTS } });
   const part = stepsOf(F, "part");
-  const checkout = (steps: Step[]) => steps.find((s) => s.uses?.startsWith("actions/checkout@"));
-  assert.deepEqual(checkout(part)?.with, { "persist-credentials": "false" });
   const prepare = part.find((s) => s.id === "downloads");
   assert.ok(prepare);
   assert.equal(prepare.run, `bash .github/workflows/${ANDROID_FLOW_INPUT_SCRIPT} prepare-download`);
@@ -710,11 +731,10 @@ test("the Android parts use the checked artifacts from their two producers in th
       sha256: "${{ steps.digest.outputs.sha256 }}",
     });
     const producer = stepsOf(F, job);
-    assert.deepEqual(checkout(producer)?.with, checkout(part)?.with);
     const uploaded = producer.find((s) => s.id === "upload");
     assert.ok(uploaded && uploaded.uses?.startsWith("actions/upload-artifact@"));
     assert.deepEqual(uploaded.with, {
-      name: `${artifact}-\${{ github.sha }}-\${{ github.run_attempt }}`,
+      name: `${artifact}-\${{ env.FLOW_SHA }}-\${{ github.run_attempt }}`,
       path: `\${{ runner.temp }}/${artifact}`,
       "if-no-files-found": "error",
       "retention-days": "14",
@@ -967,7 +987,7 @@ test("checks.yml compares the endpoints of the event and gives every check its p
   assert.equal(env.BASE_SHA, "${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}");
   assert.equal(env.HEAD_SHA, "${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}");
   assert.equal(env.MERGE_GROUP_PATH_EXEMPTIONS, "");
-  assert.deepEqual(changes.outputs, Object.fromEntries(REQUIRED_CHECKS.map((check) => [check, `\${{ steps.paths.outputs.${check} }}`])));
+  assert.deepEqual(changes.outputs, Object.fromEntries(["backoffice", "backoffice-web", ...REQUIRED_CHECKS].map((check) => [check, `\${{ steps.paths.outputs.${check} }}`])));
   const [checkout, paths] = changes.steps as Record<string, Yaml>[];
   assert.equal(checkout!.uses, `actions/checkout@${ACTIONS["actions/checkout"]!.sha}`);
   assert.deepEqual(checkout!.with, { "persist-credentials": "false", "fetch-depth": "0" });
@@ -1909,7 +1929,7 @@ test("only the circuit artifact consumers restore exact Linux x64 archives from 
     },
     [B]: { "browser-tests": groups },
     [F]: { "build-app": groups },
-    [I]: { "ios-card-proof-verify": ["vk"] },
+    [I]: { "ios-circuits": ["pk", "witness"], "ios-card-proof-verify": ["vk"] },
     [K]: { "cache-device-core": groups, "cache-android": ["pk", "witness"] },
   };
   const inputs = [
@@ -2255,6 +2275,62 @@ for (const [file, mode, kinds, proofTest, feedback] of [
   }
 });
 
+const circuitId = "${{ needs.ios-circuits.outputs.artifact-id }}";
+const circuitTransfer = [
+  {
+    name: "Require the circuit artifact ID",
+    env: { CIRCUIT_ID: circuitId },
+    run: '[[ "$CIRCUIT_ID" =~ ^[0-9]+$ ]]',
+  },
+  {
+    uses: "actions/download-artifact@" + ACTIONS["actions/download-artifact"]!.sha,
+    with: { "artifact-ids": circuitId, "merge-multiple": "true", path: "${{ runner.temp }}/ios-circuits" },
+  },
+  {
+    name: "Verify and install the circuit inputs for build-core.sh",
+    run: 'mkdir -p ios/build/core && python3 circuits/card-proof/artifact-cache.py install "$RUNNER_TEMP/ios-circuits" ios/build/core/circuit pk witness',
+  },
+];
+
+test("three iOS builds verify the same run's portable inputs before compiling for their own SDK (#1379)", () => {
+  const inputs = jobsOf(I)["ios-circuits"]!;
+  assert.equal(inputs.needs, CHANGES_JOB);
+  assert.equal(inputs.if, undefined);
+  assert.equal(inputs["continue-on-error"], undefined);
+  assert.deepEqual(inputs.outputs, { "artifact-id": "${{ steps.publish.outputs.artifact-id }}" });
+  assert.deepEqual(stepsOf(I, "ios-circuits").slice(-2), [
+    {
+      name: "Stage only the verified proving keys and witness files",
+      run: 'for group in pk witness; do python3 circuits/card-proof/artifact-cache.py stage "$RUNNER_TEMP/ios-circuits" "$group" "$RUNNER_TEMP/card-proof" || exit 1; done',
+    },
+    {
+      uses: "actions/upload-artifact@" + ACTIONS["actions/upload-artifact"]!.sha,
+      id: "publish",
+      with: {
+        name: "ios-circuits-${{ github.sha }}-${{ github.run_attempt }}",
+        path: "${{ runner.temp }}/ios-circuits",
+        "if-no-files-found": "error",
+        "retention-days": "7",
+      },
+    },
+  ]);
+  for (const job of ["ios-tests", "ios-builds", "ios-card-proof-build"]) {
+    const steps = stepsOf(I, job);
+    const build = steps.findIndex(step => step.run === "./build-core.sh simulator");
+    assert.ok(build >= circuitTransfer.length);
+    assert.deepEqual(steps.slice(build - circuitTransfer.length, build), circuitTransfer);
+    const core = steps[build];
+    assert.ok(core, `${job} builds the simulator's core`);
+    assert.equal(jobsOf(I)[job]!["runs-on"], "xcode-27");
+    assert.equal(core["working-directory"], "ios");
+    assert.equal(core["continue-on-error"], undefined);
+    assert.equal(core.if, undefined);
+  }
+  assert.deepEqual(stepsOf(I, "ios-builds").filter(step => step.run === "./build-core.sh device"), [
+    { name: "Build device-core/ for the iPhone", "working-directory": "ios", run: "./build-core.sh device" },
+  ]);
+});
+
 test("the iOS check still runs the regular simulator tests and uploads screenshots", () => {
   const suite = stepsOf(I, "ios-tests");
   const simulatorTests = suite.find((step) => step.run?.startsWith("xcodebuild ") && step.run.endsWith("build test"));
@@ -2263,11 +2339,6 @@ test("the iOS check still runs the regular simulator tests and uploads screensho
   const screenshots = suite.find((step) => (step.with as unknown as { name?: string })?.name === "screens-ios");
   assert.ok(screenshots, "the regular suite uploads its screenshots");
   assert.equal(screenshots.if, undefined);
-  for (const job of ["ios-tests", "ios-builds", "ios-card-proof-build"]) {
-    const core = stepsOf(I, job).find((step) => step.run === "./build-core.sh simulator");
-    assert.ok(core, `${job} builds the simulator's core`);
-    assert.equal(core.if, undefined);
-  }
 
   const { on } = readYaml(realFiles()[I]!) as { on: Record<string, { paths: string[] }> };
   for (const event of ["pull_request", "push"]) {
@@ -2293,6 +2364,11 @@ test("the nightly iOS proof jobs use the same build, runners, evidence and nativ
     });
     const pr = withoutFlowSelection(jobsOf(I)[job]!);
     if (job === "ios-card-proof-build") {
+      assert.equal(pr.needs, "ios-circuits");
+      delete pr.needs;
+      const steps = pr.steps as Step[];
+      const build = steps.findIndex(step => step.run === "./build-core.sh simulator");
+      assert.deepEqual(steps.splice(build - circuitTransfer.length, circuitTransfer.length), circuitTransfer);
       assert.equal(definition.if, undefined);
       assert.equal(pr.if, "github.event.pull_request.draft != true");
       delete pr.if;
@@ -2303,8 +2379,8 @@ test("the nightly iOS proof jobs use the same build, runners, evidence and nativ
 
 test("only the iOS reverse tests are skipped by path (#1084)", () => {
   const jobs = jobsOf(I);
-  assert.equal(jobs["ios-tests"]!.needs, CHANGES_JOB);
-  assert.equal(jobs["ios-builds"]!.needs, CHANGES_JOB);
+  assert.deepEqual(jobs["ios-tests"]!.needs, [CHANGES_JOB, "ios-circuits"]);
+  assert.deepEqual(jobs["ios-builds"]!.needs, [CHANGES_JOB, "ios-circuits"]);
   const tests = stepsOf(I, "ios-tests");
   const builds = stepsOf(I, "ios-builds");
   const reverseSteps = [...tests, ...builds, ...stepsOf(I, "ios-card-proof")]
@@ -2734,6 +2810,41 @@ const typescriptParts = (): { shard: string; checks: string[] }[] =>
   (jobsOf(C)["typescript-parts"]!.strategy as Record<string, Record<string, Record<string, string>[]>>).matrix!.include!.map((part) => ({ shard: part.shard!, checks: part.checks!.split(" ") }));
 /** The command that runs a part's share of worker/'s tests. */
 const workerTestShard = (): string => stepsOf(C, "typescript-parts").find((s) => s.run?.includes("--test-shard"))!.run!;
+
+test("only a successful backoffice classification narrows the TypeScript parts (#1611)", () => {
+  const parts = jobsOf(C)["typescript-parts"]!;
+  const env = parts.env as Record<string, string>;
+  assert.equal(env.BACKOFFICE, "${{ needs.changes.result == 'success' && contains(fromJSON('[\"studio\",\"admin\",\"both\"]'), needs.changes.outputs.backoffice) && needs.changes.outputs.backoffice || '' }}");
+  const steps = stepsOf(C, "typescript-parts");
+  for (const step of steps.filter((s) => s.run?.includes("for check in") || s.name === "worker/ test, this part's share of the test files")) {
+    assert.equal(step.if, "env.BACKOFFICE == ''");
+  }
+  const selected = steps.filter((s) => s.if?.startsWith("env.BACKOFFICE != ''"));
+  assert.deepEqual(selected.map((s) => [s.if, s.run]).slice(0, 3), [
+    ["env.BACKOFFICE != '' && env.BACKOFFICE != 'admin' && matrix.shard == '1/3'", "pnpm --dir studio run typecheck"],
+    ["env.BACKOFFICE != '' && env.BACKOFFICE != 'studio' && matrix.shard == '2/3'", "pnpm --dir worker run typecheck"],
+    ["env.BACKOFFICE != '' && needs.changes.outputs.backoffice-web == 'true' && matrix.shard == '3/3'", "pnpm --dir web run typecheck"],
+  ]);
+  const tests = selected.slice(3);
+  assert.deepEqual(tests.map((s) => s["working-directory"]), ["studio", "studio", "worker", "worker"]);
+  assert.deepEqual(tests.map((s) => s.if), ["env.BACKOFFICE != '' && env.BACKOFFICE != 'admin'", "env.BACKOFFICE != '' && env.BACKOFFICE == 'admin'", "env.BACKOFFICE != ''", "env.BACKOFFICE != '' && env.BACKOFFICE != 'studio'"]);
+  const shard = 'node --experimental-strip-types --test --test-shard="$SHARD" ';
+  assert.equal(tests[0]!.run, shard + "test/*.test.ts");
+  const [studio, shared, admin] = tests.slice(1).map((step) => {
+    assert.ok(step.run!.startsWith(shard));
+    const cwd = join(REPO, step["working-directory"]!);
+    return step.run!.slice(shard.length).split(" ").map((pattern) => {
+      const files = globSync(pattern, { cwd });
+      assert.equal(files.length, 1, pattern);
+      return files[0]!;
+    });
+  });
+  for (const name of ["apart", "copy", "listing", "publish", "review", "studio-hold"]) assert.ok(studio!.includes(`test/${name}.test.ts`));
+  for (const name of ["admin", "privacy-page", "for-studio", "studio-hold", "studio-publish", "studio-unlist", "font"]) assert.ok(shared!.includes(`test/${name}.test.ts`));
+  for (const name of ["harness-early-response", "face-patrol-admin", "redaction-operation", "bundle", "style-sheet", "face-uses", "docs-index", "layout"]) assert.ok(admin!.includes(`test/${name}.test.ts`));
+  for (const step of tests) assert.deepEqual(step.env, { SHARD: "${{ matrix.shard }}" });
+  for (const step of selected) assert.equal(step["continue-on-error"], undefined);
+});
 
 test("the parts of the typescript check are the typecheck and the tests of the four packages, each once, worker/'s tests in as many shares as there are parts (#1070)", () => {
   const scripts = (dir: string): Record<string, string> => (JSON.parse(readFileSync(join(REPO, dir, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
@@ -3497,6 +3608,10 @@ function listsOfTheChangesJob(file: string = C, checks: readonly string[] = REQU
   const lists = Object.fromEntries(Object.entries(doc.jobs[CHANGES_JOB]!.env).filter(([k]) => k === "CHECKS" || k.endsWith("_PATHS")));
   assert.deepEqual(lists.CHECKS, checks.join(" "));
   assert.deepEqual(Object.keys(lists), ["CHECKS", ...checks.map(pathsEnvName)]);
+  if (file === C) {
+    const { STUDIO_FILES, ADMIN_FILES } = doc.jobs[CHANGES_JOB]!.env;
+    return { ...lists, STUDIO_FILES: STUDIO_FILES!, ADMIN_FILES: ADMIN_FILES! };
+  }
   return lists;
 }
 
@@ -3527,7 +3642,7 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     return git("rev-parse", "HEAD");
   };
   git("init", "--quiet", "--initial-branch=main");
-  for (const f of ["README.md", "crl/old.go", "device-core/gone.rs", "web/page.ts", "docs/a.md"]) write(f, "1\n");
+  for (const f of ["README.md", "crl/old.go", "device-core/gone.rs", "web/page.ts", "docs/a.md", "worker/src/admin/frame.ts"]) write(f, "1\n");
   const fork = commit("where the pull request starts");
   // The base branch moves on after the pull request started: that change is not the pull request's.
   write("web/page.ts", "2\n");
@@ -3588,7 +3703,12 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     ["verifying the declaration in a card proof", ["worker/src/record-proof.ts"], ["go", "typescript"]],
     ["the protocol's account checks and proof log format", ["protocol/src/record.ts"], ["go", "typescript"]],
     ["the proof log's publication", ["worker/src/proof-log.ts"], ["go", "typescript"]],
-    ["applying an admin redaction", ["worker/src/admin/redactions.ts"], ["go", "typescript"]],
+    ["an admin change with shared code", ["worker/src/admin/redactions.ts", "worker/src/index.ts"], ["go", "typescript"]],
+    ["a new file in the admin directory", ["worker/src/admin/new.ts"], ["go", "typescript"]],
+    ["studio with an unclassified path", ["studio/src/index.ts", "unknown.md"], ["typescript"], ALL],
+    ["studio with a shared file", ["studio/src/index.ts", "pnpm-lock.yaml"], ALL],
+    ["inside to outside", [move("worker/src/admin/frame.ts", "worker/src/visitor.ts")], ["go", "typescript"]],
+    ["outside to inside", [move("crl/old.go", "studio/src/account.ts")], ["go", "typescript"]],
     ...[
       "worker/src/slot-json.ts", "worker/src/card-table.ts", "worker/src/local-cache.ts",
       "worker/scripts/deploy-build-checks.ts", "worker/scripts/face-css.ts",
@@ -3649,6 +3769,25 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
       runs,
       what,
     );
+  }
+
+  // Only a nonempty diff entirely inside the exact lists can narrow the TypeScript suite.
+  for (const [what, files, scope] of [
+    ["studio", ["studio/src/index.ts", "studio/test/works.test.ts", "design/copy/studio.md"], "studio"],
+    ["admin", ["worker/src/admin/redactions.ts", "worker/admin-ui/faces.tsx", "design/copy/admin.md"], "admin"],
+    ["both", ["studio/src/index.ts", "worker/admin-ui/accounts.css"], "both"],
+    ["studio browser", ["web/test/worker-studio.ts"], "studio"],
+    ["shared frame", ["worker/src/admin/frame.ts"], "both"],
+  ] as const) {
+    git("checkout", "--quiet", "--force", "-B", "pr", fork);
+    for (const file of files) write(file, "changed\n");
+    const tip = commit(what);
+    for (const [event, from] of [["pull_request", base], ["merge_group", fork]] as const) {
+      const result = run({ EVENT_NAME: event, BASE_SHA: from, HEAD_SHA: tip });
+      assert.equal(result.status, 0, result.log);
+      assert.deepEqual(result.outputs, { ...every("false"), typescript: "true", backoffice: scope, "backoffice-web": String(files.some((file) => file.startsWith("web/"))) }, result.log);
+    }
+    assert.deepEqual(run({ EVENT_NAME: "push", BASE_SHA: fork, HEAD_SHA: tip }).outputs, every("true"));
   }
 
   // A file name is the pull request's to choose: one with a new line and `::` in it must not reach

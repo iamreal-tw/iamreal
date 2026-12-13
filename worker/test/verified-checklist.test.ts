@@ -40,7 +40,11 @@ function checkWorkflow(file: string, required: Record<string, string[]>): void {
     const expanded = matrix ? variantsOf(id, matrix).map((value) => `${id} (${value})`) : [id];
     names.push(...expanded);
     if (file === "checks-browser.yml") continue; // Checked by scenario below.
-    const steps = job.steps as { name: string; run?: string }[];
+    // main always runs the full shards. The narrower PR and queue steps
+    // cannot satisfy an item on the checklist (#1611, workflows.test.ts).
+    const steps = (job.steps as { name: string; run?: string; if?: string }[]).filter(
+      (step) => id !== "typescript-parts" || !step.if?.startsWith("env.BACKOFFICE != ''"),
+    );
     for (const name of expanded) {
       const items = required[name]!;
       assert.ok(items, name);
@@ -64,9 +68,10 @@ const requiredCommands: Record<string, string[]> = {
   "device-core": ["cargo test --locked"],
   "android-apk": ["./gradlew --no-daemon build"],
   "android-jvm": ["./gradlew --no-daemon :app:test"],
-  "ios-tests": ["xcodebuild -project", "./check-app-test.sh"],
-  "ios-builds": ["xcodebuild -project", "./archive.sh", "./check-archive-test.sh"],
-  "ios-card-proof-build": ["xcodebuild -project"],
+  "ios-circuits": ["artifact-cache.py stage"],
+  "ios-tests": ["artifact-cache.py install", "xcodebuild -project", "./check-app-test.sh"],
+  "ios-builds": ["artifact-cache.py install", "xcodebuild -project", "./archive.sh", "./check-archive-test.sh"],
+  "ios-card-proof-build": ["artifact-cache.py install", "xcodebuild -project"],
   "ios-card-proof": ["test-proof-randomness.mjs", "test/app-backend.ts first"],
   "ios-card-proof-verify": ["verify-ios-proofs.ts"],
   ios: ["ios-tests ended with"],
@@ -261,6 +266,8 @@ test("unrelated results neither block a full round nor stand in for it", () => {
 
 test("removing a required step from the checklist itself breaks the workflow contract", () => {
   for (const [file, name, step] of [
+    ["checks-ios.yml", "ios-circuits", "Stage only the verified proving keys and witness files"],
+    ["checks-ios.yml", "ios-tests", "Verify and install the circuit inputs for build-core.sh"],
     ["checks-ios.yml", "ios-tests", "check-app.sh turns away what it should"],
     ["checks-ios.yml", "ios-builds", "check-archive.sh turns away what it should, on the production app's archive"],
     ["checks-ios.yml", "ios-builds", "check-archive.sh turns away what it should, on the test app's archive"],

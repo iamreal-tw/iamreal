@@ -101,6 +101,17 @@ try {
   await width(390);
   await page.goto(at("/proof-log"));
   await page.waitFor(`document.readyState === "complete"`, "the page");
+  // A fixed coordinate reproduces negative zero independently of the layout.
+  for (const [expression, expected] of [
+    ["Math.round(-0.140625)", -0],
+    ["NaN", NaN],
+    ["Infinity", Infinity],
+    ["-Infinity", -Infinity],
+    ["-9007199254740993n", -9007199254740993n],
+  ] as const) {
+    const value = await page.eval(expression);
+    check(Object.is(value, expected), `Page.eval preserves ${expression}`, `received ${String(value)}`);
+  }
   check((await seen(page)).hrefs.join() === all.slice(0, 50).join(), "the page opens with the latest 50");
   // A record written now: the list goes on from the last one listed all the same.
   const root = await publishCrl(worker, { issuer: "G3", number: parseDay(TODAY)!, thisUpdate: tw(TODAY, "05:00:00"), serials: [11, 12] });
