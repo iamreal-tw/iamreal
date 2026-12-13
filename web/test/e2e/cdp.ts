@@ -288,11 +288,13 @@ export class Page {
       document.activeElement.getClientRects().length > 0`, `${what} on ${selector}`, 5000);
   }
 
-  /** Evaluates an expression in the page and returns its value (JSON). */
+  /** Evaluates an expression in the page and returns its value. */
   async eval<T = any>(expression: string, timeoutMs?: number): Promise<T> {
     const r = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, timeoutMs);
     if (r.exceptionDetails) throw new Error(`evaluate: ${r.exceptionDetails.exception?.description ?? r.exceptionDetails.text}`);
-    return r.result.value as T;
+    const literal: string | undefined = r.result.unserializableValue;
+    if (literal === undefined) return r.result.value as T;
+    return (literal.endsWith("n") ? BigInt(literal.slice(0, -1)) : Number(literal)) as T;
   }
 
   /** Waits until the expression is truthy; returns its value. */
