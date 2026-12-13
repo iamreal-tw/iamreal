@@ -157,7 +157,7 @@ function batchUpload(form) {
       const outcome = await response.json();
       if (response.ok) remember(item, outcome);
       else {
-        item.seriesRefused = ["series", "series_name", "series_unclear"].includes(outcome.problem);
+        item.seriesRefused = ["series", "series_name", "series_unclear", "series_duplicate", "series_pending"].includes(outcome.problem);
         show(item, "failed", outcome.message, outcome.problem);
       }
     } catch {

@@ -4,7 +4,7 @@ import { changeRedaction, redactionsPage } from "../src/admin/redactions.ts";
 import { block } from "./copy.ts";
 
 test("the redaction form, confirmations, results and errors use the approved copy", async () => {
-  const frame = { host: "admin.example", section: null, newFeedback: null, cardProofs: "taken" } as const;
+  const frame = { host: "admin.example", section: null, newFeedback: null, pendingFeedback: null, readAt: "2026-12-06T03:14:00.000Z", patrol: { enabled: false, pending: null }, cardProofs: "taken" } as const;
   const scopedId = "0".repeat(52);
   const key = "proof-log/card-state/2026-11-21.jsonl";
   const html = [redactionsPage(frame, [11, 15], [{ key, date: "2026-11-21" }])];

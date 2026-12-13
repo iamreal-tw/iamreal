@@ -71,13 +71,14 @@ import { now, setTestAccessCerts, setTestClock, takeAccessCertsAsked } from "./t
 let testSettings: TestSettings = {};
 
 /** The environment with the settings the test replaced. */
-/** What fails of the connection log's bucket, as the test chose (`PUT /__test/connection-log-fault`): nothing, every write, a screenshot's only (a type of `image/`), or every listing. */
-let connectionLogFails: false | "all" | "images" | "list" = false;
+/** What fails of the connection log's bucket, as the test chose (`PUT /__test/connection-log-fault`): nothing, every write, a screenshot's only (a type of `image/`), every listing or every get. */
+let connectionLogFails: false | "all" | "images" | "list" | "get" = false;
 
-/** A bucket with failures on all writes, just image or owner settings writes, or all listings. */
-const failingBucket = (real: R2Bucket, which: "all" | "images" | "list" | "owner-settings" = "all"): R2Bucket =>
+/** A bucket with failures on all writes, just image or owner settings writes, all listings or all gets. */
+const failingBucket = (real: R2Bucket, which: "all" | "images" | "list" | "get" | "owner-settings" = "all"): R2Bucket =>
   new Proxy(real, {
     get: (target, name) => {
+      if (name === "get" && which === "get") return () => Promise.reject(new Error("the test makes this read fail"));
       if (name === "list" && which === "list") return () => Promise.reject(new Error("the test makes this listing fail"));
       if (name === "put" && which !== "list")
         return (key: string, value: Parameters<R2Bucket["put"]>[1], options?: R2PutOptions) => {
@@ -320,6 +321,19 @@ export class VerifierStats extends DeployedVerifierStats {
  * (`PUT /__test/card-proofs-switch/fail-writes`). Kept in memory.
  */
 export class CardProofsSwitch extends DeployedCardProofsSwitch {
+  #legacyRead = false;
+
+  testLegacyRead(): void {
+    this.#legacyRead = true;
+  }
+
+  override state() {
+    const state = super.state();
+    if (!this.#legacyRead) return state;
+    this.#legacyRead = false;
+    return { ...state, reason: null };
+  }
+
   #failWrites: false | "before" | "after" = false;
 
   protected override get bucket(): R2Bucket {
@@ -1083,10 +1097,10 @@ export default {
    * - `GET /__test/newest-crls` answers what the proof log's object knows of
    *   the CRL archive (src/proof-log.ts, `newestCrls`).
    *
-   * - `PUT /__test/connection-log-fault` with `true`, `images`, `list` or `false`:
+   * - `PUT /__test/connection-log-fault` with `true`, `images`, `list`, `get` or `false`:
    *   from now on every write to the connection log's bucket fails, every
    *   write of a screenshot (a type of `image/`) does, every listing of it
-   *   does, or nothing does.
+   *   does, every get does, or nothing does.
    * - `PUT /__test/card-proofs-switch-overloaded` with `true` or `false`:
    *   from now on every call to the admin switch's object is turned away as
    *   overloaded, or none is. `PUT /__test/card-proofs-switch/fail-writes`
@@ -1177,7 +1191,7 @@ export default {
     if (route === "GET /__test/access-certs") return json(takeAccessCertsAsked());
     if (route === "PUT /__test/connection-log-fault") {
       const fails = await request.text();
-      connectionLogFails = fails === "true" ? "all" : fails === "images" || fails === "list" ? fails : false;
+      connectionLogFails = fails === "true" ? "all" : fails === "images" || fails === "list" || fails === "get" ? fails : false;
       return done();
     }
     if (route === "PUT /__test/feedback-mail") {
@@ -1195,6 +1209,10 @@ export default {
     }
     if (route === "PUT /__test/faces-overloaded") {
       facesOverloaded = (await request.text()) === "true";
+      return done();
+    }
+    if (route === "POST /__test/card-proofs-switch/legacy-read") {
+      await (cardProofsSwitchOf(deployedEnv) as unknown as DurableObjectStub<CardProofsSwitch>).testLegacyRead();
       return done();
     }
     if (route === "PUT /__test/card-proofs-switch/fail-writes") {
@@ -1251,6 +1269,12 @@ export default {
     if (route === "POST /__test/studio/review-counts") {
       return json(await new ForStudio(ctx, deployedEnv).reportReviewCounts(await request.json() as never));
     }
+    if (route === "POST /__test/faces/series-names") {
+      const { designer, codes } = await request.json() as { designer: string; codes: string[] };
+      return json(await new ForStudio(ctx, deployedEnv).seriesNames(designer, codes));
+    }
+    if (route === "POST /__test/faces/organize") return json(await new ForStudio(ctx, deployedEnv).organize(await request.json() as never));
+    if (route === "POST /__test/faces/organize-status") return json(await new ForStudio(ctx, deployedEnv).organizeStatus(await request.json() as never));
     if (route === "POST /__test/faces/rename") return json(await new ForStudio(ctx, deployedEnv).rename(await request.json() as never));
     if (route === "POST /__test/faces/rename-status") return json(await new ForStudio(ctx, deployedEnv).renameStatus(await request.json() as never));
     if (route === "POST /__test/faces/self-relist") return json(await new ForStudio(ctx, deployedEnv).relist(await request.json() as never));

@@ -46,20 +46,22 @@ import { OFFICIAL } from "../generated-id.ts";
 import { cardFacesOf } from "../card-faces.ts";
 import { facesOf, listFace } from "../faces.ts";
 import { SCREENSHOTS_MOST } from "../feedback-limits.ts";
-import { accountHeaders, ADMIN_HEADERS, ADMIN_THUMBNAIL_CACHE, EVERY_RESPONSE } from "../headers.ts";
+import { workspaceHeaders, ADMIN_HEADERS, ADMIN_THUMBNAIL_CACHE, EVERY_RESPONSE } from "../headers.ts";
 import { readPng } from "../png-read.ts";
 import { type Identity, identityOf } from "./access.ts";
 import { ISSUE, type Listed, MOST_ISSUES, type Marks, NAME, deleteFeedback, isState, glanceOf, listFeedback, markFeedback, readFeedbackOf, readScreenshot, receivedOf, relatedReports, reportedFaceCode, setState } from "./feedback-store.ts";
 import { SERIES_PROBLEMS, SETTING_PROBLEMS, arrangePage, faceIdIn, listId } from "./arrange-page.ts";
 import { BASIS_LIMIT, isSubmission } from "../face-hold.ts";
-import { AUTHORIZATION_REQUIRED, type FaceForm, PICTURE_NOT_MOVED, RELIST_PROBLEMS, RELIST_TOPIC, UNLIST_REASON_REQUIRED, facesPage, listFacePage, listProblem, relistPage, unconfirmedFacePage, unlistPage } from "./faces-page.ts";
+import { AUTHORIZATION_REQUIRED, type FaceForm, PICTURE_NOT_MOVED, RELIST_PROBLEMS, RELIST_TOPIC, UNLIST_REASON_REQUIRED, chosenCount, facesPage, historyOf, listFacePage, listProblem, relistPage, unconfirmedFacePage, unlistPage } from "./faces-page.ts";
 import { taiwanDate, taiwanTimeWithZone } from "./time.ts";
 import { type Account, type Review, type Row, lookupName } from "./account-lookup.ts";
+import faceAssets from "./face-assets.ts";
 import assets from "./account-assets.ts";
 import { html } from "../pages/html.ts";
 import { type Frame, layout, sectionOf } from "./frame.ts";
 import { type ListItem, type Switches, cardProofsOf, cardProofsPage, deletion, feedbackPage, type Marked, listPage, noPage, overviewPage, problemPage } from "./pages.ts";
-import { patrolQueue, resolveConcern } from "./face-patrol.ts";
+import { patrolService } from "./patrol-service.ts";
+import { patrolQueue, pendingPatrolCount, resolveConcern, unresolvedCount } from "./face-patrol.ts";
 import { patrolPage, staleCasePage } from "./patrol-page.ts";
 import { readReviewCounts } from "./review-counts.ts";
 import { displayStopsOf } from "../display-stops.ts";
@@ -124,9 +126,8 @@ const seeOther = (location: string): Response => answer(303, { Location: locatio
 const json = (status: number, body: unknown): Response => answer(status, { "Content-Type": "application/json; charset=utf-8" }, `${JSON.stringify(body)}\n`);
 
 /** The setting CARD_PROOFS_PAUSED as it is, not checked: the admin says what the API does with a value it does not take. */
-function pausedSettingOf(env: Env): string | undefined {
-  const paused = (env as { CARD_PROOFS_PAUSED?: unknown }).CARD_PROOFS_PAUSED;
-  return paused === undefined ? undefined : String(paused);
+function pausedSettingOf(env: Env): unknown {
+  return (env as { CARD_PROOFS_PAUSED?: unknown }).CARD_PROOFS_PAUSED;
 }
 
 /** What `read` gives, or null if it fails, with a line in the log: the frame of a page is there without what it would say, so that a bucket that cannot be read does not keep a maintainer from the switch; and a face is unlisted whether its cards can be counted or not. */
@@ -145,13 +146,20 @@ const listedOrNull = (env: Env): Promise<Listed[] | null> => orNull("feedback_li
 const switchesOf = async (env: Env): Promise<Switches> => ({ admin: await orNull("card_proofs_switch", async () => cardProofsSwitchOf(env).state()), setting: pausedSettingOf(env) });
 
 /** What the frame of the page that answers `asked` says (frame.ts), from what the route read already (`known`) and the rest read now. */
-async function frameOf({ env, setting, url }: Asking, known: { readonly listed?: readonly Listed[] | null; readonly switches?: Switches } = {}): Promise<Frame> {
-  const [listed, switches, reviewCounts] = await Promise.all([
+async function frameOf({ env, setting, url }: Asking, known: { readonly listed?: readonly Listed[] | null; readonly switches?: Switches; readonly patrolPending?: number } = {}): Promise<Frame> {
+  const [listed, switches, reviewCounts, pending] = await Promise.all([
     known.listed === undefined ? listedOrNull(env) : known.listed,
     known.switches ?? switchesOf(env),
     orNull("review_counts", () => readReviewCounts(env.CONNECTION_LOG)),
+    known.patrolPending ?? orNull("patrol", () => pendingPatrolCount(env.DATA, env.CONNECTION_LOG, now)),
   ]);
-  return { host: setting.host, section: sectionOf(url.pathname), newFeedback: listed === null ? null : listed.filter((l) => l.marks.state === "new").length, cardProofs: cardProofsOf(switches), reviewCounts };
+  return {
+    host: setting.host, section: sectionOf(url.pathname), readAt: now().toISOString(),
+    newFeedback: listed?.filter(l => l.marks.state === "new").length ?? null,
+    pendingFeedback: listed?.filter(l => l.marks.state === "pending").length ?? null,
+    patrol: { enabled: patrolService !== null, pending },
+    cardProofs: cardProofsOf(switches), reviewCounts,
+  };
 }
 
 /** The feedback of a page of the list, each with what its row shows of what it holds. */
@@ -439,8 +447,11 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (who.kind === "ai" || query.size > 0) return seeOther(query.size > 0 ? `/admin/feedback?${query}` : "/admin/feedback");
     const [listed, switches, singleChoiceStops] = await Promise.all([listedOrNull(env), switchesOf(env), singleChoiceStopCount(env)]);
     const open = listed === null ? null : inView(OVERVIEW, listed);
-    const items = await withGlances(env, open?.slice(0, LIST_PAGE) ?? []);
-    return page(200, overviewPage(await frameOf(asked, { listed, switches }), { open: open?.length ?? null, items, switches, singleChoiceStops, marked: markedOf(url.searchParams) }, now()));
+    const [frame, items] = await Promise.all([
+      frameOf(asked, { listed, switches }),
+      orNull("recent_feedback", () => withGlances(env, open?.slice(0, LIST_PAGE) ?? [])),
+    ]);
+    return page(200, overviewPage(frame, { open: items === null ? null : open?.length ?? null, items: items ?? [], switches, singleChoiceStops, marked: markedOf(url.searchParams) }, now()));
   },
   "GET /admin/admin.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, ADMIN_CSS),
   "GET /admin/accounts": async asked => {
@@ -452,7 +463,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const body = layout("帳號顯示管理", await frameOf(asked),
       html`<div id="accounts"><p>讀取中…</p></div>`,
       html`<link rel="stylesheet" href="/admin/accounts/app.css"><script defer src="/admin/accounts/app.js"></script>`);
-    return new Response(body, { headers: { ...accountHeaders(asked.url.origin), ...EVERY_RESPONSE, "Content-Type": "text/html; charset=utf-8" } });
+    return new Response(body, { headers: { ...workspaceHeaders(asked.url.origin, "accounts"), ...EVERY_RESPONSE, "Content-Type": "text/html; charset=utf-8" } });
   },
   "GET /admin/accounts/app.js": async ({ url }) => url.search ? text(400, "bad request\n") : answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, assets.script),
   "GET /admin/accounts/app.css": async ({ url }) => url.search ? text(400, "bad request\n") : answer(200, { "Content-Type": "text/css; charset=utf-8" }, assets.css),
@@ -615,7 +626,11 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /admin/display-stops/stop": (asked) => turnDisplayStop(asked, "stop"),
   "POST /admin/display-stops/resume": (asked) => turnDisplayStop(asked, "resume"),
   "POST /admin/display-stops/reply": (asked) => turnDisplayStop(asked, "reply"),
-  "GET /admin/patrol": async asked => page(200, patrolPage(await frameOf(asked), await patrolQueue(asked.env.DATA, asked.env.CONNECTION_LOG, now))),
+  "GET /admin/patrol": async asked => {
+    const cases = await patrolQueue(asked.env.DATA, asked.env.CONNECTION_LOG, now);
+    const frame = await frameOf(asked, { patrolPending: unresolvedCount(cases) });
+    return page(200, patrolPage(frame, cases));
+  },
   "GET /admin/patrol/image": async asked => {
     const { env, url } = asked;
     const cases = await patrolQueue(env.DATA, env.CONNECTION_LOG, now);
@@ -633,9 +648,25 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     return saved ? seeOther(`/admin/patrol#${code}`) : page(409, staleCasePage(await frameOf(asked)));
   },
   "GET /admin/faces": async (asked) => {
-    const faces = facesOf(asked.env);
-    const [frame, now, reasons] = await Promise.all([frameOf(asked), faces.forAdmin(), faces.unlistReasons()]);
-    return page(200, facesPage(frame, now, reasons));
+    const { env, url } = asked;
+    const [frame, grid, uses] = await Promise.all([
+      frameOf(asked), orNull("faces", () => facesOf(env).adminGrid()), orNull("face_uses", () => cardFacesOf(env).uses()),
+    ]);
+    return new Response(facesPage(frame, grid, uses), {
+      status: grid ? 200 : 503,
+      headers: { ...workspaceHeaders(url.origin, "faces"), ...EVERY_RESPONSE, "Content-Type": "text/html; charset=utf-8" },
+    });
+  },
+  "GET /admin/faces/app.js": async ({ url }) => url.search ? text(400, "bad request\n") : answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, faceAssets.script),
+  "GET /admin/faces/app.css": async ({ url }) => url.search ? text(400, "bad request\n") : answer(200, { "Content-Type": "text/css; charset=utf-8" }, faceAssets.css),
+  "GET /admin/faces/history": async ({ env, url }) => {
+    const code = url.searchParams.get("code");
+    if (url.searchParams.size !== 1 || !isCode(code)) return json(400, {});
+    const history = await orNull("face_history", async () => {
+      const records = await facesOf(env).adminHistory(code);
+      return records ? json(200, historyOf(records)) : json(404, {});
+    });
+    return history ?? json(503, {});
   },
   "GET /admin/faces/{code}/picture": async (asked) => {
     const copy = await pageCopyOfFace(asked);
@@ -656,10 +687,10 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const [faces, uses] = await Promise.all([facesOf(env).forAdmin(), orNull("face_uses", () => cardFacesOf(env).uses())]);
     const face = faces.faces.find((f) => f.code === code);
     if (face === undefined) return notFound(asked);
-    if (faces.pending === code) return page(503, unconfirmedFacePage(await frameOf(asked), `${FACES}#face-${code}`));
+    if (faces.pending.includes(code)) return page(503, unconfirmedFacePage(await frameOf(asked), `${FACES}#face-${code}`));
     // Unlisted already, from another window or by going back: the list says so.
     if (face.unlistedAt !== null && !isSubmission(face)) return seeOther(FACES);
-    const cards = uses === null ? null : Object.hasOwn(uses, code) ? uses[code]! : 0;
+    const cards = chosenCount(uses, code);
     return page(200, unlistPage(await frameOf(asked), faces, face, cards, await facesOf(env).decision(code)));
   },
   "POST /admin/faces/{code}/unlist": (asked) => unlistOrRelist(asked, "unlist"),
@@ -667,7 +698,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const now = await facesOf(asked.env).forAdmin();
     const face = now.faces.find((f) => f.code === asked.code);
     if (face === undefined) return notFound(asked);
-    if (now.pending === asked.code) return page(503, unconfirmedFacePage(await frameOf(asked), `${FACES}#face-${asked.code}`));
+    if (now.pending.includes(asked.code)) return page(503, unconfirmedFacePage(await frameOf(asked), `${FACES}#face-${asked.code}`));
     if (isSubmission(face) || face.unlistedAt === null || now.categories.some((c) => c.faces.includes(face.code))) return seeOther(FACES);
     return page(200, relistPage(await frameOf(asked), now, face));
   },

@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "./access.ts";
-import { codeBlocks, copySection } from "./copy.ts";
+import { block, codeBlocks, copySection } from "./copy.ts";
 import { darkPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { CARD_A, cardStarting } from "./pages.ts";
@@ -142,6 +142,8 @@ describe("the admin's page that asks before a face is unlisted", () => {
   test("has how many cards chose the face and have an account; while the views are behind it says it cannot be told, not 0, and the list is answered still", async () => {
     const key = await signingKey("test-key-1");
     await worker.setAccessCerts(certsOf(key));
+    const grid = async () => (await worker.fetch(`https://${ADMIN.host}/admin/faces`, { headers: { "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(START)) } })).text();
+    const copy = block("admin.md", "卡面網格與詳情");
     const asks = async (face: FaceCode): Promise<string> => {
       const res = await worker.fetch(`https://${ADMIN.host}/admin/faces/${face}/unlist`, { headers: { "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(START)) } });
       const page = await res.text();
@@ -151,12 +153,17 @@ describe("the admin's page that asks before a face is unlisted", () => {
     await freshProofLog(worker);
     await day(worker, 0);
     for (const card of [await cardWithAccount(), await cardWithAccount(), await cardWithAccount()]) await choose(card, "blue-magpie");
+    const known = await grid();
+    for (const count of [3, 0]) assert.ok(known.includes(copy[2]!.replace("{張數}", String(count))));
+    assert.ok(known.includes(copy[3]!));
     assert.ok((await asks("blue-magpie")).includes("選了它、現在有帳號的島民證明：<strong>3 張</strong>。"));
     assert.ok((await asks("leopard-cat")).includes("選了它、現在有帳號的島民證明：<strong>0 張</strong>。"));
     await worker.proofLog.setStoredRulesVersion("another");
     await worker.proofLog.clearViews();
     await worker.proofLog.restart();
     try {
+      const unknown = await grid();
+      assert.ok(unknown.includes(copy[4]!) && !unknown.includes(copy[2]!.replace("{張數}", "0")));
       for (const face of ["blue-magpie", "leopard-cat"] as const) {
         const page = await asks(face);
         assert.ok(page.includes("選了它、現在有帳號的島民證明：現在算不出來有幾張。") && !page.includes("0 張"), face);

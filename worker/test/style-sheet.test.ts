@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { faceCss } from "../scripts/face-css.ts";
 import { FONT_STYLE_FILE, siteCardCss } from "../scripts/site-files.ts";
+import grid from "../src/admin/face-assets.ts";
 import accounts from "../src/admin/account-assets.ts";
 import { ADMIN_CSS } from "../src/admin/style.ts";
 import { WORKER_DIR } from "./build.ts";
@@ -29,18 +30,20 @@ test("the site card properties are regenerated from the face contract", () => {
   assert.equal(siteCardCss(site), site);
 });
 /** Each sheet, by what it is, and the names of the values it may set that are no token: the checks of the tokens are the same for both. */
+const gridSheet = withoutComments(ADMIN_CSS + grid.css);
 const SHEETS: readonly (readonly [string, string, RegExp | null])[] = [
   ["site/pages.css", css, null],
+  ["the face grid with the shared frame", gridSheet, /^--tool-[a-z-]+$/],
   ["the account workspace with the shared frame", withoutComments(ADMIN_CSS + accounts.css), /^--tool-[a-z-]+$/],
   ["the admin's (src/admin/style.ts)", withoutComments(ADMIN_CSS), /^--tool-[a-z-]+$/],
 ];
 
 /** The declarations of the rule whose selector is `:root`, by property. */
 function rootValues(text: string): Map<string, string> {
-  const m = /(^|[};])\s*:root\s*\{([^}]*)\}/.exec(text);
-  assert.ok(m, "the style sheet has a :root rule");
+  const roots = [...text.matchAll(/(^|[};])\s*:root\s*\{([^}]*)\}/g)];
+  assert.ok(roots.length, "the style sheet has a :root rule");
   const out = new Map<string, string>();
-  for (const decl of m[2]!.split(";")) {
+  for (const decl of roots.flatMap(m => m[2]!.split(";"))) {
     if (decl.trim() === "") continue;
     const at = decl.indexOf(":");
     const name = decl.slice(0, at).trim();
@@ -61,7 +64,7 @@ for (const [which, sheet, own] of SHEETS) {
     const root = rootValues(sheet);
     assert.ok(root.size > 10, "the check read :root");
     for (const [name, value] of root) {
-      if (sheet === css && cardValues.has(name)) {
+      if ((sheet === css || sheet === gridSheet) && cardValues.has(name)) {
         assert.equal(value, cardValues.get(name), name);
         continue;
       }
@@ -80,7 +83,7 @@ for (const [which, sheet, own] of SHEETS) {
   });
 
   test(`${which}: every colour is a token: no colour is written outside :root`, () => {
-    const outside = sheet.replace(/(^|[};])\s*:root\s*\{[^}]*\}/, "$1");
+    const outside = sheet.replace(/(^|[};])\s*:root\s*\{[^}]*\}/g, "$1");
     assert.deepEqual([...outside.matchAll(/#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(|\b(white|black|red|green|blue|teal)\b(?![-\w])/g)].map((m) => m[0]), []);
   });
 
