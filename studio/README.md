@@ -70,18 +70,19 @@ pnpm typecheck   # 型別檢查
 | `POST /logout` | 登出：存著的登入狀態作廢、清掉 cookie，`303` 到 `/login` | 是 |
 | `GET /works/upload` | 回傳可新增的草稿數、當天可上傳的次數，以及該帳號選填 `operation` 的結果 | |
 | `POST /works` | 上傳一件作品（`multipart/form-data`）：`picture`，另可填 `series`（`none`、`new` 或本人系列代號）和 `series_name`（新系列的名稱）。附 `operation` 時，同一帳號的同一代號只會建立一件草稿並以 JSON 回傳結果。一般表單回 `303` 到作品頁，圖沒有被接受時回作品管理並寫明原因 | 是 |
-| `GET /works/:work` | 草稿和被退回的作品開啟畫布，其他作品只供檢視 | |
+| `GET /works/:work` | 草稿和被退回的作品開啟畫布。後台自動核對發布和後續異動。複製回覆遺失時以 `copy` 核對本人原操作的草稿 | |
 | `POST /works/:work` | 畫布（`step=canvas`）改字色和漸層，送審頁（`step=details`）改名稱、分類和系列。自動儲存帶 `Accept: application/json` 和 `revision`，回同一版的對比、紅框和送審條件。舊表單收到 `303` | 是 |
 | `POST /works/:work/picture` | 換圖（`multipart/form-data`）：`picture`。其他的不變 | 是 |
 | `POST /works/:work/delete` | 刪除自己的草稿或被退回的作品。`confirm` 要是 `yes`，`revision` 要和作品目前的版本相同。`303` 回 `/`，從作品選單刪除時保留 `state` 篩選 | 是 |
 | `GET /works/:work/submit` | 填寫作品資料、閱讀條款和送審。草稿缺項仍可開啟，不能再編輯的作品回作品頁 | |
 | `POST /works/:work/submit` | 送審的 `rights` 和 `agree` 都要是 `yes`，`terms` 是頁面上那一版條款的 SHA-256，`revision` 是頁面上那一版作品。`303` 回它的頁 | 是 |
 | `GET /works/:work/series` | 自己的在架作品可加入的系列和整組改名的影響 | |
-| `POST /works/:work/series` | 加入、新建、移動、移出或整組改名，查詢或重試原操作 | 是 |
+| `POST /works/:work/series` | 加入、新建、移動、移出或整組改名 | 是 |
 | `GET /works/:work/rename` | 在架作品的名稱和改名後舊名仍公開的提示 | |
-| `POST /works/:work/rename` | 依公開版本改名。結果未明時查詢或重試同一次操作 | 是 |
+| `POST /works/:work/rename` | 依公開版本改名 | 是 |
 | `GET /works/:work/relist` | 自行下架後核對原作、選擇題材並閱讀現行條款 | |
-| `POST /works/:work/relist` | 逐件重新授權，或查詢、重試同一次重新上架。保留首次上架的收據 | 是 |
+| `POST /works/:work/relist` | 逐件重新授權，保留首次上架的收據 | 是 |
+| `POST /works/:work/copy` | 以 `operation` 複製本人的在架作品，同一代號只建立一件草稿 | 是 |
 | `POST /works/:work/withdraw` | 將送審中的作品撤回成草稿，`revision` 要符合頁面上那一版作品。`303` 回作品頁，狀態或版本不符時回 `409` | 是 |
 | `GET /works/:work/short.png`、`GET /works/:work/long.png` | 預覽：短的帳號、30 個字元的帳號 | |
 | `GET /works/:work/copy.png` | HTML 卡片用的縮小卡面 | |

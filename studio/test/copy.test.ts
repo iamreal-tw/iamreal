@@ -192,6 +192,7 @@ test("the wall, filters, empty states and delete menu follow the copy file", () 
   const all = deskPage(SETTING, ALICE, works, null, new Map<string, WallStatus>([[works[4]!.id, "listed"], [works[5]!.id, "unlisted"], [works[6]!.id, "unknown"]]));
   const nav = all.split(`aria-label="${label}">`)[1]!.split("</nav>")[0]!;
   assert.deepEqual([...nav.matchAll(/>([^<]+) <span>/g)].map(m => m[1]), filters);
+  assert.ok(!nav.includes("state=unknown") && all.includes(block("studio-publish.md", "發布結果")[1]!));
   const [menu, ...actions] = block(COPY, section, 5);
   assert.ok(home.includes(`aria-label="${menu}"`) && text.includes(shown(actions)));
   const full = deskPage(SETTING, ALICE, Array.from({ length: 10 }, () => work()));
@@ -441,7 +442,7 @@ test("the account pages and takedown controls use the copy file's words", () => 
   deleteCopy[deleteCopy.length - 1] = back!;
   assert.equal(textOf(waiting), bar() + shown(deleteCopy));
   const guidance = block(COPY, "自行上下架後的刪除帳號頁");
-  const [title, , , , , ...controls] = block(COPY, "帳號設定", 3);
+  const [title, , , , ...controls] = block(COPY, "帳號設定", 3);
   const self = deleteAccountPage(SETTING, ALICE, { selfPublish: true });
   assert.equal(textOf(self), bar() + shown([title!, ...guidance, ...controls]));
   assert.ok(self.includes('href="/#works">作品管理</a>'));
@@ -486,7 +487,9 @@ test("first listing, current availability and disclosure of reasons use the copy
   }
   const messages = (["not_written", "partial", "processing", "unknown", "unavailable"] as const).map((result) => textOf(listingResult({ result }).text));
   assert.deepEqual(messages, block(COPY, section, 1));
-  assert.ok(workPage(SETTING, work({ state: "approved" }), null, { listing: { result: "unknown" } }).includes(block(COPY, section, 2)[0]!));
+  const body = workPage(SETTING, work({ state: "approved" }), null, { listing: { result: "unknown" } });
+  assert.ok(body.includes(block("studio-publish.md", "發布結果")[1]!));
+  assert.doesNotMatch(body, /查詢上架結果/);
 });
 
 test("the account and takedown mails use the copy file's subject and text", () => {

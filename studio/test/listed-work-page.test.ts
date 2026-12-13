@@ -95,7 +95,8 @@ test("the wall filter and selected thumbnail survive a status retry or takedown 
   assert.ok(page.includes(`href="/?state=listed#work-${work.id}"`));
   assert.ok(page.includes(`action="/works/${work.id}/takedown?state=listed"`));
   const retry = workPage(setting, work, null, { ...options, listing: { result: "unknown" } });
-  assert.ok(retry.includes(`href="/works/${work.id}?state=listed"`));
+  assert.doesNotMatch(retry, /查詢上架結果|重試下架|\/takedown|\/rename/);
+  assert.ok(retry.includes(block("studio-publish.md", "發布結果")[1]!));
   const confirmed = workPage(setting, work, null, { listing, wallFilter: "unknown" });
   assert.ok(confirmed.includes(`href="/#work-${work.id}"`));
   assert.ok(retry.includes(`href="/#work-${work.id}"`));
