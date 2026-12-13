@@ -7,13 +7,17 @@ export function registrationCode(home: string): string {
   return code;
 }
 
-export function registrationFields(list: string, code: string): Record<string, string> {
-  const entry = [...list.matchAll(/<form method="post">([\s\S]*?)<\/form>/g)]
-    .map((match) => Object.fromEntries([...match[1]!.matchAll(/name="(designer|threads|code|requested)" value="([^"]*)"/g)].map((field) => [field[1], field[2]])))
-    .find((fields) => fields.code === code);
-  assert.ok(entry, "the reviewer sees the request for the designer's code");
+/** The form of the displayed request or account. An unconfirmed name is the empty string. */
+function reviewFields(list: string, name: "code" | "email", value: string): Record<string, string> {
+  const rows = [...list.matchAll(/<form method="post"[^>]*>([\s\S]*?)<\/form>/g)];
+  const entry = rows.map(m => Object.fromEntries(
+    [...m[1]!.matchAll(/<input type="hidden" name="(\w+)" value="([^"]*)"/g)].map(f => [f[1], f[2]]),
+  )).find(row => row[name] === value);
+  assert.ok(entry, "the matching row is on the review list");
   return entry;
 }
+
+export const registrationFields = (list: string, code: string) => reviewFields(list, "code", code);
 
 export async function confirmRegistration(studio: TestStudio, cookie: string, reviewer: Record<string, string>, origin = ORIGIN): Promise<void> {
   const home = await studio.fetch(`${origin}/`, { headers: { Cookie: cookie } });
@@ -26,4 +30,12 @@ export async function confirmRegistration(studio: TestStudio, cookie: string, re
     body: new URLSearchParams(fields).toString(),
   });
   assert.equal(result.status, 303, await result.text());
+}
+
+/** Submit the identity displayed by the review list, including an unconfirmed name. */
+export async function disableFields(studio: TestStudio, reviewer: Record<string, string>, email = "alice@example.com") {
+  const page = await (await studio.fetch("/admin/designers", { headers: reviewer })).text();
+  const fields = reviewFields(page, "email", email);
+  assert.ok(fields.designer && fields.threads !== undefined);
+  return { email, designer: fields.designer, threads: fields.threads, confirm: "yes" };
 }
