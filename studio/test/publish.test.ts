@@ -1047,7 +1047,8 @@ test("organize links a draft group only on use, renames every menu and resumes a
     assert.ok((await page(path)).includes(unavailable!));
     await studio.setSettings(enabled);
     const done = await page(path + "?state=listed");
-    assert.ok(done.includes('/?state=listed#works') && done.includes("山林"));
+    assert.ok(done.includes(`/?state=listed#work-${path.split("/").at(-1)}`));
+    assert.ok(done.includes("山林"));
     assert.doesNotMatch(done, /查詢變更結果|重試這次變更/);
     assert.deepEqual((await backEnd.files("faces/index.jsonl"))[0]!.bytes, file);
     assert.equal((await post(url, join)).status, 409);
