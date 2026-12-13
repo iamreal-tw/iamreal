@@ -2278,7 +2278,16 @@ test("three iOS builds verify the same run's portable inputs before compiling fo
     const build = steps.findIndex(step => step.run === "./build-core.sh simulator");
     assert.ok(build >= circuitTransfer.length);
     assert.deepEqual(steps.slice(build - circuitTransfer.length, build), circuitTransfer);
+    const core = steps[build];
+    assert.ok(core, `${job} builds the simulator's core`);
+    assert.equal(jobsOf(I)[job]!["runs-on"], "xcode-27");
+    assert.equal(core["working-directory"], "ios");
+    assert.equal(core["continue-on-error"], undefined);
+    assert.equal(core.if, undefined);
   }
+  assert.deepEqual(stepsOf(I, "ios-builds").filter(step => step.run === "./build-core.sh device"), [
+    { name: "Build device-core/ for the iPhone", "working-directory": "ios", run: "./build-core.sh device" },
+  ]);
 });
 
 test("the iOS check still runs the regular simulator tests and uploads screenshots", () => {
@@ -2289,17 +2298,6 @@ test("the iOS check still runs the regular simulator tests and uploads screensho
   const screenshots = suite.find((step) => (step.with as unknown as { name?: string })?.name === "screens-ios");
   assert.ok(screenshots, "the regular suite uploads its screenshots");
   assert.equal(screenshots.if, undefined);
-  for (const job of ["ios-tests", "ios-builds", "ios-card-proof-build"]) {
-    const core = stepsOf(I, job).find((step) => step.run === "./build-core.sh simulator");
-    assert.ok(core, `${job} builds the simulator's core`);
-    assert.equal(jobsOf(I)[job]!["runs-on"], "xcode-27");
-    assert.equal(core["working-directory"], "ios");
-    assert.equal(core["continue-on-error"], undefined);
-    assert.equal(core.if, undefined);
-  }
-  assert.deepEqual(stepsOf(I, "ios-builds").filter(step => step.run === "./build-core.sh device"), [
-    { name: "Build device-core/ for the iPhone", "working-directory": "ios", run: "./build-core.sh device" },
-  ]);
 
   const { on } = readYaml(realFiles()[I]!) as { on: Record<string, { paths: string[] }> };
   for (const event of ["pull_request", "push"]) {
