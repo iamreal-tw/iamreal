@@ -119,7 +119,7 @@ const backEnd: AskedByStudio = {
     if (removed.has(code)) return { result: "written", version: 2, first: { code, at, picture: `faces/${sha256}.png`, series: null },
       current: { state: "unlisted", by: "designer", at: removed.get(code)!, reason: "requested",
         ...(testSettings.TEST_HOLD || !work ? { restriction: "copyright" as const, canRestore: false as const } : { canRestore: true as const, restoreVersion: "a".repeat(64),
-          name: work.name, seriesName: work.series && "name" in work.series ? work.series.name : null, categories: work.categories }) } };
+          credit: "@" + work.threads, name: work.name, seriesName: work.series && "name" in work.series ? work.series.name : null, categories: work.categories }) } };
     return { result: "written", first: { code, at, picture: `faces/${sha256}.png`, series: null }, version: 1, current: { state: "listed", at, canRestore: false } };
   },
   async proofsUsingFace(code, withStatus) {
@@ -145,6 +145,7 @@ const backEnd: AskedByStudio = {
   },
   async relist(grant) {
     asked.push({ method: "relist", ...grant });
+    if ("cancel" in grant) return { result: "refused" };
     if (testSettings.TEST_RELIST_LOST) throw new Error("no answer");
     const at = now().toISOString().replace(".000Z", "Z");
     removed.delete(grant.code);

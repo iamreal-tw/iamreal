@@ -409,6 +409,10 @@ export class Faces extends DeployedFaces {
     this.addColumns();
   }
 
+  testForgetPublication(code: string): void {
+    this.ctx.storage.sql.exec("DELETE FROM face_publications WHERE code = ?", code);
+  }
+
   /** Seed self-removal or legacy records without exposing a studio mutation. */
   testBeforeReasons(code: string, actor: string | null): void {
     if (actor === "designer" || actor === "unknown") {
@@ -1254,6 +1258,10 @@ export default {
     }
     if (route === "POST /__test/faces/before-designers") {
       await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testBeforeDesigners();
+      return new Response(null, { status: 204 });
+    }
+    if (route === "POST /__test/faces/forget-publication") {
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testForgetPublication(await request.text());
       return new Response(null, { status: 204 });
     }
     if (route === "POST /__test/faces/before-reasons") {

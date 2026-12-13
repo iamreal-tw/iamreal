@@ -267,6 +267,13 @@ async function showWork(
   return answer(status, { ...headers, "Content-Type": "text/html; charset=utf-8" }, body);
 }
 
+function consentProblem(form: URLSearchParams, edition: string): WorkProblem | null {
+  if (form.get("terms") !== edition) return "terms";
+  if (form.get("rights") !== "yes") return "rights";
+  if (form.get("agree") !== "yes") return "agree";
+  return null;
+}
+
 async function relist(asked: WorkRequest, { token }: Designer, work: Work): Promise<Response> {
   const { request, env, setting, previewAccount } = asked;
   const accounts = accountsOf(env);
@@ -287,23 +294,23 @@ async function relist(asked: WorkRequest, { token }: Designer, work: Work): Prom
     return result(await relistWork(env, setting, work.id, work.listed.picture, pending, action));
   }
   const status = await listingStatus(env, work.id, { token, time: now().getTime() });
-  if (status.result !== "written" || !status.current.canRestore) {
+  if (status.result !== "written" || !status.current.canRestore || status.current.credit !== "@" + previewAccount) {
     return post ? showWork(asked, token, work, { problem: "unlist_changed", status: 409 }) : seeOther(detail);
   }
   const { version, current } = status;
   const { restoreVersion } = current;
   const topics = await readTopics(env.BACK_END);
-  const show = (problem: WorkProblem | null) => page(problem ? 409 : 200,
+  const show = (problem: WorkProblem | "no_subject" | null) => page(problem ? 409 : 200,
     relistPage(setting, work, previewAccount, terms, version, current, topics, query, problem));
   if (!form) return show(null);
   if (form.get("revision") !== String(work.revision) || form.get("version") !== String(version) ||
       form.get("restoreVersion") !== restoreVersion || form.get("publish") !== previewAccount) return show("unlist_changed");
-  if (form.get("terms") !== terms.hash) return show("terms");
-  if (form.get("rights") !== "yes") return show("rights");
-  if (form.get("agree") !== "yes") return show("agree");
+  const problem = consentProblem(form, terms.hash);
+  if (problem) return show(problem);
   const categories = form.getAll("subject");
   if (form.size !== 7 + categories.length) return text(400, "bad request\n");
-  if (!categories.length || !allowedSubjects(categories, topics)) return show(!topics ? "unavailable" : topics.length ? "stale" : "empty");
+  if (!categories.length && topics?.length) return show("no_subject");
+  if (!allowedSubjects(categories, topics) || !categories.length) return show(!topics ? "unavailable" : topics.length ? "stale" : "empty");
   const grant = await accounts.beginRelist(token, work.id, work.revision, previewAccount, now().getTime(),
     { version, restoreVersion, terms: terms.hash, categories });
   return grant ? result(await relistWork(env, setting, work.id, work.listed.picture, grant, "confirm")) : seeOther(detail);
@@ -686,9 +693,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     // Never apply consent to a different revision or accept a legacy series choice here.
     if (form.get("revision") !== String(work.revision) || form.has("series")) return showDetails(asked, token, work, "changed");
     const publication = await publicationTerms(env);
-    if (form.get("terms") !== (publication?.hash ?? TERMS_SHA256) || form.has("publish") !== !!publication) return showDetails(asked, token, work, "terms");
-    if (form.get("rights") !== "yes") return showDetails(asked, token, work, "rights");
-    if (form.get("agree") !== "yes") return showDetails(asked, token, work, "agree");
+    const problem = form.has("publish") !== !!publication ? "terms" : consentProblem(form, publication?.hash ?? TERMS_SHA256);
+    if (problem) return showDetails(asked, token, work, problem);
     const topics = await readTopics(env.BACK_END);
     if (!allowedSubjects(work.subjects, topics)) return showDetails(asked, token, work, null, { status: 409, topics });
     if (publication) {

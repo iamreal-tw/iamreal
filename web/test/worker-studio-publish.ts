@@ -16,7 +16,8 @@ await withStudio("worker-studio-publish", async ctx => {
     for (const w of [1024, 1440, 1920]) {
       await width(w);
       assert.equal(await ctx.sideways(), 0);
-      await page.eval('document.querySelector("#work-confirm").scrollIntoView({ block: "end" })');
+      const block = view === "relist" ? "center" : "end";
+      await page.eval(`document.querySelector("#work-confirm").scrollIntoView({ block: "${block}" })`);
       // Poll from the test process: the no-script page cannot run animation callbacks.
       await page.waitFor(`(() => {
         const form = document.querySelector("#work-confirm").getBoundingClientRect();

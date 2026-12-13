@@ -51,7 +51,7 @@ import { proofLogOf } from "./proof-log.ts";
 import { type PictureFace, pictureFaceOf } from "./pages/proof-card.ts";
 import { PngRefused, readPng } from "./png-read.ts";
 import type { Pixels } from "./raster.ts";
-import { publicationEdition, type RelistGrant, type RelistQuery, type RelistStatus, unlistOperation, type Unlisting, type UnlistStatus } from "./studio-listing.ts";
+import { publicationEdition, type RelistGrant, type RelistRequest, type RelistQuery, type RelistStatus, unlistOperation, type Unlisting, type UnlistStatus } from "./studio-listing.ts";
 import type { CurrentListing, DesignerThreadsChange, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, StudioListing, StudioRefusal, StudioWork, Topic } from "./studio-listing.ts";
 
 // A null setting belongs to a category from before #1497. Match by stable
@@ -495,16 +495,20 @@ export class Faces extends DurableObject<Env> {
     return { result: "written", first, version, current };
   }
 
+  #lastRemoval(code: string) {
+    return this.#sql.exec<{ time: string; reason: string; actor: RemovalActor; operation: string | null }>(
+      "SELECT time, reason, actor, operation FROM face_unlistings WHERE code = ? ORDER BY id DESC LIMIT 1", code,
+    ).toArray()[0];
+  }
+
   #currentListing(face: Face): CurrentListing {
     if (face.unlistedAt === null) return { state: "listed", at: face.listedAt, canRestore: false };
-    const row = this.#sql.exec<{ time: string; reason: string; actor: RemovalActor }>(
-      "SELECT time, reason, actor FROM face_unlistings WHERE code = ? ORDER BY id DESC LIMIT 1", face.code,
-    ).toArray()[0];
+    const row = this.#lastRemoval(face.code);
     const restriction = restrictionOf(this.decision(face.code));
     const unlisted = { state: "unlisted", at: face.unlistedAt, canRestore: false, ...(restriction && { restriction }) } as const;
     // No actor, no inference from the reason. A hold never replaces the
     // actor of a previous removal, including the designer's own.
-    if (row?.time === face.unlistedAt && row.actor === "designer" && row.reason === "designer_request") return { ...unlisted, by: "designer", reason: "requested" };
+    if (row?.time === face.unlistedAt && row.actor === "designer") return { ...unlisted, by: "designer", reason: "requested" };
     if (row?.time !== face.unlistedAt || row.actor !== "maintainer" || !isUnlistReason(row.reason)) return { ...unlisted, by: "unknown", reason: "unknown" };
     const reason = row.reason === "designer_request" ? "requested" :
       row.reason === "curation" || row.reason === "technical" ? row.reason : "review";
@@ -825,16 +829,20 @@ export class Faces extends DurableObject<Env> {
         !publicationEdition(this.env)) return current;
     const first = this.#publication(id);
     if (!first || !matchesFirst(first, face) || first.first_at !== at || first.licence !== "face-terms") return current;
+    const removal = this.#lastRemoval(face.code);
+    if (removal?.reason !== "designer_request" ||
+        removal.operation !== await unlistOperation(id, first.designer, face.code, version - 1)) return current;
     // A release after a hold invalidates even a form opened before the hold.
     const seriesName = face.series ? this.#series(face.series)?.name : null;
     if (seriesName === undefined) return current;
     const open = this.#openTopics();
     const categories = this.#sql.exec<{ category: string }>("SELECT category FROM category_faces WHERE face = ? ORDER BY category", face.code)
       .toArray().map(row => row.category).filter(code => open.has(code));
+    const credit = this.#credited(face).credit;
     const edition = [id, face.code, version, current.at, this.decision(face.code)?.id, face.name, face.series,
-      seriesName, this.#credited(face).credit, categories, publicationEdition(this.env)];
+      seriesName, credit, categories, publicationEdition(this.env)];
     const restoreVersion = await digest(new TextEncoder().encode(JSON.stringify(edition)));
-    return { ...current, canRestore: true, restoreVersion, name: face.name, seriesName, categories };
+    return { ...current, canRestore: true, restoreVersion, credit, name: face.name, seriesName, categories };
   }
 
   #relistReceipt(query: RelistQuery) {
@@ -842,9 +850,9 @@ export class Faces extends DurableObject<Env> {
       "SELECT * FROM face_relistings WHERE operation = ?", query.operation).toArray()[0];
   }
 
-  #recordRelist(grant: RelistGrant, at: string | null) {
+  #recordRelist(grant: RelistRequest, at: string | null) {
     this.#sql.exec("INSERT INTO face_relistings VALUES (?, ?, ?, ?, ?, ?, ?)", grant.operation, grant.code,
-      grant.designer, grant.version, grant.restoreVersion, JSON.stringify([grant.terms, grant.categories]), at);
+      grant.designer, grant.version, grant.restoreVersion, "cancel" in grant ? "" : relistFingerprint(grant), at);
   }
 
   /** Queries never trigger recovery or write a public file. */
@@ -867,7 +875,7 @@ export class Faces extends DurableObject<Env> {
     if (!receipt) return { result: "not_written" };
     if (receipt.code !== code || receipt.designer !== designer || receipt.version !== version ||
         receipt.restore_version !== restoreVersion || !receipt.listed_at ||
-        (grant && receipt.fingerprint !== JSON.stringify([grant.terms, grant.categories]))) return refused;
+        (grant && receipt.fingerprint !== relistFingerprint(grant))) return refused;
     const file = await inTime(this.bucket.get(FACES_KEY));
     if (!file) return { result: "unavailable" };
     const text = await inTime(file.text());
@@ -878,18 +886,21 @@ export class Faces extends DurableObject<Env> {
     return { result: "written", at: receipt.listed_at, version: history.version, current: this.#currentListing(face) };
   }
 
-  relistByDesigner(grant: RelistGrant): Promise<RelistStatus> {
+  relistByDesigner(grant: RelistRequest): Promise<RelistStatus> {
     return this.#one(async () => {
-      const { code, designer, version, categories, rights, agree, terms } = grant;
-      const edition = publicationEdition(this.env);
-      if (!edition || terms !== edition || rights !== true || agree !== true || this.#ownsOperation(grant.operation) ||
-          !Array.isArray(categories) || !categories.length || new Set(categories).size !== categories.length) return { result: "refused" };
-      const previous = await this.#checkRelist(grant, grant);
+      if (this.#ownsOperation(grant.operation)) return { result: "refused" };
+      if ("cancel" in grant ? grant.cancel !== true : grant.rights !== true || grant.agree !== true ||
+          !Array.isArray(grant.categories) || !grant.categories.length || new Set(grant.categories).size !== grant.categories.length) return { result: "refused" };
+      // Recovery may have completed a write made under an earlier edition.
+      const previous = await this.#checkRelist(grant, "cancel" in grant ? undefined : grant);
       if (previous.result !== "not_written") return previous;
       const refuse = () => {
         this.#recordRelist(grant, null);
         return { result: "refused" } as const;
       };
+      const edition = publicationEdition(this.env);
+      if ("cancel" in grant || !edition || grant.terms !== edition) return refuse();
+      const { code, designer, version, categories } = grant;
       const row = this.#sql.exec<{ work: string }>("SELECT work FROM faces WHERE code = ? AND designer = ?", code, designer).toArray()[0];
       const topics = this.#openTopics();
       if (!row?.work || !categories.every(c => topics.has(c))) return refuse();
@@ -1589,6 +1600,10 @@ type PublicationGrant = Pick<Publication, "operation" | "revision"> & { fingerpr
 type FirstPublication = PublicationGrant & {
   code: string; designer: string; sha256: string; ink: Ink; shade: Shade; licence: Licence; first_at: string | null;
 };
+
+function relistFingerprint(grant: RelistGrant): string {
+  return JSON.stringify([grant.terms, grant.categories]);
+}
 
 function matchesFirst(first: FirstPublication, face: Face): boolean {
   return first.code === face.code && first.designer === face.designer && first.sha256 === face.sha256 &&

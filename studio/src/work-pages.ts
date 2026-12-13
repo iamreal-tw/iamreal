@@ -745,7 +745,7 @@ export function workPage(
     const current = listing?.result === "written" ? listing.current : undefined;
     const state = listing ? current?.state ?? "unknown" : wallState(work, statuses?.get(work.id));
     return listedWorkPage(setting, { ...work, listed: work.listed }, {
-      canRestore: selfUnlist && current?.canRestore === true,
+      canRestore: selfUnlist && current?.canRestore === true && current.credit === "@" + previewAccount,
       unlistVersion: selfUnlist && listing?.result === "written" ? listing.version : undefined,
       active: state === "listed", proofs, takedownSent, designer, owner: previewAccount, query: wallQuery(wallFilter),
       returnAddress: wallAddress(wallFilter === state ? wallFilter : null),
@@ -859,7 +859,8 @@ const consentBoxes = html`<label class="check"><input type="checkbox" name="righ
 <label class="check"><input type="checkbox" name="agree" value="yes" required> ${AGREE_TO_TERMS}</label>`;
 
 export function relistPage(setting: StudioSetting, work: Work, owner: string, terms: PublicationTerms,
-  version: number, offer: RestoreOffer, topics: Topics, query: string, problem: WorkProblem | null): string {
+  version: number, offer: RestoreOffer, topics: Topics, query: string, problem: WorkProblem | "no_subject" | null): string {
+  const chooseTopic = "請勾選至少一個分類，可複選。";
   const path = `/works/${work.id}`;
   const card = proofCard(checkWords(owner), { face: faceOf(work), picturePath: path + "/copy.png?picture=" + work.pictureVersion, heading: "h2" });
   return page(setting, offer.name, html`<header class="work-toolbar">
@@ -868,7 +869,7 @@ export function relistPage(setting: StudioSetting, work: Work, owner: string, te
 <div class="submission">
 ${PHONE_NOTE}
 <div class="desktop-only">
-${problem === "empty" || problem === "unavailable" ? "" : problemOf(setting, problem)}
+${problem === "no_subject" ? html`<p class="problem" role="alert">${chooseTopic}</p>` : problem === "empty" || problem === "unavailable" ? "" : problemOf(setting, problem)}
 <form method="post" action="${path}/relist${query}" autocomplete="off">
 <input type="hidden" name="revision" value="${work.revision}">
 <input type="hidden" name="version" value="${version}">
@@ -886,7 +887,7 @@ ${markedPreview(card, "live-card")}
 <dl><dt>系列</dt><dd>${offer.seriesName ?? "不屬於任何系列"}</dd></dl>
 <p>卡面代號、圖檔、字色和漸層都會維持原樣。</p>
 <p>如果持卡人原本選用這張卡面，且未改選其他卡面，重新上架後，島民證明就會再次顯示這張卡面。</p>
-<fieldset><legend>請勾選至少一個分類，可複選。</legend>
+<fieldset><legend>${chooseTopic}</legend>
 <div id="work-subjects">${subjectBoxes(offer.categories, topics)}</div></fieldset>
 </section>
 </div>

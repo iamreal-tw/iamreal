@@ -46,7 +46,7 @@ function checkedStatus(query: ListingQuery, answer: ListingStatus): ListingStatu
   if (current.state === "listed") return current.canRestore === false ? answer : unknown;
   if (current.canRestore !== false && (current.canRestore !== true || current.by !== "designer" ||
       current.reason !== "requested" || (current.restriction && current.restriction !== "released") ||
-      typeof current.name !== "string" || (current.seriesName !== null && typeof current.seriesName !== "string") ||
+      typeof current.credit !== "string" || typeof current.name !== "string" || (current.seriesName !== null && typeof current.seriesName !== "string") ||
       !Array.isArray(current.categories) || !/^[0-9a-f]{64}$/.test(current.restoreVersion))) return unknown;
   if (current.state !== "unlisted" || !["designer", "maintainer", "unknown"].includes(current.by) ||
       !["requested", "curation", "technical", "review", "unknown"].includes(current.reason)) return unknown;
@@ -150,12 +150,13 @@ export async function relistWork(env: Env, setting: StudioSetting, id: string, p
   const backend = env.BACK_END as unknown as AskedByStudio;
   const accounts = accountsOf(env);
   try {
-    let status = action === "confirm" ? await backend.relist(grant)
-      : await backend.relistStatus({ designer, code, operation, version, restoreVersion });
+    const query = { designer, code, operation, version, restoreVersion };
+    let status = action === "confirm" ? await backend.relist(grant) : await backend.relistStatus(query);
     if (status.result === "recover" || status.result === "not_written") {
       if (action === "check") return "retry";
       if (action !== "retry") return "pending";
-      status = await backend.relist(grant);
+      const current = (await publicationTerms(env))?.hash === grant.terms;
+      status = await backend.relist(current ? grant : { ...query, cancel: true });
     }
     if (status.result === "refused") {
       await accounts.finishRelist(id, operation, "refused");

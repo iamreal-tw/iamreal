@@ -429,6 +429,8 @@ test("relisting takes fresh consent for the exact removal, topics and terms and 
     const form = await page(url);
     for (const line of block("studio-publish.md", "重新上架")) assert.ok(form.includes(line), line);
     const fields = relistFields(form);
+    const { subject, ...unchecked } = fields;
+    assert.ok(subject && (await (await post(url, unchecked)).text()).includes('role="alert">請勾選至少一個分類，可複選。'));
     for (const box of ["agree", "rights"]) assert.ok(form.includes('name="' + box + '" value="yes" required>'));
     for (const paragraph of publicationText) assert.ok(form.includes("<p>" + paragraph + "</p>"));
     for (const patch of [{ rights: "" }, { agree: "" }, { version: "1" }, { revision: "2" }, { publish: "bob" },
@@ -459,6 +461,51 @@ test("relisting takes fresh consent for the exact removal, topics and terms and 
   });
 });
 
+const updated = [...publicationText, "新版條款。"];
+const nextEdition = { REVIEW, publicationText: updated, SELF_PUBLISH_TERMS_SHA256: createHash("sha256").update(updated.join("")).digest("hex") };
+
+test("an unwritten relisting cannot reuse consent when only the studio has updated terms", async () => {
+  await withWorkers(async backEnd => {
+    const path = await draft();
+    assert.equal((await post(path + "/submit", consent)).status, 303);
+    await studio.mails();
+    assert.equal((await post(path + "/takedown", { action: "confirm", version: "1" })).status, 303);
+    const url = path + "/relist";
+    const fields = relistFields(await page(url));
+    await backEnd.faces.failWrites("before");
+    try {
+      assert.ok((await (await post(url, fields)).text()).includes(unconfirmed!));
+    } finally {
+      await backEnd.faces.failWrites(false);
+    }
+    await studio.setSettings(nextEdition);
+    assert.equal((await post(url, { action: "retry", revision: fields.revision })).status, 409);
+    assert.ok((await backEnd.faces.now()).faces[0]!.unlistedAt);
+    assert.deepEqual((await studio.stored()).publications.map(p => p.result).sort(), ["listed", "refused"]);
+    assert.deepEqual(await studio.mails(), []);
+    const form = await page(url);
+    assert.ok(form.includes(nextEdition.SELF_PUBLISH_TERMS_SHA256));
+    assert.ok(!form.includes(" checked required"));
+  });
+});
+
+test("a credit changed only at the back end invalidates the form and hides the old signature", async () => {
+  await withWorkers(async backEnd => {
+    const path = await draft();
+    assert.equal((await post(path + "/submit", consent)).status, 303);
+    assert.equal((await post(path + "/takedown", { action: "confirm", version: "1" })).status, 303);
+    const url = path + "/relist";
+    const fields = relistFields(await page(url));
+    const { designer } = (await backEnd.faces.now()).faces[0]!;
+    const changed = await backEnd.fetch("/__test/faces/change-designer-threads", { method: "POST", body: JSON.stringify([designer, "bob"]) });
+    assert.equal(await changed.json(), "saved");
+    assert.equal((await post(url, fields)).status, 409);
+    assert.ok(!(await page(path)).includes(url));
+    assert.equal((await studio.stored()).publications.length, 1);
+    assert.ok((await backEnd.faces.now()).faces[0]!.unlistedAt);
+  });
+});
+
 test("relisting recovers the original grant after a lost append without another line or mail", async () => {
   await withWorkers(async backEnd => {
     const path = await draft();
@@ -474,6 +521,7 @@ test("relisting recovers the original grant after a lost append without another 
     } finally {
       await backEnd.faces.failWrites(false);
     }
+    await studio.setSettings(nextEdition);
     assert.ok((await page(path)).includes(checkResult!));
     const before = (await backEnd.files("faces/index.jsonl"))[0]!.bytes;
     const check = await post(url, { action: "check", revision });

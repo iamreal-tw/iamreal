@@ -68,6 +68,7 @@ export interface ListingQuery {
 export interface RestoreOffer {
   readonly canRestore: true;
   readonly restoreVersion: string;
+  readonly credit: string;
   readonly name: string;
   readonly seriesName: string | null;
   readonly categories: readonly string[];
@@ -106,6 +107,8 @@ export type UnlistStatus =
 /** The opaque version binds the work, removal and latest restriction decision. */
 export type RelistQuery = Unlisting & { readonly restoreVersion: string };
 export type RelistGrant = RelistQuery & Pick<Publication, "terms" | "rights" | "agree" | "categories">;
+/** Settle an expired grant without authorizing a new write. */
+export type RelistRequest = RelistGrant | (RelistQuery & { readonly cancel: true });
 export type RelistStatus =
   | { readonly result: "written"; readonly at: string; readonly version: number; readonly current: CurrentListing }
   | { readonly result: "not_written" | "recover" | "refused" | "unavailable" };
@@ -158,7 +161,7 @@ export interface AskedByStudio {
   publicationStatus(query: PublicationQuery): Promise<PublicationStatus>;
   unlist(query: Unlisting): Promise<UnlistStatus>;
   unlistStatus(query: Unlisting): Promise<UnlistStatus>;
-  relist(grant: RelistGrant): Promise<RelistStatus>;
+  relist(grant: RelistRequest): Promise<RelistStatus>;
   relistStatus(query: RelistQuery): Promise<RelistStatus>;
   listingStatus(query: ListingQuery): Promise<ListingStatus>;
   topics(): Promise<readonly Topic[]>;

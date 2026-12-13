@@ -15,7 +15,7 @@ import { isDesigner, OFFICIAL } from "./generated-id.ts";
 import { facesOf, listStudioWork } from "./faces.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { publicationEdition } from "./studio-listing.ts";
-import type { AskedByStudio, RelistGrant, RelistQuery, RelistStatus, Unlisting, UnlistStatus, DesignerThreadsChange, FaceProof, FaceUsage, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, ReviewCounts, StudioListing, StudioWork, Topic } from "./studio-listing.ts";
+import type { AskedByStudio, RelistRequest, RelistQuery, RelistStatus, Unlisting, UnlistStatus, DesignerThreadsChange, FaceProof, FaceUsage, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, ReviewCounts, StudioListing, StudioWork, Topic } from "./studio-listing.ts";
 
 function validOperation(query: PublicationQuery): boolean {
   const id = (value: unknown) => typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
@@ -105,8 +105,10 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
     }
   }
 
-  async relist(grant: RelistGrant): Promise<RelistStatus> {
-    if (!validRelist(grant, ["terms", "rights", "agree", "categories"]) || !publicationEdition(this.env)) return { result: "refused" };
+  async relist(grant: RelistRequest): Promise<RelistStatus> {
+    const fields = grant && typeof grant === "object" && "cancel" in grant ? ["cancel"] : ["terms", "rights", "agree", "categories"];
+    if (!validRelist(grant, fields)) return { result: "refused" };
+    if (!publicationEdition(this.env)) return { result: "unavailable" };
     try {
       return await facesOf(this.env).relistByDesigner(grant);
     } catch {

@@ -361,14 +361,16 @@ test("shared pictures are checked at both sizes, before and after restoration, i
 });
 
 test("neither a misplaced archive nor a missing first record can publish any file", async () => {
-  for (const index of [0, 1, 2]) {
+  for (const index of [0, 1, 2, 3]) {
     const picture = await png(new Canvas(FACE_WIDTH, FACE_HEIGHT, [10, 20, 30 + index]));
     const asked = { ...work(), picture };
     const first = await publish(asked);
     assert.ok(first.came === "listed");
     const grant = await remove(asked, first.code);
     const before = await history();
-    if (index === 2) {
+    if (index === 3) {
+      assert.equal((await worker.fetch("/__test/faces/forget-publication", { method: "POST", body: first.code })).status, 204);
+    } else if (index === 2) {
       const missing = before.split("\n").filter(raw => !raw.includes(first.code)).join("\n");
       await worker.putFile(FACES_KEY, missing, FACES_CACHE, FACES_TYPE);
     } else {
@@ -417,6 +419,20 @@ test("a hold invalidates the earlier form even after release, which never change
       assert.equal((await restore({ ...old, operation: id(), restoreVersion: after.current.restoreVersion })).result, "written");
     } else assert.equal(await history(), before);
   }
+});
+
+test("cancelling an expired grant prevents a delayed retry but preserves completed receipts", async () => {
+  const asked = work();
+  const first = await publish(asked);
+  assert.ok(first.came === "listed");
+  const grant = await remove(asked, first.code);
+  const cancel = (query: RelistQuery) => rpc<RelistStatus>("self-relist", { ...query, cancel: true });
+  assert.equal((await cancel(grant)).result, "refused");
+  assert.equal((await restore(grant)).result, "refused");
+  const fresh = { ...grant, operation: id() };
+  const result = await restore(fresh);
+  assert.equal(result.result, "written");
+  assert.deepEqual(await cancel(fresh), result);
 });
 
 test("a new series name invalidates the offer and survives replay of the original listing", async () => {
