@@ -1890,7 +1890,7 @@ test("only the circuit artifact consumers restore exact Linux x64 archives from 
       "android-apk": ["pk", "witness"], "android-jvm": ["pk", "witness"], "device-core": groups,
     },
     [F]: { "build-app": groups },
-    [I]: { "ios-card-proof-verify": ["vk"] },
+    [I]: { "ios-circuits": ["pk", "witness"], "ios-card-proof-verify": ["vk"] },
     [K]: { "cache-device-core": groups, "cache-android": ["pk", "witness"] },
   };
   const inputs = [
@@ -2234,6 +2234,53 @@ for (const [file, mode, kinds, proofTest, feedback] of [
   }
 });
 
+const circuitId = "${{ needs.ios-circuits.outputs.artifact-id }}";
+const circuitTransfer = [
+  {
+    name: "Require the circuit artifact ID",
+    env: { CIRCUIT_ID: circuitId },
+    run: '[[ "$CIRCUIT_ID" =~ ^[0-9]+$ ]]',
+  },
+  {
+    uses: "actions/download-artifact@" + ACTIONS["actions/download-artifact"]!.sha,
+    with: { "artifact-ids": circuitId, "merge-multiple": "true", path: "${{ runner.temp }}/ios-circuits" },
+  },
+  {
+    name: "Verify and install the circuit inputs for build-core.sh",
+    run: 'mkdir -p ios/build/core && python3 circuits/card-proof/artifact-cache.py install "$RUNNER_TEMP/ios-circuits" ios/build/core/circuit pk witness',
+  },
+];
+
+test("three iOS builds verify the same run's portable inputs before compiling for their own SDK (#1379)", () => {
+  const inputs = jobsOf(I)["ios-circuits"]!;
+  assert.equal(inputs.needs, CHANGES_JOB);
+  assert.equal(inputs.if, undefined);
+  assert.equal(inputs["continue-on-error"], undefined);
+  assert.deepEqual(inputs.outputs, { "artifact-id": "${{ steps.publish.outputs.artifact-id }}" });
+  assert.deepEqual(stepsOf(I, "ios-circuits").slice(-2), [
+    {
+      name: "Stage only the verified proving keys and witness files",
+      run: 'for group in pk witness; do python3 circuits/card-proof/artifact-cache.py stage "$RUNNER_TEMP/ios-circuits" "$group" "$RUNNER_TEMP/card-proof" || exit 1; done',
+    },
+    {
+      uses: "actions/upload-artifact@" + ACTIONS["actions/upload-artifact"]!.sha,
+      id: "publish",
+      with: {
+        name: "ios-circuits-${{ github.sha }}-${{ github.run_attempt }}",
+        path: "${{ runner.temp }}/ios-circuits",
+        "if-no-files-found": "error",
+        "retention-days": "7",
+      },
+    },
+  ]);
+  for (const job of ["ios-tests", "ios-builds", "ios-card-proof-build"]) {
+    const steps = stepsOf(I, job);
+    const build = steps.findIndex(step => step.run === "./build-core.sh simulator");
+    assert.ok(build >= circuitTransfer.length);
+    assert.deepEqual(steps.slice(build - circuitTransfer.length, build), circuitTransfer);
+  }
+});
+
 test("the iOS check still runs the regular simulator tests and uploads screenshots", () => {
   const suite = stepsOf(I, "ios-tests");
   const simulatorTests = suite.find((step) => step.run?.startsWith("xcodebuild ") && step.run.endsWith("build test"));
@@ -2264,7 +2311,7 @@ test("the iOS check still runs the regular simulator tests and uploads screensho
 
 test("the nightly iOS proof jobs use the same build, runners, evidence and native verifier as the PR jobs", () => {
   for (const [job, definition] of Object.entries(jobsOf(IOS_NIGHTLY_WORKFLOW))) {
-    const withoutFlowSelection = (source: Job) => ({
+    const withoutFlowSelection = (source: Job): Job => ({
       ...source,
       steps: (source.steps as Step[]).filter(step =>
         !step.run?.includes("test/app-backend.ts") && !step.run?.includes("web/test/verify-ios-proofs.ts") &&
@@ -2276,14 +2323,22 @@ test("the nightly iOS proof jobs use the same build, runners, evidence and nativ
           return { ...rebuild, run: rebuild.run!.slice(CIRCUIT_CACHE_CLEANUP.length + 2) };
         }),
     });
-    assert.deepEqual(withoutFlowSelection(definition), withoutFlowSelection(jobsOf(I)[job]!));
+    const pr = withoutFlowSelection(jobsOf(I)[job]!);
+    if (job === "ios-card-proof-build") {
+      assert.equal(pr.needs, "ios-circuits");
+      delete pr.needs;
+      const steps = pr.steps as Step[];
+      const build = steps.findIndex(step => step.run === "./build-core.sh simulator");
+      assert.deepEqual(steps.splice(build - circuitTransfer.length, circuitTransfer.length), circuitTransfer);
+    }
+    assert.deepEqual(withoutFlowSelection(definition), pr);
   }
 });
 
 test("only the iOS reverse tests are skipped by path (#1084)", () => {
   const jobs = jobsOf(I);
-  assert.equal(jobs["ios-tests"]!.needs, CHANGES_JOB);
-  assert.equal(jobs["ios-builds"]!.needs, CHANGES_JOB);
+  assert.deepEqual(jobs["ios-tests"]!.needs, [CHANGES_JOB, "ios-circuits"]);
+  assert.deepEqual(jobs["ios-builds"]!.needs, [CHANGES_JOB, "ios-circuits"]);
   const tests = stepsOf(I, "ios-tests");
   const builds = stepsOf(I, "ios-builds");
   const reverseSteps = [...tests, ...builds, ...stepsOf(I, "ios-card-proof")]
