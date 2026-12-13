@@ -86,6 +86,11 @@ test("ambiguous, incomplete, conflicting and failed results never pass or start 
   assert.equal((await decideAndroid(request, () => { throw new Error("unavailable"); })).action, "stop");
 });
 
+test("preserve the reason when the supplement lookup could not identify a source", async () => {
+  const unknown = { ...absent, reason: "insufficient_evidence", supplement: { state: "unknown", sources: [] } };
+  assert.deepEqual(await decide([unknown], true), { ...unknown, action: "stop" });
+});
+
 test("a run disappearing while we wait is not evidence of absence", async () => {
   const active = { ...superseded, supplement: supplement("in_progress") };
   assert.equal((await decide([active, superseded])).action, "stop");

@@ -3,16 +3,19 @@
 // job/step checklist at S (#1599). Never read a run conclusion in its place.
 import { execFileSync } from "node:child_process";
 
+const nativeStates = ["success", "failure", "unknown", "superseded", "in_progress"] as const;
+const supplementStates = ["success", "failure", "unknown", "none", "in_progress"] as const;
+
 interface Request { sha: string; main: string; version: number }
 interface Source { run_id: number; attempt: number; url: string }
 interface Verdict {
   sha: string;
   version: number;
-  state: "success" | "failure" | "unknown" | "superseded" | "in_progress";
+  state: typeof nativeStates[number];
   reason: string;
   sources: Source[];
   replacement?: Source & { sha: string };
-  supplement: { state: "none" | "in_progress" | "success" | "failure" | "unknown"; sources: Source[] };
+  supplement: { state: typeof supplementStates[number]; sources: Source[] };
 }
 
 const sha = (value: unknown) => typeof value === "string" && /^[a-f0-9]{40}$/.test(value);
@@ -23,11 +26,10 @@ const source = (s: Source) => positive(s.run_id) && positive(s.attempt) &&
 function matches(request: Request, value: unknown): value is Verdict {
   const v = value as Verdict;
   return v?.sha === request.sha && v.version === request.version && typeof v.reason === "string" && v.reason.length > 0 &&
-    ["success", "failure", "unknown", "superseded", "in_progress"].includes(v.state) &&
-    ["success", "failure", "unknown", "none", "in_progress"].includes(v.supplement?.state) &&
+    nativeStates.includes(v.state) && supplementStates.includes(v.supplement?.state) &&
     Array.isArray(v.sources) && v.sources.every(source) &&
     Array.isArray(v.supplement.sources) && v.supplement.sources.every(source) &&
-    v.supplement.sources.length === (v.supplement.state === "none" ? 0 : 1);
+    (v.supplement.state === "unknown" || v.supplement.sources.length === (v.supplement.state === "none" ? 0 : 1));
 }
 
 function supplementEvidenceKey(v: Verdict) {
