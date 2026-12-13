@@ -2,6 +2,7 @@ import { ACCOUNT_LINE, ACCOUNT_SIZES } from "../../worker/src/pages/proof-card.t
 import { threadsFormat } from "../../worker/src/face-list.ts";
 import { type Html, html } from "../../worker/src/pages/html.ts";
 import type { FaceProof } from "../../worker/src/studio-listing.ts";
+import { COPY_DRAFT } from "./copy-draft-copy.ts";
 import { page } from "./pages.ts";
 import { minuteOf } from "./review/pages.ts";
 import { addressesOf, type StudioSetting } from "./setting.ts";
@@ -27,6 +28,7 @@ interface Details {
   takedownSent: boolean;
   unlistVersion?: number;
   canRestore: boolean;
+  canCopy: boolean;
   designer?: string;
   owner: string | null;
   query: string;
@@ -67,6 +69,11 @@ function publicLinks(setting: StudioSetting, work: ListedWork, details: Details)
 </ul>
 ${proofUses(addresses.site, details.proofs ?? null)}
 <p class="note">只計入目前選用這張卡面且帳號仍公開顯示的島民證明。</p>
+${details.canCopy ? html`<form id="copy-work" method="post" action="/works/${work.id}/copy${details.query}">
+<p class="note" id="copy-work-note">${COPY_DRAFT.allowance} ${COPY_DRAFT.freshGrant} ${COPY_DRAFT.code} ${COPY_DRAFT.original}</p>
+<input type="hidden" name="operation" value="${crypto.randomUUID()}">
+<button type="submit" id="copy-work-button" class="quiet" aria-describedby="copy-work-note">${COPY_DRAFT.action}</button>
+</form>` : ""}
 ${details.unlistVersion ? confirmation(work, details, details.unlistVersion) : details.takedownSent ? html`<p role="status">已送出下架要求，由我們處理。</p>` : html`<form method="post" action="/works/${work.id}/takedown${details.query}">
 <p>下架後，所有選用這張卡面的島民證明都會改用預設卡面。重新上架時，沒有改選的會再顯示這張卡面。</p>
 <p class="note">你送出下架要求後，後台會通知我們處理。下架後，公開清單仍會保留紀錄。我們會保留圖檔供重新上架。等最後一張使用這個圖檔的卡面下架後，我們才會收回原網址的圖檔。快取中的圖檔可能暫時還能下載。</p>

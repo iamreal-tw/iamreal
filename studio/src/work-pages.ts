@@ -13,6 +13,7 @@ import type { PngRefusal } from "../../worker/src/png-read.ts";
 import type { FaceProof, ListingStatus, RestoreOffer } from "../../worker/src/studio-listing.ts";
 import type { Account, Listed } from "./account.ts";
 import { BATCH_SERIES_COPY, BATCH_UPLOAD_COPY as BATCH } from "./batch-upload-copy.ts";
+import { COPY_DRAFT } from "./copy-draft-copy.ts";
 import { holdNotice } from "./hold-notice.ts";
 import { GUIDELINE_RULES } from "./guidelines.ts";
 import { PREVIEW_FACES } from "./guidelines-picture.ts";
@@ -95,6 +96,20 @@ function problemOf(setting: StudioSetting, problem: WorkProblem | null): Html {
   const [before = "", after] = WORK_PROBLEMS[problem].split("隱私權說明");
   const rules = pictureRefusalRules[problem] ?? [];
   return html`<p class="problem" role="alert"${rules.length === 0 ? "" : html` data-guideline-rules="${rules.join(" ")}"`}>${before}${after === undefined ? "" : html`<a href="https://${setting.site}/privacy">隱私權說明</a>${after}`}</p>`;
+}
+
+export function copyProblemPage(setting: StudioSetting, work: Work, query: string, problem: "unavailable" | "refused" | "deleted" | WorkProblem, retry?: string): string {
+  const source = `/works/${work.id}${query}`;
+  const message = problem === "unavailable" || problem === "refused" || problem === "deleted"
+    ? html`<p class="problem" role="alert">${COPY_DRAFT[problem]}</p>` : problemOf(setting, problem);
+  return page(setting, COPY_DRAFT.action, html`<div class="entry-intro"><h1>${COPY_DRAFT.action}</h1><p>${work.name}</p></div>
+<div class="entry-panel">${message}
+${retry ? html`<form method="post" action="/works/${work.id}/copy${query}">
+<input type="hidden" name="operation" value="${retry}">
+<button type="submit" autofocus>${COPY_DRAFT.retry}</button>
+</form>` : ""}
+<p><a href="${source}${retry ? "#copy-work-button" : ""}"${retry ? "" : html` autofocus`}>${COPY_DRAFT.back}</a></p>
+</div>`, { entry: true });
 }
 
 /** Where the template for a face's artist is (design/face-template/, #724): the PSD to be downloaded, and the directory with the other files and what they are. */
@@ -813,6 +828,7 @@ export function workPage(
     const state = listing ? current?.state ?? "unknown" : wallState(work, statuses?.get(work.id));
     return listedWorkPage(setting, { ...work, listed: work.listed }, {
       canRestore: selfUnlist && current?.canRestore === true && current.credit === "@" + previewAccount,
+      canCopy: selfUnlist && current?.state === "listed" && current.canCopy === true,
       unlistVersion: selfUnlist && listing?.result === "written" ? listing.version : undefined,
       active: state === "listed", proofs, takedownSent, designer, owner: previewAccount, query: wallQuery(wallFilter),
       returnAddress: wallAddress(wallFilter === state ? wallFilter : null),

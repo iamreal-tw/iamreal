@@ -18,6 +18,7 @@ import { TERMS, TERMS_SHA256 } from "../src/terms.ts";
 import { type WallStatus, TEMPLATE, WORK_PROBLEMS, deskPage, listingResult, savedPicture, savedSettings, submitPage, workPage } from "../src/work-pages.ts";
 import { SOURCE_IMAGE_COPY } from "../src/source-image-script.ts";
 import { BATCH_SERIES_COPY, BATCH_UPLOAD_COPY } from "../src/batch-upload-copy.ts";
+import { COPY_DRAFT } from "../src/copy-draft-copy.ts";
 import { REVIEW_PROBLEMS, designersPage, registrationsPage, reviewProblemPage } from "../src/review/pages.ts";
 import { REVIEW_WORK_PROBLEMS, refusedSays, reviewWorkPage, reviewWorksPage } from "../src/review/work-pages.ts";
 
@@ -60,6 +61,10 @@ test("the batch upload interface uses the copy file's words", () => {
   assert.deepEqual(Object.values(BATCH_SERIES_COPY).map(line => line.replace("{series}", "夜色")), block(COPY, "整批選擇系列"));
   const literal = deskPage(SETTING, ALICE, [work({ series: { id: "7".repeat(16), name: "夜色 $&" } })]);
   assert.ok(literal.includes('aria-label="在「夜色 $&amp;」系列中新增作品"'));
+});
+
+test("copying an already published work uses the copy file's words", () => {
+  assert.deepEqual(Object.values(COPY_DRAFT), block("studio-publish.md", "複製成新草稿"));
 });
 
 test("the sign-up page is the copy file's", () => {

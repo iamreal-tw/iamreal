@@ -867,17 +867,19 @@ export class Accounts extends DurableObject<Env> {
    * taken counts too. Without a session of a confirmed account: `works`.
    */
   async mayUpload(token: string, another: boolean, time: number, operation: string | null): Promise<DraftUploadResult | UploadRefusal | null> {
-    const sql = this.ctx.storage.sql;
     const designer = this.#confirmed(await tokenHash(token), time);
     if (designer === null) return "works";
     const result = this.#draftUploadResult(designer, operation);
     if (result !== null) return result;
     const full = another ? this.#noRoom(designer) : null;
     if (full !== null) return full;
-    const [day, key] = [dayOf(time), uploadsOf(designer)];
     if (this.#uploadsToday(designer, time) >= UPLOADS_PER_DAY) return "uploads";
-    sql.exec("INSERT INTO sends (day, key, n) VALUES (?, ?, 1) ON CONFLICT (day, key) DO UPDATE SET n = n + 1", day, key);
+    this.#countUpload(designer, time);
     return null;
+  }
+
+  #countUpload(designer: string, time: number): void {
+    this.ctx.storage.sql.exec("INSERT INTO sends (day, key, n) VALUES (?, ?, 1) ON CONFLICT (day, key) DO UPDATE SET n = n + 1", dayOf(time), uploadsOf(designer));
   }
 
   #keepPictures(id: string, pictures: Pictures): void {
@@ -889,7 +891,7 @@ export class Accounts extends DurableObject<Env> {
   }
 
   /** Adds a work to the session's account and gives its ID, or why it may have none more: looked at again here, as two uploads may have come at once. */
-  async addWork(token: string, fields: WorkFields, measurements: AppearanceContrasts, pictures: Pictures, time: number, operation: string | null, choice?: SeriesChoice): Promise<DraftUploadResult | UploadRefusal | "series"> {
+  async addWork(token: string, fields: WorkFields, measurements: AppearanceContrasts, pictures: Pictures, time: number, operation: string | null, choice?: SeriesChoice | { kind: "copy"; source: Pick<Work, "id" | "listed"> }): Promise<DraftUploadResult | UploadRefusal | "series" | "changed"> {
     const session = await tokenHash(token);
     const id = hex(crypto.getRandomValues(new Uint8Array(16)).buffer);
     return this.ctx.storage.transactionSync(() => {
@@ -899,7 +901,17 @@ export class Accounts extends DurableObject<Env> {
       if (result !== null) return result;
       const full = this.#noRoom(designer);
       if (full !== null) return full;
-      const series = choice === undefined ? null : this.#seriesId(designer, choice);
+      let series: string | null | undefined = null;
+      if (choice?.kind === "copy") {
+        const { source } = choice;
+        const work = this.#ownedWork(designer, source.id);
+        if (work?.state !== "listed" || !source.listed || work.listed?.code !== source.listed.code) return "changed";
+        if (this.#uploadsToday(designer, time) >= UPLOADS_PER_DAY) return "uploads";
+        // A copy has no client upload to count in advance. Debit only the draft that commits.
+        this.#countUpload(designer, time);
+      } else if (choice) {
+        series = this.#seriesId(designer, choice);
+      }
       if (series === undefined) return "series";
       this.ctx.storage.sql.exec("INSERT INTO works (id, designer, made, name, ink, shade, subjects, contrasts, appearance_contrasts, series, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)", id, designer, time, fields.name, fields.ink, SHADE_LEVELS[fields.shade].storedCode, JSON.stringify(fields.subjects), JSON.stringify(measurements[appearanceOf(fields)]), JSON.stringify(measurements), series);
       this.#keepPictures(id, pictures);

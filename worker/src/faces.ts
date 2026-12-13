@@ -53,6 +53,7 @@ import { PngRefused, readPng } from "./png-read.ts";
 import type { Pixels } from "./raster.ts";
 import { publicationEdition, type RelistGrant, type RelistRequest, type RelistQuery, type RelistStatus, unlistOperation, type Unlisting, type UnlistStatus } from "./studio-listing.ts";
 import type { CurrentListing, DesignerThreadsChange, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, StudioListing, StudioRefusal, StudioWork, Topic } from "./studio-listing.ts";
+import type { CopyPicture, CopyPictureQuery } from "./studio-listing.ts";
 
 // A null setting belongs to a category from before #1497. Match by stable
 // code, even if renamed. New categories (including reused codes) start closed.
@@ -492,7 +493,36 @@ export class Faces extends DurableObject<Env> {
     const first = { code: face.code, series: face.series, picture: faceKey(face.sha256), at };
     const current = await this.#restorable(face, query.id, version, at);
     if (change !== this.#changing) return { result: "processing" };
+    if (current.state === "listed" && publicationEdition(this.env) && !held(this.decision(face.code))) {
+      return { result: "written", first, version, current: { ...current, canCopy: true } };
+    }
     return { result: "written", first, version, current };
+  }
+
+  /** No repair or archive access. Discard the read if a writer starts while it is in flight. */
+  async copyPublicPicture({ code, designer }: CopyPictureQuery): Promise<CopyPicture> {
+    const change = this.#changing;
+    await change;
+    const face = this.#face(code);
+    if (face?.designer !== designer || face.unlistedAt !== null || held(this.decision(code))) return { result: "refused" };
+    if (change !== this.#changing || this.#pendingChange()?.code === code || this.#pendingRemoval(code)) return { result: "unavailable" };
+
+    const list = await inTime(this.bucket.get(FACES_KEY));
+    const text = list && await inTime(list.text());
+    if (!text) return { result: "unavailable" };
+    const { at, original } = listingHistory(text, code);
+    const first = this.#sql.exec<FirstPublication>("SELECT * FROM face_publications WHERE code = ?", code).toArray()[0];
+    if (!original || original.designer !== designer || original.ink !== face.ink || readShade(original.shade) !== face.shade ||
+        original.sha256 !== face.sha256 || original.licence !== face.licence ||
+        (first && (!matchesFirst(first, face) || first.first_at !== at)) ||
+        !sameListing(facesOfLines(text, false).find(entry => entry.code === code), face)) return { result: "unavailable" };
+
+    const file = await inTime(this.bucket.get(faceKey(original.sha256)));
+    if (!file || file.size > FACE_MOST_BYTES) return { result: "unavailable" };
+    const picture = new Uint8Array(await inTime(file.arrayBuffer()));
+    const sha256 = await digest(picture);
+    if (sha256 !== original.sha256 || change !== this.#changing) return { result: "unavailable" };
+    return { result: "ready", picture, sha256 };
   }
 
   #lastRemoval(code: string) {

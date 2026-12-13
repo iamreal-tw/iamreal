@@ -120,7 +120,17 @@ const backEnd: AskedByStudio = {
       current: { state: "unlisted", by: "designer", at: removed.get(code)!, reason: "requested",
         ...(testSettings.TEST_HOLD || !work ? { restriction: "copyright" as const, canRestore: false as const } : { canRestore: true as const, restoreVersion: "a".repeat(64),
           credit: "@" + work.threads, name: work.name, seriesName: work.series && "name" in work.series ? work.series.name : null, categories: work.categories }) } };
-    return { result: "written", first: { code, at, picture: `faces/${sha256}.png`, series: null }, version: 1, current: { state: "listed", at, canRestore: false } };
+    return { result: "written", first: { code, at, picture: `faces/${sha256}.png`, series: null }, version: 1,
+      current: { state: "listed", at, canRestore: false, ...(work && !testSettings.TEST_HOLD && { canCopy: true as const }) } };
+  },
+  async copyPicture({ designer, code }) {
+    asked.push({ method: "copyPicture", designer, code });
+    const work = published.get(code);
+    if (removed.has(code) || work?.designer !== designer || testSettings.TEST_HOLD) return { result: "refused" };
+    if (testSettings.TEST_COPY === "unavailable") return { result: "unavailable" };
+    const sha256 = await hexOf(work.picture);
+    const picture = testSettings.TEST_COPY === "corrupt" ? Uint8Array.of(0) : work.picture;
+    return { result: "ready", picture, sha256 };
   },
   async proofsUsingFace(code, withStatus) {
     if (removed.has(code)) return { listedAt: null, proofs: [] };
