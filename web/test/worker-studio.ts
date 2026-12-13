@@ -1146,7 +1146,9 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
   const disable = buttonOf("/admin/designers/disable", ALICE.email);
   await reviewer.click(disable);
   await reviewer.waitFor("document.querySelector('#decision').open", "the irreversible decision opens");
-  check((await reviewer.text("#decision")).includes(ALICE.email) && (await reviewer.text("#decision")).includes("已上架的卡面不會自動下架。"), "the dialog names the target and explains what stays public");
+  const decision = await reviewer.text("#decision");
+  const consequences = block("studio.md", "設計師帳號處理", 2).slice(0, 4);
+  check(decision.includes(ALICE.email) && consequences.every(line => decision.includes(line)), "the dialog names the target and explains every consequence");
   await reviewer.click("#decision button[type=submit]");
   check(await reviewer.eval<boolean>("document.querySelector('#decision input').validity.valueMissing"), "disabling requires explicit confirmation");
   await reviewer.click("#decision input");
