@@ -138,6 +138,7 @@ const stateOf = (work: Work): string => {
 };
 
 const UNLISTED = "這件作品已下架。";
+const MAIL_FAILED = "上架結果已確認，但通知信寄送失敗。";
 const STATUS_UNAVAILABLE = "暫時無法確認這件作品的狀態，請稍後再試。";
 const formerlyListed = (at: number): string => `曾於 ${dayOf(at)} 上架。`;
 
@@ -803,7 +804,8 @@ export function workPage(
     statuses,
     takedownSent = false,
     selfUnlist = false,
-  }: { topics?: Topics; previewAccount?: string | null; designer?: string; wallFilter?: string | null; works?: readonly Work[]; listing?: ListingStatus; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, WallStatus>; takedownSent?: boolean; selfUnlist?: boolean } = {},
+    mailFailed = false,
+  }: { topics?: Topics; previewAccount?: string | null; designer?: string; wallFilter?: string | null; works?: readonly Work[]; listing?: ListingStatus; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, WallStatus>; takedownSent?: boolean; selfUnlist?: boolean; mailFailed?: boolean } = {},
 ): string {
   if (work.listed) {
     const current = listing?.result === "written" ? listing.current : undefined;
@@ -817,7 +819,7 @@ export function workPage(
       latest: current?.state === "listed" && Date.parse(current.at) !== work.listed.at ? current.at : undefined,
       result: listing?.result === "written" ? listingResult(listing, state === "unlisted" ? setting : undefined) : html``,
       state: listingState(work, state === "unlisted" ? "unlisted" : "unknown"),
-      problem: problemOf(setting, problem),
+      problem: mailFailed ? html`<p role="alert">${MAIL_FAILED}</p>` : problemOf(setting, problem),
       sidebar: workList(setting, works, null, work.id, statuses),
       preview: previews(work, `/works/${work.id}`, { switchable: true, live: true, owner: previewAccount }),
       fields: submittedPart(work, topics),
@@ -1035,7 +1037,7 @@ export function publicationPage(setting: StudioSetting, work: Work, result: "fai
   const backToForm = result === "refused" && query === undefined;
   const message = result === "failed" ? "這次沒有完成，請重新整理後再試。"
     : result === "unavailable" ? STATUS_UNAVAILABLE
-    : result === "not_mailed" ? "上架結果已確認，但通知信寄送失敗。"
+    : result === "not_mailed" ? MAIL_FAILED
     : "作品未通過檢查。請核對作品資料和分類，再重新確認授權。";
   return page(setting, nameOf(work), html`<div class="account-flow">
 <p role="alert">${message}</p>

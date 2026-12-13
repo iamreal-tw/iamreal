@@ -184,6 +184,8 @@ pnpm screens pages    # 只拍訪客的頁面，一分鐘以內
 | `studio-publish-failed-1024.png`、`studio-publish-failed-1440.png`、`studio-publish-failed-1920.png` | 發布未收到明確回覆，提示重新整理 | 實作版 |
 | `studio-publish-unavailable-1024.png`、`studio-publish-unavailable-1440.png`、`studio-publish-unavailable-1920.png` | 重新開啟作品仍查不到狀態，停用該作品的異動 | 實作版 |
 | `studio-publish-rollback-1024.png`、`studio-publish-rollback-1440.png`、`studio-publish-rollback-1920.png` | 暫時切回送審，刪帳前仍提供下架要求入口 | 實作版 |
+| `studio-account-delete-1024.png`、`studio-account-delete-1440.png`、`studio-account-delete-1920.png` | 送審期間，刪帳前提示無法復原及下架要求途徑 | 實作版 |
+| `studio-account-delete-waiting-1024.png`、`studio-account-delete-waiting-1440.png`、`studio-account-delete-waiting-1920.png` | 尚未確認 Threads 帳號，刪帳前說明影響 | 實作版 |
 | `studio-publish-delete-1024.png`、`studio-publish-delete-1440.png`、`studio-publish-delete-1920.png` | 刪除帳號前的影響和自行下架指引 | 實作版 |
 | `studio-publish-delete-error-1024.png`、`studio-publish-delete-error-1440.png`、`studio-publish-delete-error-1920.png` | 尚未勾選刪除帳號，保留下架指引 | 實作版 |
 | `studio-publish-renew-1024.png`、`studio-publish-renew-1440.png`、`studio-publish-renew-1920.png` | 舊操作未寫入，重新開啟作品後須確認新條款 | 實作版 |

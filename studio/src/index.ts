@@ -155,9 +155,16 @@ async function listedProofs(env: Env, code: string): Promise<{ listedAt?: string
   }
 }
 
+/** A rename can reach the back end after an earlier read saw no write.
+ * Use the verified public name on both the wall and the detail page. */
+function currentName(work: Work, status: ListingStatus): Work {
+  if (status.result !== "written") return work;
+  const name = status.current.canRestore ? status.current.name : status.rename?.name;
+  return isWords(name, WORK_NAME_MOST) && name !== work.name ? { ...work, name } : work;
+}
+
 /** Only the owner's status reply distinguishes a restriction from voluntary removal. */
-async function wallStatus(env: Env, id: string, token: string): Promise<WallStatus> {
-  const status = await listingStatus(env, id, { token, time: now().getTime() });
+function wallStatus(status: ListingStatus): WallStatus {
   if (status.result !== "written") return "unknown";
   const { current } = status;
   if (current.state === "listed") return "listed";
@@ -166,28 +173,37 @@ async function wallStatus(env: Env, id: string, token: string): Promise<WallStat
 }
 
 /** Read in batches so a long portfolio does not open all its RPCs at once. */
-async function listingStatuses(env: Env, works: readonly Work[], view: { token: string } | { id: string; listedAt?: string | null }): Promise<Map<string, WallStatus>> {
+async function listingStatuses(env: Env, works: readonly Work[], view: { token: string } | { id: string; listedAt?: string | null; listing?: ListingStatus }) {
   const listed = works.flatMap(({ id, listed }) => listed === null ? [] : [{ id, code: listed.code }]);
   const statuses = new Map<string, WallStatus>();
+  const receipts = new Map<string, ListingStatus>();
+  if ("listing" in view && view.listing) receipts.set(view.id, view.listing);
   const owner = "token" in view && await publicationTerms(env) ? view.token : null;
   for (let i = 0; i < listed.length; i += 4) {
     await Promise.all(listed.slice(i, i + 4).map(async ({ id, code }) => {
       if (owner) {
-        statuses.set(id, await wallStatus(env, id, owner));
+        const status = await listingStatus(env, id, { token: owner, time: now().getTime() });
+        receipts.set(id, status);
+        statuses.set(id, wallStatus(status));
         return;
       }
       const listedAt = "id" in view && id === view.id ? view.listedAt : (await listedProofs(env, code)).listedAt;
       statuses.set(id, listedAt === undefined ? "unknown" : listedAt === null ? "unlisted" : "listed");
     }));
   }
-  return statuses;
+  const displayed = works.map(work => {
+    const status = receipts.get(work.id);
+    return status ? currentName(work, status) : work;
+  });
+  return { statuses, displayed };
 }
 
 async function showDesk({ env, setting, request }: Asked, { token, account }: Designer, problem: WorkProblem | null = null): Promise<Response> {
   const works = await accountsOf(env).works(token, now().getTime());
   const status = problem === null ? 200 : statusOf(problem);
   const query = new URL(request.url).searchParams;
-  const body = deskPage(setting, account, works, problem, await listingStatuses(env, works, { token }), query.get("state"), query.get("series"));
+  const { statuses, displayed } = await listingStatuses(env, works, { token });
+  const body = deskPage(setting, account, displayed, problem, statuses, query.get("state"), query.get("series"));
   return hasNewPictureForm(works)
     ? answer(status, { ...EDITOR_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body)
     : page(status, body);
@@ -219,17 +235,20 @@ function publicationResponse(asked: WorkRequest, work: Work, result: Publication
   return page(result === "refused" ? 409 : 200, publicationPage(asked.setting, work, result, query));
 }
 
+function unavailableWork(asked: WorkRequest, work: Work): Response {
+  return page(503, publicationPage(asked.setting, work, "unavailable"));
+}
+
 /** Resolve only the owner's stored operations. Never take an operation or grant from the URL. */
 async function reloadWork(asked: WorkRequest, { token }: Designer, work: Work): Promise<Response> {
   const { env, setting } = asked;
   const { id } = work;
   const accounts = accountsOf(env);
   const time = now().getTime();
-  const blocked = () => page(503, publicationPage(setting, work, "unavailable"));
   let result: PublicationResult | undefined;
   if (work.state === "publishing") {
     const grant = await accounts.pendingPublication(token, id, time);
-    if (!grant || grant.revision !== work.revision) return blocked();
+    if (!grant || grant.revision !== work.revision) return unavailableWork(asked, work);
     result = await publishWork(env, setting, grant, "settle");
   } else if (work.listed) {
     const grant = await accounts.pendingRelist(token, id, time);
@@ -242,24 +261,23 @@ async function reloadWork(asked: WorkRequest, { token }: Designer, work: Work): 
       const version = status.result === "processing" ? status.unlistVersion :
         status.result === "written" && status.current.state === "unlisted" && status.current.by === "designer" ? status.version - 1 : undefined;
       if (version && Number.isSafeInteger(version) && version > 0) {
-        if (await unlistWork(env, id, viewer, version, "settle") === "pending") return blocked();
+        if (await unlistWork(env, id, viewer, version, "settle") === "pending") return unavailableWork(asked, work);
       } else checked = status;
     }
     const rename = await accounts.pendingRename(token, id, time);
-    if (rename && await renameWork(env, id, rename, "settle") === "pending") return blocked();
+    if (rename && await renameWork(env, id, rename, "settle") === "pending") return unavailableWork(asked, work);
     if (!rename && !grant) return showWork(asked, token, work, { checked });
   } else return showWork(asked, token, work);
-  if (result === "pending") return blocked();
-  if (result === "not_mailed") return page(200, publicationPage(setting, work, result));
+  if (result === "pending") return unavailableWork(asked, work);
   const latest = await accounts.work(token, id, now().getTime());
-  return latest ? showWork(asked, token, latest) : text(404, "not found\n");
+  return latest ? showWork(asked, token, latest, { mailFailed: result === "not_mailed" }) : text(404, "not found\n");
 }
 
 async function showWork(
   asked: WorkRequest, token: string, work: Work,
-  { problem = null, status = problem === null ? 200 : statusOf(problem), checked }: { problem?: WorkProblem | null; status?: number; checked?: ListingStatus } = {},
+  { problem = null, status = problem === null ? 200 : statusOf(problem), checked, mailFailed }: { problem?: WorkProblem | null; status?: number; checked?: ListingStatus; mailFailed?: boolean } = {},
 ): Promise<Response> {
-  if (work.state === "publishing") return page(503, publicationPage(asked.setting, work, "unavailable"));
+  if (work.state === "publishing") return unavailableWork(asked, work);
   const accounts = accountsOf(asked.env);
   const time = now().getTime();
   const [works, initial, choices] = await Promise.all([
@@ -294,17 +312,17 @@ async function showWork(
   }
   const current = listing?.result === "written" ? listing.current : undefined;
   const listedAt = current?.state === "unlisted" ? null : current?.at;
-  const statuses = await listingStatuses(asked.env, works, { id: work.id, listedAt });
+  const { statuses, displayed } = await listingStatuses(asked.env, works, { id: work.id, listedAt, listing });
   if (work.state === "approved" && current) statuses.set(work.id, current.state);
   if (work.state === "listed") {
     const takedownSent = typeof listedAt === "string" && work.takedownFor === listedAt;
     const wallFilter = new URL(asked.request.url).searchParams.get("state");
     const selfUnlist = !!await publicationTerms(asked.env);
     if (!current || await accounts.pendingRename(token, work.id, time) || await accounts.pendingRelist(token, work.id, time)) {
-      return page(503, publicationPage(asked.setting, work, "unavailable"));
+      return unavailableWork(asked, work);
     }
-    const body = workPage(asked.setting, work, problem, {
-      previewAccount: asked.previewAccount, designer: asked.designer, wallFilter, topics: choices, works, statuses, takedownSent,
+    const body = workPage(asked.setting, listing ? currentName(work, listing) : work, problem, {
+      previewAccount: asked.previewAccount, designer: asked.designer, wallFilter, topics: choices, works: displayed, statuses, takedownSent, mailFailed,
       listing, proofs, selfUnlist,
     });
     return answer(status, { ...(hasNewPictureForm(works) ? PICTURE_FORM_HEADERS : COPY_HEADERS), "Content-Type": "text/html; charset=utf-8" }, body);

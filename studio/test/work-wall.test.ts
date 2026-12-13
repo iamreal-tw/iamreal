@@ -1,6 +1,7 @@
 // The designer's home and its existing work forms (#1487).
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { block } from "../../worker/test/copy.ts";
 import { type WallStatus, deskPage } from "../src/work-pages.ts";
 import type { Work } from "../src/work.ts";
 
@@ -49,7 +50,7 @@ test("filters distinguish all current states and keep the quota independent of t
     assert.equal(home.includes('/delete"'), state === "draft" || state === "returned");
   }
   const all = deskPage(setting, alice, works, null, statuses, "unknown");
-  assert.match(all, /暫時無法確認這件作品的狀態，請稍後再試。/);
+  assert.ok(all.includes(block("studio-publish.md", "發布結果")[1]!));
   assert.doesNotMatch(all, /state=unknown|上架狀態待確認/);
   assert.equal(all.match(/\/thumbnail.png/g)?.length, works.length);
   const past = deskPage(setting, alice, works.slice(5), null, statuses);

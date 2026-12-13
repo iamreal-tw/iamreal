@@ -195,7 +195,9 @@ test("a lost response locks edits and retries only the original operation, after
   await post(path + "/submit", { action: "retry", revision: "1" });
   assert.deepEqual(await studio.askedOfBackEnd(), []);
   await studio.failMail(true);
-  assert.ok((await page(path)).includes(mailFailed!));
+  const detail = await page(path);
+  assert.ok(detail.includes(mailFailed!) && detail.includes("/faces/d-standin0"));
+  assert.ok(detail.includes(block("studio.md", "單件作品的上架結果")[1]!));
   await studio.setSettings(enabled);
   assert.deepEqual(await studio.askedOfBackEnd(), sent);
   await studio.failMail(false);
@@ -443,7 +445,7 @@ test("a lost public append settles on reopening after self-publication resumes",
     assert.equal((await backEnd.faces.now()).faces[0]!.unlistedAt, null);
     await studio.setSettings(enabled);
     assert.equal((await send("retry")).status, 400);
-    assert.ok((await page(path)).includes("已自行下架"));
+    assert.ok((await page(path)).includes(block("studio.md", "單件作品的上架結果")[3]!));
     assert.ok((await backEnd.faces.now()).faces[0]!.unlistedAt);
     assert.deepEqual((await backEnd.files("faces/index.jsonl"))[0]!.bytes, appended);
     assert.ok((await (await post(path + "/takedown", { action: "confirm", version: "3" })).text()).includes(changed!));
@@ -462,7 +464,7 @@ test("the owner can resume a failed picture withdrawal without a second public l
     assert.ok((await backEnd.faces.now()).faces[0]!.unlistedAt);
     assert.equal((await send("check")).status, 400);
     assert.ok((await backEnd.files("faces/")).some(f => f.key.endsWith(".png")));
-    assert.ok((await page(path)).includes("已自行下架"));
+    assert.ok((await page(path)).includes(block("studio.md", "單件作品的上架結果")[3]!));
     assert.ok(!(await backEnd.files("faces/")).some(f => f.key.endsWith(".png")));
     assert.deepEqual((await backEnd.files("faces/index.jsonl"))[0]!.bytes, before);
   });
@@ -551,7 +553,7 @@ test("an unwritten relisting cannot reuse consent when only the studio has updat
     }
     await studio.setSettings(nextEdition);
     assert.equal((await post(url, { action: "retry", revision: fields.revision })).headers.get("location"), path);
-    assert.ok((await page(path)).includes("已自行下架"));
+    assert.ok((await page(path)).includes(block("studio.md", "單件作品的上架結果")[3]!));
     assert.ok((await (await post(url, fields)).text()).includes(changed!));
     assert.equal((await backEnd.faces.now()).faces.filter(f => f.unlistedAt).length, 1);
     assert.deepEqual((await studio.stored()).publications.map(p => p.result).sort(), ["listed", "listed", "refused"]);
@@ -702,8 +704,14 @@ test("rename pairs the current public name with its version even when the privat
   const at = time.toISOString().replace(".000Z", "Z");
   const first = { at, code: "d-standin0", series: null, picture: `faces/${createHash("sha256").update(picture).digest("hex")}.png` };
   const current = { state: "listed", at, canRestore: false };
+  // A second tab sees no write before the first tab's rename reaches the back end.
+  await studio.setSettings({ ...enabled, TEST_RENAME_LOST: true });
+  assert.ok((await (await post(path + "/rename", { name: "夏夜", version: "1" })).text()).includes(failed!));
+  assert.ok((await page(path)).includes("<h1>夜晚</h1>"));
   await studio.setSettings({ ...enabled, TEST_STATUS: { result: "written", first, current, version: 1, rename: { version: 2, name: "夏夜" } } });
   try {
+    assert.ok((await page(path)).includes("<h1>夏夜</h1>"));
+    assert.ok((await page("/")).includes("夏夜"));
     const form = await page(path + "/rename");
     assert.ok(form.includes('name="version" value="2"') && form.includes('name="name" value="夏夜"'));
   } finally {
@@ -724,7 +732,7 @@ test("a pending unlisting stays reachable while a rename is unresolved", async (
     }
     assert.equal((await post(path + "/takedown", { version: "1", action: "retry" })).status, 400);
     const settled = await page(path);
-    assert.ok(settled.includes("已自行下架"));
+    assert.ok(settled.includes(block("studio.md", "單件作品的上架結果")[3]!));
     assert.doesNotMatch(settled, /查詢|重試|name="operation"/);
     assert.ok(!(await page(path)).includes(path + "/rename"));
   });
@@ -789,10 +797,10 @@ test("reload closes an unwritten first operation before releasing the draft, eve
     const path = await draft();
     await studio.setBackEnd("throws");
     const failure = await (await post(path + "/submit", consent)).text();
-    assert.ok(failure.includes("這次沒有完成，請重新整理後再試。"));
+    assert.ok(failure.includes(failed!));
     assert.doesNotMatch(failure, /查詢上架結果|重試這次發布/);
     const blocked = await page(path);
-    assert.ok(blocked.includes("暫時無法確認這件作品的狀態，請稍後再試。"));
+    assert.ok(blocked.includes(unavailable!));
     assert.doesNotMatch(blocked, /<form/);
     const [old] = (await studio.stored()).publications;
     await studio.setBackEnd("real");
