@@ -4,33 +4,44 @@ status: accepted
 
 # 正式網站只從 GitHub Actions 部署，部署金鑰一個 Worker 一把
 
-正式網站只從 GitHub Actions 部署：維護者推一個版本標籤，核准之後才部署。測試網站在合併到 `main` 時自動部署，維護者的電腦也可以直接部署。部署用的 Cloudflare 權杖照 Worker 分開，能部署正式網站的那一把只放在 GitHub 上。
+正式網站只從 GitHub Actions 部署，由維護者推送版本標籤並核准。測試網站和設計師後台測試站目前各自在合併到 `main` 時部署。切換後，兩站只部署同一個通過完整驗證的提交（[2026-12-13 的決定](https://github.com/iamreal-tw/iamreal/issues/1596)）。部署用的 Cloudflare 權杖照 Worker 分開，能部署正式網站的那一把只放在 GitHub 上。
 
 金鑰誰保管、怎麼保管，不寫在這裡。手機 app 的建置和上傳在 ADR-0036。
 
 ## 怎麼部署
 
-| | 測試網站 | 正式網站 |
+| | 兩個測試站 | 正式網站（尚未啟用） |
 |---|---|---|
-| 什麼時候 | 合併到 `main` 之後自動部署；維護者也可以從自己的電腦部署 | 維護者推一個版本標籤，在 GitHub 上核准之後 |
-| 從哪裡 | GitHub Actions，或維護者的電腦 | 只從 GitHub Actions |
-| 前提 | 無 | 標籤指到的提交，Actions 已經把它部署到測試網站；沒有就直接失敗 |
+| 切換前 | 合併到 `main` 後，兩個工作流程各自部署。維護者也可以從自己的電腦部署測試網站 | 原定核對標籤指向的提交是否已由 Actions 部署到測試網站 |
+| 切換後 | 兩站共用一個 Actions 部署入口，先查證已驗版本，再各自建置、部署 | 查證標籤指向的提交仍有完整驗證和兩站同版部署的有效證據，且沒有待查的故障，才交給維護者在 GitHub 上核准 |
 
 - **版本標籤用日期**，例如 `v2026.11.20`；同一天第二次加 `.1`。網站沒有「相容」的問題，用不到語意化版本號。
-- **從維護者的電腦部署測試網站**，可以直接看開發中的結果，也可以在證明系統切換前部署整合分支演練（#1307）。下一次合併到 `main` 時，Actions 部署的版本會蓋掉它。
-- **退回舊版**：對舊的標籤重跑一次部署的工作。
+- **切換前從維護者的電腦部署測試網站**，可以直接看開發中的結果，也可以在證明系統切換前部署整合分支演練（#1307）。本機部署和演練都不能作為正式發布的依據。
+- **正式網站退回舊版**時，對舊的標籤重跑部署工作，仍須查證並核准。緊急時另依下文處理。
+
+### 兩站何時算部署過同一版
+
+合併、驗證和部署各有進度。兩個 PR 分別通過檢查，合在一起仍可能失敗。兩站上傳的時間也可能不同。因此切換後要分開回答三個問題。
+
+| 問題 | 判定依據 |
+|---|---|
+| 哪一版已驗過？ | 從 `main` 目前指向的提交開始，每次沿第一個父提交往回找。第一個以同一完整 SHA 通過共同驗證清單上所有檢查，且證據仍有效的提交，就是已驗版本。部署結果不列入清單。 |
+| 兩站曾經一起用過指定的提交 S 嗎？ | 兩站都要有 Actions 從 S 建置、實際上傳成功的紀錄。還要能查證兩站的核對結果，確認當時兩個生效版本都對應 S。兩站先後用過 S，期間沒有重疊，就不算同版。 |
+| 兩站現在還是同一版嗎？ | 重新核對兩站目前生效的版本各自對應哪個提交。後來兩站都升到 T，仍可查證 S 的歷史紀錄。若有人手動覆蓋或回退，先停止放行，重新核對兩站。 |
+
+例如 S 通過完整驗證時，`main` 已到 T，T 還沒通過。兩站都要取 S，不能用 T 的測試或部署紀錄替 S 放行。即使之後 T 也通過，正式網站要發布 S，仍只查 S 的證據。兩站部署成功也不代表正式網站已發布。查證與補驗見[兩站的部署紀錄](../../worker/docs/deploy-test.md#兩站的部署紀錄)。
 
 ## 金鑰分層
 
 兩個環境放在同一個 Cloudflare 帳號（ADR-0028），各自把 `Editor` 限定在自己的 Worker。`Editor` 能部署那個 Worker、改它的設定和密鑰。 [Workers 的角色與權限](https://developers.cloudflare.com/workers/authorization/workers/)
 
-證明系統遷移、開發和測試網站演練期間，兩把測試部署權杖暫時取得共用帳號的 `Containers Edit`，用來推送驗證用的 Container 映像。這項帳號層級權限也能修改或刪除同帳號中其他 Container 應用程式和映像。這段時間正式環境沒有 Container，因此暫時接受這個範圍。正式環境第一次部署 Container 之前，必須依 #1352 收回兩把測試部署權杖對共用帳號的這項權限。正式 Worker 的部署仍需要它自己的 `Editor`。 [Cloudflare 的權杖權限表](https://developers.cloudflare.com/fundamentals/api/reference/permissions/#account-permissions)
+證明系統遷移、開發和測試網站演練期間，兩把測試部署權杖暫時取得共用帳號的 `Containers Edit`，用來推送驗證用的 Container 映像。這項帳號層級權限也能修改或刪除同帳號中其他 Container 應用程式和映像。這段時間正式環境沒有 Container，因此暫時接受這個範圍。正式環境第一次部署 Container 之前，必須依 #1352 移除兩把測試部署權杖對共用帳號的這項權限。正式 Worker 的部署仍需要它自己的 `Editor`。 [Cloudflare 的權杖權限表](https://developers.cloudflare.com/fundamentals/api/reference/permissions/#account-permissions)
 
 | 層 | 是什麼 | 放在哪裡 |
 |---|---|---|
 | 帳號 | GitHub 組織的 owner、Cloudflare 帳號的 Super Administrator、網域註冊商、註冊網域的信箱 | 維護者本人，用實體安全金鑰登入。不產生能代表這些帳號的長期權杖 |
 | 正式部署 | 正式 Worker 的 `Editor` 權杖。另有一組 R2 S3 `Object Read & Write` 憑證，只限正式的證明金鑰桶 `iamreal-keys` | 只放在 GitHub 的 `production` environment，等維護者核准後各交給自己的上傳步驟 |
-| 測試部署 | 兩把 Cloudflare 權杖各有測試 Worker 的 `Editor`。遷移和演練期間暫加共用帳號的 `Containers Edit`，在正式環境第一次部署 Container 前收回（#1352）。另各有一組 R2 S3 `Object Read & Write` 憑證，只限測試的證明金鑰桶 `iamreal-test-keys` | GitHub 部署用的放在 `test` environment，本機部署用的放在維護者電腦的 `.env.local`，可以分別撤銷 |
+| 測試部署 | 兩把 Cloudflare 權杖各有測試 Worker 的 `Editor`。遷移和演練期間暫加共用帳號的 `Containers Edit`，在正式環境第一次部署 Container 前移除（#1352）。另各有一組 R2 S3 `Object Read & Write` 憑證，只限測試的證明金鑰桶 `iamreal-test-keys` | GitHub 部署用的放在 `test` environment，本機部署用的放在維護者電腦的 `.env.local`，可以分別撤銷 |
 | 抄副本 | 副本那一家的短期身分，只能新增和讀副本，不能刪（ADR-0033） | 不存放：抄副本的工作流程每次用 GitHub 的 OIDC 換，限定它自己的 environment |
 | 處理回饋 | Cloudflare Access 的 service token，一個網站一把，有效期限一年；只能做管理後台允許它做的事（ADR-0041） | 維護者電腦上的 `.env.local` |
 | 不用金鑰 | PR 的檢查、每天的獨立驗證（ADR-0025）、抄指紋檔（ADR-0027） | |
@@ -49,7 +60,7 @@ status: accepted
 - **所有外部貢獻者的工作流程，都要維護者先核准才跑**（「Require approval for all external contributors」，[managing GitHub Actions settings](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository)）。
 - **PR 上跑哪些檢查由工作流程按改動的路徑決定**，端到端測試用假卡片、在 CI 裡跑，不打已經部署的網站。
 - **建置和部署是兩個工作。** 部署的工作拿得到權杖，建置的工作拿不到。
-- **合併之後，PR 的程式會在拿著權杖的工作裡執行**：合併到 `main` 就部署測試網站，推標籤時再部署正式網站。所以審外人的 PR 時，部署會執行到的東西逐行看，要看哪些寫在 `CONTRIBUTING.md`。
+- **合併之後，PR 的程式可能在拿著權杖的工作裡執行。** 切換後，通過完整驗證的提交仍會進入部署流程。所以審外人的 PR 時，部署會執行到的東西逐行看，要看哪些寫在 `CONTRIBUTING.md`。
 
 ## 緊急時
 
@@ -65,7 +76,7 @@ status: accepted
 
 - **正式網站只從 Actions 部署，是為了不讓能部署它的金鑰放在跑 coding agent 的電腦上。** 維護者的電腦上，每個 agent、每次安裝套件時跑的腳本，都和那把金鑰在同一台機器上。放在 GitHub 上，只有部署的那一個工作拿得到，而且要維護者核准。
 - **公開的部署紀錄不是用來讓人信任的。** 維護者是 Cloudflare 帳號的 admin，能從儀表板部署別的版本，Actions 的紀錄看不到；網頁也可能只對特定的人送改過的版本。後端的信任來自公開的證明紀錄，收錯一筆，用另一份實作獨立驗證會發現（ADR-0025）。過卡的頁面要能檢查，靠的是任何人能拿一個提交自己建置、和網站送出的檔案比對。Actions 的紀錄是順手得到的時間表。
-- **測試網站要能從維護者的電腦部署**，開發時才能直接看結果，不必每次都等合併。電腦上的權杖能部署測試 Worker，遷移和演練期間也暫時持有共用帳號的 Container 管理權限（#1352）。正式 Worker 的部署權杖只放在 GitHub。
+- **切換前保留從維護者的電腦部署測試網站的做法**，開發時才能直接看結果，不必每次都等合併。電腦上的權杖能部署測試 Worker，遷移和演練期間也暫時持有共用帳號的 Container 管理權限（#1352）。正式 Worker 的部署權杖只放在 GitHub。
 - **維護者只有一個人**，所以 admin 也只有一個人。多一個 admin 是多一個可以被攻破的帳號，對外也要說明這個人是誰。
 
 ## Considered Options

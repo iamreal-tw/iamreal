@@ -126,15 +126,15 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
   assert.equal((await worker.fetch(path + "/" + image[0], { redirect: "manual" })).status, 404);
   const hidden = await cardState(worker, card);
   async function publicSurfaces() {
-    const endpoints = [
-      await worker.fetch(lookup),
-      await worker.fetch(path),
-      await worker.fetch(path + "/" + image![0], { redirect: "manual" }),
-      await worker.fetch("/api/v1/card-page", {
+    const read = async (response: Response) => ({ status: response.status, body: await response.text() });
+    return [
+      await read(await worker.fetch(lookup)),
+      await read(await worker.fetch(path)),
+      await read(await worker.fetch(path + "/" + image![0], { redirect: "manual" })),
+      await read(await worker.fetch("/api/v1/card-page", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ short_id: card.slice(0, 10) }),
-      }),
+      })),
     ];
-    return Promise.all(endpoints.map(async response => ({ status: response.status, body: await response.text() })));
   }
   const beforeRebuild = await publicSurfaces();
   await worker.proofLog.holdAlarm(true);
@@ -220,8 +220,11 @@ test("a maintainer redacts and restores exactly the confirmed records", async (t
   assert.notEqual(unrelated, summary);
   await worker.putFile(latestKey, unrelated);
   await worker.proofLog.setBucketFault({ key: latestKey, how: "put fails" });
-  const results = await Promise.all([post("confirm", { confirmation: renewed }), post("confirm", { confirmation: renewed })]);
-  for (const result of results) assert.equal(result.status, 200, await result.text());
+  const confirm = async () => {
+    const result = await post("confirm", { confirmation: renewed });
+    assert.equal(result.status, 200, await result.text());
+  };
+  await Promise.all([confirm(), confirm()]);
   assert.equal(new TextDecoder().decode((await worker.files(latestKey))[0]!.bytes), unrelated);
   await worker.proofLog.setBucketFault(null);
   const obsolete = await post("restore", { reason: "error", openings: JSON.stringify(entries) });

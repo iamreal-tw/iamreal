@@ -104,14 +104,18 @@ async function exercise(ctx: StudioBrowser) {
   }
   assert.equal(seen, 3);
   const partial = await page.text(SUMMARY);
-  assert.ok(partial.startsWith(batchCopy[23]!) && partial.endsWith(copy[4]!));
+  assert.equal(partial, batchCopy[19]);
+  assert.equal(await page.text('[data-phase="failed"] [data-result]'), batchCopy[18]);
   assert.ok(await visible(`${SUMMARY}:focus`));
   assert.deepEqual(await headings(), [FIRST]);
   await screenshots("partial");
 
   // A different choice for future files does not change a retry's original series.
   await select("none");
-  await page.click("[data-retry-upload]:not([hidden])");
+  assert.ok(!await visible("[data-retry-upload]"));
+  await page.click('[data-phase="failed"] input');
+  await page.waitFor(`!document.querySelector("${SEND}").disabled`, "only the failed upload is selected");
+  await page.click(SEND);
   await hasDrafts(3);
   assert.deepEqual(await headings(), [FIRST]);
   assert.equal(sent().length, 4);

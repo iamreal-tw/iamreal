@@ -19,10 +19,12 @@ async function expectHidden(worker: TestWorker, reason: "account_owner" | "other
   const { account, face: shown, card_image_version, display_stop, ordinal } = cards[0]!;
   assert.deepEqual([account, shown, card_image_version, display_stop], [null, null, null, reason]);
   assert.equal(typeof ordinal, "number");
-  for (const response of [await post("card-image", { ordinal }), ...(face ? [await post("face-preview", { face })] : [])]) {
+  async function expectUnknown(response: Response) {
     assert.equal(response.status, 404);
     assert.equal((await response.json() as { error: string }).error, "proof_unknown");
   }
+  await expectUnknown(await post("card-image", { ordinal }));
+  if (face) await expectUnknown(await post("face-preview", { face }));
 }
 
 test("a maintainer can stop and restore one card's declaration independently of the proof log", async (t) => {

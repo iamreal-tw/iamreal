@@ -16,7 +16,7 @@ function previewCss() {
   return [":root {", faceCss(), "}", ...rules.filter(rule => !rule.includes(".face-island"))].join("\n");
 }
 
-for (const name of ["account", "face"]) {
+for (const name of ["account", "face", "arrangement"]) {
   const entry = join(dir, `${name}s.tsx`);
   const result = await build({
     entryPoints: [entry], bundle: true, write: false, minify: true, jsx: "automatic",

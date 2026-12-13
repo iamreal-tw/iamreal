@@ -87,6 +87,8 @@
 //   and folded the command after the `#` into a `run`. Only the ASCII space
 //   (0x20) counts as a space here now, in both levels, and in a workflow of
 //   level one every byte outside printable ASCII is a problem.
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { hidingRemoteValues, uploadArgs, WRANGLER_QUIET } from "../scripts/deploy.ts";
 import { uploadArgs as studioUploadArgs } from "../../studio/scripts/deploy.ts";
 import { PARTS } from "../../android/test/parts.ts";
@@ -289,8 +291,21 @@ export const BROWSER_PATHS: readonly string[] = [
   "device-core/**",
   ...ROOT_FILES_PATHS,
   ".github/workflows/browser-fonts.sh",
+  ".github/workflows/cache-summary.py",
+  ".github/workflows/checks-browser.mjs",
   ".github/workflows/checks-browser.yml",
 ];
+
+export const BROWSER_SELECTOR = ".github/workflows/checks-browser.mjs";
+
+/** The selector receives git diff -z on PRs and no paths on main or manual runs. */
+export function browserSelection(...paths: string[]) {
+  const output = execFileSync(process.execPath, [join(import.meta.dirname, "../..", BROWSER_SELECTOR)], {
+    input: paths.map(path => path + "\0").join(""), encoding: "utf8",
+  });
+  const values = Object.fromEntries(output.trim().split("\n").map(line => line.split("=")));
+  return { parts: JSON.parse(values.tests) as string[], screens: values.screens, pages: values.pages };
+}
 
 /**
  * The paths whose change runs the iOS check on main (checks-ios.yml): the
@@ -339,6 +354,7 @@ export const IOS_PUSH_PATHS: readonly string[] = [
   "pnpm-workspace.yaml",
   ...ROOT_FILES_PATHS,
   ".github/workflows/cache.yml",
+  ".github/workflows/cache-summary.py",
   ".github/workflows/checks-ios.yml",
 ];
 /** Explicit PR allowlist. The main push filter still covers the whole
@@ -395,6 +411,7 @@ export const IOS_PATHS: readonly string[] = [
   ".cargo/config.toml",
   ".gitattributes",
   ".github/workflows/cache.yml",
+  ".github/workflows/cache-summary.py",
   ".github/workflows/checks-ios.yml",
 ];
 
@@ -524,7 +541,7 @@ const sameRepositoryPullRequest = "github.event_name == 'pull_request' && github
 const screensComment = (kind: Screens): YamlMap => ({
   needs: kind === "ios" ? ["ios", "ios-tests", "ios-card-proof", "ios-card-proof-verify"] : SCREENS[kind].job,
   if: kind === "ios"
-    ? `always() && !cancelled() && ${sameRepositoryPullRequest} && (needs.ios.result == 'success' || needs.ios-card-proof.result != 'success' || needs.ios-card-proof-verify.result != 'success')`
+    ? `always() && github.event.pull_request.draft != true && !cancelled() && ${sameRepositoryPullRequest} && (needs.ios.result == 'success' || needs.ios-card-proof.result != 'success' || needs.ios-card-proof-verify.result != 'success')`
     : sameRepositoryPullRequest,
   "runs-on": "ubuntu-24.04",
   "timeout-minutes": "5",
@@ -1332,6 +1349,7 @@ const gatedIf = (output: string): string => `always() && (needs.changes.result !
 export const EVERY_CHECK_PATHS: readonly string[] = [
   ".github/workflows/checks.yml",
   ".github/workflows/changed-paths.sh",
+  ".github/workflows/cache-summary.py",
   "worker/test/workflows.ts",
   "worker/test/workflows.test.ts",
   "pnpm-lock.yaml",
@@ -1648,6 +1666,7 @@ export const ANDROID_FLOW_PATHS: readonly string[] = [
   "worker/test/access.ts",
   "web/test/e2e/worker-site.ts",
   "web/test/fixtures/**",
+  ".github/workflows/cache-summary.py",
   ...[...ANDROID_FLOW_SCRIPTS, ANDROID_FLOW_WORKFLOW].map((f) => `.github/workflows/${f}`),
 ];
 /**
@@ -1898,6 +1917,9 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
   if (paths !== undefined) {
     const { pull_request: pr, push } = isMap(doc.on) ? doc.on : ({} as YamlMap);
     if (!isMap(pr) || !same(pr.paths, paths)) p("the paths of pull_request are not the list in test/workflows.ts");
+    if (f !== "checks-circuits.yml" && (!isMap(pr) || !same(pr.types, ["opened", "synchronize", "reopened", "ready_for_review", "converted_to_draft"]))) {
+      p("pull_request must include the draft transitions and the ordinary events");
+    }
     const pushPaths = PUSH_BY_PATHS[f];
     if (pushPaths !== undefined && !same(push, { branches: ["main"], paths: pushPaths })) {
       p("the push trigger is not main with the paths in test/workflows.ts");
