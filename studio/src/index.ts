@@ -32,7 +32,7 @@ import { now } from "#target";
 import { isShade, readShade } from "../../worker/src/face-shade.ts";
 import { CHECK_ACCOUNTS } from "../../worker/src/face-check.ts";
 import { seriesPage } from "./series-page.ts";
-import { seriesOperation, type SeriesChange, renameOperation } from "../../worker/src/studio-listing.ts";
+import { seriesOperation, type SeriesChange, renameOperation, topicOperation, type TopicResult } from "../../worker/src/studio-listing.ts";
 import type { AskedByStudio, FaceProof, ListingStatus } from "../../worker/src/studio-listing.ts";
 import { SESSION_MS, accountsOf } from "./accounts.ts";
 import { FACE_MOST_BYTES, NAME_MOST as WORK_NAME_MOST, SERIES_NAME_MOST, isWords } from "../../worker/src/face-list.ts";
@@ -44,6 +44,7 @@ import { ASSURANCE, LOW_CONTRAST, guidelinesPage } from "./guidelines.ts";
 import { bundledArtwork, lilyExample } from "./guidelines-picture.ts";
 import { COPY_HEADERS, EDITOR_HEADERS, GUIDELINES_HEADERS, NO_SESSION_COOKIE, PICTURE_FORM_HEADERS, STUDIO_HEADERS, TRIAL_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
 import { trialPage } from "./trial.ts";
+import { topicsPage } from "./listed-topics.ts";
 import { TRIAL_CSS } from "./trial-style.ts";
 import { TRIAL_SCRIPT } from "./trial-script.ts";
 import { EDITOR_SCRIPT } from "./editor-script.ts";
@@ -61,7 +62,7 @@ import { type CodeLimits, type StudioSetting, codeLimitsOf, isReviewSetting, isS
 import { STUDIO_CSS } from "./style.ts";
 import { type DraftUploadResult, isUploadOperation, Uploads } from "./uploads.ts";
 import { publicationTerms, TERMS_SHA256 } from "./terms.ts";
-import { type PictureKind, type SeriesChoice, type Topics, type Work, type WorkFields, allowedSubjects, completeAppearances, firstAppearance, isAppearance, mayChange, readTopics, wordsForAppearance } from "./work.ts";
+import { type PictureKind, type SeriesChoice, type Topics, type Work, type WorkFields, allowedSubjects, completeAppearances, firstAppearance, isAppearance, listedTopics, mayChange, readTopics, wordsForAppearance } from "./work.ts";
 import { WORK_PROBLEMS, type SeriesTyped, type WallStatus, type WorkProblem, copyProblemPage, deskPage, hasNewPictureForm, savedPicture, savedSettings, publicationPage, relistPage, renamePage, submitPage, wallAddress, wallQuery, workPage } from "./work-pages.ts";
 
 export { Accounts } from "./accounts.ts";
@@ -146,7 +147,7 @@ const ofWork = (answers: (asked: WorkRequest, designer: Designer, work: Work) =>
         && await publicationTerms(asked.env)) await accounts.refreshSeries(designer.token, time);
     const work = await accounts.work(designer.token, asked.work, time);
     // A stale form must not change this work while a series edit awaits reconciliation.
-    if (work?.listed && (asked.request.method === "POST" || asked.key === "GET /works/:work/series" ||
+    if (work?.listed && (asked.request.method === "POST" || asked.key === "GET /works/:work/series" || asked.key === "GET /works/:work/topics" ||
         asked.key === "GET /works/:work/rename" || asked.key === "GET /works/:work/relist") &&
         await accounts.pendingSeries(designer.token, work.id, time)) {
       return seeOther(workAddress(work.id) + wallQuery(new URL(asked.request.url).searchParams.get("state")));
@@ -459,6 +460,48 @@ async function deleteAccount({ request, setting, env, ctx }: Asked, { token, acc
   }
   const selfPublish = !!await publicationTerms(env);
   return page(post ? 400 : 200, deleteAccountPage(setting, account, { selfPublish, problem: post ? "confirm" : undefined }));
+}
+
+async function editTopics(asked: WorkRequest, { token }: Designer, work: Work): Promise<Response> {
+  const { env, setting, request, designer } = asked;
+  if (!work.listed || !designer || !await publicationTerms(env)) return text(404, "not found\n");
+  const query = wallQuery(new URL(request.url).searchParams.get("state"));
+  const detail = workAddress(work.id) + query;
+  const accounts = accountsOf(env);
+  const time = now().getTime();
+  if (await accounts.pendingRename(token, work.id, time) || await accounts.pendingRelist(token, work.id, time)) return seeOther(detail);
+  const read = async () => listingStatus(env, work.id, { token, time: now().getTime() });
+  const status = await read();
+  if (status.result !== "written") return request.method === "POST" ? operationFailed(asked, work) : seeOther(detail);
+  const topics = listedTopics(status);
+  const displayed = currentName(work, status);
+  const refused = (source = displayed) => page(409, topicsPage(setting, source, query, null, "refused"));
+  if (!topics) return refused();
+  if (request.method === "GET") return page(200, topicsPage(setting, displayed, query, topics));
+  const form = await formOf(request);
+  if (!form || form.getAll("version").length !== 1 || form.size !== 1 + form.getAll("subject").length) return text(400, "bad request\n");
+  const subjects = form.getAll("subject");
+  if (form.get("version") !== topics.version) return page(409, topicsPage(setting, displayed, query, topics, "stale"));
+  if (!allowedSubjects(subjects, topics.choices)) return page(409, topicsPage(setting, displayed, query, topics, "invalid"));
+  if (!subjects.length) return page(400, topicsPage(setting, displayed, query, topics, "missing"));
+  const change = { designer, code: work.listed.code, version: topics.version, subjects };
+  const operation = await topicOperation(work.id, change);
+  let result: TopicResult;
+  try {
+    result = await (env.BACK_END as unknown as AskedByStudio).changeTopics({ ...change, operation });
+  } catch {
+    result = "unavailable";
+  }
+  if (result === "saved") return seeOther(detail + "#topics");
+  if (result === "refused") return refused();
+  // Memberships and their receipt commit together. Reload reads the current
+  // selection without replaying this edit, even if a newer edit has won.
+  if (result !== "stale") return operationFailed(asked, displayed);
+  const latest = await read();
+  if (latest.result !== "written") return operationFailed(asked, displayed);
+  const current = listedTopics(latest);
+  const updated = currentName(work, latest);
+  return current ? page(409, topicsPage(setting, updated, query, current, "stale")) : refused(updated);
 }
 
 async function rename(asked: WorkRequest, { token }: Designer, work: Work): Promise<Response> {
@@ -970,6 +1013,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const is = await accounts.work(token, work.id, now().getTime());
     return is !== null && mayChange(is) && (came === "missing" || came === "changed") ? showDetails(asked, token, is, came) : notChanged(asked, token, is);
   }),
+  "GET /works/:work/topics": ofWork(editTopics),
+  "POST /works/:work/topics": ofWork(editTopics),
   "GET /works/:work/series": ofWork(organize),
   "POST /works/:work/series": ofWork(organize),
   "GET /works/:work/rename": ofWork(rename),

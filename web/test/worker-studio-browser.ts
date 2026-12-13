@@ -30,6 +30,24 @@ export const BOB = { email: "bob@example.com", threads: "@bob" };
 
 export { loads } from "./e2e/cdp.ts";
 
+/** Exercise the 15 px scrollbar used by the Linux browser on the current page. */
+export async function studioScrollbar(page: Page): Promise<void> {
+  if (process.env.STUDIO_SCROLLBAR !== "15") return;
+  await page.send("DOM.enable");
+  await page.send("CSS.enable");
+  const { frameTree } = await page.send("Page.getFrameTree");
+  const { styleSheetId } = await page.send("CSS.createStyleSheet", { frameId: frameTree.frame.id });
+  const pane = await page.eval<string>('document.querySelector(".listed-details") ? ".listed-details" : "body"');
+  const layout = pane === "body" ? "html { overflow: hidden } body { height: 100vh }" : "";
+  await page.send("CSS.setStyleSheetText", { styleSheetId,
+    text: layout + pane + " { overflow-y: scroll !important } ::-webkit-scrollbar { width: 15px }" });
+  assert.equal(await page.eval(`(() => {
+    const el = document.querySelector("${pane}");
+    const style = getComputedStyle(el);
+    return el.offsetWidth - el.clientWidth - parseFloat(style.borderLeftWidth) - parseFloat(style.borderRightWidth);
+  })()`), 15);
+}
+
 const studioPageLoaded = `document.readyState === "complete"
     && !!document.querySelector('link[href="/studio.css"]')?.sheet`;
 
