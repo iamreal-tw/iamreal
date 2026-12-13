@@ -9,7 +9,7 @@ import { CARD_A, cardStarting, getPage, pagesWorld, r } from "../../worker/test/
 import { FACE_CACHE, faceKey } from "../../worker/src/face-list.ts";
 import type { TestWorker } from "../../worker/test/harness.ts";
 import { WORK_PROBLEMS, publicationPage, submitPage, workPage } from "../src/work-pages.ts";
-import type { Work } from "../src/work.ts";
+import { WORKS_MOST, type Work } from "../src/work.ts";
 import { originalTopics } from "../test-build/topics.ts";
 import { TERMS_SHA256 } from "../src/terms.ts";
 import { publicationText } from "../test-build/publication-text.ts";
@@ -314,7 +314,7 @@ test("copying a published work verifies the source, charges once and requires a 
     await studio.setBackEnd("real");
     assert.equal((await post(copyPath, { operation }, bob)).status, 404);
     assert.equal((await post(copyPath, { operation, code: original.code })).status, 400);
-    const allowance = () => studio.fetch("/works/upload", { headers }).then(r => r.json() as Promise<{ today: number }>);
+    const allowance = () => studio.fetch("/works/upload", { headers }).then(r => r.json() as Promise<{ today: number; drafts: number }>);
     const before = await allowance();
 
     await backEnd.putFile(key, "wrong", FACE_CACHE, "image/png");
@@ -356,7 +356,7 @@ test("copying a published work verifies the source, charges once and requires a 
     await cycle(copied);
 
     const edited = (await post(copyPath, { operation: crypto.randomUUID() })).headers.get("Location")!;
-    assert.equal((await uploadFile(studio, edited + "/picture", await lightPicture(), { ...same, ...headers })).status, 303);
+    assert.equal((await uploadFile(studio, edited + "/picture?revision=1", await lightPicture(), { ...same, ...headers })).status, 303);
     assert.equal((await post(edited, { name: "晨光", ink: "dark", shade: "none", subject: "plants" })).status, 303);
     assert.equal((await post(edited + "/submit", { ...consent, revision: "3" })).headers.get("Location"), edited);
     const modified = (await backEnd.faces.now()).faces.find(face => face.name === "晨光");
@@ -365,6 +365,20 @@ test("copying a published work verifies the source, charges once and requires a 
     assert.deepEqual((await backEnd.faces.now()).faces.find(face => face.code === original.code), original);
     assert.deepEqual(await holderRender(), proof);
     assert.equal((await post(copyPath, { operation })).headers.get("Location"), copied);
+
+    let last = "";
+    for (let i = 0; i < WORKS_MOST; i++) {
+      const added = await uploadFile(studio, "/works", picture, { ...same, ...headers });
+      assert.equal(added.status, 303);
+      last = added.headers.get("Location")!;
+    }
+    const capacity = await allowance();
+    assert.equal(capacity.drafts, 0);
+    const noDraftRoom = await post(copyPath, { operation: crypto.randomUUID() });
+    assert.equal(noDraftRoom.status, 409);
+    assert.ok((await noDraftRoom.text()).includes(WORK_PROBLEMS.works));
+    assert.deepEqual(await allowance(), capacity);
+    assert.equal((await post(last + "/delete", { confirm: "yes", revision: "1" })).status, 303);
 
     const { today } = await allowance();
     for (let i = 0; i < today; i++) assert.equal((await post("/works", {})).status, 400);

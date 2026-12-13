@@ -86,7 +86,10 @@ export type ListingStatus =
   | { readonly result: "not_written" | "partial" | "unknown" | "unavailable" };
 
 /** Only the owner and code of one currently public card face. */
-export type CopyPictureQuery = Pick<Unlisting, "designer" | "code">;
+export interface CopyPictureQuery {
+  readonly designer: string;
+  readonly code: string;
+}
 export type CopyPicture =
   | { readonly result: "ready"; readonly picture: Uint8Array; readonly sha256: string }
   | { readonly result: "refused" | "unavailable" };

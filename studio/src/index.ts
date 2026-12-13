@@ -378,10 +378,9 @@ async function copyWork({ request, env, setting, designer }: WorkRequest, { toke
 
   const accounts = accountsOf(env);
   const operation = `copy/${work.id}/${nonce}`;
-  const admission = await accounts.draftUploadStatus(token, now().getTime(), operation);
-  if (admission === null) return seeOther("/login");
-  if (admission.result) return result(admission.result);
-  if (admission.today === 0) return failure("uploads", statusOf("uploads"));
+  const admission = await accounts.checkDraftCopy(token, now().getTime(), operation);
+  if (admission === "changed") return seeOther("/login");
+  if (admission !== null) return typeof admission === "string" ? failure(admission, statusOf(admission)) : result(admission);
   const done = UPLOADS.start(now().getTime());
   if (done === null) return failure("busy", statusOf("busy"), true);
   try {

@@ -869,13 +869,24 @@ export class Accounts extends DurableObject<Env> {
   async mayUpload(token: string, another: boolean, time: number, operation: string | null): Promise<DraftUploadResult | UploadRefusal | null> {
     const designer = this.#confirmed(await tokenHash(token), time);
     if (designer === null) return "works";
+    const refusal = this.#uploadStatus(designer, another, time, operation);
+    if (refusal !== null) return refusal;
+    this.#countUpload(designer, time);
+    return null;
+  }
+
+  /** Preflight for a copy without consuming quota before the draft commits. */
+  async checkDraftCopy(token: string, time: number, operation: string): Promise<DraftUploadResult | UploadRefusal | "changed" | null> {
+    const designer = this.#confirmed(await tokenHash(token), time);
+    return designer === null ? "changed" : this.#uploadStatus(designer, true, time, operation);
+  }
+
+  #uploadStatus(designer: string, another: boolean, time: number, operation: string | null): DraftUploadResult | UploadRefusal | null {
     const result = this.#draftUploadResult(designer, operation);
     if (result !== null) return result;
     const full = another ? this.#noRoom(designer) : null;
     if (full !== null) return full;
-    if (this.#uploadsToday(designer, time) >= UPLOADS_PER_DAY) return "uploads";
-    this.#countUpload(designer, time);
-    return null;
+    return this.#uploadsToday(designer, time) >= UPLOADS_PER_DAY ? "uploads" : null;
   }
 
   #countUpload(designer: string, time: number): void {
