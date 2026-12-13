@@ -54,7 +54,11 @@ update first.
 The server writes `list`, `unlist`, `designer` and `series` records.
 When a designer renames a listed face, the server appends an `update` with
 the new name and the current series code (or `null` for no series).
-Earlier names remain public. See [ADR-0043](../../adr/0043-designer-studio.md).
+A membership change appends an `update` with the current face name and
+the new series code, or `null` to leave. When a designer creates a series
+for a listed face, the server appends the series and the assignment together.
+Renaming a series appends one `series` record.
+Earlier names and memberships remain public. See [ADR-0043](../../adr/0043-designer-studio.md).
 
 Read in file order, including lines with the same time. Apply repeated
 lines in place. Skip unknown actions. Face and series names contain

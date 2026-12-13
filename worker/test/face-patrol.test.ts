@@ -83,6 +83,9 @@ test("same-second edits, moving out and relisting use file order; series changes
   };
   assert.deepEqual(await next({ ...group, name: "森林" }), [["黑熊", "森林"], ["水鹿", "森林"]]);
   assert.deepEqual(await next(update), [["月熊", "森林"]]);
+  // Moving between identically named series still calls for a new check.
+  const other = "s-00000000";
+  assert.deepEqual(await next({ ...group, code: other, name: "森林" }, { ...update, series: other }), [["月熊", "森林"]]);
   assert.deepEqual(await next({ ...update, series: null }), [["月熊", null]]);
   assert.deepEqual(await next(unlist, listing), [["月熊", null]]);
   assert.deepEqual(await next({ time, action: "designer", designer, threads: "alice" }), []);
