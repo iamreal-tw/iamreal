@@ -19,6 +19,7 @@ ANDROID = "android-flow.yml"
 # before claiming absence or attributing a cancellation.
 ANDROID_POLICIES = {
     "c3f5eaa72e5442b7cc10814072b05caa92f4569be6cbf2156e73593de0a5815d": "android-flow-refs/heads/main",
+    "74fb64e86af720d6d78410d444a2f81774bbcd5a4c265f6b25077605f79b36e4": "android-flow-refs/heads/main",
 }
 IDS = {FULL: FULL_ID, ANDROID: 440151146}
 FILES = ("checks.yml", "checks-browser.yml", "checks-ios.yml", ANDROID, "checks-circuits.yml")
