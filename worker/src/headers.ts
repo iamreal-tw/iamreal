@@ -84,11 +84,11 @@ export const ADMIN_HEADERS: Readonly<Record<string, string>> = {
   "X-Robots-Tag": "noindex",
 };
 
-/** Only the account workspace needs script and fetch. Name both files explicitly, including the local test server's port. */
-export function accountHeaders(origin: string): Record<string, string> {
+/** Each interactive page names just its own script and read path, including the local test port. */
+export function workspaceHeaders(origin: string, page: "accounts" | "faces"): Record<string, string> {
   return {
     ...ADMIN_HEADERS,
-    "Content-Security-Policy": `${ADMIN_HEADERS["Content-Security-Policy"]}; script-src ${origin}/admin/accounts/app.js; connect-src ${origin}/admin/accounts/data`,
+    "Content-Security-Policy": `${ADMIN_HEADERS["Content-Security-Policy"]}; script-src ${origin}/admin/${page}/app.js; connect-src ${origin}/admin/${page}/${page === "accounts" ? "data" : "history"}`,
   };
 }
 

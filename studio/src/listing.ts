@@ -14,8 +14,8 @@
 // - no answer, or the back end could not write: the work stays approved,
 //   and the review pages have a button that asks again.
 import { unlistOperation } from "../../worker/src/studio-listing.ts";
-import type { AskedByStudio, Publication, RelistGrant, Rename, ListingQuery, ListingStatus, StudioListing } from "../../worker/src/studio-listing.ts";
-import { NAME_MOST, isWords, faceKey, isFaceCode, isSeriesCode } from "../../worker/src/face-list.ts";
+import type { AskedByStudio, Organize, Publication, RelistGrant, Rename, ListingQuery, ListingStatus, StudioListing } from "../../worker/src/studio-listing.ts";
+import { SERIES_NAME_MOST, NAME_MOST, isWords, faceKey, isFaceCode, isSeriesCode } from "../../worker/src/face-list.ts";
 import { accountsOf } from "./accounts.ts";
 import { hex, publicationTerms } from "./terms.ts";
 import { sendMail } from "./mail.ts";
@@ -102,7 +102,8 @@ function closeExpiredPublication(backend: AskedByStudio, work: Publication) {
 }
 
 /** A check never publishes. Even an explicit retry must check first. */
-export async function publishWork(env: Env, setting: StudioSetting, work: Publication, action: "publish" | "check" | "retry" | "renew"): Promise<PublicationResult> {
+export async function publishWork(env: Env, setting: StudioSetting, work: Publication, action: "publish" | "check" | "retry" | "renew",
+  viewer?: { token: string; series?: string; time: number }): Promise<PublicationResult> {
   const { id, designer, operation, revision } = work;
   const query = { id, designer, operation, revision };
   const accounts = accountsOf(env);
@@ -130,7 +131,15 @@ export async function publishWork(env: Env, setting: StudioSetting, work: Public
           if (answer.came !== "refused") return "pending";
         } else {
           if (action !== "retry") return "retry";
-          answer = await backend.publish(work);
+          // A maintainer can give a different group the draft's name while this request is outstanding.
+          // Only the backend can close an unwritten operation against a delayed first request.
+          let conflict = false;
+          if (status.result === "not_written" && work.series && "name" in work.series) {
+            if (!viewer || !await accounts.refreshSeries(viewer.token, viewer.time)) return "pending";
+            const name = work.series.name;
+            conflict = (await accounts.series(viewer.token, viewer.time)).some(s => s.name === name && s.id !== viewer.series);
+          }
+          answer = await backend.publish(conflict ? { ...query, cancel: true } : work);
         }
       } else {
         const checked = checkedStatus({ id, designer, code: null, at: null, sha256 }, status);
@@ -167,14 +176,38 @@ export async function publishWork(env: Env, setting: StudioSetting, work: Public
   return accounts.completePublication(setting, query, { code, series, picture, at, unlisted });
 }
 
+async function editResult<T extends { result: string }>(
+  action: "confirm" | "check" | "retry", check: () => Promise<T>, write: () => Promise<T>,
+): Promise<T> {
+  if (action === "confirm") return write();
+  const answer = await check();
+  return action === "retry" && (answer.result === "not_written" || answer.result === "recover") ? write() : answer;
+}
+
+/** Preserve the stored operation until the back end confirms the public value. */
+export async function organizeWork(env: Env, id: string, edit: Organize, action: "confirm" | "check" | "retry") {
+  const backend = env.BACK_END as unknown as AskedByStudio;
+  try {
+    const answer = await editResult(action, () => backend.organizeStatus(edit), () => backend.organize(edit));
+    if (answer.result === "not_written" || answer.result === "recover") return "retry";
+    if (answer.result === "refused" || answer.result === "duplicate") {
+      await accountsOf(env).finishSeries(id, edit, "refused");
+      return answer.result;
+    }
+    if (answer.result !== "written" || (answer.series !== null &&
+        (!isSeriesCode(answer.series.code) || !isWords(answer.series.name, SERIES_NAME_MOST)))) return "pending";
+    await accountsOf(env).finishSeries(id, edit, answer.series);
+    return "done";
+  } catch {
+    return "pending";
+  }
+}
+
 /** Only a retry may finish an interrupted write. A check never publishes a name. */
 export async function renameWork(env: Env, id: string, request: Rename, action: "confirm" | "check" | "retry") {
   const backend = env.BACK_END as unknown as AskedByStudio;
   try {
-    let answer = action === "confirm" ? await backend.rename(request) : await backend.renameStatus(request);
-    if (action === "retry" && (answer.result === "recover" || answer.result === "not_written")) {
-      answer = await backend.rename(request);
-    }
+    const answer = await editResult(action, () => backend.renameStatus(request), () => backend.rename(request));
     if (answer.result === "recover" || answer.result === "not_written") return "retry";
     if (answer.result === "refused") {
       await accountsOf(env).finishRename(id, request.operation, null);

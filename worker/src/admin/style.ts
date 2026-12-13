@@ -394,12 +394,13 @@ button:hover { background: var(--you-hover); border-color: var(--you-hover); }
 .switch-check { max-width: 40rem; }
 .switch-check form { display: flex; flex-wrap: wrap; gap: 12px; margin: 20px 0 12px; }
 .switch-reason { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; background: var(--soft); }
-.switch-alert { position: sticky; top: 0; z-index: 2; }
-html:has(.switch-alert) { scroll-padding-top: 96px; }
+/* The feedback list already pins its bulk action at the top. */
+main:not(:has(#ticked)) > .switch-alert { position: sticky; top: 0; z-index: 2; }
+html:has(.switch-alert):not(:has(#ticked)) { scroll-padding-top: 96px; }
 
 @media (width < 760px) {
-  .switch-alert { position: static; }
-  html:has(.switch-alert) { scroll-padding-top: 0; }
+  main:not(:has(#ticked)) > .switch-alert { position: static; }
+  html:has(.switch-alert):not(:has(#ticked)) { scroll-padding-top: 0; }
   .switch-alert a, .switches .next, .switch-check .next { min-height: var(--min-target); }
   body { display: block; }
   .side { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--line); }

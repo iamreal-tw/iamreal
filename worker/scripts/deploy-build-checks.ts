@@ -40,7 +40,8 @@ import { fileURLToPath } from "node:url";
 import { transformSync } from "esbuild";
 import { experimental_readRawConfig, unstable_readConfig } from "wrangler";
 import { parseDay } from "iamreal-protocol/date.ts";
-import assets from "../src/admin/account-assets.ts";
+import accounts from "../src/admin/account-assets.ts";
+import faces from "../src/admin/face-assets.ts";
 import { type AdminSetting, adminSettingProblem } from "../src/admin/setting.ts";
 import { type AppDomain, appDomainProblem } from "../src/app-domain-setting.ts";
 import { type FeedbackNotice, feedbackNoticeProblem } from "../src/feedback-notice-setting.ts";
@@ -236,19 +237,21 @@ export function checkAddresses(b: BuildContents): void {
   // React's DOM namespaces and error messages and Tailwind's copyright
   // notice are literals, not Worker destinations. Match the entire rebuilt
   // string in wrangler's esbuild spelling before separating the two checks.
-  assert.deepEqual(urlsIn(assets.script), [
-    "http://www.w3.org/1998/Math/MathML",
-    "http://www.w3.org/1999/xlink",
-    "http://www.w3.org/2000/svg",
-    "http://www.w3.org/XML/1998/namespace",
-    "https://react.dev/errors/",
-  ]);
-  assert.deepEqual(urlsIn(assets.css), ["https://tailwindcss.com"]);
   let code = b.code;
-  for (const content of [assets.script, assets.css]) {
-    const literal = transformSync(`var x = ${JSON.stringify(content)}`).code.trim().slice("var x = ".length, -1);
-    assert.ok(code.includes(literal), "the deploy build embeds the exact account asset");
-    code = code.replace(literal, '""');
+  for (const [name, assets] of Object.entries({ account: accounts, face: faces })) {
+    assert.deepEqual(urlsIn(assets.script), [
+      "http://www.w3.org/1998/Math/MathML",
+      "http://www.w3.org/1999/xlink",
+      "http://www.w3.org/2000/svg",
+      "http://www.w3.org/XML/1998/namespace",
+      "https://react.dev/errors/",
+    ]);
+    assert.deepEqual(urlsIn(assets.css), ["https://tailwindcss.com"]);
+    for (const content of [assets.script, assets.css]) {
+      const literal = transformSync(`var x = ${JSON.stringify(content)}`).code.trim().slice("var x = ".length, -1);
+      assert.ok(code.includes(literal), `the deploy build embeds the exact ${name} asset`);
+      code = code.replace(literal, '""');
+    }
   }
   assert.deepEqual(
     urlsIn(code),

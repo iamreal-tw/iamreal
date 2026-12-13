@@ -173,6 +173,27 @@ try {
   };
   /** How far the page is wider than the window: 0 when it does not scroll sideways. */
   const sideways = (): Promise<number> => page.eval<number>("document.documentElement.scrollWidth - document.documentElement.clientWidth");
+  const keyPress = async (key: string, code: number) => {
+    for (const type of ["keyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", {
+      type, key, code: key, windowsVirtualKeyCode: code, ...(type === "keyDown" && key === "Enter" && { text: "\r" }),
+    });
+  };
+  const facesUrl = ORIGIN + "/admin/faces";
+  const labels = block("admin.md", "側欄和總覽的審核件數");
+  const timeZone = labels[11]!;
+  const faceCopy = block("admin.md", "卡面網格與詳情");
+  const faceLabels = block("admin.md", "卡面網格與詳情", 1);
+  const [clearFilters, , noMatches, emptyGrid] = faceLabels.slice(12);
+  const [closePanel, , sampleNumber, , , historyError, , missingFace] = faceLabels.slice(20);
+  const gridReady = () => page.waitFor('document.querySelector("#catalog input[type=search]") !== null', "the face search", 5000);
+  const openFace = async (code: string) => {
+    await gridReady();
+    await page.click(`button[data-code="${code}"]`);
+    await page.waitFor('!!document.querySelector("dialog[open]")', "face details", 5000);
+  };
+  await page.goto(facesUrl);
+  await gridReady();
+  check((await page.text("main")).includes(emptyGrid!), "the empty catalog is distinct from no matches");
   // Two faces, one of them unlisted and one in a series, so that the page of faces has what it shows.
   must((await worker.faces.setCategory("sample", "範例", 1, [])) === "done", "a category of faces is made");
   const series = await worker.faces.makeSeries("official", "範例的系列");
@@ -191,6 +212,68 @@ try {
   }
   // The one that is listed is the default face and in the row too: what asks before it is unlisted says both.
   must((await worker.faces.setDefault("dark")) === "done" && (await worker.faces.setRow(["dark"])) === "done", "the default face and the row are set");
+
+  for (const w of [1440, 390]) {
+    await width(w);
+    await page.goto(ORIGIN + "/admin/faces/list");
+    await page.goto(facesUrl);
+    await gridReady();
+    check(await page.eval('document.querySelector("input[type=search]").placeholder') === faceCopy[0], "search label matches design/copy");
+    await page.eval("Promise.all([...document.images].map(i => i.decode())).then(() => true)");
+    await shot(`faces-grid-${w}.png`);
+    if (w === 390) {
+      await page.eval('document.querySelector("[data-code=more-6]").scrollIntoView({block:"center"})');
+      const top = await page.eval<number>("scrollY");
+      await openFace("more-6");
+      await page.clickButton(closePanel!);
+      check(top > 0 && await page.eval("scrollY") === top, "closing the last tile restores a scrolled grid");
+    }
+    await page.type("input[type=search]", "DS-7K");
+    await page.waitFor('document.querySelectorAll("[data-code]").length === 1', "one submission", 5000);
+    await page.eval('document.querySelector("[data-code]").focus()');
+    const scroll = await page.eval<number>("scrollY");
+    await keyPress("Enter", 13);
+    await page.waitFor(`document.querySelector("dialog[open] li")?.textContent.includes(${JSON.stringify(timeZone)})`, "listing history", 5000);
+    check(await page.eval('location.hash === "#face-more-6" && document.activeElement.closest("dialog") !== null'), "keyboard opens the selected face");
+    await page.click("dialog input[type=checkbox]");
+    await page.eval("document.querySelector('dialog img').decode().then(() => true)");
+    check((await page.text("dialog")).includes("@alice") && (await page.text("dialog")).includes(sampleNumber!), "preview uses the sample account and proof number");
+    check(await sideways() === 0 && await page.eval('document.querySelector("dialog").scrollWidth <= document.querySelector("dialog").clientWidth'), "the panel fits");
+    await shot(`faces-preview-${w}.png`);
+    await keyPress("Escape", 27);
+    await page.waitFor('!document.querySelector("dialog[open]")', "back to the grid", 5000);
+    check(await page.eval('document.activeElement.dataset.code === "more-6" && document.querySelector("input[type=search]").value === "DS-7K"') && await page.eval("scrollY") === scroll, "focus, search and position restored");
+    await page.type("input[type=search]", "xxx");
+    check((await page.text("main")).includes(noMatches!), "no matching faces");
+    await page.eval('location.hash = "#face-light"');
+    await page.waitFor('!!document.querySelector("dialog form[action$=relist]")', "deep link to the unlisted face", 5000);
+    await page.clickButton(closePanel!);
+    await page.eval('location.hash = "#face-missing"');
+    await page.waitFor(`document.querySelector("dialog")?.innerText.includes(${JSON.stringify(missingFace)})`, "missing face", 5000);
+  }
+
+  const pickFilter = (name: string, value: string) => page.eval(`(() => {
+    const select = document.querySelector('select[name="${name}"]');
+    select.value = ${JSON.stringify(value)};
+    select.dispatchEvent(new Event('change', {bubbles:true}));
+  })()`);
+  await page.goto(ORIGIN + "/admin/faces/list");
+  await page.send("Network.setBlockedURLs", { urls: [facesUrl + "/*/thumbnail", facesUrl + "/*/picture", facesUrl + "/history*"] });
+  await page.goto(facesUrl + "#face-more-6");
+  await page.waitFor(`document.querySelector("dialog")?.innerText.includes(${JSON.stringify(historyError)})`, "failed history", 5000);
+  check((await page.text("dialog")).includes(faceCopy[7]!), "a broken picture leaves the submission details readable");
+  await page.send("Network.setBlockedURLs", { urls: [] });
+  await page.click(".history button");
+  await page.waitFor('!!document.querySelector(".history li")', "history retry", 5000);
+  await page.clickButton(closePanel!);
+  await pickFilter("status", "unlisted");
+  await pickFilter("designer", "official");
+  await pickFilter("category", "sample");
+  check(await page.eval('document.querySelectorAll("[data-code]").length === 1 && !!document.querySelector("[data-code=light]")'), "combine status, designer and category");
+  check((await page.text(".tile")).includes(faceCopy[7]!), "thumbnail failure keeps the official face accessible");
+  await page.clickButton(clearFilters!);
+  await pickFilter("order", "name");
+  check(await page.eval(`[...document.querySelectorAll("[data-code]")].map(b => b.dataset.code).join() === "dark,light,more-5,more-6,more-4"`), "name order after resetting filters");
 
   /** Every page of the admin: its address, its heading, the sidebar's item it is under, and the name of its screenshot. */
   const PAGES: readonly (readonly [string, string, string | null, string])[] = [
@@ -240,14 +323,8 @@ try {
     }
   }
 
-  const keyPress = async (key: string, code: number) => {
-    for (const type of ["keyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", {
-      type, key, code: key, windowsVirtualKeyCode: code, ...(type === "keyDown" && key === "Enter" && { text: "\r" }),
-    });
-  };
   // Missing reports, a real zero and a failed read are different states.
   const tasks = block("admin.md", "總覽與待辦數");
-  const labels = block("admin.md", "側欄和總覽的審核件數");
   const sizes = [[1440, "desktop"], [390, "phone"]] as const;
   for (const [w, which] of sizes) {
     await look(w, which, ["/admin/", "總覽", "總覽", "overview-missing"]);
@@ -389,17 +466,20 @@ try {
   }
   await pick("dark.png", await darkPicture());
   await loads(page, () => page.clickButton("上架"));
+  await gridReady();
   must((await page.eval<string>("location.pathname")) === "/admin/faces" && (await page.text("main")).includes("範例的卡面三"), "with a picture that is right it is listed", await page.text("body"));
 
   check((await worker.faces.now()).faces.find((f) => f.code === "third")?.shade === "deep", "the face is listed with the selected shade");
 
   // 下架 asks first: the link changes nothing, the button on the page it leads to does. 重新上架 is one step.
   const unlisted = async (): Promise<boolean> => (await worker.faces.now()).faces.find((f) => f.code === "third")!.unlistedAt !== null;
+  await openFace("third");
   await loads(page, () => page.click('a[href="/admin/faces/third/unlist"]'));
   must((await page.text("h1")) === "下架「範例的卡面三」" && !(await unlisted()), "下架 on the list leads to a page that asks, and changes nothing", await page.text("body"));
   await page.click('input[name="reason"][value="curation"]');
   await loads(page, () => page.clickButton("下架"));
   must((await page.eval<string>("location.pathname")) === "/admin/faces" && (await unlisted()), "its button unlists the face", await page.text("body"));
+  await openFace("third");
   await loads(page, () => page.click('form[action="/admin/faces/third/relist"] button'));
   check(!(await unlisted()), "重新上架 lists it again");
 
@@ -436,6 +516,7 @@ try {
   await pressIn("category.empty", "拿掉分類「還沒有卡面的」");
   check(!(await worker.faces.now()).categories.some((c) => c.code === "empty"), "a category with no listed face is taken away");
   await page.goto(`${ORIGIN}/admin/faces`);
+  await openFace("third");
   await loads(page, () => page.click('a[href="/admin/faces/third/relist"]'));
   for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
     await width(w);
@@ -528,6 +609,15 @@ try {
       const right = await cardProofsBeyondWindow();
       check(right <= 0, "phone: the sidebar's 過卡 is in sight with review counts", `${right} px beyond the window`);
       check((await sideways()) === 0, "phone: the overview with review counts does not scroll sideways", String(await sideways()));
+      await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 180, deviceScaleFactor: 1, mobile: false });
+      await page.goto(`${ORIGIN}/admin/feedback?show=all`);
+      check(await page.eval(`(() => {
+        const button = document.querySelector("#ticked button");
+        window.scrollTo(0, document.body.scrollHeight);
+        const r = button.getBoundingClientRect();
+        return scrollY > 0 && r.top >= 0 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === button;
+      })()`), "the stop warning leaves the pinned feedback action clickable after scrolling");
+      await width(PHONE);
       await page.goto(`${ORIGIN}/admin/feedback`);
       await captureSwitch("warning");
       await loads(page, () => page.click(".switch-alert a"));

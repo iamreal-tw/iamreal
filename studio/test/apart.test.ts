@@ -52,7 +52,7 @@ describe("the studio's paths", () => {
     assert.deepEqual(PATHS, [
       "/account", "/account/email", "/account/email/code", "/account/delete",
       "/signup", "/threads", "/threads/code", "/copy-registration.js", "/threads/change", "/login", "/login/code", "/logout",
-      "/works/upload", "/works", work, `${work}/picture`, `${work}/delete`, `${work}/submit`, `${work}/rename`, `${work}/relist`, `${work}/takedown`, `${work}/withdraw`,
+      "/works/upload", "/works", work, `${work}/picture`, `${work}/delete`, `${work}/submit`, `${work}/series`, `${work}/rename`, `${work}/relist`, `${work}/takedown`, `${work}/withdraw`,
       `${work}/short.png`, `${work}/long.png`, `${work}/copy.png`, `${work}/original.png`, `${work}/thumbnail.png`,
       "/guidelines", "/guidelines/none.png", "/guidelines/light.png", "/guidelines/standard.png", "/guidelines/deep.png",
       "/guidelines/lily.png", "/guidelines/low-contrast.svg", "/guidelines/assurance.svg", "/studio.css", "/editor.js",
@@ -88,7 +88,7 @@ describe("the studio's paths", () => {
   test("the review pages' are not there on the back end either: the admin's domain has its own overview and shared stylesheet, and a JWT of the admin is no way in to the studio's", async () => {
     const paths = [...new Set(REVIEW_ROUTES.map(pathOf))];
     const work = `/admin/works/${"0".repeat(32)}`;
-    assert.deepEqual(paths, ["/admin/", "/admin/admin.css", "/admin/designers", "/admin/designers/disable", "/admin/registrations", "/admin/registrations/confirm", "/admin/registrations/reject", "/admin/works", work, `${work}/picture.png`, `${work}/short.png`, `${work}/long.png`, `${work}/thumbnail.png`, `${work}/approve`, `${work}/list`, `${work}/return`]);
+    assert.deepEqual(paths, ["/admin/", "/admin/admin.css", "/admin/review.js", "/admin/designers", "/admin/designers/disable", "/admin/registrations", "/admin/registrations/confirm", "/admin/registrations/reject", "/admin/works", work, `${work}/picture.png`, `${work}/short.png`, `${work}/long.png`, `${work}/thumbnail.png`, `${work}/approve`, `${work}/list`, `${work}/return`]);
     for (const route of REVIEW_ROUTES) {
       const init = { method: route.method, headers: { "Cf-Access-Jwt-Assertion": jwt, "Sec-Fetch-Site": "same-origin", ...(route.method === "POST" && { "Content-Type": "application/x-www-form-urlencoded" }) }, ...(route.method === "POST" && { body: "email=alice@example.com&confirm=yes" }) };
       for (const origin of [SITE, APP]) {
