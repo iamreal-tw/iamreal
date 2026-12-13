@@ -56,7 +56,18 @@ Worker 上傳步驟使用 `test` environment 的 `CLOUDFLARE_API_TOKEN_TEST` 和
 | 測試網站 `iamreal-test` | 看 `Upload to iamreal-test` 裡 Wrangler 的上傳結果。推送 Container 映像、上傳前後驗過兩把公開的證明金鑰，都不能單獨證明哪一版 Worker 已生效。 |
 | [設計師後台測試站](../../studio/README.md#部署) `iamreal-studio-test` | 看 `Upload to iamreal-studio-test` 裡 Wrangler 的上傳結果。缺少權杖時，這一步會留下提示並成功結束，應記為「未上傳」。 |
 
-兩個流程都沒有回查哪一版 Worker 正在提供服務。若只查到指令已送出，上傳結果和生效版本都記為「未知」。即使查到上傳成功，仍要核對生效版本。
+兩個 checkout 都要核對完整的 `DEPLOY_SHA` 與 `HEAD`。現行 push 只用該次推送的提交。上面列出的成品名稱都加上 `-<完整 SHA>-<run ID>-<attempt>`。只重跑部署工作時，先前嘗試的成品不能沿用。若需重做，先確認先前上傳的結果，再由維護者決定是否整輪重跑。
+
+**切換前怎麼查。** 到 [測試網站](https://github.com/iamreal-tw/iamreal/actions/workflows/deploy-test.yml) 或[設計師後台](https://github.com/iamreal-tw/iamreal/actions/workflows/deploy-studio-test.yml) 的執行頁面，下載 `receipt-<站名>-<完整 SHA>-<run ID>-<attempt>`，讀取 `receipt.json`。兩站各自留下站名、環境、提交、流程路徑、執行連結、編號、嘗試編號、上傳結果、版本 ID 和 UTC 核對時間。原始 Wrangler 輸出只留在該次工作的暫存目錄。
+
+- `uploaded` 要求上傳步驟成功，且鎖定版本的 Wrangler 只回傳一筆符合站名與環境的部署結果，含版本 ID。Studio 未設定權杖為 `not_configured`，步驟跳過為 `skipped`，中斷、失敗、缺少可辨識的回應均為 `unknown`。若整份收據缺失也無法採認。
+- `checked_at` 是核對上傳結果的時間。切換前沒有經確認可用的獨立平台查詢，故 `effective_version_id` 留空、`state` 為 `unknown`。兩筆上傳成功也不能放行。
+
+**無憑證演練（#1605）。** 在 `worker/` 執行 `node --experimental-strip-types --test --test-concurrency=1 test/test-deploy-evidence.test.ts test/deploy.test.ts test/workflows.test.ts`。測試用替身回答完整查證、GitHub 執行、成品和兩站流量，不接觸部署權杖。
+
+[查證腳本](../../.github/workflows/test-deploy-evidence.sh) 的 `pin T S` 從受審查的同目錄呼叫 #1599 的 `exact`，只有同一主線上限 T 與指定 S 的完整成功才輸出 S。缺少查證腳本、無法核對或證據不齊都停止。部署流程目前只呼叫 `record`，沒有接入新觸發。
+
+`rehearse T S <主站 run ID> <attempt> <後台 run ID> <attempt>` 重新查證 S，按本庫兩個 push 流程的 ID、路徑、分支與 S，讀回各自的[執行與嘗試](https://docs.github.com/en/rest/actions/workflow-runs)、[工作與步驟](https://docs.github.com/en/rest/actions/workflow-jobs)及同次收據。T、S 均為完整 SHA。標準輸入只供替身模擬同一時刻的兩站觀測，以站名為鍵，值含 UTC 時間 `checked_at` 與[部署紀錄](https://developers.cloudflare.com/api/workers/deployments/methods/list/)中的 `versions`。只接受兩站完成後各自 100% 流量指向該站上傳版本的結果。這條路徑固定標為 `rehearsal: true` 和 `release_eligible: false`。即使演練配對成功，也不能作為發布證據。
 
 **待維護者確認的查法。** 分別確認兩站用現有權限能否讀取 [Cloudflare 的部署紀錄](https://developers.cloudflare.com/workers/versions-and-deployments/)，將當時或目前承接流量的版本 ID，與該站這次上傳回傳的版本 ID 比對，再從建置紀錄查回完整提交編號。兩站各有自己的版本 ID，核對兩站時要比對完整提交編號。查不到、無法對應或流量分給不同提交時，生效版本記為「未知」，停止放行，不自行增加權限。
 
