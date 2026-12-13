@@ -254,7 +254,7 @@ async function showWork(
     if (await accounts.pendingRelist(token, work.id, time)) {
       return page(status, publicationPage(asked.setting, work, "pending", wallQuery(wallFilter)));
     }
-    if (selfUnlist && listing?.result === "processing" && listing.unlistVersion && Number.isSafeInteger(listing.unlistVersion)) {
+    if (listing?.result === "processing" && listing.unlistVersion && Number.isSafeInteger(listing.unlistVersion)) {
       return page(200, unlistPage(asked.setting, work, listing.unlistVersion, wallQuery(wallFilter), "pending"));
     }
     const body = workPage(asked.setting, work, problem, {
@@ -287,7 +287,7 @@ async function deleteAccount({ request, setting, env, ctx }: Asked, { token, acc
     }
   }
   const selfPublish = !!await publicationTerms(env);
-  const pending = !selfPublish && await accounts.hasPendingPublication(token, now().getTime());
+  const pending = !selfPublish && await accounts.mayHavePendingChanges(token, now().getTime());
   return page(post ? 400 : 200, deleteAccountPage(setting, account, { selfPublish, pending, problem: post ? "confirm" : undefined }));
 }
 
@@ -756,8 +756,9 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (work.listed === null) return showWork(asked, token, work, { problem: "takedown_unlisted" });
     const { env, setting, request } = asked;
     const form = await formOf(request);
-    if (await publicationTerms(env)) {
-      const action = form?.get("action");
+    const selfUnlist = !!await publicationTerms(env);
+    const action = form?.get("action");
+    if (selfUnlist || action === "check") {
       const version = Number(form?.get("version"));
       if (!form || form.size !== 2 || !Number.isSafeInteger(version) || version < 1 || String(version) !== form.get("version")
         || (action !== "confirm" && action !== "check" && action !== "retry")) return text(400, "bad request\n");
@@ -765,7 +766,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       const query = wallQuery(new URL(request.url).searchParams.get("state"));
       if (result === "done") return seeOther(workAddress(work.id) + query);
       if (result === "changed") return showWork(asked, token, work, { problem: "unlist_changed", status: 409 });
-      return page(result === "pending" ? 503 : 200, unlistPage(setting, work, version, query, result));
+      return page(result === "pending" ? 503 : 200, unlistPage(setting, work, version, query, result, selfUnlist));
     }
     if (form?.size || (!form && request.body !== null)) return text(400, "bad request\n");
     const status = await listingStatus(env, work.id, { token, time: now().getTime() });

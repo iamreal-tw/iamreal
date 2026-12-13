@@ -439,6 +439,16 @@ test("a lost public append remains checkable after reopening and only an explici
     await backEnd.faces.failWrites(false);
     assert.ok(pending.includes(pendingRemoval!) && pending.includes(queryRemoval!) && !pending.includes(retryRemoval!));
     const appended = (await backEnd.files("faces/index.jsonl"))[0]!.bytes;
+    await studio.setSettings({ REVIEW });
+    const warning = block("studio.md", "自行上下架後的刪除帳號頁")[2]!.split("。")[0]!;
+    assert.ok((await page("/account/delete")).includes(warning));
+    assert.ok((await page(path)).includes(queryRemoval!));
+    const checked = await (await send("check")).text();
+    assert.ok(checked.includes(queryRemoval!) && !checked.includes(retryRemoval!));
+    assert.equal((await send("retry")).status, 400);
+    assert.equal((await send("confirm")).status, 400);
+    assert.equal((await backEnd.faces.now()).faces[0]!.unlistedAt, null);
+    await studio.setSettings(enabled);
     assert.ok((await page(path)).includes(queryRemoval!));
     assert.ok((await (await send("check")).text()).includes(retryRemoval!));
     assert.equal((await backEnd.faces.now()).faces[0]!.unlistedAt, null);

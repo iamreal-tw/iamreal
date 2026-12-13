@@ -1035,14 +1035,14 @@ ${result === "expired" ? html`<button type="submit" name="action" value="renew">
 </div>`);
 }
 
-export function unlistPage(setting: StudioSetting, work: Work, version: number, query: string, result: "pending" | "retry" | "recover" | "cleanup"): string {
+export function unlistPage(setting: StudioSetting, work: Work, version: number, query: string, result: "pending" | "retry" | "recover" | "cleanup", canRetry = true): string {
   const path = `/works/${work.id}`;
   return page(setting, nameOf(work), html`
 <p role="status">${result === "cleanup" ? UNLISTED : result === "retry" ? "目前上架中。" : "目前無法確認下架結果，請稍後再查詢。"}</p>
 <form class="unlist-actions" method="post" action="${path}/takedown${query}">
 <input type="hidden" name="version" value="${version}">
 <button type="submit" class="quiet" name="action" value="check">查詢下架結果</button>
-${result !== "pending" ? html`<button type="submit" name="action" value="retry">重試下架</button>` : ""}
+${canRetry && result !== "pending" ? html`<button type="submit" name="action" value="retry">重試下架</button>` : ""}
 </form>
 <p><a href="${path}${query}">查看作品</a></p>`);
 }

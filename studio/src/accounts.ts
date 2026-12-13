@@ -1011,12 +1011,11 @@ export class Accounts extends DurableObject<Env> {
     return inserted.rowsWritten ? grant : null;
   }
 
-  /** Pending grants survive a temporary rollback to review. */
-  async hasPendingPublication(token: string, time: number): Promise<boolean> {
+  /** During rollback, a listed work may have an unfinished removal known only to the back end. */
+  async mayHavePendingChanges(token: string, time: number): Promise<boolean> {
     const designer = this.#confirmed(await tokenHash(token), time);
     return !!designer && this.ctx.storage.sql.exec(
-      `SELECT 1 FROM publications p JOIN works w ON w.id = p.work
-       WHERE w.designer = ? AND p.result IN ('pending', 'relisting') LIMIT 1`, designer).toArray().length > 0;
+      "SELECT 1 FROM works WHERE designer = ? AND state IN ('publishing', 'listed') LIMIT 1", designer).toArray().length > 0;
   }
 
   async pendingRelist(token: string, id: string, time: number): Promise<RelistGrant | null> {
