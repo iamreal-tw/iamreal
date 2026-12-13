@@ -3,10 +3,10 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "./access.ts";
-import { block, copyLines, wantLines } from "./copy.ts";
+import { block, notOnPage, wantLines } from "./copy.ts";
 import { darkPicture } from "./face-pictures.ts";
 import { startWorker, type TestWorker } from "./harness.ts";
-import { CARD_A, CARD_B, cardStarting } from "./pages.ts";
+import { CARD_A, CARD_B, cardStarting, wantOwnerSettingsEntry } from "./pages.ts";
 import { freshProofLog, mustSubmit, publishG3, sub, tw } from "./records.ts";
 
 async function expectHidden(worker: TestWorker, reason: "account_owner" | "other", face?: string) {
@@ -216,7 +216,8 @@ test("the owner form reviews a full proof link and explains field errors on the 
   const status = await (await worker.fetch(`${origin}/admin/display-stops?owner_changed=1`, { headers })).text();
   wantLines(status, [reviewCopy.at(-1)!, `${controls[6]!} 2026-11-20`]);
   const publicPage = await (await worker.fetch("/threads/@alice")).text();
-  assert.match(publicPage, /帳號主人於 <time>2026-11-21<\/time>/);
+  const statement = block("account-owner-settings.md", "查詢頁")[1]!;
+  assert.ok(publicPage.includes(statement.replace("2026-11-20", "<time>2026-11-21</time>")));
   assert.doesNotMatch(publicPage, /備註日期/);
   const id = /name="setting_id" value="([^"]+)"/.exec(status)![1]!;
   const reviewedClear = await turn("clear", { setting_id: id, phase: "review" });
@@ -273,10 +274,10 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   assert.equal((await display({ account: "@Alice" })).status, 400);
   assert.deepEqual(await (await display({ account: "alice" })).json(), { selection: null });
   const words = "account-owner-settings.md";
-  const lookupCopy = block(words, "查詢頁");
-  const entry = copyLines(block(words, "查詢頁的入口"));
+  const lookupCopy = block(words, "查詢頁").map((line) => line.replace("2026-11-20", "2026-11-21"));
   const before = await get(lookup);
   assert.ok(before.includes(`/p/${CARD_A}`));
+  wantOwnerSettingsEntry(before, "alice", false);
   const adminCopy = block(words, "管理後台");
   wantLines(await admin(), adminCopy.slice(0, adminCopy.indexOf("目前沒有生效中的帳號設定。") + 1));
   assert.doesNotMatch(await admin(), /套用回覆|name="reply_text"/);
@@ -294,7 +295,8 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   assert.deepEqual(await (await display({ account: "alice" })).json(), { selection: "none" });
   const hidden = await get(lookup);
   assert.doesNotMatch(hidden, /1601|\/post\//);
-  wantLines(hidden, [lookupCopy[0]!.replace("2026-11-20", "2026-11-21"), lookupCopy[2]!, ...entry]);
+  wantLines(hidden, [lookupCopy[0]!, lookupCopy[2]!]);
+  wantOwnerSettingsEntry(hidden, "alice", true);
   assert.ok(!hidden.includes(`/p/${CARD_A}`));
   assert.ok(!hidden.includes(`/p/${CARD_B}`));
   const card = await get(`/p/${CARD_A}`);
@@ -303,14 +305,19 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   wantLines(card, hiddenCardCopy);
   assert.doesNotMatch(card, /owner-settings-link|owner-account-|\/threads\/@alice\/settings/);
   const hiddenSettings = await get("/threads/@alice/settings");
-  assert.ok(hidden.includes('href="/threads/@alice/settings"'));
   assert.doesNotMatch(hiddenSettings, /value="only" disabled/);
   assert.match(hiddenSettings, /type="text" data-owner-link/);
   assert.match(hiddenSettings, /name="scope" value="clear"/);
   const choices = block(words, "準備 Threads 私訊");
   const messages = block(words, "準備 Threads 私訊", 1);
-  wantLines(hiddenSettings, [lookupCopy[2]!, ...choices.slice(2, 6), ...choices.slice(8, 12), ...messages]);
-  assert.ok(hiddenSettings.includes(`data-owner-clear>${messages[2]}</blockquote>`));
+  const [emptyLabel] = block(words, "準備 Threads 私訊", 2);
+  wantLines(hiddenSettings, [lookupCopy[2]!, ...choices.slice(2, 5), emptyLabel!, choices[10]!, ...messages]);
+  const fallback = /<div data-owner-fallback>\n(.*?)\n<\/div>/s.exec(hiddenSettings)?.[1];
+  assert.deepEqual(fallback?.match(/<blockquote\b[^>]*>[^<]*<\/blockquote>/g), [
+    `<blockquote class="settings-message" data-owner-deny>${messages[0]}</blockquote>`,
+    `<blockquote class="settings-message">${messages[1]}</blockquote>`,
+    `<blockquote class="settings-message" data-owner-clear>${messages[2]}</blockquote>`,
+  ]);
   assert.doesNotMatch(hiddenSettings, new RegExp(`${CARD_A}|${CARD_B}|class="proof-card`));
   assert.ok(card.includes(`<h1 class="title">${hiddenCardCopy[1]!}</h1>`));
   wantLines(/<ol class="log">[\s\S]*?<\/ol>/.exec(card)![0], [hiddenCardCopy[2]!]);
@@ -337,7 +344,8 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   const chosen = await get(lookup);
   assert.ok(chosen.includes(`/p/${CARD_A}`));
   assert.ok(!chosen.includes(`/p/${CARD_B}`));
-  wantLines(chosen, [lookupCopy[1]!.replace("2026-11-20", "2026-11-21")]);
+  wantLines(chosen, [lookupCopy[1]!]);
+  wantOwnerSettingsEntry(chosen, "alice", true);
   assert.match(await get(`/p/${CARD_A}`), /@alice/);
   assert.ok(!(await get(`/p/${CARD_A}`)).includes(block(words, "島民證明頁")[1]!));
   const clear = async () => {
@@ -356,11 +364,12 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   assert.ok(!blockedByDocument.includes(CARD_B), "the lookup must not print the suppressed card's short ID");
   const blockedSettings = await get("/threads/@alice/settings");
   assert.doesNotMatch(blockedSettings, new RegExp(`${CARD_A}|${CARD_B}|class="proof-card`));
-  wantLines(blockedByDocument, [lookupCopy[1]!.replace("2026-11-20", "2026-11-21"), lookupCopy[2]!]);
+  wantLines(blockedByDocument, [lookupCopy[1]!, lookupCopy[2]!]);
   await clear();
   await advance(360);
   const restored = await get(lookup);
-  assert.ok(!restored.includes("帳號主人於"));
+  wantOwnerSettingsEntry(restored, "alice", false);
+  notOnPage(restored, ...lookupCopy.slice(0, 2));
   assert.ok(restored.includes(`/p/${CARD_A}`));
   assert.ok(!restored.includes(`/p/${CARD_B}`), "restoring the account must leave an official stop in place");
   assert.deepEqual(await inputs(), beforeMoreSettings);

@@ -24,7 +24,7 @@ export function verifyPage(): Document {
 <div>
 <h2>不會確認的</h2>
 <ul>
-<li><strong>帳號主人承不承認這張島民證明</strong>：要你自己看那個帳號的個人檔案</li>
+<li><strong>這個帳號是否承認這張島民證明</strong>：請自行查看這個帳號的 Threads 個人檔案上是否有這張島民證明的連結</li>
 <li><strong>用卡片簽署的人是不是自然人憑證上的那個人</strong>：我們無法確認是不是他自己簽署，卡片可能遺失，也可能被借走或賣給別人</li>
 <li><strong>已遮蔽的帳號名稱</strong>：驗證工具無法從遮蔽後的紀錄確認原本的帳號名稱</li>
 </ul>

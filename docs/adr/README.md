@@ -37,7 +37,7 @@ ADR-0001 併進 ADR-0012，ADR-0037、ADR-0040 併進 ADR-0036。原文在 git�
 
 ## 紀錄規則
 
-- 證明紀錄只記持卡人的宣告，不確認帳號主人是否承認；承認靠連回，由訪客自己看。[ADR-0003](0003-proof-log-records-declarations-only.md)
+- 證明紀錄只記持卡人的宣告，不確認帳號擁有者是否承認；承認靠連回，由訪客自己看。[ADR-0003](0003-proof-log-records-declarations-only.md)
 - 證明紀錄只存事件，現況由公開規則算出；不設到期日、不提供刪除。[ADR-0005](0005-proof-log-is-an-append-only-event-log.md)
 - 更換每個平台終身 5 次，換帳號一律算一次；一張卡片一天最多過卡 3 次是後端的政策，不是紀錄規則。[ADR-0018](0018-five-switches-per-platform-for-life.md)
 - 紀錄的日期：不晚於所用清冊發布日後 3 天，不早於證明紀錄裡最晚的有效日期前 4 天。[ADR-0015](0015-device-builds-revocation-tree.md)

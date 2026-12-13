@@ -3,8 +3,6 @@
 // page the ones design/copy/home.md (常見問題) lists. The markup is the Go backend's
 // (e159ab9:server/pages/templates/faq.html, faq-answers.html). A blank line in
 // faq.md is a new paragraph; its lines that start with · are a list.
-import { threadsProfileUrl } from "../face-list.ts";
-import { OFFICIAL_THREADS_ACCOUNT, ownerConfirmation, ownerRequests, publicRecords, publishedSettings } from "./display-stops.ts";
 import { Html, html } from "./html.ts";
 import type { Document } from "./layout.ts";
 
@@ -133,17 +131,13 @@ export const CATEGORIES: readonly Category[] = [
       {
         id: "someone-else",
         question: "可以替別人的帳號取得島民證明嗎？",
-        answer: new Html(`<p><strong>不可以，只能填你自己的帳號。</strong>但本網站無法確認簽署的人就是帳號主人，所以無法事先阻止有人填上別人的帳號。一張自然人憑證只能對應一個 Threads 帳號，最多只能改 5 次；用在別人的帳號上，就不能同時用在自己的帳號上。</p>
-<p>所以島民證明要和個人檔案一起看：帳號的個人檔案上有這張島民證明的連結，才代表帳號主人承認它。如果有人替你的帳號取得了一張，你仍然可以用自己的自然人憑證取得另一張，再把它的連結放到 Threads 個人檔案上。</p>`),
+        answer: new Html(`<p><strong>不可以，只能填你自己的帳號。</strong>但本網站無法確認填寫的帳號是否屬於簽署人，所以無法事先阻止有人填上別人的帳號。一張自然人憑證只能對應一個 Threads 帳號，最多只能改 5 次；用在別人的帳號上，就不能同時用在自己的帳號上。</p>
+<p>所以島民證明要和個人檔案一起看：帳號的個人檔案上有這張島民證明的連結，才代表這個帳號承認這張證明。如果有人替你的帳號取得了一張，你仍然可以用自己的自然人憑證取得另一張，再把它的連結放到 Threads 個人檔案上。</p>`),
       },
       {
         id: "owner-settings",
         question: "有人在簽署島民證明時填了我的帳號，怎麼辦？",
-        answer: html`<p><strong>請用該 Threads 帳號私訊 <a href="${threadsProfileUrl(OFFICIAL_THREADS_ACCOUNT)}">@${OFFICIAL_THREADS_ACCOUNT}</a>，在一則訊息裡寫明你的要求。</strong>你也可以先<a href="/proof-log#q">查詢你的 Threads 帳號</a>，再從查詢頁準備私訊文字。</p>
-${ownerRequests}
-<p>${ownerConfirmation}設定沒有期限，也適用於之後簽署的島民證明。正式文件優先於帳號的設定。</p>
-<p>${publishedSettings}其他程式可以自行決定是否採用這些設定。</p>
-<p>${publicRecords}本網站每次依你的要求變更顯示方式，都會公開一筆處置紀錄，只列日期、動作和原因類別，不列帳號。</p>`,
+        answer: new Html(`<p><strong>你可以決定哪些島民證明能顯示你的帳號。</strong><a href="/proof-log#q">查詢你的 Threads 帳號</a>，再選「設定顯示方式」。</p>`),
       },
       {
         id: "lent-or-sold",
