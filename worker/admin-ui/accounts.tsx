@@ -1,9 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-type Setting = { only: string | null; date: string };
-type Row = Setting & { username: string };
-type Account = { username: string; setting: Setting | null; visible: string[] };
+import { type Account, type Row, type Setting, lookupName } from "../src/admin/account-lookup.ts";
 
 function useAccounts<T>(query: string) {
   const [result, setResult] = useState<T | "loading" | "invalid" | "failed">("loading");
@@ -56,8 +54,12 @@ function Details({ account }: { account: Account }) {
   </>;
 }
 
+// The full-screen dialog covers the shared environment label on phones.
+const environment = document.querySelector(".side .environment")?.textContent;
+
 function Panel({ username, close }: { username: string; close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
   const { result, retry } = useAccounts<Account>("?username=" + encodeURIComponent(username));
   useLayoutEffect(() => {
     const panel = ref.current!;
@@ -66,7 +68,7 @@ function Panel({ username, close }: { username: string; close: () => void }) {
       if (panel.open) panel.close();
       if (narrow.matches) panel.showModal();
       else panel.show();
-      panel.querySelector("h2")!.focus({ preventScroll: true });
+      title.current!.focus({ preventScroll: true });
     }
     open();
     narrow.addEventListener("change", open);
@@ -78,13 +80,16 @@ function Panel({ username, close }: { username: string; close: () => void }) {
   return <dialog ref={ref} aria-labelledby="account-title" onCancel={event => { event.preventDefault(); close(); }}
     onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); close(); } }}>
     <header className="flex items-center justify-between gap-[12px]">
-      <h2 id="account-title" tabIndex={-1}>{typeof result === "string" ? username : "@" + result.username}</h2>
+      <div>
+        {environment && <span className="environment">{environment}</span>}
+        <h2 ref={title} id="account-title" tabIndex={-1}>{typeof result === "string" ? username : "@" + result.username}</h2>
+      </div>
       <button type="button" onClick={close}>關閉</button>
     </header>
     <div aria-live="polite">
       {result === "loading" ? <p>讀取中…</p>
         : result === "invalid" ? <p role="alert">請檢查 Threads 帳號的格式。</p>
-        : result === "failed" ? <Failure message="無法讀取這個帳號的顯示設定和查詢頁列出的島民證明。" retry={retry} />
+        : result === "failed" ? <Failure message="無法讀取這個帳號的顯示設定和查詢頁列出的島民證明。" retry={() => { title.current!.focus(); retry(); }} />
         : <Details account={result} />}
     </div>
   </dialog>;
@@ -93,7 +98,12 @@ function Panel({ username, close }: { username: string; close: () => void }) {
 function Workspace() {
   const { result, retry } = useAccounts<Row[]>("");
   const [filter, setFilter] = useState("all");
-  const [selection, select] = useState<{ name: string; trigger: HTMLElement } | null>(null);
+  const [selection, select] = useState<{ id: number; name: string; trigger: HTMLElement } | null>(null);
+  const listTitle = useRef<HTMLHeadingElement>(null);
+  // Every explicit lookup starts a fresh read, even for the same account.
+  function open(name: string, trigger: HTMLElement) {
+    select(previous => ({ id: (previous?.id ?? 0) + 1, name, trigger }));
+  }
   const input = useRef<HTMLInputElement>(null);
   const rows = Array.isArray(result) ? result.filter(row => filter === "all" || (row.only === null ? "none" : "only") === filter) : [];
   function close() {
@@ -101,17 +111,17 @@ function Workspace() {
     selection?.trigger.focus({ preventScroll: true });
   }
   return <>
-    <div className="workspace min-w-0">
+    <div className="workspace">
       <div className="content">
         <p className="muted">管理後台　/　日常處理</p>
         <h1>帳號顯示管理</h1>
         <form role="search" onSubmit={event => {
           event.preventDefault();
-          select({ name: input.current!.value.trim(), trigger: input.current! });
+          open(input.current!.value.trim(), input.current!);
         }}>
           <label htmlFor="username">Threads 帳號</label>
           <div className="search flex items-center gap-[8px]">
-            <div className="relative flex-1 min-w-0">
+            <div className="relative flex-1">
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
               <input ref={input} id="username" type="search" required maxLength={31} autoComplete="off" autoCapitalize="off"
                 spellCheck={false} placeholder="例如 @alice" onChange={() => select(null)} />
@@ -121,7 +131,7 @@ function Workspace() {
           <p className="muted">帳號格式正確不代表帳號存在。請在 Threads 核對私訊來自哪個帳號。</p>
         </form>
         <div className="list-title flex items-center justify-between gap-[8px]">
-          <h2>生效中的帳號設定</h2>
+          <h2 tabIndex={-1} ref={listTitle}>生效中的帳號設定</h2>
           <select aria-label="顯示範圍" value={filter} onChange={event => { setFilter(event.target.value); select(null); }}>
             <option value="all">全部範圍</option>
             <option value="none">全部不顯示</option>
@@ -130,13 +140,13 @@ function Workspace() {
         </div>
         <div aria-live="polite">
           {result === "loading" ? <p>讀取中…</p>
-            : typeof result === "string" ? <Failure message="無法讀取帳號設定。" retry={retry} />
+            : typeof result === "string" ? <Failure message="無法讀取帳號設定。" retry={() => { listTitle.current!.focus(); retry(); }} />
             : rows.length === 0 ? <p className="empty">{result.length ? "沒有符合篩選條件的設定。" : "目前沒有生效中的帳號設定。"}</p>
             : <div>
               <div className="columns muted"><span>帳號</span><span>目前設定</span><span>設定日期</span></div>
               {rows.map(row => <button type="button" key={row.username} className="columns"
-                aria-expanded={selection?.name.replace(/^@/, "").toLowerCase() === row.username}
-                onClick={event => select({ name: "@" + row.username, trigger: event.currentTarget })}>
+                aria-expanded={selection !== null && lookupName(selection.name) === row.username}
+                onClick={event => open("@" + row.username, event.currentTarget)}>
                 <strong>@{row.username}</strong>
                 <span>{scope(row)}{row.only && <code className="block">{row.only}</code>}</span>
                 <time>{row.date}</time>
@@ -147,7 +157,7 @@ function Workspace() {
         <footer>{changeLink}</footer>
       </div>
     </div>
-    {selection && <Panel key={selection.name} username={selection.name} close={close} />}
+    {selection && <Panel key={selection.id} username={selection.name} close={close} />}
   </>;
 }
 

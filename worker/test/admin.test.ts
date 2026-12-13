@@ -240,12 +240,13 @@ test("the admin's table of routes is the one this test goes through", () => {
 
 describe("the frame every page is in", () => {
   test("the frame names the environment and links only to its own studio", async () => {
-    for (const [host, label, studio] of [["admin.iamreal.tw", "正式", "studio.iamreal.tw"], [ADMIN.host, "測試", "test-studio.iamreal.tw"]] as const) {
+    const [production, testSite, ...navigation] = block("admin.md", "分組導覽");
+    for (const [host, label, studio] of [["admin.iamreal.tw", production, "studio.iamreal.tw"], [ADMIN.host, testSite, "test-studio.iamreal.tw"]] as const) {
       await worker.setSettings({ ADMIN: { ...ADMIN, host } });
       const body = await (await ask("/admin/", { host: `https://${host}` })).text();
       assert.ok(body.includes(`>${label}</span>`));
       assert.ok(body.includes(`href="https://${studio}/admin/"`));
-      for (const word of block("admin.md", "分組導覽").slice(2)) assert.ok(body.includes(word), word);
+      for (const word of navigation) assert.ok(body.includes(word), word);
     }
   });
   /** The sidebar's items of a page: each one's words, its address and whether it is marked as the one the page is under. */

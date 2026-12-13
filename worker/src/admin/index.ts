@@ -53,6 +53,7 @@ import { ISSUE, type Listed, MOST_ISSUES, type Marks, NAME, deleteFeedback, isSt
 import { SERIES_PROBLEMS, SETTING_PROBLEMS, arrangePage, faceIdIn, listId } from "./arrange-page.ts";
 import { BASIS_LIMIT, isSubmission } from "../face-hold.ts";
 import { AUTHORIZATION_REQUIRED, type FaceForm, PICTURE_NOT_MOVED, RELIST_PROBLEMS, RELIST_TOPIC, UNLIST_REASON_REQUIRED, facesPage, listFacePage, listProblem, relistPage, unconfirmedFacePage, unlistPage } from "./faces-page.ts";
+import { type Account, type Row, lookupName } from "./account-lookup.ts";
 import assets from "./accounts.json" with { type: "json" };
 import { html } from "../pages/html.ts";
 import { type Frame, layout, sectionOf } from "./frame.ts";
@@ -471,14 +472,13 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const query = url.searchParams;
     if (!url.search) {
       const settings = await displayStopsOf(env).ownerSettings();
-      return json(200, settings.map(({ username, only, date }) => ({ username, only, date })));
+      return json(200, settings.map(({ username, only, date }): Row => ({ username, only, date })));
     }
-    const input = query.get("username") ?? "";
-    const username = input.replace(/^@/, "").toLowerCase();
-    if (query.size !== 1 || /[^\x00-\x7f]/.test(input) || !isThreadsUsername(username)) return json(400, { error: "invalid_username" });
+    const username = lookupName(query.get("username") ?? "");
+    if (query.size !== 1 || !isThreadsUsername(username)) return json(400, { error: "invalid_username" });
     // Use the visitor's read, including official stops, without the page cache.
     const { owner, cards } = await pageDataOfProofLog(env).account("threads", username);
-    return json(200, { username, setting: owner ?? null, visible: prefixes(cards.map(card => card.scopedId)) });
+    return json(200, { username, setting: owner ?? null, visible: prefixes(cards.map(card => card.scopedId)) } satisfies Account);
   },
   "GET /admin/feedback": async (asked) => {
     const { url, env, who } = asked;

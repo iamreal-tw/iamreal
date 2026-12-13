@@ -1,16 +1,17 @@
 
 main:has(#accounts) { padding: 0; max-width: none; }
 #accounts { display: flex; height: 100dvh; }
-.workspace { flex: 1; overflow: auto; }
+.workspace { min-width: 0; flex: 1; overflow: auto; }
 .workspace .content { max-width: 960px; margin: auto; padding: 36px 40px; }
 #accounts h1 { font-size: 24px; margin: 4px 0 28px; }
 #accounts h2 { font-size: 16px; margin: 0; }
 #accounts .muted, #accounts dt, #accounts time { color: var(--mute); font-size: 13px; }
 #accounts label { font-weight: var(--weight-heading); }
-#accounts button, #accounts select { min-height: 40px; width: auto; }
+#accounts button, #accounts select { min-height: var(--tool-control); width: auto; }
+.search > div { min-width: 0; }
 .search { margin: 8px 0; }
-.search svg { position: absolute; left: 12px; top: 11px; width: 18px; color: var(--mute); }
-.search input { width: 100%; min-height: 40px; font: inherit; color: inherit; padding: 6px 12px 6px 38px; border: 1px solid var(--mute); border-radius: var(--radius); }
+.search svg { position: absolute; left: 12px; top: 8px; width: 18px; color: var(--mute); }
+.search input { width: 100%; min-height: var(--tool-control); font: inherit; color: inherit; padding: 0 12px 0 38px; border: 1px solid var(--mute); border-radius: var(--radius); }
 .list-title { margin: 36px 0 12px; }
 #accounts .columns {
   display: grid;
@@ -28,7 +29,6 @@ main:has(#accounts) { padding: 0; max-width: none; }
 }
 #accounts button.columns { background: var(--bg); color: var(--ink); min-height: 64px; }
 #accounts button.columns:hover, #accounts button.columns[aria-expanded="true"] { background: var(--soft); }
-#accounts button.columns[aria-expanded="true"] { box-shadow: inset 3px 0 var(--you); }
 #accounts code { font-family: var(--font-mono); font-size: 14px; }
 #accounts .columns code { color: var(--mute); font-size: 12px; }
 #accounts .columns > [aria-hidden] { font-size: 22px; color: var(--mute); }
@@ -49,6 +49,8 @@ main:has(#accounts) { padding: 0; max-width: none; }
   background: var(--bg);
   color: var(--ink);
 }
+#accounts dialog .environment { display: none; }
+#accounts dialog header > div { min-width: 0; overflow-wrap: anywhere; }
 #accounts dialog header { position: sticky; top: 0; padding: 24px 0; background: var(--bg); border-bottom: 1px solid var(--line); margin-bottom: 24px; }
 #accounts dialog header button { color: var(--ink); background: var(--bg); border-color: var(--line); min-width: 4em; }
 #accounts dialog header button:hover { background: var(--soft); }
@@ -61,6 +63,7 @@ main:has(#accounts) { padding: 0; max-width: none; }
 #accounts dialog li { padding: 10px 12px; background: var(--soft); margin-bottom: 4px; }
 #accounts dialog .muted { margin-top: 16px; }
 @media (width < 1100px) {
+  #accounts dialog .environment { display: inline-block; margin-bottom: 6px; }
   #accounts dialog { position: fixed; inset: 0 0 0 auto; width: min(480px, 100%); }
 }
 @media (width < 760px) {

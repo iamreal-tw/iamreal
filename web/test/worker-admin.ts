@@ -440,7 +440,9 @@ try {
   const list = block("admin.md", "帳號顯示管理");
   const panel = block("admin.md", "帳號顯示管理", 1);
   const keyPress = async (key: string, code: number) => {
-    for (const type of ["rawKeyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code });
+    for (const type of ["keyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", {
+      type, key, code: key, windowsVirtualKeyCode: code, ...(type === "keyDown" && key === "Enter" && { text: "\r" }),
+    });
   };
   const expectPanel = async (line: string) => {
     await page.waitFor(`document.querySelector("dialog[open]")?.innerText.includes(${JSON.stringify(line)})`, line, 5000);
@@ -448,13 +450,21 @@ try {
   };
   const accounts = ORIGIN + "/admin/accounts";
   await width(1440);
+  await page.send("Network.setBlockedURLs", { urls: [accounts + "/data"] });
   await page.goto(accounts);
-  await page.waitFor('document.querySelector(".empty")', "the empty settings list", 5000);
+  await page.waitFor(`document.querySelector(".failure")?.innerText.includes(${JSON.stringify(list[15])})`, "list error", 5000);
+  check((await page.text(".failure button")) === list[16], "list failure offers a retry");
+  await page.send("Network.setBlockedURLs", { urls: [] });
+  await page.click(".failure button");
+  await page.waitFor('!!document.querySelector(".empty")', "the empty settings list", 5000);
   check((await page.text()).includes(list[12]!), "the active list starts empty");
+  check(await page.eval('document.activeElement.matches(".list-title h2")'), "retry keeps the list heading focused");
+  check((await page.text("form")).includes(list[3]!) && await page.eval("document.querySelector('#username').placeholder") === list[1], "search gives an example and explains the format check");
   await page.type("#username", "@alice");
   await page.click(".search button");
   await expectPanel(panel[1]!);
   check((await page.text("dialog")).includes(CARD_A), "an unset account lists its visible proof");
+  check((await page.text("dialog")).includes(panel[7]!), "the panel explains the cache delay");
   await shot("accounts-unset-desktop.png");
   await keyPress("Escape", 27);
   check(await page.eval("document.activeElement.id === 'username'"), "Escape returns focus to the search field");
@@ -472,7 +482,7 @@ try {
   for (const [w, device] of [[1440, "desktop"], [390, "phone"]] as const) {
     await width(w);
     await page.goto(accounts);
-    await page.waitFor('document.querySelector("button.columns")', "the active account", 5000);
+    await page.waitFor('!!document.querySelector("button.columns")', "the active account", 5000);
     if (w === 390) {
       await page.click(".side .menu");
       check((await page.text(".side")).includes(block("admin.md", "分組導覽")[4]!), "phone: expand navigation");
@@ -489,9 +499,14 @@ try {
     check(await page.eval('document.activeElement.id === "account-title"'), "focus moves to the panel heading");
     const body = await page.text("dialog");
     check(body.split(CARD_A).length === 3 && body.includes("2026-11-20") && body.includes(panel[4]!.replace("{count}", "1")), "the selection and visible proofs are separate", body);
+    if (w === 390) check(await page.text("dialog .environment") === await page.text(".side .environment"), "phone: the open panel identifies the environment");
     await shot(`accounts-detail-${device}.png`);
     await page.click("dialog header button");
     check(await page.eval('document.activeElement.matches("button.columns") && document.querySelector("select").value === "only"'), "closing restores the row and preserves the filter");
+    if (w === 1440) {
+      await page.click("button.columns");
+      await expectPanel(panel[2]!);
+    }
     await worker.overloadProofLog(true);
     await page.click("button.columns");
     await expectPanel(panel[6]!);
@@ -500,7 +515,9 @@ try {
     await worker.overloadProofLog(false);
     await page.click(".failure button");
     await expectPanel(panel[2]!);
-    await page.click("dialog header button");
+    check(await page.eval('document.activeElement.id === "account-title"'), "retry keeps keyboard focus in the panel");
+    await keyPress("Escape", 27);
+    check(await page.eval('document.activeElement.matches("button.columns")'), "Escape after retry returns to the row");
     // A short viewport puts the trigger below the fold even with one fixture.
     await page.send("Emulation.setDeviceMetricsOverride", { width: w, height: 280, deviceScaleFactor: 1, mobile: w < 600 });
     const offset = () => page.eval<number>('window.scrollY + document.querySelector(".workspace").scrollTop');
@@ -512,10 +529,34 @@ try {
     check(top > 0 && await offset() === top, device + ": return to the same scroll position", top + " / " + await offset());
   }
   await width(1440);
-  await page.type("#username", "<img src=x>");
+  // Switch from a valid, maximum-length name with no records to the active row.
+  await page.type("#username", "a".repeat(30));
+  await page.click(".search button");
+  await expectPanel(panel[5]!);
+  await page.click("button.columns");
+  await expectPanel(panel[2]!);
+  check(await page.text("#account-title") === "@alice" && await page.eval('document.activeElement.id === "account-title"'), "switch accounts without closing the panel");
+  await page.eval('document.querySelector("#username").select()');
+  await page.send("Input.insertText", { text: "<img src=x>" });
   await page.click(".search button");
   await expectPanel(list[17]!);
   check(await page.eval('!document.querySelector("dialog img") && document.querySelector("dialog").textContent.includes("<img src=x>")'), "input remains plain text");
+  await page.click("button.columns");
+  await expectPanel(panel[2]!);
+  check(await page.eval('document.activeElement.id === "account-title" && !document.querySelector("dialog").textContent.includes("<img")'), "switching from search to the row replaces the panel and focuses it");
+  const original = await worker.fetch(ORIGIN + "/admin/display-stops", { headers: { "Cf-Access-Jwt-Assertion": assertion } });
+  const expected = /name="setting_id" value="([^"]+)"/.exec(await original.text())![1]!;
+  const hidden = await worker.fetch(ORIGIN + "/admin/display-stops/set", {
+    method: "POST", redirect: "manual", headers: { "Cf-Access-Jwt-Assertion": assertion, Origin: ORIGIN },
+    body: new URLSearchParams({ username: "@alice", only: "", choice: "none", expected, verified_reply: "yes", phase: "apply" }),
+  });
+  must(hidden.status === 303, "the existing form hides every proof");
+  await page.goto(accounts);
+  await page.waitFor('!!document.querySelector("button.columns")', "the changed setting", 5000);
+  await page.click("button.columns");
+  await expectPanel(panel[5]!);
+  check((await page.text("dialog")).includes(list[6]!), "a setting remains visible even with zero proofs");
+  await shot("accounts-none-desktop.png");
   check(browser.requests.slice(start).every(req => req.url.startsWith(ORIGIN + "/admin/") || req.url === ORIGIN + "/favicon.ico"), "no external requests", browser.requests.slice(start).map(req => req.url).join(", "));
 } finally {
   await browser?.close();
