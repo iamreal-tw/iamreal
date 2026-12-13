@@ -207,8 +207,12 @@ async function showWork(
     const picture = await accounts.picture(token, work.id, "whole", time);
     if (picture?.work.revision === work.revision) {
       const appearanceContrasts = await measureKept(picture.bytes);
-      await accounts.rememberAppearances(token, work, appearanceContrasts, time);
-      work = { ...work, appearanceContrasts };
+      if (appearanceContrasts === null) {
+        problem ??= "measurement";
+      } else {
+        await accounts.rememberAppearances(token, work, appearanceContrasts, time);
+        work = { ...work, appearanceContrasts };
+      }
     }
   }
   let listing = initial;
@@ -544,7 +548,9 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
           if (versioned) return saveChanged();
           continue;
         }
-        contrasts = await measureKept(whole.bytes);
+        const measured = await measureKept(whole.bytes);
+        if (measured === null) return refused("measurement");
+        contrasts = measured;
       }
       const saved = await accounts.changeWork(token, of, fields, contrasts, null, now().getTime(), choice);
       if (typeof saved !== "string") {
