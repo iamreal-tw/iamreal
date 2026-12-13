@@ -200,4 +200,4 @@ gh api repos/iamreal-tw/iamreal/commits/<提交>/statuses --jq '[.[] | select(.c
 node ios/test-proof-randomness.mjs 'platform=iOS Simulator,name=iPhone 17'
 ```
 
-測試每份電路各重啟兩次測試用 app，使用同一份假憑證、簽章和清冊。它涵蓋模擬器連結的原生函式庫，實機的 `arm64-ios` 函式庫是另一份建置。
+一次 `xcodebuild` 跑兩輪，每輪重啟測試用 app，兩代電路各算一份證明。每代兩輪使用同一份假憑證、簽章和清冊。它涵蓋模擬器連結的原生函式庫，實機的 `arm64-ios` 函式庫是另一份建置。

@@ -16,6 +16,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, re
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { test } from "node:test";
+import { gzipSync } from "node:zlib";
 import { unstable_readConfig } from "wrangler";
 import { WORKER_DIR } from "./build.ts";
 import {
@@ -70,7 +71,7 @@ const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
 const CHANGED_PATHS_NAME = basename(CHANGED_PATHS_SCRIPT);
 /** The files of .github/workflows/ that are not workflows: the scripts the workflows run. */
 const FONT_SCRIPT = ".github/workflows/browser-fonts.sh";
-const SCRIPTS = [CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT)];
+const SCRIPTS = ["cache-summary.py", CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT)];
 
 function realFiles(): Record<string, string> {
   return Object.fromEntries(
@@ -1433,7 +1434,7 @@ test("each job restores its exact Rust target archives from the corresponding ca
       "android-jvm": ["android-target-host"],
     },
     "android-flow.yml": { "build-app": androidTargetCaches },
-    [I]: { "ios-tests": ["ios-target"], "ios-builds": ["ios-target"], "ios-card-proof-build": ["ios-target"] },
+    [I]: { "ios-builds": ["ios-target"], "ios-card-proof-build": ["ios-target"] },
     [IOS_NIGHTLY_WORKFLOW]: { "ios-card-proof-build": ["ios-target"] },
   };
   for (const [file, mode] of Object.entries(CACHE_MODE)) {
@@ -1559,6 +1560,51 @@ test("each cache restore has its own step id for reporting the result (#1380)", 
         assert.equal(steps.filter(step => step.id === restore.id).length, 1);
       }
     }
+  }
+});
+
+const timer = 'python3 -I "$RUNNER_TEMP/cache-summary.py"';
+const startTimer = 'git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && ' + timer;
+const isReport = (step: Step) => step.run?.startsWith(timer + " ");
+
+test("every restore is timed separately and reports its own action output (#1380)", () => {
+  for (const file of Object.keys(CACHE_MODE)) {
+    for (const [job, definition] of Object.entries(jobsOf(file))) {
+      const steps = definition.steps as Step[];
+      for (const [i, restore] of steps.entries()) {
+        if (!restoresCache(restore)) continue;
+        const previous = steps[i - 1]!;
+        const report = steps[i + 1]!;
+        assert.ok(previous.run === startTimer || isReport(previous), `${file}/${job}: start before ${restore.id}`);
+        assert.equal(report.run, `${timer} ${restore.id}`);
+        assert.equal(report.if, "always()");
+        assert.deepEqual(report.env, {
+          RESTORE: "${{ toJSON(steps." + restore.id + ") }}",
+          ...(restore.uses!.startsWith("actions/cache@") ? { KEY: (restore.with as unknown as Cache).key } : {}),
+        });
+      }
+    }
+  }
+});
+
+test("the cache summary distinguishes subsecond hits from misses, failures and skips (#1380)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "restore-time-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const summary = join(dir, "summary");
+  const env = { PATH: process.env.PATH, RUNNER_TEMP: dir, GITHUB_STEP_SUMMARY: summary };
+  const script = join(WORKFLOWS_DIR, "cache-summary.py");
+  execFileSync("python3", ["-I", script], { env });
+  for (const [outcome, outputs, key, expected] of [
+    ["success", { "cache-hit": "true", "cache-primary-key": "font-key" }, "", /fonts.*hit.*\d+\.\d{3} s.*font-key/],
+    ["success", { "cache-primary-key": "new-key" }, "", /fonts.*miss.*\d+\.\d{3} s.*new-key/],
+    ["success", { "cache-hit": "true" }, "writer-key", /fonts.*hit.*writer-key/],
+    ["failure", {}, "", /fonts.*failure/],
+    ["skipped", {}, "", /fonts.*skipped.*n\/a/],
+  ] as const) {
+    execFileSync("python3", ["-I", script, "fonts"], { env: {
+      ...env, KEY: key, RESTORE: JSON.stringify({ outcome, outputs }),
+    } });
+    assert.match(readFileSync(summary, "utf8").trimEnd().split("\n").at(-1)!, expected);
   }
 });
 
@@ -2090,6 +2136,106 @@ test("both proofs-only entry points reject a same-size corrupt witness before pr
   assert.ok(!existsSync(wrapper));
 });
 
+test("one Xcode invocation relaunches both mask tests twice and still requires proof files (#1379)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "ios-masks-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const file of ["ios/test-proof-randomness.mjs", "web/test/fixtures/native-proof-randomness.mjs", "web/test/fixtures/spartan-instance.mjs"]) {
+    cpSync(join(REPO, file), join(dir, file));
+  }
+  symlinkSync(join(REPO, "spec"), join(dir, "spec"));
+  writeFileSync(join(dir, "xcodebuild"), `#!/bin/sh
+set -eu
+for bits in 2048 4096; do
+  test -s "../web/test-output/proof-randomness-ios/card_proof_rs$bits.json"
+done
+printf '%s\\n' "$@" >> ../arguments
+`, { mode: 0o755 });
+  const result = spawnSync(process.execPath, ["ios/test-proof-randomness.mjs", "simulator", join(dir, "tests.xctestrun"), dir], {
+    cwd: dir, encoding: "utf8", env: { PATH: dir },
+  });
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr, /expected proofs from two distinct app processes/);
+  assert.deepEqual(readFileSync(join(dir, "arguments"), "utf8").trim().split("\n"), [
+    "-xctestrun", join(dir, "tests.xctestrun"), "-destination", "simulator",
+    "-resultBundlePath", join(dir, "ios-mask-both.xcresult"),
+    "-parallel-testing-enabled", "NO", "-test-iterations", "2", "-test-repetition-relaunch-enabled", "YES",
+    "-only-testing:IamrealAppTests/ProofRandomnessTests/testG2",
+    "-only-testing:IamrealAppTests/ProofRandomnessTests/testG3",
+    "test-without-building",
+  ]);
+});
+
+test("only this run's simulator libraries and circuit inputs reach Xcode (#1379)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "ios-core-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const script = join(REPO, "ios/ci-simulator-core.py");
+  const env = { PATH: process.env.PATH, RUNNER_TEMP: dir, GITHUB_OUTPUT: join(dir, "output"),
+    GITHUB_SHA: "a".repeat(40), GITHUB_RUN_ID: "123", XCODE_VERSION: "Xcode 27.2" };
+  const sim = "aarch64-apple-ios-sim";
+  const release = `device-core/target/${sim}/release/libiamreal_device_core.a`;
+  const debug = `device-core/target/test-issuers/${sim}/release/libiamreal_device_core.a`;
+  const native = `ios/build/core/native/${sim}/libiamreal_key_mapping.a`;
+  const files = [release, debug, native];
+  for (const bits of [2048, 4096]) {
+    const name = `card_proof_rs${bits}`;
+    files.push(`ios/build/core/resources/${name}.dat`, `ios/build/core/resources/${name}.proving.key.gz`);
+    for (const source of ["calcwit.cpp", "calcwit.hpp", "fr.cpp", "fr.hpp", "circom.hpp", name + ".cpp"]) {
+      files.push(`ios/build/core/circuit/${bits}/${name}_cpp/${source}`);
+    }
+  }
+  for (const file of [...files, "ios/build/core/unrelated"]) {
+    const path = join(dir, "producer", file);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, file.endsWith(".gz") ? gzipSync(file) : file);
+  }
+  execFileSync("python3", [script, "stage"], { cwd: join(dir, "producer"), env });
+  const digest = readFileSync(env.GITHUB_OUTPUT, "utf8").trim();
+  assert.match(digest, /^sha256=[a-f0-9]{64}$/);
+  const archive = join(dir, "ios-simulator-core");
+  assert.equal(readdirSync(archive).length, files.length);
+  const install = (mode: string, override = {}) => {
+    const cwd = join(dir, mode);
+    mkdirSync(cwd, { recursive: true });
+    return spawnSync("python3", [script, mode], { cwd, env: { ...env, CORE_SHA256: digest.slice(7), ...override }, encoding: "utf8" });
+  };
+  for (const override of [{ GITHUB_SHA: "b".repeat(40) }, { GITHUB_RUN_ID: "456" }, { XCODE_VERSION: "other" }, { CORE_SHA256: "" }]) {
+    assert.notEqual(install("tests", override).status, 0);
+  }
+  const extra = join(archive, ".extra");
+  writeFileSync(extra, "extra");
+  assert.notEqual(install("tests").status, 0);
+  rmSync(extra);
+  const library = join(archive, "debug.a");
+  const original = join(dir, "original");
+  renameSync(library, original);
+  assert.notEqual(install("tests").status, 0);
+  symlinkSync(original, library);
+  assert.notEqual(install("tests").status, 0);
+  rmSync(library);
+  writeFileSync(library, "corrupt");
+  assert.notEqual(install("tests").status, 0);
+  assert.ok(!existsSync(join(dir, "tests", native)));
+  renameSync(original, library);
+  for (const mode of ["tests", "builds"]) {
+    const result = install(mode);
+    assert.equal(result.status, 0, result.stderr);
+    const root = join(dir, mode);
+    for (const file of [native, mode === "tests" ? debug : release, ...files.filter(f => f.includes("/resources/"))]) {
+      assert.deepEqual(readFileSync(join(root, file)), readFileSync(join(dir, "producer", file)));
+      assert.equal(statSync(join(root, file)).mode & 0o222, 0);
+    }
+    assert.ok(!existsSync(join(root, mode === "tests" ? release : debug)));
+    if (mode === "builds") {
+      for (const bits of [2048, 4096]) {
+        const name = `card_proof_rs${bits}`;
+        const circuit = join(root, "ios/build/core/circuit", String(bits));
+        assert.equal(readFileSync(join(circuit, "proving.key"), "utf8"), `ios/build/core/resources/${name}.proving.key.gz`);
+        assert.equal(readFileSync(join(circuit, name + "_cpp", name + ".dat"), "utf8"), `ios/build/core/resources/${name}.dat`);
+      }
+    }
+  }
+});
+
 test("the iOS check requires the ordinary tests, builds and both proof jobs (#1377)", (t) => {
   const jobs = jobsOf(I);
   const required = { TESTS: "ios-tests", BUILDS: "ios-builds", PROOF_BUILD: "ios-card-proof-build", CARD_PROOF: "ios-card-proof", PROOF_VERIFICATION: "ios-card-proof-verify" };
@@ -2193,6 +2339,57 @@ for (const [file, mode, kinds, proofTest, feedback] of [
   }
 });
 
+const shareCore = 'XCODE_VERSION="$(xcodebuild -version)" python3 ios/ci-simulator-core.py';
+const producer = "ios-card-proof-build";
+const coreOutputs = {
+  "core-id": "${{ steps.core-upload.outputs.artifact-id }}",
+  "core-sha256": "${{ steps.core-digest.outputs.sha256 }}",
+};
+const publishCore = [
+  { name: "Stage and hash the simulator inputs", id: "core-digest", run: shareCore + " stage" },
+  {
+    uses: "actions/upload-artifact@" + ACTIONS["actions/upload-artifact"]!.sha,
+    id: "core-upload",
+    with: {
+      name: "ios-simulator-core-${{ github.sha }}-${{ github.run_attempt }}",
+      path: "${{ runner.temp }}/ios-simulator-core",
+      "if-no-files-found": "error",
+      "retention-days": "7",
+    },
+  },
+];
+
+test("one required simulator build supplies both Xcode jobs by artifact id and digest (#1379)", () => {
+  const jobs = jobsOf(I);
+  const build = stepsOf(I, producer);
+  const core = build.findIndex(step => step.run === "./build-core.sh simulator");
+  assert.ok(core >= 0);
+  assert.deepEqual(build[core], { name: "Build device-core/ for the simulator", "working-directory": "ios", run: "./build-core.sh simulator" });
+  assert.deepEqual(build.slice(core + 1, core + 3), publishCore);
+  assert.deepEqual(jobs[producer]!.outputs, coreOutputs);
+  assert.deepEqual(Object.values(jobs).flatMap(job => (job.steps as Step[]).filter(s => s.run?.includes("build-core.sh simulator"))), [build[core]]);
+  for (const job of [producer, "ios-tests", "ios-builds"]) {
+    assert.equal(jobs[job]!["runs-on"], "xcode-27");
+    assert.equal(jobs[job]!["continue-on-error"], undefined);
+    const checkout = stepsOf(I, job).find(s => s.uses?.startsWith("actions/checkout@"));
+    assert.deepEqual(checkout?.with, { "persist-credentials": "false" });
+  }
+  for (const mode of ["tests", "builds"]) {
+    const steps = stepsOf(I, "ios-" + mode);
+    const xcode = steps.findIndex(s => s.run?.startsWith("xcodebuild "));
+    assert.ok(xcode >= 3);
+    assert.deepEqual(steps.slice(xcode - 3, xcode), [
+      { name: "Require the simulator artifact ID", env: { CORE_ID: "${{ needs.ios-card-proof-build.outputs.core-id }}" },
+        run: '[[ "$CORE_ID" =~ ^[0-9]+$ ]]' },
+      { uses: "actions/download-artifact@" + ACTIONS["actions/download-artifact"]!.sha,
+        with: { "artifact-ids": "${{ needs.ios-card-proof-build.outputs.core-id }}", "merge-multiple": "true", path: "${{ runner.temp }}/ios-simulator-core" } },
+      { name: "Verify and install the simulator inputs", env: { CORE_SHA256: "${{ needs.ios-card-proof-build.outputs.core-sha256 }}" },
+        run: shareCore + " " + mode },
+    ]);
+  }
+  assert.equal(commandOf(I, "ios-builds", "Build device-core/ for the iPhone"), "./build-core.sh device");
+});
+
 test("the iOS check still runs the regular simulator tests and uploads screenshots", () => {
   const suite = stepsOf(I, "ios-tests");
   const simulatorTests = suite.find((step) => step.run?.startsWith("xcodebuild ") && step.run.endsWith("build test"));
@@ -2201,12 +2398,6 @@ test("the iOS check still runs the regular simulator tests and uploads screensho
   const screenshots = suite.find((step) => (step.with as unknown as { name?: string })?.name === "screens-ios");
   assert.ok(screenshots, "the regular suite uploads its screenshots");
   assert.equal(screenshots.if, undefined);
-  for (const job of ["ios-tests", "ios-builds", "ios-card-proof-build"]) {
-    const core = stepsOf(I, job).find((step) => step.run === "./build-core.sh simulator");
-    assert.ok(core, `${job} builds the simulator's core`);
-    assert.equal(core.if, undefined);
-  }
-
   const { on } = readYaml(realFiles()[I]!) as { on: Record<string, { paths: string[] }> };
   for (const event of ["pull_request", "push"]) {
     for (const path of ["worker/src/pages/face-credit.ts", "worker/test/harness.ts", "web/test/app-backend.ts", "protocol/src/families.ts", "pnpm-lock.yaml", "cmd/iamreal-verify/main.go"]) {
@@ -2222,24 +2413,35 @@ test("the nightly iOS proof jobs use the same build, runners, evidence and nativ
       steps: (source.steps as Step[]).filter(step =>
         !step.run?.includes("test/app-backend.ts") && !step.run?.includes("web/test/verify-ios-proofs.ts") &&
         !(job === "ios-card-proof-verify" &&
-          (isCircuitArchive(step) || step.id === "circuit-artifacts" || step.id === "circuit-checkout")))
+          (step.run === startTimer || isReport(step) || isCircuitArchive(step) || step.id === "circuit-artifacts" || step.id === "circuit-checkout")))
         .map((step) => {
           if (job !== "ios-card-proof-verify" || step.if !== CIRCUIT_CACHE_FALLBACK) return step;
           const { if: _condition, ...rebuild } = step;
           return { ...rebuild, run: rebuild.run!.slice(CIRCUIT_CACHE_CLEANUP.length + 2) };
         }),
     });
-    assert.deepEqual(withoutFlowSelection(definition), withoutFlowSelection(jobsOf(I)[job]!));
+    const nightly = withoutFlowSelection(definition);
+    if (job === producer) {
+      // Nightly has no other consumers. Only the PR publishes the shared inputs.
+      const core = nightly.steps.findIndex(s => s.run === "./build-core.sh simulator");
+      assert.ok(core >= 0);
+      assert.deepEqual({ ...nightly, outputs: coreOutputs, steps: [
+        ...nightly.steps.slice(0, core + 1), ...publishCore, ...nightly.steps.slice(core + 1),
+      ] }, withoutFlowSelection(jobsOf(I)[job]!));
+    } else {
+      assert.deepEqual(nightly, withoutFlowSelection(jobsOf(I)[job]!));
+    }
   }
 });
 
 test("only the iOS reverse tests are skipped by path (#1084)", () => {
   const jobs = jobsOf(I);
-  assert.equal(jobs["ios-tests"]!.needs, CHANGES_JOB);
-  assert.equal(jobs["ios-builds"]!.needs, CHANGES_JOB);
+  assert.deepEqual(jobs["ios-tests"]!.needs, [CHANGES_JOB, producer]);
+  assert.deepEqual(jobs["ios-builds"]!.needs, [CHANGES_JOB, producer]);
   const tests = stepsOf(I, "ios-tests");
   const builds = stepsOf(I, "ios-builds");
   const reverseSteps = [...tests, ...builds, ...stepsOf(I, "ios-card-proof")]
+    .filter(s => !isReport(s))
     .filter((s) => (s.with as unknown as { name?: string })?.name !== "ios-proof-1" || s.if !== "always()")
     .filter((s) => s.if !== undefined && s.if !== "failure()" && s.if !== "${{ false }}");
   assert.deepEqual(reverseSteps.map((s) => [s.if, s.run]), [
@@ -2571,7 +2773,8 @@ test("the parts of the typescript check run every test file of worker/ exactly o
   mkdirSync(join(dir, "test"));
   // More files than parts, and not a multiple of them. Each writes its name where $RAN says when it is run.
   const files = ["admin", "api", "compare", "mirror", "publication", "rebuild", "views"].map((name) => `${name}.test.ts`);
-  for (const f of files) writeFileSync(join(dir, "test", f), `import { appendFileSync } from "node:fs";\nimport { test } from "node:test";\ntest("runs", () => appendFileSync(process.env.RAN!, "${f}\\n"));\n`);
+  for (const f of files) writeFileSync(join(dir, "test", f), `import { appendFileSync } from "node:fs";\nimport { test } from "node:test";
+import { gzipSync } from "node:zlib";\ntest("runs", () => appendFileSync(process.env.RAN!, "${f}\\n"));\n`);
   const n = typescriptParts().length;
   const ran: string[][] = [];
   for (let i = 1; i <= n; i++) {

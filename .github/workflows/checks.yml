@@ -94,10 +94,10 @@ jobs:
       # List only exact paths no required check reads.
       MERGE_GROUP_PATH_EXEMPTIONS: ""
       CHECKS: "go typescript device-core android"
-      GO_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum **/.gitattributes .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes **/*.go **/go.mod .pnpmfile.js .pnpmfile.mjs patches/** cmd/** crl/** prooflog/** verifier/** spec/** design/copy/** design/face-contract.json design/fonts/web/** worker/container-verify.py worker/container.Dockerfile worker/container.Dockerfile.dockerignore worker/scripts/build-container.ts worker/src/** worker/site/** worker/tsconfig.json device-core/** worker/src/proof-container.ts worker/src/container-tree.ts worker/src/mirror.ts worker/src/verify.ts protocol/src/** worker/src/admin/access.ts worker/src/admin/index.ts worker/src/admin/redactions.ts worker/src/admin/routes.ts worker/src/api.ts worker/src/card-proofs-switch.ts worker/src/card-table.ts worker/src/crl-index.ts worker/src/crl-patch.ts worker/src/crl-time.ts worker/src/crl.ts worker/src/index.ts worker/src/issuers.ts worker/src/json.ts worker/src/proof-log-files.ts worker/src/proof-log.ts worker/src/rate-limit.ts worker/src/rebuild.ts worker/src/record-proof.ts worker/src/redaction-write.ts worker/src/round-budget.ts worker/src/settings.ts worker/src/submission.ts worker/src/views.ts worker/scripts/deploy.ts worker/scripts/deploy-build-checks.ts worker/scripts/face-css.ts worker/scripts/issuers-in-spec.ts worker/scripts/proof-page.ts worker/scripts/site-files.ts worker/test-build/** worker/test/access.ts worker/test/build.ts worker/test/harness.ts worker/test/records-real.test.ts worker/test/records.ts worker/test/proofs.ts worker/test/check-container.sh worker/test/container-verifier.test.ts worker/test/crl-testdata.test.ts worker/test/crls.ts worker/test/container-capacity.py worker/test/container-capacity-fixture.ts worker/test/records-spartan.test.ts worker/wrangler.jsonc circuits/card-proof/** circuits/sha256.sh circuits/download.sh web/scripts/build-wasm.sh circuits/package.json protocol/package.json studio/package.json web/package.json worker/package.json"
-      TYPESCRIPT_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum **/.gitattributes .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes **/*.go **/.npmrc **/.pnpmfile.cjs **/.pnpmfile.js **/.pnpmfile.mjs patches/** protocol/** worker/** studio/** web/** design/** docs/api/card-proof.md docs/api/card-proof/** docs/developers.md docs/playbooks/restore-redacted-account.md spec/** cmd/** crl/** prooflog/** verifier/** android/** ios/** device-core/** .github/workflows/** .github/full-flow/** .github/docs/** .github/** circuits/**"
-      DEVICE_CORE_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum **/.gitattributes .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes device-core/** spec/** crl/testdata/** web/circuits/** verifier/vk/** .github/workflows/cache.yml circuits/card-proof/** circuits/sha256.sh circuits/download.sh android/install-ci-host-deps.sh verifier/spartan-verify/** rustfmt.toml .rustfmt.toml clippy.toml .clippy.toml web/scripts/build-wasm.sh"
-      ANDROID_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum **/.gitattributes .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes android/** device-core/** circuits/card-proof/** circuits/sha256.sh circuits/download.sh spec/proof-verification.md spec/vectors/** design/fonts/** design/copy/** design/motion/** design/screens/proof-og-image.png docs/api/card-proof/** .github/workflows/cache.yml .github/workflows/gradle-retry.sh design/tokens.json design/face-contract.json design/screens/proof-og-image-over.png web/scripts/build-wasm.sh"
+      GO_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh .github/workflows/cache-summary.py worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum **/.gitattributes .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes **/*.go **/go.mod .pnpmfile.js .pnpmfile.mjs patches/** cmd/** crl/** prooflog/** verifier/** spec/** design/copy/** design/face-contract.json design/fonts/web/** worker/container-verify.py worker/container.Dockerfile worker/container.Dockerfile.dockerignore worker/scripts/build-container.ts worker/src/** worker/site/** worker/tsconfig.json device-core/** worker/src/proof-container.ts worker/src/container-tree.ts worker/src/mirror.ts worker/src/verify.ts protocol/src/** worker/src/admin/access.ts worker/src/admin/index.ts worker/src/admin/redactions.ts worker/src/admin/routes.ts worker/src/api.ts worker/src/card-proofs-switch.ts worker/src/card-table.ts worker/src/crl-index.ts worker/src/crl-patch.ts worker/src/crl-time.ts worker/src/crl.ts worker/src/index.ts worker/src/issuers.ts worker/src/json.ts worker/src/proof-log-files.ts worker/src/proof-log.ts worker/src/rate-limit.ts worker/src/rebuild.ts worker/src/record-proof.ts worker/src/redaction-write.ts worker/src/round-budget.ts worker/src/settings.ts worker/src/submission.ts worker/src/views.ts worker/scripts/deploy.ts worker/scripts/deploy-build-checks.ts worker/scripts/face-css.ts worker/scripts/issuers-in-spec.ts worker/scripts/proof-page.ts worker/scripts/site-files.ts worker/test-build/** worker/test/access.ts worker/test/build.ts worker/test/harness.ts worker/test/records-real.test.ts worker/test/records.ts worker/test/proofs.ts worker/test/check-container.sh worker/test/container-verifier.test.ts worker/test/crl-testdata.test.ts worker/test/crls.ts worker/test/container-capacity.py worker/test/container-capacity-fixture.ts worker/test/records-spartan.test.ts worker/wrangler.jsonc circuits/card-proof/** circuits/sha256.sh circuits/download.sh web/scripts/build-wasm.sh circuits/package.json protocol/package.json studio/package.json web/package.json worker/package.json"
+      TYPESCRIPT_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh .github/workflows/cache-summary.py worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum **/.gitattributes .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes **/*.go **/.npmrc **/.pnpmfile.cjs **/.pnpmfile.js **/.pnpmfile.mjs patches/** protocol/** worker/** studio/** web/** design/** docs/api/card-proof.md docs/api/card-proof/** docs/developers.md docs/playbooks/restore-redacted-account.md spec/** cmd/** crl/** prooflog/** verifier/** android/** ios/** device-core/** .github/workflows/** .github/full-flow/** .github/docs/** .github/** circuits/**"
+      DEVICE_CORE_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh .github/workflows/cache-summary.py worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum **/.gitattributes .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes device-core/** spec/** crl/testdata/** web/circuits/** verifier/vk/** .github/workflows/cache.yml circuits/card-proof/** circuits/sha256.sh circuits/download.sh android/install-ci-host-deps.sh verifier/spartan-verify/** rustfmt.toml .rustfmt.toml clippy.toml .clippy.toml web/scripts/build-wasm.sh"
+      ANDROID_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh .github/workflows/cache-summary.py worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum **/.gitattributes .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes android/** device-core/** circuits/card-proof/** circuits/sha256.sh circuits/download.sh spec/proof-verification.md spec/vectors/** design/fonts/** design/copy/** design/motion/** design/screens/proof-og-image.png docs/api/card-proof/** .github/workflows/cache.yml .github/workflows/gradle-retry.sh design/tokens.json design/face-contract.json design/screens/proof-og-image-over.png web/scripts/build-wasm.sh"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -136,6 +136,7 @@ jobs:
         run: test -z "$(gofmt -l . | tee /dev/stderr)"
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install 1.99.1 --profile minimal
+      - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: circuit-vk
         timeout-minutes: 5
@@ -143,6 +144,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/circuit-artifact-cache/vk
           key: circuit-artifacts-v1-vk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-vk
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.circuit-vk) }}
       - name: Check tracked checkout files after restoring circuit artifacts
         id: circuit-checkout
         run: changes=$(git status --porcelain --untracked-files=no) && if [ -z "$changes" ]; then echo "clean=true" >> "$GITHUB_OUTPUT"; else printf '%s\n' "Circuit cache rejected because tracked checkout files changed." "$changes"; git restore --source=HEAD --staged --worktree -- .; fi
@@ -192,6 +197,7 @@ jobs:
         run: pnpm install --frozen-lockfile --filter iamreal-protocol --filter iamreal-studio --filter iamreal-web --filter iamreal-worker
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install 1.99.1 --profile minimal
+      - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: circuit-pk
         timeout-minutes: 5
@@ -199,6 +205,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/circuit-artifact-cache/pk
           key: circuit-artifacts-v1-pk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-pk
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.circuit-pk) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: circuit-vk
         timeout-minutes: 5
@@ -206,6 +216,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/circuit-artifact-cache/vk
           key: circuit-artifacts-v1-vk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-vk
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.circuit-vk) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: circuit-witness
         timeout-minutes: 5
@@ -213,6 +227,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/circuit-artifact-cache/witness
           key: circuit-artifacts-v1-witness-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-witness
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.circuit-witness) }}
       - name: Check tracked checkout files after restoring circuit artifacts
         id: circuit-checkout
         run: changes=$(git status --porcelain --untracked-files=no) && if [ -z "$changes" ]; then echo "clean=true" >> "$GITHUB_OUTPUT"; else printf '%s\n' "Circuit cache rejected because tracked checkout files changed." "$changes"; git restore --source=HEAD --staged --worktree -- .; fi
@@ -333,16 +351,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: device-core-cargo-registry
         with:
           path: ~/.cargo/registry
           key: device-core-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" device-core-cargo-registry
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.device-core-cargo-registry) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: device-core-target
         with:
           path: device-core/target
           key: device-core-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" device-core-target
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.device-core-target) }}
       - name: Compare the vendored Spartan2 with the pinned upstream tree
         run: python3 device-core/vendor/verify-spartan2.py --fetch-attempts 3
       - name: Install m4 and zlib for the host witness and key loader
@@ -354,6 +381,7 @@ jobs:
         with:
           node-version: 22.23.4
           package-manager-cache: false
+      - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: circuit-pk
         timeout-minutes: 5
@@ -361,6 +389,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/circuit-artifact-cache/pk
           key: circuit-artifacts-v1-pk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-pk
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.circuit-pk) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: circuit-vk
         timeout-minutes: 5
@@ -368,6 +400,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/circuit-artifact-cache/vk
           key: circuit-artifacts-v1-vk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-vk
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.circuit-vk) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: circuit-witness
         timeout-minutes: 5
@@ -375,6 +411,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/circuit-artifact-cache/witness
           key: circuit-artifacts-v1-witness-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-witness
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.circuit-witness) }}
       - name: Check tracked checkout files after restoring circuit artifacts
         id: circuit-checkout
         run: changes=$(git status --porcelain --untracked-files=no) && if [ -z "$changes" ]; then echo "clean=true" >> "$GITHUB_OUTPUT"; else printf '%s\n' "Circuit cache rejected because tracked checkout files changed." "$changes"; git restore --source=HEAD --staged --worktree -- .; fi
@@ -445,36 +485,61 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: android-cargo-registry
         with:
           path: ~/.cargo/registry
           key: android-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" android-cargo-registry
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.android-cargo-registry) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: android-target-host
         with:
           path: device-core/target/release
           key: android-target-host-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" android-target-host
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.android-target-host) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: android-target-aarch64-linux-android
         with:
           path: device-core/target/aarch64-linux-android
           key: android-target-aarch64-linux-android-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" android-target-aarch64-linux-android
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.android-target-aarch64-linux-android) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: android-target-x86_64-linux-android
         with:
           path: device-core/target/x86_64-linux-android
           key: android-target-x86_64-linux-android-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" android-target-x86_64-linux-android
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.android-target-x86_64-linux-android) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: gradle-caches
         with:
           path: ~/.gradle/caches
           key: android-gradle-caches-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" gradle-caches
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.gradle-caches) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: android-gradle-wrapper
         with:
           path: ~/.gradle/wrapper
           key: android-gradle-wrapper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" android-gradle-wrapper
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.android-gradle-wrapper) }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22.23.4
@@ -490,6 +555,7 @@ jobs:
         id: native-keys
         continue-on-error: true
         run: python3 android/native-cache.py keys "$ANDROID_HOME/ndk/29.0.14206865"
+      - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: native-gmp-arm64-v8a
         if: steps.native-keys.outputs.gmp-arm64-v8a != ''
@@ -498,6 +564,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/android-native-restore/gmp-arm64-v8a
           key: ${{ steps.native-keys.outputs.gmp-arm64-v8a }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" native-gmp-arm64-v8a
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.native-gmp-arm64-v8a) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: native-witness-arm64-v8a
         if: steps.native-keys.outputs.witness-arm64-v8a != ''
@@ -506,6 +576,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/android-native-restore/witness-arm64-v8a
           key: ${{ steps.native-keys.outputs.witness-arm64-v8a }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" native-witness-arm64-v8a
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.native-witness-arm64-v8a) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: native-gmp-x86_64
         if: steps.native-keys.outputs.gmp-x86_64 != ''
@@ -514,6 +588,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/android-native-restore/gmp-x86_64
           key: ${{ steps.native-keys.outputs.gmp-x86_64 }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" native-gmp-x86_64
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.native-gmp-x86_64) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: native-witness-x86_64
         if: steps.native-keys.outputs.witness-x86_64 != ''
@@ -522,6 +600,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/android-native-restore/witness-x86_64
           key: ${{ steps.native-keys.outputs.witness-x86_64 }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" native-witness-x86_64
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.native-witness-x86_64) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: circuit-pk
         timeout-minutes: 5
@@ -529,6 +611,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/circuit-artifact-cache/pk
           key: circuit-artifacts-v1-pk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-pk
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.circuit-pk) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: circuit-witness
         timeout-minutes: 5
@@ -536,6 +622,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/circuit-artifact-cache/witness
           key: circuit-artifacts-v1-witness-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-witness
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.circuit-witness) }}
       - name: Check tracked checkout files after restoring circuit artifacts
         id: circuit-checkout
         run: changes=$(git status --porcelain --untracked-files=no) && if [ -z "$changes" ]; then echo "clean=true" >> "$GITHUB_OUTPUT"; else printf '%s\n' "Circuit cache rejected because tracked checkout files changed." "$changes"; git restore --source=HEAD --staged --worktree -- .; fi
@@ -575,26 +665,43 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: android-cargo-registry
         with:
           path: ~/.cargo/registry
           key: android-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" android-cargo-registry
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.android-cargo-registry) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: android-target-host
         with:
           path: device-core/target/release
           key: android-target-host-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" android-target-host
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.android-target-host) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: gradle-caches
         with:
           path: ~/.gradle/caches
           key: android-gradle-caches-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" gradle-caches
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.gradle-caches) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: android-gradle-wrapper
         with:
           path: ~/.gradle/wrapper
           key: android-gradle-wrapper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" android-gradle-wrapper
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.android-gradle-wrapper) }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22.23.4
@@ -606,6 +713,7 @@ jobs:
         run: rustup toolchain install
       - name: Install the parts of the Android SDK that android/app/build.gradle.kts names
         run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;29.0.14206865" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+      - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: circuit-pk
         timeout-minutes: 5
@@ -613,6 +721,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/circuit-artifact-cache/pk
           key: circuit-artifacts-v1-pk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-pk
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.circuit-pk) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: circuit-witness
         timeout-minutes: 5
@@ -620,6 +732,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/circuit-artifact-cache/witness
           key: circuit-artifacts-v1-witness-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-witness
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.circuit-witness) }}
       - name: Check tracked checkout files after restoring circuit artifacts
         id: circuit-checkout
         run: changes=$(git status --porcelain --untracked-files=no) && if [ -z "$changes" ]; then echo "clean=true" >> "$GITHUB_OUTPUT"; else printf '%s\n' "Circuit cache rejected because tracked checkout files changed." "$changes"; git restore --source=HEAD --staged --worktree -- .; fi

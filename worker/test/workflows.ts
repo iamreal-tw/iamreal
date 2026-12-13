@@ -289,6 +289,7 @@ export const BROWSER_PATHS: readonly string[] = [
   "device-core/**",
   ...ROOT_FILES_PATHS,
   ".github/workflows/browser-fonts.sh",
+  ".github/workflows/cache-summary.py",
   ".github/workflows/checks-browser.yml",
 ];
 
@@ -339,6 +340,7 @@ export const IOS_PUSH_PATHS: readonly string[] = [
   "pnpm-workspace.yaml",
   ...ROOT_FILES_PATHS,
   ".github/workflows/cache.yml",
+  ".github/workflows/cache-summary.py",
   ".github/workflows/checks-ios.yml",
 ];
 /** On pull requests, limit copy to what the app carries or its tests read.
@@ -1322,6 +1324,7 @@ const gatedIf = (output: string): string => `always() && (needs.changes.result !
 export const EVERY_CHECK_PATHS: readonly string[] = [
   ".github/workflows/checks.yml",
   ".github/workflows/changed-paths.sh",
+  ".github/workflows/cache-summary.py",
   "worker/test/workflows.ts",
   "worker/test/workflows.test.ts",
   "pnpm-lock.yaml",
@@ -1638,6 +1641,7 @@ export const ANDROID_FLOW_PATHS: readonly string[] = [
   "worker/test/access.ts",
   "web/test/e2e/worker-site.ts",
   "web/test/fixtures/**",
+  ".github/workflows/cache-summary.py",
   ...[...ANDROID_FLOW_SCRIPTS, ANDROID_FLOW_WORKFLOW].map((f) => `.github/workflows/${f}`),
 ];
 /**

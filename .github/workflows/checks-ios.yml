@@ -32,7 +32,10 @@
 # worker/test/workflows.ts.
 #
 # ios/build-core.sh rebuilds the pinned circom artifacts and native Rust,
-# C++ and GMP libraries. The iOS harness records the simulator's proof
+# C++ and GMP libraries once in ios-card-proof-build. Its artifact ID and
+# digest also work on retries of the consumers alone. The iPhone build
+# uses the same circom sources but compiles for its own SDK and target.
+# The iOS harness records the simulator's proof
 # frames and publishes the test log. The Linux job verifies both using the
 # checkout's spartan-verify and independent Go command.
 #
@@ -133,6 +136,7 @@ on:
       - .cargo/config.toml
       - .gitattributes
       - .github/workflows/cache.yml
+      - .github/workflows/cache-summary.py
       - .github/workflows/checks-ios.yml
   push:
     branches:
@@ -180,6 +184,7 @@ on:
       - .cargo/config.toml
       - .gitattributes
       - .github/workflows/cache.yml
+      - .github/workflows/cache-summary.py
       - .github/workflows/checks-ios.yml
   workflow_dispatch:
 
@@ -223,9 +228,10 @@ jobs:
         run: bash .github/workflows/changed-paths.sh
 
   ios-tests:
-    needs: changes
+    needs:
+      - changes
+      - ios-card-proof-build
     runs-on: xcode-27
-    # A cold Rust build and XCTest each took about 20 minutes, before the six-minute check-app tests.
     timeout-minutes: 55
     steps:
       - name: Wait until the runner reaches github.com
@@ -233,22 +239,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: ios-cargo-registry
+      - name: Require the simulator artifact ID
+        env:
+          CORE_ID: ${{ needs.ios-card-proof-build.outputs.core-id }}
+        run: '[[ "$CORE_ID" =~ ^[0-9]+$ ]]'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: ~/.cargo/registry
-          key: ios-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: ios-target
-        with:
-          path: device-core/target
-          key: ios-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
-      - name: Install the Rust of rust-toolchain.toml, with the simulator's target
-        working-directory: device-core
-        run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
-      - name: Build device-core/ for the simulator
-        working-directory: ios
-        run: ./build-core.sh simulator
+          artifact-ids: ${{ needs.ios-card-proof-build.outputs.core-id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/ios-simulator-core
+      - name: Verify and install the simulator inputs
+        env:
+          CORE_SHA256: ${{ needs.ios-card-proof-build.outputs.core-sha256 }}
+        run: XCODE_VERSION="$(xcodebuild -version)" python3 ios/ci-simulator-core.py tests
       - name: Build the app and run its tests in the simulator
         working-directory: ios
         run: xcodebuild -project IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build test
@@ -276,7 +279,9 @@ jobs:
           overwrite: true
 
   ios-builds:
-    needs: changes
+    needs:
+      - changes
+      - ios-card-proof-build
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
@@ -285,30 +290,46 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: ios-cargo-registry
         with:
           path: ~/.cargo/registry
           key: ios-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" ios-cargo-registry
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.ios-cargo-registry) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: ios-target
         with:
           path: device-core/target
           key: ios-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
-      - name: Install the Rust of rust-toolchain.toml, with the simulator's target
-        working-directory: device-core
-        run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
-      - name: Build device-core/ for the simulator
-        working-directory: ios
-        run: ./build-core.sh simulator
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" ios-target
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.ios-target) }}
+      - name: Require the simulator artifact ID
+        env:
+          CORE_ID: ${{ needs.ios-card-proof-build.outputs.core-id }}
+        run: '[[ "$CORE_ID" =~ ^[0-9]+$ ]]'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.ios-card-proof-build.outputs.core-id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/ios-simulator-core
+      - name: Verify and install the simulator inputs
+        env:
+          CORE_SHA256: ${{ needs.ios-card-proof-build.outputs.core-sha256 }}
+        run: XCODE_VERSION="$(xcodebuild -version)" python3 ios/ci-simulator-core.py builds
       - name: Build the release configuration, with its checks
         working-directory: ios
         run: xcodebuild -project IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build -configuration Release build
       # The production app and the test app for an iPhone, archived as upload-ios.yml and upload-ios-test.yml archive them (ios/archive.sh, which
       # runs ios/check-archive.sh on what it made), each followed by the test of that check (ios/check-archive-test.sh), skipped as the one above.
-      - name: Add the iPhone's target to the Rust of rust-toolchain.toml
+      - name: Install the Rust of rust-toolchain.toml, with the iPhone target
         working-directory: device-core
-        run: rustup target add aarch64-apple-ios
+        run: rustup toolchain install && rustup target add aarch64-apple-ios
       - name: Build device-core/ for the iPhone
         working-directory: ios
         run: ./build-core.sh device
@@ -328,6 +349,9 @@ jobs:
         run: ./check-archive-test.sh --test-app build/IamrealApp-test.xcarchive 2026.1.1 1000001
 
   ios-card-proof-build:
+    outputs:
+      core-id: ${{ steps.core-upload.outputs.artifact-id }}
+      core-sha256: ${{ steps.core-digest.outputs.sha256 }}
     runs-on: xcode-27
     timeout-minutes: 75
     env:
@@ -339,22 +363,41 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: ios-cargo-registry
         with:
           path: ~/.cargo/registry
           key: ios-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" ios-cargo-registry
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.ios-cargo-registry) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: ios-target
         with:
           path: device-core/target
           key: ios-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" ios-target
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.ios-target) }}
       - name: Install the Rust of rust-toolchain.toml, with the simulator's target
         working-directory: device-core
         run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
       - name: Build device-core/ for the simulator
         working-directory: ios
         run: ./build-core.sh simulator
+      - name: Stage and hash the simulator inputs
+        id: core-digest
+        run: XCODE_VERSION="$(xcodebuild -version)" python3 ios/ci-simulator-core.py stage
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: core-upload
+        with:
+          name: ios-simulator-core-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ios-simulator-core
+          if-no-files-found: error
+          retention-days: 7
       - name: Build the app and its tests for the simulator
         working-directory: ios
         run: xcodebuild -project IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build build-for-testing
@@ -457,6 +500,7 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install 1.99.1
+      - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: circuit-vk
         timeout-minutes: 5
@@ -464,6 +508,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/circuit-artifact-cache/vk
           key: circuit-artifacts-v1-vk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-vk
+        if: always()
+        env:
+          RESTORE: ${{ toJSON(steps.circuit-vk) }}
       - name: Check tracked checkout files after restoring circuit artifacts
         id: circuit-checkout
         run: changes=$(git status --porcelain --untracked-files=no) && if [ -z "$changes" ]; then echo "clean=true" >> "$GITHUB_OUTPUT"; else printf '%s\n' "Circuit cache rejected because tracked checkout files changed." "$changes"; git restore --source=HEAD --staged --worktree -- .; fi

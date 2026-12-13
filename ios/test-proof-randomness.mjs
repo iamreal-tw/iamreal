@@ -30,7 +30,7 @@ mkdirSync(new URL("../web/test-output/", import.meta.url), { recursive: true });
 mkdirSync(out);
 const frames = [];
 try {
-  for (const [bits, test] of [["2048", "testG2"], ["4096", "testG3"]]) {
+  const cases = ["2048", "4096"].map((bits) => {
     const circuit = `card_proof_rs${bits}`;
     const row = spec.split("\n").find((line) => line.startsWith(`| \`${circuit}\` |`));
     assert.ok(row, `no verifier specification for ${circuit}`);
@@ -40,13 +40,19 @@ try {
     const inputs = Buffer.concat(fixture.publicInputs.map((hex) => Buffer.from(hex.slice(2), "hex")));
     writeFileSync(new URL(`${circuit}.json`, out), JSON.stringify({ ...fixture, verificationKeyHash: digest }));
 
-    execFileSync("xcodebuild", [
-      ...build, "-destination", destination,
-      ...(resultDirectory ? ["-resultBundlePath", resolve(resultDirectory, `ios-mask-${test}.xcresult`)] : []),
-      "-parallel-testing-enabled", "NO", "-test-iterations", "2", "-test-repetition-relaunch-enabled", "YES",
-      `-only-testing:IamrealAppTests/ProofRandomnessTests/${test}`,
-      "test-without-building",
-    ], { cwd: ios, stdio: "inherit" });
+    return { circuit, inputs, proofBytes };
+  });
+
+  execFileSync("xcodebuild", [
+    ...build, "-destination", destination,
+    ...(resultDirectory ? ["-resultBundlePath", resolve(resultDirectory, "ios-mask-both.xcresult")] : []),
+    "-parallel-testing-enabled", "NO", "-test-iterations", "2", "-test-repetition-relaunch-enabled", "YES",
+    "-only-testing:IamrealAppTests/ProofRandomnessTests/testG2",
+    "-only-testing:IamrealAppTests/ProofRandomnessTests/testG3",
+    "test-without-building",
+  ], { cwd: ios, stdio: "inherit" });
+
+  for (const { circuit, inputs, proofBytes } of cases) {
     const files = readdirSync(out).filter((name) => name.startsWith(`${circuit}-`) && name.endsWith(".proof"));
     assert.equal(files.length, 2, `${circuit}: expected proofs from two distinct app processes`);
     const proofs = files.map((file) => readFileSync(new URL(file, out)));

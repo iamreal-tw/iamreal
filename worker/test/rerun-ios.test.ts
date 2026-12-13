@@ -155,6 +155,20 @@ test("rerun-ios.sh: retries untaken jobs in the split proof flow and preserves r
   assert.equal(rerun(t, { jobs: [...common, on(proofBuild, "success"), proofSkipped, verifierSkipped] }).reran, false);
 });
 
+test("rerun-ios.sh: a missing runner for the shared simulator build blocks both consumers (#1379)", (t) => {
+  const build = { ...JOB, name: "ios-card-proof-build" };
+  const blocked = ["ios-tests", "ios-builds", "ios-card-proof", "ios-card-proof-verify"].map(name => ({ ...SKIPPED, name }));
+  const jobs = [CHANGES, CHECK, SKIPPED, ...blocked];
+  assert.equal(rerun(t, { jobs: [...jobs, build] }).reran, true);
+  for (const conclusion of ["failure", "cancelled", "success"]) {
+    assert.equal(rerun(t, { jobs: [...jobs, on(build, conclusion)] }).reran, false);
+  }
+  for (const job of [CHANGES, ...blocked]) {
+    assert.equal(rerun(t, { jobs: [...jobs.filter(j => j !== job), build] }).reran, false);
+    assert.equal(rerun(t, { jobs: [...jobs.map(j => j === job ? on(j, "failure") : j), build] }).reran, false);
+  }
+});
+
 test("rerun-ios.sh: any other run is left as it is", (t) => {
   for (const [what, given] of Object.entries<Parameters<typeof rerun>[1]>({
     "already run again": { run: { run_attempt: 2 } },

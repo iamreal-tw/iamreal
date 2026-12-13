@@ -1,6 +1,10 @@
 ## 快取（#203、#838、#1380）
 
-`device-core`、`android-apk`、`android-jvm`、`ios-tests`、`ios-builds`、`ios-card-proof-build` 還原 `main` 的 Cargo 快取。每日 iOS 完整流程的建置工作還原相同的 iOS 快取。`android-apk` 和 `build-app`（`android-flow.yml`）還原相同的六份 Cargo／Gradle 快取。`android-jvm` 用同鍵還原 Cargo registry、Host target、Gradle caches 和 wrapper。兩份 Android 交叉編譯 target 由 `android-apk` 和 `build-app` 使用。
+`device-core`、`android-apk`、`android-jvm`、`ios-builds`、`ios-card-proof-build` 還原 `main` 的 Cargo 快取。每日 iOS 完整流程的建置工作還原相同的 iOS 快取。`android-apk` 和 `build-app`（`android-flow.yml`）還原相同的六份 Cargo／Gradle 快取。`android-jvm` 用同鍵還原 Cargo registry、Host target、Gradle caches 和 wrapper。兩份 Android 交叉編譯 target 由 `android-apk` 和 `build-app` 使用。
+
+每份快取的還原結果、秒數和鍵列在工作的摘要。看 `hit` 或 `miss` 判斷有沒有命中，步驟清單顯示 0 秒也可能已下載。秒數從還原前量到還原後，含 runner 切換步驟的時間。`skipped` 表示沒有嘗試還原。命中後，電路和原生產物仍須通過檢查才能用。寫入工作的還原結果也只代表讀取，寫入要看存檔步驟的紀錄。
+
+`checks-ios.yml` 的 `ios-tests` 和 `ios-builds` 從同一次執行的 `ios-card-proof-build` 拿模擬器建置（#1379）。用產出工作的 artifact ID 下載，重跑其中一個工作也能拿到同一份。`ios/ci-simulator-core.py` 限定檔名，核對涵蓋執行編號、提交、Xcode 版本、檔名與內容的 SHA-256，才放到各自的建置目錄。一般測試用測試發證機構版本，Release 用正式版本。手機建置沿用電路輸出，另編 iPhone 的原生函式庫。
 
 五份 `target/` 快取只存依賴的產物與指紋。每個讀取工作都從自己的 checkout 建置 `checks` 和 `prover`。只改兩個 crate 的原始碼仍用同一個鍵，改它們的 `Cargo.toml` 則會換鍵。測試、`cargo clippy` 和 Android 的 lint 每次照跑。四個上傳 app 的工作流程（`upload-*.yml`）每次從頭編（`cache-mode: none`）。
 
@@ -45,7 +49,7 @@
 | | `android-target-x86_64-linux-android` | `device-core/target/x86_64-linux-android` | 模擬器目標的編譯依賴 |
 | | `android-gradle-caches` | `~/.gradle/caches` | Gradle 下載的外掛和程式庫，和它從中做出來的東西（轉換過的程式庫、編好的建置腳本） |
 | | `android-gradle-wrapper` | `~/.gradle/wrapper` | wrapper 下載的 Gradle 9.9.1 |
-| `ios-tests`、`ios-builds`、`ios-card-proof-build`（含每日完整流程） | `ios-cargo-registry` | `~/.cargo/registry` | 同上，iOS 的建置用到的那些 |
+| `ios-builds`、`ios-card-proof-build`（含每日完整流程） | `ios-cargo-registry` | `~/.cargo/registry` | 同上，iOS 的建置用到的那些 |
 | | `ios-target` | `device-core/target` | 模擬器、模擬器測試（`target/test-issuers`）和 iPhone 的編譯依賴，含在 Mac 上執行的依賴建置腳本與程序巨集 |
 
 `~/.gradle` 只存 `caches` 和 `wrapper`，不存整個目錄：裡面還有 init script（`init.d/`，每次建置都會先跑）和 `gradle.properties`，Gradle 的文件提醒「A shared cache directory that carries init scripts across jobs is a persistence vector」（[Securing the Build Tool](https://docs.gradle.org/current/userguide/securing_build_tool.html#sec:init_scripts)，2026-11-21 讀）。`android` 的兩個工作都用 `--no-daemon`，存快取的時候沒有 Gradle 還在跑、拿著鎖；`actions/cache` 的範例提醒「Ensure no Gradle daemons are running anymore when your workflow completes. Creating the cache package might fail due to locks being held by Gradle」（[examples.md 的 Java - Gradle](https://github.com/actions/cache/blob/v6.1.0/examples.md#java---gradle)，2026-11-21 讀）。`cache-android` 在 Gradle 建置完成後、清理 Rust 的 `target/` 之前，刪掉 `~/.gradle/caches` 裡的 `*.lock` 和 `gc.properties`：Gradle 講複製它的依賴快取時寫「Do not copy the `*.lock` or `gc.properties` files if they exist.」（[Dependency caching 的 Copying and reusing the cache](https://docs.gradle.org/current/userguide/dependency_caching.html#sec:cache-copy)，2026-11-21 讀）。
