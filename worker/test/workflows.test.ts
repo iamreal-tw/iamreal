@@ -950,7 +950,7 @@ test("checks.yml compares the endpoints of the event and gives every check its p
   assert.equal(env.BASE_SHA, "${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}");
   assert.equal(env.HEAD_SHA, "${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}");
   assert.equal(env.MERGE_GROUP_PATH_EXEMPTIONS, "");
-  assert.deepEqual(changes.outputs, Object.fromEntries(REQUIRED_CHECKS.map((check) => [check, `\${{ steps.paths.outputs.${check} }}`])));
+  assert.deepEqual(changes.outputs, Object.fromEntries(["backoffice", "backoffice-web", ...REQUIRED_CHECKS].map((check) => [check, `\${{ steps.paths.outputs.${check} }}`])));
   const [checkout, paths] = changes.steps as Record<string, Yaml>[];
   assert.equal(checkout!.uses, `actions/checkout@${ACTIONS["actions/checkout"]!.sha}`);
   assert.deepEqual(checkout!.with, { "persist-credentials": "false", "fetch-depth": "0" });
@@ -2537,6 +2537,39 @@ const typescriptParts = (): { shard: string; checks: string[] }[] =>
 /** The command that runs a part's share of worker/'s tests. */
 const workerTestShard = (): string => stepsOf(C, "typescript-parts").find((s) => s.run?.includes("--test-shard"))!.run!;
 
+test("only a successful backoffice classification narrows the TypeScript parts (#1611)", () => {
+  const parts = jobsOf(C)["typescript-parts"]!;
+  const env = parts.env as Record<string, string>;
+  assert.equal(env.BACKOFFICE, "${{ needs.changes.result == 'success' && contains(fromJSON('[\"studio\",\"admin\",\"both\"]'), needs.changes.outputs.backoffice) && needs.changes.outputs.backoffice || '' }}");
+  const steps = stepsOf(C, "typescript-parts");
+  for (const step of steps.filter((s) => s.run?.includes("for check in") || s.name === "worker/ test, this part's share of the test files")) {
+    assert.equal(step.if, "env.BACKOFFICE == ''");
+  }
+  const selected = steps.filter((s) => s.if?.startsWith("env.BACKOFFICE != ''"));
+  assert.deepEqual(selected.map((s) => [s.if, s.run]).slice(0, 3), [
+    ["env.BACKOFFICE != '' && env.BACKOFFICE != 'admin' && matrix.shard == '1/3'", "pnpm --dir studio run typecheck"],
+    ["env.BACKOFFICE != '' && env.BACKOFFICE != 'studio' && matrix.shard == '2/3'", "pnpm --dir worker run typecheck"],
+    ["env.BACKOFFICE != '' && needs.changes.outputs.backoffice-web == 'true' && matrix.shard == '3/3'", "pnpm --dir web run typecheck"],
+  ]);
+  const tests = selected.slice(3);
+  assert.deepEqual(tests.map((s) => s["working-directory"]), ["studio", "studio", "worker", "worker"]);
+  assert.deepEqual(tests.map((s) => s.if), ["env.BACKOFFICE != '' && env.BACKOFFICE != 'admin'", "env.BACKOFFICE != '' && env.BACKOFFICE == 'admin'", "env.BACKOFFICE != ''", "env.BACKOFFICE != '' && env.BACKOFFICE != 'studio'"]);
+  const shard = 'node --experimental-strip-types --test --test-shard="$SHARD" ';
+  assert.equal(tests[0]!.run, shard + "test/*.test.ts");
+  const [studio, shared, admin] = tests.slice(1).map((step) => {
+    assert.ok(step.run!.startsWith(shard));
+    const cwd = join(REPO, step["working-directory"]!);
+    const files = execFileSync("bash", ["-c", 'printf "%s\\n" ' + step.run!.slice(shard.length)], { cwd, encoding: "utf8" }).trim().split("\n");
+    for (const file of files) assert.ok(existsSync(join(cwd, file)), file);
+    return files;
+  });
+  for (const name of ["apart", "copy", "listing", "publish", "studio-hold"]) assert.ok(studio!.includes(`test/${name}.test.ts`));
+  for (const name of ["for-studio", "studio-hold", "studio-publish", "studio-unlist", "font"]) assert.ok(shared!.includes(`test/${name}.test.ts`));
+  for (const name of ["admin", "face-patrol-admin", "redaction-operation", "bundle", "style-sheet", "face-uses"]) assert.ok(admin!.includes(`test/${name}.test.ts`));
+  for (const step of tests) assert.deepEqual(step.env, { SHARD: "${{ matrix.shard }}" });
+  for (const step of selected) assert.equal(step["continue-on-error"], undefined);
+});
+
 test("the parts of the typescript check are the typecheck and the tests of the four packages, each once, worker/'s tests in as many shares as there are parts (#1070)", () => {
   const scripts = (dir: string): Record<string, string> => (JSON.parse(readFileSync(join(REPO, dir, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
   const packages = ["protocol", "worker", "studio", "web"];
@@ -3299,6 +3332,10 @@ function listsOfTheChangesJob(file: string = C, checks: readonly string[] = REQU
   const lists = Object.fromEntries(Object.entries(doc.jobs[CHANGES_JOB]!.env).filter(([k]) => k === "CHECKS" || k.endsWith("_PATHS")));
   assert.deepEqual(lists.CHECKS, checks.join(" "));
   assert.deepEqual(Object.keys(lists), ["CHECKS", ...checks.map(pathsEnvName)]);
+  if (file === C) {
+    const { STUDIO_FILES, ADMIN_FILES } = doc.jobs[CHANGES_JOB]!.env;
+    return { ...lists, STUDIO_FILES: STUDIO_FILES!, ADMIN_FILES: ADMIN_FILES! };
+  }
   return lists;
 }
 
@@ -3390,7 +3427,11 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     ["verifying the declaration in a card proof", ["worker/src/record-proof.ts"], ["go", "typescript"]],
     ["the protocol's account checks and proof log format", ["protocol/src/record.ts"], ["go", "typescript"]],
     ["the proof log's publication", ["worker/src/proof-log.ts"], ["go", "typescript"]],
-    ["applying an admin redaction", ["worker/src/admin/redactions.ts"], ["go", "typescript"]],
+    ["an admin change with shared code", ["worker/src/admin/redactions.ts", "worker/src/index.ts"], ["go", "typescript"]],
+    ["a new file in the admin directory", ["worker/src/admin/new.ts"], ["go", "typescript"]],
+    ["studio with an unclassified path", ["studio/src/index.ts", "unknown.md"], ["typescript"], ALL],
+    ["studio with a shared file", ["studio/src/index.ts", "pnpm-lock.yaml"], ALL],
+    ["outside to inside", [move("crl/old.go", "studio/src/account.ts")], ["go", "typescript"]],
     ...[
       "worker/src/slot-json.ts", "worker/src/card-table.ts", "worker/src/local-cache.ts",
       "worker/scripts/deploy-build-checks.ts", "worker/scripts/face-css.ts",
@@ -3451,6 +3492,25 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
       runs,
       what,
     );
+  }
+
+  // Only a nonempty diff entirely inside the exact lists can narrow the TypeScript suite.
+  for (const [what, files, scope] of [
+    ["studio", ["studio/src/index.ts", "studio/test/works.test.ts", "design/copy/studio.md"], "studio"],
+    ["admin", ["worker/src/admin/redactions.ts", "worker/admin-ui/faces.tsx", "design/copy/admin.md"], "admin"],
+    ["both", ["studio/src/index.ts", "worker/admin-ui/accounts.css"], "both"],
+    ["studio browser", ["web/test/worker-studio.ts"], "studio"],
+    ["shared frame", ["worker/src/admin/frame.ts"], "both"],
+  ] as const) {
+    git("checkout", "--quiet", "--force", "-B", "pr", fork);
+    for (const file of files) write(file, "changed\n");
+    const tip = commit(what);
+    for (const [event, from] of [["pull_request", base], ["merge_group", fork]] as const) {
+      const result = run({ EVENT_NAME: event, BASE_SHA: from, HEAD_SHA: tip });
+      assert.equal(result.status, 0, result.log);
+      assert.deepEqual(result.outputs, { ...every("false"), typescript: "true", backoffice: scope, "backoffice-web": String(files.some((file) => file.startsWith("web/"))) }, result.log);
+    }
+    assert.deepEqual(run({ EVENT_NAME: "push", BASE_SHA: fork, HEAD_SHA: tip }).outputs, every("true"));
   }
 
   // A file name is the pull request's to choose: one with a new line and `::` in it must not reach

@@ -20,13 +20,16 @@
 #                       worker/test/workflows.ts
 #   MERGE_GROUP_PATH_EXEMPTIONS  exact paths, separated by spaces, exempt from
 #                              the merge group's unknown-path fallback
+#   STUDIO_FILES, ADMIN_FILES  exact files eligible for the narrower suites
+#                              in checks.yml only (#1611)
 #   GITHUB_OUTPUT       where `<check>=true` or `<check>=false` is written
 #
 # On pull_request, diff BASE...HEAD to compare the PR's head with its merge
 # base, as GitHub's paths filter does. On merge_group, diff BASE..HEAD to
 # compare the two trees and include every PR in the group. A merge group
 # with any path outside all check lists and the explicit exemptions runs
-# every check. Otherwise a check runs when a changed path matches its list.
+# every check. Only an entirely backoffice diff overrides the usual path
+# lists. Otherwise a check runs when a changed path matches its list.
 # Renames count under both names. Other events run every check.
 #
 # A pattern is matched against the whole path from the repository's root,
@@ -102,6 +105,45 @@ for check in $checks; do
   done
   all_patterns="$all_patterns $patterns"
 done
+
+# Match whole file names, including both sides of a rename. A new file
+# beside a reviewed one must still go through the normal lists.
+backoffice_only() {
+  local file path studio=false admin=false matched
+  [ -s "$changed" ] && [ -n "${STUDIO_FILES-}" ] && [ -n "${ADMIN_FILES-}" ] || return 1
+  while IFS= read -r -d '' file; do
+    matched=false
+    for path in $STUDIO_FILES; do
+      if [ "$file" = "$path" ]; then studio=true; matched=true; break; fi
+    done
+    for path in $ADMIN_FILES; do
+      if [ "$file" = "$path" ]; then admin=true; matched=true; break; fi
+    done
+    "$matched" || return 1
+    case "$file" in web/*) web=true ;; esac
+  done < "$changed"
+  if "$studio" && "$admin"; then scope=both
+  elif "$studio"; then scope=studio
+  elif "$admin"; then scope=admin
+  else return 1
+  fi
+}
+
+web=false
+if backoffice_only; then
+  echo "backoffice=$scope" >> "$GITHUB_OUTPUT"
+  echo "backoffice-web=$web" >> "$GITHUB_OUTPUT"
+  for check in $checks; do
+    if [ "$check" = typescript ]; then
+      echo "$check=true" >> "$GITHUB_OUTPUT"
+      echo "$check: runs (backoffice only: $scope)"
+    else
+      echo "$check=false" >> "$GITHUB_OUTPUT"
+      echo "$check: skipped (backoffice only)"
+    fi
+  done
+  exit 0
+fi
 
 if [ "$EVENT_NAME" = merge_group ]; then
   while IFS= read -r -d '' file; do
