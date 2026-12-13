@@ -46,7 +46,7 @@ function jobs(r: Run, base = "-", cold = true, source = "20.1") {
   }));
 }
 
-function fixture(t: TestContext, registered = true) {
+function fixture(t: TestContext, registered = true, reconciled = true) {
   const cwd = mkdtempSync(join(tmpdir(), "verified-commit-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const env = {
@@ -67,7 +67,8 @@ function fixture(t: TestContext, registered = true) {
   }
   const reader = join(folder, "verified_commit.py");
   const script = readFileSync(join(root, reader), "utf8");
-  write(reader, registered ? script.replace("FULL_ID = None", "FULL_ID = 42") : script);
+  const configured = registered ? script.replace("FULL_ID = None", "FULL_ID = 42") : script;
+  write(reader, reconciled ? configured.replace("def index_complete(sha):", "def index_complete(sha):\n    return True") : configured);
   write("gh", `#!/usr/bin/env python3
 import json, sys
 assert sys.argv[1:6] == ["api", "--hostname", "github.com", "--method", "GET"]
@@ -87,7 +88,8 @@ with open("pages.json") as f:
     return sha;
   }
   function add(r: Run, list = jobs(r)) {
-    const key = `workflows/${r.workflow_id}/runs?branch=main&event=push&per_page=100&page=1`;
+    const filter = r.path.endsWith("/" + android) ? "&event=push" : "";
+    const key = `workflows/${r.workflow_id}/runs?branch=main${filter}&per_page=100&page=1`;
     const page = (pages[key] ??= { total_count: 0, workflow_runs: [] as Run[] }) as { total_count: number; workflow_runs: Run[] };
     page.total_count++;
     page.workflow_runs.push(r);
@@ -137,6 +139,7 @@ test("latest uses first-parent order, not run order, and keeps V when the new ca
   assert.equal(exact.base, v);
   assert.equal(exact.workflows["checks-circuits.yml"].state, "not_applicable");
   newer.conclusion = "failure";
+  assert.equal(query("latest", s).reason, "conflicting_results");
   list.find(j => j.name === "checks.yml / go")!.conclusion = "failure";
   assert.equal(query("exact", s).state, "failure");
   assert.equal(query("latest", s).sha, v);
@@ -182,7 +185,7 @@ test("native push results distinguish full success, failure, pending, unexplaine
   const { add, query, s, pages } = fixture(t);
   const native = run(s, 20, android);
   const list = add(native);
-  pages["workflows/42/runs?branch=main&event=push&per_page=100&page=1"] = { total_count: 0, workflow_runs: [] };
+  pages["workflows/42/runs?branch=main&per_page=100&page=1"] = { total_count: 0, workflow_runs: [] };
   const read = () => query("android", s);
   assert.equal(read().state, "success");
   assert.equal(read().supplement.state, "none");
@@ -190,6 +193,8 @@ test("native push results distinguish full success, failure, pending, unexplaine
   item.conclusion = "skipped";
   assert.equal(read().state, "unknown");
   native.conclusion = "failure";
+  assert.equal(read().reason, "conflicting_results");
+  item.conclusion = "failure";
   assert.equal(read().state, "failure");
   native.status = "in_progress";
   assert.equal(read().state, "in_progress");
@@ -278,7 +283,7 @@ test("a second page can contain either the only matching round or a conflicting 
   const r = run(s);
   add(r);
   add(run(s, 20, android));
-  const key = "workflows/42/runs?branch=main&event=push&per_page=100&page=";
+  const key = "workflows/42/runs?branch=main&per_page=100&page=";
   const older = Array.from({ length: 100 }, (_, i) => run("a".repeat(40), 100 + i));
   pages[key + 1] = { total_count: 101, workflow_runs: older };
   pages[key + 2] = { total_count: 101, workflow_runs: [r] };
@@ -371,4 +376,32 @@ test("job pagination, changed attempts, contradictory reruns and incomplete scre
   pages["runs/10/attempts/2"] = r;
   pages["runs/10/attempts/2/jobs?per_page=100&page=1"] = { total_count: 0, jobs: [] };
   assert.equal(query("latest", s).reason, "conflicting_attempts");
+});
+
+test("unproven retention and indexing prevent both absence claims even with checks and adjacent runs", (t) => {
+  const { s, add, commit, query, pages } = fixture(t, true, false);
+  const gap = commit();
+  const upper = commit();
+  add(run(s, 20, android));
+  add(run(upper, 21, android));
+  const checks = { ...run(gap, 30, "checks.yml"), workflow_id: 424552313 };
+  const key = `runs?head_sha=${gap}&event=push&branch=main&per_page=100&page=1`;
+  pages["workflows/440151146/" + key] = { total_count: 0, workflow_runs: [] };
+  pages[key] = { total_count: 1, workflow_runs: [checks] };
+  pages["workflows/42/runs?branch=main&per_page=100&page=1"] = { total_count: 0, workflow_runs: [] };
+  const result = query("android", upper, gap);
+  assert.equal(result.reason, "insufficient_evidence");
+  assert.equal(result.supplement.state, "unknown");
+  const round = run(gap);
+  add(round, jobs(round, "-", true, "supplement"));
+  assert.equal(query("exact", upper, gap).state, "unknown");
+});
+
+test("a schedule at a different default head cannot be silently excluded from supplement lookup", (t) => {
+  const { s, add, commit, query } = fixture(t);
+  const upper = commit();
+  add(run(s, 20, android));
+  const scheduled = { ...run(upper), event: "schedule" };
+  add(scheduled, jobs(scheduled, "-", true, "supplement"));
+  assert.equal(query("android", upper, s).supplement.reason, "wrong_source");
 });

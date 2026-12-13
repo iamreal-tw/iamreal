@@ -4,6 +4,7 @@ import json
 import re
 import subprocess
 import sys
+from collections import namedtuple
 from functools import lru_cache
 from pathlib import Path
 
@@ -77,19 +78,26 @@ def source(run):
     return dict(run_id=rid, attempt=attempt, url=f"https://github.com/{REPO}/actions/runs/{rid}/attempts/{attempt}")
 
 
-def check_identity(run, file):
+def check_push(run):
     require(run["repository"]["full_name"] == REPO and run["head_repository"]["full_name"] == REPO
-            and run["workflow_id"] == IDS[file] and number(IDS[file])
-            and run["path"] == ".github/workflows/" + file
             and run["head_branch"] == "main" and run["event"] == "push"
+            and number(run["workflow_id"])
             and re.fullmatch(SHA, run["head_sha"]) and number(run["id"]) and number(run["run_attempt"]),
             "wrong_source")
+
+
+def check_identity(run, file):
+    check_push(run)
+    require(run["workflow_id"] == IDS[file] and run["path"] == ".github/workflows/" + file, "wrong_source")
 
 
 @lru_cache(None)
 def runs(file):
     require(IDS[file] is not None, "unregistered_workflow")
-    rows = pages(f"workflows/{IDS[file]}/runs?branch=main&event=push", "workflow_runs")
+    # A scheduled round could pin a different SHA than its default head.
+    # Until its binding is reviewed, reject it before filtering by SHA.
+    event = "&event=push" if file == ANDROID else ""
+    rows = pages(f"workflows/{IDS[file]}/runs?branch=main{event}", "workflow_runs")
     for run in rows:
         check_identity(run, file)
     return rows
@@ -117,6 +125,9 @@ def attempts(run, file):
                     "changed_run")
         if run["run_attempt"] > 1:
             require(passed(current), "conflicting_attempts")
+        if outcome(current) == "failure":
+            require(any(j["status"] == "completed" and j["conclusion"] in ("failure", "timed_out")
+                        for j in jobs), "conflicting_results")
         yield current, jobs
 
 
@@ -184,6 +195,9 @@ def outcome(current):
     return "success"
 
 
+Plan = namedtuple("Plan", "base cold android")
+
+
 def plan_of(jobs, sha, version):
     plan = [j for j in jobs if j["name"] == "verified-plan"]
     require(len(plan) == 1 and passed(plan[0]), "missing_plan")
@@ -193,7 +207,7 @@ def plan_of(jobs, sha, version):
         rf"sha=({SHA}) base=(-|{SHA}) version=([1-9][0-9]*) circuits=(cold|reuse) "
         r"android=(supplement|[1-9][0-9]*\.[1-9][0-9]*)", steps[0]["name"])
     require(record and record[1] == sha and int(record[3]) == version, "wrong_plan")
-    return (None if record[2] == "-" else record[2], record[4] == "cold", record[5])
+    return Plan(None if record[2] == "-" else record[2], record[4] == "cold", record[5])
 
 
 def reviewed_trigger(sha):
@@ -231,6 +245,12 @@ def native_result(sha, group, history):
         return verdict("unknown", str(error), sources)
 
 
+def index_complete(sha):
+    # No reviewed reconciliation source yet proves both retention and
+    # indexing through S. Empty REST results cannot establish either.
+    return False
+
+
 def absence(sha, history):
     # An empty search alone proves nothing. Require indexed pushes on both
     # sides, the main trigger at S and a separate repository-wide lookup.
@@ -245,14 +265,13 @@ def absence(sha, history):
     rows = pages(path, "workflow_runs")
     indexed = False
     for row in rows:
-        require(row["head_sha"] == sha and row["repository"]["full_name"] == REPO
-                and row["head_repository"]["full_name"] == REPO and row["event"] == "push"
-                and row["head_branch"] == "main", "wrong_source")
+        check_push(row)
+        require(row["head_sha"] == sha, "wrong_source")
         if row["workflow_id"] == IDS[ANDROID] or row["path"] == ".github/workflows/" + ANDROID:
             return "conflicting_runs"
         if row["workflow_id"] == 424552313 and row["path"] == ".github/workflows/checks.yml" and passed(row):
             indexed = True
-    return "no_native_run" if indexed else "insufficient_evidence"
+    return "no_native_run" if indexed and index_complete(sha) else "insufficient_evidence"
 
 
 def supplements(sha, data):
@@ -267,15 +286,16 @@ def supplements(sha, data):
                 parts = [j for j in jobs if j["name"].startswith(ANDROID + " / ")]
                 if not parts:
                     require(outcome(current) == "success" and
-                            plan_of(jobs, sha, data["version"])[2] != "supplement", "unconfirmed_supplement")
+                            plan_of(jobs, sha, data["version"]).android != "supplement", "unconfirmed_supplement")
                     continue
                 found.append((current, jobs, parts))
         if not found:
+            require(index_complete(sha), "insufficient_evidence")
             return verdict("none", "no_supplement")
         require(len(found) == 1, "conflicting_supplements")
         current, jobs, parts = found[0]
         sources = [source(current)]
-        require(plan_of(jobs, sha, data["version"])[2] == "supplement", "wrong_plan")
+        require(plan_of(jobs, sha, data["version"]).android == "supplement", "wrong_plan")
         if any(j["conclusion"] in ("failure", "timed_out") for j in parts):
             return verdict("failure", "supplement_failed", sources)
         if outcome(current) == "in_progress":
@@ -304,8 +324,8 @@ def verify_round(result, run, data, history):
         require(state != "cancelled", "cancelled")
         if state != "success":
             if any(j["name"] == "verified-plan" and passed(j) for j in jobs):
-                base, cold, _ = plan_of(jobs, sha, data["version"])
-                result.update(base=base, cold_rebuild=cold)
+                failed_plan = plan_of(jobs, sha, data["version"])
+                result.update(base=failed_plan.base, cold_rebuild=failed_plan.cold)
             result["workflows"] = details("unknown", "incomplete_round", sources)
             for file in FILES:
                 children = [j for j in jobs if j["name"].startswith(file + " / ")]

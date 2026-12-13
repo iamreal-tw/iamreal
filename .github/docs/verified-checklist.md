@@ -98,13 +98,13 @@ printf '{"main":"%s","sha":"%s","version":%s}\n' "$MAIN" "$S" "$VERSION" | bash 
 
 Android 原生推送固定查 `android-flow.yml`（440151146）。[既有成功執行](https://github.com/iamreal-tw/iamreal/actions/runs/49136128357/attempts/1)可核對來源、嘗試編號、11 個工作及彙整步驟。[取消的執行](https://github.com/iamreal-tw/iamreal/actions/runs/49111782557)沒有工作，雖有同組較新推送，回應沒有取消原因。無法排除人工取消，回 `unknown / cancellation_unattributed`。保留 `superseded` 給能證明取消原因的來源，還要查原執行從未啟動工作，取代者同組且在第一父系較新。現有 API 不能單憑時間先後取得這個結果。
 
-`android` 另列 `supplement`，按同版完整入口的所有嘗試找補驗。只有 `none` 才能考慮開始，`success` 只適用網站，`failure`、`in_progress`、`unknown` 都不能再補。入口未登記時補驗狀態必為 `unknown`。原生來源查無執行時，要有前後主線推送、S 的已審查觸發條件、按流程及全庫查 S 的結果相符、同版 checks 執行成功，才回 `unknown / no_native_run`。這是對帳線索。仍須由定期對帳獨立確認沒有延遲或過期，序列化後在補驗前再查一次。其餘不明不得補驗。查詢本身不會啟動工作或上鎖。
+`android` 另列 `supplement`，按同版完整入口的所有嘗試找補驗。只有 `none` 才能考慮開始，`success` 只適用網站，`failure`、`in_progress`、`unknown` 都不能再補。入口未登記時補驗狀態必為 `unknown`。原生來源查無執行時，要有前後主線推送、S 的已審查觸發條件、按流程及全庫查 S 的結果相符、同版 checks 執行成功，還要有獨立對帳證據能核實保存期及索引進度，才回 `unknown / no_native_run`。現有 API 無法證實索引進度和保存範圍，缺少紀錄時維持不明，只有測試替身能回缺席或未補驗。正式接線前，須演練對帳證據的來源，序列化後在補驗前再查一次。其餘不明不得補驗。查詢本身不會啟動工作或上鎖。
 
 #### 接上部署前要演練的欄位
 
 正式入口尚未登記，`exact` 和 `latest` 會回 `unknown / unregistered_workflow`。以下格式只用[假資料](../../worker/test/verified-commit.test.ts)驗證。先在演練核實實際名稱、執行來源和語意，再按第一級程序審查入口 ID 與解析方式。演練結果本身不能放行。
 
-1. 核對完整入口的檔名、ID、事件、主線和真正取出的 S。假資料用 `checks-verified.yml` 的主線推送。排程事件的預設提交不能代替 S。
+1. 核對完整入口的檔名、ID、事件、主線和真正取出的 S。假資料用 `checks-verified.yml` 的主線推送。完整入口先查主線所有事件，遇到排程就停止，直到能核對它實際固定的 S，避免依預設提交漏算補驗。
 2. 核對同一嘗試中 `verified-plan` 的成功步驟名稱 `sha=<S> base=<V 或 -> version=<整數> circuits=<cold 或 reuse> android=<run_id.attempt 或 supplement>`。基準無法證實時，須由 S 自己提供完整冷重建證據。免重建時要重算範圍並回查 V 本身。
 3. 核對子工作名稱 `<清單檔名> / <工作名>`、步驟名稱與結果。逐片比對情境，把 `screens:web` 展開成 S 截圖表的每個 `screen:<檔名>`，確認步驟確實逐一驗了內容。核對冷重建與補驗的執行條件，確認沒有以成功的空步驟代替測試。最後才看 `verified` 的 `Complete verified round`。只有摘要、產物或成功標記都不足以採認。
 4. 核對失敗、取消和部分重跑的 jobs API 是否能逐次重現上述明細。另查原生 Android 與補驗能否分辨，確認排程和補驗不會重複送出。無法核對的來源繼續拒絕。
