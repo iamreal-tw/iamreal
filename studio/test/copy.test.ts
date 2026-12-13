@@ -439,6 +439,11 @@ test("the account pages and takedown controls use the copy file's words", () => 
   const deleteCopy = block(COPY, "帳號設定", 3).filter((line) => !line.includes("[作品清單]"));
   deleteCopy[deleteCopy.length - 1] = back!;
   assert.equal(textOf(waiting), bar() + shown(deleteCopy));
+  const guidance = block(COPY, "自行上下架後的刪除帳號頁");
+  const [title, , , , , ...controls] = block(COPY, "帳號設定", 3);
+  const self = deleteAccountPage(SETTING, ALICE, { selfPublish: true });
+  assert.equal(textOf(self), bar() + shown([title!, ...guidance, ...controls]));
+  assert.ok(self.includes('href="/#works">作品管理</a>'));
   const [advice, request, sent, unlisted] = block(COPY, "要求下架");
   const listed = work(LISTED_WORK);
   const statuses = (active: WallStatus) => new Map<string, WallStatus>([[listed.id, active]]);

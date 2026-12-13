@@ -1056,32 +1056,36 @@ ${state.retry ? html`<button type="submit" name="action" value="retry">重試這
 <p><a href="${path}${query}#rename">查看作品</a></p>`);
 }
 
-export function publicationPage(setting: StudioSetting, work: Work, result: "pending" | "retry" | "refused" | "not_mailed", relistQuery?: string): string {
+export function publicationPage(setting: StudioSetting, work: Work, result: "pending" | "retry" | "expired" | "refused" | "not_mailed", relistQuery?: string): string {
   const path = `/works/${work.id}`;
   const action = relistQuery === undefined ? path + "/submit" : path + "/relist" + relistQuery;
-  return page(setting, nameOf(work), html`
+  return page(setting, nameOf(work), html`<div class="account-flow">
 ${result === "not_mailed" ? html`<p role="alert">上架結果已確認，但通知信寄送失敗。</p>
 <a href="${path}${relistQuery ?? ""}">查看作品</a>`
     : result === "refused" ? html`<p role="alert">作品未通過檢查。請核對作品資料和分類，再重新確認授權。</p>
 <a href="${relistQuery === undefined ? action : path + relistQuery}">${relistQuery === undefined ? "回到作品資料" : "查看作品"}</a>`
     : html`<p role="status">上架結果尚未確認</p>
 <p>部分資料或圖檔可能已公開。確認結果前，暫時無法修改或刪除這件作品。</p>
-<form method="post" action="${action}">
+${result === "expired" ? html`<p>投稿條款已更新。請重新閱讀條款並確認授權，才能發布這件作品。</p>` : ""}
+<form class="publication-actions" method="post" action="${action}">
 <input type="hidden" name="revision" value="${work.revision}">
-<button type="submit" name="action" value="check">查詢上架結果</button>
+<button type="submit" name="action" value="check"${result === "pending" ? "" : html` class="quiet"`}>查詢上架結果</button>
 ${result === "retry" ? html`<button type="submit" name="action" value="retry">重試這次發布</button>` : ""}
-</form>`}
-<p><a href="/#works">回到作品管理</a></p>`);
+${result === "expired" ? html`<button type="submit" name="action" value="renew">重新確認授權</button>` : ""}
+</form>
+<p>如果仍查不到結果，請透過<a href="https://${setting.site}/privacy">隱私權說明</a>所列的聯絡信箱與我們聯繫。</p>`}
+<p><a href="/#work-${work.id}">回到作品管理</a></p>
+</div>`);
 }
 
-export function unlistPage(setting: StudioSetting, work: Work, version: number, query: string, result: "pending" | "retry" | "recover" | "cleanup"): string {
+export function unlistPage(setting: StudioSetting, work: Work, version: number, query: string, result: "pending" | "retry" | "recover" | "cleanup", canRetry = true): string {
   const path = `/works/${work.id}`;
   return page(setting, nameOf(work), html`
 <p role="status">${result === "cleanup" ? UNLISTED : result === "retry" ? "目前上架中。" : "目前無法確認下架結果，請稍後再查詢。"}</p>
 <form class="unlist-actions" method="post" action="${path}/takedown${query}">
 <input type="hidden" name="version" value="${version}">
 <button type="submit" class="quiet" name="action" value="check">查詢下架結果</button>
-${result !== "pending" ? html`<button type="submit" name="action" value="retry">重試下架</button>` : ""}
+${canRetry && result !== "pending" ? html`<button type="submit" name="action" value="retry">重試下架</button>` : ""}
 </form>
 <p><a href="${path}${query}">查看作品</a></p>`);
 }

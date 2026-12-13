@@ -4,6 +4,7 @@ import { after, before, test } from "node:test";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { block } from "../../worker/test/copy.ts";
 import { darkPicture, lightPicture } from "../../worker/test/face-pictures.ts";
+import { CARD_A, cardStarting } from "../../worker/test/pages.ts";
 import { START, mustSubmit, newCard, publishG3, sub } from "../../worker/test/records.ts";
 import { CARD_A, cardStarting, getPage, pagesWorld, r } from "../../worker/test/pages.ts";
 import { FACE_CACHE, faceKey } from "../../worker/src/face-list.ts";
@@ -75,8 +76,11 @@ test("publication messages use the approved copy, and an incomplete check disabl
   assert.doesNotMatch(editor, /Infinity|最低對比 [^<]*通過|草稿，字和記號都清楚/);
   const details = submitPage(VARS.STUDIO, work, "changed", { publication: edition });
   assert.ok(details.includes(changed!));
-  const pages = (["pending", "refused", "retry", "not_mailed"] as const).map(result => publicationPage(VARS.STUDIO, work, result));
+  const pages = (["pending", "refused", "retry", "expired", "not_mailed"] as const).map(result => publicationPage(VARS.STUDIO, work, result));
   for (const line of block("studio-publish.md", "發布結果")) assert.ok(pages.some(page => page.includes(line)), line);
+  for (const line of block("studio-publish.md", "發布結果", 1)) {
+    assert.ok(pages.some(page => page.replace(/<[^>]*>/g, "").includes(line)), line);
+  }
 });
 
 test("only the configured edition shows publication and its complete terms", async () => {
@@ -155,6 +159,7 @@ test("a non-array contrast record cannot start a publication or lock the draft",
 });
 
 test("a lost response locks edits and retries only the original operation, after checking it", async () => {
+  await studio.setSettings(enabled);
   const path = await draft();
   await studio.setBackEnd("throws");
   const send = (action: string) => post(path + "/submit", { revision: "2", action });
@@ -173,11 +178,25 @@ test("a lost response locks edits and retries only the original operation, after
     await studio.setSettings({ ...enabled, TEST_STATUS: { result } });
     await send("retry");
   }
+  for (const result of ["reserved", "partial", "processing"]) {
+    await studio.setSettings({ ...nextEdition, TEST_STATUS: { result } });
+    const response = await post(path + "/submit", { revision: "2", action: "renew" });
+    assert.ok((await response.text()).includes(checkResult!));
+  }
   await studio.setSettings({ REVIEW });
+  const fallback = await page("/account/delete");
+  assert.ok(fallback.includes(block("studio.md", "自行上下架後的刪除帳號頁")[2]!.split("。")[0]!));
+  assert.ok(fallback.includes("送出下架要求") && fallback.includes('href="/#works"'));
   await send("retry");
   assert.deepEqual(await studio.askedOfBackEnd(), []);
   await studio.setSettings(enabled);
   assert.ok((await (await send("check")).text()).includes(retryPublication!));
+  assert.deepEqual(await studio.askedOfBackEnd(), []);
+  for (const [field, value] of Object.entries({ picture: "other", ink: "dark", shade: "deep", operation: "other" })) {
+    const response = await post(path + "/submit", { action: "retry", revision: "2", [field]: value });
+    assert.equal(response.status, 400);
+  }
+  await post(path + "/submit", { action: "retry", revision: "1" });
   assert.deepEqual(await studio.askedOfBackEnd(), []);
   await studio.failMail(true);
   assert.ok((await (await send("retry")).text()).includes(mailFailed!));
@@ -196,9 +215,14 @@ test("a recovered receipt is saved once, independently of a subsequent removal",
   const at = "2026-12-01T03:04:05Z";
   const first = { at, code: "d-standin0", series: null, picture: `faces/${sent!.picture}.png` };
   const current = { state: "unlisted", at, canRestore: false, by: "maintainer", reason: "review" };
-  await studio.setSettings({ ...enabled, TEST_STATUS: { result: "written", first, current, version: 2 } });
   await studio.setBackEnd(null);
   const check = () => post(path + "/submit", { action: "check", revision: "2" });
+  for (const mismatch of [{ first: { ...first, picture: `faces/${"0".repeat(64)}.png` } }, { version: 0 }]) {
+    await studio.setSettings({ ...enabled, TEST_STATUS: { result: "written", first, current, version: 2, ...mismatch } });
+    assert.ok((await (await check()).text()).includes(checkResult!));
+    assert.deepEqual(await studio.mails(), []);
+  }
+  await studio.setSettings({ ...nextEdition, TEST_STATUS: { result: "written", first, current, version: 2 } });
   await Promise.all([check(), check()]);
   const mails = await studio.mails();
   assert.equal(mails.length, 1);
@@ -209,6 +233,23 @@ test("a recovered receipt is saved once, independently of a subsequent removal",
   assert.deepEqual(await studio.askedOfBackEnd(), []);
   assert.ok((await page(path)).includes("下架"));
   await studio.setSettings(enabled);
+});
+
+test("a delayed publication success cannot announce a face that has since been removed", async () => {
+  await studio.setSettings(enabled);
+  const path = await draft();
+  const at = "2026-12-01T03:04:05Z";
+  const first = { at, code: "d-standin0", series: null, picture: `faces/${createHash("sha256").update(picture).digest("hex")}.png` };
+  const current = { state: "unlisted", at, canRestore: false, by: "maintainer", reason: "review" };
+  await studio.setSettings({ ...enabled, TEST_STATUS: { result: "written", first, current, version: 2 } });
+  try {
+    assert.equal((await post(path + "/submit", consent)).headers.get("location"), path);
+    assert.ok((await studio.mails())[0]?.text.includes(block("studio-publish.md", "查回結果時已下架")[1]!));
+    assert.ok(!(await page(path)).includes('id="copy-face"'));
+  } finally {
+    await studio.askedOfBackEnd();
+    await studio.setSettings(enabled);
+  }
 });
 
 test("a response contradicting a pending reservation cannot release a draft", async () => {
@@ -441,9 +482,34 @@ test("the bound Workers publish the exact preview with no review, including ink 
     assert.equal(mails.length, 1);
     assert.ok(mails[0]!.text.includes("/faces/" + recovered.code));
 
+    const card = cardStarting(CARD_A);
+    await backEnd.faces.choose(card, face.code);
+    // A request made before cutover is still actionable by its public code.
+    await studio.setSettings({ REVIEW });
+    assert.equal((await post(path + "/takedown", {})).status, 303);
+    const [request] = await studio.mails();
+    assert.equal(request?.to, REVIEW.notify_to);
+    assert.ok(request.text.includes(face.code));
+    await studio.setSettings(enabled);
+    const publicFile = (await backEnd.files("faces/index.jsonl"))[0]!.bytes;
     assert.equal((await post("/account/delete", { confirm: "yes" })).status, 303);
     assert.deepEqual((await studio.stored()).publications, []);
     assert.deepEqual((await backEnd.faces.now()).faces, listed);
+    assert.deepEqual((await backEnd.files("faces/index.jsonl"))[0]!.bytes, publicFile);
+    assert.equal(await backEnd.faces.unlist(face.code), "done");
+    await studio.setBackEnd(null);
+    headers = await signup("bob");
+    await studio.setBackEnd("real");
+    assert.equal((await studio.fetch(path, { headers })).status, 404);
+    assert.equal((await post(second + "/submit", { action: "retry", revision: "2" })).status, 404);
+    await post((await draft()) + "/submit", { ...consent, publish: "bob" });
+    const after = (await backEnd.faces.now()).faces;
+    assert.equal(after.length, 3);
+    assert.equal(new Set(after.map(f => f.code)).size, 3);
+    assert.ok(after.find(f => f.code === face.code)?.unlistedAt);
+    assert.ok(after.some(f => f.designer !== face.designer && f.credit === "@bob"));
+    const choice = await backEnd.fetch("/__test/faces/chosen", { method: "POST", body: card });
+    assert.equal(await choice.json(), face.code);
   });
 });
 
@@ -495,6 +561,16 @@ test("a lost public append remains checkable after reopening and only an explici
     await backEnd.faces.failWrites(false);
     assert.ok(pending.includes(pendingRemoval!) && pending.includes(queryRemoval!) && !pending.includes(retryRemoval!));
     const appended = (await backEnd.files("faces/index.jsonl"))[0]!.bytes;
+    await studio.setSettings({ REVIEW });
+    const warning = block("studio.md", "自行上下架後的刪除帳號頁")[2]!.split("。")[0]!;
+    assert.ok((await page("/account/delete")).includes(warning));
+    assert.ok((await page(path)).includes(queryRemoval!));
+    const checked = await (await send("check")).text();
+    assert.ok(checked.includes(queryRemoval!) && !checked.includes(retryRemoval!));
+    assert.equal((await send("retry")).status, 400);
+    assert.equal((await send("confirm")).status, 400);
+    assert.equal((await backEnd.faces.now()).faces[0]!.unlistedAt, null);
+    await studio.setSettings(enabled);
     assert.ok((await page(path)).includes(queryRemoval!));
     assert.ok((await (await send("check")).text()).includes(retryRemoval!));
     assert.equal((await backEnd.faces.now()).faces[0]!.unlistedAt, null);
@@ -605,7 +681,11 @@ test("an unwritten relisting cannot reuse consent when only the studio has updat
       await backEnd.faces.failWrites(false);
     }
     await studio.setSettings(nextEdition);
-    assert.equal((await post(url, { action: "retry", revision: fields.revision })).status, 409);
+    const retry = await post(url, { action: "retry", revision: fields.revision });
+    assert.equal(retry.status, 409);
+    const renewed = await retry.text();
+    assert.ok(renewed.includes(nextEdition.SELF_PUBLISH_TERMS_SHA256));
+    assert.ok(renewed.includes(block("studio.md", "作品的錯誤訊息").find(line => line.startsWith("卡面投稿及授權條款已更新"))!));
     assert.equal((await backEnd.faces.now()).faces.filter(f => f.unlistedAt).length, 1);
     assert.deepEqual((await studio.stored()).publications.map(p => p.result).sort(), ["listed", "listed", "refused"]);
     assert.deepEqual(await studio.mails(), []);
@@ -669,6 +749,86 @@ test("relisting recovers the original grant after a lost append without another 
     assert.equal(grant.revision, Number(revision));
     assert.equal(stored.publications.length, 2);
   });
+});
+
+test("an unwritten publication needs fresh consent after the studio changes terms, even with the old back end", async () => {
+  await withWorkers(async backEnd => {
+    const path = await draft();
+    const url = path + "/submit";
+    await studio.setBackEnd("throws");
+    await post(url, consent);
+    const original = (await studio.stored()).publications;
+    await studio.setBackEnd("real");
+    await studio.setSettings(nextEdition);
+    for (const action of ["check", "retry"]) {
+      const result = await post(url, { action, revision: "2" });
+      const body = await result.text();
+      assert.ok(body.includes('value="renew"') && !body.includes('value="retry"'));
+      assert.deepEqual((await studio.stored()).publications, original);
+    }
+    assert.equal((await post(url, { action: "renew", revision: "2" })).headers.get("location"), url);
+    const form = await page(url);
+    assert.ok(form.includes(nextEdition.SELF_PUBLISH_TERMS_SHA256));
+    for (const box of ["rights", "agree"]) assert.ok(form.includes('name="' + box + '" value="yes" required>'));
+    assert.equal((await studio.stored()).publications[0]?.result, "refused");
+    await post(url, consent);
+    await post(url, { ...consent, revision: "3", terms: nextEdition.SELF_PUBLISH_TERMS_SHA256, agree: "" });
+    assert.equal((await studio.stored()).publications.length, 1);
+    assert.deepEqual((await backEnd.faces.now()).faces, []);
+    assert.deepEqual(await backEnd.files("faces/"), []);
+    assert.deepEqual(await studio.mails(), []);
+  });
+});
+
+for (const removal of ["delete", "disable"]) {
+  test(`${removal} during publication removes the grant before a late success can notify or restore the work`, async () => {
+    await withWorkers(async () => {
+      const path = await draft();
+      await studio.setBackEnd("waits");
+      const response = post(path + "/submit", consent);
+      try {
+        const deadline = Date.now() + 10_000;
+        while (!(await studio.askedOfBackEnd()).length) {
+          assert.ok(Date.now() < deadline, "publication reached the back end");
+          await new Promise(resolve => setTimeout(resolve, 10));
+        }
+        assert.equal((await studio.stored()).publications[0]?.result, "pending");
+        const result = removal === "delete" ? await post("/account/delete", { confirm: "yes" })
+          : await post("/admin/designers/disable", { email: "alice@example.com", confirm: "yes" },
+            { "Cf-Access-Jwt-Assertion": await accessJwt(key, { ...maintainerClaims(time), aud: [REVIEW.aud] }) });
+        assert.equal(result.status, 303);
+      } finally {
+        const hash = createHash("sha256").update(picture).digest("hex");
+        await studio.setBackEnd({ release: { came: "listed", code: "d-standin0", series: null, picture: `faces/${hash}.png`, at: "2026-12-01T03:04:05Z" } });
+        await response;
+      }
+      const stored = await studio.stored();
+      for (const table of ["accounts", "sessions", "codes", "email_changes", "threads_confirmations", "unresolved_threads",
+        "works", "pictures", "publications", "series", "draft_uploads"] as const) {
+        assert.deepEqual(stored[table], [], table);
+      }
+      const hash = createHash("sha256").update("studio-disabled\nalice@example.com").digest("hex");
+      assert.deepEqual(stored.disabled, [{ hash, at: time.getTime() }]);
+      assert.equal((await post(path + "/submit", { action: "retry", revision: "2" })).headers.get("location"), "/login");
+      assert.deepEqual(await studio.mails(), []);
+    });
+  });
+}
+
+test("a removal between a relisting and its reply changes the notification", async () => {
+  await studio.setSettings(enabled);
+  await studio.setBackEnd(null);
+  const path = await draft();
+  assert.equal((await post(path + "/submit", consent)).status, 303);
+  await studio.mails();
+  assert.equal((await post(path + "/takedown", { action: "confirm", version: "1" })).status, 303);
+  const url = path + "/relist";
+  const fields = relistFields(await page(url));
+  await studio.setSettings({ ...enabled, TEST_REMOVED_AFTER_RELIST: true });
+  assert.equal((await post(url, fields)).status, 303);
+  const mails = await studio.mails();
+  assert.equal(mails.length, 1);
+  assert.ok(mails[0]!.text.includes(block("studio-publish.md", "查回結果時已下架")[1]!));
 });
 
 test("rename pairs the current public name with its version even when the private read came first", async () => {
