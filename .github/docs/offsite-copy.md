@@ -1,6 +1,6 @@
 ## 每天抄副本
 
-在 GitHub Actions 上可以檢查公開的紀錄目錄、清冊存檔和帳號主人的設定檔是否已抄到 Cloudflare 以外（ADR-0033）。AWS 的角色、儲存桶和開張時的設定見[副本的 AWS](../../worker/docs/offsite-copy.md#抄副本的工作流程要照的)。
+在 GitHub Actions 上可以檢查公開的紀錄目錄、清冊存檔和帳號擁有者的設定檔是否已抄到 Cloudflare 以外（ADR-0033）。AWS 的角色、儲存桶和開張時的設定見[副本的 AWS](../../worker/docs/offsite-copy.md#抄副本的工作流程要照的)。
 
 ### 手動執行與核對
 
