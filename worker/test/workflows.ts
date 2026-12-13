@@ -1833,6 +1833,8 @@ const events = (on: Yaml | undefined): string[] => (typeof on === "string" ? [on
 /** The files `hashFiles(...)` names anywhere in `value`: what the keys of the caches a job uses are made from. */
 const hashedIn = (value: Yaml | undefined): string[] => [...JSON.stringify(value ?? null).matchAll(/hashFiles\(([^)]*)\)/g)].flatMap((m) => [...m[1]!.matchAll(/'([^']*)'/g)].map((q) => q[1]!));
 
+const DRAFT_AWARE_PR_TYPES = ["opened", "synchronize", "reopened", "ready_for_review", "converted_to_draft"];
+
 /** The jobs that must all succeed for a candidate. PR comments are never evidence. */
 const candidateJobs: Record<string, string[]> = {
   "checks.yml": ["changes", ...Object.keys(GATED_JOBS)],
@@ -1876,7 +1878,7 @@ function candidateProblems(file: string, doc: YamlMap, jobs: YamlMap): string[] 
     : file === "checks-circuits.yml"
       ? { pull_request: { paths: CIRCUITS_PATHS } }
       : {
-        pull_request: { types: ["opened", "synchronize", "reopened", "ready_for_review", "converted_to_draft"], paths: ON_PATHS[file] },
+        pull_request: { types: DRAFT_AWARE_PR_TYPES, paths: ON_PATHS[file] },
         push: { branches: ["main"], paths: PUSH_BY_PATHS[file] }, workflow_dispatch: null,
       };
   if (!same(doc.on, { ...native, workflow_call: call })) problems.push("unexpected triggers or candidate interface");
@@ -1965,7 +1967,7 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
   if (paths !== undefined) {
     const { pull_request: pr, push } = isMap(doc.on) ? doc.on : ({} as YamlMap);
     if (!isMap(pr) || !same(pr.paths, paths)) p("the paths of pull_request are not the list in test/workflows.ts");
-    if (f !== "checks-circuits.yml" && (!isMap(pr) || !same(pr.types, ["opened", "synchronize", "reopened", "ready_for_review", "converted_to_draft"]))) {
+    if (f !== "checks-circuits.yml" && (!isMap(pr) || !same(pr.types, DRAFT_AWARE_PR_TYPES))) {
       p("pull_request must include the draft transitions and the ordinary events");
     }
     const pushPaths = PUSH_BY_PATHS[f];
