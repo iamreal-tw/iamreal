@@ -544,7 +544,7 @@ internal class Messages(private val c: Copy) {
 
     /**
      * The card declared an account before this record (更新, 改成別的帳號): it has a face, and is not asked for one (#1002). By the
-     * card's state as the confirmation had it: what the server recorded does not tell an update from the same account again after 停用,
+     * card's state as the confirmation had it: what the server recorded does not tell an update from the same account again after 停用島民證明,
      * both `refresh` (spec/record-rules.md).
      */
     fun hadAccount(d: CardProof.Done): Boolean = d.expected.any { it.current != null }

@@ -7,7 +7,7 @@
 | PIN | 輸入時在 `ui/Model.kt` 的 `PinField`（一個字元陣列，不是字串；輸入欄位裡只有圓點）。輸入法的編輯在 `PinField.input` 處理（[輸入 PIN 碼](../../design/copy/card-proof/3-pin.md#app)）。有卡片不收的字時，整個 PIN 都不送，只有貼上的字最後面的換行不算；密碼管理員一次填入時，原本的字全部換掉。按「感應卡片」時交給 `flow/PinHolder.kt` 一份位元組。卡片簽完兩段時，欄位清空，持有者開始計五分鐘。重打 PIN 或重做感應沿用同一期限。期限內掉卡可重試時，持有者保留原 PIN | 到了「確認」、取消、停下來、離開 app 或鎖上手機、期限到時蓋成零 |
 | 憑證 | 感應讀到的幾張交給核心；選中的那一張 `CardProof` 留一份。卡片接受過這個 PIN 之後再感應，或多感應一次，先比對是不是同一張，**比對相同才把 PIN 交給卡片** | 算完證明、取消、停下來 |
 | 卡片上的姓名 | 完整的只在核心裡。核心回給 app 的中間已經遮掉（王○明），只寫在第一次取得的第 1 步，和 PIN 不正確之後的主畫面 | 開始下一次過卡、關掉 app |
-| 兩個簽章 | 感應之後在 `CardProof` 的記憶體裡，到算完證明為止。取得、改帳號、停用等持卡人按下「確認」畫面上的按鈕才算；更新和換卡面查到現況後直接算 | 算完證明、取消、停下來、簽完滿 5 分鐘還沒按確認、更新和換卡面在送出之前離開 app |
+| 兩個簽章 | 感應之後在 `CardProof` 的記憶體裡，到算完證明為止。取得島民證明、改帳號、停用島民證明都等持卡人按下「確認」畫面上的按鈕才算；更新和換卡面查到現況後直接算 | 算完證明、取消、停下來、簽完滿 5 分鐘還沒按確認、更新和換卡面在送出之前離開 app |
 
 - **不寫磁碟。** 做到一半的過卡只在行程的記憶體裡（`MainActivity` 的 `model`）：不放進系統的狀態保存（`onSaveInstanceState` 交出去的是空的），不寫檔案。app 被系統結束就從主畫面來
 - **存下來的只有四樣**，都在 app 自己的資料夾，不進備份（`AndroidManifest.xml` 的 `allowBackup="false"` 和 `data_extraction_rules.xml`，`BackupTest` 核對）：這支手機最近一次過卡取得的島民證明的公開內容（ADR-0016「app 在手機上留下什麼」，哪幾項列在 `docs/api/card-proof/on-the-phone.md`；`home/StoredProof.kt`：`shared_prefs/island_proof.xml` 的短編號、Threads 帳號、第幾張、上次用自然人憑證簽署的日子、卡面、連結預覽圖的版本號，和 `files/island_proof_card.png` 伺服器畫的卡的圖），不進使用統計；每把發證金鑰用過的最高清冊編號（`MainActivity.kt` 的 `StoredCrlNumbers`，清冊編號是公開的數字）；提醒開著時的四樣東西，或「問過了」的記號（`reminder/Phone.kt` 的 `PreferencesStorage`，[過卡提醒](reminder.md)）；過卡裝置編號和產生的日子（`MainActivity.kt` 的 `StoredDeviceId`，16 個隨機位元組，台灣的日期起算 31 天後換新的，舊的不留，`flow/Counts.kt`；ADR-0039）
