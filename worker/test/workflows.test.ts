@@ -4510,7 +4510,7 @@ test("the candidate caller uses only local checks, a single fixed input and no c
     "    with:",
     "      candidate: ${{ needs.verified-plan.outputs.sha }}",
   ].join("\n")).join("\n");
-  const fixture = "jobs:\n" + calls + "\n";
+  const fixture = "jobs:\n  verified-plan:\n    outputs:\n      android: ${{ steps.decision.outputs.action }}\n" + calls + "\n";
   assert.deepEqual(candidateCallProblems(parent, jobsIn(fixture)), []);
   const android = [
     "  android-flow:",
@@ -4523,6 +4523,11 @@ test("the candidate caller uses only local checks, a single fixed input and no c
   ].join("\n") + "\n";
   assert.deepEqual(candidateCallProblems(parent, jobsIn(fixture + android)), []);
   assert.ok(candidateCallProblems(C, jobsIn(fixture + android)).length);
+  // A reused supplement has android=supplement but action=use (#1600).
+  for (const field of ["android", "source"]) {
+    const wrong = fixture.replace("decision.outputs.action", "decision.outputs." + field);
+    assert.ok(candidateCallProblems(parent, jobsIn(wrong + android)).length, field);
+  }
   for (const [from, to] of [
     ["  android-flow:", "  other:"], ["needs: verified-plan", "needs: other"],
     ["    if: needs.verified-plan.outputs.android == 'supplement'\n", ""],

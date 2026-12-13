@@ -674,4 +674,4 @@ jobs:
           PROOF_BUILD: ${{ needs.ios-card-proof-build.result }}
           CARD_PROOF: ${{ needs.ios-card-proof.result }}
           PROOF_VERIFICATION: ${{ needs.ios-card-proof-verify.result }}
-        run: echo "ios-circuits ended with $CIRCUITS, ios-tests with $TESTS, ios-builds with $BUILDS, ios-card-proof-build with $PROOF_BUILD" && [ "$CIRCUITS" = success ] && [ "$TESTS" = success ] && [ "$BUILDS" = success ] && [ "$PROOF_BUILD" = success ] && [ "$CARD_PROOF" = success ] && [ "$PROOF_VERIFICATION" = success ]
+        run: echo "ios-tests ended with $TESTS, ios-builds with $BUILDS, ios-card-proof-build with $PROOF_BUILD, ios-circuits with $CIRCUITS" && [ "$CIRCUITS" = success ] && [ "$TESTS" = success ] && [ "$BUILDS" = success ] && [ "$PROOF_BUILD" = success ] && [ "$CARD_PROOF" = success ] && [ "$PROOF_VERIFICATION" = success ]

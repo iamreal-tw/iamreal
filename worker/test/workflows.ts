@@ -1860,7 +1860,15 @@ export function candidateCallProblems(file: string, jobs: YamlMap): string[] {
   const calls = Object.entries(jobs).filter(([, job]) => isMap(job) && job.uses !== undefined);
   const problems: string[] = [];
   const children = Object.keys(candidateJobs);
-  if (jobs["android-flow"] !== undefined) children.push(ANDROID_FLOW_WORKFLOW);
+  if (jobs["android-flow"] !== undefined) {
+    children.push(ANDROID_FLOW_WORKFLOW);
+    // The evidence can say "supplement" even when the decision is "use".
+    const plan = jobs["verified-plan"];
+    const decision = isMap(plan) && isMap(plan.outputs) ? plan.outputs.android : undefined;
+    if (typeof decision !== "string" || !/^\$\{\{ steps\.[\w-]+\.outputs\.action \}\}$/.test(decision)) {
+      problems.push("the Android call must depend on the decision's action");
+    }
+  }
   if (calls.length !== children.length) problems.push("unexpected number of candidate calls");
   for (const child of children) {
     const id = child.slice(0, -4);
