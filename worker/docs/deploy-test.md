@@ -22,7 +22,7 @@ pnpm run deploy:test
 
 ### 從 GitHub Actions 部署
 
-合併到 `main` 時，[`.github/workflows/deploy-test.yml`](../../.github/workflows/deploy-test.yml) 部署測試環境（ADR-0029）。兩個工作：
+目前合併到 `main` 時，[`.github/workflows/deploy-test.yml`](../../.github/workflows/deploy-test.yml) 部署測試網站。切換到[兩站共用的部署入口](#兩站的部署紀錄)前，這個流程有兩個工作。
 
 1. `build`：沒有權杖。跑 [`scripts/build-deploy.ts`](../scripts/build-deploy.ts)，就是上面的第 1 段和第 2 段：核對見證計算器的 SHA-256，建置並檢查過卡的頁面、打包並檢查 Worker，另外從原始碼重建兩組金鑰和 Container 映像。交給上傳工作的成品有 `worker-build`、`proof-page`、`proof-container` 和 `proving-keys`。這四份成品都來自同一次執行。
 2. `deploy`：在 `build` 之後，使用 GitHub 的 `test` environment。依序：裝 Node、用 npm 從 `https://registry.npmjs.org/` 裝 pnpm（這時還沒 checkout，程式庫裡的 `.npmrc` 不在）、checkout、用 pnpm 照 lockfile 裝 `worker/` 的套件（`--ignore-scripts`：不跑任何安裝腳本；`--ignore-pnpmfile`：不跑 `.pnpmfile.cjs`，`--ignore-scripts` 擋不住它，pnpm 10.16.1 試過；`--registry`：不照 `.npmrc` 換來源）、拿回四份成品（頁面放到 `worker/site/proof/`），載入映像，發布證明金鑰，公開下載驗過兩把金鑰後按摘要上傳 Worker，最後再檢查兩把金鑰。
@@ -47,6 +47,24 @@ Worker 上傳步驟使用 `test` environment 的 `CLOUDFLARE_API_TOKEN_TEST` 和
 
 [`test/workflows.ts`](../test/workflows.ts) 是工作流程的白名單，逐字只守部署、上傳和它們在 main 上重跑的那幾個檔；只跑檢查的檔守哪幾條，見 [`.github/docs/local-checks.md`](../../.github/docs/local-checks.md)。它防手誤和明顯的改動，不能代替逐行看；它看不到什麼，寫在那個檔的開頭。
 
+### 兩站的部署紀錄
+
+**切換前能查到什麼。** 目前兩站各自部署。從各站的 Actions 執行頁可以查到觸發提交、執行編號、嘗試編號和各步驟的結果。
+
+| 測試環境（`test`） | 核對上傳時要看什麼 |
+|---|---|
+| 測試網站 `iamreal-test` | 看 `Upload to iamreal-test` 裡 Wrangler 的上傳結果。推送 Container 映像、上傳前後驗過兩把公開的證明金鑰，都不能單獨證明哪一版 Worker 已生效。 |
+| [設計師後台測試站](../../studio/README.md#部署) `iamreal-studio-test` | 看 `Upload to iamreal-studio-test` 裡 Wrangler 的上傳結果。缺少權杖時，這一步會留下提示並成功結束，應記為「未上傳」。 |
+
+兩個流程都沒有回查哪一版 Worker 正在提供服務。若只查到指令已送出，上傳結果和生效版本都記為「未知」。即使查到上傳成功，仍要核對生效版本。
+
+**待維護者確認的查法。** 分別確認兩站用現有權限能否讀取 [Cloudflare 的部署紀錄](https://developers.cloudflare.com/workers/versions-and-deployments/)，將當時或目前承接流量的版本 ID，與該站這次上傳回傳的版本 ID 比對，再從建置紀錄查回完整提交編號。兩站各有自己的版本 ID，核對兩站時要比對完整提交編號。查不到、無法對應或流量分給不同提交時，生效版本記為「未知」，停止放行，不自行增加權限。
+
+**切換後怎麼核對。** 依 [ADR-0029](../../docs/adr/0029-production-deploys-only-from-github-actions.md#兩站何時算部署過同一版)，兩站共用一個部署入口。
+
+1. 收到完整驗證的[完成通知](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)後，重新查證已驗提交 S。通知的預設 SHA 可能已是 T。兩站都取出 S，核對 `HEAD`，各自從 S 打包。測試網站的 Container 標籤、證明金鑰的重建與下載核對、兩站上傳的成品都要對應 S。建置不拿部署憑證，兩站分開上傳，只用各自這輪的建置成品，維持 `cache-mode: none`。
+2. 每站各記一筆部署結果，列出站名、環境、S 的完整 SHA、部署工作流程與執行連結（run ID）、嘗試編號（attempt）、實際上傳結果、生效版本 ID、可回查的依據和核對時間（含時區）。兩站都上傳成功後，再核對兩站是否同時使用 S。只記錄可公開的欄位，不附憑證、帳號資料或原始日誌。
+3. 只完成建置、跳過或中斷上傳、只成功一站、版本不同或不明，都不算兩站部署成功，先停止放行。有人手動覆蓋或回退後，也要暫停放行。記下受影響的站、提交和原因，保留原來的歷史紀錄。由維護者決定補部署哪一站或恢復上一組已知可用的版本，再核對兩站。已核實仍在使用 S 的站不重複上傳 S。兩站都不自動重試或回退。
 
 ### 證明金鑰的儲存桶憑證
 
@@ -88,7 +106,7 @@ R2 憑證的範圍最小到一個桶。金鑰桶與 `DATA` 分開，讓部署的
 
 整合分支目前沒有正式網站的部署工作流程或 Wrangler 環境。正式接線另開票處理。
 
-1. 依 ADR-0029，用指向已部署過測試網站之提交的版本標籤觸發。正式上傳工作使用 `production` environment，須保留維護者核准。第一次部署正式 Container 前，按 #1352 收回兩把測試部署權杖對共用帳號的暫時 `Containers Edit`。
+1. 維護者推送指向 S 的版本標籤。逐項核對 S 的完整驗證仍有效、[兩站的部署紀錄](#兩站的部署紀錄)能證明兩站曾同時使用 S，且沒有待查的故障。任一項過期、缺漏、矛盾或查不到就停下。由維護者安排補驗 S，必要時重新部署並核對兩站。正式上傳工作使用 `production` environment，須由維護者核准。第一次部署正式 Container 前，按 #1352 收回兩把測試部署權杖對共用帳號的暫時 `Containers Edit`。
 2. 在無部署憑證的 `build` 工作，以 Vite `production` mode 建置過卡頁面，生成正式的 Static Assets `_headers`（`siteHeaders("production")`）。部署前驗證頁面使用正式資料網域和金鑰網域，CSP 的 `connect-src` 包含 `https://data.iamreal.tw` 和 `https://keys.iamreal.tw`。
 3. 同一個建置工作從原始碼重建金鑰，執行 `node --experimental-strip-types worker/scripts/proving-keys.ts pack <重建目錄> <輸出目錄>`，把兩個 gzip 和 `gzip.sha256` 交給同一次執行的上傳工作。
 4. 正式工作核准後，僅在發布金鑰步驟讀取該環境的 R2 憑證與帳號編號，執行 `node --experimental-strip-types worker/scripts/proving-keys.ts upload production <封裝目錄>`。
