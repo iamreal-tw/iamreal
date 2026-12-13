@@ -120,10 +120,11 @@ export function OwnerRequest({ account, children, editing, focus }: Props) {
   const [prior, compare] = useState<Review>();
   const { username } = account;
   const [selection, choose] = useState<Selection>();
-  const [unmatched, showUnmatched] = useState<Account>();
+  const [current, setCurrent] = useState(account);
+  const [unmatched, showUnmatched] = useState(false);
   const choice = selection?.choice;
   const empty = selection?.choice === "only" && !selection.only.trim();
-  const [review, show] = useState<Review>();
+  const [review, setReview] = useState<Review>();
   const [checked, check] = useState(false);
   const [receipt, finish] = useState<Review>();
   const [notice, tell] = useState("");
@@ -145,11 +146,17 @@ export function OwnerRequest({ account, children, editing, focus }: Props) {
     return () => { clearTimeout(timer); controller.abort(); };
   }, [username, selection, choice, empty, attempt]);
 
+  function show(next: Review | undefined) {
+    // Keep the latest known setting for the radio buttons while editing the proof.
+    if (next) setCurrent(next.before);
+    setReview(next);
+  }
+
   function edit(next: Selection) {
     check(false);
     tell("");
     show(undefined);
-    showUnmatched(undefined);
+    showUnmatched(false);
     compare(undefined);
     choose(next);
     retry(n => n + 1);
@@ -157,7 +164,8 @@ export function OwnerRequest({ account, children, editing, focus }: Props) {
 
   function failedMatch(issue: ProofIssue) {
     if (issue.current) {
-      showUnmatched(issue.current.before);
+      setCurrent(issue.current.before);
+      showUnmatched(true);
       update(issue.current);
     }
     verify(false);
@@ -219,7 +227,6 @@ export function OwnerRequest({ account, children, editing, focus }: Props) {
   }
 
   if (receipt) return <Receipt review={receipt} sent={receipt.saved ? undefined : review} />;
-  const current = review?.before ?? unmatched ?? account;
   return <>
     {(!choice || unmatched) && children(current)}
     <fieldset className="edit-choice" disabled={busy || unknown}>

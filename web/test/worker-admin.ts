@@ -836,6 +836,8 @@ try {
     await proof("invalid");
     await expectPanel(one[1]!);
     check(await page.eval('!document.querySelector("dialog dd")'), "a failed read never presents an earlier setting as current");
+    check(await page.eval('document.querySelector("input[value=none]").disabled && !document.querySelector("input[value=clear]").disabled'),
+      "changing the proof keeps radio availability based on the latest setting");
     await keyPress("Escape", 27);
   }
   const fromReply = await worker.fetch(ORIGIN + "/admin/display-stops/reply", {
