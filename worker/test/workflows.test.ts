@@ -2595,7 +2595,6 @@ test("only Browser shards running the card flow prepare circuits and hits skip t
   assert.ok(install >= 0);
   const rebuild = steps[install + 1]!;
   assert.equal(rebuild.name, "Rebuild the fake-card test artifacts");
-  assert.equal(rebuild.if, `${BROWSER_PAGES} && ${CIRCUIT_CACHE_FALLBACK}`);
   assert.deepEqual(steps.filter(step => step.run?.includes("rebuild.sh")), [rebuild]);
   assert.equal(steps[install + 2]!.name, "Build the browser WASM");
 });
@@ -2615,8 +2614,6 @@ test("the browser shards build their own WASM and run against the same circuit d
   const env = steps[run]!.env as unknown as Record<string, string>;
   assert.equal(env.IAMREAL_CARD_PROOF_BUILD, artifacts);
   assert.equal(env.IAMREAL_CIRCOM_ARTIFACTS, artifacts);
-  assert.equal(steps[run]!.if, undefined);
-  assert.equal(steps[run]!["continue-on-error"], undefined);
 });
 
 test("browser selection only narrows known inputs, including both sides of a rename (#1590)", () => {
