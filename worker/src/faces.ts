@@ -1194,7 +1194,7 @@ interface Seen {
 }
 
 /** Looks at a face's picture as it was uploaded: its size, what it is, and the contrast of the words on it. */
-async function lookAt(face: FaceFields, file: Uint8Array): Promise<Seen | { readonly why: ListRefusal; readonly contrasts?: readonly BlockContrast[] }> {
+async function lookAt(face: FaceFields, file: Uint8Array, purpose: "list" | "publish" = "list"): Promise<Seen | { readonly why: ListRefusal; readonly contrasts?: readonly BlockContrast[] }> {
   if (file.length > FACE_MOST_BYTES) return { why: "too_large" };
   let picture: Pixels;
   try {
@@ -1204,8 +1204,15 @@ async function lookAt(face: FaceFields, file: Uint8Array): Promise<Seen | { read
     throw e;
   }
   const sha256 = await digest(file);
-  const contrasts = faceContrast(pictureFaceOf({ ...face, sha256 }), picture);
-  return tooFaint(contrasts).length > 0 ? { why: "contrast", contrasts } : { sha256, picture };
+  try {
+    const contrasts = faceContrast(pictureFaceOf({ ...face, sha256 }), picture);
+    return tooFaint(contrasts).length > 0 ? { why: "contrast", contrasts } : { sha256, picture };
+  } catch (error) {
+    // Only a failed measurement, before any write, can close a publication
+    // this way. A write error still needs a receipt check.
+    if (purpose === "publish") return { why: "contrast" };
+    throw error;
+  }
 }
 
 /** A work of the studio's as it is listed, its categories and its picture apart. */
@@ -1265,7 +1272,7 @@ export async function listStudioWork(env: Env, asked: StudioWork | Publication):
     if (typeof before === "string") return not(before);
     if (before !== null) return answer(before);
   }
-  const seen = await lookAt(face, file);
+  const seen = await lookAt(face, file, publication ? "publish" : "list");
   if ("why" in seen) return not(seen.why, seen.contrasts);
   const picture = { sha256: seen.sha256, original: file, pageCopy: await pageCopyOf(seen.picture) };
   let listing: Listing;

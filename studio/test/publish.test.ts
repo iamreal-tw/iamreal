@@ -4,6 +4,7 @@ import { after, before, test } from "node:test";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { block } from "../../worker/test/copy.ts";
 import { darkPicture, lightPicture } from "../../worker/test/face-pictures.ts";
+import type { TestWorker } from "../../worker/test/harness.ts";
 import { publicationPage, submitPage, workPage } from "../src/work-pages.ts";
 import type { Work } from "../src/work.ts";
 import { originalTopics } from "../test-build/topics.ts";
@@ -134,6 +135,21 @@ test("only the signed-in owner can confirm the saved work once and receive the p
   assert.ok((await page(path)).includes("/faces/d-standin0"));
 });
 
+test("a non-array contrast record cannot start a publication or lock the draft", async () => {
+  const path = await draft();
+  const id = path.split("/").pop()!;
+  for (const contrasts of [null, {}]) {
+    await studio.setWorkContrasts(id, contrasts);
+    const response = await post(path + "/submit", consent);
+    assert.equal(response.status, 409);
+    assert.ok((await response.text()).includes(block("studio-publish.md", "作品資料", 1)[2]!));
+    const stored = await studio.stored();
+    assert.equal(stored.works.find(w => w.id === id)?.state, "draft");
+    assert.ok(!stored.publications.some(p => p.work === id));
+    assert.deepEqual(await studio.askedOfBackEnd(), []);
+  }
+});
+
 test("a lost response locks edits and retries only the original operation, after checking it", async () => {
   const path = await draft();
   await studio.setBackEnd("throws");
@@ -219,7 +235,7 @@ test("a definite refusal requires a fresh confirmation with a new operation and 
   assert.equal((await studio.mails()).length, 1);
 });
 
-test("the bound Workers publish the exact preview with no review, including ink after white", async () => {
+async function withWorkers(run: (backEnd: TestWorker) => Promise<void>) {
   const local = studio;
   const owner = headers;
   const pair = await startWithBackEnd({ publicationTerms: terms });
@@ -233,6 +249,35 @@ test("the bound Workers publish the exact preview with no review, including ink 
     await studio.setBackEnd("real");
     const { backEnd } = pair;
     await backEnd.faces.setCategory("plants", "植物", 1, []);
+    await run(backEnd);
+  } finally {
+    await pair.studio.close();
+    studio = local;
+    headers = owner;
+  }
+}
+
+test("a back-end contrast exception closes the operation and releases the draft", async () => {
+  await withWorkers(async backEnd => {
+    const path = await draft();
+    assert.equal((await backEnd.fetch("/__test/faces/drop-check-accounts", { method: "POST" })).status, 204);
+    const response = await post(path + "/submit", consent);
+    assert.equal(response.status, 409);
+    assert.ok((await response.text()).includes("回到作品資料"));
+    const stored = await studio.stored();
+    assert.deepEqual(stored.publications.map(p => p.result), ["refused"]);
+    assert.equal(stored.works[0]?.state, "draft");
+    assert.equal(stored.works[0]?.revision, 3);
+    assert.equal((await post(path, { name: "修改", step: "details", ink: "light", shade: "standard", subject: "plants", revision: "3" })).status, 303);
+    assert.equal((await studio.stored()).works[0]?.name, "修改");
+    assert.deepEqual((await backEnd.faces.now()).faces, []);
+    assert.deepEqual(await backEnd.files("faces/"), []);
+    assert.deepEqual(await studio.mails(), []);
+  });
+});
+
+test("the bound Workers publish the exact preview with no review, including ink after white", async () => {
+  await withWorkers(async backEnd => {
     const added = await uploadFile(studio, "/works", await lightPicture(), { ...same, ...headers });
     const path = added.headers.get("location")!;
     assert.equal((await post(path, { name: "白天", ink: "light", shade: "deep", subject: "plants", series: "new", series_name: "海邊" })).status, 303);
@@ -275,9 +320,5 @@ test("the bound Workers publish the exact preview with no review, including ink 
     assert.equal((await post("/account/delete", { confirm: "yes" })).status, 303);
     assert.deepEqual((await studio.stored()).publications, []);
     assert.deepEqual((await backEnd.faces.now()).faces, listed);
-  } finally {
-    await pair.studio.close();
-    studio = local;
-    headers = owner;
-  }
+  });
 });

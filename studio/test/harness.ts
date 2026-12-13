@@ -105,6 +105,7 @@ export interface TestStudio {
   asLegacyAccount(email: string, pending: boolean): Promise<void>;
   /** Makes the works what an object made before they were submitted kept, then what that object makes of them when it starts (src/accounts.ts, `submittable`). */
   beforeSubmissions(): Promise<void>;
+  setWorkContrasts(id: string, contrasts: unknown): Promise<void>;
   /** Adds works of nobody's until the accounts' object keeps `n` in all. */
   fillWorks(n: number): Promise<void>;
   /** Deletes everything the accounts' object keeps. */
@@ -244,6 +245,9 @@ function toolOf(url: URL | null, send: (input: string, init?: RequestInit) => Pr
     },
     async beforeSubmissions() {
       await door("before-submissions", { method: "POST" }, 204);
+    },
+    async setWorkContrasts(id, contrasts) {
+      await door("work-contrasts", { method: "PUT", body: JSON.stringify({ id, contrasts }) }, 204);
     },
     async fillWorks(n) {
       await door("fill-works", { method: "POST", body: String(n) }, 204);

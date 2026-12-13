@@ -960,7 +960,7 @@ export class Accounts extends DurableObject<Env> {
          WHERE w.id = ? AND w.designer = ? AND a.threads = ? AND w.revision = ?`, id, designer, threads, revision).toArray()[0];
       if (!row) return null;
       const work = workOfRow(row);
-      if (!mayChange(work) || missingOf(work).length || !completeCheck(work.contrasts)) return null;
+      if (!mayChange(work) || !completeCheck(work.contrasts) || missingOf(work).length) return null;
       const { name, ink, shade, subjects, series } = work;
       const operation = hex(crypto.getRandomValues(new Uint8Array(16)).buffer);
       const snapshot: Omit<Publication, "picture"> = {

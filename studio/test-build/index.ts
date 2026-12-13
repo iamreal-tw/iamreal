@@ -178,6 +178,10 @@ export class Accounts extends DeployedAccounts {
     }));
   }
 
+  setWorkContrasts(id: string, contrasts: unknown): void {
+    this.ctx.storage.sql.exec("UPDATE works SET contrasts = ? WHERE id = ?", JSON.stringify(contrasts), id);
+  }
+
   /** Works of other designers, without pictures, until the object keeps `n` in all. */
   fillWorks(n: number): void {
     const sql = this.ctx.storage.sql;
@@ -314,6 +318,11 @@ export default {
       }
       if (route === "POST /__test/before-submissions") {
         await accounts.beforeSubmissions();
+        return done();
+      }
+      if (route === "PUT /__test/work-contrasts") {
+        const { id, contrasts } = await request.json() as { id: string; contrasts: unknown };
+        await accounts.setWorkContrasts(id, contrasts);
         return done();
       }
       if (route === "POST /__test/fill-works") {
