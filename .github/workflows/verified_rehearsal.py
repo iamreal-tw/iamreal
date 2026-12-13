@@ -1,0 +1,279 @@
+"""Read-only rehearsal. No result of this module is a release decision."""
+import json
+import os
+import subprocess
+import sys
+import time
+from datetime import datetime
+from pathlib import Path
+
+# Load only the reviewed sibling from the checkout, with python3 -I -B.
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import verified_commit as reader
+from verified_commit import FULL, REPO, Unknown, api, git, number, outcome, pages, require
+
+
+def history():
+    tip = git("show-ref", "--verify", "--hash", "refs/remotes/origin/main").strip().decode()
+    require(git("rev-parse", "--is-shallow-repository").strip() == b"false", "shallow_history")
+    return git("rev-list", "--first-parent", tip, "--").decode().splitlines()
+
+
+def check_run(run, workflow_id, commits):
+    require(run["workflow_id"] == workflow_id and number(run["id"]) and run["run_attempt"] == 1
+            and run["path"] == ".github/workflows/" + FULL and run["event"] == "workflow_dispatch"
+            and run["repository"]["full_name"] == run["head_repository"]["full_name"] == REPO
+            and run["head_branch"] == "main" and run["head_sha"] in commits, "wrong_rehearsal")
+
+
+def rounds(commits):
+    workflow = api("workflows/" + FULL)
+    require(workflow["path"] == ".github/workflows/" + FULL and number(workflow["id"]), "wrong_workflow")
+    path = f"workflows/{workflow['id']}/runs?branch=main&event=workflow_dispatch"
+    rows = pages(path, "workflow_runs")
+    for run in rows:
+        check_run(run, workflow["id"], commits)
+    return rows
+
+
+def reconcile(commits, runs):
+    tip = commits[0]
+    active = [r for r in runs if r["status"] == "in_progress"]
+    require(len(active) <= 1, "overlapping_rounds")
+    running = active[0]["head_sha"] if active else None
+    states = {outcome(r) for r in runs if r["head_sha"] == tip}
+    if states.intersection({"success", "failure", "cancelled"}):
+        require(len(states) == 1, "conflicting_rounds")
+        return dict(running=running, pending=None, action="stop", reason=next(iter(states)))
+    if running or "in_progress" in states:
+        return dict(running=running, pending=None if running == tip else tip, action="wait", reason="in_progress")
+    return dict(running=None, pending=tip, action="dispatch", reason="missed_notification")
+
+
+def dispatched(runs):
+    env = os.environ
+    require(env["GITHUB_REPOSITORY"] == REPO and env["GITHUB_EVENT_NAME"] == "workflow_dispatch"
+            and env["GITHUB_REF"] == "refs/heads/main" and env["GITHUB_RUN_ATTEMPT"] == "1"
+            and env["GITHUB_WORKFLOW_REF"] == f"{REPO}/.github/workflows/{FULL}@refs/heads/main", "wrong_context")
+    current = next((r for r in runs if str(r["id"]) == env["GITHUB_RUN_ID"]), None)
+    require(current and current["status"] == "in_progress" and current["head_sha"] == env["GITHUB_SHA"]
+            and git("rev-parse", "HEAD").decode().strip() == current["head_sha"], "wrong_checkout")
+    return current
+
+
+def select(commits, runs, current):
+    sha = current["head_sha"]
+    pending = None if sha == commits[0] else commits[0]
+    for row in runs:
+        if row == current:
+            continue
+        state = outcome(row)
+        if row["head_sha"] == sha:
+            # A queued duplicate cannot displace the one already running.
+            if state != "in_progress" or row["status"] == "in_progress":
+                return dict(action="skip", reason="already_attempted", sha=sha, pending=pending)
+        if commits.index(row["head_sha"]) < commits.index(sha) and state != "cancelled":
+            return dict(action="skip", reason="superseded", sha=sha, pending=pending)
+    return dict(action="start", reason="selected", sha=sha, pending=pending)
+
+
+def android_source(sha, data, commits, wait=False):
+    for poll in range(16):
+        reader.runs.cache_clear()
+        result = reader.native_result(sha, data["workflows"][reader.ANDROID], commits)
+        if not wait or result["state"] != "in_progress" or poll == 15:
+            break
+        time.sleep(60)
+    require(result["state"] == "success", "android_" + result["reason"])
+    source = result["sources"][0]
+    return f"{source['run_id']}.{source['attempt']}"
+
+
+def candidate(base, sha):
+    return json.loads(subprocess.check_output(
+        ["bash", str(HERE / "changed-paths.sh"), "candidate", base or "-", sha]))
+
+
+def jobs_of(run, commits):
+    path = f"runs/{run['id']}/attempts/1"
+    jobs = pages(path + "/jobs", "jobs")
+    fresh = api(path)
+    check_run(fresh, run["workflow_id"], commits)
+    require(all(fresh[k] == run[k] for k in ("id", "head_sha", "status", "conclusion")), "changed_round")
+    for job in jobs:
+        require(job["run_id"] == run["id"] and job["run_attempt"] == 1
+                and job["head_sha"] == run["head_sha"] and job["head_branch"] == "main", "mixed_jobs")
+    return jobs
+
+
+def expected_jobs(data, cold):
+    # V5 runs each browser part's pinned commands in one step. Do not
+    # fabricate one REST step per scenario or per screenshot.
+    expected = {"select": ["Select rehearsal"], "verified-plan": []}
+    for file, group in data["workflows"].items():
+        if file == reader.ANDROID or file == "checks-circuits.yml" and not cold:
+            continue
+        for name, items in group.items():
+            steps = list(items)
+            if file == "checks-browser.yml" and name.startswith("browser-tests ("):
+                steps = ["The tests of this part, one after the other", "Record the completed candidate part"]
+                if "release-wasm" in items:
+                    steps.append("Check the release WASM entries")
+            if "screens:web" in steps:
+                steps[steps.index("screens:web")] = "The screens of design/screens/README.md, with the ones the tests above took"
+            if name.startswith("typescript-parts ("):
+                steps.append("Record the completed candidate part")
+            if name not in ("go", "typescript", "android", "ios"):
+                steps.append("Verify the candidate checkout")
+            expected[file + " / " + name] = steps
+    return expected
+
+
+def seconds(start, end):
+    def parse(value):
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    elapsed = (parse(end) - parse(start)).total_seconds()
+    require(elapsed >= 0, "invalid_timing")
+    return int(elapsed)
+
+
+def verify(run, jobs, commits, live=False):
+    sha = run["head_sha"]
+    data = reader.checklist(sha)
+    record = reader.plan_of(jobs, sha, data["version"])
+    decision = candidate(record.base, sha)
+    require(record.cold == decision["cold_rebuild"], "wrong_circuit_decision")
+    expected = expected_jobs(data, record.cold)
+    aggregate = [j for j in jobs if j["name"] == "verified"]
+    require(len(aggregate) == 1, "missing_aggregate")
+    children = [j for j in jobs if j["name"] != "verified"]
+    if not record.cold:
+        skipped = [j for j in children if j["name"] == "checks-circuits.yml"]
+        require(len(skipped) <= 1 and all(j["conclusion"] == "skipped" for j in skipped), "unexpected_circuits")
+        children = [j for j in children if j not in skipped]
+    reader.check_jobs(expected, children)
+    if live:
+        require(aggregate[0]["status"] == "in_progress", "wrong_aggregate")
+    else:
+        require(reader.passed(run), "unsuccessful_round")
+        reader.check_jobs({"verified": ["Check rehearsal evidence"]}, aggregate)
+    native = android_source(sha, data, commits)
+    require(record.android == native, "wrong_android")
+    source = next(r for r in reader.runs(reader.ANDROID) if r["head_sha"] == sha)
+    end = max(j["completed_at"] for j in (children if live else jobs) if j.get("completed_at"))
+    return dict(sha=sha, base=record.base, version=data["version"], cold_rebuild=record.cold,
+                android=native, sources=[reader.source(run), reader.source(source)], jobs=len(children),
+                wait_seconds=seconds(run["created_at"], run["run_started_at"]),
+                execution_seconds=seconds(run["run_started_at"], end))
+
+
+def prior(commits, runs, sha):
+    # A completed no-op is not a base. Release history is never read or updated.
+    for earlier in commits[commits.index(sha) + 1:]:
+        matches = [r for r in runs if r["head_sha"] == earlier]
+        successful = [r for r in matches if reader.passed(r)]
+        if not successful:
+            continue
+        evidence = []
+        for run in successful:
+            jobs = jobs_of(run, commits)
+            if any(j["name"] == "verified-plan" and j["conclusion"] == "skipped" for j in jobs):
+                continue
+            evidence.append(verify(run, jobs, commits))
+        if evidence:
+            require(len(evidence) == 1 and all(reader.passed(r) for r in matches), "conflicting_rounds")
+            return earlier
+    return None
+
+
+def plan(commits, runs, sha):
+    data = reader.checklist(sha)
+    decision = candidate(prior(commits, runs, sha), sha)
+    return dict(sha=sha, base=decision["base"], version=data["version"], cold_rebuild=decision["cold_rebuild"],
+                reasons=decision["reasons"], android=android_source(sha, data, commits, wait=True))
+
+
+def check_screens(sha):
+    folder = Path(os.environ["RUNNER_TEMP"]) / "screens"
+    expected = sorted(reader.screens(sha))
+    require(folder.is_dir() and not folder.is_symlink(), "missing_screens")
+    files = list(folder.iterdir())
+    require(sorted("screen:" + f.name for f in files) == expected, "screen_set")
+    for file in files:
+        require(not file.is_symlink() and file.is_file(), "invalid_screen")
+        with file.open("rb") as stream:
+            require(stream.read(8) == bytes.fromhex("89504e470d0a1a0a"), "invalid_screen")
+
+
+def finish(commits, current):
+    needs = json.loads(os.environ["NEEDS_JSON"])
+    require(needs["select"]["result"] == "success", "selection_failed")
+    if needs["select"]["outputs"]["action"] == "skip":
+        require(all(job["result"] == "skipped" for key, job in needs.items() if key != "select"),
+                "unexpected_execution")
+        return dict(action="skip", sha=current["head_sha"], reason=needs["select"]["outputs"]["reason"])
+    require(needs["select"]["outputs"]["action"] == "start", "missing_selection")
+    require(needs["verified-plan"]["result"] == "success", "plan_failure")
+    frozen = needs["verified-plan"]["outputs"]
+    require(frozen["sha"] == current["head_sha"] and frozen["cold_rebuild"] in ("true", "false"), "wrong_plan")
+    cold = frozen["cold_rebuild"] == "true"
+    for name in ("checks", "checks-browser", "checks-ios", "checks-circuits"):
+        job = needs[name]
+        if name == "checks-circuits" and not cold:
+            require(job["result"] == "skipped", "unexpected_circuits")
+            continue
+        require(job["result"] == "success", name + "_" + job["result"])
+        require(job["outputs"].get("passed") == "true", name + "_not_passed")
+    result = verify(current, jobs_of(current, commits), commits, live=True)
+    require(result["cold_rebuild"] == cold, "wrong_circuit_decision")
+    check_screens(current["head_sha"])
+    return result
+
+
+def execute(mode, commits, runs):
+    if mode == "reconcile":
+        return reconcile(commits, runs)
+    if mode == "inspect":
+        run = next((r for r in runs if str(r["id"]) == sys.argv[2]), None)
+        require(run and reader.passed(run), "not_completed_success")
+        return verify(run, jobs_of(run, commits), commits)
+    current = dispatched(runs)
+    if mode == "select":
+        return select(commits, runs, current)
+    if mode == "finish":
+        return finish(commits, current)
+    require(mode == "plan", "invalid_command")
+    return plan(commits, runs, current["head_sha"])
+
+
+def report(mode, result):
+    text = json.dumps(dict(result, rehearsal=True, eligible=False))
+    print(text)
+    if mode not in ("select", "plan", "finish"):
+        return
+    if "GITHUB_STEP_SUMMARY" in os.environ:
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+            print("### Rehearsal only - " + mode, "", "```json", text, "```", sep="\n", file=summary)
+    if "GITHUB_OUTPUT" not in os.environ or result.get("action") == "stop":
+        return
+    with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+        if mode == "select":
+            print("action=" + result["action"], "reason=" + result["reason"], sep="\n", file=output)
+        if mode == "plan":
+            stamp = (f"sha={result['sha']} base={result['base'] or '-'} version={result['version']} "
+                     f"circuits={'cold' if result['cold_rebuild'] else 'reuse'} android={result['android']}")
+            print("sha=" + result["sha"], "cold_rebuild=" + json.dumps(result["cold_rebuild"]),
+                  "stamp=" + stamp, sep="\n", file=output)
+
+
+if __name__ == "__main__":
+    mode = sys.argv[1] if len(sys.argv) > 1 else ""
+    try:
+        commits = history()
+        result = execute(mode, commits, rounds(commits))
+        report(mode, dict(result, main=commits[0]))
+    except (Unknown, reader.ApiError, subprocess.SubprocessError, ValueError, LookupError, TypeError, OSError) as error:
+        reason = str(error) if isinstance(error, (Unknown, reader.ApiError)) else "incomplete_evidence"
+        report(mode, dict(action="stop", reason=reason))
+        sys.exit(1)
