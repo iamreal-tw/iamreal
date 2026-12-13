@@ -155,6 +155,15 @@ pnpm screens pages    # 只拍訪客的頁面，一分鐘以內
 | `studio-conflict-1024.png`、`studio-conflict-1440.png`、`studio-conflict-1920.png` | 另一個分頁已經儲存新版的作品 | 實作版 |
 | `studio-works-desktop.png`、`studio-works-phone.png` | 登入之後，有一件作品 | 實作版 |
 | `studio-submit-desktop.png`、`studio-submit-phone.png` | 送審：投稿的條款 | 實作版 |
+| `studio-publish-details-1024.png`、`studio-publish-details-1440.png`、`studio-publish-details-1920.png` | 自行發布前的作品資料、署名、系列和分類 | 實作版 |
+| `studio-publish-missing-1024.png`、`studio-publish-missing-1440.png`、`studio-publish-missing-1920.png` | 發布前尚未填寫名稱和分類的提示 | 實作版 |
+| `studio-publish-noscript-1024.png`、`studio-publish-noscript-1440.png`、`studio-publish-noscript-1920.png` | 未啟用 JavaScript 時的提示與停用的發布按鈕 | 實作版 |
+| `studio-publish-rights-1024.png`、`studio-publish-rights-1440.png`、`studio-publish-rights-1920.png` | 發布前的權利摘要、投稿條款與兩個未勾選的確認框 | 實作版 |
+| `studio-publish-refused-1024.png`、`studio-publish-refused-1440.png`、`studio-publish-refused-1920.png` | 作品未通過檢查，可返回作品資料重新確認授權 | 實作版 |
+| `studio-publish-pending-1024.png`、`studio-publish-pending-1440.png`、`studio-publish-pending-1920.png` | 上架結果尚未確認，可查詢原操作 | 實作版 |
+| `studio-publish-retry-1024.png`、`studio-publish-retry-1440.png`、`studio-publish-retry-1920.png` | 查詢後可重試同一次發布 | 實作版 |
+| `studio-publish-mail-1024.png`、`studio-publish-mail-1440.png`、`studio-publish-mail-1920.png` | 上架結果已確認，通知信寄送失敗 | 實作版 |
+| `studio-publish-listed-1024.png`、`studio-publish-listed-1440.png`、`studio-publish-listed-1920.png` | 已上架的作品，鍵盤焦點在公開卡面連結 | 實作版 |
 | `studio-work-in-review-desktop.png`、`studio-work-in-review-phone.png` | 一件作品，送審中 | 實作版 |
 | `studio-work-returned-desktop.png`、`studio-work-returned-phone.png` | 同一件作品，被退回 | 實作版 |
 | `studio-works-listed-desktop.png`、`studio-works-listed-phone.png` | 登入之後，有一件已上架的作品 | 實作版 |

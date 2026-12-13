@@ -2,7 +2,7 @@
 // scenario with: node --experimental-strip-types test/worker-studio.ts [account|editor|review]
 // A focused run gets its own directory and never replaces the full set
 // of screenshots under test-output/worker-studio/screens/.
-import { readFileSync, truncateSync, writeFileSync } from "node:fs";
+import { cpSync, readFileSync, truncateSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { execFile, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
@@ -1172,7 +1172,6 @@ await withStudio(scenario === "all" ? "worker-studio" : `worker-studio-${scenari
   await review(workspace, reviewer, work);
 
   if (scenario !== "all") return;
-  checkScreens("studio", ctx.screens);
   const asked = browser.requests.filter((r) => /^https?:/.test(r.url));
   // /favicon.ico is the browser's own asking, which the studio answers 404.
   const paths = [...new Set(asked.map((r) => `${r.method} ${new URL(r.url).pathname.replace(/\/works\/[0-9a-f]{32}/, "/works/<ID>")}`))].sort();
@@ -1188,5 +1187,10 @@ if (scenario === "all" || scenario === "account") {
   const settings = spawnSync(process.execPath, ["--experimental-strip-types", "--test", join(web, "test", "worker-studio-account.ts")], { stdio: "inherit" });
   if (settings.error) throw settings.error;
   if (settings.status !== 0) process.exit(settings.status ?? 1);
+}
+if (scenario === "all") {
+  const screens = join(web, "test-output", "worker-studio", "screens");
+  cpSync(join(web, "test-output", "worker-studio-publish", "screens"), screens, { recursive: true, force: false, errorOnExist: true });
+  checkScreens("studio", screens);
 }
 console.log("\nall checks passed");

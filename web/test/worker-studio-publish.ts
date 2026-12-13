@@ -1,4 +1,4 @@
-// A deferred editor must account for a change made before it takes over.
+// The publication rehearsal, including an edit made before the deferred script takes over.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
@@ -9,12 +9,29 @@ import { darkPicture } from "../../worker/test/face-pictures.ts";
 import { ALICE, HOST, loads, register, waitForWorkSave, withStudio, workRevision } from "./worker-studio-browser.ts";
 
 await withStudio("worker-studio-publish", async ctx => {
-  const { studio, page, ORIGIN, out } = ctx;
+  const { studio, page, ORIGIN, out, baseline, width, screens } = ctx;
+  // Full-page screenshots reset the scroll position of the submission pane.
+  async function confirmation(view: "missing" | "noscript" | "rights") {
+    for (const w of [1024, 1440, 1920]) {
+      await width(w);
+      assert.equal(await ctx.sideways(), 0);
+      await page.eval('document.querySelector("#work-confirm").scrollIntoView({ block: "end" })');
+      // Poll from the test process: the no-script page cannot run animation callbacks.
+      await page.waitFor(`(() => {
+        const form = document.querySelector("#work-confirm").getBoundingClientRect();
+        return form.top >= 0 && form.bottom <= innerHeight + 1;
+      })()`, w + ": both checks and the publication button are visible together");
+      const { data } = await page.send("Page.captureScreenshot", { format: "png" });
+      writeFileSync(join(screens, `studio-publish-${view}-${w}.png`), Buffer.from(data, "base64"));
+    }
+    await width(1440);
+  }
   await register(ctx);
   await studio.setSettings({
     STUDIO: { ...VARS.STUDIO, host: HOST },
     SELF_PUBLISH_TERMS_SHA256: createHash("sha256").update(publicationText.join("")).digest("hex"),
   });
+  await width(1440);
   await page.goto(ORIGIN + "/login");
   await page.type("#email", ALICE.email);
   await loads(page, () => page.clickButton("寄送驗證碼"));
@@ -28,9 +45,14 @@ await withStudio("worker-studio-publish", async ctx => {
   await page.send("DOM.setFileInputFiles", { nodeId, files: [file] });
   await loads(page, () => page.clickButton("上傳"));
   await loads(page, () => page.clickButton("下一步"));
+  assert.ok(await page.text("#work-submit-note"));
+  await confirmation("missing");
   const draft = await workRevision(page);
-  await page.type("#name", "夜晚");
+  await page.type("#name", "夜空");
+  await page.click('[name=series][value=new]');
+  await page.type("#series-name", "海邊");
   await page.click('[name=subject][value=nature]');
+  await page.click('[name=subject][value=other]');
   await waitForWorkSave(page, draft, "save a complete draft");
   const saved = await workRevision(page);
 
@@ -52,7 +74,7 @@ await withStudio("worker-studio-publish", async ctx => {
     assert.ok(await page.eval('document.querySelector("#work-submit button").disabled'));
     await page.eval(`{
       const input = document.querySelector("#name");
-      input.value = "夜空";
+      input.value = "夜晚";
       input.dispatchEvent(new Event("input", { bubbles: true }));
       document.querySelector("[name=rights]").click();
       document.querySelector("[name=agree]").click();
@@ -66,9 +88,54 @@ await withStudio("worker-studio-publish", async ctx => {
     await page.send("Fetch.continueRequest", { requestId: save });
     await waitForWorkSave(page, saved, "save the edit made before the script loaded");
     assert.ok(await page.eval('!document.querySelector("#work-submit button").disabled && !document.querySelector("#work-confirm :checked")'));
-    assert.ok((await page.text("h1")).includes("夜空"));
+    assert.ok((await page.text("h1")).includes("夜晚"));
   } finally {
     off();
     await page.send("Fetch.disable");
   }
+
+  await loads(page, () => page.click("[data-back]"));
+  await loads(page, () => page.clickButton("下一步"));
+  assert.equal(await page.eval('document.querySelector("#name").value'), "夜晚");
+  const reload = () => loads(page, async () => { await page.send("Page.reload"); });
+  await page.send("Emulation.setScriptExecutionDisabled", { value: true });
+  await reload();
+  assert.ok(await ctx.visible("#work-confirm noscript p"));
+  assert.ok(await page.eval('document.querySelector("#work-submit button").disabled'));
+  await confirmation("noscript");
+  await page.send("Emulation.setScriptExecutionDisabled", { value: false });
+  await reload();
+  await baseline("publish-details", { focus: "#name" });
+  assert.ok(await page.eval('!document.querySelector("#work-confirm :checked")'));
+  await confirmation("rights");
+
+  async function agree() {
+    await page.click("[name=rights]");
+    await page.click("[name=agree]");
+    assert.equal(await page.eval('document.querySelectorAll("#work-confirm :checked").length'), 2);
+  }
+  await agree();
+  const revision = await workRevision(page);
+  await page.click('[name=subject][value=other]');
+  assert.ok(await page.eval('document.querySelector("#work-submit button").disabled && !document.querySelector("#work-confirm :checked")'));
+  await waitForWorkSave(page, revision, "save the changed topics before a fresh agreement");
+
+  await agree();
+  await studio.setBackEnd({ came: "refused", why: "categories" });
+  await loads(page, () => page.clickButton("發布"));
+  await baseline("publish-refused", { error: "[role=alert]" });
+  await loads(page, () => page.click('main a[href$="/submit"]'));
+  assert.ok(await page.eval('document.querySelector("#name").value === "夜晚" && !document.querySelector("#work-confirm :checked")'));
+  await agree();
+  await studio.setBackEnd("throws");
+  await loads(page, () => page.clickButton("發布"));
+  await baseline("publish-pending", { focus: "[value=check]" });
+  await studio.setBackEnd(null);
+  await loads(page, () => page.clickButton("查詢上架結果"));
+  await baseline("publish-retry", { focus: "[value=retry]" });
+  await studio.failMail(true);
+  await loads(page, () => page.clickButton("重試這次發布"));
+  await baseline("publish-mail", { error: "[role=alert]" });
+  await loads(page, () => page.click('main a[href^="/works/"]'));
+  await baseline("publish-listed", { focus: 'a[href*="/faces/d-standin0"]' });
 });
