@@ -1032,16 +1032,18 @@ ${"refused" in state ? html`<p class="problem" role="alert">請回到作品頁�
 <p><a href="${path}${query}#rename">查看作品</a></p>`);
 }
 
-export function publicationPage(setting: StudioSetting, work: Work, result: "failed" | "unavailable" | "refused" | "not_mailed", query?: string): string {
+export function publicationPage(setting: StudioSetting, work: Work, result: "failed" | "unavailable" | "unavailable_not_mailed" | "refused" | "not_mailed", query?: string): string {
   const path = `/works/${work.id}`;
   const backToForm = result === "refused" && query === undefined;
+  const unavailable = result === "unavailable" || result === "unavailable_not_mailed";
   const message = result === "failed" ? "這次沒有完成，請重新整理後再試。"
-    : result === "unavailable" ? STATUS_UNAVAILABLE
+    : unavailable ? STATUS_UNAVAILABLE
     : result === "not_mailed" ? MAIL_FAILED
     : "作品未通過檢查。請核對作品資料和分類，再重新確認授權。";
   return page(setting, nameOf(work), html`<div class="account-flow">
 <p role="alert">${message}</p>
-${result === "unavailable" ? "" : html`<p><a${result === "failed" ? html` data-reload-work` : ""} href="${path}${backToForm ? "/submit" : query ?? ""}">${backToForm ? "回到作品資料" : "查看作品"}</a></p>`}
+${result === "unavailable_not_mailed" ? html`<p role="alert">${MAIL_FAILED}</p>` : ""}
+${unavailable ? "" : html`<p><a${result === "failed" ? html` data-reload-work` : ""} href="${path}${backToForm ? "/submit" : query ?? ""}">${backToForm ? "回到作品資料" : "查看作品"}</a></p>`}
 <p><a href="/#work-${work.id}">回到作品管理</a></p>
 </div>`, { editor: result === "failed" });
 }

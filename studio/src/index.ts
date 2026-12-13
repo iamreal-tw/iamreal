@@ -235,8 +235,8 @@ function publicationResponse(asked: WorkRequest, work: Work, result: Publication
   return page(result === "refused" ? 409 : 200, publicationPage(asked.setting, work, result, query));
 }
 
-function unavailableWork(asked: WorkRequest, work: Work): Response {
-  return page(503, publicationPage(asked.setting, work, "unavailable"));
+function unavailableWork(asked: WorkRequest, work: Work, mailFailed = false): Response {
+  return page(503, publicationPage(asked.setting, work, mailFailed ? "unavailable_not_mailed" : "unavailable"));
 }
 
 /** Resolve only the owner's stored operations. Never take an operation or grant from the URL. */
@@ -319,7 +319,7 @@ async function showWork(
     const wallFilter = new URL(asked.request.url).searchParams.get("state");
     const selfUnlist = !!await publicationTerms(asked.env);
     if (!current || await accounts.pendingRename(token, work.id, time) || await accounts.pendingRelist(token, work.id, time)) {
-      return unavailableWork(asked, work);
+      return unavailableWork(asked, work, mailFailed);
     }
     const body = workPage(asked.setting, listing ? currentName(work, listing) : work, problem, {
       previewAccount: asked.previewAccount, designer: asked.designer, wallFilter, topics: choices, works: displayed, statuses, takedownSent, mailFailed,
