@@ -73,7 +73,9 @@ describe("which face goes where", () => {
   test("the row is home.md's list of faces from left to right, whatever the categories are and however many cards are asked for; one that is not listed is left out, and with none of them listed the row is that many cards of the default face", () => {
     const line = copySection("home.md", "示意圖的卡面").split("\n").find((l) => l.includes("「結尾」那一排"))!;
     assert.deepEqual([...line.matchAll(/`([a-z-]+)`/g)].map((m) => m[1]), [...ROW_FACES], "home.md names the row's faces, in order");
-    assert.ok(line.includes(`由左到右二十八張`) && ROW_FACES.length === 28 && new Set(ROW_FACES).size === 28, "twenty-eight, each once");
+    assert.equal(ROW_FACES.length, 27);
+    assert.equal(new Set(ROW_FACES).size, 27, "each face appears once");
+    assert.ok(line.includes("由左到右二十七張"));
     // In the list's own order, not the categories': the same row from categories the other way round.
     const all = [...ROW_FACES];
     const ways: Readonly<Record<string, readonly string[]>>[] = [{ a: all }, { b: all.toReversed().slice(0, 9), a: all.toReversed().slice(9) }];
