@@ -66,17 +66,23 @@ test("full-round results and another main limit cannot stand in for the android 
   assert.equal((await decide([{ ...native, query: "android", main: request.main }])).action, "use");
 });
 
-test("an android lookup error before the version is known is diagnostic only", async () => {
-  const error = {
-    ...absent, version: null, reason: "api_error", base: null, cold_rebuild: null, workflows: {},
-    supplement: { state: "unknown", reason: "insufficient_evidence", sources: [] },
-  };
-  const result = await decide([absent, error], true);
-  assert.equal(result.action, "stop");
-  assert.equal(result.reason, "api_error");
-  assert.equal("workflows" in result, false);
-  for (const changed of [{ query: "exact" }, { main: request.sha }, { sha: request.main }, { state: "success" }]) {
-    const invalid = await decide([{ ...error, ...changed }]);
+test("android query errors are diagnostic only, including on the final recheck", async () => {
+  for (const code of ["api_error", "invalid_history", "wrong_version", "invalid_checklist", "insufficient_evidence"]) {
+    const error = { query: "android", error: { code } };
+    const result = await decide([absent, error], true);
+    assert.equal(result.action, "stop");
+    assert.equal(result.state, "unknown");
+    assert.equal(result.reason, code);
+    assert.equal("workflows" in result, false);
+    assert.equal(result.evidence, undefined);
+  }
+  for (const changed of [
+    { query: "exact", error: { code: "api_error" } },
+    { ...native, error: { code: "api_error" } },
+    { ...native, error: null },
+    { query: "android", error: { code: "" } },
+  ]) {
+    const invalid = await decide([changed]);
     assert.equal(invalid.action, "stop");
     assert.equal(invalid.reason, "invalid_response");
   }
@@ -192,5 +198,6 @@ exit "$EXIT"
   assert.deepEqual(cli([], JSON.stringify(native)), [0, "use"]);
   assert.deepEqual(readFileSync(join(cwd, "requests"), "utf8").trim().split("\n").map((s) => JSON.parse(s)), Array(4).fill(request));
   assert.deepEqual(cli([], "incomplete"), [1, "stop"]);
+  assert.deepEqual(cli(["--reconcile"], JSON.stringify({ query: "android", error: { code: "api_error" } })), [1, "stop"]);
   assert.deepEqual(cli([], JSON.stringify(native), "1"), [1, "stop"]);
 });

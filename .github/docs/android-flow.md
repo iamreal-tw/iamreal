@@ -37,7 +37,9 @@ node --experimental-strip-types .github/workflows/verified-android.ts "$S" "$MAI
 
 演練時，父流程把回傳的 `android` 寫進 `verified-plan` 步驟。採用原生結果時填 `android=<run_id>.<attempt>`，補驗時填 `android=supplement`。要看 `action` 才知道是否需要呼叫。已採用過的補驗不能再啟動一次。
 
-父流程不能等自己的執行結束。啟動補驗前，須先核實查證端能辨認本輪尚未啟動的工作，且不會漏算過去的補驗。父流程完成後，由外部查證者以 `exact` 確認整輪結果。
+只有本輪第一次執行，由唯一正在跑的 `verified-plan` 自查時，查證端才可能排除本輪尚未啟動的補驗。查證端會比對 GitHub Actions 環境與 API 紀錄。呼叫者不能指定排除哪一輪。演練須核實所有補驗工作都依賴 `verified-plan`。父流程不能等自己的執行結束。父流程完成後，由外部查證者以 `exact` 確認整輪結果。
+
+查詢失敗時，即使指令成功讀到 `{"query":"android","error":{"code":"api_error"}}`，仍回 `stop`，以 `error.code` 作為 `reason`。這個回應沒有可採認的來源。
 
 完整查證由 `verified-commit.sh` 負責。它的 `latest` 在主線上限內選版，`exact` 固定查指定的 S。完整回應頂層的 `sources` 屬於整輪驗證，與 Android 分項的執行可以不同。部署前仍須重新核對同版 `exact` 的完整結果，不能用 Android 分項或 `latest` 代替。Android 決策也不接受這兩種完整回應作為原生查詢結果。
 

@@ -25,7 +25,7 @@ const source = (s: Source) => positive(s.run_id) && positive(s.attempt) &&
 function matches(request: Request, value: unknown): value is Verdict {
   if (!value || typeof value !== "object") return false;
   // A round's sources cannot stand in for the android query.
-  if ("workflows" in value || "base" in value || "cold_rebuild" in value) return false;
+  if ("error" in value || "workflows" in value || "base" in value || "cold_rebuild" in value) return false;
   const v = value as Verdict;
   const extra = v.supplement;
   return v.query === "android" && v.main === request.main && v.sha === request.sha && v.version === request.version &&
@@ -39,13 +39,12 @@ function matches(request: Request, value: unknown): value is Verdict {
       ? extra.reason === "no_supplement" && !extra.sources.length : extra.sources.length === 1));
 }
 
-// A failed lookup can return before it has a checklist version. Carry
-// the scoped diagnostic only, never any sources or decisions from it.
-function lookupError(request: Request, value: unknown) {
-  const error = value as Record<string, unknown> | null;
-  return error?.query === "android" && error.sha === request.sha && error.main === request.main &&
-    error.version === null && error.state === "unknown" && typeof error.reason === "string" && error.reason
-    ? error.reason : "invalid_response";
+// Query errors contain no candidate or evidence. A mixed response is invalid.
+function lookupError(value: unknown) {
+  const response = value as { query?: unknown; error?: { code?: unknown } } | null;
+  const code = response?.error?.code;
+  return response?.query === "android" && Object.keys(response).length === 2 &&
+    typeof code === "string" && code ? code : "invalid_response";
 }
 
 function supplementEvidenceKey(v: Verdict) {
@@ -80,7 +79,7 @@ export async function decideAndroid(request: Request, read: (request: Request) =
   try {
     for (let i = 0; i < polls; i++) {
       const v = read(request);
-      if (!matches(request, v)) return stop(lookupError(request, v));
+      if (!matches(request, v)) return stop(lookupError(v));
       const extra = v.supplement;
       // A native run can acquire a new complete attempt. A supplement must
       // remain the same run AND attempt (both pinned in its validated URL).
