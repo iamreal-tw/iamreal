@@ -2,6 +2,8 @@
 
 `device-core`、`android-apk`、`android-jvm`、`ios-tests`、`ios-builds`、`ios-card-proof-build` 還原 `main` 的 Cargo 快取。每日 iOS 完整流程的建置工作還原相同的 iOS 快取。`android-apk` 和 `build-app`（`android-flow.yml`）還原相同的六份 Cargo／Gradle 快取。`android-jvm` 用同鍵還原 Cargo registry、Host target、Gradle caches 和 wrapper。兩份 Android 交叉編譯 target 由 `android-apk` 和 `build-app` 使用。
 
+每份快取的還原結果、秒數和鍵列在工作的摘要。看 `hit` 或 `miss` 判斷有沒有命中，步驟清單顯示 0 秒也可能已下載。秒數從還原前量到還原後，含 runner 切換步驟的時間。`skipped` 表示沒有嘗試還原。命中後，電路和原生產物仍須通過檢查才能用。寫入工作的還原結果也只代表讀取，寫入要看存檔步驟的紀錄。
+
 五份 `target/` 快取只存依賴的產物與指紋。每個讀取工作都從自己的 checkout 建置 `checks` 和 `prover`。只改兩個 crate 的原始碼仍用同一個鍵，改它們的 `Cargo.toml` 則會換鍵。測試、`cargo clippy` 和 Android 的 lint 每次照跑。四個上傳 app 的工作流程（`upload-*.yml`）每次從頭編（`cache-mode: none`）。
 
 2026-11-20（UTC）曾用同一個提交各跑一次沒有快取、有依賴快取（#203）的工作：

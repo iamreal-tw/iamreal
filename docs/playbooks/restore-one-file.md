@@ -44,7 +44,7 @@
 
    確認結束碼為 0 且顯示 `OK`。把驗過的路徑和輸出交回營運者。
 3. **營運者** 寫入前直接從桶重新確認目標檔的 ETag 或缺檔狀態。紀錄分檔還要重讀遮蔽紀錄，與留存的原始位元組或缺檔狀態比對，並再次確認候選檔涵蓋正本的完整寫入範圍。任一項變動，或已換日、同一路徑可能正在更新時，從第 2 步重新核對。臨時建立一把寫入範圍只限目標 R2 桶的權杖。若是清冊檔，先記下對應的 `crl/0` 到 `crl/f` 其中一條無限期 bucket lock 規則，僅拿掉這一條（[#103](https://github.com/iamreal-tw/iamreal/issues/103)）。紀錄檔沒有這個步驟。
-4. **營運者** 以條件式 PutObject 上傳已核對的位元組到同一路徑。目標存在時用先前留存的 ETag 作為 `If-Match`，已確認缺檔時用 `If-None-Match: *`。條件失敗須從核對重新開始。上傳嘗試結束後立即刪掉臨時權杖；清冊檔也立即加回原來那一條無限期規則。上傳失敗或開始上傳前中止，也要依已做的操作收回權杖、恢復規則，才能重新診斷。交回物件路徑、上傳結果、權杖已刪除與清冊鎖已恢復的確認。[R2 的 PutObject 條件](https://developers.cloudflare.com/r2/api/s3/api/#implemented-object-level-operations)
+4. **營運者** 以條件式 PutObject 上傳已核對的位元組到同一路徑。目標存在時用先前留存的 ETag 作為 `If-Match`，已確認缺檔時用 `If-None-Match: *`。條件失敗須從核對重新開始。上傳嘗試結束後立即刪掉臨時權杖；清冊檔也立即加回原來那一條無限期規則。上傳失敗或開始上傳前中止，也要依已做的操作刪除臨時權杖、恢復規則，才能重新診斷。交回物件路徑、上傳結果、權杖已刪除與清冊鎖已恢復的確認。[R2 的 PutObject 條件](https://developers.cloudflare.com/r2/api/s3/api/#implemented-object-level-operations)
 5. **營運者** 手動觸發 [`reverify`](../../.github/docs/reverify.md)，交回執行連結。**coding agent** 從正本的公開網址下載同一檔到另一個目錄，重跑第 2 步的核對並讀獨立驗證結果。將 `key` 設為交接的公開物件路徑，含 `proof-log/` 或 `crl/`。
 
    ```sh

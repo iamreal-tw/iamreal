@@ -44,8 +44,8 @@ new app.
   - `series`: the series that have a face listed now, in ascending order
     of `code`, each with its `code`, its `name` as it is now and its
     `designer`. The faces of a series are those of `faces` with its code in
-    `series`. A series' name may change; its code, its `designer` and which
-    faces are in it do not.
+    `series`. A series can be renamed. A face can join, switch or leave
+    a series of its own designer. The series code and its `designer` stay fixed.
   - `categories`: in the order they are shown, each with its code, its
     name, and the codes of its faces in the order they are shown. A face can
     be in several. A category with no face listed now is left out. The

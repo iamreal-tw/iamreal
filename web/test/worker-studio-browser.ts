@@ -80,14 +80,36 @@ export async function saveAppearance(page: Page, value: "standard" | "ink"): Pro
   return true;
 }
 
+function focusState(page: Page, selector: string) {
+  return page.eval(`(() => {
+    const el = document.activeElement;
+    const style = getComputedStyle(el);
+    return {
+      activeElement: { tag: el.tagName, id: el.id, name: el.getAttribute("name"), class: el.className },
+      matchesTarget: el.matches(${JSON.stringify(selector)}),
+      rectCount: el.getClientRects().length,
+      focusVisible: el.matches(":focus-visible"),
+      outline: style.outline,
+      outlineStyle: style.outlineStyle,
+      outlineWidth: style.outlineWidth,
+    };
+  })()`);
+}
+
 export function tabTools(page: Page, screens: string) {
   const width = (w: number, height = 900): Promise<unknown> => page.send("Emulation.setDeviceMetricsOverride", { width: w, height, deviceScaleFactor: 1, mobile: w < 600 });
   const shot = async (file: string, windowWidth?: number): Promise<void> => {
     const m = await page.send("Page.getLayoutMetrics");
     // clientWidth excludes Chrome's scrollbar on tall pages.
-    const w = windowWidth ?? Math.ceil(m.cssLayoutViewport?.clientWidth ?? m.layoutViewport.clientWidth);
+    const viewport = m.cssLayoutViewport ?? m.layoutViewport;
+    const w = windowWidth ?? Math.ceil(viewport.clientWidth);
     const height = Math.max(Math.ceil(m.cssContentSize?.height ?? m.contentSize.height), 600);
-    const { data } = await page.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: w, height, scale: 1 } });
+    // captureBeyondViewport can briefly resize Chrome to 1x1, hiding .desktop-only
+    // and blurring the focused control. Don't resize for a viewport-sized shot.
+    const capture = w === viewport.clientWidth && height === viewport.clientHeight
+      ? {}
+      : { captureBeyondViewport: true, clip: { x: 0, y: 0, width: w, height, scale: 1 } };
+    const { data } = await page.send("Page.captureScreenshot", { format: "png", ...capture });
     const bytes = Buffer.from(data, "base64");
     if (windowWidth !== undefined) assert.equal(bytes.readUInt32BE(16), windowWidth, file);
     writeFileSync(join(screens, file), bytes);
@@ -99,7 +121,7 @@ export function tabTools(page: Page, screens: string) {
     page.eval<boolean>(`[...document.querySelectorAll(${JSON.stringify(selector)})].some((element) => element.getClientRects().length > 0)`);
   const previewLoaded = (which: "short" | "long"): Promise<boolean> =>
     page.waitFor<boolean>(`[...document.querySelectorAll('.preview-${which} img')].some((img) => img.naturalWidth > 0 && img.getClientRects().length > 0)`, `the ${which} account preview`);
-  const keyPress = async (key: "Tab" | "Enter" | "ArrowLeft" | "ArrowRight", code: number): Promise<void> => {
+  const keyPress = async (key: "Tab" | "Enter" | "Escape" | "ArrowLeft" | "ArrowRight", code: number): Promise<void> => {
     for (const type of ["keyDown", "keyUp"]) {
       await page.send("Input.dispatchKeyEvent", {
         type, key, code: key, windowsVirtualKeyCode: code,
@@ -134,7 +156,11 @@ export function tabTools(page: Page, screens: string) {
       assert.equal(await sideways(), 0, `${w}: ${name} does not scroll sideways`);
       // The viewport width can be observable before the keyboard focus ring is.
       const focus = "focus" in target
-        ? await page.waitFor<string>(visibleFocus, `${w}: ${name} keyboard focus is visible`, 5_000)
+        ? await page.waitFor<string>(visibleFocus, `${w}: ${name} keyboard focus is visible`, 5_000).catch(async error => {
+          const state = await focusState(page, target.focus).catch(() => "unavailable");
+          console.error(`${w}: ${name} expected ${target.focus}`, state);
+          throw error;
+        })
         : await page.eval<string>(visibleFocus);
       const error = "error" in target ? await page.text(target.error) : "";
       if ("error" in target) assert.ok(error && await visible(target.error), `${w}: ${name} error is visible`);
@@ -158,7 +184,7 @@ function context(studio: TestStudio, browser: Browser, page: Page, out: string, 
 
 export type StudioBrowser = ReturnType<typeof context>;
 
-export async function withStudio(scenario: string, run: (ctx: StudioBrowser) => Promise<void>) {
+export async function withStudio(scenario: string, run: (ctx: StudioBrowser) => Promise<void>, headless = true) {
   assert.match(scenario, /^worker-studio(?:-[a-z0-9-]+)?$/);
   const out = join(web, "test-output", scenario);
   rmSync(out, { recursive: true, force: true });
@@ -173,7 +199,7 @@ export async function withStudio(scenario: string, run: (ctx: StudioBrowser) => 
     await studio.setSettings({ STUDIO: { ...VARS.STUDIO, host: HOST }, REVIEW });
     await studio.setClock(REVIEW_TIME);
     const reviewerHeaders = { "Cf-Access-Jwt-Assertion": await accessJwt(key, { ...maintainerClaims(REVIEW_TIME), aud: [REVIEW.aud] }) };
-    browser = await Browser.launch({ dir: out, args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"] });
+    browser = await Browser.launch({ dir: out, headless, args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"] });
     const page = await browser.newPage();
     const ctx = context(studio, browser, page, out, reviewerHeaders);
     await run(ctx);
@@ -186,7 +212,7 @@ export async function withStudio(scenario: string, run: (ctx: StudioBrowser) => 
 }
 
 /** Start a later scenario without walking through the registration UI. */
-export async function register({ studio, ORIGIN, reviewerHeaders }: StudioBrowser, who = ALICE) {
+export async function requestRegistration({ studio, ORIGIN }: StudioBrowser, who = ALICE) {
   const post = (path: string, fields: Record<string, string>) => studio.fetch(ORIGIN + path, {
     method: "POST", headers: { Origin: ORIGIN, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams(fields).toString(),
@@ -195,7 +221,13 @@ export async function register({ studio, ORIGIN, reviewerHeaders }: StudioBrowse
   const code = await mailedCode(studio, who.email);
   const login = await post("/login/code", { contact_notice: "shown", ...who, code });
   assert.equal(login.status, 303);
-  const cookie = login.headers.get("Set-Cookie")!.split(";")[0]!;
+  return login.headers.get("Set-Cookie")!.split(";")[0]!;
+}
+
+export async function register(ctx: StudioBrowser, who = ALICE) {
+  const { studio, ORIGIN, reviewerHeaders } = ctx;
+  const cookie = await requestRegistration(ctx, who);
   await confirmRegistration(studio, cookie, reviewerHeaders, ORIGIN);
   await studio.mails();
+  return cookie;
 }

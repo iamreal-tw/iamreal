@@ -40,6 +40,7 @@ import {
   GRADLE_WRAPPER_JAR_SHA256,
   INSTALL_PNPM,
   IOS_PATHS,
+  IOS_PUSH_PATHS,
   IOS_NIGHTLY_WORKFLOW,
   IOS_PROOF_RESULTS,
   IOS_REVERSE_TESTS,
@@ -70,7 +71,7 @@ const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
 const CHANGED_PATHS_NAME = basename(CHANGED_PATHS_SCRIPT);
 /** The files of .github/workflows/ that are not workflows: the scripts the workflows run. */
 const FONT_SCRIPT = ".github/workflows/browser-fonts.sh";
-const SCRIPTS = [CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT)];
+const SCRIPTS = ["cache-summary.py", CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT)];
 
 function realFiles(): Record<string, string> {
   return Object.fromEntries(
@@ -1548,6 +1549,60 @@ test("every file the caches' keys hash is there: hashFiles would leave a misspel
   }
 });
 
+const restoresCache = (step: Step) => /^actions\/cache(?:\/restore)?@/.test(step.uses ?? "");
+
+const timer = 'python3 -I "$RUNNER_TEMP/cache-summary.py"';
+const startTimer = 'git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && ' + timer;
+const isReport = (step: Step) => step.run?.startsWith(timer + " ");
+
+test("every restore is timed separately and reports its own action output (#1380)", () => {
+  for (const file of Object.keys(CACHE_MODE)) {
+    for (const [job, definition] of Object.entries(jobsOf(file))) {
+      const steps = definition.steps as Step[];
+      let clock: string | undefined;
+      for (const [i, restore] of steps.entries()) {
+        if (!restoresCache(restore)) continue;
+        assert.ok(restore.id, `${file}/${job} needs a cache step id`);
+        assert.equal(steps.filter(step => step.id === restore.id).length, 1);
+        const previous = steps[i - 1]!;
+        const report = steps[i + 1]!;
+        assert.ok(previous.run === startTimer || isReport(previous), `${file}/${job}: start before ${restore.id}`);
+        if (previous.run === startTimer) {
+          clock = previous.id;
+          assert.ok(clock);
+        }
+        assert.equal(report.run, `${timer} ${restore.id}`);
+        assert.equal(report.if, `always() && steps.${clock}.outcome == 'success'`);
+        assert.deepEqual(report.env, {
+          RESTORE: "${{ toJSON(steps." + restore.id + ") }}",
+          ...(restore.uses!.startsWith("actions/cache@") ? { KEY: (restore.with as unknown as Cache).key } : {}),
+        });
+      }
+    }
+  }
+});
+
+test("the cache summary distinguishes subsecond hits from misses, failures and skips (#1380)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "restore-time-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const summary = join(dir, "summary");
+  const env = { PATH: process.env.PATH, RUNNER_TEMP: dir, GITHUB_STEP_SUMMARY: summary };
+  const script = join(WORKFLOWS_DIR, "cache-summary.py");
+  execFileSync("python3", ["-I", script], { env });
+  for (const [outcome, outputs, key, expected] of [
+    ["success", { "cache-hit": "true", "cache-primary-key": "font-key" }, "", /fonts.*hit.*\d+\.\d{3} s.*font-key/],
+    ["success", { "cache-primary-key": "new-key" }, "", /fonts.*miss.*\d+\.\d{3} s.*new-key/],
+    ["success", { "cache-hit": "true" }, "writer-key", /fonts.*hit.*writer-key/],
+    ["failure", {}, "", /fonts.*failure/],
+    ["skipped", {}, "", /fonts.*skipped.*n\/a/],
+  ] as const) {
+    execFileSync("python3", ["-I", script, "fonts"], { env: {
+      ...env, KEY: key, RESTORE: JSON.stringify({ outcome, outputs }),
+    } });
+    assert.match(readFileSync(summary, "utf8").trimEnd().split("\n").at(-1)!, expected);
+  }
+});
+
 test("every restored cache key matches a key saved by cache.yml", () => {
   const savedKeys = new Set(cachesOf(K).map((cache) => cache.key));
   for (const [file, mode] of Object.entries(CACHE_MODE)) {
@@ -2195,7 +2250,7 @@ test("the iOS check still runs the regular simulator tests and uploads screensho
 
   const { on } = readYaml(realFiles()[I]!) as { on: Record<string, { paths: string[] }> };
   for (const event of ["pull_request", "push"]) {
-    for (const path of ["worker/src/pages/face-credit.ts", "worker/test/harness.ts", "web/test/app-backend.ts", "protocol/src/families.ts", "pnpm-lock.yaml", "cmd/iamreal-verify/main.go"]) {
+    for (const path of ["worker/src/api.ts", "protocol/src/families.ts", "ios/App/Backend.swift", "device-core/Cargo.lock"]) {
       assert.ok(matchesPaths(on[event]!.paths, path), `${event}: ${path}`);
     }
   }
@@ -2208,7 +2263,7 @@ test("the nightly iOS proof jobs use the same build, runners, evidence and nativ
       steps: (source.steps as Step[]).filter(step =>
         !step.run?.includes("test/app-backend.ts") && !step.run?.includes("web/test/verify-ios-proofs.ts") &&
         !(job === "ios-card-proof-verify" &&
-          (isCircuitArchive(step) || step.id === "circuit-artifacts" || step.id === "circuit-checkout")))
+          (step.run === startTimer || isReport(step) || isCircuitArchive(step) || step.id === "circuit-artifacts" || step.id === "circuit-checkout")))
         .map((step) => {
           if (job !== "ios-card-proof-verify" || step.if !== CIRCUIT_CACHE_FALLBACK) return step;
           const { if: _condition, ...rebuild } = step;
@@ -2226,6 +2281,7 @@ test("only the iOS reverse tests are skipped by path (#1084)", () => {
   const tests = stepsOf(I, "ios-tests");
   const builds = stepsOf(I, "ios-builds");
   const reverseSteps = [...tests, ...builds, ...stepsOf(I, "ios-card-proof")]
+    .filter(s => !isReport(s))
     .filter((s) => (s.with as unknown as { name?: string })?.name !== "ios-proof-1" || s.if !== "always()")
     .filter((s) => s.if !== undefined && s.if !== "failure()" && s.if !== "${{ false }}");
   assert.deepEqual(reverseSteps.map((s) => [s.if, s.run]), [
@@ -2931,51 +2987,43 @@ test(
   },
 );
 
-test("unrelated site and studio changes skip iOS on PRs, and app dependencies still trigger it (#1034)", () => {
+test("only the app, circuit inputs, protocol and app-facing Worker API trigger iOS on PRs (#1034)", () => {
   const { on } = readYaml(realFiles()[I]!) as { on: Record<string, { paths: string[] }> };
   const pr = on.pull_request!.paths;
   const push = on.push!.paths;
-  const siteOnly = [
-    "design/copy/privacy/01-opening.md",
-    "design/copy/faq.md",
-    "design/copy/studio.md",
-    "worker/src/pages/privacy/01-opening.ts",
-    "worker/src/pages/terms.ts",
-    "worker/src/admin/style.ts",
-    "worker/src/admin/pages.ts",
-    "worker/test/pages.test.ts",
-  ];
-  const appDependencies = [
-    "design/copy/app.json",
-    "design/copy/app.md",
-    "design/copy/card-proof.json",
-    "design/copy/card-proof.md",
-    "design/copy/card-proof/6-hang.md",
-    "worker/src/pages/faq.ts", // The home module resolves FAQ IDs when the Worker starts.
-    "worker/src/pages/home.ts",
-    "worker/src/pages/proof.ts",
-    "worker/src/pages/face-credit.ts",
-    "worker/src/pages/card-image.ts",
-    "worker/src/pages/proof-card.ts",
-    "worker/src/admin/feedback-store.ts",
-    "worker/test/build.ts",
-    "worker/test/crls.ts",
-    "worker/test/face-pictures.ts",
-    "worker/test/harness.ts",
-    "worker/test-build/index.ts",
-    "worker/site/_headers",
-    "worker/wrangler.jsonc",
-    "web/test/app-backend.ts",
-    "studio/package.json",
-  ];
-  for (const path of siteOnly) {
+  assert.deepEqual(push, IOS_PUSH_PATHS);
+  assert.ok(pr.every(path => !path.startsWith("!")));
+  for (const path of [
+    "design/copy/privacy/01-opening.md", "design/copy/faq.md", "design/copy/studio.md",
+    "worker/src/pages/privacy/01-opening.ts", "worker/src/pages/terms.ts", "worker/src/pages/face-credit.ts",
+    "worker/src/pages/faq.ts", "worker/src/pages/home.ts",
+    "worker/src/admin/index.ts", "worker/src/admin/style.ts", "worker/src/admin/pages.ts", "worker/src/admin/feedback-store.ts",
+    "worker/admin-ui/accounts.css", "worker/scripts/admin-assets.ts", "worker/src/for-studio.ts", "worker/src/studio-listing.ts",
+    "worker/test/pages.test.ts", "worker/test/build.ts", "worker/test/crls.ts", "worker/test/face-pictures.ts",
+    "worker/test/harness.ts", "worker/test-build/index.ts", "worker/site/_headers", "worker/wrangler.jsonc",
+    "worker/src/future.ts", "studio/package.json", "web/test/e2e/redacted-slot.ts", "web/test/e2e/worker-site.ts",
+    "web/test/fixtures/world.ts", "pnpm-lock.yaml", "cmd/iamreal-verify/main.go",
+  ]) {
     assert.equal(matchesPaths(pr, path), false, path);
     assert.equal(matchesPaths(push, path), true, path);
   }
   assert.equal(matchesPaths(pr, "studio/src/index.ts"), false);
-  for (const path of appDependencies) {
-    assert.equal(matchesPaths(pr, path), true, path);
-    assert.equal(matchesPaths(push, path), true, path);
+  for (const path of [
+    "design/copy/app.json", "design/copy/app.md", "design/copy/card-proof.json", "design/copy/card-proof.md",
+    "design/copy/card-proof/6-hang.md", "design/screens/proof-og-image.png", "docs/api/card-proof/face-preview.md",
+    "web/test/app-backend.ts", "web/test/verify-ios-proofs.ts", "worker/test/ios-proof-recording.ts",
+    "worker/src/api.ts", "worker/src/submission.ts", "worker/src/record-proof.ts", "worker/src/proof-log.ts",
+    "worker/src/card-faces.ts", "worker/src/faces.ts", "worker/src/pages/card-image.ts", "worker/src/pages/proof.ts",
+    "worker/src/settings.ts", "worker/src/card-proofs-switch.ts", "worker/src/page-data.ts", "worker/src/slot-json.ts",
+    "worker/src/face-list.ts", "worker/src/counts.ts", "worker/src/feedback.ts",
+    "worker/src/visitor.ts", "worker/src/face-copies.ts", "worker/src/pages/proof-card.ts",
+    "worker/src/min-app.ts", "worker/src/rate-limit.ts", "worker/src/starts.ts",
+  ]) {
+    assert.ok(matchesPaths(pr, path) && matchesPaths(push, path), path);
+  }
+  assert.ok(matchesPaths(pr, "design/screens/proof-og-image-over.png"));
+  for (const { key } of cachesOf(I)) {
+    for (const input of cacheInputs(key)) assert.ok(matchesPaths(pr, input.replace(/\*\*$/, "file")), input);
   }
 });
 
@@ -3004,7 +3052,7 @@ test("the paths of checks-ios.yml hold every file of the repository the iOS test
   assert.deepEqual([...read].filter((p) => !matchesPaths(IOS_PATHS, p)), []);
 });
 
-test("the iOS PR filter covers the fake backend and proof mask runners' relative imports (#1034)", () => {
+test("the iOS main push filter covers the fake backend and proof mask runners' relative imports (#1034)", () => {
   const queue = ["web/test/app-backend.ts", "ios/test-proof-randomness.mjs", "web/test/verify-ios-proofs.ts"];
   const seen = new Set<string>();
   while (queue.length > 0) {
@@ -3022,7 +3070,7 @@ test("the iOS PR filter covers the fake backend and proof mask runners' relative
       if (existsSync(imported) && statSync(imported).isFile()) queue.push(relative(REPO, imported));
     }
   }
-  assert.deepEqual([...seen].filter((path) => !matchesPaths(IOS_PATHS, path)).sort(), []);
+  assert.deepEqual([...seen].filter((path) => !matchesPaths(IOS_PUSH_PATHS, path)).sort(), []);
   for (const path of ["worker/test/harness.ts", "worker/scripts/deploy.ts", "web/test/fixtures/native-proof-randomness.mjs"]) {
     assert.ok(seen.has(path), `the import scan reached ${path}`);
   }

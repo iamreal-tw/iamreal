@@ -21,10 +21,11 @@
 import type { Client } from "iamreal-protocol/counts.ts";
 import type { Face } from "../face-list.ts";
 import { type Html, html, thousands } from "../pages/html.ts";
-import { type CardProofsSwitchState, PAUSES_KEY, REASON_MOST } from "../card-proofs-switch.ts";
+import { ADMIN_HOSTS } from "../headers.ts";
+import { type Turn, type CardProofsSwitchState, PAUSES_KEY, REASON_MOST } from "../card-proofs-switch.ts";
 import { type PauseReason, pauseReasonFromSetting } from "../settings.ts";
 import { FEEDBACK_KEPT_DAYS } from "../feedback.ts";
-import { type CardProofs, type Frame, layout, NO_REVIEW_COUNTS, receivedReviewTime, reviewAddress } from "./frame.ts";
+import { type CardProofs, type Frame, layout, readTime, receivedReviewTime, reviewAddress, reviewCount } from "./frame.ts";
 import { type Glance, type Listed, type Marks, type RelatedReports, STATES, type State, type Stored, receivedOf } from "./feedback-store.ts";
 import { taiwanDate, taiwanTime, taiwanTimeWithZone } from "./time.ts";
 import { type Around, DEFAULT_FILTER, FILTERS, OVERVIEW, STATE_NAMES, type View, feedbackAddress, viewAddress, viewOf } from "./views.ts";
@@ -138,27 +139,34 @@ export interface Overview {
   readonly marked: Marked | null;
 }
 
-/** The overview (`GET /admin/`, #931, "總覽"): four boxes that say how things are now, and the feedback that is new, then the pending, the newest of each first. */
+/** The effective switch state, task counts and most recent open feedback. */
 export function overviewPage(frame: Frame, o: Overview, now: Date): string {
   const tile = (href: string | null, name: string, says: string, more: readonly Html[] = [], stopped = false): Html => {
     const what = html`<span class="what">${name}</span> <strong>${says}</strong>${more.map((m) => html` <span class="why">${m}</span>`)}`;
     return html`<li>${href === null ? html`<div>${what}</div>` : html`<a${stopped ? html` class="stopped"` : html``} href="${href}"${href.startsWith("/") ? html`` : html` rel="noreferrer"`}>${what}</a>`}</li>`;
   };
   const counts = frame.reviewCounts;
+  const count = (value: string | number | null, unit = "件") => typeof value === "number" ? `${value} ${unit}` : value ?? "讀不到";
+  const empty = o.open === 0 && counts?.registrations === 0 && counts.works === 0 && frame.patrol.pending === 0;
   const received = counts == null ? [] : [receivedReviewTime(counts.receivedAt)];
   return layout(
     "總覽",
     frame,
     html`<h1>總覽</h1>
+<p class="count">${readTime(frame)}</p>
 <ul class="tiles">
-${tile("/admin/feedback?show=new", "新的回饋", frame.newFeedback === null ? "讀不到" : `${frame.newFeedback} 份`)}
-${tile(reviewAddress(frame.host, "works"), "待審的作品", counts == null ? NO_REVIEW_COUNTS : `${counts.works} 件`, received)}
 ${tile("/admin/card-proofs", "收過卡", { taken: "照常", stopped: "停止", unknown: "讀不到" }[frame.cardProofs], whyStopped(o.switches), frame.cardProofs === "stopped")}
+${tile("/admin/feedback?show=new", "新的回饋", count(frame.newFeedback, "份"))}
+${tile("/admin/feedback?show=pending", "待處理的回饋", count(frame.pendingFeedback, "份"))}
+${tile(reviewAddress(frame.host, "registrations"), "待確認的 Threads 帳號", count(reviewCount(frame, "registrations")), received)}
+${tile("/admin/patrol", "待查核的巡查疑慮", count(frame.patrol.pending), frame.patrol.enabled ? [] : [html`未啟用`])}
+${tile(reviewAddress(frame.host, "works"), "待審的作品", count(reviewCount(frame, "works")), received)}
 ${tile("/admin/accounts", "因帳號擁有者只同意一張而未顯示的島民證明", o.singleChoiceStops === null ? "讀不到" : `${thousands(o.singleChoiceStops)} 張`)}
 </ul>
+${empty ? html`<p>依上列件數，沒有待辦事項。</p>` : html``}
 <h2>新的和待處理的回饋</h2>
 ${markedLine(o.marked)}
-<p class="count">${o.open === null ? "讀不到。" : o.open === 0 ? "現在沒有。" : `${o.open} 份，「新的」在前，「待處理」在後；各自最近收到的在前。時間是台灣時間。`}</p>
+<p class="count">${o.open === null ? "讀不到。" : o.open === 0 ? "目前沒有新的或待處理的回饋。" : `共 ${o.open} 份，依收到時間由新到舊排列。時間是台灣時間。`}</p>
 ${feedbackRows(OVERVIEW, null, o.items, now)}
 ${o.open !== null && o.open > o.items.length ? html`<p><a class="next" href="/admin/feedback">看全部 ${o.open} 份</a></p>` : html``}`,
   );
@@ -314,21 +322,25 @@ export interface Switches {
   /** The admin's switch, with the reason it was stopped for (null if it is not stopped, or was before the reason was kept); null if it could not be read. */
   readonly admin: CardProofsSwitchState | null;
   /** The dashboard switch as set, including any invalid value. */
-  readonly setting: string | undefined;
+  readonly setting: unknown;
 }
 
 /** Whether the setting stops card proofs: an invalid value does too, since the API answers nothing but 500 (settings.ts). */
-const settingStops = (s: Switches): boolean => s.setting !== undefined && s.setting !== "false";
+const settingStops = (s: Switches): boolean => pauseReasonFromSetting(s.setting) !== null;
 
 /** What the two switches come to. */
 export const cardProofsOf = (s: Switches): CardProofs => (settingStops(s) || s.admin?.paused === true ? "stopped" : s.admin === null ? "unknown" : "taken");
 
-/** Why card proofs are stopped, a line for each switch that stops them: the reason the admin's was given, and that the setting has none. */
+/** Report each known stop independently, including its configured reason. */
 function whyStopped(s: Switches): Html[] {
   const lines: Html[] = [];
-  const admin = s.admin?.paused === true;
-  if (admin) lines.push(s.admin.reason === null ? html`理由在公開檔 <code>${PAUSES_KEY}</code> 的最後一行。` : html`理由：${s.admin.reason}`);
-  if (settingStops(s)) lines.push(pauseReasonFromSetting(s.setting) === undefined ? html`設定值 <code>CARD_PROOFS_PAUSED</code> 無效，介面都回 500。` : admin ? html`設定值 <code>CARD_PROOFS_PAUSED</code> 也是停止。` : html`從設定值 <code>CARD_PROOFS_PAUSED</code> 停止的，沒有記理由。`);
+  if (s.admin?.paused) {
+    if (s.admin.pauseReason) lines.push(html`管理後台的停止原因是「${PAUSE_LABELS[s.admin.pauseReason]}」。`);
+    lines.push(s.admin.reason === null ? html`請查閱公開檔 <code>${PAUSES_KEY}</code> 的停止紀錄。` : html`理由：${s.admin.reason}`);
+  }
+  const setting = pauseReasonFromSetting(s.setting);
+  if (setting === undefined) lines.push(html`設定值 <code>CARD_PROOFS_PAUSED</code> 無效，過卡介面會回傳 500。`);
+  else if (setting !== null) lines.push(html`Cloudflare 的設定值 <code>CARD_PROOFS_PAUSED</code> 指定的停止原因是「${PAUSE_LABELS[setting]}」。`);
   return lines;
 }
 
@@ -344,58 +356,132 @@ const publicReasonField = html`<label class="field"><span>理由（最多 ${REAS
 /** Whether a switch stops, and its reason if it does. */
 const stateOf = (reason: PauseReason | null): Html => (reason === null ? html`<span class="state">照常</span>` : html`<span class="state state-new">停止</span> ${PAUSE_LABELS[reason]}`);
 
-/**
- * The switch (`GET /admin/card-proofs`, ADR-0041, "停止和恢復收過卡"): the
- * two switches and what they come to, and the form that turns the admin's,
- * with the reason that goes in the public file.
- */
-export function cardProofsPage(frame: Frame, s: Switches & { readonly admin: CardProofsSwitchState }): string {
-  const adminPaused = s.admin.paused;
-  const turn = adminPaused ? { path: "resume", name: "恢復收過卡" } : { path: "pause", name: "停止收過卡" };
-  const settingReason = pauseReasonFromSetting(s.setting);
-  const setting = settingReason === undefined ? html`<span class="state state-new">設定值無效，介面都回 500</span>` : stateOf(settingReason);
-  return layout(
-    "過卡",
-    frame,
-    html`<div class="head">
-<h1>${frame.cardProofs === "stopped" ? "現在停止收過卡" : "現在照常收過卡"}</h1>
-<p class="due">兩個開關任一個是停止就停。</p>
+const ACTIONS = {
+  pause: { path: "pause", name: "停止收過卡" },
+  change_reason: { path: "change-reason", name: "更改停止原因" },
+  resume: { path: "resume", name: "恢復收過卡" },
+} as const;
+const STATUS = { taken: "現在照常收過卡", stopped: "現在停止收過卡", unknown: "目前無法確認是否受理過卡請求" };
+const SETTING_INVALID = "Cloudflare 設定值無效，過卡介面會回傳 500。";
+const UNREADABLE = "無法讀取管理後台的開關狀態。";
+const OTHER_STOP = "Cloudflare 設為停止，即使恢復管理後台的開關也無法收過卡。";
+const CHECK = "重新查詢開關";
+const WARNINGS = {
+  stale: "開關狀態或送出的內容已變動，請重新核對。",
+  uncertain: "無法確認結果，請先核對開關和公開紀錄。",
+  unavailable: "無法核對開關，未送出變更。",
+};
+
+// Match the API: a proof incident takes precedence. An unreadable admin
+// switch can leave the effective category unknown even during a known stop.
+function effective(s: Switches, compact = false): Html {
+  const setting = pauseReasonFromSetting(s.setting);
+  if (setting === undefined) return html`${SETTING_INVALID}`;
+  if (s.admin === null && setting !== "proof_untrusted") return setting === null ? html`讀不到` : html`停止，無法確認停止原因`;
+  const reason = setting === "proof_untrusted" ? setting : s.admin?.pauseReason ?? setting;
+  return compact && reason ? html`${PAUSE_LABELS[reason]}` : stateOf(reason);
+}
+
+/** Only management pages receive this warning. */
+export function cardWarning(s: Switches): Html {
+  const status = cardProofsOf(s);
+  if (status === "taken") return html``;
+  return html`<div class="switch-alert" role="status">
+<div><strong>${STATUS[status]}</strong>
+${status === "stopped" ? effective(s, true) : html``}
+${s.admin === null ? html`<span>${UNREADABLE}</span>` : html``}</div>
+<a href="/admin/card-proofs">查看開關與公開紀錄</a>
+</div>`;
+}
+
+function publicRecord(host: string): Html {
+  const url = host === ADMIN_HOSTS.production ? "https://data.iamreal.tw/card-proof-pauses.jsonl"
+    : host === ADMIN_HOSTS.test ? "https://test-data.iamreal.tw/card-proof-pauses.jsonl" : null;
+  return url === null ? html`` : html`<a class="next" href="${url}" rel="noreferrer">查看公開紀錄</a>`;
+}
+
+const settingState = (setting: PauseReason | null | undefined): Html => setting === undefined ? html`${SETTING_INVALID}` : stateOf(setting);
+
+function switchForm(turn: Turn, admin: CardProofsSwitchState): Html {
+  const { path, name } = ACTIONS[turn];
+  return html`<section class="panel" id="${path}" tabindex="-1">
+<h2>${name}</h2>
+${turn === "change_reason" ? html`<p>更改原因期間會維持停止收過卡。</p>` : html``}
+<form method="post" action="/admin/card-proofs/${path}">
+${turn === "resume" ? html`` : pauseReasonField(admin.pauseReason)}
+${publicReasonField}
+<button type="submit">核對${name}</button>
+</form>
+</section>`;
+}
+
+export function cardProofsPage(frame: Frame, s: Switches, issue?: keyof typeof WARNINGS): string {
+  const setting = pauseReasonFromSetting(s.setting);
+  const admin = s.admin;
+  return layout("過卡", frame, html`<div class="head" id="status" tabindex="-1">
+<h1>${STATUS[frame.cardProofs]}</h1>
+${issue ? html`<p class="said" role="alert">${WARNINGS[issue]}</p>` : html``}
+<p class="due">${readTime(frame)}</p>
 </div>
-<div class="one">
+<div class="one switches">
 <div>
 <section class="panel">
 <h2>兩個開關</h2>
 <table class="device">
-<tr><th>管理後台的開關</th><td>${stateOf(s.admin.pauseReason)}</td></tr>
-<tr><th>設定值</th><td>${setting} <code>CARD_PROOFS_PAUSED</code></td></tr>
+<tr><th>管理後台的開關</th><td>${admin ? stateOf(admin.pauseReason) : html`讀不到`}</td></tr>
+<tr><th>Cloudflare 設定值</th><td>${settingState(setting)} <code>CARD_PROOFS_PAUSED</code></td></tr>
+<tr><th>實際狀態</th><td>${effective(s)}</td></tr>
 </table>
-<p class="due">設定值在 Cloudflare 的儀表板改，管理後台改不到；部署時照 <code>wrangler.jsonc</code> 的值寫回去（worker/README.md「停止和恢復收過卡」）。</p>
+${admin?.paused ? html`<p class="switch-reason">${whyStopped({ admin, setting: undefined })}</p>` : html``}
+${setting ? html`<p class="said">${OTHER_STOP}</p>` : html``}
+<p>任一開關停止，就會停止收過卡。</p>
+<p class="due">管理後台只能改自己的開關。Cloudflare 的設定值要在儀表板修改，部署時會套用 <code>wrangler.jsonc</code> 的值。</p>
+<form method="get" action="/admin/card-proofs"><button class="press" type="submit">${CHECK}</button></form>
 </section>
 <section class="panel">
-<h2>公開檔</h2>
+<h2>公開紀錄</h2>
 <p>每一次從管理後台停止、恢復或更改停止原因，資料網域的 <code>${PAUSES_KEY}</code> 都會多一行，記下時間（UTC）、動作和理由。更改停止原因時，也會記下是維護者操作，以及改前、改後的原因。從設定值停止不寫這個檔。</p>
+${publicRecord(frame.host)}
 </section>
 </div>
-<aside>
-<section class="panel">
-<h2>${turn.name}</h2>
-<form method="post" action="/admin/card-proofs/${turn.path}">
-${adminPaused ? html`` : pauseReasonField(null)}
-${publicReasonField}
-${adminPaused && settingStops(s) ? html`<p class="due">設定值也是停止：從管理後台恢復之後，仍然停止。設定值要在儀表板改回 false；寫在 <code>wrangler.jsonc</code> 的，要開 PR 改回。</p>` : html``}
-<p><button type="submit">${turn.name}</button></p>
+${!admin || issue ? html`` : html`<aside>
+${admin.paused ? html`${switchForm("change_reason", admin)}${switchForm("resume", admin)}` : switchForm("pause", admin)}
+</aside>`}
+</div>`);
+}
+
+interface SwitchChange {
+  readonly turn: Turn;
+  readonly pauseReason: PauseReason;
+  readonly reason: string;
+}
+
+export function confirmSwitchPage(frame: Frame, s: Switches & { admin: CardProofsSwitchState }, change: SwitchChange, digest: string): string {
+  const { turn, pauseReason, reason } = change;
+  const { path, name } = ACTIONS[turn];
+  const setting = pauseReasonFromSetting(s.setting);
+  const next = turn === "resume" ? null : pauseReason;
+  const after = effective({ ...s, admin: { paused: next !== null, pauseReason: next, reason } });
+  return layout(name, frame, html`<section class="switch-check">
+<h1>確認${name}</h1>
+<table class="device">
+<tr><th>管理後台的開關</th><td>${stateOf(s.admin.pauseReason)} → ${stateOf(next)}</td></tr>
+<tr><th>Cloudflare 設定值</th><td>${settingState(setting)}</td></tr>
+<tr><th>變更後的實際狀態</th><td>${after}</td></tr>
+</table>
+${setting ? html`<p class="said">${OTHER_STOP}</p>` : html``}
+<h2>公開理由</h2>
+<p class="switch-reason">${reason}</p>
+<p>這段理由會公開，無法從管理後台刪除或修改。</p>
+<p>公開紀錄包含時間、動作和理由。更改停止原因時，還會記錄操作者的角色（維護者）和變更前後的停止原因。</p>
+<p class="due">送出後若沒有收到結果，請先核對開關和公開紀錄。</p>
+<form method="post" action="/admin/card-proofs/${path}">
+<input type="hidden" name="pause_reason" value="${pauseReason}">
+<input type="hidden" name="reason" value="${reason}">
+<input type="hidden" name="confirm" value="${digest}">
+<a class="press" href="/admin/card-proofs#${path}" autofocus>取消</a>
+<button type="submit">確認${name}</button>
 </form>
-</section>
-${adminPaused ? html`<section class="panel">
-<h2>更改停止原因</h2>
-<p>更改原因期間會維持停止收過卡。</p>
-<form method="post" action="/admin/card-proofs/change-reason">
-${pauseReasonField(s.admin.pauseReason)}
-${publicReasonField}
-<p><button type="submit">更改停止原因</button></p>
-</form>
-</section>` : html``}
-</aside>
-</div>`,
-  );
+${publicRecord(frame.host)}
+</section>`);
 }

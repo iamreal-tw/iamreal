@@ -57,7 +57,17 @@ test("a failed check cannot stop publication; a maintainer can inspect and resol
   const next = new Date(START.getTime() + 86_400_000);
   await worker.setClock(next);
   await runPatrol(data, store, () => next, { authorized: () => true, inspect: async () => ["image", "name"] });
+  const checkPending = async (n: number, token = jwt) => {
+    const response = await admin("/admin/", undefined, token);
+    assert.equal(response.status, 200);
+    const overview = await response.text();
+    const tasks = block("admin.md", "總覽與待辦數");
+    assert.ok(overview.includes(`${tasks[5]}</span> <strong>${tasks[11]!.replace("{N}", String(n))}</strong>`));
+    assert.match(overview, new RegExp(`href="/admin/patrol">[^<]*<span[^>]*>[^<]*</span> <span[^>]*>${n}</span>`));
+  };
+  await checkPending(2);
   const page = await (await admin(path)).text();
+  assert.ok(page.includes('href="/admin/faces#face-bear"'));
   assert.match(page, /黑熊 &lt;山林&gt;/);
   for (const i of [0, 1, 4, 5, 6, 9, 10, 11, 13, 14]) assert.ok(page.includes(copy[i]!), copy[i]);
   const deadline = new Date(next.getTime() + 90 * 86_400_000);
@@ -77,6 +87,7 @@ test("a failed check cannot stop publication; a maintainer can inspect and resol
   assert.equal(stale.status, 409);
   const notice = await stale.text();
   assert.ok(notice.includes(copy[15]!) && notice.includes(copy[16]!));
+  await checkPending(1);
   const resolved = await (await admin(path)).text();
   assert.ok(resolved.includes(copy[3]!));
   assert.ok(resolved.slice(resolved.indexOf('id="bear"')).includes(retention), retention);
@@ -88,6 +99,7 @@ test("a failed check cannot stop publication; a maintainer can inspect and resol
   // Even with the provider turned off, the deployed hourly entry must clean
   // both pending and resolved cases without a visit to the admin.
   await worker.setClock(deadline);
+  await checkPending(0, await accessJwt(key, maintainerClaims(deadline)));
   await worker.runSchedule();
   const progress = (await worker.connectionLog()).find(f => f.key === "admin/face-patrol.json");
   assert.ok(progress);

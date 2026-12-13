@@ -1,11 +1,6 @@
-// The admin's page of the settings beside the list of faces (README.md,
-// "卡面的清單"; #687, 定了的, 6; #936): the categories and the row under
-// "你的島民證明", each with its faces in order, the series and the default
-// face. Each button does one step (faces.ts), and leads back to where it was
-// pressed: there is no script, and no field a face's code is typed in. The
-// maintainers' page, so its words are written here, as the other pages of
-// the admin (pages.ts).
-import { CATEGORY_NAME_MOST, type Category, type Face, type FacesNow, OFFICIAL_CATEGORY, SERIES_NAME_MOST, type SeriesMade, type Setting, mayBeIn } from "../face-list.ts";
+// The editor owns category membership and the recommendation row. Existing
+// category, submission, series and default settings are independent forms.
+import { CATEGORY_NAME_MOST, type Category, type FacesNow, OFFICIAL_CATEGORY, SERIES_NAME_MOST, type SeriesMade, type Setting } from "../face-list.ts";
 import { type AdminFaces, mayOpenTopic } from "../studio-topics.ts";
 import { type Html, html } from "../pages/html.ts";
 import { OFFICIAL_ONLY, designerLabel, thumbnail } from "./faces-page.ts";
@@ -42,42 +37,6 @@ const steps = (order: readonly { readonly code: string }[], i: number, name: str
 ${button("往下", "after", order[i + 1]?.code)}`;
 };
 
-/** The faces of a category (its code), or of the row (null), in order, each with its buttons, and those that may be put in it. `mustStay` is whether a listed face may not be taken out: it is in no other category. */
-function arranged(now: FacesNow, category: string | null, inIt: readonly string[], name: string, mustStay: (face: Face) => boolean): Html {
-  const faces = inIt.map((code) => now.faces.find((f) => f.code === code)!);
-  const listed = faces.filter((f) => f.unlistedAt === null);
-  const unlisted = faces.filter((f) => f.unlistedAt !== null);
-  const others = now.faces.filter((f) => f.unlistedAt === null && !inIt.includes(f.code) && (category === null || mayBeIn(category, f.designer)));
-  const which = (face: Face): Html => html`<input type="hidden" name="category" value="${category ?? ""}"><input type="hidden" name="face" value="${face.code}">`;
-  const drop = (face: Face): Html => html`<form class="mark" method="post" action="/admin/face-settings/faces/drop">${which(face)}
-<button type="submit" aria-label="拿掉：${face.name}">拿掉</button>
-</form>`;
-  return html`${listed.length === 0 ? html`<p class="none">沒有上架中的卡面。</p>` : html`<ol class="arranged">
-${listed.map(
-  (f, i) => html`<li id="${faceIdIn(category, f.code)}">${thumbnail(f)}
-<span class="what">${f.name} <code>${f.code}</code></span>
-<form class="mark" method="post" action="/admin/face-settings/faces/move">${which(f)}
-${steps(listed, i, f.name)}
-</form>
-${mustStay(f) ? html`<span class="mark due">只在這個分類</span>` : drop(f)}</li>`,
-)}
-</ol>`}
-${unlisted.length === 0 ? html`` : html`<details class="more"><summary>下架的 ${unlisted.length} 張</summary>
-<p class="due">不佔位置，重新上架時回到這裡。</p>
-<ol class="arranged">
-${unlisted.map(
-  (f) => html`<li>${thumbnail(f)}
-<span class="what">${f.name} <code>${f.code}</code></span>
-${drop(f)}</li>`,
-)}
-</ol></details>`}
-${others.length === 0 ? html`` : html`<details class="more"><summary>加卡面進來（${others.length} 張上架中的不在這裡）</summary>
-<form method="post" action="/admin/face-settings/faces/add"><input type="hidden" name="category" value="${category ?? ""}">
-<div class="pick">${others.map((f) => html`<label><input type="checkbox" name="face" value="${f.code}">${thumbnail(f)}<span>${f.name}</span></label>`)}</div>
-<p><button type="submit">把勾選的加進${name}</button></p>
-</form></details>`}`;
-}
-
 /** One category: its name, how many faces it has, its place, its faces, and what names it again or takes it away. */
 function categorySection(now: AdminFaces, category: Category, at: number): Html {
   const { code, name } = category;
@@ -93,11 +52,10 @@ function categorySection(now: AdminFaces, category: Category, at: number): Html 
 <form class="mark" method="post" action="/admin/face-settings/category/move">${hidden}
 ${steps(now.categories, at, `分類「${name}」`)}
 </form></div>
-${code === OFFICIAL_CATEGORY ? html`<p class="due">只放島民證明提供的卡面，設計師的卡面放不進來。</p>` : html``}
+${code === OFFICIAL_CATEGORY ? html`<p class="due">設計師投稿的卡面不能加入這個分類。</p>` : html``}
 ${mayOpenTopic(code) ? html`<form method="post" action="/admin/face-settings/category/submissions">${hidden}
 <button type="submit" name="open" value="${open ? "no" : "yes"}">${open ? "停止接受投稿" : "開放投稿"}</button>
 </form>` : ""}
-${arranged(now, code, category.faces, `「${name}」`, (f) => !elsewhere.has(f.code))}
 <details class="more"><summary>改名或拿掉這個分類</summary>
 <form method="post" action="/admin/face-settings/category/name">${hidden}
 <label class="field"><span>名稱（最多 ${CATEGORY_NAME_MOST} 個字）</span><input type="text" name="name" value="${name}" required maxlength="${CATEGORY_NAME_MOST}" autocomplete="off"></label>
@@ -130,7 +88,10 @@ export function arrangePage(frame: Frame, now: AdminFaces): string {
     "分類和排列",
     frame,
     html`<div class="head"><h1>分類和排列</h1>
-<p class="due">每一張上架中的卡面至少屬於一個分類。按下按鈕就存，順序是持卡人選卡面時看到的順序。</p></div>
+</div>
+<div id="arrangement"><p>讀取中…</p></div>
+<details id="other-settings" class="more"><summary>管理分類、投稿、預設卡面和系列</summary>
+<p class="due">這些設定分別儲存。排列草稿還沒儲存時，會在新分頁開啟設定結果。</p>
 <div class="arrange">
 <section class="panel" id="categories">
 <h2>分類</h2>
@@ -141,10 +102,6 @@ ${now.categories.map((c, i) => categorySection(now, c, i))}
 <label class="field"><span>名稱（最多 ${CATEGORY_NAME_MOST} 個字）</span><input type="text" name="name" required maxlength="${CATEGORY_NAME_MOST}" autocomplete="off"></label>
 <p><button type="submit">加一個分類</button></p>
 </form></details>
-</section>
-<section class="panel" id="${listId(null)}">
-<h2>「你的島民證明」那一排</h2>
-${arranged(now, null, now.row, "這一排", () => false)}
 </section>
 ${defaultSection(now)}
 <section class="panel" id="series">
@@ -159,6 +116,7 @@ ${now.series.map(
 <label class="field"><span>新系列的名稱（島民證明提供的）（最多 ${SERIES_NAME_MOST} 個字）</span><input type="text" name="name" required maxlength="${SERIES_NAME_MOST}" autocomplete="off"></label>
 <p><button type="submit">建立系列</button></p></form>
 </section>
-</div>`,
+</div></details>`,
+    html`<link rel="stylesheet" href="/admin/face-settings/app.css"><script defer src="/admin/face-settings/app.js"></script>`,
   );
 }

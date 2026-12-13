@@ -66,10 +66,14 @@ const hexOf = async (bytes: Uint8Array): Promise<string> => [...new Uint8Array(a
 type BackEndDoes = StudioListing | { readonly release: StudioListing } | "throws" | "waits" | "real" | null;
 /** What the stand-in for the back end does: the test's choice, or null to list what it is asked to. */
 let backEndDoes: BackEndDoes = null;
+const closed = new Set<string>();
 const published = new Map<string, StudioWork | Publication>();
 const removed = new Map<string, string>();
 const lastTopicEdits = new Map<string, string>();
 const topicVersions = new Map<string, number>();
+const groups = new Map<string, string>();
+let groupVersion = 1;
+let membership: string | null = null;
 const nameVersions = new Map<string, number>();
 const listingTimes = new Map<string, string>();
 const relistTimes = new Map<string, string>();
@@ -91,6 +95,9 @@ async function fakeListing(work: StudioWork | Publication): Promise<StudioListin
   if (backEndDoes !== null && typeof backEndDoes === "object") return "release" in backEndDoes ? backEndDoes.release : backEndDoes;
   const code = ("code" in work ? work.code : null) ?? "d-standin0";
   const at = `${now().toISOString().slice(0, 19)}Z`;
+  groups.clear();
+  membership = work.series ? "code" in work.series ? work.series.code : "s-standin0" : null;
+  if (work.series && membership && "name" in work.series) groups.set(membership, work.series.name);
   published.set(code, work);
   lastTopicEdits.delete(code);
   topicVersions.set(code, 1);
@@ -130,9 +137,9 @@ const backEnd: AskedByStudio = {
     const choices = await backEnd.topics();
     const version = String(topicVersions.get(code)).padStart(64, "0");
     return { result: "written", first: { code, at, picture: `faces/${sha256}.png`, series: null }, version: 1,
-      ...(work && { rename: { version: nameVersions.get(code)!, name: work.name },
+      ...(work && { organize: { version: groupVersion, current: membership }, rename: { version: nameVersions.get(code)!, name: work.name },
         topics: { version, choices, lastOperation: lastTopicEdits.get(code), selected: work.categories.filter(c => choices.some(t => t.code === c)) } }),
-      current: { state: "listed", at, canRestore: false } };
+      current: { state: "listed", at, canRestore: false, ...(work && !testSettings.TEST_HOLD && { canCopy: true as const }) } };
   },
   async changeTopics(query) {
     asked.push({ method: "changeTopics", ...query });
@@ -147,12 +154,43 @@ const backEnd: AskedByStudio = {
     if (testSettings.TEST_TOPICS_AFTER_WRITE) throw new Error("lost reply");
     return "saved";
   },
+  async copyPicture({ designer, code }) {
+    asked.push({ method: "copyPicture", designer, code });
+    const work = published.get(code);
+    if (removed.has(code) || work?.designer !== designer || testSettings.TEST_HOLD) return { result: "refused" };
+    if (testSettings.TEST_COPY === "unavailable") return { result: "unavailable" };
+    const sha256 = await hexOf(work.picture);
+    const picture = testSettings.TEST_COPY === "corrupt" ? Uint8Array.of(0) : work.picture;
+    return { result: "ready", picture, sha256 };
+  },
   async proofsUsingFace(code, withStatus) {
     if (removed.has(code)) return { listedAt: null, proofs: [] };
     if (backEndDoes === "throws" || testSettings.TEST_USAGE_UNAVAILABLE === true) throw new Error("the test makes the back end give no answer");
     const proofs = code === "d-standin0" ? [{ username: "alice", shortId: "7K2Q9FM4XD" }] : [];
     const listedAt = typeof testSettings.TEST_USAGE_AT === "string" ? testSettings.TEST_USAGE_AT : listingTimes.get(code) ?? null;
     return withStatus ? { listedAt, proofs } : proofs;
+  },
+  async seriesNames(_designer, codes) {
+    return codes.map(code => ({ code, name: groups.get(code)! }));
+  },
+  async organize(query) {
+    asked.push({ method: "organize", ...query });
+    if (testSettings.TEST_SERIES_LOST) throw new Error("no answer");
+    if (!published.has(query.code) || removed.has(query.code) || query.version !== groupVersion) return { result: "refused" };
+    const { change } = query;
+    if (change.kind === "create") {
+      membership = [...groups].find(([, name]) => name === change.name)?.[0] ?? "s-test000" + groups.size;
+      groups.set(membership, change.name);
+    } else if (change.kind === "move") membership = change.series;
+    else groups.set(change.series, change.name);
+    groupVersion++;
+    return { result: "written", series: membership ? { code: membership, name: groups.get(membership)! } : null };
+  },
+  async organizeStatus(query) {
+    asked.push({ method: "organizeStatus", ...query });
+    if (backEndDoes === "throws") throw new Error("no answer");
+    if (testSettings.TEST_SERIES_LOST) return { result: "unavailable" };
+    return { result: "not_written" };
   },
   async rename(query) {
     asked.push({ method: "rename", ...query });
@@ -199,8 +237,16 @@ const backEnd: AskedByStudio = {
       current: { state: "unlisted", at, by: "maintainer", reason: "review", canRestore: false } };
     return { result: "written", version: 3, at, current: { state: "listed", at, canRestore: false } };
   },
-  publish: fakeListing,
-  async publicationStatus() {
+  async publish(work) {
+    if ("cancel" in work) {
+      closed.add(work.operation);
+      return { came: "refused", why: "series" };
+    }
+    return fakeListing(work);
+  },
+  async publicationStatus({ operation }) {
+    if (closed.has(operation)) return { result: "refused" };
+    if ("TEST_PUBLICATION_STATUS" in testSettings) return testSettings.TEST_PUBLICATION_STATUS as PublicationStatus;
     if (backEndDoes === "throws") throw new Error("no answer");
     if ("TEST_STATUS" in testSettings) return testSettings.TEST_STATUS as PublicationStatus;
     return { result: backEndDoes && typeof backEndDoes === "object" && "came" in backEndDoes && backEndDoes.came === "refused" ? "refused" : "not_written" };

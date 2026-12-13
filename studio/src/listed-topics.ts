@@ -9,8 +9,6 @@ const problems = {
   missing: "請勾選至少一個題材。",
   stale: "題材清單或作品資料已變更。請核對目前的選擇，再重新儲存。",
   refused: "這件作品目前無法調整題材，請回到作品頁確認上架狀態。",
-  unknown: "暫時無法確認儲存結果，請回到作品頁查看。",
-  unavailable: TOPIC_MESSAGES.unavailable,
   invalid: TOPIC_MESSAGES.stale,
 };
 

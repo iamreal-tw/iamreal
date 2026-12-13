@@ -261,8 +261,8 @@ await tryStep("Threads only: the confirmation for 停用 @yui.tw 的島民證明
   await screenshotConfirm("single-5-confirm-withdraw");
   await tryStep("Threads only: withdrawal is recorded and still shown the next day", async () => {
     const submissions: Record<string, unknown>[] = [];
-    await finish({ label: "one platform, 收回", button, card: [], record: [[THREADS_NAME, at("yui.tw"), [K.withdraw]]], single: THREADS_NAME, submissions, screenshots: "single-withdraw" });
-    check(JSON.stringify(submissions.map((s) => s.accounts)) === JSON.stringify([[]]), `收回: the list sent is empty ${JSON.stringify(submissions.map((s) => s.accounts))}`);
+    await finish({ label: "one platform, 停用島民證明", button, card: [], record: [[THREADS_NAME, at("yui.tw"), [K.withdraw]]], single: THREADS_NAME, submissions, screenshots: "single-withdraw" });
+    check(JSON.stringify(submissions.map((s) => s.accounts)) === JSON.stringify([[]]), `停用島民證明: the list sent is empty ${JSON.stringify(submissions.map((s) => s.accounts))}`);
     // 3 records today: the next day, step 4 as for a first declaration, with what was withdrawn and the switches left.
     await setDay(day + 1);
     const none = await toAccountsThreadsOnly();

@@ -66,3 +66,14 @@ export function sessionTokenOf(request: Request): string | null {
   }
   return null;
 }
+
+/** Only the two interactive review lists can run this script and refresh their own forms. */
+export function reviewListHeaders(origin: string, list: "/admin/designers" | "/admin/registrations") {
+  const base = origin + list;
+  const actions = list === "/admin/designers" ? `${base}/disable` : `${base}/confirm ${base}/reject`;
+  return {
+    ...STUDIO_HEADERS,
+    "Content-Type": "text/html; charset=utf-8",
+    "Content-Security-Policy": `${STUDIO_HEADERS["Content-Security-Policy"]}; script-src ${origin}/admin/review.js; connect-src ${base} ${actions}`,
+  };
+}

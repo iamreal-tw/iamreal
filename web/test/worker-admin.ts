@@ -173,6 +173,27 @@ try {
   };
   /** How far the page is wider than the window: 0 when it does not scroll sideways. */
   const sideways = (): Promise<number> => page.eval<number>("document.documentElement.scrollWidth - document.documentElement.clientWidth");
+  const keyPress = async (key: string, code: number) => {
+    for (const type of ["keyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", {
+      type, key, code: key, windowsVirtualKeyCode: code, ...(type === "keyDown" && key === "Enter" && { text: "\r" }),
+    });
+  };
+  const facesUrl = ORIGIN + "/admin/faces";
+  const labels = block("admin.md", "側欄和總覽的審核件數");
+  const timeZone = labels[11]!;
+  const faceCopy = block("admin.md", "卡面網格與詳情");
+  const faceLabels = block("admin.md", "卡面網格與詳情", 1);
+  const [clearFilters, , noMatches, emptyGrid] = faceLabels.slice(12);
+  const [closePanel, , sampleNumber, , , historyError, , missingFace] = faceLabels.slice(20);
+  const gridReady = () => page.waitFor('document.querySelector("#catalog input[type=search]") !== null', "the face search", 5000);
+  const openFace = async (code: string) => {
+    await gridReady();
+    await page.click(`button[data-code="${code}"]`);
+    await page.waitFor('!!document.querySelector("dialog[open]")', "face details", 5000);
+  };
+  await page.goto(facesUrl);
+  await gridReady();
+  check((await page.text("main")).includes(emptyGrid!), "the empty catalog is distinct from no matches");
   // Two faces, one of them unlisted and one in a series, so that the page of faces has what it shows.
   must((await worker.faces.setCategory("sample", "範例", 1, [])) === "done", "a category of faces is made");
   const series = await worker.faces.makeSeries("official", "範例的系列");
@@ -191,6 +212,68 @@ try {
   }
   // The one that is listed is the default face and in the row too: what asks before it is unlisted says both.
   must((await worker.faces.setDefault("dark")) === "done" && (await worker.faces.setRow(["dark"])) === "done", "the default face and the row are set");
+
+  for (const w of [1440, 390]) {
+    await width(w);
+    await page.goto(ORIGIN + "/admin/faces/list");
+    await page.goto(facesUrl);
+    await gridReady();
+    check(await page.eval('document.querySelector("input[type=search]").placeholder') === faceCopy[0], "search label matches design/copy");
+    await page.eval("Promise.all([...document.images].map(i => i.decode())).then(() => true)");
+    await shot(`faces-grid-${w}.png`);
+    if (w === 390) {
+      await page.eval('document.querySelector("[data-code=more-6]").scrollIntoView({block:"center"})');
+      const top = await page.eval<number>("scrollY");
+      await openFace("more-6");
+      await page.clickButton(closePanel!);
+      check(top > 0 && await page.eval("scrollY") === top, "closing the last tile restores a scrolled grid");
+    }
+    await page.type("input[type=search]", "DS-7K");
+    await page.waitFor('document.querySelectorAll("[data-code]").length === 1', "one submission", 5000);
+    await page.eval('document.querySelector("[data-code]").focus()');
+    const scroll = await page.eval<number>("scrollY");
+    await keyPress("Enter", 13);
+    await page.waitFor(`document.querySelector("dialog[open] li")?.textContent.includes(${JSON.stringify(timeZone)})`, "listing history", 5000);
+    check(await page.eval('location.hash === "#face-more-6" && document.activeElement.closest("dialog") !== null'), "keyboard opens the selected face");
+    await page.click("dialog input[type=checkbox]");
+    await page.eval("document.querySelector('dialog img').decode().then(() => true)");
+    check((await page.text("dialog")).includes("@alice") && (await page.text("dialog")).includes(sampleNumber!), "preview uses the sample account and proof number");
+    check(await sideways() === 0 && await page.eval('document.querySelector("dialog").scrollWidth <= document.querySelector("dialog").clientWidth'), "the panel fits");
+    await shot(`faces-preview-${w}.png`);
+    await keyPress("Escape", 27);
+    await page.waitFor('!document.querySelector("dialog[open]")', "back to the grid", 5000);
+    check(await page.eval('document.activeElement.dataset.code === "more-6" && document.querySelector("input[type=search]").value === "DS-7K"') && await page.eval("scrollY") === scroll, "focus, search and position restored");
+    await page.type("input[type=search]", "xxx");
+    check((await page.text("main")).includes(noMatches!), "no matching faces");
+    await page.eval('location.hash = "#face-light"');
+    await page.waitFor('!!document.querySelector("dialog form[action$=relist]")', "deep link to the unlisted face", 5000);
+    await page.clickButton(closePanel!);
+    await page.eval('location.hash = "#face-missing"');
+    await page.waitFor(`document.querySelector("dialog")?.innerText.includes(${JSON.stringify(missingFace)})`, "missing face", 5000);
+  }
+
+  const pickFilter = (name: string, value: string) => page.eval(`(() => {
+    const select = document.querySelector('select[name="${name}"]');
+    select.value = ${JSON.stringify(value)};
+    select.dispatchEvent(new Event('change', {bubbles:true}));
+  })()`);
+  await page.goto(ORIGIN + "/admin/faces/list");
+  await page.send("Network.setBlockedURLs", { urls: [facesUrl + "/*/thumbnail", facesUrl + "/*/picture", facesUrl + "/history*"] });
+  await page.goto(facesUrl + "#face-more-6");
+  await page.waitFor(`document.querySelector("dialog")?.innerText.includes(${JSON.stringify(historyError)})`, "failed history", 5000);
+  check((await page.text("dialog")).includes(faceCopy[7]!), "a broken picture leaves the submission details readable");
+  await page.send("Network.setBlockedURLs", { urls: [] });
+  await page.click(".history button");
+  await page.waitFor('!!document.querySelector(".history li")', "history retry", 5000);
+  await page.clickButton(closePanel!);
+  await pickFilter("status", "unlisted");
+  await pickFilter("designer", "official");
+  await pickFilter("category", "sample");
+  check(await page.eval('document.querySelectorAll("[data-code]").length === 1 && !!document.querySelector("[data-code=light]")'), "combine status, designer and category");
+  check((await page.text(".tile")).includes(faceCopy[7]!), "thumbnail failure keeps the official face accessible");
+  await page.clickButton(clearFilters!);
+  await pickFilter("order", "name");
+  check(await page.eval(`[...document.querySelectorAll("[data-code]")].map(b => b.dataset.code).join() === "dark,light,more-5,more-6,more-4"`), "name order after resetting filters");
 
   /** Every page of the admin: its address, its heading, the sidebar's item it is under, and the name of its screenshot. */
   const PAGES: readonly (readonly [string, string, string | null, string])[] = [
@@ -213,6 +296,7 @@ try {
   };
   /** The same, of the page that is open. */
   const lookHere = async (which: string, [path, heading, item, file]: (typeof PAGES)[number]): Promise<void> => {
+    if (file === "arrange") await page.waitFor('!!document.querySelector(".placements")', "arrangement", 5000);
     must((await page.text("h1")).endsWith(heading), `${which}: ${path} opens`, await page.text("body"));
     const current = await page.eval<string | null>(`document.querySelector(".side a[aria-current]")?.firstChild.textContent.trim() ?? null`);
     check(current === item, `${which}: ${path} is under ${item ?? "no item"}`, String(current));
@@ -238,6 +322,49 @@ try {
         check(JSON.stringify(pictures) === "[390,390]", `${which}: its two screenshots are shown`, JSON.stringify(pictures));
       }
     }
+  }
+
+  // Missing reports, a real zero and a failed read are different states.
+  const tasks = block("admin.md", "總覽與待辦數");
+  const sizes = [[1440, "desktop"], [390, "phone"]] as const;
+  for (const [w, which] of sizes) {
+    await look(w, which, ["/admin/", "總覽", "總覽", "overview-missing"]);
+    check((await page.text(".tiles")).includes(labels[9]!), which + ": no studio report yet");
+  }
+  const report = async () => {
+    const counts = await worker.fetch("/__test/studio/review-counts", { method: "POST", body: JSON.stringify({ registrations: 2, works: 4 }) });
+    check(counts.ok && (await counts.json()) === true, "the studio's review counts are recorded for the overview");
+  };
+  await worker.putInConnectionLogBucket("admin/review-counts.json", "{}");
+  for (const [w, which] of sizes) {
+    await look(w, which, ["/admin/", "總覽", "總覽", "overview-unreadable"]);
+    check((await page.text(".tiles")).includes(tasks[9]!), which + ": a damaged report is marked unreadable");
+  }
+  await worker.setClock(new Date(clock.getTime() - 60_000));
+  await report();
+  await worker.setClock(clock);
+  for (const [w, which] of sizes) {
+    await look(w, which, ["/admin/", "總覽", "總覽", "overview-tasks"]);
+    const task = (path: string) => `.tiles a[href="${path}"]`;
+    const pending = task("/admin/feedback?show=pending");
+    check(await page.eval('document.querySelector("main .count time").dateTime !== document.querySelector(".tiles time").dateTime'), which + ": the studio receipt predates this read");
+    const studio = "https://test-studio.iamreal.tw/admin/";
+    for (const [link, label, value] of [[pending, tasks[3], "1"], [task(studio + "registrations"), tasks[4], "2"], [task(studio + "works"), labels[8], "4"]] as const) {
+      check((await page.text(link)).includes(label!) && (await page.text(link + " strong")).startsWith(value), which + ": separate queues for " + label);
+    }
+    if (w === 390) {
+      await page.click(".side .menu");
+      await shot("overview-menu-phone.png");
+      await page.click(".side .menu");
+    }
+    await page.eval(`document.querySelector('${task("/admin/feedback?show=new")}').focus()`);
+    await keyPress("Tab", 9);
+    check(await page.eval(`document.activeElement.matches('${pending}:focus-visible')`), which + ": tab reaches the pending queue");
+    await keyPress("Enter", 13);
+    await page.waitFor('location.search === "?show=pending" && !!document.querySelector("ol.rows")', "pending feedback", 5000);
+    await page.eval("history.back()").catch(() => undefined);
+    await page.waitFor('location.pathname === "/admin/" && !!document.querySelector(".tiles")', "return to overview", 5000);
+    check(await page.eval(`document.querySelector('${pending}').getBoundingClientRect().top >= 0 && document.querySelector('${pending}').getBoundingClientRect().bottom <= innerHeight`), which + ": the queue is in view after Back");
   }
 
   // What was refused is a page as well: 刪除 sent without the box ticked, the browser's own check of it taken away.
@@ -340,53 +467,136 @@ try {
   }
   await pick("dark.png", await darkPicture());
   await loads(page, () => page.clickButton("上架"));
+  await gridReady();
   must((await page.eval<string>("location.pathname")) === "/admin/faces" && (await page.text("main")).includes("範例的卡面三"), "with a picture that is right it is listed", await page.text("body"));
 
   check((await worker.faces.now()).faces.find((f) => f.code === "third")?.shade === "deep", "the face is listed with the selected shade");
 
   // 下架 asks first: the link changes nothing, the button on the page it leads to does. 重新上架 is one step.
   const unlisted = async (): Promise<boolean> => (await worker.faces.now()).faces.find((f) => f.code === "third")!.unlistedAt !== null;
+  await openFace("third");
   await loads(page, () => page.click('a[href="/admin/faces/third/unlist"]'));
   must((await page.text("h1")) === "下架「範例的卡面三」" && !(await unlisted()), "下架 on the list leads to a page that asks, and changes nothing", await page.text("body"));
   await page.click('input[name="reason"][value="curation"]');
   await loads(page, () => page.clickButton("下架"));
   must((await page.eval<string>("location.pathname")) === "/admin/faces" && (await unlisted()), "its button unlists the face", await page.text("body"));
+  await openFace("third");
   await loads(page, () => page.click('form[action="/admin/faces/third/relist"] button'));
   check(!(await unlisted()), "重新上架 lists it again");
 
-  // The order, at a phone's width: each button is one step, and the page opens again where it was pressed.
-  await page.goto(`${ORIGIN}/admin/face-settings`);
+  // One local draft, even across categories and the independent row.
+  const settingsUrl = ORIGIN + "/admin/face-settings";
+  const messages = block("admin.md", "卡面與推薦列排列草稿");
+  const placement = block("admin.md", "卡面與推薦列排列草稿", 1);
+  const decisions = block("admin.md", "卡面與推薦列排列草稿", 2);
   const inSample = async (): Promise<readonly string[]> => (await worker.faces.now()).categories.find((c) => c.code === "sample")!.faces;
-  const pressIn = async (id: string, says: string): Promise<void> => {
-    const at = `${JSON.stringify(id)}`;
-    await page.eval(`(() => { const b = [...document.getElementById(${at}).querySelectorAll("button")].find((b) => b.textContent === ${JSON.stringify(says)}); b.dataset.press = ""; b.scrollIntoView({ block: "center" }); })()`);
-    await loads(page, () => page.click("[data-press]"));
+  // Tab changes restore the scroll position on the next frame. Let that finish
+  // before the next mouse press and release can land on different elements.
+  const clickAndWaitForScroll = async (selector: string) => {
+    await page.click(selector);
+    await page.eval("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   };
-  await pressIn("category.sample.more-5", "往上");
-  check(JSON.stringify(await inSample()) === JSON.stringify(["dark", "light", "more-5", "more-4", "more-6", "third"]), "往上 moves a face before the listed one above it", JSON.stringify(await inSample()));
-  const where = await page.eval<{ hash: string; top: number; height: number }>(`(() => { const r = document.getElementById("category.sample.more-5").getBoundingClientRect(); return { hash: location.hash, top: r.top, height: innerHeight }; })()`);
-  check(where.hash === "#category.sample.more-5" && where.top >= 0 && where.top < where.height, "the page opens again with the face in sight", JSON.stringify(where));
-  // Ticked into the row, then one taken out of it.
-  await page.eval(`document.querySelector("#row details").open = true`);
-  await page.eval(`document.querySelector('#row input[value="more-5"]').scrollIntoView({ block: "center" })`);
-  await page.click('#row input[value="more-5"]');
-  await page.click('#row input[value="more-6"]');
-  for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
-    await width(w);
-    await shot(`arrange-ticked-${which}.png`);
-  }
-  check((await sideways()) === 0, "with the boxes to tick open it does not scroll sideways", String(await sideways()));
-  await pressIn("row", "把勾選的加進這一排");
-  await pressIn("row.dark", "拿掉");
-  check(JSON.stringify((await worker.faces.now()).row) === JSON.stringify(["more-5", "more-6"]), "the row is what was ticked, and not what was taken out", JSON.stringify((await worker.faces.now()).row));
+  const group = (code: string) => clickAndWaitForScroll(`[data-group="${code}"]`);
+  const tick = (code: string) => page.click(`[data-place="${code}"] input`);
+  const waitMessage = (line: string) => page.waitFor(`document.querySelector("#arrangement").innerText.includes(${JSON.stringify(line)})`, line, 5000);
+  const draftScreens = async (state: string) => {
+    for (const w of [1440, 390]) {
+      await width(w);
+      await page.eval("window.scrollTo(0,0);Promise.all([...document.querySelectorAll('.places img')].map(i => i.decode())).then(() => true)");
+      check(await sideways() === 0, `${state} at ${w} fits the viewport`);
+      await shot(`arrange-${state}-${w}.png`);
+    }
+  };
+  const dragFace = (code: string, target: string) => page.eval(`(() => {
+    const dataTransfer = new DataTransfer();
+    for (const [type, selector] of [["dragstart", '[data-place="${code}"]'], ["dragover", '${target}'], ["drop", '${target}']]) {
+      document.querySelector(selector).dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+    }
+  })()`);
+  await worker.faces.setCategory("plants", "植物", 8, []);
+  await worker.faces.setCategory("animals", "動物", 9, []);
+  await page.goto(settingsUrl);
+  await page.waitFor('!!document.querySelector("[data-place=more-5]")', "initial arrangement", 5000);
+  check(await page.eval('document.querySelector(".placements input[type=search]").placeholder') === placement[3], "arrangement search label");
+  const moveLabels = block("admin.md", "卡面與推薦列排列草稿", 3);
+  const controls = await page.eval<string[]>('Array.from(document.querySelectorAll("[data-place=more-5] button"), b => b.getAttribute("aria-label"))');
+  const cardTitle = await page.text("[data-place=more-5] strong");
+  check(controls.length === 2 && controls.every((text, i) => text === moveLabels[i]!.replace("{卡面名稱}", cardTitle)), "movement buttons identify their face");
+  await width(390);
+  const scrolled = await page.eval<number>('window.scrollTo(0, 180); window.scrollY');
+  await page.eval('document.querySelector("[data-group=plants]").click()');
+  await page.waitFor("scrollY === 0", "new category starts at the top", 3000);
+  await group("sample");
+  await page.waitFor(`scrollY === ${scrolled}`, "restore the previous category position", 3000);
+  check(scrolled > 0, "switching categories returns to a scrolled list");
+  const originalOrder = JSON.stringify(await inSample());
+  const dirtyWarning = () => page.eval<boolean>('!window.dispatchEvent(new Event("beforeunload", {cancelable:true}))');
+  await page.eval('document.querySelector("[data-place=more-5] button").focus()');
+  await keyPress("Enter", 13);
+  const visibleOrder = () => page.eval<string>('Array.from(document.querySelectorAll("[data-place]"), item => item.dataset.place).join()');
+  check(await visibleOrder() === "dark,more-5,more-4,more-6,third", "keyboard moves past the visible face only");
+  check(await page.eval('document.activeElement.closest("[data-place]")?.dataset.place === "more-5"'), "keyboard focus follows the moved face");
+  check(await dirtyWarning() && JSON.stringify(await inSample()) === originalOrder, "leaving warns before any changes are published");
+  await dragFace("more-5", "[data-place=more-4]");
+  check(!await dirtyWarning(), "dragging back clears the change count");
+  await dragFace("more-6", "[data-group=plants]");
+  await waitMessage(messages[0]!.replace("{項數}", "1"));
+  check(await visibleOrder() === "more-6", "drop onto another category adds the face");
+  await clickAndWaitForScroll("#discard");
+  check(!await dirtyWarning() && (await worker.faces.now()).categories.find(c => c.code === "plants")!.faces.length === 0, "discard writes nothing");
+  await group("sample");
+  await tick("more-6");
+  must(await page.eval('document.querySelector("[data-place=more-6] input").checked'), "the face is checked after restoring the category position");
+  await page.click("#apply-selection");
+  await page.click("#save");
+  await waitMessage(messages[4]!);
+  check(JSON.stringify(await inSample()) === originalOrder, "an invalid final state leaves all categories in place");
+  await clickAndWaitForScroll("#discard");
+  await clickAndWaitForScroll("[data-place=more-5] button");
+  await group("");
+  await clickAndWaitForScroll(".tabs button:last-child");
+  await page.type(".placements input[type=search]", "more-");
+  await tick("more-5");
+  await tick("more-6");
+  await draftScreens("ticked");
+  await clickAndWaitForScroll("#apply-selection");
+  await tick("dark");
+  await page.click("#apply-selection");
+  await group("plants");
+  await clickAndWaitForScroll(".tabs button:last-child");
+  await tick("more-6");
+  await clickAndWaitForScroll("#apply-selection");
+  await waitMessage(messages[0]!.replace("{項數}", "3"));
+  await group("sample");
+  await draftScreens("draft");
+  await page.send("Network.setBlockedURLs", { urls: [settingsUrl + "/data"] });
+  await page.click("#save");
+  await waitMessage(messages[7]!);
+  check(await dirtyWarning() && JSON.stringify((await worker.faces.now()).row) === '["dark"]', "network failure retains the draft");
+  await page.send("Network.setBlockedURLs", { urls: [] });
+  await worker.faces.addFaces("animals", ["more-6"]);
+  await page.click("#save");
+  await waitMessage(messages[5]!);
+  await draftScreens("conflict");
+  check((await page.text(".decisions")).includes("more-6") && JSON.stringify(await inSample()) === originalOrder, "conflict publishes no partial arrangement");
+  await page.clickButton(decisions[10]!);
+  await page.click("#save");
+  await waitMessage(messages[8]!);
+  check(!await dirtyWarning(), "a successful save removes the exit warning");
+  check(JSON.stringify(await inSample()) === JSON.stringify(["dark", "light", "more-5", "more-4", "more-6", "third"]), "unlisted face retains its slot");
+  const savedArrangement = await worker.faces.now();
+  check(JSON.stringify(savedArrangement.row) === JSON.stringify(["more-5", "more-6"]), "recommendations are independent of the topic choice");
+  check(savedArrangement.categories.find(c => c.code === "animals")!.faces.includes("more-6") &&
+    !savedArrangement.categories.find(c => c.code === "plants")!.faces.length, "the selected topic wins");
 
   // A face whose category was taken away while it was unlisted is listed again into one that is chosen first.
   must((await worker.faces.addFaces("empty", ["third"])) === "done" && (await worker.faces.dropFace("sample", "third")) === "done" && (await worker.faces.unlist("third")) === "done", "a face that is only in the category to be taken away is unlisted");
   await page.goto(`${ORIGIN}/admin/face-settings`);
-  await page.eval(`[...document.getElementById("category.empty").querySelectorAll("details")].at(-1).open = true`);
-  await pressIn("category.empty", "拿掉分類「還沒有卡面的」");
+  await page.eval(`document.getElementById("other-settings").open = true; [...document.getElementById("category.empty").querySelectorAll("details")].at(-1).open = true`);
+  await loads(page, () => page.click('[id="category.empty"] form[action$="/remove"] button'));
   check(!(await worker.faces.now()).categories.some((c) => c.code === "empty"), "a category with no listed face is taken away");
   await page.goto(`${ORIGIN}/admin/faces`);
+  await openFace("third");
   await loads(page, () => page.click('a[href="/admin/faces/third/relist"]'));
   for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
     await width(w);
@@ -396,17 +606,71 @@ try {
   await loads(page, () => page.clickButton("重新上架"));
   check(!(await unlisted()) && (await inSample()).includes("third"), "with a category chosen it is listed again, in it");
 
-  // The switch that stops taking card proofs: 停止收過卡 and 恢復收過卡 at a phone's width, and between them the pages that say it is stopped.
-  await page.goto(`${ORIGIN}/admin/card-proofs`);
-  const paused = async (): Promise<unknown> => ((await (await worker.fetch("/api/v1/config")).json()) as { paused: unknown }).paused;
+  // Inspect both switches, the confirmation, and the resulting public file.
+  const switchPage = `${ORIGIN}/admin/card-proofs`;
+  const warn = block("admin.md", "過卡警示");
+  const review = block("admin.md", "過卡核對");
+  const issue = block("admin.md", "過卡變更未確認");
+  const paused = async () => (await (await worker.fetch("/api/v1/config")).json()) as { paused: boolean; pause_reason?: string };
+  const captureSwitch = async (file: string) => {
+    for (const [w, which] of sizes) {
+      await width(w);
+      check((await sideways()) === 0, which + ": " + file + " fits");
+      await shot(`switch-${file}-${which}.png`);
+    }
+  };
   const cardProofsBeyondWindow = (): Promise<number> =>
     page.eval<number>(`[...document.querySelectorAll('.side a[href="/admin/card-proofs"]')].find(a => a.getClientRects().length).getBoundingClientRect().right - document.documentElement.clientWidth`);
-  for (const [button, reason, after] of [["停止收過卡", "獨立驗證沒有通過，先停下來查。", "現在停止收過卡"], ["恢復收過卡", "查完了。", "現在照常收過卡"]] as const) {
-    await page.type('input[name="reason"]', reason);
-    await loads(page, () => page.clickButton(button));
+  const switchActions = {
+    pause: { section: "pause", start: review[0]!, confirm: review[3]! },
+    change: { section: "change-reason", start: review[1]!, confirm: review[4]! },
+    resume: { section: "resume", start: review[2]!, confirm: review[5]! },
+  };
+  const previewTurn = async (action: keyof typeof switchActions, reason: string) => {
+    const { section, start, confirm } = switchActions[action];
+    if (action === "change") await page.eval('document.querySelector("#change-reason select").value = "proof_untrusted"');
+    await page.type(`#${section} input[name="reason"]`, reason);
+    await loads(page, () => page.clickButton(start));
+    must(await page.text("h1") === confirm, "opens the right confirmation", await page.text("main"));
+    check((await page.text(".switch-reason")) === reason && (await page.text(".switch-check")).includes(review[8]!), "review shows the public reason and the limit on editing");
+    await page.waitFor('document.activeElement.matches(".switch-check .press")', "cancel has focus first", 5000);
+  };
+  const commitTurn = async () => {
+    await keyPress("Tab", 9);
+    must(await page.eval('document.activeElement.matches(".switch-check button:focus-visible")'), "Tab reaches confirm");
+    await loads(page, () => keyPress("Enter", 13));
+  };
+  await width(1440);
+  await page.goto(switchPage);
+  await previewTurn("pause", "測試取消。");
+  await loads(page, () => keyPress("Enter", 13));
+  await page.waitFor('document.activeElement.id === "pause"', "return to the original action", 5000);
+  check(!(await paused()).paused, "cancelling leaves the switch unchanged");
+  await page.goto(switchPage);
+  await captureSwitch("ready");
+  for (const [action, reason] of [["pause", "獨立驗證沒有通過，先停下來查。"], ["change", "測試更改原因。"], ["resume", "查完了。"]] as const) {
+    if (action === "resume") {
+      await worker.setSettings({ CARD_PROOFS_PAUSED: "true" });
+      await page.goto(switchPage);
+    }
+    await previewTurn(action, reason);
+    if (action === "resume") check((await page.text(".switch-check")).includes(warn[7]!), "resuming just one switch still leaves a stop");
+    await captureSwitch(action);
+    if (action === "change") await width(1440);
+    await commitTurn();
     const at = await page.eval<string>("location.href");
-    must(at === `${ORIGIN}/admin/card-proofs` && (await page.text("h1")) === after, `after ${button} the page of the switch says ${after}`, `${at}: ${await page.text("body")}`);
-    if (button === "停止收過卡") {
+    const after = warn[0]!;
+    must(at === switchPage + "#status" && (await page.text("h1")) === after, action + ": the result re-reads both switches", `${at}: ${await page.text("body")}`);
+    await page.waitFor('document.activeElement.id === "status"', "focus moves to the result after the fragment navigation", 5000);
+    check(await page.eval('document.activeElement.getBoundingClientRect().bottom <= innerHeight'), "the focused status is in view");
+    check((await paused()).paused, "visitor requests are paused");
+    if (action === "change") check((await paused()).pause_reason === "proof_untrusted", "the new incident category is effective");
+    if (action === "resume") {
+      check((await page.text(".switches")).includes(warn[7]!), "the other stop is visible after resume");
+      await captureSwitch("other-stop");
+    }
+    if (action === "pause") {
+
       for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
         await look(w, which, ["/admin/", "總覽", "總覽", "overview-paused"]);
         check((await page.text(".tiles .stopped")).includes(reason), `${which}: the overview says why`, await page.text(".tiles"));
@@ -415,8 +679,9 @@ try {
         check(right <= 0, `${which}: the sidebar's 過卡 is in sight`, `${right} px beyond the window`);
         await look(w, which, ["/admin/card-proofs", after, "過卡", "card-proofs-paused"]);
       }
-      const counts = await worker.fetch("/__test/studio/review-counts", { method: "POST", body: JSON.stringify({ registrations: 2, works: 4 }) });
-      check(counts.ok && (await counts.json()) === true, "the studio's review counts are recorded for the overview");
+      for (const [w, which] of sizes) {
+        await look(w, which, ["/admin/", "總覽", "總覽", "overview-stopped"]);
+      }
       await page.goto(`${ORIGIN}/admin/`);
       await page.click(".side .menu");
       const sidebar = await page.text(".side");
@@ -424,13 +689,46 @@ try {
       const right = await cardProofsBeyondWindow();
       check(right <= 0, "phone: the sidebar's 過卡 is in sight with review counts", `${right} px beyond the window`);
       check((await sideways()) === 0, "phone: the overview with review counts does not scroll sideways", String(await sideways()));
-      await page.goto(`${ORIGIN}/admin/card-proofs`);
+      await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 180, deviceScaleFactor: 1, mobile: false });
+      await page.goto(`${ORIGIN}/admin/feedback?show=all`);
+      check(await page.eval(`(() => {
+        const button = document.querySelector("#ticked button");
+        window.scrollTo(0, document.body.scrollHeight);
+        const r = button.getBoundingClientRect();
+        return scrollY > 0 && r.top >= 0 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === button;
+      })()`), "the stop warning leaves the pinned feedback action clickable after scrolling");
+      await width(PHONE);
+      await page.goto(`${ORIGIN}/admin/feedback`);
+      await captureSwitch("warning");
+      await loads(page, () => page.click(".switch-alert a"));
+      await captureSwitch("stopped");
     }
-    check((await paused()) === (button === "停止收過卡"), `after ${button} config says paused is ${button === "停止收過卡"}`);
   }
   const file = (await worker.files()).find((f) => f.key === "card-proof-pauses.jsonl");
   const lines = file === undefined ? [] : new TextDecoder().decode(file.bytes).trim().split("\n").map((l) => (JSON.parse(l) as { action: string; reason: string }));
-  check(JSON.stringify(lines.map((l) => [l.action, l.reason])) === JSON.stringify([["pause", "獨立驗證沒有通過，先停下來查。"], ["resume", "查完了。"]]), "the public file has a line for each", JSON.stringify(lines));
+  check(JSON.stringify(lines.map((l) => [l.action, l.reason])) === JSON.stringify([["pause", "獨立驗證沒有通過，先停下來查。"], ["change_reason", "測試更改原因。"], ["resume", "查完了。"]]), "the public file has a line for each", JSON.stringify(lines));
+  await worker.setSettings({});
+  await page.goto(switchPage);
+  await worker.failCardProofsSwitchWrites("before");
+  try {
+    await previewTurn("pause", "測試未寫入。");
+    await commitTurn();
+    check((await page.text("main")).includes(issue[1]!) && await page.eval('!document.querySelector("form[method=post]")'), "recheck is required after failure");
+    await captureSwitch("failed");
+  } finally {
+    await worker.failCardProofsSwitchWrites(false);
+  }
+  check(!(await paused()).paused, "a failed append never turns the switch");
+  await worker.overloadCardProofsSwitch(true);
+  try {
+    await page.goto(switchPage);
+    await captureSwitch("unknown");
+    check((await page.text("h1")) === warn[3], "unknown is not normal");
+  } finally {
+    await worker.overloadCardProofsSwitch(false);
+  }
+  await loads(page, () => page.click(".switches form[method=get] button"));
+  check((await page.text("h1")) === warn[2] && await page.eval('!!document.querySelector("#pause")'), "refreshing on the same page reads the recovered switch");
   // The lookup never leaves the admin. Start with a declaration without a setting.
   await worker.setVerifier("stand-in");
   await pagesWorld(worker, "2026-11-20", [r("2026-11-20", cardStarting(CARD_A), "threads:alice")]);
@@ -443,11 +741,6 @@ try {
   const copyOf = async (selector: string, words: readonly string[]) => {
     const text = await page.eval<string[]>(`Array.from(document.querySelectorAll(${JSON.stringify(selector)}), el => el.textContent.trim())`);
     check(JSON.stringify(text) === JSON.stringify(words), selector + " matches design/copy", text.join(", "));
-  };
-  const keyPress = async (key: string, code: number) => {
-    for (const type of ["keyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", {
-      type, key, code: key, windowsVirtualKeyCode: code, ...(type === "keyDown" && key === "Enter" && { text: "\r" }),
-    });
   };
   const expectPanel = async (line: string) => {
     await page.waitFor(`document.querySelector("dialog[open]")?.innerText.includes(${JSON.stringify(line)})`, line, 5000);

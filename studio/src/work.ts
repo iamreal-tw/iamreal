@@ -123,6 +123,7 @@ export interface Series {
   /** 16 hexadecimal digits, made at random. Not the code the back end gives a series. */
   readonly id: string;
   readonly name: string;
+  readonly label?: string;
 }
 
 /** The series selected for a work: one there is (`id`), a new one, or none. */

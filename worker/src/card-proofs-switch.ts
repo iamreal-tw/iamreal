@@ -94,14 +94,17 @@ export class CardProofsSwitch extends DurableObject<Env> {
   }
 
   /** Changes the switch, with its line in the public file first (see above); `reason` is one `isReason` takes. */
-  turn(action: Turn, reason: string, pauseReason: PauseReason): Promise<Turned> {
-    const done = this.#turning.then(() => this.#turn(action, reason, pauseReason));
+  turn(action: Turn, reason: string, pauseReason: PauseReason, expected: CardProofsSwitchState): Promise<Turned> {
+    const done = this.#turning.then(() => this.#turn(action, reason, pauseReason, expected));
     this.#turning = done.catch(() => {});
     return done;
   }
 
-  async #turn(action: Turn, reason: string, pauseReason: PauseReason): Promise<Turned> {
+  async #turn(action: Turn, reason: string, pauseReason: PauseReason, expected: CardProofsSwitchState): Promise<Turned> {
     if (!isReason(reason)) throw new Error("not a reason");
+    // Recheck inside the queue: another maintainer may have changed the
+    // public explanation or the incident category since confirmation.
+    if (expected.pauseReason !== this.#pauseReason || expected.reason !== this.#reason) return "unchanged";
     const previous = this.#pauseReason;
     const next = action === "resume" ? null : pauseReason;
     if (action === "change_reason") {

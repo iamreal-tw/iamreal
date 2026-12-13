@@ -96,7 +96,8 @@ test("the wall filter and selected thumbnail survive a status retry or takedown 
   assert.ok(page.includes(`href="/?state=listed#work-${work.id}"`));
   assert.ok(page.includes(`action="/works/${work.id}/takedown?state=listed"`));
   const retry = workPage(setting, work, null, { ...options, listing: { result: "unknown" } });
-  assert.ok(retry.includes(`href="/works/${work.id}?state=listed"`));
+  assert.doesNotMatch(retry, /查詢上架結果|重試下架|\/takedown|\/rename/);
+  assert.ok(retry.includes(block("studio-publish.md", "發布結果")[1]!));
   const confirmed = workPage(setting, work, null, { listing, wallFilter: "unknown" });
   assert.ok(confirmed.includes(`href="/#work-${work.id}"`));
   assert.ok(retry.includes(`href="/#work-${work.id}"`));
@@ -113,6 +114,7 @@ test("the current topics replace only the listed view's submission snapshot, wit
     selfUnlist, listing: { ...listing, topics: { ...topics, version } },
   });
   const current = detail(true, topics.version);
+  assert.ok(detail(true, "bad").includes(block("studio-publish.md", "整理系列")[12]!));
   for (const line of [edit, label, none, note]) assert.ok(current.includes(line!), line);
   assert.ok(!current.includes("<dd>plants</dd>"));
   for (const body of [detail(false, topics.version), detail(true, "bad")]) {
@@ -121,7 +123,7 @@ test("the current topics replace only the listed view's submission snapshot, wit
   const form = topicsPage(setting, work, "", topics);
   for (const line of block("studio-topics.md", section, 1)) assert.ok(form.includes(line), line);
   const labels = block("studio-topics.md", section, 2);
-  for (const [i, reason] of (["missing", "stale", "refused", "unknown"] as const).entries()) {
+  for (const [i, reason] of (["missing", "stale", "refused"] as const).entries()) {
     const editable = i < 2;
     const body = topicsPage(setting, work, "", editable ? topics : null, reason);
     assert.ok(body.includes(labels[i]!), reason);

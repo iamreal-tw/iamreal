@@ -75,15 +75,24 @@ export interface RestoreOffer {
 }
 
 export type CurrentListing =
-  | { readonly state: "listed"; readonly at: string; readonly canRestore: false }
+  | { readonly state: "listed"; readonly at: string; readonly canRestore: false; readonly canCopy?: true }
   | { readonly state: "unlisted"; readonly at: string; readonly by: "designer" | "maintainer" | "unknown"; readonly reason: "requested" | "curation" | "technical" | "review" | "unknown"; readonly restriction?: Violation | "released" } &
     ({ readonly canRestore: false } | RestoreOffer);
 
 /** Version counts public listing changes of this face, including same-second changes. */
 export type ListingStatus =
-  | { readonly result: "written"; readonly first: Omit<Extract<StudioListing, { came: "listed" }>, "came">; readonly version: number; readonly current: CurrentListing; readonly rename?: { readonly version: number; readonly name: string }; readonly topics?: ListedTopics }
+  | { readonly result: "written"; readonly first: Omit<Extract<StudioListing, { came: "listed" }>, "came">; readonly version: number; readonly current: CurrentListing; readonly topics?: ListedTopics; readonly organize?: SeriesOffer; readonly rename?: { readonly version: number; readonly name: string } }
   | { readonly result: "processing"; readonly unlistVersion?: number }
   | { readonly result: "not_written" | "partial" | "unknown" | "unavailable" };
+
+/** Only the owner and code of one currently public card face. */
+export interface CopyPictureQuery {
+  readonly designer: string;
+  readonly code: string;
+}
+export type CopyPicture =
+  | { readonly result: "ready"; readonly picture: Uint8Array; readonly sha256: string }
+  | { readonly result: "refused" | "unavailable" };
 
 interface FaceOperation {
   readonly designer: string;
@@ -100,7 +109,27 @@ export type RenameStatus =
   | { readonly result: "written" | "stale"; readonly version: number; readonly name: string }
   | { readonly result: "not_written" | "recover" | "refused" | "unavailable" };
 
-async function operationHash(parts: readonly (string | number)[]): Promise<string> {
+export type PublicSeries = { readonly code: string; readonly name: string };
+export interface SeriesOffer {
+  /** Number of public series, listing, removal and update lines for this designer. */
+  readonly version: number;
+  readonly current: string | null;
+}
+export type SeriesChange =
+  | { readonly kind: "create"; readonly name: string }
+  | { readonly kind: "move"; readonly series: string | null }
+  | { readonly kind: "rename"; readonly series: string; readonly name: string };
+export type Organize = FaceOperation & { readonly change: SeriesChange };
+export type SeriesResult =
+  | { readonly result: "written"; readonly series: PublicSeries | null }
+  | { readonly result: "duplicate" | "refused" | "not_written" | "recover" | "unavailable" };
+
+export function seriesOperation(id: string, { designer, code, version, change }: Omit<Organize, "operation">): Promise<string> {
+  return operationHash(["series", id, designer, code, version, change.kind,
+    "series" in change ? change.series : null, "name" in change ? change.name : null]);
+}
+
+async function operationHash(parts: readonly (string | number | null)[]): Promise<string> {
   const data = new TextEncoder().encode(JSON.stringify(parts));
   const hash = await crypto.subtle.digest("SHA-256", data);
   return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
@@ -193,8 +222,11 @@ export interface AskedByStudio {
   hasValidThreadsProof(username: string): Promise<boolean>;
   changeDesignerThreads(designer: string, threads: string): Promise<DesignerThreadsChange>;
   list(work: StudioWork): Promise<StudioListing>;
-  publish(work: Publication): Promise<StudioListing>;
+  publish(work: Publication | (PublicationQuery & { readonly cancel: true })): Promise<StudioListing>;
   publicationStatus(query: PublicationQuery): Promise<PublicationStatus>;
+  seriesNames(designer: string, codes: string[]): Promise<PublicSeries[] | null>;
+  organize(query: Organize): Promise<SeriesResult>;
+  organizeStatus(query: Organize): Promise<SeriesResult>;
   rename(query: Rename): Promise<RenameStatus>;
   renameStatus(query: Rename): Promise<RenameStatus>;
   unlist(query: Unlisting): Promise<UnlistStatus>;
@@ -202,6 +234,7 @@ export interface AskedByStudio {
   relist(grant: RelistRequest): Promise<RelistStatus>;
   relistStatus(query: RelistQuery): Promise<RelistStatus>;
   listingStatus(query: ListingQuery): Promise<ListingStatus>;
+  copyPicture(query: CopyPictureQuery): Promise<CopyPicture>;
   topics(): Promise<readonly Topic[]>;
   changeTopics(query: TopicChange): Promise<TopicResult>;
   reportReviewCounts(counts: ReviewCounts): Promise<boolean>;

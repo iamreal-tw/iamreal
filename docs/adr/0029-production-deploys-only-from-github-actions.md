@@ -24,13 +24,13 @@ status: accepted
 
 兩個環境放在同一個 Cloudflare 帳號（ADR-0028），各自把 `Editor` 限定在自己的 Worker。`Editor` 能部署那個 Worker、改它的設定和密鑰。 [Workers 的角色與權限](https://developers.cloudflare.com/workers/authorization/workers/)
 
-證明系統遷移、開發和測試網站演練期間，兩把測試部署權杖暫時取得共用帳號的 `Containers Edit`，用來推送驗證用的 Container 映像。這項帳號層級權限也能修改或刪除同帳號中其他 Container 應用程式和映像。這段時間正式環境沒有 Container，因此暫時接受這個範圍。正式環境第一次部署 Container 之前，必須依 #1352 收回兩把測試部署權杖對共用帳號的這項權限。正式 Worker 的部署仍需要它自己的 `Editor`。 [Cloudflare 的權杖權限表](https://developers.cloudflare.com/fundamentals/api/reference/permissions/#account-permissions)
+證明系統遷移、開發和測試網站演練期間，兩把測試部署權杖暫時取得共用帳號的 `Containers Edit`，用來推送驗證用的 Container 映像。這項帳號層級權限也能修改或刪除同帳號中其他 Container 應用程式和映像。這段時間正式環境沒有 Container，因此暫時接受這個範圍。正式環境第一次部署 Container 之前，必須依 #1352 移除兩把測試部署權杖對共用帳號的這項權限。正式 Worker 的部署仍需要它自己的 `Editor`。 [Cloudflare 的權杖權限表](https://developers.cloudflare.com/fundamentals/api/reference/permissions/#account-permissions)
 
 | 層 | 是什麼 | 放在哪裡 |
 |---|---|---|
 | 帳號 | GitHub 組織的 owner、Cloudflare 帳號的 Super Administrator、網域註冊商、註冊網域的信箱 | 維護者本人，用實體安全金鑰登入。不產生能代表這些帳號的長期權杖 |
 | 正式部署 | 正式 Worker 的 `Editor` 權杖。另有一組 R2 S3 `Object Read & Write` 憑證，只限正式的證明金鑰桶 `iamreal-keys` | 只放在 GitHub 的 `production` environment，等維護者核准後各交給自己的上傳步驟 |
-| 測試部署 | 兩把 Cloudflare 權杖各有測試 Worker 的 `Editor`。遷移和演練期間暫加共用帳號的 `Containers Edit`，在正式環境第一次部署 Container 前收回（#1352）。另各有一組 R2 S3 `Object Read & Write` 憑證，只限測試的證明金鑰桶 `iamreal-test-keys` | GitHub 部署用的放在 `test` environment，本機部署用的放在維護者電腦的 `.env.local`，可以分別撤銷 |
+| 測試部署 | 兩把 Cloudflare 權杖各有測試 Worker 的 `Editor`。遷移和演練期間暫加共用帳號的 `Containers Edit`，在正式環境第一次部署 Container 前移除（#1352）。另各有一組 R2 S3 `Object Read & Write` 憑證，只限測試的證明金鑰桶 `iamreal-test-keys` | GitHub 部署用的放在 `test` environment，本機部署用的放在維護者電腦的 `.env.local`，可以分別撤銷 |
 | 抄副本 | 副本那一家的短期身分，只能新增和讀副本，不能刪（ADR-0033） | 不存放：抄副本的工作流程每次用 GitHub 的 OIDC 換，限定它自己的 environment |
 | 處理回饋 | Cloudflare Access 的 service token，一個網站一把，有效期限一年；只能做管理後台允許它做的事（ADR-0041） | 維護者電腦上的 `.env.local` |
 | 不用金鑰 | PR 的檢查、每天的獨立驗證（ADR-0025）、抄指紋檔（ADR-0027） | |

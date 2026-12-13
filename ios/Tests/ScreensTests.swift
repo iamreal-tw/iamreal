@@ -408,7 +408,7 @@ final class ScreensTests: XCTestCase {
         }
     }
 
-    /// 停用, its first screen: no screen to go back to.
+    /// 停用島民證明, its first screen: no screen to go back to.
     func testSigningAWithdrawal() {
         let screen = screens.pin(state: .waiting([]), signs: .withdraws("@alice"), first: true)
         XCTAssertEqual(screen.blocks, [
@@ -1349,7 +1349,7 @@ final class ScreensTests: XCTestCase {
     }
 
     /// The settings' rows of the island proof kept: shown while one is
-    /// kept; 改成別的帳號 and 停用 start a card proof, the settings closed;
+    /// kept; 改成別的帳號 and 停用島民證明 start a card proof, the settings closed;
     /// forgetting deletes it and the rows go.
     func testTheSettingsChangeOrForgetTheProofKept() throws {
         let store = MemoryKeptProofStore(try Self.keptAlice())
