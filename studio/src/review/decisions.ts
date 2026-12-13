@@ -76,24 +76,24 @@ function previous(row, result) {
   row.replaceChildren(title, row.querySelector(".facts"), result, close);
 }
 
-// Only forms count towards the position. A previous result must not move
-// the next actionable row behind the keyboard's focus.
+// Confirming one name can retire several requests at once. Place the
+// outcome before the next surviving form so Tab reaches that request.
+const fieldsOf = form => new URLSearchParams(new FormData(form));
 function replaceList(row, fresh, result) {
   const top = row.getBoundingClientRect().top;
   const rows = fresh.querySelector("ul");
-  const entries = Array.from(rows.children);
-  let index = 0;
-  for (const old of Array.from(row.parentElement.children)) {
-    const before = entries[index] || null;
+  const entries = new Map(Array.from(rows.querySelectorAll("form"), form => [fieldsOf(form).toString(), form.closest("li")]));
+  let before = null;
+  for (const old of Array.from(row.parentElement.children).reverse()) {
+    const oldForm = old.querySelector("form");
+    if (oldForm) before = entries.get(fieldsOf(oldForm).toString()) || before;
     if (old.matches(".lookup, .previous")) {
       if (old === row) previous(old, result);
-      rows.insertBefore(old, before);
+      before = rows.insertBefore(old, before);
     } else if (old === row) {
       const notice = document.createElement("li");
       notice.append(result);
-      rows.insertBefore(notice, before);
-    } else if (old.querySelector("form")) {
-      index++;
+      before = rows.insertBefore(notice, before);
     }
   }
   document.querySelector("#review-list").replaceWith(fresh);
@@ -145,7 +145,7 @@ form.onsubmit = async event => {
   busy = submit.disabled = cancel.disabled = true;
   statusLine.textContent = copy.busy;
   const row = selected.closest("li");
-  const fields = new URLSearchParams(new FormData(selected.form));
+  const fields = fieldsOf(selected.form);
   if (form.elements.confirm?.checked) fields.set("confirm", "yes");
   const target = row.querySelector("h2").textContent;
   let outcome = copy.unknown;

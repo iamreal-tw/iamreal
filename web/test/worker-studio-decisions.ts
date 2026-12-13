@@ -161,5 +161,17 @@ await withStudio(demo ? "worker-studio-rehearsal" : "worker-studio-decisions", a
   assert.equal(await page.eval("document.querySelectorAll('[data-decision]').length"), 0);
   await page.click(retry);
   await expect(block("studio.md", "Threads 帳號確認清單", 1)[0]!);
+  // Confirming the later of two requests for one name retires both rows.
+  for (const [i, threads] of ["alice_same", "alice_same", "alice_next"].entries()) {
+    await studio.setClock(new Date(REVIEW_TIME.getTime() + 17 * 86400000 + i * 60000));
+    await requestRegistration(ctx, { threads, email: "alice+same" + i + "@example.com" });
+  }
+  await page.goto(ORIGIN + registrations);
+  await page.click(".decisions li:nth-child(2) [data-decision=register]");
+  await page.click(submit);
+  await expect(confirmed!);
+  assert.equal(await page.eval("document.querySelectorAll('.decisions form').length"), 1);
+  await keyPress("Tab", 9);
+  assert.ok(await page.eval("document.activeElement.matches('form:has(input[value=alice_next]) [data-decision=register]')"), "the next request is still reachable when two rows leave");
   console.log("ok    Studio review, keyboard, notification failure, expiry and lost response");
 }, !demo);

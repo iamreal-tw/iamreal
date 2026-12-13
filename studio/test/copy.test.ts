@@ -507,11 +507,13 @@ test("the privacy statement the sign-up page links to is the site's of this stud
 const REVIEW = "審核頁";
 /** The sidebar and local navigation that every review page starts with. */
 const reviewBar = (): string => {
-  const [title, overview, feedback, review, faces, arrange, proofs] = block("admin.md", "側欄和總覽的審核件數");
+  const [title, back] = block("admin.md", "設計師後台導覽");
+  const lists = block(COPY, REVIEW);
+  const [, , feedback, , faces, arrange, proofs] = block("admin.md", "側欄和總覽的審核件數");
   const [production, , menu, daily, accounts, gallery, designers, system, redact] = block("admin.md", "分組導覽");
-  return [title, production, SETTING.host, menu, overview, daily, feedback, accounts, gallery, faces, arrange,
-    block("admin.md", "作品巡查")[0], designers, review, system, proofs, block("display-stops.md", "管理後台")[0], redact,
-    ...block(COPY, REVIEW, 0)].join("");
+  return [title, production, SETTING.host, menu, back, daily, feedback, accounts, gallery, faces, arrange,
+    block("admin.md", "作品巡查")[0], designers, ...lists.slice(0, 3), system, proofs, block("display-stops.md", "管理後台")[0], redact,
+    ...lists].join("");
 };
 /** 2026-12-01 03:04 UTC, which is 11:04 in Taiwan: when the copy file's example signed up. */
 const SIGNED_UP = Date.UTC(2026, 11, 1, 3, 4);
@@ -526,10 +528,11 @@ test("review list, confirmation and result text match the copy file", () => {
   assert.equal(textOf(designersPage(SETTING, { accounts: [], disabled: 0 })), reviewBar() + shown(none) + disable);
   const outcomes = block(COPY, DECISIONS, 3);
   assert.deepEqual(Object.values(DECISION_COPY), outcomes);
+  const [, , , , , , retry, unread] = outcomes;
   for (const list of ["/admin/designers", "/admin/registrations"] as const) {
     const error = unreadListPage(SETTING, list);
-    assert.ok(textOf(error).endsWith(outcomes[7]! + outcomes[6]!));
-    assert.ok(error.includes(`<a href="${list}">${outcomes[6]}</a>`));
+    assert.ok(textOf(error).endsWith(unread! + retry!));
+    assert.ok(error.includes(`<a href="${list}">${retry}</a>`));
     assert.doesNotMatch(error, /<script|<form/);
   }
 });

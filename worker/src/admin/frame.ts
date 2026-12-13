@@ -85,7 +85,7 @@ export function receivedReviewTime(receivedAt: string): Html {
 
 /** The sidebar: grouped by task, each with the number or the state it has. */
 function sidebar(frame: Frame | StudioReviewFrame): Html {
-  const current = frame.section === "review" ? frame.reviewDestination ?? frame.section : frame.section;
+  const current = frame.section === "review" ? frame.reviewDestination ?? "works" : frame.section;
   const item = (section: Section | ReviewDestination | "task", href: string, name: string, says: Html = html``): Html => html`<li><a href="${href}"${href.startsWith("/") ? html`` : html` rel="noreferrer"`}${section === current ? html` aria-current="true"` : html``}>${name}${says}</a></li>`;
   const badge = (value: number | string | null, alert = false) => html` <span class="badge${alert || (typeof value === "number" && value > 0) ? "" : " quiet"}">${value ?? "讀不到"}</span>`;
   const reviewing = frame.section === "review";
@@ -124,7 +124,7 @@ ${adminItem("faces", "/admin/faces", "卡面")}
 ${adminItem("arrange", "/admin/face-settings", "分類和排列")}
 ${adminItem("patrol", "/admin/patrol", "作品巡查", patrol)}
 </ul>
-${review === null ? html`` : html`<h2>設計師管理</h2><ul>${reviewing && frame.reviewDestination
+${review === null ? html`` : html`<h2>設計師管理</h2><ul>${reviewing
   ? REVIEW_LISTS.map(({ destination, name }) => item(destination, `/admin/${destination}`, name))
   : html`${item("review", review, "審核")}
 ${reviewTask("registrations", "待確認的 Threads 帳號")}
