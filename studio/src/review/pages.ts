@@ -2,7 +2,7 @@
 // for line (test/copy.test.ts). Every value a designer typed goes through
 // `html` (worker/src/pages/html.ts), which escapes it, and is shown as text:
 // the link a designer gave is never a link here. Only the two account lists load a local script (../headers.ts).
-import { layout } from "../../../worker/src/admin/frame.ts";
+import { layout, REVIEW_LISTS, type ReviewDestination } from "../../../worker/src/admin/frame.ts";
 import { Html, html } from "../../../worker/src/pages/html.ts";
 import type { Listing, PendingConfirmation } from "../account.ts";
 import { DECISION_COPY } from "./decisions.ts";
@@ -35,19 +35,18 @@ export const REVIEW_PROBLEMS = {
 export type ReviewProblem = keyof typeof REVIEW_PROBLEMS;
 
 /** The review pages' lists, each the first page of its kind. */
-export type ReviewList = "/admin/works" | "/admin/designers" | "/admin/registrations";
+export type ReviewList = `/admin/${ReviewDestination}`;
 
 export type ReviewSite = Pick<StudioSetting, "host" | "site">;
 
 /** The shared admin frame, with links among the studio's review pages. */
 export function page(site: ReviewSite, title: string, body: Html, current: ReviewList, interactive = false): string {
+  const reviewDestination = current.slice("/admin/".length) as ReviewDestination;
   const link = (href: ReviewList, name: string): Html =>
     html`<a href="${href}"${href === current ? html` aria-current="true"` : html``}>${name}</a>`;
-  return layout(title, { host: site.host, site: site.site, section: "review" }, html`<div class="review">
+  return layout(title, { host: site.host, site: site.site, section: "review", reviewDestination }, html`<div class="review">
 <nav class="review-lists" aria-label="審核">
-${link("/admin/works", "待審的作品")}
-${link("/admin/designers", "設計師")}
-${link("/admin/registrations", "待確認的 Threads 帳號")}
+${REVIEW_LISTS.map(({ destination, name }) => link(`/admin/${destination}`, name))}
 ${GUIDELINES_LINK}
 </nav>
 <h1>${title}</h1>

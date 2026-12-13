@@ -53,6 +53,13 @@ await withStudio(demo ? "worker-studio-rehearsal" : "worker-studio-decisions", a
   };
   assert.ok(!(await page.text("main")).includes("@example.com"));
   await screenshots("registrations");
+  const [studioName, back] = block("admin.md", "設計師後台導覽");
+  assert.ok((await page.text(".place")).includes(studioName!));
+  await page.click(".side .menu");
+  assert.equal(await page.text('.side a[href="https://test-admin.iamreal.tw/admin/"][rel=noreferrer]'), back);
+  assert.equal(await page.eval("document.querySelector('.side [aria-current]').pathname"), registrations);
+  await screenshots("navigation");
+  await page.click(".side .menu");
   await page.eval(`document.querySelector('${action("change")}').focus()`);
   await keyPress("Enter", 13);
   assert.equal(await page.text("#decision-title"), changeTitle);
@@ -110,7 +117,8 @@ await withStudio(demo ? "worker-studio-rehearsal" : "worker-studio-decisions", a
   await expect(block("studio.md", "Threads 帳號確認清單", 1)[0]!);
   await screenshots("not-mailed");
   await studio.failMail(false);
-  await page.goto(ORIGIN + designers);
+  await page.click('.review-lists a[href="/admin/designers"]');
+  await page.waitFor("location.pathname === '/admin/designers' && document.querySelector('.side [aria-current]')?.pathname === location.pathname", "the sidebar follows the studio list");
   assert.ok((await page.text("main")).includes("@alice_new"));
   await screenshots("designers");
   await page.click('form:has(input[value="alice@example.com"]) button');

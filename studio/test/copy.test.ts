@@ -576,6 +576,15 @@ test("what the review pages say was not changed is the copy file's list, each li
   }
 });
 
+test("the return link uses the studio site and is absent for an unknown environment", () => {
+  const back = block("admin.md", "設計師後台導覽")[1]!;
+  const production = registrationsPage(SETTING, []);
+  assert.ok(production.includes(`href="https://admin.iamreal.tw/admin/" rel="noreferrer">${back}</a>`));
+  assert.ok(production.includes(`class="environment">${block("admin.md", "分組導覽")[0]}</span>`));
+  const unknown = registrationsPage({ host: "studio.example.com", site: "example.com" }, []);
+  assert.ok(!unknown.includes(back) && !unknown.includes('href="https://'));
+});
+
 test("only interactive lists load the local script, no review page has an inline style or a handler, and each loads the local shared stylesheet and links only to the corresponding admin", () => {
   const accounts = { accounts: [LISTED], disabled: 2 };
   const interactive = [designersPage(SETTING, accounts), registrationsPage(SETTING, [])];
