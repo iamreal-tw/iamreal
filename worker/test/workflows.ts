@@ -1499,6 +1499,56 @@ export type CheckLists = Readonly<Record<string, readonly string[]>>;
 /** Each required check's list. */
 export const CHECK_PATHS: CheckLists = { go: GO_PATHS, typescript: TYPESCRIPT_PATHS, "device-core": DEVICE_CORE_PATHS, android: ANDROID_PATHS };
 
+// Exact, reviewed files only (#1611). A file on both lists needs both suites.
+// The review pages use the admin frame, style and clock, and report counts to the Worker.
+export const STUDIO_FILES = [
+  "design/copy/studio-contrast.md", "design/copy/studio-hold.md", "design/copy/studio-publish.md",
+  "design/copy/studio-topics.md", "design/copy/studio-trial.md", "design/copy/studio.md", "studio/README.md",
+  "studio/docs/README.md", "studio/docs/accounts-and-workers.md", "studio/docs/guidelines.md",
+  "studio/docs/listing.md", "studio/docs/review-counts.md", "studio/src/account-pages.ts", "studio/src/account.ts",
+  "studio/src/accounts.ts", "studio/src/batch-upload-copy.ts", "studio/src/batch-upload-script.ts",
+  "studio/src/card-css.ts", "studio/src/editor-script.ts", "studio/src/forms.ts", "studio/src/guidelines-assets.ts",
+  "studio/src/guidelines-picture.ts", "studio/src/guidelines.ts", "studio/src/headers.ts",
+  "studio/src/hold-notice.ts", "studio/src/index.ts", "studio/src/limits.ts", "studio/src/listed-work-page.ts",
+  "studio/src/listing.ts", "studio/src/mail.ts", "studio/src/mails.ts", "studio/src/notice.ts",
+  "studio/src/pages.ts", "studio/src/picture.ts", "studio/src/review-counts.ts", "studio/src/review/access.ts",
+  "studio/src/review/decisions.ts", "studio/src/review/index.ts", "studio/src/review/pages.ts",
+  "studio/src/review/routes.ts", "studio/src/review/work-pages.ts", "studio/src/routes.ts",
+  "studio/src/series-page.ts", "studio/src/setting.ts", "studio/src/source-image-script.ts", "studio/src/style.ts",
+  "studio/src/subject-boxes.ts", "studio/src/target.ts", "studio/src/terms.ts", "studio/src/threads.ts",
+  "studio/src/trial-script.ts", "studio/src/trial-style.ts", "studio/src/trial.ts", "studio/src/uploads.ts",
+  "studio/src/work-pages.ts", "studio/src/work.ts", "studio/test-build/index.ts",
+  "studio/test-build/publication-text.ts", "studio/test-build/target.ts", "studio/test-build/topics.ts",
+  "studio/test/apart.test.ts", "studio/test/build.ts", "studio/test/config.test.ts",
+  "studio/test/contact-notice.test.ts", "studio/test/contrast.test.ts", "studio/test/copy.test.ts",
+  "studio/test/face-contract.test.ts", "studio/test/first-appearance.test.ts", "studio/test/harness.ts",
+  "studio/test/imports.test.ts", "studio/test/legacy.test.ts", "studio/test/limits.test.ts",
+  "studio/test/listed-work-page.test.ts", "studio/test/listing.test.ts", "studio/test/publish-deploy.test.ts",
+  "studio/test/publish.test.ts", "studio/test/registration.ts", "studio/test/review.test.ts",
+  "studio/test/studio-hold.test.ts", "studio/test/studio.test.ts", "studio/test/style.test.ts",
+  "studio/test/topics.test.ts", "studio/test/trial.test.ts", "studio/test/work-forms.ts",
+  "studio/test/work-wall.test.ts", "studio/test/works.test.ts", "web/test/worker-studio-account.ts",
+  "web/test/worker-studio-browser.ts", "web/test/worker-studio-contrast.ts", "web/test/worker-studio-decisions.ts",
+  "web/test/worker-studio-preview.ts", "web/test/worker-studio-publish.ts", "web/test/worker-studio-replace.ts",
+  "web/test/worker-studio-signup.ts", "web/test/worker-studio-trial.ts", "web/test/worker-studio-unlist.ts",
+  "web/test/worker-studio-upload-series.ts", "web/test/worker-studio-upload.ts", "web/test/worker-studio.ts",
+  "worker/src/admin/frame.ts", "worker/src/admin/review-counts.ts", "worker/src/admin/style.ts",
+  "worker/src/admin/time.ts",
+];
+export const ADMIN_FILES = [
+  "design/copy/admin.md", "design/copy/studio-hold.md", "web/test/worker-admin.ts", "worker/admin-ui/README.md",
+  "worker/admin-ui/accounts.css", "worker/admin-ui/accounts.tsx", "worker/admin-ui/faces.css",
+  "worker/admin-ui/faces.tsx", "worker/admin-ui/owner-request.tsx", "worker/docs/admin.md",
+  "worker/src/admin/access.ts", "worker/src/admin/account-assets.ts", "worker/src/admin/account-lookup.ts",
+  "worker/src/admin/arrange-page.ts", "worker/src/admin/display-stops.ts", "worker/src/admin/face-assets.ts",
+  "worker/src/admin/face-patrol.ts", "worker/src/admin/faces-page.ts", "worker/src/admin/frame.ts",
+  "worker/src/admin/index.ts", "worker/src/admin/owner-settings.ts", "worker/src/admin/pages.ts",
+  "worker/src/admin/patrol-page.ts", "worker/src/admin/patrol-service.ts", "worker/src/admin/redactions.ts",
+  "worker/src/admin/review-counts.ts", "worker/src/admin/routes.ts", "worker/src/admin/style.ts",
+  "worker/src/admin/time.ts", "worker/src/admin/views.ts", "worker/test/admin.test.ts",
+  "worker/test/face-patrol-admin.test.ts",
+];
+
 /** Whether repository-relative `path` is included by the ordered path filter. */
 export function matchesPaths(patterns: readonly string[], path: string): boolean {
   // GitHub's paths filter uses the last matching pattern. The shell-based
@@ -1932,6 +1982,11 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
     const env = isMap(changes) && isMap(changes.env) ? changes.env : {};
     if (env.CHECKS !== Object.keys(lists).join(" ")) p(`job ${CHANGES_JOB}: CHECKS is not ${Object.keys(lists).join(" ")}`);
     for (const [check, list] of Object.entries(lists)) if (env[pathsEnvName(check)] !== list.join(" ")) p(`job ${CHANGES_JOB}: ${pathsEnvName(check)} is not the list in test/workflows.ts`);
+    if (f === CHECKS_WORKFLOW) {
+      for (const [name, files] of Object.entries({ STUDIO_FILES, ADMIN_FILES })) {
+        if (env[name] !== files.join(" ")) p(`job ${CHANGES_JOB}: ${name} is not the list in test/workflows.ts`);
+      }
+    }
   }
   if (f === CHECKS_WORKFLOW) {
     for (const x of pathsProblems(checkPaths)) p(x);
