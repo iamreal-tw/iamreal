@@ -34,7 +34,11 @@ function checkWorkflow(file: string, required: Record<string, string[]>): void {
     const expanded = variants ? variants.map((value) => `${id} (${value})`) : [id];
     names.push(...expanded);
     if (file === "checks-browser.yml") continue; // Checked by scenario below.
-    const steps = job.steps as { name: string; run?: string }[];
+    // main always runs the full shards. The narrower PR and queue steps
+    // cannot satisfy an item on the checklist (#1611, workflows.test.ts).
+    const steps = (job.steps as { name: string; run?: string; if?: string }[]).filter(
+      (step) => id !== "typescript-parts" || !step.if?.startsWith("env.BACKOFFICE != ''"),
+    );
     for (const name of expanded) {
       const items = required[name]!;
       assert.ok(items, name);
