@@ -27,6 +27,7 @@ interface Details {
   takedownSent: boolean;
   unlistVersion?: number;
   canRestore: boolean;
+  canRename: boolean;
   designer?: string;
   owner: string | null;
   query: string;
@@ -100,6 +101,7 @@ ${details.result}
 ${latest ? html`<p>最近一次上架：<time datetime="${latest}">${minuteOf(Date.parse(latest))}</time></p>` : ""}
 ${owner ? html`<dl><dt>設計師</dt><dd>${active && designer ? html`<a href="${new URL(`designers/${designer}`, `https://${setting.site}/`).href}">@${owner}</a>` : `@${owner}`}</dd></dl>` : ""}
 ${details.fields}
+${details.canRename ? html`<p><a id="rename" href="/works/${work.id}/rename${details.query}">修改作品名稱</a></p>` : ""}
 <p class="note">這裡顯示的是作品首次上架時的系列和分類。</p>
 </section>
 ${active ? publicLinks(setting, work, details) : html`<p class="note">${details.state}</p>

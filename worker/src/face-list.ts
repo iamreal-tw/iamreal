@@ -317,6 +317,7 @@ export function isCreditUrl(v: unknown): v is string {
  * (#919) has neither `designer` nor `series`.
  */
 export type FaceLine =
+  | UpdateLine
   | { time: string; action: "list"; code: string; name: string; credit?: string; credit_url?: string; ink: Ink; shade: Shade; sha256: string; licence: Licence; designer?: string; series?: string | null }
   | { time: string; action: "designer"; designer: string; threads: string }
   | { time: string; action: "unlist"; code: string }
@@ -347,7 +348,7 @@ type ReadListingLine = Omit<ListingLine, "shade"> & { shade: Shade | boolean };
 type UpdateLine = { time: string; action: "update"; code: string; name: string; series: string | null };
 type SeriesLine = Extract<FaceLine, { action: "series" }>;
 type DesignerLine = Extract<FaceLine, { action: "designer" }>;
-type AnyLine = Exclude<FaceLine, ListingLine> | ReadListingLine | UpdateLine | { action?: unknown };
+type AnyLine = Exclude<FaceLine, ListingLine> | ReadListingLine | { action?: unknown };
 
 const linesOf = (text: string): [number, AnyLine][] =>
   text
