@@ -479,6 +479,7 @@ test("only the lookup page loads the account script, without inline code, extern
   assert.equal((await ask("/admin/accounts", { headers: { "Sec-Fetch-Site": "same-site" } })).status, 200);
   const response = await ask("/admin/accounts");
   const body = await response.text();
+  assert.ok(body.includes(`<div id="accounts"><p>${block("admin.md", "帳號顯示管理")[14]}</p></div>`));
   assert.equal(response.headers.get("content-security-policy"), ACCOUNTS_CSP);
   assert.deepEqual(body.match(/<script[^>]*>[\s\S]*?<\/script>/gi), ['<script defer src="/admin/accounts/app.js"></script>']);
   assert.doesNotMatch(body, /<style|\sstyle=|\son[a-z]+=|(?:src|action)="(?!\/admin\/)/i);

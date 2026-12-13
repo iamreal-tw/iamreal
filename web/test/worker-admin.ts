@@ -439,6 +439,10 @@ try {
   const start = browser.requests.length;
   const list = block("admin.md", "帳號顯示管理");
   const panel = block("admin.md", "帳號顯示管理", 1);
+  const copyOf = async (selector: string, words: readonly string[]) => {
+    const text = await page.eval<string[]>(`Array.from(document.querySelectorAll(${JSON.stringify(selector)}), el => el.textContent.trim())`);
+    check(JSON.stringify(text) === JSON.stringify(words), selector + " matches design/copy", text.join(", "));
+  };
   const keyPress = async (key: string, code: number) => {
     for (const type of ["keyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", {
       type, key, code: key, windowsVirtualKeyCode: code, ...(type === "keyDown" && key === "Enter" && { text: "\r" }),
@@ -460,6 +464,9 @@ try {
   check((await page.text()).includes(list[12]!), "the active list starts empty");
   check(await page.eval('document.activeElement.matches(".list-title h2")'), "retry keeps the list heading focused");
   check((await page.text("form")).includes(list[3]!) && await page.eval("document.querySelector('#username').placeholder") === list[1], "search gives an example and explains the format check");
+  await copyOf("form label, .search button, .list-title h2, footer a", [list[0]!, list[2]!, list[8]!, list[18]!]);
+  await copyOf("select option", list.slice(5, 8));
+  check(await page.eval('document.querySelector("select").getAttribute("aria-label")') === list[4], "the filter is labelled");
   await page.type("#username", "@alice");
   await page.click(".search button");
   await expectPanel(panel[1]!);
@@ -492,12 +499,15 @@ try {
     await filter("none");
     check((await page.text()).includes(list[13]!), "filter excludes the single selection");
     await filter("only");
+    if (w === 1440) await copyOf("div.columns span", list.slice(9, 12));
     await shot(`accounts-list-${device}.png`);
     await page.eval('document.querySelector("button.columns").focus()');
     await keyPress("Enter", 13);
     await expectPanel(panel[2]!);
     check(await page.eval('document.activeElement.id === "account-title"'), "focus moves to the panel heading");
+    await copyOf("dialog header button, dialog dt, dialog section h2, dialog a", [panel[0]!, list[10]!, panel[2]!, list[11]!, panel[3]!, list[18]!]);
     const body = await page.text("dialog");
+    check(body.includes(list[7]!), "the panel names the single selection");
     check(body.split(CARD_A).length === 3 && body.includes("2026-11-20") && body.includes(panel[4]!.replace("{count}", "1")), "the selection and visible proofs are separate", body);
     if (w === 390) check(await page.text("dialog .environment") === await page.text(".side .environment"), "phone: the open panel identifies the environment");
     await shot(`accounts-detail-${device}.png`);
@@ -544,6 +554,8 @@ try {
   await page.click("button.columns");
   await expectPanel(panel[2]!);
   check(await page.eval('document.activeElement.id === "account-title" && !document.querySelector("dialog").textContent.includes("<img")'), "switching from search to the row replaces the panel and focuses it");
+  await keyPress("Escape", 27);
+  check(await page.eval('document.activeElement.matches("button.columns")'), "after switching, Escape returns to the latest row");
   const original = await worker.fetch(ORIGIN + "/admin/display-stops", { headers: { "Cf-Access-Jwt-Assertion": assertion } });
   const expected = /name="setting_id" value="([^"]+)"/.exec(await original.text())![1]!;
   const hidden = await worker.fetch(ORIGIN + "/admin/display-stops/set", {
