@@ -543,12 +543,15 @@ export class Faces extends DurableObject<Env> {
     let queued = false;
     try {
       const published = await this.#tryPictureChange(sha256, async () => {
-        const files = await this.#checkedPictures(sha256, picture);
+        const files = [
+          await this.#checkedFile(faceKey(sha256), sha256, picture.original),
+          await this.#checkedPageCopy(sha256, picture.pageCopy),
+        ];
         if (!this.hasListedPicture(sha256)) {
           this.#queuePictureJob(sha256);
           queued = true;
         }
-        for (const file of files) await this.#publishPicture(file);
+        await this.#publishPictures(files);
       });
       if (!published) return { listed: false, why: "not_written" };
       const listing = await list();
@@ -687,7 +690,7 @@ export class Faces extends DurableObject<Env> {
       await change();
       return true;
     } catch (e) {
-      console.error(JSON.stringify({ event: "face_picture_not_moved", sha256, error: e instanceof Error ? e.name : "unknown" }));
+      pictureError(sha256, e);
       return false;
     }
   }
@@ -707,22 +710,26 @@ export class Faces extends DurableObject<Env> {
     return { key, bytes, expected, existing, archived: archive !== null };
   }
 
-  async #checkedPictures(sha256: string, upload?: ListingPicture): Promise<CheckedFile[]> {
-    const original = await this.#checkedFile(faceKey(sha256), sha256, upload?.original);
-    const copy = upload?.pageCopy ?? await pageCopyOf(await readPng(original.bytes, FACE_WIDTH, FACE_HEIGHT));
-    const page = await this.#checkedFile(facePageCopyKey(sha256), await digest(copy), copy);
-    return [original, page];
+  async #checkedPageCopy(sha256: string, copy: Uint8Array): Promise<CheckedFile> {
+    return this.#checkedFile(facePageCopyKey(sha256), await digest(copy), copy);
+  }
+
+  async #storedPictures(sha256: string) {
+    const original = await this.#checkedFile(faceKey(sha256), sha256);
+    const picture = await readPng(original.bytes, FACE_WIDTH, FACE_HEIGHT);
+    const page = await this.#checkedPageCopy(sha256, await pageCopyOf(picture));
+    return { picture, files: [original, page] };
   }
 
   async #archivePicture(sha256: string): Promise<void> {
-    for (const file of await this.#checkedPictures(sha256)) {
+    for (const file of (await this.#storedPictures(sha256)).files) {
       if (file.archived) continue;
       await this.env.CONNECTION_LOG.put(archivedFaceKey(file.key), file.bytes, { httpMetadata: { contentType: "image/png" } });
     }
   }
 
-  async #restorePicture(sha256: string): Promise<void> {
-    for (const file of await this.#checkedPictures(sha256)) await this.#publishPicture(file);
+  async #publishPictures(files: readonly CheckedFile[]): Promise<void> {
+    for (const file of files) await this.#publishPicture(file);
   }
 
   async #publishPicture({ key, expected, existing, bytes }: CheckedFile): Promise<void> {
@@ -744,7 +751,7 @@ export class Faces extends DurableObject<Env> {
   async #finishPictureJob(sha256: string): Promise<boolean> {
     return this.#tryPictureChange(sha256, async () => {
       if (this.hasListedPicture(sha256)) {
-        await this.#restorePicture(sha256);
+        await this.#publishPictures((await this.#storedPictures(sha256)).files);
       } else {
         const everListed = this.#sql.exec("SELECT 1 FROM faces WHERE sha256 = ? LIMIT 1", sha256).toArray().length > 0;
         if (everListed) await this.#archivePicture(sha256);
@@ -788,8 +795,14 @@ export class Faces extends DurableObject<Env> {
       if (isSubmission(face)) return "authorization_required";
       if (!await this.#matchesHistory(face)) return "history_mismatch";
       const { sha256 } = face;
+      const stored = await this.#storedPictures(sha256).catch(e => {
+        pictureError(sha256, e);
+        return null;
+      });
+      if (!stored) return "picture_not_moved";
+      if (contrastProblem(pictureFaceOf(face), stored.picture)) return "contrast";
       this.#queuePictureJob(sha256);
-      if (!(await this.#tryPictureChange(sha256, () => this.#restorePicture(sha256)))) {
+      if (!(await this.#tryPictureChange(sha256, () => this.#publishPictures(stored.files)))) {
         await this.#finishPictureJob(sha256);
         return "picture_not_moved";
       }
@@ -1012,6 +1025,10 @@ export class Faces extends DurableObject<Env> {
 /** The one object of the environment. */
 export const facesOf = (env: Env): DurableObjectStub<Faces> => env.FACES.get(env.FACES.idFromName(FACES_OBJECT));
 
+function pictureError(sha256: string, e: unknown): void {
+  console.error(JSON.stringify({ event: "face_picture_not_moved", sha256, error: e instanceof Error ? e.name : "unknown" }));
+}
+
 const pictureKeys = (sha256: string): string[] => [faceKey(sha256), facePageCopyKey(sha256)];
 const PICTURE_METADATA = { cacheControl: FACE_CACHE, contentType: "image/png" };
 
@@ -1058,8 +1075,18 @@ async function lookAt(face: FaceFields, file: Uint8Array): Promise<Seen | { read
     throw e;
   }
   const sha256 = await digest(file);
-  const contrasts = faceContrast(pictureFaceOf({ ...face, sha256 }), picture);
-  return tooFaint(contrasts).length > 0 ? { why: "contrast", contrasts } : { sha256, picture };
+  return contrastProblem(pictureFaceOf({ ...face, sha256 }), picture) ?? { sha256, picture };
+}
+
+/** Missing readings and measurement errors refuse listing without reporting invented ratios. */
+function contrastProblem(face: PictureFace, picture: Pixels): { why: "contrast"; contrasts?: BlockContrast[] } | null {
+  let contrasts: BlockContrast[];
+  try {
+    contrasts = faceContrast(face, picture);
+  } catch {
+    return { why: "contrast" };
+  }
+  return tooFaint(contrasts).length > 0 ? { why: "contrast", contrasts } : null;
 }
 
 /** A work of the studio's as it is listed, its categories and its picture apart. */

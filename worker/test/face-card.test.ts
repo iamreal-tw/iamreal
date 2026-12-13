@@ -203,6 +203,18 @@ test("the contrast of the words on a face: every block is measured with a short 
   assert.deepEqual(faceContrast(face("dark", "standard"), grey), faceContrast(face("dark", "none"), grey));
 });
 
+test("face contrast needs complete readings before taking the minimum for each block", t => {
+  t.mock.method(Canvas.prototype, "under", (_outlines: Outline[], see: (r: number, g: number, b: number, amount: number) => void) => {
+    see(NaN, 0, 0, 1);
+  });
+  assert.throws(() => faceContrast(face("light", "none"), picture(DARK_FIELD)), /incomplete contrast/);
+});
+
+test("non-finite readings never meet the contrast threshold", () => {
+  const invalid = [NaN, Infinity, -Infinity].map(contrast => ({ block: "mark" as const, account: CHECK_ACCOUNTS[0], contrast }));
+  assert.deepEqual(tooFaint(invalid), invalid);
+});
+
 test("the least contrast is 3: a block at 2.99 is too faint and one at 3 is not, and a picture one step lighter than the lightest that passes is found by the block and what was measured (#922)", () => {
   const at = (contrast: number): { block: WordBlock; account: string; contrast: number } => ({ block: "signed", account: CHECK_ACCOUNTS[0], contrast });
   assert.deepEqual(tooFaint([at(2.99), at(3), at(3.01)]).map((c) => c.contrast), [2.99]);

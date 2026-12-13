@@ -40,7 +40,7 @@ import { PREVIEW_CSS } from "../style.ts";
 import { threadsOf } from "../threads.ts";
 import { workOf } from "../routes.ts";
 import { type StudioSetting, isReviewSetting } from "../setting.ts";
-import { type InReview, type PictureKind, REASON_MOST, type Work, allowedSubjects, readTopics } from "../work.ts";
+import { type InReview, type PictureKind, REASON_MOST, type Work, allowedSubjects, completeCheck, readTopics } from "../work.ts";
 import { identityOf } from "./access.ts";
 import { type ReviewList, type ReviewProblem, designersPage, registrationsPage, reviewProblemPage } from "./pages.ts";
 import { REVIEW_ROUTES, type ReviewRoute, type ReviewRouteKey } from "./routes.ts";
@@ -199,7 +199,7 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
     const topics = await readTopics(env.BACK_END);
     const typed: ReviewTyped = { subjects: form.getAll("subject"), code, reason: "" };
     const refused = (why: ReviewWorkProblem): Response => page(400, reviewWorkPage(setting, found, why, typed, topics));
-    if (!topics?.length) return page(409, reviewWorkPage(setting, found, null, typed, topics));
+    if (!topics?.length || !completeCheck(found.work.contrasts)) return page(409, reviewWorkPage(setting, found, null, typed, topics));
     if (typed.subjects.length === 0) return refused("subjects");
     if (!allowedSubjects(typed.subjects, topics)) return page(409, reviewWorkPage(setting, found, { refused: "categories" }, typed, topics));
     if (code !== "" && !isFaceCode(code)) return refused("code");

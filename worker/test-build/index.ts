@@ -54,6 +54,7 @@ import { Counts as DeployedCounts, countsOf } from "../src/counts.ts";
 import { FACES_KEY, type FaceFields, type Setting } from "../src/face-list.ts";
 import { Faces as DeployedFaces, facesOf, listFace } from "../src/faces.ts";
 import type { NewestCrls } from "../src/crl-index.ts";
+import { Canvas } from "../src/raster.ts";
 import { ForStudio } from "../src/for-studio.ts";
 import worker from "../src/index.ts";
 import { ProofContainer as DeployedProofContainer } from "../src/proof-container.ts";
@@ -1183,6 +1184,11 @@ export default {
     if (route === "PUT /__test/faces/fail-writes") {
       const fails = await request.text();
       await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testFailWrites(fails === "before" || fails === "after" || fails === "delete" || fails === "unconfirmed" ? fails : false);
+      return done();
+    }
+    if (route === "PUT /__test/faces/fail-measurement") {
+      // Used in a dedicated worker, discarded after the test.
+      Canvas.prototype.under = () => { throw new Error("the test makes contrast measurement fail"); };
       return done();
     }
     if (route === "POST /__test/faces/list") {
