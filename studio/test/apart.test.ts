@@ -178,9 +178,12 @@ describe("while a designer signs up, logs in and submits a work", () => {
     const reviewer = { "Cf-Access-Jwt-Assertion": await accessJwt(key, { ...maintainerClaims(START), aud: [aud] }) };
     await confirmRegistration(studio, session, reviewer);
     await checkCounts(0, 0);
-    const upload = await uploadFile(studio, "/works", await darkPicture(), { Cookie: session, Origin: ORIGIN, "Sec-Fetch-Site": "same-origin" });
+    const upload = await uploadFile(studio, "/works", await darkPicture(),
+      { Cookie: session, Origin: ORIGIN, "Sec-Fetch-Site": "same-origin" }, { series: "new", series_name: "夜色" });
     assert.equal(upload.status, 303);
     const path = upload.headers.get("Location")!;
+    assert.match(await (await studio.fetch("/", { headers: { Cookie: session } })).text(), /<h3>夜色<\/h3>/);
+    assert.deepEqual(await kept(), before, "draft series never reaches the back end");
     const inQueue = async () => {
       const response = await studio.fetch("/admin/works", { headers: reviewer });
       assert.equal(response.status, 200);

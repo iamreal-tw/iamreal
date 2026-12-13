@@ -889,7 +889,7 @@ export class Accounts extends DurableObject<Env> {
   }
 
   /** Adds a work to the session's account and gives its ID, or why it may have none more: looked at again here, as two uploads may have come at once. */
-  async addWork(token: string, fields: WorkFields, measurements: AppearanceContrasts, pictures: Pictures, time: number, operation: string | null): Promise<DraftUploadResult | UploadRefusal> {
+  async addWork(token: string, fields: WorkFields, measurements: AppearanceContrasts, pictures: Pictures, time: number, operation: string | null, choice?: SeriesChoice): Promise<DraftUploadResult | UploadRefusal | "series"> {
     const session = await tokenHash(token);
     const id = hex(crypto.getRandomValues(new Uint8Array(16)).buffer);
     return this.ctx.storage.transactionSync(() => {
@@ -899,7 +899,9 @@ export class Accounts extends DurableObject<Env> {
       if (result !== null) return result;
       const full = this.#noRoom(designer);
       if (full !== null) return full;
-      this.ctx.storage.sql.exec("INSERT INTO works (id, designer, made, name, ink, shade, subjects, contrasts, appearance_contrasts, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)", id, designer, time, fields.name, fields.ink, SHADE_LEVELS[fields.shade].storedCode, JSON.stringify(fields.subjects), JSON.stringify(measurements[appearanceOf(fields)]), JSON.stringify(measurements));
+      const series = choice === undefined ? null : this.#seriesId(designer, choice);
+      if (series === undefined) return "series";
+      this.ctx.storage.sql.exec("INSERT INTO works (id, designer, made, name, ink, shade, subjects, contrasts, appearance_contrasts, series, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)", id, designer, time, fields.name, fields.ink, SHADE_LEVELS[fields.shade].storedCode, JSON.stringify(fields.subjects), JSON.stringify(measurements[appearanceOf(fields)]), JSON.stringify(measurements), series);
       this.#keepPictures(id, pictures);
       if (operation !== null) this.ctx.storage.sql.exec(
         "INSERT INTO draft_uploads (designer, operation, work) VALUES (?, ?, ?)", designer, operation, id,

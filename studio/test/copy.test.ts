@@ -17,7 +17,7 @@ import type { Work } from "../src/work.ts";
 import { TERMS, TERMS_SHA256 } from "../src/terms.ts";
 import { type WallStatus, TEMPLATE, WORK_PROBLEMS, deskPage, listingResult, savedPicture, savedSettings, submitPage, workPage } from "../src/work-pages.ts";
 import { SOURCE_IMAGE_COPY } from "../src/source-image-script.ts";
-import { BATCH_UPLOAD_COPY } from "../src/batch-upload-copy.ts";
+import { BATCH_SERIES_COPY, BATCH_UPLOAD_COPY } from "../src/batch-upload-copy.ts";
 import { REVIEW_PROBLEMS, designersPage, registrationsPage, reviewProblemPage } from "../src/review/pages.ts";
 import { REVIEW_WORK_PROBLEMS, refusedSays, reviewWorkPage, reviewWorksPage } from "../src/review/work-pages.ts";
 
@@ -57,6 +57,7 @@ test("the batch upload interface uses the copy file's words", () => {
   const examples: Record<string, string> = { file: "夜色.png", drafts: "2", today: "30", saved: "2" };
   assert.deepEqual(Object.values(BATCH_UPLOAD_COPY).map(line => line.replace(/\{(\w+)\}/g, (_match, key) => examples[key]!)),
     block(COPY, "一次上傳多張卡面"));
+  assert.deepEqual(Object.values(BATCH_SERIES_COPY).map(line => line.replace("{series}", "夜色")), block(COPY, "整批選擇系列"));
 });
 
 test("the sign-up page is the copy file's", () => {

@@ -12,7 +12,7 @@ import { CARD_VIEW, proofCard } from "../../worker/src/pages/proof-card.ts";
 import type { PngRefusal } from "../../worker/src/png-read.ts";
 import type { FaceProof, ListingStatus } from "../../worker/src/studio-listing.ts";
 import type { Account, Listed } from "./account.ts";
-import { BATCH_UPLOAD_COPY as BATCH } from "./batch-upload-copy.ts";
+import { BATCH_SERIES_COPY, BATCH_UPLOAD_COPY as BATCH } from "./batch-upload-copy.ts";
 import { holdNotice } from "./hold-notice.ts";
 import { GUIDELINE_RULES } from "./guidelines.ts";
 import { PREVIEW_FACES } from "./guidelines-picture.ts";
@@ -164,12 +164,37 @@ ${work.reasonRules.includes(CURATION_DIRECTION) ? html`<p class="reason">這件�
 ${work.reason === null ? "" : html`<p class="reason">${work.reason}</p>`}`;
 }
 
-function uploadForm(setting: StudioSetting, full: boolean, batch = false): Html {
+const SERIES_COPY = {
+  none: "不屬於任何系列",
+  create: "新的系列",
+  name: "新系列的名稱",
+  nameNote: `選「新的系列」時填寫，最多 ${SERIES_NAME_MOST} 個字。`,
+};
+
+function uploadSeries(choices: readonly Series[], selected: string | null): Html {
+  return html`<div class="upload-series">
+<label for="upload-series">${BATCH_SERIES_COPY.label}</label>
+<select id="upload-series" name="series">
+<option value="none">${SERIES_COPY.none}</option>
+${choices.map(series => html`<option value="${series.id}"${series.id === selected ? html` selected` : ""}>${series.name}</option>`)}
+<option value="new">${SERIES_COPY.create}</option>
+</select>
+<div data-upload-series-name>
+<label for="upload-series-name">${SERIES_COPY.name}</label>
+<input id="upload-series-name" name="series_name" type="text" autocomplete="off" aria-describedby="upload-series-name-note upload-series-note">
+<p class="note" id="upload-series-name-note">${SERIES_COPY.nameNote}</p>
+<p class="note" id="upload-series-note">${BATCH_SERIES_COPY.existing}</p>
+</div>
+</div>`;
+}
+
+function uploadForm(setting: StudioSetting, full: boolean, batch?: { choices: readonly Series[]; selected: string | null }): Html {
   return html`<p>上傳之後，你會看到卡面配上字的預覽，以及卡上的字是否讀得清楚的檢查結果。</p>
 ${full ? "" : html`<form id="new-picture-form" method="post" action="/works" enctype="multipart/form-data">
 ${batch ? html`<div class="upload-drop" data-upload-drop>` : ""}
 ${pictureField("picture")}
 ${batch ? html`<p class="note" data-upload-hint hidden>${BATCH.drop}</p></div>` : ""}
+${batch ? uploadSeries(batch.choices, batch.selected) : ""}
 <div data-single-upload>
 <button type="submit">上傳</button>
 <p class="note picture-message" id="new-picture-status" role="status"></p>
@@ -297,13 +322,16 @@ function groupedBy<Key>(works: readonly Work[], keyOf: (work: Work) => Key): Map
 }
 
 /** Group only after filtering. A portfolio without series needs no extra headings. */
-function wallGroups(works: readonly Work[], statuses: ReadonlyMap<string, WallStatus>, filter: Filter): Html {
+function wallGroups(works: readonly Work[], statuses: ReadonlyMap<string, WallStatus>, filter: Filter, mayUpload: boolean): Html {
   const groups = groupedBy(works, work => work.series?.id);
   let thumbnails = 0;
   return html`${[...groups.values()].map(group => {
     const series = group[0]!.series;
     return html`<section>
-${series || groups.size > 1 ? html`<h3>${series?.name ?? "未加入系列"}</h3>` : ""}
+${series || groups.size > 1 ? html`<div class="wall-series">
+<h3>${series?.name ?? "未加入系列"}</h3>
+${series && mayUpload ? html`<a class="desktop-only" data-upload-series="${series.id}" href="${wallAddress(filter)}${filter === "all" ? "?" : "&"}series=${series.id}#work-upload" aria-label="${BATCH_SERIES_COPY.addTo.replace("{series}", series.name)}">${BATCH_SERIES_COPY.add}</a>` : ""}
+</div>` : ""}
 <ul class="works">
 ${group.map(work => html`<li>
 <a id="work-${work.id}" href="/works/${work.id}${work.listed ? wallQuery(filter) : ""}"><img src="/works/${work.id}/thumbnail.png" alt="" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}"${thumbnails++ < 6 ? "" : html` loading="lazy"`}><span>${nameOf(work)}</span></a>
@@ -323,12 +351,17 @@ export function deskPage(
   problem: WorkProblem | null = null,
   statuses: ReadonlyMap<string, WallStatus> = new Map(),
   state: string | null = null,
+  uploadTo: string | null = null,
 ): string {
   const filter = filterOf(state);
   const byState = groupedBy(works, work => wallState(work, statuses.get(work.id)));
   const visible = filter === "all" ? works : byState.get(filter) ?? [];
   const choices = Object.keys(FILTERS) as Filter[];
   const full = !hasNewPictureForm(works);
+  const series = [...groupedBy(works, work => work.series?.id).values()]
+    .flatMap(group => group[0]?.series ?? [])
+    .sort((a, b) => a.name.localeCompare(b.name, "zh-TW"));
+  const selected = series.some(choice => choice.id === uploadTo) ? uploadTo : null;
   const publicPage = byState.has("listed") && "designer" in account ? account.designer : undefined;
   return page(setting, "設計師後台", html`${PHONE_NOTE}
 <div class="desk">
@@ -346,7 +379,7 @@ ${accountMenu(account)}
 <p class="note" id="quota" tabindex="-1">還沒上架的作品：${notYetListedCount(works)} 件，最多 ${WORKS_MOST} 件。</p></header>
 <div class="desktop-only">
 ${problemOf(setting, full ? "works" : problem)}
-${full ? "" : html`<details class="work-upload"${works.length === 0 || problem ? html` open` : ""}><summary>上傳卡面</summary>${uploadForm(setting, full, true)}</details>`}
+${full ? "" : html`<details id="work-upload" class="work-upload"${works.length === 0 || problem || selected ? html` open` : ""}><summary>上傳卡面</summary>${uploadForm(setting, full, { choices: series, selected })}</details>`}
 </div>
 <div id="wall-works">
 ${works.length || filter !== "all" ? html`<nav class="filters" aria-label="作品狀態">
@@ -355,7 +388,7 @@ ${choices.map(key => {
     return count || key === filter || key === "all" ? html`<a href="${wallAddress(key)}#works"${key === filter ? html` aria-current="page"` : ""}>${FILTERS[key]} <span>${count}</span></a>` : html``;
   })}
 </nav>` : ""}
-${visible.length ? wallGroups(visible, statuses, filter) : html`<p role="status">${filter === "all" ? "還沒有作品。" : "沒有符合篩選條件的作品。"}</p>`}
+${visible.length ? wallGroups(visible, statuses, filter, !full) : html`<p role="status">${filter === "all" ? "還沒有作品。" : "沒有符合篩選條件的作品。"}</p>`}
 </div></div></div>`, { editor: !full });
 }
 
@@ -867,13 +900,13 @@ function seriesFields(series: readonly Series[], typed: SeriesTyped, publish: bo
   return html`<fieldset>
 <legend>系列（選填）</legend>
 ${publish ? "" : html`<p class="note">作品上架時，系列的名稱會公開；上架之後，不能再換系列。</p>`}
-${choice("none", "不屬於任何系列")}
+${choice("none", SERIES_COPY.none)}
 ${series.map((s) => choice(s.id, s.name))}
-${choice("new", "新的系列")}
+${choice("new", SERIES_COPY.create)}
 </fieldset>
-<label for="series-name">新系列的名稱</label>
+<label for="series-name">${SERIES_COPY.name}</label>
 <input id="series-name" name="series_name" type="text" autocomplete="off" value="${typed.name}" aria-describedby="series-name-note">
-<p class="note" id="series-name-note">選「新的系列」時填寫，最多 ${SERIES_NAME_MOST} 個字。</p>
+<p class="note" id="series-name-note">${SERIES_COPY.nameNote}</p>
 `;
 }
 

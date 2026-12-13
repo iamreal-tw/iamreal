@@ -36,7 +36,7 @@ import { SESSION_MS, accountsOf } from "./accounts.ts";
 import { FACE_MOST_BYTES, NAME_MOST as WORK_NAME_MOST, SERIES_NAME_MOST, isWords } from "../../worker/src/face-list.ts";
 import { hasConfirmedThreads, type Account, type Signup } from "./account.ts";
 import { accountSettingsPage, deleteAccountPage, emailChangeCodePage, emailChangePage } from "./account-pages.ts";
-import { emailOf, fileOf, formOf, lineOf } from "./forms.ts";
+import { emailOf, formOf, lineOf, pictureUploadOf, type PictureUpload } from "./forms.ts";
 import { ASSURANCE, LOW_CONTRAST, guidelinesPage } from "./guidelines.ts";
 import { bundledArtwork, lilyExample } from "./guidelines-picture.ts";
 import { COPY_HEADERS, EDITOR_HEADERS, GUIDELINES_HEADERS, NO_SESSION_COOKIE, PICTURE_FORM_HEADERS, STUDIO_HEADERS, TRIAL_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
@@ -185,7 +185,8 @@ async function listingStatuses(env: Env, works: readonly Work[], view: { token: 
 async function showDesk({ env, setting, request }: Asked, { token, account }: Designer, problem: WorkProblem | null = null): Promise<Response> {
   const works = await accountsOf(env).works(token, now().getTime());
   const status = problem === null ? 200 : statusOf(problem);
-  const body = deskPage(setting, account, works, problem, await listingStatuses(env, works, { token }), new URL(request.url).searchParams.get("state"));
+  const query = new URL(request.url).searchParams;
+  const body = deskPage(setting, account, works, problem, await listingStatuses(env, works, { token }), query.get("state"), query.get("series"));
   return hasNewPictureForm(works)
     ? answer(status, { ...EDITOR_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body)
     : page(status, body);
@@ -297,18 +298,26 @@ const UPLOADS = new Uploads();
  * its file, and `refused` answers why there is none. Counted, and looked at
  * for whether it may be uploaded, before anything of it is read.
  */
-async function upload({ request, env }: Asked, { token }: Designer, another: boolean, refused: (problem: WorkProblem) => Response | Promise<Response>, takes: (file: Uint8Array) => Promise<Response>, operation: string | null = null): Promise<Response> {
+async function upload({ request, env }: Asked, { token }: Designer, another: boolean, refused: (problem: WorkProblem) => Response | Promise<Response>, takes: (form: PictureUpload) => Promise<Response>, operation: string | null = null): Promise<Response> {
   const done = UPLOADS.start(now().getTime());
   if (done === null) return refused("busy");
   try {
     const admission = await accountsOf(env).mayUpload(token, another, now().getTime(), operation);
     if (admission !== null) return typeof admission === "string" ? await refused(admission) : json(200, admission);
-    const file = await fileOf(request, "picture", FACE_MOST_BYTES);
-    if (file === null) return text(400, "bad request\n");
-    return await (typeof file === "string" ? refused(file) : takes(file));
+    const form = await pictureUploadOf(request, FACE_MOST_BYTES);
+    if (form === null) return text(400, "bad request\n");
+    return await (typeof form === "string" ? refused(form) : takes(form));
   } finally {
     done();
   }
+}
+
+/** An omitted choice leaves an existing draft's series alone. */
+function seriesChoiceOf(chosen: string | null, name: string): SeriesChoice | "series_name" | "series_unclear" | undefined {
+  if (chosen === "new") return isWords(name, SERIES_NAME_MOST) ? { kind: "new", name } : "series_name";
+  if (name !== "") return "series_unclear";
+  if (chosen === null) return undefined;
+  return chosen === "none" ? { kind: "none" } : { kind: "one", id: chosen };
 }
 
 const COPY_REGISTRATION_SCRIPT = `
@@ -510,13 +519,15 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       : json(statusOf(problem), { problem, message: WORK_PROBLEMS[problem] });
     const addedWork = (added: DraftUploadResult) => operation !== null ? json(201, added)
       : "id" in added ? seeOther(workAddress(added.id)) : text(409, "draft deleted\n");
-    return upload(asked, designer, true, refused, async (file) => {
-      const taken = await takePicture(file);
+    return upload(asked, designer, true, refused, async ({ picture, series, seriesName }) => {
+      const seriesChoice = seriesChoiceOf(series, seriesName);
+      if (typeof seriesChoice === "string") return refused(seriesChoice);
+      const taken = await takePicture(picture);
       if (typeof taken === "string") return refused(taken);
       const choice = firstAppearance(taken.contrasts);
       if (choice === null) return refused("measurement");
       const words = wordsForAppearance(choice);
-      const added = await accounts.addWork(designer.token, { name: "", subjects: [], ...words }, taken.contrasts, taken.pictures, now().getTime(), operation);
+      const added = await accounts.addWork(designer.token, { name: "", subjects: [], ...words }, taken.contrasts, taken.pictures, now().getTime(), operation, seriesChoice);
       return typeof added === "string" ? refused(added) : addedWork(added);
     }, operation);
   }),
@@ -560,14 +571,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       autosave ? saveProblem(problem) : showDetails(asked, token, work, problem, { typed: fieldsOf(work), seriesTyped: series, topics });
     if (subjects.length && !allowedSubjects(subjects, topics)) return refused(topics === null ? "unavailable" : topics.length ? "stale" : "empty");
     if (name !== "" && !isWords(name, WORK_NAME_MOST)) return refused("name");
-    let choice: SeriesChoice | undefined;
-    if (chosen === "new") {
-      if (!isWords(series.name, SERIES_NAME_MOST)) return refused("series_name");
-      choice = { kind: "new", name: series.name };
-    } else {
-      if (series.name !== "") return refused("series_unclear");
-      if (chosen !== null) choice = chosen === "none" ? { kind: "none" } : { kind: "one", id: chosen };
-    }
+    const choice = seriesChoiceOf(chosen, series.name);
+    if (typeof choice === "string") return refused(choice);
     // Use measurements of the same picture as the revision being saved.
     let of: Work | null = work;
     for (; of !== null && mayChange(of); of = await accounts.work(token, work.id, now().getTime())) {
@@ -601,8 +606,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       : showWork(asked, designer.token, work, { problem });
     if (!mayChange(work)) return refused("locked");
     if (new URL(request.url).searchParams.get("revision") !== String(work.revision)) return refused("save_changed");
-    return upload(asked, designer, false, refused, async (file) => {
-      const taken = await takePicture(file);
+    return upload(asked, designer, false, refused, async ({ picture }) => {
+      const taken = await takePicture(picture);
       if (typeof taken === "string") return refused(taken);
       // A concurrent edit during measurement invalidates either form. Never retry on a newer revision.
       const saved = await accounts.changeWork(designer.token, work, work, taken.contrasts, taken.pictures, now().getTime());

@@ -1194,6 +1194,42 @@ describe("submitting a work", () => {
 });
 
 describe("a series", () => {
+  test("several uploads keep one private series, including a retry after part of the batch failed", async () => {
+    const alice = await designer();
+    const bob = await designer("bob@example.com");
+    const send = (operation: string, file: Uint8Array, fields: Record<string, string>, token = alice) =>
+      uploadFile(studio, `/works?operation=${operation}`, file, { ...SAME, ...cookie(token) }, fields);
+    const operations = Array.from({ length: 3 }, () => crypto.randomUUID());
+    const series = { series: "new", series_name: "夜色" };
+    const bad = await smallPicture();
+    assert.equal((await send(operations[2]!, bad, series)).status, 400);
+    assert.deepEqual((await studio.stored()).series, [], "an unsuccessful upload never creates a series");
+    const paths = [];
+    for (const operation of operations.slice(0, 2)) {
+      const added = await send(operation!, dark, series);
+      assert.equal(added.status, 201);
+      paths.push(`/works/${(await added.json()).id}`);
+    }
+    assert.equal((await send(operations[2]!, bad, series)).status, 400);
+    const [kept] = (await studio.stored()).series;
+    assert.ok(kept, "both drafts keep the requested private series");
+    assert.equal(kept.name, "夜色");
+    const forbidden = await send(crypto.randomUUID(), dark, { series: String(kept.id) }, bob);
+    assert.deepEqual(await forbidden.json(), { problem: "series", message: WORK_PROBLEMS.series });
+    assert.doesNotMatch(await (await get("/", bob)).text(), /夜色/);
+    assert.deepEqual(await (await send(operations[0]!, dark, { series: "new", series_name: "其他系列" })).json(),
+      { id: paths[0]!.split("/").at(-1) });
+    const retry = await send(operations[2]!, dark, series);
+    assert.equal(retry.status, 201);
+    const wall = await (await get("/", alice)).text();
+    assert.equal([...wall.matchAll(/<h3>夜色<\/h3>/g)].length, 1);
+    assert.equal((await studio.stored()).works.filter(w => w.series === kept.id && w.name === "").length, 3);
+    assert.equal((await post(paths[0]!, { name: "", appearance: "none", series: "none", revision: "1" }, alice)).status, 303);
+    assert.equal((await studio.stored()).works.filter(w => w.series === kept.id).length, 2);
+    assert.equal((await studio.stored()).series.length, 1);
+    assert.deepEqual(await studio.askedOfBackEnd(), []);
+  });
+
   test("is saved with the draft, then submitted without any series fields", async () => {
     const alice = await designer();
     const path = await add(alice, dark);
