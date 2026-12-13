@@ -92,6 +92,10 @@ test("the last shared code recovers a lost append and an interrupted move withou
   const grid = "https://" + ADMIN.host + "/admin/faces";
   const pending = await (await worker.fetch(grid, { headers })).text();
   assert.ok(pending.includes(block("admin.md", "卡面網格與詳情")[6]!));
+  const prior = await worker.fetch(grid + "/history?code=second", { headers: { ...headers, Origin: "https://" + ADMIN.host } });
+  const { listings } = await prior.json() as { listings: string[] };
+  assert.equal(listings.length, 1);
+  assert.ok(listings[0]!.endsWith(block("admin.md", "卡面網格與詳情", 1)[31]!.replace("{時間}", "")));
   assert.doesNotMatch(pending, /second\/(unlist|relist)/);
   assert.equal((await worker.fetch(grid + "/second/unlist", { headers })).status, 503);
   await worker.faces.failWrites("delete");

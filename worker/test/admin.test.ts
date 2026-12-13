@@ -11,6 +11,7 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { checkAdmins, configuredAdmins } from "../scripts/deploy-build-checks.ts";
+import { taiwanTime } from "../src/admin/time.ts";
 import { ADMIN_ROUTES } from "../src/admin/routes.ts";
 import { FACES_CACHE, FACES_TYPE, FACES_KEY, facePageCopyKey, facesOfLines, seriesOfLines } from "../src/face-list.ts";
 import { ADMIN, type SigningKey, accessJwt, certsOf, maintainerClaims, serviceTokenClaims, signingKey } from "./access.ts";
@@ -1214,15 +1215,18 @@ describe("the pages of faces", () => {
     const before = await history();
     await worker.faces.setDefault(FACE);
     await post(`/admin/faces/${FACE}/unlist`, "reason=curation");
+    const unlisted = (await worker.faces.now()).faces.find(f => f.code === FACE)!.unlistedAt!;
     const off = await facePage();
     assert.ok(off.includes(block("admin.md", "卡面網格與詳情", 2)[0]!));
     assert.doesNotMatch(off, /state state-done/);
     await worker.faces.relist(FACE, [CATEGORY]);
     await worker.faces.setDefault(null);
     const after = await history();
-    assert.ok(after.listings.every(line => line.includes("台灣時間") && !line.includes("UTC")));
-    assert.ok(after.listings.at(-2)?.includes(block("admin.md", "卡面下架")[5]!));
-    assert.ok(after.listings.at(-1)?.endsWith(block("admin.md", "卡面網格與詳情", 1)[31]!.split(" ")[1]!));
+    const listed = (await worker.faces.now()).faces.find(f => f.code === FACE)!.listedAt;
+    const stamp = (time: string) => `${taiwanTime(time)} ${TIME_ZONE}`;
+    assert.equal(after.listings.at(-2), block("admin.md", "卡面網格與詳情", 2)[11]!
+      .replace("{時間}", stamp(unlisted)).replace("{原因}", block("admin.md", "卡面下架")[5]!));
+    assert.equal(after.listings.at(-1), block("admin.md", "卡面網格與詳情", 1)[31]!.replace("{時間}", stamp(listed)));
     assert.deepEqual(after.listings.slice(0, -2), before.listings);
     const saved = await listFile();
     const lines = saved.trimEnd().split("\n");

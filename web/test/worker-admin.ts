@@ -179,6 +179,7 @@ try {
     });
   };
   const facesUrl = ORIGIN + "/admin/faces";
+  const timeZone = block("admin.md", "側欄和總覽的審核件數")[11]!;
   const faceCopy = block("admin.md", "卡面網格與詳情");
   const labels = block("admin.md", "卡面網格與詳情", 1);
   const [clearFilters, , noMatches, emptyGrid] = labels.slice(12);
@@ -231,7 +232,7 @@ try {
     await page.eval('document.querySelector("[data-code]").focus()');
     const scroll = await page.eval<number>("scrollY");
     await keyPress("Enter", 13);
-    await page.waitFor('document.querySelector("dialog[open] li")?.textContent.includes("台灣時間")', "listing history", 5000);
+    await page.waitFor(`document.querySelector("dialog[open] li")?.textContent.includes(${JSON.stringify(timeZone)})`, "listing history", 5000);
     check(await page.eval('location.hash === "#face-more-6" && document.activeElement.closest("dialog") !== null'), "keyboard opens the selected face");
     await page.click("dialog input[type=checkbox]");
     await page.eval("document.querySelector('dialog img').decode().then(() => true)");

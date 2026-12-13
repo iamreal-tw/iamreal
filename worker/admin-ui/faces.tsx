@@ -82,7 +82,7 @@ function Details({ face }: { face: Item }) {
     </div>
     {failed && <Failure message={imageFailure} retry={() => { setFailed(false); retry(attempt + 1); }} />}
     <div ref={content} className={failed ? "broken" : preview ? "with-words" : "plain"} />
-    {face.status !== "unknown" && <History code={face.code} />}
+    <History code={face.code} />
   </>;
 }
 

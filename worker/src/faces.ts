@@ -328,6 +328,12 @@ export class Faces extends DurableObject<Env> {
         listings.push({ time: line.time, action: line.action });
       }
     }
+    // An append can succeed before the local change is confirmed. Keep
+    // the earlier history while the outcome of that last write is unknown.
+    if (this.#pendingChange()?.code === code || this.#pendingRemoval(code)) {
+      const confirmed = this.#face(code)?.unlistedAt === null ? "list" : "unlist";
+      if (listings.at(-1)?.action !== confirmed) listings.pop();
+    }
     // Work backwards to match removals even within the same second.
     // Older lines without a private record keep just their public time.
     const removals = this.#sql.exec<{ time: string; reason: UnlistReason | null; actor: RemovalActor }>(

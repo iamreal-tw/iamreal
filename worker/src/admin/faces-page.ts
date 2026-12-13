@@ -126,12 +126,16 @@ function decisionSummary(decision?: Decision): Html {
 <p class="due">處理依據：${visibleText(decision.basis)}</p>`;
 }
 
+function removalReason(removal?: Removal): string | null {
+  if (removal?.actor === "designer") return "設計師自行下架";
+  return removal?.reason ? UNLIST_REASON_NAMES[removal.reason] : null;
+}
+
 function faceAction(face: Face, needsCategory: boolean, removal?: Removal): Html {
   const path = `/admin/faces/${face.code}`;
   if (face.unlistedAt === null) return html`<p><a class="press" href="${path}/unlist">下架</a></p>`;
-  const reason = removal?.actor === "designer" ? "設計師自行下架" :
-    removal?.actor === "maintainer" && removal.reason ? UNLIST_REASON_NAMES[removal.reason] : "下架者不明";
-  if (isSubmission(face)) return html`<p>下架原因：${reason}</p>
+  const reason = removal?.actor ? removalReason(removal) : null;
+  if (isSubmission(face)) return html`<p>下架原因：${reason ?? "下架者不明"}</p>
 ${decisionSummary(removal?.decision)}
 <p>${AUTHORIZATION_REQUIRED}</p>
 <p><a class="press" href="${path}/unlist">${held(removal?.decision) ? RELEASE : HOLD}</a></p>`;
@@ -151,7 +155,7 @@ export function historyOf(records: FaceHistory) {
     listings: records.listings.map(({ time, action, removal }) => {
       const date = taiwanTimeWithZone(time);
       if (action === "list") return `${date} 上架`;
-      const reason = removal?.actor === "designer" ? "設計師自行下架" : removal?.reason ? UNLIST_REASON_NAMES[removal.reason] : null;
+      const reason = removalReason(removal);
       return reason ? `${date} 下架 · ${reason}` : `${date} 下架`;
     }),
     decisions: records.decisions.map(({ time, reason, basis }) =>
