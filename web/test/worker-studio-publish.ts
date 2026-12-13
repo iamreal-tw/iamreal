@@ -12,7 +12,7 @@ import { ALICE, HOST, loads, register, waitForWorkSave, withStudio, workRevision
 await withStudio("worker-studio-publish", async ctx => {
   const { studio, page, ORIGIN, out, baseline, width, screens } = ctx;
   // Full-page screenshots reset the scroll position of the submission pane.
-  async function confirmation(view: "missing" | "noscript" | "rights") {
+  async function confirmation(view: "missing" | "noscript" | "rights" | "relist") {
     for (const w of [1024, 1440, 1920]) {
       await width(w);
       assert.equal(await ctx.sideways(), 0);
@@ -23,7 +23,10 @@ await withStudio("worker-studio-publish", async ctx => {
         return form.top >= 0 && form.bottom <= innerHeight + 1;
       })()`, w + ": both checks and the publication button are visible together");
       const { data } = await page.send("Page.captureScreenshot", { format: "png" });
-      writeFileSync(join(screens, `studio-publish-${view}-${w}.png`), Buffer.from(data, "base64"));
+      const name = view === "relist" ? "relist-rights" : "publish-" + view;
+      const bytes = Buffer.from(data, "base64");
+      assert.equal(bytes.readUInt32BE(16), w);
+      writeFileSync(join(screens, `studio-${name}-${w}.png`), bytes);
     }
     await width(1440);
   }
@@ -140,5 +143,5 @@ await withStudio("worker-studio-publish", async ctx => {
   await baseline("publish-mail", { error: "[role=alert]" });
   await loads(page, () => page.click('main a[href^="/works/"]'));
   await baseline("publish-listed", { focus: 'a[href*="/faces/d-standin0"]' });
-  await unlist(ctx, settings);
+  await unlist(ctx, settings, () => confirmation("relist"));
 });

@@ -15,7 +15,7 @@ import { isDesigner, OFFICIAL } from "./generated-id.ts";
 import { facesOf, listStudioWork } from "./faces.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { publicationEdition } from "./studio-listing.ts";
-import type { AskedByStudio, Unlisting, UnlistStatus, DesignerThreadsChange, FaceProof, FaceUsage, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, ReviewCounts, StudioListing, StudioWork, Topic } from "./studio-listing.ts";
+import type { AskedByStudio, RelistGrant, RelistQuery, RelistStatus, Unlisting, UnlistStatus, DesignerThreadsChange, FaceProof, FaceUsage, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, ReviewCounts, StudioListing, StudioWork, Topic } from "./studio-listing.ts";
 
 function validOperation(query: PublicationQuery): boolean {
   const id = (value: unknown) => typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
@@ -28,6 +28,14 @@ function validUnlisting(query: Unlisting): boolean {
     && Number.isSafeInteger(query.version) && query.version > 0
     && typeof query.operation === "string" && /^[0-9a-f]{64}$/.test(query.operation)
     && Object.keys(query).every(key => ["designer", "code", "operation", "version"].includes(key));
+}
+
+function validRelist(query: RelistQuery, extra: string[] = []): boolean {
+  return !!query && isDesigner(query.designer) && query.designer !== OFFICIAL && isFaceCode(query.code)
+    && Number.isSafeInteger(query.version) && query.version > 0
+    && typeof query.operation === "string" && /^[0-9a-f]{32}$/.test(query.operation)
+    && typeof query.restoreVersion === "string" && /^[0-9a-f]{64}$/.test(query.restoreVersion)
+    && Object.keys(query).every(key => ["designer", "code", "operation", "version", "restoreVersion", ...extra].includes(key));
 }
 
 export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
@@ -92,6 +100,24 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
     if (!validUnlisting(query)) return { result: "refused" };
     try {
       return await facesOf(this.env).unlistStatus(query);
+    } catch {
+      return { result: "unavailable" };
+    }
+  }
+
+  async relist(grant: RelistGrant): Promise<RelistStatus> {
+    if (!validRelist(grant, ["terms", "rights", "agree", "categories"]) || !publicationEdition(this.env)) return { result: "refused" };
+    try {
+      return await facesOf(this.env).relistByDesigner(grant);
+    } catch {
+      return { result: "unavailable" };
+    }
+  }
+
+  async relistStatus(query: RelistQuery): Promise<RelistStatus> {
+    if (!validRelist(query)) return { result: "refused" };
+    try {
+      return await facesOf(this.env).relistStatus(query);
     } catch {
       return { result: "unavailable" };
     }

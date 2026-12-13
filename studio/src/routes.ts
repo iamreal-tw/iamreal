@@ -44,6 +44,8 @@ export const STUDIO_ROUTES = [
   { method: "POST", path: "/works/:work/delete", changes: true, code: false, what: "deletes the designer’s draft or returned work at `revision` if `confirm` is yes; back to the wall with its optional `state` filter (303)" },
   { method: "GET", path: "/works/:work/submit", changes: false, code: false, what: "the page that submits a work: the summary, the terms, and both required checkboxes; to the work's page (303) while it cannot be submitted" },
   { method: "POST", path: "/works/:work/submit", changes: true, code: false, what: "submits the saved work: `rights` and `agree` must both be yes, `terms` the SHA-256 of the terms and `revision` the work's that the page showed; to its page (303)" },
+  { method: "GET", path: "/works/:work/relist", changes: false, code: false, what: "review the original work and the current terms after voluntary removal" },
+  { method: "POST", path: "/works/:work/relist", changes: true, code: false, what: "confirm a new grant or check or retry the pending relisting" },
   { method: "POST", path: "/works/:work/takedown", changes: true, code: false, what: "mails the maintainers a takedown request for the designer's listed work" },
   { method: "POST", path: "/works/:work/withdraw", changes: true, code: false, what: "returns a work in review to draft at the `revision` the page showed; to its page (303)" },
   { method: "GET", path: "/works/:work/short.png", changes: false, code: false, what: "the card of a short account on the work" },

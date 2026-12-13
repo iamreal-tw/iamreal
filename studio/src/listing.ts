@@ -14,7 +14,7 @@
 // - no answer, or the back end could not write: the work stays approved,
 //   and the review pages have a button that asks again.
 import { unlistOperation } from "../../worker/src/studio-listing.ts";
-import type { AskedByStudio, Publication, ListingQuery, ListingStatus, StudioListing } from "../../worker/src/studio-listing.ts";
+import type { AskedByStudio, Publication, RelistGrant, ListingQuery, ListingStatus, StudioListing } from "../../worker/src/studio-listing.ts";
 import { faceKey, isFaceCode, isSeriesCode } from "../../worker/src/face-list.ts";
 import { accountsOf } from "./accounts.ts";
 import { hex, publicationTerms } from "./terms.ts";
@@ -42,8 +42,12 @@ function checkedStatus(query: ListingQuery, answer: ListingStatus): ListingStatu
   if (!Number.isSafeInteger(version) || version < 1 || !isFaceCode(first.code) ||
       (query.code !== null && first.code !== query.code) || first.picture !== faceKey(query.sha256) ||
       (first.series !== null && !isSeriesCode(first.series)) || (query.at !== null && first.at !== query.at) ||
-      !isListingTime(first.at) || !isListingTime(current.at) || current.canRestore !== false) return unknown;
-  if (current.state === "listed") return answer;
+      !isListingTime(first.at) || !isListingTime(current.at)) return unknown;
+  if (current.state === "listed") return current.canRestore === false ? answer : unknown;
+  if (current.canRestore !== false && (current.canRestore !== true || current.by !== "designer" ||
+      current.reason !== "requested" || (current.restriction && current.restriction !== "released") ||
+      typeof current.name !== "string" || (current.seriesName !== null && typeof current.seriesName !== "string") ||
+      !Array.isArray(current.categories) || !/^[0-9a-f]{64}$/.test(current.restoreVersion))) return unknown;
   if (current.state !== "unlisted" || !["designer", "maintainer", "unknown"].includes(current.by) ||
       !["requested", "curation", "technical", "review", "unknown"].includes(current.reason)) return unknown;
   return answer;
@@ -137,6 +141,35 @@ export async function publishWork(env: Env, setting: StudioSetting, work: Public
   if (!kept) return "pending";
   if (kept === "listed") return "listed";
   return await sendMail(env, setting, kept.email, { kind: "published", code, picture, unlisted }) ? "listed" : "not_mailed";
+}
+
+/** Checks are read-only at the back end. A retry sends only the stored grant. */
+export async function relistWork(env: Env, setting: StudioSetting, id: string, picture: string,
+  grant: RelistGrant, action: "confirm" | "check" | "retry"): Promise<PublicationResult> {
+  const { designer, code, operation, version, restoreVersion } = grant;
+  const backend = env.BACK_END as unknown as AskedByStudio;
+  const accounts = accountsOf(env);
+  try {
+    let status = action === "confirm" ? await backend.relist(grant)
+      : await backend.relistStatus({ designer, code, operation, version, restoreVersion });
+    if (status.result === "recover" || status.result === "not_written") {
+      if (action === "check") return "retry";
+      if (action !== "retry") return "pending";
+      status = await backend.relist(grant);
+    }
+    if (status.result === "refused") {
+      await accounts.finishRelist(id, operation, "refused");
+      return "refused";
+    }
+    if (status.result !== "written" || !isListingTime(status.at) || !Number.isSafeInteger(status.version) ||
+        status.version <= version || !isListingTime(status.current.at) ||
+        (status.version === version + 1 && (status.current.state !== "listed" || status.current.at !== status.at))) return "pending";
+    const email = await accounts.finishRelist(id, operation, "relisted");
+    if (!email) return "listed";
+    return await sendMail(env, setting, email, { kind: "published", code, picture, unlisted: status.current.state === "unlisted" }) ? "listed" : "not_mailed";
+  } catch {
+    return "pending";
+  }
 }
 
 /** Re-derive the same operation after a lost reply, never from a browser-supplied code. */

@@ -10,7 +10,7 @@ import { IMAGE_HEIGHT, IMAGE_WIDTH, type WordBlock } from "../../worker/src/page
 import { Html, html } from "../../worker/src/pages/html.ts";
 import { CARD_VIEW, proofCard } from "../../worker/src/pages/proof-card.ts";
 import type { PngRefusal } from "../../worker/src/png-read.ts";
-import type { FaceProof, ListingStatus } from "../../worker/src/studio-listing.ts";
+import type { FaceProof, ListingStatus, RestoreOffer } from "../../worker/src/studio-listing.ts";
 import type { Account, Listed } from "./account.ts";
 import { holdNotice } from "./hold-notice.ts";
 import { GUIDELINE_RULES } from "./guidelines.ts";
@@ -745,6 +745,7 @@ export function workPage(
     const current = listing?.result === "written" ? listing.current : undefined;
     const state = listing ? current?.state ?? "unknown" : wallState(work, statuses?.get(work.id));
     return listedWorkPage(setting, { ...work, listed: work.listed }, {
+      canRestore: selfUnlist && current?.canRestore === true,
       unlistVersion: selfUnlist && listing?.result === "written" ? listing.version : undefined,
       active: state === "listed", proofs, takedownSent, designer, owner: previewAccount, query: wallQuery(wallFilter),
       returnAddress: wallAddress(wallFilter === state ? wallFilter : null),
@@ -843,6 +844,60 @@ ${choice("new", "新的系列")}
 `;
 }
 
+function licenceTerms(publication: PublicationTerms | null): Html {
+  return html`<h2>權利摘要</h2>
+<ul>
+${(publication ? PUBLICATION_SUMMARY : RIGHTS_SUMMARY).map((point) => html`<li>${point}</li>`)}
+</ul>
+<h2>卡面投稿及授權條款</h2>
+<div class="terms" tabindex="0">
+${(publication?.paragraphs ?? TERMS).map((p) => html`<p>${p}</p>`)}
+</div>`;
+}
+
+const consentBoxes = html`<label class="check"><input type="checkbox" name="rights" value="yes" required> ${CONFIRM_RIGHTS}</label>
+<label class="check"><input type="checkbox" name="agree" value="yes" required> ${AGREE_TO_TERMS}</label>`;
+
+export function relistPage(setting: StudioSetting, work: Work, owner: string, terms: PublicationTerms,
+  version: number, offer: RestoreOffer, topics: Topics, query: string, problem: WorkProblem | null): string {
+  const path = `/works/${work.id}`;
+  const card = proofCard(checkWords(owner), { face: faceOf(work), picturePath: path + "/copy.png?picture=" + work.pictureVersion, heading: "h2" });
+  return page(setting, offer.name, html`<header class="work-toolbar">
+<div class="work-identity"><a href="${path}${query}#relist">查看作品</a><h1>重新上架</h1></div>
+</header>
+<div class="submission">
+${PHONE_NOTE}
+<div class="desktop-only">
+${problem === "empty" || problem === "unavailable" ? "" : problemOf(setting, problem)}
+<form method="post" action="${path}/relist${query}" autocomplete="off">
+<input type="hidden" name="revision" value="${work.revision}">
+<input type="hidden" name="version" value="${version}">
+<input type="hidden" name="restoreVersion" value="${offer.restoreVersion}">
+<input type="hidden" name="terms" value="${terms.hash}">
+<input type="hidden" name="publish" value="${owner}">
+<div class="work-details">
+<figure>
+${markedPreview(card, "live-card")}
+<figcaption>署名：@${owner}</figcaption>
+<p class="note">卡上的帳號、「第 N 張」和日期都是例子。</p>
+</figure>
+<section>
+<h2>${offer.name}</h2>
+<dl><dt>系列</dt><dd>${offer.seriesName ?? "不屬於任何系列"}</dd></dl>
+<p>卡面代號、圖檔、字色和漸層都會維持原樣。</p>
+<p>如果持卡人原本選用這張卡面，且未改選其他卡面，重新上架後，島民證明就會再次顯示這張卡面。</p>
+<fieldset><legend>請勾選至少一個分類，可複選。</legend>
+<div id="work-subjects">${subjectBoxes(offer.categories, topics)}</div></fieldset>
+</section>
+</div>
+<div class="work-rights">
+${licenceTerms(terms)}
+<div id="work-confirm"><p>請重新閱讀條款，並為這件作品重新勾選以下兩項。</p>
+${consentBoxes}
+<div id="work-submit"><button type="submit"${topics?.length ? "" : html` disabled`}>確認重新上架</button></div></div>
+</div></form></div></div>`, { workspace: true });
+}
+
 /** Only the saved revision is submitted. Editing and consent use separate forms. */
 export function submitPage(setting: StudioSetting, work: Work, problem: WorkProblem | null = null, {
   publication = null, owner = null, series = [], topics = null, typed, seriesTyped = { series: work.series?.id ?? "none", name: "" },
@@ -874,20 +929,12 @@ ${changePart(work, typed ?? work, series, seriesTyped, topics, !!publication)}
 </div>
 <div class="work-rights">
 ${publication ? "" : html`<p>作品上架時，作品名稱、系列名稱和署名會公開。上架後，不能再換圖或調整字色和漸層。</p>`}
-<h2>權利摘要</h2>
-<ul>
-${(publication ? PUBLICATION_SUMMARY : RIGHTS_SUMMARY).map((point) => html`<li>${point}</li>`)}
-</ul>
-<h2>卡面投稿及授權條款</h2>
-<div class="terms" tabindex="0">
-${(publication?.paragraphs ?? TERMS).map((p) => html`<p>${p}</p>`)}
-</div>
+${licenceTerms(publication)}
 <form id="work-confirm" method="post" action="/works/${work.id}/submit" autocomplete="off">
 <input type="hidden" name="revision" value="${work.revision}">
 <input type="hidden" name="terms" value="${publication?.hash ?? TERMS_SHA256}">
 ${publication ? html`<input type="hidden" name="publish" value="${owner ?? ""}">` : ""}
-<label class="check"><input type="checkbox" name="rights" value="yes" required> ${CONFIRM_RIGHTS}</label>
-<label class="check"><input type="checkbox" name="agree" value="yes" required> ${AGREE_TO_TERMS}</label>
+${consentBoxes}
 <noscript><p>${publication ? "啟用 JavaScript 後才能發布作品。" : "本網站只會送出已儲存的作品內容。如有修改，請先按「儲存作品」再送審。"}</p></noscript>
 <div id="work-submit-note" role="status">${note}</div>
 <div id="work-submit"><button type="submit"${!canSubmit ? html` disabled` : publication ? html` disabled data-publish-ready` : ""}>${publication ? "發布" : "送審"}</button></div>
@@ -898,16 +945,17 @@ ${publication ? "" : html`<p class="note">送審之後不能修改。審核的�
 </div>`, { workspace: true, editor: true });
 }
 
-export function publicationPage(setting: StudioSetting, work: Work, result: "pending" | "retry" | "refused" | "not_mailed"): string {
+export function publicationPage(setting: StudioSetting, work: Work, result: "pending" | "retry" | "refused" | "not_mailed", relistQuery?: string): string {
   const path = `/works/${work.id}`;
+  const action = relistQuery === undefined ? path + "/submit" : path + "/relist" + relistQuery;
   return page(setting, nameOf(work), html`
 ${result === "not_mailed" ? html`<p role="alert">上架結果已確認，但通知信寄送失敗。</p>
-<a href="${path}">查看作品</a>`
+<a href="${path}${relistQuery ?? ""}">查看作品</a>`
     : result === "refused" ? html`<p role="alert">作品未通過檢查。請核對作品資料和分類，再重新確認授權。</p>
-<a href="${path}/submit">回到作品資料</a>`
+<a href="${relistQuery === undefined ? action : path + relistQuery}">${relistQuery === undefined ? "回到作品資料" : "查看作品"}</a>`
     : html`<p role="status">上架結果尚未確認</p>
 <p>部分資料或圖檔可能已公開。確認結果前，暫時無法修改或刪除這件作品。</p>
-<form method="post" action="${path}/submit">
+<form method="post" action="${action}">
 <input type="hidden" name="revision" value="${work.revision}">
 <button type="submit" name="action" value="check">查詢上架結果</button>
 ${result === "retry" ? html`<button type="submit" name="action" value="retry">重試這次發布</button>` : ""}

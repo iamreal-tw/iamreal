@@ -1227,6 +1227,8 @@ export default {
     if (route === "POST /__test/studio/review-counts") {
       return json(await new ForStudio(ctx, deployedEnv).reportReviewCounts(await request.json() as never));
     }
+    if (route === "POST /__test/faces/self-relist") return json(await new ForStudio(ctx, deployedEnv).relist(await request.json() as never));
+    if (route === "POST /__test/faces/relist-status") return json(await new ForStudio(ctx, deployedEnv).relistStatus(await request.json() as never));
     if (route === "POST /__test/faces/self-unlist") return json(await new ForStudio(ctx, deployedEnv).unlist(await request.json() as never));
     if (route === "POST /__test/faces/unlist-status") return json(await new ForStudio(ctx, deployedEnv).unlistStatus(await request.json() as never));
     if (route === "POST /__test/faces/publication-status") return json(await new ForStudio(ctx, deployedEnv).publicationStatus(await request.json() as never));

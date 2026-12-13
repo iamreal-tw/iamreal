@@ -65,9 +65,18 @@ export interface ListingQuery {
   readonly at: string | null;
 }
 
+export interface RestoreOffer {
+  readonly canRestore: true;
+  readonly restoreVersion: string;
+  readonly name: string;
+  readonly seriesName: string | null;
+  readonly categories: readonly string[];
+}
+
 export type CurrentListing =
   | { readonly state: "listed"; readonly at: string; readonly canRestore: false }
-  | { readonly state: "unlisted"; readonly at: string; readonly by: "designer" | "maintainer" | "unknown"; readonly reason: "requested" | "curation" | "technical" | "review" | "unknown"; readonly restriction?: Violation | "released"; readonly canRestore: false };
+  | { readonly state: "unlisted"; readonly at: string; readonly by: "designer" | "maintainer" | "unknown"; readonly reason: "requested" | "curation" | "technical" | "review" | "unknown"; readonly restriction?: Violation | "released" } &
+    ({ readonly canRestore: false } | RestoreOffer);
 
 /** Version counts public listing changes of this face, including same-second changes. */
 export type ListingStatus =
@@ -93,6 +102,13 @@ export async function unlistOperation(id: string, designer: string, code: string
 export type UnlistStatus =
   | { readonly result: "written" | "not_written" | "stale"; readonly version: number; readonly current: CurrentListing }
   | { readonly result: "refused" | "unavailable" | "recover" | "cleanup" };
+
+/** The opaque version binds the work, removal and latest restriction decision. */
+export type RelistQuery = Unlisting & { readonly restoreVersion: string };
+export type RelistGrant = RelistQuery & Pick<Publication, "terms" | "rights" | "agree" | "categories">;
+export type RelistStatus =
+  | { readonly result: "written"; readonly at: string; readonly version: number; readonly current: CurrentListing }
+  | { readonly result: "not_written" | "recover" | "refused" | "unavailable" };
 
 /** Identifies exactly one confirmed edition. No client-selected code or digest. */
 export type PublicationQuery = Pick<StudioWork, "id" | "designer"> & {
@@ -142,6 +158,8 @@ export interface AskedByStudio {
   publicationStatus(query: PublicationQuery): Promise<PublicationStatus>;
   unlist(query: Unlisting): Promise<UnlistStatus>;
   unlistStatus(query: Unlisting): Promise<UnlistStatus>;
+  relist(grant: RelistGrant): Promise<RelistStatus>;
+  relistStatus(query: RelistQuery): Promise<RelistStatus>;
   listingStatus(query: ListingQuery): Promise<ListingStatus>;
   topics(): Promise<readonly Topic[]>;
   reportReviewCounts(counts: ReviewCounts): Promise<boolean>;

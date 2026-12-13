@@ -60,7 +60,7 @@ import type { CodeLimits, StudioSetting } from "./setting.ts";
 import { type AppearanceContrasts, type Approval, type InReview, type PictureKind, type Pictures, type Series, type SeriesChoice, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, WORKS_MOST_ALL, type Work, type WorkFields, type WorkState, appearanceOf, mayChange, missingOf } from "./work.ts";
 import { hex } from "./terms.ts";
 import { confirmThreads } from "./threads.ts";
-import type { AskedByStudio, DesignerThreadsChange, ListingQuery, Publication, PublicationQuery, ReviewCounts, StudioWork } from "../../worker/src/studio-listing.ts";
+import type { AskedByStudio, DesignerThreadsChange, ListingQuery, Publication, PublicationQuery, RelistGrant, ReviewCounts, StudioWork } from "../../worker/src/studio-listing.ts";
 
 /** How long a code lasts: 10 minutes. */
 export const CODE_MS = 10 * 60 * 1000;
@@ -945,6 +945,42 @@ export class Accounts extends DurableObject<Env> {
   /** Deletes the series no work is in: one is kept for the works that are in it. */
   #dropSeries(): void {
     this.ctx.storage.sql.exec("DELETE FROM series WHERE id NOT IN (SELECT series FROM works WHERE series IS NOT NULL)");
+  }
+
+  /** A relisting uses a new revision of the grant, never the first receipt. */
+  async beginRelist(token: string, id: string, revision: number, threads: string, time: number,
+    confirmation: Pick<RelistGrant, "version" | "restoreVersion" | "terms" | "categories">): Promise<RelistGrant | null> {
+    const designer = this.#confirmed(await tokenHash(token), time);
+    if (!designer) return null;
+    const sql = this.ctx.storage.sql;
+    const row = sql.exec<{ code: string }>(`SELECT w.code FROM works w JOIN accounts a ON a.designer = w.designer
+      WHERE w.id = ? AND w.designer = ? AND a.threads = ? AND w.state = 'listed' AND w.revision = ?`,
+      id, designer, threads, revision).toArray()[0];
+    if (!row) return null;
+    const operation = hex(crypto.getRandomValues(new Uint8Array(16)).buffer);
+    const grant = { ...confirmation, designer, code: row.code, operation, rights: true, agree: true } as const;
+    const inserted = sql.exec("INSERT OR IGNORE INTO publications VALUES (?, ?, ?, ?, ?, ?, 'relisting')",
+      operation, id, revision, time, grant.terms, JSON.stringify(grant));
+    return inserted.rowsWritten ? grant : null;
+  }
+
+  async pendingRelist(token: string, id: string, time: number): Promise<RelistGrant | null> {
+    const designer = this.#confirmed(await tokenHash(token), time);
+    const row = this.ctx.storage.sql.exec<{ snapshot: string }>(
+      `SELECT p.snapshot FROM publications p JOIN works w ON w.id = p.work AND w.revision = p.revision
+       WHERE w.id = ? AND w.designer = ? AND w.state = 'listed' AND p.result = 'relisting'`, id, designer).toArray()[0];
+    return row ? JSON.parse(row.snapshot) : null;
+  }
+
+  /** Only the first definitive response can claim this notification. */
+  finishRelist(id: string, operation: string, result: "relisted" | "refused"): string | null {
+    return this.ctx.storage.transactionSync(() => {
+      const sql = this.ctx.storage.sql;
+      if (!sql.exec("UPDATE publications SET result = ? WHERE work = ? AND operation = ? AND result = 'relisting'",
+        result, id, operation).rowsWritten) return null;
+      sql.exec("UPDATE works SET revision = revision + 1 WHERE id = ?", id);
+      return sql.exec<{ email: string }>("SELECT email FROM accounts JOIN works USING(designer) WHERE works.id = ?", id).one().email;
+    });
   }
 
   /** Freeze the signature and series as shown. The original stays in pictures

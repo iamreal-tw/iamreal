@@ -66,6 +66,7 @@ const hexOf = async (bytes: Uint8Array): Promise<string> => [...new Uint8Array(a
 type BackEndDoes = StudioListing | { readonly release: StudioListing } | "throws" | "waits" | "real" | null;
 /** What the stand-in for the back end does: the test's choice, or null to list what it is asked to. */
 let backEndDoes: BackEndDoes = null;
+const published = new Map<string, StudioWork | Publication>();
 const removed = new Map<string, string>();
 const listingTimes = new Map<string, string>();
 const asked: unknown[] = [];
@@ -86,6 +87,7 @@ async function fakeListing(work: StudioWork | Publication): Promise<StudioListin
   if (backEndDoes !== null && typeof backEndDoes === "object") return "release" in backEndDoes ? backEndDoes.release : backEndDoes;
   const code = ("code" in work ? work.code : null) ?? "d-standin0";
   const at = `${now().toISOString().slice(0, 19)}Z`;
+  published.set(code, work);
   removed.delete(code);
   listingTimes.set(code, at);
   return { came: "listed", code, series: work.series === null ? null : "code" in work.series ? work.series.code : "s-standin0", picture: `faces/${sha256}.png`, at };
@@ -113,9 +115,11 @@ const backEnd: AskedByStudio = {
     if ("TEST_STATUS" in testSettings) return testSettings.TEST_STATUS as ListingStatus;
     if (backEndDoes === "waits") return { result: "processing" };
     if (code === null || at === null) return { result: "not_written" };
+    const work = published.get(code);
     if (removed.has(code)) return { result: "written", version: 2, first: { code, at, picture: `faces/${sha256}.png`, series: null },
-      current: { state: "unlisted", by: "designer", at: removed.get(code)!, reason: "requested", canRestore: false,
-        ...(testSettings.TEST_HOLD ? { restriction: "copyright" as const } : {}) } };
+      current: { state: "unlisted", by: "designer", at: removed.get(code)!, reason: "requested",
+        ...(testSettings.TEST_HOLD || !work ? { restriction: "copyright" as const, canRestore: false as const } : { canRestore: true as const, restoreVersion: "a".repeat(64),
+          name: work.name, seriesName: work.series && "name" in work.series ? work.series.name : null, categories: work.categories }) } };
     return { result: "written", first: { code, at, picture: `faces/${sha256}.png`, series: null }, version: 1, current: { state: "listed", at, canRestore: false } };
   },
   async proofsUsingFace(code, withStatus) {
@@ -138,6 +142,18 @@ const backEnd: AskedByStudio = {
     const at = listingTimes.get(query.code);
     if (!at) return { result: "refused" };
     return { result: "not_written", version: 1, current: { state: "listed", at, canRestore: false } };
+  },
+  async relist(grant) {
+    asked.push({ method: "relist", ...grant });
+    if (testSettings.TEST_RELIST_LOST) throw new Error("no answer");
+    const at = now().toISOString().replace(".000Z", "Z");
+    removed.delete(grant.code);
+    listingTimes.set(grant.code, at);
+    return { result: "written", version: 3, at, current: { state: "listed", at, canRestore: false } };
+  },
+  async relistStatus(query) {
+    asked.push({ method: "relistStatus", ...query });
+    return { result: "not_written" };
   },
   publish: fakeListing,
   async publicationStatus() {
