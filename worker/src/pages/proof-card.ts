@@ -217,8 +217,10 @@ const faceLayer = (face: CardFace, lazy: boolean, picturePath: string | undefine
 <div class="${css}"></div>`;
 };
 
+type FrameFace = DrawnFace | Pick<PictureFace, "ink">;
+
 /** The classes of a card of this face: a picture is `face-picture`, whichever it is, so that no code of the list is a class. */
-const faceClasses = (face: CardFace): string => `face-${isPicture(face) ? "picture" : face.name} ink-${face.ink}`;
+const faceClasses = (face: FrameFace): string => `face-${"art" in face ? face.name : "picture"} ink-${face.ink}`;
 
 /**
  * The card. With `heading`, the whole sentence (`claimSentence`) is a
@@ -258,16 +260,21 @@ ${title}<p class="card-name">${LOGO}${CARD_NAME}</p>
  * when it is about to be seen. A drawing only, so a screen reader passes it.
  */
 export function cardFace(face: CardFace = ISLAND_FACE, { whole = false }: { whole?: boolean } = {}): Html {
-  const art = isPicture(face) ? facePicture(whole ? faceThumbnailPath(face.sha256) : faceSmallPath(face.sha256), true) : faceDrawing(face, whole ? { x: 0, y: 0, ...CARD_VIEW } : SMALL_PART);
-  return faceFrame(face, art);
+  if (isPicture(face)) return pictureFrame(whole ? faceThumbnailPath(face.sha256) : faceSmallPath(face.sha256), face.ink, true);
+  return faceFrame(face, faceDrawing(face, whole ? { x: 0, y: 0, ...CARD_VIEW } : SMALL_PART));
 }
 
 /** The full-size picture in the same card frame as the small previews. */
 export function fullCardFace(face: PictureFace): Html {
-  return faceFrame(face, facePicture(facePicturePath(face.sha256), false));
+  return pictureFrame(facePicturePath(face.sha256), face.ink);
 }
 
-function faceFrame(face: CardFace, art: Html): Html {
+/** A wordless card from a picture on the site or embedded in the shared preview. */
+export function pictureFrame(path: string, ink: PictureFace["ink"], lazy = false): Html {
+  return faceFrame({ ink }, facePicture(path, lazy));
+}
+
+function faceFrame(face: FrameFace, art: Html): Html {
   return html`<div class="proof-card ${faceClasses(face)} face-only" aria-hidden="true">
 ${art}
 </div>`;
