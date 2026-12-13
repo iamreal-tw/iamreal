@@ -4,11 +4,12 @@ import { after, before, test } from "node:test";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { block } from "../../worker/test/copy.ts";
 import { darkPicture, lightPicture } from "../../worker/test/face-pictures.ts";
-import { CARD_A, cardStarting } from "../../worker/test/pages.ts";
+import { CARD_A, cardStarting, getPage, pagesWorld, r } from "../../worker/test/pages.ts";
 import { START, mustSubmit, newCard, publishG3, sub } from "../../worker/test/records.ts";
+import { FACE_CACHE, faceKey } from "../../worker/src/face-list.ts";
 import type { TestWorker } from "../../worker/test/harness.ts";
-import { publicationPage, submitPage, workPage } from "../src/work-pages.ts";
-import type { Work } from "../src/work.ts";
+import { WORK_PROBLEMS, publicationPage, submitPage, workPage } from "../src/work-pages.ts";
+import { WORKS_MOST, type Work } from "../src/work.ts";
 import { originalTopics } from "../test-build/topics.ts";
 import { TERMS_SHA256 } from "../src/terms.ts";
 import { publicationText } from "../test-build/publication-text.ts";
@@ -321,6 +322,126 @@ test("a back-end contrast exception closes the operation and releases the draft"
     assert.deepEqual((await backEnd.faces.now()).faces, []);
     assert.deepEqual(await backEnd.files("faces/"), []);
     assert.deepEqual(await studio.mails(), []);
+  });
+});
+
+test("copying a published work verifies the source, charges once and requires a separate grant", async () => {
+  await withWorkers(async backEnd => {
+    const path = await draft();
+    assert.equal((await post(path + "/submit", consent)).headers.get("Location"), path);
+    await studio.mails();
+    const [beforeRename] = (await backEnd.faces.now()).faces;
+    const renameForm = await page(path + "/rename");
+    const version = /name="version" value="([0-9]+)"/.exec(renameForm)?.[1];
+    assert.ok(version);
+    assert.equal((await post(path + "/rename", { version, name: "星夜" })).headers.get("Location"), path + "#rename");
+    const [original] = (await backEnd.faces.now()).faces;
+    assert.ok(original);
+    assert.deepEqual(original, { ...beforeRename, name: "星夜" });
+    const holder = cardStarting(CARD_A);
+    await backEnd.setVerifier("stand-in");
+    await pagesWorld(backEnd, "2026-12-01", [r("2026-12-01", holder, "threads:bob")]);
+    await backEnd.faces.choose(holder, original.code);
+    const holderRender = async () => {
+      const { page: html } = await getPage(backEnd, `/p/${CARD_A}`);
+      const imagePath = new RegExp(`/p/${CARD_A}/card.png\\?v=[a-f0-9]+`).exec(html)?.[0];
+      assert.ok(imagePath);
+      const image = await backEnd.fetch(imagePath);
+      assert.equal(image.status, 200);
+      return [html.match(/<div class="proof-card.*?\n<\/div>\n<\/div>/s)?.[0], imagePath, createHash("sha256").update(new Uint8Array(await image.arrayBuffer())).digest("hex")];
+    };
+    const proof = await holderRender();
+    assert.ok(proof[0]?.includes(original.sha256));
+    const key = faceKey(original.sha256);
+    const [file] = await backEnd.files(key);
+    assert.ok(file);
+    const copyPath = path + "/copy";
+    const form = await page(path + "?state=listed");
+    assert.ok(form.includes(`action="${copyPath}?state=listed"`));
+    const operation = /name="operation" value="([0-9a-f-]+)"/.exec(form)?.[1];
+    assert.ok(operation);
+    await studio.setBackEnd(null);
+    const bob = await signup("bob");
+    await studio.setBackEnd("real");
+    assert.equal((await post(copyPath, { operation }, bob)).status, 404);
+    assert.equal((await post(copyPath, { operation, code: original.code })).status, 400);
+    const allowance = () => studio.fetch("/works/upload", { headers }).then(r => r.json() as Promise<{ today: number; drafts: number }>);
+    const before = await allowance();
+
+    await backEnd.putFile(key, "wrong", FACE_CACHE, "image/png");
+    const noPicture = await post(copyPath + "?state=listed", { operation });
+    assert.equal(noPicture.status, 503);
+    const failure = await noPicture.text();
+    assert.ok(failure.includes(`#work-${path.split("/").at(-1)}`) || failure.includes(path + "?state=listed"));
+    assert.ok(failure.includes(operation));
+    assert.equal((await allowance()).today, before.today);
+    await backEnd.putFile(key, file.bytes, FACE_CACHE, "image/png");
+
+    const [first, replay] = await Promise.all([post(copyPath, { operation }), post(copyPath, { operation })]);
+    assert.equal(first.status, 303);
+    assert.equal(replay.status, 303);
+    const copied = first.headers.get("Location")!;
+    assert.match(copied, /^\/works\/[0-9a-f]{32}$/);
+    assert.notEqual(copied, path);
+    assert.equal(replay.headers.get("Location"), copied);
+    assert.equal((await allowance()).today, before.today - 1);
+    assert.deepEqual((await backEnd.faces.now()).faces, [original]);
+    const details = await page(copied + "/submit");
+    assert.doesNotMatch(details, /name="(?:rights|agree)"[^>]*\bchecked\b/);
+    assert.equal((await post(copied, { name: "新作品", ink: "light", shade: "standard", subject: "plants" })).status, 303);
+    assert.ok((await post(copied + "/submit", { ...consent, code: original.code })).status >= 400);
+    assert.equal((await post(copied + "/submit", consent)).headers.get("Location"), copied);
+    const faces = (await backEnd.faces.now()).faces;
+    const other = faces.find(face => face.code !== original.code);
+    assert.ok(other);
+    assert.equal(other.sha256, original.sha256);
+    assert.deepEqual(faces.find(face => face.code === original.code), original);
+    assert.deepEqual((await backEnd.files(key))[0]?.bytes, file.bytes);
+    const cycle = async (work: string) => {
+      assert.equal((await post(work + "/takedown", { action: "confirm", version: "1" })).headers.get("Location"), work);
+      assert.deepEqual((await backEnd.files(key))[0]?.bytes, file.bytes);
+      const relist = work + "/relist";
+      assert.equal((await post(relist, relistFields(await page(relist)))).headers.get("Location"), work);
+      assert.deepEqual(await holderRender(), proof);
+    };
+    await cycle(copied);
+
+    const edited = (await post(copyPath, { operation: crypto.randomUUID() })).headers.get("Location")!;
+    assert.equal((await uploadFile(studio, edited + "/picture?revision=1", await lightPicture(), { ...same, ...headers })).status, 303);
+    assert.equal((await post(edited, { name: "晨光", ink: "dark", shade: "none", subject: "plants" })).status, 303);
+    assert.equal((await post(edited + "/submit", { ...consent, revision: "3" })).headers.get("Location"), edited);
+    const modified = (await backEnd.faces.now()).faces.find(face => face.name === "晨光");
+    assert.ok(modified && modified.sha256 !== original.sha256 && modified.ink === "dark" && modified.shade === "none");
+    await cycle(edited);
+    assert.deepEqual((await backEnd.faces.now()).faces.find(face => face.code === original.code), original);
+    assert.deepEqual(await holderRender(), proof);
+    assert.equal((await post(copyPath, { operation })).headers.get("Location"), copied);
+
+    let last = "";
+    for (let i = 0; i < WORKS_MOST; i++) {
+      const added = await uploadFile(studio, "/works", picture, { ...same, ...headers });
+      assert.equal(added.status, 303);
+      last = added.headers.get("Location")!;
+    }
+    const capacity = await allowance();
+    assert.equal(capacity.drafts, 0);
+    const noDraftRoom = await post(copyPath, { operation: crypto.randomUUID() });
+    assert.equal(noDraftRoom.status, 409);
+    assert.ok((await noDraftRoom.text()).includes(WORK_PROBLEMS.works));
+    assert.deepEqual(await allowance(), capacity);
+    assert.equal((await post(last + "/delete", { confirm: "yes", revision: "1" })).status, 303);
+
+    const { today } = await allowance();
+    for (let i = 0; i < today; i++) assert.equal((await post("/works", {})).status, 400);
+    const full = await post(copyPath, { operation: crypto.randomUUID() });
+    assert.equal(full.status, 429);
+    assert.ok((await full.text()).includes(WORK_PROBLEMS.uploads));
+    assert.equal((await allowance()).today, 0);
+    assert.equal((await backEnd.faces.now()).faces.length, 3);
+
+    await studio.setSettings({ REVIEW });
+    assert.ok(!(await page(path)).includes(`action="${copyPath}"`));
+    assert.equal((await post(copyPath, { operation })).status, 404);
   });
 });
 

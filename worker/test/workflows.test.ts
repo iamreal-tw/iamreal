@@ -27,6 +27,8 @@ import {
   ANDROID_SDK_PARTS,
   CACHE_MODE,
   BROWSER_PATHS,
+  BROWSER_SELECTOR,
+  browserSelection,
   CHANGED_PATHS_SCRIPT,
   CHANGES_JOB,
   CHECK_PATHS,
@@ -70,7 +72,6 @@ const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
 /** The script the changes job of checks.yml runs. */
 const CHANGED_PATHS_NAME = basename(CHANGED_PATHS_SCRIPT);
 /** The files of .github/workflows/ that are not workflows: the scripts the workflows run. */
-const BROWSER_SELECTOR = ".github/workflows/checks-browser.mjs";
 const FONT_SCRIPT = ".github/workflows/browser-fonts.sh";
 const SCRIPTS = [CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT), basename(BROWSER_SELECTOR)];
 
@@ -2524,15 +2525,6 @@ read -r hash file
     assert.equal(existsSync(archive), false);
   }
 });
-
-/** The selector receives git diff -z on PRs and no paths on main or manual runs. */
-function browserSelection(...paths: string[]) {
-  const output = execFileSync(process.execPath, [join(REPO, BROWSER_SELECTOR)], {
-    input: paths.map(path => path + "\0").join(""), encoding: "utf8",
-  });
-  const values = Object.fromEntries(output.trim().split("\n").map(line => line.split("=")));
-  return { parts: JSON.parse(values.tests) as string[], screens: values.screens, pages: values.pages };
-}
 
 test("browser selection only narrows known inputs, including both sides of a rename (#1590)", () => {
   const all = browserSelection();

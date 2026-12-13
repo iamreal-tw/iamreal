@@ -87,6 +87,8 @@
 //   and folded the command after the `#` into a `run`. Only the ASCII space
 //   (0x20) counts as a space here now, in both levels, and in a workflow of
 //   level one every byte outside printable ASCII is a problem.
+import { execFileSync } from "node:child_process";
+import { join } from "node:path";
 import { hidingRemoteValues, uploadArgs, WRANGLER_QUIET } from "../scripts/deploy.ts";
 import { uploadArgs as studioUploadArgs } from "../../studio/scripts/deploy.ts";
 import { PARTS } from "../../android/test/parts.ts";
@@ -292,6 +294,17 @@ export const BROWSER_PATHS: readonly string[] = [
   ".github/workflows/checks-browser.mjs",
   ".github/workflows/checks-browser.yml",
 ];
+
+export const BROWSER_SELECTOR = ".github/workflows/checks-browser.mjs";
+
+/** The selector receives git diff -z on PRs and no paths on main or manual runs. */
+export function browserSelection(...paths: string[]) {
+  const output = execFileSync(process.execPath, [join(import.meta.dirname, "../..", BROWSER_SELECTOR)], {
+    input: paths.map(path => path + "\0").join(""), encoding: "utf8",
+  });
+  const values = Object.fromEntries(output.trim().split("\n").map(line => line.split("=")));
+  return { parts: JSON.parse(values.tests) as string[], screens: values.screens, pages: values.pages };
+}
 
 /**
  * The paths whose change runs the iOS check on main (checks-ios.yml): the
