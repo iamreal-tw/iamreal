@@ -1,3 +1,4 @@
+// Measure the studio checks for #1611. Do not merge.
 // The signed-in designer's account settings. See design/copy/studio.md.
 import { Html, html } from "../../worker/src/pages/html.ts";
 import { hasConfirmedThreads, type Account } from "./account.ts";
