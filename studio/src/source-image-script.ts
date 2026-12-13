@@ -297,16 +297,19 @@ function requireOpaque(bitmap) {
   const strip = imageCanvas({ willReadFrequently: true });
   strip.canvas.width = bitmap.width;
   strip.canvas.height = 64;
-  for (let top = 0; top < bitmap.height; top += strip.canvas.height) {
-    const rows = Math.min(bitmap.height - top, strip.canvas.height);
-    strip.clearRect(0, 0, bitmap.width, rows);
-    strip.drawImage(bitmap, 0, top, bitmap.width, rows, 0, 0, bitmap.width, rows);
-    const { data } = strip.getImageData(0, 0, bitmap.width, rows);
-    for (let alpha = 3; alpha < data.length; alpha += 4) {
-      if (data[alpha] !== submission.png.opaqueAlpha) throw new SourceImageError(imageWords.transparent);
+  try {
+    for (let top = 0; top < bitmap.height; top += strip.canvas.height) {
+      const rows = Math.min(bitmap.height - top, strip.canvas.height);
+      strip.clearRect(0, 0, bitmap.width, rows);
+      strip.drawImage(bitmap, 0, top, bitmap.width, rows, 0, 0, bitmap.width, rows);
+      const { data } = strip.getImageData(0, 0, bitmap.width, rows);
+      for (let alpha = 3; alpha < data.length; alpha += 4) {
+        if (data[alpha] !== submission.png.opaqueAlpha) throw new SourceImageError(imageWords.transparent);
+      }
     }
+  } finally {
+    strip.canvas.width = strip.canvas.height = 0;
   }
-  strip.canvas.width = strip.canvas.height = 0;
 }
 
 // Decode the unrotated pixels. Removing just EXIF keeps the ICC profile
@@ -384,16 +387,24 @@ async function preparePicture(file, canConvert, inspect) {
   }
   try {
     if (bitmap.width !== width || bitmap.height !== height) throw new SourceImageError(imageWords.damaged);
-    if (inspect) inspect.thumbnail = await pictureThumbnail(bitmap, orientation);
-    if (dimensionsProblem) throw dimensionsProblem;
-    if (format === "webp" || alpha) requireOpaque(bitmap);
-    if (unchanged) return { file: typed };
+    try {
+      if (dimensionsProblem) throw dimensionsProblem;
+      if (format === "webp" || alpha) requireOpaque(bitmap);
+    } catch (error) {
+      if (inspect) inspect.thumbnail = await pictureThumbnail(bitmap, orientation);
+      throw error;
+    }
+    if (unchanged) {
+      if (inspect) inspect.thumbnail = await pictureThumbnail(bitmap, orientation);
+      return { file: typed };
+    }
     const output = imageCanvas({ alpha: false });
     output.canvas.width = submission.widthPx;
     output.canvas.height = submission.heightPx;
     output.imageSmoothingQuality = "high";
     drawUpright(output, bitmap, orientation);
     const converted = await new Promise((resolve) => output.canvas.toBlob(resolve, sourceImage.formats.png));
+    if (inspect) inspect.thumbnail = await pictureThumbnail(output.canvas, 1);
     output.canvas.width = output.canvas.height = 0;
     if (!converted || converted.type !== sourceImage.formats.png) throw new SourceImageError(imageWords.unsupported);
     if (converted.size > submission.maxBytes) throw new SourceImageError(imageWords.output);

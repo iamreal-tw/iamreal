@@ -10,6 +10,7 @@ function batchUpload(form) {
   const drop = form.querySelector("[data-upload-drop]");
   const rows = controls.querySelector(".upload-queue");
   const template = controls.querySelector("#upload-row");
+  const studioFull = controls.querySelector("#upload-full-problem");
   const quotaNote = controls.querySelector("[data-upload-quota]");
   const refresh = controls.querySelector("[data-refresh-quota]");
   const submit = controls.querySelector("[data-upload-submit]");
@@ -23,6 +24,7 @@ function batchUpload(form) {
   let busy = false;
   let readingQuota = false;
   let inspecting = false;
+  const selectedItems = queued => queued.filter(item => item.check.checked && item.phase === "ready");
 
   input.multiple = true;
   input.required = false;
@@ -38,17 +40,19 @@ function batchUpload(form) {
   controls.hidden = false;
 
   function paint() {
-    const chosen = [...items.values()].filter(item => item.check.checked && item.phase === "ready");
+    const queued = [...items.values()];
+    const chosen = selectedItems(queued);
     const places = quota ? Math.min(quota.drafts, quota.today) : 0;
     input.disabled = busy;
-    submit.disabled = busy || readingQuota || chosen.length === 0 || chosen.length > places;
+    submit.disabled = busy || readingQuota || queued.some(item => item.phase === "checking")
+      || chosen.length === 0 || chosen.length > places;
     quotaNote.textContent = readingQuota ? copy.checkingQuota : quota === null ? copy.quotaUnavailable
       : copy.quota.replace("{drafts}", quota.drafts).replace("{today}", quota.today);
     refresh.hidden = quota !== null || readingQuota;
     refresh.disabled = busy;
     warning.textContent = quota !== null && chosen.length > places
       ? (places === 0 ? copy.quotaBlocked : copy.chooseFewer) : "";
-    for (const item of items.values()) {
+    for (const item of queued) {
       item.check.disabled = busy || item.phase !== "ready";
       item.remove.disabled = busy;
       item.confirm.disabled = busy;
@@ -57,14 +61,15 @@ function batchUpload(form) {
     }
   }
 
-  function show(item, phase, message) {
+  function show(item, phase, message, problem) {
     item.phase = item.row.dataset.phase = phase;
     item.note.textContent = message;
-    item.note.classList.toggle("problem", ["invalid", "failed", "unknown"].includes(phase));
+    if (problem === "studio_full") item.note.replaceChildren(...studioFull.content.firstElementChild.cloneNode(true).childNodes);
+    item.note.classList.toggle("problem", ["invalid", "failed", "unknown", "retryable"].includes(phase));
     item.confirm.hidden = phase !== "conversion";
-    item.retry.hidden = phase !== "failed";
-    item.lookup.hidden = phase !== "unknown";
-    item.remove.hidden = phase === "saved" || phase === "unknown";
+    item.retry.hidden = phase !== "failed" && phase !== "retryable";
+    item.lookup.hidden = phase !== "unknown" && phase !== "retryable";
+    item.remove.hidden = phase === "saved" || !item.lookup.hidden;
     if (phase !== "ready") item.check.checked = false;
     paint();
   }
@@ -75,7 +80,7 @@ function batchUpload(form) {
       show(item, "deleted", copy.deleted);
       return;
     }
-    item.link.href = "/works/" + outcome.id + "?from=upload";
+    item.link.href = "/works/" + outcome.id;
     item.link.hidden = false;
     show(item, "saved", copy.saved);
   }
@@ -102,7 +107,7 @@ function batchUpload(form) {
     try {
       quota = await readStatus(item.operation);
       if (quota.result) remember(item, quota.result);
-      else show(item, "failed", copy.notSaved);
+      else if (item.phase !== "failed") show(item, "retryable", copy.notSaved);
     } catch {
       show(item, "unknown", copy.unknown);
     }
@@ -116,7 +121,7 @@ function batchUpload(form) {
       const response = await request(form.action + "?operation=" + item.operation, { method: "POST", body, redirect: "error" });
       const outcome = await response.json();
       if (response.ok) remember(item, outcome);
-      else show(item, "failed", outcome.message);
+      else show(item, "failed", outcome.message, outcome.problem);
     } catch {
       await lookUp(item);
     }
@@ -136,7 +141,7 @@ function batchUpload(form) {
       document.querySelector("#quota").textContent = wall.querySelector("#quota").textContent;
       history.replaceState(null, "", address);
     } catch {
-      summary.textContent = copy.wallUnavailable;
+      summary.textContent = [summary.textContent, copy.wallUnavailable].filter(Boolean).join(" ");
     }
   }
 
@@ -150,8 +155,10 @@ function batchUpload(form) {
       if (action === "lookup" || action === "retry") {
         const [item] = chosen;
         await lookUp(item);
-        if (action === "retry" && item.phase === "failed" && Math.min(quota.drafts, quota.today) > 0) await send(item);
-        else if (action === "retry" && item.phase === "failed") summary.textContent = copy.quotaBlocked;
+        if (action === "retry" && (item.phase === "failed" || item.phase === "retryable")) {
+          if (Math.min(quota.drafts, quota.today) > 0) await send(item);
+          else summary.textContent = copy.quotaBlocked;
+        }
       } else {
         await loadQuota();
         if (!quota || chosen.length > Math.min(quota.drafts, quota.today)) {
@@ -167,14 +174,14 @@ function batchUpload(form) {
         return;
       }
       if (action === "submit") {
-        const uncertain = chosen.some(item => item.phase === "unknown");
+        const uncertain = chosen.some(item => item.phase === "unknown" || item.phase === "retryable");
         if (uncertain) summary.textContent = copy.unknown;
         else if (saved.length === 0) summary.textContent = copy.noneSaved;
       }
       if (saved.length > 0) summary.textContent = [copy.summary.replace("{saved}", saved.length), summary.textContent].filter(Boolean).join(" ");
       if (saved.length > 0) await updateWall();
       if (action !== "submit" && saved.length === 0 && chosen[0].phase !== "deleted") {
-        focus = chosen[0].lookup.hidden ? chosen[0].retry : chosen[0].lookup;
+        focus = chosen[0].retry.hidden ? chosen[0].lookup : chosen[0].retry;
       }
     } finally {
       busy = false;
@@ -233,17 +240,22 @@ function batchUpload(form) {
         remove: row.querySelector("[data-remove-upload]"), retry: row.querySelector("[data-retry-upload]"),
         lookup: row.querySelector("[data-find-upload]"),
       };
-      row.querySelector("[data-filename]").textContent = file.name;
+      const filename = row.querySelector("[data-filename]");
+      filename.textContent = file.name;
+      filename.id = "upload-file-" + item.operation;
+      for (const action of [item.retry, item.lookup, item.link]) action.setAttribute("aria-describedby", filename.id);
       item.check.setAttribute("aria-label", copy.select.replace("{file}", file.name));
       item.confirm.setAttribute("aria-label", copy.confirmFile.replace("{file}", file.name));
       item.remove.setAttribute("aria-label", copy.removeFile.replace("{file}", file.name));
       item.check.addEventListener("change", paint);
       item.confirm.addEventListener("click", () => {
+        if (busy || item.phase !== "conversion") return;
         item.check.checked = true;
         show(item, "ready", item.note.textContent.replace(" " + copy.needsConfirmation, ""));
         item.check.focus();
       });
       item.remove.addEventListener("click", () => {
+        if (busy || item.remove.hidden) return;
         const next = row.nextElementSibling?.querySelector("[data-remove-upload]:not([hidden])");
         if (item.url) URL.revokeObjectURL(item.url);
         items.delete(row);
@@ -251,8 +263,8 @@ function batchUpload(form) {
         (next ?? input).focus();
         paint();
       });
-      item.retry.addEventListener("click", () => void run([item], "retry"));
-      item.lookup.addEventListener("click", () => void run([item], "lookup"));
+      item.retry.addEventListener("click", () => { if (!item.retry.hidden) void run([item], "retry"); });
+      item.lookup.addEventListener("click", () => { if (!item.lookup.hidden) void run([item], "lookup"); });
       rows.append(row);
       items.set(row, item);
       show(item, "checking", imageWords.processing);
@@ -281,7 +293,8 @@ function batchUpload(form) {
   });
   form.addEventListener("submit", event => {
     event.preventDefault();
-    void run([...items.values()].filter(item => item.phase === "ready" && item.check.checked), "submit");
+    if (submit.disabled) return;
+    void run(selectedItems([...items.values()]), "submit");
   });
   async function refreshQuota() {
     if (busy || readingQuota) return;

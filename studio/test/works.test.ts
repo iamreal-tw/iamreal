@@ -742,6 +742,18 @@ describe("how many", () => {
     assert.equal((await studio.stored()).works.length, WORKS_MOST);
   });
 
+  test("two simultaneous requests for the same upload have one draft result", async () => {
+    const alice = await designer();
+    const operation = crypto.randomUUID();
+    const path = `/works?operation=${operation}`;
+    const responses = await Promise.all([upload(path, dark, alice), upload(path, dark, alice)]);
+    assert.ok(responses.every(response => response.status === 200 || response.status === 201));
+    const results = await Promise.all(responses.map(response => response.json()));
+    assert.deepEqual(results[0], results[1]);
+    const wall = await (await get("/", alice)).text();
+    assert.deepEqual([...wall.matchAll(/href="\/works\/([0-9a-f]{32})"/g)].map(match => match[1]), [results[0].id]);
+  });
+
   test(`${UPLOADS_AT_ONCE} uploads are worked on at once, and one more is to be tried again; one that never ended counts for two minutes`, () => {
     const uploads = new Uploads();
     const first = uploads.start(0)!;

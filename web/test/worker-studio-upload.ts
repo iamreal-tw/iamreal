@@ -25,7 +25,9 @@ async function choose(page: Page, files: readonly string[]) {
 
 async function drop(page: Page, files: readonly string[]) {
   const point = await page.eval<{ x: number; y: number }>(`(() => {
-    const box = document.querySelector("[data-upload-drop]").getBoundingClientRect();
+    const zone = document.querySelector("[data-upload-drop]");
+    zone.scrollIntoView({ block: "center" });
+    const box = zone.getBoundingClientRect();
     return { x: box.left + 20, y: box.top + 20 };
   })()`);
   for (const type of ["dragEnter", "dragOver", "drop"]) {
@@ -110,7 +112,21 @@ async function exercise(ctx: StudioBrowser) {
     }
   }
 
+  await page.eval(`(() => {
+    const bitmap = window.createImageBitmap;
+    let calls = 0;
+    window.createImageBitmap = async (...args) => {
+      if (++calls === 2) await new Promise(resolve => { window.resumeConversion = resolve; });
+      return bitmap.call(window, ...args);
+    };
+  })()`);
   await choose(page, files);
+  await waitForRows(["ready", "checking", "checking", "checking", "checking", "checking"]);
+  await page.waitFor('typeof window.resumeConversion === "function"', "the second picture is still being decoded");
+  assert.ok(await visible(submit + ":disabled"), "all rows must finish inspection before the selection can be sent");
+  await page.eval(`document.querySelector("#new-picture-form").requestSubmit()`);
+  assert.equal(uploads().length, 0);
+  await page.eval("window.resumeConversion()");
   await waitForRows(["ready", "conversion", "invalid", "invalid", "invalid", "conversion"]);
   assert.equal(await page.text("[data-upload-hint]"), copy[0]);
   assert.equal(await page.text(submit), copy[1]);
@@ -122,6 +138,10 @@ async function exercise(ctx: StudioBrowser) {
   assert.deepEqual(await page.eval(`[...document.querySelectorAll(".upload-queue [data-size]")].map(note => note.textContent)`),
     ["2022×1276 px", "4044×2552 px", "1712×1080 px", "2022×1276 px", "", "2022×1276 px"]);
   assert.equal(await page.eval(`document.querySelectorAll(".upload-thumbnail img:not([hidden])").length`), 5);
+  assert.ok(!await visible("[data-refresh-quota], [data-retry-upload], [data-find-upload]"));
+  assert.ok(!await visible(row(1) + " [data-confirm-conversion]"));
+  await page.eval(`document.querySelector(${JSON.stringify(row(2) + " [data-retry-upload]")}).click()`);
+  assert.ok(!await visible(row(2) + " input:checked"), "a hidden action cannot skip conversion confirmation");
   assert.equal(uploads().length, 0, "preparation and conversion are local");
   await page.eval('document.querySelector("#picture").focus()');
   const confirm = row(2) + " [data-confirm-conversion]";
@@ -130,6 +150,9 @@ async function exercise(ctx: StudioBrowser) {
   await screenshots("selection");
   await keyPress("Enter", 13);
   assert.ok(await visible(row(2) + " input:checked:focus-visible"));
+  await drop(page, [files[0]!]);
+  await waitForRows(["ready", "ready", "invalid", "invalid", "invalid", "conversion", "ready"]);
+  await page.click(row(7) + " [data-remove-upload]");
   await page.click(row(6) + " [data-confirm-conversion]");
   await page.click(row(6) + " input");
   assert.equal(uploads().length, 0, "confirmation selects a picture without sending it");
@@ -191,6 +214,7 @@ async function exercise(ctx: StudioBrowser) {
   await waitForRows(["failed", "ready"]);
   await page.waitFor(`document.querySelector("[data-upload-summary]").textContent === ${JSON.stringify(copy[24])}`, "this batch made no draft");
   assert.equal(await page.text(row(1) + " [data-result]"), errors[8]!.replace("[隱私權說明](網址)", "隱私權說明"));
+  assert.ok(await visible(row(1) + ' [data-result] a[href$="/privacy"]'));
   await screenshots("no-room");
 
   // Remove the competing draft. The first retry loses the connection before
@@ -206,6 +230,7 @@ async function exercise(ctx: StudioBrowser) {
   await page.send("Fetch.disable");
   await page.waitFor(`document.querySelector("[data-upload-summary]") && document.activeElement.matches(${JSON.stringify(retry)})`, "only the failed row can be retried after checking");
   assert.equal(await page.text(row(1) + " [data-result]"), copy[19]);
+  assert.ok(await visible(row(1) + " [data-find-upload]") && !await visible(row(1) + " [data-remove-upload]"));
   await keyPress("Enter", 13);
   await waitForRows(["saved", "ready"]);
   await page.waitFor('document.querySelectorAll("#wall-works .works > li").length === 3', "only one new draft appears after retry");

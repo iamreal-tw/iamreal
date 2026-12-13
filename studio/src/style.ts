@@ -403,6 +403,7 @@ main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: 
 .upload-actions p { margin: 0; flex: 1 1 220px; }
 [data-upload-summary], [data-upload-warning] { scroll-margin: 60px; margin: 12px 0; }
 [data-upload-summary]:empty, [data-upload-warning]:empty { margin: 0; }
+.upload-actions [hidden], .upload-row-actions [hidden] { display: none; }
 .upload-queue { list-style: none; padding: 0; margin: 0; }
 .upload-queue > li {
   display: grid;

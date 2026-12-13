@@ -159,7 +159,7 @@ ${work.reasonRules.includes(CURATION_DIRECTION) ? html`<p class="reason">這件�
 ${work.reason === null ? "" : html`<p class="reason">${work.reason}</p>`}`;
 }
 
-function uploadForm(full: boolean, batch = false): Html {
+function uploadForm(setting: StudioSetting, full: boolean, batch = false): Html {
   return html`<p>上傳之後，你會看到卡面配上字的預覽，以及卡上的字是否讀得清楚的檢查結果。</p>
 ${full ? "" : html`<form id="new-picture-form" method="post" action="/works" enctype="multipart/form-data">
 ${batch ? html`<div class="upload-drop" data-upload-drop>` : ""}
@@ -180,6 +180,7 @@ ${batch ? html`<div data-batch-upload hidden>
 <p class="problem" data-upload-warning role="status" tabindex="-1"></p>
 <p data-upload-summary role="status" tabindex="-1"></p>
 <ol class="upload-queue"></ol>
+<template id="upload-full-problem">${problemOf(setting, "studio_full")}</template>
 <template id="upload-row">
 <li>
 <div class="upload-thumbnail"><img alt="" hidden></div>
@@ -230,7 +231,7 @@ ${list(works)}
   return html`${PHONE_NOTE}
 ${library}
 <div class="desktop-only">${uploadProblem}
-<details class="work-upload"><summary>上傳卡面</summary>${uploadForm(full)}</details>
+<details class="work-upload"><summary>上傳卡面</summary>${uploadForm(setting, full)}</details>
 </div>
 <p>${GUIDELINES_LINK} · <a href="/account">帳號</a></p>`;
 }
@@ -340,7 +341,7 @@ ${accountMenu(account)}
 <p class="note" id="quota" tabindex="-1">還沒上架的作品：${notYetListedCount(works)} 件，最多 ${WORKS_MOST} 件。</p></header>
 <div class="desktop-only">
 ${problemOf(setting, full ? "works" : problem)}
-${full ? "" : html`<details class="work-upload"${works.length === 0 || problem ? html` open` : ""}><summary>上傳卡面</summary>${uploadForm(full, true)}</details>`}
+${full ? "" : html`<details class="work-upload"${works.length === 0 || problem ? html` open` : ""}><summary>上傳卡面</summary>${uploadForm(setting, full, true)}</details>`}
 </div>
 <div id="wall-works">
 ${works.length || filter !== "all" ? html`<nav class="filters" aria-label="作品狀態">
@@ -766,8 +767,7 @@ export function workPage(
     listing,
     statuses,
     takedownSent = false,
-    fromUpload = false,
-  }: { topics?: Topics; previewAccount?: string | null; designer?: string; wallFilter?: string | null; works?: readonly Work[]; listing?: ListingStatus; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, boolean | null>; takedownSent?: boolean; fromUpload?: boolean } = {},
+  }: { topics?: Topics; previewAccount?: string | null; designer?: string; wallFilter?: string | null; works?: readonly Work[]; listing?: ListingStatus; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, boolean | null>; takedownSent?: boolean } = {},
 ): string {
   if (work.listed) {
     const current = listing?.result === "written" ? listing.current : undefined;
@@ -795,7 +795,7 @@ export function workPage(
     nameOf(work),
     html`<header class="work-toolbar">
 <div class="work-identity">
-${editable ? html`<a href="/#${fromUpload ? `work-${work.id}` : "works"}" data-back>回到作品管理</a>` : html`<a href="/">回到設計師後台</a>`}
+${editable ? html`<a href="/#work-${work.id}" data-back>回到作品管理</a>` : html`<a href="/">回到設計師後台</a>`}
 <h1>${nameOf(work)}</h1>
 <p class="note" id="current-work-state">${listingState(displayed, statuses?.get(work.id))}</p>
 </div>
