@@ -55,6 +55,9 @@ export interface Stored {
   readonly sends: Record<string, unknown>[];
   readonly disabled: Record<string, unknown>[];
   readonly kept: Record<string, unknown>[];
+  readonly draft_uploads: Record<string, unknown>[];
+  readonly threads_confirmations: Record<string, unknown>[];
+  readonly unresolved_threads: Record<string, unknown>[];
   readonly publications: Record<string, unknown>[];
   readonly works: Record<string, unknown>[];
   readonly series: Record<string, unknown>[];

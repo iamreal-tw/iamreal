@@ -179,11 +179,12 @@ try {
     });
   };
   const facesUrl = ORIGIN + "/admin/faces";
-  const timeZone = block("admin.md", "側欄和總覽的審核件數")[11]!;
+  const labels = block("admin.md", "側欄和總覽的審核件數");
+  const timeZone = labels[11]!;
   const faceCopy = block("admin.md", "卡面網格與詳情");
-  const labels = block("admin.md", "卡面網格與詳情", 1);
-  const [clearFilters, , noMatches, emptyGrid] = labels.slice(12);
-  const [closePanel, , sampleNumber, , , historyError, , missingFace] = labels.slice(20);
+  const faceLabels = block("admin.md", "卡面網格與詳情", 1);
+  const [clearFilters, , noMatches, emptyGrid] = faceLabels.slice(12);
+  const [closePanel, , sampleNumber, , , historyError, , missingFace] = faceLabels.slice(20);
   const gridReady = () => page.waitFor('document.querySelector("#catalog input[type=search]") !== null', "the face search", 5000);
   const openFace = async (code: string) => {
     await gridReady();
@@ -320,6 +321,49 @@ try {
         check(JSON.stringify(pictures) === "[390,390]", `${which}: its two screenshots are shown`, JSON.stringify(pictures));
       }
     }
+  }
+
+  // Missing reports, a real zero and a failed read are different states.
+  const tasks = block("admin.md", "總覽與待辦數");
+  const sizes = [[1440, "desktop"], [390, "phone"]] as const;
+  for (const [w, which] of sizes) {
+    await look(w, which, ["/admin/", "總覽", "總覽", "overview-missing"]);
+    check((await page.text(".tiles")).includes(labels[9]!), which + ": no studio report yet");
+  }
+  const report = async () => {
+    const counts = await worker.fetch("/__test/studio/review-counts", { method: "POST", body: JSON.stringify({ registrations: 2, works: 4 }) });
+    check(counts.ok && (await counts.json()) === true, "the studio's review counts are recorded for the overview");
+  };
+  await worker.putInConnectionLogBucket("admin/review-counts.json", "{}");
+  for (const [w, which] of sizes) {
+    await look(w, which, ["/admin/", "總覽", "總覽", "overview-unreadable"]);
+    check((await page.text(".tiles")).includes(tasks[9]!), which + ": a damaged report is marked unreadable");
+  }
+  await worker.setClock(new Date(clock.getTime() - 60_000));
+  await report();
+  await worker.setClock(clock);
+  for (const [w, which] of sizes) {
+    await look(w, which, ["/admin/", "總覽", "總覽", "overview-tasks"]);
+    const task = (path: string) => `.tiles a[href="${path}"]`;
+    const pending = task("/admin/feedback?show=pending");
+    check(await page.eval('document.querySelector("main .count time").dateTime !== document.querySelector(".tiles time").dateTime'), which + ": the studio receipt predates this read");
+    const studio = "https://test-studio.iamreal.tw/admin/";
+    for (const [link, label, value] of [[pending, tasks[3], "1"], [task(studio + "registrations"), tasks[4], "2"], [task(studio + "works"), labels[8], "4"]] as const) {
+      check((await page.text(link)).includes(label!) && (await page.text(link + " strong")).startsWith(value), which + ": separate queues for " + label);
+    }
+    if (w === 390) {
+      await page.click(".side .menu");
+      await shot("overview-menu-phone.png");
+      await page.click(".side .menu");
+    }
+    await page.eval(`document.querySelector('${task("/admin/feedback?show=new")}').focus()`);
+    await keyPress("Tab", 9);
+    check(await page.eval(`document.activeElement.matches('${pending}:focus-visible')`), which + ": tab reaches the pending queue");
+    await keyPress("Enter", 13);
+    await page.waitFor('location.search === "?show=pending" && !!document.querySelector("ol.rows")', "pending feedback", 5000);
+    await page.eval("history.back()").catch(() => undefined);
+    await page.waitFor('location.pathname === "/admin/" && !!document.querySelector(".tiles")', "return to overview", 5000);
+    check(await page.eval(`document.querySelector('${pending}').getBoundingClientRect().top >= 0 && document.querySelector('${pending}').getBoundingClientRect().bottom <= innerHeight`), which + ": the queue is in view after Back");
   }
 
   // What was refused is a page as well: 刪除 sent without the box ticked, the browser's own check of it taken away.
@@ -501,8 +545,9 @@ try {
         check(right <= 0, `${which}: the sidebar's 過卡 is in sight`, `${right} px beyond the window`);
         await look(w, which, ["/admin/card-proofs", after, "過卡", "card-proofs-paused"]);
       }
-      const counts = await worker.fetch("/__test/studio/review-counts", { method: "POST", body: JSON.stringify({ registrations: 2, works: 4 }) });
-      check(counts.ok && (await counts.json()) === true, "the studio's review counts are recorded for the overview");
+      for (const [w, which] of sizes) {
+        await look(w, which, ["/admin/", "總覽", "總覽", "overview-stopped"]);
+      }
       await page.goto(`${ORIGIN}/admin/`);
       await page.click(".side .menu");
       const sidebar = await page.text(".side");

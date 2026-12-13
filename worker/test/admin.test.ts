@@ -26,6 +26,11 @@ const APP = "https://test-app.iamreal.tw";
 const [, OVERVIEW, FEEDBACK, REVIEW, FACES, ARRANGE, CARD_PROOFS, NEW_FEEDBACK, PENDING_WORKS, NO_COUNTS, RECEIVED, TIME_ZONE] =
   block("admin.md", "側欄和總覽的審核件數");
 
+const [RECENT, TOTAL, ZONE, PENDING, REGISTRATIONS, CONCERNS, DISABLED, READ, EMPTY, UNREADABLE, TAKEN, CASES, REPORTS, NONE,
+  PAUSED, TAKING, STOPPED, READ_ERROR, ADMIN_STOP, REASON, LEGACY_REASON, SETTING_STOP, INVALID_SETTING] = block("admin.md", "總覽與待辦數");
+const [, , , MAINTENANCE, UNTRUSTED] = block("admin.md", "更改停止原因");
+const amount = (pattern: string | undefined, n: number) => pattern!.replace("{N}", String(n));
+
 /** The default CSP of the admin: no script, nothing of another site, no inline style. */
 const ADMIN_CSP = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
@@ -246,7 +251,8 @@ describe("the frame every page is in", () => {
       await worker.setSettings({ ADMIN: { ...ADMIN, host } });
       const body = await (await ask("/admin/", { host: `https://${host}` })).text();
       assert.ok(body.includes(`>${label}</span>`));
-      assert.ok(body.includes(`href="https://${studio}/admin/"`));
+      for (const path of ["", "registrations", "works"]) assert.ok(body.includes(`href="https://${studio}/admin/${path}"`));
+      assert.ok(!body.includes(`https://${studio.startsWith("test-") ? "studio" : "test-studio"}.iamreal.tw/`));
       for (const word of navigation) assert.ok(body.includes(word), word);
     }
   });
@@ -259,17 +265,21 @@ describe("the frame every page is in", () => {
   const STUDIO = "https://test-studio.iamreal.tw/admin/";
   const current = (body: string): string[] => sidebar(body).filter((i) => i.current).map((i) => i.words.split(" ")[0]!);
 
-  test("ten items in the spec's order, each to its page; 審核 links to the same environment, including when no counts arrived", async () => {
+  test("tasks and counts, each to its page; 審核 links to the same environment, including when no counts arrived", async () => {
     const items = sidebar(await (await ask("/admin/")).text());
     assert.deepEqual(items.map((i) => [i.words, i.href]), [
       [OVERVIEW, "/admin/"],
       [FEEDBACK, "/admin/feedback"],
+      [`${NEW_FEEDBACK} 0`, "/admin/feedback?show=new"],
+      [`${PENDING} 0`, "/admin/feedback?show=pending"],
       [block("admin.md", "分組導覽")[4]!, "/admin/accounts"],
       [FACES, "/admin/faces"],
       [ARRANGE, "/admin/face-settings"],
-      [block("admin.md", "作品巡查")[0]!, "/admin/patrol"],
-      [`${REVIEW} ${NO_COUNTS}`, STUDIO],
-      [CARD_PROOFS, "/admin/card-proofs"],
+      [`${block("admin.md", "作品巡查")[0]} ${DISABLED} 0`, "/admin/patrol"],
+      [REVIEW, STUDIO],
+      [`${REGISTRATIONS} ${NO_COUNTS}`, STUDIO + "registrations"],
+      [`${PENDING_WORKS} ${NO_COUNTS}`, STUDIO + "works"],
+      [`${CARD_PROOFS} ${TAKEN}`, "/admin/card-proofs"],
       [block("display-stops.md", "管理後台")[0]!, "/admin/display-stops"],
       [block("admin.md", "分組導覽")[8]!, "/admin/redactions"],
     ]);
@@ -315,21 +325,21 @@ describe("the frame every page is in", () => {
       assert.equal(res.status, status, `${which}: ${body}`);
       assert.equal(res.headers.get("content-type"), "text/html; charset=utf-8", which);
       assert.equal(res.headers.get("content-security-policy"), path === "/admin/faces" ? FACES_CSP : ADMIN_CSP, which);
-      assert.equal(sidebar(body).length, 10, which);
+      assert.equal(sidebar(body).length, 14, which);
       assert.deepEqual(current(body), marked, which);
       assert.doesNotMatch(body, /<a [^>]*>停止收過卡<\/a>/, which);
     }
   });
 
-  test("回饋 has the number of feedback that are new, and only those; none, no number", async () => {
-    const feedbackOf = async (path: string): Promise<string> => sidebar(await (await ask(path)).text())[1]!.words;
-    assert.equal(await feedbackOf("/admin/faces"), "回饋");
+  test("new and pending feedback are counted separately, including zero", async () => {
+    const feedbackOf = async (path: string): Promise<string[]> => sidebar(await (await ask(path)).text()).slice(2, 4).map(i => i.words);
+    assert.deepEqual(await feedbackOf("/admin/faces"), [`${NEW_FEEDBACK} 0`, `${PENDING} 0`]);
     const first = await sendFeedback("one");
     await sendFeedback("two");
     await sendFeedback("three");
-    assert.equal(await feedbackOf("/admin/faces"), "回饋 3 份新的");
+    assert.deepEqual(await feedbackOf("/admin/faces"), [`${NEW_FEEDBACK} 3`, `${PENDING} 0`]);
     assert.equal((await ask(`/admin/feedback/${first}/state`, { method: "POST", body: "state=pending" })).status, 303);
-    for (const path of ["/admin/", "/admin/feedback?show=all", `/admin/feedback/${first}`, "/admin/card-proofs", "/admin/nothing"]) assert.equal(await feedbackOf(path), "回饋 2 份新的", path);
+    for (const path of ["/admin/", "/admin/feedback?show=all", `/admin/feedback/${first}`, "/admin/card-proofs", "/admin/nothing"]) assert.deepEqual(await feedbackOf(path), [`${NEW_FEEDBACK} 2`, `${PENDING} 1`], path);
   });
 
   test("過卡 says it while card proofs are stopped, by either switch, on every page", async () => {
@@ -337,13 +347,13 @@ describe("the frame every page is in", () => {
     const PATHS = ["/admin/", "/admin/feedback", "/admin/faces", "/admin/card-proofs", "/admin/nothing"];
     assert.equal((await ask("/admin/card-proofs/pause", { method: "POST", body: "reason=test" })).status, 303);
     try {
-      for (const path of PATHS) assert.equal(await cardProofsOf(path), "過卡 停止中", path);
+      for (const path of PATHS) assert.equal(await cardProofsOf(path), `${CARD_PROOFS} ${PAUSED}`, path);
     } finally {
       assert.equal((await ask("/admin/card-proofs/resume", { method: "POST", body: "reason=test" })).status, 303);
     }
-    for (const path of PATHS) assert.equal(await cardProofsOf(path), "過卡", path);
+    for (const path of PATHS) assert.equal(await cardProofsOf(path), `過卡 ${TAKEN}`, path);
     await worker.setSettings({ CARD_PROOFS_PAUSED: "true" });
-    for (const path of PATHS) assert.equal(await cardProofsOf(path), "過卡 停止中", path);
+    for (const path of PATHS) assert.equal(await cardProofsOf(path), `${CARD_PROOFS} ${PAUSED}`, path);
   });
 });
 
@@ -357,9 +367,9 @@ describe("the overview", () => {
     await sendFeedback("two");
     const body = await overview();
     const [choiceStops, zero] = block("account-owner-settings.md", "管理總覽");
-    assert.deepEqual(boxes(body), [`${NEW_FEEDBACK} 2 份`, `${PENDING_WORKS} ${NO_COUNTS}`, "收過卡 照常", `${choiceStops} ${zero!.replace("{N}", "0")}`]);
+    assert.deepEqual(boxes(body), [`${TAKING} ${TAKEN}`, `${NEW_FEEDBACK} ${amount(REPORTS, 2)}`, `${PENDING} ${amount(REPORTS, 0)}`, `${REGISTRATIONS} ${NO_COUNTS}`, `${CONCERNS} ${amount(CASES, 0)} ${DISABLED}`, `${PENDING_WORKS} ${NO_COUNTS}`, `${choiceStops} ${zero!.replace("{N}", "0")}`]);
     const links = [...body.slice(body.indexOf('<ul class="tiles">'), body.indexOf("</ul>", body.indexOf('<ul class="tiles">'))).matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
-    assert.deepEqual(links, ["/admin/feedback?show=new", "https://test-studio.iamreal.tw/admin/works", "/admin/card-proofs", "/admin/accounts"]);
+    assert.deepEqual(links, ["/admin/card-proofs", "/admin/feedback?show=new", "/admin/feedback?show=pending", "https://test-studio.iamreal.tw/admin/registrations", "/admin/patrol", "https://test-studio.iamreal.tw/admin/works", "/admin/accounts"]);
   });
 
   test("only the latest valid studio counts appear in the overview and sidebar", async () => {
@@ -376,38 +386,94 @@ describe("the overview", () => {
     for (const counts of [null, {}, { registrations: -1, works: 1 }, { registrations: 1, works: 1.5 }, { registrations: "1", works: 1 }, { registrations: 1, works: 1, email: "alice@example.com" }]) {
       assert.equal(await send(counts), false);
     }
+    time = new Date("2026-12-06T04:14:00Z");
+    await worker.setClock(time);
     const body = await overview();
+    assert.ok(body.includes(`${READ} 2026-12-06 12:14 ${TIME_ZONE}`));
     const received = `${RECEIVED} 2026-12-06 11:14 ${TIME_ZONE}`;
-    assert.deepEqual(boxes(body).slice(1, 2), [`${PENDING_WORKS} 4 件 ${received}`]);
+    assert.equal(boxes(body)[3], `${REGISTRATIONS} ${amount(CASES, 2)} ${received}`);
+    assert.equal(boxes(body)[5], `${PENDING_WORKS} ${amount(CASES, 4)} ${received}`);
     const feedback = await (await ask("/admin/feedback")).text();
-    assert.match(feedback, /審核 <span class="badge">6</);
+    assert.ok(visible(feedback).includes(`${REGISTRATIONS} 2`));
+    assert.ok(visible(feedback).includes(`${PENDING_WORKS} 4`));
     assert.ok(feedback.includes(received));
     assert.equal((await ask("/admin/review-counts", { method: "POST", body: "registrations=0&works=0" })).status, 404);
   });
 
+  test("missing and damaged reports never mean zero tasks", async () => {
+    assert.ok(!(await overview()).includes(EMPTY!));
+    const report = { registrations: 0, works: 0, receivedAt: time.toISOString() };
+    for (const malformed of [{ ...report, works: -1 }, { ...report, receivedAt: "invalid" }]) {
+      await worker.putInConnectionLogBucket("admin/review-counts.json", JSON.stringify(malformed));
+      const body = await overview();
+      assert.equal(boxes(body)[3], `${REGISTRATIONS} ${UNREADABLE}`);
+      assert.ok(!body.includes(EMPTY!));
+    }
+    await worker.putInConnectionLogBucket("admin/review-counts.json", JSON.stringify(report));
+    const empty = await overview();
+    assert.ok(empty.includes(EMPTY!));
+    assert.ok(empty.includes(NONE!));
+    const damaged = { bear: { version: "1-0-0", concern: { created: time.getTime(), parts: ["name"] } } };
+    const badDate = { bear: { version: "1-0-0", concern: { created: null, parts: ["image"], result: null } } };
+    for (const checked of [[], "broken", { bear: { version: "broken" } }, damaged, badDate]) {
+      await worker.putInConnectionLogBucket("admin/face-patrol.json", JSON.stringify({ day: "", checked }));
+      const body = await overview();
+      assert.ok(!body.includes(EMPTY!));
+      assert.ok(boxes(body)[4]!.includes(`${CONCERNS} ${UNREADABLE}`));
+      assert.ok(boxes(body)[3]!.startsWith(`${REGISTRATIONS} ${amount(CASES, 0)}`));
+    }
+    assert.equal((await ask("/admin/patrol")).status, 500);
+    assert.ok(boxes(await overview())[4]!.includes(UNREADABLE!));
+  });
+
   test("stopped from the admin: the box is the one that warns and has the reason as text; from the setting: it says it is the setting", async () => {
     const stopped = (body: string): boolean => body.includes('<a class="stopped" href="/admin/card-proofs">');
+    const stop = `${TAKING} ${STOPPED}`;
+    const admin = ADMIN_STOP!.replace("{原因}", MAINTENANCE!) + " " + REASON!.replace("{理由}", "<b>獨立驗證</b>沒有通過");
+    const setting = SETTING_STOP!.replace("{原因}", UNTRUSTED!);
     assert.ok(!stopped(await overview()));
     assert.equal((await ask("/admin/card-proofs/pause", { method: "POST", body: new URLSearchParams({ reason: "<b>獨立驗證</b>沒有通過" }).toString() })).status, 303);
     try {
       let body = await overview();
-      assert.equal(boxes(body)[2], "收過卡 停止 理由：<b>獨立驗證</b>沒有通過");
+      assert.equal(boxes(body)[0], `${stop} ${admin}`);
       assert.ok(stopped(body) && !body.includes("<b>獨立"));
+      // Older stops only have the public log, whose last write might not have taken effect.
+      const legacy = await worker.fetch("/__test/card-proofs-switch/legacy-read", { method: "POST" });
+      assert.equal(legacy.status, 204);
+      assert.ok(boxes(await overview())[0]!.includes(LEGACY_REASON!));
       // Both: the reason of the one, and that the other stops too.
-      await worker.setSettings({ CARD_PROOFS_PAUSED: "true" });
+      await worker.setSettings({ CARD_PROOFS_PAUSED: "proof_untrusted" });
       body = await overview();
-      assert.equal(boxes(body)[2], "收過卡 停止 理由：<b>獨立驗證</b>沒有通過 設定值 CARD_PROOFS_PAUSED 也是停止。");
+      assert.equal(boxes(body)[0], `${stop} ${admin} ${setting}`);
     } finally {
       assert.equal((await ask("/admin/card-proofs/resume", { method: "POST", body: "reason=test" })).status, 303);
     }
     const body = await overview();
-    assert.equal(boxes(body)[2], "收過卡 停止 從設定值 CARD_PROOFS_PAUSED 停止的，沒有記理由。");
+    assert.equal(boxes(body)[0], `${stop} ${setting}`);
     assert.ok(stopped(body));
-    await worker.setSettings({ CARD_PROOFS_PAUSED: "yes" });
-    assert.equal(boxes(await overview())[2], "收過卡 停止 設定值 CARD_PROOFS_PAUSED 無效，介面都回 500。");
+    await worker.setSettings({ CARD_PROOFS_PAUSED: "true" });
+    assert.equal(boxes(await overview())[0], `${stop} ${SETTING_STOP!.replace("{原因}", MAINTENANCE!)}`);
+    for (const value of ["yes", false, true]) {
+      // A dashboard binding can have a different type than the deployment declares.
+      await worker.setSettings({ CARD_PROOFS_PAUSED: value as string });
+      assert.equal(boxes(await overview())[0], `${stop} ${INVALID_SETTING}`);
+    }
   });
 
-  test("the table has the feedback that is new, then the pending, the newest of each first, and none of the rest", async () => {
+  test("an unreadable preview leaves the queue counts and other tasks available", async () => {
+    await sendFeedback("one");
+    await worker.failConnectionLog("get");
+    try {
+      const body = await overview();
+      assert.equal(boxes(body)[1], `${NEW_FEEDBACK} ${amount(REPORTS, 1)}`);
+      assert.equal(boxes(body)[3], `${REGISTRATIONS} ${UNREADABLE}`);
+      assert.ok(visible(body).includes(`${RECENT} ${READ_ERROR}`));
+    } finally {
+      await worker.failConnectionLog(false);
+    }
+  });
+
+  test("the overview interleaves new and pending feedback by time, newest first", async () => {
     const names: string[] = [];
     for (const [i, state] of (["new", "pending", "wontfix", "done", "new", "pending"] as const).entries()) {
       await worker.setClock(new Date(time.getTime() + i * 1000));
@@ -415,9 +481,9 @@ describe("the overview", () => {
       if (state !== "new") assert.equal((await ask(`/admin/feedback/${names[i]}/state`, { method: "POST", body: `state=${state}` })).status, 303);
     }
     const body = await overview();
-    assert.deepEqual(linked(body), [names[4], names[0], names[5], names[1]]);
+    assert.deepEqual(linked(body), [names[5], names[4], names[1], names[0]]);
     assert.ok(visible(body).includes("feedback 4 that is new"));
-    assert.ok(visible(body).includes("4 份，「新的」在前，「待處理」在後；各自最近收到的在前。"), visible(body));
+    assert.ok(visible(body).includes(`${amount(TOTAL, 4)}${ZONE}`), visible(body));
   });
 
   test("with more than a page of them, it has the newest 50 and links to the list", async () => {
@@ -450,8 +516,8 @@ describe("the overview", () => {
     await worker.failConnectionLog("list");
     try {
       const body = await overview();
-      assert.deepEqual([boxes(body)[0], boxes(body)[2]], ["新的回饋 讀不到", "收過卡 照常"]);
-      assert.ok(visible(body).includes("新的和待處理的回饋 讀不到。"), visible(body));
+      assert.deepEqual(boxes(body).slice(0, 3), [`${TAKING} ${TAKEN}`, `${NEW_FEEDBACK} ${UNREADABLE}`, `${PENDING} ${UNREADABLE}`]);
+      assert.ok(visible(body).includes(`${RECENT} ${READ_ERROR}`), visible(body));
       // The switch is there to be turned while the feedback cannot be read.
       const page = await ask("/admin/card-proofs");
       assert.equal(page.status, 200);
@@ -466,7 +532,7 @@ describe("the overview", () => {
     await worker.overloadCardProofsSwitch(true);
     try {
       const body = await overview();
-      assert.equal(boxes(body)[2], "收過卡 讀不到");
+      assert.equal(boxes(body)[0], `${TAKING} ${UNREADABLE}`);
       assert.ok(visible(body).includes("過卡 讀不到"));
     } finally {
       await worker.overloadCardProofsSwitch(false);
@@ -813,7 +879,7 @@ describe("a feedback is shown as text", () => {
     assert.ok(!visible(body).includes("build"), visible(body));
   });
 
-  test("only the grid has its script, no inline style and nothing of another site but links to issues and the one to the studio's review pages", async () => {
+  test("only the grid has its script, no inline style and nothing of another site but links to issues and to the studio's review pages", async () => {
     const name = await sendFeedback("hello");
     await ask(`/admin/feedback/${name}/state`, { method: "POST", body: "state=pending&issues=12" });
     for (const path of [`/admin/feedback/${name}`, "/admin/", "/admin/feedback", "/admin/feedback?show=all", "/admin/card-proofs", "/admin/faces", "/admin/nothing"]) {
@@ -821,7 +887,7 @@ describe("a feedback is shown as text", () => {
       assert.ok(!/<style|\sstyle=|\son[a-z]+=/i.test(body), path);
       assert.deepEqual(body.match(/<script[^>]*>[\s\S]*?<\/script>/gi) ?? [], path === "/admin/faces" ? ['<script defer src="/admin/faces/app.js"></script>'] : []);
       const addresses = [...body.matchAll(/(?:href|src|action)="([^"]*)"/g)].map((m) => m[1]!);
-      for (const a of addresses) assert.match(a, /^(\/admin\/|https:\/\/github\.com\/iamreal-tw\/iamreal\/issues\/[0-9]+$|https:\/\/test-studio\.iamreal\.tw\/admin\/(?:works)?$)/, `${path}: ${a}`);
+      for (const a of addresses) assert.match(a, /^(\/admin\/|https:\/\/github\.com\/iamreal-tw\/iamreal\/issues\/[0-9]+$|https:\/\/test-studio\.iamreal\.tw\/admin\/(?:works|registrations)?$)/, `${path}: ${a}`);
     }
   });
 });
@@ -1050,8 +1116,8 @@ describe("from one feedback to the next", () => {
     assert.deepEqual(around(await pageOf(at(c!, "all"))), { before: at(b!, "all"), after: at(d!, "all"), back: "/admin/feedback?show=all", show: "all" });
     // One that is not in the filter any more has its place by when it was received.
     assert.deepEqual(around(await pageOf(at(c!))), { before: at(b!), after: at(d!), back: "/admin/feedback", show: "open" });
-    // The overview's order: the new, then the pending, the newest of each first.
-    assert.deepEqual(around(await pageOf(at(a!, "overview"))), { before: at(d!, "overview"), after: at(b!, "overview"), back: "/admin/", show: "overview" });
+    // The overview is newest first across states.
+    assert.deepEqual(around(await pageOf(at(a!, "overview"))), { before: at(b!, "overview"), after: undefined, back: "/admin/", show: "overview" });
     assert.ok((await pageOf("/admin/")).includes(`href="${at(d!, "overview")}"`));
     assert.ok((await pageOf("/admin/feedback?show=all")).includes(`href="${at(c!, "all")}"`));
     assert.equal((await ask(at(a!, "closed"))).status, 404);
