@@ -5,26 +5,40 @@ export function scope(setting: Setting | null) {
   return !setting ? "未設定" : setting.only === null ? "全部不顯示" : "只顯示一張";
 }
 
-function Changes({ review }: { review: Review }) {
+const wording = {
+  none: {
+    after: "全部不顯示", save: "確認全部不顯示",
+    scope: "這項設定也適用於日後列出這個帳號的島民證明，沒有到期日。",
+    publication: "公開設定檔會列出平台名稱（Threads）、帳號、設定和設定日期。",
+  },
+  clear: {
+    after: "未設定", save: "確認恢復顯示",
+    scope: "取消設定後，日後的島民證明也能顯示這個帳號。公文限制仍然有效。",
+    publication: "公開設定檔會移除這個帳號的設定。",
+  },
+};
+
+function Changes({ review, title = "查詢頁的變化" }: { review: Review; title?: string }) {
   const { before, choice, after, hidden, shown, limited } = review;
   return <div className="changes">
-    <h2>查詢頁的變化</h2>
+    <h2>{title}</h2>
     <div className="comparison">
       <div><small>改前</small>{scope(before.setting)}{before.setting?.only && <code>{before.setting.only}</code>}<b>共 {before.visible.length} 張</b></div>
       <span aria-hidden="true">→</span>
-      <div><small>改後</small>{choice === "none" ? "全部不顯示" : "未設定"}<b>共 {after.length} 張</b></div>
+      <div><small>改後</small>{wording[choice].after}<b>共 {after.length} 張</b></div>
     </div>
     {hidden.length + shown.length === 0 && <p>目前列出的島民證明不變。</p>}
     {hidden.map(id => <p key={id}>隱去帳號　<code>{id}</code></p>)}
     {shown.map(id => <p key={id}>重新顯示　<code>{id}</code></p>)}
     {limited.map(id => <p key={id}>仍受公文限制　<code>{id}</code></p>)}
+    {review.previousAbsent && <p>原先指定的島民證明目前沒有列出這個帳號。</p>}
     {review.declarations === 0 && <p>目前沒有島民證明列出這個帳號。</p>}
     {choice === "none" && <p>全部不顯示時，查詢頁不會列出島民證明。</p>}
-    <p className="muted">{choice === "none" ? "這項設定也適用於日後列出這個帳號的島民證明，沒有到期日。" : "取消設定後，日後的島民證明也能顯示這個帳號。公文限制仍然有效。"}</p>
+    <p className="muted">{wording[review.choice].scope}</p>
   </div>;
 }
 
-function Receipt({ review }: { review: Review }) {
+function Receipt({ review, sent }: { review: Review; sent?: Review }) {
   const [copy, setCopy] = useState("");
   const { before, choice, saved, pending, url } = review;
   const reply = (choice === "none"
@@ -41,7 +55,13 @@ function Receipt({ review }: { review: Review }) {
   return <div className="receipt">
     <h2>{saved ? "設定已儲存" : "已重新查詢，目前的設定與送出的內容相同。"}</h2>
     {saved && <p>{saved}</p>}
-    <Changes review={review} />
+    {sent ? <>
+      <p>無法確認這次儲存的時間和實際影響。</p>
+      <p>目前設定　{scope(before.setting)}</p>
+      <p>查詢頁列出的島民證明　共 {before.visible.length} 張</p>
+      {before.visible.map(id => <p key={id}><code>{id}</code></p>)}
+      <Changes title="送出前的預覽" review={sent} />
+    </> : <Changes review={review} />}
     <p>{pending ? "公開設定檔仍在更新。" : "公開設定檔已更新。"}</p>
     <p className="muted">查詢頁可能因快取而延遲更新，最長 60 秒。</p>
     <a href={url} target="_blank" rel="noreferrer">開啟查詢頁</a>
@@ -65,14 +85,18 @@ async function request(username: string, choice: Choice, version?: string, signa
   return { review, status: response.status };
 }
 
+export type Editing = {
+  busy: boolean; lock: (busy: boolean) => void; update: (account: Account) => void;
+};
+
 type Props = {
-  account: Account; children: ReactNode; busy: boolean;
-  lock: (busy: boolean) => void;
-  update: (account: Account) => void;
+  account: Account; children: ReactNode; editing: Editing;
   focus: () => void;
 };
 
-export function OwnerRequest({ account, children, busy, lock, update, focus }: Props) {
+export function OwnerRequest({ account, children, editing, focus }: Props) {
+  const { busy, lock, update } = editing;
+  const [prior, compare] = useState<Review>();
   const { username } = account;
   const [choice, choose] = useState<Choice>();
   const [review, show] = useState<Review>();
@@ -97,6 +121,7 @@ export function OwnerRequest({ account, children, busy, lock, update, focus }: P
     check(false);
     tell("");
     show(undefined);
+    compare(undefined);
     choose(next);
     retry(n => n + 1);
   }
@@ -110,6 +135,7 @@ export function OwnerRequest({ account, children, busy, lock, update, focus }: P
       update(current.before);
       verify(false);
       if (current.available) {
+        compare(sent);
         show(current);
         tell("已重新查詢，目前的設定與送出的內容不同。請重新核對。");
       } else {
@@ -131,6 +157,7 @@ export function OwnerRequest({ account, children, busy, lock, update, focus }: P
     try {
       const { review: result, status } = await request(username, review.choice, review.version);
       if (status === 409 || status === 503) {
+        compare(status === 409 ? review : undefined);
         show(result);
         update(result.before);
         tell(status === 409 ? "帳號設定、公文限制或列出這個帳號的島民證明已變動。這次沒有儲存，請重新核對。" : "設定未儲存。請重新核對後再試一次。");
@@ -145,7 +172,7 @@ export function OwnerRequest({ account, children, busy, lock, update, focus }: P
     }
   }
 
-  if (receipt) return <Receipt review={receipt} />;
+  if (receipt) return <Receipt review={receipt} sent={receipt.saved ? undefined : review} />;
   const current = review?.before ?? account;
   return <>
     {!choice && children}
@@ -162,14 +189,15 @@ export function OwnerRequest({ account, children, busy, lock, update, focus }: P
     {unknown ? !busy && review && <button onClick={() => reconcile(review)}>重新查詢</button>
       : choice && !review ? notice ? <button onClick={() => edit(choice)}>再試一次</button> : <p>讀取中…</p>
       : review && <>
+        {prior && <details open><summary>上次核對的內容</summary><Changes title="送出前的預覽" review={prior} /></details>}
         <Changes review={review} />
         {!review.available ? <p>目前已是這項設定。</p> : <>
           <p className="muted">公開處置紀錄只列日期、動作和原因類別。</p>
-          <p className="muted">{choice === "clear" ? "公開設定檔會移除這個帳號的設定。" : "公開設定檔會列出平台名稱（Threads）、帳號、設定和設定日期。"}</p>
+          <p className="muted">{wording[review.choice].publication}</p>
           <div className="confirm">
             <label><input type="checkbox" disabled={busy} checked={checked} onChange={event => check(event.target.checked)} />
               我已在 Threads 核對私訊來自 @{username}，且設定符合最新要求。</label>
-            <button type="button" onClick={submit} disabled={busy || !checked}>{busy ? "送出中…" : choice === "clear" ? "確認恢復顯示" : "確認全部不顯示"}</button>
+            <button type="button" onClick={submit} disabled={busy || !checked}>{busy ? "送出中…" : wording[review.choice].save}</button>
           </div>
         </>}
       </>}

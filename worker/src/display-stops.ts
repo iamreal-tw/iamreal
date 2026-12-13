@@ -61,6 +61,10 @@ const RECENT_REPLY_MS = 24 * 60 * 60 * 1000;
 const OWNER_SETTINGS_RETRY_MS = 5_000;
 const dateOf = (at = now().getTime()) => formatDay(taiwanDay(at));
 
+function summary({ only, setAt }: Pick<OwnerRow, "only" | "setAt">) {
+  return { only: only === null ? null : shortId(only), date: dateOf(setAt) };
+}
+
 export class DisplayStops extends DurableObject<Env> {
   #changing: Promise<unknown> = Promise.resolve();
 
@@ -111,10 +115,7 @@ export class DisplayStops extends DurableObject<Env> {
   account(username: string, scopedIds: readonly string[]) {
     const setting = this.#ownerSetting(username);
     const stops = scopedIds.map((scopedId) => displayStop(this.#category(scopedId, username), setting, scopedId));
-    const owner = setting === undefined ? null : {
-      only: setting.only === null ? null : shortId(setting.only),
-      date: dateOf(setting.setAt),
-    };
+    const owner = setting === undefined ? null : summary(setting);
     return { owner, stops };
   }
 
@@ -136,7 +137,7 @@ export class DisplayStops extends DurableObject<Env> {
         labels.filter((_, i) => displayStop(categories[i], owner, ids[i]!) === null);
       const before = {
         username, visible: visible(previous),
-        setting: previous ? { only: previous.only === null ? null : shortId(previous.only), date: dateOf(previous.setAt) } : null,
+        setting: previous ? summary(previous) : null,
       };
       const after = visible(target);
       const state = [this.logEnv.PROOF_LOG_OBJECT_NAME, username, choice, previous?.settingId, ids, categories];
@@ -144,7 +145,7 @@ export class DisplayStops extends DurableObject<Env> {
       const from = new Set(before.visible);
       const to = new Set(after);
       const impact: Impact = {
-        before, choice, after, version, declarations: ids.length,
+        before, choice, after, version, declarations: ids.length, previousAbsent: !!previous?.only && !ids.includes(previous.only),
         hidden: before.visible.filter(id => !to.has(id)),
         shown: after.filter(id => !from.has(id)),
         limited: labels.filter((_, i) => categories[i] !== undefined),
@@ -166,7 +167,7 @@ export class DisplayStops extends DurableObject<Env> {
     return this.ctx.storage.sql.exec<OwnerRow>(
       `SELECT ${OWNER_COLUMNS} FROM owner_settings ORDER BY username`,
     ).toArray().map(({ username, only, source, setAt, settingId, noteDate }) => ({
-      username, only: only === null ? null : shortId(only), source, date: dateOf(setAt), settingId, noteDate,
+      username, ...summary({ only, setAt }), source, settingId, noteDate,
     }));
   }
 

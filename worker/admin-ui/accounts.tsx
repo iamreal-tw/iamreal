@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 
 import { type Account, type Row, lookupName } from "../src/admin/account-lookup.ts";
 
-import { OwnerRequest, scope } from "./owner-request.tsx";
+import { type Editing, OwnerRequest, scope } from "./owner-request.tsx";
 
 function useAccounts<T>(query: string) {
   const [result, setResult] = useState<T | "loading" | "invalid" | "failed">("loading");
@@ -58,9 +58,8 @@ function Details({ account }: { account: Account }) {
 // The full-screen dialog covers the shared environment label on phones.
 const environment = document.querySelector(".side .environment")?.textContent;
 
-function Panel({ username, close, busy, lock, update }: {
-  username: string; close: () => void; busy: boolean;
-  lock: (busy: boolean) => void; update: (next: Account) => void;
+function Panel({ username, close, editing }: {
+  username: string; close: () => void; editing: Editing;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
@@ -88,13 +87,13 @@ function Panel({ username, close, busy, lock, update }: {
         {environment && <span className="environment">{environment}</span>}
         <h2 ref={title} id="account-title" tabIndex={-1}>{typeof result === "string" ? username : "@" + result.username}</h2>
       </div>
-      <button type="button" disabled={busy} onClick={close}>關閉</button>
+      <button type="button" disabled={editing.busy} onClick={close}>關閉</button>
     </header>
     <div aria-live="polite">
       {result === "loading" ? <p>讀取中…</p>
         : result === "invalid" ? <p role="alert">請檢查 Threads 帳號的格式。</p>
         : result === "failed" ? <Failure message="無法讀取這個帳號的顯示設定和查詢頁列出的島民證明。" retry={() => { title.current!.focus(); retry(); }} />
-        : <OwnerRequest account={result} busy={busy} lock={lock} update={update} focus={() => {
+        : <OwnerRequest account={result} editing={editing} focus={() => {
           ref.current!.scrollTop = 0;
           title.current!.focus({ preventScroll: true });
         }}><Details account={result} /></OwnerRequest>}
@@ -106,6 +105,8 @@ function Workspace() {
   const { result, setResult, retry } = useAccounts<Row[]>("");
   const [busy, lock] = useState(false);
   function update({ username, setting }: Account) {
+    // A slow first read might predate the write. Discard it and fetch again.
+    if (!Array.isArray(result)) return retry();
     setResult(items => {
       if (!Array.isArray(items)) return items;
       const next = items.filter(item => item.username !== username);
@@ -183,7 +184,7 @@ function Workspace() {
         <footer>{changeLink}</footer>
       </div>
     </div>
-    {selection && <Panel key={selection.id} username={selection.name} close={close} busy={busy} lock={lock} update={update} />}
+    {selection && <Panel key={selection.id} username={selection.name} close={close} editing={{ busy, lock, update }} />}
   </>;
 }
 

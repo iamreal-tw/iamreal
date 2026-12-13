@@ -8,7 +8,7 @@ export type Choice = "none" | "clear";
 export type Impact = {
   before: Account; choice: Choice; after: string[];
   hidden: string[]; shown: string[]; limited: string[];
-  declarations: number; available: boolean; version: string; pending: boolean;
+  previousAbsent: boolean; declarations: number; available: boolean; version: string; pending: boolean;
 };
 export type Review = Impact & { url: string; saved?: string; date?: string };
 

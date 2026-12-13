@@ -572,6 +572,7 @@ try {
   const choices = block("admin.md", "變更帳號的顯示設定");
   const done = block("admin.md", "變更帳號的顯示設定", 1);
   const warnings = block("admin.md", "變更帳號的顯示設定", 2);
+  const recheck = block("admin.md", "變更帳號的顯示設定", 5);
   const choose = async (value: string) => {
     await page.click('input[value="' + value + '"]');
     await expectPanel(choices[2]!);
@@ -653,6 +654,7 @@ try {
   await confirmChoice();
   await expectPanel(warnings[0]!);
   check((await page.text("dialog")).includes(choices[12]!) && await page.eval('!document.querySelector(".confirm input").checked'), "a changed impact requires confirmation");
+  check((await page.text("details")).includes(recheck[3]!) && (await page.text("details")).includes(choices[6]!), "the previous preview remains available beside the new impact");
   await shot("restore-conflict-desktop.png");
   await confirmChoice();
   await expectPanel(done[0]!);
@@ -664,23 +666,62 @@ try {
   await page.type("#username", "@alice");
   await page.click(".search button");
   await expectPanel(panel[1]!);
-  await choose("none");
+  await page.send("Network.setBlockedURLs", { urls: [accounts + "/data"] });
+  await page.click('input[value="none"]');
+  await expectPanel(warnings[2]!);
+  await page.send("Network.setBlockedURLs", { urls: [] });
+  await page.clickButton(list[16]!);
+  await expectPanel(choices[2]!);
   await page.send("Fetch.enable", { patterns: [{ urlPattern: accounts + "/data", requestStage: "Response" }] });
-  let lost = false;
+  const pausedResponses: string[] = [];
   const off = browser.on((method, params, session) => {
-    if (session !== page.sessionId || method !== "Fetch.requestPaused") return;
-    const { requestId } = params;
-    if (!lost && params.responseStatusCode === 200) {
-      lost = true;
-      void page.send("Fetch.failRequest", { requestId, errorReason: "Failed" });
-    } else void page.send("Fetch.continueRequest", { requestId });
+    if (session === page.sessionId && method === "Fetch.requestPaused") pausedResponses.push(params.requestId);
   });
+  const responseId = async () => {
+    const until = Date.now() + 5000;
+    while (!pausedResponses.length && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 30));
+    return pausedResponses.shift()!;
+  };
   await confirmChoice();
+  await expectPanel(choices[19]!);
+  await page.send("Fetch.failRequest", { requestId: await responseId(), errorReason: "Failed" });
+  await expectPanel(warnings[4]!);
+  await page.send("Fetch.continueRequest", { requestId: await responseId() });
   await expectPanel(warnings[7]!);
   await page.send("Fetch.disable");
   off();
-  check(lost && await page.eval('!document.querySelector(".confirm")'), "a lost receipt is followed by a read, never a second write");
+  check(await page.eval('!document.querySelector(".confirm")'), "a lost receipt is followed by a read, never a second write");
+  await expectPanel(recheck[1]!);
+  await expectPanel(recheck[2]!);
   await shot("hide-recovered-desktop.png");
+  // With no declarations the setting still applies to future cards.
+  await pagesWorld(worker, "2026-11-20", []);
+  await worker.setAccessCerts(certsOf(key));
+  await page.goto(accounts);
+  await page.waitFor('!!document.querySelector("button.columns")', "setting retained", 5000);
+  await page.click("button.columns");
+  await expectPanel(panel[5]!);
+  await choose("clear");
+  await expectPanel(choices[10]!);
+  await shot("restore-empty-desktop.png");
+  await confirmChoice();
+  await expectPanel(done[0]!);
+  await keyPress("Escape", 27);
+  await page.type("#username", "@alice");
+  await page.click(".search button");
+  await expectPanel(panel[1]!);
+  await choose("none");
+  await expectPanel(choices[10]!);
+  const elsewhere = async (version?: string) => worker.fetch(accounts + "/data", {
+    method: "POST", headers: { "Cf-Access-Jwt-Assertion": assertion, Origin: ORIGIN },
+    body: new URLSearchParams({ username: "@alice", choice: "none", phase: version ? "apply" : "preview",
+      ...(version ? { version, verified_reply: "yes" } : {}) }),
+  });
+  const latest = await (await elsewhere()).json() as { version: string };
+  must((await elsewhere(latest.version)).ok, "another maintainer sets the same choice before any declaration");
+  await confirmChoice();
+  await expectPanel(warnings[1]!);
+  check(await page.eval('!document.querySelector(".confirm")'), "the same setting cannot be submitted twice");
   check(browser.requests.slice(start).every(req => req.url.startsWith(ORIGIN + "/admin/") || req.url === ORIGIN + "/favicon.ico"), "no external requests", browser.requests.slice(start).map(req => req.url).join(", "));
 } finally {
   await browser?.close();
