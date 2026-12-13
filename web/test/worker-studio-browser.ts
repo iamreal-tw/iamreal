@@ -18,6 +18,7 @@ import { mailedCode, VARS, startStudio, type TestStudio } from "../../studio/tes
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { block } from "../../worker/test/copy.ts";
 import { Browser, type Page } from "./e2e/cdp.ts";
+import { STUDIO_DESKTOP_WIDTHS } from "./screen-list.ts";
 
 export const web = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const HOST = "127.0.0.1";
@@ -126,7 +127,7 @@ export function tabTools(page: Page, screens: string) {
       if (!el.matches(":focus-visible") || getComputedStyle(el).outlineStyle === "none") return "";
       return el.id || el.name || el.innerText.trim();
     })()`;
-    for (const w of [1024, 1440, 1920]) {
+    for (const w of STUDIO_DESKTOP_WIDTHS) {
       await width(w);
       assert.equal(await page.eval<number>("innerWidth"), w);
       await page.waitFor(`[...document.images].every(i => !i.getClientRects().length || !i.hasAttribute("src") || i.naturalWidth > 0)`, `${w}: ${name} pictures`);

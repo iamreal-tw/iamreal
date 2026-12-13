@@ -1,7 +1,7 @@
 // The designer's home and its existing work forms (#1487).
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { deskPage } from "../src/work-pages.ts";
+import { type WallStatus, deskPage } from "../src/work-pages.ts";
 import type { Work } from "../src/work.ts";
 
 const setting = { host: "studio.iamreal.tw", site: "iamreal.tw", data: "data.iamreal.tw", mail_from: "no-reply@studio.iamreal.tw" };
@@ -29,7 +29,7 @@ test("an empty wall offers templates and upload; one work stays flat; series kee
       ...work(i, i > 4 ? "listed" : "draft"),
       series: i % 2 === 0 ? { id: "0123456789abcdef", name: "花與海" } : null,
     }));
-    const home = deskPage(setting, alice, works, null, new Map(works.map(w => [w.id, true])));
+    const home = deskPage(setting, alice, works, null, new Map<string, WallStatus>(works.map(w => [w.id, "listed"])));
     assert.equal(home.match(/\/thumbnail.png/g)?.length, count);
     assert.doesNotMatch(home, /\/(original|short|long).png/);
     assert.ok(home.includes("花與海") && home.includes("未加入系列"));
@@ -40,7 +40,7 @@ test("an empty wall offers templates and upload; one work stays flat; series kee
 
 test("filters distinguish all current states and keep the quota independent of the selection", () => {
   const works = [work(1), work(2, "returned"), work(3, "in_review"), work(4, "approved"), work(5, "listed"), work(6, "listed"), work(7, "listed")];
-  const statuses = new Map([[work(5).id, true], [work(6).id, false], [work(7).id, null]]);
+  const statuses = new Map<string, WallStatus>([[work(5).id, "listed"], [work(6).id, "unlisted"], [work(7).id, "unknown"]]);
   for (const [index, state] of ["draft", "returned", "in_review", "approved", "listed", "unlisted", "unknown"].entries()) {
     const home = deskPage(setting, alice, works, null, statuses, state);
     assert.deepEqual([...home.matchAll(/src="\/works\/(\d+)\/thumbnail.png"/g)].map(m => Number(m[1])), [index + 1]);

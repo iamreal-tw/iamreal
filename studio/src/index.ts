@@ -45,7 +45,7 @@ import { TRIAL_CSS } from "./trial-style.ts";
 import { TRIAL_SCRIPT } from "./trial-script.ts";
 import { EDITOR_SCRIPT } from "./editor-script.ts";
 import { RETRY_AFTER_SECONDS, networkOfRequest, withinLimit } from "./limits.ts";
-import { type PublicationResult, listingStatus, publishWork } from "./listing.ts";
+import { type PublicationResult, listingStatus, publishWork, unlistWork } from "./listing.ts";
 import { sendMail } from "./mail.ts";
 import { changeThreadsPage, codePage, completeThreadsPage, contactNoticePage, loginPage, registrationPage, signupPage, threadsChangeMailProblemPage, tooManyRequestsPage } from "./pages.ts";
 import { confirmThreads, threadsOf } from "./threads.ts";
@@ -56,10 +56,10 @@ import { measureKept, previewOf, takePicture } from "./picture.ts";
 import { type RouteKey, routeOf } from "./routes.ts";
 import { type CodeLimits, type StudioSetting, codeLimitsOf, isReviewSetting, isStudioSetting } from "./setting.ts";
 import { STUDIO_CSS } from "./style.ts";
-import { Uploads } from "./uploads.ts";
+import { type DraftUploadResult, isUploadOperation, Uploads } from "./uploads.ts";
 import { publicationTerms, TERMS_SHA256 } from "./terms.ts";
 import { type PictureKind, type SeriesChoice, type Topics, type Work, type WorkFields, allowedSubjects, completeAppearances, firstAppearance, isAppearance, mayChange, readTopics, wordsForAppearance } from "./work.ts";
-import { WORK_PROBLEMS, type SeriesTyped, type WorkProblem, deskPage, hasNewPictureForm, savedPicture, savedSettings, publicationPage, submitPage, wallAddress, wallQuery, workPage } from "./work-pages.ts";
+import { WORK_PROBLEMS, type SeriesTyped, type WallStatus, type WorkProblem, deskPage, hasNewPictureForm, savedPicture, savedSettings, publicationPage, unlistPage, submitPage, wallAddress, wallQuery, workPage } from "./work-pages.ts";
 
 export { Accounts } from "./accounts.ts";
 
@@ -154,15 +154,29 @@ async function listedProofs(env: Env, code: string): Promise<{ listedAt?: string
   }
 }
 
-/** Public status for the designer's own works, using the existing face usage binding.
- * Read in batches so a long portfolio does not open all its RPCs at once. */
-async function listingStatuses(env: Env, works: readonly Work[], selected?: { id: string; listedAt?: string | null }): Promise<Map<string, boolean | null>> {
+/** Only the owner's status reply distinguishes a restriction from voluntary removal. */
+async function wallStatus(env: Env, id: string, token: string): Promise<WallStatus> {
+  const status = await listingStatus(env, id, { token, time: now().getTime() });
+  if (status.result !== "written") return "unknown";
+  const { current } = status;
+  if (current.state === "listed") return "listed";
+  if (current.restriction && current.restriction !== "released") return "restricted";
+  return current.by === "designer" ? "designer" : "unlisted";
+}
+
+/** Read in batches so a long portfolio does not open all its RPCs at once. */
+async function listingStatuses(env: Env, works: readonly Work[], view: { token: string } | { id: string; listedAt?: string | null }): Promise<Map<string, WallStatus>> {
   const listed = works.flatMap(({ id, listed }) => listed === null ? [] : [{ id, code: listed.code }]);
-  const statuses = new Map<string, boolean | null>();
+  const statuses = new Map<string, WallStatus>();
+  const owner = "token" in view && await publicationTerms(env) ? view.token : null;
   for (let i = 0; i < listed.length; i += 4) {
     await Promise.all(listed.slice(i, i + 4).map(async ({ id, code }) => {
-      const listedAt = id === selected?.id ? selected.listedAt : (await listedProofs(env, code)).listedAt;
-      statuses.set(id, listedAt === undefined ? null : listedAt !== null);
+      if (owner) {
+        statuses.set(id, await wallStatus(env, id, owner));
+        return;
+      }
+      const listedAt = "id" in view && id === view.id ? view.listedAt : (await listedProofs(env, code)).listedAt;
+      statuses.set(id, listedAt === undefined ? "unknown" : listedAt === null ? "unlisted" : "listed");
     }));
   }
   return statuses;
@@ -171,9 +185,9 @@ async function listingStatuses(env: Env, works: readonly Work[], selected?: { id
 async function showDesk({ env, setting, request }: Asked, { token, account }: Designer, problem: WorkProblem | null = null): Promise<Response> {
   const works = await accountsOf(env).works(token, now().getTime());
   const status = problem === null ? 200 : statusOf(problem);
-  const body = deskPage(setting, account, works, problem, await listingStatuses(env, works), new URL(request.url).searchParams.get("state"));
+  const body = deskPage(setting, account, works, problem, await listingStatuses(env, works, { token }), new URL(request.url).searchParams.get("state"));
   return hasNewPictureForm(works)
-    ? answer(status, { ...PICTURE_FORM_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body)
+    ? answer(status, { ...EDITOR_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body)
     : page(status, body);
 }
 
@@ -231,13 +245,17 @@ async function showWork(
   const current = listing?.result === "written" ? listing.current : undefined;
   const listedAt = current?.state === "unlisted" ? null : current?.at;
   const statuses = await listingStatuses(asked.env, works, { id: work.id, listedAt });
-  if (work.state === "approved" && current) statuses.set(work.id, current.state === "listed");
+  if (work.state === "approved" && current) statuses.set(work.id, current.state);
   if (work.state === "listed") {
     const takedownSent = typeof listedAt === "string" && work.takedownFor === listedAt;
     const wallFilter = new URL(asked.request.url).searchParams.get("state");
+    const selfUnlist = !!await publicationTerms(asked.env);
+    if (selfUnlist && listing?.result === "processing" && listing.unlistVersion && Number.isSafeInteger(listing.unlistVersion)) {
+      return page(200, unlistPage(asked.setting, work, listing.unlistVersion, wallQuery(wallFilter), "pending"));
+    }
     const body = workPage(asked.setting, work, problem, {
       previewAccount: asked.previewAccount, designer: asked.designer, wallFilter, topics: choices, works, statuses, takedownSent,
-      listing, proofs,
+      listing, proofs, selfUnlist,
     });
     return answer(status, { ...(hasNewPictureForm(works) ? PICTURE_FORM_HEADERS : COPY_HEADERS), "Content-Type": "text/html; charset=utf-8" }, body);
   }
@@ -279,12 +297,12 @@ const UPLOADS = new Uploads();
  * its file, and `refused` answers why there is none. Counted, and looked at
  * for whether it may be uploaded, before anything of it is read.
  */
-async function upload({ request, env }: Asked, { token }: Designer, another: boolean, refused: (problem: WorkProblem) => Response | Promise<Response>, takes: (file: Uint8Array) => Promise<Response>): Promise<Response> {
+async function upload({ request, env }: Asked, { token }: Designer, another: boolean, refused: (problem: WorkProblem) => Response | Promise<Response>, takes: (file: Uint8Array) => Promise<Response>, operation: string | null = null): Promise<Response> {
   const done = UPLOADS.start(now().getTime());
   if (done === null) return refused("busy");
   try {
-    const no = await accountsOf(env).mayUpload(token, another, now().getTime());
-    if (no !== null) return await refused(no);
+    const admission = await accountsOf(env).mayUpload(token, another, now().getTime(), operation);
+    if (admission !== null) return typeof admission === "string" ? await refused(admission) : json(200, admission);
     const file = await fileOf(request, "picture", FACE_MOST_BYTES);
     if (file === null) return text(400, "bad request\n");
     return await (typeof file === "string" ? refused(file) : takes(file));
@@ -478,18 +496,29 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (token !== null) await accountsOf(env).logout(token);
     return seeOther("/login", { "Set-Cookie": NO_SESSION_COOKIE });
   },
+  "GET /works/upload": forDesigner(async ({ request, env }, { token }) => {
+    const operation = new URL(request.url).searchParams.get("operation");
+    if (operation !== null && !isUploadOperation(operation)) return text(400, "bad request\n");
+    const status = await accountsOf(env).draftUploadStatus(token, now().getTime(), operation);
+    return status === null ? seeOther("/login") : json(200, status);
+  }),
   "POST /works": forDesigner(async (asked, designer) => {
+    const operation = new URL(asked.request.url).searchParams.get("operation");
+    if (operation !== null && !isUploadOperation(operation)) return text(400, "bad request\n");
     const accounts = accountsOf(asked.env);
-    const refused = (problem: WorkProblem): Promise<Response> => showDesk(asked, designer, problem);
+    const refused = (problem: WorkProblem) => operation === null ? showDesk(asked, designer, problem)
+      : json(statusOf(problem), { problem, message: WORK_PROBLEMS[problem] });
+    const addedWork = (added: DraftUploadResult) => operation !== null ? json(201, added)
+      : "id" in added ? seeOther(workAddress(added.id)) : text(409, "draft deleted\n");
     return upload(asked, designer, true, refused, async (file) => {
       const taken = await takePicture(file);
       if (typeof taken === "string") return refused(taken);
       const choice = firstAppearance(taken.contrasts);
       if (choice === null) return refused("measurement");
       const words = wordsForAppearance(choice);
-      const added = await accounts.addWork(designer.token, { name: "", subjects: [], ...words }, taken.contrasts, taken.pictures, now().getTime());
-      return typeof added === "string" ? refused(added) : seeOther(workAddress(added.id));
-    });
+      const added = await accounts.addWork(designer.token, { name: "", subjects: [], ...words }, taken.contrasts, taken.pictures, now().getTime(), operation);
+      return typeof added === "string" ? refused(added) : addedWork(added);
+    }, operation);
   }),
   "GET /works/:work": ofWork(async (asked, { token }, work) => showWork(asked, token, work)),
   "POST /works/:work": ofWork(async (asked, { token }, work) => {
@@ -645,7 +674,20 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   }),
   "POST /works/:work/takedown": ofWork(async (asked, { token }, work) => {
     if (work.listed === null) return showWork(asked, token, work, { problem: "takedown_unlisted" });
-    const { env, setting } = asked;
+    const { env, setting, request } = asked;
+    const form = await formOf(request);
+    if (await publicationTerms(env)) {
+      const action = form?.get("action");
+      const version = Number(form?.get("version"));
+      if (!form || form.size !== 2 || !Number.isSafeInteger(version) || version < 1 || String(version) !== form.get("version")
+        || (action !== "confirm" && action !== "check" && action !== "retry")) return text(400, "bad request\n");
+      const result = await unlistWork(env, work.id, { token, time: now().getTime() }, version, action);
+      const query = wallQuery(new URL(request.url).searchParams.get("state"));
+      if (result === "done") return seeOther(workAddress(work.id) + query);
+      if (result === "changed") return showWork(asked, token, work, { problem: "unlist_changed", status: 409 });
+      return page(result === "pending" ? 503 : 200, unlistPage(setting, work, version, query, result));
+    }
+    if (form?.size || (!form && request.body !== null)) return text(400, "bad request\n");
     const status = await listingStatus(env, work.id, { token, time: now().getTime() });
     if (status.result !== "written" || !isReviewSetting(env.REVIEW)) return showWork(asked, token, work, { problem: "takedown_unavailable" });
     if (status.current.state === "unlisted") return showWork(asked, token, work, { problem: "takedown_unlisted" });

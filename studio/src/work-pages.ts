@@ -12,6 +12,7 @@ import { CARD_VIEW, proofCard } from "../../worker/src/pages/proof-card.ts";
 import type { PngRefusal } from "../../worker/src/png-read.ts";
 import type { FaceProof, ListingStatus } from "../../worker/src/studio-listing.ts";
 import type { Account, Listed } from "./account.ts";
+import { BATCH_UPLOAD_COPY as BATCH } from "./batch-upload-copy.ts";
 import { holdNotice } from "./hold-notice.ts";
 import { GUIDELINE_RULES } from "./guidelines.ts";
 import { PREVIEW_FACES } from "./guidelines-picture.ts";
@@ -80,6 +81,7 @@ export const WORK_PROBLEMS = {
   series_unclear: "你填了新系列的名稱，但沒有選「新的系列」。請選「新的系列」，或清空名稱。",
   delete_changed: "未刪除這件作品。請重新確認作品狀態。",
   kept: "這件作品已通過審核，不能刪除。",
+  unlist_changed: "作品狀態已變更，請重新確認。",
   takedown_unavailable: "目前無法送出下架要求，請稍後再試。",
   takedown_unlisted: "只有上架中的作品可以要求下架。",
   ...TOPIC_MESSAGES,
@@ -139,9 +141,13 @@ const UNLISTED = "這件作品已下架。";
 const STATUS_UNAVAILABLE = "目前無法確認作品是否仍在上架。";
 const formerlyListed = (at: number): string => `曾於 ${dayOf(at)} 上架。`;
 
-function listingState(work: Work, current: boolean | null | undefined): string {
-  if (work.listed === null || current === true || current === undefined) return stateOf(work);
-  return `${current === false ? UNLISTED : STATUS_UNAVAILABLE} ${formerlyListed(work.listed.at)}`;
+export type WallStatus = "listed" | "unlisted" | "unknown" | "designer" | "restricted";
+
+function listingState(work: Work, current: WallStatus | undefined): string {
+  if (work.listed === null || current === "listed") return stateOf(work);
+  const message = current === "designer" ? "設計師已自行下架這件作品。" :
+    current === "restricted" ? "暫時無法重新上架" : current === "unlisted" ? UNLISTED : STATUS_UNAVAILABLE;
+  return `${message} ${formerlyListed(work.listed.at)}`;
 }
 
 
@@ -158,21 +164,53 @@ ${work.reasonRules.includes(CURATION_DIRECTION) ? html`<p class="reason">這件�
 ${work.reason === null ? "" : html`<p class="reason">${work.reason}</p>`}`;
 }
 
-function uploadForm(full: boolean): Html {
+function uploadForm(setting: StudioSetting, full: boolean, batch = false): Html {
   return html`<p>上傳之後，你會看到卡面配上字的預覽，以及卡上的字是否讀得清楚的檢查結果。</p>
 ${full ? "" : html`<form id="new-picture-form" method="post" action="/works" enctype="multipart/form-data">
+${batch ? html`<div class="upload-drop" data-upload-drop>` : ""}
 ${pictureField("picture")}
+${batch ? html`<p class="note" data-upload-hint hidden>${BATCH.drop}</p></div>` : ""}
+<div data-single-upload>
 <button type="submit">上傳</button>
 <p class="note picture-message" id="new-picture-status" role="status"></p>
 <p class="problem picture-message" id="new-picture-error" role="alert"></p>
 ${convertedPicture("new-picture-preview", SOURCE_IMAGE_COPY.upload)}
+</div>
+${batch ? html`<div data-batch-upload hidden>
+<div class="upload-actions">
+<p class="note" data-upload-quota role="status"></p>
+<button type="button" data-refresh-quota class="quiet" hidden>${BATCH.refreshQuota}</button>
+<button type="submit" data-upload-submit disabled>${BATCH.submit}</button>
+</div>
+<p class="problem" data-upload-warning role="status" tabindex="-1"></p>
+<p data-upload-summary role="status" tabindex="-1"></p>
+<ol class="upload-queue"></ol>
+<template id="upload-full-problem">${problemOf(setting, "studio_full")}</template>
+<template id="upload-row">
+<li>
+<div class="upload-thumbnail"><img alt="" hidden></div>
+<div class="upload-info">
+<label><input type="checkbox" disabled><span data-filename></span></label>
+<p class="note" data-size></p>
+<p data-result role="status"></p>
+</div>
+<div class="upload-row-actions">
+<button type="button" data-confirm-conversion class="quiet" hidden>${BATCH.confirm}</button>
+<button type="button" data-retry-upload class="quiet" hidden>${BATCH.retry}</button>
+<button type="button" data-find-upload class="quiet" hidden>${BATCH.lookup}</button>
+<a data-open-draft hidden>${BATCH.open}</a>
+<button type="button" data-remove-upload class="quiet">${BATCH.remove}</button>
+</div>
+</li>
+</template>
+</div>` : ""}
 </form>`}
 <p>還沒開始畫？請下載樣板：<a href="${TEMPLATE.psd}">分層的 PSD</a>、<a href="${TEMPLATE.all}">其他格式和說明</a></p>
 `;
 }
 
 /** The compact list in the editor. */
-function workList(setting: StudioSetting, works: readonly Work[], problem: WorkProblem | null, selected: string, statuses: ReadonlyMap<string, boolean | null> = new Map()): Html {
+function workList(setting: StudioSetting, works: readonly Work[], problem: WorkProblem | null, selected: string, statuses: ReadonlyMap<string, WallStatus> = new Map()): Html {
   const [listed, others] = [works.filter((w) => w.state === "listed"), works.filter((w) => w.state !== "listed")];
   const full = !hasNewPictureForm(works);
   const list = (these: readonly Work[]): Html => html`<ul class="works">
@@ -188,9 +226,9 @@ ${selected && others.some((work) => work.id === selected && work.state === "appr
 ${others.length === 0 ? new Html("") : list(others)}
 </section>
 ${([
-  ["已上架的作品", listed.filter((w) => statuses.get(w.id) !== false && statuses.get(w.id) !== null)],
-  ["已下架的作品", listed.filter((w) => statuses.get(w.id) === false)],
-  ["曾上架的作品", listed.filter((w) => statuses.get(w.id) === null)],
+  ["已上架的作品", listed.filter((w) => wallState(w, statuses.get(w.id)) === "listed")],
+  ["已下架的作品", listed.filter((w) => wallState(w, statuses.get(w.id)) === "unlisted")],
+  ["曾上架的作品", listed.filter((w) => wallState(w, statuses.get(w.id)) === "unknown")],
 ] as const).map(([title, works]) => works.length === 0 ? html`` : html`<section>
 <h2>${title}</h2>
 ${list(works)}
@@ -198,7 +236,7 @@ ${list(works)}
   return html`${PHONE_NOTE}
 ${library}
 <div class="desktop-only">${uploadProblem}
-<details class="work-upload"><summary>上傳卡面</summary>${uploadForm(full)}</details>
+<details class="work-upload"><summary>上傳卡面</summary>${uploadForm(setting, full)}</details>
 </div>
 <p>${GUIDELINES_LINK} · <a href="/account">帳號</a></p>`;
 }
@@ -220,10 +258,10 @@ export function wallQuery(value: string | null): string {
 
 export const wallAddress = (value: string | null): string => "/" + wallQuery(value);
 
-function wallState(work: Work, status: boolean | null | undefined): Filter {
+function wallState(work: Work, status: WallStatus | undefined): Filter {
   if (work.state === "publishing") return "unknown";
   if (work.state !== "listed") return work.state;
-  return status === true ? "listed" : status === false ? "unlisted" : "unknown";
+  return status === "designer" || status === "restricted" ? "unlisted" : status ?? "unknown";
 }
 
 const DELETE_WARNING = html`<p>刪除之後無法恢復。</p>`;
@@ -259,7 +297,7 @@ function groupedBy<Key>(works: readonly Work[], keyOf: (work: Work) => Key): Map
 }
 
 /** Group only after filtering. A portfolio without series needs no extra headings. */
-function wallGroups(works: readonly Work[], statuses: ReadonlyMap<string, boolean | null>, filter: Filter): Html {
+function wallGroups(works: readonly Work[], statuses: ReadonlyMap<string, WallStatus>, filter: Filter): Html {
   const groups = groupedBy(works, work => work.series?.id);
   let thumbnails = 0;
   return html`${[...groups.values()].map(group => {
@@ -268,8 +306,8 @@ function wallGroups(works: readonly Work[], statuses: ReadonlyMap<string, boolea
 ${series || groups.size > 1 ? html`<h3>${series?.name ?? "未加入系列"}</h3>` : ""}
 <ul class="works">
 ${group.map(work => html`<li>
-<a${work.listed ? html` id="work-${work.id}"` : ""} href="/works/${work.id}${work.listed ? wallQuery(filter) : ""}"><img src="/works/${work.id}/thumbnail.png" alt="" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}"${thumbnails++ < 6 ? "" : html` loading="lazy"`}><span>${nameOf(work)}</span></a>
-<p class="note work-state">${listingState(work, statuses.get(work.id) ?? null)}</p>
+<a id="work-${work.id}" href="/works/${work.id}${work.listed ? wallQuery(filter) : ""}"><img src="/works/${work.id}/thumbnail.png" alt="" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}"${thumbnails++ < 6 ? "" : html` loading="lazy"`}><span>${nameOf(work)}</span></a>
+<p class="note work-state">${listingState(work, statuses.get(work.id))}</p>
 ${hasReturn(work) ? returnedReason(work) : ""}
 ${wallMenu(work, filter)}
 </li>`)}
@@ -283,7 +321,7 @@ export function deskPage(
   account: Account | Listed,
   works: readonly Work[],
   problem: WorkProblem | null = null,
-  statuses: ReadonlyMap<string, boolean | null> = new Map(),
+  statuses: ReadonlyMap<string, WallStatus> = new Map(),
   state: string | null = null,
 ): string {
   const filter = filterOf(state);
@@ -308,8 +346,9 @@ ${accountMenu(account)}
 <p class="note" id="quota" tabindex="-1">還沒上架的作品：${notYetListedCount(works)} 件，最多 ${WORKS_MOST} 件。</p></header>
 <div class="desktop-only">
 ${problemOf(setting, full ? "works" : problem)}
-${full ? "" : html`<details class="work-upload"${works.length === 0 || problem ? html` open` : ""}><summary>上傳卡面</summary>${uploadForm(full)}</details>`}
+${full ? "" : html`<details class="work-upload"${works.length === 0 || problem ? html` open` : ""}><summary>上傳卡面</summary>${uploadForm(setting, full, true)}</details>`}
 </div>
+<div id="wall-works">
 ${works.length || filter !== "all" ? html`<nav class="filters" aria-label="作品狀態">
 ${choices.map(key => {
     const count = key === "all" ? works.length : byState.get(key)?.length ?? 0;
@@ -317,7 +356,7 @@ ${choices.map(key => {
   })}
 </nav>` : ""}
 ${visible.length ? wallGroups(visible, statuses, filter) : html`<p role="status">${filter === "all" ? "還沒有作品。" : "沒有符合篩選條件的作品。"}</p>`}
-</div></div>`, { editor: !full });
+</div></div></div>`, { editor: !full });
 }
 
 const notYetListedCount = (works: readonly Work[]): number => works.filter(work => work.state !== "listed").length;
@@ -733,17 +772,19 @@ export function workPage(
     listing,
     statuses,
     takedownSent = false,
-  }: { topics?: Topics; previewAccount?: string | null; designer?: string; wallFilter?: string | null; works?: readonly Work[]; listing?: ListingStatus; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, boolean | null>; takedownSent?: boolean } = {},
+    selfUnlist = false,
+  }: { topics?: Topics; previewAccount?: string | null; designer?: string; wallFilter?: string | null; works?: readonly Work[]; listing?: ListingStatus; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, WallStatus>; takedownSent?: boolean; selfUnlist?: boolean } = {},
 ): string {
   if (work.listed) {
     const current = listing?.result === "written" ? listing.current : undefined;
     const state = listing ? current?.state ?? "unknown" : wallState(work, statuses?.get(work.id));
     return listedWorkPage(setting, { ...work, listed: work.listed }, {
+      unlistVersion: selfUnlist && listing?.result === "written" ? listing.version : undefined,
       active: state === "listed", proofs, takedownSent, designer, owner: previewAccount, query: wallQuery(wallFilter),
       returnAddress: wallAddress(wallFilter === state ? wallFilter : null),
       latest: current?.state === "listed" && Date.parse(current.at) !== work.listed.at ? current.at : undefined,
       result: listing ? listingResult(listing, state === "unlisted" ? setting : undefined) : html``,
-      state: listingState(work, state === "unlisted" ? false : null),
+      state: listingState(work, state === "unlisted" ? "unlisted" : "unknown"),
       problem: problemOf(setting, problem),
       sidebar: workList(setting, works, null, work.id, statuses),
       preview: previews(work, `/works/${work.id}`, { switchable: true, live: true, owner: previewAccount }),
@@ -761,7 +802,7 @@ export function workPage(
     nameOf(work),
     html`<header class="work-toolbar">
 <div class="work-identity">
-${editable ? html`<a href="/#works" data-back>回到作品管理</a>` : html`<a href="/">回到設計師後台</a>`}
+${editable ? html`<a href="/#work-${work.id}" data-back>回到作品管理</a>` : html`<a href="/">回到設計師後台</a>`}
 <h1>${nameOf(work)}</h1>
 <p class="note" id="current-work-state">${listingState(displayed, statuses?.get(work.id))}</p>
 </div>
@@ -906,4 +947,16 @@ ${result === "not_mailed" ? html`<p role="alert">上架結果已確認，但通�
 ${result === "retry" ? html`<button type="submit" name="action" value="retry">重試這次發布</button>` : ""}
 </form>`}
 <p><a href="/#works">回到作品管理</a></p>`);
+}
+
+export function unlistPage(setting: StudioSetting, work: Work, version: number, query: string, result: "pending" | "retry" | "recover" | "cleanup"): string {
+  const path = `/works/${work.id}`;
+  return page(setting, nameOf(work), html`
+<p role="status">${result === "cleanup" ? UNLISTED : result === "retry" ? "目前上架中。" : "目前無法確認下架結果，請稍後再查詢。"}</p>
+<form class="unlist-actions" method="post" action="${path}/takedown${query}">
+<input type="hidden" name="version" value="${version}">
+<button type="submit" class="quiet" name="action" value="check">查詢下架結果</button>
+${result !== "pending" ? html`<button type="submit" name="action" value="retry">重試下架</button>` : ""}
+</form>
+<p><a href="${path}${query}">查看作品</a></p>`);
 }

@@ -134,7 +134,9 @@ describe("the FAQ", () => {
     assert.deepEqual(who.questions.slice(0, 3).map((q) => q.id), ["who", "support", "politics"]);
     assert.equal(faqByQuestion("島民證明有政治立場嗎？").id, "politics");
     assert.equal(faqByQuestion("可以替別人的帳號取得島民證明嗎？").id, "someone-else");
-    assert.equal(faqByQuestion("有人在簽署島民證明時填了我的帳號，怎麼辦？").id, "owner-settings");
+    const ownerSettings = faqByQuestion("有人在簽署島民證明時填了我的帳號，怎麼辦？");
+    assert.equal(ownerSettings.id, "owner-settings");
+    assert.deepEqual(faqLinks(ownerSettings.answer).map((l) => l.href), ["/proof-log#q"]);
 
     // The question of the ordinal (#299): in 它能證明什麼, right after the lost card; not on the home page.
     const what = categories.find((c) => c.id === "cat-what")!;

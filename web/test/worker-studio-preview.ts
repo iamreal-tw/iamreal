@@ -99,7 +99,8 @@ try {
   const file = join(out, "light.png");
   writeFileSync(file, original);
   await choose(page, '#new-picture-form input[type="file"]', file);
-  await page.clickButton("上傳");
+  await page.waitFor('!document.querySelector("[data-upload-submit]").disabled', "the picture can be uploaded");
+  await page.click("[data-upload-submit]");
   await waitForWorkEditor(page);
   const work = await page.eval<string>("location.href");
   // Pin the appearance even if Studio recommends a different one on upload.

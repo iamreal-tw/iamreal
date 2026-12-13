@@ -34,7 +34,7 @@ const state = async (): Promise<unknown> => [(await worker.files("faces/")).map(
 const sha = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
 test("the entrypoint confirms Threads, changes attribution, lists a face, reports review counts and reads public face usage, with no fetch", async () => {
-  assert.deepEqual(await worker.faces.forStudioHas(), [true, "constructor", "hasValidThreadsProof", "changeDesignerThreads", "list", "publish", "publicationStatus", "listingStatus", "topics", "reportReviewCounts", "proofsUsingFace"]);
+  assert.deepEqual(await worker.faces.forStudioHas(), [true, "constructor", "hasValidThreadsProof", "changeDesignerThreads", "list", "publish", "publicationStatus", "unlist", "unlistStatus", "listingStatus", "topics", "reportReviewCounts", "proofsUsingFace"]);
   // It is the one entrypoint by name of the Worker: every other class index.ts exports is a Durable Object's.
   const index = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
   assert.deepEqual([...index.matchAll(/^export (?!default)(.*)$/gm)].map((m) => /^\{ (\w+) \} from/.exec(m[1]!)?.[1]).sort(), ["CardProofsSwitch", "Counts", "DisplayStops", "Faces", "ForStudio", "ProofContainer", "ProofLog", "Starts", "VerifierStats"]);

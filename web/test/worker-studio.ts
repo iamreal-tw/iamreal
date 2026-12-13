@@ -18,6 +18,7 @@ import { block } from "../../worker/test/copy.ts";
 import { checkScreens } from "./screen-list.ts";
 import { runContrast } from "./worker-studio-contrast.ts";
 import { runReplacement } from "./worker-studio-replace.ts";
+import { runUpload } from "./worker-studio-upload.ts";
 import {
   ALICE, BOB, DESKTOP, HOST, PHONE, REVIEW_TIME, loads, register, saveAppearance, tabTools,
   waitForWorkEditor, waitForWorkSave, web, withStudio, workRevision, type StudioBrowser,
@@ -256,15 +257,15 @@ async function upload(ctx: Workspace) {
       return { hash, left: [...rgb.slice(0, 3)], right: [...rgb.slice((canvas.width - 1) * 3, canvas.width * 3)] };
     })()`);
   };
-  async function storedPicture() {
+  async function storedPixels() {
     const path = await page.eval<string>("location.pathname");
     const version = await page.eval<string>('document.querySelector("#picture-form").dataset.picture');
     const [cookie] = await sessionCookies();
     const response = await fetch(ORIGIN + path + "/original.png?picture=" + version, { headers: { Cookie: `__Host-studio-session=${cookie?.value}` } });
     must(response.ok, "Studio serves back the stored original");
-    const pixels = await readPng(new Uint8Array(await response.arrayBuffer()), FACE_WIDTH, FACE_HEIGHT);
-    return createHash("sha256").update(pixels.rgb).digest("hex");
+    return readPng(new Uint8Array(await response.arrayBuffer()), FACE_WIDTH, FACE_HEIGHT);
   }
+  const storedPicture = async () => createHash("sha256").update((await storedPixels()).rgb).digest("hex");
   // Measure memory on macOS using Chrome's renderer processes. JS heap metrics
   // leave out the native image decode and canvas backing stores.
   async function measurePreview(label: string, size: number, visiblePreview: string, submit: () => Promise<void>) {
@@ -299,26 +300,33 @@ async function upload(ctx: Workspace) {
       clearInterval(timer);
     }
   }
+  const row = ".upload-queue > li";
   await choose("#picture", files.small);
-  await page.clickButton("上傳");
-  await page.waitFor<boolean>(`document.querySelector("#new-picture-error").textContent === ${JSON.stringify(dimensionsProblem)}`, "a ratio error reports actual and allowed sizes");
+  await page.waitFor(`document.querySelector("${row} [data-result]").textContent === ${JSON.stringify(dimensionsProblem)}`, "a ratio error reports actual and allowed sizes");
   await shot("studio-source-ratio-refused.png");
+  await page.click(`${row} [data-remove-upload]`);
+
   const double = join(out, "face-double.png");
   const doubleFace = new Canvas(FACE_WIDTH * 2, FACE_HEIGHT * 2, [255, 255, 255]);
   doubleFace.picture(face, 0, 0, doubleFace.width, doubleFace.height);
-  const doubleBytes = await png(doubleFace);
-  writeFileSync(double, doubleBytes);
+  writeFileSync(double, await png(doubleFace));
+  const uploads = () => browser.requests.filter(({ method, url }) => method === "POST" && new URL(url).pathname === "/works").length;
+  const before = uploads();
   await choose("#picture", double);
-  const newUploadCount = browser.requests.filter(({ method, url }) => method === "POST" && url === `${ORIGIN}/works`).length;
-  await measurePreview("two-times PNG", doubleBytes.length, "#new-picture-preview", () => page.clickButton("上傳"));
-  const doubled = await sourcePreview("#new-picture-preview");
-  check(await page.text("#new-picture-preview figcaption") === convertedSummary("4044×2552")
-    && browser.requests.filter(({ method, url }) => method === "POST" && url === `${ORIGIN}/works`).length === newUploadCount,
-  "a two-times PNG is previewed at submission size before the browser sends it");
+  await page.waitFor(`document.querySelector("${row} img")?.naturalWidth > 0 && !!document.querySelector('[data-phase=conversion]')`, "the converted PNG has a thumbnail and is waiting for confirmation");
+  check((await page.text(`${row} [data-result]`)).startsWith(convertedSummary("4044×2552"))
+    && uploads() === before, "a two-times PNG is previewed before sending it");
   await shot("studio-source-converted-preview.png");
-  await loads(page, () => page.clickButton("確認上傳"));
-  must(/^\/works\/[0-9a-f]{32}$/.test(await page.eval<string>("location.pathname")), "a face is uploaded by the browser's own form, and its page opens", `${await here()}: ${await page.text("body")}`);
-  check(await storedPicture() === doubled.hash, "the new work's stored pixels match the converted PNG preview");
+  await page.click(`${row} [data-confirm-conversion]`);
+  await page.waitFor('!document.querySelector("[data-upload-submit]").disabled', "one confirmed picture can be uploaded");
+  await loads(page, () => page.click("[data-upload-submit]"));
+  must(/^\/works\/[0-9a-f]{32}$/.test(await page.eval<string>("location.pathname")), "a single face opens its draft after uploading", `${await here()}: ${await page.text("body")}`);
+  const { rgb } = await storedPixels();
+  check([[30, 40], [120, 220], [1700, 600], [1900, 1100]].every(([x, y]) => {
+    const output = 3 * (y! * FACE_WIDTH + x!);
+    const source = 3 * (y! * 2 * doubleFace.width + x! * 2);
+    return rgb.slice(output, output + 3).every((channel, index) => Math.abs(channel - doubleFace.rgb[source + index]!) <= 2);
+  }), "the stored pixels preserve the colours of the converted image at submission dimensions");
   check((await page.text("#work-save-status")) === "已儲存"
     && await page.eval<boolean>('!document.querySelector("#work-submit button").disabled'), "the saved draft can proceed without a name or topics");
   return { files, doubleFace, conversionCopy, dimensionsProblem, convertedSummary, sourcePreview, storedPicture, measurePreview };
@@ -934,7 +942,7 @@ async function editorLayout(ctx: Workspace) {
   await width(DESKTOP);
   await loads(page, () => page.click("[data-back]"));
   check((await page.text("main")).includes("還沒上架的作品：1 件，最多 10 件。") && JSON.stringify(await pictures()) === "[360]", "the designer's page lists the work", await page.text("main"));
-  check((await here()).endsWith("/#works"), "return targets the works cross-link");
+  check(/\/#work-[0-9a-f]{32}$/.test(await here()), "return targets the newly uploaded work");
   await both("works");
   await baseline("works", { focus: ".works a" });
 }
@@ -1181,7 +1189,7 @@ await withStudio(suite, async (ctx) => {
   const asked = browser.requests.filter((r) => /^https?:/.test(r.url));
   // /favicon.ico is the browser's own asking, which the studio answers 404.
   const paths = [...new Set(asked.map((r) => `${r.method} ${new URL(r.url).pathname.replace(/\/works\/[0-9a-f]{32}/, "/works/<ID>")}`))].sort();
-  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /account", "GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /copy-registration.js", "GET /editor.js", "GET /favicon.ico", "GET /guidelines/lily.png", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/copy.png", "GET /works/<ID>/long.png", "GET /works/<ID>/original.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /threads/code", "POST /works", "POST /works/<ID>", "POST /works/<ID>/picture", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));
+  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /account", "GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /copy-registration.js", "GET /editor.js", "GET /favicon.ico", "GET /guidelines/lily.png", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/copy.png", "GET /works/<ID>/long.png", "GET /works/<ID>/original.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "GET /works/upload", "POST /admin/designers/disable", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /threads/code", "POST /works", "POST /works/<ID>", "POST /works/<ID>/picture", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));
 });
 
 if (failures > 0) {
@@ -1190,6 +1198,7 @@ if (failures > 0) {
 }
 const runEditor = scenario === "all" || scenario === "editor";
 if (runEditor) {
+  await runUpload();
   await runReplacement();
   await runContrast();
   await import("./worker-studio-publish.ts");
@@ -1201,7 +1210,7 @@ if (scenario === "all" || scenario === "account") {
 }
 if (runEditor) {
   const screens = join(web, "test-output", suite, "screens");
-  for (const child of ["worker-studio-replace", "worker-studio-contrast", "worker-studio-publish"]) {
+  for (const child of ["worker-studio-upload", "worker-studio-replace", "worker-studio-contrast", "worker-studio-publish"]) {
     cpSync(join(web, "test-output", child, "screens"), screens, { recursive: true, force: false, errorOnExist: true });
   }
   if (scenario === "all") checkScreens("studio", screens);

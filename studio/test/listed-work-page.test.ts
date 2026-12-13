@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
 import { block } from "../../worker/test/copy.ts";
-import { deskPage, workPage } from "../src/work-pages.ts";
+import { type WallStatus, deskPage, workPage } from "../src/work-pages.ts";
 import type { Work } from "../src/work.ts";
 
 const setting = { host: "test-studio.iamreal.tw", site: "test.iamreal.tw", data: "test-data.iamreal.tw", mail_from: "no-reply@example.com" };
@@ -87,7 +87,7 @@ test("retrying the original listing does not add a second listing date", () => {
 });
 
 test("the wall filter and selected thumbnail survive a status retry or takedown request", () => {
-  const statuses = new Map([[work.id, true]]);
+  const statuses = new Map<string, WallStatus>([[work.id, "listed"]]);
   const home = deskPage(setting, { email: "alice@example.com", threads: "alice" }, [work], null, statuses, "listed");
   assert.ok(home.includes(`id="work-${work.id}" href="/works/${work.id}?state=listed"`));
   const options = { wallFilter: "listed", statuses };

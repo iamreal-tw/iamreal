@@ -15,8 +15,9 @@ import { PROBLEMS, changeThreadsPage, codePage, contactNoticePage, loginPage, co
 import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
 import type { Work } from "../src/work.ts";
 import { TERMS, TERMS_SHA256 } from "../src/terms.ts";
-import { TEMPLATE, WORK_PROBLEMS, deskPage, listingResult, savedPicture, savedSettings, submitPage, workPage } from "../src/work-pages.ts";
+import { type WallStatus, TEMPLATE, WORK_PROBLEMS, deskPage, listingResult, savedPicture, savedSettings, submitPage, workPage } from "../src/work-pages.ts";
 import { SOURCE_IMAGE_COPY } from "../src/source-image-script.ts";
+import { BATCH_UPLOAD_COPY } from "../src/batch-upload-copy.ts";
 import { REVIEW_PROBLEMS, designersPage, registrationsPage, reviewProblemPage } from "../src/review/pages.ts";
 import { REVIEW_WORK_PROBLEMS, refusedSays, reviewWorkPage, reviewWorksPage } from "../src/review/work-pages.ts";
 
@@ -51,6 +52,12 @@ const bar = (): string => {
 };
 
 const trialBar = () => bar() + shown(block("studio-trial.md", "入口"));
+
+test("the batch upload interface uses the copy file's words", () => {
+  const examples: Record<string, string> = { file: "夜色.png", drafts: "2", today: "30", saved: "2" };
+  assert.deepEqual(Object.values(BATCH_UPLOAD_COPY).map(line => line.replace(/\{(\w+)\}/g, (_match, key) => examples[key]!)),
+    block(COPY, "一次上傳多張卡面"));
+});
 
 test("the sign-up page is the copy file's", () => {
   assert.equal(textOf(signupPage(SETTING)), trialBar() + shown(block(COPY, "註冊")));
@@ -160,7 +167,7 @@ test("the wall, filters, empty states and delete menu follow the copy file", () 
   const unnamed = work({ name: "", id: "f".repeat(32) }, { signed: 2.415 });
   const listed = work({ ...LISTED_WORK, id: "e".repeat(32) });
   const drafts = [work(), unnamed];
-  const home = deskPage(SETTING, { ...ALICE, designer: "ds-7k2q9fm4" }, [...drafts, listed], null, new Map([[listed.id, true]]));
+  const home = deskPage(SETTING, { ...ALICE, designer: "ds-7k2q9fm4" }, [...drafts, listed], null, new Map<string, WallStatus>([[listed.id, "listed"]]));
   const text = textOf(home);
   assert.ok(text.startsWith(bar() + "設計師後台" + phoneNote()));
   const sidebar = home.split('<aside class="desk-side">')[1]!.split("</aside>")[0]!;
@@ -173,7 +180,7 @@ test("the wall, filters, empty states and delete menu follow the copy file", () 
   const [label, ...filters] = block(COPY, section, 4);
   const states = ["draft", "in_review", "returned", "approved", "listed", "listed", "listed"] as const;
   const works = states.map((state, i) => work({ ...(state === "listed" ? LISTED_WORK : {}), state, id: String(i).repeat(32) }));
-  const all = deskPage(SETTING, ALICE, works, null, new Map([[works[4]!.id, true], [works[5]!.id, false], [works[6]!.id, null]]));
+  const all = deskPage(SETTING, ALICE, works, null, new Map<string, WallStatus>([[works[4]!.id, "listed"], [works[5]!.id, "unlisted"], [works[6]!.id, "unknown"]]));
   const nav = all.split(`aria-label="${label}">`)[1]!.split("</nav>")[0]!;
   assert.deepEqual([...nav.matchAll(/>([^<]+) <span>/g)].map(m => m[1]), filters);
   const [menu, ...actions] = block(COPY, section, 5);
@@ -313,7 +320,7 @@ test("what the list and the page of a work say of its state is the copy file's",
   assert.doesNotMatch(approvedPage, /class="work-menu"/);
   const listed = work(LISTED_WORK);
   const uses = block(COPY, "誰選用了這張卡面");
-  const statuses = new Map([[listed.id, true]]);
+  const statuses = new Map<string, WallStatus>([[listed.id, "listed"]]);
   assert.ok(textOf(workPage(SETTING, listed, null, { statuses, proofs: [{ shortId: "7K2Q9FM4XD", username: "alice" }] })).includes(said(8) + shown(uses)));
   assert.ok(textOf(workPage(SETTING, listed, null, { statuses, proofs: [] })).includes(said(8) + shown([uses[0]!, uses[1]!.replace(/^1 /, "0 ")])));
   assert.ok(textOf(workPage(SETTING, listed, null, { statuses, proofs: null })).includes(said(8) + shown([uses[0]!, ...block(COPY, "誰選用了這張卡面", 1)])));
@@ -366,6 +373,7 @@ test("only pages with work forms load the local editor script; work pages have n
       src === "/editor.js" || src!.startsWith("/works/") || /^\/guidelines\/lily\.png\?artwork=(p-turtle|p-temple|p-hsr|lily)$/.test(src!)));
     const others = [...page.matchAll(/\b(?:href|action)="([^"]*)"/g)].map((m) => m[1]!).filter((u) => !u.startsWith("/") && !u.startsWith("#"));
     assert.deepEqual(others, [
+      ...(page.includes('id="upload-full-problem"') ? ["https://iamreal.tw/privacy"] : []),
       ...(page.includes(`href="${TEMPLATE.psd}"`) ? [TEMPLATE.psd, TEMPLATE.all] : []),
       ...(page.includes("可以分享的連結") ? ["https://iamreal.tw/", `https://data.iamreal.tw/${LISTED_WORK.listed.picture}`, "https://iamreal.tw/faces/d-7k2q9fm4"] : []),
     ]);
@@ -425,14 +433,14 @@ test("the account pages and takedown controls use the copy file's words", () => 
   assert.equal(textOf(waiting), bar() + shown(deleteCopy));
   const [advice, request, sent, unlisted] = block(COPY, "要求下架");
   const listed = work(LISTED_WORK);
-  const statuses = (active: boolean): ReadonlyMap<string, boolean> => new Map([[listed.id, active]]);
-  const html = workPage(SETTING, listed, null, { statuses: statuses(true) });
+  const statuses = (active: WallStatus) => new Map<string, WallStatus>([[listed.id, active]]);
+  const html = workPage(SETTING, listed, null, { statuses: statuses("listed") });
   assert.ok(textOf(html).includes(shown([advice!, request!])));
   assert.ok(html.includes(`>${shown([request!])}</button>`));
   for (const [options, says] of [
-    [{ statuses: statuses(true) }, request],
-    [{ statuses: statuses(true), takedownSent: true }, sent],
-    [{ statuses: statuses(false) }, unlisted],
+    [{ statuses: statuses("listed") }, request],
+    [{ statuses: statuses("listed"), takedownSent: true }, sent],
+    [{ statuses: statuses("unlisted") }, unlisted],
   ] as const) {
     assert.ok(textOf(workPage(SETTING, work(LISTED_WORK), null, options)).includes(shown([says!])));
   }
@@ -441,8 +449,8 @@ test("the account pages and takedown controls use the copy file's words", () => 
 test("public status and past listing dates use the copy file's words", () => {
   const [unlisted, past, unavailable, date] = block(COPY, "作品的公開狀態");
   const listed = work(LISTED_WORK);
-  for (const [active, title, state] of [[false, unlisted, block(COPY, "要求下架")[3]], [null, past, unavailable]] as const) {
-    const statuses = new Map([[listed.id, active]]);
+  for (const [active, title, state] of [["unlisted", unlisted, block(COPY, "要求下架")[3]], ["unknown", past, unavailable]] as const) {
+    const statuses = new Map<string, WallStatus>([[listed.id, active]]);
     assert.ok(textOf(deskPage(SETTING, ALICE, [listed], null, statuses)).includes(shown([state!])));
     assert.ok(textOf(workPage(SETTING, listed, null, { works: [listed], statuses })).includes(shown([title!])));
     const detail = textOf(workPage(SETTING, listed, null, { statuses }));

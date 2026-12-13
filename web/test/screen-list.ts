@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 export const SCREENS_DIR = fileURLToPath(new URL("../../design/screens", import.meta.url));
 
 export const WEB_GROUPS = ["pages", "card-proof", "studio", "maintainer"] as const;
+export const STUDIO_DESKTOP_WIDTHS = [1024, 1440, 1920] as const;
 export const GROUPS = [...WEB_GROUPS, "ios", "android"] as const;
 export type Group = (typeof GROUPS)[number];
 

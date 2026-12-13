@@ -59,7 +59,7 @@ ${thing(
     `@alice 的 Threads 個人檔案。個人簡介下面有一條連結 ${link}，用粗框框起來。`,
     profile({ name: null, account: "@alice", link: { address: link, framed: true, marked: true } }),
   ),
-  "本網站無法阻止有人填上別人的帳號。連結放在帳號的個人檔案上，才代表帳號主人承認這張證明。",
+  "本網站無法阻止有人填上別人的帳號。帳號的個人檔案上有這張證明的連結，才代表這個帳號承認這張證明。",
 )}
 ${thing(
   2,
@@ -96,7 +96,7 @@ ${sketch("confirmed", "島民證明的頁面（示意）", "島民證明的頁�
 <section class="limits">
 <h2>島民證明看不出來的事</h2>
 <ul>
-<li>帳號主人自己有沒有自然人憑證。可能是別人替這個帳號取得的。</li>
+<li>帳號擁有者是否持有自然人憑證。這張島民證明可能是別人替這個帳號取得的。</li>
 <li>別的平台上同名的帳號。這張證明只算 Threads 上的這一個。</li>
 </ul>
 </section>
