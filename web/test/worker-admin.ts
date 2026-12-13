@@ -556,6 +556,15 @@ try {
   check(await page.eval('document.activeElement.id === "account-title" && !document.querySelector("dialog").textContent.includes("<img")'), "switching from search to the row replaces the panel and focuses it");
   await keyPress("Escape", 27);
   check(await page.eval('document.activeElement.matches("button.columns")'), "after switching, Escape returns to the latest row");
+  // An earlier selection remains valid even when that proof no longer lists the account.
+  await pagesWorld(worker, "2026-11-20", []);
+  await worker.setAccessCerts(certsOf(key));
+  await page.click("button.columns");
+  await expectPanel(panel[5]!);
+  await page.click('input[value="none"]');
+  await expectPanel(block("admin.md", "變更帳號的顯示設定", 5)[0]!);
+  await pagesWorld(worker, "2026-11-20", [r("2026-11-20", cardStarting(CARD_A), "threads:alice")]);
+  await worker.setAccessCerts(certsOf(key));
   const original = await worker.fetch(ORIGIN + "/admin/display-stops", { headers: { "Cf-Access-Jwt-Assertion": assertion } });
   const expected = /name="setting_id" value="([^"]+)"/.exec(await original.text())![1]!;
   const hidden = await worker.fetch(ORIGIN + "/admin/display-stops/set", {
