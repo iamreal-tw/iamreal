@@ -27,7 +27,7 @@ export function designerPage({ threads, faces, series }: DesignerWorks): Documen
 ${groups.map(({ code, name }) => {
     const works = bySeries.get(code);
     return works === undefined ? html`` : html`<section class="face-related">
-<h2>${name}</h2>
+<h2>${code && groups.some(g => g.code !== code && g.name === name && bySeries.has(g.code)) ? `${name}（${code}）` : name}</h2>
 ${faceThumbnails(works)}
 </section>`;
   })}
