@@ -7,13 +7,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { decideAndroid } from "../../.github/workflows/verified-android.ts";
+import checklist from "./verified-checklist.json" with { type: "json" };
 
-const request = { sha: "a".repeat(40), main: "b".repeat(40), version: 1 };
+const request = { sha: "a".repeat(40), main: "b".repeat(40), version: checklist.version };
 const source = (run_id: number, attempt = 1) => ({
   run_id, attempt, url: `https://github.com/iamreal-tw/iamreal/actions/runs/${run_id}/attempts/${attempt}`,
 });
 const native = {
-  sha: request.sha, version: 1, state: "success", reason: "complete", sources: [source(41, 2)],
+  sha: request.sha, version: request.version, state: "success", reason: "complete", sources: [source(41, 2)],
   supplement: { state: "none", sources: [] },
 };
 
@@ -72,7 +73,7 @@ test("recheck both sources across rounds and use a complete supplement only for 
 
 test("ambiguous, incomplete, conflicting and failed results never pass or start a supplement", async () => {
   for (const invalid of [
-    null, {}, { ...native, sha: request.main }, { ...native, version: 2 }, { ...native, sources: [] },
+    null, {}, { ...native, sha: request.main }, { ...native, version: request.version + 1 }, { ...native, sources: [] },
     { ...native, sources: [{ ...source(41), attempt: 0 }] }, { ...native, supplement: undefined },
     { ...native, supplement: { state: "none", sources: [source(55)] } },
     { ...superseded, replacement: undefined }, { ...superseded, replacement: { ...source(42), sha: request.sha } },
@@ -117,7 +118,7 @@ exit "$EXIT"
 `);
   const cli = (args: string[], answer = JSON.stringify(absent), exit = "0") => {
     const script = new URL("../../.github/workflows/verified-android.ts", import.meta.url);
-    const r = spawnSync(process.execPath, ["--experimental-strip-types", decodeURIComponent(script.pathname), request.sha, request.main, "1", ...args],
+    const r = spawnSync(process.execPath, ["--experimental-strip-types", decodeURIComponent(script.pathname), request.sha, request.main, String(request.version), ...args],
       { cwd, encoding: "utf8", env: { PATH: process.env.PATH, ANSWER: answer, EXIT: exit } });
     assert.ok(r.stdout, r.stderr);
     return [r.status, JSON.parse(r.stdout).action];

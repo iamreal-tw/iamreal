@@ -17,6 +17,7 @@ import { ANDROID_WORKFLOW, steps } from "../../.github/full-flow/full-flow.ts";
 import { Emulator } from "../../android/test/emulator.ts";
 import { type Done, NO_RECORD_PARTS, OWN, PARTS, SECTIONS, type Section, type SectionName, plan, wrongWithAll } from "../../android/test/parts.ts";
 import { WORKER_DIR } from "./build.ts";
+import checklist from "./verified-checklist.json" with { type: "json" };
 import { ANDROID_FLOW_COPY, ANDROID_FLOW_PATHS, ANDROID_FLOW_WORKFLOW, jobsIn, matchesPaths, readYaml, type Yaml } from "./workflows.ts";
 
 const REPO = join(WORKER_DIR, "..");
@@ -72,7 +73,18 @@ test("supplemental Android runs have their own group and verify S in every check
   assert.equal((doc.env as Record<string, Yaml>).FLOW_SHA, "${{ inputs.candidate || github.sha }}");
   assert.equal((doc.env as Record<string, Yaml>).PART_PREFIX,
     "${{ inputs.candidate && format('android-supplement-{0}-{1}', inputs.candidate, github.run_attempt) || 'android-flow' }}");
-  const jobs = doc.jobs as Record<string, { steps: { name?: string; uses?: string; run?: string; if?: string; "continue-on-error"?: string; with?: Record<string, string> }[] }>;
+  type Step = { name?: string; uses?: string; run?: string; if?: string; "continue-on-error"?: string; with?: Record<string, string> };
+  const jobs = doc.jobs as Record<string, { steps: Step[] }>;
+  const required = checklist.workflows[ANDROID_FLOW_WORKFLOW];
+  assert.deepEqual(Object.keys(required).sort(), [
+    "android-flow", "build-app", "build-tools", ...PARTS.map((_, i) => `part (${i + 1})`),
+  ].sort());
+  for (const name of required["android-flow"]) {
+    const step = jobs["android-flow"]!.steps.find((s) => s.name === name);
+    assert.ok(step, name);
+    assert.equal(step.if, undefined);
+    assert.equal(step["continue-on-error"], undefined);
+  }
   assert.ok(jobs.part!.steps.some((s) => s.with?.name === "${{ env.PART_PREFIX }}-${{ matrix.part }}"));
   assert.ok(jobs["android-flow"]!.steps.some((s) => s.with?.pattern === "${{ env.PART_PREFIX }}-*"));
   const head = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
