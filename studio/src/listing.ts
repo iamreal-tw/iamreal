@@ -13,6 +13,7 @@
 //   page says what did not pass;
 // - no answer, or the back end could not write: the work stays approved,
 //   and the review pages have a button that asks again.
+import { unlistOperation } from "../../worker/src/studio-listing.ts";
 import type { AskedByStudio, Publication, ListingQuery, ListingStatus, StudioListing } from "../../worker/src/studio-listing.ts";
 import { faceKey, isFaceCode, isSeriesCode } from "../../worker/src/face-list.ts";
 import { accountsOf } from "./accounts.ts";
@@ -136,4 +137,29 @@ export async function publishWork(env: Env, setting: StudioSetting, work: Public
   if (!kept) return "pending";
   if (kept === "listed") return "listed";
   return await sendMail(env, setting, kept.email, { kind: "published", code, picture, unlisted }) ? "listed" : "not_mailed";
+}
+
+/** Re-derive the same operation after a lost reply, never from a browser-supplied code. */
+export async function unlistWork(env: Env, id: string, viewer: { token: string; time: number },
+  version: number, action: "confirm" | "check" | "retry"): Promise<"done" | "changed" | "pending" | "retry" | "recover"> {
+  const owner = await accountsOf(env).listingQuery(id, viewer);
+  if (!owner?.code || !owner.at) return "changed";
+  const { designer, code } = owner;
+  const operation = await unlistOperation(id, designer, code, version);
+  const query = { designer, code, operation, version };
+  const backend = env.BACK_END as unknown as AskedByStudio;
+  try {
+    let status = await backend.unlistStatus(query);
+    if (status.result === "not_written" || status.result === "recover") {
+      if (status.result === "not_written" && (status.version !== version || status.current.state !== "listed")) return "changed";
+      if (status.result === "recover" && action !== "retry") return "recover";
+      if (action === "check") return "retry";
+      status = await backend.unlist(query);
+    }
+    if (status.result === "stale") return "changed";
+    if (status.result !== "written") return "pending";
+    return status.version === version + 1 && status.current.state === "unlisted" && status.current.by === "designer" ? "done" : "changed";
+  } catch {
+    return "pending";
+  }
 }

@@ -15,12 +15,19 @@ import { isDesigner, OFFICIAL } from "./generated-id.ts";
 import { facesOf, listStudioWork } from "./faces.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { publicationEdition } from "./studio-listing.ts";
-import type { AskedByStudio, DesignerThreadsChange, FaceProof, FaceUsage, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, ReviewCounts, StudioListing, StudioWork, Topic } from "./studio-listing.ts";
+import type { AskedByStudio, Unlisting, UnlistStatus, DesignerThreadsChange, FaceProof, FaceUsage, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, ReviewCounts, StudioListing, StudioWork, Topic } from "./studio-listing.ts";
 
 function validOperation(query: PublicationQuery): boolean {
   const id = (value: unknown) => typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
   return !!query && isDesigner(query.designer) && query.designer !== OFFICIAL && id(query.id) && id(query.operation)
     && Number.isSafeInteger(query.revision) && query.revision > 0;
+}
+
+function validUnlisting(query: Unlisting): boolean {
+  return !!query && isDesigner(query.designer) && query.designer !== OFFICIAL && isFaceCode(query.code)
+    && Number.isSafeInteger(query.version) && query.version > 0
+    && typeof query.operation === "string" && /^[0-9a-f]{64}$/.test(query.operation)
+    && Object.keys(query).every(key => ["designer", "code", "operation", "version"].includes(key));
 }
 
 export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
@@ -67,6 +74,24 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
     if (!validOperation(query)) return { result: "unknown" };
     try {
       return await facesOf(this.env).publicationStatus(query);
+    } catch {
+      return { result: "unavailable" };
+    }
+  }
+
+  async unlist(query: Unlisting): Promise<UnlistStatus> {
+    if (!publicationEdition(this.env) || !validUnlisting(query)) return { result: "refused" };
+    try {
+      return await facesOf(this.env).unlistByDesigner(query);
+    } catch {
+      return { result: "unavailable" };
+    }
+  }
+
+  async unlistStatus(query: Unlisting): Promise<UnlistStatus> {
+    if (!validUnlisting(query)) return { result: "refused" };
+    try {
+      return await facesOf(this.env).unlistStatus(query);
     } catch {
       return { result: "unavailable" };
     }

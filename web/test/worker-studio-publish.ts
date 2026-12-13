@@ -1,5 +1,6 @@
 // The publication rehearsal, including an edit made before the deferred script takes over.
 import assert from "node:assert/strict";
+import { unlist } from "./worker-studio-unlist.ts";
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -27,10 +28,11 @@ await withStudio("worker-studio-publish", async ctx => {
     await width(1440);
   }
   await register(ctx);
-  await studio.setSettings({
+  const settings = {
     STUDIO: { ...VARS.STUDIO, host: HOST },
     SELF_PUBLISH_TERMS_SHA256: createHash("sha256").update(publicationText.join("")).digest("hex"),
-  });
+  };
+  await studio.setSettings(settings);
   await width(1440);
   await page.goto(ORIGIN + "/login");
   await page.type("#email", ALICE.email);
@@ -138,4 +140,5 @@ await withStudio("worker-studio-publish", async ctx => {
   await baseline("publish-mail", { error: "[role=alert]" });
   await loads(page, () => page.click('main a[href^="/works/"]'));
   await baseline("publish-listed", { focus: 'a[href*="/faces/d-standin0"]' });
+  await unlist(ctx, settings);
 });
