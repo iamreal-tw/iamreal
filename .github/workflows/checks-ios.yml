@@ -3,9 +3,9 @@
 # the production app and the test app for an iPhone the way upload-ios.yml
 # and upload-ios-test.yml do (ios/README.md). The iOS proof flow builds and
 # runs its simulator tests on separate Mac jobs, and Linux verifies the proofs.
-# The ios job requires the ordinary suite, archives, proof build, first-record
-# flow and Linux verification to pass. ios-card-proof-nightly.yml runs the
-# complete flow separately (#1377).
+# The ios job requires circuit preparation, the ordinary suite, archives,
+# proof build, first-record flow and Linux verification to pass.
+# ios-card-proof-nightly.yml runs the complete flow separately (#1377).
 #
 # The reverse tests run check-app-test.sh on the simulator's Debug build
 # and check-archive-test.sh on each archive. On pull requests, the changes
@@ -27,8 +27,8 @@
 # worker/test/workflows.test.ts checks this file against the rules in
 # worker/test/workflows.ts.
 #
-# ios/build-core.sh rebuilds the pinned circom artifacts and native Rust,
-# C++ and GMP libraries. The iOS harness records the simulator's proof
+# ios/build-core.sh uses the verified circuit inputs and builds the native
+# Rust, C++ and GMP libraries. The iOS harness records the simulator's proof
 # frames and publishes the test log. The Linux job verifies both using the
 # checkout's spartan-verify and independent Go command.
 #
@@ -167,7 +167,7 @@ on:
     outputs:
       passed:
         description: All required jobs completed successfully
-        value: ${{ jobs.changes.result == 'success' && jobs.ios-tests.result == 'success' && jobs.ios-builds.result == 'success' && jobs.ios-card-proof-build.result == 'success' && jobs.ios-card-proof.result == 'success' && jobs.ios-card-proof-verify.result == 'success' && jobs.ios.result == 'success' }}
+        value: ${{ jobs.changes.result == 'success' && jobs.ios-circuits.result == 'success' && jobs.ios-tests.result == 'success' && jobs.ios-builds.result == 'success' && jobs.ios-card-proof-build.result == 'success' && jobs.ios-card-proof.result == 'success' && jobs.ios-card-proof-verify.result == 'success' && jobs.ios.result == 'success' }}
 
 permissions:
   contents: read
@@ -214,8 +214,78 @@ jobs:
         id: paths
         run: bash .github/workflows/changed-paths.sh
 
-  ios-tests:
+  # Restore the portable inputs on the same platform as the cache writer.
+  # A miss rebuilds them once. No SDK-specific products leave the Macs.
+  ios-circuits:
     needs: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      artifact-id: ${{ steps.publish.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.candidate }}
+      - name: Verify the candidate checkout
+        if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''
+        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.23.4
+          package-manager-cache: false
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install 1.99.1 --profile minimal
+      - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
+        id: time-circuit-pk
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: circuit-pk
+        timeout-minutes: 5
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/pk
+          key: circuit-artifacts-v1-pk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-pk
+        if: always() && steps.time-circuit-pk.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.circuit-pk) }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: circuit-witness
+        timeout-minutes: 5
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/witness
+          key: circuit-artifacts-v1-witness-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-witness
+        if: always() && steps.time-circuit-pk.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.circuit-witness) }}
+      - name: Check tracked checkout files after restoring circuit artifacts
+        id: circuit-checkout
+        run: changes=$(git status --porcelain --untracked-files=no) && if [ -z "$changes" ]; then echo "clean=true" >> "$GITHUB_OUTPUT"; else printf '%s\n' "Circuit cache rejected because tracked checkout files changed." "$changes"; git restore --source=HEAD --staged --worktree -- .; fi
+      - name: Verify and install the cached circuit artifacts
+        id: circuit-artifacts
+        if: steps.circuit-checkout.outputs.clean == 'true' && steps.circuit-pk.outcome == 'success' && steps.circuit-pk.outputs.cache-hit == 'true' && steps.circuit-witness.outcome == 'success' && steps.circuit-witness.outputs.cache-hit == 'true'
+        continue-on-error: true
+        run: python3 circuits/card-proof/artifact-cache.py install "$RUNNER_TEMP/circuit-artifact-cache" "$RUNNER_TEMP/card-proof" pk witness
+      - name: Rebuild and check the G2 and G3 circuit artifacts
+        if: steps.circuit-artifacts.outcome != 'success'
+        run: if [ -d "$RUNNER_TEMP/circuit-artifact-cache" ] && [ ! -L "$RUNNER_TEMP/circuit-artifact-cache" ]; then chmod -R u+w "$RUNNER_TEMP/circuit-artifact-cache" || true; fi; rm -rf -- "$RUNNER_TEMP/circuit-artifact-cache" || true; circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof" --artifacts-only
+      - name: Stage only the verified proving keys and witness files
+        run: for group in pk witness; do python3 circuits/card-proof/artifact-cache.py stage "$RUNNER_TEMP/ios-circuits" "$group" "$RUNNER_TEMP/card-proof" || exit 1; done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: publish
+        with:
+          name: ios-circuits-${{ inputs.candidate || github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ios-circuits
+          if-no-files-found: error
+          retention-days: 7
+
+  # Each Mac builds its own device-core for the selected SDK and features.
+  ios-tests:
+    needs:
+      - changes
+      - ios-circuits
     runs-on: xcode-27
     # A cold Rust build and XCTest each took about 20 minutes, before the six-minute check-app tests.
     timeout-minutes: 55
@@ -252,6 +322,17 @@ jobs:
       - name: Install the Rust of rust-toolchain.toml, with the simulator's target
         working-directory: device-core
         run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
+      - name: Require the circuit artifact ID
+        env:
+          CIRCUIT_ID: ${{ needs.ios-circuits.outputs.artifact-id }}
+        run: '[[ "$CIRCUIT_ID" =~ ^[0-9]+$ ]]'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.ios-circuits.outputs.artifact-id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/ios-circuits
+      - name: Verify and install the circuit inputs for build-core.sh
+        run: mkdir -p ios/build/core && python3 circuits/card-proof/artifact-cache.py install "$RUNNER_TEMP/ios-circuits" ios/build/core/circuit pk witness
       - name: Build device-core/ for the simulator
         working-directory: ios
         run: ./build-core.sh simulator
@@ -282,7 +363,9 @@ jobs:
           overwrite: true
 
   ios-builds:
-    needs: changes
+    needs:
+      - changes
+      - ios-circuits
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
@@ -318,6 +401,17 @@ jobs:
       - name: Install the Rust of rust-toolchain.toml, with the simulator's target
         working-directory: device-core
         run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
+      - name: Require the circuit artifact ID
+        env:
+          CIRCUIT_ID: ${{ needs.ios-circuits.outputs.artifact-id }}
+        run: '[[ "$CIRCUIT_ID" =~ ^[0-9]+$ ]]'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.ios-circuits.outputs.artifact-id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/ios-circuits
+      - name: Verify and install the circuit inputs for build-core.sh
+        run: mkdir -p ios/build/core && python3 circuits/card-proof/artifact-cache.py install "$RUNNER_TEMP/ios-circuits" ios/build/core/circuit pk witness
       - name: Build device-core/ for the simulator
         working-directory: ios
         run: ./build-core.sh simulator
@@ -348,6 +442,7 @@ jobs:
         run: ./check-archive-test.sh --test-app build/IamrealApp-test.xcarchive 2026.1.1 1000001
 
   ios-card-proof-build:
+    needs: ios-circuits
     if: github.event.pull_request.draft != true
     runs-on: xcode-27
     timeout-minutes: 75
@@ -387,6 +482,17 @@ jobs:
       - name: Install the Rust of rust-toolchain.toml, with the simulator's target
         working-directory: device-core
         run: rustup toolchain install && rustup target add aarch64-apple-ios-sim
+      - name: Require the circuit artifact ID
+        env:
+          CIRCUIT_ID: ${{ needs.ios-circuits.outputs.artifact-id }}
+        run: '[[ "$CIRCUIT_ID" =~ ^[0-9]+$ ]]'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.ios-circuits.outputs.artifact-id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/ios-circuits
+      - name: Verify and install the circuit inputs for build-core.sh
+        run: mkdir -p ios/build/core && python3 circuits/card-proof/artifact-cache.py install "$RUNNER_TEMP/ios-circuits" ios/build/core/circuit pk witness
       - name: Build device-core/ for the simulator
         working-directory: ios
         run: ./build-core.sh simulator
@@ -545,6 +651,7 @@ jobs:
   # Preserve the proof jobs' own results and report them even on failure.
   ios:
     needs:
+      - ios-circuits
       - ios-tests
       - ios-builds
       - ios-card-proof-build
@@ -561,9 +668,10 @@ jobs:
         run: printf 'ios-card-proof %s / ios-card-proof-verify %s\n' "$CARD_PROOF" "$PROOF_VERIFICATION" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Require the simulator tests, archives, proof build, first record and Linux verification
         env:
+          CIRCUITS: ${{ needs.ios-circuits.result }}
           TESTS: ${{ needs.ios-tests.result }}
           BUILDS: ${{ needs.ios-builds.result }}
           PROOF_BUILD: ${{ needs.ios-card-proof-build.result }}
           CARD_PROOF: ${{ needs.ios-card-proof.result }}
           PROOF_VERIFICATION: ${{ needs.ios-card-proof-verify.result }}
-        run: echo "ios-tests ended with $TESTS, ios-builds with $BUILDS, ios-card-proof-build with $PROOF_BUILD" && [ "$TESTS" = success ] && [ "$BUILDS" = success ] && [ "$PROOF_BUILD" = success ] && [ "$CARD_PROOF" = success ] && [ "$PROOF_VERIFICATION" = success ]
+        run: echo "ios-circuits ended with $CIRCUITS, ios-tests with $TESTS, ios-builds with $BUILDS, ios-card-proof-build with $PROOF_BUILD" && [ "$CIRCUITS" = success ] && [ "$TESTS" = success ] && [ "$BUILDS" = success ] && [ "$PROOF_BUILD" = success ] && [ "$CARD_PROOF" = success ] && [ "$PROOF_VERIFICATION" = success ]

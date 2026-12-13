@@ -304,6 +304,27 @@ test("full-flow: a run of another event, branch, commit, file or repository is n
   }
 });
 
+test("full-flow: a successful supplemental Android flow cannot qualify the commit for app upload", async (t) => {
+  const c = checkout(t);
+  const head = c.commits[3]!;
+  // A reusable workflow's run belongs to its caller, even on a push to main.
+  const candidate = run(head, { id: 200, path: ".github/workflows/checks-verified.yml" });
+  for (const [native, outcome, state] of [
+    [[], "undecided", undefined],
+    [[run(head, { conclusion: "cancelled" })], "undecided", undefined],
+    [[run(head, { conclusion: "failure" })], "failure", "failure"],
+    [[run(head)], "success", "success"],
+  ] as const) {
+    const gh = github();
+    gh.runs.push(list(candidate, ...native));
+    const result = await fullFlow(options(c, gh, IOS(), { androidOnGithub: { wait: 20, every: 1 } }));
+    assert.equal(result.outcome, outcome);
+    assert.equal(gh.latest(head)?.state, state);
+    assert.ok(gh.calls.some(({ path }) => path ===
+      `repos/iamreal-tw/iamreal/actions/workflows/android-flow.yml/runs?head_sha=${head}&event=push&branch=main&per_page=100`));
+  }
+});
+
 test("full-flow: of several runs of main's push on the commit the latest counts, and one running again has no result until it ends", async (t) => {
   const c = checkout(t);
   const head = c.commits[3]!;

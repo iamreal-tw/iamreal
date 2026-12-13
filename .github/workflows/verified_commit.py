@@ -19,6 +19,7 @@ ANDROID = "android-flow.yml"
 # before claiming absence or attributing a cancellation.
 ANDROID_POLICIES = {
     "c3f5eaa72e5442b7cc10814072b05caa92f4569be6cbf2156e73593de0a5815d": "android-flow-refs/heads/main",
+    "74fb64e86af720d6d78410d444a2f81774bbcd5a4c265f6b25077605f79b36e4": "android-flow-refs/heads/main",
 }
 IDS = {FULL: FULL_ID, ANDROID: 440151146}
 FILES = ("checks.yml", "checks-browser.yml", "checks-ios.yml", ANDROID, "checks-circuits.yml")
@@ -28,7 +29,8 @@ SHA = r"[0-9a-f]{40}"
 CHECKLISTS = {
     1: "d301ae4ba535a7f4c912f750e279616d38a2e44b350ed446f317d60c33cdc5d3",
     2: "3203280f72300a1590f3aa6f39accce4067797edfd5e0cf82ca189956f80794c",
-    3: "257f9e668185bc7e6d7c432ff588d1de117c095f735502a1de75dc49afbbf2ef",
+    3: "b1bc4d3842599b7a5746cb2411b3f8015093385c09b43b8414e75dcd7f422c5d",
+    4: "4fa9f7084ec2fec1c75d5f8e7fd9b084e6316e0cb3aa32be0a72f38dc93928b7",
 }
 
 

@@ -66,9 +66,10 @@ const requiredCommands: Record<string, string[]> = {
   "device-core": ["cargo test --locked"],
   "android-apk": ["./gradlew --no-daemon build"],
   "android-jvm": ["./gradlew --no-daemon :app:test"],
-  "ios-tests": ["xcodebuild -project", "./check-app-test.sh"],
-  "ios-builds": ["xcodebuild -project", "./archive.sh", "./check-archive-test.sh"],
-  "ios-card-proof-build": ["xcodebuild -project"],
+  "ios-circuits": ["artifact-cache.py stage"],
+  "ios-tests": ["artifact-cache.py install", "xcodebuild -project", "./check-app-test.sh"],
+  "ios-builds": ["artifact-cache.py install", "xcodebuild -project", "./archive.sh", "./check-archive-test.sh"],
+  "ios-card-proof-build": ["artifact-cache.py install", "xcodebuild -project"],
   "ios-card-proof": ["test-proof-randomness.mjs", "test/app-backend.ts first"],
   "ios-card-proof-verify": ["verify-ios-proofs.ts"],
   ios: ["ios-tests ended with"],
@@ -267,6 +268,8 @@ test("unrelated results neither block a full round nor stand in for it", () => {
 test("removing a required step from the checklist itself breaks the workflow contract", () => {
   for (const [file, name, step] of [
     ["checks.yml", "typescript", "Require all three candidate parts"],
+    ["checks-ios.yml", "ios-circuits", "Stage only the verified proving keys and witness files"],
+    ["checks-ios.yml", "ios-tests", "Verify and install the circuit inputs for build-core.sh"],
     ["checks-ios.yml", "ios-tests", "check-app.sh turns away what it should"],
     ["checks-ios.yml", "ios-builds", "check-archive.sh turns away what it should, on the production app's archive"],
     ["checks-ios.yml", "ios-builds", "check-archive.sh turns away what it should, on the test app's archive"],

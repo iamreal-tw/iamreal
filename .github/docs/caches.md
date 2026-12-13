@@ -119,9 +119,12 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 |---|---|
 | `checks.yml` 的 `android-apk` 和 `android-jvm`、`cache.yml` 的 `cache-android` | PK、Witness |
 | `checks.yml` 的 `device-core` 和 `go-container`、`android-flow.yml` 的 `build-app`、`cache.yml` 的 `cache-device-core` | PK、VK、Witness |
+| `checks-ios.yml` 的 `ios-circuits`（Linux） | PK、Witness |
 | `checks.yml` 的 `go-tests`、`checks-ios.yml` 的 `ios-card-proof-verify`（Linux） | VK |
 
 鍵含格式版號、組別、寫入端 runner 標籤和架構、Node 版本及重建輸入的雜湊。兩個存 Cargo 或 Gradle 快取的工作等寫入工作結束後，走同一套還原流程。PR 及合併佇列的檢查唯讀。各組先還原到 runner 暫存的獨立目錄，每組最多五分鐘。還原後先檢查 checkout 的受版控檔。若有變動，記錄檔名、還原這些檔並走重建。需要的組別都精確命中，且相對路徑、一般檔案類型和 SHA-256 全部吻合後，才把檔案以唯讀權限放到建置使用的位置。期望值取自 checkout 的 `artifacts.sha256`、`witness-cpp.sha256`、`spec/proof-verification.md` 和 `web/scripts/build-wasm.sh`。
+
+`checks-ios.yml` 在 Linux 一次備好兩代的 PK 和 Witness。任一組未命中或驗證失敗就用 `--artifacts-only` 重建。只把核對過的兩組檔案上傳為同一輪的產物。三個 Mac 工作依上傳端傳回的 ID 下載，各自用 checkout 的固定雜湊再驗一次，缺檔或不符就停止。Rust、C++ 和 GMP 仍由各工作為自己的 SDK 編譯。每日 iOS 完整流程仍自行重建電路。
 
 鍵漏列輸入時，每個還原檔仍須通過 checkout 的固定 SHA-256 核對。熱命中可能掩蓋冷重建會失敗的情況，例如編譯腳本只掉了執行位元，要等 `checks-circuits` 從原始碼重建或下一次換鍵時才會發現。
 

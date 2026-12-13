@@ -1850,7 +1850,7 @@ const DRAFT_AWARE_PR_TYPES = ["opened", "synchronize", "reopened", "ready_for_re
 const candidateJobs: Record<string, string[]> = {
   "checks.yml": ["changes", ...Object.keys(GATED_JOBS)],
   "checks-browser.yml": ["changes", "browser-tests", "browser"],
-  "checks-ios.yml": ["changes", "ios-tests", "ios-builds", "ios-card-proof-build", "ios-card-proof", "ios-card-proof-verify", "ios"],
+  "checks-ios.yml": ["changes", "ios-circuits", "ios-tests", "ios-builds", "ios-card-proof-build", "ios-card-proof", "ios-card-proof-verify", "ios"],
   "checks-circuits.yml": ["circuits"],
 };
 
@@ -1859,12 +1859,15 @@ export function candidateCallProblems(file: string, jobs: YamlMap): string[] {
   if (file !== "checks-verified.yml") return ["unexpected caller"];
   const calls = Object.entries(jobs).filter(([, job]) => isMap(job) && job.uses !== undefined);
   const problems: string[] = [];
-  if (calls.length !== Object.keys(candidateJobs).length) problems.push("expected four calls");
-  for (const child of Object.keys(candidateJobs)) {
+  const children = Object.keys(candidateJobs);
+  if (jobs["android-flow"] !== undefined) children.push(ANDROID_FLOW_WORKFLOW);
+  if (calls.length !== children.length) problems.push("unexpected number of candidate calls");
+  for (const child of children) {
     const id = child.slice(0, -4);
     const expected = {
       name: child,
       needs: "verified-plan",
+      ...(child === ANDROID_FLOW_WORKFLOW ? { if: "needs.verified-plan.outputs.android == 'supplement'" } : {}),
       ...(child === "checks-circuits.yml" ? { if: "needs.verified-plan.outputs.cold_rebuild == 'true'", "cache-mode": "none" } : {}),
       uses: `./.github/workflows/${child}`,
       with: { candidate: "${{ needs.verified-plan.outputs.sha }}" },
@@ -1875,6 +1878,12 @@ export function candidateCallProblems(file: string, jobs: YamlMap): string[] {
 }
 
 function candidateProblems(file: string, doc: YamlMap, jobs: YamlMap): string[] {
+  if (file === ANDROID_FLOW_WORKFLOW) {
+    const call = { inputs: { candidate: { required: "true", type: "string" } } };
+    // levelTwoProblems checks the native PR and push details.
+    return isMap(doc.on) && same(events(doc.on).sort(), ["pull_request", "push", "workflow_call"]) &&
+      same(doc.on.workflow_call, call) ? [] : ["unexpected Android triggers or candidate interface"];
+  }
   const required = candidateJobs[file];
   if (!required) return events(doc.on).includes("workflow_call") ? ["unexpected workflow_call"] : [];
   const problems: string[] = [];
@@ -1987,6 +1996,7 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
       p("the push trigger is not main with the paths in test/workflows.ts");
     }
     if (pushPaths === undefined && isMap(push) && push.paths !== undefined) p("paths on push, so that a commit of main has no run");
+    else if (f === ANDROID_FLOW_WORKFLOW && !same(push, { branches: ["main"] })) p("full-flow needs every push to main");
   }
   const lists = f === CHECKS_WORKFLOW ? checkPaths : CHANGES_LISTS[f];
   if (lists !== undefined) {
