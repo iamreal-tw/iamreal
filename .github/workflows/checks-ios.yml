@@ -13,7 +13,7 @@
 # always run. The checks on the actual simulator builds and archives run
 # every time the workflow runs (#1084).
 #
-# PRs run on app, circuit, protocol, app API and cache input changes.
+# PRs run on app, circuit, protocol, app API, iOS test tool and cache input changes.
 # The broader main push filter still covers the local Worker and verifier.
 
 # The same rules as checks.yml, but not on merge_group: this does not run in
@@ -75,6 +75,9 @@ on:
       - docs/api/card-proof/face-preview.md
       - web/circuits/**
       - web/scripts/build-wasm.sh
+      - web/test/app-backend.ts
+      - web/test/verify-ios-proofs.ts
+      - worker/test/ios-proof-recording.ts
       - worker/src/api.ts
       - worker/src/submission.ts
       - worker/src/record-proof.ts

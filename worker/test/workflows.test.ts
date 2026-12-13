@@ -2946,7 +2946,8 @@ test("only the app, circuit inputs, protocol and app-facing Worker API trigger i
     "worker/admin-ui/accounts.css", "worker/scripts/admin-assets.ts", "worker/src/for-studio.ts", "worker/src/studio-listing.ts",
     "worker/test/pages.test.ts", "worker/test/build.ts", "worker/test/crls.ts", "worker/test/face-pictures.ts",
     "worker/test/harness.ts", "worker/test-build/index.ts", "worker/site/_headers", "worker/wrangler.jsonc",
-    "worker/src/future.ts", "studio/package.json", "web/test/app-backend.ts", "pnpm-lock.yaml", "cmd/iamreal-verify/main.go",
+    "worker/src/future.ts", "studio/package.json", "web/test/e2e/redacted-slot.ts", "web/test/e2e/worker-site.ts",
+    "web/test/fixtures/world.ts", "pnpm-lock.yaml", "cmd/iamreal-verify/main.go",
   ]) {
     assert.equal(matchesPaths(pr, path), false, path);
     assert.equal(matchesPaths(push, path), true, path);
@@ -2955,6 +2956,7 @@ test("only the app, circuit inputs, protocol and app-facing Worker API trigger i
   for (const path of [
     "design/copy/app.json", "design/copy/app.md", "design/copy/card-proof.json", "design/copy/card-proof.md",
     "design/copy/card-proof/6-hang.md", "design/screens/proof-og-image.png", "docs/api/card-proof/face-preview.md",
+    "web/test/app-backend.ts", "web/test/verify-ios-proofs.ts", "worker/test/ios-proof-recording.ts",
     "worker/src/api.ts", "worker/src/submission.ts", "worker/src/record-proof.ts", "worker/src/proof-log.ts",
     "worker/src/card-faces.ts", "worker/src/faces.ts", "worker/src/pages/card-image.ts", "worker/src/pages/proof.ts",
     "worker/src/settings.ts", "worker/src/card-proofs-switch.ts", "worker/src/page-data.ts", "worker/src/slot-json.ts",
