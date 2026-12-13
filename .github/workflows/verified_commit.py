@@ -16,7 +16,9 @@ FULL_ID = None
 ANDROID = "android-flow.yml"
 # Reviewed push trigger and concurrency group. An edit requires rechecking both
 # before claiming absence or attributing a cancellation.
-ANDROID_POLICY = "c3f5eaa72e5442b7cc10814072b05caa92f4569be6cbf2156e73593de0a5815d"
+ANDROID_POLICIES = {
+    "c3f5eaa72e5442b7cc10814072b05caa92f4569be6cbf2156e73593de0a5815d": "android-flow-refs/heads/main",
+}
 IDS = {FULL: FULL_ID, ANDROID: 440151146}
 FILES = ("checks.yml", "checks-browser.yml", "checks-ios.yml", ANDROID, "checks-circuits.yml")
 HERE = Path(__file__).resolve().parent
@@ -210,9 +212,11 @@ def plan_of(jobs, sha, version):
     return Plan(None if record[2] == "-" else record[2], record[4] == "cold", record[5])
 
 
-def reviewed_trigger(sha):
+def reviewed_group(sha):
     workflow = git("show", f"{sha}:.github/workflows/{ANDROID}")
-    return hashlib.sha256(workflow).hexdigest() == ANDROID_POLICY
+    group = ANDROID_POLICIES.get(hashlib.sha256(workflow).hexdigest())
+    require(group)
+    return group
 
 
 def replacement_id(current):
@@ -234,7 +238,7 @@ def native_result(sha, group, history):
                 require(number(rid) and not jobs and current["run_attempt"] == 1, "cancellation_unattributed")
                 newer = [r for r in runs(ANDROID) if r["id"] == rid]
                 require(len(newer) == 1 and newer[0]["head_sha"] in history[:history.index(sha)]
-                        and reviewed_trigger(sha) and reviewed_trigger(newer[0]["head_sha"]), "unconfirmed_replacement")
+                        and reviewed_group(sha) == reviewed_group(newer[0]["head_sha"]), "unconfirmed_replacement")
                 return dict(verdict("superseded", "superseded_before_start", sources),
                             replacement=dict(source(newer[0]), sha=newer[0]["head_sha"]))
             if state != "success":
@@ -258,8 +262,7 @@ def absence(sha, history):
     index = history.index(sha)
     if not pushes.intersection(history[:index]) or not pushes.intersection(history[index+1:]):
         return "insufficient_evidence"
-    if not reviewed_trigger(sha):
-        return "insufficient_evidence"
+    reviewed_group(sha)
     path = f"runs?head_sha={sha}&event=push&branch=main"
     require(not pages(f"workflows/{IDS[ANDROID]}/{path}", "workflow_runs"), "conflicting_runs")
     rows = pages(path, "workflow_runs")

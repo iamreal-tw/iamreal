@@ -1,6 +1,7 @@
 // Run the actual CLI in a temporary first-parent history. Only this copy has a
 // registered full workflow. The gh substitute has no network or credentials.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,6 +16,7 @@ const repo = { full_name: "iamreal-tw/iamreal" };
 const android = "android-flow.yml";
 const full = "checks-verified.yml";
 const version = checklist.version;
+type Checklist = { version: number; workflows: Record<string, Record<string, string[]>> };
 const screens = ["home-phone.png", "home-desktop.png"];
 const workflow = (name: string) => name === android ? 440151146 : 42;
 function run(sha: string, id = 10, file = full) {
@@ -25,14 +27,14 @@ function run(sha: string, id = 10, file = full) {
 }
 type Run = ReturnType<typeof run>;
 const step = (name: string) => ({ name, status: "completed", conclusion: "success" });
-function jobs(r: Run, base = "-", cold = true, source = "20.1") {
+function jobs(r: Run, base = "-", cold = true, source = "20.1", snapshot: Checklist = checklist) {
   const native = r.path.endsWith("/" + android);
   const entries: [string, string[]][] = [];
   if (!native) {
-    entries.push(["verified-plan", [`sha=${r.head_sha} base=${base} version=${version} circuits=${cold ? "cold" : "reuse"} android=${source}`]]);
+    entries.push(["verified-plan", [`sha=${r.head_sha} base=${base} version=${snapshot.version} circuits=${cold ? "cold" : "reuse"} android=${source}`]]);
     entries.push(["verified", ["Complete verified round"]]);
   }
-  for (const [file, group] of Object.entries(checklist.workflows)) {
+  for (const [file, group] of Object.entries(snapshot.workflows)) {
     if (native && file !== android || !native && file === android && source !== "supplement") continue;
     if (!cold && file === "checks-circuits.yml") continue;
     for (const [name, items] of Object.entries(group)) {
@@ -265,7 +267,7 @@ test("other sources, mixed attempts, partial results and an unsupported plan do 
   screen.conclusion = "success";
   const plan = list[0]!.steps[0]!;
   const original = plan.name;
-  for (const value of [original.replace("sha=", "dry-run sha="), original.replace("version=2", "version=1"),
+  for (const value of [original.replace("sha=", "dry-run sha="), original.replace(`version=${version}`, `version=${version + 1}`),
     original.replace("20.1", "20.2"), original.replace("cold", "reuse")]) {
     plan.name = value;
     assert.equal(read().state, "unknown");
@@ -404,4 +406,45 @@ test("a schedule at a different default head cannot be silently excluded from su
   const scheduled = { ...run(upper), event: "schedule" };
   add(scheduled, jobs(scheduled, "-", true, "supplement"));
   assert.equal(query("android", upper, s).supplement.reason, "wrong_source");
+});
+
+test("every registered checklist replays against its own historical jobs", (t) => {
+  const versions: number[] = JSON.parse(execFileSync("python3", ["-I", "-B", "-c",
+    'import json,runpy,sys; print(json.dumps(sorted(runpy.run_path(sys.argv[1])["CHECKLISTS"])))',
+    join(root, folder, "verified_commit.py")], { encoding: "utf8" }));
+  assert.equal(versions.at(-1), version);
+  const { write, commit, add, query } = fixture(t);
+  for (const v of versions) {
+    const snapshot: Checklist = v === version ? checklist : JSON.parse(
+      readFileSync(join(root, "worker/test", `verified-checklist.v${v}.json`), "utf8"));
+    assert.equal(snapshot.version, v);
+    write("worker/test/verified-checklist.json", JSON.stringify(snapshot));
+    const sha = commit();
+    const round = run(sha, v * 10);
+    const native = run(sha, v * 10 + 1, android);
+    add(round, jobs(round, "-", true, `${native.id}.1`, snapshot));
+    add(native, jobs(native, "-", true, "", snapshot));
+    const result = query("exact", sha);
+    assert.equal(result.state, "success", JSON.stringify(result));
+    assert.equal(result.version, v);
+  }
+});
+
+test("both reviewed trigger revisions must map to the same concurrency group", (t) => {
+  const { s, add, query, commit, write } = fixture(t);
+  const modified = readFileSync(join(root, folder, android), "utf8") + "\n# test revision\n";
+  write(join(folder, android), modified);
+  const newer = commit();
+  add({ ...run(s, 20, android), conclusion: "cancelled" }, []);
+  add(run(newer, 21, android));
+  const reader = join(folder, "verified_commit.py");
+  const script = readFileSync(join(root, reader), "utf8")
+    .replace("def replacement_id(current):", "def replacement_id(current):\n    return 21");
+  write(reader, script);
+  assert.equal(query("android", newer, s).state, "unknown");
+  const digest = createHash("sha256").update(modified).digest("hex");
+  for (const group of ["other", "android-flow-refs/heads/main"]) {
+    write(reader, script.replace("ANDROID_POLICIES = {", `ANDROID_POLICIES = {\n    "${digest}": "${group}",`));
+    assert.equal(query("android", newer, s).state, group === "other" ? "unknown" : "superseded");
+  }
 });

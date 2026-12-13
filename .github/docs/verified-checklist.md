@@ -92,9 +92,11 @@ printf '{"main":"%s","sha":"%s","version":%s}\n' "$MAIN" "$S" "$VERSION" | bash 
 
 #### 哪些證據可以用
 
-從受審查的工作樹執行[判定程式](../workflows/verified_commit.py)與同版的範圍判定。需有 Git、Python 3、已能讀取本庫 Actions 的 GitHub CLI。程式只用 GET，從 S 讀取清單和截圖表等資料，不切換分支或執行 S 的程式。清單版本和內容摘要一起登記，摘要取 Python 的 `hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()`。改版要保留舊版摘要供回查。
+從受審查的工作樹執行[判定程式](../workflows/verified_commit.py)與同版的範圍判定。需有 Git、Python 3、已能讀取本庫 Actions 的 GitHub CLI。程式只用 GET，從 S 讀取清單和截圖表等資料，不切換分支或執行 S 的程式。清單版本和內容摘要一起登記，摘要取 Python 的 `hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()`。每張升版的 PR 都要在同一張 PR 將新版本號和排序後的摘要加入 `CHECKLISTS`，保留舊版登記，並把升版前的清單原樣存入 `worker/test/verified-checklist.v<舊版號>.json`。契約測試會從登記表逐版重播，最新版直接讀現行清單。
 
-只查本庫對 main 的推送，核對工作流程 ID 和路徑、來源庫、分支、提交及每次嘗試。以每頁 100 筆讀完執行與工作，總筆數變動、重複 ID、缺頁、[篩選查詢達到 1,000 筆上限](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow)都停下。最後重查執行，避免讀工作時換了嘗試。每次嘗試都須完整且一致。同版多輪有歧義時也停下。`latest` 略過未驗、還在跑和實質失敗的版本，遇到證據不明就回報，不能拿早一版成功代替。
+Android 只查本庫對 main 的推送。完整入口查主線所有事件，遇到無法核實的來源就停止。兩者都核對工作流程 ID 和路徑、來源庫、分支、提交及每次嘗試。以每頁 100 筆讀完執行與工作，總筆數變動、重複 ID、缺頁、[篩選查詢達到 1,000 筆上限](https://docs.github.com/en/rest/actions/workflow-runs#list-workflow-runs-for-a-workflow)都停下。最後重查執行，避免讀工作時換了嘗試。每次嘗試都須完整且一致。同版多輪有歧義時也停下。`latest` 略過未驗、還在跑和實質失敗的版本，遇到證據不明就回報，不能拿早一版成功代替。
+
+修改 Android 觸發檔時，同一張 PR 要重新審查推送條件和併行群組，將檔案原始位元組的 SHA-256 及主線群組加入 `ANDROID_POLICIES`，保留舊版並測試兩版。未登記的版本不能證明缺席或取代。跨版查取代者，兩次推送還要對應同一群組。
 
 Android 原生推送固定查 `android-flow.yml`（440151146）。[既有成功執行](https://github.com/iamreal-tw/iamreal/actions/runs/49136128357/attempts/1)可核對來源、嘗試編號、11 個工作及彙整步驟。[取消的執行](https://github.com/iamreal-tw/iamreal/actions/runs/49111782557)沒有工作，雖有同組較新推送，回應沒有取消原因。無法排除人工取消，回 `unknown / cancellation_unattributed`。保留 `superseded` 給能證明取消原因的來源，還要查原執行從未啟動工作，取代者同組且在第一父系較新。現有 API 不能單憑時間先後取得這個結果。
 
