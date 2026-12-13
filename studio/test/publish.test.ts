@@ -4,6 +4,7 @@ import { after, before, test } from "node:test";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { block } from "../../worker/test/copy.ts";
 import { darkPicture, lightPicture } from "../../worker/test/face-pictures.ts";
+import { START, mustSubmit, newCard, publishG3, sub } from "../../worker/test/records.ts";
 import type { TestWorker } from "../../worker/test/harness.ts";
 import { publicationPage, submitPage, workPage } from "../src/work-pages.ts";
 import type { Work } from "../src/work.ts";
@@ -409,5 +410,141 @@ test("disabling a designer invalidates a previously opened confirmation", async 
     assert.equal((await post("/admin/designers/disable", { email: "alice@example.com", confirm: "yes" }, { "Cf-Access-Jwt-Assertion": jwt })).status, 303);
     assert.equal((await post(path + "/takedown", { version: "1", action: "confirm" })).headers.get("location"), "/login");
     assert.equal((await backEnd.faces.now()).faces[0]?.unlistedAt, null);
+  });
+});
+
+function relistFields(form: string) {
+  const value = (name: string) => new RegExp('name="' + name + '" value="([^"]+)"').exec(form)![1]!;
+  return { ...consent, revision: value("revision"), version: value("version"), restoreVersion: value("restoreVersion"), subject: "plants" };
+}
+
+test("relisting takes fresh consent for the exact removal, topics and terms and mails once", async () => {
+  await withWorkers(async backEnd => {
+    const path = await draft();
+    assert.equal((await post(path + "/submit", consent)).status, 303);
+    await studio.mails();
+    const remove = (version: string) => post(path + "/takedown", { action: "confirm", version });
+    const url = path + "/relist?state=unlisted";
+    assert.equal((await remove("1")).status, 303);
+    assert.ok((await page(path + "?state=unlisted")).includes(url));
+    const form = await page(url);
+    const copy = block("studio-publish.md", "重新上架");
+    for (const line of copy) assert.ok(form.includes(line), line);
+    const fields = relistFields(form);
+    const { subject, ...unchecked } = fields;
+    assert.ok(subject && (await (await post(url, unchecked)).text()).includes('role="alert">' + copy[3]));
+    for (const box of ["agree", "rights"]) assert.ok(form.includes('name="' + box + '" value="yes" required>'));
+    for (const paragraph of publicationText) assert.ok(form.includes("<p>" + paragraph + "</p>"));
+    for (const patch of [{ rights: "" }, { agree: "" }, { version: "1" }, { revision: "2" }, { publish: "bob" },
+      { terms: TERMS_SHA256 }, { subject: "" }, { subject: "official" }, { picture: "different" }] as Record<string, string>[]) {
+      assert.ok((await post(url, { ...fields, ...patch })).status >= 400);
+    }
+    await studio.setBackEnd(null);
+    const other = await signup("bob");
+    const waiting = await signup("carol", false);
+    await studio.setBackEnd("real");
+    assert.equal((await post(url, fields, other)).status, 404);
+    assert.equal((await post(url, fields, waiting)).headers.get("location"), "/");
+    await studio.setSettings({ REVIEW });
+    assert.ok(!(await page(path)).includes("/relist"));
+    assert.ok((await post(url, fields)).status >= 400);
+    await studio.setSettings(enabled);
+    assert.equal((await studio.stored()).publications.length, 1);
+    assert.ok((await backEnd.faces.now()).faces[0]?.unlistedAt);
+    const both = await Promise.all([post(url, fields), post(url, fields)]);
+    assert.ok(both.some(r => r.headers.get("location") === path + "?state=unlisted"));
+    assert.equal((await backEnd.faces.now()).faces[0]?.unlistedAt, null);
+    assert.equal((await studio.mails()).length, 1);
+    assert.equal((await remove("3")).status, 303);
+    assert.equal((await post(url, fields)).status, 409);
+    assert.ok((await backEnd.faces.now()).faces[0]?.unlistedAt);
+    assert.deepEqual((await studio.stored()).publications.map(p => p.result).sort(), ["listed", "relisted"]);
+    assert.deepEqual(await studio.mails(), []);
+  });
+});
+
+const updated = [...publicationText, "新版條款。"];
+const nextEdition = { REVIEW, publicationText: updated, SELF_PUBLISH_TERMS_SHA256: createHash("sha256").update(updated.join("")).digest("hex") };
+
+test("an unwritten relisting cannot reuse consent when only the studio has updated terms", async () => {
+  await withWorkers(async backEnd => {
+    const path = await draft();
+    assert.equal((await post(path + "/submit", consent)).status, 303);
+    // Keep the shared picture public so the failed PUT is the listing itself.
+    assert.equal((await post((await draft()) + "/submit", consent)).status, 303);
+    await studio.mails();
+    assert.equal((await post(path + "/takedown", { action: "confirm", version: "1" })).status, 303);
+    const url = path + "/relist";
+    const fields = relistFields(await page(url));
+    await backEnd.faces.failWrites("before");
+    try {
+      assert.ok((await (await post(url, fields)).text()).includes(unconfirmed!));
+    } finally {
+      await backEnd.faces.failWrites(false);
+    }
+    await studio.setSettings(nextEdition);
+    assert.equal((await post(url, { action: "retry", revision: fields.revision })).status, 409);
+    assert.equal((await backEnd.faces.now()).faces.filter(f => f.unlistedAt).length, 1);
+    assert.deepEqual((await studio.stored()).publications.map(p => p.result).sort(), ["listed", "listed", "refused"]);
+    assert.deepEqual(await studio.mails(), []);
+    const form = await page(url);
+    assert.ok(form.includes(nextEdition.SELF_PUBLISH_TERMS_SHA256));
+    assert.ok(!form.includes(" checked required"));
+  });
+});
+
+test("a credit changed only at the back end invalidates the form and hides the old signature", async () => {
+  await withWorkers(async backEnd => {
+    const path = await draft();
+    assert.equal((await post(path + "/submit", consent)).status, 303);
+    assert.equal((await post(path + "/takedown", { action: "confirm", version: "1" })).status, 303);
+    const url = path + "/relist";
+    const fields = relistFields(await page(url));
+    const { designer } = (await backEnd.faces.now()).faces[0]!;
+    await backEnd.setVerifier("stand-in");
+    await backEnd.setClock(START);
+    await mustSubmit(backEnd, await sub(backEnd, newCard(), await publishG3(backEnd), "threads:bob"), "threads first");
+    const changed = await backEnd.fetch("/__test/faces/change-designer-threads", { method: "POST", body: JSON.stringify([designer, "bob"]) });
+    assert.equal(await changed.json(), "saved");
+    assert.equal((await post(url, fields)).status, 409);
+    assert.ok(!(await page(path)).includes(url));
+    assert.equal((await studio.stored()).publications.length, 1);
+    assert.ok((await backEnd.faces.now()).faces[0]!.unlistedAt);
+  });
+});
+
+test("relisting recovers the original grant after a lost append without another line or mail", async () => {
+  await withWorkers(async backEnd => {
+    const path = await draft();
+    assert.equal((await post(path + "/submit", consent)).status, 303);
+    await studio.mails();
+    assert.equal((await post(path + "/takedown", { action: "confirm", version: "1" })).status, 303);
+    const url = path + "/relist";
+    const fields = relistFields(await page(url));
+    const { revision } = fields;
+    await backEnd.faces.failWrites("unconfirmed");
+    try {
+      assert.ok((await (await post(url, fields)).text()).includes(unconfirmed!));
+    } finally {
+      await backEnd.faces.failWrites(false);
+    }
+    await studio.setSettings(nextEdition);
+    assert.ok((await page(path)).includes(checkResult!));
+    const before = (await backEnd.files("faces/index.jsonl"))[0]!.bytes;
+    const check = await post(url, { action: "check", revision });
+    assert.ok((await check.text()).includes(retryPublication!));
+    assert.ok((await backEnd.faces.now()).faces[0]!.unlistedAt);
+    assert.deepEqual(await studio.mails(), []);
+    const retry = () => post(url, { action: "retry", revision });
+    await Promise.all([retry(), retry()]);
+    assert.equal((await backEnd.faces.now()).faces[0]!.unlistedAt, null);
+    assert.deepEqual((await backEnd.files("faces/index.jsonl"))[0]!.bytes, before);
+    assert.equal((await studio.mails()).length, 1);
+    const stored = await studio.stored();
+    const grant = stored.publications.find(p => p.result === "relisted")!;
+    assert.equal(grant.confirmed, time.getTime());
+    assert.equal(grant.terms, terms);
+    assert.equal(grant.revision, Number(revision));
+    assert.equal(stored.publications.length, 2);
   });
 });

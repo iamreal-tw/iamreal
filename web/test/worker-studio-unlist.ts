@@ -3,7 +3,7 @@ import { block } from "../../worker/test/copy.ts";
 import { loads, type StudioBrowser } from "./worker-studio-browser.ts";
 
 /** Continue with the work just published by the designer. */
-export async function unlist(ctx: StudioBrowser, settings: Record<string, unknown>) {
+export async function unlist(ctx: StudioBrowser, settings: Record<string, unknown>, confirmation: () => Promise<void>) {
   const { studio, page, browser, keyPress, baseline, here } = ctx;
   const [, count, unknown, impact, restore, licence, cache] = block("studio.md", "自行下架");
   const [pending] = block("studio.md", "自行下架", 1);
@@ -65,4 +65,50 @@ export async function unlist(ctx: StudioBrowser, settings: Record<string, unknow
   await page.goto(ctx.ORIGIN + "/?state=unlisted");
   assert.ok((await page.text(".work-state")).includes(block("studio-hold.md", "設計師查看限制")[0]!));
   await baseline("unlist-held", { focus: ".wall .works a" });
+  await page.goto(detail);
+  assert.ok(!await ctx.visible("#relist"));
+  await studio.setSettings(settings);
+  await studio.failMail(false);
+  await page.goto(detail + "?state=unlisted");
+  await baseline("relist-entry", { focus: "#relist" });
+  await loads(page, () => keyPress("Enter", 13));
+  const text = await page.text("main");
+  for (const line of block("studio-publish.md", "重新上架")) assert.ok(text.includes(line), line);
+  assert.ok(await ctx.visible(".preview-mark"));
+  await baseline("relist-confirm", { focus: "[name=subject]" });
+  for (let i = 0; i < 30 && !await page.eval('document.activeElement.matches(".terms")'); i++) await keyPress("Tab", 9);
+  assert.ok(await page.eval('document.activeElement.matches(".terms:focus-visible")'));
+  await keyPress("Tab", 9);
+  assert.ok(await page.eval('document.activeElement.matches("[name=rights]:focus-visible")'));
+  await confirmation();
+  const blank = () => page.eval('!document.querySelector("[name=rights]:checked, [name=agree]:checked")');
+  assert.ok(await blank());
+  const submit = async () => {
+    await page.click("[name=rights]");
+    await page.click("[name=agree]");
+    await loads(page, () => page.click("#work-submit button"));
+  };
+  await studio.setSettings({ ...settings, TEST_TOPICS: "empty" });
+  await submit();
+  assert.equal(await page.text("[role=alert]"), block("studio-topics.md", "分類提示")[1]);
+  assert.equal(await page.eval('document.querySelectorAll("[role=alert]").length'), 1);
+  await baseline("relist-stale", { error: "[role=alert]" });
+  assert.ok(await blank());
+  assert.ok(await page.eval('document.querySelector("#work-submit button").disabled'));
+  await studio.setSettings({ ...settings, TEST_RELIST_LOST: true });
+  await loads(page, () => page.click(".work-toolbar a"));
+  assert.equal(await here(), detail + "?state=unlisted#relist");
+  await loads(page, () => page.click("#relist"));
+  await submit();
+  await baseline("relist-pending", { focus: "[value=check]" });
+  await studio.setSettings(settings);
+  await loads(page, () => keyPress("Enter", 13));
+  await baseline("relist-retry", { focus: "[value=retry]" });
+  await loads(page, () => keyPress("Enter", 13));
+  assert.equal(await here(), detail + "?state=unlisted");
+  const sent = await studio.askedOfBackEnd();
+  assert.deepEqual(sent.map(r => r.method), ["relist", "relistStatus", "relistStatus", "relist"]);
+  assert.deepEqual(sent[0], sent[3]);
+  assert.deepEqual(Object.keys(sent[0]!).sort(), ["agree", "categories", "code", "designer", "method", "operation", "restoreVersion", "rights", "terms", "version"]);
+  await baseline("relist-done", { focus: 'a[href*="/faces/d-standin0"]' });
 }

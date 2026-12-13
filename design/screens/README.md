@@ -188,6 +188,13 @@ pnpm screens pages    # 只拍訪客的頁面，一分鐘以內
 | `studio-unlist-done-1024.png`、`studio-unlist-done-1440.png`、`studio-unlist-done-1920.png` | 自行下架後的作品詳情 | 實作版 |
 | `studio-unlist-wall-1024.png`、`studio-unlist-wall-1440.png`、`studio-unlist-wall-1920.png` | 作品牆列出自行下架的作品 | 實作版 |
 | `studio-unlist-held-1024.png`、`studio-unlist-held-1440.png`、`studio-unlist-held-1920.png` | 自行下架後又受限制，作品牆優先標示限制 | 實作版 |
+| `studio-relist-entry-1024.png`、`studio-relist-entry-1440.png`、`studio-relist-entry-1920.png` | 自行下架後可重新上架的作品詳情 | 實作版 |
+| `studio-relist-confirm-1024.png`、`studio-relist-confirm-1440.png`、`studio-relist-confirm-1920.png` | 重新上架前核對原作、署名與分類 | 實作版 |
+| `studio-relist-rights-1024.png`、`studio-relist-rights-1440.png`、`studio-relist-rights-1920.png` | 現行條款與兩項未勾選的授權確認 | 實作版 |
+| `studio-relist-stale-1024.png`、`studio-relist-stale-1440.png`、`studio-relist-stale-1920.png` | 分類失效後重新選擇與授權 | 實作版 |
+| `studio-relist-pending-1024.png`、`studio-relist-pending-1440.png`、`studio-relist-pending-1920.png` | 重新上架結果待查詢 | 實作版 |
+| `studio-relist-retry-1024.png`、`studio-relist-retry-1440.png`、`studio-relist-retry-1920.png` | 查詢後可重試同一次重新上架 | 實作版 |
+| `studio-relist-done-1024.png`、`studio-relist-done-1440.png`、`studio-relist-done-1920.png` | 原卡面重新上架後的公開連結 | 實作版 |
 | `studio-work-in-review-desktop.png`、`studio-work-in-review-phone.png` | 一件作品，送審中 | 實作版 |
 | `studio-work-returned-desktop.png`、`studio-work-returned-phone.png` | 同一件作品，被退回 | 實作版 |
 | `studio-works-listed-desktop.png`、`studio-works-listed-phone.png` | 登入之後，有一件已上架的作品 | 實作版 |
