@@ -1,6 +1,7 @@
 """Read one round of evidence at a time. Never execute anything from S."""
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -277,6 +278,22 @@ def absence(sha, history):
     return "no_native_run" if indexed and index_complete(sha) else "insufficient_evidence"
 
 
+def planning_here(run, jobs):
+    # The reviewed plan is the sole upstream of supplement jobs. Match the
+    # Actions context to the API, never accept a run to exclude on stdin.
+    if (run["run_attempt"] != 1 or run["status"] != "in_progress" or run["conclusion"] is not None
+            or len(jobs) != 1 or jobs[0]["name"] != "verified-plan"
+            or jobs[0]["status"] != "in_progress" or jobs[0]["conclusion"] is not None):
+        return False
+    context = {
+        "GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": REPO, "GITHUB_REF": "refs/heads/main",
+        "GITHUB_WORKFLOW_REF": f"{REPO}/.github/workflows/{FULL}@refs/heads/main",
+        "GITHUB_EVENT_NAME": "push", "GITHUB_SHA": run["head_sha"], "GITHUB_JOB": "verified-plan",
+        "GITHUB_RUN_ID": str(run["id"]), "GITHUB_RUN_ATTEMPT": "1",
+    }
+    return all(os.environ.get(key) == value for key, value in context.items())
+
+
 def supplements(sha, data):
     # Inspect every attempt, including failed rounds. A partial or cancelled
     # supplement must never look like permission to start another one.
@@ -288,6 +305,8 @@ def supplements(sha, data):
             for current, jobs in attempts(run, FULL):
                 parts = [j for j in jobs if j["name"].startswith(ANDROID + " / ")]
                 if not parts:
+                    if planning_here(current, jobs):
+                        continue
                     require(outcome(current) == "success" and
                             plan_of(jobs, sha, data["version"]).android != "supplement", "unconfirmed_supplement")
                     continue
@@ -433,8 +452,10 @@ if __name__ == "__main__":
         request = parsed
         result = query(mode, request)
     except (Unknown, subprocess.SubprocessError, ValueError, OSError, LookupError, TypeError, RecursionError) as error:
+        reason = str(error) if isinstance(error, Unknown) else "insufficient_evidence"
+        if mode == "android":
+            print(json.dumps(dict(query=mode, error=dict(code=reason))))
+            sys.exit(0)
         result = answer(request.get("sha"))
-        result.update(verdict("unknown", str(error) if isinstance(error, Unknown) else "insufficient_evidence"))
-    if mode == "android" and "supplement" not in result:
-        result["supplement"] = verdict("unknown", "insufficient_evidence")
+        result.update(verdict("unknown", reason))
     print(json.dumps(dict(result, query=mode, main=request.get("main"))))

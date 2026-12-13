@@ -22,7 +22,7 @@ const workflow = (name: string) => name === android ? 440151146 : 42;
 function run(sha: string, id = 10, file = full) {
   return {
     id, workflow_id: workflow(file), path: `${folder}/${file}`, repository: repo, head_repository: repo,
-    event: "push", head_branch: "main", head_sha: sha, run_attempt: 1, status: "completed", conclusion: "success",
+    event: "push", head_branch: "main", head_sha: sha, run_attempt: 1, status: "completed", conclusion: "success" as string | null,
   };
 }
 type Run = ReturnType<typeof run>;
@@ -44,7 +44,7 @@ function jobs(r: Run, base = "-", cold = true, source = "20.1", snapshot: Checkl
   }
   return entries.map(([name, items], i) => ({
     id: r.id * 100 + i, name, run_id: r.id, run_attempt: r.run_attempt, head_sha: r.head_sha,
-    head_branch: "main", status: "completed", conclusion: "success", steps: items.map(step),
+    head_branch: "main", status: "completed", conclusion: "success" as string | null, steps: items.map(step),
   }));
 }
 
@@ -100,10 +100,10 @@ with open("pages.json") as f:
     pages[`runs/${r.id}/attempts/${r.run_attempt}/jobs?per_page=100&page=1`] = { total_count: list.length, jobs: list };
     return list;
   }
-  function query(mode: string, main: string, sha = main) {
+  function query(mode: string, main: string, sha = main, context: Record<string, string> = {}) {
     write("pages.json", JSON.stringify(pages));
     const input = { main, ...(mode === "latest" ? {} : { sha }), ...(mode === "android" ? { version } : {}) };
-    const result = spawnSync("bash", [join(folder, "verified-commit.sh"), mode], { cwd, env, input: JSON.stringify(input), encoding: "utf8" });
+    const result = spawnSync("bash", [join(folder, "verified-commit.sh"), mode], { cwd, env: { ...env, ...context }, input: JSON.stringify(input), encoding: "utf8" });
     assert.equal(result.status, 0, result.stderr);
     return JSON.parse(result.stdout);
   }
@@ -449,4 +449,31 @@ test("both reviewed trigger revisions must map to the same concurrency group", (
     write(reader, script.replace("ANDROID_POLICIES = {", `ANDROID_POLICIES = {\n    "${digest}": "${group}",`));
     assert.equal(query("android", newer, s).state, group === "other" ? "unknown" : "superseded");
   }
+});
+
+test("Android query errors are diagnostics without verdicts or a nullable version", (t) => {
+  const { s, query } = fixture(t);
+  assert.deepEqual(query("android", s), { query: "android", error: { code: "api_error" } });
+  assert.deepEqual(query("android", "bad"), { query: "android", error: { code: "invalid_history" } });
+});
+
+test("only the running plan itself can exclude its own not-yet-started supplement", (t) => {
+  const { s, query, add, pages } = fixture(t);
+  add(run(s, 20, android));
+  const round = { ...run(s), status: "in_progress", conclusion: null };
+  const plan = { ...jobs(round)[0]!, status: "in_progress", conclusion: null, steps: [] };
+  add(round, [plan]);
+  const context = {
+    GITHUB_ACTIONS: "true", GITHUB_REPOSITORY: repo.full_name, GITHUB_REF: "refs/heads/main",
+    GITHUB_WORKFLOW_REF: `${repo.full_name}/${folder}/${full}@refs/heads/main`, GITHUB_EVENT_NAME: "push",
+    GITHUB_SHA: s, GITHUB_JOB: "verified-plan", GITHUB_RUN_ID: "10", GITHUB_RUN_ATTEMPT: "1",
+  };
+  const supplement = (env: Record<string, string>) => query("android", s, s, env).supplement.state;
+  assert.equal(supplement({}), "unknown");
+  assert.equal(supplement({ ...context, GITHUB_RUN_ID: "11" }), "unknown");
+  assert.equal(supplement(context), "none");
+  const running = jobs(round, "-", true, "supplement");
+  pages["runs/10/attempts/1/jobs?per_page=100&page=1"] = { total_count: running.length, jobs: running };
+  assert.equal(supplement(context), "in_progress");
+  assert.equal(query("exact", s).state, "in_progress");
 });

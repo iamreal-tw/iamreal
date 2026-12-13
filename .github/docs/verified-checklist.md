@@ -112,3 +112,11 @@ Android 原生推送固定查 `android-flow.yml`（440151146）。[既有成功�
 4. 核對失敗、取消和部分重跑的 jobs API 是否能逐次重現上述明細。另查原生 Android 與補驗能否分辨，確認排程和補驗不會重複送出。無法核對的來源繼續拒絕。
 
 在 `worker/` 執行 `node --experimental-strip-types --test --test-concurrency=1 test/verified-commit.test.ts` 可重播，不連 GitHub。
+
+#### 父流程查自己時怎麼處理
+
+`android` 在查詢本身出錯時只回 `{"query":"android","error":{"code":"api_error"}}` 這種格式，代碼視原因而定。沒有 `state`、`version` 或 `supplement`。呼叫端保留診斷並停止。這與查到一筆取消原因不明的紀錄不同，後者有來源且判定為 `unknown`。
+
+補驗前只允許本輪第一個 attempt 的 `verified-plan` 排除自己尚未啟動的補驗。用 Actions 提供的來源庫、主線、工作流程、事件、SHA、工作、run ID 和 attempt 對照 API。必須仍在執行，且全部工作只有進行中的這一項。不能從輸入指定要略過的執行。其他輪次照查，仍須有可信的保存期和索引證據才能回 `none`。
+
+一旦出現補驗工作就不能略過。本輪子工作結束後，父流程依子工作結果完成，不等待自己的查詢變成成功。整體採認只由本輪結束後的外部 `exact` 查證。演練要核實 `verified-plan` 是所有補驗工作的必要前置工作、執行中的 API 欄位及工作集合和上述條件相符。未核實前不開放。
