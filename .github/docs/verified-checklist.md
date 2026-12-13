@@ -125,7 +125,7 @@ Android 原生推送固定查 `android-flow.yml`（440151146）。[既有成功�
 
 演練只用手動入口 `checks-verified.yml`，分支選 `main`。不輸入候選、基準或允許略過的項目。觸發時的提交就是 S。執行期間即使主線前進，也不能換版。演練有自己的併行群組和基準，不寫入已驗指標，不觸發部署。演練成功不能讓正式 `exact` 或 `latest` 放行。
 
-[併行群組](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)保留進行中的一輪和一個等待位置。GitHub 不保證依提交順序啟動。用主線第一父系找待驗提交，無法從通知順序判定。對帳發現漏送時，只列出應驗的最新提交。這一階段由下一次手動演練補上，不自動送出工作。已驗、已經在跑或實質失敗的同版不重跑。已經開始的候選照常結束。
+[併行群組](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)保留進行中的一輪和一個等待位置。GitHub 不保證依提交順序啟動。用主線第一父系找待驗提交，無法從通知順序判定。對帳發現漏送時，只列出應驗的最新提交。這一階段由下一次手動演練補上，不自動送出工作。已驗、已經在跑或實質失敗的同版不重跑。只有選版或計畫時 API 暫時不可讀或等待 Android 逾時，且有成功的 `Record unavailable evidence` 步驟證實、所有子工作都未啟動時，才會提示 `manual_retry_available`。限重新手動送出一次，不使用重跑舊執行。已經開始的候選照常結束。
 
 #### 查待驗提交與回查一輪
 

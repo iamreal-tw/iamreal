@@ -43,10 +43,30 @@ def rounds(commits, mode):
     return [r for r in rows if r["head_sha"] in commits]
 
 
-def empty_slot(run, commits):
-    # A cancelled parent with no jobs did no work. This says nothing about
-    # why it was cancelled and can never authorize an Android supplement.
-    return outcome(run) == "cancelled" and not jobs_of(run, commits)
+def attempts_for(sha, runs, commits):
+    # An empty parent slot says nothing about the cause of cancellation,
+    # and can never authorize an Android supplement. Only one explicit
+    # pre-child outage may be retried, by a new manual dispatch.
+    attempts, outages = [], []
+    for row in runs:
+        if row["head_sha"] != sha:
+            continue
+        state = outcome(row)
+        if state == "cancelled" and not jobs_of(row, commits):
+            continue
+        if state == "failure" and row["run_attempt"] == 1:
+            jobs = jobs_of(row, commits)
+            started = [j for j in jobs if j["conclusion"] != "skipped"]
+            if (all(j["name"] in ("select", "verified-plan", "verified") for j in started)
+                    and any(j["name"] in ("select", "verified-plan") and j["conclusion"] == "failure"
+                            and any(s["name"] == "Record unavailable evidence" and reader.passed(s)
+                                    for s in j["steps"]) for j in started)):
+                outages.append(row)
+                continue
+        attempts.append(row)
+    if len(outages) > 1:
+        attempts.extend(outages)
+    return attempts, len(outages) == 1
 
 
 def reconcile(commits, runs):
@@ -54,7 +74,8 @@ def reconcile(commits, runs):
     active = [r for r in runs if r["status"] == "in_progress"]
     require(len(active) <= 1, "overlapping_rounds")
     running = active[0]["head_sha"] if active else None
-    states = {outcome(r) for r in runs if r["head_sha"] == tip and not empty_slot(r, commits)}
+    attempts, retry = attempts_for(tip, runs, commits)
+    states = {outcome(r) for r in attempts}
     if "success" in states:
         proof = replay_base(commits, runs, tip)
         if proof:
@@ -66,6 +87,8 @@ def reconcile(commits, runs):
         return dict(running=running, pending=None, action="stop", reason=next(iter(states)))
     if running or "in_progress" in states:
         return dict(running=running, pending=None if running == tip else tip, action="wait", reason="in_progress")
+    if retry:
+        return dict(running=None, pending=tip, action="stop", reason="manual_retry_available")
     return dict(running=None, pending=tip, action="dispatch", reason="missed_notification")
 
 
@@ -84,17 +107,13 @@ def dispatched(runs):
 def select(commits, runs, current):
     sha = current["head_sha"]
     pending = None if sha == commits[0] else commits[0]
+    attempts, _ = attempts_for(sha, runs, commits)
+    for row in attempts:
+        if row != current and (outcome(row) != "in_progress" or row["status"] == "in_progress"):
+            return dict(action="skip", reason="already_attempted", sha=sha, pending=pending)
+    newer = set(commits[:commits.index(sha)])
     for row in runs:
-        if row == current:
-            continue
-        state = outcome(row)
-        if row["head_sha"] == sha:
-            if empty_slot(row, commits):
-                continue
-            # A queued duplicate cannot displace the one already running.
-            if state != "in_progress" or row["status"] == "in_progress":
-                return dict(action="skip", reason="already_attempted", sha=sha, pending=pending)
-        if commits.index(row["head_sha"]) < commits.index(sha) and state != "cancelled":
+        if row["head_sha"] in newer and outcome(row) != "cancelled":
             return dict(action="skip", reason="superseded", sha=sha, pending=pending)
     return dict(action="start", reason="selected", sha=sha, pending=pending)
 
@@ -206,7 +225,9 @@ def verify(run, jobs, commits, runs, live=False):
 
 
 def replay_base(commits, runs, sha):
-    matches = [r for r in runs if r["head_sha"] == sha and not empty_slot(r, commits)]
+    attempts, _ = attempts_for(sha, runs, commits)
+    matches = [r for r in attempts if r["status"] not in ("queued", "pending", "waiting", "requested")
+               or jobs_of(r, commits)]
     evidence = []
     for run in matches:
         if not reader.passed(run):
@@ -299,9 +320,13 @@ def report(mode, result):
     if "GITHUB_STEP_SUMMARY" in os.environ:
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
             print("### Rehearsal only - " + mode, "", "```json", text, "```", sep="\n", file=summary)
-    if "GITHUB_OUTPUT" not in os.environ or result.get("action") == "stop":
+    if "GITHUB_OUTPUT" not in os.environ:
         return
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+        if result.get("action") == "stop":
+            if mode in ("select", "plan") and result["reason"] in ("api_error", "android_native_in_progress"):
+                print("retryable=true", file=output)
+            return
         if mode == "select":
             print("action=" + result["action"], "reason=" + result["reason"], sep="\n", file=output)
         if mode == "plan":

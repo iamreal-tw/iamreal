@@ -44,7 +44,7 @@ function fixture(t: TestContext) {
   const git = (...args: string[]) => execFileSync("git", args, { cwd, env, encoding: "utf8" }).trim();
   git("init", "-qb", "main");
   for (const d of [dir, "worker/test", "worker/admin-ui", "design/screens", "screens"]) mkdirSync(join(cwd, d), { recursive: true });
-  for (const f of [script, dir + "/verified_commit.py", dir + "/changed-paths.sh", ".github/circuits-paths.json", "worker/test/verified-checklist.json"]) {
+  for (const f of [script, dir + "/verified-commit.sh", dir + "/verified_commit.py", dir + "/changed-paths.sh", ".github/circuits-paths.json", "worker/test/verified-checklist.json"]) {
     copyFileSync(join(root, f), join(cwd, f));
   }
   writeFileSync(join(cwd, "design/screens/README.md"), "| `home-phone.png` | / | 實作版 |\n");
@@ -88,7 +88,11 @@ with open("pages.json") as f:
     assert.ok(result.stdout, result.stderr);
     return { exit: result.status, ...JSON.parse(result.stdout) };
   }
-  return { cwd, commit, add, call, pages, rounds };
+  function exact(sha: string) {
+    const input = JSON.stringify({ sha, main: git("rev-parse", "origin/main") });
+    return JSON.parse(execFileSync("bash", [dir + "/verified-commit.sh", "exact"], { cwd, env, input, encoding: "utf8" }));
+  }
+  return { cwd, commit, add, call, pages, rounds, exact };
 }
 
 test("reconciliation retains A, coalesces B and C, and exposes a missed last push", (t) => {
@@ -161,10 +165,12 @@ function children(r: Run, base = "-", cold = true, androidId = r.id + 1) {
   for (const [file, group] of Object.entries(checklist.workflows)) {
     if (file === android || file === "checks-circuits.yml" && !cold) continue;
     const declarations = jobsIn(readFileSync(join(root, dir, file), "utf8"));
-    for (const name of Object.keys(group)) {
-      const declaration = declarations[name.split(" (")[0]!]!;
+    for (const [name, evidence] of Object.entries(group)) {
+      const id = Object.keys(declarations).find(key => name === key || name.startsWith(key + " ("));
+      assert.ok(id, name);
+      const declaration = declarations[id]!;
       const steps = declaration.steps as { name?: string; if?: string }[];
-      const items = steps.filter(s => !s.if?.includes("matrix.tests == 'test:ui:1'") || name.includes("test:ui:1"))
+      const items = steps.filter(s => !s.if?.includes("matrix.tests == 'test:ui:1'") || (evidence as string[]).includes("release-wasm"))
         .flatMap(s => s.name ? [s.name] : []);
       jobs.push(job(r, jobs.length + 1, file + " / " + name, items));
     }
@@ -191,6 +197,7 @@ test("completed rehearsal replays the round but cannot qualify for release, and 
   assert.equal(evidence.wait_seconds, 120);
   assert.equal(evidence.execution_seconds, 180);
   assert.equal(evidence.sources.length, 2);
+  assert.equal(f.exact(a.head_sha).state, "unknown");
   const plan = f.call("plan", c);
   assert.equal(plan.base, a.head_sha);
   assert.equal(plan.cold_rebuild, false);
@@ -331,4 +338,39 @@ test("reconciliation never mistakes a successful empty round for verified work",
   assert.equal(f.call("reconcile").exit, 1);
   assert.equal(f.call("inspect", r).exit, 1);
   assert.equal(f.call("select", f.add(run(r.head_sha, 20))).action, "skip");
+});
+
+test("a queued duplicate of the previous base cannot interrupt the next plan", (t) => {
+  const f = fixture(t);
+  const a = run(f.commit("A"), 10, "success");
+  f.add(a, children(a));
+  addAndroid(f, a.head_sha, 11);
+  const c = f.add(run(f.commit("C"), 30));
+  addAndroid(f, c.head_sha, 31);
+  f.add(run(a.head_sha, 40, "queued"));
+  assert.equal(f.call("plan", c).base, a.head_sha);
+});
+
+test("only an explicitly recorded lookup outage before any child allows one manual retry", (t) => {
+  const f = fixture(t);
+  const s = f.commit("A");
+  const outage = (id: number) => {
+    const r = run(s, id, "failure");
+    return f.add(r, [{ ...job(r, 1, "verified-plan", ["Record unavailable evidence"]), conclusion: "failure" }]);
+  };
+  outage(1);
+  assert.equal(f.call("reconcile").reason, "manual_retry_available");
+  assert.equal(f.call("select", f.add(run(s, 2))).action, "start");
+  f.rounds.pop();
+  outage(3);
+  assert.equal(f.call("select", f.add(run(s, 4))).action, "skip");
+});
+
+test("the failure marker is emitted only for an unavailable lookup", (t) => {
+  const f = fixture(t);
+  const a = f.add(run(f.commit("A"), 1));
+  delete f.pages["workflows/" + parent];
+  const file = join(f.cwd, "retry-output");
+  assert.equal(f.call("select", a, { GITHUB_OUTPUT: file }).exit, 1);
+  assert.equal(readFileSync(file, "utf8").trim(), "retryable=true");
 });

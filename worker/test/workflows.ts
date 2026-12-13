@@ -1615,11 +1615,15 @@ const rehearsalCheckout = {
 const rehearsalScript = "python3 -I -B .github/workflows/verified_rehearsal.py";
 const rehearsalRead = { GH_TOKEN: "${{ github.token }}" };
 const rehearsalChecks = ["checks", "checks-browser", "checks-ios", "checks-circuits"];
+const unavailableEvidence = (id: string) => ({
+  name: "Record unavailable evidence", if: `failure() && steps.${id}.outputs.retryable == 'true'`,
+  run: 'echo "One manual retry before child jobs start"',
+});
 const rehearsalJobs = {
   select: {
     if: rehearsalGuard, "runs-on": "ubuntu-24.04", "timeout-minutes": "5",
     outputs: { action: "${{ steps.choice.outputs.action }}", reason: "${{ steps.choice.outputs.reason }}" },
-    steps: [rehearsalCheckout, { name: "Select rehearsal", id: "choice", env: rehearsalRead, run: rehearsalScript + " select" }],
+    steps: [rehearsalCheckout, { name: "Select rehearsal", id: "choice", env: rehearsalRead, run: rehearsalScript + " select" }, unavailableEvidence("choice")],
   },
   "verified-plan": {
     needs: "select", if: "needs.select.outputs.action == 'start'",
@@ -1628,6 +1632,7 @@ const rehearsalJobs = {
     steps: [
       rehearsalCheckout,
       { name: "Freeze the range and native Android source", id: "freeze", env: rehearsalRead, run: rehearsalScript + " plan" },
+      unavailableEvidence("freeze"),
       { name: "${{ steps.freeze.outputs.stamp }}", run: 'echo "Rehearsal only"' },
     ],
   },
