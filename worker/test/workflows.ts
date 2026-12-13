@@ -1831,6 +1831,7 @@ export function candidateCallProblems(file: string, jobs: YamlMap): string[] {
   for (const child of Object.keys(candidateJobs)) {
     const id = child.slice(0, -4);
     const expected = {
+      name: child,
       needs: "plan",
       ...(child === "checks-circuits.yml" ? { if: "needs.plan.outputs.cold_rebuild == 'true'", "cache-mode": "none" } : {}),
       uses: `./.github/workflows/${child}`,

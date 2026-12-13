@@ -154,7 +154,7 @@ function expectedJobs({ snapshot, circuits }: Candidate) {
   return Object.entries(snapshot.workflows).flatMap(([file, jobs]) => {
     if (file === "checks-circuits.yml" && circuits === "unrelated") return [];
     return Object.entries(jobs).map(([name, items]) => ({
-      file, name, items: items.flatMap((item) => item === "screens:web" ? snapshot.screens : [item]),
+      file, name, items: items.flatMap((item) => item === "screens:web" ? snapshot.screens.map(screen => `screen:${screen}`) : [item]),
     }));
   });
 }
@@ -214,8 +214,8 @@ test("a missing shard, duplicate name or omitted scenario cannot hide behind a s
   }
   const browser = round.jobs.find((job) => job.name === "browser")!;
   assert.equal(new Set(browser.items).size, browser.items.length);
-  assert.ok(browser.items.includes("maintainer-page-desktop.png"));
-  browser.items[browser.items.indexOf("maintainer-page-desktop.png")] = "card-proof-web-1-before-desktop.png";
+  assert.ok(browser.items.includes("screen:maintainer-page-desktop.png"));
+  browser.items[browser.items.indexOf("screen:maintainer-page-desktop.png")] = "screen:card-proof-web-1-before-desktop.png";
   assert.throws(() => checkRound(candidate, round), /browser/);
 });
 

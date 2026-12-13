@@ -4413,6 +4413,7 @@ test("the candidate caller uses only local checks, a single fixed input and no c
   const parent = "checks-verified.yml";
   const calls = [C, B, I, CIRCUITS_WORKFLOW].map(file => [
     `  ${file.slice(0, -4)}:`,
+    `    name: ${file}`,
     "    needs: plan",
     ...(file === CIRCUITS_WORKFLOW ? ["    if: needs.plan.outputs.cold_rebuild == 'true'", "    cache-mode: none"] : []),
     `    uses: ./.github/workflows/${file}`,
@@ -4423,8 +4424,9 @@ test("the candidate caller uses only local checks, a single fixed input and no c
   assert.deepEqual(candidateCallProblems(parent, jobsIn(fixture)), []);
   assert.ok(candidateCallProblems(C, jobsIn(fixture)).length);
   for (const [from, to] of [
-    ["./.github", "elsewhere/repo/.github"], ["checks.yml", "checks.yml@main"],
-    ["checks.yml", "deploy-test.yml"], ["checks.yml", "checks-ios.yml"],
+    ["./.github", "elsewhere/repo/.github"], ["workflows/checks.yml", "workflows/checks.yml@main"],
+    ["    name: checks.yml\n", ""], ["name: checks.yml", "name: checks-ios.yml"],
+    ["workflows/checks.yml", "workflows/deploy-test.yml"], ["workflows/checks.yml", "workflows/checks-ios.yml"],
     ["needs.plan.outputs.sha", "github.sha"], ["    with:", "    with:\n      ref: main"],
     ["    with:", "    secrets: inherit\n    with:"], ["    with:", "    permissions: write-all\n    with:"],
     ["    cache-mode: none\n", ""], ["cache-mode: none", "cache-mode: read"],
