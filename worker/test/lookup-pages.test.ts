@@ -14,7 +14,7 @@ import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { WORKER_DIR } from "./build.ts";
 import { block, codeBlocks, copyLines, copySection, notOnPage, previewOf, readCopy, unescapeHtml, wantLines, wantPreview } from "./copy.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
-import { CARD_A, CARD_B, CLEARED_ON, cardStarting, checkVisitorHeaders, getPage, pagesWorld, r } from "./pages.ts";
+import { CARD_A, CARD_B, CLEARED_ON, cardStarting, checkVisitorHeaders, getPage, pagesWorld, r, wantOwnerSettingsEntry } from "./pages.ts";
 import { freshProofLog, mustSubmit, newCard, publishCrl, publishG3, sub, tw, wantError } from "./records.ts";
 
 /** What a page's copy file says of its preview's image: the one image of every page (proof-page.md, section 7, 預覽圖). */
@@ -169,12 +169,12 @@ describe("preparing a Threads message", () => {
     assert.doesNotMatch(page, /<iframe|<form|\schecked[\s>]/);
     assert.equal((page.match(/type="radio" name="scope"/g) ?? []).length, 2);
     assert.equal((page.match(/type="radio" name="proof"/g) ?? []).length, 2);
-    const [title, account, none, only, restore, choose, , view, label, hint, invalid, disclosure, copy, copied, confirmation, toThreads] = block("account-owner-settings.md", "準備 Threads 私訊");
+    const [title, account, none, only, restore, choose, , view, label, hint, invalid, copy, copied, confirmation, toThreads] = block("account-owner-settings.md", "準備 Threads 私訊");
     const [noneMessage, onlyMessage, restoreMessage] = block("account-owner-settings.md", "準備 Threads 私訊", 1);
-    wantLines(page, [title!, account!, none!, only!, choose!, view!, label!, hint!, invalid!, disclosure!, noneMessage!, onlyMessage!, copy!, confirmation!, toThreads!]);
+    wantLines(page, [title!, account!, none!, only!, choose!, view!, label!, hint!, invalid!, noneMessage!, onlyMessage!, copy!, confirmation!, toThreads!]);
     notOnPage(page, restore!, restoreMessage!);
     const result = page.slice(page.indexOf("<div class=\"settings-result\""), page.indexOf("</main>"));
-    assert.ok(result.includes(`<blockquote class="settings-message" data-owner-deny>${noneMessage}</blockquote>`));
+    assert.ok(result.startsWith(`<div class="settings-result" data-owner-result>\n<div data-owner-fallback>\n<blockquote class="settings-message" data-owner-deny>${noneMessage}</blockquote>`));
     assert.ok(result.includes(`<blockquote class="settings-message" data-owner-message hidden></blockquote>\n<div class="settings-copy-actions">\n<button type="button" class="button" data-owner-copy data-copied="${copied}" hidden>${copy}</button>`));
     for (const [id, date] of [[CARD_A, "2026-11-06"], [CARD_B, "2026-11-15"]]) {
       assert.ok(page.includes(`href="/p/${id}" aria-label="${view}（${id}）">${view}</a>`));
@@ -195,15 +195,17 @@ describe("preparing a Threads message", () => {
     assert.equal(empty.status, 200);
     wantLines(empty.page, [noCard()]);
     assert.doesNotMatch(empty.page, /value="only" disabled|value="clear"/);
-    assert.match(empty.page, /data-owner-link/);
     const noProof = (await getPage(worker, "/threads/@nobody")).page;
-    wantLines(noProof, copyLines(block("account-owner-settings.md", "查詢頁的入口")));
-    assert.ok(noProof.includes('href="/threads/@nobody/settings"'));
+    wantOwnerSettingsEntry(noProof, "nobody", false);
     assert.doesNotMatch(noProof, /@alice/);
-    const label = block("account-owner-settings.md", "管理後台")[5]!;
-    const invalidLink = block("account-owner-settings.md", "管理後台", 2)[3]!;
-    wantLines(empty.page, [label, invalidLink]);
-    assert.doesNotMatch(empty.page, /name="proof"/);
+    const [, , , , , choose, , , , hint, invalidLink] = block("account-owner-settings.md", "準備 Threads 私訊");
+    const [label] = block("account-owner-settings.md", "準備 Threads 私訊", 2);
+    wantLines(empty.page, [label!, invalidLink!]);
+    notOnPage(empty.page, choose!, hint!);
+    const proofs = /<fieldset [^>]*data-owner-proofs hidden>(.*?)<\/fieldset>/s.exec(empty.page)?.[1];
+    assert.ok(proofs !== undefined);
+    assert.ok(proofs.trimStart().startsWith(`<label class="settings-link">${label}\n<input type="text" data-owner-link`));
+    assert.doesNotMatch(proofs, /<ul\b|<legend\b|name="proof"|owner-link-hint/);
     const post = await worker.fetch("/threads/@alice/settings", { method: "POST" });
     assert.deepEqual([post.status, post.headers.get("allow")], [405, "GET, HEAD"]);
   });

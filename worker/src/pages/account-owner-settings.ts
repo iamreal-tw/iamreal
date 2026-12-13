@@ -4,7 +4,7 @@ import { threadsProfileUrl } from "../face-list.ts";
 import { DENY, ONLY, RESTORE } from "../owner-messages.ts";
 import type { CardsOfAccount } from "../page-data.ts";
 import { noAccountCards } from "./account.ts";
-import { OFFICIAL_THREADS_ACCOUNT, OWNER_SETTINGS_TITLE, publishedSettings } from "./display-stops.ts";
+import { OFFICIAL_THREADS_ACCOUNT, OWNER_SETTINGS_TITLE } from "./display-stops.ts";
 import { html } from "./html.ts";
 import { publicSiteRoot, type Document, type Site } from "./layout.ts";
 import { type Faces, prefixes } from "./proof.ts";
@@ -18,11 +18,14 @@ export function accountOwnerSettingsPage(site: Site, account: string, { cards, o
     const path = `/p/${shortId(card.scopedId)}`;
     return { card, labelId: ids[i]!, path, message: ONLY.replace("（連結）", new URL(path, root).href) };
   });
+  const hasCandidates = candidates.length > 0;
+  const linkLabel = hasCandidates ? "島民證明的連結或島民編號" : "貼上你要顯示的那張島民證明的網址";
+  const linkDescription = hasCandidates ? "owner-link-hint owner-link-error" : "owner-link-error";
 
   const content = html`<h1 class="title" id="owner-settings-title">${OWNER_SETTINGS_TITLE}</h1>
 <p class="settings-account">@${account}</p>
 <div data-owner-settings>
-${cards.length === 0 ? noAccountCards(owner) : html``}
+${hasCandidates ? html`` : noAccountCards(owner)}
 <div data-owner-choices hidden>
 <fieldset class="settings-scope" aria-labelledby="owner-settings-title">
 <label><input type="radio" name="scope" value="none"> <span>不讓任何一張顯示我的帳號</span></label>
@@ -30,22 +33,21 @@ ${cards.length === 0 ? noAccountCards(owner) : html``}
 ${owner === undefined ? html`` : html`<label><input type="radio" name="scope" value="clear"> <span>恢復顯示我的帳號</span></label>`}
 </fieldset>
 <fieldset class="settings-proofs" data-owner-proofs hidden>
-<legend>選擇你自己簽署的那張島民證明</legend>
+${hasCandidates ? html`<legend>選擇你自己簽署的那張島民證明</legend>
 <ul>
 ${candidates.map(({ card, labelId, path, message }) => html`<li>
 ${card.ordinal === undefined ? html`` : proofCard({ account, checkedOn: card.lastCardProof, ordinal: card.ordinal }, { heading: "h2", face: faces.get(card.scopedId), lazy: true })}
 <label><input type="radio" name="proof" value="${labelId}" data-message="${message}"> <span>島民編號 <b class="id">${labelId}</b> 開頭<br><span class="small">上次用自然人憑證簽署：<time>${formatDay(card.lastCardProof)}</time></span></span></label>
 <p><a href="${path}" aria-label="查看這張島民證明（${labelId}）">查看這張島民證明</a></p>
 </li>`)}
-</ul>
-<label class="settings-link">島民證明的連結或島民編號
-<input type="text" data-owner-link data-prefix="${root}p/" data-message="${ONLY}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="owner-link-hint owner-link-error"></label>
-<p class="small" id="owner-link-hint">找不到你簽署的那一張？即使帳號已經隱去，也可以貼上那張島民證明的網址。</p>
+</ul>` : html``}
+<label class="settings-link">${linkLabel}
+<input type="text" data-owner-link data-prefix="${root}p/" data-message="${ONLY}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="${linkDescription}"></label>
+${hasCandidates ? html`<p class="small" id="owner-link-hint">找不到你簽署的那一張？即使帳號已經隱去，也可以貼上那張島民證明的網址。</p>` : html``}
 <p class="small" id="owner-link-error" role="status" hidden>請輸入本網站的島民證明連結或島民編號。</p>
 </fieldset>
 </div>
 <div class="settings-result" data-owner-result>
-<p class="small">設定生效後，${publishedSettings}</p>
 <div data-owner-fallback>
 <blockquote class="settings-message" data-owner-deny>${DENY}</blockquote>
 ${candidates.map(({ message }) => html`<blockquote class="settings-message">${message}</blockquote>`)}
