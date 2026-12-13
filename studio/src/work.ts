@@ -4,11 +4,13 @@
 // their own.
 import { SHADE_ORDER } from "../../worker/src/face-shade.ts";
 import contract from "../../design/face-contract.json" with { type: "json" };
-import { type BlockContrast, CONTRAST_LEAST, tooFaint } from "../../worker/src/face-check.ts";
+import { type BlockContrast, CONTRAST_LEAST, completeCheck, tooFaint } from "../../worker/src/face-check.ts";
 import type { Shade } from "../../worker/src/face-shade.ts";
-import type { AskedByStudio, Topic } from "../../worker/src/studio-listing.ts";
+import type { AskedByStudio, StudioRefusal, Topic } from "../../worker/src/studio-listing.ts";
 import { CATEGORY_NAME_MOST, isCode, isWords } from "../../worker/src/face-list.ts";
 import type { Ink } from "../../worker/src/face-list.ts";
+
+export { completeCheck };
 
 /** The most works that are not listed yet one account has at a time (#764, 定了的, 3). */
 export const WORKS_MOST = 10;
@@ -62,8 +64,13 @@ export function wordsForAppearance(appearance: Appearance): WordsOn {
 export const isAppearance = (value: string): value is Appearance => APPEARANCES.some((appearance) => appearance === value);
 export type AppearanceContrasts = Readonly<Record<Appearance, readonly BlockContrast[]>>;
 
+export function completeAppearances(measurements: Partial<AppearanceContrasts> | undefined): measurements is AppearanceContrasts {
+  return measurements != null && APPEARANCES.every(key => completeCheck(measurements[key]));
+}
+
 /** Prefer no shade, then the lightest passing shade. On ties keep the earlier choice. */
-export function firstAppearance(measurements: AppearanceContrasts): Appearance {
+export function firstAppearance(measurements: AppearanceContrasts): Appearance | null {
+  if (!completeAppearances(measurements)) return null;
   const minimum = (appearance: Appearance) => Math.min(...measurements[appearance].map(({ contrast }) => contrast));
   const white = minimum("none");
   const ink = minimum("ink");
@@ -147,7 +154,7 @@ export type Missing = "name" | "subjects" | "contrast";
 export const missingOf = (work: Pick<Work, "name" | "subjects" | "contrasts">): Missing[] => [
   ...(work.name === "" ? (["name"] as const) : []),
   ...(work.subjects.length === 0 ? (["subjects"] as const) : []),
-  ...(tooFaint(work.contrasts).length > 0 ? (["contrast"] as const) : []),
+  ...(!completeCheck(work.contrasts) || tooFaint(work.contrasts).length > 0 ? (["contrast"] as const) : []),
 ];
 
 /** The most characters of why a work is returned. */
@@ -160,6 +167,13 @@ export interface InReview {
   readonly credit: string;
   readonly link: string | null;
 }
+
+/** A contrast refusal without readings means the back end could not measure the picture. */
+export type ReviewRefusal = StudioRefusal | "measurement";
+
+/** The approval form and its handler require a complete reading and available topics. */
+export const mayApprove = (work: Work, topics: Topics): boolean =>
+  topics !== null && topics.length > 0 && completeCheck(work.contrasts);
 
 /** What a maintainer says of a work that is approved. The back end is asked to list it with this, and with the same again if it did not answer. */
 export interface Approval {

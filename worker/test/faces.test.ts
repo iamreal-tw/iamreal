@@ -60,6 +60,31 @@ test("an update cannot change the original picture, appearance, designer or lice
   }
 });
 
+test("a failed measurement refuses a studio listing without publishing anything", async t => {
+  const own = await startWorker();
+  t.after(() => own.close());
+  await own.faces.setCategory("animals", "動物", 1, []);
+  assert.equal((await own.fetch("/__test/faces/fail-measurement", { method: "PUT" })).status, 204);
+  const result = await own.faces.listForStudio({
+    id: "1".repeat(32), code: null, name: "黑熊", threads: "alice", ink: "light", shade: true,
+    designer: "ds-7k2q9fm4", series: null, categories: ["animals"], picture: dark,
+  });
+  assert.deepEqual(result, { came: "refused", why: "contrast" });
+  assert.deepEqual(await own.files("faces/"), []);
+});
+
+test("a failed measurement keeps an unlisted face and its files private", async t => {
+  const own = await startWorker();
+  t.after(() => own.close());
+  await own.faces.setCategory("animals", "動物", 1, []);
+  assert.equal((await own.faces.list(fields("bear"), ["animals"], dark)).listed, true);
+  assert.equal(await own.faces.unlist("bear"), "done");
+  const history = await own.files(FACES_KEY);
+  assert.equal((await own.fetch("/__test/faces/fail-measurement", { method: "PUT" })).status, 204);
+  assert.deepEqual(await own.faces.relist("bear"), { why: "contrast" });
+  assert.deepEqual(await own.files("faces/"), history, "only the unchanged listing history is public");
+});
+
 test("the last unlisting of a shared picture removes all of its public URLs; relisting restores the same bytes", async () => {
   const own = await startWorker();
   try {

@@ -754,6 +754,44 @@ async function submitted(token: string, fields: WorkSettings = {}): Promise<{ pa
 }
 const PASS = { revision: "3", subject: "plants", code: "" };
 
+test("incomplete measurements block a direct submission even with both consents", async () => {
+  const alice = await designer();
+  const path = await add(alice, dark);
+  assert.equal((await post(path, { name: "百合", ink: "light", subject: "plants" }, alice)).status, 303);
+  await studio.incompleteMeasurements(path.slice("/works/".length), []);
+  assert.equal((await send(path, AGREED, alice)).status, 409);
+  assert.equal((await stored()).state, "draft");
+});
+
+test("saving remeasures incomplete measurements even for an unselected appearance", async () => {
+  const alice = await designer();
+  const path = await add(alice, dark);
+  const before = await stored();
+  await studio.incompleteMeasurements(String(before.id), []);
+  assert.equal((await post(path, { name: "百合", appearance: "none", revision: "1" }, alice)).status, 303);
+  const saved = await stored();
+  assert.equal(saved.appearance_contrasts, before.appearance_contrasts);
+  assert.equal(saved.contrasts, before.contrasts);
+});
+
+test("incomplete measurements disable approval and block a direct request before listing", async () => {
+  const alice = await designer();
+  const { path, at } = await submitted(alice);
+  const readings = JSON.parse(String((await stored()).contrasts));
+  readings[0] = null;
+  await studio.incompleteMeasurements(path.slice("/works/".length), readings);
+  const page = await (await review(at)).text();
+  const warning = block("studio-contrast.md", "固定帳號的對比")[9]!;
+  assert.ok(page.includes(warning));
+  const form = /<form [^>]*action="[^"]+\/approve">([\s\S]*?)<\/form>/.exec(page);
+  assert.match(form?.[1] ?? "", /<button type="submit" disabled>/);
+  const refused = await review(at + "/approve", PASS);
+  assert.equal(refused.status, 409);
+  assert.ok((await refused.text()).includes(warning));
+  assert.equal((await stored()).state, "in_review");
+  assert.deepEqual(await studio.askedOfBackEnd(), []);
+});
+
 test("withdraws a submission without deleting anything the designer needs to edit and submit again", async () => {
   const alice = await designer();
   const { path, at } = await submitted(alice, { series: "new", series_name: "海棠花玻璃" });

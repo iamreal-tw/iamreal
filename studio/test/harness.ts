@@ -103,6 +103,7 @@ export interface TestStudio {
   beforeSubmissions(): Promise<void>;
   /** Adds works of nobody's until the accounts' object keeps `n` in all. */
   fillWorks(n: number): Promise<void>;
+  incompleteMeasurements(id: string, contrasts: readonly unknown[]): Promise<void>;
   /** Deletes everything the accounts' object keeps. */
   empty(): Promise<void>;
   logLines(): string[];
@@ -240,6 +241,9 @@ function toolOf(url: URL | null, send: (input: string, init?: RequestInit) => Pr
     },
     async beforeSubmissions() {
       await door("before-submissions", { method: "POST" }, 204);
+    },
+    async incompleteMeasurements(id, contrasts) {
+      await door("incomplete-measurements", { method: "POST", body: JSON.stringify({ id, contrasts }) }, 204);
     },
     async fillWorks(n) {
       await door("fill-works", { method: "POST", body: String(n) }, 204);

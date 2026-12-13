@@ -23,7 +23,7 @@ import { type StudioSetting, facePageAddress } from "./setting.ts";
 import { listedWorkPage } from "./listed-work-page.ts";
 import { TERMS, TERMS_SHA256 } from "./terms.ts";
 import { subjectBoxes, TOPIC_MESSAGES } from "./subject-boxes.ts";
-import { APPEARANCES, CURATION_DIRECTION, type Appearance, appearanceOf, firstAppearance, type Missing, allowedSubjects, type Series, type Topics, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf, wordsForAppearance } from "./work.ts";
+import { APPEARANCES, CURATION_DIRECTION, type Appearance, appearanceOf, completeCheck, firstAppearance, type Missing, allowedSubjects, type Series, type Topics, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf, wordsForAppearance } from "./work.ts";
 
 const CONFIRM_RIGHTS = "我確認有權投稿和授權這件作品";
 const AGREE_TO_TERMS = "我已閱讀並同意卡面投稿及授權條款";
@@ -326,12 +326,6 @@ const BLOCKS: Readonly<Record<WordBlock, string>> = { mark: "左上角記號裡�
 
 const appearanceName = (appearance: Appearance) => appearance === "ink" ? "墨色字" : `白字・${SHADE_LEVELS[appearance].label}`;
 
-function completeCheck(results: Work["contrasts"] | undefined): results is Work["contrasts"] {
-  return results?.length === CHECK_ACCOUNTS.length * WORD_BLOCKS.length &&
-    CHECK_ACCOUNTS.every(account => WORD_BLOCKS.every(block =>
-      results.some(c => c.account === account && c.block === block && Number.isFinite(c.contrast) && c.contrast >= 1)));
-}
-
 function contrastTable(work: Work): Html {
   return html`<table class="note">
 <caption>各區最低對比（門檻 ${CONTRAST_LEAST}:1）</caption>
@@ -351,8 +345,8 @@ ${CHECK_ACCOUNTS.map(account => {
 
 function contrastHelp(work: Work): Html {
   const measurements = work.appearanceContrasts;
-  if (!measurements || !APPEARANCES.every(key => completeCheck(measurements[key]))) return html`<p>${WORK_PROBLEMS.measurement}</p>`;
-  const choice = firstAppearance(measurements);
+  const choice = measurements && firstAppearance(measurements);
+  if (!measurements || choice == null) return html`<p>${WORK_PROBLEMS.measurement}</p>`;
   return tooFaint(measurements[choice]).length === 0
     ? html`<p><button type="button" hidden data-apply="${choice}">套用${appearanceName(choice)}</button></p>`
     : html`<p>五種組合的對比都不足。你可以先儲存草稿。請參考紅框的位置修改圖案，再換圖。對比達到門檻後才能送審。</p>`;
@@ -390,7 +384,7 @@ ${details}
 
 /** Only automatic rules with a pass or fail result contribute to the total. */
 function guidelineChecks(work: Work): Html {
-  if (mayChange(work)) return checked(work, true);
+  if (mayChange(work) || !completeCheck(work.contrasts)) return checked(work, true);
   const contrasts = leastOf(work.contrasts);
   const result = (ratio: number) => ({
     passed: ratio >= CONTRAST_LEAST,

@@ -34,3 +34,12 @@ test("when all fail, keep the highest minimum and break ties in first-upload ord
   assert.equal(firstAppearance({ ...failing, light: blocks(2.8), standard: blocks(2.8) }), "light");
   assert.equal(firstAppearance({ ...failing, standard: blocks(2.801), deep: blocks(2.802) }), "deep");
 });
+
+test("there is no first appearance until all five have complete readings", () => {
+  const pass = blocks(4);
+  const complete = { none: pass, ink: pass, light: pass, standard: pass, deep: pass };
+  for (const key of Object.keys(complete)) {
+    assert.equal(firstAppearance({ ...complete, [key]: [] }), null, key);
+  }
+  assert.equal(firstAppearance({ none: [], ink: [], light: [], standard: [], deep: [] }), null);
+});

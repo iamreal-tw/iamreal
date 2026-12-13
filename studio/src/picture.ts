@@ -17,7 +17,7 @@ import { CARD_VIEW, type PictureFace } from "../../worker/src/pages/proof-card.t
 import { html, type Html } from "../../worker/src/pages/html.ts";
 import { type PngRefusal, PngRefused, readPng } from "../../worker/src/png-read.ts";
 import { type Outline, type Pixels, colour, png } from "../../worker/src/raster.ts";
-import { APPEARANCES, type AppearanceContrasts, type Pictures, type WordsOn, wordsForAppearance } from "./work.ts";
+import { APPEARANCES, type AppearanceContrasts, type Pictures, type WordsOn, completeAppearances, completeCheck, wordsForAppearance } from "./work.ts";
 
 /** A work as the drawing takes a face: of the list's fields only how its words are drawn is drawn. */
 export const faceOf = ({ ink, shade }: WordsOn): PictureFace => ({ name: "work", ink, shade, sha256: "", listed: { name: "", credit: "", designer: null } });
@@ -42,7 +42,8 @@ export function measureAppearances(pixels: Pixels): AppearanceContrasts | null {
   const faces = APPEARANCES.map((appearance) => faceOf(wordsForAppearance(appearance)));
   try {
     const measurements = contrastsForFaces(faces, pixels);
-    return Object.fromEntries(APPEARANCES.map((appearance, index): [typeof appearance, readonly BlockContrast[]] => [appearance, measurements[index]!])) as AppearanceContrasts;
+    const results = Object.fromEntries(APPEARANCES.map((appearance, index) => [appearance, measurements[index]]));
+    return completeAppearances(results) ? results : null;
   } catch {
     return null;
   }
@@ -77,9 +78,12 @@ function frameOf(outlines: readonly Outline[], width: number): Outline[] {
   ];
 }
 
+const faintOn = (contrasts: readonly BlockContrast[], account: string) =>
+  completeCheck(contrasts) ? tooFaint(contrasts.filter(c => c.account === account)) : [];
+
 /** The frames for the HTML card, in its own coordinate system. */
 export function previewFrames(contrasts: readonly BlockContrast[], account: string): Html[] {
-  const faint = tooFaint(contrasts.filter((c) => c.account === account));
+  const faint = faintOn(contrasts, account);
   if (faint.length === 0) return [];
   const { mark, lines } = layCardWords(checkWords(account), 0, 0, CARD_VIEW.width);
   const ink = colour(TOKENS["--ink"]);
@@ -99,7 +103,7 @@ export function previewFrames(contrasts: readonly BlockContrast[], account: stri
  */
 export async function previewOf(copy: Uint8Array, words: WordsOn, contrasts: readonly BlockContrast[], account: string): Promise<Uint8Array> {
   const picture = await readPng(copy, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT);
-  const faint = new Set(tooFaint(contrasts.filter((c) => c.account === account)).map((c) => c.block));
+  const faint = new Set(faintOn(contrasts, account).map((c) => c.block));
   const points = new Map<WordBlock, Outline[]>();
   const canvas = drawCardImage(
     { words: checkWords(account), face: faceOf(words), over: "none", picture },

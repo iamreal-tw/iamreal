@@ -368,6 +368,7 @@ async function unlistOrRelist(asked: Asked, action: "unlist" | "relist"): Promis
   }
   if (done === "unknown") return notFound(asked);
   if (done === "history_mismatch") return problem(asked, 409, "無法核對原上架紀錄，這張卡面沒有重新上架。", FACES);
+  if (typeof done === "object") return problem(asked, 409, listProblem(done.why, done.contrasts), FACES);
   if (done === "authorization_required") return problem(asked, 409, AUTHORIZATION_REQUIRED, FACES);
   if (done === "bad_reason") return problem(asked, 400, UNLIST_REASON_REQUIRED, `${FACES}/${code}/unlist`);
   if (done === "picture_not_moved") return problem(asked, 503, PICTURE_NOT_MOVED, FACES);
