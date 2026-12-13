@@ -100,29 +100,33 @@ export class Browser {
       "about:blank",
     ];
     b.proc = spawn(CHROME, args, { stdio: "ignore" });
-    const portFile = join(b.profile, "DevToolsActivePort");
-    const t0 = Date.now();
-    while (!existsSync(portFile) || readFileSync(portFile, "utf8").split("\n").length < 2) {
-      if (Date.now() - t0 > 20_000) throw new Error("Chrome did not start");
-      await sleep(100);
-    }
-    const [port, path] = readFileSync(portFile, "utf8").split("\n");
-    b.ws = new WebSocket(`ws://127.0.0.1:${port}${path}`);
-    await bounded(new Promise<void>((resolve, reject) => {
-      b.ws.onopen = () => resolve();
-      b.ws.onerror = () => reject(new Error("cannot connect to Chrome"));
-    }), "Chrome WebSocket", 10_000).catch(async error => {
-      await b.close();
-      throw error;
-    });
-    b.ws.onclose = () => {
-      for (const command of b.pending.values()) command.reject(new Error(`Chrome disconnected during ${command.method}`));
-      b.pending.clear();
-    };
-    b.ws.onmessage = (ev) => b.onMessage(JSON.parse(String(ev.data)));
-    b.on((method, params, sessionId) => b.record(method, params, sessionId));
-    await b.send("Target.setDiscoverTargets", { discover: true });
-    await b.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+    let ready = false;
+    await withCleanup(async () => {
+      const portFile = join(b.profile, "DevToolsActivePort");
+      let launchError: Error | undefined;
+      b.proc.once("error", error => { launchError = error; });
+      const t0 = Date.now();
+      while (!existsSync(portFile) || readFileSync(portFile, "utf8").split("\n").length < 2) {
+        if (launchError) throw launchError;
+        if (Date.now() - t0 > 20_000) throw new Error("Chrome did not start");
+        await sleep(100);
+      }
+      const [port, path] = readFileSync(portFile, "utf8").split("\n");
+      b.ws = new WebSocket(`ws://127.0.0.1:${port}${path}`);
+      await bounded(new Promise<void>((resolve, reject) => {
+        b.ws.onopen = () => resolve();
+        b.ws.onerror = () => reject(new Error("cannot connect to Chrome"));
+      }), "Chrome WebSocket", 10_000);
+      b.ws.onclose = () => {
+        for (const command of b.pending.values()) command.reject(new Error(`Chrome disconnected during ${command.method}`));
+        b.pending.clear();
+      };
+      b.ws.onmessage = (ev) => b.onMessage(JSON.parse(String(ev.data)));
+      b.on((method, params, sessionId) => b.record(method, params, sessionId));
+      await b.send("Target.setDiscoverTargets", { discover: true });
+      await b.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true });
+      ready = true;
+    }, () => ready ? undefined : b.close());
     return b;
   }
 
@@ -198,7 +202,7 @@ export class Browser {
 
   async close(): Promise<void> {
     try {
-      await this.send("Browser.close", {}, undefined, 2000);
+      if (this.ws?.readyState === WebSocket.OPEN) await this.send("Browser.close", {}, undefined, 2000);
     } catch {
       // closing anyway
     }

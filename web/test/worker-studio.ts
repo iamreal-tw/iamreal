@@ -1208,16 +1208,27 @@ async function runScript(script: string, ...args: string[]) {
   const child = spawn(process.execPath, ["--experimental-strip-types", ...flags, file, ...args], {
     stdio: "inherit", detached: group,
   });
+  const stop = () => {
+    if (!group || !child.pid) return child.kill("SIGKILL");
+    try {
+      process.kill(-child.pid, "SIGKILL");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+    }
+  };
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
   const timer = setTimeout(() => {
     console.error(`${script} ${args.join(" ")} exceeded 420 s (pid ${child.pid})`);
-    if (group && child.pid) process.kill(-child.pid, "SIGKILL");
-    else child.kill("SIGKILL");
+    stop();
   }, 420_000);
   try {
     const [status, signal] = await once(child, "exit");
     if (status !== 0) throw new Error(`${script} exited with ${signal ?? status}`);
   } finally {
     clearTimeout(timer);
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
   }
 }
 
