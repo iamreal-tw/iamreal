@@ -105,11 +105,11 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
     for (const w of [1024, 1440, 1920]) {
       await width(w);
       await page.eval("document.fonts.ready");
-      await page.waitFor('document.visibilityState === "visible"', `${name} at ${w} is in front`, 2000);
-      await page.eval("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))", 2000);
+      const file = `studio-contrast-${name}-${w}.png`;
+      await page.waitForPaint(file);
       assert.equal(await ctx.sideways(), 0);
       assert.ok(await page.eval(`[...document.querySelectorAll(".work-settings,#work-contrast")].every(e => e.scrollWidth <= e.clientWidth)`));
-      await shot(`studio-contrast-${name}-${w}.png`, w);
+      await shot(file, w);
     }
   };
   await shots("jump");

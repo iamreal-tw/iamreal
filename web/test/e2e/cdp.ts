@@ -222,8 +222,12 @@ export class Page {
     this.targetId = targetId;
   }
 
-  send(method: string, params: Json = {}, timeoutMs?: number): Promise<Json> {
-    return this.withState(method, this.browser.send(method, params, this.sessionId, timeoutMs));
+  private scriptsDisabled = false;
+
+  async send(method: string, params: Json = {}, timeoutMs?: number): Promise<Json> {
+    const result = await this.withState(method, this.browser.send(method, params, this.sessionId, timeoutMs));
+    if (method === "Emulation.setScriptExecutionDisabled") this.scriptsDisabled = params.value;
+    return result;
   }
 
   async withState<T>(what: string, task: Promise<T>, timeoutMs?: number): Promise<T> {
@@ -312,6 +316,15 @@ export class Page {
     return this.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
   }
 
+  /** Let Chrome present a frame between callbacks. No-script pages can
+   * only force layout before the capture command requests a redraw. */
+  async waitForPaint(file: string): Promise<void> {
+    const visible = `document.visibilityState === "visible" && document.documentElement.getBoundingClientRect().width > 0`;
+    const ready = this.scriptsDisabled ? visible : `${visible} &&
+      new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(${visible}))))`;
+    if (!await this.eval<boolean>(ready, 2000)) throw new Error(`no visible page for ${file}`);
+  }
+
   /** Retry only a missing capture reply. Never replay the actions or assertions around it. */
   async capturePng(file: string, clip?: Json): Promise<Buffer> {
     const params = { format: "png", clip };
@@ -321,11 +334,7 @@ export class Page {
       if (!(error instanceof PageTimeout)) throw error;
       console.warn(`${error.message}. Activating the tab for one retry.`);
       await this.send("Page.bringToFront", {}, 1500);
-      // Force layout on the live, visible page before Chrome requests a new
-      // surface snapshot. Animation callbacks cannot run on no-script pages.
-      const visible = await this.eval<boolean>(`document.visibilityState === "visible"
-        && document.documentElement.getBoundingClientRect().width > 0`, 1500);
-      if (!visible) throw new Error(`cannot retry ${file} without a visible page`, { cause: error });
+      await this.waitForPaint(file);
       return capture();
     });
     const bytes = Buffer.from(data, "base64");

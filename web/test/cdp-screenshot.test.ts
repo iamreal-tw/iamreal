@@ -9,13 +9,24 @@ function fixture(missing: number, visible = true, result?: Error | string) {
   const limits: (number | undefined)[] = [];
   // A single white pixel.
   const bytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGP4DwABAQEAsTj2FAAAAABJRU5ErkJggg==", "base64");
+  let scriptsDisabled = false;
   class Transport extends Browser {
     override async send(method: string, params: Record<string, unknown> = {}, _session?: string, ms?: number) {
       commands.push(method);
       if (method === "Page.getLayoutMetrics") return { cssContentSize: { height: 900 } };
       if (method === "Runtime.evaluate") {
-        const value = String(params.expression).includes("scrollX") ? { width: 1440, height: 900, x: 0, y: 0 } : visible;
-        return { result: { value } };
+        const expression = String(params.expression);
+        if (expression.includes("scrollX")) return { result: { value: { width: 1440, height: 900, x: 0, y: 0 } } };
+        if (expression.includes("activeElement")) return { result: { value: { ready: "complete" } } };
+        assert.match(expression, /document\.visibilityState === "visible"/);
+        assert.match(expression, /getBoundingClientRect\(\)\.width > 0/);
+        assert.equal(expression.match(/requestAnimationFrame/g)?.length ?? 0, scriptsDisabled ? 0 : 2);
+        assert.equal(ms, 2000);
+        return { result: { value: visible } };
+      }
+      if (method === "Emulation.setScriptExecutionDisabled") {
+        scriptsDisabled = Boolean(params.value);
+        return {};
       }
       if (method === "Page.bringToFront") return {};
       assert.equal(method, "Page.captureScreenshot");
@@ -54,4 +65,12 @@ test("a protocol error or an empty screenshot fails immediately", async () => {
   const empty = fixture(0, true, "");
   await assert.rejects(empty.page.fullPagePng("contrast.png"), /invalid screenshot/);
   assert.deepEqual(empty.limits, [3000]);
+});
+
+test("retrying a no-script screenshot checks layout without waiting for script callbacks", async t => {
+  t.mock.method(console, "warn", () => {});
+  const { page, limits, bytes } = fixture(1);
+  await page.send("Emulation.setScriptExecutionDisabled", { value: true });
+  assert.deepEqual(await page.fullPagePng("noscript.png"), bytes);
+  assert.deepEqual(limits, [3000, 3000]);
 });
