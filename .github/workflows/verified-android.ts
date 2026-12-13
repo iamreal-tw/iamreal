@@ -77,7 +77,8 @@ export async function decideAndroid(request: Request, read: (request: Request) =
       if (previous?.sources.some((old) => !v.sources.some((s) => s.run_id === old.run_id && s.attempt >= old.attempt)) ||
           previous?.supplement.sources.some((old) => old.url !== extra.sources[0]?.url)) return stop("missing_run");
       previous = v;
-      if (v.state === "failure" || extra.state === "unknown") return stop(v.reason, v);
+      if (v.state === "failure") return stop(v.reason, v);
+      if (extra.state === "unknown") return stop("supplement_unknown", v);
       if (extra.state === "failure") return stop("supplement_failed", v);
       const evidence = supplementEvidenceKey(v);
       const passed = v.state === "success" && v.sources.length > 0;

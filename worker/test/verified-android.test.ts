@@ -112,7 +112,11 @@ test("ambiguous, incomplete, conflicting and failed results never pass or start 
 test("preserve the reason when the supplement lookup could not identify a source", async () => {
   const unknown = { ...absent, reason: "insufficient_evidence", supplement: { state: "unknown", sources: [] } };
   assert.deepEqual(await decide([unknown], true), {
-    ...request, query: "android", action: "stop", state: "unknown", reason: unknown.reason, evidence: unknown,
+    ...request, query: "android", action: "stop", state: "unknown", reason: "supplement_unknown", evidence: unknown,
+  });
+  const incomplete = { ...native, supplement: unknown.supplement };
+  assert.deepEqual(await decide([incomplete]), {
+    ...request, query: "android", action: "stop", state: "unknown", reason: "supplement_unknown", evidence: incomplete,
   });
 });
 
