@@ -3,7 +3,7 @@
 //
 //   pnpm screens                  every one of them
 //   pnpm screens web              the website's: pages, card-proof, studio and maintainer
-//   pnpm screens pages ios        only those groups (GROUPS, below)
+//   pnpm screens pages ios        only those groups (GROUPS in screen-list.ts)
 //
 //   --out <dir>    where to write them; without it design/screens/, where
 //                  git ignores them (design/screens/.gitignore)
@@ -24,47 +24,16 @@
 //                IAMREAL_IOS_DESTINATION for another simulator than iPhone 17)
 //   android      android/test/flow.ts on an emulator (a Mac, android/README.md)
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { TestWorker } from "../../worker/test/harness.ts";
 import type { Page } from "./e2e/cdp.ts";
+import { GROUPS, SCREENS_DIR, WEB_GROUPS, checkScreens, expectedScreens, type Group } from "./screen-list.ts";
 
 const web = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = join(web, "..");
-export const SCREENS_DIR = join(repo, "design", "screens");
-
-const WEB_GROUPS = ["pages", "card-proof", "studio", "maintainer"] as const;
-const GROUPS = [...WEB_GROUPS, "ios", "android"] as const;
-export type Group = (typeof GROUPS)[number];
-
-/** A screen of the README's table: its file, and the group that takes it, or null for a picture no group takes. */
-export interface Listed {
-  readonly file: string;
-  readonly group: Group | null;
-}
-
-/** Which group takes a file, by the table's 版本 column and the file's name. */
-function groupOf(file: string, version: string): Group | null {
-  if (version === "定稿版" || version === "實作版（程式畫的）") return null;
-  if (version === "實作版（iOS）") return "ios";
-  if (version === "實作版（Android）") return "android";
-  if (version !== "實作版") throw new Error(`design/screens/README.md: ${file} has a version not known here: ${version}`);
-  if (file.startsWith("card-proof-web-")) return "card-proof";
-  if (file.startsWith("studio-")) return "studio";
-  if (file.startsWith("maintainer-")) return "maintainer";
-  return "pages";
-}
-
-/** Every screen of the README's tables: a row starts with its files and ends with its version. */
-export function listed(readme = readFileSync(join(SCREENS_DIR, "README.md"), "utf8")): Listed[] {
-  return readme.split("\n").flatMap((line) => {
-    const cells = line.split("|").map((c) => c.trim());
-    const files = [...(cells[1] ?? "").matchAll(/`([a-z0-9-]+\.png)`/g)].map((m) => m[1]!);
-    return files.map((file) => ({ file, group: groupOf(file, cells.at(-2)!) }));
-  });
-}
 
 /** The file of design/screens/ a screen of pnpm test:ui (test/e2e/tools/screenshots.ts, `screenshot`) is. */
 export const CARD_PROOF: Readonly<Record<string, string>> = {
@@ -313,16 +282,6 @@ function run(cwd: string, command: string, args: readonly string[], env: Readonl
   if (status !== 0) throw new Error(`${command} ${args.join(" ")}: exit ${status}`);
 }
 const node = (cwd: string, args: readonly string[], env?: Readonly<Record<string, string>>): void => run(cwd, process.execPath, ["--experimental-strip-types", ...args], env);
-
-function expectedScreens(group: Group): string[] {
-  return listed().filter(({ group: listedGroup }) => listedGroup === group).map(({ file }) => file);
-}
-
-/** Check the actual output while the browser test that took the screens is still running. */
-export function checkScreens(group: Group, dir: string): void {
-  const missing = expectedScreens(group).filter((file) => !existsSync(join(dir, file)));
-  if (missing.length > 0) throw new Error(`${group} did not take ${missing.join(", ")}`);
-}
 
 /** Copies the group's files from where a test left them. `from` gives a file's name there. */
 function copy(group: Group, dir: string, out: string, from: (file: string) => string = (file) => file): void {

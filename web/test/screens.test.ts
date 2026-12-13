@@ -7,7 +7,8 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { CARD_PROOF, PAGE_FILES, SCREENS_DIR, checkScreens, listed, readArgs } from "./screens.ts";
+import { SCREENS_DIR, checkScreens, listed } from "./screen-list.ts";
+import { CARD_PROOF, PAGE_FILES, readArgs } from "./screens.ts";
 
 const filesOf = (group: string | null): string[] => listed().filter((l) => l.group === group).map((l) => l.file).sort();
 
