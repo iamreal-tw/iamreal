@@ -31,8 +31,8 @@ export const BATCH_UPLOAD_COPY = {
 // See design/copy/studio.md, "整批選擇系列".
 export const BATCH_SERIES_COPY = {
   add: "新增作品",
-  addTo: "在「{series}」系列新增作品",
+  addTo: "在「{series}」系列中新增作品",
   label: "這批作品的系列（選填）",
   existing: "如果你已有同名系列，新草稿會加入該系列。",
-  partial: "可以在圖檔旁按「重試上傳」，逐張送出。",
+  partial: "可在個別圖檔旁按「重試上傳」。",
 } as const;

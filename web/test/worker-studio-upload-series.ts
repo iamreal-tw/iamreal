@@ -66,6 +66,13 @@ async function exercise(ctx: StudioBrowser) {
   assert.equal(await page.text(`label[for="${SELECT.slice(1)}"]`), copy[2]);
   assert.ok(!await visible(NAME), "the name field is only shown for a new series");
   await select("new");
+  await page.eval(`(() => {
+    const name = document.querySelector("${NAME}");
+    name.value = "夜".repeat(4097);
+    name.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  assert.equal(await page.eval(`document.querySelector("${NAME}").checkValidity()`), false);
+  await page.eval(`document.querySelector("${NAME}").value = ""`);
   await page.type(NAME, FIRST);
   assert.equal(await page.text("#upload-series-note"), copy[3]);
   await choose(files.slice(0, 1));

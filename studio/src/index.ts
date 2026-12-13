@@ -304,7 +304,7 @@ async function upload({ request, env }: Asked, { token }: Designer, another: boo
   try {
     const admission = await accountsOf(env).mayUpload(token, another, now().getTime(), operation);
     if (admission !== null) return typeof admission === "string" ? await refused(admission) : json(200, admission);
-    const form = await pictureUploadOf(request, FACE_MOST_BYTES);
+    const form = await pictureUploadOf(request, FACE_MOST_BYTES, another);
     if (form === null) return text(400, "bad request\n");
     return await (typeof form === "string" ? refused(form) : takes(form));
   } finally {

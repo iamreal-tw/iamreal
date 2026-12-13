@@ -94,6 +94,7 @@ a:hover { color: var(--you-hover); }
 a:focus-visible,
 button:focus-visible,
 input:focus-visible,
+select:focus-visible,
 textarea:focus-visible {
   outline: var(--focus-ring) solid var(--ink);
   outline-offset: 2px;

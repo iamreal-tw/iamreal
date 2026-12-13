@@ -181,7 +181,7 @@ ${choices.map(series => html`<option value="${series.id}"${series.id === selecte
 </select>
 <div data-upload-series-name>
 <label for="upload-series-name">${SERIES_COPY.name}</label>
-<input id="upload-series-name" name="series_name" type="text" autocomplete="off" aria-describedby="upload-series-name-note upload-series-note">
+<input id="upload-series-name" name="series_name" type="text" autocomplete="off" aria-describedby="upload-series-name-note upload-series-note" data-max-code-points="${SERIES_NAME_MOST}" data-invalid="${WORK_PROBLEMS.series_name}">
 <p class="note" id="upload-series-name-note">${SERIES_COPY.nameNote}</p>
 <p class="note" id="upload-series-note">${BATCH_SERIES_COPY.existing}</p>
 </div>
@@ -330,7 +330,7 @@ function wallGroups(works: readonly Work[], statuses: ReadonlyMap<string, WallSt
     return html`<section>
 ${series || groups.size > 1 ? html`<div class="wall-series">
 <h3>${series?.name ?? "未加入系列"}</h3>
-${series && mayUpload ? html`<a class="desktop-only" data-upload-series="${series.id}" href="${wallAddress(filter)}${filter === "all" ? "?" : "&"}series=${series.id}#work-upload" aria-label="${BATCH_SERIES_COPY.addTo.replace("{series}", series.name)}">${BATCH_SERIES_COPY.add}</a>` : ""}
+${series && mayUpload ? html`<a class="desktop-only" data-upload-series="${series.id}" href="${wallAddress(filter)}${filter === "all" ? "?" : "&"}series=${series.id}#work-upload" aria-label="${BATCH_SERIES_COPY.addTo.replace("{series}", () => series.name)}">${BATCH_SERIES_COPY.add}</a>` : ""}
 </div>` : ""}
 <ul class="works">
 ${group.map(work => html`<li>

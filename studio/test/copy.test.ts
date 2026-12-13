@@ -58,6 +58,8 @@ test("the batch upload interface uses the copy file's words", () => {
   assert.deepEqual(Object.values(BATCH_UPLOAD_COPY).map(line => line.replace(/\{(\w+)\}/g, (_match, key) => examples[key]!)),
     block(COPY, "一次上傳多張卡面"));
   assert.deepEqual(Object.values(BATCH_SERIES_COPY).map(line => line.replace("{series}", "夜色")), block(COPY, "整批選擇系列"));
+  const literal = deskPage(SETTING, ALICE, [work({ series: { id: "7".repeat(16), name: "夜色 $&" } })]);
+  assert.ok(literal.includes('aria-label="在「夜色 $&amp;」系列中新增作品"'));
 });
 
 test("the sign-up page is the copy file's", () => {

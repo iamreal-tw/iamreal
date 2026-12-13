@@ -1202,6 +1202,9 @@ describe("a series", () => {
     const operations = Array.from({ length: 3 }, () => crypto.randomUUID());
     const series = { series: "new", series_name: "夜色" };
     const bad = await smallPicture();
+    const tooLong = await send(operations[2]!, dark, { series: "new", series_name: "夜".repeat(4097) });
+    assert.equal(tooLong.status, 400);
+    assert.deepEqual(await tooLong.json(), { problem: "series_name", message: WORK_PROBLEMS.series_name });
     assert.equal((await send(operations[2]!, bad, series)).status, 400);
     assert.deepEqual((await studio.stored()).series, [], "an unsuccessful upload never creates a series");
     const paths = [];
@@ -1214,6 +1217,10 @@ describe("a series", () => {
     const [kept] = (await studio.stored()).series;
     assert.ok(kept, "both drafts keep the requested private series");
     assert.equal(kept.name, "夜色");
+    const pick = `/?series=${kept.id}#work-upload`;
+    const selected = new RegExp(`<option value="${kept.id}" selected>夜色</option>`);
+    assert.match(await (await get(pick, alice)).text(), selected);
+    assert.doesNotMatch(await (await get(pick, bob)).text(), selected);
     const forbidden = await send(crypto.randomUUID(), dark, { series: String(kept.id) }, bob);
     assert.deepEqual(await forbidden.json(), { problem: "series", message: WORK_PROBLEMS.series });
     assert.doesNotMatch(await (await get("/", bob)).text(), /夜色/);
@@ -1227,6 +1234,13 @@ describe("a series", () => {
     assert.equal((await post(paths[0]!, { name: "", appearance: "none", series: "none", revision: "1" }, alice)).status, 303);
     assert.equal((await studio.stored()).works.filter(w => w.series === kept.id).length, 2);
     assert.equal((await studio.stored()).series.length, 1);
+    const existing = await send(crypto.randomUUID(), dark, { series: String(kept.id) });
+    const without = await send(crypto.randomUUID(), dark, { series: "none" });
+    const [joined, ungrouped] = await Promise.all([existing.json(), without.json()]);
+    assert.deepEqual([existing.status, without.status], [201, 201]);
+    const drafts = (await studio.stored()).works;
+    assert.equal(drafts.find(work => work.id === joined.id)?.series, kept.id);
+    assert.equal(drafts.find(work => work.id === ungrouped.id)?.series, null);
     assert.deepEqual(await studio.askedOfBackEnd(), []);
   });
 

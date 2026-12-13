@@ -43,7 +43,7 @@ export interface PictureUpload {
 }
 
 /** A bounded multipart upload with its optional draft series fields. */
-export async function pictureUploadOf(request: Request, most: number): Promise<PictureUpload | "no_file" | "too_large" | null> {
+export async function pictureUploadOf(request: Request, most: number, withSeries: boolean): Promise<PictureUpload | "no_file" | "too_large" | "series" | "series_name" | null> {
   if (!isOf(request, "multipart/form-data")) return null;
   const body = await bodyUpTo(request, most + FILE_FORM_BYTES);
   if (body === null) return "too_large";
@@ -56,11 +56,12 @@ export async function pictureUploadOf(request: Request, most: number): Promise<P
   const file = form.get("picture");
   if (file === null || typeof file === "string" || file.size === 0) return "no_file";
   if (file.size > most) return "too_large";
-  const series = form.get("series");
-  const name = form.get("series_name");
-  if ((series !== null && typeof series !== "string") || (name !== null && typeof name !== "string")
-      || form.getAll("series").length > 1 || form.getAll("series_name").length > 1) return null;
-  if ((series?.length ?? 0) + (name?.length ?? 0) > FILE_FORM_BYTES) return null;
+  const series = withSeries ? form.get("series") : null;
+  const name = withSeries ? form.get("series_name") : null;
+  if ((series !== null && (typeof series !== "string" || series.length > FILE_FORM_BYTES))
+      || (withSeries && form.getAll("series").length > 1)) return "series";
+  if ((name !== null && (typeof name !== "string" || name.length > FILE_FORM_BYTES))
+      || (withSeries && form.getAll("series_name").length > 1)) return "series_name";
   return { picture: new Uint8Array(await file.arrayBuffer()), series, seriesName: name?.trim() ?? "" };
 }
 

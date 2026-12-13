@@ -48,10 +48,15 @@ function batchUpload(form) {
     seriesNameField.hidden = !creating;
     seriesName.required = creating;
     seriesName.disabled = busy || !creating;
+    const name = seriesName.value.trim();
+    const max = Number(seriesName.dataset.maxCodePoints);
+    const valid = name.length > 0 && name.length <= max * 2 && [...name].length <= max;
+    seriesName.setCustomValidity(creating && !valid ? seriesName.dataset.invalid : "");
   }
 
   const selectedSeries = () => ({ value: series.value, name: series.value === "new" ? seriesName.value.trim() : "" });
   series.addEventListener("change", showSeriesName);
+  seriesName.addEventListener("input", showSeriesName);
   document.querySelector("#works").addEventListener("click", event => {
     const entry = event.target.closest("[data-upload-series]");
     if (!entry || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -219,13 +224,15 @@ function batchUpload(form) {
         location.assign(saved[0].link.href);
         return;
       }
-      if (action === "submit" && saved.length === 0) {
-        const uncertain = chosen.some(item => item.phase === "unknown" || item.phase === "retryable");
-        summary.textContent = uncertain ? copy.unknown : copy.noneSaved;
-      }
       if (saved.length > 0) summary.textContent = copy.summary.replace("{saved}", saved.length);
-      if (action === "submit" && saved.length > 0 && chosen.some(item => item.phase === "failed" || item.phase === "retryable")) {
-        summary.textContent += " " + seriesCopy.partial;
+      if (action === "submit") {
+        const unknown = chosen.some(item => item.phase === "unknown");
+        const retryable = chosen.some(item => item.phase === "retryable");
+        if (saved.length === 0) summary.textContent = unknown || retryable ? copy.unknown : copy.noneSaved;
+        else {
+          if (unknown) summary.textContent += " " + copy.unknown;
+          if (retryable || chosen.some(item => item.phase === "failed")) summary.textContent += " " + seriesCopy.partial;
+        }
       }
       if (saved.length > 0) await updateWall();
       if (action !== "submit" && saved.length === 0 && chosen[0].phase !== "deleted") {
