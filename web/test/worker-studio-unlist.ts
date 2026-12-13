@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { block } from "../../worker/test/copy.ts";
-import { loads, type StudioBrowser } from "./worker-studio-browser.ts";
+import { loads, studioScrollbar, type StudioBrowser } from "./worker-studio-browser.ts";
 
 /** Continue with the work just published by the designer. */
 export async function unlist(ctx: StudioBrowser, settings: Record<string, unknown>, nextEdition: Record<string, unknown>, confirmation: () => Promise<void>) {
@@ -16,15 +16,7 @@ export async function unlist(ctx: StudioBrowser, settings: Record<string, unknow
   async function open(usageUnavailable: boolean) {
     await studio.setSettings({ ...settings, TEST_USAGE_UNAVAILABLE: usageUnavailable });
     await page.goto(detail);
-    if (process.env.STUDIO_SCROLLBAR === "15") {
-      await page.send("DOM.enable");
-      await page.send("CSS.enable");
-      const { frameTree } = await page.send("Page.getFrameTree");
-      const { styleSheetId } = await page.send("CSS.createStyleSheet", { frameId: frameTree.frame.id });
-      await page.send("CSS.setStyleSheetText", { styleSheetId,
-        text: ".listed-details { overflow-y: scroll !important } ::-webkit-scrollbar { width: 15px }" });
-      assert.equal(await page.eval('(() => { const el = document.querySelector(".listed-details"); return el.offsetWidth - el.clientWidth - parseFloat(getComputedStyle(el).borderLeftWidth) })()'), 15);
-    }
+    await studioScrollbar(page);
     await page.eval(`document.querySelector('${button}').focus()`);
     await keyPress("Enter", 13);
     await page.waitFor('document.activeElement.matches("#unlist [autofocus]")', "focus starts on cancel");
