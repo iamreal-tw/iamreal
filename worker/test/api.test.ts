@@ -929,7 +929,7 @@ describe("a stored state of a card that the rules cannot have left", () => {
 describe("the setting that says which proof log the environment serves", () => {
   const cardState = (worker: TestWorker, scope: string): Promise<Response> => worker.fetch("/api/v1/card-state", { method: "POST", body: JSON.stringify({ scope_string: scope, scoped_id: CARD }) });
 
-  async function internalErrorId(res: Response) {
+  async function expectInternalErrorAndGetRequestId(res: Response) {
     assert.equal(res.status, 500);
     assert.deepEqual(await jsonOf(res), { error: "internal" });
     return res.headers.get("X-Request-Id");
@@ -953,10 +953,10 @@ describe("the setting that says which proof log the environment serves", () => {
       try {
         await worker.setClock(NOON);
         const ids = [
-          await internalErrorId(await worker.fetch("/api/v1/challenges", { method: "POST" })),
-          await internalErrorId(await cardState(worker, TEST_SCOPE)),
-          await internalErrorId(await cardState(worker, PRODUCTION_SCOPE)),
-          await internalErrorId(await worker.fetch("/api/v1/config")),
+          await expectInternalErrorAndGetRequestId(await worker.fetch("/api/v1/challenges", { method: "POST" })),
+          await expectInternalErrorAndGetRequestId(await cardState(worker, TEST_SCOPE)),
+          await expectInternalErrorAndGetRequestId(await cardState(worker, PRODUCTION_SCOPE)),
+          await expectInternalErrorAndGetRequestId(await worker.fetch("/api/v1/config")),
         ];
         assert.deepEqual(
           failuresIn(worker).map((l) => [l.endpoint, l.where, l.id]),
@@ -1033,8 +1033,8 @@ describe("the setting that says which proof log the environment serves", () => {
       await worker.proofLog.restart();
 
       const refuse = async () => [
-        await internalErrorId(await worker.fetch("/api/v1/challenges", { method: "POST" })),
-        await internalErrorId(await cardState(worker, TEST_SCOPE)),
+        await expectInternalErrorAndGetRequestId(await worker.fetch("/api/v1/challenges", { method: "POST" })),
+        await expectInternalErrorAndGetRequestId(await cardState(worker, TEST_SCOPE)),
       ];
       const refused = await refuse();
       assert.deepEqual(
@@ -1078,10 +1078,10 @@ describe("the setting that says which proof log the environment serves", () => {
       // As a deploy with the wrong setting would: the setting changes and the object starts again.
       await worker.setSettings({ PROOF_LOG_KIND: "production" });
       await worker.proofLog.restart();
-      await internalErrorId(await worker.fetch("/api/v1/challenges", { method: "POST" }));
-      await internalErrorId(await cardState(worker, PRODUCTION_SCOPE));
-      await internalErrorId(await cardState(worker, TEST_SCOPE));
-      await internalErrorId(await worker.fetch("/api/v1/config"));
+      await expectInternalErrorAndGetRequestId(await worker.fetch("/api/v1/challenges", { method: "POST" }));
+      await expectInternalErrorAndGetRequestId(await cardState(worker, PRODUCTION_SCOPE));
+      await expectInternalErrorAndGetRequestId(await cardState(worker, TEST_SCOPE));
+      await expectInternalErrorAndGetRequestId(await worker.fetch("/api/v1/config"));
       assert.deepEqual(failuresIn(worker).map((l) => l.where), ["settings", "settings", "settings", "settings"]);
 
       // The object was stopped and nothing has started it since: with the setting put back it starts from what it stored.
