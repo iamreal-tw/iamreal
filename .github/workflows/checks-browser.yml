@@ -10,7 +10,7 @@
 # The same rules as checks.yml, but not on merge_group: these do not run in
 # the merge queue (#180). Triggered by pull_request, never
 # pull_request_target; read-only; no secret;
-# the font package cache is read-only; ASCII only.
+# the font and circuit caches are read-only; ASCII only.
 #
 # The screens (#859). The tests take the screens of the web card proof and of
 # the designers' studio; `pnpm screens` takes the others and puts them all
@@ -117,7 +117,7 @@ on:
 permissions:
   contents: read
 
-# The font package can be restored, but only cache.yml can save it.
+# Only cache.yml can save the font and circuit inputs.
 cache-mode: read
 
 # Not the group of checks.yml: "concurrency group names must be unique across workflows to avoid
@@ -214,9 +214,60 @@ jobs:
         if: matrix.tests != 'test:worker:studio'
         working-directory: device-core
         run: rustup toolchain install
-      - name: Rebuild the fake-card test artifacts
+      # The browser generates its own proofs. On a verified hit it needs
+      # only the proving keys, verification keys and witness calculators.
+      - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
+        id: time-circuit-pk
         if: needs.changes.outputs.pages == 'true'
-        run: circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: circuit-pk
+        if: needs.changes.outputs.pages == 'true'
+        timeout-minutes: 5
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/pk
+          key: circuit-artifacts-v1-pk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-pk
+        if: always() && steps.time-circuit-pk.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.circuit-pk) }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: circuit-vk
+        if: needs.changes.outputs.pages == 'true'
+        timeout-minutes: 5
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/vk
+          key: circuit-artifacts-v1-vk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-vk
+        if: always() && steps.time-circuit-pk.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.circuit-vk) }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: circuit-witness
+        if: needs.changes.outputs.pages == 'true'
+        timeout-minutes: 5
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/circuit-artifact-cache/witness
+          key: circuit-artifacts-v1-witness-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-witness
+        if: always() && steps.time-circuit-pk.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.circuit-witness) }}
+      - name: Check tracked checkout files after restoring circuit artifacts
+        id: circuit-checkout
+        if: needs.changes.outputs.pages == 'true'
+        run: changes=$(git status --porcelain --untracked-files=no) && if [ -z "$changes" ]; then echo "clean=true" >> "$GITHUB_OUTPUT"; else printf '%s\n' "Circuit cache rejected because tracked checkout files changed." "$changes"; git restore --source=HEAD --staged --worktree -- .; fi
+      - name: Verify and install the cached circuit artifacts
+        id: circuit-artifacts
+        if: needs.changes.outputs.pages == 'true' && steps.circuit-checkout.outputs.clean == 'true' && steps.circuit-pk.outcome == 'success' && steps.circuit-pk.outputs.cache-hit == 'true' && steps.circuit-vk.outcome == 'success' && steps.circuit-vk.outputs.cache-hit == 'true' && steps.circuit-witness.outcome == 'success' && steps.circuit-witness.outputs.cache-hit == 'true'
+        continue-on-error: true
+        run: python3 circuits/card-proof/artifact-cache.py install "$RUNNER_TEMP/circuit-artifact-cache" "$RUNNER_TEMP/card-proof" pk vk witness
+      - name: Rebuild the fake-card test artifacts
+        if: needs.changes.outputs.pages == 'true' && steps.circuit-artifacts.outcome != 'success'
+        run: if [ -d "$RUNNER_TEMP/circuit-artifact-cache" ] && [ ! -L "$RUNNER_TEMP/circuit-artifact-cache" ]; then chmod -R u+w "$RUNNER_TEMP/circuit-artifact-cache" || true; fi; rm -rf -- "$RUNNER_TEMP/circuit-artifact-cache" || true; circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"
+      # The browser prover and its tests use the same circuit directory.
       - name: Build the browser WASM
         if: needs.changes.outputs.pages == 'true'
         env:

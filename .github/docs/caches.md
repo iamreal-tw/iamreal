@@ -118,6 +118,7 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 | 工作 | 還原組別 |
 |---|---|
 | `checks.yml` 的 `android-apk` 和 `android-jvm`、`cache.yml` 的 `cache-android` | PK、Witness |
+| `checks-browser.yml` 的 `browser-tests`（只限過卡分片） | PK、VK、Witness |
 | `checks.yml` 的 `device-core` 和 `go-container`、`android-flow.yml` 的 `build-app`、`cache.yml` 的 `cache-device-core` | PK、VK、Witness |
 | `checks-ios.yml` 的 `ios-circuits`（Linux） | PK、Witness |
 | `checks.yml` 的 `go-tests`、`checks-ios.yml` 的 `ios-card-proof-verify`（Linux） | VK |
@@ -131,6 +132,8 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 遇到新鍵、快取被逐出、還原失敗、超時或內容不符，工作先嘗試讓還原的各組目錄可寫並刪除，再照原本的指令重建。即使清理失敗，仍執行重建。`ios-card-proof-verify` 的重建仍用 `--artifacts-only`。精確命中但驗證失敗時，寫入工作會記下組別、鍵和原因。若三組都精確命中但有一組驗不過，寫入工作會重建一次，這次沒有組別能存，讀取端仍各自回退，直到維護者刪除壞項或升格式版號。
 
 `go-tests` 只需 VK 和測試自帶的向量。`go-container` 每次產生並驗證兩代電路的 leaf、empty 共四份證明，再跑 Container 和容量測試。快取命中時，`--proofs-only` 先重新核對已安裝的 PK、VK 和 Witness，再從釘版的 zkID 編譯證明工具。證明和它的公開輸入都不存進快取。任一組還原、安裝驗證或使用前驗證失敗時，該工作以 `rebuild-keys.sh` 完整重建。
+
+`browser-tests` 只有選到訪客與過卡測試時才準備電路。純後台分片略過電路、WASM 和驗證器。三組都精確命中且驗過時，分片直接建置瀏覽器 WASM 和驗證器。瀏覽器用當次的假卡資料算證明，Worker 會驗證，兩者都不讀原生工具預先產生的四份 `card.proof`。因此命中時不需要另跑 `--proofs-only`。未命中或驗證失敗時沿用完整重建，保留原本從原始碼產生並驗證兩代各兩案證明的檢查。
 
 `checks-circuits` 每次從原始碼重建，也核對 `witness-cpp.sha256`。部署、簽章、四條商店上傳和 `reverify` 都不讀這三份快取。`worker/test/workflows.test.ts` 核對讀寫範圍、精確鍵、唯讀和重建條件。要量收益時，在同類 runner 比較同一路徑的冷、熱執行，記錄快取大小、還原／驗證／重建耗時、排隊、整次執行牆鐘與 runner 分鐘，也看既有快取有沒有被逐出。
 

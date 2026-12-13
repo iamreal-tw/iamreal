@@ -1928,6 +1928,7 @@ test("verified Android native inputs survive an independent cache miss or bad ar
   assert.ok(!existsSync(join(different, witness)));
 });
 
+const BROWSER_PAGES = "needs.changes.outputs.pages == 'true'";
 const CIRCUIT_CACHE_FALLBACK = "steps.circuit-artifacts.outcome != 'success'";
 const CIRCUIT_CACHE_SCRIPT = "python3 circuits/card-proof/artifact-cache.py";
 const CIRCUIT_CACHE_DIR = '"$RUNNER_TEMP/circuit-artifact-cache"';
@@ -1951,6 +1952,7 @@ test("only the circuit artifact consumers restore exact Linux x64 archives from 
       "go-tests": ["vk"], "go-container": groups,
       "android-apk": ["pk", "witness"], "android-jvm": ["pk", "witness"], "device-core": groups,
     },
+    [B]: { "browser-tests": groups },
     [F]: { "build-app": groups },
     [I]: { "ios-circuits": ["pk", "witness"], "ios-card-proof-verify": ["vk"] },
     [K]: { "cache-device-core": groups, "cache-android": ["pk", "witness"] },
@@ -2010,7 +2012,8 @@ test("only the circuit artifact consumers restore exact Linux x64 archives from 
       const checkout = steps.find((step) => step.id === "circuit-checkout")!;
       assert.match(checkout.run!, /git status --porcelain --untracked-files=no/);
       assert.match(checkout.run!, /git restore --source=HEAD --staged --worktree/);
-      assert.equal(checkout.if, undefined);
+      const selection = file === B ? BROWSER_PAGES : undefined;
+      assert.equal(checkout.if, selection);
       const restores = archives.slice(0, readGroups.length);
       assert.ok(restores.every((step) => steps.indexOf(step) < steps.indexOf(checkout)));
       if (isWriter) {
@@ -2041,13 +2044,14 @@ test("only the circuit artifact consumers restore exact Linux x64 archives from 
       assert.equal(install[0]!.id, "circuit-artifacts");
       assert.equal(install[0]!["continue-on-error"], "true");
       assert.ok(steps.indexOf(install[0]!) > steps.indexOf(checkout));
-      assert.equal(install[0]!.if, [CLEAN_CIRCUIT_CHECKOUT, ...readGroups.map(circuitCacheHit)].join(" && "));
+      const selected = (condition: string) => selection ? `${selection} && ${condition}` : condition;
+      assert.equal(install[0]!.if, selected([CLEAN_CIRCUIT_CHECKOUT, ...readGroups.map(circuitCacheHit)].join(" && ")));
       assert.equal(install[0]!.run, `${CIRCUIT_CACHE_SCRIPT} install ${CIRCUIT_CACHE_DIR} ${CIRCUIT_BUILD} ${readGroups.join(" ")}`);
       const rebuild = file === C && job.startsWith("go-")
         ? `${CIRCUIT_CACHE_CLEANUP}; verifier/spartan-verify/rebuild-keys.sh ${CIRCUIT_BUILD}`
         : CIRCUIT_CACHE_REBUILD + (file === I ? " --artifacts-only" : "");
       const fallback = steps[steps.indexOf(install[0]!) + 1]!;
-      assert.equal(fallback.if, CIRCUIT_CACHE_FALLBACK);
+      assert.equal(fallback.if, selected(CIRCUIT_CACHE_FALLBACK));
       assert.equal(fallback.run, rebuild);
       assert.equal(fallback["continue-on-error"], undefined);
       if (file === K) {
@@ -2695,6 +2699,37 @@ read -r hash file
   }
 });
 
+test("only Browser shards running the card flow prepare circuits and hits skip the native proof generator (#1379)", () => {
+  const steps = stepsOf(B, "browser-tests");
+  const restores = steps.filter(isCircuitArchive);
+  assert.equal(restores.length, 3);
+  assert.equal(steps[steps.indexOf(restores[0]!) - 1]!.if, BROWSER_PAGES);
+  for (const step of restores) assert.equal(step.if, BROWSER_PAGES);
+  const install = steps.findIndex(step => step.id === "circuit-artifacts");
+  assert.ok(install >= 0);
+  const rebuild = steps[install + 1]!;
+  assert.equal(rebuild.name, "Rebuild the fake-card test artifacts");
+  assert.deepEqual(steps.filter(step => step.run?.includes("rebuild.sh")), [rebuild]);
+  assert.equal(steps[install + 2]!.name, "Build the browser WASM");
+});
+
+test("the browser shards build their own WASM and run against the same circuit directory (#1379)", () => {
+  const steps = stepsOf(B, "browser-tests");
+  const build = steps.findIndex(step => step.name === "Build the browser WASM");
+  const run = steps.findIndex(step => step.name === "The tests of this part, one after the other");
+  assert.ok(build >= 0 && run > build);
+  const artifacts = "${{ runner.temp }}/card-proof";
+  assert.deepEqual(steps[build], {
+    name: "Build the browser WASM",
+    if: BROWSER_PAGES,
+    env: { IAMREAL_CIRCOM_ARTIFACTS: artifacts },
+    run: "sh web/scripts/build-wasm.sh",
+  });
+  const env = steps[run]!.env as unknown as Record<string, string>;
+  assert.equal(env.IAMREAL_CARD_PROOF_BUILD, artifacts);
+  assert.equal(env.IAMREAL_CIRCOM_ARTIFACTS, artifacts);
+});
+
 test("browser selection only narrows known inputs, including both sides of a rename (#1590)", () => {
   const all = browserSelection();
   assert.deepEqual(all, {
@@ -2752,8 +2787,8 @@ test("only selected browser parts run and the aggregate requires both selection 
     // worker-admin.ts -> pagesWorld -> publishCrl also builds a tree.
     assert.equal(build.find(s => s.name === step)?.if, "matrix.tests != 'test:worker:studio'");
   }
-  for (const step of ["Rebuild the fake-card test artifacts", "Build the browser WASM", "Build the verifier for the Worker and proof log replay"]) {
-    assert.equal(build.find(s => s.name === step)?.if, "needs.changes.outputs.pages == 'true'");
+  for (const step of ["Build the browser WASM", "Build the verifier for the Worker and proof log replay"]) {
+    assert.equal(build.find(s => s.name === step)?.if, BROWSER_PAGES);
   }
   const aggregate = jobs.browser!;
   assert.deepEqual(aggregate.needs, ["changes", "browser-tests"]);
