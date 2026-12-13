@@ -71,14 +71,18 @@ ${backToAccount}
 </div>`);
 }
 
-export function deleteAccountPage(setting: StudioSetting, account: Account, problem?: AccountProblem): string {
+export function deleteAccountPage(setting: StudioSetting, account: Account,
+  { selfPublish = false, problem }: { selfPublish?: boolean; problem?: AccountProblem } = {}): string {
   const confirmed = hasConfirmedThreads(account);
   return page(setting, "刪除帳號", html`<div class="account-flow">
 ${problemOf(problem)}
-<p>刪除後，你會登出。後台會刪除你的 Email、Threads 帳號資料和保存在後台的作品，包括草稿和其他未上架的作品。後台會保留停用時間，並保留 Email 的雜湊以拒絕用同一個 Email 再次註冊或登入。</p>
+${selfPublish ? html`<p>刪除後，你會登出。設計師後台會刪除你的 Email、Threads 帳號資料、設計師編號、作品和授權紀錄，並保留停用時間和 Email 的雜湊。設計師後台會用這份雜湊拒絕以同一個 Email 再次註冊或登入。</p>
+<p>上架中的卡面仍會公開，授權繼續有效。已下架的卡面仍維持下架。公開清單仍會保留設計師編號、歷次署名和上下架紀錄。即使另開帳號，你也無法再管理這些作品。</p>
+${confirmed ? html`<p>即使還查不到結果，你的作品也可能已經上架或下架。刪除帳號前，你可以到<a href="/#works">作品管理</a>開啟作品，查詢上架或下架結果。如需下架，請用電腦開啟上架中的作品，按「下架」，確認影響後再按「確認下架」。</p>` : NOTHING}
+<p>刪除帳號後，你仍可來信請我們協助查詢上架或下架結果，或將卡面下架。聯絡信箱列在<a href="https://${setting.site}/privacy">隱私權說明</a>。</p>` : html`<p>刪除後，你會登出。後台會刪除你的 Email、Threads 帳號資料和保存在後台的作品，包括草稿和其他未上架的作品。後台會保留停用時間，並保留 Email 的雜湊以拒絕用同一個 Email 再次註冊或登入。</p>
 <p>刪除帳號後，你就無法再管理這些作品。上架中的卡面仍會公開，署名照舊。公開清單會保留既有紀錄。</p>
 ${confirmed ? html`<p>如需申請下架，請在刪除帳號前，從<a href="/#works">作品清單</a>開啟作品並按「送出下架要求」。</p>` : NOTHING}
-<p>刪除後仍可來信請我們協助下架。聯絡信箱列在<a href="https://${setting.site}/privacy">隱私權說明</a>。</p>
+<p>刪除後仍可來信請我們協助下架。聯絡信箱列在<a href="https://${setting.site}/privacy">隱私權說明</a>。</p>`}
 <form method="post" action="/account/delete">
 <label class="check"><input type="checkbox" name="confirm" value="yes" required${problem === "confirm" ? invalidField : NOTHING}> 確定刪除帳號</label>
 <button type="submit">刪除帳號</button>

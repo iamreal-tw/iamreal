@@ -438,11 +438,12 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     }
     return seeOther("/account");
   }),
-  "GET /account/delete": forAccount(async ({ setting }, { account }) => page(200, deleteAccountPage(setting, account))),
+  "GET /account/delete": forAccount(async ({ setting, env }, { account }) =>
+    page(200, deleteAccountPage(setting, account, { selfPublish: !!await publicationTerms(env) }))),
   "POST /account/delete": forAccount(async ({ request, setting, env, ctx }, { token, account }) => {
     const form = await formOf(request);
     if (form === null) return text(400, "bad request\n");
-    if (form.get("confirm") !== "yes") return page(400, deleteAccountPage(setting, account, "confirm"));
+    if (form.get("confirm") !== "yes") return page(400, deleteAccountPage(setting, account, { selfPublish: !!await publicationTerms(env), problem: "confirm" }));
     if (await accountsOf(env).deleteAccount(token, now().getTime())) reportReviewCounts(env, ctx);
     return seeOther("/login", { "Set-Cookie": NO_SESSION_COOKIE });
   }),
@@ -696,11 +697,13 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const accounts = accountsOf(env);
     const form = await formOf(request);
     if (form === null) return text(400, "bad request\n");
-    const result = (outcome: PublicationResult) => outcome === "listed" ? seeOther(workAddress(work.id))
+    const result = (outcome: Awaited<ReturnType<typeof publishWork>>) => outcome === "listed" ? seeOther(workAddress(work.id))
+      : outcome === "renew" ? seeOther(workAddress(work.id) + "/submit")
       : page(outcome === "refused" ? 409 : 200, publicationPage(asked.setting, work, outcome));
     if (work.state === "publishing") {
+      if (form.size !== 2) return text(400, "bad request\n");
       const action = form.get("action");
-      if ((action !== "check" && action !== "retry") || form.get("revision") !== String(work.revision)) return seeOther(workAddress(work.id));
+      if ((action !== "check" && action !== "retry" && action !== "renew") || form.get("revision") !== String(work.revision)) return seeOther(workAddress(work.id));
       const pending = await accounts.pendingPublication(token, work.id, now().getTime());
       if (!pending || pending.revision !== work.revision) return seeOther(workAddress(work.id));
       return result(await publishWork(env, asked.setting, pending, action));

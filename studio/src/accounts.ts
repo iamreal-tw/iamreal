@@ -1019,6 +1019,28 @@ export class Accounts extends DurableObject<Env> {
     return row ? JSON.parse(row.snapshot) : null;
   }
 
+  /** Claim and send in the same queue as deletion, disabling and email changes.
+   * A late reply can neither recreate the work nor mail a former address. */
+  completePublication(setting: StudioSetting, designer: string, id: string, operation: string,
+    receipt: { code: string; picture: string; unlisted: boolean } & ({ at: string; series: string | null } | { relisted: true })):
+    Promise<"listed" | "pending" | "not_mailed"> {
+    return this.#oneAccountChange(designer, async () => {
+      const { code, picture, unlisted } = receipt;
+      let email: string;
+      if ("relisted" in receipt) {
+        const recipient = this.finishRelist(id, operation, "relisted");
+        if (!recipient) return "listed";
+        email = recipient;
+      } else {
+        const kept = await this.wasListed(id, receipt, Date.parse(receipt.at), { operation });
+        if (!kept) return "pending";
+        if (kept === "listed") return "listed";
+        email = kept.email;
+      }
+      return await sendMail(this.env, setting, email, { kind: "published", code, picture, unlisted }) ? "listed" : "not_mailed";
+    });
+  }
+
   /** Only the first definitive response can claim this notification. */
   finishRelist(id: string, operation: string, result: "relisted" | "refused"): string | null {
     return this.ctx.storage.transactionSync(() => {

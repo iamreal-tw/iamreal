@@ -1013,22 +1013,26 @@ ${publication ? "" : html`<p class="note">送審之後不能修改。審核的�
 </div>`, { workspace: true, editor: true });
 }
 
-export function publicationPage(setting: StudioSetting, work: Work, result: "pending" | "retry" | "refused" | "not_mailed", relistQuery?: string): string {
+export function publicationPage(setting: StudioSetting, work: Work, result: "pending" | "retry" | "expired" | "refused" | "not_mailed", relistQuery?: string): string {
   const path = `/works/${work.id}`;
   const action = relistQuery === undefined ? path + "/submit" : path + "/relist" + relistQuery;
-  return page(setting, nameOf(work), html`
+  return page(setting, nameOf(work), html`<div class="account-flow">
 ${result === "not_mailed" ? html`<p role="alert">上架結果已確認，但通知信寄送失敗。</p>
 <a href="${path}${relistQuery ?? ""}">查看作品</a>`
     : result === "refused" ? html`<p role="alert">作品未通過檢查。請核對作品資料和分類，再重新確認授權。</p>
 <a href="${relistQuery === undefined ? action : path + relistQuery}">${relistQuery === undefined ? "回到作品資料" : "查看作品"}</a>`
     : html`<p role="status">上架結果尚未確認</p>
 <p>部分資料或圖檔可能已公開。確認結果前，暫時無法修改或刪除這件作品。</p>
-<form method="post" action="${action}">
+${result === "expired" ? html`<p>投稿條款已更新。請重新閱讀條款並確認授權，才能發布這件作品。</p>` : ""}
+<form class="publication-actions" method="post" action="${action}">
 <input type="hidden" name="revision" value="${work.revision}">
-<button type="submit" name="action" value="check">查詢上架結果</button>
+<button type="submit" name="action" value="check"${result === "pending" ? "" : html` class="quiet"`}>查詢上架結果</button>
 ${result === "retry" ? html`<button type="submit" name="action" value="retry">重試這次發布</button>` : ""}
-</form>`}
-<p><a href="/#works">回到作品管理</a></p>`);
+${result === "expired" ? html`<button type="submit" name="action" value="renew">重新確認授權</button>` : ""}
+</form>
+<p>如果仍查不到結果，請透過<a href="https://${setting.site}/privacy">隱私權說明</a>所列的聯絡信箱與我們聯繫。</p>`}
+<p><a href="/#work-${work.id}">回到作品管理</a></p>
+</div>`);
 }
 
 export function unlistPage(setting: StudioSetting, work: Work, version: number, query: string, result: "pending" | "retry" | "recover" | "cleanup"): string {

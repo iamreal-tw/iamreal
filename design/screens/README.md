@@ -182,6 +182,9 @@ pnpm screens pages    # 只拍訪客的頁面，一分鐘以內
 | `studio-publish-refused-1024.png`、`studio-publish-refused-1440.png`、`studio-publish-refused-1920.png` | 作品未通過檢查，可返回作品資料重新確認授權 | 實作版 |
 | `studio-publish-pending-1024.png`、`studio-publish-pending-1440.png`、`studio-publish-pending-1920.png` | 上架結果尚未確認，可查詢原操作 | 實作版 |
 | `studio-publish-retry-1024.png`、`studio-publish-retry-1440.png`、`studio-publish-retry-1920.png` | 查詢後可重試同一次發布 | 實作版 |
+| `studio-publish-delete-1024.png`、`studio-publish-delete-1440.png`、`studio-publish-delete-1920.png` | 刪除帳號前可從作品管理查詢結果、下架 | 實作版 |
+| `studio-publish-delete-error-1024.png`、`studio-publish-delete-error-1440.png`、`studio-publish-delete-error-1920.png` | 尚未勾選刪除帳號，保留查詢和下架說明 | 實作版 |
+| `studio-publish-expired-1024.png`、`studio-publish-expired-1440.png`、`studio-publish-expired-1920.png` | 條款已更新，須重新確認授權 | 實作版 |
 | `studio-publish-mail-1024.png`、`studio-publish-mail-1440.png`、`studio-publish-mail-1920.png` | 上架結果已確認，通知信寄送失敗 | 實作版 |
 | `studio-publish-listed-1024.png`、`studio-publish-listed-1440.png`、`studio-publish-listed-1920.png` | 已上架的作品，鍵盤焦點在公開卡面連結 | 實作版 |
 | `studio-unlist-confirm-1024.png`、`studio-unlist-confirm-1440.png`、`studio-unlist-confirm-1920.png` | 設計師確認下架，顯示選用張數與影響 | 實作版 |

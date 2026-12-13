@@ -7,6 +7,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { mailedCode, publicationText, VARS } from "../../studio/test/harness.ts";
+import { block } from "../../worker/test/copy.ts";
 import { darkPicture } from "../../worker/test/face-pictures.ts";
 import { ALICE, HOST, loads, register, waitForWorkSave, withStudio, workRevision } from "./worker-studio-browser.ts";
 
@@ -138,7 +139,29 @@ await withStudio("worker-studio-publish", async ctx => {
   await studio.setBackEnd("throws");
   await loads(page, () => page.clickButton("發布"));
   await baseline("publish-pending", { focus: "[value=check]" });
+  await loads(page, () => page.click('main a[href^="/#work-"]'));
+  assert.ok(await page.eval('document.activeElement.id === location.hash.slice(1) && location.hash.startsWith("#work-")'));
+  await page.goto(ORIGIN + "/account");
+  const deletion = 'a[href="/account/delete"]';
+  await loads(page, () => page.click(deletion));
+  const advice = block("studio.md", "自行上下架後的刪除帳號頁").map(line => line.replace(/\[([^\]]+)\]\(網址\)/g, "$1"));
+  const warning = await page.text("main");
+  for (const line of advice) assert.ok(warning.includes(line), line);
+  assert.ok(!warning.includes("送出下架要求"));
+  assert.equal(await page.eval('document.querySelector("main a[href$=privacy]").href'), "https://" + VARS.STUDIO.site + "/privacy");
+  await baseline("publish-delete", { focus: 'main a[href="/#works"]' });
+  await loads(page, () => ctx.keyPress("Enter", 13));
+  assert.equal(await ctx.here(), ORIGIN + "/#works");
+  await loads(page, () => page.click(".wall .works a"));
+  assert.ok(await ctx.visible("[value=check]"));
   await studio.setBackEnd(null);
+  const updated = [...publicationText, "新版條款。"];
+  await studio.setSettings({ ...settings, publicationText: updated,
+    SELF_PUBLISH_TERMS_SHA256: createHash("sha256").update(updated.join("")).digest("hex") });
+  await loads(page, () => page.clickButton("查詢上架結果"));
+  assert.ok(!await ctx.visible("[value=retry]"));
+  await baseline("publish-expired", { focus: "[value=renew]" });
+  await studio.setSettings(settings);
   await loads(page, () => page.clickButton("查詢上架結果"));
   await baseline("publish-retry", { focus: "[value=retry]" });
   await studio.failMail(true);
@@ -147,4 +170,17 @@ await withStudio("worker-studio-publish", async ctx => {
   await loads(page, () => page.click('main a[href^="/works/"]'));
   await baseline("publish-listed", { focus: 'a[href*="/faces/d-standin0"]' });
   await unlist(ctx, settings, () => confirmation("relist"));
+
+  await page.goto(ORIGIN + "/account/delete");
+  await loads(page, () => page.click('main a[href="/account"]'));
+  assert.equal(await ctx.here(), ORIGIN + "/account");
+  await loads(page, () => page.click(deletion));
+  await loads(page, async () => { await page.eval('document.querySelector("main form").submit()'); });
+  assert.equal(await page.text("[role=alert]"), block("studio.md", "帳號設定", 4).at(-1));
+  assert.ok((await page.text("main")).includes(advice[2]!));
+  await baseline("publish-delete-error", { focus: "input[aria-invalid=true]" });
+  await page.click('input[name="confirm"]');
+  await loads(page, () => page.click('form[action="/account/delete"] button'));
+  assert.equal(await ctx.here(), ORIGIN + "/login");
+  assert.deepEqual(await ctx.sessionCookies(), []);
 });
