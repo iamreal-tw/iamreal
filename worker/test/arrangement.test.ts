@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { availableCodes, mergeArrangement, orders, resolveConflict, withHidden, type Arrangement } from "../src/arrangement.ts";
+import { availableCodes, mergeArrangement, orders, resolveConflicts, withHidden, type Arrangement } from "../src/arrangement.ts";
 
 function sample(): Arrangement {
   return {
@@ -47,7 +47,7 @@ test("only divergent edits of one face's topics conflict, with a choice that pre
     { kind: "topics", code: "leaf", mine: ["a", "b"], latest: ["c"] },
   ]);
   assert.deepEqual(merged.draft, draft);
-  const resolved = resolveConflict(merged.draft, latest, merged.conflicts[0]!);
+  const resolved = resolveConflicts(merged.draft, latest, [merged.conflicts[0]!]);
   assert.deepEqual(resolved.map(c => c.faces), [["fox", "leaf"], ["leaf"], ["sun"], ["leaf"]]);
   assert.deepEqual(mergeArrangement(orders(latest), resolved, latest).draft, resolved);
 });
@@ -74,7 +74,7 @@ test("a newer order wins on untouched lists, but competing sorts are explicit", 
   const result = mergeArrangement(base, draft, latest);
   assert.deepEqual(result.conflicts, [{ kind: "order", code: "a", mine: draft[0]!.faces, latest: latest.lists[0]!.faces }]);
   assert.deepEqual(result.draft[3]!.faces, ["leaf", "fox"]);
-  assert.deepEqual(resolveConflict(result.draft, latest, result.conflicts[0]!), orders(latest));
+  assert.deepEqual(resolveConflicts(result.draft, latest, result.conflicts), orders(latest));
 });
 
 test("a disappearing category cannot swallow an unrelated recommendation", () => {
@@ -111,7 +111,7 @@ test("taking the latest topics in reverse order restores exactly the latest orde
   latest.lists[2]!.faces = faces;
   const merged = mergeArrangement(base, draft, latest);
   assert.equal(merged.conflicts.length, 3);
-  const restored = merged.conflicts.reverse().reduce((lists, item) => resolveConflict(lists, latest, item), merged.draft);
+  const restored = resolveConflicts(merged.draft, latest, merged.conflicts.reverse());
   assert.deepEqual(restored, orders(latest));
 });
 
@@ -122,4 +122,21 @@ test("a hidden slot uses the saved position even after shortening the draft", ()
   const visible = availableCodes(current);
   assert.deepEqual(withHidden(["fox"], original, visible), ["fox", "leaf"]);
   assert.deepEqual(withHidden(["sun", "fox"], original, visible), original);
+});
+
+test("taking both the new order and new topics is independent of decision order", () => {
+  const latest = sample();
+  latest.cards.push({ ...latest.cards[0]!, code: "bird" });
+  latest.lists[0]!.faces = ["sun", "bird", "fox", "leaf"];
+  const base = orders(latest);
+  const draft = orders(latest);
+  draft[0]!.faces = ["leaf", "fox", "sun"];
+  draft[1]!.faces = ["bird"];
+  latest.lists[0]!.faces = ["fox", "bird", "sun", "leaf"];
+  latest.lists[2]!.faces.push("bird");
+  const result = mergeArrangement(base, draft, latest);
+  assert.deepEqual(result.conflicts.map(c => c.kind), ["topics", "order"]);
+  for (const choices of [result.conflicts, [...result.conflicts].reverse()]) {
+    assert.deepEqual(resolveConflicts(result.draft, latest, choices), orders(latest));
+  }
 });

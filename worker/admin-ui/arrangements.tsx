@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type DragEvent } from "react";
 import { createRoot } from "react-dom/client";
 import {
   type Arrangement, type Conflict, type SavedArrangement,
-  availableCodes, mergeArrangement, orders, resolveConflict, sameOrder, withHidden,
+  availableCodes, mergeArrangement, orders, resolveConflicts, sameOrder, withHidden,
 } from "../src/arrangement.ts";
 
 const endpoint = "/admin/face-settings/data";
@@ -80,6 +80,7 @@ function Editor({ initial }: { initial: Arrangement }) {
   const [busy, setBusy] = useState(false);
   const [notice, tell] = useState("");
   const [conflicts, setConflicts] = useState<Conflict[]>([]);
+  const [adopted, setAdopted] = useState<Conflict[]>([]);
   const positions = useRef(new Map<string, number>());
   const drag = useRef<string | null>(null);
   const feedback = useRef<HTMLDivElement>(null);
@@ -156,6 +157,7 @@ function Editor({ initial }: { initial: Arrangement }) {
   function cancel() {
     setDraft(orders(current));
     setConflicts([]);
+    setAdopted([]);
     tab(active);
     tell("已放棄全部變更。");
   }
@@ -204,9 +206,15 @@ function Editor({ initial }: { initial: Arrangement }) {
   }
 
   function choose(item: Conflict, latest: boolean) {
-    if (latest) setDraft(resolveConflict(draft, current, item));
-    setConflicts(conflicts.filter(c => c !== item));
-    if (conflicts.length === 1) tell("");
+    const chosen = latest ? [...adopted, item] : adopted;
+    const remaining = conflicts.filter(c => c !== item);
+    setConflicts(remaining);
+    if (remaining.length) setAdopted(chosen);
+    else {
+      setDraft(resolveConflicts(draft, current, chosen));
+      setAdopted([]);
+      tell("");
+    }
     requestAnimationFrame(() => feedback.current?.focus());
   }
 

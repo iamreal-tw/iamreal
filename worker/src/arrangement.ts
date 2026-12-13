@@ -106,7 +106,14 @@ export function mergeArrangement(base: Order[], draft: Order[], current: Arrange
 
 /** The merged draft starts with the maintainer's choice. Taking the latest
  * changes just this face's topics or just the disputed relative order. */
-export function resolveConflict(draft: Order[], current: Arrangement, conflict: Conflict): Order[] {
+export function resolveConflicts(draft: Order[], current: Arrangement, chosen: Conflict[]): Order[] {
+  // Resolve order before placing returning topics, always in a stable
+  // sequence regardless of which question was answered first.
+  const accepted = [...chosen].sort((a, b) => a.kind.localeCompare(b.kind) || a.code.localeCompare(b.code));
+  return accepted.reduce((next, item) => resolveConflict(next, current, item), draft);
+}
+
+function resolveConflict(draft: Order[], current: Arrangement, conflict: Conflict): Order[] {
   const available = availableCodes(current);
   return draft.map((list, i) => {
     const { code, faces } = list;
