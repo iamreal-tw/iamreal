@@ -574,21 +574,19 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       ? json(statusOf(problem), { message: WORK_PROBLEMS[problem] })
       : showWork(asked, designer.token, work, { problem });
     if (!mayChange(work)) return refused("locked");
-    if (interactive && new URL(request.url).searchParams.get("revision") !== String(work.revision)) return refused("save_changed");
+    if (new URL(request.url).searchParams.get("revision") !== String(work.revision)) return refused("save_changed");
     return upload(asked, designer, false, refused, async (file) => {
       const taken = await takePicture(file);
       if (typeof taken === "string") return refused(taken);
-      // The interactive editor must compare with the revision it actually saw.
-      // A plain form post instead keeps the latest settings, as before.
-      let of: Work | null = work;
-      for (; of !== null && mayChange(of); of = await accounts.work(designer.token, work.id, now().getTime())) {
-        const saved = await accounts.changeWork(designer.token, of, of, taken.contrasts, taken.pictures, now().getTime());
-        if (typeof saved !== "string") {
-          return interactive ? json(200, savedPicture(saved, await readTopics(env.BACK_END))) : seeOther(workAddress(work.id));
-        }
+      // A concurrent edit during measurement invalidates either form. Never retry on a newer revision.
+      const saved = await accounts.changeWork(designer.token, work, work, taken.contrasts, taken.pictures, now().getTime());
+      if (typeof saved === "string") {
         if (interactive) return refused("save_changed");
+        const current = await accounts.work(designer.token, work.id, now().getTime());
+        if (!current || !mayChange(current)) return notChanged(asked, designer.token, current);
+        return showWork(asked, designer.token, current, { problem: "save_changed" });
       }
-      return notChanged(asked, designer.token, of);
+      return interactive ? json(200, savedPicture(saved, await readTopics(env.BACK_END))) : seeOther(workAddress(work.id));
     });
   }),
   "POST /works/:work/delete": ofWork(async (asked, { token }, work) => {

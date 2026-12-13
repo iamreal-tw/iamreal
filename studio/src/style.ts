@@ -503,20 +503,32 @@ main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: 
   border-radius: 4px;
 }
 #picture-feedback > p:empty { position: absolute; clip-path: inset(50%); margin: 0; padding: 0; border: 0; }
-#picture-history:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px; margin-block: 8px; }
+#replacement-picture-preview:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px; align-self: center; }
+#replacement-picture-preview figure { width: 100%; }
+#replacement-picture-preview button { margin: 0; }
+#picture-history:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+#picture-history p { margin: 0; }
 #picture-history button { width: auto; margin: 0; }
 #picture-comparison:not([hidden]) {
   width: 100%;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
-  margin-block: 12px;
+  flex: 1;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
 }
-#picture-comparison figure { margin: 0; }
+#picture-comparison > figure, #picture-before, #picture-after {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+}
+#picture-comparison .contrast-frames { display: none; }
+#picture-comparison .preview-thumbnails { flex-wrap: wrap; }
+#picture-comparison [data-preview-part="small"] { overflow: auto; }
 #picture-comparison figcaption { margin-bottom: 4px; font-size: 13px; }
-.previews:has(#picture-comparison:not([hidden])) :is(#preview-contexts, #preview-card-context, [data-preview-part="small"]) {
-  display: none;
-}
 .work-preview .previews, .work-preview > .note { max-width: 760px; margin-inline: auto; }
 .work-preview .previews { margin-bottom: 8px; }
 .work-list .works { margin: 8px 0 0; }
@@ -885,7 +897,7 @@ summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-off
 .canvas #preview-account-choice legend { margin: 0 auto 4px; }
 .canvas #preview-custom-field { max-width: 420px; }
 .canvas #preview-contexts { order: 2; }
-.canvas .previews:not(:has(#picture-comparison:not([hidden]))) #preview-card-context:not([hidden]) {
+.canvas #preview-card-context:not([hidden]), #picture-before > [data-preview-part]:not([hidden], [data-preview-part="small"]) {
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -910,7 +922,7 @@ summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-off
   display: flex;
 }
 .canvas [data-preview-part="standard"] .preview-band { top: clamp(var(--mark-top, 0px), 36%, var(--mark-bottom, 100%)); }
-.canvas [data-preview-part="standard"] .preview-card-stage { flex: none; width: 100%; margin: auto; }
+.canvas [data-preview-part="standard"] .preview-card-stage { flex: none; width: var(--standard-width, 100%); margin: auto; }
 .canvas .preview-card-stage figure { margin: 0; }
 .canvas [data-preview-part="small"] { max-width: 100%; margin: auto; }
 .canvas .work-preview > .note { margin: 6px auto 0; text-align: center; }
@@ -924,6 +936,7 @@ summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-off
 .canvas .appearance-selected { position: absolute; top: 12px; right: 10px; color: var(--you); }
 .canvas .work-guidelines, .canvas #work-picture { border-top: 1px solid var(--line); padding-top: 16px; }
 .canvas .work-check[data-checking] #work-contrast { display: none; }
+.canvas #work-appearance[data-checking] .appearance-result { visibility: hidden; }
 .submission { overflow: auto; padding: 32px clamp(24px, 4vw, 64px) 64px; }
 .submission > div { max-width: 1240px; margin-inline: auto; }
 .work-details { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: clamp(28px, 5vw, 72px); }
@@ -983,7 +996,7 @@ ${LISTED_CSS}
   .canvas .work-preview { display: flex; flex-direction: column; padding: 20px 24px 12px; }
   .canvas .previews { flex: 1; min-height: 400px; }
   .canvas .work-settings { padding: 16px 20px; }
-  .canvas .work-preview:has(.converted-picture:not([hidden])) .previews { display: none; }
+  .canvas .work-preview:has(.converted-picture:not([hidden])) :is(.previews, .previews ~ .note) { display: none; }
   .workspace > * { min-height: 0; overflow: auto; }
   .work-list { grid-column: 1 / -1; max-height: 24dvh; border-bottom: 1px solid var(--line); }
   .work-settings { border-inline-start: 1px solid var(--line); }
