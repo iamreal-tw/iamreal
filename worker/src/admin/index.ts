@@ -32,6 +32,7 @@
 // counted: Access is in front, and the requests are the maintainers' and
 // the AI's.
 import { now } from "#target";
+import { hexOf } from "iamreal-protocol/bytes.ts";
 import { REASON_MOST, type Turn, cardProofsSwitchOf, isReason } from "../card-proofs-switch.ts";
 import { isPauseReason, proofLogSettingsOf } from "../settings.ts";
 import { SITE_HOSTS } from "../site-hosts.ts";
@@ -55,11 +56,13 @@ import { BASIS_LIMIT, isSubmission } from "../face-hold.ts";
 import { AUTHORIZATION_REQUIRED, type FaceForm, PICTURE_NOT_MOVED, RELIST_PROBLEMS, RELIST_TOPIC, UNLIST_REASON_REQUIRED, chosenCount, facesPage, historyOf, listFacePage, listProblem, relistPage, unconfirmedFacePage, unlistPage } from "./faces-page.ts";
 import { taiwanDate, taiwanTimeWithZone } from "./time.ts";
 import { type Account, type Review, type Row, lookupName } from "./account-lookup.ts";
+import type { Order } from "../arrangement.ts";
+import arrangementAssets from "./arrangement-assets.ts";
 import faceAssets from "./face-assets.ts";
 import assets from "./account-assets.ts";
 import { html } from "../pages/html.ts";
 import { type Frame, layout, sectionOf } from "./frame.ts";
-import { type ListItem, type Switches, cardProofsOf, cardProofsPage, deletion, feedbackPage, type Marked, listPage, noPage, overviewPage, problemPage } from "./pages.ts";
+import { type ListItem, type Switches, cardProofsOf, cardProofsPage, cardWarning, confirmSwitchPage, deletion, feedbackPage, type Marked, listPage, noPage, overviewPage, problemPage } from "./pages.ts";
 import { patrolService } from "./patrol-service.ts";
 import { patrolQueue, pendingPatrolCount, resolveConcern, unresolvedCount } from "./face-patrol.ts";
 import { patrolPage, staleCasePage } from "./patrol-page.ts";
@@ -158,7 +161,7 @@ async function frameOf({ env, setting, url }: Asking, known: { readonly listed?:
     newFeedback: listed?.filter(l => l.marks.state === "new").length ?? null,
     pendingFeedback: listed?.filter(l => l.marks.state === "pending").length ?? null,
     patrol: { enabled: patrolService !== null, pending },
-    cardProofs: cardProofsOf(switches), reviewCounts,
+    cardProofs: cardProofsOf(switches), cardWarning: cardWarning(switches), reviewCounts,
   };
 }
 
@@ -222,17 +225,29 @@ async function turnSwitch(asked: Asked, turn: Turn): Promise<Response> {
   if (!isReason(reason)) return problem(asked, 400, reason.trim() === "" ? "要寫理由。" : `理由最多 ${REASON_MOST} 字。`, back);
   const pauseReason = turn === "resume" ? "maintenance" : (form.get("pause_reason") ?? (turn === "pause" ? "maintenance" : null));
   if (!isPauseReason(pauseReason)) return problem(asked, 400, "選一種停止原因。", back);
-  const turned = await cardProofsSwitchOf(env).turn(turn, reason, pauseReason);
-  if (turned === "not_written") return problem(asked, 503, "公開檔寫不進去，開關沒有改。請再試一次。", back);
-  if (turned === "unchanged") {
-    const message = {
-      pause: "管理後台的開關已經是停止。",
-      resume: "管理後台的開關已經是照常收過卡。",
-      change_reason: "停止原因未變更。請確認管理後台的開關狀態。",
-    }[turn];
-    return problem(asked, 409, message, back);
+  const switches = await switchesOf(env);
+  const { admin } = switches;
+  const show = async (status: number, current: Switches, issue: "stale" | "uncertain" | "unavailable") =>
+    page(status, cardProofsPage(await frameOf(asked, { switches: current }), current, issue));
+  if (admin === null) return show(503, switches, "unavailable");
+  if ((turn === "pause") === admin.paused || (turn === "change_reason" && admin.pauseReason === pauseReason)) {
+    if (turn === "change_reason" && !form.has("confirm")) return problem(asked, 409, "停止原因未變更。請確認管理後台的開關狀態。", back);
+    return show(409, switches, "stale");
   }
-  return seeOther(back);
+
+  // Bind the confirmation to the exact content and both switches. This is
+  // a comparison, not authorization: both POSTs go through the same checks.
+  const change = { turn, reason, pauseReason };
+  const snapshot = JSON.stringify({ host: asked.setting.host, change, admin, setting: switches.setting });
+  const digest = hexOf(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(snapshot))));
+  if (!form.has("confirm")) {
+    return page(200, confirmSwitchPage(await frameOf(asked, { switches }), { ...switches, admin }, change, digest));
+  }
+  if (form.get("confirm") !== digest) return show(409, switches, "stale");
+  const turned = await orNull("turn_switch", () => cardProofsSwitchOf(env).turn(turn, reason, pauseReason, admin));
+  if (turned === "turned") return seeOther(back + "#status");
+  // Even a failed append can leave a public line. Never retry automatically.
+  return turned === "unchanged" ? show(409, await switchesOf(env), "stale") : show(503, await switchesOf(env), "uncertain");
 }
 
 /** The list of faces, the form that lists one, and the settings beside the list: where the routes of each lead back to. */
@@ -393,6 +408,33 @@ async function unlistOrRelist(asked: Asked, action: "unlist" | "relist"): Promis
   if (done === "not_written") return page(503, unconfirmedFacePage(await frameOf(asked), back));
   if (done === "unchanged") return problem(asked, 409, action === "unlist" ? "這張卡面已經下架了。" : "這張卡面已經在架上。", FACES);
   return seeOther(back);
+}
+
+/** Accept only matching sets of list codes, including exactly one row.
+ * A removed category may still be in both versions of the draft. */
+function validOrders(value: unknown): value is Order[] {
+  if (!Array.isArray(value)) return false;
+  const codes = new Set<string>();
+  for (const list of value) {
+    if (!list || (list.code !== "" && !isCode(list.code)) || codes.has(list.code) ||
+        !Array.isArray(list.faces) || !list.faces.every(isCode) || new Set(list.faces).size !== list.faces.length) return false;
+    codes.add(list.code);
+  }
+  return codes.has("");
+}
+
+async function saveArrangement({ request, env, url }: Asked): Promise<Response> {
+  if (url.search || request.headers.get("content-type")?.split(";")[0] !== "application/json") return json(400, {});
+  const { bytes, whole } = await bodyUpTo(request, 1024 * 1024);
+  if (!whole) return json(413, {});
+  let input;
+  try { input = JSON.parse(new TextDecoder().decode(bytes)); } catch { return json(400, {}); }
+  const { base, draft } = input ?? {};
+  if (!validOrders(base) || !validOrders(draft) || base.length !== draft.length ||
+      !base.every((c, i) => c.code === draft[i]!.code)) return json(400, {});
+  const result = await facesOf(env).saveArrangement(base, draft);
+  if (!result) return json(400, {});
+  return json(result.result === "done" ? 200 : result.result === "conflict" ? 409 : 422, result);
 }
 
 /** Changes a setting beside the list with what the form sent, and leads to where it is on the page (`at`, arrange-page.ts); or says what is wrong with it if it is not taken. */
@@ -609,7 +651,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     return seeOther(viewAddress(view, after, markedQuery({ state, marked: marked.length, missing: missing.length })));
   },
   "GET /admin/card-proofs": async (asked) => {
-    const switches = { admin: await cardProofsSwitchOf(asked.env).state(), setting: pausedSettingOf(asked.env) };
+    const switches = await switchesOf(asked.env);
     return page(200, cardProofsPage(await frameOf(asked, { switches }), switches));
   },
   "POST /admin/card-proofs/pause": (asked) => turnSwitch(asked, "pause"),
@@ -703,7 +745,16 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     return page(200, relistPage(await frameOf(asked), now, face));
   },
   "POST /admin/faces/{code}/relist": (asked) => unlistOrRelist(asked, "relist"),
-  "GET /admin/face-settings": async (asked) => page(200, arrangePage(await frameOf(asked), await facesOf(asked.env).forAdmin())),
+  "GET /admin/face-settings": async (asked) => {
+    const [frame, now] = await Promise.all([frameOf(asked), facesOf(asked.env).forAdmin()]);
+    return new Response(arrangePage(frame, now), {
+      headers: { ...workspaceHeaders(asked.url.origin, "face-settings"), ...EVERY_RESPONSE, "Content-Type": "text/html; charset=utf-8" },
+    });
+  },
+  "GET /admin/face-settings/app.js": async ({ url }) => url.search ? text(400, "bad request\n") : answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, arrangementAssets.script),
+  "GET /admin/face-settings/app.css": async ({ url }) => url.search ? text(400, "bad request\n") : answer(200, { "Content-Type": "text/css; charset=utf-8" }, arrangementAssets.css),
+  "GET /admin/face-settings/data": async ({ url, env }) => url.search ? json(400, {}) : json(200, await facesOf(env).arrangement()),
+  "POST /admin/face-settings/data": saveArrangement,
   "POST /admin/face-settings/category/new": (asked) =>
     setFaces(
       asked,

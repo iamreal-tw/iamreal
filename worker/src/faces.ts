@@ -29,7 +29,7 @@
 //   chose again once that is listed again.
 // - The categories, the row under "你的島民證明" and which face is the
 //   default are settings beside the list: a maintainer changes them at any
-//   time, one step at a time (`moveFace` and its like), and they are in no
+//   time, including the whole arrangement at once, and they are in no
 //   public file. A step that was made already, by a button pressed twice or
 //   in another window, is done and changes nothing.
 // - Every listed face is in a category (ADR-0043). An unlisted one holds no
@@ -37,6 +37,8 @@
 //   in none then is listed again into one (`relist`).
 //
 // What a face is and what its fields may be is face-list.ts.
+import { type Arrangement, type Order, type SavedArrangement, mergeArrangement, sameOrder } from "./arrangement.ts";
+import { visibleText } from "./visible-text.ts";
 import { DurableObject } from "cloudflare:workers";
 import { BASIS_LIMIT, type Decision, type DecisionForm, type FaceHistory, type RemovalActor, held, isSubmission, isViolation, restrictionOf } from "./face-hold.ts";
 import { now } from "#target";
@@ -44,7 +46,7 @@ import { type AdminFaces, mayOpenTopic } from "./studio-topics.ts";
 import { appendLine, inTime } from "./append-line.ts";
 import { type BlockContrast, faceContrast, tooFaint } from "./face-check.ts";
 import { pageCopyOf } from "./face-copies.ts";
-import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type ContrastRefusal, type DesignerWorks, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, designersOfLines, facesOfLines, generatedSeriesCode, isCode, isSeriesCode, isServerCategory, isThreadsUsername, isUnlistReason, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, threadsProfileUrl, unusedCode, withDesignerCredit, wrongField } from "./face-list.ts";
+import { CATEGORY_NAME_MOST, OFFICIAL_CATEGORY, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type ContrastRefusal, type DesignerWorks, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, designersOfLines, facesOfLines, generatedSeriesCode, isCode, isSeriesCode, isServerCategory, isThreadsUsername, isUnlistReason, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, threadsProfileUrl, unusedCode, withDesignerCredit, wrongField } from "./face-list.ts";
 import { type Shade, SHADE_LEVELS, isShade, readShade, storedShade } from "./face-shade.ts";
 import { OFFICIAL, isDesigner } from "./generated-id.ts";
 import { proofLogOf } from "./proof-log.ts";
@@ -53,6 +55,7 @@ import { PngRefused, readPng } from "./png-read.ts";
 import type { Pixels } from "./raster.ts";
 import { seriesOperation, type Organize, type SeriesOffer, type SeriesResult, publicationEdition, renameOperation, type Rename, type RenameStatus, type RelistGrant, type RelistRequest, type RelistQuery, type RelistStatus, unlistOperation, type Unlisting, type UnlistStatus } from "./studio-listing.ts";
 import type { CurrentListing, DesignerThreadsChange, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, StudioListing, StudioRefusal, StudioWork, Topic } from "./studio-listing.ts";
+import type { CopyPicture, CopyPictureQuery } from "./studio-listing.ts";
 
 // A null setting belongs to a category from before #1497. Match by stable
 // code, even if renamed. New categories (including reused codes) start closed.
@@ -562,9 +565,39 @@ export class Faces extends DurableObject<Env> {
     const first = { code: face.code, series: original?.series ?? null, picture: faceKey(face.sha256), at };
     const current = await this.#restorable(face, query.id, version, at);
     if (change !== this.#changing) return { result: "processing" };
-    const editable = publicationEdition(this.env) && face.unlistedAt === null && !held(this.decision(face.code))
-      && this.#hasOriginal(query.id, face, at);
-    return { result: "written", first, version, current, ...(editable && { organize: seriesOffer(text, face), rename: { version: renameVersion, name: face.name } }) };
+    const active = publicationEdition(this.env) && current.state === "listed" && !held(this.decision(face.code));
+    const editable = active && this.#hasOriginal(query.id, face, at);
+    const canCopy = active && !this.#pendingRename(face.code);
+    return { result: "written", first, version, current: canCopy ? { ...current, canCopy: true } : current,
+      ...(editable && { organize: seriesOffer(text, face), rename: { version: renameVersion, name: face.name } }) };
+  }
+
+  /** No repair or archive access. Discard the read if a writer starts while it is in flight. */
+  async copyPublicPicture({ code, designer }: CopyPictureQuery): Promise<CopyPicture> {
+    const change = this.#changing;
+    await change;
+    const face = this.#face(code);
+    if (face?.designer !== designer || face.unlistedAt !== null || held(this.decision(code))) return { result: "refused" };
+    if (change !== this.#changing || this.#pendingChange()?.code === code || this.#pendingRemoval(code) || this.#pendingRename(code)) {
+      return { result: "unavailable" };
+    }
+
+    const list = await inTime(this.bucket.get(FACES_KEY));
+    const text = list && await inTime(list.text());
+    if (!text) return { result: "unavailable" };
+    const { at, original } = listingHistory(text, code);
+    const first = this.#sql.exec<FirstPublication>("SELECT * FROM face_publications WHERE code = ?", code).toArray()[0];
+    if (!original || original.designer !== designer || original.ink !== face.ink || readShade(original.shade) !== face.shade ||
+        original.sha256 !== face.sha256 || original.licence !== face.licence ||
+        (first && (!matchesFirst(first, face) || first.first_at !== at)) ||
+        !sameListing(facesOfLines(text, false).find(entry => entry.code === code), face)) return { result: "unavailable" };
+
+    const file = await inTime(this.bucket.get(faceKey(original.sha256)));
+    if (!file || file.size > FACE_MOST_BYTES) return { result: "unavailable" };
+    const picture = new Uint8Array(await inTime(file.arrayBuffer()));
+    const sha256 = await digest(picture);
+    if (sha256 !== original.sha256 || change !== this.#changing) return { result: "unavailable" };
+    return { result: "ready", picture, sha256 };
   }
 
   #lastRemoval(code: string) {
@@ -1677,6 +1710,45 @@ export class Faces extends DurableObject<Env> {
     const failed = await appendLine(this.bucket, FACES_KEY, `${JSON.stringify(line)}\n`, { cacheControl: FACES_CACHE, contentType: FACES_TYPE });
     if (failed !== null) console.error(JSON.stringify({ event: "face_line_not_written", action: line.action, error: failed.name }));
     return failed === null;
+  }
+
+  arrangement(): Arrangement {
+    const now = this.forAdmin();
+    const frozen = new Set(now.pending);
+    return {
+      cards: now.faces.map(f => ({
+        code: f.code, name: visibleText(f.name), credit: visibleText(f.credit),
+        official: mayBeIn(OFFICIAL_CATEGORY, f.designer), available: f.unlistedAt === null && !frozen.has(f.code),
+      })),
+      lists: [...now.categories.map(c => ({
+        code: c.code, name: visibleText(c.name), topic: now.openTopics.includes(c.code), faces: [...c.faces],
+      })), { code: "", name: "", topic: false, faces: [...now.row] }],
+    };
+  }
+
+  /** Merge after recovery in the same queue as listings. Readers see one
+   * synchronous commit across all categories and the recommendation row. */
+  saveArrangement(base: Order[], draft: Order[]): Promise<SavedArrangement | null> {
+    return this.#one<SavedArrangement | null>(async () => {
+      const current = this.arrangement();
+      const known = new Set(current.cards.map(f => f.code));
+      if ([...base, ...draft].some(list => list.faces.some(f => !known.has(f)))) return null;
+      const merged = mergeArrangement(base, draft, current);
+      if (merged.conflicts.length) return { ...merged, result: "conflict", invalid: [] };
+      const official = merged.draft.find(list => list.code === OFFICIAL_CATEGORY);
+      const permitted = new Set(current.cards.filter(f => f.official).map(f => f.code));
+      const invalid = official?.faces.filter(f => !permitted.has(f)) ?? [];
+      if (invalid.length) return { ...merged, result: "official_only", invalid };
+      const covered = new Set(merged.draft.flatMap(list => list.code ? list.faces : []));
+      const missing = current.cards.filter(f => f.available && !covered.has(f.code)).map(f => f.code);
+      if (missing.length) return { ...merged, result: "face_without_category", invalid: missing };
+      this.ctx.storage.transactionSync(() => {
+        for (const [i, list] of merged.draft.entries()) {
+          if (!sameOrder(current.lists[i]!.faces, list.faces)) this.put(list.code || null, list.faces);
+        }
+      });
+      return { ...merged, result: "done", current: this.arrangement(), invalid: [] };
+    });
   }
 
   /** A setting, made whole or not at all; afterwards every listed face is in a category still. Protected, as the two under it, for the test build, which sets a whole category or row at once. */
