@@ -54,12 +54,16 @@ async function save(store: Store, { state, onlyIf }: Snapshot) {
   return await store.put(KEY, JSON.stringify(state), { onlyIf }) !== null;
 }
 
+async function load(store: Store): Promise<Snapshot> {
+  const file = await store.get(KEY);
+  const state: Progress = file ? JSON.parse(await file.text()) : { day: "", checked: {} };
+  return { state, onlyIf: file ? { etagMatches: file.etag } : new Headers({ "If-None-Match": "*" }) };
+}
+
 async function loadAndPurge(store: Store, now: () => Date, ahead = 0): Promise<Snapshot> {
   for (let attempt = 0; attempt < 4; attempt++) {
-    const file = await store.get(KEY);
-    const state: Progress = file ? JSON.parse(await file.text()) : { day: "", checked: {} };
-    const onlyIf = file ? { etagMatches: file.etag } : new Headers({ "If-None-Match": "*" });
-    const snapshot = { state, onlyIf };
+    const snapshot = await load(store);
+    const { state } = snapshot;
     if (!dropExpired(state, now().getTime() + ahead - LIFETIME)) return snapshot;
     // Reload after either success or a concurrent write. Both change the ETag.
     await save(store, snapshot);
@@ -168,14 +172,25 @@ export async function runPatrol(data: PublicFiles, store: Store, now: () => Date
   await save(store, snapshot);
 }
 
-export async function patrolQueue(data: PublicFiles, store: Store, now: () => Date) {
+async function currentCases(data: PublicFiles, state: Progress) {
+  if (!Object.values(state.checked).some(item => item.concern)) return [];
   const works = await listed(data);
-  const { state } = await loadAndPurge(store, now);
   return works.flatMap(work => {
     const checked = state.checked[work.code];
     if (checked?.version !== work.version || !checked.concern) return [];
     return [{ ...work, ...checked.concern, expires: checked.concern.created + LIFETIME }];
   });
+}
+
+export async function patrolQueue(data: PublicFiles, store: Store, now: () => Date) {
+  return currentCases(data, (await loadAndPurge(store, now)).state);
+}
+
+// A sidebar read must not write patrol progress or contact the provider.
+export async function pendingPatrolCount(data: PublicFiles, store: Store, now: () => Date) {
+  const { state } = await load(store);
+  dropExpired(state, now().getTime() - LIFETIME);
+  return (await currentCases(data, state)).filter(c => c.result === null).length;
 }
 
 export async function resolveConcern(data: PublicFiles, store: Store, now: () => Date, code: string, version: string, result: "dismissed" | "handled") {

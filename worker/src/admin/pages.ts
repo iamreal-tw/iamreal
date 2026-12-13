@@ -24,7 +24,7 @@ import { type Html, html, thousands } from "../pages/html.ts";
 import { type CardProofsSwitchState, PAUSES_KEY, REASON_MOST } from "../card-proofs-switch.ts";
 import { type PauseReason, pauseReasonFromSetting } from "../settings.ts";
 import { FEEDBACK_KEPT_DAYS } from "../feedback.ts";
-import { type CardProofs, type Frame, layout, NO_REVIEW_COUNTS, receivedReviewTime, reviewAddress } from "./frame.ts";
+import { type CardProofs, type Frame, layout, readTime, receivedReviewTime, reviewAddress, reviewCount } from "./frame.ts";
 import { type Glance, type Listed, type Marks, type RelatedReports, STATES, type State, type Stored, receivedOf } from "./feedback-store.ts";
 import { taiwanDate, taiwanTime, taiwanTimeWithZone } from "./time.ts";
 import { type Around, DEFAULT_FILTER, FILTERS, OVERVIEW, STATE_NAMES, type View, feedbackAddress, viewAddress, viewOf } from "./views.ts";
@@ -138,27 +138,34 @@ export interface Overview {
   readonly marked: Marked | null;
 }
 
-/** The overview (`GET /admin/`, #931, "總覽"): four boxes that say how things are now, and the feedback that is new, then the pending, the newest of each first. */
+/** The effective switch state, task counts and most recent open feedback. */
 export function overviewPage(frame: Frame, o: Overview, now: Date): string {
   const tile = (href: string | null, name: string, says: string, more: readonly Html[] = [], stopped = false): Html => {
     const what = html`<span class="what">${name}</span> <strong>${says}</strong>${more.map((m) => html` <span class="why">${m}</span>`)}`;
     return html`<li>${href === null ? html`<div>${what}</div>` : html`<a${stopped ? html` class="stopped"` : html``} href="${href}"${href.startsWith("/") ? html`` : html` rel="noreferrer"`}>${what}</a>`}</li>`;
   };
   const counts = frame.reviewCounts;
+  const count = (value: string | number | null, unit = "件") => typeof value === "number" ? `${value} ${unit}` : value ?? "讀不到";
+  const empty = o.open === 0 && counts?.registrations === 0 && counts.works === 0 && frame.patrol.pending === 0;
   const received = counts == null ? [] : [receivedReviewTime(counts.receivedAt)];
   return layout(
     "總覽",
     frame,
     html`<h1>總覽</h1>
+<p class="count">${readTime(frame)}</p>
 <ul class="tiles">
-${tile("/admin/feedback?show=new", "新的回饋", frame.newFeedback === null ? "讀不到" : `${frame.newFeedback} 份`)}
-${tile(reviewAddress(frame.host, "works"), "待審的作品", counts == null ? NO_REVIEW_COUNTS : `${counts.works} 件`, received)}
 ${tile("/admin/card-proofs", "收過卡", { taken: "照常", stopped: "停止", unknown: "讀不到" }[frame.cardProofs], whyStopped(o.switches), frame.cardProofs === "stopped")}
+${tile("/admin/feedback?show=new", "新的回饋", count(frame.newFeedback, "份"))}
+${tile("/admin/feedback?show=pending", "待處理的回饋", count(frame.pendingFeedback, "份"))}
+${tile(reviewAddress(frame.host, "registrations"), "待確認的 Threads 帳號", count(reviewCount(frame, "registrations")), received)}
+${tile("/admin/patrol", "待查核的巡查疑慮", count(frame.patrol.pending), frame.patrol.enabled ? [] : [html`未啟用`])}
+${tile(reviewAddress(frame.host, "works"), "待審的作品", count(reviewCount(frame, "works")), received)}
 ${tile("/admin/accounts", "因帳號擁有者只同意一張而未顯示的島民證明", o.singleChoiceStops === null ? "讀不到" : `${thousands(o.singleChoiceStops)} 張`)}
 </ul>
+${empty ? html`<p>依上列件數，沒有待辦事項。</p>` : html``}
 <h2>新的和待處理的回饋</h2>
 ${markedLine(o.marked)}
-<p class="count">${o.open === null ? "讀不到。" : o.open === 0 ? "現在沒有。" : `${o.open} 份，「新的」在前，「待處理」在後；各自最近收到的在前。時間是台灣時間。`}</p>
+<p class="count">${o.open === null ? "讀不到。" : o.open === 0 ? "目前沒有新的或待處理的回饋。" : `共 ${o.open} 份，依收到時間由新到舊排列。時間是台灣時間。`}</p>
 ${feedbackRows(OVERVIEW, null, o.items, now)}
 ${o.open !== null && o.open > o.items.length ? html`<p><a class="next" href="/admin/feedback">看全部 ${o.open} 份</a></p>` : html``}`,
   );
