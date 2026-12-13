@@ -53,19 +53,32 @@ const testBuild = build("test", values);
 
 test("the deploy build reaches MOICA, the private verifier and the pages' declared destinations", () => {
   checkAddresses(deploy);
-  assert.throws(() => checkAddresses({ ...deploy, code: deploy.code.replace("react.dev/errors/", "example.org/") }), /exact (account|face) asset/);
+  assert.throws(() => checkAddresses({ ...deploy, code: deploy.code.replace("react.dev/errors/", "example.org/") }), /exact (account|face|arrangement) asset/);
   assert.throws(() => checkAddresses({ ...deploy, code: deploy.code + 'fetch("https://tailwindcss.com");' }));
   // The pages' are the repository, Threads, the site's own domain (the link /hang/<short ID> copies), MOICA's site
   // (the two links of /prepare), the government's certificate policy (the one link of /how's section 6), the maintainer's blog (the FAQ's 誰在做島民證明？), the sign-up page of the designers' studio (the FAQ's 我想支持島民證明) and the privacy policies /privacy links to
   // (Cloudflare's, Apple's, Google's), the production app's closed test on Google Play, which the app domain's page links to, the store pages and the face on the app domain linked from a card face, the same face on the site linked from the fallback, and what /llms.txt
   // lists: the production site's /developers and the repository's raw Markdown, and the admin's list the mail of new feedback
-  // links to, each over HTTPS. (The data
-  // domain is in the card proof page's policy, which is in site/_headers and no longer in the Worker.) The link preview's image is in the site's own domain: the image of every page at the path
+  // links to, each over HTTPS. The admin links to exactly one public log per environment.
+  // The link preview's image is in the site's own domain: the image of every page at the path
   // src/pages/og-image-path.ts holds, which the next test checks, or the image of a card at its path.
-  for (const address of PAGE_ADDRESSES) assert.match(address, /^https:\/\/((github\.com|www\.threads\.com|moica\.nat\.gov\.tw|\$\{site\.host\})[/;]|\$\{site\.host\}\$\{image\.path\}$|\$\{(?:site\.host|appHost)\}\$\{facePath\}$|\$\{noticeAdminHost\}\/admin\/$|\$\{reviewStudioHost\}\/admin\/\$\{reviewDestination\}$|\$\{adminHost\}\$\{adminSectionPath\}$|opasschang\.com$|(test-)?studio\.iamreal\.tw\/signup$|grca\.nat\.gov\.tw\/download\/gpki_CP_v2\.0\.3\.pdf$|www\.cloudflare\.com\/privacypolicy\/$|www\.apple\.com\/legal\/privacy\/$|policies\.google\.com\/privacy$|play\.google\.com\/(apps\/testing\/tw\.iamreal\.app|store\/apps\/details\?id=tw\.iamreal\.app)$|apps\.apple\.com\/app\/id6837606453$|iamreal\.tw\/developers$|raw\.githubusercontent\.com\/iamreal-tw\/iamreal\/main\/)/);
+  const pauseLogs = ["https://data.iamreal.tw/card-proof-pauses.jsonl", "https://test-data.iamreal.tw/card-proof-pauses.jsonl"];
+  for (const address of PAGE_ADDRESSES) {
+    if (pauseLogs.includes(address)) continue;
+    assert.match(address, /^https:\/\/((github\.com|www\.threads\.com|moica\.nat\.gov\.tw|\$\{site\.host\})[/;]|\$\{site\.host\}\$\{image\.path\}$|\$\{(?:site\.host|appHost)\}\$\{facePath\}$|\$\{noticeAdminHost\}\/admin\/$|\$\{reviewStudioHost\}\/admin\/\$\{reviewDestination\}$|\$\{adminHost\}\$\{adminSectionPath\}$|opasschang\.com$|(test-)?studio\.iamreal\.tw\/signup$|grca\.nat\.gov\.tw\/download\/gpki_CP_v2\.0\.3\.pdf$|www\.cloudflare\.com\/privacypolicy\/$|www\.apple\.com\/legal\/privacy\/$|policies\.google\.com\/privacy$|play\.google\.com\/(apps\/testing\/tw\.iamreal\.app|store\/apps\/details\?id=tw\.iamreal\.app)$|apps\.apple\.com\/app\/id6837606453$|iamreal\.tw\/developers$|raw\.githubusercontent\.com\/iamreal-tw\/iamreal\/main\/)/);
+  }
+  // Remove a single exact occurrence of each link, retaining the check for
+  // policy origins, duplicate occurrences and any other data-domain path.
+  let withoutLogs = deploy.code;
+  for (const url of pauseLogs) {
+    assert.ok(PAGE_ADDRESSES.includes(url));
+    assert.ok(withoutLogs.includes(url));
+    withoutLogs = withoutLogs.replace(url, "");
+    assert.throws(() => checkAddresses({ ...deploy, code: deploy.code.replace(url, url + "/other") }));
+  }
   // The data domains as origins, the way the card proof page's policy writes them: the privacy statement names them as words
   // (design/copy/privacy/, sections 1 and 5). A policy that wrote one without its scheme would no longer be caught here.
-  assert.ok(!deploy.code.includes("https://data.iamreal.tw") && !deploy.code.includes("https://test-data.iamreal.tw") && !deploy.code.includes("Document-Isolation-Policy"), "the deploy build has nothing of the card proof page's headers");
+  assert.ok(!withoutLogs.includes("https://data.iamreal.tw") && !withoutLogs.includes("https://test-data.iamreal.tw") && !deploy.code.includes("Document-Isolation-Policy"), "the deploy build has nothing of the card proof page's headers");
   assert.throws(() => checkAddresses({ ...deploy, code: `${deploy.code}\nfetch("https://example.org/");` }));
 });
 
