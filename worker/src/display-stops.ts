@@ -1,4 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
+import { sha256Hex } from "iamreal-protocol/bytes.ts";
+import type { Choice, Impact } from "./admin/account-lookup.ts";
+import { prefixes } from "./pages/proof.ts";
+import { proofLogOf } from "./proof-log.ts";
 import { now } from "#target";
 import { formatDay, taiwanDay } from "iamreal-protocol/date.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
@@ -57,6 +61,10 @@ const RECENT_REPLY_MS = 24 * 60 * 60 * 1000;
 const OWNER_SETTINGS_RETRY_MS = 5_000;
 const dateOf = (at = now().getTime()) => formatDay(taiwanDay(at));
 
+function summary({ only, setAt }: Pick<OwnerRow, "only" | "setAt">) {
+  return { only: only === null ? null : shortId(only), date: dateOf(setAt) };
+}
+
 export class DisplayStops extends DurableObject<Env> {
   #changing: Promise<unknown> = Promise.resolve();
 
@@ -107,18 +115,59 @@ export class DisplayStops extends DurableObject<Env> {
   account(username: string, scopedIds: readonly string[]) {
     const setting = this.#ownerSetting(username);
     const stops = scopedIds.map((scopedId) => displayStop(this.#category(scopedId, username), setting, scopedId));
-    const owner = setting === undefined ? null : {
-      only: setting.only === null ? null : shortId(setting.only),
-      date: dateOf(setting.setAt),
-    };
+    const owner = setting === undefined ? null : summary(setting);
     return { owner, stops };
+  }
+
+  protected get logEnv(): Env {
+    return this.env;
+  }
+
+  // Read the live declarations inside the same queue as manual changes,
+  // replies and document stops. Never derive impact from overview counts.
+  reviewOwner(username: string, choice: Choice, expected: string | null) {
+    return this.#serialize(async () => {
+      const { cards } = await proofLogOf(this.logEnv).pageAccount("threads", username);
+      const ids = cards.map(card => card.scopedId);
+      const previous = this.#ownerSetting(username);
+      const categories = ids.map(id => this.#category(id, username));
+      const target = choice === "clear" ? undefined : { only: null };
+      const labels = prefixes(ids);
+      const visible = (owner: OwnerChoice | undefined) =>
+        labels.filter((_, i) => displayStop(categories[i], owner, ids[i]!) === null);
+      const before = {
+        username, visible: visible(previous),
+        setting: previous ? summary(previous) : null,
+      };
+      const after = visible(target);
+      const state = [this.logEnv.PROOF_LOG_OBJECT_NAME, username, choice, previous?.settingId, ids, categories];
+      const version = await sha256Hex(new TextEncoder().encode(JSON.stringify(state)));
+      const from = new Set(before.visible);
+      const to = new Set(after);
+      const impact: Impact = {
+        before, choice, after, version, declarations: ids.length, previousAbsent: !!previous?.only && !ids.includes(previous.only),
+        hidden: before.visible.filter(id => !to.has(id)),
+        shown: after.filter(id => !from.has(id)),
+        limited: labels.filter((_, i) => categories[i] !== undefined),
+        available: previous?.only !== target?.only,
+        pending: this.#ownerSettingsPending(),
+      };
+      if (expected === null) return { status: 200, impact };
+      if (expected !== version || !impact.available) return { status: 409, impact };
+      const at = now().getTime();
+      const result = await this.#change(target === undefined
+        ? { action: "clear", settingId: previous!.settingId }
+        : { action: "set", setting: { username, only: target.only, reply: null }, expected: previous?.settingId ?? null }, at);
+      if (result !== "changed") return { status: result === "unchanged" ? 409 : 503, impact };
+      return { status: 200, impact: { ...impact, pending: this.#ownerSettingsPending() }, at };
+    });
   }
 
   ownerSettings() {
     return this.ctx.storage.sql.exec<OwnerRow>(
       `SELECT ${OWNER_COLUMNS} FROM owner_settings ORDER BY username`,
     ).toArray().map(({ username, only, source, setAt, settingId, noteDate }) => ({
-      username, only: only === null ? null : shortId(only), source, date: dateOf(setAt), settingId, noteDate,
+      username, ...summary({ only, setAt }), source, settingId, noteDate,
     }));
   }
 
@@ -288,9 +337,8 @@ export class DisplayStops extends DurableObject<Env> {
     return changeSetting ? "changed" : "unchanged";
   }
 
-  async #change(change: Change): Promise<"changed" | "unchanged" | "not_written"> {
+  async #change(change: Change, at = now().getTime()): Promise<"changed" | "unchanged" | "not_written"> {
     if (change.action === "apply_reply") return this.#applyReply(change);
-    const at = now().getTime();
     const date = dateOf(at);
     const sql = this.ctx.storage.sql;
     if (change.action === "resume") {
