@@ -218,7 +218,7 @@ test("deleting from the waiting page explains the consequences and revokes the s
     const beforeDelete = await page.text("main");
     assert.ok(beforeDelete.includes(personalData!));
     assert.ok(beforeDelete.includes(publicWorks!));
-    assert.match(await page.eval<string>('document.querySelector("main a[href*=privacy]").href'), /\/privacy$/);
+    assert.doesNotMatch(beforeDelete, /雜湊|查詢|來信/);
     await baseline("account-delete-waiting", { focus: 'input[name="confirm"]' });
     await clickAndLoad(ctx, 'main a[href="/"]');
     assert.equal(await page.text("h1"), waitingTitle);

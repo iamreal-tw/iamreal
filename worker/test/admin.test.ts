@@ -579,10 +579,10 @@ test("only the lookup page loads the account script, without inline code, extern
   const headers = { Origin: ADMIN_ORIGIN };
   const js = await ask("/admin/accounts/app.js", { headers });
   assert.match(js.headers.get("content-type")!, /^text\/javascript/);
+  assert.doesNotMatch(await js.text(), /\beval\(|new Function\(|\bXMLHttpRequest\b|sendBeacon\(/);
   const css = await ask("/admin/accounts/app.css", { headers });
   assert.match(css.headers.get("content-type")!, /^text\/css/);
   assert.doesNotMatch(await css.text(), /@import|url\(/i);
-  assert.doesNotMatch(await js.text(), /\beval\(|new Function\(|\bXMLHttpRequest\b|sendBeacon\(/);
   assert.equal((await ask("/admin/accounts?username=alice")).status, 400);
 });
 

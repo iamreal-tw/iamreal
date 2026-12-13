@@ -59,7 +59,7 @@ import type { Account, Listed, Listing, NewOnes, PendingConfirmation, Signup, Th
 import type { CodeLimits, StudioSetting } from "./setting.ts";
 import { type AppearanceContrasts, type Approval, type InReview, type PictureKind, type Pictures, type Series, type SeriesChoice, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, WORKS_MOST_ALL, type Work, type WorkFields, type WorkState, appearanceOf, mayChange, missingOf } from "./work.ts";
 import { hex } from "./terms.ts";
-import { SERIES_NAME_MOST, isWords } from "../../worker/src/face-list.ts";
+import { SERIES_NAME_MOST, isSeriesCode, isWords } from "../../worker/src/face-list.ts";
 import { confirmThreads } from "./threads.ts";
 import type { AskedByStudio, DesignerThreadsChange, ListingQuery, Publication, PublicationQuery, RelistGrant, Rename, Organize, PublicSeries, ReviewCounts, StudioWork } from "../../worker/src/studio-listing.ts";
 import type { DraftUploadResult } from "./uploads.ts";
@@ -1112,20 +1112,46 @@ export class Accounts extends DurableObject<Env> {
     this.ctx.storage.transactionSync(() => {
       if (!sql.exec(`UPDATE works SET organizing = NULL WHERE id = ? AND designer = ?
         AND json_extract(organizing, '$.operation') = ?`, id, designer, operation).rowsWritten || result === "refused") return;
-      let group = null;
-      if (result) {
-        const { code, name } = result;
-        const byCode = sql.exec<{ id: string; name: string }>("SELECT id, name FROM series WHERE designer = ? AND code = ?", designer, code).toArray()[0];
-        const draft = sql.exec<{ id: string }>("SELECT id FROM series WHERE designer = ? AND code IS NULL AND name = ?", designer, name).toArray()[0];
-        group = byCode?.id ?? draft?.id ?? hex(crypto.getRandomValues(new Uint8Array(8)).buffer);
-        if (byCode && byCode.name !== name) {
-          sql.exec("UPDATE works SET revision = revision + 1 WHERE series = ? AND state IN ('draft', 'returned')", group);
-        }
-        if (byCode || draft) sql.exec("UPDATE series SET name = ?, code = ? WHERE id = ?", name, code, group);
-        else sql.exec("INSERT INTO series (id, designer, name, code) VALUES (?, ?, ?, ?)", group, designer, name, code);
-      }
-      sql.exec("UPDATE works SET series = ?, revision = revision + 1 WHERE id = ?", group, id);
+      this.#assignSeries(id, designer, result);
     });
+  }
+
+  /** A delayed move can land after a read returned not_written. Never overwrite a newer private edit. */
+  async refreshMembership(token: string, time: number, id: string, revision: number, code: string | null): Promise<Work | null> {
+    const session = await tokenHash(token);
+    const designer = this.#confirmed(session, time);
+    if (!designer) return null;
+    let group = null;
+    if (code !== null) {
+      if (!isSeriesCode(code)) return null;
+      const names = await (this.env.BACK_END as unknown as AskedByStudio).seriesNames(designer, [code]).catch(() => null);
+      if (names?.length !== 1 || names[0]?.code !== code || !isWords(names[0].name, SERIES_NAME_MOST)) return null;
+      group = names[0];
+    }
+    if (designer !== this.#confirmed(session, time)) return null;
+    const sql = this.ctx.storage.sql;
+    if (!sql.exec(`SELECT 1 FROM works WHERE designer = ? AND id = ? AND state = 'listed' AND revision = ?
+        AND NOT EXISTS (SELECT 1 FROM works WHERE designer = ? AND organizing IS NOT NULL)`,
+        designer, id, revision, designer).toArray().length) return null;
+    this.ctx.storage.transactionSync(() => this.#assignSeries(id, designer, group));
+    return this.work(token, id, time);
+  }
+
+  #assignSeries(id: string, designer: string, result: PublicSeries | null): void {
+    const sql = this.ctx.storage.sql;
+    let group = null;
+    if (result) {
+      const { code, name } = result;
+      const byCode = sql.exec<{ id: string; name: string }>("SELECT id, name FROM series WHERE designer = ? AND code = ?", designer, code).toArray()[0];
+      const draft = sql.exec<{ id: string }>("SELECT id FROM series WHERE designer = ? AND code IS NULL AND name = ?", designer, name).toArray()[0];
+      group = byCode?.id ?? draft?.id ?? hex(crypto.getRandomValues(new Uint8Array(8)).buffer);
+      if (byCode && byCode.name !== name) {
+        sql.exec("UPDATE works SET revision = revision + 1 WHERE series = ? AND state IN ('draft', 'returned')", group);
+      }
+      if (byCode || draft) sql.exec("UPDATE series SET name = ?, code = ? WHERE id = ?", name, code, group);
+      else sql.exec("INSERT INTO series (id, designer, name, code) VALUES (?, ?, ?, ?)", group, designer, name, code);
+    }
+    sql.exec("UPDATE works SET series = ?, revision = revision + 1 WHERE id = ?", group, id);
   }
 
   /** Hold the exact request through lost replies, including across sessions. */
@@ -1167,13 +1193,6 @@ export class Accounts extends DurableObject<Env> {
     const inserted = sql.exec("INSERT OR IGNORE INTO publications VALUES (?, ?, ?, ?, ?, ?, 'relisting')",
       operation, id, revision, time, grant.terms, JSON.stringify(grant));
     return inserted.rowsWritten ? grant : null;
-  }
-
-  /** During rollback, a listed work may have an unfinished removal known only to the back end. */
-  async mayHavePendingChanges(token: string, time: number): Promise<boolean> {
-    const designer = this.#confirmed(await tokenHash(token), time);
-    return !!designer && this.ctx.storage.sql.exec(
-      "SELECT 1 FROM works WHERE designer = ? AND state IN ('publishing', 'listed') LIMIT 1", designer).toArray().length > 0;
   }
 
   async pendingRelist(token: string, id: string, time: number): Promise<RelistGrant | null> {

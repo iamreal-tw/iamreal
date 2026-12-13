@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "workflows": {
     "checks.yml": {
       "changes": ["Which checks the changed paths call for"],
@@ -16,9 +16,10 @@
       "android": ["Both Android parts passed"]
     },
     "checks-browser.yml": {
+      "changes": ["Select browser tests and their screens"],
       "browser-tests (test:ui:1)": ["ui-1", "release-wasm"],
       "browser-tests (test:ui:2)": ["ui-2"],
-      "browser-tests (test:e2e test:worker)": ["e2e", "card-proof", "visitor", "admin", "studio", "proof-log"],
+      "browser-tests (test:e2e test:worker:pages test:worker:admin test:worker:studio)": ["e2e", "card-proof", "visitor", "admin", "studio", "proof-log"],
       "browser": ["Every part passed", "screens:web"]
     },
     "checks-ios.yml": {

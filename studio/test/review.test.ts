@@ -434,9 +434,10 @@ describe("disabling an account", () => {
     await disabled();
     await signUp(BOB);
     const res = await post("/login", { email: ALICE.email });
-    const other = await post("/login", { email: BOB.email });
     assert.equal(res.status, 200);
-    assert.equal((await res.text()).replaceAll(ALICE.email, "EMAIL"), (await other.text()).replaceAll(BOB.email, "EMAIL"), "the same page as for an email with an account");
+    const disabledPage = (await res.text()).replaceAll(ALICE.email, "EMAIL");
+    const other = await post("/login", { email: BOB.email });
+    assert.equal(disabledPage, (await other.text()).replaceAll(BOB.email, "EMAIL"), "the same page as for an email with an account");
     const [mail] = await studio.mails();
     assert.equal(mail!.to, ALICE.email);
     assert.equal(mail!.subject, "這個 Email 的設計師帳號已經停用");
