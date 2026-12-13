@@ -4,6 +4,8 @@
 
 這份說明保留開頭（索引之前的內容）和索引；原本各個 `## ` 節的內容在 [`docs/`](.) 底下，每一節各有一份檔案。要補充或修改某一節，請改 `docs/` 裡對應的檔案。新的主題請在 `docs/` 新增一份檔案（檔名用英文小寫和連字號，第一行是 `## ` 開頭的標題），並在這份說明的最後加上相同的 `## ` 標題，以及一行說明，說明裡只放一個連結，連到那份檔案（`<檔名>.md`，不帶錨點）；`worker/test/docs-index.test.ts` 會檢查索引和 `docs/` 的檔案是否一一對應。
 
+**兩個測試站的部署。** 下表列的是切換前的流程。`deploy-test.yml` 和 `deploy-studio-test.yml` 在推送到 `main` 時各自啟動。即使兩個流程都成功，也可能有一站未上傳。切換後，兩站共用一個部署入口，收到驗證完成的通知後重新查證，從同一個已驗提交各自建置、部署。判定方式見 [ADR-0029](../../docs/adr/0029-production-deploys-only-from-github-actions.md#兩站何時算部署過同一版) 和[兩站的部署紀錄](../../worker/docs/deploy-test.md#兩站的部署紀錄)。
+
 | 檔案 | 什麼時候跑 | 做什麼 |
 |---|---|---|
 | [`workflows/checks.yml`](../workflows/checks.yml) | 每個 PR（`pull_request`）、合併佇列裡的每一組（`merge_group`），以及每次推到 `main`（四項全跑） | Go、`protocol/`、`worker/`、`studio/`、`web/` 的型別檢查和 Node 裡的測試，`device-core/` 的 Rust，`android/` 的 app 的建置、JVM 上的單元測試和 lint：`go`、`typescript`、`device-core`、`android` 四個工作，加上決定 PR 和合併佇列各跑哪幾項的 `changes`（下面「必要檢查在 PR 和合併佇列都照路徑跳過」）。`typescript` 的檢查分三份在 `typescript-parts` 同時跑，`typescript` 等三份都過才過（下面「`typescript` 的檢查分三份同時跑」）。`android` 等 APK／lint 和 JVM 測試兩份都過才過。只能讀，不引用任何 secret；快取只能還原、不能存（`cache-mode: read`，[快取](./caches.md)） |

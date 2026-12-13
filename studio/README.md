@@ -454,7 +454,7 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 
 ## 部署
 
-只從 GitHub Actions（ADR-0029）：合併到 `main` 時，[`.github/workflows/deploy-studio-test.yml`](../.github/workflows/deploy-studio-test.yml) 部署測試環境。沒有從電腦部署的指令。
+設計師後台只從 GitHub Actions 部署。切換前，每次合併到 `main` 都會觸發 [`.github/workflows/deploy-studio-test.yml`](../.github/workflows/deploy-studio-test.yml)。沒有從電腦部署的指令。
 
 它是另一個工作流程，權杖也是另一把（ADR-0029「權杖照 Worker 分開」）：後端的部署拿不到這一把，這裡的拿不到後端的。兩個工作和後端的一樣（[從 GitHub Actions 部署](../worker/docs/deploy-test.md#從-github-actions-部署)）：
 
@@ -463,7 +463,9 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 
 兩個工作逐字釘在 `worker/test/workflows.ts` 的 `STUDIO_DEPLOY_JOBS`，上傳那一行由這裡的 `uploadArgs` 組出來（[`scripts/deploy.ts`](scripts/deploy.ts)）。那一行把 wrangler 的輸出接到一段 `awk`，把儀表板上的設定和設定檔不同的那一段裡的值遮掉，和後端的部署用同一段（[從 GitHub Actions 部署](../worker/docs/deploy-test.md#從-github-actions-部署)）。
 
-**先部署後端，再部署這裡。** `BACK_END` 綁到後端的具名入口，所以後端上面要先有 `ForStudio`。同一次合併改了兩邊時，兩個工作流程各跑各的：2026-12-05 第一次加這個綁定時，這裡比後端早 5 秒上傳，後端那時還沒有 `ForStudio`，Cloudflare 照樣收了；在後端部署完之前，上架會沒有回應，之後按「上架」再試就好。之後改 `ForStudio` 也是這個順序：先讓後端新舊兩種都收，再改這裡。
+**切換後，兩站從同一個已驗提交 S 建置。** 即使 `main` 已到 T，設計師後台仍要從 S 打包，用自己的權杖上傳。缺少權杖時記為「未上傳」。先核對 `iamreal-studio-test` 實際生效的版本是否對應 S，再確認兩站是否同時使用 S。查不到就記為「未知」，停止放行。逐站要記的欄位、補驗和回退見[兩站的部署紀錄](../worker/docs/deploy-test.md#兩站的部署紀錄)。
+
+**先部署後端，再部署這裡。** `BACK_END` 綁到後端的具名入口，所以後端上面要先有 `ForStudio`。切換前，兩個工作流程各自執行。2026-12-05 第一次加這個綁定時，這裡比後端早 5 秒上傳，後端那時還沒有 `ForStudio`，Cloudflare 照樣收了；在後端部署完之前，上架會沒有回應，之後按「上架」再試就好。之後改 `ForStudio` 也是這個順序：先讓後端新舊兩種都收，再改這裡。
 
 **權杖**：只有這一個 Worker 的 `Editor` 權限的權杖，部署得了連到後端的 service binding（2026-12-05，提交 `c79ea557`），不用後端那個 Worker 的權限。部署好的兩個 Worker 之間還沒有真的上架過一件作品：測試網站的分類還沒建。
 
