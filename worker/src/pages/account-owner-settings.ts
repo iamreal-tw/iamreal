@@ -4,7 +4,7 @@ import { threadsProfileUrl } from "../face-list.ts";
 import { DENY, ONLY, RESTORE } from "../owner-messages.ts";
 import type { CardsOfAccount } from "../page-data.ts";
 import { noAccountCards } from "./account.ts";
-import { OFFICIAL_THREADS_ACCOUNT, OWNER_SETTINGS_TITLE, publishedSettings } from "./display-stops.ts";
+import { OFFICIAL_THREADS_ACCOUNT, OWNER_SETTINGS_TITLE } from "./display-stops.ts";
 import { html } from "./html.ts";
 import { publicSiteRoot, type Document, type Site } from "./layout.ts";
 import { type Faces, prefixes } from "./proof.ts";
@@ -45,7 +45,6 @@ ${card.ordinal === undefined ? html`` : proofCard({ account, checkedOn: card.las
 </fieldset>
 </div>
 <div class="settings-result" data-owner-result>
-<p class="small">設定生效後，${publishedSettings}</p>
 <div data-owner-fallback>
 <blockquote class="settings-message" data-owner-deny>${DENY}</blockquote>
 ${candidates.map(({ message }) => html`<blockquote class="settings-message">${message}</blockquote>`)}

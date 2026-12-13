@@ -17,6 +17,15 @@ import { freshProofLog, mustSubmit, newCard, publishCrl, sub, tw } from "./recor
 export const CARD_A = "7K2Q9FM4XD";
 export const CARD_B = "3M8T1RZ6WA";
 
+/** The lookup's bottom section has exactly one link, to this account's settings page. */
+export function wantOwnerSettingsEntry(page: string, account: string, hasSetting: boolean): void {
+  const entry = block("account-owner-settings.md", "查詢頁的入口")[hasSetting ? 1 : 0]!;
+  const [, text, link, href] = /^(.+)\[([^\]]+)\]\(([^)]+)\)$/.exec(entry)!;
+  assert.equal(href, "/threads/@alice/settings");
+  const bottom = /<section class="bottom">(.*?)<\/section>/s.exec(page)?.[1];
+  assert.equal(bottom, `<p>${text}<a href="${href.replace("@alice", `@${account}`)}">${link}</a></p>`);
+}
+
 /** The date the test log of these tests says it was last cleared on (the setting `TEST_PROOF_LOG_CLEARED_ON`). */
 export const CLEARED_ON = "2026-11-07";
 
