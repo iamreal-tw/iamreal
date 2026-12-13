@@ -68,6 +68,8 @@ pin() {
       (if .base == null then .cold_rebuild else (.base | length == 40 and test("^[a-f0-9]{40}$")) and .base != $sha end) and
       (.workflows | keys == ["android-flow.yml","checks-browser.yml","checks-circuits.yml","checks-ios.yml","checks.yml"]) and
       ([.sources[], .workflows[].sources[]] | group_by(.run_id) | all(.[]; (map(.attempt) | unique | length) == 1)) and
+      ((.sources | map(.run_id)) as $round |
+        all(.workflows | del(."android-flow.yml") | .[].sources[]; .run_id as $id | $round | index($id) != null)) and
       (.cold_rebuild as $cold | (.workflows | to_entries | all(.[];
         if .key == "checks-circuits.yml" and ($cold | not)
         then .value.state == "not_applicable" and .value.sources == []

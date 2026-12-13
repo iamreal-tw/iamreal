@@ -132,7 +132,10 @@ test("pin only the requested S after a complete exact query at T", () => {
     assert.equal(pin(first).stdout.trim(), sha);
     assert.notEqual(pin(exact, 1).status, 0);
     const rerun = { ...source, attempt: 2, url: source.url.replace("attempts/1", "attempts/2") };
+    const independent = { ...complete, sources: [{ ...source, run_id: 456, url: source.url.replace("/123/", "/456/") }] };
+    assert.equal(pin({ ...exact, workflows: { ...workflows, "android-flow.yml": independent } }).stdout.trim(), sha);
     for (const answer of [
+      { ...exact, workflows: { ...workflows, "checks-ios.yml": independent } },
       { ...exact, workflows: { ...workflows, "checks-ios.yml": { ...complete, sources: [rerun] } } },
       "private", JSON.stringify(exact) + "\n{}", { ...exact, sha: main }, { ...exact, main: sha },
       { ...exact, query: "android" }, { ...exact, query: "latest" }, { ...exact, state: "unknown" },
