@@ -104,7 +104,7 @@ export interface WorkFields extends WordsOn {
  * in review if the back end refuses it; it stays approved while the
  * back end does not answer, until a maintainer asks again (#771).
  */
-export type WorkState = "draft" | "in_review" | "returned" | "approved" | "listed";
+export type WorkState = "draft" | "in_review" | "returned" | "approved" | "publishing" | "listed";
 
 /** A series of a designer's (worker/README.md, 設計師和系列), as the studio has it: made when a work is saved into it. */
 export interface Series {

@@ -2,7 +2,7 @@
 // scenario with: node --experimental-strip-types test/worker-studio.ts [account|editor|review]
 // A focused run gets its own directory and never replaces the full set
 // of screenshots under test-output/worker-studio/screens/.
-import { readFileSync, truncateSync, writeFileSync } from "node:fs";
+import { cpSync, readFileSync, truncateSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { execFile, spawnSync } from "node:child_process";
 import { promisify } from "node:util";
@@ -1184,22 +1184,26 @@ await withStudio(suite, async (ctx) => {
   check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /account", "GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /copy-registration.js", "GET /editor.js", "GET /favicon.ico", "GET /guidelines/lily.png", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/copy.png", "GET /works/<ID>/long.png", "GET /works/<ID>/original.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /threads/code", "POST /works", "POST /works/<ID>", "POST /works/<ID>/picture", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));
 });
 
-if (scenario === "all" || scenario === "editor") {
-  await runReplacement(join(web, "test-output", suite, "screens"));
-}
-
 if (failures > 0) {
   console.error(`\n${failures} check(s) failed`);
   process.exit(1);
 }
-if (scenario === "all" || scenario === "editor") {
-  const screens = join(web, "test-output", suite, "screens");
-  await runContrast(screens);
-  if (scenario === "all") checkScreens("studio", screens);
+const runEditor = scenario === "all" || scenario === "editor";
+if (runEditor) {
+  await runReplacement();
+  await runContrast();
+  await import("./worker-studio-publish.ts");
 }
 if (scenario === "all" || scenario === "account") {
   const settings = spawnSync(process.execPath, ["--experimental-strip-types", "--test", join(web, "test", "worker-studio-account.ts")], { stdio: "inherit" });
   if (settings.error) throw settings.error;
   if (settings.status !== 0) process.exit(settings.status ?? 1);
+}
+if (runEditor) {
+  const screens = join(web, "test-output", suite, "screens");
+  for (const child of ["worker-studio-replace", "worker-studio-contrast", "worker-studio-publish"]) {
+    cpSync(join(web, "test-output", child, "screens"), screens, { recursive: true, force: false, errorOnExist: true });
+  }
+  if (scenario === "all") checkScreens("studio", screens);
 }
 console.log("\nall checks passed");

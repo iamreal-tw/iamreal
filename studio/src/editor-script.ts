@@ -663,6 +663,10 @@ if (document.querySelector("#work-editor")) {
     schedule();
   }
   editor.addEventListener("input", changed);
+  if (confirmation?.elements.publish) {
+    if ([...editor.querySelectorAll("input")].some(input => input.value !== input.defaultValue || input.checked !== input.defaultChecked)) changed();
+    else if (submit.querySelector("[data-publish-ready]")) submit.querySelector("button").disabled = false;
+  }
   options?.addEventListener("input", changed);
   editor.addEventListener("submit", (event) => {
     event.preventDefault();

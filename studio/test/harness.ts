@@ -21,6 +21,8 @@ export const VARS = unstable_readConfig({ config: join(STUDIO_DIR, "wrangler.jso
   REVIEW: { team_domain: string; aud: string; notify_to: string };
 };
 
+export { publicationText } from "../test-build/publication-text.ts";
+
 /** The studio's origin in the test environment. */
 export const ORIGIN = `https://${VARS.STUDIO.host}`;
 
@@ -53,6 +55,7 @@ export interface Stored {
   readonly sends: Record<string, unknown>[];
   readonly disabled: Record<string, unknown>[];
   readonly kept: Record<string, unknown>[];
+  readonly publications: Record<string, unknown>[];
   readonly works: Record<string, unknown>[];
   readonly series: Record<string, unknown>[];
   /** Each part's `bytes` as base64. */
@@ -63,6 +66,7 @@ export interface Stored {
 export type RateBinding = "RATE_STUDIO" | "RATE_STUDIO_CODES";
 
 export interface StartOptions {
+  readonly publicationTerms?: string;
   /** Other limits than wrangler.jsonc has for the per-IP classes, by binding: the copy of the configuration this Worker runs from gets these numbers. The file in the repository is not changed. */
   readonly rateLimits?: Readonly<Partial<Record<RateBinding, number>>>;
 }
@@ -103,7 +107,7 @@ export interface TestStudio {
   beforeSubmissions(): Promise<void>;
   /** Adds works of nobody's until the accounts' object keeps `n` in all. */
   fillWorks(n: number): Promise<void>;
-  incompleteMeasurements(id: string, contrasts: readonly unknown[]): Promise<void>;
+  incompleteMeasurements(id: string, contrasts: unknown): Promise<void>;
   /** Deletes everything the accounts' object keeps. */
   empty(): Promise<void>;
   logLines(): string[];
@@ -169,7 +173,7 @@ export async function startStudio(options: StartOptions = {}): Promise<TestStudi
 export async function startWithBackEnd(options: StartOptions = {}): Promise<{ readonly studio: TestStudio; readonly backEnd: TestWorker }> {
   const { worker, remove } = built(options, false);
   try {
-    const backEnd = await startWorker({ alongside: [worker] });
+    const backEnd = await startWorker({ alongside: [worker], publicationTerms: options.publicationTerms });
     const studio = toolOf(null, backEnd.alongside(STUDIO_WORKER), () => backEnd.logLines(), async () => {
       await backEnd.close();
       remove();

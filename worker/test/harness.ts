@@ -569,6 +569,7 @@ export type { BucketFault, CardToWrite, KeptRecords, RuleEvent, RuleStateAnswer,
 const DEPLOYED_PROOF_LOG_OBJECT = String(unstable_readConfig({ config: join(WORKER_DIR, "wrangler.jsonc"), env: "test" }, { hideWarnings: true }).vars.PROOF_LOG_OBJECT_NAME);
 
 export interface StartOptions {
+  readonly publicationTerms?: string;
   /** Loopback address of a shared verifier or one address per issuer. */
   readonly proofContainerUrl?: TestContainerUrl;
   /** Timestamp the app harness's requests in Node and in the test Worker. */
@@ -816,6 +817,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
   const run = mkdtempSync(join(WORKER_DIR, "test-output", "run-"));
   copyFileSync(join(WORKER_DIR, "container.Dockerfile"), join(run, "container.Dockerfile"));
   const configured = readFileSync(join(WORKER_DIR, "wrangler.jsonc"), "utf8")
+    .replace('"vars": {', options.publicationTerms ? `"vars": { "SELF_PUBLISH_TERMS_SHA256": ${JSON.stringify(options.publicationTerms)},` : '"vars": {')
     .replace(/^\{/m, '{\n  "dev": { "enable_containers": false },');
   writeFileSync(join(run, "wrangler.jsonc"), options.rateLimits === undefined ? configured : withRateLimits(configured, options.rateLimits));
   cpSync(join(WORKER_DIR, "site"), join(run, "site"), { recursive: true, filter: (source) => source !== join(WORKER_DIR, "site", "proof") });

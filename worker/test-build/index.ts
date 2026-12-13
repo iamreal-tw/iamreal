@@ -1227,6 +1227,11 @@ export default {
     if (route === "POST /__test/studio/review-counts") {
       return json(await new ForStudio(ctx, deployedEnv).reportReviewCounts(await request.json() as never));
     }
+    if (route === "POST /__test/faces/publication-status") return json(await new ForStudio(ctx, deployedEnv).publicationStatus(await request.json() as never));
+    if (route === "POST /__test/faces/publish") {
+      const work = JSON.parse(decodeURIComponent(request.headers.get("X-Face") ?? ""));
+      return json(await new ForStudio(ctx, deployedEnv).publish({ ...work, picture: new Uint8Array(await request.arrayBuffer()) }));
+    }
     if (route === "POST /__test/faces/list-for-studio") {
       const work = JSON.parse(decodeURIComponent(request.headers.get("X-Face") ?? "")) as Omit<StudioWork, "picture">;
       return json(await new ForStudio(ctx, deployedEnv).list({ ...work, picture: new Uint8Array(await request.arrayBuffer()) }));

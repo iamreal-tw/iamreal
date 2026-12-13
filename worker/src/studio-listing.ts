@@ -1,12 +1,20 @@
 // What the designers' studio asks the back end (for-studio.ts) and what it
 // is answered (ADR-0043): listing a face, reporting review counts, and reading public face usage.
 // No code of the runtime and no binding is here: the studio
-// (studio/) reads its types from this file.
+// (studio/) shares the contract and the cutover check with this Worker.
 import type { Violation } from "./face-hold.ts";
 import type contract from "../../design/face-contract.json";
 import type { BlockContrast } from "./face-check.ts";
 import type { Ink, ListRefusal } from "./face-list.ts";
 import type { Shade } from "./face-shade.ts";
+
+/** Both Workers must reject grants under the manual review edition. */
+export const REVIEW_TERMS_SHA256 = "e72cc348bb61cdeafc88b415115905b37fd2cc8e5a552986abe88e00322082d8";
+
+export function publicationEdition(settings: object): string | null {
+  const { SELF_PUBLISH_TERMS_SHA256: hash } = settings as { SELF_PUBLISH_TERMS_SHA256?: string };
+  return typeof hash === "string" && hash !== REVIEW_TERMS_SHA256 && /^[0-9a-f]{64}$/.test(hash) ? hash : null;
+}
 
 /** A work a maintainer approved on the studio's review pages, as the studio asks for it to be listed. */
 export interface StudioWork {
@@ -66,6 +74,20 @@ export type ListingStatus =
   | { readonly result: "written"; readonly first: Omit<Extract<StudioListing, { came: "listed" }>, "came">; readonly version: number; readonly current: CurrentListing }
   | { readonly result: "not_written" | "partial" | "processing" | "unknown" | "unavailable" };
 
+/** Identifies exactly one confirmed edition. No client-selected code or digest. */
+export type PublicationQuery = Pick<StudioWork, "id" | "designer"> & {
+  readonly operation: string;
+  readonly revision: number;
+};
+export type Publication = Omit<StudioWork, "code" | "shade"> & PublicationQuery & {
+  readonly shade: Shade;
+  readonly terms: string;
+  readonly rights: true;
+  readonly agree: true;
+};
+
+export type PublicationStatus = ListingStatus | { readonly result: "reserved" } | { readonly result: "refused" };
+
 /** The two totals that may cross from the studio to the back end. */
 export interface ReviewCounts {
   readonly registrations: number;
@@ -96,6 +118,8 @@ export interface AskedByStudio {
   hasValidThreadsProof(username: string): Promise<boolean>;
   changeDesignerThreads(designer: string, threads: string): Promise<DesignerThreadsChange>;
   list(work: StudioWork): Promise<StudioListing>;
+  publish(work: Publication): Promise<StudioListing>;
+  publicationStatus(query: PublicationQuery): Promise<PublicationStatus>;
   listingStatus(query: ListingQuery): Promise<ListingStatus>;
   topics(): Promise<readonly Topic[]>;
   reportReviewCounts(counts: ReviewCounts): Promise<boolean>;

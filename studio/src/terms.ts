@@ -3,6 +3,8 @@
 // (test/copy.test.ts). This file holds no code of the Worker's
 // runtime, so that the pages and the tests read it on their own.
 
+import { REVIEW_TERMS_SHA256, publicationEdition } from "../../worker/src/studio-listing.ts";
+
 export const TERMS: readonly string[] = [
   "作品的權利仍屬於你或原權利人。你仍可在原有權利範圍內展示、販售或授權他人使用作品。",
   "你同意授權島民證明的營運者（以下稱「我們」）在全球以非專屬方式使用卡面，用途限於島民證明服務的開發、測試、營運、展示、分享、推廣及技術整合。我們在上述用途內無須支付權利金。",
@@ -23,4 +25,19 @@ export const TERMS: readonly string[] = [
  * terms change it can still be told which ones a designer agreed to
  * (README.md, "送審"). test/copy.test.ts holds it to the text.
  */
-export const TERMS_SHA256 = "e72cc348bb61cdeafc88b415115905b37fd2cc8e5a552986abe88e00322082d8";
+export const TERMS_SHA256 = REVIEW_TERMS_SHA256;
+
+export const hex = (bytes: ArrayBuffer): string => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+export type PublicationTerms = { readonly paragraphs: readonly string[]; readonly hash: string };
+
+/** Only the test build supplies the next edition until the coordinated cutover.
+ * Neither a request field nor the review edition can enable publication. */
+export async function publicationTerms(settings: object): Promise<PublicationTerms | null> {
+  const hash = publicationEdition(settings);
+  if (!hash) return null;
+  const { publicationText: paragraphs = TERMS } = settings as { publicationText?: readonly string[] };
+  if (!paragraphs.length) return null;
+  const bytes = new TextEncoder().encode(paragraphs.join(""));
+  return hash === hex(await crypto.subtle.digest("SHA-256", bytes)) ? { paragraphs, hash } : null;
+}
