@@ -62,15 +62,18 @@ internal fun BeforeDisplayNotice(m: Model, lookup: OwnerDisplayLookup) {
     else Small(m.copy.say("display_stop.replacement_card"))
 }
 
-@Composable
-internal fun KeptDisplayNotice(m: Model, outside: Outside) {
-    val key = when (m.keptDisplay) {
+internal val ProofDisplay.noticeKey: String?
+    get() = when (this) {
         ProofDisplay.ACCOUNT_OWNER -> "display_stop.owner_hidden"
         ProofDisplay.REDACTED -> "display_stop.redacted"
         ProofDisplay.OTHER -> "display_stop.other_hidden"
         ProofDisplay.UNAVAILABLE -> "display_stop.after_unavailable"
-        null, ProofDisplay.PENDING -> return
+        ProofDisplay.PENDING -> null
     }
+
+@Composable
+internal fun KeptDisplayNotice(m: Model, outside: Outside) {
+    val key = m.keptDisplay?.noticeKey ?: return
     DisplayNotice(m.copy, key, "kept-display-stop")
     when (m.keptDisplay) {
         ProofDisplay.ACCOUNT_OWNER -> Small(m.copy.say("display_stop.replacement_card"))

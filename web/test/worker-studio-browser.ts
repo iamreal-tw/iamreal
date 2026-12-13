@@ -1,0 +1,191 @@
+// Local studio and Chrome fixtures shared by the browser scenarios.
+// The studio answers on its own domain only (studio/wrangler.jsonc,
+// `env.test.vars.STUDIO.host`), over HTTPS. Here it is plain http on this
+// computer, and a browser keeps a `Secure` cookie, and one whose name starts
+// with `__Host-`, from an http address only when it is this computer's own:
+// so the test build is told its domain is `127.0.0.1` (a setting laid over
+// the environment's, studio/test-build/index.ts), and the browser opens it
+// there, at the Worker's port, and resolves no name at all
+// (--host-resolver-rules). There it sends `Sec-Fetch-Site` and keeps the
+// cookie as it does on the deployed site. The mails are read from the test
+// build's stand-in for the mail binding: none is sent.
+import assert from "node:assert/strict";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { confirmRegistration } from "../../studio/test/registration.ts";
+import { mailedCode, VARS, startStudio, type TestStudio } from "../../studio/test/harness.ts";
+import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
+import { block } from "../../worker/test/copy.ts";
+import { Browser, type Page } from "./e2e/cdp.ts";
+
+export const web = join(dirname(fileURLToPath(import.meta.url)), "..");
+export const HOST = "127.0.0.1";
+export const DESKTOP = 1280;
+export const PHONE = 375;
+export const REVIEW_TIME = new Date("2026-12-05T00:00:00Z");
+export const ALICE = { email: "alice@example.com", threads: "@alice" };
+export const BOB = { email: "bob@example.com", threads: "@bob" };
+
+/** Runs `act` and waits for the tab's next load. */
+export async function loads(page: Page, act: () => Promise<void>): Promise<void> {
+  const loaded = new Promise<void>((resolve) => {
+    const off = page.browser.on((m, _p, s) => {
+      if (m === "Page.loadEventFired" && s === page.sessionId) {
+        off();
+        resolve();
+      }
+    });
+  });
+  await act();
+  await loaded;
+}
+
+export async function waitForWorkEditor(page: Page): Promise<void> {
+  // The defer script reveals the context choices during initialization.
+  await page.waitFor<boolean>(`document.readyState === "complete"
+    && !!document.querySelector('#work-editor')
+    && !!document.querySelector('link[href="/studio.css"]')?.sheet
+    && !!document.querySelector('#preview-contexts:not([hidden])')`, "the loaded work editor");
+}
+
+const revisionValue = `Number(document.querySelector('#work-editor input[name="revision"]').value)`;
+const [, saved] = block("studio.md", "自動儲存的狀態");
+
+export function workRevision(page: Page): Promise<number> {
+  return page.eval<number>(revisionValue);
+}
+
+export async function waitForWorkSave(page: Page, previousRevision: number, what: string): Promise<void> {
+  // The editor applies this revision from the successful save response.
+  await page.waitFor<boolean>(`${revisionValue} > ${previousRevision}
+    && document.querySelector("#work-save-status").textContent === ${JSON.stringify(saved)}`, what);
+}
+
+/** Returns whether selecting the appearance needed a save. */
+export async function saveAppearance(page: Page, value: "standard" | "ink"): Promise<boolean> {
+  const input = `.appearance-option input[value="${value}"]`;
+  const checked = () => page.eval<boolean>(`document.querySelector(${JSON.stringify(input)}).checked`);
+  if (await checked()) {
+    assert.equal(await page.text("#work-save-status"), saved);
+    return false;
+  }
+  const before = await workRevision(page);
+  await page.eval(`document.querySelector(${JSON.stringify(input)}).click()`);
+  assert.ok(await checked(), `the ${value} appearance is selected`);
+  await waitForWorkSave(page, before, `the ${value} appearance saves`);
+  return true;
+}
+
+export function tabTools(page: Page, screens: string) {
+  const width = (w: number, height = 900): Promise<unknown> => page.send("Emulation.setDeviceMetricsOverride", { width: w, height, deviceScaleFactor: 1, mobile: w < 600 });
+  const shot = async (file: string, windowWidth?: number): Promise<void> => {
+    const m = await page.send("Page.getLayoutMetrics");
+    // clientWidth excludes Chrome's scrollbar on tall pages.
+    const w = windowWidth ?? Math.ceil(m.cssLayoutViewport?.clientWidth ?? m.layoutViewport.clientWidth);
+    const height = Math.max(Math.ceil(m.cssContentSize?.height ?? m.contentSize.height), 600);
+    const { data } = await page.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: w, height, scale: 1 } });
+    const bytes = Buffer.from(data, "base64");
+    if (windowWidth !== undefined) assert.equal(bytes.readUInt32BE(16), windowWidth, file);
+    writeFileSync(join(screens, file), bytes);
+  };
+  /** How far the page is wider than the window: 0 when it does not scroll sideways. */
+  const sideways = (): Promise<number> => page.eval<number>("document.documentElement.scrollWidth - document.documentElement.clientWidth");
+  const here = (): Promise<string> => page.eval<string>("location.href");
+  const visible = (selector: string): Promise<boolean> =>
+    page.eval<boolean>(`[...document.querySelectorAll(${JSON.stringify(selector)})].some((element) => element.getClientRects().length > 0)`);
+  const previewLoaded = (which: "short" | "long"): Promise<boolean> =>
+    page.waitFor<boolean>(`[...document.querySelectorAll('.preview-${which} img')].some((img) => img.naturalWidth > 0 && img.getClientRects().length > 0)`, `the ${which} account preview`);
+  const keyPress = async (key: "Tab" | "Enter" | "ArrowLeft" | "ArrowRight", code: number): Promise<void> => {
+    for (const type of ["keyDown", "keyUp"]) {
+      await page.send("Input.dispatchKeyEvent", {
+        type, key, code: key, windowsVirtualKeyCode: code,
+        ...(type === "keyDown" && key === "Enter" && { text: "\r" }),
+      });
+    }
+  };
+
+  /** Capture the same state without resubmitting forms or changing the draft. */
+  async function baseline(name: string, target: { focus: string } | { error: string }) {
+    const previous = await page.eval<number>("innerWidth");
+    if ("focus" in target) {
+      // Start at the top of the freshly opened page and use real Tab events.
+      for (let i = 0; i < 30; i++) {
+        await keyPress("Tab", 9);
+        if (await page.eval<boolean>(`document.activeElement.matches(${JSON.stringify(target.focus)})`)) break;
+      }
+    }
+    for (const w of [1024, 1440, 1920]) {
+      await width(w);
+      assert.equal(await page.eval<number>("innerWidth"), w);
+      await page.waitFor(`[...document.images].every(i => !i.getClientRects().length || !i.hasAttribute("src") || i.naturalWidth > 0)`, `${w}: ${name} pictures`);
+      assert.equal(await sideways(), 0, `${w}: ${name} does not scroll sideways`);
+      const focus = await page.eval<string>(`(() => {
+        const el = document.activeElement;
+        if (!el.matches(":focus-visible") || getComputedStyle(el).outlineStyle === "none") return "";
+        return el.id || el.name || el.innerText.trim();
+      })()`);
+      const error = "error" in target ? await page.text(target.error) : "";
+      if ("error" in target) assert.ok(error && await visible(target.error), `${w}: ${name} error is visible`);
+      else assert.ok(focus && await visible(`${target.focus}:focus-visible`), `${w}: ${name} keyboard focus is visible`);
+      console.log(`       ${w} ${name} | focus=${focus || "-"} | error=${error || "-"}`);
+      await shot(`studio-${name}-${w}.png`, w);
+    }
+    await width(previous);
+  }
+
+  return { page, width, shot, sideways, here, visible, previewLoaded, keyPress, baseline };
+}
+
+function context(studio: TestStudio, browser: Browser, page: Page, out: string, reviewerHeaders: Record<string, string>) {
+  // The studio, at the Worker's port.
+  const ORIGIN = `http://${HOST}:${studio.url.port}`;
+  const screens = join(out, "screens");
+  mkdirSync(screens, { recursive: true });
+  const sessionCookies = async (): Promise<Record<string, unknown>[]> => ((await page.send("Network.getCookies", { urls: [`${ORIGIN}/`] })).cookies as Record<string, unknown>[]).filter((c) => c.name === "__Host-studio-session");
+  return { ...tabTools(page, screens), studio, browser, ORIGIN, reviewerHeaders, sessionCookies, screens, out };
+}
+
+export type StudioBrowser = ReturnType<typeof context>;
+
+export async function withStudio(scenario: string, run: (ctx: StudioBrowser) => Promise<void>) {
+  assert.match(scenario, /^worker-studio(?:-[a-z0-9-]+)?$/);
+  const out = join(web, "test-output", scenario);
+  rmSync(out, { recursive: true, force: true });
+  mkdirSync(out, { recursive: true });
+  const studio = await startStudio({ rateLimits: { RATE_STUDIO: 10000, RATE_STUDIO_CODES: 1000 } });
+  let browser: Browser | undefined;
+  try {
+    // The review pages' Access application, as a test's own: its keys are the test's (studio/test/review.test.ts).
+    const REVIEW = { team_domain: ADMIN.team_domain, aud: "ab".repeat(32), notify_to: "maintainer@example.com" };
+    const key = await signingKey("test-key-1");
+    await studio.setAccessCerts(certsOf(key));
+    await studio.setSettings({ STUDIO: { ...VARS.STUDIO, host: HOST }, REVIEW });
+    await studio.setClock(REVIEW_TIME);
+    const reviewerHeaders = { "Cf-Access-Jwt-Assertion": await accessJwt(key, { ...maintainerClaims(REVIEW_TIME), aud: [REVIEW.aud] }) };
+    browser = await Browser.launch({ dir: out, args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"] });
+    const page = await browser.newPage();
+    const ctx = context(studio, browser, page, out, reviewerHeaders);
+    await run(ctx);
+    const outside = browser.requests.filter(r => /^https?:/.test(r.url) && !r.url.startsWith(ctx.ORIGIN + "/"));
+    assert.deepEqual(outside.map(r => r.url), [], "the pages only requested local studio resources");
+  } finally {
+    await browser?.close();
+    await studio.close();
+  }
+}
+
+/** Start a later scenario without walking through the registration UI. */
+export async function register({ studio, ORIGIN, reviewerHeaders }: StudioBrowser, who = ALICE) {
+  const post = (path: string, fields: Record<string, string>) => studio.fetch(ORIGIN + path, {
+    method: "POST", headers: { Origin: ORIGIN, "Sec-Fetch-Site": "same-origin", "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams(fields).toString(),
+  });
+  assert.equal((await post("/signup", who)).status, 200);
+  const code = await mailedCode(studio, who.email);
+  const login = await post("/login/code", { contact_notice: "shown", ...who, code });
+  assert.equal(login.status, 303);
+  const cookie = login.headers.get("Set-Cookie")!.split(";")[0]!;
+  await confirmRegistration(studio, cookie, reviewerHeaders, ORIGIN);
+  await studio.mails();
+}

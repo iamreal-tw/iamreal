@@ -17,6 +17,7 @@ import { faceSmallPath } from "../src/face-list.ts";
 import { CARD_VIEW, ISLAND_FACE, type PictureFace, cardFace, facePicturePath, islandDots, proofCard } from "../src/pages/proof-card.ts";
 import type { Shade } from "../src/face-shade.ts";
 import { faceCredit } from "../src/pages/face-credit.ts";
+import { listProblem } from "../src/admin/faces-page.ts";
 import { block } from "./copy.ts";
 import { Canvas, type Colour, type Outline, type Pixels, roundedRect } from "../src/raster.ts";
 import { WORKER_DIR } from "./build.ts";
@@ -201,6 +202,22 @@ test("the contrast of the words on a face: every block is measured with a short 
   assert.ok(!blocks(face("light", "standard"), grey).includes("say"));
   // Ink words have no shade, so the setting changes nothing of what is measured (#881).
   assert.deepEqual(faceContrast(face("dark", "standard"), grey), faceContrast(face("dark", "none"), grey));
+});
+
+test("face contrast needs complete readings before taking the minimum for each block", t => {
+  t.mock.method(Canvas.prototype, "under", (_outlines: Outline[], see: (r: number, g: number, b: number, amount: number) => void) => {
+    see(NaN, 0, 0, 1);
+  });
+  assert.throws(() => faceContrast(face("light", "none"), picture(DARK_FIELD)), /incomplete contrast/);
+});
+
+test("a contrast refusal without readings reports a measurement failure", () => {
+  assert.equal(listProblem("contrast"), block("studio-contrast.md", "固定帳號的對比")[9]);
+});
+
+test("non-finite readings never meet the contrast threshold", () => {
+  const invalid = [NaN, Infinity, -Infinity].map(contrast => ({ block: "mark" as const, account: CHECK_ACCOUNTS[0], contrast }));
+  assert.deepEqual(tooFaint(invalid), invalid);
 });
 
 test("the least contrast is 3: a block at 2.99 is too faint and one at 3 is not, and a picture one step lighter than the lightest that passes is found by the block and what was measured (#922)", () => {

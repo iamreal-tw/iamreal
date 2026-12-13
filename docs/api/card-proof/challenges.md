@@ -10,32 +10,37 @@ Issues a challenge ([`spec/challenge.md`](../../../spec/challenge.md)).
 - The server stores the challenge with the time it was issued. It is usable
   for 10 minutes, for one accepted card proof, and for at most 5
   submissions.
-- The server writes nothing for this request. A challenge is in its
+- The server makes no connection log entry for this request. A challenge is in its
   connection log only inside the body of a counted submission that did not
   become a record ("Rules for every endpoint").
 - Errors: `429` `rate_limited`, `503` `busy` ("Rules for every endpoint");
   `503` `paused` (under `records`, below): no challenge is issued.
 
-When the device asks for it: once the card is read and its certificate
-passed, after `config` and before it downloads the CRL's index. The server
-accepts the root of the second newest CRL only for a challenge issued
-before it learned of the newest, or at most 2 minutes after
-([`spec/revocation-tree.md`](../../../spec/revocation-tree.md), "Who checks
-what"): a challenge issued before the device read the index is one, so a
-CRL that changes during the card proof does not make it `root`. The card
-signs that challenge if its first signature (the one with the PIN, over
-the scope string) was made less than 3 minutes after the device asked for
-it, by the device's clock, and the cardholder confirms on the same date in
-Taiwan. The last signature comes at most 5 minutes after the first (the
-PIN is kept no longer), so the challenge is at most 8 minutes old when the
-card signs it: at least 2 of its 10 minutes are left for the proof and the
-submission. Otherwise, and when that request got no challenge (any
-failure: it is not a stop, and it is not counted), the device asks for a
-new one when the cardholder confirms. A last signature made again (a card
-that left, a blocked window) signs the same challenge. A card proof that
-asks for its challenge at the confirmation can still meet a CRL that
-changed more than 2 minutes before, and stop at `root`.
+The device asks for a challenge after getting the configuration and
+before downloading the CRL index. The web page does so after reading the
+card and checking its certificate. Android and iOS ask in the background
+as the first screen of the flow opens, before reading the card. Failure
+to get this early challenge does not stop the flow.
 
-What the device does with it, before the card signs it: checks the format
-in its one spelling; checks that the date is today in Taiwan by the
-device's own clock, and stops otherwise.
+- **Web.** At confirmation, the page reuses the early challenge if the
+  first signature (over the scope string) was made less than 3 minutes
+  after the request and it is still the same day in Taiwan. Otherwise it
+  asks again. The last signature must follow the first within 5 minutes,
+  leaving at least 2 minutes of the early challenge's 10 for the proof and
+  submission. Retrying that signature after a blocked window uses the same
+  challenge.
+- **Android and iOS.** Before the tap for both signatures, the app reuses
+  the early challenge if it asked less than 3 minutes ago and it is still
+  the same day in Taiwan. Otherwise it asks again. If the app checked
+  the CRL against an earlier challenge, it checks again after signing.
+
+The server accepts the second newest CRL root only for a challenge issued
+before it learned of the newest CRL or at most 2 minutes later
+([`spec/revocation-tree.md`](../../../spec/revocation-tree.md), "Who checks
+what"). Asking before reading the index covers a change to the next CRL
+during the flow. The web page can still get `root` if it needs a new
+challenge at confirmation and the CRL changed more than 2 minutes ago.
+
+Before the card signs the challenge, the device checks its canonical
+format and that its date is today in Taiwan by the device's own clock.
+Either check failing stops the flow.

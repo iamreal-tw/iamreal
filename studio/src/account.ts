@@ -10,7 +10,10 @@ export interface Account {
   readonly pendingThreads?: { readonly threads: string; readonly confirmed: boolean };
   readonly threadsChange?: { readonly threads: string; readonly confirmation: ThreadsRegistration };
   readonly threadsRevision?: number;
-  readonly collaborationConsent?: boolean;
+}
+
+export function hasConfirmedThreads(account: Account): boolean {
+  return account.threads !== null && account.registration === undefined;
 }
 
 export interface Signup {
@@ -18,7 +21,6 @@ export interface Signup {
 }
 
 export interface Listed extends Account {
-  readonly collaborationConsent: boolean;
   readonly designer: string;
 }
 

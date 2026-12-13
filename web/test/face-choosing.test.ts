@@ -52,6 +52,19 @@ describe("choosing a face by pressing it", () => {
     mock.timers.enable({ apis: ["setTimeout"] });
   });
 
+  test("a display stop clears the local preview and cancels a queued choice", async () => {
+    for (const displayStop of ["account_owner", "other"] as const) {
+      const { c, asked } = setUp({ cardPage: async () => ({ face: null, cardImageVersion: null, displayStop }) });
+      c.pick("a");
+      c.preview("b");
+      await c.load();
+      assert.equal(c.shown, null);
+      assert.equal(c.version, null);
+      c.leaving();
+      assert.equal(asked.length, 0);
+    }
+  });
+
   test("a linked face opens in its category as a preview until explicitly used (#1045)", async () => {
     const list: FaceList = {
       faces: ["a", "b"].map((code) => ({ ...face(code), thumbnail: `/face-img/${code}.png`, designerSeesUse: code === "b" })),

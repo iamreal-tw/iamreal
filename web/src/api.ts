@@ -616,10 +616,11 @@ export async function requestCardPage(fetchFn: Fetch, shortId: string, ordinal: 
   const card = cards.length === 1 ? cards[0] : undefined;
   if (card === undefined) throw unreadable(b, 200);
   const displayStop = card.display_stop;
+  if (displayStop === "account_owner" || displayStop === "other") return { displayStop, face: null, cardImageVersion: null };
   return {
     ...(displayStop === "redacted" && typeof card.switches_left === "number" && Number.isInteger(card.switches_left) && card.switches_left >= 0 && card.switches_left <= MAX_SWITCHES && { switchesLeft: card.switches_left }),
     face: readCardFace(card.face), cardImageVersion: imageVersionOf(card.card_image_version),
-    ...(displayStop === "account_owner" || displayStop === "other" || displayStop === "redacted" ? { displayStop } : {}),
+    ...(displayStop === "redacted" ? { displayStop } : {}),
   };
 }
 

@@ -24,6 +24,8 @@
 //   team domain's certs answer (test-build/target.ts), the keys the review
 //   pages trust. `GET` answers the addresses asked for them since.
 // - `POST /__test/scheduled`: runs the hourly schedule at the clock's time.
+// - `POST /__test/legacy`: rehearse a transition with the stand-ins only.
+//   Use a fresh local process per starting point (docs/listing.md).
 // - Doors to the accounts' object, for what no request can do:
 //   `POST /__test/sweep` runs its sweep at the clock's time, as its daily
 //   alarm does; `GET /__test/stored` answers every row it keeps, for the
@@ -34,13 +36,20 @@
 //   object made before designer numbers (#919), then does what the object
 //   does to those when it starts; `POST /__test/before-submissions` the same
 //   of the works, before they were submitted (#770).
+import { originalTopics } from "./topics.ts";
 import worker from "../src/index.ts";
-import { Accounts as DeployedAccounts, SUBMISSION_COLUMNS, accountsOf } from "../src/accounts.ts";
-import type { AskedByStudio, StudioListing } from "../../worker/src/studio-listing.ts";
+import { LegacyInbox } from "../src/notice.ts";
+import { reconcileLegacy, type LegacyEvidence } from "../src/review/index.ts";
+import { Accounts as DeployedAccounts, SUBMISSION_COLUMNS, accountsOf, legacyInventory, returnLegacyDraft, type LegacyWork } from "../src/accounts.ts";
+import type { AskedByStudio, ListingStatus, StudioListing } from "../../worker/src/studio-listing.ts";
 import { now, setTestAccessCerts, setTestClock, takeAccessCertsAsked } from "./target.ts";
 
 let testSettings: Record<string, unknown> = {};
 let mailFails = false;
+// One local stand-in per rehearsal. Only the test build can stop old forms.
+let transitioning = false;
+const active = new Map<string, number>();
+const inbox = new LegacyInbox();
 const mailsTaken: unknown[] = [];
 
 const mail = {
@@ -56,25 +65,39 @@ const hexOf = async (bytes: Uint8Array): Promise<string> => [...new Uint8Array(a
 type BackEndDoes = StudioListing | { readonly release: StudioListing } | "throws" | "waits" | "real" | null;
 /** What the stand-in for the back end does: the test's choice, or null to list what it is asked to. */
 let backEndDoes: BackEndDoes = null;
+const listingTimes = new Map<string, string>();
 const asked: unknown[] = [];
 const reviewCounts: unknown[] = [];
 const waiting = new Set<Promise<unknown>>();
 const backEnd: AskedByStudio = {
+  async topics() {
+    if (testSettings.TEST_TOPICS_UNAVAILABLE) throw new Error("no topics answer");
+    return testSettings.TEST_TOPICS === "empty" ? [] : originalTopics;
+  },
   async hasValidThreadsProof(username) {
     return username !== "no_proof";
   },
   async changeDesignerThreads() {
-    throw new Error("Use both Workers to change the designer’s Threads account");
+    if (backEndDoes === "throws") throw new Error("the test makes the back end give no answer");
+    return "saved";
   },
   async reportReviewCounts(counts) {
     reviewCounts.push(counts);
     if (backEndDoes === "throws") throw new Error("the test makes the back end give no answer");
     return true;
   },
+  async listingStatus({ code, at, sha256 }) {
+    if (backEndDoes === "throws") throw new Error("no answer");
+    if ("TEST_STATUS" in testSettings) return testSettings.TEST_STATUS as ListingStatus;
+    if (backEndDoes === "waits") return { result: "processing" };
+    if (code === null || at === null) return { result: "not_written" };
+    return { result: "written", first: { code, at, picture: `faces/${sha256}.png`, series: null }, version: 1, current: { state: "listed", at, canRestore: false } };
+  },
   async proofsUsingFace(code, withStatus) {
-    if (backEndDoes === "throws") throw new Error("the test makes the back end give no answer");
+    if (backEndDoes === "throws" || testSettings.TEST_USAGE_UNAVAILABLE === true) throw new Error("the test makes the back end give no answer");
     const proofs = code === "d-standin0" ? [{ username: "alice", shortId: "7K2Q9FM4XD" }] : [];
-    return withStatus ? { listedAt: "2026-12-05T00:00:00Z", proofs } : proofs;
+    const listedAt = typeof testSettings.TEST_USAGE_AT === "string" ? testSettings.TEST_USAGE_AT : listingTimes.get(code) ?? null;
+    return withStatus ? { listedAt, proofs } : proofs;
   },
   async list(work) {
     const sha256 = await hexOf(work.picture);
@@ -89,7 +112,10 @@ const backEnd: AskedByStudio = {
       }
     }
     if (backEndDoes !== null && typeof backEndDoes === "object") return "release" in backEndDoes ? backEndDoes.release : backEndDoes;
-    return { came: "listed", code: work.code ?? "d-standin0", series: work.series === null ? null : "code" in work.series ? work.series.code : "s-standin0", picture: `faces/${sha256}.png`, at: `${now().toISOString().slice(0, 19)}Z` };
+    const code = work.code ?? "d-standin0";
+    const at = `${now().toISOString().slice(0, 19)}Z`;
+    listingTimes.set(code, at);
+    return { came: "listed", code, series: work.series === null ? null : "code" in work.series ? work.series.code : "s-standin0", picture: `faces/${sha256}.png`, at };
   },
 };
 
@@ -104,11 +130,48 @@ const base64 = (bytes: ArrayBuffer): string => {
 /** The deployed object with the tests' doors. */
 export class Accounts extends DeployedAccounts {
   constructor(ctx: DurableObjectState, env: Env) {
-    super(ctx, { ...env, MAIL: mail });
+    // The browser harness runs Studio alone. Two-Worker tests have a real binding.
+    super(ctx, { ...env, MAIL: mail, BACK_END: env.BACK_END ?? (backEnd as unknown as Env["BACK_END"]) });
+  }
+
+  legacyWorks() {
+    return legacyInventory(this.ctx.storage.sql);
+  }
+
+  backToDraft(work: LegacyWork) {
+    return returnLegacyDraft(this.ctx.storage.sql, work);
+  }
+
+  retireFulfilled(work: LegacyWork) {
+    this.ctx.storage.sql.exec(`UPDATE works SET takedown_for = NULL
+      WHERE id = ? AND revision = ? AND code = ? AND takedown_for = ? AND state = 'listed'`,
+      work.id, work.revision, work.code, work.takedown_for);
+  }
+
+  /** Stand in for the delivery log, independent of the private account.
+   * The mail attempt itself proves neither receipt nor listing version. */
+  override async requestTakedown(...args: Parameters<DeployedAccounts["requestTakedown"]>) {
+    const [, id, listedAt] = args;
+    const face = this.ctx.storage.sql.exec<{ code: string }>("SELECT code FROM works WHERE id = ? AND state = 'listed'", id).toArray()[0];
+    const result = await super.requestTakedown(...args);
+    if (face && result !== "gone") {
+      inbox.remember({ code: face.code, listedAt, version: null, receivedAt: null, failed: result === "unavailable" });
+    }
+    return result;
   }
 
   stored(): Record<string, unknown[]> {
-    return Object.fromEntries(TABLES.map((t) => [t, this.ctx.storage.sql.exec(`SELECT * FROM ${t}`).toArray().map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v instanceof ArrayBuffer ? base64(v) : v])))]));
+    const sql = this.ctx.storage.sql;
+    const hasLegacyChoices = sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'collaboration_consents'").toArray().length > 0;
+    return Object.fromEntries(TABLES.map((table) => {
+      const rows = table === "collaboration_consents" && !hasLegacyChoices ? [] : sql.exec(`SELECT * FROM ${table}`).toArray();
+      return [table, rows.map((row) => Object.fromEntries(Object.entries(row).map(([k, v]) => [k, v instanceof ArrayBuffer ? base64(v) : v])))];
+    }));
+  }
+
+  /** Simulate an older work with missing readings, including one comparison. */
+  incompleteMeasurements(id: string, contrasts: string): void {
+    this.ctx.storage.sql.exec("UPDATE works SET contrasts = ?, appearance_contrasts = json_set(appearance_contrasts, '$.deep', json('[]')) WHERE id = ?", contrasts, id);
   }
 
   /** Works of other designers, without pictures, until the object keeps `n` in all. */
@@ -149,8 +212,22 @@ export class Accounts extends DeployedAccounts {
     this.submittable();
   }
 
+  beforeContactNotice(email: string, choices: boolean[]): void {
+    const sql = this.ctx.storage.sql;
+    sql.exec("CREATE TABLE IF NOT EXISTS collaboration_consents (id INTEGER PRIMARY KEY, designer TEXT NOT NULL, consented INTEGER NOT NULL, at INTEGER NOT NULL)");
+    for (const [i, choice] of choices.entries()) {
+      sql.exec("INSERT INTO collaboration_consents (designer, consented, at) SELECT designer, ?, created + ? FROM accounts WHERE email = ?", Number(choice), i + 1, email);
+    }
+    sql.exec("ALTER TABLE accounts DROP COLUMN contact_notice_shown");
+    this.migrateContactNotice();
+  }
+
   empty(): void {
-    for (const t of TABLES) this.ctx.storage.sql.exec(`DELETE FROM ${t}`);
+    const sql = this.ctx.storage.sql;
+    sql.exec("DROP TABLE IF EXISTS collaboration_consents");
+    for (const table of TABLES) {
+      if (table !== "collaboration_consents") sql.exec(`DELETE FROM ${table}`);
+    }
   }
 }
 
@@ -166,6 +243,12 @@ export default {
     const laid = Object.fromEntries(Object.entries({ ...env, ...testSettings, MAIL: mail, ...(backEndDoes !== "real" && { BACK_END: backEnd }) }).filter(([, value]) => value !== null)) as unknown as Env;
     if (url.pathname.startsWith("/__test/")) {
       const accounts = accountsOf(env) as unknown as DurableObjectStub<Accounts>;
+      if (route === "POST /__test/legacy") {
+        if (backEndDoes === "real") return new Response(null, { status: 409 });
+        transitioning = true;
+        const evidence = await request.json<LegacyEvidence>();
+        return Response.json(await reconcileLegacy(laid, accounts, evidence, new Set(active.keys()), inbox));
+      }
       if (route === "PUT /__test/clock") {
         setTestClock(Number(await request.text()));
         return done();
@@ -207,6 +290,11 @@ export default {
         await accounts.asLegacyAccount(email, pending);
         return done();
       }
+      if (route === "POST /__test/before-contact-notice") {
+        const { email, choices } = await request.json<{ email: string; choices: boolean[] }>();
+        await accounts.beforeContactNotice(email, choices);
+        return done();
+      }
       if (route === "POST /__test/before-threads-confirmation") {
         await accounts.beforeThreadsConfirmation();
         return done();
@@ -224,6 +312,11 @@ export default {
         await accounts.beforeSubmissions();
         return done();
       }
+      if (route === "POST /__test/incomplete-measurements") {
+        const { id, contrasts } = await request.json<{ id: string; contrasts: unknown[] }>();
+        await accounts.incompleteMeasurements(id, JSON.stringify(contrasts));
+        return done();
+      }
       if (route === "POST /__test/fill-works") {
         await accounts.fillWorks(Number(await request.text()));
         return done();
@@ -234,11 +327,22 @@ export default {
       }
       return new Response("no such door\n", { status: 404 });
     }
-    return worker.fetch(request as never, laid, {
-      waitUntil(promise) {
-        waiting.add(promise);
-        ctx.waitUntil(promise.finally(() => { waiting.delete(promise); }));
-      },
-    });
+    const id = /^POST \/(?:admin\/)?works\/([0-9a-f]{32})\/(?:approve|list|return|submit|withdraw|takedown)$/.exec(route)?.[1];
+    if (id && transitioning) return new Response(null, { status: 409 });
+    if (id) active.set(id, (active.get(id) ?? 0) + 1);
+    try {
+      return await worker.fetch(request as never, laid, {
+        waitUntil(promise) {
+          waiting.add(promise);
+          ctx.waitUntil(promise.finally(() => { waiting.delete(promise); }));
+        },
+      });
+    } finally {
+      if (id) {
+        const left = active.get(id)! - 1;
+        if (left === 0) active.delete(id);
+        else active.set(id, left);
+      }
+    }
   },
 } satisfies ExportedHandler<Env>;

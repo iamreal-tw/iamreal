@@ -2,6 +2,7 @@
 // is answered (ADR-0043): listing a face, reporting review counts, and reading public face usage.
 // No code of the runtime and no binding is here: the studio
 // (studio/) reads its types from this file.
+import type { Violation } from "./face-hold.ts";
 import type contract from "../../design/face-contract.json";
 import type { BlockContrast } from "./face-check.ts";
 import type { Ink, ListRefusal } from "./face-list.ts";
@@ -30,7 +31,7 @@ export interface StudioWork {
 /**
  * Why a work is not listed, and nothing was: what `ListRefusal` says, or
  * `unlisted`: the face of this work was listed before and is
- * unlisted now, which only the admin lists again. Not in it: `not_written`.
+ * unlisted now. A retry cannot restore it. Not in it: `not_written`.
  */
 export type StudioRefusal = Exclude<ListRefusal, "not_written"> | Extract<keyof typeof contract.listingRefusals, "unlisted">;
 
@@ -44,6 +45,26 @@ export type StudioListing =
   | { readonly came: "listed"; readonly code: string; readonly series: string | null; readonly picture: string; readonly at: string }
   | { readonly came: "refused"; readonly why: StudioRefusal; readonly contrasts?: readonly BlockContrast[] }
   | { readonly came: "not_written" };
+
+/** Legacy first listing used the random work ID itself as the operation ID.
+ * The approved picture's digest disambiguates a line left without a row.
+ * A known receipt must match too. No draft, email or picture bytes. */
+export interface ListingQuery {
+  readonly id: string;
+  readonly designer: string;
+  readonly code: string | null;
+  readonly sha256: string;
+  readonly at: string | null;
+}
+
+export type CurrentListing =
+  | { readonly state: "listed"; readonly at: string; readonly canRestore: false }
+  | { readonly state: "unlisted"; readonly at: string; readonly by: "designer" | "maintainer" | "unknown"; readonly reason: "requested" | "curation" | "technical" | "review" | "unknown"; readonly restriction?: Violation | "released"; readonly canRestore: false };
+
+/** Version counts public listing changes of this face, including same-second changes. */
+export type ListingStatus =
+  | { readonly result: "written"; readonly first: Omit<Extract<StudioListing, { came: "listed" }>, "came">; readonly version: number; readonly current: CurrentListing }
+  | { readonly result: "not_written" | "partial" | "processing" | "unknown" | "unavailable" };
 
 /** The two totals that may cross from the studio to the back end. */
 export interface ReviewCounts {
@@ -63,11 +84,20 @@ export type FaceUsage = { readonly listedAt: string | null; readonly proofs: rea
 /** Only the result of the attribution change crosses back to the studio. */
 export type DesignerThreadsChange = "saved" | "no_proof" | "not_written";
 
+/** Only categories open to submissions, in display order. No membership or settings. */
+export interface Topic {
+  readonly code: string;
+  readonly name: string;
+  readonly position: number;
+}
+
 /** What the entrypoint of the back end has (for-studio.ts, `ForStudio`), and nothing more. */
 export interface AskedByStudio {
   hasValidThreadsProof(username: string): Promise<boolean>;
   changeDesignerThreads(designer: string, threads: string): Promise<DesignerThreadsChange>;
   list(work: StudioWork): Promise<StudioListing>;
+  listingStatus(query: ListingQuery): Promise<ListingStatus>;
+  topics(): Promise<readonly Topic[]>;
   reportReviewCounts(counts: ReviewCounts): Promise<boolean>;
   /** The current public list. The status option keeps the older Worker reply readable during rollout. */
   proofsUsingFace(code: string, withStatus?: true): Promise<FaceUsage | readonly FaceProof[] | null>;

@@ -3,10 +3,12 @@
 // requests, reads the mails it sent from the test build's stand-in for the
 // mail binding, says what the stand-in for the back end answers, reads what its object keeps, and sets its clock. Nothing
 // here needs a Cloudflare account, and no mail is sent.
+import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createTestHarness, unstable_readConfig } from "wrangler";
 import type { ReviewCounts, StudioListing } from "../../worker/src/studio-listing.ts";
+import { block } from "../../worker/test/copy.ts";
 import { type TestWorker, startWorker } from "../../worker/test/harness.ts";
 import { STUDIO_DIR, buildStudio } from "./build.ts";
 
@@ -28,6 +30,17 @@ export interface Mail {
   readonly from: string;
   readonly subject: string;
   readonly text: string;
+}
+
+/** Consume a single signup or login mail from the local binding. */
+export async function mailedCode(studio: TestStudio, email: string): Promise<string> {
+  const mails = await studio.mails();
+  assert.deepEqual(mails.map(({ to, subject }) => [to, subject]), [[email, block("studio.md", "信")[0]]]);
+  const firstLine = mails[0]!.text.split("\n")[0]!;
+  const code = /\b[0-9]{6}\b/.exec(firstLine)?.[0];
+  assert.ok(code, "the mail has a six-digit code");
+  assert.equal(firstLine, block("studio.md", "信", 1)[0]!.replace("123456", code));
+  return code;
 }
 
 /** What the accounts' object keeps: every row of each table. */
@@ -82,6 +95,7 @@ export interface TestStudio {
   stored(): Promise<Stored>;
   /** Makes the accounts what an object made before designer numbers kept, then numbers them as that object does when it starts (src/accounts.ts, `numberAccounts`). */
   beforeThreadsChangesRequiredConfirmation(email: string, threads: string): Promise<void>;
+  beforeContactNotice(email: string, choices: boolean[]): Promise<void>;
   beforeThreadsConfirmation(): Promise<void>;
   beforeDesigners(): Promise<void>;
   asLegacyAccount(email: string, pending: boolean): Promise<void>;
@@ -89,6 +103,7 @@ export interface TestStudio {
   beforeSubmissions(): Promise<void>;
   /** Adds works of nobody's until the accounts' object keeps `n` in all. */
   fillWorks(n: number): Promise<void>;
+  incompleteMeasurements(id: string, contrasts: readonly unknown[]): Promise<void>;
   /** Deletes everything the accounts' object keeps. */
   empty(): Promise<void>;
   logLines(): string[];
@@ -215,6 +230,9 @@ function toolOf(url: URL | null, send: (input: string, init?: RequestInit) => Pr
     async beforeThreadsChangesRequiredConfirmation(email, threads) {
       await door("before-threads-changes-required-confirmation", { method: "POST", body: JSON.stringify({ email, threads }) }, 204);
     },
+    async beforeContactNotice(email, choices) {
+      await door("before-contact-notice", { method: "POST", body: JSON.stringify({ email, choices }) }, 204);
+    },
     async beforeThreadsConfirmation() {
       await door("before-threads-confirmation", { method: "POST" }, 204);
     },
@@ -223,6 +241,9 @@ function toolOf(url: URL | null, send: (input: string, init?: RequestInit) => Pr
     },
     async beforeSubmissions() {
       await door("before-submissions", { method: "POST" }, 204);
+    },
+    async incompleteMeasurements(id, contrasts) {
+      await door("incomplete-measurements", { method: "POST", body: JSON.stringify({ id, contrasts }) }, 204);
     },
     async fillWorks(n) {
       await door("fill-works", { method: "POST", body: String(n) }, 204);

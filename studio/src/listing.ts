@@ -13,10 +13,12 @@
 //   page says what did not pass;
 // - no answer, or the back end could not write: the work stays approved,
 //   and the review pages have a button that asks again.
-import type { AskedByStudio, StudioListing, StudioRefusal } from "../../worker/src/studio-listing.ts";
+import type { AskedByStudio, ListingQuery, ListingStatus, StudioListing } from "../../worker/src/studio-listing.ts";
+import { faceKey, isFaceCode, isSeriesCode } from "../../worker/src/face-list.ts";
 import { accountsOf } from "./accounts.ts";
 import { sendMail } from "./mail.ts";
 import type { StudioSetting } from "./setting.ts";
+import type { ReviewRefusal } from "./work.ts";
 
 /**
  * What came of it. `not_mailed`: listed, but the mail did not go.
@@ -24,7 +26,36 @@ import type { StudioSetting } from "./setting.ts";
  * more, and is not listed. `not_kept`: listed, but the studio has the
  * work no more, since its account was disabled while the back end was asked.
  */
-export type Came = { readonly came: "listed" | "already" | "not_mailed" | "not_answered" | "threads_missing" | "gone" | "not_kept" } | { readonly came: "refused"; readonly why: StudioRefusal };
+export type Came = { readonly came: "listed" | "already" | "not_mailed" | "not_answered" | "threads_missing" | "gone" | "not_kept" } | { readonly came: "refused"; readonly why: ReviewRefusal };
+
+export const isListingTime = (value: unknown): value is string =>
+  typeof value === "string" && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().replace(".000Z", "Z") === value;
+
+/** A missing method, old answer or incomplete receipt never authorizes a change. */
+function checkedStatus(query: ListingQuery, answer: ListingStatus): ListingStatus {
+  const unknown = { result: "unknown" } as const;
+  if (answer.result === "not_written") return query.at === null ? answer : unknown;
+  if (answer.result !== "written") return ["partial", "processing", "unavailable", "unknown"].includes(answer.result) ? answer : unknown;
+  const { first, version, current } = answer;
+  if (!Number.isSafeInteger(version) || version < 1 || !isFaceCode(first.code) ||
+      (query.code !== null && first.code !== query.code) || first.picture !== faceKey(query.sha256) ||
+      (first.series !== null && !isSeriesCode(first.series)) || (query.at !== null && first.at !== query.at) ||
+      !isListingTime(first.at) || !isListingTime(current.at) || current.canRestore !== false) return unknown;
+  if (current.state === "listed") return answer;
+  if (current.state !== "unlisted" || !["designer", "maintainer", "unknown"].includes(current.by) ||
+      !["requested", "curation", "technical", "review", "unknown"].includes(current.reason)) return unknown;
+  return answer;
+}
+
+export async function listingStatus(env: Env, id: string, viewer: { token: string; time: number } | "review"): Promise<ListingStatus> {
+  try {
+    const query = await accountsOf(env).listingQuery(id, viewer);
+    if (!query) return { result: "unknown" };
+    return checkedStatus(query, await (env.BACK_END as unknown as AskedByStudio).listingStatus(query));
+  } catch {
+    return { result: "unavailable" };
+  }
+}
 
 /** Asks the back end to list the approved work of this ID. */
 export async function listWork(env: Env, setting: StudioSetting, id: string): Promise<Came> {
@@ -44,7 +75,10 @@ export async function listWork(env: Env, setting: StudioSetting, id: string): Pr
     console.error(JSON.stringify({ event: "work_not_listed", error: "not_written" }));
     return { came: "not_answered" };
   }
-  if (answer.came === "refused") return (await accounts.notListed(id, approved.revision)) ? { came: "refused", why: answer.why } : otherwise();
+  if (answer.came === "refused") {
+    const why = answer.why === "contrast" && !answer.contrasts?.length ? "measurement" : answer.why;
+    return (await accounts.notListed(id, approved.revision)) ? { came: "refused", why } : otherwise();
+  }
   const { code, series, picture, at } = answer;
   const kept = await accounts.wasListed(id, { code, series, picture }, Date.parse(at));
   if (kept === null) return { came: "not_kept" };

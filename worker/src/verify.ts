@@ -1,7 +1,8 @@
 import { bigintOfBytes } from "iamreal-protocol/bytes.ts";
 import { CIRCUITS, type CircuitName } from "iamreal-protocol/circuits.ts";
 import { TOM256_SCALAR_MODULUS } from "iamreal-protocol/field.ts";
-import { SUBMIT_TIMING_HEADER, elapsedMs, readVerificationTiming, type VerificationTiming } from "./submit-timing.ts";
+import type { IssuerName } from "./issuers.ts";
+import { SUBMIT_TIMING_HEADER, VERIFIER_COLD_HEADER, elapsedMs, readVerificationTiming, type VerificationTiming } from "./submit-timing.ts";
 
 export interface ProofVerifier {
   /** Check the proof against the expected 32-byte big-endian public inputs.
@@ -11,25 +12,62 @@ export interface ProofVerifier {
   verify(circuit: string, proof: Uint8Array, publicInputs: readonly Uint8Array[], timing?: VerificationTiming): Promise<boolean>;
 }
 
+export interface ContainerVerifier extends ProofVerifier {
+  /** Start both issuers' verifiers without sending a proof or waiting for a verdict. */
+  warm(): Promise<void>;
+}
+
+const CONTAINER_ORIGIN = "http://container";
+const INSTANCE: Record<IssuerName, string> = { G2: "proof-g2", G3: "proof-g3" };
+
 const VALID = new TextEncoder().encode("valid\n");
 const INVALID = new TextEncoder().encode("invalid\n");
 
-async function readVerdict(body: ReadableStream<Uint8Array> | null): Promise<boolean> {
+export const VERDICT_BY = "X-Iamreal-Verdict-By";
+
+export function remaining(deadline: number): number {
+  const ms = deadline - Date.now();
+  if (!Number.isSafeInteger(ms) || ms <= 0) throw new Error("Proof Container deadline exceeded");
+  return ms;
+}
+
+// A shared operation may outlive this caller's budget. Never abort it on
+// behalf of just one waiter.
+export async function beforeDeadline<T>(deadline: number, work: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Proof Container deadline exceeded")), remaining(deadline));
+  });
+  try {
+    const result = await Promise.race([work, timeout]);
+    remaining(deadline);
+    return result;
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+async function readVerdict(response: Response): Promise<boolean> {
+  const { body } = response;
+  const deadline = response.headers.get(VERDICT_BY);
   if (body === null) throw new Error("Missing proof verification response");
   const reader = body.getReader();
   const bytes = new Uint8Array(INVALID.length);
   let size = 0;
   try {
     for (;;) {
-      const { done, value } = await reader.read();
+      const read = reader.read();
+      const { done, value } = await (deadline === null ? read : beforeDeadline(Number(deadline), read));
       if (done) break;
       if (value.length > bytes.length - size) {
-        void reader.cancel().catch(() => {});
         throw new Error("Oversized proof verification response");
       }
       bytes.set(value, size);
       size += value.length;
     }
+  } catch (error) {
+    void reader.cancel().catch(() => {});
+    throw error;
   } finally {
     reader.releaseLock();
   }
@@ -39,8 +77,20 @@ async function readVerdict(body: ReadableStream<Uint8Array> | null): Promise<boo
 }
 
 /** The verifier's private HTTP interface, reached through its Durable Object. */
-export function containerVerifier(send: (request: Request) => Promise<Response>): ProofVerifier {
+export function containerVerifier(send: (
+  request: Request, instance: string, verification?: { body: Uint8Array<ArrayBuffer>; timing?: VerificationTiming },
+) => Promise<Response>): ContainerVerifier {
   return {
+    async warm() {
+      // Keep the other issuer's request alive even if one instance fails.
+      await Promise.allSettled(Object.values(CIRCUITS).map(async (row) => {
+        const request = new Request(new URL(`/warm/${row.verificationKeySha256}`, CONTAINER_ORIGIN), {
+          method: "POST", redirect: "manual",
+        });
+        const response = await send(request, INSTANCE[row.issuer]);
+        await response.body?.cancel();
+      }));
+    },
     async verify(circuit, proof, publicInputs, timing) {
       if (!Object.hasOwn(CIRCUITS, circuit)) return false;
       const row = CIRCUITS[circuit as CircuitName];
@@ -50,26 +100,30 @@ export function containerVerifier(send: (request: Request) => Promise<Response>)
       const body = new Uint8Array(proof.length + 32 * publicInputs.length);
       body.set(proof);
       for (const [index, input] of publicInputs.entries()) body.set(input, proof.length + 32 * index);
-      const request = new Request(new URL(`/verify/${row.verificationKeySha256}`, "http://container"), {
+      const request = new Request(new URL(`/verify/${row.verificationKeySha256}`, CONTAINER_ORIGIN), {
         method: "POST",
         body,
         headers: { "Content-Type": "application/octet-stream" },
         redirect: "manual",
       });
-      if (timing !== undefined) request.headers.set(SUBMIT_TIMING_HEADER, "1");
-      const started = timing === undefined ? 0 : performance.now();
+      const detailed = timing !== undefined && timing.detailed !== false;
+      if (detailed) request.headers.set(SUBMIT_TIMING_HEADER, "1");
+      const started = detailed ? performance.now() : 0;
       let response: Response | undefined;
       try {
-        response = await send(request);
+        response = await send(request, INSTANCE[row.issuer], { body, timing });
         if (response.status !== 200) {
           await response.body?.cancel();
           throw new Error("Proof verification unavailable");
         }
-        return await readVerdict(response.body);
+        return await readVerdict(response);
       } finally {
         if (timing !== undefined) {
-          timing.roundTripMs = elapsedMs(started);
-          if (response !== undefined) readVerificationTiming(response.headers, timing);
+          if (response?.headers.get(VERIFIER_COLD_HEADER) === "1") timing.cold = true;
+          if (detailed) {
+            timing.roundTripMs = elapsedMs(started);
+            if (response !== undefined) readVerificationTiming(response.headers, timing);
+          }
         }
       }
     },

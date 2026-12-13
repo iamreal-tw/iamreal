@@ -28,10 +28,11 @@ export const SOURCE_IMAGE_COPY = {
 
 // The profile fingerprints below come from macOS ColorSync and the profiles
 // published at https://registry.color.org/rgb-registry/srgbprofiles.
-export const SOURCE_IMAGE_SCRIPT = String.raw`
+export function sourceImageScript(words: Record<keyof typeof SOURCE_IMAGE_COPY, string>): string {
+  return String.raw`
 const sourceImage = ${JSON.stringify(sourceImage)};
 const submission = ${JSON.stringify(submission)};
-const imageWords = ${JSON.stringify(SOURCE_IMAGE_COPY)};
+const imageWords = ${JSON.stringify(words)};
 
 class SourceImageError extends Error {}
 
@@ -384,6 +385,9 @@ async function preparePicture(file, canConvert) {
   }
 }
 `;
+}
+
+export const SOURCE_IMAGE_SCRIPT = sourceImageScript(SOURCE_IMAGE_COPY);
 
 // Shared by the new-work form and the replacement picker (including drops).
 export const PICTURE_PICKER_SCRIPT = String.raw`

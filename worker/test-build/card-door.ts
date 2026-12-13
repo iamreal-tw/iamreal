@@ -2,6 +2,9 @@
 // test harness sends them (test/harness.ts): one definition for both.
 import type { SlotJson } from "../src/slot-json.ts";
 
+/** A single local server for vector tests, or separate verifier instances for warm-up tests. */
+export type TestContainerUrl = string | { "proof-g2": string; "proof-g3": string };
+
 /** What `PUT /__test/proof-log/card` takes: a card's state in the spelling of `card-state`'s answer, the card it is of, and the `seq` of its last valid record. */
 export interface CardToWrite {
   readonly scope_string: string;

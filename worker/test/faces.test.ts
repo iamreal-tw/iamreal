@@ -38,6 +38,53 @@ const listFile = async (): Promise<string> => new TextDecoder().decode((await wo
 /** The version of the link preview of a card drawn with the face `face`. */
 const versionOf = (face: string, account: string, checked: string, ordinal: number): string => createHash("sha256").update(`iamreal card image ${DRAWING}\nface ${face}\naccount ${account}\nchecked ${checked}\nordinal ${ordinal}\nover none\n`).digest("hex").slice(0, 12);
 
+test("an update cannot change the original picture, appearance, designer or licence, even on relisting", () => {
+  const code = "d-7k2q9fm4";
+  const list = { time: "2026-12-02T00:00:00Z", action: "list", code, name: "甲", series: null,
+    designer: "ds-7k2q9fm4", licence: "face-terms", sha256: "1".repeat(64), ink: "light", shade: true };
+  const update = { time: "2026-12-03T00:00:00Z", action: "update", code, name: "乙", series: null };
+  const relist = { ...list, time: "2026-12-04T00:00:00Z", shade: "standard" };
+  const first = JSON.stringify(list) + "\n";
+  const updated = first + JSON.stringify(update) + "\n";
+  const [face] = facesOfLines(first);
+  assert.deepEqual(facesOfLines(updated), [{ ...face, name: "乙" }]);
+  assert.deepEqual(facesOfLines(updated + JSON.stringify(relist)), [{ ...face, name: "乙", listedAt: relist.time }]);
+
+  for (const change of [{ sha256: "2".repeat(64) }, { ink: "dark" }, { shade: "deep" }, { designer: "ds-0000zzzz" }, { licence: "repository" }]) {
+    assert.throws(() => facesOfLines(updated + JSON.stringify({ ...relist, ...change })), /line 3.*other fields/, JSON.stringify(change));
+    assert.throws(() => facesOfLines(first + JSON.stringify({ ...update, ...change })), /line 2.*update/, JSON.stringify(change));
+  }
+  assert.throws(() => facesOfLines(updated + JSON.stringify({ ...relist, name: "乙" })), /line 3.*other fields/);
+  for (const invalid of [{ name: "" }, { name: "甲".repeat(41) }, { name: undefined }, { series: undefined }, { time: undefined }, { credit: "@alice" }]) {
+    assert.throws(() => facesOfLines(first + JSON.stringify({ ...update, ...invalid })), /line 2/);
+  }
+});
+
+test("a failed measurement refuses a studio listing without publishing anything", async t => {
+  const own = await startWorker();
+  t.after(() => own.close());
+  await own.faces.setCategory("animals", "動物", 1, []);
+  assert.equal((await own.fetch("/__test/faces/fail-measurement", { method: "PUT" })).status, 204);
+  const result = await own.faces.listForStudio({
+    id: "1".repeat(32), code: null, name: "黑熊", threads: "alice", ink: "light", shade: true,
+    designer: "ds-7k2q9fm4", series: null, categories: ["animals"], picture: dark,
+  });
+  assert.deepEqual(result, { came: "refused", why: "contrast" });
+  assert.deepEqual(await own.files("faces/"), []);
+});
+
+test("a failed measurement keeps an unlisted face and its files private", async t => {
+  const own = await startWorker();
+  t.after(() => own.close());
+  await own.faces.setCategory("animals", "動物", 1, []);
+  assert.equal((await own.faces.list(fields("bear"), ["animals"], dark)).listed, true);
+  assert.equal(await own.faces.unlist("bear"), "done");
+  const history = await own.files(FACES_KEY);
+  assert.equal((await own.fetch("/__test/faces/fail-measurement", { method: "PUT" })).status, 204);
+  assert.deepEqual(await own.faces.relist("bear"), { why: "contrast" });
+  assert.deepEqual(await own.files("faces/"), history, "only the unchanged listing history is public");
+});
+
 test("the last unlisting of a shared picture removes all of its public URLs; relisting restores the same bytes", async () => {
   const own = await startWorker();
   try {
@@ -310,7 +357,7 @@ describe("the settings, a step at a time", () => {
     assert.equal(await own.faces.addFaces("official", ["one"]), "done");
     assert.equal(await own.faces.unlist("hers"), "done");
     assert.equal(await own.faces.relist("hers", ["official"]), "official_only");
-    assert.equal(await own.faces.relist("hers"), "done");
+    assert.equal(await own.faces.relist("hers"), "authorization_required");
     assert.equal((await own.faces.list(fields("ours"), ["official"], dark)).listed, true);
   });
 

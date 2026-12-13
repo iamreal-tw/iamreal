@@ -5,12 +5,13 @@
 // (pages.ts).
 import { FACE_HEIGHT, FACE_WIDTH, MAX_FACE_ID_LENGTH } from "../../../worker/src/face-list.ts";
 import { Html, html } from "../../../worker/src/pages/html.ts";
-import type { StudioRefusal } from "../../../worker/src/studio-listing.ts";
+import type { ListingStatus, StudioRefusal } from "../../../worker/src/studio-listing.ts";
 import { facePageAddress } from "../setting.ts";
 import { RETURN_RULES } from "../guidelines.ts";
-import { CURATION_DIRECTION, type InReview, REASON_MOST, type Subject } from "../work.ts";
-import { checked, previews, subjectBoxes } from "../work-pages.ts";
-import { type ReviewSite, collaborationStatus, minuteOf, page } from "./pages.ts";
+import { CURATION_DIRECTION, allowedSubjects, type InReview, mayApprove, REASON_MOST, type ReviewRefusal, type Topics } from "../work.ts";
+import { subjectBoxes } from "../subject-boxes.ts";
+import { WORK_PROBLEMS, checked, listingResult, previews } from "../work-pages.ts";
+import { type ReviewSite, minuteOf, page } from "./pages.ts";
 
 const RETURN_INSTRUCTION = "請勾選至少一項理由，或填寫補充說明。";
 export const RETURN_OPTIONS = [
@@ -48,16 +49,17 @@ const REFUSED_PARTS: Readonly<Record<Exclude<StudioRefusal, "code_taken" | "unli
 };
 
 /** Why the back end did not list a work, as its page says it. */
-export function refusedSays(why: StudioRefusal): string {
+export function refusedSays(why: ReviewRefusal): string {
+  if (why === "measurement") return `${refusedSays("contrast")} ${WORK_PROBLEMS.measurement}`;
   if (why === "code_taken") return "沒有上架：這個代號已經有別的卡面使用，已下架的卡面也算。請換一個代號，或把代號留空。";
   if (why === "unlisted") return "沒有上架：同一張卡面以前上架過，現在是下架的狀態。要重新上架，請到管理後台的「卡面」。";
-  if (why === "categories") return "沒有上架：勾選的分類中，有些還沒有建立。請先在管理後台建立，或改選其他分類。";
+  if (why === "categories") return "沒有上架。請重新勾選開放投稿的分類，每個分類只能選一次。";
   return `沒有上架：「${REFUSED_PARTS[why]}」沒有通過島民證明的伺服器的檢查。`;
 }
 
 /** What the forms of a work hold, to show again when something is wrong. */
 export interface ReviewTyped {
-  readonly subjects: readonly Subject[];
+  readonly subjects: readonly string[];
   readonly code: string;
   readonly reason: string;
   readonly rules?: readonly string[];
@@ -72,30 +74,41 @@ export function reviewWorksPage(
   works: readonly InReview[],
   approved: readonly InReview[] = [],
   outcome: { name: string; state: "listed" | "returned"; code: string | null } | null = null,
+  selected?: { id: string; status: ListingStatus },
 ): string {
+  const status = selected?.status;
+  const active = status?.result === "written" && status.current.state === "listed";
+  const result = outcome?.state === "listed" && outcome.code !== null
+    ? status && !active
+      ? html`<h2>${outcome.name}</h2>${listingResult(status)}`
+      : html`<p role="status">「${outcome.name}」已上架。<a href="${facePageAddress(site, outcome.code)}">查看公開卡面</a></p>${status ? listingResult(status) : ""}`
+    : "";
   return page(
     site,
     "待審的作品",
     html`${outcome?.state === "returned" ? html`<p role="status">「${outcome.name}」已退回。</p>` : ""}
-${outcome?.state === "listed" && outcome.code !== null ? html`<p role="status">「${outcome.name}」已上架。<a href="${facePageAddress(site, outcome.code)}">查看公開卡面</a></p>` : ""}
+${result}
 <p>${works.length === 0 ? "現在沒有等待審核的作品。" : `${works.length} 件作品等待審核。`}</p>
 ${works.length === 0 ? html`` : html`<ul class="works">
 ${works.map((w) => html`<li><a href="/admin/works/${w.work.id}"><img src="/admin/works/${w.work.id}/thumbnail.png" alt="" width="180" height="114"><span>${w.work.name}</span></a>
 <p class="note">署名：${w.credit}</p>
-<p class="note">${collaborationStatus(w.collaborationConsent)}</p>
 <p class="note">${submittedAt(w)} 送審</p></li>`)}
 </ul>`}
 ${approved.length === 0 ? html`` : html`<section>
-<h2>已通過、還沒上架的作品</h2>
-<p>作品通過之後，如果島民證明的伺服器沒有回應或寫入失敗，會列在這裡。按「上架」會用通過時填的資料再試一次；同一件作品不會上架兩次。</p>
+<h2>已通過審核、待核對的作品</h2>
+<p>請先查詢上架結果。查詢不會讓作品上架。</p>
 <ul class="accounts">
-${approved.map((w) => html`<li>
+${approved.map((w) => html`<li id="work-${w.work.id}" tabindex="-1"${selected?.id === w.work.id ? html` autofocus` : ""}>
 <h3>${w.work.name}</h3>
 <p>署名：${w.credit}</p>
-<p>${collaborationStatus(w.collaborationConsent)}</p>
-<form method="post" action="/admin/works/${w.work.id}/list">
-<button type="submit">上架</button>
+<form method="get" action="/admin/works">
+<input type="hidden" name="status" value="${w.work.id}">
+<button type="submit" class="quiet">查詢上架結果</button>
 </form>
+${selected?.id !== w.work.id ? "" : html`${listingResult(selected.status, site)}
+${selected.status.result === "not_written" ? html`<form method="post" action="/admin/works/${w.work.id}/list">
+<button type="submit">上架</button>
+</form>` : ""}`}
 </li>`)}
 </ul>
 </section>`}`,
@@ -104,7 +117,7 @@ ${approved.map((w) => html`<li>
 }
 
 /** A work in review (`GET /admin/works/<ID>`). Both forms carry the revision that is shown: what is approved or returned is what was seen. */
-export function reviewWorkPage(site: ReviewSite, found: InReview, problem: ReviewWorkProblem | { readonly refused: StudioRefusal } | null = null, typed: ReviewTyped = { subjects: found.work.subjects, code: "", reason: "" }): string {
+export function reviewWorkPage(site: ReviewSite, found: InReview, problem: ReviewWorkProblem | { readonly refused: ReviewRefusal } | null = null, typed: ReviewTyped = { subjects: found.work.subjects, code: "", reason: "" }, topics: Topics = null): string {
   const { work } = found;
   const at = `/admin/works/${work.id}`;
   const seen = html`<input type="hidden" name="revision" value="${work.revision}">`;
@@ -116,7 +129,7 @@ export function reviewWorkPage(site: ReviewSite, found: InReview, problem: Revie
 <dt>系列</dt>
 <dd>${work.series?.name ?? "不屬於任何系列"}</dd>
 <dt>設計師</dt>
-<dd>${found.email}<br>${collaborationStatus(found.collaborationConsent)}</dd>
+<dd>${found.email}</dd>
 <dt>署名</dt>
 <dd>${found.credit}</dd>
 ${found.link === null ? html`` : html`<dt>署名的連結</dt>
@@ -138,13 +151,13 @@ ${previews(work, at)}
 ${seen}
 <fieldset>
 <legend>分類</legend>
-<p class="note">設計師選的分類已經勾選，可以修改。</p>
-${subjectBoxes(typed.subjects)}
+${allowedSubjects(work.subjects, topics) && typed.subjects === work.subjects ? html`<p class="note">設計師選的分類已經勾選，可以修改。</p>` : ""}
+${subjectBoxes(typed.subjects, topics)}
 </fieldset>
 <label for="code">代號</label>
 <input id="code" name="code" type="text" autocomplete="off" value="${typed.code}" aria-describedby="code-note">
 <p class="note" id="code-note">可以留空，上架時會自動產生。自己取的代號只能用小寫英文、數字和連字號，最多 ${MAX_FACE_ID_LENGTH} 個字元。設計師後台不會向設計師顯示代號，但上架之後，代號會寫在公開的卡面清單裡。</p>
-<button type="submit">通過並上架</button>
+<button type="submit"${mayApprove(work, topics) ? "" : html` disabled`}>通過並上架</button>
 <p class="note">通過之後，會立刻請島民證明的伺服器上架；上架成功時，設計師會收到一封信。上架之後不能修改；要下架，請到管理後台。</p>
 </form>
 </section>

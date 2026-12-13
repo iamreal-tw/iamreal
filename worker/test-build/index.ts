@@ -40,8 +40,9 @@
 //   becomes of a full log file that could not be moved there.
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { byBytes, bytesOfHex } from "iamreal-protocol/bytes.ts";
+import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import { parseChallenge } from "iamreal-protocol/challenge.ts";
-import { formatDay, parseDay } from "iamreal-protocol/date.ts";
+import { formatDay, parseDay, taiwanDay } from "iamreal-protocol/date.ts";
 import { scopeOf } from "iamreal-protocol/scope.ts";
 import type { ProofLogRecord } from "iamreal-protocol/record.ts";
 import { type CardState, type RecordResult, RULES_VERSION, type SlotState, applyRecord } from "iamreal-protocol/record-rules.ts";
@@ -53,14 +54,18 @@ import { Counts as DeployedCounts, countsOf } from "../src/counts.ts";
 import { FACES_KEY, type FaceFields, type Setting } from "../src/face-list.ts";
 import { Faces as DeployedFaces, facesOf, listFace } from "../src/faces.ts";
 import type { NewestCrls } from "../src/crl-index.ts";
+import { Canvas } from "../src/raster.ts";
 import { ForStudio } from "../src/for-studio.ts";
 import worker from "../src/index.ts";
+import { ProofContainer as DeployedProofContainer } from "../src/proof-container.ts";
 import type { FileBucket } from "../src/proof-log-files.ts";
 import { ProofLog as DeployedProofLog, SCHEMA_VERSION, type TimedWork, proofLogOf } from "../src/proof-log.ts";
 import { slotOfJson } from "../src/slot-json.ts";
 import type { StudioWork } from "../src/studio-listing.ts";
+import { VerifierStats as DeployedVerifierStats } from "../src/verifier-stats.ts";
+import { verifierMinute } from "../src/verifier-stats-data.ts";
 import { VIEW_TABLE_KEYS, clearViews, viewOf, writeView } from "../src/views.ts";
-import type { BucketFault, CardToWrite, KeptRecords, PagePlan, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestSettings } from "./card-door.ts";
+import type { BucketFault, CardToWrite, KeptRecords, PagePlan, PagePlanQuestion, PagePlans, RuleEvent, RuleStateAnswer, StoredProofLog, StoredViews, TestContainerUrl, TestSettings } from "./card-door.ts";
 import { now, setTestAccessCerts, setTestClock, takeAccessCertsAsked } from "./target.ts";
 
 let testSettings: TestSettings = {};
@@ -133,7 +138,7 @@ const feedbackMail = {
   },
 } as unknown as Env["FEEDBACK_MAIL"];
 
-declare const __IAMREAL_TEST_PROOF_CONTAINER__: string;
+declare const __IAMREAL_TEST_PROOF_CONTAINER__: TestContainerUrl;
 
 declare const __IAMREAL_TEST_MOICA__: string;
 declare const __IAMREAL_TEST_REQUEST_TIMING__: boolean;
@@ -150,8 +155,14 @@ const testProofContainer = (binding: Env["PROOF_CONTAINER"]) => ({
       async fetch(request: Request): Promise<Response> {
         const path = new URL(request.url).pathname;
         const tree = path === "/crl-tree";
-        if (name !== (tree ? "crl-tree" : "proof")) throw new Error(`Unexpected Container ${name} for ${path}`);
-        const origin = __IAMREAL_TEST_PROOF_CONTAINER__ || (tree ? __IAMREAL_TEST_MOICA__ : "");
+        const row = Object.values(CIRCUITS).find((c) => path === `/verify/${c.verificationKeySha256}` || path === `/warm/${c.verificationKeySha256}`);
+        const expected = tree ? "crl-tree" : row && `proof-${row.issuer.toLowerCase()}`;
+        if (name !== expected) throw new Error(`Unexpected Container ${name} for ${path}`);
+        const local = __IAMREAL_TEST_PROOF_CONTAINER__;
+        // A single local process can hold only one key. Warming both would evict it.
+        if (typeof local === "string" && path.startsWith("/warm/")) return new Response(null, { status: 204 });
+        const origin = typeof local === "string" ? local || (tree ? __IAMREAL_TEST_MOICA__ : "")
+          : name === "proof-g2" || name === "proof-g3" ? local[name] : __IAMREAL_TEST_MOICA__;
         if (!origin) return binding.getByName(name).fetch(request);
         const body = await request.arrayBuffer();
         let headers = request.headers;
@@ -225,6 +236,7 @@ const testEnv = (env: Env): Env => ({
  */
 const STAND_IN: ApiParts = {
   verifier: {
+    async warm() {},
     async verify(_circuit, proof) {
       if (proof[0] === 2) throw new Error("the stand-in verifier does not start on this proof");
       if (proof[0] === 3) setTestClock(now().getTime() + 1);
@@ -259,8 +271,48 @@ type FailingWrite = keyof typeof FAILING_WRITES;
 
 /** The site-wide limit's object: the deployed one, as it is. */
 export { ForStudio };
-export { ProofContainer } from "../src/proof-container.ts";
 export { Starts } from "../src/starts.ts";
+
+/** Exercise the deployed forwarding logic against a local process without launching a VM. */
+export class ProofContainer extends DeployedProofContainer {
+  protected override get container(): DurableObjectState["container"] {
+    const origin = __IAMREAL_TEST_PROOF_CONTAINER__;
+    if (typeof origin !== "string" || !origin) return super.container;
+    return {
+      running: true,
+      async setInactivityTimeout() {},
+      getTcpPort: () => ({
+        fetch: (url: string, init: RequestInit) => {
+          const { pathname } = new URL(url);
+          if (pathname === "/health") return Promise.resolve(new Response(null));
+          return fetch(new URL(pathname, origin), init);
+        },
+      }),
+    } as unknown as NonNullable<DurableObjectState["container"]>;
+  }
+}
+
+export class VerifierStats extends DeployedVerifierStats {
+  #time?: number;
+  #failExport = false;
+
+  testObserve(at: number, issuer: "G2" | "G3", expires: number, woke: boolean): Promise<void> {
+    this.#time = at;
+    return this.observe(issuer, verifierMinute(expires), woke ? taiwanDay(at) : undefined);
+  }
+
+  testFailExport(fail: boolean): void {
+    this.#failExport = fail;
+  }
+
+  protected override clock(): number {
+    return this.#time ?? super.clock();
+  }
+
+  protected override get bucket(): R2Bucket {
+    return this.#failExport ? writtenThenFailingBucket(super.bucket) : super.bucket;
+  }
+}
 
 /**
  * The object of the admin's switch that stops taking card proofs: the
@@ -355,6 +407,15 @@ export class Faces extends DeployedFaces {
   testBeforeDesigners(): void {
     for (const column of ["designer", "series", "work"]) this.ctx.storage.sql.exec(`ALTER TABLE faces DROP COLUMN ${column}`);
     this.addColumns();
+  }
+
+  /** Seed self-removal or legacy records without exposing a studio mutation. */
+  testBeforeReasons(code: string, actor: string | null): void {
+    if (actor === "designer" || actor === "unknown") {
+      this.ctx.storage.sql.exec("UPDATE face_unlistings SET actor = ? WHERE code = ?", actor === "designer" ? actor : null, code);
+      return;
+    }
+    this.ctx.storage.sql.exec("DELETE FROM face_unlistings WHERE code = ?", code);
   }
 
   /** Seeds the value that an earlier Worker could have written to this row. */
@@ -1066,6 +1127,22 @@ export default {
       testSettings = (await request.json()) as TestSettings;
       return done();
     }
+    const containerDoor = "/__test/proof-container";
+    if (request.method === "POST" && pathname.startsWith(`${containerDoor}/`)) {
+      const forwarded = new Request(`http://container${pathname.slice(containerDoor.length)}`, request);
+      return deployedEnv.PROOF_CONTAINER.getByName("proof-g3").fetch(forwarded);
+    }
+    if (route === "POST /__test/verifier-stats" || route === "PUT /__test/verifier-stats") {
+      const stats = deployedEnv.VERIFIER_STATS.getByName("verifier-stats") as unknown as DurableObjectStub<VerifierStats>;
+      if (request.method === "PUT") await stats.testFailExport(await request.json<boolean>());
+      else {
+        const { at, issuer, expires, woke } = await request.json<{
+          at: number; issuer: "G2" | "G3"; expires: number; woke: boolean;
+        }>();
+        await stats.testObserve(at, issuer, expires, woke);
+      }
+      return done();
+    }
     if (route === "PUT /__test/verifier") {
       const which = await request.text();
       if (which !== "real" && which !== "stand-in") return new Response(null, { status: 400 });
@@ -1109,12 +1186,18 @@ export default {
       await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testFailWrites(fails === "before" || fails === "after" || fails === "delete" || fails === "unconfirmed" ? fails : false);
       return done();
     }
+    if (route === "PUT /__test/faces/fail-measurement") {
+      // Used in a dedicated worker, discarded after the test.
+      Canvas.prototype.under = () => { throw new Error("the test makes contrast measurement fail"); };
+      return done();
+    }
     if (route === "POST /__test/faces/list") {
       // The one action that lists a face (src/faces.ts, `listFace`), as whoever asks for it calls it: the body is the picture.
       const { fields, categories } = JSON.parse(decodeURIComponent(request.headers.get("X-Face") ?? "")) as { fields: Partial<FaceFields>; categories: string[] };
       return json(await listFace(deployedEnv, fields, categories, new Uint8Array(await request.arrayBuffer())));
     }
     // What another Worker can call of an entrypoint is what its class has, up to WorkerEntrypoint, which has nothing of its own.
+    if (route === "GET /__test/faces/topics") return json(await new ForStudio(ctx, deployedEnv).topics());
     if (route === "POST /__test/faces/confirm-threads") {
       return json(await new ForStudio(ctx, testEnv(deployedEnv)).hasValidThreadsProof(await request.json() as string));
     }
@@ -1123,6 +1206,17 @@ export default {
       return json(await new ForStudio(ctx, deployedEnv).changeDesignerThreads(designer, threads));
     }
     if (route === "GET /__test/faces/for-studio") return json([Object.getPrototypeOf(ForStudio) === WorkerEntrypoint, ...Object.getOwnPropertyNames(ForStudio.prototype)]);
+    if (route === "POST /__test/faces/while-listing") {
+      const query = await request.json() as { designer: string; id: string; code: null; sha256: string; at: null };
+      const studio = new ForStudio(ctx, deployedEnv);
+      let result;
+      await facesOf(deployedEnv).whileListing(query.designer, query.id, async () => {
+        result = await studio.listingStatus(query);
+        return { came: "not_written" };
+      });
+      return json(result);
+    }
+    if (route === "POST /__test/faces/listing-status") return json(await new ForStudio(ctx, deployedEnv).listingStatus(await request.json() as never));
     if (route === "POST /__test/faces/proofs-using-face") return json(await new ForStudio(ctx, testEnv(deployedEnv)).proofsUsingFace(await request.text()));
     if (route === "PUT /__test/display-stops/fail-writes") {
       const fault = await request.text();
@@ -1153,6 +1247,10 @@ export default {
       await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testBeforeDesigners();
       return new Response(null, { status: 204 });
     }
+    if (route === "POST /__test/faces/before-reasons") {
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testBeforeReasons(await request.text(), new URL(request.url).searchParams.get("actor"));
+      return new Response(null, { status: 204 });
+    }
     if (route === "PUT /__test/faces/legacy-political") {
       await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testSetLegacyPoliticalFlag(await request.text());
       return new Response(null, { status: 204 });
@@ -1164,7 +1262,7 @@ export default {
     }
     if (route === "POST /__test/faces/unlist" || route === "POST /__test/faces/relist") {
       const code = await request.text();
-      return json(await (route.endsWith("unlist") ? facesOf(deployedEnv).unlist(code, "curation") : facesOf(deployedEnv).relist(code, new URL(request.url).searchParams.getAll("category"))));
+      return json(await (route.endsWith("unlist") ? facesOf(deployedEnv).unlist(code, new URL(request.url).searchParams.get("reason") ?? "curation") : facesOf(deployedEnv).relist(code, new URL(request.url).searchParams.getAll("category"))));
     }
     const env = testEnv(deployedEnv);
     if (route === "PUT /__test/faces/chosen") {

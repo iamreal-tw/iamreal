@@ -59,6 +59,7 @@ export const ADMIN_ROUTES = [
   { method: "GET", path: "/admin/face-settings", changes: false, who: ["maintainer"], what: "the settings beside the list: the categories and the row under 你的島民證明, each with its faces in order, the series and the default face" },
   { method: "POST", path: "/admin/face-settings/category/new", changes: true, who: ["maintainer"], what: "makes a category with no face, after the others: `code`, `name`; 303 to it" },
   { method: "POST", path: "/admin/face-settings/category/name", changes: true, who: ["maintainer"], what: "names a category again: `code`, `name`; 303 to it" },
+  { method: "POST", path: "/admin/face-settings/category/submissions", changes: true, who: ["maintainer"], what: "opens or closes a topic for submissions: `code`, `open` (yes or no); 303 to it" },
   { method: "POST", path: "/admin/face-settings/category/move", changes: true, who: ["maintainer"], what: "moves a category one step, past the one next to it: `code`, and `before` or `after` (that one's code); 303 to it" },
   { method: "POST", path: "/admin/face-settings/category/remove", changes: true, who: ["maintainer"], what: "takes a category away, if every listed face of it is in another: `code`; 303 to the settings" },
   { method: "POST", path: "/admin/face-settings/faces/add", changes: true, who: ["maintainer"], what: "puts faces at the end of a category, or of the row: `category` (a code, or empty for the row), `face` (one or more); 303 to it" },
@@ -66,6 +67,9 @@ export const ADMIN_ROUTES = [
   { method: "POST", path: "/admin/face-settings/faces/drop", changes: true, who: ["maintainer"], what: "takes a face out of a category, or of the row: `category`, `face`; 303 to it" },
   { method: "POST", path: "/admin/face-settings/series", changes: true, who: ["maintainer"], what: "makes a series of the official faces, or names one again: `code` (empty to make one, whose code the server makes), `name`; 303 to the settings" },
   { method: "POST", path: "/admin/face-settings/default", changes: true, who: ["maintainer"], what: "sets the default face: `face`, a code, or empty for the one the Worker draws; 303 to the settings" },
+  { method: "GET", path: "/admin/patrol", changes: false, who: ["maintainer"], what: "patrol concerns and decisions for current public versions" },
+  { method: "GET", path: "/admin/patrol/image", changes: false, who: ["maintainer"], what: "public PNG for the case identified by code and version" },
+  { method: "POST", path: "/admin/patrol", changes: true, who: ["maintainer"], what: "record a human decision for one pending version without changing the listing" },
 ] as const satisfies readonly AdminRoute[];
 
 /** A route as `<method> <path>`, the key of its answer (index.ts, ANSWERS). */

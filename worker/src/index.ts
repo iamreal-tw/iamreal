@@ -7,6 +7,7 @@
 // studio may ask (for-studio.ts), which no domain leads to.
 import { CRL_CATCH_UP_MS, CRL_SOURCES, CRL_TIMEOUT_MS, CRL_TREE_TIMEOUT_MS, ISSUERS, now } from "#target";
 import { admin, isAdminHost, isAdminPath, notOnThisDomain } from "./admin/index.ts";
+import { runPatrol } from "./admin/face-patrol.ts";
 import { clearLeftOver } from "./admin/feedback-store.ts";
 import { api, isApiPath } from "./api.ts";
 import { cardFacesOf } from "./card-faces.ts";
@@ -24,6 +25,7 @@ import { pageDataOfProofLog } from "./page-data.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { proofLogSettingsOf } from "./settings.ts";
 import { crlTreeBuilderOf, proofVerifierOf } from "./proof-container.ts";
+import { exportVerifierStats } from "./verifier-stats.ts";
 import { type VisitorParts, visitor } from "./visitor.ts";
 
 export { CardProofsSwitch } from "./card-proofs-switch.ts";
@@ -34,6 +36,7 @@ export { ForStudio } from "./for-studio.ts";
 export { ProofContainer } from "./proof-container.ts";
 export { ProofLog } from "./proof-log.ts";
 export { Starts } from "./starts.ts";
+export { VerifierStats } from "./verifier-stats.ts";
 
 // A build whose issuer keys are not one G2 and one G3 key does not start.
 checkIssuerTable(ISSUERS);
@@ -69,6 +72,10 @@ export default {
     // cannot be listed or the file cannot be written, the file keeps its earlier time, which is what a check
     // from outside sees; here it is one line in the live log.
     const time = now();
+    // Start expiry immediately, independently of the mirror or publishing.
+    const patrol = runPatrol(env.DATA, env.CONNECTION_LOG, now).catch(() => {
+      console.error(JSON.stringify({ event: "face_patrol_incomplete" }));
+    });
     // A bucket that does not answer must not keep the mirror waiting: half a minute, then it is this hour's trouble.
     const inTime = async <T>(work: Promise<T>): Promise<T> => {
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -78,6 +85,9 @@ export default {
         if (timer !== undefined) clearTimeout(timer);
       }
     };
+    const verifierStats = inTime(exportVerifierStats(env, time)).catch(() => {
+      console.error(JSON.stringify({ event: "verifier_stats_not_exported" }));
+    });
     try {
       await inTime(proofLogOf(env).maintainFileCache());
     } catch (e) {
@@ -153,6 +163,7 @@ export default {
     } catch (e) {
       console.error(JSON.stringify({ event: "count_totals_not_made", error: e instanceof Error ? e.name : "unknown" }));
     }
+    await Promise.all([patrol, verifierStats]);
     if (mirrorFailed !== null) throw mirrorFailed.error;
   },
 } satisfies ExportedHandler<Env>;

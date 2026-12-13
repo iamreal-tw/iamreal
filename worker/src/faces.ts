@@ -38,24 +38,49 @@
 //
 // What a face is and what its fields may be is face-list.ts.
 import { DurableObject } from "cloudflare:workers";
+import { BASIS_LIMIT, type Decision, type DecisionForm, type RemovalActor, held, isSubmission, isViolation, restrictionOf } from "./face-hold.ts";
 import { now } from "#target";
+import { type AdminFaces, mayOpenTopic } from "./studio-topics.ts";
 import { appendLine, inTime } from "./append-line.ts";
 import { type BlockContrast, faceContrast, tooFaint } from "./face-check.ts";
 import { pageCopyOf } from "./face-copies.ts";
-import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type DesignerWorks, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, designersOfLines, facesOfLines, generatedSeriesCode, isCode, isSeriesCode, isServerCategory, isThreadsUsername, isUnlistReason, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, threadsProfileUrl, unusedCode, withDesignerCredit, wrongField } from "./face-list.ts";
+import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type ContrastRefusal, type DesignerWorks, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, designersOfLines, facesOfLines, generatedSeriesCode, isCode, isSeriesCode, isServerCategory, isThreadsUsername, isUnlistReason, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, threadsProfileUrl, unusedCode, withDesignerCredit, wrongField } from "./face-list.ts";
 import { type Shade, SHADE_LEVELS, readShade, storedShade } from "./face-shade.ts";
 import { OFFICIAL, isDesigner } from "./generated-id.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { type PictureFace, pictureFaceOf } from "./pages/proof-card.ts";
 import { PngRefused, readPng } from "./png-read.ts";
 import type { Pixels } from "./raster.ts";
-import type { DesignerThreadsChange, StudioListing, StudioRefusal, StudioWork } from "./studio-listing.ts";
+import type { CurrentListing, DesignerThreadsChange, ListingQuery, ListingStatus, StudioListing, StudioRefusal, StudioWork, Topic } from "./studio-listing.ts";
+
+// A null setting belongs to a category from before #1497. Match by stable
+// code, even if renamed. New categories (including reused codes) start closed.
+const LEGACY_TOPICS = new Set(["taiwan", "plants", "animals", "food", "nature", "culture", "other"]);
 
 /** The name of the one object (`idFromName`). */
 export const FACES_OBJECT = "faces";
 
 /** Now, as the lines of the public file and the list write a time: UTC, to the second. */
 const thisSecond = (): string => `${now().toISOString().slice(0, 19)}Z`;
+
+/** facesOfLines verifies the current face but does not retain its history.
+ * Count only this code's changes in the same snapshot. A lost append can
+ * leave duplicate list lines before the SQL commit: use the last one
+ * before the first unlisting as the original receipt. */
+function listingHistory(text: string, code: string) {
+  let at: string | null = null;
+  let version = 0;
+  let removed = false;
+  for (const raw of text.split("\n")) {
+    if (raw === "") continue;
+    const line = JSON.parse(raw) as FaceLine;
+    if ((line.action !== "list" && line.action !== "unlist") || line.code !== code) continue;
+    version++;
+    if (line.action === "unlist") removed = true;
+    else if (!removed) at = line.time;
+  }
+  return { at, version };
+}
 
 interface FaceRow extends Record<string, SqlStorageValue> {
   code: string;
@@ -72,6 +97,14 @@ interface FaceRow extends Record<string, SqlStorageValue> {
   unlisted_at: string | null;
 }
 
+interface CheckedFile {
+  readonly key: string;
+  readonly bytes: Uint8Array;
+  readonly expected: string;
+  readonly existing: R2Object | null;
+  readonly archived: boolean;
+}
+
 interface ListingPicture {
   readonly sha256: string;
   readonly original: Uint8Array;
@@ -81,7 +114,7 @@ interface ListingPicture {
 type FaceChange = {
   readonly time: string;
   readonly code: string;
-} & ({ readonly reason: UnlistReason } | { readonly categories: readonly string[] });
+} & ({ readonly reason: UnlistReason; readonly basis?: string; readonly actor?: "maintainer" } | { readonly categories: readonly string[] });
 
 type SeriesRow = Series & Record<string, SqlStorageValue>;
 const seriesOfRow = (r: SeriesRow): Series => ({ code: r.code, designer: r.designer, name: r.name });
@@ -120,6 +153,8 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS row_faces (face TEXT PRIMARY KEY, position INTEGER NOT NULL) WITHOUT ROWID`,
   `CREATE INDEX IF NOT EXISTS faces_by_picture ON faces (sha256) WHERE unlisted_at IS NULL`,
   `CREATE TABLE IF NOT EXISTS face_unlistings (id INTEGER PRIMARY KEY, code TEXT NOT NULL, time TEXT NOT NULL, reason TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS face_decisions (id INTEGER PRIMARY KEY, code TEXT NOT NULL, time TEXT NOT NULL, reason TEXT, basis TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS face_decisions_by_code ON face_decisions (code, id DESC)`,
   `CREATE INDEX IF NOT EXISTS face_unlistings_by_code ON face_unlistings (code, id DESC)`,
   `CREATE TABLE IF NOT EXISTS pending_face_change (id INTEGER PRIMARY KEY CHECK (id = 1), change TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS face_picture_jobs (sha256 TEXT UNIQUE NOT NULL)`,
@@ -139,9 +174,15 @@ export class Faces extends DurableObject<Env> {
   /**
    * An object made before designers were written down (#919) has faces without the two columns: those faces have neither.
    * `work` is the studio's own ID of the work a face was listed for (#771), random digits that say nothing by themselves; null for a
-   * face of the admin's. It is read by `#ofWork` only, and is in no answer and no line. Protected for the test build's door to it.
+   * face of the admin's. It is in no answer and no line. Protected for the test build's door to it.
    */
   protected addColumns(): void {
+    if (!this.#sql.exec("SELECT 1 FROM pragma_table_info('categories') WHERE name = 'submissions'").toArray().length) {
+      this.#sql.exec("ALTER TABLE categories ADD COLUMN submissions INTEGER");
+    }
+    if (!this.#sql.exec("SELECT 1 FROM pragma_table_info('face_unlistings') WHERE name = 'actor'").toArray().length) {
+      this.#sql.exec("ALTER TABLE face_unlistings ADD COLUMN actor TEXT");
+    }
     for (const column of ["designer", "series", "work"]) {
       if (this.ctx.storage.sql.exec("SELECT 1 FROM pragma_table_info('faces') WHERE name = ?", column).toArray().length === 0) this.ctx.storage.sql.exec(`ALTER TABLE faces ADD COLUMN ${column} TEXT`);
     }
@@ -191,12 +232,49 @@ export class Faces extends DurableObject<Env> {
     return { faces, categories, row, defaultFace: set[0]?.face ?? null, series };
   }
 
+  topics(): Topic[] {
+    return this.#sql.exec<{ code: string; name: string; position: number; submissions: number | null }>(
+      "SELECT code, name, position, submissions FROM categories ORDER BY position, code",
+    ).toArray().filter(({ code, submissions }) =>
+      mayOpenTopic(code) && (submissions === null ? LEGACY_TOPICS.has(code) : submissions === 1)
+    ).map(({ code, name, position }) => ({ code, name, position }));
+  }
+
+  #openTopics(): Set<string> {
+    return new Set(this.topics().map(topic => topic.code));
+  }
+
+  /** Only a submission needs an open topic to come back. Keep its curated memberships. */
+  forAdmin(): AdminFaces & { pending: string | null } {
+    const now = this.now();
+    const openTopics = this.#openTopics();
+    const covered = new Set(now.categories.filter(c => openTopics.has(c.code)).flatMap(c => c.faces));
+    const missingTopic = this.#sql.exec<{ code: string }>("SELECT code FROM faces WHERE work IS NOT NULL AND unlisted_at IS NOT NULL")
+      .toArray().map(f => f.code).filter(code => !covered.has(code));
+    return { ...now, openTopics: [...openTopics], missingTopic, pending: this.#pendingChange()?.code ?? null };
+  }
+
+  /** Kept apart from reports and expiring patrol results. The ID protects
+   * against a stale release, even when two decisions share a timestamp. */
+  decision(code: string): Decision | undefined {
+    return this.#sql.exec<Decision>("SELECT id, reason, basis FROM face_decisions WHERE code = ? ORDER BY id DESC LIMIT 1", code).toArray()[0];
+  }
+
+  #recordDecision(code: string, time: string, reason: UnlistReason | null, basis: string): void {
+    this.#sql.exec("INSERT INTO face_decisions (code, time, reason, basis) VALUES (?, ?, ?, ?)", code, time, reason, basis);
+  }
+
   /** The most recent private reason for each face, for the admin page only. */
-  unlistReasons(): Record<string, UnlistReason> {
-    const rows = this.#sql.exec<{ code: string; reason: UnlistReason }>(
-      "SELECT code, reason FROM face_unlistings WHERE id IN (SELECT MAX(id) FROM face_unlistings GROUP BY code)",
+  unlistReasons() {
+    const rows = this.#sql.exec<{ code: string; reason: UnlistReason | null; actor: RemovalActor; id: number | null; decision: UnlistReason | null; basis: string }>(
+      `SELECT f.code, u.reason, u.actor, d.id, d.reason AS decision, d.basis
+       FROM faces f
+       LEFT JOIN face_unlistings u ON u.id = (SELECT MAX(id) FROM face_unlistings WHERE code = f.code) AND u.time = f.unlisted_at
+       LEFT JOIN face_decisions d ON d.id = (SELECT MAX(id) FROM face_decisions WHERE code = f.code)
+       WHERE f.unlisted_at IS NOT NULL`,
     );
-    return Object.fromEntries([...rows].map(({ code, reason }) => [code, reason]));
+    return Object.fromEntries(rows.toArray().map(({ code, reason, actor, id, decision, basis }) =>
+      [code, { reason, actor, decision: id === null ? undefined : { id, reason: decision, basis } }]));
   }
 
   /** Whether any listed face uses this picture. Several codes may share a hash. */
@@ -283,14 +361,11 @@ export class Faces extends DurableObject<Env> {
    * calls it.
    */
   add(fields: FaceFields, picture: ListingPicture, categories: readonly string[]): Promise<Listing> {
-    return this.#one(async () => {
-      const why = this.mayAdd(fields.code, fields.designer, fields.series, categories);
-      if (why !== null) return { listed: false, why };
-      return this.#withListingPicture(picture, () => this.#add(fields, picture.sha256, categories));
-    });
+    return this.#one(() => this.#add(fields, picture, categories, null));
   }
 
-  async #add(fields: FaceFields, sha256: string, categories: readonly string[], work: string | null = null): Promise<Listing> {
+  async #add(fields: FaceFields, picture: ListingPicture, categories: readonly string[], work: string | null): Promise<Listing> {
+    const { sha256 } = picture;
     const wrong = wrongField(fields) ?? (/^[0-9a-f]{64}$/.test(sha256) ? null : "damaged") ?? this.mayAdd(fields.code, fields.designer, fields.series, categories);
     if (wrong !== null) return { listed: false, why: wrong };
     const time = thisSecond();
@@ -303,7 +378,14 @@ export class Faces extends DurableObject<Env> {
     const inFile = await this.#inFile();
     if (inFile === "not_read") return { listed: false, why: "not_written" };
     const there = inFile.find((f) => f.code === code);
-    if (there !== undefined && !sameFace(there, face)) return { listed: false, why: "code_taken" };
+    if (there !== undefined && (there.unlistedAt !== null || !sameFace(there, face))) return { listed: false, why: "code_taken" };
+    const commit = () => this.#commitListing(face, work, categories);
+    // A studio listing already published the picture before the attribution.
+    return work === null ? this.#withListingPicture(picture, commit) : commit();
+  }
+
+  async #commitListing(face: Face, work: string | null, categories: readonly string[]): Promise<Listing> {
+    const { code, name, credit, creditUrl, ink, shade, sha256, licence, designer, series, listedAt: time } = face;
     if (!(await this.#line(listLine(time, face)))) return { listed: false, why: "not_written" };
     this.ctx.storage.transactionSync(() => {
       // Existing databases require a value for the retired column.
@@ -312,6 +394,78 @@ export class Faces extends DurableObject<Env> {
     });
     console.log(JSON.stringify({ event: "face_listed", code }));
     return { listed: true, face };
+  }
+
+  // The picture is checked in the calling Worker, before addWork enters
+  // the write queue. Keep the call open on the same object that answers
+  // queries, even if another isolate handles the read. No durable marker.
+  readonly #listing = new Map<string, number>();
+
+  async whileListing(designer: string, id: string, list: () => Promise<StudioListing>): Promise<StudioListing> {
+    const key = `${designer}/${id}`;
+    this.#listing.set(key, (this.#listing.get(key) ?? 0) + 1);
+    try {
+      return await list();
+    } finally {
+      const left = this.#listing.get(key)! - 1;
+      if (left === 0) this.#listing.delete(key);
+      else this.#listing.set(key, left);
+    }
+  }
+
+  /** Do not enter #one: it recovers pending writes. An in-flight change can
+   * leave the file ahead of SQL, so only compare a stable snapshot. */
+  async listingStatus(query: ListingQuery): Promise<ListingStatus> {
+    const change = this.#changing;
+    const busy = Symbol();
+    if (await Promise.race([change, busy]) === busy) return { result: "processing" };
+    const file = await inTime(this.bucket.get(FACES_KEY));
+    const text = file === null ? "" : await inTime(file.text());
+    if (change !== this.#changing || this.#listing.has(`${query.designer}/${query.id}`)) return { result: "processing" };
+
+    const faces = facesOfLines(text, false);
+    const face = this.#ofWork(query.id);
+    if (!face) {
+      if (query.at !== null || (query.code !== null && this.#face(query.code))) return { result: "unknown" };
+      // The public file has no work IDs. Even a matching orphan line is
+      // insufficient to claim a face, particularly when works share a PNG.
+      for (const f of faces) {
+        if (query.code !== null && query.code !== f.code) continue;
+        if (f.designer === query.designer && f.sha256 === query.sha256) {
+          const row = this.#sql.exec<{ work: string | null }>("SELECT work FROM faces WHERE code = ?", f.code).toArray()[0];
+          if (!row) return { result: "partial" };
+          if (row.work === null) return { result: "unknown" };
+        }
+        if (f.code === query.code) return { result: "unknown" };
+      }
+      return { result: "not_written" };
+    }
+    if (face.designer !== query.designer || face.sha256 !== query.sha256 || (query.code !== null && face.code !== query.code)) return { result: "unknown" };
+    if (this.#pendingChange()?.code === face.code) return { result: "processing" };
+    const stored = faces.find((f) => f.code === face.code);
+    if (!stored || !sameFace(stored, face) || stored.listedAt !== face.listedAt || stored.unlistedAt !== face.unlistedAt) return { result: "partial" };
+
+    const { at, version } = listingHistory(text, face.code);
+    if (at === null) return { result: "partial" };
+    if (query.at !== null && query.at !== at) return { result: "unknown" };
+    const first = { code: face.code, series: face.series, picture: faceKey(face.sha256), at };
+    return { result: "written", first, version, current: this.#currentListing(face) };
+  }
+
+  #currentListing(face: Face): CurrentListing {
+    if (face.unlistedAt === null) return { state: "listed", at: face.listedAt, canRestore: false };
+    const row = this.#sql.exec<{ time: string; reason: string; actor: RemovalActor }>(
+      "SELECT time, reason, actor FROM face_unlistings WHERE code = ? ORDER BY id DESC LIMIT 1", face.code,
+    ).toArray()[0];
+    const restriction = restrictionOf(this.decision(face.code));
+    const unlisted = { state: "unlisted", at: face.unlistedAt, canRestore: false, ...(restriction && { restriction }) } as const;
+    // No actor, no inference from the reason. A hold never replaces the
+    // actor of a previous removal, including the designer's own.
+    if (row?.time === face.unlistedAt && row.actor === "designer") return { ...unlisted, by: "designer", reason: "requested" };
+    if (row?.time !== face.unlistedAt || row.actor !== "maintainer" || !isUnlistReason(row.reason)) return { ...unlisted, by: "unknown", reason: "unknown" };
+    const reason = row.reason === "designer_request" ? "requested" :
+      row.reason === "curation" || row.reason === "technical" ? row.reason : "review";
+    return { ...unlisted, by: "maintainer", reason };
   }
 
   /** The face that was listed for this work of the studio's, listed now or not; null for none. */
@@ -329,7 +483,12 @@ export class Faces extends DurableObject<Env> {
    */
   async #place(work: WorkFields, sha256: string, categories: readonly string[]): Promise<{ readonly there: Face } | { readonly why: ListRefusal } | { readonly code: string }> {
     const there = this.#ofWork(work.id);
-    if (there !== null) return { there };
+    if (there !== null) {
+      if (there.designer !== work.designer || (work.code !== null && work.code !== there.code) ||
+          there.sha256 !== sha256 || there.ink !== work.ink || there.shade !== work.shade) return { why: "code_taken" };
+      return await this.#matchesHistory(there) ? { there } : { why: "not_written" };
+    }
+    if (!Array.isArray(categories) || !categories.every(isCode)) return { why: "categories" };
     const inFile = await this.#inFile();
     if (inFile === "not_read") return { why: "not_written" };
     // A series that is not there yet has no face, in the list or in the file.
@@ -337,10 +496,14 @@ export class Faces extends DurableObject<Env> {
     const series = work.series === null ? null : "code" in work.series ? work.series.code : (named?.code ?? null);
     const isNew = work.series !== null && series === null;
     const written = isNew ? undefined : inFile.find((f) => this.#face(f.code) === null && (work.code === null || work.code === f.code) && sameFace(f, { ...f, ...withoutCredit(fieldsOf(work, f.code, series)), sha256 }));
+    // An orphan can recover an interrupted first append, never a removal.
+    if (written && written.unlistedAt !== null) return { why: "code_taken" };
     const code = written?.code ?? work.code ?? unusedCode((c) => this.#face(c) !== null || inFile.some((f) => f.code === c));
     if (written === undefined && inFile.some((f) => f.code === code)) return { why: "code_taken" };
     const why = this.mayAdd(code, work.designer, series, categories);
-    return why !== null ? { why } : { code };
+    if (why !== null) return { why };
+    const open = this.#openTopics();
+    return categories.every(c => open.has(c)) ? { code } : { why: "categories" };
   }
 
   /** What a work of the studio's comes to before its picture is stored: the face it was listed as, what keeps it from being listed, or null. */
@@ -369,26 +532,33 @@ export class Faces extends DurableObject<Env> {
           series = made.series.code;
         }
         if (!(await this.#ensureDesigner(work.designer, work.threads))) return { listed: false, why: "not_written" };
-        return this.#add(fieldsOf(work, place.code, series), picture.sha256, categories, work.id);
+        return this.#add(fieldsOf(work, place.code, series), picture, categories, work.id);
       });
     });
   }
 
   /** Publish both files before adding any public attribution or listing. */
   async #withListingPicture(picture: ListingPicture, list: () => Promise<Listing>): Promise<Listing> {
-    const { sha256, original, pageCopy } = picture;
-    const wasListed = this.hasListedPicture(sha256);
-    if (!wasListed) this.#queuePictureJob(sha256);
+    const { sha256 } = picture;
+    let queued = false;
     try {
-      if (!(await this.#tryPictureChange(sha256, async () => {
-        await this.#publishPicture(faceKey(sha256), original);
-        await this.#publishPicture(facePageCopyKey(sha256), pageCopy);
-      }))) return { listed: false, why: "not_written" };
+      const published = await this.#tryPictureChange(sha256, async () => {
+        const files = [
+          await this.#checkedFile(faceKey(sha256), sha256, picture.original),
+          await this.#checkedPageCopy(sha256, picture.pageCopy),
+        ];
+        if (!this.hasListedPicture(sha256)) {
+          this.#queuePictureJob(sha256);
+          queued = true;
+        }
+        await this.#publishPictures(files);
+      });
+      if (!published) return { listed: false, why: "not_written" };
       const listing = await list();
       if (listing.listed) this.#sql.exec("DELETE FROM face_picture_jobs WHERE sha256 = ?", sha256);
       return listing;
     } finally {
-      if (!wasListed && !this.hasListedPicture(sha256)) await this.#finishPictureJob(sha256);
+      if (queued && !this.hasListedPicture(sha256)) await this.#finishPictureJob(sha256);
     }
   }
 
@@ -423,10 +593,27 @@ export class Faces extends DurableObject<Env> {
   }
 
   /** Save the private copies before recording the last unlisting of a picture. */
-  unlist(code: string, reason: unknown): Promise<Relisting> {
+  unlist(code: string, reason: unknown, form?: DecisionForm): Promise<Relisting | "bad_decision" | "stale"> {
     return this.#one(async () => {
       const face = this.#face(code);
       if (face === null) return "unknown";
+      const basis = form?.basis?.trim();
+      if (form && isSubmission(face)) {
+        const previous = this.decision(code);
+        if (!basis || basis.length > BASIS_LIMIT || !form.version) return "bad_decision";
+        if (form.version !== String(previous?.id ?? 0)) return "stale";
+        if (form.action === "release") {
+          if (reason !== null || !held(previous) || face.unlistedAt === null) return "stale";
+          this.#recordDecision(code, thisSecond(), null, basis);
+          return "done";
+        }
+        if (form.action !== null || held(previous)) return "stale";
+        // A designer may have unlisted while the maintainer had the form open.
+        if (face.unlistedAt !== null && isUnlistReason(reason) && isViolation(reason)) {
+          this.#recordDecision(code, thisSecond(), reason, basis);
+          return "done";
+        }
+      } else if (form?.action != null) return "bad_decision";
       if (!isUnlistReason(reason)) return "bad_reason";
       const { sha256 } = face;
       if (face.unlistedAt !== null) {
@@ -434,8 +621,8 @@ export class Faces extends DurableObject<Env> {
         return await this.#finishPictureJob(sha256) ? "done" : "picture_not_moved";
       }
       const last = !this.hasListedPicture(sha256, code);
-      if (last && !(await this.#tryPictureChange(sha256, () => this.#archivePicture(sha256, true)))) return "picture_not_moved";
-      if (!(await this.#writeFaceChange(face, { code, time: thisSecond(), reason }))) return "not_written";
+      if (last && !(await this.#tryPictureChange(sha256, () => this.#archivePicture(sha256)))) return "picture_not_moved";
+      if (!(await this.#writeFaceChange(face, { code, time: thisSecond(), reason, actor: "maintainer", basis: isSubmission(face) ? basis : undefined }))) return "not_written";
       if (last && !(await this.#finishPictureJob(sha256))) return "picture_not_moved";
       return "done";
     });
@@ -450,11 +637,15 @@ export class Faces extends DurableObject<Env> {
     return true;
   }
 
+  #pendingChange(): FaceChange | undefined {
+    const row = this.#sql.exec<{ change: string }>("SELECT change FROM pending_face_change WHERE id = 1").toArray()[0];
+    return row && JSON.parse(row.change) as FaceChange;
+  }
+
   /** Recover the private reason and finish a public line if the previous request stopped after its append. */
   async #recoverFaceChange(): Promise<void> {
-    const row = this.#sql.exec<{ change: string }>("SELECT change FROM pending_face_change WHERE id = 1").toArray()[0];
-    if (row === undefined) return;
-    const change = JSON.parse(row.change) as FaceChange;
+    const change = this.#pendingChange();
+    if (!change) return;
     const inFile = await this.#inFile();
     if (inFile === "not_read") throw new Error("cannot recover the pending face change yet");
     const stored = inFile.find((face) => face.code === change.code);
@@ -477,7 +668,8 @@ export class Faces extends DurableObject<Env> {
     this.ctx.storage.transactionSync(() => {
       if ("reason" in change) {
         this.#sql.exec("UPDATE faces SET unlisted_at = ? WHERE code = ?", time, code);
-        this.#sql.exec("INSERT INTO face_unlistings (code, time, reason) VALUES (?, ?, ?)", code, time, change.reason);
+        this.#sql.exec("INSERT INTO face_unlistings (code, time, reason, actor) VALUES (?, ?, ?, ?)", code, time, change.reason, change.actor ?? null);
+        if (change.basis) this.#recordDecision(code, time, change.reason, change.basis);
         if (!this.hasListedPicture(face.sha256)) this.#queuePictureJob(face.sha256);
       } else {
         this.#sql.exec("UPDATE faces SET listed_at = ?, unlisted_at = NULL WHERE code = ?", time, code);
@@ -498,55 +690,71 @@ export class Faces extends DurableObject<Env> {
       await change();
       return true;
     } catch (e) {
-      console.error(JSON.stringify({ event: "face_picture_not_moved", sha256, error: e instanceof Error ? e.name : "unknown" }));
+      pictureError(sha256, e);
       return false;
     }
   }
 
-  async #archivePicture(sha256: string, requireFiles: boolean): Promise<void> {
-    const archive = this.env.CONNECTION_LOG;
-    for (const key of pictureKeys(sha256)) {
-      const privateKey = archivedFaceKey(key);
-      if (await inTime(archive.head(privateKey)) !== null) continue;
-      const object = await inTime(this.bucket.get(key));
-      if (object !== null) {
-        await archive.put(privateKey, await inTime(object.arrayBuffer()), { httpMetadata: { contentType: "image/png" } });
-      } else if (requireFiles) {
-        throw new Error("a listed face's picture is missing");
-      }
+  /** Preflight both sizes before writing either. A cache header or a
+   * content-addressed key alone cannot establish the identity of the bytes. */
+  async #checkedFile(key: string, expected: string, fallback?: Uint8Array): Promise<CheckedFile> {
+    const existing = await inTime(this.bucket.get(key));
+    const archive = await inTime(this.env.CONNECTION_LOG.get(archivedFaceKey(key)));
+    let bytes = fallback;
+    for (const object of [existing, archive]) {
+      if (!object) continue;
+      bytes = new Uint8Array(await inTime(object.arrayBuffer()));
+      if (await digest(bytes) !== expected) throw new Error("mismatched face picture");
+    }
+    if (!bytes || (!existing && !archive && await digest(bytes) !== expected)) throw new Error("missing or invalid face picture");
+    return { key, bytes, expected, existing, archived: archive !== null };
+  }
+
+  async #checkedPageCopy(sha256: string, copy: Uint8Array): Promise<CheckedFile> {
+    return this.#checkedFile(facePageCopyKey(sha256), await digest(copy), copy);
+  }
+
+  async #storedPictures(sha256: string) {
+    const original = await this.#checkedFile(faceKey(sha256), sha256);
+    const picture = await readPng(original.bytes, FACE_WIDTH, FACE_HEIGHT);
+    const page = await this.#checkedPageCopy(sha256, await pageCopyOf(picture));
+    return { picture, files: [original, page] };
+  }
+
+  async #archivePicture(sha256: string): Promise<void> {
+    for (const file of (await this.#storedPictures(sha256)).files) {
+      if (file.archived) continue;
+      await this.env.CONNECTION_LOG.put(archivedFaceKey(file.key), file.bytes, { httpMetadata: { contentType: "image/png" } });
     }
   }
 
-  async #restorePicture(sha256: string): Promise<void> {
-    for (const key of pictureKeys(sha256)) await this.#publishPicture(key);
+  async #publishPictures(files: readonly CheckedFile[]): Promise<void> {
+    for (const file of files) await this.#publishPicture(file);
   }
 
-  /** Keep the original bytes when updating legacy cache metadata or restoring an archived key. */
-  async #publishPicture(key: string, uploaded?: Uint8Array): Promise<void> {
+  async #publishPicture({ key, expected, existing, bytes }: CheckedFile): Promise<void> {
     const bucket = this.bucket;
-    const hasCurrentCache = (object: R2Object | null): boolean => object?.httpMetadata?.cacheControl === FACE_CACHE;
-    const existing = await inTime(bucket.head(key));
-    if (hasCurrentCache(existing)) return;
-    const stored = await inTime(existing === null ? this.env.CONNECTION_LOG.get(archivedFaceKey(key)) : bucket.get(key));
-    const bytes = stored === null ? uploaded : await inTime(stored.arrayBuffer());
-    if (bytes === undefined) throw new Error("the face's picture is missing");
+    if (existing?.httpMetadata?.cacheControl === FACE_CACHE) return;
     const onlyIf = existing === null ? new Headers({ "If-None-Match": "*" }) : { etagMatches: existing.etag };
     try {
       if (await bucket.put(key, bytes, { httpMetadata: PICTURE_METADATA, onlyIf }) !== null) return;
     } catch {
       // The write may have succeeded before its reply was lost.
     }
-    if (!hasCurrentCache(await inTime(bucket.head(key)))) throw new Error("the face's picture could not be published");
+    const saved = await inTime(bucket.get(key));
+    if (saved?.httpMetadata?.cacheControl !== FACE_CACHE || await digest(new Uint8Array(await inTime(saved.arrayBuffer()))) !== expected) {
+      throw new Error("the face's picture could not be published");
+    }
   }
 
   /** Finish interrupted moves against the current listing state. */
   async #finishPictureJob(sha256: string): Promise<boolean> {
     return this.#tryPictureChange(sha256, async () => {
       if (this.hasListedPicture(sha256)) {
-        await this.#restorePicture(sha256);
+        await this.#publishPictures((await this.#storedPictures(sha256)).files);
       } else {
         const everListed = this.#sql.exec("SELECT 1 FROM faces WHERE sha256 = ? LIMIT 1", sha256).toArray().length > 0;
-        if (everListed) await this.#archivePicture(sha256, false);
+        if (everListed) await this.#archivePicture(sha256);
         await this.bucket.delete(pictureKeys(sha256));
       }
       this.#sql.exec("DELETE FROM face_picture_jobs WHERE sha256 = ?", sha256);
@@ -573,17 +781,29 @@ export class Faces extends DurableObject<Env> {
   }
 
   /** Lists again a face that was unlisted, as it was, and in `categories` too: its line, with the same fields, then its row. One that would be in no category is not. */
-  relist(code: string, categories: readonly string[] = []): Promise<Relisting> {
+  relist(code: string, categories: readonly string[] = []): Promise<Relisting | "authorization_required" | "history_mismatch"> {
     return this.#one(async () => {
       const face = this.#face(code);
       if (face === null) return "unknown";
       if (face.unlistedAt === null) return "unchanged";
       if (!categories.every((c) => this.#isCategory(c))) return "unknown_category";
       if (!categories.every((c) => mayBeIn(c, face.designer))) return "official_only";
-      if (categories.length === 0 && this.#sql.exec("SELECT 1 FROM category_faces WHERE face = ?", code).toArray().length === 0) return "no_category";
+      const current = this.#sql.exec<{ category: string }>("SELECT category FROM category_faces WHERE face = ?", code).toArray();
+      if (!categories.length && !current.length) return "no_category";
+      // The admin has no per-work authorization. Never publish a submission
+      // here, even if a hold has been lifted or the studio lost its receipt.
+      if (isSubmission(face)) return "authorization_required";
+      if (!await this.#matchesHistory(face)) return "history_mismatch";
       const { sha256 } = face;
+      const stored = await this.#storedPictures(sha256).catch(e => {
+        pictureError(sha256, e);
+        return null;
+      });
+      if (!stored) return "picture_not_moved";
+      const problem = contrastProblem(pictureFaceOf(face), stored.picture);
+      if (problem) return problem;
       this.#queuePictureJob(sha256);
-      if (!(await this.#tryPictureChange(sha256, () => this.#restorePicture(sha256)))) {
+      if (!(await this.#tryPictureChange(sha256, () => this.#publishPictures(stored.files)))) {
         await this.#finishPictureJob(sha256);
         return "picture_not_moved";
       }
@@ -649,6 +869,14 @@ export class Faces extends DurableObject<Env> {
       console.error(JSON.stringify({ event: "face_file_not_read", error: e instanceof Error ? e.name : "unknown" }));
       return "not_read";
     }
+  }
+
+  /** Replay verifies all relistings against the first normalized line. */
+  async #matchesHistory(face: Face): Promise<boolean> {
+    const file = await this.#inFile();
+    if (file === "not_read") return false;
+    const recorded = file.find(f => f.code === face.code);
+    return !!recorded && sameFace(recorded, face) && recorded.listedAt === face.listedAt && recorded.unlistedAt === face.unlistedAt;
   }
 
   /** The faces the public file's lines come to, or `not_read` when the file cannot be read. */
@@ -719,7 +947,14 @@ export class Faces extends DurableObject<Env> {
       if (!isWords(name, CATEGORY_NAME_MOST)) throw new NotSet("name");
       const there = this.now().categories.find((c) => c.code === code);
       if (there !== undefined && there.name !== name) throw new NotSet("code_taken");
-      if (there === undefined) this.#sql.exec("INSERT INTO categories (code, name, position) VALUES (?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM categories))", code, name);
+      if (there === undefined) this.#sql.exec("INSERT INTO categories (code, name, submissions, position) VALUES (?, ?, 0, (SELECT COALESCE(MAX(position), 0) + 1 FROM categories))", code, name);
+    });
+  }
+
+  setSubmissions(code: string, open: boolean): Promise<Setting> {
+    return this.set(() => {
+      if (!this.#isCategory(code) || !mayOpenTopic(code)) throw new NotSet("unknown_category");
+      this.#sql.exec("UPDATE categories SET submissions = ? WHERE code = ?", open ? 1 : 0, code);
     });
   }
 
@@ -791,9 +1026,14 @@ export class Faces extends DurableObject<Env> {
 /** The one object of the environment. */
 export const facesOf = (env: Env): DurableObjectStub<Faces> => env.FACES.get(env.FACES.idFromName(FACES_OBJECT));
 
+function pictureError(sha256: string, e: unknown): void {
+  console.error(JSON.stringify({ event: "face_picture_not_moved", sha256, error: e instanceof Error ? e.name : "unknown" }));
+}
+
 const pictureKeys = (sha256: string): string[] => [faceKey(sha256), facePageCopyKey(sha256)];
 const PICTURE_METADATA = { cacheControl: FACE_CACHE, contentType: "image/png" };
 
+const digest = async (file: Uint8Array): Promise<string> => hex(await crypto.subtle.digest("SHA-256", file));
 const hex = (bytes: ArrayBuffer): string => [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 /**
@@ -835,9 +1075,19 @@ async function lookAt(face: FaceFields, file: Uint8Array): Promise<Seen | { read
     if (e instanceof PngRefused) return { why: e.why };
     throw e;
   }
-  const sha256 = hex(await crypto.subtle.digest("SHA-256", file));
-  const contrasts = faceContrast(pictureFaceOf({ ...face, sha256 }), picture);
-  return tooFaint(contrasts).length > 0 ? { why: "contrast", contrasts } : { sha256, picture };
+  const sha256 = await digest(file);
+  return contrastProblem(pictureFaceOf({ ...face, sha256 }), picture) ?? { sha256, picture };
+}
+
+/** Missing readings and measurement errors refuse listing without reporting invented ratios. */
+function contrastProblem(face: PictureFace, picture: Pixels): ContrastRefusal | null {
+  let contrasts: BlockContrast[];
+  try {
+    contrasts = faceContrast(face, picture);
+  } catch {
+    return { why: "contrast" };
+  }
+  return tooFaint(contrasts).length > 0 ? { why: "contrast", contrasts } : null;
 }
 
 /** A work of the studio's as it is listed, its categories and its picture apart. */
@@ -855,7 +1105,7 @@ const fieldsOf = ({ name, threads, ink, shade, designer }: WorkFields, code: str
  * and what is the studio's. The designer is a designer number, never `official`.
  * The studio asks again when it got no answer, so a work that was listed,
  * told by its ID, is given back as the face it is (`Faces.addWork`); one that was unlisted since is
- * refused: only the admin lists a face again. Everything is looked at before
+ * refused: a retry never renews the authorization. Everything is looked at before
  * the picture is stored, and again before the series and the face are
  * written. The picture is published in the same serial queue as the list change.
  */
@@ -878,7 +1128,7 @@ export async function listStudioWork(env: Env, asked: StudioWork): Promise<Studi
   const answer = (there: Face): StudioListing => (there.unlistedAt !== null ? refused("unlisted") : { came: "listed", code: there.code, series: there.series, picture: faceKey(there.sha256), at: there.listedAt });
   const not = (why: ListRefusal, contrasts?: readonly BlockContrast[]): StudioListing => (why === "not_written" ? { came: "not_written" } : refused(why, contrasts));
   if (file.length > FACE_MOST_BYTES) return refused("too_large");
-  const before = await faces.before(work, hex(await crypto.subtle.digest("SHA-256", file)), categories);
+  const before = await faces.before(work, await digest(file), categories);
   if (typeof before === "string") return not(before);
   if (before !== null) return answer(before);
   const seen = await lookAt(face, file);

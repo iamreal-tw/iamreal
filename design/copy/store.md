@@ -129,7 +129,7 @@ With a card, the first time has six steps:
 1. 感應卡片 (Tap card): the cardholder holds the card to the phone; no PIN is needed. The app reads the certificate over NFC and checks it: issued by the Ministry of the Interior, a national's card, within its validity, and not on the Ministry's revocation list (it downloads the list). The screen then shows the name on the card, partly masked.
 2. 你的 Threads 帳號 (Your Threads account): the cardholder enters a Threads username.
 3. 用自然人憑證簽署 (Sign with the card): the screen shows what is signed. The cardholder enters the card's PIN and holds the same card to the phone again. The card signs twice, and the app asks the server which Threads account this card has declared. The PIN stays in the phone's memory until the card no longer needs it, and is cleared at once when the app is left or the phone is locked.
-4. 確認公開 (Confirm): the screen lists what will be published. Nothing is published until the button is pressed. On confirming, the phone computes the zero-knowledge proof (about 10 seconds), and the app sends it. The proof log records it.
+4. 確認公開 (Confirm): the screen lists what will be published. Nothing is published until the button is pressed. On confirming, the phone computes the zero-knowledge proof, and the app sends it. The proof log records it.
 5. 選一張卡面 (Choose a design): the picture of the card, and other designs to choose from.
 6. 放到 Threads 個人檔案 (Add to Threads profile): the link of the card's page, a button to copy it, a button to open the account's Threads profile, and how to add the link to it.
 
@@ -141,7 +141,7 @@ Questions about the app: th33ts@gmail.com
 - Google 要「specific instructions for accessing restricted areas of your app」，而且要英文（[Requirements for providing sign in details for review](https://support.google.com/googleplay/android-developer/answer/15748846)）。照票上的三件事寫：要什麼、沒有卡片時看得到哪些畫面、有卡片時每一步做什麼。只描述 app 做什麼，不說它安全、可信
 - 中文的畫面名稱和按鈕照 `card-proof.md`、`app.md` 原樣寫，括號裡是英文：審查人員在畫面上看到的是中文
 - 說到內政部，只寫一件事實：用的是內政部公開的廢止清冊（`privacy/` 第 13 段「內政部」）
-- 計算的秒數照 `card-proof.md` 第 5 步的 app 段，Android 寫 10
+- 進行中畫面的計時照 `card-proof.md` 第 5 步的 app 段
 - 信箱和 `privacy/` 第 1 段相同
 - 「Before launch……」那一句上線那天拿掉，和完整說明的「上線之前」一起；`{site}` 和完整說明的相同
 

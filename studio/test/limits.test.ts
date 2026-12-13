@@ -85,7 +85,7 @@ describe("the day's limits of mails of a code", () => {
   const LIMITS = { CODES_PER_EMAIL_PER_DAY: "2", CODES_PER_NETWORK_PER_DAY: "3", CODES_PER_DAY: "5" };
   const limited = async (res: Response): Promise<void> => {
     assert.equal(res.status, 429);
-    assert.ok((await res.text()).includes('<p class="problem" role="alert">今天寄出的驗證碼已達上限，請明天再試。</p>'));
+    assert.ok((await res.text()).includes('>今天寄出的驗證碼已達上限，請明天再試。</p>'));
   };
 
   test("to one email: whichever network asks, and whether the email has an account or not", async () => {
@@ -177,7 +177,7 @@ describe("what is kept, and for how long", () => {
   const signUp = async (email: string): Promise<string> => {
     assert.equal((await post("/signup", { email, threads: email.split("@")[0]! }, null)).status, 200);
     const code = /驗證碼是 ([0-9]{6})，/.exec((await studio.mails())[0]!.text)![1]!;
-    const res = await post("/login/code", { email, threads: email.split("@")[0]!, code }, null);
+    const res = await post("/login/code", { contact_notice: "shown", email, threads: email.split("@")[0]!, code }, null);
     assert.equal(res.status, 303);
     return /=([A-Za-z0-9_-]{43});/.exec(res.headers.get("Set-Cookie")!)![1]!;
   };

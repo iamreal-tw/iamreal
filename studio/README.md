@@ -66,14 +66,14 @@ pnpm typecheck   # 型別檢查
 | `POST /threads` | 已登入的既有帳號補填 `threads`，成功後 `303` 到 `/` | 是 |
 | `GET /login` | 登入的表單 | |
 | `POST /login` | 要驗證碼：`email`。寄一封信，回輸入驗證碼的那一頁 | 是 |
-| `POST /login/code` | 試驗證碼：`email`、`code`（從註冊頁來的那一頁另外帶著 `threads`，要和驗證碼保存的資料相同）。對了就設 cookie、`303` 到 `/`；不對就再回那一頁 | 是 |
+| `POST /login/code` | 試驗證碼，帶 `email`、`code`。註冊另帶 `threads`，須和驗證碼保存的資料相同。舊註冊表單會先回輸入驗證碼頁顯示聯繫告知。驗證成功就設 cookie，通常回 `303` 到 `/`。保留的測試帳號首次登入會收到 `200` 和聯繫告知。驗證失敗會回輸入驗證碼頁 | 是 |
 | `POST /logout` | 登出：存著的登入狀態作廢、清掉 cookie，`303` 到 `/login` | 是 |
 | `POST /works` | 上傳一件作品（`multipart/form-data`）：`picture`。`303` 到它的頁；圖沒有被接受就回 `/` 那一頁，寫原因 | 是 |
-| `GET /works/:work` | 一件作品：檢查的結果、兩張預覽、改它的表單 | |
-| `POST /works/:work` | 改名稱、字色、漸層、分類和系列。自動儲存帶 `Accept: application/json` 和 `revision`，回同一版的對比、紅框和送審條件。舊表單收到 `303` | 是 |
+| `GET /works/:work` | 草稿和被退回的作品開啟畫布，其他作品只供檢視 | |
+| `POST /works/:work` | 畫布（`step=canvas`）改字色和漸層，送審頁（`step=details`）改名稱、分類和系列。自動儲存帶 `Accept: application/json` 和 `revision`，回同一版的對比、紅框和送審條件。舊表單收到 `303` | 是 |
 | `POST /works/:work/picture` | 換圖（`multipart/form-data`）：`picture`。其他的不變 | 是 |
-| `POST /works/:work/delete` | 刪除，`confirm` 要是 `yes`。`303` 到 `/` | 是 |
-| `GET /works/:work/submit` | 送審頁。現在不能送審的作品回作品頁 | |
+| `POST /works/:work/delete` | 刪除自己的草稿或被退回的作品。`confirm` 要是 `yes`，`revision` 要和作品目前的版本相同。`303` 回 `/`，從作品選單刪除時保留 `state` 篩選 | 是 |
+| `GET /works/:work/submit` | 填寫作品資料、閱讀條款和送審。草稿缺項仍可開啟，不能再編輯的作品回作品頁 | |
 | `POST /works/:work/submit` | 送審的 `rights` 和 `agree` 都要是 `yes`，`terms` 是頁面上那一版條款的 SHA-256，`revision` 是頁面上那一版作品。`303` 回它的頁 | 是 |
 | `POST /works/:work/withdraw` | 將送審中的作品撤回成草稿，`revision` 要符合頁面上那一版作品。`303` 回作品頁，狀態或版本不符時回 `409` | 是 |
 | `GET /works/:work/short.png`、`GET /works/:work/long.png` | 預覽：短的帳號、30 個字元的帳號 | |
@@ -192,7 +192,7 @@ pnpm typecheck   # 型別檢查
 | 狀態 | 設計師能做什麼 | 怎麼離開 |
 |---|---|---|
 | 草稿 `draft` | 改、換圖、刪除、送審 | 送審 → 送審中 |
-| 送審中 `in_review` | 撤回、刪除 | 撤回 → 草稿；維護者通過或退回 |
+| 送審中 `in_review` | 撤回後可刪除 | 撤回 → 草稿；維護者通過或退回 |
 | 被退回 `returned` | 和草稿相同 | 再次送審 → 送審中 |
 | 已通過 `approved` | 看 | 後端上架 → 已上架；後端不讓它上架 → 送審中（[上架](#上架)）。後端沒有回應時留在這裡 |
 | 已上架 `listed` | 看 | 不離開：上架的卡面不能改。要下架，由維護者在管理後台下架，這裡的狀態不會跟著變（#774） |
@@ -229,7 +229,7 @@ pnpm typecheck   # 型別檢查
 - **通過之後不能刪除。** 那時後端可能已經上架了，刪掉這裡的紀錄，卡面還在清單裡，就沒有人知道它是哪一件。要求下架是 #774
 - **帳號停用時還有已通過、沒有回應的作品**：作品跟著帳號刪掉，這裡就不知道後端有沒有上架過它。停用之後，到管理後台的「卡面」看那個設計師編號的卡面。在後端處理的同時停用、而後端上架了的話，按「通過」的那一頁會寫出來
 - **沒有回應或寫入失敗時，即時紀錄有一行** `work_not_listed`，帶錯誤的名稱，不帶作品和設計師的資料
-- 分類的代號這裡和後端各有一份：設計師能選的七個（`src/work.ts` 的 `SUBJECTS`：`taiwan`、`plants`、`animals`、`food`、`nature`、`culture`、`other`）要先在管理後台的「分類和排列」建好。沒有建的分類，上架會被拒絕，審核頁會寫明
+- 先部署後端，再部署設計師後台。到管理後台的「分類和排列」核對[投稿題材](../worker/docs/face-list.md#正式網站上線時的-28-張卡面)。既有的 `taiwan`、`plants`、`animals`、`food`、`nature`、`culture`、`other` 沿用原本的投稿資格。新建或刪除後重建的分類要按「開放投稿」，沒有卡面也可以開放。編輯和審核頁都從 `ForStudio.topics` 讀取清單。停止接受投稿不會移除卡面原有的分類。
 
 ## 審核頁
 
@@ -397,6 +397,8 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 
 等待確認頁及編輯頁另有同源程式，標頭和用途見[作品編輯器](docs/accounts-and-workers.md#作品編輯器)。
 
+只有 `/trial` 載入 `/trial.js`。這一頁允許同源程式（`script-src 'self'`），圖片只用瀏覽器在本機產生的網址（`img-src blob:`）。試作不需要連線、送表單或另開背景程式，因此 `connect-src`、`form-action` 和 `worker-src` 都設為 `'none'`。在根目錄執行 `node --experimental-strip-types web/test/worker-studio-trial.ts`，逐步核對瀏覽器送出的請求，清單和三種寬度的畫面在 `web/test-output/worker-studio-trial/`。
+
 頁面的字逐字照 `design/copy/studio.md`（`test/copy.test.ts`）。樣式表（[`src/style.ts`](src/style.ts)）用 `design/tokens.json` 的數值、系統的字體，不帶字型檔（[`test/style.test.ts`](test/style.test.ts)）。
 
 ## 測試的工具
@@ -459,7 +461,7 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 | GitHub 的 Actions secrets | `CLOUDFLARE_API_TOKEN_STUDIO_TEST`：上面那一把。`CLOUDFLARE_ACCOUNT_ID` 已經有了 | 同上 | 2026-12-05 |
 | Email Service | 登記寄件的網域 `studio.iamreal.tw`。它加了六筆 DNS 紀錄，都在 `studio.iamreal.tw` 底下：`cf-bounce.studio.iamreal.tw` 的三筆 MX 和 SPF、`cf-bounce._domainkey.studio.iamreal.tw` 的 DKIM、`_dmarc.studio.iamreal.tw` 的 DMARC；`iamreal.tw` 本身的 MX、SPF、DMARC 沒有變（[Domains](https://developers.cloudflare.com/email-service/configuration/domains/)）。Message preview 預設打開，留著（規格 #764 Further Notes） | `MAIL` 的寄件地址要在登記過的網域上。測試環境的後台也從這個網域寄 | 2026-12-05 |
 | Zero Trust → Access | 一個 self-hosted 應用程式，**審核頁自己的，不加進管理後台的那一個**（[為什麼](#為什麼審核頁要自己的-access-應用程式)）：只涵蓋 `test-studio.iamreal.tw` 的路徑 `admin`（設計師的註冊、登入頁不在 Access 後面）；一次性密碼登入；policy 是 Allow、Include 維護者的 email，和管理後台同一份名單；不發 service token。它的 AUD（Application Audience Tag）寫在 `wrangler.jsonc` 測試環境的 `vars.REVIEW.aud`；`team_domain` 和 `worker/wrangler.jsonc` 的 `ADMIN.team_domain` 相同，`notify_to` 是維護者的信箱。重建應用程式會換 AUD，要走 PR 改設定檔 | 審核頁。沒有 `REVIEW` 之前，`/admin/` 底下一律 `404`，也不寄通知信 | 2026-12-05 |
-| 測試網站的管理後台 →「分類和排列」 | 建好設計師能選的七個分類，代號照[上架](#上架)最後一點 | 上架。少了一個，選了那個分類的作品上架會被拒絕 | 還沒做：分類的內容還沒定 |
+| 測試網站的管理後台 →「分類和排列」 | 依[上架](#上架)最後一點核對並開放投稿題材 | 送審、上架及重新上架都需要仍開放的題材 | 在編輯和審核頁核對開放的選項 |
 | 部署之後 | 在 `https://test-studio.iamreal.tw/signup` 用自己的信箱註冊一次，確認收得到信、登得進去；順便在儀表板看寄送紀錄留多久（上面「還沒對過的」） | | 還沒做 |
 
 正式環境上線時照同一份再做一次，名稱換成正式的：Worker、自訂網域 `studio.iamreal.tw`、它自己的一把權杖（只放在 GitHub 的 `production` environment，ADR-0029）。寄件的網域兩個環境共用，不用再登記。審核頁的 Access 應用程式正式環境另建一個，只涵蓋 `studio.iamreal.tw` 的路徑 `admin`。

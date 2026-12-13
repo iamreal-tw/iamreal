@@ -79,12 +79,13 @@ class Verifier:
             f"timer_sent_kill={timer_sent_kill} exit={child.poll()} elapsed={monotonic() - started:.3f}s"
         )
 
-    def verify(self, digest, body, timing=None):
+    def warm(self, digest, timing):
         proof_bytes, input_count = CIRCUITS[digest]
         key_state = "reused"
         key_load_ms = 0
         try:
             if self.child is None or self.digest != digest or self.child.poll() is not None:
+                timing["cold"] = True
                 if self.digest is None:
                     key_state = "started"
                 else:
@@ -92,7 +93,7 @@ class Verifier:
                 # Two loaded keys can exceed the memory budget. Reap the old
                 # verifier before loading the requested key.
                 self.close()
-                load_started = monotonic() if timing is not None else 0
+                load_started = monotonic() if timing["detailed"] else 0
                 self.child = subprocess.Popen(
                     [self.command, self.keys / (digest + ".vk"), digest,
                      str(proof_bytes), str(input_count)],
@@ -104,17 +105,26 @@ class Verifier:
                 began = monotonic()
                 self.exchange(20, (b"ready\n",), key_state)
                 self.digest = digest
-                if timing is not None:
+                if timing["detailed"]:
                     key_load_ms = round((monotonic() - load_started) * 1_000)
                 if self.report_errors:
                     print(f"Local verifier: key load ready; key={key_state} digest={digest} "
                           f"pid={self.child.pid} elapsed={monotonic() - began:.3f}s", file=sys.stderr, flush=True)
-            if timing is not None:
+            if timing["detailed"]:
                 timing.update(key_loaded=key_state != "reused", key_load_ms=key_load_ms)
+            return key_state
+        except OSError:
+            self.close()
+            raise
+
+    def verify(self, digest, body, timing):
+        key_state = self.warm(digest, timing)
+        proof_bytes, input_count = CIRCUITS[digest]
+        try:
             frame = struct.pack(">II", proof_bytes, input_count) + body
-            verify_started = monotonic() if timing is not None else 0
+            verify_started = monotonic() if timing["detailed"] else 0
             verdict = self.exchange(self.verdict_timeout, (b"valid\n", b"invalid\n"), key_state, frame)
-            if timing is not None:
+            if timing["detailed"]:
                 timing["verify_ms"] = round((monotonic() - verify_started) * 1_000)
             return verdict
         except OSError:
@@ -185,8 +195,11 @@ class ProofHandler(BaseHTTPRequestHandler):
     def reply(self, status, body=b"", timing=None):
         self.timing_status = status
         self.send_response(status)
-        self.send_header("Content-Length", str(len(body)))
-        if timing:
+        if status != 204:
+            self.send_header("Content-Length", str(len(body)))
+        if timing and timing.get("cold"):
+            self.send_header("X-Iamreal-Verifier-Cold", "1")
+        if timing and "key_loaded" in timing:
             value = f"{int(timing['key_loaded'])},{timing['key_load_ms']}"
             if "verify_ms" in timing:
                 value += f",{timing['verify_ms']}"
@@ -202,10 +215,23 @@ class ProofHandler(BaseHTTPRequestHandler):
             self.build_tree()
             return
         path = self.path.split("/")
-        if len(path) != 3 or path[1] != "verify" or path[2] not in CIRCUITS:
+        if len(path) != 3 or path[1] not in ("verify", "warm") or path[2] not in CIRCUITS:
             self.reply(404)
             return
         digest = path[2]
+        if path[1] == "warm":
+            if (self.headers.get_all("Content-Length") not in (None, ["0"])
+                    or self.headers.get("Transfer-Encoding") is not None):
+                self.reply(400)
+                return
+            timing = {"detailed": False}
+            try:
+                self.server.verifier.warm(digest, timing)
+            except OSError:
+                self.reply(503, timing=timing)
+                return
+            self.reply(204, timing=timing)
+            return
         proof_bytes, input_count = CIRCUITS[digest]
         expected = proof_bytes + 32 * input_count
         if (self.headers.get_all("Content-Length") != [str(expected)]
@@ -217,7 +243,7 @@ class ProofHandler(BaseHTTPRequestHandler):
             self.reply(400)
             return
         self.trace("python_body")
-        timing = {} if self.headers.get_all("X-Iamreal-Submit-Timing") == ["1"] else None
+        timing = {"detailed": self.headers.get_all("X-Iamreal-Submit-Timing") == ["1"]}
         try:
             verdict = self.server.verifier.verify(digest, body, timing)
         except OSError as error:

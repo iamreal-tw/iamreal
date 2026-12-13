@@ -9,9 +9,13 @@
 
 明細保存 31 天。明細和加總都只供我們查閱。每天與每月的加總永久保存，當中沒有 IP 位址或用來串連使用行為的隨機編號。個別島民證明的統計只長期保存每月加總。每月用同一台裝置成功送出多張卡片證明的裝置數也會永久保存，無法從總數辨認裝置或卡片。
 
+伺服器每天統計送出證明的次數、各用時區間的筆數，以及驗證服務的啟動和運作情況，供我們評估驗證服務的用量。這些統計不含個別請求或使用者的編號，只供我們查閱，並永久保存。
+
 島民證明上「下載 app」的連結帶著這張島民證明的短編號，App Store 和 Google Play 據此告訴我們每張島民證明帶來幾次安裝。因此 Apple 和 Google 知道經由這個連結的安裝來自哪一張島民證明。app 不讀取連結中的這個短編號。「用其他 app 分享」只統計按鈕操作和作業系統，不會串連到簽署，也不記錄選了哪個 app 或是否完成分享。
 ```
 
 依據：[使用統計的事件和欄位](../../../worker/docs/counts.md)、[各項統計與加總方式](../../../spec/counts.md)、[蒐集與保存的界線（ADR-0032）](../../../docs/adr/0032-analytics-counts-events-not-people.md)、[臨時編號與商店歸因（ADR-0039）](../../../docs/adr/0039-counts-carry-ids-that-live-under-a-month.md)、[過卡中斷（ADR-0016）](../../../docs/adr/0016-device-protections-not-set-by-server.md)、[緊急檢查頁（ADR-0026）](../../../docs/adr/0026-rate-limiting-in-three-layers.md)、[Cloudflare 的 cookie 設定](../../../worker/docs/rate-limits.md#檢查頁和-cookie)。依 ADR-0022，同一個裝置編號可能對到連線紀錄中的 IP 位址。商店的隱私標示見 [App 商店的隱私標示](../../../docs/store-privacy-labels.md)。
 
 「使用統計的規格（英文）」連到 https://github.com/iamreal-tw/iamreal/blob/main/spec/counts.md 。
+
+驗證服務加總的欄位、用途和查閱方式見[驗證容器的每日加總](../../../worker/docs/count-totals.md#驗證容器的每日加總)。

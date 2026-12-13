@@ -358,6 +358,29 @@ struct UnderWay: Equatable {
     var texts: [String] { [title] }
 }
 
+/// Counts time spent proving and submitting, including retries.
+struct ProofProgressTime: Equatable {
+    private(set) var startedAt: TimeInterval? = nil
+    private var accumulated: TimeInterval = 0
+
+    mutating func resume(at now: TimeInterval) {
+        if startedAt == nil { startedAt = now }
+    }
+
+    mutating func pause(at now: TimeInterval) {
+        accumulated = elapsed(at: now)
+        startedAt = nil
+    }
+
+    private func elapsed(at now: TimeInterval) -> TimeInterval {
+        accumulated + (startedAt.map { max(0, now - $0) } ?? 0)
+    }
+
+    func text(_ template: String, at now: TimeInterval) -> String {
+        template.replacingOccurrences(of: "{seconds}", with: String(Int(elapsed(at: now))))
+    }
+}
+
 enum Block: Equatable {
     case title(String)
     case heading(String)
@@ -395,6 +418,8 @@ enum Block: Equatable {
     case question(String, [Block])
     /// One of the two progress lists.
     case items([Item])
+    /// The elapsed-time caption below the proof and submission list.
+    case proofElapsed(String, ProofProgressTime)
     /// The field the PIN is typed in.
     /// `open`: whether a PIN can be typed: only while one is asked for.
     case pinField(label: String, open: Bool)
@@ -439,6 +464,7 @@ enum Block: Equatable {
                 [item.label] + (item.status.isEmpty ? [] : [item.status]) +
                     (item.workingDetail.map { [$0] } ?? []) + item.why + (item.report.map { [$0.label] } ?? [])
             }
+        case .proofElapsed(let template, let time): return [time.text(template, at: time.startedAt ?? 0)]
         case .pinField(let label, _): return [label]
         case .account(let row): return [row.name] + (row.preview.map { [$0.label] } ?? []) + row.lines + (row.error.map { [$0] } ?? [])
         case .row(let name, let account, let lines): return [name, account] + lines

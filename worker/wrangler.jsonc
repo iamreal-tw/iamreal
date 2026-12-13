@@ -17,7 +17,7 @@
     // in memory and stores nothing but its alarm.
     { "tag": "v3", "new_sqlite_classes": ["Counts"] },
     // v4 makes the class of the object that keeps the site-wide limit (src/starts.ts). It keeps its count
-    // in memory and stores nothing.
+    // in memory. A separate instance stores only the minute of the last verifier warm-up.
     { "tag": "v4", "new_sqlite_classes": ["Starts"] },
     // v5 makes the class of the object that keeps the admin's switch that stops taking card proofs
     // (src/card-proofs-switch.ts): whether it is stopped, which a deploy does not change.
@@ -27,7 +27,8 @@
     // gives that one a new name, leaves the list.
     { "tag": "v6", "new_sqlite_classes": ["Faces"] },
     { "tag": "v7", "new_sqlite_classes": ["DisplayStops"] },
-    { "tag": "v8", "new_sqlite_classes": ["ProofContainer"] }
+    { "tag": "v8", "new_sqlite_classes": ["ProofContainer"] },
+    { "tag": "v9", "new_sqlite_classes": ["VerifierStats"] }
   ],
   // The CPU time one invocation may use, in every environment: 300,000 ms, the most that can
   // be set. Without it the hourly schedule was stopped after about 30 seconds, less than the
@@ -72,13 +73,13 @@
       "preview_urls": false,
       // Use Live or wrangler tail for diagnostics without storing Workers Logs.
       "observability": { "enabled": false },
-      // The proof and crl-tree objects use separate instances of this image.
+      // The proof-g2, proof-g3 and crl-tree objects use separate instances of this image.
       "containers": [{
         "class_name": "ProofContainer",
         "image": "./container.Dockerfile",
         "image_build_context": "..",
         "instance_type": { "vcpu": 1, "memory_mib": 3072, "disk_mb": 4000 },
-        "max_instances": 2
+        "max_instances": 3
       }],
       // The CRL mirror, every hour.
       "triggers": { "crons": ["0 * * * *"] },
@@ -93,6 +94,7 @@
         "bindings": [
           { "name": "PROOF_LOG", "class_name": "ProofLog" },
           { "name": "PROOF_CONTAINER", "class_name": "ProofContainer" },
+          { "name": "VERIFIER_STATS", "class_name": "VerifierStats" },
           { "name": "COUNTS", "class_name": "Counts" },
           { "name": "STARTS", "class_name": "Starts" },
           { "name": "CARD_PROOFS_SWITCH", "class_name": "CardProofsSwitch" },

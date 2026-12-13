@@ -9,20 +9,35 @@ import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../w
 import { FACES_KEY, facePageCopyKey, facesOfLines } from "../../worker/src/face-list.ts";
 import type { StudioListing } from "../../worker/src/studio-listing.ts";
 import { darkPicture } from "../../worker/test/face-pictures.ts";
+import { block } from "../../worker/test/copy.ts";
 import type { TestWorker } from "../../worker/test/harness.ts";
 import { CARD_A, cardStarting } from "../../worker/test/pages.ts";
 import { START, TEST_SCOPE, day, mustSubmit, newCard, publishG3, sub } from "../../worker/test/records.ts";
 import { refusedSays } from "../src/review/work-pages.ts";
-import { SUBJECTS } from "../src/work.ts";
-import { ORIGIN, type TestStudio, startStudio, startWithBackEnd } from "./harness.ts";
+import { originalTopics } from "../test-build/topics.ts";
+import { mailedCode, ORIGIN, VARS, type TestStudio, startStudio, startWithBackEnd } from "./harness.ts";
 import { confirmRegistration, registrationFields } from "./registration.ts";
-import { workInReview } from "./work-forms.ts";
+import { AGREED, uploadFile, workInReview } from "./work-forms.ts";
 
 const REVIEW = { team_domain: ADMIN.team_domain, aud: "ab".repeat(32), notify_to: "maintainer@example.com" };
 const SAME = { "Sec-Fetch-Site": "same-origin", Origin: ORIGIN };
 const LIMITS = { rateLimits: { RATE_STUDIO: 100000, RATE_STUDIO_CODES: 100000 } };
 const key = await signingKey("test-key-1");
 const dark = await darkPicture();
+
+// The studio timed out. Deliver the captured request to the local ForStudio
+// entrypoint, without returning its answer to the studio. The stand-in keeps
+// the digest instead of the PNG, so check it before putting the bytes back.
+async function deliverAfterTimeout(studio: TestStudio, backEnd: TestWorker, id: string, picture: Uint8Array) {
+  const requests = await studio.askedOfBackEnd();
+  assert.equal(requests.length, 1);
+  const work = requests[0]!;
+  assert.equal(work.id, id);
+  assert.equal(work.picture, createHash("sha256").update(picture).digest("hex"));
+  const answer = await backEnd.faces.listForStudio({ ...work, picture });
+  assert.equal(answer.came, "listed");
+  return answer;
+}
 
 /** What the tests do with one studio. */
 function pagesOf(studio: () => TestStudio) {
@@ -31,6 +46,7 @@ function pagesOf(studio: () => TestStudio) {
   const post = (path: string, fields: Record<string, string> | [string, string][], headers: Record<string, string>): Promise<Response> =>
     studio().fetch(path, { method: "POST", headers: { ...SAME, ...headers, "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString() });
   return {
+    post, jwt,
     confirmRequest: async (cookie: Record<string, string>) => {
       await confirmRegistration(studio(), cookie.Cookie!, await jwt());
       await studio().mails();
@@ -52,8 +68,8 @@ function pagesOf(studio: () => TestStudio) {
     async designer(email = "alice@example.com"): Promise<Record<string, string>> {
       const who = { email, threads: email.split("@")[0]! };
       assert.equal((await post("/signup", who, {})).status, 200);
-      const code = /驗證碼是 ([0-9]{6})，/.exec((await studio().mails())[0]!.text)![1]!;
-      const login = await post("/login/code", { ...who, code }, {});
+      const code = await mailedCode(studio(), email);
+      const login = await post("/login/code", { contact_notice: "shown", ...who, code }, {});
       assert.equal(login.status, 303, await login.text());
       const Cookie = login.headers.get("Set-Cookie")!.split(";")[0]!;
       await confirmRegistration(studio(), Cookie, await jwt());
@@ -86,7 +102,10 @@ function pagesOf(studio: () => TestStudio) {
     },
     list: async (id: string): Promise<Response> => post(`/admin/works/${id}/list`, {}, await jwt()),
     disable: async (email: string): Promise<Response> => post("/admin/designers/disable", { email, confirm: "yes" }, await jwt()),
-    remove: (id: string, cookie: Record<string, string>): Promise<Response> => post(`/works/${id}/delete`, { confirm: "yes" }, cookie),
+    async remove(id: string, cookie: Record<string, string>): Promise<Response> {
+      const work = (await studio().stored()).works.find(work => work.id === id)!;
+      return post(`/works/${id}/delete`, { confirm: "yes", revision: String(work.revision) }, cookie);
+    },
     stored: async (): Promise<Record<string, unknown>> => (await studio().stored()).works[0]!,
   };
 }
@@ -94,7 +113,7 @@ function pagesOf(studio: () => TestStudio) {
 describe("with the back end", () => {
   let studio: TestStudio;
   let backEnd: TestWorker;
-  const { start, setStudioClock, designer, confirmRequest, changeThreads, changeRequest, decideChange, submit, page, approve, stored, requestTakedown, deleteAccount } = pagesOf(() => studio);
+  const { start, post, jwt, setStudioClock, designer, confirmRequest, changeThreads, changeRequest, decideChange, submit, page, approve, list, review, disable, stored, requestTakedown, deleteAccount } = pagesOf(() => studio);
   before(async () => {
     ({ studio, backEnd } = await startWithBackEnd(LIMITS));
     await backEnd.setVerifier("stand-in");
@@ -103,7 +122,9 @@ describe("with the back end", () => {
     for (const username of ["alice", "bob", "carol", "dora"]) {
       await mustSubmit(backEnd, await sub(backEnd, newCard(), root, `threads:${username}`), "threads first");
     }
-    for (const [i, [code, name]] of Object.entries(SUBJECTS).entries()) if (code !== "food") assert.equal(await backEnd.faces.setCategory(code, name, i + 1, []), "done");
+    for (const { code, name, position } of originalTopics) assert.equal(await backEnd.faces.setCategory(code, name, position, []), "done");
+    assert.deepEqual(await (await backEnd.fetch("/__test/faces/topics")).json(), originalTopics);
+    assert.equal(await backEnd.faces.removeCategory("food"), "done");
   });
   after(() => studio?.close());
   beforeEach(start);
@@ -138,7 +159,7 @@ describe("with the back end", () => {
     assert.ok(!kept.pictures.some((p) => p.kind === "whole"), "the whole picture is public now, and kept here no more");
 
     const home = await page("/", alice);
-    assert.ok(home.includes("<h2>已上架的作品</h2>") && home.includes(" 上架</p>") && home.includes("還沒上架的作品：0 件"));
+    assert.ok(home.includes("已上架的作品") && home.includes(`href="https://test.iamreal.tw/designers/${number}"`) && home.includes(" 上架</p>") && home.includes("還沒上架的作品：0 件"));
     const work = await page(`/works/${id}`, alice);
     const address = `https://test-data.iamreal.tw/faces/${face.sha256}.png`;
     const facePage = `https://test.iamreal.tw/faces/${face.code}`;
@@ -170,7 +191,8 @@ describe("with the back end", () => {
       assert.equal(res.status, 409);
       const text = await res.text();
       assert.ok(text.includes(refusedSays(why)), why);
-      assert.ok(text.includes(`name="subject" value="${"subject" in more ? more.subject : "plants"}" checked`) && text.includes(`value="${"code" in more ? more.code : ""}"`), "what was filled in is there still");
+      if ("subject" in more) assert.doesNotMatch(text, /name="subject" value="food"/);
+      else assert.ok(text.includes('name="subject" value="plants" checked') && text.includes(`value="${more.code}"`));
       const kept = await stored();
       assert.deepEqual([kept.state, kept.code], ["in_review", null]);
     }
@@ -208,19 +230,96 @@ describe("with the back end", () => {
     assert.equal((await approve(id)).status, 404);
   });
 
+  for (const failure of ["lost reply", "not written"] as const) {
+    test(`first listing: ${failure}, only an unwritten listing can be retried and sends a notice`, async () => {
+      const alice = await designer();
+      const id = await submit(alice);
+      const path = `/works/${id}`;
+      const before = await listFile();
+      if (failure === "lost reply") {
+        await studio.setBackEnd("throws");
+        try {
+          assert.equal((await approve(id)).status, 502);
+          await deliverAfterTimeout(studio, backEnd, id, dark);
+        } finally {
+          await studio.setBackEnd("real");
+        }
+      } else {
+        await backEnd.faces.failWrites("before");
+        try {
+          assert.equal((await approve(id)).status, 502);
+        } finally {
+          await backEnd.faces.failWrites(false);
+        }
+      }
+      const interrupted = await listFile();
+      if (failure === "lost reply") assert.equal(facesOfLines(interrupted).length, facesOfLines(before).length + 1);
+      else assert.equal(interrupted, before);
+      const action = `action="/admin${path}/list"`;
+      const queue = await review("/admin/works");
+      assert.ok(queue.includes(`name="status" value="${id}"`) && !queue.includes(action));
+      const checked = await review(`/admin/works?status=${id}`);
+      assert.equal(checked.includes(action), failure === "not written");
+      const waiting = await page(path, alice);
+      const section = "單件作品的上架結果";
+      const message = failure === "lost reply" ? block("studio.md", section)[1]! : block("studio.md", section, 1)[0]!;
+      assert.ok(waiting.includes(message) && checked.includes(message));
+      assert.doesNotMatch(waiting, /class="links"|class="proof-uses"/);
+      assert.equal(await listFile(), interrupted);
+      assert.deepEqual(await studio.mails(), []);
+
+      const retry = await list(id);
+      if (failure === "lost reply") {
+        // A stale form shows the receipt without completing another listing.
+        assert.equal(retry.status, 409);
+        assert.ok((await retry.text()).includes(message));
+      } else {
+        assert.deepEqual([retry.status, retry.headers.get("Location")], [303, `/admin/works?listed=${id}`]);
+      }
+      assert.equal((await list(id)).status, 409);
+      const published = await listFile();
+      assert.ok(published.startsWith(before));
+      if (failure === "lost reply") assert.equal(published, interrupted);
+      const added = published.slice(before.length);
+      assert.equal(added.match(/"action":"list"/g)?.length, 1);
+      assert.ok(!added.includes(id) && !added.includes("alice@example.com"));
+      const faces = facesOfLines(added);
+      assert.equal(faces.length, 1);
+      const face = faces[0]!;
+      assert.equal(face.credit, "@alice");
+      const picture = `faces/${face.sha256}.png`;
+      const [file] = await backEnd.files(picture);
+      assert.equal(createHash("sha256").update(file!.bytes).digest("hex"), face.sha256);
+      const link = `https://test.iamreal.tw/faces/${face.code}`;
+      const work = await page(path, alice);
+      assert.ok(work.includes(link));
+      if (failure === "not written") assert.ok(work.includes(picture));
+      assert.ok((await (await backEnd.fetch(`/faces/${face.code}`)).text()).includes("@alice"));
+      const notices = await studio.mails();
+      if (failure === "lost reply") {
+        assert.deepEqual(notices, []);
+        assert.equal((await stored()).state, "approved");
+      } else {
+        assert.deepEqual(notices.map(({ to, subject }) => [to, subject]), [["alice@example.com", block("studio.md", "信", 10)[0]]]);
+        assert.ok(notices[0]!.text.includes(link));
+      }
+    });
+  }
+
   test("a designer can replace their Threads account without relisting work", async () => {
     const alice = await designer();
     const bob = await designer("bob@example.com");
-    const id = await submit(alice);
-    assert.equal((await approve(id)).status, 303);
+    const ids = [await submit(alice), await submit(alice, { series: "new", series_name: "玻璃" })];
+    for (const id of ids) assert.equal((await approve(id)).status, 303);
     await studio.mails();
     const { works, accounts } = await studio.stored();
-    const { code } = works[0]!;
+    const urls = works.map(({ code }) => `/faces/${String(code)}`);
+    assert.equal(new Set(urls).size, 2);
     const designerNumber = accounts.find((account) => account.threads === "alice")?.designer;
     assert.ok(designerNumber);
-    const url = `/faces/${String(code)}`;
     const before = await listFile();
-    assert.match(await page("/", alice), /href="\/threads\/change"/);
+    assert.match(await page("/", alice), /href="\/account"/);
+    assert.match(await page("/account", alice), /href="\/threads\/change"/);
     assert.equal((await changeThreads({}, "carol")).headers.get("Location"), "/login");
     assert.equal((await changeThreads(alice, "no_proof")).status, 400);
     assert.equal((await changeThreads(alice, "@BOB")).status, 409);
@@ -229,8 +328,8 @@ describe("with the back end", () => {
     const requested = await changeThreads(alice, " @CAROL ");
     assert.deepEqual([requested.status, requested.headers.get("Location")], [303, "/threads/change"]);
     assert.match(await page("/threads/change", alice), /我申請更換島民證明設計師的 Threads 帳號，代碼：[A-HJ-NP-Z2-9]{6}/);
-    assert.match(await page("/", alice), /<dd>@alice<\/dd>/);
-    assert.match(await (await backEnd.fetch(url)).text(), />@alice<\/a>/);
+    assert.match(await page("/account", alice), /<dd>@alice<\/dd>/);
+    for (const url of urls) assert.match(await (await backEnd.fetch(url)).text(), />@alice<\/a>/);
     assert.equal(await listFile(), before);
 
     const request = await changeRequest(alice);
@@ -239,7 +338,7 @@ describe("with the back end", () => {
       assert.equal((await decideChange(request)).status, 503);
       assert.equal((await decideChange(request)).status, 409, "the approval code has been used");
       assert.equal(await listFile(), before);
-      assert.match(await page("/", alice), /<dd>@alice<\/dd>/);
+      assert.match(await page("/account", alice), /<dd>@alice<\/dd>/);
       assert.match(await page("/threads/change", alice), /value="@carol"[^>]*readonly/);
       assert.equal((await changeThreads(alice, "dora")).status, 409);
       assert.equal((await changeThreads(bob, "carol")).status, 409);
@@ -247,13 +346,33 @@ describe("with the back end", () => {
       await backEnd.faces.failWrites(false);
     }
 
+    await backEnd.faces.failWrites("unconfirmed");
+    let interrupted: string;
+    try {
+      const retry = await changeThreads(alice, "carol");
+      assert.equal(retry.status, 503);
+      assert.ok((await retry.text()).includes(block("studio.md", "錯誤訊息")[8]!));
+      assert.match(await page("/account", alice), /<dd>@alice<\/dd>/);
+      interrupted = await listFile();
+      assert.ok(interrupted.startsWith(before));
+      assert.equal(JSON.parse(interrupted.slice(before.length)).threads, "carol");
+    } finally {
+      await backEnd.faces.failWrites(false);
+    }
+
     const changed = await changeThreads(alice, "carol");
-    assert.deepEqual([changed.status, changed.headers.get("Location")], [303, "/"]);
-    assert.match(await page("/", alice), /<dd>@carol<\/dd>/);
-    const rendered = await backEnd.fetch(url);
-    assert.equal(rendered.status, 200);
-    assert.ok((await rendered.text()).includes(`<a href="/designers/${designerNumber}">@carol</a>`));
-    assert.ok((await listFile()).startsWith(before));
+    assert.deepEqual([changed.status, changed.headers.get("Location")], [303, "/account"]);
+    assert.match(await page("/account", alice), /<dd>@carol<\/dd>/);
+    for (const url of urls) {
+      const rendered = await backEnd.fetch(url);
+      assert.equal(rendered.status, 200);
+      assert.ok((await rendered.text()).includes(`<a href="/designers/${designerNumber}">@carol</a>`));
+    }
+    const designerPage = await backEnd.fetch(`/designers/${designerNumber}`);
+    assert.equal(designerPage.status, 200);
+    const portfolio = await designerPage.text();
+    for (const url of urls) assert.ok(portfolio.includes(`href="${url}"`));
+    assert.equal(await listFile(), interrupted, "retry recovers the public attribution without appending it twice");
     assert.equal((await studio.mails()).at(-1)?.to, "alice@example.com");
     await designer("alice@other.example");
 
@@ -313,7 +432,7 @@ describe("with the back end", () => {
       assert.equal((await decideChange(await changeRequest(alice))).status, 303);
       const newer = await listFile();
       assert.equal((await changeThreads(alice, "bob", "2")).status, 409);
-      assert.match(await page("/", alice), /<dd>@alice_retry<\/dd>/);
+      assert.match(await page("/account", alice), /<dd>@alice_retry<\/dd>/);
       assert.equal(await listFile(), newer);
     } finally {
       await backEnd.setClock(START);
@@ -355,7 +474,7 @@ describe("with the back end", () => {
       assert.equal(await listFile(), before);
       assert.equal((await decideChange(winner)).status, 303);
       assert.equal((await decideChange(competing)).status, 409);
-      assert.match(await page("/", alice), /<dd>@alice<\/dd>/);
+      assert.match(await page("/account", alice), /<dd>@alice<\/dd>/);
       assert.match(await page("/threads/change", alice), /已由另一個設計師帳號確認/);
       const added = JSON.parse((await listFile()).slice(before.length));
       assert.equal(added.threads, "carol");
@@ -410,19 +529,137 @@ describe("with the back end", () => {
     const retry = await changeThreads(alice, "carol");
     assert.equal(retry.status, 502);
     assert.match(await retry.text(), /Threads 帳號已更換/);
-    assert.match(await page("/", alice), /<dd>@carol<\/dd>/);
+    assert.match(await page("/account", alice), /<dd>@carol<\/dd>/);
     assert.equal(JSON.parse((await listFile()).slice(before.length)).threads, "carol");
+  });
+
+  test("renaming a topic changes only the label text in the autosave fragment and editor", async () => {
+    const alice = await designer();
+    const path = (await uploadFile(studio, "/works", dark, { ...SAME, ...alice })).headers.get("Location")!;
+    const save = async (revision: string) => {
+      const response = await post(path, { revision, ink: "light", subject: "plants" }, { ...alice, Accept: "application/json" });
+      assert.equal(response.status, 200);
+      return (await response.json() as { subjects: string }).subjects;
+    };
+    const before = await save("1");
+    assert.match(before, /value="plants" checked> 植物<\/label>/);
+    assert.equal(await backEnd.faces.nameCategory("plants", `<b>花</b> & "葉" '芽'`), "done");
+    try {
+      const expected = before.replace("植物", "&lt;b&gt;花&lt;/b&gt; &amp; &#34;葉&#34; &#39;芽&#39;");
+      // Compare the entire fragment that applySavedPreview inserts, including every tag.
+      assert.equal(await save("2"), expected);
+      assert.ok((await page(path + "/submit", alice)).includes(`id="work-subjects" tabindex="-1">${expected}</div>`));
+    } finally {
+      assert.equal(await backEnd.faces.nameCategory("plants", "植物"), "done");
+    }
+  });
+
+  test("an empty new topic, renamed and closed between steps, governs both forms and relisting", async () => {
+    const alice = await designer();
+    const path = (await uploadFile(studio, "/works", dark, { ...SAME, ...alice })).headers.get("Location")!;
+    const at = "/admin" + path;
+    const origin = `https://${ADMIN.host}`;
+    await backEnd.setAccessCerts(certsOf(key));
+    const headers = { "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(START)) };
+    const toggle = async (code: string, open: string, status = 303) => {
+      const changed = await backEnd.fetch(origin + "/admin/face-settings/category/submissions", {
+        method: "POST", redirect: "manual", headers: { ...SAME, ...headers, Origin: origin, "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ code, open }).toString(),
+      });
+      assert.equal(changed.status, status, await changed.text());
+    };
+    for (const code of ["politics", "official", "default", "curated"]) {
+      assert.equal(await backEnd.faces.makeCategory(code, code), "done");
+      await toggle(code, "yes", 400);
+      assert.equal(await backEnd.faces.removeCategory(code), "done");
+    }
+    assert.equal(await backEnd.faces.makeCategory("birds", "鳥"), "done");
+    assert.doesNotMatch(await page(path + "/submit", alice), /value="birds"/);
+    await toggle("birds", "yes");
+    assert.match(await page(path + "/submit", alice), /value="birds"> 鳥/);
+    assert.equal((await post(path, [["ink", "light"], ["name", "百合"], ["subject", "birds"], ["subject", "plants"]], alice)).status, 303);
+    assert.equal(await backEnd.faces.nameCategory("birds", "鳥類"), "done");
+    assert.match(await page(path + "/submit", alice), /value="birds" checked> 鳥類/);
+    await toggle("birds", "no");
+    assert.deepEqual(await backEnd.faces.listForStudio({
+      id: "9".repeat(32), code: null, name: "百合", threads: "alice", ink: "light", shade: "standard",
+      designer: "ds-7k2q9fm4", series: null, categories: ["plants", "birds"], picture: dark,
+    }), { came: "refused", why: "categories" });
+    const send = () => post(path + "/submit", { ...AGREED, revision: "2" }, alice);
+    const stale = await send();
+    assert.equal(stale.status, 409);
+    assert.ok((await stale.text()).includes(block("studio-topics.md", "分類提示")[2]!));
+    await toggle("birds", "yes");
+    assert.equal((await send()).status, 303);
+    assert.match(await review(at), /value="birds" checked> 鳥類/);
+    const accept = async () => post(at + "/approve", [["revision", "3"], ["code", "birds"], ["subject", "birds"], ["subject", "plants"]], await jwt());
+    await toggle("birds", "no");
+    assert.equal((await accept()).status, 409);
+    assert.doesNotMatch(await review(at), /value="birds"/);
+    await toggle("birds", "yes");
+    assert.equal((await accept()).status, 303);
+    const assigned = async () => (await backEnd.faces.now()).categories.filter(c => c.faces.includes("birds")).map(c => c.code);
+    assert.deepEqual(await assigned(), ["plants", "birds"]);
+    await toggle("birds", "no");
+    await toggle("plants", "no");
+    try {
+      assert.deepEqual(await assigned(), ["plants", "birds"]);
+      assert.equal(await backEnd.faces.unlist("birds"), "done");
+      assert.equal(await backEnd.faces.relist("birds"), "authorization_required");
+      assert.equal(await backEnd.faces.relist("birds", ["animals", "birds"]), "authorization_required");
+      const form = await backEnd.fetch(origin + "/admin/faces/birds/relist", { headers, redirect: "manual" });
+      assert.equal(form.status, 303);
+      assert.equal(await backEnd.faces.relist("birds", ["animals"]), "authorization_required");
+      assert.deepEqual(await assigned(), ["plants", "birds"]);
+    } finally {
+      await toggle("plants", "yes");
+    }
   });
 
   test("no domain of the back end leads to the entrypoint", async () => {
     const was = await everything();
     for (const host of ["https://test.iamreal.tw", "https://test-app.iamreal.tw", `https://${ADMIN.host}`]) {
-      for (const path of ["/list", "/ForStudio", "/ForStudio/list", "/for-studio/list", "/faces", "/api/v1/for-studio", "/api/v1/faces"]) {
+      for (const path of ["/list", "/ForStudio", "/ForStudio/list", "/ForStudio/listingStatus", "/ForStudio/topics", "/topics", "/listingStatus", "/for-studio/list", "/faces", "/api/v1/for-studio", "/api/v1/faces"]) {
         const res = await backEnd.fetch(`${host}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
         assert.ok(res.status >= 400, `${host}${path}: ${res.status}`);
       }
     }
     assert.deepEqual(await everything(), was);
+  });
+
+  test("a lost reply can be read by the owner and reviewer, even after unlisting, without replay or mail", async () => {
+    const alice = await designer();
+    const id = await submit(alice);
+    const path = `/works/${id}`;
+    const check = `/admin/works?status=${id}`;
+    await studio.setBackEnd("throws");
+    assert.equal((await approve(id)).status, 502);
+    const kept = await studio.stored();
+    const receipt = await deliverAfterTimeout(studio, backEnd, id, dark);
+    await studio.setBackEnd("real");
+    const before = await everything();
+    for (const html of [await page(path, alice), await review(check)]) {
+      assert.ok(html.includes("首次上架") && html.includes("目前上架中。") && html.includes(`/faces/${receipt.code}`));
+      assert.doesNotMatch(html, /\/(list|takedown|delete)"|還沒上架的作品：1 件/);
+    }
+    assert.deepEqual(await everything(), before);
+    assert.equal(await backEnd.faces.unlist(receipt.code), "done");
+    const after = await everything();
+    for (const html of [await page(path, alice), await review(check)]) {
+      assert.match(html, /首次上架[\s\S]*我們因策展需要將作品下架。/);
+      assert.doesNotMatch(html, /還沒上架的作品：1 件/);
+      assert.doesNotMatch(html, /\/(list|takedown|delete)"|查看公開卡面/);
+    }
+    const stale = await list(id);
+    assert.equal(stale.status, 409);
+    assert.match(await stale.text(), /首次上架[\s\S]*我們因策展需要將作品下架。/);
+    assert.deepEqual(await everything(), after);
+    assert.deepEqual((await studio.stored()).works, kept.works);
+    assert.deepEqual(await studio.mails(), []);
+    assert.equal((await studio.fetch(path, { headers: await designer("bob@example.com") })).status, 404);
+    assert.equal((await disable("alice@example.com")).status, 303);
+    assert.equal((await studio.fetch(path, { headers: alice })).headers.get("Location"), "/login");
+    assert.doesNotMatch(await review(check), /首次上架/);
   });
 
   test("a designer can request takedown, and account deletion leaves the public listing", async () => {
@@ -447,11 +684,15 @@ describe("with the back end", () => {
     assert.match(request?.text ?? "", /alice-down/);
     assert.match(await page(`/works/${id}`, alice), /已送出下架要求/);
     assert.equal(await backEnd.faces.unlist("alice-down"), "done");
-    assert.match(await page(`/works/${id}`, alice), /這件作品已下架/);
+    assert.match(await page(`/works/${id}`, alice), /我們因策展需要將作品下架/);
+    const outcome = await review(`/admin/works?listed=${id}`);
+    assert.match(outcome, /首次上架/);
+    assert.doesNotMatch(outcome, /查看公開卡面/);
     const otherWork = await submit(alice);
     for (const path of ["/", `/works/${id}`, `/works/${otherWork}`]) {
       const html = await page(path, alice);
-      assert.match(html, new RegExp(`已下架的作品</h2>[\\s\\S]*?href="/works/${id}"[\\s\\S]*?曾於 2026-11-20 上架`), path);
+      if (path === "/") assert.doesNotMatch(html, /\/designers\//);
+      assert.match(html, new RegExp(`已下架的作品[\\s\\S]*?href="/works/${id}"[\\s\\S]*?曾於 2026-11-20 上架`), path);
     }
     assert.equal((await requestTakedown(id, alice)).status, 409);
     const pictureKey = new URL(picture).pathname.slice(1);
@@ -460,8 +701,21 @@ describe("with the back end", () => {
       assert.ok((await backEnd.files(key)).some((file) => file.key === key));
     }
     await backEnd.setClock(new Date(START.getTime() + 1_000));
-    assert.equal(await backEnd.faces.relist("alice-down"), "done");
-    assert.match(await page(`/works/${id}`, alice), /<button[^>]*>送出下架要求<\/button>/);
+    assert.equal(await backEnd.faces.relist("alice-down"), "authorization_required");
+    const origin = `https://${ADMIN.host}`;
+    await backEnd.setAccessCerts(certsOf(key));
+    const held = await backEnd.fetch(origin + "/admin/faces/alice-down/unlist", {
+      method: "POST", redirect: "manual", body: "version=0&reason=copyright&basis=private-evidence",
+      headers: { Origin: origin, "Content-Type": "application/x-www-form-urlencoded", "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(START)) },
+    });
+    assert.equal(held.status, 303);
+    const own = await page(`/works/${id}`, alice);
+    assert.ok(own.includes(block("studio-hold.md", "設計師查看限制")[2]!));
+    assert.ok(own.includes(`href="https://${VARS.STUDIO.site}/privacy">隱私權說明</a>`));
+    assert.doesNotMatch(own, /private-evidence|mailto:/);
+    assert.equal((await studio.fetch(`/works/${id}`, { headers: other })).status, 404);
+    assert.doesNotMatch(await page(`/works/${id}`, alice), /<button[^>]*>送出下架要求<\/button>/);
+    assert.doesNotMatch(await review(`/admin/works?listed=${id}`), /目前上架中。/);
     const before = (await backEnd.faces.now()).faces.find((face) => face.code === "alice-down");
     const draft = await submit(alice);
     assert.equal((await deleteAccount(alice)).status, 303);
@@ -530,10 +784,6 @@ describe("with the back end", () => {
       assert.ok(res.status >= 400, `${host}: ${res.status}`);
       assert.ok(!(await res.text()).includes(CARD_A));
     }
-    assert.equal(await backEnd.faces.unlist("alice-usage"), "done");
-    await sees(0);
-    assert.equal(await backEnd.faces.relist("alice-usage"), "done");
-    await sees(1);
     await choose("other-usage");
     await sees(0);
     assert.ok((await page(`/works/${otherId}`, other)).includes(link));
@@ -541,12 +791,16 @@ describe("with the back end", () => {
     await day(backEnd, 1);
     await mustSubmit(backEnd, await sub(backEnd, card, root), "threads withdraw");
     await sees(0);
+    assert.equal(await backEnd.faces.unlist("alice-usage"), "done");
+    assert.doesNotMatch(await page(path, alice), /proof-uses|送出下架要求/);
+    assert.equal(await backEnd.faces.relist("alice-usage"), "authorization_required");
+    assert.doesNotMatch(await page(path, alice), /proof-uses|送出下架要求/);
   });
 });
 
 describe("with a stand-in for the back end", () => {
   let studio: TestStudio;
-  const { start, designer, confirmRequest, submit, page, review, approve, list, disable, remove, stored } = pagesOf(() => studio);
+  const { start, designer, confirmRequest, submit, page, review, approve, list, disable, remove, requestTakedown, stored } = pagesOf(() => studio);
   before(async () => void (studio = await startStudio(LIMITS)));
   after(() => studio?.close());
   beforeEach(async () => {
@@ -562,6 +816,33 @@ describe("with a stand-in for the back end", () => {
     while ((await studio.askedOfBackEnd()).length === 0) await new Promise((r) => setTimeout(r, 10));
     return [done];
   };
+
+  test("old and unavailable services leave approved and listed works read-only, including stale forms", async () => {
+    const alice = await designer();
+    const listed = await submit(alice);
+    assert.equal((await approve(listed)).status, 303);
+    await studio.mails();
+    const id = await submit(alice);
+    await studio.setBackEnd("throws");
+    assert.equal((await approve(id)).status, 502);
+    await studio.askedOfBackEnd();
+    const legacy = { came: "listed", code: "d-standin0", picture: "faces/old.png", at: "2026-12-05T00:00:00Z" };
+    for (const reply of [undefined, legacy, { result: "written", first: legacy }, { result: "partial" }, { result: "processing" }]) {
+      if (reply) {
+        await studio.setBackEnd(null);
+        await studio.setSettings({ REVIEW, TEST_STATUS: reply });
+      }
+      for (const body of [await page(`/works/${id}`, alice), await page(`/works/${listed}`, alice), await review(`/admin/works?status=${id}`)]) {
+        assert.doesNotMatch(body, /\/(list|takedown|delete)"|proof-uses|查看公開卡面|目前上架中/);
+        assert.match(body, /role="status"/);
+      }
+      assert.equal((await list(id)).status, 502);
+      assert.equal((await requestTakedown(listed, alice)).status, 503);
+    }
+    assert.match(await page(`/works/${listed}`, alice), /class="work-preview desktop-only"[\s\S]*曾於 2026-11-20 上架。/);
+    assert.deepEqual(await studio.askedOfBackEnd(), []);
+    assert.deepEqual(await studio.mails(), []);
+  });
 
   test("a legacy account’s approved work can be retried after the designer confirms Threads", async () => {
     const alice = await designer();
@@ -588,16 +869,17 @@ describe("with a stand-in for the back end", () => {
     await studio.setBackEnd("throws");
     const res = await approve(id, { code: "qx-night" });
     assert.equal(res.status, 502);
-    assert.ok((await res.text()).includes("<h1>還沒有上架</h1>"));
+    assert.ok((await res.text()).includes("<h1>上架結果尚未確認</h1>"));
     await studio.setBackEnd({ came: "not_written" });
     assert.equal((await list(id)).status, 502);
     assert.deepEqual([(await stored()).state, (await studio.mails()).length], ["approved", 0]);
-    assert.ok((await page(`/works/${id}`, alice)).includes("這件作品已通過審核，等待上架。"));
+    assert.match(await page(`/works/${id}`, alice), /公開清單上還沒有/);
     const no = await remove(id, alice);
     assert.equal(no.status, 409);
+    assert.equal((await stored()).state, "approved");
     assert.ok((await no.text()).includes("這件作品已通過審核，不能刪除。"));
-    const works = await review("/admin/works");
-    assert.ok(works.includes("現在沒有等待審核的作品。") && works.includes("<h2>已通過、還沒上架的作品</h2>") && works.includes(`action="/admin/works/${id}/list"`));
+    const works = await review(`/admin/works?status=${id}`);
+    assert.ok(works.includes("現在沒有等待審核的作品。") && works.includes("<h2>已通過審核、待核對的作品</h2>") && works.includes(`action="/admin/works/${id}/list"`));
 
     await studio.setBackEnd(null);
     assert.equal((await list(id)).status, 303);
@@ -610,10 +892,48 @@ describe("with a stand-in for the back end", () => {
     assert.deepEqual(rest, { code: "qx-night", name: "海棠花玻璃・夜晚", threads: "alice", ink: "light", shade: "standard", series: { name: "玻璃" }, categories: ["plants"] }, "and nothing else: no email, no link");
     assert.deepEqual([(await stored()).state, (await stored()).picture, number], ["listed", `faces/${picture}.png`, (await studio.stored()).accounts[0]!.designer]);
     assert.equal((await studio.mails()).length, 1);
-    assert.ok(!(await review("/admin/works")).includes("還沒上架"));
+    assert.ok(!(await review("/admin/works")).includes(`id="work-${id}"`));
     assert.equal((await list(id)).status, 409, "listed already");
     assert.equal((await remove(id, alice)).status, 409);
+    assert.equal((await stored()).state, "listed");
     assert.equal((await studio.askedOfBackEnd()).length, 0);
+  });
+
+  test("a usage list from a different listing is hidden when rechecking still disagrees", async () => {
+    const alice = await designer();
+    const id = await submit(alice);
+    assert.equal((await approve(id)).status, 303);
+    await studio.setSettings({ REVIEW, TEST_USAGE_AT: "2026-12-10T00:00:00Z" });
+    const stale = await page(`/works/${id}`, alice);
+    assert.doesNotMatch(stale, /proof-uses|id="copy-face"|\/takedown/);
+    assert.ok(stale.includes(block("studio.md", "單件作品的上架結果", 2)[0]!));
+  });
+
+  test("an unavailable usage list is not zero, and recovery restores the public status", async () => {
+    const alice = await designer();
+    const id = await submit(alice);
+    assert.equal((await approve(id, { code: "alice-empty" })).status, 303);
+    const path = `/works/${id}`;
+    const zero = block("studio.md", "誰選用了這張卡面")[1]!.replace("1", "0");
+    const missing = block("studio.md", "誰選用了這張卡面", 1)[0]!;
+    assert.ok((await page(path, alice)).includes(zero));
+    await studio.setSettings({ REVIEW, TEST_USAGE_UNAVAILABLE: true });
+    const noUsage = await page(path, alice);
+    assert.ok(noUsage.includes(missing) && !noUsage.includes(zero));
+    await studio.setSettings({ REVIEW });
+    await studio.setBackEnd("throws");
+    try {
+      const unavailable = await page(path, alice);
+      assert.ok(!unavailable.includes("proof-uses") && !unavailable.includes(zero));
+      assert.ok(unavailable.includes(block("studio.md", "單件作品的上架結果", 1)[4]!));
+      assert.ok(unavailable.includes(block("studio.md", "作品的公開狀態")[2]!));
+      assert.ok(!unavailable.includes(`action="${path}/takedown"`));
+    } finally {
+      await studio.setBackEnd(null);
+    }
+    const recovered = await page(path, alice);
+    assert.ok(recovered.includes(zero) && !recovered.includes(missing));
+    assert.ok(recovered.includes(`action="${path}/takedown"`));
   });
 
   test("the button that asks again pressed twice at once: one mail", async () => {
@@ -670,7 +990,9 @@ describe("with a stand-in for the back end", () => {
       await studio.setBackEnd({ came: "refused", why } satisfies StudioListing);
       const res = await approve(id, { revision: String((await stored()).revision) });
       assert.equal(res.status, 409);
-      assert.ok((await res.text()).includes(refusedSays(why)), why);
+      const page = await res.text();
+      assert.ok(page.includes(refusedSays(why)), why);
+      if (why === "contrast") assert.ok(page.includes(block("studio-contrast.md", "固定帳號的對比")[9]!));
     }
     assert.equal(new Set(whys.map(refusedSays)).size, whys.length);
   });

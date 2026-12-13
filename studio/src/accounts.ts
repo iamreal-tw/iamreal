@@ -59,7 +59,7 @@ import type { Account, Listed, Listing, NewOnes, Signup, ThreadsRegistration, Th
 import type { CodeLimits, StudioSetting } from "./setting.ts";
 import { type AppearanceContrasts, type Approval, type InReview, type PictureKind, type Pictures, type Series, type SeriesChoice, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, WORKS_MOST_ALL, type Work, type WorkFields, type WorkState, appearanceOf, mayChange, missingOf } from "./work.ts";
 import { confirmThreads } from "./threads.ts";
-import type { AskedByStudio, DesignerThreadsChange, ReviewCounts, StudioWork } from "../../worker/src/studio-listing.ts";
+import type { AskedByStudio, DesignerThreadsChange, ListingQuery, ReviewCounts, StudioWork } from "../../worker/src/studio-listing.ts";
 
 /** How long a code lasts: 10 minutes. */
 export const CODE_MS = 10 * 60 * 1000;
@@ -186,11 +186,6 @@ const WORK_TABLES = "works w LEFT JOIN series s ON s.id = w.series";
 /** What submitting a work came to: `locked` for one that is submitted already, `changed` for one that is not the one the page showed, `missing` for one that lacks something (work.ts, `missingOf`). */
 export type Submitted = "submitted" | "locked" | "changed" | "missing";
 
-// The latest choice of a confirmed designer. The account is aliased as a.
-const COLLABORATION_CONSENT = `CASE WHEN a.threads_confirmed IS NOT NULL THEN COALESCE((
-  SELECT consented FROM collaboration_consents WHERE designer = a.designer ORDER BY id DESC LIMIT 1
-), 0) ELSE 0 END`;
-
 /**
  * What is kept of a work's way through review, each a column of `works`:
  * its state; the series it was submitted into; when its designer submitted
@@ -207,6 +202,31 @@ type ThreadsChange = { email: string } | "saved" | "confirmation_updated" | "gon
 
 type ThreadsChangeForm = "request" | "renew" | "cancel";
 type ThreadsPublication = "changed" | "no_proof" | "change_unavailable";
+
+/** Private inventory for the local rehearsal only. No designer, email or
+ * draft contents leave the accounts object. A withdrawal kept submitted. */
+export type LegacyWork = {
+  id: string;
+  revision: number;
+  state: WorkState | "withdrawn";
+  code: string | null;
+  takedown_for: string | null;
+};
+
+export function legacyInventory(sql: SqlStorage): LegacyWork[] {
+  return sql.exec<LegacyWork>(`SELECT id, revision, code, takedown_for,
+    CASE WHEN state = 'draft' AND submitted IS NOT NULL THEN 'withdrawn' ELSE state END AS state
+    FROM works ORDER BY id`).toArray();
+}
+
+/** No migration on startup. Only the test build exposes this operation.
+ * Compare the revision again after the lookup, including for owner edits. */
+export function returnLegacyDraft(sql: SqlStorage, work: LegacyWork): boolean {
+  const state = work.state === "withdrawn" ? "draft" : work.state;
+  return sql.exec(`UPDATE works SET state = 'draft', submitted = NULL, terms = NULL, code = NULL, revision = revision + 1
+    WHERE id = ? AND revision = ? AND state = ? AND submitted IS NOT NULL AND listed IS NULL`,
+    work.id, work.revision, state).rowsWritten === 1;
+}
 
 export class Accounts extends DurableObject<Env> {
   // Keep each designer’s updates in order across the service call and account disabling.
@@ -227,8 +247,6 @@ export class Accounts extends DurableObject<Env> {
     const sql = ctx.storage.sql;
     sql.exec("CREATE TABLE IF NOT EXISTS accounts (email TEXT PRIMARY KEY, name TEXT NOT NULL, link TEXT NOT NULL, state TEXT NOT NULL, created INTEGER NOT NULL) WITHOUT ROWID");
     sql.exec("CREATE TABLE IF NOT EXISTS codes (email TEXT PRIMARY KEY, hash TEXT NOT NULL, expires INTEGER NOT NULL, tries INTEGER NOT NULL, name TEXT, link TEXT) WITHOUT ROWID");
-    sql.exec("CREATE TABLE IF NOT EXISTS collaboration_consents (id INTEGER PRIMARY KEY, designer TEXT NOT NULL, consented INTEGER NOT NULL, at INTEGER NOT NULL)");
-    sql.exec("CREATE INDEX IF NOT EXISTS collaboration_consents_designer ON collaboration_consents (designer, id)");
     sql.exec("CREATE TABLE IF NOT EXISTS email_changes (designer TEXT PRIMARY KEY, email TEXT NOT NULL, hash TEXT NOT NULL, expires INTEGER NOT NULL, tries INTEGER NOT NULL) WITHOUT ROWID");
     sql.exec("CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, email TEXT NOT NULL, expires INTEGER NOT NULL) WITHOUT ROWID");
     sql.exec("CREATE INDEX IF NOT EXISTS sessions_email ON sessions (email)");
@@ -255,7 +273,16 @@ export class Accounts extends DurableObject<Env> {
     sql.exec("CREATE UNIQUE INDEX IF NOT EXISTS accounts_pending_threads ON accounts (pending_threads)");
     if (sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = 'threads_revision'").toArray().length === 0) sql.exec("ALTER TABLE accounts ADD COLUMN threads_revision INTEGER NOT NULL DEFAULT 0");
     this.migrateThreadsConfirmation();
+    this.migrateContactNotice();
     this.submittable();
+  }
+
+  /** Tracks whether the current notice was shown to an existing account. */
+  protected migrateContactNotice(): void {
+    const sql = this.ctx.storage.sql;
+    if (sql.exec("SELECT 1 FROM pragma_table_info('accounts') WHERE name = 'contact_notice_shown'").toArray().length === 0) {
+      sql.exec("ALTER TABLE accounts ADD COLUMN contact_notice_shown INTEGER NOT NULL DEFAULT 0");
+    }
   }
 
   /** Existing Threads names become requests; designer numbers, sessions and works stay intact. */
@@ -474,7 +501,7 @@ export class Accounts extends DurableObject<Env> {
   }
 
   /** A correct code logs in once and creates an account only from the sign-up it belongs to. */
-  async tryCode(email: string, code: string, signup: Signup | null, time: number): Promise<{ token: string; registered: boolean } | null> {
+  async tryCode(email: string, code: string, signup: Signup | null, time: number, notice: { shownAtSignup: boolean; showAtLogin: boolean }): Promise<{ token: string; registered: boolean; showContactNotice: boolean } | "contact_notice" | null> {
     const sql = this.ctx.storage.sql;
     const tried = await codeHash(email, code);
     const token = newToken();
@@ -490,17 +517,20 @@ export class Accounts extends DurableObject<Env> {
       else sql.exec("UPDATE codes SET tries = tries + 1 WHERE email = ?", email);
       return null;
     }
-    const registered = sql.exec("SELECT 1 FROM accounts WHERE email = ?", email).toArray().length > 0;
+    const account = sql.exec<{ contact_notice_shown: number }>("SELECT contact_notice_shown FROM accounts WHERE email = ?", email).toArray()[0];
     return this.ctx.storage.transactionSync(() => {
-      if (!registered) {
+      if (account === undefined) {
         if (signup === null || signup.threads !== row.threads) return null;
+        if (!notice.shownAtSignup) return "contact_notice";
         const designer = this.#newDesigner();
-        sql.exec("INSERT INTO accounts (email, name, link, state, created, told, designer, threads) VALUES (?, '', '', 'approved', ?, 0, ?, ?)", email, time, designer, signup.threads);
+        sql.exec("INSERT INTO accounts (email, name, link, state, created, told, designer, threads, contact_notice_shown) VALUES (?, '', '', 'approved', ?, 0, ?, ?, 1)", email, time, designer, signup.threads);
         this.#issueThreadsCode(designer, signup.threads, time);
       }
+      const showContactNotice = notice.showAtLogin && account?.contact_notice_shown === 0;
+      if (showContactNotice) sql.exec("UPDATE accounts SET contact_notice_shown = 1 WHERE email = ?", email);
       sql.exec("DELETE FROM codes WHERE email = ?", email);
       sql.exec("INSERT INTO sessions (hash, email, expires) VALUES (?, ?, ?)", session, email, time + SESSION_MS);
-      return { token, registered: !registered };
+      return { token, registered: account === undefined, showContactNotice };
     });
   }
 
@@ -586,9 +616,9 @@ export class Accounts extends DurableObject<Env> {
   }
 
   /** The account a non-expired session logs in. */
-  async accountOf(token: string, time: number): Promise<Account | null> {
-    const account = this.ctx.storage.sql.exec<{ email: string; threads: string | null; pending_threads: string | null; threads_revision: number; threads_confirmed: number | null; designer: string; collaboration_consent: number }>(
-      `SELECT a.email, a.threads, a.pending_threads, a.threads_revision, a.threads_confirmed, a.designer, ${COLLABORATION_CONSENT} AS collaboration_consent FROM sessions s JOIN accounts a ON a.email = s.email WHERE s.hash = ? AND s.expires > ?`,
+  async accountOf(token: string, time: number): Promise<Account | Listed | null> {
+    const account = this.ctx.storage.sql.exec<{ email: string; threads: string | null; pending_threads: string | null; threads_revision: number; threads_confirmed: number | null; designer: string }>(
+      `SELECT a.email, a.threads, a.pending_threads, a.threads_revision, a.threads_confirmed, a.designer FROM sessions s JOIN accounts a ON a.email = s.email WHERE s.hash = ? AND s.expires > ?`,
       await tokenHash(token), time,
     ).toArray()[0];
     if (account === undefined) return null;
@@ -600,27 +630,10 @@ export class Accounts extends DurableObject<Env> {
     };
     const change = threads === null || pending?.confirmed ? undefined : this.#threadsChangeRequest(account.designer, threads);
     return {
-      email, threads, threadsRevision: threads_revision, collaborationConsent: account.collaboration_consent === 1,
+      email, threads, designer: account.designer, threadsRevision: threads_revision,
       ...(pending === undefined ? {} : { pendingThreads: pending }),
       ...(change === undefined ? {} : { threadsChange: { threads: change, confirmation: this.#threadsConfirmationStatus(account.designer, change, time) } }),
     };
-  }
-
-  /** Records a change of choice for the session's confirmed designer. */
-  async setCollaborationConsent(token: string, consented: boolean, time: number): Promise<boolean> {
-    const session = await tokenHash(token);
-    return this.ctx.storage.transactionSync(() => {
-      const account = this.#sessionIdentity(session, time);
-      if (account === null) return false;
-      this.ctx.storage.sql.exec(
-        `INSERT INTO collaboration_consents (designer, consented, at)
-         SELECT ?, ?, ? WHERE COALESCE((
-           SELECT consented FROM collaboration_consents WHERE designer = ? ORDER BY id DESC LIMIT 1
-         ), 0) <> ?`,
-        account.designer, Number(consented), time, account.designer, Number(consented),
-      );
-      return true;
-    });
   }
 
   /** Completes a legacy account once, preserving its designer number and works. */
@@ -761,6 +774,27 @@ export class Accounts extends DurableObject<Env> {
     return row === undefined ? null : workOfRow(row);
   }
 
+  /** One immutable approval or receipt, scoped to the confirmed session
+   * or to the Access-protected review page. Nothing of a draft crosses. */
+  async listingQuery(id: string, viewer: { token: string; time: number } | "review"): Promise<ListingQuery | null> {
+    const owner = viewer === "review" ? null : this.#confirmed(await tokenHash(viewer.token), viewer.time);
+    if (owner === null && viewer !== "review") return null;
+    const row = this.ctx.storage.sql.exec<{
+      designer: string; code: string | null; state: string; listed: number | null; picture: string | null;
+    }>(`SELECT w.designer, w.code, w.state, w.listed, w.picture FROM works w JOIN accounts a ON a.designer = w.designer
+       WHERE w.id = ?1 AND (?2 IS NULL OR w.designer = ?2) AND a.threads IS NOT NULL AND a.threads_confirmed IS NOT NULL
+       AND w.state IN ('approved', 'listed')`, id, owner).toArray()[0];
+    if (!row) return null;
+    const { designer, code } = row;
+    if (row.state === "approved") {
+      const sha256 = hex(await crypto.subtle.digest("SHA-256", this.#picture(id, "whole") as Uint8Array<ArrayBuffer>));
+      return { id, designer, code, sha256, at: null };
+    }
+    const sha256 = /^faces\/([0-9a-f]{64})\.png$/.exec(row.picture ?? "")?.[1];
+    if (!sha256 || code === null || row.listed === null) return null;
+    return { id, designer, code, sha256, at: new Date(row.listed).toISOString().replace(".000Z", "Z") };
+  }
+
   /** A work as `work` gives it, with one of its pictures. */
   async picture(token: string, id: string, kind: PictureKind, time: number): Promise<{ work: Work; bytes: Uint8Array } | null> {
     const work = this.#ownedWork(this.#confirmed(await tokenHash(token), time), id);
@@ -871,11 +905,15 @@ export class Accounts extends DurableObject<Env> {
     );
   }
 
-  /** Deletes a work of the session's account, with its pictures, if its designer may (work.ts, `mayDelete`). Whether it did. */
-  async deleteWork(token: string, id: string, time: number): Promise<boolean> {
+  /** Only the editable revision the designer confirmed, even if another tab has since submitted and withdrawn it. */
+  async deleteWork(token: string, { id, revision }: Pick<Work, "id" | "revision">, time: number): Promise<boolean> {
     const session = await tokenHash(token);
     return this.ctx.storage.transactionSync(() => {
-      if (this.ctx.storage.sql.exec("DELETE FROM works WHERE id = ? AND designer = ? AND state NOT IN ('approved', 'listed')", id, this.#confirmed(session, time)).rowsWritten === 0) return false;
+      const deleted = this.ctx.storage.sql.exec(
+        "DELETE FROM works WHERE id = ? AND designer = ? AND revision = ? AND state IN ('draft', 'returned')",
+        id, this.#confirmed(session, time), revision,
+      );
+      if (deleted.rowsWritten === 0) return false;
       this.ctx.storage.sql.exec("DELETE FROM pictures WHERE work = ?", id);
       this.#dropSeries();
       return true;
@@ -938,13 +976,13 @@ export class Accounts extends DurableObject<Env> {
   /** The works in review, for the review pages, or the one of this ID: the ones submitted first come first. Or the ones that are approved and not listed yet. */
   async inReview(id: string | null = null, state: "in_review" | "approved" = "in_review"): Promise<InReview[]> {
     return this.ctx.storage.sql
-      .exec<WorkRow & { email: string; credit: string; threads: string | null; link: string; collaboration_consent: number }>(
-        `SELECT ${WORK_COLUMNS}, a.email AS email, COALESCE('@' || a.threads, a.name) AS credit, a.threads AS threads, a.link AS link, ${COLLABORATION_CONSENT} AS collaboration_consent FROM ${WORK_TABLES} JOIN accounts a ON a.designer = w.designer WHERE w.state = ?2 AND (?1 IS NULL OR w.id = ?1) ORDER BY w.submitted, w.id`,
+      .exec<WorkRow & { email: string; credit: string; threads: string | null; link: string }>(
+        `SELECT ${WORK_COLUMNS}, a.email AS email, COALESCE('@' || a.threads, a.name) AS credit, a.threads AS threads, a.link AS link FROM ${WORK_TABLES} JOIN accounts a ON a.designer = w.designer WHERE w.state = ?2 AND (?1 IS NULL OR w.id = ?1) ORDER BY w.submitted, w.id`,
         id,
         state,
       )
       .toArray()
-      .map((r) => ({ work: workOfRow(r), email: r.email, credit: r.credit, link: r.threads === null ? r.link : null, collaborationConsent: r.collaboration_consent === 1 }));
+      .map((r) => ({ work: workOfRow(r), email: r.email, credit: r.credit, link: r.threads === null ? r.link : null }));
   }
 
   /** A work in review, with one of its pictures, for the review pages. */
@@ -983,14 +1021,16 @@ export class Accounts extends DurableObject<Env> {
    * The back end listed a work: its code, its series' and where its picture is are kept, and the whole picture, which is
    * public now, is deleted. The email of its designer, who is to be told; `listed` for one that was by another press of
    * the button; null for one that is not here any more. Taken for a work that is back in review too: a press that
-   * was refused may have come between, and what is listed is.
+   * was refused may have come between, and what is listed is. Recovering
+   * a lost receipt instead requires the exact approval that was checked.
    */
-  async wasListed(id: string, face: { readonly code: string; readonly series: string | null; readonly picture: string }, time: number): Promise<{ readonly email: string } | "listed" | null> {
+  async wasListed(id: string, face: { readonly code: string; readonly series: string | null; readonly picture: string }, time: number, recoveryRevision?: number): Promise<{ readonly email: string } | "listed" | null> {
     return this.ctx.storage.transactionSync(() => {
       const sql = this.ctx.storage.sql;
-      const row = sql.exec<{ email: string; state: WorkState }>("SELECT a.email AS email, w.state AS state FROM works w JOIN accounts a ON a.designer = w.designer WHERE w.id = ?", id).toArray()[0];
+      const row = sql.exec<{ email: string; state: WorkState; revision: number }>("SELECT a.email AS email, w.state AS state, w.revision FROM works w JOIN accounts a ON a.designer = w.designer WHERE w.id = ?", id).toArray()[0];
       if (row === undefined) return null;
       if (row.state === "listed") return "listed";
+      if (recoveryRevision !== undefined && (row.state !== "approved" || row.revision !== recoveryRevision)) return null;
       sql.exec("UPDATE works SET state = 'listed', code = ?, listed = ?, picture = ?, reason = NULL, reason_rules = NULL, revision = revision + 1 WHERE id = ?", face.code, time, face.picture, id);
       if (face.series !== null) sql.exec("UPDATE series SET code = ? WHERE id = (SELECT series FROM works WHERE id = ?)", face.series, id);
       sql.exec("DELETE FROM pictures WHERE work = ? AND kind = 'whole'", id);
@@ -1041,9 +1081,9 @@ export class Accounts extends DurableObject<Env> {
 
   async listed(): Promise<Listing> {
     const sql = this.ctx.storage.sql;
-    const accounts: Listed[] = sql.exec<{ email: string; threads: string | null; designer: string; collaboration_consent: number }>(
-      `SELECT a.email, CASE WHEN a.threads_confirmed IS NOT NULL THEN a.threads END AS threads, a.designer, ${COLLABORATION_CONSENT} AS collaboration_consent FROM accounts a ORDER BY a.email`,
-    ).toArray().map(({ collaboration_consent, ...account }) => ({ ...account, collaborationConsent: collaboration_consent === 1 }));
+    const accounts: Listed[] = sql.exec<{ email: string; threads: string | null; designer: string }>(
+      `SELECT a.email, CASE WHEN a.threads_confirmed IS NOT NULL THEN a.threads END AS threads, a.designer FROM accounts a ORDER BY a.email`,
+    ).toArray();
     return { accounts, disabled: sql.exec<{ n: number }>("SELECT COUNT(*) AS n FROM disabled").one().n };
   }
 
@@ -1083,7 +1123,10 @@ export class Accounts extends DurableObject<Env> {
       sql.exec("DELETE FROM sends WHERE key = ?", uploadsOf(account.designer));
       sql.exec("DELETE FROM unresolved_threads WHERE designer = ?", account.designer);
       sql.exec("DELETE FROM threads_confirmations WHERE designer = ?", account.designer);
-      sql.exec("DELETE FROM collaboration_consents WHERE designer = ?", account.designer);
+      // Account removal also covers records from a deployment that kept invitation choices.
+      if (sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'collaboration_consents'").toArray().length > 0) {
+        sql.exec("DELETE FROM collaboration_consents WHERE designer = ?", account.designer);
+      }
       sql.exec("DELETE FROM accounts WHERE email = ?", email);
       sql.exec("DELETE FROM sessions WHERE email = ?", email);
       sql.exec("DELETE FROM codes WHERE email = ?", email);

@@ -6,6 +6,7 @@
 // maintainers' page, so its words are written here, as the other pages of
 // the admin (pages.ts).
 import { CATEGORY_NAME_MOST, type Category, type Face, type FacesNow, OFFICIAL_CATEGORY, SERIES_NAME_MOST, type SeriesMade, type Setting, mayBeIn } from "../face-list.ts";
+import { type AdminFaces, mayOpenTopic } from "../studio-topics.ts";
 import { type Html, html } from "../pages/html.ts";
 import { OFFICIAL_ONLY, designerLabel, thumbnail } from "./faces-page.ts";
 import { type Frame, layout } from "./frame.ts";
@@ -78,8 +79,9 @@ ${others.length === 0 ? html`` : html`<details class="more"><summary>加卡面�
 }
 
 /** One category: its name, how many faces it has, its place, its faces, and what names it again or takes it away. */
-function categorySection(now: FacesNow, category: Category, at: number): Html {
+function categorySection(now: AdminFaces, category: Category, at: number): Html {
   const { code, name } = category;
+  const open = now.openTopics.includes(code);
   const isListed = new Set(now.faces.filter((f) => f.unlistedAt === null).map((f) => f.code));
   const elsewhere = new Set(now.categories.filter((c) => c.code !== code).flatMap((c) => c.faces));
   const listed = category.faces.filter((f) => isListed.has(f));
@@ -92,6 +94,9 @@ function categorySection(now: FacesNow, category: Category, at: number): Html {
 ${steps(now.categories, at, `分類「${name}」`)}
 </form></div>
 ${code === OFFICIAL_CATEGORY ? html`<p class="due">只放島民證明提供的卡面，設計師的卡面放不進來。</p>` : html``}
+${mayOpenTopic(code) ? html`<form method="post" action="/admin/face-settings/category/submissions">${hidden}
+<button type="submit" name="open" value="${open ? "no" : "yes"}">${open ? "停止接受投稿" : "開放投稿"}</button>
+</form>` : ""}
 ${arranged(now, code, category.faces, `「${name}」`, (f) => !elsewhere.has(f.code))}
 <details class="more"><summary>改名或拿掉這個分類</summary>
 <form method="post" action="/admin/face-settings/category/name">${hidden}
@@ -120,7 +125,7 @@ ${set === undefined ? html`<p>現在是<strong>程式畫的那一張</strong>（
 }
 
 /** The page of the settings beside the list of faces (`GET /admin/face-settings`). */
-export function arrangePage(frame: Frame, now: FacesNow): string {
+export function arrangePage(frame: Frame, now: AdminFaces): string {
   return layout(
     "分類和排列",
     frame,
