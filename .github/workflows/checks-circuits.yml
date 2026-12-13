@@ -5,8 +5,8 @@
 #
 # The same rules as checks.yml, but not on merge_group: like
 # checks-browser.yml it runs only when the pull request changes a file the
-# rebuild or the tests use, and not in the merge queue (#180). Triggered by
-# pull_request only, never pull_request_target; read-only; no secret;
+# rebuild or the tests use, and not in the merge queue (#180). Also callable for
+# candidates, never triggered by pull_request_target; read-only; no secret;
 # nothing cached; ASCII only. worker/test/workflows.test.ts checks this file
 # against the rules in worker/test/workflows.ts, and checks that `paths`
 # holds every file outside circuits/ that the sources of circuits/ name.
@@ -47,6 +47,15 @@ on:
       - .cargo/config.toml
       - .gitattributes
       - .github/workflows/checks-circuits.yml
+  workflow_call:
+    inputs:
+      candidate:
+        type: string
+        required: true
+    outputs:
+      passed:
+        description: All required jobs completed successfully
+        value: ${{ jobs.circuits.result == 'success' }}
 
 permissions:
   contents: read
@@ -57,8 +66,11 @@ cache-mode: none
 
 # Its own group: see checks-browser.yml.
 concurrency:
-  group: checks-circuits-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: checks-circuits-${{ inputs.candidate && format('candidate-{0}', github.run_id) || github.event.pull_request.number }}
+  cancel-in-progress: ${{ inputs.candidate == '' }}
+
+env:
+  CANDIDATE: ${{ inputs.candidate }}
 
 jobs:
   circuits:
@@ -70,6 +82,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.candidate }}
+      - name: Verify the candidate checkout
+        if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''
+        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22.23.4
