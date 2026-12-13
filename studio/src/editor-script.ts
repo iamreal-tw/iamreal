@@ -225,11 +225,6 @@ if (document.querySelector("#work-editor")) {
       root.querySelector(".current-face").src = thumbnail;
     }
 
-    function displaySavedPicture() {
-      const version = pictureForm.dataset.picture;
-      displayPicture(dropTarget, pictureAddress("copy", version), pictureAddress("thumbnail", version));
-    }
-
     function showComparison(open) {
       if (open !== comparison.hidden) return;
       const { scrollLeft, scrollTop } = viewport;
@@ -240,9 +235,7 @@ if (document.querySelector("#work-editor")) {
         before.append(cardContext.cloneNode(true), smallContext.cloneNode(true));
         for (const element of before.querySelectorAll("[id]")) element.removeAttribute("id");
         for (const frame of before.querySelectorAll(".contrast-frames")) frame.remove();
-        // Compare the same source resolution even when zoomed past the page copy.
         displayPicture(before, previousUrl);
-        displayPicture(after, pictureAddress("original", pictureForm.dataset.picture));
         previousViewport = before.querySelector(".preview-card-window");
         previousViewport.addEventListener("scroll", syncScroll);
       } else {
@@ -250,7 +243,6 @@ if (document.querySelector("#work-editor")) {
         previousViewport.removeEventListener("scroll", syncScroll);
         previousViewport = undefined;
         before.replaceChildren();
-        displaySavedPicture();
       }
       drawZoom();
       scrollView(scrollLeft, scrollTop);
@@ -535,9 +527,12 @@ if (document.querySelector("#work-editor")) {
         }
         pictureInput.value = "";
         pictureForm.dataset.picture = result.pictureVersion;
-        if (comparison.hidden) displaySavedPicture();
         clearPreviousPicture();
         const copy = pictureAddress("copy", result.pictureVersion);
+        // Keep the live side at the previous picture's resolution. Toggling
+        // comparison later must not refetch a version another tab retired.
+        if (restoring) displayPicture(dropTarget, copy, pictureAddress("thumbnail", result.pictureVersion));
+        else displayPicture(dropTarget, pictureAddress("original", result.pictureVersion));
         for (const image of options.querySelectorAll("img.face")) image.src = copy;
         for (const choice of options.querySelectorAll(".appearance-option")) {
           choice.querySelector(".appearance-result").textContent = result.appearances[choice.querySelector("input").value];

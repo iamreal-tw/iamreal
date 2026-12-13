@@ -169,10 +169,18 @@ async function replace(ctx: StudioBrowser, screens = ctx.screens) {
     await page.waitFor('!!document.querySelector("#picture-error").textContent', "lost response");
     assert.ok(!await visible("#work-contrast, #current-work-state"));
   }
+  await page.click("#picture-compare");
+  const displayed = await page.eval('document.querySelector("#preview-card-context img.face").src');
   await loseResponse(() => page.click("#picture-restore"));
   assert.equal(await page.text("#picture-error"), restoreError);
   assert.ok(await visible("#picture-restore:focus"));
   await shots("lost");
+  // The server has retired this version. Toggling must not fetch it again.
+  await page.click("#picture-compare");
+  assert.equal(await page.eval('document.querySelector("#picture-after img.face").src'), displayed);
+  assert.ok(await page.eval(`Promise.all([...document.querySelectorAll("#picture-after img.face")]
+    .map(image => image.decode())).then(() => true, () => false)`), "the displayed picture survives a stale comparison");
+  assert.ok(!await visible("#work-contrast, #current-work-state"));
 
   const other = await ctx.browser.newPage();
   await other.goto(url);
@@ -237,7 +245,8 @@ async function replace(ctx: StudioBrowser, screens = ctx.screens) {
   assert.equal(await page.text(".work-settings [role=alert]"), changed);
   assert.equal(await workRevision(page), latest);
   await shots("plain-conflict");
-  await page.goto(url);
+  await loads(page, () => page.click(".work-settings [role=alert] a"));
+  assert.equal(await page.eval("location.href"), url);
   assert.equal(await workRevision(page), latest);
   assert.deepEqual(await measurements(), light);
 }

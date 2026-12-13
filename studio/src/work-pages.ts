@@ -789,7 +789,7 @@ ${work.reasonRules.some((id) => id === contrastRules.text || id === contrastRule
 ${work.state === "returned" ? html`<p>修改之後，可以再次送審。</p>` : ""}
 </section>` : ""}
 <div class="desktop-only">
-${problemOf(setting, problem)}
+${problem === "save_changed" ? html`<p class="problem" role="alert"><a href="/works/${work.id}">${WORK_PROBLEMS.save_changed}</a></p>` : problemOf(setting, problem)}
 ${editable ? html`<form id="work-editor" method="post" action="/works/${work.id}" autocomplete="off">
 <input type="hidden" name="revision" value="${work.revision}">
 <input type="hidden" name="step" value="canvas">
