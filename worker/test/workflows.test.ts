@@ -12,7 +12,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { test } from "node:test";
@@ -2559,13 +2559,15 @@ test("only a successful backoffice classification narrows the TypeScript parts (
   const [studio, shared, admin] = tests.slice(1).map((step) => {
     assert.ok(step.run!.startsWith(shard));
     const cwd = join(REPO, step["working-directory"]!);
-    const files = execFileSync("bash", ["-c", 'printf "%s\\n" ' + step.run!.slice(shard.length)], { cwd, encoding: "utf8" }).trim().split("\n");
-    for (const file of files) assert.ok(existsSync(join(cwd, file)), file);
-    return files;
+    return step.run!.slice(shard.length).split(" ").map((pattern) => {
+      const files = globSync(pattern, { cwd });
+      assert.equal(files.length, 1, pattern);
+      return files[0]!;
+    });
   });
-  for (const name of ["apart", "copy", "listing", "publish", "studio-hold"]) assert.ok(studio!.includes(`test/${name}.test.ts`));
-  for (const name of ["for-studio", "studio-hold", "studio-publish", "studio-unlist", "font"]) assert.ok(shared!.includes(`test/${name}.test.ts`));
-  for (const name of ["admin", "face-patrol-admin", "redaction-operation", "bundle", "style-sheet", "face-uses"]) assert.ok(admin!.includes(`test/${name}.test.ts`));
+  for (const name of ["apart", "copy", "listing", "publish", "review", "studio-hold"]) assert.ok(studio!.includes(`test/${name}.test.ts`));
+  for (const name of ["admin", "privacy-page", "for-studio", "studio-hold", "studio-publish", "studio-unlist", "font"]) assert.ok(shared!.includes(`test/${name}.test.ts`));
+  for (const name of ["harness-early-response", "face-patrol-admin", "redaction-operation", "bundle", "style-sheet", "face-uses", "docs-index", "layout"]) assert.ok(admin!.includes(`test/${name}.test.ts`));
   for (const step of tests) assert.deepEqual(step.env, { SHARD: "${{ matrix.shard }}" });
   for (const step of selected) assert.equal(step["continue-on-error"], undefined);
 });
@@ -3366,7 +3368,7 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     return git("rev-parse", "HEAD");
   };
   git("init", "--quiet", "--initial-branch=main");
-  for (const f of ["README.md", "crl/old.go", "device-core/gone.rs", "web/page.ts", "docs/a.md"]) write(f, "1\n");
+  for (const f of ["README.md", "crl/old.go", "device-core/gone.rs", "web/page.ts", "docs/a.md", "worker/src/admin/frame.ts"]) write(f, "1\n");
   const fork = commit("where the pull request starts");
   // The base branch moves on after the pull request started: that change is not the pull request's.
   write("web/page.ts", "2\n");
@@ -3431,6 +3433,7 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     ["a new file in the admin directory", ["worker/src/admin/new.ts"], ["go", "typescript"]],
     ["studio with an unclassified path", ["studio/src/index.ts", "unknown.md"], ["typescript"], ALL],
     ["studio with a shared file", ["studio/src/index.ts", "pnpm-lock.yaml"], ALL],
+    ["inside to outside", [move("worker/src/admin/frame.ts", "worker/src/visitor.ts")], ["go", "typescript"]],
     ["outside to inside", [move("crl/old.go", "studio/src/account.ts")], ["go", "typescript"]],
     ...[
       "worker/src/slot-json.ts", "worker/src/card-table.ts", "worker/src/local-cache.ts",

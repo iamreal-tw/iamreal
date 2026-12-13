@@ -269,8 +269,6 @@ jobs:
   typescript-parts:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.typescript != 'false')
-    env:
-      BACKOFFICE: ${{ needs.changes.result == 'success' && contains(fromJSON('["studio","admin","both"]'), needs.changes.outputs.backoffice) && needs.changes.outputs.backoffice || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -281,6 +279,8 @@ jobs:
             checks: web:typecheck web:test
           - shard: 3/3
             checks: protocol:typecheck protocol:test worker:typecheck
+    env:
+      BACKOFFICE: ${{ needs.changes.result == 'success' && contains(fromJSON('["studio","admin","both"]'), needs.changes.outputs.backoffice) && needs.changes.outputs.backoffice || '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -334,20 +334,20 @@ jobs:
         working-directory: studio
         env:
           SHARD: ${{ matrix.shard }}
-        run: node --experimental-strip-types --test --test-shard="$SHARD" test/apart.test.ts test/copy.test.ts test/face-contract.test.ts test/imports.test.ts test/listing.test.ts test/publish.test.ts test/studio-hold.test.ts
+        run: node --experimental-strip-types --test --test-shard="$SHARD" test/apart.test.ts test/copy.test.ts test/face-contract.test.ts test/imports.test.ts test/listing.test.ts test/publish.test.ts test/review.test.ts test/studio-hold.test.ts
       - name: Worker contracts for both backoffices
         if: env.BACKOFFICE != ''
         working-directory: worker
         env:
           SHARD: ${{ matrix.shard }}
-        run: node --experimental-strip-types --test --test-shard="$SHARD" test/face-card.test.ts test/font.test.ts test/for-studio.test.ts test/studio-hold.test.ts test/studio-publish.test.ts test/studio-unlist.test.ts
+        run: node --experimental-strip-types --test --test-shard="$SHARD" test/admin.test.ts test/face-card.test.ts test/font.test.ts test/for-studio.test.ts test/privacy-page.test.ts test/studio-hold.test.ts test/studio-publish.test.ts test/studio-unlist.test.ts
       # face-u* matches face-uses. A standalone "uses" is reserved for actions.
       - name: Admin tests including Go verification of redacted records
         if: env.BACKOFFICE != '' && env.BACKOFFICE != 'studio'
         working-directory: worker
         env:
           SHARD: ${{ matrix.shard }}
-        run: node --experimental-strip-types --test --test-shard="$SHARD" test/admin.test.ts test/bundle.test.ts test/display-stops.test.ts test/face-patrol-admin.test.ts test/face-patrol.test.ts test/face-report.test.ts test/face-u*.test.ts test/pause.test.ts test/redaction-copy.test.ts test/redaction-operation.test.ts test/style-sheet.test.ts
+        run: node --experimental-strip-types --test --test-shard="$SHARD" test/bundle.test.ts test/display-stops.test.ts test/docs-index.test.ts test/face-patrol-admin.test.ts test/face-patrol.test.ts test/face-report.test.ts test/face-u*.test.ts test/harness-early-response.test.ts test/layout.test.ts test/pause.test.ts test/redaction-copy.test.ts test/redaction-operation.test.ts test/style-sheet.test.ts
 
   # The check main requires: it waits for the parts and fails unless every one
   # passed. A part that failed, was cancelled or was skipped leaves their

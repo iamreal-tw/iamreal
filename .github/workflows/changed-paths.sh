@@ -106,19 +106,23 @@ for check in $checks; do
   all_patterns="$all_patterns $patterns"
 done
 
+in_list() {
+  local path
+  for path in $2; do
+    [ "$1" = "$path" ] && return 0
+  done
+  return 1
+}
+
 # Match whole file names, including both sides of a rename. A new file
 # beside a reviewed one must still go through the normal lists.
 backoffice_only() {
-  local file path studio=false admin=false matched
+  local file studio=false admin=false matched
   [ -s "$changed" ] && [ -n "${STUDIO_FILES-}" ] && [ -n "${ADMIN_FILES-}" ] || return 1
   while IFS= read -r -d '' file; do
     matched=false
-    for path in $STUDIO_FILES; do
-      if [ "$file" = "$path" ]; then studio=true; matched=true; break; fi
-    done
-    for path in $ADMIN_FILES; do
-      if [ "$file" = "$path" ]; then admin=true; matched=true; break; fi
-    done
+    if in_list "$file" "$STUDIO_FILES"; then studio=true; matched=true; fi
+    if in_list "$file" "$ADMIN_FILES"; then admin=true; matched=true; fi
     "$matched" || return 1
     case "$file" in web/*) web=true ;; esac
   done < "$changed"
