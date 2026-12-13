@@ -789,7 +789,9 @@ test("organize requires fresh consent and explicit selection when a maintainer r
     assert.ok((await page(linked + "/submit")).includes("春"));
     assert.ok((await backEnd.faces.nameSeries(String(group.code), "夏")).made);
     assert.equal((await post(linked + "/submit", form)).status, 409);
-    assert.ok((await page(listed + "/series")).includes(`夏（${group.code}）`));
+    const options = await page(listed + "/series");
+    assert.ok(options.includes(`<option value="${group.code}" selected>夏（${group.code}）</option>`));
+    assert.ok(options.includes(">夏</option>"));
     assert.equal((await post(separate + "/submit", form)).status, 409);
     assert.equal((await backEnd.faces.now()).faces.length, 1);
     assert.equal((await into(separate, String(group.id))).status, 303);
