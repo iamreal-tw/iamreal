@@ -1,7 +1,7 @@
 // The deployment receipts and the read-only rehearsal use only made-up replies.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -151,6 +151,24 @@ test("pin only the requested S after a complete exact query at T", () => {
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("an unregistered workflow or insufficient evidence stops before selection and reports an unknown pair", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "unverified-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  verifier(dir);
+  writeFileSync(join(dir, "gh"), "#!/bin/sh\necho read >> unexpected\nexit 1\n", { mode: 0o755 });
+  for (const reason of ["unregistered_workflow", "insufficient_evidence"]) {
+    const answer = { ...exact, state: "unknown", reason, version: null, base: null, cold_rebuild: null, sources: [] };
+    const env = { ANSWER: JSON.stringify(answer), STATUS: "0" };
+    const pin = call(dir, ["pin", main, sha], env);
+    assert.notEqual(pin.status, 0);
+    assert.equal(pin.stdout, "");
+    const replay = call(dir, ["rehearse", main, sha, "31", "2", "32", "2"], env);
+    assert.notEqual(replay.status, 0);
+    assert.deepEqual(JSON.parse(replay.stdout), { state: "unknown", paired: false, rehearsal: true, release_eligible: false });
+    assert.ok(!existsSync(join(dir, "unexpected")));
   }
 });
 

@@ -49,7 +49,7 @@ record() {
 }
 
 # Ask the reviewed sibling, never a script from the candidate checkout.
-pin() {
+verify_exact() {
   local main=$1 sha=$2 answer
   [[ $main =~ $sha_re && $sha =~ $sha_re ]]
   answer=$(printf '{"main":"%s","sha":"%s"}\n' "$main" "$sha" |
@@ -74,7 +74,6 @@ pin() {
         if .key == "checks-circuits.yml" and ($cold | not)
         then .value.state == "not_applicable" and .value.sources == []
         else (.value | complete) end))))' <<<"$answer" >/dev/null 2>&1
-  printf '%s\n' "$sha"
 }
 
 # Only the two existing push workflows have a known identity. Their run
@@ -124,7 +123,7 @@ read_site() {
 # There is no authorized live platform reader or release path here.
 rehearse() {
   local main=$1 sha=$2
-  pin "$main" "$sha" >/dev/null
+  verify_exact "$main" "$sha"
   [[ $3 != "$5" ]]
   read_site iamreal-test "$3" "$4"
   read_site iamreal-studio-test "$5" "$6"
@@ -150,7 +149,9 @@ case "${1:-}" in
     trap 'if (( $? != 0 )); then echo "{\"state\":\"unknown\",\"paired\":false,\"rehearsal\":true,\"release_eligible\":false}"; fi; rm -rf -- "$work"' EXIT
     shift
     rehearse "$@" 2>/dev/null ;;
-  pin) pin "$2" "$3" ;;
+  pin)
+    verify_exact "$2" "$3"
+    printf '%s\n' "$3" ;;
   record) record "$2" ;;
   *) exit 1 ;;
 esac
