@@ -1058,6 +1058,7 @@ main:has(> .account-flow) > h1 { font-size: 24px; }
 .account-flow { --button-height: 36px; }
 .account-flow .note, .account-summary dt { font-size: 13px; }
 .account-flow form { margin-bottom: 20px; }
+.publication-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .account-flow label { margin-top: 0; }
 .account-flow input[type="email"] { width: min(100%, 320px); }
 .account-flow input[type="text"] { width: min(100%, 280px); }

@@ -70,6 +70,7 @@ const published = new Map<string, StudioWork | Publication>();
 const removed = new Map<string, string>();
 const nameVersions = new Map<string, number>();
 const listingTimes = new Map<string, string>();
+const relistTimes = new Map<string, string>();
 const asked: unknown[] = [];
 const reviewCounts: unknown[] = [];
 const waiting = new Set<Promise<unknown>>();
@@ -165,11 +166,16 @@ const backEnd: AskedByStudio = {
     const at = now().toISOString().replace(".000Z", "Z");
     removed.delete(grant.code);
     listingTimes.set(grant.code, at);
+    relistTimes.set(grant.operation, at);
     return { result: "written", version: 3, at, current: { state: "listed", at, canRestore: false } };
   },
   async relistStatus(query) {
     asked.push({ method: "relistStatus", ...query });
-    return { result: "not_written" };
+    const at = relistTimes.get(query.operation);
+    if (!at) return { result: "not_written" };
+    if (testSettings.TEST_REMOVED_AFTER_RELIST) return { result: "written", version: 4, at,
+      current: { state: "unlisted", at, by: "maintainer", reason: "review", canRestore: false } };
+    return { result: "written", version: 3, at, current: { state: "listed", at, canRestore: false } };
   },
   publish: fakeListing,
   async publicationStatus() {
