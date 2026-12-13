@@ -98,14 +98,20 @@ function legacyCopy(bytes: Uint8Array, { changePixel = false } = {}): Uint8Array
   return encodePng({ width, height, colourType: 2, rows });
 }
 
-test("a differently encoded page copy permits unlisting and relisting the original face", async t => {
-  const own = await listedBear(t);
+async function installLegacyCopy(own: TestWorker) {
   const sha = sha256(dark);
   const key = facePageCopyKey(sha);
   const page = (await own.files(key))[0]!;
   const old = legacyCopy(page.bytes);
   assert.notEqual(sha256(old), sha256(page.bytes));
+  assert.equal(page.cacheControl, FACE_CACHE);
   await own.putFile(key, old, page.cacheControl, page.contentType);
+  return { sha, key, page, old };
+}
+
+test("a differently encoded page copy permits unlisting and relisting the original face", async t => {
+  const own = await listedBear(t);
+  const { sha, key, page, old } = await installLegacyCopy(own);
   const codes = async () => {
     const list = await (await own.fetch("/api/v1/faces")).json() as { faces: { code: string }[] };
     return list.faces.map(f => f.code);
@@ -135,11 +141,7 @@ test("a differently encoded page copy permits unlisting and relisting the origin
 test("relisting a shared face refreshes a differently encoded public copy even with current cache headers", async t => {
   const own = await listedBear(t);
   assert.equal((await own.faces.list(fields("owl"), ["animals"], dark)).listed, true);
-  const sha = sha256(dark);
-  const key = facePageCopyKey(sha);
-  const page = (await own.files(key))[0]!;
-  const old = legacyCopy(page.bytes);
-  await own.putFile(key, old, FACE_CACHE, "image/png");
+  const { sha, key, page, old } = await installLegacyCopy(own);
   assert.equal(await own.faces.unlist("bear"), "done");
   assert.equal(sha256((await own.files(key))[0]!.bytes), sha256(old), "owl still uses the public copy");
   assert.equal(await own.faces.relist("bear"), "done");
