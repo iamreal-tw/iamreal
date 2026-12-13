@@ -168,7 +168,7 @@ const TABLES = [
   `CREATE INDEX IF NOT EXISTS face_decisions_by_code ON face_decisions (code, id DESC)`,
   `CREATE INDEX IF NOT EXISTS face_unlistings_by_code ON face_unlistings (code, id DESC)`,
   `CREATE TABLE IF NOT EXISTS pending_face_change (id INTEGER PRIMARY KEY CHECK (id = 1), change TEXT NOT NULL)`,
-  `CREATE TABLE IF NOT EXISTS pending_designer_unlistings (code TEXT PRIMARY KEY, change TEXT NOT NULL) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS pending_designer_unlistings (code TEXT NOT NULL, time TEXT NOT NULL, change TEXT NOT NULL, PRIMARY KEY (code, time)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS face_picture_jobs (sha256 TEXT UNIQUE NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS refused_publications (
     operation TEXT PRIMARY KEY, work TEXT NOT NULL, designer TEXT NOT NULL, revision INTEGER NOT NULL
@@ -858,7 +858,7 @@ export class Faces extends DurableObject<Env> {
   }
 
   #pendingRemoval(code: string): DesignerRemoval | undefined {
-    const row = this.#sql.exec<{ change: string }>("SELECT change FROM pending_designer_unlistings WHERE code = ?", code).toArray()[0];
+    const row = this.#sql.exec<{ change: string }>("SELECT change FROM pending_designer_unlistings WHERE code = ? LIMIT 1", code).toArray()[0];
     return row && JSON.parse(row.change) as DesignerRemoval;
   }
 
@@ -866,11 +866,12 @@ export class Faces extends DurableObject<Env> {
     const { code } = change;
     const pending = this.#pendingRemoval(code);
     if ("reason" in change && change.actor === "designer") {
-      if (pending) change = pending;
-      else this.#sql.exec("INSERT INTO pending_designer_unlistings VALUES (?, ?)", code, JSON.stringify(change));
+      // Retries keep the operation, but each attempted append has its own
+      // time. Only the line that actually wins ends this licence.
+      this.#sql.exec("INSERT OR IGNORE INTO pending_designer_unlistings (code, time, change) VALUES (?, ?, ?)", code, change.time, JSON.stringify(change));
     } else {
       // Two different actors must never have indistinguishable outstanding lines.
-      if (pending?.time === change.time) return false;
+      if (pending && this.#sql.exec("SELECT 1 FROM pending_designer_unlistings WHERE code = ? AND time = ?", code, change.time).toArray().length) return false;
       this.#sql.exec("INSERT INTO pending_face_change (id, change) VALUES (1, ?)", JSON.stringify(change));
     }
     const line: FaceLine = "reason" in change ? { time: change.time, action: "unlist", code } : listLine(change.time, face);
@@ -900,13 +901,13 @@ export class Faces extends DurableObject<Env> {
   /** Recover the private reason and finish a public line if the previous request stopped after its append. */
   async #recoverFaceChange(): Promise<void> {
     const admin = this.#pendingChange();
-    const pending = this.#sql.exec<{ change: string }>("SELECT change FROM pending_designer_unlistings").toArray();
-    if (!admin && !pending.length) return;
+    if (!admin && !this.#sql.exec("SELECT 1 FROM pending_designer_unlistings LIMIT 1").toArray().length) return;
     const file = await inTime(this.bucket.get(FACES_KEY));
     if (!file) throw new Error("cannot recover the pending face change yet");
     const text = await inTime(file.text());
     const inFile = facesOfLines(text, false);
     if (admin) await this.#recoverOne(admin, inFile);
+    const pending = this.#sql.exec<{ change: string }>("SELECT change FROM pending_designer_unlistings").toArray();
     for (const row of pending) {
       const change = JSON.parse(row.change) as DesignerRemoval;
       const stored = inFile.find(f => f.code === change.code);

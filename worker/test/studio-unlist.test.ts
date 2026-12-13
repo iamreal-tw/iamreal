@@ -223,11 +223,13 @@ test("a public listing ahead of its local row still protects a shared image", as
 
 test("a delayed public append still has its private actor after another writer sees no line", async () => {
   const query = await listed("late", worker, true);
+  await worker.setClock(new Date("2030-01-01T00:00:00Z"));
   const before = await history();
   await worker.faces.failWrites("unconfirmed");
   assert.equal((await ask(query)).result, "unavailable");
   await worker.faces.failWrites(false);
   const delayed = await history();
+  await worker.setClock(new Date("2030-01-02T00:00:00Z"));
   await worker.putFile(FACES_KEY, before, FACES_CACHE, FACES_TYPE);
   await worker.faces.setDefault(null);
   assert.equal(await history(), before);
@@ -235,10 +237,12 @@ test("a delayed public append still has its private actor after another writer s
   assert.equal((await ask(query, "unlist-status")).result, "recover");
   const retried = await ask(query);
   assert.ok(retried.result === "written" && retried.current.state === "unlisted" && retried.current.by === "designer");
+  assert.equal(retried.current.at, "2030-01-01T00:00:00Z");
   assert.equal(await history(), delayed);
 });
 
 test("an absent line can be retried once without blocking a different face", async () => {
+  await worker.setClock(new Date("2030-01-02T00:00:00Z"));
   const query = await listed("again", worker, true);
   const other = await listed("neighbor", worker, true);
   const before = await history();
@@ -246,9 +250,12 @@ test("an absent line can be retried once without blocking a different face", asy
   assert.equal((await ask(query)).result, "unavailable");
   await worker.faces.failWrites(false);
   await worker.putFile(FACES_KEY, before, FACES_CACHE, FACES_TYPE);
+  await worker.setClock(new Date("2030-01-03T00:00:00Z"));
   assert.equal((await ask(other)).result, "written");
   assert.equal((await ask(query, "unlist-status")).result, "recover");
   const answers = await Promise.all([ask(query), ask(query)]);
   assert.deepEqual(answers.map(r => r.result), ["written", "written"]);
+  assert.ok(answers[0].result === "written");
+  assert.equal(answers[0].current.at, "2030-01-03T00:00:00Z");
   assert.equal((await history()).slice(before.length).trim().split("\n").length, 2);
 });
