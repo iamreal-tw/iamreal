@@ -10,7 +10,7 @@
 
 [重跑說明](scratch/playwright-trial/README.md) · [CDP](scratch/playwright-trial/cdp.mjs) · [Playwright Test](scratch/playwright-trial/upload.spec.mjs) · [共同斷言](scratch/playwright-trial/checks.mjs)
 
-在 macOS 使用 Node.js 22.23.4 與同一支 Chrome 158.0.8127.108。應用程式取自 [`8d7e672c`](https://github.com/iamreal-tw/iamreal/commit/8d7e672c53c6a17dcf666032bd11f82dcf08ffa6)，對照組從 Git 取出 #1626 的 CDP 和 Studio 輔助程式。兩邊用[同一份啟動參數](scratch/playwright-trial/checks.mjs)、測試用 Studio、固定時鐘和六張假圖。每次開新的 Chrome，Playwright Test 透過 `connectOverCDP` 連進預設 context，指定 `noDefaults: true`。
+在 macOS 使用 Node.js 22.23.4 與同一支 Chrome 158.0.8127.108。應用程式取自 [`8d7e672c`](https://github.com/iamreal-tw/iamreal/commit/8d7e672c53c6a17dcf666032bd11f82dcf08ffa6)，[截圖清單工具](../../web/test/screen-list.ts)和 Studio 產品程式在這兩個提交間相同。對照組從 Git 取出 #1626 的 CDP 和 Studio 輔助程式。兩邊用[同一份啟動參數](scratch/playwright-trial/checks.mjs)、測試用 Studio、固定時鐘和六張假圖。每次開新的 Chrome，Playwright Test 透過 `connectOverCDP` 連進預設 context，指定 `noDefaults: true`。
 
 把 [#1626 上傳佇列](https://github.com/iamreal-tw/iamreal/blob/1bd7c2208d3a33b0c95b76b673a2797a0dae1dc7/web/test/worker-studio-upload.ts#L83-L96)與[對比頁的分頁切換][tabs]放在同一個測例。從選檔欄位出發，最多送 12 次 Tab 到第二列的確認轉檔。開第二個 Studio 分頁，驗證原頁確實變為 `hidden` 才切回。第二頁保持開啟。每次改寬都等字型、可見縮圖、前景版面和兩次動畫回呼，確認整頁和每一列都不會橫向捲動。
 
@@ -20,14 +20,14 @@
 
 ### 首次通過與耗時
 
-[逐輪紀錄](scratch/playwright-trial/runs.jsonl)由[主程序](scratch/playwright-trial/run.mjs)寫出。兩邊交替先後，各跑 10 次，無整案重試。CDP 原有的截圖逾時重送未觸發。一般輪都沒錄 trace，負向例另算。
+[逐輪紀錄](scratch/playwright-trial/runs.jsonl)由[主程序](scratch/playwright-trial/run.mjs)寫出。採用審查修正後完整重跑的一批，沒有挑選輪次。兩邊交替先後，各跑 10 次，無整案重試。CDP 原有的截圖逾時重送未觸發。一般輪都沒錄 trace，負向例另算。
 
 | 方式 | 首次通過 | 程序中位數（範圍，ms） | 互動中位數（範圍，ms） |
 |---|---:|---:|---:|
-| #1626 CDP | 10/10 | 2,657（2,484–3,009） | 527（465–562） |
-| Playwright Test | 10/10 | 9,072.5（8,194–9,948） | 631（561–692） |
+| #1626 CDP | 10/10 | 2,490（2,396–2,683） | 509（485–537） |
+| Playwright Test | 10/10 | 8,459（8,160–9,040） | 529（494–625） |
 
-程序時間從各自啟動 Node 到結束，含新開 Chrome 和清理，不含兩邊共用的 Studio 建置、註冊和製圖。互動從六列檢查完成後開始，到核對截圖清單結束。兩個中位數的差距分別是 6,415.5 ms 和 104 ms。主要差距在互動以外，這次沒有細分 CLI 啟動、連線、準備與清理。兩邊都沒碰到自然失焦或截圖逾時，10 輪不足以排除偶發失敗。
+程序時間從各自啟動 Node 到結束，含新開 Chrome 和清理，不含兩邊共用的 Studio 建置、註冊和製圖。互動從六列檢查完成後開始，到核對截圖清單結束。兩個中位數的差距分別是 5,969 ms 和 20 ms。主要差距在互動以外，這次沒有細分 CLI 啟動、連線、準備與清理。兩邊都沒碰到自然失焦或截圖逾時，10 輪不足以排除偶發失敗。
 
 每次的視窗高 900，完整圖片為 1024×1706、1440×1590、1920×1567。比較每次的 CSS 字型設定（18px，字型串列從 PingFang TC 開始）、載入字型清單和版面，結果一致。60 張 PNG 依寬度各只有一種 SHA-256。這只代表本機相同，未測 Linux。
 
@@ -37,23 +37,23 @@
 
 另在 1024 截完、視窗恢復後刻意執行 `document.activeElement.blur()`。兩邊都在原按鈕的焦點檢查失敗，沒有送 Enter。以下是同一組[負向例](scratch/playwright-trial/runs.jsonl)的節錄。用判讀所需的步驟比較，沒有替人看紀錄的時間計秒。
 
-**CDP**　整個程序 7,506 ms。只讀一行就能分辨頁面仍在前景、焦點落到 body。看不到哪個動作先移走焦點。
+**CDP**　整個程序 7,174 ms。只讀一行就能分辨頁面仍在前景、焦點落到 body。看不到哪個動作先移走焦點。
 
 ```text
-timed out waiting for 1024: after screenshot on .upload-queue > li:nth-child(2) [data-confirm-conversion]:focus-visible
+timed out waiting for 1024: after screenshot on .upload-queue > li:nth-child(2) [data-confirm-conversion]
 viewport=[1024,900] visibility=visible hasFocus=true
 activeElement.tag=BODY outlineStyle=none focusVisible=false
 ```
 
-**Playwright Test**　整個程序 14,515 ms。在切回前景後開始錄 `context.tracing`，得到 99,900 B 的 trace。先看報錯的 `1024: after screenshot`，只知道找不到符合 `:focus-visible` 的元素。再看 trace 中失敗斷言的前一個動作，就能辨認刻意注入的失焦。下列為 `trace.trace` 的相對時間與事件節錄。兩邊都等約 5 秒才報錯。
+**Playwright Test**　整個程序 13,454 ms。在切回前景後開始錄 `context.tracing`，得到 98,661 B 的 trace。先看報錯的 `1024: after screenshot`，只知道焦點與外框的聯合判斷逾時。再看 trace 中失敗斷言的前一個動作，就能辨認刻意注入的失焦。下列為 `trace.trace` 的相對時間與事件節錄。兩邊都等約 5 秒才報錯。
 
 ```text
- 8984.757  screenshot
- 9074.234  setViewportSize
- 9079.285  evaluateExpression  ({ x, y }) => scrollTo(x, y)
- 9082.826  evaluateExpression  () => document.activeElement.blur()
- 9089.871  expect              to.be.focused
-14091.871  Expect failed
+ 7942.480  screenshot
+ 8034.579  setViewportSize
+ 8038.249  evaluateExpression  ({ x, y }) => scrollTo(x, y)
+ 8043.527  evaluateExpression  () => document.activeElement.blur()
+ 8046.581  waitForFunction     focused(target)
+13049.701  Timeout 5000ms exceeded.
 ```
 
 這次移走焦點的是測試端明確呼叫，才能在 trace 看到那一行。若 Chrome 內部短暫改變視窗，仍要量測版面與焦點。沒有模擬丟棄截圖回覆，也無法由這組成功樣本證明 Playwright 消除了卡住的情況。
