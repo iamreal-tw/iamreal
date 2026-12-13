@@ -61,7 +61,8 @@ test("a failed check cannot stop publication; a maintainer can inspect and resol
     const response = await admin("/admin/", undefined, token);
     assert.equal(response.status, 200);
     const overview = await response.text();
-    assert.ok(overview.includes(`${block("admin.md", "總覽與待辦數")[5]}</span> <strong>${n} 件</strong>`));
+    const tasks = block("admin.md", "總覽與待辦數");
+    assert.ok(overview.includes(`${tasks[5]}</span> <strong>${tasks[11]!.replace("{N}", String(n))}</strong>`));
     assert.match(overview, new RegExp(`href="/admin/patrol">[^<]*<span[^>]*>[^<]*</span> <span[^>]*>${n}</span>`));
   };
   await checkPending(2);

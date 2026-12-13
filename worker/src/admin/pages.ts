@@ -325,17 +325,21 @@ export interface Switches {
 }
 
 /** Whether the setting stops card proofs: an invalid value does too, since the API answers nothing but 500 (settings.ts). */
-const settingStops = (s: Switches): boolean => s.setting !== undefined && s.setting !== "false";
+const settingStops = (s: Switches): boolean => pauseReasonFromSetting(s.setting) !== null;
 
 /** What the two switches come to. */
 export const cardProofsOf = (s: Switches): CardProofs => (settingStops(s) || s.admin?.paused === true ? "stopped" : s.admin === null ? "unknown" : "taken");
 
-/** Why card proofs are stopped, a line for each switch that stops them: the reason the admin's was given, and that the setting has none. */
+/** Report each known stop independently, including its configured reason. */
 function whyStopped(s: Switches): Html[] {
   const lines: Html[] = [];
-  const admin = s.admin?.paused === true;
-  if (admin) lines.push(s.admin.reason === null ? html`理由在公開檔 <code>${PAUSES_KEY}</code> 的最後一行。` : html`理由：${s.admin.reason}`);
-  if (settingStops(s)) lines.push(pauseReasonFromSetting(s.setting) === undefined ? html`設定值 <code>CARD_PROOFS_PAUSED</code> 無效，介面都回 500。` : admin ? html`設定值 <code>CARD_PROOFS_PAUSED</code> 也是停止。` : html`從設定值 <code>CARD_PROOFS_PAUSED</code> 停止的，沒有記理由。`);
+  if (s.admin?.paused) {
+    if (s.admin.pauseReason) lines.push(html`管理後台記錄的停止原因是「${PAUSE_LABELS[s.admin.pauseReason]}」。`);
+    lines.push(s.admin.reason === null ? html`理由在公開檔 <code>${PAUSES_KEY}</code> 的最後一行。` : html`理由：${s.admin.reason}`);
+  }
+  const setting = pauseReasonFromSetting(s.setting);
+  if (setting === undefined) lines.push(html`設定值 <code>CARD_PROOFS_PAUSED</code> 無效，過卡介面會回傳 500。`);
+  else if (setting !== null) lines.push(html`Cloudflare 的設定值 <code>CARD_PROOFS_PAUSED</code> 指定的停止原因是「${PAUSE_LABELS[setting]}」。`);
   return lines;
 }
 

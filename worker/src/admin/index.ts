@@ -60,7 +60,7 @@ import { html } from "../pages/html.ts";
 import { type Frame, layout, sectionOf } from "./frame.ts";
 import { type ListItem, type Switches, cardProofsOf, cardProofsPage, deletion, feedbackPage, type Marked, listPage, noPage, overviewPage, problemPage } from "./pages.ts";
 import { patrolService } from "./patrol-service.ts";
-import { patrolQueue, pendingPatrolCount, resolveConcern } from "./face-patrol.ts";
+import { patrolQueue, pendingPatrolCount, resolveConcern, unresolvedCount } from "./face-patrol.ts";
 import { patrolPage, staleCasePage } from "./patrol-page.ts";
 import { readReviewCounts } from "./review-counts.ts";
 import { displayStopsOf } from "../display-stops.ts";
@@ -628,7 +628,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /admin/display-stops/reply": (asked) => turnDisplayStop(asked, "reply"),
   "GET /admin/patrol": async asked => {
     const cases = await patrolQueue(asked.env.DATA, asked.env.CONNECTION_LOG, now);
-    const frame = await frameOf(asked, { patrolPending: cases.filter(c => c.result === null).length });
+    const frame = await frameOf(asked, { patrolPending: unresolvedCount(cases) });
     return page(200, patrolPage(frame, cases));
   },
   "GET /admin/patrol/image": async asked => {

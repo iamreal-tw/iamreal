@@ -25,7 +25,10 @@ const APP = "https://test-app.iamreal.tw";
 const [, OVERVIEW, FEEDBACK, REVIEW, FACES, ARRANGE, CARD_PROOFS, NEW_FEEDBACK, PENDING_WORKS, NO_COUNTS, RECEIVED, TIME_ZONE] =
   block("admin.md", "側欄和總覽的審核件數");
 
-const [RECENT, , , PENDING, REGISTRATIONS, CONCERNS, DISABLED, READ, EMPTY, UNREADABLE, TAKEN] = block("admin.md", "總覽與待辦數");
+const [RECENT, TOTAL, ZONE, PENDING, REGISTRATIONS, CONCERNS, DISABLED, READ, EMPTY, UNREADABLE, TAKEN, CASES, REPORTS, NONE,
+  PAUSED, TAKING, STOPPED, READ_ERROR, ADMIN_STOP, REASON, , SETTING_STOP, INVALID_SETTING] = block("admin.md", "總覽與待辦數");
+const [, , , MAINTENANCE, UNTRUSTED] = block("admin.md", "更改停止原因");
+const amount = (pattern: string | undefined, n: number) => pattern!.replace("{N}", String(n));
 
 /** The default CSP of the admin: no script, nothing of another site, no inline style. */
 const ADMIN_CSP = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
@@ -342,13 +345,13 @@ describe("the frame every page is in", () => {
     const PATHS = ["/admin/", "/admin/feedback", "/admin/faces", "/admin/card-proofs", "/admin/nothing"];
     assert.equal((await ask("/admin/card-proofs/pause", { method: "POST", body: "reason=test" })).status, 303);
     try {
-      for (const path of PATHS) assert.equal(await cardProofsOf(path), "過卡 停止中", path);
+      for (const path of PATHS) assert.equal(await cardProofsOf(path), `${CARD_PROOFS} ${PAUSED}`, path);
     } finally {
       assert.equal((await ask("/admin/card-proofs/resume", { method: "POST", body: "reason=test" })).status, 303);
     }
     for (const path of PATHS) assert.equal(await cardProofsOf(path), `過卡 ${TAKEN}`, path);
     await worker.setSettings({ CARD_PROOFS_PAUSED: "true" });
-    for (const path of PATHS) assert.equal(await cardProofsOf(path), "過卡 停止中", path);
+    for (const path of PATHS) assert.equal(await cardProofsOf(path), `${CARD_PROOFS} ${PAUSED}`, path);
   });
 });
 
@@ -362,7 +365,7 @@ describe("the overview", () => {
     await sendFeedback("two");
     const body = await overview();
     const [choiceStops, zero] = block("account-owner-settings.md", "管理總覽");
-    assert.deepEqual(boxes(body), ["收過卡 照常", `${NEW_FEEDBACK} 2 份`, `${PENDING} 0 份`, `${REGISTRATIONS} ${NO_COUNTS}`, `${CONCERNS} 0 件 ${DISABLED}`, `${PENDING_WORKS} ${NO_COUNTS}`, `${choiceStops} ${zero!.replace("{N}", "0")}`]);
+    assert.deepEqual(boxes(body), [`${TAKING} ${TAKEN}`, `${NEW_FEEDBACK} ${amount(REPORTS, 2)}`, `${PENDING} ${amount(REPORTS, 0)}`, `${REGISTRATIONS} ${NO_COUNTS}`, `${CONCERNS} ${amount(CASES, 0)} ${DISABLED}`, `${PENDING_WORKS} ${NO_COUNTS}`, `${choiceStops} ${zero!.replace("{N}", "0")}`]);
     const links = [...body.slice(body.indexOf('<ul class="tiles">'), body.indexOf("</ul>", body.indexOf('<ul class="tiles">'))).matchAll(/href="([^"]*)"/g)].map((m) => m[1]);
     assert.deepEqual(links, ["/admin/card-proofs", "/admin/feedback?show=new", "/admin/feedback?show=pending", "https://test-studio.iamreal.tw/admin/registrations", "/admin/patrol", "https://test-studio.iamreal.tw/admin/works", "/admin/accounts"]);
   });
@@ -386,8 +389,8 @@ describe("the overview", () => {
     const body = await overview();
     assert.ok(body.includes(`${READ} 2026-12-06 12:14 ${TIME_ZONE}`));
     const received = `${RECEIVED} 2026-12-06 11:14 ${TIME_ZONE}`;
-    assert.equal(boxes(body)[3], `${REGISTRATIONS} 2 件 ${received}`);
-    assert.equal(boxes(body)[5], `${PENDING_WORKS} 4 件 ${received}`);
+    assert.equal(boxes(body)[3], `${REGISTRATIONS} ${amount(CASES, 2)} ${received}`);
+    assert.equal(boxes(body)[5], `${PENDING_WORKS} ${amount(CASES, 4)} ${received}`);
     const feedback = await (await ask("/admin/feedback")).text();
     assert.ok(visible(feedback).includes(`${REGISTRATIONS} 2`));
     assert.ok(visible(feedback).includes(`${PENDING_WORKS} 4`));
@@ -407,34 +410,42 @@ describe("the overview", () => {
     await worker.putInConnectionLogBucket("admin/review-counts.json", JSON.stringify(report));
     const empty = await overview();
     assert.ok(empty.includes(EMPTY!));
-    assert.ok(empty.includes(block("admin.md", "總覽與待辦數")[13]!));
-    await worker.putInConnectionLogBucket("admin/face-patrol.json", "{");
-    const body = await overview();
-    assert.ok(!body.includes(EMPTY!));
-    assert.ok(boxes(body)[4]!.includes(`${CONCERNS} ${UNREADABLE}`));
-    assert.equal(boxes(body)[3]!.startsWith(`${REGISTRATIONS} 0 件`), true);
+    assert.ok(empty.includes(NONE!));
+    const damaged = { bear: { version: "1", concern: { created: time.getTime(), parts: ["name"] } } };
+    for (const checked of [[], "broken", damaged]) {
+      await worker.putInConnectionLogBucket("admin/face-patrol.json", JSON.stringify({ day: "", checked }));
+      const body = await overview();
+      assert.ok(!body.includes(EMPTY!));
+      assert.ok(boxes(body)[4]!.includes(`${CONCERNS} ${UNREADABLE}`));
+      assert.ok(boxes(body)[3]!.startsWith(`${REGISTRATIONS} ${amount(CASES, 0)}`));
+    }
   });
 
   test("stopped from the admin: the box is the one that warns and has the reason as text; from the setting: it says it is the setting", async () => {
     const stopped = (body: string): boolean => body.includes('<a class="stopped" href="/admin/card-proofs">');
+    const stop = `${TAKING} ${STOPPED}`;
+    const admin = ADMIN_STOP!.replace("{原因}", MAINTENANCE!) + " " + REASON!.replace("{理由}", "<b>獨立驗證</b>沒有通過");
+    const setting = SETTING_STOP!.replace("{原因}", UNTRUSTED!);
     assert.ok(!stopped(await overview()));
     assert.equal((await ask("/admin/card-proofs/pause", { method: "POST", body: new URLSearchParams({ reason: "<b>獨立驗證</b>沒有通過" }).toString() })).status, 303);
     try {
       let body = await overview();
-      assert.equal(boxes(body)[0], "收過卡 停止 理由：<b>獨立驗證</b>沒有通過");
+      assert.equal(boxes(body)[0], `${stop} ${admin}`);
       assert.ok(stopped(body) && !body.includes("<b>獨立"));
       // Both: the reason of the one, and that the other stops too.
-      await worker.setSettings({ CARD_PROOFS_PAUSED: "true" });
+      await worker.setSettings({ CARD_PROOFS_PAUSED: "proof_untrusted" });
       body = await overview();
-      assert.equal(boxes(body)[0], "收過卡 停止 理由：<b>獨立驗證</b>沒有通過 設定值 CARD_PROOFS_PAUSED 也是停止。");
+      assert.equal(boxes(body)[0], `${stop} ${admin} ${setting}`);
     } finally {
       assert.equal((await ask("/admin/card-proofs/resume", { method: "POST", body: "reason=test" })).status, 303);
     }
     const body = await overview();
-    assert.equal(boxes(body)[0], "收過卡 停止 從設定值 CARD_PROOFS_PAUSED 停止的，沒有記理由。");
+    assert.equal(boxes(body)[0], `${stop} ${setting}`);
     assert.ok(stopped(body));
+    await worker.setSettings({ CARD_PROOFS_PAUSED: "true" });
+    assert.equal(boxes(await overview())[0], `${stop} ${SETTING_STOP!.replace("{原因}", MAINTENANCE!)}`);
     await worker.setSettings({ CARD_PROOFS_PAUSED: "yes" });
-    assert.equal(boxes(await overview())[0], "收過卡 停止 設定值 CARD_PROOFS_PAUSED 無效，介面都回 500。");
+    assert.equal(boxes(await overview())[0], `${stop} ${INVALID_SETTING}`);
   });
 
   test("an unreadable preview leaves the queue counts and other tasks available", async () => {
@@ -442,9 +453,9 @@ describe("the overview", () => {
     await worker.failConnectionLog("get");
     try {
       const body = await overview();
-      assert.equal(boxes(body)[1], `${NEW_FEEDBACK} 1 份`);
+      assert.equal(boxes(body)[1], `${NEW_FEEDBACK} ${amount(REPORTS, 1)}`);
       assert.equal(boxes(body)[3], `${REGISTRATIONS} ${UNREADABLE}`);
-      assert.ok(visible(body).includes(`${RECENT} ${UNREADABLE}。`));
+      assert.ok(visible(body).includes(`${RECENT} ${READ_ERROR}`));
     } finally {
       await worker.failConnectionLog(false);
     }
@@ -460,7 +471,7 @@ describe("the overview", () => {
     const body = await overview();
     assert.deepEqual(linked(body), [names[5], names[4], names[1], names[0]]);
     assert.ok(visible(body).includes("feedback 4 that is new"));
-    assert.ok(visible(body).includes(block("admin.md", "總覽與待辦數")[1]!.replace("{N}", "4")), visible(body));
+    assert.ok(visible(body).includes(`${amount(TOTAL, 4)}${ZONE}`), visible(body));
   });
 
   test("with more than a page of them, it has the newest 50 and links to the list", async () => {
@@ -493,8 +504,8 @@ describe("the overview", () => {
     await worker.failConnectionLog("list");
     try {
       const body = await overview();
-      assert.deepEqual(boxes(body).slice(0, 3), ["收過卡 照常", `${NEW_FEEDBACK} ${UNREADABLE}`, `${PENDING} ${UNREADABLE}`]);
-      assert.ok(visible(body).includes(`${RECENT} ${UNREADABLE}。`), visible(body));
+      assert.deepEqual(boxes(body).slice(0, 3), [`${TAKING} ${TAKEN}`, `${NEW_FEEDBACK} ${UNREADABLE}`, `${PENDING} ${UNREADABLE}`]);
+      assert.ok(visible(body).includes(`${RECENT} ${READ_ERROR}`), visible(body));
       // The switch is there to be turned while the feedback cannot be read.
       const page = await ask("/admin/card-proofs");
       assert.equal(page.status, 200);
@@ -509,7 +520,7 @@ describe("the overview", () => {
     await worker.overloadCardProofsSwitch(true);
     try {
       const body = await overview();
-      assert.equal(boxes(body)[0], "收過卡 讀不到");
+      assert.equal(boxes(body)[0], `${TAKING} ${UNREADABLE}`);
       assert.ok(visible(body).includes("過卡 讀不到"));
     } finally {
       await worker.overloadCardProofsSwitch(false);
