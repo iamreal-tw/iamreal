@@ -123,7 +123,8 @@ p { margin: 0 0 6px; }
   font-weight: var(--weight-heading);
   white-space: nowrap;
 }
-#sections > time { display: block; margin: 4px 20px; text-wrap: balance; }
+#sections > time { display: block; margin: 4px 20px; word-break: keep-all; }
+.side li > a:has(> .badge) { flex-wrap: wrap; row-gap: 0; }
 #sections > time, .side .hint { color: var(--mute); font-size: var(--tool-size-small); }
 .side .hint { margin-left: auto; }
 .side [aria-current] .hint { color: inherit; }
