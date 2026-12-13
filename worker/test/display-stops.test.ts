@@ -267,6 +267,14 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   });
   const get = async (path: string) => (await worker.fetch(path)).text();
   const advance = (seconds: number) => worker.setClock(new Date(time.getTime() + seconds * 1000));
+  const readAccounts = async (query = "") => {
+    const response = await worker.fetch(`${origin}/admin/accounts/data${query}`, { headers: { "Cf-Access-Jwt-Assertion": jwt, Origin: origin } });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const details = () => readAccounts("?username=%40Alice");
+  assert.deepEqual(await readAccounts(), []);
+  assert.deepEqual(await details(), { username: "alice", setting: null, visible: [CARD_A] });
   const lookup = "/threads/@alice";
   const display = (body: object) => worker.fetch("/api/v1/account-display", { method: "POST", body: JSON.stringify(body) });
   assert.equal((await display({ account: "alice", short_id: CARD_A })).status, 400);
@@ -292,6 +300,9 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   await advance(60);
   await mustSubmit(worker, await sub(worker, b, root, "threads:alice"), "threads first");
   assert.deepEqual(await (await display({ account: "alice" })).json(), { selection: "none" });
+  const setting = { only: null, date: "2026-11-21" };
+  assert.deepEqual(await readAccounts(), [{ username: "alice", ...setting }]);
+  assert.deepEqual(await details(), { username: "alice", setting, visible: [] });
   const hidden = await get(lookup);
   assert.doesNotMatch(hidden, /1601|\/post\//);
   wantLines(hidden, [lookupCopy[0]!.replace("2026-11-20", "2026-11-21"), lookupCopy[2]!]);
@@ -340,6 +351,7 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   assert.equal((await turn("clear", { setting_id: firstSetting, phase: "apply", verified_reply: "yes" })).status, 409);
   await advance(180);
   assert.deepEqual(await (await display({ account: "alice" })).json(), { selection: "only", visible_card: a });
+  assert.deepEqual(await details(), { username: "alice", setting: { ...setting, only: CARD_A }, visible: [CARD_A] });
   const chosen = await get(lookup);
   assert.ok(chosen.includes(`/p/${CARD_A}`));
   assert.ok(!chosen.includes(`/p/${CARD_B}`));
@@ -358,6 +370,7 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   assert.equal((await set(CARD_B)).status, 303);
   await advance(300);
   assert.deepEqual(await (await display({ account: "alice" })).json(), { selection: "only", visible_card: null });
+  assert.deepEqual(await details(), { username: "alice", setting: { ...setting, only: CARD_B }, visible: [] });
   const blockedByDocument = await get(lookup);
   assert.ok(!blockedByDocument.includes(`/p/${CARD_B}`), "the owner's selection cannot override an official document");
   assert.ok(!blockedByDocument.includes(CARD_B), "the lookup must not print the suppressed card's short ID");

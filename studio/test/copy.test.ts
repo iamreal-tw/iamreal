@@ -490,8 +490,11 @@ test("the privacy statement the sign-up page links to is the site's of this stud
 const REVIEW = "審核頁";
 /** The sidebar and local navigation that every review page starts with. */
 const reviewBar = (): string => {
-  const [title, ...sections] = block("admin.md", "側欄和總覽的審核件數").slice(0, 7);
-  return title! + SETTING.host + sections.join("") + block(COPY, REVIEW, 0).join("");
+  const [title, overview, feedback, review, faces, arrange, proofs] = block("admin.md", "側欄和總覽的審核件數");
+  const [production, , menu, daily, accounts, gallery, designers, system, redact] = block("admin.md", "分組導覽");
+  return [title, production, SETTING.host, menu, overview, daily, feedback, accounts, gallery, faces, arrange,
+    block("admin.md", "作品巡查")[0], designers, review, system, proofs, block("display-stops.md", "管理後台")[0], redact,
+    ...block(COPY, REVIEW, 0)].join("");
 };
 /** 2026-12-01 03:04 UTC, which is 11:04 in Taiwan: when the copy file's example signed up. */
 const SIGNED_UP = Date.UTC(2026, 11, 1, 3, 4);
@@ -548,7 +551,7 @@ test("no review page has a script, an inline style or a handler, and each loads 
     assert.deepEqual([...page.matchAll(/(?:src|action)="([^"]*)"/g)].map((m) => m[1]).filter((u) => !u!.startsWith("/")), []);
     assert.deepEqual(
       [...page.matchAll(/href="([^"]*)"/g)].map((m) => m[1]).filter((u) => !u!.startsWith("/")),
-      ["/admin/", "/admin/feedback", "/admin/faces", "/admin/face-settings", "/admin/card-proofs"].map((path) => `https://admin.iamreal.tw${path}`),
+      ["/admin/", "/admin/feedback", "/admin/accounts", "/admin/faces", "/admin/face-settings", "/admin/patrol", "/admin/card-proofs", "/admin/display-stops", "/admin/redactions"].map((path) => `https://admin.iamreal.tw${path}`),
     );
   }
 });

@@ -500,7 +500,9 @@ test("review lists share the admin sidebar, stylesheet and current section", asy
     assert.match(body, /href="\/admin\/admin\.css"/);
     assert.match(body, /class="side"/);
     assert.match(body, /href="\/admin\/" aria-current="true"[^>]*>審核/);
-    for (const link of ["/admin/", "/admin/feedback", "/admin/faces", "/admin/face-settings", "/admin/card-proofs"]) {
+    assert.match(body, /class="environment">測試</);
+    assert.doesNotMatch(body, /<script|accounts\.(js|css)/);
+    for (const link of ["/admin/", "/admin/feedback", "/admin/accounts", "/admin/faces", "/admin/face-settings", "/admin/patrol", "/admin/card-proofs", "/admin/display-stops", "/admin/redactions"]) {
       assert.ok(body.includes(`href="https://test-admin.iamreal.tw${link}"`), link);
     }
   }

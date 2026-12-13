@@ -16,8 +16,7 @@
 // the API says it stopped, and the public file has the two lines.
 //
 // Before that, every page of the admin at a desktop's width and at a phone's
-// (#645, #931): none scrolls sideways (the sidebar, a row above the page at
-// the phone's, may on its own), and each is saved as a screenshot
+// (#645, #931): none scrolls sideways, and each is saved as a screenshot
 // (test-output/worker-admin/screens/). What they show is made up here, a few
 // feedback in each state and two faces.
 //
@@ -37,6 +36,8 @@ import { fileURLToPath } from "node:url";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { darkPicture, lightPicture, smallPicture } from "../../worker/test/face-pictures.ts";
 import { startWorker } from "../../worker/test/harness.ts";
+import { block } from "../../worker/test/copy.ts";
+import { CARD_A, cardStarting, pagesWorld, r } from "../../worker/test/pages.ts";
 import { START } from "../../worker/test/records.ts";
 import { Browser, type Page } from "./e2e/cdp.ts";
 
@@ -398,7 +399,7 @@ try {
   await page.goto(`${ORIGIN}/admin/card-proofs`);
   const paused = async (): Promise<unknown> => ((await (await worker.fetch("/api/v1/config")).json()) as { paused: unknown }).paused;
   const cardProofsBeyondWindow = (): Promise<number> =>
-    page.eval<number>(`document.querySelector('.side a[href="/admin/card-proofs"]').getBoundingClientRect().right - document.documentElement.clientWidth`);
+    page.eval<number>(`[...document.querySelectorAll('.side a[href="/admin/card-proofs"]')].find(a => a.getClientRects().length).getBoundingClientRect().right - document.documentElement.clientWidth`);
   for (const [button, reason, after] of [["停止收過卡", "獨立驗證沒有通過，先停下來查。", "現在停止收過卡"], ["恢復收過卡", "查完了。", "現在照常收過卡"]] as const) {
     await page.type('input[name="reason"]', reason);
     await loads(page, () => page.clickButton(button));
@@ -416,6 +417,7 @@ try {
       const counts = await worker.fetch("/__test/studio/review-counts", { method: "POST", body: JSON.stringify({ registrations: 2, works: 4 }) });
       check(counts.ok && (await counts.json()) === true, "the studio's review counts are recorded for the overview");
       await page.goto(`${ORIGIN}/admin/`);
+      await page.click(".side .menu");
       const sidebar = await page.text(".side");
       check(sidebar.includes("審核") && sidebar.includes("收到時間"), "phone: the sidebar includes the review counts and received time", sidebar);
       const right = await cardProofsBeyondWindow();
@@ -428,6 +430,93 @@ try {
   const file = (await worker.files()).find((f) => f.key === "card-proof-pauses.jsonl");
   const lines = file === undefined ? [] : new TextDecoder().decode(file.bytes).trim().split("\n").map((l) => (JSON.parse(l) as { action: string; reason: string }));
   check(JSON.stringify(lines.map((l) => [l.action, l.reason])) === JSON.stringify([["pause", "獨立驗證沒有通過，先停下來查。"], ["resume", "查完了。"]]), "the public file has a line for each", JSON.stringify(lines));
+  // The lookup never leaves the admin. Start with a declaration without a setting.
+  await worker.setVerifier("stand-in");
+  await pagesWorld(worker, "2026-11-20", [r("2026-11-20", cardStarting(CARD_A), "threads:alice")]);
+  await worker.setAccessCerts(certsOf(key));
+  const assertion = await accessJwt(key, maintainerClaims(START));
+  await page.send("Network.setExtraHTTPHeaders", { headers: { "Cf-Access-Jwt-Assertion": assertion } });
+  const start = browser.requests.length;
+  const list = block("admin.md", "帳號顯示管理");
+  const panel = block("admin.md", "帳號顯示管理", 1);
+  const keyPress = async (key: string, code: number) => {
+    for (const type of ["rawKeyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code });
+  };
+  const expectPanel = async (line: string) => {
+    await page.waitFor(`document.querySelector("dialog[open]")?.innerText.includes(${JSON.stringify(line)})`, line, 5000);
+    check((await sideways()) === 0, "the panel fits the viewport");
+  };
+  const accounts = ORIGIN + "/admin/accounts";
+  await width(1440);
+  await page.goto(accounts);
+  await page.waitFor('document.querySelector(".empty")', "the empty settings list", 5000);
+  check((await page.text()).includes(list[12]!), "the active list starts empty");
+  await page.type("#username", "@alice");
+  await page.click(".search button");
+  await expectPanel(panel[1]!);
+  check((await page.text("dialog")).includes(CARD_A), "an unset account lists its visible proof");
+  await shot("accounts-unset-desktop.png");
+  await keyPress("Escape", 27);
+  check(await page.eval("document.activeElement.id === 'username'"), "Escape returns focus to the search field");
+
+  const saved = await worker.fetch(ORIGIN + "/admin/display-stops/set", {
+    method: "POST", redirect: "manual", headers: { "Cf-Access-Jwt-Assertion": assertion, Origin: ORIGIN },
+    body: new URLSearchParams({ username: "@alice", only: CARD_A, choice: "only", expected: "", verified_reply: "yes", phase: "apply" }),
+  });
+  must(saved.status === 303, "the existing form sets the selection");
+  const filter = async (value: string) => page.eval(`(() => {
+    const select = document.querySelector("select");
+    select.value = "${value}";
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  })()`);
+  for (const [w, device] of [[1440, "desktop"], [390, "phone"]] as const) {
+    await width(w);
+    await page.goto(accounts);
+    await page.waitFor('document.querySelector("button.columns")', "the active account", 5000);
+    if (w === 390) {
+      await page.click(".side .menu");
+      check((await page.text(".side")).includes(block("admin.md", "分組導覽")[4]!), "phone: expand navigation");
+      await shot("accounts-menu-phone.png");
+      await page.click(".side .menu");
+    }
+    await filter("none");
+    check((await page.text()).includes(list[13]!), "filter excludes the single selection");
+    await filter("only");
+    await shot(`accounts-list-${device}.png`);
+    await page.eval('document.querySelector("button.columns").focus()');
+    await keyPress("Enter", 13);
+    await expectPanel(panel[2]!);
+    check(await page.eval('document.activeElement.id === "account-title"'), "focus moves to the panel heading");
+    const body = await page.text("dialog");
+    check(body.split(CARD_A).length === 3 && body.includes("2026-11-20") && body.includes(panel[4]!.replace("{count}", "1")), "the selection and visible proofs are separate", body);
+    await shot(`accounts-detail-${device}.png`);
+    await page.click("dialog header button");
+    check(await page.eval('document.activeElement.matches("button.columns") && document.querySelector("select").value === "only"'), "closing restores the row and preserves the filter");
+    await worker.overloadProofLog(true);
+    await page.click("button.columns");
+    await expectPanel(panel[6]!);
+    check(!(await page.text("dialog")).includes(panel[5]!), "read failure does not say zero proofs");
+    await shot(`accounts-error-${device}.png`);
+    await worker.overloadProofLog(false);
+    await page.click(".failure button");
+    await expectPanel(panel[2]!);
+    await page.click("dialog header button");
+    // A short viewport puts the trigger below the fold even with one fixture.
+    await page.send("Emulation.setDeviceMetricsOverride", { width: w, height: 280, deviceScaleFactor: 1, mobile: w < 600 });
+    const offset = () => page.eval<number>('window.scrollY + document.querySelector(".workspace").scrollTop');
+    await page.eval('document.querySelector("button.columns").focus(); document.querySelector("button.columns").scrollIntoView({block:"center"})');
+    const top = await offset();
+    await keyPress("Enter", 13);
+    await expectPanel(panel[2]!);
+    await keyPress("Escape", 27);
+    check(top > 0 && await offset() === top, device + ": return to the same scroll position", top + " / " + await offset());
+  }
+  await width(1440);
+  await page.type("#username", "<img src=x>");
+  await page.click(".search button");
+  await expectPanel(list[17]!);
+  check(await page.eval('!document.querySelector("dialog img") && document.querySelector("dialog").textContent.includes("<img src=x>")'), "input remains plain text");
+  check(browser.requests.slice(start).every(req => req.url.startsWith(ORIGIN + "/admin/") || req.url === ORIGIN + "/favicon.ico"), "no external requests", browser.requests.slice(start).map(req => req.url).join(", "));
 } finally {
   await browser?.close();
   await worker.close();

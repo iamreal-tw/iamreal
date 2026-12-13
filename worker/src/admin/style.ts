@@ -22,7 +22,7 @@
 // used: it is the default card face's only. The parts of a page are set apart
 // by lines, not boxes (線).
 //
-// The page has no script and no inline style (headers.ts, ADMIN_HEADERS):
+// The shared controls work without script or inline style:
 // a radio that is chosen is drawn by `:has(:checked)`.
 
 /** The style sheet of the admin. */
@@ -50,7 +50,7 @@ export const ADMIN_CSS = `:root {
   --tool-size-number: 22px;
   --tool-size-input-phone: 16px;
   --tool-leading: 1.5;
-  --tool-side: 192px;
+  --tool-side: 212px;
   --tool-gutter: 24px;
   --tool-gutter-phone: 12px;
   --tool-control: 34px;
@@ -78,6 +78,7 @@ a:hover { color: var(--you-hover); }
 
 a:focus-visible,
 button:focus-visible,
+select:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 summary:focus-visible {
@@ -91,9 +92,14 @@ h2 { font-size: var(--tool-size); margin: 0 0 8px; }
 p { margin: 0 0 6px; }
 
 /* The sidebar, and the page beside it. */
-.side { border-right: 1px solid var(--line); background: var(--soft); }
-.side > .place { margin: 0; padding: 16px 16px 12px; color: var(--ink); font-weight: var(--weight-heading); }
-.side > ul { position: sticky; top: 0; list-style: none; margin: 0; padding: 4px 8px; }
+.side { position: sticky; top: 0; height: 100dvh; overflow: auto; border-right: 1px solid var(--line); background: var(--soft); }
+.place { display: flex; align-items: center; justify-content: space-between; padding: 24px 20px 16px; font-weight: var(--weight-heading); font-size: 17px; }
+.environment { padding: 2px 6px; border: 1px solid var(--mute); border-radius: var(--radius); font-size: var(--tool-size-small); vertical-align: middle; }
+.side .host { margin-top: 6px; }
+.side .menu, .side .quick { display: none; }
+.side h2 { margin: 20px 20px 4px; color: var(--mute); font-size: var(--tool-size-small); font-weight: 500; }
+.side ul { list-style: none; margin: 0; padding: 0 12px; }
+#sections { padding-bottom: 16px; }
 .side li > a {
   display: flex;
   align-items: center;
@@ -348,15 +354,16 @@ button:hover { background: var(--you-hover); border-color: var(--you-hover); }
 
 @media (width < 760px) {
   body { display: block; }
-  /* The sidebar is a row above the page, which scrolls sideways on its own when it does not fit. */
-  .side { border-right: none; border-bottom: 1px solid var(--line); }
-  .side > .place { padding: 8px var(--tool-gutter-phone) 0; font-size: var(--tool-size-small); }
-  .host { display: inline; }
-  .side > ul { display: flex; position: static; gap: 2px; padding: 4px 6px; overflow-x: auto; }
-  .side li { flex: none; }
-  .side li > a { min-height: var(--min-target); padding: 0 6px; gap: 3px; }
-  .side li > a:has(> .badge) { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; padding-block: 4px; }
-  .side li > a > time { max-inline-size: 6em; }
+  .side { position: static; height: auto; border-right: none; border-bottom: 1px solid var(--line); }
+  .place { padding: 6px 16px; font-size: var(--tool-size); }
+  .side .host { margin: 0; }
+  .side .quick, .side .menu { display: flex; align-items: center; gap: 4px; min-height: var(--min-target); cursor: pointer; }
+  .side .menu { position: relative; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
+  .side .menu input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+  .side .menu:has(:focus-visible) { outline: var(--focus-ring) solid var(--ink); }
+  .side .menu:has(:checked) { background: var(--ink); color: var(--bg); }
+  .side:not(:has(:checked)) #sections { display: none; }
+  .side li > a { min-height: var(--min-target); }
   .badge { padding: 0 4px; }
   main { padding: 12px var(--tool-gutter-phone) 40px; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }

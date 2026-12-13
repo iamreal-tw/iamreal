@@ -57,7 +57,7 @@ export const SCRIPT_PAGE_HEADERS: Readonly<Record<string, string>> = {
 };
 
 /**
- * Sent with everything the admin answers (src/admin/; ADR-0041, "後台本身的
+ * Defaults for everything the admin answers (src/admin/; ADR-0041, "後台本身的
  * 攻擊面"), besides EVERY_RESPONSE: what a stranger wrote is on its pages, so
  * they are as strict as the visitors' and stricter.
  *
@@ -83,6 +83,14 @@ export const ADMIN_HEADERS: Readonly<Record<string, string>> = {
   "Cross-Origin-Opener-Policy": "same-origin",
   "X-Robots-Tag": "noindex",
 };
+
+/** Only the account workspace needs script and fetch. Name both files explicitly, including the local test server's port. */
+export function accountHeaders(origin: string): Record<string, string> {
+  return {
+    ...ADMIN_HEADERS,
+    "Content-Security-Policy": `${ADMIN_HEADERS["Content-Security-Policy"]}; script-src ${origin}/admin/accounts/app.js; connect-src ${origin}/admin/accounts/data`,
+  };
+}
 
 /**
  * The data domain of each kind of proof log (ADR-0027, ADR-0028): where its

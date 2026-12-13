@@ -37,6 +37,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { transformSync } from "esbuild";
 import { experimental_readRawConfig, unstable_readConfig } from "wrangler";
 import { parseDay } from "iamreal-protocol/date.ts";
 import { type AdminSetting, adminSettingProblem } from "../src/admin/setting.ts";
@@ -227,8 +228,26 @@ export const PAGE_ADDRESSES: readonly string[] = [
 ];
 
 export function checkAddresses(b: BuildContents): void {
+  // React's DOM namespaces and error messages and Tailwind's copyright
+  // notice are literals, not Worker destinations. Match the entire rebuilt
+  // string in wrangler's esbuild spelling before separating the two checks.
+  const assets = JSON.parse(readFileSync(join(REPO, "worker/src/admin/accounts.json"), "utf8")) as { script: string; css: string };
+  assert.deepEqual(urlsIn(assets.script), [
+    "http://www.w3.org/1998/Math/MathML",
+    "http://www.w3.org/1999/xlink",
+    "http://www.w3.org/2000/svg",
+    "http://www.w3.org/XML/1998/namespace",
+    "https://react.dev/errors/",
+  ]);
+  assert.deepEqual(urlsIn(assets.css), ["https://tailwindcss.com"]);
+  let code = b.code;
+  for (const content of [assets.script, assets.css]) {
+    const literal = transformSync(`var x = ${JSON.stringify(content)}`).code.trim().slice("var x = ".length, -1);
+    assert.ok(code.includes(literal), "the deploy build embeds the exact account asset");
+    code = code.replace(literal, '""');
+  }
   assert.deepEqual(
-    urlsIn(b.code),
+    urlsIn(code),
     [...addressesInCrlReadme(), ...PAGE_ADDRESSES, "http://container", "http://container/crl-tree", "http://container/health"].sort(),
     "the deploy build may contact the internal Container, MOICA, and the page destinations",
   );

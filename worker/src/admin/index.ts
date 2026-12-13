@@ -12,7 +12,7 @@
 //   2. Its Access JWT is a maintainer's or the AI's (access.ts), or 403.
 //   3. Its method and path are a route of ADMIN_ROUTES (routes.ts), or 404.
 //   4. The route is one the JWT's kind may ask (its `who`), or 403.
-//   5. A route that changes something takes no request a browser says another
+//   5. A change or a same-origin resource takes no request a browser says another
 //      site sent, by `Sec-Fetch-Site` and `Origin`, and a maintainer's only
 //      if it has one of them (`fromThisSite`), or 403: another site cannot
 //      press a button for a maintainer who is logged in.
@@ -36,6 +36,8 @@ import { REASON_MOST, type Turn, cardProofsSwitchOf, isReason } from "../card-pr
 import { isPauseReason, proofLogSettingsOf } from "../settings.ts";
 import { SITE_HOSTS } from "../site-hosts.ts";
 import { removeFromLocalCache } from "../local-cache.ts";
+import { pageDataOfProofLog } from "../page-data.ts";
+import { isThreadsUsername, prefixes } from "../pages/proof.ts";
 import { publicSiteRoot } from "../pages/layout.ts";
 import { facePagePath } from "../pages/face-links.ts";
 import { thumbnailOf } from "../face-copies.ts";
@@ -44,14 +46,16 @@ import { OFFICIAL } from "../generated-id.ts";
 import { cardFacesOf } from "../card-faces.ts";
 import { facesOf, listFace } from "../faces.ts";
 import { SCREENSHOTS_MOST } from "../feedback-limits.ts";
-import { ADMIN_HEADERS, ADMIN_THUMBNAIL_CACHE, EVERY_RESPONSE } from "../headers.ts";
+import { accountHeaders, ADMIN_HEADERS, ADMIN_THUMBNAIL_CACHE, EVERY_RESPONSE } from "../headers.ts";
 import { readPng } from "../png-read.ts";
 import { type Identity, identityOf } from "./access.ts";
 import { ISSUE, type Listed, MOST_ISSUES, type Marks, NAME, deleteFeedback, isState, glanceOf, listFeedback, markFeedback, readFeedbackOf, readScreenshot, receivedOf, relatedReports, reportedFaceCode, setState } from "./feedback-store.ts";
 import { SERIES_PROBLEMS, SETTING_PROBLEMS, arrangePage, faceIdIn, listId } from "./arrange-page.ts";
 import { BASIS_LIMIT, isSubmission } from "../face-hold.ts";
 import { AUTHORIZATION_REQUIRED, type FaceForm, PICTURE_NOT_MOVED, RELIST_PROBLEMS, RELIST_TOPIC, UNLIST_REASON_REQUIRED, facesPage, listFacePage, listProblem, relistPage, unconfirmedFacePage, unlistPage } from "./faces-page.ts";
-import { type Frame, sectionOf } from "./frame.ts";
+import assets from "./accounts.json" with { type: "json" };
+import { html } from "../pages/html.ts";
+import { type Frame, layout, sectionOf } from "./frame.ts";
 import { type ListItem, type Switches, cardProofsOf, cardProofsPage, deletion, feedbackPage, type Marked, listPage, noPage, overviewPage, problemPage } from "./pages.ts";
 import { patrolQueue, resolveConcern } from "./face-patrol.ts";
 import { patrolPage, staleCasePage } from "./patrol-page.ts";
@@ -450,6 +454,32 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     return page(200, overviewPage(await frameOf(asked, { listed, switches }), { open: open?.length ?? null, items, switches, singleChoiceStops, marked: markedOf(url.searchParams) }, now()));
   },
   "GET /admin/admin.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, ADMIN_CSS),
+  "GET /admin/accounts": async asked => {
+    // Allow bookmarks and links from the studio. Subresources below require same-origin.
+    const site = asked.request.headers.get("Sec-Fetch-Site");
+    const origin = asked.request.headers.get("Origin");
+    if (site === "cross-site" || (origin !== null && origin !== asked.url.origin)) return text(403, "forbidden\n");
+    if (asked.url.search) return text(400, "bad request\n");
+    const body = layout("帳號顯示管理", await frameOf(asked),
+      html`<div id="accounts"><p>讀取中…</p></div>`,
+      html`<link rel="stylesheet" href="/admin/accounts/app.css"><script defer src="/admin/accounts/app.js"></script>`);
+    return new Response(body, { headers: { ...accountHeaders(asked.url.origin), ...EVERY_RESPONSE, "Content-Type": "text/html; charset=utf-8" } });
+  },
+  "GET /admin/accounts/app.js": async ({ url }) => url.search ? text(400, "bad request\n") : answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, assets.script),
+  "GET /admin/accounts/app.css": async ({ url }) => url.search ? text(400, "bad request\n") : answer(200, { "Content-Type": "text/css; charset=utf-8" }, assets.css),
+  "GET /admin/accounts/data": async ({ env, url }) => {
+    const query = url.searchParams;
+    if (!url.search) {
+      const settings = await displayStopsOf(env).ownerSettings();
+      return json(200, settings.map(({ username, only, date }) => ({ username, only, date })));
+    }
+    const input = query.get("username") ?? "";
+    const username = input.replace(/^@/, "").toLowerCase();
+    if (query.size !== 1 || /[^\x00-\x7f]/.test(input) || !isThreadsUsername(username)) return json(400, { error: "invalid_username" });
+    // Use the visitor's read, including official stops, without the page cache.
+    const { owner, cards } = await pageDataOfProofLog(env).account("threads", username);
+    return json(200, { username, setting: owner ?? null, visible: prefixes(cards.map(card => card.scopedId)) });
+  },
   "GET /admin/feedback": async (asked) => {
     const { url, env, who } = asked;
     const filter = viewOf(url.searchParams.get("show"));
@@ -784,7 +814,7 @@ export async function admin(request: Request, env: Env): Promise<Response> {
   if (found === null) return notFound(asking);
   // Every route is a maintainer's (routes.ts): whom this refuses is the AI.
   if (!found.route.who.includes(who.kind)) return text(403, "forbidden\n");
-  if (found.route.changes && !fromThisSite(request, who)) return refusal(asking, 403, "forbidden\n");
+  if ((found.route.changes || found.route.sameOrigin) && !fromThisSite(request, who)) return refusal(asking, 403, "forbidden\n");
   try {
     return await ANSWERS[`${found.route.method} ${found.route.path}` as RouteKey]({ ...asking, name: found.name, n: found.n, code: found.code });
   } catch (e) {

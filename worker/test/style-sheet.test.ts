@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { faceCss } from "../scripts/face-css.ts";
 import { FONT_STYLE_FILE, siteCardCss } from "../scripts/site-files.ts";
+import accounts from "../src/admin/accounts.json" with { type: "json" };
 import { ADMIN_CSS } from "../src/admin/style.ts";
 import { WORKER_DIR } from "./build.ts";
 
@@ -30,6 +31,7 @@ test("the site card properties are regenerated from the face contract", () => {
 /** Each sheet, by what it is, and the names of the values it may set that are no token: the checks of the tokens are the same for both. */
 const SHEETS: readonly (readonly [string, string, RegExp | null])[] = [
   ["site/pages.css", css, null],
+  ["the account workspace with the shared frame", withoutComments(ADMIN_CSS + accounts.css), /^--tool-[a-z-]+$/],
   ["the admin's (src/admin/style.ts)", withoutComments(ADMIN_CSS), /^--tool-[a-z-]+$/],
 ];
 
