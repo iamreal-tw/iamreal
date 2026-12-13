@@ -779,6 +779,7 @@ export function workPage(
     const current = listing?.result === "written" ? listing.current : undefined;
     const state = listing ? current?.state ?? "unknown" : wallState(work, statuses?.get(work.id));
     return listedWorkPage(setting, { ...work, listed: work.listed }, {
+      canRename: selfUnlist && state === "listed" && listing?.result === "written" && !!listing.renameVersion,
       canRestore: selfUnlist && current?.canRestore === true && current.credit === "@" + previewAccount,
       unlistVersion: selfUnlist && listing?.result === "written" ? listing.version : undefined,
       active: state === "listed", proofs, takedownSent, designer, owner: previewAccount, query: wallQuery(wallFilter),
@@ -978,6 +979,32 @@ ${publication ? "" : html`<p class="note">送審之後不能修改。審核的�
 </div>
 </div>
 </div>`, { workspace: true, editor: true });
+}
+
+export function renamePage(setting: StudioSetting, work: Work, query: string, state:
+  | { version: number; invalid?: string }
+  | { operation: string; name: string; retry: boolean }
+  | { refused: true }): string {
+  const path = `/works/${work.id}`;
+  const action = path + "/rename" + query;
+  const hint = "請輸入 1 到 40 個字，不能換行、使用控制字元或在前後加空白。";
+  return page(setting, "修改作品名稱", html`
+${"refused" in state ? html`<p class="problem" role="alert">請回到作品頁確認目前的名稱和上架狀態。</p>`
+    : "operation" in state ? html`<p role="status">改名結果尚未確認。</p>
+<p>新名稱：${state.name}</p>
+<form class="unlist-actions" method="post" action="${action}">
+<input type="hidden" name="operation" value="${state.operation}">
+${state.retry ? html`<button type="submit" name="action" value="retry">重試這次改名</button>`
+    : html`<button type="submit" name="action" value="check">查詢改名結果</button>`}
+</form>` : html`<p>改名後，任何人仍可從公開清單查到舊名稱。</p>
+<form method="post" action="${action}">
+<input type="hidden" name="version" value="${state.version}">
+<label for="new-name">作品名稱</label>
+<input id="new-name" type="text" name="name" value="${state.invalid ?? work.name}" required aria-describedby="name-hint"${state.invalid !== undefined ? html` aria-invalid="true" autofocus` : ""}>
+<p id="name-hint"${state.invalid !== undefined ? html` class="problem" role="alert"` : html` class="note"`}>${hint}</p>
+<button type="submit">確認改名</button>
+</form>`}
+<p><a href="${path}${query}#rename">查看作品</a></p>`);
 }
 
 export function publicationPage(setting: StudioSetting, work: Work, result: "pending" | "retry" | "refused" | "not_mailed", relistQuery?: string): string {

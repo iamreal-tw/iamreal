@@ -548,3 +548,59 @@ test("relisting recovers the original grant after a lost append without another 
     assert.equal(stored.publications.length, 2);
   });
 });
+
+test("rename is owner-only, requires the current listed version and preserves the private detail after a lost reply", async () => {
+  await withWorkers(async backEnd => {
+    const path = await draft();
+    const url = path + "/rename?state=listed";
+    assert.equal((await post(path + "/submit", consent)).status, 303);
+    await studio.mails();
+    assert.ok((await page(path + "?state=listed")).includes(url));
+    const form = await page(url);
+    const [title, warning, label, hint, save, pending, check, retry, newName, refused] = block("studio-publish.md", "修改作品名稱");
+    for (const line of [title, warning, label, hint, save]) assert.ok(form.includes(line!), line);
+    const edit = { version: "1", name: "夏夜" };
+    await studio.setBackEnd(null);
+    const other = await signup("bob");
+    const waiting = await signup("carol", false);
+    await studio.setBackEnd("real");
+    assert.equal((await post(url, edit, other)).status, 404);
+    assert.equal((await post(url, edit, waiting)).headers.get("location"), "/");
+    await studio.setSettings({ REVIEW });
+    assert.ok(!(await page(path)).includes("/rename"));
+    assert.equal((await post(url, edit)).status, 404);
+    await studio.setSettings(enabled);
+    for (const name of ["", " 前", "後 ", "甲\n乙", "🌙".repeat(41)]) {
+      const res = await post(url, { ...edit, name });
+      assert.equal(res.status, 400);
+      assert.ok((await res.text()).includes(hint!));
+    }
+    assert.equal((await post(url, { ...edit, shade: "deep" })).status, 400);
+    const stale = await post(url, { ...edit, version: "2" });
+    assert.equal(stale.status, 409);
+    assert.ok((await stale.text()).includes(refused!));
+    await backEnd.faces.failWrites("unconfirmed");
+    try {
+      assert.ok((await (await post(url, edit)).text()).includes(pending!));
+    } finally {
+      await backEnd.faces.failWrites(false);
+    }
+    const reopened = await page(path);
+    assert.ok(reopened.includes(check!) && reopened.includes(newName!));
+    const operation = /name="operation" value="([0-9a-f]+)"/.exec(reopened)![1]!;
+    const before = (await backEnd.files("faces/index.jsonl"))[0]!.bytes;
+    assert.ok((await (await post(url, { operation, action: "check" })).text()).includes(retry!));
+    assert.equal((await backEnd.faces.now()).faces[0]!.name, "夜晚");
+    assert.equal((await post(url, { operation, action: "retry" })).headers.get("location"), path + "?state=listed#rename");
+    assert.deepEqual((await backEnd.files("faces/index.jsonl"))[0]!.bytes, before);
+    assert.equal((await backEnd.faces.now()).faces[0]!.name, edit.name);
+    assert.ok((await page(path)).includes("<h1>夏夜</h1>"));
+    assert.ok((await page("/")).includes(edit.name));
+    assert.equal((await post(url, { ...edit, name: "春" })).status, 409);
+    assert.equal((await post(url, { version: "2", name: "🌙".repeat(40) })).status, 303);
+    assert.equal((await post(path + "/takedown", { version: "1", action: "confirm" })).status, 303);
+    assert.ok(!(await page(path)).includes("/rename"));
+    assert.equal((await post(url, { ...edit, version: "4" })).status, 409);
+    assert.deepEqual(await studio.mails(), []);
+  });
+});

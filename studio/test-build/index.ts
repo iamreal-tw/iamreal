@@ -68,6 +68,7 @@ type BackEndDoes = StudioListing | { readonly release: StudioListing } | "throws
 let backEndDoes: BackEndDoes = null;
 const published = new Map<string, StudioWork | Publication>();
 const removed = new Map<string, string>();
+const nameVersions = new Map<string, number>();
 const listingTimes = new Map<string, string>();
 const asked: unknown[] = [];
 const reviewCounts: unknown[] = [];
@@ -88,6 +89,7 @@ async function fakeListing(work: StudioWork | Publication): Promise<StudioListin
   const code = ("code" in work ? work.code : null) ?? "d-standin0";
   const at = `${now().toISOString().slice(0, 19)}Z`;
   published.set(code, work);
+  nameVersions.set(code, 1);
   removed.delete(code);
   listingTimes.set(code, at);
   return { came: "listed", code, series: work.series === null ? null : "code" in work.series ? work.series.code : "s-standin0", picture: `faces/${sha256}.png`, at };
@@ -120,7 +122,7 @@ const backEnd: AskedByStudio = {
       current: { state: "unlisted", by: "designer", at: removed.get(code)!, reason: "requested",
         ...(testSettings.TEST_HOLD || !work ? { restriction: "copyright" as const, canRestore: false as const } : { canRestore: true as const, restoreVersion: "a".repeat(64),
           credit: "@" + work.threads, name: work.name, seriesName: work.series && "name" in work.series ? work.series.name : null, categories: work.categories }) } };
-    return { result: "written", first: { code, at, picture: `faces/${sha256}.png`, series: null }, version: 1, current: { state: "listed", at, canRestore: false } };
+    return { result: "written", first: { code, at, picture: `faces/${sha256}.png`, series: null }, version: 1, ...(work && { renameVersion: nameVersions.get(code)! }), current: { state: "listed", at, canRestore: false } };
   },
   async proofsUsingFace(code, withStatus) {
     if (removed.has(code)) return { listedAt: null, proofs: [] };
@@ -128,6 +130,19 @@ const backEnd: AskedByStudio = {
     const proofs = code === "d-standin0" ? [{ username: "alice", shortId: "7K2Q9FM4XD" }] : [];
     const listedAt = typeof testSettings.TEST_USAGE_AT === "string" ? testSettings.TEST_USAGE_AT : listingTimes.get(code) ?? null;
     return withStatus ? { listedAt, proofs } : proofs;
+  },
+  async rename(query) {
+    asked.push({ method: "rename", ...query });
+    if (testSettings.TEST_RENAME_LOST) throw new Error("no answer");
+    const work = published.get(query.code);
+    if (!work || removed.has(query.code) || query.version !== nameVersions.get(query.code)) return { result: "refused" };
+    published.set(query.code, { ...work, name: query.name });
+    nameVersions.set(query.code, query.version + 1);
+    return { result: "written", version: query.version + 1, name: query.name };
+  },
+  async renameStatus(query) {
+    asked.push({ method: "renameStatus", ...query });
+    return { result: "not_written" };
   },
   async unlist(query) {
     asked.push({ method: "unlist", ...query });

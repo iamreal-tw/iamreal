@@ -51,7 +51,7 @@ import { proofLogOf } from "./proof-log.ts";
 import { type PictureFace, pictureFaceOf } from "./pages/proof-card.ts";
 import { PngRefused, readPng } from "./png-read.ts";
 import type { Pixels } from "./raster.ts";
-import { publicationEdition, type RelistGrant, type RelistRequest, type RelistQuery, type RelistStatus, unlistOperation, type Unlisting, type UnlistStatus } from "./studio-listing.ts";
+import { publicationEdition, renameOperation, type Rename, type RenameStatus, type RelistGrant, type RelistRequest, type RelistQuery, type RelistStatus, unlistOperation, type Unlisting, type UnlistStatus } from "./studio-listing.ts";
 import type { CurrentListing, DesignerThreadsChange, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, StudioListing, StudioRefusal, StudioWork, Topic } from "./studio-listing.ts";
 
 // A null setting belongs to a category from before #1497. Match by stable
@@ -68,7 +68,9 @@ const thisSecond = (): string => `${now().toISOString().slice(0, 19)}Z`;
  * Count only this code's changes in the same snapshot. A lost append can
  * leave duplicate list lines before the SQL commit: use the last one
  * before the first unlisting as the original receipt. */
-function listingHistory(text: string, code: string) {
+function listingHistory(text: string, code: string, expected?: number) {
+  let renameVersion = 0;
+  let nextUpdate: Extract<FaceLine, { action: "update" }> | undefined;
   let at: string | null = null;
   let version = 0;
   let original: Extract<FaceLine, { action: "list" }> | undefined;
@@ -76,7 +78,10 @@ function listingHistory(text: string, code: string) {
   for (const raw of text.split("\n")) {
     if (raw === "") continue;
     const line = JSON.parse(raw) as FaceLine;
-    if ((line.action !== "list" && line.action !== "unlist") || line.code !== code) continue;
+    if ((line.action !== "list" && line.action !== "unlist" && line.action !== "update") || line.code !== code) continue;
+    if (line.action === "update" && renameVersion === expected) nextUpdate = line;
+    renameVersion++;
+    if (line.action === "update") continue;
     version++;
     if (line.action === "unlist") removed = true;
     else if (!removed) {
@@ -84,7 +89,7 @@ function listingHistory(text: string, code: string) {
       at = line.time;
     }
   }
-  return { at, version, original };
+  return { at, version, original, renameVersion, nextUpdate };
 }
 
 interface FaceRow extends Record<string, SqlStorageValue> {
@@ -178,6 +183,7 @@ const TABLES = [
     operation TEXT PRIMARY KEY, code TEXT NOT NULL, designer TEXT NOT NULL, version INTEGER NOT NULL,
     restore_version TEXT NOT NULL, fingerprint TEXT NOT NULL, listed_at TEXT
   ) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS pending_face_rename (id INTEGER PRIMARY KEY CHECK (id = 1), request TEXT NOT NULL, line TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS refused_publications (
     operation TEXT PRIMARY KEY, work TEXT NOT NULL, designer TEXT NOT NULL, revision INTEGER NOT NULL
   ) WITHOUT ROWID`,
@@ -226,6 +232,7 @@ export class Faces extends DurableObject<Env> {
 
   #one<T>(change: () => Promise<T>): Promise<T> {
     const done = this.#changing.then(async () => {
+      await this.#recoverRename();
       await this.#recoverFaceChange();
       return change();
     });
@@ -486,13 +493,15 @@ export class Faces extends DurableObject<Env> {
     const stored = faces.find((f) => f.code === face.code);
     if (!sameListing(stored, face)) return { result: "partial" };
 
-    const { at, version } = listingHistory(text, face.code);
+    const { at, version, renameVersion } = listingHistory(text, face.code);
     if (at === null) return { result: "partial" };
     if (query.at !== null && query.at !== at) return { result: "unknown" };
     const first = { code: face.code, series: face.series, picture: faceKey(face.sha256), at };
     const current = await this.#restorable(face, query.id, version, at);
     if (change !== this.#changing) return { result: "processing" };
-    return { result: "written", first, version, current };
+    const editable = publicationEdition(this.env) && face.unlistedAt === null && !held(this.decision(face.code))
+      && this.#hasOriginal(query.id, face, at);
+    return { result: "written", first, version, current, ...(editable && { renameVersion }) };
   }
 
   #lastRemoval(code: string) {
@@ -761,6 +770,113 @@ export class Faces extends DurableObject<Env> {
     }
     this.#sql.exec("INSERT INTO designers (designer, threads) VALUES (?, ?) ON CONFLICT(designer) DO UPDATE SET threads = excluded.threads", designer, latest);
     return "saved";
+  }
+
+  #hasOriginal(id: string, face: Face, at: string | null): boolean {
+    const first = this.#publication(id);
+    return !!first && !!at && matchesFirst(first, face) && first.first_at === at && first.licence === "face-terms";
+  }
+
+  async #renameOwner(query: Rename): Promise<string | null> {
+    const { code, designer, version, name, operation } = query;
+    const row = this.#sql.exec<{ work: string | null }>("SELECT work FROM faces WHERE code = ? AND designer = ?", code, designer).toArray()[0];
+    if (!row?.work || operation !== await renameOperation(row.work, designer, code, version, name)) return null;
+    return row.work;
+  }
+
+  /** The next line of this face, at a position bound into the operation,
+   * is the receipt. Never identify a retry by the current name or time. */
+  async #renameState(query: Rename, id: string) {
+    const { code, version, name } = query;
+    const face = this.#ofWork(id);
+    if (!face || face.code !== code || face.designer !== query.designer) return { result: "refused" } as const;
+    if (this.#pendingChange()?.code === code || this.#pendingRemoval(code)) return { result: "unavailable" } as const;
+    const pending = this.#pendingRename();
+    if (pending?.request.code === code) return { result: pending.request.operation === query.operation ? "recover" : "unavailable" } as const;
+    const file = await inTime(this.bucket.get(FACES_KEY));
+    if (!file) return { result: "refused" } as const;
+    const text = await inTime(file.text());
+    const { at, renameVersion, nextUpdate } = listingHistory(text, code, version);
+    const written = nextUpdate?.name === name;
+    if (!this.#hasOriginal(id, face, at) || !sameListing(facesOfLines(text, false).find(f => f.code === code), face) ||
+        !await this.#intact(face)) return { result: written ? "unavailable" : "refused" } as const;
+    const latest = { name: face.name, version: renameVersion };
+    if (written) return { result: "written", ...latest } as const;
+    if (face.unlistedAt !== null || held(this.decision(code))) return { result: "refused" } as const;
+    if (version !== renameVersion || name === face.name) return { result: "stale", ...latest } as const;
+    return { result: "not_written", file, text, face } as const;
+  }
+
+  async renameStatus(query: Rename): Promise<RenameStatus> {
+    const id = await this.#renameOwner(query);
+    if (!id) return { result: "refused" };
+    const change = this.#changing;
+    await change;
+    const status = await this.#renameState(query, id);
+    if (change !== this.#changing) return { result: "unavailable" };
+    return status.result === "not_written" ? { result: "not_written" } : status;
+  }
+
+  async renameByDesigner(query: Rename): Promise<RenameStatus> {
+    const id = await this.#renameOwner(query);
+    if (!id) return { result: "refused" };
+    return this.#one(async () => {
+      const state = await this.#renameState(query, id);
+      if (state.result !== "not_written") return state;
+      const { name, code, version } = query;
+      const update: FaceLine = { time: thisSecond(), action: "update", code, name, series: state.face.series };
+      const line = JSON.stringify(update);
+      this.#sql.exec("INSERT INTO pending_face_rename VALUES (1, ?, ?)", JSON.stringify(query), line);
+      // Keep the writer queue until the conditional PUT settles. A timer
+      // must not let a delayed write overtake a new name.
+      try {
+        const saved = await this.bucket.put(FACES_KEY, state.text + line + "\n", {
+          onlyIf: { etagMatches: state.file.etag }, httpMetadata: { cacheControl: FACES_CACHE, contentType: FACES_TYPE },
+        });
+        if (saved) {
+          this.#finishRename(query);
+          return { result: "written", name, version: version + 1 };
+        }
+      } catch {
+        // A lost acknowledgement is indistinguishable from a failed PUT.
+      }
+      await this.#recoverRename();
+      const checked = await this.#renameState(query, id);
+      return checked.result === "not_written" ? { result: "not_written" } : checked;
+    });
+  }
+
+  #pendingRename() {
+    const row = this.#sql.exec<{ request: string; line: string }>("SELECT request, line FROM pending_face_rename").toArray()[0];
+    return row && { request: JSON.parse(row.request) as Rename, line: row.line };
+  }
+
+  #finishRename({ name, code }: Rename): void {
+    this.ctx.storage.transactionSync(() => {
+      this.#sql.exec("UPDATE faces SET name = ? WHERE code = ?", name, code);
+      this.#sql.exec("DELETE FROM pending_face_rename");
+    });
+  }
+
+  async #recoverRename(): Promise<void> {
+    const pending = this.#pendingRename();
+    if (!pending) return;
+    const { request, line } = pending;
+    const { code, version, name } = request;
+    const id = await this.#renameOwner(request);
+    const face = this.#face(code);
+    const file = await inTime(this.bucket.get(FACES_KEY));
+    if (!file || !id || !face) throw new Error("cannot verify pending rename");
+    const text = await inTime(file.text());
+    const { at, renameVersion, nextUpdate } = listingHistory(text, code, version);
+    const stored = facesOfLines(text, false).find(f => f.code === code);
+    if (renameVersion === version && sameListing(stored, face)) {
+      this.#sql.exec("DELETE FROM pending_face_rename");
+      return;
+    }
+    if (renameVersion !== version + 1 || JSON.stringify(nextUpdate) !== line || !sameListing(stored, { ...face, name }) ||
+        !this.#hasOriginal(id, face, at) || !await this.#intact(face)) throw new Error("cannot reconcile pending rename");
+    this.#finishRename(request);
   }
 
   /** Verify the work behind the public code, including listings from manual review. */
