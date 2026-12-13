@@ -2,6 +2,7 @@ import contract from "../../design/face-contract.json" with { type: "json" };
 import { CHECK_ACCOUNTS } from "../../worker/src/face-check.ts";
 import { threadsFormat } from "../../worker/src/face-list.ts";
 import { ACCOUNT_LINE, ACCOUNT_SIZES, accountCharacterWidth, accountSizesForLength } from "../../worker/src/pages/proof-card.ts";
+import { BATCH_UPLOAD_SCRIPT } from "./batch-upload-script.ts";
 import { listedWorkScript } from "./listed-work-page.ts";
 import { PICTURE_PICKER_SCRIPT, SOURCE_IMAGE_SCRIPT } from "./source-image-script.ts";
 
@@ -16,6 +17,9 @@ export const EDITOR_SCRIPT = String.raw`
 "use strict";
 ${SOURCE_IMAGE_SCRIPT}
 ${PICTURE_PICKER_SCRIPT}
+${BATCH_UPLOAD_SCRIPT}
+const newPictureForm = document.querySelector("#new-picture-form");
+if (newPictureForm && !batchUpload(newPictureForm)) newPicturePicker(newPictureForm);
 ${listedWorkScript(accountWidths, sizesByLength)}
 if (document.querySelector("#work-editor")) {
   const editor = document.querySelector("#work-editor");

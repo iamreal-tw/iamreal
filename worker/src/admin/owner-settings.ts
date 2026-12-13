@@ -10,7 +10,7 @@ import { SITE_HOSTS } from "../site-hosts.ts";
 export const DISPLAY_STOPS_PATH = "/admin/display-stops";
 
 const WORDS = {
-  title: "帳號主人的設定",
+  title: "帳號擁有者的設定",
   audit: "正式文件優先於帳號的設定。每次變更帳號的顯示方式，本網站都會公開一行處置紀錄，只列日期、動作和原因類別。",
   username: "Threads 帳號",
   none: "不在任何島民證明上顯示這個帳號",
@@ -33,7 +33,7 @@ const WORDS = {
   reply: "回覆",
   set: "設定",
   clear: "恢復顯示帳號",
-  saved: `已更新帳號主人的設定。公開頁面會在 ${PROOF_LOG_PAGE_CACHE_SECONDS} 秒內反映這項變更。`,
+  saved: `已更新帳號擁有者的設定。公開頁面會在 ${PROOF_LOG_PAGE_CACHE_SECONDS} 秒內反映這項變更。`,
   wrongForm: "請檢查設定欄位後再試一次。",
   wrongAccount: "請輸入有效的 Threads 帳號。",
   wrongChoice: "請選擇顯示方式。",

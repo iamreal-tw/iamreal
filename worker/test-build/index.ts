@@ -1232,6 +1232,8 @@ export default {
     if (route === "POST /__test/studio/review-counts") {
       return json(await new ForStudio(ctx, deployedEnv).reportReviewCounts(await request.json() as never));
     }
+    if (route === "POST /__test/faces/self-unlist") return json(await new ForStudio(ctx, deployedEnv).unlist(await request.json() as never));
+    if (route === "POST /__test/faces/unlist-status") return json(await new ForStudio(ctx, deployedEnv).unlistStatus(await request.json() as never));
     if (route === "POST /__test/faces/publication-status") return json(await new ForStudio(ctx, deployedEnv).publicationStatus(await request.json() as never));
     if (route === "POST /__test/faces/publish") {
       const work = JSON.parse(decodeURIComponent(request.headers.get("X-Face") ?? ""));
@@ -1275,6 +1277,7 @@ export default {
       return json(await (route.endsWith("unlist") ? facesOf(deployedEnv).unlist(code, new URL(request.url).searchParams.get("reason") ?? "curation") : facesOf(deployedEnv).relist(code, new URL(request.url).searchParams.getAll("category"))));
     }
     const env = testEnv(deployedEnv);
+    if (route === "POST /__test/faces/chosen") return json(await testProofLogOf(env).pageFace(await request.text()));
     if (route === "PUT /__test/faces/chosen") {
       const { scoped_id, face } = (await request.json()) as { scoped_id: string; face: string | null };
       await testProofLogOf(env).testChooseFace(scoped_id, face);

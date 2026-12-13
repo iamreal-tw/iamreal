@@ -18,6 +18,7 @@ import { mailedCode, VARS, startStudio, type TestStudio } from "../../studio/tes
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { block } from "../../worker/test/copy.ts";
 import { Browser, type Page } from "./e2e/cdp.ts";
+import { STUDIO_DESKTOP_WIDTHS } from "./screen-list.ts";
 
 export const web = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const HOST = "127.0.0.1";
@@ -41,11 +42,13 @@ export async function loads(page: Page, act: () => Promise<void>): Promise<void>
   await loaded;
 }
 
+const studioPageLoaded = `document.readyState === "complete"
+    && !!document.querySelector('link[href="/studio.css"]')?.sheet`;
+
 export async function waitForWorkEditor(page: Page): Promise<void> {
   // The defer script reveals the context choices during initialization.
-  await page.waitFor<boolean>(`document.readyState === "complete"
+  await page.waitFor<boolean>(`${studioPageLoaded}
     && !!document.querySelector('#work-editor')
-    && !!document.querySelector('link[href="/studio.css"]')?.sheet
     && !!document.querySelector('#preview-contexts:not([hidden])')`, "the loaded work editor");
 }
 
@@ -109,25 +112,32 @@ export function tabTools(page: Page, screens: string) {
   async function baseline(name: string, target: { focus: string } | { error: string }) {
     const previous = await page.eval<number>("innerWidth");
     if ("focus" in target) {
+      await page.waitFor<boolean>(studioPageLoaded, "the loaded Studio page before using Tab");
       // Start at the top of the freshly opened page and use real Tab events.
       for (let i = 0; i < 30; i++) {
         await keyPress("Tab", 9);
         if (await page.eval<boolean>(`document.activeElement.matches(${JSON.stringify(target.focus)})`)) break;
       }
     }
-    for (const w of [1024, 1440, 1920]) {
+    const selector = "focus" in target ? JSON.stringify(target.focus) : "null";
+    const visibleFocus = `(() => {
+      const el = document.activeElement;
+      const selector = ${selector};
+      if (selector && (!el.matches(selector) || !el.getClientRects().length)) return "";
+      if (!el.matches(":focus-visible") || getComputedStyle(el).outlineStyle === "none") return "";
+      return el.id || el.name || el.innerText.trim();
+    })()`;
+    for (const w of STUDIO_DESKTOP_WIDTHS) {
       await width(w);
       assert.equal(await page.eval<number>("innerWidth"), w);
       await page.waitFor(`[...document.images].every(i => !i.getClientRects().length || !i.hasAttribute("src") || i.naturalWidth > 0)`, `${w}: ${name} pictures`);
       assert.equal(await sideways(), 0, `${w}: ${name} does not scroll sideways`);
-      const focus = await page.eval<string>(`(() => {
-        const el = document.activeElement;
-        if (!el.matches(":focus-visible") || getComputedStyle(el).outlineStyle === "none") return "";
-        return el.id || el.name || el.innerText.trim();
-      })()`);
+      // The viewport width can be observable before the keyboard focus ring is.
+      const focus = "focus" in target
+        ? await page.waitFor<string>(visibleFocus, `${w}: ${name} keyboard focus is visible`, 5_000)
+        : await page.eval<string>(visibleFocus);
       const error = "error" in target ? await page.text(target.error) : "";
       if ("error" in target) assert.ok(error && await visible(target.error), `${w}: ${name} error is visible`);
-      else assert.ok(focus && await visible(`${target.focus}:focus-visible`), `${w}: ${name} keyboard focus is visible`);
       console.log(`       ${w} ${name} | focus=${focus || "-"} | error=${error || "-"}`);
       await shot(`studio-${name}-${w}.png`, w);
     }

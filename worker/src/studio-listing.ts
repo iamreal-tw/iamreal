@@ -72,7 +72,27 @@ export type CurrentListing =
 /** Version counts public listing changes of this face, including same-second changes. */
 export type ListingStatus =
   | { readonly result: "written"; readonly first: Omit<Extract<StudioListing, { came: "listed" }>, "came">; readonly version: number; readonly current: CurrentListing }
-  | { readonly result: "not_written" | "partial" | "processing" | "unknown" | "unavailable" };
+  | { readonly result: "processing"; readonly unlistVersion?: number }
+  | { readonly result: "not_written" | "partial" | "unknown" | "unavailable" };
+
+/** Only the owner and this round's operation cross the unlisting boundary. */
+export interface Unlisting {
+  readonly designer: string;
+  readonly code: string;
+  readonly version: number;
+  readonly operation: string;
+}
+
+/** Same across tabs and after a lost reply. The work ID stays out of the public file. */
+export async function unlistOperation(id: string, designer: string, code: string, version: number): Promise<string> {
+  const data = new TextEncoder().encode(JSON.stringify(["unlist", id, designer, code, version]));
+  const hash = await crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+}
+
+export type UnlistStatus =
+  | { readonly result: "written" | "not_written" | "stale"; readonly version: number; readonly current: CurrentListing }
+  | { readonly result: "refused" | "unavailable" | "recover" | "cleanup" };
 
 /** Identifies exactly one confirmed edition. No client-selected code or digest. */
 export type PublicationQuery = Pick<StudioWork, "id" | "designer"> & {
@@ -120,6 +140,8 @@ export interface AskedByStudio {
   list(work: StudioWork): Promise<StudioListing>;
   publish(work: Publication): Promise<StudioListing>;
   publicationStatus(query: PublicationQuery): Promise<PublicationStatus>;
+  unlist(query: Unlisting): Promise<UnlistStatus>;
+  unlistStatus(query: Unlisting): Promise<UnlistStatus>;
   listingStatus(query: ListingQuery): Promise<ListingStatus>;
   topics(): Promise<readonly Topic[]>;
   reportReviewCounts(counts: ReviewCounts): Promise<boolean>;
