@@ -503,11 +503,12 @@ ${live ? html`<label class="check" id="preview-custom-choice" hidden><input name
 </fieldset>` : new Html("")}
 ${live && !work.listed ? html`<div id="picture-history" hidden>
 <button type="button" id="picture-compare" class="quiet" aria-controls="picture-comparison" aria-expanded="false">比較換圖前後</button>
-<button type="button" id="picture-restore" class="quiet">還原成換圖前</button>
+<button type="button" id="picture-restore" class="quiet" data-failed="無法確認是否已還原。請重新整理頁面，查看目前的圖。">還原成換圖前</button>
+<p class="note">只能還原成上一張圖。離開或重新整理這個頁面後，就無法還原。</p>
 </div>
 <div id="picture-comparison" hidden>
-<figure><figcaption>換圖前</figcaption>${markedPreview(html`<div id="picture-before"></div>`, "live-card")}</figure>
-<figure><figcaption>換圖後</figcaption>${markedPreview(html`<div id="picture-after"></div>`, "live-card")}</figure>
+<figure><figcaption>換圖前</figcaption><div id="picture-before"></div></figure>
+<figure><figcaption>換圖後</figcaption><div id="picture-after"></div></figure>
 </div>` : ""}
 ${live ? html`<fieldset id="preview-contexts" hidden>
 <legend class="sr">預覽情境</legend>

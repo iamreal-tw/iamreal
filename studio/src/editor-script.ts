@@ -161,7 +161,6 @@ if (document.querySelector("#work-editor")) {
     const contrast = document.querySelector("#work-contrast");
     const checking = document.querySelector("#work-checking");
     const currentState = document.querySelector("#current-work-state");
-    const cards = document.querySelectorAll(".previews .live-card .proof-card");
     const frames = {
       short: document.querySelector(".preview-short .contrast-frames"),
       long: document.querySelector(".preview-long .contrast-frames"),
@@ -177,15 +176,14 @@ if (document.querySelector("#work-editor")) {
     const customInput = document.querySelector("#preview-account");
     const customCount = document.querySelector("#preview-account-count");
     const customError = document.querySelector("#preview-account-error");
-    const accountLabels = document.querySelectorAll(".preview-short .card-account, .appearance-short .card-account");
-    const accountHeading = document.querySelector(".preview-short h2.sr");
-    const fixedHeading = accountHeading.textContent;
+    const fixedHeading = document.querySelector(".preview-short h2.sr").textContent;
     const dropTarget = document.querySelector(".work-preview");
     const dropHint = document.querySelector("#picture-drop-hint");
     const pictureForm = document.querySelector("#picture-form");
     const pictureInput = pictureForm.elements.namedItem("picture");
     const pictureStatus = document.querySelector("#picture-status");
     const pictureError = document.querySelector("#picture-error");
+    const converted = document.querySelector("#replacement-picture-preview");
     const pictureHistory = document.querySelector("#picture-history");
     const comparison = document.querySelector("#picture-comparison");
     const compare = document.querySelector("#picture-compare");
@@ -206,30 +204,44 @@ if (document.querySelector("#work-editor")) {
       const width = [...handle].reduce((sum, ch) => sum + widths[ch], 0);
       const choices = byLength[account.length];
       const size = choices.find((choice) => width * sizes[choice] <= ${ACCOUNT_LINE}) ?? choices.at(-1);
-      for (const label of accountLabels) {
+      for (const label of document.querySelectorAll(".preview-short .card-account, .appearance-short .card-account")) {
         label.textContent = handle;
         label.className = "card-account " + size;
       }
-      accountHeading.textContent = fixedHeading.replace("@" + shortAccount, handle);
-      drawComparison();
+      for (const heading of dropTarget.querySelectorAll(".preview-short h2.sr")) {
+        heading.textContent = fixedHeading.replace("@" + shortAccount, handle);
+      }
     }
 
-    function drawComparison() {
-      if (comparison.hidden) return;
-      const choice = previewChoice.querySelector("input:checked").value;
-      const which = choice === "custom" ? "short" : choice;
-      const card = document.querySelector(".preview-" + which + " .proof-card");
-      const before = card.cloneNode(true);
-      before.querySelector("img.face").src = previousUrl;
-      document.querySelector("#picture-before").replaceChildren(before);
-      document.querySelector("#picture-after").replaceChildren(card.cloneNode(true));
-    }
+    // Use the live view on the right. The left uses the same account and
+    // appearance controls, but never the new picture's measurement frames.
+    const before = document.querySelector("#picture-before");
+    const after = document.querySelector("#picture-after");
+    let previousViewport;
+    cardContext.before(zoomChoice);
 
     function showComparison(open) {
+      if (open !== comparison.hidden) return;
+      const { scrollLeft, scrollTop } = viewport;
       comparison.hidden = !open;
       compare.setAttribute("aria-expanded", String(open));
-      if (open) drawComparison();
-      else for (const card of comparison.querySelectorAll("#picture-before, #picture-after")) card.replaceChildren();
+      if (open) {
+        after.append(cardContext, smallContext);
+        before.append(cardContext.cloneNode(true), smallContext.cloneNode(true));
+        for (const element of before.querySelectorAll("[id]")) element.removeAttribute("id");
+        for (const frame of before.querySelectorAll(".contrast-frames")) frame.remove();
+        for (const image of before.querySelectorAll("img.face, .current-face, .preview-comment-face img")) image.src = previousUrl;
+        previousViewport = before.querySelector(".preview-card-window");
+        previousViewport.addEventListener("scroll", syncScroll);
+      } else {
+        comparison.after(cardContext, smallContext);
+        previousViewport.removeEventListener("scroll", syncScroll);
+        previousViewport = undefined;
+        before.replaceChildren();
+      }
+      drawZoom();
+      viewport.scrollTo(scrollLeft, scrollTop);
+      syncView();
     }
 
     function clearPreviousPicture() {
@@ -264,23 +276,37 @@ if (document.querySelector("#work-editor")) {
     const actual = ${contract.pageCopyWidthPx};
     let scale;
 
+    // Ignore delayed scroll events from our own writes, e.g. a pan on the
+    // left can arrive before the right has reported centering after zoom.
+    let syncedLeft, syncedTop;
+    function syncScroll(event) {
+      const { scrollLeft, scrollTop } = event.target;
+      if (scrollLeft === syncedLeft && scrollTop === syncedTop) return;
+      viewport.scrollTo(scrollLeft, scrollTop);
+      syncView();
+    }
+    viewport.addEventListener("scroll", syncScroll);
+
+    function syncView() {
+      syncedLeft = viewport.scrollLeft;
+      syncedTop = viewport.scrollTop;
+      previousViewport?.scrollTo(syncedLeft, syncedTop);
+      keepMarkVisible();
+    }
+
     // At high zoom the mark's normal position can scroll off either vertical edge.
     function keepMarkVisible() {
-      viewport.style.setProperty("--mark-top", viewport.scrollTop + 26 + "px");
-      viewport.style.setProperty("--mark-bottom", viewport.scrollTop + viewport.clientHeight - 26 + "px");
+      dropTarget.style.setProperty("--mark-top", viewport.scrollTop + 26 + "px");
+      dropTarget.style.setProperty("--mark-bottom", viewport.scrollTop + viewport.clientHeight - 26 + "px");
     }
-    viewport.addEventListener("scroll", keepMarkVisible);
 
     function drawZoom() {
-      if (cardContext.dataset.previewPart !== "standard") {
-        stage.style.removeProperty("width");
-        return;
-      }
+      if (cardContext.dataset.previewPart !== "standard") return;
       // Fit the borderless standard view without the scrollbars left by the previous zoom.
       const { offsetWidth, offsetHeight } = viewport;
       if (!offsetWidth || !offsetHeight) return;
       const width = scale ? actual * scale : Math.min(offsetWidth, offsetHeight * ${contract.card.widthUnits / contract.card.heightUnits});
-      stage.style.width = Math.floor(width) + "px";
+      dropTarget.style.setProperty("--standard-width", Math.floor(width) + "px");
       keepMarkVisible();
       document.querySelector("#zoom-level").value = Math.round(width / actual * 100) + "%";
     }
@@ -289,20 +315,24 @@ if (document.querySelector("#work-editor")) {
       scale = undefined;
       drawZoom();
       viewport.scrollTo(0, 0);
+      syncView();
     }
 
     function magnify(factor) {
       scale = factor === 1 ? 1 : Math.min(3, Math.max(.1, stage.offsetWidth / actual * factor));
       drawZoom();
       viewport.scrollTo((viewport.scrollWidth - viewport.clientWidth) / 2, (viewport.scrollHeight - viewport.clientHeight) / 2);
+      syncView();
     }
 
     function drawPreviewContext() {
       const context = contextChoices.querySelector("input:checked").value;
       // Thumbnails have no lettering. Borrow the standard card only for the trial.
-      cardContext.hidden = context === "small" && !trial;
-      smallContext.hidden = !cardContext.hidden;
-      cardContext.dataset.previewPart = context === "small" ? "standard" : context;
+      for (const card of dropTarget.querySelectorAll('[data-preview-part]:not([data-preview-part="small"])')) {
+        card.hidden = context === "small" && !trial;
+        card.dataset.previewPart = context === "small" ? "standard" : context;
+      }
+      for (const small of dropTarget.querySelectorAll('[data-preview-part="small"]')) small.hidden = !cardContext.hidden;
       zoomChoice.hidden = context !== "standard";
       fit();
     }
@@ -341,7 +371,7 @@ if (document.querySelector("#work-editor")) {
       const choice = trial?.value ?? appearance();
       const white = choice !== "ink";
       const shade = white ? choice : "none";
-      for (const card of cards) {
+      for (const card of dropTarget.querySelectorAll(".live-card .proof-card")) {
         card.classList.toggle("ink-light", white);
         card.classList.toggle("ink-dark", !white);
         const layer = card.querySelector(".shade");
@@ -354,19 +384,21 @@ if (document.querySelector("#work-editor")) {
         }
       }
       showCheck();
-      drawComparison();
     }
 
-    const checkPending = () => edit !== savedEdit || replacing;
+    let uncertainPicture = false;
+    const checkPending = () => edit !== savedEdit || replacing || uncertainPicture;
     function showCheck(failed = !error.hidden) {
       const waiting = checkPending();
+      const checkFailed = failed || (uncertainPicture && !replacing);
       const trying = trial !== undefined && !trial.checked;
       checking.textContent = trying && !waiting
         ? trial.closest("label").querySelector(".appearance-result").textContent
-        : failed ? checking.dataset.failed : checking.dataset.pending;
+        : checkFailed ? checking.dataset.failed : checking.dataset.pending;
       const hideSaved = waiting || trying;
       contrast.parentElement.toggleAttribute("data-checking", hideSaved);
-      currentState.hidden = hideSaved;
+      currentState.hidden = hideSaved || !converted.hidden;
+      options.toggleAttribute("data-checking", replacing || uncertainPicture);
       for (const frame of Object.values(frames)) frame.classList.toggle("outdated", hideSaved);
     }
 
@@ -411,6 +443,7 @@ if (document.querySelector("#work-editor")) {
     }
 
     function refresh(result) {
+      uncertainPicture = false;
       submit.elements.revision.value = result.revision;
       currentState.textContent = result.state;
       const detailsOpen = contrast.querySelector("details")?.open;
@@ -425,14 +458,15 @@ if (document.querySelector("#work-editor")) {
     }
 
     // A converted file awaiting confirmation takes the place of the saved card.
-    const converted = document.querySelector("#replacement-picture-preview");
     new MutationObserver(() => {
+      showCheck();
       options.hidden = !converted.hidden;
       contrast.closest(".work-guidelines").hidden = !converted.hidden;
     }).observe(converted, { attributes: true, attributeFilter: ["hidden"] });
 
     const chooseReplacement = picturePicker(pictureInput, converted,
       replacePicture, (progress, problem) => {
+        restore.disabled = Boolean(progress);
         pictureStatus.textContent = progress;
         pictureError.textContent = problem;
       });
@@ -457,12 +491,14 @@ if (document.querySelector("#work-editor")) {
         if (!restoring) {
           const response = await request(pictureAddress("original", pictureForm.dataset.picture), { redirect: "error" });
           if (response.status === 404) {
+            uncertainPicture = true;
             pictureError.textContent = pictureError.dataset.changed;
             return;
           }
           if (!response.ok) throw new Error("original picture unavailable");
           original = await response.blob();
         }
+        if (generation !== pageGeneration) return;
         const body = new FormData();
         body.set("picture", file, file.name || "original.png");
         const address = new URL(pictureForm.action);
@@ -476,13 +512,17 @@ if (document.querySelector("#work-editor")) {
         });
         const result = await response.json();
         if (!response.ok) {
+          if (response.status === 409) uncertainPicture = true;
           pictureError.textContent = result.message;
           return;
         }
         if (!matches(result, appearance(), true) || generation !== pageGeneration) {
+          uncertainPicture = true;
           pictureError.textContent = pictureError.dataset.changed;
           return;
         }
+        clearPreviousPicture();
+        pictureInput.value = "";
         const version = result.pictureVersion;
         const copy = pictureAddress("copy", version);
         const thumbnail = pictureAddress("thumbnail", version);
@@ -494,24 +534,27 @@ if (document.querySelector("#work-editor")) {
         }
         pictureForm.dataset.picture = version;
         applySavedPreview(result);
-        clearPreviousPicture();
         if (original && generation === pageGeneration) {
           previousPicture = original;
           previousUrl = URL.createObjectURL(original);
           pictureHistory.hidden = false;
+          if (document.activeElement === document.body) compare.focus();
         } else if (restoring) {
           previewChoice.querySelector("input:checked").focus();
         }
         pictureStatus.textContent = restoring ? pictureStatus.dataset.restored : pictureStatus.dataset.saved;
       } catch {
-        pictureError.textContent = pictureError.dataset.failed;
+        uncertainPicture = true;
+        pictureError.textContent = restoring ? restore.dataset.failed : pictureError.dataset.failed;
       } finally {
         replacing = false;
         showCheck();
         for (const area of [editor, options, submit]) area.inert = false;
         for (const control of pictureForm.elements) control.disabled = false;
         restore.disabled = false;
-        if (pictureForm.contains(focused) && document.activeElement === document.body) focused.focus();
+        if (pictureError.textContent && document.activeElement === document.body) {
+          (restoring ? restore : pictureForm.contains(focused) ? focused : pictureInput).focus();
+        }
         if (pictureError.textContent) pictureStatus.textContent = "";
       }
     }
@@ -556,6 +599,7 @@ if (document.querySelector("#work-editor")) {
     restore.addEventListener("click", () => void replacePicture(previousPicture, true));
     addEventListener("pagehide", () => {
       pageGeneration++;
+      pictureInput.value = "";
       clearPreviousPicture();
     });
 

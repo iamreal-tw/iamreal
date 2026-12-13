@@ -17,6 +17,7 @@ import { Canvas, png } from "../../worker/src/raster.ts";
 import { block } from "../../worker/test/copy.ts";
 import { checkScreens } from "./screen-list.ts";
 import { runContrast } from "./worker-studio-contrast.ts";
+import { runReplacement } from "./worker-studio-replace.ts";
 import {
   ALICE, BOB, DESKTOP, HOST, PHONE, REVIEW_TIME, loads, register, saveAppearance, tabTools,
   waitForWorkEditor, waitForWorkSave, web, withStudio, workRevision, type StudioBrowser,
@@ -1182,6 +1183,10 @@ await withStudio(suite, async (ctx) => {
   const paths = [...new Set(asked.map((r) => `${r.method} ${new URL(r.url).pathname.replace(/\/works\/[0-9a-f]{32}/, "/works/<ID>")}`))].sort();
   check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /account", "GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /copy-registration.js", "GET /editor.js", "GET /favicon.ico", "GET /guidelines/lily.png", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/copy.png", "GET /works/<ID>/long.png", "GET /works/<ID>/original.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "POST /admin/designers/disable", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /threads/code", "POST /works", "POST /works/<ID>", "POST /works/<ID>/picture", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));
 });
+
+if (scenario === "all" || scenario === "editor") {
+  await runReplacement(join(web, "test-output", suite, "screens"));
+}
 
 if (failures > 0) {
   console.error(`\n${failures} check(s) failed`);
