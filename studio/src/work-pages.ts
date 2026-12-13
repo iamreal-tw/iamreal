@@ -81,6 +81,7 @@ export const WORK_PROBLEMS = {
   series_unclear: "你填了新系列的名稱，但沒有選「新的系列」。請選「新的系列」，或清空名稱。",
   delete_changed: "未刪除這件作品。請重新確認作品狀態。",
   kept: "這件作品已通過審核，不能刪除。",
+  unlist_changed: "作品狀態已變更，請重新確認。",
   takedown_unavailable: "目前無法送出下架要求，請稍後再試。",
   takedown_unlisted: "只有上架中的作品可以要求下架。",
   ...TOPIC_MESSAGES,
@@ -140,9 +141,13 @@ const UNLISTED = "這件作品已下架。";
 const STATUS_UNAVAILABLE = "目前無法確認作品是否仍在上架。";
 const formerlyListed = (at: number): string => `曾於 ${dayOf(at)} 上架。`;
 
-function listingState(work: Work, current: boolean | null | undefined): string {
-  if (work.listed === null || current === true || current === undefined) return stateOf(work);
-  return `${current === false ? UNLISTED : STATUS_UNAVAILABLE} ${formerlyListed(work.listed.at)}`;
+export type WallStatus = "listed" | "unlisted" | "unknown" | "designer" | "restricted";
+
+function listingState(work: Work, current: WallStatus | undefined): string {
+  if (work.listed === null || current === "listed") return stateOf(work);
+  const message = current === "designer" ? "設計師已自行下架這件作品。" :
+    current === "restricted" ? "暫時無法重新上架" : current === "unlisted" ? UNLISTED : STATUS_UNAVAILABLE;
+  return `${message} ${formerlyListed(work.listed.at)}`;
 }
 
 
@@ -205,7 +210,7 @@ ${batch ? html`<div data-batch-upload hidden>
 }
 
 /** The compact list in the editor. */
-function workList(setting: StudioSetting, works: readonly Work[], problem: WorkProblem | null, selected: string, statuses: ReadonlyMap<string, boolean | null> = new Map()): Html {
+function workList(setting: StudioSetting, works: readonly Work[], problem: WorkProblem | null, selected: string, statuses: ReadonlyMap<string, WallStatus> = new Map()): Html {
   const [listed, others] = [works.filter((w) => w.state === "listed"), works.filter((w) => w.state !== "listed")];
   const full = !hasNewPictureForm(works);
   const list = (these: readonly Work[]): Html => html`<ul class="works">
@@ -221,9 +226,9 @@ ${selected && others.some((work) => work.id === selected && work.state === "appr
 ${others.length === 0 ? new Html("") : list(others)}
 </section>
 ${([
-  ["已上架的作品", listed.filter((w) => statuses.get(w.id) !== false && statuses.get(w.id) !== null)],
-  ["已下架的作品", listed.filter((w) => statuses.get(w.id) === false)],
-  ["曾上架的作品", listed.filter((w) => statuses.get(w.id) === null)],
+  ["已上架的作品", listed.filter((w) => wallState(w, statuses.get(w.id)) === "listed")],
+  ["已下架的作品", listed.filter((w) => wallState(w, statuses.get(w.id)) === "unlisted")],
+  ["曾上架的作品", listed.filter((w) => wallState(w, statuses.get(w.id)) === "unknown")],
 ] as const).map(([title, works]) => works.length === 0 ? html`` : html`<section>
 <h2>${title}</h2>
 ${list(works)}
@@ -253,10 +258,10 @@ export function wallQuery(value: string | null): string {
 
 export const wallAddress = (value: string | null): string => "/" + wallQuery(value);
 
-function wallState(work: Work, status: boolean | null | undefined): Filter {
+function wallState(work: Work, status: WallStatus | undefined): Filter {
   if (work.state === "publishing") return "unknown";
   if (work.state !== "listed") return work.state;
-  return status === true ? "listed" : status === false ? "unlisted" : "unknown";
+  return status === "designer" || status === "restricted" ? "unlisted" : status ?? "unknown";
 }
 
 const DELETE_WARNING = html`<p>刪除之後無法恢復。</p>`;
@@ -292,7 +297,7 @@ function groupedBy<Key>(works: readonly Work[], keyOf: (work: Work) => Key): Map
 }
 
 /** Group only after filtering. A portfolio without series needs no extra headings. */
-function wallGroups(works: readonly Work[], statuses: ReadonlyMap<string, boolean | null>, filter: Filter): Html {
+function wallGroups(works: readonly Work[], statuses: ReadonlyMap<string, WallStatus>, filter: Filter): Html {
   const groups = groupedBy(works, work => work.series?.id);
   let thumbnails = 0;
   return html`${[...groups.values()].map(group => {
@@ -302,7 +307,7 @@ ${series || groups.size > 1 ? html`<h3>${series?.name ?? "未加入系列"}</h3>
 <ul class="works">
 ${group.map(work => html`<li>
 <a id="work-${work.id}" href="/works/${work.id}${work.listed ? wallQuery(filter) : ""}"><img src="/works/${work.id}/thumbnail.png" alt="" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}"${thumbnails++ < 6 ? "" : html` loading="lazy"`}><span>${nameOf(work)}</span></a>
-<p class="note work-state">${listingState(work, statuses.get(work.id) ?? null)}</p>
+<p class="note work-state">${listingState(work, statuses.get(work.id))}</p>
 ${hasReturn(work) ? returnedReason(work) : ""}
 ${wallMenu(work, filter)}
 </li>`)}
@@ -316,7 +321,7 @@ export function deskPage(
   account: Account | Listed,
   works: readonly Work[],
   problem: WorkProblem | null = null,
-  statuses: ReadonlyMap<string, boolean | null> = new Map(),
+  statuses: ReadonlyMap<string, WallStatus> = new Map(),
   state: string | null = null,
 ): string {
   const filter = filterOf(state);
@@ -767,17 +772,19 @@ export function workPage(
     listing,
     statuses,
     takedownSent = false,
-  }: { topics?: Topics; previewAccount?: string | null; designer?: string; wallFilter?: string | null; works?: readonly Work[]; listing?: ListingStatus; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, boolean | null>; takedownSent?: boolean } = {},
+    selfUnlist = false,
+  }: { topics?: Topics; previewAccount?: string | null; designer?: string; wallFilter?: string | null; works?: readonly Work[]; listing?: ListingStatus; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, WallStatus>; takedownSent?: boolean; selfUnlist?: boolean } = {},
 ): string {
   if (work.listed) {
     const current = listing?.result === "written" ? listing.current : undefined;
     const state = listing ? current?.state ?? "unknown" : wallState(work, statuses?.get(work.id));
     return listedWorkPage(setting, { ...work, listed: work.listed }, {
+      unlistVersion: selfUnlist && listing?.result === "written" ? listing.version : undefined,
       active: state === "listed", proofs, takedownSent, designer, owner: previewAccount, query: wallQuery(wallFilter),
       returnAddress: wallAddress(wallFilter === state ? wallFilter : null),
       latest: current?.state === "listed" && Date.parse(current.at) !== work.listed.at ? current.at : undefined,
       result: listing ? listingResult(listing, state === "unlisted" ? setting : undefined) : html``,
-      state: listingState(work, state === "unlisted" ? false : null),
+      state: listingState(work, state === "unlisted" ? "unlisted" : "unknown"),
       problem: problemOf(setting, problem),
       sidebar: workList(setting, works, null, work.id, statuses),
       preview: previews(work, `/works/${work.id}`, { switchable: true, live: true, owner: previewAccount }),
@@ -940,4 +947,16 @@ ${result === "not_mailed" ? html`<p role="alert">上架結果已確認，但通�
 ${result === "retry" ? html`<button type="submit" name="action" value="retry">重試這次發布</button>` : ""}
 </form>`}
 <p><a href="/#works">回到作品管理</a></p>`);
+}
+
+export function unlistPage(setting: StudioSetting, work: Work, version: number, query: string, result: "pending" | "retry" | "recover" | "cleanup"): string {
+  const path = `/works/${work.id}`;
+  return page(setting, nameOf(work), html`
+<p role="status">${result === "cleanup" ? UNLISTED : result === "retry" ? "目前上架中。" : "目前無法確認下架結果，請稍後再查詢。"}</p>
+<form class="unlist-actions" method="post" action="${path}/takedown${query}">
+<input type="hidden" name="version" value="${version}">
+<button type="submit" class="quiet" name="action" value="check">查詢下架結果</button>
+${result !== "pending" ? html`<button type="submit" name="action" value="retry">重試下架</button>` : ""}
+</form>
+<p><a href="${path}${query}">查看作品</a></p>`);
 }

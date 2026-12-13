@@ -68,7 +68,7 @@ export function visibleAccount(card: PageCard): string | null {
 }
 
 const STOPPED = "本網站已停止顯示這個帳號";
-const OWNER_STOPPED = "這個帳號的主人不同意其帳號出現在這張島民證明上。";
+const OWNER_STOPPED = "這個帳號設定不顯示在這張島民證明上。";
 const NO_ACCOUNT = "這張島民證明現在沒有任何帳號";
 const TERMS = html`<a href="/terms#display">使用條款第四段</a>`;
 const stoppedWords = (stop: DisplayStop): string => stop === "account_owner" ? OWNER_STOPPED : STOPPED;
@@ -90,7 +90,7 @@ function hiddenTitle(card: PageCard): string {
 
 function ownerStopCount(card: PageCard): Html {
   const count = [...(card.displayStops?.values() ?? [])].filter((stop) => stop === "account_owner").length;
-  return count === 0 ? html`` : html`<p class="small">這張卡片宣告過的帳號中，有 ${thousands(count)} 個的主人表示不同意</p>
+  return count === 0 ? html`` : html`<p class="small">這張卡片宣告過的帳號中，有 ${thousands(count)} 個設定不顯示在這張島民證明上</p>
 `;
 }
 
@@ -171,7 +171,7 @@ function whatThisIs(account: string): Html {
 <h2>這是什麼？</h2>
 <ul>
 <li>島民證明是有人用一張自然人憑證<strong>自願簽署</strong>的證明，表示這個 Threads 帳號是台灣人，並非 Threads 或政府核發的認證。</li>
-<li>島民證明<strong>無法確認簽署人就是 @${account} 的帳號主人</strong>，也不保證 @${account} 的言論、誠信、行為或交易安全。請勿僅憑這張證明交易或轉帳。</li>
+<li>島民證明<strong>無法確認 @${account} 這個帳號屬於簽署人</strong>，也不保證 @${account} 的言論、誠信、行為或交易安全。請勿僅憑這張證明交易或轉帳。</li>
 <li>一張自然人憑證<strong>只能對應一個 Threads 帳號</strong>，最多只能改 5 次。</li>
 </ul>
 <p>${MINE_BUTTON}</p>

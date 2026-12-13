@@ -41,9 +41,9 @@ export function accountPage(username: string, { today, cards, owner }: CardsOfAc
   if (!isThreadsUsername(username)) throw new Error("pages: the account is not in the Threads format");
   const heading = html`<h1 class="title"><span class="line">Threads 的</span>
 ${accountName(username)}</h1>`;
-  const ownerStatement = owner === undefined ? html`` : html`<p>帳號主人於 <time>${owner.date}</time> ${owner.only === null
-    ? "設定不顯示這個帳號的島民證明"
-    : "設定只顯示自己選定的島民證明"}。</p>`;
+  const ownerStatement = owner === undefined ? html`` : html`<p>這個帳號於 <time>${owner.date}</time> ${owner.only === null
+    ? "設定不顯示在任何島民證明上"
+    : "設定只顯示在指定的一張島民證明上"}。</p>`;
   let content: Html;
   if (cards.length === 0) {
     content = html`<section class="lookup">

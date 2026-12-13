@@ -66,6 +66,7 @@ const hexOf = async (bytes: Uint8Array): Promise<string> => [...new Uint8Array(a
 type BackEndDoes = StudioListing | { readonly release: StudioListing } | "throws" | "waits" | "real" | null;
 /** What the stand-in for the back end does: the test's choice, or null to list what it is asked to. */
 let backEndDoes: BackEndDoes = null;
+const removed = new Map<string, string>();
 const listingTimes = new Map<string, string>();
 const asked: unknown[] = [];
 const reviewCounts: unknown[] = [];
@@ -85,6 +86,7 @@ async function fakeListing(work: StudioWork | Publication): Promise<StudioListin
   if (backEndDoes !== null && typeof backEndDoes === "object") return "release" in backEndDoes ? backEndDoes.release : backEndDoes;
   const code = ("code" in work ? work.code : null) ?? "d-standin0";
   const at = `${now().toISOString().slice(0, 19)}Z`;
+  removed.delete(code);
   listingTimes.set(code, at);
   return { came: "listed", code, series: work.series === null ? null : "code" in work.series ? work.series.code : "s-standin0", picture: `faces/${sha256}.png`, at };
 }
@@ -111,13 +113,31 @@ const backEnd: AskedByStudio = {
     if ("TEST_STATUS" in testSettings) return testSettings.TEST_STATUS as ListingStatus;
     if (backEndDoes === "waits") return { result: "processing" };
     if (code === null || at === null) return { result: "not_written" };
+    if (removed.has(code)) return { result: "written", version: 2, first: { code, at, picture: `faces/${sha256}.png`, series: null },
+      current: { state: "unlisted", by: "designer", at: removed.get(code)!, reason: "requested", canRestore: false,
+        ...(testSettings.TEST_HOLD ? { restriction: "copyright" as const } : {}) } };
     return { result: "written", first: { code, at, picture: `faces/${sha256}.png`, series: null }, version: 1, current: { state: "listed", at, canRestore: false } };
   },
   async proofsUsingFace(code, withStatus) {
+    if (removed.has(code)) return { listedAt: null, proofs: [] };
     if (backEndDoes === "throws" || testSettings.TEST_USAGE_UNAVAILABLE === true) throw new Error("the test makes the back end give no answer");
     const proofs = code === "d-standin0" ? [{ username: "alice", shortId: "7K2Q9FM4XD" }] : [];
     const listedAt = typeof testSettings.TEST_USAGE_AT === "string" ? testSettings.TEST_USAGE_AT : listingTimes.get(code) ?? null;
     return withStatus ? { listedAt, proofs } : proofs;
+  },
+  async unlist(query) {
+    asked.push({ method: "unlist", ...query });
+    if (backEndDoes === "throws") throw new Error("no answer");
+    const at = now().toISOString().replace(".000Z", "Z");
+    removed.set(query.code, at);
+    return { result: "written", version: 2, current: { state: "unlisted", by: "designer", at, reason: "requested", canRestore: false } };
+  },
+  async unlistStatus(query) {
+    asked.push({ method: "unlistStatus", ...query });
+    if (backEndDoes === "throws") throw new Error("no answer");
+    const at = listingTimes.get(query.code);
+    if (!at) return { result: "refused" };
+    return { result: "not_written", version: 1, current: { state: "listed", at, canRestore: false } };
   },
   publish: fakeListing,
   async publicationStatus() {
