@@ -34,18 +34,21 @@ Android 完整過卡另查同一 S 的[主線推送](android-flow.md)。執行�
 
 ### 找出受影響的提交和 PR
 
-把 `S`、`V` 設為當輪的完整 SHA，`M` 設為這次查詢採用的 `main` 上限。接手的人先核對下列兩行各印出一筆完整 SHA，依序為 S、V。任一筆不符或歷史不完整就停止推算範圍。首輪沒有 V 時不做區間比較，必須含電路冷重建。若歷史基準無法核對，依[指定提交的補驗方式](../../worker/docs/deploy-test.md#兩站的部署紀錄)處理。
+接手的人依[回查累計改動](verified-checklist.md#回查累計改動1598)更新 `origin/main`。把 `S`、`V` 設為當輪的完整 SHA，只有首輪沒有 V 時才把 `V` 設為 `-`。若歷史基準無法核對，依[指定提交的補驗方式](../../worker/docs/deploy-test.md#兩站的部署紀錄)處理。
 
 ```sh
-git rev-list --first-parent "$M" | grep -Fx "$S"
-git rev-list --first-parent "$S" | grep -Fx "$V"
+bash .github/workflows/changed-paths.sh candidate "$V" "$S"
 ```
 
-接著列出 V 之後到 S 為止的提交，以及每一筆相對第一個父提交改了哪些檔。改名分列刪除和新增，途中改回的檔也看得到。
+記下回傳的主線上限 `main`。核對 `base`、`sha`、第一父系的 `commits` 和累計改檔 `paths`。指令出錯或範圍不符就停下。查歷史執行時，冷重建判定要用當輪的規則。首輪從根提交查起，必須含冷重建。
+
+再逐筆看相對第一個父提交改了哪些檔。改名分列刪除和新增，途中改回的檔也看得到。
 
 ```sh
 git show "${S}:worker/test/verified-checklist.json"
-git log --first-parent --reverse --diff-merges=first-parent --name-status --no-renames --format='%H %s' "$V..$S"
+range="$V..$S"
+if [ "$V" = - ]; then range="$S"; fi
+git log --first-parent --reverse --diff-merges=first-parent --name-status --no-renames --format='%H %s' "$range"
 ```
 
 把 `C` 依次設為每個提交的完整 SHA。核對目標是 `main`、已合併且合併提交等於 C 的 PR。找不到或對應不明時，列為待查，請維護者核對合併佇列紀錄。
