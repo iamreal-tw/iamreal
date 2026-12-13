@@ -38,7 +38,7 @@
 //
 // What a face is and what its fields may be is face-list.ts.
 import { DurableObject } from "cloudflare:workers";
-import { BASIS_LIMIT, type Decision, type DecisionForm, type RemovalActor, held, isSubmission, isViolation, restrictionOf } from "./face-hold.ts";
+import { BASIS_LIMIT, type Decision, type DecisionForm, type FaceHistory, type RemovalActor, held, isSubmission, isViolation, restrictionOf } from "./face-hold.ts";
 import { now } from "#target";
 import { type AdminFaces, mayOpenTopic } from "./studio-topics.ts";
 import { appendLine, inTime } from "./append-line.ts";
@@ -300,13 +300,16 @@ export class Faces extends DurableObject<Env> {
   }
 
   /** Only a submission needs an open topic to come back. Keep its curated memberships. */
-  forAdmin(): AdminFaces & { pending: string | null } {
+  forAdmin(): AdminFaces & { pending: string[] } {
     const now = this.now();
     const openTopics = this.#openTopics();
     const covered = new Set(now.categories.filter(c => openTopics.has(c.code)).flatMap(c => c.faces));
     const missingTopic = this.#sql.exec<{ code: string }>("SELECT code FROM faces WHERE work IS NOT NULL AND unlisted_at IS NOT NULL")
       .toArray().map(f => f.code).filter(code => !covered.has(code));
-    return { ...now, openTopics: [...openTopics], missingTopic, pending: this.#pendingChange()?.code ?? null };
+    const pending = this.#sql.exec<{ code: string }>("SELECT DISTINCT code FROM pending_designer_unlistings").toArray().map(row => row.code);
+    const change = this.#pendingChange();
+    if (change) pending.push(change.code);
+    return { ...now, openTopics: [...openTopics], missingTopic, pending };
   }
 
   /** Kept apart from reports and expiring patrol results. The ID protects
@@ -317,6 +320,50 @@ export class Faces extends DurableObject<Env> {
 
   #recordDecision(code: string, time: string, reason: UnlistReason | null, basis: string): void {
     this.#sql.exec("INSERT INTO face_decisions (code, time, reason, basis) VALUES (?, ?, ?, ?)", code, time, reason, basis);
+  }
+
+  /** Read status and restrictions together so a concurrent change cannot mix two versions. */
+  adminGrid() {
+    return { ...this.forAdmin(), reasons: this.unlistReasons() };
+  }
+
+  /** Only already recorded actions. The public file keeps earlier listings
+   * that the current row no longer has. Private decisions never go into it. */
+  async adminHistory(code: string): Promise<FaceHistory | null> {
+    if (!this.#sql.exec("SELECT 1 FROM faces WHERE code = ?", code).toArray().length) return null;
+    const file = await inTime(this.bucket.get(FACES_KEY));
+    if (!file) throw new Error("Missing listing file");
+    const text = await inTime(file.text());
+    const listings: FaceHistory["listings"] = [];
+    for (const raw of text.split("\n")) {
+      if (!raw) continue;
+      const line = JSON.parse(raw) as FaceLine;
+      if ((line.action === "list" || line.action === "unlist") && line.code === code) {
+        // A retry can append the same action twice. As in facesOfLines,
+        // only the last time of that run is the time of the change.
+        if (listings.at(-1)?.action === line.action) listings.pop();
+        listings.push({ time: line.time, action: line.action });
+      }
+    }
+    // An append can succeed before the local change is confirmed. Keep
+    // the earlier history while the outcome of that last write is unknown.
+    if (this.#pendingChange()?.code === code || this.#pendingRemoval(code)) {
+      const confirmed = this.#face(code)?.unlistedAt === null ? "list" : "unlist";
+      if (listings.at(-1)?.action !== confirmed) listings.pop();
+    }
+    // Work backwards to match removals even within the same second.
+    // Older lines without a private record keep just their public time.
+    const removals = this.#sql.exec<{ time: string; reason: UnlistReason | null; actor: RemovalActor }>(
+      "SELECT time, reason, actor FROM face_unlistings WHERE code = ? ORDER BY id", code,
+    ).toArray();
+    for (let i = listings.length - 1; i >= 0; i--) {
+      const event = listings[i]!;
+      if (event.action === "unlist" && event.time === removals.at(-1)?.time) event.removal = removals.pop();
+    }
+    const decisions = this.#sql.exec<FaceHistory["decisions"][number]>(
+      "SELECT time, reason, basis FROM face_decisions WHERE code = ? ORDER BY id", code,
+    ).toArray();
+    return { listings, decisions };
   }
 
   /** The most recent private reason for each face, for the admin page only. */

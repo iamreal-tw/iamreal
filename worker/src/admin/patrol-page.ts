@@ -15,6 +15,7 @@ function item(c: Case) {
 <div>
 <h2>${c.name} <span class="marks">${c.code}</span></h2>
 ${c.series === null ? html`` : html`<p>系列名稱　${c.series}</p>`}
+<p><a class="back" href="/admin/faces#face-${c.code}">管理卡面</a></p>
 <p>${c.parts.map(part => html`<span class="state${c.result ? "" : " state-pending"}">${fields[part]}</span>`)}</p>
 <p class="due">建立時間　${time(c.created)}　保存期限　${time(c.expires)}</p>
 ${c.result ? html`<strong>${results[c.result]}</strong>` : html`<form method="post" action="/admin/patrol">

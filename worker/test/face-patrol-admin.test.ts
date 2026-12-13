@@ -67,6 +67,7 @@ test("a failed check cannot stop publication; a maintainer can inspect and resol
   };
   await checkPending(2);
   const page = await (await admin(path)).text();
+  assert.ok(page.includes('href="/admin/faces#face-bear"'));
   assert.match(page, /黑熊 &lt;山林&gt;/);
   for (const i of [0, 1, 4, 5, 6, 9, 10, 11, 13, 14]) assert.ok(page.includes(copy[i]!), copy[i]);
   const deadline = new Date(next.getTime() + 90 * 86_400_000);
