@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-import { type Account, type Row, lookupName } from "../src/admin/account-lookup.ts";
+import { type Account, type Current, type Row, lookupName } from "../src/admin/account-lookup.ts";
 
 import { type Editing, OwnerRequest, scope } from "./owner-request.tsx";
 
@@ -33,8 +33,6 @@ function Failure({ message, retry }: { message: string; retry: () => void }) {
   </div>;
 }
 
-const changeLink = <a href="/admin/display-stops#owner-settings">前往「停止顯示」變更設定</a>;
-
 function Details({ account }: { account: Account }) {
   const { setting, visible } = account;
   return <>
@@ -51,7 +49,6 @@ function Details({ account }: { account: Account }) {
       </>}
       <p className="muted">查詢頁可能因快取而延遲更新，最長 60 秒。</p>
     </section>
-    {changeLink}
   </>;
 }
 
@@ -96,7 +93,7 @@ function Panel({ username, close, editing }: {
         : <OwnerRequest account={result} editing={editing} focus={() => {
           ref.current!.scrollTop = 0;
           title.current!.focus({ preventScroll: true });
-        }}><Details account={result} /></OwnerRequest>}
+        }}>{current => <Details account={current} />}</OwnerRequest>}
     </div>
   </dialog>;
 }
@@ -104,13 +101,13 @@ function Panel({ username, close, editing }: {
 function Workspace() {
   const { result, setResult, retry } = useAccounts<Row[]>("");
   const [busy, lock] = useState(false);
-  function update({ username, setting }: Account) {
+  function update({ before: { username, setting }, source }: Current) {
     // A slow first read might predate the write. Discard it and fetch again.
     if (!Array.isArray(result)) return retry();
     setResult(items => {
       if (!Array.isArray(items)) return items;
       const next = items.filter(item => item.username !== username);
-      if (setting) next.push({ username, ...setting });
+      if (setting && source) next.push({ username, ...setting, source });
       return next.sort((a, b) => a.username < b.username ? -1 : 1);
     });
   }
@@ -174,14 +171,13 @@ function Workspace() {
               {rows.map(row => <button type="button" key={row.username} className="columns"
                 aria-expanded={selection !== null && lookupName(selection.name) === row.username}
                 onClick={event => open("@" + row.username, event.currentTarget)}>
-                <strong>@{row.username}</strong>
+                <span><strong>@{row.username}</strong><small className="block muted">{row.source === "reply" ? "來源：回覆" : "來源：人工"}</small></span>
                 <span>{scope(row)}{row.only && <code className="block">{row.only}</code>}</span>
                 <time>{row.date}</time>
                 <span aria-hidden="true">›</span>
               </button>)}
             </div>}
         </div>
-        <footer>{changeLink}</footer>
       </div>
     </div>
     {selection && <Panel key={selection.id} username={selection.name} close={close} editing={{ busy, lock, update }} />}

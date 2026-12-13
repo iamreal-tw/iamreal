@@ -10,13 +10,13 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { displayStopsOf } from "./display-stops.ts";
 import { keepReviewCounts } from "./admin/review-counts.ts";
-import { isFaceCode, isThreadsUsername } from "./face-list.ts";
+import { isWords, NAME_MOST, isFaceCode, isThreadsUsername } from "./face-list.ts";
 import { isDesigner, OFFICIAL } from "./generated-id.ts";
 import { facesOf, listStudioWork } from "./faces.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { publicationEdition } from "./studio-listing.ts";
 import type { CopyPicture, CopyPictureQuery } from "./studio-listing.ts";
-import type { AskedByStudio, RelistRequest, RelistQuery, RelistStatus, Unlisting, UnlistStatus, DesignerThreadsChange, FaceProof, FaceUsage, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, ReviewCounts, StudioListing, StudioWork, Topic } from "./studio-listing.ts";
+import type { AskedByStudio, Rename, RenameStatus, RelistRequest, RelistQuery, RelistStatus, Unlisting, UnlistStatus, DesignerThreadsChange, FaceProof, FaceUsage, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, ReviewCounts, StudioListing, StudioWork, Topic } from "./studio-listing.ts";
 
 function validOperation(query: PublicationQuery): boolean {
   const id = (value: unknown) => typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
@@ -24,11 +24,15 @@ function validOperation(query: PublicationQuery): boolean {
     && Number.isSafeInteger(query.revision) && query.revision > 0;
 }
 
-function validUnlisting(query: Unlisting): boolean {
+function validOperationOnFace(query: Rename | Unlisting, extra: string[] = []): boolean {
   return !!query && isDesigner(query.designer) && query.designer !== OFFICIAL && isFaceCode(query.code)
     && Number.isSafeInteger(query.version) && query.version > 0
     && typeof query.operation === "string" && /^[0-9a-f]{64}$/.test(query.operation)
-    && Object.keys(query).every(key => ["designer", "code", "operation", "version"].includes(key));
+    && Object.keys(query).every(key => ["designer", "code", "operation", "version", ...extra].includes(key));
+}
+
+function validRename(query: Rename): boolean {
+  return validOperationOnFace(query, ["name"]) && isWords(query.name, NAME_MOST);
 }
 
 function validRelist(query: RelistQuery, extra: string[] = []): boolean {
@@ -88,8 +92,26 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
     }
   }
 
+  async rename(query: Rename): Promise<RenameStatus> {
+    if (!publicationEdition(this.env) || !validRename(query)) return { result: "refused" };
+    try {
+      return await facesOf(this.env).renameByDesigner(query);
+    } catch {
+      return { result: "unavailable" };
+    }
+  }
+
+  async renameStatus(query: Rename): Promise<RenameStatus> {
+    if (!validRename(query)) return { result: "refused" };
+    try {
+      return await facesOf(this.env).renameStatus(query);
+    } catch {
+      return { result: "unavailable" };
+    }
+  }
+
   async unlist(query: Unlisting): Promise<UnlistStatus> {
-    if (!publicationEdition(this.env) || !validUnlisting(query)) return { result: "refused" };
+    if (!publicationEdition(this.env) || !validOperationOnFace(query)) return { result: "refused" };
     try {
       return await facesOf(this.env).unlistByDesigner(query);
     } catch {
@@ -98,7 +120,7 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
   }
 
   async unlistStatus(query: Unlisting): Promise<UnlistStatus> {
-    if (!validUnlisting(query)) return { result: "refused" };
+    if (!validOperationOnFace(query)) return { result: "refused" };
     try {
       return await facesOf(this.env).unlistStatus(query);
     } catch {

@@ -81,7 +81,7 @@ export type CurrentListing =
 
 /** Version counts public listing changes of this face, including same-second changes. */
 export type ListingStatus =
-  | { readonly result: "written"; readonly first: Omit<Extract<StudioListing, { came: "listed" }>, "came">; readonly version: number; readonly current: CurrentListing }
+  | { readonly result: "written"; readonly first: Omit<Extract<StudioListing, { came: "listed" }>, "came">; readonly version: number; readonly current: CurrentListing; readonly rename?: { readonly version: number; readonly name: string } }
   | { readonly result: "processing"; readonly unlistVersion?: number }
   | { readonly result: "not_written" | "partial" | "unknown" | "unavailable" };
 
@@ -94,19 +94,34 @@ export type CopyPicture =
   | { readonly result: "ready"; readonly picture: Uint8Array; readonly sha256: string }
   | { readonly result: "refused" | "unavailable" };
 
-/** Only the owner and this round's operation cross the unlisting boundary. */
-export interface Unlisting {
+interface FaceOperation {
   readonly designer: string;
   readonly code: string;
   readonly version: number;
   readonly operation: string;
 }
 
-/** Same across tabs and after a lost reply. The work ID stays out of the public file. */
-export async function unlistOperation(id: string, designer: string, code: string, version: number): Promise<string> {
-  const data = new TextEncoder().encode(JSON.stringify(["unlist", id, designer, code, version]));
+/** Version counts only list and unlist lines of this face. */
+export type Unlisting = FaceOperation;
+/** Version counts list, unlist and update lines of this face, independent of the clock. */
+export type Rename = FaceOperation & { readonly name: string };
+export type RenameStatus =
+  | { readonly result: "written" | "stale"; readonly version: number; readonly name: string }
+  | { readonly result: "not_written" | "recover" | "refused" | "unavailable" };
+
+async function operationHash(parts: readonly (string | number)[]): Promise<string> {
+  const data = new TextEncoder().encode(JSON.stringify(parts));
   const hash = await crypto.subtle.digest("SHA-256", data);
   return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+}
+
+export function renameOperation(id: string, designer: string, code: string, version: number, name: string): Promise<string> {
+  return operationHash(["rename", id, designer, code, version, name]);
+}
+
+/** Same across tabs and after a lost reply. The work ID stays out of the public file. */
+export function unlistOperation(id: string, designer: string, code: string, version: number): Promise<string> {
+  return operationHash(["unlist", id, designer, code, version]);
 }
 
 export type UnlistStatus =
@@ -168,6 +183,8 @@ export interface AskedByStudio {
   list(work: StudioWork): Promise<StudioListing>;
   publish(work: Publication): Promise<StudioListing>;
   publicationStatus(query: PublicationQuery): Promise<PublicationStatus>;
+  rename(query: Rename): Promise<RenameStatus>;
+  renameStatus(query: Rename): Promise<RenameStatus>;
   unlist(query: Unlisting): Promise<UnlistStatus>;
   unlistStatus(query: Unlisting): Promise<UnlistStatus>;
   relist(grant: RelistRequest): Promise<RelistStatus>;

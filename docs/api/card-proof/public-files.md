@@ -51,9 +51,10 @@ update first.
 
 ### Replaying the face list
 
-The server currently writes `list`, `unlist`, `designer` and `series` records.
-The reader also accepts `update` as specified below. The server does not
-yet write it. See [ADR-0043](../../adr/0043-designer-studio.md).
+The server writes `list`, `unlist`, `designer` and `series` records.
+When a designer renames a listed face, the server appends an `update` with
+the new name and the current series code (or `null` for no series).
+Earlier names remain public. See [ADR-0043](../../adr/0043-designer-studio.md).
 
 Read in file order, including lines with the same time. Apply repeated
 lines in place. Skip unknown actions. Face and series names contain

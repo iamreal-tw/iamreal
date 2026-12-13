@@ -194,6 +194,13 @@ pnpm screens pages    # 只拍訪客的頁面，一分鐘以內
 | `studio-unlist-done-1024.png`、`studio-unlist-done-1440.png`、`studio-unlist-done-1920.png` | 自行下架後的作品詳情 | 實作版 |
 | `studio-unlist-wall-1024.png`、`studio-unlist-wall-1440.png`、`studio-unlist-wall-1920.png` | 作品牆列出自行下架的作品 | 實作版 |
 | `studio-unlist-held-1024.png`、`studio-unlist-held-1440.png`、`studio-unlist-held-1920.png` | 自行下架後又受限制，作品牆優先標示限制 | 實作版 |
+| `studio-rename-entry-1024.png`、`studio-rename-entry-1440.png`、`studio-rename-entry-1920.png` | 在架作品的修改名稱入口 | 實作版 |
+| `studio-rename-form-1024.png`、`studio-rename-form-1440.png`、`studio-rename-form-1920.png` | 核對原名與舊名公開提示 | 實作版 |
+| `studio-rename-invalid-1024.png`、`studio-rename-invalid-1440.png`、`studio-rename-invalid-1920.png` | 名稱不符規則時的提示與焦點 | 實作版 |
+| `studio-rename-pending-1024.png`、`studio-rename-pending-1440.png`、`studio-rename-pending-1920.png` | 回覆遺失後查詢改名結果 | 實作版 |
+| `studio-rename-retry-1024.png`、`studio-rename-retry-1440.png`、`studio-rename-retry-1920.png` | 查詢後重試同一次改名 | 實作版 |
+| `studio-rename-done-1024.png`、`studio-rename-done-1440.png`、`studio-rename-done-1920.png` | 回到同一件作品查看新名稱 | 實作版 |
+| `studio-rename-stale-1024.png`、`studio-rename-stale-1440.png`、`studio-rename-stale-1920.png` | 過期表單無法覆蓋新名稱 | 實作版 |
 | `studio-relist-entry-1024.png`、`studio-relist-entry-1440.png`、`studio-relist-entry-1920.png` | 自行下架後可重新上架的作品詳情 | 實作版 |
 | `studio-relist-confirm-1024.png`、`studio-relist-confirm-1440.png`、`studio-relist-confirm-1920.png` | 重新上架前核對原作、署名與分類 | 實作版 |
 | `studio-relist-rights-1024.png`、`studio-relist-rights-1440.png`、`studio-relist-rights-1920.png` | 現行條款與兩項未勾選的授權確認 | 實作版 |
