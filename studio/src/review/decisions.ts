@@ -13,6 +13,8 @@ export const DECISION_COPY = {
   confirmed: "已確認 Threads 帳號。",
   rejected: "已拒絕申請，這組代碼已失效。",
   disabled: "已停用設計師帳號。",
+  previous: "上次核對的內容",
+  close: "關閉",
 };
 
 export const REVIEW_SCRIPT = String.raw`
@@ -55,16 +57,47 @@ function message(text) {
   return line;
 }
 
-// Keep the next row at the same reading position, including on long lists.
+// A new list may contain a different request for the same name. Keep the
+// earlier code and time visibly separate from actionable rows until dismissed.
+function previous(row, result) {
+  const title = document.createElement("strong");
+  title.textContent = copy.previous;
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "quiet";
+  close.textContent = copy.close;
+  close.onclick = () => {
+    const next = row.nextElementSibling?.querySelector("button") || document.querySelector("h1");
+    row.remove();
+    next.tabIndex = next.matches("button") ? 0 : -1;
+    next.focus();
+  };
+  row.className = "previous";
+  row.replaceChildren(title, row.querySelector(".facts"), result, close);
+}
+
+// Only forms count towards the position. A previous result must not move
+// the next actionable row behind the keyboard's focus.
 function replaceList(row, fresh, result) {
   const top = row.getBoundingClientRect().top;
-  const index = Array.from(row.parentElement.children).indexOf(row);
   const rows = fresh.querySelector("ul");
-  const notice = document.createElement("li");
-  notice.append(result);
-  rows.insertBefore(notice, rows.children[index] || null);
+  const entries = Array.from(rows.children);
+  let index = 0;
+  for (const old of Array.from(row.parentElement.children)) {
+    const before = entries[index] || null;
+    if (old.matches(".lookup, .previous")) {
+      if (old === row) previous(old, result);
+      rows.insertBefore(old, before);
+    } else if (old === row) {
+      const notice = document.createElement("li");
+      notice.append(result);
+      rows.insertBefore(notice, before);
+    } else if (old.querySelector("form")) {
+      index++;
+    }
+  }
   document.querySelector("#review-list").replaceWith(fresh);
-  window.scrollBy(0, notice.getBoundingClientRect().top - top);
+  window.scrollBy(0, result.parentElement.getBoundingClientRect().top - top);
   result.focus({ preventScroll: true });
   result.scrollIntoView({ block: "nearest" });
 }
@@ -86,6 +119,7 @@ function offerLookup(row, outcome, done) {
   retry.type = "button";
   retry.className = "quiet";
   retry.textContent = copy.retry;
+  row.className = "lookup";
   row.querySelector("form").replaceWith(result, retry);
   retry.onclick = async () => {
     if (busy) return;
@@ -151,6 +185,9 @@ export const REVIEW_CSS = `
 .review .facts strong { font: bold 17px var(--font-mono); letter-spacing: .06em; }
 .decisions form, .decision-actions { display: flex; gap: 8px; justify-content: end; }
 .decisions .decision-result { grid-column: 1 / -1; border-left: 3px solid var(--you); padding: 8px 12px; }
+.decisions .previous { background: var(--soft); padding: 12px; }
+.decisions .previous > strong, .decisions .previous .facts { grid-column: 1 / -1; }
+.decisions .previous .decision-result, .decisions .lookup .decision-result { grid-column: 1; }
 .decisions .decision-result:focus { outline: 2px solid var(--ink); }
 #decision { color: var(--ink); width: min(30rem, 94vw); padding: 24px; border: 0; border-radius: var(--radius); }
 #decision::backdrop { background: rgb(0 0 0 / 40%); }

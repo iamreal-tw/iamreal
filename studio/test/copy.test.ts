@@ -393,9 +393,7 @@ test("the page that takes a code after the sign-up form says the same, and carri
 
 test("no page has a script, an inline style or a handler, and each loads the studio's own style sheet and nothing else", () => {
   for (const page of [signupPage(SETTING), loginPage(SETTING), codePage(SETTING, "alice@example.com", { threads: "alice" }, "code"), completeThreadsPage(SETTING), changeThreadsPage(SETTING, ALICE), tooManyRequestsPage(SETTING)]) {
-    const scripts = [...page.matchAll(/<script[\s\S]*?<\/script>/g)].map(m => m[0]);
-    assert.deepEqual(scripts, page.includes('id="review-list"') ? ['<script defer src="/admin/review.js"></script>'] : []);
-    assert.ok(!/<style|\sstyle=|\son[a-z]+=|<img|<iframe|<object|<embed/i.test(page));
+    assert.ok(!/<script|<style|\sstyle=|\son[a-z]+=|<img|<iframe|<object|<embed/i.test(page));
     assert.deepEqual([...page.matchAll(/<link[^>]*>/g)].map((m) => m[0]), ['<link rel="stylesheet" href="/studio.css">']);
     assert.deepEqual([...page.matchAll(/(?:src|href|action)="([^"]*)"/g)].map((m) => m[1]).filter((u) => !u!.startsWith("/")), page.includes("/privacy#designers") ? ["https://iamreal.tw/privacy#designers"] : []);
   }
@@ -580,9 +578,10 @@ test("what the review pages say was not changed is the copy file's list, each li
 
 test("only interactive lists load the local script, no review page has an inline style or a handler, and each loads the local shared stylesheet and links only to the corresponding admin", () => {
   const accounts = { accounts: [LISTED], disabled: 2 };
-  for (const page of [designersPage(SETTING, accounts), registrationsPage(SETTING, []), reviewProblemPage(SETTING, "not_listed", "/admin/designers"), reviewWorksPage(SETTING, [IN_REVIEW]), reviewWorkPage(SETTING, { ...IN_REVIEW, credit: "<script>", link: "https://example.com" })]) {
+  const interactive = [designersPage(SETTING, accounts), registrationsPage(SETTING, [])];
+  for (const page of [...interactive, reviewProblemPage(SETTING, "not_listed", "/admin/designers"), reviewWorksPage(SETTING, [IN_REVIEW]), reviewWorkPage(SETTING, { ...IN_REVIEW, credit: "<script>", link: "https://example.com" })]) {
     const scripts = [...page.matchAll(/<script[\s\S]*?<\/script>/g)].map(m => m[0]);
-    assert.deepEqual(scripts, page.includes('id="review-list"') ? ['<script defer src="/admin/review.js"></script>'] : []);
+    assert.deepEqual(scripts, interactive.includes(page) ? ['<script defer src="/admin/review.js"></script>'] : []);
     assert.ok(!/<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));
     assert.deepEqual([...page.matchAll(/<link[^>]*>/g)].map((m) => m[0]), ['<link rel="stylesheet" href="/admin/admin.css">']);
     assert.deepEqual([...page.matchAll(/(?:src|action)="([^"]*)"/g)].map((m) => m[1]).filter((u) => !u!.startsWith("/")), []);

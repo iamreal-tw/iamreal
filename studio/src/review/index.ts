@@ -27,6 +27,7 @@ import { now } from "#target";
 import { ADMIN_CSS } from "../../../worker/src/admin/style.ts";
 import { accountsOf, type LegacyWork } from "../accounts.ts";
 import { CHECK_ACCOUNTS } from "../../../worker/src/face-check.ts";
+import { isDesigner, OFFICIAL } from "../../../worker/src/generated-id.ts";
 import { isFaceCode } from "../../../worker/src/face-list.ts";
 import { emailOf, formOf, linesOf } from "../forms.ts";
 import { STUDIO_HEADERS, reviewListHeaders } from "../headers.ts";
@@ -64,6 +65,7 @@ const text = (status: number, body: string): Response => answer(status, { "Conte
 const page = (status: number, body: string): Response => answer(status, { "Content-Type": "text/html; charset=utf-8" }, body);
 const seeOther = (location: string): Response => answer(303, { Location: location }, null);
 
+const isStudioDesigner = (value: string) => isDesigner(value) && value !== OFFICIAL;
 const DESIGNERS = "/admin/designers";
 const REGISTRATIONS = "/admin/registrations";
 const WORKS = "/admin/works";
@@ -155,7 +157,7 @@ const decideThreadsConfirmation = (confirmed: boolean) => async (asked: Asked): 
   const code = form.get("code") ?? "";
   const rawTime = form.get("requested") ?? "";
   const requested = Number(rawTime);
-  if (!/^ds-[a-z0-9]{8}$/.test(designer) || threads === null || !/^[A-HJ-NP-Z2-9]{6}$/.test(code) || !/^\d+$/.test(rawTime) || !Number.isSafeInteger(requested)) {
+  if (!isStudioDesigner(designer) || threads === null || !/^[A-HJ-NP-Z2-9]{6}$/.test(code) || !/^\d+$/.test(rawTime) || !Number.isSafeInteger(requested)) {
     return text(400, "bad request\n");
   }
   const account = await accountsOf(env).decideThreadsConfirmation({ designer, threads, code, requested }, confirmed);
@@ -183,7 +185,7 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
     if (sent.form.get("confirm") !== "yes") return result(400, "not_confirmed");
     const designer = sent.form.get("designer") ?? "";
     const threads = sent.form.get("threads");
-    if (!/^ds-[a-z0-9]{8}$/.test(designer) || threads === null || (threads !== "" && threadsOf(threads) !== threads)) return text(400, "bad request\n");
+    if (!isStudioDesigner(designer) || threads === null || (threads !== "" && threadsOf(threads) !== threads)) return text(400, "bad request\n");
     if (!(await accountsOf(env).disable({ email: sent.email, designer, threads: threads || null }, now().getTime()))) return result(409, "not_listed");
     reportReviewCounts(env, ctx);
     return result();

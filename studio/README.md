@@ -403,7 +403,7 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 | `X-Content-Type-Options` | `nosniff` | 回應照它寫的型別讀 |
 | `X-Robots-Tag` | `noindex` | 只有正式網站的卡面設計規範可供搜尋引擎收錄 |
 
-審核頁中只有 `/admin/registrations` 和 `/admin/designers` 的清單允許載入同源的 `/admin/review.js`。各自的 `connect-src` 只列出自己的清單和表單位址。表單帶 `Accept: application/json` 時回傳結果和提示，確認完成但寄信失敗仍更新清單。失聯時保留原資料，只能先讀取最新清單。這兩頁沿用設計師後台打包同源程式的方式，舊作品表單和一般設計師頁都不載入這支程式。
+為了在原清單核對對象、失聯後先查詢而不重送，只有 `/admin/registrations` 和 `/admin/designers` 的清單允許載入同源的 `/admin/review.js`。`connect-src` 只列出該頁的清單和表單位址，無須讀取另一頁或另一個後台。回應格式與通知失敗的處理見 [審核頁](src/review/index.ts)和[瀏覽器測試](../web/test/worker-studio-decisions.ts)。
 
 在根目錄執行 `node --experimental-strip-types web/test/worker-studio-decisions.ts --demo` 開啟本機 Chrome 演練，使用假帳號、測試金鑰和模擬信箱。回到終端機按 Enter 結束，重新執行可重設資料。省略 `--demo` 會執行瀏覽器測試，截圖在 `web/test-output/worker-studio-decisions/screens/`。
 

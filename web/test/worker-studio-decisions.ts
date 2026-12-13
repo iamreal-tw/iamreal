@@ -9,8 +9,8 @@ const designers = "/admin/designers";
 const action = (name: string) => `[data-decision="${name}"]`;
 const submit = "#decision button[type=submit]";
 const retry = ".decision-result + button";
-const copy = block("studio.md", "設計師帳號處理", 3);
-const problems = block("studio.md", "Threads 帳號確認清單", 2);
+const [, changeTitle, , , , unknown, , unread, refreshed, confirmed, , disabled] = block("studio.md", "設計師帳號處理", 3);
+const [stale, notMailed] = block("studio.md", "Threads 帳號確認清單", 2);
 
 async function seed(ctx: StudioBrowser) {
   const { studio, ORIGIN } = ctx;
@@ -34,6 +34,7 @@ await withStudio(demo ? "worker-studio-rehearsal" : "worker-studio-decisions", a
   if (demo) {
     console.log("Local review with fake accounts. Press Enter to close Chrome and discard the data.");
     await new Promise(resolve => process.stdin.once("data", resolve));
+    process.stdin.pause();
     return;
   }
 
@@ -54,17 +55,18 @@ await withStudio(demo ? "worker-studio-rehearsal" : "worker-studio-decisions", a
   await screenshots("registrations");
   await page.eval(`document.querySelector('${action("change")}').focus()`);
   await keyPress("Enter", 13);
-  assert.equal(await page.text("#decision-title"), copy[1]);
+  assert.equal(await page.text("#decision-title"), changeTitle);
   assert.ok(await page.eval("document.activeElement.matches('#decision .quiet')"));
   await screenshots("change");
   await keyPress("Escape", 27);
   assert.ok(await page.eval(`document.activeElement.matches('${action("change")}')`));
   await decide("change");
-  await expect(copy[9]!);
+  await expect(confirmed!);
   assert.equal((await studio.mails()).length, 1);
 
   // A rejection reaches the Worker but Chrome loses the reply.
   const refused = await page.text(".decisions li:has([data-decision=reject]) h2");
+  const oldCode = await page.text(".decisions li:has([data-decision=reject]) strong");
   const reject = ORIGIN + registrations + "/reject";
   await page.send("Fetch.enable", { patterns: [{ urlPattern: reject, requestStage: "Response" }] });
   const paused = new Promise<string>(resolve => {
@@ -82,15 +84,20 @@ await withStudio(demo ? "worker-studio-rehearsal" : "worker-studio-decisions", a
   await keyPress("Enter", 13);
   await page.send("Fetch.failRequest", { requestId: await paused, errorReason: "Failed" });
   await page.send("Fetch.disable");
-  await expect(copy[5]!);
+  await expect(unknown!);
   await screenshots("unknown");
   await page.send("Network.setBlockedURLs", { urls: [ORIGIN + registrations] });
   await page.click(retry);
-  await expect(copy[7]!);
+  await expect(unread!);
   assert.ok((await page.text("#review-list")).includes(refused));
   await page.send("Network.setBlockedURLs", { urls: [] });
   await page.click(retry);
-  await expect(copy[8]!);
+  await expect(refreshed!);
+  await screenshots("recheck");
+  const previous = await page.text(".previous");
+  assert.ok(previous.includes(refused) && previous.includes(oldCode), "the previous target and code remain available for comparison");
+  assert.equal(await page.eval("document.querySelectorAll('.previous [data-decision]').length"), 0);
+  await page.click(".previous button");
   assert.ok(!(await page.text("#review-list")).includes(refused));
   assert.equal(browser.requests.filter(r => r.url === reject && r.method === "POST").length, 1);
   assert.deepEqual(await studio.mails(), []);
@@ -99,7 +106,7 @@ await withStudio(demo ? "worker-studio-rehearsal" : "worker-studio-decisions", a
   await page.click(action("register"));
   await screenshots("register");
   await page.click(submit);
-  await expect(problems[1]!);
+  await expect(notMailed!);
   await expect(block("studio.md", "Threads 帳號確認清單", 1)[0]!);
   await screenshots("not-mailed");
   await studio.failMail(false);
@@ -119,20 +126,29 @@ await withStudio(demo ? "worker-studio-rehearsal" : "worker-studio-decisions", a
     await requestRegistration(ctx, { threads: "alice_" + i, email: "alice+" + i + "@example.com" });
   }
   await page.goto(ORIGIN + designers);
-  await page.click('form:has(input[value="alice+6@example.com"]) button');
+  const at = (n: number) => `form:has(input[value="alice+${n}@example.com"]) button`;
+  await page.click(at(5));
   await page.click("#decision input");
   await page.click(submit);
-  await expect(copy[11]!);
+  await expect("alice+5@example.com　" + disabled);
+  await keyPress("Tab", 9);
+  assert.ok(await page.eval(`document.activeElement.matches('${at(6)}')`));
+  await keyPress("Enter", 13);
+  await page.click("#decision input");
+  await page.click(submit);
+  await expect("alice+6@example.com　" + disabled);
   assert.ok(await page.eval("scrollY > 0 && document.activeElement.matches('.decision-result')"));
   assert.equal(await page.eval(`document.querySelectorAll('input[value="alice+6@example.com"]').length`), 0);
 
+  await keyPress("Tab", 9);
+  assert.ok(await page.eval(`document.activeElement.matches('${at(7)}')`), "the result does not displace the next row");
   await studio.setClock(new Date(REVIEW_TIME.getTime() + 8 * 86400000));
   await requestRegistration(ctx, { threads: "alice_test", email: "alice+test@example.com" });
   await page.goto(ORIGIN + registrations);
   const code = await page.text(".facts strong");
   await studio.setClock(new Date(REVIEW_TIME.getTime() + 16 * 86400000));
   await decide("register");
-  await expect(problems[0]!);
+  await expect(stale!);
   assert.equal(await page.text(".facts strong"), code);
   assert.equal(await page.eval("document.querySelectorAll('[data-decision]').length"), 0);
   await page.click(retry);
