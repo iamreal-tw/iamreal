@@ -94,6 +94,7 @@ a:hover { color: var(--you-hover); }
 a:focus-visible,
 button:focus-visible,
 input:focus-visible,
+select:focus-visible,
 textarea:focus-visible {
   outline: var(--focus-ring) solid var(--ink);
   outline-offset: 2px;
@@ -401,6 +402,9 @@ main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: 
 [data-enhanced] .upload-drop p { margin: 4px 0 0; }
 .upload-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; margin-top: 16px; }
 .upload-actions p { margin: 0; flex: 1 1 220px; }
+.upload-series { display: grid; justify-items: start; gap: 4px; margin: 12px 0; }
+.upload-series select { max-width: 100%; padding: 6px; font: inherit; }
+.wall-series { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
 [data-upload-summary], [data-upload-warning] { scroll-margin: 60px; margin: 12px 0; }
 [data-upload-summary]:empty, [data-upload-warning]:empty { margin: 0; }
 [data-upload-warning]:empty { padding: 0; border: 0; }

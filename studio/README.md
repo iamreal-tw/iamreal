@@ -69,7 +69,7 @@ pnpm typecheck   # 型別檢查
 | `POST /login/code` | 試驗證碼，帶 `email`、`code`。註冊另帶 `threads`，須和驗證碼保存的資料相同。舊註冊表單會先回輸入驗證碼頁顯示聯繫告知。驗證成功就設 cookie，通常回 `303` 到 `/`。保留的測試帳號首次登入會收到 `200` 和聯繫告知。驗證失敗會回輸入驗證碼頁 | 是 |
 | `POST /logout` | 登出：存著的登入狀態作廢、清掉 cookie，`303` 到 `/login` | 是 |
 | `GET /works/upload` | 回傳可新增的草稿數、當天可上傳的次數，以及該帳號選填 `operation` 的結果 | |
-| `POST /works` | 上傳一件作品（`multipart/form-data`）：`picture`。附 `operation` 時，同一帳號的同一代號只會建立一件草稿並以 JSON 回傳結果。一般表單回 `303` 到作品頁，圖沒有被接受時回作品管理並寫明原因 | 是 |
+| `POST /works` | 上傳一件作品（`multipart/form-data`）：`picture`，另可填 `series`（`none`、`new` 或本人系列代號）和 `series_name`（新系列的名稱）。附 `operation` 時，同一帳號的同一代號只會建立一件草稿並以 JSON 回傳結果。一般表單回 `303` 到作品頁，圖沒有被接受時回作品管理並寫明原因 | 是 |
 | `GET /works/:work` | 草稿和被退回的作品開啟畫布，其他作品只供檢視 | |
 | `POST /works/:work` | 畫布（`step=canvas`）改字色和漸層，送審頁（`step=details`）改名稱、分類和系列。自動儲存帶 `Accept: application/json` 和 `revision`，回同一版的對比、紅框和送審條件。舊表單收到 `303` | 是 |
 | `POST /works/:work/picture` | 換圖（`multipart/form-data`）：`picture`。其他的不變 | 是 |
@@ -437,6 +437,8 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 每一頁的截圖寫在 `web/test-output/worker-studio/screens/`；`pnpm screens studio`（在 `web/`）把它們複製成 `design/screens/studio-*.png`，頁面上方的網域因此是 `127.0.0.1`。
 
 批次上傳的瀏覽器測試也能單獨跑。在根目錄執行 `node --experimental-strip-types web/test/worker-studio-upload.ts`，截圖在 `web/test-output/worker-studio-upload/screens/`。瀏覽器對同源路徑逐張送出圖檔，作品管理的 CSP 因此和編輯器一樣允許同源連線。
+
+系列操作可單獨執行 `node --experimental-strip-types web/test/worker-studio-upload-series.ts`，截圖在 `web/test-output/worker-studio-upload-series/screens/`。
 
 ## 部署
 

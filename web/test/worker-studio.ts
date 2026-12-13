@@ -19,6 +19,7 @@ import { checkScreens } from "./screen-list.ts";
 import { runContrast } from "./worker-studio-contrast.ts";
 import { runReplacement } from "./worker-studio-replace.ts";
 import { runUpload } from "./worker-studio-upload.ts";
+import { runUploadSeries } from "./worker-studio-upload-series.ts";
 import {
   ALICE, BOB, DESKTOP, HOST, PHONE, REVIEW_TIME, loads, register, saveAppearance, tabTools,
   waitForWorkEditor, waitForWorkSave, web, withStudio, workRevision, type StudioBrowser,
@@ -1199,6 +1200,7 @@ if (failures > 0) {
 const runEditor = scenario === "all" || scenario === "editor";
 if (runEditor) {
   await runUpload();
+  await runUploadSeries();
   await runReplacement();
   await runContrast();
   await import("./worker-studio-publish.ts");
@@ -1210,7 +1212,7 @@ if (scenario === "all" || scenario === "account") {
 }
 if (runEditor) {
   const screens = join(web, "test-output", suite, "screens");
-  for (const child of ["worker-studio-upload", "worker-studio-replace", "worker-studio-contrast", "worker-studio-publish"]) {
+  for (const child of ["worker-studio-upload", "worker-studio-upload-series", "worker-studio-replace", "worker-studio-contrast", "worker-studio-publish"]) {
     cpSync(join(web, "test-output", child, "screens"), screens, { recursive: true, force: false, errorOnExist: true });
   }
   if (scenario === "all") checkScreens("studio", screens);

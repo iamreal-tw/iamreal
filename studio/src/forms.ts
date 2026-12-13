@@ -36,23 +36,33 @@ export async function formOf(request: Request, most = MAX_FORM_BYTES): Promise<U
   return body === null ? null : new URLSearchParams(new TextDecoder().decode(body));
 }
 
-/**
- * The file `name` of the form a page sent, `most` bytes at the most;
- * `no_file` when none was chosen, `too_large` for a larger one, and null for
- * what is not such a form.
- */
-export async function fileOf(request: Request, name: string, most: number): Promise<Uint8Array | "no_file" | "too_large" | null> {
+export interface PictureUpload {
+  readonly picture: Uint8Array;
+  readonly series: string | null;
+  readonly seriesName: string;
+}
+
+/** A bounded multipart upload with its optional draft series fields. */
+export async function pictureUploadOf(request: Request, most: number, withSeries: boolean): Promise<PictureUpload | "no_file" | "too_large" | "series" | "series_name" | null> {
   if (!isOf(request, "multipart/form-data")) return null;
   const body = await bodyUpTo(request, most + FILE_FORM_BYTES);
   if (body === null) return "too_large";
-  let file: unknown;
+  let form: FormData;
   try {
-    file = (await new Response(body, { headers: { "Content-Type": request.headers.get("Content-Type")! } }).formData()).get(name);
+    form = await new Response(body, { headers: { "Content-Type": request.headers.get("Content-Type")! } }).formData();
   } catch {
     return null;
   }
-  if (file === null || typeof file === "string" || (file as Blob).size === 0) return "no_file";
-  return (file as Blob).size > most ? "too_large" : new Uint8Array(await (file as Blob).arrayBuffer());
+  const file = form.get("picture");
+  if (file === null || typeof file === "string" || file.size === 0) return "no_file";
+  if (file.size > most) return "too_large";
+  const series = withSeries ? form.get("series") : null;
+  const name = withSeries ? form.get("series_name") : null;
+  if ((series !== null && (typeof series !== "string" || series.length > FILE_FORM_BYTES))
+      || (withSeries && form.getAll("series").length > 1)) return "series";
+  if ((name !== null && (typeof name !== "string" || name.length > FILE_FORM_BYTES))
+      || (withSeries && form.getAll("series_name").length > 1)) return "series_name";
+  return { picture: new Uint8Array(await file.arrayBuffer()), series, seriesName: name?.trim() ?? "" };
 }
 
 /** An email as the studio takes one: a name, an @ and a domain of two labels or more, 254 characters at most, nothing a header or a line of a mail could be broken with. */

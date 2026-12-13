@@ -27,3 +27,12 @@ export const BATCH_UPLOAD_COPY = {
   noneSaved: "這次沒有建立草稿。",
   wallUnavailable: "作品清單未能更新，你仍可在上傳結果按「開啟草稿」。",
 } as const;
+
+// See design/copy/studio.md, "整批選擇系列".
+export const BATCH_SERIES_COPY = {
+  add: "新增作品",
+  addTo: "在「{series}」系列中新增作品",
+  label: "這批作品的系列（選填）",
+  existing: "如果你已有同名系列，新草稿會加入該系列。",
+  partial: "可在個別圖檔旁按「重試上傳」。",
+} as const;

@@ -1,4 +1,4 @@
-import { BATCH_UPLOAD_COPY } from "./batch-upload-copy.ts";
+import { BATCH_SERIES_COPY, BATCH_UPLOAD_COPY } from "./batch-upload-copy.ts";
 
 export const BATCH_UPLOAD_SCRIPT = String.raw`
 function batchUpload(form) {
@@ -6,6 +6,7 @@ function batchUpload(form) {
   if (!controls || typeof crypto.randomUUID !== "function" || typeof fetch !== "function" ||
       typeof URL.createObjectURL !== "function") return false;
   const copy = ${JSON.stringify(BATCH_UPLOAD_COPY)};
+  const seriesCopy = ${JSON.stringify(BATCH_SERIES_COPY)};
   const input = form.elements.namedItem("picture");
   const drop = form.querySelector("[data-upload-drop]");
   const rows = controls.querySelector(".upload-queue");
@@ -16,6 +17,9 @@ function batchUpload(form) {
   const submit = controls.querySelector("[data-upload-submit]");
   const warning = controls.querySelector("[data-upload-warning]");
   const summary = controls.querySelector("[data-upload-summary]");
+  const series = form.querySelector("#upload-series");
+  const seriesName = form.querySelector("#upload-series-name");
+  const seriesNameField = form.querySelector("[data-upload-series-name]");
   const request = window.fetch.bind(window);
   const converts = canConvertPicture();
   const items = new Map();
@@ -39,11 +43,40 @@ function batchUpload(form) {
   form.querySelector("[data-upload-hint]").hidden = false;
   controls.hidden = false;
 
+  function showSeriesName() {
+    const creating = series.value === "new";
+    seriesNameField.hidden = !creating;
+    seriesName.required = creating;
+    seriesName.disabled = busy || !creating;
+    const name = seriesName.value.trim();
+    const max = Number(seriesName.dataset.maxCodePoints);
+    const valid = name.length > 0 && name.length <= max * 2 && [...name].length <= max;
+    seriesName.setCustomValidity(creating && !valid ? seriesName.dataset.invalid : "");
+  }
+
+  const selectedSeries = () => ({ value: series.value, name: series.value === "new" ? seriesName.value.trim() : "" });
+  series.addEventListener("change", showSeriesName);
+  seriesName.addEventListener("input", showSeriesName);
+  document.querySelector("#works").addEventListener("click", event => {
+    const entry = event.target.closest("[data-upload-series]");
+    if (!entry || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const id = entry.dataset.uploadSeries;
+    if (![...series.options].some(option => option.value === id)) return;
+    event.preventDefault();
+    if (busy) return;
+    series.value = id;
+    showSeriesName();
+    form.closest("details").open = true;
+    series.focus();
+  });
+
   function paint() {
     const queued = [...items.values()];
     const chosen = selectedItems(queued);
     const places = quota ? Math.min(quota.drafts, quota.today) : 0;
     input.disabled = busy;
+    series.disabled = busy;
+    showSeriesName();
     submit.disabled = busy || readingQuota || queued.some(item => item.phase === "checking")
       || chosen.length === 0 || chosen.length > places;
     quotaNote.textContent = readingQuota ? copy.checkingQuota : quota === null ? copy.quotaUnavailable
@@ -118,11 +151,17 @@ function batchUpload(form) {
     try {
       const body = new FormData();
       body.set("picture", item.file, "card.png");
+      body.set("series", item.series.value);
+      if (item.series.name) body.set("series_name", item.series.name);
       const response = await request(form.action + "?operation=" + item.operation, { method: "POST", body, redirect: "error" });
       const outcome = await response.json();
       if (response.ok) remember(item, outcome);
-      else show(item, "failed", outcome.message, outcome.problem);
+      else {
+        item.seriesRefused = ["series", "series_name", "series_unclear"].includes(outcome.problem);
+        show(item, "failed", outcome.message, outcome.problem);
+      }
     } catch {
+      item.seriesRefused = false;
       await lookUp(item);
     }
   }
@@ -137,6 +176,12 @@ function batchUpload(form) {
       const wall = new DOMParser().parseFromString(await response.text(), "text/html");
       const works = wall.querySelector("#wall-works");
       if (!works) throw new Error();
+      const latestSeries = wall.querySelector("#upload-series");
+      if (latestSeries) {
+        const current = series.value;
+        series.replaceChildren(...latestSeries.options);
+        series.value = [...series.options].some(option => option.value === current) ? current : "none";
+      }
       document.querySelector("#wall-works").replaceWith(works);
       document.querySelector("#quota").textContent = wall.querySelector("#quota").textContent;
       history.replaceState(null, "", address);
@@ -147,6 +192,8 @@ function batchUpload(form) {
 
   async function run(chosen, action) {
     if (busy || readingQuota || chosen.length === 0) return;
+    const choice = selectedSeries();
+    if (action === "retry" && chosen[0].seriesRefused && !form.reportValidity()) return;
     busy = true;
     summary.textContent = "";
     paint();
@@ -156,6 +203,7 @@ function batchUpload(form) {
         const [item] = chosen;
         await lookUp(item);
         if (action === "retry" && (item.phase === "failed" || item.phase === "retryable")) {
+          if (item.seriesRefused) item.series = choice;
           if (Math.min(quota.drafts, quota.today) > 0) await send(item);
           else summary.textContent = copy.quotaBlocked;
         }
@@ -165,7 +213,10 @@ function batchUpload(form) {
           focus = quota ? warning : refresh;
           return;
         }
-        for (const item of chosen) await send(item);
+        for (const item of chosen) {
+          item.series = choice;
+          await send(item);
+        }
       }
       await loadQuota();
       const saved = chosen.filter(item => item.phase === "saved");
@@ -173,12 +224,16 @@ function batchUpload(form) {
         location.assign(saved[0].link.href);
         return;
       }
+      if (saved.length > 0) summary.textContent = copy.summary.replace("{saved}", saved.length);
       if (action === "submit") {
-        const uncertain = chosen.some(item => item.phase === "unknown" || item.phase === "retryable");
-        if (uncertain) summary.textContent = copy.unknown;
-        else if (saved.length === 0) summary.textContent = copy.noneSaved;
+        const unknown = chosen.some(item => item.phase === "unknown");
+        const retryable = chosen.some(item => item.phase === "retryable");
+        if (saved.length === 0) summary.textContent = unknown || retryable ? copy.unknown : copy.noneSaved;
+        else {
+          if (unknown) summary.textContent += " " + copy.unknown;
+          if (retryable || chosen.some(item => item.phase === "failed")) summary.textContent += " " + seriesCopy.partial;
+        }
       }
-      if (saved.length > 0) summary.textContent = [copy.summary.replace("{saved}", saved.length), summary.textContent].filter(Boolean).join(" ");
       if (saved.length > 0) await updateWall();
       if (action !== "submit" && saved.length === 0 && chosen[0].phase !== "deleted") {
         focus = chosen[0].retry.hidden ? chosen[0].lookup : chosen[0].retry;
