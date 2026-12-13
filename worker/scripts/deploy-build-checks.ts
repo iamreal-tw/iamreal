@@ -40,6 +40,7 @@ import { fileURLToPath } from "node:url";
 import { transformSync } from "esbuild";
 import { experimental_readRawConfig, unstable_readConfig } from "wrangler";
 import { parseDay } from "iamreal-protocol/date.ts";
+import arrangement from "../src/admin/arrangement-assets.ts";
 import accounts from "../src/admin/account-assets.ts";
 import faces from "../src/admin/face-assets.ts";
 import { type AdminSetting, adminSettingProblem } from "../src/admin/setting.ts";
@@ -234,7 +235,7 @@ export function checkAddresses(b: BuildContents): void {
   // notice are literals, not Worker destinations. Match the entire rebuilt
   // string in wrangler's esbuild spelling before separating the two checks.
   let code = b.code;
-  for (const [name, assets] of Object.entries({ account: accounts, face: faces })) {
+  for (const [name, assets] of Object.entries({ account: accounts, face: faces, arrangement })) {
     assert.deepEqual(urlsIn(assets.script), [
       "http://www.w3.org/1998/Math/MathML",
       "http://www.w3.org/1999/xlink",

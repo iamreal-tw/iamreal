@@ -55,6 +55,8 @@ import { BASIS_LIMIT, isSubmission } from "../face-hold.ts";
 import { AUTHORIZATION_REQUIRED, type FaceForm, PICTURE_NOT_MOVED, RELIST_PROBLEMS, RELIST_TOPIC, UNLIST_REASON_REQUIRED, chosenCount, facesPage, historyOf, listFacePage, listProblem, relistPage, unconfirmedFacePage, unlistPage } from "./faces-page.ts";
 import { taiwanDate, taiwanTimeWithZone } from "./time.ts";
 import { type Account, type Review, type Row, lookupName } from "./account-lookup.ts";
+import type { Order } from "../arrangement.ts";
+import arrangementAssets from "./arrangement-assets.ts";
 import faceAssets from "./face-assets.ts";
 import assets from "./account-assets.ts";
 import { html } from "../pages/html.ts";
@@ -395,6 +397,33 @@ async function unlistOrRelist(asked: Asked, action: "unlist" | "relist"): Promis
   return seeOther(back);
 }
 
+/** Accept only matching sets of list codes, including exactly one row.
+ * A removed category may still be in both versions of the draft. */
+function validOrders(value: unknown): value is Order[] {
+  if (!Array.isArray(value)) return false;
+  const codes = new Set<string>();
+  for (const list of value) {
+    if (!list || (list.code !== "" && !isCode(list.code)) || codes.has(list.code) ||
+        !Array.isArray(list.faces) || !list.faces.every(isCode) || new Set(list.faces).size !== list.faces.length) return false;
+    codes.add(list.code);
+  }
+  return codes.has("");
+}
+
+async function saveArrangement({ request, env, url }: Asked): Promise<Response> {
+  if (url.search || request.headers.get("content-type")?.split(";")[0] !== "application/json") return json(400, {});
+  const { bytes, whole } = await bodyUpTo(request, 1024 * 1024);
+  if (!whole) return json(413, {});
+  let input;
+  try { input = JSON.parse(new TextDecoder().decode(bytes)); } catch { return json(400, {}); }
+  const { base, draft } = input ?? {};
+  if (!validOrders(base) || !validOrders(draft) || base.length !== draft.length ||
+      !base.every((c, i) => c.code === draft[i]!.code)) return json(400, {});
+  const result = await facesOf(env).saveArrangement(base, draft);
+  if (!result) return json(400, {});
+  return json(result.result === "done" ? 200 : result.result === "conflict" ? 409 : 422, result);
+}
+
 /** Changes a setting beside the list with what the form sent, and leads to where it is on the page (`at`, arrange-page.ts); or says what is wrong with it if it is not taken. */
 async function setFaces(asked: Asked, set: (form: URLSearchParams) => Promise<Setting> | null, at: (form: URLSearchParams) => string): Promise<Response> {
   const form = await formOf(asked.request);
@@ -703,7 +732,16 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     return page(200, relistPage(await frameOf(asked), now, face));
   },
   "POST /admin/faces/{code}/relist": (asked) => unlistOrRelist(asked, "relist"),
-  "GET /admin/face-settings": async (asked) => page(200, arrangePage(await frameOf(asked), await facesOf(asked.env).forAdmin())),
+  "GET /admin/face-settings": async (asked) => {
+    const [frame, now] = await Promise.all([frameOf(asked), facesOf(asked.env).forAdmin()]);
+    return new Response(arrangePage(frame, now), {
+      headers: { ...workspaceHeaders(asked.url.origin, "face-settings"), ...EVERY_RESPONSE, "Content-Type": "text/html; charset=utf-8" },
+    });
+  },
+  "GET /admin/face-settings/app.js": async ({ url }) => url.search ? text(400, "bad request\n") : answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, arrangementAssets.script),
+  "GET /admin/face-settings/app.css": async ({ url }) => url.search ? text(400, "bad request\n") : answer(200, { "Content-Type": "text/css; charset=utf-8" }, arrangementAssets.css),
+  "GET /admin/face-settings/data": async ({ url, env }) => url.search ? json(400, {}) : json(200, await facesOf(env).arrangement()),
+  "POST /admin/face-settings/data": saveArrangement,
   "POST /admin/face-settings/category/new": (asked) =>
     setFaces(
       asked,
