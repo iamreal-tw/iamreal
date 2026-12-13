@@ -80,14 +80,36 @@ export async function saveAppearance(page: Page, value: "standard" | "ink"): Pro
   return true;
 }
 
+function focusState(page: Page, selector: string) {
+  return page.eval(`(() => {
+    const el = document.activeElement;
+    const style = getComputedStyle(el);
+    return {
+      activeElement: { tag: el.tagName, id: el.id, name: el.getAttribute("name"), class: el.className },
+      matchesTarget: el.matches(${JSON.stringify(selector)}),
+      rects: el.getClientRects().length,
+      focusVisible: el.matches(":focus-visible"),
+      outline: style.outline,
+      outlineStyle: style.outlineStyle,
+      outlineWidth: style.outlineWidth,
+    };
+  })()`);
+}
+
 export function tabTools(page: Page, screens: string) {
   const width = (w: number, height = 900): Promise<unknown> => page.send("Emulation.setDeviceMetricsOverride", { width: w, height, deviceScaleFactor: 1, mobile: w < 600 });
   const shot = async (file: string, windowWidth?: number): Promise<void> => {
     const m = await page.send("Page.getLayoutMetrics");
     // clientWidth excludes Chrome's scrollbar on tall pages.
-    const w = windowWidth ?? Math.ceil(m.cssLayoutViewport?.clientWidth ?? m.layoutViewport.clientWidth);
+    const viewport = m.cssLayoutViewport ?? m.layoutViewport;
+    const w = windowWidth ?? Math.ceil(viewport.clientWidth);
     const height = Math.max(Math.ceil(m.cssContentSize?.height ?? m.contentSize.height), 600);
-    const { data } = await page.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: w, height, scale: 1 } });
+    // captureBeyondViewport can briefly resize Chrome to 1x1, hiding .desktop-only
+    // and blurring the focused control. Don't resize for a viewport-sized shot.
+    const capture = w === viewport.clientWidth && height === viewport.clientHeight
+      ? {}
+      : { captureBeyondViewport: true, clip: { x: 0, y: 0, width: w, height, scale: 1 } };
+    const { data } = await page.send("Page.captureScreenshot", { format: "png", ...capture });
     const bytes = Buffer.from(data, "base64");
     if (windowWidth !== undefined) assert.equal(bytes.readUInt32BE(16), windowWidth, file);
     writeFileSync(join(screens, file), bytes);
@@ -134,7 +156,11 @@ export function tabTools(page: Page, screens: string) {
       assert.equal(await sideways(), 0, `${w}: ${name} does not scroll sideways`);
       // The viewport width can be observable before the keyboard focus ring is.
       const focus = "focus" in target
-        ? await page.waitFor<string>(visibleFocus, `${w}: ${name} keyboard focus is visible`, 5_000)
+        ? await page.waitFor<string>(visibleFocus, `${w}: ${name} keyboard focus is visible`, 5_000).catch(async error => {
+          const state = await focusState(page, target.focus).catch(() => "unavailable");
+          console.error(`${w}: ${name} expected ${target.focus}`, state);
+          throw error;
+        })
         : await page.eval<string>(visibleFocus);
       const error = "error" in target ? await page.text(target.error) : "";
       if ("error" in target) assert.ok(error && await visible(target.error), `${w}: ${name} error is visible`);
