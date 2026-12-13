@@ -1548,6 +1548,20 @@ test("every file the caches' keys hash is there: hashFiles would leave a misspel
   }
 });
 
+const restoresCache = (step: Step) => /^actions\/cache(?:\/restore)?@/.test(step.uses ?? "");
+
+test("each cache restore has its own step id for reporting the result (#1380)", () => {
+  for (const file of Object.keys(CACHE_MODE)) {
+    for (const [job, definition] of Object.entries(jobsOf(file))) {
+      const steps = definition.steps as Step[];
+      for (const restore of steps.filter(restoresCache)) {
+        assert.ok(restore.id, `${file}/${job} needs a cache step id`);
+        assert.equal(steps.filter(step => step.id === restore.id).length, 1);
+      }
+    }
+  }
+});
+
 test("every restored cache key matches a key saved by cache.yml", () => {
   const savedKeys = new Set(cachesOf(K).map((cache) => cache.key));
   for (const [file, mode] of Object.entries(CACHE_MODE)) {

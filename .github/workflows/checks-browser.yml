@@ -148,6 +148,7 @@ jobs:
         run: '"$CHROME" --version'
       # The runner has no typeface with Chinese, and without one the screens are boxes.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: browser-fonts
         with:
           path: ${{ runner.temp }}/browser-fonts
           key: browser-fonts-ubuntu-24.04-${{ hashFiles('.github/workflows/browser-fonts.sh') }}
@@ -219,6 +220,7 @@ jobs:
         run: '"$CHROME" --version'
       # The runner has no typeface with Chinese, and without one the screens are boxes.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: browser-fonts
         with:
           path: ${{ runner.temp }}/browser-fonts
           key: browser-fonts-ubuntu-24.04-${{ hashFiles('.github/workflows/browser-fonts.sh') }}
