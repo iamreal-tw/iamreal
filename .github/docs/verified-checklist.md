@@ -153,7 +153,7 @@ python3 -I -B .github/workflows/verified_rehearsal.py inspect "$RUN_ID"
 - `reconcile` 回報 `running`、`pending`、`action` 和 `reason`。`dispatch` 表示漏送，須從主線重新啟動手動演練。`wait` 表示尚有工作執行或已排隊。`stop` 時先看原因。排隊遭取消且 API 證實沒有任何工作的父流程不算已啟動。這個例外不能用來推定 Android 被取代。
 - `inspect` 讀已結束的手動演練。回查同一個 S 的計畫、清單版號、當輪演練基準 `base`、冷重建決定、子工作集合與原生 Android 來源。拒絕空跑、部分重跑、未完成、失敗和證據不足的輪次。未登記正式入口期間，完整查證 `exact` 仍回不明。演練的結果永遠有 `rehearsal: true`、`eligible: false`。
 - `wait_seconds` 從該次執行的 `created_at` 到 `run_started_at`。`execution_seconds` 從 `run_started_at` 到最後一項工作結束，含工作間的等待。在彙整工作內只量到上游工作結束，事後回查才含彙整本身。兩者都不是 runner 計費時間。
-- 事後 `inspect` 另列本輪建立 `created_at`、首項工作開始 `first_job_started_at`、前一輪最後工作結束 `previous_completed_at` 和來源 `previous_run_id`。以前一輪實際結束時間為準，取同一入口在本輪首項工作開始前（含同秒）最後結束的一輪，包含失敗，不把空的等待位置當成一輪。首輪或無法核實前一輪時，前輪欄位為 `null`。這些時間只供觀察交接，不能用來選擇基準或推論取消原因。
+- 事後 `inspect` 另列本輪建立 `created_at`、首項工作開始 `first_job_started_at`、前一輪最後工作結束 `previous_completed_at` 和來源 `previous_run_id`。以前一輪實際結束時間為準，取同一入口在本輪首項工作開始前（含同秒）最後結束的一輪，包含失敗，不把空的等待位置當成一輪。首項時間缺漏或格式錯誤時，首項與前輪欄位皆為 `null`。首輪、前輪結束時間並列或無法核實前一輪時，前輪欄位為 `null`。這些時間只供觀察交接，不能用來選擇基準或推論取消原因。
 
 #### 如何核實演練紀錄
 

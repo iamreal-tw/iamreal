@@ -232,11 +232,25 @@ test("inspect measures handover by actual jobs, independent of the verified base
   assert.equal(evidence.base, null);
   assert.equal(evidence.wait_seconds, 120);
   assert.equal(evidence.execution_seconds, 180);
+  const tied = run(earlier.head_sha, 82, "failure");
+  f.add(tied, [{ ...job(tied, 1, "select"), completed_at: "2026-01-01T08:02:08+08:00" }]);
+  assert.equal(f.call("inspect", current).previous_run_id, null);
+  f.rounds.splice(f.rounds.indexOf(tied), 1);
   delete f.pages["runs/70/attempts/1/jobs?per_page=100&page=1"];
   const missing = f.call("inspect", current);
   assert.equal(missing.exit, 0);
   assert.equal(missing.previous_completed_at, null);
   assert.equal(missing.previous_run_id, null);
+  for (const invalid of [null, undefined, "invalid"]) {
+    Object.assign(jobs[0]!, { started_at: invalid });
+    const partial = f.call("inspect", current);
+    assert.equal(partial.exit, 0);
+    assert.equal(partial.created_at, created);
+    assert.equal(partial.first_job_started_at, null);
+    assert.equal(partial.previous_completed_at, null);
+    assert.equal(partial.previous_run_id, null);
+    assert.equal(partial.execution_seconds, 180);
+  }
 });
 
 test("replay rejects a different source, missing parts, wrong plan and partial reruns", (t) => {

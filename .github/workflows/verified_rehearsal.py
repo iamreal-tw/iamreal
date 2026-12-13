@@ -174,10 +174,15 @@ def expected_jobs(data, cold):
     return expected
 
 
+def timestamp(value):
+    require(isinstance(value, str), "invalid_timing")
+    parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    require(parsed.tzinfo is not None, "invalid_timing")
+    return parsed
+
+
 def seconds(start, end):
-    def parse(value):
-        return datetime.fromisoformat(value.replace("Z", "+00:00"))
-    elapsed = (parse(end) - parse(start)).total_seconds()
+    elapsed = (timestamp(end) - timestamp(start)).total_seconds()
     require(elapsed >= 0, "invalid_timing")
     return int(elapsed)
 
@@ -302,19 +307,24 @@ def finish(commits, current):
 
 def previous_finish(commits, runs, current, first):
     # Observe actual handovers, not SHA order, updated_at, or the reusable base.
-    # Actions timestamps are UTC to the second. A tie cannot identify one run.
-    finishes = []
+    # A tie at second precision cannot identify one run.
+    cutoff = timestamp(first)
+    latest, source = None, (None, None)
     for row in runs:
-        if row["id"] == current["id"] or row["status"] != "completed" or row["created_at"] > first:
+        if row["id"] == current["id"] or row["status"] != "completed" or timestamp(row["created_at"]) > cutoff:
             continue
         jobs = jobs_of(row, commits)
         ends = [j["completed_at"] for j in jobs if j["conclusion"] != "skipped"]
-        if ends and max(ends) <= first:
-            finishes.append((max(ends), row["id"]))
-    finishes.sort(reverse=True)
-    if not finishes or len(finishes) > 1 and finishes[0][0] == finishes[1][0]:
-        return None, None
-    return finishes[0]
+        if not ends:
+            continue
+        moment, end = max((timestamp(value), value) for value in ends)
+        if moment > cutoff:
+            continue
+        if latest is None or moment > latest:
+            latest, source = moment, (end, row["id"])
+        elif moment == latest:
+            source = None, None
+    return source
 
 
 def execute(mode, commits, runs):
@@ -325,10 +335,11 @@ def execute(mode, commits, runs):
         require(run and reader.passed(run), "not_completed_success")
         jobs = jobs_of(run, commits)
         result = verify(run, jobs, commits, runs)
-        first = min(j["started_at"] for j in jobs if j["conclusion"] != "skipped")
+        first = None
         try:
+            first = min((j["started_at"] for j in jobs if j["conclusion"] != "skipped"), key=timestamp)
             end, rid = previous_finish(commits, runs, run, first)
-        except (Unknown, reader.ApiError, LookupError, TypeError):
+        except (Unknown, reader.ApiError, LookupError, TypeError, ValueError):
             # Optional timing cannot change the evidence verified above.
             end, rid = None, None
         return dict(result, created_at=run["created_at"], first_job_started_at=first,
