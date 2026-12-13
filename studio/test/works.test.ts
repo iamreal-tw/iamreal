@@ -18,7 +18,7 @@ import { UPLOADS_AT_ONCE, UPLOAD_LONGEST, Uploads } from "../src/uploads.ts";
 import { TERMS_SHA256 } from "../src/terms.ts";
 import { REASON_MOST, WORKS_MOST, WORKS_MOST_ALL, UPLOADS_PER_DAY } from "../src/work.ts";
 import { WORK_PROBLEMS } from "../src/work-pages.ts";
-import { confirmRegistration } from "./registration.ts";
+import { disableFields, confirmRegistration } from "./registration.ts";
 import { mailedCode, ORIGIN, type TestStudio, startStudio } from "./harness.ts";
 import { AGREED, type WorkSettings, uploadFile, workInReview } from "./work-forms.ts";
 
@@ -676,7 +676,7 @@ describe("who can", () => {
     const [alice, bob] = [await designer(), await designer("bob@example.com")];
     await add(alice, dark);
     const kept = await add(bob, dark);
-    assert.equal((await post("/admin/designers/disable", { email: "alice@example.com", confirm: "yes" }, null, { ...SAME, ...(await jwt()) })).status, 303);
+    assert.equal((await post("/admin/designers/disable", await disableFields(studio, await jwt()), null, { ...SAME, ...(await jwt()) })).status, 303);
     const stored = await studio.stored();
     assert.equal(stored.sends.filter((s) => String(s.key).startsWith("uploads:")).length, 1, "nor how many times it uploaded today");
     assert.deepEqual(stored.works.map((w) => `/works/${w.id}`), [kept]);
@@ -1316,7 +1316,7 @@ describe("a series", () => {
     const [alice, bob] = [await designer(), await designer("bob@example.com")];
     await submitted(alice, { series: "new", series_name: "海棠花玻璃" });
     await submitted(bob, { series: "new", series_name: "夜晚" });
-    assert.equal((await review("/admin/designers/disable", { email: "alice@example.com", confirm: "yes" })).status, 303);
+    assert.equal((await review("/admin/designers/disable", await disableFields(studio, await jwt()))).status, 303);
     const left = await studio.stored();
     assert.deepEqual([left.series.map((s) => s.name), left.works.length], [["夜晚"], 1]);
     assert.ok((await (await review("/admin/works")).text()).includes("1 件作品等待審核。"));

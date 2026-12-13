@@ -265,8 +265,11 @@ pnpm typecheck   # 型別檢查
 |---|---|---|---|
 | `GET /admin/` | `303` 到 `/admin/works` | | 維護者 |
 | `GET /admin/admin.css` | 兩個後台共用的樣式 | | 維護者 |
-| `GET /admin/designers` | 已核准的設計師：email、Threads 帳號、設計師編號；被停用的只有數量 | | 維護者 |
-| `POST /admin/designers/disable` | 停用：`email`，`confirm` 要是 `yes`。`303` 回清單 | 是 | 維護者 |
+| `GET /admin/review.js` | 申請和停用清單的核對視窗及重新查詢 | | 維護者 |
+| `GET /admin/registrations` | 首次確認和更換 Threads 帳號的申請、代碼及申請時間 | | 維護者 |
+| `POST /admin/registrations/confirm`、`reject` | 核對設計師編號、帳號、代碼及申請時間。只有確認才寄信 | 是 | 維護者 |
+| `GET /admin/designers` | 設計師：email、Threads 帳號、設計師編號；被停用的只有數量 | | 維護者 |
+| `POST /admin/designers/disable` | 停用前核對 `email`、`designer` 和清單顯示的 `threads`，`confirm` 要是 `yes`。`303` 回清單 | 是 | 維護者 |
 | `GET /admin/works` | 待審的作品，最早送審的在最前面：縮圖、名稱、署名、送審的時間 | | 維護者 |
 | `GET /admin/works/:work` | 審一件作品：設計師的 email、署名、連結，系列，檢查的結果，兩張預覽，通過和退回的表單 | | 維護者 |
 | `GET /admin/works/:work/picture.png`、`short.png`、`long.png`、`thumbnail.png` | 它的原尺寸的圖、兩張預覽、縮圖 | | 維護者 |
@@ -282,7 +285,7 @@ pnpm typecheck   # 型別檢查
 
 ### 停用
 
-停用刪除帳號、登入狀態、驗證碼和作品，只保留 email 的雜湊和停用時間。
+停用刪除帳號、登入狀態、驗證碼和作品。停用紀錄只保留 email 的雜湊和停用時間。
 
 **停用之後**，這個 email 在登入頁或註冊頁送出時，畫面和其他 email 完全相同（到「輸入驗證碼」那一頁），寄出的是「帳號已經停用」那一封信，裡面沒有驗證碼，所以登不進來、也註冊不了。做法和「還沒有註冊」那一封相同（[註冊過和沒註冊過的 email](#註冊過和沒註冊過的-email)）：從畫面看不出一個 email 有沒有被停用，只有收得到那個信箱的人知道。這封信照算進當天的三個上限。
 
@@ -401,6 +404,10 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 | `Cross-Origin-Opener-Policy` | `same-origin` | 打開這一頁的頁面、這一頁打開的頁面都碰不到它 |
 | `X-Content-Type-Options` | `nosniff` | 回應照它寫的型別讀 |
 | `X-Robots-Tag` | `noindex` | 只有正式網站的卡面設計規範可供搜尋引擎收錄 |
+
+為了在原清單核對對象、失聯後先查詢而不重送，只有 `/admin/registrations` 和 `/admin/designers` 的清單允許載入同源的 `/admin/review.js`。`connect-src` 只列出該頁的清單和表單位址，無須讀取另一頁或另一個後台。回應格式與通知失敗的處理見 [審核頁](src/review/index.ts)和[瀏覽器測試](../web/test/worker-studio-decisions.ts)。
+
+在根目錄執行 `node --experimental-strip-types web/test/worker-studio-decisions.ts --demo` 開啟本機 Chrome 演練，使用假帳號、測試金鑰和模擬信箱。回到終端機按 Enter 結束，重新執行可重設資料。省略 `--demo` 會執行瀏覽器測試，截圖在 `web/test-output/worker-studio-decisions/screens/`。
 
 等待確認頁及編輯頁另有同源程式，標頭和用途見[作品編輯器](docs/accounts-and-workers.md#作品編輯器)。
 
