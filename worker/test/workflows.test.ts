@@ -75,7 +75,7 @@ const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
 const CHANGED_PATHS_NAME = basename(CHANGED_PATHS_SCRIPT);
 /** The files of .github/workflows/ that are not workflows: the scripts the workflows run. */
 const FONT_SCRIPT = ".github/workflows/browser-fonts.sh";
-const SCRIPTS = ["test-deploy-evidence.sh", "cache-summary.py", CHANGED_PATHS_NAME, ...VERIFIED_COMMIT_SCRIPTS, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, "verified-android.ts", basename(FONT_SCRIPT), basename(BROWSER_SELECTOR)];
+const SCRIPTS = ["verified_rehearsal.py", "test-deploy-evidence.sh", "cache-summary.py", CHANGED_PATHS_NAME, ...VERIFIED_COMMIT_SCRIPTS, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, "verified-android.ts", basename(FONT_SCRIPT), basename(BROWSER_SELECTOR)];
 
 function realFiles(): Record<string, string> {
   return Object.fromEntries(
@@ -98,7 +98,7 @@ function commandOf(file: string, job: string, name: string): string {
   return run;
 }
 /** What the cache actions of a workflow's steps are given: the caches it restores or saves. */
-const cachesIn = (steps: readonly Step[]): Cache[] =>
+const cachesIn = (steps: readonly Step[] = []): Cache[] =>
   steps
     .filter((s) => typeof s.uses === "string" && s.uses.startsWith("actions/cache"))
     .map((s) => s.with as unknown as Cache);
@@ -608,6 +608,40 @@ test("android-flow.yml on main only when some paths change, the paths of its pul
   const paths = /\n  pull_request:\n    types:\n(?:      - .*\n)+(    paths:\n(?:      - .*\n)+)/.exec(files[F]!)![1]!;
   files[F] = files[F]!.replace(FLOW_PUSH, `${FLOW_PUSH}${paths}`);
   assert.deepEqual(workflowProblems(files), [`${F}: paths on push, so that a commit of main has no run`]);
+});
+
+test("only the serialized main rehearsal may call the four exact candidate workflows (#1602)", () => {
+  const file = "checks-verified.yml";
+  const files = realFiles();
+  const original = files[file]!;
+  assert.ok(original);
+  assert.equal(CACHE_MODE[file], "read");
+  assert.ok(LEVEL_TWO.includes(file));
+  assert.deepEqual(workflowProblems(files), []);
+  for (const [from, to] of [
+    ["  workflow_dispatch:", "  push:"],
+    ["  workflow_dispatch:", "  workflow_dispatch:\n  schedule:\n    - cron: 1 2 * * *"],
+    ["cancel-in-progress: false", "cancel-in-progress: true"],
+    ["group: verified-rehearsal", "group: checks"],
+    ["github.ref == 'refs/heads/main'", "true"],
+    ["needs.verified-plan.outputs.sha", "github.sha"],
+    ["steps.freeze.outputs.action", "steps.freeze.outputs.android"],
+    ["    cache-mode: none\n", ""],
+    ["    uses: ./.github/workflows/checks.yml", "    uses: ./.github/workflows/deploy-test.yml"],
+    ["    uses: ./.github/workflows/checks.yml", "    uses: ./.github/workflows/checks.yml@main"],
+    ["    name: checks.yml", "    name: checks.yml\n    permissions:\n      actions: read"],
+    ["    name: checks.yml", "    name: checks.yml\n    with:\n      other: unsafe"],
+    ["    if: always() && github.ref", "    if: success() && github.ref"],
+    ["    needs: verified-plan\n", "    needs: select\n"],
+    ["    name: screens-web", "    name: other"],
+    ["    fetch-depth: 0", "    fetch-depth: 1"],
+    ["    persist-credentials: false", "    persist-credentials: true"],
+    ["verified_rehearsal.py finish", "verified_rehearsal.py select"],
+  ]) {
+    const text = original.replace(from!, to!);
+    assert.notEqual(text, original, from);
+    assert.ok(workflowProblems({ ...files, [file]: text }).length, to);
+  }
 });
 
 test("draft pull requests skip the heavy jobs until ready for review (#1590)", () => {
@@ -1586,7 +1620,7 @@ const isReport = (step: Step) => step.run?.startsWith(timer + " ");
 test("every restore is timed separately and reports its own action output (#1380)", () => {
   for (const file of Object.keys(CACHE_MODE)) {
     for (const [job, definition] of Object.entries(jobsOf(file))) {
-      const steps = definition.steps as Step[];
+      const steps = (definition.steps ?? []) as Step[];
       let clock: string | undefined;
       for (const [i, restore] of steps.entries()) {
         if (!restoresCache(restore)) continue;
@@ -1939,7 +1973,7 @@ test("only the circuit artifact consumers restore exact Linux x64 archives from 
   for (const file of [K, ...WORKFLOW_FILES.filter((name) => name !== K)]) {
     const mode = file === K ? "write" : "read";
     for (const [job, definition] of Object.entries(jobsIn(workflows[file]!))) {
-      const steps = definition.steps as Step[];
+      const steps = (definition.steps ?? []) as Step[];
       const isWriter = file === K && job === writer;
       const readGroups = isWriter ? groups : consumers[file]?.[job] ?? [];
       const writes = isWriter ? groups : [];

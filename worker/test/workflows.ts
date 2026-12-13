@@ -505,7 +505,8 @@ const step = (action: string): YamlMap => ({ uses: uses(action), with: WITH[acti
  * cache service with the job's own token, without any action
  * (https://adnanthekhan.com/2024/12/21/cacheract-the-monster-in-your-build-cache/).
  * "Job-level settings override workflow-level settings" (the changelog), so
- * `cache-mode` anywhere below the top level is a problem. A mode left out is
+ * reject all overrides except the rehearsal circuit call narrowing read to
+ * none. The job and call are checked together. A mode left out is
  * a problem too: "If you omit `cache-mode`, a `read` or `write` default is
  * used based on the trigger type" (the syntax page).
  *
@@ -531,7 +532,8 @@ export const CACHE_WORKFLOW = "cache.yml";
 export const IOS_NIGHTLY_WORKFLOW = "ios-card-proof-nightly.yml";
 const IOS_NIGHTLY_ON: Yaml = { schedule: [{ cron: "23 18 * * *" }], workflow_dispatch: null };
 
-export const CACHE_MODE: Readonly<Record<string, "read" | "write">> = { "android-flow.yml": "read", "checks.yml": "read", "checks-browser.yml": "read", "checks-ios.yml": "read", [IOS_NIGHTLY_WORKFLOW]: "read", [CACHE_WORKFLOW]: "write" };
+export const REHEARSAL = "checks-verified.yml";
+export const CACHE_MODE: Readonly<Record<string, "read" | "write">> = { [REHEARSAL]: "read", "android-flow.yml": "read", "checks.yml": "read", "checks-browser.yml": "read", "checks-ios.yml": "read", [IOS_NIGHTLY_WORKFLOW]: "read", [CACHE_WORKFLOW]: "write" };
 const cacheMode = (file: string): "read" | "write" | "none" => CACHE_MODE[file] ?? "none";
 const CACHE_RESTORE = "actions/cache/restore";
 
@@ -1549,13 +1551,64 @@ export const CHANGED_PATHS_SCRIPT = ".github/workflows/changed-paths.sh";
 /** The name of the env variable that hands a check's list to the script: GO_PATHS, DEVICE_CORE_PATHS. */
 export const pathsEnvName = (check: string): string => `${check.toUpperCase().replaceAll("-", "_")}_PATHS`;
 const isMap = (v: Yaml | undefined): v is YamlMap => typeof v === "object" && v !== null && !Array.isArray(v);
+// Rehearsals must stay separate from native triggers and release readers.
+const rehearsalGuard = "github.ref == 'refs/heads/main' && github.repository == 'iamreal-tw/iamreal' && github.run_attempt == '1'";
+const rehearsalCheckout = {
+  uses: uses("actions/checkout"),
+  with: { "persist-credentials": "false", "fetch-depth": "0", ref: "${{ github.sha }}" },
+};
+const rehearsalScript = "python3 -I -B .github/workflows/verified_rehearsal.py";
+const rehearsalRead = { GH_TOKEN: "${{ github.token }}" };
+const rehearsalChecks = ["checks", "checks-browser", "checks-ios", "checks-circuits"];
+const unavailableEvidence = (id: string) => ({
+  name: "Record unavailable evidence", if: `failure() && steps.${id}.outputs.retryable == 'true'`,
+  run: 'echo "One manual retry before child jobs start"',
+});
+const rehearsalJobs = {
+  select: {
+    if: rehearsalGuard, "runs-on": "ubuntu-24.04", "timeout-minutes": "5",
+    outputs: { action: "${{ steps.choice.outputs.action }}", reason: "${{ steps.choice.outputs.reason }}" },
+    steps: [rehearsalCheckout, { name: "Select rehearsal", id: "choice", env: rehearsalRead, run: rehearsalScript + " select" }, unavailableEvidence("choice")],
+  },
+  "verified-plan": {
+    needs: "select", if: "needs.select.outputs.action == 'start'",
+    "runs-on": "ubuntu-24.04", "timeout-minutes": "25",
+    outputs: {
+      sha: "${{ steps.freeze.outputs.sha }}", android: "${{ steps.freeze.outputs.action }}",
+      cold_rebuild: "${{ steps.freeze.outputs.cold_rebuild }}",
+    },
+    steps: [
+      rehearsalCheckout,
+      { name: "Freeze the range and native Android source", id: "freeze", env: rehearsalRead, run: rehearsalScript + " plan" },
+      unavailableEvidence("freeze"),
+      { name: "${{ steps.freeze.outputs.stamp }}", run: 'echo "Rehearsal only"' },
+    ],
+  },
+  ...Object.fromEntries(rehearsalChecks.map(id => [id, {
+    name: id + ".yml", needs: "verified-plan",
+    ...(id === "checks-circuits" ? { if: "needs.verified-plan.outputs.cold_rebuild == 'true'", "cache-mode": "none" } : {}),
+    uses: `./.github/workflows/${id}.yml`, with: { candidate: "${{ needs.verified-plan.outputs.sha }}" },
+  }])),
+  verified: {
+    if: "always() && " + rehearsalGuard, needs: ["select", "verified-plan", ...rehearsalChecks],
+    "runs-on": "ubuntu-24.04", "timeout-minutes": "10",
+    steps: [
+      { uses: rehearsalCheckout.uses, id: "source", with: rehearsalCheckout.with },
+      { uses: uses("actions/download-artifact"), if: "needs.checks-browser.result == 'success'",
+        with: { name: "screens-web", path: "${{ runner.temp }}/screens" } },
+      { name: "Check rehearsal evidence", if: "always() && steps.source.outcome == 'success'",
+        env: { ...rehearsalRead, NEEDS_JSON: "${{ toJSON(needs) }}" }, run: rehearsalScript + " finish" },
+    ],
+  },
+};
+
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 const extra = (v: YamlMap, allowed: readonly string[]): string[] => Object.keys(v).filter((k) => !allowed.includes(k));
 
 /**
  * The problems with caches (CACHE_MODE) that are read line by line as
  * written, so that they hold whatever job or step the line is in: a
- * `cache-mode` below the top level, which would override the workflow's, and
+ * `cache-mode` below the top level (except the exact cold circuit call), and
  * a cache action the workflow's mode does not go with. Cache keys must
  * match exactly, so no workflow may set `restore-keys`. A line with
  * `actions/cache` in it that is not a comment is a use of a cache action. The
@@ -1569,6 +1622,8 @@ function cacheProblems(file: string, text: string): string[] {
   const mode = cacheMode(file);
   for (const [i, l] of text.split("\n").entries()) {
     if (/^ *#/.test(l)) continue;
+    // Only the exact circuit call in rehearsalJobs can opt out of all caches.
+    if (file === REHEARSAL && l === "    cache-mode: none") continue;
     if (/cache-mode/.test(l) && !/^cache-mode: /.test(l)) problems.push(`${file}: line ${i + 1}: cache-mode below the top level, or not written as the key of a line`);
     if (/^ *["']?restore-keys["']? *:/.test(l)) problems.push(`${file}: line ${i + 1}: restore-keys allows a partial cache match`);
     if (!/actions\/cache/.test(l)) continue;
@@ -1691,7 +1746,7 @@ export const ANDROID_FLOW_PATHS: readonly string[] = [
  */
 export const LEVEL_ONE: readonly string[] = [STUDIO_DEPLOY_WORKFLOW, "deploy-test.yml", OFFSITE_COPY_WORKFLOW, RERUN_IOS_WORKFLOW, REVERIFY_WORKFLOW, IOS_NIGHTLY_WORKFLOW, UPLOAD_ANDROID_TEST_WORKFLOW, UPLOAD_ANDROID_WORKFLOW, IOS_TEST_UPLOAD_WORKFLOW, IOS_UPLOAD_WORKFLOW];
 export const CHECKS_WORKFLOW = "checks.yml";
-export const LEVEL_TWO: readonly string[] = [ANDROID_FLOW_WORKFLOW, CACHE_WORKFLOW, "checks-browser.yml", "checks-circuits.yml", "checks-ios.yml", CHECKS_WORKFLOW, "pr-description.yml", "watch-test.yml"];
+export const LEVEL_TWO: readonly string[] = [REHEARSAL, ANDROID_FLOW_WORKFLOW, CACHE_WORKFLOW, "checks-browser.yml", "checks-circuits.yml", "checks-ios.yml", CHECKS_WORKFLOW, "pr-description.yml", "watch-test.yml"];
 export const WORKFLOW_FILES: readonly string[] = [...LEVEL_ONE, ...LEVEL_TWO].sort();
 
 /** The paths a workflow of level two runs by on a pull request (`on.pull_request.paths`), by file. */
@@ -1728,6 +1783,7 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
   for (const f of names) {
     for (const l of files[f]!.split("\n")) {
       if (!/\buses\b/.test(l) || /^ *#/.test(l)) continue;
+      if (f === REHEARSAL && rehearsalChecks.some(id => l === `    uses: ./.github/workflows/${id}.yml`)) continue;
       const m = /^ {6}- uses: ([\w.-]+\/[\w.-]+(?:\/[\w.-]+)?)@([0-9a-f]{40}) # (v\d+\.\d+\.\d+)$/.exec(l);
       const known = m && ACTIONS[m[1]!];
       if (!m || !known || known.sha !== m[2] || known.version !== m[3]) problems.push(`${f}: not an action of the list at its commit: ${l.replace(/^ +| +$/g, "")}`);
@@ -1942,6 +1998,11 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
   const on = events(doc.on);
   if (on.length === 0 || on.includes("")) p("on is not an event, a list of events or a map of them");
   if (on.includes("pull_request_target")) p("triggered by pull_request_target");
+  if (f === REHEARSAL) {
+    if (!same(doc.on, { workflow_dispatch: null }) || doc.env !== undefined) p("not a manual rehearsal");
+    if (!same(doc.concurrency, { group: "verified-rehearsal", "cancel-in-progress": "false" })) p("wrong rehearsal group");
+    if (!same(doc.jobs, rehearsalJobs)) p("unexpected rehearsal plan, child calls or aggregate");
+  }
   // Limit cache writers to pushes to main.
   if (cacheMode(f) === "write" && !same(doc.on, CACHE_ON)) p(`saves a cache outside the allowed push triggers: ${JSON.stringify(doc.on)}`);
   if (!isMap(doc.jobs) || Object.keys(doc.jobs).length === 0) return [...problems, "no jobs"];
