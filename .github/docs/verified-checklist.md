@@ -64,3 +64,28 @@ bash .github/workflows/changed-paths.sh candidate "$V" "$S"
 cd worker
 node --experimental-strip-types --test --test-concurrency=1 test/verified-checklist.test.ts
 ```
+
+### 唯讀回查（#1599）
+
+在可信的完整工作樹內先更新 `origin/main`。下列查詢各從標準輸入收一份 JSON。用完整的小寫提交編號指定主線上限 `main` 與候選 `sha`。指定版必須位在上限的第一父系上，含上限本身。
+
+```sh
+printf '{"main":"%s","sha":"%s"}\n' "$MAIN" "$S" | bash .github/workflows/verified-commit.sh exact
+printf '{"main":"%s"}\n' "$MAIN" | bash .github/workflows/verified-commit.sh latest
+printf '{"main":"%s","sha":"%s","version":%s}\n' "$MAIN" "$S" "$VERSION" | bash .github/workflows/verified-commit.sh android
+```
+
+`exact` 只回答 S。`latest` 從上限依第一父系往回找，完成時間不影響次序。上傳前仍要用 `exact` 重新核對選定的提交。`android` 只供 Android 過卡流程對帳，不能單獨證明網站已驗過。
+
+回應的 `query`、`main`、`sha` 要和查詢對得上。`base` 是當輪固定的 V，`version` 是 S 的清單版本，`cold_rebuild` 指該輪是否需要冷重建。`workflows` 按清單檔名列出各項判定，`sources` 附執行編號、嘗試編號及連結。無法核對時保留未知值，不能用今天的 V 去填。
+
+| `state` | 意義 |
+|---|---|
+| `unverified` | 沒有完整驗證紀錄 |
+| `in_progress` | 還在排隊或執行 |
+| `success` | 完整證據核對通過 |
+| `failure` | 有實質失敗 |
+| `unknown` | 證據不足、互相矛盾或無法查證 |
+| `not_applicable` | 只用於有依據免冷重建的電路項目 |
+
+`reason` 供定位問題。指令正常退出只表示有回應。指定版要取得同一個 S 的 `exact` 完整成功結果才能繼續。非零退出、格式不符、查詢失敗或缺證據都要停下，不能自動改用更早的版。
