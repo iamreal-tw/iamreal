@@ -341,8 +341,8 @@ export const IOS_PUSH_PATHS: readonly string[] = [
   ".github/workflows/cache.yml",
   ".github/workflows/checks-ios.yml",
 ];
-/** Explicit PR allowlist. Changes to the fake backend, admin and studio
- * are covered by the broader main push filter and the nightly full flow.
+/** Explicit PR allowlist. The main push filter still covers the whole
+ * Worker, including the test harness, admin and studio integration.
  */
 export const IOS_PATHS: readonly string[] = [
   "ios/**",
@@ -373,6 +373,9 @@ export const IOS_PATHS: readonly string[] = [
   "worker/src/proof-log.ts",
   "worker/src/slot-json.ts",
   "worker/src/settings.ts",
+  "worker/src/min-app.ts",
+  "worker/src/rate-limit.ts",
+  "worker/src/starts.ts",
   "worker/src/card-proofs-switch.ts",
   "worker/src/page-data.ts",
   "worker/src/pages/proof.ts",
@@ -380,6 +383,9 @@ export const IOS_PATHS: readonly string[] = [
   "worker/src/card-faces.ts",
   "worker/src/faces.ts",
   "worker/src/face-list.ts",
+  "worker/src/visitor.ts",
+  "worker/src/face-copies.ts",
+  "worker/src/pages/proof-card.ts",
   "worker/src/counts.ts",
   "worker/src/feedback.ts",
   "protocol/**",

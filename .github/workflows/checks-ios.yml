@@ -81,6 +81,9 @@ on:
       - worker/src/proof-log.ts
       - worker/src/slot-json.ts
       - worker/src/settings.ts
+      - worker/src/min-app.ts
+      - worker/src/rate-limit.ts
+      - worker/src/starts.ts
       - worker/src/card-proofs-switch.ts
       - worker/src/page-data.ts
       - worker/src/pages/proof.ts
@@ -88,6 +91,9 @@ on:
       - worker/src/card-faces.ts
       - worker/src/faces.ts
       - worker/src/face-list.ts
+      - worker/src/visitor.ts
+      - worker/src/face-copies.ts
+      - worker/src/pages/proof-card.ts
       - worker/src/counts.ts
       - worker/src/feedback.ts
       - protocol/**

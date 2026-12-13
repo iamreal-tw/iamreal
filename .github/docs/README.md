@@ -81,9 +81,9 @@
 
 `worker/test/workflows.ts` 的規則擋下 `changes` 拿到的清單和規則裡寫的不同（包括少一項）。`workflows.test.ts` 讀 `checks-ios.yml`，核對 `ios-tests` 和 `ios-builds` 都等 `changes`，三個反向測試依同一個條件決定是否執行，並用 `checks-ios.yml` 裡的清單實際跑 `changed-paths.sh`。
 
-**`checks-ios.yml` 的 `paths`** 在 PR 使用白名單。範圍是 iOS、共用核心、電路、協定、標準答案、app 打包或測試讀取的資源、快取鍵的輸入和工作流程自己。Worker 只列出 app 直接使用的 API 實作，從 `ios/App/Backend.swift`、`Faces.swift` 對照 `worker/src/api.ts` 的路由。新增端點或拆出實作時，要一起更新工作流程和 `worker/test/workflows.ts` 的 `IOS_PATHS`。
+**`checks-ios.yml` 的 `paths`** 在 PR 使用白名單。範圍是 iOS、共用核心、電路、協定、標準答案、app 打包或測試讀取的資源、快取鍵的輸入和工作流程自己。Worker 只列出 app 直接使用的 API 實作，從 `ios/App/Backend.swift`、`Faces.swift` 對照 `worker/src/api.ts` 的路由和 `worker/src/visitor.ts` 的卡面縮圖。新增端點或拆出實作時，要一起更新工作流程和 `worker/test/workflows.ts` 的 `IOS_PATHS`。
 
-只改後台、假後端或測試入口的 PR 不跑 iOS。Worker 的後台改動若弄壞 iOS 流程，要到合併後 `main` 的檢查才會發現，只在完整過卡出現的問題由每晚的測試發現。檢查失敗時修正或退回變更。`main` 用原本較廣的清單，包含整個 `worker/` 和 `design/copy/`。`worker/test/workflows.test.ts` 核對 PR 涵蓋 app 測試、封存和快取讀取的檔案，也核對 `main` 涵蓋假後端與證明遮罩測試的相對匯入。
+只改後台、假後端或 `worker/test-build/`、`worker/test/`、`web/test/` 裡測試入口的 PR 不跑 iOS。Worker 的後台改動若弄壞 iOS 流程，要到合併後 `main` 的檢查才會發現，只在完整過卡出現的問題由每晚的測試發現。檢查失敗時修正或退回變更。`main` 用原本較廣的清單，包含整個 `worker/` 和 `design/copy/`。`worker/test/workflows.test.ts` 核對 PR 涵蓋 app 測試、封存和快取讀取的檔案，也核對 `main` 涵蓋假後端與證明遮罩測試的相對匯入。
 
 **`checks-circuits.yml`**（#247，ADR-0038）在改電路的 PR 重建兩代 circom 電路和 Spartan2 金鑰。建置核對 R1CS、見證 WASM、見證資料和金鑰的 SHA-256，再用兩代各兩份假卡證明核對長度與公開輸入。CI 另核對 C++ 見證來源的雜湊，並用重建出的見證產生器執行 `circuits/` 的 `pnpm test`，逐案核對 circom 標準答案。手動重建和重播指令見 [circuits/README.md](../../circuits/README.md)。
 

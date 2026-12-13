@@ -2941,7 +2941,7 @@ test("only the app, circuit inputs, protocol and app-facing Worker API trigger i
   for (const path of [
     "design/copy/privacy/01-opening.md", "design/copy/faq.md", "design/copy/studio.md",
     "worker/src/pages/privacy/01-opening.ts", "worker/src/pages/terms.ts", "worker/src/pages/face-credit.ts",
-    "worker/src/pages/faq.ts", "worker/src/pages/home.ts", "worker/src/pages/proof-card.ts",
+    "worker/src/pages/faq.ts", "worker/src/pages/home.ts",
     "worker/src/admin/index.ts", "worker/src/admin/style.ts", "worker/src/admin/pages.ts", "worker/src/admin/feedback-store.ts",
     "worker/admin-ui/accounts.css", "worker/scripts/admin-assets.ts", "worker/src/for-studio.ts", "worker/src/studio-listing.ts",
     "worker/test/pages.test.ts", "worker/test/build.ts", "worker/test/crls.ts", "worker/test/face-pictures.ts",
@@ -2959,6 +2959,8 @@ test("only the app, circuit inputs, protocol and app-facing Worker API trigger i
     "worker/src/card-faces.ts", "worker/src/faces.ts", "worker/src/pages/card-image.ts", "worker/src/pages/proof.ts",
     "worker/src/settings.ts", "worker/src/card-proofs-switch.ts", "worker/src/page-data.ts", "worker/src/slot-json.ts",
     "worker/src/face-list.ts", "worker/src/counts.ts", "worker/src/feedback.ts",
+    "worker/src/visitor.ts", "worker/src/face-copies.ts", "worker/src/pages/proof-card.ts",
+    "worker/src/min-app.ts", "worker/src/rate-limit.ts", "worker/src/starts.ts",
   ]) {
     assert.ok(matchesPaths(pr, path) && matchesPaths(push, path), path);
   }
