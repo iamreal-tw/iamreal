@@ -58,7 +58,7 @@ import { type CodeLimits, type StudioSetting, codeLimitsOf, isReviewSetting, isS
 import { STUDIO_CSS } from "./style.ts";
 import { Uploads } from "./uploads.ts";
 import { publicationTerms, TERMS_SHA256 } from "./terms.ts";
-import { type PictureKind, type SeriesChoice, type Topics, type Work, type WorkFields, allowedSubjects, firstAppearance, isAppearance, mayChange, readTopics, wordsForAppearance } from "./work.ts";
+import { type PictureKind, type SeriesChoice, type Topics, type Work, type WorkFields, allowedSubjects, completeAppearances, firstAppearance, isAppearance, mayChange, readTopics, wordsForAppearance } from "./work.ts";
 import { WORK_PROBLEMS, type SeriesTyped, type WorkProblem, deskPage, hasNewPictureForm, savedPicture, savedSettings, publicationPage, submitPage, wallAddress, wallQuery, workPage } from "./work-pages.ts";
 
 export { Accounts } from "./accounts.ts";
@@ -484,7 +484,9 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     return upload(asked, designer, true, refused, async (file) => {
       const taken = await takePicture(file);
       if (typeof taken === "string") return refused(taken);
-      const words = wordsForAppearance(firstAppearance(taken.contrasts));
+      const choice = firstAppearance(taken.contrasts);
+      if (choice === null) return refused("measurement");
+      const words = wordsForAppearance(choice);
       const added = await accounts.addWork(designer.token, { name: "", subjects: [], ...words }, taken.contrasts, taken.pictures, now().getTime());
       return typeof added === "string" ? refused(added) : seeOther(workAddress(added.id));
     });
@@ -542,7 +544,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     for (; of !== null && mayChange(of); of = await accounts.work(token, work.id, now().getTime())) {
       const fields = fieldsOf(of);
       let contrasts = of.appearanceContrasts;
-      if (contrasts === undefined) {
+      if (!completeAppearances(contrasts)) {
         const whole = await accounts.picture(token, work.id, "whole", now().getTime());
         if (whole?.work.revision !== of.revision) {
           if (versioned) return saveChanged();
@@ -569,21 +571,19 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       ? json(statusOf(problem), { message: WORK_PROBLEMS[problem] })
       : showWork(asked, designer.token, work, { problem });
     if (!mayChange(work)) return refused("locked");
-    if (interactive && new URL(request.url).searchParams.get("revision") !== String(work.revision)) return refused("save_changed");
+    if (new URL(request.url).searchParams.get("revision") !== String(work.revision)) return refused("save_changed");
     return upload(asked, designer, false, refused, async (file) => {
       const taken = await takePicture(file);
       if (typeof taken === "string") return refused(taken);
-      // The interactive editor must compare with the revision it actually saw.
-      // A plain form post instead keeps the latest settings, as before.
-      let of: Work | null = work;
-      for (; of !== null && mayChange(of); of = await accounts.work(designer.token, work.id, now().getTime())) {
-        const saved = await accounts.changeWork(designer.token, of, of, taken.contrasts, taken.pictures, now().getTime());
-        if (typeof saved !== "string") {
-          return interactive ? json(200, savedPicture(saved, await readTopics(env.BACK_END))) : seeOther(workAddress(work.id));
-        }
+      // A concurrent edit during measurement invalidates either form. Never retry on a newer revision.
+      const saved = await accounts.changeWork(designer.token, work, work, taken.contrasts, taken.pictures, now().getTime());
+      if (typeof saved === "string") {
         if (interactive) return refused("save_changed");
+        const current = await accounts.work(designer.token, work.id, now().getTime());
+        if (!current || !mayChange(current)) return notChanged(asked, designer.token, current);
+        return showWork(asked, designer.token, current, { problem: "save_changed" });
       }
-      return notChanged(asked, designer.token, of);
+      return interactive ? json(200, savedPicture(saved, await readTopics(env.BACK_END))) : seeOther(workAddress(work.id));
     });
   }),
   "POST /works/:work/delete": ofWork(async (asked, { token }, work) => {

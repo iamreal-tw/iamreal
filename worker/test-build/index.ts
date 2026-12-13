@@ -51,10 +51,10 @@ import { DisplayStops as DeployedDisplayStops, displayStopsOf } from "../src/dis
 import { CardProofsSwitch as DeployedCardProofsSwitch, cardProofsSwitchOf } from "../src/card-proofs-switch.ts";
 import { copyCards, dropCardsCopy, recordsOnDate, writeCard } from "../src/card-table.ts";
 import { Counts as DeployedCounts, countsOf } from "../src/counts.ts";
-import { CHECK_ACCOUNTS } from "../src/face-check.ts";
 import { FACES_KEY, type FaceFields, type Setting } from "../src/face-list.ts";
 import { Faces as DeployedFaces, facesOf, listFace } from "../src/faces.ts";
 import type { NewestCrls } from "../src/crl-index.ts";
+import { Canvas } from "../src/raster.ts";
 import { ForStudio } from "../src/for-studio.ts";
 import worker from "../src/index.ts";
 import { ProofContainer as DeployedProofContainer } from "../src/proof-container.ts";
@@ -1186,6 +1186,11 @@ export default {
       await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testFailWrites(fails === "before" || fails === "after" || fails === "delete" || fails === "unconfirmed" ? fails : false);
       return done();
     }
+    if (route === "PUT /__test/faces/fail-measurement") {
+      // Used in a dedicated worker, discarded after the test.
+      Canvas.prototype.under = () => { throw new Error("the test makes contrast measurement fail"); };
+      return done();
+    }
     if (route === "POST /__test/faces/list") {
       // The one action that lists a face (src/faces.ts, `listFace`), as whoever asks for it calls it: the body is the picture.
       const { fields, categories } = JSON.parse(decodeURIComponent(request.headers.get("X-Face") ?? "")) as { fields: Partial<FaceFields>; categories: string[] };
@@ -1221,12 +1226,6 @@ export default {
     }
     if (route === "POST /__test/studio/review-counts") {
       return json(await new ForStudio(ctx, deployedEnv).reportReviewCounts(await request.json() as never));
-    }
-    if (route === "POST /__test/faces/drop-check-accounts") {
-      // In a disposable back end only. With no readings, leastOf throws
-      // while measuring a valid PNG. The bound studio has its own copy.
-      Object.assign(CHECK_ACCOUNTS, { length: 0 });
-      return new Response(null, { status: 204 });
     }
     if (route === "POST /__test/faces/publication-status") return json(await new ForStudio(ctx, deployedEnv).publicationStatus(await request.json() as never));
     if (route === "POST /__test/faces/publish") {

@@ -57,7 +57,7 @@ import { sendMail } from "./mail.ts";
 import { generatedDesigner } from "../../worker/src/generated-id.ts";
 import type { Account, Listed, Listing, NewOnes, Signup, ThreadsRegistration, ThreadsConfirmation } from "./account.ts";
 import type { CodeLimits, StudioSetting } from "./setting.ts";
-import { type AppearanceContrasts, type Approval, type InReview, type PictureKind, type Pictures, type Series, type SeriesChoice, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, WORKS_MOST_ALL, type Work, type WorkFields, type WorkState, appearanceOf, completeCheck, mayChange, missingOf } from "./work.ts";
+import { type AppearanceContrasts, type Approval, type InReview, type PictureKind, type Pictures, type Series, type SeriesChoice, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, WORKS_MOST_ALL, type Work, type WorkFields, type WorkState, appearanceOf, mayChange, missingOf } from "./work.ts";
 import { hex } from "./terms.ts";
 import { confirmThreads } from "./threads.ts";
 import type { AskedByStudio, DesignerThreadsChange, ListingQuery, Publication, PublicationQuery, ReviewCounts, StudioWork } from "../../worker/src/studio-listing.ts";
@@ -960,7 +960,7 @@ export class Accounts extends DurableObject<Env> {
          WHERE w.id = ? AND w.designer = ? AND a.threads = ? AND w.revision = ?`, id, designer, threads, revision).toArray()[0];
       if (!row) return null;
       const work = workOfRow(row);
-      if (!mayChange(work) || !completeCheck(work.contrasts) || missingOf(work).length) return null;
+      if (!mayChange(work) || missingOf(work).length) return null;
       const { name, ink, shade, subjects, series } = work;
       const operation = hex(crypto.getRandomValues(new Uint8Array(16)).buffer);
       const snapshot: Omit<Publication, "picture"> = {
@@ -1005,7 +1005,7 @@ export class Accounts extends DurableObject<Env> {
       const work = workOfRow(row);
       if (!mayChange(work)) return "locked";
       if (work.revision !== of.revision) return "changed";
-      if (!completeCheck(work.contrasts) || missingOf(work).length > 0) return "missing";
+      if (missingOf(work).length > 0) return "missing";
       sql.exec("UPDATE works SET state = 'in_review', submitted = ?, terms = ?, told = 0, reason = NULL, reason_rules = NULL, revision = revision + 1 WHERE id = ?", time, terms, of.id);
       return "submitted";
     });

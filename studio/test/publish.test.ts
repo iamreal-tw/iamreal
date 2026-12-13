@@ -62,13 +62,13 @@ test("publication messages use the approved copy, and an incomplete check disabl
     series: null, revision: 2, pictureVersion: 1, submitted: null, reason: null, reasonRules: [], listed: null,
   };
   const edition = { hash: terms, paragraphs: publicationText };
-  const [, changed, incomplete, canvas] = block("studio-publish.md", "作品資料", 1);
+  const [, changed, incomplete] = block("studio-publish.md", "作品資料", 1);
   for (const publication of [null, edition]) {
     const body = submitPage(VARS.STUDIO, work, null, { publication, topics: originalTopics });
     assert.ok(body.includes(incomplete!) && body.includes('<button type="submit" disabled>' + (publication ? "發布" : "送審")));
   }
   const editor = workPage(VARS.STUDIO, work);
-  assert.ok(editor.includes(canvas!));
+  assert.ok(editor.includes(block("studio-contrast.md", "固定帳號的對比")[9]!));
   assert.doesNotMatch(editor, /Infinity|最低對比 [^<]*通過|草稿，字和記號都清楚/);
   const details = submitPage(VARS.STUDIO, work, "changed", { publication: edition });
   assert.ok(details.includes(changed!));
@@ -139,8 +139,8 @@ test("only the signed-in owner can confirm the saved work once and receive the p
 test("a non-array contrast record cannot start a publication or lock the draft", async () => {
   const path = await draft();
   const id = path.split("/").pop()!;
-  for (const contrasts of [null, {}]) {
-    await studio.setWorkContrasts(id, contrasts);
+  for (const contrasts of [null, {}, { length: 12 }]) {
+    await studio.incompleteMeasurements(id, contrasts);
     const response = await post(path + "/submit", consent);
     assert.equal(response.status, 409);
     assert.ok((await response.text()).includes(block("studio-publish.md", "作品資料", 1)[2]!));
@@ -261,7 +261,7 @@ async function withWorkers(run: (backEnd: TestWorker) => Promise<void>) {
 test("a back-end contrast exception closes the operation and releases the draft", async () => {
   await withWorkers(async backEnd => {
     const path = await draft();
-    assert.equal((await backEnd.fetch("/__test/faces/drop-check-accounts", { method: "POST" })).status, 204);
+    assert.equal((await backEnd.fetch("/__test/faces/fail-measurement", { method: "PUT" })).status, 204);
     const response = await post(path + "/submit", consent);
     assert.equal(response.status, 409);
     assert.ok((await response.text()).includes(backToDetails!));

@@ -355,8 +355,8 @@ ${CHECK_ACCOUNTS.map(account => {
 
 function contrastHelp(work: Work): Html {
   const measurements = work.appearanceContrasts;
-  if (!measurements || !APPEARANCES.every(key => completeCheck(measurements[key]))) return html`<p>${WORK_PROBLEMS.measurement}</p>`;
-  const choice = firstAppearance(measurements);
+  const choice = measurements && firstAppearance(measurements);
+  if (!measurements || choice == null) return html`<p>${WORK_PROBLEMS.measurement}</p>`;
   return tooFaint(measurements[choice]).length === 0
     ? html`<p><button type="button" hidden data-apply="${choice}">套用${appearanceName(choice)}</button></p>`
     : html`<p>五種組合的對比都不足。你可以先儲存草稿。請參考紅框的位置修改圖案，再換圖。對比達到門檻後才能送審。</p>`;
@@ -394,8 +394,7 @@ ${details}
 
 /** Only automatic rules with a pass or fail result contribute to the total. */
 function guidelineChecks(work: Work): Html {
-  if (mayChange(work)) return checked(work, true);
-  if (!completeCheck(work.contrasts)) return html`<p role="alert">無法取得完整的對比結果。</p>`;
+  if (mayChange(work) || !completeCheck(work.contrasts)) return checked(work, true);
   const contrasts = leastOf(work.contrasts);
   const result = (ratio: number) => ({
     passed: ratio >= CONTRAST_LEAST,
@@ -508,11 +507,12 @@ ${live ? html`<label class="check" id="preview-custom-choice" hidden><input name
 </fieldset>` : new Html("")}
 ${live && !work.listed ? html`<div id="picture-history" hidden>
 <button type="button" id="picture-compare" class="quiet" aria-controls="picture-comparison" aria-expanded="false">比較換圖前後</button>
-<button type="button" id="picture-restore" class="quiet">還原成換圖前</button>
+<button type="button" id="picture-restore" class="quiet" data-failed="無法確認是否已還原。請重新整理頁面，查看目前的圖。">還原成換圖前</button>
+<p class="note">只能還原成上一張圖。離開或重新整理這個頁面後，就無法還原。</p>
 </div>
 <div id="picture-comparison" hidden>
-<figure><figcaption>換圖前</figcaption>${markedPreview(html`<div id="picture-before"></div>`, "live-card")}</figure>
-<figure><figcaption>換圖後</figcaption>${markedPreview(html`<div id="picture-after"></div>`, "live-card")}</figure>
+<figure><figcaption>換圖前</figcaption><div id="picture-before"></div></figure>
+<figure><figcaption>換圖後</figcaption><div id="picture-after"></div></figure>
 </div>` : ""}
 ${live ? html`<fieldset id="preview-contexts" hidden>
 <legend class="sr">預覽情境</legend>
@@ -631,7 +631,7 @@ function replacePart(work: Work): Html {
 <h2>換圖</h2>
 <p class="note">原圖：PNG，寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素</p>
 <p>換一張圖之後，名稱、字的顏色、漸層、分類和系列都不變。</p>
-<form id="picture-form" method="post" action="/works/${work.id}/picture" enctype="multipart/form-data" data-picture="${work.pictureVersion}">
+<form id="picture-form" method="post" action="/works/${work.id}/picture?revision=${work.revision}" enctype="multipart/form-data" data-picture="${work.pictureVersion}">
 ${pictureField("replacement-picture")}
 <button type="submit" class="quiet">換圖</button>
 </form>
@@ -777,7 +777,7 @@ ${editable ? PHONE_NOTE : html`<aside class="work-list">${workList(setting, reco
 ${editable ? html`<div id="picture-feedback">
 <p class="note" id="picture-drop-hint" hidden>放開即可換圖。</p>
 <p id="picture-status" role="status" data-pending="正在處理換圖。" data-saved="已換圖。" data-restored="已還原成換圖前的圖。"></p>
-<p class="problem" id="picture-error" role="alert" data-single="請一次拖放一張圖。" data-changed="${WORK_PROBLEMS.save_changed}" data-failed="無法換圖，請稍後再試。"></p>
+<p class="problem" id="picture-error" role="alert" data-unknown="無法確認是否已換圖。請重新整理頁面，查看目前的圖。" data-single="請一次拖放一張圖。" data-changed="${WORK_PROBLEMS.save_changed}" data-failed="無法換圖，請稍後再試。"></p>
 </div>` : ""}
 ${editable ? convertedPicture("replacement-picture-preview", SOURCE_IMAGE_COPY.replace) : ""}
 ${statePart(setting, work, listing)}
@@ -794,7 +794,7 @@ ${work.reasonRules.some((id) => id === contrastRules.text || id === contrastRule
 ${work.state === "returned" ? html`<p>修改之後，可以再次送審。</p>` : ""}
 </section>` : ""}
 <div class="desktop-only">
-${problemOf(setting, problem)}
+${problem === "save_changed" ? html`<p class="problem" role="alert"><a href="/works/${work.id}">${WORK_PROBLEMS.save_changed}</a></p>` : problemOf(setting, problem)}
 ${editable ? html`<form id="work-editor" method="post" action="/works/${work.id}" autocomplete="off">
 <input type="hidden" name="revision" value="${work.revision}">
 <input type="hidden" name="step" value="canvas">

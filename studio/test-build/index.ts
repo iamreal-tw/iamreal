@@ -178,8 +178,9 @@ export class Accounts extends DeployedAccounts {
     }));
   }
 
-  setWorkContrasts(id: string, contrasts: unknown): void {
-    this.ctx.storage.sql.exec("UPDATE works SET contrasts = ? WHERE id = ?", JSON.stringify(contrasts), id);
+  /** Simulate an older work with missing readings, including one comparison. */
+  incompleteMeasurements(id: string, contrasts: string): void {
+    this.ctx.storage.sql.exec("UPDATE works SET contrasts = ?, appearance_contrasts = json_set(appearance_contrasts, '$.deep', json('[]')) WHERE id = ?", contrasts, id);
   }
 
   /** Works of other designers, without pictures, until the object keeps `n` in all. */
@@ -320,9 +321,9 @@ export default {
         await accounts.beforeSubmissions();
         return done();
       }
-      if (route === "PUT /__test/work-contrasts") {
-        const { id, contrasts } = await request.json() as { id: string; contrasts: unknown };
-        await accounts.setWorkContrasts(id, contrasts);
+      if (route === "POST /__test/incomplete-measurements") {
+        const { id, contrasts } = await request.json<{ id: string; contrasts: unknown }>();
+        await accounts.incompleteMeasurements(id, JSON.stringify(contrasts));
         return done();
       }
       if (route === "POST /__test/fill-works") {
