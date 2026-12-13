@@ -373,6 +373,7 @@ test("only pages with work forms load the local editor script; work pages have n
       src === "/editor.js" || src!.startsWith("/works/") || /^\/guidelines\/lily\.png\?artwork=(p-turtle|p-temple|p-hsr|lily)$/.test(src!)));
     const others = [...page.matchAll(/\b(?:href|action)="([^"]*)"/g)].map((m) => m[1]!).filter((u) => !u.startsWith("/") && !u.startsWith("#"));
     assert.deepEqual(others, [
+      ...(page.includes('id="upload-full-problem"') ? ["https://iamreal.tw/privacy"] : []),
       ...(page.includes(`href="${TEMPLATE.psd}"`) ? [TEMPLATE.psd, TEMPLATE.all] : []),
       ...(page.includes("可以分享的連結") ? ["https://iamreal.tw/", `https://data.iamreal.tw/${LISTED_WORK.listed.picture}`, "https://iamreal.tw/faces/d-7k2q9fm4"] : []),
     ]);
