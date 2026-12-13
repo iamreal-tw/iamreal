@@ -73,7 +73,7 @@ const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
 const CHANGED_PATHS_NAME = basename(CHANGED_PATHS_SCRIPT);
 /** The files of .github/workflows/ that are not workflows: the scripts the workflows run. */
 const FONT_SCRIPT = ".github/workflows/browser-fonts.sh";
-const SCRIPTS = [CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT), basename(BROWSER_SELECTOR)];
+const SCRIPTS = ["cache-summary.py", CHANGED_PATHS_NAME, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT), basename(BROWSER_SELECTOR)];
 
 function realFiles(): Record<string, string> {
   return Object.fromEntries(
@@ -1566,6 +1566,60 @@ test("every file the caches' keys hash is there: hashFiles would leave a misspel
   }
 });
 
+const restoresCache = (step: Step) => /^actions\/cache(?:\/restore)?@/.test(step.uses ?? "");
+
+const timer = 'python3 -I "$RUNNER_TEMP/cache-summary.py"';
+const startTimer = 'git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && ' + timer;
+const isReport = (step: Step) => step.run?.startsWith(timer + " ");
+
+test("every restore is timed separately and reports its own action output (#1380)", () => {
+  for (const file of Object.keys(CACHE_MODE)) {
+    for (const [job, definition] of Object.entries(jobsOf(file))) {
+      const steps = definition.steps as Step[];
+      let clock: string | undefined;
+      for (const [i, restore] of steps.entries()) {
+        if (!restoresCache(restore)) continue;
+        assert.ok(restore.id, `${file}/${job} needs a cache step id`);
+        assert.equal(steps.filter(step => step.id === restore.id).length, 1);
+        const previous = steps[i - 1]!;
+        const report = steps[i + 1]!;
+        assert.ok(previous.run === startTimer || isReport(previous), `${file}/${job}: start before ${restore.id}`);
+        if (previous.run === startTimer) {
+          clock = previous.id;
+          assert.ok(clock);
+        }
+        assert.equal(report.run, `${timer} ${restore.id}`);
+        assert.equal(report.if, `always() && steps.${clock}.outcome == 'success'`);
+        assert.deepEqual(report.env, {
+          RESTORE: "${{ toJSON(steps." + restore.id + ") }}",
+          ...(restore.uses!.startsWith("actions/cache@") ? { KEY: (restore.with as unknown as Cache).key } : {}),
+        });
+      }
+    }
+  }
+});
+
+test("the cache summary distinguishes subsecond hits from misses, failures and skips (#1380)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "restore-time-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const summary = join(dir, "summary");
+  const env = { PATH: process.env.PATH, RUNNER_TEMP: dir, GITHUB_STEP_SUMMARY: summary };
+  const script = join(WORKFLOWS_DIR, "cache-summary.py");
+  execFileSync("python3", ["-I", script], { env });
+  for (const [outcome, outputs, key, expected] of [
+    ["success", { "cache-hit": "true", "cache-primary-key": "font-key" }, "", /fonts.*hit.*\d+\.\d{3} s.*font-key/],
+    ["success", { "cache-primary-key": "new-key" }, "", /fonts.*miss.*\d+\.\d{3} s.*new-key/],
+    ["success", { "cache-hit": "true" }, "writer-key", /fonts.*hit.*writer-key/],
+    ["failure", {}, "", /fonts.*failure/],
+    ["skipped", {}, "", /fonts.*skipped.*n\/a/],
+  ] as const) {
+    execFileSync("python3", ["-I", script, "fonts"], { env: {
+      ...env, KEY: key, RESTORE: JSON.stringify({ outcome, outputs }),
+    } });
+    assert.match(readFileSync(summary, "utf8").trimEnd().split("\n").at(-1)!, expected);
+  }
+});
+
 test("every restored cache key matches a key saved by cache.yml", () => {
   const savedKeys = new Set(cachesOf(K).map((cache) => cache.key));
   for (const [file, mode] of Object.entries(CACHE_MODE)) {
@@ -2226,7 +2280,7 @@ test("the nightly iOS proof jobs use the same build, runners, evidence and nativ
       steps: (source.steps as Step[]).filter(step =>
         !step.run?.includes("test/app-backend.ts") && !step.run?.includes("web/test/verify-ios-proofs.ts") &&
         !(job === "ios-card-proof-verify" &&
-          (isCircuitArchive(step) || step.id === "circuit-artifacts" || step.id === "circuit-checkout")))
+          (step.run === startTimer || isReport(step) || isCircuitArchive(step) || step.id === "circuit-artifacts" || step.id === "circuit-checkout")))
         .map((step) => {
           if (job !== "ios-card-proof-verify" || step.if !== CIRCUIT_CACHE_FALLBACK) return step;
           const { if: _condition, ...rebuild } = step;
@@ -2250,6 +2304,7 @@ test("only the iOS reverse tests are skipped by path (#1084)", () => {
   const tests = stepsOf(I, "ios-tests");
   const builds = stepsOf(I, "ios-builds");
   const reverseSteps = [...tests, ...builds, ...stepsOf(I, "ios-card-proof")]
+    .filter(s => !isReport(s))
     .filter((s) => (s.with as unknown as { name?: string })?.name !== "ios-proof-1" || s.if !== "always()")
     .filter((s) => s.if !== undefined && s.if !== "failure()" && s.if !== "${{ false }}");
   assert.deepEqual(reverseSteps.map((s) => [s.if, s.run]), [
