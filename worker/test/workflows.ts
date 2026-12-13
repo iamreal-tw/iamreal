@@ -253,7 +253,7 @@ export const ACTIONS: Readonly<Record<string, { readonly sha: string; readonly v
  * (.gitattributes). A pattern for a file that is not there matches the pull
  * request that adds it.
  */
-export const ROOT_FILES_PATHS: readonly string[] = [".npmrc", ".pnpmfile.cjs", "package.json", "go.work", "go.work.sum", ".cargo/config.toml", ".gitattributes"];
+export const ROOT_FILES_PATHS: readonly string[] = circuitPaths.rootFiles;
 /**
  * The paths whose change runs the browser tests (checks-browser.yml,
  * `on.pull_request.paths`), exactly. Each is a pattern of GitHub's (`**`
@@ -405,7 +405,7 @@ export const IOS_PATHS: readonly string[] = [
  * triggers for the archived materials and workspace files. The path test
  * verifies referenced files and detects gaps in this list.
  */
-export const CIRCUITS_PATHS: readonly string[] = circuitPaths;
+export const CIRCUITS_PATHS: readonly string[] = [...circuitPaths.inputs, ...ROOT_FILES_PATHS, circuitPaths.workflow];
 /**
  * The runner of the iOS check, and the one Xcode it builds with, by its path
  * on that runner's image (.github/docs/README.md gives the sources).

@@ -81,8 +81,9 @@ raw = git("log", "--first-parent", "--diff-merges=first-parent", "--root",
 paths = sorted(set(raw.decode("utf-8").split("\0")) - {""})
 
 with open(rules, encoding="utf-8") as f:
-    patterns = json.load(f)
-if not isinstance(patterns, list) or not patterns or not all(re.fullmatch(r"[\w./-]+(/\*\*)?", p) for p in patterns):
+    lists = json.load(f)
+patterns = lists["inputs"] + lists["rootFiles"] + [lists["workflow"]]
+if not lists["inputs"] or not lists["rootFiles"] or not all(re.fullmatch(r"[\w./-]+(/\*\*)?", p) for p in patterns):
     sys.exit("invalid CIRCUITS_PATHS")
 
 def reason(path):
