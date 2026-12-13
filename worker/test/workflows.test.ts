@@ -2533,8 +2533,6 @@ function browserSelection(...paths: string[]) {
   return { parts: JSON.parse(values.tests) as string[], screens: values.screens, pages: values.pages };
 }
 
-const browserParts = () => browserSelection().parts;
-
 test("browser selection only narrows known inputs, including both sides of a rename (#1590)", () => {
   const all = browserSelection();
   assert.deepEqual(all, {
@@ -2545,22 +2543,22 @@ test("browser selection only narrows known inputs, including both sides of a ren
     "design/copy/admin.md", "protocol/src/field.ts", "spec/vector.json", "pnpm-lock.yaml", BROWSER_SELECTOR,
     ".github/workflows/checks-browser.yml", "web/package.json", "studio/package.json", "worker/test/harness.ts",
     "web/test/e2e/cdp.ts", "web/test/screen-list.ts", "worker/src/admin/frame.ts", "worker/src/admin/style.ts",
-    "worker/src/admin/time.ts", "worker/src/admin/redactions.ts", "worker/src/index.ts", "worker/src/pages/html.ts",
+    "worker/src/admin/time.ts", "worker/src/admin/redactions.ts", "worker/src/admin/pages.ts", "worker/src/pages/faq.ts", "worker/src/index.ts", "worker/src/pages/html.ts",
     "worker/src/admin/new.ts", "worker/src/unknown\nfile.ts",
   ]) {
     assert.ok(matchesPaths(BROWSER_PATHS, path), path);
     assert.deepEqual(browserSelection("web/test/worker-admin.ts", path), all, path);
   }
-  for (const path of ["worker/admin-ui/accounts.css", "worker/src/admin/pages.ts", "worker/src/admin/face-assets.ts", "web/test/worker-admin.ts"]) {
+  for (const path of ["worker/admin-ui/accounts.css", "worker/src/admin/arrange-page.ts", "worker/src/admin/face-assets.ts", "web/test/worker-admin.ts"]) {
     assert.deepEqual(browserSelection(path), { parts: ["test:worker:admin"], screens: "maintainer", pages: "false" }, path);
   }
   for (const path of ["studio/src/index.ts", "web/test/worker-studio-browser.ts"]) {
     assert.deepEqual(browserSelection(path), { parts: ["test:worker:studio"], screens: "studio", pages: "false" }, path);
   }
-  assert.deepEqual(browserSelection("worker/src/admin/pages.ts", "studio/src/style.ts"), {
+  assert.deepEqual(browserSelection("worker/src/admin/arrange-page.ts", "studio/src/style.ts"), {
     parts: ["test:worker:studio", "test:worker:admin"], screens: "studio maintainer", pages: "false",
   });
-  for (const path of ["web/src/index.ts", "web/test/worker-proof-log.ts", "worker/src/pages/faq.ts"]) {
+  for (const path of ["web/src/index.ts", "web/test/worker-proof-log.ts", "worker/src/pages/prepare.ts"]) {
     assert.deepEqual(browserSelection(path), {
       parts: ["test:ui:1", "test:ui:2", "test:e2e test:worker:pages"], screens: "pages card-proof", pages: "true",
     }, path);
@@ -2609,7 +2607,7 @@ test("only selected browser parts run and the aggregate requires both selection 
 test("the parts of the browser tests are the scripts of web/ that test in a browser, each once, test:ui in its two halves (#1034)", () => {
   const { scripts } = JSON.parse(readFileSync(join(REPO, "web", "package.json"), "utf8")) as { scripts: Record<string, string> };
   const browserTests = Object.keys(scripts).filter((name) => name.startsWith("test:"));
-  assert.deepEqual(browserParts().flatMap((part) => part.split(" ")).sort(), browserTests.filter((name) => name !== "test:ui" && name !== "test:worker").sort());
+  assert.deepEqual(browserSelection().parts.flatMap((part) => part.split(" ")).sort(), browserTests.filter((name) => name !== "test:ui" && name !== "test:worker").sort());
   assert.equal(scripts["test:worker"], "pnpm run test:worker:pages && pnpm run test:worker:admin && pnpm run test:worker:studio");
   assert.equal(scripts["test:worker:pages"], "node --experimental-strip-types test/worker-card-proof.ts && node --experimental-strip-types test/worker-proof-log.ts");
   assert.equal(scripts["test:worker:admin"], "node --experimental-strip-types test/worker-admin.ts");
@@ -2624,7 +2622,7 @@ test("a part of the browser tests fails when one of its tests does, and the chec
   // A pnpm that says what it was asked for, and fails for $FAILS.
   writeFileSync(join(dir, "pnpm"), '#!/bin/sh\necho "$*"\n[ "$2" != "$FAILS" ]\n', { mode: 0o755 });
   const sh = (run: string, env: Record<string, string>) => spawnSync("bash", ["-e", "-c", run], { encoding: "utf8", env: { PATH: `${dir}:${process.env.PATH ?? ""}`, ...env } });
-  for (const part of browserParts()) {
+  for (const part of browserSelection().parts) {
     const tests = part.split(" ");
     const all = sh(command("browser-tests", "The tests of this part, one after the other"), { TESTS: part, FAILS: "" });
     assert.equal(all.status, 0, all.stderr);
@@ -2632,7 +2630,7 @@ test("a part of the browser tests fails when one of its tests does, and the chec
     for (const name of tests) assert.notEqual(sh(command("browser-tests", "The tests of this part, one after the other"), { TESTS: part, FAILS: name }).status, 0, name);
   }
   // In a one-part matrix, unselected scripts cannot fail the run. The selected one still can.
-  const [admin] = browserSelection("worker/src/admin/pages.ts").parts;
+  const [admin] = browserSelection("worker/src/admin/arrange-page.ts").parts;
   assert.ok(admin);
   const runPart = command("browser-tests", "The tests of this part, one after the other");
   for (const FAILS of ["test:worker:studio", "test:ui:1", "test:worker:admin"]) {
@@ -2640,8 +2638,9 @@ test("a part of the browser tests fails when one of its tests does, and the chec
     const aggregate = sh(command("browser", "Every part passed"), { CHANGES: "success", RESULT: result.status === 0 ? "success" : "failure" });
     assert.equal(aggregate.status === 0, FAILS !== "test:worker:admin", FAILS);
   }
-  for (const CHANGES of ["success", "failure", "cancelled", "skipped", ""]) {
-    const passing = ["success", "failure", "cancelled", "skipped", ""].filter((RESULT) =>
+  const results = ["success", "failure", "cancelled", "skipped", ""];
+  for (const CHANGES of results) {
+    const passing = results.filter((RESULT) =>
       sh(command("browser", "Every part passed"), { CHANGES, RESULT }).status === 0);
     assert.deepEqual(passing, CHANGES === "success" ? ["success"] : []);
   }
@@ -3650,13 +3649,13 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
   };
   git("checkout", "--quiet", "--force", "-B", "pr", fork);
   write(BROWSER_SELECTOR, readFileSync(join(REPO, BROWSER_SELECTOR), "utf8"));
-  write("worker/src/admin/pages.ts", "first");
+  write("worker/src/admin/arrange-page.ts", "first");
   const beforeRename = commit("include browser selector and admin page");
-  move("worker/src/admin/pages.ts", "studio/src/style.ts")();
+  move("worker/src/admin/arrange-page.ts", "studio/src/style.ts")();
   const afterRename = commit("a rename between back offices");
   assert.deepEqual(browser("pull_request", afterRename), { status: 0, output: 'tests=["test:worker:studio","test:worker:admin"]\nscreens=studio maintainer\npages=false\n' });
   for (const event of ["push", "workflow_dispatch"]) {
-    assert.deepEqual(browser(event, afterRename), { status: 0, output: `tests=${JSON.stringify(browserParts())}\nscreens=pages card-proof studio maintainer\npages=true\n` });
+    assert.deepEqual(browser(event, afterRename), { status: 0, output: `tests=${JSON.stringify(browserSelection().parts)}\nscreens=pages card-proof studio maintainer\npages=true\n` });
   }
   assert.notEqual(browser("pull_request", "missing").status, 0);
 
@@ -4013,7 +4012,7 @@ test("CI checks release entries on the products already built for browser and de
     assert.equal(steps[checked]!.if, condition);
     assert.equal(steps[checked]!["continue-on-error"], undefined);
   }
-  assert.ok(browserParts().includes("test:ui:1"));
+  assert.ok(browserSelection().parts.includes("test:ui:1"));
 });
 
 test("the device-core check compares Spartan2 with at most three upstream fetch attempts", () => {

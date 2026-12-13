@@ -7,13 +7,13 @@ function subject(path) {
     || path === "studio/wrangler.jsonc" || /^web\/test\/worker-studio(?:-[a-z-]+)?\.ts$/.test(path)) return "studio";
 
   // Studio imports admin/frame, style and time. The card flow uses admin
-  // redactions. Keep the router and other shared Worker code in all parts.
+  // redactions, which reads cardProofsOf from admin/pages. Keep the router and other shared Worker code in all parts.
   if (path === "web/test/worker-admin.ts" || path.startsWith("worker/admin-ui/")
-    || /^worker\/src\/admin\/(account-assets|arrange-page|face-assets|faces-page|pages|patrol-page|views)\.ts$/.test(path)) return "admin";
+    || /^worker\/src\/admin\/(account-assets|arrange-page|face-assets|faces-page|patrol-page|views)\.ts$/.test(path)) return "admin";
 
   if (path.startsWith("web/src/") || path.startsWith("web/test/e2e/sections/")
     || /^web\/test\/(e2e\/(run|ui)|worker-card-proof|worker-proof-log)\.ts$/.test(path)
-    || /^worker\/src\/pages\/(account|check|developers|faq|feedback|hang|how|prepare|privacy|proof-log-page|terms|verify|why)\.ts$/.test(path)) return "pages";
+    || /^worker\/src\/pages\/(account|check|developers|feedback|hang|how|prepare|privacy|proof-log-page|terms|verify|why)\.ts$/.test(path)) return "pages";
 
   return "all";
 }

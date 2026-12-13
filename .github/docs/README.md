@@ -36,7 +36,7 @@
 | `web/src/`、過卡測試入口及情境、訪客頁的個別呈現檔。過卡測試啟動本機後端，兩半 UI 合起來才有全套過卡截圖 | `test:ui:1`、`test:ui:2`、`test:e2e`、`test:worker:pages` | `pages`、`card-proof` |
 | `studio/src/`、`studio/test/`、`studio/test-build/`、`studio/wrangler.jsonc` 和 `web/test/worker-studio*.ts`。由 `withStudio` 啟動設計師後台 | `test:worker:studio` | `studio` |
 | `worker/admin-ui/`、管理頁專用的呈現檔和 `web/test/worker-admin.ts`。管理後台的測試啟動後端，設計師後台的審核頁另外測 | `test:worker:admin` | `maintainer`，管理頁的截圖在分片的 artifact |
-| 其他路徑、空清單、推到 `main` 或手動執行。設計師後台也用 `admin/frame.ts`、`style.ts` 和 `time.ts`，過卡測試透過 `admin/redactions.ts` 設定遮罩。這些檔案、共用測試工具、`design/`、`protocol/`、鎖檔和瀏覽器工作流程都全跑 | 全部 | 全部 |
+| 其他路徑、空清單、推到 `main` 或手動執行。設計師後台也用 `admin/frame.ts`、`style.ts` 和 `time.ts`，過卡測試設定遮罩時也會經過 `admin/redactions.ts` 和 `admin/pages.ts` 的 `cardProofsOf`。這些檔案、共用測試工具、`design/`、`protocol/`、鎖檔和瀏覽器工作流程都全跑 | 全部 | 全部 |
 
 全跑時仍用三台。第一台跑 UI 前半，第二台跑 UI 後半和設計師後台，第三台跑端到端、過卡與訪客頁、管理後台。只改一個後台就只用一台，也不用重建電路、WASM 和驗證器。管理後台的測試透過 `pagesWorld` 和 `publishCrl` 建立假清冊，仍須建置 `iamreal-crl-root`。未選到的測試不進矩陣。`browser` 等 `changes` 和矩陣都成功才整理截圖。路徑判斷失敗、已選的工作失敗、取消或跳過都不能通過。新增或更改跨組相依時要核對選擇腳本，無法確認時保留全跑。
 
