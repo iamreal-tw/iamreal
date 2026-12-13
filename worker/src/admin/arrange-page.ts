@@ -1,4 +1,4 @@
-// The admin's page of the settings beside the list of faces (README.md,
+// The admin page for arranging the list of faces (README.md,
 // "卡面的清單"; #687, 定了的, 6; #936): the categories and the row under
 // "你的島民證明", each with its faces in order, the series and the default
 // face. Each button does one step (faces.ts), and leads back to where it was
