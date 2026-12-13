@@ -159,6 +159,8 @@ pnpm screens pages    # 只拍訪客的頁面，一分鐘以內
 | `studio-replace-pair-1024.png`、`studio-replace-pair-1440.png`、`studio-replace-pair-1920.png` | 以相同帳號、字色與縮放並排比較換圖前後 | 實作版 |
 | `studio-replace-crops-1024.png`、`studio-replace-crops-1440.png`、`studio-replace-crops-1920.png` | 並排比較選卡縮圖與留言小卡的裁切 | 實作版 |
 | `studio-replace-lost-1024.png`、`studio-replace-lost-1440.png`、`studio-replace-lost-1920.png` | 還原後未收到結果，提示重新整理 | 實作版 |
+| `studio-replace-lost-replacement-1024.png`、`studio-replace-lost-replacement-1440.png`、`studio-replace-lost-replacement-1920.png` | 換圖後未收到結果，提示重新整理 | 實作版 |
+| `studio-replace-plain-conflict-1024.png`、`studio-replace-plain-conflict-1440.png`、`studio-replace-plain-conflict-1920.png` | 停用 JavaScript，舊分頁換圖時提示作品已變更 | 實作版 |
 | `studio-replace-stale-1024.png`、`studio-replace-stale-1440.png`、`studio-replace-stale-1920.png` | 另一分頁已換圖，拒絕還原舊版 | 實作版 |
 | `studio-replace-restored-1024.png`、`studio-replace-restored-1440.png`、`studio-replace-restored-1920.png` | 還原上一張圖，重新顯示對比結果 | 實作版 |
 | `studio-details-1024.png`、`studio-details-1440.png`、`studio-details-1920.png` | 送審前的作品資料，尚未填寫名稱和分類 | 實作版 |

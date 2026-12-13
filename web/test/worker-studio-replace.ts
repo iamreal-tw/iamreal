@@ -48,7 +48,7 @@ async function replace(ctx: StudioBrowser, screens = ctx.screens) {
     }
     await width(1440);
   };
-  const [lifetime, restoreError] = block("studio.md", "作品預覽裡的換圖", 1);
+  const [lifetime, restoreError, replaceError] = block("studio.md", "作品預覽裡的換圖", 1);
   const file = join(ctx.out, "dark.webp");
   const source = await page.eval<string>(`(async () => {
     const png = atob("${Buffer.from(await darkPicture()).toString("base64")}");
@@ -100,6 +100,8 @@ async function replace(ctx: StudioBrowser, screens = ctx.screens) {
   assert.match(previous, /^blob:/);
   await page.click("#preview-fit");
   await shots("pair");
+  assert.deepEqual(await page.eval(`[...document.querySelectorAll("#picture-comparison .preview-short img.face")]
+    .map(image => image.naturalWidth)`), [contract.submission.widthPx, contract.submission.widthPx]);
   assert.ok(await visible("#preview-contexts"), "comparison keeps the context switcher");
   assert.ok(await visible("#preview-zoom"), "comparison keeps zoom");
   await page.click('[name="preview"][value="long"]');
@@ -147,25 +149,28 @@ async function replace(ctx: StudioBrowser, screens = ctx.screens) {
     .every(v => v.clientWidth === v.scrollWidth && v.clientHeight === v.scrollHeight)`));
   await page.eval("document.adoptedStyleSheets.pop(); undefined");
 
-  // Hold the response after the server has already written the restoration.
-  await page.send("Fetch.enable", { patterns: [{ urlPattern: url + "/picture?*", requestStage: "Response" }] });
-  const paused = new Promise<string>(resolve => {
-    const off = ctx.browser.on((method, params, session) => {
-      if (session === page.sessionId && method === "Fetch.requestPaused") {
-        off();
-        resolve(params.requestId);
-      }
+  // Drop the response after the server has already written the picture.
+  async function loseResponse(start: () => Promise<void>) {
+    await page.send("Fetch.enable", { patterns: [{ urlPattern: url + "/picture?*", requestStage: "Response" }] });
+    const paused = new Promise<string>(resolve => {
+      const off = ctx.browser.on((method, params, session) => {
+        if (session === page.sessionId && method === "Fetch.requestPaused") {
+          off();
+          resolve(params.requestId);
+        }
+      });
     });
-  });
-  await page.click("#picture-restore");
-  const requestId = await paused;
-  assert.ok(!await visible("#work-contrast, #current-work-state"));
-  assert.ok(await visible("#picture-restore:disabled"));
-  await page.send("Fetch.failRequest", { requestId, errorReason: "ConnectionClosed" });
-  await page.send("Fetch.disable");
-  await page.waitFor('!!document.querySelector("#picture-error").textContent', "lost response");
+    await start();
+    const requestId = await paused;
+    assert.ok(!await visible("#work-contrast, #current-work-state"));
+    assert.ok(await page.eval('document.querySelector("#picture-restore").disabled'));
+    await page.send("Fetch.failRequest", { requestId, errorReason: "ConnectionClosed" });
+    await page.send("Fetch.disable");
+    await page.waitFor('!!document.querySelector("#picture-error").textContent', "lost response");
+    assert.ok(!await visible("#work-contrast, #current-work-state"));
+  }
+  await loseResponse(() => page.click("#picture-restore"));
   assert.equal(await page.text("#picture-error"), restoreError);
-  assert.ok(!await visible("#work-contrast, #current-work-state"));
   assert.ok(await visible("#picture-restore:focus"));
   await shots("lost");
 
@@ -206,6 +211,35 @@ async function replace(ctx: StudioBrowser, screens = ctx.screens) {
   assert.ok(await other.eval(`document.querySelector("#name").value === "百合" &&
     document.querySelector('[name="subject"][value="plants"]').checked &&
     document.querySelector('[name="series"]:checked').closest("label").innerText.trim() === "花"`));
+
+  await page.send("Page.bringToFront");
+  await page.goto(url);
+  await waitForWorkEditor(page);
+  await loseResponse(() => selectFile(page, next));
+  assert.equal(await page.text("#picture-error"), replaceError);
+  await shots("lost-replacement");
+  await page.goto(url);
+  await waitForWorkEditor(page);
+  assert.equal(await workRevision(page), 8);
+
+  // Neither tab has an editor script to supply or check the revision.
+  for (const tab of [page, other]) {
+    await tab.send("Emulation.setScriptExecutionDisabled", { value: true });
+    await tab.goto(url);
+  }
+  const first = join(ctx.out, "light.png");
+  writeFileSync(first, await lightPicture());
+  await loads(other, () => selectFile(other, first));
+  const latest = await workRevision(other);
+  assert.equal(latest, 9);
+  await page.send("Page.bringToFront");
+  await loads(page, () => selectFile(page, next));
+  assert.equal(await page.text(".work-settings [role=alert]"), changed);
+  assert.equal(await workRevision(page), latest);
+  await shots("plain-conflict");
+  await page.goto(url);
+  assert.equal(await workRevision(page), latest);
+  assert.deepEqual(await measurements(), light);
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) await runReplacement();

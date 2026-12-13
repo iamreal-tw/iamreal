@@ -626,7 +626,7 @@ function replacePart(work: Work): Html {
 <h2>換圖</h2>
 <p class="note">原圖：PNG，寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素</p>
 <p>換一張圖之後，名稱、字的顏色、漸層、分類和系列都不變。</p>
-<form id="picture-form" method="post" action="/works/${work.id}/picture" enctype="multipart/form-data" data-picture="${work.pictureVersion}">
+<form id="picture-form" method="post" action="/works/${work.id}/picture?revision=${work.revision}" enctype="multipart/form-data" data-picture="${work.pictureVersion}">
 ${pictureField("replacement-picture")}
 <button type="submit" class="quiet">換圖</button>
 </form>
@@ -772,7 +772,7 @@ ${editable ? PHONE_NOTE : html`<aside class="work-list">${workList(setting, reco
 ${editable ? html`<div id="picture-feedback">
 <p class="note" id="picture-drop-hint" hidden>放開即可換圖。</p>
 <p id="picture-status" role="status" data-pending="正在處理換圖。" data-saved="已換圖。" data-restored="已還原成換圖前的圖。"></p>
-<p class="problem" id="picture-error" role="alert" data-single="請一次拖放一張圖。" data-changed="${WORK_PROBLEMS.save_changed}" data-failed="無法換圖，請稍後再試。"></p>
+<p class="problem" id="picture-error" role="alert" data-unknown="無法確認是否已換圖。請重新整理頁面，查看目前的圖。" data-single="請一次拖放一張圖。" data-changed="${WORK_PROBLEMS.save_changed}" data-failed="無法換圖，請稍後再試。"></p>
 </div>` : ""}
 ${editable ? convertedPicture("replacement-picture-preview", SOURCE_IMAGE_COPY.replace) : ""}
 ${statePart(setting, work, listing)}

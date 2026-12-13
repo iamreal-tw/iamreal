@@ -220,6 +220,16 @@ if (document.querySelector("#work-editor")) {
     let previousViewport;
     cardContext.before(zoomChoice);
 
+    function displayPicture(root, source, thumbnail = source) {
+      for (const image of root.querySelectorAll("img.face, .preview-comment-face img")) image.src = source;
+      root.querySelector(".current-face").src = thumbnail;
+    }
+
+    function displaySavedPicture() {
+      const version = pictureForm.dataset.picture;
+      displayPicture(dropTarget, pictureAddress("copy", version), pictureAddress("thumbnail", version));
+    }
+
     function showComparison(open) {
       if (open !== comparison.hidden) return;
       const { scrollLeft, scrollTop } = viewport;
@@ -230,7 +240,9 @@ if (document.querySelector("#work-editor")) {
         before.append(cardContext.cloneNode(true), smallContext.cloneNode(true));
         for (const element of before.querySelectorAll("[id]")) element.removeAttribute("id");
         for (const frame of before.querySelectorAll(".contrast-frames")) frame.remove();
-        for (const image of before.querySelectorAll("img.face, .current-face, .preview-comment-face img")) image.src = previousUrl;
+        // Compare the same source resolution even when zoomed past the page copy.
+        displayPicture(before, previousUrl);
+        displayPicture(after, pictureAddress("original", pictureForm.dataset.picture));
         previousViewport = before.querySelector(".preview-card-window");
         previousViewport.addEventListener("scroll", syncScroll);
       } else {
@@ -238,10 +250,10 @@ if (document.querySelector("#work-editor")) {
         previousViewport.removeEventListener("scroll", syncScroll);
         previousViewport = undefined;
         before.replaceChildren();
+        displaySavedPicture();
       }
       drawZoom();
-      viewport.scrollTo(scrollLeft, scrollTop);
-      syncView();
+      scrollView(scrollLeft, scrollTop);
     }
 
     function clearPreviousPicture() {
@@ -282,12 +294,12 @@ if (document.querySelector("#work-editor")) {
     function syncScroll(event) {
       const { scrollLeft, scrollTop } = event.target;
       if (scrollLeft === syncedLeft && scrollTop === syncedTop) return;
-      viewport.scrollTo(scrollLeft, scrollTop);
-      syncView();
+      scrollView(scrollLeft, scrollTop);
     }
     viewport.addEventListener("scroll", syncScroll);
 
-    function syncView() {
+    function scrollView(left, top) {
+      viewport.scrollTo(left, top);
       syncedLeft = viewport.scrollLeft;
       syncedTop = viewport.scrollTop;
       previousViewport?.scrollTo(syncedLeft, syncedTop);
@@ -314,15 +326,13 @@ if (document.querySelector("#work-editor")) {
     function fit() {
       scale = undefined;
       drawZoom();
-      viewport.scrollTo(0, 0);
-      syncView();
+      scrollView(0, 0);
     }
 
     function magnify(factor) {
       scale = factor === 1 ? 1 : Math.min(3, Math.max(.1, stage.offsetWidth / actual * factor));
       drawZoom();
-      viewport.scrollTo((viewport.scrollWidth - viewport.clientWidth) / 2, (viewport.scrollHeight - viewport.clientHeight) / 2);
-      syncView();
+      scrollView((viewport.scrollWidth - viewport.clientWidth) / 2, (viewport.scrollHeight - viewport.clientHeight) / 2);
     }
 
     function drawPreviewContext() {
@@ -482,6 +492,7 @@ if (document.querySelector("#work-editor")) {
       restore.disabled = true;
       pictureError.textContent = "";
       pictureStatus.textContent = pictureStatus.dataset.pending;
+      let sent = false;
       try {
         if (!await flush()) {
           pictureError.textContent = error.textContent;
@@ -503,6 +514,7 @@ if (document.querySelector("#work-editor")) {
         body.set("picture", file, file.name || "original.png");
         const address = new URL(pictureForm.action);
         address.searchParams.set("revision", revision.value);
+        sent = true;
         const response = await request(address, {
           method: "POST",
           mode: "same-origin",
@@ -521,18 +533,15 @@ if (document.querySelector("#work-editor")) {
           pictureError.textContent = pictureError.dataset.changed;
           return;
         }
-        clearPreviousPicture();
         pictureInput.value = "";
-        const version = result.pictureVersion;
-        const copy = pictureAddress("copy", version);
-        const thumbnail = pictureAddress("thumbnail", version);
-        for (const image of dropTarget.querySelectorAll(".proof-card img.face, .preview-comment-face img")) image.src = copy;
-        smallContext.querySelector(".current-face").src = thumbnail;
+        pictureForm.dataset.picture = result.pictureVersion;
+        if (comparison.hidden) displaySavedPicture();
+        clearPreviousPicture();
+        const copy = pictureAddress("copy", result.pictureVersion);
         for (const image of options.querySelectorAll("img.face")) image.src = copy;
         for (const choice of options.querySelectorAll(".appearance-option")) {
           choice.querySelector(".appearance-result").textContent = result.appearances[choice.querySelector("input").value];
         }
-        pictureForm.dataset.picture = version;
         applySavedPreview(result);
         if (original && generation === pageGeneration) {
           previousPicture = original;
@@ -544,8 +553,12 @@ if (document.querySelector("#work-editor")) {
         }
         pictureStatus.textContent = restoring ? pictureStatus.dataset.restored : pictureStatus.dataset.saved;
       } catch {
-        uncertainPicture = true;
-        pictureError.textContent = restoring ? restore.dataset.failed : pictureError.dataset.failed;
+        if (sent) {
+          uncertainPicture = true;
+          pictureError.textContent = restoring ? restore.dataset.failed : pictureError.dataset.unknown;
+        } else {
+          pictureError.textContent = pictureError.dataset.failed;
+        }
       } finally {
         replacing = false;
         showCheck();
