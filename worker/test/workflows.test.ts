@@ -40,6 +40,7 @@ import {
   GRADLE_WRAPPER_JAR_SHA256,
   INSTALL_PNPM,
   IOS_PATHS,
+  IOS_PUSH_PATHS,
   IOS_NIGHTLY_WORKFLOW,
   IOS_PROOF_RESULTS,
   IOS_REVERSE_TESTS,
@@ -2195,7 +2196,7 @@ test("the iOS check still runs the regular simulator tests and uploads screensho
 
   const { on } = readYaml(realFiles()[I]!) as { on: Record<string, { paths: string[] }> };
   for (const event of ["pull_request", "push"]) {
-    for (const path of ["worker/src/pages/face-credit.ts", "worker/test/harness.ts", "web/test/app-backend.ts", "protocol/src/families.ts", "pnpm-lock.yaml", "cmd/iamreal-verify/main.go"]) {
+    for (const path of ["worker/src/api.ts", "protocol/src/families.ts", "ios/App/Backend.swift", "device-core/Cargo.lock"]) {
       assert.ok(matchesPaths(on[event]!.paths, path), `${event}: ${path}`);
     }
   }
@@ -2931,85 +2932,39 @@ test(
   },
 );
 
-test("unrelated site and studio changes skip iOS on PRs, and app dependencies still trigger it (#1034)", () => {
+test("only the app, circuit inputs, protocol and app-facing Worker API trigger iOS on PRs (#1034)", () => {
   const { on } = readYaml(realFiles()[I]!) as { on: Record<string, { paths: string[] }> };
   const pr = on.pull_request!.paths;
   const push = on.push!.paths;
-  const siteOnly = [
-    "design/copy/privacy/01-opening.md",
-    "design/copy/faq.md",
-    "design/copy/studio.md",
-    "worker/src/pages/privacy/01-opening.ts",
-    "worker/src/pages/terms.ts",
-    "worker/admin-ui/accounts.css",
-    "worker/admin-ui/owner-request.tsx",
-    "worker/scripts/admin-assets.ts",
-    "worker/src/for-studio.ts",
-    "worker/src/studio-listing.ts",
-    "worker/src/admin/account-lookup.ts",
-    "worker/src/admin/arrange-page.ts",
-    "worker/src/admin/display-stops.ts",
-    "worker/src/admin/faces-page.ts",
-    "worker/src/admin/owner-settings.ts",
-    "worker/src/admin/patrol-page.ts",
-    "worker/src/admin/style.ts",
-    "worker/src/admin/views.ts",
-    "worker/test/pages.test.ts",
-  ];
-  const appDependencies = [
-    "design/copy/app.json",
-    "design/copy/app.md",
-    "design/copy/card-proof.json",
-    "design/copy/card-proof.md",
-    "design/copy/card-proof/6-hang.md",
-    "worker/src/pages/faq.ts", // The home module resolves FAQ IDs when the Worker starts.
-    "worker/src/pages/home.ts",
-    "worker/src/pages/proof.ts",
-    "worker/src/pages/face-credit.ts",
-    "worker/src/pages/card-image.ts",
-    "worker/src/pages/proof-card.ts",
-    "worker/src/index.ts",
-    "worker/src/api.ts",
-    "worker/src/record-proof.ts",
-    "worker/src/proof-log.ts",
-    "worker/src/card-faces.ts",
-    "worker/src/faces.ts",
-    "worker/src/card-proofs-switch.ts",
-    "worker/src/feedback-notice.ts",
-    "worker/scripts/deploy.ts",
-    // The full iOS flow previews and confirms an account redaction and reads its HTML.
-    "worker/src/admin/access.ts",
-    "worker/src/admin/frame.ts",
-    "worker/src/admin/pages.ts",
-    "worker/src/admin/redactions.ts",
-    "worker/src/admin/review-counts.ts",
-    "worker/src/admin/routes.ts",
-    "worker/src/admin/account-assets.ts",
-    "worker/src/admin/face-patrol.ts",
-    "worker/src/admin/feedback-store.ts",
-    "worker/src/admin/index.ts",
-    "worker/src/admin/patrol-service.ts",
-    "worker/src/admin/setting.ts",
-    "worker/src/admin/time.ts",
-    "worker/src/admin/future.ts",
-    "worker/test/build.ts",
-    "worker/test/crls.ts",
-    "worker/test/face-pictures.ts",
-    "worker/test/harness.ts",
-    "worker/test-build/index.ts",
-    "worker/site/_headers",
-    "worker/wrangler.jsonc",
-    "web/test/app-backend.ts",
-    "studio/package.json",
-  ];
-  for (const path of siteOnly) {
+  assert.deepEqual(push, IOS_PUSH_PATHS);
+  assert.ok(pr.every(path => !path.startsWith("!")));
+  for (const path of [
+    "design/copy/privacy/01-opening.md", "design/copy/faq.md", "design/copy/studio.md",
+    "worker/src/pages/privacy/01-opening.ts", "worker/src/pages/terms.ts", "worker/src/pages/face-credit.ts",
+    "worker/src/pages/faq.ts", "worker/src/pages/home.ts", "worker/src/pages/proof-card.ts",
+    "worker/src/admin/index.ts", "worker/src/admin/style.ts", "worker/src/admin/pages.ts", "worker/src/admin/feedback-store.ts",
+    "worker/admin-ui/accounts.css", "worker/scripts/admin-assets.ts", "worker/src/for-studio.ts", "worker/src/studio-listing.ts",
+    "worker/test/pages.test.ts", "worker/test/build.ts", "worker/test/crls.ts", "worker/test/face-pictures.ts",
+    "worker/test/harness.ts", "worker/test-build/index.ts", "worker/site/_headers", "worker/wrangler.jsonc",
+    "worker/src/future.ts", "studio/package.json", "web/test/app-backend.ts", "pnpm-lock.yaml", "cmd/iamreal-verify/main.go",
+  ]) {
     assert.equal(matchesPaths(pr, path), false, path);
     assert.equal(matchesPaths(push, path), true, path);
   }
   assert.equal(matchesPaths(pr, "studio/src/index.ts"), false);
-  for (const path of appDependencies) {
-    assert.equal(matchesPaths(pr, path), true, path);
-    assert.equal(matchesPaths(push, path), true, path);
+  for (const path of [
+    "design/copy/app.json", "design/copy/app.md", "design/copy/card-proof.json", "design/copy/card-proof.md",
+    "design/copy/card-proof/6-hang.md", "design/screens/proof-og-image.png", "docs/api/card-proof/face-preview.md",
+    "worker/src/api.ts", "worker/src/submission.ts", "worker/src/record-proof.ts", "worker/src/proof-log.ts",
+    "worker/src/card-faces.ts", "worker/src/faces.ts", "worker/src/pages/card-image.ts", "worker/src/pages/proof.ts",
+    "worker/src/settings.ts", "worker/src/card-proofs-switch.ts", "worker/src/page-data.ts", "worker/src/slot-json.ts",
+    "worker/src/face-list.ts", "worker/src/counts.ts", "worker/src/feedback.ts",
+  ]) {
+    assert.ok(matchesPaths(pr, path) && matchesPaths(push, path), path);
+  }
+  assert.ok(matchesPaths(pr, "design/screens/proof-og-image-over.png"));
+  for (const { key } of cachesOf(I)) {
+    for (const input of cacheInputs(key)) assert.ok(matchesPaths(pr, input.replace(/\*\*$/, "file")), input);
   }
 });
 
@@ -3038,7 +2993,7 @@ test("the paths of checks-ios.yml hold every file of the repository the iOS test
   assert.deepEqual([...read].filter((p) => !matchesPaths(IOS_PATHS, p)), []);
 });
 
-test("the iOS PR filter covers the fake backend and proof mask runners' relative imports (#1034)", () => {
+test("the iOS main push filter covers the fake backend and proof mask runners' relative imports (#1034)", () => {
   const queue = ["web/test/app-backend.ts", "ios/test-proof-randomness.mjs", "web/test/verify-ios-proofs.ts"];
   const seen = new Set<string>();
   while (queue.length > 0) {
@@ -3056,7 +3011,7 @@ test("the iOS PR filter covers the fake backend and proof mask runners' relative
       if (existsSync(imported) && statSync(imported).isFile()) queue.push(relative(REPO, imported));
     }
   }
-  assert.deepEqual([...seen].filter((path) => !matchesPaths(IOS_PATHS, path)).sort(), []);
+  assert.deepEqual([...seen].filter((path) => !matchesPaths(IOS_PUSH_PATHS, path)).sort(), []);
   for (const path of ["worker/test/harness.ts", "worker/scripts/deploy.ts", "web/test/fixtures/native-proof-randomness.mjs"]) {
     assert.ok(seen.has(path), `the import scan reached ${path}`);
   }

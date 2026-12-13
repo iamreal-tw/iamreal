@@ -341,59 +341,53 @@ export const IOS_PUSH_PATHS: readonly string[] = [
   ".github/workflows/cache.yml",
   ".github/workflows/checks-ios.yml",
 ];
-/** On pull requests, limit copy to what the app carries or its tests read.
- * Keep new Worker paths included by default. The exceptions cover known
- * visitor, admin and studio code and tests outside the fake backend.
- * Keep the request dispatcher, scheduled tasks and harness imports.
+/** Explicit PR allowlist. Changes to the fake backend, admin and studio
+ * are covered by the broader main push filter and the nightly full flow.
  */
-export const IOS_PATHS: readonly string[] = IOS_PUSH_PATHS.flatMap((path) => {
-  if (path === "design/copy/**") return [
-    "design/copy/app.json",
-    "design/copy/app.md",
-    "design/copy/card-proof.json",
-    "design/copy/card-proof.md",
-    "design/copy/card-proof/**",
-  ];
-  if (path === "worker/**") return [
-    path,
-    "!worker/README.md",
-    "!worker/docs/**",
-    "!worker/src/pages/account.ts",
-    "!worker/src/pages/check.ts",
-    "!worker/src/pages/developers.ts",
-    "!worker/src/pages/feedback.ts",
-    "!worker/src/pages/hang.ts",
-    "!worker/src/pages/how.ts",
-    "!worker/src/pages/prepare.ts",
-    "!worker/src/pages/privacy.ts",
-    "!worker/src/pages/privacy/**",
-    "!worker/src/pages/proof-log-page.ts",
-    "!worker/src/pages/terms.ts",
-    "!worker/src/pages/verify.ts",
-    "!worker/src/pages/why.ts",
-    "!worker/admin-ui/**",
-    "!worker/scripts/admin-assets.ts",
-    "!worker/src/for-studio.ts",
-    "!worker/src/studio-listing.ts",
-    "!worker/src/admin/account-lookup.ts",
-    "!worker/src/admin/arrange-page.ts",
-    "!worker/src/admin/display-stops.ts",
-    "!worker/src/admin/faces-page.ts",
-    "!worker/src/admin/owner-settings.ts",
-    "!worker/src/admin/patrol-page.ts",
-    "!worker/src/admin/style.ts",
-    "!worker/src/admin/views.ts",
-    "!worker/test/**",
-    "worker/test/access.ts",
-    "worker/test/build.ts",
-    "worker/test/crls.ts",
-    "worker/test/face-pictures.ts",
-    "worker/test/harness.ts",
-    "worker/test/native-container.ts",
-    "worker/test/ios-proof-recording.ts",
-  ];
-  return [path];
-});
+export const IOS_PATHS: readonly string[] = [
+  "ios/**",
+  "device-core/**",
+  "circuits/card-proof/**",
+  "circuits/sha256.sh",
+  "circuits/download.sh",
+  "spec/proof-verification.md",
+  "spec/vectors/**",
+  "design/copy/app.json",
+  "design/copy/app.md",
+  "design/copy/card-proof.json",
+  "design/copy/card-proof.md",
+  "design/copy/card-proof/**",
+  "design/fonts/GenRyuMin2TW-B.otf",
+  "design/motion/hang.json",
+  "design/motion/sense.json",
+  "design/tokens.json",
+  "design/face-contract.json",
+  "design/screens/proof-og-image.png",
+  "design/screens/proof-og-image-over.png",
+  "docs/api/card-proof/face-preview.md",
+  "web/circuits/**",
+  "web/scripts/build-wasm.sh",
+  "worker/src/api.ts",
+  "worker/src/submission.ts",
+  "worker/src/record-proof.ts",
+  "worker/src/proof-log.ts",
+  "worker/src/slot-json.ts",
+  "worker/src/settings.ts",
+  "worker/src/card-proofs-switch.ts",
+  "worker/src/page-data.ts",
+  "worker/src/pages/proof.ts",
+  "worker/src/pages/card-image.ts",
+  "worker/src/card-faces.ts",
+  "worker/src/faces.ts",
+  "worker/src/face-list.ts",
+  "worker/src/counts.ts",
+  "worker/src/feedback.ts",
+  "protocol/**",
+  ".cargo/config.toml",
+  ".gitattributes",
+  ".github/workflows/cache.yml",
+  ".github/workflows/checks-ios.yml",
+];
 
 /**
  * The pull request paths for checks-circuits.yml (#247). The check rebuilds
