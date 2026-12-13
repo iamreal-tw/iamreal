@@ -4,7 +4,7 @@
     "checks.yml": {
       "changes": ["Which checks the changed paths call for"],
       "go-tests": ["Test spartan-verify against the shared proof vectors", "Test all Go packages with the Spartan2 verifier"],
-      "go-container": ["Test the Linux proof Container with one vCPU and 2 GiB"],
+      "go-container": ["Test the Linux proof Container with one vCPU and 2 GiB", "Verify four concurrent proofs while a separate instance builds a G2-size synthetic CRL"],
       "go": ["Both Go parts passed"],
       "typescript-parts (1/3, studio:typecheck studio:test)": ["The other checks of this part, one after the other", "worker/ test, this part's share of the test files"],
       "typescript-parts (2/3, web:typecheck web:test)": ["The other checks of this part, one after the other", "worker/ test, this part's share of the test files"],
@@ -19,7 +19,7 @@
       "browser-tests (test:ui:1)": ["ui-1", "release-wasm"],
       "browser-tests (test:ui:2)": ["ui-2"],
       "browser-tests (test:e2e test:worker)": ["e2e", "card-proof", "visitor", "admin", "studio", "proof-log"],
-      "browser": ["Every part passed", "screens:pages", "screens:card-proof", "screens:studio", "screens:maintainer"]
+      "browser": ["Every part passed", "screens:web"]
     },
     "checks-ios.yml": {
       "changes": ["Which checks the changed paths call for"],

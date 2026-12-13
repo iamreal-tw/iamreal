@@ -2,7 +2,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { WEB_GROUPS, expectedScreens } from "../../web/test/screen-list.ts";
 import { jobsIn, REQUIRED_CHECKS } from "./workflows.ts";
 import checklist from "./verified-checklist.json" with { type: "json" };
 
@@ -14,31 +13,60 @@ test("the checklist names every full job, expanding the matrices and leaving out
   assert.deepEqual(Object.keys(checklist.workflows).sort(), [
     "android-flow.yml", "checks-browser.yml", "checks-circuits.yml", "checks-ios.yml", "checks.yml",
   ]);
-  for (const [file, required] of Object.entries(checklist.workflows)) {
-    const names = Object.entries(jobsOf(file)).flatMap(([id, job]) => {
-      if (isComment(file, id)) return [];
-      if (!job.strategy) return [id];
-      const { matrix } = job.strategy as { matrix: { include: { shard: string; checks: string }[]; part: string[]; tests: string[] } };
-      if (id === "typescript-parts") {
-        return matrix.include.map(({ shard, checks }) => `${id} (${shard}, ${checks})`);
-      }
-      return matrix[id === "part" ? "part" : "tests"]!.map((value) => `${id} (${value})`);
-    });
-    assert.deepEqual(Object.keys(required).sort(), names.sort(), file);
-  }
+  for (const [file, required] of Object.entries(checklist.workflows)) checkWorkflow(file, required);
   for (const check of REQUIRED_CHECKS) assert.ok(Object.hasOwn(checklist.workflows["checks.yml"], check));
 });
 
-test("every listed step still exists once in its job, including the three iOS negative checks", () => {
-  for (const [file, required] of Object.entries(checklist.workflows)) {
-    if (file === "checks-browser.yml") continue;
-    const jobs = jobsOf(file);
-    for (const [name, steps] of Object.entries(required)) {
-      const actual = jobs[name.split(" (")[0]!]!.steps as { name?: string }[];
-      for (const step of steps) assert.equal(actual.filter((s) => s.name === step).length, 1, `${file} / ${name} / ${step}`);
+type Matrix = {
+  include: { shard: string; checks: string }[];
+  part: string[];
+  tests: string[];
+};
+
+function checkWorkflow(file: string, required: Record<string, string[]>): void {
+  const names: string[] = [];
+  for (const [id, job] of Object.entries(jobsOf(file))) {
+    if (isComment(file, id)) continue;
+    const matrix = (job.strategy as { matrix: Matrix } | undefined)?.matrix;
+    const variants = id === "typescript-parts"
+      ? matrix!.include.map(({ shard, checks }) => `${shard}, ${checks}`)
+      : matrix?.[id === "part" ? "part" : "tests"];
+    const expanded = variants ? variants.map((value) => `${id} (${value})`) : [id];
+    names.push(...expanded);
+    if (file === "checks-browser.yml") continue; // Checked by scenario below.
+    const steps = job.steps as { name: string; run?: string }[];
+    for (const name of expanded) {
+      const items = required[name]!;
+      assert.ok(items, name);
+      for (const item of items) assert.equal(steps.filter((step) => step.name === item).length, 1, `${name} / ${item}`);
+      // Also check in the other direction. A green job can hide skipped steps.
+      for (const command of requiredCommands[id] ?? []) {
+        const matches = steps.filter((step) => step.run?.includes(command));
+        assert.ok(matches.length > 0, `${name} / ${command}`);
+        for (const step of matches) assert.ok(items.includes(step.name), `${name} / ${step.name}`);
+      }
     }
   }
-});
+  assert.deepEqual(Object.keys(required).sort(), names.sort(), file);
+}
+
+const requiredCommands: Record<string, string[]> = {
+  changes: ["changed-paths.sh"],
+  "go-tests": ["go test -count=1"],
+  "go-container": ["worker/test/check-container.sh", "worker/test/container-capacity-fixture.ts"],
+  "typescript-parts": ["for check in $CHECKS", "--test-shard="],
+  "device-core": ["cargo test --locked"],
+  "android-apk": ["./gradlew --no-daemon build"],
+  "android-jvm": ["./gradlew --no-daemon :app:test"],
+  "ios-tests": ["xcodebuild -project", "./check-app-test.sh"],
+  "ios-builds": ["xcodebuild -project", "./archive.sh", "./check-archive-test.sh"],
+  "ios-card-proof-build": ["xcodebuild -project"],
+  "ios-card-proof": ["test-proof-randomness.mjs", "test/app-backend.ts first"],
+  "ios-card-proof-verify": ["verify-ios-proofs.ts"],
+  ios: ["ios-tests ended with"],
+  "android-flow": ["the parts together ended", "android/test/flow.ts --all-of"],
+  circuits: ["circuits/card-proof/rebuild.sh", "witness-cpp.sha256", "pnpm test"],
+};
 
 test("regrouping can move browser scenarios but cannot lose or duplicate one", () => {
   const parts = [["ui-2", "admin"], ["ui-1", "release-wasm", "e2e", "studio"], ["card-proof", "visitor", "proof-log"]];
@@ -83,7 +111,7 @@ test("the browser matrix runs the reviewed entry points and collects all website
   const aggregate = jobs.browser!.steps as { name: string; run?: string }[];
   assert.equal(aggregate.filter((s) => s.name === "Every part passed").length, 1);
   assert.equal(aggregate.filter((s) => s.run?.startsWith("pnpm screens web --last-run ")).length, 1);
-  assert.deepEqual(required.browser, ["Every part passed", ...WEB_GROUPS.map((g) => `screens:${g}`)]);
+  assert.deepEqual(required.browser, ["Every part passed", "screens:web"]);
 });
 
 // Test fixtures only. A snapshot belongs to S, including its screenshot inventory.
@@ -91,7 +119,7 @@ test("the browser matrix runs the reviewed entry points and collects all website
 type Snapshot = {
   version: number;
   workflows: Record<string, Record<string, string[]>>;
-  screens: Record<string, string[]>;
+  screens: string[];
 };
 type Candidate = {
   sha: string;
@@ -99,16 +127,21 @@ type Candidate = {
   snapshot: Snapshot;
   circuits: "first" | "circuit-input" | "tool-or-policy" | "unclassified" | "unrelated";
 };
+// The version column distinguishes website screenshots from native apps and illustrations.
+const websiteScreens = readFileSync(new URL("../../design/screens/README.md", import.meta.url), "utf8")
+  .split("\n").filter((row) => row.split("|").at(-2)?.trim() === "實作版")
+  .flatMap((row) => [...row.split("|")[1]!.matchAll(/`([a-z0-9-]+\.png)`/g)].map((match) => match[1]!));
+
 const candidate: Candidate = {
   sha: "a".repeat(40), round: 7, circuits: "first",
-  snapshot: { ...checklist, screens: Object.fromEntries(WEB_GROUPS.map((group) => [`screens:${group}`, expectedScreens(group)])) },
+  snapshot: { ...checklist, screens: websiteScreens },
 };
 
 function expectedJobs({ snapshot, circuits }: Candidate) {
   return Object.entries(snapshot.workflows).flatMap(([file, jobs]) => {
     if (file === "checks-circuits.yml" && circuits === "unrelated") return [];
     return Object.entries(jobs).map(([name, items]) => ({
-      file, name, items: items.flatMap((item) => snapshot.screens[item] ?? [item]),
+      file, name, items: items.flatMap((item) => item === "screens:web" ? snapshot.screens : [item]),
     }));
   });
 }
@@ -167,6 +200,7 @@ test("a missing shard, duplicate name or omitted scenario cannot hide behind a s
     assert.throws(() => checkRound(candidate, { ...round, jobs: [...rest, incomplete] }));
   }
   const browser = round.jobs.find((job) => job.name === "browser")!;
+  assert.equal(new Set(browser.items).size, browser.items.length);
   assert.ok(browser.items.includes("maintainer-page-desktop.png"));
   browser.items[browser.items.indexOf("maintainer-page-desktop.png")] = "card-proof-web-1-before-desktop.png";
   assert.throws(() => checkRound(candidate, round), /browser/);
@@ -192,9 +226,12 @@ test("historical evidence uses S's version, jobs and screens after a checklist r
   const next = structuredClone(candidate);
   next.snapshot.version++;
   next.snapshot.workflows["checks.yml"]!["new-check"] = [];
-  next.snapshot.screens["screens:pages"]!.push("new-page.png");
+  next.snapshot.screens.push("new-page.png");
   assert.throws(() => checkRound(next, old));
   assert.throws(() => checkRound(next, { ...old, version: next.snapshot.version }));
+  const missingScreen = passingRound(next);
+  missingScreen.jobs.find((job) => job.name === "browser")!.items.pop();
+  assert.throws(() => checkRound(next, missingScreen), /browser/);
   checkRound(next, passingRound(next));
   checkRound(candidate, old);
 });
@@ -210,4 +247,17 @@ test("unrelated results neither block a full round nor stand in for it", () => {
   const others = unrelated.map(([file, name]) => ({ ...round.jobs[0]!, file, name, conclusion: "failure" }));
   checkRound(candidate, { ...round, jobs: [...round.jobs, ...others] });
   assert.throws(() => checkRound(candidate, { ...round, jobs: others.map((job) => ({ ...job, conclusion: "success" })) }));
+});
+
+test("removing a required step from the checklist itself breaks the workflow contract", () => {
+  for (const [file, name, step] of [
+    ["checks-ios.yml", "ios-tests", "check-app.sh turns away what it should"],
+    ["checks-ios.yml", "ios-builds", "check-archive.sh turns away what it should, on the production app's archive"],
+    ["checks-ios.yml", "ios-builds", "check-archive.sh turns away what it should, on the test app's archive"],
+    ["android-flow.yml", "android-flow", "The parts are the whole flow"],
+  ] as const) {
+    const edited: Snapshot["workflows"] = structuredClone(checklist.workflows);
+    edited[file]![name] = edited[file]![name]!.filter((item) => item !== step);
+    assert.throws(() => checkWorkflow(file, edited[file]!), { message: `${name} / ${step}` });
+  }
 });
