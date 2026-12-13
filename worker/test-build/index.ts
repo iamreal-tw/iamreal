@@ -401,11 +401,27 @@ const writtenThenFailingBucket = (real: R2Bucket): R2Bucket =>
  */
 export class Faces extends DeployedFaces {
   #failWrites: false | "before" | "after" | "delete" | "unconfirmed" = false;
+  #removeDuringRead: { readonly code: string; readonly key: string } | undefined;
 
   #loseConfirmation = false;
 
   protected override get bucket(): R2Bucket {
     const real = super.bucket;
+    if (this.#removeDuringRead) return new Proxy(real, {
+      get: (target, name) => {
+        if (name === "get") return async (key: string) => {
+          const file = await target.get(key);
+          const removal = this.#removeDuringRead;
+          if (removal?.key === key) {
+            this.#removeDuringRead = undefined;
+            if (await this.unlist(removal.code, "curation") !== "done") throw new Error("the test could not unlist the copy source");
+          }
+          return file;
+        };
+        const value = Reflect.get(target, name) as unknown;
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
     if (this.#failWrites === "before") return failingBucket(real);
     if (this.#failWrites === "after") return writtenThenFailingBucket(real);
     if (this.#failWrites === "delete" || this.#failWrites === "unconfirmed") return new Proxy(real, {
@@ -432,6 +448,10 @@ export class Faces extends DeployedFaces {
 
   testFailWrites(fails: false | "before" | "after" | "delete" | "unconfirmed"): void {
     this.#failWrites = fails;
+  }
+
+  testRemoveDuringRead(code: string, key: string): void {
+    this.#removeDuringRead = { code, key };
   }
 
   /** Makes the table of faces what an object made before designers were written down (#919) has, then does what the object does to it when it starts. */
@@ -1279,6 +1299,17 @@ export default {
     if (route === "POST /__test/faces/rename-status") return json(await new ForStudio(ctx, deployedEnv).renameStatus(await request.json() as never));
     if (route === "POST /__test/faces/self-relist") return json(await new ForStudio(ctx, deployedEnv).relist(await request.json() as never));
     if (route === "POST /__test/faces/relist-status") return json(await new ForStudio(ctx, deployedEnv).relistStatus(await request.json() as never));
+    if (route === "POST /__test/faces/copy-picture") {
+      const result = await new ForStudio(ctx, deployedEnv).copyPicture(await request.json() as never);
+      return result.result === "ready"
+        ? new Response(result.picture as BodyInit, { headers: { "Content-Type": "image/png", "X-Picture-SHA256": result.sha256 } })
+        : json(result);
+    }
+    if (route === "PUT /__test/faces/remove-during-read") {
+      const { code, key } = await request.json<{ code: string; key: string }>();
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testRemoveDuringRead(code, key);
+      return new Response(null, { status: 204 });
+    }
     if (route === "POST /__test/faces/self-unlist") return json(await new ForStudio(ctx, deployedEnv).unlist(await request.json() as never));
     if (route === "POST /__test/faces/unlist-status") return json(await new ForStudio(ctx, deployedEnv).unlistStatus(await request.json() as never));
     if (route === "POST /__test/faces/publication-status") return json(await new ForStudio(ctx, deployedEnv).publicationStatus(await request.json() as never));
