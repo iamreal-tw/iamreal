@@ -23,11 +23,14 @@ const source = (s: Source) => positive(s.run_id) && positive(s.attempt) &&
 function matches(request: Request, value: unknown): value is Verdict {
   const v = value as Verdict;
   return v?.sha === request.sha && v.version === request.version && typeof v.reason === "string" && v.reason.length > 0 &&
+    ["success", "failure", "unknown", "superseded", "in_progress"].includes(v.state) &&
+    ["success", "failure", "unknown", "none", "in_progress"].includes(v.supplement?.state) &&
     Array.isArray(v.sources) && v.sources.every(source) &&
-    Array.isArray(v.supplement?.sources) && v.supplement.sources.every(source);
+    Array.isArray(v.supplement.sources) && v.supplement.sources.every(source) &&
+    v.supplement.sources.length === (v.supplement.state === "none" ? 0 : 1);
 }
 
-function eligible(v: Verdict) {
+function supplementEvidenceKey(v: Verdict) {
   if (v.state === "superseded" && v.sources.length === 1 && v.replacement && source(v.replacement) &&
       sha(v.replacement.sha) && v.replacement.sha !== v.sha && v.replacement.run_id !== v.sources[0]!.run_id) {
     return `replaced:${v.sources[0]!.url}:${v.replacement.url}:${v.replacement.sha}`;
@@ -41,22 +44,23 @@ export async function decideAndroid(request: Request, read: (request: Request) =
   const stop = (reason: string) => ({ sha: request.sha, version: request.version, action: "stop", state: "unknown", reason });
   if (!sha(request.sha) || !sha(request.main) || !positive(request.version)) return stop("invalid_request");
   let confirmation: string | undefined;
-  let sawNative = false;
-  let sawSupplement = false;
+  let previous: Verdict | undefined;
   try {
     for (let i = 0; i < polls; i++) {
       const v = read(request);
       if (!matches(request, v)) return stop("invalid_response");
       const extra = v.supplement;
-      if ((sawNative && !v.sources.length) || (sawSupplement && !extra.sources.length)) return stop("missing_run");
-      sawNative ||= v.sources.length > 0;
-      sawSupplement ||= extra.sources.length > 0;
-      if (extra.state === "none" ? sawSupplement : !sawSupplement) return stop("invalid_supplement");
+      // A native run can acquire a new complete attempt. A supplement must
+      // remain the same run AND attempt (both pinned in its validated URL).
+      if (previous?.sources.some((old) => !v.sources.some((s) => s.run_id === old.run_id && s.attempt >= old.attempt)) ||
+          previous?.supplement.sources.some((old) => old.url !== extra.sources[0]?.url)) return stop("missing_run");
+      previous = v;
       if (extra.state === "failure" || extra.state === "unknown" || v.state === "failure") return { ...v, action: "stop" };
-      const evidence = eligible(v);
-      if (v.state === "success" && sawNative && extra.state === "none") return { ...v, action: "use", source: "push" };
+      const evidence = supplementEvidenceKey(v);
+      const passed = v.state === "success" && v.sources.length > 0;
+      if (passed && extra.state !== "in_progress") return { ...v, action: "use", source: "push" };
       if (evidence && extra.state === "success") return { ...v, action: "use", source: "supplement" };
-      if ((v.state === "in_progress" && sawNative) || (evidence && extra.state === "in_progress")) {
+      if ((v.state === "in_progress" && v.sources.length) || ((passed || evidence) && extra.state === "in_progress")) {
         confirmation = undefined;
         if (i + 1 < polls) await new Promise((resolve) => setTimeout(resolve, interval));
         continue;

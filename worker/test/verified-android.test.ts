@@ -66,8 +66,6 @@ test("recheck both sources across rounds and use a complete supplement only for 
   assert.equal((await decide([done])).action, "use");
   for (const state of ["unknown", "failure"]) {
     assert.equal((await decide([superseded, { ...done, supplement: supplement(state) }])).action, "stop");
-  }
-  for (const state of ["unknown", "failure"]) {
     assert.equal((await decide([{ ...native, state, supplement: supplement("success") }])).action, "stop");
   }
 });
@@ -91,6 +89,19 @@ test("a run disappearing while we wait is not evidence of absence", async () => 
   const active = { ...superseded, supplement: supplement("in_progress") };
   assert.equal((await decide([active, superseded])).action, "stop");
   assert.equal((await decide([running, absent], true)).action, "stop");
+});
+
+test("a different run or attempt cannot replace an active supplement", async () => {
+  const active = { ...superseded, supplement: supplement("in_progress") };
+  for (const sources of [[source(56)], [source(55, 2)], [source(55), source(56)]]) {
+    const changed = { ...superseded, supplement: { state: "success", sources } };
+    assert.equal((await decide([active, changed])).action, "stop");
+  }
+});
+
+test("a late successful native push takes precedence when both sources pass", async () => {
+  const both = { ...native, supplement: supplement("success") };
+  assert.deepEqual(await decide([both]), { ...both, action: "use", source: "push" });
 });
 
 test("the CLI pins every query to the same S, main and checklist; only reconciliation may fill a confirmed gap", (t) => {
