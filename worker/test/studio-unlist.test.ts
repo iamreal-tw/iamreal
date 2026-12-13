@@ -19,7 +19,14 @@ async function start(enabled: boolean) {
   await backend.faces.setCategory("animals", "動物", 1, []);
   return backend;
 }
-before(async () => { worker = await start(true); });
+const origin = "https://" + ADMIN.host;
+const key = await signingKey("test-key");
+const headers = { Origin: origin, "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(START)) };
+before(async () => {
+  worker = await start(true);
+  await worker.setAccessCerts(certsOf(key));
+  await worker.setClock(START);
+});
 after(() => worker.close());
 
 async function listed(code: string, backend = worker, light = false): Promise<Unlisting> {
@@ -85,14 +92,10 @@ test("the last shared code recovers a lost append and an interrupted move withou
   const appended = await history();
   assert.equal((await ask(two, "unlist-status")).result, "recover");
   assert.equal((await worker.faces.now()).faces.find(f => f.code === two.code)?.unlistedAt, null);
-  const key = await signingKey("pending-designer");
-  await worker.setAccessCerts(certsOf(key));
-  await worker.setClock(START);
-  const headers = { "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(START)) };
-  const grid = "https://" + ADMIN.host + "/admin/faces";
+  const grid = origin + "/admin/faces";
   const pending = await (await worker.fetch(grid, { headers })).text();
   assert.ok(pending.includes(block("admin.md", "卡面網格與詳情")[6]!));
-  const prior = await worker.fetch(grid + "/history?code=second", { headers: { ...headers, Origin: "https://" + ADMIN.host } });
+  const prior = await worker.fetch(grid + "/history?code=second", { headers });
   const { listings } = await prior.json() as { listings: string[] };
   assert.equal(listings.length, 1);
   assert.ok(listings[0]!.endsWith(block("admin.md", "卡面網格與詳情", 1)[31]!.replace("{時間}", "")));
@@ -144,15 +147,10 @@ test("concurrent removals preserve the other code, rejecting mismatched bytes or
 });
 
 test("a concurrent hold survives either ordering without changing the removal actor", async () => {
-  const key = await signingKey("test-key");
-  await worker.setAccessCerts(certsOf(key));
-  await worker.setClock(START);
-  const origin = "https://" + ADMIN.host;
-  const jwt = await accessJwt(key, maintainerClaims(START));
   for (const code of ["first-bird", "second-bird", "together"]) {
     const query = await listed(code);
     const restrict = () => worker.fetch(origin + "/admin/faces/" + code + "/unlist", {
-      method: "POST", headers: { Origin: origin, "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/x-www-form-urlencoded" },
+      method: "POST", headers: { ...headers, "Content-Type": "application/x-www-form-urlencoded" },
       body: "version=0&reason=copyright&basis=private-note", redirect: "manual",
     });
     const before = await history();
