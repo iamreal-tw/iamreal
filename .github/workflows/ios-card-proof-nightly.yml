@@ -36,13 +36,14 @@ jobs:
         with:
           persist-credentials: false
       - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
+        id: time-ios-cargo-registry
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: ios-cargo-registry
         with:
           path: ~/.cargo/registry
           key: ios-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" ios-cargo-registry
-        if: always()
+        if: always() && steps.time-ios-cargo-registry.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.ios-cargo-registry) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -51,7 +52,7 @@ jobs:
           path: device-core/target
           key: ios-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" ios-target
-        if: always()
+        if: always() && steps.time-ios-cargo-registry.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.ios-target) }}
       - name: Install the Rust of rust-toolchain.toml, with the simulator's target

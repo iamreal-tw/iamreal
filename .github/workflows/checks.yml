@@ -137,6 +137,7 @@ jobs:
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install 1.99.1 --profile minimal
       - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
+        id: time-circuit-vk
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: circuit-vk
         timeout-minutes: 5
@@ -145,7 +146,7 @@ jobs:
           path: ${{ runner.temp }}/circuit-artifact-cache/vk
           key: circuit-artifacts-v1-vk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-vk
-        if: always()
+        if: always() && steps.time-circuit-vk.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.circuit-vk) }}
       - name: Check tracked checkout files after restoring circuit artifacts
@@ -198,6 +199,7 @@ jobs:
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install 1.99.1 --profile minimal
       - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
+        id: time-circuit-pk
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: circuit-pk
         timeout-minutes: 5
@@ -206,7 +208,7 @@ jobs:
           path: ${{ runner.temp }}/circuit-artifact-cache/pk
           key: circuit-artifacts-v1-pk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-pk
-        if: always()
+        if: always() && steps.time-circuit-pk.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.circuit-pk) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -217,7 +219,7 @@ jobs:
           path: ${{ runner.temp }}/circuit-artifact-cache/vk
           key: circuit-artifacts-v1-vk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-vk
-        if: always()
+        if: always() && steps.time-circuit-pk.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.circuit-vk) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -228,7 +230,7 @@ jobs:
           path: ${{ runner.temp }}/circuit-artifact-cache/witness
           key: circuit-artifacts-v1-witness-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-witness
-        if: always()
+        if: always() && steps.time-circuit-pk.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.circuit-witness) }}
       - name: Check tracked checkout files after restoring circuit artifacts
@@ -352,13 +354,14 @@ jobs:
         with:
           persist-credentials: false
       - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
+        id: time-device-core-cargo-registry
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: device-core-cargo-registry
         with:
           path: ~/.cargo/registry
           key: device-core-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" device-core-cargo-registry
-        if: always()
+        if: always() && steps.time-device-core-cargo-registry.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.device-core-cargo-registry) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -367,7 +370,7 @@ jobs:
           path: device-core/target
           key: device-core-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" device-core-target
-        if: always()
+        if: always() && steps.time-device-core-cargo-registry.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.device-core-target) }}
       - name: Compare the vendored Spartan2 with the pinned upstream tree
@@ -382,6 +385,7 @@ jobs:
           node-version: 22.23.4
           package-manager-cache: false
       - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
+        id: time-circuit-pk
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: circuit-pk
         timeout-minutes: 5
@@ -390,7 +394,7 @@ jobs:
           path: ${{ runner.temp }}/circuit-artifact-cache/pk
           key: circuit-artifacts-v1-pk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-pk
-        if: always()
+        if: always() && steps.time-circuit-pk.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.circuit-pk) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -401,7 +405,7 @@ jobs:
           path: ${{ runner.temp }}/circuit-artifact-cache/vk
           key: circuit-artifacts-v1-vk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-vk
-        if: always()
+        if: always() && steps.time-circuit-pk.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.circuit-vk) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -412,7 +416,7 @@ jobs:
           path: ${{ runner.temp }}/circuit-artifact-cache/witness
           key: circuit-artifacts-v1-witness-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-witness
-        if: always()
+        if: always() && steps.time-circuit-pk.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.circuit-witness) }}
       - name: Check tracked checkout files after restoring circuit artifacts
@@ -486,13 +490,14 @@ jobs:
         with:
           persist-credentials: false
       - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
+        id: time-android-cargo-registry
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: android-cargo-registry
         with:
           path: ~/.cargo/registry
           key: android-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" android-cargo-registry
-        if: always()
+        if: always() && steps.time-android-cargo-registry.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.android-cargo-registry) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -501,7 +506,7 @@ jobs:
           path: device-core/target/release
           key: android-target-host-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" android-target-host
-        if: always()
+        if: always() && steps.time-android-cargo-registry.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.android-target-host) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -510,7 +515,7 @@ jobs:
           path: device-core/target/aarch64-linux-android
           key: android-target-aarch64-linux-android-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" android-target-aarch64-linux-android
-        if: always()
+        if: always() && steps.time-android-cargo-registry.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.android-target-aarch64-linux-android) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -519,7 +524,7 @@ jobs:
           path: device-core/target/x86_64-linux-android
           key: android-target-x86_64-linux-android-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" android-target-x86_64-linux-android
-        if: always()
+        if: always() && steps.time-android-cargo-registry.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.android-target-x86_64-linux-android) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -528,7 +533,7 @@ jobs:
           path: ~/.gradle/caches
           key: android-gradle-caches-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" gradle-caches
-        if: always()
+        if: always() && steps.time-android-cargo-registry.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.gradle-caches) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -537,7 +542,7 @@ jobs:
           path: ~/.gradle/wrapper
           key: android-gradle-wrapper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" android-gradle-wrapper
-        if: always()
+        if: always() && steps.time-android-cargo-registry.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.android-gradle-wrapper) }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -556,6 +561,7 @@ jobs:
         continue-on-error: true
         run: python3 android/native-cache.py keys "$ANDROID_HOME/ndk/29.0.14206865"
       - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
+        id: time-native-gmp-arm64-v8a
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: native-gmp-arm64-v8a
         if: steps.native-keys.outputs.gmp-arm64-v8a != ''
@@ -565,7 +571,7 @@ jobs:
           path: ${{ runner.temp }}/android-native-restore/gmp-arm64-v8a
           key: ${{ steps.native-keys.outputs.gmp-arm64-v8a }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" native-gmp-arm64-v8a
-        if: always()
+        if: always() && steps.time-native-gmp-arm64-v8a.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.native-gmp-arm64-v8a) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -577,7 +583,7 @@ jobs:
           path: ${{ runner.temp }}/android-native-restore/witness-arm64-v8a
           key: ${{ steps.native-keys.outputs.witness-arm64-v8a }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" native-witness-arm64-v8a
-        if: always()
+        if: always() && steps.time-native-gmp-arm64-v8a.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.native-witness-arm64-v8a) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -589,7 +595,7 @@ jobs:
           path: ${{ runner.temp }}/android-native-restore/gmp-x86_64
           key: ${{ steps.native-keys.outputs.gmp-x86_64 }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" native-gmp-x86_64
-        if: always()
+        if: always() && steps.time-native-gmp-arm64-v8a.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.native-gmp-x86_64) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -601,7 +607,7 @@ jobs:
           path: ${{ runner.temp }}/android-native-restore/witness-x86_64
           key: ${{ steps.native-keys.outputs.witness-x86_64 }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" native-witness-x86_64
-        if: always()
+        if: always() && steps.time-native-gmp-arm64-v8a.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.native-witness-x86_64) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -612,7 +618,7 @@ jobs:
           path: ${{ runner.temp }}/circuit-artifact-cache/pk
           key: circuit-artifacts-v1-pk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-pk
-        if: always()
+        if: always() && steps.time-native-gmp-arm64-v8a.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.circuit-pk) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -623,7 +629,7 @@ jobs:
           path: ${{ runner.temp }}/circuit-artifact-cache/witness
           key: circuit-artifacts-v1-witness-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-witness
-        if: always()
+        if: always() && steps.time-native-gmp-arm64-v8a.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.circuit-witness) }}
       - name: Check tracked checkout files after restoring circuit artifacts
@@ -666,13 +672,14 @@ jobs:
         with:
           persist-credentials: false
       - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
+        id: time-android-cargo-registry
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: android-cargo-registry
         with:
           path: ~/.cargo/registry
           key: android-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" android-cargo-registry
-        if: always()
+        if: always() && steps.time-android-cargo-registry.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.android-cargo-registry) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -681,7 +688,7 @@ jobs:
           path: device-core/target/release
           key: android-target-host-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" android-target-host
-        if: always()
+        if: always() && steps.time-android-cargo-registry.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.android-target-host) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -690,7 +697,7 @@ jobs:
           path: ~/.gradle/caches
           key: android-gradle-caches-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" gradle-caches
-        if: always()
+        if: always() && steps.time-android-cargo-registry.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.gradle-caches) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -699,7 +706,7 @@ jobs:
           path: ~/.gradle/wrapper
           key: android-gradle-wrapper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" android-gradle-wrapper
-        if: always()
+        if: always() && steps.time-android-cargo-registry.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.android-gradle-wrapper) }}
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -714,6 +721,7 @@ jobs:
       - name: Install the parts of the Android SDK that android/app/build.gradle.kts names
         run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;29.0.14206865" "platforms;android-36" "build-tools;36.0.0" > /dev/null
       - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
+        id: time-circuit-pk
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: circuit-pk
         timeout-minutes: 5
@@ -722,7 +730,7 @@ jobs:
           path: ${{ runner.temp }}/circuit-artifact-cache/pk
           key: circuit-artifacts-v1-pk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-pk
-        if: always()
+        if: always() && steps.time-circuit-pk.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.circuit-pk) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -733,7 +741,7 @@ jobs:
           path: ${{ runner.temp }}/circuit-artifact-cache/witness
           key: circuit-artifacts-v1-witness-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-witness
-        if: always()
+        if: always() && steps.time-circuit-pk.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.circuit-witness) }}
       - name: Check tracked checkout files after restoring circuit artifacts

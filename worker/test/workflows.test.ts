@@ -1551,18 +1551,6 @@ test("every file the caches' keys hash is there: hashFiles would leave a misspel
 
 const restoresCache = (step: Step) => /^actions\/cache(?:\/restore)?@/.test(step.uses ?? "");
 
-test("each cache restore has its own step id for reporting the result (#1380)", () => {
-  for (const file of Object.keys(CACHE_MODE)) {
-    for (const [job, definition] of Object.entries(jobsOf(file))) {
-      const steps = definition.steps as Step[];
-      for (const restore of steps.filter(restoresCache)) {
-        assert.ok(restore.id, `${file}/${job} needs a cache step id`);
-        assert.equal(steps.filter(step => step.id === restore.id).length, 1);
-      }
-    }
-  }
-});
-
 const timer = 'python3 -I "$RUNNER_TEMP/cache-summary.py"';
 const startTimer = 'git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && ' + timer;
 const isReport = (step: Step) => step.run?.startsWith(timer + " ");
@@ -1571,13 +1559,20 @@ test("every restore is timed separately and reports its own action output (#1380
   for (const file of Object.keys(CACHE_MODE)) {
     for (const [job, definition] of Object.entries(jobsOf(file))) {
       const steps = definition.steps as Step[];
+      let clock: string | undefined;
       for (const [i, restore] of steps.entries()) {
         if (!restoresCache(restore)) continue;
+        assert.ok(restore.id, `${file}/${job} needs a cache step id`);
+        assert.equal(steps.filter(step => step.id === restore.id).length, 1);
         const previous = steps[i - 1]!;
         const report = steps[i + 1]!;
         assert.ok(previous.run === startTimer || isReport(previous), `${file}/${job}: start before ${restore.id}`);
+        if (previous.run === startTimer) {
+          clock = previous.id;
+          assert.ok(clock);
+        }
         assert.equal(report.run, `${timer} ${restore.id}`);
-        assert.equal(report.if, "always()");
+        assert.equal(report.if, `always() && steps.${clock}.outcome == 'success'`);
         assert.deepEqual(report.env, {
           RESTORE: "${{ toJSON(steps." + restore.id + ") }}",
           ...(restore.uses!.startsWith("actions/cache@") ? { KEY: (restore.with as unknown as Cache).key } : {}),
@@ -2773,8 +2768,7 @@ test("the parts of the typescript check run every test file of worker/ exactly o
   mkdirSync(join(dir, "test"));
   // More files than parts, and not a multiple of them. Each writes its name where $RAN says when it is run.
   const files = ["admin", "api", "compare", "mirror", "publication", "rebuild", "views"].map((name) => `${name}.test.ts`);
-  for (const f of files) writeFileSync(join(dir, "test", f), `import { appendFileSync } from "node:fs";\nimport { test } from "node:test";
-import { gzipSync } from "node:zlib";\ntest("runs", () => appendFileSync(process.env.RAN!, "${f}\\n"));\n`);
+  for (const f of files) writeFileSync(join(dir, "test", f), `import { appendFileSync } from "node:fs";\nimport { test } from "node:test";\ntest("runs", () => appendFileSync(process.env.RAN!, "${f}\\n"));\n`);
   const n = typescriptParts().length;
   const ran: string[][] = [];
   for (let i = 1; i <= n; i++) {

@@ -150,13 +150,14 @@ jobs:
         run: '"$CHROME" --version'
       # The runner has no typeface with Chinese, and without one the screens are boxes.
       - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
+        id: time-browser-fonts
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: browser-fonts
         with:
           path: ${{ runner.temp }}/browser-fonts
           key: browser-fonts-ubuntu-24.04-${{ hashFiles('.github/workflows/browser-fonts.sh') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" browser-fonts
-        if: always()
+        if: always() && steps.time-browser-fonts.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.browser-fonts) }}
       - name: Install a typeface with Chinese, for the screens
@@ -227,13 +228,14 @@ jobs:
         run: '"$CHROME" --version'
       # The runner has no typeface with Chinese, and without one the screens are boxes.
       - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
+        id: time-browser-fonts
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: browser-fonts
         with:
           path: ${{ runner.temp }}/browser-fonts
           key: browser-fonts-ubuntu-24.04-${{ hashFiles('.github/workflows/browser-fonts.sh') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" browser-fonts
-        if: always()
+        if: always() && steps.time-browser-fonts.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.browser-fonts) }}
       - name: Install a typeface with Chinese, for the screens

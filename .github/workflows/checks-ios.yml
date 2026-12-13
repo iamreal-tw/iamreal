@@ -291,13 +291,14 @@ jobs:
         with:
           persist-credentials: false
       - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
+        id: time-ios-cargo-registry
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: ios-cargo-registry
         with:
           path: ~/.cargo/registry
           key: ios-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" ios-cargo-registry
-        if: always()
+        if: always() && steps.time-ios-cargo-registry.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.ios-cargo-registry) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -306,7 +307,7 @@ jobs:
           path: device-core/target
           key: ios-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" ios-target
-        if: always()
+        if: always() && steps.time-ios-cargo-registry.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.ios-target) }}
       - name: Require the simulator artifact ID
@@ -364,13 +365,14 @@ jobs:
         with:
           persist-credentials: false
       - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
+        id: time-ios-cargo-registry
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: ios-cargo-registry
         with:
           path: ~/.cargo/registry
           key: ios-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" ios-cargo-registry
-        if: always()
+        if: always() && steps.time-ios-cargo-registry.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.ios-cargo-registry) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -379,7 +381,7 @@ jobs:
           path: device-core/target
           key: ios-target-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/artifacts.sha256', 'circuits/card-proof/rebuild.sh', 'circuits/sha256.sh', 'ios/build-core.sh', 'ios/Config/Shared.xcconfig') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" ios-target
-        if: always()
+        if: always() && steps.time-ios-cargo-registry.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.ios-target) }}
       - name: Install the Rust of rust-toolchain.toml, with the simulator's target
@@ -501,6 +503,7 @@ jobs:
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install 1.99.1
       - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
+        id: time-circuit-vk
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: circuit-vk
         timeout-minutes: 5
@@ -509,7 +512,7 @@ jobs:
           path: ${{ runner.temp }}/circuit-artifact-cache/vk
           key: circuit-artifacts-v1-vk-ubuntu-24.04-Linux-X64-node22.23.4-${{ hashFiles('circuits/card-proof/**', 'circuits/sha256.sh', 'spec/vectors/poseidon7-t3.txt', 'spec/vectors/poseidon7-t4.txt', 'spec/proof-verification.md', 'device-core/rust-toolchain.toml', 'spec/vectors/circuit-inputs.json', 'spec/vectors/revocation-tree-poseidon7.json', 'spec/vectors/scoped-id.json', 'spec/vectors/circuit-inputs-circom.json', 'web/scripts/build-wasm.sh') }}
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" circuit-vk
-        if: always()
+        if: always() && steps.time-circuit-vk.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.circuit-vk) }}
       - name: Check tracked checkout files after restoring circuit artifacts
