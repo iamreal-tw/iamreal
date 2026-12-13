@@ -116,7 +116,7 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 | 工作 | 還原組別 |
 |---|---|
 | `checks.yml` 的 `android-apk` 和 `android-jvm`、`cache.yml` 的 `cache-android` | PK、Witness |
-| `checks.yml` 的 `device-core` 和 `go-container`、`android-flow.yml` 的 `build-app`、`cache.yml` 的 `cache-device-core` | PK、VK、Witness |
+| `checks.yml` 的 `device-core` 和 `go-container`、`android-flow.yml` 的 `build-app`、`cache.yml` 的 `cache-device-core`、`checks-browser.yml` 的 `browser-tests` 三片 | PK、VK、Witness |
 | `checks.yml` 的 `go-tests`、`checks-ios.yml` 的 `ios-card-proof-verify`（Linux） | VK |
 
 鍵含格式版號、組別、寫入端 runner 標籤和架構、Node 版本及重建輸入的雜湊。兩個存 Cargo 或 Gradle 快取的工作等寫入工作結束後，走同一套還原流程。PR 及合併佇列的檢查唯讀。各組先還原到 runner 暫存的獨立目錄，每組最多五分鐘。還原後先檢查 checkout 的受版控檔。若有變動，記錄檔名、還原這些檔並走重建。需要的組別都精確命中，且相對路徑、一般檔案類型和 SHA-256 全部吻合後，才把檔案以唯讀權限放到建置使用的位置。期望值取自 checkout 的 `artifacts.sha256`、`witness-cpp.sha256`、`spec/proof-verification.md` 和 `web/scripts/build-wasm.sh`。
@@ -126,6 +126,8 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 遇到新鍵、快取被逐出、還原失敗、超時或內容不符，工作先嘗試讓還原的各組目錄可寫並刪除，再照原本的指令重建。即使清理失敗，仍執行重建。`ios-card-proof-verify` 的重建仍用 `--artifacts-only`。精確命中但驗證失敗時，寫入工作會記下組別、鍵和原因。若三組都精確命中但有一組驗不過，寫入工作會重建一次，這次沒有組別能存，讀取端仍各自回退，直到維護者刪除壞項或升格式版號。
 
 `go-tests` 只需 VK 和測試自帶的向量。`go-container` 每次產生並驗證兩代電路的 leaf、empty 共四份證明，再跑 Container 和容量測試。快取命中時，`--proofs-only` 先重新核對已安裝的 PK、VK 和 Witness，再從釘版的 zkID 編譯證明工具。證明和它的公開輸入都不存進快取。任一組還原、安裝驗證或使用前驗證失敗時，該工作以 `rebuild-keys.sh` 完整重建。
+
+瀏覽器三片各自驗證同一組輸入。命中後 `rebuild.sh --proofs-only` 再核對一次檔案，各片都重算並驗證兩代的四份假卡證明，再編譯瀏覽器 WASM。只有使用前拒絕輸入（結束碼 78）才清掉該份輸入並從頭重建。證明、工具鏈或測試失敗仍會擋下檢查。工作摘要分開列出字型與三組電路快取是否命中、還原經過的秒數（含步驟切換）。命中後的內容驗證另見安裝步驟。
 
 `checks-circuits` 每次從原始碼重建，也核對 `witness-cpp.sha256`。部署、簽章、四條商店上傳和 `reverify` 都不讀這三份快取。`worker/test/workflows.test.ts` 核對讀寫範圍、精確鍵、唯讀和重建條件。要量收益時，在同類 runner 比較同一路徑的冷、熱執行，記錄快取大小、還原／驗證／重建耗時、排隊、整次執行牆鐘與 runner 分鐘，也看既有快取有沒有被逐出。
 

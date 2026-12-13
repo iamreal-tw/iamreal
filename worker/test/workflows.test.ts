@@ -1834,6 +1834,7 @@ test("only the circuit artifact consumers restore exact Linux x64 archives from 
       "go-tests": ["vk"], "go-container": groups,
       "android-apk": ["pk", "witness"], "android-jvm": ["pk", "witness"], "device-core": groups,
     },
+    [B]: { "browser-tests": groups },
     [F]: { "build-app": groups },
     [I]: { "ios-card-proof-verify": ["vk"] },
     [K]: { "cache-device-core": groups, "cache-android": ["pk", "witness"] },
@@ -2014,7 +2015,13 @@ test("a circuit archive is used only when every requested file is present and ve
   assert.equal(statSync(join(output, "2048/proving.key")).mode & 0o777, 0o444);
 });
 
-test("both proofs-only entry points reject a same-size corrupt witness before preparing tools (#1379)", (t) => {
+for (const [file, job] of [[C, "go-container"], [B, "browser-tests"]] as const) {
+  test(`${job} rebuilds for a rejected witness and fails on a toolchain error (#1379)`, (t) => {
+    checkRejectedWitness(t, commandOf(file, job, "Generate and verify fresh proofs from the cached circuit artifacts"));
+  });
+}
+
+function checkRejectedWitness(t: import("node:test").TestContext, step: string) {
   const dir = mkdtempSync(join(tmpdir(), "iamreal-proofs-only-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const checkout = join(dir, "checkout");
@@ -2059,7 +2066,6 @@ test("both proofs-only entry points reject a same-size corrupt witness before pr
     assert.equal(rejected.status, 78);
     assert.equal(rejected.stdout, "");
   }
-  const step = commandOf(C, "go-container", "Generate and verify fresh proofs from the cached circuit artifacts");
   const runStep = () => spawnSync("bash", ["-e", "-c", step], {
     cwd: checkout, encoding: "utf8", env: { ...process.env, RUNNER_TEMP: dir },
   });
@@ -2074,7 +2080,7 @@ test("both proofs-only entry points reject a same-size corrupt witness before pr
   assert.equal(fallback.status, 78, "the cold toolchain failure must propagate");
   assert.equal(fallback.stdout.trim(), "toolchain");
   assert.ok(!existsSync(wrapper));
-});
+}
 
 test("the iOS check requires the ordinary tests, builds and both proof jobs (#1377)", (t) => {
   const jobs = jobsOf(I);
@@ -2521,6 +2527,19 @@ test("the cache summary distinguishes subsecond hits from misses, failures and s
     } });
     assert.match(readFileSync(summary, "utf8").trimEnd().split("\n").at(-1)!, expected);
   }
+});
+
+test("a Browser cache hit still generates and verifies fresh proofs before building WASM (#1379)", () => {
+  const steps = stepsOf(B, "browser-tests");
+  const install = steps.findIndex(step => step.id === "circuit-artifacts");
+  assert.ok(install >= 0);
+  assert.deepEqual(steps[install + 2], {
+    name: "Generate and verify fresh proofs from the cached circuit artifacts",
+    if: "steps.circuit-artifacts.outcome == 'success'",
+    run: commandOf(C, "go-container", "Generate and verify fresh proofs from the cached circuit artifacts")
+      .replaceAll("verifier/spartan-verify/rebuild-keys.sh", "circuits/card-proof/rebuild.sh"),
+  });
+  assert.equal(steps[install + 3]!.name, "Build the browser WASM");
 });
 
 test("the browser shards build their own WASM and run against the same circuit directory (#1379)", () => {
