@@ -4,6 +4,14 @@ export type Setting = { only: string | null; date: string };
 export type Row = Setting & { username: string };
 export type Account = { username: string; setting: Setting | null; visible: string[] };
 
+export type Choice = "none" | "clear";
+export type Impact = {
+  before: Account; choice: Choice; after: string[];
+  hidden: string[]; shown: string[]; limited: string[];
+  declarations: number; available: boolean; version: string; pending: boolean;
+};
+export type Review = Impact & { url: string; saved?: string; date?: string };
+
 /** Normalize ASCII before matching the list. The Worker checks the platform format separately. */
 export function lookupName(input: string): string | null {
   return /[^\x00-\x7f]/.test(input) ? null : input.replace(/^@/, "").toLowerCase();

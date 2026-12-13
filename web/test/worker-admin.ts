@@ -569,6 +569,118 @@ try {
   await expectPanel(panel[5]!);
   check((await page.text("dialog")).includes(list[6]!), "a setting remains visible even with zero proofs");
   await shot("accounts-none-desktop.png");
+  const choices = block("admin.md", "變更帳號的顯示設定");
+  const done = block("admin.md", "變更帳號的顯示設定", 1);
+  const warnings = block("admin.md", "變更帳號的顯示設定", 2);
+  const choose = async (value: string) => {
+    await page.click('input[value="' + value + '"]');
+    await expectPanel(choices[2]!);
+    check(await page.eval('document.querySelector(".confirm button").disabled && !document.querySelector(".confirm input").checked'), "each choice needs a new confirmation");
+  };
+  const confirmChoice = async () => {
+    await page.click(".confirm input");
+    await page.click(".confirm button");
+  };
+  for (const [w, device] of [[1440, "desktop"], [390, "phone"]] as const) {
+    await width(w);
+    await page.goto(accounts);
+    await page.waitFor('!!document.querySelector("button.columns")', "active selection", 5000);
+    await page.click("button.columns");
+    await expectPanel(panel[5]!);
+    await choose("clear");
+    check((await page.text("dialog")).includes(choices[6]!), "restoring shows the actual proof");
+    const visibleCopy = async (words: readonly string[]) => {
+      const text = await page.text("dialog");
+      for (const word of words) check(text.includes(word.replace("{username}", "alice")), "display request copy: " + word);
+    };
+    await visibleCopy([choices[0]!, choices[1]!, choices[3]!, choices[4]!, choices[9]!, choices[13]!, choices[15]!, choices[16]!, choices[18]!]);
+    await shot(`restore-preview-${device}.png`);
+    if (w === 1440) {
+      await page.send("Network.setBlockedURLs", { urls: [accounts + "/data"] });
+      await confirmChoice();
+      await expectPanel(warnings[5]!);
+      check(await page.eval('!document.querySelector(".confirm")'), "an unknown outcome requires a read before retry");
+      await shot("restore-offline-desktop.png");
+      await page.send("Network.setBlockedURLs", { urls: [] });
+      await page.clickButton(warnings[6]!);
+      await expectPanel(warnings[8]!);
+      check(await page.eval('document.querySelector(".confirm button").disabled'), "the fresh state requires confirmation");
+    }
+    await confirmChoice();
+    await expectPanel(done[0]!);
+    const reply = async () => page.eval<string>('document.querySelector("dialog textarea").value');
+    check(await reply() === block("admin.md", "變更帳號的顯示設定", 4).join("\n").replace("https://iamreal.tw", "https://test.iamreal.tw"), "the approved restore reply uses the test site");
+    await visibleCopy(done.slice(1, 2).concat(done.slice(3, 7)));
+    await shot(`restore-saved-${device}.png`);
+    check(await page.eval('document.querySelector(".receipt a").href') === "https://test.iamreal.tw/threads/@alice", "the receipt links to the current site");
+    await page.click(".receipt button");
+    await page.waitFor(`document.querySelector(".receipt [role=status]")?.innerText.length > 0`, "copy feedback", 5000);
+    check([done[7], done[8]].includes(await page.text(".receipt [role=status]")), "copy is manual, with a fallback");
+    await keyPress("Escape", 27);
+    check(await page.eval('document.activeElement.matches(".list-title h2")'), "focus returns to the list when the row disappears");
+    await page.type("#username", "@alice");
+    await page.click(".search button");
+    await expectPanel(panel[1]!);
+    await choose("none");
+    await visibleCopy([choices[5]!, choices[8]!, choices[11]!, choices[14]!, choices[17]!]);
+    await shot(`hide-preview-${device}.png`);
+    const fault = (body: string) => worker.fetch("/__test/display-stops/fail-writes", { method: "PUT", body });
+    if (w === 1440) {
+      await fault("before");
+      await confirmChoice();
+      await expectPanel(warnings[3]!);
+      check(await page.eval('document.querySelector("input[value=none]").checked && !document.querySelector(".confirm input").checked'), "failed write keeps the choice");
+      await fault("owner-settings");
+    }
+    await confirmChoice();
+    await expectPanel(done[0]!);
+    check(await reply() === block("admin.md", "變更帳號的顯示設定", 3).join("\n").replace("https://iamreal.tw", "https://test.iamreal.tw"), "the approved hide reply uses the test site");
+    await expectPanel(done[w === 1440 ? 2 : 1]!);
+    await fault("none");
+    await shot(`hide-saved-${device}.png`);
+    await keyPress("Escape", 27);
+    check(await page.eval('document.activeElement.id === "username" && document.querySelector("#username").value === "@alice"'), "saving preserves search and focus");
+  }
+  await width(1440);
+  await page.click("button.columns");
+  await expectPanel(panel[5]!);
+  await choose("clear");
+  const order = await worker.fetch(ORIGIN + "/admin/display-stops/stop", {
+    method: "POST", redirect: "manual", headers: { "Cf-Access-Jwt-Assertion": assertion, Origin: ORIGIN },
+    body: new URLSearchParams({ short_id: CARD_A, username: "alice", category: "official_document", authority: "測試機關", reference: "測字第001號" }),
+  });
+  must(order.status === 303, "a document arrives while checking the request");
+  await confirmChoice();
+  await expectPanel(warnings[0]!);
+  check((await page.text("dialog")).includes(choices[12]!) && await page.eval('!document.querySelector(".confirm input").checked'), "a changed impact requires confirmation");
+  await shot("restore-conflict-desktop.png");
+  await confirmChoice();
+  await expectPanel(done[0]!);
+  check((await page.text("dialog")).includes(choices[7]!), "restoring respects document stops");
+  // Lose the response only after the Worker has committed the change.
+  await keyPress("Escape", 27);
+  await page.goto(accounts);
+  await page.waitFor('!!document.querySelector(".empty")', "the cleared list", 5000);
+  await page.type("#username", "@alice");
+  await page.click(".search button");
+  await expectPanel(panel[1]!);
+  await choose("none");
+  await page.send("Fetch.enable", { patterns: [{ urlPattern: accounts + "/data", requestStage: "Response" }] });
+  let lost = false;
+  const off = browser.on((method, params, session) => {
+    if (session !== page.sessionId || method !== "Fetch.requestPaused") return;
+    const { requestId } = params;
+    if (!lost && params.responseStatusCode === 200) {
+      lost = true;
+      void page.send("Fetch.failRequest", { requestId, errorReason: "Failed" });
+    } else void page.send("Fetch.continueRequest", { requestId });
+  });
+  await confirmChoice();
+  await expectPanel(warnings[7]!);
+  await page.send("Fetch.disable");
+  off();
+  check(lost && await page.eval('!document.querySelector(".confirm")'), "a lost receipt is followed by a read, never a second write");
+  await shot("hide-recovered-desktop.png");
   check(browser.requests.slice(start).every(req => req.url.startsWith(ORIGIN + "/admin/") || req.url === ORIGIN + "/favicon.ico"), "no external requests", browser.requests.slice(start).map(req => req.url).join(", "));
 } finally {
   await browser?.close();

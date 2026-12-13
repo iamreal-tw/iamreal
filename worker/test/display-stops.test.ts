@@ -7,7 +7,7 @@ import { block, wantLines } from "./copy.ts";
 import { darkPicture } from "./face-pictures.ts";
 import { startWorker, type TestWorker } from "./harness.ts";
 import { CARD_A, CARD_B, cardStarting, wantOwnerSettingsEntry } from "./pages.ts";
-import { freshProofLog, mustSubmit, publishG3, sub, tw } from "./records.ts";
+import { START, freshProofLog, mustSubmit, publishG3, sub, tw } from "./records.ts";
 
 async function expectHidden(worker: TestWorker, reason: "account_owner" | "other", face?: string) {
   const post = (path: string, fields = {}) => worker.fetch(`/api/v1/${path}`, { method: "POST", body: JSON.stringify({ short_id: CARD_A, ...fields }) });
@@ -609,4 +609,78 @@ test("fixed-format replies are private, ordered and idempotent even after displa
   const file = (await worker.files("display-stops.jsonl"))[0]!;
   assert.deepEqual(new TextDecoder().decode(file.bytes).trim().split("\n").map((line) => JSON.parse(line)),
     ["set", "set", "clear"].map((action) => ({ date: "2026-11-21", action, category: "account_owner" })));
+});
+
+test("the account workspace rechecks the declarations before writing and separates publication from saving", async t => {
+  const worker = await startWorker();
+  t.after(() => worker.close());
+  await worker.setVerifier("stand-in");
+  await freshProofLog(worker);
+  const root = await publishG3(worker);
+  const key = await signingKey("account-workspace");
+  await worker.setAccessCerts(certsOf(key));
+  const origin = `https://${ADMIN.host}`;
+  const headers = { Origin: origin, "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(START)) };
+  const post = (fields: Record<string, string>) => worker.fetch(origin + "/admin/accounts/data", {
+    method: "POST", headers, body: new URLSearchParams({ username: "@alice", choice: "none", phase: "preview", ...fields }),
+  });
+  const current = await post({});
+  assert.equal(current.status, 200);
+  const preview = await current.json() as { version: string; before: { visible: string[] }; after: string[] };
+  assert.deepEqual(preview.before.visible, []);
+  assert.deepEqual(preview.after, []);
+  const apply = { phase: "apply", version: preview.version, verified_reply: "yes" };
+  assert.equal((await post({ ...apply, verified_reply: "" })).status, 400);
+  assert.equal((await post({ ...apply, choice: "clear" })).status, 409);
+  assert.equal((await post({ ...apply, note_date: "2026-11-20" })).status, 400);
+  await mustSubmit(worker, await sub(worker, cardStarting(CARD_A), root, "threads:alice"), "threads first");
+  await worker.overloadProofLog(true);
+  assert.equal((await post(apply)).status, 500, "a failed read cannot be treated as zero");
+  await worker.overloadProofLog(false);
+  const stale = await post(apply);
+  assert.equal(stale.status, 409);
+  const fresh = await stale.json() as { version: string; hidden: string[] };
+  assert.deepEqual(fresh.hidden, [CARD_A]);
+  assert.notEqual(fresh.version, apply.version);
+  const fault = (body: string) => worker.fetch("/__test/display-stops/fail-writes", { method: "PUT", body });
+  await fault("before");
+  const checked = { ...apply, version: fresh.version };
+  assert.equal((await post(checked)).status, 503);
+  await fault("owner-settings");
+  const saved = await post(checked);
+  assert.equal(saved.status, 200);
+  const receipt = await saved.json() as { pending: boolean; saved: string; url: string };
+  assert.equal(receipt.pending, true);
+  assert.ok(receipt.saved);
+  assert.equal(receipt.url, "https://test.iamreal.tw/threads/@alice");
+  assert.equal((await post(checked)).status, 409);
+  assert.doesNotMatch(await (await worker.fetch("/p/" + CARD_A)).text(), /@alice/);
+  await fault("none");
+  const restore = await (await post({ choice: "clear" })).json() as { version: string; shown: string[] };
+  assert.deepEqual(restore.shown, [CARD_A]);
+  const restored = await post({ ...apply, version: restore.version, choice: "clear" });
+  assert.equal(restored.status, 200);
+  assert.equal((await restored.json() as { pending: boolean }).pending, false);
+  assert.match(await (await worker.fetch("/threads/@alice")).text(), new RegExp("/p/" + CARD_A));
+  assert.match(await (await worker.fetch("/p/" + CARD_A)).text(), /@alice/);
+  const file = async (name: string) => new TextDecoder().decode((await worker.files()).find(f => f.key === name)!.bytes);
+  assert.equal(await file("account-owner-settings.jsonl"), "");
+  assert.deepEqual((await file("display-stops.jsonl")).trim().split("\n").map(l => JSON.parse(l).action), ["set", "clear"]);
+  const version = async (choice: string) => (await (await post({ choice })).json() as { version: string }).version;
+  const first = await version("none");
+  const responses = await Promise.all([post({ ...apply, version: first }), post({ ...apply, version: first })]);
+  assert.deepEqual(responses.map(r => r.status).sort(), [200, 409]);
+  const old = await version("clear");
+  const order = await worker.fetch(origin + "/admin/display-stops/stop", {
+    method: "POST", redirect: "manual", headers,
+    body: new URLSearchParams({ short_id: CARD_A, username: "alice", category: "official_document", authority: "測試機關", reference: "測字第001號" }),
+  });
+  assert.equal(order.status, 303);
+  const changed = await post({ ...apply, choice: "clear", version: old });
+  assert.equal(changed.status, 409);
+  const limited = await changed.json() as { version: string; limited: string[]; after: string[] };
+  assert.deepEqual(limited.limited, [CARD_A]);
+  assert.deepEqual(limited.after, []);
+  assert.equal((await post({ ...apply, choice: "clear", version: limited.version })).status, 200);
+  assert.doesNotMatch(await (await worker.fetch("/threads/@alice")).text(), new RegExp("/p/" + CARD_A));
 });

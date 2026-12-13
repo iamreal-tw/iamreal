@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-import { type Account, type Row, type Setting, lookupName } from "../src/admin/account-lookup.ts";
+import { type Account, type Row, lookupName } from "../src/admin/account-lookup.ts";
+
+import { OwnerRequest, scope } from "./owner-request.tsx";
 
 function useAccounts<T>(query: string) {
   const [result, setResult] = useState<T | "loading" | "invalid" | "failed">("loading");
@@ -21,7 +23,7 @@ function useAccounts<T>(query: string) {
     void read();
     return () => controller.abort();
   }, [query, attempt]);
-  return { result, retry() { setResult("loading"); setAttempt(n => n + 1); } };
+  return { result, setResult, retry() { setResult("loading"); setAttempt(n => n + 1); } };
 }
 
 function Failure({ message, retry }: { message: string; retry: () => void }) {
@@ -31,7 +33,6 @@ function Failure({ message, retry }: { message: string; retry: () => void }) {
   </div>;
 }
 
-const scope = (setting: Setting) => setting.only === null ? "全部不顯示" : "只顯示一張";
 const changeLink = <a href="/admin/display-stops#owner-settings">前往「停止顯示」變更設定</a>;
 
 function Details({ account }: { account: Account }) {
@@ -57,7 +58,10 @@ function Details({ account }: { account: Account }) {
 // The full-screen dialog covers the shared environment label on phones.
 const environment = document.querySelector(".side .environment")?.textContent;
 
-function Panel({ username, close }: { username: string; close: () => void }) {
+function Panel({ username, close, busy, lock, update }: {
+  username: string; close: () => void; busy: boolean;
+  lock: (busy: boolean) => void; update: (next: Account) => void;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const { result, retry } = useAccounts<Account>("?username=" + encodeURIComponent(username));
@@ -84,19 +88,31 @@ function Panel({ username, close }: { username: string; close: () => void }) {
         {environment && <span className="environment">{environment}</span>}
         <h2 ref={title} id="account-title" tabIndex={-1}>{typeof result === "string" ? username : "@" + result.username}</h2>
       </div>
-      <button type="button" onClick={close}>關閉</button>
+      <button type="button" disabled={busy} onClick={close}>關閉</button>
     </header>
     <div aria-live="polite">
       {result === "loading" ? <p>讀取中…</p>
         : result === "invalid" ? <p role="alert">請檢查 Threads 帳號的格式。</p>
         : result === "failed" ? <Failure message="無法讀取這個帳號的顯示設定和查詢頁列出的島民證明。" retry={() => { title.current!.focus(); retry(); }} />
-        : <Details account={result} />}
+        : <OwnerRequest account={result} busy={busy} lock={lock} update={update} focus={() => {
+          ref.current!.scrollTop = 0;
+          title.current!.focus({ preventScroll: true });
+        }}><Details account={result} /></OwnerRequest>}
     </div>
   </dialog>;
 }
 
 function Workspace() {
-  const { result, retry } = useAccounts<Row[]>("");
+  const { result, setResult, retry } = useAccounts<Row[]>("");
+  const [busy, lock] = useState(false);
+  function update({ username, setting }: Account) {
+    setResult(items => {
+      if (!Array.isArray(items)) return items;
+      const next = items.filter(item => item.username !== username);
+      if (setting) next.push({ username, ...setting });
+      return next.sort((a, b) => a.username < b.username ? -1 : 1);
+    });
+  }
   const [filter, setFilter] = useState("all");
   const [selection, select] = useState<{ id: number; name: string; trigger: HTMLElement } | null>(null);
   const listTitle = useRef<HTMLHeadingElement>(null);
@@ -106,12 +122,22 @@ function Workspace() {
   }
   const input = useRef<HTMLInputElement>(null);
   const rows = Array.isArray(result) ? result.filter(row => filter === "all" || (row.only === null ? "none" : "only") === filter) : [];
+  // A modal makes the workspace inert until the dialog has actually closed.
+  const returnTo = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const target = returnTo.current;
+    if (!selection && target) {
+      returnTo.current = null;
+      (target.isConnected ? target : listTitle.current)?.focus({ preventScroll: true });
+    }
+  }, [selection]);
   function close() {
+    if (busy) return;
+    returnTo.current = selection?.trigger ?? null;
     select(null);
-    selection?.trigger.focus({ preventScroll: true });
   }
   return <>
-    <div className="workspace">
+    <div className="workspace" inert={busy}>
       <div className="content">
         <p className="muted">管理後台　/　日常處理</p>
         <h1>帳號顯示管理</h1>
@@ -157,7 +183,7 @@ function Workspace() {
         <footer>{changeLink}</footer>
       </div>
     </div>
-    {selection && <Panel key={selection.id} username={selection.name} close={close} />}
+    {selection && <Panel key={selection.id} username={selection.name} close={close} busy={busy} lock={lock} update={update} />}
   </>;
 }
 
