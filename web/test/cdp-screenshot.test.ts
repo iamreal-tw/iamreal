@@ -4,6 +4,40 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { Browser, Page, bounded } from "./e2e/cdp.ts";
 
+test("confirmation measurements and the next click wait for the new viewport and its paint", async () => {
+  // Each emulation reply arrives one layout check before its effect.
+  const paints: string[] = [];
+  let target = "1280×813";
+  let pending = false;
+  class Transport extends Browser {
+    override async send(method: string, params: Record<string, unknown> = {}) {
+      if (method === "Emulation.setDeviceMetricsOverride" || method === "Emulation.clearDeviceMetricsOverride") {
+        target = method === "Emulation.setDeviceMetricsOverride" ? `${params.width}×${params.height}` : "1280×813";
+        pending = true;
+        return {};
+      }
+      assert.equal(method, "Runtime.evaluate");
+      const expression = String(params.expression);
+      if (expression === "[innerWidth, innerHeight]") return { result: { value: [1280, 813] } };
+      if (expression.includes("requestAnimationFrame")) {
+        assert.equal(pending, false);
+        paints.push(target);
+        return { result: { value: true } };
+      }
+      const wasPending = pending;
+      pending = false;
+      const [w, h] = target.split("×");
+      return { result: { value: !wasPending && expression.includes(`innerWidth === ${w} && innerHeight === ${h}`) } };
+    }
+  }
+  const page = new Page(new Transport(), "tab", "target");
+  await page.withViewportOverrides(async resize => {
+    await resize(390, 844);
+    assert.deepEqual(paints, ["390×844"]);
+  });
+  assert.deepEqual(paints, ["390×844", "1280×813"]);
+});
+
 function fixture(missing: number, visible = true, result?: Error | string) {
   const commands: string[] = [];
   const limits: (number | undefined)[] = [];

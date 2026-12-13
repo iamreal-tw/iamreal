@@ -18,7 +18,7 @@ export const tryStep = async (label: string, f: () => Promise<void>) => {
   } catch (e) {
     check(false, `${label}: ${describeFailure(e)}`);
     // What the screen showed and what the Worker last refused, to tell a stop of the page from a slow computer.
-    const screen = await page.eval<string>('document.querySelector("main")?.innerText ?? ""', 1000).catch(() => "(the page does not answer)");
+    const screen = await page.text("main", 1000).catch(() => "(the page does not answer)");
     console.log(`   (the screen: ${JSON.stringify(screen.slice(0, 600))}; the Worker's last refusals: ${JSON.stringify(site.refusals.slice(-3))})`);
   }
 };

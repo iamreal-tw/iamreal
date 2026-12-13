@@ -11,6 +11,7 @@ import { join } from "node:path";
 export const CHROME = process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 
 type Json = Record<string, any>;
+type Resize = (width: number, height: number) => Promise<void>;
 
 // A missing event, a blocked command and a hung action must all have a deadline.
 class WaitTimeout extends Error {}
@@ -316,9 +317,29 @@ export class Page {
     throw await this.failure(what);
   }
 
-  /** Both back offices use CSS pixels at scale 1 and mobile emulation below 600px. */
+  /** CSS pixels at scale 1 and mobile emulation below 600px. */
   resize(width: number, height = 900): Promise<Json> {
     return this.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
+  }
+
+  /** Start at the native window size. Even the first desktop screenshot may
+   * grow it. An emulation reply can precede the layout, so wait in both
+   * directions before measuring controls or sending the next mouse click. */
+  async withViewportOverrides(run: (resize: Resize) => Promise<void>): Promise<void> {
+    const [width, height] = await this.eval<[number, number]>("[innerWidth, innerHeight]");
+    const ready = async (w: number, h: number) => {
+      const layout = `viewport at ${w}×${h}`;
+      await this.waitFor(`innerWidth === ${w} && innerHeight === ${h}`, layout, 3000);
+      await this.waitForPaint(layout);
+    };
+    const resize: Resize = async (w, h) => {
+      await this.resize(w, h);
+      await ready(w, h);
+    };
+    await withCleanup(() => run(resize), async () => {
+      await this.send("Emulation.clearDeviceMetricsOverride");
+      await ready(width, height);
+    });
   }
 
   /** Let Chrome present a frame between callbacks. No-script pages can
@@ -408,8 +429,8 @@ export class Page {
     await this.send("Input.insertText", { text });
   }
 
-  text(selector = "main"): Promise<string> {
-    return this.eval<string>(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? ""`);
+  text(selector = "main", timeoutMs?: number): Promise<string> {
+    return this.eval<string>(`document.querySelector(${JSON.stringify(selector)})?.innerText ?? ""`, timeoutMs);
   }
 }
 
