@@ -23,7 +23,8 @@ async function tabsTo(page: Page, ...selectors: string[]): Promise<void> {
       await page.send("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
     }
     await page.waitForFocus(selector, "Tab reaches the next control");
-    assert.notEqual(await page.eval("getComputedStyle(document.activeElement).outlineStyle"), "none", `${selector} has visible focus`);
+    await page.waitFor(`document.activeElement.matches(${JSON.stringify(selector)}) &&
+      getComputedStyle(document.activeElement).outlineStyle !== "none"`, `${selector} has visible focus`, 5000);
   }
 }
 

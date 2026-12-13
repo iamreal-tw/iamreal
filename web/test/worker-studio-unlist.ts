@@ -76,8 +76,7 @@ export async function unlist(ctx: StudioBrowser, settings: Record<string, unknow
   for (const line of block("studio-publish.md", "重新上架")) assert.ok(text.includes(line), line);
   assert.ok(await ctx.visible(".preview-mark"));
   await baseline("relist-confirm", { focus: "[name=subject]" });
-  for (let i = 0; i < 30 && !await page.eval('document.activeElement.matches(".terms")'); i++) await keyPress("Tab", 9);
-  await page.waitForFocus(".terms:focus-visible");
+  await ctx.tabTo(".terms", 30);
   await keyPress("Tab", 9);
   await page.waitForFocus("[name=rights]:focus-visible");
   await confirmation();

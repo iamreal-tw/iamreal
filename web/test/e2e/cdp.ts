@@ -15,7 +15,7 @@ type Json = Record<string, any>;
 // A missing event, a blocked command and a hung action must all have a deadline.
 class WaitTimeout extends Error {}
 
-async function bounded<T>(task: Promise<T>, what: string, ms: number): Promise<T> {
+export async function bounded<T>(task: Promise<T>, what: string, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const expired = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new WaitTimeout(`timed out waiting for ${what} (${ms} ms)`)), ms);
@@ -196,18 +196,22 @@ export class Page {
     this.targetId = targetId;
   }
 
-  async send(method: string, params: Json = {}, timeoutMs?: number): Promise<Json> {
+  send(method: string, params: Json = {}, timeoutMs?: number): Promise<Json> {
+    return this.withState(method, this.browser.send(method, params, this.sessionId, timeoutMs));
+  }
+
+  async withState<T>(what: string, task: Promise<T>, timeoutMs?: number): Promise<T> {
     try {
-      return await this.browser.send(method, params, this.sessionId, timeoutMs);
+      return await (timeoutMs === undefined ? task : bounded(task, what, timeoutMs));
     } catch (error) {
-      if (error instanceof WaitTimeout) throw await this.failure(method, error);
-      throw error;
+      if (!(error instanceof WaitTimeout) || error.cause) throw error;
+      throw await this.failure(what, error);
     }
   }
 
   // Use a separate, short command even if the renderer stopped responding.
   // Never include form values, authentication headers or URL parameters.
-  async failure(what: string, cause?: unknown): Promise<Error> {
+  private async failure(what: string, cause?: unknown): Promise<Error> {
     const expression = `(() => {
       const describe = el => el && ({
         tag: el.tagName, id: el.id, name: el.getAttribute("name"), class: el.getAttribute("class"),
@@ -235,11 +239,8 @@ export class Page {
       });
     });
     try {
-      const [params] = await bounded(Promise.all([received, act()]), event, timeoutMs);
+      const [params] = await this.withState(event, Promise.all([received, act()]), timeoutMs);
       return params;
-    } catch (error) {
-      if (error instanceof WaitTimeout) throw await this.failure(event, error);
-      throw error;
     } finally {
       off?.();
     }
@@ -266,11 +267,46 @@ export class Page {
   async waitFor<T = any>(expression: string, what: string, timeoutMs = 60_000): Promise<T> {
     const until = Date.now() + timeoutMs;
     while (Date.now() < until) {
-      const v = await this.eval<T>(expression, Math.max(1, until - Date.now())).catch(() => undefined);
+      const v = await this.eval<T>(expression, Math.max(1, until - Date.now())).catch(error => {
+        // A navigation can destroy the execution context. A command timeout
+        // already carries the bounded diagnostic, so do not discard it.
+        if (error instanceof WaitTimeout) throw error;
+        return undefined;
+      });
       if (v) return v;
       await sleep(100);
     }
     throw await this.failure(what);
+  }
+
+  /** Both back offices use CSS pixels at scale 1 and mobile emulation below 600px. */
+  resize(width: number, height = 900): Promise<Json> {
+    return this.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
+  }
+
+  async fullPagePng(): Promise<Buffer> {
+    const m = await this.send("Page.getLayoutMetrics");
+    const height = Math.max(Math.ceil(m.cssContentSize?.height ?? m.contentSize.height), 600);
+    // captureBeyondViewport briefly emulates 1x1, hiding .desktop-only and
+    // blurring its controls. Grow vertically instead, retaining the desktop
+    // breakpoint. A full-page image starts at the top even after tabbing.
+    const original = await this.eval<{ width: number; height: number; x: number; y: number }>(
+      "({ width: innerWidth, height: innerHeight, x: scrollX, y: scrollY })",
+    );
+    const grow = height > original.height;
+    try {
+      if (grow) {
+        await this.resize(original.width, height);
+        await this.eval("scrollTo(0, 0)");
+      }
+      const { data } = await this.send("Page.captureScreenshot", { format: "png" });
+      return Buffer.from(data, "base64");
+    } finally {
+      if (grow) {
+        await this.resize(original.width, original.height);
+        await this.eval(`scrollTo(${original.x}, ${original.y})`);
+      }
+    }
   }
 
   /** A real mouse click in the middle of the element (scrolled into view). */

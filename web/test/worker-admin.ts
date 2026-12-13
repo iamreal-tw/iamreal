@@ -149,13 +149,9 @@ try {
   mkdirSync(screens, { recursive: true });
   const PHONE = 375;
   const DESKTOP = 1280;
-  const width = (w: number): Promise<unknown> => page.send("Emulation.setDeviceMetricsOverride", { width: w, height: 900, deviceScaleFactor: 1, mobile: w < 600 });
+  const width = (w: number) => page.resize(w);
   const shot = async (file: string): Promise<void> => {
-    const m = await page.send("Page.getLayoutMetrics");
-    const w = Math.ceil(m.cssLayoutViewport?.clientWidth ?? m.layoutViewport.clientWidth);
-    const height = Math.ceil(m.cssContentSize?.height ?? m.contentSize.height);
-    const { data } = await page.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: w, height, scale: 1 } });
-    writeFileSync(join(screens, file), Buffer.from(data, "base64"));
+    writeFileSync(join(screens, file), await page.fullPagePng());
   };
   /** How far the page is wider than the window: 0 when it does not scroll sideways. */
   const sideways = (): Promise<number> => page.eval<number>("document.documentElement.scrollWidth - document.documentElement.clientWidth");

@@ -17,7 +17,7 @@ import { confirmRegistration } from "../../studio/test/registration.ts";
 import { mailedCode, VARS, startStudio, type TestStudio } from "../../studio/test/harness.ts";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { block } from "../../worker/test/copy.ts";
-import { Browser, type Page } from "./e2e/cdp.ts";
+import { Browser, bounded, type Page } from "./e2e/cdp.ts";
 import { STUDIO_DESKTOP_WIDTHS } from "./screen-list.ts";
 
 export const web = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -81,35 +81,13 @@ function focusState(page: Page, selector: string) {
       outlineStyle: style.outlineStyle,
       outlineWidth: style.outlineWidth,
     };
-  })()`);
+  })()`, 1000);
 }
 
 export function tabTools(page: Page, screens: string) {
-  const width = (w: number, height = 900): Promise<unknown> => page.send("Emulation.setDeviceMetricsOverride", { width: w, height, deviceScaleFactor: 1, mobile: w < 600 });
+  const width = (w: number, height = 900) => page.resize(w, height);
   const shot = async (file: string, windowWidth?: number): Promise<void> => {
-    const m = await page.send("Page.getLayoutMetrics");
-    const height = Math.max(Math.ceil(m.cssContentSize?.height ?? m.contentSize.height), 600);
-    // captureBeyondViewport briefly emulates 1x1, hiding .desktop-only and
-    // blurring its controls. Grow vertically instead, retaining the desktop
-    // breakpoint. A full-page image starts at the top even after tabbing.
-    const original = await page.eval<{ width: number; height: number; x: number; y: number }>(
-      "({ width: innerWidth, height: innerHeight, x: scrollX, y: scrollY })",
-    );
-    const grow = height > original.height;
-    let bytes: Buffer;
-    try {
-      if (grow) {
-        await width(original.width, height);
-        await page.eval("scrollTo(0, 0)");
-      }
-      const { data } = await page.send("Page.captureScreenshot", { format: "png" });
-      bytes = Buffer.from(data, "base64");
-    } finally {
-      if (grow) {
-        await width(original.width, original.height);
-        await page.eval(`scrollTo(${original.x}, ${original.y})`);
-      }
-    }
+    const bytes = await page.fullPagePng();
     if (windowWidth !== undefined) assert.equal(bytes.readUInt32BE(16), windowWidth, file);
     writeFileSync(join(screens, file), bytes);
   };
@@ -128,6 +106,13 @@ export function tabTools(page: Page, screens: string) {
       });
     }
   };
+
+  /** Stop tabbing as soon as the target receives focus. The focus ring can follow later. */
+  async function tabTo(selector: string, limit: number) {
+    const matches = `document.activeElement.matches(${JSON.stringify(selector)})`;
+    for (let i = 0; i < limit && !await page.eval(matches); i++) await keyPress("Tab", 9);
+    await page.waitForFocus(selector + ":focus-visible", "Tab reaches the control");
+  }
 
   /** Capture the same state without resubmitting forms or changing the draft. */
   async function baseline(name: string, target: { focus: string } | { error: string }) {
@@ -170,7 +155,7 @@ export function tabTools(page: Page, screens: string) {
     if ("focus" in target) await page.waitForFocus(target.focus + ":focus-visible", name);
   }
 
-  return { page, width, shot, sideways, here, visible, previewLoaded, keyPress, baseline };
+  return { page, width, shot, sideways, here, visible, previewLoaded, keyPress, tabTo, baseline };
 }
 
 function context(studio: TestStudio, browser: Browser, page: Page, out: string, reviewerHeaders: Record<string, string>) {
@@ -184,31 +169,41 @@ function context(studio: TestStudio, browser: Browser, page: Page, out: string, 
 
 export type StudioBrowser = ReturnType<typeof context>;
 
+async function prepareReview(studio: TestStudio) {
+  // The review pages' Access application, as a test's own: its keys are the test's (studio/test/review.test.ts).
+  const REVIEW = { team_domain: ADMIN.team_domain, aud: "ab".repeat(32), notify_to: "maintainer@example.com" };
+  const key = await signingKey("test-key-1");
+  await studio.setAccessCerts(certsOf(key));
+  await studio.setSettings({ STUDIO: { ...VARS.STUDIO, host: HOST }, REVIEW });
+  await studio.setClock(REVIEW_TIME);
+  return { "Cf-Access-Jwt-Assertion": await accessJwt(key, { ...maintainerClaims(REVIEW_TIME), aud: [REVIEW.aud] }) };
+}
+
 export async function withStudio(scenario: string, run: (ctx: StudioBrowser) => Promise<void>, headless = true) {
   assert.match(scenario, /^worker-studio(?:-[a-z0-9-]+)?$/);
   const out = join(web, "test-output", scenario);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
-  const studio = await startStudio({ rateLimits: { RATE_STUDIO: 10000, RATE_STUDIO_CODES: 1000 } });
+  console.log(`start ${scenario}`);
+  const studio = await bounded(startStudio({ rateLimits: { RATE_STUDIO: 10000, RATE_STUDIO_CODES: 1000 } }), `${scenario} startup`, 60_000);
   let browser: Browser | undefined;
   try {
-    // The review pages' Access application, as a test's own: its keys are the test's (studio/test/review.test.ts).
-    const REVIEW = { team_domain: ADMIN.team_domain, aud: "ab".repeat(32), notify_to: "maintainer@example.com" };
-    const key = await signingKey("test-key-1");
-    await studio.setAccessCerts(certsOf(key));
-    await studio.setSettings({ STUDIO: { ...VARS.STUDIO, host: HOST }, REVIEW });
-    await studio.setClock(REVIEW_TIME);
-    const reviewerHeaders = { "Cf-Access-Jwt-Assertion": await accessJwt(key, { ...maintainerClaims(REVIEW_TIME), aud: [REVIEW.aud] }) };
+    const reviewerHeaders = await bounded(prepareReview(studio), `${scenario} review setup`, 30_000);
     browser = await Browser.launch({ dir: out, headless, args: ["--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1"] });
     const page = await browser.newPage();
     const ctx = context(studio, browser, page, out, reviewerHeaders);
-    console.log(`start ${scenario}`);
-    await run(ctx);
+    // Also bound fixture calls that never pass through DevTools. Only the
+    // interactive rehearsal waits for a person to close it.
+    if (headless) await page.withState(scenario, run(ctx), 300_000);
+    else await run(ctx);
     const outside = browser.requests.filter(r => /^https?:/.test(r.url) && !r.url.startsWith(ctx.ORIGIN + "/"));
     assert.deepEqual(outside.map(r => r.url), [], "the pages only requested local studio resources");
   } finally {
-    await browser?.close();
-    await studio.close();
+    try {
+      await browser?.close();
+    } finally {
+      await bounded(studio.close(), `${scenario} shutdown`, 15_000);
+    }
   }
 }
 

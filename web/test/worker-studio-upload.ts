@@ -136,8 +136,7 @@ async function exercise(ctx: StudioBrowser) {
   assert.equal(uploads().length, 0, "preparation and conversion are local");
   await page.eval('document.querySelector("#picture").focus()');
   const confirm = row(2) + " [data-confirm-conversion]";
-  for (let i = 0; i < 12 && !await visible(confirm + ":focus"); i++) await keyPress("Tab", 9);
-  await page.waitForFocus(confirm + ":focus-visible", "each conversion can be confirmed from the keyboard");
+  await ctx.tabTo(confirm, 12);
   await screenshots("selection", confirm + ":focus-visible");
   await page.waitForFocus(confirm + ":focus-visible");
   await keyPress("Enter", 13);

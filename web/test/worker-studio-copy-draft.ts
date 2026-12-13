@@ -13,15 +13,11 @@ export async function copyDraft(ctx: StudioBrowser, settings: Record<string, unk
   const retry = 'main button[type="submit"]';
   const waitForRetry = () => page.waitFor(`location.pathname.endsWith("/copy") && document.readyState === "complete"
     && document.activeElement.matches(${JSON.stringify(retry)})`, "the failed copy puts focus on retry", 5000);
-  async function keysTo(selector: string) {
-    for (let i = 0; i < 35 && !await page.eval(`document.activeElement.matches(${JSON.stringify(selector)})`); i++) await keyPress("Tab", 9);
-    await page.waitForFocus(selector + ":focus-visible");
-  }
   async function screens(name: string, focus: string) {
     for (const w of STUDIO_DESKTOP_WIDTHS) {
       await width(w);
       await page.eval("document.fonts.ready");
-      await keysTo(focus);
+      await ctx.tabTo(focus, 35);
       assert.equal(await sideways(), 0, `${w}: ${name} fits beside the scrollbar`);
       await page.waitFor('[...document.images].every(img => !img.getClientRects().length || img.naturalWidth > 0)', "the work's visible images");
       await shot(`studio-copy-draft-${name}-${w}.png`, w);
