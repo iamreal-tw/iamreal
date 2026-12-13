@@ -343,7 +343,8 @@ export const IOS_PUSH_PATHS: readonly string[] = [
 ];
 /** On pull requests, limit copy to what the app carries or its tests read.
  * Keep new Worker paths included by default. The exceptions cover known
- * presentation modules and tests outside the fake backend's harness.
+ * visitor, admin and studio code and tests outside the fake backend.
+ * Keep the request dispatcher, scheduled tasks and harness imports.
  */
 export const IOS_PATHS: readonly string[] = IOS_PUSH_PATHS.flatMap((path) => {
   if (path === "design/copy/**") return [
@@ -370,10 +371,22 @@ export const IOS_PATHS: readonly string[] = IOS_PUSH_PATHS.flatMap((path) => {
     "!worker/src/pages/terms.ts",
     "!worker/src/pages/verify.ts",
     "!worker/src/pages/why.ts",
+    "!worker/admin-ui/**",
+    "!worker/scripts/admin-assets.ts",
+    "!worker/src/for-studio.ts",
+    "!worker/src/studio-listing.ts",
+    "!worker/src/admin/access.ts",
+    "!worker/src/admin/account-lookup.ts",
     "!worker/src/admin/arrange-page.ts",
+    "!worker/src/admin/display-stops.ts",
     "!worker/src/admin/faces-page.ts",
     "!worker/src/admin/frame.ts",
+    "!worker/src/admin/owner-settings.ts",
     "!worker/src/admin/pages.ts",
+    "!worker/src/admin/patrol-page.ts",
+    "!worker/src/admin/redactions.ts",
+    "!worker/src/admin/review-counts.ts",
+    "!worker/src/admin/routes.ts",
     "!worker/src/admin/style.ts",
     "!worker/src/admin/views.ts",
     "!worker/test/**",

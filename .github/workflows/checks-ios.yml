@@ -56,7 +56,7 @@ name: checks-ios
 on:
   pull_request:
     # Keep the proof page, routes, API, and harness. The exclusions cover
-    # visitor-only rendering, admin presentation and Worker-only tests.
+    # visitor rendering, admin and studio operations and Worker-only tests.
     paths:
       - ios/**
       - device-core/**
@@ -100,10 +100,22 @@ on:
       - '!worker/src/pages/terms.ts'
       - '!worker/src/pages/verify.ts'
       - '!worker/src/pages/why.ts'
+      - '!worker/admin-ui/**'
+      - '!worker/scripts/admin-assets.ts'
+      - '!worker/src/for-studio.ts'
+      - '!worker/src/studio-listing.ts'
+      - '!worker/src/admin/access.ts'
+      - '!worker/src/admin/account-lookup.ts'
       - '!worker/src/admin/arrange-page.ts'
+      - '!worker/src/admin/display-stops.ts'
       - '!worker/src/admin/faces-page.ts'
       - '!worker/src/admin/frame.ts'
+      - '!worker/src/admin/owner-settings.ts'
       - '!worker/src/admin/pages.ts'
+      - '!worker/src/admin/patrol-page.ts'
+      - '!worker/src/admin/redactions.ts'
+      - '!worker/src/admin/review-counts.ts'
+      - '!worker/src/admin/routes.ts'
       - '!worker/src/admin/style.ts'
       - '!worker/src/admin/views.ts'
       - '!worker/test/**'

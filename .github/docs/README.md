@@ -83,7 +83,9 @@
 
 **`checks-ios.yml` 的 `paths`** 涵蓋 app、核心、模擬器測試用的資源、同一份工作目錄的 Worker、假卡片工具、Go 獨立驗證器，以及套件安裝和快取用的檔。只改後端（例如島民證明頁的卡面連結）也會觸發 iOS 過卡測試。這會增加後端 PR 使用的 macOS 分鐘數（[#155](https://github.com/iamreal-tw/iamreal/issues/155)）。`worker/test/workflows.test.ts` 核對 `ios/Tests/` 和 `ios/check-app.sh` 原始碼寫明的路徑，並確認 `ios-card-proof` 透過 `app-backend.ts` 跑首筆送出並比對證明紀錄。遮罩與過卡共用建置工作產出的 App。macOS 測試後端把證明和公開輸入留給 Ubuntu，驗證完成後才算 iOS 過卡通過。
 
-PR 的 iOS 篩選排除已確認只供訪客頁面或管理介面使用的呈現程式、Worker 本身的測試及維護文件。首筆過卡會核對卡圖的請求與顯示順序，Linux 會驗證公開證明紀錄，因此共用呈現程式、API、路由和假後端工具都在清單中。iOS 打包 `design/copy/app.json`、`card-proof.json`，建置或 XCTest 也會讀 `app.md`、`card-proof.md` 和後者連結的章節。推到 `main` 時仍用原來的廣泛清單。首頁在 Worker 啟動時就會核對 FAQ 的問題代號，因此兩頁的 TypeScript 仍會觸發 iOS。若新增測試會直接讀的檔案或 HTTP 路徑，請一併核對 `checks-ios.yml` 的 PR 清單。
+PR 的 iOS 篩選略過只供訪客或後台使用的頁面、管理後台前端與資源產生器、後台專用操作、設計師後台的上架介面，以及 Worker 自己的測試和維護文件。管理後台目錄逐檔排除。新檔預設會觸發檢查。推到 `main` 時仍涵蓋整個 `worker/` 和 `design/copy/`。
+
+假後端透過 `admin/index.ts` 判斷請求的網域和路徑，還會執行排程來鏡像清冊，所以保留巡查、回饋清理與通知用的檔案。建置工具匯入的 `admin/account-assets.ts` 和 `admin/setting.ts` 也保留。首筆過卡會核對卡圖的請求與顯示順序，Linux 會驗證公開證明紀錄，因此共用呈現程式、卡面清單與圖檔、API、路由和假後端工具都在清單中。首頁在 Worker 啟動時就會核對 FAQ 的問題代號，因此兩頁的 TypeScript 仍會觸發 iOS。若新增測試會直接讀的檔案或 HTTP 路徑，請一併核對 `checks-ios.yml` 的 PR 清單。
 
 **`checks-circuits.yml`**（#247，ADR-0038）在改電路的 PR 重建兩代 circom 電路和 Spartan2 金鑰。建置核對 R1CS、見證 WASM、見證資料和金鑰的 SHA-256，再用兩代各兩份假卡證明核對長度與公開輸入。CI 另核對 C++ 見證來源的雜湊，並用重建出的見證產生器執行 `circuits/` 的 `pnpm test`，逐案核對 circom 標準答案。手動重建和重播指令見 [circuits/README.md](../../circuits/README.md)。
 
