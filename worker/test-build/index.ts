@@ -464,6 +464,11 @@ export class Faces extends DeployedFaces {
     this.ctx.storage.sql.exec("DELETE FROM face_publications WHERE code = ?", code);
   }
 
+  testTopicReceipt(code: string): string | null {
+    return this.ctx.storage.sql.exec<{ operation: string | null }>(
+      "SELECT operation FROM topic_versions WHERE code = ?", code).toArray()[0]?.operation ?? null;
+  }
+
   /** Seed self-removal or legacy records without exposing a studio mutation. */
   testBeforeReasons(code: string, actor: string | null): void {
     if (actor === "designer" || actor === "unknown") {
@@ -1289,6 +1294,7 @@ export default {
     if (route === "POST /__test/studio/review-counts") {
       return json(await new ForStudio(ctx, deployedEnv).reportReviewCounts(await request.json() as never));
     }
+    if (route === "POST /__test/faces/change-topics") return json(await new ForStudio(ctx, deployedEnv).changeTopics(await request.json() as never));
     if (route === "POST /__test/faces/series-names") {
       const { designer, codes } = await request.json() as { designer: string; codes: string[] };
       return json(await new ForStudio(ctx, deployedEnv).seriesNames(designer, codes));
@@ -1336,6 +1342,9 @@ export default {
     if (route === "POST /__test/faces/before-designers") {
       await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testBeforeDesigners();
       return new Response(null, { status: 204 });
+    }
+    if (route === "POST /__test/faces/topic-receipt") {
+      return json(await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testTopicReceipt(await request.json() as string));
     }
     if (route === "POST /__test/faces/forget-publication") {
       await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testForgetPublication(await request.text());

@@ -23,13 +23,38 @@
 | `android-flow.yml` | 同一 S 的主線推送，`build-app`、`build-tools`、`part (1)` 到 `part (8)`、`android-flow` 都要成功。彙整還要確認[每一段恰好一次](android-flow.md)。補驗與原始推送分開，補驗不能供 app 的 `full-flow` 採認 |
 | `checks-circuits.yml` | 沿用 PR 的冷重建工作。需要時從 S 無快取重建兩代電路與金鑰，核對見證來源並重播標準答案。現有 PR 結果不能代替主線證據 |
 
-**電路何時能省略。** 從 V 之後到 S，沿主線第一父系逐筆和第一個父提交比較，取改動路徑聯集，包括改名兩端、刪除和中途改回的檔。沒有 V、命中 [`CIRCUITS_PATHS`](../../worker/test/workflows.ts)、工具或驗證政策改動、無法分類，都要冷重建。只有確定整段都無關才不適用。來源或歷史無法核實就停止採認。範圍判斷見 #1598。
+**電路何時能省略。** 從 V 之後到 S，沿主線第一父系逐筆和第一個父提交比較，取改動路徑聯集，包括改名兩端、刪除和中途改回的檔。沒有 V、命中 [`CIRCUITS_PATHS`](../circuits-paths.json)、工具或驗證政策改動、無法分類，都要冷重建。只有確定整段都無關才不適用。來源或歷史無法核實就停止採認。
 
 **情境和截圖怎麼數。** 展開 [網站測試指令](../../web/package.json)，按程式入口核對每片，再跨片核對情境。過卡和訪客頁由同一支 `worker-card-proof.ts` 執行，兩者在假結果中各有一項。`screens:web` 依 S 的[截圖清單](../../design/screens/README.md)展開，逐一比對「版本」為「實作版」的所有檔名。這些情境是測試用的明細，現有 Actions 工作名稱本身無法證明每個情境都成功。
 
 票號、填快取、每晚九段回歸、外部監測和部署結果各有用途，都不參與共同判斷。PR、佇列、診斷或不同輪次的結果也不能補件。
 
 第 3 版保留所有工作和情境。候選的 `typescript` 與 `browser` 另外核對三片分別回報的內容（`Require all three candidate parts`）。從同一次呼叫取得各工作時，先辨識呼叫來源，再按子流程內的工作名稱核對。同名工作的結果不能跨呼叫拼湊。詳見[候選入口](#候選入口1601)。
+
+### 回查累計改動（#1598）
+
+在本庫可信的完整工作樹裡，先更新 `origin/main`。將 V、S 設成完整提交編號。若前一次候選失敗，V 仍取上一次驗證通過的提交。只有從未驗過才以 `-` 代替 V。
+
+```sh
+git fetch origin main
+bash .github/workflows/changed-paths.sh candidate "$V" "$S"
+```
+
+這個入口需要 Python 3 和支援 `--diff-merges=first-parent` 的 Git。讀取本機的 `refs/remotes/origin/main`，不切換工作樹。V 必須在 S 之前，兩者都要在這條第一父系上。S 之後合入的提交不在本輪。淺層複製、歷史不符、缺少提交或比較失敗時，指令以非零狀態結束，不能把沒有輸出當成沒有變更。
+
+成功時標準輸出只有一份 JSON。保留這份結果，核對這輪固定的輸入。
+
+| 欄位 | 意義 |
+|---|---|
+| `main`、`base`、`sha` | 查詢當時的主線頂端、V（第一次為 `null`）、S |
+| `commits` | 從舊到新列出 V 之後到 S 的第一父系提交，含 S。第一次從根提交開始 |
+| `paths` | 每次提交相對第一個父提交的差異合在一起，依檔名排序、去重。分支上改了又復原、合入時沒變的檔不計。分兩次合入才改回的檔仍計入 |
+| `full`、`cold_rebuild` | 主線一律完整驗證。後者只決定是否另做電路冷重建 |
+| `reasons` | 冷重建原因的聯集。首次為 `first`、命中[共用電路清單](../circuits-paths.json)為 `circuit-input`、工具或驗證政策為 `tool-or-policy`，其餘未分類為 `unclassified` |
+
+為了避免新工具被大範圍的路徑規則放過，只有 `worker/admin-ui/`、`worker/src/admin/` 和 `studio/src/` 下的 `.ts`、`.tsx`、`.css` 視為無關，仍先檢查電路清單。其餘無法確認用途的檔案寧可多重建一次。路徑和腳本要取自同一份受審查的版本。改電路清單時，也要核對 `checks-circuits.yml` 的 PR 路徑。
+
+不帶參數的 `changed-paths.sh` 仍依事件判斷 PR 和合併佇列。可在 `worker/` 跑 `node --experimental-strip-types --test --test-concurrency=1 test/verified-range.test.ts`，用暫存 Git 歷史核對候選範圍。
 
 ### 改版與重播
 
