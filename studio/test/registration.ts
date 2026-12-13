@@ -27,3 +27,13 @@ export async function confirmRegistration(studio: TestStudio, cookie: string, re
   });
   assert.equal(result.status, 303, await result.text());
 }
+
+/** Submit the identity displayed by the review list, including an unconfirmed name. */
+export async function disableFields(studio: TestStudio, reviewer: Record<string, string>, email = "alice@example.com") {
+  const page = await (await studio.fetch("/admin/designers", { headers: reviewer })).text();
+  const forms = [...page.matchAll(/<form method="post" action="\/admin\/designers\/disable">([\s\S]*?)<\/form>/g)];
+  const fields = forms.map(m => Object.fromEntries([...m[1]!.matchAll(/name="(email|designer|threads)" value="([^"]*)"/g)].map(f => [f[1], f[2]])))
+    .find(row => row.email === email);
+  assert.ok(fields, "the designer is on the list");
+  return { email, designer: String(fields.designer), threads: String(fields.threads), confirm: "yes" };
+}

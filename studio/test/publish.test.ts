@@ -12,7 +12,7 @@ import { originalTopics } from "../test-build/topics.ts";
 import { TERMS_SHA256 } from "../src/terms.ts";
 import { publicationText } from "../test-build/publication-text.ts";
 import { mailedCode, ORIGIN, VARS, type TestStudio, startStudio, startWithBackEnd } from "./harness.ts";
-import { confirmRegistration } from "./registration.ts";
+import { disableFields, confirmRegistration } from "./registration.ts";
 import { AGREED, uploadFile } from "./work-forms.ts";
 
 const terms = createHash("sha256").update(publicationText.join("")).digest("hex");
@@ -407,7 +407,7 @@ test("disabling a designer invalidates a previously opened confirmation", async 
     assert.equal((await post(path + "/submit", consent)).status, 303);
     assert.ok((await page(path)).includes(confirm!));
     const jwt = await accessJwt(key, { ...maintainerClaims(time), aud: [REVIEW.aud] });
-    assert.equal((await post("/admin/designers/disable", { email: "alice@example.com", confirm: "yes" }, { "Cf-Access-Jwt-Assertion": jwt })).status, 303);
+    assert.equal((await post("/admin/designers/disable", await disableFields(studio, { "Cf-Access-Jwt-Assertion": jwt }), { "Cf-Access-Jwt-Assertion": jwt })).status, 303);
     assert.equal((await post(path + "/takedown", { version: "1", action: "confirm" })).headers.get("location"), "/login");
     assert.equal((await backEnd.faces.now()).faces[0]?.unlistedAt, null);
   });

@@ -17,11 +17,11 @@ import { darkPicture } from "../../worker/test/face-pictures.ts";
 import { block, copySection } from "../../worker/test/copy.ts";
 import { REVIEW_ROUTES } from "../src/review/routes.ts";
 import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness.ts";
-import { confirmRegistration, registrationCode, registrationFields } from "./registration.ts";
+import { disableFields, confirmRegistration, registrationCode, registrationFields } from "./registration.ts";
 import { workInReview } from "./work-forms.ts";
 
 /** Every route of the review pages, as `<method> <path>`: the table of src/review/routes.ts, written out again. */
-const ROUTES = ["GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "POST /admin/designers/disable", "GET /admin/registrations", "POST /admin/registrations/confirm", "POST /admin/registrations/reject", "GET /admin/works", "GET /admin/works/:work", "GET /admin/works/:work/picture.png", "GET /admin/works/:work/short.png", "GET /admin/works/:work/long.png", "GET /admin/works/:work/thumbnail.png", "POST /admin/works/:work/approve", "POST /admin/works/:work/list", "POST /admin/works/:work/return"];
+const ROUTES = ["GET /admin/", "GET /admin/admin.css", "GET /admin/review.js", "GET /admin/designers", "POST /admin/designers/disable", "GET /admin/registrations", "POST /admin/registrations/confirm", "POST /admin/registrations/reject", "GET /admin/works", "GET /admin/works/:work", "GET /admin/works/:work/picture.png", "GET /admin/works/:work/short.png", "GET /admin/works/:work/long.png", "GET /admin/works/:work/thumbnail.png", "POST /admin/works/:work/approve", "POST /admin/works/:work/list", "POST /admin/works/:work/return"];
 /** What each answers a maintainer, when what it is asked for is there. */
 const ANSWERED: Readonly<Record<string, number>> = Object.fromEntries(ROUTES.map((route) => [route, route.startsWith("POST") || route === "GET /admin/" ? 303 : 200]));
 
@@ -116,13 +116,14 @@ async function signUp(who = ALICE, confirmed = true): Promise<string> {
 }
 
 const form = (fields: Record<string, string>): string => new URLSearchParams(fields).toString();
-const disable = (email: string): Promise<Response> => ask("/admin/designers/disable", { method: "POST", body: form({ email, confirm: "yes" }) });
+const disableForm = async () => disableFields(studio, { "Cf-Access-Jwt-Assertion": await maintainer() });
+const disable = async (email: string): Promise<Response> => ask("/admin/designers/disable", { method: "POST", body: form({ ...await disableForm(), email }) });
 
 const methodOf = (route: string): string => route.slice(0, route.indexOf(" "));
 const pathOf = (route: string): string => route.slice(route.indexOf(" ") + 1).replace(":work", work);
 /** The body a route that changes something is sent, to do what it does to ALICE. */
 const BODIES: Record<string, string> = {
-  "POST /admin/designers/disable": form({ email: ALICE.email, confirm: "yes" }),
+  "POST /admin/designers/disable": "",
   "POST /admin/registrations/confirm": "",
   "POST /admin/registrations/reject": "",
   // A work that was uploaded, saved and submitted is at its third revision.
@@ -140,6 +141,7 @@ async function readyFor(route: string): Promise<void> {
   await studio.mails();
   const registration = route.includes("/registrations");
   const token = await signUp(ALICE, !registration);
+  if (route === "POST /admin/designers/disable") BODIES[route] = form(await disableForm());
   if (registration && methodOf(route) === "POST") {
     BODIES[route] = form(registrationFields(await (await ask("/admin/registrations")).text(), registrationCode(await (await home(token)).text())));
   }
@@ -169,7 +171,11 @@ describe("every route answers a maintainer", () => {
       await readyFor(route);
       const res = await ask(pathOf(route), { method: methodOf(route), ...(BODIES[route] !== undefined && { body: BODIES[route] }) });
       assert.equal(res.status, ANSWERED[route], await res.clone().text());
-      assert.equal(res.headers.get("Content-Security-Policy"), CSP);
+      const paths = route === "GET /admin/designers" ? ["/admin/designers", "/admin/designers/disable"]
+        : route === "GET /admin/registrations" ? ["/admin/registrations", "/admin/registrations/confirm", "/admin/registrations/reject"] : [];
+      const extra = paths.length ? `; script-src ${ORIGIN}/admin/review.js; connect-src ${paths.map(p => ORIGIN + p).join(" ")}` : "";
+      assert.equal(res.headers.get("Content-Security-Policy"), CSP + extra);
+      if (route === "GET /admin/review.js") assert.match(res.headers.get("Content-Type")!, /javascript/);
       assert.equal(res.headers.get("Cache-Control"), "no-store");
       assert.equal(res.headers.get("Referrer-Policy"), "same-origin");
       assert.equal(res.headers.get("X-Content-Type-Options"), "nosniff");
@@ -465,6 +471,18 @@ describe("disabling an account", () => {
     assert.equal((await post("/login", { email: ALICE.email })).status, 429);
   });
 
+  test("a stale designer number or Threads name cannot disable the current account", async () => {
+    const token = await signUp();
+    const listed = await disableForm();
+    const fields = { ...ALICE, designer: listed.designer === "ds-00000000" ? "ds-00000001" : "ds-00000000", confirm: "yes" };
+    const send = () => ask("/admin/designers/disable", { method: "POST", body: form(fields) });
+    assert.equal((await send()).status, 409);
+    fields.designer = listed.designer;
+    fields.threads = "";
+    assert.equal((await send()).status, 409);
+    assert.equal((await home(token)).status, 200);
+  });
+
   test("without the box ticked nothing is disabled; an email with no account is not on the list", async () => {
     await signUp();
     const res = await ask("/admin/designers/disable", { method: "POST", body: form({ email: ALICE.email }) });
@@ -473,7 +491,7 @@ describe("disabling an account", () => {
     assert.equal((await studio.stored()).accounts.length, 1);
     const none = await disable("nobody@example.com");
     assert.equal(none.status, 409);
-    assert.ok((await none.text()).includes("這個帳號已經不在設計師的清單裡。"));
+    assert.ok((await none.text()).includes("設計師帳號資料已變更，或帳號已不在清單中。"));
     assert.deepEqual((await studio.stored()).disabled, []);
   });
 
@@ -501,7 +519,8 @@ test("review lists share the admin sidebar, stylesheet and current section", asy
     assert.match(body, /class="side"/);
     assert.match(body, /href="\/admin\/" aria-current="true"[^>]*>審核/);
     assert.ok(body.includes(`class="environment">${block("admin.md", "分組導覽")[1]}</span>`));
-    assert.doesNotMatch(body, /<script|accounts\.(js|css)/);
+    assert.doesNotMatch(body, /accounts\.(js|css)/);
+    assert.equal(body.includes('<script defer src="/admin/review.js"></script>'), path !== "/admin/works");
     for (const link of ["/admin/", "/admin/feedback", "/admin/accounts", "/admin/faces", "/admin/face-settings", "/admin/patrol", "/admin/card-proofs", "/admin/display-stops", "/admin/redactions"]) {
       assert.ok(body.includes(`href="https://test-admin.iamreal.tw${link}"`), link);
     }

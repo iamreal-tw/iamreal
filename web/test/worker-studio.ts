@@ -1143,10 +1143,16 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
     check((await reviewSideways()) === 0, `${which}: it does not scroll sideways`, String(await reviewSideways()));
     await shotOf(`studio-review-designers-${which}.png`);
   }
-  await reviewer.click('form[action="/admin/designers/disable"] input[type="checkbox"]');
-  await loads(reviewer, () => reviewer.click(buttonOf("/admin/designers/disable", "alice@example.com")));
-  check((await reviewer.text("main")).includes("設計師帳號：1 個。已停用的帳號：1 個。"), "停用: the account is gone from the list, and one email is disabled", await reviewer.text("main"));
-  check((await reviewer.eval<number>("document.scripts.length")) === 0 && (await reviewer.eval<string>("document.cookie")) === "", "the review pages have no script and no cookie a page can read");
+  const disable = buttonOf("/admin/designers/disable", ALICE.email);
+  await reviewer.click(disable);
+  await reviewer.waitFor("document.querySelector('#decision').open", "the irreversible decision opens");
+  check((await reviewer.text("#decision")).includes(ALICE.email) && (await reviewer.text("#decision")).includes("已上架的卡面不會自動下架。"), "the dialog names the target and explains what stays public");
+  await reviewer.click("#decision button[type=submit]");
+  check(await reviewer.eval<boolean>("document.querySelector('#decision input').validity.valueMissing"), "disabling requires explicit confirmation");
+  await reviewer.click("#decision input");
+  await reviewer.click("#decision button[type=submit]");
+  await reviewer.waitFor("document.querySelector('main').innerText.includes('設計師帳號：1 個。已停用的帳號：1 個。')", "the account leaves the list after disabling");
+  check(await reviewer.eval<boolean>("document.scripts.length === 1 && document.scripts[0].getAttribute('src') === '/admin/review.js' && document.cookie === ''"), "the list uses only the local review script with no readable cookie");
   await page.goto(`${ORIGIN}/`);
   check((await here()) === `${ORIGIN}/login`, "the disabled designer's session is over", await here());
   await page.type("#email", ALICE.email);
@@ -1190,13 +1196,14 @@ await withStudio(suite, async (ctx) => {
   const asked = browser.requests.filter((r) => /^https?:/.test(r.url));
   // /favicon.ico is the browser's own asking, which the studio answers 404.
   const paths = [...new Set(asked.map((r) => `${r.method} ${new URL(r.url).pathname.replace(/\/works\/[0-9a-f]{32}/, "/works/<ID>")}`))].sort();
-  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /account", "GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /copy-registration.js", "GET /editor.js", "GET /favicon.ico", "GET /guidelines/lily.png", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/copy.png", "GET /works/<ID>/long.png", "GET /works/<ID>/original.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "GET /works/upload", "POST /admin/designers/disable", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /threads/code", "POST /works", "POST /works/<ID>", "POST /works/<ID>/picture", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));
+  check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /account", "GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "GET /admin/review.js", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /copy-registration.js", "GET /editor.js", "GET /favicon.ico", "GET /guidelines/lily.png", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/copy.png", "GET /works/<ID>/long.png", "GET /works/<ID>/original.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "GET /works/upload", "POST /admin/designers/disable", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /threads/code", "POST /works", "POST /works/<ID>", "POST /works/<ID>/picture", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));
 });
 
 if (failures > 0) {
   console.error(`\n${failures} check(s) failed`);
   process.exit(1);
 }
+if (scenario === "all" || scenario === "review") await import("./worker-studio-decisions.ts");
 const runEditor = scenario === "all" || scenario === "editor";
 if (runEditor) {
   await runUpload();

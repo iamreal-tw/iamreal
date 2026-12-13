@@ -18,7 +18,8 @@ import { TERMS, TERMS_SHA256 } from "../src/terms.ts";
 import { type WallStatus, TEMPLATE, WORK_PROBLEMS, deskPage, listingResult, savedPicture, savedSettings, submitPage, workPage } from "../src/work-pages.ts";
 import { SOURCE_IMAGE_COPY } from "../src/source-image-script.ts";
 import { BATCH_SERIES_COPY, BATCH_UPLOAD_COPY } from "../src/batch-upload-copy.ts";
-import { REVIEW_PROBLEMS, designersPage, registrationsPage, reviewProblemPage } from "../src/review/pages.ts";
+import { DECISION_COPY } from "../src/review/decisions.ts";
+import { REVIEW_PROBLEMS, designersPage, registrationsPage, reviewProblemPage, unreadListPage } from "../src/review/pages.ts";
 import { REVIEW_WORK_PROBLEMS, refusedSays, reviewWorkPage, reviewWorksPage } from "../src/review/work-pages.ts";
 
 const COPY = "studio.md";
@@ -392,7 +393,9 @@ test("the page that takes a code after the sign-up form says the same, and carri
 
 test("no page has a script, an inline style or a handler, and each loads the studio's own style sheet and nothing else", () => {
   for (const page of [signupPage(SETTING), loginPage(SETTING), codePage(SETTING, "alice@example.com", { threads: "alice" }, "code"), completeThreadsPage(SETTING), changeThreadsPage(SETTING, ALICE), tooManyRequestsPage(SETTING)]) {
-    assert.ok(!/<script|<style|\sstyle=|\son[a-z]+=|<img|<iframe|<object|<embed/i.test(page));
+    const scripts = [...page.matchAll(/<script[\s\S]*?<\/script>/g)].map(m => m[0]);
+    assert.deepEqual(scripts, page.includes('id="review-list"') ? ['<script defer src="/admin/review.js"></script>'] : []);
+    assert.ok(!/<style|\sstyle=|\son[a-z]+=|<img|<iframe|<object|<embed/i.test(page));
     assert.deepEqual([...page.matchAll(/<link[^>]*>/g)].map((m) => m[0]), ['<link rel="stylesheet" href="/studio.css">']);
     assert.deepEqual([...page.matchAll(/(?:src|href|action)="([^"]*)"/g)].map((m) => m[1]).filter((u) => !u!.startsWith("/")), page.includes("/privacy#designers") ? ["https://iamreal.tw/privacy#designers"] : []);
   }
@@ -511,16 +514,32 @@ const reviewBar = (): string => {
 const SIGNED_UP = Date.UTC(2026, 11, 1, 3, 4);
 const LISTED = { email: "alice@example.com", threads: "alice", designer: "ds-7k2q9fm4" };
 
-test("the review page of the designers is the copy file's, with one and with none", () => {
-  assert.equal(textOf(designersPage(SETTING, { accounts: [LISTED], disabled: 0 })), reviewBar() + shown(block(COPY, REVIEW, 1)));
-  const none = block(COPY, REVIEW, 1).filter((l) => !/alice|Alice|^設計師編號|^確定停用這個帳號$|^\[ /.test(l)).map((l) => l.replace("設計師帳號：1 個。", block(COPY, REVIEW, 2)[0]!));
-  assert.equal(textOf(designersPage(SETTING, { accounts: [], disabled: 0 })), reviewBar() + shown(none));
+const DECISIONS = "設計師帳號處理";
+
+test("review list, confirmation and result text match the copy file", () => {
+  const disable = shown(block(COPY, DECISIONS, 2));
+  assert.equal(textOf(designersPage(SETTING, { accounts: [LISTED], disabled: 0 })), reviewBar() + shown(block(COPY, REVIEW, 1)) + disable);
+  const none = block(COPY, REVIEW, 1).slice(0, 3).map(l => l.replace("設計師帳號：1 個。", block(COPY, REVIEW, 2)[0]!));
+  assert.equal(textOf(designersPage(SETTING, { accounts: [], disabled: 0 })), reviewBar() + shown(none) + disable);
+  const outcomes = block(COPY, DECISIONS, 3);
+  assert.deepEqual(Object.values(DECISION_COPY), outcomes);
+  for (const list of ["/admin/designers", "/admin/registrations"] as const) {
+    const error = unreadListPage(SETTING, list);
+    assert.ok(textOf(error).endsWith(outcomes[7]! + outcomes[6]!));
+    assert.ok(error.includes(`<a href="${list}">${outcomes[6]}</a>`));
+    assert.doesNotMatch(error, /<script|<form/);
+  }
 });
 
-test("the registration review list uses the copy file, with a request or empty", () => {
+test("the registration, name change and empty queues use the copy file", () => {
   const expected = block(COPY, "Threads 帳號確認清單");
-  assert.equal(textOf(registrationsPage(SETTING, [{ designer: LISTED.designer, threads: "alice", code: "7K2Q9F", requested: SIGNED_UP }])), reviewBar() + shown(expected));
-  assert.equal(textOf(registrationsPage(SETTING, [])), reviewBar() + expected[0]! + shown(block(COPY, "Threads 帳號確認清單", 1)));
+  const check = shown(block(COPY, DECISIONS, 1));
+  const request = { designer: LISTED.designer, threads: "alice", previous: null, code: "7K2Q9F", requested: SIGNED_UP };
+  assert.equal(textOf(registrationsPage(SETTING, [request])), reviewBar() + shown(expected) + check);
+  const [change, previous] = block(COPY, DECISIONS);
+  const changed = expected.map(line => line === "首次確認（含註冊）" ? change! : line === "@alice" ? "@alice_new" + previous : line);
+  assert.equal(textOf(registrationsPage(SETTING, [{ ...request, threads: "alice_new", previous: "alice" }])), reviewBar() + shown(changed) + check);
+  assert.equal(textOf(registrationsPage(SETTING, [])), reviewBar() + expected[0]! + shown(block(COPY, "Threads 帳號確認清單", 1)) + check);
 });
 
 /** The work of the copy file's example, in review since the sign-up's time. */
@@ -554,10 +573,12 @@ test("what the review pages say was not changed is the copy file's list, each li
   }
 });
 
-test("no review page has a script, an inline style or a handler, and each loads the local shared stylesheet and links only to the corresponding admin", () => {
+test("only interactive lists load the local script, no review page has an inline style or a handler, and each loads the local shared stylesheet and links only to the corresponding admin", () => {
   const accounts = { accounts: [LISTED], disabled: 2 };
-  for (const page of [designersPage(SETTING, accounts), reviewProblemPage(SETTING, "not_listed", "/admin/designers"), reviewWorksPage(SETTING, [IN_REVIEW]), reviewWorkPage(SETTING, { ...IN_REVIEW, credit: "<script>", link: "https://example.com" })]) {
-    assert.ok(!/<script|<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));
+  for (const page of [designersPage(SETTING, accounts), registrationsPage(SETTING, []), reviewProblemPage(SETTING, "not_listed", "/admin/designers"), reviewWorksPage(SETTING, [IN_REVIEW]), reviewWorkPage(SETTING, { ...IN_REVIEW, credit: "<script>", link: "https://example.com" })]) {
+    const scripts = [...page.matchAll(/<script[\s\S]*?<\/script>/g)].map(m => m[0]);
+    assert.deepEqual(scripts, page.includes('id="review-list"') ? ['<script defer src="/admin/review.js"></script>'] : []);
+    assert.ok(!/<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));
     assert.deepEqual([...page.matchAll(/<link[^>]*>/g)].map((m) => m[0]), ['<link rel="stylesheet" href="/admin/admin.css">']);
     assert.deepEqual([...page.matchAll(/(?:src|action)="([^"]*)"/g)].map((m) => m[1]).filter((u) => !u!.startsWith("/")), []);
     assert.deepEqual(
