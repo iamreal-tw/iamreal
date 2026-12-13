@@ -8,14 +8,13 @@ const supplementStates = ["success", "failure", "unknown", "none", "in_progress"
 
 interface Request { sha: string; main: string; version: number }
 interface Source { run_id: number; attempt: number; url: string }
-interface Verdict {
-  sha: string;
-  version: number;
+interface Verdict extends Request {
+  query: "android";
   state: typeof nativeStates[number];
   reason: string;
   sources: Source[];
   replacement?: Source & { sha: string };
-  supplement: { state: typeof supplementStates[number]; sources: Source[] };
+  supplement: { state: typeof supplementStates[number]; reason: string; sources: Source[] };
 }
 
 const sha = (value: unknown) => typeof value === "string" && /^[a-f0-9]{40}$/.test(value);
@@ -25,23 +24,24 @@ const source = (s: Source) => positive(s.run_id) && positive(s.attempt) &&
 
 function matches(request: Request, value: unknown): value is Verdict {
   if (!value || typeof value !== "object") return false;
-  // The android response can omit the full-query envelope. Never use a
-  // round's sources as Android's, even if its candidate happens to match.
+  // A round's sources cannot stand in for the android query.
   if ("workflows" in value || "base" in value || "cold_rebuild" in value) return false;
-  if ("query" in value || "main" in value) {
-    if (!("query" in value) || value.query !== "android") return false;
-    if (!("main" in value) || value.main !== request.main) return false;
-  }
   const v = value as Verdict;
-  return v.sha === request.sha && v.version === request.version && typeof v.reason === "string" && v.reason.length > 0 &&
-    nativeStates.includes(v.state) && supplementStates.includes(v.supplement?.state) &&
+  const extra = v.supplement;
+  return v.query === "android" && v.main === request.main && v.sha === request.sha && v.version === request.version &&
+    typeof v.reason === "string" && v.reason.length > 0 && typeof extra?.reason === "string" && extra.reason.length > 0 &&
+    nativeStates.includes(v.state) && supplementStates.includes(extra.state) &&
     Array.isArray(v.sources) && v.sources.every(source) &&
-    Array.isArray(v.supplement.sources) && v.supplement.sources.every(source) &&
-    (v.supplement.state === "unknown" || v.supplement.sources.length === (v.supplement.state === "none" ? 0 : 1));
+    (v.state !== "success" || (v.reason === "complete" && v.sources.length === 1)) &&
+    Array.isArray(extra.sources) && extra.sources.every(source) &&
+    (extra.state !== "success" || extra.reason === "complete") &&
+    (extra.state === "unknown" || (extra.state === "none"
+      ? extra.reason === "no_supplement" && !extra.sources.length : extra.sources.length === 1));
 }
 
 function supplementEvidenceKey(v: Verdict) {
-  if (v.state === "superseded" && v.sources.length === 1 && v.replacement && source(v.replacement) &&
+  if (v.state === "superseded" && v.reason === "superseded_before_start" &&
+      v.sources.length === 1 && v.sources[0]!.attempt === 1 && v.replacement && source(v.replacement) &&
       sha(v.replacement.sha) && v.replacement.sha !== v.sha && v.replacement.run_id !== v.sources[0]!.run_id) {
     return `replaced:${v.sources[0]!.url}:${v.replacement.url}:${v.replacement.sha}`;
   }
@@ -61,6 +61,7 @@ export async function decideAndroid(request: Request, read: (request: Request) =
     const sources = source === "push" ? evidence.sources : evidence.supplement.sources;
     return {
       ...scope, action: "use" as const, source, evidence,
+      android: source === "push" ? `${sources[0]!.run_id}.${sources[0]!.attempt}` : "supplement",
       workflows: { "android-flow.yml": { state: "success", reason: "complete", sources } },
     };
   };
@@ -78,10 +79,9 @@ export async function decideAndroid(request: Request, read: (request: Request) =
           previous?.supplement.sources.some((old) => old.url !== extra.sources[0]?.url)) return stop("missing_run");
       previous = v;
       if (v.state === "failure") return stop(v.reason, v);
-      if (extra.state === "unknown") return stop("supplement_unknown", v);
-      if (extra.state === "failure") return stop("supplement_failed", v);
+      if (extra.state === "unknown" || extra.state === "failure") return stop(extra.reason, v);
       const evidence = supplementEvidenceKey(v);
-      const passed = v.state === "success" && v.sources.length > 0;
+      const passed = v.state === "success";
       if (passed && extra.state !== "in_progress") return use(v, "push");
       if (evidence && extra.state === "success") return use(v, "supplement");
       if ((v.state === "in_progress" && v.sources.length) || ((passed || evidence) && extra.state === "in_progress")) {
@@ -92,7 +92,7 @@ export async function decideAndroid(request: Request, read: (request: Request) =
       if (!evidence || extra.state !== "none" || (evidence === "absent" && !reconcile)) return stop(v.reason, v);
       if (confirmation) {
         if (confirmation !== evidence) return stop("conflicting_evidence");
-        return { ...scope, action: "supplement" as const, state: "unknown", reason: v.reason, evidence: v };
+        return { ...scope, action: "supplement" as const, android: "supplement", state: "unknown", reason: v.reason, evidence: v };
       }
       confirmation = evidence;
     }

@@ -35,11 +35,15 @@ node --experimental-strip-types .github/workflows/verified-android.ts "$S" "$MAI
 | `supplement` | 只呼叫一次同庫的 `./.github/workflows/android-flow.yml`，傳 `candidate: S`。等它結束後再查證，不能再補一次 |
 | `stop` 或指令失敗 | 不放行。不重跑，不改用另一個提交 |
 
+演練時，父流程把回傳的 `android` 寫進 `verified-plan` 步驟。採用原生結果時填 `android=<run_id>.<attempt>`，補驗時填 `android=supplement`。要看 `action` 才知道是否需要呼叫。已採用過的補驗不能再啟動一次。
+
 完整查證由 `verified-commit.sh` 負責。它的 `latest` 在主線上限內選版，`exact` 固定查指定的 S。完整回應頂層的 `sources` 屬於整輪驗證，與 Android 分項的執行可以不同。部署前仍須重新核對同版 `exact` 的完整結果，不能用 Android 分項或 `latest` 代替。Android 決策也不接受這兩種完整回應作為原生查詢結果。
+
+正式入口未登記時，補驗查詢回 `unknown / unregistered_workflow`。即使原生成功，共同驗證也要停下。缺少可信的保存期或索引進度證據時，查無執行只代表 `unknown / insufficient_evidence`。查到前後兩次推送、連續查到空頁或加上 `--reconcile` 都不能據此補驗。
 
 每次查詢上限一分鐘。原生或補驗還在跑就隔一分鐘再查，總共最多查 61 次。只有能證實原生尚未開始就被取代，或對帳已核實該版沒有原生執行，且歷次均未補過，才立即複查。兩次依據一致才可補驗。[這次取消](https://github.com/iamreal-tw/iamreal/actions/runs/49111782557) 即使沒有工作，也查不到取消原因，不能補驗。
 
-補驗工作屬於呼叫者的執行。每個工作都要確認 `Verify Android checkout <S>` 成功，避免把排程當下的主線版本誤認為 S。分片報告依 S 和 attempt 分開。實際接上父流程前，須以演練核對呼叫者的工作名稱、步驟和執行來源。演練本身不授予資格。
+補驗工作屬於呼叫者的執行。每個工作都要確認 `Verify Android checkout <S>` 成功，避免把排程當下的主線版本誤認為 S。分片報告依 S 和 attempt 分開。實際接上父流程前，須以演練核對呼叫者的工作名稱 `android-flow.yml / <工作名>`、步驟和執行來源。演練本身不授予資格。
 
 ### 耗時
 

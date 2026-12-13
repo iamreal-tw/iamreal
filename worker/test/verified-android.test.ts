@@ -14,22 +14,22 @@ const source = (run_id: number, attempt = 1) => ({
   run_id, attempt, url: `https://github.com/iamreal-tw/iamreal/actions/runs/${run_id}/attempts/${attempt}`,
 });
 const native = {
-  sha: request.sha, version: request.version, state: "success", reason: "complete", sources: [source(41, 2)],
-  supplement: { state: "none", sources: [] },
+  ...request, query: "android", state: "success", reason: "complete", sources: [source(41, 2)],
+  supplement: { state: "none", reason: "no_supplement", sources: [] },
 };
 
 test("reuse the complete native push with its run and attempt, without starting a second flow", async () => {
   const result = await decideAndroid(request, () => native);
   assert.deepEqual(result, {
-    ...request, query: "android", action: "use", source: "push", evidence: native,
+    ...request, query: "android", action: "use", source: "push", android: "41.2", evidence: native,
     workflows: { "android-flow.yml": { state: "success", reason: "complete", sources: [source(41, 2)] } },
   });
 });
 
-const running = { ...native, state: "in_progress", reason: "queued" };
+const running = { ...native, state: "in_progress", reason: "native_in_progress" };
 const absent = { ...native, state: "unknown", reason: "no_native_run", sources: [] };
 const superseded = {
-  ...native, state: "superseded", reason: "replaced_while_pending", sources: [source(41)],
+  ...native, state: "superseded", reason: "superseded_before_start", sources: [source(41)],
   replacement: { ...source(42), sha: request.main },
 };
 
@@ -58,8 +58,10 @@ test("full-round results and another main limit cannot stand in for the android 
     assert.equal((await decide([absent, { ...absent, query, main: request.main }], true)).action, "stop");
   }
   assert.equal((await decide([{ ...native, query: "android", main: request.sha }])).action, "stop");
-  assert.equal((await decide([{ ...native, query: "android" }])).action, "stop");
-  assert.equal((await decide([{ ...native, main: request.main }])).action, "stop");
+  const { query, main, ...untagged } = native;
+  for (const response of [untagged, { ...untagged, query }, { ...untagged, main }]) {
+    assert.equal((await decide([response])).action, "stop");
+  }
   assert.equal((await decide([{ ...native, workflows: {} }])).action, "stop");
   assert.equal((await decide([{ ...native, query: "android", main: request.main }])).action, "use");
 });
@@ -70,6 +72,7 @@ test("only a confirmed replacement or reconciled absence may start one supplemen
     const reconcile = eligible === absent;
     const plan = await decide([eligible, eligible], reconcile);
     assert.equal(plan.action, "supplement");
+    assert.equal(plan.android, "supplement");
     assert.equal("workflows" in plan, false);
     assert.equal((await decide([eligible, native], reconcile)).action, "use");
     assert.equal((await decide([eligible, running, native], reconcile)).action, "use");
@@ -77,14 +80,14 @@ test("only a confirmed replacement or reconciled absence may start one supplemen
   }
 });
 
-const supplement = (state: string) => ({ state, sources: [source(55)] });
+const supplement = (state: string) => ({ state, reason: state === "success" ? "complete" : state, sources: [source(55)] });
 
 test("recheck both sources across rounds and use a complete supplement only for the common checks", async () => {
   const active = { ...superseded, supplement: supplement("in_progress") };
   const done = { ...superseded, supplement: supplement("success") };
   const result = await decide([superseded, active, done]);
   assert.deepEqual(result, {
-    ...request, query: "android", action: "use", source: "supplement", evidence: done,
+    ...request, query: "android", action: "use", source: "supplement", android: "supplement", evidence: done,
     workflows: { "android-flow.yml": { state: "success", reason: "complete", sources: [source(55)] } },
   });
   assert.equal((await decide([done])).action, "use");
@@ -98,9 +101,13 @@ test("ambiguous, incomplete, conflicting and failed results never pass or start 
   for (const invalid of [
     null, {}, { ...native, sha: request.main }, { ...native, version: request.version + 1 }, { ...native, sources: [] },
     { ...native, sources: [{ ...source(41), attempt: 0 }] }, { ...native, supplement: undefined },
-    { ...native, supplement: { state: "none", sources: [source(55)] } },
+    { ...native, sources: [source(41), source(42)] }, { ...superseded, sources: [source(41, 2)] },
+    { ...superseded, reason: "cancellation_unattributed" },
+    { ...native, supplement: { ...native.supplement, reason: "insufficient_evidence" } },
+    { ...native, supplement: { ...native.supplement, sources: [source(55)] } },
+    { ...native, supplement: { state: "none", sources: [] } },
     { ...superseded, replacement: undefined }, { ...superseded, replacement: { ...source(42), sha: request.sha } },
-    { ...superseded, supplement: { state: "success", sources: [] } },
+    { ...superseded, supplement: { state: "success", reason: "complete", sources: [] } },
     { ...superseded, supplement: supplement("failure") }, { ...superseded, supplement: supplement("unknown") },
     { ...native, state: "failure" }, { ...native, state: "unknown", reason: "no_native_run" },
     ...["cancellation_unattributed", "api_error", "insufficient_evidence", "conflict"].map((reason) => ({ ...absent, reason })),
@@ -109,15 +116,19 @@ test("ambiguous, incomplete, conflicting and failed results never pass or start 
   assert.equal((await decideAndroid(request, () => { throw new Error("unavailable"); })).action, "stop");
 });
 
-test("preserve the reason when the supplement lookup could not identify a source", async () => {
-  const unknown = { ...absent, reason: "insufficient_evidence", supplement: { state: "unknown", sources: [] } };
-  assert.deepEqual(await decide([unknown], true), {
-    ...request, query: "android", action: "stop", state: "unknown", reason: "supplement_unknown", evidence: unknown,
-  });
-  const incomplete = { ...native, supplement: unknown.supplement };
-  assert.deepEqual(await decide([incomplete]), {
-    ...request, query: "android", action: "stop", state: "unknown", reason: "supplement_unknown", evidence: incomplete,
-  });
+test("an unregistered workflow or missing retention and indexing evidence prevents a decision even on recheck", async () => {
+  for (const reason of ["unregistered_workflow", "insufficient_evidence"]) {
+    for (const original of [native, superseded, absent]) {
+      const evidence = { ...original, supplement: { state: "unknown", reason, sources: [] } };
+      assert.deepEqual(await decide([evidence], true), {
+        ...request, query: "android", action: "stop", state: "unknown", reason, evidence,
+      });
+      assert.equal((await decide([absent, evidence], true)).action, "stop");
+    }
+  }
+  const expired = { ...absent, reason: "insufficient_evidence" };
+  assert.equal((await decide([absent, expired], true)).action, "stop");
+  assert.equal((await decide([{ ...expired, supplement: supplement("success") }], true)).action, "stop");
 });
 
 test("a run disappearing while we wait is not evidence of absence", async () => {
@@ -129,7 +140,7 @@ test("a run disappearing while we wait is not evidence of absence", async () => 
 test("a different run or attempt cannot replace an active supplement", async () => {
   const active = { ...superseded, supplement: supplement("in_progress") };
   for (const sources of [[source(56)], [source(55, 2)], [source(55), source(56)]]) {
-    const changed = { ...superseded, supplement: { state: "success", sources } };
+    const changed = { ...superseded, supplement: { state: "success", reason: "complete", sources } };
     assert.equal((await decide([active, changed])).action, "stop");
   }
 });
@@ -156,7 +167,7 @@ exit "$EXIT"
   const cli = (args: string[], answer = JSON.stringify(absent), exit = "0") => {
     const script = new URL("../../.github/workflows/verified-android.ts", import.meta.url);
     const r = spawnSync(process.execPath, ["--experimental-strip-types", decodeURIComponent(script.pathname), request.sha, request.main, String(request.version), ...args],
-      { cwd, encoding: "utf8", env: { PATH: process.env.PATH, ANSWER: answer, EXIT: exit } });
+      { cwd, encoding: "utf8", input: JSON.stringify(native), env: { PATH: process.env.PATH, ANSWER: answer, EXIT: exit } });
     assert.ok(r.stdout, r.stderr);
     return [r.status, JSON.parse(r.stdout).action];
   };
