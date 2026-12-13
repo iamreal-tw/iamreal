@@ -128,6 +128,8 @@ async function exercise(ctx: StudioBrowser) {
   assert.equal(uploads().length, 0);
   await page.eval("window.resumeConversion()");
   await waitForRows(["ready", "conversion", "invalid", "invalid", "invalid", "conversion"]);
+  await page.waitFor(`!document.querySelector("${submit}").disabled`, "one conforming picture can be sent");
+  const enabledSubmitColour = await page.eval(`getComputedStyle(document.querySelector("${submit}")).backgroundColor`);
   assert.equal(await page.text("[data-upload-hint]"), copy[0]);
   assert.equal(await page.text(submit), copy[1]);
   assert.equal(await page.text(`${row(1)} [data-result]`), copy[7]);
@@ -190,6 +192,7 @@ async function exercise(ctx: StudioBrowser) {
   await page.waitFor(`document.querySelector("[data-upload-warning]").textContent === ${JSON.stringify(copy[12])}`, "two selected files exceed the remaining place");
   assert.equal(await page.text("[data-upload-quota]"), copy[10]!.replace("2 件", "1 件").replace("30 次", "28 次"));
   assert.ok(await visible(submit + ":disabled"));
+  assert.notEqual(await page.eval(`getComputedStyle(document.querySelector("${submit}")).backgroundColor`), enabledSubmitColour);
   assert.equal(uploads().length, 2);
   await page.click(row(2) + " input");
   const held = await pause("Request", () => page.click(submit));

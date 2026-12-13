@@ -491,6 +491,7 @@ main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: 
   color: var(--bg);
 }
 .studio-workspace #work-submit button:hover { background: var(--you-hover); }
+.wall [data-upload-submit]:disabled,
 .studio-workspace #work-submit button:disabled {
   border-color: var(--line);
   background: var(--soft);
