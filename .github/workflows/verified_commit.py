@@ -35,6 +35,10 @@ class Unknown(Exception):
     pass
 
 
+class ApiError(Exception):
+    """Abort the whole query even if a sibling source was readable."""
+
+
 def require(condition, reason="insufficient_evidence"):
     if not condition:
         raise Unknown(reason)
@@ -54,7 +58,7 @@ def api(path):
             "gh", "api", "--hostname", "github.com", "--method", "GET", f"repos/{REPO}/actions/{path}"
         ], stderr=subprocess.DEVNULL, timeout=60))
     except (subprocess.SubprocessError, OSError, ValueError):
-        raise Unknown("api_error") from None
+        raise ApiError("api_error") from None
 
 
 def pages(path, key):
@@ -413,7 +417,7 @@ def exact(sha, history):
         result["version"] = data["version"]
         require(len(matches) == 1, "conflicting_runs")
         result.update(verify_round(result, matches[0], data, history))
-    except Unknown as error:
+    except (Unknown, ApiError) as error:
         result.update(verdict("unknown", str(error), sources))
     return result
 
@@ -451,8 +455,8 @@ if __name__ == "__main__":
         require(isinstance(parsed, dict), "invalid_query")
         request = parsed
         result = query(mode, request)
-    except (Unknown, subprocess.SubprocessError, ValueError, OSError, LookupError, TypeError, RecursionError) as error:
-        reason = str(error) if isinstance(error, Unknown) else "insufficient_evidence"
+    except (Unknown, ApiError, subprocess.SubprocessError, ValueError, OSError, LookupError, TypeError, RecursionError) as error:
+        reason = str(error) if isinstance(error, (Unknown, ApiError)) else "insufficient_evidence"
         if mode == "android":
             print(json.dumps(dict(query=mode, error=dict(code=reason))))
             sys.exit(0)

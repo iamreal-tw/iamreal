@@ -15,6 +15,7 @@ const folder = ".github/workflows";
 const repo = { full_name: "iamreal-tw/iamreal" };
 const android = "android-flow.yml";
 const full = "checks-verified.yml";
+const fullPage = "workflows/42/runs?branch=main&per_page=100&page=1";
 const version = checklist.version;
 type Checklist = { version: number; workflows: Record<string, Record<string, string[]>> };
 const screens = ["home-phone.png", "home-desktop.png"];
@@ -80,7 +81,7 @@ key = sys.argv[6][len(prefix):]
 with open("pages.json") as f:
     print(json.dumps(json.load(f)[key]))
 `);
-  const pages: Record<string, unknown> = {};
+  const pages: Record<string, unknown> = { [fullPage]: { total_count: 0, workflow_runs: [] } };
   function commit(path = "worker/admin-ui/accounts.tsx") {
     write(path, path);
     git("add", "--all", "--", ".", ":!pages.json");
@@ -172,7 +173,8 @@ test("unregistered workflows, API errors and conflicting runs never return a pri
   live.add(run(live.s));
   live.add(run(live.s, 20, android));
   assert.equal(live.query("exact", live.s).reason, "unregistered_workflow");
-  const { s, add, query, commit } = fixture(t);
+  const { s, add, query, commit, pages } = fixture(t);
+  delete pages[fullPage];
   assert.equal(query("latest", s).reason, "api_error");
   add(run(s));
   add(run(s, 20, android));
@@ -187,7 +189,6 @@ test("native push results distinguish full success, failure, pending, unexplaine
   const { add, query, s, pages } = fixture(t);
   const native = run(s, 20, android);
   const list = add(native);
-  pages["workflows/42/runs?branch=main&per_page=100&page=1"] = { total_count: 0, workflow_runs: [] };
   const read = () => query("android", s);
   assert.equal(read().state, "success");
   assert.equal(read().supplement.state, "none");
@@ -393,7 +394,6 @@ test("unproven retention and indexing prevent both absence claims even with chec
   const key = `runs?head_sha=${gap}&event=push&branch=main&per_page=100&page=1`;
   pages["workflows/440151146/" + key] = { total_count: 0, workflow_runs: [] };
   pages[key] = { total_count: 1, workflow_runs: [checks] };
-  pages["workflows/42/runs?branch=main&per_page=100&page=1"] = { total_count: 0, workflow_runs: [] };
   const result = query("android", upper, gap);
   assert.equal(result.reason, "insufficient_evidence");
   assert.equal(result.supplement.state, "unknown");
@@ -452,8 +452,15 @@ test("both reviewed trigger revisions must map to the same concurrency group", (
 });
 
 test("Android query errors are diagnostics without verdicts or a nullable version", (t) => {
-  const { s, query } = fixture(t);
-  assert.deepEqual(query("android", s), { query: "android", error: { code: "api_error" } });
+  const { s, query, add, pages } = fixture(t);
+  const failure = { query: "android", error: { code: "api_error" } };
+  assert.deepEqual(query("android", s), failure);
+  add(run(s, 20, android));
+  delete pages[fullPage];
+  assert.deepEqual(query("android", s), failure);
+  pages[fullPage] = { total_count: 0, workflow_runs: [] };
+  delete pages["runs/20/attempts/1/jobs?per_page=100&page=1"];
+  assert.deepEqual(query("android", s), failure);
   assert.deepEqual(query("android", "bad"), { query: "android", error: { code: "invalid_history" } });
 });
 
