@@ -55,7 +55,7 @@ import { DurableObject } from "cloudflare:workers";
 import { now } from "#target";
 import { sendMail } from "./mail.ts";
 import { generatedDesigner } from "../../worker/src/generated-id.ts";
-import type { Account, Listed, Listing, NewOnes, Signup, ThreadsRegistration, ThreadsConfirmation } from "./account.ts";
+import type { Account, Listed, Listing, NewOnes, PendingConfirmation, Signup, ThreadsConfirmation, ThreadsRegistration } from "./account.ts";
 import type { CodeLimits, StudioSetting } from "./setting.ts";
 import { type AppearanceContrasts, type Approval, type InReview, type PictureKind, type Pictures, type Series, type SeriesChoice, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, WORKS_MOST_ALL, type Work, type WorkFields, type WorkState, appearanceOf, mayChange, missingOf } from "./work.ts";
 import { hex } from "./terms.ts";
@@ -379,9 +379,9 @@ export class Accounts extends DurableObject<Env> {
     return true;
   }
 
-  async threadsConfirmationRequests(time: number): Promise<ThreadsConfirmation[]> {
-    return this.ctx.storage.sql.exec<ThreadsConfirmation & Record<string, SqlStorageValue>>(
-      `SELECT c.designer, c.threads, c.code, c.requested FROM threads_confirmations c
+  async threadsConfirmationRequests(time: number): Promise<PendingConfirmation[]> {
+    return this.ctx.storage.sql.exec<PendingConfirmation & Record<string, SqlStorageValue>>(
+      `SELECT c.designer, c.threads, c.code, c.requested, CASE WHEN a.threads_confirmed IS NOT NULL THEN a.threads END AS previous FROM threads_confirmations c
        JOIN accounts a ON a.designer = c.designer
        AND ((a.threads_confirmed IS NULL AND a.threads = c.threads) OR (a.threads_confirmed IS NOT NULL AND a.threads <> c.threads AND (a.pending_threads IS NULL OR a.pending_threads = c.threads)))
        WHERE c.code IS NOT NULL AND c.requested > ? ORDER BY c.requested, c.designer`, time - THREADS_CODE_MS,
@@ -1431,13 +1431,11 @@ export class Accounts extends DurableObject<Env> {
   /**
    * Disables the account of `email`: it is deleted, its designer number with
    * it, with its sessions, its code and its works, and the email's hash is kept with `time`, so that it logs in
-   * no more and signs up no more (`askCode`). Whether it did: not for an
-   * email with no account.
+   * no more and signs up no more (`askCode`). Check the displayed identity
+   * again inside the same transaction as the deletion.
    */
-  async disable(email: string, time: number): Promise<boolean> {
-    const account = this.ctx.storage.sql.exec<{ designer: string }>("SELECT designer FROM accounts WHERE email = ?", email).toArray()[0];
-    if (account === undefined) return false;
-    return this.#oneAccountChange(account.designer, () => this.#disable(email, account.designer, time));
+  async disable({ email, designer, threads }: Listed, time: number): Promise<boolean> {
+    return this.#oneAccountChange(designer, () => this.#disable(email, designer, time, { threads }));
   }
 
   /** A designer can close only the account of the session making this request. */
@@ -1447,17 +1445,19 @@ export class Accounts extends DurableObject<Env> {
     if (account === null) return false;
     return this.#oneAccountChange(account.designer, async () => {
       const current = this.#sessionIdentity(session, time, false);
-      return current?.designer === account.designer && this.#disable(current.email, current.designer, time, session);
+      return current?.designer === account.designer && this.#disable(current.email, current.designer, time, { session });
     });
   }
 
-  async #disable(email: string, designer: string, time: number, session?: string): Promise<boolean> {
+  async #disable(email: string, designer: string, time: number, expected: { session: string } | { threads: string | null }): Promise<boolean> {
     const sql = this.ctx.storage.sql;
     const hash = await disabledHash(email);
     return this.ctx.storage.transactionSync(() => {
-      if (session !== undefined && this.#sessionIdentity(session, time, false)?.email !== email) return false;
-      const account = sql.exec<{ designer: string }>("SELECT designer FROM accounts WHERE email = ?", email).toArray()[0];
-      if (account?.designer !== designer) return false;
+      if ("session" in expected && this.#sessionIdentity(expected.session, time, false)?.email !== email) return false;
+      const account = sql.exec<{ designer: string; threads: string | null }>(
+        "SELECT designer, CASE WHEN threads_confirmed IS NOT NULL THEN threads END AS threads FROM accounts WHERE email = ?", email,
+      ).toArray()[0];
+      if (account?.designer !== designer || ("threads" in expected && account.threads !== expected.threads)) return false;
       sql.exec("DELETE FROM pictures WHERE work IN (SELECT id FROM works WHERE designer = ?)", account.designer);
       sql.exec("DELETE FROM publications WHERE work IN (SELECT id FROM works WHERE designer = ?)", account.designer);
       sql.exec("DELETE FROM draft_uploads WHERE designer = ?", account.designer);
