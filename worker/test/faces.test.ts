@@ -7,12 +7,12 @@
 // test/face-card.test.ts; the admin's page of faces is test/admin.test.ts.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { after, before, describe, test } from "node:test";
+import { after, before, describe, test, type TestContext } from "node:test";
 import { CHECK_ACCOUNTS, CONTRAST_LEAST } from "../src/face-check.ts";
 import { FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type FaceFields, archivedFaceKey, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, faceKey, facePageCopyKey, facesOfLines } from "../src/face-list.ts";
 import { DRAWING } from "../src/pages/card-image.ts";
 import { readPng as readFace } from "../src/png-read.ts";
-import { DARK, darkPicture, lightPicture, smallPicture } from "./face-pictures.ts";
+import { DARK, darkPicture, encodePng, lightPicture, smallPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { CARD_A, cardStarting, cardVersion, getPage, pagesWorld, r } from "./pages.ts";
 import { block, copyLines, copySection, notOnPage, wantLines } from "./copy.ts";
@@ -73,16 +73,107 @@ test("a failed measurement refuses a studio listing without publishing anything"
   assert.deepEqual(await own.files("faces/"), []);
 });
 
-test("a failed measurement keeps an unlisted face and its files private", async t => {
+async function listedBear(t: TestContext): Promise<TestWorker> {
   const own = await startWorker();
   t.after(() => own.close());
   await own.faces.setCategory("animals", "動物", 1, []);
   assert.equal((await own.faces.list(fields("bear"), ["animals"], dark)).listed, true);
+  return own;
+}
+
+test("a failed measurement keeps an unlisted face and its files private", async t => {
+  const own = await listedBear(t);
   assert.equal(await own.faces.unlist("bear"), "done");
   const history = await own.files(FACES_KEY);
   assert.equal((await own.fetch("/__test/faces/fail-measurement", { method: "PUT" })).status, 204);
   assert.deepEqual(await own.faces.relist("bear"), { why: "contrast" });
   assert.deepEqual(await own.files("faces/"), history, "only the unchanged listing history is public");
+});
+
+/** Re-encode the same pixels using unfiltered rows instead of the Worker's Sub filter. */
+function legacyCopy(bytes: Uint8Array, changePixel = false): Uint8Array {
+  const { width, height, rgb } = readPng(bytes);
+  if (changePixel) rgb[0] = rgb[0]! ^ 1;
+  const rows = Array.from({ length: height }, (_, y) => rgb.subarray(y * width * 3, (y + 1) * width * 3));
+  return encodePng({ width, height, colourType: 2, rows });
+}
+
+test("a differently encoded page copy permits unlisting and relisting the original face", async t => {
+  const own = await listedBear(t);
+  const sha = sha256(dark);
+  const key = facePageCopyKey(sha);
+  const page = (await own.files(key))[0]!;
+  const old = legacyCopy(page.bytes);
+  assert.notEqual(sha256(old), sha256(page.bytes));
+  await own.putFile(key, old, page.cacheControl, page.contentType);
+  const history = async () => new TextDecoder().decode((await own.files(FACES_KEY))[0]!.bytes);
+  const codes = async () => {
+    const list = await (await own.fetch("/api/v1/faces")).json() as { faces: { code: string }[] };
+    return list.faces.map(f => f.code);
+  };
+  const before = await history();
+  assert.deepEqual(await codes(), ["bear"]);
+  assert.equal(await own.faces.unlist("bear"), "done");
+  const after = await history();
+  assert.ok(after.startsWith(before));
+  assert.deepEqual(JSON.parse(after.slice(before.length)), { action: "unlist", code: "bear", time: facesOfLines(after)[0]!.unlistedAt });
+  assert.deepEqual(await codes(), []);
+  assert.deepEqual(await own.files("faces/" + sha), []);
+  assert.equal((await own.fetch("/face-img/" + sha + ".png")).status, 404);
+  const archive = await own.connectionLog();
+  assert.deepEqual(archive.find(f => f.key === archivedFaceKey(faceKey(sha)))?.bytes, dark);
+  assert.deepEqual(archive.find(f => f.key === archivedFaceKey(key))?.bytes, page.bytes);
+
+  // The encoder can also change while the face is unlisted.
+  await own.putInConnectionLogBucket(archivedFaceKey(key), old, "image/png");
+  assert.equal(await own.faces.relist("bear"), "done");
+  assert.deepEqual(await codes(), ["bear"]);
+  assert.deepEqual((await own.files(faceKey(sha)))[0]!.bytes, dark);
+  assert.deepEqual((await own.files(key))[0]!.bytes, page.bytes);
+});
+
+test("missing cache and content type metadata do not prevent unlisting", async t => {
+  const own = await listedBear(t);
+  const prefix = "faces/" + sha256(dark);
+  for (const file of await own.files(prefix)) await own.putFile(file.key, file.bytes);
+  assert.equal(await own.faces.unlist("bear"), "done");
+  assert.deepEqual(await own.files(prefix), []);
+  assert.equal(await own.faces.relist("bear"), "done");
+  for (const file of await own.files(prefix)) assert.equal(file.cacheControl, FACE_CACHE);
+});
+
+test("a missing or wrong original and a one-pixel page mismatch stop unlisting before any write", async t => {
+  const own = await listedBear(t);
+  const sha = sha256(dark);
+  const original = faceKey(sha);
+  const page = facePageCopyKey(sha);
+  const copy = (await own.files(page))[0]!.bytes;
+  const wrong = legacyCopy(copy, true);
+  const refused = async (key: string, reason: string) => {
+    const before = await own.files("faces/");
+    const privateFiles = await own.connectionLog();
+    const start = own.logLines().length;
+    assert.equal(await own.faces.unlist("bear"), "picture_not_moved");
+    assert.deepEqual(await own.files("faces/"), before);
+    assert.deepEqual(await own.connectionLog(), privateFiles);
+    const logs = own.logLines().slice(start).filter(line => line.includes("face_picture_not_moved"));
+    assert.ok(logs.some(line => line.includes(key) && line.includes(reason)), logs.join("\n"));
+  };
+  await own.deleteFile(original);
+  await refused(original, "missing_original");
+  await own.putFile(original, legacyCopy(dark));
+  await refused(original, "hash_mismatch");
+  await own.putFile(original, dark);
+  await own.putFile(page, "not a PNG");
+  await refused(page, "decode_page");
+  await own.putFile(page, wrong);
+  await refused(page, "pixel_mismatch");
+  await own.putFile(page, copy);
+  await own.putInConnectionLogBucket(archivedFaceKey(original), light, "image/png");
+  await refused(archivedFaceKey(original), "hash_mismatch");
+  await own.deleteInConnectionLogBucket(archivedFaceKey(original));
+  await own.putInConnectionLogBucket(archivedFaceKey(page), wrong, "image/png");
+  await refused(archivedFaceKey(page), "pixel_mismatch");
 });
 
 test("the last unlisting of a shared picture removes all of its public URLs; relisting restores the same bytes", async () => {
@@ -108,6 +199,7 @@ test("the last unlisting of a shared picture removes all of its public URLs; rel
     assert.match(new TextDecoder().decode(history), /"action":"unlist","code":"second"/);
     await own.faces.failWrites("delete");
     assert.equal(await own.faces.unlist(codes[1]!), "picture_not_moved", "the retry recovers the committed unlisting");
+    assert.ok(own.logLines().some(line => line.includes("delete_public") && line.includes(sha)));
     for (const path of paths) assert.equal((await own.fetch(path)).status, 404, path);
     assert.equal((await own.files(`faces/${sha}`)).length, 2);
     await own.faces.failWrites(false);

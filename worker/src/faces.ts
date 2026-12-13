@@ -17,8 +17,9 @@
 // - A listed face is never changed: no method here writes its picture, name
 //   or credit again. To change one, a maintainer lists a new face and
 //   unlists the old one.
-// - A picture's key is its SHA-256 (`faceKey`). Each key always names the
-//   same bytes. From the last unlisting to the next listing, the files are
+// - A picture's key is its SHA-256 (`faceKey`). The original keeps its
+//   exact bytes. Its page copy keeps the same pixels across PNG encoders.
+//   From the last unlisting to the next listing, the files are
 //   held in the private bucket.
 // - Every listing and unlisting adds a line to a public file of the data
 //   bucket, FACES_KEY, first (append-line.ts): the list is what the lines,
@@ -37,6 +38,7 @@
 //   in none then is listed again into one (`relist`).
 //
 // What a face is and what its fields may be is face-list.ts.
+import { equalBytes } from "iamreal-protocol/bytes.ts";
 import { DurableObject } from "cloudflare:workers";
 import { BASIS_LIMIT, type Decision, type DecisionForm, type FaceHistory, type RemovalActor, held, isSubmission, isViolation, restrictionOf } from "./face-hold.ts";
 import { now } from "#target";
@@ -44,7 +46,7 @@ import { type AdminFaces, mayOpenTopic } from "./studio-topics.ts";
 import { appendLine, inTime } from "./append-line.ts";
 import { type BlockContrast, faceContrast, tooFaint } from "./face-check.ts";
 import { pageCopyOf } from "./face-copies.ts";
-import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type ContrastRefusal, type DesignerWorks, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, designersOfLines, facesOfLines, generatedSeriesCode, isCode, isSeriesCode, isServerCategory, isThreadsUsername, isUnlistReason, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, threadsProfileUrl, unusedCode, withDesignerCredit, wrongField } from "./face-list.ts";
+import { CATEGORY_NAME_MOST, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type ContrastRefusal, type DesignerWorks, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, designersOfLines, facesOfLines, generatedSeriesCode, isCode, isSeriesCode, isServerCategory, isThreadsUsername, isUnlistReason, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, threadsProfileUrl, unusedCode, withDesignerCredit, wrongField } from "./face-list.ts";
 import { type Shade, SHADE_LEVELS, isShade, readShade, storedShade } from "./face-shade.ts";
 import { OFFICIAL, isDesigner } from "./generated-id.ts";
 import { proofLogOf } from "./proof-log.ts";
@@ -668,8 +670,8 @@ export class Faces extends DurableObject<Env> {
     try {
       const published = await this.#tryPictureChange(sha256, async () => {
         const files = [
-          await this.#checkedFile(faceKey(sha256), sha256, picture.original),
-          await this.#checkedPageCopy(sha256, picture.pageCopy),
+          await this.#checkedFile(sha256, { original: picture.original }),
+          await this.#checkedFile(sha256, { pageCopy: picture.pageCopy }),
         ];
         if (!this.hasListedPicture(sha256)) {
           this.#queuePictureJob(sha256);
@@ -757,8 +759,11 @@ export class Faces extends DurableObject<Env> {
   async #intact(face: Face): Promise<boolean> {
     try {
       const { files } = await this.#storedPictures(face.sha256);
-      return files.every(file => face.unlistedAt === null ? file.existing : file.archived || file.existing);
-    } catch {
+      const missing = files.find(file => !file.existing && (face.unlistedAt === null || !file.archived));
+      if (missing) throw new PictureFailure("missing_file", missing.key);
+      return true;
+    } catch (e) {
+      pictureError(face.sha256, e);
       return false;
     }
   }
@@ -1460,36 +1465,47 @@ export class Faces extends DurableObject<Env> {
 
   /** Preflight both sizes before writing either. A cache header or a
    * content-addressed key alone cannot establish the identity of the bytes. */
-  async #checkedFile(key: string, expected: string, fallback?: Uint8Array): Promise<CheckedFile> {
-    const existing = await inTime(this.bucket.get(key));
-    const archive = await inTime(this.env.CONNECTION_LOG.get(archivedFaceKey(key)));
-    let bytes = fallback;
+  async #checkedFile(sha256: string, source: { original?: Uint8Array } | { pageCopy: Uint8Array } = {}): Promise<CheckedFile> {
+    const page = "pageCopy" in source ? source.pageCopy : null;
+    const key = page ? facePageCopyKey(sha256) : faceKey(sha256);
+    const expected = page ? await digest(page) : sha256;
+    const archiveKey = archivedFaceKey(key);
+    const existing = await inTime(this.bucket.get(key)).catch(failedPicture("read", key));
+    const archive = await inTime(this.env.CONNECTION_LOG.get(archiveKey)).catch(failedPicture("read", archiveKey));
+    let bytes = "pageCopy" in source ? source.pageCopy : source.original;
     for (const object of [existing, archive]) {
       if (!object) continue;
-      bytes = new Uint8Array(await inTime(object.arrayBuffer()));
-      if (await digest(bytes) !== expected) throw new Error("mismatched face picture");
+      const stored = new Uint8Array(await inTime(object.arrayBuffer()).catch(failedPicture("read_body", object.key)));
+      if (await digest(stored) !== expected) {
+        // Different deflate streams can encode identical pixels. Only a derived
+        // copy gets this check. Always write the fresh copy, never extra chunks
+        // from a stored PNG whose bytes differ.
+        if (!page) throw new PictureFailure("hash_mismatch", object.key);
+        if (!await samePagePixels(stored, page).catch(failedPicture("decode_page", object.key))) {
+          throw new PictureFailure("pixel_mismatch", object.key);
+        }
+      }
+      if (!page) bytes = stored;
     }
-    if (!bytes || (!existing && !archive && await digest(bytes) !== expected)) throw new Error("missing or invalid face picture");
+    if (!bytes) throw new PictureFailure("missing_original", key);
+    if (!existing && !archive && !page && await digest(bytes) !== expected) throw new PictureFailure("hash_mismatch", key);
     return { key, bytes, expected, existing, archived: archive !== null };
   }
 
-  async #checkedPageCopy(sha256: string, copy: Uint8Array): Promise<CheckedFile> {
-    return this.#checkedFile(facePageCopyKey(sha256), await digest(copy), copy);
-  }
-
   async #storedPictures(sha256: string) {
-    const original = await this.#checkedFile(faceKey(sha256), sha256);
-    const picture = await readPng(original.bytes, FACE_WIDTH, FACE_HEIGHT);
-    const page = await this.#checkedPageCopy(sha256, await pageCopyOf(picture));
+    const original = await this.#checkedFile(sha256);
+    const picture = await readPng(original.bytes, FACE_WIDTH, FACE_HEIGHT).catch(failedPicture("decode_original", original.key));
+    const page = await this.#checkedFile(sha256, { pageCopy: await pageCopyOf(picture) });
     return { picture, files: [original, page] };
   }
 
   async #archivePicture(sha256: string, requirePublic = false): Promise<void> {
     const { files } = await this.#storedPictures(sha256);
-    if (requirePublic && !files[0]?.existing) throw new Error("missing public original");
+    if (requirePublic && !files[0]?.existing) throw new PictureFailure("missing_public_original", faceKey(sha256));
     for (const file of files) {
       if (file.archived) continue;
-      await this.env.CONNECTION_LOG.put(archivedFaceKey(file.key), file.bytes, { httpMetadata: { contentType: "image/png" } });
+      const key = archivedFaceKey(file.key);
+      await this.env.CONNECTION_LOG.put(key, file.bytes, { httpMetadata: { contentType: "image/png" } }).catch(failedPicture("archive", key));
     }
   }
 
@@ -1508,7 +1524,7 @@ export class Faces extends DurableObject<Env> {
     }
     const saved = await inTime(bucket.get(key));
     if (saved?.httpMetadata?.cacheControl !== FACE_CACHE || await digest(new Uint8Array(await inTime(saved.arrayBuffer()))) !== expected) {
-      throw new Error("the face's picture could not be published");
+      throw new PictureFailure("publish", key);
     }
   }
 
@@ -1530,11 +1546,11 @@ export class Faces extends DurableObject<Env> {
           // Leave the job queued until the two sources agree it is safe.
           const file = await this.#inFile();
           if (file === "not_read" || file.some(f => f.sha256 === sha256 && f.unlistedAt === null)) {
-            throw new Error("cannot confirm the last public reference");
+            throw new PictureFailure("unconfirmed_last_reference", FACES_KEY);
           }
           await this.#archivePicture(sha256);
         }
-        await this.bucket.delete(pictureKeys(sha256));
+        await this.bucket.delete(pictureKeys(sha256)).catch(failedPicture("delete_public"));
       }
       this.#sql.exec("DELETE FROM face_picture_jobs WHERE sha256 = ?", sha256);
     });
@@ -1583,7 +1599,11 @@ export class Faces extends DurableObject<Env> {
       pictureError(sha256, e);
       return null;
     });
-    if (!stored || (change.grant && !this.hasListedPicture(sha256) && !stored.files[0]!.archived)) return "picture_not_moved";
+    if (!stored) return "picture_not_moved";
+    if (change.grant && !this.hasListedPicture(sha256) && !stored.files[0]!.archived) {
+      pictureError(sha256, new PictureFailure("missing_archive", archivedFaceKey(faceKey(sha256))));
+      return "picture_not_moved";
+    }
     const problem = contrastProblem(pictureFaceOf(face), stored.picture);
     if (problem) return problem;
     this.#queuePictureJob(sha256);
@@ -1809,8 +1829,30 @@ export class Faces extends DurableObject<Env> {
 /** The one object of the environment. */
 export const facesOf = (env: Env): DurableObjectStub<Faces> => env.FACES.get(env.FACES.idFromName(FACES_OBJECT));
 
+async function samePagePixels(stored: Uint8Array, fresh: Uint8Array): Promise<boolean> {
+  const a = await readPng(stored, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT);
+  const b = await readPng(fresh, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT);
+  return equalBytes(a.rgb, b.rgb);
+}
+
+/** Log only our own reason and object key, never a bucket's error message or file contents. */
+class PictureFailure extends Error {
+  readonly key?: string;
+  constructor(reason: string, key?: string, cause?: unknown) {
+    super(reason, { cause });
+    this.key = key;
+  }
+}
+
+function failedPicture(reason: string, key?: string) {
+  return (cause: unknown): never => { throw new PictureFailure(reason, key, cause); };
+}
+
 function pictureError(sha256: string, e: unknown): void {
-  console.error(JSON.stringify({ event: "face_picture_not_moved", sha256, error: e instanceof Error ? e.name : "unknown" }));
+  const failure = e instanceof PictureFailure ? e : undefined;
+  const cause = failure?.cause ?? e;
+  const error = cause instanceof PngRefused ? cause.why : cause instanceof Error ? cause.name : "unknown";
+  console.error(JSON.stringify({ event: "face_picture_not_moved", sha256, reason: failure?.message, key: failure?.key, error }));
 }
 
 const pictureKeys = (sha256: string): string[] => [faceKey(sha256), facePageCopyKey(sha256)];
