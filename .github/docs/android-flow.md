@@ -32,10 +32,12 @@ node --experimental-strip-types .github/workflows/verified-android.ts "$S" "$MAI
 | action | 父流程怎麼做 |
 | --- | --- |
 | `use` | `source=push` 代表原生，`source=supplement` 代表補驗。從 Android 分項的 `sources` 留下 run ID、attempt 和連結 |
-| `supplement` | 只呼叫一次同庫的 `./.github/workflows/android-flow.yml`，傳 `candidate: S`。等它結束後再查證，不能再補一次 |
+| `supplement` | 只呼叫一次同庫的 `./.github/workflows/android-flow.yml`，傳 `candidate: S`。父流程依補驗工作的結果完成本輪，不能再補一次 |
 | `stop` 或指令失敗 | 不放行。不重跑，不改用另一個提交 |
 
 演練時，父流程把回傳的 `android` 寫進 `verified-plan` 步驟。採用原生結果時填 `android=<run_id>.<attempt>`，補驗時填 `android=supplement`。要看 `action` 才知道是否需要呼叫。已採用過的補驗不能再啟動一次。
+
+父流程不能等自己的執行結束。啟動補驗前，須先核實查證端能辨認本輪尚未啟動的工作，且不會漏算過去的補驗。父流程完成後，由外部查證者以 `exact` 確認整輪結果。
 
 完整查證由 `verified-commit.sh` 負責。它的 `latest` 在主線上限內選版，`exact` 固定查指定的 S。完整回應頂層的 `sources` 屬於整輪驗證，與 Android 分項的執行可以不同。部署前仍須重新核對同版 `exact` 的完整結果，不能用 Android 分項或 `latest` 代替。Android 決策也不接受這兩種完整回應作為原生查詢結果。
 

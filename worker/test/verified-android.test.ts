@@ -66,6 +66,22 @@ test("full-round results and another main limit cannot stand in for the android 
   assert.equal((await decide([{ ...native, query: "android", main: request.main }])).action, "use");
 });
 
+test("an android lookup error before the version is known is diagnostic only", async () => {
+  const error = {
+    ...absent, version: null, reason: "api_error", base: null, cold_rebuild: null, workflows: {},
+    supplement: { state: "unknown", reason: "insufficient_evidence", sources: [] },
+  };
+  const result = await decide([absent, error], true);
+  assert.equal(result.action, "stop");
+  assert.equal(result.reason, "api_error");
+  assert.equal("workflows" in result, false);
+  for (const changed of [{ query: "exact" }, { main: request.sha }, { sha: request.main }, { state: "success" }]) {
+    const invalid = await decide([{ ...error, ...changed }]);
+    assert.equal(invalid.action, "stop");
+    assert.equal(invalid.reason, "invalid_response");
+  }
+});
+
 test("only a confirmed replacement or reconciled absence may start one supplement, after a fresh query", async () => {
   assert.equal((await decide([absent])).action, "stop");
   for (const eligible of [superseded, absent]) {

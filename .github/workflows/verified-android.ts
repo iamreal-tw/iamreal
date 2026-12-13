@@ -39,6 +39,15 @@ function matches(request: Request, value: unknown): value is Verdict {
       ? extra.reason === "no_supplement" && !extra.sources.length : extra.sources.length === 1));
 }
 
+// A failed lookup can return before it has a checklist version. Carry
+// the scoped diagnostic only, never any sources or decisions from it.
+function lookupError(request: Request, value: unknown) {
+  const error = value as Record<string, unknown> | null;
+  return error?.query === "android" && error.sha === request.sha && error.main === request.main &&
+    error.version === null && error.state === "unknown" && typeof error.reason === "string" && error.reason
+    ? error.reason : "invalid_response";
+}
+
 function supplementEvidenceKey(v: Verdict) {
   if (v.state === "superseded" && v.reason === "superseded_before_start" &&
       v.sources.length === 1 && v.sources[0]!.attempt === 1 && v.replacement && source(v.replacement) &&
@@ -71,7 +80,7 @@ export async function decideAndroid(request: Request, read: (request: Request) =
   try {
     for (let i = 0; i < polls; i++) {
       const v = read(request);
-      if (!matches(request, v)) return stop("invalid_response");
+      if (!matches(request, v)) return stop(lookupError(request, v));
       const extra = v.supplement;
       // A native run can acquire a new complete attempt. A supplement must
       // remain the same run AND attempt (both pinned in its validated URL).
