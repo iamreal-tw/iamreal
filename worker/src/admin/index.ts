@@ -66,7 +66,7 @@ import { displayStopsOf } from "../display-stops.ts";
 import { proofLogOf } from "../proof-log.ts";
 import { changeRedaction, REDACTIONS_PATH, redactionsPage } from "./redactions.ts";
 import { changeDisplayStop, DISPLAY_STOP_PROBLEMS, DISPLAY_STOPS_PATH, displayStopsPage, singleChoiceStopCount } from "./display-stops.ts";
-import { type OwnerForm, changeFromReply, ownerSettingAction } from "./owner-settings.ts";
+import { changeFromReply, proofId } from "./owner-settings.ts";
 import { ADMIN_ROUTES, type AdminRoute, type RouteKey } from "./routes.ts";
 import { type AdminSetting, isAdminSetting } from "./setting.ts";
 import { ADMIN_CSS } from "./style.ts";
@@ -420,19 +420,6 @@ async function turnDisplayStop(asked: Asked, action: "stop" | "resume" | "reply"
   return problem(asked, status, DISPLAY_STOP_PROBLEMS[result], DISPLAY_STOPS_PATH);
 }
 
-async function showDisplayStops(asked: Asked, status: number, form: OwnerForm): Promise<Response> {
-  const store = displayStopsOf(asked.env);
-  const [frame, stops, owners] = await Promise.all([frameOf(asked), store.list(), store.ownerSettings()]);
-  return page(status, displayStopsPage(frame, stops, owners, form));
-}
-
-async function turnOwnerSetting(asked: Asked, action: "set" | "clear"): Promise<Response> {
-  const form = await formOf(asked.request);
-  if (form === null) return notForm(asked, DISPLAY_STOPS_PATH);
-  const result = await ownerSettingAction(asked.env, form, action);
-  return result.status === 303 ? seeOther(`${DISPLAY_STOPS_PATH}?owner_changed=1#owner-settings`) : showDisplayStops(asked, result.status, result.form);
-}
-
 async function redact(asked: Asked, step: "preview" | "confirm" | "restore"): Promise<Response> {
   const form = await formOf(asked.request, step === "restore" ? 64 * 1024 * 1024 : MAX_FORM_BYTES);
   if (!form) return notForm(asked, REDACTIONS_PATH);
@@ -473,7 +460,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const query = url.searchParams;
     if (!url.search) {
       const settings = await displayStopsOf(env).ownerSettings();
-      return json(200, settings.map(({ username, only, date }): Row => ({ username, only, date })));
+      return json(200, settings satisfies Row[]);
     }
     const username = lookupName(query.get("username") ?? "");
     if (query.size !== 1 || !isThreadsUsername(username)) return json(400, { error: "invalid_username" });
@@ -489,11 +476,15 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const choice = form.get("choice");
     const phase = form.get("phase");
     const version = form.get("version");
-    if (!isThreadsUsername(username) || (choice !== "none" && choice !== "clear")) return bad();
+    if (!isThreadsUsername(username) || (choice !== "none" && choice !== "clear" && choice !== "only")) return bad();
+    const id = choice === "only" ? proofId((form.get("only") ?? "").trim()) : null;
+    if (choice === "only" && id === null) return bad();
+    const fields = choice === "only" ? 4 : 3;
     if (phase === "apply") {
-      if (form.size !== 5 || !version || !/^[a-f0-9]{64}$/.test(version) || form.get("verified_reply") !== "yes") return bad();
-    } else if (phase !== "preview" || form.size !== 3) return bad();
-    const result = await displayStopsOf(env).reviewOwner(username, choice, version);
+      if (form.size !== fields + 2 || !version || !/^[a-f0-9]{64}$/.test(version) || form.get("verified_reply") !== "yes") return bad();
+    } else if (phase !== "preview" || form.size !== fields) return bad();
+    const result = await displayStopsOf(env).reviewOwner(username, choice, version, id);
+    if (result === null) return json(404, { error: "not_unique" });
     const root = publicSiteRoot({ host: proofLogSettingsOf(env).siteHost });
     return json(result.status, {
       ...result.impact, url: root + "threads/@" + username,
@@ -617,11 +608,12 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /admin/redactions/preview": asked => redact(asked, "preview"),
   "POST /admin/redactions/confirm": asked => redact(asked, "confirm"),
   "POST /admin/redactions/restore": asked => redact(asked, "restore"),
-  "GET /admin/display-stops": (asked) => showDisplayStops(asked, 200, { saved: asked.url.searchParams.get("owner_changed") === "1" }),
+  "GET /admin/display-stops": async (asked) => {
+    const [frame, stops] = await Promise.all([frameOf(asked), displayStopsOf(asked.env).list()]);
+    return page(200, displayStopsPage(frame, stops));
+  },
   "POST /admin/display-stops/stop": (asked) => turnDisplayStop(asked, "stop"),
   "POST /admin/display-stops/resume": (asked) => turnDisplayStop(asked, "resume"),
-  "POST /admin/display-stops/set": (asked) => turnOwnerSetting(asked, "set"),
-  "POST /admin/display-stops/clear": (asked) => turnOwnerSetting(asked, "clear"),
   "POST /admin/display-stops/reply": (asked) => turnDisplayStop(asked, "reply"),
   "GET /admin/patrol": async asked => page(200, patrolPage(await frameOf(asked), await patrolQueue(asked.env.DATA, asked.env.CONNECTION_LOG, now))),
   "GET /admin/patrol/image": async asked => {

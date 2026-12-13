@@ -4,7 +4,7 @@ import { isThreadsUsername } from "../face-list.ts";
 import { proofLogOf } from "../proof-log.ts";
 import { html, thousands } from "../pages/html.ts";
 import { layout, type Frame } from "./frame.ts";
-import { type OwnerForm, type OwnerSettings, DISPLAY_STOPS_PATH, ownerForms } from "./owner-settings.ts";
+import { DISPLAY_STOPS_PATH } from "./owner-settings.ts";
 
 export { DISPLAY_STOPS_PATH };
 export const DISPLAY_STOPS_TITLE = "停止顯示";
@@ -43,11 +43,10 @@ const WORDS = {
 
 type Stops = Awaited<ReturnType<ReturnType<typeof displayStopsOf>["list"]>>;
 
-export function displayStopsPage(frame: Frame, stops: Stops, owners: OwnerSettings, form: OwnerForm = {}): string {
+export function displayStopsPage(frame: Frame, stops: Stops): string {
   return layout(DISPLAY_STOPS_TITLE, frame, html`
 <h1>${DISPLAY_STOPS_TITLE}</h1>
 <p><a href="/admin/redactions">遮蔽帳號名稱</a></p>
-${ownerForms(owners, form)}
 <h2>${WORDS.stop}</h2>
 <p>${WORDS.publicLine}</p>
 <form method="post" action="${DISPLAY_STOPS_PATH}/stop">

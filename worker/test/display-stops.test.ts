@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
+import { workspace } from "./account-workspace.ts";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "./access.ts";
 import { block, notOnPage, wantLines } from "./copy.ts";
 import { darkPicture } from "./face-pictures.ts";
@@ -162,7 +163,7 @@ test("a maintainer can stop and restore one card's declaration independently of 
   assert.equal((await resume()).status, 303);
 });
 
-test("the owner form reviews a full proof link and explains field errors on the same page", async (t) => {
+test("the workspace matches only one historical proof and rejects a newly ambiguous selection", async (t) => {
   const worker = await startWorker();
   t.after(() => worker.close());
   await worker.setVerifier("stand-in");
@@ -175,67 +176,37 @@ test("the owner form reviews a full proof link and explains field errors on the 
   await worker.setAccessCerts(certsOf(key));
   const origin = `https://${ADMIN.host}`;
   const headers = { "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(time)), Origin: origin };
-  const form = (only: string) => ({ username: "@alice", choice: "only", only, note_date: "2026-11-20", phase: "review" });
-  const turn = (path: string, fields: Record<string, string>) => worker.fetch(`${origin}/admin/display-stops/${path}`, {
-    method: "POST", redirect: "manual", headers, body: new URLSearchParams(fields),
-  });
-  const confirmation = (page: string, action: "set" | "clear") => {
-    const actionTag = `<form method="post" action="/admin/display-stops/${action}">`;
-    const confirmation = page.split(actionTag).slice(1).map((chunk) => chunk.split("</form>")[0]!)
-      .find((form) => form.includes('name="phase" value="apply"'));
-    assert.ok(confirmation, "the preview supplies a confirmation form");
-    const values = [...confirmation.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)];
-    return { ...Object.fromEntries(values.map((m) => [m[1]!, m[2]!])), verified_reply: "yes" };
-  };
-  const bad = await turn("set", form("https://example.com/p/7K2Q9FM4XD"));
-  assert.equal(bad.status, 400);
-  const badPage = await bad.text();
-  assert.match(badPage, /aria-describedby="owner-only-error"/);
-  assert.match(badPage, /https:\/\/example\.com\/p\//);
-  assert.doesNotMatch(badPage, /name="reply_text"|套用回覆/);
-
-  const controls = block("account-owner-settings.md", "管理後台");
-  const reviewCopy = block("account-owner-settings.md", "管理後台", 1);
-  const errors = block("account-owner-settings.md", "管理後台", 2);
-  wantLines(badPage, [errors[3]!]);
-  const link = `https://iamreal.tw/p/${CARD_A}?v=a123`;
-  const unused = await turn("set", { ...form(link), choice: "none" });
-  assert.equal(unused.status, 400);
-  wantLines(await unused.text(), [errors[4]!]);
-
-  const reviewed = await turn("set", form(link));
-  assert.equal(reviewed.status, 200);
-  const preview = await reviewed.text();
-  wantLines(preview, [controls[1]!, reviewCopy[1]!, reviewCopy[3]!, reviewCopy[2]!, reviewCopy[4]!, reviewCopy[6]!]);
-  assert.match(preview, new RegExp(CARD_A));
-  assert.deepEqual(await (await worker.fetch("/api/v1/account-display", { method: "POST", body: '{"account":"alice"}' })).json(), { selection: null });
-  const apply = confirmation(preview, "set");
-  const applied = await turn("set", apply);
-  assert.equal(applied.status, 303);
-  assert.equal((await turn("set", apply)).status, 409, "a confirmation for older data cannot replace the new setting");
-  const status = await (await worker.fetch(`${origin}/admin/display-stops?owner_changed=1`, { headers })).text();
-  wantLines(status, [reviewCopy.at(-1)!, `${controls[6]!} 2026-11-20`]);
-  const publicPage = await (await worker.fetch("/threads/@alice")).text();
-  const statement = block("account-owner-settings.md", "查詢頁")[1]!;
-  assert.ok(publicPage.includes(statement.replace("2026-11-20", "<time>2026-11-21</time>")));
-  assert.doesNotMatch(publicPage, /備註日期/);
-  const id = /name="setting_id" value="([^"]+)"/.exec(status)![1]!;
-  const reviewedClear = await turn("clear", { setting_id: id, phase: "review" });
-  assert.equal(reviewedClear.status, 200);
-  const clearPreview = await reviewedClear.text();
-  assert.match(clearPreview, new RegExp(CARD_A));
-  wantLines(clearPreview, [controls[1]!, reviewCopy[5]!, reviewCopy[7]!]);
-  await mustSubmit(worker, await sub(worker, cardStarting(CARD_B), root, "threads:alice"), "threads first");
-  const next = await turn("set", form(CARD_B));
-  assert.equal(next.status, 200);
-  const nextPreview = await next.text();
-  wantLines(nextPreview, [`${reviewCopy[1]!} ${controls[4]!} · ${CARD_A}`, `${reviewCopy[2]!} ${controls[4]!} · ${CARD_B}`]);
-  assert.equal((await turn("set", confirmation(nextPreview, "set"))).status, 303);
-  assert.equal((await turn("clear", confirmation(clearPreview, "clear"))).status, 409, "a preview of the older setting cannot clear its replacement");
-  const current = await (await worker.fetch(`${origin}/admin/display-stops`, { headers })).text();
-  const nextId = /name="setting_id" value="([^"]+)"/.exec(current)![1]!;
-  const currentClear = await turn("clear", { setting_id: nextId, phase: "review" });
-  assert.equal((await turn("clear", confirmation(await currentClear.text(), "clear"))).status, 303);
+  const { preview, confirm, change } = workspace(worker, origin, headers);
+  const one = (only: string) => ({ username: "@alice", choice: "only", only });
+  const link = "https://iamreal.tw/p/" + CARD_A + "?v=a123";
+  const status = await preview(one(link));
+  assert.equal(status.status, 200);
+  const { version, selected } = await status.json() as { version: string; selected: string };
+  assert.equal(selected, CARD_A);
+  for (const bad of ["", "http://iamreal.tw/p/" + CARD_A, "https://example.com/p/" + CARD_A, "https://alice@iamreal.tw/p/" + CARD_A, link.repeat(20)]) {
+    assert.equal((await preview(one(bad))).status, 400);
+  }
+  assert.equal((await preview({ ...one(link), choice: "none" })).status, 400);
+  assert.equal((await preview(one(CARD_B))).status, 404);
+  assert.equal((await confirm(one(CARD_A), version)).status, 200);
+  const old = await preview({ username: "alice", choice: "clear" });
+  const clear = await old.json() as { version: string };
+  assert.equal((await change({ username: "alice", choice: "none" })).status, 200);
+  assert.equal((await confirm({ username: "alice", choice: "clear" }, clear.version)).status, 409);
+  const checked = await (await preview(one("https://test.iamreal.tw/p/" + CARD_A))).json() as { version: string };
+  await mustSubmit(worker, await sub(worker, cardStarting(CARD_A), root, "threads:alice"), "threads first");
+  assert.equal((await confirm(one(CARD_A), checked.version)).status, 404);
+  assert.equal((await preview(one(CARD_A))).status, 404);
+  for (const path of ["set", "clear"]) {
+    const removed = await worker.fetch(origin + "/admin/display-stops/" + path, { method: "POST", headers, body: new URLSearchParams(one(CARD_A)) });
+    assert.equal(removed.status, 404);
+  }
+  const page = await (await worker.fetch(origin + "/admin/display-stops", { headers })).text();
+  assert.doesNotMatch(page, /owner-settings|note_date|name="only"/);
+  assert.match(page, /href="\/admin\/redactions"/);
+  assert.match(page, /action="\/admin\/display-stops\/stop"/);
+  const file = new TextDecoder().decode((await worker.files("account-owner-settings.jsonl"))[0]!.bytes);
+  assert.equal(JSON.parse(file).only, null);
 });
 
 test("a maintainer can set and clear display for an entire Threads account", async (t) => {
@@ -262,9 +233,9 @@ test("a maintainer can set and clear display for an entire Threads account", asy
     method: "POST", redirect: "manual", headers: { "Cf-Access-Jwt-Assertion": jwt, Origin: origin },
     body: new URLSearchParams(fields),
   });
-  const set = async (only: string, extra: Record<string, string> = {}) => turn("set", {
-    username: "@Alice", choice: only === "" ? "none" : "only", only, verified_reply: "yes", phase: "apply",
-    expected: /name="setting_id" value="([^"]+)"/.exec(await admin())?.[1] ?? "", ...extra,
+  const actions = workspace(worker, origin, { "Cf-Access-Jwt-Assertion": jwt, Origin: origin });
+  const set = (only: string, extra: Record<string, string> = {}) => actions.change({
+    username: "@Alice", ...(only ? { choice: "only", only } : { choice: "none" }), ...extra,
   });
   const get = async (path: string) => (await worker.fetch(path)).text();
   const advance = (seconds: number) => worker.setClock(new Date(time.getTime() + seconds * 1000));
@@ -286,23 +257,20 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   const before = await get(lookup);
   assert.ok(before.includes(`/p/${CARD_A}`));
   wantOwnerSettingsEntry(before, "alice", false);
-  const adminCopy = block(words, "管理後台");
-  wantLines(await admin(), adminCopy.slice(0, adminCopy.indexOf("目前沒有生效中的帳號設定。") + 1));
   assert.doesNotMatch(await admin(), /套用回覆|name="reply_text"/);
   assert.equal((await set("", { reply_username: "bob" })).status, 400);
   assert.equal((await set("", { note_date: "2026-02-31" })).status, 400);
   assert.equal((await worker.fetch("/__test/display-stops/fail-writes", { method: "PUT", body: "before" })).status, 204);
   assert.equal((await set("")).status, 503);
   assert.equal((await worker.fetch("/__test/display-stops/fail-writes", { method: "PUT", body: "none" })).status, 204);
-  assert.equal((await set("")).status, 303);
-  wantLines(await admin(), [`${adminCopy.at(-4)!}：${adminCopy.at(-3)!}`, adminCopy.at(-1)!]);
+  assert.equal((await set("")).status, 200);
   assert.deepEqual(await inputs(), original);
   assert.equal(await get(lookup), before, "a cached visitor page expires at the existing TTL");
   await advance(60);
   await mustSubmit(worker, await sub(worker, b, root, "threads:alice"), "threads first");
   assert.deepEqual(await (await display({ account: "alice" })).json(), { selection: "none" });
   const setting = { only: null, date: "2026-11-21" };
-  assert.deepEqual(await readAccounts(), [{ username: "alice", ...setting }]);
+  assert.deepEqual(await readAccounts(), [{ username: "alice", source: "manual", ...setting }]);
   assert.deepEqual(await details(), { username: "alice", setting, visible: [] });
   const hidden = await get(lookup);
   assert.doesNotMatch(hidden, /1601|\/post\//);
@@ -346,10 +314,11 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   wantLines(/<ol class="log">[\s\S]*?<\/ol>/.exec(switched)![0], [hiddenCardCopy[2]!]);
   const beforeMoreSettings = await inputs();
 
-  const firstSetting = /name="setting_id" value="([^"]+)"/.exec(await admin())![1]!;
+  const restore = { username: "alice", choice: "clear" };
+  const firstSetting = await (await actions.preview(restore)).json() as { version: string };
   const stop = { short_id: CARD_A, username: "alice" };
-  assert.equal((await set(CARD_A)).status, 303);
-  assert.equal((await turn("clear", { setting_id: firstSetting, phase: "apply", verified_reply: "yes" })).status, 409);
+  assert.equal((await set(CARD_A)).status, 200);
+  assert.equal((await actions.confirm(restore, firstSetting.version)).status, 409);
   await advance(180);
   assert.deepEqual(await (await display({ account: "alice" })).json(), { selection: "only", visible_card: a });
   assert.deepEqual(await details(), { username: "alice", setting: { ...setting, only: CARD_A }, visible: [CARD_A] });
@@ -361,14 +330,13 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   assert.match(await get(`/p/${CARD_A}`), /@alice/);
   assert.ok(!(await get(`/p/${CARD_A}`)).includes(block(words, "島民證明頁")[1]!));
   const clear = async () => {
-    const settingId = /name="setting_id" value="([^"]+)"/.exec(await admin())![1]!;
-    assert.equal((await turn("clear", { setting_id: settingId, phase: "apply", verified_reply: "yes" })).status, 303);
+    assert.equal((await actions.change(restore)).status, 200);
   };
   await clear();
   await advance(240);
   assert.ok((await get(lookup)).includes(`/p/${CARD_B}`));
   assert.equal((await turn("stop", { ...stop, short_id: CARD_B, category: "official_document", authority: "測試機關", reference: "測字第001號" })).status, 303);
-  assert.equal((await set(CARD_B)).status, 303);
+  assert.equal((await set(CARD_B)).status, 200);
   await advance(300);
   assert.deepEqual(await (await display({ account: "alice" })).json(), { selection: "only", visible_card: null });
   assert.deepEqual(await details(), { username: "alice", setting: { ...setting, only: CARD_B }, visible: [] });
@@ -433,24 +401,16 @@ test("the documented owner settings download agrees with the lookup page", async
   await worker.setAccessCerts(certsOf(key));
   const origin = `https://${ADMIN.host}`;
   const auth = async () => ({ "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(time)), Origin: origin });
-  const settingId = async () => {
-    const html = await (await worker.fetch(`${origin}/admin/display-stops`, { headers: await auth() })).text();
-    return /name="setting_id" value="([^"]+)"/.exec(html)?.[1] ?? "";
-  };
   const verificationFiles = async () => (await worker.files()).filter(({ key }) => /^(proof-log|summary|crl)\//.test(key))
     .map(({ key, bytes }) => [key, bytes]);
-  const change = async (action: string, fields: Record<string, string>) => {
+  const change = async (fields: Record<string, string>) => {
     const before = await verificationFiles();
-    const response = await worker.fetch(`${origin}/admin/display-stops/${action}`, {
-      method: "POST", redirect: "manual", headers: await auth(),
-      body: new URLSearchParams(fields),
-    });
-    assert.equal(response.status, 303, await response.text());
+    const response = await workspace(worker, origin, await auth()).change(fields);
+    assert.equal(response.status, 200, await response.text());
     assert.deepEqual(await verificationFiles(), before);
   };
-  const confirm = { phase: "apply", verified_reply: "yes" };
-  const set = async (only: string, username = "@Alice", expected?: string) => change("set", {
-    ...confirm, username, choice: only ? "only" : "none", only, expected: expected ?? await settingId(), note_date: "2026-11-20",
+  const set = (only: string, username = "@Alice") => change({
+    username, ...(only ? { choice: "only", only } : { choice: "none" }),
   });
   const row = (only: string | null, date = "2026-11-21", username = "alice") =>
     JSON.stringify({ platform: "threads", username, only, date }) + "\n";
@@ -470,15 +430,21 @@ test("the documented owner settings download agrees with the lookup page", async
   assert.ok(summary.includes(b));
   assert.equal(await readSettings(), row(a));
   await compareLookup([a]);
-  await change("clear", { ...confirm, setting_id: await settingId() });
+  await change({ username: "alice", choice: "clear" });
   assert.equal(await readSettings(), "");
   await compareLookup([a, b]);
 
-  await change("stop", { username: "alice", short_id: CARD_A, category: "official_document", authority: "測試機關", reference: "測字第001號" });
+  const beforeStop = await verificationFiles();
+  const stop = await worker.fetch(`${origin}/admin/display-stops/stop`, {
+    method: "POST", redirect: "manual", headers: await auth(),
+    body: new URLSearchParams({ username: "alice", short_id: CARD_A, category: "official_document", authority: "測試機關", reference: "測字第001號" }),
+  });
+  assert.equal(stop.status, 303);
+  assert.deepEqual(await verificationFiles(), beforeStop);
   assert.equal(await readSettings(), "");
 
   await set("", "bob");
-  await set("", "@Alice", "");
+  await set("");
   const beforeFailure = row(null, "2026-11-22");
   const bob = row(null, "2026-11-22", "bob");
   assert.equal(await readSettings(), beforeFailure + bob);
@@ -487,10 +453,10 @@ test("the documented owner settings download agrees with the lookup page", async
   assert.equal(await readSettings(), beforeFailure + bob);
 
   const fail = (fault: string) => worker.fetch("/__test/display-stops/fail-writes", { method: "PUT", body: fault });
-  const aliceId = await settingId();
   assert.equal((await fail("owner-settings")).status, 204);
-  await change("clear", { ...confirm, setting_id: aliceId });
-  assert.notEqual(await settingId(), aliceId);
+  await change({ username: "alice", choice: "clear" });
+  const list = await worker.fetch(`${origin}/admin/accounts/data`, { headers: await auth() });
+  assert.deepEqual(await list.json(), [{ username: "bob", only: null, date: "2026-11-22", source: "manual" }]);
   assert.equal(await readSettings(), beforeFailure + bob);
   assert.equal((await fail("none")).status, 204);
   const deadline = Date.now() + 12_000;
@@ -520,12 +486,9 @@ test("an owner can move the selection to a replacement card, and withdrawal does
   const headers = { "Cf-Access-Jwt-Assertion": jwt, Origin: origin };
   const get = async (path: string, auth = false) => (await worker.fetch(auth ? `${origin}${path}` : path, auth ? { headers } : {})).text();
   const set = async (only: string) => {
-    const expected = /name="setting_id" value="([^"]+)"/.exec(await get("/admin/display-stops", true))?.[1] ?? "";
-    const response = await worker.fetch(`${origin}/admin/display-stops/set`, {
-      method: "POST", redirect: "manual", headers,
-      body: new URLSearchParams({ username: "alice", choice: "only", only, phase: "apply", expected, verified_reply: "yes" }),
-    });
-    assert.equal(response.status, 303);
+    const response = await workspace(worker, origin, headers).change({ username: "alice", choice: "only", only });
+    assert.equal(response.status, 200);
+    return await response.json() as { hidden: string[]; shown: string[]; selectedAbsent: boolean; after: string[] };
   };
   const words = "account-owner-settings.md";
   const adminCount = async (n: number) => wantLines(await get("/admin/", true), block(words, "管理總覽").slice(0, 2).map((line) => line.replace("{N}", String(n))));
@@ -537,7 +500,9 @@ test("an owner can move the selection to a replacement card, and withdrawal does
   assert.match(await get(`/p/${CARD_A}`), /@alice/);
   await adminCount(1);
 
-  await set(CARD_B);
+  const swap = await set(CARD_B);
+  assert.deepEqual(swap.hidden, [CARD_A]);
+  assert.deepEqual(swap.shown, [CARD_B]);
   wantLines(await get(`/p/${CARD_A}`), [hidden]);
   assert.match(await get(`/p/${CARD_B}`), /@alice/);
   await adminCount(1);
@@ -547,7 +512,11 @@ test("an owner can move the selection to a replacement card, and withdrawal does
   const account = await get("/threads/@alice");
   const lookupCopy = block(words, "查詢頁");
   wantLines(account, [lookupCopy[1]!.replace("2026-11-20", "2026-11-21"), lookupCopy[2]!]);
-  assert.match(await get("/admin/display-stops", true), /來源：人工/);
+  assert.match(await get("/admin/accounts/data", true), /"source":"manual"/);
+  await set(CARD_B);
+  const withdrawn = await set(CARD_A);
+  assert.equal(withdrawn.selectedAbsent, true);
+  assert.deepEqual(withdrawn.after, []);
   assert.ok(!account.includes(`/p/${CARD_B}`));
   wantLines(await get(`/p/${CARD_B}`), [hidden]);
   await adminCount(1);
@@ -586,15 +555,17 @@ test("fixed-format replies are private, ordered and idempotent even after displa
   assert.equal((await reply("1701", `只同意島民編號 ${CARD_A}`, first)).status, 400);
   assert.equal((await reply("1701", `　\n${deny} \n　`, first)).status, 303);
   assert.equal(await snapshot(), row(null));
-  const admin = async () => (await worker.fetch(`${origin}/admin/display-stops`, { headers })).text();
+  const admin = async () => (await worker.fetch(`${origin}/admin/accounts/data`, { headers })).text();
   const lookup = async () => (await worker.fetch("/threads/@alice")).text();
-  assert.match(await admin(), /來源：回覆/);
+  assert.match(await admin(), /"source":"reply"/);
   assert.doesNotMatch(await admin(), /1701|2026-11-21T00:00:00Z/);
   const publicText = await lookup();
   assert.doesNotMatch(publicText, /1701|\/post\/|2026-11-21T00:00:00Z/);
   assert.ok(!publicText.includes(`/p/${CARD_A}`));
   assert.equal((await reply("1702", choose.replace(" ", "\t"), second)).status, 400);
   assert.equal((await reply("1702", choose.replace(" ", " 　 "), second)).status, 303);
+  const migrated = await worker.fetch("/__test/display-stops/legacy-date", { method: "POST" });
+  assert.equal(await migrated.json(), true, "only the legacy note date is removed");
   assert.equal(await snapshot(), row(card));
   assert.equal((await reply("1706", deny, first)).status, 409);
   assert.ok((await lookup()).includes(`/p/${CARD_A}`));

@@ -11,6 +11,11 @@ const wording = {
     scope: "這項設定也適用於日後列出這個帳號的島民證明，沒有到期日。",
     publication: "公開設定檔會列出平台名稱（Threads）、帳號、設定和設定日期。",
   },
+  only: {
+    after: "只顯示一張", save: "確認只顯示這一張",
+    scope: "只有這張島民證明能顯示這個帳號。這項設定沒有到期日，公文限制仍然有效。",
+    publication: "公開設定檔會列出平台名稱（Threads）、帳號、指定卡片的匿名編號和設定日期。",
+  },
   clear: {
     after: "未設定", save: "確認恢復顯示",
     scope: "取消設定後，日後的島民證明也能顯示這個帳號。公文限制仍然有效。",
@@ -25,13 +30,14 @@ function Changes({ review, title = "查詢頁的變化" }: { review: Review; tit
     <div className="comparison">
       <div><small>改前</small>{scope(before.setting)}{before.setting?.only && <code>{before.setting.only}</code>}<b>共 {before.visible.length} 張</b></div>
       <span aria-hidden="true">→</span>
-      <div><small>改後</small>{wording[choice].after}<b>共 {after.length} 張</b></div>
+      <div><small>改後</small>{wording[choice].after}{review.selected && <code>{review.selected}</code>}<b>共 {after.length} 張</b></div>
     </div>
     {hidden.length + shown.length === 0 && <p>目前列出的島民證明不變。</p>}
     {hidden.map(id => <p key={id}>隱去帳號　<code>{id}</code></p>)}
     {shown.map(id => <p key={id}>重新顯示　<code>{id}</code></p>)}
     {limited.map(id => <p key={id}>仍受公文限制　<code>{id}</code></p>)}
-    {review.previousAbsent && <p>原先指定的島民證明目前沒有列出這個帳號。</p>}
+    {review.selectedAbsent && <p>指定的島民證明曾列出這個帳號，目前已經沒有列出。</p>}
+    {review.previousAbsent && review.available && <p>原先指定的島民證明目前沒有列出這個帳號。</p>}
     {review.declarations === 0 && <p>目前沒有島民證明列出這個帳號。</p>}
     {choice === "none" && <p>全部不顯示時，查詢頁不會列出島民證明。</p>}
     <p className="muted">{wording[review.choice].scope}</p>
@@ -43,6 +49,8 @@ function Receipt({ review, sent }: { review: Review; sent?: Review }) {
   const { before, choice, saved, pending, url } = review;
   const reply = (choice === "none"
     ? "已依你的要求設定，所有島民證明都不會顯示 @" + before.username + "。"
+    : choice === "only"
+    ? "已依你的要求設定，只允許以下這張島民證明顯示 @" + before.username + "。\n" + new URL("/p/" + review.selected, url).href
     : "已依你的要求取消 @" + before.username + " 原本的顯示設定。") + "\n\n查看結果：" + url;
   async function copyReply() {
     try {
@@ -66,27 +74,34 @@ function Receipt({ review, sent }: { review: Review; sent?: Review }) {
     <p className="muted">查詢頁可能因快取而延遲更新，最長 60 秒。</p>
     <a href={url} target="_blank" rel="noreferrer">開啟查詢頁</a>
     <label htmlFor="reply">回覆私訊</label>
-    <textarea id="reply" readOnly rows={4} value={reply} />
+    <textarea id="reply" readOnly rows={choice === "only" ? 6 : 4} value={reply} />
     <p className="muted">請在 Threads 核對收件帳號後，再貼上回覆內容。</p>
     <button type="button" onClick={copyReply}>複製回覆</button>
     <p role="status">{copy}</p>
   </div>;
 }
 
-async function request(username: string, choice: Choice, version?: string, signal?: AbortSignal) {
+class ProofIssue extends Error {}
+
+async function request(username: string, choice: Choice, only: string, version?: string, signal?: AbortSignal) {
   const body = new URLSearchParams({ username, choice, phase: version ? "apply" : "preview" });
+  if (choice === "only") body.set("only", only);
   if (version) {
     body.set("version", version);
     body.set("verified_reply", "yes");
   }
   const response = await fetch("/admin/accounts/data", { method: "POST", mode: "same-origin", redirect: "error", body, signal });
-  const review = await response.json() as Review;
+  const review = await response.json() as Review & { error?: string };
+  if (choice === "only") {
+    if (response.status === 400 && review.error === "invalid_request") throw new ProofIssue("請輸入本網站的島民證明連結或島民編號。");
+    if (response.status === 404 && review.error === "not_unique") throw new ProofIssue("無法用這個帳號和島民編號找到唯一一張島民證明。請核對帳號和連結或編號。");
+  }
   if (!review.before || review.before.username !== username || review.choice !== choice) throw Error("no review");
   return { review, status: response.status };
 }
 
 export type Editing = {
-  busy: boolean; lock: (busy: boolean) => void; update: (account: Account) => void;
+  busy: boolean; lock: (busy: boolean) => void; update: (review: Review) => void;
 };
 
 type Props = {
@@ -99,6 +114,8 @@ export function OwnerRequest({ account, children, editing, focus }: Props) {
   const [prior, compare] = useState<Review>();
   const { username } = account;
   const [choice, choose] = useState<Choice>();
+  const [only, typeProof] = useState("");
+  const empty = choice === "only" && !only.trim();
   const [review, show] = useState<Review>();
   const [checked, check] = useState(false);
   const [receipt, finish] = useState<Review>();
@@ -106,16 +123,18 @@ export function OwnerRequest({ account, children, editing, focus }: Props) {
   const [unknown, verify] = useState(false);
   const [attempt, retry] = useState(0);
   useEffect(() => {
-    if (!choice) return;
+    if (!choice || empty) return;
     const controller = new AbortController();
     const { signal } = controller;
-    request(username, choice, undefined, signal).then(({ review }) => {
-      if (!signal.aborted) show(review);
-    }).catch(() => {
-      if (!signal.aborted) tell("無法讀取變更前後的資料。請再試一次。");
-    });
-    return () => controller.abort();
-  }, [username, choice, attempt]);
+    const timer = setTimeout(() => {
+      request(username, choice, only, undefined, signal).then(({ review }) => {
+        if (!signal.aborted) show(review);
+      }).catch(error => {
+        if (!signal.aborted) tell(error instanceof ProofIssue ? error.message : "無法讀取變更前後的資料。請再試一次。");
+      });
+    }, choice === "only" ? 200 : 0);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [username, choice, only, empty, attempt]);
 
   function edit(next: Choice) {
     check(false);
@@ -131,8 +150,8 @@ export function OwnerRequest({ account, children, editing, focus }: Props) {
     verify(true);
     lock(true);
     try {
-      const { review: current } = await request(username, sent.choice);
-      update(current.before);
+      const { review: current } = await request(username, sent.choice, only);
+      update(current);
       verify(false);
       if (current.available) {
         compare(sent);
@@ -155,20 +174,25 @@ export function OwnerRequest({ account, children, editing, focus }: Props) {
     check(false);
     tell("");
     try {
-      const { review: result, status } = await request(username, review.choice, review.version);
+      const { review: result, status } = await request(username, review.choice, only, review.version);
       if (status === 409 || status === 503) {
         compare(status === 409 ? review : undefined);
         show(result);
-        update(result.before);
+        update(result);
         tell(status === 409 ? "帳號設定、公文限制或列出這個帳號的島民證明已變動。這次沒有儲存，請重新核對。" : "設定未儲存。請重新核對後再試一次。");
       } else if (result.saved && result.date) {
         finish(result);
-        update({ username, setting: result.choice === "clear" ? null : { only: null, date: result.date }, visible: result.after });
+        update(result);
       } else throw Error("no receipt");
       lock(false);
       focus();
-    } catch {
-      await reconcile(review);
+    } catch (error) {
+      if (error instanceof ProofIssue) {
+        show(undefined);
+        tell(error.message);
+        lock(false);
+        focus();
+      } else await reconcile(review);
     }
   }
 
@@ -181,13 +205,19 @@ export function OwnerRequest({ account, children, editing, focus }: Props) {
       <div className="choices">
         <label><input type="radio" name="choice" value="none" disabled={current.setting?.only === null}
           onChange={() => edit("none")} checked={choice === "none"} />全部不顯示</label>
+        <label><input type="radio" name="choice" value="only"
+          onChange={() => edit("only")} checked={choice === "only"} />只顯示一張</label>
         <label><input type="radio" name="choice" value="clear" disabled={!current.setting}
           onChange={() => edit("clear")} checked={choice === "clear"} />恢復顯示</label>
       </div>
+      {choice === "only" && <label className="proof">島民證明的連結或島民編號
+        <input autoFocus type="text" name="only" value={only} autoComplete="off" spellCheck={false}
+          onChange={event => { typeProof(event.target.value); edit("only"); }} />
+      </label>}
     </fieldset>
     {notice && <p className="notice" role="alert">{notice}</p>}
     {unknown ? !busy && review && <button onClick={() => reconcile(review)}>重新查詢</button>
-      : choice && !review ? notice ? <button onClick={() => edit(choice)}>再試一次</button> : <p>讀取中…</p>
+      : choice && !empty && !review ? notice ? <button onClick={() => edit(choice)}>再試一次</button> : <p>讀取中…</p>
       : review && <>
         {prior && <details open><summary>上次核對的內容</summary><Changes title="送出前的預覽" review={prior} /></details>}
         <Changes review={review} />
