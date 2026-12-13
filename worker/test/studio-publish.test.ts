@@ -711,6 +711,8 @@ test("organize rejects cross-owner, mixed fields, bad names, duplicate names and
     const foreign = await worker.faces.makeSeries(designer, "別組");
     assert.ok(foreign.made);
     const target = foreign.series.code;
+    assert.equal(await rpc("series-names", { designer: asked.designer, codes: [series, target] }), null);
+    assert.equal(await rpc("series-names", { designer, codes: [series] }), null);
     assert.equal((await arrange(await organize(asked, code, { kind: "move", series: target }))).result, "refused");
     assert.equal((await arrange(await organize(asked, code, { kind: "rename", series: target, name: "森林" }))).result, "refused");
   }

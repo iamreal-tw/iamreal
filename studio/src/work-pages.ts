@@ -78,7 +78,7 @@ export const WORK_PROBLEMS = {
   terms: "卡面投稿及授權條款已更新，請重新閱讀後再勾選同意。",
   series: "你選的系列已經不存在，請重新選擇。",
   series_duplicate: "有多個同名系列，請依代號選擇要加入的系列。",
-  series_pending: "這個系列正在改名，請先查詢變更結果。",
+  series_pending: "改用這個系列名稱的結果尚未確認。請回到原作品頁查詢變更結果。",
   series_name: `請填寫新系列的名稱，最多 ${SERIES_NAME_MOST} 個字，不能換行。`,
   series_unclear: "你填了新系列的名稱，但沒有選「新的系列」。請選「新的系列」，或清空名稱。",
   delete_changed: "未刪除這件作品。請重新確認作品狀態。",
@@ -354,15 +354,14 @@ export function deskPage(
   statuses: ReadonlyMap<string, WallStatus> = new Map(),
   state: string | null = null,
   uploadTo: string | null = null,
+  groups: readonly Series[] = [],
 ): string {
   const filter = filterOf(state);
   const byState = groupedBy(works, work => wallState(work, statuses.get(work.id)));
   const visible = filter === "all" ? works : byState.get(filter) ?? [];
   const choices = Object.keys(FILTERS) as Filter[];
   const full = !hasNewPictureForm(works);
-  const series = [...groupedBy(works, work => work.series?.id).values()]
-    .flatMap(group => group[0]?.series ?? [])
-    .sort((a, b) => a.name.localeCompare(b.name, "zh-TW"));
+  const series = [...groups].sort((a, b) => a.name.localeCompare(b.name, "zh-TW"));
   const selected = series.some(choice => choice.id === uploadTo) ? uploadTo : null;
   const publicPage = byState.has("listed") && "designer" in account ? account.designer : undefined;
   return page(setting, "設計師後台", html`${PHONE_NOTE}

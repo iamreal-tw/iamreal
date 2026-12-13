@@ -137,6 +137,9 @@ const backEnd: AskedByStudio = {
     const listedAt = typeof testSettings.TEST_USAGE_AT === "string" ? testSettings.TEST_USAGE_AT : listingTimes.get(code) ?? null;
     return withStatus ? { listedAt, proofs } : proofs;
   },
+  async seriesNames(_designer, codes) {
+    return codes.map(code => ({ code, name: groups.get(code)! }));
+  },
   async organize(query) {
     asked.push({ method: "organize", ...query });
     if (testSettings.TEST_SERIES_LOST) throw new Error("no answer");

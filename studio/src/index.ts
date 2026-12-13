@@ -66,6 +66,7 @@ import { WORK_PROBLEMS, type SeriesTyped, type WallStatus, type WorkProblem, des
 export { Accounts } from "./accounts.ts";
 
 interface Asked {
+  readonly key: RouteKey;
   readonly ctx: Pick<ExecutionContext, "waitUntil">;
   readonly request: Request;
   readonly env: Env;
@@ -138,7 +139,11 @@ type WorkRequest = Asked & { readonly previewAccount: string | null; readonly de
 /** A route of one work: of the designer's own only. Another's, and one that is not there, are the same 404. */
 const ofWork = (answers: (asked: WorkRequest, designer: Designer, work: Work) => Promise<Response>): ((asked: Asked) => Promise<Response>) =>
   forDesigner(async (asked, designer) => {
-    const work = await accountsOf(asked.env).work(designer.token, asked.work, now().getTime());
+    const accounts = accountsOf(asked.env);
+    const time = now().getTime();
+    if ((asked.key === "GET /works/:work" || asked.key === "GET /works/:work/submit")
+        && await publicationTerms(asked.env)) await accounts.refreshSeries(designer.token, time);
+    const work = await accounts.work(designer.token, asked.work, time);
     return work === null ? text(404, "not found\n") : answers({
       ...asked, previewAccount: designer.account.threads,
       designer: "designer" in designer.account && typeof designer.account.designer === "string" ? designer.account.designer : undefined,
@@ -185,10 +190,13 @@ async function listingStatuses(env: Env, works: readonly Work[], view: { token: 
 }
 
 async function showDesk({ env, setting, request }: Asked, { token, account }: Designer, problem: WorkProblem | null = null): Promise<Response> {
-  const works = await accountsOf(env).works(token, now().getTime());
+  const accounts = accountsOf(env);
+  const time = now().getTime();
+  if (await publicationTerms(env)) await accounts.refreshSeries(token, time);
+  const [works, groups] = await Promise.all([accounts.works(token, time), accounts.series(token, time)]);
   const status = problem === null ? 200 : statusOf(problem);
   const query = new URL(request.url).searchParams;
-  const body = deskPage(setting, account, works, problem, await listingStatuses(env, works, { token }), query.get("state"), query.get("series"));
+  const body = deskPage(setting, account, works, problem, await listingStatuses(env, works, { token }), query.get("state"), query.get("series"), groups);
   return hasNewPictureForm(works)
     ? answer(status, { ...EDITOR_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body)
     : page(status, body);
@@ -307,6 +315,7 @@ async function organize(asked: WorkRequest, { token }: Designer, work: Work): Pr
   const status = await listingStatus(env, work.id, { token, time: now().getTime() });
   if (status.result !== "written" || status.current.state !== "listed" || !status.organize ||
       !Number.isSafeInteger(status.organize.version) || status.organize.version < 1) return post ? refused() : seeOther(detail);
+  if (!await accounts.refreshSeries(token, now().getTime())) return refused();
   const local = await accounts.series(token, now().getTime());
   const choices = local.flatMap(({ code, name }) => code ? [{ code, name }] : []);
   const offer = { ...status.organize, choices };
@@ -944,7 +953,7 @@ export default {
     if (route.changes && !fromThisSite(request)) return text(403, "forbidden\n");
     if (route.code && !(await withinLimit(env, "codes", request))) return tooMany(setting);
     try {
-      return await ANSWERS[key]({ request, env, setting, limits, work, ctx });
+      return await ANSWERS[key]({ request, env, setting, limits, work, ctx, key });
     } catch (e) {
       console.error(JSON.stringify({ event: "internal_error", where: "route", error: e instanceof Error ? e.name : "unknown" }));
       return text(500, "internal error\n");

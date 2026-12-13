@@ -59,6 +59,7 @@ import type { Account, Listed, Listing, NewOnes, Signup, ThreadsRegistration, Th
 import type { CodeLimits, StudioSetting } from "./setting.ts";
 import { type AppearanceContrasts, type Approval, type InReview, type PictureKind, type Pictures, type Series, type SeriesChoice, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, WORKS_MOST_ALL, type Work, type WorkFields, type WorkState, appearanceOf, mayChange, missingOf } from "./work.ts";
 import { hex } from "./terms.ts";
+import { SERIES_NAME_MOST, isWords } from "../../worker/src/face-list.ts";
 import { confirmThreads } from "./threads.ts";
 import type { AskedByStudio, DesignerThreadsChange, ListingQuery, Publication, PublicationQuery, RelistGrant, Rename, Organize, PublicSeries, ReviewCounts, StudioWork } from "../../worker/src/studio-listing.ts";
 import type { DraftUploadResult } from "./uploads.ts";
@@ -990,6 +991,38 @@ export class Accounts extends DurableObject<Env> {
       this.#dropSeries();
       return true;
     });
+  }
+
+  /** Legacy series may have been renamed by a maintainer. Never send a draft or overwrite a pending edit. */
+  async refreshSeries(token: string, time: number): Promise<boolean> {
+    const session = await tokenHash(token);
+    const designer = this.#confirmed(session, time);
+    if (!designer) return false;
+    const sql = this.ctx.storage.sql;
+    const known = () => sql.exec<{ code: string; name: string }>(
+      "SELECT code, name FROM series WHERE designer = ? AND code IS NOT NULL ORDER BY code", designer).toArray();
+    const before = known();
+    if (!before.length) return true;
+    let names;
+    try {
+      names = await (this.env.BACK_END as unknown as AskedByStudio).seriesNames(designer, before.map(s => s.code));
+    } catch {
+      return false;
+    }
+    if (!names || names.length !== before.length || names.some((s, i) =>
+      s.code !== before[i]!.code || !isWords(s.name, SERIES_NAME_MOST))) return false;
+    if (designer !== this.#confirmed(session, time) || JSON.stringify(known()) !== JSON.stringify(before)) return false;
+    const changed = names.filter((s, i) => s.name !== before[i]!.name);
+    if (!changed.length) return true;
+    if (sql.exec("SELECT 1 FROM works WHERE designer = ? AND organizing IS NOT NULL", designer).toArray().length) return false;
+    this.ctx.storage.transactionSync(() => {
+      for (const { code, name } of changed) {
+        sql.exec("UPDATE series SET name = ? WHERE designer = ? AND code = ?", name, designer, code);
+        sql.exec(`UPDATE works SET revision = revision + 1 WHERE state IN ('draft', 'returned') AND series IN
+          (SELECT id FROM series WHERE designer = ? AND code = ?)`, designer, code);
+      }
+    });
+    return true;
   }
 
   /** The series of the session's account, by name. */

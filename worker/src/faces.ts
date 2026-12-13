@@ -793,6 +793,21 @@ export class Faces extends DurableObject<Env> {
     return !!first && !!at && matchesFirst(first, face) && first.first_at === at && first.licence === "face-terms";
   }
 
+  /** Check every requested public name against the same history used for edits. */
+  async seriesNames(designer: string, codes: string[]) {
+    const file = await inTime(this.bucket.get(FACES_KEY));
+    if (!file) return null;
+    const groups = new Map(seriesOfLines(await inTime(file.text())).map(s => [s.code, s]));
+    const names = [];
+    for (const code of codes) {
+      const group = groups.get(code);
+      const stored = this.#series(code);
+      if (!group || group.designer !== designer || stored?.designer !== designer || group.name !== stored.name) return null;
+      names.push({ code, name: group.name });
+    }
+    return names;
+  }
+
   #seriesReceipt(query: Organize): SeriesResult | null {
     if (!this.#sql.exec("SELECT 1 FROM series_receipts WHERE operation = ?", query.operation).toArray().length) return null;
     const code = this.#face(query.code)?.series;

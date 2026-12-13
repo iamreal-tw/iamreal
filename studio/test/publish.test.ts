@@ -700,6 +700,8 @@ test("organize links a draft group only on use, renames every menu and resumes a
     assert.equal((await post(url, empty)).status, 303);
     assert.equal((await backEnd.faces.now()).faces[0]!.series, null);
     assert.ok((await page(other + "/submit")).includes("山景"));
+    assert.equal((await post(other, { name: "海", ink: "light", shade: "none", subject: "plants", series: "none" })).status, 303);
+    assert.ok((await page("/")).includes(`<option value="${id}">山景</option>`), "an empty public group remains selectable for uploads");
   });
 });
 
@@ -735,5 +737,38 @@ test("organize cannot rename under a pending first publication or let a draft cl
     assert.equal(stored.series.length, 1);
     assert.ok(stored.works.every(w => w.series === stored.series[0]!.id));
     assert.deepEqual((await backEnd.faces.now()).faces.map(f => f.series), [series, series]);
+  });
+});
+
+test("organize distinguishes legacy names by public code across both workers and keeps empty groups selectable", async () => {
+  await withWorkers(async backEnd => {
+    const publishInto = async (name: string) => {
+      const path = await draft();
+      assert.equal((await post(path, { name: "晨光", ink: "light", shade: "none", subject: "plants", series: "new", series_name: name })).status, 303);
+      assert.equal((await post(path + "/submit", { ...consent, revision: "3" })).status, 303);
+      return path;
+    };
+    const first = await publishInto("春");
+    const second = await publishInto("夏");
+    const before = await page(first + "/series");
+    const groups = (await backEnd.faces.now()).series;
+    const summer = groups.find(g => g.name === "夏")!;
+    assert.ok((await backEnd.faces.nameSeries(summer.code, "春")).made);
+    const move = async (path: string, form: string, series: string) =>
+      post(path + "/series", { version: /name="version" value="(\d+)"/.exec(form)![1]!, action: "move", series, name: "" });
+    assert.equal((await move(first, before, summer.code)).status, 409);
+    const another = await draft();
+    for (const path of [first + "/series", "/", another + "/submit"]) {
+      const updated = await page(path);
+      for (const { code } of groups) assert.ok(updated.includes(`春（${code}）`), path);
+    }
+    for (const path of [first, second]) assert.equal((await move(path, await page(path + "/series"), "none")).status, 303);
+    const wall = await page("/");
+    for (const { code } of groups) assert.ok(wall.includes(`春（${code}）</option>`));
+    assert.equal((await post(another, { name: "海", ink: "light", shade: "none", subject: "plants", series: "new", series_name: "春" })).status, 400);
+    assert.equal((await move(first, await page(first + "/series"), summer.code)).status, 303);
+    const after = await backEnd.faces.now();
+    assert.equal(after.series.length, 2);
+    assert.deepEqual(after.faces.flatMap(face => face.series ?? []), [summer.code]);
   });
 });

@@ -102,6 +102,13 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
     }
   }
 
+  /** Only look up series codes already held by this designer's studio. */
+  async seriesNames(designer: string, codes: string[]) {
+    if (!publicationEdition(this.env) || !isDesigner(designer) || designer === OFFICIAL ||
+        !Array.isArray(codes) || !codes.length || !codes.every(code => isSeriesCode(code))) return null;
+    return facesOf(this.env).seriesNames(designer, codes);
+  }
+
   async organize(query: Organize): Promise<SeriesResult> {
     if (!publicationEdition(this.env) || !validSeriesEdit(query)) return { result: "refused" };
     try {

@@ -194,6 +194,7 @@ export interface AskedByStudio {
   list(work: StudioWork): Promise<StudioListing>;
   publish(work: Publication): Promise<StudioListing>;
   publicationStatus(query: PublicationQuery): Promise<PublicationStatus>;
+  seriesNames(designer: string, codes: string[]): Promise<PublicSeries[] | null>;
   organize(query: Organize): Promise<SeriesResult>;
   organizeStatus(query: Organize): Promise<SeriesResult>;
   rename(query: Rename): Promise<RenameStatus>;

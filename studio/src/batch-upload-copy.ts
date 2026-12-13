@@ -33,6 +33,6 @@ export const BATCH_SERIES_COPY = {
   add: "新增作品",
   addTo: "在「{series}」系列中新增作品",
   label: "這批作品的系列（選填）",
-  existing: "如果你只有一個同名系列，新草稿會加入該系列。若有多個，請依代號選擇。",
+  existing: "如果你只有一個同名系列，新草稿會加入該系列。若有多個，請從清單選擇。",
   partial: "可在個別圖檔旁按「重試上傳」。",
 } as const;
