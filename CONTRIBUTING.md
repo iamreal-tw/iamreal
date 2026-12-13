@@ -70,7 +70,7 @@ ADR、`CLAUDE.md`、`GLOSSARY.md`、`docs/design/principles.md`、這一份。PR
 
 第二級，拿不到部署、上傳金鑰的工作流程和它們呼叫的腳本，維護者指定的審查者逐行看過、`/code-review` 找到的問題修完、檢查全過就可以合併：
 
-- `checks*.yml`、`android-flow.*`、`android-emulator.sh`、`cache.yml`、`changed-paths.sh`、`pr-description.yml`、`watch-test.yml`。它們的權杖只能讀；`checks-browser.yml`、`checks-ios.yml` 另外能在 PR 留言
+- `checks*.yml`、`android-flow.*`、`android-emulator.sh`、`cache.yml`、`changed-paths.sh`、`pr-description.yml`、`watch-test.yml`。它們的權杖只能讀
 - wrangler 的設定檔裡的註解
 
 兩級的工作流程都照這兩條：
@@ -100,7 +100,7 @@ PR 的說明照 `/pr` 的格式。完成是這三件：
 
 1. PR 上出現的每一項檢查都通過。哪個路徑跑哪個檢查寫在工作流程裡；本機的指令在各目錄 `README.md` 講怎麼單獨執行、建置的那一節
 2. CI 不跑、要自己做的只有兩件：動到過卡核心時，跑 iOS 的完整過卡流程（`ios/docs/build-and-test.md`「用假卡片過卡」）；動到 Android app 的畫面時，拍改到的那幾張截圖，放在 PR 的說明裡（GitHub Actions 不拍它們，`design/screens/README.md`「重拍」）。上線起改紀錄規則要附的逐筆比較另外算，見「規則和算法只有一份」
-3. 「Evidence」寫檢查的連結和前一項的結果
+3. 「Evidence」附上各項檢查的執行連結和前一項的結果。網站和 iOS 的截圖從該次執行的 Artifacts 下載，檔名分別是 `screens-web` 和 `screens-ios`
 
 過卡核心是讀卡、PIN、算證明、送出的程式：
 

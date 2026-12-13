@@ -1,6 +1,6 @@
 # .github/：GitHub Actions 的工作流程
 
-**這個目錄讓人檢查的事：跑 PR 的程式的檢查拿不到任何能寫的權杖（能寫的只有三個工作，都不跑 PR 的程式：在 PR 上留截圖連結的兩個只能寫 PR，重跑 iOS 檢查的一個只能寫 Actions），部署測試網站的憑證只在各自的上傳步驟（證明金鑰、後端和設計師後台各有自己的憑證），上傳 app 的金鑰只在上傳的那一個工作，那個工作不建置。**（ADR-0029、ADR-0036）
+**這個目錄讓人檢查的事：跑 PR 的程式的檢查拿不到任何能寫的權杖（只有重跑 iOS 檢查的工作能寫 Actions，它不跑 PR 的程式），部署測試網站的憑證只在各自的上傳步驟（證明金鑰、後端和設計師後台各有自己的憑證），上傳 app 的金鑰只在上傳的那一個工作，那個工作不建置。**（ADR-0029、ADR-0036）
 
 這份說明保留開頭（索引之前的內容）和索引；原本各個 `## ` 節的內容在 [`docs/`](.) 底下，每一節各有一份檔案。要補充或修改某一節，請改 `docs/` 裡對應的檔案。新的主題請在 `docs/` 新增一份檔案（檔名用英文小寫和連字號，第一行是 `## ` 開頭的標題），並在這份說明的最後加上相同的 `## ` 標題，以及一行說明，說明裡只放一個連結，連到那份檔案（`<檔名>.md`，不帶錨點）；`worker/test/docs-index.test.ts` 會檢查索引和 `docs/` 的檔案是否一一對應。
 
@@ -9,9 +9,9 @@
 | 檔案 | 什麼時候跑 | 做什麼 |
 |---|---|---|
 | [`workflows/checks.yml`](../workflows/checks.yml) | 每個 PR（`pull_request`）、合併佇列裡的每一組（`merge_group`），以及每次推到 `main`（四項全跑） | Go、`protocol/`、`worker/`、`studio/`、`web/` 的型別檢查和 Node 裡的測試，`device-core/` 的 Rust，`android/` 的 app 的建置、JVM 上的單元測試和 lint：`go`、`typescript`、`device-core`、`android` 四個工作，加上決定 PR 和合併佇列各跑哪幾項的 `changes`（下面「必要檢查在 PR 和合併佇列都照路徑跳過」）。`typescript` 的檢查分三份在 `typescript-parts` 同時跑，`typescript` 等三份都過才過（下面「`typescript` 的檢查分三份同時跑」）。`android` 等 APK／lint 和 JVM 測試兩份都過才過。只能讀，不引用任何 secret；快取只能還原、不能存（`cache-mode: read`，[快取](./caches.md)） |
-| [`workflows/checks-browser.yml`](../workflows/checks-browser.yml) | PR 改到它用到的檔時（`pull_request` 的 `paths`）；改到同樣的檔的提交進 `main` 時（`push`）；手動。不在合併佇列裡跑 | `web/` 的 `pnpm test:e2e`、`pnpm test:ui`、`pnpm test:worker`，和網站的截圖。`changes` 選出要跑的測試，`browser` 等選出的分片都過才整理截圖。測試和彙整工作只還原[中文字型的快取](./caches.md#瀏覽器截圖的中文字型998)，權杖只能讀。`comment-web` 在 PR 上留截圖的連結（下面「截圖」）。不引用任何 secret |
+| [`workflows/checks-browser.yml`](../workflows/checks-browser.yml) | PR 改到它用到的檔時（`pull_request` 的 `paths`）；改到同樣的檔的提交進 `main` 時（`push`）；手動。不在合併佇列裡跑 | `web/` 的 `pnpm test:e2e`、`pnpm test:ui`、`pnpm test:worker`，和網站的截圖。`changes` 選出要跑的測試，`browser` 等選出的分片都過才整理截圖。測試和彙整工作只還原[中文字型的快取](./caches.md#瀏覽器截圖的中文字型998)，權杖只能讀。不引用任何 secret |
 | [`workflows/android-flow.yml`](../workflows/android-flow.yml) | PR 改到 `android/`、`device-core/`、app 包進去或單元測試讀的檔（`design/copy/` 只有 `app.json`、`card-proof.json`）、`cache.yml`、`gradle-retry.sh`、啟動這套測試的檔，或這個工作流程和它的腳本時（`pull_request` 的 `paths`）；`main` 每次合併後，不看改了什麼（`push`）。不在合併佇列裡跑 | Android 的完整過卡流程（`android/test/card-proof.ts`）由 `build-app`、`build-tools` 平行建置，再由八個 `part` 核對成品並在模擬器上同時測試，最後由 `android-flow` 彙總（[完整流程與實測耗時](./android-flow.md#耗時)）。不是必要檢查；`main` 上的結果和 iOS 的結果合起來，才是 `full-flow`。不引用任何 secret，權杖只能讀；快取只能還原、不能存（`cache-mode: read`） |
-| [`workflows/checks-ios.yml`](../workflows/checks-ios.yml) | PR 改到 `ios/`、`device-core/`、電路、協定、app 的資源與測試向量、過卡 API、iOS 過卡測試工具、快取鍵的輸入，或這個工作流程檔自己時（`pull_request` 的 `paths`）；推到 `main` 時仍涵蓋整個 `design/copy/` 和 `worker/`（`push`）；手動。不在合併佇列裡跑 | macOS 工作會平行執行一般測試、封存和過卡的建置。`ios-tests` 跑模擬器測試、上傳截圖，並在符合路徑時驗證 `check-app.sh` 會拒絕不合格的建置。`ios-builds` 建 Release、做正式 app 和測試 app 的 archive，並在符合路徑時驗證 `check-archive.sh` 會拒絕不合格的 archive。`ios-card-proof-build` 打包模擬器的測試產物，`ios-card-proof` 搬到同版 macOS runner 跑遮罩檢查和假卡的首筆送出。Ubuntu 的 `ios-card-proof-verify` 驗證送件、遮罩證明和公開紀錄。`ios` 要求一般測試、封存、過卡建置、首筆送出和 Linux 重驗都成功。兩個模擬器工作失敗時各保留 Xcode 和 macOS 診斷一週。都只能讀。`comment-ios` 也在 PR 上留截圖的連結（下面「截圖」）。不引用任何 secret；快取只能還原、不能存（`cache-mode: read`，[快取](./caches.md)） |
+| [`workflows/checks-ios.yml`](../workflows/checks-ios.yml) | PR 改到 `ios/`、`device-core/`、電路、協定、app 的資源與測試向量、過卡 API、iOS 過卡測試工具、快取鍵的輸入，或這個工作流程檔自己時（`pull_request` 的 `paths`）；推到 `main` 時仍涵蓋整個 `design/copy/` 和 `worker/`（`push`）；手動。不在合併佇列裡跑 | macOS 工作會平行執行一般測試、封存和過卡的建置。`ios-tests` 跑模擬器測試、上傳截圖，並在符合路徑時驗證 `check-app.sh` 會拒絕不合格的建置。`ios-builds` 建 Release、做正式 app 和測試 app 的 archive，並在符合路徑時驗證 `check-archive.sh` 會拒絕不合格的 archive。`ios-card-proof-build` 打包模擬器的測試產物，`ios-card-proof` 搬到同版 macOS runner 跑遮罩檢查和假卡的首筆送出。Ubuntu 的 `ios-card-proof-verify` 驗證送件、遮罩證明和公開紀錄。`ios` 要求一般測試、封存、過卡建置、首筆送出和 Linux 重驗都成功。兩個模擬器工作失敗時各保留 Xcode 和 macOS 診斷一週。都只能讀。不引用任何 secret；快取只能還原、不能存（`cache-mode: read`，[快取](./caches.md)） |
 | [`workflows/ios-card-proof-nightly.yml`](../workflows/ios-card-proof-nightly.yml) | #1328 併回預設分支 `main` 後，才會每天台灣時間 02:23 排程執行，也從那時起才可手動觸發 | 跑遮罩檢查和假卡的完整九段流程，記錄記憶體用量，交給 Linux 重驗九筆公開紀錄。診斷可從執行頁下載，排程結果獨立於 PR 檢查。合併後由維護者停用並重新啟用這個工作流程，讓排程失敗通知寄給維護者（[通知信寄給誰](outside-check.md#通知信寄給誰)）。切換前完整九段只在本機跑，由維護者在 #1328 切換前跑一次並把結果附在 #1328（[本機指令](../../ios/docs/build-and-test.md#用假卡片過卡)）。權杖只能讀，快取只能還原 |
 | [`workflows/rerun-ios.yml`](../workflows/rerun-ios.yml) | `checks-ios.yml` 的一次執行結束時（`workflow_run`），跑的是 `main` 上的版本 | GitHub 沒有 macOS 的機器給 `ios-tests`、`ios-builds`、`ios-card-proof-build` 或 `ios-card-proof`、把它取消時，自動重跑一次沒通過的：`rerun` 一個工作（[iOS 的檢查沒分到機器時自動重跑一次](./rerun-ios.md)）。那個工作的 `GITHUB_TOKEN` 有 `actions: write`，只有它有；不取出 PR 的程式，不引用任何 secret，碰不到快取（`cache-mode: none`） |
 | [`workflows/checks-circuits.yml`](../workflows/checks-circuits.yml) | PR 改到電路的原始碼、編好的電路檔、驗證金鑰，或重建和電路的測試用到的其他檔時（`pull_request` 的 `paths`）；不在合併佇列裡跑 | 重建 G2、G3 的 circom 電路和 Spartan2 金鑰，核對見證來源並重播 circom 標準答案：`circuits` 一個工作（下面「`checks-circuits.yml`」）。只能讀，不引用任何 secret |
@@ -29,7 +29,7 @@
 
 **為什麼 `browser` 分開、只在有關的檔改了才跑**（#123）：這兩套測試在 GitHub 的 runner 上要約 16 分鐘（2026-11-20 在 #119 量的：`browser` 15 分 28 秒，`go` 1 分 56 秒，`typescript` 5 分 11 秒），是一次檢查的三分之二。只動文件、app 或 `server/` 的 PR 和它們無關，不必多等這 16 分鐘（那時這兩套測試配的是 Go 的舊後端，只動 `worker/` 的 PR 也不跑；#69 之後它們對 Worker 跑，`worker/` 有改就跑）。分開的時候程式庫還沒公開，Actions 的用量算在組織免費方案每月含的額度裡，用完就不能再跑；2026-11-21 公開之後，標準的 GitHub-hosted runner 在公開的程式庫不算用量（「The following usage remains free independently and does not reduce the included compute usage: Standard GitHub-hosted runners in public repositories」，[GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)），所以現在分開是為了時間，不是額度。`checks.yml` 的四個必要檢查在 PR 和合併佇列都由工作自己的 `if` 決定，詳見下面「必要檢查在 PR 和合併佇列都照路徑跳過」。
 
-**草稿 PR**（#1590）。`checks-browser.yml`、`checks-ios.yml` 和 `android-flow.yml` 仍按路徑觸發。草稿時略過建置、測試、彙整和留言。轉成可審會用 `ready_for_review` 重跑，轉回草稿會用 `converted_to_draft` 取消同一張 PR 還在跑的重工作。`checks.yml` 的必要檢查不看草稿狀態，合併佇列、推到 `main`、手動和每晚的流程維持原來的條件。
+**草稿 PR**（#1590）。`checks-browser.yml`、`checks-ios.yml` 和 `android-flow.yml` 仍按路徑觸發。草稿時略過建置、測試和彙整。轉成可審會用 `ready_for_review` 重跑，轉回草稿會用 `converted_to_draft` 取消同一張 PR 還在跑的重工作。`checks.yml` 的必要檢查不看草稿狀態，合併佇列、推到 `main`、手動和每晚的流程維持原來的條件。
 
 **瀏覽器測試依 PR 的檔案選擇**（#1034、#1590）。`changes` 取完整歷史，以 `git diff --name-only --no-renames -z BASE...HEAD` 列出整張 PR 的路徑，改名的兩端都算。[checks-browser.mjs](../workflows/checks-browser.mjs) 取各檔所需測試的聯集。只有用途明確的檔案才縮小範圍。
 
@@ -69,9 +69,8 @@
 
 - 選出的測試都過之後，`browser` 跑 `pnpm screens <選出的組別> --last-run`，網站的截圖放成 artifact `screens-web`；`ios-tests` 的測試拍的放成 `screens-ios`。選出的組別少拍一張，`browser` 就失敗。runner 沒有中文字體，所以 `browser-tests`、`browser` 都先裝 `fonts-noto-cjk`
 - 合併之後在 `main` 上再跑一次，放的是 `main` 現在的樣子。這一次不取消正在跑的，排隊的只留最新的一個。它也是這兩套測試唯一在合併之後跑的一次：合併佇列不跑它們
-- `comment-web`、`comment-ios` 在 PR 上各留一則留言，連到那次執行的 artifact；之後的推送改同一則。`comment-web` 在檢查失敗時保留前一次的留言。`comment-ios` 在 #1377 期間會用同一則留言標出過卡或 Linux 驗證失敗。一般模擬器測試失敗時，警示連到工作流程的結果。這兩個工作是 PR 的檢查裡僅有的、權杖能寫的：只有 `pull-requests: write`，不取出程式庫、不用任何 action、只讀 GitHub 的工作結果，不拿其他工作的輸出，留言指令寫在工作流程檔裡。fork 來的 PR 權杖本來就只能讀，所以不跑；截圖在那次執行的頁面上
+- PR 說明的 Evidence 附該次執行連結。在執行頁面下方的 Artifacts 下載 `screens-web` 或 `screens-ios`。也可以從 PR 的 Checks 選擇瀏覽器或 iOS 檢查進入執行頁面。過卡及 Linux 重驗的結果見 `ios` 的工作摘要。
 - 沒有讓機器人開 PR 把截圖寫回 `main`：那要有 `contents: write` 的權杖，也要打開「Allow GitHub Actions to create and approve pull requests」
-- `worker/test/workflows.ts` 逐字寫著留言的整個工作（檢查的工作流程裡，只有這兩個工作的權杖能寫）；`worker/test/screens-comment.test.ts` 跑那一行 `gh api`（`gh` 換成假的）
 
 **`checks-ios.yml`：runner、Xcode、模擬器的來源。** 這三個值寫死在工作流程檔，來源是 GitHub 的 [actions/runner-images](https://github.com/actions/runner-images)（2026-12-03 讀）：
 
@@ -190,3 +189,12 @@
 ## 主線完整驗證清單（#1597）
 
 [主線完整驗證清單](verified-checklist.md) 列出同一提交必須通過的工作、情境和電路冷重建條件，以及如何重播舊版清單。
+
+## 候選入口（#1601）
+
+`checks.yml`、`checks-browser.yml`、`checks-ios.yml`、`checks-circuits.yml` 另有 `workflow_call`。四個入口現在都只讀，部署、每晚回歸和 Android 完整過卡的入口照舊。接上父流程前，這些入口不會自行啟動。
+
+- 本庫主線的 `checks-verified.yml` 用 `./.github/workflows/<檔名>` 各呼叫一次，讓父子流程的定義來自同一提交。呼叫前先核實 S 在主線第一父系上。唯一輸入 `candidate` 是固定的 S，40 位小寫十六進位。子流程取出 S 後核對呼叫來源和 HEAD。只有原有的 PR、佇列、推送與手動入口沿用事件預設的 checkout。
+- [可重用流程](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations)會收到呼叫者的事件。候選的 `changes` 一律選全部，包含 iOS 反向測試和四組網站截圖。父流程使用自己的固定併行群組。每個子流程按檔名和本次執行編號分組，不會取消父流程或同輪其他檢查。
+- 父流程依 [V 到 S 的改動](verified-checklist.md)決定是否呼叫電路。分類失敗就停止，只有證實無關才略過。呼叫電路的工作及 `checks-circuits.yml` 都指定 `cache-mode: none`。依 [GitHub 快取權限規則](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching)，呼叫端限制子流程能要求的存取範圍。兩代金鑰、C++ 見證與標準答案仍用同一套冷重建步驟。
+- 父流程在上游失敗後也要核對每個應跑的呼叫。要求工作結果為 `success`，輸出 `passed` 為 `true`，再按 S 的完整驗證清單查同一輪證據。TypeScript 與瀏覽器的三片分別在完成後回報分片內容。彙整按順序核對三個獨立輸出，缺一片或重複都失敗。單一輸出不能授予部署資格。

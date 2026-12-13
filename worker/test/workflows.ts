@@ -26,9 +26,7 @@
 // Level two, the workflows that only run checks, on pull requests and on
 // main: what their jobs run is not written here. They are read by the same
 // reader and held to this: no line with the word "secrets"; a token that can
-// only read (the two jobs that comment on a pull request with the link to
-// its screens can write to pull requests, run none of its code, and are
-// written here exactly: `screensComment`); every action one of a short list
+// only read; every action one of a short list
 // at a fixed commit; no pull_request_target; only cache.yml can save a
 // cache, and only on a push to an allowed branch; the checks main requires are there
 // under their ids; the paths they run by are the lists written here.
@@ -503,63 +501,10 @@ const WITH: Readonly<Record<string, YamlMap>> = {
  */
 const PROOF_PAGE_ARTIFACT: YamlMap = { name: "proof-page", path: "worker/site/proof" };
 
-/**
- * The screens (#859): the browser tests and the iOS check keep the screens
- * they take as an artifact, on a pull request and, after a merge, on main
- * (design/screens/README.md). For each: the job that takes them, what the
- * comment on the pull request calls them, and the directory kept. The iOS
- * one is the job that passes when the job that takes them and the other have.
- */
-const SCREENS = {
-  web: { job: "browser", what: "Screens of the website", path: "${{ runner.temp }}/screens-web" },
-  ios: { job: "ios", what: "Screens of the iPhone app", path: "web/test-output/app/screens-ios" },
-} as const;
-type Screens = keyof typeof SCREENS;
-/**
- * The job that says on a pull request where its screens are, exactly. The
- * two of them are the only jobs of a pull request's checks with a token that
- * can write, so each has what a job with such a token must have: no checkout, no action, no code
- * of the pull request; no outputs from another job, only GitHub's job results;
- * and permission for pull requests alone ("If you specify the access for any
- * of these permissions, all of those that are not specified are set to
- * none", https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#permissions).
- * The values it is given are GitHub's own (a number, a commit, a run's ID),
- * in its env, never in the command. On a pull request from a fork the token
- * could not write whatever the file says, and the job does not run.
- *
- * The mark is after the text: a line that starts with an HTML comment is
- * HTML to the end in GitHub's Markdown, and its link is not a link.
- */
-export const SCREENS_COMMENT_RUN =
-  'id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --jq \'.[] | select(.user.login == "github-actions[bot]" and (.body | contains(env.MARK))) | .id\') && if [ -n "$id" ]; then gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/${id%%[!0-9]*}" --raw-field "body=$BODY $MARK"; else gh api --silent "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --raw-field "body=$BODY $MARK"; fi';
 export const IOS_PROOF_RESULTS = {
   CARD_PROOF: "${{ needs.ios-card-proof.result }}",
   PROOF_VERIFICATION: "${{ needs.ios-card-proof-verify.result }}",
 };
-export const IOS_SCREENS_COMMENT_RUN = String.raw`if [ "$SCREENSHOTS" != success ]; then BODY="[iOS workflow run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"; fi; if [ "$CARD_PROOF" != success ] || [ "$PROOF_VERIFICATION" != success ]; then BODY=$(printf '%s\n\nios-card-proof %s / ios-card-proof-verify %s' "$BODY" "$CARD_PROOF" "$PROOF_VERIFICATION"); fi; ${SCREENS_COMMENT_RUN}`;
-const sameRepositoryPullRequest = "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository";
-const screensComment = (kind: Screens): YamlMap => ({
-  needs: kind === "ios" ? ["ios", "ios-tests", "ios-card-proof", "ios-card-proof-verify"] : SCREENS[kind].job,
-  if: kind === "ios"
-    ? `always() && github.event.pull_request.draft != true && !cancelled() && ${sameRepositoryPullRequest} && (needs.ios.result == 'success' || needs.ios-card-proof.result != 'success' || needs.ios-card-proof-verify.result != 'success')`
-    : sameRepositoryPullRequest,
-  "runs-on": "ubuntu-24.04",
-  "timeout-minutes": "5",
-  permissions: { "pull-requests": "write" },
-  steps: [
-    {
-      name: "Comment on the pull request",
-      env: {
-        GH_TOKEN: "${{ github.token }}",
-        NUMBER: "${{ github.event.pull_request.number }}",
-        MARK: `<!-- screens-${kind} -->`,
-        BODY: `${SCREENS[kind].what} at \${{ github.event.pull_request.head.sha }}: [screens-${kind}](\${{ github.server_url }}/\${{ github.repository }}/actions/runs/\${{ github.run_id }}#artifacts), under Artifacts at the end of the page (design/screens/README.md).`,
-        ...(kind === "ios" ? { SCREENSHOTS: "${{ needs.ios-tests.result }}", ...IOS_PROOF_RESULTS } : {}),
-      },
-      run: kind === "ios" ? IOS_SCREENS_COMMENT_RUN : SCREENS_COMMENT_RUN,
-    },
-  ],
-});
 
 const uses = (action: string): string => `${action}@${ACTIONS[action]!.sha}`;
 const step = (action: string): YamlMap => ({ uses: uses(action), with: WITH[action]! });
@@ -1578,8 +1523,7 @@ function cacheProblems(file: string, text: string): string[] {
  * The workflow that runs the iOS check again, once, when GitHub gave its job
  * no machine (rerun-ios.yml, #869). The one workflow started by workflow_run
  * and the one job whose GITHUB_TOKEN can write to Actions (`actions: write`,
- * which the API of a re-run needs; the two others that can write are
- * `screensComment`'s, to pull requests). That token can also approve, cancel and delete
+ * which the API of a re-run needs). That token can also approve, cancel and delete
  * runs, delete caches and artifacts, and start the workflows started by
  * hand, so what runs with it is written here:
  * two steps, GitHub's checkout at its commit and the script, of main (with
@@ -1678,9 +1622,7 @@ export const ANDROID_FLOW_PATHS: readonly string[] = [
  * iOS check. Their jobs are written out above and must be exactly those, and
  * the files hold printable ASCII only.
  *
- * Level two: what only runs checks on pull requests and on main. No job of
- * theirs is written here but the two that comment (COMMENT_JOBS); they are
- * held to what every workflow is held to (no line with "secrets", the actions
+ * Level two: workflows that only run checks. They are held to the common rules (no line with "secrets", the actions
  * of the list at their commits, `permissions` of the workflow exactly
  * `contents: read`, the `cache-mode` of CACHE_MODE) and to levelTwoProblems.
  * A file with a secret or a token that can write is turned away here, so it
@@ -1690,13 +1632,6 @@ export const LEVEL_ONE: readonly string[] = [STUDIO_DEPLOY_WORKFLOW, "deploy-tes
 export const CHECKS_WORKFLOW = "checks.yml";
 export const LEVEL_TWO: readonly string[] = [ANDROID_FLOW_WORKFLOW, CACHE_WORKFLOW, "checks-browser.yml", "checks-circuits.yml", "checks-ios.yml", CHECKS_WORKFLOW, "pr-description.yml", "watch-test.yml"];
 export const WORKFLOW_FILES: readonly string[] = [...LEVEL_ONE, ...LEVEL_TWO].sort();
-
-/**
- * The one job of a workflow of level two whose token can write: it comments
- * on the pull request with the link to the screens (`screensComment`), and
- * runs none of the pull request's code. By file, which screens.
- */
-const COMMENT_JOBS: Readonly<Record<string, Screens>> = { "checks-browser.yml": "web", "checks-ios.yml": "ios" };
 
 /** The paths a workflow of level two runs by on a pull request (`on.pull_request.paths`), by file. */
 const ON_PATHS: Readonly<Record<string, readonly string[]>> = { [ANDROID_FLOW_WORKFLOW]: ANDROID_FLOW_PATHS, "checks-browser.yml": BROWSER_PATHS, "checks-circuits.yml": CIRCUITS_PATHS, "checks-ios.yml": IOS_PATHS };
@@ -1845,6 +1780,52 @@ const events = (on: Yaml | undefined): string[] => (typeof on === "string" ? [on
 /** The files `hashFiles(...)` names anywhere in `value`: what the keys of the caches a job uses are made from. */
 const hashedIn = (value: Yaml | undefined): string[] => [...JSON.stringify(value ?? null).matchAll(/hashFiles\(([^)]*)\)/g)].flatMap((m) => [...m[1]!.matchAll(/'([^']*)'/g)].map((q) => q[1]!));
 
+/** The jobs that must all succeed for a candidate. PR comments are never evidence. */
+const candidateJobs: Record<string, string[]> = {
+  "checks.yml": ["changes", ...Object.keys(GATED_JOBS)],
+  "checks-browser.yml": ["changes", "browser-tests", "browser"],
+  "checks-ios.yml": ["changes", "ios-tests", "ios-builds", "ios-card-proof-build", "ios-card-proof", "ios-card-proof-verify", "ios"],
+  "checks-circuits.yml": ["circuits"],
+};
+
+function candidateProblems(file: string, doc: YamlMap, jobs: YamlMap): string[] {
+  const required = candidateJobs[file];
+  if (!required) return events(doc.on).includes("workflow_call") ? ["unexpected workflow_call"] : [];
+  const problems: string[] = [];
+  const call = {
+    inputs: { candidate: { type: "string", required: "true" } },
+    outputs: { passed: {
+      description: "All required jobs completed successfully",
+      value: `\${{ ${required.map(id => `jobs.${id}.result == 'success'`).join(" && ")} }}`,
+    } },
+  };
+  const native = file === CHECKS_WORKFLOW
+    ? { pull_request: null, merge_group: { types: ["checks_requested"] }, push: { branches: ["main"] } }
+    : file === "checks-circuits.yml"
+      ? { pull_request: { paths: CIRCUITS_PATHS } }
+      : {
+        pull_request: { types: ["opened", "synchronize", "reopened", "ready_for_review", "converted_to_draft"], paths: ON_PATHS[file] },
+        push: { branches: ["main"], paths: PUSH_BY_PATHS[file] }, workflow_dispatch: null,
+      };
+  if (!same(doc.on, { ...native, workflow_call: call })) problems.push("unexpected triggers or candidate interface");
+  if (!same(Object.keys(jobs).sort(), required.toSorted())) problems.push("unexpected candidate job set");
+  if (!isMap(doc.env) || doc.env.CANDIDATE !== "${{ inputs.candidate }}") problems.push("candidate input is not bound");
+  if (file === CHECKS_WORKFLOW && (!isMap(jobs["typescript-parts"]) || !isMap(jobs["typescript-parts"].strategy))) {
+    problems.push("missing TypeScript matrix");
+  }
+  for (const id of required) {
+    const job = jobs[id];
+    if (!isMap(job) || !Array.isArray(job.steps)) continue;
+    for (const step of job.steps) {
+      if (!isMap(step) || step.uses !== uses("actions/checkout")) continue;
+      if (!isMap(step.with) || step.with.ref !== "${{ inputs.candidate }}" || step.with["persist-credentials"] !== "false") {
+        problems.push(`job ${id}: checkout is not pinned to the candidate`);
+      }
+    }
+  }
+  return problems;
+}
+
 /**
  * The problems of a workflow of level two, beyond those every file is read
  * for (no line with "secrets", the actions, the caches, `permissions` and
@@ -1862,16 +1843,11 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
   if (cacheMode(f) === "write" && !same(doc.on, CACHE_ON)) p(`saves a cache outside the allowed push triggers: ${JSON.stringify(doc.on)}`);
   if (!isMap(doc.jobs) || Object.keys(doc.jobs).length === 0) return [...problems, "no jobs"];
   const jobs = doc.jobs;
+  problems.push(...candidateProblems(f, doc, jobs));
 
-  // A job's token can only read. The one that can write: the job of COMMENT_JOBS, exactly as written above.
-  const screens = COMMENT_JOBS[f];
   for (const [name, job] of Object.entries(jobs)) {
     if (!isMap(job)) {
       p(`job ${name}: not a map`);
-      continue;
-    }
-    if (screens !== undefined && name === `comment-${screens}`) {
-      if (!same(job, screensComment(screens))) p(`job ${name}: not exactly the job in test/workflows.ts: ${JSON.stringify(job)}`);
       continue;
     }
     const permissions = job.permissions;

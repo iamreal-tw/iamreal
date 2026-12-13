@@ -176,9 +176,8 @@ const addFile =
     files[file] = text;
   };
 
-/** The permissions of the job that comments on the pull request, as written there. */
+/** The former PR comment permissions must now be rejected everywhere. */
 const COMMENT_PERMISSIONS = "    permissions:\n      pull-requests: write\n";
-const COMMENT_STEP = "      - name: Comment on the pull request\n";
 
 /** Changes the rules must turn away. 01 to 35 are the review's (#39); the rest are added here. */
 const CHANGES: Record<string, Change[]> = {
@@ -277,20 +276,11 @@ const CHANGES: Record<string, Change[]> = {
   "112 checks-ios.yml with write permissions": [replace(I, "permissions:\n  contents: read\n", "permissions:\n  contents: write\n")],
   "117 an action not in the list in checks-ios.yml": [replace(I, "      - name: Build device-core/ for the simulator\n", `      - uses: maxim-lobanov/setup-xcode@${SHA} # v1.6.0\n      - name: Build device-core/ for the simulator\n`)],
   "121 checks.yml without the required android job": [replace(C, "\n  android:\n", "\n  android-2:\n")],
-  // The screens (#859): kept as an artifact, and a job that comments on the pull request, the one with a token that can write.
+  // The screens (#859, #1601): read-only checks, including on the same repository.
   "402 a path less on main than on a pull request": [replace(B, "      - main\n    paths:\n      - web/**\n", "      - main\n    paths:\n")],
-  "403 the job that comments checks the pull request out": [replace(B, COMMENT_STEP, `      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n        with:\n          persist-credentials: false\n${COMMENT_STEP}`)],
-  "404 the job that comments may write the repository": [replace(B, COMMENT_PERMISSIONS, `${COMMENT_PERMISSIONS}      contents: write\n`)],
   "405 the browser job with the permissions of the job that comments": [replace(B, BROWSER_JOB, `${BROWSER_JOB}${COMMENT_PERMISSIONS}`)],
   "406 the iOS job with the permissions of the job that comments": [replace(I, "    runs-on: xcode-27\n", `    runs-on: xcode-27\n${COMMENT_PERMISSIONS}`)],
-  "407 the job that comments on pull requests from forks too": [replace(B, " && github.event.pull_request.head.repo.full_name == github.repository\n", "\n")],
-  "408 the job that comments writes what the job before it hands on": [replace(I, "[screens-ios](", "${{ needs.ios.outputs.x }} [screens-ios](")],
-  "409 the pull request's title in the command of the job that comments": [replace(B, "        run: id=$(gh api", "        run: echo ${{ github.event.pull_request.title }}; id=$(gh api")],
-  "410 one more step in the job that comments": [replace(I, COMMENT_STEP, `      - run: echo hi\n${COMMENT_STEP}`)],
-  "412 the job that comments under another name": [replace(B, "  comment-web:\n", "  comment:\n")],
   "413 the job that comments in checks.yml": [replace(C, GO_JOB, `  comment-web:\n    runs-on: ubuntu-24.04\n${COMMENT_PERMISSIONS}    steps:\n      - run: echo hi\n${GO_JOB}`)],
-  // The parts of the browser tests (#1034): each runs, and the check passes only when each passed.
-  "449 the job that comments waiting for a part alone": [replace(B, "  comment-web:\n    needs: browser\n", "  comment-web:\n    needs: browser-tests\n")],
   // The merge queue (#180): checks.yml also runs on merge_group, and nothing else does.
   "130 deploy-test.yml also on merge_group": [replace(D, "on:\n  push:\n", `on:\n${MERGE_GROUP}  push:\n`)],
   "135 a job of checks.yml renamed, so the check the ruleset of main requires never reports": [replace(C, GO_JOB, "  golang:\n")],
@@ -531,7 +521,7 @@ const LEVEL_TWO_CHANGES: Record<string, { change: (text: string) => string; prob
   "the workflow's token allowed to read and write more": { change: (t) => t.replace("permissions:\n  contents: read\n", "permissions:\n  contents: read\n  pull-requests: write\n"), problem: (f) => new RegExp(`^${escaped(f)}: permissions is not exactly contents: read`) },
   "the workflow without permissions, so the repository's default": { change: (t) => t.replace("permissions:\n  contents: read\n", ""), problem: (f) => new RegExp(`^${escaped(f)}: permissions is not exactly contents: read`) },
   "a job's token allowed to write": { change: (t) => t.replace(FIRST_STEPS, `\n    permissions:\n      contents: write${FIRST_STEPS}`), problem: (f) => new RegExp(`^${escaped(f)}: job [\\w-]+: permissions other than read`) },
-  "a job's token allowed to comment, in a job that is not the one that comments": { change: (t) => t.replace(FIRST_STEPS, `\n    permissions:\n      pull-requests: write${FIRST_STEPS}`), problem: (f) => new RegExp(`^${escaped(f)}: job [\\w-]+: permissions other than read`) },
+  "a job's token allowed to comment": { change: (t) => t.replace(FIRST_STEPS, `\n    permissions:\n      pull-requests: write${FIRST_STEPS}`), problem: (f) => new RegExp(`^${escaped(f)}: job [\\w-]+: permissions other than read`) },
   "a job's token allowed everything": { change: (t) => t.replace(FIRST_STEPS, `\n    permissions: write-all${FIRST_STEPS}`), problem: (f) => new RegExp(`^${escaped(f)}: job [\\w-]+: permissions other than read`) },
   "an action at a tag": { change: (t) => t.replace(FIRST_STEPS, `${FIRST_STEPS}      - uses: actions/checkout@v7\n`), problem: (f) => new RegExp(`^${escaped(f)}: not an action of the list at its commit`) },
   "an action at a commit that is not the list's": { change: (t) => t.replace(FIRST_STEPS, `${FIRST_STEPS}      - uses: actions/checkout@${SHA} # ${ACTIONS["actions/checkout"]!.version}\n`), problem: (f) => new RegExp(`^${escaped(f)}: not an action of the list at its commit`) },
@@ -963,14 +953,14 @@ test("checks.yml compares the endpoints of the event and gives every check its p
   const changes = jobsOf(C)[CHANGES_JOB]!;
   assert.equal(changes["continue-on-error"], undefined);
   const env = changes.env as Record<string, Yaml>;
-  assert.equal(env.EVENT_NAME, "${{ github.event_name }}");
+  assert.equal(env.EVENT_NAME, "${{ inputs.candidate && 'candidate' || github.event_name }}");
   assert.equal(env.BASE_SHA, "${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}");
   assert.equal(env.HEAD_SHA, "${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}");
   assert.equal(env.MERGE_GROUP_PATH_EXEMPTIONS, "");
   assert.deepEqual(changes.outputs, Object.fromEntries(REQUIRED_CHECKS.map((check) => [check, `\${{ steps.paths.outputs.${check} }}`])));
-  const [checkout, paths] = changes.steps as Record<string, Yaml>[];
+  const [checkout, , paths] = changes.steps as Record<string, Yaml>[];
   assert.equal(checkout!.uses, `actions/checkout@${ACTIONS["actions/checkout"]!.sha}`);
-  assert.deepEqual(checkout!.with, { "persist-credentials": "false", "fetch-depth": "0" });
+  assert.deepEqual(checkout!.with, { "persist-credentials": "false", "fetch-depth": "0", ref: "${{ inputs.candidate }}" });
   assert.equal(paths!.id, "paths");
   assert.equal(paths!.run, `bash ${CHANGED_PATHS_SCRIPT}`);
   assert.equal(paths!["continue-on-error"], undefined);
@@ -987,8 +977,8 @@ test("checks.yml compares the endpoints of the event and gives every check its p
 test("each push to main has its own complete checks run", () => {
   const doc = readYaml(realFiles()[C]!) as Record<string, Yaml>;
   assert.deepEqual(doc.concurrency, {
-    group: "checks-${{ github.event_name == 'push' && format('push-{0}', github.run_id) || github.event.pull_request.number || github.ref }}",
-    "cancel-in-progress": "${{ github.event_name != 'push' }}",
+    group: "checks-${{ inputs.candidate && format('candidate-{0}', github.run_id) || github.event_name == 'push' && format('push-{0}', github.run_id) || github.event.pull_request.number || github.ref }}",
+    "cancel-in-progress": "${{ inputs.candidate == '' && github.event_name != 'push' }}",
   });
 });
 
@@ -2288,6 +2278,15 @@ test("the nightly iOS proof jobs use the same build, runners, evidence and nativ
         }),
     });
     const pr = withoutFlowSelection(jobsOf(I)[job]!);
+    // Nightly always builds its own event SHA. Only the callable check can pin S.
+    const steps = pr.steps as Job[];
+    const at = steps.findIndex(step => String(step.uses).startsWith("actions/checkout@"));
+    assert.ok(at >= 0);
+    assert.equal(steps[at + 1]!.name, "Verify the candidate checkout");
+    steps.splice(at + 1, 1);
+    const options = steps[at]!.with as Job;
+    assert.equal(options.ref, "${{ inputs.candidate }}");
+    delete options.ref;
     if (job === "ios-card-proof-build") {
       assert.equal(definition.if, undefined);
       assert.equal(pr.if, "github.event.pull_request.draft != true");
@@ -2304,7 +2303,7 @@ test("only the iOS reverse tests are skipped by path (#1084)", () => {
   const tests = stepsOf(I, "ios-tests");
   const builds = stepsOf(I, "ios-builds");
   const reverseSteps = [...tests, ...builds, ...stepsOf(I, "ios-card-proof")]
-    .filter(s => !isReport(s))
+    .filter(s => !isReport(s) && s.name !== "Verify the candidate checkout")
     .filter((s) => (s.with as unknown as { name?: string })?.name !== "ios-proof-1" || s.if !== "always()")
     .filter((s) => s.if !== undefined && s.if !== "failure()" && s.if !== "${{ false }}");
   assert.deepEqual(reverseSteps.map((s) => [s.if, s.run]), [
@@ -2353,7 +2352,9 @@ test("only the iOS reverse tests are skipped by path (#1084)", () => {
 
 test("the reader reads the part of YAML the workflows are written in, values as written", () => {
   const doc = readYaml(realFiles()[C]!) as Record<string, Yaml>;
-  assert.deepEqual(doc.on, { pull_request: null, merge_group: { types: ["checks_requested"] }, push: { branches: ["main"] } });
+  const { workflow_call, ...native } = doc.on as Job;
+  assert.ok(workflow_call);
+  assert.deepEqual(native, { pull_request: null, merge_group: { types: ["checks_requested"] }, push: { branches: ["main"] } });
   assert.equal(Object.keys(doc.jobs as object)[0], CHANGES_JOB);
   const browserDoc = readYaml(realFiles()[B]!) as Record<string, Yaml>;
   // `paths`: a list of strings under pull_request, each as written (`**` is no special character in YAML here).
@@ -2619,8 +2620,8 @@ test("only selected browser parts run and the aggregate requires both selection 
   assert.deepEqual(changes.outputs, {
     tests: "${{ steps.paths.outputs.tests }}", screens: "${{ steps.paths.outputs.screens }}", pages: "${{ steps.paths.outputs.pages }}",
   });
-  const [checkout, select] = stepsOf(B, "changes");
-  assert.deepEqual(checkout?.with, { "persist-credentials": "false", "fetch-depth": "0" });
+  const [checkout, , select] = stepsOf(B, "changes");
+  assert.deepEqual(checkout?.with, { "persist-credentials": "false", "fetch-depth": "0", ref: "${{ inputs.candidate }}" });
   assert.equal(select?.id, "paths");
   assert.equal(select?.shell, "bash");
   assert.deepEqual(select?.env, { BASE_SHA: "${{ github.event.pull_request.base.sha }}", HEAD_SHA: "${{ github.event.pull_request.head.sha }}" });
@@ -3673,17 +3674,17 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
   // Other events run every check even with no commits to compare.
   assert.deepEqual(run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: head }).outputs, every("false"));
   assert.deepEqual(run({ EVENT_NAME: "push", BASE_SHA: base, HEAD_SHA: head }).outputs, every("true"));
-  for (const event of ["push", "workflow_dispatch"]) {
+  for (const event of ["push", "workflow_dispatch", "candidate"]) {
     const other = run({ EVENT_NAME: event });
     assert.equal(other.status, 0, other.log);
     assert.deepEqual(other.outputs, every("true"), other.log);
   }
 
   // Run the browser workflow's actual pipeline, including its pipefail on a bad diff.
-  const browser = (event: string, tip: string) => {
+  const browser = (event: string, tip: string, candidate = "") => {
     const output = join(dir, `browser-${n++}`);
     const result = spawnSync("bash", ["-eo", "pipefail", "-c", commandOf(B, "changes", "Select browser tests and their screens")], {
-      cwd: repo, encoding: "utf8", env: { ...gitEnv, GITHUB_EVENT_NAME: event, BASE_SHA: beforeRename, HEAD_SHA: tip, GITHUB_OUTPUT: output },
+      cwd: repo, encoding: "utf8", env: { ...gitEnv, CANDIDATE: candidate, GITHUB_EVENT_NAME: event, BASE_SHA: beforeRename, HEAD_SHA: tip, GITHUB_OUTPUT: output },
     });
     return { status: result.status, output: readFileSync(output, "utf8") };
   };
@@ -3693,6 +3694,7 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
   const beforeRename = commit("include browser selector and admin page");
   move("worker/src/admin/arrange-page.ts", "studio/src/style.ts")();
   const afterRename = commit("a rename between back offices");
+  assert.deepEqual(browser("pull_request", afterRename, afterRename), browser("push", afterRename));
   assert.deepEqual(browser("pull_request", afterRename), { status: 0, output: 'tests=["test:worker:admin test:worker:studio"]\nscreens=studio maintainer\npages=false\n' });
   for (const event of ["push", "workflow_dispatch"]) {
     assert.deepEqual(browser(event, afterRename), { status: 0, output: `tests=${JSON.stringify(browserSelection().parts)}\nscreens=pages card-proof studio maintainer\npages=true\n` });
@@ -4242,4 +4244,72 @@ test("pr-description.yml's command passes a description that names a ticket and 
   const run = (body: string): number | null => spawnSync("bash", ["-c", commandOf(PD, "ticket", "The description names a ticket")], { env: { PATH: process.env.PATH ?? "/usr/bin:/bin", PR_BODY: body, MESSAGE: "m" } }).status;
   for (const body of ["Closes #826", "x\n\nrefs #12\n", "FIXES: #3", "Resolves #9", "Fixes  #4"]) assert.equal(run(body), 0, body);
   for (const body of ["", "no ticket", "Closes 826", "Disrefs #1", "see #826", "Closes #"]) assert.equal(run(body), 1, body);
+});
+
+test("a candidate call pins each checkout to the requested commit before running its code (#1601)", () => {
+  const sha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: REPO, encoding: "utf8" }).trim();
+  const caller = "iamreal-tw/iamreal/.github/workflows/checks-verified.yml@refs/heads/main";
+  for (const file of [C, B, I, CIRCUITS_WORKFLOW]) {
+    const doc = readYaml(realFiles()[file]!) as Record<string, Job>;
+    assert.deepEqual((doc.on!.workflow_call as Job)?.inputs, { candidate: { type: "string", required: "true" } }, file);
+    assert.equal(doc.env!.CANDIDATE, "${{ inputs.candidate }}");
+    for (const job of Object.keys(jobsOf(file))) {
+      const steps = stepsOf(file, job);
+      const at = steps.findIndex(s => s.uses?.startsWith("actions/checkout@"));
+      if (at === -1) {
+        assert.ok(["go", "typescript", "android", "ios"].includes(job), job);
+        continue;
+      }
+      const checkout = steps[at]!.with as unknown as Job;
+      assert.equal(checkout.ref, "${{ inputs.candidate }}");
+      assert.equal(checkout["persist-credentials"], "false");
+      const guard = steps[at + 1]!;
+      assert.equal(guard.if, `github.workflow != '${file.slice(0, -4)}' || inputs.candidate != ''`);
+      assert.equal(guard["continue-on-error"], undefined);
+      const verify = (candidate: string, ref = caller) => spawnSync("bash", ["-e", "-c", guard.run!], {
+        cwd: REPO, env: { PATH: process.env.PATH, CANDIDATE: candidate, GITHUB_WORKFLOW_REF: ref },
+      }).status;
+      assert.equal(verify(sha), 0, job);
+      assert.notEqual(verify(sha, caller.replace("main", "other")), 0, job);
+      for (const wrong of ["", "main", sha.slice(0, 8), SHA, sha.toUpperCase()]) assert.notEqual(verify(wrong), 0, job);
+    }
+  }
+});
+
+test("only the four reviewed checks can be called, with one input and the complete job set (#1601)", () => {
+  for (const file of [C, B, I, CIRCUITS_WORKFLOW]) {
+    for (const [from, to] of [
+      ["        required: true", "        required: false"],
+      ["    inputs:", "    inputs:\n      ref:\n        type: string"],
+      ["  workflow_call:", "  schedule:\n    - cron: '0 1 * * *'\n  workflow_call:"],
+      ["jobs:\n", "jobs:\n  extra:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: true\n"],
+      ["          ref: ${{ inputs.candidate }}", "          ref: main"],
+      ["  contents: read", "  contents: write"],
+    ] as const) {
+      const files = realFiles();
+      replace(file, from, to)(files);
+      assert.ok(workflowProblems(files).length, file + " " + to);
+    }
+  }
+  for (const file of ["pr-description.yml", "watch-test.yml", F]) {
+    const files = realFiles();
+    replace(file, "\non:\n", "\non:\n  workflow_call:\n")(files);
+    assert.ok(workflowProblems(files).length, file);
+  }
+});
+
+test("candidate matrix receipts require each distinct successful part in its slot (#1601)", () => {
+  for (const [file, job, parts] of [
+    [C, "typescript", ["1/3", "2/3", "3/3"]],
+    [B, "browser", ["test:ui:1", "test:ui:2", "test:e2e test:worker:pages test:worker:admin test:worker:studio"]],
+  ] as const) {
+    const run = commandOf(file, job, "Require all three candidate parts");
+    const result = (values: readonly string[]) => spawnSync("bash", ["-e", "-c", run], {
+      env: Object.fromEntries(values.map((v, i) => ["PART" + i, v])),
+    }).status;
+    assert.equal(result(parts), 0);
+    for (const i of [0, 1, 2]) {
+      for (const bad of ["", "failure", parts[(i + 1) % 3]!]) assert.notEqual(result(parts.map((v, j) => i === j ? bad : v)), 0);
+    }
+  }
 });

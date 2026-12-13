@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "workflows": {
     "checks.yml": {
       "changes": ["Which checks the changed paths call for"],
@@ -9,7 +9,7 @@
       "typescript-parts (1/3, studio:typecheck studio:test)": ["The other checks of this part, one after the other", "worker/ test, this part's share of the test files"],
       "typescript-parts (2/3, web:typecheck web:test)": ["The other checks of this part, one after the other", "worker/ test, this part's share of the test files"],
       "typescript-parts (3/3, protocol:typecheck protocol:test worker:typecheck)": ["The other checks of this part, one after the other", "worker/ test, this part's share of the test files"],
-      "typescript": ["Every part passed"],
+      "typescript": ["Every part passed", "Require all three candidate parts"],
       "device-core": ["cargo test, including C proofs for G2 and G3"],
       "android-apk": ["gradlew build"],
       "android-jvm": ["gradlew test"],
@@ -20,7 +20,7 @@
       "browser-tests (test:ui:1)": ["ui-1", "release-wasm"],
       "browser-tests (test:ui:2)": ["ui-2"],
       "browser-tests (test:e2e test:worker:pages test:worker:admin test:worker:studio)": ["e2e", "card-proof", "visitor", "admin", "studio", "proof-log"],
-      "browser": ["Every part passed", "screens:web"]
+      "browser": ["Every part passed", "Require all three candidate parts", "screens:web"]
     },
     "checks-ios.yml": {
       "changes": ["Which checks the changed paths call for"],
