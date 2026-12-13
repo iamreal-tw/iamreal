@@ -178,6 +178,13 @@ pnpm screens pages    # 只拍訪客的頁面，一分鐘以內
 | `studio-publish-retry-1024.png`、`studio-publish-retry-1440.png`、`studio-publish-retry-1920.png` | 查詢後可重試同一次發布 | 實作版 |
 | `studio-publish-mail-1024.png`、`studio-publish-mail-1440.png`、`studio-publish-mail-1920.png` | 上架結果已確認，通知信寄送失敗 | 實作版 |
 | `studio-publish-listed-1024.png`、`studio-publish-listed-1440.png`、`studio-publish-listed-1920.png` | 已上架的作品，鍵盤焦點在公開卡面連結 | 實作版 |
+| `studio-unlist-confirm-1024.png`、`studio-unlist-confirm-1440.png`、`studio-unlist-confirm-1920.png` | 設計師確認下架，顯示選用張數與影響 | 實作版 |
+| `studio-unlist-unknown-1024.png`、`studio-unlist-unknown-1440.png`、`studio-unlist-unknown-1920.png` | 暫時查不到選用張數時仍可確認下架 | 實作版 |
+| `studio-unlist-pending-1024.png`、`studio-unlist-pending-1440.png`、`studio-unlist-pending-1920.png` | 下架結果未明，先查詢 | 實作版 |
+| `studio-unlist-retry-1024.png`、`studio-unlist-retry-1440.png`、`studio-unlist-retry-1920.png` | 查到仍在架，重試同一次下架 | 實作版 |
+| `studio-unlist-done-1024.png`、`studio-unlist-done-1440.png`、`studio-unlist-done-1920.png` | 自行下架後的作品詳情 | 實作版 |
+| `studio-unlist-wall-1024.png`、`studio-unlist-wall-1440.png`、`studio-unlist-wall-1920.png` | 作品牆列出自行下架的作品 | 實作版 |
+| `studio-unlist-held-1024.png`、`studio-unlist-held-1440.png`、`studio-unlist-held-1920.png` | 自行下架後又受限制，作品牆優先標示限制 | 實作版 |
 | `studio-work-in-review-desktop.png`、`studio-work-in-review-phone.png` | 一件作品，送審中 | 實作版 |
 | `studio-work-returned-desktop.png`、`studio-work-returned-phone.png` | 同一件作品，被退回 | 實作版 |
 | `studio-works-listed-desktop.png`、`studio-works-listed-phone.png` | 登入之後，有一件已上架的作品 | 實作版 |
