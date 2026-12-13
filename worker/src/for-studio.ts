@@ -30,6 +30,10 @@ function validOperationOnFace(query: Unlisting, extra: string[] = []): boolean {
     && Object.keys(query).every(key => ["designer", "code", "operation", "version", ...extra].includes(key));
 }
 
+function validRename(query: Rename): boolean {
+  return validOperationOnFace(query, ["name"]) && isWords(query.name, NAME_MOST);
+}
+
 function validRelist(query: RelistQuery, extra: string[] = []): boolean {
   return !!query && isDesigner(query.designer) && query.designer !== OFFICIAL && isFaceCode(query.code)
     && Number.isSafeInteger(query.version) && query.version > 0
@@ -88,7 +92,7 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
   }
 
   async rename(query: Rename): Promise<RenameStatus> {
-    if (!publicationEdition(this.env) || !validOperationOnFace(query, ["name"]) || !isWords(query.name, NAME_MOST)) return { result: "refused" };
+    if (!publicationEdition(this.env) || !validRename(query)) return { result: "refused" };
     try {
       return await facesOf(this.env).renameByDesigner(query);
     } catch {
@@ -97,7 +101,7 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
   }
 
   async renameStatus(query: Rename): Promise<RenameStatus> {
-    if (!validOperationOnFace(query, ["name"]) || !isWords(query.name, NAME_MOST)) return { result: "refused" };
+    if (!validRename(query)) return { result: "refused" };
     try {
       return await facesOf(this.env).renameStatus(query);
     } catch {

@@ -496,7 +496,15 @@ test("rename appends one update, surviving same-second retries, stale names and 
   assert.equal((await changeName(rename(asked, code, 4, "冬"))).result, "refused");
   assert.equal((await restore(grant)).result, "written");
   const text = await history();
-  assert.equal(JSON.parse(text.trim().split("\n").at(-1)!).name, asked.name);
+  // The pre-update reader skips unknown actions and compares every list field on relisting.
+  const lines = text.trim().split("\n").map(raw => JSON.parse(raw));
+  const lists = lines.filter(line => line.action === "list" && line.code === code);
+  assert.equal(lists.length, 2);
+  assert.deepEqual(lists[1], { ...lists[0], time: lists[1].time });
+  const legacy = lines.filter(line => line.action !== "update").map(line => JSON.stringify(line)).join("\n") + "\n";
+  assert.deepEqual(facesOfLines(legacy).find(f => f.code === code), { ...original, listedAt: lists[1].time });
+  mkdirSync(new URL("../test-output/studio-publish/", import.meta.url), { recursive: true });
+  writeFileSync(new URL("../test-output/studio-publish/rename.jsonl", import.meta.url), text);
   const now = (await worker.faces.now()).faces.find(f => f.code === code)!;
   assert.deepEqual(facesOfLines(text).find(f => f.code === code), now);
   assert.equal(now.name, "秋");
@@ -512,12 +520,12 @@ test("rename reconciles an interrupted append after restart and never revives an
   const check = () => rpc<{ result: string }>("rename-status", query);
   await worker.faces.failWrites("before");
   try {
-    assert.equal((await changeName(query)).result, "not_written");
+    assert.equal((await changeName(query)).result, "recover");
   } finally {
     await worker.faces.failWrites(false);
   }
   assert.equal(await history(), before);
-  assert.equal((await check()).result, "not_written");
+  assert.equal((await check()).result, "recover");
   await worker.faces.failWrites("unconfirmed");
   try {
     assert.equal((await changeName(query)).result, "unavailable");
@@ -535,6 +543,34 @@ test("rename reconciles an interrupted append after restart and never revives an
   await worker.restart();
   assert.deepEqual(await check(), { result: "written", version: 3, name: "丙" });
   assert.equal((await changeName(query)).name, "丙");
+});
+
+test("rename still reconciles if its PUT lands after the first recovery read", async () => {
+  const asked = work();
+  const first = await publish(asked);
+  assert.ok(first.came === "listed");
+  const query = rename(asked, first.code, 1, "春");
+  const old = await history();
+  await worker.faces.failWrites("unconfirmed");
+  try {
+    assert.equal((await changeName(query)).result, "unavailable");
+  } finally {
+    await worker.faces.failWrites(false);
+  }
+  const next = await history();
+  await worker.putFile(FACES_KEY, old, FACES_CACHE, FACES_TYPE);
+  await worker.restart();
+  await worker.faces.setCategory("other", "其他", 4, []);
+  assert.equal((await worker.faces.now()).faces.find(f => f.code === first.code)?.name, asked.name);
+  await worker.putFile(FACES_KEY, next, FACES_CACHE, FACES_TYPE);
+  assert.equal((await changeName(query)).result, "written");
+  assert.equal(await history(), next);
+  await worker.deleteFile(FACES_KEY);
+  try {
+    assert.deepEqual(await rpc("rename-status", query), { result: "unavailable" });
+  } finally {
+    await worker.putFile(FACES_KEY, next, FACES_CACHE, FACES_TYPE);
+  }
 });
 
 test("rename validates the actual bytes, original receipt, owner, exact intent and Unicode name", async () => {

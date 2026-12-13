@@ -251,13 +251,13 @@ async function showWork(
     const takedownSent = typeof listedAt === "string" && work.takedownFor === listedAt;
     const wallFilter = new URL(asked.request.url).searchParams.get("state");
     const selfUnlist = !!await publicationTerms(asked.env);
+    if (selfUnlist && listing?.result === "processing" && listing.unlistVersion && Number.isSafeInteger(listing.unlistVersion)) {
+      return page(200, unlistPage(asked.setting, work, listing.unlistVersion, wallQuery(wallFilter), "pending"));
+    }
     const renaming = selfUnlist && await accounts.pendingRename(token, work.id, time);
     if (renaming) return page(200, renamePage(asked.setting, work, wallQuery(wallFilter), { ...renaming, retry: false }));
     if (selfUnlist && await accounts.pendingRelist(token, work.id, time)) {
       return page(status, publicationPage(asked.setting, work, "pending", wallQuery(wallFilter)));
-    }
-    if (selfUnlist && listing?.result === "processing" && listing.unlistVersion && Number.isSafeInteger(listing.unlistVersion)) {
-      return page(200, unlistPage(asked.setting, work, listing.unlistVersion, wallQuery(wallFilter), "pending"));
     }
     const body = workPage(asked.setting, work, problem, {
       previewAccount: asked.previewAccount, designer: asked.designer, wallFilter, topics: choices, works, statuses, takedownSent,
@@ -300,13 +300,14 @@ async function rename(asked: WorkRequest, { token }: Designer, work: Work): Prom
     return page(200, renamePage(setting, work, query, { ...pending, retry: false }));
   }
   const status = await listingStatus(env, work.id, { token, time: now().getTime() });
-  if (status.result !== "written" || status.current.state !== "listed" || !status.renameVersion ||
-      !Number.isSafeInteger(status.renameVersion) || status.renameVersion < 1) return post ? refused() : seeOther(detail);
-  const version = status.renameVersion;
-  if (!form) return page(200, renamePage(setting, work, query, { version }));
+  if (status.result !== "written" || status.current.state !== "listed" || !status.rename ||
+      !Number.isSafeInteger(status.rename.version) || status.rename.version < 1 ||
+      !isWords(status.rename.name, WORK_NAME_MOST)) return post ? refused() : seeOther(detail);
+  const { version } = status.rename;
+  if (!form) return page(200, renamePage(setting, work, query, status.rename));
   if (form.get("version") !== String(version)) return refused();
   const name = form.get("name");
-  if (!isWords(name, WORK_NAME_MOST)) return page(400, renamePage(setting, work, query, { version, invalid: name ?? "" }));
+  if (!isWords(name, WORK_NAME_MOST)) return page(400, renamePage(setting, work, query, { ...status.rename, invalid: name ?? "" }));
   const { code } = work.listed;
   const operation = await renameOperation(work.id, designer, code, version, name);
   const change = { designer, code, version, name, operation };

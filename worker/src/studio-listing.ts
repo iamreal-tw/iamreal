@@ -81,20 +81,21 @@ export type CurrentListing =
 
 /** Version counts public listing changes of this face, including same-second changes. */
 export type ListingStatus =
-  | { readonly result: "written"; readonly first: Omit<Extract<StudioListing, { came: "listed" }>, "came">; readonly version: number; readonly current: CurrentListing; readonly renameVersion?: number }
+  | { readonly result: "written"; readonly first: Omit<Extract<StudioListing, { came: "listed" }>, "came">; readonly version: number; readonly current: CurrentListing; readonly rename?: { readonly version: number; readonly name: string } }
   | { readonly result: "processing"; readonly unlistVersion?: number }
   | { readonly result: "not_written" | "partial" | "unknown" | "unavailable" };
 
-/** Only the owner and this round's operation cross the unlisting boundary. */
-export interface Unlisting {
+interface FaceOperation {
   readonly designer: string;
   readonly code: string;
   readonly version: number;
   readonly operation: string;
 }
 
-/** Counts list, unlist and update lines of this face, independent of the clock. */
-export type Rename = Unlisting & { readonly name: string };
+/** Version counts only list and unlist lines of this face. */
+export type Unlisting = FaceOperation;
+/** Version counts list, unlist and update lines of this face, independent of the clock. */
+export type Rename = FaceOperation & { readonly name: string };
 export type RenameStatus =
   | { readonly result: "written" | "stale"; readonly version: number; readonly name: string }
   | { readonly result: "not_written" | "recover" | "refused" | "unavailable" };

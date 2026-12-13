@@ -549,6 +549,43 @@ test("relisting recovers the original grant after a lost append without another 
   });
 });
 
+test("rename pairs the current public name with its version even when the private read came first", async () => {
+  await studio.setSettings(enabled);
+  await studio.setBackEnd(null);
+  const path = await draft();
+  assert.equal((await post(path + "/submit", consent)).status, 303);
+  const at = time.toISOString().replace(".000Z", "Z");
+  const first = { at, code: "d-standin0", series: null, picture: `faces/${createHash("sha256").update(picture).digest("hex")}.png` };
+  const current = { state: "listed", at, canRestore: false };
+  await studio.setSettings({ ...enabled, TEST_STATUS: { result: "written", first, current, version: 1, rename: { version: 2, name: "夏夜" } } });
+  try {
+    const form = await page(path + "/rename");
+    assert.ok(form.includes('name="version" value="2"') && form.includes('name="name" value="夏夜"'));
+  } finally {
+    await studio.setSettings(enabled);
+  }
+});
+
+test("a pending unlisting stays reachable while a rename is unresolved", async () => {
+  await withWorkers(async backEnd => {
+    const path = await draft();
+    await post(path + "/submit", consent);
+    await backEnd.faces.failWrites("before");
+    try {
+      await post(path + "/rename", { version: "1", name: "夏夜" });
+      await post(path + "/takedown", { version: "1", action: "confirm" });
+    } finally {
+      await backEnd.faces.failWrites(false);
+    }
+    assert.ok((await page(path)).includes(path + "/takedown"));
+    assert.equal((await post(path + "/takedown", { version: "1", action: "retry" })).status, 303);
+    const pending = await page(path);
+    const operation = /name="operation" value="([0-9a-f]+)"/.exec(pending)![1]!;
+    assert.equal((await post(path + "/rename", { operation, action: "check" })).status, 409);
+    assert.ok(!(await page(path)).includes(path + "/rename"));
+  });
+});
+
 test("rename is owner-only, requires the current listed version and preserves the private detail after a lost reply", async () => {
   await withWorkers(async backEnd => {
     const path = await draft();

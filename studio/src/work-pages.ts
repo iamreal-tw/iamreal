@@ -779,7 +779,7 @@ export function workPage(
     const current = listing?.result === "written" ? listing.current : undefined;
     const state = listing ? current?.state ?? "unknown" : wallState(work, statuses?.get(work.id));
     return listedWorkPage(setting, { ...work, listed: work.listed }, {
-      canRename: selfUnlist && state === "listed" && listing?.result === "written" && !!listing.renameVersion,
+      canRename: selfUnlist && state === "listed" && listing?.result === "written" && !!listing.rename,
       canRestore: selfUnlist && current?.canRestore === true && current.credit === "@" + previewAccount,
       unlistVersion: selfUnlist && listing?.result === "written" ? listing.version : undefined,
       active: state === "listed", proofs, takedownSent, designer, owner: previewAccount, query: wallQuery(wallFilter),
@@ -982,7 +982,7 @@ ${publication ? "" : html`<p class="note">送審之後不能修改。審核的�
 }
 
 export function renamePage(setting: StudioSetting, work: Work, query: string, state:
-  | { version: number; invalid?: string }
+  | { version: number; name: string; invalid?: string }
   | { operation: string; name: string; retry: boolean }
   | { refused: true }): string {
   const path = `/works/${work.id}`;
@@ -1000,7 +1000,7 @@ ${state.retry ? html`<button type="submit" name="action" value="retry">重試這
 <form method="post" action="${action}">
 <input type="hidden" name="version" value="${state.version}">
 <label for="new-name">作品名稱</label>
-<input id="new-name" type="text" name="name" value="${state.invalid ?? work.name}" required aria-describedby="name-hint"${state.invalid !== undefined ? html` aria-invalid="true" autofocus` : ""}>
+<input id="new-name" type="text" name="name" value="${state.invalid ?? state.name}" required aria-describedby="name-hint"${state.invalid !== undefined ? html` aria-invalid="true" autofocus` : ""}>
 <p id="name-hint"${state.invalid !== undefined ? html` class="problem" role="alert"` : html` class="note"`}>${hint}</p>
 <button type="submit">確認改名</button>
 </form>`}
