@@ -153,12 +153,13 @@ python3 -I -B .github/workflows/verified_rehearsal.py inspect "$RUN_ID"
 - `reconcile` 回報 `running`、`pending`、`action` 和 `reason`。`dispatch` 表示漏送，須從主線重新啟動手動演練。`wait` 表示尚有工作執行或已排隊。`stop` 時先看原因。排隊遭取消且 API 證實沒有任何工作的父流程不算已啟動。這個例外不能用來推定 Android 被取代。
 - `inspect` 讀已結束的手動演練。回查同一個 S 的計畫、清單版號、當輪演練基準 `base`、冷重建決定、子工作集合與原生 Android 來源。拒絕空跑、部分重跑、未完成、失敗和證據不足的輪次。未登記正式入口期間，完整查證 `exact` 仍回不明。演練的結果永遠有 `rehearsal: true`、`eligible: false`。
 - `wait_seconds` 從該次執行的 `created_at` 到 `run_started_at`。`execution_seconds` 從 `run_started_at` 到最後一項工作結束，含工作間的等待。在彙整工作內只量到上游工作結束，事後回查才含彙整本身。兩者都不是 runner 計費時間。
+- 事後 `inspect` 另列本輪建立 `created_at`、首項工作開始 `first_job_started_at`、前一輪最後工作結束 `previous_completed_at` 和來源 `previous_run_id`。以前一輪實際結束時間為準，取同一入口在本輪首項工作開始前（含同秒）最後結束的一輪，包含失敗，不把空的等待位置當成一輪。首輪或無法核實前一輪時，前輪欄位為 `null`。這些時間只供觀察交接，不能用來選擇基準或推論取消原因。
 
 #### 如何核實演練紀錄
 
 1. 核對 `select` 的主線上限、事件提交及是否開始。已啟動的演練不改 SHA。主線有較新的提交但還沒有可接手的通知時，先跑完已收到的這版。新的通知進來不會取消這輪。
 2. `verified-plan` 回查較早的成功演練。從當輪 V 到 S 重算累計改動。首次沒有演練基準時從根冷重建。免重建的版本回查當時的 V，直到有獨立冷重建證據。找不到紀錄或無法重現就停止。正式 `latest` 的不明不會被用作演練基準。
-3. 演練只採相同 S 的 Android 原生推送，執行中每分鐘再查，最多再查 15 次。缺片、取消、失敗、逾時或 API 不可讀都停下。演練的 `verified-plan.outputs.android` 取自 `steps.freeze.outputs.action`，只有採用原生結果的 `use` 或停止的 `stop`。步驟名稱另記 `android=run_id.attempt`。沒有補驗工作，也不會把未知的補驗狀態改寫成尚未補驗。
+3. 演練只採相同 S 的 Android 原生推送，執行中每分鐘再查，最多等待 45 分鐘。最後一次查詢本身可能跨過期限，規劃工作另限 60 分鐘。只有本輪實際等滿才標記等待逾時，回查舊基準不輪詢。缺片、取消、失敗、逾時或 API 不可讀都停下。演練的 `verified-plan.outputs.android` 取自 `steps.freeze.outputs.action`，只有採用原生結果的 `use` 或停止的 `stop`。步驟名稱另記 `android=run_id.attempt`。沒有補驗工作，也不會把未知的補驗狀態改寫成尚未補驗。
 4. 對照四個子流程的 `result`、`passed` 和本輪嘗試下的全部工作。只有電路確定無關時可以略過。核對兩組三片矩陣及候選取出的步驟。瀏覽器 API 每片只列一個測試迴圈，情境對應由 S 的清單契約核對。彙整另從本輪下載 `screens-web`，逐一核對檔名和 PNG 檔頭，不執行產物內容。事後回查以這一步驟與工作明細為據，無法從步驟名稱重現每張圖片的內容。
 5. 上游失敗也要看 `verified` 的摘要。父流程不能等待自己結束，不能自行宣布正式採認。合入預設分支後要用真實手動演練確認計畫步驟的展開、子工作前綴、略過電路的名稱、API 可讀範圍、等待時間及原流程仍能運作。核實前不登記正式 ID。若要啟用補驗，另外核實自查排除、取消歸因、保存期和索引進度。
 
