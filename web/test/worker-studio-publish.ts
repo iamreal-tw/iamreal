@@ -1,5 +1,6 @@
 // The publication rehearsal, including an edit made before the deferred script takes over.
 import assert from "node:assert/strict";
+import { STUDIO_DESKTOP_WIDTHS } from "./screen-list.ts";
 import { unlist } from "./worker-studio-unlist.ts";
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
@@ -12,18 +13,22 @@ import { ALICE, HOST, loads, register, waitForWorkSave, withStudio, workRevision
 await withStudio("worker-studio-publish", async ctx => {
   const { studio, page, ORIGIN, out, baseline, width, screens } = ctx;
   // Full-page screenshots reset the scroll position of the submission pane.
-  async function confirmation(view: "missing" | "noscript" | "rights") {
-    for (const w of [1024, 1440, 1920]) {
+  async function confirmation(view: "missing" | "noscript" | "rights" | "relist") {
+    for (const w of STUDIO_DESKTOP_WIDTHS) {
       await width(w);
       assert.equal(await ctx.sideways(), 0);
-      await page.eval('document.querySelector("#work-confirm").scrollIntoView({ block: "end" })');
+      const block = view === "relist" ? "center" : "end";
+      await page.eval(`document.querySelector("#work-confirm").scrollIntoView({ block: "${block}" })`);
       // Poll from the test process: the no-script page cannot run animation callbacks.
       await page.waitFor(`(() => {
         const form = document.querySelector("#work-confirm").getBoundingClientRect();
         return form.top >= 0 && form.bottom <= innerHeight + 1;
       })()`, w + ": both checks and the publication button are visible together");
       const { data } = await page.send("Page.captureScreenshot", { format: "png" });
-      writeFileSync(join(screens, `studio-publish-${view}-${w}.png`), Buffer.from(data, "base64"));
+      const name = view === "relist" ? "relist-rights" : "publish-" + view;
+      const bytes = Buffer.from(data, "base64");
+      assert.equal(bytes.readUInt32BE(16), w);
+      writeFileSync(join(screens, `studio-${name}-${w}.png`), bytes);
     }
     await width(1440);
   }
@@ -141,5 +146,5 @@ await withStudio("worker-studio-publish", async ctx => {
   await baseline("publish-mail", { error: "[role=alert]" });
   await loads(page, () => page.click('main a[href^="/works/"]'));
   await baseline("publish-listed", { focus: 'a[href*="/faces/d-standin0"]' });
-  await unlist(ctx, settings);
+  await unlist(ctx, settings, () => confirmation("relist"));
 });

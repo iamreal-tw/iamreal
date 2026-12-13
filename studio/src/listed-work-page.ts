@@ -26,6 +26,7 @@ interface Details {
   proofs?: readonly FaceProof[] | null;
   takedownSent: boolean;
   unlistVersion?: number;
+  canRestore: boolean;
   designer?: string;
   owner: string | null;
   query: string;
@@ -101,7 +102,9 @@ ${owner ? html`<dl><dt>設計師</dt><dd>${active && designer ? html`<a href="${
 ${details.fields}
 <p class="note">這裡顯示的是作品首次上架時的系列和分類。</p>
 </section>
-${active ? publicLinks(setting, work, details) : html`<p class="note">${details.state}</p><a href="/works/${work.id}${details.query}">查詢上架結果</a>`}
+${active ? publicLinks(setting, work, details) : html`<p class="note">${details.state}</p>
+${details.canRestore ? html`<p><a id="relist" href="/works/${work.id}/relist${details.query}">重新上架</a></p>` : ""}
+<a href="/works/${work.id}${details.query}">查詢上架結果</a>`}
 </div>
 </div>
 </div>`, { workspace: true, editor: true });

@@ -426,6 +426,10 @@ export class Faces extends DeployedFaces {
     this.addColumns();
   }
 
+  testForgetPublication(code: string): void {
+    this.ctx.storage.sql.exec("DELETE FROM face_publications WHERE code = ?", code);
+  }
+
   /** Seed self-removal or legacy records without exposing a studio mutation. */
   testBeforeReasons(code: string, actor: string | null): void {
     if (actor === "designer" || actor === "unknown") {
@@ -1247,6 +1251,8 @@ export default {
     if (route === "POST /__test/studio/review-counts") {
       return json(await new ForStudio(ctx, deployedEnv).reportReviewCounts(await request.json() as never));
     }
+    if (route === "POST /__test/faces/self-relist") return json(await new ForStudio(ctx, deployedEnv).relist(await request.json() as never));
+    if (route === "POST /__test/faces/relist-status") return json(await new ForStudio(ctx, deployedEnv).relistStatus(await request.json() as never));
     if (route === "POST /__test/faces/self-unlist") return json(await new ForStudio(ctx, deployedEnv).unlist(await request.json() as never));
     if (route === "POST /__test/faces/unlist-status") return json(await new ForStudio(ctx, deployedEnv).unlistStatus(await request.json() as never));
     if (route === "POST /__test/faces/publication-status") return json(await new ForStudio(ctx, deployedEnv).publicationStatus(await request.json() as never));
@@ -1272,6 +1278,10 @@ export default {
     }
     if (route === "POST /__test/faces/before-designers") {
       await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testBeforeDesigners();
+      return new Response(null, { status: 204 });
+    }
+    if (route === "POST /__test/faces/forget-publication") {
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testForgetPublication(await request.text());
       return new Response(null, { status: 204 });
     }
     if (route === "POST /__test/faces/before-reasons") {
