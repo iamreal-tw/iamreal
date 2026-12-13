@@ -194,6 +194,7 @@ jobs:
         id: paths
         run: bash .github/workflows/changed-paths.sh
 
+  # Each Mac builds its own device-core for the selected SDK and features.
   ios-tests:
     needs: changes
     runs-on: xcode-27

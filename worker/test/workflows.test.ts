@@ -2245,8 +2245,14 @@ test("the iOS check still runs the regular simulator tests and uploads screensho
   for (const job of ["ios-tests", "ios-builds", "ios-card-proof-build"]) {
     const core = stepsOf(I, job).find((step) => step.run === "./build-core.sh simulator");
     assert.ok(core, `${job} builds the simulator's core`);
+    assert.equal(jobsOf(I)[job]!["runs-on"], "xcode-27");
+    assert.equal(core["working-directory"], "ios");
+    assert.equal(core["continue-on-error"], undefined);
     assert.equal(core.if, undefined);
   }
+  assert.deepEqual(stepsOf(I, "ios-builds").filter(step => step.run === "./build-core.sh device"), [
+    { name: "Build device-core/ for the iPhone", "working-directory": "ios", run: "./build-core.sh device" },
+  ]);
 
   const { on } = readYaml(realFiles()[I]!) as { on: Record<string, { paths: string[] }> };
   for (const event of ["pull_request", "push"]) {
