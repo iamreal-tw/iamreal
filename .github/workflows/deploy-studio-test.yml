@@ -13,12 +13,12 @@
 # other, it holds nothing of the test build), then hands it on as an
 # artifact.
 #
-# "deploy" uploads that build as it is. Only its last step has the token
+# "deploy" uploads that build as it is. Only its upload step has the token
 # (the repository's CLOUDFLARE_API_TOKEN_STUDIO_TEST and
 # CLOUDFLARE_ACCOUNT_ID). Before that step the job runs the pinned actions,
 # npm installing pnpm before the repository is checked out, and pnpm
 # installing the packages of the lockfile with no install script and no
-# .pnpmfile.cjs; it runs no script of the repository. What it still trusts:
+# .pnpmfile.cjs; it runs no script of the repository. The receipt follows without the token. What it still trusts:
 # the pinned actions; pnpm 10.16.1 as npm's registry serves it (no hash is
 # checked); the packages of pnpm-lock.yaml, wrangler among them, as
 # pnpm-workspace.yaml and the lockfile describe them; and studio/wrangler.jsonc,
@@ -43,6 +43,10 @@ concurrency:
   group: deploy-studio-test
   cancel-in-progress: false
 
+# Only the existing push can deploy. A future caller must supply the exact verified commit.
+env:
+  DEPLOY_SHA: ${{ github.event_name == 'push' && github.sha || inputs.verified_sha }}
+
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -51,6 +55,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ env.DEPLOY_SHA }}
+      - name: Check the deployment commit
+        id: source
+        run: test "${#DEPLOY_SHA}" = 40 && [[ "$DEPLOY_SHA" =~ ^[0-9a-f]+$ ]] && test "$(git rev-parse HEAD)" = "$DEPLOY_SHA"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22.23.4
@@ -63,12 +71,13 @@ jobs:
         run: node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/studio-build"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: studio-build
+          name: studio-build-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/studio-build
           if-no-files-found: error
 
   deploy:
     needs: build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'iamreal-tw/iamreal'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -83,11 +92,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ env.DEPLOY_SHA }}
+      - name: Check the deployment commit
+        id: source
+        run: test "${#DEPLOY_SHA}" = 40 && [[ "$DEPLOY_SHA" =~ ^[0-9a-f]+$ ]] && test "$(git rev-parse HEAD)" = "$DEPLOY_SHA"
       - name: Install wrangler
         run: pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-studio
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: studio-build
+          name: studio-build-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/studio-build
       # The build's index.js as it is (--no-bundle), with the bindings of studio/wrangler.jsonc. The
       # arguments are uploadArgs of studio/scripts/deploy.ts; --env-file=/dev/null keeps wrangler
@@ -97,8 +110,24 @@ jobs:
       # prints goes through the awk of deploy-test.yml: the values of the Worker's settings at
       # Cloudflare are not shown in this public log (#903).
       - name: Upload to iamreal-studio-test
+        id: upload
         working-directory: studio
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "::notice::No CLOUDFLARE_API_TOKEN_STUDIO_TEST yet, so the studio is not deployed (studio/README.md)"; else set -o pipefail; WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true node_modules/.bin/wrangler deploy "$RUNNER_TEMP/studio-build/index.js" --no-bundle --config wrangler.jsonc --env test --experimental-provision=false --env-file=/dev/null 2>&1 | awk '!hidden && /differs from the remote configuration/ { hidden = 1; print; fflush(); next } !hidden { print; fflush(); next } { gsub(/\033\[[0-9;]*m/, "") } /^ *Uploading the Worker will override the remote configuration/ { hidden = 0; print; fflush(); next } { if ($0 ~ /^[ +~-]*$/ || $0 ~ /^[ +~-]*([A-Za-z0-9_.-]+:[ ])?[{[]$/ || $0 ~ /^[ +~-]*[]}],?$/) print; else if (match($0, /^[ +~-]*[A-Za-z0-9_.-]+:[ ]/)) print substr($0, 1, RLENGTH) "(value not shown)"; else print "  (line not shown)"; fflush() }'; fi
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/deploy.jsonl
+        run: if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "not_configured=true" >> "$GITHUB_OUTPUT"; echo "::notice::No CLOUDFLARE_API_TOKEN_STUDIO_TEST yet, so the studio is not deployed (studio/README.md)"; else set -o pipefail; WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true node_modules/.bin/wrangler deploy "$RUNNER_TEMP/studio-build/index.js" --no-bundle --config wrangler.jsonc --env test --experimental-provision=false --env-file=/dev/null 2>&1 | awk '!hidden && /differs from the remote configuration/ { hidden = 1; print; fflush(); next } !hidden { print; fflush(); next } { gsub(/\033\[[0-9;]*m/, "") } /^ *Uploading the Worker will override the remote configuration/ { hidden = 0; print; fflush(); next } { if ($0 ~ /^[ +~-]*$/ || $0 ~ /^[ +~-]*([A-Za-z0-9_.-]+:[ ])?[{[]$/ || $0 ~ /^[ +~-]*[]}],?$/) print; else if (match($0, /^[ +~-]*[A-Za-z0-9_.-]+:[ ]/)) print substr($0, 1, RLENGTH) "(value not shown)"; else print "  (line not shown)"; fflush() }'; fi
+      - name: Record the test deployment
+        id: receipt
+        if: always() && steps.source.outcome == 'success'
+        env:
+          UPLOAD_RESULT: ${{ steps.upload.outcome }}
+          NOT_CONFIGURED: ${{ steps.upload.outputs.not_configured }}
+        run: bash .github/workflows/test-deploy-evidence.sh record iamreal-studio-test > "$RUNNER_TEMP/receipt.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        name: Keep the test deployment receipt
+        if: always() && steps.receipt.outcome == 'success'
+        with:
+          name: receipt-iamreal-studio-test-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/receipt.json
+          if-no-files-found: error
