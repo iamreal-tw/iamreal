@@ -92,6 +92,7 @@ import { join } from "node:path";
 import { hidingRemoteValues, uploadArgs, WRANGLER_QUIET } from "../scripts/deploy.ts";
 import { uploadArgs as studioUploadArgs } from "../../studio/scripts/deploy.ts";
 import { PARTS } from "../../android/test/parts.ts";
+import circuitPaths from "../../.github/circuits-paths.json" with { type: "json" };
 
 /** A value of the part of YAML read here: a plain or quoted string, nothing (`key:` with nothing under it), a list or a map. */
 export type Yaml = string | null | Yaml[] | { [key: string]: Yaml };
@@ -254,7 +255,7 @@ export const ACTIONS: Readonly<Record<string, { readonly sha: string; readonly v
  * (.gitattributes). A pattern for a file that is not there matches the pull
  * request that adds it.
  */
-export const ROOT_FILES_PATHS: readonly string[] = [".npmrc", ".pnpmfile.cjs", "package.json", "go.work", "go.work.sum", ".cargo/config.toml", ".gitattributes"];
+export const ROOT_FILES_PATHS: readonly string[] = circuitPaths.rootFiles;
 /**
  * The paths whose change runs the browser tests (checks-browser.yml,
  * `on.pull_request.paths`), exactly. Each is a pattern of GitHub's (`**`
@@ -421,29 +422,7 @@ export const IOS_PATHS: readonly string[] = [
  * triggers for the archived materials and workspace files. The path test
  * verifies referenced files and detects gaps in this list.
  */
-export const CIRCUITS_PATHS: readonly string[] = [
-  "circuits/**",
-  "web/circuits/**",
-  "verifier/vk/**",
-  "spec/vectors/poseidon2.json",
-  "spec/vectors/declaration-code.json",
-  "spec/proof-verification.md",
-  "spec/vectors/circuit-inputs.json",
-  "spec/vectors/circuit-inputs-circom.json",
-  "spec/vectors/scoped-id.json",
-  "spec/vectors/revocation-tree-poseidon7.json",
-  "spec/vectors/poseidon7.json",
-  "spec/vectors/poseidon7-t3.txt",
-  "spec/vectors/poseidon7-t4.txt",
-  "pnpm-lock.yaml",
-  "pnpm-workspace.yaml",
-  "protocol/package.json",
-  "studio/package.json",
-  "web/package.json",
-  "worker/package.json",
-  ...ROOT_FILES_PATHS,
-  ".github/workflows/checks-circuits.yml",
-];
+export const CIRCUITS_PATHS: readonly string[] = [...circuitPaths.inputs, ...ROOT_FILES_PATHS, circuitPaths.workflow];
 /**
  * The runner of the iOS check, and the one Xcode it builds with, by its path
  * on that runner's image (.github/docs/README.md gives the sources).
