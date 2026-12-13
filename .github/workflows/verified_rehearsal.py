@@ -20,21 +20,33 @@ def history():
     return git("rev-list", "--first-parent", tip, "--").decode().splitlines()
 
 
-def check_run(run, workflow_id, commits):
-    require(run["workflow_id"] == workflow_id and number(run["id"]) and run["run_attempt"] == 1
+def check_run(run, workflow_id):
+    require(run["workflow_id"] == workflow_id and number(run["id"]) and number(run["run_attempt"])
             and run["path"] == ".github/workflows/" + FULL and run["event"] == "workflow_dispatch"
             and run["repository"]["full_name"] == run["head_repository"]["full_name"] == REPO
-            and run["head_branch"] == "main" and run["head_sha"] in commits, "wrong_rehearsal")
+            and run["head_branch"] == "main", "wrong_rehearsal")
 
 
-def rounds(commits):
+def rounds(commits, mode):
     workflow = api("workflows/" + FULL)
     require(workflow["path"] == ".github/workflows/" + FULL and number(workflow["id"]), "wrong_workflow")
-    path = f"workflows/{workflow['id']}/runs?branch=main&event=workflow_dispatch"
-    rows = pages(path, "workflow_runs")
+    if mode == "finish":
+        # A later dispatch can arrive after checkout. It is not evidence
+        # for this aggregate and must not change its fixed inputs.
+        rid = int(os.environ["GITHUB_RUN_ID"])
+        rows = [api(f"runs/{rid}")]
+    else:
+        path = f"workflows/{workflow['id']}/runs?branch=main&event=workflow_dispatch"
+        rows = pages(path, "workflow_runs")
     for run in rows:
-        check_run(run, workflow["id"], commits)
-    return rows
+        check_run(run, workflow["id"])
+    return [r for r in rows if r["head_sha"] in commits]
+
+
+def empty_slot(run, commits):
+    # A cancelled parent with no jobs did no work. This says nothing about
+    # why it was cancelled and can never authorize an Android supplement.
+    return outcome(run) == "cancelled" and not jobs_of(run, commits)
 
 
 def reconcile(commits, runs):
@@ -42,7 +54,13 @@ def reconcile(commits, runs):
     active = [r for r in runs if r["status"] == "in_progress"]
     require(len(active) <= 1, "overlapping_rounds")
     running = active[0]["head_sha"] if active else None
-    states = {outcome(r) for r in runs if r["head_sha"] == tip}
+    states = {outcome(r) for r in runs if r["head_sha"] == tip and not empty_slot(r, commits)}
+    if "success" in states:
+        proof = replay_base(commits, runs, tip)
+        if proof:
+            return dict(running=running, pending=None, action="stop", reason="rehearsed", evidence=proof)
+        states.remove("success")
+        require(states, "no_completed_round")
     if states.intersection({"success", "failure", "cancelled"}):
         require(len(states) == 1, "conflicting_rounds")
         return dict(running=running, pending=None, action="stop", reason=next(iter(states)))
@@ -57,7 +75,8 @@ def dispatched(runs):
             and env["GITHUB_REF"] == "refs/heads/main" and env["GITHUB_RUN_ATTEMPT"] == "1"
             and env["GITHUB_WORKFLOW_REF"] == f"{REPO}/.github/workflows/{FULL}@refs/heads/main", "wrong_context")
     current = next((r for r in runs if str(r["id"]) == env["GITHUB_RUN_ID"]), None)
-    require(current and current["status"] == "in_progress" and current["head_sha"] == env["GITHUB_SHA"]
+    require(current and current["run_attempt"] == 1 and current["status"] == "in_progress"
+            and current["head_sha"] == env["GITHUB_SHA"]
             and git("rev-parse", "HEAD").decode().strip() == current["head_sha"], "wrong_checkout")
     return current
 
@@ -70,6 +89,8 @@ def select(commits, runs, current):
             continue
         state = outcome(row)
         if row["head_sha"] == sha:
+            if empty_slot(row, commits):
+                continue
             # A queued duplicate cannot displace the one already running.
             if state != "in_progress" or row["status"] == "in_progress":
                 return dict(action="skip", reason="already_attempted", sha=sha, pending=pending)
@@ -96,11 +117,12 @@ def candidate(base, sha):
 
 
 def jobs_of(run, commits):
+    require(run["head_sha"] in commits and run["run_attempt"] == 1, "unverifiable_attempt")
     path = f"runs/{run['id']}/attempts/1"
     jobs = pages(path + "/jobs", "jobs")
     fresh = api(path)
-    check_run(fresh, run["workflow_id"], commits)
-    require(all(fresh[k] == run[k] for k in ("id", "head_sha", "status", "conclusion")), "changed_round")
+    check_run(fresh, run["workflow_id"])
+    require(all(fresh[k] == run[k] for k in ("id", "head_sha", "status", "conclusion", "run_attempt")), "changed_round")
     for job in jobs:
         require(job["run_id"] == run["id"] and job["run_attempt"] == 1
                 and job["head_sha"] == run["head_sha"] and job["head_branch"] == "main", "mixed_jobs")
@@ -138,21 +160,36 @@ def seconds(start, end):
     return int(elapsed)
 
 
-def verify(run, jobs, commits, live=False):
+def check_children(expected, children):
+    for name, steps in expected.items():
+        matches = [job for job in children if job["name"] == name]
+        require(matches, "missing_job " + name)
+        require(len(matches) == 1, "duplicate_job " + name)
+        try:
+            reader.check_jobs({name: steps}, matches)
+        except Unknown as error:
+            raise Unknown(f"{error} {name}") from None
+    require(len(expected) == len(children), "unexpected_job")
+
+
+def verify(run, jobs, commits, runs, live=False):
     sha = run["head_sha"]
     data = reader.checklist(sha)
     record = reader.plan_of(jobs, sha, data["version"])
     decision = candidate(record.base, sha)
     require(record.cold == decision["cold_rebuild"], "wrong_circuit_decision")
+    if not record.cold and not live:
+        # Only the recorded base counts, regardless of later completion order.
+        require(record.base and replay_base(commits, runs, record.base), "missing_base")
     expected = expected_jobs(data, record.cold)
     aggregate = [j for j in jobs if j["name"] == "verified"]
     require(len(aggregate) == 1, "missing_aggregate")
     children = [j for j in jobs if j["name"] != "verified"]
     if not record.cold:
-        skipped = [j for j in children if j["name"] == "checks-circuits.yml"]
+        skipped = [j for j in children if j["name"] in ("checks-circuits.yml", "checks-circuits.yml / circuits")]
         require(len(skipped) <= 1 and all(j["conclusion"] == "skipped" for j in skipped), "unexpected_circuits")
         children = [j for j in children if j not in skipped]
-    reader.check_jobs(expected, children)
+    check_children(expected, children)
     if live:
         require(aggregate[0]["status"] == "in_progress", "wrong_aggregate")
     else:
@@ -168,21 +205,27 @@ def verify(run, jobs, commits, live=False):
                 execution_seconds=seconds(run["run_started_at"], end))
 
 
+def replay_base(commits, runs, sha):
+    matches = [r for r in runs if r["head_sha"] == sha and not empty_slot(r, commits)]
+    evidence = []
+    for run in matches:
+        if not reader.passed(run):
+            continue
+        jobs = jobs_of(run, commits)
+        if any(j["name"] == "verified-plan" and j["conclusion"] == "skipped" for j in jobs):
+            continue
+        evidence.append(verify(run, jobs, commits, runs))
+    if evidence:
+        require(len(evidence) == 1 and all(reader.passed(r) for r in matches), "conflicting_rounds")
+        return evidence[0]
+    return None
+
+
 def prior(commits, runs, sha):
     # A completed no-op is not a base. Release history is never read or updated.
+    candidates = {r["head_sha"] for r in runs if reader.passed(r)}
     for earlier in commits[commits.index(sha) + 1:]:
-        matches = [r for r in runs if r["head_sha"] == earlier]
-        successful = [r for r in matches if reader.passed(r)]
-        if not successful:
-            continue
-        evidence = []
-        for run in successful:
-            jobs = jobs_of(run, commits)
-            if any(j["name"] == "verified-plan" and j["conclusion"] == "skipped" for j in jobs):
-                continue
-            evidence.append(verify(run, jobs, commits))
-        if evidence:
-            require(len(evidence) == 1 and all(reader.passed(r) for r in matches), "conflicting_rounds")
+        if earlier in candidates and replay_base(commits, runs, earlier):
             return earlier
     return None
 
@@ -225,9 +268,10 @@ def finish(commits, current):
             continue
         require(job["result"] == "success", name + "_" + job["result"])
         require(job["outputs"].get("passed") == "true", name + "_not_passed")
-    result = verify(current, jobs_of(current, commits), commits, live=True)
+    result = verify(current, jobs_of(current, commits), commits, [], live=True)
     require(result["cold_rebuild"] == cold, "wrong_circuit_decision")
     check_screens(current["head_sha"])
+    result["pending"] = None if commits[0] == current["head_sha"] else commits[0]
     return result
 
 
@@ -237,7 +281,7 @@ def execute(mode, commits, runs):
     if mode == "inspect":
         run = next((r for r in runs if str(r["id"]) == sys.argv[2]), None)
         require(run and reader.passed(run), "not_completed_success")
-        return verify(run, jobs_of(run, commits), commits)
+        return verify(run, jobs_of(run, commits), commits, runs)
     current = dispatched(runs)
     if mode == "select":
         return select(commits, runs, current)
@@ -271,9 +315,9 @@ if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else ""
     try:
         commits = history()
-        result = execute(mode, commits, rounds(commits))
+        result = execute(mode, commits, rounds(commits, mode))
         report(mode, dict(result, main=commits[0]))
-    except (Unknown, reader.ApiError, subprocess.SubprocessError, ValueError, LookupError, TypeError, OSError) as error:
+    except (Unknown, reader.ApiError, subprocess.SubprocessError, ValueError, LookupError, TypeError, OSError, RecursionError) as error:
         reason = str(error) if isinstance(error, (Unknown, reader.ApiError)) else "incomplete_evidence"
         report(mode, dict(action="stop", reason=reason))
         sys.exit(1)

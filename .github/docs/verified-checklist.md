@@ -126,3 +126,27 @@ Android 原生推送固定查 `android-flow.yml`（440151146）。[既有成功�
 演練只用手動入口 `checks-verified.yml`，分支選 `main`。不輸入候選、基準或允許略過的項目。觸發時的提交就是 S。執行期間即使主線前進，也不能換版。演練有自己的併行群組和基準，不寫入已驗指標，不觸發部署。演練成功不能讓正式 `exact` 或 `latest` 放行。
 
 [併行群組](https://docs.github.com/en/actions/how-tos/write-workflows/choose-when-workflows-run/control-workflow-concurrency)保留進行中的一輪和一個等待位置。GitHub 不保證依提交順序啟動。用主線第一父系找待驗提交，無法從通知順序判定。對帳發現漏送時，只列出應驗的最新提交。這一階段由下一次手動演練補上，不自動送出工作。已驗、已經在跑或實質失敗的同版不重跑。已經開始的候選照常結束。
+
+#### 查待驗提交與回查一輪
+
+在本庫可信的完整工作樹內執行。需要 Python 3、Git 及能讀到本庫公開執行的 GitHub CLI。先檢查 `origin/main`，把要回查的執行編號填入 `RUN_ID`。兩個命令都只讀，不能代替觸發演練。
+
+```sh
+git fetch origin main
+python3 -I -B .github/workflows/verified_rehearsal.py reconcile
+python3 -I -B .github/workflows/verified_rehearsal.py inspect "$RUN_ID"
+```
+
+- `reconcile` 回報 `running`、`pending`、`action` 和 `reason`。`dispatch` 表示漏送，須從主線重新啟動手動演練。`wait` 表示尚有工作執行或已排隊。`stop` 時先看原因。排隊遭取消且 API 證實沒有任何工作的父流程不算已啟動。這個例外不能用來推定 Android 被取代。
+- `inspect` 讀已結束的手動演練。回查同一個 S 的計畫、清單版號、當輪演練基準 `base`、冷重建決定、子工作集合與原生 Android 來源。拒絕空跑、部分重跑、未完成、失敗和證據不足的輪次。未登記正式入口期間，完整查證 `exact` 仍回不明。演練的結果永遠有 `rehearsal: true`、`eligible: false`。
+- `wait_seconds` 從該次執行的 `created_at` 到 `run_started_at`。`execution_seconds` 從 `run_started_at` 到最後一項工作結束，含工作間的等待。在彙整工作內只量到上游工作結束，事後回查才含彙整本身。兩者都不是 runner 計費時間。
+
+#### 如何核實演練紀錄
+
+1. 核對 `select` 的主線上限、事件提交及是否開始。已啟動的演練不改 SHA。主線有較新的提交但還沒有可接手的通知時，先跑完已收到的這版。新的通知進來不會取消這輪。
+2. `verified-plan` 回查較早的成功演練。從當輪 V 到 S 重算累計改動。首次沒有演練基準時從根冷重建。免重建的版本回查當時的 V，直到有獨立冷重建證據。找不到紀錄或無法重現就停止。正式 `latest` 的不明不會被用作演練基準。
+3. 演練只採相同 S 的 Android 原生推送，執行中每分鐘再查，最多再查 15 次。缺片、取消、失敗、逾時或 API 不可讀都停下。沒有補驗工作，也不會把未知的補驗狀態改寫成尚未補驗。
+4. 對照四個子流程的 `result`、`passed` 和本輪嘗試下的全部工作。只有電路確定無關時可以略過。核對兩組三片矩陣及候選取出的步驟。瀏覽器 API 每片只列一個測試迴圈，情境對應由 S 的清單契約核對。彙整另從本輪下載 `screens-web`，逐一核對檔名和 PNG 檔頭，不執行產物內容。事後回查以這一步驟與工作明細為據，無法從步驟名稱重現每張圖片的內容。
+5. 上游失敗也要看 `verified` 的摘要。父流程不能等待自己結束，不能自行宣布正式採認。合入預設分支後要用真實手動演練確認計畫步驟的展開、子工作前綴、略過電路的名稱、API 可讀範圍、等待時間及原流程仍能運作。核實前不登記正式 ID。若要啟用補驗，另外核實自查排除、取消歸因、保存期和索引進度。
+
+在 `worker/` 跑 `node --experimental-strip-types --test --test-concurrency=1 test/verified-rehearsal.test.ts` 可在暫存 Git 歷史以假紀錄驗證亂序、漏送、冷重建及拒絕案例。

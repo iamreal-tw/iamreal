@@ -560,7 +560,8 @@ const step = (action: string): YamlMap => ({ uses: uses(action), with: WITH[acti
  * cache service with the job's own token, without any action
  * (https://adnanthekhan.com/2024/12/21/cacheract-the-monster-in-your-build-cache/).
  * "Job-level settings override workflow-level settings" (the changelog), so
- * `cache-mode` anywhere below the top level is a problem. A mode left out is
+ * reject all overrides except the rehearsal circuit call narrowing read to
+ * none. The job and call are checked together. A mode left out is
  * a problem too: "If you omit `cache-mode`, a `read` or `write` default is
  * used based on the trigger type" (the syntax page).
  *
@@ -1654,7 +1655,7 @@ const extra = (v: YamlMap, allowed: readonly string[]): string[] => Object.keys(
 /**
  * The problems with caches (CACHE_MODE) that are read line by line as
  * written, so that they hold whatever job or step the line is in: a
- * `cache-mode` below the top level, which would override the workflow's, and
+ * `cache-mode` below the top level (except the exact cold circuit call), and
  * a cache action the workflow's mode does not go with. Cache keys must
  * match exactly, so no workflow may set `restore-keys`. A line with
  * `actions/cache` in it that is not a comment is a use of a cache action. The

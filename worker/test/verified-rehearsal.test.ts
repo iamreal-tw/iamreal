@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import checklist from "./verified-checklist.json" with { type: "json" };
+import { jobsIn } from "./workflows.ts";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const dir = ".github/workflows";
@@ -159,14 +160,12 @@ function children(r: Run, base = "-", cold = true, androidId = r.id + 1) {
   const jobs = [job(r, 1, "select", ["Select rehearsal"]), job(r, 2, "verified-plan", [stamp])];
   for (const [file, group] of Object.entries(checklist.workflows)) {
     if (file === android || file === "checks-circuits.yml" && !cold) continue;
-    for (const [name, evidence] of Object.entries(group)) {
-      const items = evidence.map(item => item === "screens:web" ? "The screens of design/screens/README.md, with the ones the tests above took" : item);
-      if (name.startsWith("browser-tests")) {
-        items.splice(0, items.length, "The tests of this part, one after the other", "Record the completed candidate part");
-        if (name.includes("test:ui:1")) items.push("Check the release WASM entries");
-      }
-      if (name.startsWith("typescript-parts")) items.push("Record the completed candidate part");
-      if (!["go", "typescript", "android", "ios"].includes(name)) items.push("Verify the candidate checkout");
+    const declarations = jobsIn(readFileSync(join(root, dir, file), "utf8"));
+    for (const name of Object.keys(group)) {
+      const declaration = declarations[name.split(" (")[0]!]!;
+      const steps = declaration.steps as { name?: string; if?: string }[];
+      const items = steps.filter(s => !s.if?.includes("matrix.tests == 'test:ui:1'") || name.includes("test:ui:1"))
+        .flatMap(s => s.name ? [s.name] : []);
       jobs.push(job(r, jobs.length + 1, file + " / " + name, items));
     }
   }
@@ -228,17 +227,22 @@ test("replay rejects a different source, missing parts, wrong plan and partial r
   assert.equal(f.call("inspect", a).exit, 1);
 });
 
+function passedNeeds(sha: string) {
+  const pass = { result: "success", outputs: { passed: "true" } };
+  return {
+    select: { result: "success", outputs: { action: "start" } },
+    "verified-plan": { result: "success", outputs: { sha, cold_rebuild: "true" } },
+    checks: pass, "checks-browser": pass, "checks-ios": pass, "checks-circuits": pass,
+  };
+}
+
 test("the live aggregate needs every passed output, job and screenshot but never waits for itself", (t) => {
   const f = fixture(t);
   const r = run(f.commit("S"), 10);
   f.add(r, children(r));
   addAndroid(f, r.head_sha, 11);
-  const pass = { result: "success", outputs: { passed: "true" } };
-  const needs = {
-    select: { result: "success", outputs: { action: "start" } },
-    "verified-plan": { result: "success", outputs: { sha: r.head_sha, cold_rebuild: "true" } },
-    checks: pass, "checks-browser": pass, "checks-ios": pass, "checks-circuits": pass,
-  };
+  const needs = passedNeeds(r.head_sha);
+  const pass = needs.checks;
   const finish = () => f.call("finish", r, { NEEDS_JSON: JSON.stringify(needs) });
   assert.equal(finish().reason, "screen_set");
   writeFileSync(join(f.cwd, "screens/home-phone.png"), Buffer.from("89504e470d0a1a0a", "hex"));
@@ -253,4 +257,78 @@ test("the live aggregate needs every passed output, job and screenshot but never
   assert.equal(finish().reason, "checks-ios_failure");
   needs["verified-plan"].result = "failure";
   assert.equal(finish().reason, "plan_failure");
+});
+
+test("an older late notification can displace the last pending dispatch, never the last commit", (t) => {
+  const f = fixture(t);
+  const b = f.commit("B");
+  const c = f.commit("C");
+  f.add(run(c, 12, "cancelled"), []);
+  const older = f.add(run(b, 13, "queued"));
+  assert.equal(f.call("reconcile").pending, c);
+  f.rounds.splice(f.rounds.indexOf(older), 1);
+  const retry = f.add(run(c, 14));
+  assert.equal(f.call("select", retry).action, "start");
+  // A cancelled round with an actual job is not an empty waiting slot.
+  const started = run(c, 15, "cancelled");
+  f.add(started, [job(started, 1, "verified-plan")]);
+  assert.equal(f.call("select", retry).action, "skip");
+});
+
+test("an unrelated rerun and a dispatch after checkout cannot invalidate the active aggregate", (t) => {
+  const f = fixture(t);
+  f.add({ ...run(f.commit("old"), 1, "failure"), run_attempt: 2 });
+  const a = run(f.commit("A"), 10);
+  f.add(a, children(a));
+  addAndroid(f, a.head_sha, 11);
+  f.add(run("f".repeat(40), 12, "queued"));
+  writeFileSync(join(f.cwd, "screens/home-phone.png"), Buffer.from("89504e470d0a1a0a", "hex"));
+  const result = f.call("finish", a, { NEEDS_JSON: JSON.stringify(passedNeeds(a.head_sha)) });
+  assert.equal(result.exit, 0, JSON.stringify(result));
+});
+
+test("a warm round must still have a replayable base, including for the next plan", (t) => {
+  const f = fixture(t);
+  const v = f.commit("V");
+  const a = run(f.commit("A"), 10, "success");
+  f.add(a, children(a, v, false));
+  addAndroid(f, a.head_sha, 11);
+  const c = f.add(run(f.commit("C"), 30));
+  addAndroid(f, c.head_sha, 31);
+  assert.equal(f.call("inspect", a).exit, 1);
+  assert.equal(f.call("plan", c).exit, 1);
+  const base = run(v, 2, "success");
+  f.add(base, children(base));
+  addAndroid(f, v, 3);
+  assert.equal(f.call("inspect", a).exit, 0);
+  assert.equal(f.call("plan", c).base, a.head_sha);
+});
+
+test("a failed A keeps V and C includes both A and the displaced B", (t) => {
+  const f = fixture(t);
+  const v = run(f.commit("V"), 2, "success");
+  f.add(v, children(v));
+  addAndroid(f, v.head_sha, 3);
+  writeFileSync(join(f.cwd, "go.mod"), "module example.invalid/fixture\n");
+  const a = f.add(run(f.commit("A"), 10, "failure"));
+  writeFileSync(join(f.cwd, "go.mod"), "");
+  f.add(run(f.commit("B"), 15, "cancelled"));
+  const c = f.add(run(f.commit("C"), 30));
+  addAndroid(f, c.head_sha, 31);
+  const output = join(f.cwd, "plan-output");
+  const plan = f.call("plan", c, { GITHUB_OUTPUT: output });
+  assert.equal(plan.base, v.head_sha);
+  assert.equal(plan.cold_rebuild, true);
+  assert.notEqual(plan.base, a.head_sha);
+  assert.ok(readFileSync(output, "utf8").includes(
+    `stamp=sha=${c.head_sha} base=${v.head_sha} version=${checklist.version} circuits=cold android=31.1`));
+});
+
+test("reconciliation never mistakes a successful empty round for verified work", (t) => {
+  const f = fixture(t);
+  const r = run(f.commit("A"), 10, "success");
+  f.add(r);
+  assert.equal(f.call("reconcile").exit, 1);
+  assert.equal(f.call("inspect", r).exit, 1);
+  assert.equal(f.call("select", f.add(run(r.head_sha, 20))).action, "skip");
 });
