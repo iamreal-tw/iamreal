@@ -196,6 +196,8 @@ test("completed rehearsal replays the round but cannot qualify for release, and 
   assert.equal(evidence.sha, a.head_sha);
   assert.equal(evidence.wait_seconds, 120);
   assert.equal(evidence.execution_seconds, 180);
+  assert.equal(evidence.previous_completed_at, null);
+  assert.equal(evidence.previous_run_id, null);
   assert.equal(evidence.sources.length, 2);
   assert.equal(f.exact(a.head_sha).state, "unknown");
   const plan = f.call("plan", c);
@@ -204,6 +206,37 @@ test("completed rehearsal replays the round but cannot qualify for release, and 
   a.conclusion = "failure";
   assert.equal(f.call("plan", c).base, null);
   assert.equal(f.call("inspect", a).exit, 1);
+});
+
+test("inspect measures handover by actual jobs, independent of the verified base and API order", (t) => {
+  const f = fixture(t);
+  const old = run(f.commit("A"), 70, "failure");
+  const earlier = run(f.commit("B"), 80, "failure");
+  const current = run(f.commit("C"), 90, "success");
+  const first = "2026-01-01T00:02:10Z";
+  const last = "2026-01-01T00:02:08Z";
+  const jobs = children(current);
+  for (const j of jobs) j.started_at = first;
+  f.add(current, jobs);
+  addAndroid(f, current.head_sha, 91);
+  f.add(old, [{ ...job(old, 1, "select"), completed_at: last }]);
+  f.add(earlier, [{ ...job(earlier, 2, "select"), completed_at: "2026-01-01T00:02:05Z" }]);
+  f.add(run(earlier.head_sha, 81, "cancelled"));
+  const later = run(f.commit("D"), 100, "success");
+  f.add(later, [job(later, 3, "select")]);
+  const evidence = f.call("inspect", current);
+  assert.equal(evidence.created_at, created);
+  assert.equal(evidence.first_job_started_at, first);
+  assert.equal(evidence.previous_completed_at, last);
+  assert.equal(evidence.previous_run_id, old.id);
+  assert.equal(evidence.base, null);
+  assert.equal(evidence.wait_seconds, 120);
+  assert.equal(evidence.execution_seconds, 180);
+  delete f.pages["runs/70/attempts/1/jobs?per_page=100&page=1"];
+  const missing = f.call("inspect", current);
+  assert.equal(missing.exit, 0);
+  assert.equal(missing.previous_completed_at, null);
+  assert.equal(missing.previous_run_id, null);
 });
 
 test("replay rejects a different source, missing parts, wrong plan and partial reruns", (t) => {
@@ -380,6 +413,37 @@ test("the failure marker is emitted only for an unavailable lookup", (t) => {
   const file = join(f.cwd, "retry-output");
   assert.equal(f.call("select", a, { GITHUB_OUTPUT: file }).exit, 1);
   assert.equal(readFileSync(file, "utf8").trim(), "retryable=true");
+});
+
+test("only the current plan waits up to 45 minutes including Android query time", () => {
+  const result = execFileSync("python3", ["-I", "-B", "-c", `
+import sys
+from unittest.mock import Mock
+sys.path.insert(0, sys.argv[1])
+import verified_rehearsal as v
+def check(ready, wait):
+    now = 0
+    def advance(seconds):
+        nonlocal now
+        now += seconds
+    def lookup(*args):
+        advance(10)
+        if now >= ready:
+            return dict(state="success", reason="complete", sources=[dict(run_id=11, attempt=1)])
+        return dict(state="in_progress", reason="native_in_progress")
+    v.time = Mock(monotonic=lambda: now, sleep=advance)
+    v.reader.native_result = lookup
+    try:
+        value = v.android_source("S", {"workflows": {v.reader.ANDROID: {}}}, [], wait)
+    except v.Unknown as e:
+        value = str(e)
+    print(value, now)
+check(22 * 60, True)
+check(45 * 60, True)
+check(60 * 60, True)
+check(60 * 60, False)
+`, join(root, dir)], { encoding: "utf8", timeout: 5000 });
+  assert.deepEqual(result.trim().split("\n"), ["11.1 1340", "11.1 2710", "android_timeout 2710", "android_native_in_progress 10"]);
 });
 
 test("a still-running Android source on a historical base cannot claim a timeout", (t) => {

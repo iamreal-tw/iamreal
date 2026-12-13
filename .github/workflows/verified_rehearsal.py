@@ -119,13 +119,15 @@ def select(commits, runs, current):
 
 
 def android_source(sha, data, commits, wait=False):
-    for poll in range(16):
+    deadline = time.monotonic() + 45 * 60
+    while True:
         reader.runs.cache_clear()
         result = reader.native_result(sha, data["workflows"][reader.ANDROID], commits)
         if not wait or result["state"] != "in_progress":
             break
-        require(poll < 15, "android_timeout")
-        time.sleep(60)
+        remaining = deadline - time.monotonic()
+        require(remaining > 0, "android_timeout")
+        time.sleep(min(60, remaining))
     require(result["state"] == "success", "android_" + result["reason"])
     source = result["sources"][0]
     return f"{source['run_id']}.{source['attempt']}"
@@ -298,13 +300,39 @@ def finish(commits, current):
     return result
 
 
+def previous_finish(commits, runs, current, first):
+    # Observe actual handovers, not SHA order, updated_at, or the reusable base.
+    # Actions timestamps are UTC to the second. A tie cannot identify one run.
+    finishes = []
+    for row in runs:
+        if row["id"] == current["id"] or row["status"] != "completed" or row["created_at"] > first:
+            continue
+        jobs = jobs_of(row, commits)
+        ends = [j["completed_at"] for j in jobs if j["conclusion"] != "skipped"]
+        if ends and max(ends) <= first:
+            finishes.append((max(ends), row["id"]))
+    finishes.sort(reverse=True)
+    if not finishes or len(finishes) > 1 and finishes[0][0] == finishes[1][0]:
+        return None, None
+    return finishes[0]
+
+
 def execute(mode, commits, runs):
     if mode == "reconcile":
         return reconcile(commits, runs)
     if mode == "inspect":
         run = next((r for r in runs if str(r["id"]) == sys.argv[2]), None)
         require(run and reader.passed(run), "not_completed_success")
-        return verify(run, jobs_of(run, commits), commits, runs)
+        jobs = jobs_of(run, commits)
+        result = verify(run, jobs, commits, runs)
+        first = min(j["started_at"] for j in jobs if j["conclusion"] != "skipped")
+        try:
+            end, rid = previous_finish(commits, runs, run, first)
+        except (Unknown, reader.ApiError, LookupError, TypeError):
+            # Optional timing cannot change the evidence verified above.
+            end, rid = None, None
+        return dict(result, created_at=run["created_at"], first_job_started_at=first,
+                    previous_completed_at=end, previous_run_id=rid)
     current = dispatched(runs)
     if mode == "select":
         return select(commits, runs, current)
