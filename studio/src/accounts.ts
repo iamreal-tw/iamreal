@@ -1036,12 +1036,41 @@ export class Accounts extends DurableObject<Env> {
     return inserted.rowsWritten ? grant : null;
   }
 
+  /** During rollback, a listed work may have an unfinished removal known only to the back end. */
+  async mayHavePendingChanges(token: string, time: number): Promise<boolean> {
+    const designer = this.#confirmed(await tokenHash(token), time);
+    return !!designer && this.ctx.storage.sql.exec(
+      "SELECT 1 FROM works WHERE designer = ? AND state IN ('publishing', 'listed') LIMIT 1", designer).toArray().length > 0;
+  }
+
   async pendingRelist(token: string, id: string, time: number): Promise<RelistGrant | null> {
     const designer = this.#confirmed(await tokenHash(token), time);
     const row = this.ctx.storage.sql.exec<{ snapshot: string }>(
       `SELECT p.snapshot FROM publications p JOIN works w ON w.id = p.work AND w.revision = p.revision
        WHERE w.id = ? AND w.designer = ? AND w.state = 'listed' AND p.result = 'relisting'`, id, designer).toArray()[0];
     return row ? JSON.parse(row.snapshot) : null;
+  }
+
+  /** Claim and send in the same queue as deletion, disabling and email changes.
+   * A late reply can neither recreate the work nor mail a former address. */
+  completePublication(setting: StudioSetting, { designer, id, operation }: Omit<PublicationQuery, "revision">,
+    receipt: { code: string; picture: string; unlisted: boolean } & ({ at: string; series: string | null } | { relisted: true })):
+    Promise<"listed" | "pending" | "not_mailed"> {
+    return this.#oneAccountChange(designer, async () => {
+      const { code, picture, unlisted } = receipt;
+      let email: string;
+      if ("relisted" in receipt) {
+        const recipient = this.finishRelist(id, operation, "relisted");
+        if (!recipient) return "listed";
+        email = recipient;
+      } else {
+        const kept = await this.wasListed(id, receipt, Date.parse(receipt.at), { operation });
+        if (!kept) return "pending";
+        if (kept === "listed") return "listed";
+        email = kept.email;
+      }
+      return await sendMail(this.env, setting, email, { kind: "published", code, picture, unlisted }) ? "listed" : "not_mailed";
+    });
   }
 
   /** Only the first definitive response can claim this notification. */
