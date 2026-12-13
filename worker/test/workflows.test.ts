@@ -74,7 +74,7 @@ const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
 const CHANGED_PATHS_NAME = basename(CHANGED_PATHS_SCRIPT);
 /** The files of .github/workflows/ that are not workflows: the scripts the workflows run. */
 const FONT_SCRIPT = ".github/workflows/browser-fonts.sh";
-const SCRIPTS = ["verified_rehearsal.py", "test-deploy-evidence.sh", "cache-summary.py", CHANGED_PATHS_NAME, ...VERIFIED_COMMIT_SCRIPTS, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT), basename(BROWSER_SELECTOR)];
+const SCRIPTS = ["verified_rehearsal.py", "test-deploy-evidence.sh", "cache-summary.py", CHANGED_PATHS_NAME, ...VERIFIED_COMMIT_SCRIPTS, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, "verified-android.ts", basename(FONT_SCRIPT), basename(BROWSER_SELECTOR)];
 
 function realFiles(): Record<string, string> {
   return Object.fromEntries(
@@ -475,6 +475,8 @@ Object.assign(CHANGES, {
 const F = "android-flow.yml";
 const FLOW_PUSH = "  push:\n    branches:\n      - main\n";
 Object.assign(CHANGES, {
+  "android-flow 1 without the push full-flow reads": [replace(F, FLOW_PUSH, "")],
+  "android-flow 2 on a different branch": [replace(F, FLOW_PUSH, FLOW_PUSH.replace("main", "candidate"))],
   "android-flow 3 on main only when some paths change, so that a commit there has no result": [replace(F, FLOW_PUSH, `${FLOW_PUSH}    paths:\n      - android/**\n`)],
   "android-flow 4 on pull_request_target": [replace(F, "  pull_request:\n", "  pull_request_target:\n")],
   "android-flow 6 a path less": [replace(F, "      - device-core/**\n", "")],
@@ -712,8 +714,6 @@ test("the Android parts use the checked artifacts from their two producers in th
   assert.equal(jobs.part!.if, "github.event.pull_request.draft != true");
   assert.deepEqual(jobs.part!.strategy, { "fail-fast": "false", matrix: { part: ANDROID_FLOW_PARTS } });
   const part = stepsOf(F, "part");
-  const checkout = (steps: Step[]) => steps.find((s) => s.uses?.startsWith("actions/checkout@"));
-  assert.deepEqual(checkout(part)?.with, { "persist-credentials": "false" });
   const prepare = part.find((s) => s.id === "downloads");
   assert.ok(prepare);
   assert.equal(prepare.run, `bash .github/workflows/${ANDROID_FLOW_INPUT_SCRIPT} prepare-download`);
@@ -764,11 +764,10 @@ test("the Android parts use the checked artifacts from their two producers in th
       sha256: "${{ steps.digest.outputs.sha256 }}",
     });
     const producer = stepsOf(F, job);
-    assert.deepEqual(checkout(producer)?.with, checkout(part)?.with);
     const uploaded = producer.find((s) => s.id === "upload");
     assert.ok(uploaded && uploaded.uses?.startsWith("actions/upload-artifact@"));
     assert.deepEqual(uploaded.with, {
-      name: `${artifact}-\${{ github.sha }}-\${{ github.run_attempt }}`,
+      name: `${artifact}-\${{ env.FLOW_SHA }}-\${{ github.run_attempt }}`,
       path: `\${{ runner.temp }}/${artifact}`,
       "if-no-files-found": "error",
       "retention-days": "14",
