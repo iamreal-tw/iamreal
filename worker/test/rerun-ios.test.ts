@@ -136,9 +136,15 @@ test("rerun-ios.sh: an untaken proof job can be retried, a missing or failed pro
 test("rerun-ios.sh: the aggregate and comment are ignored, but Linux circuit preparation and verification count", (t) => {
   assert.deepEqual(Object.entries(IOS_JOBS).filter(([, job]) => job["runs-on"] !== IOS_RUNNER).map(([name]) => name), ["changes", "ios-circuits", "ios-card-proof-verify", "ios", "comment-ios"]);
   assert.match(readFileSync(SCRIPT, "utf8"), /map\(select\(\.name != "ios" and \.name != "comment-ios"\) \|/);
+  const jobs = [
+    CHANGES, { ...CHANGES, name: "ios-circuits" }, JOB, on(BUILDS, "success"),
+    { ...PROOF_PASSED, name: "ios-card-proof-build" }, PROOF_PASSED,
+    { ...CHANGES, name: "ios-card-proof-verify" }, CHECK, SKIPPED,
+  ];
+  assert.equal(rerun(t, { jobs }).reran, true);
   for (const name of ["ios-circuits", "ios-card-proof-verify"]) {
-    const jobs = [CHANGES, JOB, on(BUILDS, "success"), PROOF_PASSED, { ...on(JOB, "failure"), name }, CHECK, SKIPPED];
-    assert.equal(rerun(t, { jobs }).reran, false, name);
+    const failed = jobs.map(job => job.name === name ? on(job, "failure") : job);
+    assert.equal(rerun(t, { jobs: failed }).reran, false, name);
   }
 });
 
