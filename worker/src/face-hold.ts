@@ -5,6 +5,11 @@ import { OFFICIAL } from "./generated-id.ts";
 export const isSubmission = (face: Face): boolean => face.designer !== null && face.designer !== OFFICIAL;
 
 export type RemovalActor = "designer" | "maintainer" | null;
+export interface FaceHistory {
+  listings: { time: string; action: "list" | "unlist"; removal?: { reason: UnlistReason | null; actor: RemovalActor } }[];
+  decisions: { time: string; reason: UnlistReason | null; basis: string }[];
+}
+
 export type Violation = Exclude<UnlistReason, "designer_request" | "curation" | "technical">;
 export const isViolation = (reason: UnlistReason): reason is Violation =>
   reason !== "designer_request" && reason !== "curation" && reason !== "technical";

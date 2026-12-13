@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { checkAdmins, configuredAdmins } from "../scripts/deploy-build-checks.ts";
 import { ADMIN_ROUTES } from "../src/admin/routes.ts";
-import { FACES_KEY, facePageCopyKey, facesOfLines, seriesOfLines } from "../src/face-list.ts";
+import { FACES_CACHE, FACES_TYPE, FACES_KEY, facePageCopyKey, facesOfLines, seriesOfLines } from "../src/face-list.ts";
 import { ADMIN, type SigningKey, accessJwt, certsOf, maintainerClaims, serviceTokenClaims, signingKey } from "./access.ts";
 import { block } from "./copy.ts";
 import { darkPicture, lightPicture, smallPicture } from "./face-pictures.ts";
@@ -1212,12 +1212,28 @@ describe("the pages of faces", () => {
     }
     const history = async () => (await ask(`/admin/faces/history?code=${FACE}`, { headers })).json() as Promise<{ listings: string[] }>;
     const before = await history();
-    await worker.faces.unlist(FACE);
+    await worker.faces.setDefault(FACE);
+    await post(`/admin/faces/${FACE}/unlist`, "reason=curation");
+    const off = await facePage();
+    assert.ok(off.includes(block("admin.md", "卡面網格與詳情", 2)[0]!));
+    assert.doesNotMatch(off, /state state-done/);
     await worker.faces.relist(FACE, [CATEGORY]);
+    await worker.faces.setDefault(null);
     const after = await history();
     assert.ok(after.listings.every(line => line.includes("台灣時間") && !line.includes("UTC")));
-    assert.deepEqual(after.listings.slice(-2).map(line => line.slice(-2)), ["下架", "上架"]);
+    assert.ok(after.listings.at(-2)?.includes(block("admin.md", "卡面下架")[5]!));
+    assert.ok(after.listings.at(-1)?.endsWith(block("admin.md", "卡面網格與詳情", 1)[31]!.split(" ")[1]!));
     assert.deepEqual(after.listings.slice(0, -2), before.listings);
+    const saved = await listFile();
+    const lines = saved.trimEnd().split("\n");
+    const retry = { ...JSON.parse(lines.at(-1)!), time: "2026-11-19T00:00:00Z" };
+    lines.splice(-1, 0, JSON.stringify(retry));
+    try {
+      await worker.putFile(FACES_KEY, lines.join("\n") + "\n", FACES_CACHE, FACES_TYPE);
+      assert.deepEqual((await history()).listings, after.listings, "a retry leaves just its final time");
+    } finally {
+      await worker.putFile(FACES_KEY, saved, FACES_CACHE, FACES_TYPE);
+    }
   });
 
   test("a maintainer lists a face with the form: it is on the page with its picture, its name and credit as text, and in the public list file", async () => {
@@ -1226,12 +1242,14 @@ describe("the pages of faces", () => {
     const page = await facePage();
     assert.ok(page.includes("<strong>&lt;b&gt;台灣黑熊&lt;/b&gt;</strong> <code>from-form</code>") && !page.includes("<b>台灣黑熊"), "the name is text");
     assert.ok(page.includes('<a href="https://example.com/?a=1&amp;b=2" rel="noreferrer">某某 &amp; 某某</a>'));
-    assert.ok(page.includes("給設計師的條款") && !page.includes("政治類"));
-    assert.ok(page.includes("白色的字 · 加漸層") && page.includes("<p>分類：測試</p>") && page.includes("島民證明提供"));
+    const [, , category, , white, dark, shade, plain, , terms, only] = block("admin.md", "卡面網格與詳情", 2);
+    const licence = block("admin.md", "卡面網格與詳情", 1)[30]!;
+    assert.ok(page.includes(terms!) && !page.includes("政治類"));
+    assert.ok(page.includes(`${white} · ${shade}`) && page.includes(category!.replace("{分類名稱}", "測試")) && page.includes("島民證明提供"));
     // Ink words have no shade, whatever the form said (#881).
     assert.equal((await list({ code: "ink-shade", ink: "dark", shade: "standard", licence: "iamreal-only" }, (await picturesOf()).light)).status, 303);
     const ink = await facePage();
-    assert.ok(ink.includes("墨色的字 · 不加漸層") && ink.includes("授權：只供島民證明使用"));
+    assert.ok(ink.includes(`${dark} · ${plain}`) && ink.includes(licence.replace("{授權}", only!)));
     // The form offers the three licences, and the one chosen until another is, is this service's own (#943): a face this project provides is not listed under the repository's by an oversight.
     assert.deepEqual([...(await listPage()).matchAll(/<input type="radio" name="licence" value="([^"]+)" required( checked)?>/g)].map((m) => [m[1], m[2] !== undefined]), [["iamreal-only", true], ["repository", false], ["face-terms", false]]);
     assert.ok((await listFile()).split("\n").find((l) => l.includes('"code":"ink-shade"'))!.includes('"licence":"iamreal-only"'));

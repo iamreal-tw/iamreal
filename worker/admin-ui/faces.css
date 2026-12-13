@@ -1,3 +1,10 @@
+:root {
+  --font-display: "GenRyuMin2 TW", "Noto Serif TC", "Songti TC", "PMingLiU", serif;
+  --shadow-card: 0 1px 2px rgb(0 0 0 / 0.18), 0 18px 34px -14px rgb(0 0 0 / 0.38);
+  --mark-light-card: #D94A72;
+  --mark-light-chip: #1B1B1F;
+  --mark-light-island: #F4F1EA;
+}
 #catalog { padding: 16px; overflow-wrap: anywhere; }
 .catalog-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 #catalog h1 { margin: 0; font-size: 24px; }
@@ -6,7 +13,7 @@
 #catalog button.press:hover { background: var(--soft); }
 #catalog .controls {
   display: grid;
-  grid-template-columns: minmax(260px, 2fr) repeat(4, minmax(0, 1fr)) auto;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
   align-items: end;
   gap: 12px;
   margin: 24px 0 16px;
@@ -14,6 +21,7 @@
 #catalog .controls label { font-size: 13px; color: var(--mute); min-width: 0; }
 #catalog select { margin-top: 4px; font-size: 14px; }
 #catalog input[type=search] {
+  grid-column: 1 / -1;
   font: inherit;
   width: 100%;
   min-height: var(--tool-control);
@@ -104,7 +112,6 @@ body:has(#catalog dialog[open]) { overflow: hidden; }
   #catalog { padding: 0; }
   #catalog .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
   #catalog :is(input[type=search], select) { min-height: var(--min-target); font-size: 16px; }
-  #catalog input[type=search] { grid-column: 1 / -1; }
   #catalog .controls button { grid-column: 2; }
   #catalog .controls + p { margin: -44px 0 12px; line-height: 44px; max-width: 48%; }
   .tiles-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 12px; }

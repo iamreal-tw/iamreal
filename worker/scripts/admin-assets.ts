@@ -4,7 +4,6 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { build } from "esbuild";
 import { faceCss } from "./face-css.ts";
-import tokens from "../../design/tokens.json" with { type: "json" };
 import { compile } from "tailwindcss";
 
 const dir = join(import.meta.dirname, "..", "admin-ui");
@@ -14,9 +13,7 @@ const dir = join(import.meta.dirname, "..", "admin-ui");
 function previewCss() {
   const site = readFileSync(join(dir, "..", "site", "pages.css"), "utf8");
   const rules = site.match(/^(?:\.proof-card(?:[ .][^{\n]*)?|\.logo-(?:chip|card-body|island-body)) \{[^}]*\}/gm)!;
-  const properties = (["--font-display", "--shadow-card", "--mark-light-card", "--mark-light-chip", "--mark-light-island"] as const)
-    .map(name => `  ${name}: ${tokens[name]};`);
-  return [":root {", faceCss(), ...properties, "}", ...rules.filter(rule => !rule.includes(".face-island"))].join("\n");
+  return [":root {", faceCss(), "}", ...rules.filter(rule => !rule.includes(".face-island"))].join("\n");
 }
 
 for (const name of ["account", "face"]) {

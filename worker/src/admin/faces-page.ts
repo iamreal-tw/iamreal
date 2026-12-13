@@ -12,7 +12,7 @@
 // admin's own address for it (index.ts), which answers what the Worker drew
 // itself, as `image/png`: the copy made when the face was listed, or the
 // thumbnail drawn from it.
-import { BASIS_LIMIT, type Decision, type RemovalActor, held, isSubmission, isViolation, restrictionOf } from "../face-hold.ts";
+import { BASIS_LIMIT, type Decision, type FaceHistory, type RemovalActor, held, isSubmission, isViolation, restrictionOf } from "../face-hold.ts";
 import contract from "../../../design/face-contract.json" with { type: "json" };
 import { visibleText } from "../visible-text.ts";
 import { checkWords, CONTRAST_LEAST, type BlockContrast, contrastShown, tooFaint } from "../face-check.ts";
@@ -139,19 +139,21 @@ ${decisionSummary(removal?.decision)}
 ${needsCategory ? html`<p><a class="press" href="${path}/relist">重新上架</a></p>` : html`<form class="delete" method="post" action="${path}/relist"><p><button type="submit">重新上架</button></p></form>`}`;
 }
 
-type Grid = AdminFaces & { pending: string | null; reasons: Record<string, Removal> };
+type Grid = AdminFaces & { pending: readonly string[]; reasons: Record<string, Removal> };
 
 /** A missing entry is zero only after the proof log has caught up. */
 export function chosenCount(uses: Record<string, number> | null, code: string): number | null {
   return uses === null ? null : Object.hasOwn(uses, code) ? uses[code]! : 0;
 }
 
-export function historyOf(records: {
-  listings: { time: string; action: "list" | "unlist" }[];
-  decisions: { time: string; reason: UnlistReason | null; basis: string }[];
-}) {
+export function historyOf(records: FaceHistory) {
   return {
-    listings: records.listings.map(({ time, action }) => `${taiwanTimeWithZone(time)} ${action === "list" ? "上架" : "下架"}`),
+    listings: records.listings.map(({ time, action, removal }) => {
+      const date = taiwanTimeWithZone(time);
+      if (action === "list") return `${date} 上架`;
+      const reason = removal?.actor === "designer" ? "設計師自行下架" : removal?.reason ? UNLIST_REASON_NAMES[removal.reason] : null;
+      return reason ? `${date} 下架 · ${reason}` : `${date} 下架`;
+    }),
     decisions: records.decisions.map(({ time, reason, basis }) =>
       `${taiwanTimeWithZone(time)} ${reason ? UNLIST_REASON_NAMES[reason] : RELEASE} · 處理依據：${visibleText(basis)}`),
   };
@@ -170,18 +172,18 @@ export interface GridFace {
 
 /** An inert template keeps the full picture off the network until the
  * maintainer opens it. The server owns the card layout and action forms. */
-function faceItem(face: Face, count: number | null, now: Grid): Html {
+function faceItem(face: Face, count: number | null, now: Grid, activeDefault: string | null): Html {
   const removal = Object.hasOwn(now.reasons, face.code) ? now.reasons[face.code] : undefined;
   const inSeries = now.series.find((s) => s.code === face.series);
   const designer = face.designer === null ? "未記錄設計師編號" : designerLabel(face.designer);
   const categories = now.categories.filter(c => c.faces.includes(face.code)).map(c => ({ code: c.code, name: visibleText(c.name) }));
-  const pending = now.pending === face.code;
+  const pending = now.pending.includes(face.code);
   const listed = face.unlistedAt === null;
   const restricted = !listed && held(removal?.decision);
   const summary: GridFace = {
     code: face.code, name: visibleText(face.name), credit: visibleText(face.credit), designer: face.designer, categories, count,
     status: pending ? "unknown" : listed ? "listed" : restricted ? "restricted" : "unlisted",
-    isDefault: !pending && face.code === now.defaultFace,
+    isDefault: face.code === activeDefault,
   };
   const credit = face.creditUrl === "" ? html`${summary.credit}` : html`<a href="${face.creditUrl}" rel="noreferrer">${summary.credit}</a>`;
   const picturePath = `/admin/faces/${face.code}/picture`;
@@ -196,7 +198,7 @@ ${pending ? html`<p role="status">尚未確認上次操作的結果。請稍後�
 <p>授權：${LICENCE_NAMES[face.licence]}</p>
 <p class="usage">${count === null ? "目前無法讀取選用數。" : `有 ${count} 張島民證明選用這張卡面。`}</p>
 <p class="due">選用數只計入目前有帳號的島民證明。島民證明自動顯示預設卡面時，不計入預設卡面的選用數。</p>
-${pending || listed ? "" : html`<p>這張卡面已下架，選用它的島民證明會改為顯示預設卡面。</p>`}
+${pending || listed ? "" : now.defaultFace && now.pending.includes(now.defaultFace) ? html`<p>暫時無法確認卡面狀態。</p>` : html`<p>這張卡面已下架，選用它的島民證明會改為顯示${activeDefault ? "" : "程式繪製的"}預設卡面。</p>`}
 ${restricted && !pending ? html`<p>這張卡面目前無法重新上架。</p>` : ""}
 ${pending ? "" : faceAction(face, categories.length === 0, removal)}
 <details><summary>技術資料</summary>
@@ -206,12 +208,13 @@ ${pending ? "" : faceAction(face, categories.length === 0, removal)}
 }
 
 export function facesPage(frame: Frame, now: Grid | null, uses: Record<string, number> | null): string {
-  const listed = now?.faces.filter(f => f.unlistedAt === null).length ?? 0;
+  const listed = now?.faces.filter(f => f.unlistedAt === null) ?? [];
+  const activeDefault = listed.find(f => f.code === now?.defaultFace && !now.pending.includes(f.code))?.code ?? null;
   return layout("卡面", frame, html`<section id="catalog">
 <div class="catalog-title"><h1>卡面</h1><a class="press" href="/admin/faces/list">上架一張卡面</a></div>
-<p class="due">${now && !now.pending ? `上架中 ${listed} 張，下架 ${now.faces.length - listed} 張。` : ""}每一次上架、下架，資料網域的 <code>${FACES_KEY}</code> 多一行，任何人都看得到。</p>
+<p class="due">${now && !now.pending.length ? `上架中 ${listed.length} 張，下架 ${now.faces.length - listed.length} 張。` : ""}每次上下架都會記在資料網域的 <code>${FACES_KEY}</code>，任何人都看得到。</p>
 ${now ? html`<div id="face-grid"><p>讀取中…</p></div>
-${now.faces.map(f => faceItem(f, chosenCount(uses, f.code), now))}` : html`<p role="alert">暫時無法確認卡面狀態。</p><button>重新載入</button>`}
+${now.faces.map(f => faceItem(f, chosenCount(uses, f.code), now, activeDefault))}` : html`<p role="alert">暫時無法確認卡面狀態。</p><button>重新載入</button>`}
 </section>`, html`<link rel="stylesheet" href="/admin/faces/app.css"><script defer src="/admin/faces/app.js"></script>`);
 }
 

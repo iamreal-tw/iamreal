@@ -181,6 +181,8 @@ try {
   const facesUrl = ORIGIN + "/admin/faces";
   const faceCopy = block("admin.md", "卡面網格與詳情");
   const labels = block("admin.md", "卡面網格與詳情", 1);
+  const [clearFilters, , noMatches, emptyGrid] = labels.slice(12);
+  const [closePanel, , sampleNumber, , , historyError, , missingFace] = labels.slice(20);
   const gridReady = () => page.waitFor('document.querySelector("#catalog input[type=search]") !== null', "the face search", 5000);
   const openFace = async (code: string) => {
     await gridReady();
@@ -189,7 +191,7 @@ try {
   };
   await page.goto(facesUrl);
   await gridReady();
-  check((await page.text("main")).includes(labels[15]!), "the empty catalog is distinct from no matches");
+  check((await page.text("main")).includes(emptyGrid!), "the empty catalog is distinct from no matches");
   // Two faces, one of them unlisted and one in a series, so that the page of faces has what it shows.
   must((await worker.faces.setCategory("sample", "範例", 1, [])) === "done", "a category of faces is made");
   const series = await worker.faces.makeSeries("official", "範例的系列");
@@ -217,6 +219,13 @@ try {
     check(await page.eval('document.querySelector("input[type=search]").placeholder') === faceCopy[0], "search label matches design/copy");
     await page.eval("Promise.all([...document.images].map(i => i.decode())).then(() => true)");
     await shot(`faces-grid-${w}.png`);
+    if (w === 390) {
+      await page.eval('document.querySelector("[data-code=more-6]").scrollIntoView({block:"center"})');
+      const top = await page.eval<number>("scrollY");
+      await openFace("more-6");
+      await page.clickButton(closePanel!);
+      check(top > 0 && await page.eval("scrollY") === top, "closing the last tile restores a scrolled grid");
+    }
     await page.type("input[type=search]", "DS-7K");
     await page.waitFor('document.querySelectorAll("[data-code]").length === 1', "one submission", 5000);
     await page.eval('document.querySelector("[data-code]").focus()');
@@ -226,19 +235,19 @@ try {
     check(await page.eval('location.hash === "#face-more-6" && document.activeElement.closest("dialog") !== null'), "keyboard opens the selected face");
     await page.click("dialog input[type=checkbox]");
     await page.eval("document.querySelector('dialog img').decode().then(() => true)");
-    check((await page.text("dialog")).includes("@alice") && (await page.text("dialog")).includes(labels[22]!), "preview uses the sample account and proof number");
+    check((await page.text("dialog")).includes("@alice") && (await page.text("dialog")).includes(sampleNumber!), "preview uses the sample account and proof number");
     check(await sideways() === 0 && await page.eval('document.querySelector("dialog").scrollWidth <= document.querySelector("dialog").clientWidth'), "the panel fits");
     await shot(`faces-preview-${w}.png`);
     await keyPress("Escape", 27);
     await page.waitFor('!document.querySelector("dialog[open]")', "back to the grid", 5000);
     check(await page.eval('document.activeElement.dataset.code === "more-6" && document.querySelector("input[type=search]").value === "DS-7K"') && await page.eval("scrollY") === scroll, "focus, search and position restored");
     await page.type("input[type=search]", "xxx");
-    check((await page.text("main")).includes(labels[14]!), "no matching faces");
+    check((await page.text("main")).includes(noMatches!), "no matching faces");
     await page.eval('location.hash = "#face-light"');
     await page.waitFor('!!document.querySelector("dialog form[action$=relist]")', "deep link to the unlisted face", 5000);
-    await page.clickButton(labels[20]!);
+    await page.clickButton(closePanel!);
     await page.eval('location.hash = "#face-missing"');
-    await page.waitFor(`document.querySelector("dialog")?.innerText.includes(${JSON.stringify(labels[27])})`, "missing face", 5000);
+    await page.waitFor(`document.querySelector("dialog")?.innerText.includes(${JSON.stringify(missingFace)})`, "missing face", 5000);
   }
 
   const pickFilter = (name: string, value: string) => page.eval(`(() => {
@@ -249,20 +258,20 @@ try {
   await page.goto(ORIGIN + "/admin/faces/list");
   await page.send("Network.setBlockedURLs", { urls: [facesUrl + "/*/thumbnail", facesUrl + "/*/picture", facesUrl + "/history*"] });
   await page.goto(facesUrl + "#face-more-6");
-  await page.waitFor(`document.querySelector("dialog")?.innerText.includes(${JSON.stringify(labels[25])})`, "failed history", 5000);
+  await page.waitFor(`document.querySelector("dialog")?.innerText.includes(${JSON.stringify(historyError)})`, "failed history", 5000);
   check((await page.text("dialog")).includes(faceCopy[7]!), "a broken picture leaves the submission details readable");
   await page.send("Network.setBlockedURLs", { urls: [] });
   await page.click(".history button");
   await page.waitFor('!!document.querySelector(".history li")', "history retry", 5000);
-  await page.clickButton(labels[20]!);
+  await page.clickButton(closePanel!);
   await pickFilter("status", "unlisted");
   await pickFilter("designer", "official");
   await pickFilter("category", "sample");
   check(await page.eval('document.querySelectorAll("[data-code]").length === 1 && !!document.querySelector("[data-code=light]")'), "combine status, designer and category");
   check((await page.text(".tile")).includes(faceCopy[7]!), "thumbnail failure keeps the official face accessible");
-  await page.clickButton(labels[12]!);
+  await page.clickButton(clearFilters!);
   await pickFilter("order", "name");
-  check(await page.eval('document.querySelectorAll("[data-code]").length === 5'), "reset returns the entire grid");
+  check(await page.eval(`[...document.querySelectorAll("[data-code]")].map(b => b.dataset.code).join() === "dark,light,more-5,more-6,more-4"`), "name order after resetting filters");
 
   /** Every page of the admin: its address, its heading, the sidebar's item it is under, and the name of its screenshot. */
   const PAGES: readonly (readonly [string, string, string | null, string])[] = [

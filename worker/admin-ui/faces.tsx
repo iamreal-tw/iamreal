@@ -30,6 +30,10 @@ function results({ query, status, category, designer, order }: typeof blank) {
   return filtered.sort((a, b) => label(a).localeCompare(label(b), "zh-TW"));
 }
 
+function Failure({ message, retry }: { message: string; retry: () => void }) {
+  return <p role="alert">{message}<button className="press" onClick={retry}>重新載入</button></p>;
+}
+
 function History({ code }: { code: string }) {
   const [records, setRecords] = useState<ReturnType<typeof historyOf> | "failed" | null>(null);
   const [attempt, retry] = useState(0);
@@ -52,7 +56,7 @@ function History({ code }: { code: string }) {
   return <section className="history">
     <h3>上下架紀錄</h3>
     {records === null ? <p role="status">讀取中…</p> : records === "failed" ?
-      <p role="alert">無法讀取上下架紀錄。<button className="press" onClick={() => { setRecords(null); retry(attempt + 1); }}>重新載入</button></p> :
+      <Failure message="無法讀取上下架紀錄。" retry={() => { setRecords(null); retry(attempt + 1); }} /> :
       <>{[records.listings, records.decisions].map((lines, i) => lines.length > 0 &&
         <ul key={i}>{lines.map((line, j) => <li key={j}>{line}</li>)}</ul>)}</>}
   </section>;
@@ -76,9 +80,9 @@ function Details({ face }: { face: Item }) {
       <label><input type="checkbox" checked={preview} onChange={e => setPreview(e.target.checked)} /> 預覽套上帳號的卡面</label>
       <a href={`/admin/faces/${face.code}/picture`}>查看大圖</a>
     </div>
-    {failed && <p role="alert">{imageFailure}<button className="press" onClick={() => { setFailed(false); retry(attempt + 1); }}>重新載入</button></p>}
+    {failed && <Failure message={imageFailure} retry={() => { setFailed(false); retry(attempt + 1); }} />}
     <div ref={content} className={failed ? "broken" : preview ? "with-words" : "plain"} />
-    <History code={face.code} />
+    {face.status !== "unknown" && <History code={face.code} />}
   </>;
 }
 

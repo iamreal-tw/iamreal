@@ -673,7 +673,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const [faces, uses] = await Promise.all([facesOf(env).forAdmin(), orNull("face_uses", () => cardFacesOf(env).uses())]);
     const face = faces.faces.find((f) => f.code === code);
     if (face === undefined) return notFound(asked);
-    if (faces.pending === code) return page(503, unconfirmedFacePage(await frameOf(asked), `${FACES}#face-${code}`));
+    if (faces.pending.includes(code)) return page(503, unconfirmedFacePage(await frameOf(asked), `${FACES}#face-${code}`));
     // Unlisted already, from another window or by going back: the list says so.
     if (face.unlistedAt !== null && !isSubmission(face)) return seeOther(FACES);
     const cards = chosenCount(uses, code);
@@ -684,7 +684,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const now = await facesOf(asked.env).forAdmin();
     const face = now.faces.find((f) => f.code === asked.code);
     if (face === undefined) return notFound(asked);
-    if (now.pending === asked.code) return page(503, unconfirmedFacePage(await frameOf(asked), `${FACES}#face-${asked.code}`));
+    if (now.pending.includes(asked.code)) return page(503, unconfirmedFacePage(await frameOf(asked), `${FACES}#face-${asked.code}`));
     if (isSubmission(face) || face.unlistedAt === null || now.categories.some((c) => c.faces.includes(face.code))) return seeOther(FACES);
     return page(200, relistPage(await frameOf(asked), now, face));
   },
