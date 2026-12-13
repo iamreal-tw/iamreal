@@ -1,3 +1,4 @@
+// Exercise the Studio-only browser check for #1590.
 // The designers' studio (README.md): a Worker of its own, on a domain of its
 // own (the setting `STUDIO`, setting.ts). Designers sign up and log in with
 // an email and a code mailed to it. It has no binding to anything of the
