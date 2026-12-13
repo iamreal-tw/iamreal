@@ -87,7 +87,7 @@ function focusState(page: Page, selector: string) {
     return {
       activeElement: { tag: el.tagName, id: el.id, name: el.getAttribute("name"), class: el.className },
       matchesTarget: el.matches(${JSON.stringify(selector)}),
-      rects: el.getClientRects().length,
+      rectCount: el.getClientRects().length,
       focusVisible: el.matches(":focus-visible"),
       outline: style.outline,
       outlineStyle: style.outlineStyle,
