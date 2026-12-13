@@ -381,3 +381,33 @@ test("a lost public append remains checkable after reopening and only an explici
     assert.ok((await (await post(path + "/takedown", { action: "confirm", version: "3" })).text()).includes(changed!));
   });
 });
+
+test("the owner can resume a failed picture withdrawal without a second public line", async () => {
+  await withWorkers(async backEnd => {
+    const path = await draft();
+    assert.equal((await post(path + "/submit", consent)).status, 303);
+    const send = (action: string) => post(path + "/takedown", { action, version: "1" });
+    await backEnd.faces.failWrites("delete");
+    assert.ok((await (await send("confirm")).text()).includes(pendingRemoval!));
+    await backEnd.faces.failWrites(false);
+    const before = (await backEnd.files("faces/index.jsonl"))[0]!.bytes;
+    assert.ok((await backEnd.faces.now()).faces[0]!.unlistedAt);
+    assert.ok((await (await send("check")).text()).includes(retryRemoval!));
+    assert.ok((await backEnd.files("faces/")).some(f => f.key.endsWith(".png")));
+    assert.equal((await send("retry")).headers.get("location"), path);
+    assert.ok(!(await backEnd.files("faces/")).some(f => f.key.endsWith(".png")));
+    assert.deepEqual((await backEnd.files("faces/index.jsonl"))[0]!.bytes, before);
+  });
+});
+
+test("disabling a designer invalidates a previously opened confirmation", async () => {
+  await withWorkers(async backEnd => {
+    const path = await draft();
+    assert.equal((await post(path + "/submit", consent)).status, 303);
+    assert.ok((await page(path)).includes(confirm!));
+    const jwt = await accessJwt(key, { ...maintainerClaims(time), aud: [REVIEW.aud] });
+    assert.equal((await post("/admin/designers/disable", { email: "alice@example.com", confirm: "yes" }, { "Cf-Access-Jwt-Assertion": jwt })).status, 303);
+    assert.equal((await post(path + "/takedown", { version: "1", action: "confirm" })).headers.get("location"), "/login");
+    assert.equal((await backEnd.faces.now()).faces[0]?.unlistedAt, null);
+  });
+});

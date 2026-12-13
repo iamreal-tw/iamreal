@@ -92,7 +92,7 @@ export async function unlistOperation(id: string, designer: string, code: string
 
 export type UnlistStatus =
   | { readonly result: "written" | "not_written" | "stale"; readonly version: number; readonly current: CurrentListing }
-  | { readonly result: "refused" | "unavailable" | "recover" };
+  | { readonly result: "refused" | "unavailable" | "recover" | "cleanup" };
 
 /** Identifies exactly one confirmed edition. No client-selected code or digest. */
 export type PublicationQuery = Pick<StudioWork, "id" | "designer"> & {

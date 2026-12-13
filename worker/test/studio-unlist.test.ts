@@ -88,7 +88,7 @@ test("the last shared code recovers a lost append and an interrupted move withou
   await ask(two);
   assert.equal((await files()).length, 2);
   await worker.faces.failWrites(false);
-  assert.equal((await ask(two, "unlist-status")).result, "written");
+  assert.equal((await ask(two, "unlist-status")).result, "cleanup");
   assert.equal((await ask(two)).result, "written");
   assert.equal(await history(), appended);
   assert.deepEqual(await files(), []);
@@ -219,4 +219,36 @@ test("a public listing ahead of its local row still protects a shared image", as
   await ask(query);
   assert.equal((await files()).length, 2);
   assert.deepEqual(await files(), original);
+});
+
+test("a delayed public append still has its private actor after another writer sees no line", async () => {
+  const query = await listed("late", worker, true);
+  const before = await history();
+  await worker.faces.failWrites("unconfirmed");
+  assert.equal((await ask(query)).result, "unavailable");
+  await worker.faces.failWrites(false);
+  const delayed = await history();
+  await worker.putFile(FACES_KEY, before, FACES_CACHE, FACES_TYPE);
+  await worker.faces.setDefault(null);
+  assert.equal(await history(), before);
+  await worker.putFile(FACES_KEY, delayed, FACES_CACHE, FACES_TYPE);
+  assert.equal((await ask(query, "unlist-status")).result, "recover");
+  const retried = await ask(query);
+  assert.ok(retried.result === "written" && retried.current.state === "unlisted" && retried.current.by === "designer");
+  assert.equal(await history(), delayed);
+});
+
+test("an absent line can be retried once without blocking a different face", async () => {
+  const query = await listed("again", worker, true);
+  const other = await listed("neighbor", worker, true);
+  const before = await history();
+  await worker.faces.failWrites("unconfirmed");
+  assert.equal((await ask(query)).result, "unavailable");
+  await worker.faces.failWrites(false);
+  await worker.putFile(FACES_KEY, before, FACES_CACHE, FACES_TYPE);
+  assert.equal((await ask(other)).result, "written");
+  assert.equal((await ask(query, "unlist-status")).result, "recover");
+  const answers = await Promise.all([ask(query), ask(query)]);
+  assert.deepEqual(answers.map(r => r.result), ["written", "written"]);
+  assert.equal((await history()).slice(before.length).trim().split("\n").length, 2);
 });

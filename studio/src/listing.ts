@@ -141,7 +141,7 @@ export async function publishWork(env: Env, setting: StudioSetting, work: Public
 
 /** Re-derive the same operation after a lost reply, never from a browser-supplied code. */
 export async function unlistWork(env: Env, id: string, viewer: { token: string; time: number },
-  version: number, action: "confirm" | "check" | "retry"): Promise<"done" | "changed" | "pending" | "retry" | "recover"> {
+  version: number, action: "confirm" | "check" | "retry"): Promise<"done" | "changed" | "pending" | "retry" | "recover" | "cleanup"> {
   const owner = await accountsOf(env).listingQuery(id, viewer);
   if (!owner?.code || !owner.at) return "changed";
   const { designer, code } = owner;
@@ -150,12 +150,13 @@ export async function unlistWork(env: Env, id: string, viewer: { token: string; 
   const backend = env.BACK_END as unknown as AskedByStudio;
   try {
     let status = await backend.unlistStatus(query);
-    if (status.result === "not_written" || status.result === "recover") {
+    if (status.result === "not_written" || status.result === "recover" || status.result === "cleanup") {
       if (status.result === "not_written" && (status.version !== version || status.current.state !== "listed")) return "changed";
-      if (status.result === "recover" && action !== "retry") return "recover";
+      if (status.result !== "not_written" && action !== "retry") return status.result;
       if (action === "check") return "retry";
       status = await backend.unlist(query);
     }
+    if (status.result === "cleanup") return "cleanup";
     if (status.result === "stale") return "changed";
     if (status.result !== "written") return "pending";
     return status.version === version + 1 && status.current.state === "unlisted" && status.current.by === "designer" ? "done" : "changed";

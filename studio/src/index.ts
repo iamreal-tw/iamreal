@@ -157,11 +157,11 @@ async function listedProofs(env: Env, code: string): Promise<{ listedAt?: string
 /** Only the owner's status reply distinguishes a restriction from voluntary removal. */
 async function wallStatus(env: Env, id: string, token: string): Promise<WallStatus> {
   const status = await listingStatus(env, id, { token, time: now().getTime() });
-  if (status.result !== "written") return null;
+  if (status.result !== "written") return "unknown";
   const { current } = status;
-  if (current.state === "listed") return true;
+  if (current.state === "listed") return "listed";
   if (current.restriction && current.restriction !== "released") return "restricted";
-  return current.by === "designer" ? "designer" : false;
+  return current.by === "designer" ? "designer" : "unlisted";
 }
 
 /** Read in batches so a long portfolio does not open all its RPCs at once. */
@@ -176,7 +176,7 @@ async function listingStatuses(env: Env, works: readonly Work[], view: { token: 
         return;
       }
       const listedAt = "id" in view && id === view.id ? view.listedAt : (await listedProofs(env, code)).listedAt;
-      statuses.set(id, listedAt === undefined ? null : listedAt !== null);
+      statuses.set(id, listedAt === undefined ? "unknown" : listedAt === null ? "unlisted" : "listed");
     }));
   }
   return statuses;
@@ -245,7 +245,7 @@ async function showWork(
   const current = listing?.result === "written" ? listing.current : undefined;
   const listedAt = current?.state === "unlisted" ? null : current?.at;
   const statuses = await listingStatuses(asked.env, works, { id: work.id, listedAt });
-  if (work.state === "approved" && current) statuses.set(work.id, current.state === "listed");
+  if (work.state === "approved" && current) statuses.set(work.id, current.state);
   if (work.state === "listed") {
     const takedownSent = typeof listedAt === "string" && work.takedownFor === listedAt;
     const wallFilter = new URL(asked.request.url).searchParams.get("state");

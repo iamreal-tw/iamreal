@@ -140,12 +140,12 @@ const UNLISTED = "這件作品已下架。";
 const STATUS_UNAVAILABLE = "目前無法確認作品是否仍在上架。";
 const formerlyListed = (at: number): string => `曾於 ${dayOf(at)} 上架。`;
 
-export type WallStatus = boolean | null | "designer" | "restricted";
+export type WallStatus = "listed" | "unlisted" | "unknown" | "designer" | "restricted";
 
 function listingState(work: Work, current: WallStatus | undefined): string {
-  if (work.listed === null || current === true || current === undefined) return stateOf(work);
+  if (work.listed === null || current === "listed") return stateOf(work);
   const message = current === "designer" ? "設計師已自行下架這件作品。" :
-    current === "restricted" ? "暫時無法重新上架" : current === false ? UNLISTED : STATUS_UNAVAILABLE;
+    current === "restricted" ? "暫時無法重新上架" : current === "unlisted" ? UNLISTED : STATUS_UNAVAILABLE;
   return `${message} ${formerlyListed(work.listed.at)}`;
 }
 
@@ -193,9 +193,9 @@ ${selected && others.some((work) => work.id === selected && work.state === "appr
 ${others.length === 0 ? new Html("") : list(others)}
 </section>
 ${([
-  ["已上架的作品", listed.filter((w) => statuses.get(w.id) === undefined || statuses.get(w.id) === true)],
+  ["已上架的作品", listed.filter((w) => wallState(w, statuses.get(w.id)) === "listed")],
   ["已下架的作品", listed.filter((w) => wallState(w, statuses.get(w.id)) === "unlisted")],
-  ["曾上架的作品", listed.filter((w) => statuses.get(w.id) === null)],
+  ["曾上架的作品", listed.filter((w) => wallState(w, statuses.get(w.id)) === "unknown")],
 ] as const).map(([title, works]) => works.length === 0 ? html`` : html`<section>
 <h2>${title}</h2>
 ${list(works)}
@@ -228,7 +228,7 @@ export const wallAddress = (value: string | null): string => "/" + wallQuery(val
 function wallState(work: Work, status: WallStatus | undefined): Filter {
   if (work.state === "publishing") return "unknown";
   if (work.state !== "listed") return work.state;
-  return status === true ? "listed" : status == null ? "unknown" : "unlisted";
+  return status === "designer" || status === "restricted" ? "unlisted" : status ?? "unknown";
 }
 
 const DELETE_WARNING = html`<p>刪除之後無法恢復。</p>`;
@@ -274,7 +274,7 @@ ${series || groups.size > 1 ? html`<h3>${series?.name ?? "未加入系列"}</h3>
 <ul class="works">
 ${group.map(work => html`<li>
 <a${work.listed ? html` id="work-${work.id}"` : ""} href="/works/${work.id}${work.listed ? wallQuery(filter) : ""}"><img src="/works/${work.id}/thumbnail.png" alt="" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}"${thumbnails++ < 6 ? "" : html` loading="lazy"`}><span>${nameOf(work)}</span></a>
-<p class="note work-state">${listingState(work, statuses.get(work.id) ?? null)}</p>
+<p class="note work-state">${listingState(work, statuses.get(work.id))}</p>
 ${hasReturn(work) ? returnedReason(work) : ""}
 ${wallMenu(work, filter)}
 </li>`)}
@@ -750,7 +750,7 @@ export function workPage(
       returnAddress: wallAddress(wallFilter === state ? wallFilter : null),
       latest: current?.state === "listed" && Date.parse(current.at) !== work.listed.at ? current.at : undefined,
       result: listing ? listingResult(listing, state === "unlisted" ? setting : undefined) : html``,
-      state: listingState(work, state === "unlisted" ? false : null),
+      state: listingState(work, state === "unlisted" ? "unlisted" : "unknown"),
       problem: problemOf(setting, problem),
       sidebar: workList(setting, works, null, work.id, statuses),
       preview: previews(work, `/works/${work.id}`, { switchable: true, live: true, owner: previewAccount }),
@@ -915,10 +915,10 @@ ${result === "retry" ? html`<button type="submit" name="action" value="retry">�
 <p><a href="/#works">回到作品管理</a></p>`);
 }
 
-export function unlistPage(setting: StudioSetting, work: Work, version: number, query: string, result: "pending" | "retry" | "recover"): string {
+export function unlistPage(setting: StudioSetting, work: Work, version: number, query: string, result: "pending" | "retry" | "recover" | "cleanup"): string {
   const path = `/works/${work.id}`;
   return page(setting, nameOf(work), html`
-<p role="status">${result === "retry" ? "目前上架中。" : "目前無法確認下架結果，請稍後再查詢。"}</p>
+<p role="status">${result === "cleanup" ? UNLISTED : result === "retry" ? "目前上架中。" : "目前無法確認下架結果，請稍後再查詢。"}</p>
 <form class="unlist-actions" method="post" action="${path}/takedown${query}">
 <input type="hidden" name="version" value="${version}">
 <button type="submit" class="quiet" name="action" value="check">查詢下架結果</button>
