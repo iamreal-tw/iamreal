@@ -302,6 +302,32 @@ export class Faces extends DurableObject<Env> {
     this.#sql.exec("INSERT INTO face_decisions (code, time, reason, basis) VALUES (?, ?, ?, ?)", code, time, reason, basis);
   }
 
+  /** Read status and restrictions together so a concurrent change cannot mix two versions. */
+  adminGrid() {
+    return { ...this.forAdmin(), reasons: this.unlistReasons() };
+  }
+
+  /** Only already recorded actions. The public file keeps earlier listings
+   * that the current row no longer has. Private decisions never go into it. */
+  async adminHistory(code: string) {
+    if (!this.#sql.exec("SELECT 1 FROM faces WHERE code = ?", code).toArray().length) return null;
+    const file = await inTime(this.bucket.get(FACES_KEY));
+    if (!file) throw new Error("Missing listing file");
+    const text = await inTime(file.text());
+    const listings: { time: string; action: "list" | "unlist" }[] = [];
+    for (const raw of text.split("\n")) {
+      if (!raw) continue;
+      const line = JSON.parse(raw) as FaceLine;
+      if ((line.action === "list" || line.action === "unlist") && line.code === code) {
+        listings.push({ time: line.time, action: line.action });
+      }
+    }
+    const decisions = this.#sql.exec<{ time: string; reason: UnlistReason | null; basis: string }>(
+      "SELECT time, reason, basis FROM face_decisions WHERE code = ? ORDER BY id", code,
+    ).toArray();
+    return { listings, decisions };
+  }
+
   /** The most recent private reason for each face, for the admin page only. */
   unlistReasons() {
     const rows = this.#sql.exec<{ code: string; reason: UnlistReason | null; actor: RemovalActor; id: number | null; decision: UnlistReason | null; basis: string }>(

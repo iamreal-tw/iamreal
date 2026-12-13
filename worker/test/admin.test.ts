@@ -28,10 +28,11 @@ const [, OVERVIEW, FEEDBACK, REVIEW, FACES, ARRANGE, CARD_PROOFS, NEW_FEEDBACK, 
 /** The default CSP of the admin: no script, nothing of another site, no inline style. */
 const ADMIN_CSP = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
+const FACES_CSP = `${ADMIN_CSP}; script-src ${ADMIN_ORIGIN}/admin/faces/app.js; connect-src ${ADMIN_ORIGIN}/admin/faces/history`;
 const ACCOUNTS_CSP = `${ADMIN_CSP}; script-src ${ADMIN_ORIGIN}/admin/accounts/app.js; connect-src ${ADMIN_ORIGIN}/admin/accounts/data`;
 
 /** Every route of the admin, as `<method> <path>`: the table of src/admin/routes.ts, written out again. */
-const ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/accounts", "GET /admin/accounts/app.js", "GET /admin/accounts/app.css", "GET /admin/accounts/data", "POST /admin/accounts/data", "GET /admin/feedback", "GET /admin/feedback/{name}", "GET /admin/feedback/{name}/screenshots/{n}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/{name}/delete", "POST /admin/feedback/state", "GET /admin/card-proofs", "POST /admin/card-proofs/pause", "POST /admin/card-proofs/resume", "POST /admin/card-proofs/change-reason", "GET /admin/redactions", "POST /admin/redactions/preview", "POST /admin/redactions/confirm", "POST /admin/redactions/restore", "GET /admin/display-stops", "POST /admin/display-stops/stop", "POST /admin/display-stops/resume", "POST /admin/display-stops/reply", "GET /admin/faces", "GET /admin/faces/list", "GET /admin/faces/{code}/picture", "GET /admin/faces/{code}/thumbnail", "POST /admin/faces/list", "GET /admin/faces/{code}/unlist", "POST /admin/faces/{code}/unlist", "GET /admin/faces/{code}/relist", "POST /admin/faces/{code}/relist", "GET /admin/face-settings", "POST /admin/face-settings/category/new", "POST /admin/face-settings/category/name", "POST /admin/face-settings/category/submissions", "POST /admin/face-settings/category/move", "POST /admin/face-settings/category/remove", "POST /admin/face-settings/faces/add", "POST /admin/face-settings/faces/move", "POST /admin/face-settings/faces/drop", "POST /admin/face-settings/series", "POST /admin/face-settings/default", "GET /admin/patrol", "GET /admin/patrol/image", "POST /admin/patrol"];
+const ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/accounts", "GET /admin/accounts/app.js", "GET /admin/accounts/app.css", "GET /admin/accounts/data", "POST /admin/accounts/data", "GET /admin/feedback", "GET /admin/feedback/{name}", "GET /admin/feedback/{name}/screenshots/{n}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/{name}/delete", "POST /admin/feedback/state", "GET /admin/card-proofs", "POST /admin/card-proofs/pause", "POST /admin/card-proofs/resume", "POST /admin/card-proofs/change-reason", "GET /admin/redactions", "POST /admin/redactions/preview", "POST /admin/redactions/confirm", "POST /admin/redactions/restore", "GET /admin/display-stops", "POST /admin/display-stops/stop", "POST /admin/display-stops/resume", "POST /admin/display-stops/reply", "GET /admin/faces", "GET /admin/faces/app.js", "GET /admin/faces/app.css", "GET /admin/faces/history", "GET /admin/faces/list", "GET /admin/faces/{code}/picture", "GET /admin/faces/{code}/thumbnail", "POST /admin/faces/list", "GET /admin/faces/{code}/unlist", "POST /admin/faces/{code}/unlist", "GET /admin/faces/{code}/relist", "POST /admin/faces/{code}/relist", "GET /admin/face-settings", "POST /admin/face-settings/category/new", "POST /admin/face-settings/category/name", "POST /admin/face-settings/category/submissions", "POST /admin/face-settings/category/move", "POST /admin/face-settings/category/remove", "POST /admin/face-settings/faces/add", "POST /admin/face-settings/faces/move", "POST /admin/face-settings/faces/drop", "POST /admin/face-settings/series", "POST /admin/face-settings/default", "GET /admin/patrol", "GET /admin/patrol/image", "POST /admin/patrol"];
 
 /** The routes the AI may ask, by the admin's service token (ADR-0041, the table of "AI 用 service token 進來"): every other is the maintainers' only. */
 const AI_ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/feedback", "GET /admin/feedback/{name}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/state"];
@@ -170,7 +171,7 @@ const sent = async (route: string, name: string): Promise<{ body: string | Uint8
 
 /** The same as what a request is made with: nothing for a route that changes nothing; `headers` are sent too. */
 async function sentTo(route: string, name: string, headers: Record<string, string> = {}): Promise<{ body?: BodyInit; headers: Record<string, string> }> {
-  if (route.startsWith("GET /admin/accounts/")) return { headers: { "Sec-Fetch-Site": "same-origin", ...headers } };
+  if (isResource(route)) return { headers: { "Sec-Fetch-Site": "same-origin", ...headers } };
   if (BODIES[route] === undefined) return { headers };
   const { body, type } = await sent(route, name);
   return { body: body as BodyInit, headers: { ...headers, "Content-Type": type } };
@@ -221,7 +222,7 @@ async function readyFor(route: string): Promise<void> {
 const dataFiles = async (): Promise<string[]> => (await worker.files()).map((f) => `${f.key} ${Buffer.from(f.bytes).toString("base64")}`);
 
 /** The status each route answers a maintainer with, when what it is asked for is there. */
-const ANSWERED: Readonly<Record<string, number>> = { "GET /admin/accounts": 200, "GET /admin/accounts/app.js": 200, "GET /admin/accounts/app.css": 200, "GET /admin/accounts/data": 200, "POST /admin/accounts/data": 400, "GET /": 303, "GET /admin/": 200, "GET /admin/admin.css": 200, "GET /admin/feedback": 200, "GET /admin/feedback/{name}": 200, "GET /admin/feedback/{name}/screenshots/{n}": 200, "POST /admin/feedback/{name}/state": 303, "POST /admin/feedback/{name}/delete": 303, "POST /admin/feedback/state": 303, "GET /admin/card-proofs": 200, "POST /admin/card-proofs/pause": 303, "POST /admin/card-proofs/resume": 303, "POST /admin/card-proofs/change-reason": 303, "GET /admin/redactions": 200, "POST /admin/redactions/preview": 400, "POST /admin/redactions/confirm": 400, "POST /admin/redactions/restore": 400, "GET /admin/display-stops": 200, "POST /admin/display-stops/stop": 400, "POST /admin/display-stops/resume": 400, "POST /admin/display-stops/reply": 400, "GET /admin/faces": 200, "GET /admin/faces/list": 200, "GET /admin/faces/{code}/unlist": 200, "GET /admin/face-settings": 200, "GET /admin/faces/{code}/thumbnail": 200, "GET /admin/faces/{code}/relist": 200, "POST /admin/face-settings/category/new": 303, "POST /admin/face-settings/category/name": 303, "POST /admin/face-settings/category/submissions": 303, "POST /admin/face-settings/category/move": 303, "POST /admin/face-settings/faces/add": 303, "POST /admin/face-settings/faces/move": 303, "POST /admin/face-settings/faces/drop": 303, "GET /admin/faces/{code}/picture": 200, "POST /admin/faces/list": 303, "POST /admin/faces/{code}/unlist": 303, "POST /admin/faces/{code}/relist": 303, "POST /admin/face-settings/category/remove": 303, "POST /admin/face-settings/series": 303, "POST /admin/face-settings/default": 303, "GET /admin/patrol": 200, "GET /admin/patrol/image": 404, "POST /admin/patrol": 400 };
+const ANSWERED: Readonly<Record<string, number>> = { "GET /admin/accounts": 200, "GET /admin/accounts/app.js": 200, "GET /admin/accounts/app.css": 200, "GET /admin/accounts/data": 200, "POST /admin/accounts/data": 400, "GET /": 303, "GET /admin/": 200, "GET /admin/admin.css": 200, "GET /admin/feedback": 200, "GET /admin/feedback/{name}": 200, "GET /admin/feedback/{name}/screenshots/{n}": 200, "POST /admin/feedback/{name}/state": 303, "POST /admin/feedback/{name}/delete": 303, "POST /admin/feedback/state": 303, "GET /admin/card-proofs": 200, "POST /admin/card-proofs/pause": 303, "POST /admin/card-proofs/resume": 303, "POST /admin/card-proofs/change-reason": 303, "GET /admin/redactions": 200, "POST /admin/redactions/preview": 400, "POST /admin/redactions/confirm": 400, "POST /admin/redactions/restore": 400, "GET /admin/display-stops": 200, "POST /admin/display-stops/stop": 400, "POST /admin/display-stops/resume": 400, "POST /admin/display-stops/reply": 400, "GET /admin/faces": 200, "GET /admin/faces/app.js": 200, "GET /admin/faces/app.css": 200, "GET /admin/faces/history": 400, "GET /admin/faces/list": 200, "GET /admin/faces/{code}/unlist": 200, "GET /admin/face-settings": 200, "GET /admin/faces/{code}/thumbnail": 200, "GET /admin/faces/{code}/relist": 200, "POST /admin/face-settings/category/new": 303, "POST /admin/face-settings/category/name": 303, "POST /admin/face-settings/category/submissions": 303, "POST /admin/face-settings/category/move": 303, "POST /admin/face-settings/faces/add": 303, "POST /admin/face-settings/faces/move": 303, "POST /admin/face-settings/faces/drop": 303, "GET /admin/faces/{code}/picture": 200, "POST /admin/faces/list": 303, "POST /admin/faces/{code}/unlist": 303, "POST /admin/faces/{code}/relist": 303, "POST /admin/face-settings/category/remove": 303, "POST /admin/face-settings/series": 303, "POST /admin/face-settings/default": 303, "GET /admin/patrol": 200, "GET /admin/patrol/image": 404, "POST /admin/patrol": 400 };
 
 test("the admin's table of routes is the one this test goes through", () => {
   assert.deepEqual(
@@ -312,7 +313,7 @@ describe("the frame every page is in", () => {
       const which = `${init?.method ?? "GET"} ${path}`;
       assert.equal(res.status, status, `${which}: ${body}`);
       assert.equal(res.headers.get("content-type"), "text/html; charset=utf-8", which);
-      assert.equal(res.headers.get("content-security-policy"), ADMIN_CSP, which);
+      assert.equal(res.headers.get("content-security-policy"), path === "/admin/faces" ? FACES_CSP : ADMIN_CSP, which);
       assert.equal(sidebar(body).length, 10, which);
       assert.deepEqual(current(body), marked, which);
       assert.doesNotMatch(body, /<a [^>]*>停止收過卡<\/a>/, which);
@@ -493,8 +494,10 @@ test("only the lookup page loads the account script, without inline code, extern
   assert.equal((await ask("/admin/accounts?username=alice")).status, 400);
 });
 
-test("account resources need a same-origin request and only accept the documented query", async () => {
-  for (const route of ROUTES.filter(r => r.startsWith("GET /admin/accounts/"))) {
+const isResource = (route: string) => route.startsWith("GET /admin/accounts/") || /^GET \/admin\/faces\/(app\.(css|js)|history)$/.test(route);
+
+test("account and face resources need a same-origin request and only accept the documented query", async () => {
+  for (const route of ROUTES.filter(isResource)) {
     const path = pathOf(route, "");
     for (const headers of [{}, { "Sec-Fetch-Site": "cross-site" }, { "Sec-Fetch-Site": "same-site" }, { Origin: SITE }, { "Sec-Fetch-Site": "same-origin", Origin: "null" }] as Record<string, string>[]) {
       assert.equal((await ask(path, { headers })).status, 403, path);
@@ -515,7 +518,7 @@ describe("every route answers a maintainer", () => {
       await readyFor(route);
       const res = await ask(pathOf(route, name), { method: methodOf(route), ...(await sentTo(route, name)) });
       assert.equal(res.status, ANSWERED[route], await res.clone().text());
-      assert.equal(res.headers.get("content-security-policy"), route === "GET /admin/accounts" ? ACCOUNTS_CSP : ADMIN_CSP);
+      assert.equal(res.headers.get("content-security-policy"), route === "GET /admin/accounts" ? ACCOUNTS_CSP : route === "GET /admin/faces" ? FACES_CSP : ADMIN_CSP);
       assert.equal(res.headers.get("cache-control"), route.endsWith("/thumbnail") ? "private, max-age=86400" : "no-store");
       // Not no-referrer: a browser would send the admin's own forms with Origin: null, which is refused (#644; web/test/worker-admin.ts).
       assert.equal(res.headers.get("referrer-policy"), "same-origin");
@@ -809,12 +812,13 @@ describe("a feedback is shown as text", () => {
     assert.ok(!visible(body).includes("build"), visible(body));
   });
 
-  test("the pages have no script, no inline style and nothing of another site but links to issues and the one to the studio's review pages", async () => {
+  test("only the grid has its script, no inline style and nothing of another site but links to issues and the one to the studio's review pages", async () => {
     const name = await sendFeedback("hello");
     await ask(`/admin/feedback/${name}/state`, { method: "POST", body: "state=pending&issues=12" });
     for (const path of [`/admin/feedback/${name}`, "/admin/", "/admin/feedback", "/admin/feedback?show=all", "/admin/card-proofs", "/admin/faces", "/admin/nothing"]) {
       const body = await (await ask(path)).text();
-      assert.ok(!/<script|<style|\sstyle=|\son[a-z]+=/i.test(body), path);
+      assert.ok(!/<style|\sstyle=|\son[a-z]+=/i.test(body), path);
+      assert.deepEqual(body.match(/<script[^>]*>[\s\S]*?<\/script>/gi) ?? [], path === "/admin/faces" ? ['<script defer src="/admin/faces/app.js"></script>'] : []);
       const addresses = [...body.matchAll(/(?:href|src|action)="([^"]*)"/g)].map((m) => m[1]!);
       for (const a of addresses) assert.match(a, /^(\/admin\/|https:\/\/github\.com\/iamreal-tw\/iamreal\/issues\/[0-9]+$|https:\/\/test-studio\.iamreal\.tw\/admin\/(?:works)?$)/, `${path}: ${a}`);
     }
@@ -1123,8 +1127,7 @@ describe("the list", () => {
 
   test("no page of the admin has a time in UTC but what it says of the public file", async () => {
     const name = await sendFeedback("hello");
-    await readyFaces("GET /admin/faces");
-    for (const path of ["/admin/", "/admin/feedback", `/admin/feedback/${name}`, "/admin/faces"]) {
+    for (const path of ["/admin/", "/admin/feedback", `/admin/feedback/${name}`]) {
       const page = visible(await (await ask(path)).text());
       assert.doesNotMatch(page, /UTC/, path);
       assert.match(page, /台灣時間/, path);
@@ -1198,6 +1201,25 @@ describe("the pages of faces", () => {
   const listFile = async (): Promise<string> => new TextDecoder().decode((await worker.files(FACES_KEY))[0]?.bytes ?? new Uint8Array());
   before(() => readyFaces("GET /admin/faces"));
 
+  test("the grid shows a fake proof preview and loads only the requested listing history", async () => {
+    const headers = { Origin: ADMIN_ORIGIN };
+    const body = await facePage();
+    assert.ok(body.includes("@alice") && body.includes("7K2Q9FM4XD"));
+    assert.ok(body.includes(`src="/admin/faces/${FACE}/picture"`));
+    assert.doesNotMatch(body, /src="\/face-img\//);
+    for (const [query, status] of [["", 400], ["code=bad/", 400], ["code=a&code=b", 400], ["code=missing", 404]] as const) {
+      assert.equal((await ask("/admin/faces/history?" + query, { headers })).status, status);
+    }
+    const history = async () => (await ask(`/admin/faces/history?code=${FACE}`, { headers })).json() as Promise<{ listings: string[] }>;
+    const before = await history();
+    await worker.faces.unlist(FACE);
+    await worker.faces.relist(FACE, [CATEGORY]);
+    const after = await history();
+    assert.ok(after.listings.every(line => line.includes("台灣時間") && !line.includes("UTC")));
+    assert.deepEqual(after.listings.slice(-2).map(line => line.slice(-2)), ["下架", "上架"]);
+    assert.deepEqual(after.listings.slice(0, -2), before.listings);
+  });
+
   test("a maintainer lists a face with the form: it is on the page with its picture, its name and credit as text, and in the public list file", async () => {
     const res = await list({ code: "from-form", shade: "light", name: "<b>台灣黑熊</b>", credit: "某某 & 某某", credit_url: "https://example.com/?a=1&b=2", licence: "face-terms" });
     assert.deepEqual([res.status, res.headers.get("location")], [303, "/admin/faces"], await res.clone().text());
@@ -1208,7 +1230,8 @@ describe("the pages of faces", () => {
     assert.ok(page.includes("白色的字 · 加漸層") && page.includes("<p>分類：測試</p>") && page.includes("島民證明提供"));
     // Ink words have no shade, whatever the form said (#881).
     assert.equal((await list({ code: "ink-shade", ink: "dark", shade: "standard", licence: "iamreal-only" }, (await picturesOf()).light)).status, 303);
-    assert.ok((await facePage()).includes("墨色的字 · 不加漸層 · 只供島民證明使用"));
+    const ink = await facePage();
+    assert.ok(ink.includes("墨色的字 · 不加漸層") && ink.includes("授權：只供島民證明使用"));
     // The form offers the three licences, and the one chosen until another is, is this service's own (#943): a face this project provides is not listed under the repository's by an oversight.
     assert.deepEqual([...(await listPage()).matchAll(/<input type="radio" name="licence" value="([^"]+)" required( checked)?>/g)].map((m) => [m[1], m[2] !== undefined]), [["iamreal-only", true], ["repository", false], ["face-terms", false]]);
     assert.ok((await listFile()).split("\n").find((l) => l.includes('"code":"ink-shade"'))!.includes('"licence":"iamreal-only"'));
@@ -1219,7 +1242,7 @@ describe("the pages of faces", () => {
     assert.ok(Buffer.from(await picture.arrayBuffer()).equals(Buffer.from((await worker.files(facePageCopyKey(face.sha256)))[0]!.bytes)));
     assert.equal((await ask("/admin/faces/nobody/picture")).status, 404);
     assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
-    assert.doesNotMatch(page, /<script|style=|\son[a-z]+=/i, "no script and no inline style");
+    assert.doesNotMatch(page, /style=|\son[a-z]+=/i, "no inline style or event handlers");
   });
 
   test("a face listed with no code gets the one the server made, and the page shows it", async () => {

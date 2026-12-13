@@ -46,15 +46,16 @@ import { OFFICIAL } from "../generated-id.ts";
 import { cardFacesOf } from "../card-faces.ts";
 import { facesOf, listFace } from "../faces.ts";
 import { SCREENSHOTS_MOST } from "../feedback-limits.ts";
-import { accountHeaders, ADMIN_HEADERS, ADMIN_THUMBNAIL_CACHE, EVERY_RESPONSE } from "../headers.ts";
+import { workspaceHeaders, ADMIN_HEADERS, ADMIN_THUMBNAIL_CACHE, EVERY_RESPONSE } from "../headers.ts";
 import { readPng } from "../png-read.ts";
 import { type Identity, identityOf } from "./access.ts";
 import { ISSUE, type Listed, MOST_ISSUES, type Marks, NAME, deleteFeedback, isState, glanceOf, listFeedback, markFeedback, readFeedbackOf, readScreenshot, receivedOf, relatedReports, reportedFaceCode, setState } from "./feedback-store.ts";
 import { SERIES_PROBLEMS, SETTING_PROBLEMS, arrangePage, faceIdIn, listId } from "./arrange-page.ts";
 import { BASIS_LIMIT, isSubmission } from "../face-hold.ts";
-import { AUTHORIZATION_REQUIRED, type FaceForm, PICTURE_NOT_MOVED, RELIST_PROBLEMS, RELIST_TOPIC, UNLIST_REASON_REQUIRED, facesPage, listFacePage, listProblem, relistPage, unconfirmedFacePage, unlistPage } from "./faces-page.ts";
+import { AUTHORIZATION_REQUIRED, type FaceForm, PICTURE_NOT_MOVED, RELIST_PROBLEMS, RELIST_TOPIC, UNLIST_REASON_REQUIRED, chosenCount, facesPage, historyOf, listFacePage, listProblem, relistPage, unconfirmedFacePage, unlistPage } from "./faces-page.ts";
 import { taiwanDate, taiwanTimeWithZone } from "./time.ts";
 import { type Account, type Review, type Row, lookupName } from "./account-lookup.ts";
+import faceAssets from "./face-assets.ts";
 import assets from "./account-assets.ts";
 import { html } from "../pages/html.ts";
 import { type Frame, layout, sectionOf } from "./frame.ts";
@@ -452,7 +453,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const body = layout("帳號顯示管理", await frameOf(asked),
       html`<div id="accounts"><p>讀取中…</p></div>`,
       html`<link rel="stylesheet" href="/admin/accounts/app.css"><script defer src="/admin/accounts/app.js"></script>`);
-    return new Response(body, { headers: { ...accountHeaders(asked.url.origin), ...EVERY_RESPONSE, "Content-Type": "text/html; charset=utf-8" } });
+    return new Response(body, { headers: { ...workspaceHeaders(asked.url.origin, "accounts"), ...EVERY_RESPONSE, "Content-Type": "text/html; charset=utf-8" } });
   },
   "GET /admin/accounts/app.js": async ({ url }) => url.search ? text(400, "bad request\n") : answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, assets.script),
   "GET /admin/accounts/app.css": async ({ url }) => url.search ? text(400, "bad request\n") : answer(200, { "Content-Type": "text/css; charset=utf-8" }, assets.css),
@@ -633,9 +634,25 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     return saved ? seeOther(`/admin/patrol#${code}`) : page(409, staleCasePage(await frameOf(asked)));
   },
   "GET /admin/faces": async (asked) => {
-    const faces = facesOf(asked.env);
-    const [frame, now, reasons] = await Promise.all([frameOf(asked), faces.forAdmin(), faces.unlistReasons()]);
-    return page(200, facesPage(frame, now, reasons));
+    const { env, url } = asked;
+    const [frame, grid, uses] = await Promise.all([
+      frameOf(asked), orNull("faces", () => facesOf(env).adminGrid()), orNull("face_uses", () => cardFacesOf(env).uses()),
+    ]);
+    return new Response(facesPage(frame, grid, uses), {
+      status: grid ? 200 : 503,
+      headers: { ...workspaceHeaders(url.origin, "faces"), ...EVERY_RESPONSE, "Content-Type": "text/html; charset=utf-8" },
+    });
+  },
+  "GET /admin/faces/app.js": async ({ url }) => url.search ? text(400, "bad request\n") : answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, faceAssets.script),
+  "GET /admin/faces/app.css": async ({ url }) => url.search ? text(400, "bad request\n") : answer(200, { "Content-Type": "text/css; charset=utf-8" }, faceAssets.css),
+  "GET /admin/faces/history": async ({ env, url }) => {
+    const code = url.searchParams.get("code");
+    if (url.searchParams.size !== 1 || !isCode(code)) return json(400, {});
+    const history = await orNull("face_history", async () => {
+      const records = await facesOf(env).adminHistory(code);
+      return records ? json(200, historyOf(records)) : json(404, {});
+    });
+    return history ?? json(503, {});
   },
   "GET /admin/faces/{code}/picture": async (asked) => {
     const copy = await pageCopyOfFace(asked);
@@ -659,7 +676,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (faces.pending === code) return page(503, unconfirmedFacePage(await frameOf(asked), `${FACES}#face-${code}`));
     // Unlisted already, from another window or by going back: the list says so.
     if (face.unlistedAt !== null && !isSubmission(face)) return seeOther(FACES);
-    const cards = uses === null ? null : Object.hasOwn(uses, code) ? uses[code]! : 0;
+    const cards = chosenCount(uses, code);
     return page(200, unlistPage(await frameOf(asked), faces, face, cards, await facesOf(env).decision(code)));
   },
   "POST /admin/faces/{code}/unlist": (asked) => unlistOrRelist(asked, "unlist"),
