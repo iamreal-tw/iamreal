@@ -138,7 +138,7 @@ pnpm screens pages    # 只拍訪客的頁面，一分鐘以內
 
 ### 設計師後台
 
-`web/test/worker-studio.ts` 拍的（`studio/README.md`「瀏覽器裡走一次」），頁面上方的網域因此是 `127.0.0.1`；手機寬 375px，兩欄寬 960px。設計師是測試編的。
+`web/test/worker-studio.ts` 拍的（`studio/README.md`「瀏覽器裡走一次」），頁面上方的網域因此是 `127.0.0.1`。手機寬 375px，檔名末尾的數字表示視窗寬度（px）。設計師是測試編的。
 
 | 截圖 | 畫面 | 版本 |
 |---|---|---|
@@ -147,7 +147,18 @@ pnpm screens pages    # 只拍訪客的頁面，一分鐘以內
 | `studio-code-desktop.png`、`studio-code-phone.png` | 輸入驗證碼 | 實作版 |
 | `studio-registered-desktop.png`、`studio-registered-phone.png` | 完成註冊後，還沒有作品 | 實作版 |
 | `studio-work-faint-desktop.png`、`studio-work-faint-phone.png` | 一件作品，剛上傳，有字讀不清楚。圖是官方卡面的百合 | 實作版 |
-| `studio-work-desktop.png`、`studio-work-two-columns.png`、`studio-work-phone.png` | 同一件作品，換成墨色的字，檢查過了 | 實作版 |
+| `studio-work-desktop.png`、`studio-work-phone.png` | 同一件作品，換成墨色的字，檢查過了 | 實作版 |
+| `studio-work-1024.png`、`studio-work-1440.png`、`studio-work-1920.png` | 編輯畫布，鍵盤焦點在「下一步」 | 實作版 |
+| `studio-contrast-preview-1024.png`、`studio-contrast-preview-1440.png`、`studio-contrast-preview-1920.png` | 用方向鍵暫看白字與深漸層，草稿仍選用墨色字 | 實作版 |
+| `studio-contrast-pass-1024.png`、`studio-contrast-pass-1440.png`、`studio-contrast-pass-1920.png` | 兩個固定帳號的對比都達到門檻，摘要收合 | 實作版 |
+| `studio-contrast-jump-1024.png`、`studio-contrast-jump-1440.png`、`studio-contrast-jump-1920.png` | 選取未達門檻的日期對比，切到長帳號預覽並加粗日期紅框 | 實作版 |
+| `studio-contrast-checking-1024.png`、`studio-contrast-checking-1440.png`、`studio-contrast-checking-1920.png` | 連續改選外觀，等待最新的對比結果 | 實作版 |
+| `studio-contrast-measurement-error-1024.png`、`studio-contrast-measurement-error-1440.png`、`studio-contrast-measurement-error-1920.png` | 換圖時未能取得完整的對比結果，保留原圖 | 實作版 |
+| `studio-contrast-no-solution-1024.png`、`studio-contrast-no-solution-1440.png`、`studio-contrast-no-solution-1920.png` | 五種組合都未通過，短帳號預覽標出需要修改的區域 | 實作版 |
+| `studio-details-1024.png`、`studio-details-1440.png`、`studio-details-1920.png` | 送審前的作品資料，尚未填寫名稱和分類 | 實作版 |
+| `studio-missing-1024.png`、`studio-missing-1440.png`、`studio-missing-1920.png` | 投稿條款、兩項確認與送審前的缺項提示 | 實作版 |
+| `studio-save-error-1024.png`、`studio-save-error-1440.png`、`studio-save-error-1920.png` | 自動儲存失敗，可以重試 | 實作版 |
+| `studio-conflict-1024.png`、`studio-conflict-1440.png`、`studio-conflict-1920.png` | 另一個分頁已經儲存新版的作品 | 實作版 |
 | `studio-works-desktop.png`、`studio-works-phone.png` | 登入之後，有一件作品 | 實作版 |
 | `studio-submit-desktop.png`、`studio-submit-phone.png` | 送審：投稿的條款 | 實作版 |
 | `studio-work-in-review-desktop.png`、`studio-work-in-review-phone.png` | 一件作品，送審中 | 實作版 |

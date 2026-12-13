@@ -15,6 +15,8 @@ import { FACE_HEIGHT, FACE_WIDTH } from "../../worker/src/face-list.ts";
 import { readPng } from "../../worker/src/png-read.ts";
 import { Canvas, png } from "../../worker/src/raster.ts";
 import { block } from "../../worker/test/copy.ts";
+import { checkScreens } from "./screen-list.ts";
+import { runContrast } from "./worker-studio-contrast.ts";
 import {
   ALICE, BOB, DESKTOP, HOST, PHONE, REVIEW_TIME, loads, register, saveAppearance, tabTools,
   waitForWorkEditor, waitForWorkSave, web, withStudio, workRevision, type StudioBrowser,
@@ -1145,7 +1147,8 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
 
 const scenario = process.argv[2] ?? "all";
 if (!["all", "account", "editor", "review"].includes(scenario)) throw new Error("expected account, editor or review");
-await withStudio(scenario === "all" ? "worker-studio" : `worker-studio-${scenario}`, async (ctx) => {
+const suite = scenario === "all" ? "worker-studio" : `worker-studio-${scenario}`;
+await withStudio(suite, async (ctx) => {
   const { page, browser, studio, ORIGIN, reviewerHeaders } = ctx;
   if (scenario === "all" || scenario === "account") await accounts(ctx);
   else {
@@ -1184,7 +1187,11 @@ if (failures > 0) {
   console.error(`\n${failures} check(s) failed`);
   process.exit(1);
 }
-if (scenario === "all" || scenario === "editor") await import("./worker-studio-contrast.ts");
+if (scenario === "all" || scenario === "editor") {
+  const screens = join(web, "test-output", suite, "screens");
+  await runContrast(screens);
+  if (scenario === "all") checkScreens("studio", screens);
+}
 if (scenario === "all" || scenario === "account") {
   const settings = spawnSync(process.execPath, ["--experimental-strip-types", "--test", join(web, "test", "worker-studio-account.ts")], { stdio: "inherit" });
   if (settings.error) throw settings.error;

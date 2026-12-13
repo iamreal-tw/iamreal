@@ -2,15 +2,22 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import contract from "../../design/face-contract.json" with { type: "json" };
 import { mailedCode } from "../../studio/test/harness.ts";
 import { uploadFile } from "../../studio/test/work-forms.ts";
 import { block } from "../../worker/test/copy.ts";
 import { encodePng, lightPicture } from "../../worker/test/face-pictures.ts";
-import { ALICE, loads, register, waitForWorkEditor, waitForWorkSave, withStudio, workRevision } from "./worker-studio-browser.ts";
+import { ALICE, loads, register, tabTools, waitForWorkEditor, waitForWorkSave, withStudio, workRevision, type StudioBrowser } from "./worker-studio-browser.ts";
 
-await withStudio("worker-studio-contrast", async ctx => {
+// Keep the test account isolated, but include the screenshots in the calling scenario.
+export function runContrast(screens?: string) {
+  return withStudio("worker-studio-contrast", ctx => contrast(ctx, screens));
+}
+
+async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
   const { page, studio, ORIGIN, browser, width, keyPress } = ctx;
+  const { shot } = tabTools(page, screens);
   await width(1440);
   await register(ctx);
   await page.goto(ORIGIN + "/login");
@@ -100,7 +107,7 @@ await withStudio("worker-studio-contrast", async ctx => {
       await page.eval("document.fonts.ready");
       assert.equal(await ctx.sideways(), 0);
       assert.ok(await page.eval(`[...document.querySelectorAll(".work-settings,#work-contrast")].every(e => e.scrollWidth <= e.clientWidth)`));
-      await ctx.shot(name + "-" + w + ".png", w);
+      await shot(`studio-contrast-${name}-${w}.png`, w);
     }
   };
   await shots("jump");
@@ -195,4 +202,6 @@ await withStudio("worker-studio-contrast", async ctx => {
   await other.click("#work-submit button");
   assert.equal(await other.eval("location.href"), url);
   assert.ok(await other.eval('document.activeElement.matches("#work-save-retry")'));
-});
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) await runContrast();
