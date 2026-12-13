@@ -826,13 +826,17 @@ try {
       "a match lost while offline shows the current setting and keeps the draft editable");
     await proof(CARD_A);
     await expectPanel(warnings[1]!);
+    must((await actions.change({ username: "alice", choice: "none" })).ok, "the setting changes between two failed matches");
     await world(first, r(day, cardStarting(CARD_A), "threads:alice"));
     await proof("https://iamreal.tw/p/" + CARD_A);
     await expectPanel(one[2]!);
     check(await page.eval('!document.querySelector(".confirm, .receipt")'), "ambiguous history gives no confirmation or reply");
+    check((await page.text("dialog dd")) === list[6]!, "each failed match shows a fresh setting");
     await shot(`only-unmatched-${device}.png`);
+    await proof("invalid");
+    await expectPanel(one[1]!);
+    check(await page.eval('!document.querySelector("dialog dd")'), "a failed read never presents an earlier setting as current");
     await keyPress("Escape", 27);
-    must((await actions.change({ username: "alice", choice: "none" })).ok, "reset before the next swap");
   }
   const fromReply = await worker.fetch(ORIGIN + "/admin/display-stops/reply", {
     method: "POST", redirect: "manual", headers: { "Cf-Access-Jwt-Assertion": assertion, Origin: ORIGIN },

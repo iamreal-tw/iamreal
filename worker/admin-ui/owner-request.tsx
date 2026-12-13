@@ -120,7 +120,7 @@ export function OwnerRequest({ account, children, editing, focus }: Props) {
   const [prior, compare] = useState<Review>();
   const { username } = account;
   const [selection, choose] = useState<Selection>();
-  const [latest, setLatest] = useState<Account>();
+  const [unmatched, showUnmatched] = useState<Account>();
   const choice = selection?.choice;
   const empty = selection?.choice === "only" && !selection.only.trim();
   const [review, show] = useState<Review>();
@@ -137,7 +137,9 @@ export function OwnerRequest({ account, children, editing, focus }: Props) {
       request(username, selection, undefined, signal).then(({ review }) => {
         if (!signal.aborted) show(review);
       }).catch(error => {
-        if (!signal.aborted) tell(error instanceof ProofIssue ? error.message : "無法讀取變更前後的資料。請再試一次。");
+        if (signal.aborted) return;
+        if (error instanceof ProofIssue) failedMatch(error);
+        else tell("無法讀取變更前後的資料。請再試一次。");
       });
     }, choice === "only" ? 200 : 0);
     return () => { clearTimeout(timer); controller.abort(); };
@@ -147,6 +149,7 @@ export function OwnerRequest({ account, children, editing, focus }: Props) {
     check(false);
     tell("");
     show(undefined);
+    showUnmatched(undefined);
     compare(undefined);
     choose(next);
     retry(n => n + 1);
@@ -154,7 +157,7 @@ export function OwnerRequest({ account, children, editing, focus }: Props) {
 
   function failedMatch(issue: ProofIssue) {
     if (issue.current) {
-      setLatest(issue.current.before);
+      showUnmatched(issue.current.before);
       update(issue.current);
     }
     verify(false);
@@ -216,9 +219,9 @@ export function OwnerRequest({ account, children, editing, focus }: Props) {
   }
 
   if (receipt) return <Receipt review={receipt} sent={receipt.saved ? undefined : review} />;
-  const current = review?.before ?? latest ?? account;
+  const current = review?.before ?? unmatched ?? account;
   return <>
-    {(!choice || (notice && !review && latest)) && children(current)}
+    {(!choice || unmatched) && children(current)}
     <fieldset className="edit-choice" disabled={busy || unknown}>
       <legend>依最新私訊選擇顯示方式</legend>
       <div className="choices">
