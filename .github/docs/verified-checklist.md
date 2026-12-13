@@ -21,13 +21,15 @@
 | `checks-browser.yml` | `changes` 在主線選出全部測試和截圖，每片都要成功。兩半 UI、端到端、過卡、訪客頁、管理後台、設計師後台、證明紀錄和發行 WASM 檢查各一次。`browser` 彙整並核對全部網站截圖 |
 | `checks-ios.yml` | `changes`、`ios-circuits` 核對並備妥電路產物、三個 Mac 建置各自複驗並安裝、模擬器一般測試、Release 建置、正式和測試 app 封存、主線的 app 和兩份封存反向測試、過卡建置、遮罩、首筆送出、Linux 重驗和 `ios` 彙整 |
 | `android-flow.yml` | 同一 S 的主線推送，`build-app`、`build-tools`、`part (1)` 到 `part (8)`、`android-flow` 都要成功。彙整還要確認[每一段恰好一次](android-flow.md)。補驗與原始推送分開，補驗不能供 app 的 `full-flow` 採認 |
-| `checks-circuits.yml` | 以現有 PR 工作為核對範本。需要時從 S 無快取重建兩代電路與金鑰，核對見證來源並重播標準答案。現有 PR 結果不能代替主線證據 |
+| `checks-circuits.yml` | 沿用 PR 的冷重建工作。需要時從 S 無快取重建兩代電路與金鑰，核對見證來源並重播標準答案。現有 PR 結果不能代替主線證據 |
 
 **電路何時能省略。** 從 V 之後到 S，沿主線第一父系逐筆和第一個父提交比較，取改動路徑聯集，包括改名兩端、刪除和中途改回的檔。沒有 V、命中 [`CIRCUITS_PATHS`](../circuits-paths.json)、工具或驗證政策改動、無法分類，都要冷重建。只有確定整段都無關才不適用。來源或歷史無法核實就停止採認。
 
 **情境和截圖怎麼數。** 展開 [網站測試指令](../../web/package.json)，按程式入口核對每片，再跨片核對情境。過卡和訪客頁由同一支 `worker-card-proof.ts` 執行，兩者在假結果中各有一項。`screens:web` 依 S 的[截圖清單](../../design/screens/README.md)展開，逐一比對「版本」為「實作版」的所有檔名。這些情境是測試用的明細，現有 Actions 工作名稱本身無法證明每個情境都成功。
 
-截圖留言、票號、填快取、每晚九段回歸、外部監測和部署結果各有用途，都不參與共同判斷。PR、佇列、診斷或不同輪次的結果也不能補件。
+票號、填快取、每晚九段回歸、外部監測和部署結果各有用途，都不參與共同判斷。PR、佇列、診斷或不同輪次的結果也不能補件。
+
+第 4 版保留第 3 版的所有工作和情境，包含 `ios-circuits` 與三個安裝電路輸入的步驟。候選的 `typescript` 與 `browser` 另外核對三片分別回報的內容（`Require all three candidate parts`）。從同一次呼叫取得各工作時，先辨識呼叫來源，再按子流程內的工作名稱核對。同名工作的結果不能跨呼叫拼湊。詳見[候選入口](#候選入口1601)。
 
 ### 回查累計改動（#1598）
 
@@ -64,6 +66,16 @@ bash .github/workflows/changed-paths.sh candidate "$V" "$S"
 cd worker
 node --experimental-strip-types --test --test-concurrency=1 test/verified-checklist.test.ts
 ```
+
+### 候選入口（#1601）
+
+`checks.yml`、`checks-browser.yml`、`checks-ios.yml`、`checks-circuits.yml` 另有 `workflow_call`。四個入口現在都只讀，部署、每晚回歸和 Android 完整過卡的入口照舊。接上父流程前，這些入口不會自行啟動。
+
+- 本庫主線的 `checks-verified.yml` 由 `verified-plan` 固定 S，用 `./.github/workflows/<檔名>` 各呼叫一次，讓父子流程的定義來自同一提交。呼叫工作的 `name` 要等於清單檔名（含 `.yml`），才能依 `<清單檔名> / <工作名>` 核對。呼叫前先核實 S 在主線第一父系上。唯一輸入 `candidate` 是固定的 S，40 位小寫十六進位。子流程取出 S 後核對呼叫來源和 HEAD。只有原有的 PR、佇列、推送與手動入口沿用事件預設的 checkout。
+- [可重用流程](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations)會收到呼叫者的事件。候選的 `changes` 一律選全部，包含 iOS 反向測試和四組網站截圖。父流程使用自己的固定併行群組。每個子流程按檔名和本次執行編號分組，不會取消父流程或同輪其他檢查。
+- 父流程依 V 到 S 的改動決定是否呼叫電路。分類失敗就停止，只有證實無關才略過。呼叫電路的工作及 `checks-circuits.yml` 都指定 `cache-mode: none`。依 [GitHub 快取權限規則](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching)，呼叫端限制子流程能要求的存取範圍。兩代金鑰、C++ 見證與標準答案仍用同一套冷重建步驟。
+- 父流程在上游失敗後也要核對每個應跑的呼叫。要求工作結果為 `success`，輸出 `passed` 為 `true`，再按 S 的完整驗證清單查同一輪證據。TypeScript 與瀏覽器的三片分別在完成後回報分片內容。彙整按順序核對三個獨立輸出，缺一片或重複都失敗。單一輸出不能授予部署資格。
+- #1599 的測試資料把 `screens:web` 展開為 S 的每個 `screen:<檔名>`。#1602 演練時須再核實實際工作、步驟及逐張截圖的證據。正式入口登記前，`exact`、`latest` 和 Android 補驗查證都不放行。無法核實保存期或索引進度時，不能從查無資料推定可以補驗。這四個子流程都不啟動補驗。契約只允許同一父流程的 `android-flow` 工作在 `needs.verified-plan.outputs.android == 'supplement'` 時，以同一個 `candidate` 呼叫 [Android 補驗](android-flow.md)。
 
 ### 唯讀回查（#1599）
 
@@ -120,6 +132,7 @@ Android 原生推送固定查 `android-flow.yml`（440151146）。[既有成功�
 補驗前只允許本輪第一個 attempt 的 `verified-plan` 排除自己尚未啟動的補驗。用 Actions 提供的來源庫、主線、工作流程、事件、SHA、工作、run ID 和 attempt 對照 API。必須仍在執行，且全部工作只有進行中的這一項。不能從輸入指定要略過的執行。其他輪次照查，仍須有可信的保存期和索引證據才能回 `none`。
 
 一旦出現補驗工作就不能略過。本輪子工作結束後，父流程依子工作結果完成，不等待自己的查詢變成成功。整體採認只由本輪結束後的外部 `exact` 查證。演練要核實 `verified-plan` 是所有補驗工作的必要前置工作、執行中的 API 欄位及工作集合和上述條件相符。未核實前不開放。
+- `verified-plan.outputs.android` 取自決策步驟的 `action`。證據步驟名稱另記回傳的 `android`。例如已經有成功的補驗時，證據仍寫 `android=supplement`，但工作輸出是 `use`，不再啟動補驗。
 
 ### 單輪驗證演練（#1602）
 

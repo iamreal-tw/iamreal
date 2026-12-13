@@ -9,13 +9,13 @@
 #
 # The same rules as checks.yml, but not on merge_group: these do not run in
 # the merge queue (#180). Triggered by pull_request, never
-# pull_request_target; read-only but for the comment at the end; no secret;
+# pull_request_target; read-only; no secret;
 # the font package cache is read-only; ASCII only.
 #
 # The screens (#859). The tests take the screens of the web card proof and of
 # the designers' studio; `pnpm screens` takes the others and puts them all
 # together, and they are kept as the artifact screens-web, not in the
-# repository. A comment on the pull request links to it. On main the same
+# repository. Find it on the run page under Artifacts. On main the same
 # runs after a merge, when a path below changed: the last run there has the
 # screens as they are now, and a run that fails there is a browser test that
 # the merge queue, which does not run them, let through.
@@ -104,6 +104,15 @@ on:
       - .github/workflows/checks-browser.mjs
       - .github/workflows/checks-browser.yml
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      candidate:
+        type: string
+        required: true
+    outputs:
+      passed:
+        description: All required jobs completed successfully
+        value: ${{ jobs.changes.result == 'success' && jobs.browser-tests.result == 'success' && jobs.browser.result == 'success' }}
 
 permissions:
   contents: read
@@ -115,9 +124,12 @@ cache-mode: read
 # canceling in-progress jobs or runs from other workflows" (GitHub's workflow syntax,
 # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idconcurrency).
 concurrency:
-  group: checks-browser-${{ github.event.pull_request.number || github.ref }}
+  group: checks-browser-${{ inputs.candidate && format('candidate-{0}', github.run_id) || github.event.pull_request.number || github.ref }}
   # On main the run that is going finishes, and the newest push waits for it (GitHub keeps one waiting in a group).
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ inputs.candidate == '' && github.event_name == 'pull_request' }}
+
+env:
+  CANDIDATE: ${{ inputs.candidate }}
 
 jobs:
   changes:
@@ -133,17 +145,25 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          ref: ${{ inputs.candidate }}
+      - name: Verify the candidate checkout
+        if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''
+        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
       - name: Select browser tests and their screens
         id: paths
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: if [ "$GITHUB_EVENT_NAME" = pull_request ]; then git diff --name-only --no-renames -z --end-of-options "${BASE_SHA:?}...${HEAD_SHA:?}" --; fi | node .github/workflows/checks-browser.mjs >> "$GITHUB_OUTPUT"
+        run: if [ -z "$CANDIDATE" ] && [ "$GITHUB_EVENT_NAME" = pull_request ]; then git diff --name-only --no-renames -z --end-of-options "${BASE_SHA:?}...${HEAD_SHA:?}" --; fi | node .github/workflows/checks-browser.mjs >> "$GITHUB_OUTPUT"
 
   # Only selected tests enter the matrix. No skipped job counts as a pass.
   browser-tests:
     needs: changes
+    outputs:
+      part0: ${{ steps.complete.outputs.part0 }}
+      part1: ${{ steps.complete.outputs.part1 }}
+      part2: ${{ steps.complete.outputs.part2 }}
     strategy:
       fail-fast: false
       matrix:
@@ -158,6 +178,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.candidate }}
+      - name: Verify the candidate checkout
+        if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''
+        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
       # pnpm test:ui:1 builds iamreal-verify, which re-verifies the proof log the Worker published.
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -225,6 +249,14 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           overwrite: true
+      - name: Record the completed candidate part
+        if: inputs.candidate != ''
+        id: complete
+        env:
+          INDEX: ${{ strategy.job-index }}
+          COUNT: ${{ strategy.job-total }}
+          PART: ${{ matrix.tests }}
+        run: test "$COUNT" = 3 && echo "part$INDEX=$PART" >> "$GITHUB_OUTPUT"
 
   # The check of the selected parts, and their screens. Without always() a part
   # that failed would leave this job skipped, which is not a failure.
@@ -246,9 +278,20 @@ jobs:
           CHANGES: ${{ needs.changes.result }}
           RESULT: ${{ needs.browser-tests.result }}
         run: test "$CHANGES" = success && test "$RESULT" = success
+      - name: Require all three candidate parts
+        if: inputs.candidate != ''
+        env:
+          PART0: ${{ needs.browser-tests.outputs.part0 }}
+          PART1: ${{ needs.browser-tests.outputs.part1 }}
+          PART2: ${{ needs.browser-tests.outputs.part2 }}
+        run: test "$PART0" = "test:ui:1" && test "$PART1" = "test:ui:2" && test "$PART2" = "test:e2e test:worker:pages test:worker:admin test:worker:studio"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.candidate }}
+      - name: Verify the candidate checkout
+        if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''
+        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22.23.4
@@ -290,25 +333,3 @@ jobs:
           name: screens-web
           path: ${{ runner.temp }}/screens-web
           if-no-files-found: error
-
-  # Says on the pull request where its screens are: one comment, changed in
-  # place on each push. The one job of this file whose token can write, and
-  # only to pull requests: it checks out nothing, runs no code of
-  # the pull request, and takes nothing from the job above but that it passed.
-  # A pull request from a fork has a token that can only read, so it gets no
-  # comment; its screens are on the run's page.
-  comment-web:
-    needs: browser
-    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      pull-requests: write
-    steps:
-      - name: Comment on the pull request
-        env:
-          GH_TOKEN: ${{ github.token }}
-          NUMBER: ${{ github.event.pull_request.number }}
-          MARK: "<!-- screens-web -->"
-          BODY: "Screens of the website at ${{ github.event.pull_request.head.sha }}: [screens-web](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}#artifacts), under Artifacts at the end of the page (design/screens/README.md)."
-        run: id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | contains(env.MARK))) | .id') && if [ -n "$id" ]; then gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/${id%%[!0-9]*}" --raw-field "body=$BODY $MARK"; else gh api --silent "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --raw-field "body=$BODY $MARK"; fi

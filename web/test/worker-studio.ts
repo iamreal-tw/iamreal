@@ -4,7 +4,8 @@
 // of screenshots under test-output/worker-studio/screens/.
 import { cpSync, readFileSync, truncateSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { execFile, spawnSync } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { promisify } from "node:util";
 import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
@@ -16,10 +17,6 @@ import { readPng } from "../../worker/src/png-read.ts";
 import { Canvas, png } from "../../worker/src/raster.ts";
 import { block } from "../../worker/test/copy.ts";
 import { checkScreens } from "./screen-list.ts";
-import { runContrast } from "./worker-studio-contrast.ts";
-import { runReplacement } from "./worker-studio-replace.ts";
-import { runUpload } from "./worker-studio-upload.ts";
-import { runUploadSeries } from "./worker-studio-upload-series.ts";
 import {
   ALICE, BOB, DESKTOP, HOST, PHONE, REVIEW_TIME, loads, register, saveAppearance, tabTools,
   waitForWorkEditor, waitForWorkSave, web, withStudio, workRevision, type StudioBrowser,
@@ -525,8 +522,7 @@ async function autosave(ctx: Workspace) {
   await baseline("terms", { focus: ".terms" });
   await ctx.keyPress("Tab", 9);
   await ctx.keyPress("Tab", 9);
-  check(await page.eval<boolean>('document.activeElement.matches("input[name=agree]:focus-visible")'),
-    "both agreements follow the scrollable terms in the tab order");
+  await page.waitForFocus("input[name=agree]:focus-visible", "both agreements follow the scrollable terms in the tab order");
   for (const w of [1024, 1440, 1920]) {
     await ctx.width(w);
     check(await page.eval<boolean>(`(() => {
@@ -536,8 +532,8 @@ async function autosave(ctx: Workspace) {
     })()`), w + ": missing fields and agreement are visible together");
     // Full-page capture resets the scroll position of the submission pane.
     await page.eval("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
-    const { data } = await page.send("Page.captureScreenshot", { format: "png" });
-    writeFileSync(join(ctx.screens, `studio-missing-${w}.png`), Buffer.from(data, "base64"));
+    const file = `studio-missing-${w}.png`;
+    writeFileSync(join(ctx.screens, file), await page.capturePng(file));
   }
   await ctx.width(DESKTOP);
   await page.type("#name", "百合");
@@ -1166,7 +1162,7 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
 const scenario = process.argv[2] ?? "all";
 if (!["all", "account", "editor", "review"].includes(scenario)) throw new Error("expected account, editor or review");
 const suite = scenario === "all" ? "worker-studio" : `worker-studio-${scenario}`;
-await withStudio(suite, async (ctx) => {
+async function legacy(ctx: StudioBrowser) {
   const { page, browser, studio, ORIGIN, reviewerHeaders } = ctx;
   if (scenario === "all" || scenario === "account") await accounts(ctx);
   else {
@@ -1199,36 +1195,60 @@ await withStudio(suite, async (ctx) => {
   // /favicon.ico is the browser's own asking, which the studio answers 404.
   const paths = [...new Set(asked.map((r) => `${r.method} ${new URL(r.url).pathname.replace(/\/works\/[0-9a-f]{32}/, "/works/<ID>")}`))].sort();
   check(JSON.stringify(paths) === JSON.stringify(["GET /", "GET /account", "GET /admin/", "GET /admin/admin.css", "GET /admin/designers", "GET /admin/review.js", "GET /admin/works", "GET /admin/works/<ID>", "GET /admin/works/<ID>/long.png", "GET /admin/works/<ID>/picture.png", "GET /admin/works/<ID>/short.png", "GET /admin/works/<ID>/thumbnail.png", "GET /copy-registration.js", "GET /editor.js", "GET /favicon.ico", "GET /guidelines/lily.png", "GET /login", "GET /signup", "GET /studio.css", "GET /works/<ID>", "GET /works/<ID>/copy.png", "GET /works/<ID>/long.png", "GET /works/<ID>/original.png", "GET /works/<ID>/short.png", "GET /works/<ID>/submit", "GET /works/<ID>/thumbnail.png", "GET /works/upload", "POST /admin/designers/disable", "POST /admin/works/<ID>/approve", "POST /admin/works/<ID>/list", "POST /admin/works/<ID>/return", "POST /login", "POST /login/code", "POST /logout", "POST /signup", "POST /threads/code", "POST /works", "POST /works/<ID>", "POST /works/<ID>/picture", "POST /works/<ID>/submit", "POST /works/<ID>/withdraw"]), "and for these paths only", JSON.stringify(paths));
-});
+}
 
-if (failures > 0) {
-  console.error(`\n${failures} check(s) failed`);
-  process.exit(1);
-}
-if (scenario === "all" || scenario === "review") await import("./worker-studio-decisions.ts");
-const runEditor = scenario === "all" || scenario === "editor";
-if (runEditor) {
-  await runUpload();
-  await runUploadSeries();
-  await runReplacement();
-  await runContrast();
-  await import("./worker-studio-publish.ts");
-}
-if (scenario === "all" || scenario === "account") {
-  const settings = spawnSync(process.execPath, ["--experimental-strip-types", "--test", join(web, "test", "worker-studio-account.ts")], { stdio: "inherit" });
-  if (settings.error) throw settings.error;
-  if (settings.status !== 0) process.exit(settings.status ?? 1);
-}
-if (runEditor) {
-  const screens = join(web, "test-output", suite, "screens");
-  for (const child of ["worker-studio-upload", "worker-studio-upload-series", "worker-studio-replace", "worker-studio-contrast", "worker-studio-publish"]) {
-    cpSync(join(web, "test-output", child, "screens"), screens, { recursive: true, force: false, errorOnExist: true });
+// A timer on the main thread cannot interrupt a blocked synchronous fixture
+// build. Run each existing entry point serially with an independent deadline.
+async function runScript(script: string, ...args: string[]) {
+  const file = join(web, "test", script + ".ts");
+  const flags = script === "worker-studio-account" ? ["--test"] : [];
+  // Give each scenario its own process group on Linux and macOS so the hard
+  // deadline also stops its Chrome and local Worker, leaving other tests alone.
+  const group = process.platform !== "win32";
+  const child = spawn(process.execPath, ["--experimental-strip-types", ...flags, file, ...args], {
+    stdio: "inherit", detached: group,
+  });
+  const stop = () => {
+    if (!group || !child.pid) return child.kill("SIGKILL");
+    try {
+      process.kill(-child.pid, "SIGKILL");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+    }
+  };
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+  const timer = setTimeout(() => {
+    console.error(`${script} ${args.join(" ")} exceeded 420 s (pid ${child.pid})`);
+    stop();
+  }, 420_000);
+  try {
+    const [status, signal] = await once(child, "exit");
+    if (status !== 0) throw new Error(`${script} exited with ${signal ?? status}`);
+  } finally {
+    clearTimeout(timer);
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
   }
-  if (scenario === "all") {
-    for (const child of ["worker-studio-account-menu", "worker-studio-account-delete"]) {
+}
+
+if (process.argv[3] === "--legacy") {
+  await withStudio(suite, legacy);
+  if (failures > 0) throw new Error(`${failures} check(s) failed`);
+} else {
+  await runScript("worker-studio", scenario, "--legacy");
+  if (scenario === "all" || scenario === "review") await runScript("worker-studio-decisions");
+  const runEditor = scenario === "all" || scenario === "editor";
+  const editorScripts = ["worker-studio-upload", "worker-studio-upload-series", "worker-studio-replace", "worker-studio-contrast", "worker-studio-publish"];
+  if (runEditor) for (const script of editorScripts) await runScript(script);
+  if (scenario === "all" || scenario === "account") await runScript("worker-studio-account");
+  if (runEditor) {
+    const screens = join(web, "test-output", suite, "screens");
+    const accountScreens = scenario === "all" ? ["worker-studio-account-menu", "worker-studio-account-delete"] : [];
+    for (const child of [...editorScripts, ...accountScreens]) {
       cpSync(join(web, "test-output", child, "screens"), screens, { recursive: true, force: false, errorOnExist: true });
     }
-    checkScreens("studio", screens);
+    if (scenario === "all") checkScreens("studio", screens);
   }
+  console.log("\nall checks passed");
 }
-console.log("\nall checks passed");
