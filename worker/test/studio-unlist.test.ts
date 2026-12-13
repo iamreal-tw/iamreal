@@ -4,6 +4,7 @@ import { after, before, test } from "node:test";
 import { FACE_CACHE, FACES_CACHE, FACES_KEY, FACES_TYPE, archivedFaceKey, faceKey, facePageCopyKey, facesOfLines } from "../src/face-list.ts";
 import type { Unlisting, UnlistStatus } from "../src/studio-listing.ts";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "./access.ts";
+import { block } from "./copy.ts";
 import { CARD_A, cardStarting, getPage, pagesWorld, r } from "./pages.ts";
 import { START } from "./records.ts";
 import { darkPicture, lightPicture } from "./face-pictures.ts";
@@ -18,7 +19,14 @@ async function start(enabled: boolean) {
   await backend.faces.setCategory("animals", "動物", 1, []);
   return backend;
 }
-before(async () => { worker = await start(true); });
+const origin = "https://" + ADMIN.host;
+const key = await signingKey("test-key");
+const headers = { Origin: origin, "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(START)) };
+before(async () => {
+  worker = await start(true);
+  await worker.setAccessCerts(certsOf(key));
+  await worker.setClock(START);
+});
 after(() => worker.close());
 
 async function listed(code: string, backend = worker, light = false): Promise<Unlisting> {
@@ -38,11 +46,46 @@ async function ask(query: unknown, method = "self-unlist", backend = worker): Pr
 }
 const history = async () => new TextDecoder().decode((await worker.files(FACES_KEY))[0]?.bytes);
 
+test("studio copies only the owner's verified, currently public original", async () => {
+  const { code } = await listed("copy-source");
+  const before = await history();
+  const query = { designer, code };
+  const copy = (source: unknown, backend = worker) => backend.fetch("/__test/faces/copy-picture", { method: "POST", body: JSON.stringify(source) });
+  const found = await copy(query);
+  assert.equal(found.status, 200);
+  assert.equal(found.headers.get("Content-Type"), "image/png");
+  assert.equal(found.headers.get("X-Picture-SHA256"), hash(picture));
+  assert.deepEqual(new Uint8Array(await found.arrayBuffer()), picture);
+  for (const source of [{ ...query, designer: "ds-aaaaaaaa" }, { ...query, designer: "official" }, { ...query, url: "https://example.com/" },
+    { ...query, sha256: hash(picture) }, { ...query, ink: "light" }, { ...query, code: "missing" }]) {
+    assert.deepEqual(await (await copy(source)).json(), { result: "refused" });
+  }
+  assert.equal(await history(), before);
+  const wrongAppearance = before.split("\n").map(raw => {
+    if (!raw) return raw;
+    const line = JSON.parse(raw);
+    return line.action === "list" && line.code === code ? JSON.stringify({ ...line, shade: "deep" }) : raw;
+  }).join("\n");
+  await worker.putFile(FACES_KEY, wrongAppearance, FACES_CACHE, FACES_TYPE);
+  assert.deepEqual(await (await copy(query)).json(), { result: "unavailable" });
+  await worker.putFile(FACES_KEY, before, FACES_CACHE, FACES_TYPE);
+  const key = faceKey(hash(picture));
+  await worker.putFile(key, "wrong", FACE_CACHE, "image/png");
+  assert.deepEqual(await (await copy(query)).json(), { result: "unavailable" });
+  await worker.putFile(key, picture, FACE_CACHE, "image/png");
+  assert.equal((await worker.fetch("/__test/faces/remove-during-read", { method: "PUT", body: JSON.stringify({ code, key }) })).status, 204);
+  assert.deepEqual(await (await copy(query)).json(), { result: "unavailable" });
+  assert.ok((await worker.faces.now()).faces.find(face => face.code === code)?.unlistedAt);
+  assert.deepEqual(await (await copy(query)).json(), { result: "refused" });
+});
+
 test("the review edition cannot self-unlist even an owned listing", async () => {
   const closed = await start(false);
   try {
     const query = await listed("disabled", closed);
     assert.equal((await ask(query, "self-unlist", closed)).result, "refused");
+    const response = await closed.fetch("/__test/faces/copy-picture", { method: "POST", body: JSON.stringify({ designer, code: query.code }) });
+    assert.deepEqual(await response.json(), { result: "refused" });
     assert.equal((await closed.faces.now()).faces[0]!.unlistedAt, null);
   } finally {
     await closed.close();
@@ -84,6 +127,15 @@ test("the last shared code recovers a lost append and an interrupted move withou
   const appended = await history();
   assert.equal((await ask(two, "unlist-status")).result, "recover");
   assert.equal((await worker.faces.now()).faces.find(f => f.code === two.code)?.unlistedAt, null);
+  const grid = origin + "/admin/faces";
+  const pending = await (await worker.fetch(grid, { headers })).text();
+  assert.ok(pending.includes(block("admin.md", "卡面網格與詳情")[6]!));
+  const prior = await worker.fetch(grid + "/history?code=second", { headers });
+  const { listings } = await prior.json() as { listings: string[] };
+  assert.equal(listings.length, 1);
+  assert.ok(listings[0]!.endsWith(block("admin.md", "卡面網格與詳情", 1)[31]!.replace("{時間}", "")));
+  assert.doesNotMatch(pending, /second\/(unlist|relist)/);
+  assert.equal((await worker.fetch(grid + "/second/unlist", { headers })).status, 503);
   await worker.faces.failWrites("delete");
   await ask(two);
   assert.equal((await files()).length, 2);
@@ -130,15 +182,10 @@ test("concurrent removals preserve the other code, rejecting mismatched bytes or
 });
 
 test("a concurrent hold survives either ordering without changing the removal actor", async () => {
-  const key = await signingKey("test-key");
-  await worker.setAccessCerts(certsOf(key));
-  await worker.setClock(START);
-  const origin = "https://" + ADMIN.host;
-  const jwt = await accessJwt(key, maintainerClaims(START));
   for (const code of ["first-bird", "second-bird", "together"]) {
     const query = await listed(code);
     const restrict = () => worker.fetch(origin + "/admin/faces/" + code + "/unlist", {
-      method: "POST", headers: { Origin: origin, "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/x-www-form-urlencoded" },
+      method: "POST", headers: { ...headers, "Content-Type": "application/x-www-form-urlencoded" },
       body: "version=0&reason=copyright&basis=private-note", redirect: "manual",
     });
     const before = await history();

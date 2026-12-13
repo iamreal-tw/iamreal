@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { STUDIO_DESKTOP_WIDTHS } from "./screen-list.ts";
 import { unlist } from "./worker-studio-unlist.ts";
+import { copyDraft } from "./worker-studio-copy-draft.ts";
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -187,6 +188,7 @@ await withStudio("worker-studio-publish", async ctx => {
   await baseline("publish-mail", { error: "[role=alert]" });
   await loads(page, () => page.click('main a[href^="/works/"]'));
   await baseline("publish-listed", { focus: 'a[href*="/faces/d-standin0"]' });
+  await copyDraft(ctx, settings);
   await unlist(ctx, settings, nextEdition, () => confirmation("relist"));
 
   const [title, renameWarning, , hint, save, refused] = block("studio-publish.md", "修改作品名稱");
@@ -233,6 +235,74 @@ await withStudio("worker-studio-publish", async ctx => {
   await loads(page, () => page.click('main a[href$="#rename"]'));
   assert.equal(await ctx.here(), detail + "#rename");
   assert.equal(await page.text("main h1"), "夏夜");
+
+  const seriesCopy = block("studio-publish.md", "整理系列");
+  await page.goto(detail);
+  await baseline("series-entry", { focus: "#series" });
+  await loads(page, () => ctx.keyPress("Enter", 13));
+  assert.equal(await page.text("main h1"), seriesCopy[0]);
+  await baseline("series-form", { focus: "#membership" });
+  const choose = async (value: string, name = "") => {
+    await page.eval(`document.querySelector("#membership").value = ${JSON.stringify(value)}`);
+    await page.eval('document.querySelector("#new-series").select()');
+    if (name) await page.send("Input.insertText", { text: name });
+    await loads(page, () => page.click("[value=move]"));
+  };
+  await choose("new", " 山林");
+  assert.equal(await page.text("[role=alert]"), hint);
+  await page.waitFor('document.activeElement.id === "new-series"', "correct the new series name");
+  await baseline("series-invalid", { error: "[role=alert]" });
+  await studio.setSettings({ ...settings, TEST_SERIES_LOST: true });
+  await choose("new", "山林");
+  assert.equal(await page.text("[role=alert]"), failed);
+  await baseline("series-failed", { error: "[role=alert]" });
+  await reload();
+  assert.equal(await ctx.here(), detail);
+  assert.equal(await page.text("[role=alert]"), unavailable);
+  assert.ok(await page.eval('!document.querySelector("main form")'));
+  await baseline("series-unavailable", { error: "[role=alert]" });
+  await studio.setSettings(settings);
+  await reload();
+  assert.equal(await ctx.here(), detail);
+  assert.ok(!(await page.text(".listed-details")).includes("山林"));
+  await loads(page, () => page.click("#series"));
+  await choose("new", "山林");
+  const edits = (await studio.askedOfBackEnd()).filter(c => String(c.method).startsWith("organize"));
+  assert.deepEqual(edits.map(c => c.method), ["organize", "organizeStatus", "organizeStatus", "organize"]);
+  assert.deepEqual(edits[0], edits[3]);
+  const returned = async (name: string) => {
+    assert.equal(await ctx.here(), detail + "#series");
+    await page.waitFor('document.activeElement.id === "series"', "the series link receives focus");
+    assert.ok((await page.text(".listed-details")).includes(name));
+  };
+  await returned("山林");
+  await baseline("series-joined", { focus: "#series" });
+  await loads(page, () => ctx.keyPress("Enter", 13));
+  const nameGroup = async (name: string) => {
+    await page.eval('document.querySelector("#group-name").select()');
+    await page.send("Input.insertText", { text: name });
+    await loads(page, () => page.click("[value=rename]"));
+  };
+  await nameGroup("海邊");
+  assert.equal(await page.text("[role=alert]"), seriesCopy[10]);
+  await page.waitFor('document.activeElement.id === "group-name"', "correct the conflicting name");
+  await baseline("series-duplicate", { error: "[role=alert]" });
+  await nameGroup("春日");
+  await returned("春日");
+  await baseline("series-renamed", { focus: "#series" });
+  await page.goto(ORIGIN + "/?state=listed");
+  assert.equal(await page.text(".wall-series h3"), "春日");
+  await baseline("series-wall", { focus: "[data-upload-series]" });
+  await page.goto(detail + "#series");
+  await loads(page, () => page.click("#series"));
+  await choose("none");
+  await returned("不屬於任何系列");
+  await baseline("series-leave", { focus: "#series" });
+  await loads(page, () => ctx.keyPress("Enter", 13));
+  await page.eval('document.querySelector("[name=version]").value = "1"');
+  await choose("new", "舊表單");
+  assert.equal(await page.text("[role=alert]"), seriesCopy[11]);
+  await baseline("series-stale", { error: "[role=alert]" });
 
   await page.goto(ORIGIN + "/account/delete");
   await loads(page, () => page.click('main a[href="/account"]'));

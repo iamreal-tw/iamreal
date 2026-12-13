@@ -152,7 +152,7 @@ function batchUpload(form) {
       const outcome = await response.json();
       if (response.ok) remember(item, outcome);
       else {
-        if (["series", "series_name", "series_unclear"].includes(outcome.problem)) item.series = null;
+        if (["series", "series_name", "series_unclear", "series_duplicate", "series_pending"].includes(outcome.problem)) item.series = null;
         show(item, "failed", outcome.message, outcome.problem);
       }
     } catch {

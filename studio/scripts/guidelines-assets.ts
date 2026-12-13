@@ -6,7 +6,7 @@ import { faceCss } from "../../worker/scripts/face-css.ts";
 import { substituteFaceContract } from "./face-contract-copy.ts";
 
 const POSTERS = [
-  ["p-turtle", "龜山島"],
+  ["p-turtle-2", "龜山島"],
   ["p-temple", "廟的屋脊"],
   ["p-hsr", "高鐵"],
 ] as const;

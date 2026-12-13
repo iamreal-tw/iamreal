@@ -10,12 +10,13 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { displayStopsOf } from "./display-stops.ts";
 import { keepReviewCounts } from "./admin/review-counts.ts";
-import { isWords, NAME_MOST, isFaceCode, isThreadsUsername } from "./face-list.ts";
+import { isWords, NAME_MOST, SERIES_NAME_MOST, isSeriesCode, isFaceCode, isThreadsUsername } from "./face-list.ts";
 import { isDesigner, OFFICIAL } from "./generated-id.ts";
 import { facesOf, listStudioWork } from "./faces.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { publicationEdition } from "./studio-listing.ts";
-import type { AskedByStudio, Rename, RenameStatus, RelistRequest, RelistQuery, RelistStatus, Unlisting, UnlistStatus, DesignerThreadsChange, FaceProof, FaceUsage, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, ReviewCounts, StudioListing, StudioWork, Topic } from "./studio-listing.ts";
+import type { CopyPicture, CopyPictureQuery } from "./studio-listing.ts";
+import type { AskedByStudio, Organize, SeriesResult, Rename, RenameStatus, RelistRequest, RelistQuery, RelistStatus, Unlisting, UnlistStatus, DesignerThreadsChange, FaceProof, FaceUsage, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, ReviewCounts, StudioListing, StudioWork, Topic } from "./studio-listing.ts";
 
 function validOperation(query: PublicationQuery): boolean {
   const id = (value: unknown) => typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
@@ -23,11 +24,22 @@ function validOperation(query: PublicationQuery): boolean {
     && Number.isSafeInteger(query.revision) && query.revision > 0;
 }
 
-function validOperationOnFace(query: Rename | Unlisting, extra: string[] = []): boolean {
+function validOperationOnFace(query: Organize | Rename | Unlisting, extra: string[] = []): boolean {
   return !!query && isDesigner(query.designer) && query.designer !== OFFICIAL && isFaceCode(query.code)
     && Number.isSafeInteger(query.version) && query.version > 0
     && typeof query.operation === "string" && /^[0-9a-f]{64}$/.test(query.operation)
     && Object.keys(query).every(key => ["designer", "code", "operation", "version", ...extra].includes(key));
+}
+
+function validSeriesEdit(query: Organize): boolean {
+  if (!validOperationOnFace(query, ["change"])) return false;
+  const { change } = query;
+  if (!change || typeof change !== "object") return false;
+  const keys = Object.keys(change).sort().join(",");
+  if (change.kind === "move") return keys === "kind,series" && (change.series === null || isSeriesCode(change.series));
+  if (!isWords(change.name, SERIES_NAME_MOST)) return false;
+  return change.kind === "create" ? keys === "kind,name"
+    : change.kind === "rename" && keys === "kind,name,series" && isSeriesCode(change.series);
 }
 
 function validRename(query: Rename): boolean {
@@ -64,10 +76,16 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
   }
 
   /** Separate RPC so a previous build cannot interpret a publication as approval. */
-  async publish(work: Publication): Promise<StudioListing> {
+  async publish(work: Publication | (PublicationQuery & { readonly cancel: true })): Promise<StudioListing> {
     if (!validOperation(work)) return { came: "refused", why: "licence" };
     const faces = facesOf(this.env);
     const { designer, id, operation, revision } = work;
+    if ("cancel" in work) {
+      if (work.cancel === true && Object.keys(work).sort().join(",") === "cancel,designer,id,operation,revision") {
+        await faces.finishRefusal({ designer, id, operation, revision });
+      }
+      return { came: "refused", why: "series" };
+    }
     const edition = publicationEdition(this.env);
     if (!edition || work.terms !== edition || work.rights !== true || work.agree !== true) {
       await faces.finishRefusal({ designer, id, operation, revision });
@@ -86,6 +104,31 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
     if (!validOperation(query)) return { result: "unknown" };
     try {
       return await facesOf(this.env).publicationStatus(query);
+    } catch {
+      return { result: "unavailable" };
+    }
+  }
+
+  /** Only look up series codes already held by this designer's studio. */
+  async seriesNames(designer: string, codes: string[]) {
+    if (!publicationEdition(this.env) || !isDesigner(designer) || designer === OFFICIAL ||
+        !Array.isArray(codes) || !codes.length || !codes.every(code => isSeriesCode(code))) return null;
+    return facesOf(this.env).seriesNames(designer, codes);
+  }
+
+  async organize(query: Organize): Promise<SeriesResult> {
+    if (!publicationEdition(this.env) || !validSeriesEdit(query)) return { result: "refused" };
+    try {
+      return await facesOf(this.env).organize(query);
+    } catch {
+      return { result: "unavailable" };
+    }
+  }
+
+  async organizeStatus(query: Organize): Promise<SeriesResult> {
+    if (!validSeriesEdit(query)) return { result: "refused" };
+    try {
+      return await facesOf(this.env).organizeStatus(query);
     } catch {
       return { result: "unavailable" };
     }
@@ -165,6 +208,16 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
 
   topics(): Promise<readonly Topic[]> {
     return facesOf(this.env).topics();
+  }
+
+  async copyPicture(query: CopyPictureQuery): Promise<CopyPicture> {
+    if (!publicationEdition(this.env) || !query || !isDesigner(query.designer) || query.designer === OFFICIAL ||
+        !isFaceCode(query.code) || Object.keys(query).some(key => key !== "designer" && key !== "code")) return { result: "refused" };
+    try {
+      return await facesOf(this.env).copyPublicPicture(query);
+    } catch {
+      return { result: "unavailable" };
+    }
   }
 
   reportReviewCounts(counts: ReviewCounts): Promise<boolean> {

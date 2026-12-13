@@ -177,6 +177,9 @@ pnpm screens pages    # 只拍訪客的頁面，一分鐘以內
 | `studio-upload-failed-1024.png`、`studio-upload-failed-1440.png`、`studio-upload-failed-1920.png` | 未收到上傳回覆，提示重新整理 | 實作版 |
 | `studio-submit-desktop.png`、`studio-submit-phone.png` | 送審：投稿的條款 | 實作版 |
 | `studio-publish-details-1024.png`、`studio-publish-details-1440.png`、`studio-publish-details-1920.png` | 自行發布前的作品資料、署名、系列和分類 | 實作版 |
+| `studio-copy-draft-entry-1024.png`、`studio-copy-draft-entry-1440.png`、`studio-copy-draft-entry-1920.png` | 本人上架作品，焦點在「複製成新草稿」 | 實作版 |
+| `studio-copy-draft-failed-1024.png`、`studio-copy-draft-failed-1440.png`、`studio-copy-draft-failed-1920.png` | 複製時無法核對原尺寸圖檔，焦點在「查看作品」 | 實作版 |
+| `studio-copy-draft-editor-1024.png`、`studio-copy-draft-editor-1440.png`、`studio-copy-draft-editor-1920.png` | 複製後的新草稿，可換圖或調整外觀 | 實作版 |
 | `studio-publish-missing-1024.png`、`studio-publish-missing-1440.png`、`studio-publish-missing-1920.png` | 發布前尚未填寫名稱和分類的提示 | 實作版 |
 | `studio-publish-noscript-1024.png`、`studio-publish-noscript-1440.png`、`studio-publish-noscript-1920.png` | 未啟用 JavaScript 時的提示與停用的發布按鈕 | 實作版 |
 | `studio-publish-rights-1024.png`、`studio-publish-rights-1440.png`、`studio-publish-rights-1920.png` | 發布前的權利摘要、投稿條款與兩個未勾選的確認框 | 實作版 |
@@ -197,6 +200,19 @@ pnpm screens pages    # 只拍訪客的頁面，一分鐘以內
 | `studio-unlist-done-1024.png`、`studio-unlist-done-1440.png`、`studio-unlist-done-1920.png` | 自行下架後的作品詳情 | 實作版 |
 | `studio-unlist-wall-1024.png`、`studio-unlist-wall-1440.png`、`studio-unlist-wall-1920.png` | 作品牆列出自行下架的作品 | 實作版 |
 | `studio-unlist-held-1024.png`、`studio-unlist-held-1440.png`、`studio-unlist-held-1920.png` | 自行下架後又受限制，作品牆優先標示限制 | 實作版 |
+| `series-designer-1024.png`、`series-designer-1440.png`、`series-designer-1920.png` | 公開設計師頁的系列與其他作品 | 實作版 |
+| `series-related-1024.png`、`series-related-1440.png`、`series-related-1920.png` | 公開作品頁的同系列卡面 | 實作版 |
+| `studio-series-entry-1024.png`、`studio-series-entry-1440.png`、`studio-series-entry-1920.png` | 上架作品的整理系列入口 | 實作版 |
+| `studio-series-form-1024.png`、`studio-series-form-1440.png`、`studio-series-form-1920.png` | 選擇系列和整組改名的影響 | 實作版 |
+| `studio-series-invalid-1024.png`、`studio-series-invalid-1440.png`、`studio-series-invalid-1920.png` | 系列名稱不合規則，焦點回到欄位 | 實作版 |
+| `studio-series-failed-1024.png`、`studio-series-failed-1440.png`、`studio-series-failed-1920.png` | 整理系列未收到回覆，提示重新整理 | 實作版 |
+| `studio-series-unavailable-1024.png`、`studio-series-unavailable-1440.png`、`studio-series-unavailable-1920.png` | 重新整理後暫時查不到系列變更，停用異動 | 實作版 |
+| `studio-series-joined-1024.png`、`studio-series-joined-1440.png`、`studio-series-joined-1920.png` | 新建系列後回到已加入的作品 | 實作版 |
+| `studio-series-duplicate-1024.png`、`studio-series-duplicate-1440.png`、`studio-series-duplicate-1920.png` | 整組改名遇到同名系列 | 實作版 |
+| `studio-series-renamed-1024.png`、`studio-series-renamed-1440.png`、`studio-series-renamed-1920.png` | 整組改名後的作品詳情 | 實作版 |
+| `studio-series-wall-1024.png`、`studio-series-wall-1440.png`、`studio-series-wall-1920.png` | 作品牆依新系列名稱分組 | 實作版 |
+| `studio-series-leave-1024.png`、`studio-series-leave-1440.png`、`studio-series-leave-1920.png` | 移出系列後的作品詳情 | 實作版 |
+| `studio-series-stale-1024.png`、`studio-series-stale-1440.png`、`studio-series-stale-1920.png` | 版本過期時回到作品確認 | 實作版 |
 | `studio-rename-entry-1024.png`、`studio-rename-entry-1440.png`、`studio-rename-entry-1920.png` | 在架作品的修改名稱入口 | 實作版 |
 | `studio-rename-form-1024.png`、`studio-rename-form-1440.png`、`studio-rename-form-1920.png` | 核對原名與舊名公開提示 | 實作版 |
 | `studio-rename-invalid-1024.png`、`studio-rename-invalid-1440.png`、`studio-rename-invalid-1920.png` | 名稱不符規則時的提示與焦點 | 實作版 |

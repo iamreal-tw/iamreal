@@ -31,10 +31,18 @@ export interface Frame {
   readonly reviewCounts?: (ReviewCounts & { readonly receivedAt: string }) | null;
 }
 
+export const REVIEW_LISTS = [
+  { destination: "works", name: "待審的作品" },
+  { destination: "designers", name: "設計師" },
+  { destination: "registrations", name: "待確認的 Threads 帳號" },
+] as const;
+export type ReviewDestination = typeof REVIEW_LISTS[number]["destination"];
+
 interface StudioReviewFrame {
   readonly host: string;
   readonly site: string;
   readonly section: "review";
+  readonly reviewDestination?: ReviewDestination;
 }
 
 /** The item a path of the admin is under: a path that is no route too, by where it would be. */
@@ -57,7 +65,7 @@ const ENVIRONMENTS = [
 ] as const;
 
 /** The address of the review pages of the admin at `host`, or null: a domain that is neither site's has none. */
-export function reviewAddress(host: string, reviewDestination: "" | "registrations" | "works" | "designers" = ""): string | null {
+export function reviewAddress(host: string, reviewDestination: "" | ReviewDestination = ""): string | null {
   // A name no other module has, so that the bundle keeps it: the check of a deploy build reads the address as the code writes it (scripts/deploy-build-checks.ts, `PAGE_ADDRESSES`).
   const reviewStudioHost = ENVIRONMENTS.find(({ admin }) => admin === host)?.studio;
   return reviewStudioHost === undefined ? null : `https://${reviewStudioHost}/admin/${reviewDestination}`;
@@ -77,7 +85,8 @@ export function receivedReviewTime(receivedAt: string): Html {
 
 /** The sidebar: grouped by task, each with the number or the state it has. */
 function sidebar(frame: Frame | StudioReviewFrame): Html {
-  const item = (section: Section | "task", href: string, name: string, says: Html = html``): Html => html`<li><a href="${href}"${href.startsWith("/") ? html`` : html` rel="noreferrer"`}${section === frame.section ? html` aria-current="true"` : html``}>${name}${says}</a></li>`;
+  const current = frame.section === "review" ? frame.reviewDestination ?? "works" : frame.section;
+  const item = (section: Section | ReviewDestination | "task", href: string, name: string, says: Html = html``): Html => html`<li><a href="${href}"${href.startsWith("/") ? html`` : html` rel="noreferrer"`}${section === current ? html` aria-current="true"` : html``}>${name}${says}</a></li>`;
   const badge = (value: number | string | null, alert = false) => html` <span class="badge${alert || (typeof value === "number" && value > 0) ? "" : " quiet"}">${value ?? "讀不到"}</span>`;
   const reviewing = frame.section === "review";
   const environment = ENVIRONMENTS.find(({ site, admin }) => reviewing ? site === frame.site : admin === frame.host);
@@ -88,6 +97,7 @@ function sidebar(frame: Frame | StudioReviewFrame): Html {
     return href === null ? html`` : item(section, href, name, says);
   };
   const review = reviewing ? "/admin/" : reviewAddress(frame.host);
+  const place = reviewing ? "設計師後台" : "管理後台";
   const reviewTask = (kind: keyof ReviewCounts, name: string) => {
     const href = reviewAddress(frame.host, kind);
     return reviewing || href === null ? html`` : item("task", href, name, badge(reviewCount(frame, kind)));
@@ -95,12 +105,12 @@ function sidebar(frame: Frame | StudioReviewFrame): Html {
   const patrol = reviewing ? html`` : html`${frame.patrol.enabled ? html`` : html` <span class="hint">未啟用</span>`}${badge(frame.patrol.pending)}`;
   const cardProofs = reviewing ? html`` : badge({ taken: "照常", stopped: "停止中", unknown: "讀不到" }[frame.cardProofs], frame.cardProofs === "stopped");
   const label = environment === undefined ? html`` : html`<span class="environment">${environment.site === "iamreal.tw" ? "正式" : "測試"}</span>`;
-  return html`<nav class="side" aria-label="管理後台">
-<div class="place"><div>管理後台 ${label}<span class="host">${frame.host}</span></div>
+  return html`<nav class="side" aria-label="${place}">
+<div class="place"><div>${place} ${label}<span class="host">${frame.host}</span></div>
 ${reviewing || frame.cardProofs === "taken" ? html`` : html`<a class="quick" href="/admin/card-proofs">過卡${cardProofs}</a>`}
 <label class="menu"><input type="checkbox" aria-controls="sections">選單</label></div>
 <div id="sections">
-<ul>${adminItem("overview", "/admin/", "總覽")}</ul>
+<ul>${adminItem("overview", "/admin/", reviewing ? "返回管理後台" : "總覽")}</ul>
 <h2>日常處理</h2>
 <ul>
 ${adminItem("feedback", "/admin/feedback", "回饋")}
@@ -114,9 +124,11 @@ ${adminItem("faces", "/admin/faces", "卡面")}
 ${adminItem("arrange", "/admin/face-settings", "分類和排列")}
 ${adminItem("patrol", "/admin/patrol", "作品巡查", patrol)}
 </ul>
-${review === null ? html`` : html`<h2>設計師管理</h2><ul>${item("review", review, "審核")}
+${review === null ? html`` : html`<h2>設計師管理</h2><ul>${reviewing
+  ? REVIEW_LISTS.map(({ destination, name }) => item(destination, `/admin/${destination}`, name))
+  : html`${item("review", review, "審核")}
 ${reviewTask("registrations", "待確認的 Threads 帳號")}
-${reviewTask("works", "待審的作品")}</ul>
+${reviewTask("works", "待審的作品")}`}</ul>
 ${reviewing || !frame.reviewCounts ? html`` : receivedReviewTime(frame.reviewCounts.receivedAt)}`}
 <h2>系統管理</h2>
 <ul>

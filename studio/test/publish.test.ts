@@ -4,16 +4,17 @@ import { after, before, test } from "node:test";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { block } from "../../worker/test/copy.ts";
 import { darkPicture, lightPicture } from "../../worker/test/face-pictures.ts";
-import { CARD_A, cardStarting } from "../../worker/test/pages.ts";
+import { CARD_A, cardStarting, getPage, pagesWorld, r } from "../../worker/test/pages.ts";
 import { START, mustSubmit, newCard, publishG3, sub } from "../../worker/test/records.ts";
+import { FACE_CACHE, faceKey } from "../../worker/src/face-list.ts";
 import type { TestWorker } from "../../worker/test/harness.ts";
-import { publicationPage, submitPage, workPage } from "../src/work-pages.ts";
-import type { Work } from "../src/work.ts";
+import { WORK_PROBLEMS, publicationPage, submitPage, workPage } from "../src/work-pages.ts";
+import { WORKS_MOST, type Work } from "../src/work.ts";
 import { originalTopics } from "../test-build/topics.ts";
 import { TERMS_SHA256 } from "../src/terms.ts";
 import { publicationText } from "../test-build/publication-text.ts";
 import { mailedCode, ORIGIN, VARS, type TestStudio, startStudio, startWithBackEnd } from "./harness.ts";
-import { confirmRegistration } from "./registration.ts";
+import { disableFields, confirmRegistration } from "./registration.ts";
 import { AGREED, uploadFile } from "./work-forms.ts";
 
 const terms = createHash("sha256").update(publicationText.join("")).digest("hex");
@@ -29,6 +30,11 @@ const post = (path: string, fields: Record<string, string>, auth = headers) => s
   method: "POST", headers: { ...same, ...auth, "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString(),
 });
 const page = async (path: string) => (await studio.fetch(path, { headers })).text();
+
+async function disableDesigner() {
+  const reviewer = { "Cf-Access-Jwt-Assertion": await accessJwt(key, { ...maintainerClaims(time), aud: [REVIEW.aud] }) };
+  return post("/admin/designers/disable", await disableFields(studio, reviewer), reviewer);
+}
 
 async function signup(threads: string, confirm = true) {
   const email = threads + "@example.com";
@@ -343,6 +349,132 @@ test("a back-end contrast exception closes the operation and releases the draft"
   });
 });
 
+test("copying a published work verifies the source, charges once and requires a separate grant", async () => {
+  await withWorkers(async backEnd => {
+    const path = await draft();
+    assert.equal((await post(path + "/submit", consent)).headers.get("Location"), path);
+    await studio.mails();
+    const [beforeRename] = (await backEnd.faces.now()).faces;
+    const renameForm = await page(path + "/rename");
+    const version = /name="version" value="([0-9]+)"/.exec(renameForm)?.[1];
+    assert.ok(version);
+    assert.equal((await post(path + "/rename", { version, name: "星夜" })).headers.get("Location"), path + "#rename");
+    const [original] = (await backEnd.faces.now()).faces;
+    assert.ok(original);
+    assert.deepEqual(original, { ...beforeRename, name: "星夜" });
+    const holder = cardStarting(CARD_A);
+    await backEnd.setVerifier("stand-in");
+    await pagesWorld(backEnd, "2026-12-01", [r("2026-12-01", holder, "threads:bob")]);
+    await backEnd.faces.choose(holder, original.code);
+    const holderRender = async () => {
+      const { page: html } = await getPage(backEnd, `/p/${CARD_A}`);
+      const imagePath = new RegExp(`/p/${CARD_A}/card.png\\?v=[a-f0-9]+`).exec(html)?.[0];
+      assert.ok(imagePath);
+      const image = await backEnd.fetch(imagePath);
+      assert.equal(image.status, 200);
+      return [html.match(/<div class="proof-card.*?\n<\/div>\n<\/div>/s)?.[0], imagePath, createHash("sha256").update(new Uint8Array(await image.arrayBuffer())).digest("hex")];
+    };
+    const proof = await holderRender();
+    assert.ok(proof[0]?.includes(original.sha256));
+    const key = faceKey(original.sha256);
+    const [file] = await backEnd.files(key);
+    assert.ok(file);
+    const copyPath = path + "/copy";
+    const form = await page(path + "?state=listed");
+    assert.ok(form.includes(`action="${copyPath}?state=listed"`));
+    const operation = /name="operation" value="([0-9a-f-]+)"/.exec(form)?.[1];
+    assert.ok(operation);
+    await studio.setBackEnd(null);
+    const bob = await signup("bob");
+    await studio.setBackEnd("real");
+    assert.equal((await post(copyPath, { operation }, bob)).status, 404);
+    assert.equal((await post(copyPath, { operation, code: original.code })).status, 400);
+    const allowance = () => studio.fetch("/works/upload", { headers }).then(r => r.json() as Promise<{ today: number; drafts: number }>);
+    const before = await allowance();
+
+    await backEnd.putFile(key, "wrong", FACE_CACHE, "image/png");
+    const noPicture = await post(copyPath + "?state=listed", { operation });
+    assert.equal(noPicture.status, 503);
+    const failure = await noPicture.text();
+    assert.ok(failure.includes(`#work-${path.split("/").at(-1)}`) || failure.includes(path + "?state=listed"));
+    assert.ok(failure.includes(failed!));
+    assert.doesNotMatch(failure, /<form|重試複製/);
+    assert.ok(!failure.includes(operation));
+    assert.equal((await allowance()).today, before.today);
+    await backEnd.putFile(key, file.bytes, FACE_CACHE, "image/png");
+
+    const [first, replay] = await Promise.all([post(copyPath, { operation }), post(copyPath, { operation })]);
+    assert.equal(first.status, 303);
+    assert.equal(replay.status, 303);
+    const copied = first.headers.get("Location")!;
+    assert.match(copied, /^\/works\/[0-9a-f]{32}$/);
+    assert.notEqual(copied, path);
+    assert.equal(replay.headers.get("Location"), copied);
+    const receipt = path + "?state=listed&copy=" + operation;
+    assert.equal((await studio.fetch(receipt, { headers })).headers.get("Location"), copied);
+    assert.equal((await studio.fetch(receipt, { headers: bob })).status, 404);
+    assert.ok((await page(path + "?copy=" + crypto.randomUUID())).includes(copyPath));
+    assert.equal((await allowance()).today, before.today - 1);
+    assert.deepEqual((await backEnd.faces.now()).faces, [original]);
+    const details = await page(copied + "/submit");
+    assert.doesNotMatch(details, /name="(?:rights|agree)"[^>]*\bchecked\b/);
+    assert.equal((await post(copied, { name: "新作品", ink: "light", shade: "standard", subject: "plants" })).status, 303);
+    assert.ok((await post(copied + "/submit", { ...consent, code: original.code })).status >= 400);
+    assert.equal((await post(copied + "/submit", consent)).headers.get("Location"), copied);
+    const faces = (await backEnd.faces.now()).faces;
+    const other = faces.find(face => face.code !== original.code);
+    assert.ok(other);
+    assert.equal(other.sha256, original.sha256);
+    assert.deepEqual(faces.find(face => face.code === original.code), original);
+    assert.deepEqual((await backEnd.files(key))[0]?.bytes, file.bytes);
+    const cycle = async (work: string) => {
+      assert.equal((await post(work + "/takedown", { action: "confirm", version: "1" })).headers.get("Location"), work);
+      assert.deepEqual((await backEnd.files(key))[0]?.bytes, file.bytes);
+      const relist = work + "/relist";
+      assert.equal((await post(relist, relistFields(await page(relist)))).headers.get("Location"), work);
+      assert.deepEqual(await holderRender(), proof);
+    };
+    await cycle(copied);
+
+    const edited = (await post(copyPath, { operation: crypto.randomUUID() })).headers.get("Location")!;
+    assert.equal((await uploadFile(studio, edited + "/picture?revision=1", await lightPicture(), { ...same, ...headers })).status, 303);
+    assert.equal((await post(edited, { name: "晨光", ink: "dark", shade: "none", subject: "plants" })).status, 303);
+    assert.equal((await post(edited + "/submit", { ...consent, revision: "3" })).headers.get("Location"), edited);
+    const modified = (await backEnd.faces.now()).faces.find(face => face.name === "晨光");
+    assert.ok(modified && modified.sha256 !== original.sha256 && modified.ink === "dark" && modified.shade === "none");
+    await cycle(edited);
+    assert.deepEqual((await backEnd.faces.now()).faces.find(face => face.code === original.code), original);
+    assert.deepEqual(await holderRender(), proof);
+    assert.equal((await post(copyPath, { operation })).headers.get("Location"), copied);
+
+    let last = "";
+    for (let i = 0; i < WORKS_MOST; i++) {
+      const added = await uploadFile(studio, "/works", picture, { ...same, ...headers });
+      assert.equal(added.status, 303);
+      last = added.headers.get("Location")!;
+    }
+    const capacity = await allowance();
+    assert.equal(capacity.drafts, 0);
+    const noDraftRoom = await post(copyPath, { operation: crypto.randomUUID() });
+    assert.equal(noDraftRoom.status, 409);
+    assert.ok((await noDraftRoom.text()).includes(WORK_PROBLEMS.works));
+    assert.deepEqual(await allowance(), capacity);
+    assert.equal((await post(last + "/delete", { confirm: "yes", revision: "1" })).status, 303);
+
+    const { today } = await allowance();
+    for (let i = 0; i < today; i++) assert.equal((await post("/works", {})).status, 400);
+    const full = await post(copyPath, { operation: crypto.randomUUID() });
+    assert.equal(full.status, 429);
+    assert.ok((await full.text()).includes(WORK_PROBLEMS.uploads));
+    assert.equal((await allowance()).today, 0);
+    assert.equal((await backEnd.faces.now()).faces.length, 3);
+
+    await studio.setSettings({ REVIEW });
+    assert.ok(!(await page(path)).includes(`action="${copyPath}"`));
+    assert.equal((await post(copyPath, { operation })).status, 404);
+  });
+});
+
 test("the bound Workers publish the exact preview with no review, including ink after white", async () => {
   await withWorkers(async backEnd => {
     const added = await uploadFile(studio, "/works", await lightPicture(), { ...same, ...headers });
@@ -498,8 +630,7 @@ test("disabling a designer invalidates a previously opened confirmation", async 
     const path = await draft();
     assert.equal((await post(path + "/submit", consent)).status, 303);
     assert.ok((await page(path)).includes(confirm!));
-    const jwt = await accessJwt(key, { ...maintainerClaims(time), aud: [REVIEW.aud] });
-    assert.equal((await post("/admin/designers/disable", { email: "alice@example.com", confirm: "yes" }, { "Cf-Access-Jwt-Assertion": jwt })).status, 303);
+    assert.equal((await disableDesigner()).status, 303);
     assert.equal((await post(path + "/takedown", { version: "1", action: "confirm" })).headers.get("location"), "/login");
     assert.equal((await backEnd.faces.now()).faces[0]?.unlistedAt, null);
   });
@@ -682,8 +813,7 @@ for (const removal of ["delete", "disable"]) {
         }
         assert.equal((await studio.stored()).publications[0]?.result, "pending");
         const result = removal === "delete" ? await post("/account/delete", { confirm: "yes" })
-          : await post("/admin/designers/disable", { email: "alice@example.com", confirm: "yes" },
-            { "Cf-Access-Jwt-Assertion": await accessJwt(key, { ...maintainerClaims(time), aud: [REVIEW.aud] }) });
+          : await disableDesigner();
         assert.equal(result.status, 303);
       } finally {
         const hash = createHash("sha256").update(picture).digest("hex");
@@ -838,5 +968,194 @@ test("reload closes an unwritten first operation before releasing the draft, eve
     const rows = (await studio.stored()).publications;
     assert.equal(rows.length, 2);
     assert.ok(rows.some(row => row.operation !== old!.operation && row.result === "listed"));
+  });
+});
+
+test("organize links a draft group only on use, renames every menu and resumes a lost reply", async () => {
+  await withWorkers(async backEnd => {
+    const path = await draft();
+    const url = path + "/series?state=listed";
+    assert.equal((await post(path + "/submit", consent)).status, 303);
+    const other = await draft();
+    const save = (name: string) => post(other, { name: "海", ink: "light", shade: "none", subject: "plants", series: "new", series_name: name });
+    const copy = block("studio-publish.md", "整理系列");
+    assert.equal((await save(" 山林")).status, 400);
+    assert.equal((await save("山林")).status, 303);
+    assert.equal((await backEnd.faces.now()).series.length, 0);
+    assert.ok((await page(path + "?state=listed")).includes(url));
+    const form = await page(url);
+    const version = /name="version" value="(\d+)"/.exec(form)![1]!;
+    const id = (await studio.stored()).series.find(s => s.name === "山林")!.id;
+    assert.ok(typeof id === "string" && form.includes(id));
+    const join = { version, action: "move", series: id, name: "" };
+    await studio.mails();
+    await studio.setBackEnd(null);
+    const bob = await signup("bob");
+    await studio.setBackEnd("real");
+    assert.equal((await post(url, join, bob)).status, 404);
+    await studio.setSettings({ REVIEW });
+    assert.ok(!(await page(path)).includes("/series"));
+    assert.equal((await post(url, join)).status, 404);
+    await studio.setSettings(enabled);
+    assert.equal((await post(url, { ...join, shade: "deep" })).status, 400);
+    assert.equal((await post(url, { ...join, series: "new", name: " 山" })).status, 400);
+    await backEnd.faces.failWrites("unconfirmed");
+    try {
+      const failure = await post(url, join);
+      assert.equal(failure.status, 503);
+      assert.ok((await failure.text()).includes(failed!));
+    } finally {
+      await backEnd.faces.failWrites(false);
+    }
+    const file = (await backEnd.files("faces/index.jsonl"))[0]!.bytes;
+    await studio.setBackEnd("throws");
+    const blocked = await page(path);
+    assert.ok(blocked.includes(unavailable!));
+    assert.doesNotMatch(blocked, /<form|查詢變更結果|重試這次變更/);
+    assert.equal((await post(url, join)).headers.get("location"), path + "?state=listed");
+    assert.equal((await post(path + "/copy", { operation: crypto.randomUUID() })).headers.get("location"), path);
+    assert.equal((await post(path + "/takedown", { version: "1", action: "confirm" })).headers.get("location"), path);
+    await studio.setBackEnd("real");
+    await studio.setSettings({ REVIEW });
+    assert.ok((await page(path)).includes(unavailable!));
+    await studio.setSettings(enabled);
+    const done = await page(path + "?state=listed");
+    assert.ok(done.includes('/?state=listed#works') && done.includes("山林"));
+    assert.doesNotMatch(done, /查詢變更結果|重試這次變更/);
+    assert.deepEqual((await backEnd.files("faces/index.jsonl"))[0]!.bytes, file);
+    assert.equal((await post(url, join)).status, 409);
+    const code = (await backEnd.faces.now()).series[0]!.code;
+    const linked = await page(url);
+    for (const index of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 13, 14]) assert.ok(linked.includes(copy[index]!), copy[index]);
+    assert.ok((await page(path)).includes(copy[12]!));
+    const rename = { action: "rename", version: /name="version" value="(\d+)"/.exec(linked)![1]!, series: code, name: "山景" };
+    assert.equal((await post(url, rename)).status, 303);
+    for (const location of ["/", path, other + "/submit"]) {
+      const updated = await page(location);
+      assert.ok(updated.includes("山景") && !updated.includes("山林"), location);
+    }
+    const empty = { ...join, series: "none", version: /name="version" value="(\d+)"/.exec(await page(url))![1]! };
+    assert.equal((await post(url, empty)).status, 303);
+    assert.equal((await backEnd.faces.now()).faces[0]!.series, null);
+    assert.ok((await page(other + "/submit")).includes("山景"));
+    assert.equal((await post(other, { name: "海", ink: "light", shade: "none", subject: "plants", series: "none" })).status, 303);
+    assert.ok((await page("/")).includes(`<option value="${id}">山景</option>`), "an empty public group remains selectable for uploads");
+  });
+});
+
+test("organize cannot rename under a pending first publication or let a draft claim the pending name", async () => {
+  await withWorkers(async backEnd => {
+    const listed = await draft();
+    await post(listed + "/submit", consent);
+    const next = await draft();
+    const into = (path: string, name: string) => post(path, { name: "晨光", ink: "light", shade: "none", subject: "plants", series: "new", series_name: name });
+    assert.equal((await into(next, "春")).status, 303);
+    await studio.setBackEnd("throws");
+    await post(next + "/submit", { ...consent, revision: "3" });
+    await studio.setBackEnd("real");
+    const url = listed + "/series";
+    const version = async () => /name="version" value="(\d+)"/.exec(await page(url))![1]!;
+    assert.equal((await post(url, { version: await version(), action: "move", series: "new", name: "春" })).status, 303);
+    const series = (await backEnd.faces.now()).series[0]!.code;
+    const rename = async () => post(url, { version: await version(), action: "rename", name: "夏", series });
+    assert.equal((await rename()).status, 409);
+    assert.match(await page(next), /id="work-editor"/);
+    assert.equal((await post(next + "/submit", { ...consent, revision: "4" })).status, 303);
+    const third = await draft();
+    await backEnd.faces.failWrites("unconfirmed");
+    try {
+      assert.equal((await rename()).status, 503);
+    } finally {
+      await backEnd.faces.failWrites(false);
+    }
+    assert.equal((await into(third, "夏")).status, 400);
+    assert.ok((await page(listed)).includes("夏"));
+    assert.equal((await into(third, "夏")).status, 303);
+    const stored = await studio.stored();
+    assert.equal(stored.series.length, 1);
+    assert.ok(stored.works.every(w => w.series === stored.series[0]!.id));
+    assert.deepEqual((await backEnd.faces.now()).faces.map(f => f.series), [series, series]);
+  });
+});
+
+test("organize distinguishes legacy names by public code across both workers and keeps empty groups selectable", async () => {
+  await withWorkers(async backEnd => {
+    const publishInto = async (name: string) => {
+      const path = await draft();
+      assert.equal((await post(path, { name: "晨光", ink: "light", shade: "none", subject: "plants", series: "new", series_name: name })).status, 303);
+      assert.equal((await post(path + "/submit", { ...consent, revision: "3" })).status, 303);
+      return path;
+    };
+    const first = await publishInto("春");
+    const second = await publishInto("夏");
+    const before = await page(first + "/series");
+    const groups = (await backEnd.faces.now()).series;
+    const summer = groups.find(g => g.name === "夏")!;
+    assert.ok((await backEnd.faces.nameSeries(summer.code, "春")).made);
+    const move = async (path: string, form: string, series: string) =>
+      post(path + "/series", { version: /name="version" value="(\d+)"/.exec(form)![1]!, action: "move", series, name: "" });
+    assert.equal((await move(first, before, summer.code)).status, 409);
+    const another = await draft();
+    for (const path of [first + "/series", "/", another + "/submit"]) {
+      const updated = await page(path);
+      for (const { code } of groups) assert.ok(updated.includes(`春（${code}）`), path);
+    }
+    for (const path of [first, second]) assert.equal((await move(path, await page(path + "/series"), "none")).status, 303);
+    const wall = await page("/");
+    for (const { code } of groups) assert.ok(wall.includes(`春（${code}）</option>`));
+    assert.equal((await post(another, { name: "海", ink: "light", shade: "none", subject: "plants", series: "new", series_name: "春" })).status, 400);
+    assert.equal((await move(first, await page(first + "/series"), summer.code)).status, 303);
+    const after = await backEnd.faces.now();
+    assert.equal(after.series.length, 2);
+    assert.deepEqual(after.faces.flatMap(face => face.series ?? []), [summer.code]);
+  });
+});
+
+test("organize requires fresh consent and explicit selection when a maintainer renames a series over a draft name", async () => {
+  await withWorkers(async backEnd => {
+    const into = (path: string, series: string, series_name = "") =>
+      post(path, { name: "晨光", ink: "light", shade: "none", subject: "plants", series, series_name });
+    const listed = await draft();
+    await into(listed, "new", "春");
+    assert.equal((await post(listed + "/submit", { ...consent, revision: "3" })).status, 303);
+    const group = (await studio.stored()).series[0]!;
+    const linked = await draft();
+    await into(linked, String(group.id));
+    const separate = await draft();
+    await into(separate, "new", "夏");
+    const form = { ...consent, revision: "3" };
+    assert.ok((await page(linked + "/submit")).includes("春"));
+    assert.ok((await backEnd.faces.nameSeries(String(group.code), "夏")).made);
+    assert.equal((await post(linked + "/submit", form)).status, 409);
+    const options = await page(listed + "/series");
+    assert.ok(options.includes(`<option value="${group.code}" selected>夏（${group.code}）</option>`));
+    assert.ok(options.includes(">夏</option>"));
+    assert.equal((await post(separate + "/submit", form)).status, 409);
+    assert.equal((await backEnd.faces.now()).faces.length, 1);
+    assert.equal((await into(separate, String(group.id))).status, 303);
+    assert.equal((await post(separate + "/submit", { ...consent, revision: "4" })).status, 303);
+    assert.equal((await studio.stored()).series.length, 1);
+    assert.deepEqual((await backEnd.faces.now()).faces.map(f => f.series), [group.code, group.code]);
+  });
+});
+
+test("organize never joins a newly conflicting public series on reload after an unwritten first publication", async () => {
+  await withWorkers(async backEnd => {
+    const into = (path: string, name: string) =>
+      post(path, { name: "晨光", ink: "light", shade: "none", subject: "plants", series: "new", series_name: name });
+    const listed = await draft();
+    await into(listed, "春");
+    await post(listed + "/submit", { ...consent, revision: "3" });
+    const other = await draft();
+    await into(other, "夏");
+    await studio.setBackEnd("throws");
+    assert.equal((await post(other + "/submit", { ...consent, revision: "3" })).status, 503);
+    await studio.setBackEnd("real");
+    const group = (await backEnd.faces.now()).series[0]!;
+    assert.ok((await backEnd.faces.nameSeries(group.code, "夏")).made);
+    assert.match(await page(other), /id="work-editor"/);
+    assert.equal((await post(other + "/submit", { ...consent, revision: "4" })).status, 409);
+    assert.equal((await backEnd.faces.now()).faces.length, 1);
+    assert.equal((await studio.stored()).works.find(w => other.endsWith(String(w.id)))!.state, "draft");
   });
 });

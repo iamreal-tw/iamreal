@@ -27,9 +27,10 @@ import { now } from "#target";
 import { ADMIN_CSS } from "../../../worker/src/admin/style.ts";
 import { accountsOf, type LegacyWork } from "../accounts.ts";
 import { CHECK_ACCOUNTS } from "../../../worker/src/face-check.ts";
+import { isDesigner, OFFICIAL } from "../../../worker/src/generated-id.ts";
 import { isFaceCode } from "../../../worker/src/face-list.ts";
 import { emailOf, formOf, linesOf } from "../forms.ts";
-import { STUDIO_HEADERS } from "../headers.ts";
+import { STUDIO_HEADERS, reviewListHeaders } from "../headers.ts";
 import { type Came, listingStatus, listWork } from "../listing.ts";
 import type { ListingStatus } from "../../../worker/src/studio-listing.ts";
 import type { LegacyInbox, LegacyNotice } from "../notice.ts";
@@ -42,7 +43,8 @@ import { workOf } from "../routes.ts";
 import { type StudioSetting, isReviewSetting } from "../setting.ts";
 import { type InReview, type PictureKind, REASON_MOST, type Work, allowedSubjects, mayApprove, readTopics } from "../work.ts";
 import { identityOf } from "./access.ts";
-import { type ReviewList, type ReviewProblem, designersPage, registrationsPage, reviewProblemPage } from "./pages.ts";
+import { DECISION_COPY, REVIEW_CSS, REVIEW_SCRIPT } from "./decisions.ts";
+import { REVIEW_PROBLEMS, type ReviewList, type ReviewProblem, designersPage, registrationsPage, reviewProblemPage, unreadListPage } from "./pages.ts";
 import { REVIEW_ROUTES, type ReviewRoute, type ReviewRouteKey } from "./routes.ts";
 import { RETURN_OPTIONS, type ReviewTyped, type ReviewWorkProblem, reviewWorkPage, reviewWorksPage } from "./work-pages.ts";
 
@@ -63,6 +65,7 @@ const text = (status: number, body: string): Response => answer(status, { "Conte
 const page = (status: number, body: string): Response => answer(status, { "Content-Type": "text/html; charset=utf-8" }, body);
 const seeOther = (location: string): Response => answer(303, { Location: location }, null);
 
+const isStudioDesigner = (value: string) => isDesigner(value) && value !== OFFICIAL;
 const DESIGNERS = "/admin/designers";
 const REGISTRATIONS = "/admin/registrations";
 const WORKS = "/admin/works";
@@ -133,7 +136,20 @@ async function listed({ env, setting, work }: Pick<Asked, "env" | "setting" | "w
   }
 }
 
-const decideThreadsConfirmation = (confirmed: boolean) => async ({ request, env, setting, ctx }: Asked): Promise<Response> => {
+/** A failed mail is a completed confirmation. An unavailable publication is not. */
+function decision(asked: Asked, back: typeof DESIGNERS | typeof REGISTRATIONS, success: string, status = 200, why?: ReviewProblem): Response {
+  if (asked.request.headers.get("Accept") !== "application/json") {
+    return why ? problem(asked.setting, status, why, back) : seeOther(back);
+  }
+  const done = !why || why === "registration_not_mailed";
+  const message = why ? REVIEW_PROBLEMS[why] : success;
+  return answer(status, { "Content-Type": "application/json" }, JSON.stringify({ done, message }));
+}
+
+const decideThreadsConfirmation = (confirmed: boolean) => async (asked: Asked): Promise<Response> => {
+  const { request, env, setting, ctx } = asked;
+  const result = (status?: number, why?: ReviewProblem) =>
+    decision(asked, REGISTRATIONS, confirmed ? DECISION_COPY.confirmed : DECISION_COPY.rejected, status, why);
   const form = await formOf(request);
   if (form === null) return text(400, "bad request\n");
   const designer = form.get("designer") ?? "";
@@ -141,34 +157,40 @@ const decideThreadsConfirmation = (confirmed: boolean) => async ({ request, env,
   const code = form.get("code") ?? "";
   const rawTime = form.get("requested") ?? "";
   const requested = Number(rawTime);
-  if (!/^ds-[a-z0-9]{8}$/.test(designer) || threads === null || !/^[A-HJ-NP-Z2-9]{6}$/.test(code) || !/^\d+$/.test(rawTime) || !Number.isSafeInteger(requested)) {
+  if (!isStudioDesigner(designer) || threads === null || !/^[A-HJ-NP-Z2-9]{6}$/.test(code) || !/^\d+$/.test(rawTime) || !Number.isSafeInteger(requested)) {
     return text(400, "bad request\n");
   }
   const account = await accountsOf(env).decideThreadsConfirmation({ designer, threads, code, requested }, confirmed);
-  if (account === null) return problem(setting, 409, "registration_changed", REGISTRATIONS);
+  if (account === null) return result(409, "registration_changed");
   reportReviewCounts(env, ctx);
-  if (account === "change_unavailable") return problem(setting, 503, account, REGISTRATIONS);
-  if (account === "no_proof") return problem(setting, 409, "change_no_proof", REGISTRATIONS);
+  if (account === "change_unavailable") return result(503, account);
+  if (account === "no_proof") return result(409, "change_no_proof");
   if (confirmed && !(await sendMail(env, setting, account.email, { kind: "threads_confirmed" }))) {
-    return problem(setting, 502, "registration_not_mailed", REGISTRATIONS);
+    return result(502, "registration_not_mailed");
   }
-  return seeOther(REGISTRATIONS);
+  return result();
 };
 
 /** What each route of REVIEW_ROUTES (routes.ts) answers: one for each, and no other. */
 const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Response> } = {
   "GET /admin/": async () => seeOther(WORKS),
-  "GET /admin/admin.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, ADMIN_CSS + PREVIEW_CSS),
-  "GET /admin/designers": async ({ env, setting }) => page(200, designersPage(setting, await accountsOf(env).listed())),
-  "POST /admin/designers/disable": async ({ request, env, setting, ctx }) => {
+  "GET /admin/admin.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, ADMIN_CSS + PREVIEW_CSS + REVIEW_CSS),
+  "GET /admin/review.js": async () => answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, REVIEW_SCRIPT),
+  "GET /admin/designers": async ({ request, env, setting }) => new Response(designersPage(setting, await accountsOf(env).listed()), { headers: reviewListHeaders(new URL(request.url).origin, DESIGNERS) }),
+  "POST /admin/designers/disable": async (asked) => {
+    const { request, env, ctx } = asked;
+    const result = (status?: number, why?: ReviewProblem) => decision(asked, DESIGNERS, DECISION_COPY.disabled, status, why);
     const sent = await emailSent(request);
     if (sent === null) return text(400, "bad request\n");
-    if (sent.form.get("confirm") !== "yes") return problem(setting, 400, "not_confirmed", DESIGNERS);
-    if (!(await accountsOf(env).disable(sent.email, now().getTime()))) return problem(setting, 409, "not_listed", DESIGNERS);
+    if (sent.form.get("confirm") !== "yes") return result(400, "not_confirmed");
+    const designer = sent.form.get("designer") ?? "";
+    const threads = sent.form.get("threads");
+    if (!isStudioDesigner(designer) || threads === null || (threads !== "" && threadsOf(threads) !== threads)) return text(400, "bad request\n");
+    if (!(await accountsOf(env).disable({ email: sent.email, designer, threads: threads || null }, now().getTime()))) return result(409, "not_listed");
     reportReviewCounts(env, ctx);
-    return seeOther(DESIGNERS);
+    return result();
   },
-  "GET /admin/registrations": async ({ env, setting }) => page(200, registrationsPage(setting, await accountsOf(env).threadsConfirmationRequests(now().getTime()))),
+  "GET /admin/registrations": async ({ request, env, setting }) => new Response(registrationsPage(setting, await accountsOf(env).threadsConfirmationRequests(now().getTime())), { headers: reviewListHeaders(new URL(request.url).origin, REGISTRATIONS) }),
   "POST /admin/registrations/confirm": decideThreadsConfirmation(true),
   "POST /admin/registrations/reject": decideThreadsConfirmation(false),
   "GET /admin/works": async ({ env, setting, request }) => {
@@ -278,6 +300,9 @@ export async function review(request: Request, env: Env, setting: StudioSetting,
     return await ANSWERS[`${route.method} ${route.path}` as ReviewRouteKey]({ request, env, setting, work, ctx });
   } catch (e) {
     console.error(JSON.stringify({ event: "internal_error", where: "review_route", error: e instanceof Error ? e.name : "unknown" }));
+    if (route.method === "GET" && (route.path === DESIGNERS || route.path === REGISTRATIONS)) {
+      return page(503, unreadListPage(setting, route.path));
+    }
     return text(500, "internal error\n");
   }
 }

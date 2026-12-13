@@ -16,7 +16,7 @@ import { START, TEST_SCOPE, day, mustSubmit, newCard, publishG3, sub } from "../
 import { refusedSays } from "../src/review/work-pages.ts";
 import { originalTopics } from "../test-build/topics.ts";
 import { mailedCode, ORIGIN, VARS, type TestStudio, startStudio, startWithBackEnd } from "./harness.ts";
-import { confirmRegistration, registrationFields } from "./registration.ts";
+import { disableFields, confirmRegistration, registrationFields } from "./registration.ts";
 import { AGREED, uploadFile, workInReview } from "./work-forms.ts";
 
 const REVIEW = { team_domain: ADMIN.team_domain, aud: "ab".repeat(32), notify_to: "maintainer@example.com" };
@@ -101,7 +101,7 @@ function pagesOf(studio: () => TestStudio) {
       return post(`/admin/works/${id}/approve`, { revision: "3", subject: "plants", code: "", ...more }, await jwt());
     },
     list: async (id: string): Promise<Response> => post(`/admin/works/${id}/list`, {}, await jwt()),
-    disable: async (email: string): Promise<Response> => post("/admin/designers/disable", { email, confirm: "yes" }, await jwt()),
+    disable: async (email: string): Promise<Response> => post("/admin/designers/disable", await disableFields(studio(), await jwt(), email), await jwt()),
     async remove(id: string, cookie: Record<string, string>): Promise<Response> {
       const work = (await studio().stored()).works.find(work => work.id === id)!;
       return post(`/works/${id}/delete`, { confirm: "yes", revision: String(work.revision) }, cookie);
@@ -333,6 +333,11 @@ describe("with the back end", () => {
     for (const url of urls) assert.match(await (await backEnd.fetch(url)).text(), />@alice<\/a>/);
     assert.equal(await listFile(), before);
 
+    const queue = await review("/admin/registrations");
+    assert.match(queue, /更換 Threads 帳號/);
+    assert.match(queue, /原帳號：@alice/);
+    assert.match(queue, /@carol/);
+    assert.doesNotMatch(queue, /alice@example.com/);
     const request = await changeRequest(alice);
     await backEnd.faces.failWrites("before");
     try {

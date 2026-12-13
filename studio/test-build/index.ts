@@ -69,6 +69,9 @@ let backEndDoes: BackEndDoes = null;
 const closed = new Set<string>();
 const published = new Map<string, StudioWork | Publication>();
 const removed = new Map<string, string>();
+const groups = new Map<string, string>();
+let groupVersion = 1;
+let membership: string | null = null;
 const nameVersions = new Map<string, number>();
 const listingTimes = new Map<string, string>();
 const relistTimes = new Map<string, string>();
@@ -90,6 +93,9 @@ async function fakeListing(work: StudioWork | Publication): Promise<StudioListin
   if (backEndDoes !== null && typeof backEndDoes === "object") return "release" in backEndDoes ? backEndDoes.release : backEndDoes;
   const code = ("code" in work ? work.code : null) ?? "d-standin0";
   const at = `${now().toISOString().slice(0, 19)}Z`;
+  groups.clear();
+  membership = work.series ? "code" in work.series ? work.series.code : "s-standin0" : null;
+  if (work.series && membership && "name" in work.series) groups.set(membership, work.series.name);
   published.set(code, work);
   nameVersions.set(code, 1);
   removed.delete(code);
@@ -124,7 +130,18 @@ const backEnd: AskedByStudio = {
       current: { state: "unlisted", by: "designer", at: removed.get(code)!, reason: "requested",
         ...(testSettings.TEST_HOLD || !work ? { restriction: "copyright" as const, canRestore: false as const } : { canRestore: true as const, restoreVersion: "a".repeat(64),
           credit: "@" + work.threads, name: work.name, seriesName: work.series && "name" in work.series ? work.series.name : null, categories: work.categories }) } };
-    return { result: "written", first: { code, at, picture: `faces/${sha256}.png`, series: null }, version: 1, ...(work && { rename: { version: nameVersions.get(code)!, name: work.name } }), current: { state: "listed", at, canRestore: false } };
+    return { result: "written", first: { code, at, picture: `faces/${sha256}.png`, series: null }, version: 1,
+      ...(work && { organize: { version: groupVersion, current: membership }, rename: { version: nameVersions.get(code)!, name: work.name } }),
+      current: { state: "listed", at, canRestore: false, ...(work && !testSettings.TEST_HOLD && { canCopy: true as const }) } };
+  },
+  async copyPicture({ designer, code }) {
+    asked.push({ method: "copyPicture", designer, code });
+    const work = published.get(code);
+    if (removed.has(code) || work?.designer !== designer || testSettings.TEST_HOLD) return { result: "refused" };
+    if (testSettings.TEST_COPY === "unavailable") return { result: "unavailable" };
+    const sha256 = await hexOf(work.picture);
+    const picture = testSettings.TEST_COPY === "corrupt" ? Uint8Array.of(0) : work.picture;
+    return { result: "ready", picture, sha256 };
   },
   async proofsUsingFace(code, withStatus) {
     if (removed.has(code)) return { listedAt: null, proofs: [] };
@@ -132,6 +149,27 @@ const backEnd: AskedByStudio = {
     const proofs = code === "d-standin0" ? [{ username: "alice", shortId: "7K2Q9FM4XD" }] : [];
     const listedAt = typeof testSettings.TEST_USAGE_AT === "string" ? testSettings.TEST_USAGE_AT : listingTimes.get(code) ?? null;
     return withStatus ? { listedAt, proofs } : proofs;
+  },
+  async seriesNames(_designer, codes) {
+    return codes.map(code => ({ code, name: groups.get(code)! }));
+  },
+  async organize(query) {
+    asked.push({ method: "organize", ...query });
+    if (testSettings.TEST_SERIES_LOST) throw new Error("no answer");
+    if (!published.has(query.code) || removed.has(query.code) || query.version !== groupVersion) return { result: "refused" };
+    const { change } = query;
+    if (change.kind === "create") {
+      membership = [...groups].find(([, name]) => name === change.name)?.[0] ?? "s-test000" + groups.size;
+      groups.set(membership, change.name);
+    } else if (change.kind === "move") membership = change.series;
+    else groups.set(change.series, change.name);
+    groupVersion++;
+    return { result: "written", series: membership ? { code: membership, name: groups.get(membership)! } : null };
+  },
+  async organizeStatus(query) {
+    asked.push({ method: "organizeStatus", ...query });
+    if (testSettings.TEST_SERIES_LOST) return { result: "unavailable" };
+    return { result: "not_written" };
   },
   async rename(query) {
     asked.push({ method: "rename", ...query });
@@ -179,9 +217,9 @@ const backEnd: AskedByStudio = {
     return { result: "written", version: 3, at, current: { state: "listed", at, canRestore: false } };
   },
   async publish(work) {
-    if (!work.terms) {
+    if ("cancel" in work) {
       closed.add(work.operation);
-      return { came: "refused", why: "licence" };
+      return { came: "refused", why: "series" };
     }
     return fakeListing(work);
   },
