@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { faceCss } from "../scripts/face-css.ts";
 import { FONT_STYLE_FILE, siteCardCss } from "../scripts/site-files.ts";
-import accounts from "../src/admin/accounts.json" with { type: "json" };
+import accounts from "../src/admin/account-assets.ts";
 import { ADMIN_CSS } from "../src/admin/style.ts";
 import { WORKER_DIR } from "./build.ts";
 

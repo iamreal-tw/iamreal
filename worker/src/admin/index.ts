@@ -54,7 +54,7 @@ import { SERIES_PROBLEMS, SETTING_PROBLEMS, arrangePage, faceIdIn, listId } from
 import { BASIS_LIMIT, isSubmission } from "../face-hold.ts";
 import { AUTHORIZATION_REQUIRED, type FaceForm, PICTURE_NOT_MOVED, RELIST_PROBLEMS, RELIST_TOPIC, UNLIST_REASON_REQUIRED, facesPage, listFacePage, listProblem, relistPage, unconfirmedFacePage, unlistPage } from "./faces-page.ts";
 import { type Account, type Row, lookupName } from "./account-lookup.ts";
-import assets from "./accounts.json" with { type: "json" };
+import assets from "./account-assets.ts";
 import { html } from "../pages/html.ts";
 import { type Frame, layout, sectionOf } from "./frame.ts";
 import { type ListItem, type Switches, cardProofsOf, cardProofsPage, deletion, feedbackPage, type Marked, listPage, noPage, overviewPage, problemPage } from "./pages.ts";

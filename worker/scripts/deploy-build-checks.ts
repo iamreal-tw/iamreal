@@ -40,6 +40,7 @@ import { fileURLToPath } from "node:url";
 import { transformSync } from "esbuild";
 import { experimental_readRawConfig, unstable_readConfig } from "wrangler";
 import { parseDay } from "iamreal-protocol/date.ts";
+import assets from "../src/admin/account-assets.ts";
 import { type AdminSetting, adminSettingProblem } from "../src/admin/setting.ts";
 import { type AppDomain, appDomainProblem } from "../src/app-domain-setting.ts";
 import { type FeedbackNotice, feedbackNoticeProblem } from "../src/feedback-notice-setting.ts";
@@ -231,7 +232,6 @@ export function checkAddresses(b: BuildContents): void {
   // React's DOM namespaces and error messages and Tailwind's copyright
   // notice are literals, not Worker destinations. Match the entire rebuilt
   // string in wrangler's esbuild spelling before separating the two checks.
-  const assets = JSON.parse(readFileSync(join(REPO, "worker/src/admin/accounts.json"), "utf8")) as { script: string; css: string };
   assert.deepEqual(urlsIn(assets.script), [
     "http://www.w3.org/1998/Math/MathML",
     "http://www.w3.org/1999/xlink",
