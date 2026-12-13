@@ -321,6 +321,19 @@ export class VerifierStats extends DeployedVerifierStats {
  * (`PUT /__test/card-proofs-switch/fail-writes`). Kept in memory.
  */
 export class CardProofsSwitch extends DeployedCardProofsSwitch {
+  #legacyRead = false;
+
+  testLegacyRead(): void {
+    this.#legacyRead = true;
+  }
+
+  override state() {
+    const state = super.state();
+    if (!this.#legacyRead) return state;
+    this.#legacyRead = false;
+    return { ...state, reason: null };
+  }
+
   #failWrites: false | "before" | "after" = false;
 
   protected override get bucket(): R2Bucket {
@@ -1196,6 +1209,10 @@ export default {
     }
     if (route === "PUT /__test/faces-overloaded") {
       facesOverloaded = (await request.text()) === "true";
+      return done();
+    }
+    if (route === "POST /__test/card-proofs-switch/legacy-read") {
+      await (cardProofsSwitchOf(deployedEnv) as unknown as DurableObjectStub<CardProofsSwitch>).testLegacyRead();
       return done();
     }
     if (route === "PUT /__test/card-proofs-switch/fail-writes") {

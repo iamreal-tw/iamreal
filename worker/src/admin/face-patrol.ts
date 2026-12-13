@@ -40,7 +40,7 @@ interface Snapshot {
 function dropExpired(state: Progress, cutoff: number) {
   let changed = false;
   for (const item of Object.values(state.checked)) {
-    if (item.concern && item.concern.created <= cutoff) {
+    if (item.concern && Number.isSafeInteger(item.concern.created) && item.concern.created <= cutoff) {
       delete item.concern;
       changed = true;
     }
@@ -177,7 +177,7 @@ export async function runPatrol(data: PublicFiles, store: Store, now: () => Date
 function checkQueueState({ checked }: Progress) {
   if (!checked || typeof checked !== "object" || Array.isArray(checked)) throw new Error("invalid patrol progress");
   for (const { version, concern } of Object.values(checked)) {
-    if (typeof version !== "string" || !version) throw new Error("invalid patrol version");
+    if (typeof version !== "string" || !/^[1-9][0-9]*-[0-9]+-[0-9]+$/.test(version)) throw new Error("invalid patrol version");
     if (concern === undefined) continue;
     if (!Number.isSafeInteger(concern.created) || !Array.isArray(concern.parts) || !concern.parts.length ||
         (concern.result !== null && concern.result !== "dismissed" && concern.result !== "handled")) {

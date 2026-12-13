@@ -26,7 +26,7 @@ const [, OVERVIEW, FEEDBACK, REVIEW, FACES, ARRANGE, CARD_PROOFS, NEW_FEEDBACK, 
   block("admin.md", "側欄和總覽的審核件數");
 
 const [RECENT, TOTAL, ZONE, PENDING, REGISTRATIONS, CONCERNS, DISABLED, READ, EMPTY, UNREADABLE, TAKEN, CASES, REPORTS, NONE,
-  PAUSED, TAKING, STOPPED, READ_ERROR, ADMIN_STOP, REASON, , SETTING_STOP, INVALID_SETTING] = block("admin.md", "總覽與待辦數");
+  PAUSED, TAKING, STOPPED, READ_ERROR, ADMIN_STOP, REASON, LEGACY_REASON, SETTING_STOP, INVALID_SETTING] = block("admin.md", "總覽與待辦數");
 const [, , , MAINTENANCE, UNTRUSTED] = block("admin.md", "更改停止原因");
 const amount = (pattern: string | undefined, n: number) => pattern!.replace("{N}", String(n));
 
@@ -411,14 +411,17 @@ describe("the overview", () => {
     const empty = await overview();
     assert.ok(empty.includes(EMPTY!));
     assert.ok(empty.includes(NONE!));
-    const damaged = { bear: { version: "1", concern: { created: time.getTime(), parts: ["name"] } } };
-    for (const checked of [[], "broken", damaged]) {
+    const damaged = { bear: { version: "1-0-0", concern: { created: time.getTime(), parts: ["name"] } } };
+    const badDate = { bear: { version: "1-0-0", concern: { created: null, parts: ["image"], result: null } } };
+    for (const checked of [[], "broken", { bear: { version: "broken" } }, damaged, badDate]) {
       await worker.putInConnectionLogBucket("admin/face-patrol.json", JSON.stringify({ day: "", checked }));
       const body = await overview();
       assert.ok(!body.includes(EMPTY!));
       assert.ok(boxes(body)[4]!.includes(`${CONCERNS} ${UNREADABLE}`));
       assert.ok(boxes(body)[3]!.startsWith(`${REGISTRATIONS} ${amount(CASES, 0)}`));
     }
+    assert.equal((await ask("/admin/patrol")).status, 500);
+    assert.ok(boxes(await overview())[4]!.includes(UNREADABLE!));
   });
 
   test("stopped from the admin: the box is the one that warns and has the reason as text; from the setting: it says it is the setting", async () => {
@@ -432,6 +435,10 @@ describe("the overview", () => {
       let body = await overview();
       assert.equal(boxes(body)[0], `${stop} ${admin}`);
       assert.ok(stopped(body) && !body.includes("<b>獨立"));
+      // Older stops only have the public log, whose last write might not have taken effect.
+      const legacy = await worker.fetch("/__test/card-proofs-switch/legacy-read", { method: "POST" });
+      assert.equal(legacy.status, 204);
+      assert.ok(boxes(await overview())[0]!.includes(LEGACY_REASON!));
       // Both: the reason of the one, and that the other stops too.
       await worker.setSettings({ CARD_PROOFS_PAUSED: "proof_untrusted" });
       body = await overview();
@@ -444,8 +451,11 @@ describe("the overview", () => {
     assert.ok(stopped(body));
     await worker.setSettings({ CARD_PROOFS_PAUSED: "true" });
     assert.equal(boxes(await overview())[0], `${stop} ${SETTING_STOP!.replace("{原因}", MAINTENANCE!)}`);
-    await worker.setSettings({ CARD_PROOFS_PAUSED: "yes" });
-    assert.equal(boxes(await overview())[0], `${stop} ${INVALID_SETTING}`);
+    for (const value of ["yes", false, true]) {
+      // A dashboard binding can have a different type than the deployment declares.
+      await worker.setSettings({ CARD_PROOFS_PAUSED: value as string });
+      assert.equal(boxes(await overview())[0], `${stop} ${INVALID_SETTING}`);
+    }
   });
 
   test("an unreadable preview leaves the queue counts and other tasks available", async () => {

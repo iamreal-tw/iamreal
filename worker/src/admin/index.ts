@@ -125,9 +125,8 @@ const seeOther = (location: string): Response => answer(303, { Location: locatio
 const json = (status: number, body: unknown): Response => answer(status, { "Content-Type": "application/json; charset=utf-8" }, `${JSON.stringify(body)}\n`);
 
 /** The setting CARD_PROOFS_PAUSED as it is, not checked: the admin says what the API does with a value it does not take. */
-function pausedSettingOf(env: Env): string | undefined {
-  const paused = (env as { CARD_PROOFS_PAUSED?: unknown }).CARD_PROOFS_PAUSED;
-  return paused === undefined ? undefined : String(paused);
+function pausedSettingOf(env: Env): unknown {
+  return (env as { CARD_PROOFS_PAUSED?: unknown }).CARD_PROOFS_PAUSED;
 }
 
 /** What `read` gives, or null if it fails, with a line in the log: the frame of a page is there without what it would say, so that a bucket that cannot be read does not keep a maintainer from the switch; and a face is unlisted whether its cards can be counted or not. */

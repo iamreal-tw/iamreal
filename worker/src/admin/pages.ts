@@ -321,7 +321,7 @@ export interface Switches {
   /** The admin's switch, with the reason it was stopped for (null if it is not stopped, or was before the reason was kept); null if it could not be read. */
   readonly admin: CardProofsSwitchState | null;
   /** The dashboard switch as set, including any invalid value. */
-  readonly setting: string | undefined;
+  readonly setting: unknown;
 }
 
 /** Whether the setting stops card proofs: an invalid value does too, since the API answers nothing but 500 (settings.ts). */
@@ -334,8 +334,8 @@ export const cardProofsOf = (s: Switches): CardProofs => (settingStops(s) || s.a
 function whyStopped(s: Switches): Html[] {
   const lines: Html[] = [];
   if (s.admin?.paused) {
-    if (s.admin.pauseReason) lines.push(html`管理後台記錄的停止原因是「${PAUSE_LABELS[s.admin.pauseReason]}」。`);
-    lines.push(s.admin.reason === null ? html`理由在公開檔 <code>${PAUSES_KEY}</code> 的最後一行。` : html`理由：${s.admin.reason}`);
+    if (s.admin.pauseReason) lines.push(html`管理後台的停止原因是「${PAUSE_LABELS[s.admin.pauseReason]}」。`);
+    lines.push(s.admin.reason === null ? html`請查閱公開檔 <code>${PAUSES_KEY}</code> 的停止紀錄。` : html`理由：${s.admin.reason}`);
   }
   const setting = pauseReasonFromSetting(s.setting);
   if (setting === undefined) lines.push(html`設定值 <code>CARD_PROOFS_PAUSED</code> 無效，過卡介面會回傳 500。`);

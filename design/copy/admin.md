@@ -316,9 +316,9 @@ https://iamreal.tw/p/7K2Q9FM4XD
 收過卡
 停止
 讀不到。
-管理後台記錄的停止原因是「{原因}」。
+管理後台的停止原因是「{原因}」。
 理由：{理由}
-理由在公開檔 card-proof-pauses.jsonl 的最後一行。
+請查閱公開檔 card-proof-pauses.jsonl 的停止紀錄。
 Cloudflare 的設定值 CARD_PROOFS_PAUSED 指定的停止原因是「{原因}」。
 設定值 CARD_PROOFS_PAUSED 無效，過卡介面會回傳 500。
 ```
