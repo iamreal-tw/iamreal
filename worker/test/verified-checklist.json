@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "workflows": {
     "checks.yml": {
       "changes": ["Which checks the changed paths call for"],
@@ -24,15 +24,17 @@
     },
     "checks-ios.yml": {
       "changes": ["Which checks the changed paths call for"],
-      "ios-tests": ["Build the app and run its tests in the simulator", "check-app.sh turns away what it should"],
+      "ios-circuits": ["Stage only the verified proving keys and witness files"],
+      "ios-tests": ["Verify and install the circuit inputs for build-core.sh", "Build the app and run its tests in the simulator", "check-app.sh turns away what it should"],
       "ios-builds": [
+        "Verify and install the circuit inputs for build-core.sh",
         "Build the release configuration, with its checks",
         "Archive the production app as upload-ios.yml does",
         "check-archive.sh turns away what it should, on the production app's archive",
         "Archive the test app as upload-ios-test.yml does",
         "check-archive.sh turns away what it should, on the test app's archive"
       ],
-      "ios-card-proof-build": ["Build the app and its tests for the simulator"],
+      "ios-card-proof-build": ["Verify and install the circuit inputs for build-core.sh", "Build the app and its tests for the simulator"],
       "ios-card-proof": ["Proof masks change across simulator app launches", "Submit the first record with the local Worker"],
       "ios-card-proof-verify": ["Verify the simulator's submissions, mask proofs and published log"],
       "ios": ["Require the simulator tests, archives, proof build, first record and Linux verification"]
