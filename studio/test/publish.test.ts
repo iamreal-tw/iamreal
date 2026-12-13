@@ -1019,10 +1019,14 @@ test("listed topics follow the admin catalogue and change only the owner's open 
     assert.equal((await send(topicVersion(await page(url)), ["birds"])).status, 303);
     const now = await backEnd.faces.now();
     assert.deepEqual(now, { ...before, categories: before.categories.map(c => c.code === "birds" ? { ...c, faces: [code] } : c) });
-    const arranged = await (await backEnd.fetch(settings, { headers: admin })).text();
-    for (const c of ["plants", "birds", "politics"]) assert.ok(arranged.includes('id="category.' + c + "." + code + '"'));
+    const settingsData = await backEnd.fetch(settings + "/data", { headers: admin });
+    assert.equal(settingsData.status, 200);
+    const { lists } = await settingsData.json() as { lists: { code: string; topic: boolean; faces: string[] }[] };
+    const memberships = lists.filter(list => list.code && list.faces.includes(code));
+    assert.deepEqual(memberships.map(list => list.code), ["plants", "birds", "politics"]);
+    assert.deepEqual(memberships.filter(list => list.topic).map(list => list.code), ["birds"]);
     const catalogue = await (await backEnd.fetch("/api/v1/faces")).json() as { categories: { code: string; faces: string[] }[] };
-    assert.deepEqual(catalogue.categories.filter(c => c.faces.includes(code)).map(c => c.code), ["plants", "birds", "politics"]);
+    assert.deepEqual(catalogue.categories.filter(c => c.faces.includes(code)).map(c => c.code), memberships.map(list => list.code));
     assert.equal(await (await backEnd.fetch("/__test/faces/chosen", { method: "POST", body: card })).json(), code);
     const last = topicVersion(await page(url));
     await arrange("category/submissions", "code=birds&open=no");
