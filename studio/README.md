@@ -4,7 +4,7 @@
 
 它引用 `worker/` 的下列程式，都是不碰綁定的程式：上架時兩邊傳什麼的型別（`worker/src/studio-listing.ts`）、照 IP 限流時怎麼讀一個位址（`worker/src/network.ts`）、產生 HTML 時的跳脫（`worker/src/pages/html.ts`）和在伺服器上把 React 元件輸出成 HTML（`worker/src/pages/react.ts`）、隨機產生設計師編號（`worker/src/generated-id.ts`，[設計師編號](#設計師編號)）、管理後台和審核頁共用的外框及樣式（`worker/src/admin/frame.tsx`、`worker/src/admin/style.ts`）、驗 Cloudflare Access 的 JWT（`worker/src/access-jwt.ts`，管理後台用的同一個檔）、讀卡面的 PNG、畫島民證明卡、檢查對比的程式（`worker/src/png-read.ts`、`face-copies.ts`、`face-check.ts`、`pages/card-image.ts` 和它們用到的，[作品](#作品)）、打包和檢查建置的工具（`worker/scripts/deploy.ts`、`worker/scripts/deploy-build-checks.ts`）。測試另外引用 `worker/test/` 的工具。引用了哪些檔由 [`test/imports.test.ts`](test/imports.test.ts) 和測試裡的清單逐一比對：多引用一個、少引用一個都不過。`worker/` 不引用這裡的程式；例外是工作流程的白名單（`worker/test/workflows.ts`）讀這裡組出上傳那一行的函式。
 
-設計師的頁面和審核頁用三站共用的元件（`design/ui/`）。設計師的頁面在伺服器上輸出，不帶前端程式；審核頁的帳號申請和設計師兩份清單由 [`review-ui/decisions.tsx`](review-ui/decisions.tsx) 在瀏覽器上接手。這支程式和這裡用到的元件的 Tailwind class，由 `node --experimental-strip-types scripts/ui-assets.ts` 產生成 `src/review/review-assets.ts`、`src/ui-utilities.ts`，和來源一起提交；加上 `--check` 只比對，`test/style.test.ts` 也比對。`/studio.css` 和 `/admin/admin.css` 都接上 `src/ui-utilities.ts`。
+設計師的頁面和審核頁用三站共用的元件（`design/ui/`）。設計師的頁面在伺服器上輸出，不送 React 到瀏覽器；試作頁、上傳表單和作品編輯頁的控制項（[`src/work-editor.tsx`](src/work-editor.tsx)）也是，由原本的同源程式 `/trial.js`、`/editor.js` 照 id 和 `data-` 屬性接手。單選和勾選框維持原生的，讓這兩支程式和不帶程式的表單都讀得到；審核頁的帳號申請和設計師兩份清單由 [`review-ui/decisions.tsx`](review-ui/decisions.tsx) 在瀏覽器上接手。這支程式和這裡用到的元件的 Tailwind class，由 `node --experimental-strip-types scripts/ui-assets.ts` 產生成 `src/review/review-assets.ts`、`src/ui-utilities.ts`，和來源一起提交；加上 `--check` 只比對，`test/style.test.ts` 也比對。`/studio.css` 和 `/admin/admin.css` 都接上 `src/ui-utilities.ts`。
 
 [文件索引](docs/README.md)
 

@@ -63,7 +63,7 @@ before(async () => {
 });
 after(() => studio?.close());
 
-test("publication messages use the approved copy, and an incomplete check disables either flow", () => {
+test("publication messages use the approved copy, and an incomplete check disables either flow", async () => {
   const work: Work = {
     id: "a".repeat(32), name: "夜晚", state: "draft", contrasts: [], ink: "light", shade: "none", subjects: ["plants"],
     revision: 2, pictureVersion: 1, submitted: null, reason: null, reasonRules: [], listed: null,
@@ -74,7 +74,7 @@ test("publication messages use the approved copy, and an incomplete check disabl
     const body = submitPage(VARS.STUDIO, work, null, { publication, topics: originalTopics });
     assert.ok(body.includes(incomplete!) && body.includes('<button type="submit" disabled>' + (publication ? "發布" : "送審")));
   }
-  const editor = workPage(VARS.STUDIO, work);
+  const editor = await workPage(VARS.STUDIO, work);
   assert.ok(editor.includes(block("studio-contrast.md", "固定帳號的對比")[9]!));
   assert.doesNotMatch(editor, /Infinity|最低對比 [^<]*通過|草稿，字和記號都清楚/);
   const details = submitPage(VARS.STUDIO, work, "changed", { publication: edition });

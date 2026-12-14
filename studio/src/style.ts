@@ -385,7 +385,6 @@ main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: 
 .wall .work-upload p:last-child { margin-bottom: 0; }
 .wall .work-upload form { margin: 0 0 16px; }
 .wall .work-upload input { padding: 8px; background: var(--bg); margin-bottom: 8px; }
-.wall .work-upload button { min-height: 36px; }
 .wall .work-upload[open]:has([data-enhanced]) { max-width: none; }
 [data-enhanced] .upload-drop {
   border: 1px dashed var(--line);
@@ -473,7 +472,7 @@ main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: 
 .studio-workspace label { margin: 8px 0 4px; }
 .studio-workspace label.check { margin: 0 0 4px; }
 .studio-workspace input[type="file"] { padding: 6px; }
-.studio-workspace button {
+.studio-workspace button:where(:not([data-slot])) {
   width: auto;
   margin: 0;
   padding: 0 12px;
@@ -481,20 +480,7 @@ main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: 
   background: var(--bg);
   color: var(--ink);
 }
-.studio-workspace button:hover { background: var(--soft); }
-.studio-workspace #work-submit button {
-  border-color: var(--you);
-  background: var(--you);
-  color: var(--bg);
-}
-.studio-workspace #work-submit button:hover { background: var(--you-hover); }
-.wall [data-upload-submit]:disabled,
-.studio-workspace #work-submit button:disabled {
-  border-color: var(--line);
-  background: var(--soft);
-  color: var(--mute);
-  cursor: default;
-}
+.studio-workspace button:where(:not([data-slot])):hover { background: var(--soft); }
 .work-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -514,11 +500,13 @@ main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: 
 .work-preview { background: var(--soft); }
 .work-preview[data-picture-hover] { outline: 3px dashed var(--you); outline-offset: -4px; }
 .picture-message:empty { position: absolute; clip-path: inset(50%); margin: 0; padding: 0; border: 0; }
+/* A message a page's script writes (work-editor.tsx, LiveProblem): out of sight while it says nothing, still read out when it does. */
+[data-live-problem]:has(> [data-slot="alert-description"]:empty) { position: absolute; clip-path: inset(50%); margin: 0; padding: 0; border: 0; }
 .converted-picture { margin-block: 12px; }
 .converted-picture figure { margin: 0; }
 .converted-picture img { display: block; max-width: 100%; max-height: 55vh; width: auto; height: auto; }
 .converted-picture figcaption { margin-block: 8px; }
-.converted-picture button { width: auto; }
+.converted-picture .tool-row { display: flex; flex-wrap: wrap; gap: 8px; }
 #picture-feedback {
   position: sticky;
   top: 0;
@@ -535,12 +523,11 @@ main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: 
   border-radius: 4px;
 }
 #picture-feedback > p:empty { position: absolute; clip-path: inset(50%); margin: 0; padding: 0; border: 0; }
+#picture-feedback > [data-live-problem] { margin: 0 0 8px; padding: 6px 10px; }
 #replacement-picture-preview:not([hidden]) { display: flex; flex-wrap: wrap; gap: 8px; align-self: center; }
 #replacement-picture-preview figure { width: 100%; }
-#replacement-picture-preview button { margin: 0; }
 #picture-history:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
 #picture-history p { margin: 0; }
-#picture-history button { width: auto; margin: 0; }
 #picture-comparison:not([hidden]) {
   width: 100%;
   display: grid;
@@ -945,7 +932,6 @@ summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-off
   order: 1;
   margin-top: 12px;
 }
-#preview-zoom-choice button { min-height: 32px; font-size: 13px; border-color: var(--line); }
 #zoom-level { width: 5ch; text-align: center; font-variant-numeric: tabular-nums; }
 .canvas [data-preview-part="standard"] .preview-card-window {
   flex: 1;
