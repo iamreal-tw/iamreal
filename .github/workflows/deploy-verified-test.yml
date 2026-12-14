@@ -1,0 +1,153 @@
+name: Deploy verified test sites
+
+on:
+  workflow_run:
+    workflows:
+      - Verify main
+    branches:
+      - main
+    types:
+      - completed
+  schedule:
+    - cron: '37 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+cache-mode: none
+
+concurrency:
+  group: deploy-verified-test
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: github.repository == 'iamreal-tw/iamreal' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.plan.outputs.sha }}
+      publish: ${{ steps.plan.outputs.publish }}
+      web: ${{ steps.plan.outputs.web }}
+      studio: ${{ steps.plan.outputs.studio }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: refs/heads/main
+      - name: Select the latest verified commit
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I -B .github/workflows/test_deployment.py
+
+# No checkout in the observation jobs. Never print the API response.
+  before-web:
+    needs: plan
+    if: needs.plan.outputs.sha != ''
+    environment: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Verify effective iamreal-test version
+        env:
+          SITE: iamreal-test
+          EXPECTED: ${{ needs.plan.outputs.web }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: set -euo pipefail; [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && -n "$CLOUDFLARE_API_TOKEN" && "$EXPECTED" =~ ^[0-9a-f-]{36}$ ]]; printf 'Authorization:%s%s\n' ' Bearer ' "$CLOUDFLARE_API_TOKEN" | curl -qfsS --max-time 60 --header @- "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$SITE/deployments" | jq -esr --arg expected "$EXPECTED" --arg site "$SITE" 'select(length == 1) | .[0] | select(.success == true) | .result.deployments[0].versions | select(type == "array" and length == 1 and .[0].percentage == 100 and .[0].version_id == $expected) | [$site, $expected, (now|todateiso8601)] | @tsv' >> "$GITHUB_STEP_SUMMARY"
+
+  before-studio:
+    needs: plan
+    if: needs.plan.outputs.sha != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Verify effective iamreal-studio-test version
+        env:
+          SITE: iamreal-studio-test
+          EXPECTED: ${{ needs.plan.outputs.studio }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: set -euo pipefail; [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && -n "$CLOUDFLARE_API_TOKEN" && "$EXPECTED" =~ ^[0-9a-f-]{36}$ ]]; printf 'Authorization:%s%s\n' ' Bearer ' "$CLOUDFLARE_API_TOKEN" | curl -qfsS --max-time 60 --header @- "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$SITE/deployments" | jq -esr --arg expected "$EXPECTED" --arg site "$SITE" 'select(length == 1) | .[0] | select(.success == true) | .result.deployments[0].versions | select(type == "array" and length == 1 and .[0].percentage == 100 and .[0].version_id == $expected) | [$site, $expected, (now|todateiso8601)] | @tsv' >> "$GITHUB_STEP_SUMMARY"
+
+  web:
+    needs:
+      - plan
+      - before-web
+      - before-studio
+    if: needs.plan.outputs.publish == 'yes'
+    uses: ./.github/workflows/deploy-test.yml
+    with:
+      verified_sha: ${{ needs.plan.outputs.sha }}
+    secrets:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+  # The studio binds to the back end. Publish the service before its client.
+  studio:
+    needs:
+      - plan
+      - web
+    if: needs.plan.outputs.publish == 'yes'
+    uses: ./.github/workflows/deploy-studio-test.yml
+    with:
+      verified_sha: ${{ needs.plan.outputs.sha }}
+    secrets:
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN_STUDIO_TEST: ${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}
+
+  after-web:
+    needs:
+      - plan
+      - web
+      - studio
+    if: always() && needs.plan.outputs.publish == 'yes' && needs.web.result == 'success'
+    environment: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Verify effective iamreal-test version
+        env:
+          SITE: iamreal-test
+          EXPECTED: ${{ needs.web.outputs.version }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: set -euo pipefail; [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && -n "$CLOUDFLARE_API_TOKEN" && "$EXPECTED" =~ ^[0-9a-f-]{36}$ ]]; printf 'Authorization:%s%s\n' ' Bearer ' "$CLOUDFLARE_API_TOKEN" | curl -qfsS --max-time 60 --header @- "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$SITE/deployments" | jq -esr --arg expected "$EXPECTED" --arg site "$SITE" 'select(length == 1) | .[0] | select(.success == true) | .result.deployments[0].versions | select(type == "array" and length == 1 and .[0].percentage == 100 and .[0].version_id == $expected) | [$site, $expected, (now|todateiso8601)] | @tsv' >> "$GITHUB_STEP_SUMMARY"
+
+  after-studio:
+    needs:
+      - plan
+      - web
+      - studio
+    if: always() && needs.plan.outputs.publish == 'yes' && needs.studio.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Verify effective iamreal-studio-test version
+        env:
+          SITE: iamreal-studio-test
+          EXPECTED: ${{ needs.studio.outputs.version }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: set -euo pipefail; [[ "$CLOUDFLARE_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && -n "$CLOUDFLARE_API_TOKEN" && "$EXPECTED" =~ ^[0-9a-f-]{36}$ ]]; printf 'Authorization:%s%s\n' ' Bearer ' "$CLOUDFLARE_API_TOKEN" | curl -qfsS --max-time 60 --header @- "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$SITE/deployments" | jq -esr --arg expected "$EXPECTED" --arg site "$SITE" 'select(length == 1) | .[0] | select(.success == true) | .result.deployments[0].versions | select(type == "array" and length == 1 and .[0].percentage == 100 and .[0].version_id == $expected) | [$site, $expected, (now|todateiso8601)] | @tsv' >> "$GITHUB_STEP_SUMMARY"
+
+  pair:
+    name: Pair ${{ needs.plan.outputs.sha }} ${{ needs.web.outputs.version || needs.plan.outputs.web }} ${{ needs.studio.outputs.version || needs.plan.outputs.studio }}
+    if: always() && needs.plan.outputs.sha != ''
+    needs:
+      - plan
+      - before-web
+      - before-studio
+      - web
+      - studio
+      - after-web
+      - after-studio
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Confirm both sites
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: jq -e '.plan.result == "success" and ."before-web".result == "success" and ."before-studio".result == "success" and (if .plan.outputs.publish == "yes" then .web.result == "success" and .studio.result == "success" and ."after-web".result == "success" and ."after-studio".result == "success" else .plan.outputs.publish == "no" and .web.result == "skipped" and .studio.result == "skipped" end)' <<< "$RESULTS"

@@ -1,20 +1,19 @@
-# Deploys the test site (the Worker iamreal-test, test.iamreal.tw) with each
-# push to main (ADR-0029). worker/README.md, the section on deploying from
-# GitHub Actions, has the details; worker/test/workflows.ts holds this
-# file's two jobs, exactly, and worker/test/workflows.test.ts checks this
-# file against them.
-#
-# The build job has no Cloudflare token. It checks the Worker and proof
-# page, rebuilds the public keys, and builds and saves the Container image.
-# The deploy job publishes the proving keys before uploading the Worker.
-# Each upload step has its own credentials. The generated wrangler config
-# only substitutes the image reference.
+# Only the reviewed paired workflow supplies the commit and site credentials.
 name: deploy-test
 
 on:
-  push:
-    branches:
-      - main
+  workflow_call:
+    inputs:
+      verified_sha:
+        required: true
+        type: string
+    secrets:
+      CLOUDFLARE_ACCOUNT_ID:
+        required: true
+    outputs:
+      version:
+        description: Worker version from the upload receipt
+        value: ${{ jobs.deploy.outputs.version }}
 
 permissions:
   contents: read
@@ -28,9 +27,8 @@ concurrency:
   group: deploy-test
   cancel-in-progress: false
 
-# Only the existing push can deploy. A future caller must supply the exact verified commit.
 env:
-  DEPLOY_SHA: ${{ github.event_name == 'push' && github.sha || inputs.verified_sha }}
+  DEPLOY_SHA: ${{ inputs.verified_sha }}
 
 jobs:
   build:
@@ -85,7 +83,9 @@ jobs:
 
   deploy:
     needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'iamreal-tw/iamreal'
+    if: github.workflow_ref == 'iamreal-tw/iamreal/.github/workflows/deploy-verified-test.yml@refs/heads/main' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    outputs:
+      version: ${{ steps.version.outputs.id }}
     environment: test
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -165,3 +165,6 @@ jobs:
           name: receipt-iamreal-test-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/receipt.json
           if-no-files-found: error
+      - name: Require an upload receipt
+        id: version
+        run: jq -er 'select(.upload == "uploaded" and .version_id != null) | "id=" + .version_id' "$RUNNER_TEMP/receipt.json" >> "$GITHUB_OUTPUT"

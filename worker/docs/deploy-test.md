@@ -22,7 +22,7 @@ pnpm run deploy:test
 
 ### 從 GitHub Actions 部署
 
-目前合併到 `main` 時，[`.github/workflows/deploy-test.yml`](../../.github/workflows/deploy-test.yml) 部署測試網站。切換到[兩站共用的部署入口](#兩站的部署紀錄)前，這個流程有兩個工作。
+[兩站配對入口](#兩站的部署紀錄)只將已驗提交交給 [`.github/workflows/deploy-test.yml`](../../.github/workflows/deploy-test.yml) 的兩個工作。
 
 1. `build`：沒有權杖。跑 [`scripts/build-deploy.ts`](../scripts/build-deploy.ts)，就是上面的第 1 段和第 2 段：核對見證計算器的 SHA-256，建置並檢查過卡的頁面、打包並檢查 Worker，另外從原始碼重建兩組金鑰和 Container 映像。交給上傳工作的成品有 `worker-build`、`proof-page`、`proof-container` 和 `proving-keys`。這四份成品都來自同一次執行。
 2. `deploy`：在 `build` 之後，使用 GitHub 的 `test` environment。依序：裝 Node、用 npm 從 `https://registry.npmjs.org/` 裝 pnpm（這時還沒 checkout，程式庫裡的 `.npmrc` 不在）、checkout、用 pnpm 照 lockfile 裝 `worker/` 的套件（`--ignore-scripts`：不跑任何安裝腳本；`--ignore-pnpmfile`：不跑 `.pnpmfile.cjs`，`--ignore-scripts` 擋不住它，pnpm 10.16.1 試過；`--registry`：不照 `.npmrc` 換來源）、拿回四份成品（頁面放到 `worker/site/proof/`），載入映像，發布證明金鑰，公開下載驗過兩把金鑰後按摘要上傳 Worker，最後再檢查兩把金鑰。
@@ -49,33 +49,15 @@ Worker 上傳步驟使用 `test` environment 的 `CLOUDFLARE_API_TOKEN_TEST` 和
 
 ### 兩站的部署紀錄
 
-**切換前能查到什麼。** 目前兩站各自部署。在程式庫目錄執行 `gh run view <執行編號> --json headSha,databaseId,attempt,jobs`，可以查到這次推送的提交、執行編號、嘗試編號和各步驟的結果。
+**查主線與實際部署版本。** 到[配對部署](https://github.com/iamreal-tw/iamreal/actions/workflows/deploy-verified-test.yml)看執行結果。收到 [Verify main 的成功通知](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)後，入口會核對通知來源及原輪，依當時主線的第一父系[回查最新已驗提交 S](../../.github/docs/verified-checklist.md#唯讀回查)。通知的預設 SHA 可能已是 T。只用 S 取出程式碼，核對 `HEAD`、重建金鑰、標記 Container 和傳送成品。配對和驗證各自序列執行，新通知不打斷已開始的部署。測試部署不代表正式核准。
 
-| 測試環境（`test`） | 核對上傳時要看什麼 |
-|---|---|
-| 測試網站 `iamreal-test` | 看 `Upload to iamreal-test` 裡 Wrangler 的上傳結果。推送 Container 映像、上傳前後驗過兩把公開的證明金鑰，都不能單獨證明哪一版 Worker 已生效。 |
-| [設計師後台測試站](../../studio/README.md#部署) `iamreal-studio-test` | 看 `Upload to iamreal-studio-test` 裡 Wrangler 的上傳結果。缺少權杖時，這一步會留下提示並成功結束，應記為「未上傳」。 |
+1. **先核對兩站原版。** `before-web` 與 `before-studio` 用各站現有權限讀取 [Cloudflare 部署紀錄](https://developers.cloudflare.com/api/workers/deployments/methods/list/)。各站第一筆部署必須只有一個版本、取得 100% 流量，版本 ID 要和上次配對成功的那一站相同。初次從[最後一次主站](https://github.com/iamreal-tw/iamreal/actions/runs/49219042845)與[後台](https://github.com/iamreal-tw/iamreal/actions/runs/49219042811)獨立上傳的收據開始，這兩份收據不授予舊版資格。資料不明、人工覆蓋或 S 較舊就停止。兩站都已在 S 時，只複查，不重傳。
+2. **查是否確實上傳。** 先後端、再後台。每站查同一輪的 `receipt-<站名>-<完整 SHA>-<run ID>-<attempt>` 成品裡的 `receipt.json`。核對站名、環境 `test`、提交、流程、執行連結、首次嘗試、時間、`upload=uploaded` 和該站上傳回傳的 `version_id`。建置、推送映像、查到金鑰或未設定權杖均不能算上傳。收據只記上傳結果，當時的 `effective_version_id` 留空。
+3. **查上傳後的流量。** `after-web` 與 `after-studio` 等兩站工作結束再查。執行摘要記下站名、生效版本 ID 與各自的 UTC 觀測時間。兩站版本 ID 各自對應 S，彼此不必相同。這是兩次控制平面觀測，無法保證所有邊緣節點同時生效。只有整輪成功且 `Pair <S> <後端版本 ID> <後台版本 ID>` 工作成功，才留下同版紀錄。若只是複查，沿用前次版本 ID，歷史上傳證明仍回原輪查。
 
-兩個 checkout 都要核對完整的 `DEPLOY_SHA` 與 `HEAD`。現行 push 只用該次推送的提交。上面列出的成品名稱都加上 `-<完整 SHA>-<run ID>-<attempt>`。只重跑部署工作時，先前嘗試的成品不能沿用。若需重做，先確認先前上傳的結果，再由維護者決定是否整輪重跑。
+**漏通知與失敗。** 每六小時對帳一次，也可在 `main` 手動執行配對入口，不接受指定 SHA。查最近 30 次已完成的主線部署，找到前次配對前若遇到已經開始建置或上傳的失敗，就停止。上傳已啟動但結果不明、只成功一站或查不到足夠歷史時，保留兩站收據和失敗步驟，停用配對入口。先依兩站流量與上次紀錄查明差異，再由維護者決定補哪站或恢復上一組可用版。恢復須經審查，確認兩站版本與計畫一致後才重設基準。不要重跑原工作、恢復直接推送部署或自動回退資料。正式網站放行前仍要查證指定 S 及兩站紀錄，見 [ADR-0029](../../docs/adr/0029-production-deploys-only-from-github-actions.md#兩站何時算部署過同一版)。
 
-**切換前怎麼查。** 到 [測試網站](https://github.com/iamreal-tw/iamreal/actions/workflows/deploy-test.yml) 或[設計師後台](https://github.com/iamreal-tw/iamreal/actions/workflows/deploy-studio-test.yml) 的執行頁面，下載 `receipt-<站名>-<完整 SHA>-<run ID>-<attempt>`，讀取 `receipt.json`。兩站各自留下站名、環境、提交、流程路徑、執行連結、編號、嘗試編號、上傳結果、版本 ID 和 UTC 核對時間。原始 Wrangler 輸出只留在該次工作的暫存目錄。
-
-- `uploaded` 要求上傳步驟成功，且鎖定版本的 Wrangler 只回傳一筆符合站名與環境的部署結果，含版本 ID。Studio 未設定權杖為 `not_configured`，步驟跳過為 `skipped`，中斷、失敗、缺少可辨識的回應均為 `unknown`。若整份收據缺失也無法採認。
-- `checked_at` 是核對上傳結果的時間。切換前沒有經確認可用的獨立平台查詢，故 `effective_version_id` 留空、`state` 為 `unknown`。兩筆上傳成功也不能放行。
-
-**無憑證演練（#1605）。** 在 `worker/` 執行 `node --experimental-strip-types --test --test-concurrency=1 test/test-deploy-evidence.test.ts test/deploy.test.ts test/workflows.test.ts`。測試用替身回答完整查證、GitHub 執行、成品和兩站流量，不接觸部署權杖。
-
-[查證腳本](../../.github/workflows/test-deploy-evidence.sh) 的 `pin T S` 呼叫受審查的 [exact](../../.github/docs/verified-checklist.md#唯讀回查)，核對同一主線上限 T、指定 S、完整成功與唯一來源。未登記、缺資料、重跑或無法查證就停止。工作完整性由該輪的 verified 核對。切換前兩站仍只由 main 推送啟動，上傳後呼叫 record。
-
-`rehearse T S <主站 run ID> <attempt> <後台 run ID> <attempt>` 重新查證 S，按本庫兩個 push 流程的 ID、路徑、分支與 S，讀回各自的[執行與嘗試](https://docs.github.com/en/rest/actions/workflow-runs)、[工作與步驟](https://docs.github.com/en/rest/actions/workflow-jobs)及同次收據。T、S 均為完整 SHA。標準輸入只供替身模擬同一時刻的兩站觀測，以站名為鍵，值含 UTC 時間 `checked_at` 與[部署紀錄](https://developers.cloudflare.com/api/workers/deployments/methods/list/)中的 `versions`。只接受兩站完成後各自 100% 流量指向該站上傳版本的結果。這條路徑固定標為 `rehearsal: true` 和 `release_eligible: false`。即使演練配對成功，也不能作為發布證據。
-
-**待維護者確認的查法。** 分別確認兩站用現有權限能否讀取 [Cloudflare 的部署紀錄](https://developers.cloudflare.com/workers/versions-and-deployments/)，將當時或目前承接流量的版本 ID，與該站這次上傳回傳的版本 ID 比對，再從建置紀錄查回完整提交編號。兩站各有自己的版本 ID，核對兩站時要比對完整提交編號。查不到、無法對應或流量分給不同提交時，生效版本記為「未知」，停止放行，不自行增加權限。
-
-**切換後怎麼核對。** 依 [ADR-0029](../../docs/adr/0029-production-deploys-only-from-github-actions.md#兩站何時算部署過同一版)，兩站共用一個部署入口。
-
-1. 收到完整驗證的[完成通知](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)後，重新查證已驗提交 S。通知的預設 SHA 可能已是 T。兩站都取出 S，核對 `HEAD`，各自從 S 打包。測試網站的 Container 標籤、證明金鑰的重建與下載核對、兩站上傳的成品都要對應 S。建置不拿部署憑證，兩站分開上傳，只用各自這輪的建置成品，維持 `cache-mode: none`。
-2. 每站各記一筆部署結果，列出站名、環境、S 的完整 SHA、部署工作流程與執行連結（run ID）、嘗試編號（attempt）、實際上傳結果、生效版本 ID、可回查的依據和核對時間（含時區）。兩站都上傳成功後，再核對兩站是否同時使用 S。只記錄可公開的欄位，不附憑證、帳號資料或原始日誌。
-3. 只完成建置、跳過或中斷上傳、只成功一站、版本不同或不明，都不算兩站部署成功，先停止放行。有人手動覆蓋或回退後，也要暫停放行。記下受影響的站、提交和原因，保留原來的歷史紀錄。由維護者決定補部署哪一站或恢復上一組已知可用的版本，再核對兩站。已核實仍在使用 S 的站不重複上傳 S。兩站都不自動重試或回退。
+**無憑證測試。** 在 `worker/` 執行 `node --experimental-strip-types --test --test-concurrency=1 test/verified-commit.test.ts test/test-deploy-evidence.test.ts test/workflows.test.ts`。測試用替身提供 GitHub 與兩站流量回應。
 
 **指定版本的驗證。** [正式網站部署前](#接上正式網站的部署)，要再次確認指定 S 的正式資格與兩站部署證據。驗證首輪確定失敗時，才可依[人工再驗規則](../../.github/docs/verified-checklist.md#失敗後如何再驗)重新完整跑一次。若 S 的驗證證據缺失或相互矛盾，停止部署。
 
