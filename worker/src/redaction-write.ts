@@ -92,7 +92,7 @@ export async function historyWithJob(content: string, job: RedactionJob): Promis
   const suffix = publicEntries.map(entry => auditLine(job, entry) + "\n").join("");
   if (history.count === job.previousCount) {
     const next = content + suffix;
-    if (next.length > HISTORY_BYTE_LIMIT) throw new Error("redaction history exceeds the verification budget");
+    if (next.length > HISTORY_BYTE_LIMIT) throw new Error("redaction history exceeds its byte limit");
     new RedactionLog(next);
     return next;
   }
