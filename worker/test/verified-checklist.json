@@ -1,5 +1,4 @@
 {
-  "version": 5,
   "workflows": {
     "checks.yml": {
       "changes": ["Which checks the changed paths call for"],
@@ -40,16 +39,16 @@
       "ios": ["Require the simulator tests, archives, proof build, first record and Linux verification"]
     },
     "android-flow.yml": {
-      "build-app": [],
-      "build-tools": [],
-      "part (1)": [],
-      "part (2)": [],
-      "part (3)": [],
-      "part (4)": [],
-      "part (5)": [],
-      "part (6)": [],
-      "part (7)": [],
-      "part (8)": [],
+      "build-app": ["Build the app of the test (build type fake)", "Stage and hash the fake APK and verification keys"],
+      "build-tools": ["Build spartan-verify from this checkout", "Build the host CRL tree builder", "Build the Go verifier for the test proof log", "Stage and hash the Linux test tools"],
+      "part (1)": ["Verify and install the test inputs", "Start the emulator", "Verify both generations of proofs from the fake app", "This part of the card proof flow"],
+      "part (2)": ["Verify and install the test inputs", "Start the emulator", "This part of the card proof flow"],
+      "part (3)": ["Verify and install the test inputs", "Start the emulator", "This part of the card proof flow"],
+      "part (4)": ["Verify and install the test inputs", "Start the emulator", "This part of the card proof flow"],
+      "part (5)": ["Verify and install the test inputs", "Start the emulator", "This part of the card proof flow"],
+      "part (6)": ["Verify and install the test inputs", "Start the emulator", "This part of the card proof flow"],
+      "part (7)": ["Verify and install the test inputs", "Start the emulator", "This part of the card proof flow"],
+      "part (8)": ["Verify and install the test inputs", "Start the emulator", "This part of the card proof flow"],
       "android-flow": ["Every part passed", "The parts are the whole flow"]
     },
     "checks-circuits.yml": {

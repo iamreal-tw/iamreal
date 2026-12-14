@@ -54,26 +54,15 @@ verify_exact() {
   [[ $main =~ $sha_re && $sha =~ $sha_re ]]
   answer=$(printf '{"main":"%s","sha":"%s"}\n' "$main" "$sha" |
     bash "$(dirname "$0")/verified-commit.sh" exact)
-  # exact checks the checklist at S. Only the response schema and consistency
-  # of the sources are checked here, never the jobs in a newer checklist.
+  # The formal workflow owns job coverage. Bind the reader's single result
+  # to this request and its successful first attempt.
   jq -es --arg main "$main" --arg sha "$sha" --arg repo "$repo" '
-    def positive: type == "number" and . > 0 and . == floor and . < 1e15;
-    def sources: type == "array" and length > 0 and all(.[];
-      (.run_id | positive) and (.attempt | positive) and
-      .url == "https://github.com/\($repo)/actions/runs/\(.run_id)/attempts/\(.attempt)");
-    def complete: .state == "success" and (.sources | sources) and (.reason | type == "string" and length > 0);
     length == 1 and (.[0] |
-      .query == "exact" and .main == $main and .sha == $sha and complete and
-      (.version | positive) and (.cold_rebuild | type == "boolean") and has("base") and
-      (if .base == null then .cold_rebuild else (.base | length == 40 and test("^[a-f0-9]{40}$")) and .base != $sha end) and
-      (.workflows | keys == ["android-flow.yml","checks-browser.yml","checks-circuits.yml","checks-ios.yml","checks.yml"]) and
-      ([.sources[], .workflows[].sources[]] | group_by(.run_id) | all(.[]; (map(.attempt) | unique | length) == 1)) and
-      ((.sources | map(.run_id)) as $round |
-        all(.workflows | del(."android-flow.yml") | .[].sources[]; .run_id as $id | $round | index($id) != null)) and
-      (.cold_rebuild as $cold | (.workflows | to_entries | all(.[];
-        if .key == "checks-circuits.yml" and ($cold | not)
-        then .value.state == "not_applicable" and .value.sources == []
-        else (.value | complete) end))))' <<<"$answer" >/dev/null 2>&1
+      .query == "exact" and .main == $main and .sha == $sha and
+      .state == "success" and .reason == "complete" and
+      (.sources | type == "array" and length == 1 and
+        (.[0] | (.run_id | type == "number" and . > 0 and . == floor and . < 1e15) and .attempt == 1 and
+          .url == "https://github.com/\($repo)/actions/runs/\(.run_id)/attempts/1")))' <<<"$answer" >/dev/null 2>&1
 }
 
 # Only the two existing push workflows have a known identity. Their run

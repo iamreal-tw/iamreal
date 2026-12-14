@@ -65,7 +65,7 @@ Worker 上傳步驟使用 `test` environment 的 `CLOUDFLARE_API_TOKEN_TEST` 和
 
 **無憑證演練（#1605）。** 在 `worker/` 執行 `node --experimental-strip-types --test --test-concurrency=1 test/test-deploy-evidence.test.ts test/deploy.test.ts test/workflows.test.ts`。測試用替身回答完整查證、GitHub 執行、成品和兩站流量，不接觸部署權杖。
 
-[查證腳本](../../.github/workflows/test-deploy-evidence.sh) 的 `pin T S` 從受審查的同目錄呼叫 #1599 的 `exact`，只有同一主線上限 T 與指定 S 的完整成功才輸出 S。正式入口未登記（`unknown / unregistered_workflow`）、無法證明保存期或索引進度（`unknown / insufficient_evidence`）、缺少查證腳本時都停止。不要改用 Android 單項結果或自行補驗。切換前，核對[主站](../../.github/workflows/deploy-test.yml)和[後台](../../.github/workflows/deploy-studio-test.yml)的觸發條件都只有推送到 `main`，且只在上傳後呼叫 `record`。回查時以 S 當時的清單為準，由 `exact` 核對該版的工作和步驟。
+[查證腳本](../../.github/workflows/test-deploy-evidence.sh) 的 `pin T S` 呼叫受審查的 [exact](../../.github/docs/verified-checklist.md#唯讀回查)，核對同一主線上限 T、指定 S、完整成功與唯一來源。未登記、缺資料、重跑或無法查證就停止。工作完整性由該輪的 verified 核對。切換前兩站仍只由 main 推送啟動，上傳後呼叫 record。
 
 `rehearse T S <主站 run ID> <attempt> <後台 run ID> <attempt>` 重新查證 S，按本庫兩個 push 流程的 ID、路徑、分支與 S，讀回各自的[執行與嘗試](https://docs.github.com/en/rest/actions/workflow-runs)、[工作與步驟](https://docs.github.com/en/rest/actions/workflow-jobs)及同次收據。T、S 均為完整 SHA。標準輸入只供替身模擬同一時刻的兩站觀測，以站名為鍵，值含 UTC 時間 `checked_at` 與[部署紀錄](https://developers.cloudflare.com/api/workers/deployments/methods/list/)中的 `versions`。只接受兩站完成後各自 100% 流量指向該站上傳版本的結果。這條路徑固定標為 `rehearsal: true` 和 `release_eligible: false`。即使演練配對成功，也不能作為發布證據。
 
@@ -77,7 +77,7 @@ Worker 上傳步驟使用 `test` environment 的 `CLOUDFLARE_API_TOKEN_TEST` 和
 2. 每站各記一筆部署結果，列出站名、環境、S 的完整 SHA、部署工作流程與執行連結（run ID）、嘗試編號（attempt）、實際上傳結果、生效版本 ID、可回查的依據和核對時間（含時區）。兩站都上傳成功後，再核對兩站是否同時使用 S。只記錄可公開的欄位，不附憑證、帳號資料或原始日誌。
 3. 只完成建置、跳過或中斷上傳、只成功一站、版本不同或不明，都不算兩站部署成功，先停止放行。有人手動覆蓋或回退後，也要暫停放行。記下受影響的站、提交和原因，保留原來的歷史紀錄。由維護者決定補部署哪一站或恢復上一組已知可用的版本，再核對兩站。已核實仍在使用 S 的站不重複上傳 S。兩站都不自動重試或回退。
 
-**如何補驗指定的提交。** [正式網站部署前](#接上正式網站的部署)，若 S 的驗證證據不全，由維護者安排補驗。先查明開始驗證 S 時，哪個提交是當時的已驗版本 V。依當時的驗證清單和從 V 到 S 的變更，核對 S 的驗證結果。若無法核對當時的 V，S 必須有一整套獨立的驗證證據，包括在不使用快取的情況下從 S 重建兩代電路與金鑰。若仍無法確認 S 的來源或驗證結果，就停止部署。
+**指定版本的驗證。** [正式網站部署前](#接上正式網站的部署)，要再次確認指定 S 的正式資格與兩站部署證據。驗證首輪確定失敗時，才可依[人工再驗規則](../../.github/docs/verified-checklist.md#失敗後如何再驗)重新完整跑一次。若 S 的驗證證據缺失或相互矛盾，停止部署。
 
 ### 證明金鑰的儲存桶憑證
 

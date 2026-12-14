@@ -68,12 +68,7 @@ test("a site records the uploaded version, never guesses which version serves tr
 });
 
 const source = { run_id: 123, attempt: 1, url: "https://github.com/iamreal-tw/iamreal/actions/runs/123/attempts/1" };
-const complete = { state: "success", reason: "complete", sources: [source] };
-const workflows = {
-  "checks.yml": complete, "checks-browser.yml": complete, "checks-ios.yml": complete, "android-flow.yml": complete,
-  "checks-circuits.yml": { state: "not_applicable", reason: "unrelated", sources: [] },
-};
-const exact = { query: "exact", main, sha, base: "c".repeat(40), version: 2, cold_rebuild: false, ...complete, workflows };
+const exact = { query: "exact", main, sha, state: "success", reason: "complete", sources: [source], retry: null };
 
 function verifier(dir: string) {
   writeFileSync(join(dir, "verified-commit.sh"), `set -eu
@@ -128,22 +123,13 @@ test("pin only the requested S after a complete exact query at T", () => {
       ANSWER: typeof answer === "string" ? answer : JSON.stringify(answer), STATUS: String(status),
     });
     assert.equal(pin(exact).stdout.trim(), sha);
-    const first = { ...exact, base: null, cold_rebuild: true, workflows: { ...workflows, "checks-circuits.yml": complete } };
-    assert.equal(pin(first).stdout.trim(), sha);
     assert.notEqual(pin(exact, 1).status, 0);
-    const rerun = { ...source, attempt: 2, url: source.url.replace("attempts/1", "attempts/2") };
-    const independent = { ...complete, sources: [{ ...source, run_id: 456, url: source.url.replace("/123/", "/456/") }] };
-    assert.equal(pin({ ...exact, workflows: { ...workflows, "android-flow.yml": independent } }).stdout.trim(), sha);
     for (const answer of [
-      { ...exact, workflows: { ...workflows, "checks-ios.yml": independent } },
-      { ...exact, workflows: { ...workflows, "checks-ios.yml": { ...complete, sources: [rerun] } } },
       "private", JSON.stringify(exact) + "\n{}", { ...exact, sha: main }, { ...exact, main: sha },
       { ...exact, query: "android" }, { ...exact, query: "latest" }, { ...exact, state: "unknown" },
-      { ...exact, version: null }, { ...exact, base: null }, { ...exact, cold_rebuild: true },
-      { ...exact, sources: [] }, { ...exact, sources: [{ ...source, attempt: 2 }] },
-      { ...exact, workflows: { "android-flow.yml": complete } },
-      { ...exact, workflows: { ...workflows, "checks.yml": { ...complete, state: "failure" } } },
-      { ...exact, workflows: { ...workflows, "checks-ios.yml": { ...complete, sources: [] } } },
+      { ...exact, reason: "skipped" }, { ...exact, sources: [source, source] },
+      { ...exact, sources: [] }, { ...exact, sources: [{ ...source, url: "other" }] },
+      { ...exact, sources: [{ ...source, attempt: 2, url: source.url.replace("attempts/1", "attempts/2") }] },
     ]) {
       const rejected = pin(answer);
       assert.notEqual(rejected.status, 0);
@@ -160,7 +146,7 @@ test("an unregistered workflow or insufficient evidence stops before selection a
   verifier(dir);
   writeFileSync(join(dir, "gh"), "#!/bin/sh\necho read >> unexpected\nexit 1\n", { mode: 0o755 });
   for (const reason of ["unregistered_workflow", "insufficient_evidence"]) {
-    const answer = { ...exact, state: "unknown", reason, version: null, base: null, cold_rebuild: null, sources: [] };
+    const answer = { ...exact, state: "unknown", reason, sources: [] };
     const env = { ANSWER: JSON.stringify(answer), STATUS: "0" };
     const pin = call(dir, ["pin", main, sha], env);
     assert.notEqual(pin.status, 0);
