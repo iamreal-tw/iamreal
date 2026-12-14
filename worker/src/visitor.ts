@@ -271,14 +271,14 @@ async function card(site: Site, parts: VisitorParts, pathname: string): Promise<
   const typed = typedAfter(pathname, "/p/");
   const short = readShortIdInUrl(typed);
   if (short !== null && short !== typed) return redirect(301, `/p/${short}`);
-  if (short === null) return withoutCache(page(site, 404, proofMissing(site, typed)));
+  if (short === null) return withoutCache(page(site, 404, await proofMissing(site, typed)));
   const found = await ask(() => parts.pageData.cards(short));
-  if (found.cards.length === 0) return page(site, 404, proofMissing(site, typed));
+  if (found.cards.length === 0) return page(site, 404, await proofMissing(site, typed));
   const faces = await drawnFaces(parts, found.cards);
   try {
     const image = cardImageOf(found, faces);
     const preview = image === null ? undefined : { path: cardImagePath(short, await cardImageVersion(image)), alt: cardImageAlt(image) };
-    return page(site, 200, proofPage(site, short, found, preview, faces), { page: "card", shortId: short });
+    return page(site, 200, await proofPage(site, short, found, preview, faces), { page: "card", shortId: short });
   } catch (e) {
     throw e instanceof Internal ? e : new Internal("render", e);
   }
@@ -593,7 +593,7 @@ async function visitorPage(url: URL, kind: Kind, site: Site, faqSite: FaqSite, p
   if (kind === "account") return threadsAccount(site, parts, pathname);
   if (kind === "hang") return hang(site, parts, pathname);
   if (kind === "faq") return page(site, 200, faqPage(faqSite), { page: kind });
-  if (kind === "verify") return page(site, 200, verifyPage(), { page: kind });
+  if (kind === "verify") return page(site, 200, await verifyPage(), { page: kind });
   if (kind === "check") return page(site, 200, checkPage(site), { page: kind });
   if (kind === "prepare") return page(site, 200, preparePage(), { page: kind });
   if (kind === "terms") return page(site, 200, termsPage(), { page: kind });

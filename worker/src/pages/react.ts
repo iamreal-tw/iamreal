@@ -13,7 +13,7 @@
 // asynchronously. It writes the HTML a browser would hydrate: `<!-- -->`
 // between two texts side by side, so that the browser can tell them apart.
 // Nothing hydrates these pages, so this takes those out.
-import { type ReactElement, type ReactNode, createElement } from "react";
+import { Fragment, type ReactElement, type ReactNode, createElement } from "react";
 import { prerender } from "react-dom/static";
 import { Html } from "./html.ts";
 
@@ -45,4 +45,14 @@ export async function fromReact(node: ReactNode): Promise<Html> {
     .replaceAll("<!-- -->", "")
     .replace(RAW_ELEMENT, (_, value: string) => value.replace(/&(amp|lt|gt|quot|#x27);/g, (e) => ATTRIBUTE_ESCAPES[e]!));
   return new Html(text);
+}
+
+/**
+ * The nodes one after another with a line break between each two, as the
+ * pages made with `html` write their HTML; null, undefined and false are
+ * left out.
+ */
+export function lines(...nodes: ReactNode[]): ReactElement {
+  const shown = nodes.filter((node) => node !== null && node !== undefined && node !== false);
+  return createElement(Fragment, null, ...shown.flatMap((node, i) => (i === 0 ? [node] : ["\n", node])));
 }

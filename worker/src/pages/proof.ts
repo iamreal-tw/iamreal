@@ -1,7 +1,9 @@
 // The page of a card: design/copy/proof-page.md. The markup is the Go
 // backend's (e159ab9:server/pages/templates/proof.html, proof-missing.html,
-// parts.html). This file only turns data into HTML; the Worker
-// (src/visitor.ts) reads the address and the proof log.
+// parts.html). This file only turns data into HTML, React written on the
+// server (./react.ts); the Worker (src/visitor.ts) reads the address and the
+// proof log.
+import { type ReactElement, createElement as h } from "react";
 import { formatDay } from "iamreal-protocol/date.ts";
 import { isThreadsUsername, threadsProfileUrl } from "../face-list.ts";
 export { isThreadsUsername };
@@ -10,10 +12,11 @@ import type { CardsOfShortId, PageCard } from "../page-data.ts";
 import type { DisplayStop } from "../display-policy.ts";
 import { RECENT_DAYS } from "../views.ts";
 import { ownerSettingsPath } from "./display-stops.ts";
-import { Html, html, thousands } from "./html.ts";
+import { type Html, html, thousands } from "./html.ts";
 import { TICK_SVG, type Document, type Site } from "./layout.ts";
 import { type CardImage } from "./card-image.ts";
 import { faceCredit } from "./face-credit.ts";
+import { fromReact, lines, raw } from "./react.ts";
 import { type CardFace, ISLAND_FACE, claimSentence, proofCard } from "./proof-card.ts";
 import { recordWords } from "./record-words.ts";
 
@@ -70,9 +73,8 @@ export function visibleAccount(card: PageCard): string | null {
 const STOPPED = "本網站已停止顯示這個帳號";
 const OWNER_STOPPED = "這個帳號設定不顯示在這張島民證明上。";
 const NO_ACCOUNT = "這張島民證明現在沒有任何帳號";
-const TERMS = html`<a href="/terms#display">使用條款第四段</a>`;
+const terms = (): ReactElement => h("a", { href: "/terms#display" }, "使用條款第四段");
 const stoppedWords = (stop: DisplayStop): string => stop === "account_owner" ? OWNER_STOPPED : STOPPED;
-const stopNotice = (stop: DisplayStop): Html => html`${stoppedWords(stop)} ${TERMS}`;
 export const currentStop = (card: PageCard): DisplayStop | undefined => {
   const account = declaredAccount(card);
   return account === null ? undefined : card.displayStops?.get(account);
@@ -88,10 +90,9 @@ function hiddenTitle(card: PageCard): string {
   return stop === undefined ? NO_ACCOUNT : stoppedWords(stop);
 }
 
-function ownerStopCount(card: PageCard): Html {
+function ownerStopCount(card: PageCard): ReactElement | null {
   const count = [...(card.displayStops?.values() ?? [])].filter((stop) => stop === "account_owner").length;
-  return count === 0 ? html`` : html`<p class="small">這張卡片宣告過的帳號中，有 ${thousands(count)} 個設定不顯示在這張島民證明上</p>
-`;
+  return count === 0 ? null : h("p", { className: "small" }, `這張卡片宣告過的帳號中，有 ${thousands(count)} 個設定不顯示在這張島民證明上`);
 }
 
 /** The ordinal of a withdrawn card as the page writes it, above the title (proof-page.md, section 5); a card with an account has it on the card. */
@@ -113,9 +114,9 @@ const overThreeMonths = (card: PageCard, today: number): boolean => today - card
  * RECENT_DAYS before today, by Taiwan's date: the days the home page's count
  * of recent cards looks back too (proof-page.md, section 1). None otherwise.
  */
-function staleLine(card: PageCard, today: number): Html {
+function staleLine(card: PageCard, today: number): ReactElement | null {
   const days = today - card.lastCardProof;
-  return overThreeMonths(card, today) ? html`\n<p class="stale">上次用自然人憑證簽署是 ${days} 天前，超過建議的三個月</p>` : new Html("");
+  return overThreeMonths(card, today) ? h("p", { className: "stale" }, `上次用自然人憑證簽署是 ${days} 天前，超過建議的三個月`) : null;
 }
 
 /** The two facts checked on the day of the last card proof, each after a check mark (proof-page.md, section 3). */
@@ -129,53 +130,51 @@ const CHECKED_FACTS = ["本國國民的自然人憑證，有效", "在 Threads �
  * and the checked facts and the advice are left out: the account the second
  * fact speaks of is gone.
  */
-function lastCardProofAndRecord(card: PageCard, today: number): Html {
+function lastCardProofAndRecord(card: PageCard, today: number): ReactElement {
   const rows = card.history.filter((row) => row.platform === PLATFORM);
   const giving = visibleAccount(card) !== null;
   // The account of the latest withdrawal on Threads, if there is one.
   const withdrawn = declaredAccount(card) === null && !currentRedacted(card) ? (rows.find((row) => row.kind === "withdraw")?.before ?? null) : null;
   const withdrawnStop = withdrawn === null ? undefined : card.displayStops?.get(withdrawn);
-  return html`<section class="last">
-<p class="when">上次用自然人憑證簽署：${daysAgo(card.lastCardProof, today)}<span class="date">（${formatDay(card.lastCardProof)}）</span></p>${
-    giving
-      ? html`
-<p class="checked">那一天檢查過：</p>
-<ul class="checks">
-${CHECKED_FACTS.map((fact) => html`<li>${TICK_SVG}${fact}</li>`)}
-</ul>`
-      : withdrawn === null
-        ? new Html("")
-        : withdrawnStop !== undefined ? html`<p class="small">${stopNotice(withdrawnStop)}</p>` : html`
-<p class="small">持卡人在那一天停用了這張島民證明，當時寫的是 Threads 的 @${withdrawn}。</p>`
-  }
-<h2 class="records">這張島民證明的紀錄</h2>
-<ol class="log">
-${rows.map((row) => html`<li><time>${formatDay(row.date)}</time> <span>${recordWords(row, (name) => {
-      const stop = card.displayStops?.get(name);
-      return stop === undefined ? html`@${name}` : html`〔已隱去的帳號〕`;
-    })}</span></li>`)}
-</ol>${giving ? html`
-<p class="small advice">建議每三個月用自然人憑證簽署一次島民證明</p>` : new Html("")}
-</section>`;
+  return h("section", { className: "last" }, lines(
+    "",
+    h("p", { className: "when" }, `上次用自然人憑證簽署：${daysAgo(card.lastCardProof, today)}`, h("span", { className: "date" }, `（${formatDay(card.lastCardProof)}）`)),
+    giving && h("p", { className: "checked" }, "那一天檢查過："),
+    giving && h("ul", { className: "checks" }, lines("", ...CHECKED_FACTS.map((fact) => h("li", { key: fact }, raw(TICK_SVG), fact)), "")),
+    withdrawn !== null && (withdrawnStop !== undefined
+      ? h("p", { className: "small" }, `${stoppedWords(withdrawnStop)} `, terms())
+      : h("p", { className: "small" }, `持卡人在那一天停用了這張島民證明，當時寫的是 Threads 的 @${withdrawn}。`)),
+    h("h2", { className: "records" }, "這張島民證明的紀錄"),
+    h("ol", { className: "log" }, lines("", ...rows.map((row, i) => h("li", { key: i },
+      h("time", null, formatDay(row.date)),
+      " ",
+      h("span", null, recordWords(row, (name) => card.displayStops?.has(name) ? "〔已隱去的帳號〕" : `@${name}`)))), "")),
+    giving && h("p", { className: "small advice" }, "建議每三個月用自然人憑證簽署一次島民證明"),
+    "",
+  ));
 }
 
 /** The button of proof-page.md section 4: to the home page, not into getting one (the home page says what it takes). */
-const MINE_BUTTON = html`<a class="button" href="/">我也要一張島民證明</a>`;
+const mineButton = (): ReactElement => h("p", null, h("a", { className: "button", href: "/" }, "我也要一張島民證明"));
 
 /**
  * proof-page.md section 4, block 1: what this is, right under the card, for
  * whoever came from Threads not knowing.
  */
-function whatThisIs(account: string): Html {
-  return html`<section class="what">
-<h2>這是什麼？</h2>
-<ul>
-<li>島民證明是有人用一張自然人憑證<strong>自願簽署</strong>的證明，表示這個 Threads 帳號是台灣人，並非 Threads 或政府核發的認證。</li>
-<li>島民證明<strong>無法確認 @${account} 這個帳號屬於簽署人</strong>，也不保證 @${account} 的言論、誠信、行為或交易安全。請勿僅憑這張證明交易或轉帳。</li>
-<li>一張自然人憑證<strong>只能對應一個 Threads 帳號</strong>，最多只能改 5 次。</li>
-</ul>
-<p>${MINE_BUTTON}</p>
-</section>`;
+function whatThisIs(account: string): ReactElement {
+  return h("section", { className: "what" }, lines(
+    "",
+    h("h2", null, "這是什麼？"),
+    h("ul", null, lines(
+      "",
+      h("li", null, "島民證明是有人用一張自然人憑證", h("strong", null, "自願簽署"), "的證明，表示這個 Threads 帳號是台灣人，並非 Threads 或政府核發的認證。"),
+      h("li", null, "島民證明", h("strong", null, `無法確認 @${account} 這個帳號屬於簽署人`), `，也不保證 @${account} 的言論、誠信、行為或交易安全。請勿僅憑這張證明交易或轉帳。`),
+      h("li", null, "一張自然人憑證", h("strong", null, "只能對應一個 Threads 帳號"), "，最多只能改 5 次。"),
+      "",
+    )),
+    mineButton(),
+    "",
+  ));
 }
 
 /**
@@ -183,23 +182,26 @@ function whatThisIs(account: string): Html {
  * desktop. A short ID of several cards has it without the button (section
  * 6), when one of them has an account.
  */
-function bottom(shortId: string, button: boolean, accounts: readonly string[]): Html {
+function bottom(shortId: string, button: boolean, accounts: readonly string[]): ReactElement {
   const question = "這是你的 Threads 帳號，但這張島民證明不是你簽署的？";
-  return html`<section class="bottom">
-<p><a class="to-check" href="/check">完整的檢查方法</a></p>
-<p class="small yours">這是你的島民證明？<a href="/proof" data-count="start_card_proof">更新島民證明</a>・<a href="/hang/${shortId}">放到 Threads 個人檔案上</a></p>
-${accounts.map((account, i) => {
-    const label = accounts.length === 1 ? question : `@${account} ${question}`;
-    return html`<p class="small"><span id="owner-account-${i}">${label}</span><a class="owner-settings-link" href="${ownerSettingsPath(account)}" aria-describedby="owner-account-${i}">看看你可以怎麼做</a></p>`;
-  })}${button ? html`
-<p>${MINE_BUTTON}</p>` : new Html("")}
-</section>`;
+  return h("section", { className: "bottom" }, lines(
+    "",
+    h("p", null, h("a", { className: "to-check", href: "/check" }, "完整的檢查方法")),
+    h("p", { className: "small yours" }, "這是你的島民證明？", h("a", { href: "/proof", "data-count": "start_card_proof" }, "更新島民證明"), "・", h("a", { href: `/hang/${shortId}` }, "放到 Threads 個人檔案上")),
+    ...accounts.map((account, i) => h("p", { key: account, className: "small" },
+      h("span", { id: `owner-account-${i}` }, accounts.length === 1 ? question : `@${account} ${question}`),
+      h("a", { className: "owner-settings-link", href: ownerSettingsPath(account), "aria-describedby": `owner-account-${i}` }, "看看你可以怎麼做"))),
+    button && mineButton(),
+    "",
+  ));
 }
 
 /** proof-page.md section 4, block 3: the one line at the bottom of the other three cases (sections 5, 6 and 8), once on the page; no button. */
-const about = html`<section class="about">
-<p>島民證明是有人用一張自然人憑證自願簽署的證明，不是 Threads 或政府發的認證。　<a href="/">認識島民證明</a></p>
-</section>`;
+const about = (): ReactElement => h("section", { className: "about" }, lines(
+  "",
+  h("p", null, "島民證明是有人用一張自然人憑證自願簽署的證明，不是 Threads 或政府發的認證。　", h("a", { href: "/" }, "認識島民證明")),
+  "",
+));
 
 /**
  * Sections 1 to 3 of one card, or section 5 for one that gives its place
@@ -208,38 +210,54 @@ const about = html`<section class="about">
  * order on a phone; on a desktop the card and what comes under it in the
  * left column, the profile and section 3 in the right (pages.css).
  * `nested` is one of several cards: its heading is not the page's. `faces`
- * has the face the card is drawn with.
+ * has the face the card is drawn with. The card and the profile are the
+ * pieces other pages share (`raw`).
  */
-function cardSections(site: Site, card: PageCard, shortId: string, today: number, nested: boolean, what: Html, faces: Faces): Html {
+function cardSections(site: Site, card: PageCard, shortId: string, today: number, nested: boolean, what: ReactElement | null, faces: Faces): ReactElement {
   const account = visibleAccount(card);
   if (account !== null && !isThreadsUsername(account)) throw new Error("pages: a card has an account that is not a Threads username");
   if (account === null) {
     // The ordinal right above the title: a small line in the secondary colour.
     const stop = currentStop(card);
     const title = hiddenTitle(card);
-    return html`<div class="first">
-<section class="claim withdrawn">
-<p class="ordinal">${ordinalOf(card)}</p>
-${ownerStopCount(card)}${nested ? html`<h2 class="title">${title}</h2>` : html`<h1 class="title">${title}</h1>`}
-${stop === undefined ? html`` : html`<p>${TERMS}</p>`}
-</section>
-${lastCardProofAndRecord(card, today)}
-</div>`;
+    return h("div", { className: "first" }, lines(
+      "",
+      h("section", { className: "claim withdrawn" }, lines(
+        "",
+        h("p", { className: "ordinal" }, ordinalOf(card)),
+        ownerStopCount(card),
+        h(nested ? "h2" : "h1", { className: "title" }, title),
+        stop !== undefined && h("p", null, terms()),
+        "",
+      )),
+      lastCardProofAndRecord(card, today),
+      "",
+    ));
   }
   const face = faces.get(card.scopedId) ?? ISLAND_FACE;
-  return html`<div class="first">
-<section class="claim">
-${ownerStopCount(card)}${proofCard({ account, checkedOn: card.lastCardProof, ordinal: card.ordinal }, { heading: nested ? "h2" : "h1", face })}${staleLine(card, today)}${faceCredit(face)}
-</section>
-${what}<section class="owner">
-<h2 class="ask">@${account} 的個人檔案上，有沒有這個連結？</h2>
-<p class="backlink">${site.host}/p/${shortId}</p>
-${embed(account)}
-<p class="unless">如果沒有這個連結，代表 @${account} 沒有承認這張證明。</p>
-${profileLine(account)}
-</section>
-${lastCardProofAndRecord(card, today)}
-</div>`;
+  return h("div", { className: "first" }, lines(
+    "",
+    h("section", { className: "claim" }, lines(
+      "",
+      ownerStopCount(card),
+      raw(proofCard({ account, checkedOn: card.lastCardProof, ordinal: card.ordinal }, { heading: nested ? "h2" : "h1", face })),
+      staleLine(card, today),
+      faceCredit(face),
+      "",
+    )),
+    what,
+    h("section", { className: "owner" }, lines(
+      "",
+      h("h2", { className: "ask" }, `@${account} 的個人檔案上，有沒有這個連結？`),
+      h("p", { className: "backlink" }, `${site.host}/p/${shortId}`),
+      raw(embed(account)),
+      h("p", { className: "unless" }, `如果沒有這個連結，代表 @${account} 沒有承認這張證明。`),
+      raw(profileLine(account)),
+      "",
+    )),
+    lastCardProofAndRecord(card, today),
+    "",
+  ));
 }
 
 /** The face each card is drawn with, by scoped ID (src/visitor.ts asks for them, card-faces.ts); a card that is not there has the default one this code draws. */
@@ -270,37 +288,42 @@ export function cardImageOf({ today, cards }: CardsOfShortId, faces: Faces = NO_
  * path with its version, and its alt text. `faces` has the face each card
  * is drawn with (`Faces`).
  */
-export function proofPage(site: Site, shortId: string, { today, cards }: CardsOfShortId, image?: Document["image"], faces: Faces = NO_FACES): Document {
+export async function proofPage(site: Site, shortId: string, { today, cards }: CardsOfShortId, image?: Document["image"], faces: Faces = NO_FACES): Promise<Document> {
   if (cards.length === 0) throw new Error("pages: no card for the short ID");
   // The account of the one card of the short ID; null when its place is withdrawn or there are several cards.
   const account = cards.length === 1 ? visibleAccount(cards[0]!) : null;
-  let content: Html;
+  let content: ReactElement;
   if (account !== null) {
     // The page as an entry: what this is under the card, the small links and the button at the bottom.
-    content = html`${cardSections(site, cards[0]!, shortId, today, false, html`${whatThisIs(account)}\n`, faces)}\n${bottom(shortId, true, [account])}`;
+    content = lines(cardSections(site, cards[0]!, shortId, today, false, whatThisIs(account), faces), bottom(shortId, true, [account]));
   } else if (cards.length === 1) {
-    content = html`${cardSections(site, cards[0]!, shortId, today, false, new Html(""), faces)}\n${about}`;
+    content = lines(cardSections(site, cards[0]!, shortId, today, false, null, faces), about());
   } else {
     const starts = prefixes(cards.map((c) => c.scopedId));
     const accounts = [...new Set(cards.map(visibleAccount).filter((name) => name !== null))];
-    content = html`<section class="many">
-<h1 class="title">這個網址對到 ${cards.length} 張自然人憑證</h1>
-<p class="small">它們的島民編號開頭 10 個字元碰巧相同，彼此沒有關聯。</p>
-</section>
-${cards.map(
-  (card, i) => html`<article class="one-of-many">
-<p class="prefix">島民編號 <span class="id">${starts[i]!}</span> 開頭</p>
-${cardSections(site, card, shortId, today, true, new Html(""), faces)}
-</article>`,
-)}
-${accounts.length > 0 ? html`${bottom(shortId, false, accounts)}\n` : new Html("")}${about}`;
+    content = lines(
+      h("section", { className: "many" }, lines(
+        "",
+        h("h1", { className: "title" }, `這個網址對到 ${cards.length} 張自然人憑證`),
+        h("p", { className: "small" }, "它們的島民編號開頭 10 個字元碰巧相同，彼此沒有關聯。"),
+        "",
+      )),
+      ...cards.map((card, i) => h("article", { key: card.scopedId, className: "one-of-many" }, lines(
+        "",
+        h("p", { className: "prefix" }, "島民編號 ", h("span", { className: "id" }, starts[i]!), " 開頭"),
+        cardSections(site, card, shortId, today, true, null, faces),
+        "",
+      ))),
+      accounts.length > 0 && bottom(shortId, false, accounts),
+      about(),
+    );
   }
   return {
     title: titleOf(cards),
     ...(account === null ? {} : { description: `到 @${account} 的 Threads 個人檔案，看看有沒有這張證明的連結。` }),
     kind: "proof",
     noindex: true,
-    content,
+    content: await fromReact(content),
     ...(image === undefined ? {} : { image }),
   };
 }
@@ -310,13 +333,17 @@ ${accounts.length > 0 ? html`${bottom(shortId, false, accounts)}\n` : new Html("
  * 8). `typed` is what the visitor typed after /p/, written back on the page
  * as it is, escaped.
  */
-export function proofMissing(site: Site, typed: string): Document {
-  const content = html`<section class="missing">
-<h1 class="title">找不到這張島民證明</h1>
-<p><span class="typed">${site.host}/p/${typed}</span> 沒有對到任何一張自然人憑證。請確認網址有沒有抄錯。</p>
-<p>如果你是從某個帳號的個人檔案點進來的，請留意這張島民證明並不存在。</p>
-<p><a href="/proof-log#q">查一個 Threads 帳號</a></p>
-</section>
-${about}`;
+export async function proofMissing(site: Site, typed: string): Promise<Document> {
+  const content = await fromReact(lines(
+    h("section", { className: "missing" }, lines(
+      "",
+      h("h1", { className: "title" }, "找不到這張島民證明"),
+      h("p", null, h("span", { className: "typed" }, `${site.host}/p/${typed}`), " 沒有對到任何一張自然人憑證。請確認網址有沒有抄錯。"),
+      h("p", null, "如果你是從某個帳號的個人檔案點進來的，請留意這張島民證明並不存在。"),
+      h("p", null, h("a", { href: "/proof-log#q" }, "查一個 Threads 帳號")),
+      "",
+    )),
+    about(),
+  ));
   return { title: "找不到這張島民證明", kind: "proof-missing", noindex: true, content };
 }

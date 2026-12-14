@@ -5,17 +5,18 @@
 // the next ones below them instead of going to another page. Below the list and 更多 (proof-log-page.md, 下載),
 // 下載全部的證明紀錄 goes to the part of iamreal-verify's README about
 // downloading: the proof log is on the data domain (ADR-0027), not under
-// /proof-log/. This file only turns data into HTML; the Worker
-// (src/visitor.ts) reads the address and the proof log.
-import { createElement as h } from "react";
+// /proof-log/. This file only turns data into HTML, React written on the
+// server (./react.ts); the Worker (src/visitor.ts) reads the address and the
+// proof log.
+import { type ReactElement, createElement as h } from "react";
 import { formatDay } from "iamreal-protocol/date.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
 import type { Counts, LogRow } from "../page-data.ts";
-import { Html, html, thousands } from "./html.ts";
+import { thousands } from "./html.ts";
 import type { Document } from "./layout.ts";
 import { Button } from "iamreal-ui/button.ts";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "iamreal-ui/input-group.ts";
-import { fromReact } from "./react.ts";
+import { fromReact, lines } from "./react.ts";
 import { listWords } from "./record-words.ts";
 
 /** How many records the proof log page lists at a time (proof-log-page.md, 清單). */
@@ -61,9 +62,9 @@ const BAD = "q-bad";
  * name: the box keeps it, says it is not valid, and the line under it says
  * why.
  */
-function lookup(badQuery: string | null): Promise<Html> {
+function lookup(badQuery: string | null): ReactElement {
   const bad = badQuery !== null;
-  return fromReact(
+  return (
     h("section", { className: "query" },
       h("form", { method: "get", action: "/proof-log" },
         h("p", null, h("label", { htmlFor: "q" }, "查一個 Threads 帳號")),
@@ -80,45 +81,48 @@ function lookup(badQuery: string | null): Promise<Html> {
         bad ? h("p", { className: "small bad", id: BAD }, "Threads 的帳號名稱只有英文字母、數字、句點和底線。") : null)));
 }
 
+/** The list, 更多 under it and the line its script says how it went on (site/more.js), or the sentence that there is none yet (proof-log-page.md, 清單). */
+function list(v: ProofLogView): ReactElement {
+  if (v.rows.length === 0 && !v.after) return h("p", { className: "none" }, "還沒有任何島民證明。");
+  const last = v.rows[v.rows.length - 1];
+  return lines(
+    h("ol", { className: "rows" }, lines(
+      "",
+      ...v.rows.map((row) => h("li", { key: row.seq }, h("a", { href: `/p/${shortId(row.scopedId)}` },
+        h("time", null, formatDay(row.date)),
+        " ",
+        h("span", { className: "id-line" }, "島民編號 ", h("span", { className: "id" }, shortId(row.scopedId)), " 開頭"),
+        " ",
+        h("span", { className: "what" }, listWords(row))))),
+      "",
+    )),
+    v.more && last !== undefined && h("p", { className: "more" }, h("a", { href: `/proof-log?after=${last.seq}#${LIST}`, "data-waiting": "讀取中……", "data-failed": "現在無法載入更多，請稍後再試。", "data-added": "多了 {n} 筆。" }, "更多")),
+    v.more && last !== undefined && h("p", { className: "said", role: "status" }),
+  );
+}
+
 export async function proofLogPage(v: ProofLogView): Promise<Document> {
   const empty = v.rows.length === 0 && !v.after;
-  const last = v.rows[v.rows.length - 1];
-  const list = empty
-    ? html`
-<p class="none">還沒有任何島民證明。</p>`
-    : html`
-<ol class="rows">${
-        v.rows.length === 0
-          ? new Html("")
-          : html`
-${v.rows.map((row) => html`<li><a href="/p/${shortId(row.scopedId)}"><time>${formatDay(row.date)}</time> <span class="id-line">島民編號 <span class="id">${shortId(row.scopedId)}</span> 開頭</span> <span class="what">${listWords(row)}</span></a></li>`)}`
-      }
-</ol>${
-        v.more && last !== undefined
-          ? html`
-<p class="more"><a href="/proof-log?after=${last.seq}#${LIST}" data-waiting="讀取中……" data-failed="現在無法載入更多，請稍後再試。" data-added="多了 {n} 筆。">更多</a></p>
-<p class="said" role="status"></p>`
-          : new Html("")
-      }`;
-  const content = html`<div class="head">
-<h1 class="title">所有島民證明</h1>
-${await lookup(v.badQuery)}
-<section class="numbers">
-<p>現在有 ${thousands(v.counts.declared)} 張寫著 Threads 帳號的島民證明，其中 ${thousands(v.counts.recent)} 張在過去三個月內用自然人憑證簽署過。</p>${
-    empty
-      ? new Html("")
-      : html`
-<p class="small">點進一列，可以看到那張島民證明寫的帳號。</p>`
-  }
-</section>
-</div>
-<section class="log" id="${LIST}">${
-    v.after
-      ? html`
-<p class="latest"><a href="/proof-log#${LIST}">回到最新的</a></p>`
-      : new Html("")
-  }${list}
-<p class="download"><a href="${DOWNLOAD}">下載全部的證明紀錄</a> <a href="/verify">如何驗證證明紀錄</a></p>
-</section>`;
+  const content = await fromReact(lines(
+    h("div", { className: "head" }, lines(
+      "",
+      h("h1", { className: "title" }, "所有島民證明"),
+      lookup(v.badQuery),
+      h("section", { className: "numbers" }, lines(
+        "",
+        h("p", null, `現在有 ${thousands(v.counts.declared)} 張寫著 Threads 帳號的島民證明，其中 ${thousands(v.counts.recent)} 張在過去三個月內用自然人憑證簽署過。`),
+        !empty && h("p", { className: "small" }, "點進一列，可以看到那張島民證明寫的帳號。"),
+        "",
+      )),
+      "",
+    )),
+    h("section", { className: "log", id: LIST }, lines(
+      "",
+      v.after && h("p", { className: "latest" }, h("a", { href: `/proof-log#${LIST}` }, "回到最新的")),
+      list(v),
+      h("p", { className: "download" }, h("a", { href: DOWNLOAD }, "下載全部的證明紀錄"), " ", h("a", { href: "/verify" }, "如何驗證證明紀錄")),
+      "",
+    )),
+  ));
   return { title: "所有島民證明", kind: "proof_log", more: true, content };
 }
