@@ -202,13 +202,13 @@ test("the first receipt survives removal but a replay cannot authorize relisting
   const asked = (await work());
   const receipt = await publish(asked);
   assert.ok(receipt.came === "listed");
-  await worker.faces.unlist(receipt.code);
+  await worker.faces.takedown(receipt.code);
   const before = await history();
   const check = await status(asked);
   assert.ok(check.result === "written" && check.current.state === "unlisted");
   assert.equal(check.first.at, receipt.at);
   assert.deepEqual(await publish(asked), { came: "refused", why: "unlisted" });
-  assert.equal(await worker.faces.relist(receipt.code), "authorization_required");
+  assert.equal(await worker.faces.unban(receipt.code), "authorization_required");
   assert.equal(await history(), before);
 });
 
@@ -267,32 +267,6 @@ test("rename preserves the rendered proof card and sharing image through a confl
   assert.deepEqual(await rendered("after"), before);
 });
 
-test("a release after a hold never changes who removed the work, nor lists it again", async () => {
-  const key = await signingKey("test-key");
-  await worker.setAccessCerts(certsOf(key));
-  await worker.setClock(START);
-  const origin = "https://" + ADMIN.host;
-  const jwt = await accessJwt(key, maintainerClaims(START));
-  const asked = (await work());
-  const first = await publish(asked);
-  assert.ok(first.came === "listed");
-  const { code } = first;
-  const url = origin + "/admin/faces/" + code + "/unlist";
-  const headers = { Origin: origin, "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/x-www-form-urlencoded" };
-  const decide = async (body: string) => {
-    const version = /name="version" value="(\d+)"/.exec(await (await worker.fetch(url, { headers })).text())![1];
-    assert.equal((await worker.fetch(url, { method: "POST", redirect: "manual", headers, body: body + "&basis=checked&version=" + version })).status, 303);
-  };
-  await decide("reason=copyright");
-  const before = await history();
-  await decide("action=release");
-  const after = await status(asked);
-  assert.ok(after.result === "written" && after.current.state === "unlisted");
-  assert.equal(after.current.by, "maintainer");
-  assert.equal(await worker.faces.relist(code), "authorization_required");
-  assert.equal(await history(), before);
-});
-
 function rename(asked: Publication, code: string, version: number, name: string) {
   const { designer, id } = asked;
   const operation = digest(new TextEncoder().encode(JSON.stringify(["rename", id, designer, code, version, name])));
@@ -319,7 +293,7 @@ test("rename appends one update, surviving same-second retries, stale names and 
   assert.equal((await changeName(rename(asked, code, 1, "過期"))).result, "stale");
   assert.equal((await changeName(rename(asked, code, 2, "秋"))).result, "written");
   assert.deepEqual(await changeName(one), { result: "written", name: "秋", version: 3 });
-  assert.equal(await worker.faces.unlist(code), "done");
+  assert.equal(await worker.faces.ban(code), "done");
   assert.equal((await changeName(rename(asked, code, 4, "冬"))).result, "refused");
   const text = await history();
   const now = (await worker.faces.now()).faces.find(f => f.code === code)!;
@@ -411,7 +385,7 @@ test("an unverifiable pending rename does not block another work's removal", asy
   }
   await worker.putFile(first.picture, light, FACE_CACHE, "image/png");
   try {
-    assert.equal(await worker.faces.unlist(second.code), "done");
+    assert.equal(await worker.faces.ban(second.code), "done");
     assert.equal((await changeName(query)).result, "unavailable");
     assert.equal((await worker.faces.now()).faces.find(f => f.code === first.code)?.name, asked.name);
   } finally {
@@ -510,7 +484,7 @@ test("listed topics are an owner-only edit of open memberships, preserving posit
   assert.equal(await history(), file);
   const chosen = await worker.fetch("/__test/faces/chosen", { method: "POST", body: card });
   assert.equal(await chosen.json(), code);
-  assert.equal(await worker.faces.unlist(code), "done");
+  assert.equal(await worker.faces.ban(code), "done");
   assert.notEqual(await save(edit), "saved");
 });
 
@@ -568,9 +542,9 @@ test("a first publication cannot take a picture another face has, official or a 
   for (const change of [{ designer: "ds-0000000b", threads: "bob" }, { name: "山" }, { shade: "deep" }]) {
     assert.deepEqual(await publish({ ...(await work()), ...change, picture: mine.picture } as Publication), { came: "refused", why: "picture_taken" }, JSON.stringify(change));
   }
-  assert.equal(await worker.faces.unlist(listed.code), "done");
+  assert.equal(await worker.faces.ban(listed.code), "done");
   assert.deepEqual(await publish({ ...(await work()), picture: mine.picture }), { came: "refused", why: "picture_taken" }, "a removed face keeps its picture");
-  assert.equal(await worker.faces.unlist(officialFace.code), "done");
+  assert.equal(await worker.faces.ban(officialFace.code), "done");
   assert.deepEqual(await publish({ ...(await work()), picture: official }), { came: "refused", why: "picture_taken" }, "so does a removed official face");
 });
 

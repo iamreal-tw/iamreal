@@ -94,14 +94,14 @@ test("a maintainer can recognize a resend and mark it after checking the current
   assert.match(await drawn(await (await admin(again, maintainer)).text()), /role="radio" aria-checked="true"[^>]* value="wontfix"/);
   assert.doesNotMatch(await (await worker.fetch(FACE)).text(), /假檢舉/);
   assert.equal((await worker.fetch(again)).status, 404);
-  assert.equal((await admin("/admin/faces/black-bear/unlist", serviceToken, "reason=request")).status, 403);
+  assert.equal((await admin("/admin/faces/black-bear/ban", serviceToken, "action=ban&version=1.0&reason=request")).status, 403);
   const ai = await (await admin(again, serviceToken)).json() as Record<string, unknown>;
   assert.equal(ai.message, message);
   assert.equal(ai.state, "wontfix");
   assert.equal(ai.screenshots, 0);
   assert.ok(!Object.hasOwn(ai, "report"));
 
-  assert.equal(await worker.faces.unlist("black-bear"), "done");
+  assert.equal(await worker.faces.ban("black-bear"), "done");
   assert.ok((await drawn(await (await admin(again, maintainer)).text())).includes(unlisted!));
   const face = await (await worker.fetch(FACE)).text();
   const [publicUnlisted] = block("face-page.md", "已下架");

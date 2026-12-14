@@ -245,9 +245,12 @@ export interface TestWorker {
     dropFace(category: string | null, face: string): Promise<Setting>;
     setRow(faces: readonly string[]): Promise<Setting>;
     setDefault(code: string | null): Promise<Setting>;
-    unlist(code: string): Promise<Relisting>;
-    /** Lists a face again, into `categories` too (none, if it is in one). */
-    relist(code: string, categories?: readonly string[]): Promise<Relisting>;
+    /** Bans a face as a maintainer does (src/faces.ts, `ban`), a submission with a reason for its designer. */
+    ban(code: string): Promise<Relisting>;
+    /** Takes a face down as a maintainer did before bans, for `reason` (curation if none): what such a face is now. */
+    takedown(code: string, reason?: string): Promise<Relisting>;
+    /** Lifts a ban, or lists again an official face taken down before bans, into `categories` too (none, if it is in one; `unban`). */
+    unban(code: string, categories?: readonly string[]): Promise<Relisting>;
     /** Stops or resumes the offering of a face as a maintainer does (src/faces.ts, `changeOffering`). */
     changeOffering(code: string, action: "stop" | "resume"): Promise<OfferingChanged>;
     /** Makes a series of `designer`'s (src/faces.ts, `makeSeries`). */
@@ -1031,8 +1034,9 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
         dropFace: (...args) => step("dropFace", args),
         setRow: (faces) => setting({ row: faces }),
         setDefault: (code) => setting({ default: code }),
-        unlist: (code) => door<Relisting>("/unlist", { method: "POST", body: code }),
-        relist: (code, categories = []) => door<Relisting>(`/relist?${new URLSearchParams(categories.map((c) => ["category", c]))}`, { method: "POST", body: code }),
+        ban: (code) => door<Relisting>("/ban", { method: "POST", body: code }),
+        takedown: (code, reason = "curation") => door<Relisting>(`/takedown?${new URLSearchParams({ reason })}`, { method: "POST", body: code }),
+        unban: (code, categories = []) => door<Relisting>(`/unban?${new URLSearchParams(categories.map((c) => ["category", c]))}`, { method: "POST", body: code }),
         changeOffering: (code, action) => door<OfferingChanged>("/maintainer-offering", { method: "POST", body: JSON.stringify({ code, action }) }),
         makeSeries: (designer, name) => door<SeriesMade>("/series", { method: "POST", body: JSON.stringify({ designer, name }) }),
         nameSeries: (code, name) => door<SeriesMade>("/series", { method: "POST", body: JSON.stringify({ code, name }) }),

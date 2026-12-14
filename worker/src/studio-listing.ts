@@ -2,7 +2,6 @@
 // is answered (ADR-0043): listing a face, reporting review counts, and reading public face usage.
 // No code of the runtime and no binding is here: the studio
 // (studio/) shares the contract and the cutover check with this Worker.
-import type { Violation } from "./face-hold.ts";
 import type contract from "../../design/face-contract.json";
 import type { BlockContrast } from "./face-check.ts";
 import type { Ink, ListRefusal } from "./face-list.ts";
@@ -65,9 +64,15 @@ export interface ListingQuery {
   readonly at: string | null;
 }
 
+/**
+ * Whether a face is listed now: listed; banned by a maintainer (ADR-0043,
+ * 禁止使用), with the reason for its designer, which only its designer's
+ * status gets; or taken down before bans, as recorded then.
+ */
 export type CurrentListing =
   | { readonly state: "listed"; readonly at: string }
-  | { readonly state: "unlisted"; readonly at: string; readonly by: "maintainer" | "unknown"; readonly reason: "requested" | "curation" | "technical" | "review" | "unknown"; readonly restriction?: Violation | "released" };
+  | { readonly state: "banned"; readonly at: string; readonly reason: string | null }
+  | { readonly state: "unlisted"; readonly at: string; readonly by: "maintainer" | "unknown"; readonly reason: "requested" | "curation" | "technical" | "review" | "unknown" };
 
 /**
  * Whether other card holders may choose the face (ADR-0043, 停止提供): kept by
@@ -130,7 +135,7 @@ export type OfferingStatus =
   | { readonly result: "refused" | "unavailable" };
 
 /** What a maintainer's stop or resume came to. */
-export type OfferingChanged = "done" | "unchanged" | "unknown";
+export type OfferingChanged = "done" | "unchanged" | "unknown" | "stale";
 
 /** Identifies exactly one confirmed edition. No client-selected code or digest. */
 export type PublicationQuery = Pick<StudioWork, "id" | "designer"> & {

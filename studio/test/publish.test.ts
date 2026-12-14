@@ -425,7 +425,7 @@ test("the bound Workers publish the exact preview with no review, including ink 
     assert.deepEqual((await studio.stored()).publications, []);
     assert.deepEqual((await backEnd.faces.now()).faces, listed);
     assert.deepEqual((await backEnd.files("faces/index.jsonl"))[0]!.bytes, publicFile);
-    assert.equal(await backEnd.faces.unlist(face.code), "done");
+    assert.equal(await backEnd.faces.ban(face.code), "done");
     await studio.setBackEnd(null);
     headers = await signup("bob");
     await studio.setBackEnd("real");
@@ -580,7 +580,7 @@ test("rename is owner-only, requires the current listed version and preserves th
     assert.ok((await page("/")).includes(edit.name));
     assert.equal((await post(url, { ...edit, name: "春" })).status, 409);
     assert.equal((await post(url, { version: "2", name: "🌙".repeat(40) })).status, 303);
-    assert.equal(await backEnd.faces.unlist((await backEnd.faces.now()).faces[0]!.code), "done");
+    assert.equal(await backEnd.faces.ban((await backEnd.faces.now()).faces[0]!.code), "done");
     assert.ok(!(await page(path)).includes("/rename"));
     assert.equal((await post(url, { ...edit, version: "4" })).status, 409);
     assert.deepEqual(await studio.mails(), []);
@@ -686,7 +686,7 @@ test("listed topics follow the admin catalogue and change only the owner's open 
     assert.equal((await send(last, ["birds"])).status, 409);
     assert.deepEqual((await backEnd.files("faces/index.jsonl"))[0]!.bytes, history);
     assert.deepEqual((await backEnd.faces.now()).faces, [original]);
-    assert.equal(await backEnd.faces.unlist(code), "done");
+    assert.equal(await backEnd.faces.ban(code), "done");
     assert.ok(!(await page(path)).includes("/topics"));
     assert.equal((await send(last, ["birds"])).status, 409);
   });

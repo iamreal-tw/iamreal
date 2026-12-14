@@ -87,10 +87,10 @@ async function listedBear(t: TestContext): Promise<TestWorker> {
 
 test("a failed measurement keeps an unlisted face and its files private", async t => {
   const own = await listedBear(t);
-  assert.equal(await own.faces.unlist("bear"), "done");
+  assert.equal(await own.faces.ban("bear"), "done");
   const history = await own.files(FACES_KEY);
   assert.equal((await own.fetch("/__test/faces/fail-measurement", { method: "PUT" })).status, 204);
-  assert.deepEqual(await own.faces.relist("bear"), { why: "contrast" });
+  assert.deepEqual(await own.faces.unban("bear"), { why: "contrast" });
   assert.deepEqual(await own.files("faces/"), history, "only the unchanged listing history is public");
 });
 
@@ -123,7 +123,7 @@ test("a differently encoded page copy permits unlisting and relisting the origin
   const before = await listFile(own);
   assert.ok(before.length > 0);
   assert.deepEqual(await codes(), ["bear"]);
-  assert.equal(await own.faces.unlist("bear"), "done");
+  assert.equal(await own.faces.ban("bear"), "done");
   const after = await listFile(own);
   assert.ok(after.startsWith(before));
   assert.deepEqual(JSON.parse(after.slice(before.length)), { action: "unlist", code: "bear", time: facesOfLines(after)[0]!.unlistedAt });
@@ -136,7 +136,7 @@ test("a differently encoded page copy permits unlisting and relisting the origin
 
   // The encoder can also change while the face is unlisted.
   await own.putInConnectionLogBucket(archivedFaceKey(key), old, "image/png");
-  assert.equal(await own.faces.relist("bear"), "done");
+  assert.equal(await own.faces.unban("bear"), "done");
   assert.deepEqual(await codes(), ["bear"]);
   assert.deepEqual((await own.files(faceKey(sha)))[0]!.bytes, dark);
   assert.deepEqual((await own.files(key))[0]!.bytes, page.bytes);
@@ -148,9 +148,9 @@ test("relisting a shared face refreshes a differently encoded public copy even w
   assert.equal((await own.faces.list(fields("owl"), ["animals"], dark)).listed, true);
   await own.faces.sharePictures(false);
   const { sha, key, page, old } = await installLegacyCopy(own);
-  assert.equal(await own.faces.unlist("bear"), "done");
+  assert.equal(await own.faces.ban("bear"), "done");
   assert.equal(sha256((await own.files(key))[0]!.bytes), sha256(old), "owl still uses the public copy");
-  assert.equal(await own.faces.relist("bear"), "done");
+  assert.equal(await own.faces.unban("bear"), "done");
   assert.equal(sha256((await own.files(key))[0]!.bytes), sha256(page.bytes));
   assert.equal(sha256((await own.files(faceKey(sha)))[0]!.bytes), sha);
 });
@@ -159,9 +159,9 @@ test("missing cache and content type metadata do not prevent unlisting", async t
   const own = await listedBear(t);
   const prefix = "faces/" + sha256(dark);
   for (const file of await own.files(prefix)) await own.putFile(file.key, file.bytes);
-  assert.equal(await own.faces.unlist("bear"), "done");
+  assert.equal(await own.faces.ban("bear"), "done");
   assert.deepEqual(await own.files(prefix), []);
-  assert.equal(await own.faces.relist("bear"), "done");
+  assert.equal(await own.faces.unban("bear"), "done");
   for (const file of await own.files(prefix)) assert.equal(file.cacheControl, FACE_CACHE);
 });
 
@@ -176,7 +176,7 @@ test("a missing or wrong original and a one-pixel page mismatch stop unlisting b
     const before = await own.files("faces/");
     const privateFiles = await own.connectionLog();
     const start = own.logLines().length;
-    assert.equal(await own.faces.unlist("bear"), "picture_not_moved");
+    assert.equal(await own.faces.ban("bear"), "picture_not_moved");
     assert.deepEqual(await own.files("faces/"), before);
     assert.deepEqual(await own.connectionLog(), privateFiles);
     const logs = own.logLines().slice(start).filter(line => line.includes("face_picture_not_moved"));
@@ -212,9 +212,9 @@ test("a new code cannot take a picture another face has, listed or not, nor two 
     }
     assert.equal(await listFile(own), before);
     assert.deepEqual((await own.files("faces/")).map(f => f.key), files);
-    assert.equal(await own.faces.unlist("first"), "done");
+    assert.equal(await own.faces.ban("first"), "done");
     assert.deepEqual(await own.faces.list(fields("second"), ["animals"], picture), { listed: false, why: "picture_taken" }, "an unlisted face keeps its picture");
-    assert.equal(await own.faces.relist("first"), "done");
+    assert.equal(await own.faces.unban("first"), "done");
     const other = await darkPicture();
     const results = await Promise.all(["third", "fourth"].map(code => own.faces.list(fields(code), ["animals"], other)));
     assert.equal(results.filter(r => r.listed).length, 1, "two codes listing one picture at once get one face");
@@ -254,19 +254,19 @@ test("the last unlisting of a shared picture removes all of its public URLs; rel
       assert.equal(response.status, 200, path);
       await response.arrayBuffer();
     }
-    assert.equal(await own.faces.unlist(codes[0]!), "done");
+    assert.equal(await own.faces.ban(codes[0]!), "done");
     assert.equal((await own.files(`faces/${sha}`)).length, 2);
     await own.faces.failWrites("unconfirmed");
-    assert.equal(await own.faces.unlist(codes[1]!), "not_written");
+    assert.equal(await own.faces.ban(codes[1]!), "not_written");
     const history = (await own.files(FACES_KEY))[0]!.bytes;
     assert.match(new TextDecoder().decode(history), /"action":"unlist","code":"second"/);
     await own.faces.failWrites("delete");
-    assert.equal(await own.faces.unlist(codes[1]!), "picture_not_moved", "the retry recovers the committed unlisting");
+    assert.equal(await own.faces.ban(codes[1]!), "picture_not_moved", "the retry recovers the committed unlisting");
     assert.ok(own.logLines().some(line => line.includes("delete_public") && line.includes(sha)));
     for (const path of paths) assert.equal((await own.fetch(path)).status, 404, path);
     assert.equal((await own.files(`faces/${sha}`)).length, 2);
     await own.faces.failWrites(false);
-    assert.equal(await own.faces.unlist(codes[1]!), "done");
+    assert.equal(await own.faces.ban(codes[1]!), "done");
     assert.deepEqual((await own.files(FACES_KEY))[0]!.bytes, history, "a retry does not duplicate the unlist line");
     assert.equal((await own.files(`faces/${sha}`)).length, 0);
     const archived = await own.connectionLog();
@@ -274,7 +274,7 @@ test("the last unlisting of a shared picture removes all of its public URLs; rel
       assert.deepEqual(archived.find((file) => file.key === archivedFaceKey(key))?.bytes, before.find((file) => file.key === key)?.bytes);
     }
     for (const path of paths) assert.equal((await own.fetch(path)).status, 404, path);
-    assert.equal(await own.faces.relist(codes[0]!), "done");
+    assert.equal(await own.faces.unban(codes[0]!), "done");
     for (const key of keys) {
       const [restored] = await own.files(key);
       assert.deepEqual(restored?.bytes, before.find((file) => file.key === key)?.bytes);
@@ -296,7 +296,7 @@ test("the hourly schedule withdraws previously unlisted pictures and updates the
     assert.equal((await own.faces.list(fields("withdrawn"), ["animals"], dark)).listed, true);
     assert.equal((await own.faces.list(fields("listed", { ink: "dark", shade: false }), ["animals"], light)).listed, true);
     const pictures = await own.files("faces/");
-    assert.equal(await own.faces.unlist("withdrawn"), "done");
+    assert.equal(await own.faces.ban("withdrawn"), "done");
     for (const file of pictures) {
       if (file.contentType === "image/png") await own.putFile(file.key, file.bytes, old, file.contentType);
     }
@@ -393,7 +393,7 @@ describe("listing a face", () => {
     await worker.faces.failWrites("before");
     try {
       assert.deepEqual(await worker.faces.list(fields("not-written"), ["animals"], dark), { listed: false, why: "not_written" });
-      assert.equal(await worker.faces.unlist("black-deer"), "not_written");
+      assert.equal(await worker.faces.ban("black-deer"), "not_written");
     } finally {
       await worker.faces.failWrites(false);
     }
@@ -470,13 +470,13 @@ describe("the settings, a step at a time", () => {
   });
 
   test("a face moves past the listed one next to it, and an unlisted one holds no place; a step that cannot be taken is none, in a category and in the row", async () => {
-    assert.equal(await own.faces.unlist("two"), "done");
+    assert.equal(await own.faces.ban("two"), "done");
     assert.equal(await own.faces.moveFace("animals", "three", { before: "one" }), "done");
     assert.deepEqual(await inCategory("animals"), ["three", "two", "one", "four"]);
     for (const [face, step] of [["three", { before: "one" }], ["four", { before: "three" }], ["four", { after: "one" }], ["one", { before: "two" }], ["nobody", { before: "one" }], ["one", { before: "nobody" }]] as const) assert.equal(await own.faces.moveFace("animals", face, step), "done");
     assert.equal(await own.faces.moveFace("nowhere", "three", { before: "one" }), "done");
     assert.deepEqual(await inCategory("animals"), ["three", "two", "one", "four"]);
-    assert.equal(await own.faces.relist("two"), "done");
+    assert.equal(await own.faces.unban("two"), "done");
 
     assert.equal(await own.faces.addFaces(null, ["one", "two"]), "done");
     assert.equal(await own.faces.addFaces(null, ["two", "three"]), "done", "one that is there stays where it is");
@@ -493,15 +493,15 @@ describe("the settings, a step at a time", () => {
     assert.equal(await own.faces.removeCategory("animals"), "face_without_category");
     assert.equal(await own.faces.addFaces("plants", ["one"]), "done");
     assert.equal(await own.faces.dropFace("animals", "one"), "done", "it is in another");
-    assert.equal(await own.faces.unlist("one"), "done");
+    assert.equal(await own.faces.ban("one"), "done");
     assert.equal(await own.faces.setDefault("one"), "unlisted_face", "the default is chosen from the listed ones");
     assert.equal(await own.faces.removeCategory("plants"), "done");
     const [before, lines] = [await own.faces.now(), (await own.files(FACES_KEY))[0]!.bytes];
     assert.ok(before.categories.every((c) => !c.faces.includes("one")));
-    assert.equal(await own.faces.relist("one"), "no_category");
-    assert.equal(await own.faces.relist("one", ["plants"]), "unknown_category");
+    assert.equal(await own.faces.unban("one"), "no_category");
+    assert.equal(await own.faces.unban("one", ["plants"]), "unknown_category");
     assert.deepEqual([await own.faces.now(), (await own.files(FACES_KEY))[0]!.bytes], [before, lines], "refused before the line is written");
-    assert.equal(await own.faces.relist("one", ["animals"]), "done");
+    assert.equal(await own.faces.unban("one", ["animals"]), "done");
     assert.deepEqual(await inCategory("animals"), ["three", "two", "four", "one"]);
     assert.equal(await own.faces.makeCategory("plants", "植物"), "done");
     assert.deepEqual(await inCategory("plants"), [], "a category made again has none of the faces it had");
@@ -513,9 +513,9 @@ describe("the settings, a step at a time", () => {
     assert.equal(await own.faces.addFaces("official", ["one", "hers"]), "official_only");
     assert.deepEqual(await inCategory("official"), [], "none of those sent with it");
     assert.equal(await own.faces.addFaces("official", ["one"]), "done");
-    assert.equal(await own.faces.unlist("hers"), "done");
-    assert.equal(await own.faces.relist("hers", ["official"]), "official_only");
-    assert.equal(await own.faces.relist("hers"), "authorization_required");
+    assert.equal(await own.faces.takedown("hers"), "done");
+    assert.equal(await own.faces.unban("hers", ["official"]), "official_only");
+    assert.equal(await own.faces.unban("hers"), "authorization_required");
     assert.equal((await own.faces.list(fields("ours"), ["official"], dark)).listed, true);
   });
 
@@ -612,9 +612,9 @@ describe("a card drawn with a face", () => {
 
   test("unlisted, the card shows the default face; listed again, the face it chose", async () => {
     await worker.setClock(new Date("2026-12-03T00:00:00Z"));
-    assert.equal(await worker.faces.unlist("black-bear"), "done");
-    assert.equal(await worker.faces.unlist("black-bear"), "unchanged");
-    assert.equal(await worker.faces.unlist("nobody"), "unknown");
+    assert.equal(await worker.faces.ban("black-bear"), "done");
+    assert.equal(await worker.faces.ban("black-bear"), "unchanged");
+    assert.equal(await worker.faces.ban("nobody"), "unknown");
     const off = await getPage(worker, `/p/${CARD_A}`);
     assert.match(cardOf(off.page), /^<div class="proof-card face-island ink-dark">/);
     assert.equal(creditOf(off.page), null, "the line goes with the face");
@@ -626,8 +626,8 @@ describe("a card drawn with a face", () => {
     // A code that was listed is not another face's, unlisted or not.
     assert.deepEqual(await worker.faces.list(fields("black-bear"), ["animals"], light), { listed: false, why: "code_taken" });
     await worker.setClock(new Date("2026-12-04T00:00:00Z"));
-    assert.equal(await worker.faces.relist("black-bear"), "done");
-    assert.equal(await worker.faces.relist("black-bear"), "unchanged");
+    assert.equal(await worker.faces.unban("black-bear"), "done");
+    assert.equal(await worker.faces.unban("black-bear"), "unchanged");
     assert.match(cardOf((await getPage(worker, `/p/${CARD_A}`)).page), /^<div class="proof-card face-picture ink-light">/);
     const again = (await worker.faces.now()).faces.find((f) => f.code === "black-bear")!;
     assert.deepEqual([again.listedAt, again.unlistedAt, again.sha256], ["2026-12-04T00:00:00Z", null, sha256(dark)]);
@@ -650,12 +650,12 @@ describe("a card drawn with a face", () => {
     assert.equal(creditOf(bob.page), officialCredit("sika-deer", "測試的卡面"), "a default face of the list is credited as any face of it");
     assert.match(cardOf((await getPage(worker, `/p/${CARD_A}`)).page), /^<div class="proof-card face-picture ink-light">/, "a card that chose a face keeps it");
     // A card whose face is unlisted shows the default one, which is this one now.
-    assert.equal(await worker.faces.unlist("black-bear"), "done");
+    assert.equal(await worker.faces.ban("black-bear"), "done");
     assert.ok(cardOf((await getPage(worker, `/p/${CARD_A}`)).page).includes(`/face-img/${sha256(light)}.png`));
-    assert.equal(await worker.faces.relist("black-bear"), "done");
-    assert.equal(await worker.faces.unlist("sika-deer"), "done");
+    assert.equal(await worker.faces.unban("black-bear"), "done");
+    assert.equal(await worker.faces.ban("sika-deer"), "done");
     assert.match(cardOf((await getPage(worker, "/p/3M8T1RZ6WA")).page), /^<div class="proof-card face-island ink-dark">/);
-    assert.equal(await worker.faces.relist("sika-deer"), "done");
+    assert.equal(await worker.faces.unban("sika-deer"), "done");
     assert.equal(await worker.faces.setDefault(null), "done");
     assert.match(cardOf((await getPage(worker, "/p/3M8T1RZ6WA")).page), /^<div class="proof-card face-island ink-dark">/);
   });
@@ -707,7 +707,7 @@ describe("a face listed with no code", () => {
   test("a code that was made is used as any other: unlisted, it is no other face's", async () => {
     const listing = await worker.faces.list(fields(""), ["plants"], dark);
     assert.ok(listing.listed);
-    assert.equal(await worker.faces.unlist(listing.face.code), "done");
+    assert.equal(await worker.faces.ban(listing.face.code), "done");
     assert.deepEqual(await worker.faces.list(fields(listing.face.code, { name: "另一張" }), ["plants"], light), { listed: false, why: "code_taken" });
   });
 });

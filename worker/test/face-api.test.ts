@@ -59,7 +59,7 @@ before(async () => {
     [fields("gone", "下架的卡面", { series: series[1] }), ["animals"], dark],
   ] as const) assert.equal((await worker.faces.list(f, categories, picture)).listed, true, String(f.code));
   assert.equal(await worker.faces.setRow(["black-bear", "glass-white", "gone"]), "done");
-  assert.equal(await worker.faces.unlist("gone"), "done");
+  assert.equal(await worker.faces.ban("gone"), "done");
   await pagesWorld(worker, TODAY, [r("2026-11-06", SCOPED_A, "threads:alice"), r("2026-11-07", SCOPED_C, "threads:carol"), r("2026-11-08", SCOPED_C), r(TODAY, SCOPED_B, "threads:bob"), r(TODAY, SCOPED_B, "threads:bob")], { dailyLimit: "3" });
 });
 after(() => worker.close());
@@ -334,8 +334,8 @@ describe("new listings", () => {
       assert.equal((await worker.faces.list(fields(code, code), ["animals"], dark)).listed, true, code);
     }
     await worker.setClock(new Date("2026-12-01T01:00:00Z"));
-    assert.equal(await worker.faces.relist("gone"), "done");
-    assert.equal(await worker.faces.unlist("face-30"), "done");
+    assert.equal(await worker.faces.unban("gone"), "done");
+    assert.equal(await worker.faces.ban("face-30"), "done");
     assert.deepEqual((await categories())[1]!.faces, ["gone", ...codes.slice(1, 30).reverse()]);
   });
 });

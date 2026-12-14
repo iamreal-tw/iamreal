@@ -38,8 +38,8 @@ before(async () => {
   await list("hare", "山兔", 3);
   await list("leopard", "石虎", 4);
   await list("fox", "狐狸", 5, { designer: EMPTY, threads: "bob" });
-  assert.equal(await worker.faces.unlist("hare"), "done");
-  assert.equal(await worker.faces.unlist("fox"), "done");
+  assert.equal(await worker.faces.ban("hare"), "done");
+  assert.equal(await worker.faces.ban("fox"), "done");
   const flowers = await worker.faces.makeSeries("official", "花草");
   assert.ok(flowers.made, JSON.stringify(flowers));
   for (const [code, name, series] of [["lily", "台灣百合", flowers.series.code], ["orchid", "蝴蝶蘭", null]] as const) {
