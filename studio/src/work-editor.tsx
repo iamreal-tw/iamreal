@@ -21,6 +21,7 @@ import { CARD_VIEW, proofCard } from "../../worker/src/pages/proof-card.ts";
 import { fromReact, raw } from "../../worker/src/pages/react.ts";
 import { BATCH_UPLOAD_COPY as BATCH } from "./batch-upload-copy.ts";
 import { PREVIEW_FACES } from "./guidelines-picture.ts";
+import { HOME_MARK } from "./pages.ts";
 import { faceOf, previewFrames } from "./picture.ts";
 import { SOURCE_IMAGE_COPY } from "./source-image-script.ts";
 import { APPEARANCES, type Appearance, type Work, appearanceOf, wordsForAppearance } from "./work.ts";
@@ -384,6 +385,7 @@ function WorkBench({ work, editable, pieces }: { work: Work; editable: boolean; 
   const { state, statePart, problem, returned, returnedForContrast, checks, list, submitted, results, owner, words } = pieces;
   return <>
     <header className="work-toolbar">
+      {raw(HOME_MARK)}
       <div className="work-identity">
         {editable ? <a href={`/#work-${work.id}`} data-back="">回到作品管理</a> : <a href="/">回到設計師後台</a>}
         <h1>{nameOf(work)}</h1>

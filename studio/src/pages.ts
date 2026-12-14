@@ -6,6 +6,7 @@
 // or styles (headers.ts).
 import { createElement } from "react";
 import { Html, html } from "../../worker/src/pages/html.ts";
+import { LOGO } from "../../worker/src/pages/logo.ts";
 import type { Account, Signup, ThreadsRegistration } from "./account.ts";
 import { BackToAccount, CONTACT_NOTICE, ChangeThreadsBody, CodePanel, CompleteThreadsPanel, LoginPanel, RegistrationPanel, SignupPanel, accountProblem as problemPiece, piece } from "./account-forms.tsx";
 import type { StudioSetting } from "./setting.ts";
@@ -32,6 +33,17 @@ type TrialOrigin = "login" | "signup" | "waiting" | "guidelines";
 
 export const GUIDELINES_LINK = html`<a href="/guidelines">卡面設計規範</a>`;
 
+/** The words of the bar's link to the studio's first page (design/copy/studio.md, "每一頁"). */
+const HOME_WORDS = "島民證明　設計師後台";
+
+/**
+ * The pages of a work hide the bar (style.ts, .work-page): their toolbar
+ * starts with the main site's mark alone (worker/src/pages/logo.ts), named by
+ * the bar's words. In the editor it waits for a pending save, as the link back
+ * does (editor-script.ts).
+ */
+export const HOME_MARK = html`<a class="home-mark" href="/" aria-label="${HOME_WORDS}" data-leave>${LOGO}</a>`;
+
 /** A whole page: the bar on top, then `body`. The pages of a designer's works (work-pages.ts) are made with it too. */
 export function page(setting: StudioSetting, title: string, body: Html, {
   indexable = false, workspace = false, editor = false, copyRegistration = false, entry = false, trial = false, trialFrom,
@@ -49,7 +61,7 @@ ${editor ? html`<script src="/editor.js" defer></script>` : NOTHING}
 ${copyRegistration ? html`<script src="/copy-registration.js" defer></script>` : NOTHING}
 </head>
 <body${workspace ? html` class="work-page"` : entry ? html` class="entry-page"` : NOTHING}>
-<header class="bar"><div class="bar-in"><a href="/">島民證明　設計師後台</a> <span class="host">${setting.host}</span> <nav>${GUIDELINES_LINK}${trialFrom ? html`　<a id="trial-entry" href="/trial#${trialFrom}">試作卡面</a>` : NOTHING}</nav></div></header>
+<header class="bar"><div class="bar-in"><a class="home" href="/">${LOGO}${HOME_WORDS}</a> <span class="host">${setting.host}</span> <nav>${GUIDELINES_LINK}${trialFrom ? html`　<a id="trial-entry" href="/trial#${trialFrom}">試作卡面</a>` : NOTHING}</nav></div></header>
 <main${workspace ? html` class="studio-workspace"` : entry ? html` class="studio-entry"` : NOTHING}>
 ${workspace || entry ? NOTHING : html`<h1>${title}</h1>`}
 ${body}

@@ -196,6 +196,19 @@ test("the wall, filters, empty states and delete menu follow the copy file", asy
   assert.ok((await deskPage(SETTING, ALICE, Array.from({ length: 10 }, () => listed))).includes('type="file"'));
 });
 
+test("every page starts with the main site's mark, linked to the studio's first page and named by the bar's words", async () => {
+  const [brand] = block(COPY, "每一頁");
+  const mark = (page: string): string | undefined => /<a class="home(?:-mark)?" href="\/"(?: aria-label="([^"]+)")?[^>]*><svg class="logo"/.exec(page)?.[1];
+  const barred = [await loginPage(SETTING), await deskPage(SETTING, ALICE, [work()]), contactNoticePage(SETTING)];
+  for (const page of barred) assert.ok(page.includes(`<a class="home" href="/"><svg class="logo"`) && page.includes(`</svg>${brand}</a>`));
+  const works = [await workPage(SETTING, work()), await workPage(SETTING, work({ state: "in_review" })), submitPage(SETTING, work()), await workPage(SETTING, work(LISTED_WORK))];
+  for (const page of works) {
+    const toolbar = /<header class="work-toolbar[^"]*">\n?([\s\S]*?)<\/header>/.exec(page)![1]!;
+    assert.ok(toolbar.startsWith('<a class="home-mark"'));
+    assert.equal(mark(toolbar), brand);
+  }
+});
+
 test("the canvas opens work details even before the name and topics are chosen", async () => {
   const draft = work({ name: "", subjects: [] });
   const canvas = await workPage(SETTING, draft, null, { topics: originalTopics });
