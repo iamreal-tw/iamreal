@@ -969,7 +969,7 @@ test("a reservation made before #1688 on a shared picture completes on its retry
 
 test("a legacy approval cannot take another face's picture; asked again it gives its own face back (#1688)", async () => {
   const { id: work1, name, threads, ink, shade, designer, series, categories, picture } = await work();
-  const approval = { id: work1, code: null, name, threads, ink, shade, designer, series, categories, picture };
+  const approval = { id: work1, code: null, name, threads, ink, shade, designer, series, categories, terms: REVIEW_TERMS_SHA256, picture };
   const first = await worker.faces.listForStudio(approval);
   assert.equal(first.came, "listed");
   assert.deepEqual(await worker.faces.listForStudio(approval), first);
