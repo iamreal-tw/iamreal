@@ -991,13 +991,13 @@ test("listed topics follow the admin catalogue and change only the owner's open 
     };
     assert.ok((await page(path + "?state=listed")).includes(url));
     const first = topicVersion(await page(url));
-    await save(draft => draft.push({ code: "birds", name: "Birds", topic: false, faces: [] }));
+    await save(draft => draft.push({ code: "birds", name: "Birds", description: "", topic: false, faces: [] }));
     await arrange("category/submissions", "code=birds&open=yes");
     assert.equal((await send(first, ["plants"])).status, 409);
     const beforeRename = topicVersion(await page(url));
     await save(draft => {
       draft.find(c => c.code === "birds")!.name = "鳥類";
-      draft.push({ code: "politics", name: "Politics", topic: false, faces: [code] });
+      draft.push({ code: "politics", name: "Politics", description: "", topic: false, faces: [code] });
       draft.find(c => !c.code)!.faces.push(code);
     });
     assert.equal((await send(beforeRename, ["birds"])).status, 409);
