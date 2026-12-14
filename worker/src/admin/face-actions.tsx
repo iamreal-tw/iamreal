@@ -89,8 +89,8 @@ export async function banPage(frame: Frame, handling: FaceHandling, cards: numbe
   const title = lifting ? `解除禁止「${name}」` : `禁止使用「${name}」`;
   const isDefault = defaultFace?.code === face.code;
   const shownInstead = defaultFace === null || isDefault ?
-    "禁止使用後，使用這張卡面的島民證明都改顯示程式繪製的卡面，持卡人原本的選擇會保留，其他持卡人也不能選用。" :
-    `禁止使用後，使用這張卡面的島民證明都改顯示預設卡面「${visibleText(defaultFace.name)}」，持卡人原本的選擇會保留，其他持卡人也不能選用。`;
+    "禁止使用後，使用這張卡面的島民證明都改顯示程式繪製的卡面，持卡人原本的選擇會保留。禁止使用期間，其他持卡人不能選用這張卡面。" :
+    `禁止使用後，使用這張卡面的島民證明都改顯示預設卡面「${visibleText(defaultFace.name)}」，持卡人原本的選擇會保留。禁止使用期間，其他持卡人不能選用這張卡面。`;
   const path = `/admin/faces/${face.code}/ban`;
   const content = await fromReact(<>
     <p><a className="back" href={back(face.code)}>{BACK}</a></p>
@@ -98,7 +98,7 @@ export async function banPage(frame: Frame, handling: FaceHandling, cards: numbe
     <Asked handling={handling} cards={cards} problem={problem} />
     {lifting ? <section className="panel">
       <p>解除禁止後，沒有改選的島民證明會再顯示這張卡面。這張卡面維持{offering.state === "offered" ? "提供中" : "停止提供"}。</p>
-      <p>解除前，本網站會核對原圖。圖檔不符就不解除。</p>
+      <p>解除前，本網站會核對公開清單的紀錄和保留的圖檔副本。核對不符時，不會解除禁止。</p>
       <p>公開清單會新增一筆上架紀錄。</p>
       <Confirm path={path} version={version} label="確認解除禁止">
         <input type="hidden" name="action" value="unban" />
@@ -110,9 +110,9 @@ export async function banPage(frame: Frame, handling: FaceHandling, cards: numbe
     </section> : <section className="panel">
       <p>{shownInstead}</p>
       {isDefault && <p><strong>這張卡面是網站預設的卡面。禁止使用後，沒有選卡面的島民證明也改顯示程式繪製的卡面。</strong></p>}
-      {inRow && <p>這張卡面在「你的島民證明」那一排。禁止期間，那一排不列出它。</p>}
-      <p>{shared.length ? `其他卡面仍使用同一個圖檔（${shared.join("、")}），原網址會繼續提供這個圖檔。` :
-        "本網站會停止從原網址提供圖檔，在私有儲存空間保留一份副本，供解除禁止時恢復。快取中的圖檔可能暫時還能下載。"}</p>
+      {inRow && <p>這張卡面在「你的島民證明」那一排。禁止使用期間，那一排不列出這張卡面。</p>}
+      <p>{shared.length ? `其他卡面（${shared.join("、")}）仍使用同一個圖檔，原網址會繼續提供這個圖檔。` :
+        "本網站會停止從原網址提供圖檔，在私有儲存空間保留一份副本，供解除禁止時重新從原網址提供。快取中的圖檔可能暫時還能下載。"}</p>
       <p>公開清單會新增一筆下架紀錄。{isSubmission(face) ? "原因只給設計師看。" : ""}</p>
       <Confirm path={path} version={version} label="確認禁止使用">
         <input type="hidden" name="action" value="ban" />

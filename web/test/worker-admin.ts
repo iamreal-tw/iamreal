@@ -596,7 +596,7 @@ try {
   await page.waitFor('!!document.querySelector("#details-panel")', "return to the banned face", 5000);
   must(await unlisted(), "its button bans the face", await page.text("body"));
   await closeFace();
-  await page.type('input[type="search"]', "範例");
+  check(await page.eval('document.querySelector("input[type=search]").value === "範例"'), "banning returns to the faces with the search kept");
   await page.eval('document.querySelector("[data-code=third]").scrollIntoView({block:"center"})');
   const liftPosition = await page.eval<number>("scrollY");
   await openFace("third");

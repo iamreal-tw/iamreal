@@ -138,7 +138,7 @@ interface Handling {
 function stoppedBy(offering: Offering): string | null {
   if (offering.state === "offered") return null;
   const by = offering.by as string;
-  return by === "designer" ? "由設計師停止提供。" : by === "maintainer" ? "由維護者停止提供。" : "設計師帳號已結束，這張卡面停止提供。";
+  return by === "designer" ? "由設計師停止提供。" : by === "maintainer" ? "由維護者停止提供。" : "設計師帳號已刪除或停用，這張卡面停止提供。";
 }
 
 /**
