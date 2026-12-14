@@ -335,7 +335,7 @@ body:has(.desk) .bar-in nav { display: none; }
 main:has(> .desk) { padding-top: 0; font-size: 14px; line-height: 1.65; }
 main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .desk { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: clamp(24px, 3vw, 48px); }
-.desk button { width: auto; min-height: 32px; margin: 0; padding: 4px 14px; }
+.desk button:where(:not([data-slot])) { width: auto; min-height: 32px; margin: 0; padding: 4px 14px; }
 .desk-side {
   position: sticky;
   top: 0;
@@ -481,6 +481,19 @@ main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: 
   color: var(--ink);
 }
 .studio-workspace button:where(:not([data-slot])):hover { background: var(--soft); }
+/* The submit page's main button (work-pages.ts, submitPage); the editor's is the shared one. */
+.studio-workspace #work-submit button:where(:not([data-slot])) {
+  border-color: var(--you);
+  background: var(--you);
+  color: var(--bg);
+}
+.studio-workspace #work-submit button:where(:not([data-slot])):hover { background: var(--you-hover); }
+.studio-workspace #work-submit button:where(:not([data-slot])):disabled {
+  border-color: var(--line);
+  background: var(--soft);
+  color: var(--mute);
+  cursor: default;
+}
 .work-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -575,7 +588,7 @@ main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: 
 .work-settings #work-editor h2 { margin-top: 12px; }
 .works [aria-current="page"] { color: var(--ink); }
 .works form { margin: 8px 0 0; }
-.works form button { width: auto; margin: 0; }
+.works form button:where(:not([data-slot])) { width: auto; margin: 0; }
 ${PREVIEW_CSS}
 #preview-account-choice { display: flex; flex-wrap: wrap; gap: 0 16px; }
 #preview-custom-field { flex-basis: 100%; }

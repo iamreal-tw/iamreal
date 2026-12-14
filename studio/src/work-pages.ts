@@ -6,28 +6,26 @@ import { createElement } from "react";
 import contract from "../../design/face-contract.json" with { type: "json" };
 import { CHECK_ACCOUNTS, CONTRAST_LEAST, WORD_BLOCKS, checkWords, contrastShown, leastOf, tooFaint } from "../../worker/src/face-check.ts";
 import { SHADE_LEVELS } from "../../worker/src/face-shade.ts";
-import { FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, NAME_MOST, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH, threadsFormat } from "../../worker/src/face-list.ts";
-import { IMAGE_HEIGHT, IMAGE_WIDTH, type WordBlock } from "../../worker/src/pages/card-image.ts";
+import { FACE_HEIGHT, FACE_WIDTH, NAME_MOST, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH } from "../../worker/src/face-list.ts";
+import type { WordBlock } from "../../worker/src/pages/card-image.ts";
 import { Html, html } from "../../worker/src/pages/html.ts";
 import { fromReact } from "../../worker/src/pages/react.ts";
-import { CARD_VIEW, proofCard } from "../../worker/src/pages/proof-card.ts";
+import { proofCard } from "../../worker/src/pages/proof-card.ts";
 import type { PngRefusal } from "../../worker/src/png-read.ts";
 import type { FaceProof, ListedTopics, ListingStatus } from "../../worker/src/studio-listing.ts";
 import type { Account, Listed } from "./account.ts";
-import { BATCH_UPLOAD_COPY as BATCH } from "./batch-upload-copy.ts";
 import { holdNotice } from "./hold-notice.ts";
 import { GUIDELINE_RULES } from "./guidelines.ts";
-import { PREVIEW_FACES } from "./guidelines-picture.ts";
 import { GUIDELINES_LINK, accountMenu, accountSettingsLink, page } from "./pages.ts";
 import { minuteOf } from "./review/pages.ts";
 import { faceOf, previewFrames } from "./picture.ts";
 import { SOURCE_IMAGE_COPY } from "./source-image-script.ts";
 import { type StudioSetting, facePageAddress } from "./setting.ts";
 import { listedWorkPage } from "./listed-work-page.ts";
-import { CHECK_BUTTONS, UploadForm, nameOf, previews, workBench } from "./work-editor.tsx";
+import { CHECK_BUTTONS, MAX_MIB, UploadForm, appearanceName, markedPreview, nameOf, previews, workBench } from "./work-editor.tsx";
 import { type PublicationTerms, TERMS, TERMS_SHA256 } from "./terms.ts";
 import { subjectBoxes, TOPIC_MESSAGES } from "./subject-boxes.ts";
-import { APPEARANCES, CURATION_DIRECTION, type Appearance, appearanceOf, completeCheck, firstAppearance, type Missing, allowedSubjects, listedTopics, type Topics, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf, wordsForAppearance } from "./work.ts";
+import { APPEARANCES, CURATION_DIRECTION, type Appearance, appearanceOf, completeCheck, firstAppearance, type Missing, allowedSubjects, listedTopics, type Topics, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf } from "./work.ts";
 
 const CONFIRM_RIGHTS = "我確認有權投稿和授權這件作品";
 const AGREE_TO_TERMS = "我已閱讀並同意卡面投稿及授權條款";
@@ -50,7 +48,6 @@ const PUBLICATION_SUMMARY = [
   "你可以自行下架。下架時本次授權終止，我們會保留私有圖檔。重新上架須重新授權。下架前已合法分享的內容通常不受影響。因侵權、個人資料相關問題或法律要求而下架時，我們會依實際情況處理。",
 ];
 
-const MAX_MIB = FACE_MOST_BYTES / (1024 * 1024);
 const pictureRefusalRules: Readonly<Partial<Record<WorkProblem, readonly string[]>>> = {
   ...contract.pngRefusals,
   ...contract.uploadRefusals,
@@ -301,7 +298,6 @@ const withdrawForm = (work: Work): Html => html`<form method="post" action="/wor
 
 const BLOCKS: Readonly<Record<WordBlock, string>> = { mark: "左上角記號裡的台灣島", name: "左上角的「島民證明」", ordinal: "右上角的「第 N 張」", signed: "右上角的日期", say: "帳號名稱上方的那一句話", account: "帳號名稱" };
 
-const appearanceName = (appearance: Appearance) => appearance === "ink" ? "墨色字" : `白字・${SHADE_LEVELS[appearance].label}`;
 
 function contrastTable(work: Work): Html {
   return html`<table class="note">
@@ -400,10 +396,6 @@ ${manualRules.map((rule) => html`<li>${ruleLink(rule)}</li>`)}
 </ol>`;
 }
 
-/** The mark belongs to the displayed crop, outside the picture, card and contrast frames. */
-export function markedPreview(content: Html, classes: string): Html {
-  return html`<div class="marked-preview ${classes}">${content}<span class="preview-band"><span class="preview-mark">預覽</span></span></div>`;
-}
 
 /** What is to be done before a work can be submitted, as its page says it. */
 const MISSING: Readonly<Record<Missing, string>> = { name: "填寫名稱", subjects: "勾選至少一個分類", contrast: "回到畫布調整字色或漸層，或換一張圖，讓字和記號都清楚" };
@@ -593,6 +585,7 @@ export async function workPage(
     submitted: editable ? null : submittedPart(work, topics),
     results: appearanceResults(work),
     owner: previewAccount,
+    words: { failed: WORK_PROBLEMS.save_failed, changed: WORK_PROBLEMS.save_changed },
   });
   return page(setting, nameOf(work), body, { workspace: true, editor: editable || hasNewPictureForm(works) });
 }

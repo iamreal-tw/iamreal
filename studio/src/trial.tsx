@@ -4,7 +4,6 @@
 import type { ReactNode } from "react";
 import { CHECK_ACCOUNTS, checkWords } from "../../worker/src/face-check.ts";
 import { FACE_HEIGHT, FACE_WIDTH } from "../../worker/src/face-list.ts";
-import { SHADE_LEVELS } from "../../worker/src/face-shade.ts";
 import { html } from "../../worker/src/pages/html.ts";
 import { proofCard } from "../../worker/src/pages/proof-card.ts";
 import { fromReact, raw } from "../../worker/src/pages/react.ts";
@@ -13,8 +12,7 @@ import { faceOf } from "./picture.ts";
 import type { StudioSetting } from "./setting.ts";
 import { SOURCE_IMAGE_COPY, SOURCE_IMAGE_TYPES } from "./source-image-script.ts";
 import { TRIAL_APPEARANCE } from "./trial-script.ts";
-import { LiveProblem, PreviewAccountField, Tool } from "./work-editor.tsx";
-import { markedPreview } from "./work-pages.ts";
+import { LiveProblem, PreviewAccountField, Tool, appearanceName, markedPreview } from "./work-editor.tsx";
 import { APPEARANCES, wordsForAppearance } from "./work.ts";
 
 const [short, long] = CHECK_ACCOUNTS;
@@ -59,7 +57,7 @@ function Cards() {
       <legend>字色和漸層</legend>
       <div className="appearance-options">
         {APPEARANCES.map(appearance => {
-          const name = appearance === "ink" ? "墨色字" : `白字・${SHADE_LEVELS[appearance].label}`;
+          const name = appearanceName(appearance);
           const face = faceOf(wordsForAppearance(appearance));
           return <div key={appearance} className="appearance-option">
             <div aria-hidden="true">{raw(markedPreview(proofCard(checkWords(short), { face, picturePath: "" }), "live-card"))}</div>

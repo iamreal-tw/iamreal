@@ -22,12 +22,11 @@ import { fromReact, raw } from "../../worker/src/pages/react.ts";
 import { BATCH_UPLOAD_COPY as BATCH } from "./batch-upload-copy.ts";
 import { PREVIEW_FACES } from "./guidelines-picture.ts";
 import { faceOf, previewFrames } from "./picture.ts";
-import type { StudioSetting } from "./setting.ts";
 import { SOURCE_IMAGE_COPY } from "./source-image-script.ts";
 import { APPEARANCES, type Appearance, type Work, appearanceOf, wordsForAppearance } from "./work.ts";
-import { markedPreview } from "./work-pages.ts";
 
-const MAX_MIB = FACE_MOST_BYTES / (1024 * 1024);
+/** The most a picture may be, in MiB. */
+export const MAX_MIB = FACE_MOST_BYTES / (1024 * 1024);
 
 /** Where the template for a face's artist is (design/face-template/, #724): the PSD to be downloaded, and the directory with the other files and what they are. */
 export const TEMPLATE = {
@@ -155,6 +154,11 @@ export function UploadForm({ full, batch = false, fullProblem }: { full: boolean
   </>;
 }
 
+/** The mark belongs to the displayed crop, outside the picture, card and contrast frames. */
+export function markedPreview(content: Html, classes: string): Html {
+  return html`<div class="marked-preview ${classes}">${content}<span class="preview-band"><span class="preview-mark">預覽</span></span></div>`;
+}
+
 const PREVIEW_CONTEXTS = [
   ["standard", "標準卡"],
   ["desktop", "網頁桌機"],
@@ -166,7 +170,7 @@ const PREVIEW_CONTEXTS = [
 /** What a work is called while it has no name. */
 export const nameOf = (work: Pick<Work, "name">): string => (work.name === "" ? "還沒有名稱的作品" : work.name);
 
-/** A piece written with `html` with the preview mark (work-pages.ts, markedPreview). */
+/** A piece written with `html`, with the preview mark (markedPreview). */
 const Marked = ({ content, classes }: { content: Html; classes: string }) => raw(markedPreview(content, classes));
 
 function SmallCardPreview({ work, at }: { work: Work; at: string }) {
@@ -296,16 +300,17 @@ export function previews(work: Work, at: string, { switchable = false, live = fa
   return fromReact(<Previews work={work} at={at} switchable={switchable} live={live} owner={owner} />);
 }
 
-/** Whether the last change is saved, and the way to try again (editor.js). On the submit page too (work-pages.ts). */
-export function SaveStatus({ problem }: { problem: string | null }) {
+/** Whether the last change is saved, and the way to try again (editor.js). */
+export function SaveStatus({ problem, failed }: { problem: string | null; failed: string }) {
   return <div className="work-saving desktop-only">
     <p id="work-save-status" role="status" data-failed="儲存失敗" data-pending="儲存中" data-saved="已儲存">{problem ? "儲存失敗" : "已儲存"}</p>
     <Tool quiet id="work-save-retry" hidden>重試</Tool>
-    <p id="work-save-error" className="note" role="status" data-failed="無法儲存變更，請稍後再試。" hidden={!problem}>{problem ?? ""}</p>
+    <p id="work-save-error" className="note" role="status" data-failed={failed} hidden={!problem}>{problem ?? ""}</p>
   </div>;
 }
 
-const appearanceName = (appearance: Appearance) => appearance === "ink" ? "墨色字" : `白字・${SHADE_LEVELS[appearance].label}`;
+/** An appearance as the page names it. */
+export const appearanceName = (appearance: Appearance) => appearance === "ink" ? "墨色字" : `白字・${SHADE_LEVELS[appearance].label}`;
 
 /** The five words and shades, each a card drawn with it and the lowest contrast it measured. */
 function AppearanceChoices({ work, owner, results }: { work: Work; owner: string | null; results: Readonly<Record<Appearance, string>> }) {
@@ -344,7 +349,7 @@ function ReplacePart({ work }: { work: Work }) {
   </section>;
 }
 
-/** What the page of a work hands in that is written with `html` (work-pages.ts). */
+/** What the page of a work hands in (work-pages.ts, workPage): pieces written with `html`, and what they were made from. */
 export interface BenchPieces {
   /** The state under the name, as the list of works says it. */
   readonly state: string;
@@ -364,6 +369,8 @@ export interface BenchPieces {
   /** The lowest contrast of each appearance, as the choices say it. */
   readonly results: Readonly<Record<Appearance, string>>;
   readonly owner: string | null;
+  /** The words of a save that failed and of a work changed elsewhere (work-pages.ts, WORK_PROBLEMS). */
+  readonly words: { readonly failed: string; readonly changed: string };
 }
 
 const PHONE_NOTE = <p className="phone-only">請用電腦上傳和編輯</p>;
@@ -374,7 +381,7 @@ const PHONE_NOTE = <p className="phone-only">請用電腦上傳和編輯</p>;
  * read-only view of one in review with the designer's list.
  */
 function WorkBench({ work, editable, pieces }: { work: Work; editable: boolean; pieces: BenchPieces & { readonly previews: Html } }) {
-  const { state, statePart, problem, returned, returnedForContrast, checks, list, submitted, results, owner } = pieces;
+  const { state, statePart, problem, returned, returnedForContrast, checks, list, submitted, results, owner, words } = pieces;
   return <>
     <header className="work-toolbar">
       <div className="work-identity">
@@ -383,7 +390,7 @@ function WorkBench({ work, editable, pieces }: { work: Work; editable: boolean; 
         <p className="note" id="current-work-state">{state}</p>
       </div>
       {editable ? <>
-        <SaveStatus problem={null} />
+        <SaveStatus problem={null} failed={words.failed} />
         <form className="desktop-only" id="work-submit" method="get" action={`/works/${work.id}/submit`}>
           <input type="hidden" name="revision" value={work.revision} />
           <Tool type="submit">下一步</Tool>
@@ -397,7 +404,7 @@ function WorkBench({ work, editable, pieces }: { work: Work; editable: boolean; 
           <p className="note" id="picture-drop-hint" hidden>放開即可換圖。</p>
           <p id="picture-status" role="status" data-pending="正在處理換圖。" data-saved="已換圖。" data-restored="已還原成換圖前的圖。"></p>
           <LiveProblem id="picture-error" data-unknown="無法確認是否已換圖。請重新整理頁面，查看目前的圖。" data-single="請一次拖放一張圖。"
-            data-changed="這件作品已變更，請重新整理頁面後再編輯。" data-failed="無法換圖，請稍後再試。" />
+            data-changed={words.changed} data-failed="無法換圖，請稍後再試。" />
         </div> : null}
         {editable ? <ConvertedPicture id="replacement-picture-preview" confirm={SOURCE_IMAGE_COPY.replace} /> : null}
         {raw(statePart)}
