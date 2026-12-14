@@ -608,15 +608,16 @@ export interface CardPage {
  * certain to be one card's: the card is the one of `ordinal`, which is one
  * card's. With no ordinal (the submission's answer had none), the only card;
  * of several it cannot be told, which is `malformed_response`, as is an
- * answer without the card.
+ * answer without the card, and a redacted card whose `account` is not null
+ * (#1302).
  */
 export async function requestCardPage(fetchFn: Fetch, shortId: string, ordinal: number | null): Promise<CardPage> {
   const b = await request(fetchFn, "/api/v1/card-page", { method: "POST", body: JSON.stringify({ short_id: shortId }) }, 200);
   const cards = (Array.isArray(b.cards) ? b.cards : []).filter(isObject).filter((c) => ordinal === null || c.ordinal === ordinal);
   const card = cards.length === 1 ? cards[0] : undefined;
-  const displayStop = card?.display_stop;
-  // A redacted name is never also shown: such an answer contradicts itself (#1302).
-  if (card === undefined || (displayStop === "redacted" && card.account !== null)) throw unreadable(b, 200);
+  if (card === undefined) throw unreadable(b, 200);
+  const displayStop = card.display_stop;
+  if (displayStop === "redacted" && card.account !== null) throw unreadable(b, 200);
   if (displayStop === "account_owner" || displayStop === "other") return { displayStop, face: null, cardImageVersion: null };
   return {
     ...(displayStop === "redacted" && typeof card.switches_left === "number" && Number.isInteger(card.switches_left) && card.switches_left >= 0 && card.switches_left <= MAX_SWITCHES && { switchesLeft: card.switches_left }),
