@@ -158,11 +158,15 @@ final class KeptProofs {
         observers.append(changed)
     }
 
-    private func keep(_ proof: KeptProof?) {
-        guard proof != self.proof else { return }
+    /// Written (nil: deleted) even when it is what is in memory, so that one a failed write left behind is written again.
+    /// True when the file holds it after: read back, as a failed write or deletion leaves the one before (#1299).
+    @discardableResult
+    private func write(_ proof: KeptProof?) -> Bool {
+        let differs = proof != self.proof
         self.proof = proof
         if let proof { store.save(proof) } else { store.forget() }
-        for changed in observers { changed() }
+        if differs { for changed in observers { changed() } }
+        return store.load() == proof
     }
 
     private func setDisplay(_ display: ProofDisplay?) {
@@ -184,17 +188,24 @@ final class KeptProofs {
     func dropPermit(_ permit: KeptProof.Permit) {
         guard var now = proof, now.facePermit?.text == permit.text else { return }
         now.facePermit = nil
-        keep(now)
+        write(now)
     }
 
-    /// Nothing of it is left on the phone (設定, 讓這支手機忘記這張島民證明).
-    func forget() {
+    /// Nothing of it is left on the phone (設定, 讓這支手機忘記這張島民證明). False when the file could not be deleted:
+    /// it is still the one kept, to be forgotten again, and its display is not known (#1299).
+    @discardableResult
+    func forget() -> Bool {
         generation += 1
+        store.forget()
+        guard store.load() == nil else {
+            if proof?.hiddenBy == nil { setDisplay(.unavailable) }
+            return false
+        }
         redactedName = nil
         answeredDisplay = asked
-        store.forget()
-        keep(nil)
+        write(nil)
         setDisplay(nil)
+        return true
     }
 
     /// The server has `face` as the face of the card of `shortID` and `ordinal` now, of this version: kept at once, so
@@ -208,7 +219,7 @@ final class KeptProofs {
         now.cardImageVersion = version
         now.cardImage = image
         now.cardImageOf = image == nil ? nil : version
-        keep(now)
+        write(now)
     }
 
     /// A card proof was done on this phone: its card page is kept, in the
@@ -232,7 +243,7 @@ final class KeptProofs {
         if backend != nil { setDisplay(.pending) }
         // The same card again: its image stays until the new one comes.
         let before = proof.flatMap { $0.shortID == done.shortID && $0.ordinal == done.answer.ordinal ? $0 : nil }
-        keep(KeptProof(
+        write(KeptProof(
             shortID: done.shortID,
             platform: platform.id,
             account: account.username,
@@ -294,7 +305,7 @@ final class KeptProofs {
                 else { return }
                 now.cardImage = image
                 now.cardImageOf = kept.cardImageVersion
-                keep(now)
+                write(now)
             }
         }
         func acceptDisplay(_ display: ProofDisplay?) {
@@ -307,7 +318,8 @@ final class KeptProofs {
             started()
             body = try await backend.cardPage(shortID: kept.shortID)
         } catch let failure as BackendFailure where failure.code == "proof_unknown" {
-            if generation == at, turn > answered, turn > answeredDisplay { forget() } else { acceptDisplay(.unavailable) }
+            if generation == at, turn > answered, turn > answeredDisplay { return forget() ? .gone : .failed }
+            acceptDisplay(.unavailable)
             return .gone
         } catch {
             acceptDisplay(.unavailable)
@@ -325,7 +337,8 @@ final class KeptProofs {
         }
         let card = kept.ordinal.map { ordinal in cards.first { $0.ordinal == ordinal } } ?? (cards.count == 1 ? cards.first : nil)
         guard let card else {
-            if generation == at, turn > answered, turn > answeredDisplay { forget() } else { acceptDisplay(.unavailable) }
+            if generation == at, turn > answered, turn > answeredDisplay { return forget() ? .gone : .failed }
+            acceptDisplay(.unavailable)
             return .gone
         }
         guard turn > answeredDisplay else { return .failed }
@@ -358,7 +371,10 @@ final class KeptProofs {
             now.cardImageOf = card.cardImageVersion
         }
         answered = turn
-        keep(now)
+        guard write(now) else {
+            if answeredDisplay == turn { setDisplay(.unavailable) }
+            return .failed
+        }
         if answeredDisplay == turn { setDisplay(card.display) }
         return .kept
     }
@@ -398,16 +414,9 @@ final class KeptProofs {
         answeredDisplay = turn
         generation += 1
         setDisplay(card.display)
-        // A failed atomic replacement may have left the old file. A retry must
-        // write it even when the in-memory value already hides the name.
-        if proof == hidden {
-            store.save(hidden)
-        } else {
-            keep(hidden)
-        }
-        // Read back: only what the file holds counts. Not there, the old file
+        // Not in the file (a failed atomic replacement may have left the old one), the old file
         // goes, so that the app opened offline shows neither name nor image (#1305).
-        let saved = store.load() == hidden
+        let saved = write(hidden)
         if !saved { store.forget() }
         cleanupPending = !saved
         return saved
