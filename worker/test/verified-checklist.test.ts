@@ -49,6 +49,10 @@ function checkWorkflow(file: string, required: Record<string, string[]>): void {
       if (name === "part (1)") assert.ok(items.includes("Verify both generations of proofs from the fake app"));
       // Also check in the other direction. A green job can hide skipped steps.
       for (const command of requiredCommands[id] ?? []) {
+        if (name.startsWith("typescript-parts (studio,") && command === "--test-shard=") {
+          assert.ok(!items.includes("worker/ test, this part's share of the test files"));
+          continue;
+        }
         const matches = steps.filter((step) => step.run?.includes(command));
         assert.ok(matches.length > 0, `${name} / ${command}`);
         for (const step of matches) assert.ok(items.includes(step.name), `${name} / ${step.name}`);
@@ -134,7 +138,9 @@ test("the browser matrix runs the reviewed entry points and collects all website
 
 test("removing a required step from the checklist itself breaks the workflow contract", () => {
   for (const [file, name, step] of [
-    ["checks.yml", "typescript", "Require all three candidate parts"],
+    ["checks.yml", "typescript", "Require all four candidate parts"],
+    ["checks.yml", "typescript-parts (studio, studio:typecheck studio:test)", "The other checks of this part, one after the other"],
+    ["checks.yml", "typescript-parts (1/3, worker:typecheck)", "worker/ test, this part's share of the test files"],
     ["checks-ios.yml", "ios-circuits", "Stage only the verified proving keys and witness files"],
     ["checks-ios.yml", "ios-tests", "Verify and install the circuit inputs for build-core.sh"],
     ["checks-ios.yml", "ios-tests", "check-app.sh turns away what it should"],

@@ -2885,18 +2885,23 @@ test("only a successful backoffice classification narrows the TypeScript parts (
   const env = parts.env as Record<string, string>;
   assert.equal(env.BACKOFFICE, "${{ needs.changes.result == 'success' && contains(fromJSON('[\"studio\",\"admin\",\"both\"]'), needs.changes.outputs.backoffice) && needs.changes.outputs.backoffice || '' }}");
   const steps = stepsOf(C, "typescript-parts");
-  for (const step of steps.filter((s) => s.run?.includes("for check in") || s.name === "worker/ test, this part's share of the test files")) {
-    assert.equal(step.if, "env.BACKOFFICE == ''");
-  }
+  assert.equal(steps.find((s) => s.run?.includes("for check in"))!.if, "env.BACKOFFICE == ''");
+  assert.equal(steps.find((s) => s.name === "worker/ test, this part's share of the test files")!.if,
+    "env.BACKOFFICE == '' && matrix.shard != 'studio'");
   const selected = steps.filter((s) => s.if?.startsWith("env.BACKOFFICE != ''"));
   assert.deepEqual(selected.map((s) => [s.if, s.run]).slice(0, 3), [
-    ["env.BACKOFFICE != '' && env.BACKOFFICE != 'admin' && matrix.shard == '1/3'", "pnpm --dir studio run typecheck"],
-    ["env.BACKOFFICE != '' && env.BACKOFFICE != 'studio' && matrix.shard == '2/3'", "pnpm --dir worker run typecheck"],
-    ["env.BACKOFFICE != '' && needs.changes.outputs.backoffice-web == 'true' && matrix.shard == '3/3'", "pnpm --dir web run typecheck"],
+    ["env.BACKOFFICE != '' && env.BACKOFFICE != 'admin' && matrix.shard == 'studio'", "pnpm --dir studio run typecheck"],
+    ["env.BACKOFFICE != '' && env.BACKOFFICE != 'studio' && matrix.shard == 'studio'", "pnpm --dir worker run typecheck"],
+    ["env.BACKOFFICE != '' && needs.changes.outputs.backoffice-web == 'true' && matrix.shard == 'studio'", "pnpm --dir web run typecheck"],
   ]);
   const tests = selected.slice(3);
   assert.deepEqual(tests.map((s) => s["working-directory"]), ["studio", "studio", "worker", "worker"]);
-  assert.deepEqual(tests.map((s) => s.if), ["env.BACKOFFICE != '' && env.BACKOFFICE != 'admin'", "env.BACKOFFICE != '' && env.BACKOFFICE == 'admin'", "env.BACKOFFICE != ''", "env.BACKOFFICE != '' && env.BACKOFFICE != 'studio'"]);
+  assert.deepEqual(tests.map((s) => s.if), [
+    "env.BACKOFFICE != '' && env.BACKOFFICE != 'admin' && matrix.shard != 'studio'",
+    "env.BACKOFFICE != '' && env.BACKOFFICE == 'admin' && matrix.shard != 'studio'",
+    "env.BACKOFFICE != '' && matrix.shard != 'studio'",
+    "env.BACKOFFICE != '' && env.BACKOFFICE != 'studio' && matrix.shard != 'studio'",
+  ]);
   const shard = 'node --experimental-strip-types --test --test-shard="$SHARD" ';
   assert.equal(tests[0]!.run, shard + "test/*.test.ts");
   const [studio, shared, admin] = tests.slice(1).map((step) => {
@@ -2915,7 +2920,7 @@ test("only a successful backoffice classification narrows the TypeScript parts (
   for (const step of selected) assert.equal(step["continue-on-error"], undefined);
 });
 
-test("the parts of the typescript check are the typecheck and the tests of the four packages, each once, worker/'s tests in as many shares as there are parts (#1070)", () => {
+test("the parts of the typescript check are the typecheck and the tests of the four packages, each once, studio in parallel with all worker/ shards (#1660)", () => {
   const scripts = (dir: string): Record<string, string> => (JSON.parse(readFileSync(join(REPO, dir, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
   const packages = ["protocol", "worker", "studio", "web"];
   for (const dir of packages) for (const script of ["typecheck", "test"]) assert.ok(scripts(dir)[script], `${dir} has no ${script}`);
@@ -2924,9 +2929,8 @@ test("the parts of the typescript check are the typecheck and the tests of the f
   // The share of worker/'s tests: the package's own `test`, on the same files, with the shard and nothing else.
   assert.equal(workerTestShard(), scripts("worker").test!.replace(" --test ", ' --test --test-shard="$SHARD" '));
   assert.equal(workerTestShard(), 'node --experimental-strip-types --test --test-shard="$SHARD" test/*.test.ts');
-  // The workflow as written: one part for each share, 1/n to n/n, and the check waits for them.
-  const n = typescriptParts().length;
-  assert.deepEqual(typescriptParts().map((part) => part.shard), Array.from({ length: n }, (_, i) => `${i + 1}/${n}`));
+  assert.deepEqual(typescriptParts().map((part) => part.shard), ["1/3", "2/3", "3/3", "studio"]);
+  assert.deepEqual(typescriptParts().at(-1)!.checks, ["studio:typecheck", "studio:test"]);
   assert.deepEqual(jobsOf(C).typescript!.needs, [CHANGES_JOB, "typescript-parts"]);
 });
 
@@ -2937,13 +2941,14 @@ test("the parts of the typescript check run every test file of worker/ exactly o
   // More files than parts, and not a multiple of them. Each writes its name where $RAN says when it is run.
   const files = ["admin", "api", "compare", "mirror", "publication", "rebuild", "views"].map((name) => `${name}.test.ts`);
   for (const f of files) writeFileSync(join(dir, "test", f), `import { appendFileSync } from "node:fs";\nimport { test } from "node:test";\ntest("runs", () => appendFileSync(process.env.RAN!, "${f}\\n"));\n`);
-  const n = typescriptParts().length;
+  const shards = typescriptParts().filter((part) => part.shard !== "studio");
+  const n = shards.length;
   const ran: string[][] = [];
   for (let i = 1; i <= n; i++) {
     const out = join(dir, `ran-${i}`);
     writeFileSync(out, "");
     // The node that runs this test, and none of its test runner's own variables: with NODE_TEST_CONTEXT the command would run as a file of this run.
-    const r = spawnSync("bash", ["-e", "-c", workerTestShard()], { cwd: dir, encoding: "utf8", env: { PATH: `${dirname(process.execPath)}:${process.env.PATH ?? ""}`, SHARD: `${i}/${n}`, RAN: out } });
+    const r = spawnSync("bash", ["-e", "-c", workerTestShard()], { cwd: dir, encoding: "utf8", env: { PATH: `${dirname(process.execPath)}:${process.env.PATH ?? ""}`, SHARD: shards[i - 1]!.shard, RAN: out } });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     ran.push(readFileSync(out, "utf8").split("\n").filter(Boolean).sort());
   }
@@ -4558,7 +4563,7 @@ test("candidate matrix receipts require each distinct successful part in its slo
   const dir = mkdtempSync(join(tmpdir(), "iamreal-candidate-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   for (const [file, job, parts] of [
-    [C, "typescript", ["1/3", "2/3", "3/3"]],
+    [C, "typescript", ["1/3", "2/3", "3/3", "studio"]],
     [B, "browser", ["test:ui:1", "test:ui:2", "test:e2e test:worker:pages test:worker:admin test:worker:studio"]],
   ] as const) {
     const matrix = file === C ? "typescript-parts" : "browser-tests";
@@ -4569,26 +4574,27 @@ test("candidate matrix receipts require each distinct successful part in its slo
       INDEX: "${{ strategy.job-index }}", COUNT: "${{ strategy.job-total }}",
       PART: file === C ? "${{ matrix.shard }}" : "${{ matrix.tests }}",
     });
-    const requireAll = stepsOf(file, job).find(s => s.name === "Require all three candidate parts")!;
+    const stepName = file === C ? "Require all four candidate parts" : "Require all three candidate parts";
+    const requireAll = stepsOf(file, job).find(s => s.name === stepName)!;
     assert.equal(requireAll.if, "inputs.candidate != ''");
     for (const [index, part] of parts.entries()) {
       const output = join(dir, file + index);
       const emit = (count: string) => spawnSync("bash", ["-e", "-c", record.run!], {
         env: { INDEX: String(index), COUNT: count, PART: part, GITHUB_OUTPUT: output },
       }).status;
-      assert.notEqual(emit("2"), 0);
-      assert.equal(emit("3"), 0);
+      assert.notEqual(emit(String(parts.length - 1)), 0);
+      assert.equal(emit(String(parts.length)), 0);
       assert.equal(readFileSync(output, "utf8"), `part${index}=${part}\n`);
       assert.equal((jobsOf(file)[matrix]!.outputs as Job)[`part${index}`], `\${{ steps.complete.outputs.part${index} }}`);
       assert.equal((requireAll.env as unknown as Job)[`PART${index}`], `\${{ needs.${matrix}.outputs.part${index} }}`);
     }
-    const run = commandOf(file, job, "Require all three candidate parts");
+    const run = commandOf(file, job, stepName);
     const result = (values: readonly string[]) => spawnSync("bash", ["-e", "-c", run], {
       env: Object.fromEntries(values.map((v, i) => ["PART" + i, v])),
     }).status;
     assert.equal(result(parts), 0);
-    for (const i of [0, 1, 2]) {
-      for (const bad of ["", "failure", parts[(i + 1) % 3]!]) assert.notEqual(result(parts.map((v, j) => i === j ? bad : v)), 0);
+    for (const i of parts.keys()) {
+      for (const bad of ["", "failure", parts[(i + 1) % parts.length]!]) assert.notEqual(result(parts.map((v, j) => i === j ? bad : v)), 0);
     }
   }
 });
