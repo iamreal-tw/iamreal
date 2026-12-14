@@ -79,7 +79,7 @@
 
 ### 測試的證明紀錄的標示
 
-現在做的事在 [`src/pages/layout.ts`](../src/pages/layout.ts) 和 [`src/settings.ts`](../src/settings.ts)，測試在 [`test/pages.test.ts`](../test/pages.test.ts)（`design/copy/test-site.md`，ADR-0028）。
+現在做的事在 [`src/pages/layout.ts`](../src/pages/layout.ts)（標示的句子）、[`src/pages/site-frame.tsx`](../src/pages/site-frame.tsx)（放進頁面、`noindex`）和 [`src/settings.ts`](../src/settings.ts)，測試在 [`test/pages.test.ts`](../test/pages.test.ts)（`design/copy/test-site.md`，ADR-0028）。
 
 - **檔案的 `X-Robots-Tag` 不是 Worker 加的**，是 `site/_headers` 寫的，上傳時就定了，不跟著 `PROOF_LOG_KIND` 變。所以 `_headers` 照證明紀錄的種類各有一份（[`scripts/site-files.ts`](../scripts/site-files.ts) 的 `siteHeaders`），版控裡的是測試的證明紀錄的；部署前的檢查核對每個環境的 `_headers` 是它那一種證明紀錄的那一份（[Static Assets](#static-assets)）。
 - **過卡的頁面上的這一行不是 Worker 加的。** `/proof` 是 `web/` 建置出來的檔案，原樣送出，只有標頭是另外加的；標示由 `web/` 測試網站的建置自己寫在頁面最上面（[三種用真元件的建置](../../web/docs/real-component-builds.md)），句子同樣來自 `design/copy/test-site.md`，日期是建置時從 `wrangler.jsonc` 的 `TEST_PROOF_LOG_CLEARED_ON` 帶進去的。所以改這個日期要重新部署才會兩邊一致；部署前的檢查核對頁面裡的日期就是設定裡的那一個（`scripts/proof-page.ts`）。

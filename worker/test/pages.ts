@@ -203,16 +203,19 @@ export function checkNavAndFoot(what: string, page: string): void {
   assert.match(bar, /<a class="home" href="\/"><svg class="logo"/, `${what}: the mark before the name`);
   const wide = piece(what, bar, '<nav class="links">', "</nav>");
   assert.deepEqual(links(wide), navLinks, `${what}: the bar's links`);
-  assert.ok(bar.includes(`<a class="button nav-button" href="${buttonLink[0]}" data-count="start_card_proof">${button}</a>`), `${what}: the bar's button, counted when it is pressed`);
+  // The bar's button is the sites' main button (design/ui), counted when it is pressed. Its classes are not
+  // written out here: web/ and studio/ type check this file without JSX, and design/ui's button is a .tsx.
+  assert.ok(bar.includes(` nav-button" href="${buttonLink[0]}" data-count="start_card_proof">${button}</a>`) && /<a class="[^"]*\bbg-primary\b[^"]* nav-button"/.test(bar), `${what}: the bar's button, counted when it is pressed`);
   const menu = piece(what, bar, '<details class="menu">', "</details>");
   assert.ok(menu.startsWith(`<details class="menu"><summary>${phone[1]}</summary>`), `${what}: the menu is a <details> whose <summary> says ${phone[1]}`);
   assert.deepEqual(links(menu), [...navLinks, buttonLink], `${what}: the menu has the five links and the button`);
   // The button outside the menu, which a narrow desktop keeps (the one in the menu is for a phone).
-  assert.ok(bar.slice(0, bar.indexOf('<details class="menu">')).includes(`class="button nav-button"`), `${what}: the bar's button is outside the menu`);
+  assert.ok(bar.slice(0, bar.indexOf('<details class="menu">')).includes(` nav-button" href="${buttonLink[0]}"`), `${what}: the bar's button is outside the menu`);
   // How to verify the proof log is in the foot, not in the bar (#335).
   assert.ok(!links(bar).some(([href]) => href.split(/[?#]/)[0] === "/verify"), `${what}: no link of the bar goes to /verify`);
   // Nothing takes the menu, or anything of the bar, away from the keyboard.
-  assert.doesNotMatch(bar, /\stabindex=|\sinert\b|\sdisabled\b/, `${what}: the bar is reached from the keyboard`);
+  // An attribute, not a class: the main button's classes have Tailwind's disabled: variant.
+  assert.doesNotMatch(bar, /\stabindex=|\sinert(?=[\s=>])|\sdisabled(?=[\s=>])/, `${what}: the bar is reached from the keyboard`);
 
   const [footName, ...footWords] = items("home.md", "頁尾", 0);
   const foot = piece(what, page, '<footer class="foot">', "</footer>");
