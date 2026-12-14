@@ -35,15 +35,20 @@ function must(ok: boolean, what: string, detail = ""): void {
   if (!check(ok, what, detail)) throw new Error(`stopped: ${what}`);
 }
 
-/** The main site's mark sits in the top-left corner and links to the studio's first page (design/copy/studio.md, "每一頁"). */
+/** The main site's mark starts the page's top row, before everything else in it, and links to the studio's first page (design/copy/studio.md, "每一頁"). */
 async function markAtTopLeft({ page }: StudioBrowser, which: string): Promise<void> {
-  const mark = await page.eval<{ left: number; top: number; size: number; href: string | null } | null>(`(() => {
-    const logo = document.querySelector(":is(a.home, a.home-mark) > svg.logo");
+  const mark = await page.eval<{ left: number; top: number; size: number; href: string | null; before: string[] } | null>(`(() => {
+    const logo = [...document.querySelectorAll(":is(a.home, a.home-mark) > svg.logo")].find((svg) => svg.getClientRects().length);
     if (!logo) return null;
     const box = logo.getBoundingClientRect();
-    return { left: box.left, top: box.top, size: box.width, href: logo.parentElement.getAttribute("href") };
+    const row = logo.closest("header");
+    // What else in the row is drawn to the left of the mark.
+    const before = [...row.querySelectorAll("a, button, h1, p, span, summary")]
+      .filter((el) => !logo.parentElement.contains(el) && el.getClientRects().length && el.getBoundingClientRect().right <= box.left)
+      .map((el) => el.outerHTML.slice(0, 60));
+    return { left: box.left, top: box.top, size: box.width, href: logo.parentElement.getAttribute("href"), before };
   })()`);
-  check(mark !== null && mark.left < 48 && mark.top < 48 && mark.size >= 24 && mark.href === "/", `${which}: the mark is in the top-left corner and links to the studio's first page`, JSON.stringify(mark));
+  check(mark !== null && mark.before.length === 0 && mark.top < 48 && mark.size >= 24 && mark.href === "/", `${which}: the mark starts the top row and links to the studio's first page`, JSON.stringify(mark));
 }
 
 async function accounts(ctx: StudioBrowser) {

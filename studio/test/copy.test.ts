@@ -205,7 +205,7 @@ test("every page starts with the main site's mark, linked to the studio's first 
   const mark = (page: string): string | undefined => /<a class="home(?:-mark)?" href="\/"(?: aria-label="([^"]+)")?[^>]*><svg class="logo"/.exec(page)?.[1];
   const barred = [await loginPage(SETTING), deskPage(SETTING, ALICE, [work()]), contactNoticePage(SETTING)];
   for (const page of barred) assert.ok(page.includes(`<a class="home" href="/"><svg class="logo"`) && page.includes(`</svg>${brand}</a>`));
-  const works = [workPage(SETTING, work()), submitPage(SETTING, work()), workPage(SETTING, work(LISTED_WORK))];
+  const works = [workPage(SETTING, work()), workPage(SETTING, work({ state: "in_review" })), submitPage(SETTING, work()), workPage(SETTING, work(LISTED_WORK))];
   for (const page of works) {
     const toolbar = /<header class="work-toolbar[^"]*">\n([\s\S]*?)<\/header>/.exec(page)![1]!;
     assert.ok(toolbar.startsWith('<a class="home-mark"'));
