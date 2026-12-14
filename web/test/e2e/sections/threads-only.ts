@@ -64,10 +64,9 @@ await tryStep("Threads only: a first declaration (the field alone)", async () =>
   const longest = "w".repeat(30);
   await typeRows({ [THREADS]: longest });
   checkConfirm("one platform, 30 letters", await waitConfirm(), [[THREADS, THREADS_NAME, at(longest), [K.first]]], C.app_sign.button_publish_proof, THREADS_NAME);
-  try {
+  await page.withViewportOverrides(async resize => {
     for (const width of [1280, 390, 320]) {
-      await page.send("Emulation.setDeviceMetricsOverride", { width, height: 844, deviceScaleFactor: 1, mobile: width < 1000 });
-      await sleep(300);
+      await resize(width, 844);
       const fits = await page.eval<{ words: number; frame: number; lines: number; page: number }>(`(() => {
         const e = document.querySelector("[data-framed-account]");
         const range = document.createRange();
@@ -79,9 +78,7 @@ await tryStep("Threads only: a first declaration (the field alone)", async () =>
       check(fits.words <= fits.frame - 18 && fits.lines === 1 && fits.page <= 0, `step 5, an account of 30 letters, ${width} wide: on one line inside the frame ${JSON.stringify(fits)}`);
       await screenshot(`single-5-confirm-longest-${width}`);
     }
-  } finally {
-    await page.send("Emulation.clearDeviceMetricsOverride");
-  }
+  });
   await page.clickButton(C.common.back);
   await waitAccounts();
   await typeRows({ [THREADS]: "yui" });

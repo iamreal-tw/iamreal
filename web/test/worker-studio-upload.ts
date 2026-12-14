@@ -9,7 +9,7 @@ import { block } from "../../worker/test/copy.ts";
 import { darkPicture, encodePng, lightPicture, smallPicture } from "../../worker/test/face-pictures.ts";
 import { Canvas, png } from "../../worker/src/raster.ts";
 import type { Page } from "./e2e/cdp.ts";
-import { STUDIO_DESKTOP_WIDTHS } from "./screen-list.ts";
+import { STUDIO_DESKTOP_WIDTHS } from "./studio-widths.ts";
 import { ALICE, loads, register, tabTools, waitForWorkEditor, withStudio, type StudioBrowser } from "./worker-studio-browser.ts";
 
 const { widthPx, heightPx } = contract.submission;
@@ -80,14 +80,16 @@ async function exercise(ctx: StudioBrowser) {
     `JSON.stringify([...document.querySelectorAll(${JSON.stringify(ROWS)})].map(row => row.dataset.phase)) === ${JSON.stringify(JSON.stringify(phases))}`,
     `upload results ${phases.join(", ")}`,
   );
-  const screenshots = async (name: string) => {
+  const screenshots = async (name: string, focus?: string) => {
     for (const w of STUDIO_DESKTOP_WIDTHS) {
       await width(w);
       await page.eval("document.fonts.ready");
       assert.equal(await sideways(), 0, `${w}: the wall fits within the browser's content width`);
       assert.ok(await page.eval(`[...document.querySelectorAll(".upload-queue > li")].every(row => row.scrollWidth <= row.clientWidth)`));
       await page.waitFor('[...document.images].every(img => !img.getClientRects().length || img.naturalWidth > 0)', "visible artwork thumbnails");
+      if (focus) await page.waitForFocus(focus, `${w}: ${name}`);
       await shot(`studio-upload-${name}-${w}.png`, w);
+      if (focus) await page.waitForFocus(focus, `${w}: ${name}`);
     }
     await width(1440);
   };
@@ -95,21 +97,8 @@ async function exercise(ctx: StudioBrowser) {
   // Preserve the real response boundary, both before and after a write.
   async function pause(stage: "Request" | "Response", start: () => Promise<void>): Promise<string> {
     await page.send("Fetch.enable", { patterns: [{ urlPattern: ORIGIN + "/works?operation=*", requestStage: stage }] });
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let off: (() => void) | undefined;
-    const paused = new Promise<string>((resolve, reject) => {
-      timer = setTimeout(() => reject(new Error(`draft upload never reached ${stage}`)), 15_000);
-      off = browser.on((method, params, session) => {
-        if (method === "Fetch.requestPaused" && session === page.sessionId) resolve(params.requestId);
-      });
-    });
-    try {
-      await start();
-      return await paused;
-    } finally {
-      clearTimeout(timer);
-      off?.();
-    }
+    const { requestId } = await page.during("Fetch.requestPaused", start);
+    return requestId;
   }
 
   await page.eval(`(() => {
@@ -147,11 +136,11 @@ async function exercise(ctx: StudioBrowser) {
   assert.equal(uploads().length, 0, "preparation and conversion are local");
   await page.eval('document.querySelector("#picture").focus()');
   const confirm = row(2) + " [data-confirm-conversion]";
-  for (let i = 0; i < 12 && !await visible(confirm + ":focus-visible"); i++) await keyPress("Tab", 9);
-  assert.ok(await visible(confirm + ":focus-visible"), "each conversion can be confirmed from the keyboard");
-  await screenshots("selection");
+  await ctx.tabTo(confirm, 12);
+  await screenshots("selection", confirm + ":focus-visible");
+  await page.waitForFocus(confirm + ":focus-visible");
   await keyPress("Enter", 13);
-  assert.ok(await visible(row(2) + " input:checked:focus-visible"));
+  await page.waitForFocus(row(2) + " input:checked:focus-visible");
   await drop(page, [files[0]!]);
   await waitForRows(["ready", "ready", "invalid", "invalid", "invalid", "conversion", "ready"]);
   await page.click(row(7) + " [data-remove-upload]");
@@ -249,7 +238,7 @@ async function exercise(ctx: StudioBrowser) {
   assert.equal(new Set(operations).size, 4);
 
   await page.click(row(2) + " [data-remove-upload]");
-  assert.ok(await visible("#picture:focus"), "removing the last queued item returns focus to file selection");
+  await page.waitForFocus("#picture:focus", "removing the last queued item returns focus to file selection");
   assert.ok(!(await studio.askedOfBackEnd()).some(entry => entry.kind === "publish"));
 }
 

@@ -1,109 +1,30 @@
-## 主線驗證失敗時的定位與人工復原（#1603）
+## 主線驗證失敗時怎麼處理（#1603）
 
-主線候選提交 S 未通過[完整驗證](verified-checklist.md)時，先停止放行 S。保留當輪開始時的已驗版本 V 和兩站現況，分別查證。S 失敗不會使 V 失效，也不能據此判定兩站仍在使用 V。若確認從未有提交通過完整驗證，就略過查證與診斷 V 的步驟。
+在 Actions 的 **Verify main**（`checks-verified-main.yml`）開啟失敗的執行，記下提交 S、執行編號和最先失敗的工作與步驟。[同一輪的五項檢查](verified-checklist.md)都驗 S，包括一般檢查、瀏覽器、iOS、電路冷重建和 Android 完整過卡。確認整輪、`verified` 工作及其 `Complete verified round` 步驟都成功，才算通過。
 
-這份手冊依 [#1596](https://github.com/iamreal-tw/iamreal/issues/1596) 的切換後規則編寫。切換前，兩站仍各自在推送到 `main` 時部署。現行的分散執行只供查錯。演練、PR、合併佇列和診斷結果都不能推進 `verified`。
+### 再驗一次，還是退回變更？
 
-### 先固定失敗的那一輪
+| 看到什麼 | 怎麼處理 |
+|---|---|
+| 日誌顯示機器或服務故障 | 排除故障後可選 `infrastructure` |
+| 相同提交、相同輸入的測試時好時壞 | 測試負責人確認是偶發失敗後，可選 `flaky-test` |
+| 同一錯誤能穩定重現，或程式確實壞了 | 作者直接提修復 PR。短時間修不好就提 PR 退回造成故障的變更，不必停下無關的合併 |
+| 執行取消、缺少結果或無法查明原因 | 維護者先查清紀錄，不再驗、不放行。沒分到機器而取消也不例外 |
 
-接手的人從失敗執行的連結抄下執行編號 `RUN` 和嘗試編號 `ATTEMPT`。在有完整歷史的本庫根目錄執行下列唯讀查詢。把父流程和失敗的子流程分開查，每個來源各用自己的編號。
+**只有前兩類可再驗一次。** 若 `main` 已前進，就看新提交的結果。否則確認 S 只有一輪 **Verify main**，由 `push` 觸發，且整輪和至少一個工作都已失敗或逾時（`failure` 或 `timed_out`）。
 
-```sh
-repo=iamreal-tw/iamreal
-attempt="repos/$repo/actions/runs/$RUN/attempts/$ATTEMPT"
-gh api "$attempt" --jq '[.repository.full_name,.path,.workflow_id,.event,.head_branch,.head_sha,.id,.run_attempt,.status,.conclusion,.html_url]'
-gh api --paginate "$attempt/jobs?per_page=100" --jq '
-  .jobs[] | [.name,.runner_id,.status,.conclusion,.started_at,.completed_at,.html_url,
-    [.steps[] | select(.conclusion != "success") | [.name,.conclusion]]]'
-```
-
-1. 核對本庫、受審查的流程路徑和 ID、允許的事件與 `main` 分支。從該輪紀錄取出實際驗證的 S、當時的 V、清單版本和電路冷重建判定。保留完整 SHA。排程或通知的 `head_sha` 可能指向較新的提交，須核對實際取出的提交。查不到 S 就停下。
-2. 依 S 的清單逐一查工作、分片、步驟、情境和截圖。上面的指令只列出已回傳的工作和其中未成功的步驟，還要查有沒有漏項。先找第一個實際失敗的步驟，再看相依工作為什麼跳過。記下等候和執行時間、失敗的斷言及連結，去除個資和憑證。
-3. 查遍各次嘗試，核對有沒有後續實質失敗。每個採認來源都須有一次完整的嘗試，不能拿不同嘗試或不同提交的成功項目補缺。V 若另有實質失敗，記下相反結果的連結和原因，暫停採認 V。查詢失敗時回報未知，停止新部署，不自動降版。
-
-### 查證指定提交與最近有效版
-
-依 [#1599](https://github.com/iamreal-tw/iamreal/issues/1599) 的查詢介面，在受審查的工作樹用 `bash .github/workflows/verified-commit.sh` 加上下表的一個參數，從標準輸入傳入一份 JSON。指令尚未提供時，先保留上述診斷紀錄，停止放行。**正式完整驗證入口未登記前，`exact`、`latest` 和 Android 的 `supplement` 都無法採認**（`unknown / unregistered_workflow`）。即使原生 Android 成功，仍不能據此發布。
-
-先更新 `origin/main`，用 `git rev-parse origin/main` 固定這次查詢的上限 M。以下 M、S 和 V 都要換成 40 位小寫十六進位提交編號。S 必須等於 M 或在 M 的第一父系上。
-
-| 參數 | 輸入示例 | 接手的人要查什麼 |
-|---|---|---|
-| `exact` | `{"main":"M","sha":"S"}` | 查 S 失敗的原因。若有 V，把 `sha` 換成 V 再查一次，確認 V 仍有效 |
-| `latest` | `{"main":"M"}` | 從 M 沿第一父系往回找，略過未驗、執行中和實質失敗的提交。遇到證據不明就停下。回傳的 `sha` 不可用來改寫當輪的 V |
-| `android` | `{"main":"M","sha":"S","version":2}` | 只查 S 的 Android 原生執行和補驗。把 2 換成 S 當時的清單版本 |
-
-三種查詢只要退出碼非零、輸出無法解析為一份 JSON、缺少必要欄位或回應與查詢不符，就停下。退出碼為 0 仍須查證結果。
-
-查 `exact` 或 `latest` 時，先看頂層 `state`，分辨未驗（`unverified`）、執行中（`in_progress`）、實質失敗（`failure`）、證據不足或矛盾（`unknown`）和通過（`success`）。用 `reason` 定位問題。循頂層與 `workflows` 各項的 `sources` 查回 `run_id`、`attempt` 和 `url`，比對當輪的 `base`、`version` 與 `cold_rebuild`。沒有可核對的輪次時，`base` 也可能是 `null`，不能據此推論從未驗過。排程實際選取的 S 無法核實時，保留 `unknown`。
-
-部署前對選定的提交重查 `exact`。指令須正常退出、輸出可解析的 JSON，且 `query` 為 `exact`、`main` 和 `sha` 逐字符合請求、頂層 `state` 為 `success`。還要確認來源完整、各項均通過，只有確定免冷重建的電路可為 `not_applicable`。任何一項不符都停下，不能自動改用較舊版本。
-
-### 哪一類失敗
-
-下表的補驗指重新完整驗證候選提交。Android 原生推送缺件時，先依下節判斷，不能直接補跑 Android。
-
-| 情況 | 要核對的證據 | 下一步與確認人 |
-|---|---|---|
-| 沒分到機器 | 工作在執行前取消、`runner_id` 為 0、沒有步驟執行，註記明說沒取得機器 | 接手的人分開記錄等候時間與被連帶跳過的工作。維護者確認原因並安排完整補驗。[iOS 自動重跑](rerun-ios.md)只處理特定 PR |
-| 結果缺失或來源不明 | 分頁讀不完、必要工作消失、只剩彙整、部分重跑缺件、無法判明取消原因或證據過期 | 接手的人列出缺項，恢復查詢後重新核對。仍無法核實時交維護者確認，不能當成沒分到機器或已通過 |
-| 疑似偶發失敗 | 同一 S、同一輸入及工具版本，診斷結果時好時壞 | 負責該測試的人比對失敗步驟、執行環境與時序，保留成功和失敗的紀錄。維護者確認原因。診斷通過不能消除原來的失敗 |
-| 可穩定重現 | 固定條件重做會在同一處得到相同錯誤，對照版能通過 | 變更作者依下節縮小範圍，審查者重現失敗並確認修正是否有效 |
-
-### Android 缺少結果時
-
-用 `android` 查同一 S 的[主線推送](android-flow.md)。先依三種查詢的共通條件檢查退出碼和 JSON，核對提交與清單版本。分別查原生執行的 `state`、`reason`、`sources` 和補驗的 `supplement.state`、`supplement.sources`。必要欄位缺漏就停止，不補驗。
-
-原生執行中只等有限時間，逾時回報未知。實質失敗、無法歸因的取消（`cancellation_unattributed`）或 API 錯誤都不補驗。原生執行或補驗查無紀錄時，即使已讀完所有分頁，若無可信證據確認保存期涵蓋 S 且索引已更新，仍記為 `unknown / insufficient_evidence`，不能補驗。
-
-只有下列兩種情形才考慮補驗。目前這兩種情形及 `supplement.state` 為 `none` 的證據都只能用測試替身模擬，不能由呼叫端自行宣告。
-
-- `superseded` 有可信紀錄證明原生工作尚未啟動就被取代。核對 `replacement` 所指的同組較新提交與執行，不能只看取消時間。
-- `unknown / no_native_run` 有獨立定期對帳確認原生入口適用、查詢範圍和索引完整，按流程和提交交叉核對後確實沒有這次推送的執行。
-
-只由主線完整驗證入口在同一併行群組內決定。啟動前重查原生與跨輪、跨嘗試的補驗紀錄。上述條件仍成立且 `supplement.state` 為 `none` 才能補一次。無法證明從未啟動就記為 `unknown`。已啟動後即使取消、失敗或部分重跑也不能再補。補驗成功只供同版網站驗證，不能供 app 的 [`full-flow`](full-flow.md) 採認。
-
-### 找出受影響的提交和 PR
-
-接手的人依[回查累計改動](verified-checklist.md#回查累計改動1598)更新 `origin/main`。把 `S`、`V` 設為當輪的完整 SHA，只有確認從未有提交通過完整驗證時，才把 `V` 設為 `-`。若歷史基準無法核對，依[指定提交的補驗方式](../../worker/docs/deploy-test.md#兩站的部署紀錄)處理。
+有手動觸發權限的人在 **Verify main → Run workflow** 選 `main`，填入原執行編號 `failed_run` 和分類 `reason`。也可把 `FAILED_RUN` 設為原執行編號後執行下列指令。偶發失敗時將 `infrastructure` 換成 `flaky-test`。
 
 ```sh
-bash .github/workflows/changed-paths.sh candidate "$V" "$S"
+gh workflow run checks-verified-main.yml --ref main -f failed_run="$FAILED_RUN" -f reason=infrastructure
 ```
 
-記下回傳的主線上限 `main`。核對 `base`、`sha`、第一父系的 `commits` 和累計改檔 `paths`。指令出錯或範圍不符就停下。查歷史執行時，冷重建判定要用當輪的規則。若 V 為 `-`，從根提交查起，必須含冷重建。
+這會另開一輪，重驗全部五項。兩輪都只接受 `attempt 1`，不要在舊執行按 **Re-run failed jobs** 或 **Re-run all jobs**。再驗仍失敗就修復或退回，不開第三輪。修復或退回 PR 照常審查，合併後由新提交重新完整驗證。
 
-再逐筆看相對第一個父提交改了哪些檔。改名分列刪除和新增，途中改回的檔也看得到。
+### 測試站停在哪一版？
 
-```sh
-git show "${S}:worker/test/verified-checklist.json"
-range="$V..$S"
-if [ "$V" = - ]; then range="$S"; fi
-git log --first-parent --reverse --diff-merges=first-parent --name-status --no-renames --format='%H %s' "$range"
-```
+[#1606](https://github.com/iamreal-tw/iamreal/issues/1606) 切換前，兩站仍隨 `main` 各自部署。切換後，失敗的 S 不會部署。兩站可能還在用上一版，也可能正在部署先前已通過的提交。
 
-把 `C` 依次設為每個提交的完整 SHA。核對目標是 `main`、已合併且合併提交等於 C 的 PR。找不到或對應不明時，列為待查，請維護者核對合併佇列紀錄。
+依[兩站的部署紀錄](../../worker/docs/deploy-test.md#兩站的部署紀錄)分別查測試網站與設計師後台。用各站目前生效的版本 ID 找到該站 `receipt.json` 中 `version_id` 相符的上傳紀錄，讀出 `sha`。比較兩站的完整 SHA。只查到上傳成功，無法確認生效版本時，記為「未知」。
 
-```sh
-gh api --paginate "repos/$repo/commits/$C/pulls?per_page=100" --jq '
-  .[] | [.number,.base.ref,.merge_commit_sha,.merged_at,.html_url]'
-```
-
-變更作者在隔離環境使用假資料診斷，固定失敗的測試、工具版本與輸入。把提交、PR、改檔、診斷結果和失敗位置逐筆並列。
-
-- **變更少時逐張驗。** 先重現 S 的失敗。若有 V，先確認 V 能通過，再按合併順序驗每個中間提交。若兩張 PR 單獨都過，在同一基準分別驗兩張及兩張合在一起的結果。第二張合入時才失敗，仍可能是兩張相互影響。
-- **變更較多時先判斷能否二分。** 只有同一錯誤可穩定重現，且從某版起持續失敗，才沿第一父系二分。找到分界後，重驗分界前最後通過的一版和第一個失敗版。中途修好又失敗、失敗位置改變或涉及跨 PR 相依時，改驗組合。不能穩定重現就回到上表。
-
-### 何時暫停與恢復
-
-**合併。** 若繼續合併會擴大同一故障、妨礙定位，或驗證入口本身漏驗，維護者先暫停受影響的 PR，記下範圍與原因。保留修復或回退 PR 的審查途徑。作者附上失敗與通過的對照、相依 PR、資料相容性和回退風險。依[貢獻規範](../../CONTRIBUTING.md)逐檔審查，照常通過 PR 和[合併佇列](merge-queue.md)檢查。不自動回退，也不改寫歷史。
-
-**完整驗證。** 這一輪失敗後，不反覆重送沒有改動的 S。核對待驗位置或下一次對帳是否找到較新的提交。若較新的候選已包含修復提交，就驗該候選。從仍有效的已驗版起算，涵蓋失敗那一輪與修復的所有改動，重新跑完整清單。若先前每一輪都失敗，下一輪仍以 `-` 代替 V，從根提交查起並冷重建。查回新候選確實通過、故障已排除後，由維護者恢復受影響的合併。驗證入口本身有問題時先停止自動推進，經審查修復或恢復原檢查入口，仍須遵守兩站同版限制。
-
-**兩站與正式發布。** 接手的人逐站核對[上傳與生效證據](../../worker/docs/deploy-test.md#兩站的部署紀錄)，記下環境、完整 SHA、執行連結和嘗試編號、實際上傳結果、生效版本 ID 及核對時間。只有一站更新、兩站版本不同、有人覆蓋或版本未知時，停止正式放行。無法核實就凍結部署。
-
-逐站比對預定提交與實際生效的提交。即使兩站都在使用 T，只要預定部署的是 S，仍屬錯版。部署錯版時，立即停止自動推進和正式放行。維護者查明原因、審查修復，並確認兩站都已使用預定的合格版本後，才能恢復自動推進。
-
-- 若已確認新版仍合格、未更新那站的故障已排除，維護者可決定只補部署該站。已核實仍在使用新版的站不重複上傳。
-- 若新版無法安全使用，維護者決定是否人工恢復上一組已知可用版。先查回兩站當時的部署證據，確認目標提交的完整驗證仍有效且與現有資料相容。已暫停採認的 V 不可選。若[緊急從儀表板退回舊版](../../docs/adr/0029-production-deploys-only-from-github-actions.md#緊急時)，維護者事後須開公開 issue 說明處置與原因。資料異動另走[營運處置手冊](../../docs/playbooks/README.md)，回復程式不會一併回復資料。
-- 處理後重新查證兩站同時生效的提交，保留故障及復原紀錄。正式網站另查標籤指向的提交仍有有效的完整驗證、兩站同版歷史證據且無待查故障，再由維護者核准（[ADR-0029](../../docs/adr/0029-production-deploys-only-from-github-actions.md)）。
+若只有一站更新，先停止正式放行。由維護者決定補部署失敗的站，或恢復上一組仍合格且與資料相容的版本，再核對兩站。若漏驗或部署錯版，停止自動推進與正式放行。即使恢復原檢查，也要保留兩站同版限制。無法核實版本就凍結部署。資料另依[營運處置手冊](../../docs/playbooks/README.md)復原。

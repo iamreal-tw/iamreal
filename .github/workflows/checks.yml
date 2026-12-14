@@ -58,6 +58,15 @@ on:
   push:
     branches:
       - main
+  workflow_call:
+    inputs:
+      candidate:
+        type: string
+        required: true
+    outputs:
+      passed:
+        description: All required jobs completed successfully
+        value: ${{ jobs.changes.result == 'success' && jobs.go-tests.result == 'success' && jobs.go-container.result == 'success' && jobs.go.result == 'success' && jobs.typescript-parts.result == 'success' && jobs.typescript.result == 'success' && jobs.device-core.result == 'success' && jobs.android-apk.result == 'success' && jobs.android-jvm.result == 'success' && jobs.android.result == 'success' }}
 
 permissions:
   contents: read
@@ -68,10 +77,11 @@ permissions:
 cache-mode: read
 
 concurrency:
-  group: checks-${{ github.event_name == 'push' && format('push-{0}', github.run_id) || github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'push' }}
+  group: checks-${{ inputs.candidate && format('candidate-{0}', github.run_id) || github.event_name == 'push' && format('push-{0}', github.run_id) || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ inputs.candidate == '' && github.event_name != 'push' }}
 
 env:
+  CANDIDATE: ${{ inputs.candidate }}
   # wrangler sends Cloudflare no usage report and asks npm for no newer version (worker/README.md, on packages).
   WRANGLER_SEND_METRICS: "false"
   WRANGLER_HIDE_BANNER: "true"
@@ -90,16 +100,16 @@ jobs:
       device-core: ${{ steps.paths.outputs.device-core }}
       android: ${{ steps.paths.outputs.android }}
     env:
-      EVENT_NAME: ${{ github.event_name }}
+      EVENT_NAME: ${{ inputs.candidate && 'candidate' || github.event_name }}
       BASE_SHA: ${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}
       HEAD_SHA: ${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}
       # List only exact paths no required check reads.
       MERGE_GROUP_PATH_EXEMPTIONS: ""
       # Exact files only. A change to any other file uses the usual path lists.
-      STUDIO_FILES: "design/copy/studio-contrast.md design/copy/studio-hold.md design/copy/studio-publish.md design/copy/studio-topics.md design/copy/studio-trial.md design/copy/studio.md studio/README.md studio/docs/README.md studio/docs/accounts-and-workers.md studio/docs/guidelines.md studio/docs/listing.md studio/docs/review-counts.md studio/src/account-pages.ts studio/src/account.ts studio/src/accounts.ts studio/src/batch-upload-copy.ts studio/src/batch-upload-script.ts studio/src/card-css.ts studio/src/editor-script.ts studio/src/forms.ts studio/src/guidelines-assets.ts studio/src/guidelines-picture.ts studio/src/guidelines.ts studio/src/headers.ts studio/src/hold-notice.ts studio/src/index.ts studio/src/limits.ts studio/src/listed-work-page.ts studio/src/listing.ts studio/src/mail.ts studio/src/mails.ts studio/src/notice.ts studio/src/pages.ts studio/src/picture.ts studio/src/review-counts.ts studio/src/review/access.ts studio/src/review/decisions.ts studio/src/review/index.ts studio/src/review/pages.ts studio/src/review/routes.ts studio/src/review/work-pages.ts studio/src/routes.ts studio/src/series-page.ts studio/src/setting.ts studio/src/source-image-script.ts studio/src/style.ts studio/src/subject-boxes.ts studio/src/target.ts studio/src/terms.ts studio/src/threads.ts studio/src/trial-script.ts studio/src/trial-style.ts studio/src/trial.ts studio/src/uploads.ts studio/src/work-pages.ts studio/src/work.ts studio/test-build/index.ts studio/test-build/publication-text.ts studio/test-build/target.ts studio/test-build/topics.ts studio/test/apart.test.ts studio/test/build.ts studio/test/config.test.ts studio/test/contact-notice.test.ts studio/test/contrast.test.ts studio/test/copy.test.ts studio/test/face-contract.test.ts studio/test/first-appearance.test.ts studio/test/harness.ts studio/test/imports.test.ts studio/test/legacy.test.ts studio/test/limits.test.ts studio/test/listed-work-page.test.ts studio/test/listing.test.ts studio/test/publish-deploy.test.ts studio/test/publish.test.ts studio/test/registration.ts studio/test/review.test.ts studio/test/studio-hold.test.ts studio/test/studio.test.ts studio/test/style.test.ts studio/test/topics.test.ts studio/test/trial.test.ts studio/test/work-forms.ts studio/test/work-wall.test.ts studio/test/works.test.ts web/test/worker-studio-account.ts web/test/worker-studio-browser.ts web/test/worker-studio-contrast.ts web/test/worker-studio-decisions.ts web/test/worker-studio-preview.ts web/test/worker-studio-publish.ts web/test/worker-studio-replace.ts web/test/worker-studio-signup.ts web/test/worker-studio-trial.ts web/test/worker-studio-unlist.ts web/test/worker-studio-upload-series.ts web/test/worker-studio-upload.ts web/test/worker-studio.ts worker/src/admin/frame.ts worker/src/admin/review-counts.ts worker/src/admin/style.ts worker/src/admin/time.ts"
+      STUDIO_FILES: "design/copy/studio-contrast.md design/copy/studio-hold.md design/copy/studio-publish.md design/copy/studio-topics.md design/copy/studio-trial.md design/copy/studio.md design/screens/studio.md studio/README.md studio/docs/README.md studio/docs/accounts-and-workers.md studio/docs/guidelines.md studio/docs/listing.md studio/docs/review-counts.md studio/src/account-pages.ts studio/src/account.ts studio/src/accounts.ts studio/src/batch-upload-copy.ts studio/src/batch-upload-script.ts studio/src/card-css.ts studio/src/editor-script.ts studio/src/forms.ts studio/src/guidelines-assets.ts studio/src/guidelines-picture.ts studio/src/guidelines.ts studio/src/headers.ts studio/src/hold-notice.ts studio/src/index.ts studio/src/limits.ts studio/src/listed-work-page.ts studio/src/listing.ts studio/src/mail.ts studio/src/mails.ts studio/src/notice.ts studio/src/pages.ts studio/src/picture.ts studio/src/review-counts.ts studio/src/review/access.ts studio/src/review/decisions.ts studio/src/review/index.ts studio/src/review/pages.ts studio/src/review/routes.ts studio/src/review/work-pages.ts studio/src/routes.ts studio/src/series-page.ts studio/src/setting.ts studio/src/source-image-script.ts studio/src/style.ts studio/src/subject-boxes.ts studio/src/target.ts studio/src/terms.ts studio/src/threads.ts studio/src/trial-script.ts studio/src/trial-style.ts studio/src/trial.ts studio/src/uploads.ts studio/src/work-pages.ts studio/src/work.ts studio/test-build/index.ts studio/test-build/publication-text.ts studio/test-build/target.ts studio/test-build/topics.ts studio/test/apart.test.ts studio/test/build.ts studio/test/config.test.ts studio/test/contact-notice.test.ts studio/test/contrast.test.ts studio/test/copy.test.ts studio/test/face-contract.test.ts studio/test/first-appearance.test.ts studio/test/harness.ts studio/test/imports.test.ts studio/test/legacy.test.ts studio/test/limits.test.ts studio/test/listed-work-page.test.ts studio/test/listing.test.ts studio/test/publish-deploy.test.ts studio/test/publish.test.ts studio/test/registration.ts studio/test/review.test.ts studio/test/studio-hold.test.ts studio/test/studio.test.ts studio/test/style.test.ts studio/test/topics.test.ts studio/test/trial.test.ts studio/test/work-forms.ts studio/test/work-wall.test.ts studio/test/works.test.ts web/test/studio-widths.ts web/test/worker-studio-account.ts web/test/worker-studio-browser.ts web/test/worker-studio-contrast.ts web/test/worker-studio-decisions.ts web/test/worker-studio-preview.ts web/test/worker-studio-publish.ts web/test/worker-studio-replace.ts web/test/worker-studio-signup.ts web/test/worker-studio-trial.ts web/test/worker-studio-unlist.ts web/test/worker-studio-upload-series.ts web/test/worker-studio-upload.ts web/test/worker-studio.ts worker/src/admin/frame.ts worker/src/admin/review-counts.ts worker/src/admin/style.ts worker/src/admin/time.ts"
       ADMIN_FILES: "design/copy/admin.md design/copy/studio-hold.md web/test/worker-admin.ts worker/admin-ui/README.md worker/admin-ui/accounts.css worker/admin-ui/accounts.tsx worker/admin-ui/faces.css worker/admin-ui/faces.tsx worker/admin-ui/owner-request.tsx worker/docs/admin.md worker/src/admin/access.ts worker/src/admin/account-assets.ts worker/src/admin/account-lookup.ts worker/src/admin/arrange-page.ts worker/src/admin/display-stops.ts worker/src/admin/face-assets.ts worker/src/admin/face-patrol.ts worker/src/admin/faces-page.ts worker/src/admin/frame.ts worker/src/admin/index.ts worker/src/admin/owner-settings.ts worker/src/admin/pages.ts worker/src/admin/patrol-page.ts worker/src/admin/patrol-service.ts worker/src/admin/redactions.ts worker/src/admin/review-counts.ts worker/src/admin/routes.ts worker/src/admin/style.ts worker/src/admin/time.ts worker/src/admin/views.ts worker/test/admin.test.ts worker/test/face-patrol-admin.test.ts"
       CHECKS: "go typescript device-core android"
-      GO_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh .github/workflows/cache-summary.py worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum **/.gitattributes .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes **/*.go **/go.mod .pnpmfile.js .pnpmfile.mjs patches/** cmd/** crl/** prooflog/** verifier/** spec/** design/copy/** design/face-contract.json design/fonts/web/** worker/container-verify.py worker/container.Dockerfile worker/container.Dockerfile.dockerignore worker/scripts/build-container.ts worker/src/** worker/site/** worker/tsconfig.json device-core/** worker/src/proof-container.ts worker/src/container-tree.ts worker/src/mirror.ts worker/src/verify.ts protocol/src/** worker/src/admin/access.ts worker/src/admin/index.ts worker/src/admin/redactions.ts worker/src/admin/routes.ts worker/src/api.ts worker/src/card-proofs-switch.ts worker/src/card-table.ts worker/src/crl-index.ts worker/src/crl-patch.ts worker/src/crl-time.ts worker/src/crl.ts worker/src/index.ts worker/src/issuers.ts worker/src/json.ts worker/src/proof-log-files.ts worker/src/proof-log.ts worker/src/rate-limit.ts worker/src/rebuild.ts worker/src/record-proof.ts worker/src/redaction-write.ts worker/src/round-budget.ts worker/src/settings.ts worker/src/submission.ts worker/src/views.ts worker/scripts/deploy.ts worker/scripts/deploy-build-checks.ts worker/scripts/face-css.ts worker/scripts/issuers-in-spec.ts worker/scripts/proof-page.ts worker/scripts/site-files.ts worker/test-build/** worker/test/access.ts worker/test/build.ts worker/test/harness.ts worker/test/records-real.test.ts worker/test/records.ts worker/test/proofs.ts worker/test/check-container.sh worker/test/container-verifier.test.ts worker/test/crl-testdata.test.ts worker/test/crls.ts worker/test/container-capacity.py worker/test/container-capacity-fixture.ts worker/test/records-spartan.test.ts worker/wrangler.jsonc circuits/card-proof/** circuits/sha256.sh circuits/download.sh web/scripts/build-wasm.sh circuits/package.json protocol/package.json studio/package.json web/package.json worker/package.json"
+      GO_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh .github/workflows/cache-summary.py worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum **/.gitattributes .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes **/*.go **/go.mod .pnpmfile.js .pnpmfile.mjs patches/** cmd/** crl/** prooflog/** verifier/** spec/** design/copy/** design/face-contract.json design/fonts/web/** worker/container-verify.py worker/container.Dockerfile worker/container.Dockerfile.dockerignore worker/scripts/build-container.ts worker/src/** worker/site/** worker/tsconfig.json device-core/** worker/src/proof-container.ts worker/src/container-tree.ts worker/src/mirror.ts worker/src/verify.ts protocol/src/** worker/src/admin/access.ts worker/src/admin/index.ts worker/src/admin/redactions.ts worker/src/admin/routes.ts worker/src/api.ts worker/src/card-proofs-switch.ts worker/src/card-table.ts worker/src/crl-index.ts worker/src/crl-patch.ts worker/src/crl-time.ts worker/src/crl.ts worker/src/index.ts worker/src/issuers.ts worker/src/json.ts worker/src/proof-log-files.ts worker/src/proof-log.ts worker/src/rate-limit.ts worker/src/rebuild.ts worker/src/record-proof.ts worker/src/redaction-write.ts worker/src/round-budget.ts worker/src/settings.ts worker/src/submission.ts worker/src/views.ts worker/scripts/deploy.ts worker/scripts/deploy-build-checks.ts worker/scripts/deploy-environment.ts worker/scripts/face-css.ts worker/scripts/issuers-in-spec.ts worker/scripts/proof-page.ts worker/scripts/site-files.ts worker/test-build/** worker/test/access.ts worker/test/build.ts worker/test/harness.ts worker/test/native-container.ts worker/test/records-real.test.ts worker/test/records.ts worker/test/proofs.ts worker/test/check-container.sh worker/test/container-verifier.test.ts worker/test/crl-testdata.test.ts worker/test/crls.ts worker/test/container-capacity.py worker/test/container-capacity-fixture.ts worker/test/records-spartan.test.ts worker/wrangler.jsonc circuits/card-proof/** circuits/sha256.sh circuits/download.sh web/scripts/build-wasm.sh circuits/package.json protocol/package.json studio/package.json web/package.json worker/package.json"
       TYPESCRIPT_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh .github/workflows/cache-summary.py worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum **/.gitattributes .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes **/*.go **/.npmrc **/.pnpmfile.cjs **/.pnpmfile.js **/.pnpmfile.mjs patches/** protocol/** worker/** studio/** web/** design/** docs/api/card-proof.md docs/api/card-proof/** docs/developers.md docs/playbooks/restore-redacted-account.md spec/** cmd/** crl/** prooflog/** verifier/** android/** ios/** device-core/** .github/workflows/** .github/full-flow/** .github/docs/** .github/** circuits/**"
       DEVICE_CORE_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh .github/workflows/cache-summary.py worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum **/.gitattributes .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes device-core/** spec/** crl/testdata/** web/circuits/** verifier/vk/** .github/workflows/cache.yml circuits/card-proof/** circuits/sha256.sh circuits/download.sh android/install-ci-host-deps.sh verifier/spartan-verify/** rustfmt.toml .rustfmt.toml clippy.toml .clippy.toml web/scripts/build-wasm.sh"
       ANDROID_PATHS: ".github/workflows/checks.yml .github/workflows/changed-paths.sh .github/workflows/cache-summary.py worker/test/workflows.ts worker/test/workflows.test.ts pnpm-lock.yaml pnpm-workspace.yaml go.mod go.sum **/.gitattributes .npmrc .pnpmfile.cjs package.json go.work go.work.sum .cargo/config.toml .gitattributes android/** device-core/** circuits/card-proof/** circuits/sha256.sh circuits/download.sh spec/proof-verification.md spec/vectors/** design/fonts/** design/copy/** design/motion/** design/screens/proof-og-image.png docs/api/card-proof/** .github/workflows/cache.yml .github/workflows/gradle-retry.sh design/tokens.json design/face-contract.json design/screens/proof-og-image-over.png web/scripts/build-wasm.sh"
@@ -108,6 +118,10 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          ref: ${{ inputs.candidate }}
+      - name: Verify the candidate checkout
+        if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''
+        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
       - name: Which checks the changed paths call for
         id: paths
         run: bash .github/workflows/changed-paths.sh
@@ -121,6 +135,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.candidate }}
+      - name: Verify the candidate checkout
+        if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''
+        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
@@ -189,6 +207,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.candidate }}
+      - name: Verify the candidate checkout
+        if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''
+        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
@@ -289,6 +311,10 @@ jobs:
   typescript-parts:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.typescript != 'false')
+    outputs:
+      part0: ${{ steps.complete.outputs.part0 }}
+      part1: ${{ steps.complete.outputs.part1 }}
+      part2: ${{ steps.complete.outputs.part2 }}
     strategy:
       fail-fast: false
       matrix:
@@ -307,6 +333,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.candidate }}
+      - name: Verify the candidate checkout
+        if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''
+        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
@@ -368,6 +398,14 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: node --experimental-strip-types --test --test-shard="$SHARD" test/bundle.test.ts test/display-stops.test.ts test/docs-index.test.ts test/face-patrol-admin.test.ts test/face-patrol.test.ts test/face-report.test.ts test/face-u*.test.ts test/harness-early-response.test.ts test/layout.test.ts test/pause.test.ts test/redaction-copy.test.ts test/redaction-operation.test.ts test/style-sheet.test.ts
+      - name: Record the completed candidate part
+        if: inputs.candidate != ''
+        id: complete
+        env:
+          INDEX: ${{ strategy.job-index }}
+          COUNT: ${{ strategy.job-total }}
+          PART: ${{ matrix.shard }}
+        run: test "$COUNT" = 3 && echo "part$INDEX=$PART" >> "$GITHUB_OUTPUT"
 
   # The check main requires: it waits for the parts and fails unless every one
   # passed. A part that failed, was cancelled or was skipped leaves their
@@ -385,6 +423,13 @@ jobs:
         env:
           RESULT: ${{ needs.typescript-parts.result }}
         run: echo "the parts together ended with $RESULT" && [ "$RESULT" = success ]
+      - name: Require all three candidate parts
+        if: inputs.candidate != ''
+        env:
+          PART0: ${{ needs.typescript-parts.outputs.part0 }}
+          PART1: ${{ needs.typescript-parts.outputs.part1 }}
+          PART2: ${{ needs.typescript-parts.outputs.part2 }}
+        run: test "$PART0" = "1/3" && test "$PART1" = "2/3" && test "$PART2" = "3/3"
 
   # device-core/: build the native circom witness calculators for the
   # host and test the Rust checks, prover and C ABI. Rebuild both card
@@ -398,6 +443,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.candidate }}
+      - name: Verify the candidate checkout
+        if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''
+        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
       - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
         id: time-device-core-cargo-registry
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -534,6 +583,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.candidate }}
+      - name: Verify the candidate checkout
+        if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''
+        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
       - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
         id: time-android-cargo-registry
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -716,6 +769,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          ref: ${{ inputs.candidate }}
+      - name: Verify the candidate checkout
+        if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''
+        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
       - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
         id: time-android-cargo-registry
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

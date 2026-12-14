@@ -8,7 +8,7 @@
 // downloads are checked and its ADB startup is driven with stand-ins.
 // The workflow's jobs are checked by test/workflows.test.ts.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
@@ -17,7 +17,8 @@ import { ANDROID_WORKFLOW, steps } from "../../.github/full-flow/full-flow.ts";
 import { Emulator } from "../../android/test/emulator.ts";
 import { type Done, NO_RECORD_PARTS, OWN, PARTS, SECTIONS, type Section, type SectionName, plan, wrongWithAll } from "../../android/test/parts.ts";
 import { WORKER_DIR } from "./build.ts";
-import { ANDROID_FLOW_COPY, ANDROID_FLOW_PATHS, ANDROID_FLOW_WORKFLOW, jobsIn, matchesPaths, type Yaml } from "./workflows.ts";
+import checklist from "./verified-checklist.json" with { type: "json" };
+import { ANDROID_FLOW_COPY, ANDROID_FLOW_PATHS, ANDROID_FLOW_WORKFLOW, jobsIn, matchesPaths, readYaml, type Yaml } from "./workflows.ts";
 
 const REPO = join(WORKER_DIR, "..");
 const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
@@ -58,6 +59,46 @@ exit 1
 test("the workflow whose runs full-flow.ts asks for is android-flow.yml, and it is there", () => {
   assert.equal(ANDROID_WORKFLOW, `.github/workflows/${ANDROID_FLOW_WORKFLOW}`);
   assert.ok(existsSync(join(REPO, ANDROID_WORKFLOW)));
+});
+
+test("supplemental Android runs have their own group and verify S in every checkout", () => {
+  const doc = readYaml(readFileSync(join(WORKFLOWS_DIR, ANDROID_FLOW_WORKFLOW), "utf8"), false) as Record<string, Yaml>;
+  const on = doc.on as Record<string, Yaml>;
+  assert.deepEqual(Object.keys(on).sort(), ["pull_request", "push", "workflow_call"]);
+  assert.deepEqual(on.workflow_call, { inputs: { candidate: { required: "true", type: "string" } } });
+  assert.deepEqual(doc.concurrency, {
+    group: "android-flow-${{ inputs.candidate && format('supplement-{0}', github.run_id) || github.event.pull_request.number || github.ref }}",
+    "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
+  });
+  assert.equal((doc.env as Record<string, Yaml>).FLOW_SHA, "${{ inputs.candidate || github.sha }}");
+  assert.equal((doc.env as Record<string, Yaml>).PART_PREFIX,
+    "${{ inputs.candidate && format('android-supplement-{0}-{1}', inputs.candidate, github.run_attempt) || 'android-flow' }}");
+  type Step = { name?: string; uses?: string; run?: string; if?: string; "continue-on-error"?: string; with?: Record<string, string> };
+  const jobs = doc.jobs as Record<string, { steps: Step[] }>;
+  const required = checklist.workflows[ANDROID_FLOW_WORKFLOW];
+  assert.deepEqual(Object.keys(required).sort(), [
+    "android-flow", "build-app", "build-tools", ...PARTS.map((_, i) => `part (${i + 1})`),
+  ].sort());
+  for (const name of required["android-flow"]) {
+    const step = jobs["android-flow"]!.steps.find((s) => s.name === name);
+    assert.ok(step, name);
+    assert.equal(step.if, undefined);
+    assert.equal(step["continue-on-error"], undefined);
+  }
+  assert.ok(jobs.part!.steps.some((s) => s.with?.name === "${{ env.PART_PREFIX }}-${{ matrix.part }}"));
+  assert.ok(jobs["android-flow"]!.steps.some((s) => s.with?.pattern === "${{ env.PART_PREFIX }}-*"));
+  const head = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  for (const { steps } of Object.values(jobs)) {
+    const checkout = steps.findIndex((s) => s.uses?.startsWith("actions/checkout@"));
+    assert.deepEqual(steps[checkout]?.with, { "persist-credentials": "false", ref: "${{ env.FLOW_SHA }}" });
+    const guard = steps[checkout + 1]!;
+    assert.equal(guard.name, "Verify Android checkout ${{ env.FLOW_SHA }}");
+    assert.equal(guard.if, undefined);
+    assert.equal(guard["continue-on-error"], undefined);
+    const check = (sha: string) => spawnSync("bash", ["-e", "-c", guard.run!], { env: { PATH: process.env.PATH, FLOW_SHA: sha } }).status;
+    assert.equal(check(head), 0);
+    assert.equal(check("0".repeat(40)), 1);
+  }
 });
 
 test("the flow android-flow.sh runs a part of is the one full-flow.ts runs whole with --local-android", () => {

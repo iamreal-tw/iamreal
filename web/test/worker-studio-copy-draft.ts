@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { block } from "../../worker/test/copy.ts";
-import { STUDIO_DESKTOP_WIDTHS } from "./screen-list.ts";
+import { STUDIO_DESKTOP_WIDTHS } from "./studio-widths.ts";
 import { loads, waitForWorkEditor, type StudioBrowser } from "./worker-studio-browser.ts";
 
 /** Exercise copies after the designer has published a work in the browser. */
@@ -18,22 +18,17 @@ export async function copyDraft(ctx: StudioBrowser, settings: Record<string, unk
     assert.equal(await page.text("[role=alert]"), failed);
     assert.ok(await page.eval('!document.querySelector("main form")'));
   };
-  const focused = (selector: string) => page.eval<boolean>(`document.activeElement.matches(${JSON.stringify(selector + ":focus-visible")})`);
-  async function keysTo(selector: string) {
-    for (let i = 0; i < 35 && !await focused(selector); i++) await keyPress("Tab", 9);
-    assert.ok(await focused(selector), selector);
-  }
   async function screens(name: string, focus: string) {
     for (const w of STUDIO_DESKTOP_WIDTHS) {
       await width(w);
       await page.eval("document.fonts.ready");
-      await keysTo(focus);
+      await ctx.tabTo(focus, 35);
       assert.equal(await sideways(), 0, `${w}: ${name} fits beside the scrollbar`);
       await page.waitFor('[...document.images].every(img => !img.getClientRects().length || img.naturalWidth > 0)', "the work's visible images");
       await shot(`studio-copy-draft-${name}-${w}.png`, w);
     }
     await width(1440);
-    await keysTo(focus);
+    await page.waitForFocus(focus + ":focus-visible");
   }
 
   await studio.askedOfBackEnd();
@@ -47,12 +42,12 @@ export async function copyDraft(ctx: StudioBrowser, settings: Record<string, unk
   await loads(page, () => keyPress("Enter", 13));
   assert.equal(await here(), detail);
   assert.notEqual(await operation(), first, "opening the original allows a new action");
-  await keysTo(action);
+  await ctx.tabTo(action, 35);
   await failCopy();
   await studio.setSettings(settings);
   await loads(page, async () => { await page.send("Page.reload"); });
   assert.equal(await here(), detail);
-  await keysTo(action);
+  await ctx.tabTo(action, 35);
   await keyPress("Enter", 13);
   await waitForWorkEditor(page);
   const newDraft = await here();

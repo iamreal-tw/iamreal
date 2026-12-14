@@ -5,13 +5,20 @@ import { page, browser } from "./browser.ts";
 /** Answers a same-origin request of the page with other bytes, or fails it. */
 export async function intercept(pattern: string | string[], act: (p: any) => Promise<unknown>, stage: "Request" | "Response" = "Request"): Promise<() => Promise<void>> {
   const patterns = (Array.isArray(pattern) ? pattern : [pattern]).map(urlPattern => ({ urlPattern, requestStage: stage }));
-  await page.send("Fetch.enable", { patterns });
+  const disable = () => page.send("Fetch.disable", {}, 5000);
+  try {
+    await page.send("Fetch.enable", { patterns }, 5000);
+  } catch (error) {
+    // Chrome may have enabled interception even if its reply never arrived.
+    await disable().catch(cleanup => { throw new AggregateError([error, cleanup], "setting up request interception"); });
+    throw error;
+  }
   const off = browser.on((m, p, s) => {
     if (m === "Fetch.requestPaused" && s === page.sessionId) act(p).catch((e) => console.log(`   (intercepting ${p.request?.url}: ${e.message})`));
   });
   return async () => {
     off();
-    await page.send("Fetch.disable");
+    await disable();
   };
 }
 

@@ -40,7 +40,7 @@ import { block } from "../../worker/test/copy.ts";
 import { workspace } from "../../worker/test/account-workspace.ts";
 import { CARD_A, CARD_B, cardStarting, pagesWorld, r } from "../../worker/test/pages.ts";
 import { START } from "../../worker/test/records.ts";
-import { Browser, type Page } from "./e2e/cdp.ts";
+import { Browser, loads, withCleanup } from "./e2e/cdp.ts";
 
 const web = join(dirname(fileURLToPath(import.meta.url)), "..");
 const out = join(web, "test-output", "worker-admin");
@@ -57,20 +57,6 @@ function check(ok: boolean, what: string, detail = ""): boolean {
 /** A check the next steps cannot go on without: throws when it fails. */
 function must(ok: boolean, what: string, detail = ""): void {
   if (!check(ok, what, detail)) throw new Error(`stopped: ${what}`);
-}
-
-/** Runs `act` and waits for the tab's next load. */
-async function loads(page: Page, act: () => Promise<void>): Promise<void> {
-  const loaded = new Promise<void>((resolve) => {
-    const off = page.browser.on((m, _p, s) => {
-      if (m === "Page.loadEventFired" && s === page.sessionId) {
-        off();
-        resolve();
-      }
-    });
-  });
-  await act();
-  await loaded;
 }
 
 const worker = await startWorker();
@@ -163,13 +149,9 @@ try {
   mkdirSync(screens, { recursive: true });
   const PHONE = 375;
   const DESKTOP = 1280;
-  const width = (w: number): Promise<unknown> => page.send("Emulation.setDeviceMetricsOverride", { width: w, height: 900, deviceScaleFactor: 1, mobile: w < 600 });
+  const width = (w: number) => page.resize(w);
   const shot = async (file: string): Promise<void> => {
-    const m = await page.send("Page.getLayoutMetrics");
-    const w = Math.ceil(m.cssLayoutViewport?.clientWidth ?? m.layoutViewport.clientWidth);
-    const height = Math.ceil(m.cssContentSize?.height ?? m.contentSize.height);
-    const { data } = await page.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: w, height, scale: 1 } });
-    writeFileSync(join(screens, file), Buffer.from(data, "base64"));
+    writeFileSync(join(screens, file), await page.fullPagePng(file));
   };
   /** How far the page is wider than the window: 0 when it does not scroll sideways. */
   const sideways = (): Promise<number> => page.eval<number>("document.documentElement.scrollWidth - document.documentElement.clientWidth");
@@ -359,7 +341,7 @@ try {
     }
     await page.eval(`document.querySelector('${task("/admin/feedback?show=new")}').focus()`);
     await keyPress("Tab", 9);
-    check(await page.eval(`document.activeElement.matches('${pending}:focus-visible')`), which + ": tab reaches the pending queue");
+    await page.waitForFocus(pending + ":focus-visible", which + ": tab reaches the pending queue");
     await keyPress("Enter", 13);
     await page.waitFor('location.search === "?show=pending" && !!document.querySelector("ol.rows")', "pending feedback", 5000);
     await page.eval("history.back()").catch(() => undefined);
@@ -535,7 +517,7 @@ try {
   await keyPress("Enter", 13);
   const visibleOrder = () => page.eval<string>('Array.from(document.querySelectorAll("[data-place]"), item => item.dataset.place).join()');
   check(await visibleOrder() === "dark,more-5,more-4,more-6,third", "keyboard moves past the visible face only");
-  check(await page.eval('document.activeElement.closest("[data-place]")?.dataset.place === "more-5"'), "keyboard focus follows the moved face");
+  await page.waitFor('document.activeElement.closest("[data-place]")?.dataset.place === "more-5"', "keyboard focus follows the moved face", 5000);
   check(await dirtyWarning() && JSON.stringify(await inSample()) === originalOrder, "leaving warns before any changes are published");
   await dragFace("more-5", "[data-place=more-4]");
   check(!await dirtyWarning(), "dragging back clears the change count");
@@ -637,7 +619,7 @@ try {
   };
   const commitTurn = async () => {
     await keyPress("Tab", 9);
-    must(await page.eval('document.activeElement.matches(".switch-check button:focus-visible")'), "Tab reaches confirm");
+    await page.waitForFocus(".switch-check button:focus-visible", "Tab reaches confirm");
     await loads(page, () => keyPress("Enter", 13));
   };
   await width(1440);
@@ -768,7 +750,7 @@ try {
   check((await page.text("dialog")).includes(panel[7]!), "the panel explains the cache delay");
   await shot("accounts-unset-desktop.png");
   await keyPress("Escape", 27);
-  check(await page.eval("document.activeElement.id === 'username'"), "Escape returns focus to the search field");
+  await page.waitForFocus("#username", "Escape returns focus to the search field");
 
   const choices = block("admin.md", "變更帳號的顯示設定");
   const done = block("admin.md", "變更帳號的顯示設定", 1);
@@ -863,7 +845,7 @@ try {
     await page.eval('document.querySelector("button.columns").focus()');
     await keyPress("Enter", 13);
     await expectPanel(panel[2]!);
-    check(await page.eval('document.activeElement.id === "account-title"'), "focus moves to the panel heading");
+    await page.waitForFocus("#account-title", "focus moves to the panel heading");
     await copyOf("dialog header button, dialog dt, dialog section h2", [panel[0]!, list[10]!, panel[2]!, list[11]!, panel[3]!]);
     const body = await page.text("dialog");
     check(body.includes(list[7]!), "the panel names the single selection");
@@ -886,7 +868,7 @@ try {
     await expectPanel(panel[2]!);
     check(await page.eval('document.activeElement.id === "account-title"'), "retry keeps keyboard focus in the panel");
     await keyPress("Escape", 27);
-    check(await page.eval('document.activeElement.matches("button.columns")'), "Escape after retry returns to the row");
+    await page.waitForFocus("button.columns", "Escape after retry returns to the row");
     // A short viewport puts the trigger below the fold even with one fixture.
     await page.send("Emulation.setDeviceMetricsOverride", { width: w, height: 280, deviceScaleFactor: 1, mobile: w < 600 });
     const offset = () => page.eval<number>('window.scrollY + document.querySelector(".workspace").scrollTop');
@@ -914,7 +896,7 @@ try {
   await expectPanel(panel[2]!);
   check(await page.eval('document.activeElement.id === "account-title" && !document.querySelector("dialog").textContent.includes("<img")'), "switching from search to the row replaces the panel and focuses it");
   await keyPress("Escape", 27);
-  check(await page.eval('document.activeElement.matches("button.columns")'), "after switching, Escape returns to the latest row");
+  await page.waitForFocus("button.columns", "after switching, Escape returns to the latest row");
   // An earlier selection remains valid even when that proof no longer lists the account.
   await pagesWorld(worker, "2026-11-20", []);
   await worker.setAccessCerts(certsOf(key));
@@ -966,7 +948,7 @@ try {
     await page.waitFor(`document.querySelector(".receipt [role=status]")?.innerText.length > 0`, "copy feedback", 5000);
     check([done[7], done[8]].includes(await page.text(".receipt [role=status]")), "copy is manual, with a fallback");
     await keyPress("Escape", 27);
-    check(await page.eval('document.activeElement.matches(".list-title h2")'), "focus returns to the list when the row disappears");
+    await page.waitForFocus(".list-title h2", "focus returns to the list when the row disappears");
     await page.type("#username", "@alice");
     await page.click(".search button");
     await expectPanel(panel[1]!);
@@ -988,7 +970,8 @@ try {
     await fault("none");
     await shot(`hide-saved-${device}.png`);
     await keyPress("Escape", 27);
-    check(await page.eval('document.activeElement.id === "username" && document.querySelector("#username").value === "@alice"'), "saving preserves search and focus");
+    await page.waitForFocus("#username", "saving preserves search focus");
+    check(await page.eval('document.querySelector("#username").value === "@alice"'), "saving preserves search");
   }
   await width(1440);
   await page.click("button.columns");
@@ -1021,23 +1004,17 @@ try {
   await page.clickButton(list[16]!);
   await expectPanel(choices[2]!);
   await page.send("Fetch.enable", { patterns: [{ urlPattern: accounts + "/data", requestStage: "Response" }] });
-  const pausedResponses: string[] = [];
-  const off = browser.on((method, params, session) => {
-    if (session === page.sessionId && method === "Fetch.requestPaused") pausedResponses.push(params.requestId);
+  await withCleanup(async () => {
+    const lost = await page.during("Fetch.requestPaused", confirmChoice, 5000);
+    await expectPanel(choices[19]!);
+    const read = await page.during("Fetch.requestPaused", () =>
+      page.send("Fetch.failRequest", { requestId: lost.requestId, errorReason: "Failed" }), 5000);
+    await expectPanel(warnings[4]!);
+    await page.send("Fetch.continueRequest", { requestId: read.requestId });
+    await expectPanel(warnings[7]!);
+  }, async () => {
+    await page.send("Fetch.disable");
   });
-  const responseId = async () => {
-    const until = Date.now() + 5000;
-    while (!pausedResponses.length && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 30));
-    return pausedResponses.shift()!;
-  };
-  await confirmChoice();
-  await expectPanel(choices[19]!);
-  await page.send("Fetch.failRequest", { requestId: await responseId(), errorReason: "Failed" });
-  await expectPanel(warnings[4]!);
-  await page.send("Fetch.continueRequest", { requestId: await responseId() });
-  await expectPanel(warnings[7]!);
-  await page.send("Fetch.disable");
-  off();
   check(await page.eval('!document.querySelector(".confirm")'), "a lost receipt is followed by a read, never a second write");
   await expectPanel(recheck[1]!);
   await expectPanel(recheck[2]!);

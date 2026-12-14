@@ -1,12 +1,12 @@
 // The publication rehearsal, including an edit made before the deferred script takes over.
 import assert from "node:assert/strict";
-import { STUDIO_DESKTOP_WIDTHS } from "./screen-list.ts";
+import { withCleanup } from "./e2e/cdp.ts";
+import { STUDIO_DESKTOP_WIDTHS } from "./studio-widths.ts";
 import { unlist } from "./worker-studio-unlist.ts";
 import { copyDraft } from "./worker-studio-copy-draft.ts";
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { mailedCode, publicationText, VARS } from "../../studio/test/harness.ts";
 import { block } from "../../worker/test/copy.ts";
 import { darkPicture } from "../../worker/test/face-pictures.ts";
@@ -26,11 +26,11 @@ await withStudio("worker-studio-publish", async ctx => {
         const form = document.querySelector("#work-confirm").getBoundingClientRect();
         return form.top >= 0 && form.bottom <= innerHeight + 1;
       })()`, w + ": both checks and the publication button are visible together");
-      const { data } = await page.send("Page.captureScreenshot", { format: "png" });
       const name = view === "relist" ? "relist-rights" : "publish-" + view;
-      const bytes = Buffer.from(data, "base64");
+      const file = `studio-${name}-${w}.png`;
+      const bytes = await page.capturePng(file);
       assert.equal(bytes.readUInt32BE(16), w);
-      writeFileSync(join(screens, `studio-${name}-${w}.png`), bytes);
+      writeFileSync(join(screens, file), bytes);
     }
     await width(1440);
   }
@@ -67,19 +67,9 @@ await withStudio("worker-studio-publish", async ctx => {
   const saved = await workRevision(page);
 
   // Pause the deferred script, then the autosave triggered by its initialization.
-  const paused: string[] = [];
-  const off = page.browser.on((method, params, session) => {
-    if (method === "Fetch.requestPaused" && session === page.sessionId) paused.push(params.requestId);
-  });
-  const next = async () => {
-    for (let i = 0; !paused.length && i < 500; i++) await delay(20);
-    assert.ok(paused.length, "the browser sent the expected request");
-    return paused.shift()!;
-  };
   await page.send("Fetch.enable", { patterns: [{ urlPattern: "*/editor.js" }, { urlPattern: "*/works/*", resourceType: "Fetch" }] });
-  try {
-    await page.send("Page.reload", { ignoreCache: true });
-    const script = await next();
+  await withCleanup(async () => {
+    const { requestId: script } = await page.during("Fetch.requestPaused", () => page.send("Page.reload", { ignoreCache: true }), 10_000);
     await page.waitFor('document.readyState === "interactive" && document.querySelector("#work-confirm") !== null', "form without its script");
     assert.ok(await page.eval('document.querySelector("#work-submit button").disabled'));
     await page.eval(`{
@@ -90,19 +80,18 @@ await withStudio("worker-studio-publish", async ctx => {
       document.querySelector("[name=agree]").click();
     }`);
     assert.equal(await page.eval('document.querySelectorAll("#work-confirm :checked").length'), 2);
-    await loads(page, async () => { await page.send("Fetch.continueRequest", { requestId: script }); });
+    const { requestId: save } = await page.during("Fetch.requestPaused", () =>
+      loads(page, async () => { await page.send("Fetch.continueRequest", { requestId: script }); }), 10_000);
     assert.ok(await page.eval('document.querySelector("#work-submit button").disabled && !document.querySelector("#work-confirm :checked")'));
-    const save = await next();
     assert.equal(await workRevision(page), saved);
     assert.deepEqual(await studio.askedOfBackEnd(), []);
     await page.send("Fetch.continueRequest", { requestId: save });
     await waitForWorkSave(page, saved, "save the edit made before the script loaded");
     assert.ok(await page.eval('!document.querySelector("#work-submit button").disabled && !document.querySelector("#work-confirm :checked")'));
     assert.ok((await page.text("h1")).includes("夜晚"));
-  } finally {
-    off();
+  }, async () => {
     await page.send("Fetch.disable");
-  }
+  });
 
   await loads(page, () => page.click("[data-back]"));
   await loads(page, () => page.clickButton("下一步"));

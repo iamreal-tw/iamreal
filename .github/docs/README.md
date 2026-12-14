@@ -1,6 +1,6 @@
 # .github/：GitHub Actions 的工作流程
 
-**這個目錄讓人檢查的事：跑 PR 的程式的檢查拿不到任何能寫的權杖（能寫的只有三個工作，都不跑 PR 的程式：在 PR 上留截圖連結的兩個只能寫 PR，重跑 iOS 檢查的一個只能寫 Actions），部署測試網站的憑證只在各自的上傳步驟（證明金鑰、後端和設計師後台各有自己的憑證），上傳 app 的金鑰只在上傳的那一個工作，那個工作不建置。**（ADR-0029、ADR-0036）
+**這個目錄讓人檢查的事：跑 PR 的程式的檢查拿不到任何能寫的權杖（只有重跑 iOS 檢查的工作能寫 Actions，它不跑 PR 的程式），部署測試網站的憑證只在各自的上傳步驟（證明金鑰、後端和設計師後台各有自己的憑證），上傳 app 的金鑰只在上傳的那一個工作，那個工作不建置。**（ADR-0029、ADR-0036）
 
 這份說明保留開頭（索引之前的內容）和索引；原本各個 `## ` 節的內容在 [`docs/`](.) 底下，每一節各有一份檔案。要補充或修改某一節，請改 `docs/` 裡對應的檔案。新的主題請在 `docs/` 新增一份檔案（檔名用英文小寫和連字號，第一行是 `## ` 開頭的標題），並在這份說明的最後加上相同的 `## ` 標題，以及一行說明，說明裡只放一個連結，連到那份檔案（`<檔名>.md`，不帶錨點）；`worker/test/docs-index.test.ts` 會檢查索引和 `docs/` 的檔案是否一一對應。
 
@@ -9,9 +9,9 @@
 | 檔案 | 什麼時候跑 | 做什麼 |
 |---|---|---|
 | [`workflows/checks.yml`](../workflows/checks.yml) | 每個 PR（`pull_request`）、合併佇列裡的每一組（`merge_group`），以及每次推到 `main`（四項全跑） | Go、`protocol/`、`worker/`、`studio/`、`web/` 的型別檢查和 Node 裡的測試，`device-core/` 的 Rust，`android/` 的 app 的建置、JVM 上的單元測試和 lint：`go`、`typescript`、`device-core`、`android` 四個工作，加上決定 PR 和合併佇列各跑哪幾項的 `changes`（下面「必要檢查在 PR 和合併佇列都照路徑跳過」）。`typescript` 的檢查分三份在 `typescript-parts` 同時跑，`typescript` 等三份都過才過（下面「`typescript` 的檢查分三份同時跑」）。`android` 等 APK／lint 和 JVM 測試兩份都過才過。只能讀，不引用任何 secret；快取只能還原、不能存（`cache-mode: read`，[快取](./caches.md)） |
-| [`workflows/checks-browser.yml`](../workflows/checks-browser.yml) | PR 改到它用到的檔時（`pull_request` 的 `paths`）；改到同樣的檔的提交進 `main` 時（`push`）；手動。不在合併佇列裡跑 | `web/` 的 `pnpm test:e2e`、`pnpm test:ui`、`pnpm test:worker`，和網站的截圖。`changes` 選出要跑的測試，`browser` 等選出的分片都過才整理截圖。測試和彙整工作只還原[中文字型的快取](./caches.md#瀏覽器截圖的中文字型998)，權杖只能讀。`comment-web` 在 PR 上留截圖的連結（下面「截圖」）。不引用任何 secret |
+| [`workflows/checks-browser.yml`](../workflows/checks-browser.yml) | PR 改到它用到的檔時（`pull_request` 的 `paths`）；改到同樣的檔的提交進 `main` 時（`push`）；手動。不在合併佇列裡跑 | `web/` 的 `pnpm test:e2e`、`pnpm test:ui`、`pnpm test:worker`，和網站的截圖。`changes` 選出要跑的測試，`browser` 等選出的分片都過才整理截圖。測試和彙整工作都還原[中文字型的快取](./caches.md#瀏覽器截圖的中文字型998)，跑過卡的分片另還原[電路產物](./caches.md#電路產物1379)。權杖只能讀取程式庫內容，快取只能還原。不引用任何 secret |
 | [`workflows/android-flow.yml`](../workflows/android-flow.yml) | PR 改到 `android/`、`device-core/`、app 包進去或單元測試讀的檔（`design/copy/` 只有 `app.json`、`card-proof.json`）、`cache.yml`、`gradle-retry.sh`、啟動這套測試的檔，或這個工作流程和它的腳本時（`pull_request` 的 `paths`）；`main` 每次合併後，不看改了什麼（`push`）。不在合併佇列裡跑 | Android 的完整過卡流程（`android/test/card-proof.ts`）由 `build-app`、`build-tools` 平行建置，再由八個 `part` 核對成品並在模擬器上同時測試，最後由 `android-flow` 彙總（[完整流程與實測耗時](./android-flow.md#耗時)）。不是必要檢查；`main` 上的結果和 iOS 的結果合起來，才是 `full-flow`。不引用任何 secret，權杖只能讀；快取只能還原、不能存（`cache-mode: read`） |
-| [`workflows/checks-ios.yml`](../workflows/checks-ios.yml) | PR 改到 `ios/`、`device-core/`、電路、協定、app 的資源與測試向量、過卡 API、iOS 過卡測試工具、快取鍵的輸入，或這個工作流程檔自己時（`pull_request` 的 `paths`）；推到 `main` 時仍涵蓋整個 `design/copy/` 和 `worker/`（`push`）；手動。不在合併佇列裡跑 | macOS 工作會平行執行一般測試、封存和過卡的建置。`ios-tests` 跑模擬器測試、上傳截圖，並在符合路徑時驗證 `check-app.sh` 會拒絕不合格的建置。`ios-builds` 建 Release、做正式 app 和測試 app 的 archive，並在符合路徑時驗證 `check-archive.sh` 會拒絕不合格的 archive。`ios-card-proof-build` 打包模擬器的測試產物，`ios-card-proof` 搬到同版 macOS runner 跑遮罩檢查和假卡的首筆送出。Ubuntu 的 `ios-card-proof-verify` 驗證送件、遮罩證明和公開紀錄。`ios` 要求一般測試、封存、過卡建置、首筆送出和 Linux 重驗都成功。兩個模擬器工作失敗時各保留 Xcode 和 macOS 診斷一週。都只能讀。`comment-ios` 也在 PR 上留截圖的連結（下面「截圖」）。不引用任何 secret；快取只能還原、不能存（`cache-mode: read`，[快取](./caches.md)） |
+| [`workflows/checks-ios.yml`](../workflows/checks-ios.yml) | PR 改到 `ios/`、`device-core/`、電路、協定、app 的資源與測試向量、過卡 API、iOS 過卡測試工具、快取鍵的輸入，或這個工作流程檔自己時（`pull_request` 的 `paths`）；推到 `main` 時仍涵蓋整個 `design/copy/` 和 `worker/`（`push`）；手動。不在合併佇列裡跑 | macOS 工作會平行執行一般測試、封存和過卡的建置。`ios-tests` 跑模擬器測試、上傳截圖，並在符合路徑時驗證 `check-app.sh` 會拒絕不合格的建置。`ios-builds` 建 Release、做正式 app 和測試 app 的 archive，並在符合路徑時驗證 `check-archive.sh` 會拒絕不合格的 archive。`ios-card-proof-build` 打包模擬器的測試產物，`ios-card-proof` 搬到同版 macOS runner 跑遮罩檢查和假卡的首筆送出。Ubuntu 的 `ios-card-proof-verify` 驗證送件、遮罩證明和公開紀錄。`ios` 要求電路輸入準備、一般測試、封存、過卡建置、首筆送出和 Linux 重驗都成功。兩個模擬器工作失敗時各保留 Xcode 和 macOS 診斷一週。都只能讀。不引用任何 secret；快取只能還原、不能存（`cache-mode: read`，[快取](./caches.md)） |
 | [`workflows/ios-card-proof-nightly.yml`](../workflows/ios-card-proof-nightly.yml) | #1328 併回預設分支 `main` 後，才會每天台灣時間 02:23 排程執行，也從那時起才可手動觸發 | 跑遮罩檢查和假卡的完整九段流程，記錄記憶體用量，交給 Linux 重驗九筆公開紀錄。診斷可從執行頁下載，排程結果獨立於 PR 檢查。合併後由維護者停用並重新啟用這個工作流程，讓排程失敗通知寄給維護者（[通知信寄給誰](outside-check.md#通知信寄給誰)）。切換前完整九段只在本機跑，由維護者在 #1328 切換前跑一次並把結果附在 #1328（[本機指令](../../ios/docs/build-and-test.md#用假卡片過卡)）。權杖只能讀，快取只能還原 |
 | [`workflows/rerun-ios.yml`](../workflows/rerun-ios.yml) | `checks-ios.yml` 的一次執行結束時（`workflow_run`），跑的是 `main` 上的版本 | GitHub 沒有 macOS 的機器給 `ios-tests`、`ios-builds`、`ios-card-proof-build` 或 `ios-card-proof`、把它取消時，自動重跑一次沒通過的：`rerun` 一個工作（[iOS 的檢查沒分到機器時自動重跑一次](./rerun-ios.md)）。那個工作的 `GITHUB_TOKEN` 有 `actions: write`，只有它有；不取出 PR 的程式，不引用任何 secret，碰不到快取（`cache-mode: none`） |
 | [`workflows/checks-circuits.yml`](../workflows/checks-circuits.yml) | PR 改到電路的原始碼、編好的電路檔、驗證金鑰，或重建和電路的測試用到的其他檔時（`pull_request` 的 `paths`）；不在合併佇列裡跑 | 重建 G2、G3 的 circom 電路和 Spartan2 金鑰，核對見證來源並重播 circom 標準答案：`circuits` 一個工作（下面「`checks-circuits.yml`」）。只能讀，不引用任何 secret |
@@ -29,16 +29,16 @@
 
 **為什麼 `browser` 分開、只在有關的檔改了才跑**（#123）：這兩套測試在 GitHub 的 runner 上要約 16 分鐘（2026-11-20 在 #119 量的：`browser` 15 分 28 秒，`go` 1 分 56 秒，`typescript` 5 分 11 秒），是一次檢查的三分之二。只動文件、app 或 `server/` 的 PR 和它們無關，不必多等這 16 分鐘（那時這兩套測試配的是 Go 的舊後端，只動 `worker/` 的 PR 也不跑；#69 之後它們對 Worker 跑，`worker/` 有改就跑）。分開的時候程式庫還沒公開，Actions 的用量算在組織免費方案每月含的額度裡，用完就不能再跑；2026-11-21 公開之後，標準的 GitHub-hosted runner 在公開的程式庫不算用量（「The following usage remains free independently and does not reduce the included compute usage: Standard GitHub-hosted runners in public repositories」，[GitHub Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)），所以現在分開是為了時間，不是額度。`checks.yml` 的四個必要檢查在 PR 和合併佇列都由工作自己的 `if` 決定，詳見下面「必要檢查在 PR 和合併佇列都照路徑跳過」。
 
-**草稿 PR**（#1590）。`checks-browser.yml`、`checks-ios.yml` 和 `android-flow.yml` 仍按路徑觸發。草稿時略過建置、測試、彙整和留言。轉成可審會用 `ready_for_review` 重跑，轉回草稿會用 `converted_to_draft` 取消同一張 PR 還在跑的重工作。`checks.yml` 的必要檢查不看草稿狀態，合併佇列、推到 `main`、手動和每晚的流程維持原來的條件。
+**草稿 PR**（#1590）。`checks-browser.yml`、`checks-ios.yml` 和 `android-flow.yml` 仍按路徑觸發。草稿時略過建置、測試和彙整。轉成可審會用 `ready_for_review` 重跑，轉回草稿會用 `converted_to_draft` 取消同一張 PR 還在跑的重工作。`checks.yml` 的必要檢查不看草稿狀態，合併佇列、推到 `main`、手動和每晚的流程維持原來的條件。
 
 **瀏覽器測試依 PR 的檔案選擇**（#1034、#1590）。`changes` 取完整歷史，以 `git diff --name-only --no-renames -z BASE...HEAD` 列出整張 PR 的路徑，改名的兩端都算。[checks-browser.mjs](../workflows/checks-browser.mjs) 取各檔所需測試的聯集。只有用途明確的檔案才縮小範圍。
 
 | 路徑與依據 | 測試 | 截圖組 |
 | --- | --- | --- |
 | `web/src/`、過卡測試入口及情境、訪客頁的個別呈現檔。過卡測試啟動本機後端，兩半 UI 合起來才有全套過卡截圖 | `test:ui:1`、`test:ui:2`、`test:e2e`、`test:worker:pages` | `pages`、`card-proof` |
-| `studio/src/`、`studio/test/`、`studio/test-build/`、`studio/wrangler.jsonc` 和 `web/test/worker-studio*.ts`。由 `withStudio` 啟動設計師後台 | `test:worker:studio` | `studio` |
+| `studio/src/`、`studio/test/`、`studio/test-build/`、`studio/wrangler.jsonc`、`web/test/worker-studio*.ts`、`design/screens/studio.md` 和 `web/test/studio-widths.ts`。由 `withStudio` 啟動設計師後台 | `test:worker:studio` | `studio` |
 | `worker/admin-ui/`、管理頁專用的呈現檔和 `web/test/worker-admin.ts`。管理後台的測試啟動後端，設計師後台的審核頁另外測 | `test:worker:admin` | `maintainer`，管理頁的截圖在分片的 artifact |
-| 其他路徑、空清單、推到 `main` 或手動執行。設計師後台也用 `admin/frame.ts`、`style.ts` 和 `time.ts`，過卡測試設定遮罩時也會經過 `admin/redactions.ts` 和 `admin/pages.ts` 的 `cardProofsOf`。這些檔案、共用測試工具、`design/`、`protocol/`、鎖檔和瀏覽器工作流程都全跑 | 全部 | 全部 |
+| 其他路徑、空清單、推到 `main` 或手動執行。設計師後台也用 `admin/frame.ts`、`style.ts` 和 `time.ts`，過卡測試設定遮罩時也會經過 `admin/redactions.ts` 和 `admin/pages.ts` 的 `cardProofsOf`。這些檔案、共用測試工具、`design/` 內除設計師後台截圖清單以外的檔案、`protocol/`、鎖檔和瀏覽器工作流程都全跑 | 全部 | 全部 |
 
 全跑時仍用三台。第一台跑 UI 前半，第二台跑 UI 後半，第三台跑端到端、過卡與訪客頁、管理後台和設計師後台。只改後台就只用一台，也不用重建電路、WASM 和驗證器。管理後台的測試透過 `pagesWorld` 和 `publishCrl` 建立假清冊，仍須建置 `iamreal-crl-root`。未選到的測試不進矩陣。`browser` 等 `changes` 和矩陣都成功才整理截圖。路徑判斷失敗、已選的工作失敗、取消或跳過都不能通過。新增或更改跨組相依時要核對選擇腳本，無法確認時保留全跑。
 
@@ -69,9 +69,8 @@
 
 - 選出的測試都過之後，`browser` 跑 `pnpm screens <選出的組別> --last-run`，網站的截圖放成 artifact `screens-web`；`ios-tests` 的測試拍的放成 `screens-ios`。選出的組別少拍一張，`browser` 就失敗。runner 沒有中文字體，所以 `browser-tests`、`browser` 都先裝 `fonts-noto-cjk`
 - 合併之後在 `main` 上再跑一次，放的是 `main` 現在的樣子。這一次不取消正在跑的，排隊的只留最新的一個。它也是這兩套測試唯一在合併之後跑的一次：合併佇列不跑它們
-- `comment-web`、`comment-ios` 在 PR 上各留一則留言，連到那次執行的 artifact；之後的推送改同一則。`comment-web` 在檢查失敗時保留前一次的留言。`comment-ios` 在 #1377 期間會用同一則留言標出過卡或 Linux 驗證失敗。一般模擬器測試失敗時，警示連到工作流程的結果。這兩個工作是 PR 的檢查裡僅有的、權杖能寫的：只有 `pull-requests: write`，不取出程式庫、不用任何 action、只讀 GitHub 的工作結果，不拿其他工作的輸出，留言指令寫在工作流程檔裡。fork 來的 PR 權杖本來就只能讀，所以不跑；截圖在那次執行的頁面上
+- PR 說明的 Evidence 附該次執行連結。在執行頁面下方的 Artifacts 下載 `screens-web` 或 `screens-ios`。也可以從 PR 的 Checks 選擇瀏覽器或 iOS 檢查進入執行頁面。過卡及 Linux 重驗的結果見 `ios` 的工作摘要。
 - 沒有讓機器人開 PR 把截圖寫回 `main`：那要有 `contents: write` 的權杖，也要打開「Allow GitHub Actions to create and approve pull requests」
-- `worker/test/workflows.ts` 逐字寫著留言的整個工作（檢查的工作流程裡，只有這兩個工作的權杖能寫）；`worker/test/screens-comment.test.ts` 跑那一行 `gh api`（`gh` 換成假的）
 
 **`checks-ios.yml`：runner、Xcode、模擬器的來源。** 這三個值寫死在工作流程檔，來源是 GitHub 的 [actions/runner-images](https://github.com/actions/runner-images)（2026-12-03 讀）：
 
@@ -88,8 +87,8 @@
 
 - **什麼時候跑。** PR 改到下面任何一個檔時，三個步驟都跑：`ios/check-app.sh`、`ios/check-app-test.sh`、`ios/check-proving-key.py`、`ios/check-archive.sh`、`ios/check-archive-test.sh`、`ios/archive.sh`、`ios/Config/` 和 `ios/IamrealApp.xcodeproj/` 底下的檔、`ios/App/PrivacyInfo.xcprivacy`、`ios/App/Bridge.h`、`ios/Tests/Bridge.h`、`device-core/prover/src/lib.rs`、`device-core/include/iamreal_device_core_testing.h`（測試有兩案靠模擬器 Debug 的執行檔裡有 `idc_testing_session_open` 這個名稱，它寫在這兩個檔）、`checks-ios.yml`、`changed-paths.sh`、`worker/test/workflows.ts`、`worker/test/workflows.test.ts`。最後三個不在 `checks-ios.yml` 的 `paths` 裡，只改它們的 PR 不會觸發這個工作流程；PR 同時改到 `paths` 裡的檔時它們才算數。這個工作流程因為推到 `main` 或手動觸發而跑的時候，三個步驟每次都跑
 - **只跳過這三個步驟。** 模擬器的 Debug 和 Release 建置，以及手機的兩次 archive 每次都跑；`check-app.sh` 是建置的最後一個階段，`archive.sh` 做完 archive 會跑 `check-archive.sh`，所以這兩個檢查對實際建出來的 app 和 archive 每次都跑。步驟被跳過時工作的結果仍是成功，畫面上那三個步驟顯示被跳過
-- **怎麼決定。** 判斷的工作和腳本與 `checks.yml` 相同（下面「必要檢查在 PR 和合併佇列都照路徑跳過」）：`checks-ios.yml` 自己的 `changes` 工作在 Linux 上跑同一份 `changed-paths.sh`，清單（`worker/test/workflows.ts` 的 `IOS_REVERSE_TESTS_PATHS`）寫在它的 `env`，輸出是 `reverse-tests`。`ios-tests` 和 `ios-builds` 等它（`needs: changes`），三個步驟的 `if` 是「輸出不是 `false`」，所以只有腳本明確說不用跑時才跳過。`changes` 約十幾秒，`ios-card-proof-build` 可以同時開始
-- **`changes` 失敗時，`ios` 是失敗。** `ios-tests` 和 `ios-builds` 會被跳過。`ios` 要求三個 macOS 工作的結果都是 `success`（#1034）
+- **怎麼決定。** 判斷的工作和腳本與 `checks.yml` 相同（下面「必要檢查在 PR 和合併佇列都照路徑跳過」）：`checks-ios.yml` 自己的 `changes` 工作在 Linux 上跑同一份 `changed-paths.sh`，清單（`worker/test/workflows.ts` 的 `IOS_REVERSE_TESTS_PATHS`）寫在它的 `env`，輸出是 `reverse-tests`。`ios-tests` 和 `ios-builds` 直接讀這項輸出，只有腳本明確輸出 `false` 才跳過三個反向測試。Linux 上的 `ios-circuits` 等 `changes` 成功才準備[電路產物](caches.md#電路產物1379)，完成後 `ios-tests`、`ios-builds` 和 `ios-card-proof-build` 同時排隊
+- **`changes` 或 `ios-circuits` 失敗時，`ios` 也失敗。** 三個建置和後續過卡、Linux 重驗都會跳過。`ios` 要求 `ios-circuits` 和這五個工作都成功
 - **清單沒有列兩個檢查讀的每一個檔，代價是有一種失敗要到合併後才看得到。** `check-app.sh` 還讀 `ios/App/` 其他的原始碼、`device-core/` 其他的檔和 app 包進去的檔；這些列進去的話，會觸發這個工作流程的 PR 大多都要跑，省不到時間。所以 PR 改了其中一個檔、`check-app.sh` 照樣通過、測試的某一案卻不成立時，PR 階段是綠的，合併後 `main` 上那一次 `checks-ios.yml` 才在 `check-app-test.sh` 那一步失敗。已經知道的兩種情形，清單都涵蓋了：把測試靠的 `idc_testing_session_open` 改名，要改清單裡 `device-core/` 的那兩個檔；改 app 用到哪些要申報理由的 API，因為 `check-app.sh` 要求申報的和用到的一樣，一定要改 `ios/App/PrivacyInfo.xcprivacy`。清單沒列的檔裡還有沒有這樣的情形，沒有逐一查過。合併後才失敗時，`main` 上的 app 仍然通過 `check-app.sh`，要修的是測試或檢查：從失敗的那一步找出是哪一案（它印 `not ok` 和那一案的名稱）。印的是檢查說的話和期待的不同，就把 `check-app-test.sh` 期待的訊息改成現在的訊息；印的是 `check-app.sh passed it`，表示那一案改壞的東西檢查已經擋不下，要修 `check-app.sh` 或那一案。修的 PR 改到這兩個檔之一，三個步驟會跑。改 `check-app.sh` 讀的東西、又不想等到合併後才發現時，可以先在本機跑 `./check-app-test.sh`（`ios/docs/build-and-test.md`）
 
 `worker/test/workflows.ts` 的規則擋下 `changes` 拿到的清單和規則裡寫的不同（包括少一項）。`workflows.test.ts` 讀 `checks-ios.yml`，核對 `ios-tests` 和 `ios-builds` 都等 `changes`，三個反向測試依同一個條件決定是否執行，並用 `checks-ios.yml` 裡的清單實際跑 `changed-paths.sh`。
@@ -116,7 +115,7 @@
 
 **`typescript` 的檢查分三份同時跑**（#1070）。還是一個工作的時候，它是四個必要檢查裡最久的：以 2026-12-05 最近 20 次 PR 上的執行計算，它的中位數是 614 秒，`android` 是 444 秒；其中 `worker/` 的測試一步占大半：較慢的[這一次](https://github.com/iamreal-tw/iamreal/actions/runs/47500481871/job/145614347042)整個工作 14 分 59 秒，這一步就占 717 秒（89 個測試檔）。群組改到 `typescript` 清單中的檔時，佇列會重跑這一項。
 
-- **只改設計師後台或管理後台時怎麼分。** `changes` 成功而且明確選出 `studio`、`admin` 或 `both` 時，三份分攤相關測試。設計師後台跑 studio 的型別檢查和全部測試，管理後台跑 worker 的型別檢查和管理測試（含遮蔽紀錄的 Go 重驗），兩邊都改或改到共用的頁框就兩邊都跑。兩個 Worker 的上架、下架、限制重新上架和文案等契約測試兩種改動都跑。改到兩者專用的瀏覽器測試也檢查 web 的型別。瀏覽器測試本身仍由 `checks-browser.yml` 決定。
+- **只改設計師後台或管理後台時怎麼分。** `changes` 成功而且明確選出 `studio`、`admin` 或 `both` 時，三份分攤相關測試。設計師後台跑 studio 的型別檢查和全部測試，管理後台跑 worker 的型別檢查和管理測試（含遮蔽紀錄的 Go 重驗），兩邊都改或改到共用的頁框就兩邊都跑。兩個 Worker 的上架、下架、限制重新上架和文案等契約測試兩種改動都跑。改到兩者專用的瀏覽器測試也檢查 web 的型別。只改[設計師後台截圖清單](../../design/screens/studio.md)時，跑設計師後台的檢查。改到 `web/test/studio-widths.ts` 也要檢查 web 型別。共用的 `design/screens/README.md` 和 `web/test/screen-list.ts` 仍依四份路徑清單判斷。瀏覽器測試本身仍由 `checks-browser.yml` 決定。
 - **其餘情況怎麼分。** `typescript-parts` 分成三份，各在一台 runner 上跑。每一份跑 `worker/` 測試檔的三分之一：指令是 `worker/package.json` 的 `test` 加上參數 `--test-shard=<第幾份>/3`，Node 把測試檔照檔名排序，第 i 份分到排在第 i、i+3、i+6… 個的檔，所以每個檔恰好由一份跑（[Node 的 `--test-shard`](https://nodejs.org/docs/latest-v22.x/api/cli.html#--test-shard)）。原本同一個工作裡的其他檢查（四個套件的型別檢查，`protocol/`、`studio/`、`web/` 的測試）各寫在其中一份，在那一份的 `worker/` 測試之前跑。本機的 `pnpm test` 不變，還是一次跑全部
 - **少一份就不算通過。** `typescript` 是 `main` 要求的那個檢查，名稱不變。它等 `typescript-parts` 結束才跑，有一份失敗、被取消或被跳過，它就失敗，不會跟著被跳過。一份失敗時其他兩份照樣跑完（`fail-fast: false`），重跑時可以只重跑失敗的那一份
 - **兩個工作一起執行或跳過。** `typescript-parts` 和 `typescript` 讀同一個 `changes` 輸出。PR 或合併群組只要改到清單裡的檔，兩個工作就都執行。`changes` 失敗時，三份檢查照跑，由 `typescript` 回報結果。
@@ -130,7 +129,7 @@
 **清單的涵蓋測試和它看不到的。** 和 `BROWSER_PATHS` 一樣，測試只是多一層提醒：它讀原始碼，找出寫得出來的路徑，確認都在清單裡。某個檔案若只列在部分相關檢查的清單，PR 和佇列都可能略過漏列的那一項。`main` 合併後的完整檢查仍會執行這一項。檢查新增讀取的路徑時，要把它加進清單。
 
 - **根目錄的設定檔**：上面那七個是手寫的，涵蓋測試不看。工具會自己往上層目錄找的其他設定檔（例如根目錄的 `rust-toolchain.toml`、`tsconfig.json`、`.tool-versions`），加的人要自己加進清單。子目錄裡的同類檔，只有整個目錄在清單裡的檢查才涵蓋：`typescript` 有 `protocol/**`、`worker/**`、`web/**`（例如 `web/.npmrc`），`device-core`、`android` 有 `device-core/**`（例如 `device-core/rust-toolchain.toml`）。`go` 的清單列入根目錄的 pnpm 設定與各 workspace 的 `package.json`。子目錄中其他會影響安裝的設定，需要依實際讀取的路徑另列。
-- **`go`**：`go list` 列出的每個套件的目錄，加上 Go 原始碼裡以 `../` 開頭的字串和 `filepath.Join("..", …)` 指到的檔（測試讀的 `spec/`、`design/copy/`、一份 ADR）。Go 工作從根目錄以 `pnpm install --frozen-lockfile` 搭配套件篩選，為 Container 測試安裝 `iamreal-protocol`、`iamreal-studio`、`iamreal-web` 及 `iamreal-worker`。`workflows.test.ts` 仍從 `pnpm-workspace.yaml` 讀出五個 workspace，確認每個在根目錄跑 `pnpm install` 的檢查清單都涵蓋這五份 `package.json`，包括 `circuits/package.json`。Container 實證會啟動 Worker 測試版，因此清單也涵蓋 `worker/src/`、`worker/site/`、建置與測試輔助檔及它讀到的設計檔。涵蓋測試看不到用其他方式拼出的路徑，以及測試從環境變數拿到的路徑。
+- **`go`**：`go list` 列出的每個套件的目錄，加上 Go 原始碼裡以 `../` 開頭的字串和 `filepath.Join("..", …)` 指到的檔（測試讀的 `spec/`、`design/copy/`、一份 ADR）。Go 工作從根目錄以 `pnpm install --frozen-lockfile` 搭配套件篩選，為 Container 測試安裝 `iamreal-protocol`、`iamreal-studio`、`iamreal-web` 及 `iamreal-worker`。`workflows.test.ts` 仍從 `pnpm-workspace.yaml` 讀出五個 workspace，確認每個在根目錄跑 `pnpm install` 的檢查清單都涵蓋這五份 `package.json`，包括 `circuits/package.json`。Container 實證會啟動 Worker 測試版，因此清單也涵蓋 `worker/src/`、`worker/site/`、建置與測試輔助檔及它讀到的設計檔。契約測試從 `go-container` 的 TypeScript 指令、`check-container.sh` 的測試清單和 Worker 測試版入口，沿相對路徑的匯入核對 `GO_PATHS`，含路徑寫成字串的動態匯入。涵蓋測試看不到用其他方式拼出的路徑，以及測試從環境變數拿到的路徑。
 - **`typescript`**：`protocol/`、`worker/`、`web/` 每個有進版本控制的原始碼，找得到的寫法和 `BROWSER_PATHS` 的相同（import、`join(…)`、`new URL(…)`、`"go", […]`），`join` 的第一個參數認 `REPO`、`repo`、`WORKER_DIR`、`web`、`here` 這幾個名字；它們用到的 Go 套件再照 `go` 的做法找。看不到的也相同，另外看不到 `new URL` 只寫到根目錄的（`` `../../${path}` ``）。
 - **`device-core`**：Rust 裡的 `repo_file("…")`、`vectors("…")`、`.join("../…")`、`include_str!`、`include_bytes!`，和 `Cargo.toml` 的 `path = "…"`。測試在執行時讀檔。涵蓋測試找不到 `build.rs` 或相依套件的巨集在編譯時讀的檔案，也找不到用 `format!` 以外的方式拼出的路徑。`device-core/**` 涵蓋整個目錄。讀到外部檔案時，要把路徑加進清單。清單裡另外有 `workflows/cache.yml`：它的雜湊在這個工作還原的快取的鍵裡（[快取](./caches.md)），改它的 PR 會讓這個工作從零編一次。`android` 的清單也一樣，另外還有 `workflows/gradle-retry.sh`：它跑 Gradle 的那一步經過這個腳本（[Gradle 拿不到外掛或程式庫時重跑](./gradle-retry.md)）。這一項有規則看著：`worker/test/workflows.ts` 從每個工作的快取的鍵讀出 `hashFiles(…)` 列的檔，每一個都要在那個工作的清單裡。
 - **`android`** 由 `circuits/card-proof/` 重建兩代電路和金鑰，Gradle 核對打包的見證資料和未壓縮金鑰。建置還會讀 `android/`、`device-core/`、`circuits/sha256.sh`、電路的驗證規格和共用設計檔。單元測試讀 `spec/vectors/` 的標準答案，也讀 `design/tokens.json`、`design/face-contract.json` 和 `design/screens/proof-og-image-over.png`。
@@ -189,10 +188,10 @@
 
 說明如何在本機執行檢查工作流程的規則。見 [`docs/local-checks.md`](local-checks.md)。
 
+## 主線驗證失敗時怎麼處理（#1603）
+
+[失敗處理手冊](verified-recovery.md) 說明何時再驗一次、何時退回變更，以及如何確認兩個測試站各用哪一版。
+
 ## 主線完整驗證清單（#1597）
 
-[主線完整驗證清單](verified-checklist.md) 列出同一提交必須通過的工作、情境和電路冷重建條件，以及如何重播舊版清單。
-
-## 主線驗證失敗時的定位與人工復原（#1603）
-
-[定位與人工復原手冊](verified-recovery.md) 說明如何查回失敗的執行、找出受影響的 PR，並確認何時能恢復合併與部署。
+[主線完整驗證清單](verified-checklist.md) 列出同一提交必須通過的工作、情境和電路冷重建條件、候選入口（#1601），以及如何重播舊版清單。

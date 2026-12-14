@@ -15,6 +15,40 @@
 - **PR 上的清單**（`worker/test/workflows.ts` 的 `ANDROID_FLOW_PATHS`）是 `checks.yml` 的 `android` 自己的路徑（不含[每一份清單都有的](README.md)路徑），加上啟動這套測試的檔。`design/copy/` 只列 `app.json`、`card-proof.json`：app 包進去的、這套測試讀的都只有這兩個檔，所以只改網站的字不會跑。app 的單元測試另外讀 `app.md`、`card-proof/1-before.md`，由必要檢查 `android` 跑，那一份清單照舊是整個 `design/copy/`。後端（`worker/`）不在裡面：後端的改動大多和 app 無關；和 app 有關的，合併之後在 `main` 上的那一次執行會測到
 - **契約測試。** `worker/test/workflows.ts` 檢查權杖、觸發條件和快取權限。`worker/test/workflows.test.ts` 也執行 artifact 的核對程式，檢查建置、測試與彙總工作的依賴。其餘步驟由改動者和審查者逐行看
 
+### 同一提交的兩種用途（#1600）
+
+App 上傳前查的是 [`full-flow`](full-flow.md)。其中 Android 的結果只採認本庫 `main` 的 push 在同一提交啟動的 `android-flow.yml`。共同驗證即使在同一提交補跑全部八份，也不能代替這次 push。原執行缺席或取消，補驗成功仍不會產生成功的 `full-flow`。原執行失敗，補驗也不能蓋過失敗。
+
+共同驗證的父流程（#1602）要在同一併行群組內依序做決定。從可信的工作目錄執行下列指令，`S` 和 `MAIN` 分別是這一輪固定的候選提交與主線上限，兩者都要給完整 SHA。`VERSION` 是 S 的清單版本。只有定期對帳才加 `--reconcile`。
+
+```sh
+node --experimental-strip-types .github/workflows/verified-android.ts "$S" "$MAIN" "$VERSION"
+```
+
+指令以 `verified-commit.sh android`（#1599）查證兩種來源。查證端按 S 的 `worker/test/verified-checklist.json` 裡的 `workflows["android-flow.yml"]` 核對同一 attempt 的工作和步驟。兩個建置、八片和彙整都要成功。彙整要通過 `Every part passed` 和 `The parts are the whole flow`，後者核對每段恰好一次。缺查證指令、清單或可回查的來源就停止。
+
+父流程讀回傳 JSON 的 `action`，保留整份回應。決策只適用於 `query=android` 的這個 `main`、`sha` 和 `version`。`evidence` 保留查證端的原生與補驗結果。只有 `use` 才有 `workflows["android-flow.yml"]` 分項，列出 `state`、`reason` 和實際採認的 `sources`。
+
+| action | 父流程怎麼做 |
+| --- | --- |
+| `use` | `source=push` 代表原生，`source=supplement` 代表補驗。從 Android 分項的 `sources` 留下 run ID、attempt 和連結 |
+| `supplement` | 只呼叫一次同庫的 `./.github/workflows/android-flow.yml`，傳 `candidate: S`。父流程依補驗工作的結果完成本輪，不能再補一次 |
+| `stop` 或指令失敗 | 不放行。不重跑，不改用另一個提交 |
+
+演練時，父流程把回傳的 `android` 寫進 `verified-plan` 步驟。採用原生結果時填 `android=<run_id>.<attempt>`，補驗時填 `android=supplement`。要看 `action` 才知道是否需要呼叫。已採用過的補驗不能再啟動一次。
+
+只有本輪第一次執行，由唯一正在跑的 `verified-plan` 自查時，查證端才可能排除本輪尚未啟動的補驗。查證端會比對 GitHub Actions 環境與 API 紀錄。呼叫者不能指定排除哪一輪。演練須核實所有補驗工作都依賴 `verified-plan`。父流程不能等自己的執行結束。父流程完成後，由外部查證者以 `exact` 確認整輪結果。
+
+查詢失敗時，即使指令成功讀到 `{"query":"android","error":{"code":"api_error"}}`，仍回 `stop`，以 `error.code` 作為 `reason`。這個回應沒有可採認的來源。
+
+完整查證由 `verified-commit.sh` 負責。它的 `latest` 在主線上限內選版，`exact` 固定查指定的 S。完整回應頂層的 `sources` 屬於整輪驗證，與 Android 分項的執行可以不同。部署前仍須重新核對同版 `exact` 的完整結果，不能用 Android 分項或 `latest` 代替。Android 決策也不接受這兩種完整回應作為原生查詢結果。
+
+正式入口未登記時，補驗查詢回 `unknown / unregistered_workflow`。即使原生成功，共同驗證也要停下。缺少可信的保存期或索引進度證據時，查無執行只代表 `unknown / insufficient_evidence`。查到前後兩次推送、連續查到空頁或加上 `--reconcile` 都不能據此補驗。
+
+每次查詢上限一分鐘。原生或補驗還在跑就隔一分鐘再查，總共最多查 61 次。只有能證實原生尚未開始就被取代，或對帳已核實該版沒有原生執行，且歷次均未補過，才立即複查。兩次依據一致才可補驗。[這次取消](https://github.com/iamreal-tw/iamreal/actions/runs/49111782557) 即使沒有工作，也查不到取消原因，不能補驗。
+
+補驗工作屬於呼叫者的執行。每個工作都要確認 `Verify Android checkout <S>` 成功，避免把排程當下的主線版本誤認為 S。分片報告依 S 和 attempt 分開。實際接上父流程前，須以演練核對呼叫者的工作名稱 `android-flow.yml / <工作名>`、步驟和執行來源。演練本身不授予資格。
+
 ### 耗時
 
 整合分支的 PR 上，八份各自建置時整次執行約 36 分 34 秒。改用共用成品後為 32 分 19 秒，含排隊、成品傳輸和彙總。兩次合計的 runner 用量分別為 237.75 和 123.82 分鐘，按各工作的執行時間加總。改後的瓶頸是 `build-app` 的電路重建（513 秒）和第 4 份的測試本體（957 秒）。 [改前 run 48717274314](https://github.com/iamreal-tw/iamreal/actions/runs/48717274314) · [改後 run 48728297844](https://github.com/iamreal-tw/iamreal/actions/runs/48728297844)

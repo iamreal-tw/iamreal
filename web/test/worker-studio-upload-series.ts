@@ -1,12 +1,13 @@
 // Run with node --experimental-strip-types web/test/worker-studio-upload-series.ts.
 import assert from "node:assert/strict";
+import { withCleanup } from "./e2e/cdp.ts";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { mailedCode } from "../../studio/test/harness.ts";
 import { block } from "../../worker/test/copy.ts";
 import { darkPicture, lightPicture } from "../../worker/test/face-pictures.ts";
-import { STUDIO_DESKTOP_WIDTHS } from "./screen-list.ts";
+import { STUDIO_DESKTOP_WIDTHS } from "./studio-widths.ts";
 import { ALICE, loads, register, waitForWorkEditor, waitForWorkSave, withStudio, workRevision, type StudioBrowser } from "./worker-studio-browser.ts";
 
 const SELECT = "#upload-series";
@@ -94,14 +95,14 @@ async function exercise(ctx: StudioBrowser) {
       ? page.send("Fetch.failRequest", { requestId, errorReason: "ConnectionClosed" })
       : page.send("Fetch.continueRequest", { requestId }));
   });
-  try {
+  await withCleanup(async () => {
     await page.click(SEND);
     await hasDrafts(2);
     await Promise.all(pending);
-  } finally {
+  }, async () => {
     off();
     await page.send("Fetch.disable");
-  }
+  });
   assert.equal(seen, 3);
   const partial = await page.text(SUMMARY);
   assert.equal(partial, batchCopy[19]);
@@ -144,7 +145,7 @@ async function exercise(ctx: StudioBrowser) {
   const entry = `[data-upload-series="${series!.id}"]`;
   await page.eval(`document.querySelector(${JSON.stringify(entry)}).focus()`);
   await keyPress("Enter", 13);
-  assert.ok(await visible(`${SELECT}:focus-visible`));
+  await page.waitForFocus(`${SELECT}:focus-visible`);
   assert.equal(await page.eval(`document.querySelector("${SELECT}").value`), series!.id);
   assert.equal(await page.text(entry), copy[0]);
   assert.equal(await page.eval(`document.querySelector(${JSON.stringify(entry)}).getAttribute("aria-label")`), copy[1]);

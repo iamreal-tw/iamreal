@@ -25,6 +25,11 @@ if (HALF === undefined) {
 if ((HALF !== "1" && HALF !== "2") || process.argv.length > 3) throw new Error("test/e2e/ui.ts [1|2]: which half of the test, both without one");
 /** The half that what follows is in, in the order ../ui.ts loads the files. It is set between the steps; the other half's steps and days are not gone through. */
 export const run: { half: "1" | "2" | "both" } = { half: "1" };
+/** Only phase names cross the test runner's IPC channel, never page contents. */
+export function checkpoint(phase: string): void {
+  if (HALF === "2") process.send?.(phase);
+}
+
 export const inThisHalf = (): boolean => run.half === "both" || run.half === HALF;
 export const out = join(web, "test-output", "ui", HALF);
 export const PIN = "834271";

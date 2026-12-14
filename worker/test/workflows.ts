@@ -26,9 +26,7 @@
 // Level two, the workflows that only run checks, on pull requests and on
 // main: what their jobs run is not written here. They are read by the same
 // reader and held to this: no line with the word "secrets"; a token that can
-// only read (the two jobs that comment on a pull request with the link to
-// its screens can write to pull requests, run none of its code, and are
-// written here exactly: `screensComment`); every action one of a short list
+// only read; every action one of a short list
 // at a fixed commit; no pull_request_target; only cache.yml can save a
 // cache, and only on a push to an allowed branch; the checks main requires are there
 // under their ids; the paths they run by are the lists written here.
@@ -464,13 +462,14 @@ export const GRADLE_VERSION = "9.9.1";
 export const GRADLE_DISTRIBUTION_SHA256 = "d8a18a7a841dd5df825d35a685fad6f2d7f12ac0c280e57b67c27b4a520ba228";
 export const GRADLE_WRAPPER_JAR_SHA256 = "621008afc4f5d59357fcf06ffa644dd5aade5e091bdc363742710445f73cdaf8";
 
+const deployArtifact = (name: string): string => name + "-${{ env.DEPLOY_SHA }}-${{ github.run_id }}-${{ github.run_attempt }}";
 /** What each action may be given, exactly. */
 const WITH: Readonly<Record<string, YamlMap>> = {
   "actions/checkout": { "persist-credentials": "false" },
   "actions/setup-node": { "node-version": NODE_VERSION, "package-manager-cache": "false" },
   "actions/setup-go": { "go-version-file": "go.mod", cache: "false" },
-  "actions/upload-artifact": { name: "worker-build", path: "${{ runner.temp }}/worker-build", "if-no-files-found": "error" },
-  "actions/download-artifact": { name: "worker-build", path: "${{ runner.temp }}/worker-build" },
+  "actions/upload-artifact": { name: deployArtifact("worker-build"), path: "${{ runner.temp }}/worker-build", "if-no-files-found": "error" },
+  "actions/download-artifact": { name: deployArtifact("worker-build"), path: "${{ runner.temp }}/worker-build" },
 };
 
 /**
@@ -480,65 +479,12 @@ const WITH: Readonly<Record<string, YamlMap>> = {
  * its own, where wrangler finds it among the files of Static Assets
  * (wrangler.jsonc, `assets.directory`).
  */
-const PROOF_PAGE_ARTIFACT: YamlMap = { name: "proof-page", path: "worker/site/proof" };
+const PROOF_PAGE_ARTIFACT: YamlMap = { name: deployArtifact("proof-page"), path: "worker/site/proof" };
 
-/**
- * The screens (#859): the browser tests and the iOS check keep the screens
- * they take as an artifact, on a pull request and, after a merge, on main
- * (design/screens/README.md). For each: the job that takes them, what the
- * comment on the pull request calls them, and the directory kept. The iOS
- * one is the job that passes when the job that takes them and the other have.
- */
-const SCREENS = {
-  web: { job: "browser", what: "Screens of the website", path: "${{ runner.temp }}/screens-web" },
-  ios: { job: "ios", what: "Screens of the iPhone app", path: "web/test-output/app/screens-ios" },
-} as const;
-type Screens = keyof typeof SCREENS;
-/**
- * The job that says on a pull request where its screens are, exactly. The
- * two of them are the only jobs of a pull request's checks with a token that
- * can write, so each has what a job with such a token must have: no checkout, no action, no code
- * of the pull request; no outputs from another job, only GitHub's job results;
- * and permission for pull requests alone ("If you specify the access for any
- * of these permissions, all of those that are not specified are set to
- * none", https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#permissions).
- * The values it is given are GitHub's own (a number, a commit, a run's ID),
- * in its env, never in the command. On a pull request from a fork the token
- * could not write whatever the file says, and the job does not run.
- *
- * The mark is after the text: a line that starts with an HTML comment is
- * HTML to the end in GitHub's Markdown, and its link is not a link.
- */
-export const SCREENS_COMMENT_RUN =
-  'id=$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --jq \'.[] | select(.user.login == "github-actions[bot]" and (.body | contains(env.MARK))) | .id\') && if [ -n "$id" ]; then gh api --silent --method PATCH "repos/$GITHUB_REPOSITORY/issues/comments/${id%%[!0-9]*}" --raw-field "body=$BODY $MARK"; else gh api --silent "repos/$GITHUB_REPOSITORY/issues/$NUMBER/comments" --raw-field "body=$BODY $MARK"; fi';
 export const IOS_PROOF_RESULTS = {
   CARD_PROOF: "${{ needs.ios-card-proof.result }}",
   PROOF_VERIFICATION: "${{ needs.ios-card-proof-verify.result }}",
 };
-export const IOS_SCREENS_COMMENT_RUN = String.raw`if [ "$SCREENSHOTS" != success ]; then BODY="[iOS workflow run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)"; fi; if [ "$CARD_PROOF" != success ] || [ "$PROOF_VERIFICATION" != success ]; then BODY=$(printf '%s\n\nios-card-proof %s / ios-card-proof-verify %s' "$BODY" "$CARD_PROOF" "$PROOF_VERIFICATION"); fi; ${SCREENS_COMMENT_RUN}`;
-const sameRepositoryPullRequest = "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository";
-const screensComment = (kind: Screens): YamlMap => ({
-  needs: kind === "ios" ? ["ios", "ios-tests", "ios-card-proof", "ios-card-proof-verify"] : SCREENS[kind].job,
-  if: kind === "ios"
-    ? `always() && github.event.pull_request.draft != true && !cancelled() && ${sameRepositoryPullRequest} && (needs.ios.result == 'success' || needs.ios-card-proof.result != 'success' || needs.ios-card-proof-verify.result != 'success')`
-    : sameRepositoryPullRequest,
-  "runs-on": "ubuntu-24.04",
-  "timeout-minutes": "5",
-  permissions: { "pull-requests": "write" },
-  steps: [
-    {
-      name: "Comment on the pull request",
-      env: {
-        GH_TOKEN: "${{ github.token }}",
-        NUMBER: "${{ github.event.pull_request.number }}",
-        MARK: `<!-- screens-${kind} -->`,
-        BODY: `${SCREENS[kind].what} at \${{ github.event.pull_request.head.sha }}: [screens-${kind}](\${{ github.server_url }}/\${{ github.repository }}/actions/runs/\${{ github.run_id }}#artifacts), under Artifacts at the end of the page (design/screens/README.md).`,
-        ...(kind === "ios" ? { SCREENSHOTS: "${{ needs.ios-tests.result }}", ...IOS_PROOF_RESULTS } : {}),
-      },
-      run: kind === "ios" ? IOS_SCREENS_COMMENT_RUN : SCREENS_COMMENT_RUN,
-    },
-  ],
-});
 
 const uses = (action: string): string => `${action}@${ACTIONS[action]!.sha}`;
 const step = (action: string): YamlMap => ({ uses: uses(action), with: WITH[action]! });
@@ -559,7 +505,8 @@ const step = (action: string): YamlMap => ({ uses: uses(action), with: WITH[acti
  * cache service with the job's own token, without any action
  * (https://adnanthekhan.com/2024/12/21/cacheract-the-monster-in-your-build-cache/).
  * "Job-level settings override workflow-level settings" (the changelog), so
- * `cache-mode` anywhere below the top level is a problem. A mode left out is
+ * reject all overrides except the rehearsal circuit call narrowing read to
+ * none. The job and call are checked together. A mode left out is
  * a problem too: "If you omit `cache-mode`, a `read` or `write` default is
  * used based on the trigger type" (the syntax page).
  *
@@ -585,7 +532,8 @@ export const CACHE_WORKFLOW = "cache.yml";
 export const IOS_NIGHTLY_WORKFLOW = "ios-card-proof-nightly.yml";
 const IOS_NIGHTLY_ON: Yaml = { schedule: [{ cron: "23 18 * * *" }], workflow_dispatch: null };
 
-export const CACHE_MODE: Readonly<Record<string, "read" | "write">> = { "android-flow.yml": "read", "checks.yml": "read", "checks-browser.yml": "read", "checks-ios.yml": "read", [IOS_NIGHTLY_WORKFLOW]: "read", [CACHE_WORKFLOW]: "write" };
+export const REHEARSAL = "checks-verified.yml";
+export const CACHE_MODE: Readonly<Record<string, "read" | "write">> = { [REHEARSAL]: "read", "android-flow.yml": "read", "checks.yml": "read", "checks-browser.yml": "read", "checks-ios.yml": "read", [IOS_NIGHTLY_WORKFLOW]: "read", [CACHE_WORKFLOW]: "write" };
 const cacheMode = (file: string): "read" | "write" | "none" => CACHE_MODE[file] ?? "none";
 const CACHE_RESTORE = "actions/cache/restore";
 
@@ -646,12 +594,35 @@ export const IOS_REVERSE_TESTS_PATHS: readonly string[] = [
  * The line of the upload step: the arguments of `uploadArgs` (scripts/deploy.ts), with wrangler kept quiet, and
  * what it prints of the Worker's settings at Cloudflare without their values (`hidingRemoteValues`).
  */
-const CONTAINER_UPLOAD = "set -e -o pipefail; [[ \"$CLOUDFLARE_ACCOUNT_ID\" =~ ^[a-f0-9]{32}$ ]]; image=\"iamreal-proof-verifier:$GITHUB_SHA\"; repository=\"registry.cloudflare.com/$CLOUDFLARE_ACCOUNT_ID/iamreal-proof-verifier\"; WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true node_modules/.bin/wrangler containers push \"$image\" --env-file=/dev/null; digests=$(docker image inspect --format '{{join .RepoDigests \"\\n\"}}' \"$repository:$GITHUB_SHA\"); reference=$(printf '%s\\n' \"$digests\" | awk -v prefix=\"$repository@\" 'index($0, prefix) == 1'); if ! [[ \"$reference\" == \"$repository@\"* && \"${reference#*@}\" =~ ^sha256:[a-f0-9]{64}$ ]]; then printf \"%s\\n\" \"Expected one manifest digest for the pushed proof Container\" >&2; exit 1; fi; sed \"s|\\\"\\./container\\.Dockerfile\\\"|\\\"$reference\\\"|\" wrangler.jsonc > wrangler-upload.jsonc; grep -Fq \"\\\"$reference\\\"\" wrangler-upload.jsonc; ";
+const CONTAINER_UPLOAD = "set -e -o pipefail; [[ \"$CLOUDFLARE_ACCOUNT_ID\" =~ ^[a-f0-9]{32}$ ]]; image=\"iamreal-proof-verifier:$DEPLOY_SHA\"; repository=\"registry.cloudflare.com/$CLOUDFLARE_ACCOUNT_ID/iamreal-proof-verifier\"; WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true node_modules/.bin/wrangler containers push \"$image\" --env-file=/dev/null; digests=$(docker image inspect --format '{{join .RepoDigests \"\\n\"}}' \"$repository:$DEPLOY_SHA\"); reference=$(printf '%s\\n' \"$digests\" | awk -v prefix=\"$repository@\" 'index($0, prefix) == 1'); if ! [[ \"$reference\" == \"$repository@\"* && \"${reference#*@}\" =~ ^sha256:[a-f0-9]{64}$ ]]; then printf \"%s\\n\" \"Expected one manifest digest for the pushed proof Container\" >&2; exit 1; fi; sed \"s|\\\"\\./container\\.Dockerfile\\\"|\\\"$reference\\\"|\" wrangler.jsonc > wrangler-upload.jsonc; grep -Fq \"\\\"$reference\\\"\" wrangler-upload.jsonc; ";
 export const UPLOAD = CONTAINER_UPLOAD + hidingRemoteValues(
   `${Object.entries(WRANGLER_QUIET)
     .map(([k, v]) => `${k}=${v}`)
     .join(" ")} node_modules/.bin/wrangler ${uploadArgs('"$RUNNER_TEMP/worker-build/index.js"', "wrangler-upload.jsonc").join(" ")}`,
 ).replace(/^set -o pipefail; /, "");
+
+const deployEnv = { DEPLOY_SHA: "${{ github.event_name == 'push' && github.sha || inputs.verified_sha }}" };
+const deployGate = "github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'iamreal-tw/iamreal'";
+const deployCheckout: YamlMap[] = [
+  { uses: uses("actions/checkout"), with: { "persist-credentials": "false", ref: "${{ env.DEPLOY_SHA }}" } },
+  { name: "Check the deployment commit", id: "source", run: "test \"${#DEPLOY_SHA}\" = 40 && [[ \"$DEPLOY_SHA\" =~ ^[0-9a-f]+$ ]] && test \"$(git rev-parse HEAD)\" = \"$DEPLOY_SHA\"" },
+];
+
+const receiptSteps = (site: string): YamlMap[] => [
+  {
+    name: "Record the test deployment",
+    id: "receipt",
+    if: "always() && steps.source.outcome == 'success'",
+    env: { UPLOAD_RESULT: "${{ steps.upload.outcome }}", NOT_CONFIGURED: "${{ steps.upload.outputs.not_configured }}" },
+    run: 'bash .github/workflows/test-deploy-evidence.sh record ' + site + ' > "$RUNNER_TEMP/receipt.json"',
+  },
+  {
+    uses: uses("actions/upload-artifact"),
+    name: "Keep the test deployment receipt",
+    if: "always() && steps.receipt.outcome == 'success'",
+    with: { name: deployArtifact("receipt-" + site), path: "${{ runner.temp }}/receipt.json", "if-no-files-found": "error" },
+  },
+];
 
 /** The deploy workflow's jobs, exactly. */
 export const DEPLOY_JOBS: YamlMap = {
@@ -659,38 +630,39 @@ export const DEPLOY_JOBS: YamlMap = {
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": "45",
     steps: [
-      step("actions/checkout"),
+      ...deployCheckout,
       step("actions/setup-node"),
       { name: "Install pnpm", run: INSTALL_PNPM },
       { run: "pnpm install --frozen-lockfile" },
       { name: "Build the card proof page and the Worker, and check both builds", "working-directory": "worker", run: 'node --experimental-strip-types scripts/build-deploy.ts "$RUNNER_TEMP/worker-build"' },
       { name: "Install the pinned Rust toolchain", run: "rustup toolchain install 1.99.1 --profile minimal" },
-      { name: "Build the proof and CRL tree Container", run: "verifier/spartan-verify/rebuild-keys.sh \"$RUNNER_TEMP/card-proof\" && node --experimental-strip-types worker/scripts/build-container.ts \"$RUNNER_TEMP/card-proof/vk\" \"iamreal-proof-verifier:$GITHUB_SHA\" && docker save \"iamreal-proof-verifier:$GITHUB_SHA\" -o \"$RUNNER_TEMP/proof-container.tar\"" },
+      { name: "Build the proof and CRL tree Container", run: "verifier/spartan-verify/rebuild-keys.sh \"$RUNNER_TEMP/card-proof\" && node --experimental-strip-types worker/scripts/build-container.ts \"$RUNNER_TEMP/card-proof/vk\" \"iamreal-proof-verifier:$DEPLOY_SHA\" && docker save \"iamreal-proof-verifier:$DEPLOY_SHA\" -o \"$RUNNER_TEMP/proof-container.tar\"" },
       { name: "Pack the rebuilt web proving keys", run: 'gzip --version && node --experimental-strip-types worker/scripts/proving-keys.ts pack "$RUNNER_TEMP/card-proof" "$RUNNER_TEMP/proving-keys"' },
-      { uses: uses("actions/upload-artifact"), with: { name: "proving-keys", path: "${{ runner.temp }}/proving-keys", "if-no-files-found": "error", "compression-level": "0" } },
-      { uses: uses("actions/upload-artifact"), with: { name: "proof-container", path: "${{ runner.temp }}/proof-container.tar", "if-no-files-found": "error" } },
+      { uses: uses("actions/upload-artifact"), with: { name: deployArtifact("proving-keys"), path: "${{ runner.temp }}/proving-keys", "if-no-files-found": "error", "compression-level": "0" } },
+      { uses: uses("actions/upload-artifact"), with: { name: deployArtifact("proof-container"), path: "${{ runner.temp }}/proof-container.tar", "if-no-files-found": "error" } },
       step("actions/upload-artifact"),
       { uses: uses("actions/upload-artifact"), with: { ...PROOF_PAGE_ARTIFACT, "if-no-files-found": "error" } },
     ],
   },
   deploy: {
     needs: "build",
+    if: deployGate,
     environment: "test",
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": "15",
     steps: [
       step("actions/setup-node"),
       { name: "Install pnpm", run: INSTALL_PNPM },
-      step("actions/checkout"),
+      ...deployCheckout,
       {
         name: "Install wrangler",
         run: "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-worker",
       },
       step("actions/download-artifact"),
       { uses: uses("actions/download-artifact"), with: PROOF_PAGE_ARTIFACT },
-      { uses: uses("actions/download-artifact"), with: { name: "proof-container", path: "${{ runner.temp }}" } },
-      { name: "Load the prebuilt proof Container", run: 'docker load -i "$RUNNER_TEMP/proof-container.tar"' },
-      { uses: uses("actions/download-artifact"), with: { name: "proving-keys", path: "${{ runner.temp }}/proving-keys" } },
+      { uses: uses("actions/download-artifact"), with: { name: deployArtifact("proof-container"), path: "${{ runner.temp }}" } },
+      { name: "Load the prebuilt proof Container", run: 'docker load -i "$RUNNER_TEMP/proof-container.tar" && docker image inspect "iamreal-proof-verifier:$DEPLOY_SHA" > /dev/null' },
+      { uses: uses("actions/download-artifact"), with: { name: deployArtifact("proving-keys"), path: "${{ runner.temp }}/proving-keys" } },
       {
         name: "Publish the web proving keys",
         env: {
@@ -703,11 +675,13 @@ export const DEPLOY_JOBS: YamlMap = {
       { name: "Check the public web proving keys before deploying", run: 'node --experimental-strip-types worker/scripts/proving-keys.ts check test "$RUNNER_TEMP/proving-keys"' },
       {
         name: "Upload to iamreal-test",
+        id: "upload",
         "working-directory": "worker",
-        env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}", CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" },
+        env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}", CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}", WRANGLER_OUTPUT_FILE_PATH: "${{ runner.temp }}/deploy.jsonl" },
         run: UPLOAD,
       },
       { name: "Check the published web proving keys", run: 'node --experimental-strip-types worker/scripts/proving-keys.ts check test "$RUNNER_TEMP/proving-keys"' },
+      ...receiptSteps("iamreal-test"),
     ],
   },
 };
@@ -719,11 +693,11 @@ export const DEPLOY_JOBS: YamlMap = {
  * neither Worker's deploy holds the other's token or waits on the other's
  * build. The same two jobs as DEPLOY_JOBS, with no page to build: "build"
  * has no token and runs the repository's code (studio/scripts/build-deploy.ts),
- * "deploy" runs none before its last step, which alone has the token.
+ * "deploy" runs none until after the upload, which alone has the token.
  */
 export const STUDIO_DEPLOY_WORKFLOW = "deploy-studio-test.yml";
 export const STUDIO_DEPLOY_GROUP = "deploy-studio-test";
-const STUDIO_BUILD_ARTIFACT: YamlMap = { name: "studio-build", path: "${{ runner.temp }}/studio-build" };
+const STUDIO_BUILD_ARTIFACT: YamlMap = { name: deployArtifact("studio-build"), path: "${{ runner.temp }}/studio-build" };
 
 /** What the studio's upload step says when the repository has no token for it yet: one notice on the run's page. */
 export const STUDIO_NOT_DEPLOYED = "::notice::No CLOUDFLARE_API_TOKEN_STUDIO_TEST yet, so the studio is not deployed (studio/README.md)";
@@ -738,7 +712,7 @@ export const STUDIO_NOT_DEPLOYED = "::notice::No CLOUDFLARE_API_TOKEN_STUDIO_TES
  * and a failed upload fails the run as before. An empty token is the only
  * thing it looks at: a token that is set and wrong is wrangler's to refuse.
  */
-export const STUDIO_UPLOAD = `if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "${STUDIO_NOT_DEPLOYED}"; else ${hidingRemoteValues(
+export const STUDIO_UPLOAD = `if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "not_configured=true" >> "$GITHUB_OUTPUT"; echo "${STUDIO_NOT_DEPLOYED}"; else ${hidingRemoteValues(
   `${Object.entries(WRANGLER_QUIET)
     .map(([k, v]) => `${k}=${v}`)
     .join(" ")} node_modules/.bin/wrangler ${studioUploadArgs('"$RUNNER_TEMP/studio-build/index.js"').join(" ")}`,
@@ -750,7 +724,7 @@ export const STUDIO_DEPLOY_JOBS: YamlMap = {
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": "15",
     steps: [
-      step("actions/checkout"),
+      ...deployCheckout,
       step("actions/setup-node"),
       { name: "Install pnpm", run: INSTALL_PNPM },
       { run: "pnpm install --frozen-lockfile" },
@@ -760,12 +734,13 @@ export const STUDIO_DEPLOY_JOBS: YamlMap = {
   },
   deploy: {
     needs: "build",
+    if: deployGate,
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": "15",
     steps: [
       step("actions/setup-node"),
       { name: "Install pnpm", run: INSTALL_PNPM },
-      step("actions/checkout"),
+      ...deployCheckout,
       {
         name: "Install wrangler",
         run: "pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-studio",
@@ -773,10 +748,12 @@ export const STUDIO_DEPLOY_JOBS: YamlMap = {
       { uses: uses("actions/download-artifact"), with: STUDIO_BUILD_ARTIFACT },
       {
         name: "Upload to iamreal-studio-test",
+        id: "upload",
         "working-directory": "studio",
-        env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}", CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}" },
+        env: { CLOUDFLARE_API_TOKEN: "${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}", CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}", WRANGLER_OUTPUT_FILE_PATH: "${{ runner.temp }}/deploy.jsonl" },
         run: STUDIO_UPLOAD,
       },
+      ...receiptSteps("iamreal-studio-test"),
     ],
   },
 };
@@ -1399,6 +1376,7 @@ export const GO_PATHS: readonly string[] = [
   "worker/src/views.ts",
   "worker/scripts/deploy.ts",
   "worker/scripts/deploy-build-checks.ts",
+  "worker/scripts/deploy-environment.ts",
   "worker/scripts/face-css.ts",
   "worker/scripts/issuers-in-spec.ts",
   "worker/scripts/proof-page.ts",
@@ -1407,6 +1385,7 @@ export const GO_PATHS: readonly string[] = [
   "worker/test/access.ts",
   "worker/test/build.ts",
   "worker/test/harness.ts",
+  "worker/test/native-container.ts",
   "worker/test/records-real.test.ts",
   "worker/test/records.ts",
   "worker/test/proofs.ts",
@@ -1482,7 +1461,7 @@ export const CHECK_PATHS: CheckLists = { go: GO_PATHS, typescript: TYPESCRIPT_PA
 // The review pages use the admin frame, style and clock, and report counts to the Worker.
 export const STUDIO_FILES = [
   "design/copy/studio-contrast.md", "design/copy/studio-hold.md", "design/copy/studio-publish.md",
-  "design/copy/studio-topics.md", "design/copy/studio-trial.md", "design/copy/studio.md", "studio/README.md",
+  "design/copy/studio-topics.md", "design/copy/studio-trial.md", "design/copy/studio.md", "design/screens/studio.md", "studio/README.md",
   "studio/docs/README.md", "studio/docs/accounts-and-workers.md", "studio/docs/guidelines.md",
   "studio/docs/listing.md", "studio/docs/review-counts.md", "studio/src/account-pages.ts", "studio/src/account.ts",
   "studio/src/accounts.ts", "studio/src/batch-upload-copy.ts", "studio/src/batch-upload-script.ts",
@@ -1506,7 +1485,7 @@ export const STUDIO_FILES = [
   "studio/test/publish.test.ts", "studio/test/registration.ts", "studio/test/review.test.ts",
   "studio/test/studio-hold.test.ts", "studio/test/studio.test.ts", "studio/test/style.test.ts",
   "studio/test/topics.test.ts", "studio/test/trial.test.ts", "studio/test/work-forms.ts",
-  "studio/test/work-wall.test.ts", "studio/test/works.test.ts", "web/test/worker-studio-account.ts",
+  "studio/test/work-wall.test.ts", "studio/test/works.test.ts", "web/test/studio-widths.ts", "web/test/worker-studio-account.ts",
   "web/test/worker-studio-browser.ts", "web/test/worker-studio-contrast.ts", "web/test/worker-studio-decisions.ts",
   "web/test/worker-studio-preview.ts", "web/test/worker-studio-publish.ts", "web/test/worker-studio-replace.ts",
   "web/test/worker-studio-signup.ts", "web/test/worker-studio-trial.ts", "web/test/worker-studio-unlist.ts",
@@ -1567,18 +1546,71 @@ export function pathsProblems(lists: CheckLists, isDirectory: (path: string) => 
   return problems;
 }
 
+// Level one: verify the complete evidence before a future deployment (#1599).
+export const VERIFIED_COMMIT_SCRIPTS = ["verified-commit.sh", "verified_commit.py"] as const;
 /** The script the changes job (CHANGES_JOB) runs. */
 export const CHANGED_PATHS_SCRIPT = ".github/workflows/changed-paths.sh";
 /** The name of the env variable that hands a check's list to the script: GO_PATHS, DEVICE_CORE_PATHS. */
 export const pathsEnvName = (check: string): string => `${check.toUpperCase().replaceAll("-", "_")}_PATHS`;
 const isMap = (v: Yaml | undefined): v is YamlMap => typeof v === "object" && v !== null && !Array.isArray(v);
+// Rehearsals must stay separate from native triggers and release readers.
+const rehearsalGuard = "github.ref == 'refs/heads/main' && github.repository == 'iamreal-tw/iamreal' && github.run_attempt == '1'";
+const rehearsalCheckout = {
+  uses: uses("actions/checkout"),
+  with: { "persist-credentials": "false", "fetch-depth": "0", ref: "${{ github.sha }}" },
+};
+const rehearsalScript = "python3 -I -B .github/workflows/verified_rehearsal.py";
+const rehearsalRead = { GH_TOKEN: "${{ github.token }}" };
+const rehearsalChecks = ["checks", "checks-browser", "checks-ios", "checks-circuits"];
+const unavailableEvidence = (id: string) => ({
+  name: "Record unavailable evidence", if: `failure() && steps.${id}.outputs.retryable == 'true'`,
+  run: 'echo "One manual retry before child jobs start"',
+});
+const rehearsalJobs = {
+  select: {
+    if: rehearsalGuard, "runs-on": "ubuntu-24.04", "timeout-minutes": "5",
+    outputs: { action: "${{ steps.choice.outputs.action }}", reason: "${{ steps.choice.outputs.reason }}" },
+    steps: [rehearsalCheckout, { name: "Select rehearsal", id: "choice", env: rehearsalRead, run: rehearsalScript + " select" }, unavailableEvidence("choice")],
+  },
+  "verified-plan": {
+    needs: "select", if: "needs.select.outputs.action == 'start'",
+    "runs-on": "ubuntu-24.04", "timeout-minutes": "60",
+    outputs: {
+      sha: "${{ steps.freeze.outputs.sha }}", android: "${{ steps.freeze.outputs.action }}",
+      cold_rebuild: "${{ steps.freeze.outputs.cold_rebuild }}",
+    },
+    steps: [
+      rehearsalCheckout,
+      { name: "Freeze the range and native Android source", id: "freeze", env: rehearsalRead, run: rehearsalScript + " plan" },
+      unavailableEvidence("freeze"),
+      { name: "${{ steps.freeze.outputs.stamp }}", run: 'echo "Rehearsal only"' },
+    ],
+  },
+  ...Object.fromEntries(rehearsalChecks.map(id => [id, {
+    name: id + ".yml", needs: "verified-plan",
+    ...(id === "checks-circuits" ? { if: "needs.verified-plan.outputs.cold_rebuild == 'true'", "cache-mode": "none" } : {}),
+    uses: `./.github/workflows/${id}.yml`, with: { candidate: "${{ needs.verified-plan.outputs.sha }}" },
+  }])),
+  verified: {
+    if: "always() && " + rehearsalGuard, needs: ["select", "verified-plan", ...rehearsalChecks],
+    "runs-on": "ubuntu-24.04", "timeout-minutes": "10",
+    steps: [
+      { uses: rehearsalCheckout.uses, id: "source", with: rehearsalCheckout.with },
+      { uses: uses("actions/download-artifact"), if: "needs.checks-browser.result == 'success'",
+        with: { name: "screens-web", path: "${{ runner.temp }}/screens" } },
+      { name: "Check rehearsal evidence", if: "always() && steps.source.outcome == 'success'",
+        env: { ...rehearsalRead, NEEDS_JSON: "${{ toJSON(needs) }}" }, run: rehearsalScript + " finish" },
+    ],
+  },
+};
+
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 const extra = (v: YamlMap, allowed: readonly string[]): string[] => Object.keys(v).filter((k) => !allowed.includes(k));
 
 /**
  * The problems with caches (CACHE_MODE) that are read line by line as
  * written, so that they hold whatever job or step the line is in: a
- * `cache-mode` below the top level, which would override the workflow's, and
+ * `cache-mode` below the top level (except the exact cold circuit call), and
  * a cache action the workflow's mode does not go with. Cache keys must
  * match exactly, so no workflow may set `restore-keys`. A line with
  * `actions/cache` in it that is not a comment is a use of a cache action. The
@@ -1592,6 +1624,8 @@ function cacheProblems(file: string, text: string): string[] {
   const mode = cacheMode(file);
   for (const [i, l] of text.split("\n").entries()) {
     if (/^ *#/.test(l)) continue;
+    // Only the exact circuit call in rehearsalJobs can opt out of all caches.
+    if (file === REHEARSAL && l === "    cache-mode: none") continue;
     if (/cache-mode/.test(l) && !/^cache-mode: /.test(l)) problems.push(`${file}: line ${i + 1}: cache-mode below the top level, or not written as the key of a line`);
     if (/^ *["']?restore-keys["']? *:/.test(l)) problems.push(`${file}: line ${i + 1}: restore-keys allows a partial cache match`);
     if (!/actions\/cache/.test(l)) continue;
@@ -1607,8 +1641,7 @@ function cacheProblems(file: string, text: string): string[] {
  * The workflow that runs the iOS check again, once, when GitHub gave its job
  * no machine (rerun-ios.yml, #869). The one workflow started by workflow_run
  * and the one job whose GITHUB_TOKEN can write to Actions (`actions: write`,
- * which the API of a re-run needs; the two others that can write are
- * `screensComment`'s, to pull requests). That token can also approve, cancel and delete
+ * which the API of a re-run needs). That token can also approve, cancel and delete
  * runs, delete caches and artifacts, and start the workflows started by
  * hand, so what runs with it is written here:
  * two steps, GitHub's checkout at its commit and the script, of main (with
@@ -1707,9 +1740,7 @@ export const ANDROID_FLOW_PATHS: readonly string[] = [
  * iOS check. Their jobs are written out above and must be exactly those, and
  * the files hold printable ASCII only.
  *
- * Level two: what only runs checks on pull requests and on main. No job of
- * theirs is written here but the two that comment (COMMENT_JOBS); they are
- * held to what every workflow is held to (no line with "secrets", the actions
+ * Level two: workflows that only run checks. They are held to the common rules (no line with "secrets", the actions
  * of the list at their commits, `permissions` of the workflow exactly
  * `contents: read`, the `cache-mode` of CACHE_MODE) and to levelTwoProblems.
  * A file with a secret or a token that can write is turned away here, so it
@@ -1717,15 +1748,8 @@ export const ANDROID_FLOW_PATHS: readonly string[] = [
  */
 export const LEVEL_ONE: readonly string[] = [STUDIO_DEPLOY_WORKFLOW, "deploy-test.yml", OFFSITE_COPY_WORKFLOW, RERUN_IOS_WORKFLOW, REVERIFY_WORKFLOW, IOS_NIGHTLY_WORKFLOW, UPLOAD_ANDROID_TEST_WORKFLOW, UPLOAD_ANDROID_WORKFLOW, IOS_TEST_UPLOAD_WORKFLOW, IOS_UPLOAD_WORKFLOW];
 export const CHECKS_WORKFLOW = "checks.yml";
-export const LEVEL_TWO: readonly string[] = [ANDROID_FLOW_WORKFLOW, CACHE_WORKFLOW, "checks-browser.yml", "checks-circuits.yml", "checks-ios.yml", CHECKS_WORKFLOW, "pr-description.yml", "watch-test.yml"];
+export const LEVEL_TWO: readonly string[] = [REHEARSAL, ANDROID_FLOW_WORKFLOW, CACHE_WORKFLOW, "checks-browser.yml", "checks-circuits.yml", "checks-ios.yml", CHECKS_WORKFLOW, "pr-description.yml", "watch-test.yml"];
 export const WORKFLOW_FILES: readonly string[] = [...LEVEL_ONE, ...LEVEL_TWO].sort();
-
-/**
- * The one job of a workflow of level two whose token can write: it comments
- * on the pull request with the link to the screens (`screensComment`), and
- * runs none of the pull request's code. By file, which screens.
- */
-const COMMENT_JOBS: Readonly<Record<string, Screens>> = { "checks-browser.yml": "web", "checks-ios.yml": "ios" };
 
 /** The paths a workflow of level two runs by on a pull request (`on.pull_request.paths`), by file. */
 const ON_PATHS: Readonly<Record<string, readonly string[]>> = { [ANDROID_FLOW_WORKFLOW]: ANDROID_FLOW_PATHS, "checks-browser.yml": BROWSER_PATHS, "checks-circuits.yml": CIRCUITS_PATHS, "checks-ios.yml": IOS_PATHS };
@@ -1761,6 +1785,7 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
   for (const f of names) {
     for (const l of files[f]!.split("\n")) {
       if (!/\buses\b/.test(l) || /^ *#/.test(l)) continue;
+      if (f === REHEARSAL && rehearsalChecks.some(id => l === `    uses: ./.github/workflows/${id}.yml`)) continue;
       const m = /^ {6}- uses: ([\w.-]+\/[\w.-]+(?:\/[\w.-]+)?)@([0-9a-f]{40}) # (v\d+\.\d+\.\d+)$/.exec(l);
       const known = m && ACTIONS[m[1]!];
       if (!m || !known || known.sha !== m[2] || known.version !== m[3]) problems.push(`${f}: not an action of the list at its commit: ${l.replace(/^ +| +$/g, "")}`);
@@ -1782,6 +1807,9 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
       p("not a map");
       continue;
     }
+    if (isMap(doc.jobs) && (f === "checks-verified.yml" || Object.values(doc.jobs).some(job => isMap(job) && job.uses !== undefined))) {
+      for (const problem of candidateCallProblems(f, doc.jobs)) p(problem);
+    }
     const wrong = extra(doc, ["name", "on", "permissions", "cache-mode", "concurrency", "env", "jobs"]);
     if (wrong.length) p(`keys not allowed at the top: ${wrong.join(", ")}`);
     if (!same(doc.permissions, { contents: "read" })) p("permissions is not exactly contents: read");
@@ -1793,14 +1821,14 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
 
     if (f === "deploy-test.yml") {
       if (!same(doc.on, { push: { branches: ["main"] } })) p("not triggered by a push to main only");
-      if (doc.env !== undefined) p("an env at the top");
+      if (!same(doc.env, deployEnv)) p("unexpected deployment commit source");
       if (!same(doc.jobs, DEPLOY_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
       continue;
     }
     if (f === STUDIO_DEPLOY_WORKFLOW) {
       if (!same(doc.on, { push: { branches: ["main"] } })) p("not triggered by a push to main only");
       if (!same(doc.concurrency, { group: STUDIO_DEPLOY_GROUP, "cancel-in-progress": "false" })) p(`concurrency is not group ${STUDIO_DEPLOY_GROUP}, one run at a time and none cancelled`);
-      if (doc.env !== undefined) p("an env at the top");
+      if (!same(doc.env, deployEnv)) p("unexpected deployment commit source");
       if (!same(doc.jobs, STUDIO_DEPLOY_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
       continue;
     }
@@ -1874,6 +1902,91 @@ const events = (on: Yaml | undefined): string[] => (typeof on === "string" ? [on
 /** The files `hashFiles(...)` names anywhere in `value`: what the keys of the caches a job uses are made from. */
 const hashedIn = (value: Yaml | undefined): string[] => [...JSON.stringify(value ?? null).matchAll(/hashFiles\(([^)]*)\)/g)].flatMap((m) => [...m[1]!.matchAll(/'([^']*)'/g)].map((q) => q[1]!));
 
+const DRAFT_AWARE_PR_TYPES = ["opened", "synchronize", "reopened", "ready_for_review", "converted_to_draft"];
+
+/** The jobs that must all succeed for a candidate. PR comments are never evidence. */
+const candidateJobs: Record<string, string[]> = {
+  "checks.yml": ["changes", ...Object.keys(GATED_JOBS)],
+  "checks-browser.yml": ["changes", "browser-tests", "browser"],
+  "checks-ios.yml": ["changes", "ios-circuits", "ios-tests", "ios-builds", "ios-card-proof-build", "ios-card-proof", "ios-card-proof-verify", "ios"],
+  "checks-circuits.yml": ["circuits"],
+};
+
+/** Check the call sites independently of admitting the parent workflow (#1602). */
+export function candidateCallProblems(file: string, jobs: YamlMap): string[] {
+  if (file !== "checks-verified.yml") return ["unexpected caller"];
+  const calls = Object.entries(jobs).filter(([, job]) => isMap(job) && job.uses !== undefined);
+  const problems: string[] = [];
+  const children = Object.keys(candidateJobs);
+  if (jobs["android-flow"] !== undefined) {
+    children.push(ANDROID_FLOW_WORKFLOW);
+    // The evidence can say "supplement" even when the decision is "use".
+    const plan = jobs["verified-plan"];
+    const decision = isMap(plan) && isMap(plan.outputs) ? plan.outputs.android : undefined;
+    if (typeof decision !== "string" || !/^\$\{\{ steps\.[\w-]+\.outputs\.action \}\}$/.test(decision)) {
+      problems.push("the Android call must depend on the decision's action");
+    }
+  }
+  if (calls.length !== children.length) problems.push("unexpected number of candidate calls");
+  for (const child of children) {
+    const id = child.slice(0, -4);
+    const expected = {
+      name: child,
+      needs: "verified-plan",
+      ...(child === ANDROID_FLOW_WORKFLOW ? { if: "needs.verified-plan.outputs.android == 'supplement'" } : {}),
+      ...(child === "checks-circuits.yml" ? { if: "needs.verified-plan.outputs.cold_rebuild == 'true'", "cache-mode": "none" } : {}),
+      uses: `./.github/workflows/${child}`,
+      with: { candidate: "${{ needs.verified-plan.outputs.sha }}" },
+    };
+    if (!same(jobs[id], expected)) problems.push(`unexpected call to ${child}`);
+  }
+  return problems;
+}
+
+function candidateProblems(file: string, doc: YamlMap, jobs: YamlMap): string[] {
+  if (file === ANDROID_FLOW_WORKFLOW) {
+    const call = { inputs: { candidate: { required: "true", type: "string" } } };
+    // levelTwoProblems checks the native PR and push details.
+    return isMap(doc.on) && same(events(doc.on).sort(), ["pull_request", "push", "workflow_call"]) &&
+      same(doc.on.workflow_call, call) ? [] : ["unexpected Android triggers or candidate interface"];
+  }
+  const required = candidateJobs[file];
+  if (!required) return events(doc.on).includes("workflow_call") ? ["unexpected workflow_call"] : [];
+  const problems: string[] = [];
+  const call = {
+    inputs: { candidate: { type: "string", required: "true" } },
+    outputs: { passed: {
+      description: "All required jobs completed successfully",
+      value: `\${{ ${required.map(id => `jobs.${id}.result == 'success'`).join(" && ")} }}`,
+    } },
+  };
+  const native = file === CHECKS_WORKFLOW
+    ? { pull_request: null, merge_group: { types: ["checks_requested"] }, push: { branches: ["main"] } }
+    : file === "checks-circuits.yml"
+      ? { pull_request: { paths: CIRCUITS_PATHS } }
+      : {
+        pull_request: { types: DRAFT_AWARE_PR_TYPES, paths: ON_PATHS[file] },
+        push: { branches: ["main"], paths: PUSH_BY_PATHS[file] }, workflow_dispatch: null,
+      };
+  if (!same(doc.on, { ...native, workflow_call: call })) problems.push("unexpected triggers or candidate interface");
+  if (!same(Object.keys(jobs).sort(), required.toSorted())) problems.push("unexpected candidate job set");
+  if (!isMap(doc.env) || doc.env.CANDIDATE !== "${{ inputs.candidate }}") problems.push("candidate input is not bound");
+  if (file === CHECKS_WORKFLOW && (!isMap(jobs["typescript-parts"]) || !isMap(jobs["typescript-parts"].strategy))) {
+    problems.push("missing TypeScript matrix");
+  }
+  for (const id of required) {
+    const job = jobs[id];
+    if (!isMap(job) || !Array.isArray(job.steps)) continue;
+    for (const step of job.steps) {
+      if (!isMap(step) || step.uses !== uses("actions/checkout")) continue;
+      if (!isMap(step.with) || step.with.ref !== "${{ inputs.candidate }}" || step.with["persist-credentials"] !== "false") {
+        problems.push(`job ${id}: checkout is not pinned to the candidate`);
+      }
+    }
+  }
+  return problems;
+}
+
 /**
  * The problems of a workflow of level two, beyond those every file is read
  * for (no line with "secrets", the actions, the caches, `permissions` and
@@ -1887,20 +2000,20 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
   const on = events(doc.on);
   if (on.length === 0 || on.includes("")) p("on is not an event, a list of events or a map of them");
   if (on.includes("pull_request_target")) p("triggered by pull_request_target");
+  if (f === REHEARSAL) {
+    if (!same(doc.on, { workflow_dispatch: null }) || doc.env !== undefined) p("not a manual rehearsal");
+    if (!same(doc.concurrency, { group: "verified-rehearsal", "cancel-in-progress": "false" })) p("wrong rehearsal group");
+    if (!same(doc.jobs, rehearsalJobs)) p("unexpected rehearsal plan, child calls or aggregate");
+  }
   // Limit cache writers to pushes to main.
   if (cacheMode(f) === "write" && !same(doc.on, CACHE_ON)) p(`saves a cache outside the allowed push triggers: ${JSON.stringify(doc.on)}`);
   if (!isMap(doc.jobs) || Object.keys(doc.jobs).length === 0) return [...problems, "no jobs"];
   const jobs = doc.jobs;
+  problems.push(...candidateProblems(f, doc, jobs));
 
-  // A job's token can only read. The one that can write: the job of COMMENT_JOBS, exactly as written above.
-  const screens = COMMENT_JOBS[f];
   for (const [name, job] of Object.entries(jobs)) {
     if (!isMap(job)) {
       p(`job ${name}: not a map`);
-      continue;
-    }
-    if (screens !== undefined && name === `comment-${screens}`) {
-      if (!same(job, screensComment(screens))) p(`job ${name}: not exactly the job in test/workflows.ts: ${JSON.stringify(job)}`);
       continue;
     }
     const permissions = job.permissions;
@@ -1946,7 +2059,7 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
   if (paths !== undefined) {
     const { pull_request: pr, push } = isMap(doc.on) ? doc.on : ({} as YamlMap);
     if (!isMap(pr) || !same(pr.paths, paths)) p("the paths of pull_request are not the list in test/workflows.ts");
-    if (f !== "checks-circuits.yml" && (!isMap(pr) || !same(pr.types, ["opened", "synchronize", "reopened", "ready_for_review", "converted_to_draft"]))) {
+    if (f !== "checks-circuits.yml" && (!isMap(pr) || !same(pr.types, DRAFT_AWARE_PR_TYPES))) {
       p("pull_request must include the draft transitions and the ordinary events");
     }
     const pushPaths = PUSH_BY_PATHS[f];
@@ -1954,6 +2067,7 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
       p("the push trigger is not main with the paths in test/workflows.ts");
     }
     if (pushPaths === undefined && isMap(push) && push.paths !== undefined) p("paths on push, so that a commit of main has no run");
+    else if (f === ANDROID_FLOW_WORKFLOW && !same(push, { branches: ["main"] })) p("full-flow needs every push to main");
   }
   const lists = f === CHECKS_WORKFLOW ? checkPaths : CHANGES_LISTS[f];
   if (lists !== undefined) {
