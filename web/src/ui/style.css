@@ -341,7 +341,11 @@ code,
   display: none;
 }
 
-/* A main button (design/DESIGN.md, the components): raspberry red, white words, --radius, --button-height high. */
+/*
+ * A main button (design/DESIGN.md, the components): raspberry red, white words, --radius, --button-height high.
+ * The buttons built with DOM calls (steps 5 to 7); the screens React draws use design/ui's Button, as large
+ * (app.tsx: `wide` for a main or second button, `quiet` for a word under them).
+ */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -397,7 +401,8 @@ code,
   cursor: pointer;
 }
 
-.actions:has(> .linkbtn:only-child) {
+.actions:has(> .linkbtn:only-child),
+.actions:has(> .quiet:only-child) {
   margin-top: 12px;
 }
 
@@ -777,7 +782,9 @@ code,
   margin: 24px 0 0;
 }
 
-.more .linkbtn {
+.more .linkbtn,
+.more .quiet,
+.more .quiet:hover {
   color: var(--ink);
   font-size: var(--size-body);
 }
@@ -796,7 +803,7 @@ strong.heed {
 }
 
 /* Step 1: where to get a card, in its question. */
-.asks details .btn {
+.asks details .wide {
   text-decoration: none;
   margin: 0 0 12px;
   min-height: var(--min-target);
@@ -1386,7 +1393,7 @@ time {
   border-top: 1px solid var(--line);
 }
 
-.on-phone .btn {
+.on-phone .wide {
   margin-top: 32px;
 }
 
@@ -1428,7 +1435,8 @@ time {
     align-items: stretch;
   }
 
-  .btn {
+  .btn,
+  .wide {
     width: 100%;
   }
 

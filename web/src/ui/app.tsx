@@ -51,7 +51,8 @@
 // platform's prefix, hint and address from src/platforms.ts. ids and data-*
 // attributes are for the headless browser test and hold no value.
 import { type CardFace, type CardPage, type CardProofFlow, type CardStatus, type Config, type Consequence, type Done, type FaceItem, type FaceList, type PauseReason, FlowStop, NewDay, type Progress, type Prover, type RedactedChoice, type Stop, accountDisplay, askToStart, cardFaces, cardProofPauseReason, failureOf, pageCounts, createCardProof, presentationOf } from "../index.ts";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "iamreal-ui/input-group.ts";
+import { Button, buttonVariants } from "iamreal-ui/button.tsx";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "iamreal-ui/input-group.tsx";
 import { Fragment, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject, createRef } from "react";
 import { renewPage } from "../api.ts";
 import type { Card } from "../card/card.ts";
@@ -317,24 +318,25 @@ function MessageArea({ m }: { m: Message | null }): ReactNode {
 type Press = { onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => void; disabled?: boolean; hidden?: boolean; className?: string; children: ReactNode } & DataAttributes;
 
 /**
- * A ref for design/ui's InputGroupInput: React 19 passes it on to the <input> with the other props, but the
- * component's type does not list it yet.
+ * The buttons of design/ui (Button): the main one raspberry red, the second an ink frame, both as large as the
+ * buttons built with DOM calls (.btn: size xl); `wide` takes the row's width on a phone (style.css). A quiet word
+ * under the buttons (link), `quiet` for the rows it stands in.
  */
-const refOf = (ref: RefObject<HTMLInputElement | null>): object => ({ ref });
+const wide = (className?: string): string => (className ? `wide ${className}` : "wide");
 
 /** The main button (primary). */
 function Primary({ className, children, ...props }: Press): ReactNode {
-  return <button type="button" className={className ? `btn ${className}` : "btn"} {...props}>{children}</button>;
+  return <Button type="button" size="xl" className={wide(className)} {...props}>{children}</Button>;
 }
 
 /** A second button (secondary). */
 function Secondary({ className, children, ...props }: Press): ReactNode {
-  return <button type="button" className={className ? `btn ghost ${className}` : "btn ghost"} {...props}>{children}</button>;
+  return <Button type="button" variant="secondary" size="xl" className={wide(className)} {...props}>{children}</Button>;
 }
 
 /** A quiet word under the buttons (textButton). */
 function TextButton({ children, ...props }: Press): ReactNode {
-  return <button type="button" className="linkbtn" {...props}>{children}</button>;
+  return <Button type="button" variant="link" size="text" className="quiet" {...props}>{children}</Button>;
 }
 
 /** A row of buttons (actions); `end`: with no "back" before them (actionsEnd). */
@@ -530,7 +532,7 @@ export function startApp(o: AppOptions): void {
           </div>
         </div>
         <div className="on-phone" data-way="app">
-          <a className="btn" href={link} data-app-link="">{c.use_app}</a>
+          <a className={wide(buttonVariants({ size: "xl" }))} href={link} data-app-link="">{c.use_app}</a>
           <p className="small">{c.no_app}</p>
           <p className="small">
             <Say {...view.readerOnComputer} />
@@ -635,7 +637,7 @@ export function startApp(o: AppOptions): void {
             {faq(
               c.how_to_get,
               c.how_to_get_counter,
-              <NewTab href={FIND_OFFICE_HREF} className="btn ghost" data-find-office="">{c.find_office}</NewTab>,
+              <NewTab href={FIND_OFFICE_HREF} className={wide(buttonVariants({ variant: "secondary", size: "xl" }))} data-find-office="">{c.find_office}</NewTab>,
               <NewTab href={MOICA_HREF} data-moica="">{c.how_to_get_moica}</NewTab>,
             )}
           </div>
@@ -901,7 +903,7 @@ export function startApp(o: AppOptions): void {
             <label htmlFor="pin">{c.label}</label>
             <InputGroup className="pinbox">
               <InputGroupInput
-              {...refOf(field)}
+              ref={field}
               id="pin"
               type="password"
               autoComplete="off"
@@ -1040,7 +1042,7 @@ export function startApp(o: AppOptions): void {
         </p>
         <Actions>
           {/* Only for an account on a platform the device knows: nothing to hang when everything was withdrawn today. */}
-          {status.slots.some((sl) => sl.current !== null && sl.row !== null) ? <a className="btn ghost" href={`/${hangPath(status.shortId)}`} data-hang-again="">{COPY.hang.rehang}</a> : null}
+          {status.slots.some((sl) => sl.current !== null && sl.row !== null) ? <a className={wide(buttonVariants({ variant: "secondary", size: "xl" }))} href={`/${hangPath(status.shortId)}`} data-hang-again="">{COPY.hang.rehang}</a> : null}
           <Secondary onClick={() => before()}>{COPY.accounts.restart}</Secondary>
         </Actions>
       </>
@@ -1142,7 +1144,7 @@ export function startApp(o: AppOptions): void {
         <InputGroup>
           {r.prefix ? <InputGroupAddon>{r.prefix}</InputGroupAddon> : null}
           <InputGroupInput
-            {...refOf(field.input)}
+            ref={field.input}
             id={`account-${r.platform}`}
             type="text"
             autoComplete="off"
