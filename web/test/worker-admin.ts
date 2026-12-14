@@ -912,7 +912,7 @@ try {
     check(JSON.stringify(text) === JSON.stringify(words), selector + " matches design/copy", text.join(", "));
   };
   const expectPanel = async (line: string) => {
-    await page.waitFor(`document.querySelector("dialog[open]")?.innerText.includes(${JSON.stringify(line)})`, line, 5000);
+    await page.waitFor(`document.querySelector("#account-panel")?.innerText.includes(${JSON.stringify(line)})`, line, 5000);
     check((await sideways()) === 0, "the panel fits the viewport");
   };
   const accounts = ORIGIN + "/admin/accounts";
