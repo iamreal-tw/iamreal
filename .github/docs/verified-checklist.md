@@ -75,7 +75,7 @@ node --experimental-strip-types --test --test-concurrency=1 test/verified-checkl
 - [可重用流程](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations)會收到呼叫者的事件。候選的 `changes` 一律選全部，包含 iOS 反向測試和四組網站截圖。父流程使用自己的固定併行群組。每個子流程按檔名和本次執行編號分組，不會取消父流程或同輪其他檢查。
 - 父流程依 V 到 S 的改動決定是否呼叫電路。分類失敗就停止，只有證實無關才略過。呼叫電路的工作及 `checks-circuits.yml` 都指定 `cache-mode: none`。依 [GitHub 快取權限規則](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching)，呼叫端限制子流程能要求的存取範圍。兩代金鑰、C++ 見證與標準答案仍用同一套冷重建步驟。
 - 父流程在上游失敗後也要核對每個應跑的呼叫。要求工作結果為 `success`，輸出 `passed` 為 `true`，再按 S 的完整驗證清單查同一輪證據。TypeScript 與瀏覽器的三片分別在完成後回報分片內容。彙整按順序核對三個獨立輸出，缺一片或重複都失敗。單一輸出不能授予部署資格。
-- #1599 的測試資料把 `screens:web` 展開為 S 的每個 `screen:<檔名>`。#1602 演練時須再核實實際工作、步驟及逐張截圖的證據。正式入口登記前，`exact`、`latest` 和 Android 補驗查證都不放行。無法核實保存期或索引進度時，不能從查無資料推定可以補驗。這四個子流程都不啟動補驗。契約只允許同一父流程的 `android-flow` 工作在 `needs.verified-plan.outputs.android == 'supplement'` 時，以同一個 `candidate` 呼叫 [Android 補驗](android-flow.md)。
+- 瀏覽器的情境由分片命令、完成步驟和彙整覆蓋。`screens:web` 由同次執行的截圖集合核對。正式入口登記前，`exact`、`latest` 和 Android 補驗查證都不放行。無法核實保存期或索引進度時，不能從查無資料推定可以補驗。這四個子流程都不啟動補驗。契約只允許同一父流程的 `android-flow` 工作在 `needs.verified-plan.outputs.android == 'supplement'` 時，以同一個 `candidate` 呼叫 [Android 補驗](android-flow.md)。
 
 ### 唯讀回查（#1599）
 
@@ -114,14 +114,14 @@ Android 原生推送固定查 `android-flow.yml`（440151146）。[既有成功�
 
 `android` 另列 `supplement`，按同版完整入口的所有嘗試找補驗。只有 `none` 才能考慮開始，`success` 只適用網站，`failure`、`in_progress`、`unknown` 都不能再補。入口未登記時補驗狀態必為 `unknown`。原生來源查無執行時，要有前後主線推送、S 的已審查觸發條件、按流程及全庫查 S 的結果相符、同版 checks 執行成功，還要有獨立對帳證據能核實保存期及索引進度，才回 `unknown / no_native_run`。現有 API 無法證實索引進度和保存範圍，缺少紀錄時維持不明，只有測試替身能回缺席或未補驗。正式接線前，須演練對帳證據的來源，序列化後在補驗前再查一次。其餘不明不得補驗。查詢本身不會啟動工作或上鎖。
 
-#### 接上部署前要演練的欄位
+#### 正式入口的唯讀契約（#1642）
 
-正式入口尚未登記，`exact` 和 `latest` 會回 `unknown / unregistered_workflow`。以下格式只用[假資料](../../worker/test/verified-commit.test.ts)驗證。先在演練核實實際名稱、執行來源和語意，再按第一級程序審查入口 ID 與解析方式。演練結果本身不能放行。
+正式入口另用 `checks-verified-main.yml`，只接受本庫 main push。手動演練固定為 `checks-verified.yml`（452723069），兩者在同一個提交上也不混用。正式入口尚未登記，`exact` 和 `latest` 均為 `unknown / unregistered_workflow`。判定器、入口與 ID 登記分開審查。登記前須另確認啟用邊界並排除預備輪，演練永不轉正。
 
-1. 核對完整入口的檔名、ID、事件、主線和真正取出的 S。假資料用 `checks-verified.yml` 的主線推送。完整入口先查主線所有事件，遇到排程就停止，直到能核對它實際固定的 S，避免依預設提交漏算補驗。
-2. 核對同一嘗試中 `verified-plan` 的成功步驟名稱 `sha=<S> base=<V 或 -> version=<整數> circuits=<cold 或 reuse> android=<run_id.attempt 或 supplement>`。基準無法證實時，須由 S 自己提供完整冷重建證據。免重建時要重算範圍並回查 V 本身。
-3. 核對子工作名稱 `<清單檔名> / <工作名>`、步驟名稱與結果。逐片比對情境，把 `screens:web` 展開成 S 截圖表的每個 `screen:<檔名>`，確認步驟確實逐一驗了內容。核對冷重建與補驗的執行條件，確認沒有以成功的空步驟代替測試。最後才看 `verified` 的 `Complete verified round`。只有摘要、產物或成功標記都不足以採認。
-4. 核對失敗、取消和部分重跑的 jobs API 是否能逐次重現上述明細。另查原生 Android 與補驗能否分辨，確認排程和補驗不會重複送出。無法核對的來源繼續拒絕。
+1. 逐一核對工作流程 ID、路徑、事件、來源庫、主線、S、run、attempt 和 jobs。核對該次嘗試實際引用的四個本庫子流程及其 SHA。完整入口遇到排程等非 push 事件就停止，不能從預設提交猜測代驗版本。
+2. `select` 須成功執行 `Select main push`。`verified-plan` 必須有成功的規劃步驟及唯一的 `sha=<S> base=<V 或 -> version=<整數> circuits=cold android=<run_id.attempt>`。切換初期一律冷重建，只採同 S 原生 Android。演練可繼續驗免重建，但正式查證拒絕沿用與補驗。
+3. 逐項核對清單、子工作 `<清單檔名> / <工作名>`、取出版本、分片命令與完成步驟、必要彙整。瀏覽器 API 每片只列一個測試迴圈，不能把情境和每張截圖的名稱當作 API 步驟。
+4. 正式 `verified` 必須核對當輪的結果、實作版截圖檔名集合與 PNG 檔頭，留下可重算的證據及唯一的 `Complete verified round`。外部查證再核對同輪未過期的 `screens-web` 產物資料與證據，並重算範圍及獨立查證 Android。成功標記或產物本身都不能放行。
 
 在 `worker/` 執行 `node --experimental-strip-types --test --test-concurrency=1 test/verified-commit.test.ts` 可重播，不連 GitHub。
 
@@ -129,7 +129,7 @@ Android 原生推送固定查 `android-flow.yml`（440151146）。[既有成功�
 
 `android` 在查詢本身出錯時只回 `{"query":"android","error":{"code":"api_error"}}` 這種格式，代碼視原因而定。沒有 `state`、`version` 或 `supplement`。呼叫端保留診斷並停止。這與查到一筆取消原因不明的紀錄不同，後者有來源且判定為 `unknown`。
 
-補驗前只允許本輪第一個 attempt 的 `verified-plan` 排除自己尚未啟動的補驗。用 Actions 提供的來源庫、主線、工作流程、事件、SHA、工作、run ID 和 attempt 對照 API。必須仍在執行，且全部工作只有進行中的這一項。不能從輸入指定要略過的執行。其他輪次照查，仍須有可信的保存期和索引證據才能回 `none`。
+補驗前只允許本輪第一個 attempt 的 `verified-plan` 排除自己尚未啟動的補驗。用 Actions 提供的來源庫、主線、工作流程、事件、SHA、工作、run ID 和 attempt 對照 API。正式主線推送必須仍在執行，全部工作恰為已成功的 `select` 和進行中的 `verified-plan`，不可少項或多項。不能從輸入指定要略過的執行。其他輪次照查，仍須有可信的保存期和索引證據才能回 `none`。
 
 一旦出現補驗工作就不能略過。本輪子工作結束後，父流程依子工作結果完成，不等待自己的查詢變成成功。整體採認只由本輪結束後的外部 `exact` 查證。演練要核實 `verified-plan` 是所有補驗工作的必要前置工作、執行中的 API 欄位及工作集合和上述條件相符。未核實前不開放。
 - `verified-plan.outputs.android` 取自決策步驟的 `action`。證據步驟名稱另記回傳的 `android`。例如已經有成功的補驗時，證據仍寫 `android=supplement`，但工作輸出是 `use`，不再啟動補驗。
