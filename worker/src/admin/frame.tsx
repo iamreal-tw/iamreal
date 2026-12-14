@@ -95,7 +95,8 @@ type Item = { readonly key: Section | ReviewDestination | "task"; readonly href:
 /** A number or a state beside an item: raspberry red when there is something to do (design/DESIGN.md, 顏色), a grey frame when not. */
 function Count({ value, alert = false }: { value: number | string | null; alert?: boolean }) {
   const loud = alert || (typeof value === "number" && value > 0);
-  return <Badge variant={loud ? "default" : "outline"} className={loud ? "rounded-md" : "rounded-md border-line bg-background"}>{value ?? "讀不到"}</Badge>;
+  // As narrow as the counts were before the shared components: no frame, 6px either side.
+  return <Badge variant={loud ? "default" : "secondary"} className={loud ? "rounded-md border-0 px-1.5 py-0" : "rounded-md border-0 bg-line px-1.5 py-0"}>{value ?? "讀不到"}</Badge>;
 }
 
 /** One group of the sidebar: its heading, if any, and its items; an item with no address is left out. */

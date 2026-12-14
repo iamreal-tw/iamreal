@@ -306,7 +306,7 @@ legend { padding: 0; margin-bottom: 4px; color: var(--mute); font-size: var(--to
 input[type="radio"], input[type="checkbox"] { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--ink); }
 .field { display: block; margin-bottom: 12px; }
 .field > span { display: block; margin-bottom: 4px; color: var(--mute); font-size: var(--tool-size-small); }
-input[type="text"]:not([data-slot]), select:not([data-slot]) {
+input[type="text"]:where(:not([data-slot])), select:where(:not([data-slot])) {
   width: 100%;
   min-height: var(--tool-control);
   padding: 0 10px;
@@ -317,7 +317,7 @@ input[type="text"]:not([data-slot]), select:not([data-slot]) {
   font: inherit;
 }
 .check { display: flex; align-items: center; gap: 8px; min-height: var(--tool-control); margin-bottom: 8px; cursor: pointer; }
-button:not([data-slot]) {
+button:where(:not([data-slot])) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -332,7 +332,7 @@ button:not([data-slot]) {
   font-weight: var(--weight-heading);
   cursor: pointer;
 }
-button:not([data-slot]):hover { background: var(--you-hover); border-color: var(--you-hover); }
+button:where(:not([data-slot])):hover { background: var(--you-hover); border-color: var(--you-hover); }
 .delete button { background: var(--bg); border-color: var(--ink); color: var(--ink); }
 .delete button:hover { background: var(--soft); border-color: var(--ink); }
 /* A link to a page with a form, drawn as a button that saves nothing. */
@@ -411,9 +411,9 @@ html:has(.switch-alert):not(:has(#ticked)) { scroll-padding-top: 96px; }
   .pick { grid-template-columns: minmax(0, 1fr); }
   .face { grid-template-columns: 112px minmax(0, 1fr); gap: 10px; }
   /* What is pressed is as large as a finger needs, and a field's letters are the size below which a phone zooms into it. */
-  .filters > a, .filters > strong, .choices > label, .check, .back, .step, .next, .press, .more > summary, button:not([data-slot]) { min-height: var(--min-target); }
-  input[type="text"]:not([data-slot]), input[type="file"], select:not([data-slot]) { min-height: var(--min-target); font-size: var(--tool-size-input-phone); }
-  button:not([data-slot]), .press { width: 100%; }
+  .filters > a, .filters > strong, .choices > label, .check, .back, .step, .next, .press, .more > summary, button:where(:not([data-slot])) { min-height: var(--min-target); }
+  input[type="text"]:where(:not([data-slot])), input[type="file"], select:where(:not([data-slot])) { min-height: var(--min-target); font-size: var(--tool-size-input-phone); }
+  button:where(:not([data-slot])), .press { width: 100%; }
   .mark button { flex: 1; width: auto; }
 }
 `;

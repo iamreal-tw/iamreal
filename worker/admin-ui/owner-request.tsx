@@ -239,13 +239,17 @@ export function OwnerRequest({ account, children, editing, focus }: Props) {
     {(!choice || unmatched) && children(current)}
     <FieldSet className="edit-choice" disabled={busy || unknown}>
       <FieldLegend>依最新私訊選擇顯示方式</FieldLegend>
-      <RadioGroup className="gap-1" value={choice ?? ""} disabled={busy || unknown}
+      <RadioGroup className="grid-cols-2 gap-1.5" value={choice ?? ""} disabled={busy || unknown}
         onValueChange={value => edit(value === "only" ? { choice: "only", only: "" } : { choice: value as "none" | "clear" })}>
+        {/* shadcn's choice card: the whole frame is the label. The one chosen is in ink on the soft grey, as the admin's choices are. */}
         {([["none", "全部不顯示", current.setting?.only === null], ["only", "只顯示一張", false], ["clear", "恢復顯示", !current.setting]] as const).map(([value, name, off]) =>
-          <Field key={value} orientation="horizontal" className="min-h-[34px] max-narrow:min-h-(--min-target)" data-disabled={off}>
-            <RadioGroupItem id={"choice-" + value} value={value} disabled={off} />
-            <FieldLabel htmlFor={"choice-" + value} className="font-normal">{name}</FieldLabel>
-          </Field>)}
+          <FieldLabel key={value} htmlFor={"choice-" + value}
+            className="cursor-pointer font-normal has-data-[state=checked]:border-foreground has-data-[state=checked]:bg-accent has-data-[state=checked]:font-bold has-data-disabled:cursor-default has-data-disabled:text-muted-foreground [&>*]:data-[slot=field]:px-2.5 [&>*]:data-[slot=field]:py-0">
+            <Field orientation="horizontal" className="min-h-[34px] items-center gap-1.5 max-narrow:min-h-(--min-target)">
+              <RadioGroupItem id={"choice-" + value} value={value} disabled={off} />
+              {name}
+            </Field>
+          </FieldLabel>)}
       </RadioGroup>
       {selection?.choice === "only" && <Field className="proof gap-1.5">
         <FieldLabel htmlFor="only">島民證明的連結或島民編號</FieldLabel>

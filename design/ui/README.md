@@ -45,4 +45,4 @@ pnpm --dir design/ui test
 - 元件的 class 寫在雙引號的字串裡：`tailwind.ts` 只從雙引號的字串找 class，`worker/test/style-sheet.test.ts` 檢查一個站用到的元件，每個 class 都編出了規則。主題沒有的值（例如字重）要先加進 `src/theme.css`，否則 Tailwind 什麼都不編
 - Tailwind 編出的 CSS 沒有再轉譯：高對比模式的那條外框寫成巢狀的 `@media`，不支援 CSS 巢狀的舊瀏覽器只少了這條外框，其他照常
 - variant 和尺寸照 shadcn/ui 用 `class-variance-authority` 寫；`cn()` 和 shadcn/ui 一樣用 `clsx` 組 class，再用 `tailwind-merge` 讓傳進來的 class 蓋掉元件的同類 class（例如後台把文字框改成 34px 高）。`tailwind-merge` 的註解寫了說明網址，部署建置的網址檢查先去掉註解再掃描（`worker/scripts/deploy-build-checks.ts` 的 `withoutComments`）
-- 後台的全域規則（`button`、`input[type="text"]`、`select`）不套到共用元件：元件都有 `data-slot`，規則寫成 `:not([data-slot])`（`worker/src/admin/style.ts`）
+- 後台的全域規則（`button`、`input[type="text"]`、`select`）不套到共用元件：元件都有 `data-slot`，規則寫成 `:where(:not([data-slot]))`，不提高規則的權重，頁面原本蓋過全域規則的寫法照舊有效（`worker/src/admin/style.ts`）
