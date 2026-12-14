@@ -153,6 +153,12 @@ class KeptProofsTest {
         assertEquals(17L, reopened?.recordSeq)
         assertNull(storage.image)
         assertFalse(storage.values.containsKey("account"))
+        // Not written: the receipt stays hidden as it was, and the card proof goes on.
+        storage.failSave = true
+        assertTrue(proofs.hideAfterCardState("7K2Q9FM4XD", 1))
+        storage.discardProcessCache()
+        assertEquals(0, KeptProofs(storage, server).kept?.switchesLeft)
+        assertEquals(true, KeptProofs(storage, server).kept?.redacted)
     }
 
     // #1305: the replacement, its fallback removal and the image deletion all fail, from each entry point.

@@ -128,7 +128,7 @@ final class HomeTests: XCTestCase {
     func testALaterCardStateUpdatesTheSwitchesLeftOfAReceiptAlreadyHidden() async {
         var original = Self.alice
         original.recordSeq = 17
-        let store = MemoryKeptProofStore(original)
+        let store = FailingKeptProofStore(original)
         var card = Self.card("alice", 128)
         card["account"] = NSNull()
         card["display_stop"] = "redacted"
@@ -146,6 +146,11 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(reopened?.account, "")
         XCTAssertEqual(reopened?.recordSeq, 17)
         XCTAssertNil(reopened?.cardImage)
+        // Not written: the receipt stays hidden as it was, and the card proof goes on.
+        store.savesFail = true
+        XCTAssertTrue(kept.hideAfterCardState(shortID: Self.alice.shortID, switchesLeft: 1))
+        XCTAssertEqual(store.proof?.switchesLeft, 0)
+        XCTAssertEqual(store.proof?.redacted, true)
     }
 
     /// #1305: a pull or today's count that failed to write the redaction leaves the cleanup pending for the card proof's
