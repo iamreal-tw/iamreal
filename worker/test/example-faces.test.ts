@@ -21,7 +21,7 @@ function listOf(categories: Readonly<Record<string, readonly string[]>>, { usual
   const codes = [...new Set(Object.values(categories).flat())].sort();
   return {
     faces: codes.map((code) => face(code, gone.includes(code) ? "2026-12-03T00:00:00Z" : null)),
-    categories: Object.entries(categories).map(([code, faces], i) => ({ code, name: code, position: i, faces })),
+    categories: Object.entries(categories).map(([code, faces], i) => ({ code, name: code, description: "", position: i, faces })),
     row: [],
     defaultFace: usual,
     series: [],

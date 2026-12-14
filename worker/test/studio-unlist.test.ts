@@ -9,6 +9,7 @@ import { CARD_A, cardStarting, getPage, pagesWorld, r } from "./pages.ts";
 import { START } from "./records.ts";
 import { darkPicture, lightPicture } from "./face-pictures.ts";
 import { startWorker, type TestWorker } from "./harness.ts";
+import { REVIEW_TERMS_SHA256 } from "../src/studio-listing.ts";
 
 const designer = "ds-7k2q9fm4";
 const picture = await darkPicture();
@@ -35,7 +36,7 @@ after(() => worker.close());
 async function listed(code: string, backend = worker, light = false): Promise<Unlisting> {
   const id = hash(code).slice(0, 32);
   const receipt = await backend.faces.listForStudio({
-    id, code, designer, threads: "alice", name: "黑熊", series: null, categories: ["animals"],
+    id, code, designer, threads: "alice", name: "黑熊", series: null, categories: ["animals"], terms: REVIEW_TERMS_SHA256,
     picture: light ? lightOne : picture, ink: light ? "dark" : "light", shade: light ? "none" : "standard",
   });
   assert.equal(receipt.came, "listed");

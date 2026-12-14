@@ -7,6 +7,7 @@ import { darkPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { START, mustSubmit, newCard, publishCrl, sub, tw } from "./records.ts";
 import { CARD_A, cardStarting, pagesWorld, r } from "./pages.ts";
+import { REVIEW_TERMS_SHA256 } from "../src/studio-listing.ts";
 
 const ALICE = "ds-7k2q9fm4";
 const EMPTY = "ds-00000000";
@@ -28,7 +29,7 @@ before(async () => {
   const list = async (code: string, name: string, id: number, fields: Partial<StudioWork> = {}) => {
     const listed = await worker.faces.listForStudio({
       id: String(id).padStart(32, "0"), code, designer: ALICE, threads: "alice", name,
-      ink: "light", shade: "standard", picture: await darkPicture(), categories: ["animals"], series: { name: "動物 & 花草" }, ...fields,
+      ink: "light", shade: "standard", picture: await darkPicture(), categories: ["animals"], terms: REVIEW_TERMS_SHA256, series: { name: "動物 & 花草" }, ...fields,
     });
     assert.equal(listed.came, "listed", JSON.stringify(listed));
   };

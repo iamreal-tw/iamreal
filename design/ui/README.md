@@ -22,7 +22,10 @@ pnpm --dir design/ui test
   - 按鈕拿掉 shadcn 的焦點樣式，沿用三站 3px 墨色的焦點框（`design/DESIGN.md`「無障礙」）
   - 輸入框的焦點照 `design/DESIGN.md`「無障礙」文字欄位的例外：外框改用 `focus-within`，聚焦時加深成墨色，外圍加一圈 `--frame` 的光暈；外框另外加 `outline-hidden`，系統的高對比模式拿掉光暈時，會改畫系統色的外框。shadcn 原本的 `outline-none` 在高對比模式下看不到焦點
   - 外框用 `span`，可以放在 `<p>` 或 `<label>` 裡，不加 `role="group"`；@ 那一格沒有 shadcn 點了就聚焦到輸入框的程式：訪客頁由伺服器輸出，不送程式
-  - 只收這一批用到的：`secondary` 按鈕、預設尺寸；沒有 `asChild`，所以不用 Radix
+  - 按鈕的 variant 和尺寸照三站現有的按鈕規則（`src/button.ts` 的註解寫了對應哪一條），外觀相同。沒有 `whitespace-nowrap`：原本的按鈕字太長時會換行
+  - 連結做成按鈕的樣子：用 `buttonVariants()` 的 class 套在 `<a>` 上。每個 variant 都自己設定字色、hover 時的字色和底線；`hover:` 是一般的 `:hover`，不像 Tailwind 那樣包在 `@media (hover: hover)` 裡（`src/theme.css`）。這樣手機點過連結之後，頁面上 `a:hover` 的顏色也不會透出來。`Button` 沒有 `asChild`，所以不用 Radix
+  - 外距、寬度和手機版的排版由頁面決定，元件不帶。例如 `.button` 的 `margin: 4px 0 2px`、手機上大按鈕的滿版寬度
+  - 沒有前綴的文字框：用 `InputGroup` 包 `InputGroupInput`，不放 `InputGroupAddon`。外框、焦點和錯誤的樣子都相同
 - 元件寫成 `.ts`，用 `createElement`，不寫 JSX：`worker/` 的測試用 `node --experimental-strip-types` 載入頁面，Node 讀不了 `.tsx`。之後元件變多、變複雜，要重新評估這個做法（例如改用 JSX 並替測試加上轉譯）
 - 元件的 class 寫在雙引號的字串裡：`ui-css.ts` 只從雙引號的字串找 class，`worker/test/style-sheet.test.ts` 檢查每個 class 都編出了規則。主題沒有的值（例如字重）要先加進 `src/theme.css`，否則 Tailwind 什麼都不編
 - Tailwind 編出的 CSS 沒有再轉譯：高對比模式的那條外框寫成巢狀的 `@media`，不支援 CSS 巢狀的舊瀏覽器只少了這條外框，其他照常

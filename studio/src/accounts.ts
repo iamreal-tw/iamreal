@@ -58,7 +58,7 @@ import { generatedDesigner } from "../../worker/src/generated-id.ts";
 import type { Account, Listed, Listing, NewOnes, PendingConfirmation, Signup, ThreadsConfirmation, ThreadsRegistration } from "./account.ts";
 import type { CodeLimits, StudioSetting } from "./setting.ts";
 import { type AppearanceContrasts, type Approval, type InReview, type PictureKind, type Pictures, type Series, type SeriesChoice, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, WORKS_MOST_ALL, type Work, type WorkFields, type WorkState, appearanceOf, mayChange, missingOf } from "./work.ts";
-import { hex } from "./terms.ts";
+import { hex, TERMS_SHA256 } from "./terms.ts";
 import { SERIES_NAME_MOST, isSeriesCode, isWords } from "../../worker/src/face-list.ts";
 import { confirmThreads } from "./threads.ts";
 import type { AskedByStudio, DesignerThreadsChange, ListingQuery, Publication, PublicationQuery, RelistGrant, Rename, Organize, PublicSeries, ReviewCounts, StudioWork } from "../../worker/src/studio-listing.ts";
@@ -153,6 +153,7 @@ interface WorkRow extends Record<string, SqlStorageValue> {
   revision: number;
   state: string;
   submitted: number | null;
+  terms: string | null;
   reason: string | null;
   reason_rules: string | null;
   takedown_for: string | null;
@@ -180,6 +181,7 @@ const workOfRow = (r: WorkRow): Work => ({
     ...(r.series_label && r.series_label !== r.series_name ? { label: r.series_label } : {}),
   },
   submitted: r.submitted,
+  terms: r.terms,
   reason: r.reason,
   reasonRules: r.reason_rules === null ? [] : JSON.parse(r.reason_rules) as readonly string[],
   ...(r.takedown_for === null ? {} : { takedownFor: r.takedown_for }),
@@ -189,7 +191,7 @@ type SeriesProblem = "series" | "series_duplicate" | "series_pending";
 
 /** What `workOfRow` reads, of WORK_TABLES. Only the public code of a listed face is read for its designer. */
 const SERIES_LABEL = "CASE WHEN s.code IS NOT NULL AND EXISTS (SELECT 1 FROM series t WHERE t.designer = s.designer AND t.name = s.name AND t.id != s.id) THEN s.name || '（' || s.code || '）' ELSE s.name END";
-const WORK_COLUMNS = "w.id AS id, w.name AS name, w.ink AS ink, w.shade AS shade, w.subjects AS subjects, w.contrasts AS contrasts, w.appearance_contrasts AS appearance_contrasts, w.picture_version AS picture_version, w.revision AS revision, w.state AS state, w.submitted AS submitted, w.reason AS reason, w.reason_rules AS reason_rules, w.takedown_for AS takedown_for, w.listed AS listed, CASE WHEN w.state = 'listed' THEN w.code END AS listed_code, w.picture AS picture, w.series AS series, s.name AS series_name, " + SERIES_LABEL + " AS series_label";
+const WORK_COLUMNS = "w.id AS id, w.name AS name, w.ink AS ink, w.shade AS shade, w.subjects AS subjects, w.contrasts AS contrasts, w.appearance_contrasts AS appearance_contrasts, w.picture_version AS picture_version, w.revision AS revision, w.state AS state, w.submitted AS submitted, w.terms AS terms, w.reason AS reason, w.reason_rules AS reason_rules, w.takedown_for AS takedown_for, w.listed AS listed, CASE WHEN w.state = 'listed' THEN w.code END AS listed_code, w.picture AS picture, w.series AS series, s.name AS series_name, " + SERIES_LABEL + " AS series_label";
 const WORK_TABLES = "works w LEFT JOIN series s ON s.id = w.series";
 
 /** What submitting a work came to: `locked` for one that is submitted already, `changed` for one that is not the one the page showed, `missing` for one that lacks something (work.ts, `missingOf`). */
@@ -1318,10 +1320,10 @@ export class Accounts extends DurableObject<Env> {
     return found === undefined ? null : { work: found.work, bytes: this.#picture(id, kind) };
   }
 
-  /** Approves the work in review the maintainer saw (`revision`), as they said it is. Whether it did: not for one that was approved, returned or deleted since. */
+  /** Approves the work in review the maintainer saw (`revision`), as they said it is. Whether it did: not for one that was approved, returned or deleted since, nor for one submitted under other terms than these (terms.ts). */
   async approveWork(id: string, revision: number, said: Approval): Promise<boolean> {
     return (
-      this.ctx.storage.sql.exec("UPDATE works SET state = 'approved', subjects = ?, code = ?, revision = revision + 1 WHERE id = ? AND revision = ? AND state = 'in_review'", JSON.stringify(said.subjects), said.code, id, revision).rowsWritten > 0
+      this.ctx.storage.sql.exec("UPDATE works SET state = 'approved', subjects = ?, code = ?, revision = revision + 1 WHERE id = ? AND revision = ? AND state = 'in_review' AND terms = ?", JSON.stringify(said.subjects), said.code, id, revision, TERMS_SHA256).rowsWritten > 0
     );
   }
 
@@ -1341,7 +1343,7 @@ export class Accounts extends DurableObject<Env> {
     if (row === undefined) return null;
     if (row.threads === null) return "threads_missing";
     const { name, ink, shade, subjects, series, revision } = workOfRow(row);
-    return { revision, work: { id, code: row.code, name, threads: row.threads, ink, shade, designer: row.designer, series: series === null ? null : row.series_code === null ? { name: series.name } : { code: row.series_code }, categories: subjects, picture: this.#picture(id, "whole") } };
+    return { revision, work: { id, code: row.code, name, threads: row.threads, ink, shade, designer: row.designer, series: series === null ? null : row.series_code === null ? { name: series.name } : { code: row.series_code }, categories: subjects, terms: row.terms ?? "", picture: this.#picture(id, "whole") } };
   }
 
   /**

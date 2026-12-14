@@ -16,6 +16,7 @@ import { type Arrangement, type SavedArrangement, orders } from "../src/arrangem
 import { taiwanTime } from "../src/admin/time.ts";
 import { ADMIN_ROUTES } from "../src/admin/routes.ts";
 import { FACES_CACHE, FACES_TYPE, FACES_KEY, archivedFaceKey, faceKey, facePageCopyKey, facesOfLines, seriesOfLines } from "../src/face-list.ts";
+import type { Topic } from "../src/studio-listing.ts";
 import { ADMIN, type SigningKey, accessJwt, certsOf, maintainerClaims, serviceTokenClaims, signingKey } from "./access.ts";
 import { block } from "./copy.ts";
 import { darkPicture, lightPicture, smallPicture, textChunk } from "./face-pictures.ts";
@@ -1717,7 +1718,7 @@ describe("the pages of faces", () => {
     for (const code of ["draft-old", "draft-other"]) {
       assert.equal((await post("/admin/face-settings/category/submissions", `code=${code}&open=yes`)).status, 303);
     }
-    const topics = async () => (await worker.fetch("/__test/faces/topics")).json() as Promise<{ code: string; name: string; position: number }[]>;
+    const topics = async () => (await worker.fetch("/__test/faces/topics")).json() as Promise<{ code: string; name: string; description: string; position: number }[]>;
     const publicCategories = async () => ((await (await worker.fetch("/api/v1/faces")).json()) as { categories: { code: string; name: string; faces: string[] }[] }).categories;
     const original = await arrangement();
     const beforeTopics = await topics();
@@ -1727,7 +1728,7 @@ describe("the pages of faces", () => {
     const old = draft.find(c => c.code === "draft-old")!;
     old.removed = true;
     draft.find(c => c.code === "draft-other")!.name = "改過的分類";
-    draft.unshift({ code: "draft-new", name: "新分類", topic: false, faces: [FACE] });
+    draft.unshift({ code: "draft-new", name: "新分類", description: "", topic: false, faces: [FACE] });
     draft.unshift(draft.splice(draft.findIndex(c => c.code === "draft-other"), 1)[0]!);
     draft[0]!.faces.push(FACE);
 
@@ -1739,7 +1740,7 @@ describe("the pages of faces", () => {
 
     old.faces = [];
     for (const code of ["Birds", "popular", "new-listings"]) {
-      assert.equal((await save({ base, draft: [...draft, { code, name: "分類", topic: false, faces: [] }] })).status, 400);
+      assert.equal((await save({ base, draft: [...draft, { code, name: "分類", description: "", topic: false, faces: [] }] })).status, 400);
     }
     assert.equal((await save({ base, draft: draft.map(c => c.code === "draft-new" ? { ...c, name: "" } : c) })).status, 422);
     assert.deepEqual(await publicCategories(), beforePublic);
@@ -1754,11 +1755,43 @@ describe("the pages of faces", () => {
       { code: "draft-new", name: "新分類", faces: [FACE] },
     ]);
     assert.deepEqual((await topics()).filter(t => t.code.startsWith("draft-")), [
-      { code: "draft-other", name: "改過的分類", position: 1 },
+      { code: "draft-other", name: "改過的分類", description: "", position: 1 },
     ]);
     assert.ok(!(await topics()).some(t => t.code === "draft-old" || t.code === "draft-new"));
     assert.equal((await save({ base, draft })).status, 200, "safe to retry after a lost response");
     for (const code of ["draft-new", "draft-other"]) await worker.faces.removeCategory(code);
+  });
+
+  test("a category's description is saved through the draft, checked like its name and read by the studio with its topic", async () => {
+    await worker.faces.makeCategory("described", "說明分類");
+    assert.equal((await post("/admin/face-settings/category/submissions", "code=described&open=yes")).status, 303);
+    const studioTopic = async () => ((await (await worker.fetch("/__test/faces/topics")).json()) as Topic[]).find(t => t.code === "described")!;
+    assert.deepEqual(await studioTopic(), { code: "described", name: "說明分類", description: "", position: (await studioTopic()).position });
+    const original = await arrangement();
+    const base = orders(original);
+    const edited = (description: string) => orders(original).map(c => c.code === "described" ? { ...c, description } : c);
+    for (const bad of ["一".repeat(41), "兩\n行", " 前後有空白"]) {
+      const refused = await save({ base, draft: edited(bad) });
+      assert.equal(refused.status, 422, JSON.stringify(bad));
+      assert.deepEqual(((await refused.json()) as SavedArrangement).result, "category_name");
+    }
+    assert.equal((await save({ base, draft: orders(original).map(c => ({ ...c, description: undefined })) })).status, 400);
+    assert.deepEqual(await arrangement(), original);
+    assert.equal((await save({ base, draft: edited("一".repeat(40)) })).status, 200);
+    assert.equal((await save({ base, draft: edited("花卉、樹木及其他植物") })).status, 409, "a description changed since is a choice, not a silent overwrite");
+    const latest = await arrangement();
+    assert.equal(latest.lists.find(c => c.code === "described")!.description, "一".repeat(40));
+    assert.equal((await save({ base: orders(latest), draft: orders(latest).map(c => c.code === "described" ? { ...c, description: "花卉、樹木及其他植物" } : c) })).status, 200);
+    assert.equal((await studioTopic()).description, "花卉、樹木及其他植物");
+    // Closing and reopening the topic changes whether it is offered, not what it says.
+    assert.equal((await post("/admin/face-settings/category/submissions", "code=described&open=no")).status, 303);
+    assert.equal(await studioTopic(), undefined);
+    assert.equal((await arrangement()).lists.find(c => c.code === "described")!.description, "花卉、樹木及其他植物");
+    assert.equal((await post("/admin/face-settings/category/submissions", "code=described&open=yes")).status, 303);
+    assert.equal((await studioTopic()).description, "花卉、樹木及其他植物");
+    const publicCategory = ((await (await worker.fetch("/api/v1/faces")).json()) as { categories: Record<string, unknown>[] }).categories.find(c => c.code === "described");
+    assert.ok(!publicCategory || !("description" in publicCategory));
+    await worker.faces.removeCategory("described");
   });
 
   test("a concurrent listing into a category marked for removal is kept and the other draft edits survive", async () => {
@@ -1774,7 +1807,7 @@ describe("the pages of faces", () => {
     assert.equal(rejected.status, 409);
     const rebased = await rejected.json() as SavedArrangement;
     assert.deepEqual(rebased.conflicts, [{ kind: "review_removal", code: "racing", faces: ["racing-card"] }]);
-    assert.deepEqual(rebased.draft.find(c => c.code === "racing"), { code: "racing", name: "投稿分類", topic: true, faces: ["racing-card"] });
+    assert.deepEqual(rebased.draft.find(c => c.code === "racing"), { code: "racing", name: "投稿分類", description: "", topic: true, faces: ["racing-card"] });
     assert.deepEqual(await arrangement(), before);
     assert.equal((await save({ base: orders(before), draft: rebased.draft })).status, 200);
     assert.ok((await arrangement()).lists.find(c => c.code === "racing")!.faces.includes("racing-card"));

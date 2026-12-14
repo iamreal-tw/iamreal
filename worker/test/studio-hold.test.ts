@@ -9,6 +9,7 @@ import { block } from "./copy.ts";
 import { darkPicture, lightPicture } from "./face-pictures.ts";
 import { startWorker, type TestWorker } from "./harness.ts";
 import { START } from "./records.ts";
+import { REVIEW_TERMS_SHA256 } from "../src/studio-listing.ts";
 
 const origin = `https://${ADMIN.host}`;
 const designer = "ds-7k2q9fm4";
@@ -37,7 +38,7 @@ const admin = (path: string, body?: string, token = jwt) => worker.fetch(origin 
 const file = async () => new TextDecoder().decode((await worker.files(FACES_KEY))[0]!.bytes);
 async function submit(code: string) {
   const id = createHash("sha256").update(code).digest("hex").slice(0, 32);
-  const work = { id, code, name: "黑熊", threads: "alice", designer, ink: "light", shade: "standard", series: null, categories: ["animals"], picture } as const;
+  const work = { id, code, name: "黑熊", threads: "alice", designer, ink: "light", shade: "standard", series: null, categories: ["animals"], terms: REVIEW_TERMS_SHA256, picture } as const;
   const receipt = await worker.faces.listForStudio(work);
   assert.ok(receipt.came === "listed");
   const query = { id, code, designer, at: receipt.at, sha256: createHash("sha256").update(picture).digest("hex") };
@@ -253,7 +254,7 @@ test("an unlisted orphan in the public history is not a lost first-listing reply
   const line = { time, action: "list", code, name: "山林", ink: "light", shade: "standard", licence: "face-terms", designer, series: null, sha256: createHash("sha256").update(picture).digest("hex") };
   const before = await file() + JSON.stringify(line) + "\n" + JSON.stringify({ time, action: "unlist", code }) + "\n";
   await worker.putFile(FACES_KEY, before, FACES_CACHE, FACES_TYPE);
-  const work = { id: "b".repeat(32), name: line.name, threads: "alice", designer, ink: line.ink, shade: line.shade, categories: ["animals"], series: null, picture };
+  const work = { id: "b".repeat(32), name: line.name, threads: "alice", designer, ink: line.ink, shade: line.shade, categories: ["animals"], series: null, terms: REVIEW_TERMS_SHA256, picture };
   for (const requested of [null, code]) {
     assert.equal((await worker.faces.listForStudio({ ...work, code: requested })).came, "refused");
     assert.equal(await file(), before);

@@ -850,7 +850,7 @@ test("rename is owner-only, requires the current listed version and preserves th
 });
 
 const topicVersion = (body: string) => /name="version" value="([a-f0-9]{64})"/.exec(body)![1]!;
-type CategoryDraft = { code: string; name: string; topic: boolean; faces: string[] };
+type CategoryDraft = { code: string; name: string; description: string; topic: boolean; faces: string[] };
 
 test("listed topics follow the admin catalogue and change only the owner's open memberships", async () => {
   await withWorkers(async backEnd => {
@@ -890,13 +890,13 @@ test("listed topics follow the admin catalogue and change only the owner's open 
     };
     assert.ok((await page(path + "?state=listed")).includes(url));
     const first = topicVersion(await page(url));
-    await save(draft => draft.push({ code: "birds", name: "Birds", topic: false, faces: [] }));
+    await save(draft => draft.push({ code: "birds", name: "Birds", description: "", topic: false, faces: [] }));
     await arrange("category/submissions", "code=birds&open=yes");
     assert.equal((await send(first, ["plants"])).status, 409);
     const beforeRename = topicVersion(await page(url));
     await save(draft => {
       draft.find(c => c.code === "birds")!.name = "鳥類";
-      draft.push({ code: "politics", name: "Politics", topic: false, faces: [code] });
+      draft.push({ code: "politics", name: "Politics", description: "", topic: false, faces: [code] });
       draft.find(c => !c.code)!.faces.push(code);
     });
     assert.equal((await send(beforeRename, ["birds"])).status, 409);

@@ -454,6 +454,12 @@ export class Faces extends DeployedFaces {
     this.addColumns();
   }
 
+  /** Makes the table of categories what an object made before topic descriptions (#1696) has, then does what the object does to it when it starts. */
+  testBeforeTopicDescriptions(): void {
+    this.ctx.storage.sql.exec("ALTER TABLE categories DROP COLUMN description");
+    this.addColumns();
+  }
+
   testForgetPublication(code: string): void {
     this.ctx.storage.sql.exec("DELETE FROM face_publications WHERE code = ?", code);
   }
@@ -1137,7 +1143,8 @@ export default {
    *   came to. `POST /__test/faces/list-for-studio`, with the rest of the
    *   work in `X-Face`, lists a work of the designers' studio
    *   (src/for-studio.ts); `GET /__test/faces/for-studio` answers the names
-   *   of what that entrypoint has. `GET /__test/faces` answers everything the object of the list
+   *   of what that entrypoint has. `GET /__test/faces/terms` answers the terms each designer's face
+   *   was listed under. `GET /__test/faces` answers everything the object of the list
    *   keeps; `POST /__test/faces/setting` with `{category}`,
    *   `{remove_category}`, `{row}` or `{default}` changes a setting, and
    *   `POST /__test/faces/unlist` and `/relist` with a code unlist a face and
@@ -1317,6 +1324,7 @@ export default {
       return json(await new ForStudio(ctx, deployedEnv).list({ ...work, picture: new Uint8Array(await request.arrayBuffer()) }));
     }
     if (route === "GET /__test/faces") return json(await facesOf(deployedEnv).now());
+    if (route === "GET /__test/faces/terms") return json(await facesOf(deployedEnv).licensedTerms());
     if (route === "POST /__test/faces/setting") {
       const set = (await request.json()) as { category?: { code: string; name: string; position: number; faces: string[] }; step?: { method: FaceStep; args: never[] }; row?: string[]; default?: string | null };
       const faces = facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>;
@@ -1330,6 +1338,10 @@ export default {
     }
     if (route === "POST /__test/faces/before-designers") {
       await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testBeforeDesigners();
+      return new Response(null, { status: 204 });
+    }
+    if (route === "POST /__test/faces/before-topic-descriptions") {
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testBeforeTopicDescriptions();
       return new Response(null, { status: 204 });
     }
     if (route === "POST /__test/faces/topic-receipt") {

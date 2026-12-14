@@ -30,6 +30,7 @@ import { fileURLToPath } from "node:url";
 import type { TestWorker } from "../../worker/test/harness.ts";
 import type { Page } from "./e2e/cdp.ts";
 import { GROUPS, SCREENS_DIR, WEB_GROUPS, checkScreens, expectedScreens, type Group } from "./screen-list.ts";
+import { REVIEW_TERMS_SHA256 } from "../../worker/src/studio-listing.ts";
 
 const web = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = join(web, "..");
@@ -193,7 +194,7 @@ const WORLDS: readonly { readonly make: (tools: Tools) => Promise<unknown>; read
       for (const [i, name] of ["夏夜", "晨光", "午後"].entries()) {
         const result = await worker.faces.listForStudio({
           id: String(i + 1).repeat(32), name, code: "series-" + i, threads: "alice", designer: "ds-7k2q9fm4",
-          series: i === 2 ? null : { name: "春日" }, categories: ["animals"], ink: i === 1 ? "dark" : "light",
+          series: i === 2 ? null : { name: "春日" }, categories: ["animals"], terms: REVIEW_TERMS_SHA256, ink: i === 1 ? "dark" : "light",
           shade: i === 2 ? "deep" : "none", picture: await (i === 1 ? lightFacePicture() : facePicture()),
         });
         if (result.came !== "listed") throw new Error("could not list the example series: " + JSON.stringify(result));

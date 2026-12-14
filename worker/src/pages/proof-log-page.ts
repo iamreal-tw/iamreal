@@ -76,7 +76,7 @@ function lookup(badQuery: string | null): Promise<Html> {
               "aria-invalid": bad ? true : undefined, "aria-describedby": bad ? BAD : undefined,
             })),
           " ",
-          h(Button, { type: "submit" }, "查")),
+          h(Button, { type: "submit", variant: "secondary" }, "查")),
         bad ? h("p", { className: "small bad", id: BAD }, "Threads 的帳號名稱只有英文字母、數字、句點和底線。") : null)));
 }
 

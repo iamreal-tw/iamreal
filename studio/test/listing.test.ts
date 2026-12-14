@@ -18,6 +18,7 @@ import { originalTopics } from "../test-build/topics.ts";
 import { mailedCode, ORIGIN, VARS, type TestStudio, startStudio, startWithBackEnd } from "./harness.ts";
 import { disableFields, confirmRegistration, registrationFields } from "./registration.ts";
 import { AGREED, uploadFile, workInReview } from "./work-forms.ts";
+import { TERMS_SHA256 } from "../src/terms.ts";
 
 const REVIEW = { team_domain: ADMIN.team_domain, aud: "ab".repeat(32), notify_to: "maintainer@example.com" };
 const SAME = { "Sec-Fetch-Site": "same-origin", Origin: ORIGIN };
@@ -621,7 +622,7 @@ describe("with the back end", () => {
     await toggle("birds", "no");
     assert.deepEqual(await backEnd.faces.listForStudio({
       id: "9".repeat(32), code: null, name: "百合", threads: "alice", ink: "light", shade: "standard",
-      designer: "ds-7k2q9fm4", series: null, categories: ["plants", "birds"], picture,
+      designer: "ds-7k2q9fm4", series: null, categories: ["plants", "birds"], terms: TERMS_SHA256, picture,
     }), { came: "refused", why: "categories" });
     const send = () => post(path + "/submit", { ...AGREED, revision: "2" }, alice);
     const stale = await send();
@@ -930,7 +931,7 @@ describe("with a stand-in for the back end", () => {
     assert.deepEqual(asked[2], asked[0]);
     const { picture, designer: number, id: asId, ...rest } = asked[0]!;
     assert.equal(asId, id);
-    assert.deepEqual(rest, { code: "qx-night", name: "海棠花玻璃・夜晚", threads: "alice", ink: "light", shade: "standard", series: { name: "玻璃" }, categories: ["plants"] }, "and nothing else: no email, no link");
+    assert.deepEqual(rest, { code: "qx-night", name: "海棠花玻璃・夜晚", threads: "alice", ink: "light", shade: "standard", series: { name: "玻璃" }, categories: ["plants"], terms: TERMS_SHA256 }, "and nothing else: no email, no link");
     assert.deepEqual([(await stored()).state, (await stored()).picture, number], ["listed", `faces/${picture}.png`, (await studio.stored()).accounts[0]!.designer]);
     assert.equal((await studio.mails()).length, 1);
     assert.ok(!(await review("/admin/works")).includes(`id="work-${id}"`));
