@@ -441,6 +441,13 @@ try {
   check(await page.eval(`document.activeElement.dataset.case === ${JSON.stringify(name)} && Math.abs(scrollY - ${scrollBefore}) <= 2`), "phone: back restores the original row and scroll");
   await page.click(row(name));
   await caseReady(name);
+  await page.click("a[data-zoom]");
+  await page.waitFor('document.querySelector("#feedback-image").open', "phone screenshot opened", 5000);
+  await page.eval("history.back()");
+  await page.waitFor('!document.querySelector("#feedback-detail").dataset.name', "browser Back to the list", 5000);
+  check(await page.eval(`!document.querySelector("#feedback-image").open && document.activeElement.dataset.case === ${JSON.stringify(name)}`), "browser Back closes the screenshot and restores row focus");
+  await page.click(row(name));
+  await caseReady(name);
 
   // More actions reveals a confirmation. Leaving the checkbox unchecked preserves the case.
   await page.click("#feedback-detail summary");
@@ -455,6 +462,8 @@ try {
 
   // Existing batch and row actions still return to the list.
   const ofName = (id: string): string => `ol.rows input[type="checkbox"][value="${id}"]`;
+  await page.clickButton("把勾選的標成不處理");
+  await shown("#feedback-notice", feedbackCopy[35]!);
   await page.click(ofName(spam[0]!));
   await page.click(ofName(spam[1]!));
   await shot("list-ticked-phone.png");

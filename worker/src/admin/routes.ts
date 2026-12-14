@@ -34,7 +34,7 @@ export const ADMIN_ROUTES = [
   { method: "GET", path: "/admin/accounts/app.css", changes: false, sameOrigin: true, who: ["maintainer"], what: "the account lookup's style sheet" },
   { method: "GET", path: "/admin/accounts/data", changes: false, sameOrigin: true, who: ["maintainer"], what: "active account settings, or one Threads account and its visible proofs with ?username=" },
   { method: "POST", path: "/admin/accounts/data", changes: true, who: ["maintainer"], what: "preview or apply a checked display request" },
-  { method: "GET", path: "/admin/feedback", changes: false, who: ["maintainer", "ai"], what: "the list of feedback: `?show=` a filter (open, new, pending, wontfix, done, all; open with none), `?after=` the name the page starts after; to the AI, each one's name, marks and when it is deleted, and none of its text" },
+  { method: "GET", path: "/admin/feedback", changes: false, who: ["maintainer", "ai"], what: "the list of feedback: `?show=` filters (open, new, pending, wontfix, done, all); `?before=` pages toward older cases for maintainers; `?after=` keeps the original pagination and the AI list returns names, marks and deletion dates" },
   { method: "GET", path: "/admin/feedback/app.js", changes: false, sameOrigin: true, who: ["maintainer"], what: "the feedback workspace script" },
   { method: "GET", path: "/admin/feedback/app.css", changes: false, sameOrigin: true, who: ["maintainer"], what: "the feedback workspace stylesheet" },
   { method: "POST", path: "/admin/feedback/data", changes: true, who: ["maintainer"], what: "changes one mark of one feedback (`name` plus `state`, `replied` or `issue`), or deletes it early (`delete=yes`); 204 on success" },

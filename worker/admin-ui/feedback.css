@@ -14,7 +14,7 @@
 #feedback-draft { flex-basis: 100%; }
 #feedback-save-status p { margin-top: 8px; }
 #feedback-image { width: max-content; max-width: min(95vw, 80rem); max-height: 94dvh; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); background: var(--bg); }
-#feedback-image::backdrop { background: rgb(0 0 0 / 65%); }
+#feedback-image::backdrop { background: var(--ink); opacity: 0.65; }
 #feedback-image form { margin-bottom: 8px; }
 #feedback-image img { display: block; max-width: 100%; max-height: 78dvh; object-fit: contain; }
 

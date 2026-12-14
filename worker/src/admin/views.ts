@@ -4,7 +4,7 @@
 // in that order (#931, "回饋"). A view is in an address or a form as
 // `show=`, one of the words here, so that nothing sent can lead a maintainer
 // to another address than these. No binding is read here.
-import { type Listed, STATES, type State } from "./feedback-store.ts";
+import { type Listed, NAME, STATES, type State } from "./feedback-store.ts";
 
 /** What each state is called (worker/docs/admin.md, "處理狀態"). */
 export const STATE_NAMES: Readonly<Record<State, string>> = { new: "新的", pending: "待處理", wontfix: "不處理", done: "處理完" };
@@ -45,9 +45,27 @@ export function viewAddress(view: View, after: string | null = null, more: Reado
   return `${view === OVERVIEW ? "/admin/" : "/admin/feedback"}${query.size > 0 ? `?${query}` : ""}`;
 }
 
+export interface FeedbackCursor {
+  readonly field: "before" | "after";
+  readonly name: string;
+}
+
+/** New pages use `before`; existing `after` links still open their original batch. */
+export function feedbackCursor(query: URLSearchParams): FeedbackCursor | null | false {
+  const before = query.get("before");
+  const after = query.get("after");
+  if (before !== null) return after === null && NAME.test(before) ? { field: "before", name: before } : false;
+  if (after !== null) return NAME.test(after) ? { field: "after", name: after } : false;
+  return null;
+}
+
+export function feedbackListAddress(view: View, cursor: FeedbackCursor | null, more: Readonly<Record<string, string>> = {}): string {
+  return viewAddress(view, null, { ...(view !== OVERVIEW && cursor !== null && { [cursor.field]: cursor.name }), ...more });
+}
+
 /** The address of one feedback's page, opened from a view. */
-export function feedbackAddress(name: string, view: View, after: string | null = null, reportBefore: string | null = null): string {
-  const query = new URLSearchParams({ ...(view !== DEFAULT_FILTER && { show: view.show }), ...(after !== null && { after }), ...(reportBefore !== null && { "report-before": reportBefore }) });
+export function feedbackAddress(name: string, view: View, cursor: FeedbackCursor | null = null, reportBefore: string | null = null): string {
+  const query = new URLSearchParams({ ...(view !== DEFAULT_FILTER && { show: view.show }), ...(cursor !== null && { [cursor.field]: cursor.name }), ...(reportBefore !== null && { "report-before": reportBefore }) });
   return `/admin/feedback/${name}${query.size > 0 ? `?${query}` : ""}`;
 }
 

@@ -6,7 +6,7 @@ const detail = () => workspace.querySelector<HTMLElement>("#feedback-detail")!;
 const notice = workspace.querySelector<HTMLElement>("#feedback-notice")!;
 const viewer = workspace.querySelector<HTMLDialogElement>("#feedback-image")!;
 const issueField = () => detail().querySelector<HTMLInputElement>("input[name=issue]");
-const narrow = matchMedia("(width < 1050px)");
+const singlePane = () => getComputedStyle(workspace).display !== "grid";
 
 // Both maps live only as long as this workspace. URLs carry filters and case IDs, not drafts.
 const drafts = new Map<string, string>();
@@ -14,14 +14,14 @@ const listPlaces = new Map<string, { scroll: number; caseId: string | undefined 
 let reading: AbortController | undefined;
 let writing = false;
 
-function say(target: HTMLElement, message: string, retry?: () => void) {
+function say(target: HTMLElement, message: string, retry?: () => void, actionLabel: string = COPY.retry) {
   const line = document.createElement("p");
   line.className = "said";
   line.textContent = message;
   if (retry) {
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = COPY.retry;
+    button.textContent = actionLabel;
     button.addEventListener("click", retry);
     line.append(" ", button);
   }
@@ -47,6 +47,25 @@ function draftFor(name: string, value: string) {
   else window.removeEventListener("beforeunload", beforeLeaving);
 }
 
+window.addEventListener("pagehide", () => {
+  drafts.clear();
+  window.removeEventListener("beforeunload", beforeLeaving);
+  restoreDraft();
+});
+
+function replaceFrameParts(source: DocumentFragment) {
+  const oldSide = document.querySelector(".side");
+  const newSide = source.querySelector(".side");
+  if (oldSide && newSide) {
+    const menu = newSide.querySelector<HTMLInputElement>(".menu input");
+    if (menu) menu.checked = !!oldSide.querySelector<HTMLInputElement>(".menu input")?.checked;
+    oldSide.replaceWith(newSide);
+  }
+  const warning = source.querySelector("main > .switch-alert");
+  document.querySelector("main > .switch-alert")?.remove();
+  if (warning) workspace.before(warning);
+}
+
 type Move = "open" | "back" | "history" | "refresh";
 
 async function visit(href: string, move: Move, focus?: string) {
@@ -56,7 +75,8 @@ async function visit(href: string, move: Move, focus?: string) {
   const oldList = list();
   const oldDetail = detail();
   const wasReading = !!oldDetail.dataset.name;
-  const previousDetailScroll = narrow.matches ? scrollY : oldDetail.scrollTop;
+  const onePane = singlePane();
+  const previousDetailScroll = onePane ? scrollY : oldDetail.scrollTop;
   notice.replaceChildren();
   try {
     const url = new URL(href, location.href);
@@ -65,7 +85,7 @@ async function visit(href: string, move: Move, focus?: string) {
     if (response.status === 404) {
       const name = url.pathname.split("/").at(-1)!;
       draftFor(name, "");
-      say(notice, COPY.missing, () => void visit(oldList.dataset.address!, "back"));
+      say(notice, COPY.missing, () => void visit(oldList.dataset.address!, "back"), COPY.backToList);
       return false;
     }
     if (!response.ok) throw new Error();
@@ -79,10 +99,10 @@ async function visit(href: string, move: Move, focus?: string) {
     const destination = newList.dataset.address!;
     const sameList = oldList.dataset.address === destination;
     const restoreList = move === "back" || move === "history";
-    if (!wasReading || !narrow.matches) {
+    if (!wasReading || !onePane) {
       const earlier = listPlaces.get(oldList.dataset.address!);
       listPlaces.set(oldList.dataset.address!, {
-        scroll: narrow.matches ? scrollY : oldList.scrollTop,
+        scroll: onePane ? scrollY : oldList.scrollTop,
         caseId: !wasReading && isReading ? newDetail.dataset.name : earlier?.caseId,
       });
     }
@@ -92,31 +112,25 @@ async function visit(href: string, move: Move, focus?: string) {
         if (replacement) replacement.checked = true;
       }
     }
+    if (viewer.open) viewer.close();
     oldList.replaceWith(newList);
     oldDetail.replaceWith(newDetail);
     workspace.classList.toggle("reading", isReading);
     if (move === "open" || move === "back") {
       if (url.href !== location.href) history.pushState(null, "", url);
     }
-    const oldSide = document.querySelector(".side");
-    const newSide = template.content.querySelector(".side");
-    if (oldSide && newSide) {
-      const wasExpanded = oldSide.querySelector<HTMLInputElement>(".menu input")?.checked;
-      const menu = newSide.querySelector<HTMLInputElement>(".menu input");
-      if (menu) menu.checked = !!wasExpanded;
-      oldSide.replaceWith(newSide);
-    }
+    replaceFrameParts(template.content);
     restoreDraft();
     const place = sameList || restoreList ? listPlaces.get(destination) : undefined;
     const title = isReading ? newDetail.querySelector<HTMLElement>("#feedback-case") : newList.querySelector<HTMLElement>("#feedback-title");
     const returned = !isReading && restoreList && place?.caseId
       ? newList.querySelector<HTMLElement>(`[data-case="${CSS.escape(place.caseId)}"]`) : null;
     (focus ? workspace.querySelector<HTMLElement>(focus) ?? title : returned || title)?.focus({ preventScroll: true });
-    if (!narrow.matches) newList.scrollTop = place?.scroll ?? 0;
-    if (!isReading && narrow.matches) window.scrollTo(0, place?.scroll ?? 0);
+    if (!onePane) newList.scrollTop = place?.scroll ?? 0;
+    if (!isReading && onePane) window.scrollTo(0, place?.scroll ?? 0);
     if (isReading) {
       if (url.hash === "#face-report" && move !== "refresh") newDetail.querySelector("#face-report")?.scrollIntoView();
-      else if (narrow.matches) window.scrollTo(0, move === "refresh" ? previousDetailScroll : 0);
+      else if (onePane) window.scrollTo(0, move === "refresh" ? previousDetailScroll : 0);
       else if (move === "refresh") newDetail.scrollTop = previousDetailScroll;
     }
     return true;
@@ -139,7 +153,7 @@ async function save(path: string, body: URLSearchParams, focus: string) {
   const status = deleting ? detail().querySelector<HTMLElement>("#feedback-delete-status")! : bulk ? notice : saveStatus();
   const controls = [...workspace.querySelectorAll<HTMLInputElement | HTMLButtonElement>("input:not(:disabled), button:not(:disabled)")];
   controls.forEach(control => { control.disabled = true; });
-  say(status, COPY.saving);
+  say(status, deleting ? COPY.deleting : COPY.saving);
   try {
     const result = await fetch(path, { method: "POST", body, headers: { Accept: "application/json" }, mode: "same-origin", redirect: "error" });
     if (result.status === 404 && !bulk) {
@@ -249,6 +263,7 @@ workspace.addEventListener("submit", event => {
   } else {
     const body = new URLSearchParams();
     for (const [name, value] of new FormData(form, event.submitter)) if (typeof value === "string") body.append(name, value);
+    if (!body.has("name")) return say(notice, COPY.noneChecked);
     void save("/admin/feedback/state", body, form.id === "ticked" ? "#ticked button" : "#feedback-title");
   }
 });

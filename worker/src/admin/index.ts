@@ -63,7 +63,8 @@ import feedbackAssets from "./feedback-assets.ts";
 import assets from "./account-assets.ts";
 import { html } from "../pages/html.ts";
 import { type Frame, layout, sectionOf } from "./frame.ts";
-import { type ListItem, type ListShown, type Switches, cardProofsOf, cardProofsPage, cardWarning, confirmSwitchPage, deletion, feedbackPage, type Marked, listPage, noPage, overviewPage, problemPage } from "./pages.ts";
+import { type ListItem, type ListShown, type Switches, cardProofsOf, cardProofsPage, cardWarning, confirmSwitchPage, deletion, feedbackPage, feedbackUnavailablePage, type Marked, listPage, noPage, overviewPage, problemPage } from "./pages.ts";
+import { FEEDBACK_COPY } from "./feedback-copy.ts";
 import { patrolService } from "./patrol-service.ts";
 import { patrolQueue, pendingPatrolCount, resolveConcern, unresolvedCount } from "./face-patrol.ts";
 import { patrolPage, staleCasePage } from "./patrol-page.ts";
@@ -76,7 +77,7 @@ import { changeFromReply, proofId } from "./owner-settings.ts";
 import { ADMIN_ROUTES, type AdminRoute, type RouteKey } from "./routes.ts";
 import { type AdminSetting, isAdminSetting } from "./setting.ts";
 import { ADMIN_CSS } from "./style.ts";
-import { DEFAULT_FILTER, OVERVIEW, type View, aroundIn, feedbackAddress, inView, viewAddress, viewOf } from "./views.ts";
+import { DEFAULT_FILTER, OVERVIEW, type View, type FeedbackCursor, aroundIn, feedbackAddress, feedbackCursor, feedbackListAddress, inView, viewAddress, viewOf } from "./views.ts";
 
 /** The setting as it is, or undefined for none (absent, or null). */
 const adminSettingOf = (env: Env): unknown => (env as { ADMIN?: unknown }).ADMIN ?? undefined;
@@ -169,19 +170,21 @@ async function frameOf({ env, setting, url }: Asking, known: { readonly listed?:
 /** The feedback of a page of the list, each with what its row shows of what it holds. */
 const withGlances = (env: Env, listed: readonly Listed[]): Promise<ListItem[]> => Promise.all(listed.map(async (l) => ({ ...l, glance: await glanceOf(env.CONNECTION_LOG, l.name, OPENING_CHARS) })));
 
-async function feedbackList(env: Env, listed: Listed[] | null, view: View, after: string | null, marked: Marked | null): Promise<ListShown> {
+async function feedbackList(env: Env, listed: Listed[] | null, view: View, cursor: FeedbackCursor | null, marked: Marked | null): Promise<ListShown> {
   const filter = view === OVERVIEW ? DEFAULT_FILTER : view;
   const shown = listed === null ? [] : inView(filter, listed);
-  const cursor = after;
-  const rest = cursor === null ? shown : shown.filter(l => l.name < cursor);
-  if (rest.length === 0) after = null;
-  const batch = after === null ? shown : rest;
-  const onPage = batch.slice(0, LIST_PAGE);
+  const rest = cursor === null ? shown : shown.filter(l => cursor.field === "before" ? l.name < cursor.name : l.name > cursor.name);
+  const current = listed === null || rest.length > 0 ? cursor : null;
+  const legacy = current?.field === "after";
+  const batch = current === null ? shown : rest;
+  const onPage = legacy ? batch.slice(-LIST_PAGE) : batch.slice(0, LIST_PAGE);
+  const next = batch.length <= LIST_PAGE ? null : { field: legacy ? "after" : "before", name: (legacy ? onPage[0] : onPage.at(-1))!.name } as const;
   const items = listed === null ? null : await orNull("feedback_glances", () => withGlances(env, onPage));
-  return { filter, total: shown.length, items, after, next: batch.length > LIST_PAGE ? viewAddress(filter, onPage.at(-1)!.name) : null, marked };
+  return { filter, total: shown.length, items, cursor: current, next, marked };
 }
 
-const feedbackWorkspace = (origin: string, body: string): Response => new Response(body, {
+const feedbackWorkspace = (origin: string, body: string, status = 200): Response => new Response(body, {
+  status,
   headers: { ...workspaceHeaders(origin, "feedback"), ...EVERY_RESPONSE, "Content-Type": "text/html; charset=utf-8" },
 });
 
@@ -502,7 +505,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const { env, url, who } = asked;
     // The list was here before the overview (#931): its filter and its page lead to where it is now. The overview is a page
     // to look at, and the AI is led to the list, which is what it reads.
-    const query = new URLSearchParams([...url.searchParams].filter(([name]) => name === "show" || name === "after"));
+    const query = new URLSearchParams([...url.searchParams].filter(([name]) => name === "show" || name === "after" || (who.kind === "maintainer" && name === "before")));
     if (who.kind === "ai" || query.size > 0) return seeOther(query.size > 0 ? `/admin/feedback?${query}` : "/admin/feedback");
     const [listed, switches, singleChoiceStops] = await Promise.all([listedOrNull(env), switchesOf(env), singleChoiceStopCount(env)]);
     const open = listed === null ? null : inView(OVERVIEW, listed);
@@ -575,8 +578,10 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       const next = rest.length > LIST_PAGE ? viewAddress(filter, onPage.at(-1)!.name) : null;
       return json(200, { show: filter.show, count: shown.length, feedback: onPage.map(l => ({ name: l.name, received: receivedOf(l.name), ...marksAndDeletion(receivedOf(l.name), l.marks, now()) })), next });
     }
+    const cursor = feedbackCursor(url.searchParams);
+    if (cursor === false) return notFound(asked);
     const listed = await listedOrNull(env);
-    const [frame, list] = await Promise.all([frameOf(asked, { listed }), feedbackList(env, listed, filter, after, markedOf(url.searchParams))]);
+    const [frame, list] = await Promise.all([frameOf(asked, { listed }), feedbackList(env, listed, filter, cursor, markedOf(url.searchParams))]);
     return feedbackWorkspace(url.origin, listPage(frame, list, now()));
   },
   "GET /admin/feedback/app.js": async ({ url }) => url.search ? text(400, "bad request\n") : answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, feedbackAssets.script),
@@ -604,18 +609,23 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   },
   "GET /admin/feedback/{name}": async (asked) => {
     const { env, who, name } = asked;
-    const f = await readFeedbackOf(env.CONNECTION_LOG, name);
-    if (f === null) return notFound(asked);
     if (who.kind === "ai") {
+      const f = await readFeedbackOf(env.CONNECTION_LOG, name);
+      if (f === null) return notFound(asked);
       // How many screenshots, and not where: the AI reads no picture, in which words can be hidden from who looks at it (ADR-0041).
       return json(200, { name, received: f.received, message: f.message, email: f.email, device: f.device, ...marksAndDeletion(f.received, f.marks, now()), screenshots: f.screenshots.length });
     }
     const view = viewOf(asked.url.searchParams.get("show"));
     if (view === null) return notFound(asked);
     const before = asked.url.searchParams.get("report-before");
-    const after = asked.url.searchParams.get("after");
-    if ((before !== null && !NAME.test(before)) || (after !== null && !NAME.test(after))) return notFound(asked);
+    const cursor = feedbackCursor(asked.url.searchParams);
+    if ((before !== null && !NAME.test(before)) || cursor === false) return notFound(asked);
+    const result = await orNull("feedback_detail", async () => ({ feedback: await readFeedbackOf(env.CONNECTION_LOG, name) }));
+    if (result?.feedback === null) return notFound(asked);
     const listed = await listedOrNull(env);
+    const [frame, list] = await Promise.all([frameOf(asked, { listed }), feedbackList(env, listed, view, cursor, markedOf(asked.url.searchParams))]);
+    if (result === null) return feedbackWorkspace(asked.url.origin, feedbackUnavailablePage(frame, name, view, list, now(), before), 503);
+    const f = result.feedback;
     const kind = env.PROOF_LOG_KIND;
     const root = kind === "test" || kind === "production" ? publicSiteRoot({ host: SITE_HOSTS[kind] }) : null;
     const code = root === null ? null : reportedFaceCode(f.message, root);
@@ -628,7 +638,6 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       ]);
       report = { href, face: faces === null ? undefined : faces.faces.find((face) => face.code === code) ?? null, related };
     }
-    const [frame, list] = await Promise.all([frameOf(asked, { listed }), feedbackList(env, listed, view, after, markedOf(asked.url.searchParams))]);
     return feedbackWorkspace(asked.url.origin, feedbackPage(frame, name, f, view, aroundIn(view, listed ?? [], name), list, now(), report, before));
   },
   "GET /admin/feedback/{name}/screenshots/{n}": async (asked) => {
@@ -674,21 +683,21 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const form = await formOf(request);
     if (form === null) return wrong("form", null);
     const view = who.kind === "ai" ? DEFAULT_FILTER : viewOf(form.get("show"));
-    const after = who.kind === "ai" ? null : form.get("after");
-    if (view === null || (after !== null && !NAME.test(after))) return wrong("show", null);
-    back = viewAddress(view, after);
+    const cursor = who.kind === "ai" ? null : feedbackCursor(form);
+    if (view === null || cursor === false) return wrong("show", null);
+    back = feedbackListAddress(view, cursor);
     const names = [...new Set(form.getAll("name"))];
-    if (names.length === 0) return wrong("name", "沒有勾選任何一份。");
+    if (names.length === 0) return wrong("name", FEEDBACK_COPY.noneChecked);
     if (names.length > MARKED_AT_ONCE) return wrong("name", `一次最多 ${MARKED_AT_ONCE} 份。`);
     const state = form.get("state");
     if (!isState(state)) return wrong("state", "沒有選狀態。");
     // What is no name at all is not there either, and no key is made of it.
     const done = await Promise.all(names.map(async (name) => NAME.test(name) ? setState(env.CONNECTION_LOG, name, state) : "missing"));
-    if (done.some(result => result === "conflict")) return who.kind === "ai" ? json(409, { error: "conflict" }) : problem(asked, 409, "部分回饋未能儲存，請確認狀態後再試一次。", back);
+    if (done.some(result => result === "conflict")) return who.kind === "ai" ? json(409, { error: "conflict" }) : problem(asked, 409, FEEDBACK_COPY.bulkConflict, back);
     const marked = names.filter((_, i) => done[i] === "saved");
     const missing = names.filter((_, i) => done[i] === "missing");
     if (who.kind === "ai") return json(200, { state, marked, not_found: missing });
-    back = viewAddress(view, after, markedQuery({ state, marked: marked.length, missing: missing.length }));
+    back = feedbackListAddress(view, cursor, markedQuery({ state, marked: marked.length, missing: missing.length }));
     return request.headers.get("Accept") === "application/json" ? json(200, { back }) : seeOther(back);
   },
   "GET /admin/card-proofs": async (asked) => {

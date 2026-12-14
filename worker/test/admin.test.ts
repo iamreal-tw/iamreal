@@ -907,6 +907,23 @@ describe("a feedback is shown as text", () => {
     assert.ok(!visible(body).includes("build"), visible(body));
   });
 
+  test("a bookmarked case that cannot be read can retry in the feedback workspace", async () => {
+    const name = await sendFeedback("hello");
+    const path = `/admin/feedback/${name}?show=all`;
+    await worker.failConnectionLog("get");
+    try {
+      const response = await ask(path);
+      assert.equal(response.status, 503);
+      const body = await response.text();
+      const words = block("admin.md", "回饋清單與逐筆處理");
+      assert.ok(body.includes(words[4]!));
+      assert.ok(body.includes(`href="${path}">${words[6]}</a>`));
+    } finally {
+      await worker.failConnectionLog(false);
+    }
+    assert.match(await (await ask(path)).text(), /<pre class="message">hello<\/pre>/);
+  });
+
   test("workspaces have only their own scripts and the admin uses local resources", async () => {
     const name = await sendFeedback("hello");
     await ask(`/admin/feedback/${name}/state`, { method: "POST", body: "state=pending&issues=12" });
@@ -973,6 +990,26 @@ describe("marking a feedback", () => {
     assert.deepEqual(JSON.parse((await marksIn(second!))!), { state: "pending", issues: [], replied: false });
     assert.deepEqual(linked(await (await ask("/admin/feedback")).text()), [second]);
     assert.match(await (await ask(`/admin/feedback/${first}`)).text(), /feedback 0/);
+  });
+
+  test("expiry is visible and a removed case rejects writes through the workspace", async () => {
+    const name = await sendFeedback("回饋範例");
+    const words = block("admin.md", "回饋清單與逐筆處理");
+    const received = time;
+    time = new Date(received.getTime() + 89.5 * 86_400_000);
+    await worker.setClock(time);
+    assert.ok((await (await ask(`/admin/feedback/${name}`)).text()).includes(words[8]!));
+    time = new Date(received.getTime() + 91 * 86_400_000);
+    await worker.setClock(time);
+    const expired = await (await ask(`/admin/feedback/${name}`)).text();
+    assert.ok(expired.includes(words[9]!));
+    assert.ok(!expired.includes("今天刪除"));
+    const update = (field: string, value: string) => ask("/admin/feedback/data", {
+      method: "POST", body: new URLSearchParams({ name, [field]: value }),
+    });
+    assert.equal((await update("delete", "yes")).status, 204);
+    assert.equal((await update("issue", "1542")).status, 404);
+    assert.deepEqual(await worker.connectionLog(), []);
   });
 
   test("its state, issues and replied are read back as written; the feedback's own object is not written again", async () => {
@@ -1247,11 +1284,20 @@ describe("the list", () => {
     const first = await (await ask("/admin/feedback")).text();
     const shown = linked(first);
     assert.deepEqual(shown, names.slice(1).reverse());
-    const next = /href="(\/admin\/feedback\?after=[^"]+)">下一頁/.exec(first)?.[1];
+    const next = /href="(\/admin\/feedback\?before=[^"]+)">下一頁/.exec(first)?.[1];
     assert.ok(next !== undefined);
     const second = await (await ask(next.replace(/&amp;/g, "&"))).text();
     assert.deepEqual(linked(second), names.slice(0, 1));
     assert.ok(!second.includes("下一頁"));
+    const oldLink = await (await ask(`/admin/feedback?after=${names[48]}`)).text();
+    assert.deepEqual(linked(oldLink), names.slice(-2).reverse());
+    await worker.failConnectionLog("list");
+    try {
+      const unavailable = await (await ask(next)).text();
+      assert.ok(unavailable.includes(`href="${next}">${block("admin.md", "回饋清單與逐筆處理")[6]}`));
+    } finally {
+      await worker.failConnectionLog(false);
+    }
   });
 });
 

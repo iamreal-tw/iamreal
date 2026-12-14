@@ -23,7 +23,8 @@
 - **登入**：Cloudflare Access 擋在前面，維護者用 email 收一次性密碼登入，AI 帶上 service token 的兩個標頭通過驗證（下面[Cloudflare 上設了什麼](#cloudflare-上設了什麼)）。Access 驗過之後，以 `Cf-Access-Jwt-Assertion` 標頭把 JWT 傳給 Worker；AI 的請求是不是也這樣，要部署 #614 之後才看得到（[AI 用 service token 進來](#ai-用-service-token-進來)「部署後的確認」）。
 - **卡面網格**　從巡查或回饋定位時用 `/admin/faces#face-{代號}`。為了不讓每次開清單都要讀取所有大圖和整份公開紀錄，只有詳情用到它們。處理依據留在限維護者讀取的管理網域，不能併入公開清單。
 - **分類和排列**　排列草稿只留在這頁。為了讓維護者能把卡面移到另一分類，儲存時才核對最終歸屬。用代號比對原排列、草稿和最新排列，開放投稿的題材以單張卡面為單位處理衝突。推薦列和分類成員在同一筆交易寫入，訪客不會讀到只改一半的排列。這頁 CSP 只允許自己的同源程式和資料路徑。
-- **帳號查詢**：`/admin/accounts` 的程式與樣式[在建置時打包](../admin-ui/README.md)。這頁的 CSP 只允許執行指定的同源帳號程式及讀取同源的帳號查詢資料。程式、樣式與資料皆限維護者從管理後台自己的網域讀取。除卡面網格和分類排列外的其他管理頁維持禁止程式，設計師後台的審核頁只共用導覽和樣式，各自建置。查詢直接讀取和訪客頁相同的資料，略過公開頁面的快取。預覽與送出共用這條資料路徑。送出時重新核對原設定、宣告及公文限制，失聯後先查現況。指定一張時，預覽和送出都會查證明紀錄，核對曾列出這個帳號的卡片。
+- **帳號查詢**：`/admin/accounts` 的程式與樣式[在建置時打包](../admin-ui/README.md)。這頁的 CSP 只允許執行指定的同源帳號程式及讀取同源的帳號查詢資料。程式、樣式與資料皆限維護者從管理後台自己的網域讀取。設計師後台的審核頁共用導覽和樣式，各自建置。查詢直接讀取和訪客頁相同的資料，略過公開頁面的快取。預覽與送出共用這條資料路徑。送出時重新核對原設定、宣告及公文限制，失聯後先查現況。指定一張時，預覽和送出都會查證明紀錄，核對曾列出這個帳號的卡片。
+- **回饋工作區**　CSP 只允許執行 `/admin/feedback/app.js`，連線限制在同源的 `/admin/feedback` 和 `/admin/feedback/` 路徑下。從既有的回饋連結取回版面，`/admin/feedback/data` 是限維護者使用的逐項操作路徑。總覽仍由 Worker 直接產生，不載入回饋工作區程式。
 - **Worker 自己再驗一次 JWT**（[`src/access-jwt.ts`](../src/access-jwt.ts)，由 [`src/admin/access.ts`](../src/admin/access.ts) 接上這個 Worker 的時鐘和拿金鑰的方法；設計師後台的審核頁用同一個檔驗它自己的 Access 應用程式，`studio/README.md`「審核頁」；照 [Validate JWTs](https://developers.cloudflare.com/cloudflare-one/identity/authorization-cookie/validating-json/)，2026-11-29 讀的）。驗 `Cf-Access-Jwt-Assertion` 的簽章、`iss`、`aud`、`exp`。金鑰照 `kid` 從團隊網域的 `certs` 拿，不寫死。驗不過就不回答。兩種身分怎麼分，見[service token 和一般登入在 JWT 裡怎麼分](#service-token-和一般登入在-jwt-裡怎麼分)。
 
 調整 JWT 的驗證細節或部署設定，且 Access 仍只擋後台網域、Worker 仍獨立驗身分、金鑰仍不寫死，改這一節和對應程式即可。要讓請求繞過其中一道，讓另一個網域也回答後台路徑，或寫死驗證金鑰，先改 [ADR-0041](../../docs/adr/0041-feedback-and-admin.md#管理後台)。
