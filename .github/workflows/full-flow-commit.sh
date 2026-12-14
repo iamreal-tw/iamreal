@@ -3,10 +3,10 @@
 # status "full-flow", and its latest one says success (#837): the full card
 # proof flow of both apps (android/test/card-proof.ts, ios/'s
 # CardProofTests, each against web/test/app-backend.ts) passed on that
-# commit of main. After a merge Android's runs on GitHub (android-flow.yml)
-# and the iPhone's on the maintainer's computer, where
-# .github/full-flow/full-flow.ts puts the two results together and writes the
-# status (.github/full-flow/README.md).
+# commit of main. The maintainer's full-flow.ts checks the exact formal
+# round and local iOS. Its success links to the round's first attempt.
+# Reject older successes that linked to the README (#1653). This job
+# trusts the status writer and needs no additional Actions permissions.
 #
 #   full-flow-commit.sh <commit>
 #
@@ -51,15 +51,24 @@ if ! answer=$(printf 'Authorization: Bearer %s\n' "$GH_TOKEN" | curl --silent --
   printf '%s\n' "$answer" | sed 's/^/  /' >&2
   exit 1
 fi
-if ! state=$(printf '%s' "$answer" | jq --raw-output 'if type == "array" then . else error("not a list") end | [.[] | select(.context == "full-flow")] | sort_by(.id) | last | .state // empty'); then
+if ! state=$(printf '%s' "$answer" | jq --raw-output '
+  if type != "array" then error("not a list") else . end
+  | [.[] | select(.context == "full-flow")] | max_by(.id)
+  | if .state == "success" and
+       ((.target_url // "") | test("\\Ahttps://github[.]com/iamreal-tw/iamreal/actions/runs/[1-9][0-9]*/attempts/1\\z") | not)
+    then "unverified" else .state // empty end'); then
   echo "::error::GitHub's answer for the statuses of $sha is not a list of statuses; it is below"
   printf '%s\n' "$answer" | sed 's/^/  /' >&2
   exit 1
 fi
 
-how="the maintainer's computer writes it after a merge, once the full card proof flow of both apps has run on that commit of main (.github/full-flow/README.md)"
+how="the maintainer's computer writes it after the verified round and local iOS pass on that commit of main (.github/full-flow/README.md)"
 case "$state" in
   success) ;;
+  unverified)
+    echo "::error::$sha has no full-flow success linked to a verified round: $how"
+    exit 1
+    ;;
   "")
     echo "::error::$sha has no full-flow status: $how. Wait for it, or run it by hand, then upload from a commit that has it"
     exit 1

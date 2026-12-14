@@ -20,7 +20,7 @@
 | `checks.yml` | `changes`、Go 套件和 Container、TypeScript 全部分片、Android APK 和 JVM，及 `go`、`typescript`、`device-core`、`android` 四項必要結果。完整驗證不依 PR 路徑省略工作 |
 | `checks-browser.yml` | `changes` 在主線選出全部測試和截圖，每片都要成功。兩半 UI、端到端、過卡、訪客頁、管理後台、設計師後台、證明紀錄和發行 WASM 檢查各一次。`browser` 彙整並核對全部網站截圖 |
 | `checks-ios.yml` | `changes`、`ios-circuits` 核對並備妥電路產物、三個 Mac 建置各自複驗並安裝、模擬器一般測試、Release 建置、正式和測試 app 封存、主線的 app 和兩份封存反向測試、過卡建置、遮罩、首筆送出、Linux 重驗和 `ios` 彙整 |
-| `android-flow.yml` | 同輪的 `build-app`、`build-tools`、`part (1)` 到 `part (8)`、`android-flow` 都要成功。彙整確認[每一段恰好一次](android-flow.md)。App 上傳仍單獨核對原生推送 |
+| `android-flow.yml` | 同輪的 `build-app`、`build-tools`、`part (1)` 到 `part (8)`、`android-flow` 都要成功。彙整確認[每一段恰好一次](android-flow.md)。App 上傳要求同一提交的正式完整驗證和本機 iOS 都通過 |
 | `checks-circuits.yml` | 沿用 PR 的冷重建工作。每輪從 S 無快取重建兩代電路與金鑰，核對見證來源並重播標準答案。現有 PR 結果不能代替主線證據 |
 
 ### 單輪完整驗證（#1642）

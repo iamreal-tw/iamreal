@@ -1,56 +1,13 @@
-// Writes to GitHub whether the full card proof flow of both apps passed on
-// the commit of main that is checked out, as that commit's status
-// "full-flow" (#837). The two tests (android/test/card-proof.ts, ios/'s
-// CardProofTests, each started by web/test/app-backend.ts) use a simulator,
-// a local Worker, iamreal-crl-root and spartan-verify. The iPhone's runs
-// here, on the maintainer's computer, on a schedule after the merge (README.md:
-// how it is installed, stopped and read). Android's runs on GitHub, on every
-// push to main (.github/workflows/android-flow.yml, #911), and this reads
-// what came of it; --local-android runs it here too, as before that
-// workflow, for when GitHub's cannot be used.
-// The four upload workflows stop unless the commit they upload has the
-// status, success (.github/workflows/full-flow-commit.sh).
+// The maintainer's hourly checkout of main runs the iOS card proof flow.
+// Publish full-flow success only with the formal round for that same SHA
+// (including Android). Its first-attempt URL identifies the evidence read
+// by the four app upload gates. See README.md (#837, #1653).
 //
 //   node --experimental-strip-types .github/full-flow/full-flow.ts [--force] [--dry-run] [--local-android]
 //
-// In a checkout of main, which whoever starts it has brought to origin/main;
-// it never moves HEAD itself. run.sh, next to this file, does both: it
-// brings the checkout to origin/main, unless a run is going on, and starts
-// this.
-//
-// 1. The commit is HEAD. It stops when HEAD is not in origin/main's
-//    history, or when a tracked file is changed: the status would be about
-//    something that is not that commit of main.
-// 2. A commit that already has a full-flow status is left alone (--force
-//    runs it again): the schedule starts this every hour, and most hours
-//    main has not moved.
-// 3. It runs the steps (steps, below), one after the other, each with its
-//    output in a file of its own under the log directory. A step whose
-//    earlier step failed is skipped; the two apps do not wait for each
-//    other, so one run says whether each of them passes.
-//    Then it waits for Android's result on GitHub: the run of
-//    android-flow.yml that a push to main started on this very commit
-//    (androidRun, below). It is a step like the others, named android. No
-//    result (the run was cancelled, as GitHub does with a run that waits
-//    when main has moved on; nothing could be read; the wait is over) is
-//    never taken for a pass: without it no success is written.
-// 4. All passed: the status is success, and an issue an earlier failure
-//    opened is closed with a comment that names the commit.
-//    None failed and Android has no result: nothing is written, and the
-//    schedule's next start, finding no status, begins again, on what main's
-//    latest commit then is.
-//    A step failed: the status is failure, and an issue says which commit,
-//    which step, the pull requests merged since the last commit whose
-//    full-flow succeeded, and where the log is. While such an issue is
-//    open, a later failure is a comment on it, not an issue more; the same
-//    steps failing on the same commit again add nothing.
-//
-// A commit whose Android run is cancelled already is left alone before
-// anything is run, at every start, until that run is started again on GitHub
-// or main has a later commit.
-//
-// --dry-run runs the steps and reads from GitHub, and prints what it would
-// have written (the status, the issue, the comment) without writing it.
+// --force repeats the check even with an existing status. --dry-run
+// prints proposed writes. --local-android runs both apps for diagnosis
+// only and never writes a status or issue.
 //
 // What it reads from the environment:
 //   IAMREAL_FULL_FLOW_IOS_DESTINATION xcodebuild's -destination (default: the simulator named iPhone 17)
@@ -80,10 +37,8 @@ export const REPOSITORY = "iamreal-tw/iamreal";
 export const CONTEXT = "full-flow";
 /** The label of the issue a failure opens: how the next run finds it. */
 export const LABEL = "full-flow";
-/** Where a success's status points: what the status means. */
+/** Instructions linked from a failure report. */
 export const ABOUT = `https://github.com/${REPOSITORY}/blob/main/.github/full-flow/README.md`;
-/** The workflow whose run on a commit says whether Android's flow passed there, by its file. */
-export const ANDROID_WORKFLOW = ".github/workflows/android-flow.yml";
 /** How many commits of main, before the one that failed, are asked for the last success. */
 const LOOK_BACK = 30;
 
@@ -97,7 +52,7 @@ export interface Step {
   command: string[];
   /** The step that must have passed before this one runs. */
   after?: string;
-  /** Whether the Android emulator is started before it and stopped after it (Emulator, below). */
+  /** A local Android diagnostic, even if its emulator is already running. */
   emulator?: boolean;
 }
 
@@ -171,8 +126,9 @@ export interface Options {
   logs: string;
   steps: Step[];
   github: Github;
-  /** Android's result is the one of its run on GitHub, waited for this long, asked for this often (milliseconds). Left out with --local-android: the steps have it. */
-  androidOnGithub?: { wait: number; every: number };
+  /** Optional polling bounds in milliseconds for a formal round in progress. */
+  verification?: { wait: number; every: number };
+  /** Supplied only for local diagnostics. */
   emulator?: Emulator;
   /** Put before every step's command. */
   lock?: string[];
@@ -187,11 +143,11 @@ export interface Options {
 export interface StepResult {
   name: string;
   what: string;
-  /** "undecided" is Android's alone: its run on GitHub has no result. */
+  /** "undecided" means there is no verified result for this commit. */
   state: "passed" | "failed" | "skipped" | "undecided";
   /** The exit code of a step that failed; undefined when it was stopped for taking too long, or could not start. */
   code?: number;
-  /** What GitHub says of the run that is this step, when it ran there (Android). */
+  /** What GitHub says of the run that is this step, when it ran there. */
   conclusion?: string;
   /** The file of its output; of a run on GitHub, its page. */
   log: string;
@@ -199,7 +155,7 @@ export interface StepResult {
 
 export interface Result {
   commit: string;
-  /** What was done: nothing (the commit had a status already), nothing written (Android has no result), or the status written. */
+  /** What was done: nothing (the commit had a status already), nothing written (no verified result), or the status written. */
   outcome: "already" | "undecided" | "success" | "failure";
   steps: StepResult[];
   /** The issue the failure is in, when it is. */
@@ -207,6 +163,7 @@ export interface Result {
 }
 
 interface Status {
+  target_url: string | null;
   id: number;
   state: string;
   context: string;
@@ -223,71 +180,43 @@ const git = (cwd: string, ...args: string[]): string => execFileSync("git", args
 /** The state of the commit's latest full-flow status, or undefined when it has none. */
 function fullFlowState(github: Github, commit: string): string | undefined {
   const statuses = github("GET", `repos/${REPOSITORY}/commits/${commit}/statuses?per_page=100`) as Status[];
-  return statuses.filter((s) => s.context === CONTEXT).sort((a, b) => b.id - a.id)[0]?.state;
+  const latest = statuses.filter((s) => s.context === CONTEXT).sort((a, b) => b.id - a.id)[0];
+  if (latest?.state === "success" && !roundUrl.test(latest.target_url ?? "")) return undefined;
+  return latest?.state;
 }
 
-/** A run of a workflow, as much as is read of it ("List workflow runs for a workflow"). */
-export interface WorkflowRun {
-  id: number;
-  path: string;
-  event: string;
-  head_branch: string | null;
-  head_sha: string;
-  head_repository: { full_name: string } | null;
-  status: string;
-  conclusion: string | null;
-  html_url: string;
-}
+const roundUrl = /^https:\/\/github\.com\/iamreal-tw\/iamreal\/actions\/runs\/[1-9][0-9]*\/attempts\/1$/;
 
-/**
- * The latest run of android-flow.yml that a push to main started on exactly this commit, or undefined when there is
- * none. GitHub is asked for just that, and what it answers is held to it again: a run on a pull request, on another
- * branch, of another commit, of another file or of a fork never counts, whatever it is called. A run that is started
- * again keeps its ID, and what the list gives is its latest attempt: running again, it has no conclusion.
- */
-export function androidRun(github: Github, commit: string): WorkflowRun | undefined {
-  const file = ANDROID_WORKFLOW.split("/").at(-1);
-  const answer = github("GET", `repos/${REPOSITORY}/actions/workflows/${file}/runs?head_sha=${commit}&event=push&branch=main&per_page=100`) as { workflow_runs?: WorkflowRun[] };
-  if (!Array.isArray(answer.workflow_runs)) throw new Error("GitHub's answer is not a list of runs");
-  return answer.workflow_runs
-    .filter((r) => r.path === ANDROID_WORKFLOW && r.event === "push" && r.head_branch === "main" && r.head_sha === commit && r.head_repository?.full_name === REPOSITORY)
-    .sort((a, b) => b.id - a.id)[0];
-}
-
-/** What a run says of Android's flow. Only "success" is a pass; a run that ended in none of these, cancelled above all, says nothing. */
-function verdict(run: WorkflowRun | undefined): "passed" | "failed" | "undecided" | "waiting" {
-  if (run?.status !== "completed") return "waiting";
-  if (run.conclusion === "success") return "passed";
-  return ["failure", "timed_out", "startup_failure"].includes(run.conclusion ?? "") ? "failed" : "undecided";
-}
-
-/** Waits for the result of Android's run on GitHub, and gives it as a step's. What cannot be read is asked for again until the wait is over. */
-async function waitForAndroid(github: Github, commit: string, { wait, every }: { wait: number; every: number }, say: (line: string) => void): Promise<StepResult> {
-  const step = { name: "android", what: `Android：GitHub 上的過卡測試（\`${ANDROID_WORKFLOW}\`）` };
+/** The shared reader owns provenance, activation and classified retries. */
+async function verifiedRound(options: Options, commit: string, say: (line: string) => void): Promise<StepResult> {
+  const { wait, every } = options.verification ?? { wait: 120 * 60_000, every: 60_000 };
   const end = Date.now() + wait;
-  let said: string | undefined;
+  const step = { name: "verified", what: "GitHub 上的主線完整驗證" };
+  const unknown = { ...step, state: "undecided" as const, log: "" };
   for (;;) {
-    let found: string;
-    let url = "";
     try {
-      const run = androidRun(github, commit);
-      const v = verdict(run);
-      url = run?.html_url ?? "";
-      found = run === undefined ? "no run on this commit" : `${run.conclusion ?? run.status} (${url})`;
-      if (v !== "waiting") {
-        say(`android, on GitHub: ${found}`);
-        return { ...step, state: v, conclusion: run!.conclusion ?? undefined, log: url };
+      const answer = JSON.parse(execFileSync("bash", [".github/workflows/verified-commit.sh", "exact"], {
+        cwd: options.checkout, input: JSON.stringify({ main: commit, sha: commit }), encoding: "utf8", timeout: 120_000,
+      }));
+      if (answer.query !== "exact" || answer.main !== commit || answer.sha !== commit) return unknown;
+      say(`verified: ${answer.state} (${answer.reason})`);
+      if (answer.state === "in_progress" && answer.reason === "unfinished" && Date.now() < end) {
+        await new Promise(resolve => setTimeout(resolve, every));
+        continue;
       }
-    } catch (e) {
-      found = `could not be read: ${e instanceof Error ? e.message : String(e)}`;
+      const source = answer.sources?.[0];
+      if (!Array.isArray(answer.sources) || answer.sources.length !== 1 || source?.attempt !== 1 ||
+          !Number.isSafeInteger(source.run_id) || source.run_id <= 0 ||
+          source.url !== `https://github.com/${REPOSITORY}/actions/runs/${source.run_id}/attempts/1`) return unknown;
+      if (answer.state === "success" && answer.reason === "complete") return { ...step, state: "passed", log: source.url };
+      if (answer.state === "failure" && answer.reason === "round_failure") {
+        return { ...step, state: "failed", conclusion: "failure", log: source.url };
+      }
+      return unknown;
+    } catch {
+      say("verified: could not read the formal round");
+      return unknown;
     }
-    if (Date.now() >= end) {
-      say(`android, on GitHub: no result, and the wait is over: ${found}`);
-      return { ...step, state: "undecided", log: url };
-    }
-    if (found !== said) say(`android, on GitHub: waiting: ${found}`);
-    said = found;
-    await new Promise((r) => setTimeout(r, every));
   }
 }
 
@@ -311,7 +240,7 @@ const failure = (s: StepResult): string =>
     : `- \`${s.name}\`：${s.what}，${s.code === undefined ? "沒有跑完（超過時間上限，或指令啟動不了）" : `結束碼 ${s.code}`}。log 在維護者的電腦上：\`${shown(s.log)}\``;
 
 /** What an issue, or a comment on one that is open, says of a failure. */
-export function report(of: { commit: string; failed: StepResult[]; skipped: StepResult[]; undecided: StepResult[]; lastSuccess: string | undefined; since: string[] }): string {
+export function report(of: { commit: string; failed: StepResult[]; skipped: StepResult[]; lastSuccess: string | undefined; since: string[] }): string {
   const link = (sha: string): string => `[\`${sha.slice(0, 8)}\`](https://github.com/${REPOSITORY}/commit/${sha})`;
   return [
     `合併後的完整流程測試（commit status \`${CONTEXT}\`）在 \`main\` 的 ${link(of.commit)} 失敗。`,
@@ -320,7 +249,6 @@ export function report(of: { commit: string; failed: StepResult[]; skipped: Step
     "",
     ...of.failed.map(failure),
     ...(of.skipped.length === 0 ? [] : ["", `因為前一步失敗而沒有跑的：${of.skipped.map((s) => `\`${s.name}\``).join("、")}`]),
-    ...(of.undecided.length === 0 ? [] : ["", `還沒有結果的：${of.undecided.map((s) => `\`${s.name}\``).join("、")}`]),
     "",
     of.lastSuccess === undefined ? `往前 ${LOOK_BACK} 個提交裡沒有 \`${CONTEXT}\` 成功的。這之間進 \`main\` 的：` : `上一次成功是 ${link(of.lastSuccess)}。從那之後進 \`main\` 的：`,
     "",
@@ -382,24 +310,11 @@ export async function fullFlow(options: Options): Promise<Result> {
   if (git(checkout, "status", "--porcelain", "--untracked-files=no") !== "") throw new Error(`${checkout} has changes to tracked files: the status would not be about ${commit}`);
   if (spawnSync("git", ["merge-base", "--is-ancestor", commit, "origin/main"], { cwd: checkout }).status !== 0) throw new Error(`${commit} is not in origin/main's history: check out origin/main first`);
 
-  const before = fullFlowState(github, commit);
-  if (before !== undefined && !options.force) {
+  const diagnostic = options.steps.some(step => step.emulator);
+  const before = diagnostic || options.force ? undefined : fullFlowState(github, commit);
+  if (before !== undefined) {
     say(`${commit} already has the status ${CONTEXT}: ${before} (--force runs it again)`);
     return { commit, outcome: "already", steps: [] };
-  }
-
-  // A run that GitHub cancelled will not come: nothing is run for a commit that cannot get a success. Not being able to ask is no reason to stop: it is asked again after the steps.
-  if (options.androidOnGithub) {
-    let onGithub: WorkflowRun | undefined;
-    try {
-      onGithub = androidRun(github, commit);
-    } catch (e) {
-      say(`android, on GitHub: could not be read: ${e instanceof Error ? e.message : String(e)}`);
-    }
-    if (verdict(onGithub) === "undecided") {
-      say(`${commit}: its Android run on GitHub is ${onGithub!.conclusion}, so nothing is run and nothing is written (${onGithub!.html_url})`);
-      return { commit, outcome: "undecided", steps: [] };
-    }
   }
 
   // One run at a time: the steps write into the checkout.
@@ -413,14 +328,14 @@ export async function fullFlow(options: Options): Promise<Result> {
   // "wx": of two runs that start at once, one finds the file there and stops.
   writeFileSync(running, `${process.pid}\n`, { flag: "wx" });
   try {
-    return await testAndReport(options, commit, say);
+    return await testAndReport(options, commit, diagnostic, say);
   } finally {
     rmSync(running, { force: true });
   }
 }
 
 /** Runs the steps on the commit and writes what came of it to GitHub. */
-async function testAndReport(options: Options, commit: string, say: (line: string) => void): Promise<Result> {
+async function testAndReport(options: Options, commit: string, diagnostic: boolean, say: (line: string) => void): Promise<Result> {
   const { checkout, github } = options;
   const results: StepResult[] = [];
   {
@@ -455,14 +370,20 @@ async function testAndReport(options: Options, commit: string, say: (line: strin
       say(`${step.name}: ${code === 0 ? "passed" : code === undefined ? "failed, stopped or not started" : `failed, exit code ${code}`}`);
     }
   }
-  if (options.androidOnGithub) results.push(await waitForAndroid(github, commit, options.androidOnGithub, say));
-  // What ran is what was checked out: when HEAD has moved since, the results are of no one commit.
+  if (diagnostic) {
+    say("--local-android: diagnostics only, nothing written");
+    return { commit, outcome: results.every(s => s.state === "passed") ? "success" : "failure", steps: results };
+  }
+  let verified: StepResult | undefined;
+  if (results.every(s => s.state === "passed") && results.some(s => s.name === "ios")) {
+    verified = await verifiedRound(options, commit, say);
+    results.push(verified);
+  }
   if (git(checkout, "rev-parse", "HEAD") !== commit) throw new Error(`HEAD moved from ${commit} during the run: nothing is written`);
 
   const failed = results.filter((r) => r.state === "failed");
-  const undecided = results.filter((r) => r.state === "undecided");
-  if (failed.length === 0 && undecided.length > 0) {
-    say(`${commit}: ${undecided.map((s) => s.name).join(", ")} has no result: nothing is written`);
+  if (failed.length === 0 && verified?.state !== "passed") {
+    say(`${commit}: incomplete evidence, nothing is written`);
     return { commit, outcome: "undecided", steps: results };
   }
 
@@ -478,12 +399,12 @@ async function testAndReport(options: Options, commit: string, say: (line: strin
     .filter((i) => i.pull_request === undefined && i.body?.includes(`<!-- ${CONTEXT} `))
     .sort((a, b) => a.number - b.number);
 
-  if (failed.length === 0) {
+  if (verified?.state === "passed") {
     for (const issue of open) {
       write("POST", `repos/${REPOSITORY}/issues/${issue.number}/comments`, { body: `\`${CONTEXT}\` 在 \`main\` 的 ${commit} 成功了，關閉這張票。` });
       write("PATCH", `repos/${REPOSITORY}/issues/${issue.number}`, { state: "closed", state_reason: "completed" });
     }
-    status("success", "The full card proof flow of both apps passed", ABOUT);
+    status("success", "The full card proof flow of both apps passed", verified.log);
     say(`${commit}: ${CONTEXT} is success`);
     return { commit, outcome: "success", steps: results };
   }
@@ -500,7 +421,7 @@ async function testAndReport(options: Options, commit: string, say: (line: strin
     }
     since.push(merged(line));
   }
-  const body = report({ commit, failed, skipped: results.filter((r) => r.state === "skipped"), undecided, lastSuccess, since });
+  const body = report({ commit, failed, skipped: results.filter((r) => r.state === "skipped"), lastSuccess, since });
   const names = failed.map((s) => s.name).join("、");
   let issue = open[0]?.html_url;
   if (open[0] === undefined) {
@@ -591,8 +512,6 @@ async function main(args: string[]): Promise<number> {
     logs: env.IAMREAL_FULL_FLOW_LOGS ?? join(homedir(), "Library", "Logs", "iamreal-full-flow"),
     steps: steps(env.IAMREAL_FULL_FLOW_IOS_DESTINATION ?? "platform=iOS Simulator,name=iPhone 17", { withAndroid: local }),
     github: gh,
-    // Long enough for the run of the commit before, which this one's waits for, and its own: about 40 minutes each.
-    androidOnGithub: local ? undefined : { wait: 120 * 60_000, every: 60_000 },
     emulator: local ? avdEmulator(env) : undefined,
     lock: (env.IAMREAL_FULL_FLOW_LOCK ?? "").split(" ").filter((w) => w !== ""),
     force: args.includes("--force"),
