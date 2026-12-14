@@ -69,7 +69,9 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
 
   /** Lists a work a maintainer approved. Asked again for the same one, it gives the face that is there. */
   list(work: StudioWork): Promise<StudioListing> {
-    // The back end can deploy first. A staged edition cannot strand approvals
+    // Only a work its designer submitted under the review edition's terms, as the studio
+    // says it was: a studio built before it sent them, or one under other terms, is
+    // refused, so the two deploy together. A staged edition cannot strand approvals
     // that the studio still issues under review terms.
     if ("operation" in work || "rights" in work || "agree" in work || work.terms !== REVIEW_TERMS_SHA256) return Promise.resolve({ came: "refused", why: "licence" });
     return facesOf(this.env).whileListing(work.designer, work.id, () => listStudioWork(this.env, work));

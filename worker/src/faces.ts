@@ -219,6 +219,7 @@ const TABLES = [
   ) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS default_face (id INTEGER PRIMARY KEY CHECK (id = 1), face TEXT NOT NULL)`,
   // The terms a designer's face is licensed under: the SHA-256 of their text, written with its first listing and never changed.
+  // A face listed before this table, or not by the studio, has no row: nothing here says it accepted these terms.
   `CREATE TABLE IF NOT EXISTS face_terms (code TEXT PRIMARY KEY, terms TEXT NOT NULL) WITHOUT ROWID`,
 ] as const;
 
@@ -282,12 +283,12 @@ export class Faces extends DurableObject<Env> {
     return withDesignerCredit(face, threads);
   }
 
-  /** Everything the object keeps. */
   /** The terms each face of a designer was listed under, by code: what it stays licensed under (studio/src/terms.ts). */
   licensedTerms(): Record<string, string> {
     return Object.fromEntries(this.#sql.exec<{ code: string; terms: string }>("SELECT code, terms FROM face_terms ORDER BY code").toArray().map((row) => [row.code, row.terms]));
   }
 
+  /** Everything the object keeps. */
   now(): FacesNow {
     const sql = this.#sql;
     const designers = new Map(sql.exec<{ designer: string; threads: string }>("SELECT designer, threads FROM designers").toArray().map((row) => [row.designer, row.threads]));

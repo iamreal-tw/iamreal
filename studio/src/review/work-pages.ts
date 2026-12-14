@@ -116,9 +116,10 @@ ${selected.status.result === "not_written" ? html`<form method="post" action="/a
   );
 }
 
-/** A work in review (`GET /admin/works/<ID>`). Both forms carry the revision that is shown: what is approved or returned is what was seen. */
 /** Why a work cannot be approved: its designer agreed to terms other than the studio's now (design/copy/studio.md, 審核頁). */
-const EARLIER_TERMS = "設計師送審時同意的不是現行的投稿條款。請退回這件作品，讓設計師重新確認後再送審。";
+const EARLIER_TERMS = "設計師送審時同意的投稿條款不是現行的版本。請退回這件作品，讓設計師重新確認後再送審。";
+
+/** A work in review (`GET /admin/works/<ID>`). Both forms carry the revision that is shown: what is approved or returned is what was seen. */
 
 export function reviewWorkPage(site: ReviewSite, found: InReview, problem: ReviewWorkProblem | { readonly refused: ReviewRefusal } | null = null, typed: ReviewTyped = { subjects: found.work.subjects, code: "", reason: "" }, topics: Topics = null): string {
   const { work } = found;

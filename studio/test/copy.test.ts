@@ -359,7 +359,7 @@ test("the page that submits a work is the copy file's, with the terms of design/
   assert.ok(textOf(page).includes(copy[0]! + "已儲存"));
   assert.ok(textOf(page).includes(shown(copy.slice(1, -2))));
   assert.ok(textOf(confirmation).includes(shown(copy.slice(-2))));
-  assert.equal([...page.matchAll(/<li>/g)].length, 7);
+  assert.equal([...page.matchAll(/<li>/g)].length, 8);
   const terms = /^## 條款\n\n([\s\S]+?)\n\n## /m.exec(readFileSync(new URL("../../design/face-terms.md", import.meta.url), "utf8"))![1]!.split("\n\n");
   assert.deepEqual(TERMS, terms);
   assert.equal(TERMS_SHA256, createHash("sha256").update(terms.join("")).digest("hex"));
@@ -574,15 +574,16 @@ test("the review pages of works are the copy file's, with one and with none, and
   assert.ok(reviewRules.length > 0);
   assert.equal(textOf(reviewWorkPage(SETTING, IN_REVIEW, null, undefined, originalTopics)), reviewBar() + shown(workCopy));
   assert.deepEqual(Object.values(REVIEW_WORK_PROBLEMS), block(COPY, REVIEW, 7));
-  assert.deepEqual((["code_taken", "unlisted", "categories", "credit"] as const).map(refusedSays), block(COPY, REVIEW, 8));
+  assert.ok(textOf(reviewWorkPage(SETTING, { ...IN_REVIEW, work: { ...IN_REVIEW.work, terms: "0".repeat(64) } }, null, undefined, originalTopics)).includes(block(COPY, REVIEW, 8)[0]!));
+  assert.deepEqual((["code_taken", "unlisted", "categories", "credit"] as const).map(refusedSays), block(COPY, REVIEW, 9));
   assert.ok(textOf(reviewWorkPage(SETTING, IN_REVIEW, { refused: "code_taken" })).includes(`海棠花玻璃・夜晚${refusedSays("code_taken")}系列`));
   assert.ok(textOf(reviewWorkPage(SETTING, IN_REVIEW, "reason")).includes(`海棠花玻璃・夜晚${REVIEW_WORK_PROBLEMS.reason}系列`));
 });
 
 test("what the review pages say was not changed is the copy file's list, each line once, on the page of its title", () => {
-  assert.deepEqual(Object.values(REVIEW_PROBLEMS), [...block(COPY, "Threads 帳號確認清單", 2), ...block(COPY, REVIEW, 11)]);
+  assert.deepEqual(Object.values(REVIEW_PROBLEMS), [...block(COPY, "Threads 帳號確認清單", 2), ...block(COPY, REVIEW, 12)]);
   for (const problem of Object.keys(REVIEW_PROBLEMS) as (keyof typeof REVIEW_PROBLEMS)[]) {
-    const [title, back] = block(COPY, REVIEW, problem.endsWith("not_mailed") || problem === "not_kept" ? 10 : 9).filter((l) => l !== "");
+    const [title, back] = block(COPY, REVIEW, problem.endsWith("not_mailed") || problem === "not_kept" ? 11 : 10).filter((l) => l !== "");
     assert.equal(textOf(reviewProblemPage(SETTING, problem, "/admin/works")), reviewBar() + (problem === "change_unavailable" ? block(COPY, "Threads 帳號確認清單", 3)[0]! : problem === "not_answered" ? block(COPY, "單件作品的上架結果", 2)[1] : title) + REVIEW_PROBLEMS[problem] + back);
   }
 });

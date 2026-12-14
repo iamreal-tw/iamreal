@@ -9,7 +9,7 @@ import type { Ink, ListRefusal } from "./face-list.ts";
 import type { Shade } from "./face-shade.ts";
 
 /** Both Workers must reject grants under the manual review edition. */
-export const REVIEW_TERMS_SHA256 = "aa522021a40f21e56de4fcd05932b29ca6f2dade7e759a4cbac6efab14c96513";
+export const REVIEW_TERMS_SHA256 = "f617f1a32541f2ac2a8e8c269af888929bd4e16c320912de9709e031251e85e2";
 
 export function publicationEdition(settings: object): string | null {
   const { SELF_PUBLISH_TERMS_SHA256: hash } = settings as { SELF_PUBLISH_TERMS_SHA256?: string };
