@@ -40,10 +40,9 @@
 import { originalTopics } from "./topics.ts";
 import { publicationText } from "./publication-text.ts";
 import worker from "../src/index.ts";
-import { LegacyInbox } from "../src/notice.ts";
 import { reconcileLegacy, type LegacyEvidence } from "../src/review/index.ts";
 import { Accounts as DeployedAccounts, SUBMISSION_COLUMNS, accountsOf, legacyInventory, returnLegacyDraft, type LegacyWork } from "../src/accounts.ts";
-import type { AskedByStudio, ListingStatus, Publication, PublicationStatus, StudioListing, StudioWork } from "../../worker/src/studio-listing.ts";
+import type { AskedByStudio, ListingStatus, OfferingNow, OfferingStatus, Publication, PublicationStatus, StudioListing, StudioWork } from "../../worker/src/studio-listing.ts";
 import { now, setTestAccessCerts, setTestClock, takeAccessCertsAsked } from "./target.ts";
 
 let testSettings: Record<string, unknown> = {};
@@ -51,7 +50,6 @@ let mailFails = false;
 // One local stand-in per rehearsal. Only the test build can stop old forms.
 let transitioning = false;
 const active = new Map<string, number>();
-const inbox = new LegacyInbox();
 const mailsTaken: unknown[] = [];
 
 const mail = {
@@ -69,14 +67,17 @@ type BackEndDoes = StudioListing | { readonly release: StudioListing } | "throws
 let backEndDoes: BackEndDoes = null;
 const closed = new Set<string>();
 const published = new Map<string, StudioWork | Publication>();
-const removed = new Map<string, string>();
 const topicVersions = new Map<string, number>();
 const groups = new Map<string, string>();
 let groupVersion = 1;
 let membership: string | null = null;
 const nameVersions = new Map<string, number>();
 const listingTimes = new Map<string, string>();
-const relistTimes = new Map<string, string>();
+/** The offering of each face the fake back end changed; any other is offered, at version 1. */
+const offerings = new Map<string, OfferingNow>();
+const offeringOf = (code: string): OfferingNow => offerings.get(code) ?? { version: 1, current: { state: "offered" } };
+/** What each offering change the fake back end made answered, by operation. */
+const offeringReceipts = new Map<string, OfferingStatus>();
 const asked: unknown[] = [];
 const reviewCounts: unknown[] = [];
 const waiting = new Set<Promise<unknown>>();
@@ -101,7 +102,6 @@ async function fakeListing(work: StudioWork | Publication): Promise<StudioListin
   published.set(code, work);
   topicVersions.set(code, 1);
   nameVersions.set(code, 1);
-  removed.delete(code);
   listingTimes.set(code, at);
   return { came: "listed", code, series: work.series === null ? null : "code" in work.series ? work.series.code : "s-standin0", picture: `faces/${sha256}.png`, at };
 }
@@ -129,21 +129,40 @@ const backEnd: AskedByStudio = {
     if (backEndDoes === "waits") return { result: "processing" };
     if (code === null || at === null) return { result: "not_written" };
     const work = published.get(code);
-    if (removed.has(code)) return { result: "written", version: 2, first: { code, at, picture: `faces/${sha256}.png`, series: null },
-      current: { state: "unlisted", by: "designer", at: removed.get(code)!, reason: "requested",
-        ...(testSettings.TEST_HOLD || !work ? { restriction: "copyright" as const, canRestore: false as const } : { canRestore: true as const, restoreVersion: "a".repeat(64),
-          credit: "@" + work.threads, name: work.name, seriesName: work.series && "name" in work.series ? work.series.name : null, categories: work.categories }) } };
     const choices = await backEnd.topics();
     const version = String(topicVersions.get(code)).padStart(64, "0");
     return { result: "written", first: { code, at, picture: `faces/${sha256}.png`, series: null }, version: 1,
       ...(work && { organize: { version: groupVersion, current: membership }, rename: { version: nameVersions.get(code)!, name: work.name },
         topics: { version, choices, selected: work.categories.filter(c => choices.some(t => t.code === c)) } }),
-      current: { state: "listed", at, canRestore: false } };
+      current: { state: "listed", at }, offering: offeringOf(code) };
+  },
+  async offer(query) {
+    asked.push({ method: "offer", ...query });
+    if (backEndDoes === "throws") throw new Error("no answer");
+    const receipt = offeringReceipts.get(query.operation);
+    if (receipt) return receipt;
+    const { version, current } = offeringOf(query.code);
+    const may = query.action === "stop" ? current.state === "offered" : current.state === "stopped" && current.by === "designer";
+    if (!may) return { result: "refused" };
+    if (query.version !== version) return { result: "stale", version, offering: current };
+    const next: OfferingNow = { version: version + 1, current: query.action === "stop" ? { state: "stopped", by: "designer" } : { state: "offered" } };
+    offerings.set(query.code, next);
+    const written = { result: "written", version: next.version, offering: next.current } as const;
+    offeringReceipts.set(query.operation, written);
+    if (testSettings.TEST_OFFER_LOST) throw new Error("the test loses the reply after the change is made");
+    return written;
+  },
+  async offeringStatus(query) {
+    asked.push({ method: "offeringStatus", ...query });
+    const receipt = offeringReceipts.get(query.operation);
+    if (receipt) return receipt;
+    const { version, current } = offeringOf(query.code);
+    return { result: "not_written", version, offering: current };
   },
   async changeTopics(query) {
     asked.push({ method: "changeTopics", ...query });
     const work = published.get(query.code);
-    if (!work || removed.has(query.code) || work.designer !== query.designer) return "refused";
+    if (!work || work.designer !== query.designer) return "refused";
     if (testSettings.TEST_TOPICS_LOST) throw new Error("no answer");
     const version = topicVersions.get(query.code)!;
     if (query.version !== String(version).padStart(64, "0")) return "stale";
@@ -153,7 +172,6 @@ const backEnd: AskedByStudio = {
     return "saved";
   },
   async proofsUsingFace(code, withStatus) {
-    if (removed.has(code)) return { listedAt: null, proofs: [] };
     if (backEndDoes === "throws" || testSettings.TEST_USAGE_UNAVAILABLE === true) throw new Error("the test makes the back end give no answer");
     const proofs = code === "d-standin0" ? [{ username: "alice", shortId: "7K2Q9FM4XD" }] : [];
     const listedAt = typeof testSettings.TEST_USAGE_AT === "string" ? testSettings.TEST_USAGE_AT : listingTimes.get(code) ?? null;
@@ -165,7 +183,7 @@ const backEnd: AskedByStudio = {
   async organize(query) {
     asked.push({ method: "organize", ...query });
     if (testSettings.TEST_SERIES_LOST) throw new Error("no answer");
-    if (!published.has(query.code) || removed.has(query.code) || query.version !== groupVersion) return { result: "refused" };
+    if (!published.has(query.code) || query.version !== groupVersion) return { result: "refused" };
     const { change } = query;
     if (change.kind === "create") {
       membership = [...groups].find(([, name]) => name === change.name)?.[0] ?? "s-test000" + groups.size;
@@ -185,7 +203,7 @@ const backEnd: AskedByStudio = {
     asked.push({ method: "rename", ...query });
     if (testSettings.TEST_RENAME_LOST) throw new Error("no answer");
     const work = published.get(query.code);
-    if (!work || removed.has(query.code) || query.version !== nameVersions.get(query.code)) return { result: "refused" };
+    if (!work || query.version !== nameVersions.get(query.code)) return { result: "refused" };
     published.set(query.code, { ...work, name: query.name });
     nameVersions.set(query.code, query.version + 1);
     return { result: "written", version: query.version + 1, name: query.name };
@@ -193,38 +211,6 @@ const backEnd: AskedByStudio = {
   async renameStatus(query) {
     asked.push({ method: "renameStatus", ...query });
     return { result: "not_written" };
-  },
-  async unlist(query) {
-    asked.push({ method: "unlist", ...query });
-    if (backEndDoes === "throws") throw new Error("no answer");
-    const at = now().toISOString().replace(".000Z", "Z");
-    removed.set(query.code, at);
-    return { result: "written", version: 2, current: { state: "unlisted", by: "designer", at, reason: "requested", canRestore: false } };
-  },
-  async unlistStatus(query) {
-    asked.push({ method: "unlistStatus", ...query });
-    if (backEndDoes === "throws") throw new Error("no answer");
-    const at = listingTimes.get(query.code);
-    if (!at) return { result: "refused" };
-    return { result: "not_written", version: 1, current: { state: "listed", at, canRestore: false } };
-  },
-  async relist(grant) {
-    asked.push({ method: "relist", ...grant });
-    if ("cancel" in grant) return { result: "refused" };
-    if (testSettings.TEST_RELIST_LOST) throw new Error("no answer");
-    const at = now().toISOString().replace(".000Z", "Z");
-    removed.delete(grant.code);
-    listingTimes.set(grant.code, at);
-    relistTimes.set(grant.operation, at);
-    return { result: "written", version: 3, at, current: { state: "listed", at, canRestore: false } };
-  },
-  async relistStatus(query) {
-    asked.push({ method: "relistStatus", ...query });
-    const at = relistTimes.get(query.operation);
-    if (!at) return { result: "not_written" };
-    if (testSettings.TEST_REMOVED_AFTER_RELIST) return { result: "written", version: 4, at,
-      current: { state: "unlisted", at, by: "maintainer", reason: "review", canRestore: false } };
-    return { result: "written", version: 3, at, current: { state: "listed", at, canRestore: false } };
   },
   async publish(work) {
     if ("cancel" in work) {
@@ -264,24 +250,6 @@ export class Accounts extends DeployedAccounts {
 
   backToDraft(work: LegacyWork) {
     return returnLegacyDraft(this.ctx.storage.sql, work);
-  }
-
-  retireFulfilled(work: LegacyWork) {
-    this.ctx.storage.sql.exec(`UPDATE works SET takedown_for = NULL
-      WHERE id = ? AND revision = ? AND code = ? AND takedown_for = ? AND state = 'listed'`,
-      work.id, work.revision, work.code, work.takedown_for);
-  }
-
-  /** Stand in for the delivery log, independent of the private account.
-   * The mail attempt itself proves neither receipt nor listing version. */
-  override async requestTakedown(...args: Parameters<DeployedAccounts["requestTakedown"]>) {
-    const [, id, listedAt] = args;
-    const face = this.ctx.storage.sql.exec<{ code: string }>("SELECT code FROM works WHERE id = ? AND state = 'listed'", id).toArray()[0];
-    const result = await super.requestTakedown(...args);
-    if (face && result !== "gone") {
-      inbox.remember({ code: face.code, listedAt, version: null, receivedAt: null, failed: result === "unavailable" });
-    }
-    return result;
   }
 
   stored(): Record<string, unknown[]> {
@@ -376,7 +344,7 @@ export default {
         if (backEndDoes === "real") return new Response(null, { status: 409 });
         transitioning = true;
         const evidence = await request.json<LegacyEvidence>();
-        return Response.json(await reconcileLegacy(laid, accounts, evidence, new Set(active.keys()), inbox));
+        return Response.json(await reconcileLegacy(laid, accounts, evidence, new Set(active.keys())));
       }
       if (route === "PUT /__test/clock") {
         setTestClock(Number(await request.text()));
@@ -460,7 +428,7 @@ export default {
       }
       return new Response("no such door\n", { status: 404 });
     }
-    const id = /^POST \/(?:admin\/)?works\/([0-9a-f]{32})\/(?:approve|list|return|submit|withdraw|takedown)$/.exec(route)?.[1];
+    const id = /^POST \/(?:admin\/)?works\/([0-9a-f]{32})\/(?:approve|list|return|submit|withdraw)$/.exec(route)?.[1];
     if (id && transitioning) return new Response(null, { status: 409 });
     if (id) active.set(id, (active.get(id) ?? 0) + 1);
     try {

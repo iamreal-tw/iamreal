@@ -328,7 +328,7 @@ async function oneFace(site: Site, parts: VisitorParts, pathname: string, userAg
   // An iPod can mention "iPhone OS" without being an iPhone.
   const showStores = /\b(?:Android\b|iPhone\b(?! OS\b))/.test(userAgent);
   const appHost = showStores ? configuredAppDomainHost(env) : null;
-  const answer = await page(site, 200, facePage(face, now.faces, showStores, appHost), { page: "face" });
+  const answer = await page(site, 200, facePage(face, now, showStores, appHost), { page: "face" });
   if (face.unlistedAt !== null) return withoutCache(answer);
   // The links vary by device, so this response is not cacheable.
   return withoutCache({ ...answer, headers: { ...answer.headers, Vary: "User-Agent" } });

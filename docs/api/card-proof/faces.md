@@ -17,7 +17,11 @@ new app.
    "row":["black-bear"]}
   ```
 
-  - `faces`: every face listed now, in ascending order of `code`. `code` is
+  - `faces`: every face listed now that a card can choose, in ascending
+    order of `code`. A face whose offering is stopped (`GLOSSARY.md`,
+    停止提供) is in no part of the answer: the cards that have it are
+    still drawn with it (`card-state`, the card's page and its link
+    preview), and no other card can choose it (`card-face`). `code` is
     the face's code, a face ID (`spec/scope.md`, "Face ID"), which
     `face-preview` takes;
     `name` and `credit` are its name and who made it, as the card page
