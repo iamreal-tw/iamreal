@@ -287,19 +287,23 @@ export async function finish(o: DoneExpected & Pick<DoneOptions, "last"> & { but
       window.__submissionHiddenWhenDone = false;
       const expected = ${JSON.stringify(C.progress.submit_detail)};
       let sawProgress = false;
-      const observer = new MutationObserver((records) => {
-        for (const record of records) {
-          if (record.target.matches?.('[role="status"]') &&
-              [...record.addedNodes].some((node) => node.textContent.split("\\n").includes(expected))) {
-            window.__submissionAnnouncements++;
-          }
+      // An announcement is a live region's words changing to new words: counted each time a region's text becomes one
+      // that has the detail on a line of its own, however the page changes it (a new text node, or the one there edited).
+      const said = new WeakMap();
+      const observer = new MutationObserver(() => {
+        for (const region of document.querySelectorAll('[role="status"]')) {
+          const text = region.textContent;
+          if (said.has(region) && said.get(region) === text) continue;
+          said.set(region, text);
+          if (text.split("\\n").includes(expected)) window.__submissionAnnouncements++;
         }
         const completedDetail = document.querySelector(${JSON.stringify(`${submitRow}[data-state="done"] .task-detail`)});
         if (completedDetail) window.__submissionHiddenWhenDone = !completedDetail.checkVisibility();
         if (document.querySelector('[data-step="progress"]')) sawProgress = true;
         else if (sawProgress) observer.disconnect();
       });
-      observer.observe(document.body, { childList: true, subtree: true });
+      // Words edited in place and an item shown or hidden are changes too.
+      observer.observe(document.body, { childList: true, characterData: true, attributes: true, subtree: true });
     })()`);
   }
   const undoCapture = o.submissions || captureProgress

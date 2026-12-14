@@ -53,7 +53,7 @@ export function refusedSays(why: ReviewRefusal): string {
   if (why === "measurement") return `${refusedSays("contrast")} ${WORK_PROBLEMS.measurement}`;
   if (why === "code_taken") return "沒有上架：這個代號已經有別的卡面使用，已下架的卡面也算。請換一個代號，或把代號留空。";
   if (why === "picture_taken") return "沒有上架：這張圖片已經有別的卡面使用，已下架的卡面也算。";
-  if (why === "unlisted") return "沒有上架：同一張卡面以前上架過，現在是下架的狀態。要重新上架，請到管理後台的「卡面」。";
+  if (why === "unlisted") return "沒有上架：同一張卡面以前上架過，現在是下架的狀態。投稿卡面不能重新上架。";
   if (why === "categories") return "沒有上架。請重新勾選開放投稿的分類，每個分類只能選一次。";
   return `沒有上架：「${REFUSED_PARTS[why]}」沒有通過島民證明的伺服器的檢查。`;
 }

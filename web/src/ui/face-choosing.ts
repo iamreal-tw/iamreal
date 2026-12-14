@@ -29,6 +29,15 @@ export function categoryOfFace(list: FaceList, code: string): number | null {
   return category === -1 ? null : category;
 }
 
+/**
+ * Whether the card has a face the list leaves out: one no longer offered
+ * (#1690), which the card cannot choose back once it changes away. Not the
+ * face the server draws itself (`current` null), and not before the list.
+ */
+export function hasStoppedFace(list: FaceList | null | "unavailable", current: CardFace | null | undefined): boolean {
+  return list !== null && list !== "unavailable" && !!current && !list.faces.some((f) => f.code === current.code);
+}
+
 /** Why the face pressed is not the card's: the permit is over, or there was none; or the server's code and its request ID. */
 export type NotChosen = "expired" | { code: string; requestId: string | null };
 

@@ -40,7 +40,7 @@ const UNLIST_REASON_NAMES: Readonly<Record<UnlistReason, string>> = {
   legal: "法律要求",
   other_content: "其他內容問題",
 };
-export const AUTHORIZATION_REQUIRED = "投稿卡面須由設計師逐件重新授權，不能直接重新上架。";
+export const AUTHORIZATION_REQUIRED = "投稿卡面不能從管理後台重新上架。";
 export const UNLIST_REASON_REQUIRED = "請選一個下架原因。";
 export const PICTURE_NOT_MOVED = "圖檔暫時無法移動。請稍後回到卡面清單確認上架狀態。";
 export const FACE_WORKSPACE_ASSETS = html`<link rel="stylesheet" href="/admin/faces/app.css"><script defer src="/admin/faces/app.js"></script>`;
