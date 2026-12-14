@@ -14,7 +14,7 @@
 # every time the workflow runs (#1084).
 #
 # PRs run on app, circuit, protocol, app API, iOS test tool and cache input changes.
-# The broader main push filter still covers the local Worker and verifier.
+# checks-verified-main.yml calls the full suite regardless of paths.
 
 # The same rules as checks.yml, but not on merge_group: this does not run in
 # the merge queue (#180). Triggered by pull_request, never
@@ -22,8 +22,7 @@
 # caches can only be restored; ASCII only.
 #
 # The screens the tests take of the app (ios/Tests/ScreensTests.swift) are
-# kept under Artifacts as screens-ios on the run page. On main the same runs after a merge, when a path below changed
-# (#859; checks-browser.yml says more).
+# kept under Artifacts as screens-ios on the run page (#859).
 # worker/test/workflows.test.ts checks this file against the rules in
 # worker/test/workflows.ts.
 #
@@ -105,54 +104,6 @@ on:
       - worker/src/counts.ts
       - worker/src/feedback.ts
       - protocol/**
-      - .cargo/config.toml
-      - .gitattributes
-      - .github/workflows/cache.yml
-      - .github/workflows/cache-summary.py
-      - .github/workflows/checks-ios.yml
-  push:
-    branches:
-      - main
-    paths:
-      - ios/**
-      - device-core/**
-      - circuits/card-proof/**
-      - circuits/sha256.sh
-      - circuits/download.sh
-      - spec/proof-verification.md
-      - spec/vectors/**
-      - design/copy/**
-      - design/fonts/**
-      - design/motion/**
-      - design/tokens.json
-      - design/face-contract.json
-      - design/screens/proof-og-image.png
-      - docs/api/card-proof/**
-      - web/circuits/**
-      - web/scripts/build-wasm.sh
-      - web/test/app-backend.ts
-      - web/test/verify-ios-proofs.ts
-      - web/test/e2e/redacted-slot.ts
-      - web/test/e2e/worker-site.ts
-      - web/test/fixtures/**
-      - web/package.json
-      - worker/**
-      - protocol/**
-      - studio/package.json
-      - circuits/package.json
-      - verifier/**
-      - prooflog/**
-      - crl/**
-      - cmd/**
-      - go.mod
-      - go.sum
-      - pnpm-lock.yaml
-      - pnpm-workspace.yaml
-      - .npmrc
-      - .pnpmfile.cjs
-      - package.json
-      - go.work
-      - go.work.sum
       - .cargo/config.toml
       - .gitattributes
       - .github/workflows/cache.yml

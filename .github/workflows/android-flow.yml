@@ -79,9 +79,6 @@ on:
       - .github/workflows/android-emulator.sh
       - .github/workflows/android-flow.sh
       - .github/workflows/android-flow.yml
-  push:
-    branches:
-      - main
   workflow_call:
     inputs:
       candidate:
@@ -98,7 +95,7 @@ permissions:
 cache-mode: read
 
 concurrency:
-  group: android-flow-${{ inputs.candidate && format('candidate-{0}', github.run_id) || github.event.pull_request.number || github.ref }}
+  group: android-flow-${{ inputs.candidate && format('candidate-{0}', github.run_id) || github.event.pull_request.number }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:

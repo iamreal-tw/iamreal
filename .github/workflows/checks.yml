@@ -1,7 +1,7 @@
 # The checks of a pull request: the items of the definition of done in
 # CONTRIBUTING.md (ADR-0029, on pull requests from outside), on every pull
-# request, every merge group of the merge queue (#180), and every push to
-# main. web/'s browser tests (`pnpm test:e2e`, `pnpm test:ui`) are in
+# request, every merge group of the merge queue (#180), and candidates from
+# checks-verified-main.yml. web/'s browser tests (`pnpm test:e2e`, `pnpm test:ui`) are in
 # checks-browser.yml, outside the queue.
 # The workflows that deploy or upload are ASCII only, comments included
 # (worker/test/workflows.ts).
@@ -13,7 +13,7 @@
 # checks"). Each if starts with always() so every check runs when changes
 # fails, even if it already wrote some outputs. Only a successful changes
 # job with an explicit false output can skip a check.
-# After a push to main, the script selects every check to test the merged
+# For a candidate, the script selects every check to test the merged
 # commit even if a dependency was missing from the lists.
 #
 # Triggered by pull_request, never pull_request_target: a pull request from a
@@ -43,7 +43,7 @@
 # the queue makes for each pull request in it, gh-readonly-queue/main/...
 # ("Managing a merge queue"). Without it the merge groups' runs would share
 # one group and cancel each other.
-# Each push to main has its own group by run ID. A shared group can replace a
+# Each candidate has its own group by run ID. A shared group can replace a
 # pending run even with cancel-in-progress turned off.
 name: checks
 
@@ -52,9 +52,6 @@ on:
   merge_group:
     types:
       - checks_requested
-  push:
-    branches:
-      - main
   workflow_call:
     inputs:
       candidate:
@@ -74,8 +71,8 @@ permissions:
 cache-mode: read
 
 concurrency:
-  group: checks-${{ inputs.candidate && format('candidate-{0}', github.run_id) || github.event_name == 'push' && format('push-{0}', github.run_id) || github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ inputs.candidate == '' && github.event_name != 'push' }}
+  group: checks-${{ inputs.candidate && format('candidate-{0}', github.run_id) || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ inputs.candidate == '' }}
 
 env:
   CANDIDATE: ${{ inputs.candidate }}

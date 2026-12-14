@@ -306,59 +306,7 @@ export function browserSelection(...paths: string[]) {
   return { parts: JSON.parse(values.tests) as string[], screens: values.screens, pages: values.pages };
 }
 
-/**
- * The paths whose change runs the iOS check on main (checks-ios.yml): the
- * app, the core it links, what the app carries (the circuits, the
- * verification keys) and what its tests read (the vectors and the copy),
- * the local Worker, the fake card and the Go
- * proof log verifier, cache.yml and the workflow itself. Package manifests
- * are included because pnpm checks them against the lockfile.
- * test/workflows.test.ts checks that every path the tests of ios/Tests/ and
- * ios/check-app.sh name is under one of them.
- */
-export const IOS_PUSH_PATHS: readonly string[] = [
-  "ios/**",
-  "device-core/**",
-  "circuits/card-proof/**",
-  "circuits/sha256.sh",
-  "circuits/download.sh",
-  "spec/proof-verification.md",
-  "spec/vectors/**",
-  "design/copy/**",
-  "design/fonts/**",
-  "design/motion/**",
-  "design/tokens.json",
-  "design/face-contract.json",
-  "design/screens/proof-og-image.png",
-  "docs/api/card-proof/**",
-  "web/circuits/**",
-  "web/scripts/build-wasm.sh",
-  "web/test/app-backend.ts",
-  "web/test/verify-ios-proofs.ts",
-  "web/test/e2e/redacted-slot.ts",
-  "web/test/e2e/worker-site.ts",
-  "web/test/fixtures/**",
-  "web/package.json",
-  "worker/**",
-  "protocol/**",
-  "studio/package.json",
-  "circuits/package.json",
-  "verifier/**",
-  "prooflog/**",
-  "crl/**",
-  "cmd/**",
-  "go.mod",
-  "go.sum",
-  "pnpm-lock.yaml",
-  "pnpm-workspace.yaml",
-  ...ROOT_FILES_PATHS,
-  ".github/workflows/cache.yml",
-  ".github/workflows/cache-summary.py",
-  ".github/workflows/checks-ios.yml",
-];
-/** Explicit PR allowlist. The main push filter still covers the whole
- * Worker, including the test harness, admin and studio integration.
- */
+/** Explicit PR allowlist. Main verification always runs the full iOS check. */
 export const IOS_PATHS: readonly string[] = [
   "ios/**",
   "device-core/**",
@@ -1767,21 +1715,16 @@ const OFFSITE_COPY_JOBS: YamlMap = {
 };
 
 /**
- * The Android app's whole card proof flow, in an emulator (android-flow.yml,
- * #911): on a pull request that changes one of these paths, and on every push
- * to main. The maintainer's computer takes the result of main's run for the
- * commit status full-flow (.github/full-flow/full-flow.ts, which looks for
- * exactly this file, a push and main). Its jobs are not written here (level
- * two): that main's run passes only when the whole flow did is for whoever
- * changes the file and whoever reviews the change to see.
+ * Android's whole card proof flow (#911) runs on matching PRs and on
+ * every formal verification of main, regardless of paths.
  *
  * The paths are the android job's own (what the app is built from), and what
  * starts the flow: the test backend and its native Container harness, and the
  * scripts of the workflow. Of design/copy/, the two files the app carries
  * and the flow reads, not the directory: the rest is the website's pages,
  * and what only the app's unit tests read (the android job's). Not the back end (worker/ and what it
- * imports): most of its changes are not the app's, and main's run, which has
- * no paths, has them all.
+ * imports): most of its changes are not the app's, and formal verification
+ * covers all paths.
  */
 export const ANDROID_FLOW_WORKFLOW = "android-flow.yml";
 export const ANDROID_FLOW_PARTS = PARTS.map((_, index) => String(index + 1));
@@ -1827,12 +1770,6 @@ export const WORKFLOW_FILES: readonly string[] = [...LEVEL_ONE, ...LEVEL_TWO].so
 
 /** The paths a workflow of level two runs by on a pull request (`on.pull_request.paths`), by file. */
 const ON_PATHS: Readonly<Record<string, readonly string[]>> = { [ANDROID_FLOW_WORKFLOW]: ANDROID_FLOW_PATHS, "checks-browser.yml": BROWSER_PATHS, "checks-circuits.yml": CIRCUITS_PATHS, "checks-ios.yml": IOS_PATHS };
-
-/** Push filters for the workflows that keep screenshots. Android flow runs on every push to main. */
-const PUSH_BY_PATHS: Readonly<Record<string, readonly string[]>> = {
-  "checks-browser.yml": BROWSER_PATHS,
-  "checks-ios.yml": IOS_PUSH_PATHS,
-};
 
 /** The lists a workflow's changes job hands to changed-paths.sh, other than checks.yml's (CHECK_PATHS), by file. */
 const CHANGES_LISTS: Readonly<Record<string, CheckLists>> = { "checks-ios.yml": { [IOS_REVERSE_TESTS]: IOS_REVERSE_TESTS_PATHS } };
@@ -2010,8 +1947,8 @@ function candidateProblems(file: string, doc: YamlMap, jobs: YamlMap): string[] 
       outputs: { passed: { description: "All required jobs completed successfully",
         value: "${{ jobs.build-app.result == 'success' && jobs.build-tools.result == 'success' && jobs.part.result == 'success' && jobs.android-flow.result == 'success' }}" } },
     };
-    // levelTwoProblems checks the native PR and push details.
-    return isMap(doc.on) && same(events(doc.on).sort(), ["pull_request", "push", "workflow_call"]) &&
+    // levelTwoProblems checks the PR paths and event types.
+    return isMap(doc.on) && same(events(doc.on).sort(), ["pull_request", "workflow_call"]) &&
       same(doc.on.workflow_call, call) ? [] : ["unexpected Android triggers or candidate interface"];
   }
   const required = candidateJobs[file];
@@ -2025,12 +1962,12 @@ function candidateProblems(file: string, doc: YamlMap, jobs: YamlMap): string[] 
     } },
   };
   const native = file === CHECKS_WORKFLOW
-    ? { pull_request: null, merge_group: { types: ["checks_requested"] }, push: { branches: ["main"] } }
+    ? { pull_request: null, merge_group: { types: ["checks_requested"] } }
     : file === "checks-circuits.yml"
       ? { pull_request: { paths: CIRCUITS_PATHS } }
       : {
         pull_request: { types: DRAFT_AWARE_PR_TYPES, paths: ON_PATHS[file] },
-        push: { branches: ["main"], paths: PUSH_BY_PATHS[file] }, workflow_dispatch: null,
+        workflow_dispatch: null,
       };
   if (!same(doc.on, { ...native, workflow_call: call })) problems.push("unexpected triggers or candidate interface");
   if (!same(Object.keys(jobs).sort(), required.toSorted())) problems.push("unexpected candidate job set");
@@ -2121,17 +2058,11 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
   // The paths: the lists written above are the ones the workflow runs by.
   const paths = ON_PATHS[f];
   if (paths !== undefined) {
-    const { pull_request: pr, push } = isMap(doc.on) ? doc.on : ({} as YamlMap);
+    const pr = isMap(doc.on) ? doc.on.pull_request : undefined;
     if (!isMap(pr) || !same(pr.paths, paths)) p("the paths of pull_request are not the list in test/workflows.ts");
     if (f !== "checks-circuits.yml" && (!isMap(pr) || !same(pr.types, DRAFT_AWARE_PR_TYPES))) {
       p("pull_request must include the draft transitions and the ordinary events");
     }
-    const pushPaths = PUSH_BY_PATHS[f];
-    if (pushPaths !== undefined && !same(push, { branches: ["main"], paths: pushPaths })) {
-      p("the push trigger is not main with the paths in test/workflows.ts");
-    }
-    if (pushPaths === undefined && isMap(push) && push.paths !== undefined) p("paths on push, so that a commit of main has no run");
-    else if (f === ANDROID_FLOW_WORKFLOW && !same(push, { branches: ["main"] })) p("expected the native Android push on main");
   }
   const lists = f === CHECKS_WORKFLOW ? checkPaths : CHANGES_LISTS[f];
   if (lists !== undefined) {
