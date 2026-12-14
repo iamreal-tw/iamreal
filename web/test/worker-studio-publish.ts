@@ -173,8 +173,24 @@ await withStudio("worker-studio-publish", async ctx => {
   await loads(page, () => page.click('main a[href^="/works/"]'));
   await baseline("publish-listed", { focus: 'a[href*="/faces/d-standin0"]' });
 
+  // The designer stops offering the listed face and resumes it (#1690): one
+  // confirmation each, no reason, no new grant; the back end is asked once each.
+  await studio.askedOfBackEnd();
+  const [stopButton, stopEffect] = block("studio.md", "停止提供和恢復提供");
+  const [, , , confirmStop] = block("studio.md", "停止提供和恢復提供", 1);
+  const [stoppedLine, resumeButton, , , confirmResume] = block("studio.md", "停止提供和恢復提供", 2);
+  await page.clickButton(stopButton!);
+  assert.ok((await page.text("#offering-stop")).includes(stopEffect!));
+  await loads(page, () => page.clickButton(confirmStop!));
+  assert.equal(await page.text("#offering [role=status]"), stoppedLine);
+  await page.clickButton(resumeButton!);
+  await loads(page, () => page.clickButton(confirmResume!));
+  assert.ok(!(await page.text("#offering")).includes(stoppedLine!));
+  const offered = await studio.askedOfBackEnd();
+  assert.deepEqual(offered.map(c => [c.method, c.action, c.version]), [["offer", "stop", 1], ["offer", "resume", 2]]);
+
   const [title, renameWarning, , hint, save, refused] = block("studio-publish.md", "修改作品名稱");
-  const detail = (await ctx.here()).split("?")[0]! + "?state=listed";
+  const detail = (await ctx.here()).split(/[?#]/)[0]! + "?state=listed";
   await page.goto(detail);
   await baseline("rename-entry", { focus: "#rename" });
   await loads(page, () => ctx.keyPress("Enter", 13));
