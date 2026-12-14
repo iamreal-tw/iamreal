@@ -42,7 +42,7 @@ const amount = (pattern: string | undefined, n: number) => pattern!.replace("{N}
 /** The default CSP of the admin: no script, nothing of another site, no inline style. */
 const ADMIN_CSP = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 
-const ARRANGE_CSP = `${ADMIN_CSP}; script-src ${ADMIN_ORIGIN}/admin/face-settings/app.js; connect-src ${ADMIN_ORIGIN}/admin/face-settings/`;
+const ARRANGE_CSP = `${ADMIN_CSP}; script-src ${ADMIN_ORIGIN}/admin/face-settings/app.js; connect-src ${["data", "category/submissions", "default", "series"].map((p) => `${ADMIN_ORIGIN}/admin/face-settings/${p}`).join(" ")}`;
 const FACES_CSP = `${ADMIN_CSP}; script-src ${ADMIN_ORIGIN}/admin/faces/app.js; connect-src ${ADMIN_ORIGIN}/admin/faces/history`;
 const FACE_LIST_CSP = `${ADMIN_CSP.replace("img-src 'self'", "img-src 'self' blob:")}; script-src ${ADMIN_ORIGIN}/admin/faces/app.js; connect-src ${ADMIN_ORIGIN}/admin/faces/list`;
 const ACCOUNTS_CSP = `${ADMIN_CSP}; script-src ${ADMIN_ORIGIN}/admin/accounts/app.js; connect-src ${ADMIN_ORIGIN}/admin/accounts/data`;
@@ -2027,7 +2027,7 @@ describe("the pages of faces", () => {
     assert.equal(await worker.faces.removeCategory("birds"), "done");
   });
 
-  test("the standalone forms have no field for typing a face code or position", async () => {
+  test("the settings' page has no field of its own for typing a face code or position: the editor draws every one", async () => {
     const page = await arrangePage();
     assert.deepEqual([...page.matchAll(/<input type="text" name="([a-z_]+)"/g)].map((m) => m[1]), [], "the editor draws every field (arrangements.tsx)");
     assert.deepEqual(page.match(/<script[^>]*>[\s\S]*?<\/script>/gi), ['<script defer src="/admin/face-settings/app.js"></script>']);

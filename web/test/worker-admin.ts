@@ -862,8 +862,19 @@ try {
   check((await worker.faces.now()).defaultFace === "more-5", "cancelling keeps the default face");
 
   await page.clickButton(seriesCopy[4]!);
+  await page.clickButton(cancelLabel!);
+  await focused("cancel returns to the new series' button", `document.activeElement.textContent === ${JSON.stringify(seriesCopy[4])}`);
+  await page.clickButton(seriesCopy[4]!);
   await focused("the new series' name has focus", 'document.activeElement.name === "name" && !!document.activeElement.closest(".series-edit")');
   await page.send("Input.insertText", { text: "測試系列" });
+  // The public list file cannot be written: told so, and nothing is made.
+  await worker.faces.failWrites("before");
+  try {
+    await page.clickButton(seriesCopy[7]!);
+    await told(seriesCopy[13]!);
+  } finally {
+    await worker.faces.failWrites(false);
+  }
   check((await page.text(".series-edit")).includes(seriesCopy[6]!), "the check says the name is public for good");
   await settingScreens("series-check", ".series-edit");
   await blocked("series");

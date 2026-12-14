@@ -11,19 +11,14 @@ import {
 } from "../src/arrangement.ts";
 import { CATEGORY_DESCRIPTION_MOST, CATEGORY_NAME_MOST, isCode, isDescription, isServerCategory, isWords } from "../src/face-list.ts";
 import { visibleText } from "../src/visible-text.ts";
-import { DefaultFace, SeriesList, TopicSwitch } from "./arrangement-settings.tsx";
-import { TOOL, WAITING } from "./controls.tsx";
+import { DefaultFace, SeriesList, TopicSwitch, withSeries } from "./arrangement-settings.tsx";
+import { QUIET, TOOL, WAITING } from "./controls.tsx";
 
 const endpoint = "/admin/face-settings/data";
-/** The series with one made or named again (SeriesList): a new one has no face yet. */
-const withSeries = (series: Arrangement["series"], made: { code: string; name: string }) => series.some(s => s.code === made.code)
-  ? series.map(s => s.code === made.code ? { ...s, name: made.name } : s) : [...series, { ...made, faces: 0 }];
 const rowName = "「你的島民證明」下方推薦列";
 const listName = (list: Arrangement["lists"][number]) => list.code ? list.name : rowName;
 /** What a field of the category's form is called, above it. */
 const LABEL = "font-normal leading-normal";
-/** A button of the editor: the shared Button's quiet one, in bold as the editor's buttons were, grey while it cannot be pressed. */
-const QUIET = { type: "button", variant: "outline", size: "sm", className: WAITING + " font-bold" } as const;
 
 async function readArrangement(signal?: AbortSignal): Promise<Arrangement> {
   const response = await fetch(endpoint, { mode: "same-origin", redirect: "error", signal });

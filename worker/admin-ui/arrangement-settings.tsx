@@ -12,12 +12,11 @@ import type { Arrangement, Order } from "../src/arrangement.ts";
 import { SERIES_NAME_MOST, isWords } from "../src/face-list.ts";
 import { mayOpenTopic } from "../src/studio-topics.ts";
 import { visibleText } from "../src/visible-text.ts";
-import { TOOL, WAITING } from "./controls.tsx";
+import { QUIET, TOOL, WAITING } from "./controls.tsx";
 
 type Card = Arrangement["cards"][number];
 type Series = Arrangement["series"][number];
 
-const QUIET = { type: "button", variant: "outline", size: "sm", className: WAITING + " font-bold" } as const;
 const CONFIRM = { type: "button", size: "sm", className: WAITING } as const;
 const UNKNOWN = {
   topic: "無法確認投稿設定是否已變更。排列草稿仍在這一頁，請再試一次。",
@@ -73,7 +72,7 @@ export function TopicSwitch({ saved, draft, listed, done }: {
 }) {
   const [step, go] = useState<Step>({ at: "idle" });
   const trigger = useRef<HTMLButtonElement>(null);
-  if (!mayOpenTopic(draft.code)) return <p className="topic-switch">這個分類不開放投稿。</p>;
+  if (!mayOpenTopic(draft.code)) return <p className="topic-switch">這個分類不能開放投稿。</p>;
   if (!saved) return <p className="topic-switch">儲存這個分類後，才能開放投稿。</p>;
   const open = !saved.topic;
   const name = saved.name;
@@ -83,7 +82,7 @@ export function TopicSwitch({ saved, draft, listed, done }: {
     if (answer?.status === 200 && answer.body.topic === open) {
       done(open);
       go({ at: "told", message: open ? `已開放「${name}」投稿。` : `「${name}」已停止接受投稿。` });
-    } else if (answer?.status === 400) go({ at: "told", message: "這個分類已經不在了，投稿設定沒有變。" });
+    } else if (answer?.status === 400) go({ at: "told", message: "找不到這個分類，投稿設定沒有變更。" });
     else go({ at: "told", message: UNKNOWN.topic, retry: turn });
   }
   const cancel = () => { go({ at: "idle" }); requestAnimationFrame(() => trigger.current?.focus()); };
@@ -96,7 +95,7 @@ export function TopicSwitch({ saved, draft, listed, done }: {
     </div>
     {step.at === "confirm" && <Check label={open ? "確認開放投稿" : "確認停止接受投稿"} confirm={turn} cancel={cancel}>
       <p>{open ? `確認後，設計師送審和調整題材時，可以選「${name}」。`
-        : `確認後，設計師送審和調整題材時，不能再選「${name}」。已在這個分類的 ${listed} 張卡面照常上架，也留在這個分類。`}</p>
+        : `確認後，設計師送審和調整題材時，不能再選「${name}」。已在這個分類的 ${listed} 張卡面仍在架上，也留在這個分類。`}</p>
       {(draft.name !== saved.name || draft.description !== saved.description) && <p>設計師看到的是已儲存的名稱和說明。</p>}
     </Check>}
     <Told step={step} />
@@ -108,9 +107,11 @@ export function DefaultFace({ cards, face, done }: { cards: Card[]; face: string
   const [step, go] = useState<Step>({ at: "idle" });
   const [picking, pick] = useState(false);
   const [chosen, choose] = useState<string | null>(face);
+  /** Faces the server refused since the page read the list (taken down or banned meanwhile): no longer offered. */
+  const [refused, refuse] = useState<string[]>([]);
   const trigger = useRef<HTMLButtonElement>(null);
   const set = face === null ? undefined : cards.find(c => c.code === face);
-  const listed = cards.filter(c => c.listed);
+  const listed = cards.filter(c => c.listed && !refused.includes(c.code));
   const named = (code: string | null) => code === null ? null : cards.find(c => c.code === code)?.name ?? code;
   const chosenName = named(chosen);
   const close = () => { pick(false); requestAnimationFrame(() => trigger.current?.focus()); };
@@ -122,14 +123,18 @@ export function DefaultFace({ cards, face, done }: { cards: Card[]; face: string
       done(sent);
       pick(false);
       go({ at: "told", message: sent === null ? "已將預設卡面換成程式繪製的卡面。" : `已將預設卡面換成「${named(sent)}」。` });
-    } else if (answer?.status === 400) go({ at: "told", message: "這張卡面已下架或禁止使用，不能當預設卡面。請重新選擇。" });
+    } else if (answer?.status === 400) {
+      if (sent !== null) refuse([...refused, sent]);
+      choose(face);
+      go({ at: "told", message: "這張卡面已下架或禁止使用，不能當預設卡面。請重新選擇。" });
+    }
     else go({ at: "told", message: UNKNOWN.default, retry: change });
   }
   return <section className="panel" id="default" aria-labelledby="default-title">
     <h2 id="default-title">預設卡面</h2>
     <p>沒有選卡面的島民證明，和所選卡面已下架或禁止使用的島民證明，顯示這一張。</p>
     {set?.listed ? <div className="now"><img alt="" src={`/admin/faces/${set.code}/thumbnail`} /><p>目前是「{set.name}」。</p></div>
-      : <p>{face === null ? "目前是程式繪製的卡面（點排成的台灣）。" : `設定的是「${named(face)}」，它已下架或禁止使用，所以目前顯示程式繪製的卡面。`}</p>}
+      : <p>{face === null ? "目前是程式繪製的卡面（點排成的台灣）。" : `預設卡面設為「${named(face)}」，但這張卡面已下架或禁止使用，目前改顯示程式繪製的卡面。`}</p>}
     {!picking ? <Button {...QUIET} ref={trigger} onClick={() => { choose(face); go({ at: "idle" }); pick(true); }}>更換預設卡面</Button>
       : <fieldset className="default-pick" disabled={step.at === "busy"}>
         <legend className="sr-only">更換預設卡面</legend>
@@ -152,6 +157,10 @@ export function DefaultFace({ cards, face, done }: { cards: Card[]; face: string
   </section>;
 }
 
+/** The series with one made or named again (SeriesList's `done`): a new one has no face yet. */
+export const withSeries = (series: Series[], made: { code: string; name: string }): Series[] => series.some(s => s.code === made.code)
+  ? series.map(s => s.code === made.code ? { ...s, name: made.name } : s) : [...series, { code: made.code, name: made.name, faces: 0 }];
+
 /** The series, all of them the official faces' (#1697): made and named again, each a line of the public list file. */
 export function SeriesList({ series, done }: { series: Series[]; done: (made: { code: string; name: string }) => void }) {
   const [step, go] = useState<Step>({ at: "idle" });
@@ -171,8 +180,8 @@ export function SeriesList({ series, done }: { series: Series[]; done: (made: { 
       edit(null);
       go({ at: "told", message: code === "" ? `已新增系列「${made.name}」。` : `已將系列改名為「${made.name}」。` });
     } else if (answer?.status === 400) go({ at: "told", message: SERIES_NAME });
-    else if (answer?.status === 404) go({ at: "told", message: "這個系列已經不在了。" });
-    else if (answer?.status === 503) go({ at: "told", message: "公開的卡面清單現在寫不進去，系列沒有變。請稍後再試。" });
+    else if (answer?.status === 404) go({ at: "told", message: "找不到這個系列。" });
+    else if (answer?.status === 503) go({ at: "told", message: "暫時無法寫入公開的卡面清單，系列沒有變更。請稍後再試。" });
     else go({ at: "told", message: UNKNOWN.series, retry: () => save(code, wanted) });
   }
   const form = (code: string) => <form className="series-edit" onSubmit={e => { e.preventDefault(); save(code, visibleText(name).trim()); }}>
@@ -187,7 +196,7 @@ export function SeriesList({ series, done }: { series: Series[]; done: (made: { 
   </form>;
   return <section className="panel" id="series" aria-labelledby="series-title">
     <h2 id="series-title">系列</h2>
-    <p className="due">島民證明提供的一套卡面。上架官方卡面時選系列，之後不能改。</p>
+    <p className="due">島民證明提供的一套卡面。卡面的系列在上架時選定，之後不能改。</p>
     <fieldset className="series-list" disabled={step.at === "busy"}>
       {!series.length && <p>目前沒有系列。</p>}
       <ul>{series.map(s => <li key={s.code} data-series={s.code}>
