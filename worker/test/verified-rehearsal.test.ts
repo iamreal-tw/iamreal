@@ -490,6 +490,24 @@ check(60, "missing")
   ]);
 });
 
+test("an existing Android rerun goes straight to strict verification of every attempt", (t) => {
+  const f = fixture(t);
+  const a = f.add(run(f.commit("A"), 1));
+  const jobs = addAndroid(f, a.head_sha, 11);
+  const latest = f.pages["runs/11"] as Run;
+  f.pages["runs/11/attempts/1"] = { ...latest };
+  Object.assign(latest, { run_attempt: 2, status: "in_progress", conclusion: null });
+  f.pages["runs/11/attempts/2"] = latest;
+  f.pages["runs/11/attempts/2/jobs?per_page=100&page=1"] = {
+    total_count: jobs.length, jobs: jobs.map(j => ({ ...j, run_attempt: 2 })),
+  };
+  assert.equal(f.call("plan", a).reason, "android_conflicting_attempts");
+  Object.assign(latest, { status: "completed", conclusion: "success" });
+  assert.equal(f.call("plan", a).android, "11.2");
+  jobs[0]!.conclusion = "failure";
+  assert.equal(f.call("plan", a).exit, 1);
+});
+
 test("a completed Android result that changes on the last read cannot authorize a retry", (t) => {
   const f = fixture(t);
   const a = f.add(run(f.commit("A"), 1));
