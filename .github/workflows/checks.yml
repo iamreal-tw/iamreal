@@ -578,7 +578,20 @@ jobs:
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.android != 'false')
     runs-on: ubuntu-24.04
     # Rebuilding the circuits and running Gradle without caches can take over 30 minutes.
-    timeout-minutes: 45
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pair: 1
+            first: baseline
+            second: read
+          - pair: 2
+            first: read
+            second: baseline
+          - pair: 3
+            first: baseline
+            second: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -593,7 +606,7 @@ jobs:
         id: android-cargo-registry
         with:
           path: ~/.cargo/registry
-          key: android-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          key: android-cargo-registry-Linux-X64-c1dd153bee72494e007c85db81fc5d8b423289e56ebbdd3dc648d64e1d3a1790
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" android-cargo-registry
         if: always() && steps.time-android-cargo-registry.outcome == 'success'
         env:
@@ -602,7 +615,7 @@ jobs:
         id: android-target-host
         with:
           path: device-core/target/release
-          key: android-target-host-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          key: android-target-host-Linux-X64-c1dd153bee72494e007c85db81fc5d8b423289e56ebbdd3dc648d64e1d3a1790
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" android-target-host
         if: always() && steps.time-android-cargo-registry.outcome == 'success'
         env:
@@ -611,7 +624,7 @@ jobs:
         id: android-target-aarch64-linux-android
         with:
           path: device-core/target/aarch64-linux-android
-          key: android-target-aarch64-linux-android-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          key: android-target-aarch64-linux-android-Linux-X64-c1dd153bee72494e007c85db81fc5d8b423289e56ebbdd3dc648d64e1d3a1790
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" android-target-aarch64-linux-android
         if: always() && steps.time-android-cargo-registry.outcome == 'success'
         env:
@@ -620,7 +633,7 @@ jobs:
         id: android-target-x86_64-linux-android
         with:
           path: device-core/target/x86_64-linux-android
-          key: android-target-x86_64-linux-android-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          key: android-target-x86_64-linux-android-Linux-X64-c1dd153bee72494e007c85db81fc5d8b423289e56ebbdd3dc648d64e1d3a1790
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" android-target-x86_64-linux-android
         if: always() && steps.time-android-cargo-registry.outcome == 'success'
         env:
@@ -629,7 +642,7 @@ jobs:
         id: gradle-caches
         with:
           path: ~/.gradle/caches
-          key: android-gradle-caches-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          key: android-gradle-caches-Linux-X64-c1dd153bee72494e007c85db81fc5d8b423289e56ebbdd3dc648d64e1d3a1790
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" gradle-caches
         if: always() && steps.time-android-cargo-registry.outcome == 'success'
         env:
@@ -638,7 +651,7 @@ jobs:
         id: android-gradle-wrapper
         with:
           path: ~/.gradle/wrapper
-          key: android-gradle-wrapper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          key: android-gradle-wrapper-Linux-X64-c1dd153bee72494e007c85db81fc5d8b423289e56ebbdd3dc648d64e1d3a1790
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" android-gradle-wrapper
         if: always() && steps.time-android-cargo-registry.outcome == 'success'
         env:
@@ -671,7 +684,7 @@ jobs:
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/android-native-restore/gmp-arm64-v8a
-          key: ${{ steps.native-keys.outputs.gmp-arm64-v8a }}
+          key: android-native-v1-gmp-arm64-v8a-4e293a8984b70a90466f06e70b6b44b01bcd45a2a305a2bbd11d1bca52b35dea
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" native-gmp-arm64-v8a
         if: always() && steps.time-native-gmp-arm64-v8a.outcome == 'success'
         env:
@@ -683,7 +696,7 @@ jobs:
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/android-native-restore/witness-arm64-v8a
-          key: ${{ steps.native-keys.outputs.witness-arm64-v8a }}
+          key: android-native-v1-witness-arm64-v8a-260c91e0ffc7a0d4341a40b1b5db18539da4485f3e6330c0f706b0ccdba24702
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" native-witness-arm64-v8a
         if: always() && steps.time-native-gmp-arm64-v8a.outcome == 'success'
         env:
@@ -695,7 +708,7 @@ jobs:
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/android-native-restore/gmp-x86_64
-          key: ${{ steps.native-keys.outputs.gmp-x86_64 }}
+          key: android-native-v1-gmp-x86_64-4e293a8984b70a90466f06e70b6b44b01bcd45a2a305a2bbd11d1bca52b35dea
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" native-gmp-x86_64
         if: always() && steps.time-native-gmp-arm64-v8a.outcome == 'success'
         env:
@@ -707,7 +720,7 @@ jobs:
         continue-on-error: true
         with:
           path: ${{ runner.temp }}/android-native-restore/witness-x86_64
-          key: ${{ steps.native-keys.outputs.witness-x86_64 }}
+          key: android-native-v1-witness-x86_64-f7c9b56110f49699c97488060444ca5caec951079f65636508f4bea36d85ddd6
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" native-witness-x86_64
         if: always() && steps.time-native-gmp-arm64-v8a.outcome == 'success'
         env:
@@ -774,21 +787,88 @@ jobs:
         env:
           KEY: ${{ steps.gradle-key.outputs.key }}
         run: python3 android/gradle-cache.py install "$KEY"
-      - name: gradlew build
+      # Draft measurement only. Pin the exact verified dependency and native
+      # entries from main job 151344731652 because workflow edits change keys.
+      - name: Snapshot the restored dependencies
+        run: |
+          mkdir "$RUNNER_TEMP/baseline"
+          cp -a device-core/target "$HOME/.gradle" "$HOME/.cargo/registry" "$RUNNER_TEMP/baseline/"
+      - name: Prime local outputs for gradlew build
         working-directory: android
         env:
-          IAMREAL_GRADLE_CACHE_READ: ${{ steps.gradle-install.outcome == 'success' }}
+          IAMREAL_GRADLE_CACHE_WRITE: "true"
           GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
           IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
           IAMREAL_ANDROID_NATIVE_INPUTS: ${{ steps.native-inputs.outcome == 'success' && steps.native-inputs.outputs.directory || '' }}
         run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon build :app:lintRelease :app:lintTrial -x :app:test --build-cache --init-script ci-cache.init.gradle
+      - name: Reset project and dependencies
+        run: |
+          rm -rf android/.gradle android/build android/app/build android/.kotlin device-core/target "$HOME/.gradle" "$HOME/.cargo/registry"
+          cp -a "$RUNNER_TEMP/baseline/target" device-core/
+          cp -a "$RUNNER_TEMP/baseline/.gradle" "$HOME/"
+          cp -a "$RUNNER_TEMP/baseline/registry" "$HOME/.cargo/"
+      - name: ${{ matrix.first }} gradlew build
+        working-directory: android
+        env:
+          MODE: ${{ matrix.first }}
+          GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
+          IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
+          IAMREAL_ANDROID_NATIVE_INPUTS: ${{ steps.native-inputs.outcome == 'success' && steps.native-inputs.outputs.directory || '' }}
+        run: |
+          if [ "$MODE" = read ]; then
+            export IAMREAL_GRADLE_CACHE_READ=true
+            JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon build :app:lintRelease :app:lintTrial -x :app:test --build-cache --init-script ci-cache.init.gradle
+          else
+            JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon build :app:lintRelease :app:lintTrial -x :app:test
+          fi
+      - name: Record first results
+        working-directory: android
+        run: python3 compare-gradle.py build "$RUNNER_TEMP/first"
+      - name: Reset project and dependencies
+        run: |
+          rm -rf android/.gradle android/build android/app/build android/.kotlin device-core/target "$HOME/.gradle" "$HOME/.cargo/registry"
+          cp -a "$RUNNER_TEMP/baseline/target" device-core/
+          cp -a "$RUNNER_TEMP/baseline/.gradle" "$HOME/"
+          cp -a "$RUNNER_TEMP/baseline/registry" "$HOME/.cargo/"
+      - name: ${{ matrix.second }} gradlew build
+        working-directory: android
+        env:
+          MODE: ${{ matrix.second }}
+          GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
+          IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
+          IAMREAL_ANDROID_NATIVE_INPUTS: ${{ steps.native-inputs.outcome == 'success' && steps.native-inputs.outputs.directory || '' }}
+        run: |
+          if [ "$MODE" = read ]; then
+            export IAMREAL_GRADLE_CACHE_READ=true
+            JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon build :app:lintRelease :app:lintTrial -x :app:test --build-cache --init-script ci-cache.init.gradle
+          else
+            JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon build :app:lintRelease :app:lintTrial -x :app:test
+          fi
+      - name: Record second results
+        working-directory: android
+        run: python3 compare-gradle.py build "$RUNNER_TEMP/second"
+      - name: Verify identical results
+        run: diff -u "$RUNNER_TEMP/first" "$RUNNER_TEMP/second"
 
   # The JVM tests need the host JNI library and the same circuit assets as the app.
   android-jvm:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.android != 'false')
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - pair: 1
+            first: baseline
+            second: read
+          - pair: 2
+            first: read
+            second: baseline
+          - pair: 3
+            first: baseline
+            second: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -803,7 +883,7 @@ jobs:
         id: android-cargo-registry
         with:
           path: ~/.cargo/registry
-          key: android-cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          key: android-cargo-registry-Linux-X64-c1dd153bee72494e007c85db81fc5d8b423289e56ebbdd3dc648d64e1d3a1790
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" android-cargo-registry
         if: always() && steps.time-android-cargo-registry.outcome == 'success'
         env:
@@ -812,7 +892,7 @@ jobs:
         id: android-target-host
         with:
           path: device-core/target/release
-          key: android-target-host-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          key: android-target-host-Linux-X64-c1dd153bee72494e007c85db81fc5d8b423289e56ebbdd3dc648d64e1d3a1790
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" android-target-host
         if: always() && steps.time-android-cargo-registry.outcome == 'success'
         env:
@@ -821,7 +901,7 @@ jobs:
         id: gradle-caches
         with:
           path: ~/.gradle/caches
-          key: android-gradle-caches-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          key: android-gradle-caches-Linux-X64-c1dd153bee72494e007c85db81fc5d8b423289e56ebbdd3dc648d64e1d3a1790
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" gradle-caches
         if: always() && steps.time-android-cargo-registry.outcome == 'success'
         env:
@@ -830,7 +910,7 @@ jobs:
         id: android-gradle-wrapper
         with:
           path: ~/.gradle/wrapper
-          key: android-gradle-wrapper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/cache.yml', 'device-core/Cargo.lock', 'device-core/Cargo.toml', 'device-core/checks/Cargo.toml', 'device-core/prover/Cargo.toml', 'device-core/rust-toolchain.toml', 'circuits/card-proof/**', 'circuits/sha256.sh', 'android/build-native.sh', 'android/settings.gradle.kts', 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/gradle.properties', 'android/gradle/verification-metadata.xml', 'android/gradle/wrapper/gradle-wrapper.properties') }}
+          key: android-gradle-wrapper-Linux-X64-c1dd153bee72494e007c85db81fc5d8b423289e56ebbdd3dc648d64e1d3a1790
       - run: python3 -I "$RUNNER_TEMP/cache-summary.py" android-gradle-wrapper
         if: always() && steps.time-android-cargo-registry.outcome == 'success'
         env:
@@ -904,13 +984,65 @@ jobs:
         env:
           KEY: ${{ steps.gradle-key.outputs.key }}
         run: python3 android/gradle-cache.py install "$KEY"
-      - name: gradlew test
+      # Draft measurement only. Pin the exact verified dependency and native
+      # entries from main job 151344731652 because workflow edits change keys.
+      - name: Snapshot the restored dependencies
+        run: |
+          mkdir "$RUNNER_TEMP/baseline"
+          cp -a device-core/target "$HOME/.gradle" "$HOME/.cargo/registry" "$RUNNER_TEMP/baseline/"
+      - name: Prime local outputs for gradlew test
         working-directory: android
         env:
-          IAMREAL_GRADLE_CACHE_READ: ${{ steps.gradle-install.outcome == 'success' }}
+          IAMREAL_GRADLE_CACHE_WRITE: "true"
           GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
           IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
         run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon :app:test --build-cache --init-script ci-cache.init.gradle
+      - name: Reset project and dependencies
+        run: |
+          rm -rf android/.gradle android/build android/app/build android/.kotlin device-core/target "$HOME/.gradle" "$HOME/.cargo/registry"
+          cp -a "$RUNNER_TEMP/baseline/target" device-core/
+          cp -a "$RUNNER_TEMP/baseline/.gradle" "$HOME/"
+          cp -a "$RUNNER_TEMP/baseline/registry" "$HOME/.cargo/"
+      - name: ${{ matrix.first }} gradlew test
+        working-directory: android
+        env:
+          MODE: ${{ matrix.first }}
+          GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
+          IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
+        run: |
+          if [ "$MODE" = read ]; then
+            export IAMREAL_GRADLE_CACHE_READ=true
+            JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon :app:test --build-cache --init-script ci-cache.init.gradle
+          else
+            JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon :app:test
+          fi
+      - name: Record first results
+        working-directory: android
+        run: python3 compare-gradle.py test "$RUNNER_TEMP/first"
+      - name: Reset project and dependencies
+        run: |
+          rm -rf android/.gradle android/build android/app/build android/.kotlin device-core/target "$HOME/.gradle" "$HOME/.cargo/registry"
+          cp -a "$RUNNER_TEMP/baseline/target" device-core/
+          cp -a "$RUNNER_TEMP/baseline/.gradle" "$HOME/"
+          cp -a "$RUNNER_TEMP/baseline/registry" "$HOME/.cargo/"
+      - name: ${{ matrix.second }} gradlew test
+        working-directory: android
+        env:
+          MODE: ${{ matrix.second }}
+          GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
+          IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
+        run: |
+          if [ "$MODE" = read ]; then
+            export IAMREAL_GRADLE_CACHE_READ=true
+            JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon :app:test --build-cache --init-script ci-cache.init.gradle
+          else
+            JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon :app:test
+          fi
+      - name: Record second results
+        working-directory: android
+        run: python3 compare-gradle.py test "$RUNNER_TEMP/second"
+      - name: Verify identical results
+        run: diff -u "$RUNNER_TEMP/first" "$RUNNER_TEMP/second"
 
   # The required Android check uses the same path decision as both parts.
   android:
