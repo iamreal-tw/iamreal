@@ -6,7 +6,7 @@ import { SHADE_ORDER } from "../../worker/src/face-shade.ts";
 import contract from "../../design/face-contract.json" with { type: "json" };
 import { type BlockContrast, CONTRAST_LEAST, completeCheck, tooFaint } from "../../worker/src/face-check.ts";
 import type { Shade } from "../../worker/src/face-shade.ts";
-import type { AskedByStudio, ListedTopics, ListingStatus, StudioRefusal, Topic } from "../../worker/src/studio-listing.ts";
+import { type AskedByStudio, type ListedTopics, type ListingStatus, REVIEW_TERMS_SHA256, type StudioRefusal, type Topic } from "../../worker/src/studio-listing.ts";
 import { CATEGORY_NAME_MOST, isCode, isWords } from "../../worker/src/face-list.ts";
 import type { Ink } from "../../worker/src/face-list.ts";
 
@@ -146,6 +146,8 @@ export interface Work extends WorkFields {
   readonly series: Series | null;
   /** When it was last submitted, in milliseconds; null before. */
   readonly submitted: number | null;
+  /** The SHA-256 of the terms agreed to when it was last submitted (terms.ts, `TERMS_SHA256`); null before. Read from storage, absent elsewhere. */
+  readonly terms?: string | null;
   /** Why it was returned; null in any other state. */
   readonly reason: string | null;
   /** Stable IDs selected on return, including the curation reason. Empty for text-only returns. */
@@ -184,9 +186,12 @@ export interface InReview {
 /** A contrast refusal without readings means the back end could not measure the picture. */
 export type ReviewRefusal = StudioRefusal | "measurement";
 
-/** The approval form and its handler require a complete reading and available topics. */
+/** Whether the designer submitted it under terms other than the studio's now: it goes back to them to agree again before it can be approved. */
+export const earlierTerms = (work: Pick<Work, "terms">): boolean => work.terms !== undefined && work.terms !== REVIEW_TERMS_SHA256;
+
+/** The approval form and its handler require a complete reading, available topics and the current terms. */
 export const mayApprove = (work: Work, topics: Topics): boolean =>
-  topics !== null && topics.length > 0 && completeCheck(work.contrasts);
+  topics !== null && topics.length > 0 && completeCheck(work.contrasts) && !earlierTerms(work);
 
 /** What a maintainer says of a work that is approved. The back end is asked to list it with this, and with the same again if it did not answer. */
 export interface Approval {

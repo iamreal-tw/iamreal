@@ -9,7 +9,7 @@ import type { Ink, ListRefusal } from "./face-list.ts";
 import type { Shade } from "./face-shade.ts";
 
 /** Both Workers must reject grants under the manual review edition. */
-export const REVIEW_TERMS_SHA256 = "e72cc348bb61cdeafc88b415115905b37fd2cc8e5a552986abe88e00322082d8";
+export const REVIEW_TERMS_SHA256 = "aa522021a40f21e56de4fcd05932b29ca6f2dade7e759a4cbac6efab14c96513";
 
 export function publicationEdition(settings: object): string | null {
   const { SELF_PUBLISH_TERMS_SHA256: hash } = settings as { SELF_PUBLISH_TERMS_SHA256?: string };
@@ -32,6 +32,8 @@ export interface StudioWork {
   /** Null for none; the code of one the back end made; or the name of one, which is made if its designer has none of that name. */
   readonly series: { readonly code: string } | { readonly name: string } | null;
   readonly categories: readonly string[];
+  /** The SHA-256 of the terms the designer agreed to when they submitted it (studio/src/terms.ts): the review edition's. The back end keeps it with the face, as what it is licensed under after the studio deletes the account. */
+  readonly terms: string;
   /** The picture, a PNG. */
   readonly picture: Uint8Array;
 }

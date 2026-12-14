@@ -31,7 +31,8 @@
 //   alarm does; `GET /__test/stored` answers every row it keeps, for the
 //   tests of what is stored (the bytes of a picture as base64);
 //   `POST /__test/fill-works` with a number adds works of nobody's until
-//   there are that many; `POST /__test/empty` deletes everything;
+//   there are that many; `POST /__test/earlier-terms` with a work's ID makes
+//   it one submitted under earlier terms; `POST /__test/empty` deletes everything;
 //   `POST /__test/before-designers` makes the accounts what they were in an
 //   object made before designer numbers (#919), then does what the object
 //   does to those when it starts; `POST /__test/before-submissions` the same
@@ -306,6 +307,11 @@ export class Accounts extends DeployedAccounts {
     this.ctx.storage.sql.exec("UPDATE works SET contrasts = ?, appearance_contrasts = json_set(appearance_contrasts, '$.deep', json('[]')) WHERE id = ?", contrasts, id);
   }
 
+  /** A work agreed to terms other than the studio's, as one submitted before the terms changed. */
+  earlierTerms(id: string): void {
+    this.ctx.storage.sql.exec("UPDATE works SET terms = ? WHERE id = ?", "0".repeat(64), id);
+  }
+
   /** Works of other designers, without pictures, until the object keeps `n` in all. */
   fillWorks(n: number): void {
     const sql = this.ctx.storage.sql;
@@ -447,6 +453,10 @@ export default {
       if (route === "POST /__test/incomplete-measurements") {
         const { id, contrasts } = await request.json<{ id: string; contrasts: unknown }>();
         await accounts.incompleteMeasurements(id, JSON.stringify(contrasts));
+        return done();
+      }
+      if (route === "POST /__test/earlier-terms") {
+        await accounts.earlierTerms(await request.text());
         return done();
       }
       if (route === "POST /__test/fill-works") {

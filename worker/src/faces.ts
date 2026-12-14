@@ -218,6 +218,8 @@ const TABLES = [
     shade TEXT NOT NULL, licence TEXT NOT NULL, first_at TEXT, appending INTEGER NOT NULL DEFAULT 0
   ) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS default_face (id INTEGER PRIMARY KEY CHECK (id = 1), face TEXT NOT NULL)`,
+  // The terms a designer's face is licensed under: the SHA-256 of their text, written with its first listing and never changed.
+  `CREATE TABLE IF NOT EXISTS face_terms (code TEXT PRIMARY KEY, terms TEXT NOT NULL) WITHOUT ROWID`,
 ] as const;
 
 export class Faces extends DurableObject<Env> {
@@ -281,6 +283,11 @@ export class Faces extends DurableObject<Env> {
   }
 
   /** Everything the object keeps. */
+  /** The terms each face of a designer was listed under, by code: what it stays licensed under (studio/src/terms.ts). */
+  licensedTerms(): Record<string, string> {
+    return Object.fromEntries(this.#sql.exec<{ code: string; terms: string }>("SELECT code, terms FROM face_terms ORDER BY code").toArray().map((row) => [row.code, row.terms]));
+  }
+
   now(): FacesNow {
     const sql = this.#sql;
     const designers = new Map(sql.exec<{ designer: string; threads: string }>("SELECT designer, threads FROM designers").toArray().map((row) => [row.designer, row.threads]));
@@ -531,7 +538,7 @@ export class Faces extends DurableObject<Env> {
     return this.#one(() => this.#add(fields, picture, categories, null));
   }
 
-  async #add(fields: FaceFields, picture: ListingPicture, categories: readonly string[], work: string | null): Promise<Listing> {
+  async #add(fields: FaceFields, picture: ListingPicture, categories: readonly string[], work: string | null, terms: string | null = null): Promise<Listing> {
     if (this.#reserved(fields.code) && (!work || this.#publication(work)?.code !== fields.code)) return { listed: false, why: "code_taken" };
     const { sha256 } = picture;
     const wrong = wrongField(fields) ?? (/^[0-9a-f]{64}$/.test(sha256) ? null : "damaged") ?? this.mayAdd(fields.code, fields.designer, fields.series, categories);
@@ -550,12 +557,12 @@ export class Faces extends DurableObject<Env> {
     // An official retry uses the same code and fields. A submission also
     // needs its durable reservation to identify the work that wrote the line.
     const recover = there && (work === null && designer === OFFICIAL || work !== null && this.#publication(work));
-    const commit = () => this.#commitListing(recover ? there : face, work, categories, !!recover);
+    const commit = () => this.#commitListing(recover ? there : face, work, categories, !!recover, terms);
     // A studio listing already published the picture before the attribution.
     return work === null ? this.#withListingPicture(picture, commit) : commit();
   }
 
-  async #commitListing(face: Face, work: string | null, categories: readonly string[], alreadyWritten: boolean): Promise<Listing> {
+  async #commitListing(face: Face, work: string | null, categories: readonly string[], alreadyWritten: boolean, terms: string | null): Promise<Listing> {
     const { code, name, credit, creditUrl, ink, shade, sha256, licence, designer, series, listedAt: time } = face;
     if (!alreadyWritten) {
       if (work) this.#sql.exec("UPDATE face_publications SET appending = 1 WHERE work = ? AND code = ?", work, code);
@@ -565,6 +572,7 @@ export class Faces extends DurableObject<Env> {
       // Existing databases require a value for the retired column.
       this.#sql.exec("INSERT INTO faces (code, name, credit, credit_url, ink, shade, sha256, licence, political, designer, series, work, listed_at, unlisted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, NULL)", code, name, credit, creditUrl, ink, SHADE_LEVELS[shade].storedCode, sha256, licence, designer, series, work, time);
       if (work) this.#sql.exec("UPDATE face_publications SET first_at = ?, appending = 0 WHERE work = ? AND code = ? AND first_at IS NULL", time, work, code);
+      if (terms !== null) this.#sql.exec("INSERT OR IGNORE INTO face_terms (code, terms) VALUES (?, ?)", code, terms);
       for (const category of categories) this.#append(category, code);
     });
     console.log(JSON.stringify({ event: "face_listed", code }));
@@ -755,7 +763,7 @@ export class Faces extends DurableObject<Env> {
         series = made.series.code;
       }
       if (!(await this.#ensureDesigner(work.designer, work.threads))) return { listed: false, why: "not_written" };
-      return this.#add(fieldsOf(work, code, series), picture, categories, work.id);
+      return this.#add(fieldsOf(work, code, series), picture, categories, work.id, work.terms);
     });
   }
 
@@ -899,7 +907,7 @@ export class Faces extends DurableObject<Env> {
       if (why) return saved ? pending : { listed: false, why };
       if (existing) {
         if (!await this.#intact(existing)) return pending;
-        return this.#add(fieldsOf(work, code, series), picture, categories, id);
+        return this.#add(fieldsOf(work, code, series), picture, categories, id, work.terms);
       }
       if (!saved) {
         this.#sql.exec(`INSERT INTO face_publications (work, designer, operation, revision, fingerprint, code, sha256, ink, shade, licence)
@@ -2149,7 +2157,7 @@ export async function listStudioWork(env: Env, asked: StudioWork | Publication):
   }
   const shade = readShade(asked.shade);
   if (shade === undefined) return refused("shade");
-  const work: WorkFields = { id, code: "code" in asked ? asked.code ?? null : null, name, threads, ink, shade, designer, series: asked.series ?? null };
+  const work: WorkFields = { id, code: "code" in asked ? asked.code ?? null : null, name, threads, ink, shade, designer, series: asked.series ?? null, terms: asked.terms };
   if (work.series !== null && "name" in work.series && !isWords(work.series.name, SERIES_NAME_MOST)) return refused("series");
   const faces = facesOf(env);
   // The fields as a face's: with a code the list would take, when there is none yet.

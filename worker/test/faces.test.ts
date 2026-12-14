@@ -18,6 +18,7 @@ import { CARD_A, cardStarting, cardVersion, getPage, pagesWorld, r } from "./pag
 import { block, copyLines, copySection, notOnPage, wantLines } from "./copy.ts";
 import { readPng } from "./png.ts";
 import { freshProofLog } from "./records.ts";
+import { REVIEW_TERMS_SHA256 } from "../src/studio-listing.ts";
 
 let worker: TestWorker;
 let dark: Uint8Array;
@@ -67,7 +68,7 @@ test("a failed measurement refuses a studio listing without publishing anything"
   assert.equal((await own.fetch("/__test/faces/fail-measurement", { method: "PUT" })).status, 204);
   const result = await own.faces.listForStudio({
     id: "1".repeat(32), code: null, name: "黑熊", threads: "alice", ink: "light", shade: true,
-    designer: "ds-7k2q9fm4", series: null, categories: ["animals"], picture: dark,
+    designer: "ds-7k2q9fm4", series: null, categories: ["animals"], terms: REVIEW_TERMS_SHA256, picture: dark,
   });
   assert.deepEqual(result, { came: "refused", why: "contrast" });
   assert.deepEqual(await own.files("faces/"), []);

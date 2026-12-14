@@ -14,7 +14,7 @@ import { isCode, isWords, NAME_MOST, SERIES_NAME_MOST, isSeriesCode, isFaceCode,
 import { isDesigner, OFFICIAL } from "./generated-id.ts";
 import { facesOf, listStudioWork } from "./faces.ts";
 import { proofLogOf } from "./proof-log.ts";
-import { publicationEdition } from "./studio-listing.ts";
+import { publicationEdition, REVIEW_TERMS_SHA256 } from "./studio-listing.ts";
 import type { CopyPicture, CopyPictureQuery } from "./studio-listing.ts";
 import type { AskedByStudio, Organize, SeriesResult, TopicChange, TopicResult, Rename, RenameStatus, RelistRequest, RelistQuery, RelistStatus, Unlisting, UnlistStatus, DesignerThreadsChange, FaceProof, FaceUsage, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, ReviewCounts, StudioListing, StudioWork, Topic } from "./studio-listing.ts";
 
@@ -71,7 +71,7 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
   list(work: StudioWork): Promise<StudioListing> {
     // The back end can deploy first. A staged edition cannot strand approvals
     // that the studio still issues under review terms.
-    if ("operation" in work || "terms" in work || "rights" in work || "agree" in work) return Promise.resolve({ came: "refused", why: "licence" });
+    if ("operation" in work || "rights" in work || "agree" in work || work.terms !== REVIEW_TERMS_SHA256) return Promise.resolve({ came: "refused", why: "licence" });
     return facesOf(this.env).whileListing(work.designer, work.id, () => listStudioWork(this.env, work));
   }
 
