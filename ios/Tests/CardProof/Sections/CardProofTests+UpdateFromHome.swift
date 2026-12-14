@@ -100,6 +100,12 @@ extension CardProofTests {
                 }
                 XCTAssertEqual(asked.submitted, [])
                 try await press(copy("common.cancel"), in: updating)
+            } else {
+                // It stays so until a newer app: from the PIN again would stop at the same, so only back to the start (#1736).
+                let restart = Copy.bundled()("accounts.restart")
+                XCTAssertEqual(updating.screen.buttons.map(\.label), [restart])
+                try await press(restart, in: updating)
+                XCTAssertEqual(updating.screen.step, .home)
             }
         }
         values["malformed_response"] = nil

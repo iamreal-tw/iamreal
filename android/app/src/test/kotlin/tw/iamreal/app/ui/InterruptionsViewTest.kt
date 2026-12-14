@@ -88,6 +88,8 @@ class InterruptionsViewTest {
         assertEquals(PinEnd.PIN_AGAIN, pinEndAfter(card(CardException.Reason.OTHER)))
         assertEquals(PinEnd.PIN_AGAIN, pinEndAfter(card(CardException.Reason.LOCKED)))
         assertEquals(PinEnd.PIN_AGAIN, pinEndAfter(Stop("date_mismatch")))
+        // A redacted account on a platform the app does not know: it stays so until a newer app (#1736).
+        assertEquals(PinEnd.HOME, pinEndAfter(Stop("unknown_redacted_platform")))
     }
 
     private fun refused(reason: CardException.Reason, left: Int?) = Stop("card", mapOf("reason" to reason.name) + (left?.let { mapOf("tries_left" to "$it") } ?: emptyMap()))
