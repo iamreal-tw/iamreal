@@ -1298,12 +1298,6 @@ export default {
       return json(await new ForStudio(ctx, deployedEnv).reportReviewCounts(await request.json() as never));
     }
     if (route === "POST /__test/faces/change-topics") return json(await new ForStudio(ctx, deployedEnv).changeTopics(await request.json() as never));
-    if (route === "POST /__test/faces/series-names") {
-      const { designer, codes } = await request.json() as { designer: string; codes: string[] };
-      return json(await new ForStudio(ctx, deployedEnv).seriesNames(designer, codes));
-    }
-    if (route === "POST /__test/faces/organize") return json(await new ForStudio(ctx, deployedEnv).organize(await request.json() as never));
-    if (route === "POST /__test/faces/organize-status") return json(await new ForStudio(ctx, deployedEnv).organizeStatus(await request.json() as never));
     if (route === "POST /__test/faces/rename") return json(await new ForStudio(ctx, deployedEnv).rename(await request.json() as never));
     if (route === "POST /__test/faces/rename-status") return json(await new ForStudio(ctx, deployedEnv).renameStatus(await request.json() as never));
     if (route === "POST /__test/faces/self-relist") return json(await new ForStudio(ctx, deployedEnv).relist(await request.json() as never));
@@ -1360,7 +1354,7 @@ export default {
       return new Response(null, { status: 204 });
     }
     if (route === "POST /__test/faces/series") {
-      // Makes a series (no `code`) or names one again, as the admin's route and the listing of a designer's face do.
+      // Makes a series (no `code`) or names one again, as the admin's route does; one of a designer's stands for a record written before #1697.
       const { code, designer, name } = (await request.json()) as { code?: string; designer?: string; name: string };
       return json(await (code === undefined ? facesOf(deployedEnv).makeSeries(designer ?? "", name) : facesOf(deployedEnv).nameSeries(code, name)));
     }

@@ -29,8 +29,6 @@ export interface StudioWork {
   readonly shade: Shade | boolean;
   /** The designer number of the account: never `official`. */
   readonly designer: string;
-  /** Null for none; the code of one the back end made; or the name of one, which is made if its designer has none of that name. */
-  readonly series: { readonly code: string } | { readonly name: string } | null;
   readonly categories: readonly string[];
   /** The SHA-256 of the terms the designer agreed to when they submitted it (studio/src/terms.ts): the review edition's. The back end keeps it with the face, as what it is licensed under after the studio deletes the account. */
   readonly terms: string;
@@ -46,13 +44,13 @@ export interface StudioWork {
 export type StudioRefusal = Exclude<ListRefusal, "not_written"> | Extract<keyof typeof contract.listingRefusals, "unlisted">;
 
 /**
- * What asking came to. Listed: the face's code, its series' code and where
+ * What asking came to. Listed: the face's code, where
  * its picture is in the public data (`faceKey`), and when it was listed, as the public file
  * writes it; the same for a work that was listed already (`Faces.addWork`). `not_written`: the bucket did not take what had to be
  * written, and the same is to be asked again. Asking again is always safe.
  */
 export type StudioListing =
-  | { readonly came: "listed"; readonly code: string; readonly series: string | null; readonly picture: string; readonly at: string }
+  | { readonly came: "listed"; readonly code: string; readonly picture: string; readonly at: string }
   | { readonly came: "refused"; readonly why: StudioRefusal; readonly contrasts?: readonly BlockContrast[] }
   | { readonly came: "not_written" };
 
@@ -83,7 +81,7 @@ export type CurrentListing =
 
 /** Version counts public listing changes of this face, including same-second changes. */
 export type ListingStatus =
-  | { readonly result: "written"; readonly first: Omit<Extract<StudioListing, { came: "listed" }>, "came">; readonly version: number; readonly current: CurrentListing; readonly topics?: ListedTopics; readonly organize?: SeriesOffer; readonly rename?: { readonly version: number; readonly name: string } }
+  | { readonly result: "written"; readonly first: Omit<Extract<StudioListing, { came: "listed" }>, "came">; readonly version: number; readonly current: CurrentListing; readonly topics?: ListedTopics; readonly rename?: { readonly version: number; readonly name: string } }
   | { readonly result: "processing"; readonly unlistVersion?: number }
   | { readonly result: "not_written" | "partial" | "unknown" | "unavailable" };
 
@@ -101,26 +99,6 @@ export type Rename = FaceOperation & { readonly name: string };
 export type RenameStatus =
   | { readonly result: "written" | "stale"; readonly version: number; readonly name: string }
   | { readonly result: "not_written" | "recover" | "refused" | "unavailable" };
-
-export type PublicSeries = { readonly code: string; readonly name: string };
-export interface SeriesOffer {
-  /** Number of public series, listing, removal and update lines for this designer. */
-  readonly version: number;
-  readonly current: string | null;
-}
-export type SeriesChange =
-  | { readonly kind: "create"; readonly name: string }
-  | { readonly kind: "move"; readonly series: string | null }
-  | { readonly kind: "rename"; readonly series: string; readonly name: string };
-export type Organize = FaceOperation & { readonly change: SeriesChange };
-export type SeriesResult =
-  | { readonly result: "written"; readonly series: PublicSeries | null }
-  | { readonly result: "duplicate" | "refused" | "not_written" | "recover" | "unavailable" };
-
-export function seriesOperation(id: string, { designer, code, version, change }: Omit<Organize, "operation">): Promise<string> {
-  return operationHash(["series", id, designer, code, version, change.kind,
-    "series" in change ? change.series : null, "name" in change ? change.name : null]);
-}
 
 async function operationHash(parts: readonly (string | number | null)[]): Promise<string> {
   const data = new TextEncoder().encode(JSON.stringify(parts));
@@ -218,9 +196,6 @@ export interface AskedByStudio {
   list(work: StudioWork): Promise<StudioListing>;
   publish(work: Publication | (PublicationQuery & { readonly cancel: true })): Promise<StudioListing>;
   publicationStatus(query: PublicationQuery): Promise<PublicationStatus>;
-  seriesNames(designer: string, codes: string[]): Promise<PublicSeries[] | null>;
-  organize(query: Organize): Promise<SeriesResult>;
-  organizeStatus(query: Organize): Promise<SeriesResult>;
   rename(query: Rename): Promise<RenameStatus>;
   renameStatus(query: Rename): Promise<RenameStatus>;
   unlist(query: Unlisting): Promise<UnlistStatus>;
