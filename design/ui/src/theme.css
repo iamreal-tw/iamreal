@@ -23,3 +23,10 @@
   --font-weight-bold: 700;
   --spacing: 4px;
 }
+
+/*
+ * A hover is a plain :hover, as the sites' own rules have it, not Tailwind's
+ * @media (hover: hover): a phone keeps a link :hover after a tap, and a
+ * page's a:hover, which beats a utility's colour, would then show through.
+ */
+@custom-variant hover (&:hover);

@@ -55,7 +55,10 @@ test("the shared components' utilities take every colour and size from a token, 
   const root = rootValues(css);
   for (const name of names) assert.ok(name in tokens && root.has(name), `${name} is a token, set in the :root of pages.css`);
   const queries = [...generated.matchAll(/@media\s*([^{]*)\{/g)].map((m) => m[1]!.trim());
-  assert.deepEqual([...new Set(queries)].sort(), ["(forced-colors: active)", "(hover: hover)"]);
+  // No hover in a media query (design/ui/src/theme.css): a phone keeps a link :hover after a tap, and the page's a:hover
+  // would show through a button made of a link.
+  assert.deepEqual([...new Set(queries)].sort(), ["(forced-colors: active)"]);
+  assert.ok(/\.hover\\:bg-primary-hover:hover\s*\{/.test(generated), "a hover is a plain :hover");
 });
 /** Each sheet, by what it is, and the names of the values it may set that are no token: the checks of the tokens are the same for both. */
 const gridSheet = withoutComments(ADMIN_CSS + grid.css);

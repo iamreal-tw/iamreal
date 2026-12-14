@@ -14,7 +14,7 @@ export const buttonVariants = cva(
     variants: {
       variant: {
         /** The main button: raspberry red, white words (pages.css, .button). */
-        default: "bg-primary text-primary-foreground font-bold no-underline hover:bg-primary-hover hover:text-primary-foreground",
+        default: "border-0 bg-primary text-primary-foreground font-bold no-underline hover:bg-primary-hover hover:text-primary-foreground",
         /** A second button: a frame of ink on white. While it waits (aria-disabled), a grey frame and grey words. */
         secondary: "border-2 border-foreground bg-background text-foreground font-bold no-underline hover:bg-accent hover:text-foreground aria-disabled:border-line aria-disabled:bg-background aria-disabled:text-muted-foreground aria-disabled:cursor-default",
         /** A quiet word under the buttons, underlined (web's .linkbtn); with the size text. */
@@ -22,13 +22,13 @@ export const buttonVariants = cva(
       },
       size: {
         /** 48 pixels high: 查, 更多. */
-        default: "min-h-12 px-[26px] text-base leading-[normal]",
+        default: "min-h-12 px-[26px] py-0 text-base leading-[normal]",
         /** 56 pixels high: a main button of a page (pages.css, .button). */
-        lg: "min-h-14 px-6 text-[17px] leading-[1.3]",
-        /** The home page's main button (pages.css, .button.big). */
-        xl: "min-h-14 px-[30px] text-[18px] leading-[1.3]",
+        lg: "min-h-(--button-height) px-6 py-0 text-[17px] leading-[1.3]",
+        /** The large main button of the home page and the pages like it (pages.css, .button.big). */
+        xl: "min-h-(--button-height) px-[30px] py-0 text-[18px] leading-[1.3]",
         /** Words only, as large as a finger (--min-target): for link. */
-        text: "min-h-11 p-0 text-[15px] leading-[inherit]",
+        text: "min-h-(--min-target) p-0 text-[15px] leading-[inherit]",
       },
     },
     defaultVariants: { variant: "default", size: "default" },

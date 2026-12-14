@@ -5973,14 +5973,14 @@ body.feedback .done {
 .inline-flex {
   display: inline-flex;
 }
-.min-h-11 {
-  min-height: calc(4px * 11);
+.min-h-\(--button-height\) {
+  min-height: var(--button-height);
+}
+.min-h-\(--min-target\) {
+  min-height: var(--min-target);
 }
 .min-h-12 {
   min-height: calc(4px * 12);
-}
-.min-h-14 {
-  min-height: calc(4px * 14);
 }
 .min-w-0 {
   min-width: 0px;
@@ -6050,6 +6050,9 @@ body.feedback .done {
 }
 .px-\[30px\] {
   padding-inline: 30px;
+}
+.py-0 {
+  padding-block: 0px;
 }
 .py-2 {
   padding-block: calc(4px * 2);
@@ -6125,22 +6128,20 @@ body.feedback .done {
     outline-offset: 2px;
   }
 }
-@media (hover: hover) {
-  .hover\:bg-accent:hover {
-    background-color: var(--soft);
-  }
-  .hover\:bg-primary-hover:hover {
-    background-color: var(--you-hover);
-  }
-  .hover\:text-foreground:hover {
-    color: var(--ink);
-  }
-  .hover\:text-muted-foreground:hover {
-    color: var(--mute);
-  }
-  .hover\:text-primary-foreground:hover {
-    color: var(--bg);
-  }
+.hover\:bg-accent:hover {
+  background-color: var(--soft);
+}
+.hover\:bg-primary-hover:hover {
+  background-color: var(--you-hover);
+}
+.hover\:text-foreground:hover {
+  color: var(--ink);
+}
+.hover\:text-muted-foreground:hover {
+  color: var(--mute);
+}
+.hover\:text-primary-foreground:hover {
+  color: var(--bg);
 }
 .focus-visible\:outline-none:focus-visible {
   --tw-outline-style: none;
