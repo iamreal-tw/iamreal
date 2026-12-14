@@ -47,7 +47,7 @@ interface Document {
 const load = async <T>(file: string): Promise<T> => (await import(new URL(`../src/pages/${file}`, import.meta.url).href)) as T;
 const { accountPage } = await load<{ accountPage(username: string, data: { today: number; cards: readonly unknown[] }): Promise<Document> }>("account.tsx");
 const { hangPage } = await load<{ hangPage(site: Site, short: string, account: string): Document }>("hang.ts");
-const { proofPage } = await load<{ proofPage(site: Site, shortId: string, data: { today: number; cards: readonly PageCard[] }): Document }>("proof.ts");
+const { proofPage } = await load<{ proofPage(site: Site, shortId: string, data: { today: number; cards: readonly PageCard[] }): Promise<Document> }>("proof-page.tsx");
 const { proofLogPage } = await load<{
   proofLogPage(v: { counts: { declared: number; recent: number }; rows: readonly (HistoryRow & { seq: number; scopedId: string })[]; more: boolean; after: boolean; badQuery: string | null }): Promise<Document>;
 }>("proof-log-page.tsx");
@@ -93,24 +93,24 @@ describe("the page to hang a proof", () => {
 });
 
 describe("the page of a card", () => {
-  test("is written for a card whose account is a Threads username, with a row the page has words for", () => {
-    const page = proofPage(site, SHORT, { today, cards: [cardOf("alice")] }).content.toString();
+  test("is written for a card whose account is a Threads username, with a row the page has words for", async () => {
+    const page = (await proofPage(site, SHORT, { today, cards: [cardOf("alice")] })).content.toString();
     assert.ok(page.includes('src="https://www.threads.com/@alice/embed/"'));
     assert.ok(page.includes("表示 @alice 是台灣人"));
   });
 
   for (const name of NOT_NAMES) {
-    test(`is not written for a card whose account is ${JSON.stringify(name)}`, () => {
-      assert.throws(() => proofPage(site, SHORT, { today, cards: [cardOf(name)] }), /^Error: pages: a card has an account that is not a Threads username$/);
+    test(`is not written for a card whose account is ${JSON.stringify(name)}`, async () => {
+      await assert.rejects(() => proofPage(site, SHORT, { today, cards: [cardOf(name)] }), /^Error: pages: a card has an account that is not a Threads username$/);
     });
-    test(`is not written when one of several cards has ${JSON.stringify(name)}`, () => {
+    test(`is not written when one of several cards has ${JSON.stringify(name)}`, async () => {
       const other = { ...cardOf(name), scopedId: `${SHORT}${"1".repeat(42)}` };
-      assert.throws(() => proofPage(site, SHORT, { today, cards: [cardOf("alice"), other] }), /^Error: pages: a card has an account that is not a Threads username$/);
+      await assert.rejects(() => proofPage(site, SHORT, { today, cards: [cardOf("alice"), other] }), /^Error: pages: a card has an account that is not a Threads username$/);
     });
   }
 
-  test("is not written for a short ID with no card", () => {
-    assert.throws(() => proofPage(site, SHORT, { today, cards: [] }), /^Error: pages: no card for the short ID$/);
+  test("is not written for a short ID with no card", async () => {
+    await assert.rejects(() => proofPage(site, SHORT, { today, cards: [] }), /^Error: pages: no card for the short ID$/);
   });
 
   /** Rows the page has no words for: a kind it does not know, and known kinds without the account their words name. */
@@ -121,9 +121,9 @@ describe("the page of a card", () => {
     ["a withdrawal of no account", { date: today, platform: "threads", kind: "withdraw", afterWithdrawal: false, before: null, after: null }],
   ];
   for (const [what, row] of NO_WORDS) {
-    test(`is not written with a row of the history that is ${what}`, () => {
+    test(`is not written with a row of the history that is ${what}`, async () => {
       const first = cardOf("alice").history[0]!;
-      assert.throws(() => proofPage(site, SHORT, { today, cards: [cardOf("alice", [row, first])] }), /^Error: pages: no words for a row of the history$/);
+      await assert.rejects(() => proofPage(site, SHORT, { today, cards: [cardOf("alice", [row, first])] }), /^Error: pages: no words for a row of the history$/);
     });
   }
 });

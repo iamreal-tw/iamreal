@@ -6,7 +6,6 @@
 // visitor scrolling it is not shown a list of accounts: they are on the page
 // of each card the rows link to.
 import type { HistoryRow } from "../page-data.ts";
-import { Html, html } from "./html.ts";
 
 /**
  * One row of the page of a card, with its accounts. After a withdrawal,
@@ -14,14 +13,14 @@ import { Html, html } from "./html.ts";
  * one is written as a change from the account withdrawn. A row there are no
  * words for stops the page, rather than leave the row blank.
  */
-export function recordWords(row: HistoryRow, account: (name: string) => Html = (name) => html`@${name}`): Html {
-  if (row.redacted) return html`${listWords(row)}`;
+export function recordWords(row: HistoryRow, account: (name: string) => string = (name) => `@${name}`): string {
+  if (row.redacted) return listWords(row);
   const { kind, before, after } = row;
-  if (kind === "first" && after !== null) return html`表示 ${account(after)} 是台灣人`;
-  if (kind === "refresh" && !row.afterWithdrawal) return html`用自然人憑證再次簽署，帳號沒有改`;
-  if (kind === "refresh" && row.afterWithdrawal && after !== null) return html`再次表示 ${account(after)} 是台灣人`;
-  if (kind === "switch" && before !== null && after !== null) return html`從 ${account(before)} 改成 ${account(after)}`;
-  if (kind === "withdraw" && before !== null) return html`停用 ${account(before)} 的島民證明`;
+  if (kind === "first" && after !== null) return `表示 ${account(after)} 是台灣人`;
+  if (kind === "refresh" && !row.afterWithdrawal) return "用自然人憑證再次簽署，帳號沒有改";
+  if (kind === "refresh" && row.afterWithdrawal && after !== null) return `再次表示 ${account(after)} 是台灣人`;
+  if (kind === "switch" && before !== null && after !== null) return `從 ${account(before)} 改成 ${account(after)}`;
+  if (kind === "withdraw" && before !== null) return `停用 ${account(before)} 的島民證明`;
   throw new Error("pages: no words for a row of the history");
 }
 
