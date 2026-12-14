@@ -36,7 +36,7 @@ export const REVIEW_ROUTES = [
   { method: "POST", path: "/admin/registrations/confirm", changes: true, who: ["maintainer"], what: "confirms the matching current request, assigns the Threads name and mails the designer" },
   { method: "POST", path: "/admin/registrations/reject", changes: true, who: ["maintainer"], what: "rejects the matching current request and invalidates its code" },
   { method: "GET", path: "/admin/works", changes: false, who: ["maintainer"], what: "the works in review, the ones submitted first first: each one's name, its designer's name and when it was submitted; and the ones that are approved and not listed yet, with the button that asks again" },
-  { method: "GET", path: "/admin/works/:work", changes: false, who: ["maintainer"], what: "a work in review: whose it is, its series, how well its words can be read, the card of two accounts on it, its picture, and the forms that approve it and return it" },
+  { method: "GET", path: "/admin/works/:work", changes: false, who: ["maintainer"], what: "a work in review: whose it is, how well its words can be read, the card of two accounts on it, its picture, and the forms that approve it and return it" },
   { method: "GET", path: "/admin/works/:work/picture.png", changes: false, who: ["maintainer"], what: "the picture of a work in review, whole" },
   { method: "GET", path: "/admin/works/:work/short.png", changes: false, who: ["maintainer"], what: "the card of a short account on it" },
   { method: "GET", path: "/admin/works/:work/long.png", changes: false, who: ["maintainer"], what: "the card of an account of 30 characters on it" },

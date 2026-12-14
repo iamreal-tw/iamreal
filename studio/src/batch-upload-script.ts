@@ -15,9 +15,6 @@ function batchUpload(form) {
   const submit = controls.querySelector("[data-upload-submit]");
   const warning = controls.querySelector("[data-upload-warning]");
   const summary = controls.querySelector("[data-upload-summary]");
-  const series = form.querySelector("#upload-series");
-  const seriesName = form.querySelector("#upload-series-name");
-  const seriesNameField = form.querySelector("[data-upload-series-name]");
   const request = window.fetch.bind(window);
   const converts = canConvertPicture();
   const items = new Map();
@@ -42,40 +39,11 @@ function batchUpload(form) {
   form.querySelector("[data-upload-hint]").hidden = false;
   controls.hidden = false;
 
-  function showSeriesName() {
-    const creating = series.value === "new";
-    seriesNameField.hidden = !creating;
-    seriesName.required = creating;
-    seriesName.disabled = busy || !creating;
-    const name = seriesName.value.trim();
-    const max = Number(seriesName.dataset.maxCodePoints);
-    const valid = name.length > 0 && name.length <= max * 2 && [...name].length <= max;
-    seriesName.setCustomValidity(creating && !valid ? seriesName.dataset.invalid : "");
-  }
-
-  const selectedSeries = () => ({ value: series.value, name: series.value === "new" ? seriesName.value.trim() : "" });
-  series.addEventListener("change", showSeriesName);
-  seriesName.addEventListener("input", showSeriesName);
-  document.querySelector("#works").addEventListener("click", event => {
-    const entry = event.target.closest("[data-upload-series]");
-    if (!entry || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const id = entry.dataset.uploadSeries;
-    if (![...series.options].some(option => option.value === id)) return;
-    event.preventDefault();
-    if (busy) return;
-    series.value = id;
-    showSeriesName();
-    form.closest("details").open = true;
-    series.focus();
-  });
-
   function paint() {
     const queued = [...items.values()];
     const chosen = selectedItems(queued);
     const places = quota ? Math.min(quota.drafts, quota.today) : 0;
     input.disabled = busy;
-    series.disabled = busy;
-    showSeriesName();
     submit.disabled = busy || readingQuota || queued.some(item => item.phase === "checking")
       || chosen.length === 0 || chosen.length > places;
     quotaNote.textContent = readingQuota ? copy.checkingQuota : quota === null ? copy.quotaUnavailable
@@ -146,15 +114,10 @@ function batchUpload(form) {
     try {
       const body = new FormData();
       body.set("picture", item.file, "card.png");
-      body.set("series", item.series.value);
-      if (item.series.name) body.set("series_name", item.series.name);
       const response = await request(form.action + "?operation=" + item.operation, { method: "POST", body, redirect: "error" });
       const outcome = await response.json();
       if (response.ok) remember(item, outcome);
-      else {
-        if (["series", "series_name", "series_unclear", "series_duplicate", "series_pending"].includes(outcome.problem)) item.series = null;
-        show(item, "failed", outcome.message, outcome.problem);
-      }
+      else show(item, "failed", outcome.message, outcome.problem);
     } catch {
       await lookUp(item);
     }
@@ -170,12 +133,6 @@ function batchUpload(form) {
       const wall = new DOMParser().parseFromString(await response.text(), "text/html");
       const works = wall.querySelector("#wall-works");
       if (!works) throw new Error();
-      const latestSeries = wall.querySelector("#upload-series");
-      if (latestSeries) {
-        const current = series.value;
-        series.replaceChildren(...latestSeries.options);
-        series.value = [...series.options].some(option => option.value === current) ? current : "none";
-      }
       document.querySelector("#wall-works").replaceWith(works);
       document.querySelector("#quota").textContent = wall.querySelector("#quota").textContent;
       history.replaceState(null, "", address);
@@ -186,7 +143,6 @@ function batchUpload(form) {
 
   async function run(chosen) {
     if (busy || readingQuota || chosen.length === 0) return;
-    const choice = selectedSeries();
     busy = true;
     summary.textContent = "";
     paint();
@@ -203,7 +159,6 @@ function batchUpload(form) {
           await lookUp(item);
           if (item.phase !== "failed" || !quota) continue;
         }
-        item.series ??= choice;
         await send(item);
       }
       await loadQuota();

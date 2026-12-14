@@ -29,7 +29,7 @@ const pictures = new Map<string, string>();
 async function listed(code: string, light = false): Promise<void> {
   const picture = light ? await lightPicture() : await darkPicture();
   const receipt = await worker.faces.listForStudio({
-    id: idOf(code), code, designer, threads: "alice", name: "黑熊", series: null, categories: ["animals"], terms: REVIEW_TERMS_SHA256,
+    id: idOf(code), code, designer, threads: "alice", name: "黑熊", categories: ["animals"], terms: REVIEW_TERMS_SHA256,
     picture, ink: light ? "dark" : "light", shade: light ? "none" : "standard",
   });
   assert.equal(receipt.came, "listed");
