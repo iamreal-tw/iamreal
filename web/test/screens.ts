@@ -1,5 +1,4 @@
-// Takes the screens design/screens/README.md lists, each under the name it
-// has there:
+// Takes the screens indexed by design/screens/README.md:
 //
 //   pnpm screens                  every one of them
 //   pnpm screens web              the website's: pages, card-proof, studio and maintainer
@@ -11,7 +10,7 @@
 //                  take them left in test-output/, without running the tests
 //                  again (CI, right after running them)
 //
-// The README's table is the list: a group is done when it wrote every file
+// The tables are the inventory: a group is done when it wrote every file
 // the table has for it, and the command fails otherwise. What a group runs:
 //
 //   pages        a production proof log of made-up card proofs in the test
@@ -30,7 +29,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { TestWorker } from "../../worker/test/harness.ts";
 import type { Page } from "./e2e/cdp.ts";
-import { GROUPS, STUDIO_DESKTOP_WIDTHS, SCREENS_DIR, WEB_GROUPS, checkScreens, expectedScreens, type Group } from "./screen-list.ts";
+import { GROUPS, SCREENS_DIR, WEB_GROUPS, checkScreens, expectedScreens, type Group } from "./screen-list.ts";
 
 const web = join(dirname(fileURLToPath(import.meta.url)), "..");
 const repo = join(web, "..");
@@ -66,7 +65,7 @@ interface Shot {
   readonly name: string;
   readonly path: string;
   readonly widths?: readonly WidthKind[];
-  readonly studioWidths?: boolean;
+  readonly seriesWidths?: boolean;
   readonly faceState?: "listed" | "unlisted";
   /** The demonstration of /hang: as the page opens, at its last frame, or not there because its player is not loaded. */
   readonly demo?: "first-frame" | "last-frame" | "no-player";
@@ -201,8 +200,8 @@ const WORLDS: readonly { readonly make: (tools: Tools) => Promise<unknown>; read
       }
     },
     shots: [
-      { name: "series-designer", path: "/designers/ds-7k2q9fm4", studioWidths: true },
-      { name: "series-related", path: "/faces/series-0", studioWidths: true },
+      { name: "series-designer", path: "/designers/ds-7k2q9fm4", seriesWidths: true },
+      { name: "series-related", path: "/faces/series-0", seriesWidths: true },
     ],
   },
   { make: ({ worker }) => worker.overloadProofLog(true), shots: [{ name: "busy", path: PROOF }] },
@@ -212,7 +211,7 @@ const WIDTHS = [["desktop", 1280], ["phone", 390]] as const;
 type WidthKind = (typeof WIDTHS)[number][0];
 
 function shotsAtWidths(shot: Shot): { file: string; width: number; kind: WidthKind }[] {
-  if (shot.studioWidths) return STUDIO_DESKTOP_WIDTHS.map(width => ({ file: `${shot.name}-${width}.png`, width, kind: "desktop" }));
+  if (shot.seriesWidths) return [1024, 1440, 1920].map(width => ({ file: `${shot.name}-${width}.png`, width, kind: "desktop" }));
   return WIDTHS.filter(([kind]) => shot.widths?.includes(kind) ?? true)
     .map(([kind, width]) => ({ file: `${shot.name}-${kind}.png`, width, kind }));
 }
@@ -243,7 +242,7 @@ async function take(page: Page, url: string, width: number, shot: Shot, kind: Wi
   }
   // Pictures below the window are loaded only when they come near it.
   await page.eval(`document.fonts.ready.then(() => Promise.all([...document.images].map((i) => { i.loading = "eager"; return i.decode(); }))).then(() => true)`);
-  if (shot.studioWidths) {
+  if (shot.seriesWidths) {
     const selector = shot.name === "series-designer" ? ".designer-works h2" : ".face-related a[href='/faces/series-1'] span";
     const expected = shot.name === "series-designer" ? "春日" : "晨光";
     if (await page.text(selector) !== expected) throw new Error("unexpected series grouping on " + shot.name);

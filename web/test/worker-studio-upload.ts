@@ -9,7 +9,7 @@ import { block } from "../../worker/test/copy.ts";
 import { darkPicture, encodePng, lightPicture, smallPicture } from "../../worker/test/face-pictures.ts";
 import { Canvas, png } from "../../worker/src/raster.ts";
 import type { Page } from "./e2e/cdp.ts";
-import { STUDIO_DESKTOP_WIDTHS } from "./screen-list.ts";
+import { STUDIO_DESKTOP_WIDTHS } from "./studio-widths.ts";
 import { ALICE, loads, register, tabTools, waitForWorkEditor, withStudio, type StudioBrowser } from "./worker-studio-browser.ts";
 
 const { widthPx, heightPx } = contract.submission;

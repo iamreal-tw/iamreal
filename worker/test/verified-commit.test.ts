@@ -211,6 +211,8 @@ test("the actual finalizer checks every Android shard, other children and both s
     assert.match(finish().text, /job_set/);
   }
   f.pages[key] = { total_count: all.length, jobs: all };
+  rmSync(join(f.cwd, "screens/studio-home.png"));
+  assert.match(finish().text, /screen_set/);
   f.write("screens/studio-home.png", "bad");
   assert.notEqual(finish().status, 0);
   f.write("screens/studio-home.png", png);
@@ -342,6 +344,7 @@ test("empty, duplicated, misplaced and malformed rows cannot shrink the two scre
   const studio = "| `studio-home.png` | / | 實作版 |\n";
   for (const [index, [main, extra]] of ([
     [home, ""], ["", studio], [home, studio + studio], [studio, home], [home + studio, studio],
+    [home, studio + home], [home + studio.replace("實作版", "實作版（iOS）"), studio],
     [home, studio + "| `studio-INVALID.png` | / | 實作版 |\n"], [home, studio.replace("實作版", "插圖")],
   ] as const).entries()) {
     f.write("design/screens/README.md", main);
@@ -352,4 +355,19 @@ test("empty, duplicated, misplaced and malformed rows cannot shrink the two scre
     assert.notEqual(result.status, 0);
     assert.match(result.text, /invalid_screens/);
   }
+});
+
+test("the current commit's website inventory matches the union of both real screen tables", () => {
+  const actual: string[] = JSON.parse(execFileSync("python3", ["-I", "-B", "-c", `
+import json,sys
+sys.path.insert(0, ".github/workflows")
+from verified_round import screens
+print(json.dumps(sorted(screens("HEAD"))))
+`], { cwd: root, encoding: "utf8" }));
+  const expected = ["README.md", "studio.md"].flatMap(file => readFileSync(join(root, "design/screens", file), "utf8").split("\n"))
+    .filter(row => row.split("|").at(-2)?.trim() === "實作版")
+    .flatMap(row => [...row.split("|")[1]!.matchAll(/`([a-z0-9-]+\.png)`/g)].map(match => "screen:" + match[1]!));
+  assert.ok(expected.includes("screen:studio-login-phone.png"));
+  assert.ok(expected.includes("screen:maintainer-page-desktop.png"));
+  assert.deepEqual(actual, expected.sort());
 });

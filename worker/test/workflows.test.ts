@@ -2739,6 +2739,7 @@ test("browser selection only narrows known inputs, including both sides of a ren
   for (const path of [
     "design/copy/admin.md", "protocol/src/field.ts", "spec/vector.json", "pnpm-lock.yaml", BROWSER_SELECTOR,
     ".github/workflows/checks-browser.yml", "web/package.json", "studio/package.json", "worker/test/harness.ts",
+    "design/screens/README.md", "design/screens/studio-extra.md", "web/test/studio-widths-extra.ts",
     "web/test/e2e/cdp.ts", "web/test/screen-list.ts", "worker/src/admin/frame.ts", "worker/src/admin/style.ts",
     "worker/src/admin/time.ts", "worker/src/admin/redactions.ts", "worker/src/admin/pages.ts", "worker/src/pages/faq.ts", "worker/src/index.ts", "worker/src/pages/html.ts",
     "worker/src/admin/new.ts", "worker/src/unknown\nfile.ts",
@@ -2749,7 +2750,8 @@ test("browser selection only narrows known inputs, including both sides of a ren
   for (const path of ["worker/admin-ui/accounts.css", "worker/src/admin/arrange-page.ts", "worker/src/admin/face-assets.ts", "web/test/worker-admin.ts"]) {
     assert.deepEqual(browserSelection(path), { parts: ["test:worker:admin"], screens: "maintainer", pages: "false" }, path);
   }
-  for (const path of ["studio/src/index.ts", "web/test/worker-studio-browser.ts"]) {
+  for (const path of ["studio/src/index.ts", "web/test/worker-studio-browser.ts", "design/screens/studio.md", "web/test/studio-widths.ts"]) {
+    assert.ok(matchesPaths(BROWSER_PATHS, path), path);
     assert.deepEqual(browserSelection(path), { parts: ["test:worker:studio"], screens: "studio", pages: "false" }, path);
   }
   assert.deepEqual(browserSelection("worker/src/admin/arrange-page.ts", "studio/src/style.ts"), {
@@ -3744,6 +3746,9 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     ["an admin change with shared code", ["worker/src/admin/redactions.ts", "worker/src/index.ts"], ["go", "typescript"]],
     ["a new file in the admin directory", ["worker/src/admin/new.ts"], ["go", "typescript"]],
     ["studio with an unclassified path", ["studio/src/index.ts", "unknown.md"], ["typescript"], ALL],
+    ["Studio and shared inventory", ["design/screens/studio.md", "design/screens/README.md"], ["typescript"]],
+    ["Studio and shared reader", ["web/test/studio-widths.ts", "web/test/screen-list.ts"], ["typescript"]],
+    ["another inventory", ["design/screens/studio-extra.md"], ["typescript"]],
     ["studio with a shared file", ["studio/src/index.ts", "pnpm-lock.yaml"], ALL],
     ["inside to outside", [move("worker/src/admin/frame.ts", "worker/src/visitor.ts")], ["go", "typescript"]],
     ["outside to inside", [move("crl/old.go", "studio/src/account.ts")], ["go", "typescript"]],
@@ -3814,6 +3819,8 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     ["studio", ["studio/src/index.ts", "studio/test/works.test.ts", "design/copy/studio.md"], "studio"],
     ["admin", ["worker/src/admin/redactions.ts", "worker/admin-ui/faces.tsx", "design/copy/admin.md"], "admin"],
     ["both", ["studio/src/index.ts", "worker/admin-ui/accounts.css"], "both"],
+    ["Studio inventory", ["design/screens/studio.md"], "studio"],
+    ["Studio widths", ["web/test/studio-widths.ts"], "studio"],
     ["studio browser", ["web/test/worker-studio.ts"], "studio"],
     ["shared frame", ["worker/src/admin/frame.ts"], "both"],
   ] as const) {
