@@ -7,7 +7,7 @@ import contract from "../../design/face-contract.json" with { type: "json" };
 import { type BlockContrast, CONTRAST_LEAST, completeCheck, tooFaint } from "../../worker/src/face-check.ts";
 import type { Shade } from "../../worker/src/face-shade.ts";
 import type { AskedByStudio, ListedTopics, ListingStatus, StudioRefusal, Topic } from "../../worker/src/studio-listing.ts";
-import { CATEGORY_DESCRIPTION_MOST, CATEGORY_NAME_MOST, isCode, isWords } from "../../worker/src/face-list.ts";
+import { CATEGORY_NAME_MOST, isCode, isDescription, isWords } from "../../worker/src/face-list.ts";
 import type { Ink } from "../../worker/src/face-list.ts";
 
 export { completeCheck };
@@ -45,7 +45,7 @@ function topicsOf(value: unknown): Topic[] | null {
   if (!Array.isArray(value)) return null;
   const topics = value.map(t => t && { ...t, description: t.description ?? "" } as Topic);
   return topics.every(t => t && isCode(t.code) && isWords(t.name, CATEGORY_NAME_MOST) && Number.isSafeInteger(t.position) &&
-      (t.description === "" || isWords(t.description, CATEGORY_DESCRIPTION_MOST)))
+      isDescription(t.description))
     && new Set(topics.map(t => t.code)).size === topics.length ? topics : null;
 }
 

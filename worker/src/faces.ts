@@ -48,7 +48,7 @@ import { type AdminFaces, mayOpenTopic } from "./studio-topics.ts";
 import { appendLine, inTime } from "./append-line.ts";
 import { type BlockContrast, faceContrast, tooFaint } from "./face-check.ts";
 import { pageCopyOf } from "./face-copies.ts";
-import { CATEGORY_DESCRIPTION_MOST, CATEGORY_NAME_MOST, OFFICIAL_CATEGORY, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type ContrastRefusal, type DesignerWorks, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, designersOfLines, facesOfLines, generatedSeriesCode, isCode, isSeriesCode, isServerCategory, isThreadsUsername, isUnlistReason, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, threadsProfileUrl, unusedCode, withDesignerCredit, wrongField } from "./face-list.ts";
+import { CATEGORY_NAME_MOST, OFFICIAL_CATEGORY, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type ContrastRefusal, type DesignerWorks, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, designersOfLines, facesOfLines, generatedSeriesCode, STARTING_DESCRIPTIONS, isCode, isDescription, isSeriesCode, isServerCategory, isThreadsUsername, isUnlistReason, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, threadsProfileUrl, unusedCode, withDesignerCredit, wrongField } from "./face-list.ts";
 import { type Shade, SHADE_LEVELS, isShade, readShade, storedShade } from "./face-shade.ts";
 import { OFFICIAL, isDesigner } from "./generated-id.ts";
 import { proofLogOf } from "./proof-log.ts";
@@ -62,16 +62,6 @@ import type { CopyPicture, CopyPictureQuery } from "./studio-listing.ts";
 // A null setting belongs to a category from before #1497. Match by stable
 // code, even if renamed. New categories (including reused codes) start closed.
 const LEGACY_TOPICS = new Set(["taiwan", "plants", "animals", "food", "nature", "culture", "other"]);
-/** The descriptions the seven launch topics start with; the maintainer changes them in the admin afterwards (#1696). */
-const STARTING_DESCRIPTIONS: Readonly<Record<string, string>> = {
-  taiwan: "台灣島形、地圖、具有代表性的台灣意象",
-  plants: "花卉、樹木及其他植物",
-  animals: "野生動物、寵物、海洋生物",
-  food: "料理、小吃、飲料、甜點",
-  nature: "山林、海洋、天空、自然景觀",
-  culture: "建築、街景、交通、節慶、生活文化",
-  other: "抽象、幾何、幻想及其他創作",
-};
 
 // The catalogue revision shares the table with faces. No face has an empty code.
 const TOPIC_CATALOGUE = "";
@@ -1844,8 +1834,8 @@ export class Faces extends DurableObject<Env> {
       if ([...base, ...draft].some(list => isServerCategory(list.code) || list.faces.some(f => !known.has(f)))) return null;
       const before = new Map(base.map(c => [c.code, c]));
       const badName = (c: Order) => before.get(c.code)?.name !== c.name && (!isWords(c.name, CATEGORY_NAME_MOST) || visibleText(c.name) !== c.name);
-      const badDescription = (c: Order) => before.get(c.code)?.description !== c.description && c.description !== "" &&
-        (!isWords(c.description, CATEGORY_DESCRIPTION_MOST) || visibleText(c.description) !== c.description);
+      const badDescription = (c: Order) => before.get(c.code)?.description !== c.description &&
+        (!isDescription(c.description) || visibleText(c.description) !== c.description);
       const names = draft.filter(c => c.code && !c.removed && (badName(c) || badDescription(c)));
       if (names.length) return { current, draft, conflicts: [], result: "category_name", invalid: names.map(c => c.code) };
       const merged = mergeArrangement(base, draft, current);

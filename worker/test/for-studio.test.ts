@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
-import { FACES_CACHE, FACES_KEY, FACES_TYPE, facesOfLines, generatedCode, isFaceCode, isSeriesCode, seriesOfLines } from "../src/face-list.ts";
+import { FACES_CACHE, FACES_KEY, FACES_TYPE, STARTING_DESCRIPTIONS, facesOfLines, generatedCode, isFaceCode, isSeriesCode, seriesOfLines } from "../src/face-list.ts";
 import type { StudioWork } from "../src/studio-listing.ts";
 import { block } from "./copy.ts";
 import { darkPicture, lightPicture, smallPicture, textChunk } from "./face-pictures.ts";
@@ -62,6 +62,14 @@ test("an object from before topic descriptions gets the starting description of 
     .filter(c => ["animals", "plants", "birds"].includes(c.code)).map(c => [c.code, c.description]);
   assert.deepEqual(described, [["animals", "野生動物、寵物、海洋生物"], ["plants", "花卉、樹木及其他植物"], ["birds", ""]]);
   assert.equal(await worker.faces.removeCategory("birds"), "done");
+});
+
+test("the starting descriptions are the copy file's, word for word, in the topics' order", () => {
+  const lines = block("studio-topics.md", "題材的說明");
+  const names = ["台灣", "植物", "動物", "食物", "自然風景", "人文", "其他"];
+  assert.deepEqual(lines.filter((_, i) => i % 2 === 0), names);
+  assert.deepEqual(lines.filter((_, i) => i % 2 === 1), Object.values(STARTING_DESCRIPTIONS));
+  assert.deepEqual(Object.keys(STARTING_DESCRIPTIONS), ["taiwan", "plants", "animals", "food", "nature", "culture", "other"]);
 });
 
 test("account confirmation returns exactly a boolean for missing, current and withdrawn proofs", async () => {

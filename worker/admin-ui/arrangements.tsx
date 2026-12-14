@@ -4,7 +4,7 @@ import {
   type Arrangement, type Conflict, type Order, type SavedArrangement,
   availableCodes, mergeArrangement, orders, resolveConflicts, sameOrder, withHidden,
 } from "../src/arrangement.ts";
-import { CATEGORY_DESCRIPTION_MOST, CATEGORY_NAME_MOST, isCode, isServerCategory, isWords } from "../src/face-list.ts";
+import { CATEGORY_DESCRIPTION_MOST, CATEGORY_NAME_MOST, isCode, isDescription, isServerCategory, isWords } from "../src/face-list.ts";
 import { mayOpenTopic } from "../src/studio-topics.ts";
 import { visibleText } from "../src/visible-text.ts";
 
@@ -182,7 +182,7 @@ function Editor({ initial }: { initial: Arrangement }) {
       tell(`請填寫分類名稱，最多 ${CATEGORY_NAME_MOST} 個字，不能換行。`);
       return;
     }
-    if (description && !isWords(description, CATEGORY_DESCRIPTION_MOST)) {
+    if (!isDescription(description)) {
       tell(`說明最多 ${CATEGORY_DESCRIPTION_MOST} 個字，不能換行。`);
       return;
     }
@@ -350,7 +350,7 @@ function Editor({ initial }: { initial: Arrangement }) {
           <button id="refresh" onClick={() => sync(false)}>更新卡面資料</button>
         </div>
         {active && <div className="buttons category-controls">
-          <button onClick={() => setCategoryAction(categoryAction === "name" ? null : "name")}>名稱和說明</button>
+          <button onClick={() => setCategoryAction(categoryAction === "name" ? null : "name")}>編輯名稱和說明</button>
           <button aria-label={`往上：分類「${list.name}」`} disabled={index === 0} onClick={() => moveCategory(-1)}>往上</button>
           <button aria-label={`往下：分類「${list.name}」`} disabled={!groups[index + 1]?.code} onClick={() => moveCategory(1)}>往下</button>
           <button onClick={() => setCategoryAction(categoryAction === "remove" ? null : "remove")}>查看移除分類的影響</button>
@@ -363,7 +363,7 @@ function Editor({ initial }: { initial: Arrangement }) {
           {categoryAction === "add" && <label>分類代號（儲存後無法更改）<input name="code" required maxLength={40} autoComplete="off" /></label>}
           <label>分類名稱（最多 {CATEGORY_NAME_MOST} 個字）<input name="name" required defaultValue={categoryAction === "add" ? "" : list.name} autoComplete="off" /></label>
           <label>說明（選填，最多 {CATEGORY_DESCRIPTION_MOST} 個字）<input name="description" defaultValue={categoryAction === "add" ? "" : list.description} autoComplete="off" /></label>
-          <p>開放投稿時，設計師勾選題材會看到這句說明。</p>
+          <p>開放投稿時，設計師會在勾選題材的畫面看到這段說明。</p>
           <button type="submit">{categoryAction === "add" ? "加入草稿" : "更新草稿"}</button>
         </form>}
         {categoryAction === "remove" && <Removal list={list} saved={savedList} cards={cards} remove={removeCategory} />}

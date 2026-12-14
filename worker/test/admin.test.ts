@@ -1767,6 +1767,12 @@ describe("the pages of faces", () => {
     assert.equal(latest.lists.find(c => c.code === "described")!.description, "一".repeat(40));
     assert.equal((await save({ base: orders(latest), draft: orders(latest).map(c => c.code === "described" ? { ...c, description: "花卉、樹木及其他植物" } : c) })).status, 200);
     assert.equal((await studioTopic()).description, "花卉、樹木及其他植物");
+    // Closing and reopening the topic changes whether it is offered, not what it says.
+    assert.equal((await post("/admin/face-settings/category/submissions", "code=described&open=no")).status, 303);
+    assert.equal(await studioTopic(), undefined);
+    assert.equal((await arrangement()).lists.find(c => c.code === "described")!.description, "花卉、樹木及其他植物");
+    assert.equal((await post("/admin/face-settings/category/submissions", "code=described&open=yes")).status, 303);
+    assert.equal((await studioTopic()).description, "花卉、樹木及其他植物");
     const publicCategory = ((await (await worker.fetch("/api/v1/faces")).json()) as { categories: Record<string, unknown>[] }).categories.find(c => c.code === "described");
     assert.ok(!publicCategory || !("description" in publicCategory));
     await worker.faces.removeCategory("described");
