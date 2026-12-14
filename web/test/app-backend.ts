@@ -38,7 +38,8 @@
 //    `resume` of its offering, `ban`, `unban` (back into `categories`) or
 //    `default` (the site's default face; `code` null for none), as a
 //    maintainer does, for the tests of a face no longer offered or banned
-//    (#1693): 204 when done, 409 when the Worker said otherwise. And
+//    (#1693): 204 when done, 409 when the Worker said otherwise, 400 for
+//    another `do` or a null `code` but for `default`. And
 //    `GET /__app-test/feedback`: every feedback the Worker kept (#618,
 //    #619), in the order received, as JSON `[{key, feedback, screenshots}]`:
 //    the object kept (docs/api/feedback.md, "What the server keeps") and its
@@ -252,15 +253,18 @@ const APP_TEST: Readonly<Record<string, (body: string) => Promise<number>>> = {
     return 204;
   },
   "/__app-test/face": async (body) => {
-    const { code, do: action, categories } = JSON.parse(body) as { code: string | null; do: string; categories?: string[] };
-    const done = action === "default" ? await worker.faces.setDefault(code)
-      : code === null ? null
-      : action === "stop" || action === "resume" ? await worker.faces.changeOffering(code, action)
-      : action === "ban" ? await worker.faces.ban(code)
-      : action === "unban" ? await worker.faces.unban(code, categories ?? [])
-      : null;
-    if (done === null) return 400;
-    return done === "done" ? 204 : (console.log(`/__app-test/face ${body}: ${JSON.stringify(done)}`), 409);
+    const { code, do: action, categories = [] } = JSON.parse(body) as { code: string | null; do: string; categories?: string[] };
+    const actions: Record<string, (code: string) => Promise<unknown>> = {
+      stop: (c) => worker.faces.changeOffering(c, "stop"),
+      resume: (c) => worker.faces.changeOffering(c, "resume"),
+      ban: (c) => worker.faces.ban(c),
+      unban: (c) => worker.faces.unban(c, categories),
+    };
+    const run = action === "default" ? () => worker.faces.setDefault(code) : code === null ? undefined : actions[action] && (() => actions[action]!(code));
+    if (run === undefined) return 400;
+    const done = await run();
+    if (done !== "done") console.log(`/__app-test/face ${body}: ${JSON.stringify(done)}`);
+    return done === "done" ? 204 : 409;
   },
   "/__app-test/crl": async (body) => {
     if (body !== "G2" && body !== "G3") return 400;

@@ -2,12 +2,12 @@
 import { sleep } from "../emulator.ts";
 import { toBackend } from "../tools/backend.ts";
 import { app, say } from "../tools/copy.ts";
-import { FACES, categoryTabs, faceLine } from "../tools/faces.ts";
-import { KEPT_PREFS, keptPermit, startAgain } from "../tools/kept.ts";
+import { FACES, categoryTabs, faceLine, openFaceLink } from "../tools/faces.ts";
+import { keptFace, keptPermit, startAgain } from "../tools/kept.ts";
 import { check, emulator, waitUntil } from "../tools/run.ts";
 import { press, shot, visible, waitNode, waitText, wholeScreen } from "../tools/screen.ts";
-import { asked, failNext } from "../tools/server.ts";
-import { atHome } from "../tools/steps.ts";
+import { CARD_IMAGE, CARD_PAGE, asked, failNext } from "../tools/server.ts";
+import { atHome, recordsSent } from "../tools/steps.ts";
 import { pull } from "./pull-down.ts";
 
 type Face = typeof FACES.dark;
@@ -18,12 +18,9 @@ async function maintainer(action: "stop" | "resume" | "ban" | "unban" | "default
   await check(res.status === 204, `the maintainer did ${action} to ${code} (${res.status})`);
 }
 
-/** The code of the face the phone keeps for the card; undefined for the one the server draws itself. */
-const keptFace = async (): Promise<string | undefined> => /name="face_code">([^<]+)</.exec(await emulator.shell(`cat ${KEPT_PREFS}`))?.[1];
-
 /** Pulled down, card-page answered: what the phone keeps is what the server says now. */
 async function pulled(what: string): Promise<void> {
-  const pages = (): number => asked.get("POST /api/v1/card-page") ?? 0;
+  const pages = (): number => asked.get(CARD_PAGE) ?? 0;
   const before = pages();
   await pull();
   await check(await waitUntil(() => pages() > before, 20_000), `${what}: pulled down, card-page asked`);
@@ -41,11 +38,16 @@ async function openPage(what: string): Promise<void> {
   await waitNode((n) => n.id.startsWith("face-"), `${what}: the faces of the first category`, 20_000);
 }
 
-/** On the page of faces: [f] previewed, 換成這一張, the home screen once the server has it. */
-async function choose(f: Face, what: string): Promise<void> {
+/** On the page of faces: [f] pressed, the card shown with it. */
+async function preview(f: Face, what: string): Promise<void> {
   await emulator.tap(await waitNode((n) => n.id === `faces-category-${f.category}`, `${what}: the category ${f.category}`));
   await emulator.tap(await waitNode((n) => n.id === `face-${f.code}`, `${what}: the face ${f.code}`));
   await waitText(faceLine(f.name), `${what}: the line of the face picked`, 20_000);
+}
+
+/** On the page of faces: [f] previewed, 換成這一張, the home screen once the server has it. */
+async function choose(f: Face, what: string): Promise<void> {
+  await preview(f, what);
   await press(say("faces.use"));
   await atHome(`${what}: the home screen, the server having the face`, 20_000);
   await check(await keptFace() === f.code, `${what}: the phone keeps ${f.code}`);
@@ -56,19 +58,20 @@ const back = async (what: string): Promise<void> => {
   await atHome(`${what}: the home screen, after the page of faces`, 10_000);
 };
 
-/** On the page of faces: whether it says the card's face is no longer offered, and whether [code] is a face of the page. */
-async function page(what: string, o: { stopped: boolean; has?: Face; hasNot?: Face }): Promise<void> {
+/** On the page of faces: whether it says the card's face is no longer offered; [has] a face of its categories, [hasNot] in none of them (each is opened). */
+async function pageShows(what: string, o: { stopped: boolean; has?: Face; hasNot?: Face }): Promise<void> {
   const s = await wholeScreen();
   await check(s.includes(say("faces.current_stopped")) === o.stopped, `${what}: the page ${o.stopped ? "says" : "does not say"} the card's face is no longer offered`);
-  if (o.has !== undefined) {
-    await emulator.tap(await waitNode((n) => n.id === `faces-category-${o.has!.category}`, `${what}: the category ${o.has.category}`));
-    await check(await waitUntil(async () => (await visible()).some((n) => n.id === `face-${o.has!.code}`), 5_000), `${what}: ${o.has.code} is a face of the page`);
+  const { has, hasNot } = o;
+  if (has !== undefined) {
+    await emulator.tap(await waitNode((n) => n.id === `faces-category-${has.category}`, `${what}: the category ${has.category}`));
+    await check(await waitUntil(async () => (await visible()).some((n) => n.id === `face-${has.code}`), 5_000), `${what}: ${has.code} is a face of the page`);
   }
-  if (o.hasNot !== undefined) {
+  if (hasNot !== undefined) {
     for (const tab of await categoryTabs()) {
       await emulator.tap(tab);
       await sleep(800);
-      await check(!(await visible()).some((n) => n.id === `face-${o.hasNot!.code}`), `${what}: ${o.hasNot.code} is no face of ${tab.description}`);
+      await check(!(await visible()).some((n) => n.id === `face-${hasNot.code}`), `${what}: ${hasNot.code} is no face of ${tab.description}`);
     }
   }
 }
@@ -85,9 +88,9 @@ export async function facesOfferingAndBan(shortId: string): Promise<void> {
   console.log("\nfaces no longer offered, and banned");
   await atHome("the home screen", 10_000);
   await check((await keptPermit()) !== undefined, "the phone keeps a permit to choose a face");
-  const records = asked.get("POST /api/v1/records") ?? 0;
+  const records = recordsSent();
 
-  // 甲: the card has dark.
+  // The card that chose dark.
   await openPage("the card's face first");
   if ((await keptFace()) === FACES.dark.code) await back("dark already");
   else await choose(FACES.dark, "the card's face first");
@@ -103,8 +106,18 @@ export async function facesOfferingAndBan(shortId: string): Promise<void> {
   await waitText(say("faces.current_stopped"), "stopped: the page says the card's face is no longer offered", 20_000);
   await waitText(faceLine(FACES.dark.name), "stopped: the card's face is named under it", 20_000);
   await shot("faces-page-current-stopped");
-  await page("stopped", { stopped: true, hasNot: FACES.dark });
+  await pageShows("stopped", { stopped: true, hasNot: FACES.dark });
   await back("stopped");
+  // A link to it: as to any face the list does not have, the home screen stays, and nothing is previewed.
+  {
+    const lists = asked.get("GET /api/v1/faces") ?? 0;
+    const previews = asked.get("POST /api/v1/face-preview") ?? 0;
+    await openFaceLink(FACES.dark.code);
+    await check(await waitUntil(() => (asked.get("GET /api/v1/faces") ?? 0) > lists, 20_000), "stopped, its link: checked against the list");
+    await sleep(1_500);
+    await atHome("stopped, its link: the home screen stays", 10_000);
+    await check(!(await visible()).some((n) => n.id === "faces-page") && (asked.get("POST /api/v1/face-preview") ?? 0) === previews, "stopped, its link: no page of faces, nothing previewed");
+  }
 
   // Stopped and banned: the server's own default face (none set), the choice kept.
   await maintainer("ban", FACES.dark.code);
@@ -113,7 +126,7 @@ export async function facesOfferingAndBan(shortId: string): Promise<void> {
   await waitNode((n) => n.id === "home-card", "banned: the home screen's card");
   await shot("home-face-banned-system");
   await openPage("banned");
-  await page("banned, the server's own face", { stopped: false, hasNot: FACES.dark });
+  await pageShows("banned, the server's own face", { stopped: false, hasNot: FACES.dark });
   await back("banned");
 
   // An official face as the site's default: the card is drawn with it.
@@ -122,7 +135,7 @@ export async function facesOfferingAndBan(shortId: string): Promise<void> {
   await check(await keptFace() === FACES.light.code, "banned, an official default: the card is drawn with it");
   await shot("home-face-banned-default");
   await openPage("banned, an official default");
-  await page("banned, an official default", { stopped: false, has: FACES.light });
+  await pageShows("banned, an official default", { stopped: false, has: FACES.light });
   await back("banned, an official default");
   await maintainer("default", null);
 
@@ -131,21 +144,22 @@ export async function facesOfferingAndBan(shortId: string): Promise<void> {
   await pulled("unbanned");
   await check(await keptFace() === FACES.dark.code, "unbanned: the card that did not change has dark again");
   await openPage("unbanned, still stopped");
-  await page("unbanned, still stopped", { stopped: true, hasNot: FACES.dark });
+  await pageShows("unbanned, still stopped", { stopped: true, hasNot: FACES.dark });
   await back("unbanned");
 
   // Offered again: a face of the page, nothing said.
   await maintainer("resume", FACES.dark.code);
   await check(await waitUntil(async () => await listed(FACES.dark.code), 20_000), "resumed: the server's list has dark");
   await openPage("resumed");
-  await page("resumed", { stopped: false, has: FACES.dark });
+  await pageShows("resumed", { stopped: false, has: FACES.dark });
   await back("resumed");
 
-  // 丙: banned while offered, the card changes to light; the ban lifted, it keeps light.
+  // Banned while offered: no card can choose it. The card changes to light; the ban lifted, it keeps light.
   await maintainer("ban", FACES.dark.code);
   await pulled("banned while offered");
   await check(await keptFace() === undefined, "banned while offered: the server's own face");
   await openPage("banned while offered");
+  await pageShows("banned while offered", { stopped: false, hasNot: FACES.dark });
   await choose(FACES.light, "changed during the ban");
   await maintainer("unban", FACES.dark.code, [FACES.dark.category]);
   await pulled("unbanned after a change");
@@ -156,18 +170,16 @@ export async function facesOfferingAndBan(shortId: string): Promise<void> {
   await choose(FACES.dark, "dark again");
   await maintainer("stop", FACES.dark.code);
   await openPage("before changing away");
-  await page("before changing away", { stopped: true });
+  await pageShows("before changing away", { stopped: true });
   await choose(FACES.light, "changed away");
   await openPage("changed away");
-  await page("changed away", { stopped: false, hasNot: FACES.dark });
+  await pageShows("changed away", { stopped: false, hasNot: FACES.dark });
   await back("changed away");
   await maintainer("resume", FACES.dark.code);
 
   // The list on the phone older than the server's: dark stopped after the page had it. 換成這一張: refused, the card stays.
   await openPage("an older list");
-  await emulator.tap(await waitNode((n) => n.id === `faces-category-${FACES.dark.category}`, "an older list: the category"));
-  await emulator.tap(await waitNode((n) => n.id === `face-${FACES.dark.code}`, "an older list: dark"));
-  await waitText(faceLine(FACES.dark.name), "an older list: dark previewed", 20_000);
+  await preview(FACES.dark, "an older list");
   await maintainer("stop", FACES.dark.code);
   await press(say("faces.use"));
   await waitText("face_unknown", "an older list: the server's refusal said", 20_000);
@@ -178,12 +190,15 @@ export async function facesOfferingAndBan(shortId: string): Promise<void> {
 
   // No answer to card-page (as offline): nothing kept changes; the next pull has the server's.
   await maintainer("ban", FACES.light.code);
-  failNext.set("POST /api/v1/card-page", { status: 503, code: "busy", requestId: "3c8e0a7b5d1f4e29" });
+  failNext.set(CARD_PAGE, { status: 503, code: "busy", requestId: "3c8e0a7b5d1f4e29" });
   await pulled("no answer");
+  await check(!failNext.has(CARD_PAGE), "no answer: card-page was not answered");
   await check(await keptFace() === FACES.light.code, "no answer: the card as the phone kept it");
   // The card's image not answered: the face changes all the same, and the home screen draws the card.
-  failNext.set("POST /api/v1/card-image", { status: 503, code: "busy", requestId: "7a1d9c3e5b2f4086" });
+  failNext.set(CARD_IMAGE, { status: 503, code: "busy", requestId: "7a1d9c3e5b2f4086" });
+  const images = asked.get(CARD_IMAGE) ?? 0;
   await pulled("its image not answered");
+  await check(await waitUntil(() => (asked.get(CARD_IMAGE) ?? 0) > images && !failNext.has(CARD_IMAGE), 20_000), "its image not answered: the image was asked for, and not answered");
   await check(await keptFace() === undefined, "its image not answered: the server's own face is kept");
   await waitNode((n) => n.id === "home-card", "its image not answered: the home screen's card");
   await shot("home-face-banned-no-image");
@@ -194,6 +209,6 @@ export async function facesOfferingAndBan(shortId: string): Promise<void> {
   // As facesFromHome begins: on dark.
   await openPage("back to dark");
   await choose(FACES.dark, "back to dark");
-  await check((asked.get("POST /api/v1/records") ?? 0) === records, "no card proof was done in all of it");
+  await check(recordsSent() === records, "no card proof was done in all of it");
   await check((await toBackend("GET", `/p/${shortId}`)).text.includes(FACES.dark.name), `the card's page, /p/${shortId}, names dark again`);
 }
