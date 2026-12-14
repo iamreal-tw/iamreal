@@ -18,6 +18,12 @@
 // 5. In a window too short for the button and a row, the page does not move
 //    either; and the second of two presses in a row, which comes when a new
 //    row is where the button was, opens nothing.
+// 6. The lookup box (#1676), without the script, on a desktop and a phone:
+//    Tab reaches the box, whose one frame around @ and the box turns ink with
+//    a soft grey glow; a forced-colors mode draws an outline in its place;
+//    the button 查 keeps the 3px ink frame. A name that is not one keeps what
+//    was typed, marks the box and says why under it; typed again, a name
+//    goes to its page, and an account with no card says so.
 //
 //   node --experimental-strip-types test/worker-proof-log.ts   (part of pnpm test:worker)
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
@@ -26,7 +32,7 @@ import { fileURLToPath } from "node:url";
 import { parseDay } from "iamreal-protocol/date.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { startWorker } from "../../worker/test/harness.ts";
-import { block } from "../../worker/test/copy.ts";
+import { block, copyLines } from "../../worker/test/copy.ts";
 import { mustSubmit, pagesWorld, r } from "../../worker/test/pages.ts";
 import { newCard, publishCrl, sub, tw } from "../../worker/test/records.ts";
 import { Browser, type Page, sleep } from "./e2e/cdp.ts";
@@ -252,6 +258,85 @@ try {
   await page.waitFor(`location.search === "" && document.readyState === "complete"`, "the latest");
   now = await seen(page);
   check(now.hrefs.join() === first.join() && (await page.eval<boolean>(`document.querySelector(".log .latest") === null`)), "回到最新的: the latest 50, with no way back of its own");
+
+  // 6. The lookup box ------------------------------------------------------------------------------------------------
+  await page.send("Network.setBlockedURLs", { urls: [] });
+  await page.send("Emulation.setScriptExecutionDisabled", { value: true });
+  const BAD = block("proof-log-page.md", "查詢")[0]!;
+  const NO_CARD = copyLines(block("account-page.md", "3. "))[1]!;
+  const key = async (k: "Tab" | "Enter"): Promise<void> => {
+    const code = k === "Tab" ? 9 : 13;
+    for (const type of ["keyDown", "keyUp"]) await page.send("Input.dispatchKeyEvent", { type, key: k, code: k, windowsVirtualKeyCode: code, ...(type === "keyDown" && k === "Enter" && { text: "\r" }) });
+  };
+  /** Presses Tab from where the page starts, just opened, until the focus is on `selector`; how many presses it took, or null. */
+  const tabTo = async (selector: string): Promise<number | null> => {
+    for (let n = 1; n <= 40; n++) {
+      await key("Tab");
+      if (await page.eval<boolean>(`document.activeElement?.matches(${JSON.stringify(selector)}) ?? false`)) return n;
+    }
+    return null;
+  };
+  /** The frame of the box group and the outlines of the box and of 查, as the browser draws them now. */
+  const frame = (): Promise<{ border: string; shadow: string; outline: string; input: string; button: string; weights: string }> =>
+    page.eval(`(() => {
+      const g = getComputedStyle(document.querySelector("[data-slot=input-group]"));
+      const i = getComputedStyle(document.querySelector("#q"));
+      const b = getComputedStyle(document.querySelector(".query button"));
+      const more = document.querySelector(".log .more a");
+      return { border: g.borderTopColor + " " + g.borderTopWidth, shadow: g.boxShadow, outline: g.outlineStyle + " " + g.outlineWidth, input: i.outlineStyle, button: b.outlineStyle + " " + b.outlineWidth + " " + b.outlineColor, weights: b.fontWeight + " " + (more ? getComputedStyle(more).fontWeight : "") };
+    })()`);
+  const INK = "rgb(26, 26, 26)";
+  /** The shadows that can be seen: Tailwind writes the ring among transparent ones. */
+  const glow = (shadow: string): string => shadow.split(/,(?![^(]*\))/).map((x) => x.trim()).filter((x) => x !== "none" && !x.startsWith("rgba(0, 0, 0, 0)")).join(", ");
+  const submitted = (path: string): Promise<void> => page.during("Page.loadEventFired", () => key("Enter")).then(() => page.waitFor(`location.pathname === ${JSON.stringify(path)}`, path));
+  for (const [w, name] of [[1280, "desktop"], [390, "phone"]] as const) {
+    await width(w);
+    await page.goto(at("/proof-log"));
+    let f = await frame();
+    check(f.border === "rgb(107, 107, 107) 1px" && glow(f.shadow) === "", `${name}: the box has a thin grey frame and no glow`, JSON.stringify(f));
+    check(f.weights === "700 700", `${name}: 查 is bold, as 更多 is`, f.weights);
+    const presses = await tabTo("#q");
+    f = await frame();
+    check(presses !== null, `${name}: Tab reaches the box`, String(presses));
+    check(f.border === `${INK} 1px` && glow(f.shadow) === "rgb(185, 191, 196) 0px 0px 0px 3px" && f.input === "none" && f.outline.startsWith("none"), `${name}: with the focus, one frame, ink, with a soft grey glow around it`, JSON.stringify(f));
+    await shot(`lookup-focus-${name}`);
+    await key("Tab");
+    f = await frame();
+    check((await page.eval<boolean>(`document.activeElement.matches(".query button")`)) && f.button === `solid 3px ${INK}` && glow(f.shadow) === "", `${name}: 查 keeps the 3px ink frame, and the box's glow is gone`, JSON.stringify(f));
+    // A name that is not one: kept, marked, and why.
+    await page.goto(at("/proof-log"));
+    check((await tabTo("#q")) !== null, `${name}: Tab reaches the box again`);
+    await page.send("Input.insertText", { text: "a-b" });
+    await submitted("/proof-log");
+    const bad = await page.eval<{ value: string; invalid: string | null; said: string }>(`(() => {
+      const q = document.querySelector("#q");
+      return { value: q.value, invalid: q.getAttribute("aria-invalid"), said: document.getElementById(q.getAttribute("aria-describedby") ?? "")?.textContent ?? "" };
+    })()`);
+    check(bad.value === "a-b" && bad.invalid === "true" && bad.said === BAD, `${name}: a name that is not one is kept, the box marked, and the line under it says why`, JSON.stringify(bad));
+    check((await tabTo("#q")) !== null, `${name}: Tab reaches the box on the page that says why`);
+    await shot(`lookup-bad-${name}`);
+    // Typed again: the account with a card, and then one with none.
+    await page.eval(`document.querySelector("#q").select()`);
+    await page.send("Input.insertText", { text: "@A5" });
+    await submitted("/threads/@a5");
+    check((await page.eval<number>(`document.querySelectorAll(".cards li").length`)) === 1, `${name}: typed again, the name goes to its page, with its card`);
+    await page.goto(at("/proof-log"));
+    check((await tabTo("#q")) !== null, `${name}: Tab reaches the box once more`);
+    await page.send("Input.insertText", { text: "nobody" });
+    await submitted("/threads/@nobody");
+    check((await page.text("main")).includes(NO_CARD), `${name}: an account with no card says so`);
+    await shot(`lookup-none-${name}`);
+  }
+  // A forced-colors mode drops the glow: the frame's outline shows the focus instead.
+  await width(1280);
+  await page.send("Emulation.setEmulatedMedia", { features: [{ name: "forced-colors", value: "active" }] });
+  await page.goto(at("/proof-log"));
+  check((await tabTo("#q")) !== null, "forced colours: Tab reaches the box");
+  const forced = await frame();
+  check(forced.outline === "solid 2px" && forced.input === "none", "forced colours: the group draws an outline, the box none", JSON.stringify(forced));
+  await shot("lookup-focus-forced-colors");
+  await page.send("Emulation.setEmulatedMedia", { features: [] });
+  await page.send("Emulation.setScriptExecutionDisabled", { value: false });
 } finally {
   await browser?.close();
   await worker.close();

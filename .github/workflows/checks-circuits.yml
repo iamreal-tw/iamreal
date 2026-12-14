@@ -39,6 +39,7 @@ on:
       - studio/package.json
       - web/package.json
       - worker/package.json
+      - design/ui/package.json
       - .npmrc
       - .pnpmfile.cjs
       - package.json

@@ -1,0 +1,20 @@
+/*
+ * The Tailwind theme of the shared components: shadcn/ui's names for the
+ * colours, the radius and the font, on the values of design/tokens.json,
+ * which the page's own style sheet defines. Inline: a utility writes the
+ * site's variable, and this file defines none of its own.
+ */
+@theme inline {
+  --color-background: var(--bg);
+  --color-foreground: var(--ink);
+  --color-accent: var(--soft);
+  --color-muted-foreground: var(--mute);
+  --color-input: var(--mute);
+  --color-ring: var(--ink);
+  --color-halo: var(--frame);
+  --radius-md: var(--radius);
+  --font-ui: var(--font-body);
+  --text-base: 16px;
+  --font-weight-bold: 700;
+  --spacing: 4px;
+}

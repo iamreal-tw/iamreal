@@ -72,14 +72,16 @@ let testSettings: TestSettings = {};
 
 /** The environment with the settings the test replaced. */
 /** What fails of the connection log's bucket, as the test chose (`PUT /__test/connection-log-fault`): nothing, every write, a screenshot's only (a type of `image/`), every listing or every get. */
-let connectionLogFails: false | "all" | "images" | "list" | "get" = false;
+let connectionLogFails: false | "all" | "images" | "list" | "get" | "feedback-list" = false;
 
 /** A bucket with failures on all writes, just image or owner settings writes, all listings or all gets. */
-const failingBucket = (real: R2Bucket, which: "all" | "images" | "list" | "get" | "owner-settings" = "all"): R2Bucket =>
+const failingBucket = (real: R2Bucket, which: "all" | "images" | "list" | "get" | "feedback-list" | "owner-settings" = "all"): R2Bucket =>
   new Proxy(real, {
     get: (target, name) => {
       if (name === "get" && which === "get") return () => Promise.reject(new Error("the test makes this read fail"));
       if (name === "list" && which === "list") return () => Promise.reject(new Error("the test makes this listing fail"));
+      if (name === "list" && which === "feedback-list") return (options?: R2ListOptions) => options?.prefix === "feedback/"
+        ? Promise.reject(new Error("the test makes the feedback listing fail")) : target.list(options);
       if (name === "put" && which !== "list")
         return (key: string, value: Parameters<R2Bucket["put"]>[1], options?: R2PutOptions) => {
           const type = options?.httpMetadata instanceof Headers ? options.httpMetadata.get("Content-Type") : options?.httpMetadata?.contentType;
@@ -1210,7 +1212,7 @@ export default {
     if (route === "GET /__test/access-certs") return json(takeAccessCertsAsked());
     if (route === "PUT /__test/connection-log-fault") {
       const fails = await request.text();
-      connectionLogFails = fails === "true" ? "all" : fails === "images" || fails === "list" || fails === "get" ? fails : false;
+      connectionLogFails = fails === "true" ? "all" : fails === "images" || fails === "list" || fails === "get" || fails === "feedback-list" ? fails : false;
       return done();
     }
     if (route === "PUT /__test/feedback-mail") {

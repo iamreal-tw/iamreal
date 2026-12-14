@@ -7,11 +7,12 @@
 // visitors' is read from the file: what the browser is sent is checked in
 // test/pages.test.ts.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { faceCss } from "../scripts/face-css.ts";
 import { FONT_STYLE_FILE, siteCardCss } from "../scripts/site-files.ts";
+import { UI_CSS_END, UI_CSS_START, uiCss, withUiCss } from "../scripts/ui-css.ts";
 import grid from "../src/admin/face-assets.ts";
 import accounts from "../src/admin/account-assets.ts";
 import { ADMIN_CSS } from "../src/admin/style.ts";
@@ -20,7 +21,9 @@ import { WORKER_DIR } from "./build.ts";
 const tokens = JSON.parse(readFileSync(join(WORKER_DIR, "..", "design", "tokens.json"), "utf8")) as Record<string, string>;
 const withoutComments = (sheet: string): string => sheet.replace(/\/\*[\s\S]*?\*\//g, "");
 const site = readFileSync(join(WORKER_DIR, "site", "pages.css"), "utf8");
-const css = withoutComments(site);
+/** The Tailwind utilities of the shared components at the end of pages.css (scripts/ui-css.ts): generated, and checked on their own below. */
+const generated = site.slice(site.indexOf(UI_CSS_START), site.indexOf(UI_CSS_END));
+const css = withoutComments(site.replace(generated, ""));
 const cardValues = new Map(faceCss().trim().split("\n").map((line) => {
   const [, name, value] = /^\s*(--[a-z0-9-]+): (.*);$/.exec(line)!;
   return [name!, value!] as const;
@@ -28,6 +31,31 @@ const cardValues = new Map(faceCss().trim().split("\n").map((line) => {
 
 test("the site card properties are regenerated from the face contract", () => {
   assert.equal(siteCardCss(site), site);
+});
+
+test("the shared components' utilities are regenerated from design/ui", async () => {
+  assert.equal(withUiCss(site, await uiCss()), site);
+});
+
+test("every class the shared components write has a rule in the generated utilities", () => {
+  // A class list is a double-quoted literal with a space in it (design/ui/src); a class Tailwind does not know, or one
+  // whose theme value is missing, builds nothing and would leave the component without it.
+  const dir = join(WORKER_DIR, "..", "design", "ui", "src");
+  const classes = new Set(readdirSync(dir).filter((f) => f.endsWith(".ts")).flatMap((f) =>
+    [...readFileSync(join(dir, f), "utf8").matchAll(/"([^"\n]*)"/g)].map((m) => m[1]!).filter((l) => l.includes(" ")).flatMap((l) => l.split(/\s+/)).filter(Boolean)));
+  assert.ok(classes.has("font-bold") && classes.has("focus-within:ring-halo"), "the check read the components");
+  const missing = [...classes].filter((c) => !generated.includes(`.${c.replace(/[^a-zA-Z0-9_-]/g, (ch) => `\\${ch}`)}`));
+  assert.deepEqual(missing, []);
+});
+
+test("the shared components' utilities take every colour and size from a token, and query only forced colours and hover", () => {
+  // The theme (design/ui/src/theme.css) names the tokens; what else is set is Tailwind's own --tw- properties.
+  const names = [...generated.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]!).filter((name) => !name.startsWith("--tw-"));
+  assert.ok(names.includes("--ink") && names.includes("--frame"), "the check read the block");
+  const root = rootValues(css);
+  for (const name of names) assert.ok(name in tokens && root.has(name), `${name} is a token, set in the :root of pages.css`);
+  const queries = [...generated.matchAll(/@media\s*([^{]*)\{/g)].map((m) => m[1]!.trim());
+  assert.deepEqual([...new Set(queries)].sort(), ["(forced-colors: active)", "(hover: hover)"]);
 });
 /** Each sheet, by what it is, and the names of the values it may set that are no token: the checks of the tokens are the same for both. */
 const gridSheet = withoutComments(ADMIN_CSS + grid.css);

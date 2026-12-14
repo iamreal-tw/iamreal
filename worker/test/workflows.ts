@@ -1445,9 +1445,11 @@ export const GO_PATHS: readonly string[] = [
   "studio/package.json",
   "web/package.json",
   "worker/package.json",
+  // The Container tests bundle the Worker, whose pages import the shared components.
+  "design/ui/**",
 ];
 /**
- * The typescript job: the four packages, what their tests read, the Go
+ * The typescript job: the five packages, what their tests read, the Go
  * programs worker/'s tests build and run, and android/, ios/, device-core/,
  * circuits/ and .github/, which the workflow and documentation tests read.
  * The tests also forbid package configuration files across the repository.

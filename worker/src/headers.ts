@@ -85,13 +85,14 @@ export const ADMIN_HEADERS: Readonly<Record<string, string>> = {
 };
 
 /** Each interactive page names just its own script and data path, including the local test port. */
-export function workspaceHeaders(origin: string, page: "accounts" | "faces" | "face-settings" | "face-list"): Record<string, string> {
+export function workspaceHeaders(origin: string, page: "accounts" | "faces" | "face-settings" | "face-list" | "feedback"): Record<string, string> {
   const script = page === "face-list" ? "faces" : page;
   const data = page === "faces" ? "history" : page === "face-list" ? "list" : "data";
+  const connect = page === "feedback" ? `${origin}/admin/feedback ${origin}/admin/feedback/` : `${origin}/admin/${script}/${data}`;
   const policy = ADMIN_HEADERS["Content-Security-Policy"]!;
   return {
     ...ADMIN_HEADERS,
-    "Content-Security-Policy": `${page === "face-list" ? policy.replace("img-src 'self'", "img-src 'self' blob:") : policy}; script-src ${origin}/admin/${script}/app.js; connect-src ${origin}/admin/${script}/${data}`,
+    "Content-Security-Policy": `${page === "face-list" ? policy.replace("img-src 'self'", "img-src 'self' blob:") : policy}; script-src ${origin}/admin/${script}/app.js; connect-src ${connect}`,
   };
 }
 

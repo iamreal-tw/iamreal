@@ -9,7 +9,7 @@ import { START } from "./records.ts";
 const SITE = "https://test.iamreal.tw";
 const ADMIN_ORIGIN = `https://${ADMIN.host}`;
 const FACE = "/faces/black-bear";
-const [panel, listed, unlisted, missing, unavailable, related, received, sameMessage, noMatch, , lookBack] = block("admin.md", "回饋提到的卡面");
+const [panel, listed, unlisted, missing, unavailable, related, received, sameMessage, noMatch, unreadableRelated, lookBack] = block("admin.md", "回饋提到的卡面");
 let worker: TestWorker;
 let key: SigningKey;
 let maintainer: string;
@@ -161,7 +161,7 @@ test("maintainers can review older matches beyond the newest batch", async () =>
   const next = await (await admin(unescapeHtml(olderPage![1]!), maintainer)).text();
   assert.ok(next.includes(related!));
   assert.ok(next.includes(`href="${older}?show=all"`));
-  assert.doesNotMatch(next, /其他回饋 1/);
+  assert.doesNotMatch(next.slice(next.indexOf('id="face-report"')), /其他回饋 1/);
 
   await worker.faces.overload(true);
   try {
@@ -171,4 +171,16 @@ test("maintainers can review older matches beyond the newest batch", async () =>
   } finally {
     await worker.faces.overload(false);
   }
+
+  await worker.failConnectionLog("feedback-list");
+  try {
+    const response = await admin(current, maintainer);
+    const detail = await response.text();
+    assert.equal(response.status, 200, detail);
+    assert.ok(detail.includes(unreadableRelated!));
+    assert.ok(detail.includes(`href="${current}#face-report">${block("admin.md", "回饋清單與逐筆處理")[6]}</a>`));
+  } finally {
+    await worker.failConnectionLog(false);
+  }
+  assert.ok((await (await admin(current, maintainer)).text()).includes(noMatch!));
 });

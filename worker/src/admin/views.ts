@@ -4,7 +4,7 @@
 // in that order (#931, "回饋"). A view is in an address or a form as
 // `show=`, one of the words here, so that nothing sent can lead a maintainer
 // to another address than these. No binding is read here.
-import { type Listed, STATES, type State } from "./feedback-store.ts";
+import { type Listed, NAME, STATES, type State } from "./feedback-store.ts";
 
 /** What each state is called (worker/docs/admin.md, "處理狀態"). */
 export const STATE_NAMES: Readonly<Record<State, string>> = { new: "新的", pending: "待處理", wontfix: "不處理", done: "處理完" };
@@ -33,10 +33,10 @@ export const OVERVIEW: View = { show: "overview", name: "總覽", states: DEFAUL
 /** The view of `show=`, DEFAULT_FILTER for none; null if there is no such view. */
 export const viewOf = (show: string | null): View | null => (show === null ? DEFAULT_FILTER : ([...FILTERS, OVERVIEW].find((v) => v.show === show) ?? null));
 
-/** The overview interleaves both states by receipt time. The list and AI keep their original order. */
-export function inView(view: View, listed: readonly Listed[]): Listed[] {
+/** Maintainers see the newest feedback first. The AI list keeps its original order. */
+export function inView(view: View, listed: readonly Listed[], oldestFirst = false): Listed[] {
   const matching = listed.filter(l => view.states.includes(l.marks.state));
-  return view === OVERVIEW ? matching.reverse() : matching;
+  return oldestFirst ? matching : matching.reverse();
 }
 
 /** The address of a view; of the list, the page that starts after the feedback named `after`, if one is given; with `more` in its query. */
@@ -45,8 +45,29 @@ export function viewAddress(view: View, after: string | null = null, more: Reado
   return `${view === OVERVIEW ? "/admin/" : "/admin/feedback"}${query.size > 0 ? `?${query}` : ""}`;
 }
 
+export interface FeedbackCursor {
+  readonly field: "before" | "after";
+  readonly name: string;
+}
+
+/** New pages use `before`; existing `after` links still open their original batch. */
+export function feedbackCursor(query: URLSearchParams): FeedbackCursor | null | false {
+  const before = query.get("before");
+  const after = query.get("after");
+  if (before !== null) return after === null && NAME.test(before) ? { field: "before", name: before } : false;
+  if (after !== null) return NAME.test(after) ? { field: "after", name: after } : false;
+  return null;
+}
+
+export function feedbackListAddress(view: View, cursor: FeedbackCursor | null, more: Readonly<Record<string, string>> = {}): string {
+  return viewAddress(view, null, { ...(view !== OVERVIEW && cursor !== null && { [cursor.field]: cursor.name }), ...more });
+}
+
 /** The address of one feedback's page, opened from a view. */
-export const feedbackAddress = (name: string, view: View): string => `/admin/feedback/${name}${view === DEFAULT_FILTER ? "" : `?show=${view.show}`}`;
+export function feedbackAddress(name: string, view: View, cursor: FeedbackCursor | null = null, reportBefore: string | null = null): string {
+  const query = new URLSearchParams({ ...(view !== DEFAULT_FILTER && { show: view.show }), ...(cursor !== null && { [cursor.field]: cursor.name }), ...(reportBefore !== null && { "report-before": reportBefore }) });
+  return `/admin/feedback/${name}${query.size > 0 ? `?${query}` : ""}`;
+}
 
 /** The names of the feedback before and after the one of `name` in a view, null for none. */
 export interface Around {
@@ -64,5 +85,5 @@ export function aroundIn(view: View, listed: readonly Listed[], name: string): A
   const at = names.indexOf(name);
   if (at !== -1) return { before: names[at - 1] ?? null, after: names[at + 1] ?? null };
   if (view === OVERVIEW) return { before: null, after: null };
-  return { before: names.filter((n) => n < name).at(-1) ?? null, after: names.find((n) => n > name) ?? null };
+  return { before: names.filter((n) => n > name).at(-1) ?? null, after: names.find((n) => n < name) ?? null };
 }
