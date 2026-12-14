@@ -27,6 +27,9 @@ before(async () => {
   worker = await startWorker();
   await worker.setVerifier("stand-in");
   [dark, light] = [await darkPicture(), await lightPicture()];
+  // The suites below list many faces of these two pictures, as codes could
+  // before #1688; that a new code cannot take a picture is tested on workers of their own.
+  await worker.faces.sharePictures(true);
   assert.equal(await worker.faces.setCategory("animals", "動物", 1, []), "done");
   assert.equal(await worker.faces.setCategory("plants", "植物", 2, []), "done");
 });
@@ -141,7 +144,9 @@ test("a differently encoded page copy permits unlisting and relisting the origin
 
 test("relisting a shared face refreshes a differently encoded public copy even with current cache headers", async t => {
   const own = await listedBear(t);
+  await own.faces.sharePictures(true); // Two codes that shared a picture before #1688.
   assert.equal((await own.faces.list(fields("owl"), ["animals"], dark)).listed, true);
+  await own.faces.sharePictures(false);
   const { sha, key, page, old } = await installLegacyCopy(own);
   assert.equal(await own.faces.unlist("bear"), "done");
   assert.equal(sha256((await own.files(key))[0]!.bytes), sha256(old), "owl still uses the public copy");
@@ -194,12 +199,52 @@ test("a missing or wrong original and a one-pixel page mismatch stop unlisting b
   await refused(archivedFaceKey(page), "pixel_mismatch");
 });
 
+test("a new code cannot take a picture another face has, listed or not, nor two codes one picture at once; its own code comes back (#1688)", async () => {
+  const own = await startWorker();
+  try {
+    await own.faces.setCategory("animals", "動物", 1, []);
+    const picture = await darkPicture();
+    assert.equal((await own.faces.list(fields("first"), ["animals"], picture)).listed, true);
+    const before = await listFile(own);
+    const files = (await own.files("faces/")).map(f => f.key);
+    for (const more of [{}, { name: "別的名字" }, { shade: false }, { code: "" }]) {
+      assert.deepEqual(await own.faces.list(fields("second", more), ["animals"], picture), { listed: false, why: "picture_taken" }, JSON.stringify(more));
+    }
+    assert.equal(await listFile(own), before);
+    assert.deepEqual((await own.files("faces/")).map(f => f.key), files);
+    assert.equal(await own.faces.unlist("first"), "done");
+    assert.deepEqual(await own.faces.list(fields("second"), ["animals"], picture), { listed: false, why: "picture_taken" }, "an unlisted face keeps its picture");
+    assert.equal(await own.faces.relist("first"), "done");
+    const other = await darkPicture();
+    const results = await Promise.all(["third", "fourth"].map(code => own.faces.list(fields(code), ["animals"], other)));
+    assert.equal(results.filter(r => r.listed).length, 1, "two codes listing one picture at once get one face");
+    assert.deepEqual(results.find(r => !r.listed), { listed: false, why: "picture_taken" });
+
+    // Broken off after the line was appended and before the row was written: the line holds the picture for its own code.
+    const interrupted = await darkPicture();
+    await own.faces.failWrites("unconfirmed");
+    try {
+      assert.equal((await own.faces.list(fields("fifth"), ["animals"], interrupted)).listed, false);
+    } finally {
+      await own.faces.failWrites(false);
+    }
+    assert.ok(!(await own.faces.now()).faces.some(f => f.code === "fifth") && (await listFile(own)).includes('"code":"fifth"'), "a line without its row");
+    assert.deepEqual(await own.faces.list(fields("sixth"), ["animals"], interrupted), { listed: false, why: "picture_taken" });
+    assert.equal((await own.faces.list(fields("fifth"), ["animals"], interrupted)).listed, true, "its own code, asked again, is listed");
+  } finally {
+    await own.close();
+  }
+});
+
 test("the last unlisting of a shared picture removes all of its public URLs; relisting restores the same bytes", async () => {
   const own = await startWorker();
   try {
     await own.faces.setCategory("animals", "動物", 1, []);
     const codes = ["first", "second"];
+    // Two codes that shared a picture before #1688.
+    await own.faces.sharePictures(true);
     for (const code of codes) assert.equal((await own.faces.list(fields(code), ["animals"], dark)).listed, true);
+    await own.faces.sharePictures(false);
     const sha = sha256(dark);
     const keys = [faceKey(sha), facePageCopyKey(sha)];
     const paths = [`/face-img/${sha}.png`, `/face-img/${sha}.360.png`, `/face-img/${sha}.small.png`];
@@ -403,6 +448,7 @@ describe("the settings, a step at a time", () => {
   const categories = async (): Promise<string[]> => (await own.faces.now()).categories.map((c) => c.code);
   before(async () => {
     own = await startWorker();
+    await own.faces.sharePictures(true); // As the shared worker's: faces of one picture.
     for (const [code, name] of [["animals", "動物"], ["plants", "植物"], ["official", "島民證明提供"]] as const) assert.equal(await own.faces.makeCategory(code, name), "done");
     for (const code of ["one", "two", "three", "four"]) assert.equal((await own.faces.list(fields(code), ["animals"], dark)).listed, true);
   });

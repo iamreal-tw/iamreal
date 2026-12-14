@@ -38,7 +38,6 @@ import { SESSION_MS, accountsOf } from "./accounts.ts";
 import { FACE_MOST_BYTES, NAME_MOST as WORK_NAME_MOST, SERIES_NAME_MOST, isWords } from "../../worker/src/face-list.ts";
 import { hasConfirmedThreads, type Account, type Signup } from "./account.ts";
 import { accountSettingsPage, deleteAccountPage, emailChangeCodePage, emailChangePage } from "./account-pages.ts";
-import { takePublicCopy } from "./copy-draft.ts";
 import { emailOf, formOf, lineOf, pictureUploadOf, type PictureUpload } from "./forms.ts";
 import { ASSURANCE, LOW_CONTRAST, guidelinesPage } from "./guidelines.ts";
 import { bundledArtwork, lilyExample } from "./guidelines-picture.ts";
@@ -64,7 +63,7 @@ import { STUDIO_UTILITIES } from "./ui-utilities.ts";
 import { type DraftUploadResult, isUploadOperation, Uploads } from "./uploads.ts";
 import { publicationTerms, TERMS_SHA256 } from "./terms.ts";
 import { type PictureKind, type SeriesChoice, type Topics, type Work, type WorkFields, allowedSubjects, completeAppearances, firstAppearance, isAppearance, listedTopics, mayChange, readTopics, wordsForAppearance } from "./work.ts";
-import { WORK_PROBLEMS, type SeriesTyped, type WallStatus, type WorkProblem, copyProblemPage, deskPage, hasNewPictureForm, savedPicture, savedSettings, publicationPage, relistPage, renamePage, submitPage, wallAddress, wallQuery, workPage } from "./work-pages.ts";
+import { WORK_PROBLEMS, type SeriesTyped, type WallStatus, type WorkProblem, deskPage, hasNewPictureForm, savedPicture, savedSettings, publicationPage, relistPage, renamePage, submitPage, wallAddress, wallQuery, workPage } from "./work-pages.ts";
 
 export { Accounts } from "./accounts.ts";
 
@@ -268,9 +267,8 @@ async function showDetails(
   return answer(status, { ...EDITOR_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body);
 }
 
-function operationFailed(asked: WorkRequest, work: Work, copy?: string): Response {
-  let query = wallQuery(new URL(asked.request.url).searchParams.get("state"));
-  if (copy) query += (query ? "&" : "?") + "copy=" + encodeURIComponent(copy);
+function operationFailed(asked: WorkRequest, work: Work): Response {
+  const query = wallQuery(new URL(asked.request.url).searchParams.get("state"));
   return answer(503, { ...COPY_HEADERS, "Content-Type": "text/html; charset=utf-8" },
     publicationPage(asked.setting, work, "failed", query));
 }
@@ -278,14 +276,14 @@ function operationFailed(asked: WorkRequest, work: Work, copy?: string): Respons
 function publicationResponse(asked: WorkRequest, work: Work, result: PublicationResult, query?: string): Response {
   if (result === "pending") return operationFailed(asked, work);
   if (result === "listed") return seeOther(workAddress(work.id) + (query ?? ""));
-  return page(result === "refused" ? 409 : 200, publicationPage(asked.setting, work, result, query));
+  return page(result === "refused" || result === "refused_picture" ? 409 : 200, publicationPage(asked.setting, work, result, query));
 }
 
 function unavailableWork(asked: WorkRequest, work: Work, mailFailed = false): Response {
   return page(503, publicationPage(asked.setting, work, mailFailed ? "unavailable_not_mailed" : "unavailable"));
 }
 
-/** Resolve the owner's stored operations. A copy receipt is a read only, never a grant. */
+/** Resolve the owner's stored operations. */
 async function reloadWork(asked: WorkRequest, { token }: Designer, work: Work): Promise<Response> {
   const { env, setting } = asked;
   const { id } = work;
@@ -297,12 +295,6 @@ async function reloadWork(asked: WorkRequest, { token }: Designer, work: Work): 
     if (!grant || grant.revision !== work.revision) return unavailableWork(asked, work);
     result = await publishWork(env, setting, grant, "settle");
   } else if (work.listed) {
-    const copy = new URL(asked.request.url).searchParams.get("copy");
-    if (copy && isUploadOperation(copy)) {
-      const status = await accounts.draftUploadStatus(token, time, copyOperation(id, copy)).catch(() => null);
-      if (!status) return unavailableWork(asked, work);
-      if (status.result && "id" in status.result) return seeOther(workAddress(status.result.id));
-    }
     const edit = await accounts.pendingSeries(token, id, time);
     if (edit && await organizeWork(env, id, edit, "settle") === "pending") return unavailableWork(asked, work);
     const grant = await accounts.pendingRelist(token, id, time);
@@ -621,44 +613,6 @@ async function upload({ request, env }: Asked, { token }: Designer, another: boo
     const form = await pictureUploadOf(request, FACE_MOST_BYTES, another);
     if (form === null) return text(400, "bad request\n");
     return await (typeof form === "string" ? refused(form) : takes(form));
-  } finally {
-    done();
-  }
-}
-
-const copyOperation = (id: string, nonce: string) => `copy/${id}/${nonce}`;
-
-async function copyWork(asked: WorkRequest, { token }: Designer, work: Work): Promise<Response> {
-  const { request, env, setting, designer } = asked;
-  if (!await publicationTerms(env)) return text(404, "not found\n");
-  const form = await formOf(request);
-  const nonce = form?.get("operation");
-  if (form?.size !== 1 || !nonce || !isUploadOperation(nonce)) return text(400, "bad request\n");
-  const query = wallQuery(new URL(request.url).searchParams.get("state"));
-  const failure = (problem: Parameters<typeof copyProblemPage>[3], status: number) =>
-    page(status, copyProblemPage(setting, work, query, problem));
-  const result = (draft: DraftUploadResult) => "id" in draft ? seeOther(workAddress(draft.id)) : failure("deleted", 409);
-  if (!designer || work.state !== "listed" || !work.listed) return failure("refused", 409);
-
-  const accounts = accountsOf(env);
-  const operation = copyOperation(work.id, nonce);
-  const admission = await accounts.checkDraftCopy(token, now().getTime(), operation);
-  if (admission === "changed") return seeOther("/login");
-  if (admission !== null) return typeof admission === "string" ? failure(admission, statusOf(admission)) : result(admission);
-  const status = await listingStatus(env, work.id, { token, time: now().getTime() });
-  if (status.result !== "written") return operationFailed(asked, work);
-  if (status.current.state !== "listed" || !status.current.canCopy) return failure("refused", 409);
-  const done = UPLOADS.start(now().getTime());
-  if (done === null) return failure("busy", statusOf("busy"));
-  try {
-    const taken = await takePublicCopy(env.BACK_END as unknown as AskedByStudio, { designer, code: work.listed.code }, work.listed.picture).catch(() => "unavailable" as const);
-    if (taken === "refused") return failure("refused", 409);
-    if (taken === "unavailable") return operationFailed(asked, work);
-    const draft = await accounts.addWork(token, { name: "", subjects: [], ink: work.ink, shade: work.shade },
-      taken.contrasts, taken.pictures, now().getTime(), operation, { kind: "copy", source: work }).catch(() => null);
-    if (draft === null) return operationFailed(asked, work, nonce);
-    if (draft === "changed") return failure("refused", 409);
-    return typeof draft === "string" ? failure(draft, statusOf(draft)) : result(draft);
   } finally {
     done();
   }
@@ -1028,7 +982,6 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /works/:work/rename": ofWork(rename),
   "GET /works/:work/relist": ofWork(relist),
   "POST /works/:work/relist": ofWork(relist),
-  "POST /works/:work/copy": ofWork(copyWork),
   "POST /works/:work/takedown": ofWork(async (asked, { token }, work) => {
     if (work.listed === null) return showWork(asked, token, work, { problem: "takedown_unlisted" });
     const { env, setting, request } = asked;

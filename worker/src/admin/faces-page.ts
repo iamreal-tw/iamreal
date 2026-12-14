@@ -90,6 +90,7 @@ export function listProblem(why: ListRefusal, contrasts?: readonly BlockContrast
     series: "沒有這個系列，或它不是島民證明提供的系列。",
     categories: "至少要勾一個分類；勾的分類要是清單上有的。",
     official_only: OFFICIAL_ONLY,
+    picture_taken: "這個圖檔已經有別的卡面用了（下架的也算）。",
     too_large: `圖檔超過 ${FACE_MOST_BYTES / 1024 / 1024} MB。`,
     not_png: "圖檔不是 PNG。",
     size: `圖要是 ${FACE_WIDTH} × ${FACE_HEIGHT} 像素。`,
