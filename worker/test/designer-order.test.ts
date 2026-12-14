@@ -71,6 +71,8 @@ async function shownAs(faces: string[]): Promise<void> {
 
 test("a designer's order is their page's, their faces' recommendations' and the preview's, through every change of its faces", async () => {
   const file = new TextDecoder().decode((await worker.files(FACES_KEY))[0]?.bytes);
+  const catalog = async () => (await worker.fetch("/api/v1/faces")).text();
+  const choices = await catalog();
   await shownAs(["jia", "yi", "bing"]);
   assert.deepEqual(await orderOf(ALICE), [{ code: "jia", shown: true }, { code: "yi", shown: true }, { code: "bing", shown: true }]);
 
@@ -78,6 +80,7 @@ test("a designer's order is their page's, their faces' recommendations' and the 
   assert.equal(await change({ designer: ALICE, previous: ["jia", "yi", "bing"], faces: ["yi", "jia", "bing"] }), "saved", "a reply that was lost is asked again and answered the same");
   await shownAs(["yi", "jia", "bing"]);
   assert.equal(new TextDecoder().decode((await worker.files(FACES_KEY))[0]?.bytes), file, "no line of the public file says the order");
+  assert.equal(await catalog(), choices, "what card holders choose from, its categories, popular and new listings, is as it was");
 
   await list("ding");
   assert.deepEqual(await codes(), ["yi", "jia", "bing", "ding"], "a face first listed comes last");

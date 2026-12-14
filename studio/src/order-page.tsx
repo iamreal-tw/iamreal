@@ -29,7 +29,7 @@ export type OrderNote = "moved" | "saved" | "stale" | "unavailable";
 
 const NOTES: Readonly<Record<Exclude<OrderNote, "moved">, string>> = {
   saved: "已儲存順序。",
-  stale: "順序沒有儲存：你整理的時候，作品或順序有了變動。以下是目前的順序，請再排一次。",
+  stale: "順序沒有儲存：你排列的時候，作品或順序有了變動。以下是目前的順序，請再排一次。",
   unavailable: "目前無法儲存順序，請稍後再試。",
 };
 
@@ -70,7 +70,7 @@ function OrderForm({ items, previous, note, focus }: { items: readonly OrderItem
           {thumbnail(work)}
           <div className="min-w-0 flex-1">
             <p className="m-0 font-bold">{name}</p>
-            {shown ? null : <p className="note m-0 mt-1">不在公開頁顯示，位置會保留。</p>}
+            {shown ? null : <p className="note m-0 mt-1">不在設計師頁面和卡面頁的推薦中顯示，排列的位置會保留。</p>}
           </div>
           <div className="flex flex-none flex-wrap justify-end gap-2">
             {up ? <MoveButton code={code} name={name} way="up" focus={focused("up")} /> : null}
@@ -103,7 +103,7 @@ export async function orderPage(
     <div className="wall">
       <header>
         <h2>排列公開作品</h2>
-        <p className="note">設計師頁照這個順序列出你的作品，卡面頁推薦你的其他作品也照這個順序。分享設計師頁時，用第一件公開的作品當預覽圖。新上架的作品會排在最後。</p>
+        <p className="note">設計師頁面照這個順序列出你的作品，卡面頁推薦你的其他作品時也照這個順序。分享設計師頁面時，連結預覽圖會使用排在最前面的公開作品。新上架的作品會排在最後。</p>
       </header>
       {note === "saved" ? <p role="status">{NOTES.saved}{publicPage ? <>{" "}<a href={publicPage}>查看公開的設計師頁面</a></> : null}</p>
         : note === "stale" || note === "unavailable" ? <p className="problem" role="alert">{NOTES[note]}</p> : null}

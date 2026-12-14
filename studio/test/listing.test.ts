@@ -999,6 +999,9 @@ describe("with a stand-in for the back end", () => {
   test("the order that cannot be read or saved says so, keeps the moves and saves them when asked again; a lost reply is read back (#1698)", async () => {
     const alice = await designer();
     assert.equal((await approve(await submit(alice), { code: "jia" })).status, 303);
+    const one = await page("/order", alice);
+    assert.deepEqual(orderOf(one), ["jia"]);
+    assert.ok(!one.includes('name="move"'), "one work has nowhere to move");
     assert.equal((await approve(await submit(alice), { code: "yi" })).status, 303);
     await studio.setSettings({ REVIEW, TEST_ORDER_UNAVAILABLE: true });
     const unread = await studio.fetch("/order", { headers: alice });
