@@ -347,6 +347,7 @@ async function officialFormPage(asked: Asked, status = 200, form?: FaceForm, mes
 function listingField(why: ListRefusal): string {
   if (why === "code_taken") return "code";
   if (why === "categories" || why === "official_only") return "category";
+  if (why === "contrast") return "ink shade picture";
   if (["name", "code", "credit", "credit_url", "ink", "shade", "licence", "series"].includes(why)) return why;
   if (["too_large", "not_png", "size", "format", "transparent", "damaged"].includes(why)) return "picture";
   return "";

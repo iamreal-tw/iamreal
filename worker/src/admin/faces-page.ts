@@ -47,7 +47,7 @@ export const FACE_WORKSPACE_ASSETS = html`<link rel="stylesheet" href="/admin/fa
 export const LISTING_COPY = {
   check: "檢查並預覽",
   checking: "正在檢查卡面…",
-  checkFailed: "暫時無法檢查。請再試一次。",
+  checkFailed: "暫時無法檢查卡面。請再試一次。",
   confirm: "確認上架",
   publishing: "正在上架…",
   edit: "返回修改",
@@ -55,7 +55,7 @@ export const LISTING_COPY = {
   changed: "卡面資料已變更，請重新檢查。",
   uncertain: "尚未確認是否上架。請先回卡面清單查詢這個代號。",
   missingPicture: "沒有選圖檔。",
-  relistPicture: "無法核對原圖或卡面的外觀。請回卡面清單確認上架狀態。",
+  relistPicture: "暫時無法恢復卡面圖檔。請回卡面清單確認上架狀態。",
   relistHistory: "無法核對原上架紀錄，這張卡面沒有重新上架。",
 };
 
@@ -72,7 +72,7 @@ export function listProblem(why: ListRefusal, contrasts?: readonly BlockContrast
     return `字和後面的圖對比不到 ${CONTRAST_LEAST}:1：${faint.join("、")}。換字的顏色、加漸層，或換一張圖。`;
   }
   const problems: Readonly<Record<ListRefusal, string>> = {
-    code: `代號只能是小寫英文、數字和連字號，1 到 ${MAX_FACE_ID_LENGTH} 個字元，頭尾不能是連字號；island 留給程式畫的那一張。留空的話，伺服器在上架時產生一個。`,
+    code: `代號只能是小寫英文、數字和連字號，1 到 ${MAX_FACE_ID_LENGTH} 個字元，頭尾不能是連字號；island 留給程式畫的那一張。留空時，伺服器會在檢查時產生代號。`,
     code_taken: "這個代號已經有卡面用了（下架的也算）。",
     name: `名稱要填，最多 ${NAME_MOST} 個字，不能換行。`,
     credit: `署名要填，最多 ${CREDIT_MOST} 個字，不能換行。`,
@@ -105,15 +105,13 @@ export const thumbnail = (face: Face): Html => html`<img src="/admin/faces/${fac
 /** The categories a maintainer may put a face of `designer`'s into, as boxes to tick; `ticked` are those that are. */
 const categoryBoxes = (now: FacesNow, designer: string | null, ticked: readonly string[]): Html => {
   const may = now.categories.filter((c) => mayBeIn(c.code, designer));
-  return html`<fieldset><legend>分類（至少一個）</legend>${may.length === 0 ? html`<p class="none">沒有分類可以放這張卡面，先到<a href="/admin/face-settings">分類和排列</a>加一個。</p>` : may.map((c) => html`<label class="check"><input type="checkbox" name="category" value="${c.code}"${ticked.includes(c.code) ? html` checked` : html``}> ${c.name}</label>`)}</fieldset>`;
+  return html`<fieldset><legend>分類（至少一個）</legend>${may.length === 0 ? html`<p class="none">目前沒有可加入的分類。請先到「<a href="/admin/face-settings">分類和排列</a>」新增分類。</p>` : may.map((c) => html`<label class="check"><input type="checkbox" name="category" value="${c.code}"${ticked.includes(c.code) ? html` checked` : html``}> ${c.name}</label>`)}</fieldset>`;
 };
-
-export const RELIST_TOPIC = "這張卡面至少要屬於一個仍開放投稿的分類，才能重新上架。";
 
 /** Why a face was not listed again, as the page says it. */
 export const RELIST_PROBLEMS: Readonly<Record<"no_category" | "unknown_category" | "official_only", string>> = {
   no_category: "這張卡面不屬於任何分類，要先選至少一個才能重新上架。",
-  unknown_category: "選的分類已經不在了。",
+  unknown_category: "找不到選取的分類。請重新選擇。",
   official_only: OFFICIAL_ONLY,
 };
 
@@ -264,8 +262,8 @@ export function officialPreview(face: FaceFields & { sha256: string }, now: Face
 <p>繪：${visibleText(face.credit)}${face.creditUrl ? html` · ${face.creditUrl}` : ""}</p>
 <p>${series ? html`系列「${visibleText(series.name)}」` : "不屬於任何系列"}</p>
 <p>授權：${LICENCE_NAMES[face.licence]}</p>
-<p>${face.ink === "light" ? "白色的字" : "墨色的字"} · 字後面的漸層：${SHADE_LEVELS[shadeUnderWords(face)].label}</p>
-<p>圖檔如上方預覽。</p>
+<p>${face.ink === "light" ? "白色的字" : "墨色的字"} · 字後面的漸層（只在字色為白色時套用）：${SHADE_LEVELS[face.shade].label}</p>
+<p>圖檔：<span data-picture-name></span></p>
 <h3>上架後還能改</h3>
 <p>分類：${names}</p>`.text;
 }
@@ -290,7 +288,7 @@ export function listFacePage(frame: Frame, now: FacesNow, form: FaceForm = NEW_F
 <div class="head"><h1>上架一張卡面</h1></div>
 ${problem === null ? html`` : html`<div class="wrong" role="alert">
 <p><strong>沒有上架。</strong>${problem}</p>
-<p>其他欄位留著剛才填的，圖檔要重新選。</p>
+<p>請核對其他欄位，並重新選擇圖檔。</p>
 </div>`}
 <div id="official-listing" data-copy="${JSON.stringify(LISTING_COPY)}">
 <p class="wrong" role="alert" tabindex="-1" hidden></p>
@@ -304,13 +302,13 @@ ${categoryBoxes(now, OFFICIAL, form.categories)}
 <h2>上架後不能改</h2>
 <p>這一段的每一項，包括圖檔，上架後都不能改。填錯了只能下架，用另一個代號重新上架一張。</p>
 <label class="field"><span>名稱（最多 ${NAME_MOST} 個字）</span><input type="text" name="name" value="${form.name}" required maxlength="${NAME_MOST}" autocomplete="off"></label>
-<label class="field"><span>代號（小寫英文、數字、連字號，最多 ${MAX_FACE_ID_LENGTH} 個字元；留空的話，伺服器在上架時產生一個）</span><input type="text" name="code" value="${form.code}" maxlength="${MAX_FACE_ID_LENGTH}" autocomplete="off"></label>
+<label class="field"><span>代號（小寫英文、數字、連字號，最多 ${MAX_FACE_ID_LENGTH} 個字元；留空時，伺服器會在檢查時產生代號）</span><input type="text" name="code" value="${form.code}" maxlength="${MAX_FACE_ID_LENGTH}" autocomplete="off"></label>
 <p class="field"><span>設計師</span>${designerLabel(OFFICIAL)}</p>
-<label class="field"><span>系列（島民證明提供的；要新的系列，先到「分類和排列」建立）</span><select name="series"><option value="">不屬於任何系列</option>${now.series.filter((s) => s.designer === OFFICIAL).map((s) => html`<option value="${s.code}"${form.series === s.code ? html` selected` : html``}>${s.name}</option>`)}</select></label>
+<label class="field"><span>系列（限島民證明提供的系列）</span><select name="series"><option value="">不屬於任何系列</option>${now.series.filter((s) => s.designer === OFFICIAL).map((s) => html`<option value="${s.code}"${form.series === s.code ? html` selected` : html``}>${s.name}</option>`)}</select></label>
 <label class="field"><span>署名（最多 ${CREDIT_MOST} 個字）</span><input type="text" name="credit" value="${form.credit}" required maxlength="${CREDIT_MOST}" autocomplete="off"></label>
 <label class="field"><span>署名的連結（https:// 開頭，可以留空）</span><input type="text" name="credit_url" value="${form.creditUrl}" inputmode="url" autocomplete="off"></label>
 <fieldset><legend>字的顏色</legend><div class="choices">${radio("ink", "light", "白色")}${radio("ink", "dark", "墨色")}</div></fieldset>
-<label class="field"><span>字後面的漸層（只有白色字的卡面會加）</span><select name="shade" required>${SHADE_ORDER.map((level) => html`<option value="${level}"${shade === level ? html` selected` : html``}>${SHADE_LEVELS[level].label}</option>`)}</select></label>
+<label class="field"><span>字後面的漸層（只在字色為白色時套用）</span><select name="shade" required>${SHADE_ORDER.map((level) => html`<option value="${level}"${shade === level ? html` selected` : html``}>${SHADE_LEVELS[level].label}</option>`)}</select></label>
 <fieldset class="licence"><legend>授權</legend>
 <p>島民證明提供的新卡面選「${LICENCE_NAMES["iamreal-only"]}」；同一張圖已經以 Apache License 2.0 公開過的，選「${LICENCE_NAMES.repository}」。上架後不能改。</p>
 <div class="choices">${radio("licence", "iamreal-only", LICENCE_NAMES["iamreal-only"])}${radio("licence", "repository", LICENCE_NAMES.repository)}${radio("licence", "face-terms", LICENCE_NAMES["face-terms"])}</div>
@@ -318,7 +316,7 @@ ${categoryBoxes(now, OFFICIAL, form.categories)}
 <label class="field"><span>圖檔：PNG，${FACE_WIDTH} × ${FACE_HEIGHT} 像素，最大 ${FACE_MOST_BYTES / 1024 / 1024} MB</span><input type="file" name="picture" accept="image/png" required></label>
 </section>
 <section class="panel">
-<p class="due">上架時檢查：格式和大小、配上字之後每一塊字和記號的對比（短的帳號和 30 個字元的帳號各量一次，至少 ${CONTRAST_LEAST}:1）、代號沒有用過（下架的卡面用過的也算）。不合格的不會上架，會說是哪一項。</p>
+<p class="due">檢查圖檔格式、大小及代號是否用過。短帳號名稱和 30 個字元的帳號名稱各量一次，每一塊字和記號的對比都須達 ${CONTRAST_LEAST}:1。下架卡面用過的代號也不能再用。卡面未通過檢查時，畫面會標出需修正的項目。</p>
 <p><button type="submit">${LISTING_COPY.check}</button></p>
 </section>
 </form>

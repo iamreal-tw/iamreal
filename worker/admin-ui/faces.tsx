@@ -209,7 +209,7 @@ function officialListing(section: HTMLElement) {
     alert.textContent = message;
     alert.hidden = false;
     for (const control of form.elements) {
-      if (control instanceof HTMLElement && field && control.getAttribute("name") === field) control.setAttribute("aria-invalid", "true");
+      if (control instanceof HTMLElement && field?.split(" ").includes(control.getAttribute("name") ?? "")) control.setAttribute("aria-invalid", "true");
     }
     alert.focus();
   }
@@ -246,8 +246,10 @@ function officialListing(section: HTMLElement) {
       checked = body;
       const template = document.createElement("template");
       template.innerHTML = result.preview;
-      previewUrl = URL.createObjectURL(body.get("picture") as File);
+      const picture = body.get("picture") as File;
+      previewUrl = URL.createObjectURL(picture);
       template.content.querySelector("img")!.src = previewUrl;
+      template.content.querySelector("[data-picture-name]")!.textContent = picture.name;
       content.replaceChildren(template.content);
       form.hidden = true;
       review.hidden = false;
@@ -259,7 +261,7 @@ function officialListing(section: HTMLElement) {
     } finally {
       status.textContent = "";
       form.inert = false;
-      if (alert.hidden || !confirming) publish.disabled = edit.disabled = false;
+      if (!confirming) publish.disabled = edit.disabled = false;
     }
   }
 

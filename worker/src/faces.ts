@@ -540,8 +540,8 @@ export class Faces extends DurableObject<Env> {
     if (inFile === "not_read") return { listed: false, why: "not_written" };
     const there = inFile.find((f) => f.code === code);
     if (there !== undefined && (there.unlistedAt !== null || !sameFace(there, face))) return { listed: false, why: "code_taken" };
-    // Only a durable reservation can identify the exact work whose append
-    // reached the bucket before its acknowledgement was lost.
+    // An official retry uses the same code and fields. A submission also
+    // needs its durable reservation to identify the work that wrote the line.
     const recover = there && (work === null && designer === OFFICIAL || work !== null && this.#publication(work));
     const commit = () => this.#commitListing(recover ? there : face, work, categories, !!recover);
     // A studio listing already published the picture before the attribution.

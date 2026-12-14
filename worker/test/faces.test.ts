@@ -365,9 +365,11 @@ describe("listing a face", () => {
   test("a line that is in the file although its face is not in the list holds its code: the same face lists it, another is refused", async () => {
     const phantom = { time: "2026-12-02T03:00:00Z", action: "list", code: "phantom", name: "測試的卡面", credit: "島民證明提供", credit_url: "", ink: "light", shade: true, sha256: sha256(dark), licence: "repository", designer: "official", series: null };
     await worker.putFile(FACES_KEY, `${await listFile()}${JSON.stringify(phantom)}\n`, FACES_CACHE, FACES_TYPE);
+    const published = await listFile();
     assert.deepEqual(await worker.faces.list(fields("phantom", { name: "另一個名稱" }), ["animals"], dark), { listed: false, why: "code_taken" });
     assert.deepEqual(await worker.faces.list(fields("phantom", { ink: "dark", shade: false }), ["animals"], light), { listed: false, why: "code_taken" });
     assert.equal((await worker.faces.list(fields("phantom"), ["animals"], dark)).listed, true);
+    assert.equal(await listFile(), published, "recovering the official listing does not append a second line");
     assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
   });
 
