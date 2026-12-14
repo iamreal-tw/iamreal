@@ -2,7 +2,7 @@
 
 **這個目錄讓人檢查的事：設計師後台和過卡分得開。** 這裡是投稿卡面的設計師註冊、登入的地方，也是維護者停用設計師帳號和審核作品的地方（[審核頁](#審核頁)），Cloudflare 上的另一個 Worker（規格 [#764](https://github.com/iamreal-tw/iamreal/issues/764) 第 11 點）。它拿不到證明紀錄、連線紀錄和過卡的任何資料；後端（[`worker/`](../worker)）拿不到設計師的 email。兩個 Worker 的界線見 ADR-0043；確認帳號、[上架](#上架)和[審核件數](docs/review-counts.md)共用同一個具名入口。能寄信給任何人的綁定只在這裡。
 
-它引用 `worker/` 的下列程式，都是不碰綁定的程式：上架時兩邊傳什麼的型別（`worker/src/studio-listing.ts`）、照 IP 限流時怎麼讀一個位址（`worker/src/network.ts`）、產生 HTML 時的跳脫（`worker/src/pages/html.ts`）、隨機產生設計師編號（`worker/src/generated-id.ts`，[設計師編號](#設計師編號)）、管理後台和審核頁共用的外框及樣式（`worker/src/admin/frame.ts`、`worker/src/admin/style.ts`）、驗 Cloudflare Access 的 JWT（`worker/src/access-jwt.ts`，管理後台用的同一個檔）、讀卡面的 PNG、畫島民證明卡、檢查對比的程式（`worker/src/png-read.ts`、`face-copies.ts`、`face-check.ts`、`pages/card-image.ts` 和它們用到的，[作品](#作品)）、打包和檢查建置的工具（`worker/scripts/deploy.ts`、`worker/scripts/deploy-build-checks.ts`）。測試另外引用 `worker/test/` 的工具。引用了哪些檔由 [`test/imports.test.ts`](test/imports.test.ts) 和測試裡的清單逐一比對：多引用一個、少引用一個都不過。`worker/` 不引用這裡的程式；例外是工作流程的白名單（`worker/test/workflows.ts`）讀這裡組出上傳那一行的函式。
+它引用 `worker/` 的下列程式，都是不碰綁定的程式：上架時兩邊傳什麼的型別（`worker/src/studio-listing.ts`）、照 IP 限流時怎麼讀一個位址（`worker/src/network.ts`）、產生 HTML 時的跳脫（`worker/src/pages/html.ts`）、隨機產生設計師編號（`worker/src/generated-id.ts`，[設計師編號](#設計師編號)）、管理後台和審核頁共用的外框及樣式（`worker/src/admin/frame.tsx`、`worker/src/admin/style.ts`）、驗 Cloudflare Access 的 JWT（`worker/src/access-jwt.ts`，管理後台用的同一個檔）、讀卡面的 PNG、畫島民證明卡、檢查對比的程式（`worker/src/png-read.ts`、`face-copies.ts`、`face-check.ts`、`pages/card-image.ts` 和它們用到的，[作品](#作品)）、打包和檢查建置的工具（`worker/scripts/deploy.ts`、`worker/scripts/deploy-build-checks.ts`）。測試另外引用 `worker/test/` 的工具。引用了哪些檔由 [`test/imports.test.ts`](test/imports.test.ts) 和測試裡的清單逐一比對：多引用一個、少引用一個都不過。`worker/` 不引用這裡的程式；例外是工作流程的白名單（`worker/test/workflows.ts`）讀這裡組出上傳那一行的函式。
 
 [文件索引](docs/README.md)
 
@@ -70,7 +70,7 @@ pnpm typecheck   # 型別檢查
 | `POST /logout` | 登出：存著的登入狀態作廢、清掉 cookie，`303` 到 `/login` | 是 |
 | `GET /works/upload` | 回傳可新增的草稿數、當天可上傳的次數，以及該帳號選填 `operation` 的結果 | |
 | `POST /works` | 上傳一件作品（`multipart/form-data`）：`picture`，另可填 `series`（`none`、`new` 或本人系列代號）和 `series_name`（新系列的名稱）。附 `operation` 時，同一帳號的同一代號只會建立一件草稿並以 JSON 回傳結果。一般表單回 `303` 到作品頁，圖沒有被接受時回作品管理並寫明原因 | 是 |
-| `GET /works/:work` | 草稿和被退回的作品開啟畫布。後台自動核對發布和後續異動。複製回覆遺失時以 `copy` 核對本人原操作的草稿 | |
+| `GET /works/:work` | 草稿和被退回的作品開啟畫布。後台自動核對發布和後續異動 | |
 | `POST /works/:work` | 畫布（`step=canvas`）改字色和漸層，送審頁（`step=details`）改名稱、分類和系列。自動儲存帶 `Accept: application/json` 和 `revision`，回同一版的對比、紅框和送審條件。舊表單收到 `303` | 是 |
 | `POST /works/:work/picture` | 換圖（`multipart/form-data`）：`picture`。其他的不變 | 是 |
 | `POST /works/:work/delete` | 刪除自己的草稿或被退回的作品。`confirm` 要是 `yes`，`revision` 要和作品目前的版本相同。`303` 回 `/`，從作品選單刪除時保留 `state` 篩選 | 是 |
@@ -82,7 +82,6 @@ pnpm typecheck   # 型別檢查
 | `POST /works/:work/series` | 加入、新建、移動、移出或整組改名 | 是 |
 | `GET /works/:work/rename` | 在架作品的名稱和改名後舊名仍公開的提示 | |
 | `POST /works/:work/rename` | 依公開版本改名 | 是 |
-| `POST /works/:work/copy` | 以 `operation` 複製本人的在架作品，同一代號只建立一件草稿 | 是 |
 | `POST /works/:work/withdraw` | 將送審中的作品撤回成草稿，`revision` 要符合頁面上那一版作品。`303` 回作品頁，狀態或版本不符時回 `409` | 是 |
 | `GET /works/:work/short.png`、`GET /works/:work/long.png` | 預覽：短的帳號、30 個字元的帳號 | |
 | `GET /works/:work/copy.png` | HTML 卡片用的縮小卡面 | |

@@ -25,12 +25,11 @@ before(async () => {
   worker = await startWorker();
   await worker.setVerifier("stand-in");
   await pagesWorld(worker, "2026-11-18", [r("2026-11-06", cardStarting(CARD_A), "threads:bob")]);
-  const picture = await darkPicture();
   assert.equal(await worker.faces.setCategory("animals", "動物", 1, []), "done");
   const list = async (code: string, name: string, id: number, fields: Partial<StudioWork> = {}) => {
     const listed = await worker.faces.listForStudio({
       id: String(id).padStart(32, "0"), code, designer: ALICE, threads: "alice", name,
-      ink: "light", shade: "standard", picture, categories: ["animals"], terms: REVIEW_TERMS_SHA256, series: { name: "動物 & 花草" }, ...fields,
+      ink: "light", shade: "standard", picture: await darkPicture(), categories: ["animals"], terms: REVIEW_TERMS_SHA256, series: { name: "動物 & 花草" }, ...fields,
     });
     assert.equal(listed.came, "listed", JSON.stringify(listed));
   };
@@ -44,7 +43,7 @@ before(async () => {
   const listed = await worker.faces.list({
     code: "lily", name: "台灣百合", designer: "official", series: null,
     credit: official, creditUrl: "https://example.com/lily", ink: "light", shade: "standard", licence: "repository",
-  }, ["animals"], picture);
+  }, ["animals"], await darkPicture());
   assert.ok(listed.listed, JSON.stringify(listed));
   assert.equal(await worker.faces.setDefault("black-bear"), "done");
 });

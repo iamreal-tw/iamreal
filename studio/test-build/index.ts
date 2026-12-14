@@ -132,7 +132,7 @@ const backEnd: AskedByStudio = {
     return { result: "written", first: { code, at, picture: `faces/${sha256}.png`, series: null }, version: 1,
       ...(work && { organize: { version: groupVersion, current: membership }, rename: { version: nameVersions.get(code)!, name: work.name },
         topics: { version, choices, selected: work.categories.filter(c => choices.some(t => t.code === c)) } }),
-      current: { state: "listed", at, ...(work && !testSettings.TEST_HOLD && { canCopy: true as const }) }, offering: offeringOf(code) };
+      current: { state: "listed", at }, offering: offeringOf(code) };
   },
   async offer(query) {
     asked.push({ method: "offer", ...query });
@@ -161,15 +161,6 @@ const backEnd: AskedByStudio = {
     topicVersions.set(query.code, version + 1);
     if (testSettings.TEST_TOPICS_AFTER_WRITE) throw new Error("lost reply");
     return "saved";
-  },
-  async copyPicture({ designer, code }) {
-    asked.push({ method: "copyPicture", designer, code });
-    const work = published.get(code);
-    if (work?.designer !== designer || testSettings.TEST_HOLD) return { result: "refused" };
-    if (testSettings.TEST_COPY === "unavailable") return { result: "unavailable" };
-    const sha256 = await hexOf(work.picture);
-    const picture = testSettings.TEST_COPY === "corrupt" ? Uint8Array.of(0) : work.picture;
-    return { result: "ready", picture, sha256 };
   },
   async proofsUsingFace(code, withStatus) {
     if (backEndDoes === "throws" || testSettings.TEST_USAGE_UNAVAILABLE === true) throw new Error("the test makes the back end give no answer");

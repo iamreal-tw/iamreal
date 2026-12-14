@@ -40,6 +40,8 @@ before(async () => {
   worker = await startWorker();
   await worker.setVerifier("stand-in");
   [dark, light] = [await darkPicture(), await lightPicture()];
+  // Faces here share two pictures, as codes could before #1688: the list and its pictures are read by hash.
+  await worker.faces.sharePictures(true);
   await worker.setClock(new Date("2026-11-01T00:00:00Z"));
   assert.equal(await worker.faces.setCategory("glass", "海棠花玻璃", 1, []), "done");
   assert.equal(await worker.faces.setCategory("animals", "台灣的動物", 2, []), "done");

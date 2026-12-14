@@ -13,7 +13,6 @@ import type { PngRefusal } from "../../worker/src/png-read.ts";
 import type { FaceProof, ListedTopics, ListingStatus } from "../../worker/src/studio-listing.ts";
 import type { Account, Listed } from "./account.ts";
 import { BATCH_SERIES_COPY, BATCH_UPLOAD_COPY as BATCH } from "./batch-upload-copy.ts";
-import { COPY_DRAFT } from "./copy-draft-copy.ts";
 import { holdNotice } from "./hold-notice.ts";
 import { GUIDELINE_RULES } from "./guidelines.ts";
 import { PREVIEW_FACES } from "./guidelines-picture.ts";
@@ -98,16 +97,6 @@ function problemOf(setting: StudioSetting, problem: WorkProblem | null): Html {
   const [before = "", after] = WORK_PROBLEMS[problem].split("隱私權說明");
   const rules = pictureRefusalRules[problem] ?? [];
   return html`<p class="problem" role="alert"${rules.length === 0 ? "" : html` data-guideline-rules="${rules.join(" ")}"`}>${before}${after === undefined ? "" : html`<a href="https://${setting.site}/privacy">隱私權說明</a>${after}`}</p>`;
-}
-
-export function copyProblemPage(setting: StudioSetting, work: Work, query: string, problem: "refused" | "deleted" | WorkProblem): string {
-  const source = `/works/${work.id}${query}`;
-  const message = problem === "refused" || problem === "deleted"
-    ? html`<p class="problem" role="alert">${COPY_DRAFT[problem]}</p>` : problemOf(setting, problem);
-  return page(setting, COPY_DRAFT.action, html`<div class="entry-intro"><h1>${COPY_DRAFT.action}</h1><p>${work.name}</p></div>
-<div class="entry-panel">${message}
-<p><a href="${source}" autofocus>${COPY_DRAFT.back}</a></p>
-</div>`, { entry: true });
 }
 
 /** Where the template for a face's artist is (design/face-template/, #724): the PSD to be downloaded, and the directory with the other files and what they are. */
@@ -826,7 +815,6 @@ export function workPage(
       canOrganize: selfUnlist && state === "listed" && listing?.result === "written" && !!listing.organize,
       selfPublish: selfUnlist,
       canRename: selfUnlist && state === "listed" && listing?.result === "written" && !!listing.rename,
-      canCopy: selfUnlist && current?.state === "listed" && current.canCopy === true,
       offering: state === "listed" && listing?.result === "written" ? listing.offering : undefined,
       active: state === "listed", proofs, designer, owner: previewAccount, query: wallQuery(wallFilter),
       returnAddress: wallAddress(wallFilter === state ? wallFilter : null),
@@ -1006,13 +994,14 @@ ${"refused" in state ? html`<p class="problem" role="alert">請回到作品頁�
 <p><a href="${path}${query}#rename">查看作品</a></p>`);
 }
 
-export function publicationPage(setting: StudioSetting, work: Work, result: "failed" | "unavailable" | "unavailable_not_mailed" | "refused" | "not_mailed", query?: string): string {
+export function publicationPage(setting: StudioSetting, work: Work, result: "failed" | "unavailable" | "unavailable_not_mailed" | "refused" | "refused_picture" | "not_mailed", query?: string): string {
   const path = `/works/${work.id}`;
   const backToForm = result === "refused" && query === undefined;
   const unavailable = result === "unavailable" || result === "unavailable_not_mailed";
   const message = result === "failed" ? "這次沒有完成，請重新整理後再試。"
     : unavailable ? STATUS_UNAVAILABLE
     : result === "not_mailed" ? MAIL_FAILED
+    : result === "refused_picture" ? "這張圖片已經用在其他卡面上（已下架的也算），不能發布成新卡面。如果是你用這個帳號上架過的作品，請到作品管理找原作品。"
     : "作品未通過檢查。請核對作品資料和分類，再重新確認授權。";
   return page(setting, nameOf(work), html`<div class="account-flow">
 <p role="alert">${message}</p>

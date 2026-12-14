@@ -32,6 +32,7 @@ import {
   candidateCallProblems,
   CHANGED_PATHS_SCRIPT,
   VERIFIED_COMMIT_SCRIPTS,
+  VERIFIED_MAIN,
   CHANGES_JOB,
   CHECK_PATHS,
   CIRCUITS_PATHS,
@@ -2768,7 +2769,7 @@ test("browser selection only narrows known inputs, including both sides of a ren
     "design/copy/admin.md", "protocol/src/field.ts", "spec/vector.json", "pnpm-lock.yaml", BROWSER_SELECTOR,
     ".github/workflows/checks-browser.yml", "web/package.json", "studio/package.json", "worker/test/harness.ts",
     "design/screens/README.md", "design/screens/studio-extra.md", "web/test/studio-widths-extra.ts",
-    "web/test/e2e/cdp.ts", "web/test/screen-list.ts", "worker/src/admin/frame.ts", "worker/src/admin/style.ts",
+    "web/test/e2e/cdp.ts", "web/test/screen-list.ts", "worker/src/admin/frame.tsx", "worker/src/admin/style.ts",
     "worker/src/admin/time.ts", "worker/src/admin/redactions.ts", "worker/src/admin/pages.ts", "worker/src/pages/faq.tsx", "worker/src/index.ts", "worker/src/pages/html.ts",
     "worker/src/admin/new.ts", "worker/src/unknown\nfile.ts",
   ]) {
@@ -2901,8 +2902,9 @@ test("only a successful backoffice classification narrows the TypeScript parts (
     "env.BACKOFFICE != '' && matrix.shard != 'studio'",
     "env.BACKOFFICE != '' && env.BACKOFFICE != 'studio' && matrix.shard != 'studio'",
   ]);
-  // worker/'s pages are JSX: its tests load .tsx with design/ui's loader (design/ui/jsx.ts); the studio's have none.
-  const shardIn = (dir: string) => `node --experimental-strip-types ${dir === "worker" ? "--import iamreal-ui/jsx.ts " : ""}--test --test-shard="$SHARD" `;
+  // worker/'s pages and the admin's frame, which the studio's review pages are in too, are JSX: the tests of both load
+  // .tsx with design/ui's loader (design/ui/jsx.ts).
+  const shardIn = (_dir: string) => 'node --experimental-strip-types --import iamreal-ui/jsx.ts --test --test-shard="$SHARD" ';
   assert.equal(tests[0]!.run, shardIn("studio") + "test/*.test.ts");
   const [studio, shared, admin] = tests.slice(1).map((step) => {
     const shard = shardIn(step["working-directory"]!);
@@ -3333,6 +3335,9 @@ test("only the app, circuit inputs, protocol and app-facing Worker API trigger i
     "worker/test/harness.ts", "worker/test-build/index.ts", "worker/site/_headers", "worker/wrangler.jsonc",
     "worker/src/future.ts", "studio/package.json", "web/test/e2e/redacted-slot.ts", "web/test/e2e/worker-site.ts",
     "web/test/fixtures/world.ts", "pnpm-lock.yaml", "cmd/iamreal-verify/main.go",
+    // The site's pages and the face data behind the app's API (#1709): main verification runs iOS after merging.
+    "worker/src/visitor.ts", "worker/src/pages/card-image.ts", "worker/src/pages/proof.ts", "worker/src/pages/proof-card.ts",
+    "worker/src/faces.ts", "worker/src/face-list.ts",
   ]) {
     assert.equal(matchesPaths(pr, path), false, path);
   }
@@ -3342,10 +3347,9 @@ test("only the app, circuit inputs, protocol and app-facing Worker API trigger i
     "design/copy/card-proof/6-hang.md", "design/screens/proof-og-image.png", "docs/api/card-proof/face-preview.md",
     "web/test/app-backend.ts", "web/test/verify-ios-proofs.ts", "worker/test/ios-proof-recording.ts",
     "worker/src/api.ts", "worker/src/submission.ts", "worker/src/record-proof.ts", "worker/src/proof-log.ts",
-    "worker/src/card-faces.ts", "worker/src/faces.ts", "worker/src/pages/card-image.ts", "worker/src/pages/proof.ts",
+    "worker/src/card-faces.ts",
     "worker/src/settings.ts", "worker/src/card-proofs-switch.ts", "worker/src/page-data.ts", "worker/src/slot-json.ts",
-    "worker/src/face-list.ts", "worker/src/counts.ts", "worker/src/feedback.ts",
-    "worker/src/visitor.ts", "worker/src/face-copies.ts", "worker/src/pages/proof-card.ts",
+    "worker/src/counts.ts", "worker/src/feedback.ts", "worker/src/face-copies.ts", "design/face-contract.json",
     "worker/src/min-app.ts", "worker/src/rate-limit.ts", "worker/src/starts.ts",
   ]) {
     assert.ok(matchesPaths(pr, path), path);
@@ -3353,6 +3357,34 @@ test("only the app, circuit inputs, protocol and app-facing Worker API trigger i
   assert.ok(matchesPaths(pr, "design/screens/proof-og-image-over.png"));
   for (const { key } of cachesOf(I)) {
     for (const input of cacheInputs(key)) assert.ok(matchesPaths(pr, input.replace(/\*\*$/, "file")), input);
+  }
+});
+
+test("main verification runs every iOS job, whatever files the PR paths leave out (#1709)", () => {
+  // The PR paths only decide whether a pull request starts checks-ios.yml. Main verification calls it
+  // with a candidate and no condition, and the call has no paths (candidateProblems pins the same call).
+  const call = jobsOf(VERIFIED_MAIN)["checks-ios"]!;
+  assert.equal(call.uses, "./.github/workflows/checks-ios.yml");
+  assert.deepEqual(call.with, { candidate: "${{ needs.verified-plan.outputs.sha }}" });
+  assert.equal(call.if, undefined);
+  const { on } = readYaml(realFiles()[I]!) as { on: Record<string, Record<string, Yaml>> };
+  assert.deepEqual(Object.keys(on.workflow_call!).sort(), ["inputs", "outputs"]);
+  const passed = (on.workflow_call!.outputs as Record<string, Record<string, string>>).passed!.value!;
+  // The only job conditions: skip drafts, and verify the recording whether it passed or failed.
+  // A new condition, such as one on the changed files, has to be added here on purpose.
+  const conditions = new Set([
+    undefined,
+    "github.event.pull_request.draft != true",
+    "always() && github.event.pull_request.draft != true",
+    "always() && (needs.ios-card-proof.result == 'success' || needs.ios-card-proof.result == 'failure')",
+  ]);
+  for (const [id, job] of Object.entries(jobsOf(I))) {
+    assert.ok(passed.includes(`jobs.${id}.result == 'success'`), `passed requires ${id}`);
+    assert.ok(conditions.has(job.if as string | undefined), `${id}: ${String(job.if)}`);
+    // A step may read what the changes job decided only to run unless it said false: on a candidate it says true.
+    for (const step of (job.steps ?? []) as Step[]) {
+      if (step.if?.includes("changes.outputs")) assert.match(step.if, /^needs\.changes\.outputs\.[a-z-]+ != 'false'$/, `${id}: ${step.name}`);
+    }
   }
 });
 
@@ -3720,7 +3752,7 @@ test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and 
     return git("rev-parse", "HEAD");
   };
   git("init", "--quiet", "--initial-branch=main");
-  for (const f of ["README.md", "crl/old.go", "device-core/gone.rs", "web/page.ts", "docs/a.md", "worker/src/admin/frame.ts", "design/copy/card-proof/1-before.md", "worker/test/native-container.ts"]) write(f, "1\n");
+  for (const f of ["README.md", "crl/old.go", "device-core/gone.rs", "web/page.ts", "docs/a.md", "worker/src/admin/frame.tsx", "design/copy/card-proof/1-before.md", "worker/test/native-container.ts"]) write(f, "1\n");
   const fork = commit("where the pull request starts");
   // The base branch moves on after the pull request started: that change is not the pull request's.
   write("web/page.ts", "2\n");
@@ -3803,7 +3835,7 @@ test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and 
     ["Studio and shared reader", ["web/test/studio-widths.ts", "web/test/screen-list.ts"], ["typescript"]],
     ["another inventory", ["design/screens/studio-extra.md"], ["typescript"]],
     ["studio with a shared file", ["studio/src/index.ts", "pnpm-lock.yaml"], ["go", "typescript", "device-core"]],
-    ["inside to outside", [move("worker/src/admin/frame.ts", "worker/src/visitor.ts")], ["go", "typescript"]],
+    ["inside to outside", [move("worker/src/admin/frame.tsx", "worker/src/visitor.ts")], ["go", "typescript"]],
     ["outside to inside", [move("crl/old.go", "studio/src/account.ts")], ["go", "typescript"]],
     ...[
       "worker/src/slot-json.ts", "worker/src/card-table.ts", "worker/src/local-cache.ts", "worker/src/headers.ts",
@@ -3874,7 +3906,7 @@ test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and 
     ["Studio inventory", ["design/screens/studio.md"], "studio"],
     ["Studio widths", ["web/test/studio-widths.ts"], "studio"],
     ["studio browser", ["web/test/worker-studio.ts"], "studio"],
-    ["shared frame", ["worker/src/admin/frame.ts"], "both"],
+    ["shared frame", ["worker/src/admin/frame.tsx"], "both"],
   ] as const) {
     git("checkout", "--quiet", "--force", "-B", "pr", fork);
     for (const file of files) write(file, "changed\n");

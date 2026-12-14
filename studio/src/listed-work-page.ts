@@ -2,7 +2,6 @@ import { ACCOUNT_LINE, ACCOUNT_SIZES } from "../../worker/src/pages/proof-card.t
 import { threadsFormat } from "../../worker/src/face-list.ts";
 import { type Html, html } from "../../worker/src/pages/html.ts";
 import type { FaceProof, OfferingNow } from "../../worker/src/studio-listing.ts";
-import { COPY_DRAFT } from "./copy-draft-copy.ts";
 import { page } from "./pages.ts";
 import { minuteOf } from "./review/pages.ts";
 import { addressesOf, type StudioSetting } from "./setting.ts";
@@ -31,7 +30,6 @@ interface Details {
   selfPublish: boolean;
   canRename: boolean;
   canEditTopics: boolean;
-  canCopy: boolean;
   designer?: string;
   owner: string | null;
   query: string;
@@ -94,11 +92,6 @@ function publicLinks(setting: StudioSetting, work: ListedWork, details: Details)
 </ul>
 ${proofUses(addresses.site, details.proofs ?? null)}
 <p class="note">只計入目前選用這張卡面且帳號仍公開顯示的島民證明。</p>
-${details.canCopy ? html`<form id="copy-work" method="post" action="/works/${work.id}/copy${details.query}">
-<p class="note" id="copy-work-note">${COPY_DRAFT.allowance} ${COPY_DRAFT.freshGrant} ${COPY_DRAFT.code} ${COPY_DRAFT.original}</p>
-<input type="hidden" name="operation" value="${crypto.randomUUID()}">
-<button type="submit" id="copy-work-button" class="quiet" aria-describedby="copy-work-note">${COPY_DRAFT.action}</button>
-</form>` : ""}
 ${offering(work, details)}
 `;
 }

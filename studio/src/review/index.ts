@@ -25,6 +25,7 @@
 // maintainers'.
 import { now } from "#target";
 import { ADMIN_CSS } from "../../../worker/src/admin/style.ts";
+import { ADMIN_UTILITIES } from "../../../worker/src/admin/utilities.ts";
 import { accountsOf, type LegacyWork } from "../accounts.ts";
 import { CHECK_ACCOUNTS } from "../../../worker/src/face-check.ts";
 import { isDesigner, OFFICIAL } from "../../../worker/src/generated-id.ts";
@@ -60,7 +61,8 @@ interface Asked {
 
 const answer = (status: number, headers: Record<string, string>, body: BodyInit | null): Response => new Response(body, { status, headers: { ...headers, ...STUDIO_HEADERS } });
 const text = (status: number, body: string): Response => answer(status, { "Content-Type": "text/plain; charset=utf-8" }, body);
-const page = (status: number, body: string): Response => answer(status, { "Content-Type": "text/html; charset=utf-8" }, body);
+/** A review page; its frame is written asynchronously (worker/src/admin/frame.tsx, `layout`). */
+const page = async (status: number, body: string | Promise<string>): Promise<Response> => answer(status, { "Content-Type": "text/html; charset=utf-8" }, await body);
 const seeOther = (location: string): Response => answer(303, { Location: location }, null);
 
 const isStudioDesigner = (value: string) => isDesigner(value) && value !== OFFICIAL;
@@ -79,7 +81,7 @@ async function emailSent(request: Request): Promise<{ email: string; form: URLSe
   return form === null || email === null ? null : { email, form };
 }
 
-const problem = (setting: StudioSetting, status: number, what: ReviewProblem, back: ReviewList, href?: string): Response => page(status, reviewProblemPage(setting, what, back, href));
+const problem = (setting: StudioSetting, status: number, what: ReviewProblem, back: ReviewList, href?: string): Promise<Response> => page(status, reviewProblemPage(setting, what, back, href));
 
 /** A route of one work: of one in review only. Review forms can explain why a work left the queue. */
 const ofWork =
@@ -135,7 +137,7 @@ async function listed({ env, setting, work }: Pick<Asked, "env" | "setting" | "w
 }
 
 /** A failed mail is a completed confirmation. An unavailable publication is not. */
-function decision(asked: Asked, back: typeof DESIGNERS | typeof REGISTRATIONS, success: string, status = 200, why?: ReviewProblem): Response {
+async function decision(asked: Asked, back: typeof DESIGNERS | typeof REGISTRATIONS, success: string, status = 200, why?: ReviewProblem): Promise<Response> {
   if (asked.request.headers.get("Accept") !== "application/json") {
     return why ? problem(asked.setting, status, why, back) : seeOther(back);
   }
@@ -172,9 +174,9 @@ const decideThreadsConfirmation = (confirmed: boolean) => async (asked: Asked): 
 /** What each route of REVIEW_ROUTES (routes.ts) answers: one for each, and no other. */
 const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Response> } = {
   "GET /admin/": async () => seeOther(WORKS),
-  "GET /admin/admin.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, ADMIN_CSS + PREVIEW_CSS + REVIEW_CSS),
+  "GET /admin/admin.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, ADMIN_CSS + ADMIN_UTILITIES + PREVIEW_CSS + REVIEW_CSS),
   "GET /admin/review.js": async () => answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, REVIEW_SCRIPT),
-  "GET /admin/designers": async ({ request, env, setting }) => new Response(designersPage(setting, await accountsOf(env).listed()), { headers: reviewListHeaders(new URL(request.url).origin, DESIGNERS) }),
+  "GET /admin/designers": async ({ request, env, setting }) => new Response(await designersPage(setting, await accountsOf(env).listed()), { headers: reviewListHeaders(new URL(request.url).origin, DESIGNERS) }),
   "POST /admin/designers/disable": async (asked) => {
     const { request, env, ctx } = asked;
     const result = (status?: number, why?: ReviewProblem) => decision(asked, DESIGNERS, DECISION_COPY.disabled, status, why);
@@ -188,7 +190,7 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
     reportReviewCounts(env, ctx);
     return result();
   },
-  "GET /admin/registrations": async ({ request, env, setting }) => new Response(registrationsPage(setting, await accountsOf(env).threadsConfirmationRequests(now().getTime())), { headers: reviewListHeaders(new URL(request.url).origin, REGISTRATIONS) }),
+  "GET /admin/registrations": async ({ request, env, setting }) => new Response(await registrationsPage(setting, await accountsOf(env).threadsConfirmationRequests(now().getTime())), { headers: reviewListHeaders(new URL(request.url).origin, REGISTRATIONS) }),
   "POST /admin/registrations/confirm": decideThreadsConfirmation(true),
   "POST /admin/registrations/reject": decideThreadsConfirmation(false),
   "GET /admin/works": async ({ env, setting, request }) => {
@@ -218,7 +220,7 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
     const code = (form.get("code") ?? "").trim();
     const topics = await readTopics(env.BACK_END);
     const typed: ReviewTyped = { subjects: form.getAll("subject"), code, reason: "" };
-    const refused = (why: ReviewWorkProblem): Response => page(400, reviewWorkPage(setting, found, why, typed, topics));
+    const refused = (why: ReviewWorkProblem): Promise<Response> => page(400, reviewWorkPage(setting, found, why, typed, topics));
     if (!mayApprove(found.work, topics)) return page(409, reviewWorkPage(setting, found, null, typed, topics));
     if (typed.subjects.length === 0) return refused("subjects");
     if (!allowedSubjects(typed.subjects, topics)) return page(409, reviewWorkPage(setting, found, { refused: "categories" }, typed, topics));

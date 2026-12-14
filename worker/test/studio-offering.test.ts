@@ -23,13 +23,17 @@ before(async () => {
 after(() => worker.close());
 
 const idOf = (code: string) => hash(code).slice(0, 32);
+/** The SHA-256 of each listed face's picture: no two drawn pictures are the same (#1688). */
+const pictures = new Map<string, string>();
 
 async function listed(code: string, light = false): Promise<void> {
+  const picture = light ? await lightPicture() : await darkPicture();
   const receipt = await worker.faces.listForStudio({
     id: idOf(code), code, designer, threads: "alice", name: "黑熊", series: null, categories: ["animals"], terms: REVIEW_TERMS_SHA256,
-    picture: light ? await lightPicture() : await darkPicture(), ink: light ? "dark" : "light", shade: light ? "none" : "standard",
+    picture, ink: light ? "dark" : "light", shade: light ? "none" : "standard",
   });
   assert.equal(receipt.came, "listed");
+  pictures.set(code, hash(picture));
 }
 
 /** The change the studio sends for this face at this version: the operation is the same however often it is made. */
@@ -48,7 +52,7 @@ const file = async () => new TextDecoder().decode((await worker.files(FACES_KEY)
 
 async function listingOffering(code: string) {
   const response = await worker.fetch("/__test/faces/listing-status", {
-    method: "POST", body: JSON.stringify({ id: idOf(code), designer, code, at: null, sha256: hash(await darkPicture()) }),
+    method: "POST", body: JSON.stringify({ id: idOf(code), designer, code, at: null, sha256: pictures.get(code) }),
   });
   const status = await response.json() as ListingStatus;
   assert.equal(status.result, "written");

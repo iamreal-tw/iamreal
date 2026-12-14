@@ -3,7 +3,7 @@ import { displayStopsOf, type Evidence } from "../display-stops.ts";
 import { isThreadsUsername } from "../face-list.ts";
 import { proofLogOf } from "../proof-log.ts";
 import { html, thousands } from "../pages/html.ts";
-import { layout, type Frame } from "./frame.ts";
+import { layout, type Frame } from "./frame.tsx";
 import { DISPLAY_STOPS_PATH } from "./owner-settings.ts";
 
 export { DISPLAY_STOPS_PATH };
@@ -43,7 +43,7 @@ const WORDS = {
 
 type Stops = Awaited<ReturnType<ReturnType<typeof displayStopsOf>["list"]>>;
 
-export function displayStopsPage(frame: Frame, stops: Stops): string {
+export function displayStopsPage(frame: Frame, stops: Stops): Promise<string> {
   return layout(DISPLAY_STOPS_TITLE, frame, html`
 <h1>${DISPLAY_STOPS_TITLE}</h1>
 <p><a href="/admin/redactions">遮蔽帳號名稱</a></p>

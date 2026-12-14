@@ -28,7 +28,7 @@ export const REVIEW_WORK_PROBLEMS = {
 export type ReviewWorkProblem = keyof typeof REVIEW_WORK_PROBLEMS;
 
 /** What the back end refused of a work, where one sentence does for it (`refusedSays`): the part that did not pass its checks. What passed the studio's checks passes there, as they are the same code, so these are not expected. */
-const REFUSED_PARTS: Readonly<Record<Exclude<StudioRefusal, "code_taken" | "unlisted" | "categories">, string>> = {
+const REFUSED_PARTS: Readonly<Record<Exclude<StudioRefusal, "code_taken" | "picture_taken" | "unlisted" | "categories">, string>> = {
   code: "代號",
   name: "名稱",
   credit: "署名",
@@ -52,6 +52,7 @@ const REFUSED_PARTS: Readonly<Record<Exclude<StudioRefusal, "code_taken" | "unli
 export function refusedSays(why: ReviewRefusal): string {
   if (why === "measurement") return `${refusedSays("contrast")} ${WORK_PROBLEMS.measurement}`;
   if (why === "code_taken") return "沒有上架：這個代號已經有別的卡面使用，已下架的卡面也算。請換一個代號，或把代號留空。";
+  if (why === "picture_taken") return "沒有上架：這張圖片已經有別的卡面使用，已下架的卡面也算。";
   if (why === "unlisted") return "沒有上架：同一張卡面以前上架過，現在是下架的狀態。要重新上架，請到管理後台的「卡面」。";
   if (why === "categories") return "沒有上架。請重新勾選開放投稿的分類，每個分類只能選一次。";
   return `沒有上架：「${REFUSED_PARTS[why]}」沒有通過島民證明的伺服器的檢查。`;
@@ -75,7 +76,7 @@ export function reviewWorksPage(
   approved: readonly InReview[] = [],
   outcome: { name: string; state: "listed" | "returned"; code: string | null } | null = null,
   selected?: { id: string; status: ListingStatus },
-): string {
+): Promise<string> {
   const status = selected?.status;
   const active = status?.result === "written" && status.current.state === "listed";
   const result = outcome?.state === "listed" && outcome.code !== null
@@ -121,7 +122,7 @@ const EARLIER_TERMS = "設計師送審時同意的投稿條款不是現行的版
 
 /** A work in review (`GET /admin/works/<ID>`). Both forms carry the revision that is shown: what is approved or returned is what was seen. */
 
-export function reviewWorkPage(site: ReviewSite, found: InReview, problem: ReviewWorkProblem | { readonly refused: ReviewRefusal } | null = null, typed: ReviewTyped = { subjects: found.work.subjects, code: "", reason: "" }, topics: Topics = null): string {
+export function reviewWorkPage(site: ReviewSite, found: InReview, problem: ReviewWorkProblem | { readonly refused: ReviewRefusal } | null = null, typed: ReviewTyped = { subjects: found.work.subjects, code: "", reason: "" }, topics: Topics = null): Promise<string> {
   const { work } = found;
   const at = `/admin/works/${work.id}`;
   const seen = html`<input type="hidden" name="revision" value="${work.revision}">`;

@@ -43,7 +43,7 @@
 | `web/src/`、過卡測試入口及情境、訪客頁的個別呈現檔。過卡測試啟動本機後端，兩半 UI 合起來才有全套過卡截圖 | `test:ui:1`、`test:ui:2`、`test:e2e`、`test:worker:pages` | `pages`、`card-proof` |
 | `studio/src/`、`studio/test/`、`studio/test-build/`、`studio/wrangler.jsonc`、`web/test/worker-studio*.ts`、`design/screens/studio.md` 和 `web/test/studio-widths.ts`。由 `withStudio` 啟動設計師後台 | `test:worker:studio` | `studio` |
 | `worker/admin-ui/`、管理頁專用的呈現檔和 `web/test/worker-admin.ts`。管理後台的測試啟動後端，設計師後台的審核頁另外測 | `test:worker:admin` | `maintainer`，管理頁的截圖在分片的 artifact |
-| 其他路徑、空清單、主線完整驗證或手動執行。設計師後台也用 `admin/frame.ts`、`style.ts` 和 `time.ts`，過卡測試設定遮罩時也會經過 `admin/redactions.ts` 和 `admin/pages.ts` 的 `cardProofsOf`。這些檔案、共用測試工具、`design/` 內除設計師後台截圖清單以外的檔案、`protocol/`、鎖檔和瀏覽器工作流程都全跑 | 全部 | 全部 |
+| 其他路徑、空清單、主線完整驗證或手動執行。設計師後台也用 `admin/frame.tsx`、`style.ts` 和 `time.ts`，過卡測試設定遮罩時也會經過 `admin/redactions.ts` 和 `admin/pages.ts` 的 `cardProofsOf`。這些檔案、共用測試工具、`design/` 內除設計師後台截圖清單以外的檔案、`protocol/`、鎖檔和瀏覽器工作流程都全跑 | 全部 | 全部 |
 
 全跑時仍用三台。第一台跑 UI 前半，第二台跑 UI 後半，第三台跑端到端、過卡與訪客頁、管理後台和設計師後台。只改後台就只用一台，也不用重建電路、WASM 和驗證器。管理後台的測試透過 `pagesWorld` 和 `publishCrl` 建立假清冊，仍須建置 `iamreal-crl-root`。未選到的測試不進矩陣。`browser` 等 `changes` 和矩陣都成功才整理截圖。路徑判斷失敗、已選的工作失敗、取消或跳過都不能通過。新增或更改跨組相依時要核對選擇腳本，無法確認時保留全跑。
 
@@ -98,9 +98,9 @@
 
 `worker/test/workflows.ts` 的規則擋下 `changes` 拿到的清單和規則裡寫的不同（包括少一項）。`workflows.test.ts` 讀 `checks-ios.yml`，核對 `ios-tests` 和 `ios-builds` 都等 `changes`，三個反向測試依同一個條件決定是否執行，並用 `checks-ios.yml` 裡的清單實際跑 `changed-paths.sh`。
 
-**`checks-ios.yml` 的 `paths`** 在 PR 使用白名單。範圍是 iOS、共用核心、電路、協定、標準答案、app 打包或測試讀取的資源、快取鍵的輸入和工作流程自己。Worker 的正式程式只列出 app 直接使用的 API 實作，從 `ios/App/Backend.swift`、`Faces.swift` 對照 `worker/src/api.ts` 的路由和 `worker/src/visitor.ts` 的卡面縮圖。新增端點或拆出實作時，要一起更新工作流程和 `worker/test/workflows.ts` 的 `IOS_PATHS`。
+**`checks-ios.yml` 的 `paths`** 在 PR 使用白名單。範圍是 iOS、共用核心、電路、協定、標準答案、app 打包或測試讀取的資源、快取鍵的輸入和工作流程自己。Worker 的正式程式只列出 app 直接使用的 API 實作，從 `ios/App/Backend.swift`、`Faces.swift` 對照 `worker/src/api.ts` 的路由。網站的頁面和路由（`worker/src/visitor.ts`、`worker/src/pages/` 底下的卡片預覽圖、證明頁）和 API 背後的卡面資料（`worker/src/faces.ts`、`worker/src/face-list.ts`）不列（#1709）：這些檔大多在改管理後台、設計師後台或網站。2026-12-14 UTC 08:00–12:52，PR 觸發的 27 輪 iOS 檢查都只因這幾個檔和 `design/face-contract.json`（量法和每一輪見 #1709）。卡面清單 API 的形狀和 `/face-img/` 的卡面縮圖由必要檢查裡的 Worker 測試（`worker/test/face-api.test.ts` 等）核對。`design/face-contract.json` 保留，`ios/Tests/ThemeTests.swift` 直接讀它。新增端點或拆出實作時，要一起更新工作流程和 `worker/test/workflows.ts` 的 `IOS_PATHS`。
 
-過卡測試工具保留 `web/test/app-backend.ts`、`web/test/verify-ios-proofs.ts` 和 `worker/test/ios-proof-recording.ts`，分別負責啟動假後端、重驗證明和記錄送出內容。只改後台、共用的 Worker 測試入口、`web/test/e2e/` 或 `web/test/fixtures/` 的 PR 不跑 iOS。Worker 的後台改動若弄壞 iOS 流程，要到合併後 `main` 的檢查才會發現，只在完整過卡出現的問題由每晚的測試發現。檢查失敗時修正或退回變更。`worker/test/workflows.test.ts` 核對 PR 涵蓋 app 測試、封存和快取讀取的檔案。主線完整驗證一律執行 iOS 檢查。
+過卡測試工具保留 `web/test/app-backend.ts`、`web/test/verify-ios-proofs.ts` 和 `worker/test/ios-proof-recording.ts`，分別負責啟動假後端、重驗證明和記錄送出內容。只改後台、網站頁面、卡面資料、共用的 Worker 測試入口、`web/test/e2e/` 或 `web/test/fixtures/` 的 PR 不跑 iOS。Worker 的這些改動若弄壞 iOS 流程，要到合併後 `main` 的檢查才會發現，只在完整過卡出現的問題由每晚的測試發現。檢查失敗時修正或退回變更。`worker/test/workflows.test.ts` 核對 PR 涵蓋 app 測試、封存和快取讀取的檔案。主線完整驗證一律執行 iOS 檢查：它以 `workflow_call` 呼叫，不看 `paths`（#1709）。
 
 **`checks-circuits.yml`**（#247，ADR-0038）在改電路的 PR 重建兩代 circom 電路和 Spartan2 金鑰。建置核對 R1CS、見證 WASM、見證資料和金鑰的 SHA-256，再用兩代各兩份假卡證明核對長度與公開輸入。CI 另核對 C++ 見證來源的雜湊，並用重建出的見證產生器執行 `circuits/` 的 `pnpm test`，逐案核對 circom 標準答案。手動重建和重播指令見 [circuits/README.md](../../circuits/README.md)。
 

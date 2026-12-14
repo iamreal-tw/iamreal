@@ -31,10 +31,10 @@ test("a failed check cannot stop publication; a maintainer can inspect and resol
   assert.ok((await (await admin(path)).text()).includes(copy[2]!));
   const picture = await darkPicture();
   await worker.faces.setCategory("animals", "動物", 1, []);
-  const list = (code: string) => worker.faces.list({
+  const list = (code: string, bytes = picture) => worker.faces.list({
     code, name: "黑熊 <山林>", credit: "@alice", creditUrl: "", ink: "light", shade: "standard",
     licence: "repository", designer: "official", series: null,
-  }, ["animals"], picture);
+  }, ["animals"], bytes);
   assert.ok((await list("bear")).listed);
 
   // Feed the real published files to the job with a fake service, then give
@@ -52,7 +52,7 @@ test("a failed check cannot stop publication; a maintainer can inspect and resol
     async put(key: string, text: string) { await worker.putInConnectionLogBucket(key, text); },
   };
   await runPatrol(data, store, () => START, { authorized: () => true, inspect: async () => { throw new Error("offline"); } });
-  assert.ok((await list("deer")).listed);
+  assert.ok((await list("deer", await darkPicture())).listed);
   files = await worker.files();
   const next = new Date(START.getTime() + 86_400_000);
   await worker.setClock(next);
@@ -63,7 +63,7 @@ test("a failed check cannot stop publication; a maintainer can inspect and resol
     const overview = await response.text();
     const tasks = block("admin.md", "總覽與待辦數");
     assert.ok(overview.includes(`${tasks[5]}</span> <strong>${tasks[11]!.replace("{N}", String(n))}</strong>`));
-    assert.match(overview, new RegExp(`href="/admin/patrol">[^<]*<span[^>]*>[^<]*</span> <span[^>]*>${n}</span>`));
+    assert.match(overview, new RegExp(`href="/admin/patrol"[^>]*>[^<]*<span[^>]*>[^<]*</span> <span[^>]*>${n}</span>`));
   };
   await checkPending(2);
   const page = await (await admin(path)).text();

@@ -113,6 +113,8 @@ describe("the home page and /why with the list's faces", () => {
     worker = await startWorker();
     await worker.setVerifier("stand-in");
     [dark, light] = [await darkPicture(), await lightPicture()];
+    // Many faces here share two pictures, as codes could before #1688: the pages are checked by hash.
+    await worker.faces.sharePictures(true);
     await pagesWorld(worker, "2026-11-20", [r("2026-11-06", cardStarting(CARD_A), "threads:alice")]);
   });
   after(() => worker.close());

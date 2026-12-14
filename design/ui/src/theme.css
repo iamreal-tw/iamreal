@@ -16,12 +16,43 @@
   --color-input: var(--mute);
   --color-ring: var(--ink);
   --color-halo: var(--frame);
+  --color-card: var(--bg);
+  --color-card-foreground: var(--ink);
+  --color-secondary: var(--soft);
+  --color-secondary-foreground: var(--ink);
+  --color-accent-foreground: var(--ink);
+  --color-border: var(--line);
+  /* What was wrong is in ink: red is what you have to do, never a warning or an error (design/DESIGN.md, 顏色). */
+  --color-destructive: var(--ink);
+  --color-sidebar: var(--soft);
+  --color-sidebar-foreground: var(--ink);
+  --color-sidebar-accent: var(--line);
+  --color-sidebar-accent-foreground: var(--ink);
+  --color-sidebar-border: var(--line);
+  /* One radius for every corner: the sites have one (design/tokens.json, --radius). */
+  --radius-xs: var(--radius);
+  --radius-sm: var(--radius);
   --radius-md: var(--radius);
+  --radius-lg: var(--radius);
   --font-ui: var(--font-body);
+  --text-xs: 12px;
+  --text-sm: 14px;
   --text-base: 16px;
+  --text-lg: 18px;
+  /* Two weights, as the sites have: shadcn/ui's medium and semibold are the headings' bold. */
   --font-weight-normal: 400;
+  --font-weight-medium: 700;
+  --font-weight-semibold: 700;
   --font-weight-bold: 700;
+  --leading-none: 1;
+  --leading-snug: 1.375;
+  --leading-normal: 1.5;
+  --leading-relaxed: 1.625;
+  --tracking-tight: 0;
   --spacing: 4px;
+  /* The narrow layout starts below design/tokens.json's --breakpoint: max-narrow: is the only width a component asks. */
+  --breakpoint-*: initial;
+  --breakpoint-narrow: 760px;
 }
 
 /*

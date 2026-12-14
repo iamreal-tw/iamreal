@@ -51,7 +51,6 @@ export const STUDIO_ROUTES = [
   { method: "POST", path: "/works/:work/series", changes: true, code: false, what: "change a membership or series name" },
   { method: "GET", path: "/works/:work/rename", changes: false, code: false, what: "review the current name of a listed work" },
   { method: "POST", path: "/works/:work/rename", changes: true, code: false, what: "rename the listed work" },
-  { method: "POST", path: "/works/:work/copy", changes: true, code: false, what: "copies the owner's currently listed original into a draft, once per operation" },
   { method: "POST", path: "/works/:work/offering", changes: true, code: false, what: "stops or resumes the offering of the designer's listed work" },
   { method: "POST", path: "/works/:work/withdraw", changes: true, code: false, what: "returns a work in review to draft at the `revision` the page showed; to its page (303)" },
   { method: "GET", path: "/works/:work/short.png", changes: false, code: false, what: "the card of a short account on the work" },

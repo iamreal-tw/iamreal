@@ -80,6 +80,9 @@ test("the deploy build reaches MOICA, the private verifier and the pages' declar
   // (design/copy/privacy/, sections 1 and 5). A policy that wrote one without its scheme would no longer be caught here.
   assert.ok(!withoutLogs.includes("https://data.iamreal.tw") && !withoutLogs.includes("https://test-data.iamreal.tw") && !deploy.code.includes("Document-Isolation-Policy"), "the deploy build has nothing of the card proof page's headers");
   assert.throws(() => checkAddresses({ ...deploy, code: `${deploy.code}\nfetch("https://example.org/");` }));
+  // A package's comment names a page; the Worker never asks for it (deploy-build-checks.ts, `withoutComments`).
+  checkAddresses({ ...deploy, code: `${deploy.code}\n/** @see https://example.org/ */\n// https://example.org/other\n` });
+  assert.throws(() => checkAddresses({ ...deploy, code: `${deploy.code}\nconst a = "// https://example.org/";` }));
 });
 
 test("the link preview's image in the deploy build is at the path with the hash of design/screens/og-image.png, and at no other (#631)", () => {

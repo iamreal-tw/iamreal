@@ -20,6 +20,8 @@ let light: Uint8Array;
 before(async () => {
   worker = await startWorker();
   [dark, light] = [await darkPicture(), await lightPicture()];
+  // Most works here are drawn on one picture, as codes could share one before #1688; the test of that rule turns this off.
+  await worker.faces.sharePictures(true);
   for (const [i, code] of ["animals", "plants", "official"].entries()) assert.equal(await worker.faces.setCategory(code, code, i + 1, []), "done");
 });
 after(() => worker.close());
@@ -34,7 +36,7 @@ const state = async (): Promise<unknown> => [(await worker.files("faces/")).map(
 const sha = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
 test("the entrypoint confirms Threads, changes attribution, lists a face, reports review counts and reads public face usage, with no fetch", async () => {
-  assert.deepEqual(await worker.faces.forStudioHas(), [true, "constructor", "hasValidThreadsProof", "changeDesignerThreads", "list", "publish", "publicationStatus", "seriesNames", "organize", "organizeStatus", "rename", "renameStatus", "offer", "offeringStatus", "listingStatus", "topics", "changeTopics", "copyPicture", "reportReviewCounts", "proofsUsingFace"]);
+  assert.deepEqual(await worker.faces.forStudioHas(), [true, "constructor", "hasValidThreadsProof", "changeDesignerThreads", "list", "publish", "publicationStatus", "seriesNames", "organize", "organizeStatus", "rename", "renameStatus", "offer", "offeringStatus", "listingStatus", "topics", "changeTopics", "reportReviewCounts", "proofsUsingFace"]);
   // It is the one entrypoint by name of the Worker: every other class index.ts exports is a Durable Object's.
   const index = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
   assert.deepEqual([...index.matchAll(/^export (?!default)(.*)$/gm)].map((m) => /^\{ (\w+) \} from/.exec(m[1]!)?.[1]).sort(), ["CardProofsSwitch", "Counts", "DisplayStops", "Faces", "ForStudio", "ProofContainer", "ProofLog", "Starts", "VerifierStats"]);
@@ -159,14 +161,25 @@ test("a work is listed: the terms' licence and the Threads attribution; a code t
   assert.ok(!(await listFile()).includes(BEAR) && !JSON.stringify(await worker.faces.now()).includes(BEAR));
 });
 
-test("another work is another face, the picture, the name and everything else the same: it is in the series it was submitted into", async () => {
-  const [a, b, c] = [await worker.faces.listForStudio(work({ name: "雲豹", series: { name: "甲" } })), await worker.faces.listForStudio(work({ name: "雲豹", series: { name: "乙" } })), await worker.faces.listForStudio(work({ name: "雲豹" }))];
-  assert.ok(a.came === "listed" && b.came === "listed" && c.came === "listed");
-  assert.equal(new Set([a.code, b.code, c.code]).size, 3);
-  const now = await worker.faces.now();
-  assert.deepEqual([a, b].map((l) => now.series.find((s) => s.code === l.series)?.name), ["甲", "乙"]);
-  assert.equal(c.series, null);
-  assert.deepEqual([...new Set(now.faces.filter((f) => f.name === "雲豹").map((f) => f.sha256))], [sha(dark)]);
+test("another work is another face only with another picture: the same PNG, in another series or none, is refused (#1688)", async () => {
+  await worker.faces.sharePictures(false);
+  try {
+    const picture = await darkPicture();
+    const a = await worker.faces.listForStudio(work({ name: "雲豹", series: { name: "甲" }, picture }));
+    assert.ok(a.came === "listed");
+    const before = await state();
+    for (const series of [{ name: "乙" }, null]) {
+      assert.deepEqual(await worker.faces.listForStudio(work({ name: "雲豹", series, picture })), { came: "refused", why: "picture_taken" });
+    }
+    assert.deepEqual(await state(), before, "a refusal writes nothing, not even a series");
+    const b = await worker.faces.listForStudio(work({ name: "雲豹", series: { name: "乙" }, picture: await darkPicture() }));
+    assert.ok(b.came === "listed");
+    const now = await worker.faces.now();
+    assert.deepEqual([a, b].map((l) => now.series.find((s) => s.code === l.series)?.name), ["甲", "乙"]);
+    assert.notEqual(a.code, b.code);
+  } finally {
+    await worker.faces.sharePictures(true);
+  }
 });
 
 test("the faces API, card page API and proof page show the designer’s Threads credit; official credit stays as listed", async () => {

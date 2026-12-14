@@ -25,6 +25,8 @@ const SAME = { "Sec-Fetch-Site": "same-origin", Origin: ORIGIN };
 const LIMITS = { rateLimits: { RATE_STUDIO: 100000, RATE_STUDIO_CODES: 100000 } };
 const key = await signingKey("test-key-1");
 const dark = await darkPicture();
+/** The picture each submitted work was uploaded with: a new one each, as a new code cannot take another face's (#1688). */
+const submitted = new Map<string, Uint8Array>();
 
 // The studio timed out. Deliver the captured request to the local ForStudio
 // entrypoint, without returning its answer to the studio. The stand-in keeps
@@ -95,7 +97,12 @@ function pagesOf(studio: () => TestStudio) {
       return registrationFields(await list.text(), code);
     },
     decideChange: async (fields: Record<string, string>, action = "confirm") => post(`/admin/registrations/${action}`, fields, await jwt()),
-    submit: (cookie: Record<string, string>, fields: Parameters<typeof workInReview>[3] = {}): Promise<string> => workInReview(studio(), dark, { ...SAME, ...cookie }, fields),
+    async submit(cookie: Record<string, string>, fields: Parameters<typeof workInReview>[3] = {}, picture?: Uint8Array): Promise<string> {
+      const bytes = picture ?? await darkPicture();
+      const id = await workInReview(studio(), bytes, { ...SAME, ...cookie }, fields);
+      submitted.set(id, bytes);
+      return id;
+    },
     page: async (path: string, cookie: Record<string, string>): Promise<string> => (await studio().fetch(path, { headers: cookie })).text(),
     review: async (path: string): Promise<string> => (await studio().fetch(path, { headers: await jwt() })).text(),
     async approve(id: string, more: Record<string, string> = {}): Promise<Response> {
@@ -204,7 +211,7 @@ describe("with the back end", () => {
     assert.equal((await backEnd.faces.now()).faces.filter((f) => f.code !== "qx-night" && f.designer === number).length, 1);
   });
 
-  test("the same picture and name again in another series is another face, and each series keeps its own code", async () => {
+  test("the same name again in another series is another face, and each series keeps its own code", async () => {
     const alice = await designer("dora@example.com");
     const first = await submit(alice, { series: "new", series_name: "系列甲" });
     assert.equal((await approve(first)).status, 303);
@@ -216,6 +223,30 @@ describe("with the back end", () => {
     const now = await backEnd.faces.now();
     for (const w of works) assert.equal(now.faces.find((f) => f.code === w.code)?.series, series.find((s) => s.id === w.series)!.code);
     assert.equal(new Set(works.map((w) => w.code)).size, 2);
+  });
+
+  test("approving a work whose picture another face has, unlisted too, is refused on the review page and the work stays in review (#1688)", async () => {
+    const alice = await designer("dora@example.com");
+    const first = await submit(alice);
+    assert.equal((await approve(first)).status, 303);
+    const code = String((await studio.stored()).works.find((w) => w.id === first)!.code);
+    assert.deepEqual((await studio.mails()).map((m) => m.subject), ["你送審的一件作品已經上架"]);
+    // Another designer's work, in another series: the same PNG is not a second face.
+    const bob = await designer("bob@example.com");
+    const again = await submit(bob, { series: "new", series_name: "另一個系列" }, submitted.get(first));
+    const was = await everything();
+    for (const unlisted of [false, true]) {
+      if (unlisted) assert.equal(await backEnd.faces.unlist(code), "done");
+      const work = async () => (await studio.stored()).works.find((w) => w.id === again)!;
+      const res = await approve(again, { revision: String((await work()).revision) });
+      assert.equal(res.status, 409);
+      const text = await res.text();
+      assert.ok(text.includes(refusedSays("picture_taken")), "the review page says why");
+      assert.ok(!text.includes(code), "it does not say which face has it");
+      const kept = await work();
+      assert.deepEqual([kept.state, kept.code], ["in_review", null]);
+      if (!unlisted) assert.deepEqual(await everything(), was);
+    }
   });
 
   test("approved twice at once, one face is listed and one mail is sent", async () => {
@@ -241,7 +272,7 @@ describe("with the back end", () => {
         await studio.setBackEnd("throws");
         try {
           assert.equal((await approve(id)).status, 502);
-          await deliverAfterTimeout(studio, backEnd, id, dark);
+          await deliverAfterTimeout(studio, backEnd, id, submitted.get(id)!);
         } finally {
           await studio.setBackEnd("real");
         }
@@ -563,7 +594,8 @@ describe("with the back end", () => {
 
   test("an empty new topic, renamed and closed between steps, governs both forms and relisting", async () => {
     const alice = await designer();
-    const path = (await uploadFile(studio, "/works", dark, { ...SAME, ...alice })).headers.get("Location")!;
+    const picture = await darkPicture();
+    const path = (await uploadFile(studio, "/works", picture, { ...SAME, ...alice })).headers.get("Location")!;
     const at = "/admin" + path;
     const origin = `https://${ADMIN.host}`;
     await backEnd.setAccessCerts(certsOf(key));
@@ -590,7 +622,7 @@ describe("with the back end", () => {
     await toggle("birds", "no");
     assert.deepEqual(await backEnd.faces.listForStudio({
       id: "9".repeat(32), code: null, name: "百合", threads: "alice", ink: "light", shade: "standard",
-      designer: "ds-7k2q9fm4", series: null, categories: ["plants", "birds"], terms: TERMS_SHA256, picture: dark,
+      designer: "ds-7k2q9fm4", series: null, categories: ["plants", "birds"], terms: TERMS_SHA256, picture,
     }), { came: "refused", why: "categories" });
     const send = () => post(path + "/submit", { ...AGREED, revision: "2" }, alice);
     const stale = await send();
@@ -642,7 +674,7 @@ describe("with the back end", () => {
     await studio.setBackEnd("throws");
     assert.equal((await approve(id)).status, 502);
     const kept = await studio.stored();
-    const receipt = await deliverAfterTimeout(studio, backEnd, id, dark);
+    const receipt = await deliverAfterTimeout(studio, backEnd, id, submitted.get(id)!);
     await studio.setBackEnd("real");
     const before = await everything();
     for (const html of [await page(path, alice), await review(check)]) {
@@ -712,8 +744,9 @@ describe("with the back end", () => {
     assert.doesNotMatch(await page(`/works/${id}`, alice), /\/offering"/);
     const pictureKey = new URL(picture).pathname.slice(1);
     const checksum = pictureKey.slice("faces/".length, -".png".length);
+    // No other face has this picture (#1688): unlisting its only code takes it out of the public bucket.
     for (const key of [pictureKey, facePageCopyKey(checksum)]) {
-      assert.ok((await backEnd.files(key)).some((file) => file.key === key));
+      assert.ok(!(await backEnd.files(key)).some((file) => file.key === key), key);
     }
     await backEnd.setClock(new Date(START.getTime() + 1_000));
     assert.equal(await backEnd.faces.relist("alice-down"), "authorization_required");
@@ -1001,7 +1034,7 @@ describe("with a stand-in for the back end", () => {
 
   test("each refusal has a sentence of its own or names the part that did not pass", async () => {
     const id = await submit(await designer());
-    const whys = ["unlisted", "contrast", "size", "credit", "series", "official_only"] as const;
+    const whys = ["unlisted", "picture_taken", "contrast", "size", "credit", "series", "official_only"] as const;
     for (const why of whys) {
       await studio.setBackEnd({ came: "refused", why } satisfies StudioListing);
       const res = await approve(id, { revision: String((await stored()).revision) });
