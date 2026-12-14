@@ -52,7 +52,7 @@ export interface Step {
   command: string[];
   /** The step that must have passed before this one runs. */
   after?: string;
-  /** A local Android diagnostic, even if its emulator is already running. */
+  /** Whether to start the Android emulator for this step. */
   emulator?: boolean;
 }
 
@@ -128,7 +128,8 @@ export interface Options {
   github: Github;
   /** Optional polling bounds in milliseconds for a formal round in progress. */
   verification?: { wait: number; every: number };
-  /** Supplied only for local diagnostics. */
+  /** --local-android never publishes, even with an already running emulator. */
+  localAndroid?: boolean;
   emulator?: Emulator;
   /** Put before every step's command. */
   lock?: string[];
@@ -155,7 +156,7 @@ export interface StepResult {
 
 export interface Result {
   commit: string;
-  /** What was done: nothing (the commit had a status already), nothing written (no verified result), or the status written. */
+  /** An undecided recheck revokes a previously successful status. */
   outcome: "already" | "undecided" | "success" | "failure";
   steps: StepResult[];
   /** The issue the failure is in, when it is. */
@@ -177,15 +178,10 @@ interface Issue {
 
 const git = (cwd: string, ...args: string[]): string => execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 
-/** The state of the commit's latest full-flow status, or undefined when it has none. */
-function fullFlowState(github: Github, commit: string): string | undefined {
+function latestStatus(github: Github, commit: string): Status | undefined {
   const statuses = github("GET", `repos/${REPOSITORY}/commits/${commit}/statuses?per_page=100`) as Status[];
-  const latest = statuses.filter((s) => s.context === CONTEXT).sort((a, b) => b.id - a.id)[0];
-  if (latest?.state === "success" && !roundUrl.test(latest.target_url ?? "")) return undefined;
-  return latest?.state;
+  return statuses.filter((s) => s.context === CONTEXT).sort((a, b) => b.id - a.id)[0];
 }
-
-const roundUrl = /^https:\/\/github\.com\/iamreal-tw\/iamreal\/actions\/runs\/[1-9][0-9]*\/attempts\/1$/;
 
 /** The shared reader owns provenance, activation and classified retries. */
 async function verifiedRound(options: Options, commit: string, say: (line: string) => void): Promise<StepResult> {
@@ -310,13 +306,6 @@ export async function fullFlow(options: Options): Promise<Result> {
   if (git(checkout, "status", "--porcelain", "--untracked-files=no") !== "") throw new Error(`${checkout} has changes to tracked files: the status would not be about ${commit}`);
   if (spawnSync("git", ["merge-base", "--is-ancestor", commit, "origin/main"], { cwd: checkout }).status !== 0) throw new Error(`${commit} is not in origin/main's history: check out origin/main first`);
 
-  const diagnostic = options.steps.some(step => step.emulator);
-  const before = diagnostic || options.force ? undefined : fullFlowState(github, commit);
-  if (before !== undefined) {
-    say(`${commit} already has the status ${CONTEXT}: ${before} (--force runs it again)`);
-    return { commit, outcome: "already", steps: [] };
-  }
-
   // One run at a time: the steps write into the checkout.
   mkdirSync(options.logs, { recursive: true });
   const running = join(options.logs, "running.pid");
@@ -328,15 +317,37 @@ export async function fullFlow(options: Options): Promise<Result> {
   // "wx": of two runs that start at once, one finds the file there and stops.
   writeFileSync(running, `${process.pid}\n`, { flag: "wx" });
   try {
-    return await testAndReport(options, commit, diagnostic, say);
+    return await testAndReport(options, commit, say);
   } finally {
     rmSync(running, { force: true });
   }
 }
 
 /** Runs the steps on the commit and writes what came of it to GitHub. */
-async function testAndReport(options: Options, commit: string, diagnostic: boolean, say: (line: string) => void): Promise<Result> {
+async function testAndReport(options: Options, commit: string, say: (line: string) => void): Promise<Result> {
   const { checkout, github } = options;
+  const write = (method: "POST" | "PATCH", path: string, body: unknown): unknown => {
+    if (!options.dryRun) return github(method, path, body);
+    say(`--dry-run, not written: ${method} ${path}\n${JSON.stringify(body, null, 2)}`);
+    return {};
+  };
+  const status = (state: "success" | "failure" | "error", description: string, target: string): void => void write("POST", `repos/${REPOSITORY}/statuses/${commit}`, { state, context: CONTEXT, description, target_url: target });
+  const before = options.localAndroid ? undefined : latestStatus(github, commit);
+  const undecided = (steps: StepResult[]): Result => {
+    say(`${commit}: incomplete evidence`);
+    if (before?.state === "success") status("error", "Could not confirm the verified round", ABOUT);
+    return { commit, outcome: "undecided", steps };
+  };
+
+  // A later dispatch can invalidate a once valid round. Reuse the local
+  // result only while exact still confirms the very same successful run.
+  if (before && !options.force && before.state !== "error") {
+    if (before.state !== "success") return { commit, outcome: "already", steps: [] };
+    const current = await verifiedRound({ ...options, verification: { wait: 0, every: 0 } }, commit, say);
+    if (current.state !== "passed") return undecided([current]);
+    if (current.log === before.target_url) return { commit, outcome: "already", steps: [] };
+  }
+
   const results: StepResult[] = [];
   {
     const logs = join(options.logs, commit);
@@ -370,7 +381,7 @@ async function testAndReport(options: Options, commit: string, diagnostic: boole
       say(`${step.name}: ${code === 0 ? "passed" : code === undefined ? "failed, stopped or not started" : `failed, exit code ${code}`}`);
     }
   }
-  if (diagnostic) {
+  if (options.localAndroid) {
     say("--local-android: diagnostics only, nothing written");
     return { commit, outcome: results.every(s => s.state === "passed") ? "success" : "failure", steps: results };
   }
@@ -382,17 +393,8 @@ async function testAndReport(options: Options, commit: string, diagnostic: boole
   if (git(checkout, "rev-parse", "HEAD") !== commit) throw new Error(`HEAD moved from ${commit} during the run: nothing is written`);
 
   const failed = results.filter((r) => r.state === "failed");
-  if (failed.length === 0 && verified?.state !== "passed") {
-    say(`${commit}: incomplete evidence, nothing is written`);
-    return { commit, outcome: "undecided", steps: results };
-  }
+  if (failed.length === 0 && verified?.state !== "passed") return undecided(results);
 
-  const write = (method: "POST" | "PATCH", path: string, body: unknown): unknown => {
-    if (!options.dryRun) return github(method, path, body);
-    say(`--dry-run, not written: ${method} ${path}\n${JSON.stringify(body, null, 2)}`);
-    return {};
-  };
-  const status = (state: "success" | "failure", description: string, target: string): void => void write("POST", `repos/${REPOSITORY}/statuses/${commit}`, { state, context: CONTEXT, description, target_url: target });
   // The issues this run opened before: with the label, and with the marker a report ends with. One somebody else gave
   // the label is theirs: it gets no comment and is not closed.
   const open = (github("GET", `repos/${REPOSITORY}/issues?labels=${LABEL}&state=open&per_page=100`) as Issue[])
@@ -415,7 +417,7 @@ async function testAndReport(options: Options, commit: string, diagnostic: boole
   let lastSuccess: string | undefined;
   for (const [i, line] of earlier.entries()) {
     const sha = line.split("\t")[0]!;
-    if (i > 0 && fullFlowState(github, sha) === "success") {
+    if (i > 0 && latestStatus(github, sha)?.state === "success") {
       lastSuccess = sha;
       break;
     }
@@ -512,6 +514,7 @@ async function main(args: string[]): Promise<number> {
     logs: env.IAMREAL_FULL_FLOW_LOGS ?? join(homedir(), "Library", "Logs", "iamreal-full-flow"),
     steps: steps(env.IAMREAL_FULL_FLOW_IOS_DESTINATION ?? "platform=iOS Simulator,name=iPhone 17", { withAndroid: local }),
     github: gh,
+    localAndroid: local,
     emulator: local ? avdEmulator(env) : undefined,
     lock: (env.IAMREAL_FULL_FLOW_LOCK ?? "").split(" ").filter((w) => w !== ""),
     force: args.includes("--force"),

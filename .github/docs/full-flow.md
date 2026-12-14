@@ -7,10 +7,13 @@
 - **測試 app**（`upload-android-test.yml`、`upload-ios-test.yml`）：第一個工作 `full-flow` 檢查這次執行的提交（`GITHUB_SHA`，觸發時 `main` 最新的提交，也就是 `build` 取出的那一個）；`build` 等它通過才跑
 - **正式 app**（`upload-android.yml`、`upload-ios.yml`）：`tested` 的 `tested-commit.sh` 通過之後，下一步檢查它交出來的那個提交
 
+排程會在最新提交已成功時複查該輪。上傳端只讀當下的狀態，從正式輪次失效到排程更新狀態之間仍有時間差。
+
 ### 上傳停下時
 
 - **沒有狀態或仍在等待**。上傳工作不會等驗證結束。先確認該提交的正式驗證與本機 iOS 都通過，等狀態寫入再重新觸發。若 `main` 已前進，測試版要等新的提交也通過。
 - **舊成功沒有正式輪次連結**。要用取得新資格的提交。啟用前的預備輪、演練、單獨的 Android 成功與本機診斷都不採認。
+- **`error`**。排程複查既有成功時，無法確認同一輪仍有效。先查正式驗證紀錄和查證端輸出，排除原因後等下次排程或手動重測。
 - **失敗或取消**。查看狀態連結及正式驗證紀錄。明確失敗後依[分類再驗規則](verified-checklist.md)處理。取消不能換取再驗。查不到結果或資料不全也會停下。
 
 - **檢查的工作能取得什麼。** 這個工作沒有 secret。權杖能讀程式和 commit status（`permissions` 的 `contents: read`、`statuses: read`；正式 app 的 `tested` 另有 `actions: read`），經由管線交給 `curl`，不出現在命令列。status 的內容是寫它的人給的：錯誤訊息只印 GitHub 定義的四種 `state`，不印它的說明和連結

@@ -80,12 +80,9 @@ function github() {
 }
 
 const sh = (name: string, script: string, more: Partial<Step> = {}): Step => ({ name, what: `the step ${name}`, cwd: ".", command: ["sh", "-c", script], ...more });
-/** The shape of the real steps: one for both apps, then each app's two. */
-const STEPS = (android: string, ios = "true"): Step[] => [
+const STEPS = (ios: string, setup = "true"): Step[] => [
   sh("install", "echo installed"),
-  sh("android-setup", "true", { after: "install" }),
-  sh("android", android, { after: "android-setup" }),
-  sh("ios-setup", "true", { after: "install" }),
+  sh("ios-setup", setup, { after: "install" }),
   sh("ios", ios, { after: "ios-setup" }),
 ];
 
@@ -95,13 +92,13 @@ test("full-flow: exact success and local iOS write a single status linking to th
   const c = checkout(t);
   const gh = github();
   const head = c.commits[3]!;
-  const r = await fullFlow(options(c, gh, STEPS("echo the android flow; echo to stderr >&2")));
+  const r = await fullFlow(options(c, gh, STEPS("echo the ios flow; echo to stderr >&2")));
   assert.equal(r.outcome, "success");
   assert.equal(r.commit, head);
-  assert.deepEqual(r.steps.map((s) => [s.name, s.state]), [["install", "passed"], ["android-setup", "passed"], ["android", "passed"], ["ios-setup", "passed"], ["ios", "passed"], ["verified", "passed"]]);
+  assert.deepEqual(r.steps.map((s) => [s.name, s.state]), [["install", "passed"], ["ios-setup", "passed"], ["ios", "passed"], ["verified", "passed"]]);
   assert.deepEqual(gh.writes(), [{ method: "POST", path: `repos/${REPOSITORY}/statuses/${head}`, body: { state: "success", context: "full-flow", description: "The full card proof flow of both apps passed", target_url: round } }]);
   // Each step's output, stderr too, is in its own file, in a directory named after the commit.
-  assert.equal(readFileSync(join(c.logs, head, "android.log"), "utf8"), "the android flow\nto stderr\n");
+  assert.equal(readFileSync(join(c.logs, head, "ios.log"), "utf8"), "the ios flow\nto stderr\n");
   assert.equal(readFileSync(join(c.logs, head, "install.log"), "utf8"), "installed\n");
 
   // The next hour, main has not moved: the commit has its status, nothing runs, nothing is written.
@@ -123,15 +120,14 @@ test("full-flow: a step that fails writes the status failure and opens an issue 
 
   const r = await fullFlow(options(c, gh, STEPS("echo a line of the log; exit 3")));
   assert.equal(r.outcome, "failure");
-  // The other app's flow ran all the same.
-  assert.deepEqual(r.steps.map((s) => [s.name, s.state, s.code]), [["install", "passed", 0], ["android-setup", "passed", 0], ["android", "failed", 3], ["ios-setup", "passed", 0], ["ios", "passed", 0]]);
+  assert.deepEqual(r.steps.map((s) => [s.name, s.state, s.code]), [["install", "passed", 0], ["ios-setup", "passed", 0], ["ios", "failed", 3]]);
 
   assert.equal(gh.issues.length, 1);
   const issue = gh.issues[0]!;
   assert.equal(r.issue, issue.html_url);
-  assert.equal(issue.title, `full-flow 失敗：android（${head.slice(0, 8)}）`);
+  assert.equal(issue.title, `full-flow 失敗：ios（${head.slice(0, 8)}）`);
   assert.deepEqual(issue.labels, ["full-flow", "needs-triage"]);
-  const log = join(c.logs, head, "android.log");
+  const log = join(c.logs, head, "ios.log");
   assert.equal(
     issue.body,
     [
@@ -139,7 +135,7 @@ test("full-flow: a step that fails writes the status failure and opens an issue 
       "",
       "失敗的步驟：",
       "",
-      `- \`android\`：the step android，結束碼 3。log 在維護者的電腦上：\`${shown(log)}\``,
+      `- \`ios\`：the step ios，結束碼 3。log 在維護者的電腦上：\`${shown(log)}\``,
       "",
       `上一次成功是 [\`${second.slice(0, 8)}\`](https://github.com/${REPOSITORY}/commit/${second})。從那之後進 \`main\` 的：`,
       "",
@@ -148,14 +144,14 @@ test("full-flow: a step that fails writes the status failure and opens an issue 
       "",
       `這張票不貼 log 的內容和截圖。修好之後下一次排程會再跑；要馬上再跑同一個提交，見 [\`.github/full-flow/README.md\`](${ABOUT})。之後有一次成功，這張票會自動關閉。`,
       "",
-      `<!-- full-flow ${head} android -->`,
+      `<!-- full-flow ${head} ios -->`,
     ].join("\n"),
   );
   // Nothing of the log is in what went to GitHub.
   assert.ok(!JSON.stringify(gh.writes()).includes("a line of the log"));
   assert.equal(readFileSync(log, "utf8"), "a line of the log\n");
   // The status points at the issue.
-  assert.deepEqual({ ...gh.latest(head), id: 0 }, { id: 0, state: "failure", context: "full-flow", description: "Failed: android", target_url: issue.html_url });
+  assert.deepEqual({ ...gh.latest(head), id: 0 }, { id: 0, state: "failure", context: "full-flow", description: "Failed: ios", target_url: issue.html_url });
 });
 
 test("full-flow: the same failure does not open a second issue, a later one is a comment on the open issue, and a success closes it", async (t) => {
@@ -176,12 +172,12 @@ test("full-flow: the same failure does not open a second issue, a later one is a
   assert.equal(gh.latest(head)!.target_url, issue.html_url);
 
   // Another step failing on it, with the issue still open: a comment there, not an issue more.
-  await fullFlow(options(c, gh, STEPS("exit 1", "exit 2"), { force: true }));
+  await fullFlow(options(c, gh, STEPS("true", "exit 2"), { force: true }));
   assert.equal(gh.issues.length, 1);
   assert.equal(issue.comments.length, 1);
-  assert.match(issue.comments[0]!.body, /- `android`：.*結束碼 1。[^]*- `ios`：.*結束碼 2。/);
-  assert.ok(issue.comments[0]!.body.endsWith(`<!-- full-flow ${head} android,ios -->`));
-  assert.equal(gh.latest(head)!.description, "Failed: android, ios");
+  assert.match(issue.comments[0]!.body, /- `ios-setup`：.*結束碼 2。/);
+  assert.ok(issue.comments[0]!.body.endsWith(`<!-- full-flow ${head} ios-setup -->`));
+  assert.equal(gh.latest(head)!.description, "Failed: ios-setup");
 
   // main moves on and the next commit fails the same way: a comment again, once.
   writeFileSync(join(c.repo, "file"), "next");
@@ -215,14 +211,14 @@ test("full-flow: a step is skipped when the step before it failed, and a pull re
   // An issue somebody gave the label by hand, with no marker of a run: not the run's either.
   gh.issues.push({ number: 6, html_url: "https://github.com/iamreal-tw/iamreal/issues/6", title: "about the full flow", body: "a question", labels: [LABEL], state: "open", comments: [] });
   const r = await fullFlow(options(c, gh, [sh("install", "exit 9"), ...STEPS("true").slice(1)]));
-  assert.deepEqual(r.steps.map((s) => s.state), ["failed", "skipped", "skipped", "skipped", "skipped"]);
+  assert.deepEqual(r.steps.map((s) => s.state), ["failed", "skipped", "skipped"]);
   assert.equal(gh.issues.length, 3);
-  assert.match(gh.issues[2]!.body, /因為前一步失敗而沒有跑的：`android-setup`、`android`、`ios-setup`、`ios`/);
+  assert.match(gh.issues[2]!.body, /因為前一步失敗而沒有跑的：`ios-setup`、`ios`/);
   assert.equal(gh.issues[0]!.comments.length, 0);
   assert.equal(gh.issues[1]!.comments.length, 0);
   // A skipped step leaves no log; the one that failed does.
   assert.ok(existsSync(join(c.logs, c.commits[3]!, "install.log")));
-  assert.ok(!existsSync(join(c.logs, c.commits[3]!, "android.log")));
+  assert.ok(!existsSync(join(c.logs, c.commits[3]!, "ios.log")));
   // A success closes the run's own issue, and leaves the other two open.
   assert.equal((await fullFlow(options(c, gh, STEPS("true"), { force: true }))).outcome, "success");
   assert.deepEqual(gh.issues.map((i) => i.state), ["open", "open", "closed"]);
@@ -230,11 +226,29 @@ test("full-flow: a step is skipped when the step before it failed, and a pull re
 
 const ios = [sh("ios", "true")];
 
-test("full-flow: wait for the pinned round, accept its classified retry and replace a legacy success", async (t) => {
+test("full-flow: a later conflicting round revokes success until exact and local iOS pass again", async (t) => {
+  for (const force of [false, true]) {
+    const c = checkout(t);
+    const gh = github();
+    const head = c.commits[3]!;
+    const complete = readFileSync(join(c.repo, ".github/workflows/verified-commit.sh"));
+    assert.equal((await fullFlow(options(c, gh, ios))).outcome, "success");
+    c.reader(`jq -n --arg s "$head" '{query:"exact",main:$s,sha:$s,state:"unknown",reason:"conflicting_runs"}'`);
+    assert.equal((await fullFlow(options(c, gh, ios, { force, dryRun: true }))).outcome, "undecided");
+    assert.equal(gh.latest(head)?.state, "success");
+    assert.equal((await fullFlow(options(c, gh, ios, { force }))).outcome, "undecided");
+    assert.equal(gh.latest(head)?.state, "error");
+    assert.equal(gh.issues.length, 0);
+    writeFileSync(join(c.repo, ".github/workflows/verified-commit.sh"), complete);
+    assert.equal((await fullFlow(options(c, gh, ios))).outcome, "success");
+    assert.deepEqual(gh.statuses[head]!.map(s => s.state), ["success", "error", "success"]);
+  }
+});
+
+test("full-flow: wait for the pinned round and accept its classified retry", async (t) => {
   const c = checkout(t);
   const gh = github();
   const head = c.commits[3]!;
-  gh.api("POST", `repos/${REPOSITORY}/statuses/${head}`, { state: "success", context: CONTEXT, target_url: ABOUT });
   const source = { run_id: 42, attempt: 1, url: round };
   const pending = { query: "exact", main: head, sha: head, sources: [source], state: "in_progress", reason: "unfinished" };
   const complete = { ...pending, state: "success", reason: "complete",
@@ -243,6 +257,11 @@ test("full-flow: wait for the pinned round, accept its classified retry and repl
   const result = await fullFlow(options(c, gh, ios, { verification: { wait: 5000, every: 1 } }));
   assert.equal(result.outcome, "success");
   assert.equal(gh.latest(head)?.target_url, round);
+
+  // Even with a valid round, the legacy status cannot stand in for a new iOS test.
+  gh.api("POST", `repos/${REPOSITORY}/statuses/${head}`, { state: "success", context: CONTEXT, target_url: ABOUT });
+  assert.equal((await fullFlow(options(c, gh, [sh("ios", "exit 1")]))).outcome, "failure");
+  assert.equal(gh.latest(head)?.state, "failure");
 });
 
 test("full-flow: failed formal verification reports the failed round, even after local iOS passes", async (t) => {
@@ -286,7 +305,7 @@ test("full-flow: local Android is diagnostic even when both apps pass and the ex
   for (const script of ["true", "exit 1"]) {
     // Without IAMREAL_FULL_FLOW_AVD the emulator is already running.
     const local = [sh("android", script, { emulator: true }), ...ios];
-    const result = await fullFlow(options(c, gh, local, { force: true }));
+    const result = await fullFlow(options(c, gh, local, { localAndroid: true, force: true }));
     assert.equal(result.outcome, script === "true" ? "success" : "failure");
     assert.deepEqual(gh.writes(), []);
   }
@@ -330,13 +349,13 @@ test("full-flow: the lock's command is put before every step's, and the emulator
       return async () => writeFileSync(seen, "emulator stopped\n", { flag: "a" });
     },
   };
-  const r = await fullFlow(options(c, gh, [sh("install", `echo install >> ${seen}`), sh("android", `echo android >> ${seen}`, { emulator: true })], { lock: [lock, "run", "--"], emulator }));
+  const r = await fullFlow(options(c, gh, [sh("install", `echo install >> ${seen}`), sh("android", `echo android >> ${seen}`, { emulator: true })], { lock: [lock, "run", "--"], localAndroid: true, emulator }));
   assert.equal(r.outcome, "success");
   assert.deepEqual(readFileSync(seen, "utf8").trim().split("\n"), [`lock: run -- sh -c echo install >> ${seen}`, "install", "emulator started (true)", `lock: run -- sh -c echo android >> ${seen}`, "android", "emulator stopped"]);
 
   // An emulator that does not start: the step fails without running, and the log says why.
   const failing = { start: async () => Promise.reject(new Error("no such AVD")) };
-  const f = await fullFlow(options(c, gh, [sh("android", `echo android >> ${seen}`, { emulator: true })], { emulator: failing, force: true }));
+  const f = await fullFlow(options(c, gh, [sh("android", `echo android >> ${seen}`, { emulator: true })], { localAndroid: true, emulator: failing, force: true }));
   assert.deepEqual(f.steps.map((s) => s.state), ["failed"]);
   assert.equal(readFileSync(f.steps[0]!.log, "utf8"), "the emulator did not start: no such AVD\n");
   assert.equal(readFileSync(seen, "utf8").trim().split("\n").length, 6);

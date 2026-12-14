@@ -2038,7 +2038,7 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
       p("the push trigger is not main with the paths in test/workflows.ts");
     }
     if (pushPaths === undefined && isMap(push) && push.paths !== undefined) p("paths on push, so that a commit of main has no run");
-    else if (f === ANDROID_FLOW_WORKFLOW && !same(push, { branches: ["main"] })) p("full-flow needs every push to main");
+    else if (f === ANDROID_FLOW_WORKFLOW && !same(push, { branches: ["main"] })) p("expected the native Android push on main");
   }
   const lists = f === CHECKS_WORKFLOW ? checkPaths : CHANGES_LISTS[f];
   if (lists !== undefined) {
