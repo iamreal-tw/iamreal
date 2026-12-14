@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, describe, mock, test } from "node:test";
 import { type CardFace, type CardPage, type FaceList, ServerError } from "../src/api.ts";
-import { categoryOfFace, FaceChoosing, type NotChosen, QUIET_MS } from "../src/ui/face-choosing.ts";
+import { categoryOfFace, FaceChoosing, hasStoppedFace, type NotChosen, QUIET_MS } from "../src/ui/face-choosing.ts";
 
 const face = (code: string): CardFace => ({ code, name: `n-${code}`, credit: "島民證明提供", creditUrl: null });
 const flush = async (): Promise<void> => {
@@ -405,4 +405,15 @@ describe("choosing a face by pressing it", () => {
     await loaded;
     assert.deepEqual([c.shown, c.version], ["b", "v-b"]);
   });
+});
+
+test("the card's face is called stopped only when the list it came with leaves it out (#1690)", () => {
+  const item = (code: string) => ({ ...face(code), thumbnail: `/faces/${code}.png`, designerSeesUse: true });
+  const list: FaceList = { faces: [item("bear"), item("glass")], categories: [{ code: "popular", name: "熱門", faces: ["bear", "glass"] }], row: ["bear"] };
+  assert.equal(hasStoppedFace(list, face("fox")), true, "the card has a face the list leaves out");
+  assert.equal(hasStoppedFace(list, face("bear")), false, "a face still offered");
+  assert.equal(hasStoppedFace(list, null), false, "the face the server draws itself");
+  assert.equal(hasStoppedFace(list, undefined), false, "before the card's page tells its face");
+  assert.equal(hasStoppedFace(null, face("fox")), false, "before the list");
+  assert.equal(hasStoppedFace("unavailable", face("fox")), false, "no list to tell by");
 });

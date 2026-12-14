@@ -122,7 +122,7 @@ test("changing the login email requires a fresh code and reports an old-address 
     await verify(await readCode(second));
     assert.equal(await here(), ORIGIN + "/account");
     assert.match(await page.text("main"), /alice\.new@example\.com/);
-    const [noticeSubject] = block(COPY, "帳號與下架的信", 2);
+    const [noticeSubject] = block(COPY, "帳號的信", 2);
     assert.deepEqual((await studio.mails()).map(({ to, subject }) => [to, subject]), [[ALICE.email, noticeSubject]]);
 
     const third = "alice.final@example.com";

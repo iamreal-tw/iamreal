@@ -6,7 +6,7 @@ import { listingResult } from "../src/work-pages.ts";
 
 const at = "2026-12-05T00:00:00Z";
 const first = { code: "bear", at, series: null, picture: "faces/bear.png" };
-const current = { state: "unlisted", at, canRestore: false, by: "maintainer", reason: "review" } as const;
+const current = { state: "unlisted", at, by: "maintainer", reason: "review" } as const;
 const site = "example.org";
 const show = (current: CurrentListing) => listingResult({ result: "written", version: 2, first, current }, { site }).text;
 

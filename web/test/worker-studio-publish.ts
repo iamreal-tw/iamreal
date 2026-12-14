@@ -2,7 +2,6 @@
 import assert from "node:assert/strict";
 import { withCleanup } from "./e2e/cdp.ts";
 import { STUDIO_DESKTOP_WIDTHS } from "./studio-widths.ts";
-import { unlist } from "./worker-studio-unlist.ts";
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -14,19 +13,17 @@ import { ALICE, HOST, loads, register, studioScrollbar, waitForWorkSave, withStu
 await withStudio("worker-studio-publish", async ctx => {
   const { studio, page, ORIGIN, out, baseline, width, screens } = ctx;
   // Full-page screenshots reset the scroll position of the submission pane.
-  async function confirmation(view: "missing" | "noscript" | "rights" | "relist") {
+  async function confirmation(view: "missing" | "noscript" | "rights") {
     for (const w of STUDIO_DESKTOP_WIDTHS) {
       await width(w);
       assert.equal(await ctx.sideways(), 0);
-      const block = view === "relist" ? "center" : "end";
-      await page.eval(`document.querySelector("#work-confirm").scrollIntoView({ block: "${block}" })`);
+      await page.eval(`document.querySelector("#work-confirm").scrollIntoView({ block: "end" })`);
       // Poll from the test process: the no-script page cannot run animation callbacks.
       await page.waitFor(`(() => {
         const form = document.querySelector("#work-confirm").getBoundingClientRect();
         return form.top >= 0 && form.bottom <= innerHeight + 1;
       })()`, w + ": both checks and the publication button are visible together");
-      const name = view === "relist" ? "relist-rights" : "publish-" + view;
-      const file = `studio-${name}-${w}.png`;
+      const file = `studio-publish-${view}-${w}.png`;
       const bytes = await page.capturePng(file);
       assert.equal(bytes.readUInt32BE(16), w);
       writeFileSync(join(screens, file), bytes);
@@ -144,13 +141,12 @@ await withStudio("worker-studio-publish", async ctx => {
   await studio.setSettings({ STUDIO: settings.STUDIO });
   await reload();
   const fallback = await page.text("main");
-  assert.ok(!fallback.includes("查詢") && fallback.includes("送出下架要求"));
+  assert.ok(!fallback.includes("查詢") && fallback.includes("確認停止提供"));
   await baseline("publish-rollback", { focus: 'main a[href="/#works"]' });
   await studio.setSettings(settings);
   await reload();
   const warning = await page.text("main");
   for (const line of advice) assert.ok(warning.includes(line), line);
-  assert.ok(!warning.includes("送出下架要求"));
   assert.doesNotMatch(warning, /雜湊|查詢|來信/);
   await baseline("publish-delete", { focus: 'main a[href="/#works"]' });
   await loads(page, () => ctx.keyPress("Enter", 13));
@@ -176,10 +172,25 @@ await withStudio("worker-studio-publish", async ctx => {
   await baseline("publish-mail", { error: "[role=alert]" });
   await loads(page, () => page.click('main a[href^="/works/"]'));
   await baseline("publish-listed", { focus: 'a[href*="/faces/d-standin0"]' });
-  await unlist(ctx, settings, nextEdition, () => confirmation("relist"));
+
+  // The designer stops offering the listed face and resumes it (#1690): one
+  // confirmation each, no reason, no new grant; the back end is asked once each.
+  await studio.askedOfBackEnd();
+  const [stopButton, stopEffect] = block("studio.md", "停止提供和恢復提供");
+  const [, , , confirmStop] = block("studio.md", "停止提供和恢復提供", 1);
+  const [stoppedLine, resumeButton, , , confirmResume] = block("studio.md", "停止提供和恢復提供", 2);
+  await page.clickButton(stopButton!);
+  assert.ok((await page.text("#offering-stop")).includes(stopEffect!));
+  await loads(page, () => page.clickButton(confirmStop!));
+  assert.equal(await page.text("#offering [role=status]"), stoppedLine);
+  await page.clickButton(resumeButton!);
+  await loads(page, () => page.clickButton(confirmResume!));
+  assert.ok(!(await page.text("#offering")).includes(stoppedLine!));
+  const offered = await studio.askedOfBackEnd();
+  assert.deepEqual(offered.map(c => [c.method, c.action, c.version]), [["offer", "stop", 1], ["offer", "resume", 2]]);
 
   const [title, renameWarning, , hint, save, refused] = block("studio-publish.md", "修改作品名稱");
-  const detail = (await ctx.here()).split("?")[0]! + "?state=listed";
+  const detail = (await ctx.here()).split(/[?#]/)[0]! + "?state=listed";
   await page.goto(detail);
   await baseline("rename-entry", { focus: "#rename" });
   await loads(page, () => ctx.keyPress("Enter", 13));

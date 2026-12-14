@@ -80,7 +80,7 @@ test("a request, curation and a technical removal each disclose their category w
     const response = await admin(`/${code}/unlist`, `version=${await version(code)}&reason=${reason}&basis=private-note`);
     assert.equal(response.status, 303);
     assert.equal(response.headers.get("Location"), `/admin/faces#face-${code}`);
-    assert.deepEqual(await removal(query), { state: "unlisted", at: START.toISOString().replace(".000Z", "Z"), by: "maintainer", reason: disclosed, canRestore: false });
+    assert.deepEqual(await removal(query), { state: "unlisted", at: START.toISOString().replace(".000Z", "Z"), by: "maintainer", reason: disclosed });
   }
 });
 
@@ -99,7 +99,7 @@ test("a hold and its release are private, versioned and independent of publicati
   const down = await file();
   assert.doesNotMatch(down, /private-evidence|copyright|hold/);
   const held = await removal(query);
-  assert.deepEqual(held, { state: "unlisted", at: START.toISOString().replace(".000Z", "Z"), by: "maintainer", reason: "review", canRestore: false, restriction: "copyright" });
+  assert.deepEqual(held, { state: "unlisted", at: START.toISOString().replace(".000Z", "Z"), by: "maintainer", reason: "review", restriction: "copyright" });
   // A held face keeps its picture: no new code takes it (#1688).
   await worker.faces.sharePictures(false);
   try {
@@ -136,26 +136,24 @@ test("a hold and its release are private, versioned and independent of publicati
   assert.equal(await file(), down);
 });
 
-test("the designer got there first, a maintainer may still restrict the face without changing the removal", async () => {
+test("a face unlisted first may still be restricted without changing the removal", async () => {
   const { query } = await submit("deer");
   const path = "/deer/unlist";
   const form = `version=${await version("deer")}&reason=account_control&basis=verify`;
   assert.equal(await worker.faces.unlist("deer"), "done");
-  await worker.fetch("/__test/faces/before-reasons?actor=designer", { method: "POST", body: "deer" });
   const before = await file();
   const copy = block("studio-hold.md", "管理後台");
-  assert.ok((await (await admin("")).text()).includes(copy[8]!));
   assert.ok((await (await admin(path)).text()).includes(copy[2]!));
   const replies = await Promise.all([admin(path, form), admin(path, form)]);
   assert.deepEqual(replies.map(r => r.status).sort(), [303, 409]);
   const current = await removal(query);
-  assert.equal(current.by, "designer");
+  assert.equal(current.by, "maintainer");
+  assert.equal(current.reason, "curation");
   assert.equal(current.restriction, "account_control");
-  assert.equal(current.canRestore, false);
   assert.equal(await file(), before);
 });
 
-test("a missing actor does not turn an old reason into a hold or a right to restore", async () => {
+test("a missing actor does not turn an old reason into a hold", async () => {
   const { query } = await submit("duck");
   await worker.fetch("/__test/faces/unlist?reason=copyright", { method: "POST", body: "duck" });
   await worker.fetch("/__test/faces/before-reasons?actor=unknown", { method: "POST", body: "duck" });
@@ -163,7 +161,6 @@ test("a missing actor does not turn an old reason into a hold or a right to rest
   assert.equal(current.by, "unknown");
   assert.ok((await (await admin("")).text()).includes(block("studio-hold.md", "管理後台")[9]!));
   assert.equal(current.restriction, undefined);
-  assert.equal(current.canRestore, false);
 });
 
 test("recovery keeps the private decision with the single committed unlisting", async () => {

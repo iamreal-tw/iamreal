@@ -162,6 +162,36 @@ describe("a permit, and choosing a face with it", () => {
     assert.ok((await getPage(worker, `/p/${shortOf(card)}`)).page.includes(`card.png?v=${versionOf("black-bear", "frank", checked, answer.ordinal)}`));
   });
 
+  test("a stopped face stays on the card that has it and leaves the list; no other card can choose it, nor can the card once it changed; resumed, any card can (#1690)", async () => {
+    const [keeper, other] = [newCard(), newCard()];
+    const kept = await mustSubmit(worker, await sub(worker, keeper, root, "threads:grace"), "threads first");
+    const theOther = await mustSubmit(worker, await sub(worker, other, root, "threads:heidi"), "threads first");
+    assert.equal((await choose(keeper, kept.face_permit, "black-bear")).status, 200);
+    const listed = async () => ((await (await worker.fetch("/api/v1/faces")).json()) as { faces: { code: string }[]; categories: { faces: string[] }[] });
+    assert.ok((await listed()).faces.some((f) => f.code === "black-bear"));
+    assert.equal(await worker.faces.changeOffering("black-bear", "stop"), "done");
+    try {
+      const list = await listed();
+      assert.ok(!list.faces.some((f) => f.code === "black-bear"), "out of the faces to choose from");
+      assert.ok(list.categories.every((c) => !c.faces.includes("black-bear")), "and out of every category, popular and new ones too");
+      const checked = "2026-11-22";
+      const drawn = versionOf("black-bear", "grace", checked, kept.ordinal);
+      const { page } = await getPage(worker, `/p/${shortOf(keeper)}`);
+      assert.ok(page.includes(`<img class="face" src="/face-img/${darkSha}.png" alt="">`) && page.includes(`card.png?v=${drawn}`), "the card that has it is still drawn with it");
+      const preview = await worker.fetch(`/p/${shortOf(keeper)}/card.png?v=${drawn}`);
+      const image = readPng(new Uint8Array(await preview.arrayBuffer()));
+      assert.deepEqual([...image.rgb.subarray((343 * image.width + 865) * 3, (343 * image.width + 865) * 3 + 3)], [...DARK.spots], "so is its link preview");
+      assert.deepEqual(await choose(other, theOther.face_permit, "black-bear"), { status: 400, body: { error: "face_unknown" } }, "another card cannot choose it");
+      assert.deepEqual(await choose(keeper, kept.face_permit, "black-bear"), { status: 200, body: { card_image_version: drawn } }, "the card that has it may send it again");
+      assert.equal((await choose(keeper, kept.face_permit, "sika-deer")).status, 200);
+      assert.deepEqual(await choose(keeper, kept.face_permit, "black-bear"), { status: 400, body: { error: "face_unknown" } }, "changed, it cannot have it back");
+    } finally {
+      assert.equal(await worker.faces.changeOffering("black-bear", "resume"), "done");
+    }
+    assert.equal((await choose(other, theOther.face_permit, "black-bear")).status, 200, "resumed, any card can choose it");
+    assert.equal((await choose(keeper, kept.face_permit, "black-bear")).status, 200);
+  });
+
   test("the card state file is byte for byte that of a proof log in which the card chose nothing", async () => {
     const card = newCard();
     const cardStateFile = async (chooses: boolean): Promise<Uint8Array> => {

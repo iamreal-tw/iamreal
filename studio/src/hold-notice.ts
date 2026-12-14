@@ -16,7 +16,7 @@ export function holdNotice(current: CurrentListing, setting?: Pick<StudioSetting
   if (current.state !== "unlisted" || current.restriction === undefined) return html``;
   const { restriction } = current;
   if (restriction === "released") return html`<section><h2>已解除限制</h2>
-<p>解除限制不會自動恢復授權或上架。重新上架須重新授權。</p></section>`;
+<p>解除限制不會自動恢復授權或上架。</p></section>`;
   if (!Object.hasOwn(reasons, restriction)) return html``;
   const privacy = setting ? html`<a href="https://${setting.site}/privacy">隱私權說明</a>` : "隱私權說明";
   return html`<section><h2>暫時無法重新上架</h2>

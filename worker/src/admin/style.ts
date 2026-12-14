@@ -204,8 +204,8 @@ ol.rows > li:hover { background: var(--soft); }
 .row > .facts { grid-column: 2; color: var(--mute); font-size: var(--tool-size-small); }
 .row > .gone { color: var(--mute); }
 .mark { display: flex; flex: none; gap: 4px; }
-.mark button, #ticked button { min-width: 0; padding: 0 10px; background: var(--bg); border-color: var(--mute); color: var(--ink); font-weight: normal; }
-.mark button:hover, #ticked button:hover { background: var(--line); border-color: var(--ink); }
+.mark button { min-width: 0; padding: 0 10px; background: var(--bg); border-color: var(--mute); color: var(--ink); font-weight: normal; }
+.mark button:hover { background: var(--line); border-color: var(--ink); }
 .mark button:disabled { background: none; border-color: var(--line); color: var(--mute); cursor: default; }
 .next { display: inline-flex; align-items: center; min-height: var(--tool-control); }
 
@@ -264,7 +264,6 @@ ol.arranged img, .pick img, .now img { display: block; flex: none; width: 72px; 
 .wrong > :last-child { margin-bottom: 0; }
 /* A licence that is not the usual one: said once it is chosen. */
 .licence > .another { margin-top: 6px; color: var(--ink); font-weight: var(--weight-heading); }
-.licence:has(input[value="iamreal-only"]:checked) > .another { display: none; }
 input[type="file"] { width: 100%; min-height: var(--tool-control); font: inherit; }
 
 /* Review pages on the studio domain. */

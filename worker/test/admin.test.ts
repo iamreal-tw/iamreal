@@ -11,6 +11,10 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { MAX_FACE_ID_LENGTH } from "iamreal-protocol/face-id.ts";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { OfficialListing, Relist } from "../admin-ui/official-listing.tsx";
+import type { ListingStart, RelistStart } from "../src/admin/faces-page.ts";
 import { checkAdmins, configuredAdmins } from "../scripts/deploy-build-checks.ts";
 import { type Arrangement, type SavedArrangement, orders } from "../src/arrangement.ts";
 import { taiwanTime } from "../src/admin/time.ts";
@@ -19,6 +23,7 @@ import { FACES_CACHE, FACES_TYPE, FACES_KEY, archivedFaceKey, faceKey, facePageC
 import type { Topic } from "../src/studio-listing.ts";
 import { ADMIN, type SigningKey, accessJwt, certsOf, maintainerClaims, serviceTokenClaims, signingKey } from "./access.ts";
 import { block } from "./copy.ts";
+import { drawn, workspaceData } from "./feedback-workspace.ts";
 import { darkPicture, lightPicture, smallPicture, textChunk } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { START } from "./records.ts";
@@ -42,10 +47,12 @@ const FACES_CSP = `${ADMIN_CSP}; script-src ${ADMIN_ORIGIN}/admin/faces/app.js; 
 const FACE_LIST_CSP = `${ADMIN_CSP.replace("img-src 'self'", "img-src 'self' blob:")}; script-src ${ADMIN_ORIGIN}/admin/faces/app.js; connect-src ${ADMIN_ORIGIN}/admin/faces/list`;
 const ACCOUNTS_CSP = `${ADMIN_CSP}; script-src ${ADMIN_ORIGIN}/admin/accounts/app.js; connect-src ${ADMIN_ORIGIN}/admin/accounts/data`;
 const FEEDBACK_CSP = `${ADMIN_CSP}; script-src ${ADMIN_ORIGIN}/admin/feedback/app.js; connect-src ${ADMIN_ORIGIN}/admin/feedback ${ADMIN_ORIGIN}/admin/feedback/`;
-const workspacePolicies = new Map([["/admin/accounts", ACCOUNTS_CSP], ["/admin/faces", FACES_CSP], ["/admin/faces/list", FACE_LIST_CSP], ["/admin/face-settings", ARRANGE_CSP]]);
+// The relisting form is drawn by the faces' script and reads nothing.
+const FACE_RELIST_CSP = `${ADMIN_CSP}; script-src ${ADMIN_ORIGIN}/admin/faces/app.js`;
+const workspacePolicies = new Map([["/admin/accounts", ACCOUNTS_CSP], ["/admin/faces", FACES_CSP], ["/admin/faces/list", FACE_LIST_CSP], ["/admin/face-settings", ARRANGE_CSP], ["/admin/faces/admin-face/relist", FACE_RELIST_CSP]]);
 
 /** Every route of the admin, as `<method> <path>`: the table of src/admin/routes.ts, written out again. */
-const ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/accounts", "GET /admin/accounts/app.js", "GET /admin/accounts/app.css", "GET /admin/accounts/data", "POST /admin/accounts/data", "GET /admin/feedback", "GET /admin/feedback/app.js", "GET /admin/feedback/app.css", "POST /admin/feedback/data", "GET /admin/feedback/{name}", "GET /admin/feedback/{name}/screenshots/{n}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/{name}/delete", "POST /admin/feedback/state", "GET /admin/card-proofs", "POST /admin/card-proofs/pause", "POST /admin/card-proofs/resume", "POST /admin/card-proofs/change-reason", "GET /admin/redactions", "POST /admin/redactions/preview", "POST /admin/redactions/confirm", "POST /admin/redactions/restore", "GET /admin/display-stops", "POST /admin/display-stops/stop", "POST /admin/display-stops/resume", "POST /admin/display-stops/reply", "GET /admin/faces", "GET /admin/faces/app.js", "GET /admin/faces/app.css", "GET /admin/faces/history", "GET /admin/faces/list", "GET /admin/faces/{code}/picture", "GET /admin/faces/{code}/thumbnail", "POST /admin/faces/list", "GET /admin/faces/{code}/unlist", "POST /admin/faces/{code}/unlist", "GET /admin/faces/{code}/relist", "POST /admin/faces/{code}/relist", "GET /admin/face-settings", "GET /admin/face-settings/app.js", "GET /admin/face-settings/app.css", "GET /admin/face-settings/data", "POST /admin/face-settings/data", "POST /admin/face-settings/category/submissions", "POST /admin/face-settings/faces/add", "POST /admin/face-settings/faces/move", "POST /admin/face-settings/faces/drop", "POST /admin/face-settings/series", "POST /admin/face-settings/default", "GET /admin/patrol", "GET /admin/patrol/image", "POST /admin/patrol"];
+const ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/accounts", "GET /admin/accounts/app.js", "GET /admin/accounts/app.css", "GET /admin/accounts/data", "POST /admin/accounts/data", "GET /admin/feedback", "GET /admin/feedback/app.js", "GET /admin/feedback/app.css", "POST /admin/feedback/data", "GET /admin/feedback/{name}", "GET /admin/feedback/{name}/screenshots/{n}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/state", "GET /admin/card-proofs", "POST /admin/card-proofs/pause", "POST /admin/card-proofs/resume", "POST /admin/card-proofs/change-reason", "GET /admin/redactions", "POST /admin/redactions/preview", "POST /admin/redactions/confirm", "POST /admin/redactions/restore", "GET /admin/display-stops", "POST /admin/display-stops/stop", "POST /admin/display-stops/resume", "POST /admin/display-stops/reply", "GET /admin/faces", "GET /admin/faces/app.js", "GET /admin/faces/app.css", "GET /admin/faces/history", "GET /admin/faces/list", "GET /admin/faces/{code}/picture", "GET /admin/faces/{code}/thumbnail", "POST /admin/faces/list", "GET /admin/faces/{code}/unlist", "POST /admin/faces/{code}/unlist", "GET /admin/faces/{code}/relist", "POST /admin/faces/{code}/relist", "GET /admin/face-settings", "GET /admin/face-settings/app.js", "GET /admin/face-settings/app.css", "GET /admin/face-settings/data", "POST /admin/face-settings/data", "POST /admin/face-settings/category/submissions", "POST /admin/face-settings/faces/add", "POST /admin/face-settings/faces/move", "POST /admin/face-settings/faces/drop", "POST /admin/face-settings/series", "POST /admin/face-settings/default", "GET /admin/patrol", "GET /admin/patrol/image", "POST /admin/patrol"];
 
 /** The routes the AI may ask, by the admin's service token (ADR-0041, the table of "AI 用 service token 進來"): every other is the maintainers' only. */
 const AI_ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/feedback", "GET /admin/feedback/{name}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/state"];
@@ -133,7 +140,6 @@ const methodOf = (route: string): string => route.slice(0, route.indexOf(" "));
 /** The body a route that changes something is sent, to do what it does; `{name}` is the feedback's name. */
 const BODIES: Readonly<Record<string, string>> = {
   "POST /admin/feedback/{name}/state": "state=pending&issues=12&replied=yes",
-  "POST /admin/feedback/{name}/delete": "confirm=yes",
   "POST /admin/feedback/state": "name={name}&state=wontfix",
   // These POSTs only preview. readyFor prepares the switch independently for each route.
   "POST /admin/card-proofs/pause": "reason=test",
@@ -246,7 +252,7 @@ async function readyFor(route: string): Promise<void> {
 const dataFiles = async (): Promise<string[]> => (await worker.files()).map((f) => `${f.key} ${Buffer.from(f.bytes).toString("base64")}`);
 
 /** The status each route answers a maintainer with, when what it is asked for is there. */
-const ANSWERED: Readonly<Record<string, number>> = { "GET /admin/accounts": 200, "GET /admin/accounts/app.js": 200, "GET /admin/accounts/app.css": 200, "GET /admin/accounts/data": 200, "POST /admin/accounts/data": 400, "GET /": 303, "GET /admin/": 200, "GET /admin/admin.css": 200, "GET /admin/feedback": 200, "GET /admin/feedback/app.js": 200, "GET /admin/feedback/app.css": 200, "POST /admin/feedback/data": 204, "GET /admin/feedback/{name}": 200, "GET /admin/feedback/{name}/screenshots/{n}": 200, "POST /admin/feedback/{name}/state": 303, "POST /admin/feedback/{name}/delete": 303, "POST /admin/feedback/state": 303, "GET /admin/card-proofs": 200, "POST /admin/card-proofs/pause": 200, "POST /admin/card-proofs/resume": 200, "POST /admin/card-proofs/change-reason": 200, "GET /admin/redactions": 200, "POST /admin/redactions/preview": 400, "POST /admin/redactions/confirm": 400, "POST /admin/redactions/restore": 400, "GET /admin/display-stops": 200, "POST /admin/display-stops/stop": 400, "POST /admin/display-stops/resume": 400, "POST /admin/display-stops/reply": 400, "GET /admin/faces": 200, "GET /admin/faces/app.js": 200, "GET /admin/faces/app.css": 200, "GET /admin/faces/history": 400, "GET /admin/faces/list": 200, "GET /admin/faces/{code}/unlist": 200, "GET /admin/face-settings": 200, "GET /admin/face-settings/app.js": 200, "GET /admin/face-settings/app.css": 200, "GET /admin/face-settings/data": 200, "POST /admin/face-settings/data": 400, "GET /admin/faces/{code}/thumbnail": 200, "GET /admin/faces/{code}/relist": 200, "POST /admin/face-settings/category/submissions": 303, "POST /admin/face-settings/faces/add": 303, "POST /admin/face-settings/faces/move": 303, "POST /admin/face-settings/faces/drop": 303, "GET /admin/faces/{code}/picture": 200, "POST /admin/faces/list": 200, "POST /admin/faces/{code}/unlist": 303, "POST /admin/faces/{code}/relist": 303, "POST /admin/face-settings/series": 303, "POST /admin/face-settings/default": 303, "GET /admin/patrol": 200, "GET /admin/patrol/image": 404, "POST /admin/patrol": 400 };
+const ANSWERED: Readonly<Record<string, number>> = { "GET /admin/accounts": 200, "GET /admin/accounts/app.js": 200, "GET /admin/accounts/app.css": 200, "GET /admin/accounts/data": 200, "POST /admin/accounts/data": 400, "GET /": 303, "GET /admin/": 200, "GET /admin/admin.css": 200, "GET /admin/feedback": 200, "GET /admin/feedback/app.js": 200, "GET /admin/feedback/app.css": 200, "POST /admin/feedback/data": 204, "GET /admin/feedback/{name}": 200, "GET /admin/feedback/{name}/screenshots/{n}": 200, "POST /admin/feedback/{name}/state": 303, "POST /admin/feedback/state": 303, "GET /admin/card-proofs": 200, "POST /admin/card-proofs/pause": 200, "POST /admin/card-proofs/resume": 200, "POST /admin/card-proofs/change-reason": 200, "GET /admin/redactions": 200, "POST /admin/redactions/preview": 400, "POST /admin/redactions/confirm": 400, "POST /admin/redactions/restore": 400, "GET /admin/display-stops": 200, "POST /admin/display-stops/stop": 400, "POST /admin/display-stops/resume": 400, "POST /admin/display-stops/reply": 400, "GET /admin/faces": 200, "GET /admin/faces/app.js": 200, "GET /admin/faces/app.css": 200, "GET /admin/faces/history": 400, "GET /admin/faces/list": 200, "GET /admin/faces/{code}/unlist": 200, "GET /admin/face-settings": 200, "GET /admin/face-settings/app.js": 200, "GET /admin/face-settings/app.css": 200, "GET /admin/face-settings/data": 200, "POST /admin/face-settings/data": 400, "GET /admin/faces/{code}/thumbnail": 200, "GET /admin/faces/{code}/relist": 200, "POST /admin/face-settings/category/submissions": 303, "POST /admin/face-settings/faces/add": 303, "POST /admin/face-settings/faces/move": 303, "POST /admin/face-settings/faces/drop": 303, "GET /admin/faces/{code}/picture": 200, "POST /admin/faces/list": 200, "POST /admin/faces/{code}/unlist": 303, "POST /admin/faces/{code}/relist": 303, "POST /admin/face-settings/series": 303, "POST /admin/face-settings/default": 303, "GET /admin/patrol": 200, "GET /admin/patrol/image": 404, "POST /admin/patrol": 400 };
 
 test("the admin's table of routes is the one this test goes through", () => {
   assert.deepEqual(
@@ -332,7 +338,6 @@ describe("the frame every page is in", () => {
       ["/admin/faces/nobody/unlist", 404, ["卡面"], post],
       // Refused: a form that is not right, a form that is not one, and one another site sent.
       [`/admin/feedback/${name}/state`, 400, ["回饋"], post],
-      [`/admin/feedback/${name}/delete`, 400, ["回饋"], post],
       [`/admin/feedback/${name}/state`, 400, ["回饋"], { ...post, headers: { "Content-Type": "text/plain" } }],
       ["/admin/card-proofs/pause", 400, ["過卡"], post],
       ["/admin/face-settings/faces/add", 400, ["分類和排列"], { method: "POST", body: "face=nobody" }],
@@ -558,7 +563,7 @@ describe("the overview", () => {
       // A list read failure still leaves the workspace and offers a retry.
       const list = await ask("/admin/feedback");
       assert.equal(list.status, 200);
-      assert.ok((await list.text()).includes(block("admin.md", "回饋清單與逐筆處理")[3]!));
+      assert.ok((await drawn(await list.text())).includes(block("admin.md", "回饋清單與逐筆處理")[3]!));
     } finally {
       await worker.failConnectionLog(false);
     }
@@ -873,9 +878,9 @@ describe("the team domain's keys", () => {
   });
 });
 
-/** The text of a page, as a maintainer reads it: the tags taken out, the entities read. */
+/** The text of a page, as a maintainer reads it: the tags taken out, the entities read, those `html` writes and those React does. */
 const visible = (body: string): string =>
-  body.replace(/<[^>]*>/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#34;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
+  body.replace(/<[^>]*>/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&(#34|quot);/g, '"').replace(/&(#39|#x27);/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ");
 
 describe("a feedback is shown as text", () => {
   const MARKUP = `<script>alert(1)</script><img src=x onerror=alert(2)><b>bold</b> **md** "quoted" 'single' & amp`;
@@ -888,11 +893,15 @@ describe("a feedback is shown as text", () => {
     for (const path of [`/admin/feedback/${name}`, "/admin/feedback", "/admin/"]) {
       const res = await ask(path);
       assert.equal(res.status, 200);
-      const body = await res.text();
-      assert.deepEqual(body.match(/<script[^>]*>[\s\S]*?<\/script>/gi) ?? [], path === "/admin/" ? [] : ['<script defer src="/admin/feedback/app.js"></script>']);
-      assert.ok(!/<img/i.test(body), `${path} has an <img>`);
-      assert.ok(!/<b>bold/i.test(body), `${path} has the <b>`);
-      assert.ok(!/<i>web/i.test(body), `${path} has the <i>`);
+      // As the Worker sends it, with the workspace's data, and as the admin's script draws it.
+      const sent = await res.text();
+      const body = await drawn(sent);
+      for (const page of [sent, body]) {
+        assert.deepEqual(page.match(/<script[^>]*>[\s\S]*?<\/script>/gi) ?? [], path === "/admin/" ? [] : ['<script defer src="/admin/feedback/app.js"></script>']);
+        assert.ok(!/<img/i.test(page), `${path} has an <img>`);
+        assert.ok(!/<b>bold/i.test(page), `${path} has the <b>`);
+        assert.ok(!/<i>web/i.test(page), `${path} has the <i>`);
+      }
       // The list and the overview show the first 80 characters.
       assert.ok(visible(body).includes(path !== `/admin/feedback/${name}` ? [...MARKUP].slice(0, 80).join("") : MARKUP), `${path} does not show the text as it is`);
       if (path === `/admin/feedback/${name}`) {
@@ -909,7 +918,7 @@ describe("a feedback is shown as text", () => {
     const day = time.toISOString().slice(0, 10);
     const name = `${day}T01:02:04Z-0123456789abcdee`;
     await worker.putInConnectionLogBucket(`feedback/${day}/${name}.json`, `${JSON.stringify({ received: `${day}T01:02:04Z`, message: "提醒沒有響", email: null, device: { client: "ios", os_version: "18.1", app_version: "2026.11.30", app_build: "1000042", model: "iPhone15,2" } })}\n`);
-    const body = await (await ask(`/admin/feedback/${name}`)).text();
+    const body = await drawn(await (await ask(`/admin/feedback/${name}`)).text());
     assert.ok(visible(body).includes("app 版本 2026.11.30（1000042） 手機型號 iPhone15,2"), visible(body));
     assert.ok(!visible(body).includes("build"), visible(body));
   });
@@ -921,14 +930,14 @@ describe("a feedback is shown as text", () => {
     try {
       const response = await ask(path);
       assert.equal(response.status, 503);
-      const body = await response.text();
+      const body = await drawn(await response.text());
       const words = block("admin.md", "回饋清單與逐筆處理");
       assert.ok(body.includes(words[4]!));
       assert.ok(body.includes(`href="${path}">${words[6]}</a>`));
     } finally {
       await worker.failConnectionLog(false);
     }
-    assert.match(await (await ask(path)).text(), /<pre class="message">hello<\/pre>/);
+    assert.match(await drawn(await (await ask(path)).text()), /<pre class="message">hello<\/pre>/);
   });
 
   test("workspaces have only their own scripts and the admin uses local resources", async () => {
@@ -947,7 +956,7 @@ describe("a feedback is shown as text", () => {
 describe("a feedback's screenshots", () => {
   test("are on its page in the order they were sent, each answered as the type it was taken as, with nosniff, as it was sent", async () => {
     const name = await sendFeedback("看圖", {}, [png, jpeg]);
-    const body = await (await ask(`/admin/feedback/${name}`)).text();
+    const body = await drawn(await (await ask(`/admin/feedback/${name}`)).text());
     const shown = [...body.matchAll(/<img [^>]*src="([^"]*)"/g)].map((m) => m[1]);
     assert.deepEqual(shown, [`/admin/feedback/${name}/screenshots/1`, `/admin/feedback/${name}/screenshots/2`]);
     for (const [n, shot] of [[1, png], [2, jpeg]] as const) {
@@ -963,7 +972,7 @@ describe("a feedback's screenshots", () => {
 
   test("a feedback with none says so, and has no picture", async () => {
     const name = await sendFeedback("沒有圖");
-    const body = await (await ask(`/admin/feedback/${name}`)).text();
+    const body = await drawn(await (await ask(`/admin/feedback/${name}`)).text());
     assert.ok(!/<img/i.test(body));
     assert.ok(visible(body).includes("截圖 沒有附"), visible(body));
   });
@@ -995,8 +1004,8 @@ describe("marking a feedback", () => {
     for (const changed of changes) assert.equal(changed.status, 204, await changed.text());
     assert.deepEqual(JSON.parse((await marksIn(first!))!), { state: "done", issues: [1542], replied: true });
     assert.deepEqual(JSON.parse((await marksIn(second!))!), { state: "pending", issues: [], replied: false });
-    assert.deepEqual(linked(await (await ask("/admin/feedback")).text()), [second]);
-    assert.match(await (await ask(`/admin/feedback/${first}`)).text(), /feedback 0/);
+    assert.deepEqual(linked(await drawn(await (await ask("/admin/feedback")).text())), [second]);
+    assert.match(await drawn(await (await ask(`/admin/feedback/${first}`)).text()), /feedback 0/);
   });
 
   test("expiry is visible and a removed case rejects writes through the workspace", async () => {
@@ -1005,10 +1014,10 @@ describe("marking a feedback", () => {
     const received = time;
     time = new Date(received.getTime() + 89.5 * 86_400_000);
     await worker.setClock(time);
-    assert.ok((await (await ask(`/admin/feedback/${name}`)).text()).includes(words[8]!));
+    assert.ok((await drawn(await (await ask(`/admin/feedback/${name}`)).text())).includes(words[8]!));
     time = new Date(received.getTime() + 91 * 86_400_000);
     await worker.setClock(time);
-    const expired = await (await ask(`/admin/feedback/${name}`)).text();
+    const expired = await drawn(await (await ask(`/admin/feedback/${name}`)).text());
     assert.ok(expired.includes(words[9]!));
     assert.ok(!expired.includes("今天刪除"));
     const update = (field: string, value: string) => ask("/admin/feedback/data", {
@@ -1036,12 +1045,12 @@ describe("marking a feedback", () => {
     assert.equal(state.text, `${JSON.stringify({ state: "pending", issues: [12, 34, 56], replied: true })}\n`);
     assert.deepEqual(after.map((o) => o.key).sort(), [own.key, state.key].sort());
 
-    const page = visible(await (await ask(`/admin/feedback/${name}`)).text());
+    const page = visible(await drawn(await (await ask(`/admin/feedback/${name}`)).text()));
     assert.ok(page.includes("待處理 · issue #12 #34 #56 · 已回覆"), page);
-    const body = await (await ask(`/admin/feedback/${name}`)).text();
-    assert.ok(body.includes(`value="pending" checked`));
+    const body = await drawn(await (await ask(`/admin/feedback/${name}`)).text());
+    assert.match(body, /role="radio" aria-checked="true"[^>]* value="pending"/);
     assert.match(body, /href="https:\/\/github\.com\/iamreal-tw\/iamreal\/issues\/34"/);
-    assert.ok(body.includes(`name="replied" value="yes" checked`));
+    assert.match(body, /role="checkbox" aria-checked="true"[^>]* id="replied"/);
 
     // And back: no issue, not replied, done.
     assert.equal((await ask(`/admin/feedback/${name}/state`, { method: "POST", body: "state=done&issues=" })).status, 303);
@@ -1066,7 +1075,7 @@ describe("marking a feedback", () => {
     const name = `${time.toISOString().slice(0, 10)}T01:02:03Z-0123456789abcdef`;
     assert.equal((await ask(`/admin/feedback/${name}`)).status, 404);
     assert.equal((await ask(`/admin/feedback/${name}/state`, { method: "POST", body: "state=done" })).status, 404);
-    assert.equal((await ask(`/admin/feedback/${name}/delete`, { method: "POST", body: "confirm=yes" })).status, 404);
+    assert.equal((await ask("/admin/feedback/data", { method: "POST", body: new URLSearchParams({ name, delete: "yes" }) })).status, 404);
     assert.deepEqual(await worker.connectionLog(), []);
   });
 });
@@ -1099,10 +1108,18 @@ describe("marking on the list", () => {
   test("each row has a button for 不處理, 待處理 and 處理完, the one it is already not to be pressed; on the overview too", async () => {
     const [first, second] = await feedbackIn(["new", "pending"]);
     const ofRow = (body: string, name: string): ReturnType<typeof forms>[number] => forms(body).find((f) => f.fields.some(([k, v]) => k === "name" && v === name))!;
-    const all = await (await ask("/admin/feedback?show=all")).text();
-    assert.deepEqual(ofRow(all, first!), { id: undefined, fields: [["show", "all"], ["name", first!]], buttons: ["wontfix 不處理", "pending 待處理", "done 處理完"] });
-    assert.deepEqual(ofRow(all, second!).buttons, ["wontfix 不處理", "pending disabled 待處理", "done 處理完"]);
-    assert.deepEqual(ofRow(await (await ask("/admin/")).text(), first!).fields, [["show", "overview"], ["name", first!]]);
+    // In the list the script sends a row's name with where the list is (feedback-workspace.tsx, `where`); in the overview, the row's own form does.
+    const buttons = (body: string, name: string): string[] =>
+      [.../<div class="marking" data-case="([^"]+)">([\s\S]*?)<\/div>/g[Symbol.matchAll](body)].filter((m) => m[1] === name)
+        .flatMap((m) => [...m[2]!.matchAll(/<button[^>]* value="([^"]+)"( disabled="")?[^>]*>([^<]*)<\/button>/g)].map((b) => `${b[1]}${b[2] ? " disabled" : ""} ${b[3]}`));
+    const sent = await (await ask("/admin/feedback?show=all")).text();
+    const all = await drawn(sent);
+    assert.deepEqual(workspaceData(sent)!.list.where, { show: "all" });
+    assert.deepEqual(buttons(all, first!), ["wontfix 不處理", "pending 待處理", "done 處理完"]);
+    assert.deepEqual(buttons(all, second!), ["wontfix 不處理", "pending disabled 待處理", "done 處理完"]);
+    const overview = await (await ask("/admin/")).text();
+    assert.deepEqual(ofRow(overview, first!), { id: undefined, fields: [["show", "overview"], ["name", first!]], buttons: ["wontfix 不處理", "pending 待處理", "done 處理完"] });
+    assert.deepEqual(ofRow(overview, second!).buttons, ["wontfix 不處理", "pending disabled 待處理", "done 處理完"]);
   });
 
   test("marks the one, and leads back to the filter and the page it was on, or to the overview; its issues and whether it was replied to stay", async () => {
@@ -1124,21 +1141,23 @@ describe("marking on the list", () => {
     for (const path of [`/admin/feedback?show=all&${done}`, `/admin/?${done}`]) {
       const res = await ask(path);
       assert.equal(res.status, 200, path);
-      assert.ok(visible(await res.text()).includes("1 份標成「處理完」。"), path);
+      assert.ok(visible(await drawn(await res.text())).includes("1 份標成「處理完」。"), path);
     }
   });
 
   test("several are ticked and marked 不處理 at once, with one button; those that are not there are skipped, and the list says how many of each", async () => {
     const names = await feedbackIn(["new", "pending", "new"]);
-    const body = await (await ask("/admin/feedback")).text();
-    const batch = forms(body).find((f) => f.id !== undefined)!;
-    assert.deepEqual(batch, { id: "ticked", fields: [["show", "open"]], buttons: ["wontfix 把勾選的標成不處理"] });
-    assert.deepEqual([...body.matchAll(/<input type="checkbox" form="ticked" name="name" value="([^"]+)"/g)].map((m) => m[1]), [...names].reverse());
+    const sent = await (await ask("/admin/feedback")).text();
+    const body = await drawn(sent);
+    // The button sends the names ticked with where the list is (feedback-workspace.tsx, `where`).
+    assert.deepEqual(workspaceData(sent)!.list.where, { show: "open" });
+    assert.match(body, /<form id="ticked"><button[^>]*>把勾選的標成不處理<\/button><\/form>/);
+    assert.deepEqual([...body.matchAll(/<label class="tick"><button type="button" role="checkbox"[\s\S]*?<\/label><a class="row" href="[^"]*" data-case="([^"]+)"/g)].map((m) => m[1]), [...names].reverse());
 
     const gone = `${time.toISOString().slice(0, 10)}T01:02:03Z-0123456789abcdef`;
     const res = await markSeveral([["show", "open"], ["name", names[0]!], ["name", gone], ["name", names[2]!], ["name", names[0]!], ["name", "../x"], ["state", "wontfix"]]);
     assert.deepEqual([res.status, res.headers.get("location")], [303, "/admin/feedback?state=wontfix&marked=2&missing=2"]);
-    const after = await (await ask(res.headers.get("location")!)).text();
+    const after = await drawn(await (await ask(res.headers.get("location")!)).text());
     assert.deepEqual(linked(after), [names[1]]);
     assert.ok(visible(after).includes("2 份標成「不處理」，2 份找不到。"), visible(after));
     for (const name of [names[0]!, names[2]!]) assert.equal(await marksIn(name), `${JSON.stringify({ state: "wontfix", issues: [], replied: false })}\n`);
@@ -1170,15 +1189,16 @@ describe("marking on the list", () => {
   test("a page after the first whose rows were all marked out of the filter: the filter's first page, not an empty one", async () => {
     const [first, second] = await feedbackIn(["new", "new"]);
     const res = await markSeveral([["show", "new"], ["after", first!], ["name", second!], ["state", "wontfix"]]);
-    const body = await (await ask(res.headers.get("location")!)).text();
+    const sent = await (await ask(res.headers.get("location")!)).text();
+    const body = await drawn(sent);
     assert.deepEqual(linked(body), [first]);
     assert.ok(visible(body).includes("1 份標成「不處理」。"));
-    assert.ok(!body.includes('name="after"'), "what is marked from here leads back to the first page");
+    assert.deepEqual(workspaceData(sent)!.list.where, { show: "new" }, "what is marked from here leads back to the first page");
   });
 
   test("what the address says was marked is only a state and two numbers: anything else is not shown", async () => {
     await feedbackIn(["new"]);
-    for (const query of ["state=closed&marked=1&missing=0", "state=done&marked=x&missing=0", "state=done&marked=1", "state=done&marked=1&missing=%3Cb%3E"]) assert.ok(!(await (await ask(`/admin/feedback?${query}`)).text()).includes("份標成"), query);
+    for (const query of ["state=closed&marked=1&missing=0", "state=done&marked=x&missing=0", "state=done&marked=1", "state=done&marked=1&missing=%3Cb%3E"]) assert.ok(!(await drawn(await (await ask(`/admin/feedback?${query}`)).text())).includes("份標成"), query);
   });
 });
 
@@ -1189,7 +1209,7 @@ describe("from one feedback to the next", () => {
     after: /<a[^>]* href="([^"]+)">下一則<\/a>/.exec(body)?.[1],
     back: /<a class="back" href="([^"]+)">/.exec(body)?.[1],
   });
-  const pageOf = async (path: string): Promise<string> => (await ask(path)).text();
+  const pageOf = async (path: string): Promise<string> => drawn(await (await ask(path)).text());
 
   test("上一則 and 下一則 are the ones of the filter it was opened from; the rows lead to it with the filter", async () => {
     const [a, b, c, d] = await feedbackIn(["new", "pending", "done", "new"]);
@@ -1235,7 +1255,7 @@ describe("the list", () => {
     time = new Date(time.getTime() + 10 * 24 * 3_600_000);
     await worker.setClock(time);
     const shown = async (query: string): Promise<string[]> => {
-      const body = await (await ask(`/admin/feedback${query}`)).text();
+      const body = await drawn(await (await ask(`/admin/feedback${query}`)).text());
       return linked(body);
     };
     assert.deepEqual(await shown(""), [names.pending, names.new]);
@@ -1244,7 +1264,7 @@ describe("the list", () => {
     assert.deepEqual(await shown("?show=all"), [names.done, names.wontfix, names.pending, names.new]);
     assert.equal((await ask("/admin/feedback?show=closed")).status, 404);
 
-    const page = visible(await (await ask("/admin/feedback")).text());
+    const page = visible(await drawn(await (await ask("/admin/feedback")).text()));
     assert.ok(page.includes("新的和待處理：2 份"), page);
   });
 
@@ -1260,7 +1280,7 @@ describe("the list", () => {
     const bare = `${day}T18:30:00Z-0123456789abcdef`;
     await worker.putInConnectionLogBucket(`feedback/${day}/${bare}.json`, `${JSON.stringify({ received: `${day}T18:30:00Z`, message: "no client", email: null, device: {} })}\n`);
     for (const path of ["/admin/feedback", "/admin/"]) {
-      const body = await (await ask(path)).text();
+      const body = await drawn(await (await ask(path)).text());
       const page = visible(body);
       assert.ok(page.includes(`待處理 the button does nothing ${next} 02:30 · iOS · 截圖 2 張 · 有留 email · issue #12 #34 · 已回覆 · 還有 90 天刪除`), page);
       assert.ok(page.includes(`新的 hello ${next} 02:30 · Android · 還有 90 天刪除`), page);
@@ -1268,7 +1288,7 @@ describe("the list", () => {
       assert.ok(page.includes("時間是台灣時間"), page);
       assert.ok(!body.includes("alice@example.com"), "the address itself is on the feedback's own page only");
     }
-    const one = visible(await (await ask(`/admin/feedback/${full}`)).text());
+    const one = visible(await drawn(await (await ask(`/admin/feedback/${full}`)).text()));
     assert.ok(one.includes(`${next} 02:30 台灣時間 收到的回饋`), one);
     // 90 days after it was received, the day in Taiwan.
     const deleted = new Date(Date.parse(`${next}T00:00:00Z`) + 90 * 24 * 3_600_000).toISOString().slice(0, 10);
@@ -1278,7 +1298,7 @@ describe("the list", () => {
   test("no page of the admin has a time in UTC but what it says of the public file", async () => {
     const name = await sendFeedback("hello");
     for (const path of ["/admin/", "/admin/feedback", `/admin/feedback/${name}`]) {
-      const page = visible(await (await ask(path)).text());
+      const page = visible(await drawn(await (await ask(path)).text()));
       assert.doesNotMatch(page, /UTC/, path);
       assert.match(page, /台灣時間/, path);
     }
@@ -1288,19 +1308,19 @@ describe("the list", () => {
     const day = time.toISOString().slice(0, 10);
     const names = Array.from({ length: 51 }, (_, i) => `${day}T00:${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}Z-${i.toString(16).padStart(16, "0")}`);
     for (const n of names) await worker.putInConnectionLogBucket(`feedback/${day}/${n}.json`, `${JSON.stringify({ received: `${n.slice(0, 19)}Z`, message: n, email: null, device: {} })}\n`);
-    const first = await (await ask("/admin/feedback")).text();
+    const first = await drawn(await (await ask("/admin/feedback")).text());
     const shown = linked(first);
     assert.deepEqual(shown, names.slice(1).reverse());
     const next = /href="(\/admin\/feedback\?before=[^"]+)">下一頁/.exec(first)?.[1];
     assert.ok(next !== undefined);
-    const second = await (await ask(next.replace(/&amp;/g, "&"))).text();
+    const second = await drawn(await (await ask(next.replace(/&amp;/g, "&"))).text());
     assert.deepEqual(linked(second), names.slice(0, 1));
     assert.ok(!second.includes("下一頁"));
-    const oldLink = await (await ask(`/admin/feedback?after=${names[48]}`)).text();
+    const oldLink = await drawn(await (await ask(`/admin/feedback?after=${names[48]}`)).text());
     assert.deepEqual(linked(oldLink), names.slice(-2).reverse());
     await worker.failConnectionLog("list");
     try {
-      const unavailable = await (await ask(next)).text();
+      const unavailable = await drawn(await (await ask(next)).text());
       assert.ok(unavailable.includes(`href="${next}">${block("admin.md", "回饋清單與逐筆處理")[6]}`));
     } finally {
       await worker.failConnectionLog(false);
@@ -1313,20 +1333,12 @@ describe("deleting a feedback early", () => {
     const keep = await sendFeedback("keep me");
     const name = await sendFeedback("delete me", { email: "alice@example.com" }, [png, jpeg]);
     assert.equal((await ask(`/admin/feedback/${name}/state`, { method: "POST", body: "state=pending&issues=7" })).status, 303);
-    const res = await ask(`/admin/feedback/${name}/delete`, { method: "POST", body: "confirm=yes" });
-    assert.equal(res.status, 303);
-    assert.equal(res.headers.get("location"), "/admin/feedback");
+    const res = await ask("/admin/feedback/data", { method: "POST", body: new URLSearchParams({ name, delete: "yes" }) });
+    assert.equal(res.status, 204, await res.text());
     assert.deepEqual((await worker.connectionLog()).map((o) => o.key), [`feedback/${keep.slice(0, 10)}/${keep}.json`]);
     assert.equal((await ask(`/admin/feedback/${name}`)).status, 404);
     assert.equal((await ask(`/admin/feedback/${name}/screenshots/1`)).status, 404);
-    assert.ok(!(await (await ask("/admin/feedback?show=all")).text()).includes(name));
-  });
-
-  test("without the box ticked: 400, and nothing is deleted", async () => {
-    const name = await sendFeedback("hello");
-    const before = await worker.connectionLog();
-    for (const body of ["", "confirm=no"]) assert.equal((await ask(`/admin/feedback/${name}/delete`, { method: "POST", body })).status, 400);
-    assert.deepEqual(await worker.connectionLog(), before);
+    assert.ok(!(await drawn(await (await ask("/admin/feedback?show=all")).text())).includes(name));
   });
 });
 
@@ -1362,6 +1374,13 @@ describe("the pages of faces", () => {
   const post = (path: string, body = ""): Promise<Response> => ask(path, { method: "POST", body });
   const facePage = async (): Promise<string> => (await ask("/admin/faces")).text();
   const listPage = async (): Promise<string> => (await ask("/admin/faces/list")).text();
+  /** What a page hands the form it draws in the browser (faces-page.ts, `data-start`). */
+  const startOf = <T>(page: string): T => JSON.parse(page.match(/ data-start="([^"]*)"/)![1]!
+    .replace(/&#34;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")) as T;
+  /** The form that lists a face, as the browser draws it from what its page hands it (admin-ui/official-listing.tsx). */
+  const drawnListing = (page: string): string => renderToStaticMarkup(createElement(OfficialListing, { start: startOf<ListingStart>(page) }));
+  /** The form that lists a face again, the same way. */
+  const drawnRelist = (page: string): string => renderToStaticMarkup(createElement(Relist, { start: startOf<RelistStart>(page) }));
   const arrangePage = async (): Promise<string> => (await ask("/admin/face-settings")).text();
   const listFile = async (): Promise<string> => new TextDecoder().decode((await worker.files(FACES_KEY))[0]?.bytes ?? new Uint8Array());
   before(() => readyFaces("GET /admin/faces"));
@@ -1450,7 +1469,7 @@ describe("the pages of faces", () => {
     const ink = await facePage();
     assert.ok(ink.includes(`${dark} · ${plain}`) && ink.includes(licence.replace("{授權}", only!)));
     // The form offers the three licences, and the one chosen until another is, is this service's own (#943): a face this project provides is not listed under the repository's by an oversight.
-    assert.deepEqual([...(await listPage()).matchAll(/<input type="radio" name="licence" value="([^"]+)" required( checked)?>/g)].map((m) => [m[1], m[2] !== undefined]), [["iamreal-only", true], ["repository", false], ["face-terms", false]]);
+    assert.deepEqual([...drawnListing(await listPage()).matchAll(/<input type="radio"[^>]* required=""[^>]* name="licence"( checked="")? value="([^"]+)"/g)].map((m) => [m[2], m[1] !== undefined]), [["iamreal-only", true], ["repository", false], ["face-terms", false]]);
     assert.ok((await listFile()).split("\n").find((l) => l.includes('"code":"ink-shade"'))!.includes('"licence":"iamreal-only"'));
     const face = (await worker.faces.now()).faces.find((f) => f.code === "from-form")!;
     assert.deepEqual({ ...face, sha256: "", listedAt: "" }, { code: "from-form", name: "<b>台灣黑熊</b>", credit: "某某 & 某某", creditUrl: "https://example.com/?a=1&b=2", ink: "light", shade: "light", licence: "face-terms", designer: "official", series: null, sha256: "", listedAt: "", unlistedAt: null });
@@ -1463,7 +1482,7 @@ describe("the pages of faces", () => {
   });
 
   test("a face listed with no code gets the one the server made, and the page shows it", async () => {
-    assert.match(await listPage(), /<input type="text" name="code" value="" maxlength="11" autocomplete="off">/, "the code may be left empty, and is 11 characters at the most");
+    assert.match(drawnListing(await listPage()), /<input type="text"[^>]* autoComplete="off" maxLength="11" name="code" value=""\/>/, "the code may be left empty, and is 11 characters at the most");
     const res = await publish({ code: "", name: "沒有填代號的卡面" });
     const face = (await worker.faces.now()).faces.find((f) => f.name === "沒有填代號的卡面")!;
     assert.match(face.code, /^d-[a-z0-9]{8}$/);
@@ -1478,7 +1497,8 @@ describe("the pages of faces", () => {
     const refused = async (res: Response, status: number, says: string): Promise<void> => {
       const page = await res.text();
       assert.equal(res.status, status, page);
-      assert.ok(page.includes("<strong>沒有上架。</strong>") && page.includes(says) && page.includes(block("admin.md", "官方卡面上架與重新上架", 1).at(-1)!) && page.includes('action="/admin/faces/list"'), `${says}: ${page.slice(page.indexOf("<main>"))}`);
+      const form = drawnListing(page);
+      assert.ok(form.includes("<strong>沒有上架。</strong>") && form.includes(says) && form.includes(block("admin.md", "官方卡面上架與重新上架", 1).at(-1)!) && form.includes('action="/admin/faces/list"'), `${says}: ${page.slice(page.indexOf("<main>"))}`);
     };
     await refused(await list({}, small), 400, "圖要是 2022 × 1276 像素。");
     await refused(await list({}, new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])), 400, "圖檔不是 PNG。");
@@ -1508,8 +1528,9 @@ describe("the pages of faces", () => {
     const res = await list({ code: "", name: "另一張" }, picture);
     const page = await res.text();
     assert.equal(res.status, 409, page);
-    assert.ok(page.includes("<strong>沒有上架。</strong>") && page.includes("這個圖檔已經有別的卡面用了（下架的也算）。") && page.includes(says));
-    assert.ok(!page.includes("taken-pic"), "it does not say which face has the picture");
+    const drawn = drawnListing(page);
+    assert.ok(drawn.includes("<strong>沒有上架。</strong>") && drawn.includes("這個圖檔已經有別的卡面用了（下架的也算）。") && drawn.includes(says), drawn);
+    assert.ok(!page.includes("taken-pic") && !drawn.includes("taken-pic"), "it does not say which face has the picture");
     assert.deepEqual([(await worker.faces.now()).faces, await listFile()], before);
   });
 
@@ -1538,21 +1559,22 @@ describe("the pages of faces", () => {
   });
 
   test("the form says what never changes once a face is listed, before the button: every field but the categories", async () => {
-    const page = await listPage();
+    const served = await listPage();
+    const page = drawnListing(served);
     const [later, never] = [page.indexOf("<h2>上架後還能改</h2>"), page.indexOf("<h2>上架後不能改</h2>")];
     assert.ok(later > 0 && never > later);
     const namesIn = (part: string): string[] => [...new Set([...part.matchAll(/ name="([a-z_]+)"/g)].map((m) => m[1]!))];
     assert.deepEqual(namesIn(page.slice(later, never)), ["category"]);
     // The picture is the last field: those before it are read even when it is too large.
     assert.deepEqual(namesIn(page.slice(never)), ["name", "code", "series", "credit", "credit_url", "ink", "shade", "licence", "picture"]);
-    const shade = page.match(/<select name="shade" required>(.*?)<\/select>/s)![1]!;
-    const options = [...shade.matchAll(/<option value="([^"]+)"( selected)?>([^<]*)<\/option>/g)];
+    const shade = page.match(/<select[^>]* name="shade" required="">(.*?)<\/select>/s)![1]!;
+    const options = [...shade.matchAll(/<option[^>]* value="([^"]+)"( selected="")?>([^<]*)<\/option>/g)];
     assert.deepEqual(options.map((m) => [m[1], Boolean(m[2])]), [["none", false], ["light", false], ["standard", true], ["deep", false]]);
     assert.deepEqual(options.map((m) => m[3]), block("faces.md", "字後面的漸層"));
     assert.ok(page.includes('<p class="field"><span>設計師</span>島民證明提供</p>'));
     assert.ok(page.includes("島民證明提供的新卡面選「只供島民證明使用」；同一張圖已經以 Apache License 2.0 公開過的，選「程式庫的授權」。上架後不能改。"));
-    assert.match(page, /<script defer src="\/admin\/faces\/app\.js"><\/script>/);
-    assert.doesNotMatch(page, /<script[^>]*>[^<]+|style=|\son[a-z]+=/i, "no inline script or style");
+    assert.match(served, /<script defer src="\/admin\/faces\/app\.js"><\/script>/);
+    assert.doesNotMatch(served, /<script[^>]*>[^<]+|style=|\son[a-z]+=/i, "no inline script or style");
   });
 
   test("a face that is refused is answered with the form again, with what was typed and chosen, as text; a picture that is too large too", async () => {
@@ -1560,13 +1582,15 @@ describe("the pages of faces", () => {
     assert.ok(made.made);
     const typed = { code: "kept", name: '"><b>熊</b>', credit: "某某 & 某某", credit_url: "https://example.com/?a=1&b=2", ink: "dark", shade: "deep", licence: "face-terms", series: made.series.code };
     const filled = async (res: Response, status: number, says: string): Promise<void> => {
-      const page = await res.text();
-      assert.equal(res.status, status, page);
+      const served = await res.text();
+      assert.equal(res.status, status, served);
+      assert.ok(!served.includes("<b>熊"), "what was typed is handed over as text");
+      const page = drawnListing(served);
       assert.ok(page.includes(says), says);
-      for (const [name, value] of [["code", "kept"], ["name", "&#34;&gt;&lt;b&gt;熊&lt;/b&gt;"], ["credit", "某某 &amp; 某某"], ["credit_url", "https://example.com/?a=1&amp;b=2"]]) assert.ok(page.includes(`name="${name}" value="${value}"`), `${says} ${name}: ${page.slice(page.indexOf("<main>"))}`);
-      assert.deepEqual([...page.matchAll(/<input type="radio" name="([a-z]+)" value="([a-z-]+)" required checked>/g)].map((m) => [m[1], m[2]]), [["ink", "dark"], ["licence", "face-terms"]]);
-      assert.match(page, /<option value="deep" selected>深<\/option>/);
-      assert.ok(page.includes(`<option value="${made.series.code}" selected>`) && page.includes(`name="category" value="${CATEGORY}" checked>`));
+      for (const [name, value] of [["code", "kept"], ["name", "&quot;&gt;&lt;b&gt;熊&lt;/b&gt;"], ["credit", "某某 &amp; 某某"], ["credit_url", "https://example.com/?a=1&amp;b=2"]]) assert.ok(page.includes(`name="${name}" value="${value}"`), `${says} ${name}: ${page}`);
+      assert.deepEqual([...page.matchAll(/<input type="radio"[^>]* name="([a-z]+)" checked="" value="([a-z-]+)"/g)].map((m) => [m[1], m[2]]), [["ink", "dark"], ["licence", "face-terms"]]);
+      assert.match(page, /<option[^>]* value="deep" selected="">深<\/option>/);
+      assert.ok(page.includes(`value="${made.series.code}" selected="">`) && page.includes(`name="category" checked="" value="${CATEGORY}"`));
     };
     const before = await worker.faces.now();
     await filled(await list(typed, (await picturesOf()).small), 400, "圖要是 2022 × 1276 像素。");
@@ -1575,8 +1599,8 @@ describe("the pages of faces", () => {
     // Larger than any form that is read whole: the fields are in its first bytes.
     await filled(await list(typed, new Uint8Array(14 * 1024 * 1024)), 413, "圖檔超過 12 MB。");
     // A choice that was not made is not made for them: the licence neither.
-    const none = await (await list({ ...typed, licence: undefined, ink: undefined })).text();
-    assert.deepEqual([...none.matchAll(/ name="(ink|licence)" value="[a-z-]+" required checked>/g)], []);
+    const none = drawnListing(await (await list({ ...typed, licence: undefined, ink: undefined })).text());
+    assert.deepEqual([...none.matchAll(/ name="(ink|licence)" checked=""/g)], []);
     assert.deepEqual(await worker.faces.now(), before);
   });
 
@@ -1679,7 +1703,7 @@ describe("the pages of faces", () => {
     const glass = (await worker.faces.now()).series.find((s) => s.name === "海棠花玻璃")!;
     assert.match(glass.code, /^s-[a-z0-9]{8}$/);
     assert.equal(glass.designer, "official");
-    assert.ok((await listPage()).includes(`<option value="${glass.code}">海棠花玻璃</option>`), "the form that lists a face has the series");
+    assert.match(drawnListing(await listPage()), new RegExp(`<option[^>]* value="${glass.code}">海棠花玻璃</option>`), "the form that lists a face has the series");
     assert.equal((await publish({ code: "in-series", series: glass.code })).status, 303);
     assert.equal((await worker.faces.now()).faces.find((f) => f.code === "in-series")!.series, glass.code);
     assert.equal((await post("/admin/face-settings/series", `code=${glass.code}&name=%E7%8E%BB%E7%92%83`)).status, 303);
@@ -1691,9 +1715,11 @@ describe("the pages of faces", () => {
     // A designer's series, as the designers' back end's listing will make it (#771): the admin's form lists official faces only.
     const hers = await worker.faces.makeSeries("ds-7k2q9fm4", "她的系列");
     assert.ok(hers.made);
-    assert.ok(!(await listPage()).includes(`<option value="${hers.series.code}"`));
+    assert.doesNotMatch(drawnListing(await listPage()), new RegExp(`value="${hers.series.code}"`));
     const refused = async (res: Response, status: number, says: string): Promise<void> => {
-      const told = await res.text();
+      // The form that lists a face says it in the browser; the series' forms on the page.
+      const served = await res.text();
+      const told = served.includes(' id="official-listing"') ? drawnListing(served) : served;
       assert.ok(res.status === status && /沒有(存下|上架)/.test(told) && told.includes(says), `${res.status} ${told.slice(told.indexOf("<main>"))}`);
     };
     const [before, lines] = [await worker.faces.now(), await listFile()];
@@ -1920,7 +1946,7 @@ describe("the pages of faces", () => {
     await press("faces/move", `category=birds&face=from-form&before=${FACE}`, "category.birds.from-form");
     assert.deepEqual(await shownIn("birds"), ["from-form", FACE]);
     assert.ok((await facePage()).includes("<p>分類：測試、鳥類</p>"), "a face of two categories has both");
-    assert.ok((await listPage()).includes('<input type="checkbox" name="category" value="birds"> 鳥類'), "the form that lists a face has the categories");
+    assert.match(drawnListing(await listPage()), /<input type="checkbox"[^>]* name="category" value="birds"\/><label[^>]*>鳥類<\/label>/, "the form that lists a face has the categories");
     await press("faces/drop", "category=birds&face=from-form", "category.birds");
     await press("faces/drop", "category=birds&face=from-form", "category.birds");
     assert.deepEqual(await shownIn("birds"), [FACE]);
@@ -2002,7 +2028,7 @@ describe("the pages of faces", () => {
     assert.equal(withCategory.status, 200);
     const preview = await withCategory.text();
     assert.match(preview, /@alice/);
-    assert.doesNotMatch(preview, /name="category"/);
+    assert.doesNotMatch(drawnRelist(preview), /name="category"/);
     const state = await arrangement();
     const draft = orders(state);
     draft.find(c => c.code === "gone")!.removed = true;
@@ -2010,7 +2036,7 @@ describe("the pages of faces", () => {
     const page = await facePage();
     assert.ok(page.includes('<a class="press" href="/admin/faces/left/relist">重新上架</a>') && !page.includes('action="/admin/faces/left/relist"'));
     const asks = await (await ask("/admin/faces/left/relist")).text();
-    assert.ok(asks.includes("@alice") && asks.includes(`<input type="checkbox" name="category" value="${CATEGORY}">`), asks);
+    assert.ok(asks.includes("@alice") && drawnRelist(asks).includes(`name="category" value="${CATEGORY}"/>`), asks);
     const none = await post("/admin/faces/left/relist");
     assert.ok(none.status === 400 && (await none.text()).includes("要先選至少一個才能重新上架"));
     assert.equal((await post("/admin/faces/left/relist", `category=${CATEGORY}`)).status, 303);
@@ -2136,7 +2162,7 @@ describe("the AI, with a service token's JWT", () => {
     assert.deepEqual([read.message, read.email, read.device], ["第 3 步\n\t一直轉圈", "alice@example.com", { client: "web", os: "windows" }]);
     // The maintainer's pages, the openings of the text in the list and the overview too, hold none of them.
     for (const path of [`/admin/feedback/${name}`, "/admin/feedback", "/admin/"]) {
-      const page = await (await ask(path)).text();
+      const page = await drawn(await (await ask(path)).text());
       assert.ok(page.includes("第 3 步") && page.includes("一直轉圈"), path);
       for (const c of HIDDEN) assert.ok(!page.includes(c), `${path}: U+${c.codePointAt(0)!.toString(16)}`);
     }
@@ -2159,7 +2185,7 @@ describe("the AI, with a service token's JWT", () => {
     assert.equal(state?.text, `${JSON.stringify({ state: "pending", issues: [12, 34], replied: true })}\n`);
     assert.equal((await worker.connectionLog()).find((o) => o.key === own.key)!.etag, own.etag);
     // A maintainer's page shows what the AI marked.
-    assert.ok(visible(await (await ask(`/admin/feedback/${name}`)).text()).includes("待處理 · issue #12 #34 · 已回覆"));
+    assert.ok(visible(await drawn(await (await ask(`/admin/feedback/${name}`)).text())).includes("待處理 · issue #12 #34 · 已回覆"));
   });
 
   test("marks several at once, and is answered which were marked and which are not there; what is wrong, as JSON", async () => {

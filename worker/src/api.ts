@@ -371,8 +371,8 @@ async function postCardFace(request: Request, env: Env): Promise<Reply> {
   if (fields === null) return MALFORMED;
   if (named !== null && (!lookupScope(kind, named.scope_string) || parseScopedId(named.scoped_id) === null)) return MALFORMED;
   const card = named === null ? null : { scopeString: named.scope_string, scopedId: named.scoped_id };
-  const inList = await askFaces(() => facesOf(env).inList(fields.face));
-  const choice = await askProofLog<FaceChoice>(() => proofLogOf(env).chooseFace(card, fields.face_permit, fields.face, inList));
+  const availability = await askFaces(() => facesOf(env).choosable(fields.face));
+  const choice = await askProofLog<FaceChoice>(() => proofLogOf(env).chooseFace(card, fields.face_permit, fields.face, availability));
   if (!choice.chosen) return fail(400, choice.why);
   return ok({ card_image_version: await previewVersion(env, choice.page) });
 }
@@ -581,7 +581,9 @@ async function getFaces(_request: Request, env: Env): Promise<Reply> {
   settings(env);
   const cardFaces = cardFacesOf(env);
   const [catalog, uses] = await Promise.all([askFaces(() => cardFaces.now()), askProofLog(() => cardFaces.uses())]);
-  const listed = catalog.faces.filter((f) => f.unlistedAt === null);
+  // A face whose offering is stopped is chosen by no card that does not have it: it is in no list to choose from (#1690).
+  const stopped = new Set(catalog.stopped);
+  const listed = catalog.faces.filter((f) => f.unlistedAt === null && !stopped.has(f.code));
   const codes = new Set(listed.map((f) => f.code));
   const only = (faces: readonly string[]): string[] => faces.filter((f) => codes.has(f));
   const inUse = new Set(listed.map((f) => f.series));

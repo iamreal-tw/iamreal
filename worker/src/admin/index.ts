@@ -437,7 +437,11 @@ async function relistView(asked: Asked, status = 200, chosen: string[] = [], mes
   if (!face) return notFound(asked);
   if (now.pending.includes(code)) return page(503, unconfirmedFacePage(await frameOf(asked), back));
   if (isSubmission(face) || face.unlistedAt === null) return seeOther(back);
-  return page(status, relistPage(await frameOf(asked), now, face, chosen, message));
+  // Its form is drawn by the faces' script (admin-ui/official-listing.tsx).
+  return new Response(await relistPage(await frameOf(asked), now, face, chosen, message), {
+    status,
+    headers: { ...workspaceHeaders(asked.url.origin, "face-relist"), ...EVERY_RESPONSE, "Content-Type": "text/html; charset=utf-8" },
+  });
 }
 
 async function relistFromForm(asked: Asked): Promise<Response> {
@@ -724,14 +728,6 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (!(await markFeedback(env.CONNECTION_LOG, name, marks))) return notFound(asked);
     if (who.kind === "ai") return json(200, { name, ...marks });
     return seeOther(back);
-  },
-  "POST /admin/feedback/{name}/delete": async (asked) => {
-    const { request, env, name } = asked;
-    const form = await formOf(request);
-    if (form === null) return notForm(asked, `/admin/feedback/${name}`);
-    if (form.get("confirm") !== "yes") return problem(asked, 400, "要先勾選確定刪除。", `/admin/feedback/${name}`);
-    if (!(await deleteFeedback(env.CONNECTION_LOG, name))) return notFound(asked);
-    return seeOther("/admin/feedback");
   },
   "POST /admin/feedback/state": async (asked) => {
     const { request, env, who } = asked;

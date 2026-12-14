@@ -15,6 +15,7 @@ import { siteHeaders } from "../scripts/site-files.ts";
 import { CIRCUITS } from "iamreal-protocol/circuits.ts";
 import type { NewestCrls } from "../src/crl-index.ts";
 import type { FaceFields, FacesNow, Listing, Relisting, SeriesMade, Setting, Step } from "../src/face-list.ts";
+import type { OfferingChanged } from "../src/studio-listing.ts";
 import type { IssuerKey, IssuerName } from "../src/issuers.ts";
 import { CRL_CATCH_UP_MS } from "../src/round-budget.ts";
 import type { StudioListing, StudioWork } from "../src/studio-listing.ts";
@@ -247,6 +248,8 @@ export interface TestWorker {
     unlist(code: string): Promise<Relisting>;
     /** Lists a face again, into `categories` too (none, if it is in one). */
     relist(code: string, categories?: readonly string[]): Promise<Relisting>;
+    /** Stops or resumes the offering of a face as a maintainer does (src/faces.ts, `changeOffering`). */
+    changeOffering(code: string, action: "stop" | "resume"): Promise<OfferingChanged>;
     /** Makes a series of `designer`'s (src/faces.ts, `makeSeries`). */
     makeSeries(designer: string, name: string): Promise<SeriesMade>;
     /** Names the series `code` again (`nameSeries`). */
@@ -1030,6 +1033,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
         setDefault: (code) => setting({ default: code }),
         unlist: (code) => door<Relisting>("/unlist", { method: "POST", body: code }),
         relist: (code, categories = []) => door<Relisting>(`/relist?${new URLSearchParams(categories.map((c) => ["category", c]))}`, { method: "POST", body: code }),
+        changeOffering: (code, action) => door<OfferingChanged>("/maintainer-offering", { method: "POST", body: JSON.stringify({ code, action }) }),
         makeSeries: (designer, name) => door<SeriesMade>("/series", { method: "POST", body: JSON.stringify({ designer, name }) }),
         nameSeries: (code, name) => door<SeriesMade>("/series", { method: "POST", body: JSON.stringify({ code, name }) }),
         async choose(scopedId, code) {
