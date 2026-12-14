@@ -8,9 +8,7 @@
 #catalog { padding: 16px; overflow-wrap: anywhere; }
 .catalog-title { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 #catalog h1 { margin: 0; font-size: 24px; }
-#catalog .catalog-title a, #catalog .press { width: auto; }
-#catalog button.press { background: var(--bg); }
-#catalog button.press:hover { background: var(--soft); }
+#catalog .press, #details-panel .press { width: auto; }
 #catalog .controls {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
@@ -18,17 +16,9 @@
   gap: 12px;
   margin: 24px 0 16px;
 }
-#catalog .controls label { font-size: 13px; color: var(--mute); min-width: 0; }
-#catalog select { margin-top: 4px; font-size: 14px; }
-#catalog input[type=search] {
-  grid-column: 1 / -1;
-  font: inherit;
-  width: 100%;
-  min-height: var(--tool-control);
-  padding-inline: 12px;
-  border: 1px solid var(--mute);
-  border-radius: var(--radius);
-}
+#catalog .controls label { min-width: 0; }
+#catalog [data-slot=native-select-wrapper] { width: 100%; }
+#catalog input[type=search] { grid-column: 1 / -1; }
 #catalog [role=status] { color: var(--mute); }
 .tiles-grid {
   display: grid;
@@ -66,22 +56,26 @@
 .tile code, .tile-info { color: var(--mute); font-size: 13px; }
 .tile-info { padding-top: 6px; margin-top: auto; gap: 6px; }
 .tile .credit { margin-bottom: 4px; }
-body:has(#catalog dialog[open]) { overflow: hidden; }
-#catalog dialog {
-  margin: 0 0 0 auto;
-  border: none;
-  border-left: 1px solid var(--line);
+/* The details beside the grid, at the right edge and as high as the window: the shared Dialog, not in its middle. */
+#details-panel {
+  inset: 0 0 0 auto;
+  translate: none;
+  transform: none;
+  display: block;
   width: min(100%, 540px);
   max-width: none;
   height: 100dvh;
-  max-height: none;
+  overflow: auto;
+  overflow-wrap: anywhere;
   padding: 0 28px 32px;
+  border: none;
+  border-left: 1px solid var(--line);
+  border-radius: 0;
   background: var(--bg);
   color: var(--text);
   overscroll-behavior: contain;
 }
-#catalog dialog::backdrop { background: var(--ink); opacity: .28; }
-#catalog header {
+#details-panel header {
   position: sticky;
   top: 0;
   z-index: 1;
@@ -89,38 +83,39 @@ body:has(#catalog dialog[open]) { overflow: hidden; }
   background: var(--bg);
   border-bottom: 1px solid var(--line);
 }
-#catalog h2 { margin: 0; font-size: 18px; }
+#details-panel h2 { margin: 0; font-size: 18px; line-height: var(--tool-leading); }
 .picture-actions { gap: 8px; margin: 12px 0; }
-.picture-actions label, .picture-actions a, #catalog summary {
+.picture-actions a, #details-panel summary {
   cursor: pointer;
   display: inline-flex;
   align-items: center;
   min-height: var(--min-target);
   gap: 6px;
 }
-.picture-actions input { width: 18px; height: 18px; accent-color: var(--you); }
-#catalog summary { display: list-item; line-height: var(--min-target); }
-#catalog .plain .proof-card > :not(img), #catalog .plain .sample, #catalog .broken .preview, #catalog .broken .sample { display: none; }
-#catalog .preview { margin: 12px 0 24px; }
-#catalog .sample, #catalog .history li { color: var(--mute); font-size: 13px; }
-#catalog .usage, #catalog details, #catalog .history { border-top: 1px solid var(--line); margin-top: 18px; }
-#catalog .usage { padding-top: 16px; }
-#catalog .history ul { padding-inline-start: 20px; }
-#catalog .history h3 { font-size: 15px; }
-#catalog .history li { margin: 6px 0; }
+#details-panel summary { display: list-item; line-height: var(--min-target); }
+#details-panel .plain .proof-card > :not(img), #details-panel .plain .sample, #details-panel .broken .preview, #details-panel .broken .sample { display: none; }
+#details-panel .preview { margin: 12px 0 24px; }
+#details-panel .sample, #details-panel .history li { color: var(--mute); font-size: 13px; }
+#details-panel .usage, #details-panel details, #details-panel .history { border-top: 1px solid var(--line); margin-top: 18px; }
+#details-panel .usage { padding-top: 16px; }
+#details-panel .history ul { padding-inline-start: 20px; }
+#details-panel .history h3 { font-size: 15px; }
+#details-panel .history li { margin: 6px 0; }
+#details-panel .failure, #catalog .failure { margin: 12px 0; }
 #official-listing [hidden] { display: none; }
 #official-listing [aria-invalid=true] { outline: 2px solid var(--ink); }
+:is(#official-listing, #relist) legend { margin-bottom: 4px; color: var(--mute); font-size: var(--tool-size-small); font-weight: normal; }
+:is(#official-listing, #relist) .wrong { max-width: 40rem; margin-bottom: 16px; border-color: var(--ink); }
+/* What went wrong is in ink, as before, not in the shared Alert's grey. */
+:is(#official-listing, #relist, #catalog, #details-panel) [data-slot=alert-description] { color: var(--ink); }
 .official-confirmation { max-width: 40rem; overflow-wrap: anywhere; }
 .official-confirmation .preview { margin-bottom: 12px; }
 .listing-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.listing-actions button.press { background: var(--bg); }
-.listing-actions button.press:hover { background: var(--soft); }
 @media (width < 760px) {
   #catalog { padding: 0; }
   #catalog .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
-  #catalog :is(input[type=search], select) { min-height: var(--min-target); font-size: 16px; }
   #catalog .controls button { grid-column: 2; }
   #catalog .controls + p { margin: -44px 0 12px; line-height: 44px; max-width: 48%; }
   .tiles-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 12px; }
-  #catalog dialog { padding-inline: 16px; }
+  #details-panel { padding-inline: 16px; }
 }

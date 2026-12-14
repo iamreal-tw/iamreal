@@ -171,7 +171,7 @@ try {
   const openFace = async (code: string) => {
     await gridReady();
     await page.click(`button[data-code="${code}"]`);
-    await page.waitFor('!!document.querySelector("dialog[open]")', "face details", 5000);
+    await page.waitFor('!!document.querySelector("#details-panel")', "face details", 5000);
   };
   await page.goto(facesUrl);
   await gridReady();
@@ -215,23 +215,23 @@ try {
     await page.eval('document.querySelector("[data-code]").focus()');
     const scroll = await page.eval<number>("scrollY");
     await keyPress("Enter", 13);
-    await page.waitFor(`document.querySelector("dialog[open] li")?.textContent.includes(${JSON.stringify(timeZone)})`, "listing history", 5000);
-    check(await page.eval('location.hash === "#face-more-6" && document.activeElement.closest("dialog") !== null'), "keyboard opens the selected face");
-    await page.click("dialog input[type=checkbox]");
-    await page.eval("document.querySelector('dialog img').decode().then(() => true)");
-    check((await page.text("dialog")).includes("@alice") && (await page.text("dialog")).includes(sampleNumber!), "preview uses the sample account and proof number");
-    check(await sideways() === 0 && await page.eval('document.querySelector("dialog").scrollWidth <= document.querySelector("dialog").clientWidth'), "the panel fits");
+    await page.waitFor(`document.querySelector("#details-panel li")?.textContent.includes(${JSON.stringify(timeZone)})`, "listing history", 5000);
+    check(await page.eval('location.hash === "#face-more-6" && document.activeElement.closest("#details-panel") !== null'), "keyboard opens the selected face");
+    await page.click("#details-panel [role=checkbox]");
+    await page.eval("document.querySelector('#details-panel img').decode().then(() => true)");
+    check((await page.text("#details-panel")).includes("@alice") && (await page.text("#details-panel")).includes(sampleNumber!), "preview uses the sample account and proof number");
+    check(await sideways() === 0 && await page.eval('document.querySelector("#details-panel").scrollWidth <= document.querySelector("#details-panel").clientWidth'), "the panel fits");
     await shot(`faces-preview-${w}.png`);
     await keyPress("Escape", 27);
-    await page.waitFor('!document.querySelector("dialog[open]")', "back to the grid", 5000);
+    await page.waitFor('!document.querySelector("#details-panel")', "back to the grid", 5000);
     check(await page.eval('document.activeElement.dataset.code === "more-6" && document.querySelector("input[type=search]").value === "DS-7K"') && await page.eval("scrollY") === scroll, "focus, search and position restored");
     await page.type("input[type=search]", "xxx");
     check((await page.text("main")).includes(noMatches!), "no matching faces");
     await page.eval('location.hash = "#face-light"');
-    await page.waitFor('!!document.querySelector("dialog a[href$=relist]")', "deep link to the unlisted face", 5000);
+    await page.waitFor('!!document.querySelector("#details-panel a[href$=relist]")', "deep link to the unlisted face", 5000);
     await page.clickButton(closePanel!);
     await page.eval('location.hash = "#face-missing"');
-    await page.waitFor(`document.querySelector("dialog")?.innerText.includes(${JSON.stringify(missingFace)})`, "missing face", 5000);
+    await page.waitFor(`document.querySelector("#details-panel")?.innerText.includes(${JSON.stringify(missingFace)})`, "missing face", 5000);
   }
 
   const pickFilter = (name: string, value: string) => page.eval(`(() => {
@@ -242,8 +242,8 @@ try {
   await page.goto(ORIGIN + "/admin/faces/list");
   await page.send("Network.setBlockedURLs", { urls: [facesUrl + "/*/thumbnail", facesUrl + "/*/picture", facesUrl + "/history*"] });
   await page.goto(facesUrl + "#face-more-6");
-  await page.waitFor(`document.querySelector("dialog")?.innerText.includes(${JSON.stringify(historyError)})`, "failed history", 5000);
-  check((await page.text("dialog")).includes(faceCopy[7]!), "a broken picture leaves the submission details readable");
+  await page.waitFor(`document.querySelector("#details-panel")?.innerText.includes(${JSON.stringify(historyError)})`, "failed history", 5000);
+  check((await page.text("#details-panel")).includes(faceCopy[7]!), "a broken picture leaves the submission details readable");
   await page.send("Network.setBlockedURLs", { urls: [] });
   await page.click(".history button");
   await page.waitFor('!!document.querySelector(".history li")', "history retry", 5000);
@@ -495,11 +495,11 @@ try {
   await loads(page, () => page.click('.catalog-title a'));
   const another = (): Promise<string> => page.eval<string>(`getComputedStyle(document.querySelector(".licence > .another")).display`);
   check((await another()) === "none", "nothing more is said of the licence that is chosen at first");
-  await page.click('input[name="category"][value="sample"]');
+  await page.click('[role=checkbox][value="sample"]');
   await page.type('input[name="name"]', "範例的卡面三");
   await page.type('input[name="code"]', "third");
   await page.type('input[name="credit"]', "島民證明提供");
-  for (const [field, value] of [["ink", "light"], ["licence", "repository"]]) await page.click(`input[name="${field}"][value="${value}"]`);
+  for (const [field, value] of [["ink", "light"], ["licence", "repository"]]) await page.click(`[role=radio][value="${value}"]`);
   const shade = 'select[name="shade"]';
   check((await page.eval<string>(`document.querySelector('${shade}').value`)) === "standard", "the form starts with the standard shade");
   await page.eval(`document.querySelector('${shade}').value = "deep"`);
@@ -567,8 +567,8 @@ try {
   }, async () => { await page.send("Fetch.disable"); });
   await loads(page, () => page.click('.wrong a'));
   await gridReady();
-  await page.waitFor('!!document.querySelector("dialog[open]")', "the listing reached the catalog", 5000);
-  check((await page.text("dialog")).includes("範例的卡面三") && await page.eval('document.querySelector("input[type=search]").value === "範例"'), "the catalog verifies the listing and restores the search");
+  await page.waitFor('!!document.querySelector("#details-panel")', "the listing reached the catalog", 5000);
+  check((await page.text("#details-panel")).includes("範例的卡面三") && await page.eval('document.querySelector("input[type=search]").value === "範例"'), "the catalog verifies the listing and restores the search");
   const closeFace = () => page.clickButton(closePanel!);
 
   check((await worker.faces.now()).faces.find((f) => f.code === "third")?.shade === "deep", "the face is listed with the selected shade");
@@ -592,8 +592,8 @@ try {
     await lookHere(which, ["/admin/faces/third/relist", "重新上架「範例的卡面三」", "卡面", "faces-relist-kept"]);
   }
   await loads(page, () => page.clickButton("重新上架"));
-  await page.waitFor('!!document.querySelector("dialog[open]")', "return to the restored face", 5000);
-  check(!(await unlisted()) && (await page.text("dialog")).includes("上架中"), "重新上架 refreshes the details");
+  await page.waitFor('!!document.querySelector("#details-panel")', "return to the restored face", 5000);
+  check(!(await unlisted()) && (await page.text("#details-panel")).includes("上架中"), "重新上架 refreshes the details");
   await closeFace();
   check(await page.eval('document.querySelector("input[type=search]").value === "範例"') &&
     await page.eval("scrollY") === relistPosition &&
@@ -612,7 +612,7 @@ try {
     await page.eval("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   };
   const group = (code: string) => clickAndWaitForScroll(`[data-group="${code}"]`);
-  const tick = (code: string) => page.click(`[data-place="${code}"] input`);
+  const tick = (code: string) => page.click(`[data-place="${code}"] [role=checkbox]`);
   const waitMessage = (line: string) => page.waitFor(`document.querySelector("#arrangement").innerText.includes(${JSON.stringify(line)})`, line, 5000);
   const draftScreens = async (state: string) => {
     for (const w of [1440, 390]) {
@@ -634,7 +634,7 @@ try {
   await page.waitFor('!!document.querySelector("[data-place=more-5]")', "initial arrangement", 5000);
   check(await page.eval('document.querySelector(".placements input[type=search]").placeholder') === placement[3], "arrangement search label");
   const moveLabels = block("admin.md", "卡面與推薦列排列草稿", 3);
-  const controls = await page.eval<string[]>('Array.from(document.querySelectorAll("[data-place=more-5] button"), b => b.getAttribute("aria-label"))');
+  const controls = await page.eval<string[]>('Array.from(document.querySelectorAll("[data-place=more-5] [data-slot=button]"), b => b.getAttribute("aria-label"))');
   const cardTitle = await page.text("[data-place=more-5] strong");
   check(controls.length === 2 && controls.every((text, i) => text === moveLabels[i]!.replace("{卡面名稱}", cardTitle)), "movement buttons identify their face");
   await width(390);
@@ -646,7 +646,7 @@ try {
   check(scrolled > 0, "switching categories returns to a scrolled list");
   const originalOrder = JSON.stringify(await inSample());
   const dirtyWarning = () => page.eval<boolean>('!window.dispatchEvent(new Event("beforeunload", {cancelable:true}))');
-  await page.eval('document.querySelector("[data-place=more-5] button").focus()');
+  await page.eval('document.querySelector("[data-place=more-5] [data-slot=button]").focus()');
   await keyPress("Enter", 13);
   const visibleOrder = () => page.eval<string>('Array.from(document.querySelectorAll("[data-place]"), item => item.dataset.place).join()');
   check(await visibleOrder() === "dark,more-5,more-4,more-6,third", "keyboard moves past the visible face only");
@@ -661,13 +661,13 @@ try {
   check(!await dirtyWarning() && (await worker.faces.now()).categories.find(c => c.code === "plants")!.faces.length === 0, "discard writes nothing");
   await group("sample");
   await tick("more-6");
-  must(await page.eval('document.querySelector("[data-place=more-6] input").checked'), "the face is checked after restoring the category position");
+  must(await page.eval('document.querySelector("[data-place=more-6] [role=checkbox]").getAttribute("aria-checked") === "true"'), "the face is checked after restoring the category position");
   await page.click("#apply-selection");
   await page.click("#save");
   await waitMessage(messages[4]!);
   check(JSON.stringify(await inSample()) === originalOrder, "an invalid final state leaves all categories in place");
   await clickAndWaitForScroll("#discard");
-  await clickAndWaitForScroll("[data-place=more-5] button");
+  await clickAndWaitForScroll("[data-place=more-5] [data-slot=button]");
   await group("");
   await clickAndWaitForScroll(".tabs button:last-child");
   await page.type(".placements input[type=search]", "more-");
@@ -741,7 +741,7 @@ try {
   check(savedBirds.at(-2)?.code === "birds" && savedBirds.at(-2)?.name === "候鳥" && savedBirds.at(-2)?.faces[0] === "more-6", "category and card placement save in the selected order");
   await page.clickButton(categoryCopy[8]!);
   check((await page.text(".category-edit")).includes(categoryCopy[10]!) && (await page.text(".category-edit")).includes("more-6") &&
-    await page.eval('document.querySelector(".category-edit button").disabled'), "removal names the listed card and requires moving it out first");
+    await page.eval('document.querySelector(".category-edit [data-slot=button]").disabled'), "removal names the listed card and requires moving it out first");
   const [openTopic, closeTopic] = block("studio-topics.md", "分類和排列");
   const topicButton = '.category-controls form[action$="/submissions"] button';
   check(await page.text(topicButton) === openTopic, "new categories start closed for submissions");
@@ -770,7 +770,7 @@ try {
     await width(w);
     await lookHere(which, ["/admin/faces/third/relist", "重新上架「範例的卡面三」", "卡面", "faces-relist"]);
   }
-  await page.click('input[name="category"][value="sample"]');
+  await page.click('[role=checkbox][value="sample"]');
   await loads(page, () => page.clickButton("重新上架"));
   check(!(await unlisted()) && (await inSample()).includes("third"), "with a category chosen it is listed again, in it");
 

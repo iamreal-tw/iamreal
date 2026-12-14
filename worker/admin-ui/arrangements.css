@@ -1,9 +1,8 @@
 #arrangement { min-width: 0; overflow-wrap: anywhere; margin-bottom: 32px; }
-#arrangement button { min-width: 0; width: auto; color: var(--ink); border-color: var(--line); background: var(--bg); padding-inline: 12px; }
-#arrangement button:hover:not(:disabled) { background: var(--soft); border-color: var(--ink); }
-#arrangement button:disabled { color: var(--mute); background: var(--soft); cursor: default; }
-#arrangement button[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
-#arrangement button[aria-pressed=true]:hover { background: var(--ink); }
+/* The shared Button's quiet one (arrangements.tsx), in ink while it is the one shown. */
+#arrangement [data-slot=button] { padding-inline: 12px; }
+#arrangement [data-slot=button]:hover:not(:disabled) { border-color: var(--ink); }
+#arrangement [data-slot=button][aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 #arrangement .buttons { display: flex; gap: 8px; flex-wrap: wrap; }
 #arrangement .save-bar, #arrangement .list-title, #arrangement .batch {
   display: flex;
@@ -20,12 +19,13 @@
   padding: 12px 0;
   border-block: 1px solid var(--line);
 }
-#arrangement #save:enabled { color: var(--bg); background: var(--you); border-color: var(--you); }
-#arrangement #save:enabled:hover { background: var(--you-hover); }
 #arrangement .feedback, #arrangement .places li { scroll-margin: 90px 0 12px; }
 #arrangement .feedback:empty { display: none; }
 #arrangement .feedback { padding: 12px 0; border-bottom: 1px solid var(--line); }
 #arrangement .feedback p { margin: 4px 0; }
+/* What went wrong is in ink, as before, not in the shared Alert's grey. */
+#arrangement [data-slot=alert] { border-color: var(--ink); }
+#arrangement [data-slot=alert-description] { color: var(--ink); }
 #arrangement .decisions section { padding: 12px; background: var(--soft); margin-top: 8px; }
 #arrangement .decisions .buttons { margin-top: 12px; }
 #arrangement .workspace {
@@ -41,30 +41,22 @@
 #arrangement h2 { font-size: 16px; margin: 0; }
 #arrangement .groups { display: grid; gap: 4px; position: sticky; top: 76px; max-height: calc(100dvh - 100px); overflow: auto; padding: 4px; }
 #arrangement .groups h2 { margin-bottom: 8px; }
-#arrangement .groups button { text-align: start; justify-content: space-between; gap: 8px; border-color: transparent; padding: 10px 12px; }
-#arrangement .groups button[data-group=""] { margin-top: 10px; }
+#arrangement .groups [data-slot=button] { text-align: start; justify-content: space-between; gap: 8px; border-color: transparent; padding: 10px 12px; }
+#arrangement .groups [data-slot=button][data-group=""] { margin-top: 10px; }
 #arrangement small { display: block; color: var(--mute); font-weight: normal; font-size: var(--tool-size-small); }
-#arrangement .groups button[aria-pressed=true] small { color: inherit; }
+#arrangement .groups [aria-pressed=true] small { color: inherit; }
 #arrangement .placements { min-width: 0; padding-left: 24px; border-left: 1px solid var(--line); }
 #arrangement .category-controls, #arrangement .category-edit { margin-top: 12px; }
 #arrangement .category-edit { display: grid; justify-items: start; gap: 8px; padding: 12px; background: var(--soft); scroll-margin-top: 120px; }
 #arrangement .category-edit label { display: grid; width: min(100%, 24rem); gap: 4px; }
-#arrangement .category-edit input { width: 100%; min-height: var(--tool-control); scroll-margin-top: 120px; }
+#arrangement .category-edit input { scroll-margin-top: 120px; }
 #arrangement .category-edit :is(p, ul) { margin-block: 0; }
 #arrangement .tabs { margin-block: 16px 12px; }
-#arrangement input[type=search] {
-  width: 100%;
-  min-height: var(--tool-control);
-  border: 1px solid var(--mute);
-  border-radius: var(--radius);
-  padding-inline: 12px;
-  font: inherit;
-}
 #arrangement .batch { margin-top: 12px; }
 #arrangement .due { margin: 12px 0; }
 #arrangement .places { list-style: none; padding: 0; margin: 12px 0; border-top: 1px solid var(--line); }
 #arrangement .places li { display: flex; gap: 12px; align-items: center; padding: 12px 4px; border-bottom: 1px solid var(--line); cursor: grab; }
-#arrangement .places li:has(:checked) { background: var(--soft); }
+#arrangement .places li:has([role=checkbox][data-state=checked]) { background: var(--soft); }
 #arrangement .places label { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; cursor: pointer; }
 #arrangement .places code { display: block; font-size: var(--tool-size-small); }
 #arrangement .position { min-width: 2ch; text-align: end; color: var(--mute); }
@@ -74,15 +66,14 @@
   #arrangement .workspace { display: block; margin-top: 12px; }
   #arrangement .groups { position: static; display: flex; flex-wrap: wrap; max-height: 30dvh; padding: 4px; margin-bottom: 16px; }
   #arrangement .groups h2 { width: 100%; margin: 0; }
-  #arrangement .groups button { border-color: var(--line); padding: 8px; }
-  #arrangement .groups button[data-group=""] { margin: 0; }
+  #arrangement .groups [data-slot=button] { border-color: var(--line); padding: 8px; }
+  #arrangement .groups [data-slot=button][data-group=""] { margin: 0; }
   #arrangement .save-bar { padding: 8px 0; }
   #arrangement .save-bar .buttons { width: 100%; }
-  #arrangement .save-bar button { flex: 1; }
-  #arrangement button { min-height: var(--min-target); padding-inline: 8px; }
+  #arrangement .save-bar [data-slot=button] { flex: 1; }
+  #arrangement [data-slot=button] { padding-inline: 8px; }
   #arrangement .placements { padding: 0; border-left: none; }
   #arrangement .feedback, #arrangement .places li { scroll-margin-top: 120px; }
-  #arrangement input[type=search] { min-height: var(--min-target); font-size: var(--tool-size-input-phone); }
   #arrangement .places li { gap: 6px; }
   #arrangement .places label { gap: 8px; }
   #arrangement .places img { width: 72px; }

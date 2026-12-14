@@ -1,6 +1,14 @@
+import { Alert, AlertDescription } from "iamreal-ui/alert.tsx";
+import { Button } from "iamreal-ui/button.tsx";
+import { Checkbox } from "iamreal-ui/checkbox.tsx";
+import { Dialog, DialogContent, DialogTitle } from "iamreal-ui/dialog.tsx";
+import { Input } from "iamreal-ui/input.tsx";
+import { Label } from "iamreal-ui/label.tsx";
+import { NativeSelect, NativeSelectOption } from "iamreal-ui/native-select.tsx";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import type { GridFace, historyOf, LISTING_COPY } from "../src/admin/faces-page.ts";
+import type { GridFace, historyOf, ListingStart, RelistStart } from "../src/admin/faces-page.ts";
+import { OfficialListing, Relist } from "./official-listing.tsx";
 
 const states = { listed: "上架中", unlisted: "已下架", restricted: "限制重新上架", unknown: "狀態未知" };
 const orders = { original: "原有順序", name: "名稱", count: "選用數由多到少", status: "狀態", category: "分類", designer: "設計師" };
@@ -15,6 +23,10 @@ type Item = typeof faces[number];
 const designers = new Map(faces.map(f => [designerId(f), designerName(f)]));
 const categories = new Map(faces.flatMap(f => f.categories.map(c => [c.code, c.name] as const)));
 const blank = { query: "", status: "", category: "", designer: "", order: "original" };
+/** A text box or a select of the admin: 34 pixels high, as large as a finger in the narrow layout (accounts.tsx). */
+const TOOL = "h-[34px] text-sm max-narrow:h-(--min-target) max-narrow:text-base";
+/** A button that saves nothing: the shared Button's quiet one in an ink frame, as the admin's links to a page with a form are (style.ts, `.press`). */
+const PRESS = "border-foreground font-bold";
 const gridPosition = "admin-faces-position";
 type Position = { filter: typeof blank; top: number; focus: string };
 
@@ -33,7 +45,10 @@ function results({ query, status, category, designer, order }: typeof blank) {
 }
 
 function Failure({ message, retry }: { message: string; retry: () => void }) {
-  return <p role="alert">{message}<button className="press" onClick={retry}>重新載入</button></p>;
+  return <Alert className="failure"><AlertDescription>
+    <p>{message}</p>
+    <Button type="button" variant="outline" size="sm" className={PRESS} onClick={retry}>重新載入</Button>
+  </AlertDescription></Alert>;
 }
 
 function History({ code }: { code: string }) {
@@ -79,7 +94,9 @@ function Details({ face }: { face: Item }) {
   }, [face, attempt]);
   return <>
     <div className="picture-actions flex items-center justify-between">
-      <label><input type="checkbox" checked={preview} onChange={e => setPreview(e.target.checked)} /> 預覽套上帳號的卡面</label>
+      <Label className="min-h-(--min-target) cursor-pointer font-normal">
+        <Checkbox checked={preview} onCheckedChange={value => setPreview(value === true)} /> 預覽套上帳號的卡面
+      </Label>
       <a href={`/admin/faces/${face.code}/picture`}>查看大圖</a>
     </div>
     {failed && <Failure message={imageFailure} retry={() => { setFailed(false); retry(attempt + 1); }} />}
@@ -88,20 +105,17 @@ function Details({ face }: { face: Item }) {
   </>;
 }
 
+/** The details of a face, beside the grid and over it: a modal dialog (Radix), which Escape closes. Grid gives the focus back to the tile. */
 function Panel({ face, close }: { face?: Item; close: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useLayoutEffect(() => {
-    const node = dialog.current!;
-    node.showModal();
-    return () => node.close();
-  }, []);
-  return <dialog aria-labelledby="face-title" ref={dialog} onCancel={e => { e.preventDefault(); close(); }}>
-    <header className="flex items-center justify-between">
-      <h2 id="face-title">卡面詳情</h2>
-      <button className="press" onClick={close}>關閉</button>
-    </header>
-    {face ? <Details face={face} /> : <p role="alert">找不到這張卡面。</p>}
-  </dialog>;
+  return <Dialog open onOpenChange={open => { if (!open) close(); }}>
+    <DialogContent id="details-panel" aria-labelledby="face-title" aria-describedby={undefined} onCloseAutoFocus={e => e.preventDefault()}>
+      <header className="flex items-center justify-between">
+        <DialogTitle id="face-title">卡面詳情</DialogTitle>
+        <Button type="button" variant="outline" size="sm" className={PRESS} onClick={close}>關閉</Button>
+      </header>
+      {face ? <Details face={face} /> : <Alert><AlertDescription><p>找不到這張卡面。</p></AlertDescription></Alert>}
+    </DialogContent>
+  </Dialog>;
 }
 
 function Tile({ face, open }: { face: Item; open: () => void }) {
@@ -154,7 +168,7 @@ function Grid() {
   }, [code]);
   useEffect(() => {
     function remember(event: MouseEvent) {
-      const link = (event.target as Element).closest<HTMLAnchorElement>(".catalog-title a, dialog a[href$='/relist']");
+      const link = (event.target as Element).closest<HTMLAnchorElement>(".catalog-title a, #details-panel a[href$='/relist']");
       if (link && !event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
         sessionStorage.setItem(gridPosition, JSON.stringify({ filter, top: scrollY, focus: code ?? "" }));
       }
@@ -168,20 +182,22 @@ function Grid() {
   }
   const list = results(filter);
   function select(key: keyof typeof blank, label: string, options: Iterable<[string, string]>) {
-    return <label>{label}<select name={key} value={filter[key]} onChange={e => setFilter({ ...filter, [key]: e.target.value })}>
-      {key !== "order" && <option value="">全部</option>}
-      {Array.from(options, ([id, name]) => <option key={id} value={id}>{name}</option>)}
-    </select></label>;
+    return <Label className="grid gap-1 text-[13px] leading-normal font-normal text-muted-foreground">{label}
+      <NativeSelect name={key} value={filter[key]} className={TOOL} onChange={e => setFilter({ ...filter, [key]: e.target.value })}>
+        {key !== "order" && <NativeSelectOption value="">全部</NativeSelectOption>}
+        {Array.from(options, ([id, name]) => <NativeSelectOption key={id} value={id}>{name}</NativeSelectOption>)}
+      </NativeSelect>
+    </Label>;
   }
   return <>
     <div className="controls">
-      <input type="search" aria-label={search} placeholder={search} value={filter.query}
+      <Input type="search" aria-label={search} placeholder={search} value={filter.query} className={TOOL}
         onChange={e => setFilter({ ...filter, query: e.target.value })} />
       {select("status", "狀態", Object.entries(states))}
       {select("category", "分類", categories)}
       {select("designer", "設計師", designers)}
       {select("order", "排序", Object.entries(orders))}
-      <button className="press" onClick={() => setFilter(blank)}>清除篩選</button>
+      <Button type="button" variant="outline" size="sm" className={PRESS} onClick={() => setFilter(blank)}>清除篩選</Button>
     </div>
     <p role="status">{!faces.length ? "還沒有卡面。" : !list.length ? "沒有符合條件的卡面。" : `共 ${list.length} 張`}</p>
     <ul className="tiles-grid">{list.map(face => <Tile key={face.code} face={face} open={() => show("#face-" + face.code)} />)}</ul>
@@ -193,126 +209,9 @@ const root = document.getElementById("face-grid");
 if (root) createRoot(root).render(<Grid />);
 else document.querySelector("#catalog button")?.addEventListener("click", () => location.reload());
 
-function officialListing(section: HTMLElement) {
-  const copy = JSON.parse(section.dataset.copy!) as typeof LISTING_COPY;
-  const form = section.querySelector("form")!;
-  const review = section.querySelector<HTMLElement>(".official-confirmation")!;
-  const content = review.querySelector(".review-content")!;
-  const alert = section.querySelector<HTMLElement>("[role=alert]")!;
-  const status = section.querySelector<HTMLElement>("[role=status]")!;
-  const check = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
-  const publish = review.querySelector<HTMLButtonElement>("[data-publish]")!;
-  const edit = review.querySelector<HTMLButtonElement>("[data-edit]")!;
-  const recheck = review.querySelector<HTMLButtonElement>("[data-recheck]")!;
-  check.disabled = false;
-  let checked: FormData | undefined;
-  let previewUrl: string | undefined;
-  let checkingOutcome = false;
-
-  function clearPreview() {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    previewUrl = undefined;
-    checked = undefined;
-    checkingOutcome = false;
-    content.replaceChildren();
-    review.hidden = true;
-    recheck.hidden = true;
-    publish.textContent = copy.confirm;
-    form.hidden = false;
-  }
-  function problem(message: string, field?: string) {
-    alert.textContent = message;
-    alert.hidden = false;
-    for (const control of form.elements) {
-      if (control instanceof HTMLElement && field?.split(" ").includes(control.getAttribute("name") ?? "")) control.setAttribute("aria-invalid", "true");
-    }
-    alert.focus();
-  }
-  async function outcome() {
-    if (!checked) return;
-    checkingOutcome = true;
-    const code = String(checked.get("code"));
-    problem(copy.uncertain);
-    recheck.hidden = false;
-    recheck.disabled = publish.disabled = true;
-    edit.disabled = true;
-    try {
-      const response = await fetch(form.action + "?code=" + encodeURIComponent(code), { mode: "same-origin", redirect: "error" });
-      if (!response.ok) return;
-      const { state } = await response.json();
-      if (state === "recorded") {
-        problem(copy.checkedListed);
-        const link = document.createElement("a");
-        link.href = "/admin/faces#face-" + code;
-        link.textContent = code;
-        alert.append(" ", link);
-        recheck.hidden = true;
-      } else if (state === "absent" || state === "public_only") {
-        problem(state === "absent" ? copy.checkedAbsent : copy.checkedPartial);
-        publish.textContent = copy.resend;
-        publish.disabled = false;
-      }
-    } catch {
-      // Keep the checked form available for another status read.
-    } finally {
-      recheck.disabled = false;
-    }
-  }
-
-  async function send(body: FormData, confirming: boolean) {
-    alert.hidden = true;
-    for (const control of form.querySelectorAll("[aria-invalid]")) control.removeAttribute("aria-invalid");
-    status.textContent = confirming ? copy.publishing : copy.checking;
-    form.inert = true;
-    publish.disabled = edit.disabled = true;
-    try {
-      const response = await fetch(form.action, { method: "POST", body, headers: { Accept: "application/json" }, mode: "same-origin", redirect: "error" });
-      const result = await response.json();
-      if (!response.ok) {
-        if (confirming && (response.status >= 500 || checkingOutcome && result.field === "code")) return await outcome();
-        clearPreview();
-        return problem(result.message ?? copy.checkFailed, result.field);
-      }
-      if (confirming) {
-        location.assign(result.location);
-        return;
-      }
-      body.set("code", result.code);
-      body.set("confirm", result.confirm);
-      form.querySelector<HTMLInputElement>("[name=code]")!.value = result.code;
-      checked = body;
-      const template = document.createElement("template");
-      template.innerHTML = result.preview;
-      const picture = body.get("picture") as File;
-      previewUrl = URL.createObjectURL(picture);
-      template.content.querySelector("img")!.src = previewUrl;
-      template.content.querySelector("[data-picture-name]")!.textContent = picture.name;
-      content.replaceChildren(template.content);
-      form.hidden = true;
-      review.hidden = false;
-      content.querySelector("h2")!.focus();
-    } catch {
-      if (confirming) return await outcome();
-      clearPreview();
-      problem(copy.checkFailed);
-    } finally {
-      status.textContent = "";
-      form.inert = false;
-      if (!confirming) publish.disabled = edit.disabled = false;
-    }
-  }
-
-  form.addEventListener("submit", event => {
-    event.preventDefault();
-    void send(new FormData(form), false);
-  });
-  publish.addEventListener("click", () => { if (checked) void send(checked, true); });
-  recheck.addEventListener("click", () => { void outcome(); });
-  edit.addEventListener("click", () => {
-    clearPreview();
-    check.focus();
-  });
-}
-
+/** What the server handed a form of the page to draw it from (faces-page.ts). */
+const startOf = <T,>(root: HTMLElement): T => JSON.parse(root.dataset.start!) as T;
 const listing = document.getElementById("official-listing");
-if (listing) officialListing(listing);
+if (listing) createRoot(listing).render(<OfficialListing start={startOf<ListingStart>(listing)} />);
+const relist = document.getElementById("relist");
+if (relist) createRoot(relist).render(<Relist start={startOf<RelistStart>(relist)} />);
