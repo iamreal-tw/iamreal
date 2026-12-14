@@ -4974,14 +4974,6 @@ body.account-owner-settings .settings-proofs .settings-link {
   margin-top: 16px;
 }
 
-body.account-owner-settings .settings-link input {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: var(--min-target);
-  padding: 8px;
-  font: inherit;
-}
-
 body.account-owner-settings .settings-proofs li > p {
   margin: 6px 0 0;
 }
@@ -5014,10 +5006,6 @@ body.account-owner-settings .settings-copy > .settings-message {
 
 body.account-owner-settings .settings-copy-actions:has(button[hidden]) {
   display: none;
-}
-
-body.account-owner-settings .settings-copy .button {
-  margin: 0;
 }
 
 body.account-owner-settings .settings-confirmation {
@@ -5077,7 +5065,7 @@ body.account-not-a-name .title {
     grid-template-columns: 1fr;
   }
 
-  body.account-owner-settings .settings-result .button {
+  body.account-owner-settings .settings-copy-actions button {
     width: 100%;
   }
 
@@ -5632,23 +5620,17 @@ body.feedback label {
   margin-top: 28px;
 }
 
+/* The boxes and 選擇截圖 are the shared ones (design/ui); the page gives the space above them, and the message box its height and the body's type. */
 body.feedback textarea,
-body.feedback input {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
+body.feedback form [data-slot="input-group"],
+body.feedback #feedback-pick {
   margin-top: 8px;
-  padding: 12px;
-  border: 1px solid var(--ink);
-  border-radius: var(--radius);
-  background: var(--bg);
-  color: var(--ink);
-  font: 16px/1.7 var(--font-body);
 }
 
 body.feedback textarea {
   min-height: 12em;
   resize: vertical;
+  font: 16px/1.7 var(--font-body);
 }
 
 body.feedback form .small {
@@ -5660,29 +5642,14 @@ body.feedback .count {
   color: var(--mute);
 }
 
-/* 選擇截圖: a secondary button, an ink frame on white (design/DESIGN.md, 元件); grey once three are chosen. */
-body.feedback .pick {
-  display: block;
-  margin-top: 8px;
-  min-height: 48px;
-  padding: 0 26px;
-  border: 1.5px solid var(--ink);
-  border-radius: var(--radius);
-  background: var(--bg);
-  color: var(--ink);
-  font: 700 16px var(--font-body);
-  cursor: pointer;
+/* 選擇截圖 once three are chosen, and 送出 while there is nothing to send: grey, not the shared buttons' half opacity. */
+body.feedback form button:disabled {
+  opacity: 1;
 }
 
-body.feedback .pick:hover {
-  background: var(--soft);
-}
-
-body.feedback .pick:disabled {
+body.feedback #feedback-pick:disabled {
   border-color: var(--dot);
-  background: var(--bg);
   color: var(--mute);
-  cursor: default;
 }
 
 /* The screenshots chosen (選好的截圖): a row of three cells of one size, each a square, its 移除 under it; nothing while there is none. */
@@ -5744,15 +5711,12 @@ body.feedback .error {
   font-weight: var(--weight-heading);
 }
 
-body.feedback form .button {
+body.feedback form button[type="submit"] {
   margin-top: 28px;
-  border: 0;
-  cursor: pointer;
 }
 
-body.feedback form .button:disabled {
+body.feedback form button[type="submit"]:disabled {
   background: var(--dot);
-  cursor: default;
 }
 
 body.feedback .done {
@@ -5798,6 +5762,11 @@ body.feedback .done {
 .face-use,
 .face-status {
   margin-top: 24px;
+}
+
+/* Links with the look of the shared main button (design/ui), with the outer space .button has. */
+.face-use a {
+  margin: 4px 0 2px;
 }
 
 .face-stores {
@@ -5892,6 +5861,9 @@ body.feedback .done {
 .inline-flex {
   display: inline-flex;
 }
+.field-sizing-content {
+  field-sizing: content;
+}
 .min-h-\(--button-height\) {
   min-height: var(--button-height);
 }
@@ -5901,8 +5873,14 @@ body.feedback .done {
 .min-h-12 {
   min-height: calc(4px * 12);
 }
+.min-h-16 {
+  min-height: calc(4px * 16);
+}
 .min-h-\[34px\] {
   min-height: 34px;
+}
+.w-full {
+  width: 100%;
 }
 .min-w-0 {
   min-width: 0px;
@@ -6041,6 +6019,9 @@ body.feedback .done {
 .underline-offset-3 {
   text-underline-offset: 3px;
 }
+.placeholder\:text-muted-foreground::placeholder {
+  color: var(--mute);
+}
 .focus-within\:border-ring:focus-within {
   border-color: var(--ink);
 }
@@ -6074,12 +6055,33 @@ body.feedback .done {
 .hover\:text-primary-foreground:hover {
   color: var(--bg);
 }
+.focus\:border-ring:focus {
+  border-color: var(--ink);
+}
+.focus\:ring-\[3px\]:focus {
+  --tw-ring-shadow: var(--tw-ring-inset, ) 0 0 0 calc(3px + var(--tw-ring-offset-width)) var(--tw-ring-color, currentcolor);
+  box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+}
+.focus\:ring-halo:focus {
+  --tw-ring-color: var(--frame);
+}
+.focus\:outline-hidden:focus {
+  --tw-outline-style: none;
+  outline-style: none;
+  @media (forced-colors: active) {
+    outline: 2px solid transparent;
+    outline-offset: 2px;
+  }
+}
 .focus-visible\:outline-none:focus-visible {
   --tw-outline-style: none;
   outline-style: none;
 }
 .disabled\:pointer-events-none:disabled {
   pointer-events: none;
+}
+.disabled\:cursor-not-allowed:disabled {
+  cursor: not-allowed;
 }
 .disabled\:opacity-50:disabled {
   opacity: 50%;
@@ -6095,6 +6097,9 @@ body.feedback .done {
 }
 .aria-disabled\:text-muted-foreground[aria-disabled="true"] {
   color: var(--mute);
+}
+.aria-invalid\:border-destructive[aria-invalid="true"] {
+  border-color: var(--ink);
 }
 @media (width < 760px) {
   .max-narrow\:min-h-\(--min-target\) {

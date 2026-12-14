@@ -383,3 +383,41 @@ export async function getPage(worker: TestWorker, path: string, expect: { test?:
   }
   return { status: res.status, page, res };
 }
+
+/** An element of a page: its attributes (names in lowercase, as HTML reads them; one with no value is "") and what is between its tags. */
+export interface Element {
+  readonly attributes: ReadonlyMap<string, string>;
+  readonly inner: string;
+}
+
+/**
+ * The elements `name` of `page` whose attributes include each of `want`
+ * (a name with any value, or name="value"), however the page spells them:
+ * in any order, `hidden` or `hidden=""`, `novalidate` or `noValidate`. So a
+ * test checks what an element is, not how React writes it. `inner` is up to
+ * the first end tag of the same name: for elements that hold no other of
+ * their kind.
+ */
+export function elements(page: string, name: string, ...want: string[]): Element[] {
+  const found: Element[] = [];
+  for (const m of page.matchAll(new RegExp(`<${name}\\b([^>]*)>`, "gi"))) {
+    const attributes = new Map<string, string>();
+    for (const [, key, value] of m[1]!.matchAll(/([^\s"'=/>]+)(?:="([^"]*)")?/g)) attributes.set(key!.toLowerCase(), value ?? "");
+    const ok = want.every((w) => {
+      const [key, value] = w.split(/="?|"$/).filter((p) => p !== "") as [string, string?];
+      return attributes.has(key.toLowerCase()) && (value === undefined || attributes.get(key.toLowerCase()) === value);
+    });
+    if (!ok) continue;
+    const start = m.index! + m[0].length;
+    const end = page.indexOf(`</${name}>`, start);
+    found.push({ attributes, inner: end < 0 ? "" : page.slice(start, end) });
+  }
+  return found;
+}
+
+/** The one element `name` with these attributes (`elements`); fails if there is none or more than one. */
+export function element(page: string, name: string, ...want: string[]): Element {
+  const found = elements(page, name, ...want);
+  if (found.length !== 1) throw new Error(`${found.length} <${name}> with ${want.join(" ")}`);
+  return found[0]!;
+}

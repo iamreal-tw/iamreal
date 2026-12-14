@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { block, copySection, copyLines, notOnPage, unescapeHtml, wantLines } from "./copy.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
-import { checkNavAndFoot, checkVisitorHeaders, getPage, pagesWorld } from "./pages.ts";
+import { checkNavAndFoot, checkVisitorHeaders, element, getPage, pagesWorld } from "./pages.ts";
 
 let worker: TestWorker;
 before(async () => {
@@ -30,8 +30,7 @@ function rows(heading: string): string[][] {
 
 /** A data-* attribute of the form, read. */
 function data(page: string, name: string): string | undefined {
-  const form = /<form id="feedback"[^>]*>/.exec(page)?.[0] ?? "";
-  const value = new RegExp(` data-${name}="([^"]*)"`).exec(form)?.[1];
+  const value = element(page, "form", 'id="feedback"').attributes.get(`data-${name}`);
   return value === undefined ? undefined : unescapeHtml(value);
 }
 
@@ -48,7 +47,8 @@ describe("the feedback page", () => {
     // What is sent of the device is not listed, nor how long feedback is kept: the privacy page says it (#634).
     notOnPage(page, "送出時會一起帶上", "拍攝地點", "90 天");
     assert.ok(page.includes("<noscript><p class=\"error\">" + block("feedback.md", "沒有 JavaScript 時")[0] + "</p></noscript>"));
-    assert.ok(page.includes(`<p class="done" data-done role="status" hidden>${block("feedback.md", "送出之後", 1)[0]}</p>`), "收到了 is on the page, hidden until the script shows it");
+    const done = element(page, "p", "data-done");
+    assert.ok(done.attributes.get("class") === "done" && done.attributes.get("role") === "status" && done.attributes.has("hidden") && done.inner === block("feedback.md", "送出之後", 1)[0], "收到了 is on the page, hidden until the script shows it");
     assert.match(copySection("feedback.md", "頁面"), /「隱私權說明」是連結，連到 `\/privacy#feedback`/);
     assert.ok(page.includes('<p class="small privacy">回饋怎麼保存、誰看得到，見<a href="/privacy#feedback">隱私權說明</a>。</p>'), "the line of the privacy page, on its own, with 隱私權說明 its link");
   });
@@ -63,7 +63,8 @@ describe("the feedback page", () => {
     const addresses = [...page.matchAll(/\b(?:src|href|action)="([^"]*)"/g)].map((m) => m[1]!);
     assert.ok(addresses.length > 0);
     for (const a of addresses) assert.ok(/^\/(?!\/)/.test(a) || a === "https://github.com/iamreal-tw/iamreal", `${a} is of this site`);
-    assert.ok(page.includes('<form id="feedback" method="post" action="/feedback" novalidate'));
+    const form = element(page, "form", 'id="feedback"').attributes;
+    assert.ok(form.get("method") === "post" && form.get("action") === "/feedback" && form.has("novalidate"), "posted to this site, and the script checks the boxes");
   });
 
   test("the sentences its script shows are feedback.md's, on the form: 送出中, and one for each reason it is not sent", async () => {
@@ -107,9 +108,15 @@ describe("the feedback page", () => {
 
   test("its screenshots: PNG and JPEG are what can be chosen, several at a time; the button to choose them and their list, hidden until the script shows them", async () => {
     const { page } = await getPage(worker, "/feedback");
-    assert.ok(page.includes('<input type="file" id="feedback-screenshots" accept="image/png,image/jpeg" multiple hidden>'), "the box the button opens");
-    assert.match(page, /<label for="feedback-pick">截圖（選填）<\/label>\n<button type="button" id="feedback-pick" class="pick" aria-describedby="feedback-screenshots-note" hidden>選擇截圖<\/button>/);
-    assert.ok(page.includes('<ul class="screenshots" data-screenshots></ul>'));
+    const box = element(page, "input", 'id="feedback-screenshots"').attributes;
+    assert.ok(box.get("type") === "file" && box.get("accept") === "image/png,image/jpeg" && box.has("multiple") && box.has("hidden"), "the box the button opens");
+    // 選擇截圖 is the shared second button (design/ui), right after its label.
+    assert.match(page, /<label for="feedback-pick">截圖（選填）<\/label>\s*<button [^>]*id="feedback-pick"/);
+    const pick = element(page, "button", 'id="feedback-pick"');
+    assert.ok(pick.inner === "選擇截圖" && pick.attributes.get("type") === "button" && pick.attributes.get("aria-describedby") === "feedback-screenshots-note" && pick.attributes.has("hidden"));
+    assert.equal(pick.attributes.get("data-slot"), "button");
+    const list = element(page, "ul", "data-screenshots");
+    assert.ok(list.attributes.get("class") === "screenshots" && list.inner === "");
   });
 
   test("from a card proof that stopped (從過卡出錯的畫面打開時): the line of the request ID and the sentence under the box are feedback.md's, on the page for the script to show; the ID itself is not, as it is in the address's # only", async () => {
@@ -118,15 +125,22 @@ describe("the feedback page", () => {
     assert.equal(line, "請求編號：3f9c2a7e5b1d4c80", "feedback.md's example ID is card-proof.md's");
     assert.equal(data(page, "request-line"), line!.replace("3f9c2a7e5b1d4c80", "{request_id}"));
     const [note] = block("feedback.md", "從過卡出錯的畫面打開時", 1);
-    assert.ok(page.includes(`<p class="small" id="feedback-request-note" data-request-note hidden>${note}</p>`), "the sentence, hidden until the script fills the box");
+    const sentence = element(page, "p", 'id="feedback-request-note"');
+    assert.ok(sentence.inner === note && sentence.attributes.get("class") === "small" && sentence.attributes.has("data-request-note") && sentence.attributes.has("hidden"), "the sentence, hidden until the script fills the box");
     assert.ok(!page.includes("3f9c2a7e5b1d4c80"));
     assert.match(copySection("feedback.md", "從過卡出錯的畫面打開時"), /1 到 64 個 0–9、a–f 的字元/);
   });
 
   test("the box's limit is 4,000 characters, as the back end's; the counter's place and the button, hidden until the script shows them", async () => {
     const { page } = await getPage(worker, "/feedback");
-    assert.ok(page.includes('<p class="small count" hidden><span data-count>0</span> / 4,000</p>'));
+    const counter = element(page, "p", 'class="small count"');
+    assert.ok(counter.attributes.has("hidden") && counter.inner === "<span data-count>0</span> / 4,000", "the counter's place, hidden; data-count with no value, which no count reads as an action");
     assert.match(copySection("feedback.md", "頁面"), /`\{count\} \/ 4,000`/);
-    assert.ok(page.includes('<button type="submit" class="button" disabled hidden>送出</button>'), "hidden and disabled: Enter in a box sends nothing without the script");
+    const send = element(page, "button", 'type="submit"');
+    assert.ok(send.inner === "送出" && send.attributes.has("disabled") && send.attributes.has("hidden"), "hidden and disabled: Enter in a box sends nothing without the script");
+    assert.equal(send.attributes.get("data-slot"), "button", "the shared main button");
+    // The boxes are the shared ones (design/ui): their focus is the text fields' (design/DESIGN.md, 無障礙).
+    assert.equal(element(page, "textarea", 'id="feedback-message"').attributes.get("data-slot"), "textarea");
+    assert.equal(element(page, "input", 'id="feedback-email"').attributes.get("data-slot"), "input-group-control");
   });
 });
