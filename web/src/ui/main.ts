@@ -1,9 +1,11 @@
 // The card proof page, with MOICA's component as the card on a desktop.
 import "./style.css";
+// The shared components' utilities (vite.config.ts), after the page's own style sheet.
+import "iamreal:ui.css";
 import { HipkiCard } from "../card/hipki.ts";
 import { endVisitorsVisit, pageCounts, startEngine } from "../index.ts";
 import { APP_LINK, COMPONENT_ORIGIN } from "../target.ts";
-import { startApp } from "./app.ts";
+import { startApp } from "./app.tsx";
 
 /** Step timings as performance measures: they stay in this page (for the headless test's measurements). */
 const onTiming = (step: string, ms: number): void => {

@@ -51,6 +51,8 @@
 // platform's prefix, hint and address from src/platforms.ts. ids and data-*
 // attributes are for the headless browser test and hold no value.
 import { type CardFace, type CardPage, type CardProofFlow, type CardStatus, type Config, type Consequence, type Done, type FaceItem, type FaceList, type PauseReason, FlowStop, NewDay, type Progress, type Prover, type RedactedChoice, type Stop, accountDisplay, askToStart, cardFaces, cardProofPauseReason, failureOf, pageCounts, createCardProof, presentationOf } from "../index.ts";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "iamreal-ui/input-group.ts";
+import { Fragment, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject, createRef } from "react";
 import { renewPage } from "../api.ts";
 import type { Card } from "../card/card.ts";
 import type { CardProofAction } from "iamreal-protocol/counts.ts";
@@ -59,7 +61,7 @@ import type { KeyDownloadProgress } from "../prover/prover.ts";
 import { COPY, fill, parts } from "./copy.ts";
 import { categoryOfFace, FaceChoosing } from "./face-choosing.ts";
 import { button, el, oneLine, replace, sentence } from "./dom.ts";
-import { frame } from "./frame.ts";
+import { Dom, Say, type Screen, screens } from "./react.tsx";
 import { IMAGE, drawInterimCard } from "./interim-card.ts";
 import { logo } from "./logo.ts";
 import { proofProgressClock } from "./proof-progress.ts";
@@ -252,6 +254,159 @@ function taskList(group: "read" | "progress", items: readonly ListItem[]) {
   };
 }
 
+
+// The same, drawn with React: the choice of a way and steps 1 to 4 (react.tsx). The ones above draw the steps after
+// them until those are drawn with React too (#1681).
+
+/** data-* attributes, for the headless browser test; they hold no value. */
+type DataAttributes = { [data: `data-${string}`]: string };
+
+/** A link out of the page (newTab). */
+function NewTab({ href, children, ...attrs }: { href: string; className?: string; children: ReactNode } & DataAttributes): ReactNode {
+  return <a href={href} target="_blank" rel="noopener noreferrer" {...attrs}>{children}</a>;
+}
+
+/** A message (messageNodes). */
+function MessageView({ m }: { m: Message }): ReactNode {
+  return (
+    <>
+      {"code" in m ? (
+        <code data-code="">{m.code}</code>
+      ) : (
+        <>
+          <Say template={m.template} values={m.values} />
+          {(m.more ?? []).map((s, i) => (
+            <Fragment key={i}>
+              <br />
+              <Say template={s.template} values={s.values} />
+            </Fragment>
+          ))}
+        </>
+      )}
+      {"link" in m && m.link ? (
+        <>
+          {" "}
+          <NewTab href={HELP_HREF[m.link]} data-help={m.link}>{COPY.links[m.link]}</NewTab>
+        </>
+      ) : null}
+      {m.requestId ? (
+        <>
+          <br />
+          <span data-request-line="">
+            {parts(COPY.stops.request_id, { request_id: m.requestId }).map((p, i) =>
+              p.placeholder === null ? p.text : <code key={i} className="request-id" data-request-id="">{p.text}</code>,
+            )}
+          </span>
+        </>
+      ) : null}
+      {m.report ? (
+        <>
+          <br />
+          <NewTab href={reportHref(m.requestId)} data-report="">{COPY.stops.report}</NewTab>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+/** A message area (messageArea): on the ground of a stop (--stop) when it holds a message, nothing otherwise. */
+function MessageArea({ m }: { m: Message | null }): ReactNode {
+  return <p className="stop" role="alert" data-message="">{m ? <MessageView m={m} /> : null}</p>;
+}
+
+type Press = { onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => void; disabled?: boolean; hidden?: boolean; className?: string; children: ReactNode } & DataAttributes;
+
+/**
+ * A ref for design/ui's InputGroupInput: React 19 passes it on to the <input> with the other props, but the
+ * component's type does not list it yet.
+ */
+const refOf = (ref: RefObject<HTMLInputElement | null>): object => ({ ref });
+
+/** The main button (primary). */
+function Primary({ className, children, ...props }: Press): ReactNode {
+  return <button type="button" className={className ? `btn ${className}` : "btn"} {...props}>{children}</button>;
+}
+
+/** A second button (secondary). */
+function Secondary({ className, children, ...props }: Press): ReactNode {
+  return <button type="button" className={className ? `btn ghost ${className}` : "btn ghost"} {...props}>{children}</button>;
+}
+
+/** A quiet word under the buttons (textButton). */
+function TextButton({ children, ...props }: Press): ReactNode {
+  return <button type="button" className="linkbtn" {...props}>{children}</button>;
+}
+
+/** A row of buttons (actions); `end`: with no "back" before them (actionsEnd). */
+function Actions({ end, children }: { end?: boolean; children: ReactNode }): ReactNode {
+  return <div className={end ? "actions end" : "actions"}>{children}</div>;
+}
+
+/** Where in the `steps` the screen is. */
+function StepIndicator({ step, steps }: { step: number; steps: number }): ReactNode {
+  return (
+    <div className="where" data-where={String(step)}>
+      <p className="count">{fill(COPY.common.step, { step, steps })}</p>
+      <span className="bar" aria-hidden="true">
+        {Array.from({ length: steps }, (_, i) => <i key={i} className={i < step ? "on" : ""} />)}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * A list of what the page is doing (taskList), for a screen drawn with
+ * React: `render` and `detail` change what it shows, and the screen draws
+ * it again with `view`. The live region says what changed.
+ */
+function taskView(group: "read" | "progress", items: readonly ListItem[]) {
+  const labels = COPY[group] as Record<string, string>;
+  const rows = items.map((item) => ({ key: item.key, label: labels[item.key]!, workingDetail: item.workingDetail, state: "" as ItemState, detail: item.workingDetail ?? "", detailHidden: true }));
+  let why: { at: number; message: Message } | undefined;
+  let announcement = "";
+  const words: Record<ItemState, string> = { "": "", now: COPY.common.working, done: COPY.common.done, halt: COPY.common.halted };
+  return {
+    detail(key: string, text: string): void {
+      const row = rows.find((r) => r.key === key)!;
+      row.detail = text;
+      row.detailHidden = text === "";
+    },
+    render(states: ItemState[], w?: { at: number; message: Message }): void {
+      const changes: string[] = [];
+      for (const [i, r] of rows.entries()) {
+        const state = states[i] ?? "";
+        if (state && state !== r.state) {
+          changes.push(`${r.label} ${words[state]}`);
+          if (state === "now" && r.workingDetail) changes.push(r.workingDetail);
+        }
+        if (r.workingDetail) r.detailHidden = state !== "now";
+        r.state = state;
+      }
+      why = w;
+      // Bytes and seconds update outside this live region.
+      if (changes.length > 0) announcement = changes.join("\n");
+    },
+    view(hidden: boolean): ReactNode {
+      return (
+        <>
+          <ol className="tasks" data-list={group} hidden={hidden}>
+            {rows.map((r, i) => (
+              <li key={r.key} className="task" data-item={r.key} data-state={r.state}>
+                <span className="mark" aria-hidden="true" />
+                <span className="label">{r.label}</span>
+                <span className="st">{words[r.state]}</span>
+                <span className="task-detail" hidden={r.detailHidden}>{r.detail}</span>
+                {why && why.at === i ? <div className="why" data-why=""><MessageView m={why.message} /></div> : null}
+              </li>
+            ))}
+          </ol>
+          <div className="task-announcement" role="status">{announcement}</div>
+        </>
+      );
+    },
+  };
+}
+
 export function startApp(o: AppOptions): void {
   const root = o.root;
   const card = o.card;
@@ -271,29 +426,38 @@ export function startApp(o: AppOptions): void {
   /** A FlowStop that leaves the step to be tried again (the flow did not end). */
   const retryable = (f: CardProofFlow, e: unknown): e is FlowStop => e instanceof FlowStop && f.stop === null;
 
-  function stepIndicator(step: number, steps: number): HTMLElement {
-    return el(
-      "div",
-      { class: "where", attrs: { "data-where": String(step) } },
-      el("p", { class: "count" }, fill(COPY.common.step, { step, steps })),
-      el("span", { class: "bar", attrs: { "aria-hidden": "true" } }, ...Array.from({ length: steps }, (_, i) => el("i", { class: i < step ? "on" : "" }))),
-    );
-  }
-
-  /** Puts a step's screen up: where in the `steps` there are, then the screen (putUp); the header links home on step 1. */
-  function show(step: number, screen: HTMLElement, steps: number = STEPS): void {
-    putUp(step === 1, stepIndicator(step, steps), screen);
-  }
-
   /**
-   * Puts a screen up under the header (the mark, the service's name and the
-   * site's), a link to the home page when `home` (frame); the title of the
-   * tab is its h1.
+   * Puts a new screen up under the header (the mark, the service's name and
+   * the site's), a link to the home page when `home` (frame.tsx); the title
+   * of the tab is its h1 (react.tsx).
    */
+  const open = screens(root);
+
+  /** A step's screen: where in the `steps` there are, then what it draws; the header links home on step 1. */
+  function stepScreen(step: number, steps: number = STEPS): Screen {
+    const s = open(step === 1);
+    return {
+      get current() {
+        return s.current;
+      },
+      draw: (content) =>
+        s.draw(
+          <>
+            <StepIndicator step={step} steps={steps} />
+            {content}
+          </>,
+        ),
+    };
+  }
+
+  /** Puts a step's screen built with DOM calls up (stepScreen). */
+  function show(step: number, screen: HTMLElement, steps: number = STEPS): void {
+    stepScreen(step, steps).draw(<Dom nodes={[screen]} />);
+  }
+
+  /** Puts a screen built with DOM calls up (open). */
   function putUp(home: boolean, ...children: HTMLElement[]): void {
-    frame(root, home, ...children);
-    document.title = children.at(-1)!.querySelector("h1")?.textContent ?? "";
-    window.scrollTo(0, 0);
+    open(home).draw(<Dom nodes={children} />);
   }
 
   /** What `config` answered when the cardholder last pressed common.next on step 1 (askToStart): the card proofs that follow fall back on it. */
@@ -336,39 +500,43 @@ export function startApp(o: AppOptions): void {
     const qr = qrSvg(link);
     // The sentences beside it say what to do with it; the code itself is not read out.
     qr.setAttribute("aria-hidden", "true");
-    putUp(
-      true,
-      el(
-        "section",
-        { class: "step", attrs: { "data-step": "choose" } },
-        el("h1", {}, c.title),
-        el(
-          "div",
-          { class: "ways on-computer" },
-          el(
-            "div",
-            { class: "way", attrs: { "data-way": "phone" } },
-            el("h2", {}, c.by_phone),
-            el("p", {}, c.by_phone_what),
-            el("div", { class: "scan" }, el("div", { class: "qr", attrs: { "data-qr": link } }, qr), el("p", { class: "small" }, c.scan, el("br"), c.after_scan)),
-          ),
-          el("p", { class: "or" }, el("span", {}, c.or)),
-          el(
-            "div",
-            { class: "way", attrs: { "data-way": "reader" } },
-            el("h2", {}, c.by_reader),
-            el("p", {}, c.by_reader_what),
-            actionsEnd(primary(c.use_reader, () => before())),
-          ),
-        ),
-        el(
-          "div",
-          { class: "on-phone", attrs: { "data-way": "app" } },
-          el("a", { class: "btn", attrs: { href: link, "data-app-link": "" } }, c.use_app),
-          el("p", { class: "small" }, c.no_app),
-          el("p", { class: "small" }, say(view.readerOnComputer)),
-        ),
-      ),
+    open(true).draw(
+      <section className="step" data-step="choose">
+        <h1>{c.title}</h1>
+        <div className="ways on-computer">
+          <div className="way" data-way="phone">
+            <h2>{c.by_phone}</h2>
+            <p>{c.by_phone_what}</p>
+            <div className="scan">
+              <div className="qr" data-qr={link}>
+                <Dom nodes={[qr]} />
+              </div>
+              <p className="small">
+                {c.scan}
+                <br />
+                {c.after_scan}
+              </p>
+            </div>
+          </div>
+          <p className="or">
+            <span>{c.or}</span>
+          </p>
+          <div className="way" data-way="reader">
+            <h2>{c.by_reader}</h2>
+            <p>{c.by_reader_what}</p>
+            <Actions end>
+              <Primary onClick={() => before()}>{c.use_reader}</Primary>
+            </Actions>
+          </div>
+        </div>
+        <div className="on-phone" data-way="app">
+          <a className="btn" href={link} data-app-link="">{c.use_app}</a>
+          <p className="small">{c.no_app}</p>
+          <p className="small">
+            <Say {...view.readerOnComputer} />
+          </p>
+        </div>
+      </section>,
     );
   }
 
@@ -385,75 +553,96 @@ export function startApp(o: AppOptions): void {
     drop();
     const c = COPY.before;
     const view = beforeView();
-    const message = messageArea();
-    const faq = (q: string, ...answers: (string | Node)[]): HTMLElement =>
-      el("details", {}, el("summary", {}, q), ...answers.map((a) => el("p", {}, a)));
+    const s = stepScreen(1);
+    const faq = (q: string, ...answers: ReactNode[]): ReactNode => (
+      <details>
+        <summary>{q}</summary>
+        {answers.map((a, i) => <p key={i}>{a}</p>)}
+      </details>
+    );
     const pauseLines: Record<PauseReason, string> = { maintenance: c.paused, proof_untrusted: c.paused_proof_untrusted, unknown: c.paused_unknown };
-    // Too many people now (card-proof.md, step 1, the section on too many people): above common.next, which stays to be pressed again.
-    const busyLine = el("p", { class: "stop", attrs: { role: "status", "data-busy": "" } }, c.busy);
+    /** common.next was pressed and `config` has not answered yet. */
+    let starting = false;
+    /** Too many people now (card-proof.md, step 1, the section on too many people): above common.next, which stays to be pressed again. */
+    let busy = false;
+    /**
+     * The maintainer stopped taking card proofs: said here, before a card is read, in place of common.next
+     * (card-proof.md, step 1). No answer: common.next stays, and step 2 asks again.
+     */
+    let paused: PauseReason | null = null;
     // The start of a card proof: `config` asked with its mark, the one request counted against the site-wide
     // limit (ADR-0026), before a card is read or the component's window opens. No answer: on to step 2, which asks again.
-    const start = primary(COPY.common.next, () => {
-      start.disabled = true;
-      busyLine.remove();
+    const start = (): void => {
+      starting = true;
+      busy = false;
+      draw();
       askToStart().then((answer) => {
-        start.disabled = false;
-        if (!next.isConnected) return;
+        if (!s.current) return;
+        starting = false;
         if (answer !== null && typeof answer === "object" && "turnedAway" in answer) {
           // Step 1 stays, to be pressed again: a retry (spec/counts.md).
           pageCounts().retry(answer.turnedAway);
-          return void next.before(busyLine);
+          busy = true;
+          return void draw();
         }
-        if (answer?.pauseReason) return void paused(answer.pauseReason);
+        if (answer?.pauseReason) {
+          paused = answer.pauseReason;
+          return void draw();
+        }
         startConfig = answer;
         read();
       });
-    });
-    const link = o.appLink;
-    const back = link === null ? null : secondary(COPY.common.back, () => chooseWay(link));
-    const next = back ? actions(back, start) : actionsEnd(start);
-    // The maintainer stopped taking card proofs: said here, before a card is read, in place of common.next
-    // (card-proof.md, step 1). No answer: common.next stays, and step 2 asks again.
-    // common.back stays, under the sentence.
-    const paused = (reason: PauseReason): void => {
-      const line = el("p", { class: "stop", attrs: { role: "status", "data-paused": "" } }, pauseLines[reason]);
-      next.replaceWith(line, ...(back ? [actions(back)] : []));
     };
+    const link = o.appLink;
     cardProofPauseReason().then((reason) => {
-      if (reason !== null && next.isConnected && !start.disabled) paused(reason);
+      if (reason !== null && s.current && !starting) {
+        paused = reason;
+        draw();
+      }
     });
-    show(
-      1,
-      el(
-        "section",
-        { class: "step", attrs: { "data-step": "before" } },
-        message.node,
-        el("h1", {}, c.title),
-        // How long it takes, once the card and the reader are at hand (on the web only: the app has no reader).
-        el("p", { class: "lead" }, c.duration),
-        el("p", { class: "lead strong" }, c.prepare_card),
-        el("p", { class: "lead" }, c.citizens_only),
-        // By the platforms the device knows (there is no platform table yet): with more than one, that their accounts are
-        // listed together, as plain to see as the lines above, not in a question to open (it may change whether to go on,
-        // and cannot be undone). With one, nothing: step 5's first sentence says it is made public.
-        view.oneProof ? el("p", { class: "lead", attrs: { "data-one-proof": "" } }, say(view.oneProof)) : null,
-        view.listedTogether ? el("p", { class: "lead", attrs: { "data-listed-together": "" } }, c.listed_together) : null,
-        next,
-        el(
-          "div",
-          { class: "asks" },
-          faq(c.why_physical, c.why_physical_card, c.why_physical_mobile),
-          // Someone with no card yet cannot get past this step: where to get one, in new tabs (card-proof.md, step 1).
-          faq(
-            c.how_to_get,
-            c.how_to_get_counter,
-            newTab(FIND_OFFICE_HREF, { class: "btn ghost", "data-find-office": "" }, c.find_office),
-            newTab(MOICA_HREF, { "data-moica": "" }, c.how_to_get_moica),
-          ),
-        ),
-      ),
-    );
-    message.show(why);
+
+    function draw(): void {
+      const back = link === null ? null : <Secondary onClick={() => chooseWay(link)}>{COPY.common.back}</Secondary>;
+      const next = <Primary onClick={start} disabled={starting}>{COPY.common.next}</Primary>;
+      s.draw(
+        <section className="step" data-step="before">
+          <MessageArea m={why} />
+          <h1>{c.title}</h1>
+          {/* How long it takes, once the card and the reader are at hand (on the web only: the app has no reader). */}
+          <p className="lead">{c.duration}</p>
+          <p className="lead strong">{c.prepare_card}</p>
+          <p className="lead">{c.citizens_only}</p>
+          {/* By the platforms the device knows (there is no platform table yet): with more than one, that their accounts are
+              listed together, as plain to see as the lines above, not in a question to open (it may change whether to go on,
+              and cannot be undone). With one, nothing: step 5's first sentence says it is made public. */}
+          {view.oneProof ? <p className="lead" data-one-proof=""><Say {...view.oneProof} /></p> : null}
+          {view.listedTogether ? <p className="lead" data-listed-together="">{c.listed_together}</p> : null}
+          {paused !== null ? (
+            // In place of common.next; common.back stays, under the sentence.
+            <>
+              <p className="stop" role="status" data-paused="">{pauseLines[paused]}</p>
+              {back ? <Actions>{back}</Actions> : null}
+            </>
+          ) : (
+            <>
+              {busy ? <p className="stop" role="status" data-busy="">{c.busy}</p> : null}
+              {back ? <Actions>{back}{next}</Actions> : <Actions end>{next}</Actions>}
+            </>
+          )}
+          <div className="asks">
+            {faq(c.why_physical, c.why_physical_card, c.why_physical_mobile)}
+            {/* Someone with no card yet cannot get past this step: where to get one, in new tabs (card-proof.md, step 1). */}
+            {faq(
+              c.how_to_get,
+              c.how_to_get_counter,
+              <NewTab href={FIND_OFFICE_HREF} className="btn ghost" data-find-office="">{c.find_office}</NewTab>,
+              <NewTab href={MOICA_HREF} data-moica="">{c.how_to_get_moica}</NewTab>,
+            )}
+          </div>
+        </section>,
+      );
+    }
+    draw();
   }
 
   // Step 2: read the card -----------------------------------------------------------
@@ -469,39 +658,48 @@ export function startApp(o: AppOptions): void {
   function read(o: { now?: boolean; why?: Message; redactedChoice?: RedactedChoice } = {}): void {
     drop();
     const c = COPY.read;
-    const message = messageArea();
-    const list = taskList("read", READ_ITEMS);
-    const buttons = el("div", { class: "actions" });
-    const back = secondary(COPY.common.back, () => before());
+    const s = stepScreen(2);
+    let message: Message | null = o.why ?? null;
+    const list = taskView("read", READ_ITEMS);
+    let backDisabled = false;
     let seen = new Set<Progress>();
-    let readButton: HTMLButtonElement | null = null;
+    /** The button after "back": read the card (its label, whether it can be pressed), or, once the card is read, common.next to step 3. */
+    let readLabel = c.read_card;
+    let readDisabled = false;
+    let next: (() => void) | null = null;
 
     const idle = (label: string): void => {
-      readButton = primary(label, (ev) => onRead(ev.currentTarget as HTMLButtonElement));
-      replace(buttons, back, readButton);
+      readLabel = label;
+      readDisabled = false;
+      next = null;
     };
-    idle(c.read_card);
     list.render(readItemStates(seen, { running: false, stoppedAt: null }));
     // Before read.read_card is pressed, only what to do and the button: a list of things not started is not there to
     // be pressed instead (card-proof.md, step 2). Once pressed, it stays, through a stop and another try.
-    list.node.hidden = true;
+    let listHidden = true;
 
-    function onRead(pressed: HTMLButtonElement): void {
+    function onRead(): void {
       // The component's window opens now, in the click (one click, one window).
       if (!card.open()) {
         // Nothing was sent. The same button, once the browser allows the window.
         pageCounts().retry("popup_blocked");
-        message.show(stopMessage({ code: "card", card: "popup_blocked" }));
-        return;
+        message = stopMessage({ code: "card", card: "popup_blocked" });
+        return void draw();
       }
-      pressed.disabled = true;
-      back.disabled = true;
-      message.show(null);
-      list.node.hidden = false;
+      readDisabled = true;
+      backDisabled = true;
+      message = null;
+      listHidden = false;
       seen = new Set();
       list.detail("download", "");
-      const f = newFlow(o.redactedChoice, (download) => list.detail("download", downloadDetails(download)));
-      const render = (): void => list.render(readItemStates(seen, { running: true, stoppedAt: null }));
+      const f = newFlow(o.redactedChoice, (download) => {
+        list.detail("download", downloadDetails(download));
+        draw();
+      });
+      const render = (): void => {
+        list.render(readItemStates(seen, { running: true, stoppedAt: null }));
+        draw();
+      };
       onProgress = (step) => {
         seen.add(step);
         render();
@@ -512,14 +710,14 @@ export function startApp(o: AppOptions): void {
         await card.release();
         if (flow !== f) return;
         onProgress = null;
-        back.disabled = false;
+        backDisabled = false;
         if (retryable(f, e)) {
           // A blocked window: nothing reached the card; the same button again.
-          message.show(stopMessage(e.stop));
+          message = stopMessage(e.stop);
           list.render(readItemStates(new Set(), { running: false, stoppedAt: null }));
-          list.node.hidden = true;
+          listHidden = true;
           idle(c.read_card);
-          return;
+          return void draw();
         }
         const stop = stopOf(e);
         const states = readItemStates(seen, { running: false, stoppedAt: null });
@@ -527,6 +725,7 @@ export function startApp(o: AppOptions): void {
         list.render(readItemStates(seen, { running: false, stoppedAt: at }), { at: READ_ITEMS.findIndex((item) => item.key === at), message: stopMessage(stop) });
         // Another try reads the card again: a new card proof (reading needs no PIN).
         idle(c.read_again);
+        draw();
       };
       f.readCard().then(
         (r) => {
@@ -537,24 +736,40 @@ export function startApp(o: AppOptions): void {
             if (flow !== f) return;
             onProgress = null;
             list.render(readItemStates(seen, { running: false, stoppedAt: null, allDone: true }));
-            back.disabled = false;
-            replace(buttons, back, primary(COPY.common.next, () => pin(f, r.name, o.redactedChoice)));
+            backDisabled = false;
+            next = () => pin(f, r.name, o.redactedChoice);
+            draw();
           }, stopped);
         },
         stopped,
       );
     }
 
-    show(2, el("section", { class: "step", attrs: { "data-step": "read" } }, el("h1", {}, c.title), el("p", { class: "lead" }, c.insert), message.node, list.node, list.announcement, buttons));
-    message.show(o.why ?? null);
-    if (readButton) {
-      const button: HTMLButtonElement = readButton;
-      if (o.now) onRead(button);
-      else {
-        // A timed-out proof can restart while its last window is still closing.
-        button.disabled = true;
-        void card.release().then(() => { button.disabled = false; });
-      }
+    function draw(): void {
+      s.draw(
+        <section className="step" data-step="read">
+          <h1>{c.title}</h1>
+          <p className="lead">{c.insert}</p>
+          <MessageArea m={message} />
+          {list.view(listHidden)}
+          <Actions>
+            <Secondary onClick={() => before()} disabled={backDisabled}>{COPY.common.back}</Secondary>
+            {next ? <Primary onClick={next}>{COPY.common.next}</Primary> : <Primary onClick={onRead} disabled={readDisabled}>{readLabel}</Primary>}
+          </Actions>
+        </section>,
+      );
+    }
+
+    draw();
+    if (o.now) onRead();
+    else {
+      // A timed-out proof can restart while its last window is still closing.
+      readDisabled = true;
+      draw();
+      void card.release().then(() => {
+        readDisabled = false;
+        draw();
+      });
     }
   }
 
@@ -571,22 +786,28 @@ export function startApp(o: AppOptions): void {
 
   // Step 3: the PIN ------------------------------------------------------------------
 
+  /**
+   * Step 3. The PIN's field is one React does not control: no value is drawn
+   * into it and none of the screen's variables holds what is typed. It is
+   * read once, from the field itself (`field`), when "confirm" is pressed,
+   * and the field is emptied in the same step (docs/pin-path.md). The screen
+   * keeps only whether the field is empty, for the button.
+   */
   function pin(f: CardProofFlow, name: string, choice?: RedactedChoice): void {
     const c = COPY.pin;
     const pinText = pinView();
-    const message = messageArea();
-    const working = el("span", { class: "busy", attrs: { role: "status", "data-working": "" } });
-    const field = el("input", {
-      attrs: { id: "pin", type: "password", autocomplete: "off", inputmode: "numeric", autocapitalize: "off", spellcheck: "false" },
-    });
-    const confirm = primary(c.confirm_card, onConfirm);
-    confirm.disabled = true;
-    field.addEventListener("input", () => (confirm.disabled = field.disabled || field.value === ""));
-    field.addEventListener("keydown", (ev) => {
-      if (ev.key === "Enter" && !confirm.disabled) confirm.click();
-    });
-    // Back reads the card again: a new card proof, the PIN field empty.
-    const back = secondary(COPY.common.back, () => read());
+    const s = stepScreen(3);
+    const field = createRef<HTMLInputElement>();
+    let message: Message | null = null;
+    /** Whether the field holds anything: confirm can be pressed. Not what it holds. */
+    let filled = false;
+    /** Until this step ends, neither the field, confirm nor "back" can be used (onConfirm). */
+    let fieldDisabled = false;
+    let backDisabled = false;
+    /** What the card is doing (pin.signing), beside the button it follows from. */
+    let working = false;
+    /** progress.retry, in place of confirm: the card signed, and the server is to be asked its state again. */
+    let again = false;
 
     function afterState(status: CardStatus): void {
       if (status.dailyLimit) return accounts(f, status);
@@ -601,25 +822,28 @@ export function startApp(o: AppOptions): void {
 
     function onConfirm(): void {
       // Read once, then the field is empty; the value goes to the engine only.
-      const value = field.value;
-      field.value = "";
-      confirm.disabled = true;
-      if (value === "") return; // never sent without a PIN
+      const input = field.current!;
+      const value = input.value;
+      input.value = "";
+      filled = false;
+      if (value === "") return void draw(); // never sent without a PIN
       if (!card.open()) {
         // Nothing was sent, and the PIN went nowhere: typed again, pressed again.
         pageCounts().retry("popup_blocked");
-        message.show(stopMessage({ code: "card", card: "popup_blocked" }));
-        field.focus();
+        message = stopMessage({ code: "card", card: "popup_blocked" });
+        draw();
+        input.focus();
         return;
       }
       // Until this step ends, neither the field, the button nor "back" can be
       // used: pressed again, the card would be asked to sign again; back, a
       // new card proof would open a second window while the card signs in the
       // first.
-      field.disabled = true;
-      back.disabled = true;
-      message.show(null);
-      replace(working, say(pinText.signing));
+      fieldDisabled = true;
+      backDisabled = true;
+      message = null;
+      working = true;
+      draw();
       f.confirmCard(value).then(async (status) => {
         if (flow !== f) return;
         await card.release();
@@ -634,54 +858,103 @@ export function startApp(o: AppOptions): void {
       const stop = stopOf(e);
       if (stop.code === "redacted_current") return redactedCurrent(stop.scopedId, stop.switchesLeft);
       if (afterWrongPin(stop)) return;
-      replace(working);
-      back.disabled = false;
-      message.show(stopMessage(stop));
+      working = false;
+      backDisabled = false;
+      message = stopMessage(stop);
       if (retryable(f, e) && f.phase === "card_state_failed") {
         // The card signed; the server said too many people to its state (card-proof.md, step 3): asked again
         // with nothing signed again, so neither the PIN nor the card is needed.
-        confirm.hidden = true;
-        const again = primary(COPY.progress.retry, () => {
-          again.remove();
-          back.disabled = true;
-          message.show(null);
-          replace(working, say(pinText.signing));
-          f.retryCardState().then((status) => flow === f && afterState(status), stopped);
-        });
-        again.dataset.retry = "";
-        working.after(again);
-        return;
+        again = true;
+        return void draw();
       }
       // A blocked window leaves the step to be tried again; nothing is resent by itself.
       if (retryable(f, e)) {
-        field.disabled = false;
-        field.focus();
+        fieldDisabled = false;
+        draw();
+        field.current!.focus();
+        return;
       }
       // Otherwise the card proof ended: back reads the card again.
+      draw();
     }
 
-    show(
-      3,
-      el(
-        "section",
-        { class: "step", attrs: { "data-step": "pin" } },
-        el("h1", {}, c.title),
-        el("div", { class: "cardname", attrs: { "data-card-read": "" } }, el("span", { class: "k" }, c.card_read), el("span", { class: "name" }, name), el("span", { class: "k" }, c.name_note)),
-        el("div", { class: "pinfield" }, el("label", { attrs: { for: "pin" } }, c.label), field),
-        message.node,
-        // The two things to say before the PIN. That whoever holds the card and the PIN can look the accounts up is in the FAQ (ADR-0004).
-        el("ul", { class: "facts" }, el("li", {}, say(pinText.purpose)), el("li", {}, COPY.app_sign.stays)),
-        // What the card is doing, beside the button it follows from, at the end of the row.
-        actions(back, el("div", { class: "go" }, working, confirm)),
-      ),
-    );
-    field.focus();
+    function askAgain(): void {
+      again = false;
+      backDisabled = true;
+      message = null;
+      working = true;
+      draw();
+      f.retryCardState().then((status) => flow === f && afterState(status), stopped);
+    }
+
+    function draw(): void {
+      const confirmDisabled = fieldDisabled || !filled;
+      s.draw(
+        <section className="step" data-step="pin">
+          <h1>{c.title}</h1>
+          <div className="cardname" data-card-read="">
+            <span className="k">{c.card_read}</span>
+            <span className="name">{name}</span>
+            <span className="k">{c.name_note}</span>
+          </div>
+          <div className="pinfield">
+            <label htmlFor="pin">{c.label}</label>
+            <InputGroup className="pinbox">
+              <InputGroupInput
+              {...refOf(field)}
+              id="pin"
+              type="password"
+              autoComplete="off"
+              inputMode="numeric"
+              autoCapitalize="off"
+              spellCheck="false"
+              disabled={fieldDisabled}
+              onInput={() => {
+                const now = field.current!.value !== "";
+                if (now !== filled) {
+                  filled = now;
+                  draw();
+                }
+              }}
+              onKeyDown={(ev) => {
+                if (ev.key === "Enter" && !confirmDisabled) onConfirm();
+              }}
+              />
+            </InputGroup>
+          </div>
+          <MessageArea m={message} />
+          {/* The two things to say before the PIN. That whoever holds the card and the PIN can look the accounts up is in the FAQ (ADR-0004). */}
+          <ul className="facts">
+            <li><Say {...pinText.purpose} /></li>
+            <li>{COPY.app_sign.stays}</li>
+          </ul>
+          {/* What the card is doing, beside the button it follows from, at the end of the row. */}
+          <Actions>
+            {/* Back reads the card again: a new card proof, the PIN field empty. */}
+            <Secondary onClick={() => read()} disabled={backDisabled}>{COPY.common.back}</Secondary>
+            <div className="go">
+              <span className="busy" role="status" data-working="">{working ? <Say {...pinText.signing} /> : null}</span>
+              {again ? <Primary onClick={askAgain} data-retry="">{COPY.progress.retry}</Primary> : null}
+              <Primary onClick={onConfirm} disabled={confirmDisabled} hidden={again || undefined}>{c.confirm_card}</Primary>
+            </div>
+          </Actions>
+        </section>,
+      );
+    }
+
+    draw();
+    field.current!.focus();
   }
 
   // Step 4: your accounts -----------------------------------------------------------------
 
   /** Cancel on steps 4 and 5: the PIN, the certificate and the signature are dropped, and the screen goes back to step 1. */
   const cancel = (): HTMLElement => actions(textButton(COPY.common.cancel, () => before()));
+  const Cancel = (): ReactNode => (
+    <Actions>
+      <TextButton onClick={() => before()}>{COPY.common.cancel}</TextButton>
+    </Actions>
+  );
 
   /**
    * Which screen of step 4: as it opens (accountsView: rows to fill, or what
@@ -713,13 +986,17 @@ export function startApp(o: AppOptions): void {
     drop();
     const a = COPY.accounts;
     const restart = (action: RedactedChoice["action"]) => read({ now: true, redactedChoice: { scopedId, action } });
-    showAccounts("redacted", "open",
-      el("h1", {}, COPY.display_stop.redacted),
-      el("p", {}, switchesLeft ? a.redacted_current : a.redacted_exhausted),
-      el("p", {}, a.redacted_original),
-      actions(switchesLeft ? primary(a.switch, () => restart("switch")) : null,
-        secondary(COPY.confirm.button_withdraw_all, () => restart("withdraw"))),
-      cancel(),
+    accountsScreen().draw(
+      <AccountsSection state="redacted" mode="open">
+        <h1>{COPY.display_stop.redacted}</h1>
+        <p>{switchesLeft ? a.redacted_current : a.redacted_exhausted}</p>
+        <p>{a.redacted_original}</p>
+        <Actions>
+          {switchesLeft ? <Primary onClick={() => restart("switch")}>{a.switch}</Primary> : null}
+          <Secondary onClick={() => restart("withdraw")}>{COPY.confirm.button_withdraw_all}</Secondary>
+        </Actions>
+        <Cancel />
+      </AccountsSection>,
     );
   }
 
@@ -747,26 +1024,35 @@ export function startApp(o: AppOptions): void {
   /**
    * 3 records of the card today: the sentence; the card's page (done.open_proof) and hang.rehang to the
    * page that hangs its link, since nothing more is done in this card proof today (card-proof.md, step 4, 3 records today);
-   * and "back to the beginning". The PIN is dropped as the screen shows.
+   * and "back to the beginning". The PIN is dropped as the screen shows: call it once, as the screen opens.
    */
-  const dailyLimitBody = (s: Sentence, status: CardStatus): HTMLElement[] => {
+  const dailyLimitBody = (s: Sentence, status: CardStatus): ReactNode => {
     // The card will not sign again in this card proof: the PIN goes now, before a link leaves the page (the page may be kept
     // by the browser's back and forward cache), as the apps do.
     drop();
-    return [
-      el("p", { class: "stop", attrs: { "data-daily-limit": "" } }, say(s)),
-      el("p", { class: "look" }, ...parts(COPY.hang.look, { open_proof: COPY.done.open_proof }).map((p) => (p.placeholder === null ? p.text : newTab(`/${cardPath(status.shortId)}`, { "data-open-proof": "" }, p.text)))),
-      actions(
-        // Only for an account on a platform the device knows: nothing to hang when everything was withdrawn today.
-        status.slots.some((sl) => sl.current !== null && sl.row !== null) ? el("a", { class: "btn ghost", attrs: { href: `/${hangPath(status.shortId)}`, "data-hang-again": "" } }, COPY.hang.rehang) : null,
-        secondary(COPY.accounts.restart, () => before()),
-      ),
-    ];
+    return (
+      <>
+        <p className="stop" data-daily-limit=""><Say {...s} /></p>
+        <p className="look">
+          {parts(COPY.hang.look, { open_proof: COPY.done.open_proof }).map((p, i) =>
+            p.placeholder === null ? p.text : <NewTab key={i} href={`/${cardPath(status.shortId)}`} data-open-proof="">{p.text}</NewTab>,
+          )}
+        </p>
+        <Actions>
+          {/* Only for an account on a platform the device knows: nothing to hang when everything was withdrawn today. */}
+          {status.slots.some((sl) => sl.current !== null && sl.row !== null) ? <a className="btn ghost" href={`/${hangPath(status.shortId)}`} data-hang-again="">{COPY.hang.rehang}</a> : null}
+          <Secondary onClick={() => before()}>{COPY.accounts.restart}</Secondary>
+        </Actions>
+      </>
+    );
   };
 
-  /** Step 4's screen, with the line of the steps above it, and its state for the tests. */
-  function showAccounts(state: string, mode: string, ...children: (Node | null)[]): void {
-    show(4, el("section", { class: "step", attrs: { "data-step": "accounts", "data-state": state, "data-mode": mode } }, ...children));
+  /** Step 4's screen, with the line of the steps above it. */
+  const accountsScreen = (): Screen => stepScreen(4);
+
+  /** Step 4's section, with its state for the tests. */
+  function AccountsSection({ state, mode, children }: { state: string; mode: string; children: ReactNode }): ReactNode {
+    return <section className="step" data-step="accounts" data-state={state} data-mode={mode}>{children}</section>;
   }
 
   /**
@@ -778,113 +1064,149 @@ export function startApp(o: AppOptions): void {
    */
   function declaredScreen(f: CardProofFlow, status: CardStatus, view: DeclaredView): void {
     const a = COPY.accounts;
-    const message = messageArea();
-    const current = el(
-      "div",
-      { class: view.current.some((c) => c.name !== null) ? "current list" : "current", attrs: { "data-current": "" } },
-      ...view.current.map((c) =>
-        el(
-          "p",
-          { class: "current-row", attrs: { "data-current-row": c.platform } },
-          c.name === null ? null : el("span", { class: "plat-name" }, c.name),
-          el("span", { class: c.raw ? "acct raw" : "acct", attrs: { "data-current-account": "" } }, c.account),
-          c.line ? el("span", { class: "row-lines", attrs: { "data-row-line": "" } }, say(c.line)) : null,
-        ),
-      ),
-    );
-    const here = (s: CardStatus): void => accounts(f, s);
-    const showHere = (_platform: string | null, m: Message): void => message.show(m);
-    const body: (HTMLElement | null)[] = view.dailyLimit
-      ? dailyLimitBody(view.dailyLimit, status)
-      : [
-          message.node,
-          // The main button: the list as it is, nothing to type.
-          el("div", { class: "refresh" }, primary(a.refresh, () => choose(f, listNow(status), here, showHere)), el("p", { class: "small", attrs: { "data-refresh-note": "" } }, say(view.refreshNote))),
-          el(
-            "div",
-            { class: "more", attrs: { "data-more": "" } },
-            view.switchAccount ? textButton(a.switch, () => accounts(f, status, { mode: "switch" })) : null,
-            // Withdrawn: the list without it (one platform: the empty list).
-            view.withdraw ? textButton(say(view.withdraw), () => choose(f, Object.fromEntries(Object.keys(listNow(status)).map((p) => [p, ""])), here, showHere)) : null,
-            view.editList ? textButton(a.edit_list, () => accounts(f, status, { mode: "edit" })) : null,
-          ),
-          cancel(),
-        ];
-    showAccounts(
-      view.dailyLimit ? "daily_limit" : "declared",
-      "declared",
-      el("h1", {}, say(view.title)),
-      el("p", { class: "status", attrs: { "data-status": "" } }, COPY.accounts.declared_now),
-      current,
-      el("p", { class: "last", attrs: { "data-last": "" } }, ...messageNodes(view.last)),
-      ...body,
-    );
-  }
+    const s = accountsScreen();
+    let message: Message | null = null;
+    const here = (st: CardStatus): void => accounts(f, st);
+    const showHere = (_platform: string | null, m: Message): void => {
+      message = m;
+      draw();
+    };
+    const limit = view.dailyLimit ? dailyLimitBody(view.dailyLimit, status) : null;
 
-  /** A row with a field (and a preview), registered in `fields`; or, for a platform the device does not know or on a day with 3 records, the row as it is. */
-  function rowNode(r: AccountRowView, value: string, fields: Map<string, { input: HTMLInputElement; why: HTMLElement }>, o: { onEnter: () => void; valid: (platform: string) => string | null }): HTMLElement {
-    const a = COPY.accounts;
-    const lines = el("div", { class: "row-lines" }, ...r.lines.map((l) => el("p", { attrs: { "data-row-line": "" } }, say(l))));
-    const why = el("p", { class: "stop", attrs: { role: "alert", "data-row-message": "" } });
-    if (!r.editable) {
-      // A platform the device does not know (kept as the server sent it), or a day with 3 records: the row as it is.
-      return el(
-        "div",
-        { class: "acctrow fixed", attrs: { "data-row": r.platform, "data-fixed": "" } },
-        el("span", { class: "plat-name" }, r.name),
-        el("span", { class: r.raw ? "acct raw" : "acct", attrs: { "data-row-account": "" } }, r.current === "" ? "" : r.prefix + r.current),
-        lines,
+    function draw(): void {
+      s.draw(
+        <AccountsSection state={view.dailyLimit ? "daily_limit" : "declared"} mode="declared">
+          <h1><Say {...view.title} /></h1>
+          <p className="status" data-status="">{COPY.accounts.declared_now}</p>
+          <div className={view.current.some((c) => c.name !== null) ? "current list" : "current"} data-current="">
+            {view.current.map((c) => (
+              <p key={c.platform} className="current-row" data-current-row={c.platform}>
+                {c.name === null ? null : <span className="plat-name">{c.name}</span>}
+                <span className={c.raw ? "acct raw" : "acct"} data-current-account="">{c.account}</span>
+                {c.line ? <span className="row-lines" data-row-line=""><Say {...c.line} /></span> : null}
+              </p>
+            ))}
+          </div>
+          <p className="last" data-last=""><MessageView m={view.last} /></p>
+          {limit ?? (
+            <>
+              <MessageArea m={message} />
+              {/* The main button: the list as it is, nothing to type. */}
+              <div className="refresh">
+                <Primary onClick={() => choose(f, listNow(status), here, showHere)}>{a.refresh}</Primary>
+                <p className="small" data-refresh-note=""><Say {...view.refreshNote} /></p>
+              </div>
+              <div className="more" data-more="">
+                {view.switchAccount ? <TextButton onClick={() => accounts(f, status, { mode: "switch" })}>{a.switch}</TextButton> : null}
+                {/* Withdrawn: the list without it (one platform: the empty list). */}
+                {view.withdraw ? <TextButton onClick={() => choose(f, Object.fromEntries(Object.keys(listNow(status)).map((p) => [p, ""])), here, showHere)}><Say {...view.withdraw} /></TextButton> : null}
+                {view.editList ? <TextButton onClick={() => accounts(f, status, { mode: "edit" })}>{a.edit_list}</TextButton> : null}
+              </div>
+              <Cancel />
+            </>
+          )}
+        </AccountsSection>,
       );
     }
-    const input = el("input", { attrs: { id: `account-${r.platform}`, type: "text", autocomplete: "off", autocapitalize: "none", spellcheck: "false", "data-account-field": r.platform } });
-    input.value = value;
-    input.addEventListener("keydown", (ev) => {
-      if (ev.key === "Enter") o.onEnter();
-    });
-    fields.set(r.platform, { input, why });
-    const preview = r.preview
-      ? secondary(a.preview, () => {
-          const u = o.valid(r.platform);
-          if (u === null || u === "") return;
-          const url = presentationOf(r.platform)!.profileUrl!(u);
-          // A new tab with the account's page: nothing of the card proof goes with it.
-          window.open(url, "_blank", "noopener,noreferrer");
-        })
-      : null;
-    preview?.classList.add("pv");
-    return el(
-      "div",
-      { class: "acctrow", attrs: { "data-row": r.platform } },
-      el("label", { class: "plat-name", attrs: { for: `account-${r.platform}` } }, r.name),
-      el("div", { class: "field" }, r.prefix ? el("span", { class: "at" }, r.prefix) : null, input),
-      preview,
-      lines,
-      why,
+    draw();
+  }
+
+  /** A row's field, and the message under the row (null for none). */
+  interface Field {
+    input: RefObject<HTMLInputElement | null>;
+    why: Message | null;
+  }
+
+  /** A row with a field (and a preview), its Field in `fields`; or, for a platform the device does not know or on a day with 3 records, the row as it is. */
+  function RowView({ r, value, fields, onEnter, valid }: { r: AccountRowView; value: string; fields: Map<string, Field>; onEnter: () => void; valid: (platform: string) => string | null }): ReactNode {
+    const a = COPY.accounts;
+    const lines = (
+      <div className="row-lines">
+        {r.lines.map((l, i) => <p key={i} data-row-line=""><Say {...l} /></p>)}
+      </div>
+    );
+    if (!r.editable) {
+      // A platform the device does not know (kept as the server sent it), or a day with 3 records: the row as it is.
+      return (
+        <div className="acctrow fixed" data-row={r.platform} data-fixed="">
+          <span className="plat-name">{r.name}</span>
+          <span className={r.raw ? "acct raw" : "acct"} data-row-account="">{r.current === "" ? "" : r.prefix + r.current}</span>
+          {lines}
+        </div>
+      );
+    }
+    const field = fields.get(r.platform)!;
+    return (
+      <div className="acctrow" data-row={r.platform}>
+        <label className="plat-name" htmlFor={`account-${r.platform}`}>{r.name}</label>
+        <InputGroup>
+          {r.prefix ? <InputGroupAddon>{r.prefix}</InputGroupAddon> : null}
+          <InputGroupInput
+            {...refOf(field.input)}
+            id={`account-${r.platform}`}
+            type="text"
+            autoComplete="off"
+            autoCapitalize="none"
+            spellCheck="false"
+            data-account-field={r.platform}
+            defaultValue={value}
+            onKeyDown={(ev) => {
+              if (ev.key === "Enter") onEnter();
+            }}
+          />
+        </InputGroup>
+        {r.preview ? (
+          <Secondary
+            className="pv"
+            onClick={() => {
+              const u = valid(r.platform);
+              if (u === null || u === "") return;
+              const url = presentationOf(r.platform)!.profileUrl!(u);
+              // A new tab with the account's page: nothing of the card proof goes with it.
+              window.open(url, "_blank", "noopener,noreferrer");
+            }}
+          >
+            {a.preview}
+          </Secondary>
+        ) : null}
+        {lines}
+        <p className="stop" role="alert" data-row-message="">{field.why ? <MessageView m={field.why} /> : null}</p>
+      </div>
     );
   }
 
-  /** The fields of a screen, and the account typed on each (tidied, presentationOf), or the format hint under the row. */
-  function fieldSet(status: CardStatus, message: { show: (m: Message | null) => void }) {
-    const fields = new Map<string, { input: HTMLInputElement; why: HTMLElement }>();
+  /**
+   * The fields of a screen, one for each row of `rows` with one, and the account typed on each (tidied,
+   * presentationOf), or the format hint under the row. The fields are ones React does not control: what is typed is
+   * read from them when it is needed. `draw` draws the screen again once a message changed.
+   */
+  function fieldSet(status: CardStatus, rows: readonly AccountRowView[], showMessage: (m: Message | null) => void, draw: () => void) {
+    const fields = new Map<string, Field>(rows.filter((r) => r.editable).map((r) => [r.platform, { input: createRef<HTMLInputElement>(), why: null }]));
     const showUnder = (platform: string | null, m: Message): void => {
       const field = platform === null ? undefined : fields.get(platform);
-      if (field) replace(field.why, ...messageNodes(m));
-      else message.show(m);
+      if (field) {
+        field.why = m;
+        draw();
+      } else showMessage(m);
     };
     /** The account typed on a row; "" for none. Shows the format hint under the row and returns null if it is not in the format. */
     const valid = (platform: string): string | null => {
       const field = fields.get(platform)!;
       const slot = status.slots.find((sl) => sl.platform === platform)!;
-      const u = presentationOf(platform)!.normalize(field.input.value);
+      const u = presentationOf(platform)!.normalize(field.input.current!.value);
       if (u === "" || slot.row!.format.accepts(u)) {
-        replace(field.why);
+        if (field.why !== null) {
+          field.why = null;
+          draw();
+        }
         return u;
       }
       pageCounts().retry("username");
       showUnder(platform, stopMessage({ code: "username", platform }));
       return null;
     };
-    return { fields, showUnder, valid };
+    const focusFirst = (): void => queueMicrotask(() => [...fields.values()][0]?.input.current?.focus());
+    return { fields, showUnder, valid, focusFirst };
   }
 
   /**
@@ -897,12 +1219,17 @@ export function startApp(o: AppOptions): void {
    * back to what the card declares.
    */
   function listScreen(f: CardProofFlow, status: CardStatus, view: FillView, o: { typed: Readonly<Record<string, string>> | null; editList: boolean }): void {
-    const message = messageArea();
-    const { fields, showUnder, valid } = fieldSet(status, message);
-    const rowNodes = view.rows.map((r) => rowNode(r, o.typed?.[r.platform] ?? r.current, fields, { onEnter: next, valid }));
+    const s = accountsScreen();
+    let message: Message | null = null;
+    const showMessage = (m: Message | null): void => {
+      message = m;
+      draw();
+    };
+    const { fields, showUnder, valid, focusFirst } = fieldSet(status, view.rows, showMessage, draw);
+    const limit = view.dailyLimit ? dailyLimitBody(view.dailyLimit, status) : null;
 
     function next(): void {
-      message.show(null);
+      showMessage(null);
       const entries: Record<string, string> = {};
       let ok = true;
       for (const platform of fields.keys()) {
@@ -915,31 +1242,60 @@ export function startApp(o: AppOptions): void {
       choose(f, entries, (st) => accounts(f, st, { mode: o.editList ? "edit" : "open", typed: entries }), showUnder);
     }
 
-    const notes = view.notes.length ? el("div", { class: "tips" }, ...view.notes.map((n) => el("p", {}, ...n.map((x) => say(x))))) : null;
-    const body: (HTMLElement | null)[] = view.dailyLimit
-      ? dailyLimitBody(view.dailyLimit, status)
-      : [
-          notes,
-          message.node,
-          // Opened with accounts.edit_list: common.back goes back to what the card declares, beside common.next (card-proof.md, step 4).
-          o.editList ? actions(secondary(COPY.common.back, () => accounts(f, status)), primary(COPY.common.next, next)) : actionsEnd(primary(COPY.common.next, next)),
-          cancel(),
-        ];
-    const lead = view.lead.map((line, i) => el("p", { class: i === 0 ? "status" : "", attrs: i === 0 ? { "data-status": "" } : { "data-fact": "" } }, ...line.flatMap((m) => messageNodes(m))));
-    showAccounts(view.dailyLimit ? "daily_limit" : view.state, o.editList ? "edit" : "fill", el("h1", {}, say(view.title)), ...lead, el("div", { class: "acctlist", attrs: { "data-list": "accounts" } }, ...rowNodes), ...body);
-    queueMicrotask(() => [...fields.values()][0]?.input.focus());
+    function draw(): void {
+      s.draw(
+        <AccountsSection state={view.dailyLimit ? "daily_limit" : view.state} mode={o.editList ? "edit" : "fill"}>
+          <h1><Say {...view.title} /></h1>
+          {view.lead.map((line, i) =>
+            i === 0 ? (
+              <p key={i} className="status" data-status="">{line.map((m, j) => <MessageView key={j} m={m} />)}</p>
+            ) : (
+              <p key={i} data-fact="">{line.map((m, j) => <MessageView key={j} m={m} />)}</p>
+            ),
+          )}
+          <div className="acctlist" data-list="accounts">
+            {view.rows.map((r) => <RowView key={r.platform} r={r} value={o.typed?.[r.platform] ?? r.current} fields={fields} onEnter={next} valid={valid} />)}
+          </div>
+          {limit ?? (
+            <>
+              {view.notes.length ? <div className="tips">{view.notes.map((n, i) => <p key={i}>{n.map((x, j) => <Say key={j} {...x} />)}</p>)}</div> : null}
+              <MessageArea m={message} />
+              {/* Opened with accounts.edit_list: common.back goes back to what the card declares, beside common.next (card-proof.md, step 4). */}
+              {o.editList ? (
+                <Actions>
+                  <Secondary onClick={() => accounts(f, status)}>{COPY.common.back}</Secondary>
+                  <Primary onClick={next}>{COPY.common.next}</Primary>
+                </Actions>
+              ) : (
+                <Actions end>
+                  <Primary onClick={next}>{COPY.common.next}</Primary>
+                </Actions>
+              )}
+              <Cancel />
+            </>
+          )}
+        </AccountsSection>,
+      );
+    }
+    draw();
+    focusFirst();
   }
 
   /** accounts.switch (one platform): the account now, a field for another, what it does and what it costs; common.back goes back. */
   function switchScreen(f: CardProofFlow, status: CardStatus, typed: Readonly<Record<string, string>> | null, back = () => accounts(f, status)): void {
     const a = COPY.accounts;
     const view = switchView(status);
-    const message = messageArea();
-    const { fields, showUnder, valid } = fieldSet(status, message);
+    const s = accountsScreen();
+    let message: Message | null = null;
+    const showMessage = (m: Message | null): void => {
+      message = m;
+      draw();
+    };
     const row = view.row;
+    const { fields, showUnder, valid, focusFirst } = fieldSet(status, row ? [row] : [], showMessage, draw);
 
     function next(): void {
-      message.show(null);
+      showMessage(null);
       const u = valid(row!.platform);
       if (u === null) return;
       // Withdrawing is the other action: an empty field goes nowhere.
@@ -951,21 +1307,33 @@ export function startApp(o: AppOptions): void {
       choose(f, entries, (st) => switchScreen(f, st, entries, back), showUnder);
     }
 
-    const lines = el("div", { class: "tips", attrs: { "data-switch-lines": "" } }, el("p", {}, ...view.lines.map((l) => say(l))), view.previewNote ? el("p", {}, say(view.previewNote)) : null);
-    showAccounts(
-      "declared",
-      "switch",
-      el("h1", {}, say(view.title)),
-      el("p", { class: "status", attrs: { "data-status": "" } }, say(view.intro)),
-      row ? el("h2", { class: "switch-title" }, a.switch) : null,
-      row ? el("div", { class: "acctlist", attrs: { "data-list": "accounts" } }, rowNode(row, typed?.[row.platform] ?? "", fields, { onEnter: next, valid })) : null,
-      lines,
-      message.node,
-      // common.back to what the card declares, beside common.next (none when no switch is left); common.cancel ends the card proof.
-      actions(secondary(COPY.common.back, back), row ? primary(COPY.common.next, next) : null),
-      cancel(),
-    );
-    queueMicrotask(() => [...fields.values()][0]?.input.focus());
+    function draw(): void {
+      s.draw(
+        <AccountsSection state="declared" mode="switch">
+          <h1><Say {...view.title} /></h1>
+          <p className="status" data-status=""><Say {...view.intro} /></p>
+          {row ? <h2 className="switch-title">{a.switch}</h2> : null}
+          {row ? (
+            <div className="acctlist" data-list="accounts">
+              <RowView r={row} value={typed?.[row.platform] ?? ""} fields={fields} onEnter={next} valid={valid} />
+            </div>
+          ) : null}
+          <div className="tips" data-switch-lines="">
+            <p>{view.lines.map((l, i) => <Say key={i} {...l} />)}</p>
+            {view.previewNote ? <p><Say {...view.previewNote} /></p> : null}
+          </div>
+          <MessageArea m={message} />
+          {/* common.back to what the card declares, beside common.next (none when no switch is left); common.cancel ends the card proof. */}
+          <Actions>
+            <Secondary onClick={back}>{COPY.common.back}</Secondary>
+            {row ? <Primary onClick={next}>{COPY.common.next}</Primary> : null}
+          </Actions>
+          <Cancel />
+        </AccountsSection>,
+      );
+    }
+    draw();
+    focusFirst();
   }
 
   /** Back from step 5: the engine first, then step 4 as it was left. */
@@ -1633,8 +2001,12 @@ export function startApp(o: AppOptions): void {
       );
     } else if (page.displayStop === "redacted") {
       if (page.switchesLeft !== undefined) return redactedCurrent(scopedId, page.switchesLeft);
-      showAccounts("redacted", "open", el("h1", {}, COPY.display_stop.redacted),
-        primary(COPY.read.read_again, () => read({ now: true })));
+      accountsScreen().draw(
+        <AccountsSection state="redacted" mode="open">
+          <h1>{COPY.display_stop.redacted}</h1>
+          <Primary onClick={() => read({ now: true })}>{COPY.read.read_again}</Primary>
+        </AccountsSection>,
+      );
       return;
     } else if (page.displayStop === "other") {
       replace(display,

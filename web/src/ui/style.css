@@ -219,7 +219,7 @@ code,
 }
 
 .where .bar {
-  /* One column a step, as many as app.ts draws. */
+  /* One column a step, as many as app.tsx draws. */
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: 1fr;
@@ -639,17 +639,15 @@ code,
   color: var(--ink);
 }
 
-#pin {
+/* The PIN's field, in design/ui's frame (InputGroup): its digits spaced, in the code font. */
+.pinbox {
   width: 240px;
   max-width: 100%;
-  height: var(--button-height);
-  padding: 0 16px;
-  border: 1.5px solid var(--ink);
-  border-radius: var(--radius);
-  background: var(--bg);
+}
+
+#pin {
   font: 500 22px/1 var(--font-mono);
   letter-spacing: 0.3em;
-  color: var(--ink);
 }
 
 #pin:disabled {
@@ -675,38 +673,6 @@ code,
   font-weight: 700;
   color: var(--ink);
   word-break: break-all;
-}
-
-.acctrow .field {
-  display: flex;
-  align-items: center;
-  height: 52px;
-  padding: 0 14px;
-  border: 1.5px solid var(--ink);
-  border-radius: var(--radius);
-  background: var(--bg);
-}
-
-.acctrow .field:focus-within {
-  outline: var(--focus-ring) solid var(--ink);
-  outline-offset: 3px;
-}
-
-.acctrow .field .at {
-  color: var(--mute);
-  margin-right: 2px;
-}
-
-.acctrow .field input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: none;
-  padding: 0;
-  background: transparent;
-  font: inherit;
-  font-family: var(--font-body);
-  color: var(--ink);
 }
 
 .acctrow .pv {
@@ -1471,7 +1437,7 @@ time {
     align-items: stretch;
   }
 
-  #pin {
+  .pinbox {
     width: 100%;
   }
 
