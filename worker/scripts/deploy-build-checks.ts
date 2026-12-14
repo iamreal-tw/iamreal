@@ -43,6 +43,7 @@ import { parseDay } from "iamreal-protocol/date.ts";
 import arrangement from "../src/admin/arrangement-assets.ts";
 import accounts from "../src/admin/account-assets.ts";
 import faces from "../src/admin/face-assets.ts";
+import feedback from "../src/admin/feedback-assets.ts";
 import { type AdminSetting, adminSettingProblem } from "../src/admin/setting.ts";
 import { type AppDomain, appDomainProblem } from "../src/app-domain-setting.ts";
 import { type FeedbackNotice, feedbackNoticeProblem } from "../src/feedback-notice-setting.ts";
@@ -264,7 +265,7 @@ export function checkAddresses(b: BuildContents): void {
   // destinations. Match the entire rebuilt
   // string in wrangler's esbuild spelling before separating the two checks.
   let code = b.code;
-  for (const [name, assets] of Object.entries({ account: accounts, face: faces, arrangement })) {
+  for (const [name, assets] of Object.entries({ account: accounts, face: faces, arrangement, feedback })) {
     assert.deepEqual(urlsIn(assets.script), [
       "http://www.w3.org/1998/Math/MathML",
       "http://www.w3.org/1999/xlink",
