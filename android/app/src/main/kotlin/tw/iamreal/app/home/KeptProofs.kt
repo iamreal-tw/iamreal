@@ -60,14 +60,17 @@ interface KeptStorage {
     fun writeImage(bytes: ByteArray?)
 
     /**
-     * The [ProofDisplay] that hides the card, kept apart from the values for when they could be neither replaced nor
-     * removed (#1305): the app opened again shows the card hidden. Null when there is none, or it cannot be read.
+     * The hiding of a card that the values could take neither by replacement nor by removal (#1305), kept apart from
+     * them: the app opened again shows that card hidden. Null when there is none, or it cannot be read.
      */
-    fun readUnfinishedStop(): String?
+    fun readPendingHide(): PendingHide?
 
-    /** Keeps [stop]; null deletes it. Throws [java.io.IOException] when it could not be written. */
-    fun writeUnfinishedStop(stop: String?)
+    /** Keeps [hide]; null deletes it. Throws [java.io.IOException] when it could not be written or deleted. */
+    fun writePendingHide(hide: PendingHide?)
 }
+
+/** The card of [shortId] is to be shown hidden by [display], whatever the values still say of it. */
+data class PendingHide(val shortId: String, val display: ProofDisplay)
 
 /** The two requests that carry the short ID, in their bodies (docs/api/card-proof.md, `card-page`, `card-image`). */
 interface CardPages {
@@ -86,6 +89,11 @@ enum class ProofDisplay {
     PENDING, ACCOUNT_OWNER, OTHER, REDACTED, UNAVAILABLE;
 
     val hidesCard get() = this == ACCOUNT_OWNER || this == OTHER || this == REDACTED
+
+    companion object {
+        /** The reason that hides a card, from its stored name; null for any other. */
+        fun hiding(name: String?): ProofDisplay? = entries.firstOrNull { it.hidesCard && it.name == name }
+    }
 }
 
 /**
@@ -100,7 +108,7 @@ enum class ProofDisplay {
  */
 class KeptProofs(private val storage: KeptStorage, private val pages: CardPages) {
     @Volatile
-    var kept: KeptProof? = hiddenBy(read(storage.read()), storage.readUnfinishedStop())
+    var kept: KeptProof? = hiddenBy(read(storage.read()), storage.readPendingHide())
         private set
     @Volatile
     var display: ProofDisplay? = kept?.hiddenBy
@@ -287,8 +295,8 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         imageBytes = null
         kept = hidden
         acceptDisplay(turn, card.display)
-        // Read back: SharedPreferences may already expose the replacement in memory after a failed commit.
-        val saved = write(hidden, null) && read(storage.read()) == hidden
+        // The commit's result is the disk's: SharedPreferences may already expose the replacement in memory after it failed.
+        val saved = write(hidden, null)
         if (!saved) {
             // Remove the old on-disk receipt independently, then still try to remove the image.
             try {
@@ -296,7 +304,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
             } catch (_: java.io.IOException) {
                 // Neither: the app opened again offline still shows the card hidden (#1305).
                 try {
-                    storage.writeUnfinishedStop(card.display?.name)
+                    card.display?.let { storage.writePendingHide(PendingHide(p.shortId, it)) }
                 } catch (_: java.io.IOException) {
                     // Nothing more can be written; cleanup stays pending.
                 }
@@ -397,11 +405,11 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         try {
             storage.writeImage(null)
             storage.write(emptyMap())
+            storage.writePendingHide(null)
         } catch (e: java.io.IOException) {
             if (kept?.hiddenBy == null) display = ProofDisplay.UNAVAILABLE
             return false
         }
-        dropUnfinishedStop()
         kept = null
         redactedName = null
         answeredDisplay = displayRequests
@@ -413,10 +421,10 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         return true
     }
 
-    /** The values are what was written: no stop kept apart from them is needed. One that stays hides the card until the next write. */
-    private fun dropUnfinishedStop() {
+    /** The values are what was written: no hiding kept apart from them is needed. One that stays hides only its card, until the next write. */
+    private fun dropPendingHide() {
         try {
-            storage.writeUnfinishedStop(null)
+            storage.writePendingHide(null)
         } catch (_: java.io.IOException) {
         }
     }
@@ -462,7 +470,7 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
         this.imageVersion = imageVersion
         return try {
             storage.write(values)
-            dropUnfinishedStop()
+            dropPendingHide()
             true
         } catch (e: java.io.IOException) {
             if (p.hiddenBy == null) display = ProofDisplay.UNAVAILABLE
@@ -535,17 +543,16 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
             return KeptPermit(text, values[FACE_PERMIT_EXPIRES]?.toLongOrNull() ?: return null)
         }
 
-        /** [p] as the card is shown when [stop] was kept apart from it: hidden, with no name, face or image. */
-        fun hiddenBy(p: KeptProof?, stop: String?): KeptProof? {
-            val hiddenBy = ProofDisplay.entries.firstOrNull { it.hidesCard && it.name == stop }
-            if (p == null || hiddenBy == null || p.hiddenBy != null) return p
-            return p.copy(account = "", face = null, cardImageVersion = null, recordSeq = null, hiddenBy = hiddenBy)
+        /** [p] as the card is shown when [hide] is its card's: hidden, with no name, face or image. */
+        fun hiddenBy(p: KeptProof?, hide: PendingHide?): KeptProof? {
+            if (p == null || hide == null || hide.shortId != p.shortId || p.hiddenBy != null) return p
+            return p.copy(account = "", face = null, cardImageVersion = null, recordSeq = null, hiddenBy = hide.display)
         }
 
         fun read(values: Map<String, String>): KeptProof? {
             val shortId = values[SHORT_ID] ?: return null
             val hiddenBy = if (values[REDACTED] == "1") ProofDisplay.REDACTED
-                else ProofDisplay.entries.firstOrNull { it.hidesCard && it.name == values[DISPLAY_STOP] }
+                else ProofDisplay.hiding(values[DISPLAY_STOP])
             val account = if (hiddenBy != null) "" else values[ACCOUNT] ?: return null
             val date = values[LAST_CARD_PROOF]?.let(::parseDate) ?: return null
             val face = values[FACE_CODE]?.let { KeptFace(it, values[FACE_NAME] ?: "", values[FACE_CREDIT] ?: "") }

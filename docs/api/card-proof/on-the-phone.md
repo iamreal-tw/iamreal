@@ -85,9 +85,9 @@ the faces (#736, 定了的, 6 and 7).
   shown again after a restart (#1305). The app reads the stored proof and
   image back and counts the removal done only when they match; otherwise iOS
   deletes the file, and Android deletes the preferences, or, when they can
-  be neither replaced nor deleted, writes the reason alone to another file
-  (`island_proof_stop`), so that the app opened again offline shows the card
-  hidden. The next pull, today's count on the faces page, or card proof that
+  be neither replaced nor deleted, writes the short ID and the reason alone
+  to another file (`island_proof_hide`), so that the app opened again offline
+  shows that card hidden. The next pull, today's count on the faces page, or card proof that
   reads the same state writes the removal again; the first write that
   succeeds deletes that file.
 - One island proof only: when a card proof is done the app keeps the newest

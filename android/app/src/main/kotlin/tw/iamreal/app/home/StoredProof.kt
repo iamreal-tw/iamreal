@@ -6,7 +6,7 @@ import java.io.File
 /**
  * The island proof the phone keeps ([KeptProofs]), in the app's own storage: its values in the preferences
  * `island_proof`, its image in the file `island_proof_card.png` of the app's files, and, only while the preferences
- * could not be written to hide the card, the reason alone in `island_proof_stop` (#1305). All are left out of the system's
+ * could not be written to hide the card, its short ID and the reason in `island_proof_hide` (#1305). All are left out of the system's
  * backups with everything of the app (AndroidManifest.xml: `allowBackup="false"`, res/xml/data_extraction_rules.xml):
  * otherwise a backup made before the phone forgot it would bring it back. Forgotten, none is left.
  */
@@ -44,25 +44,29 @@ internal class StoredProof(private val context: Context) : KeptStorage {
         }
     }
 
-    private val stop = File(context.filesDir, STOP)
+    private val hideFile = File(context.filesDir, HIDE)
 
-    override fun readUnfinishedStop(): String? = try {
-        if (stop.isFile) stop.readText() else null
+    /** One line: the short ID and the [ProofDisplay]'s name, a space between. */
+    override fun readPendingHide(): PendingHide? = try {
+        if (!hideFile.isFile) null
+        else hideFile.readText().split(" ").takeIf { it.size == 2 }?.let { (shortId, name) ->
+            ProofDisplay.hiding(name)?.let { PendingHide(shortId, it) }
+        }
     } catch (_: java.io.IOException) {
         null
     }
 
-    override fun writeUnfinishedStop(stop: String?) {
-        if (stop == null) {
-            if (this.stop.exists() && !this.stop.delete()) throw java.io.IOException("the unfinished stop could not be removed")
+    override fun writePendingHide(hide: PendingHide?) {
+        if (hide == null) {
+            if (hideFile.exists() && !hideFile.delete()) throw java.io.IOException("the pending hiding could not be removed")
             return
         }
-        this.stop.writeText(stop)
+        hideFile.writeText("${hide.shortId} ${hide.display.name}")
     }
 
     private companion object {
         const val NAME = "island_proof"
         const val IMAGE = "island_proof_card.png"
-        const val STOP = "island_proof_stop"
+        const val HIDE = "island_proof_hide"
     }
 }

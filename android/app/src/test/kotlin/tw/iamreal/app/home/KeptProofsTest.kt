@@ -166,10 +166,26 @@ class KeptProofsTest {
             assertFalse(entry, storage.values.containsKey("account"))
             assertNull(entry, storage.image)
             assertEquals(entry, true, KeptProofs(storage, server).kept?.redacted)
+            assertNull(entry, storage.pendingHide)
             // Finished: a later island proof of the card is shown again after a restart.
             assertTrue(offline.keep(Got("7K2Q9FM4XD", "bob", 128, "2026-12-02", "0123456789ab")))
             assertEquals(entry, "bob", KeptProofs(storage, server).kept?.account)
         }
+    }
+
+    @Test
+    fun `a pending hiding hides only its own card, and forgetting fails while it stays`() {
+        keepAlice()
+        storage.pendingHide = PendingHide("AB3CD4EF5G", ProofDisplay.REDACTED)
+        assertEquals("alice", KeptProofs(storage, server).kept?.account)
+        storage.pendingHide = PendingHide("7K2Q9FM4XD", ProofDisplay.OTHER)
+        assertEquals(ProofDisplay.OTHER, KeptProofs(storage, server).kept?.hiddenBy)
+        storage.failPendingHideDelete = true
+        assertFalse(proofs.forget())
+        storage.failPendingHideDelete = false
+        assertTrue(proofs.forget())
+        assertNull(storage.pendingHide)
+        assertNull(KeptProofs(storage, server).kept)
     }
 
     @Test
@@ -647,9 +663,13 @@ internal class MemoryKept : KeptStorage {
         image = bytes
     }
 
-    var unfinishedStop: String? = null
-    override fun readUnfinishedStop(): String? = unfinishedStop
-    override fun writeUnfinishedStop(stop: String?) { unfinishedStop = stop }
+    var pendingHide: PendingHide? = null
+    var failPendingHideDelete = false
+    override fun readPendingHide(): PendingHide? = pendingHide
+    override fun writePendingHide(hide: PendingHide?) {
+        if (hide == null && failPendingHideDelete) throw java.io.IOException("no room")
+        pendingHide = hide
+    }
 }
 
 /** A server that answers `card-page` and `card-image` with what it is given, and notes what it was asked. */

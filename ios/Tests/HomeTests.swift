@@ -156,9 +156,8 @@ final class HomeTests: XCTestCase {
                 let result = await kept.refresh()
                 XCTAssertEqual(result, .failed)
             }
-            let offline = KeptProofs(store: store, backend: nil)
-            XCTAssertNotEqual(offline.proof?.account, Self.alice.account)
-            XCTAssertNil(offline.proof?.cardImage)
+            // The old file is gone: nothing of the card, rather than its old name and image.
+            XCTAssertNil(KeptProofs(store: store, backend: nil).proof)
             XCTAssertFalse(kept.hideAfterCardState(shortID: Self.alice.shortID, switchesLeft: 4))
             store.fails = false
             XCTAssertTrue(kept.hideAfterCardState(shortID: Self.alice.shortID, switchesLeft: 4))
