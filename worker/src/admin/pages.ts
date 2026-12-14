@@ -222,13 +222,16 @@ interface FaceReport {
   /** Undefined when the face list is unavailable, null when the code is absent from it. */
   readonly face: Face | null | undefined;
   readonly related: RelatedReports | null;
+  /** The face's patrol case: its address, null if there is none, undefined if the cases could not be read. */
+  readonly patrol: string | null | undefined;
 }
 
-function reportData({ href, face, related }: FaceReport, name: string, view: View, cursor: FeedbackCursor | null, reportBefore: string | null): ReportData {
+function reportData({ href, face, related, patrol }: FaceReport, name: string, view: View, cursor: FeedbackCursor | null, reportBefore: string | null): ReportData {
   const allFeedback = viewOf("all")!;
   const before = related?.before ?? null;
   return {
-    face: face === undefined || face === null ? face : { href, name: face.name, listed: face.unlistedAt === null },
+    face: face === undefined || face === null ? face : { href, name: face.name, listed: face.unlistedAt === null, details: `/admin/faces#face-${face.code}` },
+    patrol,
     related: related?.matches.map(({ name: other, marks, sameMessage }) => ({
       href: feedbackAddress(other, allFeedback),
       label: `${taiwanTimeWithZone(receivedOf(other))} 收到的回饋`,

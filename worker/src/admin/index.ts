@@ -42,7 +42,7 @@ import { isThreadsUsername, prefixes } from "../pages/proof.ts";
 import { publicSiteRoot } from "../pages/layout.ts";
 import { facePagePath } from "../pages/face-links.ts";
 import { thumbnailOf } from "../face-copies.ts";
-import { faceKey, FACE_MOST_BYTES, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type ListRefusal, type Setting, type Step, archivedFaceKey, facePageCopyKey, faceSmallPath, faceThumbnailPath, isCode } from "../face-list.ts";
+import { faceKey, isFaceCode, FACE_MOST_BYTES, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type ListRefusal, type Setting, type Step, archivedFaceKey, facePageCopyKey, faceSmallPath, faceThumbnailPath, isCode } from "../face-list.ts";
 import { OFFICIAL } from "../generated-id.ts";
 import { cardFacesOf } from "../card-faces.ts";
 import { type FaceHandling, checkFaceListing, facesOf, publishFaceListing } from "../faces.ts";
@@ -67,8 +67,8 @@ import { type Frame, layout, sectionOf } from "./frame.tsx";
 import { type ListItem, type ListShown, type Switches, cardProofsOf, cardProofsPage, cardWarning, confirmSwitchPage, deletion, feedbackPage, feedbackUnavailablePage, type Marked, listPage, noPage, overviewPage, problemPage } from "./pages.ts";
 import { FEEDBACK_COPY } from "./feedback-copy.ts";
 import { patrolService } from "./patrol-service.ts";
-import { patrolQueue, pendingPatrolCount, resolveConcern, unresolvedCount } from "./face-patrol.ts";
-import { patrolPage, staleCasePage } from "./patrol-page.ts";
+import { patrolQueue, pendingPatrolCount, readPatrolCases, resolveConcern, unresolvedCount } from "./face-patrol.ts";
+import { caseAddress, patrolPage, staleCasePage } from "./patrol-page.ts";
 import { readReviewCounts } from "./review-counts.ts";
 import { displayStopsOf } from "../display-stops.ts";
 import { proofLogOf } from "../proof-log.ts";
@@ -79,7 +79,7 @@ import { ADMIN_ROUTES, type AdminRoute, type RouteKey } from "./routes.ts";
 import { type AdminSetting, isAdminSetting } from "./setting.ts";
 import { ADMIN_CSS } from "./style.ts";
 import { ADMIN_UTILITIES } from "./utilities.ts";
-import { DEFAULT_FILTER, OVERVIEW, type View, type FeedbackCursor, aroundIn, feedbackAddress, feedbackCursor, feedbackListAddress, inView, viewAddress, viewOf } from "./views.ts";
+import { DEFAULT_FILTER, OVERVIEW, STATE_NAMES, type View, type FeedbackCursor, aroundIn, feedbackAddress, feedbackCursor, feedbackListAddress, inView, viewAddress, viewOf } from "./views.ts";
 
 /** The setting as it is, or undefined for none (absent, or null). */
 const adminSettingOf = (env: Env): unknown => (env as { ADMIN?: unknown }).ADMIN ?? undefined;
@@ -150,6 +150,11 @@ async function orNull<T>(what: string, read: () => Promise<T>): Promise<T | null
 
 /** Every feedback with its marks, or null if the bucket cannot be listed. */
 const listedOrNull = (env: Env): Promise<Listed[] | null> => orNull("feedback_list", () => listFeedback(env.CONNECTION_LOG));
+/** The public site of this environment, whose face links a report starts with; null for a Worker of no such site. */
+const siteRootOf = (env: Env): string | null => {
+  const kind = env.PROOF_LOG_KIND;
+  return kind === "test" || kind === "production" ? publicSiteRoot({ host: SITE_HOSTS[kind] }) : null;
+};
 /** The two switches that stop card proofs, the admin's null if it cannot be read. */
 const switchesOf = async (env: Env): Promise<Switches> => ({ admin: await orNull("card_proofs_switch", async () => cardProofsSwitchOf(env).state()), setting: pausedSettingOf(env) });
 
@@ -755,17 +760,19 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const [frame, list] = await Promise.all([frameOf(asked, { listed }), feedbackList(env, listed, view, cursor, markedOf(asked.url.searchParams))]);
     if (result === null) return feedbackWorkspace(asked.url.origin, feedbackUnavailablePage(frame, name, view, list, now(), before), 503);
     const f = result.feedback;
-    const kind = env.PROOF_LOG_KIND;
-    const root = kind === "test" || kind === "production" ? publicSiteRoot({ host: SITE_HOSTS[kind] }) : null;
+    const root = siteRootOf(env);
     const code = root === null ? null : reportedFaceCode(f.message, root);
     let report = null;
     if (root !== null && code !== null) {
       const href = new URL(facePagePath(code), root).href;
-      const [faces, related] = await Promise.all([
+      const [faces, related, patrol] = await Promise.all([
         orNull("reported_face", () => facesOf(env).now()),
         listed === null ? null : orNull("related_reports", () => relatedReports(env.CONNECTION_LOG, listed, href, { name, message: f.message }, before)),
+        orNull("reported_face_patrol", () => readPatrolCases(env.DATA, env.CONNECTION_LOG, now)),
       ]);
-      report = { href, face: faces === null ? undefined : faces.faces.find((face) => face.code === code) ?? null, related };
+      const face = faces === null ? undefined : faces.faces.find((face) => face.code === code) ?? null;
+      const patrolCase = patrol === null ? undefined : patrol.some((c) => c.code === code) ? caseAddress(code) : null;
+      report = { href, face, related, patrol: patrolCase };
     }
     return feedbackWorkspace(asked.url.origin, feedbackPage(frame, name, f, view, aroundIn(view, listed ?? [], name), list, now(), report, before));
   },
@@ -840,9 +847,28 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /admin/display-stops/resume": (asked) => turnDisplayStop(asked, "resume"),
   "POST /admin/display-stops/reply": (asked) => turnDisplayStop(asked, "reply"),
   "GET /admin/patrol": async asked => {
-    const cases = await patrolQueue(asked.env.DATA, asked.env.CONNECTION_LOG, now);
-    const frame = await frameOf(asked, { patrolPending: unresolvedCount(cases) });
-    return page(200, patrolPage(frame, cases));
+    const { env, url } = asked;
+    const selected = url.searchParams.get("case");
+    const reportBefore = url.searchParams.get("report-before");
+    if ((selected !== null && !isFaceCode(selected)) || (reportBefore !== null && !NAME.test(reportBefore))) return notFound(asked);
+    const cases = await orNull("patrol", () => patrolQueue(env.DATA, env.CONNECTION_LOG, now));
+    const chosen = cases?.find(c => c.code === selected);
+    // The feedback that mention the face, read where the feedback are, as the feedback's own page reads them.
+    const root = siteRootOf(env);
+    let reports = null;
+    if (chosen !== undefined && root !== null) {
+      const href = new URL(facePagePath(chosen.code), root).href;
+      const listed = await listedOrNull(env);
+      const all = viewOf("all")!;
+      reports = {
+        related: listed === null ? null : await orNull("patrol_reports", () => relatedReports(env.CONNECTION_LOG, listed, href, null, reportBefore)),
+        href: (name: string) => feedbackAddress(name, all),
+        label: (name: string, state: keyof typeof STATE_NAMES) => `${taiwanTimeWithZone(receivedOf(name))} 收到的回饋・${STATE_NAMES[state]}`,
+      };
+    }
+    const frame = await frameOf(asked, cases === null ? {} : { patrolPending: unresolvedCount(cases) });
+    const status = cases === null ? 503 : selected !== null && chosen === undefined ? 404 : 200;
+    return page(status, patrolPage(frame, { cases, selected, reports, reportBefore }));
   },
   "GET /admin/patrol/image": async asked => {
     const { env, url } = asked;
@@ -856,9 +882,9 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const code = form?.get("code");
     const version = form?.get("version");
     const result = form?.get("result");
-    if (!code || !version || (result !== "dismissed" && result !== "handled")) return notForm(asked, "/admin/patrol");
+    if (!code || !isFaceCode(code) || !version || (result !== "dismissed" && result !== "handled")) return notForm(asked, "/admin/patrol");
     const saved = await resolveConcern(asked.env.DATA, asked.env.CONNECTION_LOG, now, code, version, result);
-    return saved ? seeOther(`/admin/patrol#${code}`) : page(409, staleCasePage(await frameOf(asked)));
+    return saved === "saved" ? seeOther(caseAddress(code)) : page(409, staleCasePage(await frameOf(asked), saved, code));
   },
   "GET /admin/faces": async (asked) => {
     const { env, url } = asked;

@@ -51,7 +51,9 @@ export interface ListData {
 /** The face a feedback is about, and the other feedback on the same face. */
 export interface ReportData {
   /** Undefined when the face list could not be read, null when the code is not in it. */
-  readonly face: { readonly href: string; readonly name: string; readonly listed: boolean } | null | undefined;
+  readonly face: { readonly href: string; readonly name: string; readonly listed: boolean; readonly details: string } | null | undefined;
+  /** The address of the face's patrol case; null when it has none, undefined when the cases could not be read. */
+  readonly patrol: string | null | undefined;
   /** Each one's link, its words, and what follows the link: its state, and whether it says the same; null when they could not be read. */
   readonly related: readonly { readonly href: string; readonly label: string; readonly after: string }[] | null;
   readonly next: string | null;

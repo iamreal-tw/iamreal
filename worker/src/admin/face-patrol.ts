@@ -98,7 +98,7 @@ async function listed(data: PublicFiles) {
   return facesOfLines(text, false).filter(f => f.unlistedAt === null).map(f => {
     const line = listing.get(f.code)!;
     const version = [line, edits.get(f.code)!.line, f.series === null ? 0 : renames.get(f.series)!.line].join("-");
-    return { code: f.code, version, line, sha256: f.sha256, name: f.name, series: f.series === null ? null : series.get(f.series)! };
+    return { code: f.code, version, line, sha256: f.sha256, name: f.name, series: f.series === null ? null : series.get(f.series)!, listedAt: f.listedAt };
   });
 }
 
@@ -206,23 +206,30 @@ export function unresolvedCount(cases: readonly Concern[]): number {
   return cases.filter(c => c.result === null).length;
 }
 
-// A sidebar read must not write patrol progress or contact the provider.
-export async function pendingPatrolCount(data: PublicFiles, store: Store, now: () => Date) {
+// A sidebar or feedback read must not write patrol progress or contact the provider.
+export async function readPatrolCases(data: PublicFiles, store: Store, now: () => Date) {
   const { state } = await load(store);
   checkQueueState(state);
   dropExpired(state, now().getTime() - LIFETIME);
-  return unresolvedCount(await currentCases(data, state));
+  return currentCases(data, state);
 }
 
-export async function resolveConcern(data: PublicFiles, store: Store, now: () => Date, code: string, version: string, result: "dismissed" | "handled") {
+export async function pendingPatrolCount(data: PublicFiles, store: Store, now: () => Date) {
+  return unresolvedCount(await readPatrolCases(data, store, now));
+}
+
+/** Why a decision was not recorded: already closed, the listing changed or was withdrawn, or the case expired. */
+export type Resolution = "saved" | "closed" | "changed" | "expired";
+
+export async function resolveConcern(data: PublicFiles, store: Store, now: () => Date, code: string, version: string, result: "dismissed" | "handled"): Promise<Resolution> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const snapshot = await loadAndPurge(store, now);
     const checked = snapshot.state.checked[code];
-    if (checked?.version !== version || checked.concern?.result !== null) return false;
-    if (!await current(data, { code, version })) return false;
-    if (now().getTime() >= checked.concern.created + LIFETIME) return false;
+    if (!await current(data, { code, version }) || checked?.version !== version) return "changed";
+    if (!checked.concern || now().getTime() >= checked.concern.created + LIFETIME) return "expired";
+    if (checked.concern.result !== null) return "closed";
     checked.concern.result = result;
-    if (await save(store, snapshot)) return true;
+    if (await save(store, snapshot)) return "saved";
   }
   throw new Error("patrol decision not saved");
 }

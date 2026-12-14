@@ -11,7 +11,7 @@ import { START } from "./records.ts";
 const SITE = "https://test.iamreal.tw";
 const ADMIN_ORIGIN = `https://${ADMIN.host}`;
 const FACE = "/faces/black-bear";
-const [panel, listed, unlisted, missing, unavailable, related, received, sameMessage, noMatch, unreadableRelated, lookBack] = block("admin.md", "回饋提到的卡面");
+const [panel, listed, unlisted, missing, unavailable, related, received, sameMessage, noMatch, unreadableRelated, lookBack, details, patrolCase, unreadablePatrol] = block("admin.md", "回饋提到的卡面");
 let worker: TestWorker;
 let key: SigningKey;
 let maintainer: string;
@@ -88,6 +88,9 @@ test("a maintainer can recognize a resend and mark it after checking the current
   assert.ok(detail.includes(`href="${first}?show=all"`));
   assert.ok(detail.includes(received!.split("{time} ")[1]!));
   assert.ok(detail.includes(sameMessage!));
+  // The face's details in the admin; no patrol case, and none said to be unknown.
+  assert.ok(detail.includes(`href="/admin/faces#face-black-bear">${details}</a>`));
+  assert.ok(!detail.includes(patrolCase!) && !detail.includes(unreadablePatrol!));
 
   const marked = await admin(`${again}/state`, maintainer, "show=all&state=wontfix");
   assert.equal(marked.status, 303);
@@ -187,4 +190,16 @@ test("maintainers can review older matches beyond the newest batch", async () =>
     await worker.failConnectionLog(false);
   }
   assert.ok((await drawn(await (await admin(current, maintainer)).text())).includes(noMatch!));
+});
+
+test("patrol cases that cannot be read are said to be unknown, not absent", async () => {
+  const path = await report(`${SITE}${FACE}\n\n假檢舉`);
+  await worker.putInConnectionLogBucket("admin/face-patrol.json", "broken");
+  try {
+    const detail = await drawn(await (await admin(path, maintainer)).text());
+    assert.ok(detail.includes(unreadablePatrol!));
+    assert.ok(detail.includes(`>${details}</a>`));
+  } finally {
+    await worker.putInConnectionLogBucket("admin/face-patrol.json", JSON.stringify({ day: "", checked: {} }));
+  }
 });

@@ -36,6 +36,7 @@ import { fileURLToPath } from "node:url";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { darkPicture, lightPicture, smallPicture } from "../../worker/test/face-pictures.ts";
 import { startWorker } from "../../worker/test/harness.ts";
+import { patrol } from "../../worker/test/patrol-cases.ts";
 import { block } from "../../worker/test/copy.ts";
 import { workspace } from "../../worker/test/account-workspace.ts";
 import { CARD_A, CARD_B, cardStarting, pagesWorld, r } from "../../worker/test/pages.ts";
@@ -788,6 +789,61 @@ try {
   await page.click('input[name="category"][value="sample"]');
   await loads(page, () => page.clickButton("確認解除禁止"));
   check(!(await unlisted()) && (await inSample()).includes("third"), "with a category chosen the ban is lifted, in it");
+
+  // Patrol (#1551): two cases from a fake service, one of them reported in a feedback.
+  const patrolCopy = block("admin.md", "作品巡查");
+  const reportCopy = block("admin.md", "回饋提到的卡面");
+  await patrol(worker, clock, (n) => n === "範例的卡面一" ? ["image", "name"] : n === "範例的卡面五" ? ["name"] : []);
+  const reported = await send(clock, { message: "https://test.iamreal.tw/faces/dark\n\n範例的回報：卡面名稱和圖案不符。", client: "web" });
+  const patrolUrl = `${ORIGIN}/admin/patrol`;
+  const inView = (selector: string) => page.eval<boolean>(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight; })()`);
+  const displayed = (selector: string) => page.eval<boolean>(`!!document.querySelector(${JSON.stringify(selector)})?.offsetParent`);
+  for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
+    await look(w, which, ["/admin/patrol", "作品巡查", "作品巡查", "patrol"]);
+    check((await page.text("main")).includes(patrolCopy[19]!), `${which}: the patrol says it is not running`);
+    check(await page.eval<number>(`document.querySelectorAll("#patrol-list ol.rows > li").length`) === 2, `${which}: two pending cases`);
+    // The keyboard reaches a case from the list, and the case is in sight with its details first.
+    await page.eval(`document.querySelector('#case-dark a').focus()`);
+    await loads(page, () => keyPress("Enter", 13));
+    check(new URL(await page.eval<string>("location.href")).search === "?case=dark", `${which}: Enter opens the case`);
+    check(await displayed("#patrol-case") && (await displayed("#patrol-list")) === (w === DESKTOP), `${which}: ${w === DESKTOP ? "the list stays beside the case" : "only the case is shown"}`);
+    check((await page.text("#patrol-case")).includes(patrolCopy[25]!) && await inView("#patrol-case-title"), `${which}: the case is in sight`);
+    await keyPress("Tab", 9);
+    await page.waitForFocus('#patrol-case a.back:focus-visible', `${which}: Tab goes on into the case`);
+    check((await sideways()) === 0, `${which}: the case does not scroll sideways`);
+    await page.eval(`Promise.all([...document.images].map((i) => { i.loading = "eager"; return i.decode(); })).then(() => 0)`);
+    await shot(`patrol-case-${which}.png`);
+    check(await page.eval<number>(`document.querySelector(".patrol-picture img").naturalWidth`) > 0, `${which}: the case shows its picture`);
+    // To the face's details and back: the case is where it was.
+    await loads(page, () => page.click('#patrol-case a[href="/admin/faces#face-dark"]'));
+    await page.waitFor('!!document.querySelector("#details-panel")', "face details from the patrol", 5000);
+    await page.eval("history.back()").catch(() => undefined);
+    await page.waitFor('location.pathname === "/admin/patrol" && location.search === "?case=dark" && !!document.querySelector("#patrol-case-title")', "back to the case", 5000);
+    check(await inView("#patrol-case-title"), `${which}: Back returns to the case in sight`);
+    // Back to the list, at the row of the case.
+    await loads(page, () => page.click("#patrol-case a.back"));
+    check(await displayed("#case-dark") && await inView("#case-dark"), `${which}: the list returns at the case's row`);
+  }
+  // The related feedback, and from it to the case: the way back keeps the place.
+  await width(DESKTOP);
+  await page.goto(`${patrolUrl}?case=dark#patrol-case`);
+  check((await page.text("#patrol-reports")).includes(patrolCopy[29]!) && !(await page.text("main")).includes("範例的回報"), "the case links its reports and shows none of their words");
+  await loads(page, () => page.click(`#patrol-reports a[href^="/admin/feedback/${reported}"]`));
+  await page.waitFor('!!document.querySelector("#face-report")', "the report's face", 5000);
+  check(await page.eval<boolean>(`!!document.querySelector('#face-report a[href="/admin/faces#face-dark"]')`), "the report links the face's details");
+  await loads(page, () => page.click('#face-report a[href="/admin/patrol?case=dark#patrol-case"]'));
+  check((await page.text("#patrol-case-title")).includes("範例的卡面一"), "the report leads to its patrol case", await page.text("#patrol-case"));
+  // A decision, then the same one again from the page as it was.
+  await loads(page, () => page.clickButton(patrolCopy[13]!));
+  check(new URL(await page.eval<string>("location.href")).search === "?case=dark" && (await page.text("#patrol-case")).includes(`${patrolCopy[3]}　${patrolCopy[13]}`), "the decision is shown on the case");
+  check((await page.text("#patrol-list")).indexOf("範例的卡面一") > (await page.text("#patrol-list")).indexOf(patrolCopy[3]!), "the case moved under the results");
+  await shot("patrol-resolved-desktop.png");
+  check(!(await worker.faces.now()).faces.find((f) => f.code === "dark")!.unlistedAt, "a decision never unlists the face");
+  await page.goto(`${patrolUrl}?case=more-5`);
+  await worker.faces.ban("more-5");
+  await loads(page, () => page.clickButton(patrolCopy[14]!));
+  check((await page.text("main")).includes(patrolCopy[17]!), "a changed listing is said, not recorded");
+  await shot("patrol-changed-desktop.png");
 
   // Inspect both switches, the confirmation, and the resulting public file.
   const switchPage = `${ORIGIN}/admin/card-proofs`;

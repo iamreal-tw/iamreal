@@ -236,16 +236,19 @@ export interface RelatedReports {
   readonly before: string | null;
 }
 
-/** Search a bounded batch of retained feedback without adding an index or reading screenshots. */
-export async function relatedReports(bucket: R2Bucket, listed: readonly Listed[], href: string, report: { name: string; message: string }, before: string | null): Promise<RelatedReports> {
+/**
+ * Search a bounded batch of retained feedback without adding an index or reading screenshots.
+ * `report` is the feedback the others are compared with, or null for every report of the face (the patrol page's).
+ */
+export async function relatedReports(bucket: R2Bucket, listed: readonly Listed[], href: string, report: { name: string; message: string } | null, before: string | null): Promise<RelatedReports> {
   const batchSize = 20;
-  const candidates = listed.filter(({ name }) => name !== report.name && (before === null || name < before)).slice(-(batchSize + 1)).reverse();
+  const candidates = listed.filter(({ name }) => name !== report?.name && (before === null || name < before)).slice(-(batchSize + 1)).reverse();
   const batch = candidates.slice(0, batchSize);
   const matches = await Promise.all(batch.map(async ({ name, marks }) => {
     const object = await bucket.get(feedbackKeyOf(name));
     if (object === null) return [];
     const { message } = readStored(await object.text(), name);
-    return openingLink(message) === href ? [{ name, marks, sameMessage: message.trim() === report.message.trim() }] : [];
+    return openingLink(message) === href ? [{ name, marks, sameMessage: report !== null && message.trim() === report.message.trim() }] : [];
   }));
   return { matches: matches.flat(), before: candidates.length > batchSize ? batch.at(-1)!.name : null };
 }
