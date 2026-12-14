@@ -42,10 +42,10 @@ import { isThreadsUsername, prefixes } from "../pages/proof.ts";
 import { publicSiteRoot } from "../pages/layout.ts";
 import { facePagePath } from "../pages/face-links.ts";
 import { thumbnailOf } from "../face-copies.ts";
-import { faceKey, FACE_MOST_BYTES, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Setting, type Step, archivedFaceKey, facePageCopyKey, faceSmallPath, faceThumbnailPath, isCode } from "../face-list.ts";
+import { faceKey, FACE_MOST_BYTES, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type ListRefusal, type Setting, type Step, archivedFaceKey, facePageCopyKey, faceSmallPath, faceThumbnailPath, isCode } from "../face-list.ts";
 import { OFFICIAL } from "../generated-id.ts";
 import { cardFacesOf } from "../card-faces.ts";
-import { facesOf, listFace } from "../faces.ts";
+import { checkFaceListing, facesOf, publishFaceListing } from "../faces.ts";
 import { SCREENSHOTS_MOST } from "../feedback-limits.ts";
 import { workspaceHeaders, ADMIN_HEADERS, ADMIN_THUMBNAIL_CACHE, EVERY_RESPONSE } from "../headers.ts";
 import { readPng } from "../png-read.ts";
@@ -53,7 +53,7 @@ import { type Identity, identityOf } from "./access.ts";
 import { ISSUE, type Listed, MOST_ISSUES, type Marks, NAME, deleteFeedback, isState, glanceOf, listFeedback, markFeedback, readFeedbackOf, readScreenshot, receivedOf, relatedReports, reportedFaceCode, setState } from "./feedback-store.ts";
 import { SERIES_PROBLEMS, SETTING_PROBLEMS, arrangePage, faceIdIn, listId } from "./arrange-page.ts";
 import { BASIS_LIMIT, isSubmission } from "../face-hold.ts";
-import { AUTHORIZATION_REQUIRED, type FaceForm, PICTURE_NOT_MOVED, RELIST_PROBLEMS, RELIST_TOPIC, UNLIST_REASON_REQUIRED, chosenCount, facesPage, historyOf, listFacePage, listProblem, relistPage, unconfirmedFacePage, unlistPage } from "./faces-page.ts";
+import { AUTHORIZATION_REQUIRED, type FaceForm, LISTING_COPY, PICTURE_NOT_MOVED, RELIST_PROBLEMS, UNLIST_REASON_REQUIRED, chosenCount, facesPage, historyOf, listFacePage, listProblem, officialPreview, relistPage, unconfirmedFacePage, unlistPage } from "./faces-page.ts";
 import { taiwanDate, taiwanTimeWithZone } from "./time.ts";
 import { type Account, type Review, type Row, lookupName } from "./account-lookup.ts";
 import type { Order } from "../arrangement.ts";
@@ -336,35 +336,63 @@ const fieldsOf = (form: FormData): FaceForm => ({
   categories: (form.getAll("category") as unknown[]).filter((c): c is string => typeof c === "string"),
 });
 
-/**
- * Lists a face with what the form sent (faces.ts, `listFace`): the fields as
- * they were typed and the picture as it was uploaded. A choice that was not
- * made is left out, and the action says which. One that is refused is
- * answered with the form again: what was typed, and what was wrong.
- */
+async function officialFormPage(asked: Asked, status = 200, form?: FaceForm, message?: string): Promise<Response> {
+  const [frame, now] = await Promise.all([frameOf(asked), facesOf(asked.env).now()]);
+  return new Response(listFacePage(frame, now, form, message), {
+    status,
+    headers: { ...workspaceHeaders(asked.url.origin, "face-list"), ...EVERY_RESPONSE, "Content-Type": "text/html; charset=utf-8" },
+  });
+}
+
+function listingField(why: ListRefusal): string {
+  if (why === "code_taken") return "code";
+  if (why === "categories" || why === "official_only") return "category";
+  if (["name", "code", "credit", "credit_url", "ink", "shade", "licence", "series"].includes(why)) return why;
+  if (["too_large", "not_png", "size", "format", "transparent", "damaged"].includes(why)) return "picture";
+  return "";
+}
+
+/** Check without storing the upload, then compare the confirmation against the rechecked bytes and fields. */
 async function listFromForm(asked: Asked): Promise<Response> {
   const { request, env } = asked;
   const type = request.headers.get("Content-Type") ?? "";
   if (!type.toLowerCase().startsWith("multipart/form-data")) return notForm(asked, LIST_FACE);
-  const refused = async (status: number, says: string, form: FaceForm): Promise<Response> => page(status, listFacePage(await frameOf(asked), await facesOf(env).now(), form, says));
+  const wantsJson = request.headers.get("Accept") === "application/json";
+  const refused = (status: number, says: string, form: FaceForm, field = ""): Promise<Response> | Response =>
+    wantsJson ? json(status, { message: says, field }) : officialFormPage(asked, status, form, says);
   // Read to the most a form may be and no further, whatever the request says its length is; of one that says it is longer, only what was typed.
   const declared = request.headers.get("Content-Length");
   const tooLong = declared !== null && !(Number(declared) <= MAX_FACE_FORM_BYTES);
   const { bytes, whole } = await bodyUpTo(request, tooLong ? FACE_FIELDS_BYTES : MAX_FACE_FORM_BYTES);
   if (tooLong || !whole) {
     const before = await fieldsBeforePicture(bytes.subarray(0, FACE_FIELDS_BYTES), type);
-    return before === null ? problem(asked, 413, listProblem("too_large"), LIST_FACE) : refused(413, listProblem("too_large"), fieldsOf(before));
+    return wantsJson ? json(413, { message: listProblem("too_large"), field: "picture" })
+      : before === null ? problem(asked, 413, listProblem("too_large"), LIST_FACE) : refused(413, listProblem("too_large"), fieldsOf(before));
   }
   const form = await formData(bytes, type);
   if (form === null) return notForm(asked, LIST_FACE);
   const filled = fieldsOf(form);
   const picture = form.get("picture") as unknown;
-  if (picture === null || typeof picture === "string") return refused(400, "沒有選圖檔。", filled);
+  if (picture === null || typeof picture === "string") return refused(400, LISTING_COPY.missingPicture, filled, "picture");
   const { categories, ...fields } = filled;
-  const listing = await listFace(env, { ...fields, designer: OFFICIAL, series: filled.series || null }, categories, new Uint8Array(await (picture as Blob).arrayBuffer()));
-  if (listing.listed) return seeOther(FACES);
-  const status = listing.why === "not_written" ? 503 : listing.why === "code_taken" ? 409 : listing.why === "too_large" ? 413 : 400;
-  return refused(status, listProblem(listing.why, listing.contrasts), filled);
+  const file = new Uint8Array(await (picture as Blob).arrayBuffer());
+  const checked = await checkFaceListing(env, { ...fields, designer: OFFICIAL, series: filled.series || null }, categories, file);
+  if ("why" in checked) {
+    const { why, contrasts } = checked;
+    return refused(why === "code_taken" ? 409 : why === "too_large" ? 413 : 400, listProblem(why, contrasts), filled, listingField(why));
+  }
+  const { face, sha256 } = checked;
+  const confirm = hexOf(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify({ face, categories, sha256 })))));
+  if (!form.has("confirm")) {
+    return json(200, { code: face.code, confirm, preview: officialPreview({ ...face, sha256 }, await facesOf(env).now(), categories) });
+  }
+  if (form.get("confirm") !== confirm) return refused(409, LISTING_COPY.changed, filled);
+  const listing = await publishFaceListing(env, checked, categories, file);
+  const back = `${FACES}#face-${face.code}`;
+  if (listing.listed) return wantsJson ? json(200, { location: back }) : seeOther(back);
+  if (listing.why === "not_written") return wantsJson
+    ? json(503, { message: LISTING_COPY.uncertain, code: face.code }) : page(503, unconfirmedFacePage(await frameOf(asked), back));
+  return refused(listing.why === "code_taken" ? 409 : 400, listProblem(listing.why, listing.contrasts), filled, listingField(listing.why));
 }
 
 async function clearUnlistedPictureCache(env: Env, code: string): Promise<void> {
@@ -378,35 +406,59 @@ async function clearUnlistedPictureCache(env: Env, code: string): Promise<void> 
   ]);
 }
 
-/** Unlists a face or lists it again, the second into the categories the form sent too, and says so if nothing changed. */
-async function unlistOrRelist(asked: Asked, action: "unlist" | "relist"): Promise<Response> {
+async function relistView(asked: Asked, status = 200, chosen: string[] = [], message?: string): Promise<Response> {
+  const { env, code } = asked;
+  const now = await facesOf(env).forAdmin();
+  const face = now.faces.find(f => f.code === code);
+  const back = `${FACES}#face-${code}`;
+  if (!face) return notFound(asked);
+  if (now.pending.includes(code)) return page(503, unconfirmedFacePage(await frameOf(asked), back));
+  if (isSubmission(face) || face.unlistedAt === null) return seeOther(back);
+  return page(status, relistPage(await frameOf(asked), now, face, chosen, message));
+}
+
+async function relistFromForm(asked: Asked): Promise<Response> {
+  const { env, code } = asked;
+  const path = `${FACES}/${code}/relist`;
+  const back = `${FACES}#face-${code}`;
+  const form = await formOf(asked.request);
+  if (form === null || [...form.keys()].some(key => key !== "category")) return notForm(asked, path);
+  const categories = form.getAll("category");
+  const done = await facesOf(env).relist(code, categories);
+  if (done === "done") return seeOther(back);
+  if (done === "unknown") return notFound(asked);
+  if (done === "authorization_required") return problem(asked, 409, AUTHORIZATION_REQUIRED, back);
+  if (done === "unchanged") return problem(asked, 409, "這張卡面已經在架上。", back);
+  if (done === "not_written") return page(503, unconfirmedFacePage(await frameOf(asked), back));
+  if (done === "history_mismatch") return relistView(asked, 409, categories, LISTING_COPY.relistHistory);
+  if (done === "picture_not_moved") return relistView(asked, 503, categories, LISTING_COPY.relistPicture);
+  if (done === "no_category" || done === "unknown_category" || done === "official_only") {
+    return relistView(asked, 400, categories, RELIST_PROBLEMS[done]);
+  }
+  if (typeof done === "object") return relistView(asked, 409, categories, listProblem(done.why, done.contrasts));
+  return problem(asked, 409, "處理狀態已變更，請回卡面清單確認。", back);
+}
+
+async function unlistFromForm(asked: Asked): Promise<Response> {
   const { env, code } = asked;
   const form = await formOf(asked.request);
   if (form === null) return notForm(asked, FACES);
-  if (action === "relist" && [...form.keys()].some(key => key !== "category")) return notForm(asked, FACES);
   const reasons = form.getAll("reason");
   if (reasons.length > 1) return problem(asked, 400, UNLIST_REASON_REQUIRED, `${FACES}/${code}/unlist`);
   if (["action", "basis", "version"].some(key => form.getAll(key).length > 1)) return notForm(asked, FACES);
   const decision = { action: form.get("action"), version: form.get("version"), basis: form.get("basis") };
-  const done = await (action === "unlist" ? facesOf(env).unlist(code, reasons[0] ?? null, decision) : facesOf(env).relist(code, form.getAll("category")));
+  const done = await facesOf(env).unlist(code, reasons[0] ?? null, decision);
   const back = decision.version === null ? FACES : `${FACES}#face-${code}`;
   if (done === "bad_decision") return problem(asked, 400, `請填寫處理依據，最多 ${BASIS_LIMIT} 字。`, `${FACES}/${code}/unlist`);
   if (done === "stale") return problem(asked, 409, "處理狀態已變更，請回卡面清單確認。", back);
-  if (action === "unlist" && (done === "done" || done === "picture_not_moved")) {
+  if (done === "done" || done === "picture_not_moved") {
     await orNull("face_cache_clear", () => clearUnlistedPictureCache(env, code));
   }
   if (done === "unknown") return notFound(asked);
-  if (done === "history_mismatch") return problem(asked, 409, "無法核對原上架紀錄，這張卡面沒有重新上架。", FACES);
-  if (typeof done === "object") return problem(asked, 409, listProblem(done.why, done.contrasts), FACES);
-  if (done === "authorization_required") return problem(asked, 409, AUTHORIZATION_REQUIRED, FACES);
   if (done === "bad_reason") return problem(asked, 400, UNLIST_REASON_REQUIRED, `${FACES}/${code}/unlist`);
   if (done === "picture_not_moved") return problem(asked, 503, PICTURE_NOT_MOVED, FACES);
-  if (done === "no_category" || done === "unknown_category" || done === "official_only") {
-    const missing = (await facesOf(env).forAdmin()).missingTopic.includes(code);
-    return problem(asked, 400, missing ? RELIST_TOPIC : RELIST_PROBLEMS[done], `${FACES}/${code}/relist`);
-  }
   if (done === "not_written") return page(503, unconfirmedFacePage(await frameOf(asked), back));
-  if (done === "unchanged") return problem(asked, 409, action === "unlist" ? "這張卡面已經下架了。" : "這張卡面已經在架上。", FACES);
+  if (done === "unchanged") return problem(asked, 409, "這張卡面已經下架了。", FACES);
   return seeOther(back);
 }
 
@@ -722,7 +774,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     res.headers.set("Cache-Control", ADMIN_THUMBNAIL_CACHE);
     return res;
   },
-  "GET /admin/faces/list": async (asked) => page(200, listFacePage(await frameOf(asked), await facesOf(asked.env).now())),
+  "GET /admin/faces/list": officialFormPage,
   "POST /admin/faces/list": listFromForm,
   "GET /admin/faces/{code}/unlist": async (asked) => {
     const { env, code } = asked;
@@ -735,16 +787,9 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const cards = chosenCount(uses, code);
     return page(200, unlistPage(await frameOf(asked), faces, face, cards, await facesOf(env).decision(code)));
   },
-  "POST /admin/faces/{code}/unlist": (asked) => unlistOrRelist(asked, "unlist"),
-  "GET /admin/faces/{code}/relist": async (asked) => {
-    const now = await facesOf(asked.env).forAdmin();
-    const face = now.faces.find((f) => f.code === asked.code);
-    if (face === undefined) return notFound(asked);
-    if (now.pending.includes(asked.code)) return page(503, unconfirmedFacePage(await frameOf(asked), `${FACES}#face-${asked.code}`));
-    if (isSubmission(face) || face.unlistedAt === null || now.categories.some((c) => c.faces.includes(face.code))) return seeOther(FACES);
-    return page(200, relistPage(await frameOf(asked), now, face));
-  },
-  "POST /admin/faces/{code}/relist": (asked) => unlistOrRelist(asked, "relist"),
+  "POST /admin/faces/{code}/unlist": unlistFromForm,
+  "GET /admin/faces/{code}/relist": relistView,
+  "POST /admin/faces/{code}/relist": relistFromForm,
   "GET /admin/face-settings": async (asked) => {
     const [frame, now] = await Promise.all([frameOf(asked), facesOf(asked.env).forAdmin()]);
     return new Response(arrangePage(frame, now), {

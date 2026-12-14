@@ -542,7 +542,7 @@ export class Faces extends DurableObject<Env> {
     if (there !== undefined && (there.unlistedAt !== null || !sameFace(there, face))) return { listed: false, why: "code_taken" };
     // Only a durable reservation can identify the exact work whose append
     // reached the bucket before its acknowledgement was lost.
-    const recover = there && work && this.#publication(work);
+    const recover = there && (work === null && designer === OFFICIAL || work !== null && this.#publication(work));
     const commit = () => this.#commitListing(recover ? there : face, work, categories, !!recover);
     // A studio listing already published the picture before the attribution.
     return work === null ? this.#withListingPicture(picture, commit) : commit();
@@ -2021,18 +2021,27 @@ const hex = (bytes: ArrayBuffer): string => [...new Uint8Array(bytes)].map((b) =
  * contrast on it, the two files in the bucket, the line and the row.
  */
 export async function listFace(env: Env, fields: TypedFields, categories: readonly string[], file: Uint8Array): Promise<Listing> {
+  const checked = await checkFaceListing(env, fields, categories, file);
+  if ("why" in checked) return { listed: false, ...checked };
+  return publishFaceListing(env, checked, categories, file);
+}
+
+export async function checkFaceListing(env: Env, fields: TypedFields, categories: readonly string[], file: Uint8Array) {
   const faces = facesOf(env);
   // No code, or an empty one: the server makes one, which the answer gives with the face.
   const typed = fields.code === undefined || fields.code === "" ? { ...fields, code: await faces.freshCode() } : fields;
   const fieldsWithShade = { ...typed, shade: readShade(typed.shade) };
   const wrong = wrongField(fieldsWithShade);
-  if (wrong !== null) return { listed: false, why: wrong };
+  if (wrong !== null) return { why: wrong };
   const face = fieldsWithShade as FaceFields;
   const early = await faces.mayAdd(face.code, face.designer, face.series, categories);
-  if (early !== null) return { listed: false, why: early };
+  if (early !== null) return { why: early };
   const seen = await lookAt(face, file);
-  if ("why" in seen) return { listed: false, ...seen };
-  return faces.add(face, { sha256: seen.sha256, original: file, pageCopy: await pageCopyOf(seen.picture) }, categories);
+  return "why" in seen ? seen : { face, ...seen };
+}
+
+export async function publishFaceListing(env: Env, { face, sha256, picture }: Seen & { face: FaceFields }, categories: readonly string[], file: Uint8Array): Promise<Listing> {
+  return facesOf(env).add(face, { sha256, original: file, pageCopy: await pageCopyOf(picture) }, categories);
 }
 
 /** A picture that passed, with the SHA-256 of its file. */

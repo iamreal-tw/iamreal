@@ -1293,6 +1293,23 @@ describe("the pages of faces", () => {
   const listFile = async (): Promise<string> => new TextDecoder().decode((await worker.files(FACES_KEY))[0]?.bytes ?? new Uint8Array());
   before(() => readyFaces("GET /admin/faces"));
 
+  test("checking an official face previews it without publishing, and confirmation binds the checked fields", async () => {
+    const before = await dataFiles();
+    const check = await list({ code: "", name: "預覽卡面" });
+    assert.equal(check.status, 200);
+    const { code, confirm, preview } = await check.json() as { code: string; confirm: string; preview: string };
+    assert.match(code, /^d-[a-z0-9]{8}$/);
+    assert.match(preview, /@alice/);
+    assert.deepEqual(await dataFiles(), before);
+    assert.equal((await list({ code, confirm, name: "另一張卡面" })).status, 409);
+    assert.deepEqual(await dataFiles(), before);
+    const published = await list({ code, confirm, name: "預覽卡面" });
+    assert.deepEqual([published.status, published.headers.get("location")], [303, `/admin/faces#face-${code}`]);
+    const after = await dataFiles();
+    assert.equal((await list({ code, confirm, name: "預覽卡面" })).status, 409);
+    assert.deepEqual(await dataFiles(), after);
+  });
+
   test("the grid shows a fake proof preview and loads only the requested listing history", async () => {
     const headers = { Origin: ADMIN_ORIGIN };
     const body = await facePage();
