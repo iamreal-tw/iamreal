@@ -11,7 +11,7 @@ import { type Faces, prefixes } from "./proof.ts";
 import { proofCard } from "./proof-card.ts";
 
 /** Only visible candidates are listed. A known link stays in the browser. */
-export function accountOwnerSettingsPage(site: Site, account: string, { cards, owner }: CardsOfAccount, faces: Faces): Document {
+export async function accountOwnerSettingsPage(site: Site, account: string, { cards, owner }: CardsOfAccount, faces: Faces): Promise<Document> {
   const ids = prefixes(cards.map(({ scopedId }) => scopedId));
   const root = publicSiteRoot(site);
   const candidates = cards.map((card, i) => {
@@ -25,7 +25,7 @@ export function accountOwnerSettingsPage(site: Site, account: string, { cards, o
   const content = html`<h1 class="title" id="owner-settings-title">${OWNER_SETTINGS_TITLE}</h1>
 <p class="settings-account">@${account}</p>
 <div data-owner-settings>
-${hasCandidates ? html`` : noAccountCards(owner)}
+${hasCandidates ? html`` : await noAccountCards(owner)}
 <div data-owner-choices hidden>
 <fieldset class="settings-scope" aria-labelledby="owner-settings-title">
 <label><input type="radio" name="scope" value="none"> <span>不讓任何一張顯示我的帳號</span></label>
