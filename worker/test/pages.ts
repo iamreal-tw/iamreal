@@ -404,8 +404,8 @@ export function elements(page: string, name: string, ...want: string[]): Element
     const attributes = new Map<string, string>();
     for (const [, key, value] of m[1]!.matchAll(/([^\s"'=/>]+)(?:="([^"]*)")?/g)) attributes.set(key!.toLowerCase(), value ?? "");
     const ok = want.every((w) => {
-      const [key, value] = w.split(/="?|"$/).filter((p) => p !== "") as [string, string?];
-      return attributes.has(key.toLowerCase()) && (value === undefined || attributes.get(key.toLowerCase()) === value);
+      const [, key, value] = /^([^=]+)(?:="(.*)")?$/s.exec(w)!;
+      return attributes.has(key!.toLowerCase()) && (value === undefined || attributes.get(key!.toLowerCase()) === value);
     });
     if (!ok) continue;
     const start = m.index! + m[0].length;
@@ -413,6 +413,11 @@ export function elements(page: string, name: string, ...want: string[]): Element
     found.push({ attributes, inner: end < 0 ? "" : page.slice(start, end) });
   }
   return found;
+}
+
+/** Some attributes of an element, by name; one it does not have is undefined. To compare with `assert.deepEqual`, which then says which differs. */
+export function attributesOf(e: Element, ...names: string[]): Record<string, string | undefined> {
+  return Object.fromEntries(names.map((n) => [n, e.attributes.get(n)]));
 }
 
 /** The one element `name` with these attributes (`elements`); fails if there is none or more than one. */

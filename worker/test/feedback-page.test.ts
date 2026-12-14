@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
 import { block, copySection, copyLines, notOnPage, unescapeHtml, wantLines } from "./copy.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
-import { checkNavAndFoot, checkVisitorHeaders, element, getPage, pagesWorld } from "./pages.ts";
+import { attributesOf, checkNavAndFoot, checkVisitorHeaders, element, getPage, pagesWorld } from "./pages.ts";
 
 let worker: TestWorker;
 before(async () => {
@@ -48,7 +48,9 @@ describe("the feedback page", () => {
     notOnPage(page, "送出時會一起帶上", "拍攝地點", "90 天");
     assert.ok(page.includes("<noscript><p class=\"error\">" + block("feedback.md", "沒有 JavaScript 時")[0] + "</p></noscript>"));
     const done = element(page, "p", "data-done");
-    assert.ok(done.attributes.get("class") === "done" && done.attributes.get("role") === "status" && done.attributes.has("hidden") && done.inner === block("feedback.md", "送出之後", 1)[0], "收到了 is on the page, hidden until the script shows it");
+    // 收到了 is on the page, hidden until the script shows it.
+    assert.equal(done.inner, block("feedback.md", "送出之後", 1)[0]);
+    assert.deepEqual(attributesOf(done, "class", "role", "hidden"), { class: "done", role: "status", hidden: "" });
     assert.match(copySection("feedback.md", "頁面"), /「隱私權說明」是連結，連到 `\/privacy#feedback`/);
     assert.ok(page.includes('<p class="small privacy">回饋怎麼保存、誰看得到，見<a href="/privacy#feedback">隱私權說明</a>。</p>'), "the line of the privacy page, on its own, with 隱私權說明 its link");
   });
@@ -108,15 +110,15 @@ describe("the feedback page", () => {
 
   test("its screenshots: PNG and JPEG are what can be chosen, several at a time; the button to choose them and their list, hidden until the script shows them", async () => {
     const { page } = await getPage(worker, "/feedback");
-    const box = element(page, "input", 'id="feedback-screenshots"').attributes;
-    assert.ok(box.get("type") === "file" && box.get("accept") === "image/png,image/jpeg" && box.has("multiple") && box.has("hidden"), "the box the button opens");
+    const box = element(page, "input", 'id="feedback-screenshots"');
+    assert.deepEqual(attributesOf(box, "type", "accept", "multiple", "hidden"), { type: "file", accept: "image/png,image/jpeg", multiple: "", hidden: "" }, "the box the button opens");
     // 選擇截圖 is the shared second button (design/ui), right after its label.
     assert.match(page, /<label for="feedback-pick">截圖（選填）<\/label>\s*<button [^>]*id="feedback-pick"/);
     const pick = element(page, "button", 'id="feedback-pick"');
-    assert.ok(pick.inner === "選擇截圖" && pick.attributes.get("type") === "button" && pick.attributes.get("aria-describedby") === "feedback-screenshots-note" && pick.attributes.has("hidden"));
-    assert.equal(pick.attributes.get("data-slot"), "button");
+    assert.equal(pick.inner, "選擇截圖");
+    assert.deepEqual(attributesOf(pick, "type", "aria-describedby", "hidden", "data-slot"), { type: "button", "aria-describedby": "feedback-screenshots-note", hidden: "", "data-slot": "button" });
     const list = element(page, "ul", "data-screenshots");
-    assert.ok(list.attributes.get("class") === "screenshots" && list.inner === "");
+    assert.deepEqual([list.attributes.get("class"), list.inner], ["screenshots", ""]);
   });
 
   test("from a card proof that stopped (從過卡出錯的畫面打開時): the line of the request ID and the sentence under the box are feedback.md's, on the page for the script to show; the ID itself is not, as it is in the address's # only", async () => {
@@ -126,7 +128,8 @@ describe("the feedback page", () => {
     assert.equal(data(page, "request-line"), line!.replace("3f9c2a7e5b1d4c80", "{request_id}"));
     const [note] = block("feedback.md", "從過卡出錯的畫面打開時", 1);
     const sentence = element(page, "p", 'id="feedback-request-note"');
-    assert.ok(sentence.inner === note && sentence.attributes.get("class") === "small" && sentence.attributes.has("data-request-note") && sentence.attributes.has("hidden"), "the sentence, hidden until the script fills the box");
+    assert.equal(sentence.inner, note);
+    assert.deepEqual(attributesOf(sentence, "class", "data-request-note", "hidden"), { class: "small", "data-request-note": "", hidden: "" }, "the sentence, hidden until the script fills the box");
     assert.ok(!page.includes("3f9c2a7e5b1d4c80"));
     assert.match(copySection("feedback.md", "從過卡出錯的畫面打開時"), /1 到 64 個 0–9、a–f 的字元/);
   });
@@ -134,11 +137,13 @@ describe("the feedback page", () => {
   test("the box's limit is 4,000 characters, as the back end's; the counter's place and the button, hidden until the script shows them", async () => {
     const { page } = await getPage(worker, "/feedback");
     const counter = element(page, "p", 'class="small count"');
-    assert.ok(counter.attributes.has("hidden") && counter.inner === "<span data-count>0</span> / 4,000", "the counter's place, hidden; data-count with no value, which no count reads as an action");
+    // The counter's place, hidden; data-count with no value, which no count reads as an action.
+    assert.deepEqual([counter.attributes.has("hidden"), counter.inner], [true, "<span data-count>0</span> / 4,000"]);
     assert.match(copySection("feedback.md", "頁面"), /`\{count\} \/ 4,000`/);
     const send = element(page, "button", 'type="submit"');
-    assert.ok(send.inner === "送出" && send.attributes.has("disabled") && send.attributes.has("hidden"), "hidden and disabled: Enter in a box sends nothing without the script");
-    assert.equal(send.attributes.get("data-slot"), "button", "the shared main button");
+    assert.equal(send.inner, "送出");
+    // Hidden and disabled: Enter in a box sends nothing without the script. The shared main button.
+    assert.deepEqual(attributesOf(send, "disabled", "hidden", "data-slot"), { disabled: "", hidden: "", "data-slot": "button" });
     // The boxes are the shared ones (design/ui): their focus is the text fields' (design/DESIGN.md, 無障礙).
     assert.equal(element(page, "textarea", 'id="feedback-message"').attributes.get("data-slot"), "textarea");
     assert.equal(element(page, "input", 'id="feedback-email"').attributes.get("data-slot"), "input-group-control");

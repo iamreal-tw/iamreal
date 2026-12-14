@@ -2,7 +2,7 @@
 // React written on the server (./react.ts).
 import type { ReactElement } from "react";
 import { PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type DesignerWorks, type Face, threadsProfileUrl } from "../face-list.ts";
-import { FaceThumbnails } from "./face-page.tsx";
+import { FaceThumbnails } from "./face-thumbnails.tsx";
 import type { Document } from "./layout.ts";
 import { facePicturePath } from "./proof-card.ts";
 import { fromReact } from "./react.ts";

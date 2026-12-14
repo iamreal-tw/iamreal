@@ -8,23 +8,13 @@ import { isSubmission } from "../face-hold.ts";
 import { DesignerCredit } from "./face-credit.tsx";
 import { APP_STORE, GOOGLE_PLAY } from "./face.ts";
 import { facePagePath, findFaceInApp } from "./face-links.ts";
+import { FaceThumbnails } from "./face-thumbnails.tsx";
 import type { Document } from "./layout.ts";
-import { cardFace, facePicturePath, fullCardFace, pictureFaceOf } from "./proof-card.ts";
+import { facePicturePath, fullCardFace, pictureFaceOf } from "./proof-card.ts";
 import { fromReact, raw } from "./react.ts";
 
 /** A main button of the page (pages.css, .face-use a: the outer space .button had). */
 const BUTTON = buttonVariants({ size: "lg" });
-
-/** Card face thumbnails whose captions link to the individual face pages: on the page of a face and on a designer's. */
-export function FaceThumbnails({ faces }: { faces: readonly Face[] }): ReactElement {
-  return (
-    <ul>
-      {faces.map((face) => (
-        <li key={face.code}><a href={facePagePath(face.code)}>{raw(cardFace(pictureFaceOf(face), { whole: true }))}<span>{face.name}</span></a></li>
-      ))}
-    </ul>
-  );
-}
 
 function UseFace({ face, showStores, appHost }: { face: Face; showStores: boolean; appHost: string | null }): ReactElement {
   if (showStores) {
