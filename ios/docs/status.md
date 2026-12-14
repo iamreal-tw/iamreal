@@ -81,7 +81,7 @@
 | `App/TeachingAnimation.swift` | 兩段示範的算法（`design/motion/README.md`）：給時間表、平台和秒數，算出那一刻的狀態（掛上去：鏡頭在哪兩個取景之間、哪些框被框起來、哪一顆被按著和紅圈、六個畫面變化各走了幾成、現在是四步裡的哪一步；感應位置：卡片的高度、離定位多遠、看不看得見、紅圈、第幾輪、是不是停住了）。純函式：不計時、不碰畫面、不記得上一次問的是幾秒。答案對 `spec/vectors/teaching-animation.json`，和網頁、Android 的實作是同一份 |
 | `App/HangDemoView.swift` | 把那個狀態畫出來：五個示意畫面（第一個是有了島民證明之後放連結的畫面，用 app 那個畫面的字；五個的排法都照 `design/copy/hang.md` 的示意圖），每個有名字的框回報自己排在哪裡，鏡頭照時間表的取景對著那些位置算，這個檔裡沒有寫死的座標。帳號和網址放不下時在尾端截掉，不換行。畫面上的字都從 `card-proof.json` 讀（`Screens.hangDemo`） |
 | `App/SenseDemoView.swift` | 「感應卡片」的示範：手機正面朝著持卡人、不動，紅色的卡片從右邊滑到手機後面的上方，被手機擋住的部分是紅色的虛線，感應到的那一刻一個紅圈。手機和卡片照實際大小的比例畫（iPhone 約 71.5 × 147 mm，卡片 85.6 × 54 mm），所以卡片比手機寬、兩邊露出來。不畫手，不轉手機 |
-| `App/Mark.swift` | 記號：斜放的卡片和從後面站起來的島，和 `web/src/ui/logo.ts` 同一張圖、同一份輪廓 |
+| `App/Mark.swift` | 記號：斜放的卡片和從後面站起來的島，和 `web/src/ui/logo.tsx` 同一張圖、同一份輪廓 |
 | `App/SplashView.swift` | 啟動畫面：記號和「島民證明 │ iamreal.tw」（`design/copy/app.json`）。打開 app 時顯示一秒，同時向後端拿 `config`。系統自己的啟動畫面沒有改（它只能放圖片和底色，改它要動專案檔） |
 | `App/Copy.swift`、`App/Platforms.swift` | 句子從 `design/copy/card-proof.json` 讀，不屬於過卡的從 `design/copy/app.json` 讀（兩個檔都原樣包進 app）；Threads 的名稱、`@`、怎麼整理輸入的帳號、個人檔案的網址寫死在 app |
 | `App/CRLNumbers.swift` | 每一把發證金鑰用過的最高清冊編號。公開的數字；過卡之後 app 留下來的，除了它只有提醒的四樣和「問過了」的記號、過卡裝置編號和島民證明公開的內容 |

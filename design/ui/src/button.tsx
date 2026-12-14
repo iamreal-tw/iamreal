@@ -21,7 +21,7 @@ export const buttonVariants = cva(
         secondary: "border-2 border-foreground bg-background text-foreground font-bold no-underline hover:bg-accent hover:text-foreground aria-disabled:border-line aria-disabled:bg-background aria-disabled:text-muted-foreground aria-disabled:cursor-default",
         /** A quiet button of a tool: a thin grey frame on white, ink words (the admin's 關閉, 再試一次). */
         outline: "border border-line bg-background text-foreground font-normal no-underline hover:bg-accent hover:text-foreground",
-        /** A quiet word under the buttons, underlined (web's .linkbtn); with the size text. */
+        /** A quiet word under the buttons, underlined (the card proof page's 取消 and the like, web/src/ui/app.tsx); with the size text. */
         link: "border-0 bg-transparent text-muted-foreground font-normal underline underline-offset-3 hover:text-muted-foreground",
       },
       size: {

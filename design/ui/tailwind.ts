@@ -2,8 +2,9 @@
 // (README.md): the classes written in the components a site's code imports,
 // and in that code when asked, built with this directory's theme
 // (src/theme.css). No preflight: the rest of each sheet stays the site's own.
-// The main site's visitor pages (worker/scripts/ui-css.ts) and the admin
-// (worker/scripts/admin-assets.ts) each build theirs with this file.
+// The main site's visitor pages (worker/scripts/ui-css.ts), the admin
+// (worker/scripts/admin-assets.ts) and the card proof page (web/vite.config.ts)
+// each build theirs with this file.
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { compile } from "tailwindcss";

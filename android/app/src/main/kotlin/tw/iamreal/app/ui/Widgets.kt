@@ -648,7 +648,7 @@ internal fun Header(mark: String, name: String, action: String? = null, onAction
 
 /**
  * The mark: a card set at a slant, the island standing up from behind it
- * (web/src/ui/logo.ts, the same drawing in its 64 × 64 units).
+ * (web/src/ui/logo.tsx, the same drawing in its 64 × 64 units).
  */
 @Composable
 internal fun Logo(modifier: Modifier = Modifier) = Canvas(modifier) {
@@ -669,7 +669,7 @@ internal fun Logo(modifier: Modifier = Modifier) = Canvas(modifier) {
 }
 
 /**
- * The outline of the main island, as web/src/ui/logo.ts writes it: from
+ * The outline of the main island, as web/src/ui/logo.tsx writes it: from
  * Natural Earth's public-domain map data (1:50m). The system's splash draws
  * the same (res/drawable/splash_mark.xml; ThemeTest compares them).
  */
