@@ -79,7 +79,7 @@ function pagesOf(studio: () => TestStudio) {
       await studio().mails();
       return { Cookie };
     },
-    requestTakedown: (id: string, cookie: Record<string, string>) => post(`/works/${id}/takedown`, {}, cookie),
+    offer: (id: string, cookie: Record<string, string>, action: string, version: string) => post(`/works/${id}/offering`, { version, action }, cookie),
     deleteAccount: (cookie: Record<string, string>) => post("/account/delete", { confirm: "yes" }, cookie),
     async changeThreads(cookie: Record<string, string>, threads: string, revision?: string, action = "request"): Promise<Response> {
       if (revision === undefined) {
@@ -121,7 +121,7 @@ function pagesOf(studio: () => TestStudio) {
 describe("with the back end", () => {
   let studio: TestStudio;
   let backEnd: TestWorker;
-  const { start, post, jwt, setStudioClock, designer, confirmRequest, changeThreads, changeRequest, decideChange, submit, page, approve, list, review, disable, stored, requestTakedown, deleteAccount } = pagesOf(() => studio);
+  const { start, post, jwt, setStudioClock, designer, confirmRequest, changeThreads, changeRequest, decideChange, submit, page, approve, list, review, disable, stored, offer, deleteAccount } = pagesOf(() => studio);
   before(async () => {
     ({ studio, backEnd } = await startWithBackEnd(LIMITS));
     await backEnd.setVerifier("stand-in");
@@ -662,7 +662,7 @@ describe("with the back end", () => {
     const before = await everything();
     for (const html of [await page(path, alice), await review(check)]) {
       assert.ok(html.includes("首次上架") && html.includes("目前上架中。") && html.includes(`/faces/${receipt.code}`));
-      assert.doesNotMatch(html, /\/(list|takedown|delete)"|還沒上架的作品：1 件/);
+      assert.doesNotMatch(html, /\/(list|offering|delete)"|還沒上架的作品：1 件/);
     }
     assert.deepEqual(await everything(), before);
     assert.equal(await backEnd.faces.unlist(receipt.code), "done");
@@ -670,7 +670,7 @@ describe("with the back end", () => {
     for (const html of [await page(path, alice), await review(check)]) {
       assert.match(html, /首次上架[\s\S]*我們因策展需要將作品下架。/);
       assert.doesNotMatch(html, /還沒上架的作品：1 件/);
-      assert.doesNotMatch(html, /\/(list|takedown|delete)"|查看公開卡面/);
+      assert.doesNotMatch(html, /\/(list|offering|delete)"|查看公開卡面/);
     }
     const stale = await list(id);
     assert.equal(stale.status, 409);
@@ -684,7 +684,7 @@ describe("with the back end", () => {
     assert.doesNotMatch(await review(check), /首次上架/);
   });
 
-  test("a designer can request takedown, and account deletion leaves the public listing", async () => {
+  test("a designer stops and resumes offering a reviewed face, cannot resume ours, and account deletion leaves the public listing", async () => {
     const alice = await designer();
     const id = await submit(alice);
     assert.equal((await approve(id, { code: "alice-down" })).status, 303);
@@ -692,19 +692,27 @@ describe("with the back end", () => {
     const picture = /https:\/\/test-data.iamreal.tw\/faces\/[^\s]+/.exec(notice?.text ?? "")?.[0];
     assert.ok(picture);
     const other = await designer("bob@example.com");
-    assert.equal((await requestTakedown(id, other)).status, 404);
-    assert.deepEqual(await studio.mails(), []);
-    assert.match(await page(`/works/${id}`, alice), /送出下架要求/);
-    await studio.failMail(true);
-    assert.equal((await requestTakedown(id, alice)).status, 503);
-    await studio.failMail(false);
-    const replies = await Promise.all([requestTakedown(id, alice), requestTakedown(id, alice)]);
+    const stopped = async () => (await backEnd.faces.now()).stopped.includes("alice-down");
+    assert.equal((await offer(id, other, "stop", "1")).status, 404);
+    assert.match(await page(`/works/${id}`, alice), /確認停止提供/);
+    // The same form twice, as from a resend or a second tab, stops it once.
+    const replies = await Promise.all([offer(id, alice, "stop", "1"), offer(id, alice, "stop", "1")]);
     assert.deepEqual(replies.map((response) => response.status), [303, 303]);
-    const [request, ...duplicates] = await studio.mails();
-    assert.deepEqual(duplicates, []);
-    assert.equal(request?.to, REVIEW.notify_to);
-    assert.match(request?.text ?? "", /alice-down/);
-    assert.match(await page(`/works/${id}`, alice), /已送出下架要求/);
+    assert.ok(await stopped());
+    assert.deepEqual(await studio.mails(), []);
+    assert.ok((await page(`/works/${id}`, alice)).includes(block("studio.md", "停止提供和恢復提供", 2)[0]!));
+    // A form opened before the stop is stale; the page says the work changed.
+    assert.equal((await offer(id, alice, "stop", "1")).status, 303);
+    assert.equal((await offer(id, alice, "resume", "1")).status, 409);
+    assert.equal((await offer(id, alice, "resume", "2")).status, 303);
+    assert.ok(!await stopped());
+    assert.equal(await backEnd.faces.changeOffering("alice-down", "stop"), "done");
+    const ours = await page(`/works/${id}`, alice);
+    assert.ok(ours.includes(block("studio.md", "停止提供和恢復提供", 3)[0]!));
+    assert.doesNotMatch(ours, /確認恢復提供/);
+    assert.equal((await offer(id, alice, "resume", "4")).status, 409);
+    assert.ok(await stopped());
+    assert.equal(await backEnd.faces.changeOffering("alice-down", "resume"), "done");
     assert.equal(await backEnd.faces.unlist("alice-down"), "done");
     assert.match(await page(`/works/${id}`, alice), /我們因策展需要將作品下架/);
     const outcome = await review(`/admin/works?listed=${id}`);
@@ -716,7 +724,7 @@ describe("with the back end", () => {
       if (path === "/") assert.doesNotMatch(html, /\/designers\//);
       assert.match(html, new RegExp(`已下架的作品[\\s\\S]*?href="/works/${id}"[\\s\\S]*?曾於 2026-11-20 上架`), path);
     }
-    assert.equal((await requestTakedown(id, alice)).status, 409);
+    assert.doesNotMatch(await page(`/works/${id}`, alice), /\/offering"/);
     const pictureKey = new URL(picture).pathname.slice(1);
     const checksum = pictureKey.slice("faces/".length, -".png".length);
     // No other face has this picture (#1688): unlisting its only code takes it out of the public bucket.
@@ -737,7 +745,7 @@ describe("with the back end", () => {
     assert.ok(own.includes(`href="https://${VARS.STUDIO.site}/privacy">隱私權說明</a>`));
     assert.doesNotMatch(own, /private-evidence|mailto:/);
     assert.equal((await studio.fetch(`/works/${id}`, { headers: other })).status, 404);
-    assert.doesNotMatch(await page(`/works/${id}`, alice), /<button[^>]*>送出下架要求<\/button>/);
+    assert.doesNotMatch(await page(`/works/${id}`, alice), /停止提供/);
     assert.doesNotMatch(await review(`/admin/works?listed=${id}`), /目前上架中。/);
     const before = (await backEnd.faces.now()).faces.find((face) => face.code === "alice-down");
     const draft = await submit(alice);
@@ -815,15 +823,15 @@ describe("with the back end", () => {
     await mustSubmit(backEnd, await sub(backEnd, card, root), "threads withdraw");
     await sees(0);
     assert.equal(await backEnd.faces.unlist("alice-usage"), "done");
-    assert.doesNotMatch(await page(path, alice), /proof-uses|送出下架要求/);
+    assert.doesNotMatch(await page(path, alice), /proof-uses|\/offering"/);
     assert.equal(await backEnd.faces.relist("alice-usage"), "authorization_required");
-    assert.doesNotMatch(await page(path, alice), /proof-uses|送出下架要求/);
+    assert.doesNotMatch(await page(path, alice), /proof-uses|\/offering"/);
   });
 });
 
 describe("with a stand-in for the back end", () => {
   let studio: TestStudio;
-  const { start, designer, confirmRequest, submit, page, review, approve, list, disable, remove, requestTakedown, stored } = pagesOf(() => studio);
+  const { start, designer, confirmRequest, submit, page, review, approve, list, disable, remove, stored } = pagesOf(() => studio);
   before(async () => void (studio = await startStudio(LIMITS)));
   after(() => studio?.close());
   beforeEach(async () => {
@@ -858,11 +866,10 @@ describe("with a stand-in for the back end", () => {
       const detail = await page(`/works/${listed}`, alice);
       assert.ok(detail.includes(block("studio-publish.md", "發布結果")[1]!));
       for (const body of [await page(`/works/${id}`, alice), detail, await review(`/admin/works?status=${id}`)]) {
-        assert.doesNotMatch(body, /\/(list|takedown|delete)"|proof-uses|查看公開卡面|目前上架中/);
+        assert.doesNotMatch(body, /\/(list|offering|delete)"|proof-uses|查看公開卡面|目前上架中/);
         assert.ok(body.includes(body === detail ? 'role="alert"' : 'role="status"'));
       }
       assert.equal((await list(id)).status, 502);
-      assert.equal((await requestTakedown(listed, alice)).status, 503);
     }
     assert.ok((await page(`/works/${listed}`, alice)).includes(block("studio-publish.md", "發布結果")[1]!));
     assert.deepEqual(await studio.askedOfBackEnd(), []);
@@ -930,7 +937,7 @@ describe("with a stand-in for the back end", () => {
     assert.equal((await approve(id)).status, 303);
     await studio.setSettings({ REVIEW, TEST_USAGE_AT: "2026-12-10T00:00:00Z" });
     const stale = await page(`/works/${id}`, alice);
-    assert.doesNotMatch(stale, /proof-uses|id="copy-face"|\/takedown/);
+    assert.doesNotMatch(stale, /proof-uses|id="copy-face"|\/offering/);
     assert.ok(stale.includes(block("studio-publish.md", "發布結果")[1]!));
   });
 
@@ -952,13 +959,13 @@ describe("with a stand-in for the back end", () => {
       assert.ok(!unavailable.includes("proof-uses") && !unavailable.includes(zero));
       assert.doesNotMatch(unavailable, /查詢上架結果|重試下架/);
       assert.ok(unavailable.includes(block("studio.md", "作品的公開狀態")[2]!));
-      assert.ok(!unavailable.includes(`action="${path}/takedown"`));
+      assert.ok(!unavailable.includes(`action="${path}/offering"`));
     } finally {
       await studio.setBackEnd(null);
     }
     const recovered = await page(path, alice);
     assert.ok(recovered.includes(zero) && !recovered.includes(missing));
-    assert.ok(recovered.includes(`action="${path}/takedown"`));
+    assert.ok(recovered.includes(`action="${path}/offering"`));
   });
 
   test("the button that asks again pressed twice at once: one mail", async () => {

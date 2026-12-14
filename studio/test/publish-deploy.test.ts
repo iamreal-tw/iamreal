@@ -24,7 +24,7 @@ test("the checked deployment offers only review without the publication switch",
     assert.ok(code.includes(TERMS_SHA256));
     assert.ok(!code.includes(createHash("sha256").update(publicationText.join("")).digest("hex")));
     assert.ok(!code.includes(publicationText[7]!));
-    await checkTakedown(dir);
+    await checkListedWork(dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -32,7 +32,7 @@ test("the checked deployment offers only review without the publication switch",
 
 // Execute the checked bundle with a confirmed owner and a listed work. Only the
 // runtime base class and bindings are stand-ins. No test edition is injected.
-async function checkTakedown(dir: string) {
+async function checkListedWork(dir: string) {
   const hooks = registerHooks({
     resolve(specifier, context, next) {
       if (specifier === "cloudflare:workers") return { shortCircuit: true, url: "data:text/javascript,export class DurableObject {}" };
@@ -47,14 +47,14 @@ async function checkTakedown(dir: string) {
       subjects: ["plants"], contrasts: [], pictureVersion: 1, revision: 2, reason: null, reasonRules: [], submitted: 0, listed: { code, picture, at: Date.parse(at) } };
     const owner = {
       accountOf: () => ({ designer, threads: "alice" }), work: () => work, works: () => [work],
-      pendingRelist: () => null, pendingRename: () => null,
+      pendingRename: () => null,
       listingQuery: () => ({ id, designer, code, at, sha256 }),
     };
     const env = {
       ...VARS, ACCOUNTS: { get: () => owner, idFromName: () => "accounts" },
       BACK_END: {
         listingStatus: () => ({ result: "written", first: { code, at, picture }, version: 1,
-          current: { state: "listed", at, canRestore: false } }),
+          current: { state: "listed", at }, offering: { version: 1, current: { state: "offered" } } }),
         proofsUsingFace: () => ({ listedAt: at, proofs: [] }), topics: () => [],
       },
     };
@@ -63,15 +63,10 @@ async function checkTakedown(dir: string) {
     }), env, {});
     assert.equal(response.status, 200);
     const body = await response.text();
-    const request = block("studio.md", "要求下架")[1]!.slice(2, -2);
-    assert.ok(body.includes(">" + request + "</button>"));
-    assert.ok(!body.includes(block("studio.md", "自行下架").at(-1)!));
-    assert.ok(!body.includes('popovertarget="unlist"'));
-    const deletion = await studio.fetch(new Request(ORIGIN + "/account/delete", {
-      headers: { Cookie: "__Host-studio-session=" + "a".repeat(43) },
-    }), env, {});
-    assert.equal(deletion.status, 200);
-    assert.ok((await deletion.text()).includes(request));
+    // The review flow offers stopping the offering too, and none of self-publication's changes.
+    assert.ok(body.includes('popovertarget="offering-stop"'));
+    assert.ok(body.includes(block("studio.md", "停止提供和恢復提供")[0]!));
+    assert.doesNotMatch(body, /\/works\/a{32}\/(rename|series|topics|copy)["?]/);
   } finally {
     hooks.deregister();
   }

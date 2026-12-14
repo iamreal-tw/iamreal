@@ -2917,7 +2917,7 @@ test("only a successful backoffice classification narrows the TypeScript parts (
     });
   });
   for (const name of ["apart", "copy", "listing", "publish", "review", "studio-hold"]) assert.ok(studio!.includes(`test/${name}.test.ts`));
-  for (const name of ["admin", "privacy-page", "for-studio", "studio-hold", "studio-publish", "studio-unlist", "font"]) assert.ok(shared!.includes(`test/${name}.test.ts`));
+  for (const name of ["admin", "privacy-page", "for-studio", "studio-hold", "studio-publish", "font"]) assert.ok(shared!.includes(`test/${name}.test.ts`));
   for (const name of ["harness-early-response", "face-patrol-admin", "redaction-operation", "bundle", "style-sheet", "face-uses", "docs-index", "layout"]) assert.ok(admin!.includes(`test/${name}.test.ts`));
   for (const step of tests) assert.deepEqual(step.env, { SHARD: "${{ matrix.shard }}" });
   for (const step of selected) assert.equal(step["continue-on-error"], undefined);

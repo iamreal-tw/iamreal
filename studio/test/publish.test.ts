@@ -186,7 +186,7 @@ test("a lost response locks edits and retries only the original operation, after
   await studio.setSettings({ REVIEW });
   const fallback = await page("/account/delete");
   assert.doesNotMatch(fallback, /查詢|雜湊/);
-  assert.ok(fallback.includes("送出下架要求") && fallback.includes('href="/#works"'));
+  assert.ok(fallback.includes("停止提供") && fallback.includes('href="/#works"'));
   assert.ok((await page(path)).includes(unavailable!));
   await send("retry");
   assert.deepEqual(await studio.askedOfBackEnd(), []);
@@ -218,7 +218,7 @@ test("a recovered receipt is saved once, independently of a subsequent removal",
   const [sent] = await studio.askedOfBackEnd();
   const at = "2026-12-01T03:04:05Z";
   const first = { at, code: "d-standin0", picture: `faces/${sent!.picture}.png` };
-  const current = { state: "unlisted", at, canRestore: false, by: "maintainer", reason: "review" };
+  const current = { state: "unlisted", at, by: "maintainer", reason: "review" };
   await studio.setBackEnd(null);
   const check = () => page(path);
   for (const mismatch of [{ first: { ...first, picture: `faces/${"0".repeat(64)}.png` } }, { version: 0 }]) {
@@ -248,7 +248,7 @@ test("an unavailable detail after a recovered receipt still reports failed mail"
   const first = { at, code: "d-standin0", picture: `faces/${sent!.picture}.png` };
   await studio.setBackEnd(null);
   await studio.setSettings({ ...enabled, TEST_STATUS: { result: "unavailable" },
-    TEST_PUBLICATION_STATUS: { result: "written", first, version: 1, current: { state: "listed", at, canRestore: false } } });
+    TEST_PUBLICATION_STATUS: { result: "written", first, version: 1, current: { state: "listed", at } } });
   await studio.failMail(true);
   try {
     const detail = await page(path);
@@ -267,7 +267,7 @@ test("a delayed publication success cannot announce a face that has since been r
   const path = await draft();
   const at = "2026-12-01T03:04:05Z";
   const first = { at, code: "d-standin0", picture: `faces/${createHash("sha256").update(picture).digest("hex")}.png` };
-  const current = { state: "unlisted", at, canRestore: false, by: "maintainer", reason: "review" };
+  const current = { state: "unlisted", at, by: "maintainer", reason: "review" };
   await studio.setSettings({ ...enabled, TEST_STATUS: { result: "written", first, current, version: 2 } });
   try {
     assert.equal((await post(path + "/submit", consent)).headers.get("location"), path);
@@ -415,13 +415,6 @@ test("the bound Workers publish the exact preview with no review, including ink 
 
     const card = cardStarting(CARD_A);
     await backEnd.faces.choose(card, face.code);
-    // A request made before cutover is still actionable by its public code.
-    await studio.setSettings({ REVIEW });
-    assert.equal((await post(path + "/takedown", {})).status, 303);
-    const [request] = await studio.mails();
-    assert.equal(request?.to, REVIEW.notify_to);
-    assert.ok(request.text.includes(face.code));
-    await studio.setSettings(enabled);
     const publicFile = (await backEnd.files("faces/index.jsonl"))[0]!.bytes;
     assert.equal((await post("/account/delete", { confirm: "yes" })).status, 303);
     assert.deepEqual((await studio.stored()).publications, []);
@@ -444,233 +437,8 @@ test("the bound Workers publish the exact preview with no review, including ink 
   });
 });
 
-const [open, count, , fallback, restored, licence, cache, cancel, confirm] = block("studio.md", "自行下架");
-const changed = block("studio.md", "作品的錯誤訊息").at(-3);
-
-test("only the owner can confirm the impact of the current listing, without a usage or mail prerequisite", async () => {
-  await withWorkers(async backEnd => {
-    const path = await draft();
-    assert.equal((await post(path + "/submit", consent)).status, 303);
-    await studio.mails();
-    const detail = await page(path);
-    for (const line of [open, count!.replace("N", "0"), fallback, restored, licence, cache, cancel, confirm]) {
-      assert.ok(detail.includes(line!), line);
-    }
-    const request = path + "/takedown";
-    const fields = { action: "confirm", version: "1" };
-    assert.equal((await post(request, {})).status, 400);
-    assert.equal((await post(request, { ...fields, reason: "copyright" })).status, 400);
-    assert.equal((await post(request, { ...fields, version: "3" })).status, 409);
-    await studio.setBackEnd(null);
-    const bob = await signup("bob");
-    const unconfirmed = await signup("carol", false);
-    await studio.setBackEnd("real");
-    assert.equal((await post(request, fields, bob)).status, 404);
-    assert.equal((await post(request, fields, unconfirmed)).headers.get("location"), "/");
-    await studio.setSettings({ REVIEW });
-    assert.ok((await page(path)).includes(block("studio.md", "要求下架")[1]!.slice(2, -2)));
-    assert.equal((await post(request, fields)).status, 400);
-    await studio.setSettings(enabled);
-    assert.equal((await backEnd.faces.now()).faces[0]?.unlistedAt, null);
-    const done = await post(request + "?state=listed", fields);
-    assert.equal(done.headers.get("location"), path + "?state=listed", await done.text());
-    assert.ok((await backEnd.faces.now()).faces[0]?.unlistedAt);
-    for (const url of [path, "/?state=unlisted"]) assert.ok((await page(url)).includes(block("studio.md", "單件作品的上架結果")[3]!));
-    assert.equal((await post(request, fields)).status, 303);
-    assert.deepEqual(await studio.mails(), []);
-  });
-});
-
-test("a lost public append settles on reopening after self-publication resumes", async () => {
-  await withWorkers(async backEnd => {
-    const path = await draft();
-    assert.equal((await post(path + "/submit", consent)).status, 303);
-    const send = (action: string) => post(path + "/takedown", { action, version: "1" });
-    await backEnd.faces.failWrites("unconfirmed");
-    const pending = await (await send("confirm")).text();
-    await backEnd.faces.failWrites(false);
-    assert.ok(pending.includes(failed!));
-    assert.doesNotMatch(pending, /查詢下架|重試下架/);
-    const appended = (await backEnd.files("faces/index.jsonl"))[0]!.bytes;
-    await studio.setSettings({ REVIEW });
-    assert.doesNotMatch(await page("/account/delete"), /查詢|雜湊/);
-    assert.ok((await page(path)).includes(unavailable!));
-    for (const action of ["check", "retry", "confirm"]) assert.equal((await send(action)).status, 400);
-    assert.equal((await backEnd.faces.now()).faces[0]!.unlistedAt, null);
-    await studio.setSettings(enabled);
-    assert.equal((await send("retry")).status, 400);
-    assert.ok((await page(path)).includes(block("studio.md", "單件作品的上架結果")[3]!));
-    assert.ok((await backEnd.faces.now()).faces[0]!.unlistedAt);
-    assert.deepEqual((await backEnd.files("faces/index.jsonl"))[0]!.bytes, appended);
-    assert.ok((await (await post(path + "/takedown", { action: "confirm", version: "3" })).text()).includes(changed!));
-  });
-});
-
-test("the owner can resume a failed picture withdrawal without a second public line", async () => {
-  await withWorkers(async backEnd => {
-    const path = await draft();
-    assert.equal((await post(path + "/submit", consent)).status, 303);
-    const send = (action: string) => post(path + "/takedown", { action, version: "1" });
-    await backEnd.faces.failWrites("delete");
-    assert.ok((await (await send("confirm")).text()).includes(failed!));
-    await backEnd.faces.failWrites(false);
-    const before = (await backEnd.files("faces/index.jsonl"))[0]!.bytes;
-    assert.ok((await backEnd.faces.now()).faces[0]!.unlistedAt);
-    assert.equal((await send("check")).status, 400);
-    assert.ok((await backEnd.files("faces/")).some(f => f.key.endsWith(".png")));
-    assert.ok((await page(path)).includes(block("studio.md", "單件作品的上架結果")[3]!));
-    assert.ok(!(await backEnd.files("faces/")).some(f => f.key.endsWith(".png")));
-    assert.deepEqual((await backEnd.files("faces/index.jsonl"))[0]!.bytes, before);
-  });
-});
-
-test("disabling a designer invalidates a previously opened confirmation", async () => {
-  await withWorkers(async backEnd => {
-    const path = await draft();
-    assert.equal((await post(path + "/submit", consent)).status, 303);
-    assert.ok((await page(path)).includes(confirm!));
-    assert.equal((await disableDesigner()).status, 303);
-    assert.equal((await post(path + "/takedown", { version: "1", action: "confirm" })).headers.get("location"), "/login");
-    assert.equal((await backEnd.faces.now()).faces[0]?.unlistedAt, null);
-  });
-});
-
-function relistFields(form: string) {
-  const value = (name: string) => new RegExp('name="' + name + '" value="([^"]+)"').exec(form)![1]!;
-  return { ...consent, revision: value("revision"), version: value("version"), restoreVersion: value("restoreVersion"), subject: "plants" };
-}
-
-test("relisting takes fresh consent for the exact removal, topics and terms and mails once", async () => {
-  await withWorkers(async backEnd => {
-    const path = await draft();
-    assert.equal((await post(path + "/submit", consent)).status, 303);
-    await studio.mails();
-    const remove = (version: string) => post(path + "/takedown", { action: "confirm", version });
-    const url = path + "/relist?state=unlisted";
-    assert.equal((await remove("1")).status, 303);
-    assert.ok((await page(path + "?state=unlisted")).includes(url));
-    const form = await page(url);
-    const copy = block("studio-publish.md", "重新上架");
-    for (const line of copy) assert.ok(form.includes(line), line);
-    const fields = relistFields(form);
-    const { subject, ...unchecked } = fields;
-    assert.ok(subject && (await (await post(url, unchecked)).text()).includes('role="alert">' + copy[3]));
-    for (const box of ["agree", "rights"]) assert.ok(form.includes('name="' + box + '" value="yes" required>'));
-    for (const paragraph of publicationText) assert.ok(form.includes("<p>" + paragraph + "</p>"));
-    for (const patch of [{ rights: "" }, { agree: "" }, { version: "1" }, { revision: "2" }, { publish: "bob" },
-      { terms: TERMS_SHA256 }, { subject: "" }, { subject: "official" }, { picture: "different" }] as Record<string, string>[]) {
-      assert.ok((await post(url, { ...fields, ...patch })).status >= 400);
-    }
-    await studio.setBackEnd(null);
-    const other = await signup("bob");
-    const waiting = await signup("carol", false);
-    await studio.setBackEnd("real");
-    assert.equal((await post(url, fields, other)).status, 404);
-    assert.equal((await post(url, fields, waiting)).headers.get("location"), "/");
-    await studio.setSettings({ REVIEW });
-    assert.ok(!(await page(path)).includes("/relist"));
-    assert.ok((await post(url, fields)).status >= 400);
-    await studio.setSettings(enabled);
-    assert.equal((await studio.stored()).publications.length, 1);
-    assert.ok((await backEnd.faces.now()).faces[0]?.unlistedAt);
-    const both = await Promise.all([post(url, fields), post(url, fields)]);
-    assert.ok(both.some(r => r.headers.get("location") === path + "?state=unlisted"));
-    assert.equal((await backEnd.faces.now()).faces[0]?.unlistedAt, null);
-    assert.equal((await studio.mails()).length, 1);
-    assert.equal((await remove("3")).status, 303);
-    assert.equal((await post(url, fields)).status, 409);
-    assert.ok((await backEnd.faces.now()).faces[0]?.unlistedAt);
-    assert.deepEqual((await studio.stored()).publications.map(p => p.result).sort(), ["listed", "relisted"]);
-    assert.deepEqual(await studio.mails(), []);
-  });
-});
-
 const updated = [...publicationText, "新版條款。"];
 const nextEdition = { REVIEW, publicationText: updated, SELF_PUBLISH_TERMS_SHA256: createHash("sha256").update(updated.join("")).digest("hex") };
-
-test("an unwritten relisting cannot reuse consent when only the studio has updated terms", async () => {
-  await withWorkers(async backEnd => {
-    const path = await draft();
-    assert.equal((await post(path + "/submit", consent)).status, 303);
-    // Keep the shared picture public so the failed PUT is the listing itself: a code that shared it from before #1688.
-    await backEnd.faces.sharePictures(true);
-    assert.equal((await post((await draft()) + "/submit", consent)).status, 303);
-    await backEnd.faces.sharePictures(false);
-    await studio.mails();
-    assert.equal((await post(path + "/takedown", { action: "confirm", version: "1" })).status, 303);
-    const url = path + "/relist";
-    const fields = relistFields(await page(url));
-    await backEnd.faces.failWrites("before");
-    try {
-      assert.ok((await (await post(url, fields)).text()).includes(failed!));
-    } finally {
-      await backEnd.faces.failWrites(false);
-    }
-    await studio.setSettings(nextEdition);
-    assert.equal((await post(url, { action: "retry", revision: fields.revision })).headers.get("location"), path);
-    assert.ok((await page(path)).includes(block("studio.md", "單件作品的上架結果")[3]!));
-    assert.ok((await (await post(url, fields)).text()).includes(changed!));
-    assert.equal((await backEnd.faces.now()).faces.filter(f => f.unlistedAt).length, 1);
-    assert.deepEqual((await studio.stored()).publications.map(p => p.result).sort(), ["listed", "listed", "refused"]);
-    assert.deepEqual(await studio.mails(), []);
-    const form = await page(url);
-    assert.ok(form.includes(nextEdition.SELF_PUBLISH_TERMS_SHA256));
-    assert.ok(!form.includes(" checked required"));
-  });
-});
-
-test("a credit changed only at the back end invalidates the form and hides the old signature", async () => {
-  await withWorkers(async backEnd => {
-    const path = await draft();
-    assert.equal((await post(path + "/submit", consent)).status, 303);
-    assert.equal((await post(path + "/takedown", { action: "confirm", version: "1" })).status, 303);
-    const url = path + "/relist";
-    const fields = relistFields(await page(url));
-    const { designer } = (await backEnd.faces.now()).faces[0]!;
-    await backEnd.setVerifier("stand-in");
-    await backEnd.setClock(START);
-    await mustSubmit(backEnd, await sub(backEnd, newCard(), await publishG3(backEnd), "threads:bob"), "threads first");
-    const changed = await backEnd.fetch("/__test/faces/change-designer-threads", { method: "POST", body: JSON.stringify([designer, "bob"]) });
-    assert.equal(await changed.json(), "saved");
-    assert.equal((await post(url, fields)).status, 409);
-    assert.ok(!(await page(path)).includes(url));
-    assert.equal((await studio.stored()).publications.length, 1);
-    assert.ok((await backEnd.faces.now()).faces[0]!.unlistedAt);
-  });
-});
-
-test("relisting recovers the original grant after a lost append without another line or mail", async () => {
-  await withWorkers(async backEnd => {
-    const path = await draft();
-    assert.equal((await post(path + "/submit", consent)).status, 303);
-    await studio.mails();
-    assert.equal((await post(path + "/takedown", { action: "confirm", version: "1" })).status, 303);
-    const url = path + "/relist";
-    const fields = relistFields(await page(url));
-    const { revision } = fields;
-    await backEnd.faces.failWrites("unconfirmed");
-    try {
-      assert.ok((await (await post(url, fields)).text()).includes(failed!));
-    } finally {
-      await backEnd.faces.failWrites(false);
-    }
-    await studio.setSettings(nextEdition);
-    const before = (await backEnd.files("faces/index.jsonl"))[0]!.bytes;
-    assert.equal((await post(url, { action: "check", revision })).headers.get("location"), path);
-    assert.ok((await backEnd.faces.now()).faces[0]!.unlistedAt);
-    assert.deepEqual(await studio.mails(), []);
-    await Promise.all([page(path), page(path)]);
-    assert.equal((await backEnd.faces.now()).faces[0]!.unlistedAt, null);
-    assert.deepEqual((await backEnd.files("faces/index.jsonl"))[0]!.bytes, before);
-    assert.equal((await studio.mails()).length, 1);
-    const stored = await studio.stored();
-    const grant = stored.publications.find(p => p.result === "relisted")!;
-    assert.equal(grant.confirmed, time.getTime());
-    assert.equal(grant.terms, terms);
-    assert.equal(grant.revision, Number(revision));
-    assert.equal(stored.publications.length, 2);
-  });
-});
 
 test("an unwritten publication needs fresh consent after the studio changes terms, even with the old back end", async () => {
   await withWorkers(async backEnd => {
@@ -734,22 +502,6 @@ for (const removal of ["delete", "disable"]) {
   });
 }
 
-test("a removal between a relisting and its reply changes the notification", async () => {
-  await studio.setSettings(enabled);
-  await studio.setBackEnd(null);
-  const path = await draft();
-  assert.equal((await post(path + "/submit", consent)).status, 303);
-  await studio.mails();
-  assert.equal((await post(path + "/takedown", { action: "confirm", version: "1" })).status, 303);
-  const url = path + "/relist";
-  const fields = relistFields(await page(url));
-  await studio.setSettings({ ...enabled, TEST_REMOVED_AFTER_RELIST: true });
-  assert.equal((await post(url, fields)).status, 303);
-  const mails = await studio.mails();
-  assert.equal(mails.length, 1);
-  assert.ok(mails[0]!.text.includes(block("studio-publish.md", "查回結果時已下架")[1]!));
-});
-
 test("rename pairs the current public name with its version even when the private read came first", async () => {
   await studio.setSettings(enabled);
   await studio.setBackEnd(null);
@@ -757,7 +509,7 @@ test("rename pairs the current public name with its version even when the privat
   assert.equal((await post(path + "/submit", consent)).status, 303);
   const at = time.toISOString().replace(".000Z", "Z");
   const first = { at, code: "d-standin0", picture: `faces/${createHash("sha256").update(picture).digest("hex")}.png` };
-  const current = { state: "listed", at, canRestore: false };
+  const current = { state: "listed", at };
   // A second tab sees no write before the first tab's rename reaches the back end.
   await studio.setSettings({ ...enabled, TEST_RENAME_LOST: true });
   assert.ok((await (await post(path + "/rename", { name: "夏夜", version: "1" })).text()).includes(failed!));
@@ -773,25 +525,6 @@ test("rename pairs the current public name with its version even when the privat
   } finally {
     await studio.setSettings(enabled);
   }
-});
-
-test("a pending unlisting stays reachable while a rename is unresolved", async () => {
-  await withWorkers(async backEnd => {
-    const path = await draft();
-    await post(path + "/submit", consent);
-    await backEnd.faces.failWrites("before");
-    try {
-      await post(path + "/rename", { version: "1", name: "夏夜" });
-      await post(path + "/takedown", { version: "1", action: "confirm" });
-    } finally {
-      await backEnd.faces.failWrites(false);
-    }
-    assert.equal((await post(path + "/takedown", { version: "1", action: "retry" })).status, 400);
-    const settled = await page(path);
-    assert.ok(settled.includes(block("studio.md", "單件作品的上架結果")[3]!));
-    assert.doesNotMatch(settled, /查詢|重試|name="operation"/);
-    assert.ok(!(await page(path)).includes(path + "/rename"));
-  });
 });
 
 test("rename is owner-only, requires the current listed version and preserves the private detail after a lost reply", async () => {
@@ -841,7 +574,7 @@ test("rename is owner-only, requires the current listed version and preserves th
     assert.ok((await page("/")).includes(edit.name));
     assert.equal((await post(url, { ...edit, name: "春" })).status, 409);
     assert.equal((await post(url, { version: "2", name: "🌙".repeat(40) })).status, 303);
-    assert.equal((await post(path + "/takedown", { version: "1", action: "confirm" })).status, 303);
+    assert.equal(await backEnd.faces.unlist((await backEnd.faces.now()).faces[0]!.code), "done");
     assert.ok(!(await page(path)).includes("/rename"));
     assert.equal((await post(url, { ...edit, version: "4" })).status, 409);
     assert.deepEqual(await studio.mails(), []);
@@ -947,7 +680,7 @@ test("listed topics follow the admin catalogue and change only the owner's open 
     assert.equal((await send(last, ["birds"])).status, 409);
     assert.deepEqual((await backEnd.files("faces/index.jsonl"))[0]!.bytes, history);
     assert.deepEqual((await backEnd.faces.now()).faces, [original]);
-    assert.equal((await post(path + "/takedown", { version: "1", action: "confirm" })).status, 303);
+    assert.equal(await backEnd.faces.unlist(code), "done");
     assert.ok(!(await page(path)).includes("/topics"));
     assert.equal((await send(last, ["birds"])).status, 409);
   });
@@ -1033,3 +766,4 @@ test("reload closes an unwritten first operation before releasing the draft, eve
     assert.ok(rows.some(row => row.operation !== old!.operation && row.result === "listed"));
   });
 });
+

@@ -9,7 +9,7 @@ import type { Ink, ListRefusal } from "./face-list.ts";
 import type { Shade } from "./face-shade.ts";
 
 /** Both Workers must reject grants under the manual review edition. */
-export const REVIEW_TERMS_SHA256 = "1e9644da870ac1b3934a45f04cb335aeb699e5663ee5aa7fdde36d0c1d094bbd";
+export const REVIEW_TERMS_SHA256 = "a3ccfef56ae42514b7c4f1075d7eae528001dd8abc8516e210d3a632ea40ba4a";
 
 export function publicationEdition(settings: object): string | null {
   const { SELF_PUBLISH_TERMS_SHA256: hash } = settings as { SELF_PUBLISH_TERMS_SHA256?: string };
@@ -65,24 +65,26 @@ export interface ListingQuery {
   readonly at: string | null;
 }
 
-export interface RestoreOffer {
-  readonly canRestore: true;
-  readonly restoreVersion: string;
-  readonly credit: string;
-  readonly name: string;
-  readonly seriesName: string | null;
-  readonly categories: readonly string[];
-}
-
 export type CurrentListing =
-  | { readonly state: "listed"; readonly at: string; readonly canRestore: false }
-  | { readonly state: "unlisted"; readonly at: string; readonly by: "designer" | "maintainer" | "unknown"; readonly reason: "requested" | "curation" | "technical" | "review" | "unknown"; readonly restriction?: Violation | "released" } &
-    ({ readonly canRestore: false } | RestoreOffer);
+  | { readonly state: "listed"; readonly at: string }
+  | { readonly state: "unlisted"; readonly at: string; readonly by: "maintainer" | "unknown"; readonly reason: "requested" | "curation" | "technical" | "review" | "unknown"; readonly restriction?: Violation | "released" };
+
+/**
+ * Whether other card holders may choose the face (ADR-0043, 停止提供): kept by
+ * the back end alone, in no public line. A stopped face is still drawn on
+ * the cards that have it.
+ */
+export type Offering = { readonly state: "offered" } | { readonly state: "stopped"; readonly by: "designer" | "maintainer" };
+/** The offering and its version: 1 before any change, one more with each. */
+export interface OfferingNow {
+  readonly version: number;
+  readonly current: Offering;
+}
 
 /** Version counts public listing changes of this face, including same-second changes. */
 export type ListingStatus =
-  | { readonly result: "written"; readonly first: Omit<Extract<StudioListing, { came: "listed" }>, "came">; readonly version: number; readonly current: CurrentListing; readonly topics?: ListedTopics; readonly rename?: { readonly version: number; readonly name: string } }
-  | { readonly result: "processing"; readonly unlistVersion?: number }
+  | { readonly result: "written"; readonly first: Omit<Extract<StudioListing, { came: "listed" }>, "came">; readonly version: number; readonly current: CurrentListing; readonly topics?: ListedTopics; readonly rename?: { readonly version: number; readonly name: string }; readonly offering?: OfferingNow }
+  | { readonly result: "processing" }
   | { readonly result: "not_written" | "partial" | "unknown" | "unavailable" };
 
 interface FaceOperation {
@@ -92,8 +94,6 @@ interface FaceOperation {
   readonly operation: string;
 }
 
-/** Version counts only list and unlist lines of this face. */
-export type Unlisting = FaceOperation;
 /** Version counts list, unlist and update lines of this face, independent of the clock. */
 export type Rename = FaceOperation & { readonly name: string };
 export type RenameStatus =
@@ -110,23 +110,26 @@ export function renameOperation(id: string, designer: string, code: string, vers
   return operationHash(["rename", id, designer, code, version, name]);
 }
 
-/** Same across tabs and after a lost reply. The work ID stays out of the public file. */
-export function unlistOperation(id: string, designer: string, code: string, version: number): Promise<string> {
-  return operationHash(["unlist", id, designer, code, version]);
+/** Stopping or resuming the offering of one's own face, at the offering's version (`OfferingNow`). */
+export type OfferingChange = FaceOperation & { readonly action: "stop" | "resume" };
+
+/** Same across tabs and after a lost reply. The work ID stays in the back end. */
+export function offeringOperation(id: string, { designer, code, version, action }: Omit<OfferingChange, "operation">): Promise<string> {
+  return operationHash(["offering", id, designer, code, version, action]);
 }
 
-export type UnlistStatus =
-  | { readonly result: "written" | "not_written" | "stale"; readonly version: number; readonly current: CurrentListing }
-  | { readonly result: "refused" | "unavailable" | "recover" | "cleanup" };
+/**
+ * `written`: this change was made, now or before; the offering is as it is
+ * now. `not_written`: it was not, and may be. `stale`: it was not, and the
+ * version moved on. `refused`: it may not be made (not the owner's face, a
+ * resume of a stop that is not the designer's, a stop of a stopped face).
+ */
+export type OfferingStatus =
+  | { readonly result: "written" | "not_written" | "stale"; readonly version: number; readonly offering: Offering }
+  | { readonly result: "refused" | "unavailable" };
 
-/** The opaque version binds the work, removal and latest restriction decision. */
-export type RelistQuery = Unlisting & { readonly restoreVersion: string };
-export type RelistGrant = RelistQuery & Pick<Publication, "terms" | "rights" | "agree" | "categories">;
-/** Settle an expired grant without authorizing a new write. */
-export type RelistRequest = RelistGrant | (RelistQuery & { readonly cancel: true });
-export type RelistStatus =
-  | { readonly result: "written"; readonly at: string; readonly version: number; readonly current: CurrentListing }
-  | { readonly result: "not_written" | "recover" | "refused" | "unavailable" };
+/** What a maintainer's stop or resume came to. */
+export type OfferingChanged = "done" | "unchanged" | "unknown";
 
 /** Identifies exactly one confirmed edition. No client-selected code or digest. */
 export type PublicationQuery = Pick<StudioWork, "id" | "designer"> & {
@@ -198,11 +201,9 @@ export interface AskedByStudio {
   publicationStatus(query: PublicationQuery): Promise<PublicationStatus>;
   rename(query: Rename): Promise<RenameStatus>;
   renameStatus(query: Rename): Promise<RenameStatus>;
-  unlist(query: Unlisting): Promise<UnlistStatus>;
-  unlistStatus(query: Unlisting): Promise<UnlistStatus>;
-  relist(grant: RelistRequest): Promise<RelistStatus>;
-  relistStatus(query: RelistQuery): Promise<RelistStatus>;
   listingStatus(query: ListingQuery): Promise<ListingStatus>;
+  offer(query: OfferingChange): Promise<OfferingStatus>;
+  offeringStatus(query: OfferingChange): Promise<OfferingStatus>;
   topics(): Promise<readonly Topic[]>;
   changeTopics(query: TopicChange): Promise<TopicResult>;
   reportReviewCounts(counts: ReviewCounts): Promise<boolean>;

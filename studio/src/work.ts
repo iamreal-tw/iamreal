@@ -144,8 +144,6 @@ export interface Work extends WorkFields {
   readonly reason: string | null;
   /** Stable IDs selected on return, including the curation reason. Empty for text-only returns. */
   readonly reasonRules: readonly string[];
-  /** Public listing time for which the maintainer was notified of a takedown request. */
-  readonly takedownFor?: string;
   /** When the back end listed it, in milliseconds, and what identifies its page and picture; null before. */
   readonly listed: { readonly at: number; readonly code: string; readonly picture: string } | null;
 }

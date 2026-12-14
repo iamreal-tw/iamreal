@@ -13,8 +13,7 @@
 //   page says what did not pass;
 // - no answer, or the back end could not write: the work stays approved,
 //   and the review pages have a button that asks again.
-import { unlistOperation } from "../../worker/src/studio-listing.ts";
-import type { AskedByStudio, Publication, RelistGrant, Rename, ListingQuery, ListingStatus, StudioListing } from "../../worker/src/studio-listing.ts";
+import type { AskedByStudio, Publication, Rename, ListingQuery, ListingStatus, StudioListing } from "../../worker/src/studio-listing.ts";
 import { NAME_MOST, isWords, faceKey, isFaceCode } from "../../worker/src/face-list.ts";
 import { accountsOf } from "./accounts.ts";
 import { hex, publicationTerms } from "./terms.ts";
@@ -43,12 +42,8 @@ function checkedStatus(query: ListingQuery, answer: ListingStatus): ListingStatu
       (query.code !== null && first.code !== query.code) || first.picture !== faceKey(query.sha256) ||
       (query.at !== null && first.at !== query.at) ||
       !isListingTime(first.at) || !isListingTime(current.at)) return unknown;
-  if (current.state === "listed") return current.canRestore === false ? answer : unknown;
-  if (current.canRestore !== false && (current.canRestore !== true || current.by !== "designer" ||
-      current.reason !== "requested" || (current.restriction && current.restriction !== "released") ||
-      typeof current.credit !== "string" || typeof current.name !== "string" || (current.seriesName !== null && typeof current.seriesName !== "string") ||
-      !Array.isArray(current.categories) || !/^[0-9a-f]{64}$/.test(current.restoreVersion))) return unknown;
-  if (current.state !== "unlisted" || !["designer", "maintainer", "unknown"].includes(current.by) ||
+  if (current.state === "listed") return answer;
+  if (current.state !== "unlisted" || !["maintainer", "unknown"].includes(current.by) ||
       !["requested", "curation", "technical", "review", "unknown"].includes(current.reason)) return unknown;
   return answer;
 }
@@ -182,68 +177,6 @@ export async function renameWork(env: Env, id: string, request: Rename, action: 
           (answer.version === request.version + 1 && answer.name !== request.name)))) return "pending";
     await accountsOf(env).finishRename(id, request.operation, answer.name);
     return answer.result === "written" || answer.name === request.name ? "done" : "refused";
-  } catch {
-    return "pending";
-  }
-}
-
-/** Recover an interrupted relisting or close an unused grant, even across editions. */
-export async function relistWork(env: Env, setting: StudioSetting, id: string, picture: string,
-  grant: RelistGrant, action: "confirm" | "settle"): Promise<PublicationResult> {
-  const { designer, code, operation, version, restoreVersion } = grant;
-  const backend = env.BACK_END as unknown as AskedByStudio;
-  const accounts = accountsOf(env);
-  try {
-    const query = { designer, code, operation, version, restoreVersion };
-    // A fresh grant has never been sent. Every later attempt must look it up.
-    let status = action === "confirm" ? { result: "not_written" as const } : await backend.relistStatus(query);
-    if (status.result === "recover" || status.result === "not_written") {
-      const edition = await publicationTerms(env);
-      if (!edition) return "pending";
-      const close = (action === "settle" && status.result === "not_written") || edition.hash !== grant.terms;
-      const answer = await backend.relist(close ? { ...query, cancel: true } : grant);
-      if (answer.result === "refused") {
-        await accounts.finishRelist(id, operation, "refused");
-        return "refused";
-      }
-      if (answer.result !== "written") return "pending";
-      status = await backend.relistStatus(query);
-      if (status.result !== "written" || answer.at !== status.at || status.version < answer.version) return "pending";
-    }
-    if (status.result === "refused") {
-      await accounts.finishRelist(id, operation, "refused");
-      return "refused";
-    }
-    if (status.result !== "written" || !isListingTime(status.at) || !Number.isSafeInteger(status.version) ||
-        status.version <= version || !isListingTime(status.current.at) ||
-        (status.version === version + 1 && (status.current.state !== "listed" || status.current.at !== status.at))) return "pending";
-    return await accounts.completePublication(setting, { designer, id, operation },
-      { relisted: true, code, picture, unlisted: status.current.state === "unlisted" });
-  } catch {
-    return "pending";
-  }
-}
-
-/** Re-derive the same operation after a lost reply, never from a browser-supplied code. */
-export async function unlistWork(env: Env, id: string, viewer: { token: string; time: number },
-  version: number, action: "confirm" | "settle"): Promise<"done" | "changed" | "pending"> {
-  const owner = await accountsOf(env).listingQuery(id, viewer);
-  if (!owner?.code || !owner.at) return "changed";
-  const { designer, code } = owner;
-  const operation = await unlistOperation(id, designer, code, version);
-  const query = { designer, code, operation, version };
-  const backend = env.BACK_END as unknown as AskedByStudio;
-  try {
-    let status = await backend.unlistStatus(query);
-    if (status.result === "not_written") {
-      if (action !== "confirm" || status.version !== version || status.current.state !== "listed") return "changed";
-      status = await backend.unlist(query);
-    } else if (action === "settle" && (status.result === "recover" || status.result === "cleanup")) {
-      status = await backend.unlist(query);
-    }
-    if (status.result === "stale") return "changed";
-    if (status.result !== "written") return "pending";
-    return status.version === version + 1 && status.current.state === "unlisted" && status.current.by === "designer" ? "done" : "changed";
   } catch {
     return "pending";
   }

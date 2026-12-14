@@ -10,7 +10,7 @@ import { IMAGE_HEIGHT, IMAGE_WIDTH, type WordBlock } from "../../worker/src/page
 import { Html, html } from "../../worker/src/pages/html.ts";
 import { CARD_VIEW, proofCard } from "../../worker/src/pages/proof-card.ts";
 import type { PngRefusal } from "../../worker/src/png-read.ts";
-import type { FaceProof, ListedTopics, ListingStatus, RestoreOffer } from "../../worker/src/studio-listing.ts";
+import type { FaceProof, ListedTopics, ListingStatus } from "../../worker/src/studio-listing.ts";
 import type { Account, Listed } from "./account.ts";
 import { BATCH_UPLOAD_COPY as BATCH } from "./batch-upload-copy.ts";
 import { holdNotice } from "./hold-notice.ts";
@@ -80,8 +80,7 @@ export const WORK_PROBLEMS = {
   delete_changed: "未刪除這件作品。請重新確認作品狀態。",
   kept: "這件作品已通過審核，不能刪除。",
   unlist_changed: "作品狀態已變更，請重新確認。",
-  takedown_unavailable: "目前無法送出下架要求，請稍後再試。",
-  takedown_unlisted: "只有上架中的作品可以要求下架。",
+  offering_unavailable: "目前無法變更提供狀態，請稍後再試。",
   ...TOPIC_MESSAGES,
   measurement: "無法取得完整的對比結果。請重新整理頁面。",
 } as const satisfies Record<PngRefusal | UploadRefusal, string> & Record<string, string>;
@@ -140,12 +139,11 @@ const MAIL_FAILED = "上架結果已確認，但通知信寄送失敗。";
 const STATUS_UNAVAILABLE = "暫時無法確認這件作品的狀態，請稍後再試。";
 const formerlyListed = (at: number): string => `曾於 ${dayOf(at)} 上架。`;
 
-export type WallStatus = "listed" | "unlisted" | "unknown" | "designer" | "restricted";
+export type WallStatus = "listed" | "unlisted" | "unknown" | "restricted";
 
 function listingState(work: Work, current: WallStatus | undefined): string {
   if (work.listed === null || current === "listed") return stateOf(work);
-  const message = current === "designer" ? "設計師已自行下架這件作品。" :
-    current === "restricted" ? "暫時無法重新上架" : current === "unlisted" ? UNLISTED : STATUS_UNAVAILABLE;
+  const message = current === "restricted" ? "暫時無法重新上架" : current === "unlisted" ? UNLISTED : STATUS_UNAVAILABLE;
   return `${message} ${formerlyListed(work.listed.at)}`;
 }
 
@@ -257,7 +255,7 @@ export const wallAddress = (value: string | null): string => "/" + wallQuery(val
 function wallState(work: Work, status: WallStatus | undefined): Filter | "unknown" {
   if (work.state === "publishing") return "unknown";
   if (work.state !== "listed") return work.state;
-  return status === "designer" || status === "restricted" ? "unlisted" : status ?? "unknown";
+  return status === "restricted" ? "unlisted" : status ?? "unknown";
 }
 
 const DELETE_WARNING = html`<p>刪除之後無法恢復。</p>`;
@@ -726,7 +724,7 @@ export function listingResult(status: ListingStatus, linkFrom?: Pick<StudioSetti
   return html`<div role="status">
 <p class="note">首次上架：<time datetime="${first.at}">${time}</time></p>
 ${current.state === "listed" ? html`<p>目前上架中。${linkFrom ? html` <a href="${facePageAddress(linkFrom, first.code)}">查看公開卡面</a>` : ""}</p>`
-    : html`<p>${current.by === "designer" ? "設計師已自行下架這件作品。" : current.by === "unknown" ? UNLISTED + REMOVAL.unknown : REMOVAL[current.reason]}</p>`}
+    : html`<p>${current.by === "unknown" ? UNLISTED + REMOVAL.unknown : REMOVAL[current.reason]}</p>`}
 ${holdNotice(current, linkFrom)}
 </div>`;
 }
@@ -753,10 +751,9 @@ export function workPage(
     proofs,
     listing,
     statuses,
-    takedownSent = false,
     selfUnlist = false,
     mailFailed = false,
-  }: { topics?: Topics; previewAccount?: string | null; designer?: string; wallFilter?: string | null; works?: readonly Work[]; listing?: ListingStatus; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, WallStatus>; takedownSent?: boolean; selfUnlist?: boolean; mailFailed?: boolean } = {},
+  }: { topics?: Topics; previewAccount?: string | null; designer?: string; wallFilter?: string | null; works?: readonly Work[]; listing?: ListingStatus; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, WallStatus>; selfUnlist?: boolean; mailFailed?: boolean } = {},
 ): string {
   if (work.listed) {
     const current = listing?.result === "written" ? listing.current : undefined;
@@ -765,9 +762,8 @@ export function workPage(
     return listedWorkPage(setting, { ...work, listed: work.listed }, {
       selfPublish: selfUnlist,
       canRename: selfUnlist && state === "listed" && listing?.result === "written" && !!listing.rename,
-      canRestore: selfUnlist && current?.canRestore === true && current.credit === "@" + previewAccount,
-      unlistVersion: selfUnlist && listing?.result === "written" ? listing.version : undefined,
-      active: state === "listed", proofs, takedownSent, designer, owner: previewAccount, query: wallQuery(wallFilter),
+      offering: state === "listed" && listing?.result === "written" ? listing.offering : undefined,
+      active: state === "listed", proofs, designer, owner: previewAccount, query: wallQuery(wallFilter),
       returnAddress: wallAddress(wallFilter === state ? wallFilter : null),
       latest: current?.state === "listed" && Date.parse(current.at) !== work.listed.at ? current.at : undefined,
       result: listing?.result === "written" ? listingResult(listing, state === "unlisted" ? setting : undefined) : html``,
@@ -857,47 +853,6 @@ ${(publication?.paragraphs ?? TERMS).map((p) => html`<p>${p}</p>`)}
 
 const consentBoxes = html`<label class="check"><input type="checkbox" name="rights" value="yes" required> ${CONFIRM_RIGHTS}</label>
 <label class="check"><input type="checkbox" name="agree" value="yes" required> ${AGREE_TO_TERMS}</label>`;
-
-export function relistPage(setting: StudioSetting, work: Work, owner: string, terms: PublicationTerms,
-  version: number, offer: RestoreOffer, topics: Topics, query: string, problem: WorkProblem | "no_subject" | null): string {
-  const chooseTopic = "請勾選至少一個分類，可複選。";
-  const path = `/works/${work.id}`;
-  const card = proofCard(checkWords(owner), { face: faceOf(work), picturePath: path + "/copy.png?picture=" + work.pictureVersion, heading: "h2" });
-  return page(setting, offer.name, html`<header class="work-toolbar">
-<div class="work-identity"><a href="${path}${query}#relist">查看作品</a><h1>重新上架</h1></div>
-</header>
-<div class="submission">
-${PHONE_NOTE}
-<div class="desktop-only">
-${problem === "no_subject" ? html`<p class="problem" role="alert">${chooseTopic}</p>` : problem === "empty" || problem === "unavailable" ? "" : problemOf(setting, problem)}
-<form method="post" action="${path}/relist${query}" autocomplete="off">
-<input type="hidden" name="revision" value="${work.revision}">
-<input type="hidden" name="version" value="${version}">
-<input type="hidden" name="restoreVersion" value="${offer.restoreVersion}">
-<input type="hidden" name="terms" value="${terms.hash}">
-<input type="hidden" name="publish" value="${owner}">
-<div class="work-details">
-<figure>
-${markedPreview(card, "live-card")}
-<figcaption>署名：@${owner}</figcaption>
-<p class="note">卡上的帳號、「第 N 張」和日期都是例子。</p>
-</figure>
-<section>
-<h2>${offer.name}</h2>
-<dl><dt>系列</dt><dd>${offer.seriesName ?? "不屬於任何系列"}</dd></dl>
-<p>卡面代號、圖檔、字色和漸層都會維持原樣。</p>
-<p>如果持卡人原本選用這張卡面，且未改選其他卡面，重新上架後，島民證明就會再次顯示這張卡面。</p>
-<fieldset><legend>${chooseTopic}</legend>
-<div id="work-subjects">${subjectBoxes(offer.categories, topics)}</div></fieldset>
-</section>
-</div>
-<div class="work-rights">
-${licenceTerms(terms)}
-<div id="work-confirm"><p>請重新閱讀條款，並為這件作品重新勾選以下兩項。</p>
-${consentBoxes}
-<div id="work-submit"><button type="submit"${topics?.length ? "" : html` disabled`}>確認重新上架</button></div></div>
-</div></form></div></div>`, { workspace: true });
-}
 
 /** Only the saved revision is submitted. Editing and consent use separate forms. */
 export function submitPage(setting: StudioSetting, work: Work, problem: WorkProblem | null = null, {

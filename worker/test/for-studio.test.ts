@@ -36,7 +36,7 @@ const state = async (): Promise<unknown> => [(await worker.files("faces/")).map(
 const sha = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
 test("the entrypoint confirms Threads, changes attribution, lists a face, reports review counts and reads public face usage, with no fetch", async () => {
-  assert.deepEqual(await worker.faces.forStudioHas(), [true, "constructor", "hasValidThreadsProof", "changeDesignerThreads", "list", "publish", "publicationStatus", "rename", "renameStatus", "unlist", "unlistStatus", "relist", "relistStatus", "listingStatus", "topics", "changeTopics", "reportReviewCounts", "proofsUsingFace"]);
+  assert.deepEqual(await worker.faces.forStudioHas(), [true, "constructor", "hasValidThreadsProof", "changeDesignerThreads", "list", "publish", "publicationStatus", "rename", "renameStatus", "offer", "offeringStatus", "listingStatus", "topics", "changeTopics", "reportReviewCounts", "proofsUsingFace"]);
   // It is the one entrypoint by name of the Worker: every other class index.ts exports is a Durable Object's.
   const index = readFileSync(new URL("../src/index.ts", import.meta.url), "utf8");
   assert.deepEqual([...index.matchAll(/^export (?!default)(.*)$/gm)].map((m) => /^\{ (\w+) \} from/.exec(m[1]!)?.[1]).sort(), ["CardProofsSwitch", "Counts", "DisplayStops", "Faces", "ForStudio", "ProofContainer", "ProofLog", "Starts", "VerifierStats"]);
@@ -302,7 +302,7 @@ test("a line of this same work that is in the file although its face is not in t
   const came = await worker.faces.listForStudio(work({ id: query.id, name: "黑面琵鷺" }));
   assert.ok(came.came === "listed" && came.code === "d-0rphan00", JSON.stringify(came));
   const { came: _, ...first } = came;
-  assert.deepEqual(await status(query), { result: "written", first, version: 2, current: { state: "listed", at: first.at, canRestore: false } });
+  assert.deepEqual(await status(query), { result: "written", first, version: 2, current: { state: "listed", at: first.at }, offering: { version: 1, current: { state: "offered" } } });
   assert.deepEqual(facesOfLines(await listFile()).filter((f) => f.name === "黑面琵鷺").map((f) => f.code), ["d-0rphan00"]);
 });
 
@@ -340,7 +340,7 @@ test("only the original operation and owner recover a lost listing reply, withou
   assert.ok(listed.came === "listed");
   const before = await state();
   const { came, ...first } = listed;
-  const expected = { result: "written", first, version: 1, current: { state: "listed", at: first.at, canRestore: false } };
+  const expected = { result: "written", first, version: 1, current: { state: "listed", at: first.at }, offering: { version: 1, current: { state: "offered" } } };
   assert.deepEqual(await status(query), expected);
   assert.deepEqual(await status({ ...query, code: first.code, at: first.at }), expected);
   for (const invalid of [{ designer: "official" }, { designer: "ds-00000000" }, { id: idOf(0), code: first.code }, { id: undefined }, { code: "wrong" }, { sha256: "0".repeat(64) }, { at: "2025-01-01T00:00:00Z", code: first.code }]) {
@@ -379,7 +379,7 @@ test("readers never complete a pending unlisting, restore a face or lose its fir
   const first = { code: came.code, picture: came.picture, at: came.at };
   const before = await state();
   const at = facesOfLines(await listFile()).find((f) => f.code === query.code)!.unlistedAt;
-  assert.deepEqual(await status(query), { result: "written", first, version: 2, current: { state: "unlisted", at, by: "maintainer", reason: "curation", canRestore: false } });
+  assert.deepEqual(await status(query), { result: "written", first, version: 2, current: { state: "unlisted", at, by: "maintainer", reason: "curation" }, offering: { version: 1, current: { state: "offered" } } });
   assert.deepEqual(await state(), before);
   await worker.setClock(new Date("2027-01-01T00:00:00Z"));
   assert.equal(await worker.faces.relist(query.code), "authorization_required");
@@ -396,7 +396,7 @@ test("legacy requests are not self-removals and private decisions never leave th
     const response = await worker.fetch(`/__test/faces/unlist?reason=${internal}`, { method: "POST", body: query.code });
     assert.equal(await response.json(), "done");
     const at = facesOfLines(await listFile()).find((f) => f.code === query.code)!.unlistedAt;
-    const expected = { result: "written", first, version: 2, current: { state: "unlisted", at, by: "maintainer", reason, canRestore: false } };
+    const expected = { result: "written", first, version: 2, current: { state: "unlisted", at, by: "maintainer", reason }, offering: { version: 1, current: { state: "offered" } } };
     assert.deepEqual(await status(query), expected);
     await worker.fetch("/__test/faces/before-reasons", { method: "POST", body: query.code });
     assert.deepEqual(await status(query), { ...expected, current: { ...expected.current, by: "unknown", reason: "unknown" } });

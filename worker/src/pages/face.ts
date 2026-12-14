@@ -23,11 +23,11 @@ ${appHost === null ? "" : html`<p><a class="button" href="https://${appHost}${fa
   return html`<p class="face-use"><a class="button" href="/proof#face=${face.code}" data-count="start_card_proof">我也要用這張</a></p>`;
 }
 
-/** A designer's face: the designer's other faces (#1697). The project's: the others of its series. */
-function relatedFaces(face: Face, faces: FacesNow["faces"]) {
+/** A designer's face: the designer's other faces (#1697). The project's: the others of its series. Only those a card can choose: listed, and not stopped (#1690). */
+function relatedFaces(face: Face, { faces, stopped }: Pick<FacesNow, "faces" | "stopped">) {
   const submission = isSubmission(face);
   const together = submission ? (other: Face) => other.designer === face.designer : (other: Face) => face.series !== null && other.series === face.series;
-  const others = faces.filter((other) => together(other) && other.unlistedAt === null && other.code !== face.code && (face.unlistedAt === null || other.sha256 !== face.sha256));
+  const others = faces.filter((other) => together(other) && other.unlistedAt === null && !stopped.includes(other.code) && other.code !== face.code && (face.unlistedAt === null || other.sha256 !== face.sha256));
   if (others.length === 0) return html``;
   return html`<section class="face-related">
 <h2>${submission ? "這位設計師的其他卡面" : "同系列的其他卡面"}</h2>
@@ -35,8 +35,10 @@ ${faceThumbnails(others)}
 </section>`;
 }
 
-export function facePage(face: Face, faces: FacesNow["faces"], showStores: boolean, appHost: string | null): Document {
+/** A face whose offering is stopped keeps its picture, which the cards that have it still show; nobody else can choose it. */
+export function facePage(face: Face, now: Pick<FacesNow, "faces" | "stopped">, showStores: boolean, appHost: string | null): Document {
   const listed = face.unlistedAt === null;
+  const offered = !now.stopped.includes(face.code);
   return {
     title: face.name,
     kind: "face-page",
@@ -46,10 +48,10 @@ export function facePage(face: Face, faces: FacesNow["faces"], showStores: boole
 <h1>${face.name}</h1>
 ${listed ? fullCardFace(pictureFaceOf(face)) : html``}
 <p class="face-credit small">繪：${designerCredit(face)}</p>
-${listed ? useFace(face, showStores, appHost) : html`<p class="face-status">這張卡面已下架。</p>`}
+${!listed ? html`<p class="face-status">這張卡面已下架。</p>` : offered ? useFace(face, showStores, appHost) : html`<p class="face-status">這張卡面已停止提供。</p>`}
 <p class="small"><a id="report-problem" href="/feedback#${facePagePath(face.code)}">回報問題</a></p>
 </section>
-${relatedFaces(face, faces)}
+${relatedFaces(face, now)}
 </div>`,
   };
 }

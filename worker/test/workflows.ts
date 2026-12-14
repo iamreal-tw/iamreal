@@ -1537,7 +1537,7 @@ export const STUDIO_FILES = [
   "studio/test/work-wall.test.ts", "studio/test/works.test.ts", "web/test/studio-widths.ts", "web/test/worker-studio-account.ts",
   "web/test/worker-studio-browser.ts", "web/test/worker-studio-contrast.ts", "web/test/worker-studio-decisions.ts",
   "web/test/worker-studio-preview.ts", "web/test/worker-studio-publish.ts", "web/test/worker-studio-replace.ts",
-  "web/test/worker-studio-signup.ts", "web/test/worker-studio-trial.ts", "web/test/worker-studio-unlist.ts",
+  "web/test/worker-studio-signup.ts", "web/test/worker-studio-trial.ts",
   "web/test/worker-studio-upload.ts", "web/test/worker-studio.ts",
   "worker/src/admin/frame.tsx", "worker/src/admin/review-counts.ts", "worker/src/admin/style.ts",
   "worker/src/admin/time.ts",

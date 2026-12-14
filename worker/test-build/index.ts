@@ -469,10 +469,10 @@ export class Faces extends DeployedFaces {
       "SELECT operation FROM topic_versions WHERE code = ?", code).toArray()[0]?.operation ?? null;
   }
 
-  /** Seed self-removal or legacy records without exposing a studio mutation. */
+  /** Seed legacy records without exposing a studio mutation. */
   testBeforeReasons(code: string, actor: string | null): void {
-    if (actor === "designer" || actor === "unknown") {
-      this.ctx.storage.sql.exec("UPDATE face_unlistings SET actor = ? WHERE code = ?", actor === "designer" ? actor : null, code);
+    if (actor === "unknown") {
+      this.ctx.storage.sql.exec("UPDATE face_unlistings SET actor = NULL WHERE code = ?", code);
       return;
     }
     this.ctx.storage.sql.exec("DELETE FROM face_unlistings WHERE code = ?", code);
@@ -1283,6 +1283,12 @@ export default {
       });
       return json(result);
     }
+    if (route === "POST /__test/faces/offering") return json(await new ForStudio(ctx, deployedEnv).offer(await request.json() as never));
+    if (route === "POST /__test/faces/offering-status") return json(await new ForStudio(ctx, deployedEnv).offeringStatus(await request.json() as never));
+    if (route === "POST /__test/faces/maintainer-offering") {
+      const { code, action } = await request.json() as { code: string; action: "stop" | "resume" };
+      return json(await facesOf(deployedEnv).changeOffering(code, action));
+    }
     if (route === "POST /__test/faces/listing-status") return json(await new ForStudio(ctx, deployedEnv).listingStatus(await request.json() as never));
     if (route === "POST /__test/faces/proofs-using-face") return json(await new ForStudio(ctx, testEnv(deployedEnv)).proofsUsingFace(await request.text()));
     if (route === "POST /__test/display-stops/legacy-date") {
@@ -1300,14 +1306,10 @@ export default {
     if (route === "POST /__test/faces/change-topics") return json(await new ForStudio(ctx, deployedEnv).changeTopics(await request.json() as never));
     if (route === "POST /__test/faces/rename") return json(await new ForStudio(ctx, deployedEnv).rename(await request.json() as never));
     if (route === "POST /__test/faces/rename-status") return json(await new ForStudio(ctx, deployedEnv).renameStatus(await request.json() as never));
-    if (route === "POST /__test/faces/self-relist") return json(await new ForStudio(ctx, deployedEnv).relist(await request.json() as never));
-    if (route === "POST /__test/faces/relist-status") return json(await new ForStudio(ctx, deployedEnv).relistStatus(await request.json() as never));
     if (route === "PUT /__test/faces/share-pictures") {
       await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testSharePictures(await request.json<boolean>());
       return new Response(null, { status: 204 });
     }
-    if (route === "POST /__test/faces/self-unlist") return json(await new ForStudio(ctx, deployedEnv).unlist(await request.json() as never));
-    if (route === "POST /__test/faces/unlist-status") return json(await new ForStudio(ctx, deployedEnv).unlistStatus(await request.json() as never));
     if (route === "POST /__test/faces/publication-status") return json(await new ForStudio(ctx, deployedEnv).publicationStatus(await request.json() as never));
     if (route === "POST /__test/faces/publish") {
       const work = JSON.parse(decodeURIComponent(request.headers.get("X-Face") ?? ""));

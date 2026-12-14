@@ -57,7 +57,7 @@ import type { CodeLimits, StudioSetting } from "./setting.ts";
 import { type AppearanceContrasts, type Approval, type InReview, type PictureKind, type Pictures, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, WORKS_MOST_ALL, type Work, type WorkFields, type WorkState, appearanceOf, mayChange, missingOf } from "./work.ts";
 import { hex, TERMS_SHA256 } from "./terms.ts";
 import { confirmThreads } from "./threads.ts";
-import type { AskedByStudio, DesignerThreadsChange, ListingQuery, Publication, PublicationQuery, RelistGrant, Rename, ReviewCounts, StudioWork } from "../../worker/src/studio-listing.ts";
+import type { AskedByStudio, DesignerThreadsChange, ListingQuery, Publication, PublicationQuery, Rename, ReviewCounts, StudioWork } from "../../worker/src/studio-listing.ts";
 import type { DraftUploadResult } from "./uploads.ts";
 
 /** How long a code lasts: 10 minutes. */
@@ -152,7 +152,6 @@ interface WorkRow extends Record<string, SqlStorageValue> {
   terms: string | null;
   reason: string | null;
   reason_rules: string | null;
-  takedown_for: string | null;
   listed: number | null;
   listed_code: string | null;
   picture: string | null;
@@ -173,11 +172,10 @@ const workOfRow = (r: WorkRow): Work => ({
   terms: r.terms,
   reason: r.reason,
   reasonRules: r.reason_rules === null ? [] : JSON.parse(r.reason_rules) as readonly string[],
-  ...(r.takedown_for === null ? {} : { takedownFor: r.takedown_for }),
   listed: r.listed === null || r.listed_code === null || r.picture === null ? null : { at: r.listed, code: r.listed_code, picture: r.picture },
 });
 /** What `workOfRow` reads, of `works w`. Only the public code of a listed face is read for its designer. */
-const WORK_COLUMNS = "w.id AS id, w.name AS name, w.ink AS ink, w.shade AS shade, w.subjects AS subjects, w.contrasts AS contrasts, w.appearance_contrasts AS appearance_contrasts, w.picture_version AS picture_version, w.revision AS revision, w.state AS state, w.submitted AS submitted, w.terms AS terms, w.reason AS reason, w.reason_rules AS reason_rules, w.takedown_for AS takedown_for, w.listed AS listed, CASE WHEN w.state = 'listed' THEN w.code END AS listed_code, w.picture AS picture";
+const WORK_COLUMNS = "w.id AS id, w.name AS name, w.ink AS ink, w.shade AS shade, w.subjects AS subjects, w.contrasts AS contrasts, w.appearance_contrasts AS appearance_contrasts, w.picture_version AS picture_version, w.revision AS revision, w.state AS state, w.submitted AS submitted, w.terms AS terms, w.reason AS reason, w.reason_rules AS reason_rules, w.listed AS listed, CASE WHEN w.state = 'listed' THEN w.code END AS listed_code, w.picture AS picture";
 
 /** What submitting a work came to: `locked` for one that is submitted already, `changed` for one that is not the one the page showed, `missing` for one that lacks something (work.ts, `missingOf`). */
 export type Submitted = "submitted" | "locked" | "changed" | "missing";
@@ -192,7 +190,7 @@ export type Submitted = "submitted" | "locked" | "changed" | "missing";
  * listed it and where its picture is in the public data (#771). `code` is
  * the face's from then on, whoever made it.
  */
-export const SUBMISSION_COLUMNS = { state: "TEXT NOT NULL DEFAULT 'draft'", submitted: "INTEGER", terms: "TEXT", told: "INTEGER NOT NULL DEFAULT 0", reason: "TEXT", reason_rules: "TEXT", takedown_for: "TEXT", code: "TEXT", listed: "INTEGER", picture: "TEXT" } as const;
+export const SUBMISSION_COLUMNS = { state: "TEXT NOT NULL DEFAULT 'draft'", submitted: "INTEGER", terms: "TEXT", told: "INTEGER NOT NULL DEFAULT 0", reason: "TEXT", reason_rules: "TEXT", code: "TEXT", listed: "INTEGER", picture: "TEXT" } as const;
 
 type ThreadsChange = { email: string } | "saved" | "confirmation_updated" | "gone" | "threads_taken" | "no_proof" | "proof_unavailable" | "change_pending" | "change_choose_other" | "change_stale" | "change_unavailable";
 
@@ -206,11 +204,10 @@ export type LegacyWork = {
   revision: number;
   state: WorkState | "withdrawn";
   code: string | null;
-  takedown_for: string | null;
 };
 
 export function legacyInventory(sql: SqlStorage): LegacyWork[] {
-  return sql.exec<LegacyWork>(`SELECT id, revision, code, takedown_for,
+  return sql.exec<LegacyWork>(`SELECT id, revision, code,
     CASE WHEN state = 'draft' AND submitted IS NOT NULL THEN 'withdrawn' ELSE state END AS state
     FROM works ORDER BY id`).toArray();
 }
@@ -969,13 +966,13 @@ export class Accounts extends DurableObject<Env> {
     });
   }
 
+
   /** Hold the exact request through lost replies, including across sessions. */
   async beginRename(token: string, id: string, revision: number, request: Rename, time: number): Promise<boolean> {
     const owner = this.#confirmed(await tokenHash(token), time);
     return owner === request.designer && this.ctx.storage.sql.exec(
       `UPDATE works SET renaming = ? WHERE id = ? AND designer = ? AND code = ? AND state = 'listed'
-       AND revision = ? AND renaming IS NULL
-       AND NOT EXISTS (SELECT 1 FROM publications WHERE work = works.id AND result = 'relisting')`,
+       AND revision = ? AND renaming IS NULL`,
       JSON.stringify(request), id, owner, request.code, revision).rowsWritten === 1;
   }
 
@@ -993,61 +990,17 @@ export class Accounts extends DurableObject<Env> {
        WHERE id = ? AND json_extract(renaming, '$.operation') = ?`, name, id, operation);
   }
 
-  /** A relisting uses a new revision of the grant, never the first receipt. */
-  async beginRelist(token: string, id: string, revision: number, threads: string, time: number,
-    confirmation: Pick<RelistGrant, "version" | "restoreVersion" | "terms" | "categories">): Promise<RelistGrant | null> {
-    const designer = this.#confirmed(await tokenHash(token), time);
-    if (!designer) return null;
-    const sql = this.ctx.storage.sql;
-    const row = sql.exec<{ code: string }>(`SELECT w.code FROM works w JOIN accounts a ON a.designer = w.designer
-      WHERE w.id = ? AND w.designer = ? AND a.threads = ? AND w.state = 'listed' AND w.renaming IS NULL AND w.revision = ?`,
-      id, designer, threads, revision).toArray()[0];
-    if (!row) return null;
-    const operation = hex(crypto.getRandomValues(new Uint8Array(16)).buffer);
-    const grant = { ...confirmation, designer, code: row.code, operation, rights: true, agree: true } as const;
-    const inserted = sql.exec("INSERT OR IGNORE INTO publications VALUES (?, ?, ?, ?, ?, ?, 'relisting')",
-      operation, id, revision, time, grant.terms, JSON.stringify(grant));
-    return inserted.rowsWritten ? grant : null;
-  }
-
-  async pendingRelist(token: string, id: string, time: number): Promise<RelistGrant | null> {
-    const designer = this.#confirmed(await tokenHash(token), time);
-    const row = this.ctx.storage.sql.exec<{ snapshot: string }>(
-      `SELECT p.snapshot FROM publications p JOIN works w ON w.id = p.work AND w.revision = p.revision
-       WHERE w.id = ? AND w.designer = ? AND w.state = 'listed' AND p.result = 'relisting'`, id, designer).toArray()[0];
-    return row ? JSON.parse(row.snapshot) : null;
-  }
-
   /** Claim and send in the same queue as deletion, disabling and email changes.
    * A late reply can neither recreate the work nor mail a former address. */
   completePublication(setting: StudioSetting, { designer, id, operation }: Omit<PublicationQuery, "revision">,
-    receipt: { code: string; picture: string; unlisted: boolean } & ({ at: string } | { relisted: true })):
+    receipt: { code: string; picture: string; unlisted: boolean; at: string }):
     Promise<"listed" | "pending" | "not_mailed"> {
     return this.#oneAccountChange(designer, async () => {
       const { code, picture, unlisted } = receipt;
-      let email: string;
-      if ("relisted" in receipt) {
-        const recipient = this.finishRelist(id, operation, "relisted");
-        if (!recipient) return "listed";
-        email = recipient;
-      } else {
-        const kept = await this.wasListed(id, receipt, Date.parse(receipt.at), { operation });
-        if (!kept) return "pending";
-        if (kept === "listed") return "listed";
-        email = kept.email;
-      }
-      return await sendMail(this.env, setting, email, { kind: "published", code, picture, unlisted }) ? "listed" : "not_mailed";
-    });
-  }
-
-  /** Only the first definitive response can claim this notification. */
-  finishRelist(id: string, operation: string, result: "relisted" | "refused"): string | null {
-    return this.ctx.storage.transactionSync(() => {
-      const sql = this.ctx.storage.sql;
-      if (!sql.exec("UPDATE publications SET result = ? WHERE work = ? AND operation = ? AND result = 'relisting'",
-        result, id, operation).rowsWritten) return null;
-      sql.exec("UPDATE works SET revision = revision + 1 WHERE id = ?", id);
-      return sql.exec<{ email: string }>("SELECT email FROM accounts JOIN works USING(designer) WHERE works.id = ?", id).one().email;
+      const kept = await this.wasListed(id, receipt, Date.parse(receipt.at), { operation });
+      if (!kept) return "pending";
+      if (kept === "listed") return "listed";
+      return await sendMail(this.env, setting, kept.email, { kind: "published", code, picture, unlisted }) ? "listed" : "not_mailed";
     });
   }
 
@@ -1196,25 +1149,6 @@ export class Accounts extends DurableObject<Env> {
   /** The back end refused the approved work as it was at `revision`: it is in review again, and what the maintainer said of it, the subjects apart, is for them to say again. Whether it did: not if another press of the button came to something first. */
   async notListed(id: string, revision: number): Promise<boolean> {
     return this.ctx.storage.sql.exec("UPDATE works SET state = 'in_review', code = NULL, revision = revision + 1 WHERE id = ? AND revision = ? AND state = 'approved'", id, revision).rowsWritten > 0;
-  }
-
-  /** Mails once for the current listing. A failed send leaves it available to retry. */
-  async requestTakedown(token: string, id: string, listedAt: string, setting: StudioSetting, notifyTo: string, time: number): Promise<"sent" | "gone" | "unavailable"> {
-    const session = await tokenHash(token);
-    const designer = this.#confirmed(session, time);
-    if (designer === null) return "gone";
-    return this.#oneAccountChange(designer, async () => {
-      const work = this.#ownedWork(this.#confirmed(session, time), id);
-      if (work?.listed == null) return "gone";
-      // Listing times use the same UTC spelling. An older reply cannot
-      // overwrite a receipt for a more recent listing.
-      if (work.takedownFor !== undefined && work.takedownFor >= listedAt) return "sent";
-      if (!(await sendMail(this.env, setting, notifyTo, { kind: "takedown", code: work.listed.code }))) {
-        return "unavailable";
-      }
-      this.ctx.storage.sql.exec("UPDATE works SET takedown_for = ? WHERE id = ? AND designer = ?", listedAt, id, designer);
-      return "sent";
-    });
   }
 
   /** Whether the work is listed. */

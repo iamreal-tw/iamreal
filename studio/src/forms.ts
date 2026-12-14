@@ -31,7 +31,7 @@ const isOf = (request: Request, type: string): boolean => (request.headers.get("
 
 /** The form a page sent, or null if it is larger than `most` bytes or not a form. */
 /** Works have no series (#1697): a form of an earlier studio that still carries one is malformed. */
-export const hasSeriesField = (form: FormData): boolean => form.has("series") || form.has("series_name");
+export const hasSeriesField = (form: FormData | URLSearchParams): boolean => form.has("series") || form.has("series_name");
 
 export async function formOf(request: Request, most = MAX_FORM_BYTES): Promise<URLSearchParams | null> {
   if (!isOf(request, "application/x-www-form-urlencoded")) return null;

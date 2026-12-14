@@ -12,7 +12,6 @@ export type Mail =
   | { readonly kind: "email_change_code"; readonly code: string }
   | { readonly kind: "email_changed" }
   | { readonly kind: "threads_confirmed" }
-  | { readonly kind: "takedown"; readonly code: string }
   /** Someone asked to log in with an email that has no account. */
   | { readonly kind: "not_registered" }
   /** Someone asked to log in or to sign up with an email whose account was disabled. */
@@ -48,11 +47,6 @@ export function mailOf(setting: StudioSetting, mail: Mail): { subject: string; t
       return {
         subject: "島民證明設計師帳號已確認",
         text: `我們已確認你的 Threads 帳號。\n\n登入設計師後台：${studio}/login\n`,
-      };
-    case "takedown":
-      return {
-        subject: "有設計師要求下架卡面",
-        text: `有設計師要求下架代號為 ${mail.code} 的卡面。\n\n請到管理後台的「卡面」頁面處理。\n`,
       };
     case "not_registered":
       return {

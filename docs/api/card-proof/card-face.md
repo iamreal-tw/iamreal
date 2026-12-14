@@ -17,7 +17,11 @@ holds a permit chooses with it: a device keeps it to itself.
   `{"face_permit":"…","face":"black-bear"}`, these two keys alone: the card
   is the one of the record the permit names. A request that names another
   card than that one is refused as `permit_unknown`.
-- A permit within its lifetime can choose any currently listed face.
+- A permit within its lifetime can choose any currently listed face that
+  is offered. A face whose offering is stopped (`GLOSSARY.md`, 停止提供)
+  only the card that has it now can send again, so that a request repeated
+  after a lost answer is taken; once the card chose another, it cannot
+  choose that face back until its offering is resumed.
 - A choice counts toward no limit of a day (`daily_limit` is of records):
   the limit of this endpoint is the one by IP address ("Rules for every
   endpoint").
@@ -42,7 +46,7 @@ holds a permit chooses with it: a device keeps it to itself.
   | `400` | `permit_unknown` | Not a permit this site takes, or one the card's next record ended |
   | `400` | `permit_expired` | The permit's moment has come |
   | `400` | `permit_card` | An unsigned permit of another card |
-  | `400` | `face_unknown` | No face of the list has this code, or it was taken off the list |
+  | `400` | `face_unknown` | No face of the list has this code, it was taken off the list, or its offering is stopped and the card does not have it now |
   | `429` | `rate_limited` | ("Rules for every endpoint") |
   | `503` | `busy` | ("Rules for every endpoint") |
 

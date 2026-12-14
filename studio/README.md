@@ -80,8 +80,6 @@ pnpm typecheck   # 型別檢查
 | `POST /works/:work/topics` | 以 `version` 和一個以上的 `subject` 調整開放題材。重新整理只讀取現況，不再送出 | 是 |
 | `GET /works/:work/rename` | 在架作品的名稱和改名後舊名仍公開的提示 | |
 | `POST /works/:work/rename` | 依公開版本改名 | 是 |
-| `GET /works/:work/relist` | 自行下架後核對原作、選擇題材並閱讀現行條款 | |
-| `POST /works/:work/relist` | 逐件重新授權，保留首次上架的收據 | 是 |
 | `POST /works/:work/withdraw` | 將送審中的作品撤回成草稿，`revision` 要符合頁面上那一版作品。`303` 回作品頁，狀態或版本不符時回 `409` | 是 |
 | `GET /works/:work/short.png`、`GET /works/:work/long.png` | 預覽：短的帳號、30 個字元的帳號 | |
 | `GET /works/:work/copy.png` | HTML 卡片用的縮小卡面 | |

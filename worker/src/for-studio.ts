@@ -15,7 +15,8 @@ import { isDesigner, OFFICIAL } from "./generated-id.ts";
 import { facesOf, listStudioWork } from "./faces.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { publicationEdition, REVIEW_TERMS_SHA256 } from "./studio-listing.ts";
-import type { AskedByStudio, TopicChange, TopicResult, Rename, RenameStatus, RelistRequest, RelistQuery, RelistStatus, Unlisting, UnlistStatus, DesignerThreadsChange, FaceProof, FaceUsage, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, ReviewCounts, StudioListing, StudioWork, Topic } from "./studio-listing.ts";
+import type { OfferingChange, OfferingStatus } from "./studio-listing.ts";
+import type { AskedByStudio, TopicChange, TopicResult, Rename, RenameStatus, DesignerThreadsChange, FaceProof, FaceUsage, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, ReviewCounts, StudioListing, StudioWork, Topic } from "./studio-listing.ts";
 
 function validOperation(query: PublicationQuery): boolean {
   const id = (value: unknown) => typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
@@ -23,23 +24,19 @@ function validOperation(query: PublicationQuery): boolean {
     && Number.isSafeInteger(query.revision) && query.revision > 0;
 }
 
-function validOperationOnFace(query: Rename | Unlisting, extra: string[] = []): boolean {
+function validOperationOnFace(query: Rename | OfferingChange, extra: string[] = []): boolean {
   return !!query && isDesigner(query.designer) && query.designer !== OFFICIAL && isFaceCode(query.code)
     && Number.isSafeInteger(query.version) && query.version > 0
     && typeof query.operation === "string" && /^[0-9a-f]{64}$/.test(query.operation)
     && Object.keys(query).every(key => ["designer", "code", "operation", "version", ...extra].includes(key));
 }
 
-function validRename(query: Rename): boolean {
-  return validOperationOnFace(query, ["name"]) && isWords(query.name, NAME_MOST);
+function validOfferingChange(query: OfferingChange): boolean {
+  return validOperationOnFace(query, ["action"]) && (query.action === "stop" || query.action === "resume");
 }
 
-function validRelist(query: RelistQuery, extra: string[] = []): boolean {
-  return !!query && isDesigner(query.designer) && query.designer !== OFFICIAL && isFaceCode(query.code)
-    && Number.isSafeInteger(query.version) && query.version > 0
-    && typeof query.operation === "string" && /^[0-9a-f]{32}$/.test(query.operation)
-    && typeof query.restoreVersion === "string" && /^[0-9a-f]{64}$/.test(query.restoreVersion)
-    && Object.keys(query).every(key => ["designer", "code", "operation", "version", "restoreVersion", ...extra].includes(key));
+function validRename(query: Rename): boolean {
+  return validOperationOnFace(query, ["name"]) && isWords(query.name, NAME_MOST);
 }
 
 export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
@@ -119,39 +116,20 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
     }
   }
 
-  async unlist(query: Unlisting): Promise<UnlistStatus> {
-    if (!publicationEdition(this.env) || !validOperationOnFace(query)) return { result: "refused" };
+  /** Not behind the self-publishing edition: a designer stops and resumes in the review flow too (ADR-0043). */
+  async offer(query: OfferingChange): Promise<OfferingStatus> {
+    if (!validOfferingChange(query)) return { result: "refused" };
     try {
-      return await facesOf(this.env).unlistByDesigner(query);
+      return await facesOf(this.env).offerByDesigner(query);
     } catch {
       return { result: "unavailable" };
     }
   }
 
-  async unlistStatus(query: Unlisting): Promise<UnlistStatus> {
-    if (!validOperationOnFace(query)) return { result: "refused" };
+  async offeringStatus(query: OfferingChange): Promise<OfferingStatus> {
+    if (!validOfferingChange(query)) return { result: "refused" };
     try {
-      return await facesOf(this.env).unlistStatus(query);
-    } catch {
-      return { result: "unavailable" };
-    }
-  }
-
-  async relist(grant: RelistRequest): Promise<RelistStatus> {
-    const fields = grant && typeof grant === "object" && "cancel" in grant ? ["cancel"] : ["terms", "rights", "agree", "categories"];
-    if (!validRelist(grant, fields)) return { result: "refused" };
-    if (!publicationEdition(this.env)) return { result: "unavailable" };
-    try {
-      return await facesOf(this.env).relistByDesigner(grant);
-    } catch {
-      return { result: "unavailable" };
-    }
-  }
-
-  async relistStatus(query: RelistQuery): Promise<RelistStatus> {
-    if (!validRelist(query)) return { result: "refused" };
-    try {
-      return await facesOf(this.env).relistStatus(query);
+      return await facesOf(this.env).offeringStatus(query);
     } catch {
       return { result: "unavailable" };
     }
