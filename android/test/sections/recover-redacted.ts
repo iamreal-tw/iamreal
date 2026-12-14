@@ -88,7 +88,8 @@ export async function recoverRedacted(): Promise<void> {
   } finally {
     server.unknownRedacted = false;
   }
-  await press(say("accounts.restart"));
+  // The stop offers no way home (重新輸入 PIN 碼 and 回報問題): the app is opened again.
+  await emulator.shell(`am force-stop ${APP}; am start -n ${APP}/tw.iamreal.app.MainActivity`);
   await waitText(HOME_UPDATE, "the home screen after the stop");
   await toTop();
   await pull();
