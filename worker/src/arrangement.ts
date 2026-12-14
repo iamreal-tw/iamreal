@@ -66,29 +66,27 @@ function categoryOrder(draft: Order[], current: Order[], preferred: string[], sh
 function mergeCategoryOrder(original: string[], mine: string[], latest: string[], conflicts: Conflict[]): string[] {
   const myPosition = new Map(mine.map((code, i) => [code, i]));
   const latestPosition = new Map(latest.map((code, i) => [code, i]));
+  const ranked = original.map(code => ({ code, preceding: 0 }));
+  for (const [i, first] of ranked.entries()) {
+    for (const second of ranked.slice(i + 1)) {
+      const reversed = myPosition.get(first.code)! > myPosition.get(second.code)! || latestPosition.get(first.code)! > latestPosition.get(second.code)!;
+      (reversed ? first : second).preceding++;
+    }
+  }
+  ranked.sort((a, b) => a.preceding - b.preceding);
   const result: string[] = [];
   let start = 0;
-  let end = 0;
-  for (const [i, code] of original.entries()) {
-    end = Math.max(end, myPosition.get(code)!, latestPosition.get(code)!);
-    if (i < end) continue;
-    // The same categories occupy this block in all three orders. Keep each
-    // pair's original order unless either editor reversed it.
-    const block = original.slice(start, i + 1);
-    const preceding = block.map(() => 0);
-    for (const [a, first] of block.entries()) {
-      for (const [b, second] of block.entries()) {
-        if (b <= a) continue;
-        const reversed = myPosition.get(first)! > myPosition.get(second)! || latestPosition.get(first)! > latestPosition.get(second)!;
-        const after = reversed ? a : b;
-        preceding[after] = preceding[after]! + 1;
-      }
-    }
-    if (new Set(preceding).size === block.length) {
-      for (const [index, category] of block.entries()) result[start + preceding[index]!] = category;
-    } else {
-      const mineHere = mine.slice(start, i + 1);
-      conflicts.push({ kind: "categories", code: block[0]!, mine: mineHere, latest: latest.slice(start, i + 1) });
+  let incoming = 0;
+  for (const [i, category] of ranked.entries()) {
+    incoming += category.preceding;
+    // A prefix has exactly this many internal pairs. If none of its incoming
+    // edges come from outside, its last block can be placed before the rest.
+    if (incoming !== (i + 1) * i / 2) continue;
+    if (start === i) result.push(category.code);
+    else {
+      const block = new Set(ranked.slice(start, i + 1).map(c => c.code));
+      const mineHere = mine.filter(c => block.has(c));
+      conflicts.push({ kind: "categories", code: mineHere[0]!, mine: mineHere, latest: latest.filter(c => block.has(c)) });
       result.push(...mineHere);
     }
     start = i + 1;

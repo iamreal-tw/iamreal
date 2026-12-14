@@ -105,8 +105,13 @@ test("category order combines independent moves and limits choices to an incompa
 
   latest.lists = inOrder(["a", "c", "b", "d", "e", ""]);
   const incompatible = mergeArrangement(base, draft, latest);
-  assert.deepEqual(incompatible.conflicts, [{ kind: "categories", code: "a", mine: ["b", "a", "c"], latest: ["a", "c", "b"] }]);
+  assert.deepEqual(incompatible.conflicts, [{ kind: "categories", code: "b", mine: ["b", "a", "c"], latest: ["a", "c", "b"] }]);
   assert.deepEqual(codesOf(resolveConflicts(incompatible.draft, latest, incompatible.conflicts)), ["a", "c", "b", "e", "d", ""]);
+
+  latest.lists = inOrder(["b", "c", "a", "d", "e", ""]);
+  const partlyCompatible = mergeArrangement(base, inOrder(["a", "b", "d", "c", "e", ""]), latest);
+  assert.deepEqual(partlyCompatible.conflicts, [{ kind: "categories", code: "a", mine: ["a", "d", "c"], latest: ["c", "a", "d"] }]);
+  assert.deepEqual(codesOf(partlyCompatible.draft), ["b", "a", "d", "c", "e", ""]);
 });
 
 test("a disappearing category cannot swallow an unrelated recommendation", () => {

@@ -7,7 +7,6 @@ import { darkPicture, lightPicture } from "../../worker/test/face-pictures.ts";
 import { CARD_A, cardStarting, getPage, pagesWorld, r } from "../../worker/test/pages.ts";
 import { START, mustSubmit, newCard, publishG3, sub } from "../../worker/test/records.ts";
 import { seriesOperation } from "../../worker/src/studio-listing.ts";
-import { type Arrangement, type Order, orders } from "../../worker/src/arrangement.ts";
 import { FACE_CACHE, faceKey } from "../../worker/src/face-list.ts";
 import type { TestWorker } from "../../worker/test/harness.ts";
 import { WORK_PROBLEMS, publicationPage, submitPage, workPage } from "../src/work-pages.ts";
@@ -952,6 +951,7 @@ test("rename is owner-only, requires the current listed version and preserves th
 });
 
 const topicVersion = (body: string) => /name="version" value="([a-f0-9]{64})"/.exec(body)![1]!;
+type CategoryDraft = { code: string; name: string; topic: boolean; faces: string[] };
 
 test("listed topics follow the admin catalogue and change only the owner's open memberships", async () => {
   await withWorkers(async backEnd => {
@@ -973,14 +973,14 @@ test("listed topics follow the admin catalogue and change only the owner's open 
       const response = await backEnd.fetch(settings + "/" + action, { headers: admin, method: "POST", redirect: "manual", body });
       assert.equal(response.status, 303, (await response.text()).slice(0, 120));
     };
-    const save = async (edit: (draft: Order[]) => void) => {
+    const save = async (edit: (draft: CategoryDraft[]) => void) => {
       const data = await backEnd.fetch(settings + "/data", { headers: admin });
       assert.equal(data.status, 200);
-      const state = await data.json() as Arrangement;
-      const draft = orders(state);
+      const { lists: base } = await data.json() as { lists: CategoryDraft[] };
+      const draft = structuredClone(base);
       edit(draft);
       const response = await backEnd.fetch(settings + "/data", {
-        headers: { ...admin, "Content-Type": "application/json" }, method: "POST", body: JSON.stringify({ base: orders(state), draft }),
+        headers: { ...admin, "Content-Type": "application/json" }, method: "POST", body: JSON.stringify({ base, draft }),
       });
       assert.equal(response.status, 200, await response.text());
     };
