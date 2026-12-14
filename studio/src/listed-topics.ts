@@ -1,5 +1,6 @@
 import { html } from "../../worker/src/pages/html.ts";
 import type { ListedTopics } from "../../worker/src/studio-listing.ts";
+import { SUBMIT_BUTTON } from "./controls.tsx";
 import { page } from "./pages.ts";
 import type { StudioSetting } from "./setting.ts";
 import { subjectBoxes, TOPIC_MESSAGES } from "./subject-boxes.ts";
@@ -24,7 +25,7 @@ ${topics?.choices.length ? html`<form method="post" action="${path}/topics${quer
 <p class="note">你可以從開放投稿的題材中，重新選擇這件作品的題材。你無法在這裡調整其他分類或卡面排列。</p>
 <div id="work-subjects">${subjectBoxes(problem === "missing" ? [] : topics.selected, topics.choices)}</div>
 </fieldset>
-<button type="submit">儲存題材</button>
+<button type="submit" data-slot="button" class="${SUBMIT_BUTTON}">儲存題材</button>
 </form>` : ""}
 <p><a href="${path}${query}${topics ? "#topics" : ""}">查看作品</a></p>
 </div>`);

@@ -57,7 +57,7 @@ import type { CodeLimits, StudioSetting } from "./setting.ts";
 import { type AppearanceContrasts, type Approval, type InReview, type PictureKind, type Pictures, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, WORKS_MOST_ALL, type Work, type WorkFields, type WorkState, appearanceOf, mayChange, missingOf } from "./work.ts";
 import { hex, TERMS_SHA256 } from "./terms.ts";
 import { confirmThreads } from "./threads.ts";
-import type { AskedByStudio, DesignerThreadsChange, ListingQuery, Publication, PublicationQuery, Rename, ReviewCounts, StudioWork } from "../../worker/src/studio-listing.ts";
+import type { AskedByStudio, DesignerThreadsChange, ListingQuery, Publication, PublicationQuery, ReviewCounts, StudioWork } from "../../worker/src/studio-listing.ts";
 import type { DraftUploadResult } from "./uploads.ts";
 
 /** How long a code lasts: 10 minutes. */
@@ -261,11 +261,11 @@ export class Accounts extends DurableObject<Env> {
     ) WITHOUT ROWID`);
     sql.exec("CREATE TABLE IF NOT EXISTS pictures (work TEXT NOT NULL, kind TEXT NOT NULL, part INTEGER NOT NULL, bytes BLOB NOT NULL, PRIMARY KEY (work, kind, part))");
     // Designers no longer keep series (#1697): what was kept of them goes, and no work is in one.
+    // Nor do they rename a listed work (#1689): a rename left unfinished goes with it.
     sql.exec("DROP TABLE IF EXISTS series");
-    for (const column of ["series", "organizing"]) {
+    for (const column of ["series", "organizing", "renaming"]) {
       if (sql.exec("SELECT 1 FROM pragma_table_info('works') WHERE name = ?", column).toArray().length) sql.exec(`ALTER TABLE works DROP COLUMN ${column}`);
     }
-    if (sql.exec("SELECT 1 FROM pragma_table_info('works') WHERE name = 'renaming'").toArray().length === 0) sql.exec("ALTER TABLE works ADD COLUMN renaming TEXT");
     if (sql.exec("SELECT 1 FROM pragma_table_info('works') WHERE name = 'appearance_contrasts'").toArray().length === 0) sql.exec("ALTER TABLE works ADD COLUMN appearance_contrasts TEXT");
     if (sql.exec("SELECT 1 FROM pragma_table_info('works') WHERE name = 'picture_version'").toArray().length === 0) sql.exec("ALTER TABLE works ADD COLUMN picture_version INTEGER NOT NULL DEFAULT 1");
     // Version the image and invalidate its measurements even on releases that predate comparison.
@@ -969,29 +969,6 @@ export class Accounts extends DurableObject<Env> {
     });
   }
 
-
-  /** Hold the exact request through lost replies, including across sessions. */
-  async beginRename(token: string, id: string, revision: number, request: Rename, time: number): Promise<boolean> {
-    const owner = this.#confirmed(await tokenHash(token), time);
-    return owner === request.designer && this.ctx.storage.sql.exec(
-      `UPDATE works SET renaming = ? WHERE id = ? AND designer = ? AND code = ? AND state = 'listed'
-       AND revision = ? AND renaming IS NULL`,
-      JSON.stringify(request), id, owner, request.code, revision).rowsWritten === 1;
-  }
-
-  async pendingRename(token: string, id: string, time: number): Promise<Rename | null> {
-    const owner = this.#confirmed(await tokenHash(token), time);
-    const row = this.ctx.storage.sql.exec<{ renaming: string }>(
-      "SELECT renaming FROM works WHERE id = ? AND designer = ? AND renaming IS NOT NULL", id, owner).toArray()[0];
-    return row ? JSON.parse(row.renaming) : null;
-  }
-
-  /** A late answer cannot overwrite the next operation. Keep the original publication snapshot. */
-  finishRename(id: string, operation: string, name: string | null): void {
-    this.ctx.storage.sql.exec(
-      `UPDATE works SET name = COALESCE(?, name), renaming = NULL, revision = revision + 1
-       WHERE id = ? AND json_extract(renaming, '$.operation') = ?`, name, id, operation);
-  }
 
   /** Claim and send in the same queue as deletion, disabling and email changes.
    * A late reply can neither recreate the work nor mail a former address. */

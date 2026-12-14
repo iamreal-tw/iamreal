@@ -47,8 +47,6 @@ export const STUDIO_ROUTES = [
   { method: "POST", path: "/works/:work/submit", changes: true, code: false, what: "submits the saved work: `rights` and `agree` must both be yes, `terms` the SHA-256 of the terms and `revision` the work's that the page showed; a form with `series` or `series_name` is refused (400); to its page (303)" },
   { method: "GET", path: "/works/:work/topics", changes: false, code: false, what: "review the open topics of a listed work" },
   { method: "POST", path: "/works/:work/topics", changes: true, code: false, what: "change only the listed work's open topics" },
-  { method: "GET", path: "/works/:work/rename", changes: false, code: false, what: "review the current name of a listed work" },
-  { method: "POST", path: "/works/:work/rename", changes: true, code: false, what: "rename the listed work" },
   { method: "POST", path: "/works/:work/offering", changes: true, code: false, what: "stops or resumes the offering of the designer's listed work" },
   { method: "POST", path: "/works/:work/withdraw", changes: true, code: false, what: "returns a work in review to draft at the `revision` the page showed; to its page (303)" },
   { method: "GET", path: "/works/:work/short.png", changes: false, code: false, what: "the card of a short account on the work" },
