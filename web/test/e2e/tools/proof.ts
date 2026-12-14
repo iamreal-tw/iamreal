@@ -2,7 +2,7 @@
 
 import { VISIT_ID_KEY } from "iamreal-protocol/counts.ts";
 import { fill } from "../../../src/ui/copy.ts";
-import { sleep } from "../cdp.ts";
+import { sleep, withCleanup } from "../cdp.ts";
 import { type FakeCardSpec } from "../fake-component.ts";
 import { check, PIN, SCOPE, THREADS, results } from "./run.ts";
 import { C } from "./copy.ts";
@@ -468,33 +468,37 @@ export async function toPin(card: FakeCardSpec): Promise<void> {
 export async function stopsBeforePin(label: string, card: FakeCardSpec | null, expected: string, item: string, o: { setup?: () => Promise<() => Promise<void>>; silent?: boolean; screenshot?: string; requestId?: boolean; link?: string } = {}): Promise<void> {
   component.card = card;
   component.silent = o.silent ?? false;
-  await open();
-  await toRead();
-  const undo = o.setup ? await o.setup() : null;
-  const signs = componentCount("MakeSignature");
-  const cardStates = cardStateCount();
-  const r = await readCard();
-  // An answer of the server the page cannot read: its request ID on the next line.
-  const why = o.requestId ? r.why.split("\n")[0] : r.why;
-  const idLine = o.requestId ? (r.why.split("\n")[1] ?? "") : "";
-  check(!r.done && r.item === item && why === expected, `${label}: under "${item}": "${r.why}"`);
-  if (o.requestId) {
-    check(new RegExp("^" + fill(C.stops.request_id, { request_id: "[0-9a-f]{16}" }) + "$").test(idLine), `${label}: the request ID on the next line: "${idLine}"`);
-    await checkReport(label, await page.text("[data-request-id]"));
-  } else await checkReport(label, null);
-  const list = await items("read");
-  const at = READ_KEYS.indexOf(item);
-  check(list[at]?.st === C.common.halted && list.every((i, index) => index === at || i.state === "" || i.state === "done"), `${label}: only its row says 停在這裡, finished checks stay done ${JSON.stringify(list.map((i) => i.state))}`);
-  if (o.link) {
-    const links = await page.eval<string[]>(`[...document.querySelectorAll('main a:not([data-report])')].map((a) => a.getAttribute("href") + " " + a.target + " " + a.rel)`);
-    check(links.length === 1 && links[0] === `${o.link} _blank noopener noreferrer`, `${label}: the one link goes to ${o.link}, in a new tab ${JSON.stringify(links)}`);
-  }
-  if (o.screenshot) await screenshot(o.screenshot);
-  await sleep(300);
-  check(!(await page.eval<boolean>(`!!document.querySelector('#pin')`)), `${label}: no PIN field`);
-  check(componentCount("MakeSignature") === signs, `${label}: nothing signed`);
-  check(cardStateCount() === cardStates, `${label}: no card-state request`);
-  check((await buttons()).some((b) => b.text === C.read.read_again && !b.disabled), `${label}: 再讀一次卡片`);
-  if (undo) await undo();
-  component.silent = false;
+  let undo: (() => Promise<void>) | undefined;
+  await withCleanup(async () => {
+    await open();
+    await toRead();
+    undo = await o.setup?.();
+    const signs = componentCount("MakeSignature");
+    const cardStates = cardStateCount();
+    const r = await readCard();
+    // An answer of the server the page cannot read: its request ID on the next line.
+    const why = o.requestId ? r.why.split("\n")[0] : r.why;
+    const idLine = o.requestId ? (r.why.split("\n")[1] ?? "") : "";
+    check(!r.done && r.item === item && why === expected, `${label}: under "${item}": "${r.why}"`);
+    if (o.requestId) {
+      check(new RegExp("^" + fill(C.stops.request_id, { request_id: "[0-9a-f]{16}" }) + "$").test(idLine), `${label}: the request ID on the next line: "${idLine}"`);
+      await checkReport(label, await page.text("[data-request-id]"));
+    } else await checkReport(label, null);
+    const list = await items("read");
+    const at = READ_KEYS.indexOf(item);
+    check(list[at]?.st === C.common.halted && list.every((i, index) => index === at || i.state === "" || i.state === "done"), `${label}: only its row says 停在這裡, finished checks stay done ${JSON.stringify(list.map((i) => i.state))}`);
+    if (o.link) {
+      const links = await page.eval<string[]>(`[...document.querySelectorAll('main a:not([data-report])')].map((a) => a.getAttribute("href") + " " + a.target + " " + a.rel)`);
+      check(links.length === 1 && links[0] === `${o.link} _blank noopener noreferrer`, `${label}: the one link goes to ${o.link}, in a new tab ${JSON.stringify(links)}`);
+    }
+    if (o.screenshot) await screenshot(o.screenshot);
+    await sleep(300);
+    check(!(await page.eval<boolean>(`!!document.querySelector('#pin')`)), `${label}: no PIN field`);
+    check(componentCount("MakeSignature") === signs, `${label}: nothing signed`);
+    check(cardStateCount() === cardStates, `${label}: no card-state request`);
+    check((await buttons()).some((b) => b.text === C.read.read_again && !b.disabled), `${label}: 再讀一次卡片`);
+  }, () => {
+    component.silent = false;
+    return undo?.();
+  });
 }
