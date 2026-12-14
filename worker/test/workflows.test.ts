@@ -32,6 +32,7 @@ import {
   candidateCallProblems,
   CHANGED_PATHS_SCRIPT,
   VERIFIED_COMMIT_SCRIPTS,
+  VERIFIED_MAIN,
   CHANGES_JOB,
   CHECK_PATHS,
   CIRCUITS_PATHS,
@@ -3334,6 +3335,9 @@ test("only the app, circuit inputs, protocol and app-facing Worker API trigger i
     "worker/test/harness.ts", "worker/test-build/index.ts", "worker/site/_headers", "worker/wrangler.jsonc",
     "worker/src/future.ts", "studio/package.json", "web/test/e2e/redacted-slot.ts", "web/test/e2e/worker-site.ts",
     "web/test/fixtures/world.ts", "pnpm-lock.yaml", "cmd/iamreal-verify/main.go",
+    // The site's pages and the face data behind the app's API (#1709): main verification runs iOS after merging.
+    "worker/src/visitor.ts", "worker/src/pages/card-image.ts", "worker/src/pages/proof.ts", "worker/src/pages/proof-card.ts",
+    "worker/src/faces.ts", "worker/src/face-list.ts",
   ]) {
     assert.equal(matchesPaths(pr, path), false, path);
   }
@@ -3343,10 +3347,9 @@ test("only the app, circuit inputs, protocol and app-facing Worker API trigger i
     "design/copy/card-proof/6-hang.md", "design/screens/proof-og-image.png", "docs/api/card-proof/face-preview.md",
     "web/test/app-backend.ts", "web/test/verify-ios-proofs.ts", "worker/test/ios-proof-recording.ts",
     "worker/src/api.ts", "worker/src/submission.ts", "worker/src/record-proof.ts", "worker/src/proof-log.ts",
-    "worker/src/card-faces.ts", "worker/src/faces.ts", "worker/src/pages/card-image.ts", "worker/src/pages/proof.ts",
+    "worker/src/card-faces.ts",
     "worker/src/settings.ts", "worker/src/card-proofs-switch.ts", "worker/src/page-data.ts", "worker/src/slot-json.ts",
-    "worker/src/face-list.ts", "worker/src/counts.ts", "worker/src/feedback.ts",
-    "worker/src/visitor.ts", "worker/src/face-copies.ts", "worker/src/pages/proof-card.ts",
+    "worker/src/counts.ts", "worker/src/feedback.ts", "worker/src/face-copies.ts", "design/face-contract.json",
     "worker/src/min-app.ts", "worker/src/rate-limit.ts", "worker/src/starts.ts",
   ]) {
     assert.ok(matchesPaths(pr, path), path);
@@ -3354,6 +3357,34 @@ test("only the app, circuit inputs, protocol and app-facing Worker API trigger i
   assert.ok(matchesPaths(pr, "design/screens/proof-og-image-over.png"));
   for (const { key } of cachesOf(I)) {
     for (const input of cacheInputs(key)) assert.ok(matchesPaths(pr, input.replace(/\*\*$/, "file")), input);
+  }
+});
+
+test("main verification runs every iOS job, whatever files the PR paths leave out (#1709)", () => {
+  // The PR paths only decide whether a pull request starts checks-ios.yml. Main verification calls it
+  // with a candidate and no condition, and the call has no paths (candidateProblems pins the same call).
+  const call = jobsOf(VERIFIED_MAIN)["checks-ios"]!;
+  assert.equal(call.uses, "./.github/workflows/checks-ios.yml");
+  assert.deepEqual(call.with, { candidate: "${{ needs.verified-plan.outputs.sha }}" });
+  assert.equal(call.if, undefined);
+  const { on } = readYaml(realFiles()[I]!) as { on: Record<string, Record<string, Yaml>> };
+  assert.deepEqual(Object.keys(on.workflow_call!).sort(), ["inputs", "outputs"]);
+  const passed = (on.workflow_call!.outputs as Record<string, Record<string, string>>).passed!.value!;
+  // The only job conditions: skip drafts, and verify the recording whether it passed or failed.
+  // A new condition, such as one on the changed files, has to be added here on purpose.
+  const conditions = new Set([
+    undefined,
+    "github.event.pull_request.draft != true",
+    "always() && github.event.pull_request.draft != true",
+    "always() && (needs.ios-card-proof.result == 'success' || needs.ios-card-proof.result == 'failure')",
+  ]);
+  for (const [id, job] of Object.entries(jobsOf(I))) {
+    assert.ok(passed.includes(`jobs.${id}.result == 'success'`), `passed requires ${id}`);
+    assert.ok(conditions.has(job.if as string | undefined), `${id}: ${String(job.if)}`);
+    // A step may read what the changes job decided only to run unless it said false: on a candidate it says true.
+    for (const step of (job.steps ?? []) as Step[]) {
+      if (step.if?.includes("changes.outputs")) assert.match(step.if, /^needs\.changes\.outputs\.[a-z-]+ != 'false'$/, `${id}: ${step.name}`);
+    }
   }
 });
 
