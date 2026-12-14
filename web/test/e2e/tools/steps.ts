@@ -83,16 +83,72 @@ export async function confirmPin(pin: string): Promise<void> {
   await page.clickButton(C.pin.confirm_card);
 }
 
-/** Which of `values` the page keeps anywhere: a field, the HTML, the URL, storage, a global. */
+/**
+ * In the page, an expression for every string React keeps for the screens (src/ui/react.tsx): the props, the state
+ * and the queued updates of each component in its tree, in both of React's copies of it (each fiber and its
+ * alternate), and what its root was drawn with. Not the DOM nodes it holds, which are looked at on their own.
+ */
+const REACT_STRINGS = `(() => {
+  const app = document.getElementById("app");
+  const key = app && Object.keys(app).find((k) => k.startsWith("__reactContainer$"));
+  if (!key) return [];
+  const out = [];
+  const seen = new Set();
+  const LINKS = new Set(["return", "child", "sibling", "alternate", "stateNode", "_owner", "deletions"]);
+  const collect = (v, depth) => {
+    if (typeof v === "string") return void out.push(v);
+    if (v === null || typeof v !== "object" || depth > 12 || seen.has(v) || v instanceof Node) return;
+    seen.add(v);
+    for (const k of Object.keys(v)) if (!LINKS.has(k)) collect(v[k], depth + 1);
+  };
+  const fibers = [];
+  const walked = new Set();
+  // Each fiber and its other copy, and the fibers a parent still holds after they were taken off the screen (deletions).
+  const walk = (f) => {
+    for (; f && !walked.has(f); f = f.sibling) {
+      walked.add(f);
+      fibers.push(f);
+      if (f.alternate) walk(f.alternate);
+      for (const d of f.deletions ?? []) walk(d);
+      walk(f.child);
+    }
+  };
+  const fiberRoot = app[key].stateNode;
+  walk(fiberRoot.current);
+  for (const f of fibers) {
+    for (const k of ["memoizedProps", "pendingProps", "memoizedState", "updateQueue"]) collect(f[k], 0);
+    // A field React still holds, on the page or not: its value, and what React notes it holds.
+    if (f.stateNode instanceof HTMLInputElement) out.push(f.stateNode.value, f.stateNode._valueTracker?.getValue() ?? "");
+  }
+  return out;
+})()`;
+
+/** Every string React keeps for the screens (REACT_STRINGS). */
+export const reactKept = () => page.eval<string[]>(REACT_STRINGS);
+
+/**
+ * Which of `values` the page keeps anywhere: a field (and what React notes a field holds, its value tracker), the HTML,
+ * the URL, storage, a global, React's tree.
+ */
 export async function foundOnPage(values: string[]): Promise<string[]> {
   return page.eval<string[]>(`(() => {
     const values = ${JSON.stringify(values)};
-    const fields = [...document.querySelectorAll('input')].map((f) => f.value).join("\\n");
-    let kept = [document.documentElement.outerHTML, document.body.innerText, location.href, fields];
+    const inputs = [...document.querySelectorAll('input')];
+    const fields = inputs.map((f) => f.value).join("\\n");
+    const trackers = inputs.map((f) => f._valueTracker?.getValue() ?? "").join("\\n");
+    let kept = [document.documentElement.outerHTML, document.body.innerText, location.href, fields, trackers, ...${REACT_STRINGS}];
     for (const s of [localStorage, sessionStorage]) for (let i = 0; i < s.length; i++) kept.push(s.key(i) + s.getItem(s.key(i)));
     for (const k of Object.keys(window)) { try { kept.push(String(window[k])); } catch {} }
     return values.filter((v) => kept.some((t) => t.includes(v)));
   })()`);
+}
+
+/**
+ * Step 3's field is empty, and so is what React notes it holds (its value tracker, which React gives every field it
+ * draws): after 確認卡片, the PIN is in neither.
+ */
+export async function pinFieldEmpty(): Promise<boolean> {
+  return page.eval<boolean>(`(() => { const f = document.querySelector('#pin'); return !!f && f.value === "" && f._valueTracker !== undefined && f._valueTracker.getValue() === ""; })()`);
 }
 
 /** Nothing of the PIN anywhere the page keeps things. */

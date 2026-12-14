@@ -136,7 +136,7 @@ export async function waitConfirm(): Promise<ConfirmSeen> {
 /** 修改帳號清單 (the card declares accounts, more than one platform): the rows, each changed on its own. */
 export async function openEdit(): Promise<AccountsSeen> {
   await page.clickButton(C.accounts.edit_list);
-  await page.waitFor(`document.querySelector('[data-step="accounts"][data-mode="edit"]')`, "修改帳號清單", 10_000);
+  await page.waitFor(`document.querySelector('[data-step="accounts"][data-mode="edit"]') !== null`, "修改帳號清單", 10_000);
   return waitAccounts();
 }
 

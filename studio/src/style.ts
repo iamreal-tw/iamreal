@@ -178,6 +178,7 @@ a[href="/guidelines"] {
 }
 .guideline-specs thead { background: var(--soft); }
 .guideline-specs th:first-child { width: 25%; }
+.guideline-pairs th:first-child { width: 50%; }
 .guideline-examples {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));

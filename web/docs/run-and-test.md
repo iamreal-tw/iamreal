@@ -101,7 +101,7 @@ node --experimental-strip-types test/generate/records-response.ts
 
 6. 頁面的標頭（含 `Cross-Origin-Opener-Policy`）與單執行緒；沒有違反 CSP；頁面和它的 worker 只連到自己的網域、元件的視窗只連到元件；在自己的網域上只拿 `/proof`、`/proof/` 底下的檔案（程式和 WebAssembly 都在那裡）、`/api/`、`/crl/`、卡面的縮圖和做完要打開的島民證明頁（那一頁自己的請求不算在裡面：它是訪客的頁面）；一次元件的請求一個視窗（被擋的點擊沒有開出視窗；PIN 不送時，點擊開的視窗沒用就關掉），上一個視窗關了才開下一個；沒有不帶 PIN 的簽章請求；用過 PIN 之後、PIN 等太久之後頁面上找不到它；姓名在第 3 步之後不在頁面上；瀏覽器的儲存空間只有清冊編號和過卡裝置編號。
 
-截圖在 `test-output/ui/1/screens/`、`test-output/ui/2/screens/`（`pnpm screens` 從這裡拿過卡流程的那幾張，`design/screens/README.md`「重拍」），獨立驗證的輸出在 `test-output/ui/1/verify.json`，兩半的 Worker 寫的紀錄各在自己目錄的 `worker.log`。
+截圖在 `test-output/ui/1/screens/`、`test-output/ui/2/screens/`（`pnpm screens` 從這裡拿過卡流程的那幾張，`design/screens/README.md`「重拍」），獨立驗證的輸出在 `test-output/ui/1/verify.json`，兩半的 Worker 寫的紀錄各在自己目錄的 `worker.log`。帶 `IAMREAL_SCREENS_PHONE=1` 時，過卡頁的每一張截圖另外拍一張 390 寬的 `<名稱>-390.png`，用來比對改動前後在手機上的樣子；CI 不帶，`pnpm screens` 也不收。
 
 ### 訪客頁面、管理後台和設計師後台（`pnpm test:worker`）
 

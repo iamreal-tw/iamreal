@@ -15,9 +15,9 @@ pnpm --dir design/ui test
 
 只跑一個檔：`node --experimental-strip-types --import ./jsx.ts --test test/<檔>.test.ts`；在 `worker/` 是 `--import iamreal-ui/jsx.ts`。
 
-各站各自打包這裡的程式，這個目錄本身不建置。主站的訪客頁和管理後台的外框在伺服器上用 React 輸出 HTML（`worker/src/pages/react.ts`），不送 React 到瀏覽器；後台的帳號顯示管理等頁面在瀏覽器上跑 React（`worker/admin-ui/`）。
+各站各自打包這裡的程式，這個目錄本身不建置。主站的訪客頁和管理後台的外框在伺服器上用 React 輸出 HTML（`worker/src/pages/react.ts`），不送 React 到瀏覽器；後台的帳號顯示管理等頁面和網頁的過卡頁在瀏覽器上跑 React（`worker/admin-ui/`、`web/src/ui/`）。
 
-元件用到的 Tailwind class 由 `tailwind.ts` 編出：它從一個站的程式找出引用了哪些元件，只編那些元件的 class，用這裡的主題（`src/theme.css`）。主站的訪客頁由 `worker/scripts/ui-css.ts` 編進 `worker/site/pages.css` 最後的一段；管理後台和設計師後台的審核頁由 `worker/scripts/admin-assets.ts` 編成 `worker/src/admin/utilities.ts`，接在 `/admin/admin.css` 後面。改了元件的 class 之後，在 `worker/` 跑一次這兩支程式，和元件一起提交。
+元件用到的 Tailwind class 由 `tailwind.ts` 編出：它從一個站的程式找出引用了哪些元件，只編那些元件的 class，用這裡的主題（`src/theme.css`）。主站的訪客頁由 `worker/scripts/ui-css.ts` 編進 `worker/site/pages.css` 最後的一段；管理後台和設計師後台的審核頁由 `worker/scripts/admin-assets.ts` 編成 `worker/src/admin/utilities.ts`，接在 `/admin/admin.css` 後面。改了元件的 class 之後，在 `worker/` 跑一次這兩支程式，和元件一起提交。網頁的過卡頁的建置（`web/vite.config.ts` 的 `sharedComponentsCss`）在每次建置時編這裡所有元件的 class，不必另外提交。
 
 ## 程式裡讀不出來的事
 

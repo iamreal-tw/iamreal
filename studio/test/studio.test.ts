@@ -16,6 +16,7 @@ import { cardImagePng } from "../../worker/src/pages/card-image.ts";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { confirmRegistration, registrationCode } from "./registration.ts";
 import { STUDIO_ROUTES } from "../src/routes.ts";
+import { WORKS_MOST } from "../src/work.ts";
 import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness.ts";
 
 /** Every route of the studio, as `<method> <path>`: the table of src/routes.ts, written out again. */
@@ -297,18 +298,26 @@ test("the guidelines outline links to keyboard-focusable headings for each topic
   const items = [...outline.matchAll(/<a href="#([a-z-]+)">([^<]+)<\/a>/g)].map(([, id, label]) => [id, label]);
   assert.deepEqual(items, [
     ["quick-start", "快速開始"],
-    ["content", "內容和信任"],
+    ["welcome", "歡迎的作品"],
+    ["content", "內容規範"],
+    ["legibility", "字和記號要看得清楚"],
+    ["contrast", "對比"],
+    ["appearance", "字色與漸層"],
+    ["review", "送審和審查"],
+    ["examples", "正反例"],
+    ["templates", "樣板和小卡"],
+    ["small-cards", "小卡的兩種顯示方式"],
     ["technical", "技術規格"],
     ["canvas-spec", "畫布"],
     ["text-area", "文字範圍"],
-    ["contrast", "對比"],
-    ["appearance", "字色與漸層"],
     ["output", "輸出格式"],
-    ["creative", "創作建議"],
-    ["small-cards", "小卡的兩種顯示方式"],
   ]);
   for (const [id, label] of items) assert.match(page, new RegExp(`<h[23] id="${id}" tabindex="-1">${label}</h[23]>`));
   assert.match(page, /<table[^>]*>[\s\S]*<th scope="row">伺服器接收的圖檔<\/th><td>2022 × 1276 像素的 PNG，最大 12 MiB<\/td>/);
+  // The examples table has two equal columns, without row headers.
+  assert.match(page, /<tr><td>老街的招牌是街景的一部分<\/td><td>招牌寫著簡體字<\/td><\/tr>/);
+  // The guidelines state the same limit of unlisted works as the studio enforces.
+  assert.ok(page.includes(`最多有 ${WORKS_MOST} 件還沒上架的作品`));
 });
 
 test("quick start links directly to the six existing template files", async () => {
