@@ -763,7 +763,7 @@ export const STUDIO_DEPLOY_JOBS: YamlMap = {
 };
 
 const siteSecrets = {
-  web: ["CLOUDFLARE_ACCOUNT_ID"], // The test environment supplies the Worker and R2 credentials.
+  web: ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN_TEST", "R2_PROVING_KEYS_ACCESS_KEY_ID_TEST", "R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST"],
   studio: ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN_STUDIO_TEST"],
 };
 type TestSite = keyof typeof siteSecrets;
@@ -1294,6 +1294,9 @@ export const SECRET_LINES: readonly string[] = [
   "deploy-test.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
   "deploy-verified-test.yml:    secrets:",
   "deploy-verified-test.yml:      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+  "deploy-verified-test.yml:      CLOUDFLARE_API_TOKEN_TEST: ${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}",
+  "deploy-verified-test.yml:      R2_PROVING_KEYS_ACCESS_KEY_ID_TEST: ${{ secrets.R2_PROVING_KEYS_ACCESS_KEY_ID_TEST }}",
+  "deploy-verified-test.yml:      R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST: ${{ secrets.R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST }}",
   "deploy-verified-test.yml:    secrets:",
   "deploy-verified-test.yml:      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
   "deploy-verified-test.yml:      CLOUDFLARE_API_TOKEN_STUDIO_TEST: ${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}",

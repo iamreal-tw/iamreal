@@ -43,8 +43,13 @@ jobs:
     uses: ./.github/workflows/deploy-test.yml
     with:
       verified_sha: ${{ needs.plan.outputs.sha }}
+    # GitHub requires the caller to pass even environment-only names.
+    # The deploy job selects the test environment inside deploy-test.yml.
     secrets:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN_TEST: ${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}
+      R2_PROVING_KEYS_ACCESS_KEY_ID_TEST: ${{ secrets.R2_PROVING_KEYS_ACCESS_KEY_ID_TEST }}
+      R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST: ${{ secrets.R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST }}
 
   # The studio binds to the back end. Publish the service before its client.
   studio:
