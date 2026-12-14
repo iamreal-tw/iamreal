@@ -23,6 +23,7 @@ import {
   ANDROID_FLOW_INPUT_SCRIPT,
   ANDROID_FLOW_INPUTS,
   ANDROID_FLOW_PARTS,
+  ANDROID_FLOW_PATHS,
   ANDROID_FLOW_SCRIPTS,
   ANDROID_SDK_PARTS,
   CACHE_MODE,
@@ -1765,11 +1766,20 @@ test("the Gradle build key covers the actual toolchain and tracked inputs, not r
   git("init", "--quiet");
   const key = () => execFileSync("python3", [gradleCacheScript, "key"], { cwd, env, encoding: "utf8" }).trim();
   const tracked = [
-    "android/app/src/main/Main.kt", "android/gradle/wrapper/gradle-wrapper.properties", "android/build.gradle.kts",
+    "android/app/src/main/kotlin/tw/iamreal/app/MainActivity.kt", "android/gradle/wrapper/gradle-wrapper.properties", "android/build.gradle.kts",
     "android/app/build.gradle.kts", "android/ci-cache.init.gradle", "android/gradle/verification-metadata.xml",
-    "android/jni/core.c", "device-core/prover/src/lib.rs", "device-core/prover/native/build-gmp.sh",
+    "android/jni/iamreal_device_core_jni.c", "device-core/prover/src/lib.rs", "device-core/prover/native/build-gmp.sh",
     "circuits/card-proof/artifacts.sha256", "circuits/card-proof/witness-cpp.sha256", ".github/workflows/cache.yml",
+    "android/gradlew", "android/gradle.properties", "android/settings.gradle.kts", "android/gradle-cache.py",
+    "android/build-native.sh", "android/native-cache.py", "android/install-ci-host-deps.sh", "circuits/sha256.sh",
+    "spec/vectors/poseidon7-t3.txt", "spec/vectors/poseidon7-t4.txt", "design/fonts/GenRyuMin2TW-B.otf",
+    "design/motion/hang.json", "design/copy/app.json", "design/copy/card-proof.json",
+    "design/screens/proof-og-image.png", ".github/workflows/gradle-retry.sh",
   ];
+  for (const file of tracked) {
+    assert.ok(existsSync(join(REPO, file)), file);
+    for (const paths of [CHECK_PATHS.android!, ANDROID_FLOW_PATHS]) assert.ok(matchesPaths(paths, file), file);
+  }
   const toolchain = ["release", "ndk/29.0.14206865/source.properties", "platforms/android-36/source.properties", "build-tools/36.0.0/source.properties"];
   const put = (file: string, value: string) => {
     mkdirSync(dirname(join(cwd, file)), { recursive: true });
@@ -1786,6 +1796,10 @@ test("the Gradle build key covers the actual toolchain and tracked inputs, not r
     assert.notEqual(key(), original, file);
     put(file, "original");
   }
+  git("rm", "--cached", "android/gradle.properties");
+  const incomplete = spawnSync("python3", [gradleCacheScript, "key"], { cwd, env, encoding: "utf8" });
+  assert.notEqual(incomplete.status, 0);
+  assert.equal(incomplete.stdout, "");
 });
 
 test("a Gradle build archive exposes no task outputs until the entire key and all files verify (#1648)", (t) => {

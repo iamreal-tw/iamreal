@@ -16,7 +16,7 @@ def key():
     # Include modes, names and Git blob hashes. Restored Cargo targets and
     # other untracked files must not distinguish the APK and JVM readers.
     tracked = subprocess.check_output([
-        "git", "ls-files", "--stage", "-z", "--",
+        "git", "ls-files", "--stage", "--error-unmatch", "-z", "--",
         "android/app", "android/gradle", "android/gradlew", "android/gradle.properties",
         "android/build.gradle.kts", "android/settings.gradle.kts", "android/ci-cache.init.gradle",
         "android/gradle-cache.py", "android/jni", "android/build-native.sh", "android/native-cache.py",
@@ -24,7 +24,7 @@ def key():
         "spec/vectors/poseidon7-t3.txt", "spec/vectors/poseidon7-t4.txt",
         "design/fonts", "design/motion", "design/copy/app.json", "design/copy/card-proof.json",
         "design/screens/proof-og-image.png", ".github/workflows/cache.yml",
-        ".github/workflows/checks.yml", ".github/workflows/android-flow.yml", ".github/workflows/gradle-retry.sh",
+        ".github/workflows/gradle-retry.sh",
     ])
     sdk = Path(os.environ["ANDROID_HOME"])
     inputs = [

@@ -665,18 +665,6 @@ jobs:
       - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
         id: time-native-gmp-arm64-v8a
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: gradle-build
-        if: steps.gradle-key.outputs.key != ''
-        timeout-minutes: 2
-        continue-on-error: true
-        with:
-          path: ${{ runner.temp }}/gradle-build-archive
-          key: ${{ steps.gradle-key.outputs.key }}
-      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" gradle-build
-        if: always() && steps.time-native-gmp-arm64-v8a.outcome == 'success'
-        env:
-          RESTORE: ${{ toJSON(steps.gradle-build) }}
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: native-gmp-arm64-v8a
         if: steps.native-keys.outputs.gmp-arm64-v8a != ''
         timeout-minutes: 1
@@ -746,6 +734,18 @@ jobs:
         if: always() && steps.time-native-gmp-arm64-v8a.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.circuit-witness) }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: gradle-build
+        if: steps.gradle-key.outputs.key != ''
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/gradle-build-archive
+          key: ${{ steps.gradle-key.outputs.key }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" gradle-build
+        if: always() && steps.time-native-gmp-arm64-v8a.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.gradle-build) }}
       - name: Check tracked checkout files after restoring circuit artifacts
         id: circuit-checkout
         run: changes=$(git status --porcelain --untracked-files=no) && if [ -z "$changes" ]; then echo "clean=true" >> "$GITHUB_OUTPUT"; else printf '%s\n' "Circuit cache rejected because tracked checkout files changed." "$changes"; git restore --source=HEAD --staged --worktree -- .; fi
@@ -853,18 +853,6 @@ jobs:
       - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
         id: time-circuit-pk
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: gradle-build
-        if: steps.gradle-key.outputs.key != ''
-        timeout-minutes: 2
-        continue-on-error: true
-        with:
-          path: ${{ runner.temp }}/gradle-build-archive
-          key: ${{ steps.gradle-key.outputs.key }}
-      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" gradle-build
-        if: always() && steps.time-circuit-pk.outcome == 'success'
-        env:
-          RESTORE: ${{ toJSON(steps.gradle-build) }}
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: circuit-pk
         timeout-minutes: 5
         continue-on-error: true
@@ -886,6 +874,18 @@ jobs:
         if: always() && steps.time-circuit-pk.outcome == 'success'
         env:
           RESTORE: ${{ toJSON(steps.circuit-witness) }}
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: gradle-build
+        if: steps.gradle-key.outputs.key != ''
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/gradle-build-archive
+          key: ${{ steps.gradle-key.outputs.key }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" gradle-build
+        if: always() && steps.time-circuit-pk.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.gradle-build) }}
       - name: Check tracked checkout files after restoring circuit artifacts
         id: circuit-checkout
         run: changes=$(git status --porcelain --untracked-files=no) && if [ -z "$changes" ]; then echo "clean=true" >> "$GITHUB_OUTPUT"; else printf '%s\n' "Circuit cache rejected because tracked checkout files changed." "$changes"; git restore --source=HEAD --staged --worktree -- .; fi
