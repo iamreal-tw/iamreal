@@ -1,6 +1,6 @@
 ## 回饋
 
-網站送來的回饋（ADR-0041，[#610](https://github.com/iamreal-tw/iamreal/issues/610)）：`POST /api/v1/feedback`，介面寫在 [`docs/api/feedback.md`](../../docs/api/feedback.md)。程式在 [`src/feedback.ts`](../src/feedback.ts)，表單頁是 [`src/pages/feedback.ts`](../src/pages/feedback.ts)，表單頁的程式檔 `site/feedback.js` 由 [`scripts/site-files.ts`](../scripts/site-files.ts) 從 [`feedback/form.js`](../feedback/form.js) 和 `protocol/` 的兩個檔寫出（[頁面和檔案](pages-and-files.md#頁面和檔案)）。截圖從 [#613](https://github.com/iamreal-tw/iamreal/issues/613) 起收；兩個 app 是 #608 的其他子票。維護者在[管理後台](admin.md#管理後台)看回饋和截圖、標處理狀態。
+網站送來的回饋（ADR-0041，[#610](https://github.com/iamreal-tw/iamreal/issues/610)）：`POST /api/v1/feedback`，介面寫在 [`docs/api/feedback.md`](../../docs/api/feedback.md)。程式在 [`src/feedback.ts`](../src/feedback.ts)，表單頁是 [`src/pages/feedback.tsx`](../src/pages/feedback.tsx)，表單頁的程式檔 `site/feedback.js` 由 [`scripts/site-files.ts`](../scripts/site-files.ts) 從 [`feedback/form.js`](../feedback/form.js) 和 `protocol/` 的兩個檔寫出（[頁面和檔案](pages-and-files.md#頁面和檔案)）。截圖從 [#613](https://github.com/iamreal-tw/iamreal/issues/613) 起收；兩個 app 是 #608 的其他子票。維護者在[管理後台](admin.md#管理後台)看回饋和截圖、標處理狀態。
 
 收什麼、存在哪裡寫在 [`src/feedback.ts`](../src/feedback.ts) 開頭，測試在 [`test/feedback.test.ts`](../test/feedback.test.ts)。外部檢查（`test/outside-check.ts`）比對資料網域的 `feedback/oldest.json` 的那一行，2026-11-29 測試網站上的檔出現之後打開（`FEEDBACK_CHECKED`）。
 

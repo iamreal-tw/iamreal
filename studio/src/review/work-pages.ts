@@ -10,7 +10,8 @@ import { facePageAddress } from "../setting.ts";
 import { RETURN_RULES } from "../guidelines.ts";
 import { CURATION_DIRECTION, allowedSubjects, earlierTerms, type InReview, mayApprove, REASON_MOST, type ReviewRefusal, type Topics } from "../work.ts";
 import { subjectBoxes } from "../subject-boxes.ts";
-import { WORK_PROBLEMS, checked, listingResult, previews } from "../work-pages.ts";
+import { previews } from "../work-editor.tsx";
+import { WORK_PROBLEMS, checked, listingResult } from "../work-pages.ts";
 import { type ReviewSite, minuteOf, page } from "./pages.ts";
 
 const RETURN_INSTRUCTION = "請勾選至少一項理由，或填寫補充說明。";
@@ -122,7 +123,7 @@ const EARLIER_TERMS = "設計師送審時同意的投稿條款不是現行的版
 
 /** A work in review (`GET /admin/works/<ID>`). Both forms carry the revision that is shown: what is approved or returned is what was seen. */
 
-export function reviewWorkPage(site: ReviewSite, found: InReview, problem: ReviewWorkProblem | { readonly refused: ReviewRefusal } | null = null, typed: ReviewTyped = { subjects: found.work.subjects, code: "", reason: "" }, topics: Topics = null): Promise<string> {
+export async function reviewWorkPage(site: ReviewSite, found: InReview, problem: ReviewWorkProblem | { readonly refused: ReviewRefusal } | null = null, typed: ReviewTyped = { subjects: found.work.subjects, code: "", reason: "" }, topics: Topics = null): Promise<string> {
   const { work } = found;
   const at = `/admin/works/${work.id}`;
   const seen = html`<input type="hidden" name="revision" value="${work.revision}">`;
@@ -142,7 +143,7 @@ ${found.link === null ? html`` : html`<dt>署名的連結</dt>
 </dl>
 <section>
 ${checked(work)}
-${previews(work, at)}
+${await previews(work, at)}
 <figure>
 <a href="${at}/picture.png"><img src="${at}/picture.png" alt="這件作品的圖檔" width="${FACE_WIDTH}" height="${FACE_HEIGHT}"></a>
 <figcaption class="note">設計師上傳的圖，點選可以看原尺寸</figcaption>

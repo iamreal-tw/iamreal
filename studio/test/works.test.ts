@@ -112,8 +112,10 @@ function chunksOf(file: Uint8Array): string[] {
 const rounded = (contrasts: readonly BlockContrast[]): unknown[] => contrasts.map((c) => [c.block, c.account, c.contrast.toFixed(6)]);
 const READ = "卡上的字和記號都清楚，和後面的圖的對比都達到 3 以上。";
 const NOT_READ = "下列的字或記號不清楚";
-const selectedAppearance = (page: string): string | undefined =>
-  /name="appearance" value="([^"]+)" form="work-editor" checked/.exec(page)?.[1];
+/** The editor's radio button of an appearance that is checked, whatever the order of its attributes (React writes them in its own). */
+const checkedAppearance = (value = '[^"]+'): RegExp =>
+  new RegExp(`<input(?=[^>]*name="appearance")(?=[^>]*form="work-editor")(?=[^>]* checked)[^>]*value="(${value})"[^>]*>`);
+const selectedAppearance = (page: string): string | undefined => checkedAppearance().exec(page)?.[1];
 
 describe("a work", () => {
   test("first upload saves the least shade needed for both the first view and reload", async () => {
@@ -171,7 +173,7 @@ describe("a work", () => {
       const page = await (await get(path, alice)).text();
       assert.equal(selectedAppearance(page), "ink");
       const pixels = await readPng(file, FACE_WIDTH, FACE_HEIGHT);
-      const choices = [...page.matchAll(/name="appearance" value="([^"]+)"[^>]*>[\s\S]*?<span class="appearance-result">([^<]+)<\/span>/g)];
+      const choices = [...page.matchAll(/<input(?=[^>]*name="appearance")[^>]*value="([^"]+)"[^>]*>[\s\S]*?<span class="appearance-result">([^<]+)<\/span>/g)];
       assert.deepEqual(choices.map(([, choice]) => choice), ["none", "light", "standard", "deep", "ink"]);
       for (const [, choice, result] of choices) {
         const face = { ...FACE, ink: choice === "ink" ? "dark" : "light", shade: choice === "ink" ? "none" : choice } as PictureFace;
@@ -202,7 +204,7 @@ describe("a work", () => {
     assert.doesNotMatch(csp, /unsafe-/);
     const initial = await editorResponse.text();
     assert.match(initial, /id="work-save-status"[^>]*>已儲存<\/p>/);
-    assert.match(initial, /<button type="submit">下一步<\/button>/);
+    assert.match(initial, /<button [^>]*type="submit"[^>]*>下一步<\/button>/);
     const save = (revision: number, fields: Record<string, string>) =>
       post(path, { revision: String(revision), ...fields }, alice, { ...SAME, Accept: "application/json" });
     const first = await save(1, { name: "百合", ink: "light", shade: "none" });
@@ -225,7 +227,7 @@ describe("a work", () => {
     assert.deepEqual(clear.frames, { short: "", long: "" });
     const editor = await (await get(path, alice)).text();
     assert.match(editor, /<h1>百合<\/h1>/);
-    assert.match(editor, /name="appearance" value="ink" form="work-editor" checked/);
+    assert.match(editor, checkedAppearance("ink"));
     assert.doesNotMatch(editor, />儲存<|舊分頁/);
     const tooLong = "花".repeat(41);
     const refused = await post(path, { name: tooLong, ink: "dark", subject: "plants" }, alice, SAME);
@@ -290,16 +292,16 @@ describe("a work", () => {
     const copy = await readPng(await pageCopyOf(await readPng(dark, FACE_WIDTH, FACE_HEIGHT)), PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT);
     for (const shade of ["none", "light", "standard", "deep"] as const) {
       assert.equal((await post(path, { name: "", ink: "light", shade }, alice)).status, 303);
-      assert.match(await (await get(path, alice)).text(), new RegExp(`name="appearance" value="${shade}" form="work-editor" checked`));
+      assert.match(await (await get(path, alice)).text(), checkedAppearance(shade));
       const expected = await cardImagePng({ words: checkWords(CHECK_ACCOUNTS[0]), face: { ...FACE, shade }, over: "none", picture: copy });
       assert.deepEqual(await bytesOf(await get(`${path}/short.png`, alice)), expected, shade);
     }
     assert.equal((await post(path, { name: "", ink: "dark", shade: "light" }, alice)).status, 303);
     const ink = await (await get(path, alice)).text();
-    assert.match(ink, /name="appearance" value="ink" form="work-editor" checked/);
-    assert.doesNotMatch(ink, /name="appearance" value="deep" form="work-editor" checked/);
+    assert.match(ink, checkedAppearance("ink"));
+    assert.doesNotMatch(ink, checkedAppearance("deep"));
     assert.equal((await post(path, { name: "", ink: "light" }, alice)).status, 303);
-    assert.match(await (await get(path, alice)).text(), /name="appearance" value="deep" form="work-editor" checked/);
+    assert.match(await (await get(path, alice)).text(), checkedAppearance("deep"));
   });
 
   test("clearing the last visible topic still saves an empty draft when the service then goes away", async () => {
@@ -371,7 +373,7 @@ describe("a work", () => {
     assert.equal((await post(path, [["name", "  海棠花玻璃・夜晚 "], ["ink", "dark"], ["shade", "yes"], ["subject", "plants"], ["subject", "taiwan"]], alice)).status, 303);
     const page = await (await get(path, alice)).text();
     assert.ok(page.includes(READ), "ink words can be read on a light picture");
-    assert.ok(page.includes("<h1>海棠花玻璃・夜晚</h1>") && page.includes('value="ink" form="work-editor" checked'));
+    assert.ok(page.includes("<h1>海棠花玻璃・夜晚</h1>") && checkedAppearance("ink").test(page));
     const details = await (await get(path + "/submit", alice)).text();
     assert.ok(details.includes('value="plants" checked') && details.includes('value="taiwan" checked') && !details.includes('value="food" checked'));
     assert.ok(!Buffer.from(await bytesOf(await get(`${path}/short.png`, alice))).equals(before));
@@ -459,7 +461,7 @@ describe("a work", () => {
     assert.equal(Object.keys(result.appearances).length, 5);
     assert.equal((await get(original, alice)).status, 404);
     const page = await (await get(path, alice)).text();
-    assert.match(page, /value="deep" form="work-editor" checked/);
+    assert.match(page, checkedAppearance("deep"));
     const details = await (await get(path + "/submit", alice)).text();
     assert.match(details, /value="food" checked/);
     assert.match(page, /<h1>百合<\/h1>/);
@@ -886,7 +888,7 @@ test("withdraws a submission without deleting anything the designer needs to edi
   assert.match(await (await get("/", alice)).text(), /草稿，字和記號都清楚/);
   const draft = await (await get(path, alice)).text();
   assert.match(draft, /<h1>海棠花玻璃・夜晚<\/h1>/);
-  assert.match(draft, /name="appearance" value="standard" form="work-editor" checked/);
+  assert.match(draft, checkedAppearance("standard"));
   assert.match(await (await get(path + "/submit", alice)).text(), /name="subject" value="plants" checked/);
   assert.deepEqual(await bytesOf(await get(`${path}/short.png`, alice)), before);
   assert.ok(!(await (await review("/admin/works")).text()).includes(at));
@@ -1381,7 +1383,7 @@ test("a work made before works were submitted is a draft, with all that was kept
   const card = await bytesOf(await get(`${path}/short.png`, alice));
   await studio.beforeSubmissions();
   assert.deepEqual(await stored(), before);
-  assert.match(await (await get(path, alice)).text(), /name="appearance" value="standard" form="work-editor" checked/);
+  assert.match(await (await get(path, alice)).text(), checkedAppearance("standard"));
   assert.deepEqual(await bytesOf(await get(`${path}/short.png`, alice)), card);
   await post(path, { name: "百合", ink: "light", shade: "standard", subject: "plants" }, alice);
   assert.equal((await send(path, AGREED, alice)).status, 303);

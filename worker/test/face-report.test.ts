@@ -5,6 +5,7 @@ import { block, unescapeHtml } from "./copy.ts";
 import { darkPicture } from "./face-pictures.ts";
 import { drawn } from "./feedback-workspace.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
+import { element } from "./pages.ts";
 import { START } from "./records.ts";
 
 const SITE = "https://test.iamreal.tw";
@@ -70,7 +71,9 @@ test("a public face links to feedback with only the face path in the fragment", 
   assert.ok(page.includes(`href="/feedback#${FACE}">${label}</a>`));
   const [back] = block("feedback.md", "從卡面頁打開時");
   const feedback = await (await worker.fetch("/feedback")).text();
-  assert.ok(feedback.includes(`data-face-back hidden><a>${back}</a>`));
+  // The way back to the face, hidden until the script fills its link from the fragment.
+  const way = element(feedback, "p", "data-face-back");
+  assert.deepEqual([way.attributes.has("hidden"), way.inner], [true, `<a>${back}</a>`]);
 });
 
 test("a maintainer can recognize a resend and mark it after checking the current face", async () => {

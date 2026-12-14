@@ -3,8 +3,8 @@ import { after, before, test } from "node:test";
 import { block } from "./copy.ts";
 import { darkPicture, lightPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
-import { designerPage } from "../src/pages/designer.ts";
-import { facePage } from "../src/pages/face.ts";
+import { designerPage } from "../src/pages/designer.tsx";
+import { facePage } from "../src/pages/face-page.tsx";
 
 const FACE = "black-bear";
 const ALICE = "ds-7k2q9fm4";
@@ -67,13 +67,13 @@ test("a designer's face an older line put in a series is shown with the designer
   const old = "s-0ld5er1e";
   const faces = (await worker.faces.now()).faces.map((f) => (f.designer === ALICE ? { ...f, series: old } : f));
   const day = faces.find((f) => f.code === "alice-day")!;
-  const page = String(facePage(day, { faces, stopped: [] }, false, null).content);
+  const page = String((await facePage(day, { faces, stopped: [] }, false, null)).content);
   assert.ok(page.includes(`<h2>${designerFaces}</h2>`) && !page.includes(`<h2>${otherFaces}</h2>`));
   // A stopped face is not one to choose: with the designer's only other one stopped, none is listed (#1690).
-  assert.ok(!String(facePage(day, { faces, stopped: ["alice-night"] }, false, null).content).includes('class="face-related"'));
+  assert.ok(!String((await facePage(day, { faces, stopped: ["alice-night"] }, false, null)).content).includes('class="face-related"'));
   assert.ok(page.includes('href="/faces/alice-night"') && !page.includes('href="/faces/alice-gone"'));
   const hers = faces.filter((f) => f.designer === ALICE && f.unlistedAt === null);
-  const portfolio = String(designerPage({ threads: "alice", faces: hers, series: [{ code: old, designer: ALICE, name: "舊的系列" }] }).content);
+  const portfolio = String((await designerPage({ threads: "alice", faces: hers, series: [{ code: old, designer: ALICE, name: "舊的系列" }] })).content);
   assert.ok(!portfolio.includes("<h2>") && !portfolio.includes("舊的系列"));
   for (const code of ["alice-day", "alice-night"]) assert.ok(portfolio.includes(`href="/faces/${code}"`), code);
 });

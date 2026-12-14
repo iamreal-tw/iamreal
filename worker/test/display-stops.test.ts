@@ -7,7 +7,7 @@ import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "./acces
 import { block, notOnPage, wantLines } from "./copy.ts";
 import { darkPicture } from "./face-pictures.ts";
 import { startWorker, type TestWorker } from "./harness.ts";
-import { CARD_A, CARD_B, cardStarting, wantOwnerSettingsEntry } from "./pages.ts";
+import { CARD_A, CARD_B, cardStarting, element, elements, wantOwnerSettingsEntry } from "./pages.ts";
 import { START, freshProofLog, mustSubmit, publishG3, sub, tw } from "./records.ts";
 import { REVIEW_TERMS_SHA256 } from "../src/studio-listing.ts";
 
@@ -293,18 +293,15 @@ test("a maintainer can set and clear display for an entire Threads account", asy
   assert.doesNotMatch(card, /owner-settings-link|owner-account-|\/threads\/@alice\/settings/);
   const hiddenSettings = await get("/threads/@alice/settings");
   assert.doesNotMatch(hiddenSettings, /value="only" disabled/);
-  assert.match(hiddenSettings, /type="text" data-owner-link/);
-  assert.match(hiddenSettings, /name="scope" value="clear"/);
+  assert.equal(element(hiddenSettings, "input", "data-owner-link").attributes.get("type"), "text");
+  assert.equal(elements(hiddenSettings, "input", 'name="scope"', 'value="clear"').length, 1);
   const choices = block(words, "準備 Threads 私訊");
   const messages = block(words, "準備 Threads 私訊", 1);
   const [emptyLabel] = block(words, "準備 Threads 私訊", 2);
   wantLines(hiddenSettings, [lookupCopy[2]!, ...choices.slice(2, 5), emptyLabel!, choices[10]!, ...messages]);
-  const fallback = /<div data-owner-fallback>\n(.*?)\n<\/div>/s.exec(hiddenSettings)?.[1];
-  assert.deepEqual(fallback?.match(/<blockquote\b[^>]*>[^<]*<\/blockquote>/g), [
-    `<blockquote class="settings-message" data-owner-deny>${messages[0]}</blockquote>`,
-    `<blockquote class="settings-message">${messages[1]}</blockquote>`,
-    `<blockquote class="settings-message" data-owner-clear>${messages[2]}</blockquote>`,
-  ]);
+  const fallback = elements(element(hiddenSettings, "div", "data-owner-fallback").inner, "blockquote", 'class="settings-message"');
+  assert.deepEqual(fallback.map((b) => b.inner), messages);
+  assert.deepEqual(fallback.map((b) => ["data-owner-deny", "data-owner-clear"].filter((a) => b.attributes.has(a))), [["data-owner-deny"], [], ["data-owner-clear"]]);
   assert.doesNotMatch(hiddenSettings, new RegExp(`${CARD_A}|${CARD_B}|class="proof-card`));
   assert.ok(card.includes(`<h1 class="title">${hiddenCardCopy[1]!}</h1>`));
   wantLines(/<ol class="log">[\s\S]*?<\/ol>/.exec(card)![0], [hiddenCardCopy[2]!]);

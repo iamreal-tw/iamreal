@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { block, codeBlocks, readCopy } from "../../worker/test/copy.ts";
 import { TRIAL_SCRIPT } from "../src/trial-script.ts";
-import { trialPage } from "../src/trial.ts";
+import { trialPage } from "../src/trial.tsx";
 
-test("the trial and its browser messages use the copy file", () => {
-  const page = trialPage({ host: "studio.iamreal.tw", site: "iamreal.tw", data: "data.iamreal.tw", mail_from: "no-reply@studio.iamreal.tw" });
+test("the trial and its browser messages use the copy file", async () => {
+  const page = await trialPage({ host: "studio.iamreal.tw", site: "iamreal.tw", data: "data.iamreal.tw", mail_from: "no-reply@studio.iamreal.tw" });
   const copy = codeBlocks(readCopy("studio-trial.md"));
   for (const line of copy.slice(1).flat()) {
     const text = line.replace(/^\[ (.+) \]$|^\[(.+)\]\(網址\)$/, "$1$2");
