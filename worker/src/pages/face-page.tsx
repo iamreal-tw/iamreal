@@ -18,10 +18,11 @@ const BUTTON = buttonVariants({ size: "lg" });
 
 function UseFace({ face, showStores, appHost }: { face: Face; showStores: boolean; appHost: string | null }): ReactElement {
   if (showStores) {
+    const facePath = facePagePath(face.code);
     return (
       <section className="face-use">
         <h2>我也要用這張</h2>
-        {appHost === null ? null : <p><a className={BUTTON} href={`https://${appHost}${facePagePath(face.code)}`}>在 app 中開啟</a></p>}
+        {appHost === null ? null : <p><a className={BUTTON} href={`https://${appHost}${facePath}`}>在 app 中開啟</a></p>}
         <p className="face-stores">
           <a className={BUTTON} href={GOOGLE_PLAY} data-count="download_app_android">前往 Google Play</a>{"\n"}
           <a className={BUTTON} href={APP_STORE} data-count="download_app_ios">前往 App Store</a>
