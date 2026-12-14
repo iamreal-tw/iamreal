@@ -556,6 +556,12 @@ export interface TestWorker {
      * in memory: gone when the object starts again.
      */
     setHashDelay(ms: number): Promise<void>;
+    /**
+     * From now on a rollover reads at most `reads` log files to fix the
+     * redaction prefix, or with null as many as the deployed object (test
+     * build, `PUT /__test/proof-log/shard-reads`). Kept in memory.
+     */
+    setShardReads(reads: number | null): Promise<void>;
     /** How many times the object has hashed a record since it started: more than the submissions it was asked to write, if any was hashed again for another `seq`. */
     hashes(): Promise<number>;
     /**
@@ -1292,6 +1298,10 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
       async setHashDelay(ms) {
         const res = await send("/__test/proof-log/hash-delay", { method: "PUT", body: String(ms) });
         if (res.status !== 204) throw new Error(`setting the wait before a hash: HTTP ${res.status}`);
+      },
+      async setShardReads(reads) {
+        const res = await send("/__test/proof-log/shard-reads", { method: "PUT", body: JSON.stringify(reads) });
+        if (res.status !== 204) throw new Error(`setting the reads of a rollover: HTTP ${res.status}`);
       },
       async hashes() {
         const res = await send("/__test/proof-log/hash-delay");

@@ -11,6 +11,9 @@ interface History {
   kinds: RedactionKind[];
 }
 
+/** What `publicationPrefix` reads of a published account: its platform, and whether it is redacted (it has a commitment). */
+export type ShownAccount = Pick<PublishedAccount, "platform"> & { readonly commitment?: string };
+
 function mismatch(): never {
   throw new Error("redactions");
 }
@@ -56,6 +59,11 @@ export class RedactionLog {
     return this.lines.length;
   }
 
+  /** The account each line names, in the order of the lines. */
+  get accounts(): readonly { readonly seq: number; readonly platform: string }[] {
+    return this.references;
+  }
+
   async prefixHash(count: number): Promise<string> {
     if (!Number.isSafeInteger(count) || count < 0 || count > this.count) mismatch();
     const prefix = count ? this.lines.slice(0, count).join("\n") + "\n" : "";
@@ -73,8 +81,11 @@ export class RedactionLog {
     return pending;
   }
 
-  /** Choose the longest eligible prefix, checking the final spelling for every published account. */
-  async publicationPrefix(records: AsyncIterable<readonly [number, readonly PublishedAccount[]]> | Iterable<readonly [number, readonly PublishedAccount[]]>, previous: number, matchesKind: (seq: number, platform: string, kind: RedactionKind) => boolean): Promise<number> {
+  /**
+   * Choose the longest eligible prefix, checking the final spelling for every published account.
+   * A record may leave out every account that is neither redacted nor named by a line: none of those can change the answer.
+   */
+  async publicationPrefix(records: AsyncIterable<readonly [number, readonly ShownAccount[]]> | Iterable<readonly [number, readonly ShownAccount[]]>, previous: number, matchesKind: (seq: number, platform: string, kind: RedactionKind) => boolean): Promise<number> {
     if (previous === this.count) return previous;
     const targets = new Map<number, Map<string, boolean>>();
     const mismatches = new Set<string>();
