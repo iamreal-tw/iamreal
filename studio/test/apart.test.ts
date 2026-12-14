@@ -52,7 +52,7 @@ describe("the studio's paths", () => {
     assert.deepEqual(PATHS, [
       "/account", "/account/email", "/account/email/code", "/account/delete",
       "/signup", "/threads", "/threads/code", "/copy-registration.js", "/threads/change", "/login", "/login/code", "/logout",
-      "/works/upload", "/works", work, `${work}/picture`, `${work}/delete`, `${work}/submit`, `${work}/topics`, `${work}/series`, `${work}/rename`, `${work}/relist`, `${work}/takedown`, `${work}/withdraw`,
+      "/works/upload", "/works", work, `${work}/picture`, `${work}/delete`, `${work}/submit`, `${work}/topics`, `${work}/rename`, `${work}/relist`, `${work}/takedown`, `${work}/withdraw`,
       `${work}/short.png`, `${work}/long.png`, `${work}/copy.png`, `${work}/original.png`, `${work}/thumbnail.png`,
       "/guidelines", "/guidelines/none.png", "/guidelines/light.png", "/guidelines/standard.png", "/guidelines/deep.png",
       "/guidelines/lily.png", "/guidelines/low-contrast.svg", "/guidelines/assurance.svg", "/studio.css", "/editor.js",
@@ -179,11 +179,10 @@ describe("while a designer signs up, logs in and submits a work", () => {
     await confirmRegistration(studio, session, reviewer);
     await checkCounts(0, 0);
     const upload = await uploadFile(studio, "/works", await darkPicture(),
-      { Cookie: session, Origin: ORIGIN, "Sec-Fetch-Site": "same-origin" }, { series: "new", series_name: "夜色" });
+      { Cookie: session, Origin: ORIGIN, "Sec-Fetch-Site": "same-origin" });
     assert.equal(upload.status, 303);
     const path = upload.headers.get("Location")!;
-    assert.match(await (await studio.fetch("/", { headers: { Cookie: session } })).text(), /<h3>夜色<\/h3>/);
-    assert.deepEqual(await kept(), before, "draft series never reaches the back end");
+    assert.deepEqual(await kept(), before, "a draft never reaches the back end");
     const inQueue = async () => {
       const response = await studio.fetch("/admin/works", { headers: reviewer });
       assert.equal(response.status, 200);

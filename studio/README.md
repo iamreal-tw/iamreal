@@ -75,7 +75,7 @@ pnpm typecheck   # 型別檢查
 | `POST /works/:work/picture` | 換圖（`multipart/form-data`）：`picture`。其他的不變 | 是 |
 | `POST /works/:work/delete` | 刪除自己的草稿或被退回的作品。`confirm` 要是 `yes`，`revision` 要和作品目前的版本相同。`303` 回 `/`，從作品選單刪除時保留 `state` 篩選 | 是 |
 | `GET /works/:work/submit` | 填寫作品資料、閱讀條款和送審。草稿缺項仍可開啟，不能再編輯的作品回作品頁 | |
-| `POST /works/:work/submit` | 送審的 `rights` 和 `agree` 都要是 `yes`，`terms` 是頁面上那一版條款的 SHA-256，`revision` 是頁面上那一版作品。`303` 回它的頁 | 是 |
+| `POST /works/:work/submit` | 送審的 `rights` 和 `agree` 都要是 `yes`，`terms` 是頁面上那一版條款的 SHA-256，`revision` 是頁面上那一版作品；帶 `series` 或 `series_name` 的表單回 `400`。`303` 回它的頁 | 是 |
 | `GET /works/:work/topics` | 本人在架作品目前開放投稿的題材、已選項目和版本 | |
 | `POST /works/:work/topics` | 以 `version` 和一個以上的 `subject` 調整開放題材。重新整理只讀取現況，不再送出 | 是 |
 | `GET /works/:work/rename` | 在架作品的名稱和改名後舊名仍公開的提示 | |

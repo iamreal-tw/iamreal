@@ -10,12 +10,12 @@ const alice = { threads: "alice", email: "alice@example.com", designer: "ds-7k2q
 function work(n: number, state: Work["state"] = "draft"): Work {
   return {
     id: String(n).padStart(32, "0"), name: "百合 " + n, ink: "light", shade: "standard", subjects: ["plants"],
-    contrasts: [], revision: 1, pictureVersion: 1, state, series: null, submitted: null, reason: null, reasonRules: [],
+    contrasts: [], revision: 1, pictureVersion: 1, state, submitted: null, reason: null, reasonRules: [],
     listed: state === "listed" ? { at: 0, code: "d-7k2q9fm4", picture: "faces/art.png" } : null,
   };
 }
 
-test("an empty wall offers templates and upload; one work stays flat; series keep every thumbnail even past twenty", () => {
+test("an empty wall offers templates and upload; the wall is one flat list and keeps every thumbnail even past twenty", () => {
   const empty = deskPage(setting, alice, []);
   for (const entry of ["/account", "/guidelines", "face-template.psd", 'action="/works"']) assert.ok(empty.includes(entry));
   assert.doesNotMatch(empty, /\/designers\//);
@@ -23,17 +23,13 @@ test("an empty wall offers templates and upload; one work stays flat; series kee
   assert.match(sidebar, /<nav>[\s\S]*href="\/account">帳號設定<\/a>[\s\S]*<\/nav>/);
   assert.match(sidebar, /<details class="account-menu">[\s\S]*@alice[\s\S]*action="\/logout"/);
   assert.ok(!sidebar.includes(alice.email) && !sidebar.includes("/threads/change"));
-  const flat = deskPage(setting, alice, [work(1)]);
-  assert.doesNotMatch(flat, /未加入系列/);
+  assert.doesNotMatch(empty, /name="series(_name)?"/);
   for (const count of [20, 25]) {
-    const works = Array.from({ length: count }, (_, i) => ({
-      ...work(i, i > 4 ? "listed" : "draft"),
-      series: i % 2 === 0 ? { id: "0123456789abcdef", name: "花與海" } : null,
-    }));
+    const works = Array.from({ length: count }, (_, i) => work(i, i > 4 ? "listed" : "draft"));
     const home = deskPage(setting, alice, works, null, new Map<string, WallStatus>(works.map(w => [w.id, "listed"])));
     assert.equal(home.match(/\/thumbnail.png/g)?.length, count);
     assert.doesNotMatch(home, /\/(original|short|long).png/);
-    assert.ok(home.includes("花與海") && home.includes("未加入系列"));
+    assert.doesNotMatch(home, /系列/, "the wall has no series headings");
     assert.ok(home.includes("https://iamreal.tw/designers/" + alice.designer));
     assert.ok(home.includes("還沒上架的作品：5 件，最多 10 件。"));
   }

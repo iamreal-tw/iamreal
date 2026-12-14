@@ -898,7 +898,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (form === null) return notForm(asked, ARRANGE);
     const code = (form.get("code") ?? "").trim();
     const name = (form.get("name") ?? "").trim();
-    // The admin makes and names the series of the official faces; a designer's are made as that designer's faces are listed (#771).
+    // The admin makes and names the series, all of them the official faces' (#1697).
     const made = code === "" ? await facesOf(env).makeSeries(OFFICIAL, name) : await facesOf(env).nameSeries(code, name);
     if (made.made) return seeOther(`${ARRANGE}#series`);
     return problem(asked, made.why === "not_written" ? 503 : made.why === "unknown" ? 404 : 400, SERIES_PROBLEMS[made.why], ARRANGE);

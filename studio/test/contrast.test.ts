@@ -15,7 +15,7 @@ function draft(longAccount = 3): Work {
   })));
   return {
     id: "0".repeat(32), name: "百合", ink: "light", shade: "none", subjects: ["plants"],
-    contrasts, revision: 1, pictureVersion: 1, state: "draft", series: null, submitted: null,
+    contrasts, revision: 1, pictureVersion: 1, state: "draft", submitted: null,
     reason: null, reasonRules: [], listed: null,
   };
 }
@@ -52,7 +52,7 @@ test("missingOf requires all twelve readings before accepting contrast", () => {
 
 test("saved previews tolerate null readings and array-like legacy data", () => {
   for (const contrasts of [JSON.parse('[null]'), JSON.parse('{"length":12}')]) {
-    const saved = savedSettings({ ...draft(), contrasts }, [], []);
+    const saved = savedSettings({ ...draft(), contrasts }, []);
     assert.equal(saved.canSubmit, false);
     assert.deepEqual(saved.frames, { short: "", long: "" });
   }
@@ -61,7 +61,7 @@ test("saved previews tolerate null readings and array-like legacy data", () => {
 test("submitted works cannot report passing guidelines with only the short account", () => {
   const work = draft();
   const contrasts = work.contrasts.filter(c => c.account === CHECK_ACCOUNTS[0]);
-  const saved = savedSettings({ ...work, state: "in_review", contrasts }, [], []);
+  const saved = savedSettings({ ...work, state: "in_review", contrasts }, []);
   assert.ok(saved.contrast.includes(block("studio-contrast.md", "固定帳號的對比")[9]!));
   assert.doesNotMatch(saved.contrast, /data-measured-contrast><strong>/);
 });
@@ -98,7 +98,7 @@ test("only five complete failures call for changing the picture. Incomplete resu
   assert.doesNotMatch(result, /data-apply/);
   const incomplete = checked({ ...work, appearanceContrasts: { ...measurements, light: [] } }, true).text;
   assert.ok(incomplete.includes(copy[9]!) && !incomplete.includes(copy[8]!));
-  const missing = savedSettings({ ...work, contrasts: fail.slice(0, -1) }, [], [{ code: "plants", name: "植物", description: "", position: 1 }]);
+  const missing = savedSettings({ ...work, contrasts: fail.slice(0, -1) }, [{ code: "plants", name: "植物", description: "", position: 1 }]);
   assert.equal(missing.canSubmit, false);
   assert.ok(missing.contrast.includes(copy[9]!));
 });

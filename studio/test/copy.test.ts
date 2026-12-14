@@ -17,7 +17,7 @@ import type { Work } from "../src/work.ts";
 import { TERMS, TERMS_SHA256 } from "../src/terms.ts";
 import { type WallStatus, TEMPLATE, WORK_PROBLEMS, deskPage, listingResult, savedPicture, savedSettings, submitPage, workPage } from "../src/work-pages.ts";
 import { SOURCE_IMAGE_COPY } from "../src/source-image-script.ts";
-import { BATCH_SERIES_COPY, BATCH_UPLOAD_COPY } from "../src/batch-upload-copy.ts";
+import { BATCH_UPLOAD_COPY } from "../src/batch-upload-copy.ts";
 import { DECISION_COPY } from "../src/review/decisions.ts";
 import { REVIEW_PROBLEMS, designersPage, registrationsPage, reviewProblemPage, unreadListPage } from "../src/review/pages.ts";
 import { REVIEW_WORK_PROBLEMS, refusedSays, reviewWorkPage, reviewWorksPage } from "../src/review/work-pages.ts";
@@ -58,9 +58,6 @@ test("the batch upload interface uses the copy file's words", () => {
   const examples: Record<string, string> = { file: "夜色.png", drafts: "2", today: "30", saved: "2" };
   assert.deepEqual(Object.values(BATCH_UPLOAD_COPY).map(line => line.replace(/\{(\w+)\}/g, (_match, key) => examples[key]!)),
     block(COPY, "一次上傳多張卡面"));
-  assert.deepEqual(Object.values(BATCH_SERIES_COPY).map(line => line.replace("{series}", "夜色")), block(COPY, "整批選擇系列"));
-  const literal = deskPage(SETTING, ALICE, [work({ series: { id: "7".repeat(16), name: "夜色 $&" } })]);
-  assert.ok(literal.includes('aria-label="在「夜色 $&amp;」系列中新增作品"'));
 });
 
 test("the sign-up page is the copy file's", () => {
@@ -143,7 +140,6 @@ const work = (more: Partial<Work> = {}, faint: Partial<Record<string, number>> =
   revision: 1,
   pictureVersion: 1,
   state: "draft",
-  series: null,
   submitted: null,
   reason: null,
   reasonRules: [],
@@ -151,7 +147,7 @@ const work = (more: Partial<Work> = {}, faint: Partial<Record<string, number>> =
   ...more,
 });
 /** What a work of the copy file's example is once it is listed: on the 5th in Taiwan, which was the 4th in UTC. */
-const LISTED_WORK = { state: "listed", series: { id: "0123456789abcdef", name: "海棠花玻璃" }, subjects: ["taiwan", "plants"], submitted: 0, listed: { at: Date.UTC(2026, 11, 4, 17), code: "d-7k2q9fm4", picture: "faces/3f9a6c0e5b7d18249a0c4e6f7b8d1a2c5e3f4a6b7c8d9e0f1a2b3c4d5e6f7a8b.png" } } as const;
+const LISTED_WORK = { state: "listed", subjects: ["taiwan", "plants"], submitted: 0, listed: { at: Date.UTC(2026, 11, 4, 17), code: "d-7k2q9fm4", picture: "faces/3f9a6c0e5b7d18249a0c4e6f7b8d1a2c5e3f4a6b7c8d9e0f1a2b3c4d5e6f7a8b.png" } } as const;
 /** The copy file's lines of the check that did not pass. */
 const FAINT = "右上角的日期後面的圖太亮，白色的字讀不清楚（對比 2.41，要 3 以上）。";
 
@@ -177,8 +173,7 @@ test("the wall, filters, empty states and delete menu follow the copy file", () 
   const sidebar = home.split('<aside class="desk-side">')[1]!.split("</aside>")[0]!;
   assert.equal(textOf(sidebar), shown(block(COPY, "作品管理側欄")));
   for (const line of [...block(COPY, section), ...block(COPY, section, 2)]) assert.ok(text.includes(shown([line])), line);
-  const [empty, noMatch, noSeries] = block(COPY, section, 3);
-  assert.ok(text.includes(noSeries!));
+  const [empty, noMatch] = block(COPY, section, 3);
   assert.ok(textOf(deskPage(SETTING, ALICE, [])).includes(empty!));
   assert.ok(textOf(deskPage(SETTING, ALICE, drafts, null, undefined, "returned")).includes(noMatch!));
   const [label, ...filters] = block(COPY, section, 4);
@@ -204,6 +199,8 @@ test("the canvas opens work details even before the name and topics are chosen",
   const details = submitPage(SETTING, draft);
   assert.ok(details.includes('id="name"') && details.includes('id="work-subjects"'));
   assert.ok(details.includes('class="preview-mark"') && details.includes('disabled>送審'));
+  // Works are in no series (#1697): neither the editor nor the upload form asks for one.
+  for (const page of [canvas, details, deskPage(SETTING, ALICE, [])]) assert.doesNotMatch(page, /name="series(?:_name)?"/);
 });
 
 test("the submission action gives the actual topic problem", () => {
@@ -284,7 +281,7 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
 
 test("what the list and the page of a work say of its state is the copy file's", () => {
   const states = block(COPY, "設計師的作品", 1);
-  const submitted = { series: { id: "0123456789abcdef", name: "海棠花玻璃" }, subjects: ["taiwan", "plants"], submitted: 0 } as const;
+  const submitted = { subjects: ["taiwan", "plants"], submitted: 0 } as const;
   const inReview = work({ ...submitted, state: "in_review" });
   const returned = work({ ...submitted, state: "returned", reason: "右上角的「第 N 張」後面的花太密。" });
   const approved = work({ ...submitted, state: "approved" });
@@ -333,7 +330,7 @@ test("what the list and the page of a work say of its state is the copy file's",
   assert.ok(textOf(returnBox).endsWith(said(6)));
   const preview = /<div class="work-preview desktop-only">([\s\S]*?)<div class="previews/.exec(citedPage)![1]!;
   assert.ok(!textOf(preview).includes(said(6)));
-  assert.ok(textOf(workPage(SETTING, work({ ...submitted, series: null, state: "approved" }))).includes("系列不屬於任何系列"));
+  assert.ok(!approvedPage.includes("<dt>系列</dt>"), "a submitted work's details have no series");
   // What a draft lacks before it is submitted.
   assert.ok(textOf(submitPage(SETTING, work({ name: "", subjects: [] }, { signed: 2 }), null, { topics: originalTopics })).includes(said(3)));
 });
@@ -348,7 +345,7 @@ test("the page that submits a work is the copy file's, with the terms of design/
     '<input type="checkbox" name="agree" value="yes" required>',
   ]);
   assert.ok(page.includes(`<h1>${copy[0]}</h1>`));
-  const saved = savedSettings(work(), [], originalTopics);
+  const saved = savedSettings(work(), originalTopics);
   assert.equal(saved.submissionTitle, copy[0]);
   for (const result of [saved, savedPicture(work(), originalTopics)]) assert.ok(!("submit" in result));
   assert.ok(textOf(page).includes(copy[0]! + "已儲存"));
@@ -475,7 +472,7 @@ test("first listing, current availability and disclosure of reasons use the copy
   const section = "單件作品的上架結果";
   const [time, listed, unlisted, designer, ...reasons] = block(COPY, section);
   const at = "2026-12-05T00:00:00Z";
-  const receipt = { result: "written", first: { ...LISTED_WORK.listed, at, series: null }, version: 1 } as const;
+  const receipt = { result: "written", first: { ...LISTED_WORK.listed, at }, version: 1 } as const;
   const down = { state: "unlisted", at, canRestore: false } as const;
   assert.equal(textOf(listingResult({ ...receipt, current: { state: "listed", at, canRestore: false } }).text), time! + listed);
   assert.equal(textOf(listingResult({ ...receipt, current: { ...down, by: "designer", reason: "requested" } }).text), time! + designer);
@@ -555,7 +552,7 @@ test("the registration, name change and empty queues use the copy file", async (
 });
 
 /** The work of the copy file's example, in review since the sign-up's time. */
-const IN_REVIEW = { work: work({ state: "in_review", submitted: SIGNED_UP, series: { id: "0123456789abcdef", name: "海棠花玻璃" } }), email: "alice@example.com", credit: "@alice", link: null };
+const IN_REVIEW = { work: work({ state: "in_review", submitted: SIGNED_UP }), email: "alice@example.com", credit: "@alice", link: null };
 
 test("the review pages of works are the copy file's, with one and with none, and what was not filled in is its list", async () => {
   assert.equal(textOf(await reviewWorksPage(SETTING, [IN_REVIEW])), reviewBar() + shown(block(COPY, REVIEW, 3)));
@@ -574,8 +571,9 @@ test("the review pages of works are the copy file's, with one and with none, and
   assert.deepEqual(Object.values(REVIEW_WORK_PROBLEMS), block(COPY, REVIEW, 7));
   assert.ok(textOf(await reviewWorkPage(SETTING, { ...IN_REVIEW, work: { ...IN_REVIEW.work, terms: "0".repeat(64) } }, null, undefined, originalTopics)).includes(block(COPY, REVIEW, 8)[0]!));
   assert.deepEqual((["code_taken", "unlisted", "picture_taken", "categories", "credit"] as const).map(refusedSays), block(COPY, REVIEW, 9));
-  assert.ok(textOf(await reviewWorkPage(SETTING, IN_REVIEW, { refused: "code_taken" })).includes(`海棠花玻璃・夜晚${refusedSays("code_taken")}系列`));
-  assert.ok(textOf(await reviewWorkPage(SETTING, IN_REVIEW, "reason")).includes(`海棠花玻璃・夜晚${REVIEW_WORK_PROBLEMS.reason}系列`));
+  assert.ok(textOf(await reviewWorkPage(SETTING, IN_REVIEW, { refused: "code_taken" })).includes(`海棠花玻璃・夜晚${refusedSays("code_taken")}`));
+  assert.ok(textOf(await reviewWorkPage(SETTING, IN_REVIEW, "reason")).includes(`海棠花玻璃・夜晚${REVIEW_WORK_PROBLEMS.reason}`));
+  assert.ok(!(await reviewWorkPage(SETTING, IN_REVIEW, null, undefined, originalTopics)).includes("<dt>系列</dt>"), "the review page has no series");
 });
 
 test("what the review pages say was not changed is the copy file's list, each line once, on the page of its title", async () => {

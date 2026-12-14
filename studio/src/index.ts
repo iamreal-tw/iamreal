@@ -823,7 +823,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const { request, env } = asked;
     const accounts = accountsOf(env);
     const form = await formOf(request);
-    if (form === null) return text(400, "bad request\n");
+    // An old form that still carries a series is refused (#1697).
+    if (form === null || form.has("series") || form.has("series_name")) return text(400, "bad request\n");
     if (work.state === "publishing") {
       if (form.has("action") && form.size !== 2) return text(400, "bad request\n");
       return seeOther(workAddress(work.id));

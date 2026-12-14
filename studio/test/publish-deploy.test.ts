@@ -43,17 +43,17 @@ async function checkTakedown(dir: string) {
     const { default: studio } = await import(join(dir, "index.js"));
     const id = "a".repeat(32), designer = "ds-7k2q9fm4", sha256 = "b".repeat(64);
     const code = "d-7k2q9fm4", at = "2026-12-04T17:00:00Z", picture = "faces/" + sha256 + ".png";
-    const work = { id, name: "黑熊", state: "listed", ink: "light", shade: "none", series: null,
+    const work = { id, name: "黑熊", state: "listed", ink: "light", shade: "none",
       subjects: ["plants"], contrasts: [], pictureVersion: 1, revision: 2, reason: null, reasonRules: [], submitted: 0, listed: { code, picture, at: Date.parse(at) } };
     const owner = {
       accountOf: () => ({ designer, threads: "alice" }), work: () => work, works: () => [work],
-      pendingRelist: () => null, pendingRename: () => null, pendingSeries: () => null,
+      pendingRelist: () => null, pendingRename: () => null,
       listingQuery: () => ({ id, designer, code, at, sha256 }),
     };
     const env = {
       ...VARS, ACCOUNTS: { get: () => owner, idFromName: () => "accounts" },
       BACK_END: {
-        listingStatus: () => ({ result: "written", first: { code, at, picture, series: null }, version: 1,
+        listingStatus: () => ({ result: "written", first: { code, at, picture }, version: 1,
           current: { state: "listed", at, canRestore: false } }),
         proofsUsingFace: () => ({ listedAt: at, proofs: [] }), topics: () => [],
       },

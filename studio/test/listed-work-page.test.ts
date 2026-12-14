@@ -7,11 +7,11 @@ import { topicsPage } from "../src/listed-topics.ts";
 import type { Work } from "../src/work.ts";
 
 const setting = { host: "test-studio.iamreal.tw", site: "test.iamreal.tw", data: "test-data.iamreal.tw", mail_from: "no-reply@example.com" };
-const first = { code: "d-7k2q9fm4", at: "2026-12-04T17:00:00Z", picture: `faces/${"a".repeat(64)}.png`, series: "s-7k2q9fm4" };
+const first = { code: "d-7k2q9fm4", at: "2026-12-04T17:00:00Z", picture: `faces/${"a".repeat(64)}.png` };
 const work: Work = {
   id: "1".repeat(32), name: "海棠花玻璃", ink: "light", shade: "standard", subjects: ["plants"],
   contrasts: CHECK_ACCOUNTS.flatMap(account => WORD_BLOCKS.map(block => ({ account, block, contrast: 9 }))),
-  revision: 4, pictureVersion: 1, state: "listed", series: { id: "2".repeat(16), name: "花與海" },
+  revision: 4, pictureVersion: 1, state: "listed",
   submitted: 0, reason: null, reasonRules: [], listed: { ...first, at: Date.parse(first.at) },
 };
 const listing = { result: "written", first, version: 1, current: { state: "listed", at: first.at, canRestore: false } } as const;
@@ -26,7 +26,7 @@ test("two accounts on one proof link to the same public page and count once", ()
   }
 });
 
-test("the finished work has its current credit, series, topics, first listing and latest relisting, with no editing controls", () => {
+test("the finished work has its current credit, topics, first listing and latest relisting, with no editing controls", () => {
   const current = { ...listing.current, at: "2026-12-09T22:30:00Z" };
   const page = workPage(setting, work, null, {
     listing: { ...listing, version: 3, current }, proofs: [alice], designer: "ds-7k2q9fm4", previewAccount: "alice",
@@ -36,10 +36,11 @@ test("the finished work has its current credit, series, topics, first listing an
   const [credit, latest] = block("studio.md", "已上架作品詳情");
   assert.ok(page.includes(`<dt>${credit}</dt>`));
   assert.ok(page.replace(/<[^>]*>/g, "").includes(latest!));
-  for (const text of [work.name, "花與海", "植物", "2026-12-05 01:00",
+  for (const text of [work.name, "植物", "2026-12-05 01:00",
     'href="https://test.iamreal.tw/faces/d-7k2q9fm4"', 'id="preview-contexts"', 'id="preview-account"', 'class="preview-mark"']) {
     assert.ok(page.includes(text), text);
   }
+  assert.doesNotMatch(page, /\/series"/, "no link to organize series");
   assert.doesNotMatch(page, /id="(?:work-editor|picture-form|picture-history|work-appearance)"|\/delete"/);
 });
 
@@ -114,7 +115,7 @@ test("the current topics replace only the listed view's submission snapshot, wit
     selfUnlist, listing: { ...listing, topics: { ...topics, version } },
   });
   const current = detail(true, topics.version);
-  assert.ok(detail(true, "bad").includes(block("studio-publish.md", "整理系列")[12]!));
+  assert.ok(detail(true, "bad").includes(block("studio.md", "已上架作品詳情").at(-1)!));
   for (const line of [edit, label, none, note]) assert.ok(current.includes(line!), line);
   assert.ok(!current.includes("<dd>plants</dd>"));
   for (const body of [detail(false, topics.version), detail(true, "bad")]) {

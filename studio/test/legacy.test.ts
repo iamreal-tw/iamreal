@@ -165,7 +165,7 @@ const due = "2026-12-22T10:30:00.000Z";
 const original = { code, listedAt, version: 1, receivedAt };
 
 function receipt(request: Record<string, unknown>) {
-  return { code, series: null, at: listedAt, picture: `faces/${request.picture}.png` };
+  return { code, at: listedAt, picture: `faces/${request.picture}.png` };
 }
 
 async function listed(t: TestContext) {
