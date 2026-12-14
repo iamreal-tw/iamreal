@@ -81,6 +81,15 @@ the faces (#736, 定了的, 6 and 7).
   proof, its public display state and the remaining switch count for Threads. Only a matching record sequence permits a
   warning based on the remembered name, in memory until the app exits. Reopening
   the app uses the server's refusal after proof verification.
+- When the phone cannot write that removal, the old name and image are not
+  shown again after a restart (#1305). The app reads the stored proof and
+  image back and counts the removal done only when they match; otherwise iOS
+  deletes the file, and Android deletes the preferences, or, when they can
+  be neither replaced nor deleted, writes the reason alone to another file
+  (`island_proof_stop`), so that the app opened again offline shows the card
+  hidden. The next pull, today's count on the faces page, or card proof that
+  reads the same state writes the removal again; the first write that
+  succeeds deletes that file.
 - One island proof only: when a card proof is done the app keeps the newest
   one, without asking. When it becomes another one, everything of the old
   one is deleted. A card proof done for someone else on the same phone

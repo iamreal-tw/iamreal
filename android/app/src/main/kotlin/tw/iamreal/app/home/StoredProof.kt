@@ -5,9 +5,10 @@ import java.io.File
 
 /**
  * The island proof the phone keeps ([KeptProofs]), in the app's own storage: its values in the preferences
- * `island_proof`, its image in the file `island_proof_card.png` of the app's files. Both are left out of the system's
+ * `island_proof`, its image in the file `island_proof_card.png` of the app's files, and, only while the preferences
+ * could not be written to hide the card, the reason alone in `island_proof_stop` (#1305). All are left out of the system's
  * backups with everything of the app (AndroidManifest.xml: `allowBackup="false"`, res/xml/data_extraction_rules.xml):
- * otherwise a backup made before the phone forgot it would bring it back. Forgotten, neither is left.
+ * otherwise a backup made before the phone forgot it would bring it back. Forgotten, none is left.
  */
 internal class StoredProof(private val context: Context) : KeptStorage {
     private val preferences get() = context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
@@ -43,8 +44,25 @@ internal class StoredProof(private val context: Context) : KeptStorage {
         }
     }
 
+    private val stop = File(context.filesDir, STOP)
+
+    override fun readUnfinishedStop(): String? = try {
+        if (stop.isFile) stop.readText() else null
+    } catch (_: java.io.IOException) {
+        null
+    }
+
+    override fun writeUnfinishedStop(stop: String?) {
+        if (stop == null) {
+            if (this.stop.exists() && !this.stop.delete()) throw java.io.IOException("the unfinished stop could not be removed")
+            return
+        }
+        this.stop.writeText(stop)
+    }
+
     private companion object {
         const val NAME = "island_proof"
         const val IMAGE = "island_proof_card.png"
+        const val STOP = "island_proof_stop"
     }
 }

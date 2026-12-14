@@ -134,6 +134,44 @@ class KeptProofsTest {
         }
     }
 
+    // #1305: the replacement, its fallback removal and the image deletion all fail, from each entry point.
+    @Test
+    fun `a redaction the storage could not write is not shown after an offline restart and is finished later`() {
+        for (entry in listOf("pull", "face page", "card state")) {
+            val storage = MemoryKept()
+            val proofs = KeptProofs(storage, server)
+            proofs.keep(Got("7K2Q9FM4XD", "alice", 128, "2026-11-06", "0123456789ab"))
+            server.image = png
+            proofs.fillImage()
+            server.page = cards(card(account = null).dropLast(1) + ""","display_stop":"redacted","switches_left":4}""")
+            storage.failReceiptReplacement = true
+            storage.failSave = true
+            storage.failDelete = true
+            when (entry) {
+                "pull" -> assertEquals(Refreshed.FAILED, proofs.refresh())
+                "face page" -> assertTrue(runCatching { proofs.facePage("7K2Q9FM4XD", 128) }.isFailure)
+                else -> assertFalse(proofs.hideAfterCardState("7K2Q9FM4XD", 4))
+            }
+            assertEquals(entry, "alice", storage.values["account"])
+            storage.discardProcessCache()
+            val offline = KeptProofs(storage, server)
+            assertEquals(entry, "", offline.kept?.account)
+            assertEquals(entry, ProofDisplay.REDACTED, offline.display)
+            assertNull(entry, offline.image)
+            assertFalse(entry, offline.hideAfterCardState("7K2Q9FM4XD", 4))
+            storage.failReceiptReplacement = false
+            storage.failSave = false
+            storage.failDelete = false
+            assertTrue(entry, offline.hideAfterCardState("7K2Q9FM4XD", 4))
+            assertFalse(entry, storage.values.containsKey("account"))
+            assertNull(entry, storage.image)
+            assertEquals(entry, true, KeptProofs(storage, server).kept?.redacted)
+            // Finished: a later island proof of the card is shown again after a restart.
+            assertTrue(offline.keep(Got("7K2Q9FM4XD", "bob", 128, "2026-12-02", "0123456789ab")))
+            assertEquals(entry, "bob", KeptProofs(storage, server).kept?.account)
+        }
+    }
+
     @Test
     fun `the face page retries a failed replacement of the saved account`() {
         keepAlice()
@@ -608,6 +646,10 @@ internal class MemoryKept : KeptStorage {
         if (failDelete && bytes == null || failImage && bytes != null) throw java.io.IOException("no room")
         image = bytes
     }
+
+    var unfinishedStop: String? = null
+    override fun readUnfinishedStop(): String? = unfinishedStop
+    override fun writeUnfinishedStop(stop: String?) { unfinishedStop = stop }
 }
 
 /** A server that answers `card-page` and `card-image` with what it is given, and notes what it was asked. */
