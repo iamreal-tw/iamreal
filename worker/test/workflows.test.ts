@@ -472,15 +472,10 @@ Object.assign(CHANGES, {
   ],
 });
 
-// The Android app's whole flow (#911): the maintainer's computer takes what main's run says for half of the
-// commit status the uploads ask for, so nothing may make that run pass without the flow, and nothing may
-// give it a token that writes.
+// Android's complete flow runs on matching PRs and through main verification.
 const F = "android-flow.yml";
-const FLOW_PUSH = "  push:\n    branches:\n      - main\n";
 Object.assign(CHANGES, {
-  "android-flow 1 without its native push": [replace(F, FLOW_PUSH, "")],
-  "android-flow 2 on a different branch": [replace(F, FLOW_PUSH, FLOW_PUSH.replace("main", "candidate"))],
-  "android-flow 3 on main only when some paths change, so that a commit there has no result": [replace(F, FLOW_PUSH, `${FLOW_PUSH}    paths:\n      - android/**\n`)],
+  "android-flow 1 a duplicate push to main": [replace(F, "  workflow_call:\n", "  push:\n    branches:\n      - main\n  workflow_call:\n")],
   "android-flow 4 on pull_request_target": [replace(F, "  pull_request:\n", "  pull_request_target:\n")],
   "android-flow 6 a path less": [replace(F, "      - device-core/**\n", "")],
   "android-flow 7 a token that can write the status itself": [replace(F, "permissions:\n  contents: read\n", "permissions:\n  contents: read\n  statuses: write\n")],
@@ -613,13 +608,6 @@ test("the two levels: every workflow is in one, a new one is in neither, and one
     const problems = workflowProblems(files).filter((p) => /^pr-description\.yml: (line \d+: the word "secrets" in a workflow of level two|job [\w-]+: permissions other than read)/.test(p));
     assert.notDeepEqual(problems, [], `${f}, read as a workflow of level two`);
   }
-});
-
-test("android-flow.yml on main only when some paths change, the paths of its pull requests, so that a commit there has no result", () => {
-  const files = realFiles();
-  const paths = /\n  pull_request:\n    types:\n(?:      - .*\n)+(    paths:\n(?:      - .*\n)+)/.exec(files[F]!)![1]!;
-  files[F] = files[F]!.replace(FLOW_PUSH, `${FLOW_PUSH}${paths}`);
-  assert.deepEqual(workflowProblems(files), [`${F}: paths on push, so that a commit of main has no run`]);
 });
 
 test("only the serialized main verification may call the five exact candidate workflows (#1642)", () => {

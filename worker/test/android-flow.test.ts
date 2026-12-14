@@ -58,14 +58,14 @@ exit 1
 test("candidate Android runs have their own group and verify S in every checkout", () => {
   const doc = readYaml(readFileSync(join(WORKFLOWS_DIR, ANDROID_FLOW_WORKFLOW), "utf8"), false) as Record<string, Yaml>;
   const on = doc.on as Record<string, Yaml>;
-  assert.deepEqual(Object.keys(on).sort(), ["pull_request", "push", "workflow_call"]);
+  assert.deepEqual(Object.keys(on).sort(), ["pull_request", "workflow_call"]);
   assert.deepEqual(on.workflow_call, {
     inputs: { candidate: { required: "true", type: "string" } },
     outputs: { passed: { description: "All required jobs completed successfully",
       value: "${{ jobs.build-app.result == 'success' && jobs.build-tools.result == 'success' && jobs.part.result == 'success' && jobs.android-flow.result == 'success' }}" } },
   });
   assert.deepEqual(doc.concurrency, {
-    group: "android-flow-${{ inputs.candidate && format('candidate-{0}', github.run_id) || github.event.pull_request.number || github.ref }}",
+    group: "android-flow-${{ inputs.candidate && format('candidate-{0}', github.run_id) || github.event.pull_request.number }}",
     "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
   });
   assert.equal((doc.env as Record<string, Yaml>).FLOW_SHA, "${{ inputs.candidate || github.sha }}");

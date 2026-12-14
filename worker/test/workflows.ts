@@ -1712,21 +1712,16 @@ const OFFSITE_COPY_JOBS: YamlMap = {
 };
 
 /**
- * The Android app's whole card proof flow, in an emulator (android-flow.yml,
- * #911): on a pull request that changes one of these paths, and on every push
- * to main. The maintainer's computer takes the result of main's run for the
- * commit status full-flow (.github/full-flow/full-flow.ts, which looks for
- * exactly this file, a push and main). Its jobs are not written here (level
- * two): that main's run passes only when the whole flow did is for whoever
- * changes the file and whoever reviews the change to see.
+ * Android's whole card proof flow (#911) runs on matching PRs and on
+ * every formal verification of main, regardless of paths.
  *
  * The paths are the android job's own (what the app is built from), and what
  * starts the flow: the test backend and its native Container harness, and the
  * scripts of the workflow. Of design/copy/, the two files the app carries
  * and the flow reads, not the directory: the rest is the website's pages,
  * and what only the app's unit tests read (the android job's). Not the back end (worker/ and what it
- * imports): most of its changes are not the app's, and main's run, which has
- * no paths, has them all.
+ * imports): most of its changes are not the app's, and formal verification
+ * covers all paths.
  */
 export const ANDROID_FLOW_WORKFLOW = "android-flow.yml";
 export const ANDROID_FLOW_PARTS = PARTS.map((_, index) => String(index + 1));
@@ -1949,8 +1944,8 @@ function candidateProblems(file: string, doc: YamlMap, jobs: YamlMap): string[] 
       outputs: { passed: { description: "All required jobs completed successfully",
         value: "${{ jobs.build-app.result == 'success' && jobs.build-tools.result == 'success' && jobs.part.result == 'success' && jobs.android-flow.result == 'success' }}" } },
     };
-    // levelTwoProblems checks the native PR and push details.
-    return isMap(doc.on) && same(events(doc.on).sort(), ["pull_request", "push", "workflow_call"]) &&
+    // levelTwoProblems checks the PR paths and event types.
+    return isMap(doc.on) && same(events(doc.on).sort(), ["pull_request", "workflow_call"]) &&
       same(doc.on.workflow_call, call) ? [] : ["unexpected Android triggers or candidate interface"];
   }
   const required = candidateJobs[file];
@@ -2060,14 +2055,10 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
   // The paths: the lists written above are the ones the workflow runs by.
   const paths = ON_PATHS[f];
   if (paths !== undefined) {
-    const { pull_request: pr, push } = isMap(doc.on) ? doc.on : ({} as YamlMap);
+    const pr = isMap(doc.on) ? doc.on.pull_request : undefined;
     if (!isMap(pr) || !same(pr.paths, paths)) p("the paths of pull_request are not the list in test/workflows.ts");
     if (f !== "checks-circuits.yml" && (!isMap(pr) || !same(pr.types, DRAFT_AWARE_PR_TYPES))) {
       p("pull_request must include the draft transitions and the ordinary events");
-    }
-    if (f === ANDROID_FLOW_WORKFLOW) {
-      if (isMap(push) && push.paths !== undefined) p("paths on push, so that a commit of main has no run");
-      else if (!same(push, { branches: ["main"] })) p("expected the native Android push on main");
     }
   }
   const lists = f === CHECKS_WORKFLOW ? checkPaths : CHANGES_LISTS[f];
