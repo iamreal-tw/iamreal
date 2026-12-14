@@ -4,7 +4,7 @@
 
 ## 讓人檢查什麼
 
-三站的同一種控制項長得一樣、操作方式一樣，而且元件只管畫面：不碰登入、請求、儲存、Worker 的綁定、過卡和 PIN。這些留在各站自己的程式裡。`test/imports.test.ts` 檢查元件只引用 React、shadcn/ui 的元件用到的三個套件（`class-variance-authority`、`clsx`、`tailwind-merge`）和彼此。
+三站的同一種控制項長得一樣、操作方式一樣，而且元件只管畫面：不碰登入、請求、儲存、Worker 的綁定、過卡和 PIN。這些留在各站自己的程式裡。`test/imports.test.ts` 檢查元件只引用 React、shadcn/ui 的元件用到的兩個套件（`class-variance-authority`、`clsx`）和彼此。
 
 ## 怎麼單獨執行
 
@@ -26,4 +26,4 @@ pnpm --dir design/ui test
 - 元件寫成 `.ts`，用 `createElement`，不寫 JSX：`worker/` 的測試用 `node --experimental-strip-types` 載入頁面，Node 讀不了 `.tsx`。之後元件變多、變複雜，要重新評估這個做法（例如改用 JSX 並替測試加上轉譯）
 - 元件的 class 寫在雙引號的字串裡：`ui-css.ts` 只從雙引號的字串找 class，`worker/test/style-sheet.test.ts` 檢查每個 class 都編出了規則。主題沒有的值（例如字重）要先加進 `src/theme.css`，否則 Tailwind 什麼都不編
 - Tailwind 編出的 CSS 沒有再轉譯：高對比模式的那條外框寫成巢狀的 `@media`，不支援 CSS 巢狀的舊瀏覽器只少了這條外框，其他照常
-- `cn()` 和 variant 照 shadcn/ui：`clsx` 組 class，`tailwind-merge` 讓各站傳進來的 class 蓋過元件的同類 class，`class-variance-authority` 寫 variant 和尺寸。`tailwind-merge` 認得我們主題的名稱（`font-ui`、`ring-halo` 這些），`test/imports.test.ts` 有例子
+- variant 和尺寸照 shadcn/ui 用 `class-variance-authority` 寫；`cn()` 只用 `clsx` 組 class，沒有 shadcn/ui 的 `tailwind-merge`，所以傳進來的 class 不會蓋掉元件的同類 class。等真的出現需要覆蓋 class 的元件（例如後台緊湊的尺寸）再評估加 `tailwind-merge`，以及部署建置的網址檢查怎麼對待它註解裡的網址

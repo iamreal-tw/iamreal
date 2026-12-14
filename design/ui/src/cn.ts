@@ -1,8 +1,8 @@
-// shadcn/ui's cn: clsx joins the classes, tailwind-merge drops the earlier of
-// two that set the same thing, so a site's class overrides a component's.
+// Joins the classes, leaving out the empty and false ones (clsx). shadcn/ui's
+// cn also runs tailwind-merge, so that a class passed in overrides the
+// component's of the same kind; no component needs that yet (README.md).
 import { type ClassValue, clsx } from "clsx";
-import { twMerge } from "tailwind-merge";
 
 export function cn(...inputs: ClassValue[]): string {
-  return twMerge(clsx(inputs));
+  return clsx(inputs);
 }

@@ -33,7 +33,7 @@
 | `circuits/` | circom 原始碼、電路測試和標準答案、重建並比對的指令（ADR-0038）、凍結的 Noir 電路和切換時的比對紀錄 | 電路檢查了什麼；從原始碼重編出的電路和金鑰，雜湊和發布的相同；每個案例的接受或拒絕符合 circom 的標準答案 | circom 的函式庫、PSE zkID 的 circom 零件、Spartan2；凍結的電路保留當時釘住的 Noir 函式庫、`nargo`、`bb` |
 | `verifier/` | 驗證核心和獨立驗證的指令（Go），和驗證證明的 Rust 指令 `spartan-verify` | 任何人都能獨立驗證一筆紀錄 | `spartan-verify` 引用 Spartan2；Go 只呼叫這支指令，不引用它的程式（`testdata/` 的產生器可以引用 `circuits/tests/lib/` 的測試工具） |
 | `prooflog/` | 紀錄規則的第二份實作（Go） | 拿快照重算，得到相同的現況 | `verifier/` |
-| `design/` | 各客戶端共用的介面文字、設計語彙、卡面的共同定義，和三站共用的純 UI 元件（`design/ui/`） | 各客戶端說同一句話、長得一樣 | `design/ui/` 可以引用 React、Tailwind 和 shadcn/ui 的元件用到的 `class-variance-authority`、`clsx`、`tailwind-merge`；不碰登入、請求、儲存、Worker 的綁定、過卡和 PIN。其餘無 |
+| `design/` | 各客戶端共用的介面文字、設計語彙、卡面的共同定義，和三站共用的純 UI 元件（`design/ui/`） | 各客戶端說同一句話、長得一樣 | `design/ui/` 可以引用 React、Tailwind 和 shadcn/ui 的元件用到的 `class-variance-authority`、`clsx`；不碰登入、請求、儲存、Worker 的綁定、過卡和 PIN。其餘無 |
 | `crl/` | 廢止清冊的樹的建樹程式（Go） | 拿內政部的清冊能重建相同的樹根 | 無 |
 | `cmd/` | 獨立驗證證明紀錄、重算樹根的指令（Go） | 任何人都能從命令列獨立驗證 | `verifier/`、`prooflog/`、`crl/`（`iamreal-verify/testdata/` 的產生器可以引用 `circuits/tests/lib/` 的測試工具；那裡的 `card-proofs/` 是 `worker/` 的測試用的） |
 | `protocol/` | `spec/` 的 TypeScript 實作：紀錄規則、場合字串、宣告碼、匿名編號、題目 | 後端和裝置用的是同一份規則 | 無 |
