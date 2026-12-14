@@ -342,66 +342,10 @@ code,
 }
 
 /*
- * A main button (design/DESIGN.md, the components): raspberry red, white words, --radius, --button-height high.
- * The buttons built with DOM calls (steps 5 to 7); the screens React draws use design/ui's Button, as large
- * (app.tsx: `wide` for a main or second button, `quiet` for a word under them).
+ * The buttons are design/ui's Button (app.tsx): a main or second button size xl (56 pixels high), with `wide` for the
+ * layout below; a quiet word under the buttons its link variant, with `quiet`. A rule here that sets what a class of
+ * design/ui sets has two classes: ui.css comes after this style sheet.
  */
-.btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--button-height);
-  font: inherit;
-  font-family: var(--font-body);
-  font-weight: 700;
-  font-size: var(--size-body);
-  line-height: 1.3;
-  background: var(--you);
-  color: var(--bg);
-  border: 1.5px solid var(--you);
-  border-radius: var(--radius);
-  padding: 0 30px;
-  margin: 0;
-  cursor: pointer;
-}
-
-.btn:not([disabled]):hover {
-  background: var(--you-hover);
-  border-color: var(--you-hover);
-}
-
-/* A second button: an ink frame on white. */
-.btn.ghost {
-  background: var(--bg);
-  color: var(--ink);
-  border-color: var(--ink);
-}
-
-.btn.ghost:not([disabled]):hover {
-  background: var(--soft);
-  border-color: var(--ink);
-}
-
-.btn[disabled] {
-  opacity: 0.45;
-  cursor: default;
-}
-
-/* Cancel: a quiet word under the buttons. */
-.linkbtn {
-  min-height: var(--min-target);
-  background: none;
-  border: 0;
-  padding: 0;
-  font: inherit;
-  font-size: 15px;
-  color: var(--mute);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  cursor: pointer;
-}
-
-.actions:has(> .linkbtn:only-child),
 .actions:has(> .quiet:only-child) {
   margin-top: 12px;
 }
@@ -791,7 +735,6 @@ code,
   margin: 24px 0 0;
 }
 
-.more .linkbtn,
 .more .quiet,
 .more .quiet:hover {
   color: var(--ink);
@@ -894,7 +837,7 @@ strong.heed {
   color: var(--ink);
 }
 
-/* On one line whatever its length (oneLine in dom.ts). */
+/* On one line whatever its length (OneLine in react.tsx). */
 .framed .who {
   margin: 8px 0 0;
   font-family: var(--font-display);
@@ -1111,17 +1054,13 @@ time {
   user-select: all;
 }
 
-.hang-computer .btn {
+/* Copying the link and opening the profile: second buttons as wide as the column, a sentence on two lines if it must, broken between words. */
+.hang-computer .wide {
   width: 100%;
   margin-top: 12px;
-}
-
-/* Opening the profile: a second button, its sentence on two lines if it must, broken between words. */
-.hang-computer .btn.ghost {
   padding: 8px 16px;
   font-size: 16px;
   text-align: center;
-  text-decoration: none;
 }
 
 .hang-thing + .hang-thing {
@@ -1188,10 +1127,6 @@ time {
 /* Sharing the card's page, then when to come back. */
 .share {
   margin-top: 24px;
-}
-
-.share .btn {
-  text-decoration: none;
 }
 
 .return {
@@ -1444,7 +1379,6 @@ time {
     align-items: stretch;
   }
 
-  .btn,
   .wide {
     width: 100%;
   }

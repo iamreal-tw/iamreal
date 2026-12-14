@@ -6,17 +6,15 @@
 // drops the certificate read and the PIN typed, and steps 6 and 7 still show
 // the faces and how to put the proof on the profile (card-proof.md, on every
 // step).
-import { type ReactNode, useMemo } from "react";
+import type { ReactNode } from "react";
 import { COPY } from "./copy.ts";
-import { logo } from "./logo.ts";
-import { Dom } from "./react.tsx";
+import { Logo } from "./logo.tsx";
 
 /** The header and `children`, in the column; `home`: the header links to the home page. */
 export function Frame({ home, children }: { home: boolean; children: ReactNode }): ReactNode {
-  const mark = useMemo(() => [logo()], []);
   const parts = (
     <>
-      <Dom nodes={mark} />
+      <Logo />
       <b>{COPY.common.service_name}</b>
       <span className="domain" data-site="">{COPY.common.site_name}</span>
     </>

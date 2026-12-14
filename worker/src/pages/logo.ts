@@ -1,10 +1,10 @@
-// The mark (web/src/ui/logo.ts) as the visitors' pages draw it: the bar of
+// The mark (web/src/ui/logo.tsx) as the visitors' pages draw it: the bar of
 // every page (site-frame.tsx), the island proof card (proof-card.ts) and the
 // link preview of a card (card-image.ts).
 import { Html } from "./html.ts";
 
 /**
- * The island of the mark (web/src/ui/logo.ts), in its own coordinates: about
+ * The island of the mark (web/src/ui/logo.tsx), in its own coordinates: about
  * 29 wide and 58 high. The island proof card's default face draws the same
  * outline in dots (proof-card.ts).
  */
@@ -25,7 +25,7 @@ export const LOGO_DRAWING = {
   island: { x: 31.5, y: 3, scale: 0.97, stroke: 2.6 },
 } as const;
 
-/** The mark, as web/src/ui/logo.ts draws it; its colours are classes of the style sheet. The island proof card draws it before its name (proof-card.ts). */
+/** The mark, as web/src/ui/logo.tsx draws it; its colours are classes of the style sheet. The island proof card draws it before its name (proof-card.ts). */
 export const LOGO = (() => {
   const { view, turn, card, chip, island } = LOGO_DRAWING;
   const rect = (r: { x: number; y: number; width: number; height: number; radius: number }, name: string): string => `<rect x="${r.x}" y="${r.y}" width="${r.width}" height="${r.height}" rx="${r.radius}" class="${name}"></rect>`;
