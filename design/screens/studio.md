@@ -102,3 +102,4 @@
 | `studio-review-works-desktop.png`、`studio-review-works-phone.png` | 維護者的審核頁：待審的作品 | 實作版 |
 | `studio-review-work-desktop.png`、`studio-review-work-phone.png` | 維護者的審核頁：審一件作品 | 實作版 |
 | `studio-review-designers-desktop.png`、`studio-review-designers-phone.png` | 維護者的審核頁：設計師 | 實作版 |
+| `studio-code-wrong-phone.png` | 手機上輸入錯誤驗證碼後的提示 | 實作版 |
