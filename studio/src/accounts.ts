@@ -93,6 +93,9 @@ const codeHash = (email: string, code: string): Promise<string> => sha256(`studi
 /** The hash a session's token is kept as. */
 const tokenHash = (token: string): Promise<string> => sha256(`studio-session\n${token}`);
 
+/** What closing an account came to: `gone`, it is not the account the request named; `unconfirmed`, the back end did not confirm that its faces are stopped, and it is kept. */
+export type AccountClosed = "done" | "gone" | "unconfirmed";
+
 /** The hash a disabled email is kept as. */
 const disabledHash = (email: string): Promise<string> => sha256(`studio-disabled\n${email}`);
 
@@ -1159,45 +1162,65 @@ export class Accounts extends DurableObject<Env> {
    * no more and signs up no more (`askCode`). Check the displayed identity
    * again inside the same transaction as the deletion.
    */
-  async disable({ email, designer, threads }: Listed, time: number): Promise<boolean> {
-    return this.#oneAccountChange(designer, () => this.#disable(email, designer, time, { threads }));
+  async disable({ email, designer, threads }: Listed, time: number): Promise<AccountClosed> {
+    return this.#oneAccountChange(designer, () => this.#close(email, designer, time, { threads }));
   }
 
   /** A designer can close only the account of the session making this request. */
-  async deleteAccount(token: string, time: number): Promise<boolean> {
+  async deleteAccount(token: string, time: number): Promise<AccountClosed> {
     const session = await tokenHash(token);
     const account = this.#sessionIdentity(session, time, false);
-    if (account === null) return false;
+    if (account === null) return "gone";
     return this.#oneAccountChange(account.designer, async () => {
       const current = this.#sessionIdentity(session, time, false);
-      return current?.designer === account.designer && this.#disable(current.email, current.designer, time, { session });
+      return current?.designer === account.designer ? this.#close(current.email, current.designer, time, { session }) : "gone";
     });
+  }
+
+  /**
+   * The back end stops every face of the designer number before the account goes (#1691, ADR-0043): it is told
+   * first, as a publication may still be on its way to it, and the account is kept if it does not confirm. Told
+   * twice, it is the same. The faces of a number it was told of stay stopped for good, even if the account is
+   * kept after all (a lost reply, a session that ended meanwhile): asked again, the account goes.
+   */
+  async #close(email: string, designer: string, time: number, expected: { session: string } | { threads: string | null }): Promise<AccountClosed> {
+    if (!this.#isAccount(email, designer, time, expected)) return "gone";
+    try {
+      if (await (this.env.BACK_END as unknown as AskedByStudio).closeDesigner(designer) !== "done") return "unconfirmed";
+    } catch {
+      return "unconfirmed";
+    }
+    return await this.#disable(email, designer, time, expected) ? "done" : "gone";
+  }
+
+  #isAccount(email: string, designer: string, time: number, expected: { session: string } | { threads: string | null }): boolean {
+    if ("session" in expected && this.#sessionIdentity(expected.session, time, false)?.email !== email) return false;
+    const account = this.ctx.storage.sql.exec<{ designer: string; threads: string | null }>(
+      "SELECT designer, CASE WHEN threads_confirmed IS NOT NULL THEN threads END AS threads FROM accounts WHERE email = ?", email,
+    ).toArray()[0];
+    return account?.designer === designer && (!("threads" in expected) || account.threads === expected.threads);
   }
 
   async #disable(email: string, designer: string, time: number, expected: { session: string } | { threads: string | null }): Promise<boolean> {
     const sql = this.ctx.storage.sql;
     const hash = await disabledHash(email);
     return this.ctx.storage.transactionSync(() => {
-      if ("session" in expected && this.#sessionIdentity(expected.session, time, false)?.email !== email) return false;
-      const account = sql.exec<{ designer: string; threads: string | null }>(
-        "SELECT designer, CASE WHEN threads_confirmed IS NOT NULL THEN threads END AS threads FROM accounts WHERE email = ?", email,
-      ).toArray()[0];
-      if (account?.designer !== designer || ("threads" in expected && account.threads !== expected.threads)) return false;
-      sql.exec("DELETE FROM pictures WHERE work IN (SELECT id FROM works WHERE designer = ?)", account.designer);
-      sql.exec("DELETE FROM publications WHERE work IN (SELECT id FROM works WHERE designer = ?)", account.designer);
-      sql.exec("DELETE FROM draft_uploads WHERE designer = ?", account.designer);
-      sql.exec("DELETE FROM works WHERE designer = ?", account.designer);
-      sql.exec("DELETE FROM sends WHERE key = ?", uploadsOf(account.designer));
-      sql.exec("DELETE FROM unresolved_threads WHERE designer = ?", account.designer);
-      sql.exec("DELETE FROM threads_confirmations WHERE designer = ?", account.designer);
+      if (!this.#isAccount(email, designer, time, expected)) return false;
+      sql.exec("DELETE FROM pictures WHERE work IN (SELECT id FROM works WHERE designer = ?)", designer);
+      sql.exec("DELETE FROM publications WHERE work IN (SELECT id FROM works WHERE designer = ?)", designer);
+      sql.exec("DELETE FROM draft_uploads WHERE designer = ?", designer);
+      sql.exec("DELETE FROM works WHERE designer = ?", designer);
+      sql.exec("DELETE FROM sends WHERE key = ?", uploadsOf(designer));
+      sql.exec("DELETE FROM unresolved_threads WHERE designer = ?", designer);
+      sql.exec("DELETE FROM threads_confirmations WHERE designer = ?", designer);
       // Account removal also covers records from a deployment that kept invitation choices.
       if (sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'collaboration_consents'").toArray().length > 0) {
-        sql.exec("DELETE FROM collaboration_consents WHERE designer = ?", account.designer);
+        sql.exec("DELETE FROM collaboration_consents WHERE designer = ?", designer);
       }
       sql.exec("DELETE FROM accounts WHERE email = ?", email);
       sql.exec("DELETE FROM sessions WHERE email = ?", email);
       sql.exec("DELETE FROM codes WHERE email = ?", email);
-      sql.exec("DELETE FROM email_changes WHERE designer = ? OR email = ?", account.designer, email);
+      sql.exec("DELETE FROM email_changes WHERE designer = ? OR email = ?", designer, email);
       sql.exec("INSERT OR IGNORE INTO disabled (hash, at) VALUES (?, ?)", hash, time);
       return true;
     });

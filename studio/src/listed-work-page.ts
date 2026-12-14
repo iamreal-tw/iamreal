@@ -72,7 +72,7 @@ ${offeringChange(work, details, version, "stop", html`${count}
 <p>${STOP_EFFECT}</p>`)}
 </section>`;
   }
-  if (current.by === "maintainer") return html`<section id="offering"><p role="status">我們已停止提供這件作品，你無法自行恢復。</p></section>`;
+  if (current.by !== "designer") return html`<section id="offering"><p role="status">我們已停止提供這件作品，你無法自行恢復。</p></section>`;
   return html`<section id="offering">
 <p role="status">你已停止提供這件作品，只有目前使用這張卡面的持卡人可以繼續使用。</p>
 ${offeringChange(work, details, version, "resume", html`<p>${RESUME_EFFECT}</p>`)}

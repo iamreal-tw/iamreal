@@ -189,7 +189,7 @@ test("a lost response locks edits and retries only the original operation, after
   await studio.setSettings({ REVIEW });
   const fallback = await page("/account/delete");
   assert.doesNotMatch(fallback, /查詢|雜湊/);
-  assert.ok(fallback.includes("停止提供") && fallback.includes('href="/#works"'));
+  assert.ok(fallback.includes(block("studio.md", "帳號設定", 3)[2]!), "deleting the account stops its faces, with no step of the designer's before (#1691)");
   assert.ok((await page(path)).includes(unavailable!));
   await send("retry");
   assert.deepEqual(await studio.askedOfBackEnd(), []);
@@ -419,7 +419,12 @@ test("the bound Workers publish the exact preview with no review, including ink 
     const card = cardStarting(CARD_A);
     await backEnd.faces.choose(card, face.code);
     const publicFile = (await backEnd.files("faces/index.jsonl"))[0]!.bytes;
+    const warning = await page("/account/delete");
+    assert.ok(warning.includes("<li>白天</li>") && warning.includes("<li>夜晚</li>"), "the page names the works that stop being offered (#1691)");
+    const offered = async () => ((await (await backEnd.fetch("/api/v1/faces")).json()) as { faces: { code: string }[] }).faces.map(f => f.code);
+    assert.deepEqual((await offered()).filter(code => listed.some(f => f.code === code)).sort(), listed.map(f => f.code).sort());
     assert.equal((await post("/account/delete", { confirm: "yes" })).status, 303);
+    assert.deepEqual((await offered()).filter(code => listed.some(f => f.code === code)), [], "no other card can choose them now");
     assert.deepEqual((await studio.stored()).publications, []);
     assert.deepEqual((await backEnd.faces.now()).faces, listed);
     assert.deepEqual((await backEnd.files("faces/index.jsonl"))[0]!.bytes, publicFile);
@@ -435,6 +440,7 @@ test("the bound Workers publish the exact preview with no review, including ink 
     assert.equal(new Set(after.map(f => f.code)).size, 3);
     assert.ok(after.find(f => f.code === face.code)?.unlistedAt);
     assert.ok(after.some(f => f.designer !== face.designer && f.credit === "@bob"));
+    assert.ok((await offered()).includes(after.find(f => f.credit === "@bob")!.code), "the next account's face is offered");
     const choice = await backEnd.fetch("/__test/faces/chosen", { method: "POST", body: card });
     assert.equal(await choice.json(), face.code);
   });

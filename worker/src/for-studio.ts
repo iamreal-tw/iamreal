@@ -110,6 +110,12 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
     }
   }
 
+  /** Before the studio deletes or disables an account. `refused`: not a designer's number; it throws if it could not write. Only `done` lets the studio delete the account. */
+  async closeDesigner(designer: string): Promise<"done" | "refused"> {
+    if (!isDesigner(designer) || designer === OFFICIAL) return "refused";
+    return facesOf(this.env).closeDesigner(designer);
+  }
+
   /** Read only. Never fall back to a public code or replay a listing. */
   async listingStatus(query: ListingQuery): Promise<ListingStatus> {
     if (!query || !isDesigner(query.designer) || query.designer === OFFICIAL ||
