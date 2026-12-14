@@ -118,7 +118,7 @@ Android 原生推送固定查 `android-flow.yml`（440151146）。[既有成功�
 
 正式入口另用 `checks-verified-main.yml`，只接受本庫 main push。手動演練固定為 `checks-verified.yml`（452723069），兩者在同一個提交上也不混用。正式入口尚未登記，`exact` 和 `latest` 均為 `unknown / unregistered_workflow`。判定器、入口與 ID 登記分開審查。登記前須另確認啟用邊界並排除預備輪，演練永不轉正。
 
-1. 逐一核對工作流程 ID、路徑、事件、來源庫、主線、S、run、attempt 和 jobs。核對該次嘗試實際引用的四個本庫子流程及其 SHA。完整入口遇到排程等非 push 事件就停止，不能從預設提交猜測代驗版本。
+1. 逐一核對工作流程 ID、路徑、事件、來源庫、主線、S、run、attempt 和 jobs。核對該次嘗試實際引用的四個本庫子流程及其 SHA。清單、執行詳情與嘗試詳情必須一致，查完截圖與 Android 後，採認前再查一次父流程。完整入口遇到排程等非 push 事件就停止，不能從預設提交猜測代驗版本。
 2. `select` 須成功執行 `Select main push`。`verified-plan` 必須有成功的規劃步驟及唯一的 `sha=<S> base=<V 或 -> version=<整數> circuits=cold android=<run_id.attempt>`。切換初期一律冷重建，只採同 S 原生 Android。演練可繼續驗免重建，但正式查證拒絕沿用與補驗。
 3. 逐項核對清單、子工作 `<清單檔名> / <工作名>`、取出版本、分片命令與完成步驟、必要彙整。瀏覽器 API 每片只列一個測試迴圈，不能把情境和每張截圖的名稱當作 API 步驟。
 4. 正式 `verified` 必須核對當輪的結果、實作版截圖檔名集合與 PNG 檔頭，留下可重算的證據及唯一的 `Complete verified round`。外部查證再核對同輪未過期的 `screens-web` 產物資料與證據，並重算範圍及獨立查證 Android。成功標記或產物本身都不能放行。

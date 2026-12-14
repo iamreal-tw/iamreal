@@ -9,6 +9,7 @@ import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import checklist from "./verified-checklist.json" with { type: "json" };
+import { candidateSteps } from "./verified-jobs.ts";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const folder = ".github/workflows";
@@ -55,17 +56,9 @@ function jobs(r: Run, base = "-", cold = true, source = "20.1", snapshot: Checkl
   for (const [file, group] of Object.entries(snapshot.workflows)) {
     if (native && file !== android || !native && file === android && source !== "supplement") continue;
     if (!cold && file === "checks-circuits.yml") continue;
+    const fromYaml = file === android ? null : candidateSteps(file);
     for (const [name, items] of Object.entries(group)) {
-      const steps = items.map(item => item === "screens:web"
-        ? "The screens of design/screens/README.md, with the ones the tests above took" : item);
-      if (!native && file !== android) {
-        if (name.startsWith("browser-tests (")) {
-          steps.splice(0, steps.length, "The tests of this part, one after the other");
-          if (items.includes("release-wasm")) steps.push("Check the release WASM entries");
-        }
-        if (/^(browser-tests|typescript-parts) /.test(name)) steps.push("Record the completed candidate part");
-        if (!["go", "typescript", "android", "ios"].includes(name)) steps.unshift("Verify the candidate checkout");
-      }
+      const steps = fromYaml ? fromYaml(name, items) : items;
       entries.push([native ? name : file + " / " + name, steps]);
     }
   }
@@ -105,7 +98,12 @@ prefix = "repos/iamreal-tw/iamreal/actions/"
 assert len(sys.argv) == 7 and sys.argv[6].startswith(prefix)
 key = sys.argv[6][len(prefix):]
 with open("pages.json") as f:
-    print(json.dumps(json.load(f)[key]))
+    pages = json.load(f)
+print(json.dumps(pages[key]))
+if "/artifacts?" in key and "afterArtifacts" in pages:
+    pages.update(pages.pop("afterArtifacts"))
+    with open("pages.json", "w") as f:
+        json.dump(pages, f)
 `);
   const pages: Record<string, unknown> = { [fullPage]: { total_count: 0, workflow_runs: [] } };
   function commit(path = "worker/admin-ui/accounts.tsx") {
@@ -557,6 +555,37 @@ test("only the registered push can qualify when a rehearsal exists at the same S
   }
   push.referenced_workflows.pop();
   assert.equal(read().reason, "wrong_children");
+});
+
+test("the run and attempt must agree on children through the end of verification", (t) => {
+  const { s, add, query, pages } = fixture(t);
+  const r = run(s);
+  add(r);
+  add(run(s, 20, android));
+  const altered = structuredClone(r);
+  altered.referenced_workflows[0]!.sha = "b".repeat(40);
+  for (const key of ["runs/10", "runs/10/attempts/1"]) {
+    pages[key] = altered;
+    assert.equal(query("exact", s).reason, "wrong_children");
+    pages[key] = r;
+  }
+  pages.afterArtifacts = { "runs/10": altered };
+  assert.equal(query("exact", s).reason, "wrong_children");
+  pages.afterArtifacts = { "runs/10": { ...r, run_attempt: 2, status: "queued", conclusion: null } };
+  assert.equal(query("latest", s).reason, "changed_run");
+});
+
+test("even two complete successful attempts cannot attribute a run-level artifact", (t) => {
+  const { s, add, query, pages } = fixture(t);
+  const r = run(s);
+  add(r);
+  add(run(s, 20, android));
+  pages["runs/10/attempts/1"] = { ...r };
+  r.run_attempt = 2;
+  const second = jobs(r);
+  pages["runs/10/attempts/2"] = r;
+  pages["runs/10/attempts/2/jobs?per_page=100&page=1"] = { total_count: second.length, jobs: second };
+  assert.equal(query("exact", s).reason, "unverifiable_attempt");
 });
 
 test("the formal receipt binds the original screens archive, run and successful steps in order", (t) => {

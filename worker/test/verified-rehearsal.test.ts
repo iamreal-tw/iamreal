@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import checklist from "./verified-checklist.json" with { type: "json" };
-import { jobsIn } from "./workflows.ts";
+import { candidateSteps } from "./verified-jobs.ts";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const dir = ".github/workflows";
@@ -165,14 +165,9 @@ function children(r: Run, base = "-", cold = true, androidId = r.id + 1) {
   const jobs = [job(r, 1, "select", ["Select rehearsal"]), job(r, 2, "verified-plan", [stamp])];
   for (const [file, group] of Object.entries(checklist.workflows)) {
     if (file === android || file === "checks-circuits.yml" && !cold) continue;
-    const declarations = jobsIn(readFileSync(join(root, dir, file), "utf8"));
+    const steps = candidateSteps(file);
     for (const [name, evidence] of Object.entries(group)) {
-      const id = Object.keys(declarations).find(key => name === key || name.startsWith(key + " ("));
-      assert.ok(id, name);
-      const declaration = declarations[id]!;
-      const steps = declaration.steps as { name?: string; if?: string }[];
-      const items = steps.filter(s => !s.if?.includes("matrix.tests == 'test:ui:1'") || (evidence as string[]).includes("release-wasm"))
-        .flatMap(s => s.name ? [s.name] : []);
+      const items = steps(name, evidence);
       jobs.push(job(r, jobs.length + 1, file + " / " + name, items));
     }
   }

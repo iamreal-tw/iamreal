@@ -113,6 +113,19 @@ def runs(file):
     return rows
 
 
+def recheck_run(run, file):
+    latest = api(f"runs/{run['id']}")
+    check_identity(latest, file)
+    require(all(latest[k] == run[k] for k in ("id", "run_attempt", "head_sha", "status", "conclusion")),
+            "changed_run")
+    if file == FULL and passed(run):
+        require(child_references(latest) == child_references(run), "wrong_children")
+
+
+def child_references(run):
+    return sorted((call["path"], call["sha"], call["ref"]) for call in run["referenced_workflows"])
+
+
 def attempts(run, file):
     for n in range(1, run["run_attempt"] + 1):
         path = f"runs/{run['id']}/attempts/{n}"
@@ -122,6 +135,8 @@ def attempts(run, file):
                 and current["head_sha"] == run["head_sha"], "wrong_attempt")
         if n == run["run_attempt"]:
             require(all(current[k] == run[k] for k in ("status", "conclusion")), "changed_run")
+            if file == FULL and passed(run):
+                require(child_references(current) == child_references(run), "wrong_children")
         jobs = pages(path + "/jobs", "jobs")
         for job in jobs:
             require(number(job["run_id"]) and number(job["run_attempt"])
@@ -129,10 +144,7 @@ def attempts(run, file):
                     and job["head_branch"] == "main"
                     and job["head_sha"] == current["head_sha"], "wrong_attempt")
         if n == run["run_attempt"]:
-            latest = api(f"runs/{run['id']}")
-            check_identity(latest, file)
-            require(all(latest[k] == run[k] for k in ("id", "run_attempt", "head_sha", "status", "conclusion")),
-                    "changed_run")
+            recheck_run(run, file)
         if run["run_attempt"] > 1:
             require(passed(current), "conflicting_attempts")
         if outcome(current) == "failure":
@@ -391,11 +403,9 @@ def check_formal_jobs(run, jobs, data, plan):
     require(plan.cold, "cold_rebuild_required")
     require(plan.android != "supplement", "supplement_disabled")
     sha = run["head_sha"]
-    expected_calls = sorted(f"{REPO}/.github/workflows/{file}@{sha}"
+    expected_calls = sorted((f"{REPO}/.github/workflows/{file}@{sha}", sha, "refs/heads/main")
                             for file in data["workflows"] if file != ANDROID)
-    calls = run["referenced_workflows"]
-    require(sorted(call["path"] for call in calls) == expected_calls and
-            all(call["sha"] == sha and call["ref"] == "refs/heads/main" for call in calls), "wrong_children")
+    require(child_references(run) == expected_calls, "wrong_children")
     checks = ["Check full verification evidence", "Complete verified round"]
     expected = {
         "select": [SELECT],
@@ -457,6 +467,8 @@ def verify_round(result, run, data, history):
     selected = native["sources"][0]
     require(android == f"{selected['run_id']}.{selected['attempt']}", "wrong_android")
     parts[ANDROID] = native
+    # Artifact and native checks can outlive the original parent attempt.
+    recheck_run(run, FULL)
     return verdict("success", "complete", sources)
 
 
