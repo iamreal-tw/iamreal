@@ -248,9 +248,20 @@ export const SERVER_REACT_LITERALS: readonly string[] = [
   "https://react.dev/warnings/version-mismatch",
 ];
 
+/**
+ * `code` without its comments, as esbuild writes it again with no spaces between tokens: a package's
+ * comments (tailwind-merge's, in the shared components) name the pages that
+ * explain it, which the Worker never asks for. A string, a template and a
+ * regular expression stay as they are, so an address the code writes is
+ * still seen.
+ */
+export function withoutComments(code: string): string {
+  return transformSync(code, { loader: "js", format: "esm", legalComments: "none", minifyWhitespace: true }).code;
+}
+
 export function checkAddresses(b: BuildContents): void {
-  // React's DOM namespaces and error messages and Tailwind's copyright
-  // notice are literals, not Worker destinations. Match the entire rebuilt
+  // React's DOM namespaces and error messages are literals, not Worker
+  // destinations. Match the entire rebuilt
   // string in wrangler's esbuild spelling before separating the two checks.
   let code = b.code;
   for (const [name, assets] of Object.entries({ account: accounts, face: faces, arrangement })) {
@@ -261,7 +272,8 @@ export function checkAddresses(b: BuildContents): void {
       "http://www.w3.org/XML/1998/namespace",
       "https://react.dev/errors/",
     ]);
-    assert.deepEqual(urlsIn(assets.css), ["https://tailwindcss.com"]);
+    // The utilities are in /admin/admin.css (src/admin/utilities.ts), without Tailwind's address.
+    assert.deepEqual(urlsIn(assets.css), []);
     for (const content of [assets.script, assets.css]) {
       const literal = transformSync(`var x = ${JSON.stringify(content)}`).code.trim().slice("var x = ".length, -1);
       assert.ok(code.includes(literal), `the deploy build embeds the exact ${name} asset`);
@@ -269,7 +281,7 @@ export function checkAddresses(b: BuildContents): void {
     }
   }
   assert.deepEqual(
-    urlsIn(code),
+    urlsIn(withoutComments(code)),
     [...addressesInCrlReadme(), ...PAGE_ADDRESSES, ...SERVER_REACT_LITERALS, "http://container", "http://container/crl-tree", "http://container/health"].sort(),
     "the deploy build may contact the internal Container, MOICA, and the page destinations; and has React's literals",
   );
