@@ -10,13 +10,13 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { displayStopsOf } from "./display-stops.ts";
 import { keepReviewCounts } from "./admin/review-counts.ts";
-import { isCode, isWords, NAME_MOST, isFaceCode, isThreadsUsername } from "./face-list.ts";
+import { isCode, isFaceCode, isThreadsUsername } from "./face-list.ts";
 import { isDesigner, OFFICIAL } from "./generated-id.ts";
 import { facesOf, listStudioWork } from "./faces.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { publicationEdition, REVIEW_TERMS_SHA256 } from "./studio-listing.ts";
 import type { OfferingChange, OfferingStatus } from "./studio-listing.ts";
-import type { AskedByStudio, TopicChange, TopicResult, Rename, RenameStatus, DesignerThreadsChange, FaceProof, FaceUsage, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, ReviewCounts, StudioListing, StudioWork, Topic } from "./studio-listing.ts";
+import type { AskedByStudio, TopicChange, TopicResult, DesignerThreadsChange, FaceProof, FaceUsage, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, ReviewCounts, StudioListing, StudioWork, Topic } from "./studio-listing.ts";
 
 function validOperation(query: PublicationQuery): boolean {
   const id = (value: unknown) => typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
@@ -24,7 +24,7 @@ function validOperation(query: PublicationQuery): boolean {
     && Number.isSafeInteger(query.revision) && query.revision > 0;
 }
 
-function validOperationOnFace(query: Rename | OfferingChange, extra: string[] = []): boolean {
+function validOperationOnFace(query: OfferingChange, extra: string[] = []): boolean {
   return !!query && isDesigner(query.designer) && query.designer !== OFFICIAL && isFaceCode(query.code)
     && Number.isSafeInteger(query.version) && query.version > 0
     && typeof query.operation === "string" && /^[0-9a-f]{64}$/.test(query.operation)
@@ -33,10 +33,6 @@ function validOperationOnFace(query: Rename | OfferingChange, extra: string[] = 
 
 function validOfferingChange(query: OfferingChange): boolean {
   return validOperationOnFace(query, ["action"]) && (query.action === "stop" || query.action === "resume");
-}
-
-function validRename(query: Rename): boolean {
-  return validOperationOnFace(query, ["name"]) && isWords(query.name, NAME_MOST);
 }
 
 export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
@@ -93,24 +89,6 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
     if (!validOperation(query)) return { result: "unknown" };
     try {
       return await facesOf(this.env).publicationStatus(query);
-    } catch {
-      return { result: "unavailable" };
-    }
-  }
-
-  async rename(query: Rename): Promise<RenameStatus> {
-    if (!publicationEdition(this.env) || !validRename(query)) return { result: "refused" };
-    try {
-      return await facesOf(this.env).renameByDesigner(query);
-    } catch {
-      return { result: "unavailable" };
-    }
-  }
-
-  async renameStatus(query: Rename): Promise<RenameStatus> {
-    if (!validRename(query)) return { result: "refused" };
-    try {
-      return await facesOf(this.env).renameStatus(query);
     } catch {
       return { result: "unavailable" };
     }

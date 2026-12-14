@@ -502,82 +502,15 @@ for (const removal of ["delete", "disable"]) {
   });
 }
 
-test("rename pairs the current public name with its version even when the private read came first", async () => {
-  await studio.setSettings(enabled);
-  await studio.setBackEnd(null);
-  const path = await draft();
-  assert.equal((await post(path + "/submit", consent)).status, 303);
-  const at = time.toISOString().replace(".000Z", "Z");
-  const first = { at, code: "d-standin0", picture: `faces/${createHash("sha256").update(picture).digest("hex")}.png` };
-  const current = { state: "listed", at };
-  // A second tab sees no write before the first tab's rename reaches the back end.
-  await studio.setSettings({ ...enabled, TEST_RENAME_LOST: true });
-  assert.ok((await (await post(path + "/rename", { name: "夏夜", version: "1" })).text()).includes(failed!));
-  assert.ok((await page(path)).includes("<h1>夜晚</h1>"));
-  const topics = { version: "a".repeat(64), choices: originalTopics, selected: ["plants"] };
-  await studio.setSettings({ ...enabled, TEST_STATUS: { result: "written", first, current, version: 1, topics, rename: { version: 2, name: "夏夜" } } });
-  try {
-    assert.ok((await page(path)).includes("<h1>夏夜</h1>"));
-    assert.ok((await page("/")).includes("夏夜"));
-    assert.ok((await page(path + "/topics")).includes("<h2>夏夜</h2>"));
-    const form = await page(path + "/rename");
-    assert.ok(form.includes('name="version" value="2"') && form.includes('name="name" value="夏夜"'));
-  } finally {
-    await studio.setSettings(enabled);
-  }
-});
-
-test("rename is owner-only, requires the current listed version and preserves the private detail after a lost reply", async () => {
-  await withWorkers(async backEnd => {
+test("a designer cannot rename a listed work: no link, no route (#1689)", async () => {
+  await withWorkers(async () => {
     const path = await draft();
-    const url = path + "/rename?state=listed";
     assert.equal((await post(path + "/submit", consent)).status, 303);
     await studio.mails();
-    assert.ok((await page(path + "?state=listed")).includes(url));
-    const form = await page(url);
-    const [title, warning, label, hint, save, refused] = block("studio-publish.md", "修改作品名稱");
-    for (const line of [title, warning, label, hint, save]) assert.ok(form.includes(line!), line);
-    const edit = { version: "1", name: "夏夜" };
-    await studio.setBackEnd(null);
-    const other = await signup("bob");
-    const waiting = await signup("carol", false);
-    await studio.setBackEnd("real");
-    assert.equal((await post(url, edit, other)).status, 404);
-    assert.equal((await post(url, edit, waiting)).headers.get("location"), "/");
-    await studio.setSettings({ REVIEW });
-    assert.ok(!(await page(path)).includes("/rename"));
-    assert.equal((await post(url, edit)).status, 404);
-    await studio.setSettings(enabled);
-    for (const name of ["", " 前", "後 ", "甲\n乙", "🌙".repeat(41)]) {
-      const res = await post(url, { ...edit, name });
-      assert.equal(res.status, 400);
-      assert.ok((await res.text()).includes(hint!));
-    }
-    assert.equal((await post(url, { ...edit, shade: "deep" })).status, 400);
-    const stale = await post(url, { ...edit, version: "2" });
-    assert.equal(stale.status, 409);
-    assert.ok((await stale.text()).includes(refused!));
-    await backEnd.faces.failWrites("unconfirmed");
-    try {
-      assert.ok((await (await post(url, edit)).text()).includes(failed!));
-    } finally {
-      await backEnd.faces.failWrites(false);
-    }
-    const before = (await backEnd.files("faces/index.jsonl"))[0]!.bytes;
-    assert.equal((await backEnd.faces.now()).faces[0]!.name, "夜晚");
-    const reopened = await page(path);
-    assert.match(reopened, /<h1>夏夜<\/h1>/);
-    assert.doesNotMatch(reopened, /查詢改名結果|重試這次改名|name="operation"/);
-    assert.deepEqual((await backEnd.files("faces/index.jsonl"))[0]!.bytes, before);
-    assert.equal((await backEnd.faces.now()).faces[0]!.name, edit.name);
-    assert.ok((await page(path)).includes("<h1>夏夜</h1>"));
-    assert.ok((await page("/")).includes(edit.name));
-    assert.equal((await post(url, { ...edit, name: "春" })).status, 409);
-    assert.equal((await post(url, { version: "2", name: "🌙".repeat(40) })).status, 303);
-    assert.equal(await backEnd.faces.unlist((await backEnd.faces.now()).faces[0]!.code), "done");
-    assert.ok(!(await page(path)).includes("/rename"));
-    assert.equal((await post(url, { ...edit, version: "4" })).status, 409);
-    assert.deepEqual(await studio.mails(), []);
+    const listed = await page(path + "?state=listed");
+    assert.match(listed, /<h1>夜晚<\/h1>/);
+    assert.ok(!listed.includes("/rename"));
+    assert.equal((await post(path + "/rename", { version: "1", name: "夏夜" })).status, 404);
   });
 });
 

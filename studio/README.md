@@ -80,8 +80,6 @@ pnpm typecheck   # 型別檢查
 | `POST /works/:work/submit` | 送審的 `rights` 和 `agree` 都要是 `yes`，`terms` 是頁面上那一版條款的 SHA-256，`revision` 是頁面上那一版作品；帶 `series` 或 `series_name` 的表單回 `400`。`303` 回它的頁 | 是 |
 | `GET /works/:work/topics` | 本人在架作品目前開放投稿的題材、已選項目和版本 | |
 | `POST /works/:work/topics` | 以 `version` 和一個以上的 `subject` 調整開放題材。重新整理只讀取現況，不再送出 | 是 |
-| `GET /works/:work/rename` | 在架作品的名稱和改名後舊名仍公開的提示 | |
-| `POST /works/:work/rename` | 依公開版本改名 | 是 |
 | `POST /works/:work/withdraw` | 將送審中的作品撤回成草稿，`revision` 要符合頁面上那一版作品。`303` 回作品頁，狀態或版本不符時回 `409` | 是 |
 | `GET /works/:work/short.png`、`GET /works/:work/long.png` | 預覽：短的帳號、30 個字元的帳號 | |
 | `GET /works/:work/copy.png` | HTML 卡片用的縮小卡面 | |

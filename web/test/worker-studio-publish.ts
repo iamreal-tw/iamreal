@@ -187,50 +187,10 @@ await withStudio("worker-studio-publish", async ctx => {
   const offered = await studio.askedOfBackEnd();
   assert.deepEqual(offered.map(c => [c.method, c.action, c.version]), [["offer", "stop", 1], ["offer", "resume", 2]]);
 
-  const [title, renameWarning, , hint, save, refused] = block("studio-publish.md", "修改作品名稱");
   const detail = (await ctx.here()).split(/[?#]/)[0]! + "?state=listed";
   await page.goto(detail);
-  await baseline("rename-entry", { focus: "#rename" });
-  await loads(page, () => ctx.keyPress("Enter", 13));
-  assert.equal(await page.text("main h1"), title);
-  assert.ok((await page.text("main")).includes(renameWarning!));
-  assert.equal(await page.eval('document.querySelector("#new-name").value'), "夜晚");
-  await baseline("rename-form", { focus: "#new-name" });
-  const change = async (name: string) => {
-    await page.eval('document.querySelector("#new-name").select()');
-    await page.send("Input.insertText", { text: name });
-    await loads(page, () => page.clickButton(save!));
-  };
-  await change(" 夏夜");
-  await page.waitFor('document.activeElement.id === "new-name"', "the invalid name is ready for correction");
-  assert.equal(await page.text("[role=alert]"), hint);
-  await baseline("rename-invalid", { error: "[role=alert]" });
-  await studio.setSettings({ ...settings, TEST_RENAME_LOST: true });
-  await change("夏夜");
-  assert.equal(await page.text("main [role=alert]"), failed);
-  await baseline("rename-failed", { error: "[role=alert]" });
-  await studio.setSettings(settings);
-  await reload();
-  assert.equal(await ctx.here(), detail);
-  assert.equal(await page.text("main h1"), "夜晚");
-  await loads(page, () => page.click("#rename"));
-  await change("夏夜");
-  assert.equal(await ctx.here(), detail + "#rename");
-  assert.equal(await page.text("main h1"), "夏夜");
-  await page.waitFor('document.activeElement.id === "rename"', "focus returns to the original rename link");
-  await baseline("rename-done", { focus: "#rename" });
-  const changes = await studio.askedOfBackEnd();
-  assert.deepEqual(changes.map(c => c.method), ["rename", "renameStatus", "rename"]);
-  assert.deepEqual(changes[0], changes[2]);
-  assert.deepEqual(Object.keys(changes[0]!).sort(), ["code", "designer", "method", "name", "operation", "version"]);
-  await loads(page, () => ctx.keyPress("Enter", 13));
-  await page.eval('document.querySelector("[name=version]").value = "1"');
-  await change("舊名稱");
-  assert.equal(await page.text("[role=alert]"), refused);
-  await baseline("rename-stale", { error: "[role=alert]" });
-  await loads(page, () => page.click('main a[href$="#rename"]'));
-  assert.equal(await ctx.here(), detail + "#rename");
-  assert.equal(await page.text("main h1"), "夏夜");
+  // A designer cannot rename a listed work (#1689).
+  assert.equal(await page.eval('document.querySelector("a[href*=\\"/rename\\"]")'), null);
 
   async function topicScreen(name: string, target: Parameters<typeof baseline>[1]) {
     await studioScrollbar(page);

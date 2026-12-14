@@ -68,7 +68,6 @@ let backEndDoes: BackEndDoes = null;
 const closed = new Set<string>();
 const published = new Map<string, StudioWork | Publication>();
 const topicVersions = new Map<string, number>();
-const nameVersions = new Map<string, number>();
 const listingTimes = new Map<string, string>();
 /** The offering of each face the fake back end changed; any other is offered, at version 1. */
 const offerings = new Map<string, OfferingNow>();
@@ -95,7 +94,6 @@ async function fakeListing(work: StudioWork | Publication): Promise<StudioListin
   const at = `${now().toISOString().slice(0, 19)}Z`;
   published.set(code, work);
   topicVersions.set(code, 1);
-  nameVersions.set(code, 1);
   listingTimes.set(code, at);
   return { came: "listed", code, picture: `faces/${sha256}.png`, at };
 }
@@ -127,8 +125,7 @@ const backEnd: AskedByStudio = {
     const choices = await backEnd.topics();
     const version = String(topicVersions.get(code)).padStart(64, "0");
     return { result: "written", first: { code, at, picture: `faces/${sha256}.png` }, version: 1,
-      ...(work && { rename: { version: nameVersions.get(code)!, name: work.name },
-        topics: { version, choices, selected: work.categories.filter(c => choices.some(t => t.code === c)) } }),
+      ...(work && { topics: { version, choices, selected: work.categories.filter(c => choices.some(t => t.code === c)) } }),
       current: { state: "listed", at }, offering: offeringOf(code) };
   },
   async offer(query) {
@@ -173,19 +170,6 @@ const backEnd: AskedByStudio = {
     return withStatus ? { listedAt, proofs } : proofs;
   },
 
-  async rename(query) {
-    asked.push({ method: "rename", ...query });
-    if (testSettings.TEST_RENAME_LOST) throw new Error("no answer");
-    const work = published.get(query.code);
-    if (!work || query.version !== nameVersions.get(query.code)) return { result: "refused" };
-    published.set(query.code, { ...work, name: query.name });
-    nameVersions.set(query.code, query.version + 1);
-    return { result: "written", version: query.version + 1, name: query.name };
-  },
-  async renameStatus(query) {
-    asked.push({ method: "renameStatus", ...query });
-    return { result: "not_written" };
-  },
   async publish(work) {
     if ("cancel" in work) {
       closed.add(work.operation);

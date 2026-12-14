@@ -16,7 +16,7 @@ import { BATCH_UPLOAD_COPY as BATCH } from "./batch-upload-copy.ts";
 import { holdNotice } from "./hold-notice.ts";
 import { GUIDELINE_RULES } from "./guidelines.ts";
 import { PREVIEW_FACES } from "./guidelines-picture.ts";
-import { GUIDELINES_LINK, accountMenu, accountSettingsLink, page } from "./pages.ts";
+import { GUIDELINES_LINK, page } from "./pages.ts";
 import { minuteOf } from "./review/pages.ts";
 import { faceOf, previewFrames } from "./picture.ts";
 import { SOURCE_IMAGE_COPY } from "./source-image-script.ts";
@@ -87,7 +87,7 @@ export const WORK_PROBLEMS = {
 export type WorkProblem = keyof typeof WORK_PROBLEMS;
 
 /** The problem on a page; where it says 隱私權說明, that links to the site's. */
-function problemOf(setting: StudioSetting, problem: WorkProblem | null): Html {
+export function problemOf(setting: StudioSetting, problem: WorkProblem | null): Html {
   if (problem === null) return new Html("");
   const [before = "", after] = WORK_PROBLEMS[problem].split("隱私權說明");
   const rules = pictureRefusalRules[problem] ?? [];
@@ -119,7 +119,7 @@ const convertedPicture = (id: string, confirm: string): Html => html`<div id="${
 const dayOf = (time: number): string => new Date(time + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
 /** What a work is called while it has no name. */
-const nameOf = (work: Work): string => (work.name === "" ? "還沒有名稱的作品" : work.name);
+export const nameOf = (work: Work): string => (work.name === "" ? "還沒有名稱的作品" : work.name);
 
 const submissionTitle = (work: Work, publish: boolean): string => `${publish ? "發布" : "送審"}：${nameOf(work)}`;
 
@@ -141,27 +141,27 @@ const formerlyListed = (at: number): string => `曾於 ${dayOf(at)} 上架。`;
 
 export type WallStatus = "listed" | "unlisted" | "unknown" | "restricted";
 
-function listingState(work: Work, current: WallStatus | undefined): string {
+export function listingState(work: Work, current: WallStatus | undefined): string {
   if (work.listed === null || current === "listed") return stateOf(work);
   const message = current === "restricted" ? "暫時無法重新上架" : current === "unlisted" ? UNLISTED : STATUS_UNAVAILABLE;
   return `${message} ${formerlyListed(work.listed.at)}`;
 }
 
 
-const PHONE_NOTE = html`<p class="phone-only">請用電腦上傳和編輯</p>`;
+export const PHONE_NOTE = html`<p class="phone-only">請用電腦上傳和編輯</p>`;
 
-const hasReturn = (work: Work): boolean => work.state === "returned" ||
+export const hasReturn = (work: Work): boolean => work.state === "returned" ||
   (work.state === "draft" && (work.reason !== null || work.reasonRules.length > 0));
 
 /** Show the curation reason and citations to rules still in the guidelines. */
-function returnedReason(work: Work): Html {
+export function returnedReason(work: Work): Html {
   const rules = GUIDELINE_RULES.filter(({ id }) => work.reasonRules.includes(id));
   return html`${rules.map(({ id, number, title }) => html`<p class="reason"><a href="/guidelines#${id}">不符合規範第 ${number} 條：${title}</a></p>`)}
 ${work.reasonRules.includes(CURATION_DIRECTION) ? html`<p class="reason">這件作品不符合島民證明目前的策展方向。</p>` : ""}
 ${work.reason === null ? "" : html`<p class="reason">${work.reason}</p>`}`;
 }
 
-function uploadForm(setting: StudioSetting, full: boolean, batch = false): Html {
+export function uploadForm(setting: StudioSetting, full: boolean, batch = false): Html {
   return html`<p>上傳之後，你會看到卡面配上字的預覽，以及卡上的字是否讀得清楚的檢查結果。</p>
 ${full ? "" : html`<form id="new-picture-form" method="post" action="/works" enctype="multipart/form-data">
 ${batch ? html`<div class="upload-drop" data-upload-drop>` : ""}
@@ -235,13 +235,13 @@ ${library}
 <p>${GUIDELINES_LINK} · <a href="/account">帳號</a></p>`;
 }
 
-const FILTERS = {
+export const FILTERS = {
   all: "全部", draft: "草稿", in_review: "送審中", returned: "被退回", approved: "已通過審核",
   listed: "已上架的作品", unlisted: "已下架的作品",
 };
-type Filter = keyof typeof FILTERS;
+export type Filter = keyof typeof FILTERS;
 
-function filterOf(value: string | null): Filter {
+export function filterOf(value: string | null): Filter {
   return value && Object.hasOwn(FILTERS, value) ? value as Filter : "all";
 }
 
@@ -252,101 +252,13 @@ export function wallQuery(value: string | null): string {
 
 export const wallAddress = (value: string | null): string => "/" + wallQuery(value);
 
-function wallState(work: Work, status: WallStatus | undefined): Filter | "unknown" {
+export function wallState(work: Work, status: WallStatus | undefined): Filter | "unknown" {
   if (work.state === "publishing") return "unknown";
   if (work.state !== "listed") return work.state;
   return status === "restricted" ? "unlisted" : status ?? "unknown";
 }
 
-const DELETE_WARNING = html`<p>刪除之後無法恢復。</p>`;
-const DELETE_CONFIRM = "確定刪除這件作品";
-
-function wallMenu(work: Work, filter: Filter): Html {
-  if (work.state === "in_review") return withdrawForm(work);
-  if (!mayDelete(work)) return html``;
-  const menu = `menu-${work.id}`;
-  return html`<div class="desk-menu desktop-only">
-<button type="button" class="quiet" popovertarget="${menu}" aria-label="${nameOf(work)}的作品選單">選單</button>
-<div popover id="${menu}" role="group" aria-labelledby="title-${menu}">
-<h3 id="title-${menu}">${nameOf(work)}</h3>
-${DELETE_WARNING}
-<form method="post" action="/works/${work.id}/delete">
-<input type="hidden" name="revision" value="${work.revision}">
-<input type="hidden" name="state" value="${filter}">
-<button type="button" class="quiet" popovertarget="${menu}" popovertargetaction="hide" autofocus>取消</button>
-<button type="submit" name="confirm" value="yes">${DELETE_CONFIRM}</button>
-</form>
-</div></div>`;
-}
-
-function groupedBy<Key>(works: readonly Work[], keyOf: (work: Work) => Key): Map<Key, Work[]> {
-  const groups = new Map<Key, Work[]>();
-  for (const work of works) {
-    const id = keyOf(work);
-    const group = groups.get(id);
-    if (group) group.push(work);
-    else groups.set(id, [work]);
-  }
-  return groups;
-}
-
-function wallWorks(works: readonly Work[], statuses: ReadonlyMap<string, WallStatus>, filter: Filter): Html {
-  let thumbnails = 0;
-  return html`<ul class="works">
-${works.map(work => html`<li>
-<a id="work-${work.id}" href="/works/${work.id}${work.listed ? wallQuery(filter) : ""}"><img src="/works/${work.id}/thumbnail.png" alt="" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}"${thumbnails++ < 6 ? "" : html` loading="lazy"`}><span>${nameOf(work)}</span></a>
-<p class="note work-state">${listingState(work, statuses.get(work.id))}</p>
-${hasReturn(work) ? returnedReason(work) : ""}
-${wallMenu(work, filter)}
-</li>`)}
-</ul>`;
-}
-
-/** The approved designer's home (design/copy/studio.md, "設計師的作品"). */
-export function deskPage(
-  setting: StudioSetting,
-  account: Account | Listed,
-  works: readonly Work[],
-  problem: WorkProblem | null = null,
-  statuses: ReadonlyMap<string, WallStatus> = new Map(),
-  state: string | null = null,
-): string {
-  const filter = filterOf(state);
-  const byState = groupedBy(works, work => wallState(work, statuses.get(work.id)));
-  const visible = filter === "all" ? works : byState.get(filter) ?? [];
-  const choices = Object.keys(FILTERS) as Filter[];
-  const full = !hasNewPictureForm(works);
-  const publicPage = byState.has("listed") && "designer" in account ? account.designer : undefined;
-  return page(setting, "設計師後台", html`${PHONE_NOTE}
-<div class="desk">
-<aside class="desk-side">
-<nav>
-<a href="/" aria-current="page">作品管理</a>
-${GUIDELINES_LINK}
-${accountSettingsLink()}
-${publicPage ? html`<a href="${new URL(`designers/${publicPage}`, `https://${setting.site}/`).href}">查看公開的設計師頁面</a>` : ""}
-</nav>
-${accountMenu(account)}
-</aside>
-<div class="wall" id="works">
-<header><h2>你的作品</h2>
-<p class="note" id="quota" tabindex="-1">還沒上架的作品：${notYetListedCount(works)} 件，最多 ${WORKS_MOST} 件。</p></header>
-<div class="desktop-only">
-${problemOf(setting, full ? "works" : problem)}
-${full ? "" : html`<details id="work-upload" class="work-upload"${works.length === 0 || problem ? html` open` : ""}><summary>上傳卡面</summary>${uploadForm(setting, full, true)}</details>`}
-</div>
-<div id="wall-works">
-${works.length || filter !== "all" ? html`<nav class="filters" aria-label="作品狀態">
-${choices.map(key => {
-    const count = key === "all" ? works.length : byState.get(key)?.length ?? 0;
-    return count || key === filter || key === "all" ? html`<a href="${wallAddress(key)}#works"${key === filter ? html` aria-current="page"` : ""}>${FILTERS[key]} <span>${count}</span></a>` : html``;
-  })}
-</nav>` : ""}
-${visible.length ? wallWorks(visible, statuses, filter) : html`<p role="status">${filter === "all" ? "還沒有作品。" : "沒有符合篩選條件的作品。"}</p>`}
-</div></div></div>`, { editor: !full });
-}
-
-const notYetListedCount = (works: readonly Work[]): number => works.filter(work => work.state !== "listed").length;
+export const notYetListedCount = (works: readonly Work[]): number => works.filter(work => work.state !== "listed").length;
 
 export const hasNewPictureForm = (works: readonly Work[]): boolean => notYetListedCount(works) < WORKS_MOST;
 
@@ -761,7 +673,6 @@ export function workPage(
     const editableTopics = selfUnlist ? listedTopics(listing) : null;
     return listedWorkPage(setting, { ...work, listed: work.listed }, {
       selfPublish: selfUnlist,
-      canRename: selfUnlist && state === "listed" && listing?.result === "written" && !!listing.rename,
       offering: state === "listed" && listing?.result === "written" ? listing.offering : undefined,
       active: state === "listed", proofs, designer, owner: previewAccount, query: wallQuery(wallFilter),
       returnAddress: wallAddress(wallFilter === state ? wallFilter : null),
@@ -899,25 +810,6 @@ ${publication ? "" : html`<p class="note">送審之後不能修改。審核的�
 </div>
 </div>
 </div>`, { workspace: true, editor: true });
-}
-
-export function renamePage(setting: StudioSetting, work: Work, query: string, state:
-  | { version: number; name: string; invalid?: string }
-  | { refused: true }): string {
-  const path = `/works/${work.id}`;
-  const action = path + "/rename" + query;
-  const hint = "長度限制 40 個字元，不能換行、使用控制字元或在前後加空白。";
-  return page(setting, "修改作品名稱", html`
-${"refused" in state ? html`<p class="problem" role="alert">請回到作品頁確認目前的名稱和上架狀態。</p>`
-    : html`<p>改名後，舊名稱仍會留在公開的上架紀錄裡，任何人都查得到。</p>
-<form method="post" action="${action}">
-<input type="hidden" name="version" value="${state.version}">
-<label for="new-name">作品名稱</label>
-<input id="new-name" type="text" name="name" value="${state.invalid ?? state.name}" required aria-describedby="name-hint"${state.invalid !== undefined ? html` aria-invalid="true" autofocus` : ""}>
-<p id="name-hint"${state.invalid !== undefined ? html` class="problem" role="alert"` : html` class="note"`}>${hint}</p>
-<button type="submit">確認改名</button>
-</form>`}
-<p><a href="${path}${query}#rename">查看作品</a></p>`);
 }
 
 export function publicationPage(setting: StudioSetting, work: Work, result: "failed" | "unavailable" | "unavailable_not_mailed" | "refused" | "refused_picture" | "not_mailed", query?: string): string {

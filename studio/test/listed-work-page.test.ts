@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
 import { block } from "../../worker/test/copy.ts";
-import { type WallStatus, deskPage, workPage } from "../src/work-pages.ts";
+import { type WallStatus, workPage } from "../src/work-pages.ts";
+import { deskPage } from "../src/works-wall.tsx";
 import { topicsPage } from "../src/listed-topics.ts";
 import type { Work } from "../src/work.ts";
 
@@ -122,9 +123,9 @@ test("retrying the original listing does not add a second listing date", () => {
   assert.equal(page.split("2026-12-05 01:00").length - 1, 1);
 });
 
-test("the wall filter and selected thumbnail survive a status retry or a change of the offering", () => {
+test("the wall filter and selected thumbnail survive a status retry or a change of the offering", async () => {
   const statuses = new Map<string, WallStatus>([[work.id, "listed"]]);
-  const home = deskPage(setting, { email: "alice@example.com", threads: "alice" }, [work], null, statuses, "listed");
+  const home = await deskPage(setting, { email: "alice@example.com", threads: "alice" }, [work], null, statuses, "listed");
   assert.ok(home.includes(`id="work-${work.id}" href="/works/${work.id}?state=listed"`));
   const options = { wallFilter: "listed", statuses };
   const page = workPage(setting, work, null, { ...options, listing });

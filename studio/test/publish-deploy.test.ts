@@ -47,7 +47,6 @@ async function checkListedWork(dir: string) {
       subjects: ["plants"], contrasts: [], pictureVersion: 1, revision: 2, reason: null, reasonRules: [], submitted: 0, listed: { code, picture, at: Date.parse(at) } };
     const owner = {
       accountOf: () => ({ designer, threads: "alice" }), work: () => work, works: () => [work],
-      pendingRename: () => null,
       listingQuery: () => ({ id, designer, code, at, sha256 }),
     };
     const env = {
