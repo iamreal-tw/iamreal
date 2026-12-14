@@ -1689,7 +1689,7 @@ describe("the pages of faces", () => {
     draft.find(c => c.code === "racing")!.removed = true;
     draft.find(c => !c.code)!.faces = [FACE];
     assert.equal((await post("/admin/face-settings/category/submissions", "code=racing&open=yes")).status, 303);
-    assert.equal((await list({ code: "racing-card" }, undefined, ["racing"])).status, 303);
+    assert.equal((await publish({ code: "racing-card" }, undefined, ["racing"])).status, 303);
     const before = await arrangement();
     const rejected = await save({ base: orders(original), draft });
     assert.equal(rejected.status, 409);
