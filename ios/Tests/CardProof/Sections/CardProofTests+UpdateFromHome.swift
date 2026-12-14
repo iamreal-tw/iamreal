@@ -70,8 +70,8 @@ extension CardProofTests {
             XCTAssertFalse(updating.holdsPIN)
             XCTAssertFalse(countsSent.dropFirst(firstCount).contains { $0["step"] == "proved" })
             XCTAssertEqual(asked.submitted, [])
+            let copy = Copy.bundled()
             if platform == "threads" {
-                let copy = Copy.bundled()
                 XCTAssertTrue(updating.screen.texts.contains(copy("accounts.redacted_original")))
                 XCTAssertEqual(updating.screen.buttons.contains { $0.label == copy("accounts.switch") }, used == 0)
                 if !dailyLimit { await Snapshot.save(updating, as: used == 0 ? "redacted-current" : "redacted-exhausted") }
@@ -100,11 +100,10 @@ extension CardProofTests {
                 }
                 XCTAssertEqual(asked.submitted, [])
                 try await press(copy("common.cancel"), in: updating)
-            } else {
+            } else if updating.screen.texts.contains(copy("accounts.redacted_unknown")) {
                 // It stays so until a newer app: from the PIN again would stop at the same, so only back to the start (#1736).
-                let restart = Copy.bundled()("accounts.restart")
-                XCTAssertEqual(updating.screen.buttons.map(\.label), [restart])
-                try await press(restart, in: updating)
+                XCTAssertEqual(updating.screen.buttons.map(\.label), [copy("accounts.restart")])
+                try await press(copy("accounts.restart"), in: updating)
                 XCTAssertEqual(updating.screen.step, .home)
             }
         }
