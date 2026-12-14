@@ -19,9 +19,8 @@ async function rehearse(studio: TestStudio, evidence: object = {}) {
   const response = await studio.fetch("/__test/legacy", { method: "POST", body: JSON.stringify(evidence) });
   assert.equal(response.status, 200);
   const report = await response.json() as {
-    counts: { check: number; resolved: number; unfinished: number };
+    counts: { check: number; resolved: number };
     works: { id: string; next: string }[];
-    notices: { code: string; next: string; due: string | null }[];
   };
   console.log(JSON.stringify(report));
   return report;
@@ -33,10 +32,10 @@ async function fresh(t: TestContext) {
   return studio;
 }
 
-test("a new studio has no legacy work or notices, twice", async (t) => {
+test("a new studio has no legacy work, twice", async (t) => {
   const studio = await fresh(t);
   for (let i = 0; i < 2; i++) {
-    assert.deepEqual((await rehearse(studio)).counts, { check: 0, resolved: 0, unfinished: 0 });
+    assert.deepEqual((await rehearse(studio)).counts, { check: 0, resolved: 0 });
   }
   assert.deepEqual(await studio.mails(), []);
   assert.deepEqual(await studio.askedOfBackEnd(), []);
@@ -75,7 +74,7 @@ test("only previously submitted works return to editable drafts, with their pict
   assert.equal((await studio.mails()).length, 1);
   const before = await studio.stored();
   const result = await rehearse(studio);
-  assert.deepEqual(result.counts, { check: 0, resolved: 4, unfinished: 0 });
+  assert.deepEqual(result.counts, { check: 0, resolved: 4 });
   const after = await studio.stored();
   for (const row of before.works) {
     const saved = after.works.find(w => w.id === row.id);
@@ -108,7 +107,7 @@ test("only a drained, confirmed absence releases this approval, never a partial 
   for (const result of ["partial", "processing", "unknown", "unavailable"]) {
     await studio.setSettings({ REVIEW, TEST_STATUS: { result } });
     const report = await rehearse(studio, evidence);
-    assert.deepEqual(report.counts, { check: 1, resolved: 0, unfinished: 0 });
+    assert.deepEqual(report.counts, { check: 1, resolved: 0 });
     assert.equal(report.works[0]?.next, result);
     assert.equal((await post(`/works/${id}/delete`, { confirm: "yes" }, alice)).status, 409);
     assert.equal((await post(`/works/${id}`, { name: "海棠花" }, alice)).status, 409);
@@ -145,7 +144,7 @@ test("a late reply keeps the approval locked until drained, then recover the rec
     assert.equal((await pending).status, 502);
   }
   const first = receipt(request);
-  const current = { state: "unlisted", at: "2026-12-05T01:00:00Z", by: "maintainer", reason: "review", canRestore: false };
+  const current = { state: "unlisted", at: "2026-12-05T01:00:00Z", by: "maintainer", reason: "review" };
   await studio.setSettings({ REVIEW, TEST_STATUS: { result: "written", first, current, version: 2 } });
   const report = await rehearse(studio);
   assert.equal(report.works[0]?.next, "unlisted");
@@ -160,184 +159,7 @@ test("a late reply keeps the approval locked until drained, then recover the rec
 
 const code = "d-standin0";
 const listedAt = "2026-12-05T00:00:00Z";
-const receivedAt = "2026-12-08T10:30:00Z";
-const due = "2026-12-22T10:30:00.000Z";
-const original = { code, listedAt, version: 1, receivedAt };
 
 function receipt(request: Record<string, unknown>) {
   return { code, series: null, at: listedAt, picture: `faces/${request.picture}.png` };
 }
-
-async function listed(t: TestContext) {
-  const fixture = await retained(t);
-  const id = await fixture.submit();
-  assert.equal((await fixture.approve(id)).status, 303);
-  const [work] = await fixture.studio.askedOfBackEnd();
-  await fixture.studio.mails();
-  return { ...fixture, id, first: receipt(work!) };
-}
-
-test("two owner tabs and the cutover leave one request, due from receipt, never from listing or retry", async (t) => {
-  const { studio, alice, post, id } = await listed(t);
-  const request = () => post(`/works/${id}/takedown`, {}, alice);
-  await studio.failMail(true);
-  assert.equal((await request()).status, 503);
-  await studio.failMail(false);
-  assert.deepEqual((await Promise.all([request(), request()])).map(r => r.status), [303, 303]);
-  const mails = await studio.mails();
-  assert.equal(mails.length, 1);
-  assert.ok(mails[0]!.text.includes(code));
-  await studio.setClock(new Date("2026-12-20T10:30:00Z"));
-  const missing = await rehearse(studio);
-  assert.deepEqual(missing.counts, { check: 1, resolved: 1, unfinished: 0 });
-  assert.equal(missing.notices[0]?.due, null);
-  assert.equal(missing.notices[0]?.next, "find_receipt");
-  const report = await rehearse(studio, { notices: [original, original] });
-  assert.deepEqual(report.counts, { check: 0, resolved: 1, unfinished: 1 });
-  assert.equal(report.notices[0]?.due, due);
-  assert.equal(report.notices[0]?.next, "handle");
-  assert.equal((await studio.stored()).works[0]?.takedown_for, listedAt);
-  assert.equal((await request()).status, 409);
-  assert.deepEqual(await rehearse(studio, { notices: [{ ...original, receivedAt: "2026-12-09T12:00:00Z" }] }), report);
-  await studio.setClock(new Date(due));
-  assert.equal((await rehearse(studio)).notices[0]?.next, "overdue");
-  assert.deepEqual(await studio.mails(), []);
-  assert.deepEqual(await studio.askedOfBackEnd(), []);
-});
-
-test("same-second relisting cannot inherit the old request, even after account deletion", async (t) => {
-  const { studio, alice, post, id, first } = await listed(t);
-  assert.equal((await post(`/works/${id}/takedown`, {}, alice)).status, 303);
-  await studio.mails();
-  const current = { state: "listed", at: listedAt, canRestore: false };
-  await studio.setSettings({ REVIEW, TEST_STATUS: { result: "written", first, current, version: 3 } });
-  const evidence = { notices: [{ ...original, receivedAt: listedAt }] };
-  const report = await rehearse(studio, evidence);
-  assert.equal(report.notices[0]?.next, "check_version");
-  assert.equal((await studio.stored()).works[0]?.takedown_for, listedAt);
-  assert.deepEqual(report.counts, { check: 1, resolved: 1, unfinished: 0 });
-  assert.equal((await post("/account/delete", { confirm: "yes" }, alice)).status, 303);
-  const deleted = await rehearse(studio);
-  assert.deepEqual(deleted.counts, { check: 1, resolved: 0, unfinished: 0 });
-  assert.equal(deleted.notices[0]?.next, "check_public_history");
-  assert.deepEqual(await rehearse(studio, evidence), deleted);
-  assert.deepEqual(await studio.mails(), []);
-  assert.deepEqual(await studio.askedOfBackEnd(), []);
-});
-
-test("a failed notice remains for manual investigation after deletion and never starts a clock", async (t) => {
-  const { studio, alice, post, id } = await listed(t);
-  await studio.failMail(true);
-  assert.equal((await post(`/works/${id}/takedown`, {}, alice)).status, 503);
-  assert.equal((await post("/account/delete", { confirm: "yes" }, alice)).status, 303);
-  const report = await rehearse(studio);
-  assert.deepEqual(report.counts, { check: 1, resolved: 0, unfinished: 0 });
-  assert.equal(report.notices[0]?.next, "check_delivery");
-  assert.equal(report.notices[0]?.due, null);
-  assert.deepEqual(await rehearse(studio), report);
-  assert.deepEqual(await studio.mails(), []);
-});
-
-test("a completed removal is counted once and concurrent cutover cannot replay the old form", async (t) => {
-  const { studio, alice, post, id, first } = await listed(t);
-  const request = () => post(`/works/${id}/takedown`, {}, alice);
-  const [response, firstPass] = await Promise.all([request(), rehearse(studio)]);
-  assert.ok([303, 409].includes(response.status));
-  const sent = response.status === 303;
-  assert.equal((await studio.mails()).length, sent ? 1 : 0);
-  assert.equal(firstPass.works.length, 1);
-  const settled = await rehearse(studio);
-  assert.equal(settled.notices.length, sent ? 1 : 0);
-  const current = { state: "unlisted", at: "2026-12-10T00:00:00Z", by: "maintainer", reason: "requested", canRestore: false };
-  await studio.setClock(new Date("2026-12-12T00:00:00Z"));
-  await studio.setSettings({ REVIEW, TEST_STATUS: { result: "written", first, current, version: 2 } });
-  const report = await rehearse(studio, { notices: [original] });
-  assert.equal(report.notices[0]?.next, "resolved");
-  assert.deepEqual(report.counts, { check: 0, resolved: 2, unfinished: 0 });
-  assert.deepEqual(await rehearse(studio), report);
-  assert.equal((await request()).status, 409);
-  assert.deepEqual(await studio.mails(), []);
-  assert.deepEqual(await studio.askedOfBackEnd(), []);
-});
-
-test("the earliest valid receipt survives version matching in either order and corrections", async (t) => {
-  const { studio, first } = await listed(t);
-  await studio.setClock(new Date("2026-12-15T00:00:00Z"));
-  const unknown = { ...original, version: null };
-  const later = { ...original, receivedAt: "2026-12-09T10:30:00Z" };
-  const invalid = { ...original, receivedAt: "2026-12-04T10:30:00Z" };
-  const notice = async (item: object) => (await rehearse(studio, { notices: [item] })).notices[0]!;
-  assert.equal((await notice(invalid)).due, null);
-  assert.equal((await notice(unknown)).due, due);
-  assert.equal((await notice(later)).due, due);
-  assert.equal((await notice(invalid)).due, due);
-  const earlier = { ...unknown, receivedAt: "2026-12-07T10:30:00Z" };
-  const earliest = "2026-12-21T10:30:00.000Z";
-  assert.equal((await notice(earlier)).due, earliest);
-  const current = { state: "unlisted", at: "2026-12-10T00:00:00Z", by: "maintainer", reason: "requested", canRestore: false };
-  await studio.setSettings({ REVIEW, TEST_STATUS: { result: "written", first, current, version: 2 } });
-  const removed = await rehearse(studio);
-  assert.equal(removed.notices.length, 1);
-  assert.equal(removed.notices[0]?.due, earliest);
-  assert.equal(removed.notices[0]?.next, "resolved");
-  assert.deepEqual(await rehearse(studio, { notices: [unknown, later, earlier] }), removed);
-});
-
-test("retire only a fulfilled request after relisting, including verified same-second changes", async (t) => {
-  const { studio, alice, id, first, page, post } = await listed(t);
-  assert.equal((await post(`/works/${id}/takedown`, {}, alice)).status, 303);
-  await studio.mails();
-  const current = { state: "listed", at: listedAt, canRestore: false };
-  await studio.setSettings({ REVIEW, TEST_STATUS: { result: "written", first, current, version: 3 } });
-  const sent = block("studio.md", "要求下架")[2]!;
-  assert.ok((await page(id)).includes(sent));
-  const verified = { ...original, receivedAt: listedAt, removedAfterReceipt: { version: 2, at: listedAt } };
-  const report = await rehearse(studio, { notices: [verified] });
-  assert.equal(report.notices[0]?.next, "resolved");
-  assert.equal((await studio.stored()).works[0]?.takedown_for, null);
-  assert.ok(!(await page(id)).includes(sent));
-  assert.deepEqual(await rehearse(studio), report);
-  assert.deepEqual(await studio.mails(), []);
-  assert.deepEqual(await studio.askedOfBackEnd(), []);
-});
-
-test("a later relisting needs proof of removal after receipt before retiring the old marker", async (t) => {
-  const { studio, alice, id, first, post } = await listed(t);
-  assert.equal((await post(`/works/${id}/takedown`, {}, alice)).status, 303);
-  await studio.mails();
-  await studio.setClock(new Date("2026-12-08T12:00:00Z"));
-  const current = { state: "listed", at: "2026-12-11T00:00:00Z", canRestore: false };
-  await studio.setSettings({ REVIEW, TEST_STATUS: { result: "written", first, current, version: 3 } });
-  const check = (at: string) => rehearse(studio, { notices: [{ ...original, removedAfterReceipt: { version: 2, at } }] });
-  assert.equal((await check("2026-12-09T00:00:00Z")).notices[0]?.next, "check_version");
-  assert.equal((await studio.stored()).works[0]?.takedown_for, listedAt);
-  await studio.setClock(new Date("2026-12-15T00:00:00Z"));
-  for (const invalid of ["2026-12-06T00:00:00Z", "2026-12-12T00:00:00Z"]) {
-    assert.equal((await check(invalid)).notices[0]?.next, "check_version");
-    assert.equal((await studio.stored()).works[0]?.takedown_for, listedAt);
-  }
-  const resolved = await check("2026-12-09T00:00:00Z");
-  assert.equal(resolved.notices[0]?.next, "resolved");
-  assert.equal((await studio.stored()).works[0]?.takedown_for, null);
-  assert.deepEqual(await rehearse(studio), resolved);
-  assert.deepEqual(await studio.mails(), []);
-});
-
-test("replaying a batch of receipts after removal preserves every match and a single deadline", async (t) => {
-  const { studio, first } = await listed(t);
-  await studio.setClock(new Date("2026-12-15T00:00:00Z"));
-  const notices = [
-    { ...original, version: null, receivedAt: "2026-12-07T10:30:00Z" },
-    { ...original, version: null },
-    { ...original, receivedAt: "2026-12-09T10:30:00Z" },
-  ];
-  const before = await rehearse(studio, { notices });
-  assert.equal(before.notices.length, 1);
-  assert.equal(before.notices[0]?.due, "2026-12-21T10:30:00.000Z");
-  const current = { state: "unlisted", at: "2026-12-10T00:00:00Z", by: "maintainer", reason: "requested", canRestore: false };
-  await studio.setSettings({ REVIEW, TEST_STATUS: { result: "written", first, current, version: 2 } });
-  const after = await rehearse(studio, { notices });
-  assert.deepEqual(after.counts, { check: 0, resolved: 2, unfinished: 0 });
-  assert.equal(after.notices[0]?.due, before.notices[0]?.due);
-  assert.deepEqual(await rehearse(studio, { notices: notices.toReversed() }), after);
-});

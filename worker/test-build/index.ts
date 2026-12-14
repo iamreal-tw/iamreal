@@ -477,10 +477,10 @@ export class Faces extends DeployedFaces {
       "SELECT operation FROM topic_versions WHERE code = ?", code).toArray()[0]?.operation ?? null;
   }
 
-  /** Seed self-removal or legacy records without exposing a studio mutation. */
+  /** Seed legacy records without exposing a studio mutation. */
   testBeforeReasons(code: string, actor: string | null): void {
-    if (actor === "designer" || actor === "unknown") {
-      this.ctx.storage.sql.exec("UPDATE face_unlistings SET actor = ? WHERE code = ?", actor === "designer" ? actor : null, code);
+    if (actor === "unknown") {
+      this.ctx.storage.sql.exec("UPDATE face_unlistings SET actor = NULL WHERE code = ?", code);
       return;
     }
     this.ctx.storage.sql.exec("DELETE FROM face_unlistings WHERE code = ?", code);
@@ -1318,8 +1318,6 @@ export default {
     if (route === "POST /__test/faces/organize-status") return json(await new ForStudio(ctx, deployedEnv).organizeStatus(await request.json() as never));
     if (route === "POST /__test/faces/rename") return json(await new ForStudio(ctx, deployedEnv).rename(await request.json() as never));
     if (route === "POST /__test/faces/rename-status") return json(await new ForStudio(ctx, deployedEnv).renameStatus(await request.json() as never));
-    if (route === "POST /__test/faces/self-relist") return json(await new ForStudio(ctx, deployedEnv).relist(await request.json() as never));
-    if (route === "POST /__test/faces/relist-status") return json(await new ForStudio(ctx, deployedEnv).relistStatus(await request.json() as never));
     if (route === "POST /__test/faces/copy-picture") {
       const result = await new ForStudio(ctx, deployedEnv).copyPicture(await request.json() as never);
       return result.result === "ready"
@@ -1331,8 +1329,6 @@ export default {
       await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testRemoveDuringRead(code, key);
       return new Response(null, { status: 204 });
     }
-    if (route === "POST /__test/faces/self-unlist") return json(await new ForStudio(ctx, deployedEnv).unlist(await request.json() as never));
-    if (route === "POST /__test/faces/unlist-status") return json(await new ForStudio(ctx, deployedEnv).unlistStatus(await request.json() as never));
     if (route === "POST /__test/faces/publication-status") return json(await new ForStudio(ctx, deployedEnv).publicationStatus(await request.json() as never));
     if (route === "POST /__test/faces/publish") {
       const work = JSON.parse(decodeURIComponent(request.headers.get("X-Face") ?? ""));

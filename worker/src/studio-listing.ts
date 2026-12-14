@@ -67,19 +67,9 @@ export interface ListingQuery {
   readonly at: string | null;
 }
 
-export interface RestoreOffer {
-  readonly canRestore: true;
-  readonly restoreVersion: string;
-  readonly credit: string;
-  readonly name: string;
-  readonly seriesName: string | null;
-  readonly categories: readonly string[];
-}
-
 export type CurrentListing =
-  | { readonly state: "listed"; readonly at: string; readonly canRestore: false; readonly canCopy?: true }
-  | { readonly state: "unlisted"; readonly at: string; readonly by: "designer" | "maintainer" | "unknown"; readonly reason: "requested" | "curation" | "technical" | "review" | "unknown"; readonly restriction?: Violation | "released" } &
-    ({ readonly canRestore: false } | RestoreOffer);
+  | { readonly state: "listed"; readonly at: string; readonly canCopy?: true }
+  | { readonly state: "unlisted"; readonly at: string; readonly by: "maintainer" | "unknown"; readonly reason: "requested" | "curation" | "technical" | "review" | "unknown"; readonly restriction?: Violation | "released" };
 
 /**
  * Whether other card holders may choose the face (ADR-0043, 停止提供): kept by
@@ -96,7 +86,7 @@ export interface OfferingNow {
 /** Version counts public listing changes of this face, including same-second changes. */
 export type ListingStatus =
   | { readonly result: "written"; readonly first: Omit<Extract<StudioListing, { came: "listed" }>, "came">; readonly version: number; readonly current: CurrentListing; readonly topics?: ListedTopics; readonly organize?: SeriesOffer; readonly rename?: { readonly version: number; readonly name: string }; readonly offering?: OfferingNow }
-  | { readonly result: "processing"; readonly unlistVersion?: number }
+  | { readonly result: "processing" }
   | { readonly result: "not_written" | "partial" | "unknown" | "unavailable" };
 
 /** Only the owner and code of one currently public card face. */
@@ -115,8 +105,6 @@ interface FaceOperation {
   readonly operation: string;
 }
 
-/** Version counts only list and unlist lines of this face. */
-export type Unlisting = FaceOperation;
 /** Version counts list, unlist and update lines of this face, independent of the clock. */
 export type Rename = FaceOperation & { readonly name: string };
 export type RenameStatus =
@@ -153,11 +141,6 @@ export function renameOperation(id: string, designer: string, code: string, vers
   return operationHash(["rename", id, designer, code, version, name]);
 }
 
-/** Same across tabs and after a lost reply. The work ID stays out of the public file. */
-export function unlistOperation(id: string, designer: string, code: string, version: number): Promise<string> {
-  return operationHash(["unlist", id, designer, code, version]);
-}
-
 /** Stopping or resuming the offering of one's own face, at the offering's version (`OfferingNow`). */
 export type OfferingChange = FaceOperation & { readonly action: "stop" | "resume" };
 
@@ -178,19 +161,6 @@ export type OfferingStatus =
 
 /** What a maintainer's stop or resume came to. */
 export type OfferingChanged = "done" | "unchanged" | "unknown";
-
-export type UnlistStatus =
-  | { readonly result: "written" | "not_written" | "stale"; readonly version: number; readonly current: CurrentListing }
-  | { readonly result: "refused" | "unavailable" | "recover" | "cleanup" };
-
-/** The opaque version binds the work, removal and latest restriction decision. */
-export type RelistQuery = Unlisting & { readonly restoreVersion: string };
-export type RelistGrant = RelistQuery & Pick<Publication, "terms" | "rights" | "agree" | "categories">;
-/** Settle an expired grant without authorizing a new write. */
-export type RelistRequest = RelistGrant | (RelistQuery & { readonly cancel: true });
-export type RelistStatus =
-  | { readonly result: "written"; readonly at: string; readonly version: number; readonly current: CurrentListing }
-  | { readonly result: "not_written" | "recover" | "refused" | "unavailable" };
 
 /** Identifies exactly one confirmed edition. No client-selected code or digest. */
 export type PublicationQuery = Pick<StudioWork, "id" | "designer"> & {
@@ -265,10 +235,6 @@ export interface AskedByStudio {
   organizeStatus(query: Organize): Promise<SeriesResult>;
   rename(query: Rename): Promise<RenameStatus>;
   renameStatus(query: Rename): Promise<RenameStatus>;
-  unlist(query: Unlisting): Promise<UnlistStatus>;
-  unlistStatus(query: Unlisting): Promise<UnlistStatus>;
-  relist(grant: RelistRequest): Promise<RelistStatus>;
-  relistStatus(query: RelistQuery): Promise<RelistStatus>;
   listingStatus(query: ListingQuery): Promise<ListingStatus>;
   offer(query: OfferingChange): Promise<OfferingStatus>;
   offeringStatus(query: OfferingChange): Promise<OfferingStatus>;

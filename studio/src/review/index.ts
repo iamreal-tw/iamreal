@@ -32,8 +32,6 @@ import { isFaceCode } from "../../../worker/src/face-list.ts";
 import { emailOf, formOf, linesOf } from "../forms.ts";
 import { STUDIO_HEADERS, reviewListHeaders } from "../headers.ts";
 import { type Came, listingStatus, listWork } from "../listing.ts";
-import type { ListingStatus } from "../../../worker/src/studio-listing.ts";
-import type { LegacyInbox, LegacyNotice } from "../notice.ts";
 import { sendMail } from "../mail.ts";
 import { previewOf } from "../picture.ts";
 import { reportReviewCounts } from "../review-counts.ts";
@@ -312,23 +310,17 @@ export async function review(request: Request, env: Env, setting: StudioSetting,
 interface LegacyAccounts {
   legacyWorks(): Promise<LegacyWork[]>;
   backToDraft(work: LegacyWork): Promise<boolean>;
-  retireFulfilled(work: LegacyWork): Promise<void>;
 }
 
 export interface LegacyEvidence {
   /** The maintainer checked that no old sender can still deliver this write. */
   drained?: { id: string; revision: number }[];
-  notices?: LegacyNotice[];
 }
 
-export async function reconcileLegacy(env: Env, accounts: LegacyAccounts, evidence: LegacyEvidence, active: ReadonlySet<string>, inbox: LegacyInbox) {
-  const statuses = new Map<string, Extract<ListingStatus, { result: "written" }>>();
-  for (const notice of evidence.notices ?? []) inbox.remember(notice);
+export async function reconcileLegacy(env: Env, accounts: LegacyAccounts, evidence: LegacyEvidence, active: ReadonlySet<string>) {
   const works = [];
-  const inventory = await accounts.legacyWorks();
-  for (const work of inventory) {
+  for (const work of await accounts.legacyWorks()) {
     const { id, revision, state } = work;
-    if (work.code && work.takedown_for) inbox.remember({ code: work.code, listedAt: work.takedown_for, version: null, receivedAt: null });
     if (active.has(id)) {
       works.push({ id, next: "processing", bucket: "check" as const });
       continue;
@@ -337,7 +329,6 @@ export async function reconcileLegacy(env: Env, accounts: LegacyAccounts, eviden
       const status = await listingStatus(env, id, "review");
       if (status.result === "written") {
         const { first, current } = status;
-        statuses.set(first.code, status);
         const kept = state === "listed" || await accountsOf(env).wasListed(id, first, Date.parse(first.at), revision);
         works.push(kept ? { id, next: current.state, bucket: "resolved" as const } : { id, next: "recheck", bucket: "check" as const });
         continue;
@@ -354,13 +345,7 @@ export async function reconcileLegacy(env: Env, accounts: LegacyAccounts, eviden
     const draft = state === "draft" || await accounts.backToDraft(work);
     works.push(draft ? { id, next: "draft", bucket: "resolved" as const } : { id, next: "recheck", bucket: "check" as const });
   }
-  const notices = inbox.report(statuses, now().getTime());
-  for (const work of inventory) {
-    if (!work.code || !work.takedown_for || statuses.get(work.code)?.current.state !== "listed") continue;
-    const matches = notices.filter(n => n.code === work.code && n.listedAt === work.takedown_for);
-    if (matches.length && matches.every(n => n.bucket === "resolved")) await accounts.retireFulfilled(work);
-  }
-  const counts = { resolved: 0, check: 0, unfinished: 0 };
-  for (const entry of [...works, ...notices]) counts[entry.bucket]++;
-  return { works, notices, counts };
+  const counts = { resolved: 0, check: 0 };
+  for (const entry of works) counts[entry.bucket]++;
+  return { works, counts };
 }

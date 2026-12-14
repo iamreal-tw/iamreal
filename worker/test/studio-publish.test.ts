@@ -7,7 +7,7 @@ import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "./acces
 import { block } from "./copy.ts";
 import { START } from "./records.ts";
 import { FACE_HEIGHT, FACE_WIDTH, FACE_CACHE, archivedFaceKey, FACES_CACHE, FACES_KEY, FACES_TYPE, faceKey, facePageCopyKey, facesOfLines } from "../src/face-list.ts";
-import { unlistOperation, type RelistQuery, type RelistStatus, REVIEW_TERMS_SHA256 } from "../src/studio-listing.ts";
+import { REVIEW_TERMS_SHA256 } from "../src/studio-listing.ts";
 import type { Publication, PublicationQuery, PublicationStatus, StudioListing } from "../src/studio-listing.ts";
 import { darkPicture, lightPicture } from "./face-pictures.ts";
 import { CARD_A, cardStarting, getPage, pagesWorld, r } from "./pages.ts";
@@ -219,40 +219,7 @@ async function rpc<T>(method: string, query: unknown): Promise<T> {
   return response.json();
 }
 
-async function remove(asked: Publication, code: string, version = 1) {
-  const { designer } = asked;
-  const operation = await unlistOperation(asked.id, designer, code, version);
-  await rpc("self-unlist", { designer, code, version, operation });
-  const result = await status(asked);
-  assert.ok(result.result === "written" && result.current.state === "unlisted" && result.current.canRestore);
-  return { designer, code, operation: id(), version: result.version, restoreVersion: result.current.restoreVersion };
-}
-
-const restore = (query: RelistQuery, changes = {}) => rpc<RelistStatus>("self-relist", {
-  ...query, terms, rights: true, agree: true, categories: ["animals"], ...changes,
-});
-
-test("only one new listing per grant, including concurrent retries and later removals", async () => {
-  const asked = work();
-  const first = await publish(asked);
-  assert.ok(first.came === "listed");
-  const query = await remove(asked, first.code);
-  const before = await history();
-  assert.equal((await rpc<RelistStatus>("relist-status", query)).result, "not_written");
-  const [one, two] = await Promise.all([restore(query), restore(query)]);
-  assert.ok(one.result === "written" && one.current.state === "listed" && one.version === 3);
-  assert.deepEqual(two, one);
-  assert.deepEqual(await rpc("relist-status", query), one);
-  const after = await history();
-  assert.equal(after.slice(before.length).trim().split("\n").length, 1);
-  assert.equal(facesOfLines(after).find(f => f.code === first.code)?.unlistedAt, null);
-  const next = await remove(asked, first.code, 3);
-  const old = await restore(query);
-  assert.ok(old.result === "written" && old.current.state === "unlisted" && old.version === 4);
-  assert.equal((await restore(next)).result, "written");
-});
-
-test("rename and organize preserve the rendered proof card and sharing image through relisting and a conflicting replay", async () => {
+test("rename and organize preserve the rendered proof card and sharing image through a conflicting replay", async () => {
   const card = cardStarting(CARD_A);
   await pagesWorld(worker, "2026-11-20", [r("2026-11-06", card, "threads:alice")]);
   const asked = { ...work(), designer: "ds-0000000a" };
@@ -296,179 +263,33 @@ test("rename and organize preserve the rendered proof card and sharing image thr
   assert.equal((await publish({ ...asked, shade: "deep" })).came, "refused");
   assert.equal((await publish({ ...asked, picture: light, ink: "dark" })).came, "refused");
   assert.equal((await publish({ ...work(), shade: "deep" })).came, "listed");
-  const grant = await remove(asked, receipt.code);
-  assert.equal((await restore(grant)).result, "written");
   assert.deepEqual(await rendered("after"), before);
-  const again = await remove(asked, receipt.code, 3);
-  const other = await publish({ ...work(), picture: light, ink: "dark" });
-  assert.ok(other.came === "listed");
-  await worker.faces.choose(card, other.code);
-  assert.equal((await restore(again)).result, "written");
-  const { page } = await getPage(worker, "/p/" + CARD_A);
-  assert.ok(page.includes(digest(light)));
-  assert.equal(await (await worker.fetch("/__test/faces/chosen", { method: "POST", body: card })).json(), other.code);
 });
 
-test("a grant cannot supply appearance, substitute bytes, reuse the wrong removal or choose curated topics", async () => {
-  const asked = work();
-  const first = await publish(asked);
-  assert.ok(first.came === "listed");
-  const query = await remove(asked, first.code);
-  const before = await history();
-  const prior = await worker.faces.now();
-  const files = await worker.files("faces/" + digest(dark));
-  for (const patch of [{ picture: light }, { sha256: digest(light) }, { ink: "dark" }, { shade: "deep" },
-    { licence: "repository" }, { version: 1 }, { restoreVersion: "0".repeat(64) }, { designer: "ds-aaaaaaaa" },
-    { rights: false }, { agree: undefined }, { terms: "0".repeat(64) }, { categories: [] }, { categories: ["plants", "plants"] },
-    ...["politics", "official", "popular", "new", "default", "row", "curated", "closed"].map(topic => ({ categories: ["animals", topic] }))]) {
-    assert.equal((await restore(query, { operation: id(), ...patch })).result, "refused", Object.keys(patch).join(","));
-  }
-  assert.equal(await worker.faces.relist(first.code), "authorization_required");
-  assert.deepEqual(await publish(asked), { came: "refused", why: "unlisted" });
-  assert.deepEqual(await worker.files("faces/" + digest(dark)), files);
-  assert.equal(await history(), before);
-  assert.deepEqual(await worker.faces.now(), prior);
-  await worker.fetch("/__test/faces/before-reasons?actor=unknown", { method: "POST", body: first.code });
-  assert.equal((await restore(query)).result, "refused");
-  assert.equal(await history(), before);
-});
-
-test("shared pictures are checked at both sizes, before and after restoration, in either order", async () => {
-  for (const reverse of [false, true]) {
-    const picture = await png(new Canvas(FACE_WIDTH, FACE_HEIGHT, [130, 130, reverse ? 130 : 131]));
-    const hash = digest(picture);
-    const pair: Publication[] = [{ ...work(), picture, ink: "dark" }, { ...work(), picture, shade: "deep" }];
-    const grants: RelistQuery[] = [];
-    const codes = [];
-    for (const item of pair) {
-      const first = await publish(item);
-      assert.ok(first.came === "listed", JSON.stringify(first));
-      codes.push(first.code);
-    }
-    const files = await worker.files("faces/" + hash);
-    assert.equal(files.length, 2);
-    for (const [i, item] of pair.entries()) grants.push(await remove(item, codes[i]!));
-    assert.deepEqual(await worker.files("faces/" + hash), []);
-    if (reverse) grants.reverse();
-    const first = grants[0]!;
-    const second = grants[1]!;
-    assert.equal((await restore(first, { categories: ["plants", "animals"] })).result, "written");
-    const before = await history();
-    const state = await worker.faces.now();
-    for (const file of files) {
-      assert.deepEqual((await worker.files(file.key))[0]?.bytes, file.bytes);
-      await worker.putFile(file.key, light, FACE_CACHE, "image/png");
-      const bad = await worker.files(file.key);
-      assert.notEqual((await restore(first, { categories: ["plants", "animals"] })).result, "written");
-      assert.equal((await restore(second, { operation: id() })).result, "refused");
-      assert.deepEqual(await worker.files(file.key), bad);
-      assert.equal(await history(), before);
-      assert.deepEqual(await worker.faces.now(), state);
-      await worker.putFile(file.key, file.bytes, FACE_CACHE, "image/png");
-    }
-    assert.equal((await restore(second)).result, "written");
-    const now = await worker.faces.now();
-    const replay = facesOfLines(await history());
-    for (const [i, code] of codes.entries()) {
-      const face = now.faces.find(f => f.code === code)!;
-      assert.deepEqual(face, replay.find(f => f.code === code));
-      assert.deepEqual([face.sha256, face.ink, face.shade, face.unlistedAt, face.licence],
-        [hash, pair[i]!.ink, pair[i]!.shade, null, "face-terms"]);
-    }
-    assert.ok(now.categories.find(c => c.code === "animals")!.faces.includes(second.code));
-    assert.ok(!now.categories.find(c => c.code === "plants")!.faces.includes(second.code));
-  }
-});
-
-test("neither a misplaced archive nor a missing first record can publish any file", async () => {
-  for (const index of [0, 1, 2, 3]) {
-    const picture = await png(new Canvas(FACE_WIDTH, FACE_HEIGHT, [10, 20, 30 + index]));
-    const asked = { ...work(), picture };
-    const first = await publish(asked);
-    assert.ok(first.came === "listed");
-    const grant = await remove(asked, first.code);
-    const before = await history();
-    if (index === 3) {
-      assert.equal((await worker.fetch("/__test/faces/forget-publication", { method: "POST", body: first.code })).status, 204);
-    } else if (index === 2) {
-      const missing = before.split("\n").filter(raw => !raw.includes(first.code)).join("\n");
-      await worker.putFile(FACES_KEY, missing, FACES_CACHE, FACES_TYPE);
-    } else {
-      const key = index ? facePageCopyKey(digest(picture)) : first.picture;
-      await worker.putInConnectionLogBucket(archivedFaceKey(key), "other image");
-    }
-    const broken = await history();
-    assert.equal((await restore(grant)).result, "refused");
-    assert.equal(await history(), broken);
-    assert.deepEqual(await worker.files("faces/" + digest(picture)), []);
-    assert.ok((await worker.faces.now()).faces.find(f => f.code === first.code)?.unlistedAt);
-    if (index === 2) await worker.putFile(FACES_KEY, before, FACES_CACHE, FACES_TYPE);
-  }
-});
-
-test("a hold invalidates the earlier form even after release, which never changes who removed the work", async () => {
+test("a release after a hold never changes who removed the work, nor lists it again", async () => {
   const key = await signingKey("test-key");
   await worker.setAccessCerts(certsOf(key));
   await worker.setClock(START);
   const origin = "https://" + ADMIN.host;
   const jwt = await accessJwt(key, maintainerClaims(START));
-  for (const byDesigner of [false, true]) {
-    const asked = work();
-    const first = await publish(asked);
-    assert.ok(first.came === "listed");
-    const { code } = first;
-    const old = byDesigner ? await remove(asked, code) : undefined;
-    const url = origin + "/admin/faces/" + code + "/unlist";
-    const headers = { Origin: origin, "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/x-www-form-urlencoded" };
-    const decide = async (body: string) => {
-      const version = /name="version" value="(\d+)"/.exec(await (await worker.fetch(url, { headers })).text())![1];
-      assert.equal((await worker.fetch(url, { method: "POST", redirect: "manual", headers, body: body + "&basis=checked&version=" + version })).status, 303);
-    };
-    await decide("reason=copyright");
-    const before = await history();
-    if (old) assert.equal((await restore(old, { operation: id() })).result, "refused");
-    await decide("action=release");
-    const after = await status(asked);
-    assert.ok(after.result === "written" && after.current.state === "unlisted");
-    assert.equal(after.current.by, byDesigner ? "designer" : "maintainer");
-    assert.equal(after.current.canRestore, byDesigner);
-    assert.equal(await worker.faces.relist(code), "authorization_required");
-    if (old && after.current.canRestore) {
-      assert.equal((await restore(old)).result, "refused");
-      assert.equal(await history(), before);
-      assert.equal((await restore({ ...old, operation: id(), restoreVersion: after.current.restoreVersion })).result, "written");
-    } else assert.equal(await history(), before);
-  }
-});
-
-test("cancelling an expired grant prevents a delayed retry but preserves completed receipts", async () => {
   const asked = work();
   const first = await publish(asked);
   assert.ok(first.came === "listed");
-  const grant = await remove(asked, first.code);
-  const cancel = (query: RelistQuery) => rpc<RelistStatus>("self-relist", { ...query, cancel: true });
-  assert.equal((await cancel(grant)).result, "refused");
-  assert.equal((await restore(grant)).result, "refused");
-  const fresh = { ...grant, operation: id() };
-  const result = await restore(fresh);
-  assert.equal(result.result, "written");
-  assert.deepEqual(await cancel(fresh), result);
-});
-
-test("a new series name invalidates the offer and survives replay of the original listing", async () => {
-  const asked = { ...work(), series: { name: "星空" } };
-  const first = await publish(asked);
-  assert.ok(first.came === "listed" && first.series);
-  const old = await remove(asked, first.code);
-  await worker.faces.nameSeries(first.series, "山林");
-  assert.equal((await restore(old)).result, "refused");
-  const fresh = await status(asked);
-  assert.ok(fresh.result === "written" && fresh.current.canRestore);
-  assert.equal(fresh.current.seriesName, "山林");
-  assert.equal((await restore({ ...old, operation: id(), restoreVersion: fresh.current.restoreVersion })).result, "written");
-  const now = await worker.faces.now();
-  assert.equal(now.series.find(s => s.code === first.series)?.name, "山林");
-  assert.deepEqual(facesOfLines(await history()).find(f => f.code === first.code), now.faces.find(f => f.code === first.code));
+  const { code } = first;
+  const url = origin + "/admin/faces/" + code + "/unlist";
+  const headers = { Origin: origin, "Cf-Access-Jwt-Assertion": jwt, "Content-Type": "application/x-www-form-urlencoded" };
+  const decide = async (body: string) => {
+    const version = /name="version" value="(\d+)"/.exec(await (await worker.fetch(url, { headers })).text())![1];
+    assert.equal((await worker.fetch(url, { method: "POST", redirect: "manual", headers, body: body + "&basis=checked&version=" + version })).status, 303);
+  };
+  await decide("reason=copyright");
+  const before = await history();
+  await decide("action=release");
+  const after = await status(asked);
+  assert.ok(after.result === "written" && after.current.state === "unlisted");
+  assert.equal(after.current.by, "maintainer");
+  assert.equal(await worker.faces.relist(code), "authorization_required");
+  assert.equal(await history(), before);
 });
 
 function rename(asked: Publication, code: string, version: number, name: string) {
@@ -478,7 +299,7 @@ function rename(asked: Publication, code: string, version: number, name: string)
 }
 const changeName = (query: object) => rpc<{ result: string; name?: string; version?: number }>("rename", query);
 
-test("rename appends one update, surviving same-second retries, stale names and relisting", async () => {
+test("rename appends one update, surviving same-second retries, stale names and removal", async () => {
   const asked = { ...work(), series: { name: "春" } };
   const first = await publish(asked);
   assert.ok(first.came === "listed" && first.series);
@@ -497,20 +318,16 @@ test("rename appends one update, surviving same-second retries, stale names and 
   assert.equal((await changeName(rename(asked, code, 1, "過期"))).result, "stale");
   assert.equal((await changeName(rename(asked, code, 2, "秋"))).result, "written");
   assert.deepEqual(await changeName(one), { result: "written", name: "秋", version: 3 });
-  const grant = await remove(asked, code);
+  assert.equal(await worker.faces.unlist(code), "done");
   assert.equal((await changeName(rename(asked, code, 4, "冬"))).result, "refused");
-  assert.equal((await restore(grant)).result, "written");
   const text = await history();
-  // The pre-update reader skips unknown actions and compares every list field on relisting.
+  const now = (await worker.faces.now()).faces.find(f => f.code === code)!;
+  // The pre-update reader skips unknown actions.
   const lines = text.trim().split("\n").map(raw => JSON.parse(raw));
-  const lists = lines.filter(line => line.action === "list" && line.code === code);
-  assert.equal(lists.length, 2);
-  assert.deepEqual(lists[1], { ...lists[0], time: lists[1].time });
   const legacy = lines.filter(line => line.action !== "update").map(line => JSON.stringify(line)).join("\n") + "\n";
-  assert.deepEqual(facesOfLines(legacy).find(f => f.code === code), { ...original, listedAt: lists[1].time });
+  assert.deepEqual(facesOfLines(legacy).find(f => f.code === code), { ...original, unlistedAt: now.unlistedAt });
   mkdirSync(new URL("../test-output/studio-publish/", import.meta.url), { recursive: true });
   writeFileSync(new URL("../test-output/studio-publish/rename.jsonl", import.meta.url), text);
-  const now = (await worker.faces.now()).faces.find(f => f.code === code)!;
   assert.deepEqual(facesOfLines(text).find(f => f.code === code), now);
   assert.equal(now.name, "秋");
 });
@@ -593,7 +410,7 @@ test("an unverifiable pending rename does not block another work's removal", asy
   }
   await worker.putFile(first.picture, light, FACE_CACHE, "image/png");
   try {
-    await remove(other, second.code);
+    assert.equal(await worker.faces.unlist(second.code), "done");
     assert.equal((await changeName(query)).result, "unavailable");
     assert.equal((await worker.faces.now()).faces.find(f => f.code === first.code)?.name, asked.name);
   } finally {
@@ -692,11 +509,11 @@ test("listed topics are an owner-only edit of open memberships, preserving posit
   assert.equal(await history(), file);
   const chosen = await worker.fetch("/__test/faces/chosen", { method: "POST", body: card });
   assert.equal(await chosen.json(), code);
-  await remove(asked, code);
+  assert.equal(await worker.faces.unlist(code), "done");
   assert.notEqual(await save(edit), "saved");
 });
 
-test("listed topics require the original publication and intact image after an admin change or relisting", async () => {
+test("listed topics require the original publication and intact image after an admin change", async () => {
   const asked = work();
   const receipt = await publish(asked);
   assert.ok(receipt.came === "listed");
@@ -714,10 +531,6 @@ test("listed topics require the original publication and intact image after an a
   assert.ok((await worker.faces.now()).categories.find(c => c.code === "animals")!.faces.includes(code));
   assert.equal(await worker.faces.dropFace("animals", code), "done");
   assert.equal(await rpc("change-topics", stale), "stale");
-  const old = await change();
-  const grant = await remove(asked, code);
-  assert.equal((await restore(grant)).result, "written");
-  assert.equal(await rpc("change-topics", old), "stale");
   const edit = await change();
   const before = await worker.faces.now();
   const original = (await worker.files(picture))[0]!;
@@ -771,18 +584,16 @@ test("organize creates and joins once, moves, renames a group and leaves without
   const catalogue = await (await worker.fetch("/api/v1/faces")).json() as { faces: { code: string; series: string }[]; series: { code: string; name: string }[] };
   for (const { code } of [x, y]) assert.equal(catalogue.faces.find(f => f.code === code)?.series, series);
   assert.equal(catalogue.series.find(g => g.code === series)?.name, "<夏>");
-  const grant = await remove(a, x.code);
-  assert.equal((await restore(grant)).result, "written");
   const actual = (await worker.faces.now()).faces.find(f => f.code === x.code)!;
-  assert.deepEqual(actual, { ...original, listedAt: actual.listedAt, series });
+  assert.deepEqual(actual, { ...original, series });
   assert.deepEqual(facesOfLines(await history()).find(f => f.code === x.code), actual);
   assert.deepEqual((await arrange(make)).series, { code: series, name: "<夏>" });
   const text = await history();
   assert.ok(text.startsWith(before));
   const linesAfter = text.slice(before.length).trim().split("\n").map(l => JSON.parse(l));
-  assert.deepEqual(linesAfter.map(l => l.action), ["series", "update", "update", "series", "update", "update", "unlist", "list"]);
+  assert.deepEqual(linesAfter.map(l => l.action), ["series", "update", "update", "series", "update", "update"]);
   assert.equal(linesAfter[4].series, null);
-  assert.equal(linesAfter.at(-1).series, null);
+  assert.equal(linesAfter.at(-1).series, series);
   const folder = new URL("../test-output/studio-publish/", import.meta.url);
   mkdirSync(folder, { recursive: true });
   writeFileSync(new URL("series.jsonl", folder), text);

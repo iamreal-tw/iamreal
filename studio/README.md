@@ -82,8 +82,6 @@ pnpm typecheck   # 型別檢查
 | `POST /works/:work/series` | 加入、新建、移動、移出或整組改名 | 是 |
 | `GET /works/:work/rename` | 在架作品的名稱和改名後舊名仍公開的提示 | |
 | `POST /works/:work/rename` | 依公開版本改名 | 是 |
-| `GET /works/:work/relist` | 自行下架後核對原作、選擇題材並閱讀現行條款 | |
-| `POST /works/:work/relist` | 逐件重新授權，保留首次上架的收據 | 是 |
 | `POST /works/:work/copy` | 以 `operation` 複製本人的在架作品，同一代號只建立一件草稿 | 是 |
 | `POST /works/:work/withdraw` | 將送審中的作品撤回成草稿，`revision` 要符合頁面上那一版作品。`303` 回作品頁，狀態或版本不符時回 `409` | 是 |
 | `GET /works/:work/short.png`、`GET /works/:work/long.png` | 預覽：短的帳號、30 個字元的帳號 | |

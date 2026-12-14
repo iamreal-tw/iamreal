@@ -49,7 +49,7 @@ import { TRIAL_CSS } from "./trial-style.ts";
 import { TRIAL_SCRIPT } from "./trial-script.ts";
 import { EDITOR_SCRIPT } from "./editor-script.ts";
 import { RETRY_AFTER_SECONDS, networkOfRequest, withinLimit } from "./limits.ts";
-import { type PublicationResult, listingStatus, publishWork, relistWork, organizeWork, renameWork, unlistWork } from "./listing.ts";
+import { type PublicationResult, listingStatus, publishWork, organizeWork, renameWork } from "./listing.ts";
 import { sendMail } from "./mail.ts";
 import { changeThreadsPage, codePage, completeThreadsPage, contactNoticePage, loginPage, registrationPage, signupPage, threadsChangeMailProblemPage, tooManyRequestsPage } from "./pages.ts";
 import { confirmThreads, threadsOf } from "./threads.ts";
@@ -63,7 +63,7 @@ import { STUDIO_CSS } from "./style.ts";
 import { type DraftUploadResult, isUploadOperation, Uploads } from "./uploads.ts";
 import { publicationTerms, TERMS_SHA256 } from "./terms.ts";
 import { type PictureKind, type SeriesChoice, type Topics, type Work, type WorkFields, allowedSubjects, completeAppearances, firstAppearance, isAppearance, listedTopics, mayChange, readTopics, wordsForAppearance } from "./work.ts";
-import { WORK_PROBLEMS, type SeriesTyped, type WallStatus, type WorkProblem, copyProblemPage, deskPage, hasNewPictureForm, savedPicture, savedSettings, publicationPage, relistPage, renamePage, submitPage, wallAddress, wallQuery, workPage } from "./work-pages.ts";
+import { WORK_PROBLEMS, type SeriesTyped, type WallStatus, type WorkProblem, copyProblemPage, deskPage, hasNewPictureForm, savedPicture, savedSettings, publicationPage, renamePage, submitPage, wallAddress, wallQuery, workPage } from "./work-pages.ts";
 
 export { Accounts } from "./accounts.ts";
 
@@ -148,7 +148,7 @@ const ofWork = (answers: (asked: WorkRequest, designer: Designer, work: Work) =>
     const work = await accounts.work(designer.token, asked.work, time);
     // A stale form must not change this work while a series edit awaits reconciliation.
     if (work?.listed && (asked.request.method === "POST" || asked.key === "GET /works/:work/series" || asked.key === "GET /works/:work/topics" ||
-        asked.key === "GET /works/:work/rename" || asked.key === "GET /works/:work/relist") &&
+        asked.key === "GET /works/:work/rename") &&
         await accounts.pendingSeries(designer.token, work.id, time)) {
       return seeOther(workAddress(work.id) + wallQuery(new URL(asked.request.url).searchParams.get("state")));
     }
@@ -173,7 +173,7 @@ async function listedProofs(env: Env, code: string): Promise<{ listedAt?: string
  * Use the verified public name on both the wall and the detail page. */
 function currentName(work: Work, status: ListingStatus): Work {
   if (status.result !== "written") return work;
-  const name = status.current.canRestore ? status.current.name : status.rename?.name;
+  const name = status.rename?.name;
   return isWords(name, WORK_NAME_MOST) && name !== work.name ? { ...work, name } : work;
 }
 
@@ -195,7 +195,7 @@ function wallStatus(status: ListingStatus): WallStatus {
   const { current } = status;
   if (current.state === "listed") return "listed";
   if (current.restriction && current.restriction !== "released") return "restricted";
-  return current.by === "designer" ? "designer" : "unlisted";
+  return "unlisted";
 }
 
 /** Read in batches so a long portfolio does not open all its RPCs at once. */
@@ -298,22 +298,10 @@ async function reloadWork(asked: WorkRequest, { token }: Designer, work: Work): 
     }
     const edit = await accounts.pendingSeries(token, id, time);
     if (edit && await organizeWork(env, id, edit, "settle") === "pending") return unavailableWork(asked, work);
-    const grant = await accounts.pendingRelist(token, id, time);
-    if (grant) result = await relistWork(env, setting, id, work.listed.picture, grant, "settle");
-    let checked: ListingStatus | undefined;
-    if (!grant && await publicationTerms(env)) {
-      const viewer = { token, time };
-      const status = await listingStatus(env, id, viewer);
-      // A committed removal can still have a picture move outstanding.
-      const version = status.result === "processing" ? status.unlistVersion :
-        status.result === "written" && status.current.state === "unlisted" && status.current.by === "designer" ? status.version - 1 : undefined;
-      if (version && Number.isSafeInteger(version) && version > 0) {
-        if (await unlistWork(env, id, viewer, version, "settle") === "pending") return unavailableWork(asked, work);
-      } else checked = status;
-    }
+    const checked = await publicationTerms(env) ? await listingStatus(env, id, { token, time }) : undefined;
     const rename = await accounts.pendingRename(token, id, time);
     if (rename && await renameWork(env, id, rename, "settle") === "pending") return unavailableWork(asked, work);
-    if (!rename && !grant && !edit) return showWork(asked, token, work, { checked });
+    if (!rename && !edit) return showWork(asked, token, work, { checked });
   } else return showWork(asked, token, work);
   if (result === "pending") return unavailableWork(asked, work);
   const latest = await accounts.work(token, id, now().getTime());
@@ -348,7 +336,7 @@ async function showWork(
   let proofs: readonly FaceProof[] | null = null;
   if (work.listed && initial?.result === "written" && initial.current.state === "listed") {
     const usage = await listedProofs(asked.env, work.listed.code);
-    // The work may have been taken down or relisted between reads.
+    // The work may have been taken down between reads.
     if (usage.listedAt !== undefined && usage.listedAt !== initial.current.at) {
       listing = await listingStatus(asked.env, work.id, { token, time: now().getTime() });
       if (listing.result === "written" && listing.current.state === "listed" && usage.listedAt !== listing.current.at) {
@@ -364,7 +352,7 @@ async function showWork(
   if (work.state === "listed") {
     const wallFilter = new URL(asked.request.url).searchParams.get("state");
     const selfUnlist = !!await publicationTerms(asked.env);
-    if (!current || await accounts.pendingSeries(token, work.id, time) || await accounts.pendingRename(token, work.id, time) || await accounts.pendingRelist(token, work.id, time)) {
+    if (!current || await accounts.pendingSeries(token, work.id, time) || await accounts.pendingRename(token, work.id, time)) {
       return unavailableWork(asked, work, mailFailed);
     }
     const updated = selfUnlist ? await currentMembership(asked.env, token, work, listing) : work;
@@ -468,7 +456,7 @@ async function editTopics(asked: WorkRequest, { token }: Designer, work: Work): 
   const detail = workAddress(work.id) + query;
   const accounts = accountsOf(env);
   const time = now().getTime();
-  if (await accounts.pendingRename(token, work.id, time) || await accounts.pendingRelist(token, work.id, time)) return seeOther(detail);
+  if (await accounts.pendingRename(token, work.id, time)) return seeOther(detail);
   const read = async () => listingStatus(env, work.id, { token, time: now().getTime() });
   const status = await read();
   if (status.result !== "written") return request.method === "POST" ? operationFailed(asked, work) : seeOther(detail);
@@ -531,44 +519,6 @@ async function rename(asked: WorkRequest, { token }: Designer, work: Work): Prom
   const outcome = await renameWork(env, work.id, change, "confirm");
   if (outcome === "done") return seeOther(detail + "#rename");
   return outcome === "refused" ? refused() : operationFailed(asked, work);
-}
-
-async function relist(asked: WorkRequest, { token }: Designer, work: Work): Promise<Response> {
-  const { request, env, setting, previewAccount } = asked;
-  const accounts = accountsOf(env);
-  const terms = await publicationTerms(env);
-  const query = wallQuery(new URL(request.url).searchParams.get("state"));
-  const detail = workAddress(work.id) + query;
-  if (!work.listed || !previewAccount) return text(404, "not found\n");
-  const post = request.method === "POST";
-  const form = post ? await formOf(request) : null;
-  if (post && !form) return text(400, "bad request\n");
-  if (await accounts.pendingRelist(token, work.id, now().getTime())) return seeOther(detail);
-  if (!terms) return text(404, "not found\n");
-  const status = await listingStatus(env, work.id, { token, time: now().getTime() });
-  if (status.result !== "written") return post ? operationFailed(asked, work) : seeOther(detail);
-  if (!status.current.canRestore || status.current.credit !== "@" + previewAccount) {
-    return post ? showWork(asked, token, work, { problem: "unlist_changed", status: 409 }) : seeOther(detail);
-  }
-  const { version, current } = status;
-  const { restoreVersion } = current;
-  const topics = await readTopics(env.BACK_END);
-  const show = (problem: WorkProblem | "no_subject" | null) => page(problem ? 409 : 200,
-    relistPage(setting, work, previewAccount, terms, version, current, topics, query, problem));
-  if (!form) return show(null);
-  if (form.get("revision") !== String(work.revision) || form.get("version") !== String(version) ||
-      form.get("restoreVersion") !== restoreVersion || form.get("publish") !== previewAccount) return show("unlist_changed");
-  const problem = consentProblem(form, terms.hash);
-  if (problem) return show(problem);
-  const categories = form.getAll("subject");
-  if (form.size !== 7 + categories.length) return text(400, "bad request\n");
-  if (!categories.length && topics?.length) return show("no_subject");
-  if (!allowedSubjects(categories, topics) || !categories.length) return show(!topics ? "unavailable" : topics.length ? "stale" : "empty");
-  const grant = await accounts.beginRelist(token, work.id, work.revision, previewAccount, now().getTime(),
-    { version, restoreVersion, terms: terms.hash, categories });
-  if (!grant || !work.listed) return seeOther(detail);
-  const outcome = await relistWork(env, setting, work.id, work.listed.picture, grant, "confirm");
-  return publicationResponse(asked, work, outcome, query);
 }
 
 /**
@@ -1044,8 +994,6 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /works/:work/series": ofWork(organize),
   "GET /works/:work/rename": ofWork(rename),
   "POST /works/:work/rename": ofWork(rename),
-  "GET /works/:work/relist": ofWork(relist),
-  "POST /works/:work/relist": ofWork(relist),
   "POST /works/:work/copy": ofWork(copyWork),
   "POST /works/:work/offering": ofWork(changeOffering),
   "POST /works/:work/withdraw": ofWork(async (asked, { token }, work) => {

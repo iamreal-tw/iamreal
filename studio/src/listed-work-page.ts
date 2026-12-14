@@ -27,7 +27,6 @@ interface Details {
   proofs?: readonly FaceProof[] | null;
   /** Whether other card holders may choose the face, as the back end said; absent when it did not. */
   offering?: OfferingNow;
-  canRestore: boolean;
   canOrganize: boolean;
   selfPublish: boolean;
   canRename: boolean;
@@ -134,8 +133,7 @@ ${details.canOrganize ? html`<p><a id="series" href="/works/${work.id}/series${d
 ${details.canEditTopics ? html`<p><a id="topics" href="/works/${work.id}/topics${details.query}">調整題材</a></p>
 <p class="note">這裡只列出這件作品已選用且目前仍開放投稿的題材。</p>` : html`<p class="note">${details.selfPublish ? "這裡顯示的是作品首次上架時的分類。" : "這裡顯示的是作品首次上架時的系列和分類。"}</p>`}
 </section>
-${active ? publicLinks(setting, work, details) : html`<p class="note">${details.state}</p>
-${details.canRestore ? html`<p><a id="relist" href="/works/${work.id}/relist${details.query}">重新上架</a></p>` : ""}`}
+${active ? publicLinks(setting, work, details) : html`<p class="note">${details.state}</p>`}
 </div>
 </div>
 </div>`, { workspace: true, editor: true });

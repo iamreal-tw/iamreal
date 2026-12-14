@@ -2,7 +2,6 @@
 import assert from "node:assert/strict";
 import { withCleanup } from "./e2e/cdp.ts";
 import { STUDIO_DESKTOP_WIDTHS } from "./studio-widths.ts";
-import { unlist } from "./worker-studio-unlist.ts";
 import { copyDraft } from "./worker-studio-copy-draft.ts";
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
@@ -15,19 +14,17 @@ import { ALICE, HOST, loads, register, studioScrollbar, waitForWorkSave, withStu
 await withStudio("worker-studio-publish", async ctx => {
   const { studio, page, ORIGIN, out, baseline, width, screens } = ctx;
   // Full-page screenshots reset the scroll position of the submission pane.
-  async function confirmation(view: "missing" | "noscript" | "rights" | "relist") {
+  async function confirmation(view: "missing" | "noscript" | "rights") {
     for (const w of STUDIO_DESKTOP_WIDTHS) {
       await width(w);
       assert.equal(await ctx.sideways(), 0);
-      const block = view === "relist" ? "center" : "end";
-      await page.eval(`document.querySelector("#work-confirm").scrollIntoView({ block: "${block}" })`);
+      await page.eval(`document.querySelector("#work-confirm").scrollIntoView({ block: "end" })`);
       // Poll from the test process: the no-script page cannot run animation callbacks.
       await page.waitFor(`(() => {
         const form = document.querySelector("#work-confirm").getBoundingClientRect();
         return form.top >= 0 && form.bottom <= innerHeight + 1;
       })()`, w + ": both checks and the publication button are visible together");
-      const name = view === "relist" ? "relist-rights" : "publish-" + view;
-      const file = `studio-${name}-${w}.png`;
+      const file = `studio-publish-${view}-${w}.png`;
       const bytes = await page.capturePng(file);
       assert.equal(bytes.readUInt32BE(16), w);
       writeFileSync(join(screens, file), bytes);
@@ -178,7 +175,6 @@ await withStudio("worker-studio-publish", async ctx => {
   await loads(page, () => page.click('main a[href^="/works/"]'));
   await baseline("publish-listed", { focus: 'a[href*="/faces/d-standin0"]' });
   await copyDraft(ctx, settings);
-  await unlist(ctx, settings, nextEdition, () => confirmation("relist"));
 
   const [title, renameWarning, , hint, save, refused] = block("studio-publish.md", "修改作品名稱");
   const detail = (await ctx.here()).split("?")[0]! + "?state=listed";

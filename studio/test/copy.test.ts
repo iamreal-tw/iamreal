@@ -434,7 +434,7 @@ test("the mails are the copy file's, subject and text", () => {
   }
 });
 
-test("the account pages and takedown controls use the copy file's words", () => {
+test("the account pages use the copy file's words", () => {
   const variants = [accountSettingsPage(SETTING, ALICE), emailChangePage(SETTING), emailChangeCodePage(SETTING, ALICE.email), deleteAccountPage(SETTING, ALICE)];
   for (const [i, variant] of variants.entries()) assert.equal(textOf(variant), bar() + shown(block(COPY, "帳號設定", i)));
   assert.deepEqual(Object.values(ACCOUNT_PROBLEMS), block(COPY, "帳號設定", 4));
@@ -465,12 +465,12 @@ test("public status and past listing dates use the copy file's words", () => {
 
 test("first listing, current availability and disclosure of reasons use the copy file", () => {
   const section = "單件作品的上架結果";
-  const [time, listed, unlisted, designer, ...reasons] = block(COPY, section);
+  // The fourth line, a designer's own removal, has no state that shows it any more.
+  const [time, listed, unlisted, , ...reasons] = block(COPY, section);
   const at = "2026-12-05T00:00:00Z";
   const receipt = { result: "written", first: { ...LISTED_WORK.listed, at, series: null }, version: 1 } as const;
-  const down = { state: "unlisted", at, canRestore: false } as const;
-  assert.equal(textOf(listingResult({ ...receipt, current: { state: "listed", at, canRestore: false } }).text), time! + listed);
-  assert.equal(textOf(listingResult({ ...receipt, current: { ...down, by: "designer", reason: "requested" } }).text), time! + designer);
+  const down = { state: "unlisted", at } as const;
+  assert.equal(textOf(listingResult({ ...receipt, current: { state: "listed", at } }).text), time! + listed);
   for (const [i, reason] of (["requested", "curation", "technical", "review", "unknown"] as const).entries()) {
     const by = reason === "unknown" ? "unknown" : "maintainer";
     assert.equal(textOf(listingResult({ ...receipt, current: { ...down, by, reason } }).text), time! + (by === "unknown" ? unlisted : "") + reasons[i]);

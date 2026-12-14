@@ -15,7 +15,7 @@ const work: Work = {
   submitted: 0, reason: null, reasonRules: [], listed: { ...first, at: Date.parse(first.at) },
 };
 const offered = { version: 1, current: { state: "offered" } } as const;
-const listing = { result: "written", first, version: 1, current: { state: "listed", at: first.at, canRestore: false }, offering: offered } as const;
+const listing = { result: "written", first, version: 1, current: { state: "listed", at: first.at }, offering: offered } as const;
 const alice = { username: "alice", shortId: "7K2Q9FM4XD" };
 const uses = block("studio.md", "誰選用了這張卡面");
 
@@ -45,7 +45,7 @@ test("the finished work has its current credit, series, topics, first listing an
 });
 
 test("a missing or uncertain listing and a takedown never expose sharing or uses, even with stale rows", () => {
-  const removed = { ...listing, current: { state: "unlisted", by: "maintainer", at: first.at, reason: "curation", canRestore: false } } as const;
+  const removed = { ...listing, current: { state: "unlisted", by: "maintainer", at: first.at, reason: "curation" } } as const;
   for (const status of [undefined, { result: "unknown" } as const, removed]) {
     const page = workPage(setting, work, null, { listing: status, proofs: [alice] });
     assert.doesNotMatch(page, /id="face-page"|proof-uses|\/p\/7K2Q9FM4XD|\/offering"/);
@@ -53,7 +53,7 @@ test("a missing or uncertain listing and a takedown never expose sharing or uses
 });
 
 test("the unlisted detail shows the owner's hold and recovery link until release, without sharing or uses", () => {
-  const current = { state: "unlisted", by: "maintainer", at: first.at, reason: "review", canRestore: false } as const;
+  const current = { state: "unlisted", by: "maintainer", at: first.at, reason: "review" } as const;
   const detail = (restriction: "copyright" | "released") => workPage(setting, work, null, {
     listing: { ...listing, current: { ...current, restriction } }, proofs: [alice],
   });
