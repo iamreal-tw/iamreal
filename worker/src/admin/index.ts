@@ -452,6 +452,8 @@ async function relistFromForm(asked: Asked): Promise<Response> {
   const back = `${FACES}#face-${code}`;
   const form = await formOf(asked.request);
   if (form === null || [...form.keys()].some(key => key !== "category")) return notForm(asked, path);
+  // A banned face is listed again only by lifting its ban, with the version its page was read at (`banFromForm`).
+  if ((await facesOf(env).banOf(code)).banned) return problem(asked, 409, STALE, back);
   const categories = form.getAll("category");
   const done = await facesOf(env).unban(code, categories);
   if (done === "done") return seeOther(back);
@@ -480,7 +482,7 @@ async function handlingOf(asked: Asked) {
   return { handling, cards: chosenCount(uses, code) };
 }
 
-/** Whether a face's offering may be changed from the admin: one that is listed or banned, and whose designer's account is open. */
+/** Whether a face's offering may be changed from the admin: one that is listed or banned, and whose designer's account is open (`account`, which #1691 writes). */
 const offeringChangeable = (h: FaceHandling): boolean =>
   (h.face.unlistedAt === null || h.ban.banned !== null) && (h.offering.state === "offered" || (h.offering.by as string) !== "account");
 

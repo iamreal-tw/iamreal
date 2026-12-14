@@ -85,7 +85,7 @@ export async function offeringPage(frame: Frame, handling: FaceHandling, cards: 
  * when the ban is lifted (`categories`, those it may be in).
  */
 export async function banPage(frame: Frame, handling: FaceHandling, cards: number | null, categories: readonly Category[] | null, problem?: string, reason = ""): Promise<string> {
-  const { face, ban, offering, version, shared, defaultFace, inRow } = handling;
+  const { face, ban, offering, version, shared, defaultFace, inRow, pictureMoving } = handling;
   const lifting = ban.banned !== null;
   const name = visibleText(face.name);
   const title = lifting ? `解除禁止「${name}」` : `禁止使用「${name}」`;
@@ -98,6 +98,12 @@ export async function banPage(frame: Frame, handling: FaceHandling, cards: numbe
     <p><a className="back" href={back(face.code)}>{BACK}</a></p>
     <div className="head"><h1>{title}</h1></div>
     <Asked handling={handling} cards={cards} problem={problem} />
+    {lifting && pictureMoving && <section className="panel">
+      <Alert role="status"><AlertDescription><p>圖檔還沒移到私有儲存空間，原網址可能仍提供這個圖檔。</p></AlertDescription></Alert>
+      <Confirm path={path} version={version} label="再移一次圖檔">
+        <input type="hidden" name="action" value="ban" />
+      </Confirm>
+    </section>}
     {lifting ? <section className="panel">
       <p>解除禁止後，沒有改選的島民證明會再顯示這張卡面。這張卡面維持{offering.state === "offered" ? "提供中" : "停止提供"}。</p>
       <p>解除前，本網站會核對公開清單的紀錄和保留的圖檔副本。核對不符時，不會解除禁止。</p>

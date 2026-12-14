@@ -1716,7 +1716,13 @@ describe("the pages of faces", () => {
     } finally {
       await worker.faces.failWrites(false);
     }
-    assert.equal((await post(path, form)).status, 303, "the same ban again finishes moving its picture");
+    const [moving, again] = block("admin.md", "卡面的停止提供與禁止使用", 1).slice(-2);
+    const asked = await (await ask(path)).text();
+    assert.ok(asked.includes(moving!) && asked.includes(again!), "the page of the ban says the picture is not moved yet, and offers to move it again");
+    assert.equal((await post("/admin/faces/ink-shade/relist", "category=official")).status, 409, "a banned face is not listed again from the relisting form");
+    assert.ok((await worker.faces.now()).faces.find((f) => f.code === "ink-shade")?.unlistedAt !== null);
+    assert.equal((await post(path, `action=ban&version=${await handlingVersion("ink-shade")}`)).status, 303, "the same ban again finishes moving its picture");
+    assert.ok(!(await (await ask(path)).text()).includes(moving!), "and the page no longer says it is not moved");
     assert.equal(await worker.faces.unban("ink-shade"), "done");
   });
 

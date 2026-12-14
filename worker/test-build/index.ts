@@ -1375,7 +1375,8 @@ export default {
     }
     if (route === "POST /__test/faces/ban" || route === "POST /__test/faces/takedown") {
       const code = await request.text();
-      const banned = await facesOf(deployedEnv).ban(code, "測試禁止使用的原因。");
+      const asked = route.endsWith("/ban") ? new URL(request.url).searchParams.get("reason") : null;
+      const banned = await facesOf(deployedEnv).ban(code, asked ?? "測試禁止使用的原因。");
       if (banned === "done" && route.endsWith("takedown")) {
         await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testAsTakedown(code, new URL(request.url).searchParams.get("reason") ?? "curation");
       }

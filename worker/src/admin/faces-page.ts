@@ -134,7 +134,7 @@ interface Handling {
   readonly banned: boolean;
 }
 
-/** Who stopped a face's offering, as its details say (design/copy/admin.md, 卡面網格與詳情). */
+/** Who stopped a face's offering, as its details say (design/copy/admin.md, 卡面網格與詳情); `account` is written by #1691. */
 function stoppedBy(offering: Offering): string | null {
   if (offering.state === "offered") return null;
   const by = offering.by as string;
@@ -223,7 +223,7 @@ ${pending ? html`<p role="status">尚未確認上次操作的結果。請稍後�
 <p>授權：${LICENCE_NAMES[face.licence]}</p>
 <p class="usage">${count === null ? "目前無法讀取選用數。" : `有 ${count} 張島民證明選用這張卡面。`}</p>
 <p class="due">選用數只計入目前有帳號的島民證明。島民證明自動顯示預設卡面時，不計入預設卡面的選用數。</p>
-${pending || !listed && stoppedBy(offering) === null ? "" : html`<p>${stoppedBy(offering) ?? ""}</p>`}
+${pending || stoppedBy(offering) === null ? "" : html`<p>${stoppedBy(offering)!}</p>`}
 ${pending || listed ? "" : now.defaultFace && now.pending.includes(now.defaultFace) ? html`<p>暫時無法確認卡面狀態。</p>` :
   banned ? html`<p>${activeDefault ? "這張卡面禁止使用中，選用它的島民證明改顯示預設卡面。" : "這張卡面禁止使用中，選用它的島民證明改顯示程式繪製的卡面。"}</p>` :
   html`<p>這張卡面已下架，選用它的島民證明會改為顯示${activeDefault ? "" : "程式繪製的"}預設卡面。</p>`}

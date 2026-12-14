@@ -169,6 +169,8 @@ export interface FaceHandling {
   /** The default face, if it is listed now. */
   readonly defaultFace: Face | null;
   readonly inRow: boolean;
+  /** A ban whose picture has not been moved to the private copies yet: asking for the ban again finishes it. */
+  readonly pictureMoving: boolean;
 }
 
 /** A setting that is not taken: thrown inside the transaction that would have made it, which is then undone. */
@@ -422,6 +424,7 @@ export class Faces extends DurableObject<Env> {
     return {
       face: this.#credited(face), offering: this.offering(code).current, ban: this.banOf(code), version: this.handlingVersion(code),
       pending: this.#pendingChange()?.code === code, shared, defaultFace, inRow: settings.row.includes(code),
+      pictureMoving: face.unlistedAt !== null && this.#pictureJob(face.sha256),
     };
   }
 
