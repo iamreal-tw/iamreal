@@ -306,7 +306,10 @@ export function browserSelection(...paths: string[]) {
   return { parts: JSON.parse(values.tests) as string[], screens: values.screens, pages: values.pages };
 }
 
-/** Explicit PR allowlist. Main verification always runs the full iOS check. */
+/**
+ * Explicit PR allowlist. Main verification always runs the full iOS check. The
+ * site's pages and the face data behind the app's API are left out (#1709).
+ */
 export const IOS_PATHS: readonly string[] = [
   "ios/**",
   "device-core/**",
@@ -344,14 +347,8 @@ export const IOS_PATHS: readonly string[] = [
   "worker/src/starts.ts",
   "worker/src/card-proofs-switch.ts",
   "worker/src/page-data.ts",
-  "worker/src/pages/proof.ts",
-  "worker/src/pages/card-image.ts",
   "worker/src/card-faces.ts",
-  "worker/src/faces.ts",
-  "worker/src/face-list.ts",
-  "worker/src/visitor.ts",
   "worker/src/face-copies.ts",
-  "worker/src/pages/proof-card.ts",
   "worker/src/counts.ts",
   "worker/src/feedback.ts",
   "protocol/**",

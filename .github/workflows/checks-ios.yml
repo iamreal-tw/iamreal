@@ -14,6 +14,8 @@
 # every time the workflow runs (#1084).
 #
 # PRs run on app, circuit, protocol, app API, iOS test tool and cache input changes.
+# The site's pages and the face data behind the API (visitor.ts, pages/,
+# faces.ts, face-list.ts) are left out (#1709).
 # checks-verified-main.yml calls the full suite regardless of paths.
 
 # The same rules as checks.yml, but not on merge_group: this does not run in
@@ -93,14 +95,8 @@ on:
       - worker/src/starts.ts
       - worker/src/card-proofs-switch.ts
       - worker/src/page-data.ts
-      - worker/src/pages/proof.ts
-      - worker/src/pages/card-image.ts
       - worker/src/card-faces.ts
-      - worker/src/faces.ts
-      - worker/src/face-list.ts
-      - worker/src/visitor.ts
       - worker/src/face-copies.ts
-      - worker/src/pages/proof-card.ts
       - worker/src/counts.ts
       - worker/src/feedback.ts
       - protocol/**
