@@ -30,12 +30,13 @@ function NavItem({ href, current = false, children }: { href: string; current?: 
   </SidebarMenuItem>;
 }
 
-/** The sidebar: the pages of the studio, the public page once a work is listed, and the account's menu. */
-function DeskSide({ account, publicPage }: { account: Account | Listed; publicPage?: string }) {
+/** The sidebar: the pages of the studio, the order of the works and the public page once a work is listed, and the account's menu. */
+export function DeskSide({ account, publicPage, current = "/" }: { account: Account | Listed; publicPage?: string; current?: "/" | "/order" }) {
   return <aside className="desk-side">
     <nav>
       <SidebarMenu className="m-0 list-none gap-1 p-0 max-narrow:flex-row max-narrow:flex-wrap">
-        <NavItem href="/" current>作品管理</NavItem>
+        <NavItem href="/" current={current === "/"}>作品管理</NavItem>
+        {publicPage || current === "/order" ? <NavItem href="/order" current={current === "/order"}>排列公開作品</NavItem> : null}
         <NavItem href="/guidelines">卡面設計規範</NavItem>
         <NavItem href="/account">帳號設定</NavItem>
         {publicPage ? <NavItem href={publicPage}>查看公開的設計師頁面</NavItem> : null}

@@ -54,6 +54,8 @@ export const STUDIO_ROUTES = [
   { method: "GET", path: "/works/:work/copy.png", changes: false, code: false, what: "the owner’s resized artwork for the HTML preview" },
   { method: "GET", path: "/works/:work/original.png", changes: false, code: false, what: "the owner's full-sized artwork for an editable work, only at the current `picture` version" },
   { method: "GET", path: "/works/:work/thumbnail.png", changes: false, code: false, what: "the work, small" },
+  { method: "GET", path: "/order", changes: false, code: false, what: "the order of the designer's own listed works on their public page (#1698)" },
+  { method: "POST", path: "/order", changes: true, code: false, what: "moves one work of the order up or down, not saved; or saves the order: `previous`, `face`, `hidden`, and `move` or `save`" },
   { method: "GET", path: "/guidelines", changes: false, code: false, what: "the public card face design guidelines" },
   { method: "GET", path: "/guidelines/none.png", changes: false, code: false, what: "the official example card with the none shade" },
   { method: "GET", path: "/guidelines/light.png", changes: false, code: false, what: "the official example card with the light shade" },
