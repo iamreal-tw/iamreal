@@ -16,7 +16,7 @@ import { BASIS_LIMIT, type Decision, type FaceHistory, type RemovalActor, held, 
 import contract from "../../../design/face-contract.json" with { type: "json" };
 import { visibleText } from "../visible-text.ts";
 import { checkWords, CONTRAST_LEAST, type BlockContrast, contrastShown, tooFaint } from "../face-check.ts";
-import { CREDIT_MOST, FACES_KEY, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FacesNow, type Licence, type ListRefusal, NAME_MOST, OFFICIAL_CATEGORY, UNLIST_REASONS, type UnlistReason, mayBeIn } from "../face-list.ts";
+import { CREDIT_MOST, FACES_KEY, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, type Face, type FaceFields, type FacesNow, type Licence, type ListRefusal, NAME_MOST, OFFICIAL_CATEGORY, UNLIST_REASONS, type UnlistReason, mayBeIn } from "../face-list.ts";
 import type { AdminFaces } from "../studio-topics.ts";
 import { OFFICIAL } from "../generated-id.ts";
 import { MAX_FACE_ID_LENGTH } from "iamreal-protocol/face-id.ts";
@@ -43,6 +43,27 @@ const UNLIST_REASON_NAMES: Readonly<Record<UnlistReason, string>> = {
 export const AUTHORIZATION_REQUIRED = "投稿卡面須由設計師逐件重新授權，不能直接重新上架。";
 export const UNLIST_REASON_REQUIRED = "請選一個下架原因。";
 export const PICTURE_NOT_MOVED = "圖檔暫時無法移動。請稍後回到卡面清單確認上架狀態。";
+export const FACE_WORKSPACE_ASSETS = html`<link rel="stylesheet" href="/admin/faces/app.css"><script defer src="/admin/faces/app.js"></script>`;
+export const LISTING_COPY = {
+  check: "檢查並預覽",
+  checking: "正在檢查卡面…",
+  checkFailed: "暫時無法檢查卡面。請再試一次。",
+  confirm: "確認上架",
+  publishing: "正在上架…",
+  edit: "返回修改",
+  cancel: "取消，回卡面",
+  changed: "卡面資料已變更，請重新檢查。",
+  uncertain: "尚未確認是否上架。請先查詢這個代號。",
+  recheck: "查詢上架結果",
+  checkedListed: "卡面清單已有這個代號。",
+  checkedAbsent: "卡面清單目前沒有這個代號。",
+  checkedPartial: "公開清單已有這個代號，後台尚未確認。",
+  resend: "重送同一份資料",
+  scriptRequired: "請啟用 JavaScript，再檢查卡面。",
+  missingPicture: "沒有選圖檔。",
+  relistPicture: "暫時無法恢復卡面圖檔。請回卡面清單確認上架狀態。",
+  relistHistory: "無法核對原上架紀錄，這張卡面沒有重新上架。",
+};
 
 /** What each block of the card's words is called. */
 const BLOCK_NAMES: Readonly<Record<WordBlock, string>> = { mark: "左上角的記號", name: "「島民證明」", ordinal: "第幾張", signed: "簽署的日期", say: "那一句話", account: "帳號名稱" };
@@ -57,7 +78,7 @@ export function listProblem(why: ListRefusal, contrasts?: readonly BlockContrast
     return `字和後面的圖對比不到 ${CONTRAST_LEAST}:1：${faint.join("、")}。換字的顏色、加漸層，或換一張圖。`;
   }
   const problems: Readonly<Record<ListRefusal, string>> = {
-    code: `代號只能是小寫英文、數字和連字號，1 到 ${MAX_FACE_ID_LENGTH} 個字元，頭尾不能是連字號；island 留給程式畫的那一張。留空的話，伺服器在上架時產生一個。`,
+    code: `代號只能是小寫英文、數字和連字號，1 到 ${MAX_FACE_ID_LENGTH} 個字元，頭尾不能是連字號；island 留給程式畫的那一張。留空時，伺服器會在檢查時產生代號。`,
     code_taken: "這個代號已經有卡面用了（下架的也算）。",
     name: `名稱要填，最多 ${NAME_MOST} 個字，不能換行。`,
     credit: `署名要填，最多 ${CREDIT_MOST} 個字，不能換行。`,
@@ -90,15 +111,13 @@ export const thumbnail = (face: Face): Html => html`<img src="/admin/faces/${fac
 /** The categories a maintainer may put a face of `designer`'s into, as boxes to tick; `ticked` are those that are. */
 const categoryBoxes = (now: FacesNow, designer: string | null, ticked: readonly string[]): Html => {
   const may = now.categories.filter((c) => mayBeIn(c.code, designer));
-  return html`<fieldset><legend>分類（至少一個）</legend>${may.length === 0 ? html`<p class="none">沒有分類可以放這張卡面，先到<a href="/admin/face-settings">分類和排列</a>加一個。</p>` : may.map((c) => html`<label class="check"><input type="checkbox" name="category" value="${c.code}"${ticked.includes(c.code) ? html` checked` : html``}> ${c.name}</label>`)}</fieldset>`;
+  return html`<fieldset><legend>分類（至少一個）</legend>${may.length === 0 ? html`<p class="none">目前沒有可加入的分類。請先到「<a href="/admin/face-settings">分類和排列</a>」新增分類。</p>` : may.map((c) => html`<label class="check"><input type="checkbox" name="category" value="${c.code}"${ticked.includes(c.code) ? html` checked` : html``}> ${c.name}</label>`)}</fieldset>`;
 };
-
-export const RELIST_TOPIC = "這張卡面至少要屬於一個仍開放投稿的分類，才能重新上架。";
 
 /** Why a face was not listed again, as the page says it. */
 export const RELIST_PROBLEMS: Readonly<Record<"no_category" | "unknown_category" | "official_only", string>> = {
   no_category: "這張卡面不屬於任何分類，要先選至少一個才能重新上架。",
-  unknown_category: "選的分類已經不在了。",
+  unknown_category: "找不到選取的分類。請重新選擇。",
   official_only: OFFICIAL_ONLY,
 };
 
@@ -131,7 +150,7 @@ function removalReason(removal?: Removal): string | null {
   return removal?.reason ? UNLIST_REASON_NAMES[removal.reason] : null;
 }
 
-function faceAction(face: Face, needsCategory: boolean, removal?: Removal): Html {
+function faceAction(face: Face, removal?: Removal): Html {
   const path = `/admin/faces/${face.code}`;
   if (face.unlistedAt === null) return html`<p><a class="press" href="${path}/unlist">下架</a></p>`;
   const reason = removal?.actor ? removalReason(removal) : null;
@@ -140,7 +159,7 @@ ${decisionSummary(removal?.decision)}
 <p>${AUTHORIZATION_REQUIRED}</p>
 <p><a class="press" href="${path}/unlist">${held(removal?.decision) ? RELEASE : HOLD}</a></p>`;
   return html`${removal?.reason ? html`<p>下架原因：${UNLIST_REASON_NAMES[removal.reason]}</p>` : ""}
-${needsCategory ? html`<p><a class="press" href="${path}/relist">重新上架</a></p>` : html`<form class="delete" method="post" action="${path}/relist"><p><button type="submit">重新上架</button></p></form>`}`;
+<p><a class="press" href="${path}/relist">重新上架</a></p>`;
 }
 
 type Grid = AdminFaces & { pending: readonly string[]; reasons: Record<string, Removal> };
@@ -204,7 +223,7 @@ ${pending ? html`<p role="status">尚未確認上次操作的結果。請稍後�
 <p class="due">選用數只計入目前有帳號的島民證明。島民證明自動顯示預設卡面時，不計入預設卡面的選用數。</p>
 ${pending || listed ? "" : now.defaultFace && now.pending.includes(now.defaultFace) ? html`<p>暫時無法確認卡面狀態。</p>` : html`<p>這張卡面已下架，選用它的島民證明會改為顯示${activeDefault ? "" : "程式繪製的"}預設卡面。</p>`}
 ${restricted && !pending ? html`<p>這張卡面目前無法重新上架。</p>` : ""}
-${pending ? "" : faceAction(face, categories.length === 0, removal)}
+${pending ? "" : faceAction(face, removal)}
 <details><summary>技術資料</summary>
 <p>${face.ink === "light" ? "白色的字" : "墨色的字"} · ${shadeUnderWords(face) !== "none" ? "加漸層" : "不加漸層"}</p>
 <code>faces/${face.sha256}.png</code></details>
@@ -219,7 +238,7 @@ export function facesPage(frame: Frame, now: Grid | null, uses: Record<string, n
 <p class="due">${now && !now.pending.length ? `上架中 ${listed.length} 張，下架 ${now.faces.length - listed.length} 張。` : ""}每次上下架都會記在資料網域的 <code>${FACES_KEY}</code>，任何人都看得到。</p>
 ${now ? html`<div id="face-grid"><p>讀取中…</p></div>
 ${now.faces.map(f => faceItem(f, chosenCount(uses, f.code), now, activeDefault))}` : html`<p role="alert">暫時無法確認卡面狀態。</p><button>重新載入</button>`}
-</section>`, html`<link rel="stylesheet" href="/admin/faces/app.css"><script defer src="/admin/faces/app.js"></script>`);
+</section>`, FACE_WORKSPACE_ASSETS);
 }
 
 /** What the form that lists a face is filled in with: each field as it was typed, "" for a choice that was not made. */
@@ -238,6 +257,23 @@ export interface FaceForm {
 /** The form as it opens: the standard shade and the licence of a face this project provides (#943). */
 const NEW_FACE: FaceForm = { code: "", name: "", credit: "", creditUrl: "", ink: "", shade: DEFAULT_SHADE, licence: "iamreal-only" satisfies Licence, series: "", categories: [] };
 
+export function officialPreview(face: FaceFields & { sha256: string }, now: FacesNow, categories: readonly string[]): string {
+  const series = now.series.find(s => s.code === face.series);
+  const names = now.categories.filter(c => categories.includes(c.code)).map(c => visibleText(c.name)).join("、");
+  return html`<h2 tabindex="-1">${LISTING_COPY.confirm}</h2>
+<div class="preview">${proofCard(checkWords("alice"), { face: pictureFaceOf(face), picturePath: "about:blank" })}</div>
+<p class="due">範例島民編號 7K2Q9FM4XD 開頭</p>
+<h3>上架後不能改</h3>
+<p>${visibleText(face.name)} <code>${face.code}</code> · ${designerLabel(OFFICIAL)}</p>
+<p>繪：${visibleText(face.credit)}${face.creditUrl ? html` · ${face.creditUrl}` : ""}</p>
+<p>${series ? html`系列「${visibleText(series.name)}」` : "不屬於任何系列"}</p>
+<p>授權：${LICENCE_NAMES[face.licence]}</p>
+<p>${face.ink === "light" ? "白色的字" : "墨色的字"} · 字後面的漸層（只在字色為白色時套用）：${SHADE_LEVELS[face.shade].label}</p>
+<p>圖檔：<span data-picture-name></span></p>
+<h3>上架後還能改</h3>
+<p>分類：${names}</p>`.text;
+}
+
 // The official face form (design/copy/faces.md, 字後面的漸層).
 
 /**
@@ -254,12 +290,15 @@ export function listFacePage(frame: Frame, now: FacesNow, form: FaceForm = NEW_F
   return layout(
     "上架一張卡面",
     frame,
-    html`<p><a class="back" href="/admin/faces">← 卡面</a></p>
+    html`<p><a class="back" href="/admin/faces">${LISTING_COPY.cancel}</a></p>
 <div class="head"><h1>上架一張卡面</h1></div>
 ${problem === null ? html`` : html`<div class="wrong" role="alert">
 <p><strong>沒有上架。</strong>${problem}</p>
-<p>其他欄位留著剛才填的，圖檔要重新選。</p>
+<p>請核對其他欄位，並重新選擇圖檔。</p>
 </div>`}
+<div id="official-listing" data-copy="${JSON.stringify(LISTING_COPY)}">
+<p class="wrong" role="alert" tabindex="-1" hidden></p>
+<p role="status"></p>
 <form class="sections" method="post" action="/admin/faces/list" enctype="multipart/form-data">
 <section class="panel">
 <h2>上架後還能改</h2>
@@ -269,13 +308,13 @@ ${categoryBoxes(now, OFFICIAL, form.categories)}
 <h2>上架後不能改</h2>
 <p>這一段的每一項，包括圖檔，上架後都不能改。填錯了只能下架，用另一個代號重新上架一張。</p>
 <label class="field"><span>名稱（最多 ${NAME_MOST} 個字）</span><input type="text" name="name" value="${form.name}" required maxlength="${NAME_MOST}" autocomplete="off"></label>
-<label class="field"><span>代號（小寫英文、數字、連字號，最多 ${MAX_FACE_ID_LENGTH} 個字元；留空的話，伺服器在上架時產生一個）</span><input type="text" name="code" value="${form.code}" maxlength="${MAX_FACE_ID_LENGTH}" autocomplete="off"></label>
+<label class="field"><span>代號（小寫英文、數字、連字號，最多 ${MAX_FACE_ID_LENGTH} 個字元；留空時，伺服器會在檢查時產生代號）</span><input type="text" name="code" value="${form.code}" maxlength="${MAX_FACE_ID_LENGTH}" autocomplete="off"></label>
 <p class="field"><span>設計師</span>${designerLabel(OFFICIAL)}</p>
-<label class="field"><span>系列（島民證明提供的；要新的系列，先到「分類和排列」建立）</span><select name="series"><option value="">不屬於任何系列</option>${now.series.filter((s) => s.designer === OFFICIAL).map((s) => html`<option value="${s.code}"${form.series === s.code ? html` selected` : html``}>${s.name}</option>`)}</select></label>
+<label class="field"><span>系列（限島民證明提供的系列）</span><select name="series"><option value="">不屬於任何系列</option>${now.series.filter((s) => s.designer === OFFICIAL).map((s) => html`<option value="${s.code}"${form.series === s.code ? html` selected` : html``}>${s.name}</option>`)}</select></label>
 <label class="field"><span>署名（最多 ${CREDIT_MOST} 個字）</span><input type="text" name="credit" value="${form.credit}" required maxlength="${CREDIT_MOST}" autocomplete="off"></label>
 <label class="field"><span>署名的連結（https:// 開頭，可以留空）</span><input type="text" name="credit_url" value="${form.creditUrl}" inputmode="url" autocomplete="off"></label>
 <fieldset><legend>字的顏色</legend><div class="choices">${radio("ink", "light", "白色")}${radio("ink", "dark", "墨色")}</div></fieldset>
-<label class="field"><span>字後面的漸層（只有白色字的卡面會加）</span><select name="shade" required>${SHADE_ORDER.map((level) => html`<option value="${level}"${shade === level ? html` selected` : html``}>${SHADE_LEVELS[level].label}</option>`)}</select></label>
+<label class="field"><span>字後面的漸層（只在字色為白色時套用）</span><select name="shade" required>${SHADE_ORDER.map((level) => html`<option value="${level}"${shade === level ? html` selected` : html``}>${SHADE_LEVELS[level].label}</option>`)}</select></label>
 <fieldset class="licence"><legend>授權</legend>
 <p>島民證明提供的新卡面選「${LICENCE_NAMES["iamreal-only"]}」；同一張圖已經以 Apache License 2.0 公開過的，選「${LICENCE_NAMES.repository}」。上架後不能改。</p>
 <div class="choices">${radio("licence", "iamreal-only", LICENCE_NAMES["iamreal-only"])}${radio("licence", "repository", LICENCE_NAMES.repository)}${radio("licence", "face-terms", LICENCE_NAMES["face-terms"])}</div>
@@ -283,10 +322,18 @@ ${categoryBoxes(now, OFFICIAL, form.categories)}
 <label class="field"><span>圖檔：PNG，${FACE_WIDTH} × ${FACE_HEIGHT} 像素，最大 ${FACE_MOST_BYTES / 1024 / 1024} MB</span><input type="file" name="picture" accept="image/png" required></label>
 </section>
 <section class="panel">
-<p class="due">上架時檢查：格式和大小、配上字之後每一塊字和記號的對比（短的帳號和 30 個字元的帳號各量一次，至少 ${CONTRAST_LEAST}:1）、代號沒有用過（下架的卡面用過的也算）。不合格的不會上架，會說是哪一項。</p>
-<p><button type="submit">上架</button></p>
+<p class="due">檢查圖檔的格式和大小，並核對代號是否用過。短帳號名稱和 30 個字元的帳號名稱各量一次，每一塊字和記號的對比都須達 ${CONTRAST_LEAST}:1。下架卡面用過的代號也不能再用。卡面未通過檢查時，畫面會標出需修正的項目。</p>
+<p><button type="submit" disabled>${LISTING_COPY.check}</button></p>
+<noscript><p>${LISTING_COPY.scriptRequired}</p></noscript>
 </section>
-</form>`,
+</form>
+<section class="panel official-confirmation" hidden>
+<div class="review-content"></div>
+<p class="listing-actions"><button type="button" data-publish>${LISTING_COPY.confirm}</button>
+<button class="press" type="button" data-edit>${LISTING_COPY.edit}</button>
+<button class="press" type="button" data-recheck hidden>${LISTING_COPY.recheck}</button></p>
+</section>
+</div>`, FACE_WORKSPACE_ASSETS,
   );
 }
 
@@ -350,27 +397,26 @@ ${decisionForm(face, decision)}
   );
 }
 
-/** A submission may still have curated categories but lack an open topic. */
-export function relistPage(frame: Frame, now: AdminFaces, face: Face): string {
-  const needsTopic = now.missingTopic.includes(face.code);
-  const choices = needsTopic ? now.categories.filter(c => now.openTopics.includes(c.code)) : now.categories;
+export function relistPage(frame: Frame, now: AdminFaces, face: Face, chosen: readonly string[] = [], message?: string): string {
+  const current = now.categories.filter(c => c.faces.includes(face.code));
+  const canChoose = now.categories.some(c => mayBeIn(c.code, face.designer));
   return layout(
     `重新上架「${face.name}」`,
     frame,
-    html`<p><a class="back" href="/admin/faces">← 不上架，回卡面</a></p>
-<div class="head"><h1>重新上架「${face.name}」</h1></div>
-<div class="face asked">
-${thumbnail(face)}
-<div>
+    html`<p><a class="back" href="/admin/faces#face-${face.code}">${LISTING_COPY.cancel}</a></p>
+<div class="head"><h1>重新上架「${visibleText(face.name)}」</h1></div>
+${message ? html`<p class="wrong" role="alert">${message}</p>` : ""}
+<div class="official-confirmation">
+<div class="preview">${proofCard(checkWords("alice"), { face: pictureFaceOf(face), picturePath: `/admin/faces/${face.code}/picture` })}</div>
+<p class="due">範例島民編號 7K2Q9FM4XD 開頭</p>
 <p>代號 <code>${face.code}</code></p>
-<p>${needsTopic ? RELIST_TOPIC : "它原本的分類已經拿掉了。上架中的卡面至少要屬於一個分類，先選再上架。"}</p>
-</div>
+<p>${face.ink === "light" ? "白色的字" : "墨色的字"} · 字後面的漸層：${SHADE_LEVELS[shadeUnderWords(face)].label}</p>
 </div>
 <form class="sections" method="post" action="/admin/faces/${face.code}/relist">
 <section class="panel">
-${needsTopic && !choices.length ? html`<p class="none"><a href="/admin/face-settings">分類和排列</a> · 目前沒有開放投稿的分類，請稍後再試。</p>` : categoryBoxes({ ...now, categories: choices }, face.designer, [])}
-<p><button type="submit"${needsTopic && !choices.length ? html` disabled` : ""}>重新上架</button></p>
+${current.length ? html`<p>分類：${current.map(c => visibleText(c.name)).join("、")}</p>` : categoryBoxes(now, face.designer, chosen)}
+<p><button type="submit"${!current.length && !canChoose ? html` disabled` : ""}>重新上架</button></p>
 </section>
-</form>`,
+</form>`, html`<link rel="stylesheet" href="/admin/faces/app.css">`,
   );
 }

@@ -357,17 +357,12 @@ export class Faces extends DurableObject<Env> {
     });
   }
 
-  /** Only a submission needs an open topic to come back. Keep its curated memberships. */
   forAdmin(): AdminFaces & { pending: string[] } {
     const now = this.now();
-    const openTopics = this.#openTopics();
-    const covered = new Set(now.categories.filter(c => openTopics.has(c.code)).flatMap(c => c.faces));
-    const missingTopic = this.#sql.exec<{ code: string }>("SELECT code FROM faces WHERE work IS NOT NULL AND unlisted_at IS NOT NULL")
-      .toArray().map(f => f.code).filter(code => !covered.has(code));
     const pending = this.#sql.exec<{ code: string }>("SELECT DISTINCT code FROM pending_designer_unlistings").toArray().map(row => row.code);
     const change = this.#pendingChange();
     if (change) pending.push(change.code);
-    return { ...now, openTopics: [...openTopics], missingTopic, pending };
+    return { ...now, openTopics: [...this.#openTopics()], pending };
   }
 
   /** Kept apart from reports and expiring patrol results. The ID protects
@@ -383,6 +378,18 @@ export class Faces extends DurableObject<Env> {
   /** Read status and restrictions together so a concurrent change cannot mix two versions. */
   adminGrid() {
     return { ...this.forAdmin(), reasons: this.unlistReasons() };
+  }
+
+  /** Read both copies without finishing an interrupted write. */
+  async officialListingStatus(code: string): Promise<"recorded" | "absent" | "public_only" | "unavailable"> {
+    const change = this.#changing;
+    await change;
+    const file = await this.#inFile();
+    if (change !== this.#changing || file === "not_read") return "unavailable";
+    const recorded = file.find(face => face.code === code);
+    const stored = this.#face(code);
+    if (stored === null) return recorded ? "public_only" : "absent";
+    return sameListing(recorded, stored) ? "recorded" : "unavailable";
   }
 
   /** Only already recorded actions. The public file keeps earlier listings
@@ -540,9 +547,9 @@ export class Faces extends DurableObject<Env> {
     if (inFile === "not_read") return { listed: false, why: "not_written" };
     const there = inFile.find((f) => f.code === code);
     if (there !== undefined && (there.unlistedAt !== null || !sameFace(there, face))) return { listed: false, why: "code_taken" };
-    // Only a durable reservation can identify the exact work whose append
-    // reached the bucket before its acknowledgement was lost.
-    const recover = there && work && this.#publication(work);
+    // An official retry uses the same code and fields. A submission also
+    // needs its durable reservation to identify the work that wrote the line.
+    const recover = there && (work === null && designer === OFFICIAL || work !== null && this.#publication(work));
     const commit = () => this.#commitListing(recover ? there : face, work, categories, !!recover);
     // A studio listing already published the picture before the attribution.
     return work === null ? this.#withListingPicture(picture, commit) : commit();
@@ -2052,18 +2059,27 @@ const hex = (bytes: ArrayBuffer): string => [...new Uint8Array(bytes)].map((b) =
  * contrast on it, the two files in the bucket, the line and the row.
  */
 export async function listFace(env: Env, fields: TypedFields, categories: readonly string[], file: Uint8Array): Promise<Listing> {
+  const checked = await checkFaceListing(env, fields, categories, file);
+  if ("why" in checked) return { listed: false, ...checked };
+  return publishFaceListing(env, checked, categories, file);
+}
+
+export async function checkFaceListing(env: Env, fields: TypedFields, categories: readonly string[], file: Uint8Array) {
   const faces = facesOf(env);
   // No code, or an empty one: the server makes one, which the answer gives with the face.
   const typed = fields.code === undefined || fields.code === "" ? { ...fields, code: await faces.freshCode() } : fields;
   const fieldsWithShade = { ...typed, shade: readShade(typed.shade) };
   const wrong = wrongField(fieldsWithShade);
-  if (wrong !== null) return { listed: false, why: wrong };
+  if (wrong !== null) return { why: wrong };
   const face = fieldsWithShade as FaceFields;
   const early = await faces.mayAdd(face.code, face.designer, face.series, categories);
-  if (early !== null) return { listed: false, why: early };
+  if (early !== null) return { why: early };
   const seen = await lookAt(face, file);
-  if ("why" in seen) return { listed: false, ...seen };
-  return faces.add(face, { sha256: seen.sha256, original: file, pageCopy: await pageCopyOf(seen.picture) }, categories);
+  return "why" in seen ? seen : { face, ...seen };
+}
+
+export async function publishFaceListing(env: Env, { face, sha256, picture }: Seen & { face: FaceFields }, categories: readonly string[], file: Uint8Array): Promise<Listing> {
+  return facesOf(env).add(face, { sha256, original: file, pageCopy: await pageCopyOf(picture) }, categories);
 }
 
 /** A picture that passed, with the SHA-256 of its file. */
