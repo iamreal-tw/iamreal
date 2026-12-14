@@ -18,6 +18,8 @@ let jwt: string, ai: string;
 before(async () => {
   worker = await startWorker();
   const key = await signingKey("hold-test");
+  // Faces here share pictures, as codes could before #1688: these tests are about unlisting and holding, not the first listing.
+  await worker.faces.sharePictures(true);
   await worker.setAccessCerts(certsOf(key));
   await worker.setClock(START);
   jwt = await accessJwt(key, maintainerClaims(START));

@@ -243,7 +243,8 @@ export interface FacesNow {
  * `licence`, `designer`, `series` (not a series, or one of
  * another designer), `categories` (none, or one that is not there),
  * `official_only` (a designer's face, in the category of the faces this
- * project provides). Of
+ * project provides), `picture_taken` (another face, in any state, or
+ * another work's first publication already has this PNG, #1688). Of
  * the picture: `too_large`, PngRefusal's five, and `contrast`. `not_written`:
  * the bucket did not take the picture or the line, and nothing was listed.
  */

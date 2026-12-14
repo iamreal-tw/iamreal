@@ -89,6 +89,7 @@
     "series": [],
     "categories": [],
     "official_only": [],
+    "picture_taken": [],
     "contrast": { "text": "text-contrast", "mark": "mark-visibility" },
     "not_written": [],
     "unlisted": []

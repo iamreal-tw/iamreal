@@ -15,7 +15,6 @@ import { isDesigner, OFFICIAL } from "./generated-id.ts";
 import { facesOf, listStudioWork } from "./faces.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { publicationEdition } from "./studio-listing.ts";
-import type { CopyPicture, CopyPictureQuery } from "./studio-listing.ts";
 import type { AskedByStudio, Organize, SeriesResult, TopicChange, TopicResult, Rename, RenameStatus, RelistRequest, RelistQuery, RelistStatus, Unlisting, UnlistStatus, DesignerThreadsChange, FaceProof, FaceUsage, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, ReviewCounts, StudioListing, StudioWork, Topic } from "./studio-listing.ts";
 
 function validOperation(query: PublicationQuery): boolean {
@@ -221,16 +220,6 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
       return await facesOf(this.env).changeTopics(query);
     } catch {
       return "unavailable";
-    }
-  }
-
-  async copyPicture(query: CopyPictureQuery): Promise<CopyPicture> {
-    if (!publicationEdition(this.env) || !query || !isDesigner(query.designer) || query.designer === OFFICIAL ||
-        !isFaceCode(query.code) || Object.keys(query).some(key => key !== "designer" && key !== "code")) return { result: "refused" };
-    try {
-      return await facesOf(this.env).copyPublicPicture(query);
-    } catch {
-      return { result: "unavailable" };
     }
   }
 

@@ -255,6 +255,8 @@ export interface TestWorker {
     overload(overloaded: boolean): Promise<void>;
     /** Inject failures before or after a data bucket put, during confirmation, or during deletion. */
     failWrites(fails: false | "before" | "after" | "delete" | "unconfirmed"): Promise<void>;
+    /** From now on a new code may take a picture another face has, as codes listed before #1688 could, or with false not. */
+    sharePictures(share: boolean): Promise<void>;
     /** Makes the table of faces what an object made before designers were written down has, then does what the object does to it when it starts (src/faces.ts, `addColumns`). */
     beforeDesigners(): Promise<void>;
     /** Sets the old classification on an existing face row. */
@@ -1036,6 +1038,10 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
         async failWrites(fails) {
           const res = await send("/__test/faces/fail-writes", { method: "PUT", body: String(fails) });
           if (res.status !== 204) throw new Error(`setting the faces' failing writes: HTTP ${res.status}`);
+        },
+        async sharePictures(share) {
+          const res = await send("/__test/faces/share-pictures", { method: "PUT", body: String(share) });
+          if (res.status !== 204) throw new Error(`letting faces share pictures: HTTP ${res.status}`);
         },
         async beforeDesigners() {
           const res = await send("/__test/faces/before-designers", { method: "POST" });

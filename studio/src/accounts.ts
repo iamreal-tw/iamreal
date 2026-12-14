@@ -894,12 +894,6 @@ export class Accounts extends DurableObject<Env> {
     return null;
   }
 
-  /** Preflight for a copy without consuming quota before the draft commits. */
-  async checkDraftCopy(token: string, time: number, operation: string): Promise<DraftUploadResult | UploadRefusal | "changed" | null> {
-    const designer = this.#confirmed(await tokenHash(token), time);
-    return designer === null ? "changed" : this.#uploadStatus(designer, true, time, operation);
-  }
-
   #uploadStatus(designer: string, another: boolean, time: number, operation: string | null): DraftUploadResult | UploadRefusal | null {
     const result = this.#draftUploadResult(designer, operation);
     if (result !== null) return result;
@@ -921,7 +915,7 @@ export class Accounts extends DurableObject<Env> {
   }
 
   /** Adds a work to the session's account and gives its ID, or why it may have none more: looked at again here, as two uploads may have come at once. */
-  async addWork(token: string, fields: WorkFields, measurements: AppearanceContrasts, pictures: Pictures, time: number, operation: string | null, choice?: SeriesChoice | { kind: "copy"; source: Pick<Work, "id" | "listed"> }): Promise<DraftUploadResult | UploadRefusal | SeriesProblem | "changed"> {
+  async addWork(token: string, fields: WorkFields, measurements: AppearanceContrasts, pictures: Pictures, time: number, operation: string | null, choice?: SeriesChoice): Promise<DraftUploadResult | UploadRefusal | SeriesProblem> {
     const session = await tokenHash(token);
     const id = hex(crypto.getRandomValues(new Uint8Array(16)).buffer);
     return this.ctx.storage.transactionSync(() => {
@@ -931,17 +925,7 @@ export class Accounts extends DurableObject<Env> {
       if (result !== null) return result;
       const full = this.#noRoom(designer);
       if (full !== null) return full;
-      let series: string | null | undefined = null;
-      if (choice?.kind === "copy") {
-        const { source } = choice;
-        const work = this.#ownedWork(designer, source.id);
-        if (work?.state !== "listed" || !source.listed || work.listed?.code !== source.listed.code) return "changed";
-        if (this.#uploadsToday(designer, time) >= UPLOADS_PER_DAY) return "uploads";
-        // A copy has no client upload to count in advance. Debit only the draft that commits.
-        this.#countUpload(designer, time);
-      } else if (choice) {
-        series = this.#seriesId(designer, choice);
-      }
+      const series = choice === undefined ? null : this.#seriesId(designer, choice);
       if (series === undefined) return "series";
       if (series === "series_duplicate" || series === "series_pending") return series;
       this.ctx.storage.sql.exec("INSERT INTO works (id, designer, made, name, ink, shade, subjects, contrasts, appearance_contrasts, series, revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)", id, designer, time, fields.name, fields.ink, SHADE_LEVELS[fields.shade].storedCode, JSON.stringify(fields.subjects), JSON.stringify(measurements[appearanceOf(fields)]), JSON.stringify(measurements), series);

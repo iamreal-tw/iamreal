@@ -1,6 +1,7 @@
 // Pictures for the tests of the faces of cards (src/faces.ts): drawn here,
 // never a designer's work. `darkPicture` and `lightPicture` are flat fields
-// with a few shapes on the right, the size a face is taken at; `encodePng`
+// with a few shapes on the right, the size a face is taken at, and no two
+// calls give the same bytes; `encodePng`
 // writes any PNG a test needs, the ones a face is not taken as too.
 import { crc32, deflateSync } from "node:zlib";
 import { FACE_HEIGHT, FACE_WIDTH } from "../src/face-list.ts";
@@ -8,10 +9,19 @@ import { COMMENT_FACES, DECK_FACES, ROW_FACES } from "../src/pages/example-faces
 import { Canvas, type Colour, circle, png } from "../src/raster.ts";
 import type { TestWorker } from "./harness.ts";
 
-/** A field of `field` with three circles of `spots` at its right, FACE_WIDTH by FACE_HEIGHT, as the PNG the Worker's own writer makes: 8-bit RGB. */
+/** How many pictures this process has drawn: each one's number, written into its top row, makes its PNG differ from every other's. */
+let drawn = 0;
+
+/**
+ * A field of `field` with three circles of `spots` at its right, FACE_WIDTH by FACE_HEIGHT, as the PNG the Worker's own writer makes: 8-bit RGB.
+ * Every call gives other bytes, as a new code may not take a picture another face has (#1688): the red of the first 20 pixels of the top row
+ * is one level more where a bit of the call's number is set. The same calls in the same order give the same pictures.
+ */
 async function picture(field: Colour, spots: Colour, width = FACE_WIDTH, height = FACE_HEIGHT): Promise<Uint8Array> {
   const canvas = new Canvas(width, height, field);
   for (const [x, y, r] of [[0.8, 0.55, 0.22], [0.66, 0.3, 0.08], [0.9, 0.2, 0.05]] as const) canvas.fill([circle(x * width, y * height, r * height)], spots);
+  const number = ++drawn;
+  for (let bit = 0; bit < 20; bit++) if (number & (1 << bit)) canvas.rgb[bit * 3] = field[0] < 255 ? field[0] + 1 : field[0] - 1;
   return png(canvas);
 }
 

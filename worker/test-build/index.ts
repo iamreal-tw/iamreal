@@ -401,27 +401,11 @@ const writtenThenFailingBucket = (real: R2Bucket): R2Bucket =>
  */
 export class Faces extends DeployedFaces {
   #failWrites: false | "before" | "after" | "delete" | "unconfirmed" = false;
-  #removeDuringRead: { readonly code: string; readonly key: string } | undefined;
 
   #loseConfirmation = false;
 
   protected override get bucket(): R2Bucket {
     const real = super.bucket;
-    if (this.#removeDuringRead) return new Proxy(real, {
-      get: (target, name) => {
-        if (name === "get") return async (key: string) => {
-          const file = await target.get(key);
-          const removal = this.#removeDuringRead;
-          if (removal?.key === key) {
-            this.#removeDuringRead = undefined;
-            if (await this.unlist(removal.code, "curation") !== "done") throw new Error("the test could not unlist the copy source");
-          }
-          return file;
-        };
-        const value = Reflect.get(target, name) as unknown;
-        return typeof value === "function" ? value.bind(target) : value;
-      },
-    });
     if (this.#failWrites === "before") return failingBucket(real);
     if (this.#failWrites === "after") return writtenThenFailingBucket(real);
     if (this.#failWrites === "delete" || this.#failWrites === "unconfirmed") return new Proxy(real, {
@@ -450,8 +434,16 @@ export class Faces extends DeployedFaces {
     this.#failWrites = fails;
   }
 
-  testRemoveDuringRead(code: string, key: string): void {
-    this.#removeDuringRead = { code, key };
+  /** Lets new codes take a picture another face has, as codes listed before #1688 could, until `false`. Kept in storage, as the object may start again in between. */
+  testSharePictures(share: boolean): void {
+    this.ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS test_share_pictures (id INTEGER PRIMARY KEY CHECK (id = 1))");
+    this.ctx.storage.sql.exec(share ? "INSERT OR IGNORE INTO test_share_pictures VALUES (1)" : "DELETE FROM test_share_pictures");
+  }
+
+  protected override pictureTaken(...args: Parameters<DeployedFaces["pictureTaken"]>): boolean {
+    const shared = this.ctx.storage.sql.exec("SELECT 1 FROM sqlite_master WHERE name = 'test_share_pictures'").toArray().length !== 0 &&
+      this.ctx.storage.sql.exec("SELECT 1 FROM test_share_pictures").toArray().length !== 0;
+    return !shared && super.pictureTaken(...args);
   }
 
   /** Makes the table of faces what an object made before designers were written down (#919) has, then does what the object does to it when it starts. */
@@ -1153,6 +1145,8 @@ export default {
    *   or with null none, written as `card-face` writes it but without a
    *   permit or a look at the list. `PUT /__test/faces/fail-writes` with
    *   `before`, `after` or `false`, as the switch's, or `delete` to fail image removal.
+   *   `PUT /__test/faces/share-pictures` with `true` or `false`: from now on a
+   *   new code may take a picture another face has, as before #1688, or not.
    *   `PUT /__test/faces-overloaded` with `true` or `false`: from now on
    *   every call to that object is turned away as overloaded, or none is.
    * - `PUT /__test/access-certs` with a JSON body: from now on it is what the
@@ -1305,15 +1299,8 @@ export default {
     if (route === "POST /__test/faces/rename-status") return json(await new ForStudio(ctx, deployedEnv).renameStatus(await request.json() as never));
     if (route === "POST /__test/faces/self-relist") return json(await new ForStudio(ctx, deployedEnv).relist(await request.json() as never));
     if (route === "POST /__test/faces/relist-status") return json(await new ForStudio(ctx, deployedEnv).relistStatus(await request.json() as never));
-    if (route === "POST /__test/faces/copy-picture") {
-      const result = await new ForStudio(ctx, deployedEnv).copyPicture(await request.json() as never);
-      return result.result === "ready"
-        ? new Response(result.picture as BodyInit, { headers: { "Content-Type": "image/png", "X-Picture-SHA256": result.sha256 } })
-        : json(result);
-    }
-    if (route === "PUT /__test/faces/remove-during-read") {
-      const { code, key } = await request.json<{ code: string; key: string }>();
-      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testRemoveDuringRead(code, key);
+    if (route === "PUT /__test/faces/share-pictures") {
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testSharePictures(await request.json<boolean>());
       return new Response(null, { status: 204 });
     }
     if (route === "POST /__test/faces/self-unlist") return json(await new ForStudio(ctx, deployedEnv).unlist(await request.json() as never));

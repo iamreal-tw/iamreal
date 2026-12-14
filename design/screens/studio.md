@@ -39,9 +39,6 @@
 | `studio-upload-failed-1024.png`、`studio-upload-failed-1440.png`、`studio-upload-failed-1920.png` | 未收到上傳回覆，提示重新整理 | 實作版 |
 | `studio-submit-desktop.png`、`studio-submit-phone.png` | 送審：投稿的條款 | 實作版 |
 | `studio-publish-details-1024.png`、`studio-publish-details-1440.png`、`studio-publish-details-1920.png` | 自行發布前的作品資料、署名、系列和分類 | 實作版 |
-| `studio-copy-draft-entry-1024.png`、`studio-copy-draft-entry-1440.png`、`studio-copy-draft-entry-1920.png` | 本人上架作品，焦點在「複製成新草稿」 | 實作版 |
-| `studio-copy-draft-failed-1024.png`、`studio-copy-draft-failed-1440.png`、`studio-copy-draft-failed-1920.png` | 複製時無法核對原尺寸圖檔，焦點在「查看作品」 | 實作版 |
-| `studio-copy-draft-editor-1024.png`、`studio-copy-draft-editor-1440.png`、`studio-copy-draft-editor-1920.png` | 複製後的新草稿，可換圖或調整外觀 | 實作版 |
 | `studio-publish-missing-1024.png`、`studio-publish-missing-1440.png`、`studio-publish-missing-1920.png` | 發布前尚未填寫名稱和分類的提示 | 實作版 |
 | `studio-publish-noscript-1024.png`、`studio-publish-noscript-1440.png`、`studio-publish-noscript-1920.png` | 未啟用 JavaScript 時的提示與停用的發布按鈕 | 實作版 |
 | `studio-publish-rights-1024.png`、`studio-publish-rights-1440.png`、`studio-publish-rights-1920.png` | 發布前的權利摘要、投稿條款與兩個未勾選的確認框 | 實作版 |

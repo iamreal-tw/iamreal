@@ -92,7 +92,8 @@ export async function listWork(env: Env, setting: StudioSetting, id: string): Pr
   return { came: (await sendMail(env, setting, kept.email, { kind: "listed", code, picture })) ? "listed" : "not_mailed" };
 }
 
-export type PublicationResult = "listed" | "not_mailed" | "pending" | "refused";
+/** `refused_picture`: another face has the picture (#1688), as the refusal said when it came; a refusal found on a later check says only `refused`. */
+export type PublicationResult = "listed" | "not_mailed" | "pending" | "refused" | "refused_picture";
 
 /** A reload may only finish a reserved operation. Fence an absent one before unlocking the draft. */
 export async function publishWork(env: Env, setting: StudioSetting, work: Publication, action: "publish" | "settle"): Promise<PublicationResult> {
@@ -134,7 +135,7 @@ export async function publishWork(env: Env, setting: StudioSetting, work: Public
       // A delayed refusal must not release a work with a reserved code or a public line.
       if ((await backend.publicationStatus(query)).result !== "refused") return "pending";
       await accounts.refusePublication(query);
-      return "refused";
+      return answer.why === "picture_taken" ? "refused_picture" : "refused";
     }
   } catch {
     return "pending";

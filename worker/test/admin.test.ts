@@ -65,6 +65,7 @@ before(async () => {
 after(() => worker.close());
 
 beforeEach(async () => {
+  formPicture = undefined;
   tests++;
   IP = `203.0.113.${tests}`;
   // A day of each test's own: the keys the admin kept from the one before are more than an hour old (src/admin/access.ts).
@@ -163,13 +164,15 @@ let pictures: { dark: Uint8Array; light: Uint8Array; small: Uint8Array } | undef
 const picturesOf = async (): Promise<NonNullable<typeof pictures>> => (pictures ??= { dark: await darkPicture(), light: await lightPicture(), small: await smallPicture() });
 
 let listings = 0;
+/** The form's picture when a test gives none: a new one each test, as a new code cannot take another face's (#1688). */
+let formPicture: Uint8Array | undefined;
 /** The form that lists a face, as a browser sends it: its body and its type. A field of `fields` that is undefined is left out; `categories` are the boxes ticked. */
 async function faceForm(fields: Record<string, string | undefined> = {}, picture?: Uint8Array | null, categories: readonly string[] = [CATEGORY]): Promise<{ body: Uint8Array; type: string }> {
   const form = new FormData();
   const all = { code: `listed-${++listings}`, name: "測試的卡面", credit: "島民證明提供", credit_url: "", ink: "light", shade: "standard", licence: "repository", ...fields };
   for (const [name, value] of Object.entries(all)) if (value !== undefined) form.append(name, value);
   for (const category of categories) form.append("category", category);
-  if (picture !== null) form.append("picture", new Blob([(picture ?? (await picturesOf()).dark) as BlobPart], { type: "image/png" }), "face.png");
+  if (picture !== null) form.append("picture", new Blob([(picture ?? (formPicture ??= await darkPicture())) as BlobPart], { type: "image/png" }), "face.png");
   const encoded = new Response(form);
   return { body: new Uint8Array(await encoded.arrayBuffer()), type: encoded.headers.get("Content-Type")! };
 }
@@ -1379,7 +1382,7 @@ describe("the pages of faces", () => {
     assert.ok(page.includes(terms!) && !page.includes("政治類"));
     assert.ok(page.includes(`${white} · ${shade}`) && page.includes(category!.replace("{分類名稱}", "測試")) && page.includes("島民證明提供"));
     // Ink words have no shade, whatever the form said (#881).
-    assert.equal((await publish({ code: "ink-shade", ink: "dark", shade: "standard", licence: "iamreal-only" }, (await picturesOf()).light)).status, 303);
+    assert.equal((await publish({ code: "ink-shade", ink: "dark", shade: "standard", licence: "iamreal-only" }, await lightPicture())).status, 303);
     const ink = await facePage();
     assert.ok(ink.includes(`${dark} · ${plain}`) && ink.includes(licence.replace("{授權}", only!)));
     // The form offers the three licences, and the one chosen until another is, is this service's own (#943): a face this project provides is not listed under the repository's by an oversight.
@@ -1864,7 +1867,7 @@ describe("the pages of faces", () => {
   });
 
   test("「島民證明提供」 takes no designer's face: the page says so and does not offer one, and one that is sent is refused", async () => {
-    assert.equal((await worker.faces.list({ code: "hers", name: "她的卡面", credit: "某某", creditUrl: "", ink: "light", shade: true, licence: "face-terms", designer: "ds-7k2q9fm4", series: null }, [CATEGORY], (await picturesOf()).dark)).listed, true);
+    assert.equal((await worker.faces.list({ code: "hers", name: "她的卡面", credit: "某某", creditUrl: "", ink: "light", shade: true, licence: "face-terms", designer: "ds-7k2q9fm4", series: null }, [CATEGORY], await darkPicture())).listed, true);
     assert.equal(await worker.faces.makeCategory("official", "島民證明提供"), "done");
     const state = await arrangement();
     const draft = orders(state);

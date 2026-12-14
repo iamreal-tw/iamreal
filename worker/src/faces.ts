@@ -57,7 +57,6 @@ import { PngRefused, readPng } from "./png-read.ts";
 import type { Pixels } from "./raster.ts";
 import { seriesOperation, type Organize, type SeriesOffer, type SeriesResult, publicationEdition, renameOperation, topicOperation, type Rename, type RenameStatus, type RelistGrant, type RelistRequest, type RelistQuery, type RelistStatus, unlistOperation, type Unlisting, type UnlistStatus } from "./studio-listing.ts";
 import type { CurrentListing, DesignerThreadsChange, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, StudioListing, StudioRefusal, StudioWork, Topic, ListedTopics, TopicChange, TopicResult } from "./studio-listing.ts";
-import type { CopyPicture, CopyPictureQuery } from "./studio-listing.ts";
 
 // A null setting belongs to a category from before #1497. Match by stable
 // code, even if renamed. New categories (including reused codes) start closed.
@@ -444,6 +443,21 @@ export class Faces extends DurableObject<Env> {
       [code, { reason, actor, decision: id === null ? undefined : { id, reason: decision, basis } }]));
   }
 
+  /**
+   * Whether this picture already belongs to a face of another code: a row
+   * of the list in any state, another work's reservation of a first
+   * publication, or a line of the public file whose row was not written
+   * (#1688). The same code or work again is a retry, not a new face. Codes
+   * that shared a picture before this check keep sharing it. Only the write
+   * queue asks, before any picture is stored.
+   */
+  protected pictureTaken(sha256: string, code: string, work: string | null, file: readonly Face[]): boolean {
+    const other = work ?? "";
+    return this.#sql.exec("SELECT 1 FROM faces WHERE sha256 = ? AND code != ? AND (work IS NULL OR work != ?) LIMIT 1", sha256, code, other).toArray().length !== 0 ||
+      this.#sql.exec("SELECT 1 FROM face_publications WHERE sha256 = ? AND code != ? AND work != ? LIMIT 1", sha256, code, other).toArray().length !== 0 ||
+      file.some(f => f.sha256 === sha256 && f.code !== code);
+  }
+
   /** Whether any listed face uses this picture. Several codes may share a hash. */
   hasListedPicture(sha256: string, except = ""): boolean {
     return this.#sql.exec("SELECT 1 FROM faces WHERE sha256 = ? AND unlisted_at IS NULL AND code != ? LIMIT 1", sha256, except).toArray().length !== 0;
@@ -547,6 +561,7 @@ export class Faces extends DurableObject<Env> {
     if (inFile === "not_read") return { listed: false, why: "not_written" };
     const there = inFile.find((f) => f.code === code);
     if (there !== undefined && (there.unlistedAt !== null || !sameFace(there, face))) return { listed: false, why: "code_taken" };
+    if (this.pictureTaken(sha256, code, work, inFile)) return { listed: false, why: "picture_taken" };
     // An official retry uses the same code and fields. A submission also
     // needs its durable reservation to identify the work that wrote the line.
     const recover = there && (work === null && designer === OFFICIAL || work !== null && this.#publication(work));
@@ -632,37 +647,8 @@ export class Faces extends DurableObject<Env> {
     const editable = active && this.#hasOriginal(query.id, face, at);
     const topics = editable ? await this.#listedTopics(query.id, face, renameVersion) : undefined;
     if (change !== this.#changing) return { result: "processing" };
-    const canCopy = active && !this.#pendingRename(face.code);
-    return { result: "written", first, version, current: canCopy ? { ...current, canCopy: true } : current,
+    return { result: "written", first, version, current,
       ...(editable && { organize: seriesOffer(text, face), topics, rename: { version: renameVersion, name: face.name } }) };
-  }
-
-  /** No repair or archive access. Discard the read if a writer starts while it is in flight. */
-  async copyPublicPicture({ code, designer }: CopyPictureQuery): Promise<CopyPicture> {
-    const change = this.#changing;
-    await change;
-    const face = this.#face(code);
-    if (face?.designer !== designer || face.unlistedAt !== null || held(this.decision(code))) return { result: "refused" };
-    if (change !== this.#changing || this.#pendingChange()?.code === code || this.#pendingRemoval(code) || this.#pendingRename(code)) {
-      return { result: "unavailable" };
-    }
-
-    const list = await inTime(this.bucket.get(FACES_KEY));
-    const text = list && await inTime(list.text());
-    if (!text) return { result: "unavailable" };
-    const { at, original } = listingHistory(text, code);
-    const first = this.#sql.exec<FirstPublication>("SELECT * FROM face_publications WHERE code = ?", code).toArray()[0];
-    if (!original || original.designer !== designer || original.ink !== face.ink || readShade(original.shade) !== face.shade ||
-        original.sha256 !== face.sha256 || original.licence !== face.licence ||
-        (first && (!matchesFirst(first, face) || first.first_at !== at)) ||
-        !sameListing(facesOfLines(text, false).find(entry => entry.code === code), face)) return { result: "unavailable" };
-
-    const file = await inTime(this.bucket.get(faceKey(original.sha256)));
-    if (!file || file.size > FACE_MOST_BYTES) return { result: "unavailable" };
-    const picture = new Uint8Array(await inTime(file.arrayBuffer()));
-    const sha256 = await digest(picture);
-    if (sha256 !== original.sha256 || change !== this.#changing) return { result: "unavailable" };
-    return { result: "ready", picture, sha256 };
   }
 
   #lastRemoval(code: string) {
@@ -720,6 +706,7 @@ export class Faces extends DurableObject<Env> {
     if (written === undefined && inFile.some((f) => f.code === code)) return { why: "code_taken" };
     const why = this.mayAdd(code, work.designer, series, categories);
     if (why !== null) return { why };
+    if (this.pictureTaken(sha256, code, work.id, inFile)) return { why: "picture_taken" };
     const open = this.#openTopics();
     return categories.every(c => open.has(c)) ? { code } : { why: "categories" };
   }
@@ -897,6 +884,8 @@ export class Faces extends DurableObject<Env> {
           existing.name !== work.name || existing.series !== series || (work.series && !series))) return conflict;
       const why = await this.publicationProblem(work, code, categories);
       if (why) return saved ? pending : { listed: false, why };
+      // A reservation already passed this check under the same queue.
+      if (!saved && this.pictureTaken(picture.sha256, code, id, file)) return { listed: false, why: "picture_taken" };
       if (existing) {
         if (!await this.#intact(existing)) return pending;
         return this.#add(fieldsOf(work, code, series), picture, categories, id);

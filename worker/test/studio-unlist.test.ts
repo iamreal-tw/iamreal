@@ -12,6 +12,7 @@ import { startWorker, type TestWorker } from "./harness.ts";
 
 const designer = "ds-7k2q9fm4";
 const picture = await darkPicture();
+const lightOne = await lightPicture();
 const hash = (value: string | Uint8Array) => createHash("sha256").update(value).digest("hex");
 let worker: TestWorker;
 async function start(enabled: boolean) {
@@ -24,6 +25,8 @@ const key = await signingKey("test-key");
 const headers = { Origin: origin, "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(START)) };
 before(async () => {
   worker = await start(true);
+  // Faces here share pictures, as codes could before #1688: these tests are about unlisting and holding, not the first listing.
+  await worker.faces.sharePictures(true);
   await worker.setAccessCerts(certsOf(key));
   await worker.setClock(START);
 });
@@ -33,7 +36,7 @@ async function listed(code: string, backend = worker, light = false): Promise<Un
   const id = hash(code).slice(0, 32);
   const receipt = await backend.faces.listForStudio({
     id, code, designer, threads: "alice", name: "黑熊", series: null, categories: ["animals"],
-    picture: light ? await lightPicture() : picture, ink: light ? "dark" : "light", shade: light ? "none" : "standard",
+    picture: light ? lightOne : picture, ink: light ? "dark" : "light", shade: light ? "none" : "standard",
   });
   assert.equal(receipt.came, "listed");
   return { designer, code, version: 1, operation: hash(JSON.stringify(["unlist", id, designer, code, 1])) };
@@ -46,46 +49,11 @@ async function ask(query: unknown, method = "self-unlist", backend = worker): Pr
 }
 const history = async () => new TextDecoder().decode((await worker.files(FACES_KEY))[0]?.bytes);
 
-test("studio copies only the owner's verified, currently public original", async () => {
-  const { code } = await listed("copy-source");
-  const before = await history();
-  const query = { designer, code };
-  const copy = (source: unknown, backend = worker) => backend.fetch("/__test/faces/copy-picture", { method: "POST", body: JSON.stringify(source) });
-  const found = await copy(query);
-  assert.equal(found.status, 200);
-  assert.equal(found.headers.get("Content-Type"), "image/png");
-  assert.equal(found.headers.get("X-Picture-SHA256"), hash(picture));
-  assert.deepEqual(new Uint8Array(await found.arrayBuffer()), picture);
-  for (const source of [{ ...query, designer: "ds-aaaaaaaa" }, { ...query, designer: "official" }, { ...query, url: "https://example.com/" },
-    { ...query, sha256: hash(picture) }, { ...query, ink: "light" }, { ...query, code: "missing" }]) {
-    assert.deepEqual(await (await copy(source)).json(), { result: "refused" });
-  }
-  assert.equal(await history(), before);
-  const wrongAppearance = before.split("\n").map(raw => {
-    if (!raw) return raw;
-    const line = JSON.parse(raw);
-    return line.action === "list" && line.code === code ? JSON.stringify({ ...line, shade: "deep" }) : raw;
-  }).join("\n");
-  await worker.putFile(FACES_KEY, wrongAppearance, FACES_CACHE, FACES_TYPE);
-  assert.deepEqual(await (await copy(query)).json(), { result: "unavailable" });
-  await worker.putFile(FACES_KEY, before, FACES_CACHE, FACES_TYPE);
-  const key = faceKey(hash(picture));
-  await worker.putFile(key, "wrong", FACE_CACHE, "image/png");
-  assert.deepEqual(await (await copy(query)).json(), { result: "unavailable" });
-  await worker.putFile(key, picture, FACE_CACHE, "image/png");
-  assert.equal((await worker.fetch("/__test/faces/remove-during-read", { method: "PUT", body: JSON.stringify({ code, key }) })).status, 204);
-  assert.deepEqual(await (await copy(query)).json(), { result: "unavailable" });
-  assert.ok((await worker.faces.now()).faces.find(face => face.code === code)?.unlistedAt);
-  assert.deepEqual(await (await copy(query)).json(), { result: "refused" });
-});
-
 test("the review edition cannot self-unlist even an owned listing", async () => {
   const closed = await start(false);
   try {
     const query = await listed("disabled", closed);
     assert.equal((await ask(query, "self-unlist", closed)).result, "refused");
-    const response = await closed.fetch("/__test/faces/copy-picture", { method: "POST", body: JSON.stringify({ designer, code: query.code }) });
-    assert.deepEqual(await response.json(), { result: "refused" });
     assert.equal((await closed.faces.now()).faces[0]!.unlistedAt, null);
   } finally {
     await closed.close();
@@ -222,7 +190,7 @@ test("proof page and sharing PNG fall back to the default then the drawn face, r
   const fallback = await listed("heron", worker, true);
   assert.equal(await worker.faces.setDefault(fallback.code), "done");
   const light = await render();
-  assert.ok(light.html.includes(hash(await lightPicture())));
+  assert.ok(light.html.includes(hash(lightOne)));
   assert.notEqual(island.png, light.png);
   const chosen = await listed("magpie");
   await worker.faces.choose(card, chosen.code);
