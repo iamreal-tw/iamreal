@@ -1,8 +1,8 @@
 ## 快取（#203、#838、#1380）
 
-`device-core`、`android-apk`、`android-jvm`、`ios-tests`、`ios-builds`、`ios-card-proof-build` 還原 `main` 的 Cargo 快取。每日 iOS 完整流程的建置工作還原相同的 iOS 快取。`android-apk` 和 `build-app`（`android-flow.yml`）還原相同的六份 Cargo／Gradle 快取。`android-jvm` 用同鍵還原 Cargo registry、Host target、Gradle caches 和 wrapper。兩份 Android 交叉編譯 target 由 `android-apk` 和 `build-app` 使用。
+`device-core`、`android-apk`、`android-jvm`、`ios-tests`、`ios-builds`、`ios-card-proof-build` 還原 `main` 的 Cargo 快取。每日 iOS 完整流程的建置工作還原相同的 iOS 快取。`android-apk` 和 `build-app`（`android-flow.yml`）還原相同的六份 Cargo／Gradle 依賴快取。`android-jvm` 用同鍵還原 Cargo registry、Host target、Gradle caches 和 wrapper。兩份 Android 交叉編譯 target 由 `android-apk` 和 `build-app` 使用。三個工作另讀同一份 [Gradle 建置快取](#android-的-gradle-建置快取1648)。
 
-每份快取的還原結果、秒數和鍵列在工作的摘要。看 `hit` 或 `miss` 判斷有沒有命中，步驟清單顯示 0 秒也可能已下載。秒數從還原前量到還原後，含 runner 切換步驟的時間。`skipped` 表示沒有嘗試還原。命中後，電路和原生產物仍須通過檢查才能用。寫入工作的還原結果也只代表讀取，寫入要看存檔步驟的紀錄。
+每份快取的還原結果、秒數和鍵列在工作的摘要。看 `hit` 或 `miss` 判斷有沒有命中，步驟清單顯示 0 秒也可能已下載。秒數從還原前量到還原後，含 runner 切換步驟的時間。`skipped` 表示沒有嘗試還原。命中後，電路、原生產物和 Gradle 編譯輸出仍須通過檢查才能用。寫入工作的還原結果也只代表讀取，寫入要看存檔步驟的紀錄。
 
 五份 `target/` 快取只存依賴的產物與指紋。每個讀取工作都從自己的 checkout 建置 `checks` 和 `prover`。只改兩個 crate 的原始碼仍用同一個鍵，改它們的 `Cargo.toml` 則會換鍵。測試、`cargo clippy` 和 Android 的 lint 每次照跑。四個上傳 app 的工作流程（`upload-*.yml`）每次從頭編（`cache-mode: none`）。
 
@@ -35,7 +35,7 @@
 
 **還剩的風險**（ADR-0029）：一段進了 `main` 的惡意程式，可以在 `cache.yml` 裡把東西留在快取，影響之後的檢查。它既然在 `main`，本來就跑在之後的每一次檢查裡；部署碰不到快取，部署的權杖不受影響。`worker/test/workflows.ts` 看不到 `cache.yml` 的指令在快取裡留下什麼。
 
-**存什麼、鍵是什麼。** 每個快取一個路徑（`worker/test/workflows.ts` 的 YAML 讀法不讀多行的值，所以一個步驟一個路徑；分開存，`gh cache list` 也看得到每一份多大）。Cargo 和 Gradle 的快取如下：
+**存什麼、鍵是什麼。** 每個快取一個路徑（`worker/test/workflows.ts` 的 YAML 讀法不讀多行的值，所以一個步驟一個路徑；分開存，`gh cache list` 也看得到每一份多大）。Cargo 和 Gradle 的依賴快取如下：
 
 | 工作 | 快取的名稱 | 路徑 | 內容 |
 |---|---|---|---|
@@ -69,7 +69,7 @@
 - `gradle/verification-metadata.xml`：Gradle 下載的每個檔的 SHA-256，換了任何一個版本，這個檔就變
 - `gradle/wrapper/gradle-wrapper.properties`：哪一版 Gradle
 
-`fetch-zig.sh` 和 `zig.sha256` 只決定最後連結的工具，輸出留在 Gradle 的建置目錄。Android 的六份 Cargo／Gradle 快取雜湊同一組檔，所以改 Rust 依賴或改 Gradle 建置設定都會換六個鍵。`checks.yml`、`checks-ios.yml`、`android-flow.yml` 和 `ios-card-proof-nightly.yml` 的還原鍵各自與 `cache.yml` 的儲存鍵逐字相同。`worker/test/workflows.test.ts` 核對鍵中的路徑都存在，也確認五份 `target/` 的鍵涵蓋目標、工具鏈、依賴、features 和 profile。
+`fetch-zig.sh` 和 `zig.sha256` 只決定最後連結的工具，輸出留在 Gradle 的建置目錄。Android 的六份 Cargo／Gradle 依賴快取雜湊同一組檔，所以改 Rust 依賴或改 Gradle 建置設定都會換六個鍵。`checks.yml`、`checks-ios.yml`、`android-flow.yml` 和 `ios-card-proof-nightly.yml` 的還原鍵各自與 `cache.yml` 的儲存鍵逐字相同。`worker/test/workflows.test.ts` 核對鍵中的路徑都存在，也確認五份 `target/` 的鍵涵蓋目標、工具鏈、依賴、features 和 profile。
 
 - **精確比對。** 鍵要完全相同才還原。換了依賴或工具鏈的 PR 會從頭編，合併後 `cache.yml` 才存新的鍵。`worker/test/workflows.ts` 會擋下 `restore-keys`。
 - **同一個鍵只存一次。** `cache.yml` 在命中時還原快取，照常執行建置。同一鍵的快取保留第一次存下的內容。三個寫入工作都在建置後執行 `cargo clean --locked --release -p iamreal-device-checks -p iamreal-device-core -p spartan2`，按快取涵蓋的目標清除 workspace 的函式庫、測試執行檔、建置腳本產物和指紋。iOS 另外清獨立的 `target/test-issuers`。因此兩個 workspace crate 和庫內的 Spartan2 都由 Cargo 從讀取端的 checkout 建置。[GitHub 的快取命中與未命中規則](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#cache-hits-and-misses)
@@ -91,7 +91,7 @@
 | `android-cargo-registry` | 59 |
 | `ios-cargo-registry` | 58 |
 
-鍵裡的檔改了，`cache.yml` 就多存一組快取。舊的那一組不會馬上刪除，要等 7 天沒人讀或被擠掉：
+上表十份依賴快取的鍵裡的檔改了，`cache.yml` 就多存一組快取。舊的那一組不會馬上刪除，要等 7 天沒人讀或被擠掉：
 
 - 兩個 crate 只有原始碼變動時，下次建置沿用同一組鍵，省下重存五份 `target/` 快取。
 - 改 `Cargo.lock`、三個 `Cargo.toml` 或 `cache.yml` 會換十份鍵。只改 Android 的 Gradle 設定會換 Android 的六份。
@@ -110,6 +110,20 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 `worker/test/workflows.ts` 擋下的改動：任何一個檔的 `cache-mode` 和上表不同或沒寫，新的工作流程不是 `none`，工作層級設了 `cache-mode` 或任何工作流程設了 `restore-keys`；`read` 的工作用會存快取的 `actions/cache` 或 `actions/cache/save`；`deploy-test.yml`、`deploy-studio-test.yml`、`checks-circuits.yml`、四個上傳 app 的工作流程或新的工作流程用任何一種快取的 action（測試對每一個 `upload-*.yml` 各試一次，之後新增的也算）；`cache.yml` 由推到 `main` 以外的事件觸發、引用 secret、權限不是恰好 `contents: read`；工作還原的快取，鍵裡有不在那個工作的路徑清單裡的檔。`worker/test/workflows.test.ts` 核對每個工作還原的 `target/` 路徑和對應的儲存鍵，以及每個寫入工作最後的清理指令。建置步驟的其他內容由改的人和審查的人逐行看。
 
 怎麼部署、上傳那一步還信任什麼：[從 GitHub Actions 部署](../../worker/docs/deploy-test.md#從-github-actions-部署)。
+
+## Android 的 Gradle 建置快取（#1648）
+
+`checks.yml` 的 `android-apk` 和 `android-jvm`、`android-flow.yml` 的 `build-app` 只讀，`cache.yml` 的 `cache-android` 在推到 `main` 時讀，未命中才填。這四處才傳 `--build-cache --init-script ci-cache.init.gradle`。[初始化腳本](../../android/ci-cache.init.gradle)把 [Gradle 的本機建置快取](https://docs.gradle.org/current/userguide/build_cache.html#sec:build_cache_configure_local) 放在 `$RUNNER_TEMP/gradle-build`，和上面的依賴、wrapper 分開。Gradle 預設會寫入本機建置快取，這裡只在寫入工作查無精確鍵時開啟 `push`。其他情況只在驗證和安裝成功後才開啟讀取。兩個 Android 上傳工作流程都不載入這支腳本，維持冷建。
+
+**哪些輸出能沿用。** 在 Gradle 和外掛本來就允許快取的任務中，只沿用 Kotlin 編譯（含測試程式）、DEX 建置與合併、R8 的輸出。Gradle 還能沿用外掛標了 [`@CacheableTransform`](https://docs.gradle.org/current/kotlin-dsl/gradle/org.gradle.api.artifacts.transform/-cacheable-transform/index.html) 的相依庫轉換。原生建置、電路檔案核對、APK 打包和成品檢查照舊。測試、lint 和檢查另用 [`upToDateWhen`](https://docs.gradle.org/current/kotlin-dsl/gradle/org.gradle.api.tasks/-task-outputs/up-to-date-when.html) 要求重跑。熱建要在 log 看見編譯的 `FROM-CACHE`，也要看見三個 `test*UnitTest`、各版 `checkApk*` 和 lint 的執行。
+
+[Gradle 的 Android 指南](https://docs.gradle.org/current/userguide/caching_android_projects.html) 有些說明用的是早期外掛。換版時查實際任務。2026-12-14 核對 [AGP 9.5.1](https://developer.android.com/build/releases/gradle-plugin) 的 `gradle-9.5.1.jar`，SHA-256 符合 `verification-metadata.xml`。`AndroidUnitTest`、`AndroidLintAnalysisTask`、`DexArchiveBuilderTask`、`DexMergingTask`、`R8Task` 標了 `@CacheableTask`，所以測試和 lint 分析都要排除。`AndroidLintTask`、`MergeNativeLibsTask` 和 `PackageApplication` 標了 `@DisableCachingByDefault`。
+
+**兩層鍵。** [外層的鍵](../../android/gradle-cache.py) 含格式版號、runner 的系統和架構。SHA-256 涵蓋 JDK 17 的 `release`、SDK 平台、build-tools、NDK 的 `source.properties`，以及 Git 索引裡的路徑、模式和內容雜湊。包括 app、Gradle wrapper、外掛與依賴設定、打包的設計檔、工作流程、建置腳本、JNI、Rust 核心、GMP 與 witness 的來源和校驗值、電路的 `artifacts.sha256` 和 `witness-cpp.sha256`。不把各工作還原的 `target/` 算進去。外層鍵涵蓋原生函式庫的建置輸入。JNI 函式庫由當次 checkout 編譯和連結，Kotlin、DEX 和 R8 都不以編好的 JNI 函式庫為輸入，這份快取也不含它。內層仍由 [Gradle 對每個任務算鍵](https://docs.gradle.org/current/userguide/build_cache.html#sec:task_output_caching)，輸入不同的任務照常執行。
+
+**命中後仍可能冷建。** 摘要的 `gradle-build` 和秒數來自 [Actions 還原](https://github.com/actions/cache/blob/v6.1.0/restore/README.md)，只表示外層精確命中與否。兩分鐘內沒還原完、沒命中、還原失敗或 checkout 受版控檔改變時，都不安裝。寫入端只在建置成功後封存 Gradle 的資料項目和一份列出外鍵及各檔 SHA-256 的清單，排除鎖和 `gc.properties`。還原到獨立目錄後，逐一核對檔名、一般檔案類型、完整清單和雜湊，再把整份目錄移到 Gradle 使用的位置。驗不過就停用這份建置快取。清單防止封存缺損，仍信任產生它的主線工作。若命中壞項，須刪掉該鍵或升格式版號才會再存。Gradle 的編譯、測試或檢查失敗，工作仍失敗。
+
+**空間。** 2026-12-14 查 `gh api repos/iamreal-tw/iamreal/actions/cache/storage-limit` 和 `.../cache/usage`，上限 10 GB，已用 10,706,057,425 bytes。新鍵可能擠掉久未使用的項目。更新 `cache.yml` 還會讓上表十份依賴快取換鍵。合併後用 `gh cache list --ref refs/heads/main --key android-gradle-build- --json key,sizeInBytes,lastAccessedAt` 查真正存下的大小，另查同期間舊鍵的逐出情形。比較命中率時分開算摘要的精確命中、安裝成功，以及編譯任務的 `FROM-CACHE`。[GitHub 的逐出規則](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#usage-limits-and-eviction-policy)
 
 ## 電路產物（#1379）
 

@@ -4,6 +4,7 @@ settingsEvaluated { settings ->
     settings.buildCache.local {
         directory = new File(System.getenv('RUNNER_TEMP'), 'gradle-build')
         push = System.getenv('IAMREAL_GRADLE_CACHE_WRITE') == 'true'
+        enabled = push || System.getenv('IAMREAL_GRADLE_CACHE_READ') == 'true'
     }
 }
 

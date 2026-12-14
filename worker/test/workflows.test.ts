@@ -659,6 +659,8 @@ test("draft pull requests skip the heavy jobs until ready for review (#1590)", (
   }
 });
 
+const gradleCacheFlags = "--build-cache --init-script ci-cache.init.gradle";
+
 test("the Android check builds all APKs and runs lint and JVM tests in their two parts (#1379)", () => {
   for (const [job, name, args] of [
     ["android-apk", "gradlew build", "build :app:lintRelease :app:lintTrial -x :app:test"],
@@ -667,7 +669,7 @@ test("the Android check builds all APKs and runs lint and JVM tests in their two
     const gradle = stepsOf(C, job).find((step) => step.name === name);
     assert.ok(gradle);
     assert.equal(gradle["working-directory"], "android");
-    assert.equal(gradle.run, `JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon ${args} --build-cache --init-script ci-cache.init.gradle`);
+    assert.equal(gradle.run, `JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon ${args} ${gradleCacheFlags}`);
     assert.equal(gradle.if, undefined);
     assert.equal(gradle["continue-on-error"], undefined);
   }
@@ -729,7 +731,7 @@ test("the Android parts use the checked artifacts from their two producers in th
 
   const build = stepsOf(F, "build-app");
   const rebuild = build.findIndex((s) => s.run === CIRCUIT_CACHE_REBUILD);
-  const assemble = build.findIndex((s) => s.run?.endsWith("./gradlew --no-daemon :app:assembleFake"));
+  const assemble = build.findIndex((s) => s.run?.endsWith("./gradlew --no-daemon :app:assembleFake " + gradleCacheFlags));
   assert.ok(rebuild >= 0 && assemble > rebuild);
   assert.equal(build[rebuild]!.if, CIRCUIT_CACHE_FALLBACK);
   assert.equal(build[assemble]!.if, undefined);
@@ -1600,7 +1602,8 @@ test("every file the caches' keys hash is there: hashFiles would leave a misspel
   const caches = Object.keys(CACHE_MODE).flatMap(cachesOf);
   assert.ok(caches.length > 0);
   for (const cache of caches) {
-    // The Android native key step reads its inputs directly and skips a target on an I/O error.
+    // The Android key steps read their inputs directly and skip a restore on an I/O error.
+    if (cache.key === gradleBuildKey) continue;
     if (/^\$\{\{ steps\.native-keys\.outputs\.(gmp|witness)-(arm64-v8a|x86_64) \}\}$/.test(cache.key)) continue;
     const hashed = cacheInputs(cache.key);
     assert.ok(hashed.length > 0, cache.key);
@@ -1677,7 +1680,7 @@ test("every restored cache key matches a key saved by cache.yml", () => {
 
 test("the Android parts share the writer's exact Gradle, registry and host target caches (#1379)", () => {
   const writer = stepsOf(K, "cache-android");
-  assert.match(commandOf(K, "cache-android", "gradlew build"), /\.\/gradlew --no-daemon build$/);
+  assert.ok(commandOf(K, "cache-android", "gradlew build").endsWith("./gradlew --no-daemon build " + gradleCacheFlags));
   const stored = cachesIn(writer.filter((step) => step.uses?.startsWith("actions/cache@")));
   const shared = ["~/.cargo/registry", "~/.gradle/caches", "~/.gradle/wrapper", "device-core/target/release"];
   const targets = ["device-core/target/aarch64-linux-android", "device-core/target/x86_64-linux-android"];
@@ -1688,6 +1691,141 @@ test("the Android parts share the writer's exact Gradle, registry and host targe
   ] as const) {
     const restored = cachesIn(stepsOf(C, job)).filter((cache) => !cache.path.startsWith("${{ runner.temp }}"));
     assert.deepEqual(restored, stored.filter((cache) => paths.includes(cache.path)), job);
+  }
+});
+
+const gradleBuildKey = "${{ steps.gradle-key.outputs.key }}";
+const gradleCacheScript = join(REPO, "android/gradle-cache.py");
+
+test("only the main writer can save Gradle compilation outputs and a failed restore cannot skip Gradle (#1648)", () => {
+  const builds = new Set(["checks.yml/android-apk", "checks.yml/android-jvm", "android-flow.yml/build-app", "cache.yml/cache-android"]);
+  const miss = "steps.gradle-build.outcome == 'success' && steps.gradle-build.outputs.cache-hit != 'true'";
+  for (const file of Object.keys(CACHE_MODE)) {
+    for (const [job, definition] of Object.entries(jobsOf(file))) {
+      const steps = (definition.steps ?? []) as Step[];
+      const label = file + "/" + job;
+      const writer = label === "cache.yml/cache-android";
+      const actions = steps.filter(s => s.uses?.startsWith("actions/cache") && /gradle-build-archive|steps\.gradle-key/.test(JSON.stringify(s.with)));
+      if (!builds.delete(label)) {
+        assert.equal(actions.length, 0, label);
+        assert.doesNotMatch(JSON.stringify(definition), /--build-cache|ci-cache\.init\.gradle|IAMREAL_GRADLE_CACHE_WRITE/, label);
+        continue;
+      }
+      const key = steps.find(s => s.id === "gradle-key");
+      const guard = steps.find(s => s.id === "circuit-checkout");
+      const install = steps.find(s => s.id === "gradle-install");
+      const build = steps.find(s => s.run?.endsWith(gradleCacheFlags));
+      assert.ok(key && guard && install && build, label);
+      assert.equal(key.run, 'python3 android/gradle-cache.py key >> "$GITHUB_OUTPUT"');
+      const [restore, save] = actions;
+      assert.equal(actions.length, writer ? 2 : 1, label);
+      assert.ok(restore && restore.uses?.startsWith("actions/cache/restore@"));
+      assert.equal(restore.id, "gradle-build");
+      assert.equal(restore.if, "steps.gradle-key.outputs.key != ''");
+      assert.deepEqual(restore.with, { path: "${{ runner.temp }}/gradle-build-archive", key: gradleBuildKey });
+      assert.equal(restore["timeout-minutes"], "2");
+      assert.equal(install.if, "steps.circuit-checkout.outputs.clean == 'true' && steps.gradle-build.outcome == 'success' && steps.gradle-build.outputs.cache-hit == 'true'");
+      assert.equal(install.run, 'python3 android/gradle-cache.py install "$KEY"');
+      assert.deepEqual(install.env, { KEY: gradleBuildKey });
+      const order = [key, restore, guard, install, build].map(step => steps.indexOf(step));
+      assert.deepEqual(order, [...order].sort((a, b) => a - b), label);
+      for (const optional of [key, restore, install]) assert.equal(optional["continue-on-error"], "true");
+      assert.equal(build.if, undefined);
+      assert.equal(build["continue-on-error"], undefined);
+      const env = build.env as unknown as Record<string, string>;
+      assert.equal(env.IAMREAL_GRADLE_CACHE_READ, "${{ steps.gradle-install.outcome == 'success' }}");
+      assert.equal(env.IAMREAL_GRADLE_CACHE_WRITE, writer ? "${{ " + miss + " }}" : undefined);
+      if (writer) {
+        const publish = steps.find(s => s.id === "gradle-archive");
+        assert.ok(publish && save && save.uses?.startsWith("actions/cache/save@"));
+        assert.ok(steps.indexOf(build) < steps.indexOf(publish) && steps.indexOf(publish) < steps.indexOf(save));
+        assert.equal(publish.if, miss);
+        assert.equal(publish.run, 'python3 android/gradle-cache.py publish "$KEY"');
+        assert.deepEqual(publish.env, { KEY: gradleBuildKey });
+        assert.equal(save.if, "steps.gradle-archive.outcome == 'success'");
+        assert.deepEqual(save.with, restore.with);
+        for (const optional of [publish, save]) assert.equal(optional["continue-on-error"], "true");
+      }
+    }
+  }
+  assert.equal(builds.size, 0);
+  const init = readFileSync(join(REPO, "android/ci-cache.init.gradle"), "utf8");
+  assert.match(init, /push = System.getenv\('IAMREAL_GRADLE_CACHE_WRITE'\) == 'true'/);
+  assert.match(init, /enabled = push \|\| System.getenv\('IAMREAL_GRADLE_CACHE_READ'\) == 'true'/);
+  assert.match(init, /task instanceof Test .*lint.*check.*\n\s*task.outputs.upToDateWhen \{ false \}/);
+  assert.match(init, /task.outputs.doNotCacheIf/);
+  assert.doesNotMatch(readFileSync(join(REPO, "android/gradle.properties"), "utf8"), /org\.gradle\.caching/);
+});
+
+test("the Gradle build key covers the actual toolchain and tracked inputs, not restored target files (#1648)", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "gradle-key-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const env = { ...process.env, RUNNER_OS: "Linux", RUNNER_ARCH: "X64", JAVA_HOME_17_X64: cwd, ANDROID_HOME: cwd };
+  const git = (...args: string[]) => execFileSync("git", args, { cwd });
+  git("init", "--quiet");
+  const key = () => execFileSync("python3", [gradleCacheScript, "key"], { cwd, env, encoding: "utf8" }).trim();
+  const tracked = [
+    "android/app/src/main/Main.kt", "android/gradle/wrapper/gradle-wrapper.properties", "android/build.gradle.kts",
+    "android/app/build.gradle.kts", "android/ci-cache.init.gradle", "android/gradle/verification-metadata.xml",
+    "android/jni/core.c", "device-core/prover/src/lib.rs", "device-core/prover/native/build-gmp.sh",
+    "circuits/card-proof/artifacts.sha256", "circuits/card-proof/witness-cpp.sha256", ".github/workflows/cache.yml",
+  ];
+  const toolchain = ["release", "ndk/29.0.14206865/source.properties", "platforms/android-36/source.properties", "build-tools/36.0.0/source.properties"];
+  const put = (file: string, value: string) => {
+    mkdirSync(dirname(join(cwd, file)), { recursive: true });
+    writeFileSync(join(cwd, file), value);
+    if (tracked.includes(file)) git("add", file);
+  };
+  for (const file of [...tracked, ...toolchain]) put(file, "original");
+  const original = key();
+  assert.match(original, /^key=android-gradle-build-v1-Linux-X64-[a-f0-9]{64}$/);
+  put("device-core/target/release/lib.a", "restored");
+  assert.equal(key(), original);
+  for (const file of [...tracked, ...toolchain]) {
+    put(file, "changed");
+    assert.notEqual(key(), original, file);
+    put(file, "original");
+  }
+});
+
+test("a Gradle build archive exposes no task outputs until the entire key and all files verify (#1648)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "gradle-archive-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const key = "android-gradle-build-v1-Linux-X64-" + "a".repeat(64);
+  const run = (root: string, command: string, expected = key) => spawnSync("python3", [gradleCacheScript, command, expected], {
+    env: { ...process.env, RUNNER_TEMP: root }, encoding: "utf8",
+  });
+  const source = join(dir, "gradle-build");
+  const archive = join(dir, "gradle-build-archive");
+  const entry = "1".repeat(32);
+  const other = "2".repeat(32);
+  mkdirSync(source);
+  for (const file of [entry, other, "gradle-build.lock", "gc.properties"]) writeFileSync(join(source, file), file);
+  const publish = run(dir, "publish");
+  assert.equal(publish.status, 0, publish.stderr);
+  assert.deepEqual(readdirSync(archive).sort(), [entry, other, "manifest.json"]);
+  const reader = () => {
+    const root = mkdtempSync(join(dir, "reader-"));
+    cpSync(archive, join(root, "gradle-build-archive"), { recursive: true });
+    return root;
+  };
+  const clean = reader();
+  const install = run(clean, "install");
+  assert.equal(install.status, 0, install.stderr);
+  assert.deepEqual(readdirSync(join(clean, "gradle-build")).sort(), [entry, other]);
+  assert.equal(readFileSync(join(clean, "gradle-build", entry), "utf8"), entry);
+  for (const change of ["wrong key", "bad manifest", "changed", "missing", "extra", "symlink"]) {
+    const root = reader();
+    const staged = join(root, "gradle-build-archive");
+    const file = join(staged, other);
+    if (change === "bad manifest") writeFileSync(join(staged, "manifest.json"), "{}");
+    if (change === "changed") writeFileSync(file, "bad");
+    if (change === "extra") writeFileSync(join(staged, "unexpected"), "extra");
+    if (change === "missing" || change === "symlink") rmSync(file);
+    if (change === "symlink") symlinkSync(join(archive, other), file);
+    const result = run(root, "install", change === "wrong key" ? key + "b" : key);
+    assert.notEqual(result.status, 0, change);
+    assert.equal(existsSync(join(root, "gradle-build")), false, change);
   }
 });
 

@@ -195,12 +195,28 @@ jobs:
         run: rustup toolchain install && rustup target add aarch64-linux-android x86_64-linux-android
       - name: Install the parts of the Android SDK that android/app/build.gradle.kts names
         run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;29.0.14206865" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+      - name: Identify Gradle compilation outputs
+        id: gradle-key
+        continue-on-error: true
+        run: python3 android/gradle-cache.py key >> "$GITHUB_OUTPUT"
       - name: Identify Android native input caches
         id: native-keys
         continue-on-error: true
         run: python3 android/native-cache.py keys "$ANDROID_HOME/ndk/29.0.14206865"
       - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
         id: time-native-gmp-arm64-v8a
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: gradle-build
+        if: steps.gradle-key.outputs.key != ''
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          path: ${{ runner.temp }}/gradle-build-archive
+          key: ${{ steps.gradle-key.outputs.key }}
+      - run: python3 -I "$RUNNER_TEMP/cache-summary.py" gradle-build
+        if: always() && steps.time-native-gmp-arm64-v8a.outcome == 'success'
+        env:
+          RESTORE: ${{ toJSON(steps.gradle-build) }}
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: native-gmp-arm64-v8a
         if: steps.native-keys.outputs.gmp-arm64-v8a != ''
@@ -303,13 +319,21 @@ jobs:
           HIT_GMP_X86_64: ${{ steps.native-gmp-x86_64.outcome == 'success' && steps.native-gmp-x86_64.outputs.cache-hit == 'true' }}
           HIT_WITNESS_X86_64: ${{ steps.native-witness-x86_64.outcome == 'success' && steps.native-witness-x86_64.outputs.cache-hit == 'true' }}
         run: python3 android/native-cache.py prepare "$RUNNER_TEMP/android-native-restore" "$RUNNER_TEMP/card-proof"
+      - name: Verify Gradle compilation outputs or build from scratch
+        id: gradle-install
+        if: steps.circuit-checkout.outputs.clean == 'true' && steps.gradle-build.outcome == 'success' && steps.gradle-build.outputs.cache-hit == 'true'
+        continue-on-error: true
+        env:
+          KEY: ${{ steps.gradle-key.outputs.key }}
+        run: python3 android/gradle-cache.py install "$KEY"
       - name: Build the app of the test (build type fake)
         working-directory: android
         env:
+          IAMREAL_GRADLE_CACHE_READ: ${{ steps.gradle-install.outcome == 'success' }}
           GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
           IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
           IAMREAL_ANDROID_NATIVE_INPUTS: ${{ steps.native-inputs.outcome == 'success' && steps.native-inputs.outputs.directory || '' }}
-        run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon :app:assembleFake
+        run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon :app:assembleFake --build-cache --init-script ci-cache.init.gradle
       - name: Stage and hash the fake APK and verification keys
         id: digest
         run: bash .github/workflows/android-flow.inputs.sh stage-app
