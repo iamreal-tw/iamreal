@@ -200,8 +200,8 @@ async function showDesk({ env, setting, request }: Asked, { token, account }: De
   const works = await accounts.works(token, time);
   const status = problem === null ? 200 : statusOf(problem);
   const query = new URL(request.url).searchParams;
-  const statuses = await listingStatuses(env, works, { token });
-  const body = await deskPage(setting, account, works, problem, statuses, query.get("state"));
+  const [statuses, order] = await Promise.all([listingStatuses(env, works, { token }), readOrder(env, designerOf(account))]);
+  const body = await deskPage(setting, account, works, problem, statuses, query.get("state"), order === null ? null : order.some((f) => f.shown));
   return hasNewPictureForm(works)
     ? answer(status, { ...EDITOR_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body)
     : page(status, body);

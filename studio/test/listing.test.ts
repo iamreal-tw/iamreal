@@ -881,7 +881,11 @@ describe("with the back end", () => {
     const stopped = await page("/order", alice);
     assert.ok(stopped.includes(ORDER(2)[0]!) && stopped.includes('name="hidden" value="bing"'));
     assert.deepEqual(await publicOrder(), ["jia", "yi"]);
-    assert.equal(await backEnd.faces.changeOffering("bing", "resume"), "done");
+    for (const code of ["jia", "yi"]) assert.equal(await backEnd.faces.changeOffering(code, "stop"), "done");
+    const none = await page("/", alice);
+    assert.ok(none.includes('href="/order"') && !none.includes(`/designers/${number}`), "with no work shown, the sidebar does not lead to a page that is not found");
+    for (const code of ["jia", "yi", "bing"]) assert.equal(await backEnd.faces.changeOffering(code, "resume"), "done");
+    assert.ok((await page("/", alice)).includes(`/designers/${number}`));
 
     await studio.mails();
     const bob = await designer("bob@example.com");
@@ -1024,7 +1028,7 @@ describe("with a stand-in for the back end", () => {
     await studio.setSettings({ REVIEW, TEST_ORDER_LOST: true });
     const lost = await post("/order", orderFields(kept, [["save", "yes"]]), alice);
     assert.equal(lost.status, 303);
-    assert.deepEqual((await studio.askedOfBackEnd() as { method: string }[]).map((a) => a.method), ["changeOrder", "designerOrder", "designerOrder"]);
+    assert.deepEqual((await studio.askedOfBackEnd() as { method: string }[]).map((a) => a.method), ["changeOrder"]);
     await studio.setSettings({ REVIEW });
     assert.deepEqual(orderOf(await page("/order?saved", alice)), ["yi", "jia"]);
   });

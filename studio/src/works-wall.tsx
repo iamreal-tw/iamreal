@@ -30,13 +30,13 @@ function NavItem({ href, current = false, children }: { href: string; current?: 
   </SidebarMenuItem>;
 }
 
-/** The sidebar: the pages of the studio, the order of the works and the public page once a work is listed, and the account's menu. */
-export function DeskSide({ account, publicPage, current = "/" }: { account: Account | Listed; publicPage?: string; current?: "/" | "/order" }) {
+/** The sidebar: the pages of the studio, the order of the works once a work is listed, the public page while it shows a work, and the account's menu. */
+export function DeskSide({ account, publicPage, ordering = false, current = "/" }: { account: Account | Listed; publicPage?: string; ordering?: boolean; current?: "/" | "/order" }) {
   return <aside className="desk-side">
     <nav>
       <SidebarMenu className="m-0 list-none gap-1 p-0 max-narrow:flex-row max-narrow:flex-wrap">
         <NavItem href="/" current={current === "/"}>作品管理</NavItem>
-        {publicPage || current === "/order" ? <NavItem href="/order" current={current === "/order"}>排列公開作品</NavItem> : null}
+        {ordering || current === "/order" ? <NavItem href="/order" current={current === "/order"}>排列公開作品</NavItem> : null}
         <NavItem href="/guidelines">卡面設計規範</NavItem>
         <NavItem href="/account">帳號設定</NavItem>
         {publicPage ? <NavItem href={publicPage}>查看公開的設計師頁面</NavItem> : null}
@@ -115,6 +115,8 @@ export async function deskPage(
   problem: WorkProblem | null = null,
   statuses: ReadonlyMap<string, WallStatus> = new Map(),
   state: string | null = null,
+  /** Whether the designer's public page shows a work (#1698), as the back end's order says; null if that was not read. */
+  shown: boolean | null = null,
 ): Promise<string> {
   const filter = filterOf(state);
   const byState = new Map<Filter | "unknown", Work[]>();
@@ -125,11 +127,12 @@ export async function deskPage(
   const visible = filter === "all" ? works : byState.get(filter) ?? [];
   const full = !hasNewPictureForm(works);
   const designer = byState.has("listed") && "designer" in account ? account.designer : undefined;
-  const publicPage = designer ? new URL(`designers/${designer}`, `https://${setting.site}/`).href : undefined;
+  // A page whose works are all stopped is not found: it is not linked to.
+  const publicPage = designer && (shown ?? true) ? new URL(`designers/${designer}`, `https://${setting.site}/`).href : undefined;
   const body = await fromReact(<>
     {raw(PHONE_NOTE)}
     <div className="desk">
-      <DeskSide account={account} publicPage={publicPage} />
+      <DeskSide account={account} publicPage={publicPage} ordering={designer !== undefined} />
       <div className="wall" id="works">
         <header>
           <h2>你的作品</h2>

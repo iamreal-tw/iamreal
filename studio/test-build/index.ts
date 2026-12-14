@@ -159,7 +159,6 @@ const backEnd: AskedByStudio = {
     return { result: "not_written", version, offering: current };
   },
   async designerOrder(designer) {
-    asked.push({ method: "designerOrder", designer });
     if (backEndDoes === "throws" || testSettings.TEST_ORDER_UNAVAILABLE === true) throw new Error("no answer");
     const codes = [...published].filter(([, work]) => work.designer === designer).map(([code]) => code);
     return (orders.get(designer) ?? codes).map((code) => ({ code, shown: true }));

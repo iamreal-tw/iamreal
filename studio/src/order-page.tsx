@@ -103,7 +103,7 @@ export async function orderPage(
     <div className="wall">
       <header>
         <h2>排列公開作品</h2>
-        <p className="note">設計師頁面照這個順序列出你的作品，卡面頁推薦你的其他作品時也照這個順序。分享設計師頁面時，連結預覽圖會使用排在最前面的公開作品。新上架的作品會排在最後。</p>
+        <p className="note">設計師頁面照這個順序列出你的作品，卡面頁推薦你的其他作品時也照這個順序。分享設計師頁面時，連結預覽圖會使用設計師頁面上排在最前面的作品。新上架的作品會排在最後。</p>
       </header>
       {note === "saved" ? <p role="status">{NOTES.saved}{publicPage ? <>{" "}<a href={publicPage}>查看公開的設計師頁面</a></> : null}</p>
         : note === "stale" || note === "unavailable" ? <p className="problem" role="alert">{NOTES[note]}</p> : null}
