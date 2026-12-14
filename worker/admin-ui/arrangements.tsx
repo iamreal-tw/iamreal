@@ -19,10 +19,10 @@ const rowName = "「你的島民證明」下方推薦列";
 const listName = (list: Arrangement["lists"][number]) => list.code ? list.name : rowName;
 /** A text box of the admin: 34 pixels high, as large as a finger in the narrow layout (accounts.tsx). */
 const TOOL = "h-[34px] text-sm max-narrow:h-(--min-target) max-narrow:text-base";
-/** A button of the editor: the shared Button's quiet one, grey while it cannot be pressed (owner-request.tsx). */
 /** What a field of the category's form is called, above it. */
 const LABEL = "font-normal leading-normal";
-const QUIET = { type: "button", variant: "outline", size: "sm", className: WAITING } as const;
+/** A button of the editor: the shared Button's quiet one, in bold as the editor's buttons were, grey while it cannot be pressed (owner-request.tsx). */
+const QUIET = { type: "button", variant: "outline", size: "sm", className: WAITING + " font-bold" } as const;
 
 async function readArrangement(signal?: AbortSignal): Promise<Arrangement> {
   const response = await fetch(endpoint, { mode: "same-origin", redirect: "error", signal });

@@ -14,10 +14,12 @@ import { NativeSelect, NativeSelectOption } from "iamreal-ui/native-select.tsx";
 import { RadioGroup, RadioGroupItem } from "iamreal-ui/radio-group.tsx";
 import { MAX_FACE_ID_LENGTH } from "iamreal-protocol/face-id.ts";
 import { type FormEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { Category, ListingStart, RelistStart } from "../src/admin/faces-page.ts";
 import { CONTRAST_LEAST } from "../src/face-check.ts";
 import { CREDIT_MOST, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, NAME_MOST } from "../src/face-list.ts";
 import { SHADE_LEVELS, SHADE_ORDER } from "../src/face-shade.ts";
+import { WAITING } from "./owner-request.tsx";
 
 /** A text box or a select of the admin: 34 pixels high, as large as a finger in the narrow layout (accounts.tsx). */
 const TOOL = "h-[34px] text-sm max-narrow:h-(--min-target) max-narrow:text-base";
@@ -233,11 +235,11 @@ export function OfficialListing({ start }: { start: ListingStart }) {
     <section className="panel official-confirmation" hidden={preview === null}>
       <div ref={content} className="review-content" />
       <p className="listing-actions">
-        <Button type="button" size="sm" data-publish disabled={busy !== null || leaving || outcome !== null && !resend}
+        <Button type="button" size="sm" className={WAITING} data-publish disabled={busy !== null || leaving || outcome !== null && !resend}
           onClick={() => { if (checked.current) void send(checked.current, true); }}>{resend ? copy.resend : copy.confirm}</Button>
-        <Button type="button" variant="outline" size="sm" className={PRESS} data-edit disabled={busy !== null || leaving || outcome !== null}
-          onClick={() => { edit(); requestAnimationFrame(() => check.current!.focus()); }}>{copy.edit}</Button>
-        {outcome !== null && outcome !== "listed" && <Button type="button" variant="outline" size="sm" className={PRESS} data-recheck
+        <Button type="button" variant="outline" size="sm" className={PRESS + " " + WAITING} data-edit disabled={busy !== null || leaving || outcome !== null}
+          onClick={() => { flushSync(edit); check.current!.focus(); }}>{copy.edit}</Button>
+        {outcome !== null && outcome !== "listed" && <Button type="button" variant="outline" size="sm" className={PRESS + " " + WAITING} data-recheck
           disabled={outcome === "reading"} onClick={() => { void readOutcome(); }}>{copy.recheck}</Button>}
       </p>
     </section>

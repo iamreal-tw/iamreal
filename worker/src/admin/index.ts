@@ -437,7 +437,11 @@ async function relistView(asked: Asked, status = 200, chosen: string[] = [], mes
   if (!face) return notFound(asked);
   if (now.pending.includes(code)) return page(503, unconfirmedFacePage(await frameOf(asked), back));
   if (isSubmission(face) || face.unlistedAt === null) return seeOther(back);
-  return page(status, relistPage(await frameOf(asked), now, face, chosen, message));
+  // Its form is drawn by the faces' script (admin-ui/official-listing.tsx), which the policy of the faces' page lets run.
+  return new Response(await relistPage(await frameOf(asked), now, face, chosen, message), {
+    status,
+    headers: { ...workspaceHeaders(asked.url.origin, "faces"), ...EVERY_RESPONSE, "Content-Type": "text/html; charset=utf-8" },
+  });
 }
 
 async function relistFromForm(asked: Asked): Promise<Response> {
