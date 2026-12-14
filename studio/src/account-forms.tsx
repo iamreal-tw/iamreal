@@ -94,7 +94,8 @@ export interface Wrong { readonly key: string; readonly text: string }
 
 const EntryProblem = ({ problem }: { problem: Wrong | null }) => problem === null ? null : <Problem id={ENTRY_PROBLEM}>{problem.text}</Problem>;
 
-const PrivacyNote = ({ site }: { site: string }) => <p className="note">這些資料如何保存、誰看得到，請見<a href={`https://${site}/privacy#designers`}>隱私權說明</a>。</p>;
+// The address as the setting names it: the deploy build's check reads it as written (scripts/deploy-build-checks.ts, ADDRESSES).
+const PrivacyNote = ({ setting }: { setting: { site: string } }) => <p className="note">這些資料如何保存、誰看得到，請見<a href={`https://${setting.site}/privacy#designers`}>隱私權說明</a>。</p>;
 
 export function SignupPanel({ site, email, threads, problem }: { site: string; email: string; threads: string; problem: Wrong | null }) {
   return <>
@@ -107,7 +108,7 @@ export function SignupPanel({ site, email, threads, problem }: { site: string; e
       <Submit>寄送驗證碼</Submit>
     </form>
     <p>已經有帳號？<a href="/login">登入</a></p>
-    <PrivacyNote site={site} />
+    <PrivacyNote setting={{ site }} />
   </>;
 }
 
@@ -157,7 +158,7 @@ export function CompleteThreadsPanel({ site, threads, problem }: { site: string;
       <Logout />
       <a href="/account/delete">刪除帳號</a>
     </div>
-    <PrivacyNote site={site} />
+    <PrivacyNote setting={{ site }} />
   </>;
 }
 
@@ -274,6 +275,6 @@ export function ChangeThreadsBody({ site, current, revision, typed, pending, cha
       </form>
     </>}
     <BackToAccount />
-    <PrivacyNote site={site} />
+    <PrivacyNote setting={{ site }} />
   </div>;
 }

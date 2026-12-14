@@ -75,11 +75,11 @@ async function accounts(ctx: StudioBrowser) {
     // A wrong code first: the page says so, and no cookie is set.
     await page.type("#code", code === "000000" ? "000001" : "000000");
     await loads(page, () => page.clickButton("登入"));
-    check((await page.text(".problem")) === "驗證碼不正確或已經過期，請按「重新寄送驗證碼」。", `${which}: a wrong code is refused, and the page says so`, await page.text("main"));
+    check((await page.text('[role="alert"]')) === "驗證碼不正確或已經過期，請按「重新寄送驗證碼」。", `${which}: a wrong code is refused, and the page says so`, await page.text("main"));
     check((await sessionCookies()).length === 0, `${which}: no session's cookie after a wrong code`);
     if (which === "phone") await shot("studio-code-wrong-phone.png");
     if (which === "desktop") {
-      await baseline("code-error", { error: ".problem" });
+      await baseline("code-error", { error: '[role="alert"]' });
       await loads(page, () => page.click('form[action="/signup"] button'));
       code = await mailedCode(studio, who.email);
     }
@@ -1140,7 +1140,10 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
     await shotOf(`studio-review-designers-${which}.png`);
   }
   const disable = buttonOf("/admin/designers/disable", ALICE.email);
-  const NOT_CONFIRMED = copySection("studio.md", "審核頁：沒有改動").split("\n").find(line => line.startsWith("請先勾選"))!;
+  // 「審核頁：沒有改動」 is a subsection of 「審核頁」.
+  const unchanged = copySection("studio.md", "審核頁");
+  const NOT_CONFIRMED = unchanged.slice(unchanged.indexOf("\n### 審核頁：沒有改動")).split("\n").find(line => line.startsWith("請先勾選"))!;
+  check(NOT_CONFIRMED !== undefined, "the copy has the words of an unticked disable");
   await reviewer.click(disable);
   await reviewer.waitFor("document.querySelector('#decision')?.dataset.state === 'open'", "the irreversible decision opens");
   const decision = await reviewer.text("#decision");

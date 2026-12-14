@@ -346,7 +346,7 @@ describe("with the back end", () => {
       assert.equal((await decideChange(request)).status, 409, "the approval code has been used");
       assert.equal(await listFile(), before);
       assert.match(await page("/account", alice), /<dd>@alice<\/dd>/);
-      assert.match(await page("/threads/change", alice), /value="@carol"[^>]*readonly/);
+      assert.match(await page("/threads/change", alice), /<input(?=[^>]*\svalue="@carol")(?=[^>]*\sreadonly)[^>]*>/i);
       assert.equal((await changeThreads(alice, "dora")).status, 409);
       assert.equal((await changeThreads(bob, "carol")).status, 409);
     } finally {
@@ -417,7 +417,7 @@ describe("with the back end", () => {
 
       const form = await page("/threads/change", alice);
       assert.match(form, /name="revision" value="2"/);
-      assert.doesNotMatch(form, /readonly/);
+      assert.doesNotMatch(form, /readonly/i);
       assert.equal((await changeThreads(alice, "alice_alt")).status, 303);
       const second = await changeRequest(alice);
       await backEnd.faces.failWrites("before");
@@ -519,7 +519,7 @@ describe("with the back end", () => {
     const alice = await designer();
     const before = await listFile();
     await studio.beforeThreadsChangesRequiredConfirmation("alice@example.com", "carol");
-    assert.match(await page("/threads/change", alice), /value="@carol"[^>]*readonly/);
+    assert.match(await page("/threads/change", alice), /<input(?=[^>]*\svalue="@carol")(?=[^>]*\sreadonly)[^>]*>/i);
     assert.equal((await changeThreads(alice, "dora")).status, 409);
     assert.equal((await changeThreads(alice, "carol")).headers.get("Location"), "/threads/change");
     const request = await changeRequest(alice);

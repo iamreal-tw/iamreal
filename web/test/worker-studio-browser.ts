@@ -132,7 +132,10 @@ export function tabTools(page: Page, screens: string) {
       const el = document.activeElement;
       const selector = ${selector};
       if (selector && (!el.matches(selector) || !el.getClientRects().length)) return "";
-      if (!el.matches(":focus-visible") || getComputedStyle(el).outlineStyle === "none") return "";
+      // A field of the shared components shows its focus as a ring (design/ui): on its frame (input-group), or on itself (textarea).
+      const style = getComputedStyle(el.closest('[data-slot="input-group"]') ?? el);
+      const shown = style.outlineStyle !== "none" || style.boxShadow !== "none";
+      if (!el.matches(":focus-visible") || !shown) return "";
       return el.id || el.name || el.innerText.trim();
     })()`;
     for (const w of STUDIO_DESKTOP_WIDTHS) {

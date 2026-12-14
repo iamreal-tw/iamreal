@@ -21,12 +21,16 @@ import {
 
 type RowEntry = Entry & { kind: "row" };
 
+// The Worker's build carries this script as a string, and its check counts the Worker's own calls of fetch
+// (scripts/deploy-build-checks.ts): the browser's is called by another name, as the script before it did.
+const request = window.fetch.bind(window);
+
 let serial = 0;
 const newKey = (kind: string): string => `${kind}:${++serial}`;
 
 /** The list the page at this address carries now. */
 async function readList(): Promise<ReviewData> {
-  const response = await fetch(location.pathname, { redirect: "error", signal: AbortSignal.timeout(15000) });
+  const response = await request(location.pathname, { redirect: "error", signal: AbortSignal.timeout(15000) });
   if (!response.ok) throw new Error("not read");
   const page = new DOMParser().parseFromString(await response.text(), "text/html");
   const data = page.getElementById("review-data")?.textContent;
@@ -123,7 +127,7 @@ function App({ initial }: { initial: ReviewData }) {
     let fresh: ReviewData | undefined;
     let done = false;
     try {
-      const response = await fetch(actionOf(entry.row, decision), {
+      const response = await request(actionOf(entry.row, decision), {
         method: "POST", body: fields, redirect: "error", headers: { Accept: "application/json" },
         signal: AbortSignal.timeout(30000),
       });

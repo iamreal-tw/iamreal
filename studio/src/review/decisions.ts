@@ -71,5 +71,6 @@ export const REVIEW_CSS = `
 }
 @media (width < 760px) {
   .decisions > li { grid-template-columns: minmax(0, 1fr); }
+  .decisions form > button, .decision-actions > button { flex: 1; }
 }
 `;
