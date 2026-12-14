@@ -89,7 +89,8 @@ function Panel({ username, close, editing }: {
   // Radix's dialog is always the non-modal one here: its modal one is another component, and switching between them
   // when the window crosses the width would start the request in the panel over (choice, review, receipt, unknown
   // result). A narrow window makes it modal itself: everything else on the page is inert.
-  useEffect(() => {
+  // A layout effect: on closing, the page stops being inert before Workspace gives the focus back to the row.
+  useLayoutEffect(() => {
     if (!narrow) return;
     // When the panel opens in a narrow window, Radix has not put it on the page yet: it comes after, and is not inert.
     const others = [...document.body.children].filter(element => !element.contains(panel.current));
