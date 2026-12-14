@@ -94,7 +94,7 @@ import { block, copySection } from "../../worker/test/copy.ts";
 import { startNativeContainer } from "../../worker/test/native-container.ts";
 import { COPY } from "../src/ui/copy.ts";
 import { Browser, type Page, sleep } from "./e2e/cdp.ts";
-import { taiwanDate } from "./e2e/clock.ts";
+import { anchorOffset, taiwanDate } from "./e2e/clock.ts";
 import { facesLoaded } from "./e2e/faces.ts";
 import { FakeComponent } from "./e2e/fake-component.ts";
 import { serveProvingKeys } from "./e2e/proving-key-files.ts";
@@ -151,7 +151,7 @@ const SHIFT = Date.parse(`${taiwanDate(Date.now())}T23:59:30+08:00`) - Date.now(
  * machine's date (e2e/clock.ts), so that a run that starts just before midnight still finds the pages on the date it
  * expects (#1627).
  */
-const AHEAD = SHIFT; // As before the fix: the clocks are the machine's, and the run's date is the one it starts on.
+const AHEAD = SHIFT + anchorOffset(Date.now() + SHIFT);
 /** The run's date in Taiwan: the card proof's, and the CRLs', which are dated its first second. */
 const today = taiwanDate(Date.now() + AHEAD);
 const crlTime = new Date(Date.parse(`${today}T00:00:00+08:00`));
