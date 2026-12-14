@@ -11,6 +11,9 @@ export interface Order {
 export interface Arrangement {
   cards: { code: string; name: string; credit: string; official: boolean; available: boolean; listed: boolean }[];
   lists: Order[];
+  /** The settings set apart from the draft, each confirmed on its own: the default face (null for the drawn one) and the series. */
+  defaultFace: string | null;
+  series: { code: string; name: string; faces: number }[];
 }
 export type Conflict =
   // A "name" conflict is the category's text: [name, description], each field merged on its own first.

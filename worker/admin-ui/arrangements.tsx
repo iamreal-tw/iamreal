@@ -10,11 +10,14 @@ import {
   availableCodes, mergeArrangement, orders, resolveConflicts, sameOrder, withHidden,
 } from "../src/arrangement.ts";
 import { CATEGORY_DESCRIPTION_MOST, CATEGORY_NAME_MOST, isCode, isDescription, isServerCategory, isWords } from "../src/face-list.ts";
-import { mayOpenTopic } from "../src/studio-topics.ts";
 import { visibleText } from "../src/visible-text.ts";
+import { DefaultFace, SeriesList, TopicSwitch } from "./arrangement-settings.tsx";
 import { TOOL, WAITING } from "./controls.tsx";
 
 const endpoint = "/admin/face-settings/data";
+/** The series with one made or named again (SeriesList): a new one has no face yet. */
+const withSeries = (series: Arrangement["series"], made: { code: string; name: string }) => series.some(s => s.code === made.code)
+  ? series.map(s => s.code === made.code ? { ...s, name: made.name } : s) : [...series, { ...made, faces: 0 }];
 const rowName = "「你的島民證明」下方推薦列";
 const listName = (list: Arrangement["lists"][number]) => list.code ? list.name : rowName;
 /** What a field of the category's form is called, above it. */
@@ -50,12 +53,7 @@ function useLeaveWarning(dirty: boolean) {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
     window.addEventListener("beforeunload", warn);
-    const forms = Array.from(document.querySelectorAll<HTMLFormElement>("#other-settings form"));
-    for (const form of forms) { form.target = "_blank"; form.rel = "noopener"; }
-    return () => {
-      window.removeEventListener("beforeunload", warn);
-      for (const form of forms) { form.removeAttribute("target"); form.removeAttribute("rel"); }
-    };
+    return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
 }
 
@@ -132,6 +130,7 @@ function Editor({ initial }: { initial: Arrangement }) {
   const [notice, tell] = useState("");
   const [conflicts, setConflicts] = useState<Conflict[]>([]);
   const [adopted, setAdopted] = useState<Conflict[]>([]);
+  const [settingsAsked] = useState(() => /^#(default|series)$/.test(location.hash));
   const [categoryAction, setCategoryAction] = useState<"add" | "name" | "remove" | null>(null);
   const positions = useRef(new Map<string, number>());
   const drag = useRef<string | null>(null);
@@ -264,6 +263,13 @@ function Editor({ initial }: { initial: Arrangement }) {
     else addTo(target, selected.includes(code) ? selected : [code]);
   }
 
+  /** A topic opened or closed on its own (TopicSwitch): the saved state and the draft both know it, so a later save neither undoes it nor asks about it. */
+  function turnedTopic(code: string, topic: boolean) {
+    const turn = (lists: Order[]) => lists.map(c => c.code === code ? { ...c, topic } : c);
+    setCurrent(latest => ({ ...latest, lists: turn(latest.lists) }));
+    setDraft(turn);
+  }
+
   function cancel() {
     setDraft(orders(current));
     setConflicts([]);
@@ -365,11 +371,9 @@ function Editor({ initial }: { initial: Arrangement }) {
           <Button {...QUIET} aria-label={`往上：分類「${list.name}」`} disabled={index === 0} onClick={() => moveCategory(-1)}>往上</Button>
           <Button {...QUIET} aria-label={`往下：分類「${list.name}」`} disabled={!groups[index + 1]?.code} onClick={() => moveCategory(1)}>往下</Button>
           <Button {...QUIET} onClick={() => setCategoryAction(categoryAction === "remove" ? null : "remove")}>查看移除分類的影響</Button>
-          {savedList && mayOpenTopic(active) && <form method="post" action="/admin/face-settings/category/submissions" target={dirty ? "_blank" : undefined} rel={dirty ? "noopener" : undefined}>
-            <input type="hidden" name="code" value={active} />
-            <Button {...QUIET} type="submit" name="open" value={savedList.topic ? "no" : "yes"}>{savedList.topic ? "停止接受投稿" : "開放投稿"}</Button>
-          </form>}
         </div>}
+        {active && <TopicSwitch key={active} saved={savedList} draft={list} listed={savedList?.faces.filter(code => cards.get(code)?.listed).length ?? 0}
+          done={topic => turnedTopic(active, topic)} />}
         {(categoryAction === "add" || categoryAction === "name") && <form ref={categoryForm} className="category-edit" key={categoryAction} onSubmit={editCategory}>
           {categoryAction === "add" && <Label className={LABEL}>分類代號（儲存後無法更改）<Input name="code" required maxLength={40} autoComplete="off" className={TOOL} /></Label>}
           <Label className={LABEL}>分類名稱（最多 {CATEGORY_NAME_MOST} 個字）<Input name="name" required defaultValue={categoryAction === "add" ? "" : list.name} autoComplete="off" className={TOOL} /></Label>
@@ -423,11 +427,15 @@ function Editor({ initial }: { initial: Arrangement }) {
       </section>
     </fieldset>
     {dirty && <p className="due">離開後，尚未儲存的排列會消失。</p>}
+    <details id="other-settings" className="more" open={settingsAsked || undefined}>
+      <summary>管理預設卡面和系列</summary>
+      <p className="due">這些設定各自確認後立即生效，排列草稿維持原狀。</p>
+      <div className="arrange">
+        <DefaultFace cards={current.cards} face={current.defaultFace} done={defaultFace => setCurrent(latest => ({ ...latest, defaultFace }))} />
+        <SeriesList series={current.series} done={made => setCurrent(latest => ({ ...latest, series: withSeries(latest.series, made) }))} />
+      </div>
+    </details>
   </>;
 }
 
-const settings = document.querySelector<HTMLDetailsElement>("#other-settings")!;
-if (location.hash && settings.contains(document.getElementById(location.hash.slice(1)))) {
-  settings.open = true;
-}
 createRoot(document.getElementById("arrangement")!).render(<Start />);
