@@ -2080,7 +2080,7 @@ export class ProofLog extends DurableObject<Env> {
     const append = lines.join("\n") + "\n";
     if (suffix && suffix !== append) throw new Error("unexpected deferred redaction history");
     const next = previous + append;
-    if (next.length > HISTORY_BYTE_LIMIT) throw new Error("redaction history exceeds the verification budget");
+    if (next.length > HISTORY_BYTE_LIMIT) throw new Error("redaction history exceeds its byte limit");
     new RedactionLog(next);
     if (!suffix) await writeAndReadBack(this.bucket(), key, encoder.encode(next), DAILY_JSON_LINES, { etag: object?.etag ?? null });
     this.ctx.storage.transactionSync(() => {

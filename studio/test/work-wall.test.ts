@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { block } from "../../worker/test/copy.ts";
-import { type WallStatus, deskPage } from "../src/work-pages.ts";
+import type { WallStatus } from "../src/work-pages.ts";
+import { deskPage } from "../src/works-wall.tsx";
 import type { Work } from "../src/work.ts";
 
 const setting = { host: "studio.iamreal.tw", site: "iamreal.tw", data: "data.iamreal.tw", mail_from: "no-reply@studio.iamreal.tw" };
@@ -20,7 +21,7 @@ test("an empty wall offers templates and upload; the wall is one flat list and k
   for (const entry of ["/account", "/guidelines", "face-template.psd", 'action="/works"']) assert.ok(empty.includes(entry));
   assert.doesNotMatch(empty, /\/designers\//);
   const sidebar = empty.split('<aside class="desk-side">')[1]!.split("</aside>")[0]!;
-  assert.match(sidebar, /<nav>[\s\S]*href="\/account">帳號設定<\/a>[\s\S]*<\/nav>/);
+  assert.match(sidebar, /<nav>[\s\S]*href="\/account"[^>]*>帳號設定<\/a>[\s\S]*<\/nav>/);
   assert.match(sidebar, /<details class="account-menu">[\s\S]*@alice[\s\S]*action="\/logout"/);
   assert.ok(!sidebar.includes(alice.email) && !sidebar.includes("/threads/change"));
   assert.doesNotMatch(empty, /name="series(_name)?"/);
@@ -68,8 +69,10 @@ test("legacy drafts keep the reason or guideline for the return under the draft 
 test("opening or dismissing the menu cannot carry confirmation into another attempt", async () => {
   const draft = work(1);
   const home = await deskPage(setting, alice, [draft]);
-  const menu = home.split(`action="/works/${draft.id}/delete">`)[1]!.split("</form>")[0]!;
-  assert.match(menu, /<button type="button"[^>]+popovertargetaction="hide" autofocus>/);
+  const menu = home.split(`action="/works/${draft.id}/delete"`)[1]!.split("</form>")[0]!;
+  const [cancel, confirm, ...more] = [...menu.matchAll(/<button [^>]*>/g)].map(m => m[0]);
+  assert.deepEqual(more, []);
+  for (const attribute of ['type="button"', 'popoverTargetAction="hide"', 'autofocus=""']) assert.ok(cancel!.includes(attribute), attribute);
   assert.doesNotMatch(menu, /<input[^>]+name="confirm"/);
-  assert.match(menu, /<button type="submit" name="confirm" value="yes">/);
+  for (const attribute of ['type="submit"', 'name="confirm"', 'value="yes"']) assert.ok(confirm!.includes(attribute), attribute);
 });

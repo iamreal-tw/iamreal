@@ -352,18 +352,6 @@ main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: 
   padding: 28px 20px 16px 6px;
   border-right: 1px solid var(--line);
 }
-.desk-side nav { display: grid; gap: 4px; }
-.desk-side nav a, .filters a {
-  display: flex;
-  align-items: center;
-  min-height: 36px;
-  padding: 4px 12px;
-  border-radius: var(--radius);
-  color: var(--ink);
-  text-decoration: none;
-}
-.desk-side nav a:hover, .filters a:hover { background: var(--soft); text-decoration: underline; }
-.desk-side nav [aria-current] { background: var(--soft); color: var(--you); box-shadow: inset 3px 0 var(--you); font-weight: bold; }
 .desk-side .account-menu { margin: 24px 0 0 12px; max-width: calc(100% - 12px); overflow-wrap: anywhere; }
 .desk-side .account-menu-actions { position: static; }
 .desk .note { font-size: 13px; }
@@ -426,11 +414,6 @@ main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: 
 .upload-info p:empty { display: none; }
 .upload-row-actions { display: flex; justify-content: end; align-items: center; flex-wrap: wrap; gap: 8px; }
 .wall .works a:target { outline: 2px solid var(--you); outline-offset: 4px; scroll-margin: 56px; }
-.wall .filters { display: flex; flex-wrap: wrap; gap: 6px; border-bottom: 1px solid var(--line); padding-bottom: 12px; margin-bottom: 24px; }
-.wall .filters a { gap: 8px; min-height: 32px; padding: 4px 10px; }
-.filters span { font-size: 13px; font-variant-numeric: tabular-nums; }
-.filters [aria-current] { background: var(--ink); color: var(--bg); }
-.filters [aria-current]:hover { background: var(--ink); }
 .wall .works {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 252px), 1fr));
@@ -449,17 +432,6 @@ main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: 
 .wall .works .note { margin-top: 2px; }
 .wall .works :is(.desk-menu, li > form) { position: absolute; top: calc((100cqw * ${contract.submission.heightPx / contract.submission.widthPx}) + 10px); right: 0; margin: 0; }
 .wall .works li { container-type: inline-size; }
-.wall .works button.quiet { border-color: var(--line); padding-inline: 10px; }
-.desk-menu [popover] {
-  width: min(360px, 90vw);
-  padding: 24px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  color: var(--ink);
-  background: var(--bg);
-}
-.desk-menu [popover]::backdrop { background: color-mix(in srgb, var(--ink) 36%, transparent); }
-.desk-menu form { display: flex; flex-wrap: wrap; justify-content: end; gap: 12px; }
 
 .phone-only { display: none; }
 .work-page > .bar { display: none; }
@@ -488,19 +460,6 @@ main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: 
   color: var(--ink);
 }
 .studio-workspace button:where(:not([data-slot])):hover { background: var(--soft); }
-/* The submit page's main button (work-pages.ts, submitPage); the editor's is the shared one. */
-.studio-workspace #work-submit button:where(:not([data-slot])) {
-  border-color: var(--you);
-  background: var(--you);
-  color: var(--bg);
-}
-.studio-workspace #work-submit button:where(:not([data-slot])):hover { background: var(--you-hover); }
-.studio-workspace #work-submit button:where(:not([data-slot])):disabled {
-  border-color: var(--line);
-  background: var(--soft);
-  color: var(--mute);
-  cursor: default;
-}
 .work-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -1114,7 +1073,6 @@ main:has(> .account-flow) > h1 { font-size: 24px; }
   .phone-only { display: block; }
   .desk { display: block; }
   .desk-side { position: static; padding: 0; max-height: none; overflow: visible; border-right: 0; }
-  .desk-side nav { display: flex; flex-wrap: wrap; }
   .desk-side .account-menu { margin-top: 8px; }
   .wall:has(.work-upload:not([open])) header { padding-right: 0; }
   .wall .works li:has(.desk-menu) :is(a span, .work-state) { padding-right: 0; }

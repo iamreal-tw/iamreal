@@ -89,7 +89,7 @@ export interface OfferingNow {
 
 /** Version counts public listing changes of this face, including same-second changes. */
 export type ListingStatus =
-  | { readonly result: "written"; readonly first: Omit<Extract<StudioListing, { came: "listed" }>, "came">; readonly version: number; readonly current: CurrentListing; readonly topics?: ListedTopics; readonly rename?: { readonly version: number; readonly name: string }; readonly offering?: OfferingNow }
+  | { readonly result: "written"; readonly first: Omit<Extract<StudioListing, { came: "listed" }>, "came">; readonly version: number; readonly current: CurrentListing; readonly topics?: ListedTopics; readonly offering?: OfferingNow }
   | { readonly result: "processing" }
   | { readonly result: "not_written" | "partial" | "unknown" | "unavailable" };
 
@@ -100,20 +100,10 @@ interface FaceOperation {
   readonly operation: string;
 }
 
-/** Version counts list, unlist and update lines of this face, independent of the clock. */
-export type Rename = FaceOperation & { readonly name: string };
-export type RenameStatus =
-  | { readonly result: "written" | "stale"; readonly version: number; readonly name: string }
-  | { readonly result: "not_written" | "recover" | "refused" | "unavailable" };
-
 async function operationHash(parts: readonly (string | number | null)[]): Promise<string> {
   const data = new TextEncoder().encode(JSON.stringify(parts));
   const hash = await crypto.subtle.digest("SHA-256", data);
   return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
-}
-
-export function renameOperation(id: string, designer: string, code: string, version: number, name: string): Promise<string> {
-  return operationHash(["rename", id, designer, code, version, name]);
 }
 
 /** Stopping or resuming the offering of one's own face, at the offering's version (`OfferingNow`). */
@@ -205,8 +195,6 @@ export interface AskedByStudio {
   list(work: StudioWork): Promise<StudioListing>;
   publish(work: Publication | (PublicationQuery & { readonly cancel: true })): Promise<StudioListing>;
   publicationStatus(query: PublicationQuery): Promise<PublicationStatus>;
-  rename(query: Rename): Promise<RenameStatus>;
-  renameStatus(query: Rename): Promise<RenameStatus>;
   listingStatus(query: ListingQuery): Promise<ListingStatus>;
   offer(query: OfferingChange): Promise<OfferingStatus>;
   offeringStatus(query: OfferingChange): Promise<OfferingStatus>;

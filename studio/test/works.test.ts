@@ -189,7 +189,7 @@ describe("a work", () => {
     assert.equal((await get(`${path}/copy.png?picture=1`, alice)).status, 404, "an old comparison cannot load the replacement");
     assert.equal((await post(path, { ...fields, appearance: "ink", revision: "1" }, alice)).status, 409);
     assert.equal((await post(path, { ...fields, appearance: "ink", revision: "2" }, alice)).status, 303);
-    assert.match(await (await get(`${path}/submit`, alice)).text(), /disabled>送審/, "ink fails on the dark picture");
+    assert.match(await (await get(`${path}/submit`, alice)).text(), /disabled="">送審/, "ink fails on the dark picture");
     assert.equal((await post(path, { ...fields, appearance: "standard", revision: "3" }, alice)).status, 303);
     assert.equal((await get(`${path}/submit`, alice)).status, 200, "white with standard shade can be submitted");
     assert.equal((await get(`${path}/copy.png?picture=2`, alice)).status, 200, "settings do not change the picture version");
@@ -235,7 +235,7 @@ describe("a work", () => {
     const uncommitted = await refused.text();
     assert.ok(uncommitted.includes(`value="${tooLong}"`));
     assert.match(uncommitted, /id="work-save-status"[^>]*>儲存失敗<\/p>/);
-    assert.match(uncommitted, /<button type="submit" disabled>送審<\/button>/);
+    assert.match(uncommitted, /<button [^>]*type="submit" disabled=""[^>]*>送審<\/button>/);
   });
 
   test("uploaded by an approved account: its page says its words can be read and shows the two cards, each the one the back end draws", async () => {
@@ -497,7 +497,7 @@ describe("a work", () => {
     const alice = await designer();
     const path = await add(alice, dark);
     const home = await (await get("/?state=draft", alice)).text();
-    const form = home.split(`action="${path}/delete">`)[1]!.split("</form>")[0]!;
+    const form = home.split(`action="${path}/delete"`)[1]!.split("</form>")[0]!;
     const fields = Object.fromEntries([...form.matchAll(/name="(revision|state)" value="([^"]+)"/g)].map(m => [m[1]!, m[2]!]));
     assert.deepEqual(fields, { revision: "1", state: "draft" });
     assert.equal((await post(`${path}/delete`, fields, alice)).status, 400);

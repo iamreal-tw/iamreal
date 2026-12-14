@@ -40,7 +40,7 @@ export async function changeRedaction(change: Change, kind: LogKind, frame: Fram
     }
   }
   const result = await change(target, step, form.get("confirmation"), entries);
-  if (result.overBudget) return answer(400, "加上待公布的行後，遮蔽紀錄會超過 64 MiB 上限。");
+  if (result.overBudget) return answer(400, "加上待公布的行後，遮蔽紀錄會超過 4 MiB 上限。");
   if (result.publicationWaiting) return answer(409, "證明紀錄還沒公布完，請稍後再試。");
   if (result.waiting) return answer(409, "重建還沒完成，稍後再試。");
   if (result.stale) return answer(409, "受影響的紀錄已變更，請重新核對。");

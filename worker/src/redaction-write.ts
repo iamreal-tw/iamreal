@@ -70,7 +70,12 @@ export function auditLine(job: RedactionJob, entry: PlannedAccount): string {
   return JSON.stringify(job.action === "redact" ? { ...row, kind: entry.kind } : row);
 }
 
-export const HISTORY_BYTE_LIMIT = 64 * 1024 * 1024;
+/**
+ * The most bytes the redaction history may reach. The object holds the history about fifteen times over while it
+ * writes a redaction (worker/docs/submit-record.md, "遮蔽紀錄"): at 4 MiB that is some 60 MiB of a Worker's 128 MB.
+ * The Go verifier reads up to 64 MiB (spec/record.md); this limit is lower, not the verifier's.
+ */
+export const HISTORY_BYTE_LIMIT = 4 * 1024 * 1024;
 
 /** Canonical audit lines are ASCII, including the fixed-width date used when a deferred action is published. */
 export function fitsHistoryBudget(publishedBytes: number, deferredBytes: number, job: RedactionJob): boolean {
@@ -87,7 +92,7 @@ export async function historyWithJob(content: string, job: RedactionJob): Promis
   const suffix = publicEntries.map(entry => auditLine(job, entry) + "\n").join("");
   if (history.count === job.previousCount) {
     const next = content + suffix;
-    if (next.length > HISTORY_BYTE_LIMIT) throw new Error("redaction history exceeds the verification budget");
+    if (next.length > HISTORY_BYTE_LIMIT) throw new Error("redaction history exceeds its byte limit");
     new RedactionLog(next);
     return next;
   }

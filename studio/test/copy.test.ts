@@ -16,7 +16,9 @@ import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
 import type { Work } from "../src/work.ts";
 import { TERMS, TERMS_SHA256 } from "../src/terms.ts";
 import { TEMPLATE } from "../src/work-editor.tsx";
-import { type WallStatus, WORK_PROBLEMS, deskPage, listingResult, savedPicture, savedSettings, submitPage, workPage } from "../src/work-pages.ts";
+import { type WallStatus, WORK_PROBLEMS, listingResult, savedPicture, savedSettings, workPage } from "../src/work-pages.ts";
+import { submitPage } from "../src/submit-page.tsx";
+import { deskPage } from "../src/works-wall.tsx";
 import { SOURCE_IMAGE_COPY } from "../src/source-image-script.ts";
 import { BATCH_UPLOAD_COPY } from "../src/batch-upload-copy.ts";
 import { createElement } from "react";
@@ -185,8 +187,8 @@ test("the wall, filters, empty states and delete menu follow the copy file", asy
   const states = ["draft", "in_review", "returned", "approved", "listed", "listed", "listed"] as const;
   const works = states.map((state, i) => work({ ...(state === "listed" ? LISTED_WORK : {}), state, id: String(i).repeat(32) }));
   const all = await deskPage(SETTING, ALICE, works, null, new Map<string, WallStatus>([[works[4]!.id, "listed"], [works[5]!.id, "unlisted"], [works[6]!.id, "unknown"]]));
-  const nav = all.split(`aria-label="${label}">`)[1]!.split("</nav>")[0]!;
-  assert.deepEqual([...nav.matchAll(/>([^<]+) <span>/g)].map(m => m[1]), filters);
+  const nav = all.split(`aria-label="${label}"`)[1]!.split("</nav>")[0]!;
+  assert.deepEqual([...nav.matchAll(/>([^<]+) <span /g)].map(m => m[1]), filters);
   assert.ok(!nav.includes("state=unknown") && all.includes(block("studio-publish.md", "發布結果")[1]!));
   const [menu, ...actions] = block(COPY, section, 5);
   assert.ok(home.includes(`aria-label="${menu}"`) && text.includes(shown(actions)));
@@ -201,7 +203,7 @@ test("every page starts with the main site's mark, linked to the studio's first 
   const mark = (page: string): string | undefined => /<a class="home(?:-mark)?" href="\/"(?: aria-label="([^"]+)")?[^>]*><svg class="logo"/.exec(page)?.[1];
   const barred = [await loginPage(SETTING), await deskPage(SETTING, ALICE, [work()]), contactNoticePage(SETTING)];
   for (const page of barred) assert.ok(page.includes(`<a class="home" href="/"><svg class="logo"`) && page.includes(`</svg>${brand}</a>`));
-  const works = [await workPage(SETTING, work()), await workPage(SETTING, work({ state: "in_review" })), submitPage(SETTING, work()), await workPage(SETTING, work(LISTED_WORK))];
+  const works = [await workPage(SETTING, work()), await workPage(SETTING, work({ state: "in_review" })), await submitPage(SETTING, work()), await workPage(SETTING, work(LISTED_WORK))];
   for (const page of works) {
     const toolbar = /<header class="work-toolbar[^"]*">\n?([\s\S]*?)<\/header>/.exec(page)![1]!;
     assert.ok(toolbar.startsWith('<a class="home-mark"'));
@@ -214,9 +216,9 @@ test("the canvas opens work details even before the name and topics are chosen",
   const canvas = await workPage(SETTING, draft, null, { topics: originalTopics });
   assert.ok(!/work-list|work-menu|work-manual-rules|name="subject"|id="name"|new-picture-form/.test(canvas));
   assert.match(canvas, /<button [^>]*type="submit"[^>]*>下一步<\/button>/);
-  const details = submitPage(SETTING, draft);
+  const details = await submitPage(SETTING, draft);
   assert.ok(details.includes('id="name"') && details.includes('id="work-subjects"'));
-  assert.ok(details.includes('class="preview-mark"') && details.includes('disabled>送審'));
+  assert.ok(details.includes('class="preview-mark"') && details.includes('disabled="">送審'));
   // Works are in no series (#1697): neither the editor nor the upload form asks for one.
   for (const page of [canvas, details, await deskPage(SETTING, ALICE, [])]) assert.doesNotMatch(page, /name="series(?:_name)?"/);
 });
@@ -225,9 +227,9 @@ test("the submission action gives the actual topic problem", async () => {
   const draft = work();
   const [unavailable, empty, stale] = block("studio-topics.md", "分類提示");
   for (const [topics, reason] of [[null, unavailable], [[], empty], [originalTopics.filter(t => t.code !== "plants"), stale]] as const) {
-    const details = submitPage(SETTING, draft, null, { topics });
+    const details = await submitPage(SETTING, draft, null, { topics });
     const action = details.split('id="work-submit-note"')[1]!;
-    assert.ok(action.includes(reason!) && action.includes("disabled>送審"));
+    assert.ok(action.includes(reason!) && action.includes('disabled="">送審'));
     assert.ok(!action.includes("勾選至少一個分類"));
   }
 });
@@ -303,7 +305,8 @@ test("what the list and the page of a work say of its state is the copy file's",
   const inReview = work({ ...submitted, state: "in_review" });
   const returned = work({ ...submitted, state: "returned", reason: "右上角的「第 N 張」後面的花太密。" });
   const approved = work({ ...submitted, state: "approved" });
-  assert.deepEqual(await Promise.all([inReview, returned, approved].map(async (w) => /<ul class="works">[\s\S]*?<p class="note work-state">([^<]*)<\/p>/.exec(await deskPage(SETTING, ALICE, [w]))![1])), states);
+  const listings = await Promise.all([inReview, returned, approved].map((w) => deskPage(SETTING, ALICE, [w])));
+  assert.deepEqual(listings.map((home) => /<ul class="works">[\s\S]*?<p class="note work-state">([^<]*)<\/p>/.exec(home)![1]), states);
   const [citation] = block(COPY, "退回時引用的規範");
   const legacyIds = ["canvas", "text-contrast", "mark-visibility", "impersonation", "implied-assurance", "targeted-attacks"];
   const citedIds = [...legacyIds, "public-names"];
@@ -324,7 +327,7 @@ test("what the list and the page of a work say of its state is the copy file's",
   assert.ok(!(await workPage(SETTING, returned)).includes('class="work-list"'));
   assert.match(citedPage, /class="work-return"[\s\S]+class="reason"[\s\S]+class="work-guidelines"/);
   assert.ok(aside(await workPage(SETTING, inReview)).includes(`>${shown(block(COPY, "手機版作品清單", 1))}</button>`));
-  for (const page of [await workPage(SETTING, work()), await deskPage(SETTING, ALICE, [work()]), submitPage(SETTING, work())]) {
+  for (const page of [await workPage(SETTING, work()), await deskPage(SETTING, ALICE, [work()]), await submitPage(SETTING, work())]) {
     assert.ok(page.includes(`<p class="phone-only">${phoneNote()}</p>`));
   }
 
@@ -350,17 +353,17 @@ test("what the list and the page of a work say of its state is the copy file's",
   assert.ok(!textOf(preview).includes(said(6)));
   assert.ok(!approvedPage.includes("<dt>系列</dt>"), "a submitted work's details have no series");
   // What a draft lacks before it is submitted.
-  assert.ok(textOf(submitPage(SETTING, work({ name: "", subjects: [] }, { signed: 2 }), null, { topics: originalTopics })).includes(said(3)));
+  assert.ok(textOf(await submitPage(SETTING, work({ name: "", subjects: [] }, { signed: 2 }), null, { topics: originalTopics })).includes(said(3)));
 });
 
 test("the page that submits a work is the copy file's, with the terms of design/face-terms.md word for word", async () => {
   const copy = block(COPY, "送審");
-  const page = submitPage(SETTING, work(), null, { owner: "alice", topics: originalTopics });
+  const page = await submitPage(SETTING, work(), null, { owner: "alice", topics: originalTopics });
   const confirmation = page.split('<form id="work-confirm"')[1]!;
   for (const line of block(COPY, "送審", 1)) assert.ok(textOf(page).includes(shown([line])), line);
   assert.deepEqual([...confirmation.matchAll(/<input type="checkbox"[^>]*>/g)].map(([input]) => input), [
-    '<input type="checkbox" name="rights" value="yes" required>',
-    '<input type="checkbox" name="agree" value="yes" required>',
+    '<input type="checkbox" required="" class="size-4 accent-foreground" name="rights" value="yes"/>',
+    '<input type="checkbox" required="" class="size-4 accent-foreground" name="agree" value="yes"/>',
   ]);
   assert.ok(page.includes(`<h1>${copy[0]}</h1>`));
   const saved = savedSettings(work(), originalTopics);
@@ -371,13 +374,13 @@ test("the page that submits a work is the copy file's, with the terms of design/
   assert.ok(textOf(confirmation).includes(shown(copy.slice(-2))));
   assert.equal([...page.matchAll(/<li>/g)].length, 8);
   // The publication edition keeps the summary's points on endorsement and on uses the terms leave out, once each.
-  const published = textOf(submitPage(SETTING, work(), null, { owner: "alice", topics: originalTopics, publication: { paragraphs: TERMS, hash: "0".repeat(64) } }));
+  const published = textOf(await submitPage(SETTING, work(), null, { owner: "alice", topics: originalTopics, publication: { paragraphs: TERMS, hash: "0".repeat(64) } }));
   for (const point of copy.filter((line) => /^(他人選用|販售卡面)/.test(line))) assert.equal(published.split(point).length, 2, point);
   const terms = /^## 條款\n\n([\s\S]+?)\n\n## /m.exec(readFileSync(new URL("../../design/face-terms.md", import.meta.url), "utf8"))![1]!.split("\n\n");
   assert.deepEqual(TERMS, terms);
   assert.equal(TERMS_SHA256, createHash("sha256").update(terms.join("")).digest("hex"));
   for (const problem of ["rights", "agree", "terms"] as const) {
-    assert.ok(textOf(submitPage(SETTING, work(), problem)).includes(phoneNote() + WORK_PROBLEMS[problem]));
+    assert.ok(textOf(await submitPage(SETTING, work(), problem)).includes(phoneNote() + WORK_PROBLEMS[problem]));
   }
 });
 
@@ -388,7 +391,7 @@ test("what is wrong with an upload is the copy file's list, each line once", asy
 });
 
 test("only pages with work forms load the local editor script; work pages have no inline style and load only studio pictures", async () => {
-  for (const page of [await deskPage(SETTING, ALICE, [work({ name: '<script>"' })]), await workPage(SETTING, work(LISTED_WORK)), await workPage(SETTING, work({ name: '<script>"', state: "returned", reason: "<script>" })), submitPage(SETTING, work({ name: "<script>" }))]) {
+  for (const page of [await deskPage(SETTING, ALICE, [work({ name: '<script>"' })]), await workPage(SETTING, work(LISTED_WORK)), await workPage(SETTING, work({ name: '<script>"', state: "returned", reason: "<script>" })), await submitPage(SETTING, work({ name: "<script>" }))]) {
     const scripts = [...page.matchAll(/<script\b[^>]*>/gi)].map((m) => m[0]);
     assert.deepEqual(scripts, /id="(?:work-editor|new-picture-form)"/.test(page) ? ['<script src="/editor.js" defer>'] : []);
     assert.ok(!/<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));

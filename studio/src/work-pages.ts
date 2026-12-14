@@ -4,31 +4,30 @@
 // "作品的錯誤訊息"), line for line (test/copy.test.ts).
 import { createElement } from "react";
 import contract from "../../design/face-contract.json" with { type: "json" };
-import { CHECK_ACCOUNTS, CONTRAST_LEAST, WORD_BLOCKS, checkWords, contrastShown, leastOf, tooFaint } from "../../worker/src/face-check.ts";
+import { CHECK_ACCOUNTS, CONTRAST_LEAST, WORD_BLOCKS, contrastShown, leastOf, tooFaint } from "../../worker/src/face-check.ts";
 import { SHADE_LEVELS } from "../../worker/src/face-shade.ts";
-import { FACE_HEIGHT, FACE_WIDTH, NAME_MOST, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH } from "../../worker/src/face-list.ts";
+import { FACE_HEIGHT, FACE_WIDTH, NAME_MOST } from "../../worker/src/face-list.ts";
 import type { WordBlock } from "../../worker/src/pages/card-image.ts";
 import { Html, html } from "../../worker/src/pages/html.ts";
 import { fromReact } from "../../worker/src/pages/react.ts";
-import { proofCard } from "../../worker/src/pages/proof-card.ts";
 import type { PngRefusal } from "../../worker/src/png-read.ts";
 import type { FaceProof, ListedTopics, ListingStatus } from "../../worker/src/studio-listing.ts";
-import type { Account, Listed } from "./account.ts";
 import { BANNED, banNotice } from "./hold-notice.ts";
 import { GUIDELINE_RULES } from "./guidelines.ts";
-import { GUIDELINES_LINK, HOME_MARK, accountMenu, accountSettingsLink, page } from "./pages.ts";
+import { GUIDELINES_LINK, page } from "./pages.ts";
 import { minuteOf } from "./review/pages.ts";
-import { faceOf, previewFrames } from "./picture.ts";
+import { previewFrames } from "./picture.ts";
 import { SOURCE_IMAGE_COPY } from "./source-image-script.ts";
 import { type StudioSetting, facePageAddress } from "./setting.ts";
 import { listedWorkPage } from "./listed-work-page.ts";
-import { CHECK_BUTTONS, MAX_MIB, UploadForm, appearanceName, markedPreview, nameOf, previews, workBench } from "./work-editor.tsx";
-import { type PublicationTerms, TERMS, TERMS_SHA256 } from "./terms.ts";
+import { Withdraw } from "./controls.tsx";
+import { CHECK_BUTTONS, MAX_MIB, UploadForm, appearanceName, nameOf, previews, workBench } from "./work-editor.tsx";
+import { type PublicationTerms, TERMS } from "./terms.ts";
 import { subjectBoxes, TOPIC_MESSAGES } from "./subject-boxes.ts";
-import { APPEARANCES, CURATION_DIRECTION, type Appearance, appearanceOf, completeCheck, firstAppearance, type Missing, allowedSubjects, listedTopics, type Topics, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf } from "./work.ts";
+import { APPEARANCES, CURATION_DIRECTION, type Appearance, appearanceOf, completeCheck, firstAppearance, type Missing, allowedSubjects, listedTopics, type Topics, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, mayChange, missingOf } from "./work.ts";
 
-const CONFIRM_RIGHTS = "我確認有權投稿和授權這件作品";
-const AGREE_TO_TERMS = "我已閱讀並同意卡面投稿及授權條款";
+export const CONFIRM_RIGHTS = "我確認有權投稿和授權這件作品";
+export const AGREE_TO_TERMS = "我已閱讀並同意卡面投稿及授權條款";
 const RIGHTS_SUMMARY = [
   "作品的權利仍屬於你或原權利人。",
   "島民證明可以在提供服務、分享及推廣島民證明時使用卡面。",
@@ -87,7 +86,7 @@ export const WORK_PROBLEMS = {
 export type WorkProblem = keyof typeof WORK_PROBLEMS;
 
 /** The problem on a page; where it says 隱私權說明, that links to the site's. */
-function problemOf(setting: StudioSetting, problem: WorkProblem | null): Html {
+export function problemOf(setting: StudioSetting, problem: WorkProblem | null): Html {
   if (problem === null) return new Html("");
   const [before = "", after] = WORK_PROBLEMS[problem].split("隱私權說明");
   const rules = pictureRefusalRules[problem] ?? [];
@@ -97,7 +96,7 @@ function problemOf(setting: StudioSetting, problem: WorkProblem | null): Html {
 /** A day as the pages write it: Taiwan's (UTC+8, no summer time). */
 const dayOf = (time: number): string => new Date(time + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
-const submissionTitle = (work: Work, publish: boolean): string => `${publish ? "發布" : "送審"}：${nameOf(work)}`;
+export const submissionTitle = (work: Work, publish: boolean): string => `${publish ? "發布" : "送審"}：${nameOf(work)}`;
 
 /** What the list of works says of one: its state, and of one that is not submitted yet whether its words can be read. */
 const stateOf = (work: Work): string => {
@@ -117,20 +116,20 @@ const formerlyListed = (at: number): string => `曾於 ${dayOf(at)} 上架。`;
 
 export type WallStatus = "listed" | "unlisted" | "unknown" | "banned";
 
-function listingState(work: Work, current: WallStatus | undefined): string {
+export function listingState(work: Work, current: WallStatus | undefined): string {
   if (work.listed === null || current === "listed") return stateOf(work);
   const message = current === "banned" ? BANNED : current === "unlisted" ? UNLISTED : STATUS_UNAVAILABLE;
   return `${message} ${formerlyListed(work.listed.at)}`;
 }
 
 
-const PHONE_NOTE = html`<p class="phone-only">請用電腦上傳和編輯</p>`;
+export const PHONE_NOTE = html`<p class="phone-only">請用電腦上傳和編輯</p>`;
 
-const hasReturn = (work: Work): boolean => work.state === "returned" ||
+export const hasReturn = (work: Work): boolean => work.state === "returned" ||
   (work.state === "draft" && (work.reason !== null || work.reasonRules.length > 0));
 
 /** Show the curation reason and citations to rules still in the guidelines. */
-function returnedReason(work: Work): Html {
+export function returnedReason(work: Work): Html {
   const rules = GUIDELINE_RULES.filter(({ id }) => work.reasonRules.includes(id));
   return html`${rules.map(({ id, number, title }) => html`<p class="reason"><a href="/guidelines#${id}">不符合規範第 ${number} 條：${title}</a></p>`)}
 ${work.reasonRules.includes(CURATION_DIRECTION) ? html`<p class="reason">這件作品不符合島民證明目前的策展方向。</p>` : ""}
@@ -145,10 +144,12 @@ const uploadForm = (setting: StudioSetting, full: boolean, batch = false): Promi
 async function workList(setting: StudioSetting, works: readonly Work[], problem: WorkProblem | null, selected: string, statuses: ReadonlyMap<string, WallStatus> = new Map()): Promise<Html> {
   const [listed, others] = [works.filter((w) => w.state === "listed"), works.filter((w) => w.state !== "listed")];
   const full = !hasNewPictureForm(works);
+  const withdraws = new Map(await Promise.all(works.filter((w) => w.state === "in_review")
+    .map(async (w) => [w.id, await fromReact(createElement(Withdraw, { work: w }))] as const)));
   const list = (these: readonly Work[]): Html => html`<ul class="works">
 ${these.map((w) => html`<li><a href="/works/${w.id}"${new Html(w.id === selected ? ' aria-current="page"' : "")}><img src="/works/${w.id}/thumbnail.png" alt="" width="180" height="114" loading="lazy"><span>${nameOf(w)}</span></a>
 <p class="note work-state">${listingState(w, statuses.get(w.id))}</p>
-${w.state === "in_review" ? withdrawForm(w) : new Html("")}</li>`)}
+${withdraws.get(w.id) ?? new Html("")}</li>`)}
 </ul>`;
   const uploadProblem = problemOf(setting, full ? "works" : problem);
   const library = html`
@@ -173,13 +174,13 @@ ${library}
 <p>${GUIDELINES_LINK} · <a href="/account">帳號</a></p>`;
 }
 
-const FILTERS = {
+export const FILTERS = {
   all: "全部", draft: "草稿", in_review: "送審中", returned: "被退回", approved: "已通過審核",
   listed: "已上架的作品", unlisted: "已下架的作品",
 };
-type Filter = keyof typeof FILTERS;
+export type Filter = keyof typeof FILTERS;
 
-function filterOf(value: string | null): Filter {
+export function filterOf(value: string | null): Filter {
   return value && Object.hasOwn(FILTERS, value) ? value as Filter : "all";
 }
 
@@ -190,111 +191,15 @@ export function wallQuery(value: string | null): string {
 
 export const wallAddress = (value: string | null): string => "/" + wallQuery(value);
 
-function wallState(work: Work, status: WallStatus | undefined): Filter | "unknown" {
+export function wallState(work: Work, status: WallStatus | undefined): Filter | "unknown" {
   if (work.state === "publishing") return "unknown";
   if (work.state !== "listed") return work.state;
   return status === "banned" ? "unlisted" : status ?? "unknown";
 }
 
-const DELETE_WARNING = html`<p>刪除之後無法恢復。</p>`;
-const DELETE_CONFIRM = "確定刪除這件作品";
-
-function wallMenu(work: Work, filter: Filter): Html {
-  if (work.state === "in_review") return withdrawForm(work);
-  if (!mayDelete(work)) return html``;
-  const menu = `menu-${work.id}`;
-  return html`<div class="desk-menu desktop-only">
-<button type="button" class="quiet" popovertarget="${menu}" aria-label="${nameOf(work)}的作品選單">選單</button>
-<div popover id="${menu}" role="group" aria-labelledby="title-${menu}">
-<h3 id="title-${menu}">${nameOf(work)}</h3>
-${DELETE_WARNING}
-<form method="post" action="/works/${work.id}/delete">
-<input type="hidden" name="revision" value="${work.revision}">
-<input type="hidden" name="state" value="${filter}">
-<button type="button" class="quiet" popovertarget="${menu}" popovertargetaction="hide" autofocus>取消</button>
-<button type="submit" name="confirm" value="yes">${DELETE_CONFIRM}</button>
-</form>
-</div></div>`;
-}
-
-function groupedBy<Key>(works: readonly Work[], keyOf: (work: Work) => Key): Map<Key, Work[]> {
-  const groups = new Map<Key, Work[]>();
-  for (const work of works) {
-    const id = keyOf(work);
-    const group = groups.get(id);
-    if (group) group.push(work);
-    else groups.set(id, [work]);
-  }
-  return groups;
-}
-
-function wallWorks(works: readonly Work[], statuses: ReadonlyMap<string, WallStatus>, filter: Filter): Html {
-  let thumbnails = 0;
-  return html`<ul class="works">
-${works.map(work => html`<li>
-<a id="work-${work.id}" href="/works/${work.id}${work.listed ? wallQuery(filter) : ""}"><img src="/works/${work.id}/thumbnail.png" alt="" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}"${thumbnails++ < 6 ? "" : html` loading="lazy"`}><span>${nameOf(work)}</span></a>
-<p class="note work-state">${listingState(work, statuses.get(work.id))}</p>
-${hasReturn(work) ? returnedReason(work) : ""}
-${wallMenu(work, filter)}
-</li>`)}
-</ul>`;
-}
-
-/** The approved designer's home (design/copy/studio.md, "設計師的作品"). */
-export async function deskPage(
-  setting: StudioSetting,
-  account: Account | Listed,
-  works: readonly Work[],
-  problem: WorkProblem | null = null,
-  statuses: ReadonlyMap<string, WallStatus> = new Map(),
-  state: string | null = null,
-): Promise<string> {
-  const filter = filterOf(state);
-  const byState = groupedBy(works, work => wallState(work, statuses.get(work.id)));
-  const visible = filter === "all" ? works : byState.get(filter) ?? [];
-  const choices = Object.keys(FILTERS) as Filter[];
-  const full = !hasNewPictureForm(works);
-  const publicPage = byState.has("listed") && "designer" in account ? account.designer : undefined;
-  return page(setting, "設計師後台", html`${PHONE_NOTE}
-<div class="desk">
-<aside class="desk-side">
-<nav>
-<a href="/" aria-current="page">作品管理</a>
-${GUIDELINES_LINK}
-${accountSettingsLink()}
-${publicPage ? html`<a href="${new URL(`designers/${publicPage}`, `https://${setting.site}/`).href}">查看公開的設計師頁面</a>` : ""}
-</nav>
-${accountMenu(account)}
-</aside>
-<div class="wall" id="works">
-<header><h2>你的作品</h2>
-<p class="note" id="quota" tabindex="-1">還沒上架的作品：${notYetListedCount(works)} 件，最多 ${WORKS_MOST} 件。</p></header>
-<div class="desktop-only">
-${problemOf(setting, full ? "works" : problem)}
-${full ? "" : html`<details id="work-upload" class="work-upload"${works.length === 0 || problem ? html` open` : ""}><summary>上傳卡面</summary>${await uploadForm(setting, full, true)}</details>`}
-</div>
-<div id="wall-works">
-${works.length || filter !== "all" ? html`<nav class="filters" aria-label="作品狀態">
-${choices.map(key => {
-    const count = key === "all" ? works.length : byState.get(key)?.length ?? 0;
-    return count || key === filter || key === "all" ? html`<a href="${wallAddress(key)}#works"${key === filter ? html` aria-current="page"` : ""}>${FILTERS[key]} <span>${count}</span></a>` : html``;
-  })}
-</nav>` : ""}
-${visible.length ? wallWorks(visible, statuses, filter) : html`<p role="status">${filter === "all" ? "還沒有作品。" : "沒有符合篩選條件的作品。"}</p>`}
-</div></div></div>`, { editor: !full });
-}
-
-const notYetListedCount = (works: readonly Work[]): number => works.filter(work => work.state !== "listed").length;
+export const notYetListedCount = (works: readonly Work[]): number => works.filter(work => work.state !== "listed").length;
 
 export const hasNewPictureForm = (works: readonly Work[]): boolean => notYetListedCount(works) < WORKS_MOST;
-
-/** A submission can be withdrawn even at phone widths. */
-const withdrawForm = (work: Work): Html => html`<form method="post" action="/works/${work.id}/withdraw">
-<input type="hidden" name="revision" value="${work.revision}">
-<button type="submit" class="quiet">撤回</button>
-</form>
-<p class="note desktop-only">要刪除這件作品，請先撤回，再刪除草稿。</p>
-<p class="note phone-only">要刪除這件作品，請先撤回，再用電腦刪除草稿。</p>`;
 
 const BLOCKS: Readonly<Record<WordBlock, string>> = { mark: "左上角記號裡的台灣島", name: "左上角的「島民證明」", ordinal: "右上角的「第 N 張」", signed: "右上角的日期", say: "帳號名稱上方的那一句話", account: "帳號名稱" };
 
@@ -400,15 +305,7 @@ ${manualRules.map((rule) => html`<li>${ruleLink(rule)}</li>`)}
 /** What is to be done before a work can be submitted, as its page says it. */
 const MISSING: Readonly<Record<Missing, string>> = { name: "填寫名稱", subjects: "勾選至少一個分類", contrast: "回到畫布調整字色或漸層，或換一張圖，讓字和記號都清楚" };
 
-function saveStatus(problem: WorkProblem | null): Html {
-  return html`<div class="work-saving desktop-only">
-<p id="work-save-status" role="status" data-failed="儲存失敗" data-pending="儲存中" data-saved="已儲存">${problem ? "儲存失敗" : "已儲存"}</p>
-<button type="button" class="quiet" id="work-save-retry" hidden>重試</button>
-<p id="work-save-error" class="note" role="status" data-failed="${WORK_PROBLEMS.save_failed}"${problem ? "" : html` hidden`}>${problem ? WORK_PROBLEMS[problem] : ""}</p>
-</div>`;
-}
-
-function submissionControls(work: Work, topics: Topics, unsaved = false, publish = false) {
+export function submissionControls(work: Work, topics: Topics, unsaved = false, publish = false) {
   if (!completeCheck(work.contrasts)) return { canSubmit: false, note: html`<p>無法取得完整的對比結果。請回到畫布檢查字色和漸層。</p>` };
   const topicProblem = topics === null ? TOPIC_MESSAGES.unavailable : topics.length === 0 ? TOPIC_MESSAGES.empty
     : allowedSubjects(work.subjects, topics) ? null : TOPIC_MESSAGES.stale;
@@ -432,27 +329,6 @@ function appearanceResult(work: Work, appearance: typeof APPEARANCES[number]): s
   return `最低對比 ${contrastShown(minimum)}:1 · ${minimum >= CONTRAST_LEAST ? "通過" : "未通過"}`;
 }
 
-/** The settings form, including the values from an unaccepted save. */
-function changePart(work: Work, typed: WorkFields, topics: Topics, publish: boolean): Html {
-  const action = publish ? "發布" : "送審";
-  return html`<form id="work-editor" method="post" action="/works/${work.id}" autocomplete="off">
-<input type="hidden" name="step" value="details">
-<input type="hidden" name="appearance" value="${appearanceOf(typed)}">
-<input type="hidden" name="revision" value="${work.revision}">
-<h2>作品資料</h2>
-<label for="name">名稱</label>
-<input id="name" name="name" type="text" autocomplete="off" value="${typed.name}" aria-describedby="name-note">
-<p class="note" id="name-note">${action}前請填寫作品名稱，最多 ${NAME_MOST} 個字。</p>
-<fieldset>
-<legend>分類</legend>
-<p class="note">這張圖畫的是什麼？${action}前請勾選至少一個分類，可複選。</p>
-<div id="work-subjects" tabindex="-1">${subjectBoxes(typed.subjects, topics)}</div>
-</fieldset>
-<noscript><button type="submit">儲存作品</button></noscript>
-</form>`;
-}
-
-/** The workbench fragments from one committed revision. */
 function savedPreview(work: Work, topics: Topics, publish = false) {
   const { canSubmit, note } = submissionControls(work, topics, false, publish);
   return {
@@ -554,7 +430,6 @@ export async function workPage(
     const editableTopics = selfUnlist ? listedTopics(listing) : null;
     return listedWorkPage(setting, { ...work, listed: work.listed }, {
       selfPublish: selfUnlist,
-      canRename: selfUnlist && state === "listed" && listing?.result === "written" && !!listing.rename,
       offering: state === "listed" && listing?.result === "written" ? listing.offering : undefined,
       active: state === "listed", proofs, designer, owner: previewAccount, query: wallQuery(wallFilter),
       returnAddress: wallAddress(wallFilter === state ? wallFilter : null),
@@ -590,7 +465,7 @@ export async function workPage(
   return page(setting, nameOf(work), body, { workspace: true, editor: editable || hasNewPictureForm(works) });
 }
 
-function licenceTerms(publication: PublicationTerms | null): Html {
+export function licenceTerms(publication: PublicationTerms | null): Html {
   return html`<h2>權利摘要</h2>
 <ul>
 ${(publication ? PUBLICATION_SUMMARY : RIGHTS_SUMMARY).map((point) => html`<li>${point}</li>`)}
@@ -599,76 +474,6 @@ ${(publication ? PUBLICATION_SUMMARY : RIGHTS_SUMMARY).map((point) => html`<li>$
 <div class="terms" tabindex="0">
 ${(publication?.paragraphs ?? TERMS).map((p) => html`<p>${p}</p>`)}
 </div>`;
-}
-
-const consentBoxes = html`<label class="check"><input type="checkbox" name="rights" value="yes" required> ${CONFIRM_RIGHTS}</label>
-<label class="check"><input type="checkbox" name="agree" value="yes" required> ${AGREE_TO_TERMS}</label>`;
-
-/** Only the saved revision is submitted. Editing and consent use separate forms. */
-export function submitPage(setting: StudioSetting, work: Work, problem: WorkProblem | null = null, {
-  publication = null, owner = null, topics = null, typed,
-}: { publication?: PublicationTerms | null; owner?: string | null; topics?: Topics; typed?: WorkFields } = {}): string {
-  const title = submissionTitle(work, !!publication);
-  const { canSubmit, note } = submissionControls(work, topics, !!typed, !!publication);
-  const card = proofCard(checkWords(owner ?? CHECK_ACCOUNTS[0]), { face: faceOf(typed ?? work), picturePath: `/works/${work.id}/copy.png?picture=${work.pictureVersion}`, heading: "h2" });
-  return page(setting, title, html`<header class="work-toolbar">
-${HOME_MARK}
-<div class="work-identity">
-<a href="/works/${work.id}" data-back>回到畫布</a>
-<h1>${title}</h1>
-</div>
-${saveStatus(typed ? problem : null)}
-</header>
-<div class="submission">
-${PHONE_NOTE}
-<div class="desktop-only">
-${publication && !typed && (problem === "changed" || problem === "missing")
-    ? html`<p class="problem" role="alert">請核對已儲存的作品資料和署名，再重新勾選兩個確認框。</p>`
-    : problemOf(setting, typed ? null : problem)}
-${hasReturn(work) ? html`<section class="work-return"><h2>退回理由</h2>${returnedReason(work)}</section>` : ""}
-<div class="work-details">
-<figure>
-${markedPreview(card, "live-card")}
-<figcaption>${owner ? html`署名：@${owner}` : ""}</figcaption>
-<p class="note">卡上的帳號、「第 N 張」和日期都是例子。</p>
-</figure>
-${changePart(work, typed ?? work, topics, !!publication)}
-</div>
-<div class="work-rights">
-${publication ? "" : html`<p>作品上架時，作品名稱和署名會公開。上架後，不能再換圖或調整字色和漸層。</p>`}
-${licenceTerms(publication)}
-<form id="work-confirm" method="post" action="/works/${work.id}/submit" autocomplete="off">
-<input type="hidden" name="revision" value="${work.revision}">
-<input type="hidden" name="terms" value="${publication?.hash ?? TERMS_SHA256}">
-${publication ? html`<input type="hidden" name="publish" value="${owner ?? ""}">` : ""}
-${consentBoxes}
-<noscript><p>${publication ? "啟用 JavaScript 後才能發布作品。" : "本網站只會送出已儲存的作品內容。如有修改，請先按「儲存作品」再送審。"}</p></noscript>
-<div id="work-submit-note" role="status">${note}</div>
-<div id="work-submit"><button type="submit"${!canSubmit ? html` disabled` : publication ? html` disabled data-publish-ready` : ""}>${publication ? "發布" : "送審"}</button></div>
-${publication ? "" : html`<p class="note">送審之後不能修改。審核的結果會顯示在作品的頁面上；作品上架或被退回時，會寄信通知你。</p>`}
-</form>
-</div>
-</div>
-</div>`, { workspace: true, editor: true });
-}
-
-export function renamePage(setting: StudioSetting, work: Work, query: string, state:
-  | { version: number; name: string; invalid?: string }
-  | { refused: true }): string {
-  const path = `/works/${work.id}`;
-  const action = path + "/rename" + query;
-  const hint = "長度限制 40 個字元，不能換行、使用控制字元或在前後加空白。";
-  return page(setting, "修改作品名稱", html`
-${"refused" in state ? html`<p class="problem" role="alert">請回到作品頁確認目前的名稱和上架狀態。</p>`
-    : html`<p>改名後，舊名稱仍會留在公開的上架紀錄裡，任何人都查得到。</p>
-<form method="post" action="${action}">
-<input type="hidden" name="version" value="${state.version}">
-<label for="new-name">作品名稱</label>
-<input id="new-name" type="text" name="name" value="${state.invalid ?? state.name}" required aria-describedby="name-hint"${state.invalid !== undefined ? html` aria-invalid="true" autofocus` : ""}>
-<p id="name-hint"${state.invalid !== undefined ? html` class="problem" role="alert"` : html` class="note"`}>${hint}</p>
-<button type="submit">確認改名</button>
-</form>`}
-<p><a href="${path}${query}#rename">查看作品</a></p>`);
 }
 
 export function publicationPage(setting: StudioSetting, work: Work, result: "failed" | "unavailable" | "unavailable_not_mailed" | "refused" | "refused_picture" | "not_mailed", query?: string): string {

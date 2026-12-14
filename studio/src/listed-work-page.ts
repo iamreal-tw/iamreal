@@ -1,6 +1,7 @@
 import { ACCOUNT_LINE, ACCOUNT_SIZES } from "../../worker/src/pages/proof-card.ts";
 import { threadsFormat } from "../../worker/src/face-list.ts";
 import { type Html, html } from "../../worker/src/pages/html.ts";
+import { CONFIRM_BUTTON, CONFIRM_FORM, CONFIRM_POPOVER, QUIET_BUTTON } from "./controls.tsx";
 import type { FaceProof, OfferingNow } from "../../worker/src/studio-listing.ts";
 import { HOME_MARK, page } from "./pages.ts";
 import { minuteOf } from "./review/pages.ts";
@@ -27,7 +28,6 @@ interface Details {
   /** Whether other card holders may choose the face, as the back end said; absent when it did not. */
   offering?: OfferingNow;
   selfPublish: boolean;
-  canRename: boolean;
   canEditTopics: boolean;
   designer?: string;
   owner: string | null;
@@ -48,14 +48,14 @@ const RESUME_EFFECT = "恢復提供後，持卡人可以再選用這張卡面。
 function offeringChange(work: ListedWork, { query }: Details, version: number, action: "stop" | "resume", impact: Html): Html {
   const [button, confirm] = action === "stop" ? ["停止提供", "確認停止提供"] : ["恢復提供", "確認恢復提供"];
   const id = `offering-${action}`;
-  return html`<button type="button" class="quiet" popovertarget="${id}">${button}</button>
-<div popover id="${id}" class="offering-change" role="group" aria-labelledby="${id}-title">
+  return html`<button type="button" data-slot="button" class="${QUIET_BUTTON}" popovertarget="${id}">${button}</button>
+<div popover id="${id}" class="offering-change ${CONFIRM_POPOVER}" role="group" aria-labelledby="${id}-title">
 <h2 id="${id}-title">${work.name}</h2>
 ${impact}
-<form method="post" action="/works/${work.id}/offering${query}">
+<form method="post" action="/works/${work.id}/offering${query}" class="${CONFIRM_FORM}">
 <input type="hidden" name="version" value="${version}">
-<button type="button" class="quiet" popovertarget="${id}" popovertargetaction="hide" autofocus>取消</button>
-<button type="submit" name="action" value="${action}">${confirm}</button>
+<button type="button" data-slot="button" class="${QUIET_BUTTON}" popovertarget="${id}" popovertargetaction="hide" autofocus>取消</button>
+<button type="submit" data-slot="button" class="${CONFIRM_BUTTON}" name="action" value="${action}">${confirm}</button>
 </form></div>`;
 }
 
@@ -66,14 +66,14 @@ function offering(work: ListedWork, details: Details): Html {
   const { version, current } = offering;
   if (current.state === "offered") {
     const count = html`<p>${proofs ? html`目前可列出的選用紀錄有 ${proofCount(proofs)} 張島民證明。` : "目前無法查到選用張數。"}</p>`;
-    return html`<section id="offering" class="desk-menu">
+    return html`<section id="offering">
 <p>${STOP_EFFECT}</p>
 ${offeringChange(work, details, version, "stop", html`${count}
 <p>${STOP_EFFECT}</p>`)}
 </section>`;
   }
   if (current.by !== "designer") return html`<section id="offering"><p role="status">我們已停止提供這件作品，你無法自行恢復。</p></section>`;
-  return html`<section id="offering" class="desk-menu">
+  return html`<section id="offering">
 <p role="status">你已停止提供這件作品，只有目前使用這張卡面的持卡人可以繼續使用。</p>
 ${offeringChange(work, details, version, "resume", html`<p>${RESUME_EFFECT}</p>`)}
 </section>`;
@@ -121,7 +121,6 @@ ${details.result}
 ${latest ? html`<p>最近一次上架：<time datetime="${latest}">${minuteOf(Date.parse(latest))}</time></p>` : ""}
 ${owner ? html`<dl><dt>設計師</dt><dd>${active && designer ? html`<a href="${new URL(`designers/${designer}`, `https://${setting.site}/`).href}">@${owner}</a>` : `@${owner}`}</dd></dl>` : ""}
 ${details.fields}
-${details.canRename ? html`<p><a id="rename" href="/works/${work.id}/rename${details.query}">修改作品名稱</a></p>` : ""}
 ${details.canEditTopics ? html`<p><a id="topics" href="/works/${work.id}/topics${details.query}">調整題材</a></p>
 <p class="note">這裡只列出這件作品已選用且目前仍開放投稿的題材。</p>` : html`<p class="note">這裡顯示的是作品首次上架時的分類。</p>`}
 </section>
@@ -228,14 +227,12 @@ export const LISTED_CSS = `
 }
 .listed-work .listed-card, .listed-details { min-width: 0; overflow: auto; padding: 20px; }
 .listed-details { background: var(--bg); border-inline-start: 1px solid var(--line); }
-.listed-details .offering-change { width: min(520px, 90vw); max-height: 90dvh; overflow-wrap: anywhere; }
+.listed-details .offering-change { max-height: 90dvh; overflow-wrap: anywhere; }
 .listed-details .offering-change h2 { margin-top: 0; }
-.listed-details .offering-change button[type="submit"] { background: var(--you); color: var(--bg); border-color: var(--you); }
-.listed-details .offering-change button[type="submit"]:hover { background: var(--you-hover); }
 .listed-details dl { display: grid; border: 0; align-items: baseline; grid-template-columns: 4em 1fr; gap: 8px; margin: 0 0 8px; }
 .listed-details dt { margin: 0; color: var(--mute); }
 .listed-details dd { margin: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
-.listed-details section, .listed-details form { padding-top: 16px; border-top: 1px solid var(--line); }
+.listed-details section, .listed-details form:not([popover] form) { padding-top: 16px; border-top: 1px solid var(--line); }
 .listed-details section:first-of-type { padding-top: 0; border-top: 0; }
 .listed-details ul { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 0; margin: 0 0 16px; list-style: none; }
 .listed-details .proof-uses ul { max-height: 25dvh; overflow: auto; padding: 4px; overflow-wrap: anywhere; }

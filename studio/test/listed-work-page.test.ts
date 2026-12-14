@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
 import { block } from "../../worker/test/copy.ts";
-import { type WallStatus, deskPage, workPage } from "../src/work-pages.ts";
+import { type WallStatus, workPage } from "../src/work-pages.ts";
+import { deskPage } from "../src/works-wall.tsx";
 import { topicsPage } from "../src/listed-topics.ts";
 import type { Work } from "../src/work.ts";
 
@@ -84,7 +85,7 @@ test("a listed work offers to stop, with its uses and what stopping does, in bot
     assert.ok(page.includes(`popovertarget="offering-stop">${stop}</button>`));
     for (const line of [work.name, count!.replace("N", "1"), effect!, cancel!]) assert.ok(popover.includes(line), line);
     assert.ok(popover.includes('<input type="hidden" name="version" value="1">'));
-    assert.ok(popover.includes(`<button type="submit" name="action" value="stop">${confirm}</button>`));
+    assert.ok(popover.includes(`name="action" value="stop">${confirm}</button>`));
     assert.doesNotMatch(page, /\/takedown|\/relist|下架要求|確認下架/);
   }
   const uncounted = await workPage(setting, work, null, { listing, proofs: null });
@@ -100,7 +101,7 @@ test("the designer resumes only their own stop; ours shows why there is no butto
   const own = await detail("designer");
   for (const line of [stopped!, effect!, cancel!]) assert.ok(own.includes(line), line);
   assert.ok(own.includes(`popovertarget="offering-resume">${resume}</button>`));
-  assert.ok(own.includes(`<button type="submit" name="action" value="resume">${confirm}</button>`));
+  assert.ok(own.includes(`name="action" value="resume">${confirm}</button>`));
   assert.ok(own.includes('name="version" value="2"'));
   assert.ok(!own.includes('value="stop"'));
   const theirs = await detail("maintainer");
