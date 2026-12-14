@@ -103,7 +103,9 @@ export function listProblem(why: ListRefusal, contrasts?: readonly BlockContrast
 }
 
 /** Who made a face or has a series, as the page says it: 島民證明提供 for `official`, which is no designer, or a designer number. */
-export const designerLabel = (designer: string): Html | string => (designer === OFFICIAL ? "島民證明提供" : html`設計師編號 <code>${designer}</code>`);
+/** Who made this project's own faces, where a designer's number would be. */
+const OFFICIAL_LABEL = "島民證明提供";
+export const designerLabel = (designer: string): Html | string => (designer === OFFICIAL ? OFFICIAL_LABEL : html`設計師編號 <code>${designer}</code>`);
 
 /** The picture of a face of the list, small. */
 export const thumbnail = (face: Face): Html => html`<img src="/admin/faces/${face.code}/thumbnail" alt="" width="240" height="151" loading="lazy">`;
@@ -288,6 +290,8 @@ export interface ListingStart {
   /** This project's series, the only ones a face of its own may be in. */
   readonly series: readonly Category[];
   readonly licences: Readonly<Record<Licence, string>>;
+  /** Who made the face: this project. */
+  readonly official: string;
 }
 
 /**
@@ -309,6 +313,7 @@ export function listFacePage(frame: Frame, now: FacesNow, form: FaceForm = NEW_F
     categories: categoriesFor(now, OFFICIAL),
     series: now.series.filter((s) => s.designer === OFFICIAL).map((s) => ({ code: s.code, name: visibleText(s.name) })),
     licences: LICENCE_NAMES,
+    official: OFFICIAL_LABEL,
   };
   return layout(
     "上架一張卡面",
@@ -387,7 +392,6 @@ export interface RelistStart {
   /** The categories it may be put into, when it is in none. */
   readonly categories: readonly Category[];
   readonly chosen: readonly string[];
-  readonly message: string | null;
 }
 
 export function relistPage(frame: Frame, now: AdminFaces, face: Face, chosen: readonly string[] = [], message?: string): Promise<string> {
@@ -396,13 +400,13 @@ export function relistPage(frame: Frame, now: AdminFaces, face: Face, chosen: re
     current: now.categories.filter(c => c.faces.includes(face.code)).map(c => visibleText(c.name)),
     categories: categoriesFor(now, face.designer),
     chosen,
-    message: message ?? null,
   };
   return layout(
     `重新上架「${face.name}」`,
     frame,
     html`<p><a class="back" href="/admin/faces#face-${face.code}">${LISTING_COPY.cancel}</a></p>
 <div class="head"><h1>重新上架「${visibleText(face.name)}」</h1></div>
+${message ? html`<p class="wrong" role="alert">${message}</p>` : ""}
 <div class="official-confirmation">
 <div class="preview">${proofCard(checkWords("alice"), { face: pictureFaceOf(face), picturePath: `/admin/faces/${face.code}/picture` })}</div>
 <p class="due">範例島民編號 7K2Q9FM4XD 開頭</p>

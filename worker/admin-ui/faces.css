@@ -19,7 +19,9 @@
 #catalog .controls label { min-width: 0; }
 #catalog [data-slot=native-select-wrapper] { width: 100%; }
 #catalog input[type=search] { grid-column: 1 / -1; }
-#catalog [role=status] { color: var(--mute); }
+:is(#catalog, #details-panel) [role=status] { color: var(--mute); }
+/* The shade behind the details, as it was behind the native dialog. */
+[data-slot=dialog-overlay] { background: color-mix(in srgb, var(--ink) 28%, transparent); }
 .tiles-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 238px), 1fr));
@@ -105,7 +107,7 @@
 #official-listing [hidden] { display: none; }
 #official-listing [aria-invalid=true] { outline: 2px solid var(--ink); }
 :is(#official-listing, #relist) legend { margin-bottom: 4px; color: var(--mute); font-size: var(--tool-size-small); font-weight: normal; }
-:is(#official-listing, #relist) .wrong { max-width: 40rem; margin-bottom: 16px; border-color: var(--ink); }
+#official-listing .wrong { max-width: 40rem; margin-bottom: 16px; border-color: var(--ink); }
 /* What went wrong is in ink, as before, not in the shared Alert's grey. */
 :is(#official-listing, #relist, #catalog, #details-panel) [data-slot=alert-description] { color: var(--ink); }
 .official-confirmation { max-width: 40rem; overflow-wrap: anywhere; }

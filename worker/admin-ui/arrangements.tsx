@@ -12,16 +12,14 @@ import {
 import { CATEGORY_DESCRIPTION_MOST, CATEGORY_NAME_MOST, isCode, isDescription, isServerCategory, isWords } from "../src/face-list.ts";
 import { mayOpenTopic } from "../src/studio-topics.ts";
 import { visibleText } from "../src/visible-text.ts";
-import { WAITING } from "./owner-request.tsx";
+import { TOOL, WAITING } from "./controls.tsx";
 
 const endpoint = "/admin/face-settings/data";
 const rowName = "「你的島民證明」下方推薦列";
 const listName = (list: Arrangement["lists"][number]) => list.code ? list.name : rowName;
-/** A text box of the admin: 34 pixels high, as large as a finger in the narrow layout (accounts.tsx). */
-const TOOL = "h-[34px] text-sm max-narrow:h-(--min-target) max-narrow:text-base";
 /** What a field of the category's form is called, above it. */
 const LABEL = "font-normal leading-normal";
-/** A button of the editor: the shared Button's quiet one, in bold as the editor's buttons were, grey while it cannot be pressed (owner-request.tsx). */
+/** A button of the editor: the shared Button's quiet one, in bold as the editor's buttons were, grey while it cannot be pressed. */
 const QUIET = { type: "button", variant: "outline", size: "sm", className: WAITING + " font-bold" } as const;
 
 async function readArrangement(signal?: AbortSignal): Promise<Arrangement> {

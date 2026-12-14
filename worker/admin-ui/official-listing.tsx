@@ -19,14 +19,10 @@ import type { Category, ListingStart, RelistStart } from "../src/admin/faces-pag
 import { CONTRAST_LEAST } from "../src/face-check.ts";
 import { CREDIT_MOST, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, NAME_MOST } from "../src/face-list.ts";
 import { SHADE_LEVELS, SHADE_ORDER } from "../src/face-shade.ts";
-import { WAITING } from "./owner-request.tsx";
+import { PRESS, TOOL, WAITING } from "./controls.tsx";
 
-/** A text box or a select of the admin: 34 pixels high, as large as a finger in the narrow layout (accounts.tsx). */
-const TOOL = "h-[34px] text-sm max-narrow:h-(--min-target) max-narrow:text-base";
 /** What a field is called, above it: small and grey, as the admin's forms have it (style.ts, `.field > span`). */
 const CAPTION = "w-full text-xs font-normal leading-normal text-muted-foreground";
-/** A button that saves nothing: the shared Button's quiet one in an ink frame, as the admin's links to a page with a form are (style.ts, `.press`). */
-const PRESS = "border-foreground font-bold";
 
 /** The categories to tick: at least one, which the server checks. */
 function CategoryBoxes({ categories, chosen, invalid }: { categories: readonly Category[]; chosen: readonly string[]; invalid?: boolean }) {
@@ -86,8 +82,9 @@ export function OfficialListing({ start }: { start: ListingStart }) {
   const [licence, setLicence] = useState(typed.licence);
   const action = "/admin/faces/list";
 
-  // Each notice takes the focus, so that it is read at once.
-  useLayoutEffect(() => { if (notice) alert.current?.focus(); }, [notice]);
+  // Each notice that follows a check takes the focus, so that it is read at once; the server's, on a page that is drawn, is read as an alert.
+  const drawn = useRef(false);
+  useLayoutEffect(() => { if (drawn.current && notice) alert.current?.focus(); drawn.current = true; }, [notice]);
   // The preview the server drew, with the picture that was chosen in it.
   useLayoutEffect(() => {
     if (!preview) return;
@@ -190,7 +187,7 @@ export function OfficialListing({ start }: { start: ListingStart }) {
         <p>這一段的每一項，包括圖檔，上架後都不能改。填錯了只能下架，用另一個代號重新上架一張。</p>
         <Text name="name" label={`名稱（最多 ${NAME_MOST} 個字）`} value={typed.name} invalid={wrong("name")} required maxLength={NAME_MOST} />
         <Text name="code" label={`代號（小寫英文、數字、連字號，最多 ${MAX_FACE_ID_LENGTH} 個字元；留空時，伺服器會在檢查時產生代號）`} value={typed.code} invalid={wrong("code")} maxLength={MAX_FACE_ID_LENGTH} />
-        <p className="field"><span>設計師</span>島民證明提供</p>
+        <p className="field"><span>設計師</span>{start.official}</p>
         <Field className="field gap-1">
           <FieldLabel htmlFor="listing-series" className={CAPTION}>系列（限島民證明提供的系列）</FieldLabel>
           <NativeSelect id="listing-series" name="series" defaultValue={typed.series} aria-invalid={wrong("series") || undefined} className={TOOL}>
@@ -248,11 +245,8 @@ export function OfficialListing({ start }: { start: ListingStart }) {
 
 /** The form that lists a face again: into the categories it is in still, or into those that are ticked. */
 export function Relist({ start }: { start: RelistStart }) {
-  const alert = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => { alert.current?.focus(); }, []);
   const choose = start.current.length === 0;
   return <form className="sections" method="post" action={`/admin/faces/${start.code}/relist`}>
-    {start.message && <Alert ref={alert} tabIndex={-1} className="wrong"><AlertDescription><p>{start.message}</p></AlertDescription></Alert>}
     <section className="panel">
       {choose ? <CategoryBoxes categories={start.categories} chosen={start.chosen} /> : <p>分類：{start.current.join("、")}</p>}
       <p><Button type="submit" size="sm" disabled={choose && start.categories.length === 0}>重新上架</Button></p>

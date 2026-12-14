@@ -8,6 +8,7 @@ import { RadioGroup, RadioGroupItem } from "iamreal-ui/radio-group.tsx";
 import { Textarea } from "iamreal-ui/textarea.tsx";
 import { useEffect, useState, type ReactNode } from "react";
 import type { Account, Current, Review, Selection, Setting } from "../src/admin/account-lookup.ts";
+import { WAITING } from "./controls.tsx";
 
 export function scope(setting: Setting | null) {
   return !setting ? "未設定" : setting.only === null ? "全部不顯示" : "只顯示一張";
@@ -123,8 +124,6 @@ type Props = {
   focus: () => void;
 };
 
-/** A button that cannot be pressed yet, as the admin draws one: grey words on the soft grey in a grey frame, not a faded red. */
-export const WAITING = "disabled:border disabled:border-line disabled:bg-accent disabled:text-muted-foreground disabled:opacity-100";
 
 export function OwnerRequest({ account, children, editing, focus }: Props) {
   const { busy, lock, update } = editing;

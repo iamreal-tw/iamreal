@@ -495,6 +495,8 @@ try {
   await loads(page, () => page.click('.catalog-title a'));
   const another = (): Promise<string> => page.eval<string>(`getComputedStyle(document.querySelector(".licence > .another")).display`);
   check((await another()) === "none", "nothing more is said of the licence that is chosen at first");
+  // The colour of the words is asked, not assumed: the form is not sent while none is chosen.
+  check(await page.eval<boolean>(`document.querySelector('#official-listing input[name="ink"]').matches(":invalid")`), "the form is not sent before the colour of the words is chosen");
   await page.click('[role=checkbox][value="sample"]');
   await page.type('input[name="name"]', "範例的卡面三");
   await page.type('input[name="code"]', "third");

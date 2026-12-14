@@ -8,6 +8,7 @@ import { NativeSelect, NativeSelectOption } from "iamreal-ui/native-select.tsx";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import type { GridFace, historyOf, ListingStart, RelistStart } from "../src/admin/faces-page.ts";
+import { PRESS, TOOL } from "./controls.tsx";
 import { OfficialListing, Relist } from "./official-listing.tsx";
 
 const states = { listed: "上架中", unlisted: "已下架", restricted: "限制重新上架", unknown: "狀態未知" };
@@ -23,10 +24,6 @@ type Item = typeof faces[number];
 const designers = new Map(faces.map(f => [designerId(f), designerName(f)]));
 const categories = new Map(faces.flatMap(f => f.categories.map(c => [c.code, c.name] as const)));
 const blank = { query: "", status: "", category: "", designer: "", order: "original" };
-/** A text box or a select of the admin: 34 pixels high, as large as a finger in the narrow layout (accounts.tsx). */
-const TOOL = "h-[34px] text-sm max-narrow:h-(--min-target) max-narrow:text-base";
-/** A button that saves nothing: the shared Button's quiet one in an ink frame, as the admin's links to a page with a form are (style.ts, `.press`). */
-const PRESS = "border-foreground font-bold";
 const gridPosition = "admin-faces-position";
 type Position = { filter: typeof blank; top: number; focus: string };
 
@@ -105,12 +102,12 @@ function Details({ face }: { face: Item }) {
   </>;
 }
 
-/** The details of a face, beside the grid and over it: a modal dialog (Radix), which Escape closes. Grid gives the focus back to the tile. */
+/** The details of a face, beside the grid and over it: a modal dialog (Radix), which Escape or 關閉 closes, as the native one did, and not a click beside it. Grid gives the focus back to the tile. */
 function Panel({ face, close }: { face?: Item; close: () => void }) {
   return <Dialog open onOpenChange={open => { if (!open) close(); }}>
-    <DialogContent id="details-panel" aria-labelledby="face-title" aria-describedby={undefined} onCloseAutoFocus={e => e.preventDefault()}>
+    <DialogContent id="details-panel" aria-describedby={undefined} onCloseAutoFocus={e => e.preventDefault()} onInteractOutside={e => e.preventDefault()}>
       <header className="flex items-center justify-between">
-        <DialogTitle id="face-title">卡面詳情</DialogTitle>
+        <DialogTitle>卡面詳情</DialogTitle>
         <Button type="button" variant="outline" size="sm" className={PRESS} onClick={close}>關閉</Button>
       </header>
       {face ? <Details face={face} /> : <Alert><AlertDescription><p>找不到這張卡面。</p></AlertDescription></Alert>}

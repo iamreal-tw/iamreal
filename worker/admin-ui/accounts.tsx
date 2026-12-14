@@ -9,7 +9,8 @@ import { createRoot } from "react-dom/client";
 
 import { type Account, type Current, type Row, lookupName } from "../src/admin/account-lookup.ts";
 
-import { type Editing, OwnerRequest, scope, WAITING } from "./owner-request.tsx";
+import { WAITING } from "./controls.tsx";
+import { type Editing, OwnerRequest, scope } from "./owner-request.tsx";
 
 function useAccounts<T>(query: string) {
   const [result, setResult] = useState<T | "loading" | "invalid" | "failed">("loading");
