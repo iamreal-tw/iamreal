@@ -578,7 +578,11 @@ jobs:
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.android != 'false')
     runs-on: ubuntu-24.04
     # Rebuilding the circuits and running Gradle without caches can take over 30 minutes.
-    timeout-minutes: 45
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        pair: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -751,20 +755,53 @@ jobs:
           HIT_GMP_X86_64: ${{ steps.native-gmp-x86_64.outcome == 'success' && steps.native-gmp-x86_64.outputs.cache-hit == 'true' }}
           HIT_WITNESS_X86_64: ${{ steps.native-witness-x86_64.outcome == 'success' && steps.native-witness-x86_64.outputs.cache-hit == 'true' }}
         run: python3 android/native-cache.py prepare "$RUNNER_TEMP/android-native-restore" "$RUNNER_TEMP/card-proof"
+      - name: Snapshot dependency caches before the paired builds
+        run: |
+          mkdir "$RUNNER_TEMP/baseline"
+          if [ -d device-core/target ]; then cp -a device-core/target "$RUNNER_TEMP/baseline/"; fi
+          if [ -d "$HOME/.gradle" ]; then cp -a "$HOME/.gradle" "$RUNNER_TEMP/baseline/"; fi
       - name: gradlew build
+        working-directory: android
+        env:
+          IAMREAL_GRADLE_CACHE_WRITE: "true"
+          GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
+          IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
+          IAMREAL_ANDROID_NATIVE_INPUTS: ${{ steps.native-inputs.outcome == 'success' && steps.native-inputs.outputs.directory || '' }}
+        run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon build :app:lintRelease :app:lintTrial -x :app:test --build-cache --init-script ci-cache.init.gradle
+      - name: Compare cold outputs and reset project and dependency state
+        working-directory: android
+        run: |
+          python3 compare-gradle.py build "$RUNNER_TEMP/cold"
+          cd "$RUNNER_TEMP/gradle-build"
+          tar -cf - -- [0-9a-f]??????????????????????????????? | zstd -T0 -1 | wc -c
+          du -sh .
+          cd "$GITHUB_WORKSPACE"
+          rm -rf android/.gradle android/build android/app/build android/.kotlin device-core/target "$HOME/.gradle"
+          if [ -d "$RUNNER_TEMP/baseline/target" ]; then mv "$RUNNER_TEMP/baseline/target" device-core/; fi
+          if [ -d "$RUNNER_TEMP/baseline/.gradle" ]; then mv "$RUNNER_TEMP/baseline/.gradle" "$HOME/"; fi
+      - name: warm gradlew build
         working-directory: android
         env:
           GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
           IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
           IAMREAL_ANDROID_NATIVE_INPUTS: ${{ steps.native-inputs.outcome == 'success' && steps.native-inputs.outputs.directory || '' }}
-        run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon build :app:lintRelease :app:lintTrial -x :app:test
+        run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon build :app:lintRelease :app:lintTrial -x :app:test --build-cache --init-script ci-cache.init.gradle
+      - name: Verify identical results
+        working-directory: android
+        run: |
+          python3 compare-gradle.py build "$RUNNER_TEMP/warm"
+          diff -u "$RUNNER_TEMP/cold" "$RUNNER_TEMP/warm"
 
   # The JVM tests need the host JNI library and the same circuit assets as the app.
   android-jvm:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.android != 'false')
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        pair: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -857,12 +894,40 @@ jobs:
       - name: Rebuild and check the G2 and G3 circuit artifacts
         if: steps.circuit-artifacts.outcome != 'success'
         run: if [ -d "$RUNNER_TEMP/circuit-artifact-cache" ] && [ ! -L "$RUNNER_TEMP/circuit-artifact-cache" ]; then chmod -R u+w "$RUNNER_TEMP/circuit-artifact-cache" || true; fi; rm -rf -- "$RUNNER_TEMP/circuit-artifact-cache" || true; circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"
+      - name: Snapshot dependency caches before the paired builds
+        run: |
+          mkdir "$RUNNER_TEMP/baseline"
+          if [ -d device-core/target ]; then cp -a device-core/target "$RUNNER_TEMP/baseline/"; fi
+          if [ -d "$HOME/.gradle" ]; then cp -a "$HOME/.gradle" "$RUNNER_TEMP/baseline/"; fi
       - name: gradlew test
+        working-directory: android
+        env:
+          IAMREAL_GRADLE_CACHE_WRITE: "true"
+          GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
+          IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
+        run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon :app:test --build-cache --init-script ci-cache.init.gradle
+      - name: Compare cold outputs and reset project and dependency state
+        working-directory: android
+        run: |
+          python3 compare-gradle.py test "$RUNNER_TEMP/cold"
+          cd "$RUNNER_TEMP/gradle-build"
+          tar -cf - -- [0-9a-f]??????????????????????????????? | zstd -T0 -1 | wc -c
+          du -sh .
+          cd "$GITHUB_WORKSPACE"
+          rm -rf android/.gradle android/build android/app/build android/.kotlin device-core/target "$HOME/.gradle"
+          if [ -d "$RUNNER_TEMP/baseline/target" ]; then mv "$RUNNER_TEMP/baseline/target" device-core/; fi
+          if [ -d "$RUNNER_TEMP/baseline/.gradle" ]; then mv "$RUNNER_TEMP/baseline/.gradle" "$HOME/"; fi
+      - name: warm gradlew test
         working-directory: android
         env:
           GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
           IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
-        run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon :app:test
+        run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon :app:test --build-cache --init-script ci-cache.init.gradle
+      - name: Verify identical results
+        working-directory: android
+        run: |
+          python3 compare-gradle.py test "$RUNNER_TEMP/warm"
+          diff -u "$RUNNER_TEMP/cold" "$RUNNER_TEMP/warm"
 
   # The required Android check uses the same path decision as both parts.
   android:

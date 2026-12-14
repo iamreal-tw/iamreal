@@ -667,7 +667,7 @@ test("the Android check builds all APKs and runs lint and JVM tests in their two
     const gradle = stepsOf(C, job).find((step) => step.name === name);
     assert.ok(gradle);
     assert.equal(gradle["working-directory"], "android");
-    assert.equal(gradle.run, `JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon ${args}`);
+    assert.equal(gradle.run, `JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon ${args} --build-cache --init-script ci-cache.init.gradle`);
     assert.equal(gradle.if, undefined);
     assert.equal(gradle["continue-on-error"], undefined);
   }

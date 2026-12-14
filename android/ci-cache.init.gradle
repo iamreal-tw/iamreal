@@ -1,0 +1,20 @@
+// Only the CI builds that pass --init-script use this directory. Never put
+// task outputs in the separately archived Gradle dependency cache.
+settingsEvaluated { settings ->
+    settings.buildCache.local {
+        directory = new File(System.getenv('RUNNER_TEMP'), 'gradle-build')
+        push = System.getenv('IAMREAL_GRADLE_CACHE_WRITE') == 'true'
+    }
+}
+
+beforeProject { project ->
+    project.tasks.configureEach { task ->
+        // Restrict the plugin's cacheable tasks. Never opt a task into caching.
+        if (!(task.name ==~ /compile.*Kotlin|dexBuilder.*|merge.*Dex.*|minify.*WithR8/)) {
+            task.outputs.doNotCacheIf('Only reuse compilation outputs in CI') { true }
+        }
+        if (task instanceof Test || task.name ==~ /(?i).*lint.*|check.*/) {
+            task.outputs.upToDateWhen { false }
+        }
+    }
+}
