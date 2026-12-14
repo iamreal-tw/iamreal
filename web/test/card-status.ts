@@ -20,7 +20,7 @@ export interface CardStatusCase {
 
 export type StatusRow =
   | { platform: string; known: true; current: ReadSlot["current"]; last_declared: ReadSlot["lastDeclared"]; switch_count: number; switches_left: number }
-  | { platform: string; known: false; current: string };
+  | { platform: string; known: false; current: string | { commitment: string } };
 
 /** The result of a case, in the vectors' spelling. */
 export type CardStatusResult =
@@ -59,7 +59,7 @@ export async function cardStatusResult(c: CardStatusCase): Promise<CardStatusRes
     known_platforms: status.tablePlatforms,
     rows: status.slots.map((s) =>
       s.row === null
-        ? { platform: s.platform, known: false as const, current: s.current! }
+        ? { platform: s.platform, known: false as const, current: s.currentRedacted ? s.lastDeclared! : s.current! }
         : { platform: s.platform, known: true as const, current: state.slots.get(s.platform)?.current ?? null, last_declared: s.lastDeclared, switch_count: s.switchCount, switches_left: s.switchesLeft },
     ),
   };

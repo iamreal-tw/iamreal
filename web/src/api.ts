@@ -280,6 +280,13 @@ export interface CardStateResponse extends CardState {
    */
   kept: Account[];
   /**
+   * The accounts redacted on platforms the device does not know, with the
+   * commitment the server sent, in ascending order of platform. No list can
+   * carry them: the device stops (spec/list-consequence.md, "Reading the
+   * card's state").
+   */
+  redactedUnknown: { platform: string; commitment: string }[];
+  /**
    * The server's count of the card's valid records dated `lastCardProof`, 0
    * without one, and the most records of one card it writes with one date
    * (docs/api/card-proof.md, `card-state`). Not items of the record rules:
@@ -306,7 +313,8 @@ export interface CardStateResponse extends CardState {
  *     `switch_count` an integer from 0 to 5. A platform of the table
  *     without an entry is not offered (it is not in `slots`).
  *   - An entry of a platform the device does not know: with `current` null,
- *     ignored; with `current` set, kept as it is if the platform ID and the
+ *     ignored; with `current` a commitment (and a last card proof), redacted
+ *     (`redactedUnknown`); with `current` set, kept as it is if the platform ID and the
  *     account pass the checks every platform satisfies
  *     (protocol/src/username-format.ts), otherwise the answer is not read.
  *     An entry that is not an object, or has no `current`, is not read.
@@ -359,19 +367,23 @@ export async function requestCardState(fetchFn: Fetch, scopeString: string, scop
     slots.set(row.platform, slot);
   }
   const kept: Account[] = [];
+  const redactedUnknown: CardStateResponse["redactedUnknown"] = [];
   for (const id of Object.keys(entries).sort()) {
     if (known.has(id)) continue;
     const e = entries[id];
     if (!isObject(e) || !("current" in e)) bad();
     const current = (e as Record<string, unknown>).current;
     if (current === null) continue;
-    if (isPlatformId(id) && isObject(current) && isDeclaredValue(current) && lastCardProof !== null) throw new ServerError("unknown_redacted_platform", 200, null);
+    if (isPlatformId(id) && isObject(current) && isDeclaredValue(current) && lastCardProof !== null) {
+      redactedUnknown.push(Object.freeze({ platform: id, commitment: current.commitment }));
+      continue;
+    }
     if (!isPlatformId(id) || !isAnyUsername(current)) bad();
     // An account means a valid record of the card.
     if (lastCardProof === null) bad();
     kept.push(Object.freeze({ platform: id, username: current as string }));
   }
-  return { lastCardProof, proofsOnLastDate, dailyLimit, slots, kept, count: b.count as number };
+  return { lastCardProof, proofsOnLastDate, dailyLimit, slots, kept, redactedUnknown, count: b.count as number };
 }
 
 /** The fields of a record except `seq` (spec/record.md). */

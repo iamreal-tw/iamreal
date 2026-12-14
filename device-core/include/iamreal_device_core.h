@@ -41,6 +41,7 @@ extern "C" {
 /* The bytes passed in are not what the function reads. */
 #define IDC_ERR_INPUT 2
 #define IDC_ERR_SALT 5
+/* 6 was taken out in version 9 and is not used again. */
 /* The core failed: a panic, or the prover failed. */
 #define IDC_ERR_INTERNAL 3
 /* The session has not passed the checks this function needs first. */
@@ -148,7 +149,9 @@ int32_t idc_list_consequence(const uint8_t *platforms_json, size_t platforms_jso
  * state, as shown"): JSON in *out.
  *
  * platforms_json, card_state_json, known_platforms_json and now are those
- * of idc_list_consequence, and are read the same way.
+ * of idc_list_consequence, and are read the same way, except that a state
+ * with a redacted current on a platform the device does not know is read
+ * here (its row below) and refused there.
  *
  * *out is:
  *   {"last_card_proof":"2026-11-04","days_since":12,"daily_limit":false,

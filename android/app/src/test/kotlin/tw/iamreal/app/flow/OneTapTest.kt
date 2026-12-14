@@ -159,8 +159,7 @@ class OneTapTest : VectorCardProofFixture() {
             val server = server()
             val state = when (platform) {
                 "threads" -> stateWith("alice")
-                "elsewhere" -> stateWith("alice", elsewhere)
-                "both" -> stateWith("alice", elsewhere)
+                "elsewhere", "both" -> stateWith("alice", elsewhere)
                 // A commitment is lowercase.
                 else -> stateWith("alice", elsewhere.replace("ab", "AB"))
             }.let { if (platform == "elsewhere") it else it.replace("\"alice\"", commitment) }
@@ -171,14 +170,14 @@ class OneTapTest : VectorCardProofFixture() {
             val pin = typed()
             val stop = stopOf { f.signBoth(pin, alice, events) }
             val code = mapOf("threads" to "redacted_current", "unreadable" to "server").getOrDefault(platform, "unknown_redacted_platform")
-            assertEquals(code, stop.code, platform)
+            assertEquals(platform, code, stop.code)
             when (platform) {
                 "threads" -> threadsStop = stop.values
                 // The Threads the core read, for hiding the receipt: the card and the switches left, as when only Threads is redacted.
-                "both" -> assertEquals(requireNotNull(threadsStop), stop.values)
+                "both" -> assertEquals(platform, requireNotNull(threadsStop), stop.values)
                 // Nothing of Threads: the receipt stays as it is.
-                "elsewhere" -> assertEquals(emptyMap<String, String>(), stop.values)
-                else -> assertEquals(mapOf("code" to "malformed_response"), stop.values)
+                "elsewhere" -> assertEquals(platform, emptyMap<String, String>(), stop.values)
+                else -> assertEquals(platform, mapOf("code" to "malformed_response"), stop.values)
             }
             if (code == "unknown_redacted_platform") {
                 val copy = Copy(File(System.getProperty("iamreal.copy"), "card-proof.json").readText())

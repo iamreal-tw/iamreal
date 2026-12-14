@@ -54,6 +54,7 @@ pub const IDC_ERR_INTERNAL: i32 = 3;
 pub const IDC_ERR_REFUSED: i32 = 4;
 /// Device account randomness was missing, all zero or repeated within a list.
 pub const IDC_ERR_SALT: i32 = 5;
+// 6 was taken out in version 9 and is not used again.
 
 /// The production log.
 pub const IDC_PROOF_LOG_PRODUCTION: u32 = 0;
@@ -535,7 +536,9 @@ pub unsafe extern "C" fn idc_list_consequence(
 /// as shown"): JSON in `*out`.
 ///
 /// `platforms_json`, `card_state_json`, `known_platforms_json` and `now`
-/// are those of [`idc_list_consequence`], and are read the same way.
+/// are those of [`idc_list_consequence`], and are read the same way, except
+/// that a state with a redacted current on a platform the device does not
+/// know is read here (its row below) and refused there.
 ///
 /// ```text
 /// {"last_card_proof":"2026-11-04","days_since":12,"daily_limit":false,
