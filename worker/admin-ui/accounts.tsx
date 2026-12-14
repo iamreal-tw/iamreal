@@ -91,9 +91,11 @@ function Panel({ username, close, editing }: {
   // result). A narrow window makes it modal itself: everything else on the page is inert.
   useEffect(() => {
     if (!narrow) return;
+    // When the panel opens in a narrow window, Radix has not put it on the page yet: it comes after, and is not inert.
     const others = [...document.body.children].filter(element => !element.contains(panel.current));
     for (const element of others) element.setAttribute("inert", "");
-    if (!panel.current!.contains(document.activeElement)) title.current!.focus({ preventScroll: true });
+    // Already open, the focus may be in the list that just went inert; opening, onOpenAutoFocus moves it.
+    if (panel.current && !panel.current.contains(document.activeElement)) title.current!.focus({ preventScroll: true });
     return () => { for (const element of others) element.removeAttribute("inert"); };
   }, [narrow]);
   return <Dialog open modal={false} onOpenChange={open => { if (!open) close(); }}>
