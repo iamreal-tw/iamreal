@@ -1,4 +1,4 @@
-// shadcn/ui new-york-v4 alert.tsx (README.md): the classes as they are, on the sites' theme (theme.css).
+// shadcn/ui new-york-v4 alert.tsx (README.md): the classes as they are but for the changes README.md lists, on the sites' theme (theme.css).
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "./cn.ts"

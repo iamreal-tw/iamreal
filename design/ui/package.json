@@ -3,8 +3,21 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./alert.tsx": "./src/alert.tsx",
+    "./badge.tsx": "./src/badge.tsx",
     "./button.tsx": "./src/button.tsx",
+    "./checkbox.tsx": "./src/checkbox.tsx",
+    "./dialog.tsx": "./src/dialog.tsx",
+    "./field.tsx": "./src/field.tsx",
     "./input-group.tsx": "./src/input-group.tsx",
+    "./label.tsx": "./src/label.tsx",
+    "./native-select.tsx": "./src/native-select.tsx",
+    "./radio-group.tsx": "./src/radio-group.tsx",
+    "./separator.tsx": "./src/separator.tsx",
+    "./sidebar.tsx": "./src/sidebar.tsx",
+    "./textarea.tsx": "./src/textarea.tsx",
+    "./cn.ts": "./src/cn.ts",
+    "./tailwind.ts": "./tailwind.ts",
     "./jsx.ts": "./jsx.ts"
   },
   "scripts": {
@@ -19,6 +32,7 @@
     "@types/react": "19.3.3",
     "esbuild": "0.28.2",
     "react": "19.3.1",
+    "tailwindcss": "4.3.5",
     "typescript": "7.0.2"
   },
   "dependencies": {

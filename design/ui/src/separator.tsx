@@ -1,4 +1,4 @@
-// shadcn/ui new-york-v4 separator.tsx (README.md): the classes as they are, on the sites' theme (theme.css).
+// shadcn/ui new-york-v4 separator.tsx (README.md): the classes as they are but for the changes README.md lists, on the sites' theme (theme.css).
 "use client"
 
 import * as React from "react"
