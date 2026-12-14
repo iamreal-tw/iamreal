@@ -1396,7 +1396,7 @@ describe("the pages of faces", () => {
   before(() => readyFaces("GET /admin/faces"));
 
   test("checking an official face previews it without publishing, and confirmation binds the checked fields", async (t) => {
-    // The proof log's daily run writes to the bucket by itself when its alarm rings: held for the test, after the run that is due, the snapshots show only what the face check wrote (#1741).
+    // The proof log's daily run writes to the bucket by itself when its alarm rings: held for the test, after the run that is due, nothing the proof log writes changes the snapshots (#1741).
     await worker.proofLog.holdAlarm(true);
     t.after(() => worker.proofLog.holdAlarm(false));
     await worker.proofLog.runAlarm();
