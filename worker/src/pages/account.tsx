@@ -27,14 +27,11 @@ function accountName(account: string): ReactElement {
   return <span className={account.length > LONG_ACCOUNT ? "account long" : "account"}>{`@${account}`}</span>;
 }
 
-function noCards(owner: CardsOfAccount["owner"]): ReactElement {
+/** No card gives its place to the account: on its page, and on the page of its settings when there is no card to choose. */
+export function noCards(owner: CardsOfAccount["owner"]): ReactElement {
   return owner === undefined
     ? <><p className="count">現在沒有島民證明寫著這個帳號。</p>{"\n"}<p className="small">名稱要和 Threads 上的完全相同。</p></>
     : <p className="count">目前沒有可顯示的島民證明。</p>;
-}
-
-export function noAccountCards(owner: CardsOfAccount["owner"]): Promise<Html> {
-  return fromReact(noCards(owner));
 }
 
 /** The heading and what the account's owner has set, if anything: the top of both layouts. */

@@ -2,29 +2,29 @@
 // the account is approved, the page of one work, and the page that submits
 // it. Their words are design/copy/studio.md's ("核准之後", "一件作品", "送審",
 // "作品的錯誤訊息"), line for line (test/copy.test.ts).
+import { createElement } from "react";
 import contract from "../../design/face-contract.json" with { type: "json" };
-import { CHECK_ACCOUNTS, CONTRAST_LEAST, WORD_BLOCKS, checkWords, contrastShown, leastOf, tooFaint } from "../../worker/src/face-check.ts";
+import { CHECK_ACCOUNTS, CONTRAST_LEAST, WORD_BLOCKS, contrastShown, leastOf, tooFaint } from "../../worker/src/face-check.ts";
 import { SHADE_LEVELS } from "../../worker/src/face-shade.ts";
-import { FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, NAME_MOST, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH, threadsFormat } from "../../worker/src/face-list.ts";
-import { IMAGE_HEIGHT, IMAGE_WIDTH, type WordBlock } from "../../worker/src/pages/card-image.ts";
+import { FACE_HEIGHT, FACE_WIDTH, NAME_MOST } from "../../worker/src/face-list.ts";
+import type { WordBlock } from "../../worker/src/pages/card-image.ts";
 import { Html, html } from "../../worker/src/pages/html.ts";
-import { CARD_VIEW, proofCard } from "../../worker/src/pages/proof-card.ts";
+import { fromReact } from "../../worker/src/pages/react.ts";
 import type { PngRefusal } from "../../worker/src/png-read.ts";
 import type { FaceProof, ListedTopics, ListingStatus } from "../../worker/src/studio-listing.ts";
-import type { Account, Listed } from "./account.ts";
-import { BATCH_UPLOAD_COPY as BATCH } from "./batch-upload-copy.ts";
 import { holdNotice } from "./hold-notice.ts";
 import { GUIDELINE_RULES } from "./guidelines.ts";
-import { PREVIEW_FACES } from "./guidelines-picture.ts";
-import { GUIDELINES_LINK, HOME_MARK, page } from "./pages.ts";
+import { GUIDELINES_LINK, page } from "./pages.ts";
 import { minuteOf } from "./review/pages.ts";
-import { faceOf, previewFrames } from "./picture.ts";
+import { previewFrames } from "./picture.ts";
 import { SOURCE_IMAGE_COPY } from "./source-image-script.ts";
 import { type StudioSetting, facePageAddress } from "./setting.ts";
 import { listedWorkPage } from "./listed-work-page.ts";
-import { type PublicationTerms, TERMS, TERMS_SHA256 } from "./terms.ts";
+import { Withdraw } from "./controls.tsx";
+import { CHECK_BUTTONS, MAX_MIB, UploadForm, appearanceName, nameOf, previews, workBench } from "./work-editor.tsx";
+import { type PublicationTerms, TERMS } from "./terms.ts";
 import { subjectBoxes, TOPIC_MESSAGES } from "./subject-boxes.ts";
-import { APPEARANCES, CURATION_DIRECTION, type Appearance, appearanceOf, completeCheck, firstAppearance, type Missing, allowedSubjects, listedTopics, type Topics, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf, wordsForAppearance } from "./work.ts";
+import { APPEARANCES, CURATION_DIRECTION, type Appearance, appearanceOf, completeCheck, firstAppearance, type Missing, allowedSubjects, listedTopics, type Topics, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, mayChange, missingOf } from "./work.ts";
 
 export const CONFIRM_RIGHTS = "我確認有權投稿和授權這件作品";
 export const AGREE_TO_TERMS = "我已閱讀並同意卡面投稿及授權條款";
@@ -47,7 +47,6 @@ const PUBLICATION_SUMMARY = [
   "你可以自行下架。下架時本次授權終止，我們會保留私有圖檔。重新上架須重新授權。下架前已合法分享的內容通常不受影響。因侵權、個人資料相關問題或法律要求而下架時，我們會依實際情況處理。",
 ];
 
-const MAX_MIB = FACE_MOST_BYTES / (1024 * 1024);
 const pictureRefusalRules: Readonly<Partial<Record<WorkProblem, readonly string[]>>> = {
   ...contract.pngRefusals,
   ...contract.uploadRefusals,
@@ -94,32 +93,8 @@ export function problemOf(setting: StudioSetting, problem: WorkProblem | null): 
   return html`<p class="problem" role="alert"${rules.length === 0 ? "" : html` data-guideline-rules="${rules.join(" ")}"`}>${before}${after === undefined ? "" : html`<a href="https://${setting.site}/privacy">隱私權說明</a>${after}`}</p>`;
 }
 
-/** Where the template for a face's artist is (design/face-template/, #724): the PSD to be downloaded, and the directory with the other files and what they are. */
-export const TEMPLATE = {
-  psd: "https://github.com/iamreal-tw/iamreal/raw/main/design/face-template/face-template.psd",
-  all: "https://github.com/iamreal-tw/iamreal/tree/main/design/face-template",
-} as const;
-
-/** The field that takes a picture. `id` tells two of a page apart. */
-const pictureField = (id: string): Html => html`<label for="${id}">圖檔</label>
-<input id="${id}" name="picture" type="file" accept="image/png" required aria-describedby="${id}-note">
-<p class="note" id="${id}-fallback" hidden>${SOURCE_IMAGE_COPY.unsupported}</p>
-<p class="note" id="${id}-note">PNG，寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素，最大 ${MAX_MIB} MiB，建議使用 sRGB。圖檔不含卡上的字和記號，也不切圓角。</p>`;
-
-const convertedPicture = (id: string, confirm: string): Html => html`<div id="${id}" class="converted-picture" hidden>
-<figure>
-<img alt="" width="${FACE_WIDTH}" height="${FACE_HEIGHT}">
-<figcaption role="status"></figcaption>
-</figure>
-<button type="button" data-picture-confirm>${confirm}</button>
-<button type="button" class="quiet" data-picture-cancel>${SOURCE_IMAGE_COPY.cancel}</button>
-</div>`;
-
 /** A day as the pages write it: Taiwan's (UTC+8, no summer time). */
 const dayOf = (time: number): string => new Date(time + 8 * 60 * 60 * 1000).toISOString().slice(0, 10);
-
-/** What a work is called while it has no name. */
-export const nameOf = (work: Work): string => (work.name === "" ? "還沒有名稱的作品" : work.name);
 
 export const submissionTitle = (work: Work, publish: boolean): string => `${publish ? "發布" : "送審"}：${nameOf(work)}`;
 
@@ -161,56 +136,20 @@ ${work.reasonRules.includes(CURATION_DIRECTION) ? html`<p class="reason">這件�
 ${work.reason === null ? "" : html`<p class="reason">${work.reason}</p>`}`;
 }
 
-export function uploadForm(setting: StudioSetting, full: boolean, batch = false): Html {
-  return html`<p>上傳之後，你會看到卡面配上字的預覽，以及卡上的字是否讀得清楚的檢查結果。</p>
-${full ? "" : html`<form id="new-picture-form" method="post" action="/works" enctype="multipart/form-data">
-${batch ? html`<div class="upload-drop" data-upload-drop>` : ""}
-${pictureField("picture")}
-${batch ? html`<p class="note" data-upload-hint hidden>${BATCH.drop}</p></div>` : ""}
-<div data-single-upload>
-<button type="submit">上傳</button>
-<p class="note picture-message" id="new-picture-status" role="status"></p>
-<p class="problem picture-message" id="new-picture-error" role="alert"></p>
-${convertedPicture("new-picture-preview", SOURCE_IMAGE_COPY.upload)}
-</div>
-${batch ? html`<div data-batch-upload hidden>
-<div class="upload-actions">
-<p class="note" data-upload-quota role="status" tabindex="-1"></p>
-<button type="submit" data-upload-submit disabled>${BATCH.submit}</button>
-</div>
-<p class="problem" data-upload-warning role="status" tabindex="-1"></p>
-<p data-upload-summary role="status" tabindex="-1"></p>
-<ol class="upload-queue"></ol>
-<template id="upload-full-problem">${problemOf(setting, "studio_full")}</template>
-<template id="upload-row">
-<li>
-<div class="upload-thumbnail"><img alt="" hidden></div>
-<div class="upload-info">
-<label><input type="checkbox" disabled><span data-filename></span></label>
-<p class="note" data-size></p>
-<p data-result role="status"></p>
-</div>
-<div class="upload-row-actions">
-<button type="button" data-confirm-conversion class="quiet" hidden>${BATCH.confirm}</button>
-<a data-open-draft hidden>${BATCH.open}</a>
-<button type="button" data-remove-upload class="quiet">${BATCH.remove}</button>
-</div>
-</li>
-</template>
-</div>` : ""}
-</form>`}
-<p>還沒開始畫？請下載樣板：<a href="${TEMPLATE.psd}">分層的 PSD</a>、<a href="${TEMPLATE.all}">其他格式和說明</a></p>
-`;
-}
+/** The form that uploads a work (work-editor.tsx), as a piece of a page. */
+const uploadForm = (setting: StudioSetting, full: boolean, batch = false): Promise<Html> =>
+  fromReact(createElement(UploadForm, { full, batch, fullProblem: batch ? problemOf(setting, "studio_full") : undefined }));
 
 /** The compact list in the editor. */
-function workList(setting: StudioSetting, works: readonly Work[], problem: WorkProblem | null, selected: string, statuses: ReadonlyMap<string, WallStatus> = new Map()): Html {
+async function workList(setting: StudioSetting, works: readonly Work[], problem: WorkProblem | null, selected: string, statuses: ReadonlyMap<string, WallStatus> = new Map()): Promise<Html> {
   const [listed, others] = [works.filter((w) => w.state === "listed"), works.filter((w) => w.state !== "listed")];
   const full = !hasNewPictureForm(works);
+  const withdraws = new Map(await Promise.all(works.filter((w) => w.state === "in_review")
+    .map(async (w) => [w.id, await fromReact(createElement(Withdraw, { work: w }))] as const)));
   const list = (these: readonly Work[]): Html => html`<ul class="works">
 ${these.map((w) => html`<li><a href="/works/${w.id}"${new Html(w.id === selected ? ' aria-current="page"' : "")}><img src="/works/${w.id}/thumbnail.png" alt="" width="180" height="114" loading="lazy"><span>${nameOf(w)}</span></a>
 <p class="note work-state">${listingState(w, statuses.get(w.id))}</p>
-${w.state === "in_review" ? withdrawForm(w) : new Html("")}</li>`)}
+${withdraws.get(w.id) ?? new Html("")}</li>`)}
 </ul>`;
   const uploadProblem = problemOf(setting, full ? "works" : problem);
   const library = html`
@@ -230,7 +169,7 @@ ${list(works)}
   return html`${PHONE_NOTE}
 ${library}
 <div class="desktop-only">${uploadProblem}
-<details class="work-upload"><summary>上傳卡面</summary>${uploadForm(setting, full)}</details>
+<details class="work-upload"><summary>上傳卡面</summary>${await uploadForm(setting, full)}</details>
 </div>
 <p>${GUIDELINES_LINK} · <a href="/account">帳號</a></p>`;
 }
@@ -262,17 +201,8 @@ export const notYetListedCount = (works: readonly Work[]): number => works.filte
 
 export const hasNewPictureForm = (works: readonly Work[]): boolean => notYetListedCount(works) < WORKS_MOST;
 
-/** A submission can be withdrawn even at phone widths. */
-const withdrawForm = (work: Work): Html => html`<form method="post" action="/works/${work.id}/withdraw">
-<input type="hidden" name="revision" value="${work.revision}">
-<button type="submit" class="quiet">撤回</button>
-</form>
-<p class="note desktop-only">要刪除這件作品，請先撤回，再刪除草稿。</p>
-<p class="note phone-only">要刪除這件作品，請先撤回，再用電腦刪除草稿。</p>`;
-
 const BLOCKS: Readonly<Record<WordBlock, string>> = { mark: "左上角記號裡的台灣島", name: "左上角的「島民證明」", ordinal: "右上角的「第 N 張」", signed: "右上角的日期", say: "帳號名稱上方的那一句話", account: "帳號名稱" };
 
-const appearanceName = (appearance: Appearance) => appearance === "ink" ? "墨色字" : `白字・${SHADE_LEVELS[appearance].label}`;
 
 function contrastTable(work: Work): Html {
   return html`<table class="note">
@@ -285,7 +215,7 @@ ${CHECK_ACCOUNTS.map(account => {
     const ratio = `${contrastShown(result.contrast)}:1`;
     if (result.contrast >= CONTRAST_LEAST) return html`<td>${ratio}</td>`;
     const which = account === CHECK_ACCOUNTS[0] ? "short" : "long";
-    return html`<td><button type="button" class="link" disabled data-jump="${which}" data-block="${block}" aria-label="查看 @${account} 的預覽，${BLOCKS[block]}，對比 ${ratio}">${ratio}</button></td>`;
+    return html`<td><button type="button" data-slot="button" class="${CHECK_BUTTONS.jump}" disabled data-jump="${which}" data-block="${block}" aria-label="查看 @${account} 的預覽，${BLOCKS[block]}，對比 ${ratio}">${ratio}</button></td>`;
   })}</tr>`)}
 </tbody>
 </table>`;
@@ -296,7 +226,7 @@ function contrastHelp(work: Work): Html {
   const choice = measurements && firstAppearance(measurements);
   if (!measurements || choice == null) return html`<p>${WORK_PROBLEMS.measurement}</p>`;
   return tooFaint(measurements[choice]).length === 0
-    ? html`<p><button type="button" hidden data-apply="${choice}">套用${appearanceName(choice)}</button></p>`
+    ? html`<p><button type="button" data-slot="button" class="${CHECK_BUTTONS.apply}" hidden data-apply="${choice}">套用${appearanceName(choice)}</button></p>`
     : html`<p>五種組合的對比都不足。你可以先儲存草稿。請參考紅框的位置修改圖案，再換圖。對比達到門檻後才能送審。</p>`;
 }
 
@@ -371,128 +301,9 @@ ${manualRules.map((rule) => html`<li>${ruleLink(rule)}</li>`)}
 </ol>`;
 }
 
-const PREVIEW_CONTEXTS = [
-  ["standard", "標準卡"],
-  ["desktop", "網頁桌機"],
-  ["phone", "網頁手機"],
-  ["link", "連結預覽圖"],
-  ["small", "選卡面的小卡"],
-] as const;
-
-/** The mark belongs to the displayed crop, outside the picture, card and contrast frames. */
-export function markedPreview(content: Html, classes: string): Html {
-  return html`<div class="marked-preview ${classes}">${content}<span class="preview-band"><span class="preview-mark">預覽</span></span></div>`;
-}
-
-function smallCardPreview(work: Work, at: string): Html {
-  const thumb = (path: string, name: string, current = false): Html =>
-    markedPreview(html`<img src="${path}" alt="${name}" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}" loading="lazy"${current ? html` class="current-face"` : ""}>`, "preview-thumbnail");
-  return html`<div data-preview-part="small" hidden>
-<p class="note">選卡面的清單裡，你的卡面會和其他卡面並排，大約這麼大</p>
-<div class="preview-thumbnails">
-${PREVIEW_FACES.map(({ code, name }) => thumb(`/guidelines/lily.png?artwork=${code}`, name))}
-${thumb(`${at}/thumbnail.png?picture=${work.pictureVersion}`, nameOf(work), true)}
-</div>
-<p class="note">網頁的留言旁會顯示這種裁切後的小卡。</p>
-${markedPreview(html`<img src="${at}/copy.png?picture=${work.pictureVersion}" alt="${nameOf(work)}" loading="lazy">`, "preview-comment-face")}
-</div>`;
-}
-
-/** Keep the two measurement accounts even when previewing a different signature. */
-function previewAccounts(owner: string | null) {
-  const [short, long] = CHECK_ACCOUNTS;
-  const choices = [
-    { which: "short", account: short, label: `短的帳號（@${short}）` },
-    { which: "long", account: long, label: `${long.length} 個字元的帳號（Threads 帳號的長度上限）` },
-  ] as const;
-  return owner && owner !== short && owner !== long
-    ? [{ which: "owner" as const, account: owner, label: `@${owner}` }, ...choices]
-    : choices;
-}
-
-/** Review shows the fixed PNGs together. Designers can also select their own signature without script. */
-export function previews(work: Work, at: string, { switchable = false, live = false, owner = null }: {
-  switchable?: boolean; live?: boolean; owner?: string | null;
-} = {}): Html {
-  const [short, long] = CHECK_ACCOUNTS;
-  const accounts = previewAccounts(owner);
-  // The address of a preview changes with the work, so that a browser never shows the one before.
-  const preview = ({ which, account, label }: typeof accounts[number]): Html => {
-    const interactive = live || which === "owner";
-    const card = interactive
-      ? html`${proofCard(checkWords(account), { face: faceOf(work), picturePath: `${at}/copy.png?picture=${work.pictureVersion}`, heading: "h2", lazy: true })}
-${which === "owner" ? "" : html`<svg class="contrast-frames" viewBox="0 0 ${CARD_VIEW.width} ${CARD_VIEW.height}" aria-hidden="true">${previewFrames(work.contrasts, account)}</svg>`}`
-      : html`<img src="${at}/${which}.png?v=${work.revision}" alt="用這張圖當卡面、帳號是 @${account} 的島民證明卡" width="${IMAGE_WIDTH}" height="${IMAGE_HEIGHT}"${switchable ? html` loading="lazy"` : ""}>`;
-    return html`<figure class="preview-${which}">
-${markedPreview(card, interactive ? "live-card" : "preview-png")}
-${switchable ? "" : html`<figcaption class="note">${which === "short" ? "短的帳號" : label}</figcaption>`}
-</figure>`;
-  };
-  return html`<div class="previews${switchable ? " preview-switch" : ""}">
-${switchable ? html`<fieldset id="preview-account-choice">
-<legend>預覽用的帳號</legend>
-${accounts.map(({ which, account, label }) => html`<label class="check"><input name="preview" type="radio" value="${which}" data-account="${account}" autocomplete="off"${account === (owner ?? short) ? html` checked` : ""}> ${label}</label>`)}
-${live ? html`<label class="check" id="preview-custom-choice" hidden><input name="preview" type="radio" value="custom" autocomplete="off"> 自己輸入</label>
-<div id="preview-custom-field" hidden>
-<label for="preview-account">Threads 帳號</label>
-<div class="preview-account-row">
-<span aria-hidden="true">@</span>
-<input id="preview-account" type="text" pattern="${threadsFormat.text}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="preview-account-count preview-account-error">
-<span class="note" id="preview-account-count">0 / ${threadsFormat.max}</span>
-</div>
-<p class="note" id="preview-account-error" role="status" data-empty="請輸入帳號。" data-long="帳號最多 ${threadsFormat.max} 個字元。" data-format="帳號只能用小寫英文字母、數字、句點和底線。"></p>
-</div>` : ""}
-</fieldset>` : new Html("")}
-${live && !work.listed ? html`<div id="picture-history" hidden>
-<button type="button" id="picture-compare" class="quiet" aria-controls="picture-comparison" aria-expanded="false">比較換圖前後</button>
-<button type="button" id="picture-restore" class="quiet" data-failed="無法確認是否已還原。請重新整理頁面，查看目前的圖。">還原成換圖前</button>
-<p class="note">只能還原成上一張圖。離開或重新整理這個頁面後，就無法還原。</p>
-</div>
-<div id="picture-comparison" hidden>
-<figure><figcaption>換圖前</figcaption><div id="picture-before"></div></figure>
-<figure><figcaption>換圖後</figcaption><div id="picture-after"></div></figure>
-</div>` : ""}
-${live ? html`<fieldset id="preview-contexts" hidden>
-<legend class="sr">預覽情境</legend>
-<div class="preview-context-options">
-${PREVIEW_CONTEXTS.map(([context, title]) => html`<label><input name="preview-context" type="radio" value="${context}" autocomplete="off"${context === "standard" ? html` checked` : ""}> ${title}</label>`)}
-</div>
-</fieldset>
-<div id="preview-card-context" data-preview-part="standard">
-${work.listed ? html`<label id="preview-zoom-choice" class="check" hidden><input id="preview-zoom" type="checkbox" autocomplete="off"> 放大檢視</label>` : html`<div id="preview-zoom-choice" hidden>
-<button type="button" id="preview-fit">符合視窗</button>
-<button type="button" id="preview-zoom">實際大小</button>
-<button type="button" id="zoom-out">縮小</button>
-<output id="zoom-level"></output>
-<button type="button" id="zoom-in">放大</button>
-</div>`}
-<div class="preview-card-window">
-<div class="preview-card-stage">
-${accounts.map(preview)}
-<p class="preview-face-credit">卡面：<span id="preview-face-name">${nameOf(work)}</span>　繪：@${owner ?? short}</p>
-</div>
-</div>
-<div class="preview-link-caption">
-<p class="note">示意</p>
-<p class="note">上次簽署距今未超過 90 天時，伺服器會依這個版面產生 ${IMAGE_WIDTH}×${IMAGE_HEIGHT} 像素的 PNG。</p>
-</div>
-</div>
-${smallCardPreview(work, at)}` : accounts.map(preview)}
-</div>
-<p class="note">卡上的帳號、「第 N 張」和日期都是例子。</p>
-${live ? html`<p class="note">你輸入的帳號只用於預覽。${work.listed ? "" : `送審的對比檢查固定使用 @${short} 和 @${long}。`}</p>` : ""}`;
-}
 
 /** What is to be done before a work can be submitted, as its page says it. */
 const MISSING: Readonly<Record<Missing, string>> = { name: "填寫名稱", subjects: "勾選至少一個分類", contrast: "回到畫布調整字色或漸層，或換一張圖，讓字和記號都清楚" };
-
-export function saveStatus(problem: WorkProblem | null): Html {
-  return html`<div class="work-saving desktop-only">
-<p id="work-save-status" role="status" data-failed="儲存失敗" data-pending="儲存中" data-saved="已儲存">${problem ? "儲存失敗" : "已儲存"}</p>
-<button type="button" class="quiet" id="work-save-retry" hidden>重試</button>
-<p id="work-save-error" class="note" role="status" data-failed="${WORK_PROBLEMS.save_failed}"${problem ? "" : html` hidden`}>${problem ? WORK_PROBLEMS[problem] : ""}</p>
-</div>`;
-}
 
 export function submissionControls(work: Work, topics: Topics, unsaved = false, publish = false) {
   if (!completeCheck(work.contrasts)) return { canSubmit: false, note: html`<p>無法取得完整的對比結果。請回到畫布檢查字色和漸層。</p>` };
@@ -507,6 +318,10 @@ ${missing.map((m) => html`<li>${MISSING[m]}</li>`)}
   return { canSubmit, note };
 }
 
+/** The lowest contrast of each appearance, as its choice says it. */
+const appearanceResults = (work: Work): Record<Appearance, string> =>
+  Object.fromEntries(APPEARANCES.map((choice) => [choice, appearanceResult(work, choice)])) as Record<Appearance, string>;
+
 function appearanceResult(work: Work, appearance: typeof APPEARANCES[number]): string {
   const results = work.appearanceContrasts?.[appearance] ?? (appearance === appearanceOf(work) ? work.contrasts : undefined);
   if (!completeCheck(results)) return "尚無結果";
@@ -514,44 +329,6 @@ function appearanceResult(work: Work, appearance: typeof APPEARANCES[number]): s
   return `最低對比 ${contrastShown(minimum)}:1 · ${minimum >= CONTRAST_LEAST ? "通過" : "未通過"}`;
 }
 
-function appearanceChoices(work: Work, owner: string | null): Html {
-  const picturePath = `/works/${work.id}/copy.png?picture=${work.pictureVersion}`;
-  return html`<fieldset id="work-appearance">
-<legend>字色和漸層</legend>
-<p class="note" hidden data-preview-hint>滑鼠移到選項上或按方向鍵即可預覽。按一下或按 Enter 鍵即可選用並儲存。</p>
-<div class="appearance-options">
-${APPEARANCES.map((appearance) => {
-    const words = wordsForAppearance(appearance);
-    return html`<div class="appearance-option">
-<div class="appearance-art" aria-hidden="true">
-${previewAccounts(owner).map(({ which, account }) => markedPreview(proofCard(checkWords(account), { face: faceOf(words), picturePath, lazy: true }), `live-card appearance-${which}`))}
-</div>
-<label>
-<input type="radio" name="appearance" value="${appearance}" form="work-editor"${appearance === appearanceOf(work) ? html` checked` : ""} required>
-<span class="appearance-name">${appearanceName(appearance)}</span>
-<span class="appearance-result">${appearanceResult(work, appearance)}</span>
-<span class="appearance-selected" aria-hidden="true">已選用</span>
-</label>
-</div>`;
-  })}
-</div>
-<noscript><button form="work-editor" type="submit">儲存作品</button></noscript>
-</fieldset>`;
-}
-
-function replacePart(work: Work): Html {
-  return html`<section id="work-picture">
-<h2>換圖</h2>
-<p class="note">原圖：PNG，寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素</p>
-<p>換一張圖之後，名稱、字的顏色、漸層和分類都不變。</p>
-<form id="picture-form" method="post" action="/works/${work.id}/picture?revision=${work.revision}" enctype="multipart/form-data" data-picture="${work.pictureVersion}">
-${pictureField("replacement-picture")}
-<button type="submit" class="quiet">換圖</button>
-</form>
-</section>`;
-}
-
-/** The workbench fragments from one committed revision. */
 function savedPreview(work: Work, topics: Topics, publish = false) {
   const { canSubmit, note } = submissionControls(work, topics, false, publish);
   return {
@@ -581,7 +358,7 @@ export function savedSettings(work: Work, topics: Topics, publish = false) {
 export function savedPicture(work: Work, topics: Topics) {
   return {
     ...savedPreview(work, topics),
-    appearances: Object.fromEntries(APPEARANCES.map((choice) => [choice, appearanceResult(work, choice)])),
+    appearances: appearanceResults(work),
   };
 }
 
@@ -630,7 +407,7 @@ function statePart(setting: StudioSetting, work: Work, listing?: ListingStatus):
 }
 
 /** The editor (`/works/<ID>`), or the read-only view with the author's list. */
-export function workPage(
+export async function workPage(
   setting: StudioSetting,
   work: Work,
   problem: WorkProblem | null = null,
@@ -646,7 +423,7 @@ export function workPage(
     selfUnlist = false,
     mailFailed = false,
   }: { topics?: Topics; previewAccount?: string | null; designer?: string; wallFilter?: string | null; works?: readonly Work[]; listing?: ListingStatus; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, WallStatus>; selfUnlist?: boolean; mailFailed?: boolean } = {},
-): string {
+): Promise<string> {
   if (work.listed) {
     const current = listing?.result === "written" ? listing.current : undefined;
     const state = listing ? current?.state ?? "unknown" : wallState(work, statuses?.get(work.id));
@@ -660,8 +437,8 @@ export function workPage(
       result: listing?.result === "written" ? listingResult(listing, state === "unlisted" ? setting : undefined) : html``,
       state: listingState(work, state === "unlisted" ? "unlisted" : "unknown"),
       problem: mailFailed ? html`<p role="alert">${MAIL_FAILED}</p>` : problemOf(setting, problem),
-      sidebar: workList(setting, works, null, work.id, statuses),
-      preview: previews(work, `/works/${work.id}`, { switchable: true, live: true, owner: previewAccount }),
+      sidebar: await workList(setting, works, null, work.id, statuses),
+      preview: await previews(work, `/works/${work.id}`, { switchable: true, live: true, owner: previewAccount }),
       fields: submittedPart(work, topics, editableTopics),
       canEditTopics: !!editableTopics,
     });
@@ -671,65 +448,21 @@ export function workPage(
   const recovered = work.state === "approved" && listing?.result === "written" ? listing : undefined;
   const displayed = recovered ? { ...work, listed: { ...recovered.first, at: Date.parse(recovered.first.at) } } : work;
   const editable = mayChange(work);
-
-  return page(
-    setting,
-    nameOf(work),
-    html`<header class="work-toolbar">
-${HOME_MARK}
-<div class="work-identity">
-${editable ? html`<a href="/#work-${work.id}" data-back>回到作品管理</a>` : html`<a href="/">回到設計師後台</a>`}
-<h1>${nameOf(work)}</h1>
-<p class="note" id="current-work-state">${listingState(displayed, statuses?.get(work.id))}</p>
-</div>
-${editable ? html`${saveStatus(null)}
-<form class="desktop-only" id="work-submit" method="get" action="/works/${work.id}/submit">
-<input type="hidden" name="revision" value="${work.revision}">
-<button type="submit">下一步</button>
-</form>` : ""}
-</header>
-<div class="workspace${editable ? " canvas" : ""}">
-${editable ? PHONE_NOTE : html`<aside class="work-list">${workList(setting, recovered ? works.map((item) => item.id === work.id ? displayed : item) : works, null, work.id, statuses)}</aside>`}
-<div class="work-preview desktop-only">
-${editable ? html`<div id="picture-feedback">
-<p class="note" id="picture-drop-hint" hidden>放開即可換圖。</p>
-<p id="picture-status" role="status" data-pending="正在處理換圖。" data-saved="已換圖。" data-restored="已還原成換圖前的圖。"></p>
-<p class="problem" id="picture-error" role="alert" data-unknown="無法確認是否已換圖。請重新整理頁面，查看目前的圖。" data-single="請一次拖放一張圖。" data-changed="${WORK_PROBLEMS.save_changed}" data-failed="無法換圖，請稍後再試。"></p>
-</div>` : ""}
-${editable ? convertedPicture("replacement-picture-preview", SOURCE_IMAGE_COPY.replace) : ""}
-${statePart(setting, work, listing)}
-${previews(work, `/works/${work.id}`, { switchable: true, live: editable, owner: previewAccount })}
-</div>
-<div class="work-settings${hasReturn(work) ? "" : " desktop-only"}">
-${hasReturn(work) ? html`<section class="work-return">
-<h2>退回理由</h2>
-${returnedReason(work)}
-<p class="desktop-only">
-${work.reasonRules.some((id) => id === contrastRules.text || id === contrastRules.mark) ? html`<a href="#work-appearance">調整字的顏色和漸層</a> · ` : ""}
-<a href="#work-picture">換圖</a>
-</p>
-${work.state === "returned" ? html`<p>修改之後，可以再次送審。</p>` : ""}
-</section>` : ""}
-<div class="desktop-only">
-${problem === "save_changed" ? html`<p class="problem" role="alert"><a href="/works/${work.id}">${WORK_PROBLEMS.save_changed}</a></p>` : problemOf(setting, problem)}
-${editable ? html`<form id="work-editor" method="post" action="/works/${work.id}" autocomplete="off">
-<input type="hidden" name="revision" value="${work.revision}">
-<input type="hidden" name="step" value="canvas">
-</form>
-${appearanceChoices(work, previewAccount)}` : ""}
-<section class="work-guidelines">
-<h2>${editable ? "可讀性" : "規範檢查"}</h2>
-<div class="work-check">
-${editable ? html`<p id="work-checking" role="status" data-pending="正在更新對比結果。" data-failed="對比未能更新。">正在更新對比結果。</p>` : ""}
-<div id="work-contrast">${guidelineChecks(work)}</div>
-</div>
-</section>
-${editable ? replacePart(work) : submittedPart(work, topics)}
-</div>
-</div>
-</div>`,
-    { workspace: true, editor: editable || hasNewPictureForm(works) },
-  );
+  const body = await workBench(work, editable, {
+    state: listingState(displayed, statuses?.get(work.id)),
+    statePart: statePart(setting, work, listing),
+    previews: await previews(work, `/works/${work.id}`, { switchable: true, live: editable, owner: previewAccount }),
+    returned: hasReturn(work) ? returnedReason(work) : null,
+    returnedForContrast: work.reasonRules.some((id) => id === contrastRules.text || id === contrastRules.mark),
+    problem: problem === "save_changed" ? html`<p class="problem" role="alert"><a href="/works/${work.id}">${WORK_PROBLEMS.save_changed}</a></p>` : problemOf(setting, problem),
+    checks: guidelineChecks(work),
+    list: editable ? null : await workList(setting, recovered ? works.map((item) => item.id === work.id ? displayed : item) : works, null, work.id, statuses),
+    submitted: editable ? null : submittedPart(work, topics),
+    results: appearanceResults(work),
+    owner: previewAccount,
+    words: { failed: WORK_PROBLEMS.save_failed, changed: WORK_PROBLEMS.save_changed },
+  });
+  return page(setting, nameOf(work), body, { workspace: true, editor: editable || hasNewPictureForm(works) });
 }
 
 export function licenceTerms(publication: PublicationTerms | null): Html {

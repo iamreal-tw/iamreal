@@ -41,7 +41,7 @@ import { emailOf, formOf, hasSeriesField, lineOf, pictureUploadOf, type PictureU
 import { ASSURANCE, LOW_CONTRAST, guidelinesPage } from "./guidelines.ts";
 import { bundledArtwork, lilyExample } from "./guidelines-picture.ts";
 import { COPY_HEADERS, EDITOR_HEADERS, GUIDELINES_HEADERS, NO_SESSION_COOKIE, PICTURE_FORM_HEADERS, STUDIO_HEADERS, TRIAL_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
-import { trialPage } from "./trial.ts";
+import { trialPage } from "./trial.tsx";
 import { topicsPage } from "./listed-topics.ts";
 import { TRIAL_CSS } from "./trial-style.ts";
 import { TRIAL_SCRIPT } from "./trial-script.ts";
@@ -299,13 +299,13 @@ async function showWork(
     const wallFilter = new URL(asked.request.url).searchParams.get("state");
     const selfUnlist = !!await publicationTerms(asked.env);
     if (!current) return unavailableWork(asked, work, mailFailed);
-    const body = workPage(asked.setting, work, problem, {
+    const body = await workPage(asked.setting, work, problem, {
       previewAccount: asked.previewAccount, designer: asked.designer, wallFilter, topics: choices, works, statuses, mailFailed,
       listing, proofs, selfUnlist,
     });
     return answer(status, { ...(hasNewPictureForm(works) ? PICTURE_FORM_HEADERS : COPY_HEADERS), "Content-Type": "text/html; charset=utf-8" }, body);
   }
-  const body = workPage(asked.setting, work, problem, { previewAccount: asked.previewAccount, topics: choices, works, listing, statuses });
+  const body = await workPage(asked.setting, work, problem, { previewAccount: asked.previewAccount, topics: choices, works, listing, statuses });
   const headers = mayChange(work) ? EDITOR_HEADERS : hasNewPictureForm(works) ? PICTURE_FORM_HEADERS : STUDIO_HEADERS;
   return answer(status, { ...headers, "Content-Type": "text/html; charset=utf-8" }, body);
 }
@@ -825,7 +825,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "GET /guidelines/low-contrast.svg": async () => answer(200, { "Content-Type": "image/svg+xml" }, LOW_CONTRAST),
   "GET /guidelines/assurance.svg": async () => answer(200, { "Content-Type": "image/svg+xml" }, ASSURANCE),
   "GET /studio.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, STUDIO_CSS + STUDIO_UTILITIES),
-  "GET /trial": async ({ setting }) => answer(200, { ...TRIAL_HEADERS, "Content-Type": "text/html; charset=utf-8" }, trialPage(setting)),
+  "GET /trial": async ({ setting }) => answer(200, { ...TRIAL_HEADERS, "Content-Type": "text/html; charset=utf-8" }, await trialPage(setting)),
   "GET /trial.js": async () => answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, TRIAL_SCRIPT),
   "GET /trial.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, TRIAL_CSS),
   "GET /editor.js": async () => answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, EDITOR_SCRIPT),

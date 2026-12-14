@@ -9,7 +9,7 @@ h1 { font-size: 24px; }
 #return:not(:has(:target)) #guidelines { display: inline; }
 aside p:last-of-type { border-top: 1px solid var(--line); padding-top: 16px; }
 .note { font-size: 13px; }
-[hidden], #error:empty, #status:empty { display: none !important; }
+[hidden], #status:empty { display: none !important; }
 #canvas { background: var(--soft); padding: 20px; border-radius: 8px; }
 #drop { display: flex; gap: 16px; align-items: center; justify-content: center; }
 #canvas:has(#preview:empty) #drop {
@@ -21,7 +21,7 @@ aside p:last-of-type { border-top: 1px solid var(--line); padding-top: 16px; }
 #choose { margin: 0; width: auto; }
 #formats { margin: 0; }
 [data-drag] #canvas { outline: 3px dashed var(--you); }
-#status, #error { margin: 12px 0 0; text-align: center; background: var(--bg); }
+#status, [data-live-problem] { margin: 12px 0 0; text-align: center; background: var(--bg); }
 #stage { max-width: 760px; margin: 16px auto; min-height: 240px; align-content: center; }
 #preview { max-width: 880px; margin-inline: auto; }
 #preview fieldset { margin: 14px 0 0; }

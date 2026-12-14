@@ -17,9 +17,10 @@ import type { StudioSetting } from "./setting.ts";
 import { subjectBoxes } from "./subject-boxes.ts";
 import { type PublicationTerms, TERMS_SHA256 } from "./terms.ts";
 import {
-  AGREE_TO_TERMS, CONFIRM_RIGHTS, PHONE_NOTE, type WorkProblem, hasReturn, licenceTerms, markedPreview, problemOf, returnedReason, saveStatus,
+  AGREE_TO_TERMS, CONFIRM_RIGHTS, PHONE_NOTE, WORK_PROBLEMS, type WorkProblem, hasReturn, licenceTerms, problemOf, returnedReason,
   submissionControls, submissionTitle,
 } from "./work-pages.ts";
+import { SaveStatus, markedPreview } from "./work-editor.tsx";
 import { type Topics, type Work, type WorkFields, appearanceOf } from "./work.ts";
 
 /** The settings form, with the values of a save that was not taken. */
@@ -68,7 +69,7 @@ export async function submitPage(setting: StudioSetting, work: Work, problem: Wo
         <a href={`/works/${work.id}`} data-back="">回到畫布</a>
         <h1>{title}</h1>
       </div>
-      {raw(saveStatus(typed ? problem : null))}
+      <SaveStatus problem={typed && problem ? WORK_PROBLEMS[problem] : null} failed={WORK_PROBLEMS.save_failed} />
     </header>
     <div className="submission">
       {raw(PHONE_NOTE)}

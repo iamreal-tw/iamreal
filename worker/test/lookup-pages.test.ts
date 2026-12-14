@@ -15,7 +15,7 @@ import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { WORKER_DIR } from "./build.ts";
 import { block, codeBlocks, copyLines, copySection, notOnPage, previewOf, readCopy, unescapeHtml, wantLines, wantPreview } from "./copy.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
-import { CARD_A, CARD_B, CLEARED_ON, cardStarting, checkVisitorHeaders, getPage, pagesWorld, r, wantOwnerSettingsEntry } from "./pages.ts";
+import { CARD_A, CARD_B, CLEARED_ON, attributesOf, cardStarting, checkVisitorHeaders, element, elements, getPage, pagesWorld, r, wantOwnerSettingsEntry } from "./pages.ts";
 import { freshProofLog, mustSubmit, newCard, publishCrl, publishG3, sub, tw, wantError } from "./records.ts";
 
 /** What a page's copy file says of its preview's image: the one image of every page (proof-page.md, section 7, 預覽圖). */
@@ -168,15 +168,26 @@ describe("preparing a Threads message", () => {
     assert.equal(status, 200);
     assert.match(page, /<script src="\/copy\.js" defer><\/script>/);
     assert.doesNotMatch(page, /<iframe|<form|\schecked[\s>]/);
-    assert.equal((page.match(/type="radio" name="scope"/g) ?? []).length, 2);
-    assert.equal((page.match(/type="radio" name="proof"/g) ?? []).length, 2);
+    assert.equal(elements(page, "input", 'type="radio"', 'name="scope"').length, 2);
+    assert.equal(elements(page, "input", 'type="radio"', 'name="proof"').length, 2);
     const [title, account, none, only, restore, choose, , view, label, hint, invalid, copy, copied, confirmation, toThreads] = block("account-owner-settings.md", "準備 Threads 私訊");
     const [noneMessage, onlyMessage, restoreMessage] = block("account-owner-settings.md", "準備 Threads 私訊", 1);
     wantLines(page, [title!, account!, none!, only!, choose!, view!, label!, hint!, invalid!, noneMessage!, onlyMessage!, copy!, confirmation!, toThreads!]);
     notOnPage(page, restore!, restoreMessage!);
-    const result = page.slice(page.indexOf("<div class=\"settings-result\""), page.indexOf("</main>"));
-    assert.ok(result.startsWith(`<div class="settings-result" data-owner-result>\n<div data-owner-fallback>\n<blockquote class="settings-message" data-owner-deny>${noneMessage}</blockquote>`));
-    assert.ok(result.includes(`<blockquote class="settings-message" data-owner-message hidden></blockquote>\n<div class="settings-copy-actions">\n<button type="button" class="button" data-owner-copy data-copied="${copied}" hidden>${copy}</button>`));
+    const result = page.slice(page.search(/<div [^>]*data-owner-result/), page.indexOf("</main>"));
+    assert.equal(element(result, "div", "data-owner-result").attributes.get("class"), "settings-result");
+    // Without the script, every message is on the page to select, 不讓 first; the script shows the one chosen, and the button that copies it.
+    const fallback = elements(element(result, "div", "data-owner-fallback").inner, "blockquote");
+    assert.equal(fallback[0]!.inner, noneMessage);
+    assert.deepEqual(attributesOf(fallback[0]!, "class", "data-owner-deny"), { class: "settings-message", "data-owner-deny": "" });
+    const shown = element(result, "blockquote", "data-owner-message");
+    assert.deepEqual([shown.inner, shown.attributes.has("hidden")], ["", true]);
+    // 複製私訊文字: the shared main button, first in its row, hidden until the script shows it.
+    const actions = element(result, "div", 'class="settings-copy-actions"').inner;
+    assert.match(actions, /^\s*<button /);
+    const button = element(actions, "button", "data-owner-copy");
+    assert.equal(button.inner, copy);
+    assert.deepEqual(attributesOf(button, "type", "data-copied", "hidden", "data-slot"), { type: "button", "data-copied": copied, hidden: "", "data-slot": "button" });
     for (const [id, date] of [[CARD_A, "2026-11-06"], [CARD_B, "2026-11-15"]]) {
       assert.ok(page.includes(`href="/p/${id}" aria-label="${view}（${id}）">${view}</a>`));
       const message = onlyMessage!.replace("（連結）", `https://test.iamreal.tw/p/${id}`);
@@ -203,9 +214,13 @@ describe("preparing a Threads message", () => {
     const [label] = block("account-owner-settings.md", "準備 Threads 私訊", 2);
     wantLines(empty.page, [label!, invalidLink!]);
     notOnPage(empty.page, choose!, hint!);
-    const proofs = /<fieldset [^>]*data-owner-proofs hidden>(.*?)<\/fieldset>/s.exec(empty.page)?.[1];
-    assert.ok(proofs !== undefined);
-    assert.ok(proofs.trimStart().startsWith(`<label class="settings-link">${label}\n<input type="text" data-owner-link`));
+    const fieldset = element(empty.page, "fieldset", "data-owner-proofs");
+    assert.equal(fieldset.attributes.get("hidden"), "");
+    const proofs = fieldset.inner;
+    // The box of the link first, under its label: the shared text box (design/ui).
+    assert.ok(proofs.trimStart().startsWith(`<label class="settings-link">${label}`));
+    const box = element(element(proofs, "label", 'class="settings-link"').inner, "input", "data-owner-link").attributes;
+    assert.ok(box.get("type") === "text" && box.get("data-slot") === "input-group-control");
     assert.doesNotMatch(proofs, /<ul\b|<legend\b|name="proof"|owner-link-hint/);
     const post = await worker.fetch("/threads/@alice/settings", { method: "POST" });
     assert.deepEqual([post.status, post.headers.get("allow")], [405, "GET, HEAD"]);

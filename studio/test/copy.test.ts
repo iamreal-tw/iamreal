@@ -15,7 +15,8 @@ import { PROBLEMS, changeThreadsPage, codePage, contactNoticePage, loginPage, co
 import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
 import type { Work } from "../src/work.ts";
 import { TERMS, TERMS_SHA256 } from "../src/terms.ts";
-import { type WallStatus, TEMPLATE, WORK_PROBLEMS, listingResult, savedPicture, savedSettings, workPage } from "../src/work-pages.ts";
+import { TEMPLATE } from "../src/work-editor.tsx";
+import { type WallStatus, WORK_PROBLEMS, listingResult, savedPicture, savedSettings, workPage } from "../src/work-pages.ts";
 import { submitPage } from "../src/submit-page.tsx";
 import { deskPage } from "../src/works-wall.tsx";
 import { SOURCE_IMAGE_COPY } from "../src/source-image-script.ts";
@@ -202,7 +203,7 @@ test("every page starts with the main site's mark, linked to the studio's first 
   const mark = (page: string): string | undefined => /<a class="home(?:-mark)?" href="\/"(?: aria-label="([^"]+)")?[^>]*><svg class="logo"/.exec(page)?.[1];
   const barred = [await loginPage(SETTING), await deskPage(SETTING, ALICE, [work()]), contactNoticePage(SETTING)];
   for (const page of barred) assert.ok(page.includes(`<a class="home" href="/"><svg class="logo"`) && page.includes(`</svg>${brand}</a>`));
-  const works = [workPage(SETTING, work()), workPage(SETTING, work({ state: "in_review" })), await submitPage(SETTING, work()), workPage(SETTING, work(LISTED_WORK))];
+  const works = [await workPage(SETTING, work()), await workPage(SETTING, work({ state: "in_review" })), await submitPage(SETTING, work()), await workPage(SETTING, work(LISTED_WORK))];
   for (const page of works) {
     const toolbar = /<header class="work-toolbar[^"]*">\n?([\s\S]*?)<\/header>/.exec(page)![1]!;
     assert.ok(toolbar.startsWith('<a class="home-mark"'));
@@ -212,9 +213,9 @@ test("every page starts with the main site's mark, linked to the studio's first 
 
 test("the canvas opens work details even before the name and topics are chosen", async () => {
   const draft = work({ name: "", subjects: [] });
-  const canvas = workPage(SETTING, draft, null, { topics: originalTopics });
+  const canvas = await workPage(SETTING, draft, null, { topics: originalTopics });
   assert.ok(!/work-list|work-menu|work-manual-rules|name="subject"|id="name"|new-picture-form/.test(canvas));
-  assert.ok(canvas.includes('<button type="submit">下一步</button>'));
+  assert.match(canvas, /<button [^>]*type="submit"[^>]*>下一步<\/button>/);
   const details = await submitPage(SETTING, draft);
   assert.ok(details.includes('id="name"') && details.includes('id="work-subjects"'));
   assert.ok(details.includes('class="preview-mark"') && details.includes('disabled="">送審'));
@@ -234,11 +235,11 @@ test("the submission action gives the actual topic problem", async () => {
 });
 
 test("the page of a work is the copy file's, and what is wrong with it is the copy file's line for each block", async () => {
-  const editor = workPage(SETTING, work(), null, { topics: originalTopics });
+  const editor = await workPage(SETTING, work(), null, { topics: originalTopics });
   const [pending, saved, failed, retry] = block(COPY, "自動儲存的狀態");
   const toolbar = /<header class="work-toolbar">([\s\S]*?)<\/header>/.exec(editor)![1]!;
   assert.ok(toolbar.includes(`data-failed="${failed}" data-pending="${pending}" data-saved="${saved}">${saved}</p>`));
-  assert.ok(toolbar.includes(`id="work-save-retry" hidden>${shown([retry!])}</button>`));
+  assert.match(toolbar, new RegExp(`id="work-save-retry" hidden="">${shown([retry!])}</button>`));
   const words = block(COPY, "一件作品");
   const text = textOf(editor);
   for (const line of words) assert.ok(text.includes(shown([line])), line);
@@ -250,7 +251,7 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
   for (const line of [uploading, replaced, restored, single, failure]) assert.ok(editor.includes(`="${line}"`), line);
   const [controls, link, small] = codeBlocks(copySection(COPY, "情境預覽"));
   assert.ok(controls && link && small);
-  const listed = workPage(SETTING, work(LISTED_WORK));
+  const listed = await workPage(SETTING, work(LISTED_WORK));
   assert.ok(textOf(listed).includes(shown(block(COPY, "情境預覽", 3))));
   assert.ok(listed.includes('id="preview-zoom" type="checkbox"'));
   const [picker, ...artwork] = small;
@@ -261,10 +262,10 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
   const passingSummary = reviewChecks.find((line) => line.startsWith("卡上的字和記號都清楚"))!;
   assert.ok(text.includes(passingSummary));
   assert.ok(!editor.includes('id="work-submit-note"'));
-  assert.ok(textOf(workPage(SETTING, work({ name: "" }))).includes("還沒有名稱的作品"));
+  assert.ok(textOf(await workPage(SETTING, work({ name: "" }))).includes("還沒有名稱的作品"));
 
   const [heading, total, pass, fail, canvas, contrast, manual, , , shade, png] = block(COPY, "工作台的規範檢查");
-  const inspector = workPage(SETTING, work({ state: "in_review" }, { signed: 2.16 }));
+  const inspector = await workPage(SETTING, work({ state: "in_review" }, { signed: 2.16 }));
   assert.ok(textOf(inspector).includes(shown([heading!, total!.replace("N", "3").replace("M", "4")])));
   const automaticList = /<ol[^>]* id="work-automatic-rules"[^>]*>([\s\S]*?)<\/ol>/.exec(inspector)?.[1];
   const manualList = /<ol[^>]* id="work-manual-rules"[^>]*>([\s\S]*?)<\/ol>/.exec(inspector)?.[1];
@@ -288,12 +289,12 @@ test("the page of a work is the copy file's, and what is wrong with it is the co
   assert.deepEqual(results, ruleLinks(automaticList).map(([id]) => outcomes.get(id!)));
   const [intro, line] = block(COPY, "一件作品", 1);
   assert.equal(line, FAINT);
-  const faint = textOf(workPage(SETTING, work({ shade: "none" }, { signed: 2.4199 })));
+  const faint = textOf(await workPage(SETTING, work({ shade: "none" }, { signed: 2.4199 })));
   assert.ok(faint.includes(intro! + line!));
   assert.ok(!faint.includes("你可以換字的顏色"));
   // The other blocks' names, in the order they are listed; and of ink words the other way round.
   const others = block(COPY, "一件作品", 2).map((name) => shown([name]));
-  const all = textOf(workPage(SETTING, work({ ink: "dark" }, Object.fromEntries(WORD_BLOCKS.map((b) => [b, 1.5])))));
+  const all = textOf(await workPage(SETTING, work({ ink: "dark" }, Object.fromEntries(WORD_BLOCKS.map((b) => [b, 1.5])))));
   assert.deepEqual([...all.matchAll(/。?([^。：]+)後面的圖太暗，墨色的(?:字讀|島看)不清楚（對比 1\.50，要 3 以上）/g)].map((m) => m[1]), others);
   assert.ok(all.includes("左上角記號裡的台灣島後面的圖太暗，墨色的島看不清楚"));
 });
@@ -310,7 +311,7 @@ test("what the list and the page of a work say of its state is the copy file's",
   const legacyIds = ["canvas", "text-contrast", "mark-visibility", "impersonation", "implied-assurance", "targeted-attacks"];
   const citedIds = [...legacyIds, "public-names"];
   const cited = work({ ...returned, reasonRules: ["retired-rule", ...citedIds] });
-  const citedPage = workPage(SETTING, cited);
+  const citedPage = await workPage(SETTING, cited);
   for (const id of citedIds) {
     const rule = RULES.find((rule) => rule.id === id)!;
     const label = citation!.replace("N", rule.number!).replace("規範名稱", rule.title!);
@@ -323,29 +324,29 @@ test("what the list and the page of a work say of its state is the copy file's",
   assert.doesNotMatch(citedPage, /retired-rule/);
 
   const aside = (page: string): string => /<aside class="work-list">([\s\S]*?)<\/aside>/.exec(page)![1]!;
-  assert.ok(!workPage(SETTING, returned).includes('class="work-list"'));
+  assert.ok(!(await workPage(SETTING, returned)).includes('class="work-list"'));
   assert.match(citedPage, /class="work-return"[\s\S]+class="reason"[\s\S]+class="work-guidelines"/);
-  assert.ok(aside(workPage(SETTING, inReview)).includes(`>${shown(block(COPY, "手機版作品清單", 1))}</button>`));
-  for (const page of [workPage(SETTING, work()), await deskPage(SETTING, ALICE, [work()]), await submitPage(SETTING, work())]) {
+  assert.ok(aside(await workPage(SETTING, inReview)).includes(`>${shown(block(COPY, "手機版作品清單", 1))}</button>`));
+  for (const page of [await workPage(SETTING, work()), await deskPage(SETTING, ALICE, [work()]), await submitPage(SETTING, work())]) {
     assert.ok(page.includes(`<p class="phone-only">${phoneNote()}</p>`));
   }
 
-  for (const page of [aside(workPage(SETTING, inReview)), await deskPage(SETTING, ALICE, [inReview])]) {
+  for (const page of [aside(await workPage(SETTING, inReview)), await deskPage(SETTING, ALICE, [inReview])]) {
     for (const note of block(COPY, "手機版作品清單", 2)) assert.ok(page.includes(note));
   }
   const said = (n: number): string => shown(block(COPY, "一件作品", n));
-  const inReviewPage = workPage(SETTING, inReview, null, { topics: originalTopics });
+  const inReviewPage = await workPage(SETTING, inReview, null, { topics: originalTopics });
   assert.ok(inReviewPage.includes(shown(block(COPY, "唯讀作品"))));
-  const approvedPage = workPage(SETTING, approved, null, { topics: originalTopics });
+  const approvedPage = await workPage(SETTING, approved, null, { topics: originalTopics });
   assert.ok(textOf(inReviewPage).includes(said(4)) && textOf(inReviewPage).includes(said(7)));
   assert.ok(textOf(approvedPage).includes(said(5)) && textOf(approvedPage).includes(said(7)));
   assert.doesNotMatch(approvedPage, /class="work-menu"/);
   const listed = work(LISTED_WORK);
   const uses = block(COPY, "誰選用了這張卡面");
   const statuses = new Map<string, WallStatus>([[listed.id, "listed"]]);
-  assert.ok(textOf(workPage(SETTING, listed, null, { statuses, proofs: [{ shortId: "7K2Q9FM4XD", username: "alice" }] })).includes(said(8) + shown(uses)));
-  assert.ok(textOf(workPage(SETTING, listed, null, { statuses, proofs: [] })).includes(said(8) + shown([uses[0]!, uses[1]!.replace(/^1 /, "0 ")])));
-  assert.ok(textOf(workPage(SETTING, listed, null, { statuses, proofs: null })).includes(said(8) + shown([uses[0]!, ...block(COPY, "誰選用了這張卡面", 1)])));
+  assert.ok(textOf(await workPage(SETTING, listed, null, { statuses, proofs: [{ shortId: "7K2Q9FM4XD", username: "alice" }] })).includes(said(8) + shown(uses)));
+  assert.ok(textOf(await workPage(SETTING, listed, null, { statuses, proofs: [] })).includes(said(8) + shown([uses[0]!, uses[1]!.replace(/^1 /, "0 ")])));
+  assert.ok(textOf(await workPage(SETTING, listed, null, { statuses, proofs: null })).includes(said(8) + shown([uses[0]!, ...block(COPY, "誰選用了這張卡面", 1)])));
   const returnBox = /<section class="work-return">([\s\S]*?)<\/section>/.exec(citedPage)![1]!;
   assert.ok(textOf(returnBox).endsWith(said(6)));
   const preview = /<div class="work-preview desktop-only">([\s\S]*?)<div class="previews/.exec(citedPage)![1]!;
@@ -386,11 +387,11 @@ test("the page that submits a work is the copy file's, with the terms of design/
 test("what is wrong with an upload is the copy file's list, each line once", async () => {
   assert.deepEqual(Object.values(WORK_PROBLEMS), [...block(COPY, "作品的錯誤訊息").map((line) => line.replace("[隱私權說明](網址)", "隱私權說明")), ...block("studio-topics.md", "分類提示"), block("studio-contrast.md", "固定帳號的對比").at(-1)]);
   assert.ok(textOf(await deskPage(SETTING, ALICE, [], "studio_full")).includes(WORK_PROBLEMS.studio_full));
-  assert.ok(textOf(workPage(SETTING, work(), "size")).includes(WORK_PROBLEMS.size));
+  assert.ok(textOf(await workPage(SETTING, work(), "size")).includes(WORK_PROBLEMS.size));
 });
 
 test("only pages with work forms load the local editor script; work pages have no inline style and load only studio pictures", async () => {
-  for (const page of [await deskPage(SETTING, ALICE, [work({ name: '<script>"' })]), workPage(SETTING, work(LISTED_WORK)), workPage(SETTING, work({ name: '<script>"', state: "returned", reason: "<script>" })), await submitPage(SETTING, work({ name: "<script>" }))]) {
+  for (const page of [await deskPage(SETTING, ALICE, [work({ name: '<script>"' })]), await workPage(SETTING, work(LISTED_WORK)), await workPage(SETTING, work({ name: '<script>"', state: "returned", reason: "<script>" })), await submitPage(SETTING, work({ name: "<script>" }))]) {
     const scripts = [...page.matchAll(/<script\b[^>]*>/gi)].map((m) => m[0]);
     assert.deepEqual(scripts, /id="(?:work-editor|new-picture-form)"/.test(page) ? ['<script src="/editor.js" defer>'] : []);
     assert.ok(!/<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));
@@ -468,8 +469,8 @@ test("public status and past listing dates use the copy file's words", async () 
   for (const [active, title, state] of [["unlisted", unlisted, block(COPY, "單件作品的上架結果")[2]], ["unknown", past, unavailable]] as const) {
     const statuses = new Map<string, WallStatus>([[listed.id, active]]);
     assert.ok(textOf(await deskPage(SETTING, ALICE, [listed], null, statuses)).includes(shown([state!])));
-    assert.ok(textOf(workPage(SETTING, listed, null, { works: [listed], statuses })).includes(shown([title!])));
-    const detail = textOf(workPage(SETTING, listed, null, { statuses }));
+    assert.ok(textOf(await workPage(SETTING, listed, null, { works: [listed], statuses })).includes(shown([title!])));
+    const detail = textOf(await workPage(SETTING, listed, null, { statuses }));
     assert.ok(detail.includes(shown([state!])) && detail.includes(date!.replace("2026-11-20", "2026-12-05")));
   }
 });
@@ -487,7 +488,7 @@ test("first listing, current availability and disclosure of reasons use the copy
   }
   const messages = (["not_written", "partial", "processing", "unknown", "unavailable"] as const).map((result) => textOf(listingResult({ result }).text));
   assert.deepEqual(messages, block(COPY, section, 1));
-  const body = workPage(SETTING, work({ state: "approved" }), null, { listing: { result: "unknown" } });
+  const body = await workPage(SETTING, work({ state: "approved" }), null, { listing: { result: "unknown" } });
   assert.ok(body.includes(block("studio-publish.md", "發布結果")[1]!));
   assert.doesNotMatch(body, /查詢上架結果/);
 });
@@ -623,13 +624,13 @@ test("only interactive lists load the local script, no review page has an inline
 });
 
 test("without JavaScript, the editor offers a form submission", async () => {
-  const editor = workPage(SETTING, work(), null, { topics: originalTopics });
+  const editor = await workPage(SETTING, work(), null, { topics: originalTopics });
   const save = block(COPY, "一件作品").find((line) => line === "[ 儲存作品 ]")!;
-  assert.ok(editor.includes(`<noscript><button form="work-editor" type="submit">${shown([save])}</button></noscript>`));
+  assert.match(editor, new RegExp(`<noscript><button [^>]*type="submit" form="work-editor">${shown([save])}</button></noscript>`));
 });
 
 test("contrast details are expandable in the inspector, with a slot for the pending check", async () => {
-  const html = workPage(SETTING, work({}, { signed: 2.4, mark: 2.7 }));
+  const html = await workPage(SETTING, work({}, { signed: 2.4, mark: 2.7 }));
   const [summary, pending, failed] = block(COPY, "對比的摘要");
   assert.ok(html.indexOf('class="previews preview-switch"') >= 0 && html.indexOf('class="previews preview-switch"') < html.indexOf('id="work-contrast"'));
   assert.ok(html.includes(`<details>\n<summary>${summary!.replace("N", "2")}</summary>`));

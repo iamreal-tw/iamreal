@@ -76,7 +76,7 @@ test("publication messages use the approved copy, and an incomplete check disabl
     assert.ok(body.includes(incomplete!));
     assert.match(body, new RegExp(`<button [^>]*type="submit" disabled=""[^>]*>${publication ? "發布" : "送審"}</button>`));
   }
-  const editor = workPage(VARS.STUDIO, work);
+  const editor = await workPage(VARS.STUDIO, work);
   assert.ok(editor.includes(block("studio-contrast.md", "固定帳號的對比")[9]!));
   assert.doesNotMatch(editor, /Infinity|最低對比 [^<]*通過|草稿，字和記號都清楚/);
   const details = await submitPage(VARS.STUDIO, work, "changed", { publication: edition });

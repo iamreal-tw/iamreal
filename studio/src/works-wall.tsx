@@ -6,7 +6,7 @@
 import { Badge } from "iamreal-ui/badge.tsx";
 import { Button } from "iamreal-ui/button.tsx";
 import { cn } from "iamreal-ui/cn.ts";
-import { CONFIRM_FORM, CONFIRM_POPOVER } from "./controls.tsx";
+import { CONFIRM_FORM, CONFIRM_POPOVER, Withdraw } from "./controls.tsx";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "iamreal-ui/sidebar.tsx";
 import { html } from "../../worker/src/pages/html.ts";
 import { fromReact, raw } from "../../worker/src/pages/react.ts";
@@ -15,9 +15,10 @@ import type { Account, Listed } from "./account.ts";
 import { accountMenu, page } from "./pages.ts";
 import type { StudioSetting } from "./setting.ts";
 import {
-  FILTERS, type Filter, PHONE_NOTE, type WallStatus, type WorkProblem, filterOf, hasNewPictureForm, hasReturn, listingState, nameOf,
-  notYetListedCount, problemOf, returnedReason, uploadForm, wallAddress, wallQuery, wallState,
+  FILTERS, type Filter, PHONE_NOTE, type WallStatus, type WorkProblem, filterOf, hasNewPictureForm, hasReturn, listingState,
+  notYetListedCount, problemOf, returnedReason, wallAddress, wallQuery, wallState,
 } from "./work-pages.ts";
+import { UploadForm, nameOf } from "./work-editor.tsx";
 import { WORKS_MOST, type Work, mayDelete } from "./work.ts";
 
 /** An item of the sidebar: the page it opens, and whether it is this one. */
@@ -80,18 +81,6 @@ function WorkMenu({ work, filter }: { work: Work; filter: Filter }) {
   </div>;
 }
 
-/** A work in review can be withdrawn, even at phone widths. */
-export function Withdraw({ work }: { work: Work }) {
-  return <>
-    <form method="post" action={`/works/${work.id}/withdraw`}>
-      <input type="hidden" name="revision" value={work.revision} />
-      <Button type="submit" variant="outline" size="sm">撤回</Button>
-    </form>
-    <p className="note desktop-only">要刪除這件作品，請先撤回，再刪除草稿。</p>
-    <p className="note phone-only">要刪除這件作品，請先撤回，再用電腦刪除草稿。</p>
-  </>;
-}
-
 /**
  * A work's thumbnail, as `html` writes it: React's prerender would put a
  * `<link rel="preload">` in the page for each image that is not lazy, and
@@ -149,7 +138,7 @@ export async function deskPage(
           {raw(problemOf(setting, full ? "works" : problem))}
           {full ? null : <details id="work-upload" className="work-upload" open={works.length === 0 || !!problem}>
             <summary>上傳卡面</summary>
-            {raw(uploadForm(setting, full, true))}
+            <UploadForm full={full} batch fullProblem={problemOf(setting, "studio_full")} />
           </details>}
         </div>
         <div id="wall-works">
