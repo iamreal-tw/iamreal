@@ -26,7 +26,7 @@ export const UI_CSS_END = "/* End generated utilities. */\n";
  */
 function candidates(): string[] {
   return readdirSync(UI_DIR)
-    .filter((f) => f.endsWith(".ts"))
+    .filter((f) => /\.tsx?$/.test(f))
     .flatMap((f) => [...readFileSync(join(UI_DIR, f), "utf8").matchAll(/"([^"\n]*)"/g)].flatMap((m) => m[1]!.split(/\s+/)))
     .filter(Boolean);
 }

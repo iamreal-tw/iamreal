@@ -5,7 +5,7 @@
 // sets its own colour on hover and takes off a link's underline, so that a
 // page's rules for links do not show through.
 import { type VariantProps, cva } from "class-variance-authority";
-import { type ButtonHTMLAttributes, type ReactElement, createElement } from "react";
+import type { ComponentProps } from "react";
 import { cn } from "./cn.ts";
 
 export const buttonVariants = cva(
@@ -35,8 +35,8 @@ export const buttonVariants = cva(
   },
 );
 
-export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & VariantProps<typeof buttonVariants>;
+export type ButtonProps = ComponentProps<"button"> & VariantProps<typeof buttonVariants>;
 
-export function Button({ variant, size, className, ...props }: ButtonProps): ReactElement {
-  return createElement("button", { "data-slot": "button", className: cn(buttonVariants({ variant, size }), className), ...props });
+export function Button({ variant, size, className, ...props }: ButtonProps) {
+  return <button data-slot="button" className={cn(buttonVariants({ variant, size }), className)} {...props} />;
 }

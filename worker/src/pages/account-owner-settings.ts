@@ -3,7 +3,7 @@ import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { threadsProfileUrl } from "../face-list.ts";
 import { DENY, ONLY, RESTORE } from "../owner-messages.ts";
 import type { CardsOfAccount } from "../page-data.ts";
-import { noAccountCards } from "./account.ts";
+import { noAccountCards } from "./account.tsx";
 import { OFFICIAL_THREADS_ACCOUNT, OWNER_SETTINGS_TITLE } from "./display-stops.ts";
 import { html } from "./html.ts";
 import { publicSiteRoot, type Document, type Site } from "./layout.ts";

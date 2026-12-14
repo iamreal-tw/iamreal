@@ -3,7 +3,7 @@
 // whatever a page's rules for links say.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buttonVariants } from "../src/button.ts";
+import { buttonVariants } from "../src/button.tsx";
 
 const classes = (o: Parameters<typeof buttonVariants>[0]) => new Set(buttonVariants(o).split(" "));
 

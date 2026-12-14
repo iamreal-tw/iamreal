@@ -41,7 +41,7 @@ test("every class the shared components write has a rule in the generated utilit
   // A class list is a double-quoted literal with a space in it (design/ui/src); a class Tailwind does not know, or one
   // whose theme value is missing, builds nothing and would leave the component without it.
   const dir = join(WORKER_DIR, "..", "design", "ui", "src");
-  const classes = new Set(readdirSync(dir).filter((f) => f.endsWith(".ts")).flatMap((f) =>
+  const classes = new Set(readdirSync(dir).filter((f) => /\.tsx?$/.test(f)).flatMap((f) =>
     [...readFileSync(join(dir, f), "utf8").matchAll(/"([^"\n]*)"/g)].map((m) => m[1]!).filter((l) => l.includes(" ")).flatMap((l) => l.split(/\s+/)).filter(Boolean)));
   assert.ok(classes.has("font-bold") && classes.has("focus-within:ring-halo"), "the check read the components");
   const missing = [...classes].filter((c) => !generated.includes(`.${c.replace(/[^a-zA-Z0-9_-]/g, (ch) => `\\${ch}`)}`));
