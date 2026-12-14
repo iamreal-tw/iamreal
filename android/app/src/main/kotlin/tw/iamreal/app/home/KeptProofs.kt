@@ -271,8 +271,9 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     @Synchronized
     fun hideAfterCardState(shortId: String, switchesLeft: Int): Boolean {
         val p = kept ?: return true
-        if (p.shortId != shortId || p.redacted && !cleanupPending) return true
-        val card = Card(null, p.ordinal ?: 0, p.lastCardProof, null, null, ProofDisplay.REDACTED, null, switchesLeft)
+        if (p.shortId != shortId || p.redacted && !cleanupPending && p.switchesLeft == switchesLeft) return true
+        // Already hidden: only what is left changes (#1301); the receipt it hid keeps its sequence and name.
+        val card = Card(null, p.ordinal ?: 0, p.lastCardProof, null, null, ProofDisplay.REDACTED, p.recordSeq.takeIf { p.redacted }, switchesLeft)
         return hide(p, card, ++displayRequests) == Refreshed.KEPT
     }
 

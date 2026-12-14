@@ -383,10 +383,13 @@ final class KeptProofs {
     private var cleanupPending = false
 
     func hideAfterCardState(shortID: String, switchesLeft: Int) -> Bool {
-        guard let kept = proof, kept.shortID == shortID, kept.redacted != true || cleanupPending else { return true }
+        guard let kept = proof, kept.shortID == shortID,
+              kept.redacted != true || cleanupPending || kept.switchesLeft != switchesLeft else { return true }
         asked += 1
+        // Already hidden: only what is left changes (#1301); the receipt it hid keeps its sequence and name.
         let card = Card(account: nil, ordinal: kept.ordinal ?? 0, lastCardProof: kept.lastCardProof,
-                        face: nil, cardImageVersion: nil, display: .redacted, switchesLeft: switchesLeft)
+                        face: nil, cardImageVersion: nil, display: .redacted,
+                        redactedSeq: kept.redacted == true ? kept.recordSeq : nil, switchesLeft: switchesLeft)
         return hide(kept, card, asked)
     }
 
