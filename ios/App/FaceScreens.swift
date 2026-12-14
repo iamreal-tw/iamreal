@@ -66,9 +66,17 @@ extension Screens {
             creditOpensInApp: designerPage != nil,
             designerNotice: listed?.designerSeesUse == true ? copy("faces.designer_notice") : nil,
             unavailable: state.listFailed ? copy("faces.unavailable") : nil,
+            currentStopped: Self.hasStoppedFace(state) ? copy("faces.current_stopped") : nil,
             categories: [],
             tiles: tiles,
             failed: state.failure.map { [$0.code] + ($0.requestID.map { [copy("stops.request_id", ["request_id": $0])] } ?? []) } ?? [])
+    }
+
+    /// Whether the card has a face the list leaves out: one no longer offered (#1690), which the card cannot choose back once
+    /// it changes away. Not the face the server draws itself (none), and not before the list came. As the web page's.
+    static func hasStoppedFace(_ state: FaceState) -> Bool {
+        guard let list = state.list, let face = state.face else { return false }
+        return list.face(face.code) == nil
     }
 
     /// 選一張卡面, after a record of a card that had no account before: the page of faces, with a title and one button. A face
