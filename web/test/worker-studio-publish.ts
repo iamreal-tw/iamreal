@@ -382,7 +382,7 @@ await withStudio("worker-studio-publish", async ctx => {
   assert.equal(await ctx.here(), ORIGIN + "/account");
   await loads(page, () => page.click(deletion));
   await loads(page, async () => { await page.eval('document.querySelector("main form").submit()'); });
-  assert.equal(await page.text("[role=alert]"), block("studio.md", "帳號設定", 4).at(-1));
+  assert.equal(await page.text("[role=alert]"), block("studio.md", "帳號設定", 4).find(line => line.includes("「確定刪除帳號」")));
   const named = await page.text("main");
   assert.ok(named.includes(stops!) && named.includes(block("studio.md", "帳號設定", 3)[3]!));
   assert.equal(await page.eval<number>('[...document.querySelectorAll("main ul li")].filter(li => li.textContent.trim() !== "").length'), 1, "the listed work is named among those that stop being offered");
