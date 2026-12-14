@@ -3325,7 +3325,7 @@ test("only the app, circuit inputs, protocol and app-facing Worker API trigger i
   assert.ok(pr.every(path => !path.startsWith("!")));
   for (const path of [
     "design/copy/privacy/01-opening.md", "design/copy/faq.md", "design/copy/studio.md",
-    "worker/src/pages/privacy/01-opening.ts", "worker/src/pages/terms.tsx", "worker/src/pages/face-credit.ts",
+    "worker/src/pages/privacy/01-opening.ts", "worker/src/pages/terms.tsx", "worker/src/pages/face-credit.tsx",
     "worker/src/pages/faq.tsx", "worker/src/pages/home.tsx",
     "worker/src/admin/index.ts", "worker/src/admin/style.ts", "worker/src/admin/pages.ts", "worker/src/admin/feedback-store.ts",
     "worker/admin-ui/accounts.css", "worker/scripts/admin-assets.ts", "worker/src/for-studio.ts", "worker/src/studio-listing.ts",

@@ -90,9 +90,10 @@ import { type CardImage, cardImageAlt, cardImagePath, cardImagePng, cardImageVer
 import { type CardFace, isPicture } from "./pages/proof-card.ts";
 import { readPng } from "./png-read.ts";
 import type { Pixels } from "./raster.ts";
-import { PLATFORM, cardImageOf, isThreadsUsername, proofMissing, visibleAccount, proofPage } from "./pages/proof.ts";
+import { PLATFORM, cardImageOf, isThreadsUsername, visibleAccount } from "./pages/proof.ts";
+import { proofMissing, proofPage } from "./pages/proof-page.tsx";
 import { PAGE_SIZE, proofLogPage, readAfter } from "./pages/proof-log-page.tsx";
-import { verifyPage } from "./pages/verify.ts";
+import { verifyPage } from "./pages/verify.tsx";
 import { howPage } from "./pages/how.tsx";
 import { whyPage } from "./pages/why.tsx";
 import { OTHER_SCHEMA } from "./proof-log.ts";
@@ -272,14 +273,14 @@ async function card(site: Site, parts: VisitorParts, pathname: string): Promise<
   const typed = typedAfter(pathname, "/p/");
   const short = readShortIdInUrl(typed);
   if (short !== null && short !== typed) return redirect(301, `/p/${short}`);
-  if (short === null) return withoutCache(await page(site, 404, proofMissing(site, typed)));
+  if (short === null) return withoutCache(await page(site, 404, await proofMissing(site, typed)));
   const found = await ask(() => parts.pageData.cards(short));
-  if (found.cards.length === 0) return page(site, 404, proofMissing(site, typed));
+  if (found.cards.length === 0) return page(site, 404, await proofMissing(site, typed));
   const faces = await drawnFaces(parts, found.cards);
   try {
     const image = cardImageOf(found, faces);
     const preview = image === null ? undefined : { path: cardImagePath(short, await cardImageVersion(image)), alt: cardImageAlt(image) };
-    return page(site, 200, proofPage(site, short, found, preview, faces), { page: "card", shortId: short });
+    return page(site, 200, await proofPage(site, short, found, preview, faces), { page: "card", shortId: short });
   } catch (e) {
     throw e instanceof Internal ? e : new Internal("render", e);
   }
@@ -594,7 +595,7 @@ async function visitorPage(url: URL, kind: Kind, site: Site, faqSite: FaqSite, p
   if (kind === "account") return threadsAccount(site, parts, pathname);
   if (kind === "hang") return hang(site, parts, pathname);
   if (kind === "faq") return page(site, 200, await faqPage(faqSite), { page: kind });
-  if (kind === "verify") return page(site, 200, verifyPage(), { page: kind });
+  if (kind === "verify") return page(site, 200, await verifyPage(), { page: kind });
   if (kind === "check") return page(site, 200, await checkPage(site), { page: kind });
   if (kind === "prepare") return page(site, 200, await preparePage(), { page: kind });
   if (kind === "terms") return page(site, 200, await termsPage(), { page: kind });

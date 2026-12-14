@@ -572,35 +572,6 @@ body.proof_log .field {
   margin: 0;
 }
 
-/* 更多: a secondary button (design/DESIGN.md, 元件), a frame of ink on white; 查 is the shared Button (design/ui). */
-body.proof_log .more a {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 48px;
-  padding: 0 26px;
-  border: 2px solid var(--ink);
-  border-radius: var(--radius);
-  background: var(--bg);
-  color: var(--ink);
-  font: 700 16px var(--font-body);
-  text-decoration: none;
-  cursor: pointer;
-}
-
-body.proof_log .more a:hover {
-  background: var(--soft);
-  color: var(--ink);
-}
-
-/* Waiting for the next records (site/more.js): the words say so, and it cannot be pressed. */
-body.proof_log .more a[aria-disabled] {
-  border-color: var(--line);
-  background: var(--bg);
-  color: var(--mute);
-  cursor: default;
-}
-
 body.proof_log .bad {
   margin-top: 8px;
 }
@@ -2039,7 +2010,7 @@ body.verify .copy-row {
   margin: 18px 0 0;
 }
 
-/* A copy button (/copy.js shows it): outlined, the raspberry red. */
+/* A copy button (/copy.js shows it): outlined, the raspberry red. The prompt's on /verify is the shared Button (design/ui). */
 button.copy:not(.button) {
   min-height: var(--min-target);
   padding: 0 20px;
@@ -2049,15 +2020,6 @@ button.copy:not(.button) {
   color: var(--you);
   font: 700 15px var(--font-body);
   cursor: pointer;
-}
-
-/* The prompt's: a secondary button, an ink frame on white (design/DESIGN.md, 元件). */
-body.verify button.copy {
-  min-height: 48px;
-  padding: 0 26px;
-  border-color: var(--ink);
-  color: var(--ink);
-  font-size: 16px;
 }
 
 body.verify .yourself {
@@ -4190,6 +4152,11 @@ body.proof .what p {
   margin: 20px 0 0;
 }
 
+/* 我也要一張島民證明: a link with the look of the shared main button (design/ui), with the outer space .button has. */
+body.proof .mine a {
+  margin: 4px 0 2px;
+}
+
 /* The sentence under the profile (proof-page.md, section 2). */
 body.proof .owner .unless {
   margin: 0;
@@ -5222,7 +5189,7 @@ body.account-not-a-name .title {
     font-size: 14px;
   }
 
-  body.verify button.copy {
+  body.verify .copy-row button {
     width: 100%;
   }
 
@@ -5620,8 +5587,7 @@ body.account-not-a-name .title {
     margin-top: 56px;
   }
 
-  body.proof .what .button,
-  body.proof .bottom .button {
+  body.proof .mine a {
     display: flex;
     width: 100%;
   }

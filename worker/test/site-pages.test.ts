@@ -247,7 +247,8 @@ describe("how to verify the proof log", () => {
     // Its copy button (verify.md, section 3), hidden until the script shows it.
     const button = copyLines(block("verify.md", "3. ", 2));
     assert.equal(button.length, 1);
-    assert.ok(page.includes(`<button type="button" class="copy" data-copy="prompt" data-copied="${copiedWord("verify.md")}" hidden>${button[0]}</button>`), "the copy button of the prompt");
+    // The shared Button (design/ui), whatever its classes.
+    assert.ok(new RegExp(`<button data-slot="button" class="[^"]*" type="button" data-copy="prompt" data-copied="${copiedWord("verify.md")}" hidden="">${button[0]}</button>`).test(page), "the copy button of the prompt");
     assert.ok(page.includes('<a href="https://github.com/iamreal-tw/iamreal/blob/main/cmd/iamreal-verify/README.md">cmd/iamreal-verify</a>'));
     assert.ok(existsSync(join(REPO_DIR, "cmd", "iamreal-verify", "README.md")));
     const { title, site } = previewOf("verify.md", "連結被貼出去時的預覽");
