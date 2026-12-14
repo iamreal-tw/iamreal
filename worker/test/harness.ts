@@ -230,6 +230,8 @@ export interface TestWorker {
     forStudioHas(): Promise<unknown[]>;
     /** Everything the object of the list keeps. */
     now(): Promise<FacesNow>;
+    /** The terms each face of a designer was listed under, by code (test build, `GET /__test/faces/terms`). */
+    licensedTerms(): Promise<Record<string, string>>;
     /** Makes a category what this says, whole: the test build's own, as `setRow` is (the admin changes one a step at a time). Its code and name are not looked at, as `makeCategory` does; which faces it may have is. */
     setCategory(code: string, name: string, position: number, faces: readonly string[]): Promise<Setting>;
     makeCategory(code: string, name: string): Promise<Setting>;
@@ -257,6 +259,8 @@ export interface TestWorker {
     failWrites(fails: false | "before" | "after" | "delete" | "unconfirmed"): Promise<void>;
     /** Makes the table of faces what an object made before designers were written down has, then does what the object does to it when it starts (src/faces.ts, `addColumns`). */
     beforeDesigners(): Promise<void>;
+    /** Makes the table of categories what an object made before topic descriptions has, then does what the object does to it when it starts (src/faces.ts, `addColumns`). */
+    beforeTopicDescriptions(): Promise<void>;
     /** Sets the old classification on an existing face row. */
     setLegacyPoliticalFlag(code: string): Promise<void>;
   };
@@ -1011,6 +1015,7 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
         listForStudio: ({ picture, ...work }) => door<StudioListing>("/list-for-studio", { method: "POST", headers: { "X-Face": encodeURIComponent(JSON.stringify(work)) }, body: picture as BodyInit }),
         forStudioHas: () => door<unknown[]>("/for-studio", {}),
         now: () => door<FacesNow>("", {}),
+        licensedTerms: () => door<Record<string, string>>("/terms", {}),
         setCategory: (code, name, position, faces) => setting({ category: { code, name, position, faces } }),
         makeCategory: (...args) => step("makeCategory", args),
         nameCategory: (...args) => step("nameCategory", args),
@@ -1040,6 +1045,10 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
         async beforeDesigners() {
           const res = await send("/__test/faces/before-designers", { method: "POST" });
           if (res.status !== 204) throw new Error(`the faces before designers: HTTP ${res.status}`);
+        },
+        async beforeTopicDescriptions() {
+          const res = await send("/__test/faces/before-topic-descriptions", { method: "POST" });
+          if (res.status !== 204) throw new Error(`the faces before topic descriptions: HTTP ${res.status}`);
         },
         async setLegacyPoliticalFlag(code) {
           const res = await send("/__test/faces/legacy-political", { method: "PUT", body: code });

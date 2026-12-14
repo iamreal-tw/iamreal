@@ -7,7 +7,7 @@ import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "./acces
 import { block } from "./copy.ts";
 import { START } from "./records.ts";
 import { FACE_HEIGHT, FACE_WIDTH, FACE_CACHE, archivedFaceKey, FACES_CACHE, FACES_KEY, FACES_TYPE, faceKey, facePageCopyKey, facesOfLines } from "../src/face-list.ts";
-import { unlistOperation, type RelistQuery, type RelistStatus } from "../src/studio-listing.ts";
+import { unlistOperation, type RelistQuery, type RelistStatus, REVIEW_TERMS_SHA256 } from "../src/studio-listing.ts";
 import type { Publication, PublicationQuery, PublicationStatus, StudioListing } from "../src/studio-listing.ts";
 import { darkPicture, lightPicture } from "./face-pictures.ts";
 import { CARD_A, cardStarting, getPage, pagesWorld, r } from "./pages.ts";
@@ -53,7 +53,7 @@ test("the named method stays closed by default, even with a complete submission"
 });
 
 test("configuring the review terms cannot turn them into a publication grant", async () => {
-  const review = "e72cc348bb61cdeafc88b415115905b37fd2cc8e5a552986abe88e00322082d8";
+  const review = "1e9644da870ac1b3934a45f04cb335aeb699e5663ee5aa7fdde36d0c1d094bbd";
   const closed = await startWorker({ publicationTerms: review });
   try {
     await closed.faces.setCategory("plants", "植物", 1, []);
@@ -209,7 +209,7 @@ test("the first receipt survives removal but a replay cannot authorize relisting
 
 test("a staged backend still accepts actual legacy approvals", async () => {
   const { id, name, threads, ink, shade, designer, series, categories, picture } = work();
-  const approved = await worker.faces.listForStudio({ id, code: null, name, threads, ink, shade, designer, series, categories, picture });
+  const approved = await worker.faces.listForStudio({ id, code: null, name, threads, ink, shade, designer, series, categories, terms: REVIEW_TERMS_SHA256, picture });
   assert.equal(approved.came, "listed");
 });
 

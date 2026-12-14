@@ -7,8 +7,9 @@ import contract from "../../design/face-contract.json" with { type: "json" };
 import { type BlockContrast, CONTRAST_LEAST, completeCheck, tooFaint } from "../../worker/src/face-check.ts";
 import type { Shade } from "../../worker/src/face-shade.ts";
 import type { AskedByStudio, ListedTopics, ListingStatus, StudioRefusal, Topic } from "../../worker/src/studio-listing.ts";
-import { CATEGORY_NAME_MOST, isCode, isWords } from "../../worker/src/face-list.ts";
+import { CATEGORY_NAME_MOST, isCode, isDescription, isWords } from "../../worker/src/face-list.ts";
 import type { Ink } from "../../worker/src/face-list.ts";
+import { TERMS_SHA256 } from "./terms.ts";
 
 export { completeCheck };
 
@@ -34,24 +35,28 @@ export type Topics = readonly Topic[] | null;
 
 export async function readTopics(binding: unknown): Promise<Topics> {
   try {
-    const topics = await (binding as AskedByStudio).topics();
-    return validTopics(topics) ? topics : null;
+    return topicsOf(await (binding as AskedByStudio).topics());
   } catch {
     return null;
   }
 }
 
-function validTopics(topics: readonly Topic[]): boolean {
-  return Array.isArray(topics) && topics.every(t => t && isCode(t.code) && isWords(t.name, CATEGORY_NAME_MOST) && Number.isSafeInteger(t.position))
-    && new Set(topics.map(t => t.code)).size === topics.length;
+/** A back end from before descriptions (#1696) sends none: its topics have no description, and stay choices. */
+function topicsOf(value: unknown): Topic[] | null {
+  if (!Array.isArray(value)) return null;
+  const topics = value.map(t => t && { ...t, description: t.description ?? "" } as Topic);
+  return topics.every(t => t && isCode(t.code) && isWords(t.name, CATEGORY_NAME_MOST) && Number.isSafeInteger(t.position) &&
+      isDescription(t.description))
+    && new Set(topics.map(t => t.code)).size === topics.length ? topics : null;
 }
 
 /** The choices, selection and version have to come from one owner-checked reply. */
 export function listedTopics(listing?: ListingStatus): ListedTopics | null {
   if (listing?.result !== "written" || listing.current.state !== "listed") return null;
   const topics = listing.topics;
-  return topics && typeof topics.version === "string" && /^[0-9a-f]{64}$/.test(topics.version) && validTopics(topics.choices)
-    && Array.isArray(topics.selected) && allowedSubjects(topics.selected, topics.choices) ? topics : null;
+  const choices = topicsOf(topics?.choices);
+  return topics && typeof topics.version === "string" && /^[0-9a-f]{64}$/.test(topics.version) && choices
+    && Array.isArray(topics.selected) && allowedSubjects(topics.selected, choices) ? { ...topics, choices } : null;
 }
 
 export function allowedSubjects(subjects: readonly string[], topics: Topics): boolean {
@@ -146,6 +151,8 @@ export interface Work extends WorkFields {
   readonly series: Series | null;
   /** When it was last submitted, in milliseconds; null before. */
   readonly submitted: number | null;
+  /** The SHA-256 of the terms agreed to when it was last submitted (terms.ts, `TERMS_SHA256`); null before. Read from storage, absent elsewhere. */
+  readonly terms?: string | null;
   /** Why it was returned; null in any other state. */
   readonly reason: string | null;
   /** Stable IDs selected on return, including the curation reason. Empty for text-only returns. */
@@ -184,9 +191,12 @@ export interface InReview {
 /** A contrast refusal without readings means the back end could not measure the picture. */
 export type ReviewRefusal = StudioRefusal | "measurement";
 
-/** The approval form and its handler require a complete reading and available topics. */
+/** Whether the designer submitted it under terms other than the studio's now: it goes back to them to agree again before it can be approved. */
+export const earlierTerms = (work: Pick<Work, "terms">): boolean => work.terms !== undefined && work.terms !== TERMS_SHA256;
+
+/** The approval form and its handler require a complete reading, available topics and the current terms. */
 export const mayApprove = (work: Work, topics: Topics): boolean =>
-  topics !== null && topics.length > 0 && completeCheck(work.contrasts);
+  topics !== null && topics.length > 0 && completeCheck(work.contrasts) && !earlierTerms(work);
 
 /** What a maintainer says of a work that is approved. The back end is asked to list it with this, and with the same again if it did not answer. */
 export interface Approval {

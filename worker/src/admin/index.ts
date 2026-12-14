@@ -489,9 +489,9 @@ function validOrders(value: unknown, draft: boolean): value is Order[] {
   const codes = new Set<string>();
   for (const list of value) {
     if (!list || (list.code !== "" && !isCode(list.code)) || codes.has(list.code) ||
-        typeof list.name !== "string" || typeof list.topic !== "boolean" ||
+        typeof list.name !== "string" || typeof list.description !== "string" || typeof list.topic !== "boolean" ||
         (list.removed !== undefined && (!draft || !list.code || list.removed !== true)) ||
-        (!list.code && (list.name !== "" || list.topic)) ||
+        (!list.code && (list.name !== "" || list.description !== "" || list.topic)) ||
         !Array.isArray(list.faces) || !list.faces.every(isCode) || new Set(list.faces).size !== list.faces.length) return false;
     codes.add(list.code);
   }

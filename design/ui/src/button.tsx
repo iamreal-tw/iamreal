@@ -1,0 +1,42 @@
+// A button of the three sites (design/DESIGN.md, 元件): shadcn/ui's Button
+// (README.md), in the sites' colours. It has none of shadcn's focus classes:
+// a button keeps the sites' 3px ink frame (design/DESIGN.md, 無障礙).
+// `buttonVariants` gives the same classes to a link (`<a>`): each variant
+// sets its own colour on hover and takes off a link's underline, so that a
+// page's rules for links do not show through.
+import { type VariantProps, cva } from "class-variance-authority";
+import type { ComponentProps } from "react";
+import { cn } from "./cn.ts";
+
+export const buttonVariants = cva(
+  "inline-flex shrink-0 items-center justify-center gap-2 rounded-md font-ui cursor-pointer disabled:pointer-events-none disabled:opacity-50",
+  {
+    variants: {
+      variant: {
+        /** The main button: raspberry red, white words (pages.css, .button). */
+        default: "border-0 bg-primary text-primary-foreground font-bold no-underline hover:bg-primary-hover hover:text-primary-foreground",
+        /** A second button: a frame of ink on white. While it waits (aria-disabled), a grey frame and grey words. */
+        secondary: "border-2 border-foreground bg-background text-foreground font-bold no-underline hover:bg-accent hover:text-foreground aria-disabled:border-line aria-disabled:bg-background aria-disabled:text-muted-foreground aria-disabled:cursor-default",
+        /** A quiet word under the buttons, underlined (web's .linkbtn); with the size text. */
+        link: "border-0 bg-transparent text-muted-foreground font-normal underline underline-offset-3 hover:text-muted-foreground",
+      },
+      size: {
+        /** 48 pixels high: 查, 更多. */
+        default: "min-h-12 px-[26px] py-0 text-base leading-[normal]",
+        /** 56 pixels high: a main button of a page (pages.css, .button). */
+        lg: "min-h-(--button-height) px-6 py-0 text-[17px] leading-[1.3]",
+        /** The large main button of the home page and the pages like it (pages.css, .button.big). */
+        xl: "min-h-(--button-height) px-[30px] py-0 text-[18px] leading-[1.3]",
+        /** Words only, as large as a finger (--min-target): for link. */
+        text: "min-h-(--min-target) p-0 text-[15px] leading-[inherit]",
+      },
+    },
+    defaultVariants: { variant: "default", size: "default" },
+  },
+);
+
+export type ButtonProps = ComponentProps<"button"> & VariantProps<typeof buttonVariants>;
+
+export function Button({ variant, size, className, ...props }: ButtonProps) {
+  return <button data-slot="button" className={cn(buttonVariants({ variant, size }), className)} {...props} />;
+}

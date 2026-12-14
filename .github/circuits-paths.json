@@ -18,7 +18,8 @@
     "protocol/package.json",
     "studio/package.json",
     "web/package.json",
-    "worker/package.json"
+    "worker/package.json",
+    "design/ui/package.json"
   ],
   "rootFiles": [
     ".npmrc",

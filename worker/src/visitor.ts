@@ -64,7 +64,7 @@ import { configuredAppDomainHost } from "./app-domain.ts";
 import { isDesigner } from "./generated-id.ts";
 import { EVERY_RESPONSE, PROOF_LOG_PAGE_CACHE, SCRIPT_PAGE_HEADERS, TEST_SITE_HEADERS, VISITOR_HEADERS } from "./headers.ts";
 import type { PageData } from "./page-data.ts";
-import { accountPage, notAName } from "./pages/account.ts";
+import { accountPage, notAName } from "./pages/account.tsx";
 import { accountOwnerSettingsPage } from "./pages/account-owner-settings.ts";
 import { checkPage } from "./pages/check.ts";
 import { designerPage } from "./pages/designer.ts";
@@ -90,7 +90,7 @@ import { type CardFace, isPicture } from "./pages/proof-card.ts";
 import { readPng } from "./png-read.ts";
 import type { Pixels } from "./raster.ts";
 import { PLATFORM, cardImageOf, isThreadsUsername, proofMissing, visibleAccount, proofPage } from "./pages/proof.ts";
-import { PAGE_SIZE, proofLogPage, readAfter } from "./pages/proof-log-page.ts";
+import { PAGE_SIZE, proofLogPage, readAfter } from "./pages/proof-log-page.tsx";
 import { verifyPage } from "./pages/verify.ts";
 import { howPage } from "./pages/how.ts";
 import { whyPage } from "./pages/why.ts";
@@ -433,12 +433,12 @@ async function threadsAccount(site: Site, parts: VisitorParts, pathname: string)
   if (!rest.startsWith("@")) return page(site, 404, notFoundPage());
   const typed = rest.slice(1);
   const name = lowerAscii(typed);
-  if (!isThreadsUsername(name)) return page(site, 404, notAName());
+  if (!isThreadsUsername(name)) return page(site, 404, await notAName());
   if (name !== typed) return redirect(301, settings ? ownerSettingsPath(name) : `/threads/@${name}`);
   const cards = await ask(() => parts.pageData.account(PLATFORM, name, settings));
-  if (!settings) return page(site, 200, accountPage(name, cards), { page: "account" });
+  if (!settings) return page(site, 200, await accountPage(name, cards), { page: "account" });
   const faces = await drawnFaces(parts, cards.cards.filter((card) => card.ordinal !== undefined));
-  const document = accountOwnerSettingsPage(site, name, cards, faces);
+  const document = await accountOwnerSettingsPage(site, name, cards, faces);
   return page(site, 200, document, { page: "account" });
 }
 
@@ -469,7 +469,7 @@ async function proofLog(site: Site, parts: VisitorParts, query: URLSearchParams)
   }
   const after = badQuery === null && query.has("after") ? readAfter(query.get("after")!) : null;
   const { counts, rows } = await ask(() => parts.pageData.logPart(PLATFORM, after, PAGE_SIZE + 1));
-  return page(site, 200, proofLogPage({ counts, rows: rows.slice(0, PAGE_SIZE), more: rows.length > PAGE_SIZE, after: after !== null, badQuery }), { page: "proof_log" });
+  return page(site, 200, await proofLogPage({ counts, rows: rows.slice(0, PAGE_SIZE), more: rows.length > PAGE_SIZE, after: after !== null, badQuery }), { page: "proof_log" });
 }
 
 /**

@@ -995,8 +995,13 @@ summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-off
 .work-details h2, .work-rights h2 { font-size: 20px; }
 .work-details input[type="text"] { padding: 7px 10px; }
 #work-series fieldset { margin-bottom: 4px; }
-#work-subjects { display: flex; gap: 4px 18px; flex-wrap: wrap; }
-#work-subjects .problem { width: 100%; }
+/* Each topic keeps its description under its name, indented past the 16px box and its 8px gap; the editor lays them in columns. */
+.topic { margin: 0 0 8px; }
+.topic > label.check, .studio-workspace .topic > label.check { margin: 0; }
+fieldset .topic > p.topic-note, .topic > p.topic-note { margin: 0 0 0 24px; }
+#work-subjects { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: 8px 18px; }
+#work-subjects .problem { grid-column: 1 / -1; }
+#work-subjects .topic { margin: 0; }
 .work-details .series-example {
   display: flex;
   align-items: center;

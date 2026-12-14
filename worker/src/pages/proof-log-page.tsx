@@ -12,6 +12,9 @@ import { shortId } from "iamreal-protocol/scoped-id.ts";
 import type { Counts, LogRow } from "../page-data.ts";
 import { Html, html, thousands } from "./html.ts";
 import type { Document } from "./layout.ts";
+import { Button } from "iamreal-ui/button.tsx";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "iamreal-ui/input-group.tsx";
+import { fromReact } from "./react.ts";
 import { listWords } from "./record-words.ts";
 
 /** How many records the proof log page lists at a time (proof-log-page.md, 清單). */
@@ -47,7 +50,41 @@ export interface ProofLogView {
   readonly badQuery: string | null;
 }
 
-export function proofLogPage(v: ProofLogView): Document {
+/** The id of the line under the box that says what a name is: the box points at it while it shows (aria-describedby). */
+const BAD = "q-bad";
+
+/**
+ * The lookup box (proof-log-page.md, 查詢): a native form, sent as
+ * /proof-log?q=, which the Worker sends on to the page of the account
+ * (src/visitor.ts). `badQuery` is what was typed when it is not a Threads
+ * name: the box keeps it, says it is not valid, and the line under it says
+ * why.
+ */
+function lookup(badQuery: string | null): Promise<Html> {
+  const bad = badQuery !== null;
+  return fromReact(
+    <section className="query">
+      <form method="get" action="/proof-log">
+        <p><label htmlFor="q">查一個 Threads 帳號</label></p>
+        <p className="field">
+          <InputGroup>
+            <InputGroupAddon>@</InputGroupAddon>
+            <InputGroupInput
+              type="text" id="q" name="q" defaultValue={badQuery ?? ""}
+              autoComplete="off" autoCapitalize="none" spellCheck={false}
+              aria-invalid={bad ? true : undefined} aria-describedby={bad ? BAD : undefined}
+            />
+          </InputGroup>
+          {" "}
+          <Button type="submit" variant="secondary">查</Button>
+        </p>
+        {bad ? <p className="small bad" id={BAD}>Threads 的帳號名稱只有英文字母、數字、句點和底線。</p> : null}
+      </form>
+    </section>,
+  );
+}
+
+export async function proofLogPage(v: ProofLogView): Promise<Document> {
   const empty = v.rows.length === 0 && !v.after;
   const last = v.rows[v.rows.length - 1];
   const list = empty
@@ -69,17 +106,7 @@ ${v.rows.map((row) => html`<li><a href="/p/${shortId(row.scopedId)}"><time>${for
       }`;
   const content = html`<div class="head">
 <h1 class="title">所有島民證明</h1>
-<section class="query">
-<form method="get" action="/proof-log">
-<p><label for="q">查一個 Threads 帳號</label></p>
-<p class="field"><span class="box"><span class="at">@</span><input type="text" id="q" name="q" value="${v.badQuery ?? ""}" autocomplete="off" autocapitalize="none" spellcheck="false"></span> <button type="submit">查</button></p>${
-    v.badQuery === null
-      ? new Html("")
-      : html`
-<p class="small bad">Threads 的帳號名稱只有英文字母、數字、句點和底線。</p>`
-  }
-</form>
-</section>
+${await lookup(v.badQuery)}
 <section class="numbers">
 <p>現在有 ${thousands(v.counts.declared)} 張寫著 Threads 帳號的島民證明，其中 ${thousands(v.counts.recent)} 張在過去三個月內用自然人憑證簽署過。</p>${
     empty

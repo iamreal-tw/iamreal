@@ -385,10 +385,13 @@ describe("the proof log page", () => {
     assert.equal(rows(page), 8);
     noAccounts(page, "@alice", "@bob", "@carol", "@dave", "@erin");
     notOnPage(page, "更多", empty());
-    for (const want of [`<li><a href="/p/${CARD_A}"><time>2026-11-18</time>`, `<li><a href="/p/8BN3TX5RJM"><time>2026-11-12</time>`, '<form method="get" action="/proof-log">', '<input type="text" id="q" name="q" value=""', `<a href="/verify">${linkLine().verify}</a>`]) {
+    for (const want of [`<li><a href="/p/${CARD_A}"><time>2026-11-18</time>`, `<li><a href="/p/8BN3TX5RJM"><time>2026-11-12</time>`, '<form action="/proof-log" method="get">', 'type="text" id="q"', 'name="q" value=""', `<a href="/verify">${linkLine().verify}</a>`]) {
       assert.ok(page.includes(want), `the page has ${want}`);
     }
     assert.ok(page.indexOf('id="q"') < page.indexOf("現在有"), "the lookup box is before the numbers");
+    // One frame around the @ and the box (design/ui's InputGroup), the box valid.
+    assert.match(page, /<span data-slot="input-group"[^>]*><span data-slot="input-group-addon"[^>]*>@<\/span><input data-slot="input-group-control"[^>]*id="q"[^>]*\/><\/span>/);
+    assert.ok(!page.includes("aria-invalid"), "the box is not marked invalid");
     assert.ok(page.indexOf("</ol>") < page.indexOf(`>${linkLine().download}</a>`), "the two links are below the list");
     assert.ok(!page.includes("<iframe"), "no profile on the proof log page");
     const { title, site } = previewOf("proof-log-page.md", "連結被貼出去時的預覽");
@@ -532,12 +535,15 @@ describe("the proof log page", () => {
       notOnPage(page, bad);
       assert.ok(page.includes('name="q" value=""'), `q=${q}: the box is empty`);
     }
-    for (const [q, kept] of [["a-b", "a-b"], ["%40%40alice", "@alice"], ["a%20b", "a b"], ["%40%C3%A5lice%20", "ålice"], ["%EF%BB%BFalice", "﻿alice"], ["%3Cb%3Ex%22", "&lt;b&gt;x&#34;"], ["a%00b", "a\uFFFDb"]] as const) {
+    for (const [q, kept] of [["a-b", "a-b"], ["%40%40alice", "@alice"], ["a%20b", "a b"], ["%40%C3%A5lice%20", "ålice"], ["%EF%BB%BFalice", "﻿alice"], ["%3Cb%3Ex%22", "&lt;b&gt;x&quot;"], ["a%00b", "a\uFFFDb"]] as const) {
       // The place is before every record: read, it would leave the list empty.
       const { status, page } = await getPage(worker, `/proof-log?q=${q}&after=1`);
       assert.equal(status, 200, `q=${q}`);
       wantLines(page, ["查一個 Threads 帳號", "@查", bad, "現在有"]);
       assert.ok(page.includes(`name="q" value="${kept}"`), `q=${q}: the box keeps ${kept}`);
+      // The box says it is not valid, and points at the line that says why.
+      assert.match(page, /<input [^>]*aria-invalid="true" aria-describedby="q-bad"/, `q=${q}: the box is marked`);
+      assert.ok(page.includes(`<p class="small bad" id="q-bad">${bad}</p>`), `q=${q}: the line the box points at`);
       assert.ok(!page.includes("<b>x"), `q=${q}: escaped`);
       // ?after= is not read with a lookup that is not a name: the list is from the start.
       assert.ok(rows(page) > 0, `q=${q}: the list from the start`);

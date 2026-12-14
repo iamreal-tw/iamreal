@@ -18,6 +18,7 @@ import { CARD_A, cardStarting, cardVersion, getPage, pagesWorld, r } from "./pag
 import { block, copyLines, copySection, notOnPage, wantLines } from "./copy.ts";
 import { readPng } from "./png.ts";
 import { freshProofLog } from "./records.ts";
+import { REVIEW_TERMS_SHA256 } from "../src/studio-listing.ts";
 
 let worker: TestWorker;
 let dark: Uint8Array;
@@ -67,7 +68,7 @@ test("a failed measurement refuses a studio listing without publishing anything"
   assert.equal((await own.fetch("/__test/faces/fail-measurement", { method: "PUT" })).status, 204);
   const result = await own.faces.listForStudio({
     id: "1".repeat(32), code: null, name: "黑熊", threads: "alice", ink: "light", shade: true,
-    designer: "ds-7k2q9fm4", series: null, categories: ["animals"], picture: dark,
+    designer: "ds-7k2q9fm4", series: null, categories: ["animals"], terms: REVIEW_TERMS_SHA256, picture: dark,
   });
   assert.deepEqual(result, { came: "refused", why: "contrast" });
   assert.deepEqual(await own.files("faces/"), []);
@@ -289,7 +290,7 @@ describe("listing a face", () => {
     assert.equal(new TextDecoder().decode(file.bytes), `${JSON.stringify({ time: "2026-12-02T03:04:05Z", action: "list", code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: "https://example.com/bear", ink: "light", shade: "standard", sha256: sha, licence: "repository", designer: "official", series: null })}\n`);
     const now = await worker.faces.now();
     assert.deepEqual(facesOfLines(await listFile()), now.faces);
-    assert.deepEqual(now.categories, [{ code: "animals", name: "動物", position: 1, faces: ["black-bear"] }, { code: "plants", name: "植物", position: 2, faces: [] }]);
+    assert.deepEqual(now.categories, [{ code: "animals", name: "動物", description: "", position: 1, faces: ["black-bear"] }, { code: "plants", name: "植物", description: "", position: 2, faces: [] }]);
   });
 
   test("what does not pass is not listed, and the answer says which check: the fields, the code, the categories, the picture", async () => {

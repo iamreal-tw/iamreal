@@ -7,7 +7,7 @@
       "go": ["Both Go parts passed"],
       "typescript-parts (1/3, worker:typecheck)": ["The other checks of this part, one after the other", "worker/ test, this part's share of the test files"],
       "typescript-parts (2/3, web:typecheck web:test)": ["The other checks of this part, one after the other", "worker/ test, this part's share of the test files"],
-      "typescript-parts (3/3, protocol:typecheck protocol:test)": ["The other checks of this part, one after the other", "worker/ test, this part's share of the test files"],
+      "typescript-parts (3/3, protocol:typecheck protocol:test design/ui:typecheck design/ui:test)": ["The other checks of this part, one after the other", "worker/ test, this part's share of the test files"],
       "typescript-parts (studio, studio:typecheck studio:test)": ["The other checks of this part, one after the other"],
       "typescript": ["Every part passed", "Require all four candidate parts"],
       "device-core": ["cargo test, including C proofs for G2 and G3"],

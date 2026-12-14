@@ -862,7 +862,7 @@ describe("every page", () => {
       assert.ok(!page.includes("<b>x") && !page.includes(`x"'`) && !page.includes('href="javascript') && !page.includes('src="javascript'), `${path}: escaped`);
     }
     assert.ok((await getPage(worker, "/p/%3Cb%3Ex%22%27&amp;", { cache: "no-store" })).page.includes("test.iamreal.tw/p/&lt;b&gt;x&#34;&#39;&amp;amp;"));
-    assert.ok((await getPage(worker, "/proof-log?q=%3Cb%3Ex%22")).page.includes('value="&lt;b&gt;x&#34;"'), "the lookup box's value is escaped");
+    assert.ok((await getPage(worker, "/proof-log?q=%3Cb%3Ex%22")).page.includes('value="&lt;b&gt;x&quot;"'), "the lookup box's value is escaped");
     // A NUL is written as U+FFFD, as the Go backend's html/template wrote it, in text and in a value.
     for (const [path, want] of [["/p/a%00b", "test.iamreal.tw/p/a\uFFFDb"], ["/proof-log?q=a%00b", 'value="a\uFFFDb"']] as const) {
       const { page } = await getPage(worker, path, { cache: path.startsWith("/p/") ? "no-store" : undefined });

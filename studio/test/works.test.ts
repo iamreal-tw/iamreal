@@ -900,6 +900,26 @@ test("withdraws a submission without deleting anything the designer needs to edi
   assert.match(await (await review(at)).text(), /<h1>百合<\/h1>/);
 });
 
+test("a work submitted under earlier terms cannot be approved until the designer agrees again", async () => {
+  const alice = await designer();
+  const { path, at } = await submitted(alice);
+  await studio.earlierTerms(path.slice("/works/".length));
+  const [warning] = block("studio.md", "審核頁", 8);
+  const page = await (await review(at)).text();
+  assert.ok(page.includes(warning!));
+  const form = /<form [^>]*action="[^"]+\/approve">([\s\S]*?)<\/form>/.exec(page);
+  assert.match(form?.[1] ?? "", /<button type="submit" disabled>/);
+  const refused = await review(at + "/approve", PASS);
+  assert.equal(refused.status, 409);
+  assert.ok((await refused.text()).includes(warning!));
+  assert.equal((await stored()).state, "in_review");
+  assert.deepEqual(await studio.askedOfBackEnd(), []);
+  assert.equal((await review(`${at}/return`, { revision: PASS.revision, reason: "條款已更新。" })).status, 303);
+  assert.equal((await send(path, AGREED, alice)).status, 303);
+  assert.equal((await stored()).terms, TERMS_SHA256);
+  assert.equal((await review(`${at}/approve`, { ...PASS, revision: "5" })).status, 303);
+});
+
 test("a withdrawn submission cannot be approved or returned, including after it is submitted again", async () => {
   const alice = await designer();
   const { path, at } = await submitted(alice);

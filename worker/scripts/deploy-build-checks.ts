@@ -234,6 +234,20 @@ export const PAGE_ADDRESSES: readonly string[] = [
   "https://raw.githubusercontent.com/iamreal-tw/iamreal/main/spec/proof-verification.md",
 ];
 
+/**
+ * What React writes as literals in the visitors' pages' server rendering
+ * (src/pages/react.ts): the namespaces of SVG and MathML, and the addresses
+ * its error messages point at. The Worker sends nothing to them.
+ */
+export const SERVER_REACT_LITERALS: readonly string[] = [
+  "http://www.w3.org/1998/Math/MathML",
+  "http://www.w3.org/2000/svg",
+  "https://react.dev/errors/",
+  "https://react.dev/link/dangerously-set-inner-html",
+  "https://react.dev/link/invalid-hook-call",
+  "https://react.dev/warnings/version-mismatch",
+];
+
 export function checkAddresses(b: BuildContents): void {
   // React's DOM namespaces and error messages and Tailwind's copyright
   // notice are literals, not Worker destinations. Match the entire rebuilt
@@ -256,8 +270,8 @@ export function checkAddresses(b: BuildContents): void {
   }
   assert.deepEqual(
     urlsIn(code),
-    [...addressesInCrlReadme(), ...PAGE_ADDRESSES, "http://container", "http://container/crl-tree", "http://container/health"].sort(),
-    "the deploy build may contact the internal Container, MOICA, and the page destinations",
+    [...addressesInCrlReadme(), ...PAGE_ADDRESSES, ...SERVER_REACT_LITERALS, "http://container", "http://container/crl-tree", "http://container/health"].sort(),
+    "the deploy build may contact the internal Container, MOICA, and the page destinations; and has React's literals",
   );
 }
 

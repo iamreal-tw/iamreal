@@ -10,19 +10,20 @@
     "local": "node --experimental-strip-types scripts/local.ts",
     "face-bench": "node --experimental-strip-types scripts/face-bench.ts",
     "typecheck": "WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true wrangler types --env test --strict-vars=false && tsc -p . && tsc -p test",
-    "test": "node --experimental-strip-types --test test/*.test.ts",
+    "test": "node --experimental-strip-types --import iamreal-ui/jsx.ts --test test/*.test.ts",
     "deploy:test": "node --experimental-strip-types scripts/deploy-test.ts"
   },
   "dependencies": {
-    "iamreal-protocol": "workspace:*"
+    "iamreal-protocol": "workspace:*",
+    "iamreal-ui": "workspace:*",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@types/node": "22.20.5",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "esbuild": "0.28.2",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
     "tailwindcss": "4.3.5",
     "typescript": "7.0.2",
     "wrangler": "4.171.0"
