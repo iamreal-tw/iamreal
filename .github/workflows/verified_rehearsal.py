@@ -120,14 +120,26 @@ def select(commits, runs, current):
 
 def android_source(sha, data, commits, wait=False):
     deadline = time.monotonic() + 45 * 60
-    while True:
-        reader.runs.cache_clear()
-        result = reader.native_result(sha, data["workflows"][reader.ANDROID], commits)
-        if not wait or result["state"] != "in_progress":
+    pinned = None
+    reader.runs.cache_clear()
+    while wait:
+        # Only observe the list while jobs are changing. The strict reader
+        # compares the final cached row with the attempt, jobs and fresh run.
+        matches = [r for r in reader.runs(reader.ANDROID) if r["head_sha"] == sha]
+        if len(matches) != 1:
             break
+        run = matches[0]
+        identity = run["id"], run["run_attempt"]
+        require(pinned is None or pinned == identity, "android_changed_run")
+        pinned = identity
+        if run["run_attempt"] != 1 or outcome(run) != "in_progress":
+            break
+        require(run["conclusion"] is None, "android_changed_run")
         remaining = deadline - time.monotonic()
         require(remaining > 0, "android_timeout")
         time.sleep(min(60, remaining))
+        reader.runs.cache_clear()
+    result = reader.native_result(sha, data["workflows"][reader.ANDROID], commits)
     require(result["state"] == "success", "android_" + result["reason"])
     source = result["sources"][0]
     return f"{source['run_id']}.{source['attempt']}"
