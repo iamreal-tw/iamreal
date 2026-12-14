@@ -429,35 +429,95 @@ test("the failure marker is emitted only for an unavailable lookup", (t) => {
   assert.equal(readFileSync(file, "utf8").trim(), "retryable=true");
 });
 
-test("only the current plan waits up to 45 minutes including Android query time", () => {
+test("the plan waits across Android job transitions, but never accepts changed completed evidence", (t) => {
+  const f = fixture(t);
+  const sha = f.commit("A");
+  const jobs = addAndroid(f, sha, 11);
   const result = execFileSync("python3", ["-I", "-B", "-c", `
-import sys
+import json, sys
 from unittest.mock import Mock
 sys.path.insert(0, sys.argv[1])
 import verified_rehearsal as v
-def check(ready, wait):
+run, jobs, group = json.load(sys.stdin)
+reader = v.reader
+def check(ready, change="", wait=True):
     now = 0
     def advance(seconds):
         nonlocal now
         now += seconds
-    def lookup(*args):
-        advance(10)
-        if now >= ready:
-            return dict(state="success", reason="complete", sources=[dict(run_id=11, attempt=1)])
-        return dict(state="in_progress", reason="native_in_progress")
+    def api(path):
+        if path.startswith("workflows/"):
+            advance(10)
+            row = run if now >= ready else dict(run, status="in_progress", conclusion=None)
+            if now >= ready and change == "new_run":
+                row = dict(row, id=12)
+            if now >= ready and change == "new_attempt":
+                row = dict(row, run_attempt=2)
+            return dict(total_count=1, workflow_runs=[row])
+        if "/jobs?" in path:
+            parts = jobs[:-1] if change == "missing" else jobs
+            return dict(total_count=len(parts), jobs=parts)
+        # Either read can see a different state while jobs hand over.
+        if now < ready:
+            return dict(run, status="queued" if change == "attempt" or "attempts/" not in path else "in_progress", conclusion=None)
+        if change == ("conflict_attempt" if "attempts/" in path else "conflict_final"):
+            return dict(run, conclusion="failure")
+        return run
     v.time = Mock(monotonic=lambda: now, sleep=advance)
-    v.reader.native_result = lookup
+    reader.api = api
     try:
-        value = v.android_source("S", {"workflows": {v.reader.ANDROID: {}}}, [], wait)
+        value = v.android_source(run["head_sha"], {"workflows": {reader.ANDROID: group}}, [], wait)
     except v.Unknown as e:
         value = str(e)
     print(value, now)
-check(22 * 60, True)
-check(45 * 60, True)
-check(60 * 60, True)
-check(60 * 60, False)
-`, join(root, dir)], { encoding: "utf8", timeout: 5000 });
-  assert.deepEqual(result.trim().split("\n"), ["11.1 1340", "11.1 2710", "android_timeout 2710", "android_native_in_progress 10"]);
+check(22 * 60, "attempt")
+check(45 * 60, "final")
+check(60 * 60)
+check(60 * 60, "attempt", False)
+check(0, "conflict_attempt")
+check(0, "conflict_final")
+check(60, "new_run")
+check(60, "new_attempt")
+check(60, "missing")
+`, join(root, dir)], {
+    input: JSON.stringify([f.pages["runs/11"], jobs, checklist.workflows[android]]),
+    encoding: "utf8", timeout: 5000,
+  });
+  assert.deepEqual(result.trim().split("\n"), [
+    "11.1 1340", "11.1 2710", "android_timeout 2710",
+    "android_changed_run 10", "android_changed_run 10", "android_changed_run 10",
+    "android_changed_run 80", "android_changed_run 80", "android_job_set 80",
+  ]);
+});
+
+test("an existing Android rerun goes straight to strict verification of every attempt", (t) => {
+  const f = fixture(t);
+  const a = f.add(run(f.commit("A"), 1));
+  const jobs = addAndroid(f, a.head_sha, 11);
+  const latest = f.pages["runs/11"] as Run;
+  f.pages["runs/11/attempts/1"] = { ...latest };
+  Object.assign(latest, { run_attempt: 2, status: "in_progress", conclusion: null });
+  f.pages["runs/11/attempts/2"] = latest;
+  f.pages["runs/11/attempts/2/jobs?per_page=100&page=1"] = {
+    total_count: jobs.length, jobs: jobs.map(j => ({ ...j, run_attempt: 2 })),
+  };
+  assert.equal(f.call("plan", a).reason, "android_conflicting_attempts");
+  Object.assign(latest, { status: "completed", conclusion: "success" });
+  assert.equal(f.call("plan", a).android, "11.2");
+  jobs[0]!.conclusion = "failure";
+  assert.equal(f.call("plan", a).exit, 1);
+});
+
+test("a completed Android result that changes on the last read cannot authorize a retry", (t) => {
+  const f = fixture(t);
+  const a = f.add(run(f.commit("A"), 1));
+  addAndroid(f, a.head_sha, 11);
+  f.pages["runs/11"] = run(a.head_sha, 11, "failure", android);
+  const output = join(f.cwd, "plan-output");
+  const result = f.call("plan", a, { GITHUB_OUTPUT: output });
+  assert.equal(result.exit, 1);
+  assert.equal(result.reason, "android_changed_run");
+  assert.equal(readFileSync(output, "utf8").trim(), "action=stop");
 });
 
 test("a still-running Android source on a historical base cannot claim a timeout", (t) => {
