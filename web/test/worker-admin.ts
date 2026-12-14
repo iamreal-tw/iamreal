@@ -827,7 +827,7 @@ try {
   // The related feedback, and from it to the case: the way back keeps the place.
   await width(DESKTOP);
   await page.goto(`${patrolUrl}?case=dark#patrol-case`);
-  check((await page.text("#patrol-reports")).includes(patrolCopy[29]!) && !(await page.text("main")).includes("範例的回報"), "the case links its reports and shows none of their words");
+  check((await page.text("#patrol-reports")).includes(patrolCopy[28]!) && !(await page.text("main")).includes("範例的回報"), "the case links its reports and shows none of their words");
   await loads(page, () => page.click(`#patrol-reports a[href^="/admin/feedback/${reported}"]`));
   await page.waitFor('!!document.querySelector("#face-report")', "the report's face", 5000);
   check(await page.eval<boolean>(`!!document.querySelector('#face-report a[href="/admin/faces#face-dark"]')`), "the report links the face's details");

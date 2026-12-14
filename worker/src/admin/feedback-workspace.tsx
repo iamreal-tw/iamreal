@@ -159,7 +159,7 @@ function Report({ report }: { report: ReportData }) {
       <p>{face.listed ? "目前上架中。" : "這張卡面已下架。"}</p>
       <p><a href={face.details}>卡面詳情</a></p>
     </>}
-    {patrol ? <p><a href={patrol}>巡查案件</a></p> : patrol === undefined && <p className="none">暫時無法確認巡查案件。</p>}
+    {patrol ? <p><a href={patrol}>巡查案件</a></p> : patrol === undefined && <p className="none">暫時無法確認這張卡面是否有巡查案件。</p>}
     <h3>同一卡面的其他回饋</h3>
     {related === null ? <p className="none">暫時讀不到其他回饋。</p>
       : related.length === 0 ? <p className="none">這一批沒有同一卡面的其他回饋。</p>

@@ -242,6 +242,8 @@ ul.faces { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 1
 #patrol { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
 #patrol-list { flex: 1 1 18rem; min-width: 0; }
 #patrol-case { flex: 999 1 28rem; min-width: 0; scroll-margin-top: 12px; }
+/* The pane is where a link to a case lands, and takes the focus there: a region, not a control, so no ring. */
+#patrol-case:focus { outline: none; }
 #patrol-list .row[aria-current] { background: var(--soft); box-shadow: inset 3px 0 var(--you); }
 .patrol-picture img { display: block; width: 100%; max-width: 360px; height: auto; aspect-ratio: ${CARD_RATIO_CSS}; border-radius: ${CARD_RADIUS_CSS}; border: 1px solid var(--line); }
 .decide { display: flex; flex-wrap: wrap; gap: 8px; }

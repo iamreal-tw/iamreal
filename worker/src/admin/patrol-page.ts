@@ -67,7 +67,7 @@ ${c.result ? html`<p>查核結果　<strong>${results[c.result]}</strong></p>` :
 <button name="result" value="dismissed">${results.dismissed}</button>
 <button name="result" value="handled">${results.handled}</button>
 </form>
-<p class="due">要下架或禁止使用，請從卡面詳情操作。</p>`}
+<p class="due">要停止提供或禁止使用，請從卡面詳情操作。</p>`}
 ${reports(c, r, reportBefore)}`;
 }
 
@@ -94,7 +94,7 @@ export function patrolPage(frame: Frame, { cases, selected, reports: r, reportBe
 <section id="patrol-list" aria-labelledby="patrol-title">
 <h1 id="patrol-title">作品巡查</h1>
 <p>請核對目前上架的圖文。記錄查核結果不會讓作品下架。</p>
-${frame.patrol.enabled ? html`` : html`<p class="said">巡查未啟用，目前不會產生新的疑慮。</p>`}
+${frame.patrol.enabled ? html`` : html`<p class="said">巡查未啟用，目前不會列出新的疑慮。</p>`}
 ${cases === null ? html`<p role="alert">暫時無法讀取巡查清單。 <a href="/admin/patrol${selected === null ? "" : `?case=${selected}`}">再試一次</a></p>` : html`
 <h2>待處理</h2>
 ${pending.length ? html`<ol class="rows">${pending.map(c => row(c, selected))}</ol>` : html`<p class="none">目前沒有待處理的疑慮。</p>`}
@@ -108,7 +108,7 @@ ${right}
 }
 
 const stale: Record<Exclude<Resolution, "saved">, string> = {
-  closed: "這筆巡查案件已結案，沒有再記錄一次。",
+  closed: "這筆巡查案件已結案，沒有記錄這次的查核結果。",
   changed: "作品已換版或下架，這筆巡查案件不再適用，沒有記錄查核結果。",
   expired: "這筆巡查案件已到期，沒有記錄查核結果。",
 };
