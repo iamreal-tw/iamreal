@@ -43,7 +43,7 @@ const ACCOUNTS_CSP = `${ADMIN_CSP}; script-src ${ADMIN_ORIGIN}/admin/accounts/ap
 const workspacePolicies = new Map([["/admin/accounts", ACCOUNTS_CSP], ["/admin/faces", FACES_CSP], ["/admin/faces/list", FACE_LIST_CSP], ["/admin/face-settings", ARRANGE_CSP]]);
 
 /** Every route of the admin, as `<method> <path>`: the table of src/admin/routes.ts, written out again. */
-const ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/accounts", "GET /admin/accounts/app.js", "GET /admin/accounts/app.css", "GET /admin/accounts/data", "POST /admin/accounts/data", "GET /admin/feedback", "GET /admin/feedback/{name}", "GET /admin/feedback/{name}/screenshots/{n}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/{name}/delete", "POST /admin/feedback/state", "GET /admin/card-proofs", "POST /admin/card-proofs/pause", "POST /admin/card-proofs/resume", "POST /admin/card-proofs/change-reason", "GET /admin/redactions", "POST /admin/redactions/preview", "POST /admin/redactions/confirm", "POST /admin/redactions/restore", "GET /admin/display-stops", "POST /admin/display-stops/stop", "POST /admin/display-stops/resume", "POST /admin/display-stops/reply", "GET /admin/faces", "GET /admin/faces/app.js", "GET /admin/faces/app.css", "GET /admin/faces/history", "GET /admin/faces/list", "GET /admin/faces/{code}/picture", "GET /admin/faces/{code}/thumbnail", "POST /admin/faces/list", "GET /admin/faces/{code}/unlist", "POST /admin/faces/{code}/unlist", "GET /admin/faces/{code}/relist", "POST /admin/faces/{code}/relist", "GET /admin/face-settings", "GET /admin/face-settings/app.js", "GET /admin/face-settings/app.css", "GET /admin/face-settings/data", "POST /admin/face-settings/data", "POST /admin/face-settings/category/new", "POST /admin/face-settings/category/name", "POST /admin/face-settings/category/submissions", "POST /admin/face-settings/category/move", "POST /admin/face-settings/category/remove", "POST /admin/face-settings/faces/add", "POST /admin/face-settings/faces/move", "POST /admin/face-settings/faces/drop", "POST /admin/face-settings/series", "POST /admin/face-settings/default", "GET /admin/patrol", "GET /admin/patrol/image", "POST /admin/patrol"];
+const ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/accounts", "GET /admin/accounts/app.js", "GET /admin/accounts/app.css", "GET /admin/accounts/data", "POST /admin/accounts/data", "GET /admin/feedback", "GET /admin/feedback/{name}", "GET /admin/feedback/{name}/screenshots/{n}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/{name}/delete", "POST /admin/feedback/state", "GET /admin/card-proofs", "POST /admin/card-proofs/pause", "POST /admin/card-proofs/resume", "POST /admin/card-proofs/change-reason", "GET /admin/redactions", "POST /admin/redactions/preview", "POST /admin/redactions/confirm", "POST /admin/redactions/restore", "GET /admin/display-stops", "POST /admin/display-stops/stop", "POST /admin/display-stops/resume", "POST /admin/display-stops/reply", "GET /admin/faces", "GET /admin/faces/app.js", "GET /admin/faces/app.css", "GET /admin/faces/history", "GET /admin/faces/list", "GET /admin/faces/{code}/picture", "GET /admin/faces/{code}/thumbnail", "POST /admin/faces/list", "GET /admin/faces/{code}/unlist", "POST /admin/faces/{code}/unlist", "GET /admin/faces/{code}/relist", "POST /admin/faces/{code}/relist", "GET /admin/face-settings", "GET /admin/face-settings/app.js", "GET /admin/face-settings/app.css", "GET /admin/face-settings/data", "POST /admin/face-settings/data", "POST /admin/face-settings/category/submissions", "POST /admin/face-settings/faces/add", "POST /admin/face-settings/faces/move", "POST /admin/face-settings/faces/drop", "POST /admin/face-settings/series", "POST /admin/face-settings/default", "GET /admin/patrol", "GET /admin/patrol/image", "POST /admin/patrol"];
 
 /** The routes the AI may ask, by the admin's service token (ADR-0041, the table of "AI 用 service token 進來"): every other is the maintainers' only. */
 const AI_ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/feedback", "GET /admin/feedback/{name}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/state"];
@@ -149,11 +149,7 @@ const BODIES: Readonly<Record<string, string>> = {
   "POST /admin/faces/{code}/unlist": "reason=curation",
   "POST /admin/faces/{code}/relist": "",
   // Another category than FACE's, so that FACE stays in one whatever these do.
-  "POST /admin/face-settings/category/new": "code=extra&name=%E5%85%B6%E4%BB%96",
   "POST /admin/face-settings/category/submissions": "code=extra&open=yes",
-  "POST /admin/face-settings/category/name": "code=extra&name=%E5%85%B6%E4%BB%96%E7%9A%84",
-  "POST /admin/face-settings/category/move": "code=extra&before=admin",
-  "POST /admin/face-settings/category/remove": "code=extra",
   "POST /admin/face-settings/faces/add": `category=extra&face=${FACE}`,
   "POST /admin/face-settings/faces/move": `category=extra&face=${FACE}&before=from-form`,
   "POST /admin/face-settings/faces/drop": `category=extra&face=${FACE}`,
@@ -203,10 +199,9 @@ async function readyFaces(route: string): Promise<void> {
   // beforeEach clears the connection bucket, including an archive made in a previous test.
   if (!listed) await worker.putInConnectionLogBucket(archivedFaceKey(faceKey(face.sha256)), (await picturesOf()).dark, "image/png");
   if (route === "POST /admin/faces/{code}/relist" ? listed : !listed) await (listed ? worker.faces.unlist(FACE) : worker.faces.relist(FACE, [CATEGORY]));
-  // Another category, with no face: there for the routes that change it, and not for the one that makes it.
+  // Another category, with no face: there for the settings routes.
   if (route.startsWith("POST /admin/face-settings/")) {
-    if (route.endsWith("/category/new")) await worker.faces.removeCategory("extra");
-    else assert.equal(await worker.faces.setCategory("extra", "其他", 9, []), "done");
+    assert.equal(await worker.faces.setCategory("extra", "其他", 9, []), "done");
   }
   // What asks for a category is there for a face that is in none, unlisted.
   if (route === "GET /admin/faces/{code}/relist") {
@@ -245,7 +240,7 @@ async function readyFor(route: string): Promise<void> {
 const dataFiles = async (): Promise<string[]> => (await worker.files()).map((f) => `${f.key} ${Buffer.from(f.bytes).toString("base64")}`);
 
 /** The status each route answers a maintainer with, when what it is asked for is there. */
-const ANSWERED: Readonly<Record<string, number>> = { "GET /admin/accounts": 200, "GET /admin/accounts/app.js": 200, "GET /admin/accounts/app.css": 200, "GET /admin/accounts/data": 200, "POST /admin/accounts/data": 400, "GET /": 303, "GET /admin/": 200, "GET /admin/admin.css": 200, "GET /admin/feedback": 200, "GET /admin/feedback/{name}": 200, "GET /admin/feedback/{name}/screenshots/{n}": 200, "POST /admin/feedback/{name}/state": 303, "POST /admin/feedback/{name}/delete": 303, "POST /admin/feedback/state": 303, "GET /admin/card-proofs": 200, "POST /admin/card-proofs/pause": 200, "POST /admin/card-proofs/resume": 200, "POST /admin/card-proofs/change-reason": 200, "GET /admin/redactions": 200, "POST /admin/redactions/preview": 400, "POST /admin/redactions/confirm": 400, "POST /admin/redactions/restore": 400, "GET /admin/display-stops": 200, "POST /admin/display-stops/stop": 400, "POST /admin/display-stops/resume": 400, "POST /admin/display-stops/reply": 400, "GET /admin/faces": 200, "GET /admin/faces/app.js": 200, "GET /admin/faces/app.css": 200, "GET /admin/faces/history": 400, "GET /admin/faces/list": 200, "GET /admin/faces/{code}/unlist": 200, "GET /admin/face-settings": 200, "GET /admin/face-settings/app.js": 200, "GET /admin/face-settings/app.css": 200, "GET /admin/face-settings/data": 200, "POST /admin/face-settings/data": 400, "GET /admin/faces/{code}/thumbnail": 200, "GET /admin/faces/{code}/relist": 200, "POST /admin/face-settings/category/new": 303, "POST /admin/face-settings/category/name": 303, "POST /admin/face-settings/category/submissions": 303, "POST /admin/face-settings/category/move": 303, "POST /admin/face-settings/faces/add": 303, "POST /admin/face-settings/faces/move": 303, "POST /admin/face-settings/faces/drop": 303, "GET /admin/faces/{code}/picture": 200, "POST /admin/faces/list": 200, "POST /admin/faces/{code}/unlist": 303, "POST /admin/faces/{code}/relist": 303, "POST /admin/face-settings/category/remove": 303, "POST /admin/face-settings/series": 303, "POST /admin/face-settings/default": 303, "GET /admin/patrol": 200, "GET /admin/patrol/image": 404, "POST /admin/patrol": 400 };
+const ANSWERED: Readonly<Record<string, number>> = { "GET /admin/accounts": 200, "GET /admin/accounts/app.js": 200, "GET /admin/accounts/app.css": 200, "GET /admin/accounts/data": 200, "POST /admin/accounts/data": 400, "GET /": 303, "GET /admin/": 200, "GET /admin/admin.css": 200, "GET /admin/feedback": 200, "GET /admin/feedback/{name}": 200, "GET /admin/feedback/{name}/screenshots/{n}": 200, "POST /admin/feedback/{name}/state": 303, "POST /admin/feedback/{name}/delete": 303, "POST /admin/feedback/state": 303, "GET /admin/card-proofs": 200, "POST /admin/card-proofs/pause": 200, "POST /admin/card-proofs/resume": 200, "POST /admin/card-proofs/change-reason": 200, "GET /admin/redactions": 200, "POST /admin/redactions/preview": 400, "POST /admin/redactions/confirm": 400, "POST /admin/redactions/restore": 400, "GET /admin/display-stops": 200, "POST /admin/display-stops/stop": 400, "POST /admin/display-stops/resume": 400, "POST /admin/display-stops/reply": 400, "GET /admin/faces": 200, "GET /admin/faces/app.js": 200, "GET /admin/faces/app.css": 200, "GET /admin/faces/history": 400, "GET /admin/faces/list": 200, "GET /admin/faces/{code}/unlist": 200, "GET /admin/face-settings": 200, "GET /admin/face-settings/app.js": 200, "GET /admin/face-settings/app.css": 200, "GET /admin/face-settings/data": 200, "POST /admin/face-settings/data": 400, "GET /admin/faces/{code}/thumbnail": 200, "GET /admin/faces/{code}/relist": 200, "POST /admin/face-settings/category/submissions": 303, "POST /admin/face-settings/faces/add": 303, "POST /admin/face-settings/faces/move": 303, "POST /admin/face-settings/faces/drop": 303, "GET /admin/faces/{code}/picture": 200, "POST /admin/faces/list": 200, "POST /admin/faces/{code}/unlist": 303, "POST /admin/faces/{code}/relist": 303, "POST /admin/face-settings/series": 303, "POST /admin/face-settings/default": 303, "GET /admin/patrol": 200, "GET /admin/patrol/image": 404, "POST /admin/patrol": 400 };
 
 test("the admin's table of routes is the one this test goes through", () => {
   assert.deepEqual(
@@ -1636,6 +1631,79 @@ describe("the pages of faces", () => {
   const arrangement = async () => (await ask(dataPath, { headers: { Origin: ADMIN_ORIGIN } })).json() as Promise<Arrangement>;
   const save = (body: unknown) => ask(dataPath, { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } });
 
+  test("new categories, placements, names and removal publish together through the draft", async () => {
+    await worker.faces.makeCategory("draft-old", "舊分類");
+    await worker.faces.makeCategory("draft-other", "另一個分類");
+    await worker.faces.addFaces("draft-old", [FACE]);
+    for (const code of ["draft-old", "draft-other"]) {
+      assert.equal((await post("/admin/face-settings/category/submissions", `code=${code}&open=yes`)).status, 303);
+    }
+    const topics = async () => (await worker.fetch("/__test/faces/topics")).json() as Promise<{ code: string; name: string; position: number }[]>;
+    const publicCategories = async () => ((await (await worker.fetch("/api/v1/faces")).json()) as { categories: { code: string; name: string; faces: string[] }[] }).categories;
+    const original = await arrangement();
+    const beforeTopics = await topics();
+    const beforePublic = await publicCategories();
+    const base = orders(original);
+    const draft = orders(original);
+    const old = draft.find(c => c.code === "draft-old")!;
+    old.removed = true;
+    draft.find(c => c.code === "draft-other")!.name = "改過的分類";
+    draft.unshift({ code: "draft-new", name: "新分類", topic: false, faces: [FACE] });
+    draft.unshift(draft.splice(draft.findIndex(c => c.code === "draft-other"), 1)[0]!);
+    draft[0]!.faces.push(FACE);
+
+    const refused = await save({ base, draft });
+    assert.equal(refused.status, 422);
+    assert.deepEqual(await arrangement(), original);
+    assert.deepEqual(await topics(), beforeTopics);
+    assert.deepEqual(await publicCategories(), beforePublic);
+
+    old.faces = [];
+    for (const code of ["Birds", "popular", "new-listings"]) {
+      assert.equal((await save({ base, draft: [...draft, { code, name: "分類", topic: false, faces: [] }] })).status, 400);
+    }
+    assert.equal((await save({ base, draft: draft.map(c => c.code === "draft-new" ? { ...c, name: "" } : c) })).status, 422);
+    assert.deepEqual(await publicCategories(), beforePublic);
+    assert.deepEqual(await topics(), beforeTopics);
+    assert.equal((await save({ base, draft })).status, 200);
+    const written = await worker.faces.now();
+    assert.deepEqual(written.categories[0] && [written.categories[0].code, written.categories[0].name, written.categories[0].faces],
+      ["draft-other", "改過的分類", [FACE]]);
+    assert.ok(!written.categories.some(c => c.code === "draft-old"));
+    assert.deepEqual((await publicCategories()).filter(c => c.code.startsWith("draft-")), [
+      { code: "draft-other", name: "改過的分類", faces: [FACE] },
+      { code: "draft-new", name: "新分類", faces: [FACE] },
+    ]);
+    assert.deepEqual((await topics()).filter(t => t.code.startsWith("draft-")), [
+      { code: "draft-other", name: "改過的分類", position: 1 },
+    ]);
+    assert.ok(!(await topics()).some(t => t.code === "draft-old" || t.code === "draft-new"));
+    assert.equal((await save({ base, draft })).status, 200, "safe to retry after a lost response");
+    for (const code of ["draft-new", "draft-other"]) await worker.faces.removeCategory(code);
+  });
+
+  test("a concurrent listing into a category marked for removal is kept and the other draft edits survive", async () => {
+    assert.equal(await worker.faces.makeCategory("racing", "投稿分類"), "done");
+    const original = await arrangement();
+    const draft = orders(original);
+    draft.find(c => c.code === "racing")!.removed = true;
+    draft.find(c => !c.code)!.faces = [FACE];
+    assert.equal((await post("/admin/face-settings/category/submissions", "code=racing&open=yes")).status, 303);
+    assert.equal((await list({ code: "racing-card" }, undefined, ["racing"])).status, 303);
+    const before = await arrangement();
+    const rejected = await save({ base: orders(original), draft });
+    assert.equal(rejected.status, 409);
+    const rebased = await rejected.json() as SavedArrangement;
+    assert.deepEqual(rebased.conflicts, [{ kind: "review_removal", code: "racing", faces: ["racing-card"] }]);
+    assert.deepEqual(rebased.draft.find(c => c.code === "racing"), { code: "racing", name: "投稿分類", topic: true, faces: ["racing-card"] });
+    assert.deepEqual(await arrangement(), before);
+    assert.equal((await save({ base: orders(before), draft: rebased.draft })).status, 200);
+    assert.ok((await arrangement()).lists.find(c => c.code === "racing")!.faces.includes("racing-card"));
+    await worker.faces.unlist("racing-card");
+    await worker.faces.removeCategory("racing");
+    await worker.faces.setRow(original.lists.find(c => !c.code)!.faces);
+  });
+
   test("a whole arrangement is committed together, including a last-category transfer and recommendations", async () => {
     await worker.faces.makeCategory("transfer", "T");
     const original = await arrangement();
@@ -1652,8 +1720,8 @@ describe("the pages of faces", () => {
     assert.deepEqual(await arrangement(), original);
     to.faces = [FACE];
     for (const bad of [null, { base, draft: [] }, { base, draft: [...draft, row] },
-      { base, draft: draft.map(c => c.code ? c : { code: "", faces: [FACE, FACE] }) },
-      { base, draft: draft.map(c => c.code ? c : { code: "", faces: ["unknown"] }) }]) {
+      { base, draft: draft.map(c => c.code ? c : { ...c, faces: [FACE, FACE] }) },
+      { base, draft: draft.map(c => c.code ? c : { ...c, faces: ["unknown"] }) }]) {
       assert.equal((await save(bad)).status, 400);
     }
     assert.deepEqual(await arrangement(), original);
@@ -1661,7 +1729,8 @@ describe("the pages of faces", () => {
     assert.equal(written.status, 200);
     for (const view of views) {
       const seen = [...view.categories.map(({ code, faces }) => ({ code, faces })), { code: "", faces: view.row }];
-      assert.deepEqual(seen, view.row.includes(FACE) ? draft : base);
+      const expected = (view.row.includes(FACE) ? draft : base).map(({ code, faces }) => ({ code, faces }));
+      assert.deepEqual(seen, expected);
     }
     assert.deepEqual(orders(await arrangement()), draft);
     assert.equal((await save({ base, draft })).status, 200);
@@ -1713,43 +1782,32 @@ describe("the pages of faces", () => {
   const press = async (path: string, body: string, at: string): Promise<void> => {
     const res = await post(`/admin/face-settings/${path}`, body);
     assert.deepEqual([res.status, res.headers.get("location")], [303, `/admin/face-settings#${at}`], await res.text());
-    if (!path.startsWith("faces/")) assert.ok((await arrangePage()).includes(` id="${at}"`), `${at} is on the page`);
+
   };
   const shownIn = async (code: string) => (await arrangement()).lists.find(c => c.code === code)!.faces;
 
   test("only a maintainer opens a topic, and disabling it leaves the category intact", async () => {
-    const [open, close] = block("studio-topics.md", "分類和排列");
     const at = "category.blooms";
-    await press("category/new", "code=blooms&name=Flowers", at);
-    assert.ok((await sectionOf(at)).includes(open!));
+    assert.equal(await worker.faces.makeCategory("blooms", "Flowers"), "done");
     for (const choice of ["yes", "yes", "no"]) {
       await press("category/submissions", `code=blooms&open=${choice}`, at);
-      assert.ok((await sectionOf(at)).includes(choice === "yes" ? close! : open!));
+      const category = (await arrangement()).lists.find(c => c.code === "blooms")!;
+      assert.equal(category.topic, choice === "yes");
+      assert.equal(category.name, "Flowers");
     }
-    await press("category/remove", "code=blooms", "categories");
+    await worker.faces.removeCategory("blooms");
     for (const code of ["politics", "official", "default", "curated", "row", "popular", "new-listings", "blooms"]) {
       assert.equal((await post("/admin/face-settings/category/submissions", `code=${code}&open=yes`)).status, 400);
     }
   });
 
   test("the settings beside the list are set with buttons and boxes to tick, each one step, which leads back to where it was pressed; pressed twice, it is no error", async () => {
-    await press("category/new", "code=birds&name=%E9%B3%A5", "category.birds");
-    await press("category/new", "code=birds&name=%E9%B3%A5", "category.birds");
-    await press("category/name", "code=birds&name=%E9%B3%A5%E9%A1%9E", "category.birds");
-    const order = async (): Promise<string[]> => (await worker.faces.now()).categories.map((c) => c.code);
-    const last = await order();
-    assert.equal(last.at(-1), "birds");
-    // Each twice, as a button pressed twice sends it.
-    for (const past of last.slice(0, -1).reverse()) for (let i = 0; i < 2; i++) await press("category/move", `code=birds&before=${past}`, "category.birds");
-    assert.deepEqual(await order(), ["birds", ...last.slice(0, -1)]);
-
+    assert.equal(await worker.faces.makeCategory("birds", "鳥類"), "done");
     await press("faces/add", `category=birds&face=${FACE}&face=from-form`, "category.birds");
     await press("faces/move", `category=birds&face=from-form&before=${FACE}`, "category.birds.from-form");
     await press("faces/move", `category=birds&face=from-form&before=${FACE}`, "category.birds.from-form");
-    const birds = await sectionOf("category.birds");
     assert.deepEqual(await shownIn("birds"), ["from-form", FACE]);
-    assert.ok(birds.includes("<h3>鳥類 <code>birds</code></h3>") && birds.includes("上架 2 張 · 下架 0 張"), birds);
-    assert.ok((await facePage()).includes("<p>分類：鳥類、測試</p>"), "a face of two categories has both");
+    assert.ok((await facePage()).includes("<p>分類：測試、鳥類</p>"), "a face of two categories has both");
     assert.ok((await listPage()).includes('<input type="checkbox" name="category" value="birds"> 鳥類'), "the form that lists a face has the categories");
     await press("faces/drop", "category=birds&face=from-form", "category.birds");
     await press("faces/drop", "category=birds&face=from-form", "category.birds");
@@ -1766,15 +1824,12 @@ describe("the pages of faces", () => {
     await press("default", "face=", "default");
     assert.equal((await worker.faces.now()).defaultFace, null);
     await press("faces/drop", `category=&face=${FACE}`, "row");
-    await press("category/remove", "code=birds", "categories");
-    await press("category/remove", "code=birds", "categories");
-    assert.deepEqual(await order(), last.slice(0, -1));
+    assert.equal(await worker.faces.removeCategory("birds"), "done");
   });
 
-  test("no field of the settings is one a face's code, or a place, is typed in: the only codes typed are a new category's", async () => {
+  test("the standalone forms have no field for typing a face code or position", async () => {
     const page = await arrangePage();
-    assert.deepEqual([...new Set([...page.matchAll(/<input type="text" name="([a-z_]+)"/g)].map((m) => m[1]))].sort(), ["code", "name"]);
-    assert.equal([...page.matchAll(/<input type="text" name="code"/g)].length, 1);
+    assert.deepEqual([...new Set([...page.matchAll(/<input type="text" name="([a-z_]+)"/g)].map((m) => m[1]))].sort(), ["name"]);
     assert.deepEqual(page.match(/<script[^>]*>[\s\S]*?<\/script>/gi), ['<script defer src="/admin/face-settings/app.js"></script>']);
     assert.doesNotMatch(page, /type="number"|<textarea|style=|\son[a-z]+=/i);
   });
@@ -1786,7 +1841,7 @@ describe("the pages of faces", () => {
       return [now.categories.map((c) => [c.code, c.name, c.faces]), now.row, now.defaultFace];
     };
     const before = await shown();
-    for (const [path, body] of [["faces/move", `category=%E5%88%86%E9%A1%9E%0D%0AX-Y%3A+z&face=${FACE}&before=from-form`], ["faces/move", `category=${CATEGORY}&face=%E5%9C%96&before=from-form`], ["faces/drop", `category=%E5%88%86%E9%A1%9E&face=${FACE}`], ["category/move", "code=%E5%88%86%E9%A1%9E&before=admin"]] as const) {
+    for (const [path, body] of [["faces/move", `category=%E5%88%86%E9%A1%9E%0D%0AX-Y%3A+z&face=${FACE}&before=from-form`], ["faces/move", `category=${CATEGORY}&face=%E5%9C%96&before=from-form`], ["faces/drop", `category=%E5%88%86%E9%A1%9E&face=${FACE}`]] as const) {
       const res = await post(`/admin/face-settings/${path}`, body);
       assert.deepEqual([res.status, res.headers.get("location"), res.headers.get("x-y")], [303, "/admin/face-settings#", null], `${path} ${body}`);
     }
@@ -1800,27 +1855,17 @@ describe("the pages of faces", () => {
       const told = await res.text();
       assert.ok(res.status === 400 && told.includes(says), `${path} ${body}: ${res.status} ${told.slice(told.indexOf("<main>"))}`);
     };
-    await refused("category/remove", `code=${CATEGORY}`, "有一張上架中的卡面只屬於這個分類。");
     await refused("faces/drop", `category=${CATEGORY}&face=${FACE}`, "有一張上架中的卡面只屬於這個分類。");
-    await refused("category/new", "code=Birds&name=x", "分類的代號");
-    await refused("category/new", "code=new-listings&name=x", "分類的代號");
-    await refused("category/new", `code=${CATEGORY}&name=x`, "這個代號已經有分類用了。");
-    await refused("category/name", "code=nowhere&name=x", "這個分類已經不在了。");
-    await refused("category/name", `code=${CATEGORY}&name=`, "分類的名稱要填");
     await refused("faces/add", "category=&face=nobody", "有一張卡面不在清單上。");
     await refused("faces/add", `category=nowhere&face=${FACE}`, "這個分類已經不在了。");
     await refused("default", "face=nobody", "有一張卡面不在清單上。");
-    for (const [path, body] of [["default", ""], ["faces/move", `category=${CATEGORY}&face=${FACE}&before=`], ["category/move", `code=${CATEGORY}`]] as const) assert.equal((await post(`/admin/face-settings/${path}`, body)).status, 400, `${path} ${body}`);
+    for (const [path, body] of [["default", ""], ["faces/move", `category=${CATEGORY}&face=${FACE}&before=`]] as const) assert.equal((await post(`/admin/face-settings/${path}`, body)).status, 400, `${path} ${body}`);
     assert.deepEqual(await worker.faces.now(), before);
-    const section = await sectionOf(`category.${CATEGORY}`);
-    assert.ok(section.includes("先放進別的分類，才能拿掉它。") && !section.includes("/category/remove"), "the page has no button for what is refused");
   });
 
   test("「島民證明提供」 takes no designer's face: the page says so and does not offer one, and one that is sent is refused", async () => {
     assert.equal((await worker.faces.list({ code: "hers", name: "她的卡面", credit: "某某", creditUrl: "", ink: "light", shade: true, licence: "face-terms", designer: "ds-7k2q9fm4", series: null }, [CATEGORY], (await picturesOf()).dark)).listed, true);
-    await press("category/new", "code=official&name=%E5%B3%B6%E6%B0%91%E8%AD%89%E6%98%8E%E6%8F%90%E4%BE%9B", "category.official");
-    const section = await sectionOf("category.official");
-    assert.ok(section.includes(block("admin.md", "卡面與推薦列排列草稿", 1)[12]!));
+    assert.equal(await worker.faces.makeCategory("official", "島民證明提供"), "done");
     const state = await arrangement();
     const draft = orders(state);
     draft.find(c => c.code === "official")!.faces.push("hers");
@@ -1832,23 +1877,24 @@ describe("the pages of faces", () => {
     const res = await post("/admin/face-settings/faces/add", "category=official&face=hers");
     assert.ok(res.status === 400 && (await res.text()).includes("設計師的卡面放不進去"));
     assert.equal((await worker.faces.unlist("hers")), "done");
-    await press("category/remove", "code=official", "categories");
+    assert.equal(await worker.faces.removeCategory("official"), "done");
   });
 
   test("a face whose categories were all taken away while it was unlisted is listed again by a page that asks for one", async () => {
     assert.equal((await publish({ code: "left" }, undefined, [CATEGORY])).status, 303);
-    await press("category/new", "code=gone&name=x", "category.gone");
+    assert.equal(await worker.faces.makeCategory("gone", "x"), "done");
     await press("faces/add", "category=gone&face=left", "category.gone");
     await press("faces/drop", `category=${CATEGORY}&face=left`, `category.${CATEGORY}`);
     assert.equal((await post("/admin/faces/left/unlist", "reason=curation")).status, 303);
-    const section = await sectionOf("category.gone");
-    assert.ok(section.includes("上架 0 張 · 下架 1 張") && section.includes("/category/remove"), section);
     const withCategory = await ask("/admin/faces/left/relist");
     assert.equal(withCategory.status, 200);
     const preview = await withCategory.text();
     assert.match(preview, /@alice/);
     assert.doesNotMatch(preview, /name="category"/);
-    await press("category/remove", "code=gone", "categories");
+    const state = await arrangement();
+    const draft = orders(state);
+    draft.find(c => c.code === "gone")!.removed = true;
+    assert.equal((await save({ base: orders(state), draft })).status, 200);
     const page = await facePage();
     assert.ok(page.includes('<a class="press" href="/admin/faces/left/relist">重新上架</a>') && !page.includes('action="/admin/faces/left/relist"'));
     const asks = await (await ask("/admin/faces/left/relist")).text();

@@ -1,7 +1,6 @@
-// The editor owns category membership and the recommendation row. Existing
-// category, submission, series and default settings are independent forms.
-import { CATEGORY_NAME_MOST, type Category, type FacesNow, OFFICIAL_CATEGORY, SERIES_NAME_MOST, type SeriesMade, type Setting } from "../face-list.ts";
-import { type AdminFaces, mayOpenTopic } from "../studio-topics.ts";
+// The editor owns categories, their memberships and the recommendation row.
+import { CATEGORY_NAME_MOST, type FacesNow, SERIES_NAME_MOST, type SeriesMade, type Setting } from "../face-list.ts";
+import { type AdminFaces } from "../studio-topics.ts";
 import { type Html, html } from "../pages/html.ts";
 import { OFFICIAL_ONLY, designerLabel, thumbnail } from "./faces-page.ts";
 import { type Frame, layout } from "./frame.ts";
@@ -30,42 +29,6 @@ export const SERIES_PROBLEMS: Readonly<Record<Extract<SeriesMade, { made: false 
 export const listId = (category: string | null): string => (category === null ? "row" : `category.${category}`);
 export const faceIdIn = (category: string | null, face: string): string => `${listId(category)}.${face}`;
 
-/** The two buttons that move the one called `name` a step, at `i` of `order`: past which one each goes, and none past an end. */
-const steps = (order: readonly { readonly code: string }[], i: number, name: string): Html => {
-  const button = (says: string, field: "before" | "after", past: string | undefined): Html => html`<button type="submit" aria-label="${says}：${name}"${past === undefined ? html` disabled` : html` name="${field}" value="${past}"`}>${says}</button>`;
-  return html`${button("往上", "before", order[i - 1]?.code)}
-${button("往下", "after", order[i + 1]?.code)}`;
-};
-
-/** One category: its name, how many faces it has, its place, its faces, and what names it again or takes it away. */
-function categorySection(now: AdminFaces, category: Category, at: number): Html {
-  const { code, name } = category;
-  const open = now.openTopics.includes(code);
-  const isListed = new Set(now.faces.filter((f) => f.unlistedAt === null).map((f) => f.code));
-  const elsewhere = new Set(now.categories.filter((c) => c.code !== code).flatMap((c) => c.faces));
-  const listed = category.faces.filter((f) => isListed.has(f));
-  const only = listed.filter((f) => !elsewhere.has(f)).length;
-  const hidden = html`<input type="hidden" name="code" value="${code}">`;
-  return html`<section class="category" id="${listId(code)}">
-<div class="title"><h3>${name} <code>${code}</code></h3>
-<span class="count">上架 ${listed.length} 張 · 下架 ${category.faces.length - listed.length} 張</span>
-<form class="mark" method="post" action="/admin/face-settings/category/move">${hidden}
-${steps(now.categories, at, `分類「${name}」`)}
-</form></div>
-${code === OFFICIAL_CATEGORY ? html`<p class="due">設計師投稿的卡面不能加入這個分類。</p>` : html``}
-${mayOpenTopic(code) ? html`<form method="post" action="/admin/face-settings/category/submissions">${hidden}
-<button type="submit" name="open" value="${open ? "no" : "yes"}">${open ? "停止接受投稿" : "開放投稿"}</button>
-</form>` : ""}
-<details class="more"><summary>改名或拿掉這個分類</summary>
-<form method="post" action="/admin/face-settings/category/name">${hidden}
-<label class="field"><span>名稱（最多 ${CATEGORY_NAME_MOST} 個字）</span><input type="text" name="name" value="${name}" required maxlength="${CATEGORY_NAME_MOST}" autocomplete="off"></label>
-<p><button type="submit">改名</button></p>
-</form>
-${only > 0 ? html`<p>有 ${only} 張上架中的卡面只屬於這個分類，先放進別的分類，才能拿掉它。</p>` : html`<form class="delete" method="post" action="/admin/face-settings/category/remove">${hidden}<p><button type="submit">拿掉分類「${name}」</button></p></form>`}
-</details>
-</section>`;
-}
-
 /** The default face, and the listed ones it may be. */
 function defaultSection(now: FacesNow): Html {
   const set = now.faces.find((f) => f.code === now.defaultFace);
@@ -90,19 +53,9 @@ export function arrangePage(frame: Frame, now: AdminFaces): string {
     html`<div class="head"><h1>分類和排列</h1>
 </div>
 <div id="arrangement"><p>讀取中…</p></div>
-<details id="other-settings" class="more"><summary>管理分類、投稿、預設卡面和系列</summary>
+<details id="other-settings" class="more"><summary>管理預設卡面和系列</summary>
 <p class="due">這些設定分別儲存。排列草稿還沒儲存時，會在新分頁開啟設定結果。</p>
 <div class="arrange">
-<section class="panel" id="categories">
-<h2>分類</h2>
-${now.categories.map((c, i) => categorySection(now, c, i))}
-<details class="more"${now.categories.length === 0 ? html` open` : html``}><summary>加一個分類</summary>
-<form method="post" action="/admin/face-settings/category/new">
-<label class="field"><span>代號（小寫英文、數字、連字號；定了不能改）</span><input type="text" name="code" required maxlength="40" autocomplete="off"></label>
-<label class="field"><span>名稱（最多 ${CATEGORY_NAME_MOST} 個字）</span><input type="text" name="name" required maxlength="${CATEGORY_NAME_MOST}" autocomplete="off"></label>
-<p><button type="submit">加一個分類</button></p>
-</form></details>
-</section>
 ${defaultSection(now)}
 <section class="panel" id="series">
 <h2>系列</h2>

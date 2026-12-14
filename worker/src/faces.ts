@@ -39,7 +39,7 @@
 //
 // What a face is and what its fields may be is face-list.ts.
 import { equalBytes } from "iamreal-protocol/bytes.ts";
-import { type Arrangement, type Order, type SavedArrangement, mergeArrangement, sameOrder } from "./arrangement.ts";
+import { type Arrangement, type Order, type SavedArrangement, mergeArrangement, orders, sameOrder } from "./arrangement.ts";
 import { visibleText } from "./visible-text.ts";
 import { DurableObject } from "cloudflare:workers";
 import { BASIS_LIMIT, type Decision, type DecisionForm, type FaceHistory, type RemovalActor, held, isSubmission, isViolation, restrictionOf } from "./face-hold.ts";
@@ -1809,9 +1809,10 @@ export class Faces extends DurableObject<Env> {
     return {
       cards: now.faces.map(f => ({
         code: f.code, name: visibleText(f.name), credit: visibleText(f.credit),
-        official: mayBeIn(OFFICIAL_CATEGORY, f.designer), available: f.unlistedAt === null && !frozen.has(f.code),
+        official: mayBeIn(OFFICIAL_CATEGORY, f.designer), listed: f.unlistedAt === null,
+        available: f.unlistedAt === null && !frozen.has(f.code),
       })),
-      lists: [...now.categories.map(c => ({
+      lists: [...now.categories.filter(c => !isServerCategory(c.code)).map(c => ({
         code: c.code, name: visibleText(c.name), topic: now.openTopics.includes(c.code), faces: [...c.faces],
       })), { code: "", name: "", topic: false, faces: [...now.row] }],
     };
@@ -1823,22 +1824,52 @@ export class Faces extends DurableObject<Env> {
     return this.#one<SavedArrangement | null>(async () => {
       const current = this.arrangement();
       const known = new Set(current.cards.map(f => f.code));
-      if ([...base, ...draft].some(list => list.faces.some(f => !known.has(f)))) return null;
+      if ([...base, ...draft].some(list => isServerCategory(list.code) || list.faces.some(f => !known.has(f)))) return null;
+      const before = new Map(base.map(c => [c.code, c]));
+      const names = draft.filter(c => c.code && !c.removed && before.get(c.code)?.name !== c.name &&
+        (!isWords(c.name, CATEGORY_NAME_MOST) || visibleText(c.name) !== c.name));
+      if (names.length) return { current, draft, conflicts: [], result: "category_name", invalid: names.map(c => c.code) };
       const merged = mergeArrangement(base, draft, current);
       if (merged.conflicts.length) return { ...merged, result: "conflict", invalid: [] };
-      const official = merged.draft.find(list => list.code === OFFICIAL_CATEGORY);
+      const listed = new Set(current.cards.filter(f => f.listed).map(f => f.code));
+      const blocked = merged.draft.filter(c => c.removed && c.faces.some(f => listed.has(f)));
+      if (blocked.length) {
+        const codes = new Set(blocked.map(c => c.code));
+        return { ...merged, draft: merged.draft.map(c => codes.has(c.code) ? { ...c, removed: undefined } : c),
+          result: "category_not_empty", invalid: [...codes] };
+      }
+      const final = merged.draft.filter(c => !c.removed);
+      const official = final.find(list => list.code === OFFICIAL_CATEGORY);
       const permitted = new Set(current.cards.filter(f => f.official).map(f => f.code));
       const invalid = official?.faces.filter(f => !permitted.has(f)) ?? [];
       if (invalid.length) return { ...merged, result: "official_only", invalid };
-      const covered = new Set(merged.draft.flatMap(list => list.code ? list.faces : []));
-      const missing = current.cards.filter(f => f.available && !covered.has(f.code)).map(f => f.code);
+      const covered = new Set(final.flatMap(list => list.code ? list.faces : []));
+      const missing = [...listed].filter(f => !covered.has(f));
       if (missing.length) return { ...merged, result: "face_without_category", invalid: missing };
       this.ctx.storage.transactionSync(() => {
-        for (const [i, list] of merged.draft.entries()) {
-          if (!sameOrder(current.lists[i]!.faces, list.faces)) this.put(list.code || null, list.faces);
+        const catalogue = JSON.stringify(this.topics());
+        const saved = new Map(current.lists.map(c => [c.code, c]));
+        const categories = final.filter(c => c.code);
+        const reordered = !sameOrder(current.lists.filter(c => c.code).map(c => c.code), categories.map(c => c.code));
+        for (const list of merged.draft.filter(c => c.removed)) {
+          this.put(list.code, []);
+          this.#sql.exec("DELETE FROM categories WHERE code = ?", list.code);
         }
+        for (const [i, { code, name }] of categories.entries()) {
+          const existing = saved.get(code);
+          if (!existing) this.#sql.exec("INSERT INTO categories (code, name, submissions, position) VALUES (?, ?, 0, ?)", code, name, i + 1);
+          else {
+            if (name !== existing.name) this.#sql.exec("UPDATE categories SET name = ? WHERE code = ?", name, code);
+            if (reordered) this.#sql.exec("UPDATE categories SET position = ? WHERE code = ?", i + 1, code);
+          }
+        }
+        for (const list of final) {
+          if (!sameOrder(saved.get(list.code)?.faces ?? [], list.faces)) this.put(list.code || null, list.faces);
+        }
+        if (JSON.stringify(this.topics()) !== catalogue) this.#advanceTopics(TOPIC_CATALOGUE);
       });
-      return { ...merged, result: "done", current: this.arrangement(), invalid: [] };
+      const updated = this.arrangement();
+      return { result: "done", current: updated, draft: orders(updated), conflicts: [], invalid: [] };
     });
   }
 
