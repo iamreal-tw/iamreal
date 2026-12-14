@@ -15,6 +15,7 @@ import { readPng } from "../../worker/src/png-read.ts";
 import { cardImagePng } from "../../worker/src/pages/card-image.ts";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { confirmRegistration, registrationCode } from "./registration.ts";
+import { ACCOUNT_PROBLEMS } from "../src/account-pages.ts";
 import { STUDIO_ROUTES } from "../src/routes.ts";
 import { WORKS_MOST } from "../src/work.ts";
 import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness.ts";
@@ -801,7 +802,7 @@ describe("a session", () => {
     try {
       const failed = await post("/account/delete", { confirm: "yes" }, { cookie });
       assert.equal(failed.status, 503, "the back end could not stop the account's faces: nothing is deleted (#1691)");
-      assert.ok((await failed.text()).includes("帳號沒有刪除，請再試一次。"));
+      assert.ok((await failed.text()).includes(ACCOUNT_PROBLEMS.unconfirmed));
     } finally {
       await studio.setBackEnd(null);
     }

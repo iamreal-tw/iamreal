@@ -15,6 +15,7 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import { ADMIN, type SigningKey, accessJwt, certsOf, maintainerClaims, serviceTokenClaims, signingKey } from "../../worker/test/access.ts";
 import { darkPicture } from "../../worker/test/face-pictures.ts";
 import { block, copySection } from "../../worker/test/copy.ts";
+import { REVIEW_PROBLEMS } from "../src/review/pages.ts";
 import { REVIEW_ROUTES } from "../src/review/routes.ts";
 import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness.ts";
 import { disableFields, confirmRegistration, registrationCode, registrationFields } from "./registration.ts";
@@ -480,7 +481,7 @@ describe("disabling an account", () => {
     try {
       const failed = await disable(ALICE.email);
       assert.equal(failed.status, 503);
-      assert.ok((await failed.text()).includes("帳號沒有停用，請再試一次。"));
+      assert.ok((await failed.text()).includes(REVIEW_PROBLEMS.close_unconfirmed));
     } finally {
       await studio.setBackEnd(null);
     }

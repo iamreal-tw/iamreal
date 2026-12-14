@@ -97,8 +97,8 @@ const codeHash = (email: string, code: string): Promise<string> => sha256(`studi
 /** The hash a session's token is kept as. */
 const tokenHash = (token: string): Promise<string> => sha256(`studio-session\n${token}`);
 
-/** What closing an account came to: `gone`, it is not the account the request named; `unclosed`, the back end did not stop its faces, and it is kept. */
-export type AccountClosed = "done" | "gone" | "unclosed";
+/** What closing an account came to: `gone`, it is not the account the request named; `unconfirmed`, the back end did not confirm that its faces are stopped, and it is kept. */
+export type AccountClosed = "done" | "gone" | "unconfirmed";
 
 /** The hash a disabled email is kept as. */
 const disabledHash = (email: string): Promise<string> => sha256(`studio-disabled\n${email}`);
@@ -1391,15 +1391,16 @@ export class Accounts extends DurableObject<Env> {
 
   /**
    * The back end stops every face of the designer number before the account goes (#1691, ADR-0043): it is told
-   * first, as a publication may still be on its way to it, and the account is kept if it cannot be. Told twice,
-   * it is the same; an account it was told of and that is kept after all has its faces stopped, till it is asked again.
+   * first, as a publication may still be on its way to it, and the account is kept if it does not confirm. Told
+   * twice, it is the same. The faces of a number it was told of stay stopped for good, even if the account is
+   * kept after all (a lost reply, a session that ended meanwhile): asked again, the account goes.
    */
   async #close(email: string, designer: string, time: number, expected: { session: string } | { threads: string | null }): Promise<AccountClosed> {
     if (!this.#isAccount(email, designer, time, expected)) return "gone";
     try {
-      if (await (this.env.BACK_END as unknown as AskedByStudio).closeDesigner(designer) !== "done") return "unclosed";
+      if (await (this.env.BACK_END as unknown as AskedByStudio).closeDesigner(designer) !== "done") return "unconfirmed";
     } catch {
-      return "unclosed";
+      return "unconfirmed";
     }
     return await this.#disable(email, designer, time, expected) ? "done" : "gone";
   }

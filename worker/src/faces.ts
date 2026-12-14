@@ -485,8 +485,9 @@ export class Faces extends DurableObject<Env> {
     const threads = sql.exec<{ threads: string }>("SELECT threads FROM designers WHERE designer = ?", designer).toArray()[0]?.threads ?? null;
     if (designer !== OFFICIAL && threads === null) return null;
     // A face whose offering is stopped is no longer shown to choose from (#1690), nor any of a closed designer (#1691).
-    const faces = this.#closed(designer) ? [] : sql.exec<FaceRow>(
-      "SELECT * FROM faces WHERE unlisted_at IS NULL AND designer = ? AND code NOT IN (SELECT code FROM face_offering WHERE stopped_by IS NOT NULL) ORDER BY code",
+    const faces = sql.exec<FaceRow>(
+      `SELECT * FROM faces WHERE unlisted_at IS NULL AND designer = ? AND designer NOT IN (SELECT designer FROM closed_designers)
+       AND code NOT IN (SELECT code FROM face_offering WHERE stopped_by IS NOT NULL) ORDER BY code`,
       designer,
     ).toArray().map(faceOfRow);
     if (faces.length === 0) return null;
@@ -1236,7 +1237,6 @@ export class Faces extends DurableObject<Env> {
     }
   }
 
-  /** Whether other card holders may choose this face now, and the version of that (ADR-0043, 停止提供). */
   /**
    * Whether other card holders may choose this face now, and the version of that (ADR-0043, 停止提供).
    * A face of a closed designer is stopped by the account, whatever its own row says; the row is kept as it was.
@@ -1255,10 +1255,6 @@ export class Faces extends DurableObject<Env> {
   #stopped(): Set<string> {
     return new Set(this.#sql.exec<{ code: string }>(`SELECT code FROM face_offering WHERE stopped_by IS NOT NULL
       UNION SELECT code FROM faces WHERE designer IN (SELECT designer FROM closed_designers)`).toArray().map((row) => row.code));
-  }
-
-  #closed(designer: string): boolean {
-    return this.#sql.exec("SELECT 1 FROM closed_designers WHERE designer = ?", designer).toArray().length !== 0;
   }
 
   /**

@@ -11,7 +11,7 @@ export const ACCOUNT_PROBLEMS = {
   email_taken: "這個 Email 無法使用，請改用其他 Email。",
   notice_failed: "Email 已更換，但通知信未能寄到原本的 Email。",
   confirm: "請先勾選「確定刪除帳號」。",
-  unclosed: "帳號沒有刪除，請再試一次。",
+  unconfirmed: "帳號沒有刪除，請再試一次。",
 } as const;
 type AccountProblem = keyof typeof ACCOUNT_PROBLEMS;
 

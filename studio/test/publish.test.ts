@@ -187,7 +187,7 @@ test("a lost response locks edits and retries only the original operation, after
   await studio.setSettings({ REVIEW });
   const fallback = await page("/account/delete");
   assert.doesNotMatch(fallback, /查詢|雜湊/);
-  assert.ok(fallback.includes("你上架的卡面都會停止提供"), "deleting the account stops its faces, with no step of the designer's before (#1691)");
+  assert.ok(fallback.includes(block("studio.md", "帳號設定", 3)[2]!), "deleting the account stops its faces, with no step of the designer's before (#1691)");
   assert.ok((await page(path)).includes(unavailable!));
   await send("retry");
   assert.deepEqual(await studio.askedOfBackEnd(), []);

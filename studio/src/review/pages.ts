@@ -31,7 +31,7 @@ export const REVIEW_PROBLEMS = {
   list_not_mailed: "作品已經上架，但通知信沒有寄出。設計師登入後，可以在作品的頁面看到可以分享的連結。",
   threads_missing: "作品已通過審核。設計師的 Threads 帳號確認後，就可以上架。",
   not_kept: "作品已經上架，但設計師的帳號在上架的同時停用了，所以設計師後台沒有這件作品的紀錄，也沒有寄信。要下架這張卡面，請到管理後台。",
-  not_closed: "帳號沒有停用，請再試一次。",
+  close_unconfirmed: "帳號沒有停用，請再試一次。",
 } as const;
 export type ReviewProblem = keyof typeof REVIEW_PROBLEMS;
 
