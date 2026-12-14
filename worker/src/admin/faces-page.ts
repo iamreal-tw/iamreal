@@ -150,10 +150,12 @@ function faceAction(face: Face, handling: Handling): Html {
   const path = `/admin/faces/${face.code}`;
   const legacy = face.unlistedAt !== null && !handling.banned;
   if (legacy) return isSubmission(face) ? html`<p>${AUTHORIZATION_REQUIRED}</p>` : html`<p><a class="press" href="${path}/relist">重新上架</a></p>`;
+  // A banned face's offering stays as it was until the ban is lifted (faces.ts, `changeOffering`).
+  if (handling.banned) return html`<p><a class="press" href="${path}/ban">解除禁止</a></p>`;
   const { offering } = handling;
   const offer = offering.state === "offered" ? html`<a class="press" href="${path}/offering">停止提供</a>` :
     (offering.by as string) === "account" ? html`` : html`<a class="press" href="${path}/offering">恢復提供</a>`;
-  return html`<p>${offer} <a class="press" href="${path}/ban">${handling.banned ? "解除禁止" : "禁止使用"}</a></p>`;
+  return html`<p>${offer} <a class="press" href="${path}/ban">禁止使用</a></p>`;
 }
 
 type Grid = AdminFaces & { pending: readonly string[]; handling: Record<string, Handling> };

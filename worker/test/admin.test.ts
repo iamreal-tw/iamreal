@@ -1564,8 +1564,11 @@ describe("the pages of faces", () => {
     const [stop, , , , resume, ban, unban] = block("admin.md", "卡面網格與詳情", 2).slice(12);
     assert.ok((await facePage()).includes(`<a class="press" href="/admin/faces/${FACE}/offering">${stop}</a> <a class="press" href="/admin/faces/${FACE}/ban">${ban}</a>`));
     assert.equal(await worker.faces.changeOffering(FACE, "stop"), "done");
+    assert.ok((await facePage()).includes(`<a class="press" href="/admin/faces/${FACE}/offering">${resume}</a> <a class="press" href="/admin/faces/${FACE}/ban">${ban}</a>`), "two buttons apart, whatever the other is");
     assert.equal(await worker.faces.ban(FACE), "done");
-    assert.ok((await facePage()).includes(`<a class="press" href="/admin/faces/${FACE}/offering">${resume}</a> <a class="press" href="/admin/faces/${FACE}/ban">${unban}</a>`), "two buttons apart, whatever the other is");
+    const banned = await facePage();
+    assert.ok(banned.includes(`<p><a class="press" href="/admin/faces/${FACE}/ban">${unban}</a></p>`) && !banned.includes(`href="/admin/faces/${FACE}/offering"`), "while it is banned, only its ban is lifted");
+    assert.equal(await worker.faces.changeOffering(FACE, "resume"), "unchanged", "a banned face's offering stays as it was before the ban");
     assert.equal(await worker.faces.unban(FACE), "done");
     assert.equal(await worker.faces.changeOffering(FACE, "resume"), "done");
     const forms = new Set([...(await arrangePage()).matchAll(/<form[^>]* action="([^"]*)"/g)].map((m) => m[1]!));
@@ -1671,13 +1674,16 @@ describe("the pages of faces", () => {
     assert.ok(resume.includes(copy[3]!) && resume.includes(copy[5]!));
     assert.equal((await post(path, `action=resume&version=${await handlingVersion()}`)).status, 303);
     assert.ok(!(await worker.faces.now()).stopped.includes(FACE));
-    assert.ok(!resume.includes(copy[7]!) && !page.includes(copy[8]!), "neither a ban nor the default face is told of where it is not");
-    // The default face stays shown on cards that chose none; a banned face is shown on none until its ban is lifted.
+    assert.ok(!page.includes(copy[7]!), "a face that is not the default one is not told of it");
+    // The default face stays shown on cards that chose none.
     assert.equal(await worker.faces.setDefault(FACE), "done");
-    assert.ok((await (await ask(path)).text()).includes(copy[8]!), "stopping the default face's offering says it is shown still");
+    assert.ok((await (await ask(path)).text()).includes(copy[7]!), "stopping the default face's offering says it is shown still");
     assert.equal(await worker.faces.setDefault(null), "done");
+    // A banned face's offering stays as it was until the ban is lifted: its page is not there, and a form sent anyway changes nothing.
     assert.equal(await worker.faces.ban(FACE), "done");
-    assert.ok((await (await ask(path)).text()).includes(copy[7]!), "a banned face's offering page says the change waits for the ban to be lifted");
+    assert.equal((await ask(path)).status, 303);
+    assert.equal((await post(path, `action=stop&version=${await handlingVersion()}`)).status, 303);
+    assert.ok(!(await worker.faces.now()).stopped.includes(FACE));
     assert.equal(await worker.faces.unban(FACE), "done");
   });
 

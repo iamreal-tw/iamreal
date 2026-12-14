@@ -124,14 +124,12 @@ test("a form read before another change is stale, and the page is asked again", 
   assert.deepEqual(replies.map(r => r.status).sort(), [303, 409]);
   assert.equal((await current(query)).state, "banned");
   const before = await file();
-  // Stopping its offering, from a page read before the ban, is stale too.
-  const stale = await admin("/deer/offering", `action=stop&version=${read}`);
-  assert.equal(stale.status, 409);
-  assert.ok((await stale.text()).includes(results[4]!));
-  assert.equal((await admin("/deer/offering", `action=stop&version=${await version("deer", "offering")}`)).status, 303, "banned, its offering is still the maintainer's to change");
+  // Banned, its offering stays as it was (the terms for designers): a form to stop it, read before the ban or after, changes nothing.
+  for (const v of [read, await version("deer")]) assert.equal((await admin("/deer/offering", `action=stop&version=${v}`)).status, 303);
+  assert.ok(!(await worker.faces.now()).stopped.includes("deer"), "banned, its offering is not changed");
   const lifted = await admin("/deer/ban", `action=unban&version=${await version("deer")}`);
   assert.equal(lifted.status, 303);
-  assert.deepEqual((await worker.faces.now()).stopped.includes("deer"), true, "lifting the ban leaves the offering stopped");
+  assert.ok(!(await worker.faces.now()).stopped.includes("deer"), "lifting the ban leaves the offering as it was");
   assert.notEqual(await file(), before);
 });
 

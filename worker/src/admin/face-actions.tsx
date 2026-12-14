@@ -58,7 +58,7 @@ const back = (code: string) => `/admin/faces#face-${code}`;
  * closed has no resume: the page says only what it is.
  */
 export async function offeringPage(frame: Frame, handling: FaceHandling, cards: number | null, problem?: string): Promise<string> {
-  const { face, offering, version, ban, defaultFace } = handling;
+  const { face, offering, version, defaultFace } = handling;
   const stop = offering.state === "offered";
   const name = visibleText(face.name);
   const title = stop ? `停止提供「${name}」` : `恢復提供「${name}」`;
@@ -67,7 +67,6 @@ export async function offeringPage(frame: Frame, handling: FaceHandling, cards: 
     <div className="head"><h1>{title}</h1></div>
     <Asked handling={handling} cards={cards} problem={problem} />
     <section className="panel">
-      {ban.banned !== null && <p><strong>這張卡面禁止使用中，現在沒有島民證明顯示它，也沒有人能選用。這次的變更在解除禁止後才生效。</strong></p>}
       <p>{stop ? "停止提供後，只有目前使用這張卡面的持卡人可以繼續使用。換成其他卡面後，就無法再選回這張卡面。" : "恢復提供後，持卡人可以再選用這張卡面。"}</p>
       {stop && defaultFace?.code === face.code && <p>這張卡面是網站預設的卡面。停止提供後，沒有選卡面的島民證明仍顯示它。</p>}
       <Confirm path={`/admin/faces/${face.code}/offering`} version={version} label={stop ? "確認停止提供" : "確認恢復提供"}>

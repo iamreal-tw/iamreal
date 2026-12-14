@@ -1156,12 +1156,16 @@ export class Faces extends DurableObject<Env> {
   }
 
   /**
-   * A maintainer stops or resumes the offering of any face, a designer's
-   * stop too, banned or not (#1546). With `version` (`handlingVersion`), a
-   * change made since the maintainer read it is `stale`.
+   * A maintainer stops or resumes the offering of any listed face, a
+   * designer's stop too (#1546). A banned face keeps its offering as it was
+   * until the ban is lifted, as the terms for designers say. With `version`
+   * (`handlingVersion`), a change made since the maintainer read it is
+   * `stale`.
    */
   changeOffering(code: string, action: "stop" | "resume", version?: string): OfferingChanged {
-    if (this.#face(code) === null) return "unknown";
+    const face = this.#face(code);
+    if (face === null) return "unknown";
+    if (face.unlistedAt !== null) return "unchanged";
     if (version !== undefined && version !== this.handlingVersion(code)) return "stale";
     const { version: offered, current } = this.offering(code);
     if (!Faces.#mayChange(current, action, "maintainer")) return "unchanged";
