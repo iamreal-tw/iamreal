@@ -1,7 +1,7 @@
 // The admin's buttons pressed in headless Chrome, against the Worker
 // (worker/) in the local workerd (#644): a maintainer opens a feedback,
-// changes its state, writes its issues and presses 存下, then ticks the box
-// and presses 刪除, both at a phone's width (#645). The browser fills in `Origin`
+// changes its state, adds an issue, and confirms early deletion (#645, #1542).
+// The browser fills in `Origin`
 // and `Sec-Fetch-Site` itself, by the admin's own `Referrer-Policy`: with
 // `no-referrer` it sends `Origin: null` with the form's POST, which the admin
 // refuses (403), and this test fails. worker/test/admin.test.ts sends the
@@ -279,7 +279,7 @@ try {
   /** The same, of the page that is open. */
   const lookHere = async (which: string, [path, heading, item, file]: (typeof PAGES)[number]): Promise<void> => {
     if (file === "arrange") await page.waitFor('!!document.querySelector(".placements")', "arrangement", 5000);
-    must((await page.text("h1")).endsWith(heading), `${which}: ${path} opens`, await page.text("body"));
+    must((await page.text(file === "feedback" ? "#feedback-case" : "h1")).endsWith(heading), `${which}: ${path} opens`, await page.text("body"));
     const current = await page.eval<string | null>(`document.querySelector(".side a[aria-current]")?.firstChild.textContent.trim() ?? null`);
     check(current === item, `${which}: ${path} is under ${item ?? "no item"}`, String(current));
     check((await sideways()) === 0, `${which}: ${path} does not scroll sideways`, String(await sideways()));
@@ -349,70 +349,122 @@ try {
     check(await page.eval(`document.querySelector('${pending}').getBoundingClientRect().top >= 0 && document.querySelector('${pending}').getBoundingClientRect().bottom <= innerHeight`), which + ": the queue is in view after Back");
   }
 
-  // What was refused is a page as well: 刪除 sent without the box ticked, the browser's own check of it taken away.
-  for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
-    await width(w);
-    await page.goto(`${ORIGIN}${feedbackPath}`);
-    await page.eval(`document.querySelector('input[name="confirm"]').required = false`);
-    await loads(page, () => page.clickButton("刪除"));
-    await lookHere(which, [`${feedbackPath}/delete`, "沒有存下", "回饋", "refused"]);
+  const feedbackCopy = block("admin.md", "回饋清單與逐筆處理");
+  const row = (id: string) => `.row[data-case="${id}"]`;
+  const caseReady = (id: string) => page.waitFor(`document.querySelector("#feedback-detail").dataset.name === ${JSON.stringify(id)}`, "selected feedback", 5000);
+  const shown = (selector: string, phrase: string) => page.waitFor(`document.querySelector(${JSON.stringify(selector)})?.textContent.includes(${JSON.stringify(phrase)})`, phrase, 5000);
+  const saved = () => shown("#feedback-save-status", feedbackCopy[20]!);
+  const state = (id: string) => (worker.connectionLog()).then(entries => entries.find(o => o.key.endsWith(`/${id}/state.json`))?.entry);
+  const issueInput = 'input[name="issue"]';
+  const hasDraft = () => page.eval<boolean>('!window.dispatchEvent(new Event("beforeunload", {cancelable: true}))');
+
+  // Desktop: open with the keyboard, keep the list and its scroll position, and zoom within the workspace.
+  await width(DESKTOP);
+  await page.goto(`${ORIGIN}/admin/feedback`);
+  await page.eval(`document.querySelector(${JSON.stringify(row(name))}).focus()`);
+  await keyPress("Enter", 13);
+  await caseReady(name);
+  check(await page.eval('document.activeElement.id === "feedback-case" && document.querySelector("#feedback-list").getClientRects().length > 0'), "desktop: both panes present and focus moves to the detail");
+  await page.click('a[data-zoom]');
+  await page.waitFor('document.querySelector("#feedback-image[open] img")?.naturalWidth === 390', "screenshot zoomed", 5000);
+  await shot("feedback-zoom-desktop.png");
+  await keyPress("Escape", 27);
+  check(await page.eval('!document.querySelector("#feedback-image").open && document.activeElement.hasAttribute("data-zoom")'), "Escape closes zoom and restores focus");
+
+  // The copy operation is observed with a fake clipboard, so it only handles the case number.
+  await page.eval('Object.defineProperty(navigator, "clipboard", { value: { writeText: async text => { window.copiedCase = text; } } })');
+  await page.click("#copy-feedback");
+  check(await page.eval(`window.copiedCase === ${JSON.stringify(name)}`), "the clipboard receives just the case number");
+
+  // An issue draft stays in its own case through other changes and warns before unloading.
+  await page.type(issueInput, "1542");
+  must(await hasDraft(), "a pending issue warns before leaving");
+  await shot("feedback-draft-desktop.png");
+  await page.click(row(spam[0]!));
+  await caseReady(spam[0]!);
+  check(await page.eval(`!document.querySelector(${JSON.stringify(issueInput)}).value`), "the other case has its own empty draft");
+  await page.click('input[name="replied"]');
+  await saved();
+  await page.click(row(name));
+  await caseReady(name);
+  check(await page.eval(`document.querySelector(${JSON.stringify(issueInput)}).value === "1542"`), "returning to the first case restores its draft");
+  check(await state(name) === undefined, "typing the number does not write the first case");
+  await page.eval(`document.querySelector(${JSON.stringify(issueInput)}).focus()`);
+  await keyPress("Enter", 13);
+  await saved();
+  check(!await hasDraft(), "submitting the draft removes the leave reminder");
+  check(await page.eval(`!!document.querySelector('.marks a[href$="/1542"]')`), "saved issue is a GitHub link");
+  await page.click('input[name="state"][value="done"]');
+  await shown("#feedback-detail", feedbackCopy[7]!);
+  check(await page.eval(`location.pathname === ${JSON.stringify(feedbackPath)} && !document.querySelector(${JSON.stringify(row(name))})`), "changing state removes the row from the filter and keeps the detail");
+  check(JSON.stringify(await state(name)) === JSON.stringify({ state: "done", issues: [1542], replied: false }), "state save preserves the first issue");
+  check(JSON.stringify(await state(spam[0]!)) === JSON.stringify({ state: "new", issues: [], replied: true }), "the second case keeps its own reply mark");
+
+  // A temporary write failure keeps the detail and the attempted operation can be retried.
+  await worker.failConnectionLog(true);
+  try {
+    await page.click('input[name="replied"]');
+    await shown("#feedback-save-status", feedbackCopy[21]!);
+    await shot("feedback-error-desktop.png");
+  } finally {
+    await worker.failConnectionLog(false);
   }
+  await page.click("#feedback-save-status button");
+  await saved();
+  check(await page.eval('document.querySelector("input[name=replied]").checked'), "retry saves the reply mark");
 
-  // The name is selected whole by one click, with no script.
-  await page.goto(`${ORIGIN}${feedbackPath}`);
-  await page.click("code.name");
-  const selected = await page.eval<string>("getSelection().toString()");
-  check(selected === name, "a click on the name selects all of it", selected);
+  // A failed screenshot can be retried from the open dialog.
+  await page.send("Network.setCacheDisabled", { cacheDisabled: true });
+  await worker.failConnectionLog("get");
+  try {
+    await page.click('a[data-zoom]');
+    await shown("#feedback-image", feedbackCopy[29]!);
+  } finally {
+    await worker.failConnectionLog(false);
+  }
+  await page.click("#feedback-image div button");
+  await page.waitFor('document.querySelector("#feedback-image[open] img")?.naturalWidth === 390', "screenshot retry", 5000);
+  await page.send("Network.setCacheDisabled", { cacheDisabled: false });
+  await keyPress("Escape", 27);
 
-  // On the list at a phone's width: two ticked and marked 不處理, then one marked with its own button, each back to the list it was on.
+  // Phone: the case occupies the screen, then returns focus and scroll to the same row.
   await width(PHONE);
   await page.goto(`${ORIGIN}/admin/feedback?show=all`);
-  const ofName = (n: string): string => `ol.rows input[type="checkbox"][value="${n}"]`;
+  await page.eval(`document.querySelector(${JSON.stringify(row(name))}).scrollIntoView({block: "center"})`);
+  const scrollBefore = await page.eval<number>("scrollY");
+  await page.click(row(name));
+  await caseReady(name);
+  check(await page.eval('!document.querySelector("#feedback-list").getClientRects().length && document.activeElement.id === "feedback-case"'), "phone: the detail occupies the workspace and receives focus");
+  await shot("feedback-selected-phone.png");
+  await page.click(".steps .back");
+  await page.waitFor('!document.querySelector("#feedback-detail").dataset.name', "back to the filtered list", 5000);
+  check(await page.eval(`document.activeElement.dataset.case === ${JSON.stringify(name)} && Math.abs(scrollY - ${scrollBefore}) <= 2`), "phone: back restores the original row and scroll");
+  await page.click(row(name));
+  await caseReady(name);
+
+  // More actions reveals a confirmation. Leaving the checkbox unchecked preserves the case.
+  await page.click("#feedback-detail summary");
+  await page.clickButton(feedbackCopy[24]!);
+  check(await page.eval(`location.pathname === ${JSON.stringify(feedbackPath)}`), "early deletion requires the confirmation checkbox");
+  await shot("feedback-delete-phone.png");
+  await page.click('input[name="confirm"]');
+  await page.clickButton(feedbackCopy[24]!);
+  await shown("#feedback-notice", feedbackCopy[26]!);
+  check(await page.eval(`!document.querySelector(${JSON.stringify(row(name))}) && location.search === "?show=all"`), "deletion returns to the filtered list and removes the row");
+  check(!(await worker.connectionLog()).some(o => o.key.startsWith(keyBase)), "the bucket holds nothing of the deleted case");
+
+  // Existing batch and row actions still return to the list.
+  const ofName = (id: string): string => `ol.rows input[type="checkbox"][value="${id}"]`;
   await page.click(ofName(spam[0]!));
   await page.click(ofName(spam[1]!));
   await shot("list-ticked-phone.png");
-  await loads(page, () => page.clickButton("把勾選的標成不處理"));
-  must((await page.text(".said")) === "2 份標成「不處理」。", "two are ticked and marked, and the list says so", await page.text("body"));
-  check((await page.eval<string>("location.search")).startsWith("?show=all&"), "the filter is the one it was", await page.eval<string>("location.href"));
+  await page.clickButton("把勾選的標成不處理");
+  await shown("#feedback-list .said", "2 份標成「不處理」。");
   await shot("list-marked-phone.png");
-  await page.eval(`document.querySelector('form.mark:has(input[value="${spam[0]}"]) button[value="pending"]').scrollIntoView({ block: "center" })`);
-  await loads(page, () => page.click(`form.mark:has(input[value="${spam[0]}"]) button[value="pending"]`));
-  must((await page.text(".said")) === "1 份標成「待處理」。", "one is marked with its own button", await page.text("body"));
-  const states = await Promise.all(spam.map(async (n) => ((await worker.connectionLog()).find((o) => o.key.endsWith(`/${n}/state.json`))?.entry as { state?: string } | undefined)?.state));
-  check(JSON.stringify(states) === JSON.stringify(["pending", "wontfix"]), "the bucket holds the states", JSON.stringify(states));
-
-  // 存下, at a phone's width: pending, two issues, replied.
-  await width(PHONE);
-  await page.goto(`${ORIGIN}${feedbackPath}`);
-  await page.click('input[name="state"][value="pending"]');
-  await page.eval(`document.querySelector('input[name="issues"]').value = ""`);
-  await page.type('input[name="issues"]', "34, #12");
-  await page.click('input[name="replied"]');
-  const requestsBefore = browser.requests.length;
-  await loads(page, () => page.clickButton("存下"));
-  const post = browser.requests.slice(requestsBefore).find((r) => r.method === "POST");
-  check(post?.url === `${ORIGIN}${feedbackPath}/state`, "存下 sends the form to the admin", JSON.stringify(post));
-  const back = await page.eval<string>("location.href");
-  must(back.startsWith(`${ORIGIN}/admin/feedback/`) && back !== `${ORIGIN}${feedbackPath}`, "after 存下 the next feedback is there", `${back}: ${await page.text("body")}`);
-  await loads(page, () => page.click('.steps a.step'));
-  must((await page.eval<string>("location.href")) === `${ORIGIN}${feedbackPath}`, "上一則 leads back to it", await page.eval<string>("location.href"));
-  const shown = await page.eval<{ state: string | null; issues: string; replied: boolean }>(`({
-    state: document.querySelector('input[name="state"]:checked')?.value ?? null,
-    issues: document.querySelector('input[name="issues"]').value,
-    replied: document.querySelector('input[name="replied"]').checked,
-  })`);
-  check(JSON.stringify(shown) === JSON.stringify({ state: "pending", issues: "12, 34", replied: true }), "the page reads back what was saved", JSON.stringify(shown));
-  const state = (await worker.connectionLog()).find((o) => o.key === `${keyBase}/state.json`);
-  check(JSON.stringify(state?.entry) === JSON.stringify({ state: "pending", issues: [12, 34], replied: true }), "the bucket holds the state saved", JSON.stringify(state?.entry));
-
-  // 刪除, at a phone's width too: the box ticked, then the button.
-  await page.click('input[name="confirm"]');
-  await loads(page, () => page.clickButton("刪除"));
-  const afterDelete = await page.eval<string>("location.href");
-  must(afterDelete === `${ORIGIN}/admin/feedback`, "after 刪除 the list is back", `${afterDelete}: ${await page.text("body")}`);
-  check(!(await page.eval<boolean>(`[...document.querySelectorAll("a")].some((a) => a.getAttribute("href").includes(${JSON.stringify(name)}))`)), "the list has the feedback no more", await page.text("body"));
-  const left = (await worker.connectionLog()).filter((o) => o.key.startsWith(keyBase));
-  check(left.length === 0, "the bucket holds nothing of it", JSON.stringify(left.map((o) => o.key)));
+  await page.click(`form.mark:has(input[value="${spam[0]}"]) button[value="pending"]`);
+  await shown("#feedback-list .said", "1 份標成「待處理」。");
+  const states = await Promise.all(spam.map(state));
+  check(JSON.stringify(states) === JSON.stringify([{ state: "pending", issues: [], replied: true }, { state: "wontfix", issues: [], replied: false }]), "batch and single row actions keep other marks");
 
   // A face, at a phone's width: one whose picture is too small is refused, and the form is there again with what was typed and chosen.
   await page.goto(`${ORIGIN}/admin/faces/list`);
@@ -675,9 +727,10 @@ try {
       await page.goto(`${ORIGIN}/admin/feedback?show=all`);
       check(await page.eval(`(() => {
         const button = document.querySelector("#ticked button");
-        window.scrollTo(0, document.body.scrollHeight);
+        const pane = document.querySelector("#feedback-list");
+        pane.scrollTop = pane.scrollHeight;
         const r = button.getBoundingClientRect();
-        return scrollY > 0 && r.top >= 0 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === button;
+        return pane.scrollTop > 0 && r.top >= 0 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === button;
       })()`), "the stop warning leaves the pinned feedback action clickable after scrolling");
       await width(PHONE);
       await page.goto(`${ORIGIN}/admin/feedback`);

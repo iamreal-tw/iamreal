@@ -85,10 +85,11 @@ export const ADMIN_HEADERS: Readonly<Record<string, string>> = {
 };
 
 /** Each interactive page names just its own script and data path, including the local test port. */
-export function workspaceHeaders(origin: string, page: "accounts" | "faces" | "face-settings"): Record<string, string> {
+export function workspaceHeaders(origin: string, page: "accounts" | "faces" | "face-settings" | "feedback"): Record<string, string> {
+  const connect = page === "feedback" ? `${origin}/admin/feedback ${origin}/admin/feedback/` : `${origin}/admin/${page}/${page === "faces" ? "history" : "data"}`;
   return {
     ...ADMIN_HEADERS,
-    "Content-Security-Policy": `${ADMIN_HEADERS["Content-Security-Policy"]}; script-src ${origin}/admin/${page}/app.js; connect-src ${origin}/admin/${page}/${page === "faces" ? "history" : "data"}`,
+    "Content-Security-Policy": `${ADMIN_HEADERS["Content-Security-Policy"]}; script-src ${origin}/admin/${page}/app.js; connect-src ${connect}`,
   };
 }
 

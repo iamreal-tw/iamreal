@@ -161,7 +161,7 @@ test("maintainers can review older matches beyond the newest batch", async () =>
   const next = await (await admin(unescapeHtml(olderPage![1]!), maintainer)).text();
   assert.ok(next.includes(related!));
   assert.ok(next.includes(`href="${older}?show=all"`));
-  assert.doesNotMatch(next, /其他回饋 1/);
+  assert.doesNotMatch(next.slice(next.indexOf('id="face-report"')), /其他回饋 1/);
 
   await worker.faces.overload(true);
   try {

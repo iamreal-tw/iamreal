@@ -38,10 +38,11 @@ const ADMIN_CSP = "default-src 'none'; style-src 'self'; img-src 'self'; base-ur
 const ARRANGE_CSP = `${ADMIN_CSP}; script-src ${ADMIN_ORIGIN}/admin/face-settings/app.js; connect-src ${ADMIN_ORIGIN}/admin/face-settings/data`;
 const FACES_CSP = `${ADMIN_CSP}; script-src ${ADMIN_ORIGIN}/admin/faces/app.js; connect-src ${ADMIN_ORIGIN}/admin/faces/history`;
 const ACCOUNTS_CSP = `${ADMIN_CSP}; script-src ${ADMIN_ORIGIN}/admin/accounts/app.js; connect-src ${ADMIN_ORIGIN}/admin/accounts/data`;
+const FEEDBACK_CSP = `${ADMIN_CSP}; script-src ${ADMIN_ORIGIN}/admin/feedback/app.js; connect-src ${ADMIN_ORIGIN}/admin/feedback ${ADMIN_ORIGIN}/admin/feedback/`;
 const workspacePolicies = new Map([["/admin/accounts", ACCOUNTS_CSP], ["/admin/faces", FACES_CSP], ["/admin/face-settings", ARRANGE_CSP]]);
 
 /** Every route of the admin, as `<method> <path>`: the table of src/admin/routes.ts, written out again. */
-const ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/accounts", "GET /admin/accounts/app.js", "GET /admin/accounts/app.css", "GET /admin/accounts/data", "POST /admin/accounts/data", "GET /admin/feedback", "GET /admin/feedback/{name}", "GET /admin/feedback/{name}/screenshots/{n}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/{name}/delete", "POST /admin/feedback/state", "GET /admin/card-proofs", "POST /admin/card-proofs/pause", "POST /admin/card-proofs/resume", "POST /admin/card-proofs/change-reason", "GET /admin/redactions", "POST /admin/redactions/preview", "POST /admin/redactions/confirm", "POST /admin/redactions/restore", "GET /admin/display-stops", "POST /admin/display-stops/stop", "POST /admin/display-stops/resume", "POST /admin/display-stops/reply", "GET /admin/faces", "GET /admin/faces/app.js", "GET /admin/faces/app.css", "GET /admin/faces/history", "GET /admin/faces/list", "GET /admin/faces/{code}/picture", "GET /admin/faces/{code}/thumbnail", "POST /admin/faces/list", "GET /admin/faces/{code}/unlist", "POST /admin/faces/{code}/unlist", "GET /admin/faces/{code}/relist", "POST /admin/faces/{code}/relist", "GET /admin/face-settings", "GET /admin/face-settings/app.js", "GET /admin/face-settings/app.css", "GET /admin/face-settings/data", "POST /admin/face-settings/data", "POST /admin/face-settings/category/new", "POST /admin/face-settings/category/name", "POST /admin/face-settings/category/submissions", "POST /admin/face-settings/category/move", "POST /admin/face-settings/category/remove", "POST /admin/face-settings/faces/add", "POST /admin/face-settings/faces/move", "POST /admin/face-settings/faces/drop", "POST /admin/face-settings/series", "POST /admin/face-settings/default", "GET /admin/patrol", "GET /admin/patrol/image", "POST /admin/patrol"];
+const ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/accounts", "GET /admin/accounts/app.js", "GET /admin/accounts/app.css", "GET /admin/accounts/data", "POST /admin/accounts/data", "GET /admin/feedback", "GET /admin/feedback/app.js", "GET /admin/feedback/app.css", "POST /admin/feedback/data", "GET /admin/feedback/{name}", "GET /admin/feedback/{name}/screenshots/{n}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/{name}/delete", "POST /admin/feedback/state", "GET /admin/card-proofs", "POST /admin/card-proofs/pause", "POST /admin/card-proofs/resume", "POST /admin/card-proofs/change-reason", "GET /admin/redactions", "POST /admin/redactions/preview", "POST /admin/redactions/confirm", "POST /admin/redactions/restore", "GET /admin/display-stops", "POST /admin/display-stops/stop", "POST /admin/display-stops/resume", "POST /admin/display-stops/reply", "GET /admin/faces", "GET /admin/faces/app.js", "GET /admin/faces/app.css", "GET /admin/faces/history", "GET /admin/faces/list", "GET /admin/faces/{code}/picture", "GET /admin/faces/{code}/thumbnail", "POST /admin/faces/list", "GET /admin/faces/{code}/unlist", "POST /admin/faces/{code}/unlist", "GET /admin/faces/{code}/relist", "POST /admin/faces/{code}/relist", "GET /admin/face-settings", "GET /admin/face-settings/app.js", "GET /admin/face-settings/app.css", "GET /admin/face-settings/data", "POST /admin/face-settings/data", "POST /admin/face-settings/category/new", "POST /admin/face-settings/category/name", "POST /admin/face-settings/category/submissions", "POST /admin/face-settings/category/move", "POST /admin/face-settings/category/remove", "POST /admin/face-settings/faces/add", "POST /admin/face-settings/faces/move", "POST /admin/face-settings/faces/drop", "POST /admin/face-settings/series", "POST /admin/face-settings/default", "GET /admin/patrol", "GET /admin/patrol/image", "POST /admin/patrol"];
 
 /** The routes the AI may ask, by the admin's service token (ADR-0041, the table of "AI 用 service token 進來"): every other is the maintainers' only. */
 const AI_ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/feedback", "GET /admin/feedback/{name}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/state"];
@@ -138,6 +139,7 @@ const BODIES: Readonly<Record<string, string>> = {
   "POST /admin/redactions/preview": "",
   "POST /admin/redactions/restore": "",
   "POST /admin/accounts/data": "",
+  "POST /admin/feedback/data": "name={name}&replied=yes",
   "POST /admin/face-settings/data": "",
   "POST /admin/display-stops/stop": "",
   "POST /admin/display-stops/resume": "",
@@ -240,7 +242,7 @@ async function readyFor(route: string): Promise<void> {
 const dataFiles = async (): Promise<string[]> => (await worker.files()).map((f) => `${f.key} ${Buffer.from(f.bytes).toString("base64")}`);
 
 /** The status each route answers a maintainer with, when what it is asked for is there. */
-const ANSWERED: Readonly<Record<string, number>> = { "GET /admin/accounts": 200, "GET /admin/accounts/app.js": 200, "GET /admin/accounts/app.css": 200, "GET /admin/accounts/data": 200, "POST /admin/accounts/data": 400, "GET /": 303, "GET /admin/": 200, "GET /admin/admin.css": 200, "GET /admin/feedback": 200, "GET /admin/feedback/{name}": 200, "GET /admin/feedback/{name}/screenshots/{n}": 200, "POST /admin/feedback/{name}/state": 303, "POST /admin/feedback/{name}/delete": 303, "POST /admin/feedback/state": 303, "GET /admin/card-proofs": 200, "POST /admin/card-proofs/pause": 200, "POST /admin/card-proofs/resume": 200, "POST /admin/card-proofs/change-reason": 200, "GET /admin/redactions": 200, "POST /admin/redactions/preview": 400, "POST /admin/redactions/confirm": 400, "POST /admin/redactions/restore": 400, "GET /admin/display-stops": 200, "POST /admin/display-stops/stop": 400, "POST /admin/display-stops/resume": 400, "POST /admin/display-stops/reply": 400, "GET /admin/faces": 200, "GET /admin/faces/app.js": 200, "GET /admin/faces/app.css": 200, "GET /admin/faces/history": 400, "GET /admin/faces/list": 200, "GET /admin/faces/{code}/unlist": 200, "GET /admin/face-settings": 200, "GET /admin/face-settings/app.js": 200, "GET /admin/face-settings/app.css": 200, "GET /admin/face-settings/data": 200, "POST /admin/face-settings/data": 400, "GET /admin/faces/{code}/thumbnail": 200, "GET /admin/faces/{code}/relist": 200, "POST /admin/face-settings/category/new": 303, "POST /admin/face-settings/category/name": 303, "POST /admin/face-settings/category/submissions": 303, "POST /admin/face-settings/category/move": 303, "POST /admin/face-settings/faces/add": 303, "POST /admin/face-settings/faces/move": 303, "POST /admin/face-settings/faces/drop": 303, "GET /admin/faces/{code}/picture": 200, "POST /admin/faces/list": 303, "POST /admin/faces/{code}/unlist": 303, "POST /admin/faces/{code}/relist": 303, "POST /admin/face-settings/category/remove": 303, "POST /admin/face-settings/series": 303, "POST /admin/face-settings/default": 303, "GET /admin/patrol": 200, "GET /admin/patrol/image": 404, "POST /admin/patrol": 400 };
+const ANSWERED: Readonly<Record<string, number>> = { "GET /admin/accounts": 200, "GET /admin/accounts/app.js": 200, "GET /admin/accounts/app.css": 200, "GET /admin/accounts/data": 200, "POST /admin/accounts/data": 400, "GET /": 303, "GET /admin/": 200, "GET /admin/admin.css": 200, "GET /admin/feedback": 200, "GET /admin/feedback/app.js": 200, "GET /admin/feedback/app.css": 200, "POST /admin/feedback/data": 204, "GET /admin/feedback/{name}": 200, "GET /admin/feedback/{name}/screenshots/{n}": 200, "POST /admin/feedback/{name}/state": 303, "POST /admin/feedback/{name}/delete": 303, "POST /admin/feedback/state": 303, "GET /admin/card-proofs": 200, "POST /admin/card-proofs/pause": 200, "POST /admin/card-proofs/resume": 200, "POST /admin/card-proofs/change-reason": 200, "GET /admin/redactions": 200, "POST /admin/redactions/preview": 400, "POST /admin/redactions/confirm": 400, "POST /admin/redactions/restore": 400, "GET /admin/display-stops": 200, "POST /admin/display-stops/stop": 400, "POST /admin/display-stops/resume": 400, "POST /admin/display-stops/reply": 400, "GET /admin/faces": 200, "GET /admin/faces/app.js": 200, "GET /admin/faces/app.css": 200, "GET /admin/faces/history": 400, "GET /admin/faces/list": 200, "GET /admin/faces/{code}/unlist": 200, "GET /admin/face-settings": 200, "GET /admin/face-settings/app.js": 200, "GET /admin/face-settings/app.css": 200, "GET /admin/face-settings/data": 200, "POST /admin/face-settings/data": 400, "GET /admin/faces/{code}/thumbnail": 200, "GET /admin/faces/{code}/relist": 200, "POST /admin/face-settings/category/new": 303, "POST /admin/face-settings/category/name": 303, "POST /admin/face-settings/category/submissions": 303, "POST /admin/face-settings/category/move": 303, "POST /admin/face-settings/faces/add": 303, "POST /admin/face-settings/faces/move": 303, "POST /admin/face-settings/faces/drop": 303, "GET /admin/faces/{code}/picture": 200, "POST /admin/faces/list": 303, "POST /admin/faces/{code}/unlist": 303, "POST /admin/faces/{code}/relist": 303, "POST /admin/face-settings/category/remove": 303, "POST /admin/face-settings/series": 303, "POST /admin/face-settings/default": 303, "GET /admin/patrol": 200, "GET /admin/patrol/image": 404, "POST /admin/patrol": 400 };
 
 test("the admin's table of routes is the one this test goes through", () => {
   assert.deepEqual(
@@ -339,7 +341,8 @@ describe("the frame every page is in", () => {
       const which = `${init?.method ?? "GET"} ${path}`;
       assert.equal(res.status, status, `${which}: ${body}`);
       assert.equal(res.headers.get("content-type"), "text/html; charset=utf-8", which);
-      assert.equal(res.headers.get("content-security-policy"), workspacePolicies.get(path) ?? ADMIN_CSP, which);
+      const feedbackWorkspace = status === 200 && path.startsWith("/admin/feedback");
+      assert.equal(res.headers.get("content-security-policy"), feedbackWorkspace ? FEEDBACK_CSP : workspacePolicies.get(path) ?? ADMIN_CSP, which);
       assert.equal(sidebar(body).length, 14, which);
       assert.deepEqual(current(body), marked, which);
       assert.doesNotMatch(body, /<a [^>]*>停止收過卡<\/a>/, which);
@@ -547,10 +550,10 @@ describe("the overview", () => {
       const page = await ask("/admin/card-proofs");
       assert.equal(page.status, 200);
       assert.ok(visible(await page.text()).includes("回饋 讀不到"));
-      // A page that is about the feedback itself is not: it is the page of a failure, in the frame.
+      // A list read failure still leaves the workspace and offers a retry.
       const list = await ask("/admin/feedback");
-      assert.equal(list.status, 500);
-      assert.ok((await list.text()).includes("<h1>出錯了</h1>"));
+      assert.equal(list.status, 200);
+      assert.ok((await list.text()).includes(block("admin.md", "回饋清單與逐筆處理")[3]!));
     } finally {
       await worker.failConnectionLog(false);
     }
@@ -586,7 +589,7 @@ test("only the lookup page loads the account script, without inline code, extern
   assert.equal((await ask("/admin/accounts?username=alice")).status, 400);
 });
 
-const isResource = (route: string) => route.startsWith("GET /admin/accounts/") || route.startsWith("GET /admin/face-settings/") || /^GET \/admin\/faces\/(app\.(css|js)|history)$/.test(route);
+const isResource = (route: string) => route.startsWith("GET /admin/feedback/app.") || route.startsWith("GET /admin/accounts/") || route.startsWith("GET /admin/face-settings/") || /^GET \/admin\/faces\/(app\.(css|js)|history)$/.test(route);
 
 test("account and face resources need a same-origin request and only accept the documented query", async () => {
   for (const route of ROUTES.filter(isResource)) {
@@ -610,7 +613,7 @@ describe("every route answers a maintainer", () => {
       await readyFor(route);
       const res = await ask(pathOf(route, name), { method: methodOf(route), ...(await sentTo(route, name)) });
       assert.equal(res.status, ANSWERED[route], await res.clone().text());
-      assert.equal(res.headers.get("content-security-policy"), workspacePolicies.get(pathOf(route, name)) ?? ADMIN_CSP);
+      assert.equal(res.headers.get("content-security-policy"), (route === "GET /admin/feedback" || route === "GET /admin/feedback/{name}" ? FEEDBACK_CSP : workspacePolicies.get(pathOf(route, name))) ?? ADMIN_CSP);
       assert.equal(res.headers.get("cache-control"), route.endsWith("/thumbnail") ? "private, max-age=86400" : "no-store");
       // Not no-referrer: a browser would send the admin's own forms with Origin: null, which is refused (#644; web/test/worker-admin.ts).
       assert.equal(res.headers.get("referrer-policy"), "same-origin");
@@ -879,7 +882,7 @@ describe("a feedback is shown as text", () => {
       const res = await ask(path);
       assert.equal(res.status, 200);
       const body = await res.text();
-      assert.ok(!/<script/i.test(body), `${path} has a <script>`);
+      assert.deepEqual(body.match(/<script[^>]*>[\s\S]*?<\/script>/gi) ?? [], path === "/admin/" ? [] : ['<script defer src="/admin/feedback/app.js"></script>']);
       assert.ok(!/<img/i.test(body), `${path} has an <img>`);
       assert.ok(!/<b>bold/i.test(body), `${path} has the <b>`);
       assert.ok(!/<i>web/i.test(body), `${path} has the <i>`);
@@ -890,7 +893,7 @@ describe("a feedback is shown as text", () => {
         assert.ok(body.includes("&lt;i&gt;web&lt;/i&gt;"));
         assert.ok(body.includes("&lt;script&gt;m&lt;/script&gt;"));
       }
-      assert.equal(res.headers.get("content-security-policy"), ADMIN_CSP);
+      assert.equal(res.headers.get("content-security-policy"), path === "/admin/" ? ADMIN_CSP : FEEDBACK_CSP);
       assert.ok(!res.headers.get("content-security-policy")!.includes("unsafe-inline"));
     }
   });
@@ -904,13 +907,13 @@ describe("a feedback is shown as text", () => {
     assert.ok(!visible(body).includes("build"), visible(body));
   });
 
-  test("only the grid has its script, no inline style and nothing of another site but links to issues, to the public pause log and to the studio's review pages", async () => {
+  test("workspaces have only their own scripts and the admin uses local resources", async () => {
     const name = await sendFeedback("hello");
     await ask(`/admin/feedback/${name}/state`, { method: "POST", body: "state=pending&issues=12" });
     for (const path of [`/admin/feedback/${name}`, "/admin/", "/admin/feedback", "/admin/feedback?show=all", "/admin/card-proofs", "/admin/faces", "/admin/nothing"]) {
       const body = await (await ask(path)).text();
       assert.ok(!/<style|\sstyle=|\son[a-z]+=/i.test(body), path);
-      assert.deepEqual(body.match(/<script[^>]*>[\s\S]*?<\/script>/gi) ?? [], path === "/admin/faces" ? ['<script defer src="/admin/faces/app.js"></script>'] : []);
+      assert.deepEqual(body.match(/<script[^>]*>[\s\S]*?<\/script>/gi) ?? [], path === "/admin/faces" ? ['<script defer src="/admin/faces/app.js"></script>'] : path.startsWith("/admin/feedback") ? ['<script defer src="/admin/feedback/app.js"></script>'] : []);
       const addresses = [...body.matchAll(/(?:href|src|action)="([^"]*)"/g)].map((m) => m[1]!);
       for (const a of addresses) assert.match(a, /^(\/admin\/|https:\/\/github\.com\/iamreal-tw\/iamreal\/issues\/[0-9]+$|https:\/\/test-studio\.iamreal\.tw\/admin\/(?:works|registrations)?$|https:\/\/test-data\.iamreal\.tw\/card-proof-pauses\.jsonl$)/, `${path}: ${a}`);
     }
@@ -959,12 +962,25 @@ describe("a feedback's screenshots", () => {
 });
 
 describe("marking a feedback", () => {
+  test("interleaved maintainer updates change only the submitted mark and leave the selected case readable", async () => {
+    const [first, second] = await feedbackIn(["new", "new"]);
+    const mark = (name: string, field: string, value: string) => ask("/admin/feedback/data", {
+      method: "POST", body: new URLSearchParams({ name, [field]: value }),
+    });
+    const changes = await Promise.all([mark(first!, "issue", "#1542"), mark(second!, "state", "pending"), mark(first!, "replied", "yes"), mark(first!, "state", "done")]);
+    for (const changed of changes) assert.equal(changed.status, 204, await changed.text());
+    assert.deepEqual(JSON.parse((await marksIn(first!))!), { state: "done", issues: [1542], replied: true });
+    assert.deepEqual(JSON.parse((await marksIn(second!))!), { state: "pending", issues: [], replied: false });
+    assert.deepEqual(linked(await (await ask("/admin/feedback")).text()), [second]);
+    assert.match(await (await ask(`/admin/feedback/${first}`)).text(), /feedback 0/);
+  });
+
   test("its state, issues and replied are read back as written; the feedback's own object is not written again", async () => {
     const name = await sendFeedback("the button does nothing", { email: "alice@example.com" });
     const own = (await worker.connectionLog()).find((o) => o.key.endsWith(`${name}.json`))!;
     const res = await ask(`/admin/feedback/${name}/state`, { method: "POST", body: new URLSearchParams({ state: "pending", issues: "#34, 12 12，56", replied: "yes" }).toString() });
     assert.equal(res.status, 303);
-    assert.equal(res.headers.get("location"), "/admin/feedback", "there is no next one: the list");
+    assert.equal(res.headers.get("location"), `/admin/feedback/${name}`);
     const after = await worker.connectionLog();
     const ownAfter = after.find((o) => o.key === own.key)!;
     assert.equal(ownAfter.text, own.text);
@@ -980,7 +996,7 @@ describe("marking a feedback", () => {
     assert.ok(page.includes("待處理 · issue #12 #34 #56 · 已回覆"), page);
     const body = await (await ask(`/admin/feedback/${name}`)).text();
     assert.ok(body.includes(`value="pending" checked`));
-    assert.ok(body.includes(`value="12, 34, 56"`));
+    assert.match(body, /href="https:\/\/github\.com\/iamreal-tw\/iamreal\/issues\/34"/);
     assert.ok(body.includes(`name="replied" value="yes" checked`));
 
     // And back: no issue, not replied, done.
@@ -1012,7 +1028,7 @@ describe("marking a feedback", () => {
 });
 
 /** The feedback a page links to, in order: the rows of a list. */
-const linked = (body: string): string[] => [...body.matchAll(/href="\/admin\/feedback\/(\d{4}[^"?]+)(?:\?[^"]*)?"/g)].map((m) => m[1]!);
+const linked = (body: string): string[] => [...body.matchAll(/class="row" href="\/admin\/feedback\/(\d{4}[^"?]+)(?:\?[^"]*)?"/g)].map((m) => m[1]!);
 /** Sends a feedback for each of `states`, a second apart, marks it so, and returns their names. */
 async function feedbackIn(states: readonly string[]): Promise<string[]> {
   const names: string[] = [];
@@ -1073,7 +1089,7 @@ describe("marking on the list", () => {
     const body = await (await ask("/admin/feedback")).text();
     const batch = forms(body).find((f) => f.id !== undefined)!;
     assert.deepEqual(batch, { id: "ticked", fields: [["show", "open"]], buttons: ["wontfix 把勾選的標成不處理"] });
-    assert.deepEqual([...body.matchAll(/<input type="checkbox" form="ticked" name="name" value="([^"]+)"/g)].map((m) => m[1]), names);
+    assert.deepEqual([...body.matchAll(/<input type="checkbox" form="ticked" name="name" value="([^"]+)"/g)].map((m) => m[1]), [...names].reverse());
 
     const gone = `${time.toISOString().slice(0, 10)}T01:02:03Z-0123456789abcdef`;
     const res = await markSeveral([["show", "open"], ["name", names[0]!], ["name", gone], ["name", names[2]!], ["name", names[0]!], ["name", "../x"], ["state", "wontfix"]]);
@@ -1123,39 +1139,37 @@ describe("marking on the list", () => {
 });
 
 describe("from one feedback to the next", () => {
-  /** Where a feedback's page says the one before and the one after are, and what its form sends with the marks. */
-  const around = (body: string): { before: string | undefined; after: string | undefined; back: string | undefined; show: string | undefined } => ({
+  /** Where a feedback's page links in its filter. */
+  const around = (body: string): { before: string | undefined; after: string | undefined; back: string | undefined } => ({
     before: /<a[^>]* href="([^"]+)">上一則<\/a>/.exec(body)?.[1],
     after: /<a[^>]* href="([^"]+)">下一則<\/a>/.exec(body)?.[1],
     back: /<a class="back" href="([^"]+)">/.exec(body)?.[1],
-    show: /<input type="hidden" name="show" value="([^"]+)">/.exec(body)?.[1],
   });
   const pageOf = async (path: string): Promise<string> => (await ask(path)).text();
 
   test("上一則 and 下一則 are the ones of the filter it was opened from; the rows lead to it with the filter", async () => {
     const [a, b, c, d] = await feedbackIn(["new", "pending", "done", "new"]);
     const at = (name: string, show = ""): string => `/admin/feedback/${name}${show === "" ? "" : `?show=${show}`}`;
-    assert.deepEqual(around(await pageOf(at(a!))), { before: undefined, after: at(b!), back: "/admin/feedback", show: "open" });
-    assert.deepEqual(around(await pageOf(at(b!))), { before: at(a!), after: at(d!), back: "/admin/feedback", show: "open" });
-    assert.deepEqual(around(await pageOf(at(d!, "new"))), { before: at(a!, "new"), after: undefined, back: "/admin/feedback?show=new", show: "new" });
-    assert.deepEqual(around(await pageOf(at(c!, "all"))), { before: at(b!, "all"), after: at(d!, "all"), back: "/admin/feedback?show=all", show: "all" });
+    assert.deepEqual(around(await pageOf(at(a!))), { before: at(b!), after: undefined, back: "/admin/feedback" });
+    assert.deepEqual(around(await pageOf(at(b!))), { before: at(d!), after: at(a!), back: "/admin/feedback" });
+    assert.deepEqual(around(await pageOf(at(d!, "new"))), { before: undefined, after: at(a!, "new"), back: "/admin/feedback?show=new" });
+    assert.deepEqual(around(await pageOf(at(c!, "all"))), { before: at(d!, "all"), after: at(b!, "all"), back: "/admin/feedback?show=all" });
     // One that is not in the filter any more has its place by when it was received.
-    assert.deepEqual(around(await pageOf(at(c!))), { before: at(b!), after: at(d!), back: "/admin/feedback", show: "open" });
+    assert.deepEqual(around(await pageOf(at(c!))), { before: at(d!), after: at(b!), back: "/admin/feedback" });
     // The overview is newest first across states.
-    assert.deepEqual(around(await pageOf(at(a!, "overview"))), { before: at(b!, "overview"), after: undefined, back: "/admin/", show: "overview" });
+    assert.deepEqual(around(await pageOf(at(a!, "overview"))), { before: at(b!, "overview"), after: undefined, back: "/admin/" });
     assert.ok((await pageOf("/admin/")).includes(`href="${at(d!, "overview")}"`));
     assert.ok((await pageOf("/admin/feedback?show=all")).includes(`href="${at(c!, "all")}"`));
     assert.equal((await ask(at(a!, "closed"))).status, 404);
   });
 
-  test("存下 leads to the next one of the filter, or to the list when there is none", async () => {
+  test("the existing single-case form returns to that case, even outside the filter", async () => {
     const [a, b, , d] = await feedbackIn(["new", "new", "done", "new"]);
     const save = async (name: string, body: string): Promise<string | null> => (await ask(`/admin/feedback/${name}/state`, { method: "POST", body })).headers.get("location");
-    assert.equal(await save(a!, "show=new&state=wontfix"), `/admin/feedback/${b}?show=new`);
-    assert.equal(await save(b!, "show=open&state=pending"), `/admin/feedback/${d}`);
-    assert.equal(await save(d!, "show=new&state=done"), "/admin/feedback?show=new");
-    // On the overview the pending one is the only one left.
-    assert.equal(await save(b!, "show=overview&state=done"), "/admin/");
+    assert.equal(await save(a!, "show=new&state=wontfix"), `/admin/feedback/${a}?show=new`);
+    assert.equal(await save(b!, "show=open&state=pending"), `/admin/feedback/${b}`);
+    assert.equal(await save(d!, "show=new&state=done"), `/admin/feedback/${d}?show=new`);
+    assert.equal(await save(b!, "show=overview&state=done"), `/admin/feedback/${b}?show=overview`);
     assert.equal((await ask(`/admin/feedback/${a}/state`, { method: "POST", body: "show=closed&state=done" })).status, 400);
   });
 
@@ -1166,7 +1180,7 @@ describe("from one feedback to the next", () => {
 });
 
 describe("the list", () => {
-  test("shows new and pending by default, oldest first, each with the day it was received and the days until it is deleted; each filter shows its own", async () => {
+  test("shows new and pending by default, newest first, each with the day it was received and the days until it is deleted; each filter shows its own", async () => {
     const names: Record<string, string> = {};
     for (const [i, state] of (["new", "pending", "wontfix", "done"] as const).entries()) {
       await worker.setClock(new Date(time.getTime() + i * 1000));
@@ -1180,10 +1194,10 @@ describe("the list", () => {
       const body = await (await ask(`/admin/feedback${query}`)).text();
       return linked(body);
     };
-    assert.deepEqual(await shown(""), [names.new, names.pending]);
-    assert.deepEqual(await shown("?show=open"), [names.new, names.pending]);
+    assert.deepEqual(await shown(""), [names.pending, names.new]);
+    assert.deepEqual(await shown("?show=open"), [names.pending, names.new]);
     for (const s of ["new", "pending", "wontfix", "done"]) assert.deepEqual(await shown(`?show=${s}`), [names[s]]);
-    assert.deepEqual(await shown("?show=all"), [names.new, names.pending, names.wontfix, names.done]);
+    assert.deepEqual(await shown("?show=all"), [names.done, names.wontfix, names.pending, names.new]);
     assert.equal((await ask("/admin/feedback?show=closed")).status, 404);
 
     const page = visible(await (await ask("/admin/feedback")).text());
@@ -1232,11 +1246,11 @@ describe("the list", () => {
     for (const n of names) await worker.putInConnectionLogBucket(`feedback/${day}/${n}.json`, `${JSON.stringify({ received: `${n.slice(0, 19)}Z`, message: n, email: null, device: {} })}\n`);
     const first = await (await ask("/admin/feedback")).text();
     const shown = linked(first);
-    assert.deepEqual(shown, names.slice(0, 50));
+    assert.deepEqual(shown, names.slice(1).reverse());
     const next = /href="(\/admin\/feedback\?after=[^"]+)">下一頁/.exec(first)?.[1];
     assert.ok(next !== undefined);
     const second = await (await ask(next.replace(/&amp;/g, "&"))).text();
-    assert.deepEqual(linked(second), names.slice(50));
+    assert.deepEqual(linked(second), names.slice(0, 1));
     assert.ok(!second.includes("下一頁"));
   });
 });
