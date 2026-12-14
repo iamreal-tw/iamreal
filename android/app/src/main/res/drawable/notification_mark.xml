@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The mark (splash_mark.xml, web/src/ui/logo.ts, its 64 x 64 units) as
+<!-- The mark (splash_mark.xml, web/src/ui/logo.tsx, its 64 x 64 units) as
      the small icon of the reminder's notification: the system draws only
      its shape, in a colour of its own, so the card and the island are one
      silhouette. -->
