@@ -222,6 +222,27 @@ describe("a proof log with full files in the data bucket", () => {
     assert.deepEqual(await rebuildToItsEnd(), { steps: 2, status: "swapped", reason: null, records: LINES_PER_FILE + 2 });
     assert.deepEqual(await computed(some), before);
   });
+
+  test("records the object still keeps because the file could not be moved: a step takes one file's worth of them, not the whole backlog", async () => {
+    await freshProofLog(worker);
+    const root = await publishG3(worker);
+    // Every move of the first file fails, so the object keeps every record: 900 lines of G3 proofs are about 136 MB, over a Worker's 128 MB.
+    await worker.proofLog.setBucketFault({ key: `proof-log/${proofLogFileName(0)}`, how: "put fails" });
+    const backlog = 9 * LINES_PER_FILE;
+    const cards = await fillTo(root, backlog);
+    await worker.proofLog.runAlarm();
+    assert.deepEqual(await worker.proofLog.kept(), { count: backlog, first: 1, last: backlog });
+    const some = [cards[0]!, cards[LINES_PER_FILE]!, cards.at(-1)!];
+    const before = await computed(some);
+    await worker.proofLog.setBucketFault(null);
+
+    assert.equal(await begin("backlog"), true);
+    await worker.proofLog.runAlarm();
+    assert.deepEqual(await worker.proofLog.rebuildStatus(), { token: "backlog", status: "running", records: LINES_PER_FILE, reason: null });
+    assert.deepEqual(await rebuildToItsEnd(), { steps: 8, status: "swapped", reason: null, records: backlog });
+    assert.deepEqual(await computed(some), before);
+    assert.deepEqual(await stagedTables(), []);
+  });
 });
 
 describe("an object that has nothing", () => {

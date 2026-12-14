@@ -365,9 +365,13 @@ async function nextRun(sql: SqlStorage, bucket: FileBucket, source: string, appl
     const lines = stored.lines;
     return { lines, fileSha256: null, last: false, ownFingerprintAfter: file.fingerprint_after };
   }
-  const kept = sql.exec<{ seq: number; line: string; fingerprint: string }>("SELECT seq, line, fingerprint FROM records ORDER BY seq").toArray();
-  if (kept.length > 0 && kept[0]!.seq !== applied + 1) throw new RebuildRefused("the records the object keeps do not begin after its full files");
-  return { lines: kept.map((row) => row.line), fileSha256: null, last: true, ownFingerprintAfter: kept.at(-1)?.fingerprint ?? null };
+  // One file's worth at a time: while moving a file keeps failing, the object keeps every record since, and 900 lines of
+  // G3 proofs read at once are more than a Worker's 128 MB.
+  const kept = sql.exec<{ seq: number; line: string; fingerprint: string }>("SELECT seq, line, fingerprint FROM records WHERE seq > ? ORDER BY seq LIMIT ?", applied, LINES_PER_FILE).toArray();
+  const overlaps = sql.exec("SELECT 1 FROM records WHERE seq <= (SELECT COALESCE(MAX(records_before) + ?, 0) FROM full_files) LIMIT 1", LINES_PER_FILE).toArray().length > 0;
+  if (overlaps || (kept.length > 0 && kept[0]!.seq !== applied + 1)) throw new RebuildRefused("the records the object keeps do not begin after its full files");
+  const more = kept.length === LINES_PER_FILE && sql.exec("SELECT 1 FROM records WHERE seq > ? LIMIT 1", kept.at(-1)!.seq).toArray().length > 0;
+  return { lines: kept.map((row) => row.line), fileSha256: null, last: !more, ownFingerprintAfter: kept.at(-1)?.fingerprint ?? null };
 }
 
 /** What a step needs besides the storage and the bucket. */
