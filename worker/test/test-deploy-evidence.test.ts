@@ -1,12 +1,12 @@
-// The deployment receipts and the read-only rehearsal use only made-up replies.
+// The deployment receipts and the traffic checks use only made-up replies.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { WORKER_DIR } from "./build.ts";
-import { ACTIONS, jobsIn, readYaml, type Yaml } from "./workflows.ts";
+import { jobsIn, readYaml, type Yaml } from "./workflows.ts";
 
 const script = join(WORKER_DIR, "../.github/workflows/test-deploy-evidence.sh");
 const sha = "a".repeat(40);
@@ -49,6 +49,7 @@ test("a site records the uploaded version, never guesses which version serves tr
     const receipt = record(name, [output(name, id)]);
     assert.equal(receipt.site, name);
     assert.equal(receipt.sha, sha);
+    assert.equal(receipt.workflow, ".github/workflows/deploy-verified-test.yml");
     assert.equal(receipt.environment, "test");
     assert.equal(receipt.attempt, 2);
     assert.equal(receipt.upload, "uploaded");
@@ -67,37 +68,22 @@ test("a site records the uploaded version, never guesses which version serves tr
   assert.equal(record(studio, [], "success", "true").upload, "not_configured");
 });
 
-const source = { run_id: 123, attempt: 1, url: "https://github.com/iamreal-tw/iamreal/actions/runs/123/attempts/1" };
-const exact = { query: "exact", main, sha, state: "success", reason: "complete", sources: [source], retry: null };
-
-function verifier(dir: string) {
-  writeFileSync(join(dir, "verified-commit.sh"), `set -eu
-test "$1" = exact
-jq -e '. == {"main":"${main}","sha":"${sha}"}' >/dev/null
-printf '%s\\n' "$ANSWER"
-exit "$STATUS"
-`);
-}
-
-test("a notification at T hands the exact result S to both sites without enabling the upload job", () => {
+test("a notification at T hands the exact result S to both sites through the paired caller", () => {
   const dir = mkdtempSync(join(tmpdir(), "deploy-commit-"));
   try {
-    verifier(dir);
-    const pin = call(dir, ["pin", main, sha], { ANSWER: JSON.stringify(exact), STATUS: "0" });
-    assert.equal(pin.status, 0);
-    const notification = { event_name: "workflow_run", sha: main };
-    const inputs = { verified_sha: pin.stdout.trim() };
+    const notification = { sha: main };
+    const inputs = { verified_sha: sha };
     writeFileSync(join(dir, "git"), '#!/bin/sh\ntest "$*" = "rev-parse HEAD" && echo "$FAKE_HEAD"\n', { mode: 0o755 });
     for (const file of ["deploy-test.yml", "deploy-studio-test.yml"]) {
       const yaml = readFileSync(join(WORKER_DIR, "../.github/workflows", file), "utf8");
-      // Stand in for the runner's expression and checkout. Neither workflow accepts this event.
+      // Stand in for the runner's expression and checkout. Only the paired caller may supply S.
       const flow = readYaml(yaml) as Record<string, Yaml>;
-      assert.deepEqual(flow.on, { push: { branches: ["main"] } });
-      assert.deepEqual(flow.env, { DEPLOY_SHA: "${{ github.event_name == 'push' && github.sha || inputs.verified_sha }}" });
-      const selected = notification.event_name === "push" ? notification.sha : inputs.verified_sha;
+      assert.deepEqual(Object.keys(flow.on!), ["workflow_call"]);
+      assert.deepEqual(flow.env, { DEPLOY_SHA: "${{ inputs.verified_sha }}" });
+      const selected = inputs.verified_sha;
       assert.equal(selected, sha);
       const jobs = jobsIn(yaml);
-      assert.equal(jobs.deploy!.if, "github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'iamreal-tw/iamreal'");
+      assert.equal(jobs.deploy!.if, "github.workflow_ref == 'iamreal-tw/iamreal/.github/workflows/deploy-verified-test.yml@refs/heads/main' && github.ref == 'refs/heads/main' && github.run_attempt == 1");
       for (const job of [jobs.build!, jobs.deploy!]) {
         const steps = job.steps as { uses?: string; with?: unknown; run?: string }[];
         const at = steps.findIndex(s => s.uses?.startsWith("actions/checkout@"));
@@ -115,149 +101,59 @@ test("a notification at T hands the exact result S to both sites without enablin
   }
 });
 
-test("pin only the requested S after a complete exact query at T", () => {
-  const dir = mkdtempSync(join(tmpdir(), "exact-"));
-  try {
-    verifier(dir);
-    const pin = (answer: unknown, status = 0) => call(dir, ["pin", main, sha], {
-      ANSWER: typeof answer === "string" ? answer : JSON.stringify(answer), STATUS: String(status),
-    });
-    assert.equal(pin(exact).stdout.trim(), sha);
-    assert.notEqual(pin(exact, 1).status, 0);
-    for (const answer of [
-      "private", JSON.stringify(exact) + "\n{}", { ...exact, sha: main }, { ...exact, main: sha },
-      { ...exact, query: "android" }, { ...exact, query: "latest" }, { ...exact, state: "unknown" },
-      { ...exact, reason: "skipped" }, { ...exact, sources: [source, source] },
-      { ...exact, sources: [] }, { ...exact, sources: [{ ...source, url: "other" }] },
-      { ...exact, sources: [{ ...source, attempt: 2, url: source.url.replace("attempts/1", "attempts/2") }] },
-    ]) {
-      const rejected = pin(answer);
-      assert.notEqual(rejected.status, 0);
-      assert.equal(rejected.stdout, "");
-    }
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
-
-test("an unregistered workflow or insufficient evidence stops before selection and reports an unknown pair", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "unverified-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  verifier(dir);
-  writeFileSync(join(dir, "gh"), "#!/bin/sh\necho read >> unexpected\nexit 1\n", { mode: 0o755 });
-  for (const reason of ["unregistered_workflow", "insufficient_evidence"]) {
-    const answer = { ...exact, state: "unknown", reason, sources: [] };
-    const env = { ANSWER: JSON.stringify(answer), STATUS: "0" };
-    const pin = call(dir, ["pin", main, sha], env);
-    assert.notEqual(pin.status, 0);
-    assert.equal(pin.stdout, "");
-    const replay = call(dir, ["rehearse", main, sha, "31", "2", "32", "2"], env);
-    assert.notEqual(replay.status, 0);
-    assert.deepEqual(JSON.parse(replay.stdout), { state: "unknown", paired: false, rehearsal: true, release_eligible: false });
-    assert.ok(!existsSync(join(dir, "unexpected")));
-  }
-});
-
-// GitHub's attempt and jobs endpoints, the one named artifact downloaded
-// from that run, and a service observation obtained independently of GitHub.
-function evidence(name: string, id: string) {
-  const web = name === site;
-  const receipt = record(name, [output(name, id)]);
-  receipt.checked_at = "2026-01-01T00:00:00Z";
-  const repo = { full_name: "iamreal-tw/iamreal" };
-  const run = {
-    id: receipt.run_id, run_attempt: 2, head_sha: sha, head_branch: "main", event: "push",
-    path: receipt.workflow, workflow_id: web ? 424562882 : 437843837, repository: repo, head_repository: repo,
-    status: "completed", conclusion: "success",
-  };
-  const job = (title: string, steps: string[]) => ({
-    name: title, head_sha: sha, run_id: run.id, run_attempt: 2, status: "completed", conclusion: "success",
-    steps: ["Check the deployment commit", ...steps].map(name => ({ name, status: "completed", conclusion: "success" })),
-  });
-  const copies = (action: string) => Array<string>(web ? 4 : 1).fill("Run " + action + "@" + ACTIONS[action]!.sha);
-  const jobs = { total_count: 2, jobs: [
-    job("build", [...(web ? [
-      "Build the card proof page and the Worker, and check both builds",
-      "Build the proof and CRL tree Container", "Pack the rebuilt web proving keys",
-    ] : ["Build the studio's Worker, and check the build"]), ...copies("actions/upload-artifact")]),
-    job("deploy", [
-      ...copies("actions/download-artifact"),
-      ...(web ? ["Load the prebuilt proof Container", "Publish the web proving keys", "Check the public web proving keys before deploying"] : []),
-      "Upload to " + name, ...(web ? ["Check the published web proving keys"] : []),
-      "Record the test deployment", "Keep the test deployment receipt",
-    ]),
-  ] };
-  return { receipt, run, jobs };
+const paired = jobsIn(readFileSync(join(WORKER_DIR, "../.github/workflows/deploy-verified-test.yml"), "utf8"));
+function command(job: string) {
+  return (paired[job]!.steps as { run: string }[])[0]!.run;
 }
 
-test("rehearsal re-reads both attempts and requires simultaneous, exclusive traffic to both uploaded versions", () => {
-  const dir = mkdtempSync(join(tmpdir(), "rehearse-"));
-  try {
-    verifier(dir);
-    writeFileSync(join(dir, "gh"), `#!/bin/bash
+test("only the current single 100% version matches a site's own upload, with no response in the log", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "traffic-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const summary = join(dir, "summary");
+  writeFileSync(join(dir, "curl"), `#!/bin/bash
 set -eu
-case "$*" in
-  "api repos/iamreal-tw/iamreal/actions/runs/"3[12]"/attempts/2") cat "$2.json" ;;
-  "api repos/iamreal-tw/iamreal/actions/runs/"3[12]"/attempts/2/jobs") cat "$2.json" ;;
-  "run download 31 --repo iamreal-tw/iamreal --name receipt-iamreal-test-${sha}-31-2 --dir "*|\
-  "run download 32 --repo iamreal-tw/iamreal --name receipt-iamreal-studio-test-${sha}-32-2 --dir "*)
-    cp "$3-receipt" "$9/receipt.json" ;;
-  *) exit 1 ;;
-esac
+read -r auth
+test "$auth" = "Authorization: Bearer fake"
+test "$*" = "-qfsS --max-time 60 --header @- https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$SITE/deployments"
+printf '%s' "$REPLY_JSON"
 `, { mode: 0o755 });
-    const web = evidence(site, version);
-    const designer = evidence(studio, other);
-    const checked = "2026-01-01T00:01:00Z";
-    const observe = (id: string) => ({ checked_at: checked, versions: [{ version_id: id, percentage: 100 }], private: "private" });
-    const snapshot = { [site]: observe(version), [studio]: observe(other) };
-    const replay = (second = designer, input: unknown = snapshot) => {
-      for (const { receipt, run, jobs } of [web, second]) {
-        const file = join(dir, "repos/iamreal-tw/iamreal/actions/runs", String(run.id), "attempts/2");
-        mkdirSync(file, { recursive: true });
-        writeFileSync(file + ".json", JSON.stringify(run));
-        writeFileSync(join(file, "jobs.json"), JSON.stringify(jobs));
-        writeFileSync(join(dir, run.id + "-receipt"), JSON.stringify(receipt));
-      }
-      return call(dir, ["rehearse", main, sha, "31", "2", "32", "2"], {
-        ANSWER: JSON.stringify(exact), STATUS: "0",
-      }, JSON.stringify(input));
+  const one = { version_id: version, percentage: 100 };
+  const answer = (versions: unknown) => JSON.stringify({ success: true, result: { deployments: [
+    { id: other, private: "not-shown", versions }, { versions: [one] },
+  ] } });
+  for (const name of ["after-web", "after-studio", "recheck-web"]) {
+    const run = (data: string, token = "fake") => {
+      writeFileSync(summary, "");
+      const r = spawnSync("bash", ["-c", command(name)], {
+        encoding: "utf8", env: { PATH: dir + ":" + process.env.PATH, SITE: name.endsWith("web") ? site : studio,
+          CLOUDFLARE_ACCOUNT_ID: "b".repeat(32), CLOUDFLARE_API_TOKEN: token, EXPECTED: version,
+          GITHUB_STEP_SUMMARY: summary, GITHUB_OUTPUT: join(dir, "output"), REPLY_JSON: data },
+      });
+      assert.doesNotMatch(r.stdout + r.stderr + readFileSync(summary, "utf8"), /not-shown|fake/);
+      return r.status;
     };
-    const success = replay();
-    assert.equal(success.status, 0, success.stderr);
-    const answer = JSON.parse(success.stdout);
-    assert.equal(answer.rehearsal, true);
-    assert.equal(answer.release_eligible, false);
-    assert.equal(answer.sha, sha);
-    assert.equal(answer.paired, true);
-    assert.deepEqual(answer.sites.map((s: {effective_version_id: string}) => s.effective_version_id), [version, other]);
-    for (const change of [{ head_sha: main }, { event: "pull_request" }, { run_attempt: 1 }, { workflow_id: 424562882 },
-      { head_branch: "other" }, { conclusion: "cancelled" }, { repository: { full_name: "other" } }]) {
-      assert.notEqual(replay({ ...designer, run: { ...designer.run, ...change } }).status, 0);
+    assert.equal(run(answer([one])), 0);
+    assert.match(readFileSync(summary, "utf8"), new RegExp(version));
+    assert.match(readFileSync(join(dir, "output"), "utf8"), new RegExp("deployment=" + other));
+    for (const data of [answer([]), answer([one, one]), answer([{ ...one, percentage: 99 }]),
+      answer([{ ...one, version_id: other }]), answer([one]).replace("true", "false"), "{}", "", "bad"]) {
+      assert.notEqual(run(data), 0);
     }
-    for (const change of [{ site }, { sha: main }, { attempt: 1 }, { environment: "production" },
-      { upload: "not_configured" }, { upload: "skipped" }, { upload: "unknown" }, { version_id: null }]) {
-      assert.notEqual(replay({ ...designer, receipt: { ...designer.receipt, ...change } }).status, 0);
-    }
-    const onlyBuild = structuredClone(designer);
-    onlyBuild.jobs.jobs.pop();
-    assert.notEqual(replay(onlyBuild).status, 0);
-    for (const job of [0, 1]) {
-      const incomplete = structuredClone(designer);
-      const steps = incomplete.jobs.jobs[job]!.steps;
-      steps.splice(steps.findIndex(s => s.name.includes("-artifact@")), 1);
-      assert.notEqual(replay(incomplete).status, 0);
-    }
-    const skipped = structuredClone(designer);
-    skipped.jobs.jobs[1]!.steps.find(s => s.name === "Upload to " + studio)!.conclusion = "skipped";
-    assert.notEqual(replay(skipped).status, 0);
-    for (const observation of [null, observe(version), { ...observe(other), checked_at: "2026-01-01T00:01:01Z" },
-      { ...observe(other), versions: [{ version_id: other, percentage: 50 }] },
-      { ...observe(other), versions: [...observe(other).versions, ...observe(version).versions] }]) {
-      const result = replay(designer, { ...snapshot, [studio]: observation });
-      assert.notEqual(result.status, 0);
-      assert.equal(JSON.parse(result.stdout).paired, false);
-    }
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
+    assert.notEqual(run(answer([one]), ""), 0);
   }
+});
+
+test("a pair requires all jobs and the same web deployment on both sides of the studio observation", () => {
+  const success = { result: "success" };
+  const observed = { ...success, outputs: { deployment: other } };
+  const good = { plan: success, web: success, studio: success, "after-web": observed, "after-studio": success, "recheck-web": observed };
+  const check = (results: unknown) => spawnSync("bash", ["-c", command("pair")], {
+    encoding: "utf8", env: { PATH: process.env.PATH, RESULTS: JSON.stringify(results) },
+  }).status;
+  assert.equal(check(good), 0);
+  for (const job of Object.keys(good)) {
+    for (const result of ["skipped", "failure", "cancelled"]) assert.notEqual(check({ ...good, [job]: { result } }), 0);
+  }
+  assert.notEqual(check({ ...good, "after-web": success, "recheck-web": success }), 0);
+  assert.notEqual(check({ ...good, "recheck-web": { ...success, outputs: { deployment: version } } }), 0);
 });

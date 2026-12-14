@@ -1,6 +1,6 @@
 ## 主線完整驗證清單（#1597）
 
-[主線驗證](https://github.com/iamreal-tw/iamreal/issues/1596)在一輪內核對提交 S。新入口先獨立跑完一次完整驗證，再由 [#1606](https://github.com/iamreal-tw/iamreal/issues/1606) 切換兩站。預備輪不取得部署資格。
+[主線驗證](https://github.com/iamreal-tw/iamreal/issues/1596)在一輪內核對提交 S。[切換兩站](https://github.com/iamreal-tw/iamreal/issues/1606)時，以主線第一父系上首次加入兩站配對入口的提交為啟用界線。之前的演練與預備輪不取得部署資格。
 
 ### 哪些情況要跑
 
@@ -47,7 +47,7 @@ gh workflow run checks-verified-main.yml --ref main -f failed_run="$FAILED_RUN" 
 
 ### 唯讀回查
 
-以完整 Git 歷史、Python 3 及可讀本庫 Actions 的 GitHub CLI 從受審查的工作樹執行。M 是這次查證的主線上限，S 必須在其第一父系。切換 PR 登記正式工作流程 ID 和啟用界線前，以下查詢一律不放行。舊的手動演練和啟用前的預備輪永不追認。
+以完整 Git 歷史、Python 3 及可讀本庫 Actions 的 GitHub CLI 從受審查的工作樹執行。M 是這次查證的主線上限，S 必須在其第一父系。正式入口與啟用界線由[唯讀查證程式](../workflows/verified_commit.py)指定。啟用檔的新增紀錄必須唯一，移除後重建需重新審查。舊的手動演練和啟用前的預備輪永不追認。
 
 ```sh
 M=$(git rev-parse origin/main)
