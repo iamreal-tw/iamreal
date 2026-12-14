@@ -3504,9 +3504,12 @@ test("the required checks each have a path list with the common paths and suppor
     }
   }
   for (const check of ["go", "typescript", "device-core"]) {
-    for (const p of ["worker/test/workflows.ts", "worker/test/workflows.test.ts", "pnpm-lock.yaml", "pnpm-workspace.yaml", "go.mod", "go.sum", ...ROOT_FILES]) {
+    for (const p of ["pnpm-lock.yaml", "pnpm-workspace.yaml", "go.mod", "go.sum", ...ROOT_FILES]) {
       assert.ok(CHECK_PATHS[check]!.includes(p), `${check}: ${p}`);
     }
+  }
+  for (const check of ["typescript", "device-core"]) {
+    for (const p of ["worker/test/workflows.ts", "worker/test/workflows.test.ts"]) assert.ok(CHECK_PATHS[check]!.includes(p), `${check}: ${p}`);
   }
 });
 
@@ -3712,7 +3715,7 @@ test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and 
     return git("rev-parse", "HEAD");
   };
   git("init", "--quiet", "--initial-branch=main");
-  for (const f of ["README.md", "crl/old.go", "device-core/gone.rs", "web/page.ts", "docs/a.md", "worker/src/admin/frame.ts", "design/copy/card-proof/1-before.md"]) write(f, "1\n");
+  for (const f of ["README.md", "crl/old.go", "device-core/gone.rs", "web/page.ts", "docs/a.md", "worker/src/admin/frame.ts", "design/copy/card-proof/1-before.md", "worker/test/native-container.ts"]) write(f, "1\n");
   const fork = commit("where the pull request starts");
   // The base branch moves on after the pull request started: that change is not the pull request's.
   write("web/page.ts", "2\n");
@@ -3753,7 +3756,10 @@ test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and 
     ["a new document that the workflow index must list", [".github/docs/new.md"], ["typescript"]],
     ["a document whose name has a space and characters outside ASCII", ["docs/文件 說明.md"], []],
     ["a vector whose name has a space and characters outside ASCII", ["spec/vectors/文 件.json"], ALL],
-    ["the workflow contracts", ["worker/test/workflows.ts", "worker/test/workflows.test.ts"], ["go", "typescript", "device-core"]],
+    ["the workflow rules", ["worker/test/workflows.ts"], ["typescript", "device-core"]],
+    ["the workflow tests", ["worker/test/workflows.test.ts"], ["typescript", "device-core"]],
+    ["both contracts and a Container input", ["worker/test/workflows.ts", "worker/test/workflows.test.ts", "worker/test/harness.ts"], ["go", "typescript", "device-core"]],
+    ["a Container input renamed to a contract", [move("worker/test/native-container.ts", "worker/test/workflows.ts")], ["go", "typescript", "device-core"]],
     ["admin copy mixed with Worker code", ["design/copy/admin.md", "worker/src/x.ts"], ["go", "typescript"]],
     ["an unrelated API document", ["docs/api/card-proof/other.md"], ["typescript"]],
     ["an unrelated timeline", ["design/motion/other.json"], ["typescript"]],
