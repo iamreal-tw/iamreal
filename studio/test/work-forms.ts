@@ -15,7 +15,7 @@ export async function uploadFile(studio: TestStudio, path: string, file: Uint8Ar
 
 /** What the form sends with both boxes checked, apart from its `revision`. */
 export const AGREED = { terms: TERMS_SHA256, rights: "yes", agree: "yes" };
-export type WorkSettings = Partial<Record<"series" | "series_name" | "shade", string>>;
+export type WorkSettings = Partial<Record<"shade", string>>;
 
 /** Uploads `file`, gives it a name and a subject and submits it, with the headers of its designer's pages; its ID. */
 export async function workInReview(studio: TestStudio, file: Uint8Array, headers: Record<string, string>, fields: WorkSettings = {}): Promise<string> {

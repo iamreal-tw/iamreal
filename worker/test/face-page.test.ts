@@ -3,15 +3,19 @@ import { after, before, test } from "node:test";
 import { block } from "./copy.ts";
 import { darkPicture, lightPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
+import { designerPage } from "../src/pages/designer.ts";
+import { facePage } from "../src/pages/face.ts";
 
 const FACE = "black-bear";
+const ALICE = "ds-7k2q9fm4";
+const BOB = "ds-0000zzzz";
 const [name, credit] = block("face-page.md", "卡面");
 const [use, googlePlay, appStore, hint] = block("face-page.md", "使用卡面");
 const [openInApp] = block("face-page.md", "在 app 中開啟");
 const [viewFace] = block("app-domain.md", "單張卡面連結");
 const [unlisted] = block("face-page.md", "已下架");
 const [stopped] = block("face-page.md", "停止提供");
-const [otherFaces] = block("face-page.md", "同系列");
+const [otherFaces, designerFaces] = block("face-page.md", "其他卡面");
 const [missing] = block("not-found.md", "頁面");
 const GOOGLE_PLAY = "https://play.google.com/store/apps/details?id=tw.iamreal.app";
 const APP_STORE = "https://apps.apple.com/app/id6837606453";
@@ -36,9 +40,43 @@ before(async () => {
     }, ["animals"], code === "sika-deer" ? otherPicture : picture);
     assert.ok(listing.listed, JSON.stringify(listing));
   }
+  // A designer's faces, none in a series (#1697), and another designer's.
+  assert.equal(await worker.faces.setCategory("works", "作品", 2, []), "done");
+  for (const [code, designer] of [["alice-day", ALICE], ["alice-night", ALICE], ["alice-gone", ALICE], ["bob-only", BOB]] as const) {
+    const listing = await worker.faces.list({
+      code, name: code, credit: "@alice", creditUrl: "", designer, series: null, ink: "dark", shade: "standard", licence: "face-terms",
+    }, ["works"], otherPicture);
+    assert.ok(listing.listed, JSON.stringify(listing));
+  }
   assert.equal(await worker.faces.unlist("hare"), "done");
+  assert.equal(await worker.faces.unlist("alice-gone"), "done");
 });
 after(() => worker?.close());
+
+test("a designer's face links to the designer's other listed faces, and to no series", async () => {
+  const page = await (await worker.fetch("/faces/alice-day")).text();
+  assert.ok(page.includes(`<h2>${designerFaces}</h2>`));
+  assert.ok(!page.includes(`<h2>${otherFaces}</h2>`));
+  assert.ok(page.includes('href="/faces/alice-night"'));
+  for (const code of ["alice-day", "alice-gone", "bob-only", FACE, "sika-deer", "leopard"]) assert.ok(!page.includes(`href="/faces/${code}"`), code);
+  // A designer with one listed face: no list of others.
+  assert.ok(!(await (await worker.fetch("/faces/bob-only")).text()).includes('class="face-related"'));
+});
+
+test("a designer's face an older line put in a series is shown with the designer's others, not by series", async () => {
+  const old = "s-0ld5er1e";
+  const faces = (await worker.faces.now()).faces.map((f) => (f.designer === ALICE ? { ...f, series: old } : f));
+  const day = faces.find((f) => f.code === "alice-day")!;
+  const page = String(facePage(day, { faces, stopped: [] }, false, null).content);
+  assert.ok(page.includes(`<h2>${designerFaces}</h2>`) && !page.includes(`<h2>${otherFaces}</h2>`));
+  // A stopped face is not one to choose: with the designer's only other one stopped, none is listed (#1690).
+  assert.ok(!String(facePage(day, { faces, stopped: ["alice-night"] }, false, null).content).includes('class="face-related"'));
+  assert.ok(page.includes('href="/faces/alice-night"') && !page.includes('href="/faces/alice-gone"'));
+  const hers = faces.filter((f) => f.designer === ALICE && f.unlistedAt === null);
+  const portfolio = String(designerPage({ threads: "alice", faces: hers, series: [{ code: old, designer: ALICE, name: "舊的系列" }] }).content);
+  assert.ok(!portfolio.includes("<h2>") && !portfolio.includes("舊的系列"));
+  for (const code of ["alice-day", "alice-night"]) assert.ok(portfolio.includes(`href="/faces/${code}"`), code);
+});
 
 test("a listed face has its own preview and links to the other listed faces of its series", async () => {
   const response = await worker.fetch(`/faces/${FACE}`);

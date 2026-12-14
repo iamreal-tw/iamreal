@@ -71,7 +71,7 @@ test("a failed measurement refuses a studio listing without publishing anything"
   assert.equal((await own.fetch("/__test/faces/fail-measurement", { method: "PUT" })).status, 204);
   const result = await own.faces.listForStudio({
     id: "1".repeat(32), code: null, name: "黑熊", threads: "alice", ink: "light", shade: true,
-    designer: "ds-7k2q9fm4", series: null, categories: ["animals"], terms: REVIEW_TERMS_SHA256, picture: dark,
+    designer: "ds-7k2q9fm4", categories: ["animals"], terms: REVIEW_TERMS_SHA256, picture: dark,
   });
   assert.deepEqual(result, { came: "refused", why: "contrast" });
   assert.deepEqual(await own.files("faces/"), []);
