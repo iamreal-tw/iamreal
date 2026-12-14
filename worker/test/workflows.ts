@@ -505,7 +505,7 @@ const step = (action: string): YamlMap => ({ uses: uses(action), with: WITH[acti
  * cache service with the job's own token, without any action
  * (https://adnanthekhan.com/2024/12/21/cacheract-the-monster-in-your-build-cache/).
  * "Job-level settings override workflow-level settings" (the changelog), so
- * reject all overrides except the rehearsal circuit call narrowing read to
+ * reject all overrides except the verified circuit call narrowing read to
  * none. The job and call are checked together. A mode left out is
  * a problem too: "If you omit `cache-mode`, a `read` or `write` default is
  * used based on the trigger type" (the syntax page).
@@ -532,8 +532,8 @@ export const CACHE_WORKFLOW = "cache.yml";
 export const IOS_NIGHTLY_WORKFLOW = "ios-card-proof-nightly.yml";
 const IOS_NIGHTLY_ON: Yaml = { schedule: [{ cron: "23 18 * * *" }], workflow_dispatch: null };
 
-export const REHEARSAL = "checks-verified.yml";
-export const CACHE_MODE: Readonly<Record<string, "read" | "write">> = { [REHEARSAL]: "read", "android-flow.yml": "read", "checks.yml": "read", "checks-browser.yml": "read", "checks-ios.yml": "read", [IOS_NIGHTLY_WORKFLOW]: "read", [CACHE_WORKFLOW]: "write" };
+export const VERIFIED_MAIN = "checks-verified-main.yml";
+export const CACHE_MODE: Readonly<Record<string, "read" | "write">> = { [VERIFIED_MAIN]: "read", "android-flow.yml": "read", "checks.yml": "read", "checks-browser.yml": "read", "checks-ios.yml": "read", [IOS_NIGHTLY_WORKFLOW]: "read", [CACHE_WORKFLOW]: "write" };
 const cacheMode = (file: string): "read" | "write" | "none" => CACHE_MODE[file] ?? "none";
 const CACHE_RESTORE = "actions/cache/restore";
 
@@ -1553,56 +1553,46 @@ export const CHANGED_PATHS_SCRIPT = ".github/workflows/changed-paths.sh";
 /** The name of the env variable that hands a check's list to the script: GO_PATHS, DEVICE_CORE_PATHS. */
 export const pathsEnvName = (check: string): string => `${check.toUpperCase().replaceAll("-", "_")}_PATHS`;
 const isMap = (v: Yaml | undefined): v is YamlMap => typeof v === "object" && v !== null && !Array.isArray(v);
-// Rehearsals must stay separate from native triggers and release readers.
-const rehearsalGuard = "github.ref == 'refs/heads/main' && github.repository == 'iamreal-tw/iamreal' && github.run_attempt == '1'";
-const rehearsalCheckout = {
+const verifiedCheckout = {
   uses: uses("actions/checkout"),
   with: { "persist-credentials": "false", "fetch-depth": "0", ref: "${{ github.sha }}" },
 };
-const rehearsalScript = "python3 -I -B .github/workflows/verified_rehearsal.py";
-const rehearsalRead = { GH_TOKEN: "${{ github.token }}" };
-const rehearsalChecks = ["checks", "checks-browser", "checks-ios", "checks-circuits"];
-const unavailableEvidence = (id: string) => ({
-  name: "Record unavailable evidence", if: `failure() && steps.${id}.outputs.retryable == 'true'`,
-  run: 'echo "One manual retry before child jobs start"',
-});
-const rehearsalJobs = {
-  select: {
-    if: rehearsalGuard, "runs-on": "ubuntu-24.04", "timeout-minutes": "5",
-    outputs: { action: "${{ steps.choice.outputs.action }}", reason: "${{ steps.choice.outputs.reason }}" },
-    steps: [rehearsalCheckout, { name: "Select rehearsal", id: "choice", env: rehearsalRead, run: rehearsalScript + " select" }, unavailableEvidence("choice")],
-  },
+const verifiedScript = "python3 -I -B .github/workflows/verified_round.py";
+const verifiedRead = { GH_TOKEN: "${{ github.token }}" };
+const verifiedChecks = ["checks", "checks-browser", "checks-ios", "checks-circuits", "android-flow"];
+const verifiedCalls = Object.fromEntries(verifiedChecks.map(id => [id, {
+  name: id + ".yml", needs: "verified-plan",
+  ...(id === "checks-circuits" ? { "cache-mode": "none" } : {}),
+  uses: `./.github/workflows/${id}.yml`, with: { candidate: "${{ needs.verified-plan.outputs.sha }}" },
+}]));
+const verifiedJobs = {
   "verified-plan": {
-    needs: "select", if: "needs.select.outputs.action == 'start'",
-    "runs-on": "ubuntu-24.04", "timeout-minutes": "60",
-    outputs: {
-      sha: "${{ steps.freeze.outputs.sha }}", android: "${{ steps.freeze.outputs.action }}",
-      cold_rebuild: "${{ steps.freeze.outputs.cold_rebuild }}",
-    },
-    steps: [
-      rehearsalCheckout,
-      { name: "Freeze the range and native Android source", id: "freeze", env: rehearsalRead, run: rehearsalScript + " plan" },
-      unavailableEvidence("freeze"),
-      { name: "${{ steps.freeze.outputs.stamp }}", run: 'echo "Rehearsal only"' },
-    ],
+    "runs-on": "ubuntu-24.04", "timeout-minutes": "5",
+    outputs: { sha: "${{ steps.plan.outputs.sha }}" },
+    steps: [verifiedCheckout, { name: "Plan full verification", id: "plan", env: verifiedRead, run: verifiedScript + " plan" }],
   },
-  ...Object.fromEntries(rehearsalChecks.map(id => [id, {
-    name: id + ".yml", needs: "verified-plan",
-    ...(id === "checks-circuits" ? { if: "needs.verified-plan.outputs.cold_rebuild == 'true'", "cache-mode": "none" } : {}),
-    uses: `./.github/workflows/${id}.yml`, with: { candidate: "${{ needs.verified-plan.outputs.sha }}" },
-  }])),
+  ...verifiedCalls,
   verified: {
-    if: "always() && " + rehearsalGuard, needs: ["select", "verified-plan", ...rehearsalChecks],
+    if: "always()", needs: ["verified-plan", ...verifiedChecks],
     "runs-on": "ubuntu-24.04", "timeout-minutes": "10",
     steps: [
-      { uses: rehearsalCheckout.uses, id: "source", with: rehearsalCheckout.with },
+      verifiedCheckout,
       { uses: uses("actions/download-artifact"), if: "needs.checks-browser.result == 'success'",
         with: { name: "screens-web", path: "${{ runner.temp }}/screens" } },
-      { name: "Check rehearsal evidence", if: "always() && steps.source.outcome == 'success'",
-        env: { ...rehearsalRead, NEEDS_JSON: "${{ toJSON(needs) }}" }, run: rehearsalScript + " finish" },
+      { name: "Check full verification", id: "evidence",
+        env: { ...verifiedRead, NEEDS_JSON: "${{ toJSON(needs) }}" }, run: verifiedScript + " finish" },
+      { name: "Complete verified round", if: "success() && steps.evidence.outcome == 'success'", run: 'echo "Verified $GITHUB_SHA"' },
     ],
   },
 };
+const verifiedTriggers = {
+  push: { branches: ["main"] },
+  workflow_dispatch: { inputs: {
+    failed_run: { description: "Failed main push run ID", required: "true", type: "string" },
+    reason: { description: "Reason for a full retry", required: "true", type: "choice", options: ["infrastructure", "flaky-test"] },
+  } },
+};
+const verifiedTitle = "${{ github.event_name == 'push' && 'Verify main' || format('Retry {0} {1}', inputs.failed_run, inputs.reason) }}";
 
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 const extra = (v: YamlMap, allowed: readonly string[]): string[] => Object.keys(v).filter((k) => !allowed.includes(k));
@@ -1624,8 +1614,8 @@ function cacheProblems(file: string, text: string): string[] {
   const mode = cacheMode(file);
   for (const [i, l] of text.split("\n").entries()) {
     if (/^ *#/.test(l)) continue;
-    // Only the exact circuit call in rehearsalJobs can opt out of all caches.
-    if (file === REHEARSAL && l === "    cache-mode: none") continue;
+    // Only the exact circuit call in verifiedJobs can opt out of all caches.
+    if (file === VERIFIED_MAIN && l === "    cache-mode: none") continue;
     if (/cache-mode/.test(l) && !/^cache-mode: /.test(l)) problems.push(`${file}: line ${i + 1}: cache-mode below the top level, or not written as the key of a line`);
     if (/^ *["']?restore-keys["']? *:/.test(l)) problems.push(`${file}: line ${i + 1}: restore-keys allows a partial cache match`);
     if (!/actions\/cache/.test(l)) continue;
@@ -1748,7 +1738,7 @@ export const ANDROID_FLOW_PATHS: readonly string[] = [
  */
 export const LEVEL_ONE: readonly string[] = [STUDIO_DEPLOY_WORKFLOW, "deploy-test.yml", OFFSITE_COPY_WORKFLOW, RERUN_IOS_WORKFLOW, REVERIFY_WORKFLOW, IOS_NIGHTLY_WORKFLOW, UPLOAD_ANDROID_TEST_WORKFLOW, UPLOAD_ANDROID_WORKFLOW, IOS_TEST_UPLOAD_WORKFLOW, IOS_UPLOAD_WORKFLOW];
 export const CHECKS_WORKFLOW = "checks.yml";
-export const LEVEL_TWO: readonly string[] = [REHEARSAL, ANDROID_FLOW_WORKFLOW, CACHE_WORKFLOW, "checks-browser.yml", "checks-circuits.yml", "checks-ios.yml", CHECKS_WORKFLOW, "pr-description.yml", "watch-test.yml"];
+export const LEVEL_TWO: readonly string[] = [VERIFIED_MAIN, ANDROID_FLOW_WORKFLOW, CACHE_WORKFLOW, "checks-browser.yml", "checks-circuits.yml", "checks-ios.yml", CHECKS_WORKFLOW, "pr-description.yml", "watch-test.yml"];
 export const WORKFLOW_FILES: readonly string[] = [...LEVEL_ONE, ...LEVEL_TWO].sort();
 
 /** The paths a workflow of level two runs by on a pull request (`on.pull_request.paths`), by file. */
@@ -1785,7 +1775,7 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
   for (const f of names) {
     for (const l of files[f]!.split("\n")) {
       if (!/\buses\b/.test(l) || /^ *#/.test(l)) continue;
-      if (f === REHEARSAL && rehearsalChecks.some(id => l === `    uses: ./.github/workflows/${id}.yml`)) continue;
+      if (f === VERIFIED_MAIN && verifiedChecks.some(id => l === `    uses: ./.github/workflows/${id}.yml`)) continue;
       const m = /^ {6}- uses: ([\w.-]+\/[\w.-]+(?:\/[\w.-]+)?)@([0-9a-f]{40}) # (v\d+\.\d+\.\d+)$/.exec(l);
       const known = m && ACTIONS[m[1]!];
       if (!m || !known || known.sha !== m[2] || known.version !== m[3]) problems.push(`${f}: not an action of the list at its commit: ${l.replace(/^ +| +$/g, "")}`);
@@ -1807,10 +1797,10 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
       p("not a map");
       continue;
     }
-    if (isMap(doc.jobs) && (f === "checks-verified.yml" || Object.values(doc.jobs).some(job => isMap(job) && job.uses !== undefined))) {
+    if (isMap(doc.jobs) && (f === VERIFIED_MAIN || Object.values(doc.jobs).some(job => isMap(job) && job.uses !== undefined))) {
       for (const problem of candidateCallProblems(f, doc.jobs)) p(problem);
     }
-    const wrong = extra(doc, ["name", "on", "permissions", "cache-mode", "concurrency", "env", "jobs"]);
+    const wrong = extra(doc, ["name", ...(f === VERIFIED_MAIN ? ["run-name"] : []), "on", "permissions", "cache-mode", "concurrency", "env", "jobs"]);
     if (wrong.length) p(`keys not allowed at the top: ${wrong.join(", ")}`);
     if (!same(doc.permissions, { contents: "read" })) p("permissions is not exactly contents: read");
     // What the cache service lets the workflow's jobs do (CACHE_MODE): said in every file, never left to the trigger's default.
@@ -1914,38 +1904,19 @@ const candidateJobs: Record<string, string[]> = {
 
 /** Check the call sites independently of admitting the parent workflow (#1602). */
 export function candidateCallProblems(file: string, jobs: YamlMap): string[] {
-  if (file !== "checks-verified.yml") return ["unexpected caller"];
+  if (file !== VERIFIED_MAIN) return ["unexpected caller"];
   const calls = Object.entries(jobs).filter(([, job]) => isMap(job) && job.uses !== undefined);
-  const problems: string[] = [];
-  const children = Object.keys(candidateJobs);
-  if (jobs["android-flow"] !== undefined) {
-    children.push(ANDROID_FLOW_WORKFLOW);
-    // The evidence can say "supplement" even when the decision is "use".
-    const plan = jobs["verified-plan"];
-    const decision = isMap(plan) && isMap(plan.outputs) ? plan.outputs.android : undefined;
-    if (typeof decision !== "string" || !/^\$\{\{ steps\.[\w-]+\.outputs\.action \}\}$/.test(decision)) {
-      problems.push("the Android call must depend on the decision's action");
-    }
-  }
-  if (calls.length !== children.length) problems.push("unexpected number of candidate calls");
-  for (const child of children) {
-    const id = child.slice(0, -4);
-    const expected = {
-      name: child,
-      needs: "verified-plan",
-      ...(child === ANDROID_FLOW_WORKFLOW ? { if: "needs.verified-plan.outputs.android == 'supplement'" } : {}),
-      ...(child === "checks-circuits.yml" ? { if: "needs.verified-plan.outputs.cold_rebuild == 'true'", "cache-mode": "none" } : {}),
-      uses: `./.github/workflows/${child}`,
-      with: { candidate: "${{ needs.verified-plan.outputs.sha }}" },
-    };
-    if (!same(jobs[id], expected)) problems.push(`unexpected call to ${child}`);
-  }
-  return problems;
+  if (calls.length !== verifiedChecks.length) return ["unexpected number of candidate calls"];
+  return verifiedChecks.filter(id => !same(jobs[id], verifiedCalls[id])).map(id => "unexpected call to " + id);
 }
 
 function candidateProblems(file: string, doc: YamlMap, jobs: YamlMap): string[] {
   if (file === ANDROID_FLOW_WORKFLOW) {
-    const call = { inputs: { candidate: { required: "true", type: "string" } } };
+    const call = {
+      inputs: { candidate: { required: "true", type: "string" } },
+      outputs: { passed: { description: "All required jobs completed successfully",
+        value: "${{ jobs.build-app.result == 'success' && jobs.build-tools.result == 'success' && jobs.part.result == 'success' && jobs.android-flow.result == 'success' }}" } },
+    };
     // levelTwoProblems checks the native PR and push details.
     return isMap(doc.on) && same(events(doc.on).sort(), ["pull_request", "push", "workflow_call"]) &&
       same(doc.on.workflow_call, call) ? [] : ["unexpected Android triggers or candidate interface"];
@@ -2000,10 +1971,10 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
   const on = events(doc.on);
   if (on.length === 0 || on.includes("")) p("on is not an event, a list of events or a map of them");
   if (on.includes("pull_request_target")) p("triggered by pull_request_target");
-  if (f === REHEARSAL) {
-    if (!same(doc.on, { workflow_dispatch: null }) || doc.env !== undefined) p("not a manual rehearsal");
-    if (!same(doc.concurrency, { group: "verified-rehearsal", "cancel-in-progress": "false" })) p("wrong rehearsal group");
-    if (!same(doc.jobs, rehearsalJobs)) p("unexpected rehearsal plan, child calls or aggregate");
+  if (f === VERIFIED_MAIN) {
+    if (!same(doc.on, verifiedTriggers) || doc.env !== undefined || doc.name !== "Verify main" || doc["run-name"] !== verifiedTitle) p("unexpected verification trigger or title");
+    if (!same(doc.concurrency, { group: "verified-main", "cancel-in-progress": "false" })) p("wrong verification group");
+    if (!same(doc.jobs, verifiedJobs)) p("unexpected verification plan, child calls or aggregate");
   }
   // Limit cache writers to pushes to main.
   if (cacheMode(f) === "write" && !same(doc.on, CACHE_ON)) p(`saves a cache outside the allowed push triggers: ${JSON.stringify(doc.on)}`);

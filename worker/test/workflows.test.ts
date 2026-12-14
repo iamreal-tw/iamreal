@@ -75,7 +75,7 @@ const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
 const CHANGED_PATHS_NAME = basename(CHANGED_PATHS_SCRIPT);
 /** The files of .github/workflows/ that are not workflows: the scripts the workflows run. */
 const FONT_SCRIPT = ".github/workflows/browser-fonts.sh";
-const SCRIPTS = ["verified_rehearsal.py", "test-deploy-evidence.sh", "cache-summary.py", CHANGED_PATHS_NAME, ...VERIFIED_COMMIT_SCRIPTS, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, "verified-android.ts", basename(FONT_SCRIPT), basename(BROWSER_SELECTOR)];
+const SCRIPTS = ["verified_round.py", "test-deploy-evidence.sh", "cache-summary.py", CHANGED_PATHS_NAME, ...VERIFIED_COMMIT_SCRIPTS, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT), basename(BROWSER_SELECTOR)];
 
 function realFiles(): Record<string, string> {
   return Object.fromEntries(
@@ -610,8 +610,8 @@ test("android-flow.yml on main only when some paths change, the paths of its pul
   assert.deepEqual(workflowProblems(files), [`${F}: paths on push, so that a commit of main has no run`]);
 });
 
-test("only the serialized main rehearsal may call the four exact candidate workflows (#1602)", () => {
-  const file = "checks-verified.yml";
+test("only the serialized main verification may call the five exact candidate workflows (#1642)", () => {
+  const file = "checks-verified-main.yml";
   const files = realFiles();
   const original = files[file]!;
   assert.ok(original);
@@ -622,21 +622,21 @@ test("only the serialized main rehearsal may call the four exact candidate workf
     ["  workflow_dispatch:", "  push:"],
     ["  workflow_dispatch:", "  workflow_dispatch:\n  schedule:\n    - cron: 1 2 * * *"],
     ["cancel-in-progress: false", "cancel-in-progress: true"],
-    ["group: verified-rehearsal", "group: checks"],
-    ["github.ref == 'refs/heads/main'", "true"],
+    ["group: verified-main", "group: checks"],
+    ["      - main", "      - topic"],
     ["needs.verified-plan.outputs.sha", "github.sha"],
-    ["steps.freeze.outputs.action", "steps.freeze.outputs.android"],
+    ["Complete verified round", "Done"],
     ["    cache-mode: none\n", ""],
     ["    uses: ./.github/workflows/checks.yml", "    uses: ./.github/workflows/deploy-test.yml"],
     ["    uses: ./.github/workflows/checks.yml", "    uses: ./.github/workflows/checks.yml@main"],
     ["    name: checks.yml", "    name: checks.yml\n    permissions:\n      actions: read"],
     ["    name: checks.yml", "    name: checks.yml\n    with:\n      other: unsafe"],
-    ["    if: always() && github.ref", "    if: success() && github.ref"],
+    ["    if: always()", "    if: success()"],
     ["    needs: verified-plan\n", "    needs: select\n"],
     ["    name: screens-web", "    name: other"],
     ["    fetch-depth: 0", "    fetch-depth: 1"],
     ["    persist-credentials: false", "    persist-credentials: true"],
-    ["verified_rehearsal.py finish", "verified_rehearsal.py select"],
+    ["verified_round.py finish", "verified_round.py plan"],
   ]) {
     const text = original.replace(from!, to!);
     assert.notEqual(text, original, from);
@@ -4492,7 +4492,7 @@ test("pr-description.yml's command passes a description that names a ticket and 
 
 test("a candidate call pins each checkout to the requested commit before running its code (#1601)", () => {
   const sha = execFileSync("git", ["rev-parse", "HEAD"], { cwd: REPO, encoding: "utf8" }).trim();
-  const caller = "iamreal-tw/iamreal/.github/workflows/checks-verified.yml@refs/heads/main";
+  const caller = "iamreal-tw/iamreal/.github/workflows/checks-verified-main.yml@refs/heads/main";
   for (const file of [C, B, I, CIRCUITS_WORKFLOW]) {
     const doc = readYaml(realFiles()[file]!) as Record<string, Job>;
     assert.deepEqual((doc.on!.workflow_call as Job)?.inputs, { candidate: { type: "string", required: "true" } }, file);
@@ -4544,7 +4544,7 @@ test("the four reviewed checks can be called with one input and the complete job
   }
 });
 
-test("the Android supplement accepts only a required candidate string", () => {
+test("the Android call requires a candidate string and the complete result", () => {
   for (const [from, to] of [
     ["  workflow_call:", "  workflow_dispatch:"], ["      candidate:", "      ref:"],
     ["        required: true", "        required: false"], ["        type: string", "        type: boolean"],
@@ -4599,42 +4599,19 @@ test("candidate matrix receipts require each distinct successful part in its slo
 // #1602 will register the parent separately. Test its four call sites without
 // allowing a new workflow, a new trigger or arbitrary job-level uses here.
 test("the candidate caller uses only local checks, a single fixed input and no cache for circuits (#1601)", () => {
-  const parent = "checks-verified.yml";
-  const calls = [C, B, I, CIRCUITS_WORKFLOW].map(file => [
+  const parent = "checks-verified-main.yml";
+  const calls = [C, B, I, CIRCUITS_WORKFLOW, F].map(file => [
     `  ${file.slice(0, -4)}:`,
     `    name: ${file}`,
     "    needs: verified-plan",
-    ...(file === CIRCUITS_WORKFLOW ? ["    if: needs.verified-plan.outputs.cold_rebuild == 'true'", "    cache-mode: none"] : []),
+    ...(file === CIRCUITS_WORKFLOW ? ["    cache-mode: none"] : []),
     `    uses: ./.github/workflows/${file}`,
     "    with:",
     "      candidate: ${{ needs.verified-plan.outputs.sha }}",
   ].join("\n")).join("\n");
-  const fixture = "jobs:\n  verified-plan:\n    outputs:\n      android: ${{ steps.decision.outputs.action }}\n" + calls + "\n";
+  const fixture = "jobs:\n" + calls + "\n";
   assert.deepEqual(candidateCallProblems(parent, jobsIn(fixture)), []);
-  const android = [
-    "  android-flow:",
-    "    name: android-flow.yml",
-    "    needs: verified-plan",
-    "    if: needs.verified-plan.outputs.android == 'supplement'",
-    "    uses: ./.github/workflows/android-flow.yml",
-    "    with:",
-    "      candidate: ${{ needs.verified-plan.outputs.sha }}",
-  ].join("\n") + "\n";
-  assert.deepEqual(candidateCallProblems(parent, jobsIn(fixture + android)), []);
-  assert.ok(candidateCallProblems(C, jobsIn(fixture + android)).length);
-  // A reused supplement has android=supplement but action=use (#1600).
-  for (const field of ["android", "source"]) {
-    const wrong = fixture.replace("decision.outputs.action", "decision.outputs." + field);
-    assert.ok(candidateCallProblems(parent, jobsIn(wrong + android)).length, field);
-  }
-  for (const [from, to] of [
-    ["  android-flow:", "  other:"], ["needs: verified-plan", "needs: other"],
-    ["    if: needs.verified-plan.outputs.android == 'supplement'\n", ""],
-    ["./.github", "elsewhere/repo/.github"], ["candidate:", "ref:"],
-    ["needs.verified-plan.outputs.sha", "github.sha"], ["    with:", "    with:\n      ref: main"],
-  ] as const) {
-    assert.ok(candidateCallProblems(parent, jobsIn(fixture + android.replace(from, to))).length, from);
-  }
+  assert.ok(candidateCallProblems("checks-verified.yml", jobsIn(fixture)).length);
   assert.ok(candidateCallProblems(C, jobsIn(fixture)).length);
   for (const [from, to] of [
     ["./.github", "elsewhere/repo/.github"], ["workflows/checks.yml", "workflows/checks.yml@main"],
@@ -4643,7 +4620,8 @@ test("the candidate caller uses only local checks, a single fixed input and no c
     ["needs.verified-plan.outputs.sha", "github.sha"], ["    with:", "    with:\n      ref: main"],
     ["    with:", "    secrets: inherit\n    with:"], ["    with:", "    permissions: write-all\n    with:"],
     ["    cache-mode: none\n", ""], ["cache-mode: none", "cache-mode: read"],
-    ["cold_rebuild == 'true'", "cold_rebuild != 'false'"],
+    ["  android-flow:", "  android-flow:\n    if: false"], ["  android-flow:", "  other:"],
+    ["  checks-circuits:", "  checks-circuits:\n    if: false"],
   ] as const) {
     assert.ok(candidateCallProblems(parent, jobsIn(fixture.replace(from, to))).length, to);
   }
