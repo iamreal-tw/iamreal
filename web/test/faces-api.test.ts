@@ -107,6 +107,13 @@ describe("the short ID goes in the body, never in the address (#736, 定了的, 
     assert.equal((await requestCardPage(hidden.fetch, SHORT, 128)).displayStop, "redacted");
   });
 
+  test("card-page: a redacted card keeps its switches left; a visible card is read; one both redacted and named is malformed (#1302)", async () => {
+    const redacted = { ...card(128, null, null), account: null, display_stop: "redacted", switches_left: 2 };
+    assert.deepEqual(await requestCardPage(cards(redacted).fetch, SHORT, 128), { switchesLeft: 2, face: null, cardImageVersion: null, displayStop: "redacted" });
+    assert.equal((await requestCardPage(cards(card(128, bear, "bb")).fetch, SHORT, 128)).cardImageVersion, "bb");
+    await assert.rejects(requestCardPage(cards({ ...redacted, account: "alice" }).fetch, SHORT, 128), isMalformed);
+  });
+
   test("card-page: the face the server draws itself is null", async () => {
     assert.equal((await requestCardPage(cards(card(128, null, "0123456789ab")).fetch, SHORT, 128)).face, null);
   });
