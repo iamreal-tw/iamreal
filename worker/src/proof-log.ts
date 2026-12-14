@@ -55,6 +55,7 @@ import { PLATFORM as PAGES_PLATFORM } from "./pages/proof.ts";
 import { type FacePermit, facePermitExpiresMs, facePermitKeyOf, facePermitSha256, newFacePermit, readSignedFacePermit, signFacePermit, signedFacePermitVerifies, signedPermitExpires } from "./face-permits.ts";
 import type { FaceAvailability } from "./face-list.ts";
 import { dropRetiredTables } from "./retired-tables.ts";
+import { REDACTION_SHARDS_TABLE, SHARD_READS_PER_ROLLOVER, type ShardSummaries, prefixAccounts } from "./redaction-shards.ts";
 import { CARD_TABLE, copiedCards, copyCards, dropCardsCopy, readCard, recordsOnDate, writeCard } from "./card-table.ts";
 import { CRL_INDEX_KEY, CRL_TREE_ID, type CrlOrder, type KnownCrl, type NewestCrls, compareCrls, newestCrlLines, newestOfEach, readIndex } from "./crl-index.ts";
 import { ISSUER_NAMES, type IssuerName } from "./issuers.ts";
@@ -259,6 +260,7 @@ const TABLES: readonly string[] = [
   "CREATE TABLE IF NOT EXISTS deferred_redactions (id INTEGER PRIMARY KEY, job TEXT NOT NULL, seq INTEGER NOT NULL, line TEXT NOT NULL, UNIQUE(job, seq))",
   REDACTION_LINES_TABLE,
   PUBLISHED_REDACTIONS_TABLE,
+  REDACTION_SHARDS_TABLE,
   `CREATE TABLE IF NOT EXISTS challenges (
      challenge   TEXT    PRIMARY KEY,
      issued_ms   INTEGER NOT NULL,
@@ -1500,6 +1502,11 @@ export class ProofLog extends DurableObject<Env> {
     return this.env.DATA;
   }
 
+  /** How many log files a rollover may read to fix the redaction prefix (redaction-shards.ts). `protected` so that the test build can lower it; nothing else does. */
+  protected shardReadsPerRollover(): number {
+    return SHARD_READS_PER_ROLLOVER;
+  }
+
   missingRedactionRecords(): number[] {
     return this.ctx.storage.sql.exec<{ seq: number }>("SELECT seq FROM missing_redaction_records ORDER BY seq").toArray().map(row => row.seq);
   }
@@ -2334,7 +2341,10 @@ export class ProofLog extends DurableObject<Env> {
         const history = new RedactionLog(await redactionFile(this.bucket()));
         const previous = sql.exec<{ redactions: number; redactions_hash: string }>("SELECT redactions, redactions_hash FROM published_redactions ORDER BY date DESC LIMIT 1").toArray()[0];
         if (previous) await history.checkPublication(moment.count, previous.redactions, previous.redactions_hash);
-        const fixed = await history.publicationPrefix(this.#publishedAccounts(moment.count), previous?.redactions ?? 0,
+        // With more log files to read than one rollover may, the prefix stays where it was (#1296).
+        const accounts = (previous?.redactions ?? 0) === history.count ? null
+          : await prefixAccounts(this.bucket(), PROOF_LOG_DIRECTORY, this.#shardSummaries(), this.settings.kind, moment.count, history, this.shardReadsPerRollover());
+        const fixed = !accounts ? previous?.redactions ?? 0 : await history.publicationPrefix(accounts, previous?.redactions ?? 0,
           (seq, platform, kind) => sql.exec<{ kind: string }>(
             "SELECT kind FROM view_history WHERE seq = ? AND platform = ?", seq, platform,
           ).toArray()[0]?.kind === kind,
@@ -2351,6 +2361,18 @@ export class ProofLog extends DurableObject<Env> {
     if (moment) this.#finishPublication(formatDay(moment.date));
   }
 
+  /** The summaries of the published log files in `redaction_shards`. */
+  #shardSummaries(): ShardSummaries {
+    const sql = this.ctx.storage.sql;
+    return {
+      all: () => new Map(sql.exec<{ records_before: number; etag: string; records: number; history_lines: number; accounts: string }>(
+        "SELECT records_before, etag, records, history_lines, accounts FROM redaction_shards",
+      ).toArray().map(row => [row.records_before, { etag: row.etag, records: row.records, historyLines: row.history_lines, accounts: JSON.parse(row.accounts) }])),
+      put: (before, summary) => void sql.exec("INSERT OR REPLACE INTO redaction_shards VALUES (?, ?, ?, ?, ?)",
+        before, summary.etag, summary.records, summary.historyLines, JSON.stringify(summary.accounts)),
+    };
+  }
+
   #pendingPublication() {
     return this.ctx.storage.sql.exec<{ date: string; count: number; fingerprint: string; state_file: string }>(
       "SELECT date, count, fingerprint, state_file FROM publication_intents WHERE pending = 1 LIMIT 1",
@@ -2362,21 +2384,6 @@ export class ProofLog extends DurableObject<Env> {
       this.ctx.storage.sql.exec("UPDATE publication_intents SET pending = 0 WHERE date = ?", date);
       dropCardsCopy(this.ctx.storage.sql);
     });
-  }
-
-  async *#publishedAccounts(count: number) {
-    for (let before = 0; before < count; before += LINES_PER_FILE) {
-      const key = PROOF_LOG_DIRECTORY + proofLogFileName(before);
-      const file = await this.bucket().get(key);
-      if (!file) throw new Error(`missing published record file: ${key}`);
-      const lines = (await file.text()).split("\n");
-      if (lines.pop() !== "" || lines.length !== Math.min(count - before, LINES_PER_FILE)) throw new Error(`invalid published record file: ${key}`);
-      for (const [i, line] of lines.entries()) {
-        const record = readRecordLine(this.settings.kind, line + "\n");
-        if (!record || record.seq !== before + i + 1) throw new Error(`invalid record in ${key}`);
-        yield [record.seq, record.accounts] as const;
-      }
-    }
   }
 
   /**

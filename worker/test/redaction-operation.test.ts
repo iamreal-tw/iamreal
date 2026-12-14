@@ -629,3 +629,37 @@ for (const scenario of [
   }
   await verifyDirectory(t, worker, { seqs: [seq], redacted: true });
 });
+
+test("past the limit of log files a rollover may read, it publishes with the prefix it had and the next one fixes it (#1296)", async (t) => {
+  const worker = await startWorker();
+  t.after(() => worker.close());
+  await freshProofLog(worker);
+  await worker.proofLog.holdAlarm(true);
+  await worker.setVerifier("stand-in");
+  await worker.setClock(tw("2026-11-16", "12:00:00"));
+  const root = await publishCrl(worker, { issuer: "G3", number: 1, thisUpdate: tw("2026-11-16", "05:00:00") });
+  const card = newCard();
+  await mustSubmit(worker, await sub(worker, card, root, "threads:alice"), "threads first");
+  const date = tw("2026-11-21", "00:00:10");
+  await worker.setClock(date);
+  await worker.proofLog.runAlarm();
+  const key = await signingKey("rollover-limit");
+  await worker.setAccessCerts(certsOf(key));
+  const origin = "https://" + ADMIN.host;
+  const jwt = await accessJwt(key, maintainerClaims(date));
+  const post = (step: string, extra: Record<string, string> = {}) => worker.fetch(origin + "/admin/redactions/" + step, {
+    method: "POST", headers: { "Cf-Access-Jwt-Assertion": jwt, Origin: origin, "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ reason: "law", username: "alice", scoped_id: card, ...extra }).toString(),
+  });
+  const confirmation = /name="confirmation" value="([a-f0-9]{64})"/.exec(await (await post("preview")).text())![1]!;
+  assert.equal((await post("confirm", { confirmation })).status, 200);
+  const latest = async () => JSON.parse(new TextDecoder().decode((await worker.files("proof-log/fingerprints.jsonl"))[0]!.bytes).trimEnd().split("\n").at(-1)!);
+  await worker.proofLog.setShardReads(0);
+  await worker.setClock(tw("2026-11-22", "00:00:10"));
+  await worker.proofLog.runAlarm();
+  assert.deepEqual([(await latest()).date, (await latest()).redactions], ["2026-11-22", 0]);
+  await worker.proofLog.setShardReads(null);
+  await worker.setClock(tw("2026-11-23", "00:00:10"));
+  await worker.proofLog.runAlarm();
+  assert.deepEqual([(await latest()).date, (await latest()).redactions], ["2026-11-23", 1]);
+});

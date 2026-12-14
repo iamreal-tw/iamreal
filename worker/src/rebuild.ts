@@ -535,6 +535,7 @@ function swap(sql: SqlStorage, source: string, count: number, fingerprint: strin
   sql.exec(`INSERT INTO challenges (challenge, issued_ms, submissions, accepted) SELECT challenge, ?, 1, 1 FROM ${STAGE}challenges`, time);
   sql.exec("DELETE FROM redaction_lines");
   sql.exec(`INSERT INTO redaction_lines SELECT * FROM ${STAGE}redactions`);
+  sql.exec("DELETE FROM redaction_shards");
   if (source === "bucket") {
     sql.exec(`INSERT INTO records (seq, line, record_hash, fingerprint) SELECT seq, line, record_hash, fingerprint FROM ${STAGE}records`);
     sql.exec(`INSERT INTO full_files (records_before, fingerprint_after, file_sha256) SELECT records_before, fingerprint_after, file_sha256 FROM ${STAGE}full_files`);
