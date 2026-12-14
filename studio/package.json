@@ -8,10 +8,17 @@
   "scripts": {
     "dev": "node --experimental-strip-types scripts/dev.ts",
     "typecheck": "WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true wrangler types --env test --strict-vars=false && tsc -p . && tsc -p test",
-    "test": "node --experimental-strip-types --test test/*.test.ts"
+    "test": "node --experimental-strip-types --import iamreal-ui/jsx.ts --test test/*.test.ts"
+  },
+  "dependencies": {
+    "iamreal-ui": "workspace:*",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
     "@types/node": "22.20.5",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
     "typescript": "7.0.2",
     "wrangler": "4.171.0"
   }

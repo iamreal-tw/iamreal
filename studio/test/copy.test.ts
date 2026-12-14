@@ -532,78 +532,78 @@ const LISTED = { email: "alice@example.com", threads: "alice", designer: "ds-7k2
 
 const DECISIONS = "設計師帳號處理";
 
-test("review list, confirmation and result text match the copy file", () => {
+test("review list, confirmation and result text match the copy file", async () => {
   const disable = shown(block(COPY, DECISIONS, 2));
-  assert.equal(textOf(designersPage(SETTING, { accounts: [LISTED], disabled: 0 })), reviewBar() + shown(block(COPY, REVIEW, 1)) + disable);
+  assert.equal(textOf(await designersPage(SETTING, { accounts: [LISTED], disabled: 0 })), reviewBar() + shown(block(COPY, REVIEW, 1)) + disable);
   const none = block(COPY, REVIEW, 1).slice(0, 3).map(l => l.replace("設計師帳號：1 個。", block(COPY, REVIEW, 2)[0]!));
-  assert.equal(textOf(designersPage(SETTING, { accounts: [], disabled: 0 })), reviewBar() + shown(none) + disable);
+  assert.equal(textOf(await designersPage(SETTING, { accounts: [], disabled: 0 })), reviewBar() + shown(none) + disable);
   const outcomes = block(COPY, DECISIONS, 3);
   assert.deepEqual(Object.values(DECISION_COPY), outcomes);
   const [, , , , , , retry, unread] = outcomes;
   for (const list of ["/admin/designers", "/admin/registrations"] as const) {
-    const error = unreadListPage(SETTING, list);
+    const error = await unreadListPage(SETTING, list);
     assert.ok(textOf(error).endsWith(unread! + retry!));
     assert.ok(error.includes(`<a href="${list}">${retry}</a>`));
     assert.doesNotMatch(error, /<script|<form/);
   }
 });
 
-test("the registration, name change and empty queues use the copy file", () => {
+test("the registration, name change and empty queues use the copy file", async () => {
   const expected = block(COPY, "Threads 帳號確認清單");
   const check = shown(block(COPY, DECISIONS, 1));
   const request = { designer: LISTED.designer, threads: "alice", previous: null, code: "7K2Q9F", requested: SIGNED_UP };
-  assert.equal(textOf(registrationsPage(SETTING, [request])), reviewBar() + shown(expected) + check);
+  assert.equal(textOf(await registrationsPage(SETTING, [request])), reviewBar() + shown(expected) + check);
   const [change, previous] = block(COPY, DECISIONS);
   const changed = expected.map(line => line === "首次確認（含註冊）" ? change! : line === "@alice" ? "@alice_new" + previous : line);
-  assert.equal(textOf(registrationsPage(SETTING, [{ ...request, threads: "alice_new", previous: "alice" }])), reviewBar() + shown(changed) + check);
-  assert.equal(textOf(registrationsPage(SETTING, [])), reviewBar() + expected[0]! + shown(block(COPY, "Threads 帳號確認清單", 1)) + check);
+  assert.equal(textOf(await registrationsPage(SETTING, [{ ...request, threads: "alice_new", previous: "alice" }])), reviewBar() + shown(changed) + check);
+  assert.equal(textOf(await registrationsPage(SETTING, [])), reviewBar() + expected[0]! + shown(block(COPY, "Threads 帳號確認清單", 1)) + check);
 });
 
 /** The work of the copy file's example, in review since the sign-up's time. */
 const IN_REVIEW = { work: work({ state: "in_review", submitted: SIGNED_UP, series: { id: "0123456789abcdef", name: "海棠花玻璃" } }), email: "alice@example.com", credit: "@alice", link: null };
 
-test("the review pages of works are the copy file's, with one and with none, and what was not filled in is its list", () => {
-  assert.equal(textOf(reviewWorksPage(SETTING, [IN_REVIEW])), reviewBar() + shown(block(COPY, REVIEW, 3)));
-  assert.equal(textOf(reviewWorksPage(SETTING, [])), reviewBar() + block(COPY, REVIEW, 3)[0]! + block(COPY, REVIEW, 4)[0]!);
-  assert.equal(textOf(reviewWorksPage(SETTING, [], [IN_REVIEW])), reviewBar() + block(COPY, REVIEW, 3)[0]! + block(COPY, REVIEW, 4)[0]! + shown(block(COPY, REVIEW, 5)));
+test("the review pages of works are the copy file's, with one and with none, and what was not filled in is its list", async () => {
+  assert.equal(textOf(await reviewWorksPage(SETTING, [IN_REVIEW])), reviewBar() + shown(block(COPY, REVIEW, 3)));
+  assert.equal(textOf(await reviewWorksPage(SETTING, [])), reviewBar() + block(COPY, REVIEW, 3)[0]! + block(COPY, REVIEW, 4)[0]!);
+  assert.equal(textOf(await reviewWorksPage(SETTING, [], [IN_REVIEW])), reviewBar() + block(COPY, REVIEW, 3)[0]! + block(COPY, REVIEW, 4)[0]! + shown(block(COPY, REVIEW, 5)));
   const [listed, returned] = block(COPY, "審核結果");
   for (const [state, code, line] of [["listed", "d-7k2q9fm4", listed!], ["returned", null, returned!]] as const) {
-    const outcome = reviewWorksPage(SETTING, [], [], { name: IN_REVIEW.work.name, state, code });
+    const outcome = await reviewWorksPage(SETTING, [], [], { name: IN_REVIEW.work.name, state, code });
     assert.ok(textOf(outcome).includes(shown([line])));
   }
   const reviewRules = RULES.filter(({ id, kind }) => kind === "人工審查" || id === "text-contrast" || id === "mark-visibility")
     .map(({ title, number }) => `第 ${number} 條　${title}`);
   const workCopy = block(COPY, REVIEW, 6).flatMap((line) => line === "第 N 條　規範名稱" ? reviewRules : [line]);
   assert.ok(reviewRules.length > 0);
-  assert.equal(textOf(reviewWorkPage(SETTING, IN_REVIEW, null, undefined, originalTopics)), reviewBar() + shown(workCopy));
+  assert.equal(textOf(await reviewWorkPage(SETTING, IN_REVIEW, null, undefined, originalTopics)), reviewBar() + shown(workCopy));
   assert.deepEqual(Object.values(REVIEW_WORK_PROBLEMS), block(COPY, REVIEW, 7));
-  assert.ok(textOf(reviewWorkPage(SETTING, { ...IN_REVIEW, work: { ...IN_REVIEW.work, terms: "0".repeat(64) } }, null, undefined, originalTopics)).includes(block(COPY, REVIEW, 8)[0]!));
+  assert.ok(textOf(await reviewWorkPage(SETTING, { ...IN_REVIEW, work: { ...IN_REVIEW.work, terms: "0".repeat(64) } }, null, undefined, originalTopics)).includes(block(COPY, REVIEW, 8)[0]!));
   assert.deepEqual((["code_taken", "unlisted", "categories", "credit"] as const).map(refusedSays), block(COPY, REVIEW, 9));
-  assert.ok(textOf(reviewWorkPage(SETTING, IN_REVIEW, { refused: "code_taken" })).includes(`海棠花玻璃・夜晚${refusedSays("code_taken")}系列`));
-  assert.ok(textOf(reviewWorkPage(SETTING, IN_REVIEW, "reason")).includes(`海棠花玻璃・夜晚${REVIEW_WORK_PROBLEMS.reason}系列`));
+  assert.ok(textOf(await reviewWorkPage(SETTING, IN_REVIEW, { refused: "code_taken" })).includes(`海棠花玻璃・夜晚${refusedSays("code_taken")}系列`));
+  assert.ok(textOf(await reviewWorkPage(SETTING, IN_REVIEW, "reason")).includes(`海棠花玻璃・夜晚${REVIEW_WORK_PROBLEMS.reason}系列`));
 });
 
-test("what the review pages say was not changed is the copy file's list, each line once, on the page of its title", () => {
+test("what the review pages say was not changed is the copy file's list, each line once, on the page of its title", async () => {
   assert.deepEqual(Object.values(REVIEW_PROBLEMS), [...block(COPY, "Threads 帳號確認清單", 2), ...block(COPY, REVIEW, 12)]);
   for (const problem of Object.keys(REVIEW_PROBLEMS) as (keyof typeof REVIEW_PROBLEMS)[]) {
     const [title, back] = block(COPY, REVIEW, problem.endsWith("not_mailed") || problem === "not_kept" ? 11 : 10).filter((l) => l !== "");
-    assert.equal(textOf(reviewProblemPage(SETTING, problem, "/admin/works")), reviewBar() + (problem === "change_unavailable" ? block(COPY, "Threads 帳號確認清單", 3)[0]! : problem === "not_answered" ? block(COPY, "單件作品的上架結果", 2)[1] : title) + REVIEW_PROBLEMS[problem] + back);
+    assert.equal(textOf(await reviewProblemPage(SETTING, problem, "/admin/works")), reviewBar() + (problem === "change_unavailable" ? block(COPY, "Threads 帳號確認清單", 3)[0]! : problem === "not_answered" ? block(COPY, "單件作品的上架結果", 2)[1] : title) + REVIEW_PROBLEMS[problem] + back);
   }
 });
 
-test("the return link uses the studio site and is absent for an unknown environment", () => {
+test("the return link uses the studio site and is absent for an unknown environment", async () => {
   const back = block("admin.md", "設計師後台導覽")[1]!;
-  const production = registrationsPage(SETTING, []);
-  assert.ok(production.includes(`href="https://admin.iamreal.tw/admin/" rel="noreferrer">${back}</a>`));
+  const production = await registrationsPage(SETTING, []);
+  assert.match(production, new RegExp(`href="https://admin\\.iamreal\\.tw/admin/" rel="noreferrer"[^>]*>${back}</a>`));
   assert.ok(production.includes(`class="environment">${block("admin.md", "分組導覽")[0]}</span>`));
-  const unknown = registrationsPage({ host: "studio.example.com", site: "example.com" }, []);
+  const unknown = await registrationsPage({ host: "studio.example.com", site: "example.com" }, []);
   assert.ok(!unknown.includes(back) && !unknown.includes('href="https://'));
 });
 
-test("only interactive lists load the local script, no review page has an inline style or a handler, and each loads the local shared stylesheet and links only to the corresponding admin", () => {
+test("only interactive lists load the local script, no review page has an inline style or a handler, and each loads the local shared stylesheet and links only to the corresponding admin", async () => {
   const accounts = { accounts: [LISTED], disabled: 2 };
-  const interactive = [designersPage(SETTING, accounts), registrationsPage(SETTING, [])];
-  for (const page of [...interactive, reviewProblemPage(SETTING, "not_listed", "/admin/designers"), reviewWorksPage(SETTING, [IN_REVIEW]), reviewWorkPage(SETTING, { ...IN_REVIEW, credit: "<script>", link: "https://example.com" })]) {
+  const interactive = [await designersPage(SETTING, accounts), await registrationsPage(SETTING, [])];
+  for (const page of [...interactive, await reviewProblemPage(SETTING, "not_listed", "/admin/designers"), await reviewWorksPage(SETTING, [IN_REVIEW]), await reviewWorkPage(SETTING, { ...IN_REVIEW, credit: "<script>", link: "https://example.com" })]) {
     const scripts = [...page.matchAll(/<script[\s\S]*?<\/script>/g)].map(m => m[0]);
     assert.deepEqual(scripts, interactive.includes(page) ? ['<script defer src="/admin/review.js"></script>'] : []);
     assert.ok(!/<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));

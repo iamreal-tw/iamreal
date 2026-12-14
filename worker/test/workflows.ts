@@ -1545,7 +1545,7 @@ export const STUDIO_FILES = [
   "web/test/worker-studio-preview.ts", "web/test/worker-studio-publish.ts", "web/test/worker-studio-replace.ts",
   "web/test/worker-studio-signup.ts", "web/test/worker-studio-trial.ts", "web/test/worker-studio-unlist.ts",
   "web/test/worker-studio-upload-series.ts", "web/test/worker-studio-upload.ts", "web/test/worker-studio.ts",
-  "worker/src/admin/frame.ts", "worker/src/admin/review-counts.ts", "worker/src/admin/style.ts",
+  "worker/src/admin/frame.tsx", "worker/src/admin/review-counts.ts", "worker/src/admin/style.ts",
   "worker/src/admin/time.ts",
 ];
 export const ADMIN_FILES = [
@@ -1554,7 +1554,7 @@ export const ADMIN_FILES = [
   "worker/admin-ui/faces.tsx", "worker/admin-ui/owner-request.tsx", "worker/docs/admin.md",
   "worker/src/admin/access.ts", "worker/src/admin/account-assets.ts", "worker/src/admin/account-lookup.ts",
   "worker/src/admin/arrange-page.ts", "worker/src/admin/display-stops.ts", "worker/src/admin/face-assets.ts",
-  "worker/src/admin/face-patrol.ts", "worker/src/admin/faces-page.ts", "worker/src/admin/frame.ts",
+  "worker/src/admin/face-patrol.ts", "worker/src/admin/faces-page.ts", "worker/src/admin/frame.tsx",
   "worker/src/admin/index.ts", "worker/src/admin/owner-settings.ts", "worker/src/admin/pages.ts",
   "worker/src/admin/patrol-page.ts", "worker/src/admin/patrol-service.ts", "worker/src/admin/redactions.ts",
   "worker/src/admin/review-counts.ts", "worker/src/admin/routes.ts", "worker/src/admin/style.ts",

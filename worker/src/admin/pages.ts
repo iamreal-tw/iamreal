@@ -2,7 +2,7 @@
 // feedback, one feedback with the form of its marks, the page of the switch
 // that stops taking card proofs, and the page that says what was not found
 // or not done; the pages of faces are faces-page.ts and arrange-page.ts, and
-// the frame they are all in is frame.ts. The face report panel draws its
+// the frame they are all in is frame.tsx. The face report panel draws its
 // wording from design/copy/admin.md. Feedback states and filters are in views.ts.
 //
 // Every field of a feedback came from a stranger: each is put in with
@@ -24,7 +24,7 @@ import { ADMIN_HOSTS } from "../headers.ts";
 import { type Turn, type CardProofsSwitchState, PAUSES_KEY, REASON_MOST } from "../card-proofs-switch.ts";
 import { type PauseReason, pauseReasonFromSetting } from "../settings.ts";
 import { FEEDBACK_KEPT_DAYS } from "../feedback.ts";
-import { type CardProofs, type Frame, layout, readTime, receivedReviewTime, reviewAddress, reviewCount } from "./frame.ts";
+import { type CardProofs, type Frame, layout, readTime, receivedReviewTime, reviewAddress, reviewCount } from "./frame.tsx";
 import { type Glance, type Listed, type Marks, type RelatedReports, STATES, type State, type Stored, receivedOf } from "./feedback-store.ts";
 import { FEEDBACK_COPY as COPY } from "./feedback-copy.ts";
 import { taiwanDate, taiwanTime, taiwanTimeWithZone } from "./time.ts";
@@ -141,7 +141,7 @@ export interface Overview {
 }
 
 /** The effective switch state, task counts and most recent open feedback. */
-export function overviewPage(frame: Frame, o: Overview, now: Date): string {
+export function overviewPage(frame: Frame, o: Overview, now: Date): Promise<string> {
   const tile = (href: string | null, name: string, says: string, more: readonly Html[] = [], stopped = false): Html => {
     const what = html`<span class="what">${name}</span> <strong>${says}</strong>${more.map((m) => html` <span class="why">${m}</span>`)}`;
     return html`<li>${href === null ? html`<div>${what}</div>` : html`<a${stopped ? html` class="stopped"` : html``} href="${href}"${href.startsWith("/") ? html`` : html` rel="noreferrer"`}>${what}</a>`}</li>`;
@@ -199,7 +199,7 @@ ${cursor !== null || next !== null ? html`<p>${cursor !== null ? html`<a class="
 </section>`;
 }
 
-function workspace(frame: Frame, list: Html, detail?: Html): string {
+function workspace(frame: Frame, list: Html, detail?: Html): Promise<string> {
   return layout("回饋", frame, html`<div id="feedback-workspace"${detail === undefined ? html`` : html` class="reading"`}>
 <div id="feedback-notice" aria-live="polite"></div>
 ${list}
@@ -209,11 +209,11 @@ ${detail ?? html`<section id="feedback-detail"><p class="none">${COPY.emptyDetai
 }
 
 /** The list (`GET /admin/feedback`), with no case selected. */
-export function listPage(frame: Frame, list: ListShown, now: Date): string {
+export function listPage(frame: Frame, list: ListShown, now: Date): Promise<string> {
   return workspace(frame, listPane(list, now));
 }
 
-export function feedbackUnavailablePage(frame: Frame, name: string, view: View, list: ListShown, now: Date, reportBefore: string | null): string {
+export function feedbackUnavailablePage(frame: Frame, name: string, view: View, list: ListShown, now: Date, reportBefore: string | null): Promise<string> {
   return workspace(frame, listPane(list, now, name), html`<section id="feedback-detail" data-name="${name}">
 <a class="back" href="${feedbackListAddress(view, list.cursor)}">${COPY.backToList}</a>
 <p id="feedback-case" tabindex="-1" role="alert">${COPY.unreadableDetail}</p>
@@ -246,7 +246,7 @@ ${face === undefined || related === null ? html`<p><a href="${retry}">${COPY.ret
 }
 
 /** One feedback (`GET /admin/feedback/<name>`), opened from `view`: what it holds, the form of its marks, the ones before and after it there, and the button that deletes it early. */
-export function feedbackPage(frame: Frame, name: string, f: Stored, view: View, around: Around, list: ListShown, now: Date, report: FaceReport | null, reportBefore: string | null): string {
+export function feedbackPage(frame: Frame, name: string, f: Stored, view: View, around: Around, list: ListShown, now: Date, report: FaceReport | null, reportBefore: string | null): Promise<string> {
   const step = (to: string | null, says: string): Html => (to === null ? html`` : html`<a class="step" href="${feedbackAddress(to, view, list.cursor)}">${says}</a>`);
   const d = deletion(f.received, now);
   const device = DEVICE_FIELD_NAMES.flatMap(([field, label]) => {
@@ -319,7 +319,7 @@ ${screenshots.length > 0 ? html`<p class="screenshots">${screenshots}</p>` : htm
 }
 
 /** A page that says what went wrong with what was sent, with the way back. */
-export function problemPage(frame: Frame, problem: string, back: string): string {
+export function problemPage(frame: Frame, problem: string, back: string): Promise<string> {
   return layout("沒有存下", frame, html`<h1>沒有存下</h1>
 <p>${problem}</p>
 <p><a class="back" href="${back}">回上一頁</a></p>`);
@@ -333,7 +333,7 @@ const NO_PAGE = {
 } as const;
 
 /** The page of a status that has no page of its own (NO_PAGE). */
-export function noPage(frame: Frame, status: keyof typeof NO_PAGE): string {
+export function noPage(frame: Frame, status: keyof typeof NO_PAGE): Promise<string> {
   const [title, says] = NO_PAGE[status];
   return layout(title, frame, html`<h1>${title}</h1>
 <p>${says}</p>
@@ -438,7 +438,7 @@ ${publicReasonField}
 </section>`;
 }
 
-export function cardProofsPage(frame: Frame, s: Switches, issue?: keyof typeof WARNINGS): string {
+export function cardProofsPage(frame: Frame, s: Switches, issue?: keyof typeof WARNINGS): Promise<string> {
   const setting = pauseReasonFromSetting(s.setting);
   const admin = s.admin;
   return layout("過卡", frame, html`<div class="head" id="status" tabindex="-1">
@@ -479,7 +479,7 @@ interface SwitchChange {
   readonly reason: string;
 }
 
-export function confirmSwitchPage(frame: Frame, s: Switches & { admin: CardProofsSwitchState }, change: SwitchChange, digest: string): string {
+export function confirmSwitchPage(frame: Frame, s: Switches & { admin: CardProofsSwitchState }, change: SwitchChange, digest: string): Promise<string> {
   const { turn, pauseReason, reason } = change;
   const { path, name } = ACTIONS[turn];
   const setting = pauseReasonFromSetting(s.setting);
