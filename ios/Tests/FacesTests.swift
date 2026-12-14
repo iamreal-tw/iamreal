@@ -42,6 +42,8 @@ final class FacesTests: XCTestCase {
     """#.utf8)
 
     private static let bear = KeptProof.Face(code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", creditURL: nil)
+    /// A designer's face the list no longer has: its offering stopped, or it is banned. Which of the two the list does not say.
+    private static let frog = KeptProof.Face(code: "rain-frog", name: "雨蛙", credit: "@alice", creditURL: nil)
 
     // MARK: The list
 
@@ -236,7 +238,7 @@ final class FacesTests: XCTestCase {
     func testAFaceNoLongerListedIsSaidBeforeItIsChangedAway() throws {
         var state = try state()
         XCTAssertNil(screens.facesPage(state).faces?.currentStopped, "the card's face is listed")
-        state.face = KeptProof.Face(code: "rain-frog", name: "雨蛙", credit: "@alice", creditURL: nil)
+        state.face = Self.frog
         for screen in [screens.facesPage(state), screens.firstFace(state)] {
             XCTAssertEqual(screen.faces?.currentStopped, copy("faces.current_stopped"))
             XCTAssertTrue(screen.texts.contains(copy("faces.current_stopped")))
@@ -416,7 +418,7 @@ final class FacesTests: XCTestCase {
     func testThePageOfAStoppedFaceAsTheAppDrawsIt() async throws {
         guard #available(iOS 16.4, *) else { throw XCTSkip("pictures are drawn on iOS 16.4 or later") }
         var state = try eightFaces(image: try Repository.data("design/screens/proof-og-image.png"), permit: true)
-        state.face = KeptProof.Face(code: "rain-frog", name: "雨蛙", credit: "@alice", creditURL: nil)
+        state.face = Self.frog
         state.picked = nil
         state.preview = nil
         let screen = screens.facesPage(state)
@@ -577,7 +579,7 @@ final class FacesTests: XCTestCase {
         var image = Data([7])
         var holdsImage = false
         /// The face the server says the card is drawn with now (`NSNull`: the one it draws itself).
-        var face: Any = ["code": "black-bear", "name": "台灣黑熊", "credit": "島民證明提供", "credit_url": NSNull()]
+        var face: Any = FacesTests.bearAnswer
         /// The phone is offline: `card-page` fails; `card-image` too, or that alone.
         var offline = false
         var imageFails = false
@@ -1103,8 +1105,6 @@ final class FacesTests: XCTestCase {
 
     // MARK: A face no longer offered, or banned (#1675, #1692)
 
-    /// A designer's face the list no longer has: its offering stopped, or it is banned. Which of the two the list does not say.
-    private static let frog = KeptProof.Face(code: "rain-frog", name: "雨蛙", credit: "@alice", creditURL: nil)
     private static let frogAnswer: [String: Any] = ["code": "rain-frog", "name": "雨蛙", "credit": "@alice", "credit_url": NSNull()]
     private static let bearAnswer: [String: Any] = ["code": "black-bear", "name": "台灣黑熊", "credit": "島民證明提供", "credit_url": NSNull()]
 
@@ -1125,7 +1125,7 @@ final class FacesTests: XCTestCase {
 
     /// The page of faces opened from the home screen and left: what it said of the card's face, and the badge's face.
     /// The page is drawn with the list it had while a newer one is asked for: read once the list `has` the frog or not.
-    private func facesPage(_ model: CardProofModel, listHasFrog: Bool) async throws -> (stopped: String?, inUse: Set<String>, tiles: Set<String>) {
+    private func visitFacesPage(_ model: CardProofModel, listHasFrog: Bool) async throws -> (stopped: String?, inUse: Set<String>, tiles: Set<String>) {
         model.perform(.allFaces)
         try await until("the list") {
             let tiles = model.screen.faces?.pages.joined().map(\.code) ?? []
@@ -1155,11 +1155,11 @@ final class FacesTests: XCTestCase {
         XCTAssertEqual(homeImage(model), green)
 
         // Offered: the face is in the list, 使用中, and nothing more is said.
-        let offered = String(data: FacesTests.listBody, encoding: .utf8)!.replacingOccurrences(of: #"{"code":"black-bear""#, with:
+        let offered = String(decoding: FacesTests.listBody, as: UTF8.self).replacingOccurrences(of: #"{"code":"black-bear""#, with:
             #"{"code":"rain-frog","name":"雨蛙","credit":"@alice","credit_url":null,"thumbnail":"/face-img/\#(String(repeating: "e", count: 64)).360.png","designer":"ds-a1b2c3d4"},{"code":"black-bear""#)
             .replacingOccurrences(of: #""faces":["black-bear"]}"#, with: #""faces":["black-bear","rain-frog"]}"#)
         faces.list = Data(offered.utf8)
-        var page = try await facesPage(model, listHasFrog: true)
+        var page = try await visitFacesPage(model, listHasFrog: true)
         XCTAssertNil(page.stopped)
         XCTAssertEqual(page.inUse, ["rain-frog"] as Set)
 
@@ -1169,7 +1169,7 @@ final class FacesTests: XCTestCase {
         await model.refreshKept()
         XCTAssertEqual(store.proof?.face, Self.frog)
         XCTAssertEqual(homeImage(model), green)
-        page = try await facesPage(model, listHasFrog: false)
+        page = try await visitFacesPage(model, listHasFrog: false)
         XCTAssertEqual(page.stopped, copy("faces.current_stopped"))
         XCTAssertFalse(page.tiles.contains("rain-frog"))
         XCTAssertEqual(page.inUse, [] as Set)
@@ -1182,7 +1182,7 @@ final class FacesTests: XCTestCase {
         await model.refreshKept()
         XCTAssertEqual(store.proof?.face, Self.bear)
         XCTAssertEqual(homeImage(model), grey)
-        page = try await facesPage(model, listHasFrog: false)
+        page = try await visitFacesPage(model, listHasFrog: false)
         XCTAssertNil(page.stopped)
         XCTAssertEqual(page.inUse, ["black-bear"] as Set)
 
@@ -1193,20 +1193,32 @@ final class FacesTests: XCTestCase {
         await model.refreshKept()
         XCTAssertEqual(store.proof?.face, Self.frog)
         XCTAssertEqual(homeImage(model), blue)
-        page = try await facesPage(model, listHasFrog: false)
+        page = try await visitFacesPage(model, listHasFrog: false)
         XCTAssertEqual(page.stopped, copy("faces.current_stopped"))
         XCTAssertFalse(page.tiles.contains("rain-frog"))
 
+        // Its offering resumed: in the list again, 使用中, nothing said; any card may choose it. Then stopped again.
+        faces.list = Data(offered.utf8)
+        clock.now.addTimeInterval(FacePictures.listLifetime + 1)
+        page = try await visitFacesPage(model, listHasFrog: true)
+        XCTAssertNil(page.stopped)
+        XCTAssertEqual(page.inUse, ["rain-frog"] as Set)
+        faces.list = FacesTests.listBody
+        clock.now.addTimeInterval(FacePictures.listLifetime + 1)
+
         // Changed away, with the permit: the card has the new face, and the stopped one is nowhere to choose back.
         model.perform(.allFaces)
-        try await until("the list") { model.screen.faces?.tiles.isEmpty == false }
+        try await until("the list without it") {
+            let tiles = model.screen.faces?.pages.joined().map(\.code) ?? []
+            return !tiles.isEmpty && !tiles.contains("rain-frog")
+        }
         model.perform(.pickFace("glass-white"))
         XCTAssertEqual(model.screen.faces?.currentStopped, copy("faces.current_stopped"), "said until the card changed")
         model.perform(.chooseFace)
         try await until("the home screen") { model.screen.home != nil }
         model.perform(.cardLanded)
         XCTAssertEqual(store.proof?.face?.code, "glass-white")
-        page = try await facesPage(model, listHasFrog: false)
+        page = try await visitFacesPage(model, listHasFrog: false)
         XCTAssertNil(page.stopped)
         XCTAssertEqual(page.inUse, ["glass-white"] as Set)
         XCTAssertFalse(page.tiles.contains("rain-frog"))
@@ -1215,16 +1227,19 @@ final class FacesTests: XCTestCase {
     /// A link to a face the list does not have, the card's own stopped face included: nothing opens, as on the web page
     /// for a face taken off the list (your-proof-and-faces.md).
     func testALinkToAFaceNoLongerOfferedOpensNothing() async throws {
-        let store = keptWithPermit()
-        store.proof?.face = Self.frog
-        let pages = Pages(proofsToday: 1)
-        let faces = Faces()
-        let model = model(faces, pages, store: store, clock: Clock())
-        let home = model.screen
-        await FaceLink.deliver(try XCTUnwrap(URL(string: "https://test-app.iamreal.tw/faces/rain-frog")), to: model.openFaceLink)
-        XCTAssertEqual(model.screen, home)
-        XCTAssertTrue(pages.asked.isEmpty)
-        XCTAssertFalse(faces.asked.contains { $0.hasPrefix("face-preview") || $0.hasPrefix("card-face") })
+        // The card that has it, and one that never chose it.
+        for face in [Self.frog, Self.bear] {
+            let store = keptWithPermit()
+            store.proof?.face = face
+            let pages = Pages(proofsToday: 1)
+            let faces = Faces()
+            let model = model(faces, pages, store: store, clock: Clock())
+            let home = model.screen
+            await FaceLink.deliver(try XCTUnwrap(URL(string: "https://test-app.iamreal.tw/faces/rain-frog")), to: model.openFaceLink)
+            XCTAssertEqual(model.screen, home, face.code)
+            XCTAssertTrue(pages.asked.isEmpty)
+            XCTAssertFalse(faces.asked.contains { $0.hasPrefix("face-preview") || $0.hasPrefix("card-face") })
+        }
     }
 
     /// Stopped or banned after the list was had: the server refuses the face (`face_unknown`), the page says so as any
