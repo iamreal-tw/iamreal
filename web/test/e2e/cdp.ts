@@ -317,6 +317,9 @@ export class Page {
     throw await this.failure(what);
   }
 
+  /** Inside withViewportOverrides: the page is at another size than its window's. */
+  viewportOverridden = false;
+
   /** CSS pixels at scale 1 and mobile emulation below 600px. */
   resize(width: number, height = 900): Promise<Json> {
     return this.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
@@ -326,6 +329,7 @@ export class Page {
    * grow it. An emulation reply can precede the layout, so wait in both
    * directions before measuring controls or sending the next mouse click. */
   async withViewportOverrides(run: (resize: Resize) => Promise<void>): Promise<void> {
+    this.viewportOverridden = true;
     const [width, height] = await this.eval<[number, number]>("[innerWidth, innerHeight]");
     const ready = async (w: number, h: number) => {
       const layout = `viewport at ${w}×${h}`;
@@ -339,6 +343,7 @@ export class Page {
     await withCleanup(() => run(resize), async () => {
       await this.send("Emulation.clearDeviceMetricsOverride");
       await ready(width, height);
+      this.viewportOverridden = false;
     });
   }
 

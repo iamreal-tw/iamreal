@@ -119,7 +119,7 @@ await tryStep("a redacted replacement stops at the daily limit after the fresh c
     await page.clickButton(C.common.next);
     await waitStep("pin", "new PIN for replacement");
     await confirmPin(PIN);
-    await page.waitFor('document.querySelector("[data-daily-limit]")', "the daily limit");
+    await page.waitFor('document.querySelector("[data-daily-limit]") !== null', "the daily limit");
     check(!await page.eval<boolean>('!!document.querySelector("input:not(:disabled)")'), "no editable name at the daily limit");
     check(await recordCount() === records, "nothing submitted at the daily limit");
   } finally {
@@ -179,7 +179,7 @@ await tryStep("the challenge expired when sent (challenge_unknown): 再讀一次
     }),
   );
   await page.clickButton(C.confirm.button_declare);
-  await page.waitFor(`document.querySelector('[data-item="witness"][data-state="now"]') || null`, "computing the witness");
+  await page.waitFor(`document.querySelector('[data-item="witness"][data-state="now"]') !== null`, "computing the witness");
   await screenshot("independent-5-progress");
   const d = await waitDoneOrMessage();
   await undo();
