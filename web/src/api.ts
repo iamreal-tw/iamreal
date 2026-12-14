@@ -614,8 +614,9 @@ export async function requestCardPage(fetchFn: Fetch, shortId: string, ordinal: 
   const b = await request(fetchFn, "/api/v1/card-page", { method: "POST", body: JSON.stringify({ short_id: shortId }) }, 200);
   const cards = (Array.isArray(b.cards) ? b.cards : []).filter(isObject).filter((c) => ordinal === null || c.ordinal === ordinal);
   const card = cards.length === 1 ? cards[0] : undefined;
-  if (card === undefined) throw unreadable(b, 200);
-  const displayStop = card.display_stop;
+  const displayStop = card?.display_stop;
+  // A redacted name is never also shown: such an answer contradicts itself (#1302).
+  if (card === undefined || (displayStop === "redacted" && card.account !== null)) throw unreadable(b, 200);
   if (displayStop === "account_owner" || displayStop === "other") return { displayStop, face: null, cardImageVersion: null };
   return {
     ...(displayStop === "redacted" && typeof card.switches_left === "number" && Number.isInteger(card.switches_left) && card.switches_left >= 0 && card.switches_left <= MAX_SWITCHES && { switchesLeft: card.switches_left }),
