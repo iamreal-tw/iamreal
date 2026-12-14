@@ -634,15 +634,17 @@ async function officialStop(asked: Asked, action: "stop" | "resume"): Promise<Re
   const { fields, ask, version, checked, edit } = read;
   if (ask === null) return stopsPage(asked, edit ? 200 : 400, { ...(fields === null ? {} : { fields }), ...(edit ? {} : { problem: "invalid" }) });
   const store = displayStopsOf(asked.env);
-  if (edit && ask.action === "stop") {
-    // The card chosen among several stays chosen, among those that match now.
-    const matching = ask.ordinal === null ? null : await store.reviewOfficial({ ...ask, ordinal: null }, null);
-    return stopsPage(asked, 200, { ...(fields === null ? {} : { fields }), ...(matching?.status === 409 && "ordinals" in matching ? { ordinals: matching.ordinals } : {}) });
-  }
+  /** The cards to choose among when several match, for the form shown again: the one chosen stays chosen. */
+  const choices = async (): Promise<readonly number[] | undefined> => {
+    if (ask.action !== "stop" || ask.ordinal === null) return undefined;
+    const matching = await store.reviewOfficial({ ...ask, ordinal: null }, null);
+    return "ordinals" in matching ? matching.ordinals : undefined;
+  };
+  const again = (ordinals: readonly number[] | undefined) => ({ ...(fields === null ? {} : { fields }), ...(ordinals === undefined ? {} : { ordinals }) });
+  if (edit) return stopsPage(asked, 200, again(await choices()));
   const answer = await store.reviewOfficial(ask, checked ? version : null);
   if (!("review" in answer)) {
-    const ordinals = answer.problem === "ambiguous" ? answer.ordinals : undefined;
-    return stopsPage(asked, answer.status, { ...(fields === null ? {} : { fields }), problem: answer.problem, ...(ordinals === undefined ? {} : { ordinals }) });
+    return stopsPage(asked, answer.status, { ...again(answer.problem === "ambiguous" ? answer.ordinals : await choices()), problem: answer.problem });
   }
   const [frame, places] = [await frameOf(asked), placesOf(asked.env)];
   if ("done" in answer) return page(200, officialDonePage(frame, answer.review, places));

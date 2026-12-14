@@ -142,6 +142,11 @@ test("a maintainer can stop and restore one card's declaration independently of 
   assert.match(switched, /@bob/);
   assert.doesNotMatch(switched, /@alice/);
   assert.equal((switched.match(/<li><time>/g) ?? []).length, 3, "display stops preserve the history's rows");
+  const past = await (await stops.preview("resume", { stop_id: (await stops.stopIds())[0]! })).text();
+  const words = block("display-stops.md", "管理後台的預覽");
+  wantLines(past, [words[5]!, words[22]!.replace("{username}", "alice")]);
+  notOnPage(past, words[21]!.replace("{username}", "alice"), words[23]!);
+  wantLines(past, [words[33]!.replace("{username}", "alice")]);
   assert.equal((await resume()).status, 200);
   assert.match(await freshPage(), /@alice/, "resuming restores the historical account too");
   assert.doesNotMatch(await admin(), /測試機關|測字第001號/);
@@ -668,7 +673,7 @@ test("公文處置 previews one declaration and the public line, keeps what was 
   const owner = workspace(worker, origin, headers);
   const problems = block("display-stops.md", "管理後台的錯誤");
   const [stopTitle, resumeTitle, , shortIdName, declaresNow, , openProof, openLookup, basis, categoryName, documentName, impact, before, after, shownName, byOwner, byDocument,
-    noLonger, lookupNoLonger, evenIfOwner, , , ownerStays, published, line, private_, tick, confirmStop, , editName, back] = block("display-stops.md", "管理後台的預覽");
+    noLonger, , lookupNoLonger, evenIfOwner, , , , ownerStays, published, line, private_, tick, confirmStop, , editName, back] = block("display-stops.md", "管理後台的預覽");
   const done = block("display-stops.md", "管理後台的結果");
   const log = "https://test-data.iamreal.tw/display-stops.jsonl";
   const publicFile = async () => new TextDecoder().decode((await worker.files("display-stops.jsonl"))[0]?.bytes ?? new Uint8Array());

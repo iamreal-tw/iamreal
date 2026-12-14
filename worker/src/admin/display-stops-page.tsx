@@ -16,7 +16,7 @@ import { type Frame, layout } from "./frame.tsx";
 const ACTION = { stop: "停止顯示", resume: "恢復顯示" } as const;
 const SHOWN: Record<Shown, string> = { shown: "顯示", account_owner: "依帳號擁有者的設定隱去", official_document: "依公文隱去" };
 const BACK = "不變更，回公文處置";
-const CACHE = "公開頁面可能因快取而延遲更新，最長 60 秒。";
+const CACHE = "本網站的頁面可能因快取而延遲更新，最長 60 秒。";
 /** A list of facts: the names in a narrow column, as the review pages have them. */
 const FACTS = "my-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 [&_dd]:m-0 [&_dt]:text-muted-foreground";
 
@@ -101,11 +101,11 @@ function Facts({ review, places }: { review: OfficialReview; places: Places }) {
         <dt>改後</dt><dd>{SHOWN[after]}</dd>
       </dl>
       {review.action === "stop" ? <>
-        <p>{`島民證明頁、預覽圖和紀錄清單不再顯示 @${target.username}。`}</p>
+        <p>{target.current ? `島民證明頁、預覽圖和紀錄清單不再顯示 @${target.username}。` : `島民證明頁的紀錄清單不再顯示 @${target.username}。`}</p>
         {target.current && before === "shown" && <p>查詢頁不再列出這張島民證明。</p>}
         {before === "account_owner" && <p>即使帳號擁有者之後取消設定，這張島民證明仍不會顯示這個帳號。</p>}
       </> : after === "shown" ? <>
-        <p>{`島民證明頁、預覽圖和紀錄清單會重新顯示 @${target.username}。`}</p>
+        <p>{target.current ? `島民證明頁、預覽圖和紀錄清單會重新顯示 @${target.username}。` : `島民證明頁的紀錄清單會重新顯示 @${target.username}。`}</p>
         {target.current && <p>查詢頁會重新列出這張島民證明。</p>}
       </> : <p>恢復後，這張島民證明仍依帳號擁有者的設定隱去這個帳號。帳號擁有者的設定不會改變。</p>}
     </section>
@@ -128,7 +128,8 @@ export async function officialPreviewPage(frame: Frame, review: OfficialReview, 
     <section className="panel">
       <h2>會公開的內容</h2>
       <p>{`公開處置紀錄會新增一行：${lineWords(review)}。`}</p>
-      <p>機關和文號只留在管理後台，不會公開。</p>
+      <p>機關和文號不會公開。</p>
+      <p>{`證明紀錄和宣告總覽不受影響，仍留有 @${review.target.username}。`}</p>
     </section>
     <form method="post" action={path} className="panel">
       {kept.map(([name, value]) => <input key={name} type="hidden" name={name} value={value} />)}

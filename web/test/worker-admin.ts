@@ -1346,11 +1346,11 @@ try {
     // Lift it: preview from its row, tick, confirm.
     await loads(page, () => page.clickButton(officialList[11]!));
     check((await page.text("h1")) === officialPreview[1], `${device}: lifting is previewed first`);
-    check((await page.text("main")).includes(officialPreview[22]!), `${device}: the owner's setting still hides it`, await page.text("main"));
+    check((await page.text("main")).includes(officialPreview[24]!), `${device}: the owner's setting still hides it`, await page.text("main"));
     await shotHere("resume-preview", device);
     check(await page.eval<boolean>('document.querySelector("input[name=checked]").required'), `${device}: the box must be ticked before confirming`);
     await page.click("input[name=checked]");
-    await loads(page, () => page.clickButton(officialPreview[28]!));
+    await loads(page, () => page.clickButton(officialPreview[30]!));
     check((await page.text("h1")) === officialDone[1], `${device}: lifted`, await page.text("main"));
     await shotHere("resume-done", device);
     await loads(page, () => page.click(`a[href="/admin/display-stops#current"]`));
@@ -1368,13 +1368,13 @@ try {
     await page.click(`input[name=ordinal][value="${ordinal}"]`);
     await loads(page, () => page.clickButton(officialList[7]!));
     check((await page.text("h1")) === officialPreview[0], `${device}: choosing the card previews`, await page.text("main"));
-    check((await page.text("main")).includes(officialPreview[15]!) && (await page.text("main")).includes(officialPreview[19]!), `${device}: the preview says the owner's setting already hides it`, await page.text("main"));
+    check((await page.text("main")).includes(officialPreview[15]!) && (await page.text("main")).includes(officialPreview[20]!), `${device}: the preview says the owner's setting already hides it`, await page.text("main"));
     await shotHere("stop-preview", device);
-    await loads(page, () => page.clickButton(officialPreview[29]!));
+    await loads(page, () => page.clickButton(officialPreview[31]!));
     check(await page.eval<boolean>(`document.querySelector("#proof").value === "https://test.iamreal.tw/p/${CARD_A}" && document.querySelector("#reference").value === "測字第002號" && document.querySelector("input[name=ordinal]:checked")?.value === "${ordinal}"`), `${device}: 修改 keeps what was typed and the card chosen`);
     await loads(page, () => page.clickButton(officialList[7]!));
     await page.click("input[name=checked]");
-    await loads(page, () => page.clickButton(officialPreview[27]!));
+    await loads(page, () => page.clickButton(officialPreview[29]!));
     check((await page.text("h1")) === officialDone[0], `${device}: stopped`, await page.text("main"));
     check(await page.eval<boolean>('document.querySelector(`a[href="https://test-data.iamreal.tw/display-stops.jsonl"]`) !== null'), `${device}: the result links the public file`);
     await shotHere("stop-done", device);
