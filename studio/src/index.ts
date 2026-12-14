@@ -60,6 +60,7 @@ import { measureKept, previewOf, takePicture } from "./picture.ts";
 import { type RouteKey, routeOf } from "./routes.ts";
 import { type CodeLimits, type StudioSetting, codeLimitsOf, isReviewSetting, isStudioSetting } from "./setting.ts";
 import { STUDIO_CSS } from "./style.ts";
+import { STUDIO_UTILITIES } from "./ui-utilities.ts";
 import { type DraftUploadResult, isUploadOperation, Uploads } from "./uploads.ts";
 import { publicationTerms, TERMS_SHA256 } from "./terms.ts";
 import { type PictureKind, type SeriesChoice, type Topics, type Work, type WorkFields, allowedSubjects, completeAppearances, firstAppearance, isAppearance, listedTopics, mayChange, readTopics, wordsForAppearance } from "./work.ts";
@@ -80,7 +81,13 @@ interface Asked {
 
 const answer = (status: number, headers: Record<string, string>, body: BodyInit | null): Response => new Response(body, { status, headers: { ...STUDIO_HEADERS, ...headers } });
 const text = (status: number, body: string): Response => answer(status, { "Content-Type": "text/plain; charset=utf-8" }, body);
-const page = (status: number, body: string): Response => answer(status, { "Content-Type": "text/html; charset=utf-8" }, body);
+/** A page: at once for one already written, later for one React is writing (account-forms.tsx). */
+function page(status: number, body: string): Response;
+function page(status: number, body: Promise<string>): Promise<Response>;
+function page(status: number, body: string | Promise<string>): Response | Promise<Response> {
+  const html = (text: string) => answer(status, { "Content-Type": "text/html; charset=utf-8" }, text);
+  return typeof body === "string" ? html(body) : body.then(html);
+}
 const json = (status: number, body: object): Response => answer(status, { "Content-Type": "application/json; charset=utf-8" }, JSON.stringify(body));
 const seeOther = (location: string, more: Record<string, string> = {}): Response => answer(303, { Location: location, ...more }, null);
 const isTestStudio = (setting: StudioSetting): boolean => setting.site === "test.iamreal.tw";
@@ -92,7 +99,7 @@ const tooMany = (setting: StudioSetting): Response => answer(429, { "Content-Typ
  * what went wrong. The same answer for an email with an account and for one
  * without.
  */
-async function mailCode({ request, env, setting, limits }: Asked, email: string, signup: Signup | null, again: (problem: "limited" | "not_sent") => string, showContactNotice = false): Promise<Response> {
+async function mailCode({ request, env, setting, limits }: Asked, email: string, signup: Signup | null, again: (problem: "limited" | "not_sent") => Promise<string>, showContactNotice = false): Promise<Response> {
   const accounts = accountsOf(env);
   const came = await accounts.askCode(email, networkOfRequest(request), signup, now().getTime(), limits);
   if (came.kind === "limited") return page(429, again("limited"));
@@ -103,9 +110,9 @@ async function mailCode({ request, env, setting, limits }: Asked, email: string,
   return page(200, codePage(setting, email, signup, null, showContactNotice));
 }
 
-function threadsChangeResponse(status: number, setting: StudioSetting, account: Account, typed?: string, problem?: Parameters<typeof changeThreadsPage>[3]): Response {
+async function threadsChangeResponse(status: number, setting: StudioSetting, account: Account, typed?: string, problem?: Parameters<typeof changeThreadsPage>[3]): Promise<Response> {
   const headers = account.threadsChange?.confirmation.status === "waiting" ? COPY_HEADERS : STUDIO_HEADERS;
-  return answer(status, { ...headers, "Content-Type": "text/html; charset=utf-8" }, changeThreadsPage(setting, account, typed, problem));
+  return answer(status, { ...headers, "Content-Type": "text/html; charset=utf-8" }, await changeThreadsPage(setting, account, typed, problem));
 }
 
 /** Who asks for something of works: an account with confirmed Threads, and the token of its session, which the accounts' object goes by (accounts.ts). */
@@ -690,7 +697,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const { threads, registration } = designer.account;
     if (threads === null) return page(200, completeThreadsPage(setting));
     if (registration === undefined) return showDesk(asked, designer);
-    return answer(200, { ...(registration.status === "waiting" ? COPY_HEADERS : STUDIO_HEADERS), "Content-Type": "text/html; charset=utf-8" }, registrationPage(setting, threads, registration));
+    return answer(200, { ...(registration.status === "waiting" ? COPY_HEADERS : STUDIO_HEADERS), "Content-Type": "text/html; charset=utf-8" }, await registrationPage(setting, threads, registration));
   },
   "GET /account": forDesigner(async ({ setting }, { account }) => page(200, accountSettingsPage(setting, account))),
   "GET /account/email": forDesigner(async ({ setting }) => page(200, emailChangePage(setting))),
@@ -1083,7 +1090,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   },
   "GET /guidelines/low-contrast.svg": async () => answer(200, { "Content-Type": "image/svg+xml" }, LOW_CONTRAST),
   "GET /guidelines/assurance.svg": async () => answer(200, { "Content-Type": "image/svg+xml" }, ASSURANCE),
-  "GET /studio.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, STUDIO_CSS),
+  "GET /studio.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, STUDIO_CSS + STUDIO_UTILITIES),
   "GET /trial": async ({ setting }) => answer(200, { ...TRIAL_HEADERS, "Content-Type": "text/html; charset=utf-8" }, trialPage(setting)),
   "GET /trial.js": async () => answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, TRIAL_SCRIPT),
   "GET /trial.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, TRIAL_CSS),

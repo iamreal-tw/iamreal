@@ -9,7 +9,7 @@ export function registrationCode(home: string): string {
 
 /** The form of the displayed request or account. An unconfirmed name is the empty string. */
 function reviewFields(list: string, name: "code" | "email", value: string): Record<string, string> {
-  const rows = [...list.matchAll(/<form method="post"[^>]*>([\s\S]*?)<\/form>/g)];
+  const rows = [...list.matchAll(/<form\b[^>]*\bmethod="post"[^>]*>([\s\S]*?)<\/form>/g)];
   const entry = rows.map(m => Object.fromEntries(
     [...m[1]!.matchAll(/<input type="hidden" name="(\w+)" value="([^"]*)"/g)].map(f => [f[1], f[2]]),
   )).find(row => row[name] === value);

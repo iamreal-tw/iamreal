@@ -19,6 +19,26 @@ import { STUDIO_ROUTES } from "../src/routes.ts";
 import { WORKS_MOST } from "../src/work.ts";
 import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness.ts";
 
+/** The opening tag of the first element with all of `attributes`, in any order, or null. */
+function tagWith(page: string, attributes: readonly string[]): RegExpExecArray | null {
+  return new RegExp(`<[a-z]+${attributes.map((a) => `(?=[^>]*\\s${a.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`).join("")}[^>]*>`).exec(page);
+}
+
+/** The hidden fields of the first form with all of `attributes`, in order. */
+function hiddenFieldsOf(page: string, attributes: readonly string[]): [string, string][] {
+  const open = tagWith(page, attributes);
+  assert.ok(open, `a form with ${attributes.join(" ")}`);
+  const form = page.slice(open.index, page.indexOf("</form>", open.index));
+  return [...form.matchAll(/<input type="hidden" name="(\w+)" value="([^"]*)"/g)].map((m) => [m[1]!, m[2]!]);
+}
+
+/** Whether the page says `problem` above its form, where the fields can point to it. */
+const saysEntryProblem = (page: string, problem: string): boolean => {
+  const open = tagWith(page, ['role="alert"', 'id="entry-problem"', 'tabindex="0"']);
+  return open !== null && page.slice(open.index).replace(/<[^>]*>/g, "").startsWith(problem);
+};
+
+
 /** Every route of the studio, as `<method> <path>`: the table of src/routes.ts, written out again. */
 const ROUTES = ["GET /", "GET /account", "GET /account/email", "POST /account/email", "POST /account/email/code", "GET /account/delete", "POST /account/delete", "GET /signup", "POST /signup", "POST /threads", "POST /threads/code", "GET /copy-registration.js", "GET /threads/change", "POST /threads/change", "GET /login", "POST /login", "POST /login/code", "POST /logout", "GET /works/upload", "POST /works", "GET /works/:work", "POST /works/:work", "POST /works/:work/picture", "POST /works/:work/delete", "GET /works/:work/submit", "POST /works/:work/submit", "GET /works/:work/topics", "POST /works/:work/topics", "GET /works/:work/series", "POST /works/:work/series", "GET /works/:work/rename", "POST /works/:work/rename", "GET /works/:work/relist", "POST /works/:work/relist", "POST /works/:work/copy", "POST /works/:work/takedown", "POST /works/:work/withdraw", "GET /works/:work/short.png", "GET /works/:work/long.png", "GET /works/:work/copy.png", "GET /works/:work/original.png", "GET /works/:work/thumbnail.png", "GET /guidelines", "GET /guidelines/none.png", "GET /guidelines/light.png", "GET /guidelines/standard.png", "GET /guidelines/deep.png", "GET /guidelines/lily.png", "GET /guidelines/low-contrast.svg", "GET /guidelines/assurance.svg", "GET /studio.css", "GET /editor.js", "GET /trial", "GET /trial.js", "GET /trial.css"];
 /** The routes that change something. */
@@ -397,7 +417,7 @@ describe("signing up and logging in", () => {
   test("sign up, get the email code, log in to the confirmation page, log out", async () => {
     const form = await get("/signup");
     assert.equal(form.status, 200);
-    assert.match(await form.text(), /<form method="post" action="\/signup">/);
+    assert.ok(tagWith(await form.text(), ['method="post"', 'action="/signup"']));
 
     const sent = await post("/signup", { email: " Alice@Example.com ", threads: " @Alice " });
     assert.equal(sent.status, 200);
@@ -469,7 +489,7 @@ describe("signing up and logging in", () => {
 
   test("the invalid Threads field is escaped when shown again", async () => {
     const page = await (await post("/signup", { ...ALICE, threads: '<script>"' })).text();
-    assert.ok(page.includes('value="&lt;script&gt;&#34;"'));
+    assert.match(page, /value="&lt;script&gt;(?:&#34;|&quot;)"/);
     assert.ok(!page.includes("<script"));
   });
 
@@ -497,7 +517,7 @@ describe("signing up and logging in", () => {
     for (const [fields, problem] of cases) {
       const res = await post("/signup", fields);
       assert.equal(res.status, 400, JSON.stringify(fields));
-      assert.ok((await res.text()).includes(`role="alert" id="entry-problem" tabindex="0">${problem}</p>`), JSON.stringify(fields));
+      assert.ok(saysEntryProblem(await res.text(), problem), JSON.stringify(fields));
     }
     const res = await post("/login", { email: "not an email" });
     assert.equal(res.status, 400);
@@ -679,7 +699,7 @@ describe("an email with an account and one without", () => {
 
   test("重新寄送驗證碼 after the sign-up form sends the form again: a new code, and the account is what the form said", async () => {
     const first = await post("/signup", ALICE);
-    assert.match(await first.text(), /<form method="post" action="\/signup" class="again">\n<input type="hidden" name="email" value="alice@example.com">\n<input type="hidden" name="threads" value="alice">/);
+    assert.deepEqual(hiddenFieldsOf(await first.text(), ['action="/signup"', 'class="again"']).slice(0, 2), [["email", "alice@example.com"], ["threads", "alice"]]);
     const code = await mailedCode();
     assert.equal((await post("/signup", ALICE)).status, 200);
     const next = await mailedCode();
@@ -693,7 +713,7 @@ describe("an email with an account and one without", () => {
     const code = await mailedCode();
     const wrong = await post("/login/code", { contact_notice: "shown", ...ALICE, code: wrongCodeFor(code) });
     assert.equal(wrong.status, 400);
-    assert.match(await wrong.text(), /<form method="post" action="\/signup" class="again">\n<input type="hidden" name="email" value="alice@example.com">\n<input type="hidden" name="threads" value="alice">/);
+    assert.deepEqual(hiddenFieldsOf(await wrong.text(), ['action="/signup"', 'class="again"']).slice(0, 2), [["email", "alice@example.com"], ["threads", "alice"]]);
   });
 
   test("a code of a sign-up another sent, typed on the page that came of the login form, makes no account", async () => {
@@ -746,7 +766,7 @@ describe("a mail that cannot be sent", () => {
     const res = await post("/signup", ALICE);
     assert.equal(res.status, 503);
     const page = await res.text();
-    assert.ok(page.includes('role="alert" id="entry-problem" tabindex="0">現在寄不出驗證碼，請稍後再試。</p>'));
+    assert.ok(saysEntryProblem(page, "現在寄不出驗證碼，請稍後再試。"));
     assert.ok(page.includes('value="alice@example.com"'), "the form keeps what was typed");
     assert.deepEqual((await studio.stored()).codes, []);
     const line = studio.logLines().filter((l) => l.includes("mail_not_sent")).at(-1);

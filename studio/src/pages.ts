@@ -1,9 +1,13 @@
 // The studio's pages: their words are design/copy/studio.md's, line for
 // line (test/copy.test.ts). Every value a designer typed goes through `html`
-// (worker/src/pages/html.ts), which escapes it. Pages allow no inline
-// scripts or styles (headers.ts).
+// (worker/src/pages/html.ts), which escapes it, or through React. The
+// forms of signing up, logging in and the account are the shared components'
+// (account-forms.tsx), written on the server. Pages allow no inline scripts
+// or styles (headers.ts).
+import { createElement } from "react";
 import { Html, html } from "../../worker/src/pages/html.ts";
 import type { Account, Signup, ThreadsRegistration } from "./account.ts";
+import { ChangeThreadsBody, CodePanel, CompleteThreadsPanel, LoginPanel, RegistrationPanel, SignupPanel, accountProblem as problemPiece, piece } from "./account-forms.tsx";
 import type { StudioSetting } from "./setting.ts";
 
 /** What a form may say above itself (design/copy/studio.md, "錯誤訊息"). */
@@ -24,7 +28,6 @@ export type Problem = keyof typeof PROBLEMS;
 
 const NOTHING = new Html("");
 const CONTACT_NOTICE = html`<p id="contact-notice">島民證明可能透過你的 Threads 帳號，與你聯繫作品相關事宜，包括作品管理、創作邀請及授權合作。任何超出原授權範圍的商業利用，皆須另行取得你的同意。</p>`;
-const CONTACT_NOTICE_FIELD = html`<input type="hidden" name="contact_notice" value="shown">`;
 
 type TrialOrigin = "login" | "signup" | "waiting" | "guidelines";
 
@@ -65,29 +68,17 @@ ${introduction}
 <div class="entry-panel">${panel}</div>`, { entry: true, trialFrom, copyRegistration });
 }
 
-const problemOf = (problem: Problem | null, entry = false): Html => problem === null ? NOTHING : html`
-<p class="problem" role="alert"${entry ? html` id="entry-problem" tabindex="0"` : NOTHING}>${PROBLEMS[problem]}</p>`;
-
-function entryFieldState(invalid: boolean, note?: string): Html {
-  const descriptions = [note, invalid ? "entry-problem" : undefined].filter(Boolean).join(" ");
-  return html`${invalid ? html` aria-invalid="true"` : NOTHING}${descriptions ? html` aria-describedby="${descriptions}"` : NOTHING}`;
-}
-
 /** What the sign-up form holds, to show again when something is wrong with it. */
 export interface SignupFields {
   readonly email: string;
   readonly threads: string;
 }
 
-const emailField = (typed: string, invalid: boolean, note?: string): Html => html`<label for="email">Email</label>
-<input id="email" name="email" type="email" required maxlength="254" autocomplete="email" value="${typed}"${entryFieldState(invalid, note)}>`;
-
-const threadsField = (typed: string, problem: Problem | null): Html => html`<label for="threads">Threads 帳號</label>
-<input id="threads" name="threads" type="text" required autocomplete="off" value="${typed}"${entryFieldState(problem === "threads" || problem === "no_proof" || problem === "threads_taken", "threads-note")}>
-<p class="note" id="threads-note">請填寫島民證明上列出的 Threads 帳號。作品上架時，這個帳號會公開顯示為署名。</p>`;
+/** What is wrong with a form, as its panel takes it. */
+const wrong = (problem: Problem | null) => problem === null ? null : { key: problem, text: PROBLEMS[problem] };
 
 /** The sign-up form (`/signup`). */
-export function signupPage(setting: StudioSetting, fields: SignupFields = { email: "", threads: "" }, problem: Problem | null = null): string {
+export async function signupPage(setting: StudioSetting, fields: SignupFields = { email: "", threads: "" }, problem: Problem | null = null): Promise<string> {
   return entryPage(
     setting,
     "註冊設計師帳號",
@@ -96,17 +87,7 @@ export function signupPage(setting: StudioSetting, fields: SignupFields = { emai
 <li>收取 Email 驗證碼並登入後，請用這個 Threads 帳號私訊 @iamreal.tw。</li>
 <li>等我們核對帳號和代碼後，就能上傳作品。</li>
 </ol>`,
-    html`${problemOf(problem, true)}
-<form method="post" action="/signup">
-${CONTACT_NOTICE_FIELD}
-${emailField(fields.email, problem === "email", "email-note")}
-<p class="note" id="email-note">驗證碼會寄到這個信箱。</p>
-${threadsField(fields.threads, problem)}
-${CONTACT_NOTICE}
-<button type="submit">寄送驗證碼</button>
-</form>
-<p>已經有帳號？<a href="/login">登入</a></p>
-<p class="note">這些資料如何保存、誰看得到，請見<a href="https://${setting.site}/privacy#designers">隱私權說明</a>。</p>`,
+    await piece(createElement(SignupPanel, { site: setting.site, email: fields.email, threads: fields.threads, problem: wrong(problem) })),
     "signup",
   );
 }
@@ -120,17 +101,13 @@ ${CONTACT_NOTICE}
 }
 
 /** The login form (`/login`). */
-export function loginPage(setting: StudioSetting, email = "", problem: Problem | null = null): string {
+export async function loginPage(setting: StudioSetting, email = "", problem: Problem | null = null): Promise<string> {
   return entryPage(
     setting,
     "登入設計師後台",
     html`<p>第一次投稿？請先註冊設計師帳號。已有帳號可直接用 Email 登入。</p>
 <p><a href="/signup">註冊</a></p>`,
-    html`${problemOf(problem, true)}
-<form method="post" action="/login">
-${emailField(email, problem === "email")}
-<button type="submit">寄送驗證碼</button>
-</form>`,
+    await piece(createElement(LoginPanel, { email, problem: wrong(problem) })),
     "login",
   );
 }
@@ -141,26 +118,12 @@ ${emailField(email, problem === "email")}
  * again, the sign-up form's two fields (`signup`) or the login form's
  * email, so nothing is typed twice and nothing of a sign-up is kept for it.
  */
-export function codePage(setting: StudioSetting, email: string, signup: Signup | null = null, problem: Problem | null = null, showContactNotice = false): string {
-  const carried = signup === null ? NOTHING : html`<input type="hidden" name="threads" value="${signup.threads}">${CONTACT_NOTICE_FIELD}`;
+export async function codePage(setting: StudioSetting, email: string, signup: Signup | null = null, problem: Problem | null = null, showContactNotice = false): Promise<string> {
   return entryPage(
     setting,
     "輸入驗證碼",
     html`<p>信已寄到 ${email}。請輸入信裡的六位數驗證碼，驗證碼 10 分鐘內有效。</p>`,
-    html`${problemOf(problem, true)}
-<form method="post" action="/login/code">
-<input type="hidden" name="email" value="${email}">
-${carried}
-<label for="code">驗證碼</label>
-<input id="code" name="code" type="text" required inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"${entryFieldState(problem === "code")}>
-${showContactNotice ? CONTACT_NOTICE : NOTHING}
-<button type="submit">登入</button>
-</form>
-<form method="post" action="${signup === null ? "/login" : "/signup"}" class="again">
-<input type="hidden" name="email" value="${email}">
-${carried}
-<p>沒收到信？<button type="submit" class="link">重新寄送驗證碼</button></p>
-</form>`,
+    await piece(createElement(CodePanel, { email, threads: signup?.threads ?? null, problem: wrong(problem), showContactNotice })),
   );
 }
 
@@ -181,37 +144,17 @@ ${accountSettingsLink(current)}
 </details>`;
 }
 
-export const backToAccount = html`<p><a href="/account">返回帳號頁</a></p>`;
+const backToAccount = html`<p><a href="/account">返回帳號頁</a></p>`;
 
-export function accountProblem(message?: string): Html {
-  return message === undefined ? NOTHING : html`<p id="account-problem" class="problem" role="alert" tabindex="0">${message}</p>`;
+/** What is wrong, above an account page's form: the shared components' alert. */
+export const accountProblem = (message?: string): Promise<Html> => problemPiece(message);
+
+export async function completeThreadsPage(setting: StudioSetting, typed = "", problem: Problem | null = null): Promise<string> {
+  return entryPage(setting, "補填 Threads 帳號", html`<p>請補填島民證明上列出的 Threads 帳號。</p>`,
+    await piece(createElement(CompleteThreadsPanel, { site: setting.site, threads: typed, problem: wrong(problem) })));
 }
 
-export function completeThreadsPage(setting: StudioSetting, typed = "", problem: Problem | null = null): string {
-  return entryPage(setting, "補填 Threads 帳號", html`<p>請補填島民證明上列出的 Threads 帳號。</p>`, html`
-${problemOf(problem, true)}
-<form method="post" action="/threads">
-${threadsField(typed, problem)}
-<button type="submit">儲存帳號</button>
-</form>
-<div class="entry-actions">
-<form method="post" action="/logout">
-<button type="submit" class="quiet">登出</button>
-</form>
-<a href="/account/delete">刪除帳號</a>
-</div>
-<p class="note">這些資料如何保存、誰看得到，請見<a href="https://${setting.site}/privacy#designers">隱私權說明</a>。</p>`);
-}
-
-function threadsMessage(threads: string, code: string, message: string): Html {
-  return html`<p>請用 Threads 帳號 @${threads} 把下面這句話私訊給 @iamreal.tw。代碼在 7 天內有效。</p>
-<label for="registration-message">私訊內容</label>
-<textarea id="registration-message" rows="2" readonly>${message}，代碼：${code}</textarea>
-<button id="copy-registration" type="button" hidden data-copied="已複製。" data-failed="無法自動複製，請手動複製。">複製私訊內容</button>
-<span id="registration-copy-status" role="status"></span>`;
-}
-
-export function registrationPage(setting: StudioSetting, threads: string, registration: ThreadsRegistration): string {
+export async function registrationPage(setting: StudioSetting, threads: string, registration: ThreadsRegistration): Promise<string> {
   const { status } = registration;
   const notices = {
     taken: { title: "Threads 帳號已由其他設計師確認", text: `@${threads} 已由另一個設計師帳號確認。` },
@@ -222,62 +165,33 @@ export function registrationPage(setting: StudioSetting, threads: string, regist
   const introduction = status === "waiting"
     ? html`<p>我們會核對私訊的傳訊帳號和代碼，避免別人冒用你的署名。確認後，我們會寄信通知你。你就可以開始上傳卡面。</p>`
     : html`<p>${notices[status].text}</p>`;
-  return entryPage(setting, status === "waiting" ? "等待確認" : notices[status].title, introduction, html`
-${status === "waiting" ? html`
-<div class="entry-message">${threadsMessage(threads, registration.code, "我申請成為島民證明設計師")}</div>` : NOTHING}
-<div class="entry-actions">
-${status === "waiting" || status === "expired" ? html`<form method="post" action="/threads/code">
-<button type="submit"${status === "waiting" ? html` class="quiet"` : NOTHING}>取得新代碼</button>
-</form>` : NOTHING}
-<form method="post" action="/logout">
-<button type="submit" class="quiet">登出</button>
-</form>
-<a href="/account/delete">刪除帳號</a>
-</div>
-<p class="entry-resources"><a href="/guidelines#template-and-examples">樣板和例圖</a></p>`, "waiting", status === "waiting");
+  return entryPage(setting, status === "waiting" ? "等待確認" : notices[status].title, introduction,
+    await piece(createElement(RegistrationPanel, { threads, code: registration.status === "waiting" ? registration.code : "", status })), "waiting", status === "waiting");
 }
 
-export function changeThreadsPage(setting: StudioSetting, account: Account, typed = "", problem: Problem | null = null): string {
+export async function changeThreadsPage(setting: StudioSetting, account: Account, typed = "", problem: Problem | null = null): Promise<string> {
   const pending = account.pendingThreads;
   const change = account.threadsChange;
-  const revision = html`<input type="hidden" name="revision" value="${account.threadsRevision ?? 0}">`;
   const reason = problem ?? (pending?.confirmed ? "change_unavailable" : null);
-  const invalid = reason === "threads" || reason === "no_proof" || reason === "threads_taken";
-  return page(setting, "更換 Threads 帳號", html`<div class="account-flow">
-<p>目前的 Threads 帳號：@${account.threads ?? ""}</p>
-${accountProblem(reason === null ? undefined : PROBLEMS[reason])}
-${pending !== undefined && !pending.confirmed && change === undefined ? html`<p>先前更換的結果尚未確認。請用同一個 Threads 帳號取得代碼。</p>` : NOTHING}
-${change === undefined ? html`<form method="post" action="/threads/change">
-${revision}
-<label for="threads">新的 Threads 帳號</label>
-<input id="threads" name="threads" type="text" required autocomplete="off" value="${pending === undefined ? typed : `@${pending.threads}`}"${pending === undefined ? NOTHING : html` readonly`}${invalid ? html` aria-invalid="true"` : NOTHING} aria-describedby="${invalid ? "threads-note account-problem" : "threads-note"}">
-<div class="note" id="threads-note">
-<p>請填寫有效島民證明上列出的 Threads 帳號。我們會先核對私訊的傳訊帳號和代碼。</p>
-<p>更換署名時，新帳號會寫入公開的卡面清單。更換完成後，使用同一個設計師編號的卡面都會改用新帳號署名。清單上已公開的 Threads 帳號無法更改或刪除。任何人都能查到同一個設計師編號在清單上列過的帳號。</p>
-</div>
-<button type="submit">${pending?.confirmed ? "重試更換" : "取得代碼"}</button>
-</form>` : html`
-<p>新的 Threads 帳號：@${change.threads}</p>
-${change.confirmation.status === "waiting"
-    ? threadsMessage(change.threads, change.confirmation.code, "我申請更換島民證明設計師的 Threads 帳號")
-    : html`<p>${changeNotices[change.confirmation.status]}</p>`}
-<p>${pending === undefined
-    ? "確認前，你的卡面仍以目前的 Threads 帳號署名。"
-    : "公開的上架紀錄裡可能已有你先前更換的署名。取消只會作廢這次的代碼。"}</p>
-<form class="account-actions" method="post" action="/threads/change">
-${revision}
-<input type="hidden" name="threads" value="${change.threads}">
-${change.confirmation.status === "waiting" || change.confirmation.status === "expired" ? html`<button type="submit" name="action" value="renew">取得新代碼</button>` : NOTHING}
-<button type="submit" name="action" value="cancel" class="quiet">取消這次更換</button>
-</form>`}
-${backToAccount}
-<p class="note">這些資料如何保存、誰看得到，請見<a href="https://${setting.site}/privacy#designers">隱私權說明</a>。</p>
-</div>`, { copyRegistration: change?.confirmation.status === "waiting" });
+  return page(setting, "更換 Threads 帳號", await piece(createElement(ChangeThreadsBody, {
+    site: setting.site,
+    current: account.threads ?? "",
+    revision: account.threadsRevision ?? 0,
+    typed,
+    pending: pending === undefined ? undefined : { threads: pending.threads, confirmed: pending.confirmed === true },
+    change: change === undefined ? undefined : {
+      threads: change.threads,
+      status: change.confirmation.status,
+      code: change.confirmation.status === "waiting" ? change.confirmation.code : "",
+    },
+    notice: change === undefined || change.confirmation.status === "waiting" ? undefined : changeNotices[change.confirmation.status],
+    problem: wrong(reason),
+  })), { copyRegistration: change?.confirmation.status === "waiting" });
 }
 
-export function threadsChangeMailProblemPage(setting: StudioSetting): string {
+export async function threadsChangeMailProblemPage(setting: StudioSetting): Promise<string> {
   return page(setting, "Threads 帳號已更換", html`<div class="account-flow">
-${accountProblem("確認通知信沒有寄出。")}
+${await accountProblem("確認通知信沒有寄出。")}
 ${backToAccount}
 </div>`);
 }

@@ -25,7 +25,6 @@
 // maintainers'.
 import { now } from "#target";
 import { ADMIN_CSS } from "../../../worker/src/admin/style.ts";
-import { ADMIN_UTILITIES } from "../../../worker/src/admin/utilities.ts";
 import { accountsOf, type LegacyWork } from "../accounts.ts";
 import { CHECK_ACCOUNTS } from "../../../worker/src/face-check.ts";
 import { isDesigner, OFFICIAL } from "../../../worker/src/generated-id.ts";
@@ -44,7 +43,9 @@ import { workOf } from "../routes.ts";
 import { type StudioSetting, isReviewSetting } from "../setting.ts";
 import { type InReview, type PictureKind, REASON_MOST, type Work, allowedSubjects, mayApprove, readTopics } from "../work.ts";
 import { identityOf } from "./access.ts";
-import { DECISION_COPY, REVIEW_CSS, REVIEW_SCRIPT } from "./decisions.ts";
+import { DECISION_COPY, REVIEW_CSS } from "./decisions.ts";
+import { REVIEW_SCRIPT } from "./review-assets.ts";
+import { STUDIO_UTILITIES } from "../ui-utilities.ts";
 import { REVIEW_PROBLEMS, type ReviewList, type ReviewProblem, designersPage, registrationsPage, reviewProblemPage, unreadListPage } from "./pages.ts";
 import { REVIEW_ROUTES, type ReviewRoute, type ReviewRouteKey } from "./routes.ts";
 import { RETURN_OPTIONS, type ReviewTyped, type ReviewWorkProblem, reviewWorkPage, reviewWorksPage } from "./work-pages.ts";
@@ -176,7 +177,7 @@ const decideThreadsConfirmation = (confirmed: boolean) => async (asked: Asked): 
 /** What each route of REVIEW_ROUTES (routes.ts) answers: one for each, and no other. */
 const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Response> } = {
   "GET /admin/": async () => seeOther(WORKS),
-  "GET /admin/admin.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, ADMIN_CSS + ADMIN_UTILITIES + PREVIEW_CSS + REVIEW_CSS),
+  "GET /admin/admin.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, ADMIN_CSS + STUDIO_UTILITIES + PREVIEW_CSS + REVIEW_CSS),
   "GET /admin/review.js": async () => answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, REVIEW_SCRIPT),
   "GET /admin/designers": async ({ request, env, setting }) => new Response(await designersPage(setting, await accountsOf(env).listed()), { headers: reviewListHeaders(new URL(request.url).origin, DESIGNERS) }),
   "POST /admin/designers/disable": async (asked) => {

@@ -22,10 +22,10 @@ const ALLOWED = [
   "worker/src/access-jwt.ts",
   "worker/src/admin/frame.tsx",
   "worker/src/admin/style.ts",
-  "worker/src/admin/utilities.ts",
   "worker/src/generated-id.ts",
   "worker/src/network.ts",
   "worker/src/pages/html.ts",
+  "worker/src/pages/react.ts",
   "worker/src/studio-listing.ts",
   // The tools that generate static assets, bundle and check the deploy build.
   "worker/scripts/deploy-build-checks.ts",
@@ -56,7 +56,7 @@ function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     if (e.name === "node_modules" || e.name.startsWith(".")) return [];
     const path = join(dir, e.name);
-    return e.isDirectory() ? sources(path) : /\.(ts|mts|js|mjs)$/.test(e.name) ? [path] : [];
+    return e.isDirectory() ? sources(path) : /\.(tsx?|mts|js|mjs)$/.test(e.name) ? [path] : [];
   });
 }
 

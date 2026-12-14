@@ -52,6 +52,7 @@ export const STUDIO_CSS = `:root {
   --mute: #6B6B6B;
   --line: #E2E2E2;
   --soft: #F6F7F7;
+  --frame: #B9BFC4;
   --you: #BF2150;
   --you-hover: #A51A44;
   --font-body: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
@@ -220,10 +221,10 @@ section { margin: 48px 0 0; }
 h2 { margin: 0 0 12px; color: var(--ink); font-size: var(--size-body); font-weight: var(--weight-heading); }
 
 form { margin: 0 0 32px; }
-label { display: block; margin: 24px 0 6px; color: var(--ink); font-weight: var(--weight-heading); }
-textarea { display: block; width: 100%; padding: 12px 14px; border: 1px solid var(--mute); border-radius: var(--radius); background: var(--bg); color: var(--ink); font: inherit; resize: vertical; }
+label:where(:not([data-slot])) { display: block; margin: 24px 0 6px; color: var(--ink); font-weight: var(--weight-heading); }
+textarea:where(:not([data-slot])) { display: block; width: 100%; padding: 12px 14px; border: 1px solid var(--mute); border-radius: var(--radius); background: var(--bg); color: var(--ink); font: inherit; resize: vertical; }
 textarea + .note { margin: 6px 0 0; }
-input[type="email"], input[type="text"] {
+input[type="email"]:where(:not([data-slot])), input[type="text"]:where(:not([data-slot])) {
   display: block;
   width: 100%;
   min-height: var(--button-height);
@@ -234,10 +235,10 @@ input[type="email"], input[type="text"] {
   color: var(--ink);
   font: inherit;
 }
-input + .note { margin: 6px 0 0; }
+input + .note, [data-slot="input-group"] + .note { margin: 6px 0 0; }
 #code { font-family: var(--font-mono); letter-spacing: 0.3em; }
 
-button {
+button:where(:not([data-slot])) {
   display: block;
   width: 100%;
   min-height: var(--button-height);
@@ -251,7 +252,7 @@ button {
   font-weight: var(--weight-heading);
   cursor: pointer;
 }
-button:hover { background: var(--you-hover); border-color: var(--you-hover); }
+button:where(:not([data-slot])):hover { background: var(--you-hover); border-color: var(--you-hover); }
 button.quiet { background: var(--bg); border-color: var(--ink); color: var(--ink); }
 button.quiet:hover { background: var(--soft); border-color: var(--ink); }
 /* The button that asks for another code: in a sentence, drawn as a link. */
@@ -280,18 +281,12 @@ button.link:hover { background: none; color: var(--you-hover); }
 .entry-panel { padding: 24px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--soft); }
 .entry-panel form { margin-block-end: 16px; }
 .entry-panel form label:first-of-type, .entry-message label { margin-top: 0; }
-.entry-panel input[type="email"], .entry-panel input[type="text"] { width: min(100%, 360px); min-height: 36px; padding-inline: 10px; }
-.entry-panel #threads { width: min(100%, 290px); }
-.entry-panel #code { width: min(100%, 14ch); }
-.entry-panel textarea { padding: 8px 10px; }
-.entry-panel button:not(.link) { width: auto; min-height: 36px; margin-top: 14px; padding-inline: 14px; }
-.entry-panel button.quiet { min-height: 32px; }
 .entry-panel .problem { margin-bottom: 16px; padding: 8px 12px; background: var(--bg); }
-.entry-panel .problem:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: 2px; }
+.entry-panel .problem:focus-visible, [data-slot="alert"]:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: 2px; }
 .entry-message, .entry-actions { margin-bottom: 16px; }
 .entry-message [role="status"]:not(:empty) { display: block; margin-top: 6px; }
 .entry-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-.entry-actions form, .entry-actions button:not(.link) { margin: 0; }
+.entry-actions form { margin: 0; }
 .entry-resources { padding-top: 12px; border-top: 1px solid var(--line); }
 
 /* The account as it was signed up: a name of a field, then its value, set apart by lines. */
@@ -1076,19 +1071,16 @@ main:has(> .account-flow) > h1 { font-size: 24px; }
 .account-flow form { margin-bottom: 20px; }
 .publication-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .account-flow label { margin-top: 0; }
-.account-flow input[type="email"] { width: min(100%, 320px); }
-.account-flow input[type="text"] { width: min(100%, 280px); }
-.account-flow #code { width: min(100%, 14ch); }
 .account-flow textarea { max-width: 520px; }
 .account-flow #registration-copy-status { display: block; margin-block: 8px; }
-.account-flow button:not(.link), .account-menu button {
+.account-flow button:not(.link):where(:not([data-slot])), .account-menu button {
   width: auto;
   min-height: 36px;
   margin-top: 12px;
   padding: 0 12px;
 }
 .account-flow button.quiet, .account-menu button { min-height: 32px; }
-.account-flow input + .note { margin-top: 8px; }
+.account-flow input + .note, .account-flow [data-slot="input-group"] + .note { margin-top: 8px; }
 .account-flow .note p { margin: 8px 0; }
 .account-flow [tabindex]:focus-visible {
   outline: var(--focus-ring) solid var(--ink);
@@ -1141,7 +1133,6 @@ main:has(> .account-flow) > h1 { font-size: 24px; }
   .studio-entry { grid-template-columns: minmax(0, 1fr); gap: 24px; padding-block: 24px 48px; }
   .entry-intro { padding-block-start: 0; }
   .entry-panel { padding: 16px; }
-  .entry-panel input[type="email"], .entry-panel input[type="text"], .entry-panel button:not(.link) { min-height: var(--min-target); }
   .desktop-only { display: none; }
   .phone-only { display: block; }
   .desk { display: block; }
@@ -1159,6 +1150,6 @@ main:has(> .account-flow) > h1 { font-size: 24px; }
   .account-overview > .account-menu { position: relative; inset: auto; margin-bottom: 16px; }
   .account-menu-actions { inset-inline: 0 auto; }
   .account-summary > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-  .account-flow button:not(.link), .account-menu > summary { min-height: var(--min-target); }
+  .account-flow button:not(.link):where(:not([data-slot])), .account-menu > summary { min-height: var(--min-target); }
 }
 `;

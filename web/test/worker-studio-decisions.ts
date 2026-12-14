@@ -9,7 +9,7 @@ const designers = "/admin/designers";
 const action = (name: string) => `[data-decision="${name}"]`;
 const submit = "#decision button[type=submit]";
 const retry = ".decision-result + button";
-const [, changeTitle, , , , unknown, , unread, refreshed, confirmed, , disabled] = block("studio.md", "設計師帳號處理", 3);
+const [changeTitle, , , , unknown, , unread, refreshed, confirmed, , disabled] = block("studio.md", "設計師帳號處理", 3);
 const [stale, notMailed] = block("studio.md", "Threads 帳號確認清單", 2);
 
 async function seed(ctx: StudioBrowser) {
@@ -42,7 +42,7 @@ await withStudio(demo ? "worker-studio-rehearsal" : "worker-studio-decisions", a
     for (const w of [1440, 390]) {
       await width(w, w === 390 ? 844 : 900);
       assert.equal(await sideways(), 0, name);
-      assert.ok(await page.eval("!document.querySelector('dialog[open]') || document.querySelector('dialog').scrollWidth <= document.querySelector('dialog').clientWidth"));
+      assert.ok(await page.eval("!document.querySelector('#decision') || document.querySelector('#decision').scrollWidth <= document.querySelector('#decision').clientWidth"));
       await shot(`${name}-${w}.png`, w);
     }
   }
@@ -50,6 +50,11 @@ await withStudio(demo ? "worker-studio-rehearsal" : "worker-studio-decisions", a
   const decide = async (which: string) => {
     await page.click(action(which));
     await page.click(submit);
+  };
+  // A first confirmation is checked on its row and sent from its button: no second dialog.
+  const register = async (row = action("register")) => {
+    await page.click(row);
+    assert.equal(await page.eval("document.querySelector('#decision')"), null, "a first confirmation opens no dialog");
   };
   assert.ok(!(await page.text("main")).includes("@example.com"));
   await screenshots("registrations");
@@ -63,7 +68,7 @@ await withStudio(demo ? "worker-studio-rehearsal" : "worker-studio-decisions", a
   await page.eval(`document.querySelector('${action("change")}').focus()`);
   await keyPress("Enter", 13);
   assert.equal(await page.text("#decision-title"), changeTitle);
-  await page.waitForFocus("#decision .quiet");
+  await page.waitForFocus("#decision button[type=button]");
   await screenshots("change");
   await keyPress("Escape", 27);
   await page.waitForFocus(action("change"));
@@ -104,9 +109,7 @@ await withStudio(demo ? "worker-studio-rehearsal" : "worker-studio-decisions", a
   assert.deepEqual(await studio.mails(), []);
 
   await studio.failMail(true);
-  await page.click(action("register"));
-  await screenshots("register");
-  await page.click(submit);
+  await register();
   await expect(notMailed!);
   await expect(block("studio.md", "Threads 帳號確認清單", 1)[0]!);
   await screenshots("not-mailed");
@@ -117,10 +120,10 @@ await withStudio(demo ? "worker-studio-rehearsal" : "worker-studio-decisions", a
   await screenshots("designers");
   await page.click('form:has(input[value="alice@example.com"]) button');
   await screenshots("disable");
-  await page.click("#decision input");
+  await page.click("#decision [role=checkbox]");
   await keyPress("Escape", 27);
   await page.click('form:has(input[value="alice@example.com"]) button');
-  assert.ok(await page.eval("!document.querySelector('#decision input').checked"));
+  assert.equal(await page.eval("document.querySelector('#decision [role=checkbox]').getAttribute('aria-checked')"), "false", "a reopened dialog is not ticked");
   await keyPress("Escape", 27);
 
   // Return focus to the outcome near the original row, not the top of a long list.
@@ -130,13 +133,13 @@ await withStudio(demo ? "worker-studio-rehearsal" : "worker-studio-decisions", a
   await page.goto(ORIGIN + designers);
   const at = (n: number) => `form:has(input[value="alice+${n}@example.com"]) button`;
   await page.click(at(5));
-  await page.click("#decision input");
+  await page.click("#decision [role=checkbox]");
   await page.click(submit);
   await expect("alice+5@example.com　" + disabled);
   await keyPress("Tab", 9);
   await page.waitForFocus(at(6));
   await keyPress("Enter", 13);
-  await page.click("#decision input");
+  await page.click("#decision [role=checkbox]");
   await page.click(submit);
   await expect("alice+6@example.com　" + disabled);
   assert.ok(await page.eval("scrollY > 0 && document.activeElement.matches('.decision-result')"));
@@ -149,7 +152,7 @@ await withStudio(demo ? "worker-studio-rehearsal" : "worker-studio-decisions", a
   await page.goto(ORIGIN + registrations);
   const code = await page.text(".facts strong");
   await studio.setClock(new Date(REVIEW_TIME.getTime() + 16 * 86400000));
-  await decide("register");
+  await register();
   await expect(stale!);
   assert.equal(await page.text(".facts strong"), code);
   assert.equal(await page.eval("document.querySelectorAll('[data-decision]').length"), 0);
@@ -161,8 +164,7 @@ await withStudio(demo ? "worker-studio-rehearsal" : "worker-studio-decisions", a
     await requestRegistration(ctx, { threads, email: "alice+same" + i + "@example.com" });
   }
   await page.goto(ORIGIN + registrations);
-  await page.click(".decisions li:nth-child(2) [data-decision=register]");
-  await page.click(submit);
+  await register(".decisions li:nth-child(2) [data-decision=register]");
   await expect(confirmed!);
   assert.equal(await page.eval("document.querySelectorAll('.decisions form').length"), 1);
   await keyPress("Tab", 9);
