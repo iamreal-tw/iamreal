@@ -68,8 +68,8 @@ function decisionDialog(disable: boolean): Html {
 <form method="dialog">
 ${disable ? html`<p><strong>停用後無法恢復。</strong></p>
 <p>設計師後台會刪除 Email、Threads 帳號資料、設計師編號、登入狀態、所有作品和授權資料。</p>
-<p>停用紀錄只保留 Email 的雜湊和停用時間。同一個 Email 無法再登入或註冊。</p>
-<p>這個帳號上架的卡面都會停止提供，其他持卡人不能再選用。被禁止使用的卡面維持禁止，其他卡面在已經選用的島民證明上照常顯示。公開的卡面清單仍會保留設計師編號和歷次署名。</p>
+<p>設計師後台的停用紀錄只保留 Email 的雜湊和停用時間。同一個 Email 無法再登入或註冊。</p>
+<p>這個帳號上架的卡面都會停止提供，其他持卡人不能再選用。已下架或被禁止使用的卡面維持原狀，其他卡面在已經選用的島民證明上照常顯示。公開的卡面清單仍會保留設計師編號和歷次署名。</p>
 <label class="check"><input type="checkbox" name="confirm" value="yes" required> 確定停用這個帳號</label>` : html`<p>請核對傳送私訊的 Threads 帳號和訊息中的代碼。</p>`}
 <div class="decision-actions"><button class="quiet" type="button" autofocus>取消</button>
 <button type="submit"></button></div>
