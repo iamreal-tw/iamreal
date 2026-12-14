@@ -7,6 +7,7 @@ import { darkPicture, lightPicture } from "../../worker/test/face-pictures.ts";
 import { CARD_A, cardStarting, getPage, pagesWorld, r } from "../../worker/test/pages.ts";
 import { START, mustSubmit, newCard, publishG3, sub } from "../../worker/test/records.ts";
 import { seriesOperation } from "../../worker/src/studio-listing.ts";
+import { type Arrangement, type Order, orders } from "../../worker/src/arrangement.ts";
 import { FACE_CACHE, faceKey } from "../../worker/src/face-list.ts";
 import type { TestWorker } from "../../worker/test/harness.ts";
 import { WORK_PROBLEMS, publicationPage, submitPage, workPage } from "../src/work-pages.ts";
@@ -972,6 +973,17 @@ test("listed topics follow the admin catalogue and change only the owner's open 
       const response = await backEnd.fetch(settings + "/" + action, { headers: admin, method: "POST", redirect: "manual", body });
       assert.equal(response.status, 303, (await response.text()).slice(0, 120));
     };
+    const save = async (edit: (draft: Order[]) => void) => {
+      const data = await backEnd.fetch(settings + "/data", { headers: admin });
+      assert.equal(data.status, 200);
+      const state = await data.json() as Arrangement;
+      const draft = orders(state);
+      edit(draft);
+      const response = await backEnd.fetch(settings + "/data", {
+        headers: { ...admin, "Content-Type": "application/json" }, method: "POST", body: JSON.stringify({ base: orders(state), draft }),
+      });
+      assert.equal(response.status, 200, await response.text());
+    };
     const send = (revision: string, subjects: string[]) => {
       const fields = new URLSearchParams({ version: revision });
       for (const s of subjects) fields.append("subject", s);
@@ -979,14 +991,15 @@ test("listed topics follow the admin catalogue and change only the owner's open 
     };
     assert.ok((await page(path + "?state=listed")).includes(url));
     const first = topicVersion(await page(url));
-    await arrange("category/new", "code=birds&name=Birds");
+    await save(draft => draft.push({ code: "birds", name: "Birds", topic: false, faces: [] }));
     await arrange("category/submissions", "code=birds&open=yes");
     assert.equal((await send(first, ["plants"])).status, 409);
     const beforeRename = topicVersion(await page(url));
-    await arrange("category/name", "code=birds&name=" + encodeURIComponent("鳥類"));
-    await arrange("category/new", "code=politics&name=Politics");
-    await arrange("faces/add", "category=politics&face=" + code);
-    await arrange("faces/add", "category=&face=" + code);
+    await save(draft => {
+      draft.find(c => c.code === "birds")!.name = "鳥類";
+      draft.push({ code: "politics", name: "Politics", topic: false, faces: [code] });
+      draft.find(c => !c.code)!.faces.push(code);
+    });
     assert.equal((await send(beforeRename, ["birds"])).status, 409);
     const form = await page(url);
     assert.ok(form.includes('value="birds"> 鳥類') && form.includes('value="plants" checked'));

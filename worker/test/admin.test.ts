@@ -1762,7 +1762,7 @@ describe("the pages of faces", () => {
     await press("faces/move", `category=birds&face=from-form&before=${FACE}`, "category.birds.from-form");
     await press("faces/move", `category=birds&face=from-form&before=${FACE}`, "category.birds.from-form");
     assert.deepEqual(await shownIn("birds"), ["from-form", FACE]);
-    assert.ok((await facePage()).includes("<p>分類：鳥類、測試</p>"), "a face of two categories has both");
+    assert.ok((await facePage()).includes("<p>分類：測試、鳥類</p>"), "a face of two categories has both");
     assert.ok((await listPage()).includes('<input type="checkbox" name="category" value="birds"> 鳥類'), "the form that lists a face has the categories");
     await press("faces/drop", "category=birds&face=from-form", "category.birds");
     await press("faces/drop", "category=birds&face=from-form", "category.birds");

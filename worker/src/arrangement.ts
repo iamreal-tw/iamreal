@@ -61,6 +61,41 @@ function categoryOrder(draft: Order[], current: Order[], preferred: string[], sh
   return [...result, byCode.get("")!];
 }
 
+/** Combine compatible moves. A conflict spans only the block where the two
+ * orders cannot both be applied. */
+function mergeCategoryOrder(original: string[], mine: string[], latest: string[], conflicts: Conflict[]): string[] {
+  const myPosition = new Map(mine.map((code, i) => [code, i]));
+  const latestPosition = new Map(latest.map((code, i) => [code, i]));
+  const result: string[] = [];
+  let start = 0;
+  let end = 0;
+  for (const [i, code] of original.entries()) {
+    end = Math.max(end, myPosition.get(code)!, latestPosition.get(code)!);
+    if (i < end) continue;
+    // The same categories occupy this block in all three orders. Keep each
+    // pair's original order unless either editor reversed it.
+    const block = original.slice(start, i + 1);
+    const preceding = block.map(() => 0);
+    for (const [a, first] of block.entries()) {
+      for (const [b, second] of block.entries()) {
+        if (b <= a) continue;
+        const reversed = myPosition.get(first)! > myPosition.get(second)! || latestPosition.get(first)! > latestPosition.get(second)!;
+        const after = reversed ? a : b;
+        preceding[after] = preceding[after]! + 1;
+      }
+    }
+    if (new Set(preceding).size === block.length) {
+      for (const [index, category] of block.entries()) result[start + preceding[index]!] = category;
+    } else {
+      const mineHere = mine.slice(start, i + 1);
+      conflicts.push({ kind: "categories", code: block[0]!, mine: mineHere, latest: latest.slice(start, i + 1) });
+      result.push(...mineHere);
+    }
+    start = i + 1;
+  }
+  return result;
+}
+
 /** Merge membership separately from order. A topic choice is a set per
  * face, whereas a curated placement or recommendation is independent. */
 export function mergeArrangement(base: Order[], draft: Order[], current: Arrangement) {
@@ -96,16 +131,18 @@ export function mergeArrangement(base: Order[], draft: Order[], current: Arrange
   const originalOrder = sharedOrder(base);
   const myOrder = sharedOrder(draft);
   const latestOrder = sharedOrder(current.lists);
-  const locallyMoved = !sameOrder(originalOrder, myOrder);
-  if (locallyMoved && !sameOrder(originalOrder, latestOrder) && !sameOrder(myOrder, latestOrder)) {
-    conflicts.push({ kind: "categories", code: "", mine: myOrder, latest: latestOrder });
-  }
+  const preferred = sameOrder(originalOrder, myOrder) ? latestOrder
+    : sameOrder(originalOrder, latestOrder) ? myOrder : mergeCategoryOrder(originalOrder, myOrder, latestOrder, conflicts);
   const existing = current.lists.map(list => {
     const { code, faces, topic } = list;
     const originalList = before.get(code);
     const localList = wanted.get(code);
     if (!originalList && localList) {
-      if (localList.name !== list.name || !sameOrder(localList.faces, faces) || topic) {
+      const preceding = (lists: Order[], anchor: Order) => lists.slice(0, lists.indexOf(anchor)).filter(c => shared.has(c.code)).map(c => c.code);
+      const draftBefore = new Set(preceding(draft, localList));
+      const latestBefore = preceding(current.lists, list);
+      if (localList.name !== list.name || !sameOrder(localList.faces, faces) || topic ||
+          draftBefore.size !== latestBefore.length || latestBefore.some(c => !draftBefore.has(c))) {
         conflicts.push({ kind: "code_taken", code });
       }
       return list;
@@ -159,7 +196,7 @@ export function mergeArrangement(base: Order[], draft: Order[], current: Arrange
   const additions = draft.filter(c => !before.has(c.code)).map(c => ({ ...c, topic: false, faces: c.faces.filter(f => available.has(f)) }));
   const added = new Map(additions.map(c => [c.code, c]));
   const merged = categoryOrder(draft.map(c => added.get(c.code) ?? c).filter(c => saved.has(c.code) || added.has(c.code)),
-    existing, locallyMoved ? myOrder : latestOrder, shared);
+    existing, preferred, shared);
   return { current, draft: merged, conflicts };
 }
 
@@ -190,22 +227,18 @@ function resolveConflict(draft: Order[], current: Arrangement, conflict: Conflic
       return { ...list, faces: faces.map(f => shared.has(f) ? order[next++]! : f) };
     }
     const saved = current.lists.find(c => c.code === code);
-    if (conflict.kind === "review_topic" && code === conflict.code && saved) return { ...list, faces: saved.faces };
-    if (conflict.kind === "topics" && saved?.topic) {
-      const wanted = conflict.latest.includes(code);
-      if (wanted === faces.includes(conflict.code)) return list;
-      const original = saved.faces;
-      const updated = faces.filter(f => f !== conflict.code && available.has(f));
-      if (wanted) {
-        // Anchor to a surviving neighbour, not an index that counts other
-        // unresolved choices. Accepting them in any order must commute.
-        const at = original.indexOf(conflict.code);
-        const following = original.slice(at + 1).find(f => updated.includes(f));
-        updated.splice(following ? updated.indexOf(following) : updated.length, 0, conflict.code);
-      }
-      return { ...list, faces: withHidden(updated, original, available) };
+    if (!saved) return list;
+    const questions = conflict.kind === "review_topic" && code === conflict.code ? conflict.faces
+      : conflict.kind === "topics" && saved.topic ? [conflict.code] : [];
+    const changed = questions.filter(f => saved.faces.includes(f) !== faces.includes(f));
+    if (!changed.length) return list;
+    const updated = faces.filter(f => available.has(f) && !changed.includes(f));
+    for (const face of saved.faces.filter(f => changed.includes(f))) {
+      // Keep the local order and anchor returning members to a surviving neighbour.
+      const following = saved.faces.slice(saved.faces.indexOf(face) + 1).find(f => updated.includes(f));
+      updated.splice(following ? updated.indexOf(following) : updated.length, 0, face);
     }
-    return list;
+    return { ...list, faces: withHidden(updated, saved.faces, available) };
   });
 }
 

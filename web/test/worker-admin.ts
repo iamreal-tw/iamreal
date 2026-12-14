@@ -579,6 +579,7 @@ try {
     await page.type('.category-edit [name="name"]', "鳥類");
     await clickAndWaitForScroll('.category-edit button[type="submit"]');
     await page.waitFor('document.activeElement.dataset.group === "birds"', "new category receives focus", 5000);
+    await group("sample");
     await dragFace("more-6", '[data-group="birds"]');
   };
   await group("sample");
@@ -588,8 +589,12 @@ try {
   check(!await page.eval('!!document.querySelector("[data-group=birds]")'), "discard removes the new category and its placements");
   await group("sample");
   await addCategory();
-  await page.clickButton(categoryCopy[5]!);
-  await page.eval('Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set(document.activeElement, "候鳥")');
+  const renameCategory = ".category-controls > button:first-child";
+  check(await page.text(renameCategory) === categoryCopy[5], "category rename uses the reviewed label");
+  await page.click(renameCategory);
+  await page.waitFor('document.activeElement.name === "name"', "category rename receives focus", 5000);
+  await page.eval('document.activeElement.select()');
+  await page.send("Input.insertText", { text: "候鳥" });
   await keyPress("Enter", 13);
   await page.waitFor('document.querySelector(".placements h2").textContent === "候鳥"', "category draft rename", 5000);
   const categoryUp = categoryCopy[6]!.replace("{分類名稱}", "候鳥");
@@ -604,6 +609,12 @@ try {
   await page.clickButton(categoryCopy[8]!);
   check((await page.text(".category-edit")).includes(categoryCopy[10]!) && (await page.text(".category-edit")).includes("more-6") &&
     await page.eval('document.querySelector(".category-edit button").disabled'), "removal names the listed card and requires moving it out first");
+  const [openTopic, closeTopic] = block("studio-topics.md", "分類和排列");
+  const topicButton = '.category-controls form[action$="/submissions"] button';
+  check(await page.text(topicButton) === openTopic, "new categories start closed for submissions");
+  await loads(page, () => page.click(topicButton));
+  await page.waitFor('document.querySelector(".placements h2")?.textContent === "候鳥"', "the submission setting returns to its category", 5000);
+  check(await page.text(topicButton) === closeTopic, "submission setting keeps the selected category and changes the action label");
 
   // A face whose category was taken away while it was unlisted is listed again into one that is chosen first.
   must((await worker.faces.addFaces("empty", ["third"])) === "done" && (await worker.faces.dropFace("sample", "third")) === "done" && (await worker.faces.unlist("third")) === "done", "a face that is only in the category to be taken away is unlisted");
@@ -611,7 +622,8 @@ try {
   await page.waitFor('!!document.querySelector("[data-group=empty]")', "arrangement loaded before removal", 5000);
   await group("empty");
   await page.clickButton(categoryCopy[8]!);
-  check((await page.text(".category-edit")).includes(categoryCopy[12]!) && (await page.text(".category-edit")).includes("third（第 1 位）"), "removal shows the unlisted card and its saved slot");
+  const slot = categoryCopy[13]!.replace("{卡面名稱}", "範例的卡面三").replace("{卡面代號}", "third").replace("{位置}", "1");
+  check((await page.text(".category-edit")).includes(categoryCopy[12]!) && (await page.text(".category-edit")).includes(slot), "removal shows the unlisted card and its saved slot");
   await draftScreens("category-removal");
   await page.clickButton(categoryCopy[15]!);
   check((await worker.faces.now()).categories.some(c => c.code === "empty"), "removal remains a draft until save");
