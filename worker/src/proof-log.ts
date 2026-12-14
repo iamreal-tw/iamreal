@@ -1675,11 +1675,14 @@ export class ProofLog extends DurableObject<Env> {
     } else {
       const visible = this.redactionPreview(target);
       const rows = visible.length ? visible : this.withheldRecords(target);
-      if (!rows.length) return step === "preview" ? { rows } : { stale: true };
+      if (!rows.length) return step === "preview" ? { rows: [] } : { stale: true };
       const version = rows.map(({ seq, kind }) => [seq, kind, (versions.get(seq) ?? 0) - (visible.length ? 0 : 1)]);
       const token = await sha256Hex(encoder.encode(JSON.stringify([target, version])));
-      if (step === "preview") return visible.length ? { rows: visible, confirmation: token } :
-        { withheld: rows.map(({ seq }) => ({ seq, history: versions.get(seq)! })) };
+      if (step === "preview" && !visible.length) return { withheld: rows.map(({ seq }) => ({ seq, history: versions.get(seq)! })) };
+      if (step === "preview") {
+        const pending = await this.#unpublished(visible.map(row => row.seq));
+        return { rows: visible.map(row => ({ ...row, pending: pending.has(row.seq) })), confirmation: token };
+      }
       if (confirmation !== token) return { stale: true };
       if (!visible.length) {
         const pendingCount = rows.filter(row => deferred.has(row.seq)).length;
@@ -1695,23 +1698,8 @@ export class ProofLog extends DurableObject<Env> {
         entries.push({ seq: record.seq, commitment, kind });
       }
     }
-    // Moved full files are already public. For a partially written shard use its
-    // actual length, including a PUT that succeeded before a publication failed.
-    let beforeRead = -1;
-    let publicThrough = 0;
-    for (const entry of entries) {
-      const before = Math.floor((entry.seq - 1) / LINES_PER_FILE) * LINES_PER_FILE;
-      if (before !== beforeRead) {
-        beforeRead = before;
-        const full = sql.exec("SELECT 1 FROM full_files WHERE records_before = ?", before).toArray().length;
-        if (full) publicThrough = before + LINES_PER_FILE;
-        else {
-          const shard = await this.bucket().get(PROOF_LOG_DIRECTORY + proofLogFileName(before));
-          publicThrough = before + (shard ? (await shard.text()).split("\n").length - 1 : 0);
-        }
-      }
-      if (entry.seq > publicThrough) entry.deferred = true;
-    }
+    const unpublished = await this.#unpublished(entries.map(entry => entry.seq));
+    for (const entry of entries) if (unpublished.has(entry.seq)) entry.deferred = true;
     const job: RedactionJob = { id: crypto.randomUUID(), target, entries, action, date: formatDay(taiwanDay(now().getTime())), previousCount: history.count, previousDigest: await history.prefixHash(history.count) };
     const { reserved } = sql.exec<{ reserved: number }>("SELECT COALESCE(SUM(length(line) + 1), 0) AS reserved FROM deferred_redactions").one();
     if (!fitsHistoryBudget(content.length, reserved, job)) return { overBudget: true };
@@ -1721,6 +1709,31 @@ export class ProofLog extends DurableObject<Env> {
     const skipped = await this.#resumeRedaction();
     const pendingCount = entries.filter(entry => entry.deferred).length;
     return { published: entries.length - pendingCount, deferred: pendingCount, skipped };
+  }
+
+  /**
+   * The records of `seqs` (in ascending order) that are not yet in the published proof log. Moved full files are
+   * already public. For a partially written shard use its actual length, including a PUT that succeeded before a
+   * publication failed.
+   */
+  async #unpublished(seqs: readonly number[]): Promise<Set<number>> {
+    const unpublished = new Set<number>();
+    let beforeRead = -1;
+    let publicThrough = 0;
+    for (const seq of seqs) {
+      const before = Math.floor((seq - 1) / LINES_PER_FILE) * LINES_PER_FILE;
+      if (before !== beforeRead) {
+        beforeRead = before;
+        const full = this.ctx.storage.sql.exec("SELECT 1 FROM full_files WHERE records_before = ?", before).toArray().length;
+        if (full) publicThrough = before + LINES_PER_FILE;
+        else {
+          const shard = await this.bucket().get(PROOF_LOG_DIRECTORY + proofLogFileName(before));
+          publicThrough = before + (shard ? (await shard.text()).split("\n").length - 1 : 0);
+        }
+      }
+      if (seq > publicThrough) unpublished.add(seq);
+    }
+    return unpublished;
   }
 
   #pendingRedaction(): RedactionJob | null {

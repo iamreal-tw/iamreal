@@ -828,7 +828,10 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /admin/card-proofs/pause": (asked) => turnSwitch(asked, "pause"),
   "POST /admin/card-proofs/resume": (asked) => turnSwitch(asked, "resume"),
   "POST /admin/card-proofs/change-reason": (asked) => turnSwitch(asked, "change_reason"),
-  "GET /admin/redactions": async asked => page(200, redactionsPage(await frameOf(asked), await proofLogOf(asked.env).missingRedactionRecords(), (await proofLogOf(asked.env).rebuildStatus())?.unmatchedFiles)),
+  "GET /admin/redactions": async asked => {
+    const log = proofLogOf(asked.env);
+    return page(200, redactionsPage(await frameOf(asked), proofLogSettingsOf(asked.env).kind, await log.missingRedactionRecords(), (await log.rebuildStatus())?.unmatchedFiles, asked.url.searchParams));
+  },
   "POST /admin/redactions/preview": asked => redact(asked, "preview"),
   "POST /admin/redactions/confirm": asked => redact(asked, "confirm"),
   "POST /admin/redactions/restore": asked => redact(asked, "restore"),
