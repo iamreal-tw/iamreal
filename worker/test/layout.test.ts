@@ -25,11 +25,14 @@ test("the code that runs in the Worker imports its own files, protocol/, the fac
   // src/pages/ and src/admin/ are the directories under src/: the files of each import each other and the files of src/
   // above them; the admin's import the pages' escaping too. src/pages/privacy/ is the words of the privacy statement's
   // sections, which src/pages/privacy.tsx joins: a section imports the type of one, and nothing else. The admin's
-  // frame (src/admin/frame.tsx) is the shared components' too, written on the server as the pages are.
+  // frame (src/admin/frame.tsx) is the shared components' too, written on the server as the pages are. The feedback
+  // workspace's elements (src/admin/feedback-workspace.tsx) are too, but drawn in the browser (admin-ui/feedback.tsx)
+  // and by the tests: no other file here imports them, so the Worker does not run them.
+  const ui = (dir: string, file: string): boolean => dir === "src/pages" || ["src/admin/frame.tsx", "src/admin/feedback-workspace.tsx"].includes(`${dir}/${file}`);
   for (const dir of ["src", "src/pages", "src/pages/privacy", "src/admin", "test-build"]) {
     for (const file of readdirSync(join(WORKER_DIR, dir)).filter((f) => /\.tsx?$/.test(f))) {
-      // JSX imports React without a line that says so: only the visitors' pages and the admin's frame are written in it.
-      if (file.endsWith(".tsx")) assert.ok(dir === "src/pages" || `${dir}/${file}` === "src/admin/frame.tsx", `${dir}/${file} is JSX`);
+      // JSX imports React without a line that says so: only the visitors' pages, the admin's frame and the feedback workspace's elements are written in it.
+      if (file.endsWith(".tsx")) assert.ok(ui(dir, file), `${dir}/${file} is JSX`);
       const source = readFileSync(join(WORKER_DIR, dir, file), "utf8");
       for (const m of source.matchAll(/\bfrom\s+"([^"]+)"|\bimport\s*\(?\s*"([^"]+)"/g)) {
         const specifier = (m[1] ?? m[2])!;
@@ -48,8 +51,8 @@ test("the code that runs in the Worker imports its own files, protocol/, the fac
                   : /^\.\/[a-z0-9-]+\.ts$|^\.\.\/src\/[a-z0-9-]+\.ts$/;
         const faceContract = specifier.startsWith("../") && join(dir, specifier) === "../design/face-contract.json";
         // The visitors' pages write React on the server (src/pages/react.ts), with design/ui's components; nothing else runs React.
-        const ui = (dir === "src/pages" || `${dir}/${file}` === "src/admin/frame.tsx") && (/^iamreal-ui\/[a-z0-9-]+\.tsx$/.test(specifier) || specifier === "react" || specifier === "react-dom/static");
-        assert.ok(ui || faceContract || own.test(specifier) || specifier === "#target" || specifier === "cloudflare:workers" || /^iamreal-protocol\/[a-z0-9-]+\.ts$/.test(specifier), `${dir}/${file} imports ${specifier}`);
+        const shared = ui(dir, file) && (/^iamreal-ui\/[a-z0-9-]+\.tsx$/.test(specifier) || specifier === "react" || specifier === "react-dom/static");
+        assert.ok(shared || faceContract || own.test(specifier) || specifier === "#target" || specifier === "cloudflare:workers" || /^iamreal-protocol\/[a-z0-9-]+\.ts$/.test(specifier), `${dir}/${file} imports ${specifier}`);
       }
     }
   }

@@ -204,8 +204,8 @@ ol.rows > li:hover { background: var(--soft); }
 .row > .facts { grid-column: 2; color: var(--mute); font-size: var(--tool-size-small); }
 .row > .gone { color: var(--mute); }
 .mark { display: flex; flex: none; gap: 4px; }
-.mark button, #ticked button { min-width: 0; padding: 0 10px; background: var(--bg); border-color: var(--mute); color: var(--ink); font-weight: normal; }
-.mark button:hover, #ticked button:hover { background: var(--line); border-color: var(--ink); }
+.mark button { min-width: 0; padding: 0 10px; background: var(--bg); border-color: var(--mute); color: var(--ink); font-weight: normal; }
+.mark button:hover { background: var(--line); border-color: var(--ink); }
 .mark button:disabled { background: none; border-color: var(--line); color: var(--mute); cursor: default; }
 .next { display: inline-flex; align-items: center; min-height: var(--tool-control); }
 
