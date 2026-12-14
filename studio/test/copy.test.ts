@@ -594,7 +594,7 @@ test("what the review pages say was not changed is the copy file's list, each li
 test("the return link uses the studio site and is absent for an unknown environment", async () => {
   const back = block("admin.md", "設計師後台導覽")[1]!;
   const production = await registrationsPage(SETTING, []);
-  assert.ok(production.includes(`href="https://admin.iamreal.tw/admin/" rel="noreferrer">${back}</a>`));
+  assert.match(production, new RegExp(`href="https://admin\\.iamreal\\.tw/admin/" rel="noreferrer"[^>]*>${back}</a>`));
   assert.ok(production.includes(`class="environment">${block("admin.md", "分組導覽")[0]}</span>`));
   const unknown = await registrationsPage({ host: "studio.example.com", site: "example.com" }, []);
   assert.ok(!unknown.includes(back) && !unknown.includes('href="https://'));

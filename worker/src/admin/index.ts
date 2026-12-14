@@ -77,6 +77,7 @@ import { changeFromReply, proofId } from "./owner-settings.ts";
 import { ADMIN_ROUTES, type AdminRoute, type RouteKey } from "./routes.ts";
 import { type AdminSetting, isAdminSetting } from "./setting.ts";
 import { ADMIN_CSS } from "./style.ts";
+import { ADMIN_UTILITIES } from "./utilities.ts";
 import { DEFAULT_FILTER, OVERVIEW, type View, type FeedbackCursor, aroundIn, feedbackAddress, feedbackCursor, feedbackListAddress, inView, viewAddress, viewOf } from "./views.ts";
 
 /** The setting as it is, or undefined for none (absent, or null). */
@@ -571,7 +572,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     ]);
     return page(200, overviewPage(frame, { open: items === null ? null : open?.length ?? null, items: items ?? [], switches, singleChoiceStops, marked: markedOf(url.searchParams) }, now()));
   },
-  "GET /admin/admin.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, ADMIN_CSS),
+  "GET /admin/admin.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, ADMIN_CSS + ADMIN_UTILITIES),
   "GET /admin/accounts": async asked => {
     // Allow bookmarks and links from the studio. Subresources below require same-origin.
     const site = asked.request.headers.get("Sec-Fetch-Site");

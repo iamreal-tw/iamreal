@@ -25,6 +25,7 @@
 // maintainers'.
 import { now } from "#target";
 import { ADMIN_CSS } from "../../../worker/src/admin/style.ts";
+import { ADMIN_UTILITIES } from "../../../worker/src/admin/utilities.ts";
 import { accountsOf, type LegacyWork } from "../accounts.ts";
 import { CHECK_ACCOUNTS } from "../../../worker/src/face-check.ts";
 import { isDesigner, OFFICIAL } from "../../../worker/src/generated-id.ts";
@@ -175,7 +176,7 @@ const decideThreadsConfirmation = (confirmed: boolean) => async (asked: Asked): 
 /** What each route of REVIEW_ROUTES (routes.ts) answers: one for each, and no other. */
 const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Response> } = {
   "GET /admin/": async () => seeOther(WORKS),
-  "GET /admin/admin.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, ADMIN_CSS + PREVIEW_CSS + REVIEW_CSS),
+  "GET /admin/admin.css": async () => answer(200, { "Content-Type": "text/css; charset=utf-8" }, ADMIN_CSS + ADMIN_UTILITIES + PREVIEW_CSS + REVIEW_CSS),
   "GET /admin/review.js": async () => answer(200, { "Content-Type": "text/javascript; charset=utf-8" }, REVIEW_SCRIPT),
   "GET /admin/designers": async ({ request, env, setting }) => new Response(await designersPage(setting, await accountsOf(env).listed()), { headers: reviewListHeaders(new URL(request.url).origin, DESIGNERS) }),
   "POST /admin/designers/disable": async (asked) => {
