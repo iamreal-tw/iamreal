@@ -255,6 +255,8 @@ export interface FacesNow {
   readonly series: readonly Series[];
   /** The codes of the faces whose offering is stopped (ADR-0043, 停止提供): still drawn on the cards that chose them, and chosen by no other. */
   readonly stopped: readonly string[];
+  /** The codes of every designer's faces, each designer's in the order they set (#1698, ADR-0043): what their page lists and their faces' pages recommend. Not the project's. */
+  readonly designerOrder: readonly string[];
 }
 
 /**

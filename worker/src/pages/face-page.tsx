@@ -34,11 +34,16 @@ function UseFace({ face, showStores, appHost }: { face: Face; showStores: boolea
   return <p className="face-use"><a className={BUTTON} href={`/proof#face=${face.code}`} data-count="start_card_proof">我也要用這張</a></p>;
 }
 
-/** A designer's face: the designer's other faces (#1697). The project's: the others of its series. Only those a card can choose: listed, and not stopped (#1690). */
-function RelatedFaces({ face, now: { faces, stopped } }: { face: Face; now: Pick<FacesNow, "faces" | "stopped"> }): ReactElement | null {
+/**
+ * A designer's face: the designer's other faces (#1697), in the order the designer set, as their page has them (#1698).
+ * The project's: the others of its series, by code. Only those a card can choose: listed, and not stopped (#1690).
+ */
+function RelatedFaces({ face, now: { faces, stopped, designerOrder } }: { face: Face; now: Pick<FacesNow, "faces" | "stopped" | "designerOrder"> }): ReactElement | null {
   const submission = isSubmission(face);
-  const together = submission ? (other: Face) => other.designer === face.designer : (other: Face) => face.series !== null && other.series === face.series;
-  const others = faces.filter((other) => together(other) && other.unlistedAt === null && !stopped.includes(other.code) && other.code !== face.code && (face.unlistedAt === null || other.sha256 !== face.sha256));
+  const byCode = new Map(faces.map((f) => [f.code, f]));
+  const candidates = submission ? designerOrder.map((code) => byCode.get(code)!).filter((other) => other.designer === face.designer)
+    : faces.filter((other) => face.series !== null && other.series === face.series);
+  const others = candidates.filter((other) => other.unlistedAt === null && !stopped.includes(other.code) && other.code !== face.code && (face.unlistedAt === null || other.sha256 !== face.sha256));
   if (others.length === 0) return null;
   return (
     <section className="face-related">
@@ -49,7 +54,7 @@ function RelatedFaces({ face, now: { faces, stopped } }: { face: Face; now: Pick
 }
 
 /** A face whose offering is stopped keeps its picture, which the cards that have it still show; nobody else can choose it. */
-export async function facePage(face: Face, now: Pick<FacesNow, "faces" | "stopped">, showStores: boolean, appHost: string | null): Promise<Document> {
+export async function facePage(face: Face, now: Pick<FacesNow, "faces" | "stopped" | "designerOrder">, showStores: boolean, appHost: string | null): Promise<Document> {
   const listed = face.unlistedAt === null;
   const offered = !now.stopped.includes(face.code);
   const content = await fromReact(

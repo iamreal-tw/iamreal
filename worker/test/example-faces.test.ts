@@ -26,6 +26,7 @@ function listOf(categories: Readonly<Record<string, readonly string[]>>, { usual
     defaultFace: usual,
     series: [],
     stopped: [],
+    designerOrder: [],
   };
 }
 const names = (faces: readonly CardFace[]): string[] => faces.map((f) => f.name);

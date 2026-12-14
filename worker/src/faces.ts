@@ -58,7 +58,7 @@ import { type PictureFace, pictureFaceOf } from "./pages/proof-card.ts";
 import { PngRefused, readPng } from "./png-read.ts";
 import type { Pixels } from "./raster.ts";
 import { offeringOperation, type Offering, type OfferingChange, type OfferingChanged, type OfferingNow, type OfferingStatus, publicationEdition, topicOperation } from "./studio-listing.ts";
-import type { CurrentListing, DesignerThreadsChange, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, StudioListing, StudioRefusal, StudioWork, Topic, ListedTopics, TopicChange, TopicResult } from "./studio-listing.ts";
+import type { CurrentListing, DesignerOrder, DesignerThreadsChange, ListingQuery, OrderChange, OrderResult, ListingStatus, Publication, PublicationQuery, PublicationStatus, StudioListing, StudioRefusal, StudioWork, Topic, ListedTopics, TopicChange, TopicResult } from "./studio-listing.ts";
 
 // A null setting belongs to a category from before #1497. Match by stable
 // code, even if renamed. New categories (including reused codes) start closed.
@@ -273,6 +273,13 @@ export class Faces extends DurableObject<Env> {
     for (const column of ["designer", "series", "work"]) {
       if (this.ctx.storage.sql.exec("SELECT 1 FROM pragma_table_info('faces') WHERE name = ?", column).toArray().length === 0) this.ctx.storage.sql.exec(`ALTER TABLE faces ADD COLUMN ${column} TEXT`);
     }
+    // A face's place among its designer's own (#1698): kept here alone, in no line of the public file. The faces
+    // there already keep the order their designer's page had, by code.
+    if (!this.#sql.exec("SELECT 1 FROM pragma_table_info('faces') WHERE name = 'designer_position'").toArray().length) {
+      this.#sql.exec("ALTER TABLE faces ADD COLUMN designer_position INTEGER");
+      this.#sql.exec(`UPDATE faces SET designer_position = (SELECT COUNT(*) FROM faces o WHERE o.designer = faces.designer AND o.code <= faces.code)
+        WHERE designer IS NOT NULL`);
+    }
   }
 
   /** The data bucket the public file is in: the test build's is one whose writes it can make fail. */
@@ -321,7 +328,9 @@ export class Faces extends DurableObject<Env> {
     const row = sql.exec<{ face: string }>("SELECT face FROM row_faces ORDER BY position, face").toArray().map((r) => r.face);
     const set = sql.exec<{ face: string }>("SELECT face FROM default_face WHERE id = 1").toArray();
     const series = sql.exec<SeriesRow>("SELECT code, designer, name FROM series ORDER BY code").toArray().map(seriesOfRow);
-    return { faces, categories, row, defaultFace: set[0]?.face ?? null, series, stopped: [...this.#stopped()].sort() };
+    const designerOrder = sql.exec<{ code: string }>(`SELECT code FROM faces WHERE designer IS NOT NULL AND designer != ?
+      ORDER BY designer, designer_position, code`, OFFICIAL).toArray().map((r) => r.code);
+    return { faces, categories, row, defaultFace: set[0]?.face ?? null, series, stopped: [...this.#stopped()].sort(), designerOrder };
   }
 
   topics(): Topic[] {
@@ -529,12 +538,36 @@ export class Faces extends DurableObject<Env> {
     // A face whose offering is stopped is no longer shown to choose from (#1690), nor any of a closed designer (#1691).
     const faces = sql.exec<FaceRow>(
       `SELECT * FROM faces WHERE unlisted_at IS NULL AND designer = ? AND designer NOT IN (SELECT designer FROM closed_designers)
-       AND code NOT IN (SELECT code FROM face_offering WHERE stopped_by IS NOT NULL) ORDER BY code`,
+       AND code NOT IN (SELECT code FROM face_offering WHERE stopped_by IS NOT NULL)
+       ORDER BY ${designer === OFFICIAL ? "code" : "designer_position, code"}`,
       designer,
     ).toArray().map(faceOfRow);
     if (faces.length === 0) return null;
     const series = sql.exec<SeriesRow>("SELECT code, designer, name FROM series WHERE designer = ? ORDER BY name, code", designer).toArray().map(seriesOfRow);
     return { threads, faces, series };
+  }
+
+  /** A designer's faces in their order (#1698): every one ever listed, and whether their page shows it now. Null for a closed designer. */
+  designerOrder(designer: string): DesignerOrder | null {
+    if (this.#sql.exec("SELECT 1 FROM closed_designers WHERE designer = ?", designer).toArray().length) return null;
+    const stopped = this.#stopped();
+    return this.#sql.exec<{ code: string; unlisted_at: string | null }>(
+      "SELECT code, unlisted_at FROM faces WHERE designer = ? ORDER BY designer_position, code", designer,
+    ).toArray().map(({ code, unlisted_at }) => ({ code, shown: unlisted_at === null && !stopped.has(code) }));
+  }
+
+  /** Takes a designer's new order of their own faces if it was made of the order as it is (`OrderResult`). */
+  changeOrder({ designer, previous, faces }: OrderChange): OrderResult {
+    const now = this.designerOrder(designer)?.map((f) => f.code);
+    if (now === undefined) return "refused";
+    if (sameOrder(now, faces)) return "saved";
+    if (!sameOrder(now, previous)) return "stale";
+    if (faces.length !== now.length || new Set(faces).size !== faces.length || !faces.every((code) => now.includes(code))) return "refused";
+    this.ctx.storage.transactionSync(() => {
+      faces.forEach((code, i) => this.#sql.exec("UPDATE faces SET designer_position = ? WHERE code = ? AND designer = ?", i + 1, code, designer));
+    });
+    console.log(JSON.stringify({ event: "designer_order_changed", designer }));
+    return "saved";
   }
 
   /**
@@ -646,7 +679,10 @@ export class Faces extends DurableObject<Env> {
     }
     this.ctx.storage.transactionSync(() => {
       // Existing databases require a value for the retired column.
-      this.#sql.exec("INSERT INTO faces (code, name, credit, credit_url, ink, shade, sha256, licence, political, designer, series, work, listed_at, unlisted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, NULL)", code, name, credit, creditUrl, ink, SHADE_LEVELS[shade].storedCode, sha256, licence, designer, series, work, time);
+      // A first listing comes last among its designer's faces (#1698).
+      this.#sql.exec(`INSERT INTO faces (code, name, credit, credit_url, ink, shade, sha256, licence, political, designer, series, work, listed_at, unlisted_at, designer_position)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, NULL, (SELECT COALESCE(MAX(designer_position), 0) + 1 FROM faces WHERE designer = ?))`,
+      code, name, credit, creditUrl, ink, SHADE_LEVELS[shade].storedCode, sha256, licence, designer, series, work, time, designer);
       if (work) this.#sql.exec("UPDATE face_publications SET first_at = ?, appending = 0 WHERE work = ? AND code = ? AND first_at IS NULL", time, work, code);
       if (terms !== null) this.#sql.exec("INSERT OR IGNORE INTO face_terms (code, terms) VALUES (?, ?)", code, terms);
       for (const category of categories) this.#append(category, code);

@@ -188,6 +188,26 @@ export interface TopicChange {
 }
 export type TopicResult = "saved" | "stale" | "refused" | "unavailable";
 
+/**
+ * A designer's own faces, each one ever listed, in the order the designer set
+ * (#1698, ADR-0043). `shown`: their page lists it now (listed, and offered);
+ * one not shown keeps its place. The order is kept by the back end alone, in
+ * no public line.
+ */
+export type DesignerOrder = readonly { readonly code: string; readonly shown: boolean }[];
+
+/**
+ * A new order of every face of one's own: `faces`, made of `previous`, the
+ * order as it was read. Taken only while the order is still `previous`.
+ */
+export interface OrderChange {
+  readonly designer: string;
+  readonly previous: readonly string[];
+  readonly faces: readonly string[];
+}
+/** `saved`: the order is `faces` now, by this change or one before it. `stale`: it was not `previous` any more, and nothing was saved. `refused`: not an order of one's own faces. */
+export type OrderResult = "saved" | "stale" | "refused" | "unavailable";
+
 /** What the entrypoint of the back end has (for-studio.ts, `ForStudio`), and nothing more. */
 export interface AskedByStudio {
   hasValidThreadsProof(username: string): Promise<boolean>;
@@ -200,6 +220,9 @@ export interface AskedByStudio {
   offeringStatus(query: OfferingChange): Promise<OfferingStatus>;
   /** Stops every face of this designer number, before the studio deletes its account (#1691). `refused`: not a designer's number. */
   closeDesigner(designer: string): Promise<"done" | "refused">;
+  /** Null: not a designer's number, or one that is closed. */
+  designerOrder(designer: string): Promise<DesignerOrder | null>;
+  changeOrder(change: OrderChange): Promise<OrderResult>;
   topics(): Promise<readonly Topic[]>;
   changeTopics(query: TopicChange): Promise<TopicResult>;
   reportReviewCounts(counts: ReviewCounts): Promise<boolean>;
