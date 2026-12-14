@@ -4,6 +4,9 @@ import contract from "../../design/face-contract.json" with { type: "json" };
 
 const { sourceImage, submission } = contract;
 
+/** The types a source image may have, as a file field's `accept` takes them. */
+export const SOURCE_IMAGE_TYPES = Object.values(sourceImage.formats).join(",");
+
 // See design/copy/studio.md, "瀏覽器轉檔".
 export const SOURCE_IMAGE_COPY = {
   note: `PNG、JPEG 或 WebP，原檔最大 ${sourceImage.maxBytes / 1048576} MiB。圖檔不含卡上的字和記號，也不切圓角。`,
