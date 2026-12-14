@@ -116,7 +116,7 @@ jobs:
           ref: ${{ inputs.candidate }}
       - name: Verify the candidate checkout
         if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''
-        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
+        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified-main.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
       - name: Which checks the changed paths call for
         id: paths
         run: bash .github/workflows/changed-paths.sh
@@ -133,7 +133,7 @@ jobs:
           ref: ${{ inputs.candidate }}
       - name: Verify the candidate checkout
         if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''
-        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
+        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified-main.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
@@ -205,7 +205,7 @@ jobs:
           ref: ${{ inputs.candidate }}
       - name: Verify the candidate checkout
         if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''
-        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
+        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified-main.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
@@ -331,7 +331,7 @@ jobs:
           ref: ${{ inputs.candidate }}
       - name: Verify the candidate checkout
         if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''
-        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
+        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified-main.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version-file: go.mod
@@ -441,7 +441,7 @@ jobs:
           ref: ${{ inputs.candidate }}
       - name: Verify the candidate checkout
         if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''
-        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
+        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified-main.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
       - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
         id: time-device-core-cargo-registry
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -581,7 +581,7 @@ jobs:
           ref: ${{ inputs.candidate }}
       - name: Verify the candidate checkout
         if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''
-        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
+        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified-main.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
       - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
         id: time-android-cargo-registry
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -767,7 +767,7 @@ jobs:
           ref: ${{ inputs.candidate }}
       - name: Verify the candidate checkout
         if: github.workflow_ref != job.workflow_ref || inputs.candidate != ''
-        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
+        run: test "$GITHUB_WORKFLOW_REF" = iamreal-tw/iamreal/.github/workflows/checks-verified-main.yml@refs/heads/main && [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]] && test "$(git rev-parse HEAD)" = "$CANDIDATE"
       - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
         id: time-android-cargo-registry
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

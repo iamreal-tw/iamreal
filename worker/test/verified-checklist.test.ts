@@ -46,6 +46,7 @@ function checkWorkflow(file: string, required: Record<string, string[]>): void {
       const items = required[name]!;
       assert.ok(items, name);
       for (const item of items) assert.equal(steps.filter((step) => step.name === item).length, 1, `${name} / ${item}`);
+      if (name === "part (1)") assert.ok(items.includes("Verify both generations of proofs from the fake app"));
       // Also check in the other direction. A green job can hide skipped steps.
       for (const command of requiredCommands[id] ?? []) {
         const matches = steps.filter((step) => step.run?.includes(command));
@@ -73,6 +74,9 @@ const requiredCommands: Record<string, string[]> = {
   "ios-card-proof": ["test-proof-randomness.mjs", "test/app-backend.ts first"],
   "ios-card-proof-verify": ["verify-ios-proofs.ts"],
   ios: ["ios-tests ended with"],
+  "build-app": [":app:assembleFake", "stage-app"],
+  "build-tools": ["verifier/spartan-verify", "iamreal-crl-root", "go build", "stage-tools"],
+  part: ["android-flow.inputs.sh verify", "android-emulator.sh", "android-flow.sh"],
   "android-flow": ["the parts together ended", "android/test/flow.ts --all-of"],
   circuits: ["circuits/card-proof/rebuild.sh", "witness-cpp.sha256", "pnpm test"],
 };
@@ -128,145 +132,6 @@ test("the browser matrix runs the reviewed entry points and collects all website
   assert.deepEqual(required.browser, ["Every part passed", "Require all three candidate parts", "screens:web"]);
 });
 
-// Test fixtures only. A snapshot belongs to S, including its screenshot inventory.
-// The circuit decision is an input from the V..S comparison (#1598).
-type Snapshot = {
-  version: number;
-  workflows: Record<string, Record<string, string[]>>;
-  screens: string[];
-};
-type Candidate = {
-  sha: string;
-  round: number;
-  snapshot: Snapshot;
-  circuits: "first" | "circuit-input" | "tool-or-policy" | "unclassified" | "unrelated";
-};
-// The version column distinguishes website screenshots from native apps and illustrations.
-const websiteScreens = ["README.md", "studio.md"]
-  .flatMap(file => readFileSync(new URL(`../../design/screens/${file}`, import.meta.url), "utf8").split("\n"))
-  .filter((row) => row.split("|").at(-2)?.trim() === "實作版")
-  .flatMap((row) => [...row.split("|")[1]!.matchAll(/`([a-z0-9-]+\.png)`/g)].map((match) => match[1]!));
-
-const candidate: Candidate = {
-  sha: "a".repeat(40), round: 7, circuits: "first",
-  snapshot: { ...checklist, screens: websiteScreens },
-};
-
-function expectedJobs({ snapshot, circuits }: Candidate) {
-  return Object.entries(snapshot.workflows).flatMap(([file, jobs]) => {
-    if (file === "checks-circuits.yml" && circuits === "unrelated") return [];
-    return Object.entries(jobs).map(([name, items]) => ({
-      file, name, items: items.flatMap((item) => item === "screens:web" ? snapshot.screens.map(screen => `screen:${screen}`) : [item]),
-    }));
-  });
-}
-
-function passingRound(plan: Candidate) {
-  return {
-    mode: "main-full", version: plan.snapshot.version, circuits: plan.circuits,
-    jobs: expectedJobs(plan).map((job) => ({ ...job, branch: "main", event: "push", sha: plan.sha, round: plan.round, conclusion: "success" })),
-  };
-}
-
-function checkRound(plan: Candidate, evidence: ReturnType<typeof passingRound>): void {
-  assert.equal(evidence.mode, "main-full");
-  assert.equal(evidence.version, plan.snapshot.version);
-  assert.equal(evidence.circuits, plan.circuits);
-  assert.match(plan.sha, /^[0-9a-f]{40}$/);
-  const expected = expectedJobs(plan);
-  const relevant = evidence.jobs.filter(({ file }) => Object.hasOwn(plan.snapshot.workflows, file));
-  assert.equal(relevant.length, expected.length);
-  for (const { file, name, items } of expected) {
-    const matches = relevant.filter((job) => job.file === file && job.name === name);
-    const label = `${file} / ${name}`;
-    assert.equal(matches.length, 1, label);
-    const job = matches[0]!;
-    assert.equal(job.branch, "main", label);
-    assert.equal(job.event, "push", label);
-    assert.equal(job.sha, plan.sha, label);
-    assert.equal(job.round, plan.round, label);
-    assert.equal(job.conclusion, "success", label);
-    assert.deepEqual(job.items.toSorted(), items.toSorted(), label);
-  }
-}
-
-test("only a full main round on S counts, even with green aggregates", () => {
-  const round = passingRound(candidate);
-  checkRound(candidate, round);
-  assert.throws(() => checkRound(candidate, { ...round, jobs: round.jobs.filter((j) => REQUIRED_CHECKS.includes(j.name)) }));
-  for (const mode of ["pull_request", "merge_group", "legacy", "diagnostic"]) {
-    assert.throws(() => checkRound(candidate, { ...round, mode }));
-  }
-  for (const change of [{ branch: "other" }, { event: "pull_request" }, { sha: "b".repeat(40) }, { round: 6 }, { conclusion: "skipped" }, { conclusion: "cancelled" }, { conclusion: "failure" }]) {
-    const mixed = structuredClone(round);
-    Object.assign(mixed.jobs[0]!, change);
-    assert.throws(() => checkRound(candidate, mixed));
-  }
-});
-
-test("a missing shard, duplicate name or omitted scenario cannot hide behind a successful summary", () => {
-  const round = passingRound(candidate);
-  for (const job of round.jobs) {
-    const rest = round.jobs.filter((other) => other !== job);
-    assert.throws(() => checkRound(candidate, { ...round, jobs: rest }));
-    assert.throws(() => checkRound(candidate, { ...round, jobs: [...rest, rest[0]!] }));
-    if (job.items.length === 0) continue;
-    const incomplete = { ...job, items: job.items.slice(1) };
-    assert.throws(() => checkRound(candidate, { ...round, jobs: [...rest, incomplete] }));
-  }
-  const browser = round.jobs.find((job) => job.name === "browser")!;
-  assert.equal(new Set(browser.items).size, browser.items.length);
-  assert.ok(browser.items.includes("screen:studio-login-phone.png"));
-  assert.ok(browser.items.includes("screen:maintainer-page-desktop.png"));
-  browser.items[browser.items.indexOf("screen:maintainer-page-desktop.png")] = "screen:card-proof-web-1-before-desktop.png";
-  assert.throws(() => checkRound(candidate, round), /browser/);
-});
-
-test("only an explicitly unrelated range makes the cold rebuild inapplicable", () => {
-  const unrelated = { ...candidate, circuits: "unrelated" } as const;
-  const without = passingRound(unrelated);
-  assert.ok(!without.jobs.some((j) => j.name === "circuits"));
-  checkRound(unrelated, without);
-  for (const circuits of ["first", "circuit-input", "tool-or-policy", "unclassified"] as const) {
-    const plan = { ...candidate, circuits };
-    const required = passingRound(plan);
-    checkRound(plan, required);
-    assert.throws(() => checkRound(plan, { ...without, circuits }));
-    required.jobs.find((j) => j.name === "circuits")!.conclusion = "skipped";
-    assert.throws(() => checkRound(plan, required), /circuits/);
-  }
-});
-
-test("historical evidence uses S's version, jobs and screens after a checklist revision", () => {
-  const old = passingRound(candidate);
-  const next = structuredClone(candidate);
-  next.snapshot.version++;
-  next.snapshot.workflows["checks.yml"]!["new-check"] = [];
-  next.snapshot.screens.push("new-page.png");
-  assert.throws(() => checkRound(next, old));
-  assert.throws(() => checkRound(next, { ...old, version: next.snapshot.version }));
-  const missingScreen = passingRound(next);
-  missingScreen.jobs.find((job) => job.name === "browser")!.items.pop();
-  assert.throws(() => checkRound(next, missingScreen), /browser/);
-  checkRound(next, passingRound(next));
-  checkRound(candidate, old);
-});
-
-test("unrelated results neither block a full round nor stand in for it", () => {
-  const round = passingRound(candidate);
-  for (const [file, name] of [["checks-ios.yml", "comment-ios"], ["checks-browser.yml", "comment-web"]] as const) {
-    assert.throws(() => checkRound(candidate, { ...round, jobs: [...round.jobs, { ...round.jobs[0]!, file, name }] }));
-  }
-  const unrelated = [
-    ["ios-card-proof-nightly.yml", "ios-card-proof"], ["commit-status", "full-flow"],
-    ["deploy-test.yml", "deploy"], ["deploy-studio-test.yml", "deploy"], ["pr-description.yml", "ticket"],
-    ["cache.yml", "cache-android"], ["watch-test.yml", "test"],
-  ] as const;
-  const others = unrelated.map(([file, name]) => ({ ...round.jobs[0]!, file, name, conclusion: "failure" }));
-  checkRound(candidate, { ...round, jobs: [...round.jobs, ...others] });
-  assert.throws(() => checkRound(candidate, { ...round, jobs: others.map((job) => ({ ...job, conclusion: "success" })) }));
-});
-
 test("removing a required step from the checklist itself breaks the workflow contract", () => {
   for (const [file, name, step] of [
     ["checks.yml", "typescript", "Require all three candidate parts"],
@@ -275,9 +140,11 @@ test("removing a required step from the checklist itself breaks the workflow con
     ["checks-ios.yml", "ios-tests", "check-app.sh turns away what it should"],
     ["checks-ios.yml", "ios-builds", "check-archive.sh turns away what it should, on the production app's archive"],
     ["checks-ios.yml", "ios-builds", "check-archive.sh turns away what it should, on the test app's archive"],
+    ["android-flow.yml", "build-app", "Stage and hash the fake APK and verification keys"],
+    ["android-flow.yml", "part (8)", "This part of the card proof flow"],
     ["android-flow.yml", "android-flow", "The parts are the whole flow"],
   ] as const) {
-    const edited: Snapshot["workflows"] = structuredClone(checklist.workflows);
+    const edited: Record<string, Record<string, string[]>> = structuredClone(checklist.workflows);
     edited[file]![name] = edited[file]![name]!.filter((item) => item !== step);
     assert.throws(() => checkWorkflow(file, edited[file]!), { message: `${name} / ${step}` });
   }

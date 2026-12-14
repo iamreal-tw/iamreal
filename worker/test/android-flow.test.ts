@@ -61,18 +61,22 @@ test("the workflow whose runs full-flow.ts asks for is android-flow.yml, and it 
   assert.ok(existsSync(join(REPO, ANDROID_WORKFLOW)));
 });
 
-test("supplemental Android runs have their own group and verify S in every checkout", () => {
+test("candidate Android runs have their own group and verify S in every checkout", () => {
   const doc = readYaml(readFileSync(join(WORKFLOWS_DIR, ANDROID_FLOW_WORKFLOW), "utf8"), false) as Record<string, Yaml>;
   const on = doc.on as Record<string, Yaml>;
   assert.deepEqual(Object.keys(on).sort(), ["pull_request", "push", "workflow_call"]);
-  assert.deepEqual(on.workflow_call, { inputs: { candidate: { required: "true", type: "string" } } });
+  assert.deepEqual(on.workflow_call, {
+    inputs: { candidate: { required: "true", type: "string" } },
+    outputs: { passed: { description: "All required jobs completed successfully",
+      value: "${{ jobs.build-app.result == 'success' && jobs.build-tools.result == 'success' && jobs.part.result == 'success' && jobs.android-flow.result == 'success' }}" } },
+  });
   assert.deepEqual(doc.concurrency, {
-    group: "android-flow-${{ inputs.candidate && format('supplement-{0}', github.run_id) || github.event.pull_request.number || github.ref }}",
+    group: "android-flow-${{ inputs.candidate && format('candidate-{0}', github.run_id) || github.event.pull_request.number || github.ref }}",
     "cancel-in-progress": "${{ github.event_name == 'pull_request' }}",
   });
   assert.equal((doc.env as Record<string, Yaml>).FLOW_SHA, "${{ inputs.candidate || github.sha }}");
   assert.equal((doc.env as Record<string, Yaml>).PART_PREFIX,
-    "${{ inputs.candidate && format('android-supplement-{0}-{1}', inputs.candidate, github.run_attempt) || 'android-flow' }}");
+    "${{ inputs.candidate && format('android-candidate-{0}-{1}', inputs.candidate, github.run_attempt) || 'android-flow' }}");
   type Step = { name?: string; uses?: string; run?: string; if?: string; "continue-on-error"?: string; with?: Record<string, string> };
   const jobs = doc.jobs as Record<string, { steps: Step[] }>;
   const required = checklist.workflows[ANDROID_FLOW_WORKFLOW];
@@ -96,6 +100,13 @@ test("supplemental Android runs have their own group and verify S in every check
     assert.equal(guard.if, undefined);
     assert.equal(guard["continue-on-error"], undefined);
     const check = (sha: string) => spawnSync("bash", ["-e", "-c", guard.run!], { env: { PATH: process.env.PATH, FLOW_SHA: sha } }).status;
+    const candidate = (caller: string, sha = head) => spawnSync("bash", ["-e", "-c", guard.run!], {
+      env: { PATH: process.env.PATH, FLOW_SHA: head, CANDIDATE: head, GITHUB_SHA: sha, GITHUB_WORKFLOW_REF: caller },
+    }).status;
+    const caller = "iamreal-tw/iamreal/.github/workflows/checks-verified-main.yml@refs/heads/main";
+    assert.equal(candidate(caller), 0);
+    assert.notEqual(candidate(caller.replace("-main.yml", ".yml")), 0);
+    assert.notEqual(candidate(caller, "0".repeat(40)), 0);
     assert.equal(check(head), 0);
     assert.equal(check("0".repeat(40)), 1);
   }
