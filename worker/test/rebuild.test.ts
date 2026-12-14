@@ -18,6 +18,7 @@ import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { LINES_PER_FILE, proofLogFileName } from "iamreal-protocol/record.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { type Submission, cardState, checkProofLog, day, freshProofLog, mustSubmit, newCard, publishCrl, publishG3, sub, submit, tw, wantError } from "./records.ts";
+import { REVIEW_TERMS_SHA256 } from "../src/studio-listing.ts";
 
 let worker: TestWorker;
 const maintainer = await signingKey("rebuild");
@@ -297,7 +298,7 @@ describe("an object that has nothing", () => {
     await worker.faces.setCategory("animals", "動物", 1, []);
     const face = await worker.faces.listForStudio({
       id: "1".padStart(32, "0"), code: null, name: "黑熊", threads: "alice", designer: "ds-7k2q9fm4",
-      ink: "light", shade: true, series: null, categories: ["animals"], picture: await darkPicture(),
+      ink: "light", shade: true, series: null, categories: ["animals"], terms: REVIEW_TERMS_SHA256, picture: await darkPicture(),
     });
     assert.ok(face.came === "listed");
     const uses = async () => (await worker.fetch("/__test/faces/proofs-using-face", { method: "POST", body: face.code })).json();
