@@ -485,12 +485,14 @@ test("only the running plan itself can exclude its own not-yet-started supplemen
   assert.equal(query("exact", s).state, "in_progress");
 });
 
-test("native Android pushes keep the same main queue across the workflow_call change", () => {
+test("native Android pushes keep the same main queue across workflow_call and Gradle cache changes", () => {
   const policies = JSON.parse(execFileSync("python3", ["-I", "-B", "-c",
     'import json,runpy,sys; print(json.dumps(runpy.run_path(sys.argv[1])["ANDROID_POLICIES"]))',
     join(root, folder, "verified_commit.py")], { encoding: "utf8" }));
   const before = "c3f5eaa72e5442b7cc10814072b05caa92f4569be6cbf2156e73593de0a5815d";
+  const callable = "74fb64e86af720d6d78410d444a2f81774bbcd5a4c265f6b25077605f79b36e4";
   const after = createHash("sha256").update(readFileSync(join(root, folder, android))).digest("hex");
   assert.equal(policies[before], "android-flow-refs/heads/main");
+  assert.equal(policies[callable], policies[before]);
   assert.equal(policies[after], policies[before]);
 });
