@@ -12,10 +12,32 @@ import { CARD_PROOF, PAGE_FILES, readArgs } from "./screens.ts";
 
 const filesOf = (group: string | null): string[] => listed().filter((l) => l.group === group).map((l) => l.file).sort();
 
-test("the README lists each screen once", () => {
+test("the screenshot tables list each screen once", () => {
   const files = listed().map((l) => l.file);
   assert.ok(files.length > 100);
   assert.deepEqual(files.filter((f, i) => files.indexOf(f) !== i), []);
+});
+
+test("the index links to the Studio table and only that table lists Studio screens", () => {
+  const index = readFileSync(join(SCREENS_DIR, "README.md"), "utf8");
+  assert.match(index, /\[設計師後台截圖清單\]\(studio\.md\)/);
+  const studio = readFileSync(join(SCREENS_DIR, "studio.md"), "utf8");
+  assert.ok(filesOf("studio").includes("studio-login-phone.png"));
+  for (const { file, group } of listed()) {
+    assert.equal(index.includes(file), group !== "studio", file);
+    assert.equal(studio.includes(file), group === "studio", file);
+  }
+});
+
+test("a split inventory cannot hide missing, duplicate or misplaced screens", () => {
+  const home = "| `home-phone.png` | / | 實作版 |";
+  const login = "| `studio-login-phone.png` | login | 實作版 |";
+  assert.throws(() => listed(home, ""), /studio.md/);
+  assert.throws(() => listed(home, login + "\n" + login), /studio-login-phone.png/);
+  assert.throws(() => listed(home, home), /home-phone.png/);
+  assert.throws(() => listed(login, login), /studio-login-phone.png/);
+  assert.throws(() => listed(home, login.replace("實作版", "實作版（iOS）")), /studio-login-phone.png/);
+  assert.throws(() => listed(home, login + "\n" + login.replace("login-phone", "INVALID")), /studio.md/);
 });
 
 test("the pages and the steps of the web card proof the README lists are the ones screens.ts takes", () => {

@@ -142,8 +142,9 @@ type Candidate = {
   circuits: "first" | "circuit-input" | "tool-or-policy" | "unclassified" | "unrelated";
 };
 // The version column distinguishes website screenshots from native apps and illustrations.
-const websiteScreens = readFileSync(new URL("../../design/screens/README.md", import.meta.url), "utf8")
-  .split("\n").filter((row) => row.split("|").at(-2)?.trim() === "實作版")
+const websiteScreens = ["README.md", "studio.md"]
+  .flatMap(file => readFileSync(new URL(`../../design/screens/${file}`, import.meta.url), "utf8").split("\n"))
+  .filter((row) => row.split("|").at(-2)?.trim() === "實作版")
   .flatMap((row) => [...row.split("|")[1]!.matchAll(/`([a-z0-9-]+\.png)`/g)].map((match) => match[1]!));
 
 const candidate: Candidate = {
@@ -215,6 +216,7 @@ test("a missing shard, duplicate name or omitted scenario cannot hide behind a s
   }
   const browser = round.jobs.find((job) => job.name === "browser")!;
   assert.equal(new Set(browser.items).size, browser.items.length);
+  assert.ok(browser.items.includes("screen:studio-login-phone.png"));
   assert.ok(browser.items.includes("screen:maintainer-page-desktop.png"));
   browser.items[browser.items.indexOf("screen:maintainer-page-desktop.png")] = "screen:card-proof-web-1-before-desktop.png";
   assert.throws(() => checkRound(candidate, round), /browser/);

@@ -1459,7 +1459,7 @@ export const CHECK_PATHS: CheckLists = { go: GO_PATHS, typescript: TYPESCRIPT_PA
 // The review pages use the admin frame, style and clock, and report counts to the Worker.
 export const STUDIO_FILES = [
   "design/copy/studio-contrast.md", "design/copy/studio-hold.md", "design/copy/studio-publish.md",
-  "design/copy/studio-topics.md", "design/copy/studio-trial.md", "design/copy/studio.md", "studio/README.md",
+  "design/copy/studio-topics.md", "design/copy/studio-trial.md", "design/copy/studio.md", "design/screens/studio.md", "studio/README.md",
   "studio/docs/README.md", "studio/docs/accounts-and-workers.md", "studio/docs/guidelines.md",
   "studio/docs/listing.md", "studio/docs/review-counts.md", "studio/src/account-pages.ts", "studio/src/account.ts",
   "studio/src/accounts.ts", "studio/src/batch-upload-copy.ts", "studio/src/batch-upload-script.ts",
@@ -1483,7 +1483,7 @@ export const STUDIO_FILES = [
   "studio/test/publish.test.ts", "studio/test/registration.ts", "studio/test/review.test.ts",
   "studio/test/studio-hold.test.ts", "studio/test/studio.test.ts", "studio/test/style.test.ts",
   "studio/test/topics.test.ts", "studio/test/trial.test.ts", "studio/test/work-forms.ts",
-  "studio/test/work-wall.test.ts", "studio/test/works.test.ts", "web/test/worker-studio-account.ts",
+  "studio/test/work-wall.test.ts", "studio/test/works.test.ts", "web/test/studio-widths.ts", "web/test/worker-studio-account.ts",
   "web/test/worker-studio-browser.ts", "web/test/worker-studio-contrast.ts", "web/test/worker-studio-decisions.ts",
   "web/test/worker-studio-preview.ts", "web/test/worker-studio-publish.ts", "web/test/worker-studio-replace.ts",
   "web/test/worker-studio-signup.ts", "web/test/worker-studio-trial.ts", "web/test/worker-studio-unlist.ts",

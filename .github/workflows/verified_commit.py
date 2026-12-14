@@ -31,6 +31,7 @@ CHECKLISTS = {
     2: "3203280f72300a1590f3aa6f39accce4067797edfd5e0cf82ca189956f80794c",
     3: "b1bc4d3842599b7a5746cb2411b3f8015093385c09b43b8414e75dcd7f422c5d",
     4: "4fa9f7084ec2fec1c75d5f8e7fd9b084e6316e0cb3aa32be0a72f38dc93928b7",
+    5: "37b1b35980c70bf494d0426e9ce4af946da2a229a2d61cd7f46e4257e56843ba",
 }
 
 
@@ -162,14 +163,27 @@ def check_jobs(expected, jobs):
 
 
 def screens(sha):
-    table = git("show", f"{sha}:design/screens/README.md").decode()
+    split = checklist(sha)["version"] >= 5
+    tables = ("README.md", "studio.md") if split else ("README.md",)
     names = []
-    for line in table.splitlines():
-        columns = line.split("|")
-        if len(columns) >= 4 and columns[-2].strip() == "\u5be6\u4f5c\u7248":
+    for table in tables:
+        content = git("show", f"{sha}:design/screens/{table}").decode()
+        start = len(names)
+        for line in content.splitlines():
+            columns = line.split("|")
+            if len(columns) < 4:
+                continue
+            website = columns[-2].strip() == "\u5be6\u4f5c\u7248"
+            if table == "studio.md" and ".png" in columns[1]:
+                require(website, "invalid_screens")
+            if not website:
+                continue
             files = re.findall(r"\x60([a-z0-9-]+\.png)\x60", columns[1])
             require(files and len(files) == columns[1].count(".png"), "invalid_screens")
+            if split:
+                require(all(file.startswith("studio-") == (table == "studio.md") for file in files), "invalid_screens")
             names.extend("screen:" + file for file in files)
+        require(len(names) > start, "invalid_screens")
     require(names and len(set(names)) == len(names), "invalid_screens")
     return names
 

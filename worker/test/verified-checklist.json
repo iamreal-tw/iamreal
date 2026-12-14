@@ -1,5 +1,5 @@
 {
-  "version": 4,
+  "version": 5,
   "workflows": {
     "checks.yml": {
       "changes": ["Which checks the changed paths call for"],

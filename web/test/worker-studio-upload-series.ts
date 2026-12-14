@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { mailedCode } from "../../studio/test/harness.ts";
 import { block } from "../../worker/test/copy.ts";
 import { darkPicture, lightPicture } from "../../worker/test/face-pictures.ts";
-import { STUDIO_DESKTOP_WIDTHS } from "./screen-list.ts";
+import { STUDIO_DESKTOP_WIDTHS } from "./studio-widths.ts";
 import { ALICE, loads, register, waitForWorkEditor, waitForWorkSave, withStudio, workRevision, type StudioBrowser } from "./worker-studio-browser.ts";
 
 const SELECT = "#upload-series";

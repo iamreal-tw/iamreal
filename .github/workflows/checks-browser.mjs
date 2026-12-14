@@ -3,6 +3,7 @@
 import { readFileSync } from "node:fs";
 
 function subject(path) {
+  if (path === "design/screens/studio.md" || path === "web/test/studio-widths.ts") return "studio";
   if (path.startsWith("studio/src/") || path.startsWith("studio/test/") || path.startsWith("studio/test-build/")
     || path === "studio/wrangler.jsonc" || /^web\/test\/worker-studio(?:-[a-z-]+)?\.ts$/.test(path)) return "studio";
 

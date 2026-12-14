@@ -48,6 +48,7 @@ function fixture(t: TestContext) {
     copyFileSync(join(root, f), join(cwd, f));
   }
   writeFileSync(join(cwd, "design/screens/README.md"), "| `home-phone.png` | / | 實作版 |\n");
+  writeFileSync(join(cwd, "design/screens/studio.md"), "| `studio-login-phone.png` | login | 實作版 |\n");
   writeFileSync(join(cwd, "gh"), `#!/usr/bin/env python3
 import json, sys
 assert sys.argv[1:6] == ["api", "--hostname", "github.com", "--method", "GET"]
@@ -300,6 +301,8 @@ test("the live aggregate needs every passed output, job and screenshot but never
   const finish = () => f.call("finish", r, { NEEDS_JSON: JSON.stringify(needs) });
   assert.equal(finish().reason, "screen_set");
   writeFileSync(join(f.cwd, "screens/home-phone.png"), Buffer.from("89504e470d0a1a0a", "hex"));
+  assert.equal(finish().reason, "screen_set");
+  writeFileSync(join(f.cwd, "screens/studio-login-phone.png"), Buffer.from("89504e470d0a1a0a", "hex"));
   const result = finish();
   assert.equal(result.exit, 0, JSON.stringify(result));
   assert.equal(result.eligible, false);
@@ -342,6 +345,7 @@ test("an unrelated rerun and a dispatch after checkout cannot invalidate the act
   addAndroid(f, a.head_sha, 11);
   f.add(run("f".repeat(40), 12, "queued"));
   writeFileSync(join(f.cwd, "screens/home-phone.png"), Buffer.from("89504e470d0a1a0a", "hex"));
+  writeFileSync(join(f.cwd, "screens/studio-login-phone.png"), Buffer.from("89504e470d0a1a0a", "hex"));
   const result = f.call("finish", a, { NEEDS_JSON: JSON.stringify(passedNeeds(a.head_sha)) });
   assert.equal(result.exit, 0, JSON.stringify(result));
 });

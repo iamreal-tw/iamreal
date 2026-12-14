@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { block } from "../../worker/test/copy.ts";
-import { STUDIO_DESKTOP_WIDTHS } from "./screen-list.ts";
+import { STUDIO_DESKTOP_WIDTHS } from "./studio-widths.ts";
 import { loads, waitForWorkEditor, type StudioBrowser } from "./worker-studio-browser.ts";
 
 /** Exercise copies after the designer has published a work in the browser. */

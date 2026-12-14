@@ -36,9 +36,9 @@
 | 路徑與依據 | 測試 | 截圖組 |
 | --- | --- | --- |
 | `web/src/`、過卡測試入口及情境、訪客頁的個別呈現檔。過卡測試啟動本機後端，兩半 UI 合起來才有全套過卡截圖 | `test:ui:1`、`test:ui:2`、`test:e2e`、`test:worker:pages` | `pages`、`card-proof` |
-| `studio/src/`、`studio/test/`、`studio/test-build/`、`studio/wrangler.jsonc` 和 `web/test/worker-studio*.ts`。由 `withStudio` 啟動設計師後台 | `test:worker:studio` | `studio` |
+| `studio/src/`、`studio/test/`、`studio/test-build/`、`studio/wrangler.jsonc`、`web/test/worker-studio*.ts`、`design/screens/studio.md` 和 `web/test/studio-widths.ts`。由 `withStudio` 啟動設計師後台 | `test:worker:studio` | `studio` |
 | `worker/admin-ui/`、管理頁專用的呈現檔和 `web/test/worker-admin.ts`。管理後台的測試啟動後端，設計師後台的審核頁另外測 | `test:worker:admin` | `maintainer`，管理頁的截圖在分片的 artifact |
-| 其他路徑、空清單、推到 `main` 或手動執行。設計師後台也用 `admin/frame.ts`、`style.ts` 和 `time.ts`，過卡測試設定遮罩時也會經過 `admin/redactions.ts` 和 `admin/pages.ts` 的 `cardProofsOf`。這些檔案、共用測試工具、`design/`、`protocol/`、鎖檔和瀏覽器工作流程都全跑 | 全部 | 全部 |
+| 其他路徑、空清單、推到 `main` 或手動執行。設計師後台也用 `admin/frame.ts`、`style.ts` 和 `time.ts`，過卡測試設定遮罩時也會經過 `admin/redactions.ts` 和 `admin/pages.ts` 的 `cardProofsOf`。這些檔案、共用測試工具、`design/` 內除設計師後台截圖清單以外的檔案、`protocol/`、鎖檔和瀏覽器工作流程都全跑 | 全部 | 全部 |
 
 全跑時仍用三台。第一台跑 UI 前半，第二台跑 UI 後半，第三台跑端到端、過卡與訪客頁、管理後台和設計師後台。只改後台就只用一台，也不用重建電路、WASM 和驗證器。管理後台的測試透過 `pagesWorld` 和 `publishCrl` 建立假清冊，仍須建置 `iamreal-crl-root`。未選到的測試不進矩陣。`browser` 等 `changes` 和矩陣都成功才整理截圖。路徑判斷失敗、已選的工作失敗、取消或跳過都不能通過。新增或更改跨組相依時要核對選擇腳本，無法確認時保留全跑。
 
@@ -115,7 +115,7 @@
 
 **`typescript` 的檢查分三份同時跑**（#1070）。還是一個工作的時候，它是四個必要檢查裡最久的：以 2026-12-05 最近 20 次 PR 上的執行計算，它的中位數是 614 秒，`android` 是 444 秒；其中 `worker/` 的測試一步占大半：較慢的[這一次](https://github.com/iamreal-tw/iamreal/actions/runs/47500481871/job/145614347042)整個工作 14 分 59 秒，這一步就占 717 秒（89 個測試檔）。群組改到 `typescript` 清單中的檔時，佇列會重跑這一項。
 
-- **只改設計師後台或管理後台時怎麼分。** `changes` 成功而且明確選出 `studio`、`admin` 或 `both` 時，三份分攤相關測試。設計師後台跑 studio 的型別檢查和全部測試，管理後台跑 worker 的型別檢查和管理測試（含遮蔽紀錄的 Go 重驗），兩邊都改或改到共用的頁框就兩邊都跑。兩個 Worker 的上架、下架、限制重新上架和文案等契約測試兩種改動都跑。改到兩者專用的瀏覽器測試也檢查 web 的型別。瀏覽器測試本身仍由 `checks-browser.yml` 決定。
+- **只改設計師後台或管理後台時怎麼分。** `changes` 成功而且明確選出 `studio`、`admin` 或 `both` 時，三份分攤相關測試。設計師後台跑 studio 的型別檢查和全部測試，管理後台跑 worker 的型別檢查和管理測試（含遮蔽紀錄的 Go 重驗），兩邊都改或改到共用的頁框就兩邊都跑。兩個 Worker 的上架、下架、限制重新上架和文案等契約測試兩種改動都跑。改到兩者專用的瀏覽器測試也檢查 web 的型別。只改[設計師後台截圖清單](../../design/screens/studio.md)時，跑設計師後台的檢查。改到 `web/test/studio-widths.ts` 也要檢查 web 型別。共用的 `design/screens/README.md` 和 `web/test/screen-list.ts` 仍依四份路徑清單判斷。瀏覽器測試本身仍由 `checks-browser.yml` 決定。
 - **其餘情況怎麼分。** `typescript-parts` 分成三份，各在一台 runner 上跑。每一份跑 `worker/` 測試檔的三分之一：指令是 `worker/package.json` 的 `test` 加上參數 `--test-shard=<第幾份>/3`，Node 把測試檔照檔名排序，第 i 份分到排在第 i、i+3、i+6… 個的檔，所以每個檔恰好由一份跑（[Node 的 `--test-shard`](https://nodejs.org/docs/latest-v22.x/api/cli.html#--test-shard)）。原本同一個工作裡的其他檢查（四個套件的型別檢查，`protocol/`、`studio/`、`web/` 的測試）各寫在其中一份，在那一份的 `worker/` 測試之前跑。本機的 `pnpm test` 不變，還是一次跑全部
 - **少一份就不算通過。** `typescript` 是 `main` 要求的那個檢查，名稱不變。它等 `typescript-parts` 結束才跑，有一份失敗、被取消或被跳過，它就失敗，不會跟著被跳過。一份失敗時其他兩份照樣跑完（`fail-fast: false`），重跑時可以只重跑失敗的那一份
 - **兩個工作一起執行或跳過。** `typescript-parts` 和 `typescript` 讀同一個 `changes` 輸出。PR 或合併群組只要改到清單裡的檔，兩個工作就都執行。`changes` 失敗時，三份檢查照跑，由 `typescript` 回報結果。
