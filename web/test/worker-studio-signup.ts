@@ -23,8 +23,11 @@ async function tabsTo(page: Page, ...selectors: string[]): Promise<void> {
       await page.send("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
     }
     await page.waitForFocus(selector, "Tab reaches the next control");
-    await page.waitFor(`document.activeElement.matches(${JSON.stringify(selector)}) &&
-      getComputedStyle(document.activeElement).outlineStyle !== "none"`, `${selector} has visible focus`, 5000);
+    // A field of the shared components shows its focus as a ring (design/ui): on its frame (input-group), or on itself (textarea).
+    await page.waitFor(`document.activeElement.matches(${JSON.stringify(selector)}) && (() => {
+      const style = getComputedStyle(document.activeElement.closest('[data-slot="input-group"]') ?? document.activeElement);
+      return style.outlineStyle !== "none" || style.boxShadow !== "none";
+    })()`, `${selector} has visible focus`, 5000);
   }
 }
 

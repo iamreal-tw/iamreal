@@ -15,7 +15,7 @@ import { mailedCode, VARS } from "../../studio/test/harness.ts";
 import { FACE_HEIGHT, FACE_WIDTH } from "../../worker/src/face-list.ts";
 import { readPng } from "../../worker/src/png-read.ts";
 import { Canvas, png } from "../../worker/src/raster.ts";
-import { block } from "../../worker/test/copy.ts";
+import { block, copySection } from "../../worker/test/copy.ts";
 import { checkScreens } from "./screen-list.ts";
 import {
   ALICE, BOB, DESKTOP, HOST, PHONE, REVIEW_TIME, loads, register, saveAppearance, tabTools,
@@ -75,11 +75,11 @@ async function accounts(ctx: StudioBrowser) {
     // A wrong code first: the page says so, and no cookie is set.
     await page.type("#code", code === "000000" ? "000001" : "000000");
     await loads(page, () => page.clickButton("登入"));
-    check((await page.text(".problem")) === "驗證碼不正確或已經過期，請按「重新寄送驗證碼」。", `${which}: a wrong code is refused, and the page says so`, await page.text("main"));
+    check((await page.text('[role="alert"]')) === "驗證碼不正確或已經過期，請按「重新寄送驗證碼」。", `${which}: a wrong code is refused, and the page says so`, await page.text("main"));
     check((await sessionCookies()).length === 0, `${which}: no session's cookie after a wrong code`);
     if (which === "phone") await shot("studio-code-wrong-phone.png");
     if (which === "desktop") {
-      await baseline("code-error", { error: ".problem" });
+      await baseline("code-error", { error: '[role="alert"]' });
       await loads(page, () => page.click('form[action="/signup"] button'));
       code = await mailedCode(studio, who.email);
     }
@@ -1132,17 +1132,21 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
     await shotOf(`studio-review-designers-${which}.png`);
   }
   const disable = buttonOf("/admin/designers/disable", ALICE.email);
+  // 「審核頁：沒有改動」 is a subsection of 「審核頁」.
+  const unchanged = copySection("studio.md", "審核頁");
+  const NOT_CONFIRMED = unchanged.slice(unchanged.indexOf("\n### 審核頁：沒有改動")).split("\n").find(line => line.startsWith("請先勾選"))!;
+  check(NOT_CONFIRMED !== undefined, "the copy has the words of an unticked disable");
   await reviewer.click(disable);
-  await reviewer.waitFor("document.querySelector('#decision').open", "the irreversible decision opens");
+  await reviewer.waitFor("document.querySelector('#decision')?.dataset.state === 'open'", "the irreversible decision opens");
   const decision = await reviewer.text("#decision");
   const consequences = block("studio.md", "設計師帳號處理", 2).slice(0, 4);
   check(decision.includes(ALICE.email) && consequences.every(line => decision.includes(line)), "the dialog names the target and explains every consequence");
   await reviewer.click("#decision button[type=submit]");
-  check(await reviewer.eval<boolean>("document.querySelector('#decision input').validity.valueMissing"), "disabling requires explicit confirmation");
-  await reviewer.click("#decision input");
+  check(await reviewer.eval<boolean>("document.querySelector('#decision [role=checkbox]').getAttribute('aria-invalid') === 'true' && document.querySelector('#decision [role=status]').innerText === " + JSON.stringify(NOT_CONFIRMED)), "disabling requires explicit confirmation");
+  await reviewer.click("#decision [role=checkbox]");
   await reviewer.click("#decision button[type=submit]");
   await reviewer.waitFor("document.querySelector('main').innerText.includes('設計師帳號：1 個。已停用的帳號：1 個。')", "the account leaves the list after disabling");
-  check(await reviewer.eval<boolean>("document.scripts.length === 1 && document.scripts[0].getAttribute('src') === '/admin/review.js' && document.cookie === ''"), "the list uses only the local review script with no readable cookie");
+  check(await reviewer.eval<boolean>("[...document.scripts].filter(s => s.type !== 'application/json').map(s => s.getAttribute('src')).join() === '/admin/review.js' && document.cookie === ''"), "the list runs only the local review script, with no readable cookie");
   await page.goto(`${ORIGIN}/`);
   check((await here()) === `${ORIGIN}/login`, "the disabled designer's session is over", await here());
   await page.type("#email", ALICE.email);
