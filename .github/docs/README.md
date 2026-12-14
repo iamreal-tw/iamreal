@@ -104,7 +104,7 @@
 **PR 按路徑選必要檢查，合併佇列只跑 `changes`，合併後全跑**（#206、#1379、#1652）。只改文件的 PR 不必等 `android` 的 11 分鐘（2026-11-20 量的，[#203](https://github.com/iamreal-tw/iamreal/issues/203)）。必要檢查不能用 `paths`：被 `paths` 濾掉的工作流程不回報檢查，PR 會停在「Pending」（上面的限制）。所以 `checks.yml` 每次都跑，由裡面的 `changes` 工作決定四個必要檢查各自跑不跑：
 
 - **只有 PR 要比對路徑。** `actions/checkout` 用 `fetch-depth: 0` 取完整歷史，再由 [`changed-paths.sh`](../workflows/changed-paths.sh) 比對 PR 的頭和共同祖先（`git diff BASE...HEAD`），改名的檔新舊名字都算。
-- **合併佇列只跑 `changes`。** `merge_group` 直接對四項輸出 `false`，不重跑建置和測試。兩張 PR 合在一起才出現的錯誤，可能到合併後的完整驗證才會發現。完整驗證仍四項全跑。見[合併佇列](merge-queue.md)。
+- **合併佇列只跑 `changes`。** `merge_group` 直接對四項輸出 `false`，不重跑建置和測試。兩張 PR 合在一起才出現的錯誤，可能到合併後的完整驗證才會發現。完整驗證仍四項全跑。見[合併佇列](./merge-queue.md)。
 - **四個必要檢查怎麼決定。** 工作的 `if` 以 `always()` 開頭，只有 `changes` 成功且該項輸出是 `false` 才跳過。GitHub 把被條件跳過的工作算作通過，PR 和合併佇列仍收到 ruleset 等的檢查結果。checkout 失敗、PR 缺少任一端的 SHA 或 diff 失敗時，`changes` 失敗，四項都執行各自的檢查，即使先前已寫出部分結果。成功的 `changes` 若缺少某個輸出，該項也照跑。分類步驟不得設定 `continue-on-error`，讓腳本失敗會傳到下游。[Handling skipped but required checks](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks#handling-skipped-but-required-checks)
 - **只改設計師後台或管理後台專用檔案（#1611）。** PR 至少改一個檔，而且每個檔都在 `STUDIO_FILES` 或 `ADMIN_FILES`（`worker/test/workflows.ts` 和 `checks.yml`），才只跑相關檢查。兩份清單逐檔列，新增的檔不自動算進去。改名的任一端、共用程式、套件設定或其他檔只要有一個在清單外，就照原來四份路徑清單判斷。所有改動都在兩份清單涵蓋的範圍內時，`go`、`device-core`、`android` 由工作自己的條件跳過，`typescript` 仍等三份都成功。這類改動若弄壞 Android、Go 或其他專案的測試，要到合併後推到 main 才會發現。
 - **到哪裡看判斷結果。** 跑或跳過的原因印在 `changes` 的紀錄。檔名裡可印的 ASCII 以外的字元（包括換行）一律換成 `?`，避免檔名在紀錄中插入一行 workflow command。

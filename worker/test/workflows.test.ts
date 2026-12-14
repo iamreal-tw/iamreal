@@ -3814,9 +3814,6 @@ test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and 
     const pr = run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: head });
     assert.equal(pr.status, 0, `${what}: ${pr.log}`);
     assert.deepEqual(pr.outputs, Object.fromEntries(ALL.map((c) => [c, String(runs.includes(c))])), `${what}: ${pr.log}`);
-    const group = run({ EVENT_NAME: "merge_group", BASE_SHA: fork, HEAD_SHA: head });
-    assert.equal(group.status, 0, `${what}: ${group.log}`);
-    assert.deepEqual(group.outputs, every("false"), `${what}: ${group.log}`);
     // The rules' own reading of the lists says the same.
     const changed = execFileSync("git", ["diff", "--name-only", "--no-renames", "-z", `${base}...${head}`], { cwd: repo, env: gitEnv, encoding: "utf8" }).split("\0").filter(Boolean);
     assert.deepEqual(
@@ -3842,7 +3839,6 @@ test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and 
     const result = run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: tip });
     assert.equal(result.status, 0, result.log);
     assert.deepEqual(result.outputs, { ...every("false"), typescript: "true", backoffice: scope, "backoffice-web": String(files.some((file) => file.startsWith("web/"))) }, result.log);
-    assert.deepEqual(run({ EVENT_NAME: "merge_group", BASE_SHA: fork, HEAD_SHA: tip }).outputs, every("false"));
     assert.deepEqual(run({ EVENT_NAME: "push", BASE_SHA: fork, HEAD_SHA: tip }).outputs, every("true"));
   }
 
@@ -3866,6 +3862,11 @@ test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and 
   git("clean", "--quiet", "-fd");
   head = fork;
 
+  // Even with endpoints and both known and unknown paths, the queue skips
+  // all four jobs. Full verification of the same change runs them all.
+  const group = run({ EVENT_NAME: "merge_group", BASE_SHA: base, HEAD_SHA: oddHead });
+  assert.equal(group.status, 0, group.log);
+  assert.deepEqual(group.outputs, every("false"), group.log);
   const candidate = { EVENT_NAME: "candidate", BASE_SHA: base, HEAD_SHA: oddHead };
   assert.deepEqual(run(candidate).outputs, every("true"));
   assert.deepEqual(run(candidate, listsOfTheChangesJob(I, [IOS_REVERSE_TESTS])).outputs, { [IOS_REVERSE_TESTS]: "true" });
