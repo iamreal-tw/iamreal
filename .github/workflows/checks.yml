@@ -366,13 +366,13 @@ jobs:
         working-directory: studio
         env:
           SHARD: ${{ matrix.shard }}
-        run: node --experimental-strip-types --test --test-shard="$SHARD" test/*.test.ts
+        run: node --experimental-strip-types --import iamreal-ui/jsx.ts --test --test-shard="$SHARD" test/*.test.ts
       - name: Studio contracts for admin changes
         if: env.BACKOFFICE != '' && env.BACKOFFICE == 'admin' && matrix.shard != 'studio'
         working-directory: studio
         env:
           SHARD: ${{ matrix.shard }}
-        run: node --experimental-strip-types --test --test-shard="$SHARD" test/apart.test.ts test/copy.test.ts test/face-contract.test.ts test/imports.test.ts test/listing.test.ts test/publish.test.ts test/review.test.ts test/studio-hold.test.ts
+        run: node --experimental-strip-types --import iamreal-ui/jsx.ts --test --test-shard="$SHARD" test/apart.test.ts test/copy.test.ts test/face-contract.test.ts test/imports.test.ts test/listing.test.ts test/publish.test.ts test/review.test.ts test/studio-hold.test.ts
       - name: Worker contracts for both backoffices
         if: env.BACKOFFICE != '' && matrix.shard != 'studio'
         working-directory: worker

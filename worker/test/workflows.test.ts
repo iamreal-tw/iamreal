@@ -2901,8 +2901,9 @@ test("only a successful backoffice classification narrows the TypeScript parts (
     "env.BACKOFFICE != '' && matrix.shard != 'studio'",
     "env.BACKOFFICE != '' && env.BACKOFFICE != 'studio' && matrix.shard != 'studio'",
   ]);
-  // worker/'s pages are JSX: its tests load .tsx with design/ui's loader (design/ui/jsx.ts); the studio's have none.
-  const shardIn = (dir: string) => `node --experimental-strip-types ${dir === "worker" ? "--import iamreal-ui/jsx.ts " : ""}--test --test-shard="$SHARD" `;
+  // worker/'s pages and the admin's frame, which the studio's review pages are in too, are JSX: the tests of both load
+  // .tsx with design/ui's loader (design/ui/jsx.ts).
+  const shardIn = (_dir: string) => 'node --experimental-strip-types --import iamreal-ui/jsx.ts --test --test-shard="$SHARD" ';
   assert.equal(tests[0]!.run, shardIn("studio") + "test/*.test.ts");
   const [studio, shared, admin] = tests.slice(1).map((step) => {
     const shard = shardIn(step["working-directory"]!);
