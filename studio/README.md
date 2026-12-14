@@ -481,7 +481,7 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 | GitHub 的 Actions secrets | `CLOUDFLARE_API_TOKEN_STUDIO_TEST`：上面那一把。`CLOUDFLARE_ACCOUNT_ID` 已經有了 | 同上 | 2026-12-05 |
 | Email Service | 登記寄件的網域 `studio.iamreal.tw`。它加了六筆 DNS 紀錄，都在 `studio.iamreal.tw` 底下：`cf-bounce.studio.iamreal.tw` 的三筆 MX 和 SPF、`cf-bounce._domainkey.studio.iamreal.tw` 的 DKIM、`_dmarc.studio.iamreal.tw` 的 DMARC；`iamreal.tw` 本身的 MX、SPF、DMARC 沒有變（[Domains](https://developers.cloudflare.com/email-service/configuration/domains/)）。Message preview 預設打開，留著（規格 #764 Further Notes） | `MAIL` 的寄件地址要在登記過的網域上。測試環境的後台也從這個網域寄 | 2026-12-05 |
 | Zero Trust → Access | 一個 self-hosted 應用程式，**審核頁自己的，不加進管理後台的那一個**（[為什麼](#為什麼審核頁要自己的-access-應用程式)）：只涵蓋 `test-studio.iamreal.tw` 的路徑 `admin`（設計師的註冊、登入頁不在 Access 後面）；一次性密碼登入；policy 是 Allow、Include 維護者的 email，和管理後台同一份名單；不發 service token。它的 AUD（Application Audience Tag）寫在 `wrangler.jsonc` 測試環境的 `vars.REVIEW.aud`；`team_domain` 和 `worker/wrangler.jsonc` 的 `ADMIN.team_domain` 相同，`notify_to` 是維護者的信箱。重建應用程式會換 AUD，要走 PR 改設定檔 | 審核頁。沒有 `REVIEW` 之前，`/admin/` 底下一律 `404`，也不寄通知信 | 2026-12-05 |
-| 測試網站的管理後台 →「分類和排列」 | 依[上架](#上架)最後一點核對並開放投稿題材 | 送審、上架及重新上架都需要仍開放的題材 | 在編輯和審核頁核對開放的選項 |
+| 測試網站的管理後台 →「分類和排列」 | 依[上架](#上架)最後一點核對並開放投稿題材 | 送審和上架都需要仍開放的題材 | 在編輯和審核頁核對開放的選項 |
 | 部署之後 | 在 `https://test-studio.iamreal.tw/signup` 用自己的信箱註冊一次，確認收得到信、登得進去；順便在儀表板看寄送紀錄留多久（上面「還沒對過的」） | | 還沒做 |
 
 正式環境上線時照同一份再做一次，名稱換成正式的：Worker、自訂網域 `studio.iamreal.tw`、它自己的一把權杖（只放在 GitHub 的 `production` environment，ADR-0029）。寄件的網域兩個環境共用，不用再登記。審核頁的 Access 應用程式正式環境另建一個，只涵蓋 `studio.iamreal.tw` 的路徑 `admin`。
