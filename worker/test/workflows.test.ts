@@ -204,6 +204,7 @@ const COMMENT_PERMISSIONS = "    permissions:\n      pull-requests: write\n";
 const CHANGES: Record<string, Change[]> = {
   "pair also triggered by push": [replace(PAIR, "on:\n", "on:\n  push:\n")],
   "pair accepts another named workflow": [replace(PAIR, "- Verify main", "- checks")],
+  "upstream rerun replaces a waiting deployment": [replace(PAIR, " && github.event.workflow_run.run_attempt == 1", "")],
   "cancelled notification replaces a waiting deployment": [replace(PAIR, "format('skip-deploy-{0}', github.run_id)", "'deploy-verified-test'")],
   "pair interrupted by the next run": [replace(PAIR, "cancel-in-progress: false", "cancel-in-progress: true")],
   "pair sends HEAD to a site": [replace(PAIR, "verified_sha: ${{ needs.plan.outputs.sha }}", "verified_sha: ${{ github.sha }}")],

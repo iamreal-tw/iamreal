@@ -801,7 +801,7 @@ function observe(site: TestSite, needs: string[]): YamlMap {
   };
 }
 
-const deployEligible = "github.repository == 'iamreal-tw/iamreal' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')";
+const deployEligible = "github.repository == 'iamreal-tw/iamreal' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.run_attempt == 1))";
 const deployGroup = "${{ " + deployEligible + " && 'deploy-verified-test' || format('skip-deploy-{0}', github.run_id) }}";
 const pairedJobs: YamlMap = {
   plan: {
