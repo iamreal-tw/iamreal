@@ -77,7 +77,7 @@ export function Foot() {
   </footer>;
 }
 
-/** The whole document of a page: its head, then the navigation bar, its content and the foot . */
+/** The whole document of a page: its head, then the navigation bar, its content and the foot. */
 export async function layout(site: Site, d: Document): Promise<string> {
   const test = site.testProofLogClearedOn;
   const image = d.image ?? { path: OG_IMAGE_PATH, alt: OG_IMAGE_ALT };

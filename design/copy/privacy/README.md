@@ -45,7 +45,7 @@
 要加一段、刪一段或換順序，後面各段的編號都會變，一起改的有：
 
 - 這裡和 `worker/src/pages/privacy/` 的檔名、檔案第一行的編號，下面的「順序」和六個告知事項的段號
-- `worker/src/pages/privacy.ts` 的順序，`worker/test/privacy-page.test.ts` 裡的段數和段號
+- `worker/src/pages/privacy.tsx` 的順序，`worker/test/privacy-page.test.ts` 裡的段數和段號
 - 其他文件和程式的註解裡寫的「第 N 段」
 
 「你的權利，和本說明的修改」的「修改紀錄」連到這個目錄在 GitHub 上的紀錄。拆成一段一個檔（2026-12-02，[#858](https://github.com/iamreal-tw/iamreal/issues/858)）以前的紀錄，在[原本那一個檔的紀錄](https://github.com/iamreal-tw/iamreal/commits/main/design/copy/privacy.md)。
@@ -56,7 +56,7 @@
 最後修改：2026-12-13
 ```
 
-這個目錄最後一次合併進 `main` 的日期。在這個目錄裡，日期只寫在這一行，`01-opening.md` 寫 `〈最後修改〉` 的地方就是放這一行。改日期時，`worker/src/pages/privacy.ts` 的 `UPDATED` 一起改。兩個 PR 改成不同的日期而衝突時，留比較晚的那一個。
+這個目錄最後一次合併進 `main` 的日期。在這個目錄裡，日期只寫在這一行，`01-opening.md` 寫 `〈最後修改〉` 的地方就是放這一行。改日期時，`worker/src/pages/privacy.tsx` 的 `UPDATED` 一起改。兩個 PR 改成不同的日期而衝突時，留比較晚的那一個。
 
 ## 順序
 

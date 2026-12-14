@@ -1,8 +1,8 @@
-// What every page of the visitors has: the document around its content, and
-// on a test log the mark above everything else (design/copy/test-site.md).
-// The document itself, with the navigation bar and the foot, is written by
-// site-frame.tsx; this file has what the pages and the scripts read without
-// JSX.
+// What the pages of the visitors share and the scripts read too, without JSX:
+// the paths of the files every page links to, what a page gives the frame
+// (Document), and the mark of a test log (design/copy/test-site.md). The
+// document around a page's content, with the navigation bar and the foot, is
+// written by site-frame.tsx.
 import { Html, html } from "./html.ts";
 
 /** Where the style sheet is served, and what the pages link to. */

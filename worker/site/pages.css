@@ -741,7 +741,7 @@ body.proof_log .download a + a {
 
 /* A drawn avatar (design/DESIGN.md, 插圖): a circle with the shape of a person in it, a head over shoulders, no
    face. Grey where one account is drawn by itself (the profiles, @alice); in a thread each account has a colour of
-   its own, the person in it and a lighter one behind (sketch.ts, `avatar`): ten of them, none the red of what can be
+   its own, the person in it and a lighter one behind (sketch.tsx, `Avatar`): ten of them, none the red of what can be
    pressed nor the blue-green of the card. Which colour an account has says nothing of it: an account with a card and
    one without are drawn from the same ten. */
 .avatar {
@@ -1121,7 +1121,7 @@ body.home .tally {
 }
 
 /* Without the deck's script (site/deck.js): the first three cards fanned out, the rest and the empty card not shown. */
-/* The empty card's button has the margin of a main button (.button). */
+/* The empty card's button: the margin of a main button. */
 body.home .fan .next a {
   margin: 4px 0 2px;
 }
@@ -1356,7 +1356,7 @@ body.home .get .draw {
   background: var(--soft);
 }
 
-/* 1: a hand holds a phone with NFC on its screen, the red citizen digital certificate behind it, the arcs of the reading over the card (home.ts, CARD_PHONE). The drawing is as wide as the panel; the sleeve runs on past the drawing, and the panel cuts it off. */
+/* 1: a hand holds a phone with NFC on its screen, the red citizen digital certificate behind it, the arcs of the reading over the card (home.tsx, CARD_PHONE). The drawing is as wide as the panel; the sleeve runs on past the drawing, and the panel cuts it off. */
 body.home .get .draw.card-phone {
   overflow: hidden;
 }
@@ -3808,7 +3808,7 @@ body.check .sketch mark {
 
 /* The pictures of hanging a proof, of how to check a proof and of how it works ---- */
 
-/* A picture (src/pages/sketch.ts): a rounded panel on the soft grey, its title a small line in the secondary colour. Ink, text, secondary, line and soft only, and on hanging a proof raspberry where to press (below); on how it works the citizen certificate card (body.how, below). */
+/* A picture (src/pages/sketch.tsx): a rounded panel on the soft grey, its title a small line in the secondary colour. Ink, text, secondary, line and soft only, and on hanging a proof raspberry where to press (below); on how it works the citizen certificate card (body.how, below). */
 body.check .sketch,
 body.hang .sketch,
 body.how .sketch {
@@ -4308,7 +4308,7 @@ body.proof .face-credit {
 
 /* Why a proof (/why: why.md; design/DESIGN.md; design/screens/why-desktop.png, why-phone.png) ---------------------
 
-   Of the home page's layer, with rules of its own (src/pages/why.ts). Three sections as wide as the site, a line
+   Of the home page's layer, with rules of its own (src/pages/why.tsx). Three sections as wide as the site, a line
    between them: why, the words on the left and the example post on the right; the one sentence of what we need; what we
    can change together, the same thread drawn three times, the two boxes, the closing lines and the button. */
 body.why-page main {
