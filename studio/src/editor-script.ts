@@ -646,7 +646,7 @@ if (document.querySelector("#work-editor")) {
     if (target === submit) submit.requestSubmit();
     else location.assign(target.href);
   }
-  document.querySelector("[data-back]").addEventListener("click", leave);
+  for (const link of document.querySelectorAll("[data-back], [data-leave]")) link.addEventListener("click", leave);
   if (!confirmation) submit.addEventListener("submit", leave);
   if (edit !== savedEdit) {
     retry.hidden = false;

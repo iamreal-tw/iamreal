@@ -3,7 +3,7 @@ import { threadsFormat } from "../../worker/src/face-list.ts";
 import { type Html, html } from "../../worker/src/pages/html.ts";
 import { CONFIRM_BUTTON, CONFIRM_FORM, CONFIRM_POPOVER, QUIET_BUTTON } from "./controls.tsx";
 import type { FaceProof, OfferingNow } from "../../worker/src/studio-listing.ts";
-import { page } from "./pages.ts";
+import { HOME_MARK, page } from "./pages.ts";
 import { minuteOf } from "./review/pages.ts";
 import { addressesOf, type StudioSetting } from "./setting.ts";
 import type { Work } from "./work.ts";
@@ -99,6 +99,7 @@ ${offering(work, details)}
 export function listedWorkPage(setting: StudioSetting, work: ListedWork, details: Details): string {
   const { owner, designer, active, latest } = details;
   return page(setting, work.name, html`<header class="work-toolbar listed-toolbar">
+${HOME_MARK}
 <div class="work-identity">
 <a href="${details.returnAddress}#work-${work.id}">回到設計師後台</a>
 <h1>${work.name}</h1>

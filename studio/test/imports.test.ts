@@ -15,6 +15,7 @@ const ALLOWED = [
   "worker/src/face-list.ts",
   "worker/src/face-shade.ts",
   "worker/src/pages/card-image.ts",
+  "worker/src/pages/logo.ts",
   "worker/src/pages/proof-card.ts",
   "worker/src/png-read.ts",
   "worker/src/raster.ts",

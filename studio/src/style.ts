@@ -104,9 +104,16 @@ textarea:focus-visible {
 /* The bar on top, and the column under it. */
 .bar { border-bottom: 1px solid var(--line); }
 .bar-in, main { max-width: calc(var(--measure) + 2 * var(--gutter)); margin: 0 auto; padding: 0 var(--gutter); }
-.bar-in { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding-top: 12px; padding-bottom: 12px; }
+.bar-in { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding-top: 12px; padding-bottom: 12px; }
 .bar-in > a { color: var(--ink); font-weight: var(--weight-heading); text-decoration: none; }
 .bar-in > a:hover { color: var(--ink); text-decoration: underline; }
+/* The main site's mark (worker/src/pages/logo.ts) in its colours, before the bar's words or alone on a work's toolbar. */
+.bar-in > .home { display: inline-flex; align-items: center; gap: 10px; }
+.home-mark { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: var(--min-target); min-height: var(--min-target); }
+:is(.home, .home-mark) .logo { width: 30px; height: 30px; flex: none; }
+:is(.home, .home-mark) .logo-card-body { fill: var(--you); }
+:is(.home, .home-mark) .logo-chip { fill: var(--bg); }
+:is(.home, .home-mark) .logo-island-body { fill: var(--ink); stroke: var(--bg); }
 .host { color: var(--mute); font-family: var(--font-mono); font-size: var(--size-small); }
 main { padding-top: 32px; padding-bottom: 64px; }
 

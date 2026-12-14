@@ -16,7 +16,7 @@ import { BATCH_UPLOAD_COPY as BATCH } from "./batch-upload-copy.ts";
 import { holdNotice } from "./hold-notice.ts";
 import { GUIDELINE_RULES } from "./guidelines.ts";
 import { PREVIEW_FACES } from "./guidelines-picture.ts";
-import { GUIDELINES_LINK, page } from "./pages.ts";
+import { GUIDELINES_LINK, HOME_MARK, page } from "./pages.ts";
 import { minuteOf } from "./review/pages.ts";
 import { faceOf, previewFrames } from "./picture.ts";
 import { SOURCE_IMAGE_COPY } from "./source-image-script.ts";
@@ -676,6 +676,7 @@ export function workPage(
     setting,
     nameOf(work),
     html`<header class="work-toolbar">
+${HOME_MARK}
 <div class="work-identity">
 ${editable ? html`<a href="/#work-${work.id}" data-back>回到作品管理</a>` : html`<a href="/">回到設計師後台</a>`}
 <h1>${nameOf(work)}</h1>

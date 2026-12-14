@@ -11,7 +11,7 @@ import { NAME_MOST } from "../../worker/src/face-list.ts";
 import { CHECK_ACCOUNTS, checkWords } from "../../worker/src/face-check.ts";
 import { proofCard } from "../../worker/src/pages/proof-card.ts";
 import { fromReact, raw } from "../../worker/src/pages/react.ts";
-import { page } from "./pages.ts";
+import { HOME_MARK, page } from "./pages.ts";
 import { faceOf } from "./picture.ts";
 import type { StudioSetting } from "./setting.ts";
 import { subjectBoxes } from "./subject-boxes.ts";
@@ -63,6 +63,7 @@ export async function submitPage(setting: StudioSetting, work: Work, problem: Wo
   const changed = publish && !typed && (problem === "changed" || problem === "missing");
   const body = await fromReact(<>
     <header className="work-toolbar">
+      {raw(HOME_MARK)}
       <div className="work-identity">
         <a href={`/works/${work.id}`} data-back="">回到畫布</a>
         <h1>{title}</h1>
