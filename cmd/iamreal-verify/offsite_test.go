@@ -908,12 +908,14 @@ func TestDownloadLegacySnapshot(t *testing.T) {
 	}
 }
 
-// claimedCount is the largest count the protocol allows: a source can claim
-// it without serving a single record file.
-const claimedCount uint64 = verifier.MaxSeq
+// claimedCount is a count a source can claim without serving a single record
+// file. Listing its million record files up front allocates about 430 MiB, so a
+// regression fails the budget instead of exhausting memory as the largest
+// count would.
+const claimedCount uint64 = 100_000_000
 
-// claimedCountBudget bounds what a run may allocate before it reaches the
-// first record file the claimed count needs.
+// claimedCountBudget bounds what a run may allocate when a claimed count must
+// not size its work.
 const claimedCountBudget = 16 << 20
 
 func allocated(run func()) uint64 {
