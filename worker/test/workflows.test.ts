@@ -3344,17 +3344,15 @@ test("the paths of checks-ios.yml hold every file of the repository the iOS test
   assert.deepEqual([...read].filter((p) => !matchesPaths(IOS_PATHS, p)), []);
 });
 
-test("the iOS main push filter covers the fake backend and proof mask runners' relative imports (#1034)", () => {
-  const queue = ["web/test/app-backend.ts", "ios/test-proof-randomness.mjs", "web/test/verify-ios-proofs.ts"];
+/** Follow literal relative imports, including import("..."), without running the modules. */
+function relativeModules(entries: readonly string[]): Set<string> {
+  const queue = [...entries];
   const seen = new Set<string>();
   while (queue.length > 0) {
     const path = queue.pop()!;
     if (seen.has(path)) continue;
     seen.add(path);
     const absolute = join(REPO, path);
-    // These modules run in Node before the Worker starts. The Worker itself
-    // also bundles the visitor and admin routes, whose isolated responses
-    // aren't exercised by the iOS tests.
     const source = readFileSync(absolute, "utf8").replace(/^import type\b[^;]+;/gm, "");
     for (const specifier of namesIn(source).specifiers) {
       if (!specifier.startsWith(".")) continue;
@@ -3362,6 +3360,14 @@ test("the iOS main push filter covers the fake backend and proof mask runners' r
       if (existsSync(imported) && statSync(imported).isFile()) queue.push(relative(REPO, imported));
     }
   }
+  return seen;
+}
+
+test("the iOS main push filter covers the fake backend and proof mask runners' relative imports (#1034)", () => {
+  // These modules run in Node before the Worker starts. The Worker itself
+  // also bundles the visitor and admin routes, whose isolated responses
+  // aren't exercised by the iOS tests.
+  const seen = relativeModules(["web/test/app-backend.ts", "ios/test-proof-randomness.mjs", "web/test/verify-ios-proofs.ts"]);
   assert.deepEqual([...seen].filter((path) => !matchesPaths(IOS_PUSH_PATHS, path)).sort(), []);
   for (const path of ["worker/test/harness.ts", "worker/scripts/deploy.ts", "web/test/fixtures/native-proof-randomness.mjs"]) {
     assert.ok(seen.has(path), `the import scan reached ${path}`);
@@ -3748,7 +3754,8 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     ["inside to outside", [move("worker/src/admin/frame.ts", "worker/src/visitor.ts")], ["go", "typescript"]],
     ["outside to inside", [move("crl/old.go", "studio/src/account.ts")], ["go", "typescript"]],
     ...[
-      "worker/src/slot-json.ts", "worker/src/card-table.ts", "worker/src/local-cache.ts",
+      "worker/src/slot-json.ts", "worker/src/card-table.ts", "worker/src/local-cache.ts", "worker/src/headers.ts",
+      "worker/scripts/deploy-environment.ts", "worker/test/native-container.ts",
       "worker/scripts/deploy-build-checks.ts", "worker/scripts/face-css.ts",
       "worker/scripts/issuers-in-spec.ts", "worker/scripts/proof-page.ts",
       "worker/site/_headers", "worker/tsconfig.json",
@@ -4128,6 +4135,24 @@ test("the go check runs when anything it uses changes: every directory with a Go
     [...dirs, ...named].filter((p) => !holds(list, p)),
     [],
   );
+});
+
+test("the Go path list covers the Container build and tests' relative imports (#1398)", () => {
+  const scripts = stepsOf(C, "go-container").flatMap(step => step.run?.match(/\bworker\/[\w/-]+\.ts\b/g) ?? []);
+  const shell = readFileSync(join(WORKER_DIR, "test/check-container.sh"), "utf8");
+  const tests = shell.match(/^for test in ([\w -]+); do$/m);
+  assert.ok(tests, "read the test loop in check-container.sh");
+  const seen = relativeModules([
+    ...scripts,
+    ...tests[1]!.split(/\s+/).map(name => `worker/test/${name}.test.ts`),
+    // Wrangler bundles these entry points in test/build.ts.
+    "worker/test-build/index.ts", "worker/test-build/target.ts",
+  ]);
+  for (const path of ["worker/scripts/build-container.ts", "worker/test/container-capacity-fixture.ts",
+    "worker/test/harness.ts", "worker/src/headers.ts", "worker/test/native-container.ts"]) {
+    assert.ok(seen.has(path), `the import scan reached ${path}`);
+  }
+  assert.deepEqual([...seen].filter(path => !matchesPaths(CHECK_PATHS.go!, path)).sort(), []);
 });
 
 test("every check that runs pnpm install at the root runs when a package of the workspace changes its package.json: pnpm compares the lockfile with each", () => {
