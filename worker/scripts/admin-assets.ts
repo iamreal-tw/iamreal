@@ -24,9 +24,9 @@ function output(file: string, bytes: string): void {
   }
 }
 
-/** The admin's own files that write classes: the frame and the pages here. */
+/** The admin's own files that write classes: the frame, the feedback workspace's elements and the pages here. */
 export function adminSources(): string[] {
-  return [join(dir, "..", "src", "admin", "frame.tsx"), ...readdirSync(dir).filter((f) => /\.tsx?$/.test(f)).map((f) => join(dir, f))];
+  return [join(dir, "..", "src", "admin", "frame.tsx"), join(dir, "..", "src", "admin", "feedback-workspace.tsx"), ...readdirSync(dir).filter((f) => /\.tsx?$/.test(f)).map((f) => join(dir, f))];
 }
 
 /** The admin's utilities: the classes of its own files and of the shared components they import. */
@@ -45,7 +45,7 @@ function previewCss() {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   for (const [name, source] of [["account", "accounts"], ["face", "faces"], ["arrangement", "arrangements"], ["feedback", "feedback"]] as const) {
-    const entry = join(dir, source + (name === "feedback" ? ".ts" : ".tsx"));
+    const entry = join(dir, source + ".tsx");
     const result = await build({
       entryPoints: [entry], bundle: true, write: false, minify: true, jsx: "automatic",
       target: "es2022", define: { "process.env.NODE_ENV": '"production"' },

@@ -293,7 +293,7 @@ try {
       // The buttons of a row are as large as a finger needs on a phone, and the link beside them has room for the text.
       if (one[3] === "list" || one[3] === "overview") {
         const least = await page.eval<{ button: number; text: number }>(`({
-          button: Math.min(...[...document.querySelectorAll(".mark button, .tick")].map((b) => Math.min(b.getBoundingClientRect().height, b.getBoundingClientRect().width))),
+          button: Math.min(...[...document.querySelectorAll(".mark button, .marking button, .tick")].map((b) => Math.min(b.getBoundingClientRect().height, b.getBoundingClientRect().width))),
           text: Math.min(...[...document.querySelectorAll("ol.rows .facts")].map((f) => f.getBoundingClientRect().width)),
         })`);
         check(least.button >= (w === PHONE ? 44 : 34) && least.text >= 200, `${which}: ${one[0]} has rows that can be pressed and read`, JSON.stringify(least));
@@ -355,7 +355,7 @@ try {
   const shown = (selector: string, phrase: string) => page.waitFor(`document.querySelector(${JSON.stringify(selector)})?.textContent.includes(${JSON.stringify(phrase)})`, phrase, 5000);
   const saved = () => shown("#feedback-save-status", feedbackCopy[20]!);
   const state = (id: string) => (worker.connectionLog()).then(entries => entries.find(o => o.key.endsWith(`/${id}/state.json`))?.entry);
-  const issueInput = 'input[name="issue"]';
+  const issueInput = "#issue";
   const hasDraft = () => page.eval<boolean>('!window.dispatchEvent(new Event("beforeunload", {cancelable: true}))');
 
   // Desktop: open with the keyboard, keep the list and its scroll position, and zoom within the workspace.
@@ -366,10 +366,10 @@ try {
   await caseReady(name);
   check(await page.eval('document.activeElement.id === "feedback-case" && document.querySelector("#feedback-list").getClientRects().length > 0'), "desktop: both panes present and focus moves to the detail");
   await page.click('a[data-zoom]');
-  await page.waitFor('document.querySelector("#feedback-image[open] img")?.naturalWidth === 390', "screenshot zoomed", 5000);
+  await page.waitFor('document.querySelector("#feedback-image img")?.naturalWidth === 390', "screenshot zoomed", 5000);
   await shot("feedback-zoom-desktop.png");
   await keyPress("Escape", 27);
-  check(await page.eval('!document.querySelector("#feedback-image").open && document.activeElement.hasAttribute("data-zoom")'), "Escape closes zoom and restores focus");
+  await page.waitFor('!document.querySelector("#feedback-image") && document.activeElement.hasAttribute("data-zoom")', "Escape closes zoom and restores focus", 5000);
 
   // The copy operation is observed with a fake clipboard, so it only handles the case number.
   await page.eval('Object.defineProperty(navigator, "clipboard", { value: { writeText: async text => { window.copiedCase = text; } } })');
@@ -383,7 +383,7 @@ try {
   await page.click(row(spam[0]!));
   await caseReady(spam[0]!);
   check(await page.eval(`!document.querySelector(${JSON.stringify(issueInput)}).value`), "the other case has its own empty draft");
-  await page.click('input[name="replied"]');
+  await page.click("#replied");
   await saved();
   await page.click(row(name));
   await caseReady(name);
@@ -394,7 +394,7 @@ try {
   await saved();
   check(!await hasDraft(), "submitting the draft removes the leave reminder");
   check(await page.eval(`!!document.querySelector('.marks a[href$="/1542"]')`), "saved issue is a GitHub link");
-  await page.click('input[name="state"][value="done"]');
+  await page.click("#state-done");
   await shown("#feedback-detail", feedbackCopy[7]!);
   check(await page.eval(`location.pathname === ${JSON.stringify(feedbackPath)} && !document.querySelector(${JSON.stringify(row(name))})`), "changing state removes the row from the filter and keeps the detail");
   check(JSON.stringify(await state(name)) === JSON.stringify({ state: "done", issues: [1542], replied: false }), "state save preserves the first issue");
@@ -403,7 +403,7 @@ try {
   // A temporary write failure keeps the detail and the attempted operation can be retried.
   await worker.failConnectionLog(true);
   try {
-    await page.click('input[name="replied"]');
+    await page.click("#replied");
     await shown("#feedback-save-status", feedbackCopy[21]!);
     await shot("feedback-error-desktop.png");
   } finally {
@@ -411,7 +411,7 @@ try {
   }
   await page.click("#feedback-save-status button");
   await saved();
-  check(await page.eval('document.querySelector("input[name=replied]").checked'), "retry saves the reply mark");
+  check(await page.eval('document.querySelector("#replied").getAttribute("aria-checked") === "true"'), "retry saves the reply mark");
 
   await page.type(issueInput, "1543");
   await worker.failConnectionLog(true);
@@ -422,7 +422,7 @@ try {
     await worker.failConnectionLog(false);
   }
   await page.eval('window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }))');
-  check(await page.eval('!document.querySelector("input[name=issue]").value && !document.querySelector("#feedback-save-status button")') && !await hasDraft(), "leaving clears the unsent number and its retry even if the page is cached");
+  check(await page.eval('!document.querySelector("#issue").value && !document.querySelector("#feedback-save-status button")') && !await hasDraft(), "leaving clears the unsent number and its retry even if the page is cached");
 
   // A failed screenshot can be retried from the open dialog.
   await page.send("Network.setCacheDisabled", { cacheDisabled: true });
@@ -433,8 +433,8 @@ try {
   } finally {
     await worker.failConnectionLog(false);
   }
-  await page.click("#feedback-image div button");
-  await page.waitFor('document.querySelector("#feedback-image[open] img")?.naturalWidth === 390', "screenshot retry", 5000);
+  await page.click("#feedback-image .picture button");
+  await page.waitFor('document.querySelector("#feedback-image img")?.naturalWidth === 390', "screenshot retry", 5000);
   await page.send("Network.setCacheDisabled", { cacheDisabled: false });
   await keyPress("Escape", 27);
 
@@ -453,10 +453,10 @@ try {
   await page.click(row(name));
   await caseReady(name);
   await page.click("a[data-zoom]");
-  await page.waitFor('document.querySelector("#feedback-image").open', "phone screenshot opened", 5000);
+  await page.waitFor('!!document.querySelector("#feedback-image")', "phone screenshot opened", 5000);
   await page.eval("history.back()");
   await page.waitFor('!document.querySelector("#feedback-detail").dataset.name', "browser Back to the list", 5000);
-  check(await page.eval(`!document.querySelector("#feedback-image").open && document.activeElement.dataset.case === ${JSON.stringify(name)}`), "browser Back closes the screenshot and restores row focus");
+  await page.waitFor(`!document.querySelector("#feedback-image") && document.activeElement.dataset.case === ${JSON.stringify(name)}`, "browser Back closes the screenshot and restores row focus", 5000);
   await page.click(row(name));
   await caseReady(name);
 
@@ -465,14 +465,14 @@ try {
   await page.clickButton(feedbackCopy[24]!);
   check(await page.eval(`location.pathname === ${JSON.stringify(feedbackPath)}`), "early deletion requires the confirmation checkbox");
   await shot("feedback-delete-phone.png");
-  await page.click('input[name="confirm"]');
+  await page.click("#confirm-delete");
   await page.clickButton(feedbackCopy[24]!);
   await shown("#feedback-notice", feedbackCopy[26]!);
   check(await page.eval(`!document.querySelector(${JSON.stringify(row(name))}) && location.search === "?show=all"`), "deletion returns to the filtered list and removes the row");
   check(!(await worker.connectionLog()).some(o => o.key.startsWith(keyBase)), "the bucket holds nothing of the deleted case");
 
   // Existing batch and row actions still return to the list.
-  const ofName = (id: string): string => `ol.rows input[type="checkbox"][value="${id}"]`;
+  const ofName = (id: string): string => `ol.rows li:has(.row[data-case="${id}"]) [role="checkbox"]`;
   await page.clickButton("把勾選的標成不處理");
   await shown("#feedback-notice", feedbackCopy[35]!);
   await page.click(ofName(spam[0]!));
@@ -481,7 +481,7 @@ try {
   await page.clickButton("把勾選的標成不處理");
   await shown("#feedback-list .said", "2 份標成「不處理」。");
   await shot("list-marked-phone.png");
-  await page.click(`form.mark:has(input[value="${spam[0]}"]) button[value="pending"]`);
+  await page.click(`.marking[data-case="${spam[0]}"] button[value="pending"]`);
   await shown("#feedback-list .said", "1 份標成「待處理」。");
   const states = await Promise.all(spam.map(state));
   check(JSON.stringify(states) === JSON.stringify([{ state: "pending", issues: [], replied: true }, { state: "wontfix", issues: [], replied: false }]), "batch and single row actions keep other marks");
