@@ -118,7 +118,7 @@ test("changing the login email requires a fresh code and reports an old-address 
     assert.equal(await page.text(alert), invalidCode);
     assert.ok(await page.eval('document.querySelector("#code").getAttribute("aria-invalid") === "true"'));
     await baseline("account-email-expired", { error: alert });
-    await clickAndLoad(ctx, 'form[action="/account/email"] button.link');
+    await clickAndLoad(ctx, 'form[action="/account/email"] button[type=submit]');
     await verify(await readCode(second));
     assert.equal(await here(), ORIGIN + "/account");
     assert.match(await page.text("main"), /alice\.new@example\.com/);
