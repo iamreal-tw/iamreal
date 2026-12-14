@@ -20,7 +20,7 @@ const ALLOWED = [
   "worker/src/raster.ts",
   // Touch no binding.
   "worker/src/access-jwt.ts",
-  "worker/src/admin/frame.ts",
+  "worker/src/admin/frame.tsx",
   "worker/src/admin/style.ts",
   "worker/src/generated-id.ts",
   "worker/src/network.ts",

@@ -7,12 +7,12 @@
 // visitors' is read from the file: what the browser is sent is checked in
 // test/pages.test.ts.
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { faceCss } from "../scripts/face-css.ts";
 import { FONT_STYLE_FILE, siteCardCss } from "../scripts/site-files.ts";
-import { UI_CSS_END, UI_CSS_START, uiCss, withUiCss } from "../scripts/ui-css.ts";
+import { UI_CSS_END, UI_CSS_START, siteComponents, uiCss, withUiCss } from "../scripts/ui-css.ts";
 import grid from "../src/admin/face-assets.ts";
 import accounts from "../src/admin/account-assets.ts";
 import { ADMIN_CSS } from "../src/admin/style.ts";
@@ -37,18 +37,26 @@ test("the shared components' utilities are regenerated from design/ui", async ()
   assert.equal(withUiCss(site, await uiCss()), site);
 });
 
-test("every class the shared components write has a rule in the generated utilities", () => {
-  // A class list is a double-quoted literal with a space in it (design/ui/src); a class Tailwind does not know, or one
-  // whose theme value is missing, builds nothing and would leave the component without it.
-  const dir = join(WORKER_DIR, "..", "design", "ui", "src");
-  const classes = new Set(readdirSync(dir).filter((f) => /\.tsx?$/.test(f)).flatMap((f) =>
-    [...readFileSync(join(dir, f), "utf8").matchAll(/"([^"\n]*)"/g)].map((m) => m[1]!).filter((l) => l.includes(" ")).flatMap((l) => l.split(/\s+/)).filter(Boolean)));
+/**
+ * The classes of `files` (design/ui/src): a class list is a double-quoted literal with a space in it. A class Tailwind
+ * does not know, or one whose theme value is missing, builds nothing and would leave the component without it.
+ */
+export function classesOf(files: readonly string[]): Set<string> {
+  return new Set(files.flatMap((f) =>
+    [...readFileSync(f, "utf8").matchAll(/"([^"\n]*)"/g)].map((m) => m[1]!).filter((l) => l.includes(" ")).flatMap((l) => l.split(/\s+/)).filter(Boolean)));
+}
+
+/** The classes of `classes` that `block` has no rule for. */
+export const withoutRule = (classes: Iterable<string>, block: string): string[] =>
+  [...classes].filter((c) => !block.includes(`.${c.replace(/[^a-zA-Z0-9_-]/g, (ch) => `\\${ch}`)}`));
+
+test("every class the components of the visitors' pages write has a rule in the generated utilities", () => {
+  const classes = classesOf(siteComponents());
   assert.ok(classes.has("font-bold") && classes.has("focus-within:ring-halo"), "the check read the components");
-  const missing = [...classes].filter((c) => !generated.includes(`.${c.replace(/[^a-zA-Z0-9_-]/g, (ch) => `\\${ch}`)}`));
-  assert.deepEqual(missing, []);
+  assert.deepEqual(withoutRule(classes, generated), []);
 });
 
-test("the shared components' utilities take every colour and size from a token, and query only forced colours and hover", () => {
+test("the shared components' utilities take every colour and size from a token, and query only forced colours and the narrow layout", () => {
   // The theme (design/ui/src/theme.css) names the tokens; what else is set is Tailwind's own --tw- properties.
   const names = [...generated.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]!).filter((name) => !name.startsWith("--tw-"));
   assert.ok(names.includes("--ink") && names.includes("--frame"), "the check read the block");
@@ -57,7 +65,8 @@ test("the shared components' utilities take every colour and size from a token, 
   const queries = [...generated.matchAll(/@media\s*([^{]*)\{/g)].map((m) => m[1]!.trim());
   // No hover in a media query (design/ui/src/theme.css): a phone keeps a link :hover after a tap, and the page's a:hover
   // would show through a button made of a link.
-  assert.deepEqual([...new Set(queries)].sort(), ["(forced-colors: active)"]);
+  // The narrow layout is the one width a component asks (max-narrow:, design/ui/src/theme.css): below --breakpoint.
+  assert.deepEqual([...new Set(queries)].sort(), ["(forced-colors: active)", `(width < ${tokens["--breakpoint"]})`]);
   assert.ok(/\.hover\\:bg-primary-hover:hover\s*\{/.test(generated), "a hover is a plain :hover");
 });
 /** Each sheet, by what it is, and the names of the values it may set that are no token: the checks of the tokens are the same for both. */

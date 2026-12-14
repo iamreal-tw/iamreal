@@ -5982,6 +5982,9 @@ body.feedback .done {
 .min-h-12 {
   min-height: calc(4px * 12);
 }
+.min-h-\[34px\] {
+  min-height: 34px;
+}
 .min-w-0 {
   min-width: 0px;
 }
@@ -6024,6 +6027,9 @@ body.feedback .done {
 .border-input {
   border-color: var(--mute);
 }
+.border-line {
+  border-color: var(--line);
+}
 .bg-background {
   background-color: var(--bg);
 }
@@ -6041,6 +6047,9 @@ body.feedback .done {
 }
 .px-3 {
   padding-inline: calc(4px * 3);
+}
+.px-3\.5 {
+  padding-inline: calc(4px * 3.5);
 }
 .px-6 {
   padding-inline: calc(4px * 6);
@@ -6071,6 +6080,9 @@ body.feedback .done {
 }
 .text-base {
   font-size: 16px;
+}
+.text-sm {
+  font-size: 14px;
 }
 .leading-\[1\.3\] {
   --tw-leading: 1.3;
@@ -6164,6 +6176,11 @@ body.feedback .done {
 }
 .aria-disabled\:text-muted-foreground[aria-disabled="true"] {
   color: var(--mute);
+}
+@media (width < 760px) {
+  .max-narrow\:min-h-\(--min-target\) {
+    min-height: var(--min-target);
+  }
 }
 @property --tw-border-style {
   syntax: "*";

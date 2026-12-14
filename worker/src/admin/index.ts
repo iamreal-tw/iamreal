@@ -19,7 +19,7 @@
 //   6. The route's answer: a page to a maintainer, JSON to the AI.
 //
 // A maintainer who is refused at 3 or 5 is answered a page too, in the same
-// frame as every other (frame.ts); before 2 nobody is known, and the answer
+// frame as every other (frame.tsx); before 2 nobody is known, and the answer
 // is a line of text.
 //
 // The routes of the faces (README.md, "卡面的清單") are the maintainers'
@@ -62,7 +62,7 @@ import faceAssets from "./face-assets.ts";
 import feedbackAssets from "./feedback-assets.ts";
 import assets from "./account-assets.ts";
 import { html } from "../pages/html.ts";
-import { type Frame, layout, sectionOf } from "./frame.ts";
+import { type Frame, layout, sectionOf } from "./frame.tsx";
 import { type ListItem, type ListShown, type Switches, cardProofsOf, cardProofsPage, cardWarning, confirmSwitchPage, deletion, feedbackPage, feedbackUnavailablePage, type Marked, listPage, noPage, overviewPage, problemPage } from "./pages.ts";
 import { FEEDBACK_COPY } from "./feedback-copy.ts";
 import { patrolService } from "./patrol-service.ts";
@@ -126,7 +126,8 @@ interface Asked extends Asking {
 
 const answer = (status: number, headers: Record<string, string>, body: BodyInit | null): Response => new Response(body, { status, headers: { ...headers, ...ADMIN_HEADERS, ...EVERY_RESPONSE } });
 const text = (status: number, body: string): Response => answer(status, { "Content-Type": "text/plain; charset=utf-8" }, body);
-const page = (status: number, body: string): Response => answer(status, { "Content-Type": "text/html; charset=utf-8" }, body);
+/** A page of the admin; its frame is written asynchronously (frame.tsx, `layout`). */
+const page = async (status: number, body: string | Promise<string>): Promise<Response> => answer(status, { "Content-Type": "text/html; charset=utf-8" }, await body);
 const seeOther = (location: string): Response => answer(303, { Location: location }, null);
 const json = (status: number, body: unknown): Response => answer(status, { "Content-Type": "application/json; charset=utf-8" }, `${JSON.stringify(body)}\n`);
 
@@ -150,7 +151,7 @@ const listedOrNull = (env: Env): Promise<Listed[] | null> => orNull("feedback_li
 /** The two switches that stop card proofs, the admin's null if it cannot be read. */
 const switchesOf = async (env: Env): Promise<Switches> => ({ admin: await orNull("card_proofs_switch", async () => cardProofsSwitchOf(env).state()), setting: pausedSettingOf(env) });
 
-/** What the frame of the page that answers `asked` says (frame.ts), from what the route read already (`known`) and the rest read now. */
+/** What the frame of the page that answers `asked` says (frame.tsx), from what the route read already (`known`) and the rest read now. */
 async function frameOf({ env, setting, url }: Asking, known: { readonly listed?: readonly Listed[] | null; readonly switches?: Switches; readonly patrolPending?: number } = {}): Promise<Frame> {
   const [listed, switches, reviewCounts, pending] = await Promise.all([
     known.listed === undefined ? listedOrNull(env) : known.listed,
@@ -183,7 +184,7 @@ async function feedbackList(env: Env, listed: Listed[] | null, view: View, curso
   return { filter, total: shown.length, items, cursor: current, next, marked };
 }
 
-const feedbackWorkspace = (origin: string, body: string, status = 200): Response => new Response(body, {
+const feedbackWorkspace = async (origin: string, body: Promise<string>, status = 200): Promise<Response> => new Response(await body, {
   status,
   headers: { ...workspaceHeaders(origin, "feedback"), ...EVERY_RESPONSE, "Content-Type": "text/html; charset=utf-8" },
 });
@@ -358,7 +359,7 @@ const fieldsOf = (form: FormData): FaceForm => ({
 
 async function officialFormPage(asked: Asked, status = 200, form?: FaceForm, message?: string): Promise<Response> {
   const [frame, now] = await Promise.all([frameOf(asked), facesOf(asked.env).now()]);
-  return new Response(listFacePage(frame, now, form, message), {
+  return new Response(await listFacePage(frame, now, form, message), {
     status,
     headers: { ...workspaceHeaders(asked.url.origin, "face-list"), ...EVERY_RESPONSE, "Content-Type": "text/html; charset=utf-8" },
   });
@@ -577,7 +578,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const origin = asked.request.headers.get("Origin");
     if (site === "cross-site" || (origin !== null && origin !== asked.url.origin)) return text(403, "forbidden\n");
     if (asked.url.search) return text(400, "bad request\n");
-    const body = layout("帳號顯示管理", await frameOf(asked),
+    const body = await layout("帳號顯示管理", await frameOf(asked),
       html`<div id="accounts"><p>讀取中…</p></div>`,
       html`<link rel="stylesheet" href="/admin/accounts/app.css"><script defer src="/admin/accounts/app.js"></script>`);
     return new Response(body, { headers: { ...workspaceHeaders(asked.url.origin, "accounts"), ...EVERY_RESPONSE, "Content-Type": "text/html; charset=utf-8" } });
@@ -799,7 +800,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const [frame, grid, uses] = await Promise.all([
       frameOf(asked), orNull("faces", () => facesOf(env).adminGrid()), orNull("face_uses", () => cardFacesOf(env).uses()),
     ]);
-    return new Response(facesPage(frame, grid, uses), {
+    return new Response(await facesPage(frame, grid, uses), {
       status: grid ? 200 : 503,
       headers: { ...workspaceHeaders(url.origin, "faces"), ...EVERY_RESPONSE, "Content-Type": "text/html; charset=utf-8" },
     });
@@ -851,7 +852,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /admin/faces/{code}/relist": relistFromForm,
   "GET /admin/face-settings": async (asked) => {
     const [frame, now] = await Promise.all([frameOf(asked), facesOf(asked.env).forAdmin()]);
-    return new Response(arrangePage(frame, now), {
+    return new Response(await arrangePage(frame, now), {
       headers: { ...workspaceHeaders(asked.url.origin, "face-settings"), ...EVERY_RESPONSE, "Content-Type": "text/html; charset=utf-8" },
     });
   },

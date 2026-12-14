@@ -211,7 +211,7 @@ export const PAGE_ADDRESSES: readonly string[] = [
   "https://${site.host}/",
   // The admin's overview, which the mail of new feedback links to (src/feedback-notice.ts). A link only.
   "https://${noticeAdminHost}/admin/",
-  // The designers' studio's review pages, which the admin's sidebar and overview link to (src/admin/frame.ts; ADR-0043). A link only.
+  // The designers' studio's review pages, which the admin's sidebar and overview link to (src/admin/frame.tsx; ADR-0043). A link only.
   "https://${reviewStudioHost}/admin/${reviewDestination}",
   "https://${adminHost}${adminSectionPath}",
   // The sign-up page of the designers' studio, which the FAQ links to, the test studio's on a test log's site (src/pages/faq.ts). Links only.

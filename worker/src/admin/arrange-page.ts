@@ -3,7 +3,7 @@ import { CATEGORY_NAME_MOST, type FacesNow, SERIES_NAME_MOST, type SeriesMade, t
 import { type AdminFaces } from "../studio-topics.ts";
 import { type Html, html } from "../pages/html.ts";
 import { OFFICIAL_ONLY, designerLabel, thumbnail } from "./faces-page.ts";
-import { type Frame, layout } from "./frame.ts";
+import { type Frame, layout } from "./frame.tsx";
 
 /** Why a setting was not taken, as the page says it. */
 export const SETTING_PROBLEMS: Readonly<Record<Exclude<Setting, "done">, string>> = {
@@ -46,7 +46,7 @@ ${set === undefined ? html`<p>現在是<strong>程式畫的那一張</strong>（
 }
 
 /** The page of the settings beside the list of faces (`GET /admin/face-settings`). */
-export function arrangePage(frame: Frame, now: AdminFaces): string {
+export function arrangePage(frame: Frame, now: AdminFaces): Promise<string> {
   return layout(
     "分類和排列",
     frame,
