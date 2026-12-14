@@ -5,9 +5,10 @@ import java.io.File
 
 /**
  * The island proof the phone keeps ([KeptProofs]), in the app's own storage: its values in the preferences
- * `island_proof`, its image in the file `island_proof_card.png` of the app's files. Both are left out of the system's
+ * `island_proof`, its image in the file `island_proof_card.png` of the app's files, and, only while the preferences
+ * could not be written to hide the card, its short ID and the reason in `island_proof_hide` (#1305). All are left out of the system's
  * backups with everything of the app (AndroidManifest.xml: `allowBackup="false"`, res/xml/data_extraction_rules.xml):
- * otherwise a backup made before the phone forgot it would bring it back. Forgotten, neither is left.
+ * otherwise a backup made before the phone forgot it would bring it back. Forgotten, none is left.
  */
 internal class StoredProof(private val context: Context) : KeptStorage {
     private val preferences get() = context.getSharedPreferences(NAME, Context.MODE_PRIVATE)
@@ -43,8 +44,29 @@ internal class StoredProof(private val context: Context) : KeptStorage {
         }
     }
 
+    private val hideFile = File(context.filesDir, HIDE)
+
+    /** One line: the short ID and the [ProofDisplay]'s name, a space between. */
+    override fun readPendingHide(): PendingHide? = try {
+        if (!hideFile.isFile) null
+        else hideFile.readText().split(" ").takeIf { it.size == 2 }?.let { (shortId, name) ->
+            ProofDisplay.hiding(name)?.let { PendingHide(shortId, it) }
+        }
+    } catch (_: java.io.IOException) {
+        null
+    }
+
+    override fun writePendingHide(hide: PendingHide?) {
+        if (hide == null) {
+            if (hideFile.exists() && !hideFile.delete()) throw java.io.IOException("the pending hiding could not be removed")
+            return
+        }
+        hideFile.writeText("${hide.shortId} ${hide.display.name}")
+    }
+
     private companion object {
         const val NAME = "island_proof"
         const val IMAGE = "island_proof_card.png"
+        const val HIDE = "island_proof_hide"
     }
 }
