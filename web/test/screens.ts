@@ -145,7 +145,7 @@ const WORLDS: readonly { readonly make: (tools: Tools) => Promise<unknown>; read
   },
   {
     make: async ({ worker }) => {
-      const unlisted = await worker.faces.unlist("black-bear");
+      const unlisted = await worker.faces.ban("black-bear");
       if (unlisted !== "done") throw new Error(`the face was not unlisted: ${JSON.stringify(unlisted)}`);
     },
     shots: [{ name: "face-unlisted", path: FACE, faceState: "unlisted", widths: ["phone"] }],

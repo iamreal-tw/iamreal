@@ -176,7 +176,7 @@ try {
   await page.goto(facesUrl);
   await gridReady();
   check((await page.text("main")).includes(emptyGrid!), "the empty catalog is distinct from no matches");
-  // Two faces, one of them unlisted and one in a series, so that the page of faces has what it shows.
+  // Two faces, one of them banned and one in a series, so that the page of faces has what it shows.
   must((await worker.faces.setCategory("sample", "範例", 1, [])) === "done", "a category of faces is made");
   const series = await worker.faces.makeSeries("official", "範例的系列");
   if (!series.made) throw new Error(`the series is not made: ${series.why}`);
@@ -184,7 +184,7 @@ try {
     const listing = await worker.faces.list({ code, name, credit: "島民證明提供", creditUrl: "", ink, shade: ink === "light", licence: "repository", designer: "official", series: code === "dark" ? series.series.code : null }, ["sample"], picture);
     must(listing.listed, `the face ${code} is listed`, JSON.stringify(listing));
   }
-  await worker.faces.unlist("light");
+  await worker.faces.ban("light");
   // More of them, one a designer's, and a category of this project's faces: what the page of the order puts in order.
   must((await worker.faces.makeCategory("official", "島民證明提供")) === "done" && (await worker.faces.makeCategory("empty", "還沒有卡面的")) === "done", "two more categories are made");
   for (const [i, name] of ["範例的卡面四", "範例的卡面五", "範例的卡面六"].entries()) {
@@ -192,7 +192,7 @@ try {
     const listing = await worker.faces.list({ code: `more-${i + 4}`, name, credit: hers ? "某某" : "島民證明提供", creditUrl: "", ink: i === 1 ? "dark" : "light", shade: i !== 1, licence: hers ? "face-terms" : "repository", designer: hers ? "ds-7k2q9fm4" : "official", series: null }, hers ? ["sample"] : ["sample", "official"], i === 1 ? await lightPicture() : await darkPicture());
     must(listing.listed, `the face more-${i + 4} is listed`, JSON.stringify(listing));
   }
-  // The one that is listed is the default face and in the row too: what asks before it is unlisted says both.
+  // The one that is listed is the default face and in the row too: what asks before it is banned says both.
   must((await worker.faces.setDefault("dark")) === "done" && (await worker.faces.setRow(["dark"])) === "done", "the default face and the row are set");
 
   for (const w of [1440, 390]) {
@@ -228,7 +228,7 @@ try {
     await page.type("input[type=search]", "xxx");
     check((await page.text("main")).includes(noMatches!), "no matching faces");
     await page.eval('location.hash = "#face-light"');
-    await page.waitFor('!!document.querySelector("#details-panel a[href$=relist]")', "deep link to the unlisted face", 5000);
+    await page.waitFor('!!document.querySelector("#details-panel a[href$=\'/light/ban\']")', "deep link to the banned face", 5000);
     await page.clickButton(closePanel!);
     await page.eval('location.hash = "#face-missing"');
     await page.waitFor(`document.querySelector("#details-panel")?.innerText.includes(${JSON.stringify(missingFace)})`, "missing face", 5000);
@@ -248,7 +248,7 @@ try {
   await page.click(".history button");
   await page.waitFor('!!document.querySelector(".history li")', "history retry", 5000);
   await page.clickButton(closePanel!);
-  await pickFilter("status", "unlisted");
+  await pickFilter("status", "banned");
   await pickFilter("designer", "official");
   await pickFilter("category", "sample");
   check(await page.eval('document.querySelectorAll("[data-code]").length === 1 && !!document.querySelector("[data-code=light]")'), "combine status, designer and category");
@@ -264,7 +264,8 @@ try {
     [feedbackPath, "收到的回饋", "回饋", "feedback"],
     ["/admin/faces", "卡面", "卡面", "faces"],
     ["/admin/faces/list", "上架一張卡面", "卡面", "faces-list"],
-    ["/admin/faces/dark/unlist", "下架「範例的卡面一」", "卡面", "faces-unlist"],
+    ["/admin/faces/dark/offering", "停止提供「範例的卡面一」", "卡面", "faces-offering"],
+    ["/admin/faces/dark/ban", "禁止使用「範例的卡面一」", "卡面", "faces-ban"],
     ["/admin/face-settings", "分類和排列", "分類和排列", "arrange"],
     ["/admin/card-proofs", "現在照常收過卡", "過卡", "card-proofs"],
     ["/admin/display-stops", "停止顯示", "停止顯示", "display-stops"],
@@ -576,31 +577,42 @@ try {
 
   check((await worker.faces.now()).faces.find((f) => f.code === "third")?.shade === "deep", "the face is listed with the selected shade");
 
-  // 下架 and 重新上架 each open a page for confirmation.
+  // 停止提供, 恢復提供, 禁止使用 and 解除禁止 each open a page for confirmation.
   const unlisted = async (): Promise<boolean> => (await worker.faces.now()).faces.find((f) => f.code === "third")!.unlistedAt !== null;
-  await loads(page, () => page.click('a[href="/admin/faces/third/unlist"]'));
-  must((await page.text("h1")) === "下架「範例的卡面三」" && !(await unlisted()), "下架 on the list leads to a page that asks, and changes nothing", await page.text("body"));
-  await page.click('input[name="reason"][value="curation"]');
-  await loads(page, () => page.clickButton("下架"));
-  must((await page.eval<string>("location.pathname")) === "/admin/faces" && (await unlisted()), "its button unlists the face", await page.text("body"));
-  await page.type('input[type="search"]', "範例");
+  const stopped = async (): Promise<boolean> => (await worker.faces.now()).stopped.includes("third");
+  const offering = () => loads(page, () => page.click('#details-panel a[href="/admin/faces/third/offering"]'));
+  await offering();
+  must((await page.text("h1")) === "停止提供「範例的卡面三」" && !(await stopped()), "停止提供 leads to a page that asks, and changes nothing", await page.text("body"));
+  await loads(page, () => page.clickButton("確認停止提供"));
+  await page.waitFor('!!document.querySelector("#details-panel")', "return to the stopped face", 5000);
+  check(await stopped() && (await page.text("#details-panel")).includes("由維護者停止提供。"), "its button stops offering the face, and the details say so");
+  await offering();
+  await loads(page, () => page.clickButton("確認恢復提供"));
+  await page.waitFor('!!document.querySelector("#details-panel")', "return to the offered face", 5000);
+  check(!(await stopped()), "恢復提供 offers it again");
+  await loads(page, () => page.click('#details-panel a[href="/admin/faces/third/ban"]'));
+  must((await page.text("h1")) === "禁止使用「範例的卡面三」" && !(await unlisted()), "禁止使用 leads to a page that asks, and changes nothing", await page.text("body"));
+  await loads(page, () => page.clickButton("確認禁止使用"));
+  await page.waitFor('!!document.querySelector("#details-panel")', "return to the banned face", 5000);
+  must(await unlisted(), "its button bans the face", await page.text("body"));
+  await closeFace();
+  check(await page.eval('document.querySelector("input[type=search]").value === "範例"'), "banning returns to the faces with the search kept");
   await page.eval('document.querySelector("[data-code=third]").scrollIntoView({block:"center"})');
-  const relistPosition = await page.eval<number>("scrollY");
+  const liftPosition = await page.eval<number>("scrollY");
   await openFace("third");
-  const relist = () => loads(page, () => page.click('a[href="/admin/faces/third/relist"]'));
-  await relist();
+  await loads(page, () => page.click('#details-panel a[href="/admin/faces/third/ban"]'));
   check(await unlisted() && await page.eval('!document.querySelector("input[name=category]")'), "existing categories are shown without requiring a new selection");
   for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
     await width(w);
-    await lookHere(which, ["/admin/faces/third/relist", "重新上架「範例的卡面三」", "卡面", "faces-relist-kept"]);
+    await lookHere(which, ["/admin/faces/third/ban", "解除禁止「範例的卡面三」", "卡面", "faces-unban-kept"]);
   }
-  await loads(page, () => page.clickButton("重新上架"));
+  await loads(page, () => page.clickButton("確認解除禁止"));
   await page.waitFor('!!document.querySelector("#details-panel")', "return to the restored face", 5000);
-  check(!(await unlisted()) && (await page.text("#details-panel")).includes("上架中"), "重新上架 refreshes the details");
+  check(!(await unlisted()) && (await page.text("#details-panel")).includes("提供中"), "解除禁止 refreshes the details");
   await closeFace();
   check(await page.eval('document.querySelector("input[type=search]").value === "範例"') &&
-    await page.eval("scrollY") === relistPosition &&
-    await page.eval('document.activeElement.dataset.code === "third"'), "relisting preserves search, scroll position and focus");
+    await page.eval("scrollY") === liftPosition &&
+    await page.eval('document.activeElement.dataset.code === "third"'), "lifting a ban preserves search, scroll position and focus");
 
   // One local draft, even across categories and the independent row.
   const settingsUrl = ORIGIN + "/admin/face-settings";
@@ -752,8 +764,8 @@ try {
   await page.waitFor('document.querySelector(".placements h2")?.textContent === "候鳥"', "the submission setting returns to its category", 5000);
   check(await page.text(topicButton) === closeTopic, "submission setting keeps the selected category and changes the action label");
 
-  // A face whose category was taken away while it was unlisted is listed again into one that is chosen first.
-  must((await worker.faces.addFaces("empty", ["third"])) === "done" && (await worker.faces.dropFace("sample", "third")) === "done" && (await worker.faces.unlist("third")) === "done", "a face that is only in the category to be taken away is unlisted");
+  // A face whose category was taken away while it was banned is lifted into one that is chosen first.
+  must((await worker.faces.addFaces("empty", ["third"])) === "done" && (await worker.faces.dropFace("sample", "third")) === "done" && (await worker.faces.ban("third")) === "done", "a face that is only in the category to be taken away is banned");
   await page.goto(`${ORIGIN}/admin/face-settings`);
   await page.waitFor('!!document.querySelector("[data-group=empty]")', "arrangement loaded before removal", 5000);
   await group("empty");
@@ -768,14 +780,14 @@ try {
   check(!(await worker.faces.now()).categories.some((c) => c.code === "empty"), "a category with no listed face is taken away");
   await page.goto(`${ORIGIN}/admin/faces`);
   await openFace("third");
-  await loads(page, () => page.click('a[href="/admin/faces/third/relist"]'));
+  await loads(page, () => page.click('#details-panel a[href="/admin/faces/third/ban"]'));
   for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
     await width(w);
-    await lookHere(which, ["/admin/faces/third/relist", "重新上架「範例的卡面三」", "卡面", "faces-relist"]);
+    await lookHere(which, ["/admin/faces/third/ban", "解除禁止「範例的卡面三」", "卡面", "faces-unban"]);
   }
-  await page.click('[role=checkbox][value="sample"]');
-  await loads(page, () => page.clickButton("重新上架"));
-  check(!(await unlisted()) && (await inSample()).includes("third"), "with a category chosen it is listed again, in it");
+  await page.click('input[name="category"][value="sample"]');
+  await loads(page, () => page.clickButton("確認解除禁止"));
+  check(!(await unlisted()) && (await inSample()).includes("third"), "with a category chosen the ban is lifted, in it");
 
   // Inspect both switches, the confirmation, and the resulting public file.
   const switchPage = `${ORIGIN}/admin/card-proofs`;

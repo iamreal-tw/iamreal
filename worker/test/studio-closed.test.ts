@@ -73,7 +73,7 @@ test("closing stops every face of the number, now and listed later, and nothing 
   await listed("fox");
   await listed("owl", other);
   assert.equal((await offer(change("cat", "stop", 1))).result, "written");
-  assert.equal(await worker.faces.unlist("fox"), "done");
+  assert.equal(await worker.faces.ban("fox"), "done");
   const before = await file();
   for (const wrong of ["official", "ds-1", "", null, 7, ["ds-7k2q9fm4"]]) assert.equal(await close(wrong), "refused", JSON.stringify(wrong));
 

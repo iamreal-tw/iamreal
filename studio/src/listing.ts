@@ -43,6 +43,7 @@ function checkedStatus(query: ListingQuery, answer: ListingStatus): ListingStatu
       (query.at !== null && first.at !== query.at) ||
       !isListingTime(first.at) || !isListingTime(current.at)) return unknown;
   if (current.state === "listed") return answer;
+  if (current.state === "banned") return current.reason === null || typeof current.reason === "string" ? answer : unknown;
   if (current.state !== "unlisted" || !["maintainer", "unknown"].includes(current.by) ||
       !["requested", "curation", "technical", "review", "unknown"].includes(current.reason)) return unknown;
   return answer;

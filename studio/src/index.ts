@@ -166,13 +166,12 @@ async function listedProofs(env: Env, code: string): Promise<{ listedAt?: string
   }
 }
 
-/** Only the owner's status reply distinguishes a restriction from voluntary removal. */
+/** Only the owner's status reply says that a face is banned. */
 function wallStatus(status: ListingStatus): WallStatus {
   if (status.result !== "written") return "unknown";
   const { current } = status;
   if (current.state === "listed") return "listed";
-  if (current.restriction && current.restriction !== "released") return "restricted";
-  return "unlisted";
+  return current.state;
 }
 
 /** Read in batches so a long portfolio does not open all its RPCs at once. */
@@ -292,7 +291,7 @@ async function showWork(
     proofs = usage.proofs;
   }
   const current = listing?.result === "written" ? listing.current : undefined;
-  const listedAt = current?.state === "unlisted" ? null : current?.at;
+  const listedAt = current === undefined || current.state === "listed" ? current?.at : null;
   const statuses = await listingStatuses(asked.env, works, { id: work.id, listedAt });
   if (work.state === "approved" && current) statuses.set(work.id, current.state);
   if (work.state === "listed") {

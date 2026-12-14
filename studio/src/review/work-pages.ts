@@ -82,8 +82,8 @@ export function reviewWorksPage(
   const active = status?.result === "written" && status.current.state === "listed";
   const result = outcome?.state === "listed" && outcome.code !== null
     ? status && !active
-      ? html`<h2>${outcome.name}</h2>${listingResult(status)}`
-      : html`<p role="status">「${outcome.name}」已上架。<a href="${facePageAddress(site, outcome.code)}">查看公開卡面</a></p>${status ? listingResult(status) : ""}`
+      ? html`<h2>${outcome.name}</h2>${listingResult(status, undefined, true)}`
+      : html`<p role="status">「${outcome.name}」已上架。<a href="${facePageAddress(site, outcome.code)}">查看公開卡面</a></p>${status ? listingResult(status, undefined, true) : ""}`
     : "";
   return page(
     site,
@@ -107,7 +107,7 @@ ${approved.map((w) => html`<li id="work-${w.work.id}" tabindex="-1"${selected?.i
 <input type="hidden" name="status" value="${w.work.id}">
 <button type="submit" class="quiet">查詢上架結果</button>
 </form>
-${selected?.id !== w.work.id ? "" : html`${listingResult(selected.status, site)}
+${selected?.id !== w.work.id ? "" : html`${listingResult(selected.status, site, true)}
 ${selected.status.result === "not_written" ? html`<form method="post" action="/admin/works/${w.work.id}/list">
 <button type="submit">上架</button>
 </form>` : ""}`}

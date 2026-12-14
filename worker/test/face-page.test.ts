@@ -48,8 +48,8 @@ before(async () => {
     }, ["works"], otherPicture);
     assert.ok(listing.listed, JSON.stringify(listing));
   }
-  assert.equal(await worker.faces.unlist("hare"), "done");
-  assert.equal(await worker.faces.unlist("alice-gone"), "done");
+  assert.equal(await worker.faces.ban("hare"), "done");
+  assert.equal(await worker.faces.ban("alice-gone"), "done");
 });
 after(() => worker?.close());
 
