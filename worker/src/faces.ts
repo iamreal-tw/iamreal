@@ -357,17 +357,12 @@ export class Faces extends DurableObject<Env> {
     });
   }
 
-  /** Only a submission needs an open topic to come back. Keep its curated memberships. */
   forAdmin(): AdminFaces & { pending: string[] } {
     const now = this.now();
-    const openTopics = this.#openTopics();
-    const covered = new Set(now.categories.filter(c => openTopics.has(c.code)).flatMap(c => c.faces));
-    const missingTopic = this.#sql.exec<{ code: string }>("SELECT code FROM faces WHERE work IS NOT NULL AND unlisted_at IS NOT NULL")
-      .toArray().map(f => f.code).filter(code => !covered.has(code));
     const pending = this.#sql.exec<{ code: string }>("SELECT DISTINCT code FROM pending_designer_unlistings").toArray().map(row => row.code);
     const change = this.#pendingChange();
     if (change) pending.push(change.code);
-    return { ...now, openTopics: [...openTopics], missingTopic, pending };
+    return { ...now, openTopics: [...this.#openTopics()], pending };
   }
 
   /** Kept apart from reports and expiring patrol results. The ID protects
@@ -383,6 +378,18 @@ export class Faces extends DurableObject<Env> {
   /** Read status and restrictions together so a concurrent change cannot mix two versions. */
   adminGrid() {
     return { ...this.forAdmin(), reasons: this.unlistReasons() };
+  }
+
+  /** Read both copies without finishing an interrupted write. */
+  async officialListingStatus(code: string): Promise<"recorded" | "absent" | "public_only" | "unavailable"> {
+    const change = this.#changing;
+    await change;
+    const file = await this.#inFile();
+    if (change !== this.#changing || file === "not_read") return "unavailable";
+    const recorded = file.find(face => face.code === code);
+    const stored = this.#face(code);
+    if (stored === null) return recorded ? "public_only" : "absent";
+    return sameListing(recorded, stored) ? "recorded" : "unavailable";
   }
 
   /** Only already recorded actions. The public file keeps earlier listings

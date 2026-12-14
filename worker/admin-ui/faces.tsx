@@ -130,6 +130,7 @@ function Grid() {
   const [filter, setFilter] = useState(position?.filter ?? blank);
   const [hash, setHash] = useState(location.hash);
   const code = hash.startsWith("#face-") ? hash.slice(6) : null;
+  const lastFace = useRef(code);
   useEffect(() => {
     const sync = () => setHash(location.hash);
     window.addEventListener("hashchange", sync);
@@ -143,6 +144,14 @@ function Grid() {
     if (!location.hash) (tile ?? upload)?.focus({ preventScroll: true });
     window.scrollTo(0, position.top);
   }, [position]);
+  useLayoutEffect(() => {
+    const closed = lastFace.current;
+    lastFace.current = code;
+    if (code || !closed) return;
+    const tile = Array.from(document.querySelectorAll<HTMLButtonElement>("button[data-code]"))
+      .find(button => button.dataset.code === closed);
+    (tile ?? document.querySelector<HTMLInputElement>("#catalog input[type=search]"))?.focus({ preventScroll: true });
+  }, [code]);
   useEffect(() => {
     function remember(event: MouseEvent) {
       const link = (event.target as Element).closest<HTMLAnchorElement>(".catalog-title a, dialog a[href$='/relist']");
@@ -194,6 +203,8 @@ function officialListing(section: HTMLElement) {
   const check = form.querySelector<HTMLButtonElement>("button[type=submit]")!;
   const publish = review.querySelector<HTMLButtonElement>("[data-publish]")!;
   const edit = review.querySelector<HTMLButtonElement>("[data-edit]")!;
+  const recheck = review.querySelector<HTMLButtonElement>("[data-recheck]")!;
+  check.disabled = false;
   let checked: FormData | undefined;
   let previewUrl: string | undefined;
 
@@ -203,6 +214,8 @@ function officialListing(section: HTMLElement) {
     checked = undefined;
     content.replaceChildren();
     review.hidden = true;
+    recheck.hidden = true;
+    publish.textContent = copy.confirm;
     form.hidden = false;
   }
   function problem(message: string, field?: string) {
@@ -213,14 +226,34 @@ function officialListing(section: HTMLElement) {
     }
     alert.focus();
   }
-  function unknown(code: string) {
+  async function outcome() {
+    if (!checked) return;
+    const code = String(checked.get("code"));
     problem(copy.uncertain);
-    const link = document.createElement("a");
-    link.href = "/admin/faces#face-" + code;
-    link.textContent = code;
-    alert.append(" ", link);
-    publish.disabled = true;
+    recheck.hidden = false;
+    recheck.disabled = publish.disabled = true;
     edit.disabled = true;
+    try {
+      const response = await fetch(form.action + "?code=" + encodeURIComponent(code), { mode: "same-origin", redirect: "error" });
+      if (!response.ok) return;
+      const { state } = await response.json();
+      if (state === "recorded") {
+        problem(copy.checkedListed);
+        const link = document.createElement("a");
+        link.href = "/admin/faces#face-" + code;
+        link.textContent = code;
+        alert.append(" ", link);
+        recheck.hidden = true;
+      } else if (state === "absent" || state === "public_only") {
+        problem(state === "absent" ? copy.checkedAbsent : copy.checkedPartial);
+        publish.textContent = copy.resend;
+        publish.disabled = false;
+      }
+    } catch {
+      // Keep the checked form available for another status read.
+    } finally {
+      recheck.disabled = false;
+    }
   }
 
   async function send(body: FormData, confirming: boolean) {
@@ -233,7 +266,7 @@ function officialListing(section: HTMLElement) {
       const response = await fetch(form.action, { method: "POST", body, headers: { Accept: "application/json" }, mode: "same-origin", redirect: "error" });
       const result = await response.json();
       if (!response.ok) {
-        if (confirming && response.status >= 500) return unknown(String(body.get("code")));
+        if (confirming && (response.status >= 500 || result.field === "code")) return await outcome();
         clearPreview();
         return problem(result.message ?? copy.checkFailed, result.field);
       }
@@ -243,6 +276,7 @@ function officialListing(section: HTMLElement) {
       }
       body.set("code", result.code);
       body.set("confirm", result.confirm);
+      form.querySelector<HTMLInputElement>("[name=code]")!.value = result.code;
       checked = body;
       const template = document.createElement("template");
       template.innerHTML = result.preview;
@@ -255,7 +289,7 @@ function officialListing(section: HTMLElement) {
       review.hidden = false;
       content.querySelector("h2")!.focus();
     } catch {
-      if (confirming) return unknown(String(body.get("code")));
+      if (confirming) return await outcome();
       clearPreview();
       problem(copy.checkFailed);
     } finally {
@@ -270,6 +304,7 @@ function officialListing(section: HTMLElement) {
     void send(new FormData(form), false);
   });
   publish.addEventListener("click", () => { if (checked) void send(checked, true); });
+  recheck.addEventListener("click", () => { void outcome(); });
   edit.addEventListener("click", () => {
     clearPreview();
     check.focus();

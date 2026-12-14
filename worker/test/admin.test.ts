@@ -10,6 +10,7 @@
 // table and not here fails the first test.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
+import { MAX_FACE_ID_LENGTH } from "iamreal-protocol/face-id.ts";
 import { checkAdmins, configuredAdmins } from "../scripts/deploy-build-checks.ts";
 import { type Arrangement, type SavedArrangement, orders } from "../src/arrangement.ts";
 import { taiwanTime } from "../src/admin/time.ts";
@@ -1313,8 +1314,22 @@ describe("the pages of faces", () => {
     assert.deepEqual(await dataFiles(), before);
     assert.equal((await list({ code, confirm, name: "另一張卡面" })).status, 409);
     assert.deepEqual(await dataFiles(), before);
+    const state = async () => (await ask("/admin/faces/list?code=" + code)).json();
+    assert.deepEqual(await state(), { state: "absent" });
+    await worker.faces.failWrites("unconfirmed");
+    try {
+      assert.equal((await list({ code, confirm, name: "預覽卡面" })).status, 503);
+    } finally {
+      await worker.faces.failWrites(false);
+    }
+    const first = await listFile();
+    assert.match(first, new RegExp(`"code":"${code}"`));
+    assert.deepEqual(await state(), { state: "public_only" });
+    assert.equal(await listFile(), first, "checking the receipt does not write");
     const published = await list({ code, confirm, name: "預覽卡面" });
     assert.deepEqual([published.status, published.headers.get("location")], [303, `/admin/faces#face-${code}`]);
+    assert.deepEqual(await state(), { state: "recorded" });
+    assert.equal(await listFile(), first, "resent confirmation recovers the existing public line");
     const after = await dataFiles();
     assert.equal((await list({ code, confirm, name: "預覽卡面" })).status, 409);
     assert.deepEqual(await dataFiles(), after);
@@ -1409,7 +1424,8 @@ describe("the pages of faces", () => {
     await refused(await list({ shade: "none" }, light), 400, "字和後面的圖對比不到 3:1：左上角的記號 1.");
     await refused(await list({ shade: "none" }, light), 400, "帳號名稱 1.");
     await refused(await list({ code: FACE }), 409, "這個代號已經有卡面用了");
-    await refused(await list({ code: "Not A Code" }), 400, "代號只能是小寫英文");
+    const badCode = block("admin.md", "官方卡面上架與重新上架", 3)[6]!.replace("{代號字數}", String(MAX_FACE_ID_LENGTH));
+    await refused(await list({ code: "Not A Code" }), 400, badCode);
     await refused(await list({ code: "x".repeat(12) }), 400, "1 到 11 個字元");
     await refused(await list({ licence: undefined }), 400, "沒有選授權。");
     await refused(await list({ ink: undefined }), 400, "沒有選字的顏色。");

@@ -56,7 +56,7 @@ export const ADMIN_ROUTES = [
   { method: "GET", path: "/admin/faces/app.js", changes: false, sameOrigin: true, who: ["maintainer"], what: "the face grid script" },
   { method: "GET", path: "/admin/faces/app.css", changes: false, sameOrigin: true, who: ["maintainer"], what: "the face grid and preview styles" },
   { method: "GET", path: "/admin/faces/history", changes: false, sameOrigin: true, who: ["maintainer"], what: "the recorded listings and private decisions for one face (?code=)" },
-  { method: "GET", path: "/admin/faces/list", changes: false, who: ["maintainer"], what: "the form that lists a face" },
+  { method: "GET", path: "/admin/faces/list", changes: false, who: ["maintainer"], what: "the official listing form, or the state of a submitted code (?code=) in the admin and public lists" },
   { method: "GET", path: "/admin/faces/{code}/picture", changes: false, who: ["maintainer"], what: "the picture of one face, the copy the pages show: `image/png`" },
   { method: "GET", path: "/admin/faces/{code}/thumbnail", changes: false, who: ["maintainer"], what: "the same, 360 pixels wide, which the admin's pages show; the one answer a browser may keep, for a day" },
   { method: "POST", path: "/admin/faces/list", changes: true, who: ["maintainer"], what: "checks an official face (`multipart/form-data`): `picture`, `code` (empty for one the server makes), `name`, `credit`, `credit_url`, `ink`, `shade`, `licence`, `series`, and one or more `category` values. Returns the preview, code and confirmation digest without storing the upload. Resend the checked fields, assigned code and picture with `confirm` to publish and return to its details" },

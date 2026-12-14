@@ -775,7 +775,13 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     res.headers.set("Cache-Control", ADMIN_THUMBNAIL_CACHE);
     return res;
   },
-  "GET /admin/faces/list": officialFormPage,
+  "GET /admin/faces/list": async asked => {
+    if (!asked.url.search) return officialFormPage(asked);
+    const code = asked.url.searchParams.get("code");
+    if (asked.url.searchParams.size !== 1 || !isCode(code)) return json(400, {});
+    const state = await orNull("official_listing_status", () => facesOf(asked.env).officialListingStatus(code));
+    return json(state && state !== "unavailable" ? 200 : 503, { state });
+  },
   "POST /admin/faces/list": listFromForm,
   "GET /admin/faces/{code}/unlist": async (asked) => {
     const { env, code } = asked;

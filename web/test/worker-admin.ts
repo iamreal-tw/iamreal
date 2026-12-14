@@ -469,11 +469,16 @@ try {
   await page.clickButton(official[0]!);
   await page.waitFor('!document.querySelector(".official-confirmation").hidden', "the checked proof card", 10000);
   await page.send("Fetch.enable", { patterns: [{ urlPattern: listingUrl, requestStage: "Response" }] });
+  const requests = browser.requests;
+  const beforeConfirmation = requests.length;
   await withCleanup(async () => {
     const lost = await page.during("Fetch.requestPaused", () => page.clickButton(official[3]!), 10000);
     await page.send("Fetch.failRequest", { requestId: lost.requestId, errorReason: "Failed" });
     await page.waitFor('!!document.querySelector(".wrong a[href$=third]")', "the link to verify the result", 10000);
     check(await page.eval('document.querySelector("[data-publish]").disabled'), "unknown result blocks resending");
+    const listingRequests = requests.slice(beforeConfirmation).filter(request => request.url.startsWith(listingUrl));
+    check(listingRequests.map(request => request.method).join(",") === "POST,GET",
+      "a lost response is followed by a read of both lists");
     await shot("faces-uncertain-phone.png");
   }, async () => { await page.send("Fetch.disable"); });
   await loads(page, () => page.click('.wrong a'));
@@ -507,7 +512,8 @@ try {
   check(!(await unlisted()) && (await page.text("dialog")).includes("上架中"), "重新上架 refreshes the details");
   await closeFace();
   check(await page.eval('document.querySelector("input[type=search]").value === "範例"') &&
-    await page.eval("scrollY") === relistPosition, "relisting preserves search and scroll position");
+    await page.eval("scrollY") === relistPosition &&
+    await page.eval('document.activeElement.dataset.code === "third"'), "relisting preserves search, scroll position and focus");
 
   // One local draft, even across categories and the independent row.
   const settingsUrl = ORIGIN + "/admin/face-settings";

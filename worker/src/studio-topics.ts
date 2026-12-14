@@ -3,7 +3,6 @@ import { type FacesNow, OFFICIAL_CATEGORY, isServerCategory } from "./face-list.
 
 export interface AdminFaces extends FacesNow {
   readonly openTopics: readonly string[];
-  readonly missingTopic: readonly string[];
 }
 
 /** Curation and default placement stay separate from the submission picker. */
