@@ -335,7 +335,16 @@ jobs:
         run: mkdir -p ios/build/core && python3 circuits/card-proof/artifact-cache.py install "$RUNNER_TEMP/ios-circuits" ios/build/core/circuit pk witness
       - name: Build device-core/ for the simulator
         working-directory: ios
-        run: ./build-core.sh simulator
+        run: |
+          xcrun simctl help bootstatus || echo "No help available"
+          xcrun simctl list devices available | grep -E '(^-- iOS|iPhone 17 \()'
+          phone=$(xcrun simctl list devices available -j | python3 -c 'import json, sys; print(max((tuple(map(int,k.split("iOS-")[1].split("-"))), d["udid"]) for k,v in json.load(sys.stdin)["devices"].items() if ".iOS-" in k for d in v if d["name"] == "iPhone 17")[1])')
+          date -u
+          (xcrun simctl bootstatus "$phone" -b && date -u) &
+          boot=$!
+          ./build-core.sh simulator
+          wait "$boot"
+          xcrun simctl list devices booted
       - name: Build the app and run its tests in the simulator
         working-directory: ios
         run: xcodebuild -project IamrealApp.xcodeproj -scheme IamrealApp -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath build test
@@ -543,10 +552,21 @@ jobs:
         run: npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@10.16.1
       - name: Install the packages
         run: pnpm install --frozen-lockfile
+      - name: Time an explicit simulator boot for this measurement
+        run: |
+          xcrun simctl help bootstatus || echo "No help available"
+          xcrun simctl list devices available | grep -E '(^-- iOS|iPhone 17 \()'
+          phone=$(xcrun simctl list devices available -j | python3 -c 'import json, sys; print(max((tuple(map(int,k.split("iOS-")[1].split("-"))), d["udid"]) for k,v in json.load(sys.stdin)["devices"].items() if ".iOS-" in k for d in v if d["name"] == "iPhone 17")[1])')
+          date -u
+          xcrun simctl bootstatus "$phone" -b
+          date -u
+          xcrun simctl list devices booted
       - name: Proof masks change across simulator app launches
         env:
           IAMREAL_IOS_PROOF_ARTIFACT: ${{ runner.temp }}/ios-proof-1
         run: python3 ios/test-runner-memory.py "$IAMREAL_IOS_PROOF_ARTIFACT/mask-runner-memory.jsonl" node ios/test-proof-randomness.mjs "platform=iOS Simulator,name=iPhone 17" ios/build/Build/Products/*.xctestrun "$RUNNER_TEMP"
+      - name: Record simulator state after the four mask proofs
+        run: xcrun simctl list devices booted
       - name: Submit the first record with the local Worker
         working-directory: web
         env:
