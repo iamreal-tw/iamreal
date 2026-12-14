@@ -268,7 +268,7 @@ try {
     ["/admin/faces/dark/ban", "禁止使用「範例的卡面一」", "卡面", "faces-ban"],
     ["/admin/face-settings", "分類和排列", "分類和排列", "arrange"],
     ["/admin/card-proofs", "現在照常收過卡", "過卡", "card-proofs"],
-    ["/admin/display-stops", "停止顯示", "停止顯示", "display-stops"],
+    ["/admin/display-stops", "公文處置", "公文處置", "display-stops"],
     ["/admin/nothing", "找不到", null, "not-found"],
   ];
   /** Opens a page at a width, checks it is there, under its item, and does not scroll sideways, and saves its screenshot. */

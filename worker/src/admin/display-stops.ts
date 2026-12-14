@@ -1,13 +1,21 @@
-import { readShortIdInUrl } from "iamreal-protocol/scoped-id.ts";
-import { displayStopsOf, type Evidence } from "../display-stops.ts";
+// 公文處置 (#1555): a display stop by an official document, apart from the
+// account owners' own settings (帳號顯示管理) and from redactions. The form
+// names the card and the account as the document does; the preview shows the
+// one declaration it matches, the document, what the pages show before and
+// after, and the line the public file gets; only a confirmed preview is
+// made, and only if nothing it shows has changed since (../display-stops.ts,
+// `reviewOfficial`). Lifting a stop is previewed and confirmed the same way
+// from the list of those in effect.
+//
+// What a form of the page sends, read here; the pages are display-stops-page.tsx.
+import type { Evidence, OfficialAsk } from "../display-stops.ts";
+import { displayStopsOf } from "../display-stops.ts";
 import { isThreadsUsername } from "../face-list.ts";
 import { proofLogOf } from "../proof-log.ts";
-import { html, thousands } from "../pages/html.ts";
-import { layout, type Frame } from "./frame.tsx";
-import { DISPLAY_STOPS_PATH } from "./owner-settings.ts";
+import { DISPLAY_STOPS_PATH, proofId } from "./owner-settings.ts";
 
 export { DISPLAY_STOPS_PATH };
-export const DISPLAY_STOPS_TITLE = "停止顯示";
+export const DISPLAY_STOPS_TITLE = "公文處置";
 
 export async function singleChoiceStopCount(env: Env): Promise<number | null> {
   try {
@@ -19,92 +27,70 @@ export async function singleChoiceStopCount(env: Env): Promise<number | null> {
     return null;
   }
 }
-export const DISPLAY_STOP_PROBLEMS = {
-  invalid: "請核對島民編號、帳號和依據欄位。",
-  missing: "島民編號和帳號必須對應到一張島民證明。請先核對島民證明頁。",
-  unchanged: "顯示狀態未變更，請核對目前的處置。",
+
+/** What the form says when it is turned away, by why. */
+export const OFFICIAL_PROBLEMS = {
+  invalid: "請核對島民證明的連結或島民編號、Threads 帳號、機關和文號。",
+  no_match: "找不到同時符合這個島民編號和 Threads 帳號的島民證明。請核對島民證明頁。",
+  ambiguous: "這個島民編號和 Threads 帳號對應多張島民證明。請依公文選擇第幾張。",
+  already_stopped: "這張島民證明的這個帳號已依公文停止顯示。請核對生效中的公文處置。",
+  gone: "這筆處置已不在生效清單，可能已經恢復顯示。請核對生效中的公文處置。",
+  stale: "預覽後資料已變動，這次沒有送出。請核對新的預覽。",
+  unchecked: "請先勾選已核對公文。",
   not_written: "無法確認公開紀錄已寫入，顯示狀態未變更。請再試一次。",
-};
+} as const;
+export type OfficialProblem = keyof typeof OFFICIAL_PROBLEMS;
 
-const WORDS = {
-  shortId: "島民編號",
-  username: "Threads 帳號",
-  ordinal: "第幾張島民證明（同一島民編號和帳號對應多張時填寫）",
-  stop: "停止顯示這一個帳號",
-  stopButton: "停止顯示",
-  resume: "恢復顯示",
-  current: "目前的處置",
-  empty: "目前沒有停止顯示的帳號。",
-  official_document: "公文",
-  authority: "機關",
-  reference: "文號",
-  publicLine: "每次停止或恢復顯示都會公開日期、動作和原因的類別。",
-};
+/** What the maintainer typed into the form to stop display, kept as typed to show the form again. */
+export interface StopFields { readonly proof: string; readonly username: string; readonly ordinal: string; readonly authority: string; readonly reference: string }
+export const NO_FIELDS: StopFields = { proof: "", username: "", ordinal: "", authority: "", reference: "" };
 
-type Stops = Awaited<ReturnType<ReturnType<typeof displayStopsOf>["list"]>>;
+/** Where the pages and the public file are, on this admin's site. */
+export interface Places { readonly site: string; readonly log: string }
 
-export function displayStopsPage(frame: Frame, stops: Stops): Promise<string> {
-  return layout(DISPLAY_STOPS_TITLE, frame, html`
-<h1>${DISPLAY_STOPS_TITLE}</h1>
-<p><a href="/admin/redactions">遮蔽帳號名稱</a></p>
-<h2>${WORDS.stop}</h2>
-<p>${WORDS.publicLine}</p>
-<form method="post" action="${DISPLAY_STOPS_PATH}/stop">
-<label class="field"><span>${WORDS.shortId}</span><input type="text" name="short_id" required maxlength="10"></label>
-<label class="field"><span>${WORDS.username}</span><input type="text" name="username" required maxlength="31"></label>
-<label class="field"><span>${WORDS.ordinal}</span><input type="text" name="ordinal" inputmode="numeric" pattern="[0-9]+"></label>
-<fieldset>
-<legend>${WORDS.official_document}</legend>
-<input type="hidden" name="category" value="official_document">
-<label class="field"><span>${WORDS.authority}</span><input name="authority" type="text" required maxlength="100"></label>
-<label class="field"><span>${WORDS.reference}</span><input name="reference" type="text" required maxlength="100"></label>
-</fieldset>
-<button type="submit">${WORDS.stopButton}</button>
-</form>
-<h2>${WORDS.current}</h2>
-${stops.length === 0 ? html`<p>${WORDS.empty}</p>` : html`<ul>${stops.map((stop) => html`<li>
-<p>${stop.shortId} · 第 ${thousands(stop.ordinal)} 張島民證明 · @${stop.username} · ${stop.date} · ${WORDS[stop.category]}</p>
-<p>${WORDS.authority} ${stop.authority} · ${WORDS.reference} ${stop.reference}</p>
-<form method="post" action="${DISPLAY_STOPS_PATH}/resume">
-<input type="hidden" name="stop_id" value="${stop.stopId}">
-<button type="submit">${WORDS.resume}</button>
-</form></li>`)}</ul>`}`);
+export const STOP_FIELDS = ["proof", "username", "ordinal", "authority", "reference"] as const;
+const STEPS = new Set(["version", "checked", "edit"]);
+
+/** One field of the document: words of a line, at most 100 characters. */
+function documentField(value: string): string | null {
+  const text = value.trim();
+  return text.length > 0 && text.length <= 100 && /^[\p{L}\p{N}\p{P}\p{Zs}]+$/u.test(text) ? text : null;
 }
 
-const fields = new Set(["short_id", "username", "category", "authority", "reference", "ordinal"]);
+/** What a form posted to stop or resume asks: `edit` to show the form again, or a preview, or with `version` its confirmation. */
+export type OfficialForm = {
+  readonly fields: StopFields | null;
+  readonly ask: OfficialAsk | null;
+  readonly version: string | null;
+  readonly checked: boolean;
+  readonly edit: boolean;
+};
 
-function evidenceOf(form: URLSearchParams): Evidence | null {
-  const field = (name: string): string | null => {
-    const value = form.get(name)?.trim() ?? "";
-    return value.length > 0 && value.length <= 100 && /^[\p{L}\p{N}\p{P}\p{Zs}]+$/u.test(value) ? value : null;
-  };
-  const category = form.get("category");
-  if (category === "official_document") {
-    const authority = field("authority");
-    const reference = field("reference");
-    if (authority !== null && reference !== null) return { category, authority, reference };
-  }
-  return null;
-}
-
-export async function changeDisplayStop(env: Env, form: URLSearchParams, action: "stop" | "resume") {
-  const store = displayStopsOf(env);
+/** Reads a posted form, null if it is not one this page sends. */
+export function officialForm(form: URLSearchParams, action: "stop" | "resume"): OfficialForm | null {
+  const allowed = action === "stop" ? new Set<string>([...STOP_FIELDS, ...STEPS]) : new Set(["stop_id", "version", "checked"]);
+  if ([...form.keys()].some(name => !allowed.has(name) || form.getAll(name).length !== 1)) return null;
+  const version = form.get("version");
+  if (version !== null && !/^[a-f0-9]{64}$/.test(version)) return null;
+  const checked = form.get("checked");
+  if (checked !== null && checked !== "yes") return null;
+  const step = { version, checked: checked === "yes", edit: form.get("edit") === "yes" };
+  if (form.has("edit") && !step.edit) return null;
   if (action === "resume") {
-    const stopId = form.get("stop_id");
-    if (stopId === null || [...form].length !== 1 || !/^[a-f0-9-]{36}$/.test(stopId)) return "invalid";
-    return store.change({ action, stopId });
+    const stopId = form.get("stop_id") ?? "";
+    return /^[a-f0-9-]{36}$/.test(stopId) ? { fields: null, ask: { action, stopId }, ...step } : null;
   }
-  const shortId = readShortIdInUrl(form.get("short_id")?.trim() ?? "");
-  const username = (form.get("username") ?? "").trim().replace(/^@/, "").toLowerCase();
-  if (shortId === null || !isThreadsUsername(username) || [...form.keys()].some((name) => !fields.has(name) || form.getAll(name).length !== 1)) return "invalid";
-  const typedOrdinal = form.get("ordinal")?.trim() ?? "";
-  const ordinal = typedOrdinal === "" ? null : Number(typedOrdinal);
-  if (ordinal !== null && (!/^\d+$/.test(typedOrdinal) || !Number.isSafeInteger(ordinal) || ordinal <= 0)) return "invalid";
-  const evidence = evidenceOf(form);
-  if (evidence === null) return "invalid";
-  const { cards } = await proofLogOf(env).pageCards(shortId);
-  const matches = cards.filter((card) => (ordinal === null || card.ordinal === ordinal) && card.history.some((row) => row.platform === "threads" && (row.before === username || row.after === username)));
-  if (matches.length !== 1) return "missing";
-  const card = matches[0]!;
-  return store.change({ action, declaration: { scopedId: card.scopedId, ordinal: card.ordinal, username }, evidence });
+  const fields = Object.fromEntries(STOP_FIELDS.map(name => [name, form.get(name) ?? ""])) as unknown as StopFields;
+  if (Object.values(fields).some(value => value.length > 256)) return null;
+  const shortId = proofId(fields.proof.trim());
+  const username = fields.username.trim().replace(/^@/, "").toLowerCase();
+  const typed = fields.ordinal.trim();
+  const ordinal = typed === "" ? null : /^\d{1,15}$/.test(typed) && Number(typed) > 0 ? Number(typed) : undefined;
+  const authority = documentField(fields.authority);
+  const reference = documentField(fields.reference);
+  const evidence: Evidence | null = authority === null || reference === null ? null : { category: "official_document", authority, reference };
+  const ask: OfficialAsk | null = shortId === null || !isThreadsUsername(username) || ordinal === undefined || evidence === null
+    ? null : { action, shortId, username, ordinal, evidence };
+  return { fields, ask, ...step };
 }
+
