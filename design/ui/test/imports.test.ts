@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 const SRC = join(import.meta.dirname, "..", "src");
-const sources = readdirSync(SRC).filter((f) => f.endsWith(".ts")).map((f) => [f, readFileSync(join(SRC, f), "utf8")] as const);
+const sources = readdirSync(SRC).filter((f) => /\.tsx?$/.test(f)).map((f) => [f, readFileSync(join(SRC, f), "utf8")] as const);
 
 /** The packages a component may import. */
 const PACKAGES = ["react", "class-variance-authority", "clsx"];
@@ -17,7 +17,7 @@ test("a component imports React, shadcn/ui's two packages and the other componen
   for (const [file, source] of sources) {
     for (const m of source.matchAll(/\b(?:from|import)\s*\(?\s*"([^"]+)"/g)) {
       const specifier = m[1]!;
-      assert.ok(PACKAGES.includes(specifier) || /^\.\/[a-z0-9-]+\.ts$/.test(specifier), `${file} imports ${specifier}`);
+      assert.ok(PACKAGES.includes(specifier) || /^\.\/[a-z0-9-]+\.tsx?$/.test(specifier), `${file} imports ${specifier}`);
     }
   }
 });

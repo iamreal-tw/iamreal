@@ -13,6 +13,7 @@ import { darkPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { CARD_A, cardStarting } from "./pages.ts";
 import { START, TEST_SCOPE, day, freshProofLog, mustSubmit, newCard, publishG3, sub } from "./records.ts";
+import { REVIEW_TERMS_SHA256 } from "../src/studio-listing.ts";
 
 let worker: TestWorker;
 let root: string;
@@ -182,7 +183,7 @@ test("Studio sees only current, explicit choices with public accounts, and the p
   await day(worker, 0);
   const face = await worker.faces.listForStudio({
     id: "1".repeat(32), code: null, name: "海棠花玻璃", threads: "alice", designer: "ds-7k2q9fm4",
-    ink: "light", shade: true, series: null, categories: ["animals"], picture: await darkPicture(),
+    ink: "light", shade: true, series: null, categories: ["animals"], terms: REVIEW_TERMS_SHA256, picture: await darkPicture(),
   });
   assert.equal(face.came, "listed");
   const usage = async () => (await worker.fetch("/__test/faces/proofs-using-face", { method: "POST", body: face.code })).json();

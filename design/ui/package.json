@@ -3,12 +3,13 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./button.ts": "./src/button.ts",
-    "./input-group.ts": "./src/input-group.ts"
+    "./button.tsx": "./src/button.tsx",
+    "./input-group.tsx": "./src/input-group.tsx",
+    "./jsx.ts": "./jsx.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",
-    "test": "node --experimental-strip-types --test test/*.test.ts"
+    "test": "node --experimental-strip-types --import ./jsx.ts --test test/*.test.ts"
   },
   "peerDependencies": {
     "react": "19.3.1"
@@ -16,6 +17,7 @@
   "devDependencies": {
     "@types/node": "22.20.5",
     "@types/react": "19.3.3",
+    "esbuild": "0.28.2",
     "react": "19.3.1",
     "typescript": "7.0.2"
   },

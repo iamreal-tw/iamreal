@@ -14,7 +14,7 @@ function subject(path) {
 
   if (path.startsWith("web/src/") || path.startsWith("web/test/e2e/sections/")
     || /^web\/test\/(e2e\/(run|ui)|worker-card-proof|worker-proof-log)\.ts$/.test(path)
-    || /^worker\/src\/pages\/(account|check|developers|feedback|hang|how|prepare|privacy|proof-log-page|terms|verify|why)\.ts$/.test(path)) return "pages";
+    || /^worker\/src\/pages\/(account|check|developers|feedback|hang|how|prepare|privacy|proof-log-page|terms|verify|why)\.tsx?$/.test(path)) return "pages";
 
   return "all";
 }
