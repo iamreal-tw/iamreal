@@ -228,8 +228,8 @@ enum FacesView {
 
         var body: some View {
             VStack(alignment: .leading, spacing: 16) {
-                if let unavailable = faces.unavailable {
-                    Text(unavailable).font(Theme.body(Theme.sizeBody)).fixedSize(horizontal: false, vertical: true)
+                if let said = faces.unavailable ?? faces.currentStopped {
+                    Text(said).font(Theme.body(Theme.sizeBody)).fixedSize(horizontal: false, vertical: true)
                 }
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 12, alignment: .top), GridItem(.flexible(), spacing: 12, alignment: .top)], spacing: 12) {
                     ForEach(tiles, id: \.code) { tile in Tile(tile: tile, perform: perform) }
