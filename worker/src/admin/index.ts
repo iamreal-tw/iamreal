@@ -410,13 +410,15 @@ async function unlistOrRelist(asked: Asked, action: "unlist" | "relist"): Promis
   return seeOther(back);
 }
 
-/** Accept only matching sets of list codes, including exactly one row.
- * A removed category may still be in both versions of the draft. */
-function validOrders(value: unknown): value is Order[] {
+/** The draft keeps a category marked for removal so its final memberships can be checked. */
+function validOrders(value: unknown, draft: boolean): value is Order[] {
   if (!Array.isArray(value)) return false;
   const codes = new Set<string>();
   for (const list of value) {
     if (!list || (list.code !== "" && !isCode(list.code)) || codes.has(list.code) ||
+        typeof list.name !== "string" || typeof list.topic !== "boolean" ||
+        (list.removed !== undefined && (!draft || !list.code || list.removed !== true)) ||
+        (!list.code && (list.name !== "" || list.topic)) ||
         !Array.isArray(list.faces) || !list.faces.every(isCode) || new Set(list.faces).size !== list.faces.length) return false;
     codes.add(list.code);
   }
@@ -430,8 +432,8 @@ async function saveArrangement({ request, env, url }: Asked): Promise<Response> 
   let input;
   try { input = JSON.parse(new TextDecoder().decode(bytes)); } catch { return json(400, {}); }
   const { base, draft } = input ?? {};
-  if (!validOrders(base) || !validOrders(draft) || base.length !== draft.length ||
-      !base.every((c, i) => c.code === draft[i]!.code)) return json(400, {});
+  if (!validOrders(base, false) || !validOrders(draft, true) ||
+      !base.every(c => draft.some(list => list.code === c.code))) return json(400, {});
   const result = await facesOf(env).saveArrangement(base, draft);
   if (!result) return json(400, {});
   return json(result.result === "done" ? 200 : result.result === "conflict" ? 409 : 422, result);
@@ -455,7 +457,7 @@ const placeOf = (category: string | null, face?: string): string => {
 };
 
 const atCategory = (form: URLSearchParams): string => placeOf(typed(form, "code"));
-/** The step of the button that was pressed (arrange-page.ts, `steps`), or null for none. */
+/** The step of the button that was pressed sent by the form, or null for none. */
 const stepOf = (form: URLSearchParams): Step | null => {
   const [before, after] = [typed(form, "before"), typed(form, "after")];
   return before !== "" ? { before } : after !== "" ? { after } : null;
@@ -755,18 +757,6 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "GET /admin/face-settings/app.css": async ({ url }) => url.search ? text(400, "bad request\n") : answer(200, { "Content-Type": "text/css; charset=utf-8" }, arrangementAssets.css),
   "GET /admin/face-settings/data": async ({ url, env }) => url.search ? json(400, {}) : json(200, await facesOf(env).arrangement()),
   "POST /admin/face-settings/data": saveArrangement,
-  "POST /admin/face-settings/category/new": (asked) =>
-    setFaces(
-      asked,
-      (form) => facesOf(asked.env).makeCategory(typed(form, "code"), typed(form, "name")),
-      atCategory,
-    ),
-  "POST /admin/face-settings/category/name": (asked) =>
-    setFaces(
-      asked,
-      (form) => facesOf(asked.env).nameCategory(typed(form, "code"), typed(form, "name")),
-      atCategory,
-    ),
   "POST /admin/face-settings/category/submissions": (asked) =>
     setFaces(
       asked,
@@ -776,21 +766,6 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
         return facesOf(asked.env).setSubmissions(typed(form, "code"), open === "yes");
       },
       atCategory,
-    ),
-  "POST /admin/face-settings/category/move": (asked) =>
-    setFaces(
-      asked,
-      (form) => {
-        const step = stepOf(form);
-        return step !== null ? facesOf(asked.env).moveCategory(typed(form, "code"), step) : null;
-      },
-      atCategory,
-    ),
-  "POST /admin/face-settings/category/remove": (asked) =>
-    setFaces(
-      asked,
-      (form) => facesOf(asked.env).removeCategory(typed(form, "code")),
-      () => "categories",
     ),
   "POST /admin/face-settings/faces/add": (asked) =>
     setFaces(
