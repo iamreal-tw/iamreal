@@ -37,6 +37,14 @@
 
 後端不照這一欄做任何事：它是記錄，給讀清單檔的人看。`GET /api/v1/faces` 的回應沒有這一欄。值的名稱公開之後不改；讀清單檔的程式遇到不認得的值時，不要當成其中任何一種。
 
+### 停止提供
+
+決定在 ADR-0043「停止提供和禁止使用是兩件事」，現在做的事在 [`src/faces.ts`](../src/faces.ts)（`offering`、`offerByDesigner`、`changeOffering`），測試在 [`test/studio-offering.test.ts`](../test/studio-offering.test.ts) 和 [`test/face-choice.test.ts`](../test/face-choice.test.ts)。
+
+- 提供狀態只存在後端的 `face_offering`，不寫進公開清單檔，也不搬圖（維護者 2026-12-14 定；條款只承諾清單保留名稱、署名和上下架時間）。誰停止的也只在這裡：設計師只能恢復自己停止的
+- 版本從 1 開始，每次停止或恢復加一。一列在一次交易裡寫完，沒有寫到一半的狀態要復原；設計師的操作代號存在 `offering_receipts`，同一操作重送回同樣的結果
+- 停止提供不改 `unlisted_at`：卡片照常畫它，`GET /api/v1/faces`、設計師頁和同系列推薦不列它，選用請求只接受目前就用著它的卡（`choosable`）
+
 ### 下架和預設的卡面
 
 現在做的事在 [`src/faces.ts`](../src/faces.ts)，測試在 [`test/faces.test.ts`](../test/faces.test.ts)。

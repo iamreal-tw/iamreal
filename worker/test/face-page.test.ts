@@ -10,6 +10,7 @@ const [use, googlePlay, appStore, hint] = block("face-page.md", "使用卡面");
 const [openInApp] = block("face-page.md", "在 app 中開啟");
 const [viewFace] = block("app-domain.md", "單張卡面連結");
 const [unlisted] = block("face-page.md", "已下架");
+const [stopped] = block("face-page.md", "停止提供");
 const [otherFaces] = block("face-page.md", "同系列");
 const [missing] = block("not-found.md", "頁面");
 const GOOGLE_PLAY = "https://play.google.com/store/apps/details?id=tw.iamreal.app";
@@ -128,6 +129,23 @@ test("the mobile entry follows the configured app domain and the store links wor
   } finally {
     await worker.setSettings({});
   }
+});
+
+test("a face whose offering is stopped keeps its page and picture, offers no way to use it, and leaves the other pages of its series (#1690)", async () => {
+  assert.equal(await worker.faces.changeOffering("sika-deer", "stop"), "done");
+  try {
+    for (const agent of ["iPhone", "Macintosh"]) {
+      const page = await (await worker.fetch("/faces/sika-deer", { headers: { "User-Agent": agent } })).text();
+      assert.ok(page.includes("<h1>台灣梅花鹿</h1>") && page.includes(stopped!));
+      assert.match(page, /property="og:image" content="[^"]+\/face-img\/[a-f0-9]{64}\.png"/, "the cards that have it still show it, and so does its page");
+      assert.ok(!page.includes('class="face-use') && !page.includes("/proof#face=") && !page.includes(GOOGLE_PLAY) && !page.includes(`${APP}/faces/`), agent);
+      assert.ok(page.includes('href="/faces/black-bear"'), "the faces that are offered are still related to it");
+    }
+    assert.ok(!(await (await worker.fetch(`/faces/${FACE}`)).text()).includes('href="/faces/sika-deer"'), "nor is it among the others of its series");
+  } finally {
+    assert.equal(await worker.faces.changeOffering("sika-deer", "resume"), "done");
+  }
+  assert.ok((await (await worker.fetch(`/faces/${FACE}`)).text()).includes('href="/faces/sika-deer"'));
 });
 
 test("an unlisted face still has its page without a picture or preview, while a missing code gets the existing 404", async () => {

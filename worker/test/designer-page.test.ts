@@ -103,6 +103,22 @@ test("proof and face pages link their credits to the portfolio, including offici
   }
 });
 
+test("a stopped face leaves its designer's page, while a card that chose nothing still has it as the default (#1690)", async () => {
+  assert.equal(await worker.faces.changeOffering("sika-deer", "stop"), "done");
+  assert.equal(await worker.faces.changeOffering("black-bear", "stop"), "done");
+  try {
+    const page = await (await worker.fetch(DESIGNER)).text();
+    assert.doesNotMatch(page, /href="\/faces\/(sika-deer|black-bear)"/);
+    assert.ok(page.includes('href="/faces/leopard"'));
+    const card = await (await worker.fetch(`/p/${CARD_A}`)).text();
+    assert.ok(card.includes(`${proofCreditLabel}<a href="${DESIGNER}">${account}</a>`), "the default face is drawn as before");
+  } finally {
+    assert.equal(await worker.faces.changeOffering("sika-deer", "resume"), "done");
+    assert.equal(await worker.faces.changeOffering("black-bear", "resume"), "done");
+  }
+  assert.match(await (await worker.fetch(DESIGNER)).text(), /href="\/faces\/sika-deer"/);
+});
+
 test("renaming the Threads account changes the public links and preview at the same designer URL", async () => {
   await worker.switchProofLog({});
   await worker.setClock(START);

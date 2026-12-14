@@ -473,8 +473,9 @@ export class Faces extends DurableObject<Env> {
     const sql = this.#sql;
     const threads = sql.exec<{ threads: string }>("SELECT threads FROM designers WHERE designer = ?", designer).toArray()[0]?.threads ?? null;
     if (designer !== OFFICIAL && threads === null) return null;
+    // A face whose offering is stopped is no longer shown to choose from (#1690).
     const faces = sql.exec<FaceRow>(
-      "SELECT * FROM faces WHERE unlisted_at IS NULL AND designer = ? ORDER BY code",
+      "SELECT * FROM faces WHERE unlisted_at IS NULL AND designer = ? AND code NOT IN (SELECT code FROM face_offering WHERE stopped_by IS NOT NULL) ORDER BY code",
       designer,
     ).toArray().map(faceOfRow);
     if (faces.length === 0) return null;
