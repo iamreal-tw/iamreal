@@ -774,30 +774,29 @@ const deployOn = (site: TestSite) => ({
     outputs: { version: { description: "Worker version from the upload receipt", value: "${{ jobs.deploy.outputs.version }}" } },
   },
 });
-const publish = "needs.plan.outputs.publish == 'yes'";
 function deployCall(site: TestSite): YamlMap {
   return {
-    needs: site === "web" ? ["plan", "before-web", "before-studio"] : ["plan", "web"], if: publish,
+    needs: site === "web" ? "plan" : ["plan", "web"],
     uses: "./.github/workflows/" + (site === "web" ? "deploy-test.yml" : STUDIO_DEPLOY_WORKFLOW),
     with: { verified_sha: "${{ needs.plan.outputs.sha }}" },
     secrets: Object.fromEntries(siteSecrets[site].map(name => [name, "${{ secrets." + name + " }}"])),
   };
 }
 
-function observe(site: TestSite, after: boolean): YamlMap {
+function observe(site: TestSite, needs: string[]): YamlMap {
   const worker = site === "web" ? "iamreal-test" : "iamreal-studio-test";
   return {
-    needs: after ? ["plan", "web", "studio"] : "plan", if: after ? "always() && " + publish + " && needs." + site + ".result == 'success'" : "needs.plan.outputs.sha != ''",
-    ...(site === "web" ? { environment: "test" } : {}),
+    needs,
+    ...(site === "web" ? { environment: "test", outputs: { deployment: "${{ steps.traffic.outputs.deployment }}" } } : {}),
     "runs-on": "ubuntu-24.04", "timeout-minutes": "3",
     steps: [{
-      name: "Verify effective " + worker + " version",
+      name: "Verify effective " + worker + " version", id: "traffic",
       env: {
-        SITE: worker, EXPECTED: after ? "${{ needs." + site + ".outputs.version }}" : "${{ needs.plan.outputs." + site + " }}",
+        SITE: worker, EXPECTED: "${{ needs." + site + ".outputs.version }}",
         CLOUDFLARE_API_TOKEN: site === "web" ? "${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}" : "${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}",
         CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
       },
-      run: "set -euo pipefail; [[ \"$CLOUDFLARE_ACCOUNT_ID\" =~ ^[a-f0-9]{32}$ && -n \"$CLOUDFLARE_API_TOKEN\" && \"$EXPECTED\" =~ ^[0-9a-f-]{36}$ ]]; printf 'Authorization:%s%s\\n' ' Bearer ' \"$CLOUDFLARE_API_TOKEN\" | curl -qfsS --max-time 60 --header @- \"https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$SITE/deployments\" | jq -esr --arg expected \"$EXPECTED\" --arg site \"$SITE\" 'select(length == 1) | .[0] | select(.success == true) | .result.deployments[0].versions | select(type == \"array\" and length == 1 and .[0].percentage == 100 and .[0].version_id == $expected) | [$site, $expected, (now|todateiso8601)] | @tsv' >> \"$GITHUB_STEP_SUMMARY\"",
+      run: "set -euo pipefail; [[ \"$CLOUDFLARE_ACCOUNT_ID\" =~ ^[a-f0-9]{32}$ && -n \"$CLOUDFLARE_API_TOKEN\" && \"$EXPECTED\" =~ ^[0-9a-f-]{36}$ ]]; id=$(printf 'Authorization:%s%s\\n' ' Bearer ' \"$CLOUDFLARE_API_TOKEN\" | curl -qfsS --max-time 60 --header @- \"https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$SITE/deployments\" | jq -esr --arg expected \"$EXPECTED\" 'select(length == 1) | .[0] | select(.success == true) | .result.deployments[0] | select(.versions | type == \"array\" and length == 1 and .[0].percentage == 100 and .[0].version_id == $expected) | .id' 2>/dev/null); [[ \"$id\" =~ ^[a-f0-9-]{36}$ ]]; echo \"deployment=$id\" >> \"$GITHUB_OUTPUT\"; echo \"$SITE $EXPECTED deployment $id $(date -u +%FT%TZ)\" >> \"$GITHUB_STEP_SUMMARY\"",
     }],
   };
 }
@@ -806,22 +805,23 @@ const pairedJobs: YamlMap = {
   plan: {
     if: "github.repository == 'iamreal-tw/iamreal' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')",
     "runs-on": "ubuntu-24.04", "timeout-minutes": "5",
-    outputs: Object.fromEntries(["sha", "publish", "web", "studio"].map(n => [n, "${{ steps.plan.outputs." + n + " }}"])),
+    outputs: { sha: "${{ steps.plan.outputs.sha }}" },
     steps: [
       { uses: uses("actions/checkout"), with: { "persist-credentials": "false", "fetch-depth": "0", ref: "refs/heads/main" } },
       { name: "Select the latest verified commit", id: "plan", env: { GH_TOKEN: "${{ github.token }}" },
         run: "python3 -I -B .github/workflows/test_deployment.py" },
     ],
   },
-  "before-web": observe("web", false), "before-studio": observe("studio", false),
   web: deployCall("web"), studio: deployCall("studio"),
-  "after-web": observe("web", true), "after-studio": observe("studio", true),
+  "after-web": observe("web", ["web", "studio"]),
+  "after-studio": observe("studio", ["studio", "after-web"]),
+  "recheck-web": observe("web", ["web", "after-studio"]),
   pair: {
-    name: "Pair ${{ needs.plan.outputs.sha }} ${{ needs.web.outputs.version || needs.plan.outputs.web }} ${{ needs.studio.outputs.version || needs.plan.outputs.studio }}",
+    name: "Pair ${{ needs.plan.outputs.sha }} ${{ needs.web.outputs.version }} ${{ needs.studio.outputs.version }}",
     if: "always() && needs.plan.outputs.sha != ''",
-    needs: ["plan", "before-web", "before-studio", "web", "studio", "after-web", "after-studio"],
+    needs: ["plan", "web", "studio", "after-web", "after-studio", "recheck-web"],
     "runs-on": "ubuntu-24.04", "timeout-minutes": "3",
-    steps: [{ name: "Confirm both sites", env: { RESULTS: "${{ toJSON(needs) }}" }, run: "jq -e '.plan.result == \"success\" and .\"before-web\".result == \"success\" and .\"before-studio\".result == \"success\" and (if .plan.outputs.publish == \"yes\" then .web.result == \"success\" and .studio.result == \"success\" and .\"after-web\".result == \"success\" and .\"after-studio\".result == \"success\" else .plan.outputs.publish == \"no\" and .web.result == \"skipped\" and .studio.result == \"skipped\" end)' <<< \"$RESULTS\"" }],
+    steps: [{ name: "Confirm both sites", env: { RESULTS: "${{ toJSON(needs) }}" }, run: "jq -e 'all(.[]; .result == \"success\") and (.\"after-web\".outputs.deployment | length > 0) and .\"after-web\".outputs.deployment == .\"recheck-web\".outputs.deployment' <<< \"$RESULTS\"" }],
   },
 };
 
@@ -1290,10 +1290,6 @@ export const SECRET_LINES: readonly string[] = [
   "deploy-test.yml:          R2_PROVING_KEYS_SECRET_ACCESS_KEY: ${{ secrets.R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST }}",
   "deploy-test.yml:          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}",
   "deploy-test.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
-  "deploy-verified-test.yml:          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}",
-  "deploy-verified-test.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
-  "deploy-verified-test.yml:          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}",
-  "deploy-verified-test.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
   "deploy-verified-test.yml:    secrets:",
   "deploy-verified-test.yml:      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
   "deploy-verified-test.yml:    secrets:",
@@ -1302,6 +1298,8 @@ export const SECRET_LINES: readonly string[] = [
   "deploy-verified-test.yml:          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}",
   "deploy-verified-test.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
   "deploy-verified-test.yml:          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}",
+  "deploy-verified-test.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+  "deploy-verified-test.yml:          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}",
   "deploy-verified-test.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
   "upload-android-test.yml:          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}",
   "upload-android-test.yml:          ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}",
@@ -1894,7 +1892,7 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
 
     if (f === pairedWorkflow) {
       if (!same(doc.on, { workflow_run: { workflows: ["Verify main"], branches: ["main"], types: ["completed"] },
-        schedule: [{ cron: "37 */6 * * *" }], workflow_dispatch: null })) p("unexpected paired deployment triggers");
+        workflow_dispatch: null })) p("unexpected paired deployment triggers");
       if (!same(c, { group: "deploy-verified-test", "cancel-in-progress": "false" })) p("wrong deployment lock");
       if (doc.env !== undefined || !same(doc.jobs, pairedJobs)) p("unexpected paired deployment jobs or environment");
       continue;

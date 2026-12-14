@@ -119,21 +119,22 @@ printf '%s' "$REPLY_JSON"
 `, { mode: 0o755 });
   const one = { version_id: version, percentage: 100 };
   const answer = (versions: unknown) => JSON.stringify({ success: true, result: { deployments: [
-    { private: "not-shown", versions }, { versions: [one] },
+    { id: other, private: "not-shown", versions }, { versions: [one] },
   ] } });
-  for (const name of ["before-web", "before-studio", "after-web", "after-studio"]) {
+  for (const name of ["after-web", "after-studio", "recheck-web"]) {
     const run = (data: string, token = "fake") => {
       writeFileSync(summary, "");
       const r = spawnSync("bash", ["-c", command(name)], {
         encoding: "utf8", env: { PATH: dir + ":" + process.env.PATH, SITE: name.endsWith("web") ? site : studio,
           CLOUDFLARE_ACCOUNT_ID: "b".repeat(32), CLOUDFLARE_API_TOKEN: token, EXPECTED: version,
-          GITHUB_STEP_SUMMARY: summary, REPLY_JSON: data },
+          GITHUB_STEP_SUMMARY: summary, GITHUB_OUTPUT: join(dir, "output"), REPLY_JSON: data },
       });
       assert.doesNotMatch(r.stdout + r.stderr + readFileSync(summary, "utf8"), /not-shown|fake/);
       return r.status;
     };
     assert.equal(run(answer([one])), 0);
     assert.match(readFileSync(summary, "utf8"), new RegExp(version));
+    assert.match(readFileSync(join(dir, "output"), "utf8"), new RegExp("deployment=" + other));
     for (const data of [answer([]), answer([one, one]), answer([{ ...one, percentage: 99 }]),
       answer([{ ...one, version_id: other }]), answer([one]).replace("true", "false"), "{}", "", "bad"]) {
       assert.notEqual(run(data), 0);
@@ -142,18 +143,17 @@ printf '%s' "$REPLY_JSON"
   }
 });
 
-test("the pair requires both post-upload observations or a fully checked no-op", () => {
+test("a pair requires all jobs and the same web deployment on both sides of the studio observation", () => {
   const success = { result: "success" };
-  const skipped = { result: "skipped" };
-  const good = { plan: { ...success, outputs: { publish: "yes" } }, "before-web": success, "before-studio": success,
-    web: success, studio: success, "after-web": success, "after-studio": success };
+  const observed = { ...success, outputs: { deployment: other } };
+  const good = { plan: success, web: success, studio: success, "after-web": observed, "after-studio": success, "recheck-web": observed };
   const check = (results: unknown) => spawnSync("bash", ["-c", command("pair")], {
     encoding: "utf8", env: { PATH: process.env.PATH, RESULTS: JSON.stringify(results) },
   }).status;
   assert.equal(check(good), 0);
-  for (const job of Object.keys(good)) assert.notEqual(check({ ...good, [job]: skipped }), 0);
-  const same = { ...good, plan: { ...success, outputs: { publish: "no" } }, web: skipped, studio: skipped,
-    "after-web": skipped, "after-studio": skipped };
-  assert.equal(check(same), 0);
-  assert.notEqual(check({ ...same, web: success }), 0);
+  for (const job of Object.keys(good)) {
+    for (const result of ["skipped", "failure", "cancelled"]) assert.notEqual(check({ ...good, [job]: { result } }), 0);
+  }
+  assert.notEqual(check({ ...good, "after-web": success, "recheck-web": success }), 0);
+  assert.notEqual(check({ ...good, "recheck-web": { ...success, outputs: { deployment: version } } }), 0);
 });

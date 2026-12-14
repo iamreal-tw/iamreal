@@ -72,7 +72,7 @@ function fixture(t: TestContext, enabled = true) {
     copyFileSync(join(root, f), join(cwd, f));
   }
   const planner = folder + "/test_deployment.py";
-  write(planner, readFileSync(join(root, planner), "utf8").replace(/^BASE = \("[^"]+"/m, 'BASE = ("' + before + '"'));
+  copyFileSync(join(root, planner), join(cwd, planner));
   const reader = folder + "/verified_commit.py";
   const script = readFileSync(join(root, reader), "utf8");
   write(reader, script.replace(/^FULL_ID = .*$/m, "FULL_ID = " + (enabled ? "42" : "None")));
@@ -89,7 +89,7 @@ assert len(sys.argv) == 7 and sys.argv[6].startswith(prefix)
 with open("pages.json") as f:
     print(json.dumps(json.load(f)[sys.argv[6][len(prefix):]]))
 `);
-  const pages: Record<string, unknown> = { [deployHistory]: { total_count: 0, workflow_runs: [] }, ["workflows/" + file]: { id: 42, path, state: "active" } };
+  const pages: Record<string, unknown> = { ["workflows/" + file]: { id: 42, path, state: "active" } };
   const runs: Run[] = [];
   function add(r: Run) {
     runs.push(r);
@@ -104,7 +104,7 @@ with open("pages.json") as f:
     }
     write("pages.json", JSON.stringify(pages));
     const cli = mode === "exact" || mode === "latest";
-    const deploy = ["schedule", "workflow_dispatch", "workflow_run"].includes(mode);
+    const deploy = ["workflow_dispatch", "workflow_run"].includes(mode);
     write("event.json", JSON.stringify({ workflow_run: r }));
     write("output", "");
     const command = deploy ? ["python3", "-I", "-B", planner] : cli ? ["bash", folder + "/verified-commit.sh"] : ["python3", "-I", "-B", folder + "/verified_round.py"];
@@ -382,9 +382,6 @@ print(json.dumps(sorted(screens("HEAD"))))
 });
 
 const deployWorkflow = "deploy-verified-test.yml";
-const deployHistory = "workflows/" + deployWorkflow + "/runs?branch=main&status=completed&per_page=30";
-const pairVersions = "9ad5eb35-1ddf-48a3-b00c-0a1c8b276af2 18594daf-3287-4057-9e38-67a251505e1d";
-
 test("only the first-parent activation merge and later commits qualify, and a second activation fails closed", (t) => {
   const f = fixture(t);
   const first = run(f.boundary);
@@ -410,42 +407,13 @@ test("a missed notification and an older notification both select the newest ver
   f.add(newer);
   const failed = { ...run(f.commit(), 12), conclusion: "failure" };
   f.add(failed);
-  for (const mode of ["schedule", "workflow_dispatch", "workflow_run"]) {
+  for (const mode of ["workflow_dispatch", "workflow_run"]) {
     const reply = f.invoke(mode, older);
     assert.equal(reply.status, 0, reply.text);
-    assert.match(reply.plan, new RegExp("sha=" + newer.head_sha + "\\n"));
-    assert.match(reply.plan, /publish=yes/);
+    assert.equal(reply.plan, "sha=" + newer.head_sha + "\n");
   }
   for (const bad of [failed, { ...older, id: 33 }, { ...older, run_attempt: 2 }, { ...older, event: "pull_request" },
     { ...older, head_repository: { full_name: "other/repo" } }, { ...older, workflow_id: 43 }, { ...older, path: "old.yml" }]) {
     assert.notEqual(f.invoke("workflow_run", bad).status, 0);
   }
-});
-
-test("a trusted pair avoids both uploads, a newer pair bars rollback and partial deployment stops reconciliation", (t) => {
-  const f = fixture(t);
-  const ok = run(f.sha);
-  f.add(ok);
-  const previous = { ...run(f.commit(), 91), path: folder + "/" + deployWorkflow, event: "workflow_run" };
-  f.add({ ...run(previous.head_sha, 11), conclusion: "failure" });
-  f.pages[deployHistory] = { total_count: 1, workflow_runs: [previous] };
-  const pair = job(previous, 20, "Pair " + f.sha + " " + pairVersions, []);
-  const rows = [pair];
-  f.pages["runs/91/attempts/1/jobs?per_page=100&page=1"] = { total_count: 1, jobs: rows };
-  const plan = () => f.invoke("schedule", ok);
-  const same = plan();
-  assert.equal(same.status, 0, same.text);
-  assert.match(same.plan, /publish=no/);
-  assert.ok(same.plan.includes("web=" + pairVersions.split(" ")[0]));
-  pair.name = "Pair " + previous.head_sha + " " + pairVersions;
-  assert.match(plan().text, /would_roll_back/);
-  pair.name = "Pair bad";
-  assert.match(plan().text, /invalid_pair/);
-  previous.conclusion = "failure";
-  rows[0] = job(previous, 21, "studio / deploy", ["Upload"]);
-  assert.match(plan().text, /inspect_deployment_91/);
-  rows[0] = job(previous, 22, "web / build", []);
-  assert.match(plan().text, /inspect_deployment_91/);
-  f.pages[deployHistory] = { total_count: 2, workflow_runs: [previous] };
-  assert.match(plan().text, /incomplete_history/);
 });
