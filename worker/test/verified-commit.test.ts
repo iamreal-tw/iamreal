@@ -414,6 +414,22 @@ test("a schedule at a different default head cannot be silently excluded from su
   assert.equal(query("android", upper, s).supplement.reason, "wrong_source");
 });
 
+test("the candidate needs both inventories with unique screens in their own groups", (t) => {
+  for (const [shared, studio] of [
+    [home, ""], [home, login + login], [home, login + home], [home + login, login],
+    [home, login.replace("實作版", "實作版（iOS）")],
+    [home + login.replace("實作版", "實作版（iOS）"), login],
+  ] as const) {
+    const { commit, write, add, query } = fixture(t);
+    write("design/screens/README.md", shared);
+    write("design/screens/studio.md", studio);
+    const sha = commit();
+    add(run(sha));
+    add(run(sha, 20, android));
+    assert.equal(query("exact", sha).reason, "invalid_screens");
+  }
+});
+
 test("every registered checklist replays against its own historical jobs", (t) => {
   const versions: number[] = JSON.parse(execFileSync("python3", ["-I", "-B", "-c",
     'import json,runpy,sys; print(json.dumps(sorted(runpy.run_path(sys.argv[1])["CHECKLISTS"])))',

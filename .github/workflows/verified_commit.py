@@ -174,14 +174,15 @@ def screens(sha):
             if len(columns) < 4:
                 continue
             website = columns[-2].strip() == "\u5be6\u4f5c\u7248"
-            if table == "studio.md" and ".png" in columns[1]:
-                require(website, "invalid_screens")
-            if not website:
+            if not website and (not split or ".png" not in columns[1]):
                 continue
             files = re.findall(r"\x60([a-z0-9-]+\.png)\x60", columns[1])
             require(files and len(files) == columns[1].count(".png"), "invalid_screens")
             if split:
                 require(all(file.startswith("studio-") == (table == "studio.md") for file in files), "invalid_screens")
+                require(website or table == "README.md", "invalid_screens")
+            if not website:
+                continue
             names.extend("screen:" + file for file in files)
         require(len(names) > start, "invalid_screens")
     require(names and len(set(names)) == len(names), "invalid_screens")

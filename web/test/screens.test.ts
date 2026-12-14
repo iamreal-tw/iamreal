@@ -18,20 +18,18 @@ test("the screenshot tables list each screen once", () => {
   assert.deepEqual(files.filter((f, i) => files.indexOf(f) !== i), []);
 });
 
-test("the index links to the Studio table and only that table lists Studio screens", () => {
+test("the index links to the Studio table and the inventory includes its screens", () => {
   const index = readFileSync(join(SCREENS_DIR, "README.md"), "utf8");
   assert.match(index, /\[設計師後台截圖清單\]\(studio\.md\)/);
-  const studio = readFileSync(join(SCREENS_DIR, "studio.md"), "utf8");
   assert.ok(filesOf("studio").includes("studio-login-phone.png"));
-  for (const { file, group } of listed()) {
-    assert.equal(index.includes(file), group !== "studio", file);
-    assert.equal(studio.includes(file), group === "studio", file);
-  }
 });
 
 test("a split inventory cannot hide missing, duplicate or misplaced screens", () => {
   const home = "| `home-phone.png` | / | 實作版 |";
   const login = "| `studio-login-phone.png` | login | 實作版 |";
+  assert.deepEqual(listed(home, login.replace("login-phone", "home-phone")), [
+    { file: "home-phone.png", group: "pages" }, { file: "studio-home-phone.png", group: "studio" },
+  ]);
   assert.throws(() => listed(home, ""), /studio.md/);
   assert.throws(() => listed(home, login + "\n" + login), /studio-login-phone.png/);
   assert.throws(() => listed(home, home), /home-phone.png/);

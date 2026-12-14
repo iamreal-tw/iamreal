@@ -93,7 +93,10 @@ with open("pages.json") as f:
     const input = JSON.stringify({ sha, main: git("rev-parse", "origin/main") });
     return JSON.parse(execFileSync("bash", [dir + "/verified-commit.sh", "exact"], { cwd, env, input, encoding: "utf8" }));
   }
-  return { cwd, commit, add, call, pages, rounds, exact };
+  function writeScreen(file: string) {
+    writeFileSync(join(cwd, "screens", file), Buffer.from("89504e470d0a1a0a", "hex"));
+  }
+  return { cwd, commit, add, call, pages, rounds, exact, writeScreen };
 }
 
 test("reconciliation retains A, coalesces B and C, and exposes a missed last push", (t) => {
@@ -300,9 +303,9 @@ test("the live aggregate needs every passed output, job and screenshot but never
   const pass = needs.checks;
   const finish = () => f.call("finish", r, { NEEDS_JSON: JSON.stringify(needs) });
   assert.equal(finish().reason, "screen_set");
-  writeFileSync(join(f.cwd, "screens/home-phone.png"), Buffer.from("89504e470d0a1a0a", "hex"));
+  f.writeScreen("home-phone.png");
   assert.equal(finish().reason, "screen_set");
-  writeFileSync(join(f.cwd, "screens/studio-login-phone.png"), Buffer.from("89504e470d0a1a0a", "hex"));
+  f.writeScreen("studio-login-phone.png");
   const result = finish();
   assert.equal(result.exit, 0, JSON.stringify(result));
   assert.equal(result.eligible, false);
@@ -344,8 +347,8 @@ test("an unrelated rerun and a dispatch after checkout cannot invalidate the act
   f.add(a, children(a));
   addAndroid(f, a.head_sha, 11);
   f.add(run("f".repeat(40), 12, "queued"));
-  writeFileSync(join(f.cwd, "screens/home-phone.png"), Buffer.from("89504e470d0a1a0a", "hex"));
-  writeFileSync(join(f.cwd, "screens/studio-login-phone.png"), Buffer.from("89504e470d0a1a0a", "hex"));
+  f.writeScreen("home-phone.png");
+  f.writeScreen("studio-login-phone.png");
   const result = f.call("finish", a, { NEEDS_JSON: JSON.stringify(passedNeeds(a.head_sha)) });
   assert.equal(result.exit, 0, JSON.stringify(result));
 });
