@@ -134,10 +134,10 @@ interface Handling {
   readonly banned: boolean;
 }
 
-/** Who stopped a face's offering, as its details say (design/copy/admin.md, 卡面網格與詳情); `account` is written by #1691. */
+/** Who stopped a face's offering, as its details say (design/copy/admin.md, 卡面網格與詳情). */
 function stoppedBy(offering: Offering): string | null {
   if (offering.state === "offered") return null;
-  const by = offering.by as string;
+  const { by } = offering;
   return by === "designer" ? "由設計師停止提供。" : by === "maintainer" ? "由維護者停止提供。" : "設計師帳號已刪除或停用，這張卡面停止提供。";
 }
 
@@ -154,7 +154,7 @@ function faceAction(face: Face, handling: Handling): Html {
   if (handling.banned) return html`<p><a class="press" href="${path}/ban">解除禁止</a></p>`;
   const { offering } = handling;
   const offer = offering.state === "offered" ? html`<a class="press" href="${path}/offering">停止提供</a>` :
-    (offering.by as string) === "account" ? html`` : html`<a class="press" href="${path}/offering">恢復提供</a>`;
+    offering.by === "account" ? html`` : html`<a class="press" href="${path}/offering">恢復提供</a>`;
   return html`<p>${offer} <a class="press" href="${path}/ban">禁止使用</a></p>`;
 }
 

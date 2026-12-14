@@ -77,9 +77,10 @@ export type CurrentListing =
 /**
  * Whether other card holders may choose the face (ADR-0043, 停止提供): kept by
  * the back end alone, in no public line. A stopped face is still drawn on
- * the cards that have it.
+ * the cards that have it. `account`: its designer's account was deleted or
+ * disabled (#1691), and nobody resumes it.
  */
-export type Offering = { readonly state: "offered" } | { readonly state: "stopped"; readonly by: "designer" | "maintainer" };
+export type Offering = { readonly state: "offered" } | { readonly state: "stopped"; readonly by: "designer" | "maintainer" | "account" };
 /** The offering and its version: 1 before any change, one more with each. */
 export interface OfferingNow {
   readonly version: number;
@@ -209,6 +210,8 @@ export interface AskedByStudio {
   listingStatus(query: ListingQuery): Promise<ListingStatus>;
   offer(query: OfferingChange): Promise<OfferingStatus>;
   offeringStatus(query: OfferingChange): Promise<OfferingStatus>;
+  /** Stops every face of this designer number, before the studio deletes its account (#1691). `refused`: not a designer's number. */
+  closeDesigner(designer: string): Promise<"done" | "refused">;
   topics(): Promise<readonly Topic[]>;
   changeTopics(query: TopicChange): Promise<TopicResult>;
   reportReviewCounts(counts: ReviewCounts): Promise<boolean>;

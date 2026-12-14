@@ -482,9 +482,9 @@ async function handlingOf(asked: Asked) {
   return { handling, cards: chosenCount(uses, code) };
 }
 
-/** Whether a face's offering may be changed from the admin: one that is listed, not banned, and whose designer's account is open (`account`, which #1691 writes). */
+/** Whether a face's offering may be changed from the admin: one that is listed, not banned, and whose designer's account is open (#1691). */
 const offeringChangeable = (h: FaceHandling): boolean =>
-  h.face.unlistedAt === null && (h.offering.state === "offered" || (h.offering.by as string) !== "account");
+  h.face.unlistedAt === null && (h.offering.state === "offered" || h.offering.by !== "account");
 
 async function offeringView(asked: Asked, status = 200, problemText?: string): Promise<Response> {
   const read = await handlingOf(asked);

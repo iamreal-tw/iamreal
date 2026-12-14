@@ -2,7 +2,7 @@ import { ACCOUNT_LINE, ACCOUNT_SIZES } from "../../worker/src/pages/proof-card.t
 import { threadsFormat } from "../../worker/src/face-list.ts";
 import { type Html, html } from "../../worker/src/pages/html.ts";
 import type { FaceProof, OfferingNow } from "../../worker/src/studio-listing.ts";
-import { page } from "./pages.ts";
+import { HOME_MARK, page } from "./pages.ts";
 import { minuteOf } from "./review/pages.ts";
 import { addressesOf, type StudioSetting } from "./setting.ts";
 import type { Work } from "./work.ts";
@@ -72,7 +72,7 @@ ${offeringChange(work, details, version, "stop", html`${count}
 <p>${STOP_EFFECT}</p>`)}
 </section>`;
   }
-  if (current.by === "maintainer") return html`<section id="offering"><p role="status">我們已停止提供這件作品，你無法自行恢復。</p></section>`;
+  if (current.by !== "designer") return html`<section id="offering"><p role="status">我們已停止提供這件作品，你無法自行恢復。</p></section>`;
   return html`<section id="offering" class="desk-menu">
 <p role="status">你已停止提供這件作品，只有目前使用這張卡面的持卡人可以繼續使用。</p>
 ${offeringChange(work, details, version, "resume", html`<p>${RESUME_EFFECT}</p>`)}
@@ -99,6 +99,7 @@ ${offering(work, details)}
 export function listedWorkPage(setting: StudioSetting, work: ListedWork, details: Details): string {
   const { owner, designer, active, latest } = details;
   return page(setting, work.name, html`<header class="work-toolbar listed-toolbar">
+${HOME_MARK}
 <div class="work-identity">
 <a href="${details.returnAddress}#work-${work.id}">回到設計師後台</a>
 <h1>${work.name}</h1>

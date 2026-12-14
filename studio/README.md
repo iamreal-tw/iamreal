@@ -32,7 +32,7 @@ pnpm typecheck   # 型別檢查
 |---|---|
 | `ACCOUNTS` | 存帳號的 Durable Object（SQLite），這個 Worker 自己的類別。不公開，只有這個 Worker 讀得到 |
 | `MAIL` | 寄信（`send_email`）。沒有 `destination_address`，所以寄得到任何地址；`allowed_sender_addresses` 只有 `no-reply@studio.iamreal.tw` |
-| `BACK_END` | 連到後端的 service binding，寫明同一個環境的後端的具名入口 `ForStudio`（`worker/src/for-studio.ts`）。那個入口提供[確認帳號](docs/accounts-and-workers.md)、[上架](#上架)和[上報審核件數](docs/review-counts.md)。後端的頁面、API 和管理後台經這個綁定都叫不到 |
+| `BACK_END` | 連到後端的 service binding，寫明同一個環境的後端的具名入口 `ForStudio`（`worker/src/for-studio.ts`）。那個入口提供[確認帳號](docs/accounts-and-workers.md)、[上架](#上架)、[停用或刪除帳號時停止提供卡面](#停用設計師帳號)和[上報審核件數](docs/review-counts.md)。後端的頁面、API 和管理後台經這個綁定都叫不到 |
 | `RATE_STUDIO`、`RATE_STUDIO_CODES` | 照 IP 的上限（[限流](#限流)）。`namespace_id` 是 2001、2002，和後端的 1001 到 1007 不重複 |
 | `REVIEW` | 審核頁的設定：`team_domain`、`aud`（審核頁自己的 Access 應用程式）、`notify_to`（通知信寄給誰）。**可以沒有**：沒有時審核頁是 `404`、不寄通知信。測試環境有 |
 | `STUDIO` | 設定：`host`（後台的網域）、`site`（它所屬的網站的網域，頁面連到隱私權說明和首頁用）、`data`（那個網站的資料網域，寫上架的圖檔的網址用）、`mail_from`（寄件地址，和 `MAIL` 允許的那一個相同） |
@@ -267,7 +267,7 @@ pnpm typecheck   # 型別檢查
 | `GET /admin/registrations` | 首次確認和更換 Threads 帳號的申請、代碼及申請時間 | | 維護者 |
 | `POST /admin/registrations/confirm`、`reject` | 核對設計師編號、帳號、代碼及申請時間。只有確認才寄信 | 是 | 維護者 |
 | `GET /admin/designers` | 設計師：email、Threads 帳號、設計師編號；被停用的只有數量 | | 維護者 |
-| `POST /admin/designers/disable` | 停用設計師帳號前核對 `email`、`designer` 和清單顯示的 `threads`，`confirm` 要是 `yes`。`303` 回清單 | 是 | 維護者 |
+| `POST /admin/designers/disable` | 停用設計師帳號前核對 `email`、`designer` 和清單顯示的 `threads`，`confirm` 要是 `yes`；再請後端讓這個設計師編號的卡面停止提供，後端沒有回覆時 `503`、帳號保留。`303` 回清單 | 是 | 維護者 |
 | `GET /admin/works` | 待審的作品，最早送審的在最前面：縮圖、名稱、署名、送審的時間 | | 維護者 |
 | `GET /admin/works/:work` | 審一件作品：設計師的 email、署名、連結，檢查的結果，兩張預覽，通過和退回的表單 | | 維護者 |
 | `GET /admin/works/:work/picture.png`、`short.png`、`long.png`、`thumbnail.png` | 它的原尺寸的圖、兩張預覽、縮圖 | | 維護者 |
@@ -284,6 +284,8 @@ pnpm typecheck   # 型別檢查
 ### 停用設計師帳號
 
 停用設計師帳號會刪除帳號、登入狀態、驗證碼和作品。停用紀錄只保留 email 的雜湊和停用時間。
+
+**上架的卡面先停止提供。** 停用和設計師自行刪除帳號都先請後端讓這個設計師編號的卡面全部停止提供，後端回覆完成才刪帳號；後端沒有回覆時帳號保留，頁面請人再按一次（[核對換 Email 和刪除帳號](docs/accounts-and-workers.md#核對換-email-和刪除帳號)）。
 
 **停用設計師帳號後**，這個 email 在登入頁或註冊頁送出時，畫面和其他 email 完全相同（到「輸入驗證碼」那一頁），寄出的是「帳號已經停用」那一封信，裡面沒有驗證碼，所以登不進來、也註冊不了。做法和「還沒有註冊」那一封相同（[註冊過和沒註冊過的 email](#註冊過和沒註冊過的-email)）：從畫面看不出這個 email 的設計師帳號有沒有被停用，只有收得到那個信箱的人知道。這封信照算進當天的三個上限。
 

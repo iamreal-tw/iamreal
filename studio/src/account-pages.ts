@@ -14,6 +14,7 @@ export const ACCOUNT_PROBLEMS = {
   email_taken: "這個 Email 無法使用，請改用其他 Email。",
   notice_failed: "Email 已更換，但通知信未能寄到原本的 Email。",
   confirm: "請先勾選「確定刪除帳號」。",
+  unconfirmed: "帳號沒有刪除，請再試一次。",
 } as const;
 export type AccountProblem = keyof typeof ACCOUNT_PROBLEMS;
 
@@ -48,7 +49,8 @@ export async function emailChangeCodePage(setting: StudioSetting, email: string,
   return page(setting, "輸入驗證碼", await piece(createElement(EmailCodeBody, { email, problem: wrong(problem) })));
 }
 
+/** `listed`: the names of the account's listed works, which stop being offered with it (#1691). */
 export async function deleteAccountPage(setting: StudioSetting, account: Account,
-  { selfPublish = false, problem }: { selfPublish?: boolean; problem?: AccountProblem } = {}): Promise<string> {
-  return page(setting, "刪除帳號", await piece(createElement(DeleteAccountBody, { confirmed: hasConfirmedThreads(account), selfPublish, problem: wrong(problem) })));
+  { listed = [], problem }: { listed?: readonly string[]; problem?: AccountProblem } = {}): Promise<string> {
+  return page(setting, "刪除帳號", await piece(createElement(DeleteAccountBody, { confirmed: hasConfirmedThreads(account), listed, problem: wrong(problem) })));
 }

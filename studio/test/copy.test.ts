@@ -195,6 +195,19 @@ test("the wall, filters, empty states and delete menu follow the copy file", asy
   assert.ok(deskPage(SETTING, ALICE, Array.from({ length: 10 }, () => listed)).includes('type="file"'));
 });
 
+test("every page starts with the main site's mark, linked to the studio's first page and named by the bar's words", async () => {
+  const [brand] = block(COPY, "每一頁");
+  const mark = (page: string): string | undefined => /<a class="home(?:-mark)?" href="\/"(?: aria-label="([^"]+)")?[^>]*><svg class="logo"/.exec(page)?.[1];
+  const barred = [await loginPage(SETTING), deskPage(SETTING, ALICE, [work()]), contactNoticePage(SETTING)];
+  for (const page of barred) assert.ok(page.includes(`<a class="home" href="/"><svg class="logo"`) && page.includes(`</svg>${brand}</a>`));
+  const works = [workPage(SETTING, work()), workPage(SETTING, work({ state: "in_review" })), submitPage(SETTING, work()), workPage(SETTING, work(LISTED_WORK))];
+  for (const page of works) {
+    const toolbar = /<header class="work-toolbar[^"]*">\n([\s\S]*?)<\/header>/.exec(page)![1]!;
+    assert.ok(toolbar.startsWith('<a class="home-mark"'));
+    assert.equal(mark(toolbar), brand);
+  }
+});
+
 test("the canvas opens work details even before the name and topics are chosen", async () => {
   const draft = work({ name: "", subjects: [] });
   const canvas = workPage(SETTING, draft, null, { topics: originalTopics });
@@ -433,20 +446,17 @@ test("the mails are the copy file's, subject and text", async () => {
 });
 
 test("the account pages use the copy file's words", async () => {
-  const variants = [await accountSettingsPage(SETTING, ALICE), await emailChangePage(SETTING), await emailChangeCodePage(SETTING, ALICE.email), await deleteAccountPage(SETTING, ALICE)];
+  const listed = ["白天", "夜晚"];
+  const variants = [await accountSettingsPage(SETTING, ALICE), await emailChangePage(SETTING), await emailChangeCodePage(SETTING, ALICE.email), await deleteAccountPage(SETTING, ALICE, { listed })];
   for (const [i, variant] of variants.entries()) assert.equal(textOf(variant), bar() + shown(block(COPY, "帳號設定", i)));
   assert.deepEqual(Object.values(ACCOUNT_PROBLEMS), block(COPY, "帳號設定", 4));
-  assert.match(variants[3]!, /href="\/#works">作品清單<\/a>/);
+  const deleteCopy = block(COPY, "帳號設定", 3);
+  const none = deleteCopy.filter((line) => line !== "會停止提供的作品：" && !listed.includes(line));
+  assert.equal(textOf(await deleteAccountPage(SETTING, ALICE)), bar() + shown(none), "with no listed work, no list");
   const waiting = await deleteAccountPage(SETTING, { ...ALICE, registration: { status: "waiting", code: "7K2Q9F" } });
   const [back] = block(COPY, "帳號設定", 5);
-  const deleteCopy = block(COPY, "帳號設定", 3).filter((line) => !line.includes("[作品清單]"));
-  deleteCopy[deleteCopy.length - 1] = back!;
-  assert.equal(textOf(waiting), bar() + shown(deleteCopy));
-  const guidance = block(COPY, "自行上下架後的刪除帳號頁");
-  const [title, , , , ...controls] = block(COPY, "帳號設定", 3);
-  const self = await deleteAccountPage(SETTING, ALICE, { selfPublish: true });
-  assert.equal(textOf(self), bar() + shown([title!, ...guidance, ...controls]));
-  assert.ok(self.includes('href="/#works">作品管理</a>'));
+  none[none.length - 1] = back!;
+  assert.equal(textOf(waiting), bar() + shown(none));
 });
 
 test("public status and past listing dates use the copy file's words", async () => {
