@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { icoImages } from "../scripts/favicon.ts";
 import { FONT_SOURCE_DIR, FONT_STYLE_FILE, OG_IMAGE_PATH_FILE, fontSource, ogImagePathModule } from "../scripts/site-files.ts";
+import { buttonVariants } from "iamreal-ui/button.tsx";
 import { cardImagePng } from "../src/pages/card-image.ts";
 import { INTRO, TICK_SVG } from "../src/pages/layout.ts";
 import { ISLAND_FACE, cardFace, proofCard } from "../src/pages/proof-card.ts";
@@ -72,7 +73,7 @@ const whatIsItems = (): string[] => whatIsBlock().filter((line) => line.startsWi
 const bottomBlock = (): string[] => block("proof-page.md", "4. ", 1);
 const otherCasesLine = (): string[] => block("proof-page.md", "4. ", 2);
 /** The button of section 4's two blocks, to the home page; and the link of the line of the three other cases, to the home page too. */
-const MINE_BUTTON = '<a class="button" href="/">我也要一張島民證明</a>';
+const MINE_BUTTON = `<a class="${buttonVariants({ size: "lg" })}" href="/">我也要一張島民證明</a>`;
 const ABOUT_LINK = '<a href="/">認識島民證明</a>';
 
 /**
@@ -132,20 +133,20 @@ describe("the page of a card", () => {
     assert.equal(status, 200);
     wantLines(page, [headingLine(), ...copyLines(cardBlock(), ...ordinal(1)), ...copyLines(whatIsBlock()), ...copyLines(block("proof-page.md", "2. ")), ...copyLines(recordBlock()), ...copyLines(bottomBlock())]);
     const what = page.slice(page.indexOf('<section class="what">'), page.indexOf("</section>", page.indexOf('<section class="what">')));
-    assert.equal(what, `<section class="what">\n<h2>${whatIsBlock()[0]}</h2>\n<ul>\n${whatIsItems().map((l) => `<li>${l}</li>`).join("\n")}\n</ul>\n<p>${MINE_BUTTON}</p>\n`);
+    assert.equal(what, `<section class="what"><h2>${whatIsBlock()[0]}</h2><ul>${whatIsItems().map((l) => `<li>${l}</li>`).join("")}</ul><p class="mine">${MINE_BUTTON}</p>`);
     // Right under the card: the default face has no one to credit, so nothing comes between the card and what this is
     // (proof-page.md section 1, 署名); what this is comes before the profile.
     const shown = proofCard({ account: "alice", checkedOn: parseDay("2026-11-06")!, ordinal: 1 }, { heading: "h1" }).text;
-    assert.ok(page.includes(`<section class="claim">\n${shown}\n</section>\n<section class="what">`), "the claim is the card alone, and what this is right after it");
+    assert.ok(page.includes(`<section class="claim">${shown}</section><section class="what">`), "the claim is the card alone, and what this is right after it");
     assert.ok(page.indexOf('<section class="what">') < page.indexOf('<section class="owner">'), "what this is before the profile");
     // 這是什麼？ and its button only once on the page: under the card; the button again at the bottom; no 認識島民證明.
     assert.equal(page.split(MINE_BUTTON).length - 1, 2, "我也要一張島民證明 twice, both to the home page");
     assert.ok(!page.includes(ABOUT_LINK), "the line of the three other cases is not on the page of a card with an account");
     // The checked facts: each after a check mark in ink, with nothing after it, no date of its own (DESIGN.md, 記號).
     const checks = checkedLines().slice(1).map((l) => l.replace(/^☑ /, ""));
-    assert.ok(page.includes(`<p class="checked">${checkedLines()[0]}</p>\n<ul class="checks">\n${checks.map((c) => `<li>${TICK_SVG}${c}</li>`).join("\n")}\n</ul>`), "那一天檢查過： and the two facts, each after its check mark");
+    assert.ok(page.includes(`<p class="checked">${checkedLines()[0]}</p><ul class="checks">${checks.map((c) => `<li>${TICK_SVG}${c}</li>`).join("")}</ul>`), "那一天檢查過： and the two facts, each after its check mark");
     // The bottom: 完整的檢查方法 to /check, the links for the holder and the account owner, the button; under both columns, outside the first screen's grid.
-    assert.ok(page.includes(`<section class="bottom">\n<p><a class="to-check" href="/check">${bottomBlock()[0]}</a></p>`), "完整的檢查方法 first at the bottom");
+    assert.ok(page.includes(`<section class="bottom"><p><a class="to-check" href="/check">${bottomBlock()[0]}</a></p>`), "完整的檢查方法 first at the bottom");
     assert.ok(page.indexOf('<section class="bottom">') > page.indexOf('<section class="last">'), "the bottom after the record");
     // The heading a screen reader reads is the whole sentence, the same as the tab's title (proof-page.md sections 1 and 7).
     assert.ok(page.includes(`<h1 class="sr">${headingLine()}</h1>`), "the whole sentence is the page's heading");
@@ -177,7 +178,7 @@ describe("the page of a card", () => {
     const two = copyLines(block("proof-page.md", "2. "));
     assert.ok(
       page.includes(
-        `<p class="backlink">${testSiteCardAddress(CARD_A)}</p>\n<iframe class="threads-profile" src="https://www.threads.com/@alice/embed/" title="Threads 個人檔案：@alice" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" credentialless></iframe>\n<p class="unless">${two.at(-2)}</p>\n<p class="small to-profile">看不到個人檔案？<a href="https://www.threads.com/@alice">到 Threads 上看</a></p>\n</section>`,
+        `<p class="backlink">${testSiteCardAddress(CARD_A)}</p><iframe class="threads-profile" src="https://www.threads.com/@alice/embed/" title="Threads 個人檔案：@alice" sandbox="allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer" credentialless></iframe><p class="unless">${two.at(-2)}</p><p class="small to-profile">看不到個人檔案？<a href="https://www.threads.com/@alice">到 Threads 上看</a></p></section>`,
       ),
       "the address, right under it the embedded profile, and under that the sentence",
     );
@@ -206,7 +207,7 @@ describe("the page of a card", () => {
     ({ page } = await getPage(worker, `/p/${CARD_A}`));
     wantLines(page, [...copyLines(cardBlock(), "2026-11-06", "2026-08-19", ...ordinal(1)), amberLine().replace("120", "91"), ...copyLines(whatIsBlock()), copyLines([lastLine()], "12 天前", "91 天前", "2026-11-06", "2026-08-19")[0]!, ...copyLines(checkedLines())]);
     // Right under the card, in the claim, not in the record.
-    assert.ok(page.includes(`</div>\n<p class="stale">${amberLine().replace("120", "91")}</p>\n</section>`), "the line right under the card");
+    assert.ok(page.includes(`</div><p class="stale">${amberLine().replace("120", "91")}</p></section>`), "the line right under the card");
   });
 
   test("one card with an account: the link preview's image is the card, at its address with its version; the image is a PNG kept for a minute", async () => {

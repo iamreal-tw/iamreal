@@ -45,12 +45,12 @@ interface Document {
   readonly content: { toString(): string };
 }
 const load = async <T>(file: string): Promise<T> => (await import(new URL(`../src/pages/${file}`, import.meta.url).href)) as T;
-const { accountPage } = await load<{ accountPage(username: string, data: { today: number; cards: readonly unknown[] }): Promise<Document> }>("account.ts");
+const { accountPage } = await load<{ accountPage(username: string, data: { today: number; cards: readonly unknown[] }): Promise<Document> }>("account.tsx");
 const { hangPage } = await load<{ hangPage(site: Site, short: string, account: string): Document }>("hang.ts");
-const { proofPage } = await load<{ proofPage(site: Site, shortId: string, data: { today: number; cards: readonly PageCard[] }): Promise<Document> }>("proof.ts");
+const { proofPage } = await load<{ proofPage(site: Site, shortId: string, data: { today: number; cards: readonly PageCard[] }): Promise<Document> }>("proof-page.tsx");
 const { proofLogPage } = await load<{
   proofLogPage(v: { counts: { declared: number; recent: number }; rows: readonly (HistoryRow & { seq: number; scopedId: string })[]; more: boolean; after: boolean; badQuery: string | null }): Promise<Document>;
-}>("proof-log-page.ts");
+}>("proof-log-page.tsx");
 
 const site: Site = { testProofLogClearedOn: "2026-11-07", host: "test.iamreal.tw" };
 const today = parseDay("2026-11-18")!;

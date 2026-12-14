@@ -16,7 +16,7 @@ import { smallOf } from "../src/face-copies.ts";
 import { faceSmallPath } from "../src/face-list.ts";
 import { CARD_VIEW, ISLAND_FACE, type PictureFace, cardFace, facePicturePath, islandDots, proofCard } from "../src/pages/proof-card.ts";
 import type { Shade } from "../src/face-shade.ts";
-import { faceCredit } from "../src/pages/face-credit.ts";
+import { faceCredit } from "../src/pages/face-credit.tsx";
 import { fromReact } from "../src/pages/react.ts";
 import { listProblem } from "../src/admin/faces-page.ts";
 import { block } from "./copy.ts";
