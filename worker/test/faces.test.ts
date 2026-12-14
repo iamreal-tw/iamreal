@@ -490,7 +490,7 @@ describe("a card drawn with a face", () => {
   });
   const cardOf = (page: string): string => /<div class="proof-card.*?\n<\/div>\n<\/div>/s.exec(page)![0];
   /** The line under the card that names its face and credits it (proof-page.md, section 1, 署名), or null for none. */
-  const creditOf = (page: string): string | null => /\n(<p class="face-credit">.*?<\/p>)\n<\/section>/.exec(page)?.[1] ?? null;
+  const creditOf = (page: string): string | null => /(<p class="face-credit">.*?<\/p>)<\/section>/.exec(page)?.[1] ?? null;
   /** proof-page.md section 1, 署名: the one line, with the name and the credit of a face in place of the example's. */
   const creditLine = (name: string, credit: string): string[] => {
     const b = block("proof-page.md", "1. ", 3);
