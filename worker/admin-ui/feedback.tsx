@@ -1,5 +1,5 @@
-// The feedback workspace in the browser (#1542, #1683): the Worker's page
-// drawn again with React from the data it carries (`data-workspace`;
+// The feedback workspace in the browser (#1542, #1683): drawn with React
+// from the data the Worker's page carries (`data-workspace`;
 // src/admin/feedback-workspace.tsx), and kept in place as a maintainer
 // works: another feedback or another filter is read as the Worker's page
 // and only its data and the frame's counts are taken from it; a mark is
@@ -225,9 +225,11 @@ function Workspace({ initial }: { initial: WorkspaceData }) {
         return void save("/admin/feedback/state", body, action.focus);
       }
       case "state":
+        if (writing.current || reading.current) return;
         change({ marks: { ...(ui.marks ?? detail!.marks), state: action.state } });
         return markOne("state", action.state, `#state-${action.state}`);
       case "replied":
+        if (writing.current || reading.current) return;
         change({ marks: { ...(ui.marks ?? detail!.marks), replied: action.replied } });
         return markOne("replied", action.replied ? "yes" : "no", "#replied");
       case "issue": {
@@ -237,7 +239,6 @@ function Workspace({ initial }: { initial: WorkspaceData }) {
         return void save("/admin/feedback/data", new URLSearchParams({ name: detail!.name, issue: value }), "#issue");
       }
       case "copy":
-        change({ copyStatus: "" });
         void (async () => {
           try {
             await navigator.clipboard.writeText(detail!.name);

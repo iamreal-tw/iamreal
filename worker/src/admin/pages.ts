@@ -78,8 +78,9 @@ export interface Marked {
 }
 
 /** The line that says what was just marked; nothing for nothing. */
-const markedLine = (m: Marked | null): Html =>
-  m === null ? html`` : html`<p class="said" role="status">${m.marked} 份標成「${STATE_NAMES[m.state]}」${m.missing > 0 ? `，${m.missing} 份找不到` : ""}。</p>`;
+/** What a batch of marks did, as the list after it says. */
+const markedSentence = (m: Marked): string => `${m.marked} 份標成「${STATE_NAMES[m.state]}」${m.missing > 0 ? `，${m.missing} 份找不到` : ""}。`;
+const markedLine = (m: Marked | null): Html => m === null ? html`` : html`<p class="said" role="status">${markedSentence(m)}</p>`;
 
 /** The states a row's buttons mark it as. */
 const ROW_STATES = ["wontfix", "pending", "done"] as const satisfies readonly State[];
@@ -184,7 +185,7 @@ function listData({ filter, total, items, cursor, next, marked }: ListShown, now
     address: feedbackListAddress(filter, cursor),
     where: whereOf(filter, cursor),
     filters: FILTERS.map(f => ({ name: f.name, href: address(f, null), current: f === filter })),
-    marked: marked === null ? null : `${marked.marked} 份標成「${STATE_NAMES[marked.state]}」${marked.missing > 0 ? `，${marked.missing} 份找不到` : ""}。`,
+    marked: marked === null ? null : markedSentence(marked),
     count: `${filter.name}：${total} 份`,
     rows: items?.map(item => ({
       name: item.name, href: feedbackAddress(item.name, filter, cursor), state: item.marks.state,
@@ -230,7 +231,8 @@ function reportData({ href, face, related }: FaceReport, name: string, view: Vie
     face: face === undefined || face === null ? face : { href, name: face.name, listed: face.unlistedAt === null },
     related: related?.matches.map(({ name: other, marks, sameMessage }) => ({
       href: feedbackAddress(other, allFeedback),
-      label: `${taiwanTimeWithZone(receivedOf(other))} 收到的回饋・${STATE_NAMES[marks.state]}${sameMessage ? "・內文相同" : ""}`,
+      label: `${taiwanTimeWithZone(receivedOf(other))} 收到的回饋`,
+      after: `・${STATE_NAMES[marks.state]}${sameMessage ? "・內文相同" : ""}`,
     })) ?? null,
     next: before === null ? null : `${feedbackAddress(name, view, cursor, before)}#face-report`,
     retry: `${feedbackAddress(name, view, cursor, reportBefore)}#face-report`,

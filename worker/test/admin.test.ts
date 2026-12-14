@@ -46,7 +46,7 @@ const FEEDBACK_CSP = `${ADMIN_CSP}; script-src ${ADMIN_ORIGIN}/admin/feedback/ap
 const workspacePolicies = new Map([["/admin/accounts", ACCOUNTS_CSP], ["/admin/faces", FACES_CSP], ["/admin/faces/list", FACE_LIST_CSP], ["/admin/face-settings", ARRANGE_CSP]]);
 
 /** Every route of the admin, as `<method> <path>`: the table of src/admin/routes.ts, written out again. */
-const ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/accounts", "GET /admin/accounts/app.js", "GET /admin/accounts/app.css", "GET /admin/accounts/data", "POST /admin/accounts/data", "GET /admin/feedback", "GET /admin/feedback/app.js", "GET /admin/feedback/app.css", "POST /admin/feedback/data", "GET /admin/feedback/{name}", "GET /admin/feedback/{name}/screenshots/{n}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/{name}/delete", "POST /admin/feedback/state", "GET /admin/card-proofs", "POST /admin/card-proofs/pause", "POST /admin/card-proofs/resume", "POST /admin/card-proofs/change-reason", "GET /admin/redactions", "POST /admin/redactions/preview", "POST /admin/redactions/confirm", "POST /admin/redactions/restore", "GET /admin/display-stops", "POST /admin/display-stops/stop", "POST /admin/display-stops/resume", "POST /admin/display-stops/reply", "GET /admin/faces", "GET /admin/faces/app.js", "GET /admin/faces/app.css", "GET /admin/faces/history", "GET /admin/faces/list", "GET /admin/faces/{code}/picture", "GET /admin/faces/{code}/thumbnail", "POST /admin/faces/list", "GET /admin/faces/{code}/unlist", "POST /admin/faces/{code}/unlist", "GET /admin/faces/{code}/relist", "POST /admin/faces/{code}/relist", "GET /admin/face-settings", "GET /admin/face-settings/app.js", "GET /admin/face-settings/app.css", "GET /admin/face-settings/data", "POST /admin/face-settings/data", "POST /admin/face-settings/category/submissions", "POST /admin/face-settings/faces/add", "POST /admin/face-settings/faces/move", "POST /admin/face-settings/faces/drop", "POST /admin/face-settings/series", "POST /admin/face-settings/default", "GET /admin/patrol", "GET /admin/patrol/image", "POST /admin/patrol"];
+const ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/accounts", "GET /admin/accounts/app.js", "GET /admin/accounts/app.css", "GET /admin/accounts/data", "POST /admin/accounts/data", "GET /admin/feedback", "GET /admin/feedback/app.js", "GET /admin/feedback/app.css", "POST /admin/feedback/data", "GET /admin/feedback/{name}", "GET /admin/feedback/{name}/screenshots/{n}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/state", "GET /admin/card-proofs", "POST /admin/card-proofs/pause", "POST /admin/card-proofs/resume", "POST /admin/card-proofs/change-reason", "GET /admin/redactions", "POST /admin/redactions/preview", "POST /admin/redactions/confirm", "POST /admin/redactions/restore", "GET /admin/display-stops", "POST /admin/display-stops/stop", "POST /admin/display-stops/resume", "POST /admin/display-stops/reply", "GET /admin/faces", "GET /admin/faces/app.js", "GET /admin/faces/app.css", "GET /admin/faces/history", "GET /admin/faces/list", "GET /admin/faces/{code}/picture", "GET /admin/faces/{code}/thumbnail", "POST /admin/faces/list", "GET /admin/faces/{code}/unlist", "POST /admin/faces/{code}/unlist", "GET /admin/faces/{code}/relist", "POST /admin/faces/{code}/relist", "GET /admin/face-settings", "GET /admin/face-settings/app.js", "GET /admin/face-settings/app.css", "GET /admin/face-settings/data", "POST /admin/face-settings/data", "POST /admin/face-settings/category/submissions", "POST /admin/face-settings/faces/add", "POST /admin/face-settings/faces/move", "POST /admin/face-settings/faces/drop", "POST /admin/face-settings/series", "POST /admin/face-settings/default", "GET /admin/patrol", "GET /admin/patrol/image", "POST /admin/patrol"];
 
 /** The routes the AI may ask, by the admin's service token (ADR-0041, the table of "AI 用 service token 進來"): every other is the maintainers' only. */
 const AI_ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/feedback", "GET /admin/feedback/{name}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/state"];
@@ -133,7 +133,6 @@ const methodOf = (route: string): string => route.slice(0, route.indexOf(" "));
 /** The body a route that changes something is sent, to do what it does; `{name}` is the feedback's name. */
 const BODIES: Readonly<Record<string, string>> = {
   "POST /admin/feedback/{name}/state": "state=pending&issues=12&replied=yes",
-  "POST /admin/feedback/{name}/delete": "confirm=yes",
   "POST /admin/feedback/state": "name={name}&state=wontfix",
   // These POSTs only preview. readyFor prepares the switch independently for each route.
   "POST /admin/card-proofs/pause": "reason=test",
@@ -244,7 +243,7 @@ async function readyFor(route: string): Promise<void> {
 const dataFiles = async (): Promise<string[]> => (await worker.files()).map((f) => `${f.key} ${Buffer.from(f.bytes).toString("base64")}`);
 
 /** The status each route answers a maintainer with, when what it is asked for is there. */
-const ANSWERED: Readonly<Record<string, number>> = { "GET /admin/accounts": 200, "GET /admin/accounts/app.js": 200, "GET /admin/accounts/app.css": 200, "GET /admin/accounts/data": 200, "POST /admin/accounts/data": 400, "GET /": 303, "GET /admin/": 200, "GET /admin/admin.css": 200, "GET /admin/feedback": 200, "GET /admin/feedback/app.js": 200, "GET /admin/feedback/app.css": 200, "POST /admin/feedback/data": 204, "GET /admin/feedback/{name}": 200, "GET /admin/feedback/{name}/screenshots/{n}": 200, "POST /admin/feedback/{name}/state": 303, "POST /admin/feedback/{name}/delete": 303, "POST /admin/feedback/state": 303, "GET /admin/card-proofs": 200, "POST /admin/card-proofs/pause": 200, "POST /admin/card-proofs/resume": 200, "POST /admin/card-proofs/change-reason": 200, "GET /admin/redactions": 200, "POST /admin/redactions/preview": 400, "POST /admin/redactions/confirm": 400, "POST /admin/redactions/restore": 400, "GET /admin/display-stops": 200, "POST /admin/display-stops/stop": 400, "POST /admin/display-stops/resume": 400, "POST /admin/display-stops/reply": 400, "GET /admin/faces": 200, "GET /admin/faces/app.js": 200, "GET /admin/faces/app.css": 200, "GET /admin/faces/history": 400, "GET /admin/faces/list": 200, "GET /admin/faces/{code}/unlist": 200, "GET /admin/face-settings": 200, "GET /admin/face-settings/app.js": 200, "GET /admin/face-settings/app.css": 200, "GET /admin/face-settings/data": 200, "POST /admin/face-settings/data": 400, "GET /admin/faces/{code}/thumbnail": 200, "GET /admin/faces/{code}/relist": 200, "POST /admin/face-settings/category/submissions": 303, "POST /admin/face-settings/faces/add": 303, "POST /admin/face-settings/faces/move": 303, "POST /admin/face-settings/faces/drop": 303, "GET /admin/faces/{code}/picture": 200, "POST /admin/faces/list": 200, "POST /admin/faces/{code}/unlist": 303, "POST /admin/faces/{code}/relist": 303, "POST /admin/face-settings/series": 303, "POST /admin/face-settings/default": 303, "GET /admin/patrol": 200, "GET /admin/patrol/image": 404, "POST /admin/patrol": 400 };
+const ANSWERED: Readonly<Record<string, number>> = { "GET /admin/accounts": 200, "GET /admin/accounts/app.js": 200, "GET /admin/accounts/app.css": 200, "GET /admin/accounts/data": 200, "POST /admin/accounts/data": 400, "GET /": 303, "GET /admin/": 200, "GET /admin/admin.css": 200, "GET /admin/feedback": 200, "GET /admin/feedback/app.js": 200, "GET /admin/feedback/app.css": 200, "POST /admin/feedback/data": 204, "GET /admin/feedback/{name}": 200, "GET /admin/feedback/{name}/screenshots/{n}": 200, "POST /admin/feedback/{name}/state": 303, "POST /admin/feedback/state": 303, "GET /admin/card-proofs": 200, "POST /admin/card-proofs/pause": 200, "POST /admin/card-proofs/resume": 200, "POST /admin/card-proofs/change-reason": 200, "GET /admin/redactions": 200, "POST /admin/redactions/preview": 400, "POST /admin/redactions/confirm": 400, "POST /admin/redactions/restore": 400, "GET /admin/display-stops": 200, "POST /admin/display-stops/stop": 400, "POST /admin/display-stops/resume": 400, "POST /admin/display-stops/reply": 400, "GET /admin/faces": 200, "GET /admin/faces/app.js": 200, "GET /admin/faces/app.css": 200, "GET /admin/faces/history": 400, "GET /admin/faces/list": 200, "GET /admin/faces/{code}/unlist": 200, "GET /admin/face-settings": 200, "GET /admin/face-settings/app.js": 200, "GET /admin/face-settings/app.css": 200, "GET /admin/face-settings/data": 200, "POST /admin/face-settings/data": 400, "GET /admin/faces/{code}/thumbnail": 200, "GET /admin/faces/{code}/relist": 200, "POST /admin/face-settings/category/submissions": 303, "POST /admin/face-settings/faces/add": 303, "POST /admin/face-settings/faces/move": 303, "POST /admin/face-settings/faces/drop": 303, "GET /admin/faces/{code}/picture": 200, "POST /admin/faces/list": 200, "POST /admin/faces/{code}/unlist": 303, "POST /admin/faces/{code}/relist": 303, "POST /admin/face-settings/series": 303, "POST /admin/face-settings/default": 303, "GET /admin/patrol": 200, "GET /admin/patrol/image": 404, "POST /admin/patrol": 400 };
 
 test("the admin's table of routes is the one this test goes through", () => {
   assert.deepEqual(
@@ -330,7 +329,6 @@ describe("the frame every page is in", () => {
       ["/admin/faces/nobody/unlist", 404, ["卡面"], post],
       // Refused: a form that is not right, a form that is not one, and one another site sent.
       [`/admin/feedback/${name}/state`, 400, ["回饋"], post],
-      [`/admin/feedback/${name}/delete`, 400, ["回饋"], post],
       [`/admin/feedback/${name}/state`, 400, ["回饋"], { ...post, headers: { "Content-Type": "text/plain" } }],
       ["/admin/card-proofs/pause", 400, ["過卡"], post],
       ["/admin/face-settings/faces/add", 400, ["分類和排列"], { method: "POST", body: "face=nobody" }],
@@ -1068,7 +1066,7 @@ describe("marking a feedback", () => {
     const name = `${time.toISOString().slice(0, 10)}T01:02:03Z-0123456789abcdef`;
     assert.equal((await ask(`/admin/feedback/${name}`)).status, 404);
     assert.equal((await ask(`/admin/feedback/${name}/state`, { method: "POST", body: "state=done" })).status, 404);
-    assert.equal((await ask(`/admin/feedback/${name}/delete`, { method: "POST", body: "confirm=yes" })).status, 404);
+    assert.equal((await ask("/admin/feedback/data", { method: "POST", body: new URLSearchParams({ name, delete: "yes" }) })).status, 404);
     assert.deepEqual(await worker.connectionLog(), []);
   });
 });
@@ -1326,20 +1324,12 @@ describe("deleting a feedback early", () => {
     const keep = await sendFeedback("keep me");
     const name = await sendFeedback("delete me", { email: "alice@example.com" }, [png, jpeg]);
     assert.equal((await ask(`/admin/feedback/${name}/state`, { method: "POST", body: "state=pending&issues=7" })).status, 303);
-    const res = await ask(`/admin/feedback/${name}/delete`, { method: "POST", body: "confirm=yes" });
-    assert.equal(res.status, 303);
-    assert.equal(res.headers.get("location"), "/admin/feedback");
+    const res = await ask("/admin/feedback/data", { method: "POST", body: new URLSearchParams({ name, delete: "yes" }) });
+    assert.equal(res.status, 204, await res.text());
     assert.deepEqual((await worker.connectionLog()).map((o) => o.key), [`feedback/${keep.slice(0, 10)}/${keep}.json`]);
     assert.equal((await ask(`/admin/feedback/${name}`)).status, 404);
     assert.equal((await ask(`/admin/feedback/${name}/screenshots/1`)).status, 404);
     assert.ok(!(await drawn(await (await ask("/admin/feedback?show=all")).text())).includes(name));
-  });
-
-  test("without the box ticked: 400, and nothing is deleted", async () => {
-    const name = await sendFeedback("hello");
-    const before = await worker.connectionLog();
-    for (const body of ["", "confirm=no"]) assert.equal((await ask(`/admin/feedback/${name}/delete`, { method: "POST", body })).status, 400);
-    assert.deepEqual(await worker.connectionLog(), before);
   });
 });
 

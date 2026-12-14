@@ -725,14 +725,6 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (who.kind === "ai") return json(200, { name, ...marks });
     return seeOther(back);
   },
-  "POST /admin/feedback/{name}/delete": async (asked) => {
-    const { request, env, name } = asked;
-    const form = await formOf(request);
-    if (form === null) return notForm(asked, `/admin/feedback/${name}`);
-    if (form.get("confirm") !== "yes") return problem(asked, 400, "要先勾選確定刪除。", `/admin/feedback/${name}`);
-    if (!(await deleteFeedback(env.CONNECTION_LOG, name))) return notFound(asked);
-    return seeOther("/admin/feedback");
-  },
   "POST /admin/feedback/state": async (asked) => {
     const { request, env, who } = asked;
     let back = viewAddress(DEFAULT_FILTER);

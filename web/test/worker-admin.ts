@@ -483,6 +483,7 @@ try {
   await shot("list-marked-phone.png");
   await page.click(`.marking[data-case="${spam[0]}"] button[value="pending"]`);
   await shown("#feedback-list .said", "1 份標成「待處理」。");
+  check(await page.eval('document.activeElement.id === "feedback-title"'), "a row's button leaves focus on the list's title");
   const states = await Promise.all(spam.map(state));
   check(JSON.stringify(states) === JSON.stringify([{ state: "pending", issues: [], replied: true }, { state: "wontfix", issues: [], replied: false }]), "batch and single row actions keep other marks");
 

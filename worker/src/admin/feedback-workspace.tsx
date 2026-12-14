@@ -65,12 +65,13 @@ export interface ListData {
   readonly selected: string | null;
 }
 
-/** The face a feedback is about (pages.ts, faceReportPanel before #1683). */
+/** The face a feedback is about, and the other feedback on the same face. */
 export interface ReportData {
   /** Undefined when the face list could not be read, null when the code is not in it. */
   readonly face: { readonly href: string; readonly name: string; readonly listed: boolean } | null | undefined;
   /** Null when they could not be read. */
-  readonly related: readonly { readonly href: string; readonly label: string }[] | null;
+  /** Each one's link, its words, and what follows the link: its state, and whether it says the same. */
+  readonly related: readonly { readonly href: string; readonly label: string; readonly after: string }[] | null;
   readonly next: string | null;
   readonly retry: string;
 }
@@ -177,11 +178,14 @@ function StateLabel({ state, names }: { state: State; names: WorkspaceData["stat
 }
 
 /** A button of the workspace, as wide as the pane in the narrow layout, as the admin's buttons are there (style.ts). */
+/** A screenshot's words: its number, or that it could not be read. */
+const altOf = (n: number, broken: ReadonlySet<number>): string => broken.has(n) ? COPY.imageError : COPY.screenshot.replace("{N}", String(n));
+
 const WIDE = "max-narrow:w-full";
 /** A row's button, as the overview's are (style.ts, .mark button): a grey frame, and grey words on no fill when it is the row's state already. */
 const ROW_BUTTON = "min-w-0 px-2.5 border-muted-foreground hover:border-foreground hover:bg-line disabled:border-line disabled:bg-transparent disabled:text-muted-foreground disabled:opacity-100 max-narrow:flex-1";
 /**
- * The choice cards of the states, as the admin's choices were (style.ts, .choices): the whole frame is the label, the one chosen in ink on the soft grey.
+ * The choice cards of the states, as the admin's other choices (owner-request.tsx): the whole frame is the label, the one chosen in ink on the soft grey.
  * The ink frame asks for the field too: FieldLabel's grey frame of a card is as specific as one variant, and comes later in the utilities.
  */
 const CHOICE = "cursor-pointer font-normal has-[>[data-slot=field]]:has-data-[state=checked]:border-foreground has-data-[state=checked]:bg-accent has-data-[state=checked]:font-bold has-data-disabled:cursor-default [&>*]:data-[slot=field]:px-2.5 [&>*]:data-[slot=field]:py-0";
@@ -216,7 +220,7 @@ function List({ list, names, ui, act }: { list: ListData; names: WorkspaceData["
         </a>
         <div className="marking" data-case={row.name}>{ROW_STATES.map(s =>
           <Button key={s} type="button" variant="outline" size="sm" className={ROW_BUTTON} value={s} disabled={ui.busy || row.state === s}
-            onClick={() => act({ type: "mark", names: [row.name], state: s, focus: `.marking[data-case="${row.name}"] button[value="${s}"]` })}>{names[s]}</Button>)}
+            onClick={() => act({ type: "mark", names: [row.name], state: s, focus: "#feedback-title" })}>{names[s]}</Button>)}
         </div>
       </li>)}</ol>}
       {(list.first !== null || list.next !== null) && <p>
@@ -248,7 +252,7 @@ function Report({ report }: { report: ReportData }) {
     <h3>同一卡面的其他回饋</h3>
     {related === null ? <p className="none">暫時讀不到其他回饋。</p>
       : related.length === 0 ? <p className="none">這一批沒有同一卡面的其他回饋。</p>
-      : <ul>{related.map(r => <li key={r.href}><a href={r.href}>{r.label}</a></li>)}</ul>}
+      : <ul>{related.map(r => <li key={r.href}><a href={r.href}>{r.label}</a>{r.after}</li>)}</ul>}
     {report.next !== null && <p><a href={report.next}>查較早收到的回饋</a></p>}
     {(face === undefined || related === null) && <p><a href={report.retry}>{COPY.retry}</a></p>}
   </section>;
@@ -320,7 +324,7 @@ function Case({ data, names, ui, act, onDraft }: { data: CaseData; names: Worksp
         <h2>截圖</h2>
         {data.screenshots.length > 0 ? <p className="screenshots">{data.screenshots.map(n => {
           const src = `/admin/feedback/${data.name}/screenshots/${n}`;
-          return <a key={n} href={src} data-zoom={n} aria-label={COPY.zoom.replace("{N}", String(n))}><img src={src} alt={ui.broken.has(n) ? COPY.imageError : COPY.screenshot.replace("{N}", String(n))} onError={() => act({ type: "thumbnailFailed", n })} /></a>;
+          return <a key={n} href={src} data-zoom={n} aria-label={COPY.zoom.replace("{N}", String(n))}><img src={src} alt={altOf(n, ui.broken)} onError={() => act({ type: "thumbnailFailed", n })} /></a>;
         })}</p> : <p className="none">沒有附</p>}
       </section>
     </div>
@@ -333,7 +337,7 @@ function Case({ data, names, ui, act, onDraft }: { data: CaseData; names: Worksp
           <Label htmlFor="confirm-delete" className="font-normal">刪除這一份回饋和它的處理狀態。刪了就救不回來。</Label>
         </Field>
         {/* In ink, apart from the others: deleting is not what there is to do (style.ts). Pressed only once the box is ticked. */}
-        <p><Button type="submit" variant="secondary" size="sm" className={WIDE} disabled={ui.busy || !ui.confirmed}>提早刪除</Button></p>
+        <p><Button type="submit" variant="outline" size="sm" className={`border-foreground font-bold ${WIDE}`} disabled={ui.busy || !ui.confirmed}>提早刪除</Button></p>
         <div id="feedback-delete-status" aria-live="polite"><Saying said={ui.deleteStatus} busy={ui.busy} /></div>
       </form>
     </details>
@@ -349,13 +353,13 @@ function Viewer({ data, ui, act, onImageClose }: { data: CaseData | null; ui: Ui
     {image !== null && <DialogPortal><div className="fixed inset-0 z-50 bg-foreground/50" /></DialogPortal>}
     <DialogContent id="feedback-image" aria-describedby={undefined} aria-modal
       onCloseAutoFocus={onImageClose}
-      // As the page's own dialog was: the button or Escape closes it, not a click beside it.
+      // The button or Escape closes it, not a click beside it.
       onInteractOutside={event => event.preventDefault()}>
       <DialogTitle className="unseen">截圖</DialogTitle>
       <DialogClose asChild><Button type="button" variant="outline" size="sm" className="justify-self-start">{COPY.close}</Button></DialogClose>
       <div className="picture">{image === null ? null : image.failed
         ? <Saying busy={false} said={{ message: COPY.imageError, action: { label: COPY.retry, run: () => act({ type: "imageRetry" }) } }} />
-        : <img key={image.attempt} src={src} alt={COPY.screenshot.replace("{N}", String(image.n))} onError={() => act({ type: "imageFailed" })} />}
+        : <img key={image.attempt} src={src} alt={altOf(image.n, ui.broken)} onError={() => act({ type: "imageFailed" })} />}
       </div>
     </DialogContent>
   </Dialog>;
