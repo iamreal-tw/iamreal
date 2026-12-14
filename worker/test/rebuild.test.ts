@@ -674,6 +674,40 @@ test("a rebuild from the bucket reports unmatched dated keys and preserves their
   assert.equal(new TextDecoder().decode((await worker.files(keys[0]!))[0]!.bytes), "unverified snapshot\n");
 });
 
+test("a dated file whose date has its fingerprint line by the time the list is shown is not listed: the swap and the date change in one round", async () => {
+  const origin = "https://" + ADMIN.host;
+  const listed = async () => {
+    const shown = await worker.fetch(origin + "/admin/redactions", { headers: { "Cf-Access-Jwt-Assertion": await accessJwt(maintainer, maintainerClaims(tw("2026-11-22", "00:00:00"))) } });
+    const page = await shown.text();
+    assert.equal(shown.status, 200, page);
+    return { api: ((await (await worker.fetch("/api/v1/rebuild")).json()) as { unmatched_files?: unknown }).unmatched_files, page };
+  };
+  const stale = ["proof-log/card-state/2026-11-20.jsonl", "summary/2026-11-20.jsonl"];
+  const dayOfSwap = ["proof-log/card-state/2026-11-22.jsonl", "summary/2026-11-22.jsonl"];
+  for (const planted of [[...stale, ...dayOfSwap], dayOfSwap]) {
+    await freshProofLog(worker);
+    await worker.proofLog.holdAlarm(true);
+    await fillTo(await publishG3(worker), 1);
+    await midnight("2026-11-21");
+    for (const key of planted) await worker.putFile(key, "unverified snapshot\n");
+    await worker.switchProofLog({ PROOF_LOG_KIND: "test", PROOF_LOG_OBJECT_NAME: `test-unmatched-${planted.length}` });
+    await worker.setClock(tw("2026-11-22", "00:00:10"));
+    await begin(`unmatched-then-published-${planted.length}`);
+    assert.equal((await rebuildToItsEnd()).status, "swapped");
+    const fingerprints = new TextDecoder().decode((await worker.files("proof-log/fingerprints.jsonl"))[0]!.bytes);
+    assert.ok(fingerprints.includes('"date":"2026-11-22"'), "the date changed in the round that swapped");
+    const { api, page } = await listed();
+    for (const key of dayOfSwap) assert.ok(!page.includes(key), key);
+    if (planted.length === dayOfSwap.length) {
+      assert.equal(api, undefined);
+      assert.ok(!page.includes("對應指紋"), "no list when every date has its line");
+    } else {
+      assert.deepEqual(api, stale.map(key => ({ key, date: "2026-11-20" })));
+      for (const key of stale) assert.ok(page.includes(key), key);
+    }
+  }
+});
+
 test("a rebuild keeps the pending action of the second full shard until the swap", async () => {
   await freshProofLog(worker);
   await worker.proofLog.holdAlarm(true);
