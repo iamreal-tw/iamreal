@@ -787,6 +787,8 @@ try {
     await page.send("Input.insertText", { text: name });
     await keyPress("Enter", 13);
     await page.waitFor(`document.querySelector(".placements h2").textContent === ${JSON.stringify(name)}`, "category draft rename", 5000);
+    // The editor moves the keyboard to the renamed category on the next frame: wait for it before pressing anything else.
+    await page.waitFor('document.activeElement.dataset.group === "birds"', "focus returns to the renamed category", 5000);
   };
   // A category of the draft only has no switch.
   await page.clickButton(categoryCopy[0]!);
@@ -836,8 +838,8 @@ try {
   check(!await birdsOpen() && await page.text(topicButton) === openTopic && (await worker.faces.now()).faces.find((f) => f.code === "more-6")?.unlistedAt === null,
     "discarding the draft does not reopen the topic, and its face stays listed");
 
-  // The default face and the series, beside the draft.
-  await renameDraft("候鳥類");
+  // The default face and the series, beside the draft (a draft that differs from what is saved: 候鳥類 is).
+  await renameDraft("候鳥");
   const firstDefault = (await worker.faces.now()).defaultFace;
   const chosen = (await worker.faces.now()).faces.find((f) => f.code === "more-5")!.name;
   await page.click("#other-settings summary");
@@ -878,7 +880,7 @@ try {
   check((await page.text(".series-edit")).includes(seriesCopy[6]!), "the check says the name is public for good");
   await settingScreens("series-check", ".series-edit");
   await blocked("series");
-  await keyPress("Enter", 13);
+  await page.clickButton(seriesCopy[7]!);
   await told(seriesCopy[14]!);
   check(!(await worker.faces.now()).series.some((x) => x.name === "測試系列"), "a failure makes no series");
   await unblocked();

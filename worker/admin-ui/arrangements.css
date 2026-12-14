@@ -78,6 +78,8 @@
 #arrangement .series-list li { padding: 8px 0; border-bottom: 1px solid var(--line); }
 #arrangement .series-name { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 #arrangement .series-name code { font-size: var(--tool-size-small); }
+/* The sections beside the draft lay out in a grid (admin.css, .arrange): a button keeps its own width there. */
+#other-settings .arrange > section > [data-slot=button] { justify-self: start; }
 @media (width < 760px) {
   #arrangement .workspace { display: block; margin-top: 12px; }
   #arrangement .groups { position: static; display: flex; flex-wrap: wrap; max-height: 30dvh; padding: 4px; margin-bottom: 16px; }
