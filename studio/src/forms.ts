@@ -38,12 +38,10 @@ export async function formOf(request: Request, most = MAX_FORM_BYTES): Promise<U
 
 export interface PictureUpload {
   readonly picture: Uint8Array;
-  readonly series: string | null;
-  readonly seriesName: string;
 }
 
-/** A bounded multipart upload with its optional draft series fields. */
-export async function pictureUploadOf(request: Request, most: number, withSeries: boolean): Promise<PictureUpload | "no_file" | "too_large" | "series" | "series_name" | null> {
+/** A bounded multipart upload. A form with the series fields of an earlier studio is malformed (#1697). */
+export async function pictureUploadOf(request: Request, most: number): Promise<PictureUpload | "no_file" | "too_large" | null> {
   if (!isOf(request, "multipart/form-data")) return null;
   const body = await bodyUpTo(request, most + FILE_FORM_BYTES);
   if (body === null) return "too_large";
@@ -53,16 +51,11 @@ export async function pictureUploadOf(request: Request, most: number, withSeries
   } catch {
     return null;
   }
+  if (form.has("series") || form.has("series_name")) return null;
   const file = form.get("picture");
   if (file === null || typeof file === "string" || file.size === 0) return "no_file";
   if (file.size > most) return "too_large";
-  const series = withSeries ? form.get("series") : null;
-  const name = withSeries ? form.get("series_name") : null;
-  if ((series !== null && (typeof series !== "string" || series.length > FILE_FORM_BYTES))
-      || (withSeries && form.getAll("series").length > 1)) return "series";
-  if ((name !== null && (typeof name !== "string" || name.length > FILE_FORM_BYTES))
-      || (withSeries && form.getAll("series_name").length > 1)) return "series_name";
-  return { picture: new Uint8Array(await file.arrayBuffer()), series, seriesName: name?.trim() ?? "" };
+  return { picture: new Uint8Array(await file.arrayBuffer()) };
 }
 
 /** An email as the studio takes one: a name, an @ and a domain of two labels or more, 254 characters at most, nothing a header or a line of a mail could be broken with. */

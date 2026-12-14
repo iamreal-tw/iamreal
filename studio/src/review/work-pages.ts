@@ -131,8 +131,6 @@ export function reviewWorkPage(site: ReviewSite, found: InReview, problem: Revie
     work.name,
     html`${problem === null ? html`` : html`<p class="problem" role="alert">${typeof problem === "string" ? REVIEW_WORK_PROBLEMS[problem] : refusedSays(problem.refused)}</p>`}
 <dl>
-<dt>系列</dt>
-<dd>${work.series?.name ?? "不屬於任何系列"}</dd>
 <dt>設計師</dt>
 <dd>${found.email}</dd>
 <dt>署名</dt>

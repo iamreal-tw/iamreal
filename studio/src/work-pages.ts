@@ -5,14 +5,14 @@
 import contract from "../../design/face-contract.json" with { type: "json" };
 import { CHECK_ACCOUNTS, CONTRAST_LEAST, WORD_BLOCKS, checkWords, contrastShown, leastOf, tooFaint } from "../../worker/src/face-check.ts";
 import { SHADE_LEVELS } from "../../worker/src/face-shade.ts";
-import { FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, NAME_MOST, SERIES_NAME_MOST, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH, threadsFormat } from "../../worker/src/face-list.ts";
+import { FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, NAME_MOST, THUMBNAIL_HEIGHT, THUMBNAIL_WIDTH, threadsFormat } from "../../worker/src/face-list.ts";
 import { IMAGE_HEIGHT, IMAGE_WIDTH, type WordBlock } from "../../worker/src/pages/card-image.ts";
 import { Html, html } from "../../worker/src/pages/html.ts";
 import { CARD_VIEW, proofCard } from "../../worker/src/pages/proof-card.ts";
 import type { PngRefusal } from "../../worker/src/png-read.ts";
 import type { FaceProof, ListedTopics, ListingStatus, RestoreOffer } from "../../worker/src/studio-listing.ts";
 import type { Account, Listed } from "./account.ts";
-import { BATCH_SERIES_COPY, BATCH_UPLOAD_COPY as BATCH } from "./batch-upload-copy.ts";
+import { BATCH_UPLOAD_COPY as BATCH } from "./batch-upload-copy.ts";
 import { holdNotice } from "./hold-notice.ts";
 import { GUIDELINE_RULES } from "./guidelines.ts";
 import { PREVIEW_FACES } from "./guidelines-picture.ts";
@@ -24,7 +24,7 @@ import { type StudioSetting, facePageAddress } from "./setting.ts";
 import { listedWorkPage } from "./listed-work-page.ts";
 import { type PublicationTerms, TERMS, TERMS_SHA256 } from "./terms.ts";
 import { subjectBoxes, TOPIC_MESSAGES } from "./subject-boxes.ts";
-import { APPEARANCES, CURATION_DIRECTION, type Appearance, appearanceOf, completeCheck, firstAppearance, type Missing, allowedSubjects, listedTopics, type Series, type Topics, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf, wordsForAppearance } from "./work.ts";
+import { APPEARANCES, CURATION_DIRECTION, type Appearance, appearanceOf, completeCheck, firstAppearance, type Missing, allowedSubjects, listedTopics, type Topics, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, type WorkFields, mayChange, mayDelete, missingOf, wordsForAppearance } from "./work.ts";
 
 const CONFIRM_RIGHTS = "我確認有權投稿和授權這件作品";
 const AGREE_TO_TERMS = "我已閱讀並同意卡面投稿及授權條款";
@@ -77,11 +77,6 @@ export const WORK_PROBLEMS = {
   rights: `請先勾選「${CONFIRM_RIGHTS}」。`,
   agree: `請先閱讀卡面投稿及授權條款，再勾選「${AGREE_TO_TERMS}」。`,
   terms: "卡面投稿及授權條款已更新，請重新閱讀後再勾選同意。",
-  series: "你選的系列已經不存在，請重新選擇。",
-  series_duplicate: "有多個同名系列，請依代號選擇要加入的系列。",
-  series_pending: "暫時無法使用這個系列名稱。請重新開啟你當時修改系列名稱的作品頁。",
-  series_name: `請填寫新系列的名稱，最多 ${SERIES_NAME_MOST} 個字，不能換行。`,
-  series_unclear: "你填了新系列的名稱，但沒有選「新的系列」。請選「新的系列」，或清空名稱。",
   delete_changed: "未刪除這件作品。請重新確認作品狀態。",
   kept: "這件作品已通過審核，不能刪除。",
   unlist_changed: "作品狀態已變更，請重新確認。",
@@ -168,37 +163,12 @@ ${work.reasonRules.includes(CURATION_DIRECTION) ? html`<p class="reason">這件�
 ${work.reason === null ? "" : html`<p class="reason">${work.reason}</p>`}`;
 }
 
-const SERIES_COPY = {
-  none: "不屬於任何系列",
-  create: "新的系列",
-  name: "新系列的名稱",
-  nameNote: `選「新的系列」時填寫，最多 ${SERIES_NAME_MOST} 個字。`,
-};
-
-function uploadSeries(choices: readonly Series[], selected: string | null): Html {
-  return html`<div class="upload-series">
-<label for="upload-series">${BATCH_SERIES_COPY.label}</label>
-<select id="upload-series" name="series">
-<option value="none">${SERIES_COPY.none}</option>
-${choices.map(series => html`<option value="${series.id}"${series.id === selected ? html` selected` : ""}>${series.label ?? series.name}</option>`)}
-<option value="new">${SERIES_COPY.create}</option>
-</select>
-<div data-upload-series-name>
-<label for="upload-series-name">${SERIES_COPY.name}</label>
-<input id="upload-series-name" name="series_name" type="text" autocomplete="off" aria-describedby="upload-series-name-note upload-series-note" data-max-code-points="${SERIES_NAME_MOST}" data-invalid="${WORK_PROBLEMS.series_name}">
-<p class="note" id="upload-series-name-note">${SERIES_COPY.nameNote}</p>
-<p class="note" id="upload-series-note">${BATCH_SERIES_COPY.existing}</p>
-</div>
-</div>`;
-}
-
-function uploadForm(setting: StudioSetting, full: boolean, batch?: { choices: readonly Series[]; selected: string | null }): Html {
+function uploadForm(setting: StudioSetting, full: boolean, batch = false): Html {
   return html`<p>上傳之後，你會看到卡面配上字的預覽，以及卡上的字是否讀得清楚的檢查結果。</p>
 ${full ? "" : html`<form id="new-picture-form" method="post" action="/works" enctype="multipart/form-data">
 ${batch ? html`<div class="upload-drop" data-upload-drop>` : ""}
 ${pictureField("picture")}
 ${batch ? html`<p class="note" data-upload-hint hidden>${BATCH.drop}</p></div>` : ""}
-${batch ? uploadSeries(batch.choices, batch.selected) : ""}
 <div data-single-upload>
 <button type="submit">上傳</button>
 <p class="note picture-message" id="new-picture-status" role="status"></p>
@@ -322,26 +292,16 @@ function groupedBy<Key>(works: readonly Work[], keyOf: (work: Work) => Key): Map
   return groups;
 }
 
-/** Group only after filtering. A portfolio without series needs no extra headings. */
-function wallGroups(works: readonly Work[], statuses: ReadonlyMap<string, WallStatus>, filter: Filter, mayUpload: boolean): Html {
-  const groups = groupedBy(works, work => work.series?.id);
+function wallWorks(works: readonly Work[], statuses: ReadonlyMap<string, WallStatus>, filter: Filter): Html {
   let thumbnails = 0;
-  return html`${[...groups.values()].map(group => {
-    const series = group[0]!.series;
-    return html`<section>
-${series || groups.size > 1 ? html`<div class="wall-series">
-<h3>${series?.label ?? series?.name ?? "未加入系列"}</h3>
-${series && mayUpload ? html`<a class="desktop-only" data-upload-series="${series.id}" href="${wallAddress(filter)}${filter === "all" ? "?" : "&"}series=${series.id}#work-upload" aria-label="${BATCH_SERIES_COPY.addTo.replace("{series}", () => series.label ?? series.name)}">${BATCH_SERIES_COPY.add}</a>` : ""}
-</div>` : ""}
-<ul class="works">
-${group.map(work => html`<li>
+  return html`<ul class="works">
+${works.map(work => html`<li>
 <a id="work-${work.id}" href="/works/${work.id}${work.listed ? wallQuery(filter) : ""}"><img src="/works/${work.id}/thumbnail.png" alt="" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}"${thumbnails++ < 6 ? "" : html` loading="lazy"`}><span>${nameOf(work)}</span></a>
 <p class="note work-state">${listingState(work, statuses.get(work.id))}</p>
 ${hasReturn(work) ? returnedReason(work) : ""}
 ${wallMenu(work, filter)}
 </li>`)}
-</ul></section>`;
-  })}`;
+</ul>`;
 }
 
 /** The approved designer's home (design/copy/studio.md, "設計師的作品"). */
@@ -352,16 +312,12 @@ export function deskPage(
   problem: WorkProblem | null = null,
   statuses: ReadonlyMap<string, WallStatus> = new Map(),
   state: string | null = null,
-  uploadTo: string | null = null,
-  groups: readonly Series[] = [],
 ): string {
   const filter = filterOf(state);
   const byState = groupedBy(works, work => wallState(work, statuses.get(work.id)));
   const visible = filter === "all" ? works : byState.get(filter) ?? [];
   const choices = Object.keys(FILTERS) as Filter[];
   const full = !hasNewPictureForm(works);
-  const series = [...groups].sort((a, b) => a.name.localeCompare(b.name, "zh-TW"));
-  const selected = series.some(choice => choice.id === uploadTo) ? uploadTo : null;
   const publicPage = byState.has("listed") && "designer" in account ? account.designer : undefined;
   return page(setting, "設計師後台", html`${PHONE_NOTE}
 <div class="desk">
@@ -379,7 +335,7 @@ ${accountMenu(account)}
 <p class="note" id="quota" tabindex="-1">還沒上架的作品：${notYetListedCount(works)} 件，最多 ${WORKS_MOST} 件。</p></header>
 <div class="desktop-only">
 ${problemOf(setting, full ? "works" : problem)}
-${full ? "" : html`<details id="work-upload" class="work-upload"${works.length === 0 || problem || selected ? html` open` : ""}><summary>上傳卡面</summary>${uploadForm(setting, full, { choices: series, selected })}</details>`}
+${full ? "" : html`<details id="work-upload" class="work-upload"${works.length === 0 || problem ? html` open` : ""}><summary>上傳卡面</summary>${uploadForm(setting, full, true)}</details>`}
 </div>
 <div id="wall-works">
 ${works.length || filter !== "all" ? html`<nav class="filters" aria-label="作品狀態">
@@ -388,7 +344,7 @@ ${choices.map(key => {
     return count || key === filter || key === "all" ? html`<a href="${wallAddress(key)}#works"${key === filter ? html` aria-current="page"` : ""}>${FILTERS[key]} <span>${count}</span></a>` : html``;
   })}
 </nav>` : ""}
-${visible.length ? wallGroups(visible, statuses, filter, !full) : html`<p role="status">${filter === "all" ? "還沒有作品。" : "沒有符合篩選條件的作品。"}</p>`}
+${visible.length ? wallWorks(visible, statuses, filter) : html`<p role="status">${filter === "all" ? "還沒有作品。" : "沒有符合篩選條件的作品。"}</p>`}
 </div></div></div>`, { editor: !full });
 }
 
@@ -674,7 +630,7 @@ ${previewAccounts(owner).map(({ which, account }) => markedPreview(proofCard(che
 }
 
 /** The settings form, including the values from an unaccepted save. */
-function changePart(work: Work, typed: WorkFields, series: readonly Series[], seriesTyped: SeriesTyped, topics: Topics, publish: boolean): Html {
+function changePart(work: Work, typed: WorkFields, topics: Topics, publish: boolean): Html {
   const action = publish ? "發布" : "送審";
   return html`<form id="work-editor" method="post" action="/works/${work.id}" autocomplete="off">
 <input type="hidden" name="step" value="details">
@@ -684,11 +640,6 @@ function changePart(work: Work, typed: WorkFields, series: readonly Series[], se
 <label for="name">名稱</label>
 <input id="name" name="name" type="text" autocomplete="off" value="${typed.name}" aria-describedby="name-note">
 <p class="note" id="name-note">${action}前請填寫作品名稱，最多 ${NAME_MOST} 個字。</p>
-<figure class="series-example">
-<div aria-hidden="true"><strong>海邊</strong><span>白天</span><span>夜晚</span></div>
-<figcaption>上架後，同一系列的作品會在你的設計師頁面上一起顯示。不加入系列也可以${action}。</figcaption>
-</figure>
-<div id="work-series">${seriesFields(series, seriesTyped, publish)}</div>
 <fieldset>
 <legend>分類</legend>
 <p class="note">這張圖畫的是什麼？${action}前請勾選至少一個分類，可複選。</p>
@@ -702,7 +653,7 @@ function replacePart(work: Work): Html {
   return html`<section id="work-picture">
 <h2>換圖</h2>
 <p class="note">原圖：PNG，寬 ${FACE_WIDTH}、高 ${FACE_HEIGHT} 像素</p>
-<p>換一張圖之後，名稱、字的顏色、漸層、分類和系列都不變。</p>
+<p>換一張圖之後，名稱、字的顏色、漸層和分類都不變。</p>
 <form id="picture-form" method="post" action="/works/${work.id}/picture?revision=${work.revision}" enctype="multipart/form-data" data-picture="${work.pictureVersion}">
 ${pictureField("replacement-picture")}
 <button type="submit" class="quiet">換圖</button>
@@ -729,11 +680,10 @@ function savedPreview(work: Work, topics: Topics, publish = false) {
   };
 }
 
-export function savedSettings(work: Work, series: readonly Series[], topics: Topics, publish = false) {
+export function savedSettings(work: Work, topics: Topics, publish = false) {
   return {
     ...savedPreview(work, topics, publish),
     submissionTitle: submissionTitle(work, publish),
-    series: seriesFields(series, { series: work.series?.id ?? "none", name: "" }, publish).text,
   };
 }
 
@@ -747,8 +697,6 @@ export function savedPicture(work: Work, topics: Topics) {
 
 /** Keep the submission snapshot intact even when displaying live memberships. */
 const submittedPart = (work: Work, topics: Topics, current?: ListedTopics | null): Html => html`<dl>
-<dt>系列</dt>
-<dd>${work.series?.label ?? work.series?.name ?? "不屬於任何系列"}</dd>
 <dt>${current ? "開放投稿的題材" : "分類"}</dt>
 <dd>${current ? current.choices.filter(t => current.selected.includes(t.code)).map(t => t.name).join("、") || "目前沒有符合的題材"
   : work.subjects.map(s => topics?.find(t => t.code === s)?.name ?? s).join("、")}</dd>
@@ -815,7 +763,6 @@ export function workPage(
     const state = listing ? current?.state ?? "unknown" : wallState(work, statuses?.get(work.id));
     const editableTopics = selfUnlist ? listedTopics(listing) : null;
     return listedWorkPage(setting, { ...work, listed: work.listed }, {
-      canOrganize: selfUnlist && state === "listed" && listing?.result === "written" && !!listing.organize,
       selfPublish: selfUnlist,
       canRename: selfUnlist && state === "listed" && listing?.result === "written" && !!listing.rename,
       canRestore: selfUnlist && current?.canRestore === true && current.credit === "@" + previewAccount,
@@ -897,27 +844,6 @@ ${editable ? replacePart(work) : submittedPart(work, topics)}
   );
 }
 
-/** Values from an unaccepted save, to show on the settings form again. */
-export interface SeriesTyped {
-  readonly series: string;
-  readonly name: string;
-}
-
-function seriesFields(series: readonly Series[], typed: SeriesTyped, publish: boolean): Html {
-  const choice = (value: string, says: string): Html => html`<label class="check"><input type="radio" name="series" value="${value}" required${new Html(typed.series === value ? " checked" : "")}> ${says}</label>`;
-  return html`<fieldset>
-<legend>系列（選填）</legend>
-${publish ? "" : html`<p class="note">作品上架時，系列的名稱會公開；上架之後，不能再換系列。</p>`}
-${choice("none", SERIES_COPY.none)}
-${series.map((s) => choice(s.id, s.label ?? s.name))}
-${choice("new", SERIES_COPY.create)}
-</fieldset>
-<label for="series-name">${SERIES_COPY.name}</label>
-<input id="series-name" name="series_name" type="text" autocomplete="off" value="${typed.name}" aria-describedby="series-name-note">
-<p class="note" id="series-name-note">${SERIES_COPY.nameNote}</p>
-`;
-}
-
 function licenceTerms(publication: PublicationTerms | null): Html {
   return html`<h2>權利摘要</h2>
 <ul>
@@ -975,8 +901,8 @@ ${consentBoxes}
 
 /** Only the saved revision is submitted. Editing and consent use separate forms. */
 export function submitPage(setting: StudioSetting, work: Work, problem: WorkProblem | null = null, {
-  publication = null, owner = null, series = [], topics = null, typed, seriesTyped = { series: work.series?.id ?? "none", name: "" },
-}: { publication?: PublicationTerms | null; owner?: string | null; series?: readonly Series[]; topics?: Topics; typed?: WorkFields; seriesTyped?: SeriesTyped } = {}): string {
+  publication = null, owner = null, topics = null, typed,
+}: { publication?: PublicationTerms | null; owner?: string | null; topics?: Topics; typed?: WorkFields } = {}): string {
   const title = submissionTitle(work, !!publication);
   const { canSubmit, note } = submissionControls(work, topics, !!typed, !!publication);
   const card = proofCard(checkWords(owner ?? CHECK_ACCOUNTS[0]), { face: faceOf(typed ?? work), picturePath: `/works/${work.id}/copy.png?picture=${work.pictureVersion}`, heading: "h2" });
@@ -1000,7 +926,7 @@ ${markedPreview(card, "live-card")}
 <figcaption>${owner ? html`署名：@${owner}` : ""}</figcaption>
 <p class="note">卡上的帳號、「第 N 張」和日期都是例子。</p>
 </figure>
-${changePart(work, typed ?? work, series, seriesTyped, topics, !!publication)}
+${changePart(work, typed ?? work, topics, !!publication)}
 </div>
 <div class="work-rights">
 ${publication ? "" : html`<p>作品上架時，作品名稱、系列名稱和署名會公開。上架後，不能再換圖或調整字色和漸層。</p>`}

@@ -14,8 +14,8 @@
 // - no answer, or the back end could not write: the work stays approved,
 //   and the review pages have a button that asks again.
 import { unlistOperation } from "../../worker/src/studio-listing.ts";
-import type { AskedByStudio, Organize, Publication, RelistGrant, Rename, ListingQuery, ListingStatus, StudioListing } from "../../worker/src/studio-listing.ts";
-import { SERIES_NAME_MOST, NAME_MOST, isWords, faceKey, isFaceCode, isSeriesCode } from "../../worker/src/face-list.ts";
+import type { AskedByStudio, Publication, RelistGrant, Rename, ListingQuery, ListingStatus, StudioListing } from "../../worker/src/studio-listing.ts";
+import { NAME_MOST, isWords, faceKey, isFaceCode } from "../../worker/src/face-list.ts";
 import { accountsOf } from "./accounts.ts";
 import { hex, publicationTerms } from "./terms.ts";
 import { sendMail } from "./mail.ts";
@@ -41,7 +41,7 @@ function checkedStatus(query: ListingQuery, answer: ListingStatus): ListingStatu
   const { first, version, current } = answer;
   if (!Number.isSafeInteger(version) || version < 1 || !isFaceCode(first.code) ||
       (query.code !== null && first.code !== query.code) || first.picture !== faceKey(query.sha256) ||
-      (first.series !== null && !isSeriesCode(first.series)) || (query.at !== null && first.at !== query.at) ||
+      (query.at !== null && first.at !== query.at) ||
       !isListingTime(first.at) || !isListingTime(current.at)) return unknown;
   if (current.state === "listed") return current.canRestore === false ? answer : unknown;
   if (current.canRestore !== false && (current.canRestore !== true || current.by !== "designer" ||
@@ -85,8 +85,8 @@ export async function listWork(env: Env, setting: StudioSetting, id: string): Pr
     const why = answer.why === "contrast" && !answer.contrasts?.length ? "measurement" : answer.why;
     return (await accounts.notListed(id, approved.revision)) ? { came: "refused", why } : otherwise();
   }
-  const { code, series, picture, at } = answer;
-  const kept = await accounts.wasListed(id, { code, series, picture }, Date.parse(at));
+  const { code, picture, at } = answer;
+  const kept = await accounts.wasListed(id, { code, picture }, Date.parse(at));
   if (kept === null) return { came: "not_kept" };
   if (kept === "listed") return { came: "already" };
   return { came: (await sendMail(env, setting, kept.email, { kind: "listed", code, picture })) ? "listed" : "not_mailed" };
@@ -141,9 +141,8 @@ export async function publishWork(env: Env, setting: StudioSetting, work: Public
     return "pending";
   }
   if (answer?.came !== "listed" || !isFaceCode(answer.code) || !isListingTime(answer.at) ||
-      answer.picture !== faceKey(sha256) || (work.series === null ? answer.series !== null :
-        !isSeriesCode(answer.series) || ("code" in work.series && work.series.code !== answer.series))) return "pending";
-  const { code, series, picture, at } = answer;
+      answer.picture !== faceKey(sha256)) return "pending";
+  const { code, picture, at } = answer;
   // A successful publish returns the first receipt, even after removal.
   // Only a status read can tell us what to say in the notification.
   if (unlisted === undefined) {
@@ -156,7 +155,7 @@ export async function publishWork(env: Env, setting: StudioSetting, work: Public
       return "pending";
     }
   }
-  return accounts.completePublication(setting, query, { code, series, picture, at, unlisted });
+  return accounts.completePublication(setting, query, { code, picture, at, unlisted });
 }
 
 async function editResult<T extends { result: string }>(
@@ -165,24 +164,6 @@ async function editResult<T extends { result: string }>(
   if (action === "confirm") return write();
   const answer = await check();
   return answer.result === "recover" && await publicationTerms(env) ? write() : answer;
-}
-
-/** Preserve the stored operation until the back end confirms the public value. */
-export async function organizeWork(env: Env, id: string, edit: Organize, action: "confirm" | "settle") {
-  const backend = env.BACK_END as unknown as AskedByStudio;
-  try {
-    const answer = await editResult(env, action, () => backend.organizeStatus(edit), () => backend.organize(edit));
-    if (answer.result === "refused" || answer.result === "duplicate" || answer.result === "not_written") {
-      await accountsOf(env).finishSeries(id, edit, "refused");
-      return answer.result;
-    }
-    if (answer.result !== "written" || (answer.series !== null &&
-        (!isSeriesCode(answer.series.code) || !isWords(answer.series.name, SERIES_NAME_MOST)))) return "pending";
-    await accountsOf(env).finishSeries(id, edit, answer.series);
-    return "done";
-  } catch {
-    return "pending";
-  }
 }
 
 /** Only resume a rename already held in the back-end write queue. */

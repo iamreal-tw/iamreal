@@ -403,19 +403,6 @@ main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: 
 [data-enhanced] .upload-drop p { margin: 4px 0 0; }
 .upload-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; margin-top: 16px; }
 .upload-actions p { margin: 0; flex: 1 1 220px; }
-.upload-series { display: grid; justify-items: start; gap: 4px; margin: 12px 0; }
-.upload-series select { max-width: 100%; padding: 6px; font: inherit; }
-body:has(.series-forms) .bar-in, main:has(.series-forms) { max-width: 1056px; }
-.series-forms { display: grid; gap: 32px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); }
-.series-forms form { display: flex; flex-direction: column; min-width: 0; max-width: 560px; border-top: 1px solid var(--line); padding-top: 24px; margin-bottom: 8px; }
-.series-forms form > h2, .series-forms .upload-series, .series-forms .upload-series label { margin-top: 0; }
-.series-forms select { width: 100%; min-width: 0; }
-.series-forms .upload-series { grid-template-columns: minmax(0, 1fr); }
-.series-forms .note { margin: 6px 0 0; }
-.series-forms button { margin-top: auto; }
-.series-forms .note:last-of-type, .series-forms .problem { margin-bottom: 24px; }
-.series-forms .upload-series .note { margin-bottom: 0; }
-.wall-series { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
 [data-upload-summary], [data-upload-warning] { scroll-margin: 60px; margin: 12px 0; }
 [data-upload-summary]:empty, [data-upload-warning]:empty { margin: 0; }
 [data-upload-warning]:empty { padding: 0; border: 0; }
@@ -994,7 +981,6 @@ summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-off
 .work-details > figure figcaption { font-weight: bold; margin: 16px 0 4px; }
 .work-details h2, .work-rights h2 { font-size: 20px; }
 .work-details input[type="text"] { padding: 7px 10px; }
-#work-series fieldset { margin-bottom: 4px; }
 /* Each topic keeps its description under its name, indented past the 16px box and its 8px gap; the editor lays them in columns. */
 .topic { margin: 0 0 8px; }
 .topic > label.check, .studio-workspace .topic > label.check { margin: 0; }
@@ -1002,21 +988,6 @@ fieldset .topic > p.topic-note, .topic > p.topic-note { margin: 0 0 0 24px; }
 #work-subjects { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: 8px 18px; }
 #work-subjects .problem { grid-column: 1 / -1; }
 #work-subjects .topic { margin: 0; }
-.work-details .series-example {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  padding: 12px 16px;
-  margin-block: 18px;
-  background: var(--soft);
-  border-radius: 8px;
-  font-size: 13px;
-}
-.series-example div { display: grid; grid-template-columns: repeat(2, 54px); gap: 4px; text-align: center; }
-.series-example strong { grid-column: 1 / -1; }
-.series-example span { padding: 6px 0; border: 1px solid var(--line); background: var(--bg); border-radius: 5px; }
-.series-example span:last-child { background: var(--ink); color: var(--bg); }
-.series-example figcaption { margin: 0; }
 .work-rights { border-top: 1px solid var(--line); padding-top: 22px; line-height: 1.75; }
 .work-rights ul { padding-left: 22px; }
 .work-rights .terms { max-height: 40dvh; overflow: auto; }

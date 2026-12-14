@@ -123,17 +123,6 @@ export interface WorkFields extends WordsOn {
  */
 export type WorkState = "draft" | "in_review" | "returned" | "approved" | "publishing" | "listed";
 
-/** A series of a designer's (worker/README.md, 設計師和系列), as the studio has it: made when a work is saved into it. */
-export interface Series {
-  /** 16 hexadecimal digits, made at random. Not the code the back end gives a series. */
-  readonly id: string;
-  readonly name: string;
-  readonly label?: string;
-}
-
-/** The series selected for a work: one there is (`id`), a new one, or none. */
-export type SeriesChoice = { readonly kind: "none" } | { readonly kind: "one"; readonly id: string } | { readonly kind: "new"; readonly name: string };
-
 /** A work, its pictures apart, as its designer sees it. The code is public once the face is listed. */
 export interface Work extends WorkFields {
   /** 32 hexadecimal digits, made at random: the only thing its addresses are made of. */
@@ -147,8 +136,6 @@ export interface Work extends WorkFields {
   /** Changes only when the original picture is replaced. */
   readonly pictureVersion: number;
   readonly state: WorkState;
-  /** The series it was last saved into; null for none. */
-  readonly series: Series | null;
   /** When it was last submitted, in milliseconds; null before. */
   readonly submitted: number | null;
   /** The SHA-256 of the terms agreed to when it was last submitted (terms.ts, `TERMS_SHA256`); null before. Read from storage, absent elsewhere. */

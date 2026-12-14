@@ -31,11 +31,10 @@
 import { now } from "#target";
 import { isShade, readShade } from "../../worker/src/face-shade.ts";
 import { CHECK_ACCOUNTS } from "../../worker/src/face-check.ts";
-import { seriesPage } from "./series-page.ts";
-import { seriesOperation, type SeriesChange, renameOperation, topicOperation, type TopicResult } from "../../worker/src/studio-listing.ts";
+import { renameOperation, topicOperation, type TopicResult } from "../../worker/src/studio-listing.ts";
 import type { AskedByStudio, FaceProof, ListingStatus } from "../../worker/src/studio-listing.ts";
 import { SESSION_MS, accountsOf } from "./accounts.ts";
-import { FACE_MOST_BYTES, NAME_MOST as WORK_NAME_MOST, SERIES_NAME_MOST, isWords } from "../../worker/src/face-list.ts";
+import { FACE_MOST_BYTES, NAME_MOST as WORK_NAME_MOST, isWords } from "../../worker/src/face-list.ts";
 import { hasConfirmedThreads, type Account, type Signup } from "./account.ts";
 import { accountSettingsPage, deleteAccountPage, emailChangeCodePage, emailChangePage } from "./account-pages.ts";
 import { emailOf, formOf, lineOf, pictureUploadOf, type PictureUpload } from "./forms.ts";
@@ -48,7 +47,7 @@ import { TRIAL_CSS } from "./trial-style.ts";
 import { TRIAL_SCRIPT } from "./trial-script.ts";
 import { EDITOR_SCRIPT } from "./editor-script.ts";
 import { RETRY_AFTER_SECONDS, networkOfRequest, withinLimit } from "./limits.ts";
-import { type PublicationResult, listingStatus, publishWork, relistWork, organizeWork, renameWork, unlistWork } from "./listing.ts";
+import { type PublicationResult, listingStatus, publishWork, relistWork, renameWork, unlistWork } from "./listing.ts";
 import { sendMail } from "./mail.ts";
 import { changeThreadsPage, codePage, completeThreadsPage, contactNoticePage, loginPage, registrationPage, signupPage, threadsChangeMailProblemPage, tooManyRequestsPage } from "./pages.ts";
 import { confirmThreads, threadsOf } from "./threads.ts";
@@ -61,8 +60,8 @@ import { type CodeLimits, type StudioSetting, codeLimitsOf, isReviewSetting, isS
 import { STUDIO_CSS } from "./style.ts";
 import { type DraftUploadResult, isUploadOperation, Uploads } from "./uploads.ts";
 import { publicationTerms, TERMS_SHA256 } from "./terms.ts";
-import { type PictureKind, type SeriesChoice, type Topics, type Work, type WorkFields, allowedSubjects, completeAppearances, firstAppearance, isAppearance, listedTopics, mayChange, readTopics, wordsForAppearance } from "./work.ts";
-import { WORK_PROBLEMS, type SeriesTyped, type WallStatus, type WorkProblem, deskPage, hasNewPictureForm, savedPicture, savedSettings, publicationPage, relistPage, renamePage, submitPage, wallAddress, wallQuery, workPage } from "./work-pages.ts";
+import { type PictureKind, type Topics, type Work, type WorkFields, allowedSubjects, completeAppearances, firstAppearance, isAppearance, listedTopics, mayChange, readTopics, wordsForAppearance } from "./work.ts";
+import { WORK_PROBLEMS, type WallStatus, type WorkProblem, deskPage, hasNewPictureForm, savedPicture, savedSettings, publicationPage, relistPage, renamePage, submitPage, wallAddress, wallQuery, workPage } from "./work-pages.ts";
 
 export { Accounts } from "./accounts.ts";
 
@@ -140,17 +139,7 @@ type WorkRequest = Asked & { readonly previewAccount: string | null; readonly de
 /** A route of one work: of the designer's own only. Another's, and one that is not there, are the same 404. */
 const ofWork = (answers: (asked: WorkRequest, designer: Designer, work: Work) => Promise<Response>): ((asked: Asked) => Promise<Response>) =>
   forDesigner(async (asked, designer) => {
-    const accounts = accountsOf(asked.env);
-    const time = now().getTime();
-    if ((asked.key === "GET /works/:work" || asked.key === "GET /works/:work/submit")
-        && await publicationTerms(asked.env)) await accounts.refreshSeries(designer.token, time);
-    const work = await accounts.work(designer.token, asked.work, time);
-    // A stale form must not change this work while a series edit awaits reconciliation.
-    if (work?.listed && (asked.request.method === "POST" || asked.key === "GET /works/:work/series" || asked.key === "GET /works/:work/topics" ||
-        asked.key === "GET /works/:work/rename" || asked.key === "GET /works/:work/relist") &&
-        await accounts.pendingSeries(designer.token, work.id, time)) {
-      return seeOther(workAddress(work.id) + wallQuery(new URL(asked.request.url).searchParams.get("state")));
-    }
+    const work = await accountsOf(asked.env).work(designer.token, asked.work, now().getTime());
     return work === null ? text(404, "not found\n") : answers({
       ...asked, previewAccount: designer.account.threads,
       designer: "designer" in designer.account && typeof designer.account.designer === "string" ? designer.account.designer : undefined,
@@ -174,18 +163,6 @@ function currentName(work: Work, status: ListingStatus): Work {
   if (status.result !== "written") return work;
   const name = status.current.canRestore ? status.current.name : status.rename?.name;
   return isWords(name, WORK_NAME_MOST) && name !== work.name ? { ...work, name } : work;
-}
-
-/** Match private series keys to the current public membership, including a late move. */
-async function currentMembership(env: Env, token: string, work: Work, status: ListingStatus | undefined,
-  groups?: readonly { id: string; code: string | null }[]): Promise<Work | null> {
-  if (status?.result !== "written" || !status.organize || !work.listed) return work;
-  const accounts = accountsOf(env);
-  const time = now().getTime();
-  const known = work.series && (groups ?? await accounts.series(token, time)).find(s => s.id === work.series?.id)?.code;
-  const code = status.organize.current;
-  if (known === code) return work;
-  return accounts.refreshMembership(token, time, work.id, work.revision, code);
 }
 
 /** Only the owner's status reply distinguishes a restriction from voluntary removal. */
@@ -226,21 +203,11 @@ async function listingStatuses(env: Env, works: readonly Work[], view: { token: 
 async function showDesk({ env, setting, request }: Asked, { token, account }: Designer, problem: WorkProblem | null = null): Promise<Response> {
   const accounts = accountsOf(env);
   const time = now().getTime();
-  if (await publicationTerms(env)) await accounts.refreshSeries(token, time);
-  const [works, groups] = await Promise.all([accounts.works(token, time), accounts.series(token, time)]);
+  const works = await accounts.works(token, time);
   const status = problem === null ? 200 : statusOf(problem);
   const query = new URL(request.url).searchParams;
-  const { statuses, displayed, receipts } = await listingStatuses(env, works, { token });
-  let moved = false;
-  for (const [index, work] of displayed.entries()) {
-    const current = await currentMembership(env, token, work, receipts.get(work.id), groups);
-    if (!current) statuses.set(work.id, "unknown");
-    else if (current !== work) {
-      displayed[index] = { ...current, name: work.name };
-      moved = true;
-    }
-  }
-  const body = deskPage(setting, account, displayed, problem, statuses, query.get("state"), query.get("series"), moved ? await accounts.series(token, time) : groups);
+  const { statuses, displayed } = await listingStatuses(env, works, { token });
+  const body = deskPage(setting, account, displayed, problem, statuses, query.get("state"));
   return hasNewPictureForm(works)
     ? answer(status, { ...EDITOR_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body)
     : page(status, body);
@@ -248,15 +215,12 @@ async function showDesk({ env, setting, request }: Asked, { token, account }: De
 
 async function showDetails(
   asked: WorkRequest, token: string, work: Work, problem: WorkProblem | null = null,
-  { topics, typed, seriesTyped, status = problem === null ? 200 : statusOf(problem) }: {
-    topics?: Topics; typed?: WorkFields; seriesTyped?: SeriesTyped; status?: number;
+  { topics, typed, status = problem === null ? 200 : statusOf(problem) }: {
+    topics?: Topics; typed?: WorkFields; status?: number;
   } = {},
 ): Promise<Response> {
-  const [series, choices] = await Promise.all([
-    accountsOf(asked.env).series(token, now().getTime()),
-    topics === undefined ? readTopics(asked.env.BACK_END) : topics,
-  ]);
-  const body = submitPage(asked.setting, work, problem, { publication: await publicationTerms(asked.env), owner: asked.previewAccount, topics: choices, series, typed, seriesTyped });
+  const choices = topics === undefined ? await readTopics(asked.env.BACK_END) : topics;
+  const body = submitPage(asked.setting, work, problem, { publication: await publicationTerms(asked.env), owner: asked.previewAccount, topics: choices, typed });
   return answer(status, { ...EDITOR_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body);
 }
 
@@ -288,8 +252,6 @@ async function reloadWork(asked: WorkRequest, { token }: Designer, work: Work): 
     if (!grant || grant.revision !== work.revision) return unavailableWork(asked, work);
     result = await publishWork(env, setting, grant, "settle");
   } else if (work.listed) {
-    const edit = await accounts.pendingSeries(token, id, time);
-    if (edit && await organizeWork(env, id, edit, "settle") === "pending") return unavailableWork(asked, work);
     const grant = await accounts.pendingRelist(token, id, time);
     if (grant) result = await relistWork(env, setting, id, work.listed.picture, grant, "settle");
     let checked: ListingStatus | undefined;
@@ -305,7 +267,7 @@ async function reloadWork(asked: WorkRequest, { token }: Designer, work: Work): 
     }
     const rename = await accounts.pendingRename(token, id, time);
     if (rename && await renameWork(env, id, rename, "settle") === "pending") return unavailableWork(asked, work);
-    if (!rename && !grant && !edit) return showWork(asked, token, work, { checked });
+    if (!rename && !grant) return showWork(asked, token, work, { checked });
   } else return showWork(asked, token, work);
   if (result === "pending") return unavailableWork(asked, work);
   const latest = await accounts.work(token, id, now().getTime());
@@ -357,12 +319,10 @@ async function showWork(
     const takedownSent = typeof listedAt === "string" && work.takedownFor === listedAt;
     const wallFilter = new URL(asked.request.url).searchParams.get("state");
     const selfUnlist = !!await publicationTerms(asked.env);
-    if (!current || await accounts.pendingSeries(token, work.id, time) || await accounts.pendingRename(token, work.id, time) || await accounts.pendingRelist(token, work.id, time)) {
+    if (!current || await accounts.pendingRename(token, work.id, time) || await accounts.pendingRelist(token, work.id, time)) {
       return unavailableWork(asked, work, mailFailed);
     }
-    const updated = selfUnlist ? await currentMembership(asked.env, token, work, listing) : work;
-    if (!updated) return unavailableWork(asked, work, mailFailed);
-    const body = workPage(asked.setting, listing ? currentName(updated, listing) : updated, problem, {
+    const body = workPage(asked.setting, listing ? currentName(work, listing) : work, problem, {
       previewAccount: asked.previewAccount, designer: asked.designer, wallFilter, topics: choices, works: displayed, statuses, takedownSent, mailFailed,
       listing, proofs, selfUnlist,
     });
@@ -378,65 +338,6 @@ function consentProblem(form: URLSearchParams, edition: string): WorkProblem | n
   if (form.get("rights") !== "yes") return "rights";
   if (form.get("agree") !== "yes") return "agree";
   return null;
-}
-
-async function organize(asked: WorkRequest, { token }: Designer, work: Work): Promise<Response> {
-  const { env, setting, request, designer } = asked;
-  if (!work.listed || !designer || !await publicationTerms(env)) return text(404, "not found\n");
-  const query = wallQuery(new URL(request.url).searchParams.get("state"));
-  const detail = workAddress(work.id) + query;
-  const accounts = accountsOf(env);
-  const post = request.method === "POST";
-  const form = post ? await formOf(request) : null;
-  const bad = () => text(400, "bad request\n");
-  const refused = () => page(409, seriesPage(setting, work, query, { refused: true }));
-  if (post && (!form || form.size !== 4 || !["version", "action", "series", "name"].every(key => form.has(key)))) return bad();
-  const status = await listingStatus(env, work.id, { token, time: now().getTime() });
-  if (status.result !== "written") return post ? operationFailed(asked, work) : seeOther(detail);
-  if (status.current.state !== "listed" || !status.organize ||
-      !Number.isSafeInteger(status.organize.version) || status.organize.version < 1) return post ? refused() : seeOther(detail);
-  if (!await accounts.refreshSeries(token, now().getTime())) return refused();
-  const local = await accounts.series(token, now().getTime());
-  const choices = local.flatMap(({ code, name, label }) => code ? [{ code, name, label }] : []);
-  const offer = { ...status.organize, choices };
-  if (offer.current && !choices.some(s => s.code === offer.current)) return refused();
-  const drafts = local.filter(s => !s.code);
-  if (!form) return page(200, seriesPage(setting, work, query, { offer, drafts }));
-  if (form.get("version") !== String(offer.version)) return refused();
-  const action = form.get("action");
-  const rename = action === "rename";
-  const selected = form.get("series")!;
-  const input = form.get("name")!;
-  const problem = (problem: "duplicate" | "invalid" | "unclear") =>
-    page(400, seriesPage(setting, work, query, { offer, drafts, input, selected, problem, rename }));
-  let change: SeriesChange;
-  if (rename) {
-    if (!offer.current || selected !== offer.current) return refused();
-    if (!isWords(input, SERIES_NAME_MOST)) return problem("invalid");
-    if (offer.choices.some(s => s.code !== selected && s.name === input)) return problem("duplicate");
-    change = { kind: "rename", series: selected, name: input };
-  } else if (action === "move") {
-    const draft = drafts.find(d => d.id === selected);
-    if (selected !== "new" && input) return problem("unclear");
-    if (selected === "new" || draft) {
-      const name = draft?.name ?? input;
-      if (!isWords(name, SERIES_NAME_MOST)) return problem("invalid");
-      const matches = offer.choices.filter(s => s.name === name);
-      if (matches.length > 1 || (matches.length && (draft || drafts.some(s => s.name === name)))) return problem("duplicate");
-      change = { kind: "create", name };
-    } else {
-      if (selected !== "none" && !offer.choices.some(s => s.code === selected)) return refused();
-      change = { kind: "move", series: selected === "none" ? null : selected };
-    }
-  } else return bad();
-  const intent = { designer, code: work.listed.code, version: offer.version, change };
-  const edit = { ...intent, operation: await seriesOperation(work.id, intent) };
-  const begun = await accounts.beginSeries(token, work.id, work.revision, edit, now().getTime());
-  if (begun === "duplicate") return problem("duplicate");
-  if (begun !== "ready") return refused();
-  const outcome = await organizeWork(env, work.id, edit, "confirm");
-  if (outcome === "done") return seeOther(detail + "#series");
-  return outcome === "pending" ? operationFailed(asked, work) : refused();
 }
 
 async function deleteAccount({ request, setting, env, ctx }: Asked, { token, account }: Designer): Promise<Response> {
@@ -603,20 +504,12 @@ async function upload({ request, env }: Asked, { token }: Designer, another: boo
   try {
     const admission = await accountsOf(env).mayUpload(token, another, now().getTime(), operation);
     if (admission !== null) return typeof admission === "string" ? await refused(admission) : json(200, admission);
-    const form = await pictureUploadOf(request, FACE_MOST_BYTES, another);
+    const form = await pictureUploadOf(request, FACE_MOST_BYTES);
     if (form === null) return text(400, "bad request\n");
     return await (typeof form === "string" ? refused(form) : takes(form));
   } finally {
     done();
   }
-}
-
-/** An omitted choice leaves an existing draft's series alone. */
-function seriesChoiceOf(chosen: string | null, name: string): SeriesChoice | "series_name" | "series_unclear" | undefined {
-  if (chosen === "new") return isWords(name, SERIES_NAME_MOST) ? { kind: "new", name } : "series_name";
-  if (name !== "") return "series_unclear";
-  if (chosen === null) return undefined;
-  return chosen === "none" ? { kind: "none" } : { kind: "one", id: chosen };
 }
 
 const COPY_REGISTRATION_SCRIPT = `
@@ -812,15 +705,13 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       : json(statusOf(problem), { problem, message: WORK_PROBLEMS[problem] });
     const addedWork = (added: DraftUploadResult) => operation !== null ? json(201, added)
       : "id" in added ? seeOther(workAddress(added.id)) : text(409, "draft deleted\n");
-    return upload(asked, designer, true, refused, async ({ picture, series, seriesName }) => {
-      const seriesChoice = seriesChoiceOf(series, seriesName);
-      if (typeof seriesChoice === "string") return refused(seriesChoice);
+    return upload(asked, designer, true, refused, async ({ picture }) => {
       const taken = await takePicture(picture);
       if (typeof taken === "string") return refused(taken);
       const choice = firstAppearance(taken.contrasts);
       if (choice === null) return refused("measurement");
       const words = wordsForAppearance(choice);
-      const added = await accounts.addWork(designer.token, { name: "", subjects: [], ...words }, taken.contrasts, taken.pictures, now().getTime(), operation, seriesChoice);
+      const added = await accounts.addWork(designer.token, { name: "", subjects: [], ...words }, taken.contrasts, taken.pictures, now().getTime(), operation);
       return typeof added === "string" ? refused(added) : addedWork(added);
     }, operation);
   }),
@@ -832,7 +723,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const saveProblem = (problem: WorkProblem): Response => json(statusOf(problem), { message: WORK_PROBLEMS[problem] });
     if (!mayChange(work)) return autosave ? saveProblem("locked") : notChanged(asked, token, work);
     const form = await formOf(request);
-    if (form === null) return text(400, "bad request\n");
+    // The series fields of an earlier studio's form are malformed (#1697).
+    if (form === null || form.has("series") || form.has("series_name")) return text(400, "bad request\n");
     const appearance = form.get("appearance");
     if (appearance !== null && !isAppearance(appearance)) return text(400, "bad request\n");
     const ink = appearance === null ? form.get("ink") : appearance === "ink" ? "dark" : "light";
@@ -857,16 +749,11 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     // Each checkbox occurs once. A duplicate is a malformed form, not a retired topic.
     if (new Set(subjects).size !== subjects.length) return text(400, "bad request\n");
     const keepSubjects = step === "canvas" || !subjects.length && form.get("keep-subjects") === "yes";
-    const chosen = form.get("series");
-    const seriesName = form.get("series_name") ?? "";
-    const series = { series: chosen ?? work.series?.id ?? "none", name: await publicationTerms(env) ? seriesName : seriesName.trim() };
     const fieldsOf = (of: Work): WorkFields => ({ name, ink, shade: selected ?? of.shade, subjects: keepSubjects ? of.subjects : subjects });
     const refused = (problem: WorkProblem): Response | Promise<Response> =>
-      autosave ? saveProblem(problem) : showDetails(asked, token, work, problem, { typed: fieldsOf(work), seriesTyped: series, topics });
+      autosave ? saveProblem(problem) : showDetails(asked, token, work, problem, { typed: fieldsOf(work), topics });
     if (subjects.length && !allowedSubjects(subjects, topics)) return refused(topics === null ? "unavailable" : topics.length ? "stale" : "empty");
     if (name !== "" && !isWords(name, WORK_NAME_MOST)) return refused("name");
-    const choice = seriesChoiceOf(chosen, series.name);
-    if (typeof choice === "string") return refused(choice);
     // Use measurements of the same picture as the revision being saved.
     let of: Work | null = work;
     for (; of !== null && mayChange(of); of = await accounts.work(token, work.id, now().getTime())) {
@@ -882,11 +769,10 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
         if (measured === null) return refused("measurement");
         contrasts = measured;
       }
-      const saved = await accounts.changeWork(token, of, fields, contrasts, null, now().getTime(), choice);
+      const saved = await accounts.changeWork(token, of, fields, contrasts, null, now().getTime());
       if (typeof saved !== "string") {
-        return autosave ? json(200, savedSettings(saved, await accounts.series(token, now().getTime()), topics, !!await publicationTerms(env))) : seeOther(workAddress(work.id) + (step === "details" ? "/submit" : ""));
+        return autosave ? json(200, savedSettings(saved, topics, !!await publicationTerms(env))) : seeOther(workAddress(work.id) + (step === "details" ? "/submit" : ""));
       }
-      if (saved !== "changed") return refused(saved);
       if (versioned) return saveChanged();
     }
     return notChanged(asked, token, of);
@@ -943,8 +829,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
       return seeOther(workAddress(work.id));
     }
     if (!mayChange(work)) return notChanged(asked, token, work);
-    // Never apply consent to a different revision or accept a legacy series choice here.
-    if (form.get("revision") !== String(work.revision) || form.has("series")) return showDetails(asked, token, work, "changed");
+    // Never apply consent to a different revision.
+    if (form.get("revision") !== String(work.revision)) return showDetails(asked, token, work, "changed");
     const publication = await publicationTerms(env);
     const problem = form.has("publish") !== !!publication ? "terms" : consentProblem(form, publication?.hash ?? TERMS_SHA256);
     if (problem) return showDetails(asked, token, work, problem);
@@ -952,9 +838,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (!allowedSubjects(work.subjects, topics)) return showDetails(asked, token, work, null, { status: 409, topics });
     if (publication) {
       if (!asked.previewAccount || form.get("publish") !== asked.previewAccount || form.size !== 5) return showDetails(asked, token, work, "changed");
-      if (work.series && !await accounts.refreshSeries(token, now().getTime())) return showDetails(asked, token, work, "changed");
       const confirmed = await accounts.beginPublication(token, work.id, work.revision, asked.previewAccount, publication.hash, now().getTime());
-      if (confirmed === "series_duplicate") return showDetails(asked, token, work, confirmed, { status: 409 });
       if (confirmed) return publicationResponse(asked, work, await publishWork(env, asked.setting, confirmed, "publish"));
       const current = await accounts.work(token, work.id, now().getTime());
       return current && mayChange(current) ? showDetails(asked, token, current, "changed") : seeOther(workAddress(work.id));
@@ -969,8 +853,6 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   }),
   "GET /works/:work/topics": ofWork(editTopics),
   "POST /works/:work/topics": ofWork(editTopics),
-  "GET /works/:work/series": ofWork(organize),
-  "POST /works/:work/series": ofWork(organize),
   "GET /works/:work/rename": ofWork(rename),
   "POST /works/:work/rename": ofWork(rename),
   "GET /works/:work/relist": ofWork(relist),

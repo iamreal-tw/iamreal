@@ -28,7 +28,6 @@ if (document.querySelector("#work-editor")) {
   const editor = document.querySelector("#work-editor");
   const options = document.querySelector("#work-appearance");
   const revision = editor.elements.namedItem("revision");
-  const series = document.querySelector("#work-series");
   const status = document.querySelector("#work-save-status");
   const error = document.querySelector("#work-save-error");
   const retry = document.querySelector("#work-save-retry");
@@ -142,13 +141,6 @@ if (document.querySelector("#work-editor")) {
       }
       savedEdit = sentEdit;
       applySavedPreview(result);
-      // A pause while typing may save a partial name. Keep the active input
-      // and its caret so the designer can finish the name.
-      if (series && edit === savedEdit && !series.contains(document.activeElement)
-          && form.get("series") === "new" && value("series") === "new"
-          && form.get("series_name") === value("series_name")) {
-        series.innerHTML = result.series;
-      }
       if (edit === savedEdit) {
         status.textContent = status.dataset.saved;
         removeEventListener("beforeunload", warnOfChanges);
