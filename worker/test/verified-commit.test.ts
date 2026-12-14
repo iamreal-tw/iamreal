@@ -1,11 +1,10 @@
-// Run the actual CLI in a temporary first-parent history. Only this copy has a
-// registered full workflow. The gh substitute has no network or credentials.
+// Drive both sides with the same GET-only fixture. Only this temporary copy
+// can recognize a deployment boundary or an enabled workflow.
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import checklist from "./verified-checklist.json" with { type: "json" };
@@ -13,626 +12,344 @@ import { candidateSteps } from "./verified-jobs.ts";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const folder = ".github/workflows";
-const repo = { full_name: "iamreal-tw/iamreal" };
-const android = "android-flow.yml";
-const full = "checks-verified-main.yml";
-const fullPage = "workflows/42/runs?branch=main&per_page=100&page=1";
-const version = checklist.version;
-type Checklist = { version: number; workflows: Record<string, Record<string, string[]>> };
-const screens = ["home-phone.png", "home-desktop.png"];
-const callers = Object.keys(checklist.workflows).filter(file => file !== android);
-const workflow = (name: string) => name === android ? 440151146 : 42;
-function run(sha: string, id = 10, file = full) {
+const file = "checks-verified-main.yml";
+const path = folder + "/" + file;
+const repo = "iamreal-tw/iamreal";
+const complete = "Complete verified round";
+const step = (name: string) => ({ name, status: "completed", conclusion: "success" });
+const list = "workflows/42/runs?branch=main";
+const children = Object.keys(checklist.workflows);
+const png = Buffer.from("89504e470d0a1a0a", "hex");
+function run(sha: string, id = 10, retry = false) {
   return {
-    referenced_workflows: file !== full ? [] : callers.map(file => ({
-      path: repo.full_name + "/" + folder + "/" + file + "@" + sha, ref: "refs/heads/main", sha,
-    })),
-    id, workflow_id: workflow(file), path: `${folder}/${file}`, repository: repo, head_repository: repo,
-    event: "push", head_branch: "main", head_sha: sha, run_attempt: 1, status: "completed", conclusion: "success" as string | null,
+    id, head_sha: sha, head_branch: "main", event: retry ? "workflow_dispatch" : "push",
+    repository: { full_name: repo }, head_repository: { full_name: repo }, workflow_id: 42, path,
+    actor: { login: "alice" }, display_title: retry ? "Retry 10 infrastructure" : "Verify main",
+    created_at: retry ? "2026-12-01T10:10:00Z" : "2026-12-01T10:00:00Z",
+    updated_at: retry ? "2026-12-01T10:20:00Z" : "2026-12-01T10:05:00Z",
+    run_attempt: 1, status: "completed", conclusion: "success" as string | null,
   };
 }
 type Run = ReturnType<typeof run>;
-const step = (name: string) => ({ name, status: "completed", conclusion: "success" });
-function artifact(r: Run) {
-  return {
-    id: 1000 + r.id, name: "screens-web", digest: "sha256:" + "a".repeat(64), expired: false,
-    workflow_run: { id: r.id, head_branch: "main", head_sha: r.head_sha },
-  };
+function job(r: Run, id: number, name: string, names: string[]) {
+  return { ...step(name), id, run_id: r.id, run_attempt: 1, head_sha: r.head_sha, head_branch: "main",
+    steps: names.map(step) };
 }
-function receipt(r: Run, base: string, version: number, source: string) {
-  const a = artifact(r);
-  const payload = [r.head_sha, r.id, r.run_attempt, base, version, "cold", source, a.id, a.digest,
-    screens.map(name => "screen:" + name).sort()];
-  return "evidence=" + createHash("sha256").update(JSON.stringify(payload)).digest("hex");
-}
-function jobs(r: Run, base = "-", cold = true, source = "20.1", snapshot: Checklist = checklist) {
-  const native = r.path.endsWith("/" + android);
-  const entries: [string, string[]][] = [];
-  if (!native) {
-    entries.push(["verified-plan", [`sha=${r.head_sha} base=${base} version=${snapshot.version} circuits=${cold ? "cold" : "reuse"} android=${source}`, "Freeze the range and native Android source"]]);
-    entries.push(["select", ["Select main push"]]);
-    entries.push(["verified", ["Check full verification evidence", receipt(r, base, snapshot.version, source), "Complete verified round"]]);
-  }
-  for (const [file, group] of Object.entries(snapshot.workflows)) {
-    if (native && file !== android || !native && file === android && source !== "supplement") continue;
-    if (!cold && file === "checks-circuits.yml") continue;
-    const fromYaml = file === android ? null : candidateSteps(file);
+function jobs(r: Run) {
+  const result = [job(r, 1, "verified-plan", ["Plan full verification"]), job(r, 2, "verified", [complete])];
+  for (const [file, group] of Object.entries(checklist.workflows)) {
+    const names = candidateSteps(file);
     for (const [name, items] of Object.entries(group)) {
-      const steps = fromYaml ? fromYaml(name, items) : items;
-      entries.push([native ? name : file + " / " + name, steps]);
+      const steps = names(name, items).map(s => s.startsWith("Verify Android checkout ") ? "Verify Android checkout " + r.head_sha : s);
+      result.push(job(r, result.length + 1, file + " / " + name, steps));
     }
   }
-  return entries.map(([name, items], i) => ({
-    id: r.id * 100 + i, name, run_id: r.id, run_attempt: r.run_attempt, head_sha: r.head_sha,
-    head_branch: "main", status: "completed", conclusion: "success" as string | null, steps: items.map(step),
-  }));
+  return result;
 }
 
-function fixture(t: TestContext, registered = true, reconciled = true) {
-  const cwd = mkdtempSync(join(tmpdir(), "verified-commit-"));
+function fixture(t: TestContext, enabled = true) {
+  const cwd = mkdtempSync(join(tmpdir(), "verified-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const env = {
-    PATH: cwd + ":" + process.env.PATH, HOME: cwd, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null",
-    GIT_AUTHOR_NAME: "a", GIT_AUTHOR_EMAIL: "a@example.invalid", GIT_COMMITTER_NAME: "a", GIT_COMMITTER_EMAIL: "a@example.invalid",
-  };
+  const env = { PATH: cwd + ":" + process.env.PATH, HOME: cwd, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null",
+    GIT_AUTHOR_NAME: "a", GIT_AUTHOR_EMAIL: "a@example.invalid", GIT_COMMITTER_NAME: "a", GIT_COMMITTER_EMAIL: "a@example.invalid" };
   const git = (...args: string[]) => execFileSync("git", args, { cwd, env, encoding: "utf8" }).trim();
   git("init", "-q", "-b", "main");
-  const write = (path: string, data: string) => {
-    mkdirSync(dirname(join(cwd, path)), { recursive: true });
-    writeFileSync(join(cwd, path), data, { mode: 0o755 });
-  };
-  write("worker/test/verified-checklist.json", JSON.stringify(checklist));
-  write("design/screens/README.md", "| `home-phone.png`、`home-desktop.png` | / | 實作版 |\n");
-  mkdirSync(join(cwd, folder), { recursive: true });
-  for (const f of ["../circuits-paths.json", "changed-paths.sh", "verified-commit.sh", android]) {
-    copyFileSync(join(root, folder, f), join(cwd, folder, f));
+  for (const dir of [folder, "worker/test", "design/screens", "screens"]) mkdirSync(join(cwd, dir), { recursive: true });
+  const write = (p: string, s: string | Buffer) => writeFileSync(join(cwd, p), s, { mode: 0o755 });
+  function commit() {
+    git("add", folder, "worker/test", "design/screens");
+    git("commit", "-qm", "candidate", "--allow-empty");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    return git("rev-parse", "HEAD");
   }
-  const reader = join(folder, "verified_commit.py");
+  const before = commit();
+  const boundary = commit();
+  for (const f of [folder + "/verified-commit.sh", folder + "/verified_round.py", "worker/test/verified-checklist.json"]) {
+    copyFileSync(join(root, f), join(cwd, f));
+  }
+  const reader = folder + "/verified_commit.py";
   const script = readFileSync(join(root, reader), "utf8");
-  const configured = registered ? script.replace("FULL_ID = None", "FULL_ID = 42") : script;
-  write(reader, reconciled ? configured.replace("def index_complete(sha):", "def index_complete(sha):\n    return True") : configured);
+  write(reader, enabled ? script.replace("FULL_ID = None", "FULL_ID = 42").replace("ACTIVE_FROM = None", "ACTIVE_FROM = '" + boundary + "'") : script);
+  write("design/screens/README.md", "| `home-phone.png` | / | 實作版 |\n");
+  write("design/screens/studio.md", "| `studio-home.png` | / | 實作版 |\n");
+  write("screens/home-phone.png", png);
+  write("screens/studio-home.png", png);
+  const sha = commit();
   write("gh", `#!/usr/bin/env python3
-import json, sys
-assert sys.argv[1:6] == ["api", "--hostname", "github.com", "--method", "GET"]
+import json,sys
+assert sys.argv[1:6] == ["api","--hostname","github.com","--method","GET"]
 prefix = "repos/iamreal-tw/iamreal/actions/"
 assert len(sys.argv) == 7 and sys.argv[6].startswith(prefix)
-key = sys.argv[6][len(prefix):]
 with open("pages.json") as f:
-    pages = json.load(f)
-print(json.dumps(pages[key]))
-if "/artifacts?" in key and "afterArtifacts" in pages:
-    pages.update(pages.pop("afterArtifacts"))
-    with open("pages.json", "w") as f:
-        json.dump(pages, f)
+    print(json.dumps(json.load(f)[sys.argv[6][len(prefix):]]))
 `);
-  const pages: Record<string, unknown> = { [fullPage]: { total_count: 0, workflow_runs: [] } };
-  function commit(path = "worker/admin-ui/accounts.tsx") {
-    write(path, path);
-    git("add", "--all", "--", ".", ":!pages.json");
-    git("commit", "-qm", "main", "--allow-empty");
-    const sha = git("rev-parse", "HEAD");
-    git("update-ref", "refs/remotes/origin/main", sha);
-    return sha;
+  const pages: Record<string, unknown> = { ["workflows/" + file]: { id: 42, path, state: "active" } };
+  const runs: Run[] = [];
+  function add(r: Run) {
+    runs.push(r);
+    const all = jobs(r);
+    pages["runs/" + r.id + "/attempts/1/jobs?per_page=100&page=1"] = { total_count: all.length, jobs: all };
+    return all;
   }
-  function add(r: Run, list = jobs(r)) {
-    const filter = r.path.endsWith("/" + android) ? "&event=push" : "";
-    const key = `workflows/${r.workflow_id}/runs?branch=main${filter}&per_page=100&page=1`;
-    const page = (pages[key] ??= { total_count: 0, workflow_runs: [] as Run[] }) as { total_count: number; workflow_runs: Run[] };
-    page.total_count++;
-    page.workflow_runs.push(r);
-    if (r.path.endsWith("/" + full)) {
-      pages[`runs/${r.id}/artifacts?per_page=100&page=1`] = { total_count: 1, artifacts: [artifact(r)] };
+  function invoke(mode: string, r: Run, main = r.head_sha, needs: unknown = {}) {
+    for (const sha of new Set([r.head_sha, ...runs.map(row => row.head_sha)])) {
+      const rows = runs.filter(a => a.head_sha === sha);
+      pages[list + "&head_sha=" + sha + "&per_page=100&page=1"] = { total_count: rows.length, workflow_runs: rows };
     }
-    pages[`runs/${r.id}`] = r;
-    pages[`runs/${r.id}/attempts/${r.run_attempt}`] = r;
-    pages[`runs/${r.id}/attempts/${r.run_attempt}/jobs?per_page=100&page=1`] = { total_count: list.length, jobs: list };
-    return list;
-  }
-  function query(mode: string, main: string, sha = main, context: Record<string, string> = {}) {
     write("pages.json", JSON.stringify(pages));
-    const input = { main, ...(mode === "latest" ? {} : { sha }), ...(mode === "android" ? { version } : {}) };
-    const result = spawnSync("bash", [join(folder, "verified-commit.sh"), mode], { cwd, env: { ...env, ...context }, input: JSON.stringify(input), encoding: "utf8" });
-    assert.equal(result.status, 0, result.stderr);
-    return JSON.parse(result.stdout);
+    const cli = mode === "exact" || mode === "latest";
+    const command = cli ? ["bash", folder + "/verified-commit.sh"] : ["python3", "-I", "-B", folder + "/verified_round.py"];
+    const out = spawnSync(command[0]!, [...command.slice(1), mode], {
+      cwd, encoding: "utf8", input: JSON.stringify({ main, sha: r.head_sha }),
+      env: { ...env, GITHUB_REPOSITORY: repo, GITHUB_WORKFLOW_REF: repo + "/" + path + "@refs/heads/main",
+        GITHUB_REF: "refs/heads/main", GITHUB_SHA: r.head_sha, GITHUB_RUN_ID: String(r.id),
+        GITHUB_RUN_ATTEMPT: String(r.run_attempt), GITHUB_EVENT_NAME: r.event, RUNNER_TEMP: cwd, GITHUB_OUTPUT: join(cwd, "output"),
+        NEEDS_JSON: JSON.stringify(needs) },
+    });
+    if (!cli) return { status: out.status, text: out.stdout + out.stderr };
+    assert.equal(out.status, 0, out.stderr);
+    return JSON.parse(out.stdout);
   }
-  const s = commit();
-  return { s, add, query, pages, commit, git, write };
+  return { before, sha, commit, invoke, add, pages, runs, write, cwd };
 }
 
-test("exact requires the full cold round and an independent Android attempt for S", (t) => {
-  const { s, add, query } = fixture(t);
-  add(run(s));
-  add(run(s, 20, android));
-  const result = query("exact", s);
-  assert.equal(result.state, "success", JSON.stringify(result));
-  assert.equal(result.sha, s);
-  assert.equal(result.version, version);
-  assert.equal(result.base, null);
-  assert.equal(result.cold_rebuild, true);
-  assert.equal(result.sources[0].run_id, 10);
-  assert.equal(result.workflows[android].sources[0].url, "https://github.com/iamreal-tw/iamreal/actions/runs/20/attempts/1");
-  assert.deepEqual(Object.keys(result.workflows).sort(), Object.keys(checklist.workflows).sort());
+test("a skipped selection and all skipped calls must fail the actual finalizer (#1642)", (t) => {
+  const f = fixture(t);
+  const r = run(f.sha);
+  r.status = "in_progress";
+  r.conclusion = null;
+  f.add(r);
+  const skipped: Record<string, unknown> = Object.fromEntries(["verified-plan", ...children.map(c => c.slice(0, -4))].map(k => [k, { result: "skipped" }]));
+  skipped.select = { result: "success", outputs: { action: "skip", reason: "already_attempted" } };
+  const failed = f.invoke("finish", r, f.sha, skipped);
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.text, /missing_jobs/);
 });
 
-test("latest uses first-parent order, not run order, and keeps V when the new candidate fails", (t) => {
-  const { s: v, commit, add, query } = fixture(t);
-  const s = commit("worker/admin-ui/new.tsx");
-  const newer = run(s, 30);
-  const list = add(newer, jobs(newer, v, true, "40.1"));
-  add(run(s, 40, android));
-  const older = run(v);
-  add(older);
-  add(run(v, 20, android));
-  assert.equal(query("latest", s).sha, s);
-  assert.equal(query("latest", v).sha, v);
-  const exact = query("exact", s);
-  assert.equal(exact.base, v);
-  assert.equal(exact.workflows["checks-circuits.yml"].state, "success");
-  newer.conclusion = "failure";
-  assert.equal(query("latest", s).reason, "conflicting_results");
-  list.find(j => j.name === "checks.yml / go")!.conclusion = "failure";
-  assert.equal(query("exact", s).state, "failure");
-  assert.equal(query("latest", s).sha, v);
-  newer.status = "in_progress";
-  assert.equal(query("exact", s).state, "in_progress");
-  assert.equal(query("latest", s).sha, v);
+function active(sha: string, id = 10, retry = false) {
+  return { ...run(sha, id, retry), status: "in_progress", conclusion: null };
+}
+
+function needs(sha: string) {
+  return {
+    ...Object.fromEntries(children.map(c => [c.slice(0, -4), { result: "success", outputs: { passed: "true" } }])),
+    "verified-plan": { result: "success", outputs: { sha } },
+  };
+}
+
+test("a complete run can finish before deployment is enabled but can never qualify retroactively", (t) => {
+  const f = fixture(t, false);
+  const r = active(f.sha);
+  const all = f.add(r);
+  assert.equal(all.length, 39);
+  assert.equal(all.filter(j => j.name.startsWith("android-flow.yml / ")).length, 11);
+  const plan = f.invoke("plan", r);
+  assert.equal(plan.status, 0, plan.text);
+  assert.equal(readFileSync(join(f.cwd, "output"), "utf8"), "sha=" + f.sha + "\n");
+  const finish = f.invoke("finish", r, f.sha, needs(f.sha));
+  assert.equal(finish.status, 0, finish.text);
+  Object.assign(r, run(f.sha));
+  for (const mode of ["exact", "latest"]) assert.equal(f.invoke(mode, r).reason, "unregistered_workflow");
 });
 
-test("a missing V needs independent cold evidence and an unrelated range cannot hide a circuit edit", (t) => {
-  const { s: v, commit, add, query, pages } = fixture(t);
-  const s = commit("worker/admin-ui/new.ts");
-  const later = commit("circuits/input");
-  const r = run(s);
-  const list = add(r, jobs(r, v, false));
-  add(run(s, 20, android));
-  assert.equal(query("exact", later, s).state, "unknown");
-  list.splice(0, list.length, ...jobs(r, v, true));
-  pages["runs/10/attempts/1/jobs?per_page=100&page=1"] = { total_count: list.length, jobs: list };
-  assert.equal(query("exact", later, s).state, "success");
-  add(run(later, 40, android));
-  const next = run(later, 30);
-  add(next, jobs(next, s, false, "40.1"));
-  assert.equal(query("exact", later).state, "unknown");
+test("the finalizer refuses a non-successful or missing output from each direct dependency", (t) => {
+  const f = fixture(t);
+  const r = active(f.sha);
+  f.add(r);
+  const finish = (input: unknown) => f.invoke("finish", r, f.sha, input).status;
+  const good = needs(f.sha);
+  assert.equal(finish(good), 0);
+  for (const file of children) {
+    const id = file.slice(0, -4);
+    for (const bad of [{ result: "skipped", outputs: { passed: "true" } }, { result: "failure", outputs: { passed: "true" } },
+      { result: "success", outputs: {} }, { result: "success", outputs: { passed: "false" } }]) {
+      assert.notEqual(finish({ ...good, [id]: bad }), 0, file);
+    }
+  }
+  assert.notEqual(finish(needs("a".repeat(40))), 0);
+  f.pages["workflows/" + file] = { id: 42, path, state: "disabled_manually" };
+  assert.notEqual(finish(good), 0);
 });
 
-test("unregistered workflows, API errors and conflicting runs never return a prior success", (t) => {
-  const live = fixture(t, false);
-  live.add(run(live.s));
-  live.add(run(live.s, 20, android));
-  assert.equal(live.query("exact", live.s).reason, "unregistered_workflow");
-  const { s, add, query, commit, pages } = fixture(t);
-  delete pages[fullPage];
-  assert.equal(query("latest", s).reason, "api_error");
-  add(run(s));
-  add(run(s, 20, android));
-  const newer = commit();
-  assert.equal(query("exact", newer).state, "unverified");
-  add({ ...run(s, 30), conclusion: "failure" });
-  assert.equal(query("exact", s).state, "unknown");
-  assert.equal(query("latest", newer).state, "unknown");
-});
-
-test("native push results distinguish full success, failure, pending, unexplained cancellation and missing parts", (t) => {
-  const { add, query, s, pages } = fixture(t);
-  const native = run(s, 20, android);
-  const list = add(native);
-  const read = () => query("android", s);
-  assert.equal(read().state, "success");
-  assert.equal(read().supplement.state, "none");
-  const item = list.find(j => j.name === "part (4)")!;
-  item.conclusion = "skipped";
-  assert.equal(read().state, "unknown");
-  native.conclusion = "failure";
-  assert.equal(read().reason, "conflicting_results");
-  item.conclusion = "failure";
-  assert.equal(read().state, "failure");
-  native.status = "in_progress";
-  assert.equal(read().state, "in_progress");
-  native.status = "completed";
-  native.conclusion = "cancelled";
-  pages["runs/20/attempts/1/jobs?per_page=100&page=1"] = { total_count: 0, jobs: [] };
-  assert.equal(read().reason, "cancellation_unattributed");
-});
-
-test("a supplement is visible across attempts but never qualifies as an Android push", (t) => {
-  const { add, query, s, pages } = fixture(t);
-  const r = run(s);
-  add(r, jobs(r, "-", true, "supplement"));
-  pages["workflows/440151146/runs?branch=main&event=push&per_page=100&page=1"] = { total_count: 0, workflow_runs: [] };
-  const result = query("android", s);
-  assert.equal(result.state, "unknown");
-  assert.equal(result.supplement.state, "success");
-  assert.equal(result.supplement.sources[0].run_id, 10);
-  assert.equal(query("exact", s).state, "unknown");
-  add({ ...run(s, 20, android), conclusion: "failure" });
-  assert.equal(query("exact", s).state, "unknown");
-});
-
-test("absence needs retained pushes on both sides and independent indexing of S", (t) => {
-  const { add, query, s, commit, pages } = fixture(t);
-  const missing = commit();
-  const upper = commit();
-  add(run(s, 20, android));
-  add(run(upper, 21, android));
-  const checks = { ...run(missing, 30, "checks.yml"), workflow_id: 424552313 };
-  const key = `runs?head_sha=${missing}&event=push&branch=main&per_page=100&page=1`;
-  pages["workflows/440151146/" + key] = { total_count: 0, workflow_runs: [] };
-  pages[key] = { total_count: 0, workflow_runs: [] };
-  assert.equal(query("android", upper, missing).reason, "insufficient_evidence");
-  pages[key] = { total_count: 1, workflow_runs: [checks] };
-  assert.equal(query("android", upper, missing).reason, "no_native_run");
-});
-
-test("other sources, mixed attempts, partial results and an unsupported plan do not qualify", (t) => {
-  const { s, add, query, pages } = fixture(t);
-  const r = run(s);
-  const list = add(r);
-  add(run(s, 20, android));
-  const read = () => query("exact", s);
-  for (const patch of [
-    { repository: { full_name: "another/repo" } }, { head_repository: { full_name: "another/repo" } },
-    { head_branch: "topic" }, { event: "pull_request" }, { event: "workflow_dispatch" },
-    { path: ".github/workflows/diagnostic.yml" }, { workflow_id: 99 }, { conclusion: "cancelled" },
+test("the actual finalizer checks every Android shard, other children and both screen tables", (t) => {
+  const f = fixture(t);
+  const r = active(f.sha);
+  const all = f.add(r);
+  const finish = () => f.invoke("finish", r, f.sha, needs(r.head_sha));
+  assert.equal(finish().status, 0);
+  for (const j of all.filter(j => j.name.startsWith("android-flow.yml / "))) {
+    j.conclusion = "skipped";
+    assert.notEqual(finish().status, 0, j.name);
+    j.conclusion = "success";
+  }
+  for (const [jobName, stepName] of [
+    ["part (1)", "Verify both generations of proofs from the fake app"],
+    ["part (8)", "This part of the card proof flow"], ["build-tools", "Verify Android checkout"],
+    ["android-flow", "The parts are the whole flow"], ["circuits", "Rebuild Spartan2 keys"],
+    ["browser-tests (test:ui:1)", "Check the release WASM entries"], ["ios-tests", "check-app.sh"],
+    ["typescript", "Require all three candidate parts"],
+  ] as const) {
+    const j = all.find(j => j.name.endsWith(" / " + jobName))!;
+    const s = j.steps.find(s => s.name.startsWith(stepName))!;
+    s.conclusion = "skipped";
+    assert.notEqual(finish().status, 0, stepName);
+    s.conclusion = "success";
+  }
+  const part = all.find(j => j.name.endsWith(" / part (7)"))!;
+  part.name = "android-flow.yml / part (8)";
+  assert.notEqual(finish().status, 0);
+  part.name = "android-flow.yml / part (7)";
+  part.run_id++;
+  assert.notEqual(finish().status, 0);
+  part.run_id--;
+  const key = "runs/10/attempts/1/jobs?per_page=100&page=1";
+  for (const altered of [
+    all.filter(j => !j.name.endsWith(" / circuits")), all.filter(j => j !== part),
+    all.filter(j => j.name === "verified-plan"), [...all, job(r, 99, "comment-web", [])],
   ]) {
+    f.pages[key] = { total_count: altered.length, jobs: altered };
+    assert.match(finish().text, /job_set/);
+  }
+  f.pages[key] = { total_count: all.length, jobs: all };
+  f.write("screens/studio-home.png", "bad");
+  assert.notEqual(finish().status, 0);
+  f.write("screens/studio-home.png", png);
+  f.write("screens/extra.png", png);
+  assert.notEqual(finish().status, 0);
+});
+
+test("external checks bind the only successful formal completion to the original S and attempt", (t) => {
+  const f = fixture(t);
+  const r = run(f.sha);
+  const all = f.add(r);
+  const read = () => f.invoke("exact", r);
+  const final = all.find(j => j.name === "verified")!;
+  const success = read();
+  assert.equal(success.state, "success", JSON.stringify(success));
+  assert.deepEqual(success.sources, [{ run_id: 10, attempt: 1, url: "https://github.com/iamreal-tw/iamreal/actions/runs/10/attempts/1" }]);
+  for (const patch of [{ run_attempt: 2 }, { event: "workflow_dispatch" }, { event: "schedule" }, { path: ".github/workflows/checks-verified.yml" },
+    { head_repository: { full_name: "other" } }, { repository: { full_name: "other" } }, { workflow_id: 452723069 },
+    { head_branch: "topic" }, { conclusion: "neutral" }]) {
     const original = { ...r };
     Object.assign(r, patch);
     assert.equal(read().state, "unknown", JSON.stringify(patch));
     Object.assign(r, original);
   }
-  const part = list.find(j => j.name.includes("typescript-parts"))!;
-  for (const patch of [
-    { name: "checks.yml / go" }, { head_sha: "a".repeat(40) }, { run_id: 99 },
-    { run_attempt: 2 }, { head_branch: "other" }, { conclusion: "skipped" }, { steps: [] },
-  ]) {
-    const original = { ...part };
-    Object.assign(part, patch);
+  for (const patch of [{ name: "other" }, { conclusion: "failure" }, { run_attempt: 2 }, { run_id: 123 },
+    { head_sha: "b".repeat(40) }, { steps: [] }, { steps: [step("Check rehearsal evidence")] },
+    { steps: [step(complete), step(complete)] }, { steps: [{ ...step(complete), conclusion: "skipped" }] }]) {
+    const original = { ...final };
+    Object.assign(final, patch);
     assert.equal(read().state, "unknown", JSON.stringify(patch));
-    Object.assign(part, original);
+    Object.assign(final, original);
   }
-  const screen = list.find(j => j.name.endsWith(" / browser"))!.steps.at(-1)!;
-  screen.conclusion = "skipped";
-  assert.equal(read().reason, "missing_step");
-  screen.conclusion = "success";
-  const plan = list[0]!.steps[0]!;
-  const original = plan.name;
-  for (const value of [original.replace("sha=", "dry-run sha="), original.replace(`version=${version}`, `version=${version + 1}`),
-    original.replace("20.1", "20.2"), original.replace("cold", "reuse")]) {
-    plan.name = value;
-    assert.equal(read().state, "unknown");
-  }
-  plan.name = original;
-  pages["runs/10/attempts/1"] = { ...r };
-  r.run_attempt = 2;
-  pages["runs/10/attempts/2"] = r;
-  pages["runs/10/attempts/2/jobs?per_page=100&page=1"] = { total_count: 2, jobs: jobs(r).slice(0, 2) };
-  assert.equal(read().reason, "job_set");
-});
-
-test("a second page can contain either the only matching round or a conflicting one", (t) => {
-  const { s, add, query, pages } = fixture(t);
-  const r = run(s);
-  add(r);
-  add(run(s, 20, android));
-  const key = "workflows/42/runs?branch=main&per_page=100&page=";
-  const older = Array.from({ length: 100 }, (_, i) => run("a".repeat(40), 100 + i));
-  pages[key + 1] = { total_count: 101, workflow_runs: older };
-  pages[key + 2] = { total_count: 101, workflow_runs: [r] };
-  assert.equal(query("exact", s).state, "success");
-  older[0] = { ...run(s, 100), conclusion: "failure" };
-  assert.equal(query("exact", s).reason, "conflicting_runs");
-  delete pages[key + 2];
-  assert.equal(query("latest", s).reason, "api_error");
-});
-
-test("an upper bound excludes newer candidates and a renamed or shortened checklist cannot pass", (t) => {
-  const { s, query, add, commit, write } = fixture(t);
-  const reduced = structuredClone(checklist);
-  reduced.workflows["checks.yml"].go = [];
-  write("worker/test/verified-checklist.json", JSON.stringify(reduced));
-  const changed = commit();
-  add(run(changed));
-  add(run(changed, 20, android));
-  assert.equal(query("exact", s, changed).reason, "invalid_history");
-  assert.equal(query("exact", changed).reason, "invalid_checklist");
-});
-
-test("a successful summary does not mask skipped steps, an additional scenario or the wrong source", (t) => {
-  const { s, query, add } = fixture(t);
-  const steps = add(run(s)).find(j => j.name.includes("test:ui:2"))!.steps;
-  const native = add(run(s, 20, android));
-  steps.push(step("ui-1"));
-  assert.equal(query("exact", s).state, "unknown");
-  steps.pop();
-  native.at(-1)!.steps.at(-1)!.conclusion = "skipped";
-  const missing = query("exact", s);
-  assert.equal(missing.state, "unknown");
-  assert.equal(missing.workflows[android].reason, "missing_step");
-});
-
-test("a supplement remains ineligible even with a simulated index and cannot be repeated", (t) => {
-  const { s, add, commit, query, pages } = fixture(t);
-  const gap = commit();
-  const main = commit();
-  add(run(s, 20, android));
-  add(run(main, 21, android));
-  const checks = { ...run(gap, 30, "checks.yml"), workflow_id: 424552313 };
-  pages[`workflows/440151146/runs?head_sha=${gap}&event=push&branch=main&per_page=100&page=1`] = { total_count: 0, workflow_runs: [] };
-  pages[`runs?head_sha=${gap}&event=push&branch=main&per_page=100&page=1`] = { total_count: 1, workflow_runs: [checks] };
-  const first = run(gap);
-  add(first, jobs(first, "-", true, "supplement"));
-  assert.equal(query("exact", main, gap).reason, "supplement_disabled");
-  const again = run(gap, 11);
-  add(again, jobs(again, "-", true, "supplement"));
-  assert.equal(query("android", main, gap).supplement.reason, "conflicting_supplements");
-  assert.equal(query("exact", main, gap).state, "unknown");
-});
-
-// Simulate a trusted provider, never a field supplied by a CLI caller.
-function withReplacement(reader: string) {
-  return readFileSync(join(root, reader), "utf8")
-    .replace("def replacement_id(current):", "def replacement_id(current):\n    return 21");
-}
-
-test("a newer main run alone cannot explain cancellation, even before any job started", (t) => {
-  const { s, add, query, commit, write } = fixture(t);
-  const newer = commit();
-  add({ ...run(s, 20, android), conclusion: "cancelled" }, []);
-  add(run(newer, 21, android));
-  assert.equal(query("android", newer, s).reason, "cancellation_unattributed");
-  const reader = join(folder, "verified_commit.py");
-  write(reader, withReplacement(reader));
-  const proof = query("android", newer, s);
-  assert.equal(proof.state, "superseded");
-  assert.equal(proof.replacement.sha, newer);
-  assert.equal(query("android", s).state, "unknown");
-});
-
-test("job pagination, changed attempts, contradictory reruns and incomplete screen evidence stop latest", (t) => {
-  const { s, add, query, pages } = fixture(t);
-  const r = run(s);
-  const list = add(r);
-  add(run(s, 20, android));
   const key = "runs/10/attempts/1/jobs?per_page=100&page=1";
-  pages[key] = { total_count: 101, jobs: list };
-  assert.equal(query("latest", s).reason, "incomplete_pages");
-  pages[key] = { total_count: list.length, jobs: list };
-  const browser = list.find(j => j.name.endsWith(" / browser"))!;
-  const screen = browser.steps.pop()!;
-  assert.equal(query("latest", s).state, "unknown");
-  browser.steps.push(screen);
-  pages["runs/10"] = { ...r, run_attempt: 2 };
-  assert.equal(query("latest", s).reason, "changed_run");
-  pages["runs/10/attempts/1"] = { ...r };
-  r.run_attempt = 2;
-  r.conclusion = "failure";
-  pages["runs/10"] = r;
-  pages["runs/10/attempts/2"] = r;
-  pages["runs/10/attempts/2/jobs?per_page=100&page=1"] = { total_count: 0, jobs: [] };
-  assert.equal(query("latest", s).reason, "conflicting_attempts");
+  f.pages[key] = { total_count: 2, jobs: [final, { ...final, id: 100 }] };
+  assert.equal(read().reason, "missing_verified");
+  f.pages[key] = { total_count: 2, jobs: [final] };
+  assert.equal(read().reason, "incomplete_pages");
+  f.pages[key] = { total_count: 1, jobs: [final] };
+  assert.equal(read().state, "success"); // No second copy of child policy.
+  delete f.pages[key];
+  assert.equal(read().state, "unknown");
 });
 
-test("unproven retention and indexing prevent both absence claims even with checks and adjacent runs", (t) => {
-  const { s, add, commit, query, pages } = fixture(t, true, false);
-  const gap = commit();
-  const upper = commit();
-  add(run(s, 20, android));
-  add(run(upper, 21, android));
-  const checks = { ...run(gap, 30, "checks.yml"), workflow_id: 424552313 };
-  const key = `runs?head_sha=${gap}&event=push&branch=main&per_page=100&page=1`;
-  pages["workflows/440151146/" + key] = { total_count: 0, workflow_runs: [] };
-  pages[key] = { total_count: 1, workflow_runs: [checks] };
-  const result = query("android", upper, gap);
-  assert.equal(result.reason, "insufficient_evidence");
-  assert.equal(result.supplement.state, "unknown");
-  const round = run(gap);
-  add(round, jobs(round, "-", true, "supplement"));
-  assert.equal(query("exact", upper, gap).state, "unknown");
-});
-
-test("a schedule at a different default head cannot be silently excluded from supplement lookup", (t) => {
-  const { s, add, commit, query } = fixture(t);
-  const upper = commit();
-  add(run(s, 20, android));
-  const scheduled = { ...run(upper), event: "schedule" };
-  add(scheduled, jobs(scheduled, "-", true, "supplement"));
-  assert.equal(query("android", upper, s).supplement.reason, "wrong_source");
-});
-
-test("every registered checklist replays against its own historical jobs", (t) => {
-  const versions: number[] = JSON.parse(execFileSync("python3", ["-I", "-B", "-c",
-    'import json,runpy,sys; print(json.dumps(sorted(runpy.run_path(sys.argv[1])["CHECKLISTS"])))',
-    join(root, folder, "verified_commit.py")], { encoding: "utf8" }));
-  assert.equal(versions.at(-1), version);
-  const { write, commit, add, query } = fixture(t);
-  for (const v of versions) {
-    const snapshot: Checklist = v === version ? checklist : JSON.parse(
-      readFileSync(join(root, "worker/test", `verified-checklist.v${v}.json`), "utf8"));
-    assert.equal(snapshot.version, v);
-    write("worker/test/verified-checklist.json", JSON.stringify(snapshot));
-    const sha = commit();
-    const round = run(sha, v * 10);
-    const native = run(sha, v * 10 + 1, android);
-    add(round, jobs(round, "-", true, `${native.id}.1`, snapshot));
-    add(native, jobs(native, "-", true, "", snapshot));
-    const result = query("exact", sha);
-    assert.equal(result.state, "success", JSON.stringify(result));
-    assert.equal(result.version, v);
-  }
-});
-
-test("both reviewed trigger revisions must map to the same concurrency group", (t) => {
-  const { s, add, query, commit, write } = fixture(t);
-  const modified = readFileSync(join(root, folder, android), "utf8") + "\n# test revision\n";
-  write(join(folder, android), modified);
-  const newer = commit();
-  add({ ...run(s, 20, android), conclusion: "cancelled" }, []);
-  add(run(newer, 21, android));
-  const reader = join(folder, "verified_commit.py");
-  const script = withReplacement(reader);
-  write(reader, script);
-  assert.equal(query("android", newer, s).state, "unknown");
-  const digest = createHash("sha256").update(modified).digest("hex");
-  for (const group of ["other", "android-flow-refs/heads/main"]) {
-    write(reader, script.replace("ANDROID_POLICIES = {", `ANDROID_POLICIES = {\n    "${digest}": "${group}",`));
-    assert.equal(query("android", newer, s).state, group === "other" ? "unknown" : "superseded");
-  }
-});
-
-test("Android query errors are diagnostics without verdicts or a nullable version", (t) => {
-  const { s, query, add, pages } = fixture(t);
-  const failure = { query: "android", error: { code: "api_error" } };
-  assert.deepEqual(query("android", s), failure);
-  add(run(s, 20, android));
-  delete pages[fullPage];
-  assert.deepEqual(query("android", s), failure);
-  pages[fullPage] = { total_count: 0, workflow_runs: [] };
-  delete pages["runs/20/attempts/1/jobs?per_page=100&page=1"];
-  assert.deepEqual(query("android", s), failure);
-  assert.deepEqual(query("android", "bad"), { query: "android", error: { code: "invalid_history" } });
-});
-
-test("only the running plan itself can exclude its own not-yet-started supplement", (t) => {
-  const { s, query, add, pages } = fixture(t);
-  add(run(s, 20, android));
-  const round = { ...run(s), status: "in_progress", conclusion: null };
-  const plan = { ...jobs(round)[0]!, status: "in_progress", conclusion: null, steps: [] };
-  const select = jobs(round)[1]!;
-  add(round, [plan, select]);
-  const context = {
-    GITHUB_ACTIONS: "true", GITHUB_REPOSITORY: repo.full_name, GITHUB_REF: "refs/heads/main",
-    GITHUB_WORKFLOW_REF: `${repo.full_name}/${folder}/${full}@refs/heads/main`, GITHUB_EVENT_NAME: "push",
-    GITHUB_SHA: s, GITHUB_JOB: "verified-plan", GITHUB_RUN_ID: "10", GITHUB_RUN_ATTEMPT: "1",
-  };
-  const supplement = (env: Record<string, string>) => query("android", s, s, env).supplement.state;
-  assert.equal(supplement({}), "unknown");
-  assert.equal(supplement({ ...context, GITHUB_RUN_ID: "11" }), "unknown");
-  assert.equal(supplement(context), "none");
-  const key = "runs/10/attempts/1/jobs?per_page=100&page=1";
-  const page = pages[key] as { total_count: number; jobs: unknown[] };
-  for (const invalid of [[plan], [select, select], [plan, plan], [plan, { ...select, conclusion: "skipped" }],
-    [plan, { ...select, steps: [step("Select rehearsal")] }], [select, plan, { ...plan, id: 99, name: "other" }]]) {
-    Object.assign(page, { total_count: invalid.length, jobs: invalid });
-    assert.equal(supplement(context), "unknown");
-  }
-  const running = jobs(round, "-", true, "supplement");
-  pages["runs/10/attempts/1/jobs?per_page=100&page=1"] = { total_count: running.length, jobs: running };
-  assert.equal(supplement(context), "in_progress");
-  assert.equal(query("exact", s).state, "in_progress");
-});
-
-test("native Android pushes keep the same main queue across the workflow_call change", () => {
-  const policies = JSON.parse(execFileSync("python3", ["-I", "-B", "-c",
-    'import json,runpy,sys; print(json.dumps(runpy.run_path(sys.argv[1])["ANDROID_POLICIES"]))',
-    join(root, folder, "verified_commit.py")], { encoding: "utf8" }));
-  const before = "c3f5eaa72e5442b7cc10814072b05caa92f4569be6cbf2156e73593de0a5815d";
-  const after = createHash("sha256").update(readFileSync(join(root, folder, android))).digest("hex");
-  assert.equal(policies[before], "android-flow-refs/heads/main");
-  assert.equal(policies[after], policies[before]);
-});
-
-test("only the registered push can qualify when a rehearsal exists at the same SHA", (t) => {
-  const { s, add, query } = fixture(t);
-  add({ ...run(s, 17, "checks-verified.yml"), workflow_id: 452723069, event: "workflow_dispatch" });
-  add(run(s, 20, android));
-  assert.equal(query("exact", s).state, "unverified");
-  const push = run(s);
-  const list = add(push);
-  const read = () => query("exact", s);
-  assert.equal(read().state, "success");
-  push.path = folder + "/checks-verified.yml";
-  assert.equal(read().reason, "wrong_source");
-  push.path = folder + "/" + full;
-  const select = list.find(j => j.name === "select")!;
-  select.steps = [step("Select rehearsal")];
-  assert.equal(read().reason, "missing_step");
-  select.steps = [step("Select main push")];
-  const reference = push.referenced_workflows[0]!;
-  const original = { ...reference };
-  for (const patch of [{ sha: "b".repeat(40) }, { ref: "refs/heads/other" }, { path: original.path + "@main" }]) {
-    Object.assign(reference, patch);
-    assert.equal(read().reason, "wrong_children");
-    Object.assign(reference, original);
-  }
-  push.referenced_workflows.pop();
-  assert.equal(read().reason, "wrong_children");
-});
-
-test("the run and attempt must agree on children through the end of verification", (t) => {
-  const { s, add, query, pages } = fixture(t);
-  const r = run(s);
-  add(r);
-  add(run(s, 20, android));
-  const altered = structuredClone(r);
-  altered.referenced_workflows[0]!.sha = "b".repeat(40);
-  for (const key of ["runs/10", "runs/10/attempts/1"]) {
-    pages[key] = altered;
-    assert.equal(query("exact", s).reason, "wrong_children");
-    pages[key] = r;
-  }
-  pages.afterArtifacts = { "runs/10": altered };
-  assert.equal(query("exact", s).reason, "wrong_children");
-  pages.afterArtifacts = { "runs/10": { ...r, run_attempt: 2, status: "queued", conclusion: null } };
-  assert.equal(query("latest", s).reason, "changed_run");
-});
-
-test("even two complete successful attempts cannot attribute a run-level artifact", (t) => {
-  const { s, add, query, pages } = fixture(t);
-  const r = run(s);
-  add(r);
-  add(run(s, 20, android));
-  pages["runs/10/attempts/1"] = { ...r };
-  r.run_attempt = 2;
-  const second = jobs(r);
-  pages["runs/10/attempts/2"] = r;
-  pages["runs/10/attempts/2/jobs?per_page=100&page=1"] = { total_count: second.length, jobs: second };
-  assert.equal(query("exact", s).reason, "unverifiable_attempt");
-});
-
-test("the formal receipt binds the original screens archive, run and successful steps in order", (t) => {
-  const { s, add, query, pages } = fixture(t);
-  const r = run(s);
-  const list = add(r);
-  add(run(s, 20, android));
-  const read = () => query("exact", s);
-  const job = list.find(j => j.name === "verified")!;
-  const [check, evidence, complete] = job.steps as [ReturnType<typeof step>, ReturnType<typeof step>, ReturnType<typeof step>];
-  for (const steps of [[complete], [step("Check rehearsal evidence")], [check, complete],
-    [check, complete, evidence], [check, evidence, evidence, complete],
-    [check, { ...evidence, conclusion: "skipped" }, complete],
-    [check, step(receipt(run(s, 11), "-", version, "20.1")), complete]]) {
-    job.steps = steps;
+test("only one classified full retry after a real failure can qualify, even in reverse API order", (t) => {
+  const f = fixture(t);
+  const first = run(f.sha);
+  first.conclusion = "failure";
+  const retry = run(f.sha, 22, true);
+  f.add(retry);
+  const [failed] = f.add(first);
+  const read = () => f.invoke("exact", retry);
+  assert.equal(read().state, "unknown");
+  failed!.conclusion = "failure";
+  const success = read();
+  assert.equal(success.state, "success", JSON.stringify(success));
+  assert.equal(success.sources[0].run_id, 22);
+  assert.equal(success.retry.previous.run_id, 10);
+  assert.equal(success.retry.reason, "infrastructure");
+  assert.equal(success.retry.actor, "alice");
+  for (const patch of [{ run_attempt: 2 }, { conclusion: "success" }, { conclusion: "cancelled" },
+    { status: "in_progress", conclusion: null }, { updated_at: retry.created_at }]) {
+    const original = { ...first };
+    Object.assign(first, patch);
     assert.equal(read().state, "unknown");
+    Object.assign(first, original);
   }
-  job.steps = [check, evidence, complete];
-  const key = "runs/10/artifacts?per_page=100&page=1";
-  const a = artifact(r);
-  for (const artifacts of [[], [a, { ...a, id: 1111 }], [{ ...a, expired: true }],
-    [{ ...a, workflow_run: { ...a.workflow_run, head_sha: "b".repeat(40) } }],
-    [{ ...a, workflow_run: { ...a.workflow_run, id: 11 } }],
-    [{ ...a, id: 1234 }], [{ ...a, digest: "sha256:" + "b".repeat(64) }]]) {
-    pages[key] = { total_count: artifacts.length, artifacts };
+  for (const patch of [{ run_attempt: 2 }, { event: "push" }, { display_title: "Retry 11 infrastructure" },
+    { display_title: "Retry 10 other" }, { actor: { login: "" } }]) {
+    const original = { ...retry };
+    Object.assign(retry, patch);
     assert.equal(read().state, "unknown");
+    Object.assign(retry, original);
   }
-  pages[key] = { total_count: 1, artifacts: [a] };
-  assert.equal(read().state, "success");
-  const part = list.find(j => j.name.includes("test:ui:1"))!;
-  for (const name of ["Check the release WASM entries", "Verify the candidate checkout",
-    "The tests of this part, one after the other", "Record the completed candidate part"]) {
-    const item = part.steps.find(s => s.name === name)!;
-    item.conclusion = "skipped";
-    assert.equal(read().reason, "missing_step");
-    item.conclusion = "success";
-  }
+  retry.conclusion = "failure";
+  assert.equal(read().state, "failure");
+  f.add(run(f.sha, 23, true));
+  assert.equal(read().reason, "conflicting_runs");
 });
 
-test("formal verification requires a cold rebuild even for an unrelated range with a valid base", (t) => {
-  const { s: v, commit, query, add } = fixture(t);
-  add(run(v));
-  add(run(v, 20, android));
-  const s = commit("worker/admin-ui/b.ts");
-  const push = run(s, 30);
-  add(push, jobs(push, v, false, "40.1"));
-  add(run(s, 40, android));
-  assert.equal(query("exact", v).state, "success");
-  assert.equal(query("exact", s).reason, "cold_rebuild_required");
+test("planning rejects a manual first round, a rerun, an obsolete request and a third round", (t) => {
+  const f = fixture(t);
+  const retry = active(f.sha, 12, true);
+  f.add(retry);
+  const plan = () => f.invoke("plan", retry);
+  assert.notEqual(plan().status, 0);
+  const first = run(f.sha);
+  first.conclusion = "failure";
+  f.add(first)[1]!.conclusion = "failure";
+  assert.equal(plan().status, 0);
+  retry.run_attempt = 2;
+  assert.notEqual(plan().status, 0);
+  retry.run_attempt = 1;
+  f.add(active(f.sha, 13, true));
+  assert.notEqual(plan().status, 0);
+  f.runs.pop();
+  f.commit();
+  execFileSync("git", ["checkout", "--detach", "-q", retry.head_sha], { cwd: f.cwd });
+  assert.match(plan().text, /stale_retry/);
+});
+
+test("latest uses first-parent order, stops at conflicting evidence and excludes preflight", (t) => {
+  const f = fixture(t);
+  const v = run(f.sha, 31);
+  const cancelled = run(f.commit(), 33);
+  cancelled.conclusion = "cancelled";
+  f.add(cancelled);
+  const s = run(f.commit(), 15);
+  const old = run(f.before, 4);
+  f.add(s);
+  f.add(v);
+  f.add(old);
+  const latest = () => f.invoke("latest", s);
+  assert.equal(latest().sha, s.head_sha);
+  assert.equal(f.invoke("exact", cancelled, s.head_sha).reason, "cancelled");
+  assert.equal(f.invoke("exact", s, v.head_sha).reason, "outside_activation");
+  assert.equal(f.invoke("exact", old, s.head_sha).state, "unknown");
+  s.conclusion = "failure";
+  assert.equal(latest().sha, v.head_sha);
+  s.status = "in_progress";
+  s.conclusion = null;
+  assert.equal(latest().sha, v.head_sha);
+  f.add(run(s.head_sha, 19));
+  assert.equal(latest().state, "unknown");
+});
+
+test("empty, duplicated, misplaced and malformed rows cannot shrink the two screen lists", (t) => {
+  const f = fixture(t);
+  const home = "| `home-phone.png` | / | 實作版 |\n";
+  const studio = "| `studio-home.png` | / | 實作版 |\n";
+  for (const [index, [main, extra]] of ([
+    [home, ""], ["", studio], [home, studio + studio], [studio, home], [home + studio, studio],
+    [home, studio + "| `studio-INVALID.png` | / | 實作版 |\n"], [home, studio.replace("實作版", "插圖")],
+  ] as const).entries()) {
+    f.write("design/screens/README.md", main);
+    f.write("design/screens/studio.md", extra);
+    const r = active(f.commit(), 100 + index);
+    f.add(r);
+    const result = f.invoke("finish", r, r.head_sha, needs(r.head_sha));
+    assert.notEqual(result.status, 0);
+    assert.match(result.text, /invalid_screens/);
+  }
 });

@@ -304,11 +304,11 @@ test("full-flow: a run of another event, branch, commit, file or repository is n
   }
 });
 
-test("full-flow: a successful supplemental Android flow cannot qualify the commit for app upload", async (t) => {
+test("full-flow: a successful Android call under verification cannot qualify the commit for app upload", async (t) => {
   const c = checkout(t);
   const head = c.commits[3]!;
   // A reusable workflow's run belongs to its caller, even on a push to main.
-  const candidate = run(head, { id: 200, path: ".github/workflows/checks-verified.yml" });
+  const candidate = run(head, { id: 200, path: ".github/workflows/checks-verified-main.yml" });
   for (const [native, outcome, state] of [
     [[], "undecided", undefined],
     [[run(head, { conclusion: "cancelled" })], "undecided", undefined],
