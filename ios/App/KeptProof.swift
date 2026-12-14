@@ -363,6 +363,7 @@ final class KeptProofs {
         return .kept
     }
 
+    /// The last hiding (from a pull, today's count or a card proof's state) did not reach the file: the next one writes it again.
     private var cleanupPending = false
 
     func hideAfterCardState(shortID: String, switchesLeft: Int) -> Bool {
@@ -370,9 +371,7 @@ final class KeptProofs {
         asked += 1
         let card = Card(account: nil, ordinal: kept.ordinal ?? 0, lastCardProof: kept.lastCardProof,
                         face: nil, cardImageVersion: nil, display: .redacted, switchesLeft: switchesLeft)
-        cleanupPending = !hide(kept, card, asked)
-        if cleanupPending { store.forget() }
-        return !cleanupPending
+        return hide(kept, card, asked)
     }
 
     private func hide(_ kept: KeptProof, _ card: Card, _ turn: Int) -> Bool {
@@ -406,8 +405,11 @@ final class KeptProofs {
         } else {
             keep(hidden)
         }
+        // Read back: only what the file holds counts. Not there, the old file
+        // goes, so that the app opened offline shows neither name nor image (#1305).
         let saved = store.load() == hidden
-        if !saved && !redacted { store.forget() }
+        if !saved { store.forget() }
+        cleanupPending = !saved
         return saved
     }
 

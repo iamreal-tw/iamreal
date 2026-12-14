@@ -131,6 +131,43 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(KeptProofs(store: store, backend: nil).proof?.redacted, true)
     }
 
+    /// #1305: a pull or today's count that failed to write the redaction leaves the cleanup pending for the card proof's
+    /// state, and a reopened app offline shows neither the old name nor the old image.
+    func testAFailedRedactionFromPullOrTodayStaysPendingForTheCardStateAndIsNotShownOffline() async {
+        final class Store: KeptProofStore {
+            var proof: KeptProof?
+            var fails = true
+            func load() -> KeptProof? { proof }
+            func save(_ proof: KeptProof) { if !fails { self.proof = proof } }
+            func forget() { proof = nil }
+        }
+        for viaToday in [false, true] {
+            let store = Store()
+            store.proof = Self.alice
+            var card = Self.card("alice", 128)
+            card["account"] = NSNull()
+            card["display_stop"] = "redacted"
+            card["switches_left"] = 4
+            let kept = KeptProofs(store: store, backend: Pages(.success(Pages.cards([card]))))
+            if viaToday {
+                let today = await kept.askToday()
+                XCTAssertNil(today)
+            } else {
+                let result = await kept.refresh()
+                XCTAssertEqual(result, .failed)
+            }
+            // The old file is gone: nothing of the card, rather than its old name and image.
+            XCTAssertNil(KeptProofs(store: store, backend: nil).proof)
+            XCTAssertFalse(kept.hideAfterCardState(shortID: Self.alice.shortID, switchesLeft: 4))
+            store.fails = false
+            XCTAssertTrue(kept.hideAfterCardState(shortID: Self.alice.shortID, switchesLeft: 4))
+            let reopened = KeptProofs(store: store, backend: nil)
+            XCTAssertEqual(reopened.proof?.redacted, true)
+            XCTAssertEqual(reopened.proof?.account, "")
+            XCTAssertNil(reopened.proof?.cardImage)
+        }
+    }
+
     func testFacesPageRedactionRetriesFailedStorage() async {
         final class Store: KeptProofStore {
             var proof: KeptProof?
@@ -153,7 +190,7 @@ final class HomeTests: XCTestCase {
         pages.page = .success(Pages.cards([card]))
         let failed = await kept.askToday()
         XCTAssertNil(failed)
-        XCTAssertEqual(store.proof, Self.alice)
+        XCTAssertNil(store.proof)
         store.fails = false
         let done = await kept.askToday()
         XCTAssertEqual(done?.proofs, 0)
