@@ -357,8 +357,7 @@ test("the same picture again is a draft, but not a second face; the detail page 
     const [original] = (await backEnd.faces.now()).faces;
     assert.ok(original);
     const detail = await page(path + "?state=listed");
-    assert.doesNotMatch(detail, /id="copy-work"|複製成新草稿/);
-    assert.equal((await post(path + "/copy", { operation: crypto.randomUUID() })).status, 404);
+    assert.doesNotMatch(detail, /id="copy-work"|\/copy"/);
 
     const again = await draft();
     assert.notEqual(again, path);

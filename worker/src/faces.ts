@@ -452,10 +452,16 @@ export class Faces extends DurableObject<Env> {
    * queue asks, before any picture is stored.
    */
   protected pictureTaken(sha256: string, code: string, work: string | null, file: readonly Face[]): boolean {
-    const other = work ?? "";
-    return this.#sql.exec("SELECT 1 FROM faces WHERE sha256 = ? AND code != ? AND (work IS NULL OR work != ?) LIMIT 1", sha256, code, other).toArray().length !== 0 ||
-      this.#sql.exec("SELECT 1 FROM face_publications WHERE sha256 = ? AND code != ? AND work != ? LIMIT 1", sha256, code, other).toArray().length !== 0 ||
+    const ownWork = work ?? "";
+    return this.#sql.exec("SELECT 1 FROM faces WHERE sha256 = ? AND code != ? AND (work IS NULL OR work != ?) LIMIT 1", sha256, code, ownWork).toArray().length !== 0 ||
+      this.#sql.exec("SELECT 1 FROM face_publications WHERE sha256 = ? AND code != ? AND work != ? LIMIT 1", sha256, code, ownWork).toArray().length !== 0 ||
       file.some(f => f.sha256 === sha256 && f.code !== code);
+  }
+
+  /** For the admin's check before confirmation: whether a new official face of `code` could take this picture now. The write queue checks again. */
+  async pictureFree(sha256: string, code: string): Promise<boolean> {
+    const file = await this.#inFile();
+    return !this.pictureTaken(sha256, code, null, file === "not_read" ? [] : file);
   }
 
   /** Whether any listed face uses this picture. Several codes may share a hash. */
@@ -561,7 +567,9 @@ export class Faces extends DurableObject<Env> {
     if (inFile === "not_read") return { listed: false, why: "not_written" };
     const there = inFile.find((f) => f.code === code);
     if (there !== undefined && (there.unlistedAt !== null || !sameFace(there, face))) return { listed: false, why: "code_taken" };
-    if (this.pictureTaken(sha256, code, work, inFile)) return { listed: false, why: "picture_taken" };
+    // A work's own reservation of this code passed the check when it was made, or was made before it: its retry is no new face.
+    const reserved = work !== null && this.#publication(work)?.code === code;
+    if (!reserved && this.pictureTaken(sha256, code, work, inFile)) return { listed: false, why: "picture_taken" };
     // An official retry uses the same code and fields. A submission also
     // needs its durable reservation to identify the work that wrote the line.
     const recover = there && (work === null && designer === OFFICIAL || work !== null && this.#publication(work));
@@ -2064,7 +2072,8 @@ export async function checkFaceListing(env: Env, fields: TypedFields, categories
   const early = await faces.mayAdd(face.code, face.designer, face.series, categories);
   if (early !== null) return { why: early };
   const seen = await lookAt(face, file);
-  return "why" in seen ? seen : { face, ...seen };
+  if ("why" in seen) return seen;
+  return await faces.pictureFree(seen.sha256, face.code) ? { face, ...seen } : { why: "picture_taken" as const };
 }
 
 export async function publishFaceListing(env: Env, { face, sha256, picture }: Seen & { face: FaceFields }, categories: readonly string[], file: Uint8Array): Promise<Listing> {

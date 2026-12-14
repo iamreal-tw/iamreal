@@ -1436,6 +1436,19 @@ describe("the pages of faces", () => {
     assert.deepEqual([(await worker.faces.now()).faces, await listFile()], [before, lines]);
   });
 
+  test("a new code cannot take another face's picture: the check before confirmation says so, and says not which face (#1688)", async () => {
+    const picture = await darkPicture();
+    assert.equal((await publish({ code: "taken-pic" }, picture)).status, 303);
+    const says = block("admin.md", "官方卡面上架與重新上架", 1).at(-1)!;
+    const before = [(await worker.faces.now()).faces, await listFile()];
+    const res = await list({ code: "", name: "另一張" }, picture);
+    const page = await res.text();
+    assert.equal(res.status, 409, page);
+    assert.ok(page.includes("<strong>沒有上架。</strong>") && page.includes("這個圖檔已經有別的卡面用了（下架的也算）。") && page.includes(says));
+    assert.ok(!page.includes("taken-pic"), "it does not say which face has the picture");
+    assert.deepEqual([(await worker.faces.now()).faces, await listFile()], before);
+  });
+
   test("no route changes a listed face: the routes with a face's code are its picture, unlisting it, which is asked first, and listing it again", async () => {
     assert.deepEqual(ADMIN_ROUTES.filter((r) => r.path.includes("{code}")).map((r) => `${r.method} ${r.path}`), ["GET /admin/faces/{code}/picture", "GET /admin/faces/{code}/thumbnail", "GET /admin/faces/{code}/unlist", "POST /admin/faces/{code}/unlist", "GET /admin/faces/{code}/relist", "POST /admin/faces/{code}/relist"]);
     const before = (await worker.faces.now()).faces.find((f) => f.code === FACE)!;

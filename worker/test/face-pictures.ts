@@ -15,7 +15,7 @@ let drawn = 0;
 /**
  * A field of `field` with three circles of `spots` at its right, FACE_WIDTH by FACE_HEIGHT, as the PNG the Worker's own writer makes: 8-bit RGB.
  * Every call gives other bytes, as a new code may not take a picture another face has (#1688): the red of the first 20 pixels of the top row
- * is one level more where a bit of the call's number is set. The same calls in the same order give the same pictures.
+ * is one level off the field's (one more, or one less at 255) where a bit of the call's number is set. The same calls in the same order give the same pictures.
  */
 async function picture(field: Colour, spots: Colour, width = FACE_WIDTH, height = FACE_HEIGHT): Promise<Uint8Array> {
   const canvas = new Canvas(width, height, field);

@@ -218,6 +218,18 @@ test("a new code cannot take a picture another face has, listed or not, nor two 
     const results = await Promise.all(["third", "fourth"].map(code => own.faces.list(fields(code), ["animals"], other)));
     assert.equal(results.filter(r => r.listed).length, 1, "two codes listing one picture at once get one face");
     assert.deepEqual(results.find(r => !r.listed), { listed: false, why: "picture_taken" });
+
+    // Broken off after the line was appended and before the row was written: the line holds the picture for its own code.
+    const interrupted = await darkPicture();
+    await own.faces.failWrites("unconfirmed");
+    try {
+      assert.equal((await own.faces.list(fields("fifth"), ["animals"], interrupted)).listed, false);
+    } finally {
+      await own.faces.failWrites(false);
+    }
+    assert.ok(!(await own.faces.now()).faces.some(f => f.code === "fifth") && (await listFile(own)).includes('"code":"fifth"'), "a line without its row");
+    assert.deepEqual(await own.faces.list(fields("sixth"), ["animals"], interrupted), { listed: false, why: "picture_taken" });
+    assert.equal((await own.faces.list(fields("fifth"), ["animals"], interrupted)).listed, true, "its own code, asked again, is listed");
   } finally {
     await own.close();
   }

@@ -947,6 +947,26 @@ test("an interrupted first publication keeps its picture: its own retry complete
   assert.equal((await status(asked)).result, "written");
 });
 
+test("a reservation made before #1688 on a shared picture completes on its retry", async () => {
+  const listed = await work();
+  const reserved = { ...(await work()), picture: listed.picture };
+  await worker.faces.sharePictures(true);
+  try {
+    assert.equal((await publish(listed)).came, "listed");
+    await worker.faces.failWrites("before");
+    try {
+      assert.equal((await publish(reserved)).came, "not_written");
+    } finally {
+      await worker.faces.failWrites(false);
+    }
+  } finally {
+    await worker.faces.sharePictures(false);
+  }
+  assert.equal((await status(reserved)).result, "reserved");
+  assert.equal((await publish(reserved)).came, "listed", "its own reservation is no new face");
+  assert.equal((await status(reserved)).result, "written");
+});
+
 test("a legacy approval cannot take another face's picture; asked again it gives its own face back (#1688)", async () => {
   const { id: work1, name, threads, ink, shade, designer, series, categories, picture } = await work();
   const approval = { id: work1, code: null, name, threads, ink, shade, designer, series, categories, picture };
