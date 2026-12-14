@@ -5,6 +5,9 @@ import { ACCOUNT_LINE, ACCOUNT_SIZES, accountCharacterWidth, accountSizesForLeng
 import { sourceImageScript, SOURCE_IMAGE_COPY } from "./source-image-script.ts";
 
 const { maxBytes, widthPx, heightPx } = contract.submission;
+
+/** The appearance the trial starts with: the default shade (trial.tsx reads it here, as a .tsx file cannot import JSON in the tests). */
+export const TRIAL_APPEARANCE = contract.shade.defaultLevel;
 const words = {
   ...SOURCE_IMAGE_COPY,
   unsupported: "這個瀏覽器無法轉檔。請改用其他瀏覽器試作。",

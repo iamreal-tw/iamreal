@@ -118,7 +118,9 @@ async function exercise(ctx: StudioBrowser) {
   await page.eval("window.resumeConversion()");
   await waitForRows(["ready", "conversion", "invalid", "invalid", "invalid", "conversion"]);
   await page.waitFor(`!document.querySelector("${submit}").disabled`, "one conforming picture can be sent");
-  const enabledSubmitColour = await page.eval(`getComputedStyle(document.querySelector("${submit}")).backgroundColor`);
+  // A disabled button looks it: the shared button's half opacity (design/ui, button.tsx).
+  const submitLook = () => page.eval<string>(`(({ backgroundColor, opacity }) => backgroundColor + " " + opacity)(getComputedStyle(document.querySelector("${submit}")))`);
+  const enabledSubmitLook = await submitLook();
   assert.equal(await page.text("[data-upload-hint]"), copy[0]);
   assert.equal(await page.text(submit), copy[1]);
   assert.equal(await page.text(`${row(1)} [data-result]`), copy[7]);
@@ -167,7 +169,8 @@ async function exercise(ctx: StudioBrowser) {
     const editor = await studio.fetch(links[i]!, { headers });
     const html = await editor.text();
     assert.match(html, /<h1>還沒有名稱的作品<\/h1>/);
-    assert.match(html, new RegExp('name="appearance" value="' + expected + '" form="work-editor" checked'));
+    // The radio button of the expected appearance is the checked one, whatever the order of its attributes.
+    assert.match(html, new RegExp('<input(?=[^>]*name="appearance")(?=[^>]*value="' + expected + '")(?=[^>]*form="work-editor")(?=[^>]* checked)[^>]*>'));
   }
   await screenshots("results");
 
@@ -181,7 +184,7 @@ async function exercise(ctx: StudioBrowser) {
   await page.waitFor(`document.querySelector("[data-upload-warning]").textContent === ${JSON.stringify(copy[12])}`, "two selected files exceed the remaining place");
   assert.equal(await page.text("[data-upload-quota]"), copy[10]!.replace("2 件", "1 件").replace("30 次", "28 次"));
   assert.ok(await visible(submit + ":disabled"));
-  assert.notEqual(await page.eval(`getComputedStyle(document.querySelector("${submit}")).backgroundColor`), enabledSubmitColour);
+  assert.notEqual(await submitLook(), enabledSubmitLook);
   assert.equal(uploads().length, 2);
   await page.click(row(2) + " input");
   const held = await pause("Request", () => page.click(submit));
