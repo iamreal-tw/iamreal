@@ -59,9 +59,9 @@ const BAD = "q-bad";
  * /proof-log?q=, which the Worker sends on to the page of the account
  * (src/visitor.ts). `badQuery` is what was typed when it is not a Threads
  * name: the box keeps it, says it is not valid, and the line under it says
- * why. NUL, which HTML does not allow, is written as U+FFFD (./html.ts).
+ * why.
  */
-function lookup(badQuery: string | null): Html {
+function lookup(badQuery: string | null): Promise<Html> {
   const bad = badQuery !== null;
   return fromReact(
     h("section", { className: "query" },
@@ -71,7 +71,7 @@ function lookup(badQuery: string | null): Html {
           h(InputGroup, null,
             h(InputGroupAddon, null, "@"),
             h(InputGroupInput, {
-              type: "text", id: "q", name: "q", defaultValue: (badQuery ?? "").replaceAll("\0", "\uFFFD"),
+              type: "text", id: "q", name: "q", defaultValue: badQuery ?? "",
               autoComplete: "off", autoCapitalize: "none", spellCheck: false,
               "aria-invalid": bad ? true : undefined, "aria-describedby": bad ? BAD : undefined,
             })),
@@ -80,7 +80,7 @@ function lookup(badQuery: string | null): Html {
         bad ? h("p", { className: "small bad", id: BAD }, "Threads 的帳號名稱只有英文字母、數字、句點和底線。") : null)));
 }
 
-export function proofLogPage(v: ProofLogView): Document {
+export async function proofLogPage(v: ProofLogView): Promise<Document> {
   const empty = v.rows.length === 0 && !v.after;
   const last = v.rows[v.rows.length - 1];
   const list = empty
@@ -102,7 +102,7 @@ ${v.rows.map((row) => html`<li><a href="/p/${shortId(row.scopedId)}"><time>${for
       }`;
   const content = html`<div class="head">
 <h1 class="title">所有島民證明</h1>
-${lookup(v.badQuery)}
+${await lookup(v.badQuery)}
 <section class="numbers">
 <p>現在有 ${thousands(v.counts.declared)} 張寫著 Threads 帳號的島民證明，其中 ${thousands(v.counts.recent)} 張在過去三個月內用自然人憑證簽署過。</p>${
     empty

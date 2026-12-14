@@ -15,5 +15,6 @@
   --radius-md: var(--radius);
   --font-ui: var(--font-body);
   --text-base: 16px;
+  --font-weight-bold: 700;
   --spacing: 4px;
 }

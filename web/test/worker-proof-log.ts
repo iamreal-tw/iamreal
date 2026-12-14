@@ -277,12 +277,13 @@ try {
     return null;
   };
   /** The frame of the box group and the outlines of the box and of 查, as the browser draws them now. */
-  const frame = (): Promise<{ border: string; shadow: string; outline: string; input: string; button: string }> =>
+  const frame = (): Promise<{ border: string; shadow: string; outline: string; input: string; button: string; weights: string }> =>
     page.eval(`(() => {
       const g = getComputedStyle(document.querySelector("[data-slot=input-group]"));
       const i = getComputedStyle(document.querySelector("#q"));
       const b = getComputedStyle(document.querySelector(".query button"));
-      return { border: g.borderTopColor + " " + g.borderTopWidth, shadow: g.boxShadow, outline: g.outlineStyle + " " + g.outlineWidth, input: i.outlineStyle, button: b.outlineStyle + " " + b.outlineWidth + " " + b.outlineColor };
+      const more = document.querySelector(".log .more a");
+      return { border: g.borderTopColor + " " + g.borderTopWidth, shadow: g.boxShadow, outline: g.outlineStyle + " " + g.outlineWidth, input: i.outlineStyle, button: b.outlineStyle + " " + b.outlineWidth + " " + b.outlineColor, weights: b.fontWeight + " " + (more ? getComputedStyle(more).fontWeight : "") };
     })()`);
   const INK = "rgb(26, 26, 26)";
   /** The shadows that can be seen: Tailwind writes the ring among transparent ones. */
@@ -293,6 +294,7 @@ try {
     await page.goto(at("/proof-log"));
     let f = await frame();
     check(f.border === "rgb(107, 107, 107) 1px" && glow(f.shadow) === "", `${name}: the box has a thin grey frame and no glow`, JSON.stringify(f));
+    check(f.weights === "700 700", `${name}: 查 is bold, as 更多 is`, f.weights);
     const presses = await tabTo("#q");
     f = await frame();
     check(presses !== null, `${name}: Tab reaches the box`, String(presses));

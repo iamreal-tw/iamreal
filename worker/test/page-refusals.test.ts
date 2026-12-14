@@ -45,11 +45,11 @@ interface Document {
   readonly content: { toString(): string };
 }
 const load = async <T>(file: string): Promise<T> => (await import(new URL(`../src/pages/${file}`, import.meta.url).href)) as T;
-const { accountPage } = await load<{ accountPage(username: string, data: { today: number; cards: readonly unknown[] }): Document }>("account.ts");
+const { accountPage } = await load<{ accountPage(username: string, data: { today: number; cards: readonly unknown[] }): Promise<Document> }>("account.ts");
 const { hangPage } = await load<{ hangPage(site: Site, short: string, account: string): Document }>("hang.ts");
 const { proofPage } = await load<{ proofPage(site: Site, shortId: string, data: { today: number; cards: readonly PageCard[] }): Document }>("proof.ts");
 const { proofLogPage } = await load<{
-  proofLogPage(v: { counts: { declared: number; recent: number }; rows: readonly (HistoryRow & { seq: number; scopedId: string })[]; more: boolean; after: boolean; badQuery: string | null }): Document;
+  proofLogPage(v: { counts: { declared: number; recent: number }; rows: readonly (HistoryRow & { seq: number; scopedId: string })[]; more: boolean; after: boolean; badQuery: string | null }): Promise<Document>;
 }>("proof-log-page.ts");
 
 const site: Site = { testProofLogClearedOn: "2026-11-07", host: "test.iamreal.tw" };
@@ -71,12 +71,12 @@ function cardOf(account: string, history?: readonly HistoryRow[]): PageCard {
 }
 
 describe("the page of an account", () => {
-  test("is written for a Threads username", () => {
-    assert.ok(accountPage("alice", { today, cards: [] }).content.toString().includes("@alice"));
+  test("is written for a Threads username", async () => {
+    assert.ok((await accountPage("alice", { today, cards: [] })).content.toString().includes("@alice"));
   });
   for (const name of NOT_NAMES) {
-    test(`is not written for ${JSON.stringify(name)}`, () => {
-      assert.throws(() => accountPage(name, { today, cards: [] }), /^Error: pages: the account is not in the Threads format$/);
+    test(`is not written for ${JSON.stringify(name)}`, async () => {
+      await assert.rejects(accountPage(name, { today, cards: [] }), /^Error: pages: the account is not in the Threads format$/);
     });
   }
 });
@@ -129,12 +129,12 @@ describe("the page of a card", () => {
 });
 
 describe("the proof log page", () => {
-  const logOf = (...rows: HistoryRow[]): Document =>
+  const logOf = (...rows: HistoryRow[]): Promise<Document> =>
     proofLogPage({ counts: { declared: 1, recent: 1 }, rows: rows.map((row, i) => ({ ...row, seq: rows.length - i, scopedId: SCOPED_ID })), more: false, after: false, badQuery: null });
   const first: HistoryRow = { date: today, platform: "threads", kind: "first", afterWithdrawal: false, before: null, after: "alice" };
 
-  test("is written with rows the page has words for, no account named", () => {
-    const page = logOf(first).content.toString();
+  test("is written with rows the page has words for, no account named", async () => {
+    const page = (await logOf(first)).content.toString();
     // proof-log-page.md, 清單: the row the table writes for 新宣告.
     const words = /^\| 新宣告 \| (.*?) \|$/m.exec(copySection("proof-log-page.md", "清單"))?.[1];
     assert.ok(words !== undefined && page.includes(words) && !page.includes("alice"));
@@ -142,7 +142,7 @@ describe("the proof log page", () => {
 
   // The list names no account (proof-log-page.md, 清單), so a known kind is
   // written whatever its accounts; only a kind it does not know has no words.
-  test("is not written with a row that is a kind it does not know", () => {
-    assert.throws(() => logOf({ ...first, kind: "something new" }, first), /^Error: pages: no words for a row of the list$/);
+  test("is not written with a row that is a kind it does not know", async () => {
+    await assert.rejects(logOf({ ...first, kind: "something new" }, first), /^Error: pages: no words for a row of the list$/);
   });
 });

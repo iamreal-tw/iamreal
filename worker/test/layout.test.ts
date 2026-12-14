@@ -44,7 +44,7 @@ test("the code that runs in the Worker imports its own files, protocol/, the fac
                   : /^\.\/[a-z0-9-]+\.ts$|^\.\.\/src\/[a-z0-9-]+\.ts$/;
         const faceContract = specifier.startsWith("../") && join(dir, specifier) === "../design/face-contract.json";
         // The visitors' pages write React on the server (src/pages/react.ts), with design/ui's components; nothing else runs React.
-        const ui = dir === "src/pages" && (/^iamreal-ui\/[a-z0-9-]+\.ts$/.test(specifier) || specifier === "react" || specifier === "react-dom/server");
+        const ui = dir === "src/pages" && (/^iamreal-ui\/[a-z0-9-]+\.ts$/.test(specifier) || specifier === "react" || specifier === "react-dom/static");
         assert.ok(ui || faceContract || own.test(specifier) || specifier === "#target" || specifier === "cloudflare:workers" || /^iamreal-protocol\/[a-z0-9-]+\.ts$/.test(specifier), `${dir}/${file} imports ${specifier}`);
       }
     }

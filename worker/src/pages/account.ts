@@ -33,12 +33,12 @@ function noCards(owner: CardsOfAccount["owner"]): ReactElement {
     : h("p", { className: "count" }, "目前沒有可顯示的島民證明。");
 }
 
-export function noAccountCards(owner: CardsOfAccount["owner"]): Html {
+export function noAccountCards(owner: CardsOfAccount["owner"]): Promise<Html> {
   return fromReact(noCards(owner));
 }
 
 /** The heading and what the account's owner has set, if anything: the top of both layouts. */
-function top(username: string, owner: CardsOfAccount["owner"]): ReactNode {
+function accountHeading(username: string, owner: CardsOfAccount["owner"]): ReactNode {
   return h(Fragment, null,
     h("h1", { className: "title" }, h("span", { className: "line" }, "Threads 的"), "\n", accountName(username)),
     owner === undefined ? null : h(Fragment, null, "\n", h("p", null, "這個帳號於 ", h("time", null, owner.date), ` ${owner.only === null ? "設定不顯示在任何島民證明上" : "設定只顯示在指定的一張島民證明上"}。`)),
@@ -55,21 +55,21 @@ function top(username: string, owner: CardsOfAccount["owner"]): ReactNode {
  * profile and the line to the owner's settings are the pieces the page of a
  * card has too.
  */
-export function accountPage(username: string, { today, cards, owner }: CardsOfAccount): Document {
+export async function accountPage(username: string, { today, cards, owner }: CardsOfAccount): Promise<Document> {
   if (!isThreadsUsername(username)) throw new Error("pages: the account is not in the Threads format");
   let content: Html;
   if (cards.length === 0) {
-    content = fromReact(h("section", { className: "lookup" }, top(username, owner), noCards(owner)));
+    content = await fromReact(h("section", { className: "lookup" }, accountHeading(username, owner), noCards(owner)));
   } else {
     const starts = prefixes(cards.map((c) => c.scopedId));
-    const claim = fromReact(
+    const claim = await fromReact(
       h("section", { className: "claim" },
-        top(username, owner),
+        accountHeading(username, owner),
         h("p", { className: "count" }, `現在有 ${cards.length} 張島民證明寫著這個帳號。`),
         "\n",
         h("p", { className: "small" }, "本網站無法阻止有人填上別人的帳號，張數不代表支持或連署。")),
     );
-    const list = fromReact(
+    const list = await fromReact(
       h("section", { className: "card-list" },
         h("ul", { className: "cards" },
           cards.map((c, i) =>
@@ -97,8 +97,8 @@ ${list}
 }
 
 /** A name that cannot be a Threads username (section 4). It does not write the name, and has no link preview. */
-export function notAName(): Document {
-  const content = fromReact(
+export async function notAName(): Promise<Document> {
+  const content = await fromReact(
     h("section", { className: "missing" },
       h("h1", { className: "title" }, "Threads 沒有這樣的帳號名稱"),
       "\n",

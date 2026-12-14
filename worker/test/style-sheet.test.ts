@@ -7,7 +7,7 @@
 // visitors' is read from the file: what the browser is sent is checked in
 // test/pages.test.ts.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { faceCss } from "../scripts/face-css.ts";
@@ -35,6 +35,17 @@ test("the site card properties are regenerated from the face contract", () => {
 
 test("the shared components' utilities are regenerated from design/ui", async () => {
   assert.equal(withUiCss(site, await uiCss()), site);
+});
+
+test("every class the shared components write has a rule in the generated utilities", () => {
+  // A class list is a double-quoted literal with a space in it (design/ui/src); a class Tailwind does not know, or one
+  // whose theme value is missing, builds nothing and would leave the component without it.
+  const dir = join(WORKER_DIR, "..", "design", "ui", "src");
+  const classes = new Set(readdirSync(dir).filter((f) => f.endsWith(".ts")).flatMap((f) =>
+    [...readFileSync(join(dir, f), "utf8").matchAll(/"([^"\n]*)"/g)].map((m) => m[1]!).filter((l) => l.includes(" ")).flatMap((l) => l.split(/\s+/)).filter(Boolean)));
+  assert.ok(classes.has("font-bold") && classes.has("focus-within:ring-halo"), "the check read the components");
+  const missing = [...classes].filter((c) => !generated.includes(`.${c.replace(/[^a-zA-Z0-9_-]/g, (ch) => `\\${ch}`)}`));
+  assert.deepEqual(missing, []);
 });
 
 test("the shared components' utilities take every colour and size from a token, and query only forced colours and hover", () => {

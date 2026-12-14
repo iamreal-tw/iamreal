@@ -6042,6 +6042,10 @@ body.feedback .done {
 .text-base {
   font-size: 16px;
 }
+.font-bold {
+  --tw-font-weight: 700;
+  font-weight: 700;
+}
 .whitespace-nowrap {
   white-space: nowrap;
 }
@@ -6088,6 +6092,10 @@ body.feedback .done {
   syntax: "*";
   inherits: false;
   initial-value: solid;
+}
+@property --tw-font-weight {
+  syntax: "*";
+  inherits: false;
 }
 @property --tw-shadow {
   syntax: "*";
@@ -6158,6 +6166,7 @@ body.feedback .done {
   @supports ((-webkit-hyphens: none) and (not (margin-trim: block))) or ((-moz-orient: inline) and (not (color:rgb(from red r g b)))) {
     *, ::before, ::after, ::backdrop {
       --tw-border-style: solid;
+      --tw-font-weight: initial;
       --tw-shadow: 0 0 #0000;
       --tw-shadow-color: initial;
       --tw-shadow-alpha: 100%;

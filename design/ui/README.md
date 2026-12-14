@@ -24,4 +24,6 @@ pnpm --dir design/ui test
   - 外框用 `span`，可以放在 `<p>` 或 `<label>` 裡，不加 `role="group"`；@ 那一格沒有 shadcn 點了就聚焦到輸入框的程式：訪客頁由伺服器輸出，不送程式
   - 只收這一批用到的：`secondary` 按鈕、預設尺寸；沒有 `asChild`，所以不用 Radix
 - 元件寫成 `.ts`，用 `createElement`，不寫 JSX：`worker/` 的測試用 `node --experimental-strip-types` 載入頁面，Node 讀不了 `.tsx`。之後元件變多、變複雜，要重新評估這個做法（例如改用 JSX 並替測試加上轉譯）
+- 元件的 class 寫在雙引號的字串裡：`ui-css.ts` 只從雙引號的字串找 class，`worker/test/style-sheet.test.ts` 檢查每個 class 都編出了規則。主題沒有的值（例如字重）要先加進 `src/theme.css`，否則 Tailwind 什麼都不編
+- Tailwind 編出的 CSS 沒有再轉譯：高對比模式的那條外框寫成巢狀的 `@media`，不支援 CSS 巢狀的舊瀏覽器只少了這條外框，其他照常
 - `cn()` 現在只是把 class 串起來；用不用 `clsx`、`tailwind-merge`、`class-variance-authority` 還沒定，定了再改 `src/cn.ts` 和 variant 的寫法
