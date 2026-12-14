@@ -7,14 +7,13 @@
 // downloading: the proof log is on the data domain (ADR-0027), not under
 // /proof-log/. This file only turns data into HTML; the Worker
 // (src/visitor.ts) reads the address and the proof log.
-import { createElement as h } from "react";
 import { formatDay } from "iamreal-protocol/date.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
 import type { Counts, LogRow } from "../page-data.ts";
 import { Html, html, thousands } from "./html.ts";
 import type { Document } from "./layout.ts";
-import { Button } from "iamreal-ui/button.ts";
-import { InputGroup, InputGroupAddon, InputGroupInput } from "iamreal-ui/input-group.ts";
+import { Button } from "iamreal-ui/button.tsx";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "iamreal-ui/input-group.tsx";
 import { fromReact } from "./react.ts";
 import { listWords } from "./record-words.ts";
 
@@ -64,20 +63,25 @@ const BAD = "q-bad";
 function lookup(badQuery: string | null): Promise<Html> {
   const bad = badQuery !== null;
   return fromReact(
-    h("section", { className: "query" },
-      h("form", { method: "get", action: "/proof-log" },
-        h("p", null, h("label", { htmlFor: "q" }, "查一個 Threads 帳號")),
-        h("p", { className: "field" },
-          h(InputGroup, null,
-            h(InputGroupAddon, null, "@"),
-            h(InputGroupInput, {
-              type: "text", id: "q", name: "q", defaultValue: badQuery ?? "",
-              autoComplete: "off", autoCapitalize: "none", spellCheck: false,
-              "aria-invalid": bad ? true : undefined, "aria-describedby": bad ? BAD : undefined,
-            })),
-          " ",
-          h(Button, { type: "submit", variant: "secondary" }, "查")),
-        bad ? h("p", { className: "small bad", id: BAD }, "Threads 的帳號名稱只有英文字母、數字、句點和底線。") : null)));
+    <section className="query">
+      <form method="get" action="/proof-log">
+        <p><label htmlFor="q">查一個 Threads 帳號</label></p>
+        <p className="field">
+          <InputGroup>
+            <InputGroupAddon>@</InputGroupAddon>
+            <InputGroupInput
+              type="text" id="q" name="q" defaultValue={badQuery ?? ""}
+              autoComplete="off" autoCapitalize="none" spellCheck={false}
+              aria-invalid={bad ? true : undefined} aria-describedby={bad ? BAD : undefined}
+            />
+          </InputGroup>
+          {" "}
+          <Button type="submit" variant="secondary">查</Button>
+        </p>
+        {bad ? <p className="small bad" id={BAD}>Threads 的帳號名稱只有英文字母、數字、句點和底線。</p> : null}
+      </form>
+    </section>,
+  );
 }
 
 export async function proofLogPage(v: ProofLogView): Promise<Document> {

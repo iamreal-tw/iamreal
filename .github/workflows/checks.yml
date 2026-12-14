@@ -351,7 +351,7 @@ jobs:
         working-directory: worker
         env:
           SHARD: ${{ matrix.shard }}
-        run: node --experimental-strip-types --test --test-shard="$SHARD" test/*.test.ts
+        run: node --experimental-strip-types --import iamreal-ui/jsx.ts --test --test-shard="$SHARD" test/*.test.ts
       - name: Typecheck the studio
         if: env.BACKOFFICE != '' && env.BACKOFFICE != 'admin' && matrix.shard == 'studio'
         run: pnpm --dir studio run typecheck
@@ -378,14 +378,14 @@ jobs:
         working-directory: worker
         env:
           SHARD: ${{ matrix.shard }}
-        run: node --experimental-strip-types --test --test-shard="$SHARD" test/admin.test.ts test/face-card.test.ts test/font.test.ts test/for-studio.test.ts test/privacy-page.test.ts test/studio-hold.test.ts test/studio-publish.test.ts test/studio-unlist.test.ts
+        run: node --experimental-strip-types --import iamreal-ui/jsx.ts --test --test-shard="$SHARD" test/admin.test.ts test/face-card.test.ts test/font.test.ts test/for-studio.test.ts test/privacy-page.test.ts test/studio-hold.test.ts test/studio-publish.test.ts test/studio-unlist.test.ts
       # face-u* matches face-uses. A standalone "uses" is reserved for actions.
       - name: Admin tests including Go verification of redacted records
         if: env.BACKOFFICE != '' && env.BACKOFFICE != 'studio' && matrix.shard != 'studio'
         working-directory: worker
         env:
           SHARD: ${{ matrix.shard }}
-        run: node --experimental-strip-types --test --test-shard="$SHARD" test/bundle.test.ts test/display-stops.test.ts test/docs-index.test.ts test/face-patrol-admin.test.ts test/face-patrol.test.ts test/face-report.test.ts test/face-u*.test.ts test/harness-early-response.test.ts test/layout.test.ts test/pause.test.ts test/redaction-copy.test.ts test/redaction-operation.test.ts test/style-sheet.test.ts
+        run: node --experimental-strip-types --import iamreal-ui/jsx.ts --test --test-shard="$SHARD" test/bundle.test.ts test/display-stops.test.ts test/docs-index.test.ts test/face-patrol-admin.test.ts test/face-patrol.test.ts test/face-report.test.ts test/face-u*.test.ts test/harness-early-response.test.ts test/layout.test.ts test/pause.test.ts test/redaction-copy.test.ts test/redaction-operation.test.ts test/style-sheet.test.ts
       - name: Record the completed candidate part
         if: inputs.candidate != ''
         id: complete
