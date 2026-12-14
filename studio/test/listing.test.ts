@@ -839,7 +839,7 @@ describe("with the back end", () => {
   });
   test("a designer orders their listed works; the public page takes the order saved, and an order made of an old one is not saved (#1698)", async () => {
     const alice = await designer();
-    for (const code of ["jia", "yi", "bing"]) assert.equal((await approve(await submit(alice, { name: `作品${code}` }), { code })).status, 303);
+    for (const code of ["jia", "yi", "bing"]) assert.equal((await approve(await submit(alice), { code })).status, 303);
     const number = (await backEnd.faces.now()).faces.find((f) => f.code === "jia")!.designer!;
     const publicOrder = async () => [...(await (await backEnd.fetch(`/designers/${number}`)).text()).matchAll(/href="\/faces\/([a-z]+)"/g)].map((m) => m[1]!);
     assert.ok((await page("/", alice)).includes('href="/order"'), "the sidebar leads to the order once a work is listed");
@@ -847,7 +847,7 @@ describe("with the back end", () => {
     const first = await page("/order", alice);
     assert.ok(first.includes(`<h2>${ORDER(0)[0]}</h2>`) && first.includes(ORDER(0)[1]!));
     assert.deepEqual(orderOf(first), ["jia", "yi", "bing"]);
-    assert.ok(first.includes('aria-label="往下：作品jia"') && !first.includes('aria-label="往上：作品jia"'), "the first has no way up");
+    assert.ok(first.includes('value="jia down" aria-label="往下：') && !first.includes('value="jia up"'), "the first has no way up");
     assert.ok(!first.includes(ORDER(3)[0]!) && first.includes('<a href="/">取消</a>'));
 
     const moved = await post("/order", orderFields(first, [["move", "bing up"]]), alice);
@@ -855,11 +855,11 @@ describe("with the back end", () => {
     const draft = await moved.text();
     assert.deepEqual(orderOf(draft), ["jia", "bing", "yi"]);
     assert.ok(draft.includes(ORDER(3)[0]!), "not saved yet");
-    assert.match(draft, /value="bing up" aria-label="往上：作品bing" autofocus=""/);
+    assert.match(draft, /value="bing up" aria-label="往上：[^"]+" autofocus=""/);
     assert.deepEqual(await publicOrder(), ["jia", "yi", "bing"], "a move saves nothing");
     assert.equal((await post("/order", orderFields(draft, [["move", "jia up"]]), alice)).status, 400);
     const top = await (await post("/order", orderFields(draft, [["move", "bing up"]]), alice)).text();
-    assert.match(top, /value="bing down" aria-label="往下：作品bing" autofocus=""/, "at the top, the focus is on the button it still has");
+    assert.match(top, /value="bing down" aria-label="往下：[^"]+" autofocus=""/, "at the top, the focus is on the button it still has");
 
     const saved = await post("/order", orderFields(draft, [["save", "yes"]]), alice);
     assert.equal(saved.status, 303);

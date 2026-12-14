@@ -45,7 +45,7 @@ export function moved(order: readonly string[], move: string): string[] | null {
 }
 
 const thumbnail = (work: Work | null) => work === null ? null
-  : raw(html`<img src="/works/${work.id}/thumbnail.png" alt="" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}" loading="lazy" class="h-auto w-26 flex-none rounded-md">`);
+  : raw(html`<img src="/works/${work.id}/thumbnail.png" alt="" width="${THUMBNAIL_WIDTH}" height="${THUMBNAIL_HEIGHT}" loading="lazy" class="h-auto w-26 max-narrow:w-16 flex-none rounded-md">`);
 
 /** The button that moves one face, with the focus if it is the one that was pressed (or the other of the face's, if that one is gone). */
 function MoveButton({ code, name, way, focus }: { code: string; name: string; way: "up" | "down"; focus: boolean }) {
@@ -79,7 +79,7 @@ function OrderForm({ items, previous, note, focus }: { items: readonly OrderItem
         </li>;
       })}
     </ol>
-    {note === "moved" ? <p role="status">還沒儲存。</p> : null}
+    {note === "moved" ? <p role="status" className="mt-3">還沒儲存。</p> : null}
     <p className="mt-6 flex flex-wrap items-center gap-4">
       <Button type="submit" name="save" value="yes">儲存順序</Button>
       <a href="/">取消</a>
