@@ -51,6 +51,19 @@ prepare_output() {
   trap 'exit 1' HUP INT TERM
 }
 
+# Only GMP and the witness archive are shared across CI jobs. Give their
+# producer a fixed environment, independent of Gradle and the calling workflow.
+compile_witness() {
+  if [ -n "${IAMREAL_ANDROID_NATIVE_INPUTS:-}${IAMREAL_ANDROID_NATIVE_CACHE_STAGE:-}" ]; then
+    /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C \
+      CC="$CC" CXX="$CXX" AR="$AR" RANLIB="$RANLIB" \
+      IAMREAL_PREBUILT_GMP_DIR="$IAMREAL_PREBUILT_GMP_DIR" IAMREAL_PREBUILT_WITNESS="$IAMREAL_PREBUILT_WITNESS" \
+      "$core/prover/native/build.sh" "$circuits" "$@"
+  else
+    "$core/prover/native/build.sh" "$circuits" "$@"
+  fi
+}
+
 build_witness() (
   if [ -n "${IAMREAL_ANDROID_NATIVE_INPUTS:-}${IAMREAL_ANDROID_NATIVE_CACHE_STAGE:-}" ]; then
     # Check the build environment, before supplying our own cross tools.
@@ -80,10 +93,10 @@ build_witness() (
 
   if [ -z "$gmp_dir$witness_archive" ] ||
     ! (IAMREAL_PREBUILT_GMP_DIR="$gmp_dir" IAMREAL_PREBUILT_WITNESS="$witness_archive" \
-      "$core/prover/native/build.sh" "$circuits" "$native/prepared-witness" "$@" &&
+      compile_witness "$native/prepared-witness" "$@" &&
       mv "$native/prepared-witness" "$native/witness"); then
     IAMREAL_PREBUILT_GMP_DIR= IAMREAL_PREBUILT_WITNESS= \
-      "$core/prover/native/build.sh" "$circuits" "$native/witness" "$@"
+      compile_witness "$native/witness" "$@"
   fi
 
   if [ -n "${IAMREAL_ANDROID_NATIVE_CACHE_STAGE:-}" ]; then
