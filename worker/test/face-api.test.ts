@@ -46,7 +46,7 @@ before(async () => {
   assert.equal(await worker.faces.setCategory("glass", "海棠花玻璃", 1, []), "done");
   assert.equal(await worker.faces.setCategory("animals", "台灣的動物", 2, []), "done");
   const series: string[] = [];
-  for (const [designer, name] of [["official", "海棠花玻璃"], ["official", "只有下架的卡面"], [DESIGNER, "還沒有卡面"]] as const) {
+  for (const [designer, name] of [["official", "海棠花玻璃"], ["official", "只有下架的卡面"], ["official", "還沒有卡面"]] as const) {
     const made = await worker.faces.makeSeries(designer, name);
     assert.ok(made.made, name);
     series.push(made.series.code);

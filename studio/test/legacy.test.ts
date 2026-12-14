@@ -161,5 +161,5 @@ const code = "d-standin0";
 const listedAt = "2026-12-05T00:00:00Z";
 
 function receipt(request: Record<string, unknown>) {
-  return { code, series: null, at: listedAt, picture: `faces/${request.picture}.png` };
+  return { code, at: listedAt, picture: `faces/${request.picture}.png` };
 }

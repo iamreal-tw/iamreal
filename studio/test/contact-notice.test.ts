@@ -41,9 +41,9 @@ function sessionOf(response: Response): string {
 
 test("signup shows the exact notice before sending, without repeating it after login", async () => {
   const signup = await (await get("/signup")).text();
-  const form = /<form method="post" action="\/signup">([\s\S]*?)<\/form>/.exec(signup)?.[1] ?? "";
+  const form = /<form(?=[^>]*\smethod="post")(?=[^>]*\saction="\/signup")[^>]*>([\s\S]*?)<\/form>/.exec(signup)?.[1] ?? "";
   assert.ok(form.includes(`<p id="contact-notice">${notice}</p>`));
-  assert.ok(form.indexOf(notice) < form.indexOf('<button type="submit">'));
+  assert.ok(form.indexOf(notice) < form.search(/<button[^>]*\stype="submit"/));
   assert.doesNotMatch(form, /type="checkbox"/);
 
   const login = await verifyCode(true);
@@ -78,9 +78,9 @@ for (const legacyChoices of [[], [true], [true, false]]) {
 test("an old signup tab shows the notice before the verification code is submitted", async () => {
   const asked = await post("/signup", ALICE);
   assert.equal(asked.status, 200);
-  const form = /<form method="post" action="\/login\/code">([\s\S]*?)<\/form>/.exec(await asked.text())?.[1] ?? "";
+  const form = /<form(?=[^>]*\smethod="post")(?=[^>]*\saction="\/login\/code")[^>]*>([\s\S]*?)<\/form>/.exec(await asked.text())?.[1] ?? "";
   assert.ok(form.includes(`<p id="contact-notice">${notice}</p>`));
-  assert.ok(form.indexOf(notice!) < form.indexOf('<button type="submit">'));
+  assert.ok(form.indexOf(notice!) < form.search(/<button[^>]*\stype="submit"/));
   assert.deepEqual((await studio.stored()).accounts, []);
   const login = await post("/login/code", { ...SIGNUP, code: await mailedCode(studio, ALICE.email) });
   assert.equal(login.headers.get("Location"), "/");

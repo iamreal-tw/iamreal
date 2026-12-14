@@ -68,9 +68,6 @@ let backEndDoes: BackEndDoes = null;
 const closed = new Set<string>();
 const published = new Map<string, StudioWork | Publication>();
 const topicVersions = new Map<string, number>();
-const groups = new Map<string, string>();
-let groupVersion = 1;
-let membership: string | null = null;
 const nameVersions = new Map<string, number>();
 const listingTimes = new Map<string, string>();
 /** The offering of each face the fake back end changed; any other is offered, at version 1. */
@@ -96,14 +93,11 @@ async function fakeListing(work: StudioWork | Publication): Promise<StudioListin
   if (backEndDoes !== null && typeof backEndDoes === "object") return "release" in backEndDoes ? backEndDoes.release : backEndDoes;
   const code = ("code" in work ? work.code : null) ?? "d-standin0";
   const at = `${now().toISOString().slice(0, 19)}Z`;
-  groups.clear();
-  membership = work.series ? "code" in work.series ? work.series.code : "s-standin0" : null;
-  if (work.series && membership && "name" in work.series) groups.set(membership, work.series.name);
   published.set(code, work);
   topicVersions.set(code, 1);
   nameVersions.set(code, 1);
   listingTimes.set(code, at);
-  return { came: "listed", code, series: work.series === null ? null : "code" in work.series ? work.series.code : "s-standin0", picture: `faces/${sha256}.png`, at };
+  return { came: "listed", code, picture: `faces/${sha256}.png`, at };
 }
 
 const backEnd: AskedByStudio = {
@@ -129,10 +123,11 @@ const backEnd: AskedByStudio = {
     if (backEndDoes === "waits") return { result: "processing" };
     if (code === null || at === null) return { result: "not_written" };
     const work = published.get(code);
+
     const choices = await backEnd.topics();
     const version = String(topicVersions.get(code)).padStart(64, "0");
-    return { result: "written", first: { code, at, picture: `faces/${sha256}.png`, series: null }, version: 1,
-      ...(work && { organize: { version: groupVersion, current: membership }, rename: { version: nameVersions.get(code)!, name: work.name },
+    return { result: "written", first: { code, at, picture: `faces/${sha256}.png` }, version: 1,
+      ...(work && { rename: { version: nameVersions.get(code)!, name: work.name },
         topics: { version, choices, selected: work.categories.filter(c => choices.some(t => t.code === c)) } }),
       current: { state: "listed", at }, offering: offeringOf(code) };
   },
@@ -177,28 +172,7 @@ const backEnd: AskedByStudio = {
     const listedAt = typeof testSettings.TEST_USAGE_AT === "string" ? testSettings.TEST_USAGE_AT : listingTimes.get(code) ?? null;
     return withStatus ? { listedAt, proofs } : proofs;
   },
-  async seriesNames(_designer, codes) {
-    return codes.map(code => ({ code, name: groups.get(code)! }));
-  },
-  async organize(query) {
-    asked.push({ method: "organize", ...query });
-    if (testSettings.TEST_SERIES_LOST) throw new Error("no answer");
-    if (!published.has(query.code) || query.version !== groupVersion) return { result: "refused" };
-    const { change } = query;
-    if (change.kind === "create") {
-      membership = [...groups].find(([, name]) => name === change.name)?.[0] ?? "s-test000" + groups.size;
-      groups.set(membership, change.name);
-    } else if (change.kind === "move") membership = change.series;
-    else groups.set(change.series, change.name);
-    groupVersion++;
-    return { result: "written", series: membership ? { code: membership, name: groups.get(membership)! } : null };
-  },
-  async organizeStatus(query) {
-    asked.push({ method: "organizeStatus", ...query });
-    if (backEndDoes === "throws") throw new Error("no answer");
-    if (testSettings.TEST_SERIES_LOST) return { result: "unavailable" };
-    return { result: "not_written" };
-  },
+
   async rename(query) {
     asked.push({ method: "rename", ...query });
     if (testSettings.TEST_RENAME_LOST) throw new Error("no answer");
@@ -229,7 +203,7 @@ const backEnd: AskedByStudio = {
   list: fakeListing,
 };
 
-const TABLES = ["accounts", "codes", "email_changes", "sessions", "sends", "disabled", "kept", "works", "draft_uploads", "publications", "series", "pictures", "unresolved_threads", "threads_confirmations", "collaboration_consents"] as const;
+const TABLES = ["accounts", "codes", "email_changes", "sessions", "sends", "disabled", "kept", "works", "draft_uploads", "publications", "pictures", "unresolved_threads", "threads_confirmations", "collaboration_consents"] as const;
 
 const base64 = (bytes: ArrayBuffer): string => {
   let text = "";
@@ -304,7 +278,6 @@ export class Accounts extends DeployedAccounts {
   }
 
   beforeSubmissions(): void {
-    this.ctx.storage.sql.exec("ALTER TABLE series DROP COLUMN code");
     for (const name of Object.keys(SUBMISSION_COLUMNS)) this.ctx.storage.sql.exec(`ALTER TABLE works DROP COLUMN ${name}`);
     this.submittable();
   }
