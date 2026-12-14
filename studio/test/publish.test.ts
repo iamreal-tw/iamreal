@@ -951,7 +951,7 @@ test("rename is owner-only, requires the current listed version and preserves th
 });
 
 const topicVersion = (body: string) => /name="version" value="([a-f0-9]{64})"/.exec(body)![1]!;
-type CategoryDraft = { code: string; name: string; topic: boolean; faces: string[] };
+type CategoryDraft = { code: string; name: string; description: string; topic: boolean; faces: string[] };
 
 test("listed topics follow the admin catalogue and change only the owner's open memberships", async () => {
   await withWorkers(async backEnd => {
