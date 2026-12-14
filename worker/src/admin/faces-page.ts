@@ -55,8 +55,8 @@ export const LISTING_COPY = {
   changed: "卡面資料已變更，請重新檢查。",
   uncertain: "尚未確認是否上架。請先查詢這個代號。",
   recheck: "查詢上架結果",
-  checkedListed: "清單已有這個代號。",
-  checkedAbsent: "清單目前沒有這個代號。",
+  checkedListed: "卡面清單已有這個代號。",
+  checkedAbsent: "卡面清單目前沒有這個代號。",
   checkedPartial: "公開清單已有這個代號，後台尚未確認。",
   resend: "重送同一份資料",
   scriptRequired: "請啟用 JavaScript，再檢查卡面。",
@@ -322,14 +322,14 @@ ${categoryBoxes(now, OFFICIAL, form.categories)}
 <label class="field"><span>圖檔：PNG，${FACE_WIDTH} × ${FACE_HEIGHT} 像素，最大 ${FACE_MOST_BYTES / 1024 / 1024} MB</span><input type="file" name="picture" accept="image/png" required></label>
 </section>
 <section class="panel">
-<p class="due">檢查圖檔格式、大小及代號是否用過。短帳號名稱和 30 個字元的帳號名稱各量一次，每一塊字和記號的對比都須達 ${CONTRAST_LEAST}:1。下架卡面用過的代號也不能再用。卡面未通過檢查時，畫面會標出需修正的項目。</p>
+<p class="due">檢查圖檔的格式和大小，並核對代號是否用過。短帳號名稱和 30 個字元的帳號名稱各量一次，每一塊字和記號的對比都須達 ${CONTRAST_LEAST}:1。下架卡面用過的代號也不能再用。卡面未通過檢查時，畫面會標出需修正的項目。</p>
 <p><button type="submit" disabled>${LISTING_COPY.check}</button></p>
 <noscript><p>${LISTING_COPY.scriptRequired}</p></noscript>
 </section>
 </form>
 <section class="panel official-confirmation" hidden>
 <div class="review-content"></div>
-<p><button type="button" data-publish>${LISTING_COPY.confirm}</button>
+<p class="listing-actions"><button type="button" data-publish>${LISTING_COPY.confirm}</button>
 <button class="press" type="button" data-edit>${LISTING_COPY.edit}</button>
 <button class="press" type="button" data-recheck hidden>${LISTING_COPY.recheck}</button></p>
 </section>

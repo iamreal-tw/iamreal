@@ -466,6 +466,18 @@ try {
   }
   await page.clickButton(official[5]!);
   check(await page.eval('document.activeElement.matches("form button[type=submit]") && document.querySelector("input[name=picture]").files[0].name === "dark.png"'), "editing keeps the file and restores focus");
+  await page.eval('document.querySelector("input[name=code]").value = "collision"');
+  await page.clickButton(official[0]!);
+  await page.waitFor('!document.querySelector(".official-confirmation").hidden', "preview with an available code", 10000);
+  const competing = await worker.faces.list({
+    code: "collision", name: "其他卡面", credit: "島民證明提供", creditUrl: "", ink: "light",
+    shade: "deep", licence: "repository", designer: "official", series: null,
+  }, ["official"], await darkPicture());
+  must(competing.listed, "another window lists the same code first");
+  await page.clickButton(official[3]!);
+  await page.waitFor('document.querySelector("input[name=code]").getAttribute("aria-invalid") === "true"', "a code collision returns to editing", 10000);
+  check(await page.eval('document.querySelector("input[name=picture]").files[0].name === "dark.png"'), "a code collision keeps the selected picture");
+  await page.eval('document.querySelector("input[name=code]").value = "third"');
   await page.clickButton(official[0]!);
   await page.waitFor('!document.querySelector(".official-confirmation").hidden', "the checked proof card", 10000);
   await page.send("Fetch.enable", { patterns: [{ urlPattern: listingUrl, requestStage: "Response" }] });

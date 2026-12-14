@@ -207,11 +207,13 @@ function officialListing(section: HTMLElement) {
   check.disabled = false;
   let checked: FormData | undefined;
   let previewUrl: string | undefined;
+  let checkingOutcome = false;
 
   function clearPreview() {
     if (previewUrl) URL.revokeObjectURL(previewUrl);
     previewUrl = undefined;
     checked = undefined;
+    checkingOutcome = false;
     content.replaceChildren();
     review.hidden = true;
     recheck.hidden = true;
@@ -228,6 +230,7 @@ function officialListing(section: HTMLElement) {
   }
   async function outcome() {
     if (!checked) return;
+    checkingOutcome = true;
     const code = String(checked.get("code"));
     problem(copy.uncertain);
     recheck.hidden = false;
@@ -266,7 +269,7 @@ function officialListing(section: HTMLElement) {
       const response = await fetch(form.action, { method: "POST", body, headers: { Accept: "application/json" }, mode: "same-origin", redirect: "error" });
       const result = await response.json();
       if (!response.ok) {
-        if (confirming && (response.status >= 500 || result.field === "code")) return await outcome();
+        if (confirming && (response.status >= 500 || checkingOutcome && result.field === "code")) return await outcome();
         clearPreview();
         return problem(result.message ?? copy.checkFailed, result.field);
       }

@@ -585,7 +585,7 @@ describe("a card drawn with a face", () => {
     const again = (await worker.faces.now()).faces.find((f) => f.code === "black-bear")!;
     assert.deepEqual([again.listedAt, again.unlistedAt, again.sha256], ["2026-12-04T00:00:00Z", null, sha256(dark)]);
     assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
-    assert.equal((await listFile()).trim().split("\n").length, 8, "six lines of listing (one twice, see above), an unlisting and a listing again");
+    assert.equal((await listFile()).trim().split("\n").length, 7, "five initial listings, an unlisting and a relisting");
     // Of two unlistings in a row (the first a line whose change did not happen), the later is when it was unlisted.
     const twice = facesOfLines(`${await listFile()}${JSON.stringify({ time: "2026-12-05T00:00:00Z", action: "unlist", code: "black-bear" })}\n${JSON.stringify({ time: "2026-12-06T00:00:00Z", action: "unlist", code: "black-bear" })}\n`);
     assert.equal(twice.find((f) => f.code === "black-bear")!.unlistedAt, "2026-12-06T00:00:00Z");

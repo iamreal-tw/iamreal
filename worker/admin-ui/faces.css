@@ -112,6 +112,9 @@ body:has(#catalog dialog[open]) { overflow: hidden; }
 #official-listing [aria-invalid=true] { outline: 2px solid var(--ink); }
 .official-confirmation { max-width: 40rem; overflow-wrap: anywhere; }
 .official-confirmation .preview { margin-bottom: 12px; }
+.listing-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.listing-actions button.press { background: var(--bg); }
+.listing-actions button.press:hover { background: var(--soft); }
 @media (width < 760px) {
   #catalog { padding: 0; }
   #catalog .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 16px; }
