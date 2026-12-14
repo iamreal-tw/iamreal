@@ -35,6 +35,17 @@ function must(ok: boolean, what: string, detail = ""): void {
   if (!check(ok, what, detail)) throw new Error(`stopped: ${what}`);
 }
 
+/** The main site's mark sits in the top-left corner and links to the studio's first page (design/copy/studio.md, "每一頁"). */
+async function markAtTopLeft({ page }: StudioBrowser, which: string): Promise<void> {
+  const mark = await page.eval<{ left: number; top: number; size: number; href: string | null } | null>(`(() => {
+    const logo = document.querySelector(":is(a.home, a.home-mark) > svg.logo");
+    if (!logo) return null;
+    const box = logo.getBoundingClientRect();
+    return { left: box.left, top: box.top, size: box.width, href: logo.parentElement.getAttribute("href") };
+  })()`);
+  check(mark !== null && mark.left < 48 && mark.top < 48 && mark.size >= 24 && mark.href === "/", `${which}: the mark is in the top-left corner and links to the studio's first page`, JSON.stringify(mark));
+}
+
 async function accounts(ctx: StudioBrowser) {
   const { browser, page, studio, ORIGIN, width, here, sideways, shot, baseline, sessionCookies, reviewerHeaders } = ctx;
   await studio.setClock(new Date(REVIEW_TIME.getTime() - 7 * 86_400_000));
@@ -52,6 +63,7 @@ async function accounts(ctx: StudioBrowser) {
     must((await here()) === `${ORIGIN}/login` && (await page.text("h1")) === "登入設計師後台", `${which}: without a session, / goes to the login page`, `${await here()}: ${await page.text("body")}`);
     check((await sideways()) === 0, `${which}: the login page does not scroll sideways`, String(await sideways()));
     await shot(`studio-login-${which}.png`);
+    await markAtTopLeft(ctx, `${which}: login`);
     if (which === "desktop") await baseline("login", { focus: "#email" });
 
     // Sign up.
@@ -898,7 +910,7 @@ async function replacePicture(ctx: Workspace, images: Awaited<ReturnType<typeof 
 }
 
 async function editorLayout(ctx: Workspace) {
-  const { page, width, here, sideways, visible, baseline, both } = ctx;
+  const { page, width, here, sideways, visible, baseline, both, tabTo } = ctx;
   /** Every picture of the page is there, and how wide each is. */
   const pictures = (): Promise<number[]> => page.eval<number[]>('[...document.images].filter((i) => i.hasAttribute("src")).map((i) => (i.complete ? i.naturalWidth : 0))');
   for (const w of [1024, 1440, 1920]) {
@@ -931,10 +943,13 @@ async function editorLayout(ctx: Workspace) {
   })()`), "desktop: five appearances, comparison results and selection occupy the inspector");
   await page.eval('document.querySelector("#work-appearance").scrollIntoView({ block: "nearest" })');
   await page.waitFor<boolean>('document.querySelector(".appearance-short img").naturalWidth > 0', "the comparison images load");
+  await markAtTopLeft(ctx, "desktop: work");
   await both("work");
   await baseline("work", { focus: "#work-submit button" });
   await width(PHONE);
   await page.goto(await here());
+  await markAtTopLeft(ctx, "phone: work");
+  await tabTo("a.home-mark", 3);
   check(await visible(".phone-only") && await visible("[data-back]") && !await visible("input[type=file], .work-preview, .work-settings, #work-submit, #work-save-status"), "phone: the return link and desktop notice are visible, with no upload or editor");
   await width(DESKTOP);
   await loads(page, () => page.click("[data-back]"));
