@@ -1,6 +1,6 @@
 import { Alert, AlertDescription } from "iamreal-ui/alert.tsx";
 import { Button } from "iamreal-ui/button.tsx";
-import { Dialog, DialogContent, DialogTitle } from "iamreal-ui/dialog.tsx";
+import { Dialog, DialogContent, DialogPortal, DialogTitle } from "iamreal-ui/dialog.tsx";
 import { Input } from "iamreal-ui/input.tsx";
 import { Label } from "iamreal-ui/label.tsx";
 import { NativeSelect, NativeSelectOption } from "iamreal-ui/native-select.tsx";
@@ -41,11 +41,14 @@ function Failure({ message, retry }: { message: string; retry: () => void }) {
   </Alert>;
 }
 
+/** The width where the panel starts to cover the list (accounts.css says it again). */
+const NARROW = "(width < 1100px)";
+
 /** Whether the window is narrow enough that the panel covers the list: then it is a modal dialog. */
 function useNarrow() {
-  const [narrow, setNarrow] = useState(() => matchMedia("(width < 1100px)").matches);
+  const query = matchMedia(NARROW);
+  const [narrow, setNarrow] = useState(query.matches);
   useEffect(() => {
-    const query = matchMedia("(width < 1100px)");
     const change = () => setNarrow(query.matches);
     query.addEventListener("change", change);
     return () => query.removeEventListener("change", change);
@@ -83,11 +86,24 @@ function Panel({ username, close, editing }: {
   const narrow = useNarrow();
   const { result, retry } = useAccounts<Account>("?username=" + encodeURIComponent(username));
   // Beside the list in a wide window, so that a row can be chosen while it is open; over it, as a modal, in a narrow one.
-  return <Dialog open modal={narrow} onOpenChange={open => { if (!open) close(); }}>
-    <DialogContent id="account-panel" aria-labelledby="account-title" aria-describedby={undefined} showCloseButton={false}
+  // Radix's dialog is always the non-modal one here: its modal one is another component, and switching between them
+  // when the window crosses the width would start the request in the panel over (choice, review, receipt, unknown
+  // result). A narrow window makes it modal itself: everything else on the page is inert.
+  useEffect(() => {
+    if (!narrow) return;
+    const others = [...document.body.children].filter(element => !element.contains(panel.current));
+    for (const element of others) element.setAttribute("inert", "");
+    if (!panel.current!.contains(document.activeElement)) title.current!.focus({ preventScroll: true });
+    return () => { for (const element of others) element.removeAttribute("inert"); };
+  }, [narrow]);
+  return <Dialog open modal={false} onOpenChange={open => { if (!open) close(); }}>
+    {narrow && <DialogPortal><div className="fixed inset-0 z-50 bg-foreground/50" /></DialogPortal>}
+    <DialogContent id="account-panel" aria-labelledby="account-title" aria-describedby={undefined} aria-modal={narrow || undefined}
       onOpenAutoFocus={event => { event.preventDefault(); title.current!.focus({ preventScroll: true }); }}
       onCloseAutoFocus={event => event.preventDefault()}
       onInteractOutside={event => event.preventDefault()}
+      // Escape closes the panel when it is in the panel, as before; in the list it is the list's (the search box clears).
+      onEscapeKeyDown={event => { if (!narrow && !panel.current!.contains(document.activeElement)) event.preventDefault(); }}
       ref={panel}>
       <header className="flex items-center justify-between gap-3">
         <div>

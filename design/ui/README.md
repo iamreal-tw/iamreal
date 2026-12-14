@@ -21,18 +21,19 @@ pnpm --dir design/ui test
 
 ## 程式裡讀不出來的事
 
-- 元件照抄 shadcn/ui 的 new-york-v4（`shadcn-ui/ui` 的 `c257f688cf4de7ec10cc1be84cad29cd4631182c`，`apps/v4/registry/new-york-v4/ui/` 下同名的檔）：`alert`、`badge`、`button`、`checkbox`、`dialog`、`field`、`input`、`input-group`、`label`、`native-select`、`radio-group`、`separator`、`textarea`，和 `sidebar` 的排版部分。import 改成 Radix 的個別套件（`@radix-ui/react-*`，不用整合包 `radix-ui`）和這裡的檔。照三站的規則，抄來的 class 拿掉了這些，其餘照原樣：
+- 元件照抄 shadcn/ui 的 new-york-v4（`shadcn-ui/ui` 的 `c257f688cf4de7ec10cc1be84cad29cd4631182c`，`apps/v4/registry/new-york-v4/ui/` 下同名的檔）：`alert`、`badge`、`button`、`checkbox`、`dialog`、`field`、`input`、`input-group`、`label`、`native-select`、`radio-group`、`separator`、`textarea`，和 `sidebar` 的排版部分。import 改成 Radix 的個別套件（`@radix-ui/react-*`，不用整合包 `radix-ui`）和這裡的檔。照三站的規則，抄來的 class 改了這些，其餘照原樣：
   - `dark:` 開頭的 class：三站沒有深色模式
-  - shadcn 的焦點樣式（`outline-none`、`focus-visible:ring-*`、`focus-visible:border-ring`）：沿用三站 3px 墨色的焦點框（`design/DESIGN.md`「無障礙」）。`outline-none` 留著會讓焦點框不見
+  - shadcn 的焦點樣式（`outline-none`、`focus-visible:ring-*`、`focus-visible:border-ring`）：沿用三站 3px 墨色的焦點框（`design/DESIGN.md`「無障礙」）。`outline-none` 留著會讓焦點框不見。文字欄位（`input`、`textarea`、`native-select`）照同一節的例外，和 `input-group` 一樣：聚焦時框變成墨色，外圍加一圈光暈
+  - 只寫 `border` 的框加上 `border-border`：shadcn 靠 Tailwind 的基本樣式把框設成線的顏色，三站不載入那份基本樣式，沒有加的框會畫成字的顏色
   - 陰影（`shadow-xs`、`shadow-lg`）：三站用線分開，不用陰影
   - 動畫（`animate-in`、`fade-in-0`、`zoom-in-95` 和 `duration-200`、`transition-*`）：那些 class 要另一個套件 `tw-animate-css`，而且畫面不自己動（`design/DESIGN.md`「動態」）
   - 寬度斷點（`sm:`、`md:`）和 `field` 的 `responsive` 排法（容器查詢）：排版由頁面決定；元件只問一種寬度 `max-narrow:`，就是 `design/tokens.json` 的 `--breakpoint`（`src/theme.css`）
-  - `dialog` 的遮罩改用墨色（`bg-foreground/50`，原本 `bg-black/50`），`badge` 的 `destructive` 字改用白（`text-primary-foreground`，原本 `text-white`）：顏色都從 `design/tokens.json` 來。螢幕報讀的「Close」改成「關閉」
+  - `dialog` 的遮罩改用墨色（`bg-foreground/50`，原本 `bg-black/50`），`badge` 的 `destructive` 字改用白（`text-primary-foreground`，原本 `text-white`）：顏色都從 `design/tokens.json` 來
+  - `dialog` 的關閉按鈕（右上角的叉、`DialogFooter` 的按鈕）要頁面傳進字（`closeLabel`）才出現：畫面上的字都從 `design/copy/` 來，元件不寫字
+  - 顏色、圓角、字型對到 `design/tokens.json` 的變數（`src/theme.css`）。shadcn 用到的其他名字（`card`、`secondary`、`border`、`destructive`、`sidebar-*`）也對到 token；`destructive` 是墨色：紅色是該做的事，不用來表示錯誤（`design/DESIGN.md`「顏色」）。字只有兩種粗細，shadcn 的 `font-medium`、`font-semibold` 都是標題的粗體。圓角只有一種
   - `sidebar` 只抄頁首、群組、群組標題、選單和選單的按鈕，不抄 `SidebarProvider`、`Sheet`、`Tooltip`、`useIsMobile` 和記住開合的 cookie：外框在伺服器上輸出，不送程式；手機的選單照舊用 CSS 打開（`worker/src/admin/style.ts`）
   - 沒有抄 `spinner`：讀取中用文字說，不放會轉的圖示
 - `button`、`input-group` 從 shadcn 改得比較多：
-  - 顏色、圓角、字型對到 `design/tokens.json` 的變數（`src/theme.css`）。shadcn 用到的其他名字（`card`、`secondary`、`border`、`destructive`、`sidebar-*`）也對到 token；`destructive` 是墨色：紅色是該做的事，不用來表示錯誤（`design/DESIGN.md`「顏色」）。字只有兩種粗細，shadcn 的 `font-medium`、`font-semibold` 都是標題的粗體
-  - 顏色、圓角、字型對到 `design/tokens.json` 的變數（`src/theme.css`）
   - 按鈕拿掉 shadcn 的焦點樣式，沿用三站 3px 墨色的焦點框（`design/DESIGN.md`「無障礙」）
   - 輸入框的焦點照 `design/DESIGN.md`「無障礙」文字欄位的例外：外框改用 `focus-within`，聚焦時加深成墨色，外圍加一圈 `--frame` 的光暈；外框另外加 `outline-hidden`，系統的高對比模式拿掉光暈時，會改畫系統色的外框。shadcn 原本的 `outline-none` 在高對比模式下看不到焦點
   - 外框用 `span`，可以放在 `<p>` 或 `<label>` 裡，不加 `role="group"`；@ 那一格沒有 shadcn 點了就聚焦到輸入框的程式：訪客頁由伺服器輸出，不送程式

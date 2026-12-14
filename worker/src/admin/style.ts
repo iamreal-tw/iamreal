@@ -39,6 +39,7 @@ export const ADMIN_CSS = `:root {
   --text: #1A1A1A;
   --mute: #6B6B6B;
   --line: #E2E2E2;
+  --frame: #B9BFC4;
   --soft: #F6F7F7;
   --you: #BF2150;
   --you-hover: #A51A44;

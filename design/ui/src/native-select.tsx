@@ -19,6 +19,8 @@ function NativeSelect({
         className={cn(
           "h-9 w-full min-w-0 appearance-none rounded-md border border-input bg-transparent px-3 py-2 pr-9 text-sm selection:bg-primary selection:text-primary-foreground placeholder:text-muted-foreground disabled:pointer-events-none disabled:cursor-not-allowed data-[size=sm]:h-8 data-[size=sm]:py-1",
           "aria-invalid:border-destructive",
+        // The focus of a text field (design/DESIGN.md, 無障礙), as InputGroup's.
+        "focus:border-ring focus:ring-[3px] focus:ring-halo focus:outline-hidden",
           className
         )}
         {...props}

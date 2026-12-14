@@ -975,6 +975,16 @@ try {
     await pickProof("https://example.com/p/" + CARD_A);
     await expectPanel(one[1]!);
     await proof("https://iamreal.tw/p/" + CARD_A);
+    if (w === 1440) {
+      // The panel is the same component either side of the width where it starts to cover the list (accounts.tsx, Panel).
+      const kept = `document.querySelector("input[name=only]")?.value === ${JSON.stringify("https://iamreal.tw/p/" + CARD_A)}`;
+      await width(900);
+      await page.waitFor(`document.querySelector("#account-panel").getAttribute("aria-modal") === "true" && document.querySelector("main").closest("[inert]") !== null`, "a modal panel", 5000);
+      check(await page.eval(kept), "narrowing the window keeps the request and makes the panel modal");
+      await width(1440);
+      await page.waitFor('!document.querySelector("#account-panel").hasAttribute("aria-modal") && !document.querySelector("[inert]")', "the panel beside the list", 5000);
+      check(await page.eval(kept), "widening it keeps the request beside the list");
+    }
     await expectPanel(one[6]!);
     await expectPanel(one[4]!);
     await expectPanel(one[5]!);

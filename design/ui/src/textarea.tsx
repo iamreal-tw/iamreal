@@ -8,6 +8,8 @@ function Textarea({ className, ...props }: React.ComponentProps<"textarea">) {
       data-slot="textarea"
       className={cn(
         "flex field-sizing-content min-h-16 w-full rounded-md border border-input bg-transparent px-3 py-2 text-base placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive",
+        // The focus of a text field (design/DESIGN.md, 無障礙), as InputGroup's.
+        "focus:border-ring focus:ring-[3px] focus:ring-halo focus:outline-hidden",
         className
       )}
       {...props}
