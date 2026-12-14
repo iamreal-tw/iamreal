@@ -149,7 +149,7 @@ gh cache list --repo iamreal-tw/iamreal --ref refs/heads/main --limit 100 --sort
 
 GMP 的精確鍵含 ABI、runner 的系統和架構、NDK 釘住的版本、API 及建置腳本的內容。GMP 腳本裡釘住版本和封存檔校驗值。Witness 的鍵另含 GMP 鍵、`witness-cpp.sha256` 和 `device-core/prover/native/` 下所有檔案的路徑及雜湊，包含生成 C++ 之前會先找到的本地標頭。NDK 由官方 SDK 安裝釘住的版本。同版本號但內容不同的 NDK 不在防護範圍。鍵雜湊的是檔案內容，腳本遺失執行位元會在冷建置時發現。
 
-三個工作流程共用同一個原生建置入口。Gradle 選 API 和 NDK，`android/build-native.sh` 在讀取或暫存快取時，用固定的工具路徑、語系、NDK 編譯工具和已核對的輸入執行 GMP 與 witness 建置。這些設定所在的檔案和 NDK 版本都進鍵。只改工作流程或 Gradle 的重試方式，四個鍵維持不變。
+三個工作流程共用同一個原生建置入口。Gradle 選 API 和 NDK，`android/build-native.sh` 在讀取或暫存快取時，用固定的工具路徑、語系、NDK 編譯工具和已核對的輸入執行 GMP 與 witness 建置。這些設定所在的檔案和 NDK 版本都進鍵。本機提供的 GMP 封存檔和網路下載的檔案比對同一個 SHA-256。只改工作流程或 Gradle 的重試方式，四個鍵維持不變。
 
 `android/build-native.sh` 在 Gradle 建置當下檢查一份固定的外部編譯變數清單，例如 `CFLAGS`、`CXXFLAGS`、`CPPFLAGS`、`LDFLAGS`、`CC_FOR_BUILD` 和 `CONFIG_SITE`。其中任何一個有設定（即使是空字串），腳本會記錄變數名、照原設定從頭編譯，並略過這次的讀取和暫存。
 

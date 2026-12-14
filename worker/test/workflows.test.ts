@@ -1830,6 +1830,7 @@ test("Android native cache builds isolate the environment and bypass the cache f
   write(join(dir, "device-core/prover/native/build.sh"), [
     "#!/bin/sh",
     "set -eu",
+    'printf "GMP source: %s\\n" "${GMP_SOURCE_ARCHIVE-unset}"',
     'printf "Inherited: %s\\n" "${CI_PROBE-unset}"',
     'printf "GMP input: %s\\n" "${IAMREAL_PREBUILT_GMP_DIR:-}"',
     'printf "Witness input: %s\\n" "${IAMREAL_PREBUILT_WITNESS:-}"',
@@ -1858,6 +1859,10 @@ test("Android native cache builds isolate the environment and bypass the cache f
   assert.match(cold, /^Witness input: $/m);
   assert.match(cold, /^Cargo tools: unset,unset,unset,unset$/m);
   const cacheEnv = { IAMREAL_ANDROID_NATIVE_INPUTS: prepared, IAMREAL_ANDROID_NATIVE_CACHE_STAGE: join(dir, "stage") };
+  const writer = run({ IAMREAL_ANDROID_NATIVE_CACHE_STAGE: join(dir, "stage"), GMP_SOURCE_ARCHIVE: "local.tar.xz" });
+  assert.match(writer, /^GMP source: local.tar.xz$/m);
+  assert.match(writer, /^Inherited: unset$/m);
+  assert.match(writer, /^Staged inputs$/m);
   const warm = run(cacheEnv);
   assert.match(warm, /^Inherited: unset$/m);
   assert.ok(warm.includes(`GMP input: ${join(prepared, "arm64-v8a/gmp")}`));

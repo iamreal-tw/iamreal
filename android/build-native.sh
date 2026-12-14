@@ -56,7 +56,7 @@ prepare_output() {
 compile_witness() {
   if [ -n "${IAMREAL_ANDROID_NATIVE_INPUTS:-}${IAMREAL_ANDROID_NATIVE_CACHE_STAGE:-}" ]; then
     /usr/bin/env -i PATH=/usr/bin:/bin LC_ALL=C \
-      CC="$CC" CXX="$CXX" AR="$AR" RANLIB="$RANLIB" \
+      CC="$CC" CXX="$CXX" AR="$AR" RANLIB="$RANLIB" GMP_SOURCE_ARCHIVE="${GMP_SOURCE_ARCHIVE:-}" \
       IAMREAL_PREBUILT_GMP_DIR="$IAMREAL_PREBUILT_GMP_DIR" IAMREAL_PREBUILT_WITNESS="$IAMREAL_PREBUILT_WITNESS" \
       "$core/prover/native/build.sh" "$circuits" "$@"
   else
