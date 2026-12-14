@@ -75,7 +75,7 @@ const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
 const CHANGED_PATHS_NAME = basename(CHANGED_PATHS_SCRIPT);
 /** The files of .github/workflows/ that are not workflows: the scripts the workflows run. */
 const FONT_SCRIPT = ".github/workflows/browser-fonts.sh";
-const SCRIPTS = ["verified_round.py", "test-deploy-evidence.sh", "cache-summary.py", CHANGED_PATHS_NAME, ...VERIFIED_COMMIT_SCRIPTS, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT), basename(BROWSER_SELECTOR)];
+const SCRIPTS = ["test_deployment.py", "verified_round.py", "test-deploy-evidence.sh", "cache-summary.py", CHANGED_PATHS_NAME, ...VERIFIED_COMMIT_SCRIPTS, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT), basename(BROWSER_SELECTOR)];
 
 function realFiles(): Record<string, string> {
   return Object.fromEntries(
@@ -122,6 +122,7 @@ test("workflows and their scripts use current ADR numbers (#1146)", () => {
   assert.deepEqual(stale, []);
 });
 
+const PAIR = "deploy-verified-test.yml";
 const D = "deploy-test.yml";
 /** The studio's deploy workflow (#767), and the token only its upload step has. */
 const S = "deploy-studio-test.yml";
@@ -167,6 +168,7 @@ test("the deploy checks this run's public proving keys without credentials befor
     "Check the published web proving keys",
     "Record the test deployment",
     "Keep the test deployment receipt",
+    "Require an upload receipt",
   ]);
   assert.equal(jobsOf(D).deploy!.environment, "test");
   assert.deepEqual(deploy.filter((step) => /R2_PROVING_KEYS_/.test(JSON.stringify(step))).map((step) => step.name), [names[upload]]);
@@ -200,6 +202,20 @@ const COMMENT_PERMISSIONS = "    permissions:\n      pull-requests: write\n";
 
 /** Changes the rules must turn away. 01 to 35 are the review's (#39); the rest are added here. */
 const CHANGES: Record<string, Change[]> = {
+  "pair also triggered by push": [replace(PAIR, "on:\n", "on:\n  push:\n")],
+  "pair accepts another named workflow": [replace(PAIR, "- Verify main", "- checks")],
+  "upstream rerun replaces a waiting deployment": [replace(PAIR, " && github.event.workflow_run.run_attempt == 1", "")],
+  "cancelled notification replaces a waiting deployment": [replace(PAIR, "format('skip-deploy-{0}', github.run_id)", "'deploy-verified-test'")],
+  "pair interrupted by the next run": [replace(PAIR, "cancel-in-progress: false", "cancel-in-progress: true")],
+  "pair sends HEAD to a site": [replace(PAIR, "verified_sha: ${{ needs.plan.outputs.sha }}", "verified_sha: ${{ github.sha }}")],
+  "pair inherits every credential": [replace(PAIR, "    secrets:\n", "    secrets: inherit\n")],
+  "pair sends a studio credential to the other site": [replace(PAIR, STUDIO_SECRET, SECRET)],
+  "pair accepts split traffic": [replace(PAIR, "percentage == 100", "percentage > 0")],
+  "pair approves a skipped site": [replace(PAIR, '.result == "success"', '.result == "skipped"')],
+  "pair observes the back end only once": [replace(PAIR, "      - recheck-web\n", "")],
+  "pair deploys on a timer": [replace(PAIR, "on:\n", "on:\n  schedule:\n    - cron: '0 0 * * *'\n")],
+  "site accepts a direct push": [replace(D, "on:\n", "on:\n  push:\n")],
+  "site accepts an empty receipt": [replace(S, '.upload == "uploaded"', 'true')],
   "01 a secret after ' #' inside a quoted run, in the build job": [replace(D, "      - run: pnpm install --frozen-lockfile\n", `      - run: pnpm install --frozen-lockfile\n      - run: 'curl "https://example.invalid/ #${SECRET}"'\n`)],
   "02 a secret after ' #' in checks.yml": [replace(C, "      - run: go build ./...", `      - run: 'curl "https://example.invalid/ #${SECRET}"'\n      - run: go build ./...`)],
   "03 a step written with a bare '-' after the upload holds the token and runs something else": [
@@ -231,7 +247,7 @@ const CHANGES: Record<string, Change[]> = {
   "21 the install continued on the next line": [replace(D, INSTALL_WRANGLER, `${INSTALL_WRANGLER.trimEnd()}\n          && node scripts/anything.js\n`)],
   "22 an action that runs a script, pinned to a commit": [replace(D, INSTALL_WRANGLER, `${INSTALL_WRANGLER}      - uses: actions/github-script@${SHA} # v9.0.0\n        with:\n          script: require("./scripts/anything.cjs")\n`)],
   "23 the deploy job checks out another ref": [(f) => { f[D] = f[D]!.replaceAll("ref: ${{ env.DEPLOY_SHA }}", "ref: some-other-branch"); }],
-  "23a the studio deploy can run on a notification": [replace(S, "if: github.event_name == 'push'", "if: always()")],
+  "23a the studio deploy accepts a different caller": [replace(S, "if: github.workflow_ref ==", "if: always() || github.workflow_ref ==")],
   "23b the main site uses the notification SHA for its image": [replace(D, "iamreal-proof-verifier:$DEPLOY_SHA", "iamreal-proof-verifier:$GITHUB_SHA")],
   "23c an artifact from a previous attempt": [replace(S, "-${{ github.run_attempt }}", "")],
   "24 the build job rewrites index.js before handing it on": [replace(D, "      - uses: actions/upload-artifact@", '      - run: node scripts/anything.js > "$RUNNER_TEMP/worker-build/index.js"\n      - uses: actions/upload-artifact@')],
@@ -271,13 +287,13 @@ const CHANGES: Record<string, Change[]> = {
   "53 a double-quoted value with an escape": [replace(C, "      - run: go build ./...", '      - run: "go build ./...\\x3b node x.js"')],
   "54 a local action": [replace(C, "      - run: go build ./...", "      - uses: ./.github/actions/x")],
   "55 a container action": [replace(C, "      - run: go build ./...", "      - uses: docker://alpine:3")],
-  "59 the deploy also on workflow_dispatch": [replace(D, "on:\n  push:\n", "on:\n  workflow_dispatch:\n  push:\n")],
+  "59 the deploy also on workflow_dispatch": [replace(D, "on:\n  workflow_call:\n", "on:\n  workflow_dispatch:\n  workflow_call:\n")],
   "60 checks.yml with write permissions": [replace(C, "permissions:\n  contents: read\n", "permissions:\n  contents: write\n")],
   "63 a key written twice": [replace(D, BUILD_JOB, `${BUILD_JOB}    runs-on: ubuntu-24.04\n`)],
   "64 a character outside ASCII": [replace(C, "      - run: go build ./...", "      - run: go build ./...\u2028      - run: node x.js")],
   "65 a key with a space before its colon": [replace(C, "    timeout-minutes: 30\n", "    timeout-minutes : 30\n")],
   "66 a step in the build job that a later step depends on, with a secret by another name": [replace(D, "      - run: pnpm install --frozen-lockfile\n", `      - run: pnpm install --frozen-lockfile\n        env:\n          T: \${{ secrets.OTHER }}\n`)],
-  "81 paths in deploy-test.yml": [replace(D, "    branches:\n      - main\n", "    branches:\n      - main\n    paths:\n      - worker/**\n")],
+  "81 paths in deploy-test.yml": [replace(D, "  workflow_call:\n", "  workflow_call:\n    paths:\n      - worker/**\n")],
   "82 paths-ignore in checks-browser.yml": [replace(B, "    paths:\n", "    paths-ignore:\n")],
   "83 a path less in checks-browser.yml": [replace(B, "      - spec/**\n", "")],
   "84 a path more in checks-browser.yml": [replace(B, "      - web/**\n", "      - web/**\n      - docs/**\n")],
@@ -304,7 +320,7 @@ const CHANGES: Record<string, Change[]> = {
   "406 the iOS job with the permissions of the job that comments": [replace(I, "    runs-on: xcode-27\n", `    runs-on: xcode-27\n${COMMENT_PERMISSIONS}`)],
   "413 the job that comments in checks.yml": [replace(C, GO_JOB, `  comment-web:\n    runs-on: ubuntu-24.04\n${COMMENT_PERMISSIONS}    steps:\n      - run: echo hi\n${GO_JOB}`)],
   // The merge queue (#180): checks.yml also runs on merge_group, and nothing else does.
-  "130 deploy-test.yml also on merge_group": [replace(D, "on:\n  push:\n", `on:\n${MERGE_GROUP}  push:\n`)],
+  "130 deploy-test.yml also on merge_group": [replace(D, "on:\n  workflow_call:\n", `on:\n${MERGE_GROUP}  workflow_call:\n`)],
   "135 a job of checks.yml renamed, so the check the ruleset of main requires never reports": [replace(C, GO_JOB, "  golang:\n")],
   "136 a job of checks.yml given a name, which is the name its check reports": [replace(C, GO_JOB, `${GO_JOB}    name: Go\n`)],
   // The typescript check in parts (#1070): every part runs, each its own share, and the check passes only when all did.
@@ -335,8 +351,8 @@ const CHANGES: Record<string, Change[]> = {
   "325 the studio's upload bundling again": [replace(S, " --no-bundle --config wrangler.jsonc", " --config wrangler.jsonc")],
   "326 the studio's upload reading a .env file of the checkout": [replace(S, " --experimental-provision=false --env-file=/dev/null", " --experimental-provision=false")],
   "327 the studio's wrangler installed with install scripts": [replace(S, "--ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-studio", "--filter iamreal-studio")],
-  "328 the studio deployed by a pull request": [replace(S, "on:\n  push:\n    branches:\n      - main\n", "on:\n  pull_request:\n")],
-  "329 the studio deployed by hand, from any branch": [replace(S, "on:\n  push:\n", "on:\n  workflow_dispatch:\n  push:\n")],
+  "328 the studio deployed by a pull request": [replace(S, "on:\n  workflow_call:\n", "on:\n  pull_request:\n")],
+  "329 the studio deployed by hand, from any branch": [replace(S, "on:\n  workflow_call:\n", "on:\n  workflow_dispatch:\n  workflow_call:\n")],
   "330 the studio's deploy allowed to restore caches": [replace(S, "cache-mode: none\n", "cache-mode: read\n")],
   "331 the studio's deploy sharing the back end's concurrency group": [replace(S, "  group: deploy-studio-test\n", "  group: deploy-test\n")],
   "332 the studio's deploy job without the build job": [replace(S, "  deploy:\n    needs: build\n", "  deploy:\n")],
@@ -1004,14 +1020,13 @@ for (const [job, output] of Object.entries(GATED_JOBS)) {
   }
 }
 
-test("checks.yml compares the endpoints of the event and gives every check its path decision (#1379)", () => {
+test("checks.yml compares PR endpoints and gives every check its decision (#1379, #1652)", () => {
   const changes = jobsOf(C)[CHANGES_JOB]!;
   assert.equal(changes["continue-on-error"], undefined);
   const env = changes.env as Record<string, Yaml>;
   assert.equal(env.EVENT_NAME, "${{ inputs.candidate && 'candidate' || github.event_name }}");
-  assert.equal(env.BASE_SHA, "${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}");
-  assert.equal(env.HEAD_SHA, "${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}");
-  assert.equal(env.MERGE_GROUP_PATH_EXEMPTIONS, "");
+  assert.equal(env.BASE_SHA, "${{ github.event.pull_request.base.sha }}");
+  assert.equal(env.HEAD_SHA, "${{ github.event.pull_request.head.sha }}");
   assert.deepEqual(changes.outputs, Object.fromEntries(["backoffice", "backoffice-web", ...REQUIRED_CHECKS].map((check) => [check, `\${{ steps.paths.outputs.${check} }}`])));
   const [checkout, , paths] = changes.steps as Record<string, Yaml>[];
   assert.equal(checkout!.uses, `actions/checkout@${ACTIONS["actions/checkout"]!.sha}`);
@@ -1765,15 +1780,15 @@ test("only the Android build jobs use the native input caches, and only cache-an
   }
 });
 
-test("Android native cache keys track shared workflow inputs and local witness headers (#1379)", (t) => {
+test("Android native keys follow the build inputs, independent of workflow edits (#1658)", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "iamreal-android-native-keys-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const workflowInputs = ["checks.yml", "android-flow.yml", "cache.yml", "gradle-retry.sh"]
+  const workflows = ["checks.yml", "android-flow.yml", "cache.yml", "gradle-retry.sh"]
     .map((name) => `.github/workflows/${name}`);
   const inputs = [
     "android/native-cache.py", "android/build-native.sh", "android/app/build.gradle.kts",
     "android/install-ci-host-deps.sh", "circuits/sha256.sh", "circuits/card-proof/witness-cpp.sha256",
-    "device-core/prover/native", ...workflowInputs,
+    "device-core/prover/native", ...workflows,
   ];
   for (const input of inputs) {
     const destination = join(dir, input);
@@ -1790,7 +1805,12 @@ test("Android native cache keys track shared workflow inputs and local witness h
   };
   const before = keys();
   assert.deepEqual(Object.keys(before), ["gmp-arm64-v8a", "witness-arm64-v8a", "gmp-x86_64", "witness-x86_64"]);
-  for (const input of workflowInputs) {
+  for (const input of workflows) {
+    writeFileSync(join(dir, input), "# Unrelated CI change\n", { flag: "a" });
+    assert.deepEqual(keys(), before, input);
+  }
+  for (const input of ["android/build-native.sh", "android/app/build.gradle.kts", "android/install-ci-host-deps.sh",
+    "ndk/source.properties", "device-core/prover/native/build-gmp.sh"]) {
     const file = join(dir, input);
     const original = readFileSync(file, "utf8");
     writeFileSync(file, original + "\n# Changed build environment\n");
@@ -1809,7 +1829,7 @@ test("Android native cache keys track shared workflow inputs and local witness h
   }
 });
 
-test("Android native builds bypass reading and staging caches when the Gradle step sets CFLAGS (#1379)", (t) => {
+test("Android native cache builds isolate the environment and bypass the cache for explicit flags (#1379, #1658)", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "iamreal-android-native-env-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const script = "android/build-native.sh";
@@ -1825,6 +1845,8 @@ test("Android native builds bypass reading and staging caches when the Gradle st
   write(join(dir, "device-core/prover/native/build.sh"), [
     "#!/bin/sh",
     "set -eu",
+    'printf "GMP source: %s\\n" "${GMP_SOURCE_ARCHIVE-unset}"',
+    'printf "Inherited: %s\\n" "${CI_PROBE-unset}"',
     'printf "GMP input: %s\\n" "${IAMREAL_PREBUILT_GMP_DIR:-}"',
     'printf "Witness input: %s\\n" "${IAMREAL_PREBUILT_WITNESS:-}"',
     'mkdir "$2"',
@@ -1844,20 +1866,27 @@ test("Android native builds bypass reading and staging caches when the Gradle st
   const run = (env: Record<string, string>) => execFileSync("sh", [script, "arm64-v8a", "29", "output"], {
     cwd: dir,
     encoding: "utf8",
-    env: { PATH: join(dir, "bin") + ":" + (process.env.PATH ?? ""), ANDROID_NDK_ROOT: ndk, ...env },
+    env: { PATH: join(dir, "bin") + ":" + (process.env.PATH ?? ""), ANDROID_NDK_ROOT: ndk, CI_PROBE: "outer", ...env },
   });
   const cold = run({});
+  assert.match(cold, /^Inherited: outer$/m);
   assert.match(cold, /^GMP input: $/m);
   assert.match(cold, /^Witness input: $/m);
   assert.match(cold, /^Cargo tools: unset,unset,unset,unset$/m);
   const cacheEnv = { IAMREAL_ANDROID_NATIVE_INPUTS: prepared, IAMREAL_ANDROID_NATIVE_CACHE_STAGE: join(dir, "stage") };
+  const writer = run({ IAMREAL_ANDROID_NATIVE_CACHE_STAGE: join(dir, "stage"), GMP_SOURCE_ARCHIVE: "local.tar.xz" });
+  assert.match(writer, /^GMP source: local.tar.xz$/m);
+  assert.match(writer, /^Inherited: unset$/m);
+  assert.match(writer, /^Staged inputs$/m);
   const warm = run(cacheEnv);
+  assert.match(warm, /^Inherited: unset$/m);
   assert.ok(warm.includes(`GMP input: ${join(prepared, "arm64-v8a/gmp")}`));
   assert.ok(warm.includes(`Witness input: ${join(prepared, "arm64-v8a/witness/libiamreal_witness.a")}`));
   assert.match(warm, /^Staged inputs$/m);
   for (const CFLAGS of ["-O0", ""]) {
     const output = run({ ...cacheEnv, CFLAGS });
     assert.match(output, /bypassing the native cache because CFLAGS is set/);
+    assert.match(output, /^Inherited: outer$/m);
     assert.match(output, /^GMP input: $/m);
     assert.match(output, /^Witness input: $/m);
     assert.doesNotMatch(output, /^Staged inputs$/m);
@@ -3666,7 +3695,7 @@ function listsOfTheChangesJob(file: string = C, checks: readonly string[] = REQU
   return lists;
 }
 
-test("changed-paths.sh uses the checks' path lists for both pull requests and merge groups", (t) => {
+test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and runs every candidate check (#1652)", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "iamreal-changed-paths-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const gitEnv = {
@@ -3718,26 +3747,31 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     mkdirSync(dirname(join(repo, to)), { recursive: true });
     renameSync(join(repo, from), join(repo, to));
   };
-  // Each case gives the operations, the PR checks, and the merge group checks if they differ.
-  const cases: [string, Op[], string[], string[]?][] = [
-    ["documents only", ["docs/b.md", "README.md", "docs/adr/0001-x.md", "CONTRIBUTING.md"], [], ALL],
+  // No diff or path lists are needed for a merge group.
+  const queued = run({ EVENT_NAME: "merge_group" }, { CHECKS: ALL.join(" ") });
+  assert.equal(queued.status, 0, queued.log);
+  assert.deepEqual(queued.outputs, every("false"));
+
+  // Each case gives the operations and the PR checks.
+  const cases: [string, Op[], string[]][] = [
+    ["documents only", ["docs/b.md", "README.md", "docs/adr/0001-x.md", "CONTRIBUTING.md"], []],
     ["the GitHub PR template", [".github/pull_request_template.md"], ["typescript"]],
     ...["README.md", "readme", "ReadMe.rst"].map((file): [string, Op[], string[]] => [
       `a GitHub front-page override named ${file}`, [`.github/${file}`], ["typescript"],
     ]),
     ["the workflows' README and the files of docs/ it lists, whose index worker/'s tests read", [".github/docs/README.md", ".github/docs/caches.md"], ["typescript"]],
     ["a new document that the workflow index must list", [".github/docs/new.md"], ["typescript"]],
-    ["a document whose name has a space and characters outside ASCII", ["docs/文件 說明.md"], [], ALL],
+    ["a document whose name has a space and characters outside ASCII", ["docs/文件 說明.md"], []],
     ["a vector whose name has a space and characters outside ASCII", ["spec/vectors/文 件.json"], ALL],
     ["go.mod", ["go.mod"], ALL],
     ["a Go file at the root", ["new.go"], ["go", "typescript"]],
     ["a Go file in a previously unlisted directory", ["docs/review/new.go"], ["go", "typescript"]],
-    ["the legacy Cargo config at the root", [".cargo/config"], [], ALL],
-    ["a Go vendor manifest", ["vendor/modules.txt"], [], ALL],
-    ["a Cargo workspace at the root", ["Cargo.toml"], [], ALL],
+    ["the legacy Cargo config at the root", [".cargo/config"], []],
+    ["a Go vendor manifest", ["vendor/modules.txt"], []],
+    ["a Cargo workspace at the root", ["Cargo.toml"], []],
     ["Git checkout attributes in a subdirectory", ["design/.gitattributes"], ALL],
     ["a nested module that changes which packages Go finds", ["docs/review/go.mod"], ["go"]],
-    ["a non-Go file in that directory", ["docs/review/new.go.md"], [], ALL],
+    ["a non-Go file in that directory", ["docs/review/new.go.md"], []],
     ["a go.mod that is not the root's", ["docs/go.mod"], ["go"]],
     ["the lockfile", ["pnpm-lock.yaml"], ALL],
     ["the workflow", [".github/workflows/checks.yml"], ALL],
@@ -3756,7 +3790,7 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     ["the proof log's publication", ["worker/src/proof-log.ts"], ["go", "typescript"]],
     ["an admin change with shared code", ["worker/src/admin/redactions.ts", "worker/src/index.ts"], ["go", "typescript"]],
     ["a new file in the admin directory", ["worker/src/admin/new.ts"], ["go", "typescript"]],
-    ["studio with an unclassified path", ["studio/src/index.ts", "unknown.md"], ["typescript"], ALL],
+    ["studio with an unclassified path", ["studio/src/index.ts", "unknown.md"], ["typescript"]],
     ["Studio and shared inventory", ["design/screens/studio.md", "design/screens/README.md"], ["typescript"]],
     ["Studio and shared reader", ["web/test/studio-widths.ts", "web/test/screen-list.ts"], ["typescript"]],
     ["another inventory", ["design/screens/studio-extra.md"], ["typescript"]],
@@ -3799,24 +3833,22 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     ["the pinned download script", ["circuits/download.sh"], ["go", "typescript", "device-core", "android"]],
     ["the shared Ubuntu host dependencies installer", ["android/install-ci-host-deps.sh"], ["typescript", "device-core", "android"]],
     ["the circom circuit artifacts", ["circuits/card-proof/artifacts.sha256"], ["go", "typescript", "device-core", "android"]],
-    ["a directory whose name starts like one of a list", ["specs/x.md", "webx/y.ts", "cmd.md"], [], ALL],
-    ["an unclassified file after a known Worker path", ["worker/src/x.ts", "zzz/unclassified.md"], ["go", "typescript"], ALL],
+    ["a directory whose name starts like one of a list", ["specs/x.md", "webx/y.ts", "cmd.md"], []],
+    ["an unclassified file after a known Worker path", ["worker/src/x.ts", "zzz/unclassified.md"], ["go", "typescript"]],
     ["each path is known to a different check", ["clippy.toml", "web/src/x.ts"], ["typescript", "device-core"]],
     ...ROOT_FILES.map((f): [string, Op[], string[]] => [`${f} at the root`, [f], ALL]),
-    ["a package.json and a .cargo/config.toml that are not the root's", ["docs/package.json", "docs/.cargo/config.toml"], [], ALL],
+    ["a package.json and a .cargo/config.toml that are not the root's", ["docs/package.json", "docs/.cargo/config.toml"], []],
     ["nothing", [], []],
   ];
   let head = fork;
-  for (const [what, ops, runs, queueRuns = runs] of cases) {
+  for (const [what, ops, runs] of cases) {
     git("checkout", "--quiet", "--force", "-B", "pr", fork);
     git("clean", "--quiet", "-fd");
     for (const op of ops) typeof op === "string" ? write(op, "changed\n") : op();
     head = ops.length === 0 ? fork : commit(what);
-    for (const [event, eventBase, expected] of [["pull_request", base, runs], ["merge_group", fork, queueRuns]] as const) {
-      const r = run({ EVENT_NAME: event, BASE_SHA: eventBase, HEAD_SHA: head });
-      assert.equal(r.status, 0, `${event}, ${what}: ${r.log}`);
-      assert.deepEqual(r.outputs, Object.fromEntries(ALL.map((c) => [c, String(expected.includes(c))])), `${event}, ${what}: ${r.log}`);
-    }
+    const pr = run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: head });
+    assert.equal(pr.status, 0, `${what}: ${pr.log}`);
+    assert.deepEqual(pr.outputs, Object.fromEntries(ALL.map((c) => [c, String(runs.includes(c))])), `${what}: ${pr.log}`);
     // The rules' own reading of the lists says the same.
     const changed = execFileSync("git", ["diff", "--name-only", "--no-renames", "-z", `${base}...${head}`], { cwd: repo, env: gitEnv, encoding: "utf8" }).split("\0").filter(Boolean);
     assert.deepEqual(
@@ -3839,11 +3871,9 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     git("checkout", "--quiet", "--force", "-B", "pr", fork);
     for (const file of files) write(file, "changed\n");
     const tip = commit(what);
-    for (const [event, from] of [["pull_request", base], ["merge_group", fork]] as const) {
-      const result = run({ EVENT_NAME: event, BASE_SHA: from, HEAD_SHA: tip });
-      assert.equal(result.status, 0, result.log);
-      assert.deepEqual(result.outputs, { ...every("false"), typescript: "true", backoffice: scope, "backoffice-web": String(files.some((file) => file.startsWith("web/"))) }, result.log);
-    }
+    const result = run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: tip });
+    assert.equal(result.status, 0, result.log);
+    assert.deepEqual(result.outputs, { ...every("false"), typescript: "true", backoffice: scope, "backoffice-web": String(files.some((file) => file.startsWith("web/"))) }, result.log);
     assert.deepEqual(run({ EVENT_NAME: "push", BASE_SHA: fork, HEAD_SHA: tip }).outputs, every("true"));
   }
 
@@ -3855,54 +3885,26 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
   write("docs/y\n::add-mask::z.md", "changed\n");
   const oddHead = commit("file names with a new line");
   const oddPR = run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: oddHead });
-  const oddGroup = run({ EVENT_NAME: "merge_group", BASE_SHA: fork, HEAD_SHA: oddHead });
   assert.deepEqual(oddPR.outputs, { go: "true", typescript: "true", "device-core": "true", android: "false" });
-  assert.deepEqual(oddGroup.outputs, every("true"));
-  for (const [odd, path] of [[oddPR, "spec/x"], [oddGroup, "docs/y"]] as const) {
-    assert.equal(odd.status, 0, odd.log);
-    assert.deepEqual(
-      odd.log.split("\n").filter((l) => !/^(go|typescript|device-core|android): (runs|skipped) \(/.test(l) && l !== ""),
-      [],
-      odd.log,
-    );
-    assert.ok(!/[^\x20-\x7e\n]/.test(odd.log) && odd.log.includes(path), odd.log);
-  }
+  assert.equal(oddPR.status, 0, oddPR.log);
+  assert.deepEqual(
+    oddPR.log.split("\n").filter((l) => !/^(go|typescript|device-core|android): (runs|skipped) \(/.test(l) && l !== ""),
+    [],
+    oddPR.log,
+  );
+  assert.ok(!/[^\x20-\x7e\n]/.test(oddPR.log) && oddPR.log.includes("spec/x"), oddPR.log);
   git("checkout", "--quiet", "--force", "-B", "pr", fork);
   git("clean", "--quiet", "-fd");
   head = fork;
 
-  const queue = { EVENT_NAME: "merge_group", BASE_SHA: base };
-  git("checkout", "--quiet", "--force", "-B", "queue", base);
-  write("docs/explicitly-ignored.md", "1\n");
-  const ignoredHead = commit("a single path explicitly ignored by the merge queue");
-  const ignored = run({ ...queue, HEAD_SHA: ignoredHead, MERGE_GROUP_PATH_EXEMPTIONS: "docs/explicitly-ignored.md" });
-  assert.equal(ignored.status, 0, ignored.log);
-  assert.deepEqual(ignored.outputs, every("false"), ignored.log);
-
-  git("checkout", "--quiet", "--force", "-B", "queue", base);
-  write("web/page.ts", "3\n");
-  const webOnly = commit("a PR that changes only the web page");
-  const webGroup = run({ ...queue, HEAD_SHA: webOnly });
-  assert.equal(webGroup.status, 0, webGroup.log);
-  const candidate = { EVENT_NAME: "candidate", BASE_SHA: base, HEAD_SHA: webOnly };
+  // Even with endpoints and both known and unknown paths, the queue skips
+  // all four jobs. Full verification of the same change runs them all.
+  const group = run({ EVENT_NAME: "merge_group", BASE_SHA: base, HEAD_SHA: oddHead });
+  assert.equal(group.status, 0, group.log);
+  assert.deepEqual(group.outputs, every("false"), group.log);
+  const candidate = { EVENT_NAME: "candidate", BASE_SHA: base, HEAD_SHA: oddHead };
   assert.deepEqual(run(candidate).outputs, every("true"));
   assert.deepEqual(run(candidate, listsOfTheChangesJob(I, [IOS_REVERSE_TESTS])).outputs, { [IOS_REVERSE_TESTS]: "true" });
-  assert.deepEqual(webGroup.outputs, { ...every("false"), typescript: "true" }, webGroup.log);
-
-  git("checkout", "--quiet", "--force", "-B", "queue", base);
-  write("android/queued.kt", "1\n");
-  commit("an earlier PR in the merge group changes Android");
-  git("cherry-pick", webOnly);
-  const mixedGroup = run({ ...queue, HEAD_SHA: git("rev-parse", "HEAD") });
-  assert.equal(mixedGroup.status, 0, mixedGroup.log);
-  assert.deepEqual(mixedGroup.outputs, { ...every("false"), typescript: "true", android: "true" }, mixedGroup.log);
-
-  // Exercise a pair with an earlier merge base, so using the PR's three-dot diff would miss the deletion.
-  git("checkout", "--quiet", "--force", "-B", "other", fork);
-  write("web/page.ts", "3\n");
-  const divergentGroup = run({ ...queue, HEAD_SHA: commit("web without the base's Android file") });
-  assert.equal(divergentGroup.status, 0, divergentGroup.log);
-  assert.deepEqual(divergentGroup.outputs, { ...every("false"), typescript: "true", android: "true" }, divergentGroup.log);
 
   // Other events run every check even with no commits to compare.
   assert.deepEqual(run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: head }).outputs, every("false"));
@@ -3984,11 +3986,6 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     ["a base commit that is not there", { ...pr, BASE_SHA: unavailable }],
     ["no base commit", { ...pr, BASE_SHA: "" }],
     ["no head commit", { ...pr, HEAD_SHA: "" }],
-    ["a merge group with neither endpoint", { EVENT_NAME: "merge_group" }],
-    ["a merge group with no base SHA", { ...queue, BASE_SHA: "", HEAD_SHA: webOnly }],
-    ["a merge group with no head SHA", { ...queue, HEAD_SHA: "" }],
-    ["a merge group with an unavailable base commit", { ...queue, BASE_SHA: unavailable, HEAD_SHA: webOnly }],
-    ["a merge group with an unavailable head commit", { ...queue, HEAD_SHA: unavailable }],
     ["no event name", { ...pr, EVENT_NAME: "" }],
     ["a pattern with one star", { ...pr, ANDROID_PATHS: "android/** web/*.ts" }],
     ["a pattern with ** in the middle", { ...pr, GO_PATHS: "cmd/**/x.go" }],

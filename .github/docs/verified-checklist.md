@@ -1,13 +1,13 @@
 ## 主線完整驗證清單（#1597）
 
-[主線驗證](https://github.com/iamreal-tw/iamreal/issues/1596)在一輪內核對提交 S。新入口先獨立跑完一次完整驗證，再由 [#1606](https://github.com/iamreal-tw/iamreal/issues/1606) 切換兩站。預備輪不取得部署資格。
+[主線驗證](https://github.com/iamreal-tw/iamreal/issues/1596)在一輪內核對提交 S。[切換兩站](https://github.com/iamreal-tw/iamreal/issues/1606)時，以主線第一父系上首次加入兩站配對入口的提交為啟用界線。之前的演練與預備輪不取得部署資格。
 
 ### 哪些情況要跑
 
 | 場合 | 判斷方式 |
 |---|---|
 | PR | 四項必要檢查依 PR 和共同祖先的差異決定。瀏覽器、iOS、Android 完整過卡和電路各有自己的路徑條件。電路命中就獨立冷重建 |
-| 合併佇列 | 四項必要檢查看[整組改動](merge-queue.md)，不沿用單張 PR 的判斷 |
+| 合併佇列 | 只跑 [`changes`](merge-queue.md)，四項必要檢查依條件跳過，不提供完整驗證證據 |
 | 主線完整驗證 | 固定候選提交 S 的完整 SHA，五項都要成功，電路每輪無快取重建 |
 | Android、iOS 上傳 | 各自要求同一提交的雙平台 [`full-flow`](full-flow.md)。正式 app 另查[該平台上傳過的測試 app](tested-commit.md)。這些條件只用於 app 上傳 |
 
@@ -47,7 +47,7 @@ gh workflow run checks-verified-main.yml --ref main -f failed_run="$FAILED_RUN" 
 
 ### 唯讀回查
 
-以完整 Git 歷史、Python 3 及可讀本庫 Actions 的 GitHub CLI 從受審查的工作樹執行。M 是這次查證的主線上限，S 必須在其第一父系。切換 PR 登記正式工作流程 ID 和啟用界線前，以下查詢一律不放行。舊的手動演練和啟用前的預備輪永不追認。
+以完整 Git 歷史、Python 3 及可讀本庫 Actions 的 GitHub CLI 從受審查的工作樹執行。M 是這次查證的主線上限，S 必須在其第一父系。正式入口與啟用界線由[唯讀查證程式](../workflows/verified_commit.py)指定。啟用檔的新增紀錄必須唯一，移除後重建需重新審查。舊的手動演練和啟用前的預備輪永不追認。
 
 ```sh
 M=$(git rev-parse origin/main)
