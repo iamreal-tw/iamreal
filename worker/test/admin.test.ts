@@ -27,6 +27,7 @@ import { drawn, workspaceData } from "./feedback-workspace.ts";
 import { darkPicture, lightPicture, smallPicture, textChunk } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { START } from "./records.ts";
+import { assertSameBytes } from "./same-bytes.ts";
 
 const ADMIN_ORIGIN = `https://${ADMIN.host}`;
 const SITE = "https://test.iamreal.tw";
@@ -974,7 +975,7 @@ describe("a feedback's screenshots", () => {
       assert.equal(res.headers.get("content-type"), shot.type);
       assert.equal(res.headers.get("x-content-type-options"), "nosniff");
       assert.equal(res.headers.get("content-security-policy"), ADMIN_CSP);
-      assert.deepEqual(new Uint8Array(await res.arrayBuffer()), shot.bytes);
+      assertSameBytes(await res.arrayBuffer(), shot.bytes, shot.type);
     }
     assert.equal((await ask(`/admin/feedback/${name}/screenshots/3`)).status, 404, "one that is not there");
   });
@@ -1483,7 +1484,7 @@ describe("the pages of faces", () => {
     assert.deepEqual({ ...face, sha256: "", listedAt: "" }, { code: "from-form", name: "<b>台灣黑熊</b>", credit: "某某 & 某某", creditUrl: "https://example.com/?a=1&b=2", ink: "light", shade: "light", licence: "face-terms", designer: "official", series: null, sha256: "", listedAt: "", unlistedAt: null });
     const picture = await ask("/admin/faces/from-form/picture");
     assert.deepEqual([picture.status, picture.headers.get("content-type")], [200, "image/png"]);
-    assert.ok(Buffer.from(await picture.arrayBuffer()).equals(Buffer.from((await worker.files(facePageCopyKey(face.sha256)))[0]!.bytes)));
+    assertSameBytes(await picture.arrayBuffer(), (await worker.files(facePageCopyKey(face.sha256)))[0]!.bytes);
     assert.equal((await ask("/admin/faces/nobody/picture")).status, 404);
     assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
     assert.doesNotMatch(page, /style=|\son[a-z]+=/i, "no inline style or event handlers");

@@ -5,6 +5,7 @@ import { patrolQueue, resolveConcern, runPatrol } from "../src/admin/face-patrol
 import type { PatrolService, Submission } from "../src/admin/patrol-service.ts";
 import { FACES_KEY, faceKey } from "../src/face-list.ts";
 import { darkPicture } from "./face-pictures.ts";
+import { assertSameBytes } from "./same-bytes.ts";
 
 const time = "2026-12-01T15:59:00Z";
 const designer = "ds-7k2q9fm4";
@@ -61,7 +62,8 @@ test("the service receives exactly the public PNG and two names; a completed ver
   await f.run();
   f.advance(60_000);
   await f.run();
-  assert.deepEqual(f.sent, [{ image: png, name: "黑熊", series: "山林" }]);
+  assert.deepEqual(f.sent.map(({ image: _, ...names }) => names), [{ name: "黑熊", series: "山林" }]);
+  assertSameBytes(f.sent[0]?.image, png, "exactly the public PNG");
   assert.deepEqual([...f.reads].sort(), ["admin/face-patrol.json", FACES_KEY, faceKey(sha256)].sort());
   assert.doesNotMatch([...f.files.values()].join(""), /alice|黑熊|山林/);
 });
