@@ -268,6 +268,9 @@ export function checkAddresses(b: BuildContents): void {
       code = code.replace(literal, '""');
     }
   }
+  // Without the comments: a comment cannot be contacted, and tailwind-merge (design/ui's cn) cites some two hundred
+  // pages of Tailwind's documentation in its own.
+  code = transformSync(code, { minifyWhitespace: true, legalComments: "none" }).code; // whitespace too: esbuild keeps a comment inside an expression otherwise
   assert.deepEqual(
     urlsIn(code),
     [...addressesInCrlReadme(), ...PAGE_ADDRESSES, ...SERVER_REACT_LITERALS, "http://container", "http://container/crl-tree", "http://container/health"].sort(),

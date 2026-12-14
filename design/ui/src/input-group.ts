@@ -13,6 +13,7 @@ export function InputGroup({ className, ...props }: HTMLAttributes<HTMLSpanEleme
     "data-slot": "input-group",
     className: cn(
       "flex min-h-12 min-w-0 flex-1 items-center rounded-md border border-input bg-background px-3",
+      // The focus: the frame turns ink with a glow; in a forced-colors mode, an outline in the system's colour.
       "focus-within:border-ring focus-within:ring-[3px] focus-within:ring-halo focus-within:outline-hidden",
       className,
     ),

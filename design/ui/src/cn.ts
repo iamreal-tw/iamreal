@@ -1,8 +1,8 @@
-/**
- * The classes of an element, the empty ones left out. How classes are
- * joined and how a site's classes override a component's waits on the
- * choice of packages (README.md).
- */
-export function cn(...classes: readonly (string | false | null | undefined)[]): string {
-  return classes.filter(Boolean).join(" ");
+// shadcn/ui's cn: clsx joins the classes, tailwind-merge drops the earlier of
+// two that set the same thing, so a site's class overrides a component's.
+import { type ClassValue, clsx } from "clsx";
+import { twMerge } from "tailwind-merge";
+
+export function cn(...inputs: ClassValue[]): string {
+  return twMerge(clsx(inputs));
 }
