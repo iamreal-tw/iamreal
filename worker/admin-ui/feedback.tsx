@@ -8,7 +8,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { FEEDBACK_COPY as COPY } from "../src/admin/feedback-copy.ts";
-import { type Action, FeedbackWorkspace, IDLE, type Said, type Ui, type WorkspaceData } from "../src/admin/feedback-workspace.tsx";
+import type { WorkspaceData } from "../src/admin/feedback-data.ts";
+import { type Action, FeedbackWorkspace, IDLE, type Said, type Ui } from "../src/admin/feedback-workspace.tsx";
 
 const root = document.querySelector<HTMLElement>("#feedback-workspace")!;
 const singlePane = () => getComputedStyle(root).display !== "grid";

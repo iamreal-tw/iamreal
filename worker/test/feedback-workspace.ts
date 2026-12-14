@@ -6,7 +6,8 @@
 // is shown. What the script does in a browser is web/test/worker-admin.ts's
 // to check.
 import { createElement } from "react";
-import { FeedbackWorkspace, type WorkspaceData } from "../src/admin/feedback-workspace.tsx";
+import type { WorkspaceData } from "../src/admin/feedback-data.ts";
+import { FeedbackWorkspace } from "../src/admin/feedback-workspace.tsx";
 import { fromReact } from "../src/pages/react.ts";
 
 const ENTITIES: Readonly<Record<string, string>> = { "&amp;": "&", "&lt;": "<", "&gt;": ">", "&#34;": '"', "&#39;": "'" };

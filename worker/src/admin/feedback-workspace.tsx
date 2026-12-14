@@ -18,96 +18,7 @@ import { Label } from "iamreal-ui/label.tsx";
 import { RadioGroup, RadioGroupItem } from "iamreal-ui/radio-group.tsx";
 import type { ComponentProps, ReactNode } from "react";
 import { FEEDBACK_COPY as COPY } from "./feedback-copy.ts";
-
-// The states and marks as feedback-store.ts has them; written again here so
-// that the browser's program reads nothing of a module that reads a bucket.
-// pages.ts hands the store's to these, and a store's that differ do not fit.
-const STATES = ["new", "pending", "wontfix", "done"] as const;
-type State = (typeof STATES)[number];
-interface Marks {
-  readonly state: State;
-  readonly issues: readonly number[];
-  readonly replied: boolean;
-}
-
-/** A row of the list. */
-export interface RowData {
-  readonly name: string;
-  /** Its page, opened from the list as it is. */
-  readonly href: string;
-  readonly state: State;
-  /** The opening of its text; null if it was deleted meanwhile. */
-  readonly opening: string | null;
-  /** When it was received, the client, the screenshots and so on, in one line. */
-  readonly facts: string;
-  /** When it was received, in Taiwan, for the name of its box. */
-  readonly received: string;
-}
-
-/** The list as it is shown beside a feedback, or alone. */
-export interface ListData {
-  /** The list's own address: its filter and its page, with no feedback. */
-  readonly address: string;
-  /** What a mark from the list sends of where it is (`show`, and `before` or `after`), so that it is led back there. */
-  readonly where: Readonly<Record<string, string>>;
-  readonly filters: readonly { readonly name: string; readonly href: string; readonly current: boolean }[];
-  /** The line that says what was just marked. */
-  readonly marked: string | null;
-  /** The filter and how many it has. */
-  readonly count: string;
-  /** Null if the list could not be read. */
-  readonly rows: readonly RowData[] | null;
-  /** The address to read it again. */
-  readonly retry: string;
-  readonly first: string | null;
-  readonly next: string | null;
-  /** The feedback shown beside it. */
-  readonly selected: string | null;
-}
-
-/** The face a feedback is about, and the other feedback on the same face. */
-export interface ReportData {
-  /** Undefined when the face list could not be read, null when the code is not in it. */
-  readonly face: { readonly href: string; readonly name: string; readonly listed: boolean } | null | undefined;
-  /** Null when they could not be read. */
-  /** Each one's link, its words, and what follows the link: its state, and whether it says the same. */
-  readonly related: readonly { readonly href: string; readonly label: string; readonly after: string }[] | null;
-  readonly next: string | null;
-  readonly retry: string;
-}
-
-/** One feedback. */
-export interface CaseData {
-  readonly kind: "case";
-  readonly name: string;
-  readonly back: { readonly href: string; readonly label: string };
-  readonly before: string | null;
-  readonly after: string | null;
-  readonly title: string;
-  readonly marks: Marks;
-  /** When it is deleted, and whether it is in the filter. */
-  readonly due: readonly string[];
-  readonly message: string;
-  readonly email: string | null;
-  readonly device: readonly (readonly [string, string])[];
-  /** The numbers of its screenshots. */
-  readonly screenshots: readonly number[];
-  readonly report: ReportData | null;
-}
-
-/** A feedback that could not be read. */
-export interface UnavailableData {
-  readonly kind: "unavailable";
-  readonly name: string;
-  readonly back: string;
-  readonly retry: string;
-}
-
-export interface WorkspaceData {
-  readonly list: ListData;
-  readonly detail: CaseData | UnavailableData | null;
-  readonly stateNames: Readonly<Record<State, string>>;
-}
+import { type CaseData, type ListData, type Marks, type ReportData, STATES, type State, type UnavailableData, type WorkspaceData } from "./feedback-data.ts";
 
 /** A line the workspace says, with a button that does something about it. */
 export interface Said {
@@ -231,12 +142,10 @@ function List({ list, names, ui, act }: { list: ListData; names: WorkspaceData["
   </section>;
 }
 
-const issueLink = (n: number) => <a key={n} href={`https://github.com/iamreal-tw/iamreal/issues/${n}`}>#{n}</a>;
-
-function MarksLine({ marks, names }: { marks: Marks; names: WorkspaceData["stateNames"] }) {
+function MarksLine({ marks, issues, names }: { marks: Marks; issues: CaseData["issues"]; names: WorkspaceData["stateNames"] }) {
   return <p className="marks">
     <StateLabel state={marks.state} names={names} />
-    {marks.issues.length > 0 && <> · issue {marks.issues.map((n, i) => <span key={n}>{i > 0 && " "}{issueLink(n)}</span>)}</>}
+    {issues.length > 0 && <> · issue {issues.map(({ n, href }, i) => <span key={n}>{i > 0 && " "}<a href={href}>#{n}</a></span>)}</>}
     {marks.replied && " · 已回覆"}
   </p>;
 }
@@ -268,7 +177,7 @@ function Case({ data, names, ui, act, onDraft }: { data: CaseData; names: Worksp
     </nav>
     <div className="head">
       <h2 id="feedback-case" tabIndex={-1}>{data.title}</h2>
-      <MarksLine marks={data.marks} names={names} />
+      <MarksLine marks={data.marks} issues={data.issues} names={names} />
       {data.due.map(line => <p key={line} className="due">{line}</p>)}
       <p className="case-number"><span>{COPY.caseNumber} <code className="name">{data.name}</code></span>{" "}
         <Button id="copy-feedback" type="button" size="sm" className={WIDE} disabled={ui.busy} onClick={() => act({ type: "copy" })}>{COPY.copy}</Button></p>

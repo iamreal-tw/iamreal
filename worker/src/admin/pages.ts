@@ -27,7 +27,7 @@ import { FEEDBACK_KEPT_DAYS } from "../feedback.ts";
 import { type CardProofs, type Frame, layout, readTime, receivedReviewTime, reviewAddress, reviewCount } from "./frame.tsx";
 import { type Glance, type Listed, type Marks, type RelatedReports, STATES, type State, type Stored, receivedOf } from "./feedback-store.ts";
 import { FEEDBACK_COPY as COPY } from "./feedback-copy.ts";
-import type { ListData, ReportData, WorkspaceData } from "./feedback-workspace.tsx";
+import type { ListData, ReportData, WorkspaceData } from "./feedback-data.ts";
 import { taiwanDate, taiwanTime, taiwanTimeWithZone } from "./time.ts";
 import { type Around, type FeedbackCursor, DEFAULT_FILTER, FILTERS, OVERVIEW, STATE_NAMES, type View, feedbackAddress, feedbackListAddress, viewAddress, viewOf } from "./views.ts";
 
@@ -255,6 +255,7 @@ export function feedbackPage(frame: Frame, name: string, f: Stored, view: View, 
       before: step(around.before), after: step(around.after),
       title: `${taiwanTimeWithZone(f.received)} 收到的回饋`,
       marks: f.marks,
+      issues: f.marks.issues.map((n) => ({ n, href: `https://github.com/iamreal-tw/iamreal/issues/${n}` })),
       due: [...due, ...(list.filter.states.includes(f.marks.state) ? [] : [COPY.outsideFilter])],
       message: f.message, email: f.email,
       device: DEVICE_FIELD_NAMES.flatMap(([field, label]) => {
