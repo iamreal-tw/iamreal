@@ -12,7 +12,7 @@ import { page } from "./browser.ts";
 import { today } from "./days.ts";
 import { componentCount, cardStateCount, recordCount } from "./counts.ts";
 import { waitStep, step1Links, whereText, stepLine, buttonTexts, open, blockedClick, noLinkOut, buttons, messageText } from "./screen.ts";
-import { items, READ_KEYS, readListShown, readCard, listsSeen, listInOrder, confirmPin, pinGone, lastCardProofGone } from "./steps.ts";
+import { items, READ_KEYS, readListShown, readCard, listsSeen, listInOrder, confirmPin, pinGone, pinFieldEmpty, reactKept, lastCardProofGone } from "./steps.ts";
 import { type AccountsSeen, waitAccounts, type RowSeen, type ConfirmSeen, waitDoneOrMessage, AFTER_SUBMISSION } from "./accounts.ts";
 import { screenshot } from "./screenshots.ts";
 import { intercept } from "./intercept.ts";
@@ -98,6 +98,8 @@ export async function toAccounts(o: { wrongPinFirst?: boolean; blockClicks?: boo
   check((await page.text("[data-card-read]")) === [C.pin.card_read, "測試用戶", C.pin.name_note].join("\n"), `step 3: the name, and that it stays here: ${JSON.stringify(await page.text("[data-card-read]"))}`);
   // The test build knows two platforms (test-example too): step 3 does not name one (pinView, ui.test.ts has the one platform).
   for (const s of [C.pin.purpose, C.app_sign.stays]) check(s3.includes(s), `step 3, next to the PIN field: "${s}"`);
+  // What React keeps is read (foundOnPage looks there for the PIN and the name): the name it draws on step 3 is in it.
+  check((await reactKept()).some((t) => t.includes("測試用戶")), "step 3: React's tree is read, and holds the name it draws");
   await noLinkOut("step 3");
   if (o.screenshots) await screenshot(`${o.screenshots}-3-pin`);
   if (o.wrongPinFirst) {
@@ -126,6 +128,7 @@ export async function toAccounts(o: { wrongPinFirst?: boolean; blockClicks?: boo
     await page.eval(`document.querySelector('#pin').focus()`);
     await page.send("Input.insertText", { text: PIN });
     await blockedClick(C.pin.confirm_card, "blocked window, confirming the card", { pinCleared: true });
+    check(await pinFieldEmpty(), "blocked window: the PIN field is empty, and so is React's note of what it holds");
     check(await pinGone(), "blocked window: the PIN field is empty, the PIN nowhere");
     check(await page.eval<boolean>(`document.querySelector('#pin') !== null`), "blocked window: still step 3");
   }

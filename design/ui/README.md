@@ -15,7 +15,7 @@ pnpm --dir design/ui test
 
 只跑一個檔：`node --experimental-strip-types --import ./jsx.ts --test test/<檔>.test.ts`；在 `worker/` 是 `--import iamreal-ui/jsx.ts`。
 
-各站各自打包這裡的程式，這個目錄本身不建置。主站的訪客頁在伺服器上用 React 輸出 HTML（`worker/src/pages/react.ts`），不送 React 到瀏覽器。元件用到的 Tailwind class 由 `worker/scripts/ui-css.ts` 編進 `worker/site/pages.css` 最後的一段；改了元件的 class 之後，在 `worker/` 跑一次這支程式，和元件一起提交。
+各站各自打包這裡的程式，這個目錄本身不建置。主站的訪客頁在伺服器上用 React 輸出 HTML（`worker/src/pages/react.ts`），不送 React 到瀏覽器。元件用到的 Tailwind class 由 `worker/scripts/ui-css.ts` 編進 `worker/site/pages.css` 最後的一段；改了元件的 class 之後，在 `worker/` 跑一次這支程式，和元件一起提交。網頁的過卡頁在瀏覽器裡用 React 畫，它的建置（`web/vite.config.ts` 的 `sharedComponentsCss`）用同樣的找法在每次建置時編這些 class，不必另外提交。
 
 ## 程式裡讀不出來的事
 

@@ -24,11 +24,11 @@ export function append(parent: Node, ...children: Child[]): void {
 }
 
 /** Placeholders whose values are codes, shown in a code font. */
-const CODE_PLACEHOLDERS = new Set(["code", "short_id"]);
+export const CODE_PLACEHOLDERS = new Set(["code", "short_id"]);
 /** Placeholders whose values are accounts, shown in the accounts' typeface. */
-const ACCOUNT_PLACEHOLDERS = new Set(["account", "last_declared"]);
+export const ACCOUNT_PLACEHOLDERS = new Set(["account", "last_declared"]);
 /** Placeholders whose values are words to heed, in bold ink (app_sign.cannot_delete, design/copy/card-proof.md step 5). */
-const EMPHASIS_PLACEHOLDERS = new Set(["cannot_delete"]);
+export const EMPHASIS_PLACEHOLDERS = new Set(["cannot_delete"]);
 
 /** A sentence of the copy with its values; codes in <code>, accounts in <span class="acct">, words to heed in <strong>. */
 export function sentence(template: string, values: Values = {}): DocumentFragment {

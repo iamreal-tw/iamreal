@@ -4,7 +4,7 @@ import type { Page } from "../cdp.ts";
 import { C } from "./copy.ts";
 import { check } from "./run.ts";
 
-export const step = (name: string) => `document.querySelector('[data-step="${name}"]')`;
+export const step = (name: string) => `(document.querySelector('[data-step="${name}"]') !== null)`;
 
 /**
  * The screens whose header is one link to the home page, as on the visitor pages: the choice of a way and step 1,

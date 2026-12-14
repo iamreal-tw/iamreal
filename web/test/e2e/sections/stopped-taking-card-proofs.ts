@@ -33,7 +33,7 @@ await tryStep("card proofs stopped: step 1 says so before a card is read; stoppe
     await setPaused(true);
     const reads = componentCount();
     await open();
-    await page.waitFor(`document.querySelector('[data-paused]') || null`, "step 1 says card proofs are stopped", 15_000);
+    await page.waitFor(`document.querySelector('[data-paused]') !== null`, "step 1 says card proofs are stopped", 15_000);
     check((await page.text("[data-paused]")) === ordinaryPause, `step 1, stopped: "${await page.text("[data-paused]")}"`);
     check(!(await buttonTexts()).includes(C.common.next), `step 1, stopped: no 下一步 ${JSON.stringify(await buttonTexts())}`);
     check(componentCount() === reads, "step 1, stopped: nothing asked of the component");
@@ -41,7 +41,7 @@ await tryStep("card proofs stopped: step 1 says so before a card is read; stoppe
 
     await setPaused("proof_untrusted");
     await open();
-    await page.waitFor(`document.querySelector('[data-paused]') || null`, "step 1 says existing proofs may be affected", 15_000);
+    await page.waitFor(`document.querySelector('[data-paused]') !== null`, "step 1 says existing proofs may be affected", 15_000);
     check((await page.text("[data-paused]")) === proofIncident, "step 1 shows the proof incident sentence");
     check(!(await buttonTexts()).includes(C.common.next) && componentCount() === reads, "proof incident: no 下一步 and no component request");
     await screenshot("paused-1-before-proof-untrusted");
@@ -53,7 +53,7 @@ await tryStep("card proofs stopped: step 1 says so before a card is read; stoppe
     check(!(await page.eval<boolean>(`!!document.querySelector('[data-paused]')`)), "step 1, taken: no sentence of a stop");
     await setPaused("proof_untrusted");
     await page.clickButton(C.common.next);
-    await page.waitFor(`document.querySelector('[data-paused]') || null`, "step 1 says card proofs are stopped, after 下一步", 15_000);
+    await page.waitFor(`document.querySelector('[data-paused]') !== null`, "step 1 says card proofs are stopped, after 下一步", 15_000);
     check((await page.text("[data-paused]")) === proofIncident, "the marked config also shows the proof incident sentence");
     check((await page.eval<string>(`document.querySelector('[data-step]')?.dataset.step`)) === "before" && componentCount() === reads, "下一步 pressed, stopped by then: still step 1, nothing asked of the component");
 

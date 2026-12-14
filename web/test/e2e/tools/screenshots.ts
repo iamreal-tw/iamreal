@@ -8,6 +8,11 @@ import { page } from "./browser.ts";
 
 const screens = join(out, "screens");
 mkdirSync(screens);
+/**
+ * With IAMREAL_SCREENS_PHONE=1, each screen is also taken at a phone's width, as `<name>-390.png`: to compare a
+ * change's screens before and after it on a phone too (not in design/screens/, and not in CI).
+ */
+const ALSO_PHONE = process.env.IAMREAL_SCREENS_PHONE === "1";
 /** The whole page, as tall as it is. */
 export async function screenshot(name: string, p: Page = page): Promise<void> {
   // No scroll bar: the page as wide as the window (design/screens/: 1280px on a desktop). The mouse off every button.
@@ -15,6 +20,12 @@ export async function screenshot(name: string, p: Page = page): Promise<void> {
   await p.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 0, y: 0 });
   const file = `${name}.png`;
   writeFileSync(join(screens, file), await p.fullPagePng(file));
+  // Only of the card proof's own page, at its window's size: a section that sizes a page itself takes its own.
+  if (!ALSO_PHONE || p !== page || p.viewportOverridden) return;
+  await p.withViewportOverrides(async (resize) => {
+    await resize(390, 844);
+    writeFileSync(join(screens, `${name}-390.png`), await p.fullPagePng(`${name}-390.png`));
+  });
 }
 
 /**
