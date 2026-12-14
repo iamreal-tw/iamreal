@@ -97,6 +97,7 @@ export function TopicSwitch({ saved, draft, listed, done }: {
       <p>{open ? `確認後，設計師送審和調整題材時，可以選「${name}」。`
         : `確認後，設計師送審和調整題材時，不能再選「${name}」。已在這個分類的 ${listed} 張卡面仍在架上，也留在這個分類。`}</p>
       {(draft.name !== saved.name || draft.description !== saved.description) && <p>設計師看到的是已儲存的名稱和說明。</p>}
+      {!open && <p>已送審並選了這個題材的作品，核准時要改選其他題材。</p>}
     </Check>}
     <Told step={step} />
   </div>;
@@ -148,6 +149,7 @@ export function DefaultFace({ cards, face, done }: { cards: Card[]; face: string
         </div>
         {chosen !== face && <p>{chosen === null ? "確認後，沒有選卡面的島民證明，和所選卡面已下架或禁止使用的島民證明，都改顯示程式繪製的卡面。持卡人原本的選擇不變。"
           : `確認後，沒有選卡面的島民證明，和所選卡面已下架或禁止使用的島民證明，都改顯示「${chosenName}」。持卡人原本的選擇不變。`}</p>}
+        {chosen !== face && <><p>首頁最上方的示意卡也改用這一張。</p><p>公開頁面可能因快取而延遲更新，最長 60 秒。</p></>}
         <div className="buttons">
           <Button {...QUIET} onClick={close}>取消</Button>
           {chosen !== face && <Button {...CONFIRM} id="confirm-default" onClick={change}>確認更換預設卡面</Button>}
@@ -172,6 +174,8 @@ export function SeriesList({ series, done }: { series: Series[]; done: (made: { 
   const stop = (code: string) => { edit(null); requestAnimationFrame(() => triggers.current.get(code)?.focus()); };
   async function save(code: string, wanted: string) {
     if (!isWords(wanted, SERIES_NAME_MOST)) { go({ at: "told", message: SERIES_NAME }); return; }
+    // makeSeries gives back the one of that name, and nameSeries would make two of one name: neither is what was asked.
+    if (series.some(s => s.name === wanted && s.code !== code)) { go({ at: "told", message: "已經有名稱相同的系列。" }); return; }
     go({ at: "busy" });
     const answer = await send<{ result: string; series?: { code: string; name: string } }>("series", { code, name: wanted });
     const made = answer?.status === 200 ? answer.body.series : undefined;
@@ -200,7 +204,7 @@ export function SeriesList({ series, done }: { series: Series[]; done: (made: { 
     <fieldset className="series-list" disabled={step.at === "busy"}>
       {!series.length && <p>目前沒有系列。</p>}
       <ul>{series.map(s => <li key={s.code} data-series={s.code}>
-        <div className="series-name"><span><strong id={`series-name.${s.code}`}>{s.name}</strong><small><code>{s.code}</code> · {s.faces} 張</small></span>
+        <div className="series-name"><span><strong id={`series-name.${s.code}`}>{s.name}</strong><small><code>{s.code}</code> · {s.faces} 張（含已下架）</small></span>
           <Button {...QUIET} ref={b => { triggers.current.set(s.code, b); }} aria-describedby={`series-name.${s.code}`} disabled={editing !== null} onClick={() => start(s.code)}>改名</Button>
         </div>
         {editing === s.code && form(s.code)}

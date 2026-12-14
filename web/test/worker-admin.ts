@@ -830,7 +830,8 @@ try {
   // Closed while the draft is not saved: the faces stay listed and in it, and discarding the draft does not reopen it.
   await renameDraft("候鳥");
   await page.click(topicButton);
-  check((await page.text(".setting-check")).includes(topicCopy[5]!.replace("{分類名稱}", "候鳥類").replace("{張數}", "1")), "closing says the listed faces stay");
+  const closing = await page.text(".setting-check");
+  check(closing.includes(topicCopy[5]!.replace("{分類名稱}", "候鳥類").replace("{張數}", "1")) && closing.includes(topicCopy[13]!), "closing says the listed faces stay and works in review choose again");
   await page.clickButton(topicCopy[8]!);
   await told(topicCopy[10]!.replace("{分類名稱}", "候鳥類"));
   check(!await birdsOpen() && await dirtyWarning(), "a topic is closed while the draft waits");
@@ -846,7 +847,9 @@ try {
   check((await page.text("#other-settings")).includes(apartNote!), "the settings say they leave the draft as it is");
   await page.clickButton(defaultCopy[5]!);
   await page.click('input[name="default-face"][value="more-5"]');
-  check((await page.text(".default-pick")).includes(defaultCopy[7]!.replace("{卡面名稱}", chosen)), "the check says which proofs change");
+  const defaultCheck = await page.text(".default-pick");
+  check(defaultCheck.includes(defaultCopy[7]!.replace("{卡面名稱}", chosen)) && defaultCheck.includes(defaultCopy[14]!) && defaultCheck.includes(defaultCopy[15]!),
+    "the check says which proofs change, that the home page's card does too, and the cache");
   await settingScreens("default-check", ".default-pick");
   await blocked("default");
   await page.click("#confirm-default");
@@ -894,7 +897,15 @@ try {
   await page.send("Input.insertText", { text: "測試系列二" });
   await page.clickButton(seriesCopy[8]!);
   await told(seriesCopy[10]!.replace("{系列名稱}", "測試系列二"));
+  // A name another series has is not sent: making it would give that one back, naming one so would make two of a name.
+  const seriesBefore = JSON.stringify((await worker.faces.now()).series);
   await page.click(`[data-series="${testSeries!.code}"] .series-name button`);
+  await focused("the series' name has focus", 'document.activeElement.name === "name"');
+  await page.eval("document.activeElement.select()");
+  await page.send("Input.insertText", { text: "範例的系列" });
+  await page.clickButton(seriesCopy[8]!);
+  await told(seriesCopy[16]!);
+  check(JSON.stringify((await worker.faces.now()).series) === seriesBefore, "a name another series has changes nothing");
   await page.clickButton(cancelLabel!);
   await focused("cancel returns to the series' button", `document.activeElement.closest("[data-series]")?.dataset.series === ${JSON.stringify(testSeries!.code)}`);
   check((await worker.faces.now()).series.find((x) => x.code === testSeries!.code)?.name === "測試系列二" && await dirtyWarning(), "the series is named again and the draft waits");
