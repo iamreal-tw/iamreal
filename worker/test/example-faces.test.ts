@@ -144,7 +144,7 @@ describe("the home page and /why with the list's faces", () => {
     // The first screen's card has the default face, its picture asked for at once; the rest when they are about to be seen.
     assert.ok(section(page, "hero").includes(`<div class="proof-card face-picture ink-dark">\n<img class="face" src="/face-img/${l}.png" alt="">\n<p class="card-name">`));
     const fan = section(page, "tally");
-    const inFan = (at: string): string => new RegExp(`<div class="${at}">\n(<div class="proof-card[\\s\\S]*?)<p class="card-name">`).exec(fan)![1]!;
+    const inFan = (at: string): string => new RegExp(`<div class="${at}">(<div class="proof-card[\\s\\S]*?)<p class="card-name">`).exec(fan)![1]!;
     assert.equal(inFan("left"), `<div class="proof-card face-picture ink-light">\n<img class="face" loading="lazy" src="/face-img/${d}.png" alt="">\n<div class="shade"></div>\n`);
     assert.equal(inFan("front"), `<div class="proof-card face-picture ink-dark">\n<img class="face" loading="lazy" src="/face-img/${l}.png" alt="">\n`, "ink words: no shade, though the face is set to have one");
     assert.equal(inFan("right"), `<div class="proof-card face-picture ink-dark">\n<img class="face" loading="lazy" src="/face-img/${l}.png" alt="">\n`, "island-gold is not listed: the default face, which has no shade");

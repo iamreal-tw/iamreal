@@ -11,7 +11,7 @@
 // which the designers' studio links to (design/copy/studio.md), are in those
 // sections' files. Every page's foot links here (home.md, 頁尾), and so do the
 // apps' settings (design/copy/app.md).
-import { Html, html } from "./html.ts";
+import { Fragment, type ReactNode } from "react";
 import type { Document } from "./layout.ts";
 import { OPENING, TITLE } from "./privacy/01-opening.ts";
 import { SUMMARY } from "./privacy/02-summary.ts";
@@ -30,6 +30,7 @@ import { RETENTION } from "./privacy/14-retention.ts";
 import { YOUR_RIGHTS } from "./privacy/15-your-rights.ts";
 import { DESIGNERS } from "./privacy/16-designers.ts";
 import type { Section } from "./privacy/section.ts";
+import { fromReact } from "./react.ts";
 
 /** The day of the last change of any section: the line of design/copy/privacy/README.md, 最後修改. */
 const UPDATED = "最後修改：2026-12-13";
@@ -54,8 +55,8 @@ const SECTIONS: readonly Section[] = [
 ];
 
 /** `text`, each of `links`' words where it appears a link. */
-function linked(text: string, links: Readonly<Record<string, string>>): Html {
-  const pieces: Html[] = [];
+function linked(text: string, links: Readonly<Record<string, string>>): ReactNode[] {
+  const pieces: ReactNode[] = [];
   let rest = text;
   for (;;) {
     let first: { at: number; words: string } | null = null;
@@ -64,29 +65,29 @@ function linked(text: string, links: Readonly<Record<string, string>>): Html {
       if (at >= 0 && (first === null || at < first.at)) first = { at, words };
     }
     if (first === null) break;
-    pieces.push(html`${rest.slice(0, first.at)}<a href="${links[first.words]!}">${first.words}</a>`);
+    pieces.push(rest.slice(0, first.at), <a key={pieces.length} href={links[first.words]!}>{first.words}</a>);
     rest = rest.slice(first.at + first.words.length);
   }
-  pieces.push(html`${rest}`);
-  return new Html(pieces.map((p) => p.text).join(""));
+  pieces.push(rest);
+  return pieces;
 }
 
 /** A point whose first sentence is in bold. */
-function boldFirst(text: string, links: Readonly<Record<string, string>>): Html {
+function boldFirst(text: string, links: Readonly<Record<string, string>>): ReactNode {
   const end = text.indexOf("。") + 1;
-  return end <= 0 ? html`<strong>${linked(text, links)}</strong>` : html`<strong>${linked(text.slice(0, end), links)}</strong>${linked(text.slice(end), links)}`;
+  return end <= 0 ? <strong>{linked(text, links)}</strong> : <><strong>{linked(text.slice(0, end), links)}</strong>{linked(text.slice(end), links)}</>;
 }
 
 /**
  * The paragraphs of a section: a paragraph whose lines all start with · is items of a list, and lists that follow one another
  * are one list; another paragraph's lines are lines of one paragraph.
  */
-function body({ paragraphs, links = {}, boldPoints = false, boldFrom }: Omit<Section, "heading" | "id">): Html {
-  const out: Html[] = [];
-  let items: Html[] = [];
+function Body({ paragraphs, links = {}, boldPoints = false, boldFrom }: Omit<Section, "heading" | "id">): ReactNode {
+  const out: ReactNode[] = [];
+  let items: ReactNode[] = [];
   let bold = boldPoints;
   const endList = (): void => {
-    if (items.length > 0) out.push(html`<ul class="dots">\n${items}\n</ul>`);
+    if (items.length > 0) out.push(<ul key={out.length} className="dots">{items}</ul>);
     items = [];
   };
   for (const p of paragraphs) {
@@ -94,31 +95,36 @@ function body({ paragraphs, links = {}, boldPoints = false, boldFrom }: Omit<Sec
     if (lines.every((l) => l.startsWith("· "))) {
       for (const l of lines) {
         const text = l.slice(2);
-        items.push(html`<li>${bold ? boldFirst(text, links) : linked(text, links)}</li>`);
+        items.push(<li key={items.length}>{bold ? boldFirst(text, links) : linked(text, links)}</li>);
       }
       continue;
     }
     endList();
     if (p === boldFrom) {
-      out.push(html`<p><strong>${p}</strong></p>`);
+      out.push(<p key={out.length}><strong>{p}</strong></p>);
       bold = true;
       continue;
     }
-    out.push(html`<p>${new Html(lines.map((l) => linked(l, links).text).join("<br>\n"))}</p>`);
+    out.push(<p key={out.length}>{lines.map((l, i) => <Fragment key={i}>{i > 0 ? <br /> : null}{linked(l, links)}</Fragment>)}</p>);
   }
   endList();
-  return html`${out}`;
+  return out;
 }
 
-export function privacyPage(): Document {
-  const content = html`<section class="intro">
-<h1 class="title">${TITLE}</h1>
-<p class="small">${UPDATED}</p>
-${body({ paragraphs: OPENING })}
-</section>
-${SECTIONS.map((s) => html`<section class="part">
-<h2${s.id === undefined ? new Html("") : html` id="${s.id}"`}>${s.heading}</h2>
-${body(s)}
-</section>`)}`;
+export async function privacyPage(): Promise<Document> {
+  const content = await fromReact(
+    <>
+      <section className="intro">
+        <h1 className="title">{TITLE}</h1>
+        <p className="small">{UPDATED}</p>
+        <Body paragraphs={OPENING} />
+      </section>
+      {SECTIONS.map((s) =>
+        <section key={s.heading} className="part">
+          <h2 id={s.id}>{s.heading}</h2>
+          <Body {...s} />
+        </section>)}
+    </>,
+  );
   return { title: TITLE, kind: "privacy", content };
 }

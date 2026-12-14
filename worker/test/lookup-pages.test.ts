@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { runInNewContext } from "node:vm";
+import { buttonVariants } from "iamreal-ui/button.tsx";
 import { parseDay } from "iamreal-protocol/date.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { WORKER_DIR } from "./build.ts";
@@ -472,11 +473,11 @@ describe("the proof log page", () => {
     noAccounts(page, "@a51", "@a02");
     // 更多 goes to the list of the next page, not to its top, and has the words its script says (site/more.js); the latest page has no way back to itself.
     const [waiting, failed, added, latest] = [0, 1, 2, 3].map((n) => block("proof-log-page.md", "更多", n).join("\n"));
-    const link = (after: number): string => `<p class="more"><a href="/proof-log?after=${after}#list" data-waiting="${waiting}" data-failed="${failed}" data-added="${added!.replace("50", "{n}")}">更多</a></p>\n<p class="said" role="status"></p>`;
-    const toLatest = `<section class="log" id="list">\n<p class="latest"><a href="/proof-log#list">${latest}</a></p>\n<ol class="rows">`;
-    assert.ok(page.includes('<section class="log" id="list">\n<ol class="rows">'), "the list, with nothing above it");
+    const link = (after: number): string => `<p class="more"><a class="${buttonVariants({ variant: "secondary" })}" href="/proof-log?after=${after}#list" data-waiting="${waiting}" data-failed="${failed}" data-added="${added!.replace("50", "{n}")}">更多</a></p><p class="said" role="status"></p>`;
+    const toLatest = `<section class="log" id="list"><p class="latest"><a href="/proof-log#list">${latest}</a></p><ol class="rows">`;
+    assert.ok(page.includes('<section class="log" id="list"><ol class="rows">'), "the list, with nothing above it");
     notOnPage(page, latest!, waiting!, failed!, added!);
-    const more = /<a href="(\/proof-log\?after=[^"#]*)#list"[^>]*>更多<\/a>/.exec(page);
+    const more = /<a class="[^"]*" href="(\/proof-log\?after=[^"#]*)#list"[^>]*>更多<\/a>/.exec(page);
     assert.ok(more !== null && page.includes(link(3)), "更多");
     assert.ok(page.indexOf(">更多</a>") < page.indexOf(`>${linkLine().download}</a>`), "the two links are below 更多");
     // The place is the last row's: the seq of a02's record.

@@ -2768,8 +2768,8 @@ test("browser selection only narrows known inputs, including both sides of a ren
     "design/copy/admin.md", "protocol/src/field.ts", "spec/vector.json", "pnpm-lock.yaml", BROWSER_SELECTOR,
     ".github/workflows/checks-browser.yml", "web/package.json", "studio/package.json", "worker/test/harness.ts",
     "design/screens/README.md", "design/screens/studio-extra.md", "web/test/studio-widths-extra.ts",
-    "web/test/e2e/cdp.ts", "web/test/screen-list.ts", "worker/src/admin/frame.ts", "worker/src/admin/style.ts",
-    "worker/src/admin/time.ts", "worker/src/admin/redactions.ts", "worker/src/admin/pages.ts", "worker/src/pages/faq.ts", "worker/src/index.ts", "worker/src/pages/html.ts",
+    "web/test/e2e/cdp.ts", "web/test/screen-list.ts", "worker/src/admin/frame.tsx", "worker/src/admin/style.ts",
+    "worker/src/admin/time.ts", "worker/src/admin/redactions.ts", "worker/src/admin/pages.ts", "worker/src/pages/faq.tsx", "worker/src/index.ts", "worker/src/pages/html.ts",
     "worker/src/admin/new.ts", "worker/src/unknown\nfile.ts",
   ]) {
     assert.ok(matchesPaths(BROWSER_PATHS, path), path);
@@ -2785,7 +2785,7 @@ test("browser selection only narrows known inputs, including both sides of a ren
   assert.deepEqual(browserSelection("worker/src/admin/arrange-page.ts", "studio/src/style.ts"), {
     parts: ["test:worker:admin test:worker:studio"], screens: "studio maintainer", pages: "false",
   });
-  for (const path of ["web/src/index.ts", "web/test/worker-proof-log.ts", "worker/src/pages/prepare.ts"]) {
+  for (const path of ["web/src/index.ts", "web/test/worker-proof-log.ts", "worker/src/pages/prepare.tsx"]) {
     assert.deepEqual(browserSelection(path), {
       parts: ["test:ui:1", "test:ui:2", "test:e2e test:worker:pages"], screens: "pages card-proof", pages: "true",
     }, path);
@@ -2901,9 +2901,12 @@ test("only a successful backoffice classification narrows the TypeScript parts (
     "env.BACKOFFICE != '' && matrix.shard != 'studio'",
     "env.BACKOFFICE != '' && env.BACKOFFICE != 'studio' && matrix.shard != 'studio'",
   ]);
-  const shard = 'node --experimental-strip-types --test --test-shard="$SHARD" ';
-  assert.equal(tests[0]!.run, shard + "test/*.test.ts");
+  // worker/'s pages and the admin's frame, which the studio's review pages are in too, are JSX: the tests of both load
+  // .tsx with design/ui's loader (design/ui/jsx.ts).
+  const shardIn = (_dir: string) => 'node --experimental-strip-types --import iamreal-ui/jsx.ts --test --test-shard="$SHARD" ';
+  assert.equal(tests[0]!.run, shardIn("studio") + "test/*.test.ts");
   const [studio, shared, admin] = tests.slice(1).map((step) => {
+    const shard = shardIn(step["working-directory"]!);
     assert.ok(step.run!.startsWith(shard));
     const cwd = join(REPO, step["working-directory"]!);
     return step.run!.slice(shard.length).split(" ").map((pattern) => {
@@ -2927,7 +2930,7 @@ test("the parts of the typescript check are the typecheck and the tests of the f
   assert.deepEqual(typescriptParts().flatMap((part) => part.checks).sort(), others.sort());
   // The share of worker/'s tests: the package's own `test`, on the same files, with the shard and nothing else.
   assert.equal(workerTestShard(), scripts("worker").test!.replace(" --test ", ' --test --test-shard="$SHARD" '));
-  assert.equal(workerTestShard(), 'node --experimental-strip-types --test --test-shard="$SHARD" test/*.test.ts');
+  assert.equal(workerTestShard(), 'node --experimental-strip-types --import iamreal-ui/jsx.ts --test --test-shard="$SHARD" test/*.test.ts');
   assert.deepEqual(typescriptParts().map((part) => part.shard), ["1/3", "2/3", "3/3", "studio"]);
   assert.deepEqual(typescriptParts().at(-1)!.checks, ["studio:typecheck", "studio:test"]);
   assert.deepEqual(jobsOf(C).typescript!.needs, [CHANGES_JOB, "typescript-parts"]);
@@ -2937,6 +2940,9 @@ test("the parts of the typescript check run every test file of worker/ exactly o
   const dir = mkdtempSync(join(tmpdir(), "iamreal-typescript-shards-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, "test"));
+  // The loader the command imports (design/ui/jsx.ts), where worker/ has it.
+  mkdirSync(join(dir, "node_modules"));
+  symlinkSync(join(REPO, "design", "ui"), join(dir, "node_modules", "iamreal-ui"));
   // More files than parts, and not a multiple of them. Each writes its name where $RAN says when it is run.
   const files = ["admin", "api", "compare", "mirror", "publication", "rebuild", "views"].map((name) => `${name}.test.ts`);
   for (const f of files) writeFileSync(join(dir, "test", f), `import { appendFileSync } from "node:fs";\nimport { test } from "node:test";\ntest("runs", () => appendFileSync(process.env.RAN!, "${f}\\n"));\n`);
@@ -3320,8 +3326,8 @@ test("only the app, circuit inputs, protocol and app-facing Worker API trigger i
   assert.ok(pr.every(path => !path.startsWith("!")));
   for (const path of [
     "design/copy/privacy/01-opening.md", "design/copy/faq.md", "design/copy/studio.md",
-    "worker/src/pages/privacy/01-opening.ts", "worker/src/pages/terms.ts", "worker/src/pages/face-credit.ts",
-    "worker/src/pages/faq.ts", "worker/src/pages/home.ts",
+    "worker/src/pages/privacy/01-opening.ts", "worker/src/pages/terms.tsx", "worker/src/pages/face-credit.tsx",
+    "worker/src/pages/faq.tsx", "worker/src/pages/home.tsx",
     "worker/src/admin/index.ts", "worker/src/admin/style.ts", "worker/src/admin/pages.ts", "worker/src/admin/feedback-store.ts",
     "worker/admin-ui/accounts.css", "worker/scripts/admin-assets.ts", "worker/src/for-studio.ts", "worker/src/studio-listing.ts",
     "worker/test/pages.test.ts", "worker/test/build.ts", "worker/test/crls.ts", "worker/test/face-pictures.ts",
@@ -3715,7 +3721,7 @@ test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and 
     return git("rev-parse", "HEAD");
   };
   git("init", "--quiet", "--initial-branch=main");
-  for (const f of ["README.md", "crl/old.go", "device-core/gone.rs", "web/page.ts", "docs/a.md", "worker/src/admin/frame.ts", "design/copy/card-proof/1-before.md", "worker/test/native-container.ts"]) write(f, "1\n");
+  for (const f of ["README.md", "crl/old.go", "device-core/gone.rs", "web/page.ts", "docs/a.md", "worker/src/admin/frame.tsx", "design/copy/card-proof/1-before.md", "worker/test/native-container.ts"]) write(f, "1\n");
   const fork = commit("where the pull request starts");
   // The base branch moves on after the pull request started: that change is not the pull request's.
   write("web/page.ts", "2\n");
@@ -3798,7 +3804,7 @@ test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and 
     ["Studio and shared reader", ["web/test/studio-widths.ts", "web/test/screen-list.ts"], ["typescript"]],
     ["another inventory", ["design/screens/studio-extra.md"], ["typescript"]],
     ["studio with a shared file", ["studio/src/index.ts", "pnpm-lock.yaml"], ["go", "typescript", "device-core"]],
-    ["inside to outside", [move("worker/src/admin/frame.ts", "worker/src/visitor.ts")], ["go", "typescript"]],
+    ["inside to outside", [move("worker/src/admin/frame.tsx", "worker/src/visitor.ts")], ["go", "typescript"]],
     ["outside to inside", [move("crl/old.go", "studio/src/account.ts")], ["go", "typescript"]],
     ...[
       "worker/src/slot-json.ts", "worker/src/card-table.ts", "worker/src/local-cache.ts", "worker/src/headers.ts",
@@ -3869,7 +3875,7 @@ test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and 
     ["Studio inventory", ["design/screens/studio.md"], "studio"],
     ["Studio widths", ["web/test/studio-widths.ts"], "studio"],
     ["studio browser", ["web/test/worker-studio.ts"], "studio"],
-    ["shared frame", ["worker/src/admin/frame.ts"], "both"],
+    ["shared frame", ["worker/src/admin/frame.tsx"], "both"],
   ] as const) {
     git("checkout", "--quiet", "--force", "-B", "pr", fork);
     for (const file of files) write(file, "changed\n");

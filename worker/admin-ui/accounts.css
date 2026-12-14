@@ -1,17 +1,13 @@
-
 main:has(#accounts) { padding: 0; max-width: none; }
-#accounts { display: flex; height: 100dvh; }
-.workspace { min-width: 0; flex: 1; overflow: auto; }
+.workspace { min-width: 0; }
 .workspace .content { max-width: 960px; margin: auto; padding: 36px 40px; }
 #accounts h1 { font-size: 24px; margin: 4px 0 28px; }
-#accounts h2 { font-size: 16px; margin: 0; }
-#accounts .muted, #accounts dt, #accounts time { color: var(--mute); font-size: 13px; }
-#accounts label { font-weight: var(--weight-heading); }
-#accounts button, #accounts select { min-height: var(--tool-control); width: auto; }
+#accounts h2, #account-panel h2 { font-size: 16px; margin: 0; }
+#accounts .muted, #account-panel .muted, #account-panel dt, #accounts time, #account-panel time { color: var(--mute); font-size: 13px; }
 .search > div { min-width: 0; }
 .search { margin: 8px 0; }
-.search svg { position: absolute; left: 12px; top: 8px; width: 18px; color: var(--mute); }
-.search input { width: 100%; min-height: var(--tool-control); font: inherit; color: inherit; padding: 0 12px 0 38px; border: 1px solid var(--mute); border-radius: var(--radius); }
+.search svg { position: absolute; left: 12px; top: 50%; width: 18px; transform: translateY(-50%); color: var(--mute); pointer-events: none; }
+.search input { padding-left: 38px; }
 .list-title { margin: 36px 0 12px; }
 #accounts .columns {
   display: grid;
@@ -29,72 +25,63 @@ main:has(#accounts) { padding: 0; max-width: none; }
 }
 #accounts button.columns { background: var(--bg); color: var(--ink); min-height: 64px; }
 #accounts button.columns:hover, #accounts button.columns[aria-expanded="true"] { background: var(--soft); }
-#accounts code { font-family: var(--font-mono); font-size: 14px; }
+#accounts code, #account-panel code { font-family: var(--font-mono); font-size: 14px; }
 #accounts .columns code { color: var(--mute); font-size: 12px; }
 #accounts .columns > [aria-hidden] { font-size: 22px; color: var(--mute); }
-#accounts .empty, #accounts .failure { padding: 24px 0; border-block: 1px solid var(--line); }
-#accounts a { display: inline-block; padding-block: 12px; text-underline-offset: 3px; }
-#accounts dialog {
-  position: static;
-  margin: 0;
-  padding: 0 28px 32px;
+#accounts .empty { padding: 24px 0; border-block: 1px solid var(--line); }
+#accounts .failure { margin: 12px 0; }
+#account-panel a { display: inline-block; padding-block: 12px; text-underline-offset: 3px; }
+
+/* Beside the list in a wide window: the list makes room for it. */
+.workspace.beside { margin-right: min(40%, 480px); }
+#account-panel {
+  inset: 0 0 0 auto;
+  translate: none;
+  transform: none;
+  display: block;
   width: min(40%, 480px);
   max-width: none;
-  height: 100%;
-  max-height: none;
+  height: 100dvh;
   overflow: auto;
+  padding: 0 28px 32px;
   border: none;
   border-left: 1px solid var(--line);
+  border-radius: 0;
   background: var(--bg);
   color: var(--ink);
 }
-#accounts dialog .environment { display: none; }
-#accounts dialog header > div { min-width: 0; overflow-wrap: anywhere; }
-#accounts dialog header { position: sticky; top: 0; padding: 16px 0; background: var(--bg); border-bottom: 1px solid var(--line); margin-bottom: 16px; z-index: 1; }
-#accounts dialog header button { color: var(--ink); background: var(--bg); border-color: var(--line); min-width: 4em; }
-#accounts dialog header button:hover { background: var(--soft); }
-#accounts #account-title { font-size: 21px; outline: none; }
-#accounts dl > div { display: grid; grid-template-columns: 8em 1fr; align-items: baseline; }
-#accounts dd { margin: 0; font-weight: var(--weight-heading); }
-#accounts dialog section { margin: 12px 0 0; padding: 12px 0; border-block: 1px solid var(--line); }
-#accounts dialog section h2 { margin-bottom: 12px; }
-#accounts dialog ul { list-style: none; margin: 12px 0; padding: 0; }
-#accounts dialog li { padding: 10px 12px; background: var(--soft); margin-bottom: 4px; }
-#accounts dialog .muted { margin-top: 6px; }
+#account-panel .environment { display: none; }
+#account-panel header > div { min-width: 0; overflow-wrap: anywhere; }
+#account-panel header { position: sticky; top: 0; padding: 16px 0; background: var(--bg); border-bottom: 1px solid var(--line); margin-bottom: 16px; z-index: 1; }
+#account-panel #account-title { font-size: 21px; line-height: var(--tool-leading); outline: none; }
+#account-panel dl > div { display: grid; grid-template-columns: 8em 1fr; align-items: baseline; }
+#account-panel dd { margin: 0; font-weight: var(--weight-heading); }
+#account-panel section { margin: 12px 0 0; padding: 12px 0; border-block: 1px solid var(--line); }
+#account-panel section h2 { margin-bottom: 12px; }
+#account-panel ul { list-style: none; margin: 12px 0; padding: 0; }
+#account-panel li { padding: 10px 12px; background: var(--soft); margin-bottom: 4px; }
+#account-panel .muted { margin-top: 6px; }
 @media (width < 1100px) {
-  #accounts dialog .environment { display: inline-block; margin-bottom: 6px; }
-  #accounts dialog { position: fixed; inset: 0 0 0 auto; width: min(480px, 100%); }
+  .workspace.beside { margin-right: 0; }
+  #account-panel .environment { display: inline-block; margin-bottom: 6px; }
+  #account-panel { width: min(480px, 100%); }
 }
 @media (width < 760px) {
-  #accounts { height: auto; }
   .workspace .content { padding: 22px 16px; }
   #accounts .columns { grid-template-columns: minmax(0, 1fr) 100px 12px; padding-inline: 8px; gap: 8px; }
   #accounts .columns > :nth-child(3) { display: none; }
-  #accounts dialog { padding-inline: 20px; }
-  #accounts button, #accounts select, .search input { min-height: var(--min-target); }
-  .search input { font-size: var(--tool-size-input-phone); }
-  .search svg { top: 13px; }
+  #account-panel { padding-inline: 20px; }
 }
 
-#accounts .edit-choice { margin-block: 12px 20px; }
-#accounts .edit-choice legend { font-size: 15px; color: var(--ink); margin-bottom: 8px; }
-#accounts .proof { display: block; margin-top: 12px; }
-#accounts .proof input { display: block; width: 100%; min-height: var(--tool-control); margin-top: 6px; padding: 0 10px; font: inherit; font-size: 16px; font-weight: normal; color: inherit; border: 1px solid var(--mute); border-radius: var(--radius); }
-#accounts .choices label { font-weight: normal; }
-#accounts .choices label:has(:disabled) { color: var(--mute); cursor: default; }
-#accounts .comparison { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 12px 16px; background: var(--soft); margin: 8px 0 12px; }
-#accounts .comparison small, #accounts .comparison code, #accounts .comparison b { display: block; }
-#accounts .comparison small { color: var(--mute); }
-#accounts .comparison b { font-size: 18px; }
-#accounts .changes { margin: 14px 0; }
-#accounts .confirm { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; }
-#accounts .confirm label { display: flex; gap: 10px; align-items: baseline; font-weight: normal; margin-bottom: 12px; cursor: pointer; }
-#accounts .confirm button { width: 100%; }
-#accounts button:disabled { color: var(--mute); background: var(--soft); border-color: var(--line); cursor: default; }
-#accounts .notice { padding: 12px; border: 1px solid var(--ink); }
-#accounts .receipt label { display: block; margin: 8px 0; }
-#accounts .receipt textarea { display: block; width: 100%; padding: 10px; color: inherit; font: inherit; line-height: 1.5; background: var(--soft); border: 1px solid var(--line); resize: vertical; }
-#accounts .receipt button { margin: 8px 0; }
-@media (width < 760px) {
-  #accounts .proof input, #accounts .choices > label, #accounts .confirm label { min-height: var(--min-target); }
-}
+#account-panel .edit-choice { margin-block: 12px 20px; gap: 8px; }
+#account-panel .edit-choice legend { font-size: 15px; font-weight: var(--weight-heading); color: var(--ink); margin-bottom: 8px; }
+#account-panel .comparison { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 12px; padding: 12px 16px; background: var(--soft); margin: 8px 0 12px; }
+#account-panel .comparison small, #account-panel .comparison code, #account-panel .comparison b { display: block; }
+#account-panel .comparison small { color: var(--mute); }
+#account-panel .comparison b { font-size: 18px; }
+#account-panel .changes { margin: 14px 0; }
+#account-panel .confirm { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; }
+#account-panel .notice { margin: 12px 0; border-color: var(--ink); }
+#account-panel .receipt label { display: block; margin: 8px 0; }
+#account-panel .receipt textarea { background: var(--soft); resize: vertical; }
+#account-panel .receipt button { margin: 8px 0; }

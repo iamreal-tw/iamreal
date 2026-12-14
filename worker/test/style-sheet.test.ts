@@ -7,15 +7,18 @@
 // visitors' is read from the file: what the browser is sent is checked in
 // test/pages.test.ts.
 import assert from "node:assert/strict";
-import { readFileSync, readdirSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
 import { faceCss } from "../scripts/face-css.ts";
 import { FONT_STYLE_FILE, siteCardCss } from "../scripts/site-files.ts";
-import { UI_CSS_END, UI_CSS_START, uiCss, withUiCss } from "../scripts/ui-css.ts";
+import { UI_CSS_END, UI_CSS_START, siteComponents, uiCss, withUiCss } from "../scripts/ui-css.ts";
 import grid from "../src/admin/face-assets.ts";
 import accounts from "../src/admin/account-assets.ts";
 import { ADMIN_CSS } from "../src/admin/style.ts";
+import { ADMIN_UTILITIES } from "../src/admin/utilities.ts";
+import { adminSources, adminUtilities } from "../scripts/admin-assets.ts";
+import { componentsOf } from "iamreal-ui/tailwind.ts";
 import { WORKER_DIR } from "./build.ts";
 
 const tokens = JSON.parse(readFileSync(join(WORKER_DIR, "..", "design", "tokens.json"), "utf8")) as Record<string, string>;
@@ -37,18 +40,26 @@ test("the shared components' utilities are regenerated from design/ui", async ()
   assert.equal(withUiCss(site, await uiCss()), site);
 });
 
-test("every class the shared components write has a rule in the generated utilities", () => {
-  // A class list is a double-quoted literal with a space in it (design/ui/src); a class Tailwind does not know, or one
-  // whose theme value is missing, builds nothing and would leave the component without it.
-  const dir = join(WORKER_DIR, "..", "design", "ui", "src");
-  const classes = new Set(readdirSync(dir).filter((f) => f.endsWith(".ts")).flatMap((f) =>
-    [...readFileSync(join(dir, f), "utf8").matchAll(/"([^"\n]*)"/g)].map((m) => m[1]!).filter((l) => l.includes(" ")).flatMap((l) => l.split(/\s+/)).filter(Boolean)));
+/**
+ * The classes of `files` (design/ui/src): a class list is a double-quoted literal with a space in it. A class Tailwind
+ * does not know, or one whose theme value is missing, builds nothing and would leave the component without it.
+ */
+export function classesOf(files: readonly string[]): Set<string> {
+  return new Set(files.flatMap((f) =>
+    [...readFileSync(f, "utf8").matchAll(/"([^"\n]*)"/g)].map((m) => m[1]!).filter((l) => l.includes(" ") && l !== "use client").flatMap((l) => l.split(/\s+/)).filter(Boolean)));
+}
+
+/** The classes of `classes` that `block` has no rule for; a group or a peer only marks an element that other classes ask about, and has none. */
+export const withoutRule = (classes: Iterable<string>, block: string): string[] =>
+  [...classes].filter((c) => !/^(group|peer)(\/[a-z-]+)?$/.test(c)).filter((c) => !block.includes(`.${c.replace(/[^a-zA-Z0-9_-]/g, (ch) => `\\${ch}`)}`));
+
+test("every class the components of the visitors' pages write has a rule in the generated utilities", () => {
+  const classes = classesOf(siteComponents());
   assert.ok(classes.has("font-bold") && classes.has("focus-within:ring-halo"), "the check read the components");
-  const missing = [...classes].filter((c) => !generated.includes(`.${c.replace(/[^a-zA-Z0-9_-]/g, (ch) => `\\${ch}`)}`));
-  assert.deepEqual(missing, []);
+  assert.deepEqual(withoutRule(classes, generated), []);
 });
 
-test("the shared components' utilities take every colour and size from a token, and query only forced colours and hover", () => {
+test("the shared components' utilities take every colour and size from a token, and query only forced colours and the narrow layout", () => {
   // The theme (design/ui/src/theme.css) names the tokens; what else is set is Tailwind's own --tw- properties.
   const names = [...generated.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]!).filter((name) => !name.startsWith("--tw-"));
   assert.ok(names.includes("--ink") && names.includes("--frame"), "the check read the block");
@@ -57,9 +68,31 @@ test("the shared components' utilities take every colour and size from a token, 
   const queries = [...generated.matchAll(/@media\s*([^{]*)\{/g)].map((m) => m[1]!.trim());
   // No hover in a media query (design/ui/src/theme.css): a phone keeps a link :hover after a tap, and the page's a:hover
   // would show through a button made of a link.
-  assert.deepEqual([...new Set(queries)].sort(), ["(forced-colors: active)"]);
+  // The narrow layout is the one width a component asks (max-narrow:, design/ui/src/theme.css): below --breakpoint.
+  assert.deepEqual([...new Set(queries)].sort(), ["(forced-colors: active)", `(width < ${tokens["--breakpoint"]})`]);
   assert.ok(/\.hover\\:bg-primary-hover:hover\s*\{/.test(generated), "a hover is a plain :hover");
 });
+test("the admin's utilities are regenerated from its frame, its pages and design/ui", async () => {
+  assert.equal(ADMIN_UTILITIES, await adminUtilities());
+});
+
+test("every class the shared components of the admin write has a rule in the admin's utilities", () => {
+  const classes = classesOf(componentsOf(adminSources()));
+  assert.ok(classes.has("data-[active=true]:bg-sidebar-accent"), "the check read the components");
+  assert.deepEqual(withoutRule(classes, ADMIN_UTILITIES), []);
+});
+
+test("the admin's utilities take every colour and size from a token or the admin's own sizes, and query only forced colours and the narrow layout", () => {
+  // Tailwind's own --tw- properties, and the theme's values it writes into the block (src/theme.css: --spacing), are set there.
+  const own = new Set([...ADMIN_UTILITIES.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]!));
+  const names = [...ADMIN_UTILITIES.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]!).filter((name) => !name.startsWith("--tw-") && !own.has(name));
+  assert.ok(names.includes("--ink") && names.includes("--min-target"), "the check read the block");
+  const root = rootValues(withoutComments(ADMIN_CSS));
+  for (const name of names) assert.ok((name in tokens || name.startsWith("--tool-")) && root.has(name), `${name} is a token, set in the :root of the admin's sheet`);
+  const queries = [...ADMIN_UTILITIES.matchAll(/@media\s*([^{]*)\{/g)].map((m) => m[1]!.trim());
+  assert.deepEqual([...new Set(queries)].filter((q) => q !== "(forced-colors: active)"), [`(width < ${tokens["--breakpoint"]})`]);
+});
+
 /** Each sheet, by what it is, and the names of the values it may set that are no token: the checks of the tokens are the same for both. */
 const gridSheet = withoutComments(ADMIN_CSS + grid.css);
 const SHEETS: readonly (readonly [string, string, RegExp | null])[] = [

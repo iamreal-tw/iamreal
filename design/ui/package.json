@@ -3,12 +3,27 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./button.ts": "./src/button.ts",
-    "./input-group.ts": "./src/input-group.ts"
+    "./alert.tsx": "./src/alert.tsx",
+    "./badge.tsx": "./src/badge.tsx",
+    "./button.tsx": "./src/button.tsx",
+    "./checkbox.tsx": "./src/checkbox.tsx",
+    "./dialog.tsx": "./src/dialog.tsx",
+    "./field.tsx": "./src/field.tsx",
+    "./input-group.tsx": "./src/input-group.tsx",
+    "./input.tsx": "./src/input.tsx",
+    "./label.tsx": "./src/label.tsx",
+    "./native-select.tsx": "./src/native-select.tsx",
+    "./radio-group.tsx": "./src/radio-group.tsx",
+    "./separator.tsx": "./src/separator.tsx",
+    "./sidebar.tsx": "./src/sidebar.tsx",
+    "./textarea.tsx": "./src/textarea.tsx",
+    "./cn.ts": "./src/cn.ts",
+    "./tailwind.ts": "./tailwind.ts",
+    "./jsx.ts": "./jsx.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",
-    "test": "node --experimental-strip-types --test test/*.test.ts"
+    "test": "node --experimental-strip-types --import ./jsx.ts --test test/*.test.ts"
   },
   "peerDependencies": {
     "react": "19.3.1"
@@ -16,11 +31,21 @@
   "devDependencies": {
     "@types/node": "22.20.5",
     "@types/react": "19.3.3",
+    "esbuild": "0.28.2",
     "react": "19.3.1",
+    "tailwindcss": "4.3.5",
     "typescript": "7.0.2"
   },
   "dependencies": {
+    "@radix-ui/react-checkbox": "1.4.3",
+    "@radix-ui/react-dialog": "1.3.3",
+    "@radix-ui/react-label": "2.1.19",
+    "@radix-ui/react-radio-group": "1.5.3",
+    "@radix-ui/react-separator": "1.2.2",
+    "@radix-ui/react-slot": "1.5.2",
     "class-variance-authority": "0.7.1",
-    "clsx": "2.1.1"
+    "clsx": "2.1.1",
+    "lucide-react": "1.88.0",
+    "tailwind-merge": "3.7.3"
   }
 }

@@ -1,6 +1,6 @@
 import { html } from "../pages/html.ts";
 import type { patrolQueue } from "./face-patrol.ts";
-import { type Frame, layout } from "./frame.ts";
+import { type Frame, layout } from "./frame.tsx";
 import { taiwanTimeWithZone } from "./time.ts";
 
 type Case = Awaited<ReturnType<typeof patrolQueue>>[number];

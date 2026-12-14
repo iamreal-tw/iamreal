@@ -281,7 +281,7 @@ describe("the frame every page is in", () => {
   const sidebar = (body: string): { words: string; href: string; current: boolean }[] => {
     const nav = /<nav class="side"[^>]*>([\s\S]*?)<\/nav>/.exec(body);
     assert.ok(nav !== null, `no sidebar: ${body.slice(0, 400)}`);
-    return [...nav[1]!.matchAll(/<li><a href="([^"]*)"([^>]*)>([\s\S]*?)<\/a><\/li>/g)].map((m) => ({ words: visible(m[3]!).trim(), href: m[1]!, current: m[2]!.includes("aria-current=") }));
+    return [...nav[1]!.matchAll(/<li\b[^>]*><a\b([^>]*)>([\s\S]*?)<\/a><\/li>/g)].map((m) => ({ words: visible(m[2]!).trim(), href: /\shref="([^"]*)"/.exec(m[1]!)![1]!, current: m[1]!.includes("aria-current=") }));
   };
   const STUDIO = "https://test-studio.iamreal.tw/admin/";
   const current = (body: string): string[] => sidebar(body).filter((i) => i.current).map((i) => i.words.split(" ")[0]!);

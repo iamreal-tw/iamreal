@@ -1,5 +1,6 @@
 // Worker imports follow the directory boundaries in CLAUDE.md.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { test } from "node:test";
@@ -19,32 +20,35 @@ test("every development package is pinned to one exact version", () => {
   for (const [name, version] of Object.entries(pkg.devDependencies ?? {})) assert.match(version, /^\d+\.\d+\.\d+$/, name);
 });
 
-test("the code that runs in the Worker imports its own files, protocol/, the face contract and the runtime; the visitors' pages the shared components and React too", () => {
+test("the code that runs in the Worker imports its own files, protocol/, the face contract and the runtime; the visitors' pages and the admin's frame the shared components and React too", () => {
   const seen: string[] = [];
   // src/pages/ and src/admin/ are the directories under src/: the files of each import each other and the files of src/
   // above them; the admin's import the pages' escaping too. src/pages/privacy/ is the words of the privacy statement's
-  // sections, which src/pages/privacy.ts joins: a section imports the type of one, and nothing else.
+  // sections, which src/pages/privacy.tsx joins: a section imports the type of one, and nothing else. The admin's
+  // frame (src/admin/frame.tsx) is the shared components' too, written on the server as the pages are.
   for (const dir of ["src", "src/pages", "src/pages/privacy", "src/admin", "test-build"]) {
-    for (const file of readdirSync(join(WORKER_DIR, dir)).filter((f) => f.endsWith(".ts"))) {
+    for (const file of readdirSync(join(WORKER_DIR, dir)).filter((f) => /\.tsx?$/.test(f))) {
+      // JSX imports React without a line that says so: only the visitors' pages and the admin's frame are written in it.
+      if (file.endsWith(".tsx")) assert.ok(dir === "src/pages" || `${dir}/${file}` === "src/admin/frame.tsx", `${dir}/${file} is JSX`);
       const source = readFileSync(join(WORKER_DIR, dir, file), "utf8");
       for (const m of source.matchAll(/\bfrom\s+"([^"]+)"|\bimport\s*\(?\s*"([^"]+)"/g)) {
         const specifier = (m[1] ?? m[2])!;
         seen.push(specifier);
         const own =
           dir === "src"
-            ? /^\.\/((pages|admin)\/)?[a-z0-9-]+\.ts$/
+            ? /^\.\/((pages|admin)\/)?[a-z0-9-]+\.tsx?$/
             : dir === "src/pages"
-              ? file === "privacy.ts"
+              ? file === "privacy.tsx"
                 ? /^\.\/(privacy\/)?[a-z0-9-]+\.ts$/
-                : /^\.\.?\/[a-z0-9-]+\.ts$/
+                : /^\.\.?\/[a-z0-9-]+\.tsx?$/
               : dir === "src/pages/privacy"
                 ? /^\.\/section\.ts$/
                 : dir === "src/admin"
-                  ? /^(\.\.?|\.\.\/pages)\/[a-z0-9-]+\.ts$/
+                  ? /^(\.\.?|\.\.\/pages)\/[a-z0-9-]+\.ts$|^\.\/frame\.tsx$/
                   : /^\.\/[a-z0-9-]+\.ts$|^\.\.\/src\/[a-z0-9-]+\.ts$/;
         const faceContract = specifier.startsWith("../") && join(dir, specifier) === "../design/face-contract.json";
         // The visitors' pages write React on the server (src/pages/react.ts), with design/ui's components; nothing else runs React.
-        const ui = dir === "src/pages" && (/^iamreal-ui\/[a-z0-9-]+\.ts$/.test(specifier) || specifier === "react" || specifier === "react-dom/static");
+        const ui = (dir === "src/pages" || `${dir}/${file}` === "src/admin/frame.tsx") && (/^iamreal-ui\/[a-z0-9-]+\.tsx$/.test(specifier) || specifier === "react" || specifier === "react-dom/static");
         assert.ok(ui || faceContract || own.test(specifier) || specifier === "#target" || specifier === "cloudflare:workers" || /^iamreal-protocol\/[a-z0-9-]+\.ts$/.test(specifier), `${dir}/${file} imports ${specifier}`);
       }
     }
@@ -64,4 +68,16 @@ test("src/round-budget.ts imports nothing", () => {
   const source = readFileSync(join(WORKER_DIR, "src", "round-budget.ts"), "utf8");
   assert.doesNotMatch(source, /^\s*(import|export)\b[^;]*\bfrom\b|\bimport\s*\(|\brequire\s*\(/m);
   assert.match(source, /^export const ROUND_CPU_MS\b/m, "the check read the file");
+});
+
+test("the scripts run in plain Node load without the loader of JSX", () => {
+  // A deploy runs scripts/deploy.ts and its checks without --import
+  // iamreal-ui/jsx.ts, and the maintainer runs the scripts that draw the
+  // favicon and the card's glyphs the same way. They read pages that are .ts
+  // (no-app.ts, face.ts, layout.ts through proof-card.ts): a .tsx anywhere
+  // under them would stop a deploy, which no other test would see first.
+  for (const script of ["scripts/deploy.ts", "scripts/deploy-build-checks.ts", "scripts/favicon.ts", "scripts/card-glyphs.ts"]) {
+    const r = spawnSync(process.execPath, ["--experimental-strip-types", "--no-warnings", "--input-type=module", "-e", `await import(${JSON.stringify(`./${script}`)})`], { cwd: WORKER_DIR, encoding: "utf8" });
+    assert.equal(r.status, 0, `${script}: ${r.stderr}`);
+  }
 });

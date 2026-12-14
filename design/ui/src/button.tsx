@@ -3,9 +3,11 @@
 // a button keeps the sites' 3px ink frame (design/DESIGN.md, 無障礙).
 // `buttonVariants` gives the same classes to a link (`<a>`): each variant
 // sets its own colour on hover and takes off a link's underline, so that a
-// page's rules for links do not show through.
+// page's rules for links do not show through. `asChild` puts them on the
+// element it wraps instead, as shadcn/ui's does (Radix's Slot).
+import { Slot } from "@radix-ui/react-slot";
 import { type VariantProps, cva } from "class-variance-authority";
-import { type ButtonHTMLAttributes, type ReactElement, createElement } from "react";
+import type { ComponentProps } from "react";
 import { cn } from "./cn.ts";
 
 export const buttonVariants = cva(
@@ -17,12 +19,16 @@ export const buttonVariants = cva(
         default: "border-0 bg-primary text-primary-foreground font-bold no-underline hover:bg-primary-hover hover:text-primary-foreground",
         /** A second button: a frame of ink on white. While it waits (aria-disabled), a grey frame and grey words. */
         secondary: "border-2 border-foreground bg-background text-foreground font-bold no-underline hover:bg-accent hover:text-foreground aria-disabled:border-line aria-disabled:bg-background aria-disabled:text-muted-foreground aria-disabled:cursor-default",
+        /** A quiet button of a tool: a thin grey frame on white, ink words (the admin's 關閉, 再試一次). */
+        outline: "border border-line bg-background text-foreground font-normal no-underline hover:bg-accent hover:text-foreground",
         /** A quiet word under the buttons, underlined (web's .linkbtn); with the size text. */
         link: "border-0 bg-transparent text-muted-foreground font-normal underline underline-offset-3 hover:text-muted-foreground",
       },
       size: {
         /** 48 pixels high: 查, 更多. */
         default: "min-h-12 px-[26px] py-0 text-base leading-[normal]",
+        /** A tool's, the admin's: 34 pixels high, as large as a finger in the narrow layout (design/DESIGN.md, 無障礙). */
+        sm: "min-h-[34px] max-narrow:min-h-(--min-target) px-3.5 py-0 text-sm leading-[normal]",
         /** 56 pixels high: a main button of a page (pages.css, .button). */
         lg: "min-h-(--button-height) px-6 py-0 text-[17px] leading-[1.3]",
         /** The large main button of the home page and the pages like it (pages.css, .button.big). */
@@ -35,8 +41,9 @@ export const buttonVariants = cva(
   },
 );
 
-export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & VariantProps<typeof buttonVariants>;
+export type ButtonProps = ComponentProps<"button"> & VariantProps<typeof buttonVariants> & { asChild?: boolean };
 
-export function Button({ variant, size, className, ...props }: ButtonProps): ReactElement {
-  return createElement("button", { "data-slot": "button", className: cn(buttonVariants({ variant, size }), className), ...props });
+export function Button({ variant, size, className, asChild = false, ...props }: ButtonProps) {
+  const Comp = asChild ? Slot : "button";
+  return <Comp data-slot="button" className={cn(buttonVariants({ variant, size }), className)} {...props} />;
 }

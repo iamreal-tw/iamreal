@@ -24,6 +24,11 @@
 //
 // The shared controls work without script or inline style:
 // a radio that is chosen is drawn by `:has(:checked)`.
+//
+// The shared components (design/ui) draw themselves with the Tailwind
+// utilities that follow this sheet in /admin/admin.css (utilities.ts): the
+// rules here for every button, text box and select leave out an element of
+// theirs (`[data-slot]`), and the sidebar's items and counts are theirs.
 
 /** The style sheet of the admin. */
 import { CARD_RADIUS_CSS, CARD_RATIO_CSS } from "../face-geometry.ts";
@@ -34,6 +39,7 @@ export const ADMIN_CSS = `:root {
   --text: #1A1A1A;
   --mute: #6B6B6B;
   --line: #E2E2E2;
+  --frame: #B9BFC4;
   --soft: #F6F7F7;
   --you: #BF2150;
   --you-hover: #A51A44;
@@ -43,6 +49,7 @@ export const ADMIN_CSS = `:root {
   --max-width: 1280px;
   --radius: 4px;
   --min-target: 44px;
+  --button-height: 56px;
   --focus-ring: 3px;
   --tool-size: 14px;
   --tool-size-small: 12px;
@@ -97,38 +104,13 @@ p { margin: 0 0 6px; }
 .environment { padding: 2px 6px; border: 1px solid var(--mute); border-radius: var(--radius); font-size: var(--tool-size-small); vertical-align: middle; }
 .side .host { margin-top: 6px; }
 .side .menu, .side .quick { display: none; }
-.side h2 { margin: 20px 20px 4px; color: var(--mute); font-size: var(--tool-size-small); font-weight: 500; }
-.side ul { list-style: none; margin: 0; padding: 0 12px; }
+.side ul { list-style: none; margin: 0; padding: 0; }
 #sections { padding-bottom: 16px; }
-.side li > a {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 4px;
-  min-height: var(--tool-control);
-  padding: 0 8px;
-  border-radius: var(--radius);
-  color: var(--text);
-  text-decoration: none;
-}
-.side li > a:hover { background: var(--line); color: var(--ink); }
-.side li > a[aria-current] { background: var(--ink); color: var(--bg); font-weight: var(--weight-heading); }
 .host { display: block; color: var(--mute); font-family: var(--font-mono); font-size: var(--tool-size-small); font-weight: normal; }
-.badge {
-  padding: 0 6px;
-  border-radius: var(--radius);
-  background: var(--you);
-  color: var(--bg);
-  font-size: var(--tool-size-small);
-  font-weight: var(--weight-heading);
-  white-space: nowrap;
-}
 #sections > time { display: block; margin: 4px 20px; word-break: keep-all; }
-.side li > a:has(> .badge) { flex-wrap: wrap; row-gap: 0; }
 #sections > time, .side .hint { color: var(--mute); font-size: var(--tool-size-small); }
 .side .hint { margin-left: auto; }
 .side [aria-current] .hint { color: inherit; }
-.badge.quiet { background: var(--line); color: var(--ink); }
 /* Read out, not drawn. */
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 main { width: 100%; max-width: var(--max-width); padding: 16px var(--tool-gutter) 48px; }
@@ -324,7 +306,7 @@ legend { padding: 0; margin-bottom: 4px; color: var(--mute); font-size: var(--to
 input[type="radio"], input[type="checkbox"] { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--ink); }
 .field { display: block; margin-bottom: 12px; }
 .field > span { display: block; margin-bottom: 4px; color: var(--mute); font-size: var(--tool-size-small); }
-input[type="text"], select {
+input[type="text"]:where(:not([data-slot])), select:where(:not([data-slot])) {
   width: 100%;
   min-height: var(--tool-control);
   padding: 0 10px;
@@ -335,7 +317,7 @@ input[type="text"], select {
   font: inherit;
 }
 .check { display: flex; align-items: center; gap: 8px; min-height: var(--tool-control); margin-bottom: 8px; cursor: pointer; }
-button {
+button:where(:not([data-slot])) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -350,7 +332,7 @@ button {
   font-weight: var(--weight-heading);
   cursor: pointer;
 }
-button:hover { background: var(--you-hover); border-color: var(--you-hover); }
+button:where(:not([data-slot])):hover { background: var(--you-hover); border-color: var(--you-hover); }
 .delete button { background: var(--bg); border-color: var(--ink); color: var(--ink); }
 .delete button:hover { background: var(--soft); border-color: var(--ink); }
 /* A link to a page with a form, drawn as a button that saves nothing. */
@@ -409,8 +391,6 @@ html:has(.switch-alert):not(:has(#ticked)) { scroll-padding-top: 96px; }
   .side .menu:has(:focus-visible) { outline: var(--focus-ring) solid var(--ink); }
   .side .menu:has(:checked) { background: var(--ink); color: var(--bg); }
   .side:not(:has(:checked)) #sections { display: none; }
-  .side li > a { min-height: var(--min-target); }
-  .badge { padding: 0 4px; }
   main { padding: 12px var(--tool-gutter-phone) 40px; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   /* The buttons of a row are under it, as wide as it is. */
@@ -431,9 +411,9 @@ html:has(.switch-alert):not(:has(#ticked)) { scroll-padding-top: 96px; }
   .pick { grid-template-columns: minmax(0, 1fr); }
   .face { grid-template-columns: 112px minmax(0, 1fr); gap: 10px; }
   /* What is pressed is as large as a finger needs, and a field's letters are the size below which a phone zooms into it. */
-  .filters > a, .filters > strong, .choices > label, .check, .back, .step, .next, .press, .more > summary, button { min-height: var(--min-target); }
-  input[type="text"], input[type="file"], select { min-height: var(--min-target); font-size: var(--tool-size-input-phone); }
-  button, .press { width: 100%; }
+  .filters > a, .filters > strong, .choices > label, .check, .back, .step, .next, .press, .more > summary, button:where(:not([data-slot])) { min-height: var(--min-target); }
+  input[type="text"]:where(:not([data-slot])), input[type="file"], select:where(:not([data-slot])) { min-height: var(--min-target); font-size: var(--tool-size-input-phone); }
+  button:where(:not([data-slot])), .press { width: 100%; }
   .mark button { flex: 1; width: auto; }
 }
 `;

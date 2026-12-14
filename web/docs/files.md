@@ -3,7 +3,7 @@
 | 檔案 | 內容 |
 |---|---|
 | `index.html` | 過卡的頁面 |
-| `src/ui/` | 畫面：`main.ts`（進頁面就啟動引擎）、`app.ts`（`card-proof.md` 的七步）、`messages.ts`（停止原因、清單每一項的狀態、第 4 步的清單和每一列的那一行、第 5 步要簽的清單、送出之後的兩步對到哪一句）、`copy.ts`（讀 `design/copy/card-proof.json`）、`face-choosing.ts`（第 6 步點了卡面之後，什麼時候送出換卡面的請求、沒有換成時如何處理）、`dom.ts`、`frame.ts`（分路頁和每一步共用的頁首和欄；分路頁、第 1 步的頁首連到首頁）、`qr.ts`（第 7 步的 QR code）、`test-proof-log.ts` 和 `test-proof-log.css`（測試的證明紀錄的標示，只有測試網站的建置有）、`logo.ts`（記號，用 DOM 畫的 SVG；台灣的輪廓取自 Natural Earth 的公有領域地圖資料）、`style.css`（顏色、版面、清單的勾和轉圈、完成的動畫；不載入字體檔） |
+| `src/ui/` | 畫面：`main.ts`（進頁面就啟動引擎）、`app.tsx`（`card-proof.md` 的七步）、`react.tsx`（畫面的 React 根：同步畫上、每個畫面一個新的外框；接進用 DOM 組的節點的 `Dom`；文字裡的值照種類標示的 `Say`。畫面的狀態在 `app.tsx` 各步的函式裡，React 只負責畫）、`messages.ts`（停止原因、清單每一項的狀態、第 4 步的清單和每一列的那一行、第 5 步要簽的清單、送出之後的兩步對到哪一句）、`copy.ts`（讀 `design/copy/card-proof.json`）、`face-choosing.ts`（第 6 步點了卡面之後，什麼時候送出換卡面的請求、沒有換成時如何處理）、`dom.ts`、`frame.tsx`（分路頁和每一步共用的頁首和欄；分路頁、第 1 步的頁首連到首頁）、`qr.ts`（第 7 步的 QR code）、`test-proof-log.ts` 和 `test-proof-log.css`（測試的證明紀錄的標示，只有測試網站的建置有）、`logo.ts`（記號，用 DOM 畫的 SVG；台灣的輪廓取自 Natural Earth 的公有領域地圖資料）、`style.css`（顏色、版面、清單的勾和轉圈、完成的動畫；不載入字體檔） |
 | `src/platforms.ts`、`src/presentations/` | 寫死在裝置上的每個平台的名稱和寫法（每個平台一份）、卡片頁的路徑（網域在 target）（見[每個平台不同的東西](per-platform.md)） |
 | `src/index.ts` | 引擎的入口：`startEngine()`（進頁面呼叫一次）、`createCardProof()`（每次過卡，用同一個引擎）。證明紀錄（`src/target.ts`）、同網域的 fetch、資料網域的 fetch、時鐘、儲存 |
 | `src/base.ts` | 頁面和它的檔案放在哪個路徑底下（建置的 `base`，見[網址](urls.md)） |

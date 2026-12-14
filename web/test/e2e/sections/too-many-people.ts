@@ -28,7 +28,7 @@ await tryStep("too many people: the start turned away before a card is read; the
     const start = await tooManyOn("*/api/v1/config?start*", status, code, 1, counted);
     try {
       await page.clickButton(C.common.next);
-      await page.waitFor(`document.querySelector('[data-busy]') || null`, `step 1: too many people (${status})`, 15_000);
+      await page.waitFor(`document.querySelector('[data-busy]') !== null`, `step 1: too many people (${status})`, 15_000);
       check(start.answered() === 1, `step 1: 下一步 asked config with the mark of a start (${status})`);
       check((await page.text("[data-busy]")) === C.before.busy, `step 1, ${status} ${code}: "${await page.text("[data-busy]")}"`);
       check((await page.eval<string>(`document.querySelector('[data-step]')?.dataset.step`)) === "before" && (await buttonTexts()).includes(C.common.next), `step 1, ${status}: still step 1, 下一步 there to press again`);
@@ -76,7 +76,7 @@ await tryStep("too many people: the start turned away before a card is read; the
   try {
     const signs = componentCount("MakeSignature");
     await confirmPin(PIN);
-    await page.waitFor(`document.querySelector('[data-retry]') || null`, "step 3: 再試一次", 30_000);
+    await page.waitFor(`document.querySelector('[data-retry]') !== null`, "step 3: 再試一次", 30_000);
     const m = await page.text("[data-message]");
     check(m.startsWith(C.stops.too_many), `step 3, card state busy: "${m}"`);
     await checkNoReport("too many");

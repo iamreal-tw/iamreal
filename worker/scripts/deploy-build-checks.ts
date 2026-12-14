@@ -211,10 +211,10 @@ export const PAGE_ADDRESSES: readonly string[] = [
   "https://${site.host}/",
   // The admin's overview, which the mail of new feedback links to (src/feedback-notice.ts). A link only.
   "https://${noticeAdminHost}/admin/",
-  // The designers' studio's review pages, which the admin's sidebar and overview link to (src/admin/frame.ts; ADR-0043). A link only.
+  // The designers' studio's review pages, which the admin's sidebar and overview link to (src/admin/frame.tsx; ADR-0043). A link only.
   "https://${reviewStudioHost}/admin/${reviewDestination}",
   "https://${adminHost}${adminSectionPath}",
-  // The sign-up page of the designers' studio, which the FAQ links to, the test studio's on a test log's site (src/pages/faq.ts). Links only.
+  // The sign-up page of the designers' studio, which the FAQ links to, the test studio's on a test log's site (src/pages/faq.tsx). Links only.
   "https://studio.iamreal.tw/signup",
   "https://test-studio.iamreal.tw/signup",
   // Production admin /admin/card-proofs: public log link only. The Worker sends no request.
@@ -223,7 +223,7 @@ export const PAGE_ADDRESSES: readonly string[] = [
   "https://test-data.iamreal.tw/card-proof-pauses.jsonl",
   // The admin's links to the issues a feedback became (src/admin/pages.ts).
   "https://github.com/iamreal-tw/iamreal/issues/${n}",
-  // For developers (src/pages/developers.ts).
+  // For developers (src/pages/developers.tsx).
   "https://github.com/iamreal-tw/iamreal/blob/main/docs/developers.md",
   "https://github.com/iamreal-tw/iamreal/blob/main/spec/record.md",
   "https://github.com/iamreal-tw/iamreal/blob/main/spec/proof-verification.md",
@@ -248,9 +248,20 @@ export const SERVER_REACT_LITERALS: readonly string[] = [
   "https://react.dev/warnings/version-mismatch",
 ];
 
+/**
+ * `code` without its comments, as esbuild writes it again with no spaces between tokens: a package's
+ * comments (tailwind-merge's, in the shared components) name the pages that
+ * explain it, which the Worker never asks for. A string, a template and a
+ * regular expression stay as they are, so an address the code writes is
+ * still seen.
+ */
+export function withoutComments(code: string): string {
+  return transformSync(code, { loader: "js", format: "esm", legalComments: "none", minifyWhitespace: true }).code;
+}
+
 export function checkAddresses(b: BuildContents): void {
-  // React's DOM namespaces and error messages and Tailwind's copyright
-  // notice are literals, not Worker destinations. Match the entire rebuilt
+  // React's DOM namespaces and error messages are literals, not Worker
+  // destinations. Match the entire rebuilt
   // string in wrangler's esbuild spelling before separating the two checks.
   let code = b.code;
   for (const [name, assets] of Object.entries({ account: accounts, face: faces, arrangement })) {
@@ -261,7 +272,8 @@ export function checkAddresses(b: BuildContents): void {
       "http://www.w3.org/XML/1998/namespace",
       "https://react.dev/errors/",
     ]);
-    assert.deepEqual(urlsIn(assets.css), ["https://tailwindcss.com"]);
+    // The utilities are in /admin/admin.css (src/admin/utilities.ts), without Tailwind's address.
+    assert.deepEqual(urlsIn(assets.css), []);
     for (const content of [assets.script, assets.css]) {
       const literal = transformSync(`var x = ${JSON.stringify(content)}`).code.trim().slice("var x = ".length, -1);
       assert.ok(code.includes(literal), `the deploy build embeds the exact ${name} asset`);
@@ -269,7 +281,7 @@ export function checkAddresses(b: BuildContents): void {
     }
   }
   assert.deepEqual(
-    urlsIn(code),
+    urlsIn(withoutComments(code)),
     [...addressesInCrlReadme(), ...PAGE_ADDRESSES, ...SERVER_REACT_LITERALS, "http://container", "http://container/crl-tree", "http://container/health"].sort(),
     "the deploy build may contact the internal Container, MOICA, and the page destinations; and has React's literals",
   );

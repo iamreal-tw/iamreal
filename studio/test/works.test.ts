@@ -1020,11 +1020,12 @@ describe("submitting a work", () => {
     const reviewPage = await (await review(at)).text();
     assert.deepEqual([...reviewPage.matchAll(/name="rule" value="([^"]+)"/g)].map((match) => match[1]), [
       "account-neutrality", "impersonation", "implied-assurance", "account-stance",
-      "targeted-attacks", "face-text", "public-names", "text-contrast", "mark-visibility", "artwork-only", "curation-direction",
+      "targeted-attacks", "wording", "china-symbols", "public-names", "submission-conduct", "text-contrast", "mark-visibility",
+      "artwork-only", "curation-direction",
     ]);
     assert.match(reviewPage, /<h1>海棠花玻璃・夜晚<\/h1>\s*<dl>\s*<dt>系列<\/dt>\s*<dd>海棠花玻璃<\/dd>/);
     assert.equal((await review(`${at}/return`, { revision: "3", reason: " " })).status, 400);
-    for (const rule of ["retired-rule", "canvas", "submission-rights", "subjects"]) {
+    for (const rule of ["retired-rule", "face-text", "canvas", "submission-rights", "subjects"]) {
       assert.equal((await review(`${at}/return`, { revision: "3", rule })).status, 400, rule);
     }
     assert.deepEqual(await studio.mails(), []);
