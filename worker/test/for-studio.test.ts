@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { FACES_CACHE, FACES_KEY, FACES_TYPE, STARTING_DESCRIPTIONS, facesOfLines, generatedCode, isFaceCode, isSeriesCode, seriesOfLines } from "../src/face-list.ts";
-import type { StudioWork } from "../src/studio-listing.ts";
+import { REVIEW_TERMS_SHA256, type StudioWork } from "../src/studio-listing.ts";
 import { block } from "./copy.ts";
 import { darkPicture, lightPicture, smallPicture, textChunk } from "./face-pictures.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
@@ -28,9 +28,9 @@ const ALICE = "ds-7k2q9fm4";
 /** Each call is another work, unless it says which. */
 let works = 0;
 const idOf = (n: number): string => n.toString(16).padStart(32, "0");
-const work = (more: Partial<Record<keyof StudioWork, unknown>> = {}): Parameters<TestWorker["faces"]["listForStudio"]>[0] => ({ id: idOf(++works), code: null, name: "黑熊", threads: "alice", ink: "light", shade: true, designer: ALICE, series: null, categories: ["animals"], picture: dark, ...more }) as never;
+const work = (more: Partial<Record<keyof StudioWork, unknown>> = {}): Parameters<TestWorker["faces"]["listForStudio"]>[0] => ({ id: idOf(++works), code: null, name: "黑熊", threads: "alice", ink: "light", shade: true, designer: ALICE, series: null, categories: ["animals"], terms: REVIEW_TERMS_SHA256, picture: dark, ...more }) as never;
 const listFile = async (): Promise<string> => new TextDecoder().decode((await worker.files(FACES_KEY))[0]?.bytes ?? new Uint8Array());
-const state = async (): Promise<unknown> => [(await worker.files("faces/")).map((f) => f.key).sort(), await listFile(), await worker.faces.now()];
+const state = async (): Promise<unknown> => [(await worker.files("faces/")).map((f) => f.key).sort(), await listFile(), await worker.faces.now(), await worker.faces.licensedTerms()];
 const sha = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
 test("the entrypoint confirms Threads, changes attribution, lists a face, reports review counts and reads public face usage, with no fetch", async () => {
@@ -111,6 +111,8 @@ test("what is refused leaves nothing behind: no picture, no series, no line, no 
   }
   assert.equal(await why({ categories: ["animals", "nowhere"], series: NEW }), "categories");
   assert.equal(await why({ categories: ["official"], series: NEW }), "official_only");
+  // Only a work agreed to the terms of this back end's review edition.
+  for (const terms of [undefined, null, "", "0".repeat(64), REVIEW_TERMS_SHA256.toUpperCase()]) assert.equal(await why({ terms, series: NEW }), "licence", String(terms));
   assert.equal(await why({ picture: new Uint8Array([1, 2, 3]), series: NEW }), "not_png");
   assert.equal(await why({ picture: await smallPicture(), series: NEW }), "size");
   const faint = await worker.faces.listForStudio(work({ picture: light, shade: false, series: NEW }));
@@ -137,6 +139,8 @@ test("a work is listed: the terms' licence and the Threads attribution; a code t
   assert.equal(lines.at(-1).action, "list");
   assert.ok(!("credit" in lines.at(-1)) && !("credit_url" in lines.at(-1)));
   assert.deepEqual(facesOfLines(await listFile()), now.faces);
+  // The terms it is licensed under stay with the back end, after the studio deletes the designer's account.
+  assert.deepEqual(await worker.faces.licensedTerms(), { [came.code]: REVIEW_TERMS_SHA256 });
 
   // Asked again, with its series by name or by code, even under another name since: the same face, and nothing more.
   const was = await state();

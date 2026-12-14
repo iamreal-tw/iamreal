@@ -111,6 +111,8 @@ export interface TestStudio {
   /** Adds works of nobody's until the accounts' object keeps `n` in all. */
   fillWorks(n: number): Promise<void>;
   incompleteMeasurements(id: string, contrasts: unknown): Promise<void>;
+  /** Makes a work in review one the designer submitted under earlier terms than the studio's (src/terms.ts). */
+  earlierTerms(id: string): Promise<void>;
   /** Deletes everything the accounts' object keeps. */
   empty(): Promise<void>;
   logLines(): string[];
@@ -251,6 +253,9 @@ function toolOf(url: URL | null, send: (input: string, init?: RequestInit) => Pr
     },
     async incompleteMeasurements(id, contrasts) {
       await door("incomplete-measurements", { method: "POST", body: JSON.stringify({ id, contrasts }) }, 204);
+    },
+    async earlierTerms(id) {
+      await door("earlier-terms", { method: "POST", body: id }, 204);
     },
     async fillWorks(n) {
       await door("fill-works", { method: "POST", body: String(n) }, 204);
