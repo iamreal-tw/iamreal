@@ -31,14 +31,14 @@
 不在版控裡的圖，`.gitignore` 擋著，PR 不提交。畫面上的 PR 因此不會在截圖上衝突（#859）。要看它們：
 
 - **一個 PR 的**：從 PR 說明裡的執行連結或 Checks 進入該次 GitHub Actions 執行，在 Artifacts 下載。網站的是 `screens-web`（`checks-browser.yml`），iPhone app 的是 `screens-ios`（`checks-ios.yml`）
-- **`main` 現在的**：合併之後同樣的兩個工作流程在 `main` 上再拍一次。合併的提交改到測試用到的檔才會觸發。最近一次成功的就是現在的樣子，除非它後面還有正在跑的或失敗的。artifact 過期了（GitHub 預設留 90 天），在 Actions 頁面手動跑一次
+- **`main` 的截圖**　到 Actions 的 [Verify main](https://github.com/iamreal-tw/iamreal/actions/workflows/checks-verified-main.yml) 選擇對應提交的成功執行，兩份截圖都在該次執行的 Artifacts。將執行頁面網址中 `/runs/` 後的數字設為 `RUN_ID`，即可下載網站截圖。若檔案已過期，可在 `main` 手動執行 `checks-browser.yml` 或 `checks-ios.yml` 拍攝當前版本，改用那次執行的編號。
 
   ```
   gh run download --repo iamreal-tw/iamreal --name screens-web --dir design/screens \
-    "$(gh run list --repo iamreal-tw/iamreal --workflow checks-browser.yml --branch main --status success --json databaseId,event --jq 'map(select(.event != "pull_request"))[0].databaseId')"
+    "$RUN_ID"
   ```
 
-  iPhone app 的換成 `screens-ios`、`checks-ios.yml`，`--dir` 指到別的目錄：它也有和 Android 同名的圖，會蓋掉版控裡的
+  下載 iPhone app 的截圖時，把 `--name` 換成 `screens-ios`，`--dir` 指到別的目錄，避免蓋掉版控裡同名的 Android 圖片
 - **自己電腦上的**：在 `web/` 跑 `pnpm screens`，寫到這個目錄
 
 Android 的圖，功能的 PR 不重拍、不提交；要換的時候另開一個只換圖的 PR。

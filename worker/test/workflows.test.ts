@@ -44,7 +44,6 @@ import {
   GRADLE_WRAPPER_JAR_SHA256,
   INSTALL_PNPM,
   IOS_PATHS,
-  IOS_PUSH_PATHS,
   IOS_NIGHTLY_WORKFLOW,
   IOS_PROOF_RESULTS,
   IOS_REVERSE_TESTS,
@@ -283,7 +282,6 @@ const CHANGES: Record<string, Change[]> = {
   "84 a path more in checks-browser.yml": [replace(B, "      - web/**\n", "      - web/**\n      - docs/**\n")],
   "85 a negated path in checks-browser.yml": [replace(B, "      - web/**\n", "      - web/**\n      - '!web/README.md'\n")],
   "86 checks-browser.yml on pull_request_target": [replace(B, "  pull_request:\n", "  pull_request_target:\n")],
-  "87 checks-browser.yml also on push": [replace(B, "on:\n", "on:\n  push:\n")],
   "90 permissions in the job of checks-browser.yml": [replace(B, BROWSER_JOB, `${BROWSER_JOB}    permissions: write-all\n`)],
   "91 checks-browser.yml with write permissions": [replace(B, "permissions:\n  contents: read\n", "permissions:\n  contents: write\n")],
   "92 a secret in the job's env of checks-browser.yml": [replace(B, "      CHROME: /usr/bin/google-chrome\n", "      CHROME: /usr/bin/google-chrome\n      T: ${{ secrets.X }}\n")],
@@ -291,7 +289,6 @@ const CHANGES: Record<string, Change[]> = {
   "97 a fourth workflow": [addFile("checks-other.yml", "name: other\non:\n  pull_request:\npermissions:\n  contents: read\njobs:\n  x:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo hi\n")],
   "99 checks.yml without the required device-core job": [replace(C, "\n  device-core:\n", "\n  device-core-2:\n")],
   "105 paths-ignore in checks-ios.yml": [replace(I, "    paths:\n      - ios/**", "    paths-ignore:\n      - ios/**")],
-  "1034 the narrower iOS filter also on main": [replace(I, "      - design/copy/**\n", "      - design/copy/app.json\n")],
   "106 a path less in checks-ios.yml": [replace(I, "      - device-core/**\n", "")],
   "107 checks-ios.yml on pull_request_target": [replace(I, "  pull_request:\n", "  pull_request_target:\n")],
   "111 a secret in the env of checks-ios.yml": [replace(I, "env:\n", "env:\n  T: ${{ secrets.X }}\n")],
@@ -299,7 +296,6 @@ const CHANGES: Record<string, Change[]> = {
   "117 an action not in the list in checks-ios.yml": [replace(I, "      - name: Build device-core/ for the simulator\n", `      - uses: maxim-lobanov/setup-xcode@${SHA} # v1.6.0\n      - name: Build device-core/ for the simulator\n`)],
   "121 checks.yml without the required android job": [replace(C, "\n  android:\n", "\n  android-2:\n")],
   // The screens (#859, #1601): read-only checks, including on the same repository.
-  "402 a path less on main than on a pull request": [replace(B, "      - main\n    paths:\n      - web/**\n", "      - main\n    paths:\n")],
   "405 the browser job with the permissions of the job that comments": [replace(B, BROWSER_JOB, `${BROWSER_JOB}${COMMENT_PERMISSIONS}`)],
   "406 the iOS job with the permissions of the job that comments": [replace(I, "    runs-on: xcode-27\n", `    runs-on: xcode-27\n${COMMENT_PERMISSIONS}`)],
   "413 the job that comments in checks.yml": [replace(C, GO_JOB, `  comment-web:\n    runs-on: ubuntu-24.04\n${COMMENT_PERMISSIONS}    steps:\n      - run: echo hi\n${GO_JOB}`)],
@@ -1029,11 +1025,11 @@ test("checks.yml compares the endpoints of the event and gives every check its p
   }
 });
 
-test("each push to main has its own complete checks run", () => {
+test("candidate checks have their own run ID and only PR and merge group runs can be cancelled", () => {
   const doc = readYaml(realFiles()[C]!) as Record<string, Yaml>;
   assert.deepEqual(doc.concurrency, {
-    group: "checks-${{ inputs.candidate && format('candidate-{0}', github.run_id) || github.event_name == 'push' && format('push-{0}', github.run_id) || github.event.pull_request.number || github.ref }}",
-    "cancel-in-progress": "${{ inputs.candidate == '' && github.event_name != 'push' }}",
+    group: "checks-${{ inputs.candidate && format('candidate-{0}', github.run_id) || github.event.pull_request.number || github.ref }}",
+    "cancel-in-progress": "${{ inputs.candidate == '' }}",
   });
 });
 
@@ -2367,10 +2363,8 @@ test("the iOS check still runs the regular simulator tests and uploads screensho
   assert.equal(screenshots.if, undefined);
 
   const { on } = readYaml(realFiles()[I]!) as { on: Record<string, { paths: string[] }> };
-  for (const event of ["pull_request", "push"]) {
-    for (const path of ["worker/src/api.ts", "protocol/src/families.ts", "ios/App/Backend.swift", "device-core/Cargo.lock"]) {
-      assert.ok(matchesPaths(on[event]!.paths, path), `${event}: ${path}`);
-    }
+  for (const path of ["worker/src/api.ts", "protocol/src/families.ts", "ios/App/Backend.swift", "device-core/Cargo.lock"]) {
+    assert.ok(matchesPaths(on.pull_request!.paths, path), path);
   }
 });
 
@@ -2471,7 +2465,7 @@ test("the reader reads the part of YAML the workflows are written in, values as 
   const doc = readYaml(realFiles()[C]!) as Record<string, Yaml>;
   const { workflow_call, ...native } = doc.on as Job;
   assert.ok(workflow_call);
-  assert.deepEqual(native, { pull_request: null, merge_group: { types: ["checks_requested"] }, push: { branches: ["main"] } });
+  assert.deepEqual(native, { pull_request: null, merge_group: { types: ["checks_requested"] } });
   assert.equal(Object.keys(doc.jobs as object)[0], CHANGES_JOB);
   const browserDoc = readYaml(realFiles()[B]!) as Record<string, Yaml>;
   // `paths`: a list of strings under pull_request, each as written (`**` is no special character in YAML here).
@@ -3284,8 +3278,6 @@ test(
 test("only the app, circuit inputs, protocol and app-facing Worker API trigger iOS on PRs (#1034)", () => {
   const { on } = readYaml(realFiles()[I]!) as { on: Record<string, { paths: string[] }> };
   const pr = on.pull_request!.paths;
-  const push = on.push!.paths;
-  assert.deepEqual(push, IOS_PUSH_PATHS);
   assert.ok(pr.every(path => !path.startsWith("!")));
   for (const path of [
     "design/copy/privacy/01-opening.md", "design/copy/faq.md", "design/copy/studio.md",
@@ -3299,7 +3291,6 @@ test("only the app, circuit inputs, protocol and app-facing Worker API trigger i
     "web/test/fixtures/world.ts", "pnpm-lock.yaml", "cmd/iamreal-verify/main.go",
   ]) {
     assert.equal(matchesPaths(pr, path), false, path);
-    assert.equal(matchesPaths(push, path), true, path);
   }
   assert.equal(matchesPaths(pr, "studio/src/index.ts"), false);
   for (const path of [
@@ -3313,7 +3304,7 @@ test("only the app, circuit inputs, protocol and app-facing Worker API trigger i
     "worker/src/visitor.ts", "worker/src/face-copies.ts", "worker/src/pages/proof-card.ts",
     "worker/src/min-app.ts", "worker/src/rate-limit.ts", "worker/src/starts.ts",
   ]) {
-    assert.ok(matchesPaths(pr, path) && matchesPaths(push, path), path);
+    assert.ok(matchesPaths(pr, path), path);
   }
   assert.ok(matchesPaths(pr, "design/screens/proof-og-image-over.png"));
   for (const { key } of cachesOf(I)) {
@@ -3365,16 +3356,6 @@ function checkRelativeImports(paths: readonly string[], entries: readonly string
   for (const path of expected) assert.ok(seen.has(path), `the import scan reached ${path}`);
   assert.deepEqual([...seen].filter(path => !matchesPaths(paths, path)).sort(), []);
 }
-
-test("the iOS main push filter covers the fake backend and proof mask runners' relative imports (#1034)", () => {
-  // These modules run in Node before the Worker starts. The Worker itself
-  // also bundles the visitor and admin routes, whose isolated responses
-  // aren't exercised by the iOS tests.
-  checkRelativeImports(IOS_PUSH_PATHS,
-    ["web/test/app-backend.ts", "ios/test-proof-randomness.mjs", "web/test/verify-ios-proofs.ts"],
-    ["worker/test/harness.ts", "worker/scripts/deploy.ts", "web/test/fixtures/native-proof-randomness.mjs"],
-  );
-});
 
 /**
  * Paths named by the active circuit scripts and tests. Read literal paths
@@ -3922,10 +3903,10 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
   const beforeRename = commit("include browser selector and admin page");
   move("worker/src/admin/arrange-page.ts", "studio/src/style.ts")();
   const afterRename = commit("a rename between back offices");
-  assert.deepEqual(browser("pull_request", afterRename, afterRename), browser("push", afterRename));
+  assert.deepEqual(browser("pull_request", afterRename, afterRename), browser("workflow_dispatch", afterRename));
   assert.deepEqual(browser("pull_request", afterRename), { status: 0, output: 'tests=["test:worker:admin test:worker:studio"]\nscreens=studio maintainer\npages=false\n' });
   for (const event of ["push", "workflow_dispatch"]) {
-    assert.deepEqual(browser(event, afterRename), { status: 0, output: `tests=${JSON.stringify(browserSelection().parts)}\nscreens=pages card-proof studio maintainer\npages=true\n` });
+    assert.deepEqual(browser(event, afterRename, event === "push" ? afterRename : ""), { status: 0, output: `tests=${JSON.stringify(browserSelection().parts)}\nscreens=pages card-proof studio maintainer\npages=true\n` });
   }
   assert.notEqual(browser("pull_request", "missing").status, 0);
 
@@ -3969,7 +3950,7 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
   git("clean", "--quiet", "-fd");
   // On main after a merge and when started by hand they always run; `head` here changes nothing of the list.
   assert.deepEqual(run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: head }, iosLists).outputs, { [IOS_REVERSE_TESTS]: "false" });
-  for (const event of ["push", "workflow_dispatch"]) assert.deepEqual(run({ EVENT_NAME: event, BASE_SHA: "", HEAD_SHA: "" }, iosLists).outputs, { [IOS_REVERSE_TESTS]: "true" }, event);
+  for (const event of ["candidate", "workflow_dispatch"]) assert.deepEqual(run({ EVENT_NAME: event, BASE_SHA: "", HEAD_SHA: "" }, iosLists).outputs, { [IOS_REVERSE_TESTS]: "true" }, event);
 
   // A bad comparison fails the changes job. The job conditions then run every check.
   const pr = { EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: head };
@@ -4527,6 +4508,7 @@ test("the four reviewed checks can be called with one input and the complete job
     for (const [from, to] of [
       ["        required: true", "        required: false"],
       ["    inputs:", "    inputs:\n      ref:\n        type: string"],
+      ["  workflow_call:", "  push:\n    branches:\n      - main\n  workflow_call:"],
       ["  workflow_call:", "  schedule:\n    - cron: '0 1 * * *'\n  workflow_call:"],
       ["jobs:\n", "jobs:\n  extra:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: true\n"],
       ["          ref: ${{ inputs.candidate }}", "          ref: main"],

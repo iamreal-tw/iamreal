@@ -15,10 +15,8 @@
 # The screens (#859). The tests take the screens of the web card proof and of
 # the designers' studio; `pnpm screens` takes the others and puts them all
 # together, and they are kept as the artifact screens-web, not in the
-# repository. Find it on the run page under Artifacts. On main the same
-# runs after a merge, when a path below changed: the last run there has the
-# screens as they are now, and a run that fails there is a browser test that
-# the merge queue, which does not run them, let through.
+# repository. On main, checks-verified-main.yml calls all three parts
+# regardless of paths. Find screens-web under Artifacts on that run.
 # worker/test/workflows.test.ts checks this file against the rules in
 # worker/test/workflows.ts, and checks that `paths` holds every top-level
 # directory and file the three tests use (read from their source and the Go
@@ -71,38 +69,6 @@ on:
       - .github/workflows/cache-summary.py
       - .github/workflows/checks-browser.mjs
       - .github/workflows/checks-browser.yml
-  push:
-    branches:
-      - main
-    paths:
-      - web/**
-      - protocol/**
-      - design/**
-      - spec/**
-      - worker/**
-      - device-core/**
-      - studio/**
-      - verifier/**
-      - prooflog/**
-      - crl/**
-      - cmd/**
-      - go.mod
-      - go.sum
-      - pnpm-lock.yaml
-      - pnpm-workspace.yaml
-      - circuits/**
-      - device-core/**
-      - .npmrc
-      - .pnpmfile.cjs
-      - package.json
-      - go.work
-      - go.work.sum
-      - .cargo/config.toml
-      - .gitattributes
-      - .github/workflows/browser-fonts.sh
-      - .github/workflows/cache-summary.py
-      - .github/workflows/checks-browser.mjs
-      - .github/workflows/checks-browser.yml
   workflow_dispatch:
   workflow_call:
     inputs:
@@ -125,7 +91,6 @@ cache-mode: read
 # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idconcurrency).
 concurrency:
   group: checks-browser-${{ inputs.candidate && format('candidate-{0}', github.run_id) || github.event.pull_request.number || github.ref }}
-  # On main the run that is going finishes, and the newest push waits for it (GitHub keeps one waiting in a group).
   cancel-in-progress: ${{ inputs.candidate == '' && github.event_name == 'pull_request' }}
 
 env:
