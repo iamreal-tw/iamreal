@@ -149,6 +149,7 @@ export class Browser {
   }
 
   send(method: string, params: Json = {}, sessionId?: string, timeoutMs = 60_000): Promise<Json> {
+    const pngStarted = method === "Page.captureScreenshot" ? performance.timeOrigin + performance.now() : 0;
     const id = this.nextId++;
     const msg: Json = { id, method, params };
     if (sessionId) msg.sessionId = sessionId;
@@ -156,7 +157,10 @@ export class Browser {
       this.pending.set(id, { resolve, reject, method });
       this.ws.send(JSON.stringify(msg));
     });
-    return bounded(reply, method, timeoutMs).finally(() => this.pending.delete(id));
+    return bounded(reply, method, timeoutMs).finally(() => {
+      this.pending.delete(id);
+      if (pngStarted) console.log("SCREEN_MS", "cdp", id, pngStarted, performance.timeOrigin + performance.now());
+    });
   }
 
   /** Every target that attaches (pages, popups, workers, their workers): record its requests, attach to its children, let it run. */

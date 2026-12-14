@@ -151,7 +151,9 @@ try {
   const DESKTOP = 1280;
   const width = (w: number) => page.resize(w);
   const shot = async (file: string): Promise<void> => {
+    const pngStart153 = performance.timeOrigin + performance.now();
     writeFileSync(join(screens, file), await page.fullPagePng(file));
+    console.log("SCREEN_MS", "admin", file, pngStart153, performance.timeOrigin + performance.now());
   };
   /** How far the page is wider than the window: 0 when it does not scroll sideways. */
   const sideways = (): Promise<number> => page.eval<number>("document.documentElement.scrollWidth - document.documentElement.clientWidth");

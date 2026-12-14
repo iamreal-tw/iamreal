@@ -73,9 +73,11 @@ try {
     process.exitCode = 1;
   } else console.log("ok     the page asked for nothing but itself");
 
+  const pngStart75 = performance.timeOrigin + performance.now();
   const { cssContentSize } = await send("Page.getLayoutMetrics");
   const shot = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width: WIDTH, height: Math.ceil(cssContentSize.height), scale: 1 } });
   writeFileSync(SCREEN, Buffer.from(shot.data, "base64"));
+  console.log("SCREEN_MS", "maintainer", "desktop", pngStart75, performance.timeOrigin + performance.now());
   console.log(`${SCREEN}: ${WIDTH} × ${Math.ceil(cssContentSize.height)}`);
   ws.close();
 } finally {

@@ -533,7 +533,9 @@ async function autosave(ctx: Workspace) {
     // Full-page capture resets the scroll position of the submission pane.
     await page.eval("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
     const file = `studio-missing-${w}.png`;
+    const pngStart535 = performance.timeOrigin + performance.now();
     writeFileSync(join(ctx.screens, file), await page.capturePng(file));
+    console.log("SCREEN_MS", "studio", "any/" + file, pngStart535, performance.timeOrigin + performance.now());
   }
   await ctx.width(DESKTOP);
   await page.type("#name", "百合");

@@ -11,10 +11,12 @@ mkdirSync(screens);
 /** The whole page, as tall as it is. */
 export async function screenshot(name: string, p: Page = page): Promise<void> {
   // No scroll bar: the page as wide as the window (design/screens/: 1280px on a desktop). The mouse off every button.
+  const pngStart13 = performance.timeOrigin + performance.now();
   await p.send("Emulation.setScrollbarsHidden", { hidden: true });
   await p.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 0, y: 0 });
   const file = `${name}.png`;
   writeFileSync(join(screens, file), await p.fullPagePng(file));
+  console.log("SCREEN_MS", "web", file, pngStart13, performance.timeOrigin + performance.now());
 }
 
 /**

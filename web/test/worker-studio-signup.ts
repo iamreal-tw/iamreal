@@ -43,7 +43,9 @@ async function capture(page: Page, screen: string): Promise<void> {
     for (const field of layout.fieldWidths) assert.ok(field < width / 2, `${screen} keeps fields compact at ${width}px`);
     for (const button of layout.buttons) assert.ok(button < 200, `${screen} keeps buttons compact at ${width}px`);
     const file = `${screen}-${width}.png`;
+    const pngStart45 = performance.timeOrigin + performance.now();
     writeFileSync(out + file, await page.capturePng(file, { x: 0, y: 0, width, height: 900, scale: 1 }));
+    console.log("SCREEN_MS", "signup", file, pngStart45, performance.timeOrigin + performance.now());
   }
   await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 }

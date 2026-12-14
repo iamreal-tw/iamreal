@@ -28,9 +28,11 @@ await withStudio("worker-studio-publish", async ctx => {
       })()`, w + ": both checks and the publication button are visible together");
       const name = view === "relist" ? "relist-rights" : "publish-" + view;
       const file = `studio-${name}-${w}.png`;
+      const pngStart30 = performance.timeOrigin + performance.now();
       const bytes = await page.capturePng(file);
       assert.equal(bytes.readUInt32BE(16), w);
       writeFileSync(join(screens, file), bytes);
+      console.log("SCREEN_MS", "publish", "width/" + file, pngStart30, performance.timeOrigin + performance.now());
     }
     await width(1440);
   }

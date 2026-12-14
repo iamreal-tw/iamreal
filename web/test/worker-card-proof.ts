@@ -266,11 +266,13 @@ try {
   const screens = join(out, "screens");
   mkdirSync(screens, { recursive: true });
   const shot = async (p: Page, file: string, width: number): Promise<void> => {
+    const pngStart268 = performance.timeOrigin + performance.now();
     await p.send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
     const m = await p.send("Page.getLayoutMetrics");
     const height = Math.ceil(m.cssContentSize?.height ?? m.contentSize.height);
     const { data } = await p.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width, height, scale: 1 } });
     writeFileSync(join(screens, file), Buffer.from(data, "base64"));
+    console.log("SCREEN_MS", "visitor-test", file, pngStart268, performance.timeOrigin + performance.now());
   };
   const proofCopy = readFileSync(join(repo, "design", "copy", "proof-page.md"), "utf8");
   /**

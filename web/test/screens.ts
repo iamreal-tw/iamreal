@@ -254,9 +254,11 @@ async function take(page: Page, url: string, width: number, shot: Shot, kind: Wi
       return name?.checkVisibility() && name.innerText === ${JSON.stringify(RELATED_FACE.name)} && action?.checkVisibility();
     })()`, "the related face name and the action or status to be visible", 5_000);
   }
+  const pngStart256 = performance.timeOrigin + performance.now();
   await new Promise((r) => setTimeout(r, 400));
   const { cssContentSize } = await page.send("Page.getLayoutMetrics");
   const { data } = await page.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip: { x: 0, y: 0, width, height: Math.ceil(cssContentSize.height), scale: 1 } });
+  console.log("SCREEN_MS", "wait-capture", shot.name, pngStart256, performance.timeOrigin + performance.now());
   return Buffer.from(data, "base64");
 }
 
@@ -286,7 +288,9 @@ async function pages(out: string): Promise<void> {
       await world.make(tools);
       for (const shot of world.shots) {
         for (const { file, width, kind } of shotsAtWidths(shot)) {
+          const pngStart288 = performance.timeOrigin + performance.now();
           writeFileSync(join(out, file), await take(page, new URL(shot.path, worker.url).href, width, shot, kind));
+          console.log("SCREEN_MS", "take", file, pngStart288, performance.timeOrigin + performance.now());
         }
       }
     }
@@ -370,8 +374,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const files = expectedScreens(group);
     // What an earlier run left is not what this one took.
     for (const file of files) rmSync(join(out, file), { force: true });
+    const pngStart372 = performance.timeOrigin + performance.now();
     await TAKE[group](out, lastRun);
+    console.log("SCREEN_MS", "group", group, pngStart372, performance.timeOrigin + performance.now());
+    const pngStart373 = performance.timeOrigin + performance.now();
     checkScreens(group, out);
+    console.log("SCREEN_MS", "check", group, pngStart373, performance.timeOrigin + performance.now());
     console.log(`${group}: ${files.length} screens in ${out}`);
   }
   process.exit(0);

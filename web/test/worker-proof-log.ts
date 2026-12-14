@@ -90,8 +90,10 @@ try {
   const asked = (): string[] => b.requests.filter((q) => q.url.includes("/proof-log?after=")).map((q) => new URL(q.url).search);
   const opened = (): number => b.requests.filter((q) => q.method === "POST" && q.url.endsWith("/api/v1/counts")).length;
   const shot = async (name: string): Promise<void> => {
+    const pngStart92 = performance.timeOrigin + performance.now();
     const { data } = await page.send("Page.captureScreenshot", { format: "png" });
     writeFileSync(join(out, "screens", `${name}.png`), Buffer.from(data as string, "base64"));
+    console.log("SCREEN_MS", "log", name + ".png", pngStart92, performance.timeOrigin + performance.now());
   };
   const listed = (n: number): Promise<boolean> => page.waitFor(`document.querySelectorAll(".log .rows a").length === ${n}`, `${n} rows`, 20_000);
   /** Puts the button in the middle of the window, as a visitor who read down to it has, and says where the page is. */

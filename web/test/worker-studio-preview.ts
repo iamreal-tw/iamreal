@@ -38,7 +38,9 @@ async function shot(page: Page, width: number, view: string) {
   await page.eval("document.fonts.ready");
   assert.ok(await page.eval("document.documentElement.scrollWidth <= innerWidth"), view);
   const file = `${width}-${view}.png`;
+  const pngStart40 = performance.timeOrigin + performance.now();
   writeFileSync(join(out, file), await page.capturePng(file));
+  console.log("SCREEN_MS", "preview", file, pngStart40, performance.timeOrigin + performance.now());
 }
 
 const [mark] = block("studio.md", "預覽標記");

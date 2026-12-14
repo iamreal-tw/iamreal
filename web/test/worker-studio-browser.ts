@@ -89,9 +89,11 @@ export async function saveAppearance(page: Page, value: "standard" | "ink"): Pro
 export function tabTools(page: Page, screens: string) {
   const width = (w: number, height = 900) => page.resize(w, height);
   const shot = async (file: string, windowWidth?: number): Promise<void> => {
+    const pngStart91 = performance.timeOrigin + performance.now();
     const bytes = await page.fullPagePng(file);
     if (windowWidth !== undefined) assert.equal(bytes.readUInt32BE(16), windowWidth, file);
     writeFileSync(join(screens, file), bytes);
+    console.log("SCREEN_MS", "studio", (windowWidth === undefined ? "any/" : "width/") + file, pngStart91, performance.timeOrigin + performance.now());
   };
   /** How far the page is wider than the window: 0 when it does not scroll sideways. */
   const sideways = (): Promise<number> => page.eval<number>("document.documentElement.scrollWidth - document.documentElement.clientWidth");
