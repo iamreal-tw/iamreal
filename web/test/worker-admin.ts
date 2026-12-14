@@ -1333,7 +1333,7 @@ try {
   check((await page.text("button.columns")).includes(one[8]!), "the list keeps the reply source");
   check(browser.requests.slice(start).every(req => req.url.startsWith(ORIGIN + "/admin/") || req.url === ORIGIN + "/favicon.ico"), "no external requests", browser.requests.slice(start).map(req => req.url).join(", "));
 
-  // 遮蔽帳號名稱 (#1556), by keyboard: one record already published and one of today, still pending.
+  // 遮蔽帳號名稱 (#1556), by keyboard. Both records are in the published shard by now; a pending one is worker/test/redaction-operation.test.ts's.
   const redacted = cardStarting(CARD_A);
   await pagesWorld(worker, "2026-11-20", [r("2026-11-19", redacted, "threads:alice"), r("2026-11-20", redacted, "threads:alice")]);
   await worker.setAccessCerts(certsOf(key));
@@ -1369,7 +1369,7 @@ try {
     await width(w);
     await askRedaction(redacted, "@alice");
     must((await page.text("h1")) === "確認遮蔽帳號名稱", `${which}: the preview opens`, await page.text("main"));
-    check((await page.text("main")).includes("受影響的紀錄：共 2 筆，已公布 1 筆，待公布 1 筆。"), `${which}: the preview counts published and pending records`, await page.text("main"));
+    check((await page.text("main")).includes("受影響的紀錄：共 2 筆，已公布 2 筆，待公布 0 筆。"), `${which}: the preview counts published and pending records`, await page.text("main"));
     check((await sideways()) === 0, `${which}: the preview does not scroll sideways`);
     await shot(`redactions-preview-${which}.png`);
   }
@@ -1377,12 +1377,13 @@ try {
   await width(DESKTOP);
   await loads(page, () => page.click('a[href^="/admin/redactions?"]'));
   check(await fieldsAre(redacted, "@alice"), "修改輸入 keeps the ID and the account");
+  await page.click("#username");
   await loads(page, () => keyPress("Enter", 13));
   // The confirmation button is reached and pressed by keyboard.
   await page.eval(`document.querySelector("form[action$='/confirm'] button").focus()`);
   await loads(page, () => keyPress("Enter", 13));
   check((await page.text("main")).includes("已遮蔽帳號名稱。"), "the redaction is done", await page.text("main"));
-  check((await page.text("main")).includes("已寫入公開的遮蔽紀錄：1 筆。下一次公布時寫入：1 筆。"), "the result counts the lines public now and those that wait", await page.text("main"));
+  check((await page.text("main")).includes("已寫入公開的遮蔽紀錄：2 筆。下一次公布時寫入：0 筆。"), "the result counts the lines public now and those that wait", await page.text("main"));
   check(await page.eval<boolean>(`document.querySelector('a[href="https://test-data.iamreal.tw/proof-log/redactions.jsonl"]') !== null`), "the result links the public redaction log");
   for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
     await width(w);

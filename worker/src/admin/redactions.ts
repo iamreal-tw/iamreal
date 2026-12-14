@@ -14,18 +14,18 @@ import { parseScopedId } from "iamreal-protocol/scoped-id.ts";
 import { isThreadsUsername } from "../face-list.ts";
 import type { Opening, RedactionResult, RedactionTarget } from "../redaction-write.ts";
 import type { Frame } from "./frame.tsx";
-import { donePage, formPage, previewPage, restoreProblemPage, SCOPED_ID_LENGTH, type Typed, withheldPage } from "./redactions-page.tsx";
+import { donePage, formPage, previewPage, restoreProblemPage, SCOPED_ID_LENGTH, type Typed, USERNAME_LENGTH, type Waiting, withheldPage } from "./redactions-page.tsx";
 
-export { REDACTIONS_PATH } from "./redactions-page.tsx";
+export { REDACTIONS_PATH, type Waiting } from "./redactions-page.tsx";
 
 /** The form (`GET /admin/redactions`), with the anonymous ID and the account of `?scoped_id=&username=` in it, which 修改輸入 sends. */
-export function redactionsPage(frame: Frame, kind: LogKind, missing: number[], unmatched: { key: string; date: string }[] = [], query = new URLSearchParams()): Promise<string> {
-  return formPage(frame, kind, typedOf(query), { missing, unmatched });
+export function redactionsPage(frame: Frame, kind: LogKind, waiting: Waiting, query = new URLSearchParams()): Promise<string> {
+  return formPage(frame, kind, typedOf(query), waiting);
 }
 
 /** What was typed, no longer than the form takes it. */
 const typedOf = (form: URLSearchParams): Typed =>
-  ({ scopedId: (form.get("scoped_id") ?? "").slice(0, SCOPED_ID_LENGTH), username: (form.get("username") ?? "").slice(0, 32) });
+  ({ scopedId: (form.get("scoped_id") ?? "").slice(0, SCOPED_ID_LENGTH), username: (form.get("username") ?? "").slice(0, USERNAME_LENGTH) });
 
 type Step = "preview" | "confirm" | "restore";
 type Change = (target: RedactionTarget, step: Step, confirmation: string | null, openings?: Opening[]) => Promise<RedactionResult>;
@@ -42,11 +42,12 @@ function problemOf(result: RedactionResult): [number, string] | null {
   return null;
 }
 
-export async function changeRedaction(change: Change, kind: LogKind, frame: Frame, form: URLSearchParams, step: Step): Promise<{ status: number; body: string }> {
+/** A preview, a confirmation or a restoration; `waiting` is said again with the form when one is refused. */
+export async function changeRedaction(change: Change, kind: LogKind, frame: Frame, form: URLSearchParams, step: Step, waiting: Waiting = { missing: [], unmatched: [] }): Promise<{ status: number; body: string }> {
   const scopedId = form.get("scoped_id") ?? "";
   const username = (form.get("username") ?? "").replace(/^@/, "");
   const answer = async (status: number, words: string) => ({
-    status, body: await (step === "restore" ? restoreProblemPage(frame, words) : formPage(frame, kind, typedOf(form), { problem: words })),
+    status, body: await (step === "restore" ? restoreProblemPage(frame, words) : formPage(frame, kind, typedOf(form), waiting, words)),
   });
   if (parseScopedId(scopedId) === null || !isThreadsUsername(username) || form.get("reason") !== (step === "restore" ? "error" : "law")) {
     return answer(400, "請核對匿名編號、帳號和原因。");

@@ -1712,7 +1712,7 @@ export class ProofLog extends DurableObject<Env> {
   }
 
   /**
-   * The records of `seqs` (in ascending order) that are not yet in the published proof log. Moved full files are
+   * The records of `seqs` that are not yet in the published proof log; in ascending order, each shard is read once. Moved full files are
    * already public. For a partially written shard use its actual length, including a PUT that succeeded before a
    * publication failed.
    */

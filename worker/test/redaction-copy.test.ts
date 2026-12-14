@@ -11,13 +11,14 @@ const ask = (result: Result, step: Step = "preview", fields: Record<string, stri
   changeRedaction(async () => result, "test", frame, new URLSearchParams({ scoped_id: scopedId, username: "alice", reason: "law", ...fields }), step);
 const copy = block("admin.md", "遮蔽帳號名稱");
 const line = (start: string) => copy.find(l => l.startsWith(start))!;
+const none = { missing: [], unmatched: [] };
 const PUBLIC_LOG = 'href="https://test-data.iamreal.tw/proof-log/redactions.jsonl"';
 
 test("the redaction form, confirmations, results and errors use the approved copy", async () => {
   const key = "proof-log/card-state/2026-11-21.jsonl";
-  const html = [await redactionsPage(frame, "test", [11, 15], [{ key, date: "2026-11-21" }])];
+  const html = [await redactionsPage(frame, "test", { missing: [11, 15], unmatched: [{ key, date: "2026-11-21" }] })];
   assert.ok(html[0]!.includes(key));
-  assert.ok(!(await redactionsPage(frame, "test", [])).includes("重建時沒有對應指紋的日期檔"));
+  assert.ok(!(await redactionsPage(frame, "test", none)).includes("重建時沒有對應指紋的日期檔"));
   async function check(result: Result, step: Step = "preview", fields: Record<string, string> = {}) {
     const response = await ask(result, step, fields);
     if (result.overBudget) assert.equal(response.status, 400);
@@ -36,19 +37,20 @@ test("the redaction form, confirmations, results and errors use the approved cop
   const text = html.map(page => squash(visibleText(page)));
   for (const template of copy) {
     const expected = squash(template.replace(/\{(\w+)\}/g, (_, field: string) => values[field]!));
-    assert.ok(text.some(page => page.includes(expected)), expected);
+    // The example in the account's box is its placeholder, not text of the page.
+    assert.ok(text.some(page => page.includes(expected)) || html.some(page => page.includes(`placeholder="${template}"`)), expected);
   }
 });
 
 test("the form takes the whole anonymous ID and the account, for the one reason the law gives", async () => {
-  const page = await redactionsPage(frame, "test", []);
+  const page = await redactionsPage(frame, "test", none);
   assert.match(page, /<input[^>]*id="scoped_id" required="" minLength="52" maxLength="52"[^>]*name="scoped_id"/);
   assert.ok(!page.includes("<select"), "the reason is fixed, not a choice");
   assert.ok(page.includes('<input type="hidden" name="reason" value="law"/>'));
   wantLines(page, [line("遮蔽帳號名稱會改寫"), "匿名編號", line("請填完整的匿名編號"), "Threads 帳號", "原因", "依法必須停止提供", "列出受影響的紀錄", "公開的遮蔽紀錄"]);
   assert.ok(page.includes(PUBLIC_LOG));
   // 修改輸入 comes back with what was typed; nothing else of the query is read.
-  const again = await redactionsPage(frame, "test", [], [], new URLSearchParams({ scoped_id: scopedId, username: "@alice", other: "unread-query" }));
+  const again = await redactionsPage(frame, "test", none, new URLSearchParams({ scoped_id: scopedId, username: "@alice", other: "unread-query" }));
   assert.ok(again.includes(`value="${scopedId}"`));
   assert.ok(again.includes('value="@alice"'));
   assert.ok(!again.includes("unread-query"));
@@ -73,9 +75,10 @@ test("a preview lists each record, published or pending, what the redaction does
 });
 
 test("a refused preview or confirmation shows the form again as it was typed", async () => {
-  for (const [result, step, status] of [
+  const refusals: [Result, Step, number][] = [
     [{ stale: true }, "confirm", 409], [{ waiting: true }, "confirm", 409], [{ publicationWaiting: true }, "preview", 409], [{ rows: [] }, "preview", 404],
-  ] as const) {
+  ];
+  for (const [result, step, status] of refusals) {
     const response = await ask(result, step, { username: "@alice" });
     assert.equal(response.status, status);
     assert.ok(response.body.includes('role="alert"'));
@@ -83,6 +86,9 @@ test("a refused preview or confirmation shows the form again as it was typed", a
     assert.ok(response.body.includes('value="@alice"'));
     assert.ok(response.body.includes('action="/admin/redactions/preview"'));
   }
+  // What the redaction waits on is said again with the refused form.
+  const waiting = await changeRedaction(async () => ({ stale: true }), "test", frame, new URLSearchParams({ scoped_id: scopedId, username: "alice", reason: "law", confirmation: "x" }), "confirm", { missing: [11], unmatched: [{ key: "proof-log/card-state/2026-11-21.jsonl", date: "2026-11-21" }] });
+  wantLines(waiting.body, ["已停止收件。遮蔽紀錄缺少對應的原始紀錄，序號：11。", "重建時沒有對應指紋的日期檔", "受影響的紀錄已變更，請重新核對。"]);
   // A short ID, the opening of an island ID, is not matched to any card.
   let asked = false;
   const short = await changeRedaction(async () => { asked = true; return {}; }, "test", frame, new URLSearchParams({ scoped_id: "7K2Q9FM4XD", username: "alice", reason: "law" }), "preview");
