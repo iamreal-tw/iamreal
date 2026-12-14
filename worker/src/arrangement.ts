@@ -2,6 +2,8 @@
 export interface Order {
   code: string;
   name: string;
+  /** One line of what the category takes, shown to designers beside an open topic; empty for none. */
+  description: string;
   topic: boolean;
   faces: string[];
   removed?: true;
@@ -11,6 +13,7 @@ export interface Arrangement {
   lists: Order[];
 }
 export type Conflict =
+  // A "name" conflict is the category's text: [name, description], each field merged on its own first.
   | { kind: "topics" | "order" | "categories" | "name"; code: string; mine: string[]; latest: string[] }
   | { kind: "removed" | "code_taken"; code: string }
   | { kind: "review_removal" | "review_topic"; code: string; faces: string[] };
@@ -122,7 +125,7 @@ export function mergeArrangement(base: Order[], draft: Order[], current: Arrange
     const wasBefore = base.slice(0, base.indexOf(initial)).filter(c => saved.has(c.code)).map(c => c.code);
     const nowBefore = draft.slice(0, draft.indexOf(list)).filter(c => before.has(c.code) && saved.has(c.code)).map(c => c.code);
     const moved = wasBefore.length !== nowBefore.length || wasBefore.some(code => !nowBefore.includes(code));
-    if (moved || initial.name !== list.name || !sameOrder(initial.faces, list.faces)) conflicts.push({ kind: "removed", code: list.code });
+    if (moved || initial.name !== list.name || initial.description !== list.description || !sameOrder(initial.faces, list.faces)) conflicts.push({ kind: "removed", code: list.code });
   }
   const shared = new Set(draft.filter(c => c.code && !c.removed && before.has(c.code) && saved.has(c.code)).map(c => c.code));
   const sharedOrder = (lists: Order[]) => lists.filter(c => shared.has(c.code)).map(c => c.code);
@@ -139,31 +142,34 @@ export function mergeArrangement(base: Order[], draft: Order[], current: Arrange
       const preceding = (lists: Order[], anchor: Order) => lists.slice(0, lists.indexOf(anchor)).filter(c => shared.has(c.code)).map(c => c.code);
       const draftBefore = new Set(preceding(draft, localList));
       const latestBefore = preceding(current.lists, list);
-      if (localList.name !== list.name || !sameOrder(localList.faces, faces) || topic ||
+      if (localList.name !== list.name || localList.description !== list.description || !sameOrder(localList.faces, faces) || topic ||
           draftBefore.size !== latestBefore.length || latestBefore.some(c => !draftBefore.has(c))) {
         conflicts.push({ kind: "code_taken", code });
       }
       return list;
     }
-    let name = list.name;
-    if (localList && originalList && localList.name !== originalList.name) {
-      name = localList.name;
-      if (list.name !== originalList.name && list.name !== name) {
-        conflicts.push({ kind: "name", code, mine: [name], latest: [list.name] });
-      }
-    }
+    // Each field takes the draft's edit, or else the latest. Only a field both changed apart is a clash,
+    // and taking the latest text then changes that field alone.
+    const text = (field: "name" | "description") => {
+      const mine = localList && originalList && localList[field] !== originalList[field] ? localList[field] : list[field];
+      const clash = mine !== list[field] && list[field] !== originalList?.[field];
+      return { mine, latest: clash ? list[field] : mine, clash };
+    };
+    const fields = [text("name"), text("description")] as const;
+    const [{ mine: name }, { mine: description }] = fields;
+    if (fields.some(f => f.clash)) conflicts.push({ kind: "name", code, mine: fields.map(f => f.mine), latest: fields.map(f => f.latest) });
     const initial = originalList?.faces ?? [];
     const local = localList?.faces ?? [];
     const edited = !sameOrder(initial, local);
     let removed = localList?.removed;
-    if (removed && (originalList?.name !== list.name || originalList?.topic !== topic || !sameOrder(initial, faces))) {
+    if (removed && (originalList?.name !== list.name || originalList?.description !== list.description || originalList?.topic !== topic || !sameOrder(initial, faces))) {
       conflicts.push({ kind: "review_removal", code, faces: [...new Set([...initial, ...faces])] });
       removed = undefined;
     } else if (!removed && edited && originalList?.topic !== topic) {
       const changed = [...new Set([...initial, ...local])].filter(f => initial.includes(f) !== local.includes(f));
       if (changed.length) conflicts.push({ kind: "review_topic", code, faces: changed });
     }
-    const mergedList = { code, name, topic, faces, ...(removed && { removed }) };
+    const mergedList = { code, name, description, topic, faces, ...(removed && { removed }) };
     const disputedHere = topic && [...local, ...faces].some(f => disputed.has(f));
     if (!disputedHere && !edited) return mergedList;
     const was = new Set(initial);
@@ -217,7 +223,7 @@ function resolveConflict(draft: Order[], current: Arrangement, conflict: Conflic
   }
   return draft.map(list => {
     const { code, faces } = list;
-    if (conflict.kind === "name" && code === conflict.code) return { ...list, name: conflict.latest[0]! };
+    if (conflict.kind === "name" && code === conflict.code) return { ...list, name: conflict.latest[0]!, description: conflict.latest[1]! };
     if (conflict.kind === "order" && conflict.code === code) {
       const shared = new Set(conflict.latest.filter(f => faces.includes(f)));
       const order = [...shared];

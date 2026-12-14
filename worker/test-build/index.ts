@@ -462,6 +462,12 @@ export class Faces extends DeployedFaces {
     this.addColumns();
   }
 
+  /** Makes the table of categories what an object made before topic descriptions (#1696) has, then does what the object does to it when it starts. */
+  testBeforeTopicDescriptions(): void {
+    this.ctx.storage.sql.exec("ALTER TABLE categories DROP COLUMN description");
+    this.addColumns();
+  }
+
   testForgetPublication(code: string): void {
     this.ctx.storage.sql.exec("DELETE FROM face_publications WHERE code = ?", code);
   }
@@ -1345,6 +1351,10 @@ export default {
     }
     if (route === "POST /__test/faces/before-designers") {
       await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testBeforeDesigners();
+      return new Response(null, { status: 204 });
+    }
+    if (route === "POST /__test/faces/before-topic-descriptions") {
+      await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testBeforeTopicDescriptions();
       return new Response(null, { status: 204 });
     }
     if (route === "POST /__test/faces/topic-receipt") {

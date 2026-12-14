@@ -259,6 +259,8 @@ export interface TestWorker {
     failWrites(fails: false | "before" | "after" | "delete" | "unconfirmed"): Promise<void>;
     /** Makes the table of faces what an object made before designers were written down has, then does what the object does to it when it starts (src/faces.ts, `addColumns`). */
     beforeDesigners(): Promise<void>;
+    /** Makes the table of categories what an object made before topic descriptions has, then does what the object does to it when it starts (src/faces.ts, `addColumns`). */
+    beforeTopicDescriptions(): Promise<void>;
     /** Sets the old classification on an existing face row. */
     setLegacyPoliticalFlag(code: string): Promise<void>;
   };
@@ -1043,6 +1045,10 @@ export async function startWorker(options: StartOptions = {}): Promise<TestWorke
         async beforeDesigners() {
           const res = await send("/__test/faces/before-designers", { method: "POST" });
           if (res.status !== 204) throw new Error(`the faces before designers: HTTP ${res.status}`);
+        },
+        async beforeTopicDescriptions() {
+          const res = await send("/__test/faces/before-topic-descriptions", { method: "POST" });
+          if (res.status !== 204) throw new Error(`the faces before topic descriptions: HTTP ${res.status}`);
         },
         async setLegacyPoliticalFlag(code) {
           const res = await send("/__test/faces/legacy-political", { method: "PUT", body: code });

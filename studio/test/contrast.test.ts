@@ -98,7 +98,7 @@ test("only five complete failures call for changing the picture. Incomplete resu
   assert.doesNotMatch(result, /data-apply/);
   const incomplete = checked({ ...work, appearanceContrasts: { ...measurements, light: [] } }, true).text;
   assert.ok(incomplete.includes(copy[9]!) && !incomplete.includes(copy[8]!));
-  const missing = savedSettings({ ...work, contrasts: fail.slice(0, -1) }, [], [{ code: "plants", name: "植物", position: 1 }]);
+  const missing = savedSettings({ ...work, contrasts: fail.slice(0, -1) }, [], [{ code: "plants", name: "植物", description: "", position: 1 }]);
   assert.equal(missing.canSubmit, false);
   assert.ok(missing.contrast.includes(copy[9]!));
 });

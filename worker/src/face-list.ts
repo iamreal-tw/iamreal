@@ -155,6 +155,20 @@ export const NAME_MOST = contract.nameLimits.workCodePoints;
 export const CREDIT_MOST = 60;
 export const CREDIT_URL_MOST = 200;
 export const CATEGORY_NAME_MOST = 20;
+/** The most characters of a topic's description: one line of what it takes, for designers choosing it. */
+export const CATEGORY_DESCRIPTION_MOST = 40;
+/** A topic's description: none, or one line of words. */
+export const isDescription = (v: unknown): v is string => v === "" || isWords(v, CATEGORY_DESCRIPTION_MOST);
+/** The descriptions the seven launch topics start with (design/copy/studio-topics.md「題材的說明」); the maintainer changes them in the admin afterwards. */
+export const STARTING_DESCRIPTIONS: Readonly<Record<string, string>> = {
+  taiwan: "台灣島形、地圖、具有代表性的台灣意象",
+  plants: "花卉、樹木及其他植物",
+  animals: "野生動物、寵物、海洋生物",
+  food: "料理、小吃、飲料、甜點",
+  nature: "山林、海洋、天空、自然景觀",
+  culture: "建築、街景、交通、節慶、生活文化",
+  other: "抽象、幾何、幻想及其他創作",
+};
 
 /** A line of words: `most` characters at the most, at least one that is not white space, none a control character, no white space at either end. */
 export const isWords = (v: unknown, most: number): v is string => typeof v === "string" && v.trim() === v && v !== "" && [...v].length <= most && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(v);
@@ -210,6 +224,8 @@ export interface Face extends Omit<FaceFields, "designer"> {
 export interface Category {
   readonly code: string;
   readonly name: string;
+  /** What it takes, in a line, for designers choosing it as a topic; empty for none. Not in the public answer. */
+  readonly description: string;
   /** Its place among the categories: they are shown by this number, the least first, then by code. */
   readonly position: number;
   readonly faces: readonly string[];

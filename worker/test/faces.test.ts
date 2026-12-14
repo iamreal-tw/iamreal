@@ -290,7 +290,7 @@ describe("listing a face", () => {
     assert.equal(new TextDecoder().decode(file.bytes), `${JSON.stringify({ time: "2026-12-02T03:04:05Z", action: "list", code: "black-bear", name: "台灣黑熊", credit: "島民證明提供", credit_url: "https://example.com/bear", ink: "light", shade: "standard", sha256: sha, licence: "repository", designer: "official", series: null })}\n`);
     const now = await worker.faces.now();
     assert.deepEqual(facesOfLines(await listFile()), now.faces);
-    assert.deepEqual(now.categories, [{ code: "animals", name: "動物", position: 1, faces: ["black-bear"] }, { code: "plants", name: "植物", position: 2, faces: [] }]);
+    assert.deepEqual(now.categories, [{ code: "animals", name: "動物", description: "", position: 1, faces: ["black-bear"] }, { code: "plants", name: "植物", description: "", position: 2, faces: [] }]);
   });
 
   test("what does not pass is not listed, and the answer says which check: the fields, the code, the categories, the picture", async () => {
