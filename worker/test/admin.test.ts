@@ -11,6 +11,10 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { MAX_FACE_ID_LENGTH } from "iamreal-protocol/face-id.ts";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { OfficialListing, Relist } from "../admin-ui/official-listing.tsx";
+import type { ListingStart, RelistStart } from "../src/admin/faces-page.ts";
 import { checkAdmins, configuredAdmins } from "../scripts/deploy-build-checks.ts";
 import { type Arrangement, type SavedArrangement, orders } from "../src/arrangement.ts";
 import { taiwanTime } from "../src/admin/time.ts";
@@ -42,7 +46,9 @@ const FACES_CSP = `${ADMIN_CSP}; script-src ${ADMIN_ORIGIN}/admin/faces/app.js; 
 const FACE_LIST_CSP = `${ADMIN_CSP.replace("img-src 'self'", "img-src 'self' blob:")}; script-src ${ADMIN_ORIGIN}/admin/faces/app.js; connect-src ${ADMIN_ORIGIN}/admin/faces/list`;
 const ACCOUNTS_CSP = `${ADMIN_CSP}; script-src ${ADMIN_ORIGIN}/admin/accounts/app.js; connect-src ${ADMIN_ORIGIN}/admin/accounts/data`;
 const FEEDBACK_CSP = `${ADMIN_CSP}; script-src ${ADMIN_ORIGIN}/admin/feedback/app.js; connect-src ${ADMIN_ORIGIN}/admin/feedback ${ADMIN_ORIGIN}/admin/feedback/`;
-const workspacePolicies = new Map([["/admin/accounts", ACCOUNTS_CSP], ["/admin/faces", FACES_CSP], ["/admin/faces/list", FACE_LIST_CSP], ["/admin/face-settings", ARRANGE_CSP]]);
+// The relisting form is drawn by the faces' script and reads nothing.
+const FACE_RELIST_CSP = `${ADMIN_CSP}; script-src ${ADMIN_ORIGIN}/admin/faces/app.js`;
+const workspacePolicies = new Map([["/admin/accounts", ACCOUNTS_CSP], ["/admin/faces", FACES_CSP], ["/admin/faces/list", FACE_LIST_CSP], ["/admin/face-settings", ARRANGE_CSP], ["/admin/faces/admin-face/relist", FACE_RELIST_CSP]]);
 
 /** Every route of the admin, as `<method> <path>`: the table of src/admin/routes.ts, written out again. */
 const ROUTES = ["GET /", "GET /admin/", "GET /admin/admin.css", "GET /admin/accounts", "GET /admin/accounts/app.js", "GET /admin/accounts/app.css", "GET /admin/accounts/data", "POST /admin/accounts/data", "GET /admin/feedback", "GET /admin/feedback/app.js", "GET /admin/feedback/app.css", "POST /admin/feedback/data", "GET /admin/feedback/{name}", "GET /admin/feedback/{name}/screenshots/{n}", "POST /admin/feedback/{name}/state", "POST /admin/feedback/{name}/delete", "POST /admin/feedback/state", "GET /admin/card-proofs", "POST /admin/card-proofs/pause", "POST /admin/card-proofs/resume", "POST /admin/card-proofs/change-reason", "GET /admin/redactions", "POST /admin/redactions/preview", "POST /admin/redactions/confirm", "POST /admin/redactions/restore", "GET /admin/display-stops", "POST /admin/display-stops/stop", "POST /admin/display-stops/resume", "POST /admin/display-stops/reply", "GET /admin/faces", "GET /admin/faces/app.js", "GET /admin/faces/app.css", "GET /admin/faces/history", "GET /admin/faces/list", "GET /admin/faces/{code}/picture", "GET /admin/faces/{code}/thumbnail", "POST /admin/faces/list", "GET /admin/faces/{code}/unlist", "POST /admin/faces/{code}/unlist", "GET /admin/faces/{code}/relist", "POST /admin/faces/{code}/relist", "GET /admin/face-settings", "GET /admin/face-settings/app.js", "GET /admin/face-settings/app.css", "GET /admin/face-settings/data", "POST /admin/face-settings/data", "POST /admin/face-settings/category/submissions", "POST /admin/face-settings/faces/add", "POST /admin/face-settings/faces/move", "POST /admin/face-settings/faces/drop", "POST /admin/face-settings/series", "POST /admin/face-settings/default", "GET /admin/patrol", "GET /admin/patrol/image", "POST /admin/patrol"];
@@ -1362,6 +1368,13 @@ describe("the pages of faces", () => {
   const post = (path: string, body = ""): Promise<Response> => ask(path, { method: "POST", body });
   const facePage = async (): Promise<string> => (await ask("/admin/faces")).text();
   const listPage = async (): Promise<string> => (await ask("/admin/faces/list")).text();
+  /** What a page hands the form it draws in the browser (faces-page.ts, `data-start`). */
+  const startOf = <T>(page: string): T => JSON.parse(page.match(/ data-start="([^"]*)"/)![1]!
+    .replace(/&#34;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&")) as T;
+  /** The form that lists a face, as the browser draws it from what its page hands it (admin-ui/official-listing.tsx). */
+  const drawnListing = (page: string): string => renderToStaticMarkup(createElement(OfficialListing, { start: startOf<ListingStart>(page) }));
+  /** The form that lists a face again, the same way. */
+  const drawnRelist = (page: string): string => renderToStaticMarkup(createElement(Relist, { start: startOf<RelistStart>(page) }));
   const arrangePage = async (): Promise<string> => (await ask("/admin/face-settings")).text();
   const listFile = async (): Promise<string> => new TextDecoder().decode((await worker.files(FACES_KEY))[0]?.bytes ?? new Uint8Array());
   before(() => readyFaces("GET /admin/faces"));
@@ -1450,7 +1463,7 @@ describe("the pages of faces", () => {
     const ink = await facePage();
     assert.ok(ink.includes(`${dark} · ${plain}`) && ink.includes(licence.replace("{授權}", only!)));
     // The form offers the three licences, and the one chosen until another is, is this service's own (#943): a face this project provides is not listed under the repository's by an oversight.
-    assert.deepEqual([...(await listPage()).matchAll(/<input type="radio" name="licence" value="([^"]+)" required( checked)?>/g)].map((m) => [m[1], m[2] !== undefined]), [["iamreal-only", true], ["repository", false], ["face-terms", false]]);
+    assert.deepEqual([...drawnListing(await listPage()).matchAll(/<input type="radio"[^>]* required=""[^>]* name="licence"( checked="")? value="([^"]+)"/g)].map((m) => [m[2], m[1] !== undefined]), [["iamreal-only", true], ["repository", false], ["face-terms", false]]);
     assert.ok((await listFile()).split("\n").find((l) => l.includes('"code":"ink-shade"'))!.includes('"licence":"iamreal-only"'));
     const face = (await worker.faces.now()).faces.find((f) => f.code === "from-form")!;
     assert.deepEqual({ ...face, sha256: "", listedAt: "" }, { code: "from-form", name: "<b>台灣黑熊</b>", credit: "某某 & 某某", creditUrl: "https://example.com/?a=1&b=2", ink: "light", shade: "light", licence: "face-terms", designer: "official", series: null, sha256: "", listedAt: "", unlistedAt: null });
@@ -1463,7 +1476,7 @@ describe("the pages of faces", () => {
   });
 
   test("a face listed with no code gets the one the server made, and the page shows it", async () => {
-    assert.match(await listPage(), /<input type="text" name="code" value="" maxlength="11" autocomplete="off">/, "the code may be left empty, and is 11 characters at the most");
+    assert.match(drawnListing(await listPage()), /<input type="text"[^>]* autoComplete="off" maxLength="11" name="code" value=""\/>/, "the code may be left empty, and is 11 characters at the most");
     const res = await publish({ code: "", name: "沒有填代號的卡面" });
     const face = (await worker.faces.now()).faces.find((f) => f.name === "沒有填代號的卡面")!;
     assert.match(face.code, /^d-[a-z0-9]{8}$/);
@@ -1478,7 +1491,8 @@ describe("the pages of faces", () => {
     const refused = async (res: Response, status: number, says: string): Promise<void> => {
       const page = await res.text();
       assert.equal(res.status, status, page);
-      assert.ok(page.includes("<strong>沒有上架。</strong>") && page.includes(says) && page.includes(block("admin.md", "官方卡面上架與重新上架", 1).at(-1)!) && page.includes('action="/admin/faces/list"'), `${says}: ${page.slice(page.indexOf("<main>"))}`);
+      const form = drawnListing(page);
+      assert.ok(form.includes("<strong>沒有上架。</strong>") && form.includes(says) && form.includes(block("admin.md", "官方卡面上架與重新上架", 1).at(-1)!) && form.includes('action="/admin/faces/list"'), `${says}: ${page.slice(page.indexOf("<main>"))}`);
     };
     await refused(await list({}, small), 400, "圖要是 2022 × 1276 像素。");
     await refused(await list({}, new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3])), 400, "圖檔不是 PNG。");
@@ -1508,8 +1522,9 @@ describe("the pages of faces", () => {
     const res = await list({ code: "", name: "另一張" }, picture);
     const page = await res.text();
     assert.equal(res.status, 409, page);
-    assert.ok(page.includes("<strong>沒有上架。</strong>") && page.includes("這個圖檔已經有別的卡面用了（下架的也算）。") && page.includes(says));
-    assert.ok(!page.includes("taken-pic"), "it does not say which face has the picture");
+    const drawn = drawnListing(page);
+    assert.ok(drawn.includes("<strong>沒有上架。</strong>") && drawn.includes("這個圖檔已經有別的卡面用了（下架的也算）。") && drawn.includes(says), drawn);
+    assert.ok(!page.includes("taken-pic") && !drawn.includes("taken-pic"), "it does not say which face has the picture");
     assert.deepEqual([(await worker.faces.now()).faces, await listFile()], before);
   });
 
@@ -1538,21 +1553,22 @@ describe("the pages of faces", () => {
   });
 
   test("the form says what never changes once a face is listed, before the button: every field but the categories", async () => {
-    const page = await listPage();
+    const served = await listPage();
+    const page = drawnListing(served);
     const [later, never] = [page.indexOf("<h2>上架後還能改</h2>"), page.indexOf("<h2>上架後不能改</h2>")];
     assert.ok(later > 0 && never > later);
     const namesIn = (part: string): string[] => [...new Set([...part.matchAll(/ name="([a-z_]+)"/g)].map((m) => m[1]!))];
     assert.deepEqual(namesIn(page.slice(later, never)), ["category"]);
     // The picture is the last field: those before it are read even when it is too large.
     assert.deepEqual(namesIn(page.slice(never)), ["name", "code", "series", "credit", "credit_url", "ink", "shade", "licence", "picture"]);
-    const shade = page.match(/<select name="shade" required>(.*?)<\/select>/s)![1]!;
-    const options = [...shade.matchAll(/<option value="([^"]+)"( selected)?>([^<]*)<\/option>/g)];
+    const shade = page.match(/<select[^>]* name="shade" required="">(.*?)<\/select>/s)![1]!;
+    const options = [...shade.matchAll(/<option[^>]* value="([^"]+)"( selected="")?>([^<]*)<\/option>/g)];
     assert.deepEqual(options.map((m) => [m[1], Boolean(m[2])]), [["none", false], ["light", false], ["standard", true], ["deep", false]]);
     assert.deepEqual(options.map((m) => m[3]), block("faces.md", "字後面的漸層"));
     assert.ok(page.includes('<p class="field"><span>設計師</span>島民證明提供</p>'));
     assert.ok(page.includes("島民證明提供的新卡面選「只供島民證明使用」；同一張圖已經以 Apache License 2.0 公開過的，選「程式庫的授權」。上架後不能改。"));
-    assert.match(page, /<script defer src="\/admin\/faces\/app\.js"><\/script>/);
-    assert.doesNotMatch(page, /<script[^>]*>[^<]+|style=|\son[a-z]+=/i, "no inline script or style");
+    assert.match(served, /<script defer src="\/admin\/faces\/app\.js"><\/script>/);
+    assert.doesNotMatch(served, /<script[^>]*>[^<]+|style=|\son[a-z]+=/i, "no inline script or style");
   });
 
   test("a face that is refused is answered with the form again, with what was typed and chosen, as text; a picture that is too large too", async () => {
@@ -1560,13 +1576,15 @@ describe("the pages of faces", () => {
     assert.ok(made.made);
     const typed = { code: "kept", name: '"><b>熊</b>', credit: "某某 & 某某", credit_url: "https://example.com/?a=1&b=2", ink: "dark", shade: "deep", licence: "face-terms", series: made.series.code };
     const filled = async (res: Response, status: number, says: string): Promise<void> => {
-      const page = await res.text();
-      assert.equal(res.status, status, page);
+      const served = await res.text();
+      assert.equal(res.status, status, served);
+      assert.ok(!served.includes("<b>熊"), "what was typed is handed over as text");
+      const page = drawnListing(served);
       assert.ok(page.includes(says), says);
-      for (const [name, value] of [["code", "kept"], ["name", "&#34;&gt;&lt;b&gt;熊&lt;/b&gt;"], ["credit", "某某 &amp; 某某"], ["credit_url", "https://example.com/?a=1&amp;b=2"]]) assert.ok(page.includes(`name="${name}" value="${value}"`), `${says} ${name}: ${page.slice(page.indexOf("<main>"))}`);
-      assert.deepEqual([...page.matchAll(/<input type="radio" name="([a-z]+)" value="([a-z-]+)" required checked>/g)].map((m) => [m[1], m[2]]), [["ink", "dark"], ["licence", "face-terms"]]);
-      assert.match(page, /<option value="deep" selected>深<\/option>/);
-      assert.ok(page.includes(`<option value="${made.series.code}" selected>`) && page.includes(`name="category" value="${CATEGORY}" checked>`));
+      for (const [name, value] of [["code", "kept"], ["name", "&quot;&gt;&lt;b&gt;熊&lt;/b&gt;"], ["credit", "某某 &amp; 某某"], ["credit_url", "https://example.com/?a=1&amp;b=2"]]) assert.ok(page.includes(`name="${name}" value="${value}"`), `${says} ${name}: ${page}`);
+      assert.deepEqual([...page.matchAll(/<input type="radio"[^>]* name="([a-z]+)" checked="" value="([a-z-]+)"/g)].map((m) => [m[1], m[2]]), [["ink", "dark"], ["licence", "face-terms"]]);
+      assert.match(page, /<option[^>]* value="deep" selected="">深<\/option>/);
+      assert.ok(page.includes(`value="${made.series.code}" selected="">`) && page.includes(`name="category" checked="" value="${CATEGORY}"`));
     };
     const before = await worker.faces.now();
     await filled(await list(typed, (await picturesOf()).small), 400, "圖要是 2022 × 1276 像素。");
@@ -1575,8 +1593,8 @@ describe("the pages of faces", () => {
     // Larger than any form that is read whole: the fields are in its first bytes.
     await filled(await list(typed, new Uint8Array(14 * 1024 * 1024)), 413, "圖檔超過 12 MB。");
     // A choice that was not made is not made for them: the licence neither.
-    const none = await (await list({ ...typed, licence: undefined, ink: undefined })).text();
-    assert.deepEqual([...none.matchAll(/ name="(ink|licence)" value="[a-z-]+" required checked>/g)], []);
+    const none = drawnListing(await (await list({ ...typed, licence: undefined, ink: undefined })).text());
+    assert.deepEqual([...none.matchAll(/ name="(ink|licence)" checked=""/g)], []);
     assert.deepEqual(await worker.faces.now(), before);
   });
 
@@ -1679,7 +1697,7 @@ describe("the pages of faces", () => {
     const glass = (await worker.faces.now()).series.find((s) => s.name === "海棠花玻璃")!;
     assert.match(glass.code, /^s-[a-z0-9]{8}$/);
     assert.equal(glass.designer, "official");
-    assert.ok((await listPage()).includes(`<option value="${glass.code}">海棠花玻璃</option>`), "the form that lists a face has the series");
+    assert.match(drawnListing(await listPage()), new RegExp(`<option[^>]* value="${glass.code}">海棠花玻璃</option>`), "the form that lists a face has the series");
     assert.equal((await publish({ code: "in-series", series: glass.code })).status, 303);
     assert.equal((await worker.faces.now()).faces.find((f) => f.code === "in-series")!.series, glass.code);
     assert.equal((await post("/admin/face-settings/series", `code=${glass.code}&name=%E7%8E%BB%E7%92%83`)).status, 303);
@@ -1691,9 +1709,11 @@ describe("the pages of faces", () => {
     // A designer's series, as the designers' back end's listing will make it (#771): the admin's form lists official faces only.
     const hers = await worker.faces.makeSeries("ds-7k2q9fm4", "她的系列");
     assert.ok(hers.made);
-    assert.ok(!(await listPage()).includes(`<option value="${hers.series.code}"`));
+    assert.doesNotMatch(drawnListing(await listPage()), new RegExp(`value="${hers.series.code}"`));
     const refused = async (res: Response, status: number, says: string): Promise<void> => {
-      const told = await res.text();
+      // The form that lists a face says it in the browser; the series' forms on the page.
+      const served = await res.text();
+      const told = served.includes(' id="official-listing"') ? drawnListing(served) : served;
       assert.ok(res.status === status && /沒有(存下|上架)/.test(told) && told.includes(says), `${res.status} ${told.slice(told.indexOf("<main>"))}`);
     };
     const [before, lines] = [await worker.faces.now(), await listFile()];
@@ -1920,7 +1940,7 @@ describe("the pages of faces", () => {
     await press("faces/move", `category=birds&face=from-form&before=${FACE}`, "category.birds.from-form");
     assert.deepEqual(await shownIn("birds"), ["from-form", FACE]);
     assert.ok((await facePage()).includes("<p>分類：測試、鳥類</p>"), "a face of two categories has both");
-    assert.ok((await listPage()).includes('<input type="checkbox" name="category" value="birds"> 鳥類'), "the form that lists a face has the categories");
+    assert.match(drawnListing(await listPage()), /<input type="checkbox"[^>]* name="category" value="birds"\/><label[^>]*>鳥類<\/label>/, "the form that lists a face has the categories");
     await press("faces/drop", "category=birds&face=from-form", "category.birds");
     await press("faces/drop", "category=birds&face=from-form", "category.birds");
     assert.deepEqual(await shownIn("birds"), [FACE]);
@@ -2002,7 +2022,7 @@ describe("the pages of faces", () => {
     assert.equal(withCategory.status, 200);
     const preview = await withCategory.text();
     assert.match(preview, /@alice/);
-    assert.doesNotMatch(preview, /name="category"/);
+    assert.doesNotMatch(drawnRelist(preview), /name="category"/);
     const state = await arrangement();
     const draft = orders(state);
     draft.find(c => c.code === "gone")!.removed = true;
@@ -2010,7 +2030,7 @@ describe("the pages of faces", () => {
     const page = await facePage();
     assert.ok(page.includes('<a class="press" href="/admin/faces/left/relist">重新上架</a>') && !page.includes('action="/admin/faces/left/relist"'));
     const asks = await (await ask("/admin/faces/left/relist")).text();
-    assert.ok(asks.includes("@alice") && asks.includes(`<input type="checkbox" name="category" value="${CATEGORY}">`), asks);
+    assert.ok(asks.includes("@alice") && drawnRelist(asks).includes(`name="category" value="${CATEGORY}"/>`), asks);
     const none = await post("/admin/faces/left/relist");
     assert.ok(none.status === 400 && (await none.text()).includes("要先選至少一個才能重新上架"));
     assert.equal((await post("/admin/faces/left/relist", `category=${CATEGORY}`)).status, 303);

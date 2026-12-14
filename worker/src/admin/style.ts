@@ -264,7 +264,6 @@ ol.arranged img, .pick img, .now img { display: block; flex: none; width: 72px; 
 .wrong > :last-child { margin-bottom: 0; }
 /* A licence that is not the usual one: said once it is chosen. */
 .licence > .another { margin-top: 6px; color: var(--ink); font-weight: var(--weight-heading); }
-.licence:has(input[value="iamreal-only"]:checked) > .another { display: none; }
 input[type="file"] { width: 100%; min-height: var(--tool-control); font: inherit; }
 
 /* Review pages on the studio domain. */
