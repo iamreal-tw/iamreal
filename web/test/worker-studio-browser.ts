@@ -18,7 +18,7 @@ import { mailedCode, VARS, startStudio, type TestStudio } from "../../studio/tes
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { block } from "../../worker/test/copy.ts";
 import { Browser, bounded, withCleanup, type Page } from "./e2e/cdp.ts";
-import { STUDIO_DESKTOP_WIDTHS } from "./screen-list.ts";
+import { STUDIO_DESKTOP_WIDTHS } from "./studio-widths.ts";
 
 export const web = join(dirname(fileURLToPath(import.meta.url)), "..");
 export const HOST = "127.0.0.1";

@@ -1,7 +1,7 @@
 // The publication rehearsal, including an edit made before the deferred script takes over.
 import assert from "node:assert/strict";
 import { withCleanup } from "./e2e/cdp.ts";
-import { STUDIO_DESKTOP_WIDTHS } from "./screen-list.ts";
+import { STUDIO_DESKTOP_WIDTHS } from "./studio-widths.ts";
 import { unlist } from "./worker-studio-unlist.ts";
 import { copyDraft } from "./worker-studio-copy-draft.ts";
 import { createHash } from "node:crypto";

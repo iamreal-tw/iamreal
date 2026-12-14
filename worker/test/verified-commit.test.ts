@@ -18,7 +18,9 @@ const full = "checks-verified.yml";
 const fullPage = "workflows/42/runs?branch=main&per_page=100&page=1";
 const version = checklist.version;
 type Checklist = { version: number; workflows: Record<string, Record<string, string[]>> };
-const screens = ["home-phone.png", "home-desktop.png"];
+const home = "| `home-phone.png`、`home-desktop.png` | / | 實作版 |\n";
+const login = "| `studio-login-phone.png` | login | 實作版 |\n";
+const screens = ["home-phone.png", "home-desktop.png", "studio-login-phone.png"];
 const workflow = (name: string) => name === android ? 440151146 : 42;
 function run(sha: string, id = 10, file = full) {
   return {
@@ -63,7 +65,8 @@ function fixture(t: TestContext, registered = true, reconciled = true) {
     writeFileSync(join(cwd, path), data, { mode: 0o755 });
   };
   write("worker/test/verified-checklist.json", JSON.stringify(checklist));
-  write("design/screens/README.md", "| `home-phone.png`、`home-desktop.png` | / | 實作版 |\n");
+  write("design/screens/README.md", home);
+  write("design/screens/studio.md", login);
   mkdirSync(join(cwd, folder), { recursive: true });
   for (const f of ["../circuits-paths.json", "changed-paths.sh", "verified-commit.sh", android]) {
     copyFileSync(join(root, folder, f), join(cwd, folder, f));
@@ -411,6 +414,22 @@ test("a schedule at a different default head cannot be silently excluded from su
   assert.equal(query("android", upper, s).supplement.reason, "wrong_source");
 });
 
+test("the candidate needs both inventories with unique screens in their own groups", (t) => {
+  for (const [shared, studio] of [
+    [home, ""], [home, login + login], [home, login + home], [home + login, login],
+    [home, login.replace("實作版", "實作版（iOS）")],
+    [home + login.replace("實作版", "實作版（iOS）"), login],
+  ] as const) {
+    const { commit, write, add, query } = fixture(t);
+    write("design/screens/README.md", shared);
+    write("design/screens/studio.md", studio);
+    const sha = commit();
+    add(run(sha));
+    add(run(sha, 20, android));
+    assert.equal(query("exact", sha).reason, "invalid_screens");
+  }
+});
+
 test("every registered checklist replays against its own historical jobs", (t) => {
   const versions: number[] = JSON.parse(execFileSync("python3", ["-I", "-B", "-c",
     'import json,runpy,sys; print(json.dumps(sorted(runpy.run_path(sys.argv[1])["CHECKLISTS"])))',
@@ -422,6 +441,7 @@ test("every registered checklist replays against its own historical jobs", (t) =
       readFileSync(join(root, "worker/test", `verified-checklist.v${v}.json`), "utf8"));
     assert.equal(snapshot.version, v);
     write("worker/test/verified-checklist.json", JSON.stringify(snapshot));
+    write("design/screens/README.md", v < 5 ? home + login : home);
     const sha = commit();
     const round = run(sha, v * 10);
     const native = run(sha, v * 10 + 1, android);
