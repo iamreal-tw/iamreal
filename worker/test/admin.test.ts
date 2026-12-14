@@ -1671,6 +1671,14 @@ describe("the pages of faces", () => {
     assert.ok(resume.includes(copy[3]!) && resume.includes(copy[5]!));
     assert.equal((await post(path, `action=resume&version=${await handlingVersion()}`)).status, 303);
     assert.ok(!(await worker.faces.now()).stopped.includes(FACE));
+    assert.ok(!resume.includes(copy[7]!) && !page.includes(copy[8]!), "neither a ban nor the default face is told of where it is not");
+    // The default face stays shown on cards that chose none; a banned face is shown on none until its ban is lifted.
+    assert.equal(await worker.faces.setDefault(FACE), "done");
+    assert.ok((await (await ask(path)).text()).includes(copy[8]!), "stopping the default face's offering says it is shown still");
+    assert.equal(await worker.faces.setDefault(null), "done");
+    assert.equal(await worker.faces.ban(FACE), "done");
+    assert.ok((await (await ask(path)).text()).includes(copy[7]!), "a banned face's offering page says the change waits for the ban to be lifted");
+    assert.equal(await worker.faces.unban(FACE), "done");
   });
 
   test("banning and lifting, each once: the grid says which it is, and the public list file has a line for each", async () => {
