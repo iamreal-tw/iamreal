@@ -8,7 +8,6 @@
 // of their words are written into the patrol's file.
 import { type Html, html } from "../pages/html.ts";
 import type { Resolution, patrolQueue } from "./face-patrol.ts";
-import type { RelatedReports } from "./feedback-store.ts";
 import { type Frame, layout } from "./frame.tsx";
 import { taiwanTimeWithZone } from "./time.ts";
 
@@ -22,6 +21,8 @@ export const caseAddress = (code: string, reportBefore: string | null = null): s
   `/admin/patrol?case=${code}${reportBefore === null ? "" : `&report-before=${reportBefore}`}#patrol-case`;
 /** The list, at the row of a case. */
 const listAddress = (code: string): string => `/admin/patrol#case-${code}`;
+/** A face's details in the admin. */
+export const faceDetailsAddress = (code: string): string => `/admin/faces#face-${code}`;
 
 const parts = (c: Case) => c.parts.map(part => html`<span class="state${c.result ? "" : " state-pending"}">${fields[part]}</span>`);
 
@@ -33,37 +34,33 @@ function row(c: Case, selected: string | null) {
 </a></li>`;
 }
 
-/** The feedback that mention the face: a link to each, read where the feedback is. */
-export interface Reports {
-  /** Null when they could not be read. */
-  readonly related: RelatedReports | null;
-  /** Each one's address and the name of its state. */
-  readonly href: (name: string) => string;
-  readonly label: (name: string, state: RelatedReports["matches"][number]["marks"]["state"]) => string;
-}
+/**
+ * The feedback that mention the face, as the route read them: each one's address and words, and where an older batch starts.
+ * Null when they could not be read; undefined on a Worker of no public site, where no report links a face.
+ */
+export type Reports = { readonly matches: readonly { readonly href: string; readonly label: string }[]; readonly before: string | null } | null | undefined;
 
-function reports(c: Case, r: Reports | null, reportBefore: string | null) {
-  if (r === null) return html``;
-  const { related } = r;
+function reports(c: Case, related: Reports, reportBefore: string | null) {
+  if (related === undefined) return html``;
   return html`<section class="panel" id="patrol-reports">
 <h3>相關回饋</h3>
 ${related === null ? html`<p class="none">暫時讀不到相關回饋。 <a href="${caseAddress(c.code, reportBefore)}">再試一次</a></p>`
   : related.matches.length === 0 ? html`<p class="none">這一批沒有提到這張卡面的回饋。</p>`
-  : html`<ul>${related.matches.map(m => html`<li><a href="${r.href(m.name)}">${r.label(m.name, m.marks.state)}</a></li>`)}</ul>`}
+  : html`<ul>${related.matches.map(m => html`<li><a href="${m.href}">${m.label}</a></li>`)}</ul>`}
 ${related?.before ? html`<p><a href="${caseAddress(c.code, related.before)}">查較早收到的回饋</a></p>` : html``}
 </section>`;
 }
 
-function detail(c: Case, r: Reports | null, reportBefore: string | null) {
+function detail(c: Case, r: Reports, reportBefore: string | null) {
   const image = `/admin/patrol/image?code=${c.code}&version=${c.version}`;
   return html`<a class="back" href="${listAddress(c.code)}">回到作品巡查</a>
 <h2 id="patrol-case-title">${c.name} <span class="marks">${c.code}</span></h2>
 <p>疑慮部位　${parts(c)}</p>
-<p class="due">目前上架的版本　${taiwanTimeWithZone(c.listedAt)} 上架</p>
+<p class="due">目前上架的版本　${taiwanTimeWithZone(c.since)}</p>
 ${c.series === null ? html`` : html`<p>系列名稱　${c.series}</p>`}
 <p class="due">建立時間　${time(c.created)}　保存期限　${time(c.expires)}</p>
 <p class="patrol-picture"><a href="${image}"><img src="${image}" alt="查看原圖"></a></p>
-<p><a href="/admin/faces#face-${c.code}">卡面詳情</a></p>
+<p><a href="${faceDetailsAddress(c.code)}">卡面詳情</a></p>
 ${c.result ? html`<p>查核結果　<strong>${results[c.result]}</strong></p>` : html`<form method="post" action="/admin/patrol" class="decide">
 <input type="hidden" name="code" value="${c.code}">
 <input type="hidden" name="version" value="${c.version}">
@@ -79,7 +76,7 @@ export interface PatrolShown {
   readonly cases: readonly Case[] | null;
   /** The code of the case chosen (`?case=`), or null. */
   readonly selected: string | null;
-  readonly reports: Reports | null;
+  readonly reports: Reports;
   readonly reportBefore: string | null;
 }
 
@@ -116,9 +113,9 @@ const stale: Record<Exclude<Resolution, "saved">, string> = {
   expired: "這筆巡查案件已到期，沒有記錄查核結果。",
 };
 
-/** Why a decision was not recorded, with the way to the case as it is now. */
+/** Why a decision was not recorded, with the way back: to the case if it was closed, which is still there, or else to the list. */
 export function staleCasePage(frame: Frame, why: Exclude<Resolution, "saved">, code: string) {
   return layout("作品巡查", frame, html`<h1>作品巡查</h1>
 <p role="alert">${stale[why]}</p>
-<a class="back" href="${caseAddress(code)}">回到作品巡查</a>`);
+<a class="back" href="${why === "closed" ? caseAddress(code) : "/admin/patrol"}">回到作品巡查</a>`);
 }

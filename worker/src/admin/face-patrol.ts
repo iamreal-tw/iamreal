@@ -79,9 +79,12 @@ async function listed(data: PublicFiles) {
   const listing = new Map<string, number>();
   const edits = new Map<string, { name: string; series: string | null; line: number }>();
   const renames = new Map<string, { name: string; line: number }>();
+  // The time of each line, by its number: a version is as old as the latest of its lines.
+  const times: string[] = [];
   text.split("\n").forEach((raw, i) => {
     if (!raw) return;
-    const { action, code, name, series = null } = JSON.parse(raw);
+    const { action, code, name, series = null, time } = JSON.parse(raw);
+    times[i + 1] = time;
     if (action === "list") {
       // An uncertain append can repeat a list line without a withdrawal.
       if (!listing.has(code)) listing.set(code, i + 1);
@@ -97,8 +100,11 @@ async function listed(data: PublicFiles) {
   });
   return facesOfLines(text, false).filter(f => f.unlistedAt === null).map(f => {
     const line = listing.get(f.code)!;
-    const version = [line, edits.get(f.code)!.line, f.series === null ? 0 : renames.get(f.series)!.line].join("-");
-    return { code: f.code, version, line, sha256: f.sha256, name: f.name, series: f.series === null ? null : series.get(f.series)!, listedAt: f.listedAt };
+    const lines = [line, edits.get(f.code)!.line, f.series === null ? 0 : renames.get(f.series)!.line];
+    const version = lines.join("-");
+    // When this version went up: the listing, or a later rename of the work or its series.
+    const since = times[Math.max(...lines)]!;
+    return { code: f.code, version, line, sha256: f.sha256, name: f.name, series: f.series === null ? null : series.get(f.series)!, since };
   });
 }
 
@@ -218,7 +224,7 @@ export async function pendingPatrolCount(data: PublicFiles, store: Store, now: (
   return unresolvedCount(await readPatrolCases(data, store, now));
 }
 
-/** Why a decision was not recorded: already closed, the listing changed or was withdrawn, or the case expired. */
+/** What became of a decision: recorded, or not because the case was closed already, its listing changed or was withdrawn, or it expired. */
 export type Resolution = "saved" | "closed" | "changed" | "expired";
 
 export async function resolveConcern(data: PublicFiles, store: Store, now: () => Date, code: string, version: string, result: "dismissed" | "handled"): Promise<Resolution> {

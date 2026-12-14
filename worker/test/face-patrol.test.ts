@@ -387,3 +387,19 @@ test("closing a different work during a failed request preserves both the decisi
   assert.deepEqual(f.sent.map(w => w.name), ["黑熊", "水鹿"]);
   assert.deepEqual((await patrolQueue(f.data, f.store, f.now)).map(c => c.result), ["handled", null]);
 });
+
+test("a case says when its version went up: the listing, or a later rename of the work or its series", async () => {
+  const f = fixture();
+  await f.run();
+  assert.equal((await patrolQueue(f.data, f.store, f.now))[0]?.since, time);
+  const later = "2026-12-03T01:00:00Z";
+  f.lines.push({ ...update, time: later });
+  f.advance(2 * day);
+  await f.run();
+  assert.equal((await patrolQueue(f.data, f.store, f.now))[0]?.since, later);
+  const renamed = "2026-12-05T01:00:00Z";
+  f.lines.push({ ...group, time: renamed, name: "高山" });
+  f.advance(2 * day);
+  await f.run();
+  assert.equal((await patrolQueue(f.data, f.store, f.now))[0]?.since, renamed);
+});
