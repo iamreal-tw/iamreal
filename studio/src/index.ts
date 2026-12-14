@@ -528,12 +528,18 @@ async function changeOffering(asked: WorkRequest, { token }: Designer, work: Wor
   if (!form || form.size !== 2 || !Number.isSafeInteger(version) || version < 1 || String(version) !== form.get("version") ||
       (action !== "stop" && action !== "resume")) return text(400, "bad request\n");
   const change = { designer, code: work.listed.code, version, action } as const;
-  let status: OfferingStatus;
-  try {
-    status = await (env.BACK_END as unknown as AskedByStudio).offer({ ...change, operation: await offeringOperation(work.id, change) });
-  } catch {
-    status = { result: "unavailable" };
-  }
+  const query = { ...change, operation: await offeringOperation(work.id, change) };
+  const backEnd = env.BACK_END as unknown as AskedByStudio;
+  const ask = async (method: "offer" | "offeringStatus"): Promise<OfferingStatus> => {
+    try {
+      return await backEnd[method](query);
+    } catch {
+      return { result: "unavailable" };
+    }
+  };
+  // A lost reply may hide a change that was made: read the same operation's status once before saying it failed.
+  let status = await ask("offer");
+  if (status.result === "unavailable") status = await ask("offeringStatus");
   if (status.result === "written") return seeOther(workAddress(work.id) + wallQuery(new URL(request.url).searchParams.get("state")) + "#offering");
   if (status.result === "stale" || status.result === "refused") return showWork(asked, token, work, { problem: "unlist_changed", status: 409 });
   return showWork(asked, token, work, { problem: "offering_unavailable" });

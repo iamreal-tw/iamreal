@@ -99,3 +99,12 @@ test("a designer resumes only their own stop, and only at the version they saw",
   assert.equal(await worker.faces.changeOffering("cat", "resume"), "done");
   assert.equal((await offer(change("cat", "stop", 5))).result, "written");
 });
+
+test("our removal leaves the offering as it was, and the designer cannot change a removed face's", async () => {
+  await listed("fox");
+  assert.equal((await offer(change("fox", "stop", 1))).result, "written");
+  assert.equal(await worker.faces.unlist("fox"), "done");
+  assert.deepEqual(await listingOffering("fox"), { version: 2, current: { state: "stopped", by: "designer" } });
+  assert.equal((await offer(change("fox", "resume", 2))).result, "refused");
+  assert.deepEqual(await listingOffering("fox"), { version: 2, current: { state: "stopped", by: "designer" } });
+});

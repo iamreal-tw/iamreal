@@ -42,7 +42,7 @@ import { publicationText } from "./publication-text.ts";
 import worker from "../src/index.ts";
 import { reconcileLegacy, type LegacyEvidence } from "../src/review/index.ts";
 import { Accounts as DeployedAccounts, SUBMISSION_COLUMNS, accountsOf, legacyInventory, returnLegacyDraft, type LegacyWork } from "../src/accounts.ts";
-import type { AskedByStudio, ListingStatus, OfferingNow, Publication, PublicationStatus, StudioListing, StudioWork } from "../../worker/src/studio-listing.ts";
+import type { AskedByStudio, ListingStatus, OfferingNow, OfferingStatus, Publication, PublicationStatus, StudioListing, StudioWork } from "../../worker/src/studio-listing.ts";
 import { now, setTestAccessCerts, setTestClock, takeAccessCertsAsked } from "./target.ts";
 
 let testSettings: Record<string, unknown> = {};
@@ -76,6 +76,8 @@ const listingTimes = new Map<string, string>();
 /** The offering of each face the fake back end changed; any other is offered, at version 1. */
 const offerings = new Map<string, OfferingNow>();
 const offeringOf = (code: string): OfferingNow => offerings.get(code) ?? { version: 1, current: { state: "offered" } };
+/** What each offering change the fake back end made answered, by operation. */
+const offeringReceipts = new Map<string, OfferingStatus>();
 const asked: unknown[] = [];
 const reviewCounts: unknown[] = [];
 const waiting = new Set<Promise<unknown>>();
@@ -137,16 +139,23 @@ const backEnd: AskedByStudio = {
   async offer(query) {
     asked.push({ method: "offer", ...query });
     if (backEndDoes === "throws") throw new Error("no answer");
+    const receipt = offeringReceipts.get(query.operation);
+    if (receipt) return receipt;
     const { version, current } = offeringOf(query.code);
     const may = query.action === "stop" ? current.state === "offered" : current.state === "stopped" && current.by === "designer";
     if (!may) return { result: "refused" };
     if (query.version !== version) return { result: "stale", version, offering: current };
     const next: OfferingNow = { version: version + 1, current: query.action === "stop" ? { state: "stopped", by: "designer" } : { state: "offered" } };
     offerings.set(query.code, next);
-    return { result: "written", version: next.version, offering: next.current };
+    const written = { result: "written", version: next.version, offering: next.current } as const;
+    offeringReceipts.set(query.operation, written);
+    if (testSettings.TEST_OFFER_LOST) throw new Error("the test loses the reply after the change is made");
+    return written;
   },
   async offeringStatus(query) {
     asked.push({ method: "offeringStatus", ...query });
+    const receipt = offeringReceipts.get(query.operation);
+    if (receipt) return receipt;
     const { version, current } = offeringOf(query.code);
     return { result: "not_written", version, offering: current };
   },

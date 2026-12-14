@@ -141,13 +141,12 @@ await withStudio("worker-studio-publish", async ctx => {
   await studio.setSettings({ STUDIO: settings.STUDIO });
   await reload();
   const fallback = await page.text("main");
-  assert.ok(!fallback.includes("查詢") && fallback.includes("送出下架要求"));
+  assert.ok(!fallback.includes("查詢") && fallback.includes("確認停止提供"));
   await baseline("publish-rollback", { focus: 'main a[href="/#works"]' });
   await studio.setSettings(settings);
   await reload();
   const warning = await page.text("main");
   for (const line of advice) assert.ok(warning.includes(line), line);
-  assert.ok(!warning.includes("送出下架要求"));
   assert.doesNotMatch(warning, /雜湊|查詢|來信/);
   await baseline("publish-delete", { focus: 'main a[href="/#works"]' });
   await loads(page, () => ctx.keyPress("Enter", 13));

@@ -1266,6 +1266,8 @@ export class Faces extends DurableObject<Env> {
     const { version, current } = this.offering(query.code);
     const receipt = this.#sql.exec("SELECT 1 FROM offering_receipts WHERE operation = ? AND code = ?", query.operation, query.code).toArray().length !== 0;
     if (receipt) return { result: "written", version, offering: current };
+    // A face we removed is ours to handle; its offering waits as it was.
+    if (this.#face(query.code)?.unlistedAt !== null) return { result: "refused" };
     if (!Faces.#mayChange(current, query.action, "designer")) return { result: "refused" };
     if (version !== query.version) return { result: "stale", version, offering: current };
     return { result: "not_written", version, offering: current };

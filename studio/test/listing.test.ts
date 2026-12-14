@@ -848,7 +848,7 @@ describe("with the back end", () => {
 
 describe("with a stand-in for the back end", () => {
   let studio: TestStudio;
-  const { start, designer, confirmRequest, submit, page, review, approve, list, disable, remove, stored } = pagesOf(() => studio);
+  const { start, post, designer, confirmRequest, submit, page, review, approve, list, disable, remove, stored } = pagesOf(() => studio);
   before(async () => void (studio = await startStudio(LIMITS)));
   after(() => studio?.close());
   beforeEach(async () => {
@@ -946,6 +946,20 @@ describe("with a stand-in for the back end", () => {
     assert.equal((await remove(id, alice)).status, 409);
     assert.equal((await stored()).state, "listed");
     assert.equal((await studio.askedOfBackEnd()).length, 0);
+  });
+
+  test("a stop whose reply is lost is read back once and answered as made", async () => {
+    const alice = await designer();
+    const id = await submit(alice);
+    assert.equal((await approve(id)).status, 303);
+    await studio.askedOfBackEnd();
+    await studio.setSettings({ REVIEW, TEST_OFFER_LOST: true });
+    const stopped = await post(`/works/${id}/offering`, { version: "1", action: "stop" }, alice);
+    assert.equal(stopped.status, 303, await stopped.text());
+    assert.deepEqual((await studio.askedOfBackEnd() as { method: string }[]).map(asked => asked.method), ["offer", "offeringStatus"]);
+    await studio.setSettings({ REVIEW });
+    assert.ok((await page(`/works/${id}`, alice)).includes(block("studio.md", "停止提供和恢復提供", 2)[0]!));
+    assert.equal((await post(`/works/${id}/offering`, { version: "2", action: "resume" }, alice)).status, 303);
   });
 
   test("a usage list from a different listing is hidden when rechecking still disagrees", async () => {
