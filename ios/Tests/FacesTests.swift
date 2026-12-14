@@ -1124,13 +1124,17 @@ final class FacesTests: XCTestCase {
     }
 
     /// The page of faces opened from the home screen and left: what it said of the card's face, and the badge's face.
-    private func facesPage(_ model: CardProofModel) async throws -> (stopped: String?, inUse: [String], tiles: [String]) {
+    /// The page is drawn with the list it had while a newer one is asked for: read once the list `has` the frog or not.
+    private func facesPage(_ model: CardProofModel, listHasFrog: Bool) async throws -> (stopped: String?, inUse: Set<String>, tiles: Set<String>) {
         model.perform(.allFaces)
-        try await until("the list") { model.screen.faces?.tiles.isEmpty == false }
+        try await until("the list") {
+            let tiles = model.screen.faces?.pages.joined().map(\.code) ?? []
+            return !tiles.isEmpty && tiles.contains("rain-frog") == listHasFrog
+        }
         let picker = try XCTUnwrap(model.screen.faces)
-        let tiles = picker.pages.flatMap { $0 }
+        let tiles = picker.pages.joined()
         model.perform(.back)
-        return (picker.currentStopped, tiles.filter { $0.badge != nil }.map(\.code), tiles.map(\.code))
+        return (picker.currentStopped, Set(tiles.filter { $0.badge != nil }.map(\.code)), Set(tiles.map(\.code)))
     }
 
     /// The four states of #1675 for a card that chose the face and did not change: the card is drawn as the server says,
@@ -1155,9 +1159,9 @@ final class FacesTests: XCTestCase {
             #"{"code":"rain-frog","name":"雨蛙","credit":"@alice","credit_url":null,"thumbnail":"/face-img/\#(String(repeating: "e", count: 64)).360.png","designer":"ds-a1b2c3d4"},{"code":"black-bear""#)
             .replacingOccurrences(of: #""faces":["black-bear"]}"#, with: #""faces":["black-bear","rain-frog"]}"#)
         faces.list = Data(offered.utf8)
-        var page = try await facesPage(model)
+        var page = try await facesPage(model, listHasFrog: true)
         XCTAssertNil(page.stopped)
-        XCTAssertEqual(page.inUse, ["rain-frog"])
+        XCTAssertEqual(page.inUse, ["rain-frog"] as Set)
 
         // Its offering stopped: still the card's face and picture; the list has it no more.
         faces.list = FacesTests.listBody
@@ -1165,10 +1169,10 @@ final class FacesTests: XCTestCase {
         await model.refreshKept()
         XCTAssertEqual(store.proof?.face, Self.frog)
         XCTAssertEqual(homeImage(model), green)
-        page = try await facesPage(model)
+        page = try await facesPage(model, listHasFrog: false)
         XCTAssertEqual(page.stopped, copy("faces.current_stopped"))
         XCTAssertFalse(page.tiles.contains("rain-frog"))
-        XCTAssertEqual(page.inUse, [])
+        XCTAssertEqual(page.inUse, [] as Set)
 
         // Banned, whether or not its offering is stopped: the server draws the card with the default face. The choice is the
         // server's to keep; the phone keeps what it is told.
@@ -1178,9 +1182,9 @@ final class FacesTests: XCTestCase {
         await model.refreshKept()
         XCTAssertEqual(store.proof?.face, Self.bear)
         XCTAssertEqual(homeImage(model), grey)
-        page = try await facesPage(model)
+        page = try await facesPage(model, listHasFrog: false)
         XCTAssertNil(page.stopped)
-        XCTAssertEqual(page.inUse, ["black-bear"])
+        XCTAssertEqual(page.inUse, ["black-bear"] as Set)
 
         // The ban lifted, the offering still stopped: the face is back on the card, and still not to be chosen by others.
         pages.face = Self.frogAnswer
@@ -1189,7 +1193,7 @@ final class FacesTests: XCTestCase {
         await model.refreshKept()
         XCTAssertEqual(store.proof?.face, Self.frog)
         XCTAssertEqual(homeImage(model), blue)
-        page = try await facesPage(model)
+        page = try await facesPage(model, listHasFrog: false)
         XCTAssertEqual(page.stopped, copy("faces.current_stopped"))
         XCTAssertFalse(page.tiles.contains("rain-frog"))
 
@@ -1202,9 +1206,9 @@ final class FacesTests: XCTestCase {
         try await until("the home screen") { model.screen.home != nil }
         model.perform(.cardLanded)
         XCTAssertEqual(store.proof?.face?.code, "glass-white")
-        page = try await facesPage(model)
+        page = try await facesPage(model, listHasFrog: false)
         XCTAssertNil(page.stopped)
-        XCTAssertEqual(page.inUse, ["glass-white"])
+        XCTAssertEqual(page.inUse, ["glass-white"] as Set)
         XCTAssertFalse(page.tiles.contains("rain-frog"))
     }
 
