@@ -8,6 +8,10 @@
   --color-background: var(--bg);
   --color-foreground: var(--ink);
   --color-accent: var(--soft);
+  --color-primary: var(--you);
+  --color-primary-hover: var(--you-hover);
+  --color-primary-foreground: var(--bg);
+  --color-line: var(--line);
   --color-muted-foreground: var(--mute);
   --color-input: var(--mute);
   --color-ring: var(--ink);
@@ -15,6 +19,14 @@
   --radius-md: var(--radius);
   --font-ui: var(--font-body);
   --text-base: 16px;
+  --font-weight-normal: 400;
   --font-weight-bold: 700;
   --spacing: 4px;
 }
+
+/*
+ * A hover is a plain :hover, as the sites' own rules have it, not Tailwind's
+ * @media (hover: hover): a phone keeps a link :hover after a tap, and a
+ * page's a:hover, which beats a utility's colour, would then show through.
+ */
+@custom-variant hover (&:hover);
