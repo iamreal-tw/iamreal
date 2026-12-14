@@ -1,0 +1,5 @@
+gradle.beforeProject { p ->
+    p.tasks.withType(Test).configureEach { t ->
+        if (t.name == 'testDebugUnitTest') t.maxParallelForks = 2
+    }
+}

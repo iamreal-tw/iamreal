@@ -1,0 +1,9 @@
+// For this draft's disposable runners only. Print boundaries, not build data.
+def stamp = { label -> println("JVM_TIME " + System.currentTimeMillis() + " " + label) }
+stamp("init")
+gradle.settingsEvaluated { stamp("settings") }
+gradle.projectsLoaded { stamp("loaded") }
+gradle.projectsEvaluated { stamp("configured") }
+gradle.taskGraph.whenReady { stamp("ready") }
+gradle.taskGraph.beforeTask { t -> stamp("start " + t.path) }
+gradle.taskGraph.afterTask { t, state -> stamp("end " + t.path) }

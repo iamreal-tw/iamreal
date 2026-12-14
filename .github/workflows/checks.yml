@@ -764,7 +764,14 @@ jobs:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.android != 'false')
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - probe: debug
+          - probe: forks
+          - probe: cc
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -857,12 +864,22 @@ jobs:
       - name: Rebuild and check the G2 and G3 circuit artifacts
         if: steps.circuit-artifacts.outcome != 'success'
         run: if [ -d "$RUNNER_TEMP/circuit-artifact-cache" ] && [ ! -L "$RUNNER_TEMP/circuit-artifact-cache" ]; then chmod -R u+w "$RUNNER_TEMP/circuit-artifact-cache" || true; fi; rm -rf -- "$RUNNER_TEMP/circuit-artifact-cache" || true; circuits/card-proof/rebuild.sh "$RUNNER_TEMP/card-proof"
+      - name: Prepare local task timings
+        working-directory: android
+        run: bash jvm-run.sh start
       - name: gradlew test
         working-directory: android
         env:
           GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
           IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
         run: JAVA_HOME="$JAVA_HOME_17_X64" bash ../.github/workflows/gradle-retry.sh ./gradlew --no-daemon :app:test
+      - name: Time a second configuration
+        working-directory: android
+        env:
+          PROBE: ${{ matrix.probe }}
+          GRADLE_CACHE_RESTORED: ${{ steps.gradle-caches.outputs.cache-hit }}
+          IAMREAL_CARD_PROOF_BUILD: ${{ runner.temp }}/card-proof
+        run: JAVA_HOME="$JAVA_HOME_17_X64" bash jvm-run.sh "$PROBE"
 
   # The required Android check uses the same path decision as both parts.
   android:
