@@ -124,6 +124,35 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(KeptProofs(store: store, backend: nil).proof?.redacted, true)
     }
 
+    /// #1301: a later card state of the card already hidden updates what is left, and nothing else of the receipt.
+    func testALaterCardStateUpdatesTheSwitchesLeftOfAReceiptAlreadyHidden() async {
+        var original = Self.alice
+        original.recordSeq = 17
+        let store = FailingKeptProofStore(original)
+        var card = Self.card("alice", 128)
+        card["account"] = NSNull()
+        card["display_stop"] = "redacted"
+        card["redacted_seq"] = 17
+        card["switches_left"] = 2
+        let kept = KeptProofs(store: store, backend: Pages(.success(Pages.cards([card]))))
+        let result = await kept.refresh()
+        XCTAssertEqual(result, .kept)
+        XCTAssertEqual(store.proof?.switchesLeft, 2)
+        XCTAssertTrue(kept.hideAfterCardState(shortID: Self.alice.shortID, switchesLeft: 0))
+        XCTAssertEqual(kept.redactedName, "alice")
+        let reopened = KeptProofs(store: store, backend: nil).proof
+        XCTAssertEqual(reopened?.switchesLeft, 0)
+        XCTAssertEqual(reopened?.redacted, true)
+        XCTAssertEqual(reopened?.account, "")
+        XCTAssertEqual(reopened?.recordSeq, 17)
+        XCTAssertNil(reopened?.cardImage)
+        // Not written: the receipt stays hidden as it was, and the card proof goes on.
+        store.savesFail = true
+        XCTAssertTrue(kept.hideAfterCardState(shortID: Self.alice.shortID, switchesLeft: 1))
+        XCTAssertEqual(store.proof?.switchesLeft, 0)
+        XCTAssertEqual(store.proof?.redacted, true)
+    }
+
     /// #1305: a pull or today's count that failed to write the redaction leaves the cleanup pending for the card proof's
     /// state, and a reopened app offline shows neither the old name nor the old image.
     func testAFailedRedactionFromPullOrTodayStaysPendingForTheCardStateAndIsNotShownOffline() async {

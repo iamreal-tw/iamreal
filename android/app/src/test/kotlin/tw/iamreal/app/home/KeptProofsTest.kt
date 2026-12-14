@@ -134,6 +134,33 @@ class KeptProofsTest {
         }
     }
 
+    // #1301: a later card state of the card already hidden updates what is left, and nothing else of the receipt.
+    @Test
+    fun `a later card state updates the switches left of a receipt already hidden`() {
+        proofs.keep(Got("7K2Q9FM4XD", "alice", 128, "2026-11-06", "0123456789ab", recordSeq = 17))
+        server.image = png
+        proofs.fillImage()
+        server.page = cards(card(account = null).dropLast(1) + ""","display_stop":"redacted","redacted_seq":17,"switches_left":2}""")
+        assertEquals(Refreshed.KEPT, proofs.refresh())
+        assertEquals(2, KeptProofs(storage, server).kept?.switchesLeft)
+        assertTrue(proofs.hideAfterCardState("7K2Q9FM4XD", 0))
+        assertEquals("alice", proofs.redactedName)
+        storage.discardProcessCache()
+        val reopened = KeptProofs(storage, server).kept
+        assertEquals(0, reopened?.switchesLeft)
+        assertEquals(true, reopened?.redacted)
+        assertEquals("", reopened?.account)
+        assertEquals(17L, reopened?.recordSeq)
+        assertNull(storage.image)
+        assertFalse(storage.values.containsKey("account"))
+        // Not written: the receipt stays hidden as it was, and the card proof goes on.
+        storage.failSave = true
+        assertTrue(proofs.hideAfterCardState("7K2Q9FM4XD", 1))
+        storage.discardProcessCache()
+        assertEquals(0, KeptProofs(storage, server).kept?.switchesLeft)
+        assertEquals(true, KeptProofs(storage, server).kept?.redacted)
+    }
+
     // #1305: the replacement, its fallback removal and the image deletion all fail, from each entry point.
     @Test
     fun `a redaction the storage could not write is not shown after an offline restart and is finished later`() {
