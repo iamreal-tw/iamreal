@@ -32,8 +32,8 @@ import { now } from "#target";
 import { isShade, readShade } from "../../worker/src/face-shade.ts";
 import { CHECK_ACCOUNTS } from "../../worker/src/face-check.ts";
 import { seriesPage } from "./series-page.ts";
-import { seriesOperation, type SeriesChange, renameOperation, topicOperation, type TopicResult } from "../../worker/src/studio-listing.ts";
-import type { AskedByStudio, FaceProof, ListingStatus } from "../../worker/src/studio-listing.ts";
+import { offeringOperation, seriesOperation, type SeriesChange, renameOperation, topicOperation, type TopicResult } from "../../worker/src/studio-listing.ts";
+import type { AskedByStudio, FaceProof, ListingStatus, OfferingStatus } from "../../worker/src/studio-listing.ts";
 import { SESSION_MS, accountsOf } from "./accounts.ts";
 import { FACE_MOST_BYTES, NAME_MOST as WORK_NAME_MOST, SERIES_NAME_MOST, isWords } from "../../worker/src/face-list.ts";
 import { hasConfirmedThreads, type Account, type Signup } from "./account.ts";
@@ -362,7 +362,6 @@ async function showWork(
   const { statuses, displayed } = await listingStatuses(asked.env, works, { id: work.id, listedAt, listing });
   if (work.state === "approved" && current) statuses.set(work.id, current.state);
   if (work.state === "listed") {
-    const takedownSent = typeof listedAt === "string" && work.takedownFor === listedAt;
     const wallFilter = new URL(asked.request.url).searchParams.get("state");
     const selfUnlist = !!await publicationTerms(asked.env);
     if (!current || await accounts.pendingSeries(token, work.id, time) || await accounts.pendingRename(token, work.id, time) || await accounts.pendingRelist(token, work.id, time)) {
@@ -371,7 +370,7 @@ async function showWork(
     const updated = selfUnlist ? await currentMembership(asked.env, token, work, listing) : work;
     if (!updated) return unavailableWork(asked, work, mailFailed);
     const body = workPage(asked.setting, listing ? currentName(updated, listing) : updated, problem, {
-      previewAccount: asked.previewAccount, designer: asked.designer, wallFilter, topics: choices, works: displayed, statuses, takedownSent, mailFailed,
+      previewAccount: asked.previewAccount, designer: asked.designer, wallFilter, topics: choices, works: displayed, statuses, mailFailed,
       listing, proofs, selfUnlist,
     });
     return answer(status, { ...(hasNewPictureForm(works) ? PICTURE_FORM_HEADERS : COPY_HEADERS), "Content-Type": "text/html; charset=utf-8" }, body);
@@ -572,11 +571,37 @@ async function relist(asked: WorkRequest, { token }: Designer, work: Work): Prom
   return publicationResponse(asked, work, outcome, query);
 }
 
+/**
+ * Stops or resumes the offering of the designer's own listed work (ADR-0043,
+ * 停止提供), in the review flow too. The operation comes from the work, the
+ * version and the action: the same form sent again, from another tab or
+ * after a lost reply, makes the change once and is answered as made.
+ */
+async function changeOffering(asked: WorkRequest, { token }: Designer, work: Work): Promise<Response> {
+  const { env, request, designer } = asked;
+  if (!work.listed || !designer) return text(404, "not found\n");
+  const form = await formOf(request);
+  const version = Number(form?.get("version"));
+  const action = form?.get("action");
+  if (!form || form.size !== 2 || !Number.isSafeInteger(version) || version < 1 || String(version) !== form.get("version") ||
+      (action !== "stop" && action !== "resume")) return text(400, "bad request\n");
+  const change = { designer, code: work.listed.code, version, action } as const;
+  let status: OfferingStatus;
+  try {
+    status = await (env.BACK_END as unknown as AskedByStudio).offer({ ...change, operation: await offeringOperation(work.id, change) });
+  } catch {
+    status = { result: "unavailable" };
+  }
+  if (status.result === "written") return seeOther(workAddress(work.id) + wallQuery(new URL(request.url).searchParams.get("state")) + "#offering");
+  if (status.result === "stale" || status.result === "refused") return showWork(asked, token, work, { problem: "unlist_changed", status: 409 });
+  return showWork(asked, token, work, { problem: "offering_unavailable" });
+}
+
 /** What a change of a work is answered that was not made: submitted meanwhile, or gone. */
 const notChanged = (asked: WorkRequest, token: string, now: Work | null): Response | Promise<Response> =>
   now === null ? text(404, "not found\n") : showWork(asked, token, now, { problem: "locked" });
 
-const WORK_STATUS: Readonly<Partial<Record<WorkProblem, number>>> = { too_large: 413, works: 409, locked: 409, kept: 409, delete_changed: 409, missing: 409, changed: 409, save_changed: 409, takedown_unavailable: 503, takedown_unlisted: 409, studio_full: 503, uploads: 429, busy: 503 };
+const WORK_STATUS: Readonly<Partial<Record<WorkProblem, number>>> = { too_large: 413, works: 409, locked: 409, kept: 409, delete_changed: 409, missing: 409, changed: 409, save_changed: 409, offering_unavailable: 503, studio_full: 503, uploads: 429, busy: 503 };
 const statusOf = (problem: WorkProblem): number => WORK_STATUS[problem] ?? 400;
 
 const workAddress = (id: string): string => `/works/${id}`;
@@ -1022,35 +1047,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "GET /works/:work/relist": ofWork(relist),
   "POST /works/:work/relist": ofWork(relist),
   "POST /works/:work/copy": ofWork(copyWork),
-  "POST /works/:work/takedown": ofWork(async (asked, { token }, work) => {
-    if (work.listed === null) return showWork(asked, token, work, { problem: "takedown_unlisted" });
-    const { env, setting, request } = asked;
-    const form = await formOf(request);
-    const selfUnlist = !!await publicationTerms(env);
-    const action = form?.get("action");
-    if (selfUnlist) {
-      const version = Number(form?.get("version"));
-      if (!form || form.size !== 2 || !Number.isSafeInteger(version) || version < 1 || String(version) !== form.get("version")
-        || action !== "confirm") return text(400, "bad request\n");
-      const viewer = { token, time: now().getTime() };
-      const status = await listingStatus(env, work.id, viewer);
-      if (status.result !== "written") return operationFailed(asked, work);
-      const result = await unlistWork(env, work.id, viewer, version, action);
-      const query = wallQuery(new URL(request.url).searchParams.get("state"));
-      if (result === "done") return seeOther(workAddress(work.id) + query);
-      if (result === "changed") return showWork(asked, token, work, { problem: "unlist_changed", status: 409 });
-      return operationFailed(asked, work);
-    }
-    if (form?.size || (!form && request.body !== null)) return text(400, "bad request\n");
-    const status = await listingStatus(env, work.id, { token, time: now().getTime() });
-    if (status.result !== "written" || !isReviewSetting(env.REVIEW)) return showWork(asked, token, work, { problem: "takedown_unavailable" });
-    if (status.current.state === "unlisted") return showWork(asked, token, work, { problem: "takedown_unlisted" });
-    const listedAt = status.current.at;
-    const result = await accountsOf(env).requestTakedown(token, work.id, listedAt, setting, env.REVIEW.notify_to, now().getTime());
-    if (result === "gone") return text(404, "not found\n");
-    if (result === "unavailable") return showWork(asked, token, work, { problem: "takedown_unavailable" });
-    return seeOther(workAddress(work.id) + wallQuery(new URL(asked.request.url).searchParams.get("state")));
-  }),
+  "POST /works/:work/offering": ofWork(changeOffering),
   "POST /works/:work/withdraw": ofWork(async (asked, { token }, work) => {
     const { request, env } = asked;
     const form = await formOf(request);

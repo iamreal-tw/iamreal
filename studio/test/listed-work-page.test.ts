@@ -14,7 +14,8 @@ const work: Work = {
   revision: 4, pictureVersion: 1, state: "listed", series: { id: "2".repeat(16), name: "花與海" },
   submitted: 0, reason: null, reasonRules: [], listed: { ...first, at: Date.parse(first.at) },
 };
-const listing = { result: "written", first, version: 1, current: { state: "listed", at: first.at, canRestore: false } } as const;
+const offered = { version: 1, current: { state: "offered" } } as const;
+const listing = { result: "written", first, version: 1, current: { state: "listed", at: first.at, canRestore: false }, offering: offered } as const;
 const alice = { username: "alice", shortId: "7K2Q9FM4XD" };
 const uses = block("studio.md", "誰選用了這張卡面");
 
@@ -47,7 +48,7 @@ test("a missing or uncertain listing and a takedown never expose sharing or uses
   const removed = { ...listing, current: { state: "unlisted", by: "maintainer", at: first.at, reason: "curation", canRestore: false } } as const;
   for (const status of [undefined, { result: "unknown" } as const, removed]) {
     const page = workPage(setting, work, null, { listing: status, proofs: [alice] });
-    assert.doesNotMatch(page, /id="face-page"|proof-uses|\/p\/7K2Q9FM4XD|\/takedown"/);
+    assert.doesNotMatch(page, /id="face-page"|proof-uses|\/p\/7K2Q9FM4XD|\/offering"/);
   }
 });
 
@@ -65,7 +66,7 @@ test("the unlisted detail shows the owner's hold and recovery link until release
   for (const line of block("studio-hold.md", "設計師查看限制", 1)) assert.ok(released.includes(line));
   assert.ok(!released.includes(title!) && !released.includes(reason!));
   for (const page of [held, released]) {
-    assert.doesNotMatch(page, /id="copy-face"|proof-uses|\/p\/7K2Q9FM4XD|\/takedown|mailto:/);
+    assert.doesNotMatch(page, /id="copy-face"|proof-uses|\/p\/7K2Q9FM4XD|\/offering|mailto:/);
   }
 });
 
@@ -82,21 +83,54 @@ test("sharing targets the public face page even when uses are unavailable, disti
   }
 });
 
+test("a listed work offers to stop, with its uses and what stopping does, in both flows; nothing else unlists it", () => {
+  const [stop, effect] = block("studio.md", "停止提供和恢復提供");
+  const [count, unknown, cancel, confirm] = block("studio.md", "停止提供和恢復提供", 1);
+  for (const selfUnlist of [false, true]) {
+    const page = workPage(setting, work, null, { listing, proofs: [alice], selfUnlist });
+    const popover = page.slice(page.indexOf('id="offering-stop"'));
+    assert.ok(page.includes(`popovertarget="offering-stop">${stop}</button>`));
+    for (const line of [work.name, count!.replace("N", "1"), effect!, cancel!]) assert.ok(popover.includes(line), line);
+    assert.ok(popover.includes('<input type="hidden" name="version" value="1">'));
+    assert.ok(popover.includes(`<button type="submit" name="action" value="stop">${confirm}</button>`));
+    assert.doesNotMatch(page, /\/takedown|\/relist|下架要求|確認下架/);
+  }
+  const uncounted = workPage(setting, work, null, { listing, proofs: null });
+  assert.ok(uncounted.includes(unknown!) && !uncounted.includes(count!.replace("N", "0")));
+});
+
+test("the designer resumes only their own stop; ours shows why there is no button", () => {
+  const [stopped, resume, effect, cancel, confirm] = block("studio.md", "停止提供和恢復提供", 2);
+  const [ours] = block("studio.md", "停止提供和恢復提供", 3);
+  const detail = (by: "designer" | "maintainer") => workPage(setting, work, null, {
+    listing: { ...listing, offering: { version: 2, current: { state: "stopped", by } } }, proofs: [alice],
+  });
+  const own = detail("designer");
+  for (const line of [stopped!, effect!, cancel!]) assert.ok(own.includes(line), line);
+  assert.ok(own.includes(`popovertarget="offering-resume">${resume}</button>`));
+  assert.ok(own.includes(`<button type="submit" name="action" value="resume">${confirm}</button>`));
+  assert.ok(own.includes('name="version" value="2"'));
+  assert.ok(!own.includes('value="stop"'));
+  const theirs = detail("maintainer");
+  assert.ok(theirs.includes(ours!));
+  assert.doesNotMatch(theirs, /\/offering"|popovertarget="offering-/);
+});
+
 test("retrying the original listing does not add a second listing date", () => {
   const page = workPage(setting, work, null, { listing: { ...listing, version: 2 }, proofs: [] });
   assert.equal(page.split("2026-12-05 01:00").length - 1, 1);
 });
 
-test("the wall filter and selected thumbnail survive a status retry or takedown request", () => {
+test("the wall filter and selected thumbnail survive a status retry or a change of the offering", () => {
   const statuses = new Map<string, WallStatus>([[work.id, "listed"]]);
   const home = deskPage(setting, { email: "alice@example.com", threads: "alice" }, [work], null, statuses, "listed");
   assert.ok(home.includes(`id="work-${work.id}" href="/works/${work.id}?state=listed"`));
   const options = { wallFilter: "listed", statuses };
   const page = workPage(setting, work, null, { ...options, listing });
   assert.ok(page.includes(`href="/?state=listed#work-${work.id}"`));
-  assert.ok(page.includes(`action="/works/${work.id}/takedown?state=listed"`));
+  assert.ok(page.includes(`action="/works/${work.id}/offering?state=listed"`));
   const retry = workPage(setting, work, null, { ...options, listing: { result: "unknown" } });
-  assert.doesNotMatch(retry, /查詢上架結果|重試下架|\/takedown|\/rename/);
+  assert.doesNotMatch(retry, /查詢上架結果|重試下架|\/offering|\/rename/);
   assert.ok(retry.includes(block("studio-publish.md", "發布結果")[1]!));
   const confirmed = workPage(setting, work, null, { listing, wallFilter: "unknown" });
   assert.ok(confirmed.includes(`href="/#work-${work.id}"`));

@@ -43,7 +43,7 @@ import worker from "../src/index.ts";
 import { LegacyInbox } from "../src/notice.ts";
 import { reconcileLegacy, type LegacyEvidence } from "../src/review/index.ts";
 import { Accounts as DeployedAccounts, SUBMISSION_COLUMNS, accountsOf, legacyInventory, returnLegacyDraft, type LegacyWork } from "../src/accounts.ts";
-import type { AskedByStudio, ListingStatus, Publication, PublicationStatus, StudioListing, StudioWork } from "../../worker/src/studio-listing.ts";
+import type { AskedByStudio, ListingStatus, OfferingNow, Publication, PublicationStatus, StudioListing, StudioWork } from "../../worker/src/studio-listing.ts";
 import { now, setTestAccessCerts, setTestClock, takeAccessCertsAsked } from "./target.ts";
 
 let testSettings: Record<string, unknown> = {};
@@ -77,6 +77,9 @@ let membership: string | null = null;
 const nameVersions = new Map<string, number>();
 const listingTimes = new Map<string, string>();
 const relistTimes = new Map<string, string>();
+/** The offering of each face the fake back end changed; any other is offered, at version 1. */
+const offerings = new Map<string, OfferingNow>();
+const offeringOf = (code: string): OfferingNow => offerings.get(code) ?? { version: 1, current: { state: "offered" } };
 const asked: unknown[] = [];
 const reviewCounts: unknown[] = [];
 const waiting = new Set<Promise<unknown>>();
@@ -138,7 +141,23 @@ const backEnd: AskedByStudio = {
     return { result: "written", first: { code, at, picture: `faces/${sha256}.png`, series: null }, version: 1,
       ...(work && { organize: { version: groupVersion, current: membership }, rename: { version: nameVersions.get(code)!, name: work.name },
         topics: { version, choices, selected: work.categories.filter(c => choices.some(t => t.code === c)) } }),
-      current: { state: "listed", at, canRestore: false, ...(work && !testSettings.TEST_HOLD && { canCopy: true as const }) } };
+      current: { state: "listed", at, canRestore: false, ...(work && !testSettings.TEST_HOLD && { canCopy: true as const }) }, offering: offeringOf(code) };
+  },
+  async offer(query) {
+    asked.push({ method: "offer", ...query });
+    if (backEndDoes === "throws") throw new Error("no answer");
+    const { version, current } = offeringOf(query.code);
+    const may = query.action === "stop" ? current.state === "offered" : current.state === "stopped" && current.by === "designer";
+    if (!may) return { result: "refused" };
+    if (query.version !== version) return { result: "stale", version, offering: current };
+    const next: OfferingNow = { version: version + 1, current: query.action === "stop" ? { state: "stopped", by: "designer" } : { state: "offered" } };
+    offerings.set(query.code, next);
+    return { result: "written", version: next.version, offering: next.current };
+  },
+  async offeringStatus(query) {
+    asked.push({ method: "offeringStatus", ...query });
+    const { version, current } = offeringOf(query.code);
+    return { result: "not_written", version, offering: current };
   },
   async changeTopics(query) {
     asked.push({ method: "changeTopics", ...query });
@@ -279,18 +298,6 @@ export class Accounts extends DeployedAccounts {
     this.ctx.storage.sql.exec(`UPDATE works SET takedown_for = NULL
       WHERE id = ? AND revision = ? AND code = ? AND takedown_for = ? AND state = 'listed'`,
       work.id, work.revision, work.code, work.takedown_for);
-  }
-
-  /** Stand in for the delivery log, independent of the private account.
-   * The mail attempt itself proves neither receipt nor listing version. */
-  override async requestTakedown(...args: Parameters<DeployedAccounts["requestTakedown"]>) {
-    const [, id, listedAt] = args;
-    const face = this.ctx.storage.sql.exec<{ code: string }>("SELECT code FROM works WHERE id = ? AND state = 'listed'", id).toArray()[0];
-    const result = await super.requestTakedown(...args);
-    if (face && result !== "gone") {
-      inbox.remember({ code: face.code, listedAt, version: null, receivedAt: null, failed: result === "unavailable" });
-    }
-    return result;
   }
 
   stored(): Record<string, unknown[]> {

@@ -184,7 +184,6 @@ const workOfRow = (r: WorkRow): Work => ({
   terms: r.terms,
   reason: r.reason,
   reasonRules: r.reason_rules === null ? [] : JSON.parse(r.reason_rules) as readonly string[],
-  ...(r.takedown_for === null ? {} : { takedownFor: r.takedown_for }),
   listed: r.listed === null || r.listed_code === null || r.picture === null ? null : { at: r.listed, code: r.listed_code, picture: r.picture },
 });
 type SeriesProblem = "series" | "series_duplicate" | "series_pending";
@@ -1403,25 +1402,6 @@ export class Accounts extends DurableObject<Env> {
   /** The back end refused the approved work as it was at `revision`: it is in review again, and what the maintainer said of it, the subjects apart, is for them to say again. Whether it did: not if another press of the button came to something first. */
   async notListed(id: string, revision: number): Promise<boolean> {
     return this.ctx.storage.sql.exec("UPDATE works SET state = 'in_review', code = NULL, revision = revision + 1 WHERE id = ? AND revision = ? AND state = 'approved'", id, revision).rowsWritten > 0;
-  }
-
-  /** Mails once for the current listing. A failed send leaves it available to retry. */
-  async requestTakedown(token: string, id: string, listedAt: string, setting: StudioSetting, notifyTo: string, time: number): Promise<"sent" | "gone" | "unavailable"> {
-    const session = await tokenHash(token);
-    const designer = this.#confirmed(session, time);
-    if (designer === null) return "gone";
-    return this.#oneAccountChange(designer, async () => {
-      const work = this.#ownedWork(this.#confirmed(session, time), id);
-      if (work?.listed == null) return "gone";
-      // Listing times use the same UTC spelling. An older reply cannot
-      // overwrite a receipt for a more recent listing.
-      if (work.takedownFor !== undefined && work.takedownFor >= listedAt) return "sent";
-      if (!(await sendMail(this.env, setting, notifyTo, { kind: "takedown", code: work.listed.code }))) {
-        return "unavailable";
-      }
-      this.ctx.storage.sql.exec("UPDATE works SET takedown_for = ? WHERE id = ? AND designer = ?", listedAt, id, designer);
-      return "sent";
-    });
   }
 
   /** Whether the work is listed. */

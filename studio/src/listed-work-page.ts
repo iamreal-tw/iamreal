@@ -1,7 +1,7 @@
 import { ACCOUNT_LINE, ACCOUNT_SIZES } from "../../worker/src/pages/proof-card.ts";
 import { threadsFormat } from "../../worker/src/face-list.ts";
 import { type Html, html } from "../../worker/src/pages/html.ts";
-import type { FaceProof } from "../../worker/src/studio-listing.ts";
+import type { FaceProof, OfferingNow } from "../../worker/src/studio-listing.ts";
 import { COPY_DRAFT } from "./copy-draft-copy.ts";
 import { page } from "./pages.ts";
 import { minuteOf } from "./review/pages.ts";
@@ -25,8 +25,8 @@ interface Details {
   active: boolean;
   latest?: string;
   proofs?: readonly FaceProof[] | null;
-  takedownSent: boolean;
-  unlistVersion?: number;
+  /** Whether other card holders may choose the face, as the back end said; absent when it did not. */
+  offering?: OfferingNow;
   canRestore: boolean;
   canOrganize: boolean;
   selfPublish: boolean;
@@ -45,20 +45,42 @@ interface Details {
   fields: Html;
 }
 
-function confirmation(work: ListedWork, { proofs, query }: Details, unlistVersion: number): Html {
-  return html`<div class="desk-menu">
-<button type="button" class="quiet" popovertarget="unlist">下架</button>
-<div popover id="unlist" role="group" aria-labelledby="unlist-title">
-<h2 id="unlist-title">${work.name}</h2>
-<p>${proofs ? html`目前可列出的選用紀錄有 ${proofCount(proofs)} 張島民證明。` : "目前無法查到選用張數。"}</p>
-<p>下架後，所有選用這張卡面的島民證明都會改用預設卡面。重新上架時，沒有改選的會再顯示這張卡面。</p>
-<p>本次使用授權至卡面下架時終止。下架後，我們不再將這張卡面用於新的宣傳。你另同意我們在下架後保留私有圖檔，僅供日後經授權重新上架使用。私有圖檔不會自動刪除。</p>
-<p>等最後一張使用同一圖檔的卡面下架後，我們才會收回原網址的圖檔。快取中的圖檔可能暫時還能下載，已下載的副本無法收回。</p>
-<form method="post" action="/works/${work.id}/takedown${query}">
-<input type="hidden" name="version" value="${unlistVersion}">
-<button type="button" class="quiet" popovertarget="unlist" popovertargetaction="hide" autofocus>取消</button>
-<button type="submit" name="action" value="confirm">確認下架</button>
-</form></div></div>`;
+const STOP_EFFECT = "停止提供後，只有目前使用這張卡面的持卡人可以繼續使用。換成其他卡面後，就無法再選回這張卡面。";
+const RESUME_EFFECT = "恢復提供後，其他持卡人可以再選用這張卡面。";
+
+/** One change of the offering: the button, then the work, what the change does and a form that makes it. */
+function offeringChange(work: ListedWork, { query }: Details, version: number, action: "stop" | "resume", impact: Html): Html {
+  const [button, confirm] = action === "stop" ? ["停止提供", "確認停止提供"] : ["恢復提供", "確認恢復提供"];
+  const id = `offering-${action}`;
+  return html`<button type="button" class="quiet" popovertarget="${id}">${button}</button>
+<div popover id="${id}" class="offering-change" role="group" aria-labelledby="${id}-title">
+<h2 id="${id}-title">${work.name}</h2>
+${impact}
+<form method="post" action="/works/${work.id}/offering${query}">
+<input type="hidden" name="version" value="${version}">
+<button type="button" class="quiet" popovertarget="${id}" popovertargetaction="hide" autofocus>取消</button>
+<button type="submit" name="action" value="${action}">${confirm}</button>
+</form></div>`;
+}
+
+/** Stopping and resuming the offering (ADR-0043, 停止提供): no reason, no new grant, the picture stays. */
+function offering(work: ListedWork, details: Details): Html {
+  const { offering, proofs } = details;
+  if (!offering) return html``;
+  const { version, current } = offering;
+  if (current.state === "offered") {
+    const count = html`<p>${proofs ? html`目前可列出的選用紀錄有 ${proofCount(proofs)} 張島民證明。` : "目前無法查到選用張數。"}</p>`;
+    return html`<section id="offering" class="desk-menu">
+<p>${STOP_EFFECT}</p>
+${offeringChange(work, details, version, "stop", html`${count}
+<p>${STOP_EFFECT}</p>`)}
+</section>`;
+  }
+  if (current.by === "maintainer") return html`<section id="offering"><p role="status">我們已停止提供這件作品，你無法自行恢復。</p></section>`;
+  return html`<section id="offering" class="desk-menu">
+<p role="status">你已停止提供這件作品，其他持卡人不能再選用。</p>
+${offeringChange(work, details, version, "resume", html`<p>${RESUME_EFFECT}</p>`)}
+</section>`;
 }
 
 function publicLinks(setting: StudioSetting, work: ListedWork, details: Details): Html {
@@ -78,11 +100,7 @@ ${details.canCopy ? html`<form id="copy-work" method="post" action="/works/${wor
 <input type="hidden" name="operation" value="${crypto.randomUUID()}">
 <button type="submit" id="copy-work-button" class="quiet" aria-describedby="copy-work-note">${COPY_DRAFT.action}</button>
 </form>` : ""}
-${details.unlistVersion ? confirmation(work, details, details.unlistVersion) : details.takedownSent ? html`<p role="status">已送出下架要求，由我們處理。</p>` : html`<form method="post" action="/works/${work.id}/takedown${details.query}">
-<p>下架後，所有選用這張卡面的島民證明都會改用預設卡面。重新上架時，沒有改選的會再顯示這張卡面。</p>
-<p class="note">你送出下架要求後，後台會通知我們處理。下架後，任何人仍能查到公開的上架紀錄。我們會保留圖檔供重新上架。等最後一張使用這個圖檔的卡面下架後，我們才會收回原網址的圖檔。快取中的圖檔可能暫時還能下載。</p>
-<button type="submit" class="quiet">送出下架要求</button>
-</form>`}
+${offering(work, details)}
 `;
 }
 
@@ -220,12 +238,10 @@ export const LISTED_CSS = `
 }
 .listed-work .listed-card, .listed-details { min-width: 0; overflow: auto; padding: 20px; }
 .listed-details { background: var(--bg); border-inline-start: 1px solid var(--line); }
-.listed-details #unlist { width: min(520px, 90vw); max-height: 90dvh; overflow-wrap: anywhere; }
-.listed-details #unlist h2 { margin-top: 0; }
-.listed-details #unlist button[type="submit"] { background: var(--you); color: var(--bg); border-color: var(--you); }
-.listed-details #unlist button[type="submit"]:hover { background: var(--you-hover); }
-.unlist-actions { display: flex; flex-wrap: wrap; gap: 12px; }
-.unlist-actions button { margin-top: 0; width: auto; min-height: 36px; padding: 0 14px; font-size: 14px; }
+.listed-details .offering-change { width: min(520px, 90vw); max-height: 90dvh; overflow-wrap: anywhere; }
+.listed-details .offering-change h2 { margin-top: 0; }
+.listed-details .offering-change button[type="submit"] { background: var(--you); color: var(--bg); border-color: var(--you); }
+.listed-details .offering-change button[type="submit"]:hover { background: var(--you-hover); }
 .listed-details dl { display: grid; border: 0; align-items: baseline; grid-template-columns: 4em 1fr; gap: 8px; margin: 0 0 8px; }
 .listed-details dt { margin: 0; color: var(--mute); }
 .listed-details dd { margin: 0; padding: 0; border: 0; overflow-wrap: anywhere; }

@@ -449,25 +449,12 @@ test("the account pages and takedown controls use the copy file's words", () => 
   const self = deleteAccountPage(SETTING, ALICE, { selfPublish: true });
   assert.equal(textOf(self), bar() + shown([title!, ...guidance, ...controls]));
   assert.ok(self.includes('href="/#works">作品管理</a>'));
-  const [advice, request, sent, unlisted] = block(COPY, "要求下架");
-  const listed = work(LISTED_WORK);
-  const statuses = (active: WallStatus) => new Map<string, WallStatus>([[listed.id, active]]);
-  const html = workPage(SETTING, listed, null, { statuses: statuses("listed") });
-  assert.ok(textOf(html).includes(shown([advice!, request!])));
-  assert.ok(html.includes(`>${shown([request!])}</button>`));
-  for (const [options, says] of [
-    [{ statuses: statuses("listed") }, request],
-    [{ statuses: statuses("listed"), takedownSent: true }, sent],
-    [{ statuses: statuses("unlisted") }, unlisted],
-  ] as const) {
-    assert.ok(textOf(workPage(SETTING, work(LISTED_WORK), null, options)).includes(shown([says!])));
-  }
 });
 
 test("public status and past listing dates use the copy file's words", () => {
   const [unlisted, past, unavailable, date] = block(COPY, "作品的公開狀態");
   const listed = work(LISTED_WORK);
-  for (const [active, title, state] of [["unlisted", unlisted, block(COPY, "要求下架")[3]], ["unknown", past, unavailable]] as const) {
+  for (const [active, title, state] of [["unlisted", unlisted, block(COPY, "單件作品的上架結果")[2]], ["unknown", past, unavailable]] as const) {
     const statuses = new Map<string, WallStatus>([[listed.id, active]]);
     assert.ok(textOf(deskPage(SETTING, ALICE, [listed], null, statuses)).includes(shown([state!])));
     assert.ok(textOf(workPage(SETTING, listed, null, { works: [listed], statuses })).includes(shown([title!])));
@@ -495,12 +482,11 @@ test("first listing, current availability and disclosure of reasons use the copy
   assert.doesNotMatch(body, /查詢上架結果/);
 });
 
-test("the account and takedown mails use the copy file's subject and text", () => {
-  const blocks = codeBlocks(copySection(COPY, "帳號與下架的信"));
+test("the account mails use the copy file's subject and text", () => {
+  const blocks = codeBlocks(copySection(COPY, "帳號的信"));
   const mails = [
     mailOf(SETTING, { kind: "email_change_code", code: "123456" }),
     mailOf(SETTING, { kind: "email_changed" }),
-    mailOf(SETTING, { kind: "takedown", code: "d-7k2q9fm4" }),
     mailOf(SETTING, { kind: "threads_confirmed" }),
   ];
   for (const [i, mail] of mails.entries()) {

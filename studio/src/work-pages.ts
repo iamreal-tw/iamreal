@@ -86,8 +86,7 @@ export const WORK_PROBLEMS = {
   delete_changed: "未刪除這件作品。請重新確認作品狀態。",
   kept: "這件作品已通過審核，不能刪除。",
   unlist_changed: "作品狀態已變更，請重新確認。",
-  takedown_unavailable: "目前無法送出下架要求，請稍後再試。",
-  takedown_unlisted: "只有上架中的作品可以要求下架。",
+  offering_unavailable: "目前無法變更提供狀態，請稍後再試。",
   ...TOPIC_MESSAGES,
   measurement: "無法取得完整的對比結果。請重新整理頁面。",
 } as const satisfies Record<PngRefusal | UploadRefusal, string> & Record<string, string>;
@@ -816,10 +815,9 @@ export function workPage(
     proofs,
     listing,
     statuses,
-    takedownSent = false,
     selfUnlist = false,
     mailFailed = false,
-  }: { topics?: Topics; previewAccount?: string | null; designer?: string; wallFilter?: string | null; works?: readonly Work[]; listing?: ListingStatus; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, WallStatus>; takedownSent?: boolean; selfUnlist?: boolean; mailFailed?: boolean } = {},
+  }: { topics?: Topics; previewAccount?: string | null; designer?: string; wallFilter?: string | null; works?: readonly Work[]; listing?: ListingStatus; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, WallStatus>; selfUnlist?: boolean; mailFailed?: boolean } = {},
 ): string {
   if (work.listed) {
     const current = listing?.result === "written" ? listing.current : undefined;
@@ -831,8 +829,8 @@ export function workPage(
       canRename: selfUnlist && state === "listed" && listing?.result === "written" && !!listing.rename,
       canRestore: selfUnlist && current?.canRestore === true && current.credit === "@" + previewAccount,
       canCopy: selfUnlist && current?.state === "listed" && current.canCopy === true,
-      unlistVersion: selfUnlist && listing?.result === "written" ? listing.version : undefined,
-      active: state === "listed", proofs, takedownSent, designer, owner: previewAccount, query: wallQuery(wallFilter),
+      offering: state === "listed" && listing?.result === "written" ? listing.offering : undefined,
+      active: state === "listed", proofs, designer, owner: previewAccount, query: wallQuery(wallFilter),
       returnAddress: wallAddress(wallFilter === state ? wallFilter : null),
       latest: current?.state === "listed" && Date.parse(current.at) !== work.listed.at ? current.at : undefined,
       result: listing?.result === "written" ? listingResult(listing, state === "unlisted" ? setting : undefined) : html``,

@@ -54,7 +54,7 @@ export const STUDIO_ROUTES = [
   { method: "GET", path: "/works/:work/relist", changes: false, code: false, what: "review the original work and the current terms after voluntary removal" },
   { method: "POST", path: "/works/:work/relist", changes: true, code: false, what: "confirm a new grant to relist the work" },
   { method: "POST", path: "/works/:work/copy", changes: true, code: false, what: "copies the owner's currently listed original into a draft, once per operation" },
-  { method: "POST", path: "/works/:work/takedown", changes: true, code: false, what: "unlists the designer's work or mails the maintainers a request in the review flow" },
+  { method: "POST", path: "/works/:work/offering", changes: true, code: false, what: "stops or resumes the offering of the designer's listed work" },
   { method: "POST", path: "/works/:work/withdraw", changes: true, code: false, what: "returns a work in review to draft at the `revision` the page showed; to its page (303)" },
   { method: "GET", path: "/works/:work/short.png", changes: false, code: false, what: "the card of a short account on the work" },
   { method: "GET", path: "/works/:work/long.png", changes: false, code: false, what: "the card of an account of 30 characters on the work" },
