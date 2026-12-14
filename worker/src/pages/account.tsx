@@ -2,7 +2,7 @@
 // the Go backend's (e159ab9:server/pages/templates/account.html,
 // account-not-a-name.html). This file only turns data into HTML; the Worker
 // (src/visitor.ts) reads the address and the proof log.
-import { Fragment, type ReactElement, type ReactNode, createElement as h } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { formatDay } from "iamreal-protocol/date.ts";
 import { shortId } from "iamreal-protocol/scoped-id.ts";
 import type { CardsOfAccount } from "../page-data.ts";
@@ -24,13 +24,13 @@ const LONG_ACCOUNT = 12;
 
 /** The account as the first screen of the page of an account writes it: the largest words, one size smaller when it is long. */
 function accountName(account: string): ReactElement {
-  return h("span", { className: account.length > LONG_ACCOUNT ? "account long" : "account" }, `@${account}`);
+  return <span className={account.length > LONG_ACCOUNT ? "account long" : "account"}>{`@${account}`}</span>;
 }
 
 function noCards(owner: CardsOfAccount["owner"]): ReactElement {
   return owner === undefined
-    ? h(Fragment, null, h("p", { className: "count" }, "現在沒有島民證明寫著這個帳號。"), "\n", h("p", { className: "small" }, "名稱要和 Threads 上的完全相同。"))
-    : h("p", { className: "count" }, "目前沒有可顯示的島民證明。");
+    ? <><p className="count">現在沒有島民證明寫著這個帳號。</p>{"\n"}<p className="small">名稱要和 Threads 上的完全相同。</p></>
+    : <p className="count">目前沒有可顯示的島民證明。</p>;
 }
 
 export function noAccountCards(owner: CardsOfAccount["owner"]): Promise<Html> {
@@ -39,10 +39,13 @@ export function noAccountCards(owner: CardsOfAccount["owner"]): Promise<Html> {
 
 /** The heading and what the account's owner has set, if anything: the top of both layouts. */
 function accountHeading(username: string, owner: CardsOfAccount["owner"]): ReactNode {
-  return h(Fragment, null,
-    h("h1", { className: "title" }, h("span", { className: "line" }, "Threads 的"), "\n", accountName(username)),
-    owner === undefined ? null : h(Fragment, null, "\n", h("p", null, "這個帳號於 ", h("time", null, owner.date), ` ${owner.only === null ? "設定不顯示在任何島民證明上" : "設定只顯示在指定的一張島民證明上"}。`)),
-    "\n");
+  return (
+    <>
+      <h1 className="title"><span className="line">Threads 的</span>{"\n"}{accountName(username)}</h1>
+      {owner === undefined ? null : <>{"\n"}<p>這個帳號於 <time>{owner.date}</time>{` ${owner.only === null ? "設定不顯示在任何島民證明上" : "設定只顯示在指定的一張島民證明上"}。`}</p></>}
+      {"\n"}
+    </>
+  );
 }
 
 /**
@@ -59,29 +62,36 @@ export async function accountPage(username: string, { today, cards, owner }: Car
   if (!isThreadsUsername(username)) throw new Error("pages: the account is not in the Threads format");
   let content: Html;
   if (cards.length === 0) {
-    content = await fromReact(h("section", { className: "lookup" }, accountHeading(username, owner), noCards(owner)));
+    content = await fromReact(<section className="lookup">{accountHeading(username, owner)}{noCards(owner)}</section>);
   } else {
     const starts = prefixes(cards.map((c) => c.scopedId));
     const claim = await fromReact(
-      h("section", { className: "claim" },
-        accountHeading(username, owner),
-        h("p", { className: "count" }, `現在有 ${cards.length} 張島民證明寫著這個帳號。`),
-        "\n",
-        h("p", { className: "small" }, "本網站無法阻止有人填上別人的帳號，張數不代表支持或連署。")),
+      <section className="claim">
+        {accountHeading(username, owner)}
+        <p className="count">{`現在有 ${cards.length} 張島民證明寫著這個帳號。`}</p>
+        {"\n"}
+        <p className="small">本網站無法阻止有人填上別人的帳號，張數不代表支持或連署。</p>
+      </section>,
     );
     const list = await fromReact(
-      h("section", { className: "card-list" },
-        h("ul", { className: "cards" },
-          cards.map((c, i) =>
-            h("li", { key: c.scopedId },
-              h("p", { className: "id-line" },
-                h("span", null, "島民編號 ", h("span", { className: "id" }, starts[i]!), " 開頭"),
-                " ",
-                h("a", { href: `/p/${shortId(c.scopedId)}` }, "看這張島民證明")),
-              h("p", { className: "meta" },
-                h("span", null, `${formatDay(c.since)} 起`),
-                " ",
-                h("span", null, `上次用自然人憑證簽署：${daysAgo(c.lastCardProof, today)}（${formatDay(c.lastCardProof)}）`)))))),
+      <section className="card-list">
+        <ul className="cards">
+          {cards.map((c, i) => (
+            <li key={c.scopedId}>
+              <p className="id-line">
+                <span>島民編號 <span className="id">{starts[i]!}</span> 開頭</span>
+                {" "}
+                <a href={`/p/${shortId(c.scopedId)}`}>看這張島民證明</a>
+              </p>
+              <p className="meta">
+                <span>{`${formatDay(c.since)} 起`}</span>
+                {" "}
+                <span>{`上次用自然人憑證簽署：${daysAgo(c.lastCardProof, today)}（${formatDay(c.lastCardProof)}）`}</span>
+              </p>
+            </li>
+          ))}
+        </ul>
+      </section>,
     );
     content = html`<div class="first">
 ${claim}
@@ -99,12 +109,13 @@ ${list}
 /** A name that cannot be a Threads username (section 4). It does not write the name, and has no link preview. */
 export async function notAName(): Promise<Document> {
   const content = await fromReact(
-    h("section", { className: "missing" },
-      h("h1", { className: "title" }, "Threads 沒有這樣的帳號名稱"),
-      "\n",
-      h("p", null, "Threads 的帳號名稱只有英文字母、數字、句點和底線。"),
-      "\n",
-      h("p", null, h("a", { href: "/proof-log#q" }, "查一個 Threads 帳號"))),
+    <section className="missing">
+      <h1 className="title">Threads 沒有這樣的帳號名稱</h1>
+      {"\n"}
+      <p>Threads 的帳號名稱只有英文字母、數字、句點和底線。</p>
+      {"\n"}
+      <p><a href="/proof-log#q">查一個 Threads 帳號</a></p>
+    </section>,
   );
   return { title: "Threads 沒有這樣的帳號名稱", kind: "account-not-a-name", noindex: true, preview: false, content };
 }

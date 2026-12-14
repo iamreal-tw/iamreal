@@ -41,7 +41,7 @@ test("every class the shared components write has a rule in the generated utilit
   // A class list is a double-quoted literal with a space in it (design/ui/src); a class Tailwind does not know, or one
   // whose theme value is missing, builds nothing and would leave the component without it.
   const dir = join(WORKER_DIR, "..", "design", "ui", "src");
-  const classes = new Set(readdirSync(dir).filter((f) => f.endsWith(".ts")).flatMap((f) =>
+  const classes = new Set(readdirSync(dir).filter((f) => /\.tsx?$/.test(f)).flatMap((f) =>
     [...readFileSync(join(dir, f), "utf8").matchAll(/"([^"\n]*)"/g)].map((m) => m[1]!).filter((l) => l.includes(" ")).flatMap((l) => l.split(/\s+/)).filter(Boolean)));
   assert.ok(classes.has("font-bold") && classes.has("focus-within:ring-halo"), "the check read the components");
   const missing = [...classes].filter((c) => !generated.includes(`.${c.replace(/[^a-zA-Z0-9_-]/g, (ch) => `\\${ch}`)}`));
@@ -55,7 +55,10 @@ test("the shared components' utilities take every colour and size from a token, 
   const root = rootValues(css);
   for (const name of names) assert.ok(name in tokens && root.has(name), `${name} is a token, set in the :root of pages.css`);
   const queries = [...generated.matchAll(/@media\s*([^{]*)\{/g)].map((m) => m[1]!.trim());
-  assert.deepEqual([...new Set(queries)].sort(), ["(forced-colors: active)", "(hover: hover)"]);
+  // No hover in a media query (design/ui/src/theme.css): a phone keeps a link :hover after a tap, and the page's a:hover
+  // would show through a button made of a link.
+  assert.deepEqual([...new Set(queries)].sort(), ["(forced-colors: active)"]);
+  assert.ok(/\.hover\\:bg-primary-hover:hover\s*\{/.test(generated), "a hover is a plain :hover");
 });
 /** Each sheet, by what it is, and the names of the values it may set that are no token: the checks of the tokens are the same for both. */
 const gridSheet = withoutComments(ADMIN_CSS + grid.css);
