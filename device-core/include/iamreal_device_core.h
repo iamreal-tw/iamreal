@@ -31,7 +31,7 @@ extern "C" {
 #endif
 
 /* The version of these functions. It goes up when one changes or goes away. */
-#define IDC_ABI_VERSION 8
+#define IDC_ABI_VERSION 9
 
 /* The function did what it is for. */
 #define IDC_OK 0
@@ -41,7 +41,6 @@ extern "C" {
 /* The bytes passed in are not what the function reads. */
 #define IDC_ERR_INPUT 2
 #define IDC_ERR_SALT 5
-#define IDC_ERR_UNKNOWN_REDACTED_PLATFORM 6
 /* The core failed: a panic, or the prover failed. */
 #define IDC_ERR_INTERNAL 3
 /* The session has not passed the checks this function needs first. */
@@ -132,8 +131,9 @@ int32_t idc_declaration_code(uint32_t proof_log,
  * then pass its output to idc_declaration_code. A row and the reasons are those of spec/list-consequence.md, "What the list
  * does". valid false is not offered for signing.
  *
- * IDC_ERR_INPUT when the table or the state cannot be read, when the list
- * names a platform that is not offered or is not in the shape above (a
+ * IDC_ERR_INPUT when the table or the state cannot be read, when the state
+ * has a redacted current declaration on a platform the device does not know
+ * (no list can carry it), when the list names a platform that is not offered or is not in the shape above (a
  * mistake of the app, but one the core sees only in the bytes), when the
  * known platforms are not in the shape above, or when now is outside the
  * years 2000 to 2049 in Taiwan. */
@@ -148,8 +148,7 @@ int32_t idc_list_consequence(const uint8_t *platforms_json, size_t platforms_jso
  * state, as shown"): JSON in *out.
  *
  * platforms_json, card_state_json, known_platforms_json and now are those
- * of idc_list_consequence, and are read the same way. A redacted current
- * declaration on an unknown platform returns IDC_ERR_UNKNOWN_REDACTED_PLATFORM.
+ * of idc_list_consequence, and are read the same way.
  *
  * *out is:
  *   {"last_card_proof":"2026-11-04","days_since":12,"daily_limit":false,
@@ -167,7 +166,10 @@ int32_t idc_list_consequence(const uint8_t *platforms_json, size_t platforms_jso
  * ascending order, offered or not. rows, in ascending order of platform:
  * one for every platform offered (known true: the entry of the state and
  * the switches left by the rules) and one for every kept account (known false: shown as it is, not
- * changed).
+ * changed). A redacted current declaration on a platform the device does not
+ * know is a row with known false and current {"commitment":"…"}: no list can
+ * carry it (idc_list_consequence refuses the state), so the app stops and
+ * asks the holder to update.
  *
  * IDC_ERR_INPUT when the table or the state cannot be read, when the known
  * platforms are not in the shape idc_list_consequence takes, or when now is

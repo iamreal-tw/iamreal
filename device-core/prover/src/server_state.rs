@@ -62,14 +62,23 @@ fn date(v: &Json) -> Option<Option<Date>> {
     }
 }
 
+/// A redacted current declaration on a platform the device does not know:
+/// no list can carry it.
+pub struct UnknownRedacted {
+    pub platform: String,
+    pub commitment: String,
+}
+
 /// The answer of `card-state` against `table` (the rows [`read_platforms`]
-/// read), on `today`: the state and the rows offered, in ascending order
-/// of platform; `None` when the answer cannot be read.
+/// read), on `today`: the state, the rows offered, in ascending order of
+/// platform, and the redacted current declarations on platforms the device
+/// does not know, in ascending order of platform; `None` when the answer
+/// cannot be read.
 pub fn read_card_state(
     json: &Json,
     table: &[Platform],
     today: Date,
-) -> Option<(ReadState, Vec<Platform>, bool)> {
+) -> Option<(ReadState, Vec<Platform>, Vec<UnknownRedacted>)> {
     let body = json.as_object()?;
     let last_card_proof = date(body.get("last_card_proof")?)?;
     let proofs_on_last_date = body.get("proofs_on_last_date")?.as_count()?;
@@ -121,7 +130,7 @@ pub fn read_card_state(
     }
 
     let mut kept = Vec::new();
-    let mut unknown_redacted = false;
+    let mut unknown_redacted = Vec::new();
     for (platform, entry) in entries {
         if table.iter().any(|row| row.id() == platform) {
             continue;
@@ -131,13 +140,16 @@ pub fn read_card_state(
             Json::Object(fields)
                 if is_platform_id(platform.as_bytes())
                     && last_card_proof.is_some()
-                    && fields.len() == 1
-                    && fields
-                        .get("commitment")
-                        .and_then(Json::as_str)
-                        .is_some_and(iamreal_device_checks::declaration_code::valid_commitment) =>
+                    && fields.len() == 1 =>
             {
-                unknown_redacted = true;
+                let c = fields.get("commitment")?.as_str()?;
+                if !iamreal_device_checks::declaration_code::valid_commitment(c) {
+                    return None;
+                }
+                unknown_redacted.push(UnknownRedacted {
+                    platform: platform.clone(),
+                    commitment: c.to_owned(),
+                });
             }
             Json::String(username)
                 if is_platform_id(platform.as_bytes())

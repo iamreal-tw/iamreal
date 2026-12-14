@@ -152,18 +152,35 @@ class OneTapTest : VectorCardProofFixture() {
     @Test
     fun `a redacted current discards both signatures before proving or submitting the remembered account`() {
         val commitment = """{"commitment":"${"ab".repeat(32)}"}"""
-        for (platform in listOf("threads", "elsewhere")) {
+        val elsewhere = ""","elsewhere":{"current":$commitment,"last_declared":$commitment,"switch_count":0}"""
+        var threadsStop: Map<String, String>? = null
+        // Redacted: Threads, a platform the app does not know, both, and both in an answer that cannot be read.
+        for (platform in listOf("threads", "elsewhere", "both", "unreadable")) {
             val server = server()
-            val state = if (platform == "threads") stateWith("alice").replace("\"alice\"", commitment)
-                else stateWith("alice", ""","elsewhere":{"current":$commitment,"last_declared":$commitment,"switch_count":0}""")
+            val state = when (platform) {
+                "threads" -> stateWith("alice")
+                "elsewhere" -> stateWith("alice", elsewhere)
+                "both" -> stateWith("alice", elsewhere)
+                // A commitment is lowercase.
+                else -> stateWith("alice", elsewhere.replace("ab", "AB"))
+            }.let { if (platform == "elsewhere") it else it.replace("\"alice\"", commitment) }
             server.answers = { request, _ -> if (request == states) Answer(200, state) else null }
             val card = VectorCard()
             val f = flow(server, card)
             f.connected()
             val pin = typed()
             val stop = stopOf { f.signBoth(pin, alice, events) }
-            assertEquals(if (platform == "threads") "redacted_current" else "unknown_redacted_platform", stop.code)
-            if (platform != "threads") {
+            val code = mapOf("threads" to "redacted_current", "unreadable" to "server").getOrDefault(platform, "unknown_redacted_platform")
+            assertEquals(code, stop.code, platform)
+            when (platform) {
+                "threads" -> threadsStop = stop.values
+                // The Threads the core read, for hiding the receipt: the card and the switches left, as when only Threads is redacted.
+                "both" -> assertEquals(requireNotNull(threadsStop), stop.values)
+                // Nothing of Threads: the receipt stays as it is.
+                "elsewhere" -> assertEquals(emptyMap<String, String>(), stop.values)
+                else -> assertEquals(mapOf("code" to "malformed_response"), stop.values)
+            }
+            if (code == "unknown_redacted_platform") {
                 val copy = Copy(File(System.getProperty("iamreal.copy"), "card-proof.json").readText())
                 assertEquals(copy.say("accounts.redacted_unknown"), Messages(copy).stop(stop, Messages.At.PIN))
             }

@@ -8,8 +8,7 @@ mod common;
 use common::{text, vectors};
 use iamreal_device_checks::date::Date;
 use iamreal_device_core::{
-    IDC_ERR_ARGUMENT, IDC_ERR_INPUT, IDC_ERR_UNKNOWN_REDACTED_PLATFORM, IDC_OK, IdcBuf,
-    idc_buf_free, idc_card_status,
+    IDC_ERR_ARGUMENT, IDC_ERR_INPUT, IDC_OK, IdcBuf, idc_buf_free, idc_card_status,
 };
 use serde_json::{Value, json};
 
@@ -95,15 +94,12 @@ fn the_answers_are_read_as_for_a_list() {
             &c["known_platforms"],
             noon(text(c, "today")),
         );
-        if c["result"].get("unread").is_some() {
-            let code = if name
-                == "the state: a redacted current on an unknown platform stops proof generation and submission"
-            {
-                IDC_ERR_UNKNOWN_REDACTED_PLATFORM
-            } else {
-                IDC_ERR_INPUT
-            };
-            assert_eq!(got, Err(code), "{name}");
+        // No list can be built from it, but the state is read: the screen
+        // says the app cannot go on, and the app hides a redacted Threads.
+        let shown = name
+            == "the state: a redacted current on an unknown platform stops proof generation and submission";
+        if c["result"].get("unread").is_some() && !shown {
+            assert_eq!(got, Err(IDC_ERR_INPUT), "{name}");
             unread += 1;
         } else {
             assert!(got.is_ok(), "{name}");
@@ -111,6 +107,81 @@ fn the_answers_are_read_as_for_a_list() {
         }
     }
     assert!(read >= 40 && unread >= 70, "{read} read, {unread} unread");
+}
+
+/// A redacted current on a platform the device does not know is a row of
+/// its own (`known` false, `current` the commitment): the app cannot carry
+/// it into a list and stops, but what the state says of Threads is read,
+/// so the app can hide a receipt whose Threads account is redacted too.
+#[test]
+fn a_redacted_current_on_an_unknown_platform_is_a_row() {
+    let hidden = json!({"commitment": "ab".repeat(32)});
+    let unknown = json!({"commitment": "cd".repeat(32)});
+    let state = |threads: &Value, elsewhere: &Value| {
+        json!({"last_card_proof": "2026-11-04", "proofs_on_last_date": 1, "daily_limit": 3, "count": 137,
+               "platforms": {"threads": threads, "elsewhere": elsewhere}})
+    };
+    let today = noon("2026-11-16");
+    let known = json!(["threads"]);
+    let elsewhere_row = json!({"platform": "elsewhere", "known": false, "current": unknown});
+    let rows = |got: Result<Value, i32>| got.map(|status| status["rows"].clone());
+
+    // Only the unknown platform is redacted: Threads is shown as it is.
+    let visible = json!({"current": "alice", "last_declared": "alice", "switch_count": 1});
+    let got = status(
+        &threads(),
+        &state(&visible, &json!({"current": unknown})),
+        &known,
+        today,
+    );
+    assert_eq!(
+        rows(got),
+        Ok(json!([
+            elsewhere_row,
+            {"platform": "threads", "known": true, "current": "alice", "last_declared": "alice",
+             "switch_count": 1, "switches_left": 4},
+        ]))
+    );
+
+    // Both are redacted: Threads with its switches left.
+    let redacted = json!({"current": hidden, "last_declared": hidden, "switch_count": 1});
+    let got = status(
+        &threads(),
+        &state(&redacted, &json!({"current": unknown})),
+        &known,
+        today,
+    );
+    assert_eq!(
+        rows(got),
+        Ok(json!([
+            elsewhere_row,
+            {"platform": "threads", "known": true, "current": hidden, "last_declared": hidden,
+             "switch_count": 1, "switches_left": 4},
+        ]))
+    );
+
+    // An answer that cannot be read says nothing of Threads.
+    for elsewhere in [
+        json!({"current": {"commitment": "CD".repeat(32)}}),
+        json!({"current": {"commitment": "cd".repeat(32), "more": 1}}),
+        json!({"current": 7}),
+        json!({}),
+    ] {
+        assert_eq!(
+            status(&threads(), &state(&redacted, &elsewhere), &known, today),
+            Err(IDC_ERR_INPUT),
+            "{elsewhere}"
+        );
+    }
+    // No valid record of the card: no account, redacted or not.
+    let none = json!({"current": null, "last_declared": null, "switch_count": 0});
+    let mut never = state(&none, &json!({"current": unknown}));
+    never["last_card_proof"] = Value::Null;
+    never["proofs_on_last_date"] = json!(0);
+    assert_eq!(
+        status(&threads(), &never, &known, today),
+        Err(IDC_ERR_INPUT)
+    );
 }
 
 #[test]
