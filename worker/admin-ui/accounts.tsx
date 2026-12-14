@@ -159,7 +159,8 @@ function Workspace() {
             <div className="relative flex-1">
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
               <Input ref={input} id="username" type="search" required maxLength={31} autoComplete="off" autoCapitalize="off"
-                spellCheck={false} placeholder="例如 @alice" onChange={() => select(null)} />
+                spellCheck={false} placeholder="例如 @alice" onChange={() => select(null)}
+                className="h-[34px] text-sm max-narrow:h-(--min-target) max-narrow:text-base" />
             </div>
             <Button size="sm">搜尋</Button>
           </div>
@@ -167,7 +168,7 @@ function Workspace() {
         </form>
         <div className="list-title flex items-center justify-between gap-2">
           <h2 tabIndex={-1} ref={listTitle}>生效中的帳號設定</h2>
-          <NativeSelect aria-label="顯示範圍" value={filter} onChange={event => { setFilter(event.target.value); select(null); }}>
+          <NativeSelect aria-label="顯示範圍" className="h-[34px] max-narrow:h-(--min-target) max-narrow:text-base" value={filter} onChange={event => { setFilter(event.target.value); select(null); }}>
             <NativeSelectOption value="all">全部範圍</NativeSelectOption>
             <NativeSelectOption value="none">全部不顯示</NativeSelectOption>
             <NativeSelectOption value="only">只顯示一張</NativeSelectOption>

@@ -933,8 +933,8 @@ try {
   await page.type("#username", "@alice");
   await page.click(".search button");
   await expectPanel(panel[1]!);
-  check((await page.text("dialog")).includes(CARD_A), "an unset account lists its visible proof");
-  check((await page.text("dialog")).includes(panel[7]!), "the panel explains the cache delay");
+  check((await page.text("#account-panel")).includes(CARD_A), "an unset account lists its visible proof");
+  check((await page.text("#account-panel")).includes(panel[7]!), "the panel explains the cache delay");
   await shot("accounts-unset-desktop.png");
   await keyPress("Escape", 27);
   await page.waitForFocus("#username", "Escape returns focus to the search field");
@@ -944,13 +944,13 @@ try {
   const warnings = block("admin.md", "變更帳號的顯示設定", 2);
   const recheck = block("admin.md", "變更帳號的顯示設定", 5);
   const choose = async (value: string) => {
-    await page.click('input[value="' + value + '"]');
+    await page.click('[role=radio][value="' + value + '"]');
     await expectPanel(choices[2]!);
-    check(await page.eval('document.querySelector(".confirm button").disabled && !document.querySelector(".confirm input").checked'), "each choice needs a new confirmation");
+    check(await page.eval('document.querySelector(".confirm [data-slot=button]").disabled && !(document.querySelector(".confirm [role=checkbox]").getAttribute("aria-checked") === "true")'), "each choice needs a new confirmation");
   };
   const confirmChoice = async () => {
-    await page.click(".confirm input");
-    await page.click(".confirm button");
+    await page.click(".confirm [role=checkbox]");
+    await page.click(".confirm [data-slot=button]");
   };
   const actions = workspace(worker, ORIGIN, { "Cf-Access-Jwt-Assertion": assertion, Origin: ORIGIN });
   const one = block("admin.md", "指定一張");
@@ -961,13 +961,13 @@ try {
   };
   const pickProof = async (text: string) => {
     check(await page.eval('!document.querySelector("input[name=only]")'), "the proof field starts hidden");
-    await page.click("input[value=only]");
+    await page.click("[role=radio][value=only]");
     await expectPanel(one[0]!);
     check(await page.eval('document.activeElement.name === "only"'), "focus moves to the proof field");
     check(await page.eval('document.activeElement.offsetHeight === (innerWidth < 760 ? 44 : 34)'), "proof input uses the tool control height");
     await proof(text);
   };
-  const reply = async () => page.eval<string>('document.querySelector("dialog textarea").value');
+  const reply = async () => page.eval<string>('document.querySelector("#account-panel textarea").value');
   for (const [w, device] of [[1440, "desktop"], [390, "phone"]] as const) {
     await width(w);
     await page.click(".search button");
@@ -978,13 +978,13 @@ try {
     await expectPanel(one[6]!);
     await expectPanel(one[4]!);
     await expectPanel(one[5]!);
-    await page.click(".confirm input");
+    await page.click(".confirm [role=checkbox]");
     await proof(CARD_B);
     await expectPanel(one[2]!);
     check(await page.eval('!document.querySelector(".confirm, .receipt")'), "a missing proof cancels confirmation");
     await proof(w === 390 ? CARD_A : "https://iamreal.tw/p/" + CARD_A);
     await expectPanel(one[6]!);
-    check(await page.eval('document.querySelector(".confirm button").disabled'), "editing the target resets confirmation");
+    check(await page.eval('document.querySelector(".confirm [data-slot=button]").disabled'), "editing the target resets confirmation");
     await shot(`only-preview-${device}.png`);
     if (w === 390) {
       await page.send("Network.setBlockedURLs", { urls: [accounts + "/data"] });
@@ -1033,13 +1033,13 @@ try {
     await keyPress("Enter", 13);
     await expectPanel(panel[2]!);
     await page.waitForFocus("#account-title", "focus moves to the panel heading");
-    await copyOf("dialog header button, dialog dt, dialog section h2", [panel[0]!, list[10]!, panel[2]!, list[11]!, panel[3]!]);
-    const body = await page.text("dialog");
+    await copyOf("#account-panel header button, #account-panel dt, #account-panel section h2", [panel[0]!, list[10]!, panel[2]!, list[11]!, panel[3]!]);
+    const body = await page.text("#account-panel");
     check(body.includes(list[7]!), "the panel names the single selection");
     check(body.split(CARD_A).length === 3 && body.includes("2026-11-20") && body.includes(panel[4]!.replace("{count}", "1")), "the selection and visible proofs are separate", body);
-    if (w === 390) check(await page.text("dialog .environment") === await page.text(".side .environment"), "phone: the open panel identifies the environment");
+    if (w === 390) check(await page.text("#account-panel .environment") === await page.text(".side .environment"), "phone: the open panel identifies the environment");
     await shot(`accounts-detail-${device}.png`);
-    await page.click("dialog header button");
+    await page.click("#account-panel header button");
     check(await page.eval('document.activeElement.matches("button.columns") && document.querySelector("select").value === "only"'), "closing restores the row and preserves the filter");
     if (w === 1440) {
       await page.click("button.columns");
@@ -1048,7 +1048,7 @@ try {
     await worker.overloadProofLog(true);
     await page.click("button.columns");
     await expectPanel(panel[6]!);
-    check(!(await page.text("dialog")).includes(panel[5]!), "read failure does not say zero proofs");
+    check(!(await page.text("#account-panel")).includes(panel[5]!), "read failure does not say zero proofs");
     await shot(`accounts-error-${device}.png`);
     await worker.overloadProofLog(false);
     await page.click(".failure button");
@@ -1078,10 +1078,10 @@ try {
   await page.send("Input.insertText", { text: "<img src=x>" });
   await page.click(".search button");
   await expectPanel(list[17]!);
-  check(await page.eval('!document.querySelector("dialog img") && document.querySelector("dialog").textContent.includes("<img src=x>")'), "input remains plain text");
+  check(await page.eval('!document.querySelector("#account-panel img") && document.querySelector("#account-panel").textContent.includes("<img src=x>")'), "input remains plain text");
   await page.click("button.columns");
   await expectPanel(panel[2]!);
-  check(await page.eval('document.activeElement.id === "account-title" && !document.querySelector("dialog").textContent.includes("<img")'), "switching from search to the row replaces the panel and focuses it");
+  check(await page.eval('document.activeElement.id === "account-title" && !document.querySelector("#account-panel").textContent.includes("<img")'), "switching from search to the row replaces the panel and focuses it");
   await keyPress("Escape", 27);
   await page.waitForFocus("button.columns", "after switching, Escape returns to the latest row");
   // An earlier selection remains valid even when that proof no longer lists the account.
@@ -1089,7 +1089,7 @@ try {
   await worker.setAccessCerts(certsOf(key));
   await page.click("button.columns");
   await expectPanel(panel[5]!);
-  await page.click('input[value="none"]');
+  await page.click('[role=radio][value="none"]');
   await expectPanel(recheck[0]!);
   await pagesWorld(worker, "2026-11-20", [r("2026-11-20", cardStarting(CARD_A), "threads:alice")]);
   await worker.setAccessCerts(certsOf(key));
@@ -1098,7 +1098,7 @@ try {
   await page.waitFor('!!document.querySelector("button.columns")', "the changed setting", 5000);
   await page.click("button.columns");
   await expectPanel(panel[5]!);
-  check((await page.text("dialog")).includes(list[6]!), "a setting remains visible even with zero proofs");
+  check((await page.text("#account-panel")).includes(list[6]!), "a setting remains visible even with zero proofs");
   await shot("accounts-none-desktop.png");
   for (const [w, device] of [[1440, "desktop"], [390, "phone"]] as const) {
     await width(w);
@@ -1107,9 +1107,9 @@ try {
     await page.click("button.columns");
     await expectPanel(panel[5]!);
     await choose("clear");
-    check((await page.text("dialog")).includes(choices[6]!), "restoring shows the actual proof");
+    check((await page.text("#account-panel")).includes(choices[6]!), "restoring shows the actual proof");
     const visibleCopy = async (words: readonly string[]) => {
-      const text = await page.text("dialog");
+      const text = await page.text("#account-panel");
       for (const word of words) check(text.includes(word.replace("{username}", "alice")), "display request copy: " + word);
     };
     await visibleCopy([choices[0]!, choices[1]!, choices[3]!, choices[4]!, choices[9]!, choices[13]!, choices[15]!, choices[16]!, choices[18]!]);
@@ -1123,7 +1123,7 @@ try {
       await page.send("Network.setBlockedURLs", { urls: [] });
       await page.clickButton(warnings[6]!);
       await expectPanel(warnings[8]!);
-      check(await page.eval('document.querySelector(".confirm button").disabled'), "the fresh state requires confirmation");
+      check(await page.eval('document.querySelector(".confirm [data-slot=button]").disabled'), "the fresh state requires confirmation");
     }
     await confirmChoice();
     await expectPanel(done[0]!);
@@ -1147,7 +1147,7 @@ try {
       await fault("before");
       await confirmChoice();
       await expectPanel(warnings[3]!);
-      check(await page.eval('document.querySelector("input[value=none]").checked && !document.querySelector(".confirm input").checked'), "failed write keeps the choice");
+      check(await page.eval('document.querySelector("[role=radio][value=none]").getAttribute("aria-checked") === "true" && !(document.querySelector(".confirm [role=checkbox]").getAttribute("aria-checked") === "true")'), "failed write keeps the choice");
       await fault("owner-settings");
     }
     await confirmChoice();
@@ -1171,12 +1171,12 @@ try {
   must(order.status === 303, "a document arrives while checking the request");
   await confirmChoice();
   await expectPanel(warnings[0]!);
-  check((await page.text("dialog")).includes(choices[12]!) && await page.eval('!document.querySelector(".confirm input").checked'), "a changed impact requires confirmation");
+  check((await page.text("#account-panel")).includes(choices[12]!) && await page.eval('!(document.querySelector(".confirm [role=checkbox]").getAttribute("aria-checked") === "true")'), "a changed impact requires confirmation");
   check((await page.text("details")).includes(recheck[3]!) && (await page.text("details")).includes(choices[6]!), "the previous preview remains available beside the new impact");
   await shot("restore-conflict-desktop.png");
   await confirmChoice();
   await expectPanel(done[0]!);
-  check((await page.text("dialog")).includes(choices[7]!), "restoring respects document stops");
+  check((await page.text("#account-panel")).includes(choices[7]!), "restoring respects document stops");
   // Lose the response only after the Worker has committed the change.
   await keyPress("Escape", 27);
   await page.goto(accounts);
@@ -1258,7 +1258,7 @@ try {
     await confirmChoice();
     await expectPanel(warnings[0]!);
     await expectPanel(one[3]!);
-    check(await page.eval('!document.querySelector(".confirm input").checked'), "a withdrawal requires a new confirmation");
+    check(await page.eval('!(document.querySelector(".confirm [role=checkbox]").getAttribute("aria-checked") === "true")'), "a withdrawal requires a new confirmation");
     await confirmChoice();
     await expectPanel(done[0]!);
     check(await reply() === approved, "a unique past match can be saved with zero proofs");
@@ -1267,7 +1267,7 @@ try {
     await expectPanel(panel[5]!);
     await pickProof(CARD_A);
     await expectPanel(one[3]!);
-    check(!(await page.text("dialog")).includes(recheck[0]!), "the same absent selection needs only one explanation");
+    check(!(await page.text("#account-panel")).includes(recheck[0]!), "the same absent selection needs only one explanation");
     await shot(`only-withdrawn-${device}.png`);
     await proof(CARD_B);
     await expectPanel(one[6]!);
@@ -1278,7 +1278,7 @@ try {
     await page.send("Network.setBlockedURLs", { urls: [] });
     await page.clickButton(warnings[6]!);
     await expectPanel(one[2]!);
-    check(await page.eval('document.querySelector("dialog dd code").textContent') === CARD_A &&
+    check(await page.eval('document.querySelector("#account-panel dd code").textContent') === CARD_A &&
       await page.eval('document.querySelector("input[name=only]:enabled").value') === CARD_B,
       "a match lost while offline shows the current setting and keeps the draft editable");
     await proof(CARD_A);
@@ -1288,12 +1288,12 @@ try {
     await proof("https://iamreal.tw/p/" + CARD_A);
     await expectPanel(one[2]!);
     check(await page.eval('!document.querySelector(".confirm, .receipt")'), "ambiguous history gives no confirmation or reply");
-    check((await page.text("dialog dd")) === list[6]!, "each failed match shows a fresh setting");
+    check((await page.text("#account-panel dd")) === list[6]!, "each failed match shows a fresh setting");
     await shot(`only-unmatched-${device}.png`);
     await proof("invalid");
     await expectPanel(one[1]!);
-    check(await page.eval('!document.querySelector("dialog dd")'), "a failed read never presents an earlier setting as current");
-    check(await page.eval('document.querySelector("input[value=none]").disabled && !document.querySelector("input[value=clear]").disabled'),
+    check(await page.eval('!document.querySelector("#account-panel dd")'), "a failed read never presents an earlier setting as current");
+    check(await page.eval('document.querySelector("[role=radio][value=none]").disabled && !document.querySelector("[role=radio][value=clear]").disabled'),
       "changing the proof keeps radio availability based on the latest setting");
     await keyPress("Escape", 27);
   }

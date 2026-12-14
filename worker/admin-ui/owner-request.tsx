@@ -250,7 +250,8 @@ export function OwnerRequest({ account, children, editing, focus }: Props) {
       {selection?.choice === "only" && <Field className="proof gap-1.5">
         <FieldLabel htmlFor="only">島民證明的連結或島民編號</FieldLabel>
         <Input autoFocus id="only" type="text" name="only" value={selection.only} autoComplete="off" spellCheck={false}
-          onChange={event => edit({ choice: "only", only: event.target.value })} />
+          onChange={event => edit({ choice: "only", only: event.target.value })}
+          className="h-[34px] text-sm max-narrow:h-(--min-target) max-narrow:text-base" />
       </Field>}
     </FieldSet>
     {notice && <Alert className="notice"><AlertDescription><p>{notice}</p></AlertDescription></Alert>}
