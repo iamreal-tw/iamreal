@@ -186,7 +186,9 @@ const ANSWERS: { readonly [K in ReviewRouteKey]: (asked: Asked) => Promise<Respo
     const designer = sent.form.get("designer") ?? "";
     const threads = sent.form.get("threads");
     if (!isStudioDesigner(designer) || threads === null || (threads !== "" && threadsOf(threads) !== threads)) return text(400, "bad request\n");
-    if (!(await accountsOf(env).disable({ email: sent.email, designer, threads: threads || null }, now().getTime()))) return result(409, "not_listed");
+    const closed = await accountsOf(env).disable({ email: sent.email, designer, threads: threads || null }, now().getTime());
+    if (closed === "gone") return result(409, "not_listed");
+    if (closed === "unclosed") return result(503, "not_closed");
     reportReviewCounts(env, ctx);
     return result();
   },

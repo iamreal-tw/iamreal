@@ -31,6 +31,7 @@ export const REVIEW_PROBLEMS = {
   list_not_mailed: "作品已經上架，但通知信沒有寄出。設計師登入後，可以在作品的頁面看到可以分享的連結。",
   threads_missing: "作品已通過審核。設計師的 Threads 帳號確認後，就可以上架。",
   not_kept: "作品已經上架，但設計師的帳號在上架的同時停用了，所以設計師後台沒有這件作品的紀錄，也沒有寄信。要下架這張卡面，請到管理後台。",
+  not_closed: "帳號沒有停用，請再試一次。",
 } as const;
 export type ReviewProblem = keyof typeof REVIEW_PROBLEMS;
 
@@ -68,7 +69,7 @@ function decisionDialog(disable: boolean): Html {
 ${disable ? html`<p><strong>停用後無法恢復。</strong></p>
 <p>設計師後台會刪除 Email、Threads 帳號資料、設計師編號、登入狀態、所有作品和授權資料。</p>
 <p>停用紀錄只保留 Email 的雜湊和停用時間。同一個 Email 無法再登入或註冊。</p>
-<p>已上架的卡面不會自動下架。公開的卡面清單仍會保留設計師編號和歷次署名。</p>
+<p>這個帳號上架的卡面都會停止提供，其他持卡人不能再選用。已經選用的島民證明照常顯示，被禁止使用的卡面維持禁止。公開的卡面清單仍會保留設計師編號和歷次署名。</p>
 <label class="check"><input type="checkbox" name="confirm" value="yes" required> 確定停用這個帳號</label>` : html`<p>請核對傳送私訊的 Threads 帳號和訊息中的代碼。</p>`}
 <div class="decision-actions"><button class="quiet" type="button" autofocus>取消</button>
 <button type="submit"></button></div>

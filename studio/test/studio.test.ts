@@ -797,6 +797,15 @@ describe("a session", () => {
     const cookie = await confirmedSignUp();
     const second = tokenOf(await post("/login/code", { email: ALICE.email, code: await askCode() }));
     assert.equal((await post("/account/delete", {}, { cookie })).status, 400);
+    await studio.setBackEnd("throws");
+    try {
+      const failed = await post("/account/delete", { confirm: "yes" }, { cookie });
+      assert.equal(failed.status, 503, "the back end could not stop the account's faces: nothing is deleted (#1691)");
+      assert.ok((await failed.text()).includes("帳號沒有刪除，請再試一次。"));
+    } finally {
+      await studio.setBackEnd(null);
+    }
+    assert.ok((await studio.stored()).accounts.some(({ email }) => email === ALICE.email));
     assert.equal((await post("/account/email", { email: "alice.new@example.com" }, { cookie })).status, 200);
     await studio.mails();
     assert.equal((await get("/account", { cookie })).status, 200);

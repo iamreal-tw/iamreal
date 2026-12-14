@@ -472,8 +472,30 @@ describe("disabling an account", () => {
     assert.equal((await post("/login", { email: ALICE.email })).status, 429);
   });
 
+  test("the back end stops the account's faces first: if it cannot, nothing is disabled and the maintainer is told to try again (#1691)", async () => {
+    const token = await signUp();
+    const number = String((await studio.stored()).accounts[0]!.designer);
+    await studio.askedOfBackEnd();
+    await studio.setBackEnd("throws");
+    try {
+      const failed = await disable(ALICE.email);
+      assert.equal(failed.status, 503);
+      assert.ok((await failed.text()).includes("帳號沒有停用，請再試一次。"));
+    } finally {
+      await studio.setBackEnd(null);
+    }
+    assert.equal((await studio.stored()).accounts.length, 1);
+    assert.deepEqual((await studio.stored()).disabled, []);
+    assert.equal((await home(token)).status, 200, "the account and its session are as they were");
+    assert.equal((await disable(ALICE.email)).status, 303, "asked again, it is done");
+    const closing = (await studio.askedOfBackEnd()).filter((a) => a.method === "closeDesigner");
+    assert.deepEqual(closing, [{ method: "closeDesigner", designer: number }, { method: "closeDesigner", designer: number }]);
+    assert.deepEqual((await studio.stored()).accounts, []);
+  });
+
   test("a stale designer number or Threads name cannot disable the current account", async () => {
     const token = await signUp();
+    await studio.askedOfBackEnd();
     const listed = await disableForm();
     const fields = { ...ALICE, designer: listed.designer === "ds-00000000" ? "ds-00000001" : "ds-00000000", confirm: "yes" };
     const send = () => ask("/admin/designers/disable", { method: "POST", body: form(fields) });
@@ -482,6 +504,7 @@ describe("disabling an account", () => {
     fields.threads = "";
     assert.equal((await send()).status, 409);
     assert.equal((await home(token)).status, 200);
+    assert.deepEqual((await studio.askedOfBackEnd()).filter((a) => a.method === "closeDesigner"), [], "no designer number is closed for a form that does not match");
   });
 
   test("without the box ticked nothing is disabled; an email with no account is not on the list", async () => {

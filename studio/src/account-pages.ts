@@ -11,6 +11,7 @@ export const ACCOUNT_PROBLEMS = {
   email_taken: "這個 Email 無法使用，請改用其他 Email。",
   notice_failed: "Email 已更換，但通知信未能寄到原本的 Email。",
   confirm: "請先勾選「確定刪除帳號」。",
+  unclosed: "帳號沒有刪除，請再試一次。",
 } as const;
 type AccountProblem = keyof typeof ACCOUNT_PROBLEMS;
 
@@ -71,14 +72,16 @@ ${backToAccount}
 </div>`);
 }
 
+/** `listed`: the names of the account's listed works, which stop being offered with it (#1691). */
 export function deleteAccountPage(setting: StudioSetting, account: Account,
-  { selfPublish = false, problem }: { selfPublish?: boolean; problem?: AccountProblem } = {}): string {
+  { listed = [], problem }: { listed?: readonly string[]; problem?: AccountProblem } = {}): string {
   const confirmed = hasConfirmedThreads(account);
   return page(setting, "刪除帳號", html`<div class="account-flow">
 ${problemOf(problem)}
 <p>刪除帳號後，你無法再登入設計師後台。你不能用同一個 Email 重新註冊。草稿會一併刪除，你無法自行復原。</p>
-<p>上架中的卡面依然有效。已下架的卡面仍維持下架。公開的上架紀錄會保留設計師編號、歷次署名和上下架時間。即使另開帳號，你也無法再管理這些作品。</p>
-${confirmed ? html`<p>如需停止提供作品，請在刪除帳號前用電腦到<a href="/#works">${selfPublish ? "作品管理" : "作品清單"}</a>開啟上架中的作品，按「停止提供」，確認影響後再按「確認停止提供」。</p>` : NOTHING}
+<p>你上架的卡面都會停止提供，其他持卡人不能再選用。已經選用的島民證明照常顯示，被禁止使用的卡面維持禁止。公開的上架紀錄會保留設計師編號、歷次署名和上架、下架時間。即使另開帳號，你也無法再管理這些作品。</p>
+${listed.length === 0 ? NOTHING : html`<p>會停止提供的作品：</p>
+<ul>${listed.map(name => html`<li>${name}</li>`)}</ul>`}
 <form method="post" action="/account/delete">
 <label class="check"><input type="checkbox" name="confirm" value="yes" required${problem === "confirm" ? invalidField : NOTHING}> 確定刪除帳號</label>
 <button type="submit">刪除帳號</button>

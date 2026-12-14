@@ -430,20 +430,17 @@ test("the mails are the copy file's, subject and text", () => {
 });
 
 test("the account pages use the copy file's words", () => {
-  const variants = [accountSettingsPage(SETTING, ALICE), emailChangePage(SETTING), emailChangeCodePage(SETTING, ALICE.email), deleteAccountPage(SETTING, ALICE)];
+  const listed = ["白天", "夜晚"];
+  const variants = [accountSettingsPage(SETTING, ALICE), emailChangePage(SETTING), emailChangeCodePage(SETTING, ALICE.email), deleteAccountPage(SETTING, ALICE, { listed })];
   for (const [i, variant] of variants.entries()) assert.equal(textOf(variant), bar() + shown(block(COPY, "帳號設定", i)));
   assert.deepEqual(Object.values(ACCOUNT_PROBLEMS), block(COPY, "帳號設定", 4));
-  assert.match(variants[3]!, /href="\/#works">作品清單<\/a>/);
+  const deleteCopy = block(COPY, "帳號設定", 3);
+  const none = deleteCopy.filter((line) => line !== "會停止提供的作品：" && !listed.includes(line));
+  assert.equal(textOf(deleteAccountPage(SETTING, ALICE)), bar() + shown(none), "with no listed work, no list");
   const waiting = deleteAccountPage(SETTING, { ...ALICE, registration: { status: "waiting", code: "7K2Q9F" } });
   const [back] = block(COPY, "帳號設定", 5);
-  const deleteCopy = block(COPY, "帳號設定", 3).filter((line) => !line.includes("[作品清單]"));
-  deleteCopy[deleteCopy.length - 1] = back!;
-  assert.equal(textOf(waiting), bar() + shown(deleteCopy));
-  const guidance = block(COPY, "自行上下架後的刪除帳號頁");
-  const [title, , , , ...controls] = block(COPY, "帳號設定", 3);
-  const self = deleteAccountPage(SETTING, ALICE, { selfPublish: true });
-  assert.equal(textOf(self), bar() + shown([title!, ...guidance, ...controls]));
-  assert.ok(self.includes('href="/#works">作品管理</a>'));
+  none[none.length - 1] = back!;
+  assert.equal(textOf(waiting), bar() + shown(none));
 });
 
 test("public status and past listing dates use the copy file's words", () => {

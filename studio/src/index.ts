@@ -428,17 +428,20 @@ async function organize(asked: WorkRequest, { token }: Designer, work: Work): Pr
 
 async function deleteAccount({ request, setting, env, ctx }: Asked, { token, account }: Designer): Promise<Response> {
   const accounts = accountsOf(env);
-  const post = request.method === "POST";
-  if (post) {
+  let problem: "confirm" | "unclosed" | undefined;
+  if (request.method === "POST") {
     const form = await formOf(request);
     if (form === null) return text(400, "bad request\n");
+    problem = "confirm";
     if (form.get("confirm") === "yes") {
-      if (await accounts.deleteAccount(token, now().getTime())) reportReviewCounts(env, ctx);
-      return seeOther("/login", { "Set-Cookie": NO_SESSION_COOKIE });
+      const closed = await accounts.deleteAccount(token, now().getTime());
+      if (closed === "done") reportReviewCounts(env, ctx);
+      if (closed !== "unclosed") return seeOther("/login", { "Set-Cookie": NO_SESSION_COOKIE });
+      problem = "unclosed";
     }
   }
-  const selfPublish = !!await publicationTerms(env);
-  return page(post ? 400 : 200, deleteAccountPage(setting, account, { selfPublish, problem: post ? "confirm" : undefined }));
+  const listed = (await accounts.works(token, now().getTime())).filter(work => work.listed !== null).map(work => work.name);
+  return page(problem === "unclosed" ? 503 : problem ? 400 : 200, deleteAccountPage(setting, account, { listed, problem }));
 }
 
 async function editTopics(asked: WorkRequest, { token }: Designer, work: Work): Promise<Response> {
