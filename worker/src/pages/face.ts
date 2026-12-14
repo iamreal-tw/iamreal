@@ -45,7 +45,7 @@ export function facePage(face: Face, now: Pick<FacesNow, "faces" | "stopped">, s
 <h1>${face.name}</h1>
 ${listed ? fullCardFace(pictureFaceOf(face)) : html``}
 <p class="face-credit small">繪：${designerCredit(face)}</p>
-${!listed ? html`<p class="face-status">這張卡面已下架。</p>` : offered ? useFace(face, showStores, appHost) : html`<p class="face-status">這張卡面已停止提供。</p>`}
+${!listed ? html`<p class="face-status">這張卡面已下架。</p>` : offered ? useFace(face, showStores, appHost) : html`<p class="face-status">這張卡面已停止提供，無法再選用。</p>`}
 <p class="small"><a id="report-problem" href="/feedback#${facePagePath(face.code)}">回報問題</a></p>
 </section>
 ${relatedFaces(face, now)}

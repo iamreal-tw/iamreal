@@ -149,7 +149,7 @@ test("a late reply keeps the approval locked until drained, then recover the rec
   const report = await rehearse(studio);
   assert.equal(report.works[0]?.next, "unlisted");
   assert.deepEqual(await rehearse(studio), report);
-  assert.ok((await page(id)).includes(block("studio.md", "單件作品的上架結果")[7]!));
+  assert.ok((await page(id)).includes(block("studio.md", "單件作品的上架結果")[6]!));
   const saved = await studio.stored();
   assert.deepEqual([saved.works[0]?.state, saved.works[0]?.code], ["listed", first.code]);
   assert.ok(!saved.pictures.some(p => p.kind === "whole"));

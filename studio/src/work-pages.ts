@@ -85,7 +85,7 @@ export const WORK_PROBLEMS = {
   delete_changed: "未刪除這件作品。請重新確認作品狀態。",
   kept: "這件作品已通過審核，不能刪除。",
   unlist_changed: "作品狀態已變更，請重新確認。",
-  offering_unavailable: "目前無法變更提供狀態，請稍後再試。",
+  offering_unavailable: "目前無法停止或恢復提供這件作品，請稍後再試。",
   ...TOPIC_MESSAGES,
   measurement: "無法取得完整的對比結果。請重新整理頁面。",
 } as const satisfies Record<PngRefusal | UploadRefusal, string> & Record<string, string>;

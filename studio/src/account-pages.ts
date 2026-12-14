@@ -78,7 +78,7 @@ export function deleteAccountPage(setting: StudioSetting, account: Account,
 ${problemOf(problem)}
 <p>刪除帳號後，你無法再登入設計師後台。你不能用同一個 Email 重新註冊。草稿會一併刪除，你無法自行復原。</p>
 <p>上架中的卡面依然有效。已下架的卡面仍維持下架。公開的上架紀錄會保留設計師編號、歷次署名和上下架時間。即使另開帳號，你也無法再管理這些作品。</p>
-${confirmed ? html`<p>如需停止提供，請在刪除帳號前用電腦到<a href="/#works">${selfPublish ? "作品管理" : "作品清單"}</a>開啟上架中的作品，按「停止提供」，確認影響後再按「確認停止提供」。</p>` : NOTHING}
+${confirmed ? html`<p>如需停止提供作品，請在刪除帳號前用電腦到<a href="/#works">${selfPublish ? "作品管理" : "作品清單"}</a>開啟上架中的作品，按「停止提供」，確認影響後再按「確認停止提供」。</p>` : NOTHING}
 <form method="post" action="/account/delete">
 <label class="check"><input type="checkbox" name="confirm" value="yes" required${problem === "confirm" ? invalidField : NOTHING}> 確定刪除帳號</label>
 <button type="submit">刪除帳號</button>

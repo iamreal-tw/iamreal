@@ -460,8 +460,7 @@ test("public status and past listing dates use the copy file's words", () => {
 
 test("first listing, current availability and disclosure of reasons use the copy file", () => {
   const section = "單件作品的上架結果";
-  // The fourth line, a designer's own removal, has no state that shows it any more.
-  const [time, listed, unlisted, , ...reasons] = block(COPY, section);
+  const [time, listed, unlisted, ...reasons] = block(COPY, section);
   const at = "2026-12-05T00:00:00Z";
   const receipt = { result: "written", first: { ...LISTED_WORK.listed, at, series: null }, version: 1 } as const;
   const down = { state: "unlisted", at } as const;

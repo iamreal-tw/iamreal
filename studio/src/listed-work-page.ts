@@ -42,8 +42,8 @@ interface Details {
   fields: Html;
 }
 
-const STOP_EFFECT = "停止提供後，只有目前使用這張卡面的持卡人可以繼續使用。換成其他卡面後，就無法再選回這張卡面。";
-const RESUME_EFFECT = "恢復提供後，其他持卡人可以再選用這張卡面。";
+const STOP_EFFECT = "停止提供後，只有目前使用這張卡面的持卡人可以繼續使用。持卡人換成其他卡面後，就無法再選回這張卡面。";
+const RESUME_EFFECT = "恢復提供後，持卡人可以再選用這張卡面。";
 
 /** One change of the offering: the button, then the work, what the change does and a form that makes it. */
 function offeringChange(work: ListedWork, { query }: Details, version: number, action: "stop" | "resume", impact: Html): Html {
@@ -75,7 +75,7 @@ ${offeringChange(work, details, version, "stop", html`${count}
   }
   if (current.by === "maintainer") return html`<section id="offering"><p role="status">我們已停止提供這件作品，你無法自行恢復。</p></section>`;
   return html`<section id="offering" class="desk-menu">
-<p role="status">你已停止提供這件作品，其他持卡人不能再選用。</p>
+<p role="status">你已停止提供這件作品，只有目前使用這張卡面的持卡人可以繼續使用。</p>
 ${offeringChange(work, details, version, "resume", html`<p>${RESUME_EFFECT}</p>`)}
 </section>`;
 }
