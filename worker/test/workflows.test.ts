@@ -2769,7 +2769,7 @@ test("browser selection only narrows known inputs, including both sides of a ren
     ".github/workflows/checks-browser.yml", "web/package.json", "studio/package.json", "worker/test/harness.ts",
     "design/screens/README.md", "design/screens/studio-extra.md", "web/test/studio-widths-extra.ts",
     "web/test/e2e/cdp.ts", "web/test/screen-list.ts", "worker/src/admin/frame.ts", "worker/src/admin/style.ts",
-    "worker/src/admin/time.ts", "worker/src/admin/redactions.ts", "worker/src/admin/pages.ts", "worker/src/pages/faq.ts", "worker/src/index.ts", "worker/src/pages/html.ts",
+    "worker/src/admin/time.ts", "worker/src/admin/redactions.ts", "worker/src/admin/pages.ts", "worker/src/pages/faq.tsx", "worker/src/index.ts", "worker/src/pages/html.ts",
     "worker/src/admin/new.ts", "worker/src/unknown\nfile.ts",
   ]) {
     assert.ok(matchesPaths(BROWSER_PATHS, path), path);
@@ -2785,7 +2785,7 @@ test("browser selection only narrows known inputs, including both sides of a ren
   assert.deepEqual(browserSelection("worker/src/admin/arrange-page.ts", "studio/src/style.ts"), {
     parts: ["test:worker:admin test:worker:studio"], screens: "studio maintainer", pages: "false",
   });
-  for (const path of ["web/src/index.ts", "web/test/worker-proof-log.ts", "worker/src/pages/prepare.ts"]) {
+  for (const path of ["web/src/index.ts", "web/test/worker-proof-log.ts", "worker/src/pages/prepare.tsx"]) {
     assert.deepEqual(browserSelection(path), {
       parts: ["test:ui:1", "test:ui:2", "test:e2e test:worker:pages"], screens: "pages card-proof", pages: "true",
     }, path);
@@ -3325,8 +3325,8 @@ test("only the app, circuit inputs, protocol and app-facing Worker API trigger i
   assert.ok(pr.every(path => !path.startsWith("!")));
   for (const path of [
     "design/copy/privacy/01-opening.md", "design/copy/faq.md", "design/copy/studio.md",
-    "worker/src/pages/privacy/01-opening.ts", "worker/src/pages/terms.ts", "worker/src/pages/face-credit.ts",
-    "worker/src/pages/faq.ts", "worker/src/pages/home.ts",
+    "worker/src/pages/privacy/01-opening.ts", "worker/src/pages/terms.tsx", "worker/src/pages/face-credit.ts",
+    "worker/src/pages/faq.tsx", "worker/src/pages/home.tsx",
     "worker/src/admin/index.ts", "worker/src/admin/style.ts", "worker/src/admin/pages.ts", "worker/src/admin/feedback-store.ts",
     "worker/admin-ui/accounts.css", "worker/scripts/admin-assets.ts", "worker/src/for-studio.ts", "worker/src/studio-listing.ts",
     "worker/test/pages.test.ts", "worker/test/build.ts", "worker/test/crls.ts", "worker/test/face-pictures.ts",

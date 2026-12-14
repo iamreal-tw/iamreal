@@ -1,16 +1,9 @@
-// What every page of the visitors has: the document around its content, the
-// navigation bar and the foot (site-frame.tsx), and on a test log the mark
-// above everything else (design/copy/test-site.md).
-import { createElement } from "react";
+// What every page of the visitors has: the document around its content, and
+// on a test log the mark above everything else (design/copy/test-site.md).
+// The document itself, with the navigation bar and the foot, is written by
+// site-frame.tsx; this file has what the pages and the scripts read without
+// JSX.
 import { Html, html } from "./html.ts";
-import { fromReact } from "./react.ts";
-import { Foot, Nav } from "./site-frame.tsx";
-// Where the pages' og:image points: /og-image.png with the image's hash as a
-// query, which scripts/site-files.ts writes when the image changes, so that a
-// platform fetches a new image again (#631). The deploy build's checks see
-// that address (scripts/deploy-build-checks.ts, `PAGE_ADDRESSES` and
-// `checkOgImagePath`).
-import { OG_IMAGE_PATH } from "./og-image-path.ts";
 
 /** Where the style sheet is served, and what the pages link to. */
 export const CSS_PATH = "/pages.css";
@@ -141,44 +134,4 @@ export const INTRO = [
 /** The mark of a test log, with the date it was last cleared on (design/copy/test-site.md): above everything else on every page of a test log's site, the app domain's too. */
 export function testProofLogMark(clearedOn: string): Html {
   return html`<p class="test-proof-log">測試的證明紀錄　不定期清空，上次清空：<time>${clearedOn}</time></p>`;
-}
-
-/** The whole document of a page: its head, then the navigation bar, its content and the foot (site-frame.tsx). */
-export async function layout(site: Site, d: Document): Promise<string> {
-  const test = site.testProofLogClearedOn;
-  const image = d.image ?? { path: OG_IMAGE_PATH, alt: OG_IMAGE_ALT };
-  const { width, height } = d.image?.size ?? { width: 1200, height: 630 };
-  return html`<!DOCTYPE html>
-<html lang="zh-Hant">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-${test === null && d.noindex !== true ? new Html("") : new Html('<meta name="robots" content="noindex">\n')}<title>${d.tabTitle ?? `${d.title}｜島民證明`}</title>
-${d.preview === false ? new Html("") : html`<meta property="og:title" content="${d.title}">
-<meta property="og:site_name" content="島民證明 iamreal.tw">
-<meta property="og:image" content="https://${site.host}${image.path}">
-<meta property="og:image:type" content="image/png">
-<meta property="og:image:width" content="${width}">
-<meta property="og:image:height" content="${height}">
-<meta property="og:image:alt" content="${image.alt}">
-`}${d.description === undefined ? new Html("") : html`<meta property="og:description" content="${d.description}">
-`}<link rel="stylesheet" href="${CSS_PATH}">
-<link rel="icon" href="${FAVICON_PATH}">
-${d.count === undefined ? new Html("") : html`<script src="${COUNT_JS_PATH}" defer data-page="${d.count.page}"${d.count.shortId === undefined ? new Html("") : html` data-short-id="${d.count.shortId}"`}></script>
-`}${d.script === true ? html`<script src="${COPY_JS_PATH}" defer></script>
-` : new Html("")}${d.demo === true ? html`<script src="${DEMO_JS_PATH}" defer></script>
-` : new Html("")}${d.deck === true ? html`<script src="${DECK_JS_PATH}" defer></script>
-` : new Html("")}${d.more === true ? html`<script src="${MORE_JS_PATH}" defer></script>
-` : new Html("")}${d.feedback === true ? html`<script src="${FEEDBACK_JS_PATH}" defer></script>
-` : new Html("")}</head>
-<body class="${d.kind}">
-${test === null ? new Html("") : html`${testProofLogMark(test)}
-`}${await fromReact(createElement(Nav))}
-<main>
-${d.content}
-</main>
-${await fromReact(createElement(Foot))}
-</body>
-</html>
-`.text;
 }

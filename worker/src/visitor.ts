@@ -66,16 +66,17 @@ import { EVERY_RESPONSE, PROOF_LOG_PAGE_CACHE, SCRIPT_PAGE_HEADERS, TEST_SITE_HE
 import type { PageData } from "./page-data.ts";
 import { accountPage, notAName } from "./pages/account.tsx";
 import { accountOwnerSettingsPage } from "./pages/account-owner-settings.ts";
-import { checkPage } from "./pages/check.ts";
+import { checkPage } from "./pages/check.tsx";
 import { designerPage } from "./pages/designer.ts";
 import { LLMS_TXT, developersPage } from "./pages/developers.tsx";
 import { type ExampleFaces, exampleFaces } from "./pages/example-faces.ts";
 import { facePage } from "./pages/face.ts";
-import { type FaqSite, faqPage } from "./pages/faq.ts";
+import { type FaqSite, faqPage } from "./pages/faq.tsx";
 import { feedbackPage } from "./pages/feedback.ts";
-import { hangPage, hangWithout } from "./pages/hang.ts";
-import { homePage } from "./pages/home.ts";
-import { type Document, type Site, layout } from "./pages/layout.ts";
+import { hangPage, hangWithout } from "./pages/hang.tsx";
+import { homePage } from "./pages/home.tsx";
+import type { Document, Site } from "./pages/layout.ts";
+import { layout } from "./pages/site-frame.tsx";
 import { OWNER_SETTINGS_SUFFIX, ownerSettingsPath } from "./pages/display-stops.ts";
 import { notFoundPage } from "./pages/not-found.tsx";
 import { preparePage } from "./pages/prepare.tsx";
@@ -92,8 +93,8 @@ import type { Pixels } from "./raster.ts";
 import { PLATFORM, cardImageOf, isThreadsUsername, proofMissing, visibleAccount, proofPage } from "./pages/proof.ts";
 import { PAGE_SIZE, proofLogPage, readAfter } from "./pages/proof-log-page.tsx";
 import { verifyPage } from "./pages/verify.ts";
-import { howPage } from "./pages/how.ts";
-import { whyPage } from "./pages/why.ts";
+import { howPage } from "./pages/how.tsx";
+import { whyPage } from "./pages/why.tsx";
 import { OTHER_SCHEMA } from "./proof-log.ts";
 import { busyPage, tooManyRequestsPage } from "./pages/too-many-requests.tsx";
 import { RETRY_AFTER_SECONDS, isOverloaded, withinLimit } from "./rate-limit.ts";
@@ -238,7 +239,7 @@ async function facesOfExamples(parts: VisitorParts, kind: Kind): Promise<Example
 async function home(site: Site, parts: VisitorParts): Promise<Answer> {
   const [numbers, faces] = await Promise.all([ask(() => parts.pageData.counts(PLATFORM)), facesOfExamples(parts, "home")]);
   try {
-    const answer = await page(site, 200, homePage(site, numbers, faces ?? exampleFaces(null)), { page: "home" });
+    const answer = await page(site, 200, await homePage(site, numbers, faces ?? exampleFaces(null)), { page: "home" });
     return faces === null ? withoutCache(answer) : answer;
   } catch (e) {
     throw e instanceof Internal ? e : new Internal("render", e);
@@ -481,7 +482,7 @@ async function proofLog(site: Site, parts: VisitorParts, query: URLSearchParams)
  * /hang; only a short ID that reads is asked of the proof log.
  */
 async function hang(site: Site, parts: VisitorParts, pathname: string): Promise<Answer> {
-  if (pathname === "/hang") return page(site, 200, hangWithout(site), { page: "hang" });
+  if (pathname === "/hang") return page(site, 200, await hangWithout(site), { page: "hang" });
   const typed = typedAfter(pathname, "/hang/");
   const short = readShortIdInUrl(typed);
   if (short !== null && short !== typed) return redirect(301, `/hang/${short}`);
@@ -489,7 +490,7 @@ async function hang(site: Site, parts: VisitorParts, pathname: string): Promise<
   const { cards } = await ask(() => parts.pageData.cards(short));
   const account = cards.length === 1 ? visibleAccount(cards[0]!) : null;
   if (account === null) return redirect(302, "/hang");
-  return page(site, 200, hangPage(site, short, account), { page: "hang" });
+  return page(site, 200, await hangPage(site, short, account), { page: "hang" });
 }
 
 /** Only URLs for pages backed by the proof log, in their canonical spelling.
@@ -592,15 +593,15 @@ async function visitorPage(url: URL, kind: Kind, site: Site, faqSite: FaqSite, p
   }
   if (kind === "account") return threadsAccount(site, parts, pathname);
   if (kind === "hang") return hang(site, parts, pathname);
-  if (kind === "faq") return page(site, 200, faqPage(faqSite), { page: kind });
+  if (kind === "faq") return page(site, 200, await faqPage(faqSite), { page: kind });
   if (kind === "verify") return page(site, 200, verifyPage(), { page: kind });
-  if (kind === "check") return page(site, 200, checkPage(site), { page: kind });
+  if (kind === "check") return page(site, 200, await checkPage(site), { page: kind });
   if (kind === "prepare") return page(site, 200, await preparePage(), { page: kind });
   if (kind === "terms") return page(site, 200, await termsPage(), { page: kind });
   if (kind === "privacy") return page(site, 200, await privacyPage(), { page: kind });
   if (kind === "developers") return page(site, 200, await developersPage(), { page: kind });
-  if (kind === "why") return page(site, 200, whyPage(await facesOfExamples(parts, kind) ?? exampleFaces(null)), { page: kind });
-  if (kind === "how") return page(site, 200, howPage(), { page: kind });
+  if (kind === "why") return page(site, 200, await whyPage(await facesOfExamples(parts, kind) ?? exampleFaces(null)), { page: kind });
+  if (kind === "how") return page(site, 200, await howPage(), { page: kind });
   // Plain text, the same on every site; kept by a cache as long as a page.
   if (kind === "llms_txt") return { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": PROOF_LOG_PAGE_CACHE }, body: LLMS_TXT };
   // Not counted: how often the feedback page is opened is not among the things counted (#608, "Out of Scope").

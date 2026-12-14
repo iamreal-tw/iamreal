@@ -1,9 +1,17 @@
 // The navigation bar and the foot of every page of the visitors (home.md,
 // 導覽列 and 頁尾; design/DESIGN.md, 元件): React written on the server
-// (./react.ts), put around a page's content by the layout (./layout.ts).
+// (./react.ts), around a page's content; and the document they are in.
 import { buttonVariants } from "iamreal-ui/button.tsx";
+import { Html, html } from "./html.ts";
+import { COPY_JS_PATH, COUNT_JS_PATH, CSS_PATH, DECK_JS_PATH, DEMO_JS_PATH, type Document, FAVICON_PATH, FEEDBACK_JS_PATH, MORE_JS_PATH, OG_IMAGE_ALT, type Site, testProofLogMark } from "./layout.ts";
 import { LOGO } from "./logo.ts";
-import { raw } from "./react.ts";
+// Where the pages' og:image points: /og-image.png with the image's hash as a
+// query, which scripts/site-files.ts writes when the image changes, so that a
+// platform fetches a new image again (#631). The deploy build's checks see
+// that address (scripts/deploy-build-checks.ts, `PAGE_ADDRESSES` and
+// `checkOgImagePath`).
+import { OG_IMAGE_PATH } from "./og-image-path.ts";
+import { fromReact, raw } from "./react.ts";
 
 /** The five links of the navigation bar (home.md, 導覽列), each the whole title of its page. */
 function NavLinks() {
@@ -67,4 +75,44 @@ export function Foot() {
       <a href="https://github.com/iamreal-tw/iamreal">GitHub 原始碼</a>{"\n"}
     </div>{"\n"}
   </footer>;
+}
+
+/** The whole document of a page: its head, then the navigation bar, its content and the foot . */
+export async function layout(site: Site, d: Document): Promise<string> {
+  const test = site.testProofLogClearedOn;
+  const image = d.image ?? { path: OG_IMAGE_PATH, alt: OG_IMAGE_ALT };
+  const { width, height } = d.image?.size ?? { width: 1200, height: 630 };
+  return html`<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+${test === null && d.noindex !== true ? new Html("") : new Html('<meta name="robots" content="noindex">\n')}<title>${d.tabTitle ?? `${d.title}｜島民證明`}</title>
+${d.preview === false ? new Html("") : html`<meta property="og:title" content="${d.title}">
+<meta property="og:site_name" content="島民證明 iamreal.tw">
+<meta property="og:image" content="https://${site.host}${image.path}">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="${width}">
+<meta property="og:image:height" content="${height}">
+<meta property="og:image:alt" content="${image.alt}">
+`}${d.description === undefined ? new Html("") : html`<meta property="og:description" content="${d.description}">
+`}<link rel="stylesheet" href="${CSS_PATH}">
+<link rel="icon" href="${FAVICON_PATH}">
+${d.count === undefined ? new Html("") : html`<script src="${COUNT_JS_PATH}" defer data-page="${d.count.page}"${d.count.shortId === undefined ? new Html("") : html` data-short-id="${d.count.shortId}"`}></script>
+`}${d.script === true ? html`<script src="${COPY_JS_PATH}" defer></script>
+` : new Html("")}${d.demo === true ? html`<script src="${DEMO_JS_PATH}" defer></script>
+` : new Html("")}${d.deck === true ? html`<script src="${DECK_JS_PATH}" defer></script>
+` : new Html("")}${d.more === true ? html`<script src="${MORE_JS_PATH}" defer></script>
+` : new Html("")}${d.feedback === true ? html`<script src="${FEEDBACK_JS_PATH}" defer></script>
+` : new Html("")}</head>
+<body class="${d.kind}">
+${test === null ? new Html("") : html`${testProofLogMark(test)}
+`}${await fromReact(<Nav />)}
+<main>
+${d.content}
+</main>
+${await fromReact(<Foot />)}
+</body>
+</html>
+`.text;
 }

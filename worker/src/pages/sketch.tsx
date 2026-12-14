@@ -5,23 +5,21 @@
 // pieces drawn with the style sheet's classes and hidden from a screen
 // reader, which is told the picture in words instead. No image, no inline
 // style.
-import { type Html, html } from "./html.ts";
+import type { ReactNode } from "react";
 
 /** A picture: its title, what a screen reader is told of it, its pieces (hidden from a screen reader) and, if it has one, the sentence under it. */
-export function sketch(kind: string, title: string, told: string, pieces: Html, note?: string): Html {
-  return html`<figure class="sketch ${kind}">
-<figcaption>${title}</figcaption>
-<p class="sr">${told}</p>
-<div class="sketch-body" aria-hidden="true">
-${pieces}
-</div>
-${note === undefined ? html`` : html`<p class="sketch-note">${note}</p>
-`}</figure>`;
+export function Sketch({ kind, title, told, note, children }: { kind: string; title: string; told: string; note?: string; children: ReactNode }) {
+  return <figure className={`sketch ${kind}`}>
+    <figcaption>{title}</figcaption>
+    <p className="sr">{told}</p>
+    <div className="sketch-body" aria-hidden="true">{children}</div>
+    {note === undefined ? null : <p className="sketch-note">{note}</p>}
+  </figure>;
 }
 
 /** A small label under what it marks: in ink for what a visitor looks for, in raspberry for where to press (hang.md). */
-export function tag(words: string, kind: "find" | "press"): Html {
-  return html`<span class="tag${kind === "press" ? " press" : ""}">${words}</span>`;
+export function Tag({ words, kind }: { words: string; kind: "find" | "press" }) {
+  return <span className={`tag${kind === "press" ? " press" : ""}`}>{words}</span>;
 }
 
 /** What a profile drawing shows. */
@@ -49,7 +47,9 @@ export const AVATARS = 10;
  * colour an account has says nothing of the account. Hidden from a screen
  * reader, as everything drawn is.
  */
-export const avatar = (n?: number): Html => html`<span class="avatar${n === undefined ? "" : ` a${(n % AVATARS) + 1}`}" aria-hidden="true"></span>`;
+export function Avatar({ n }: { n?: number }) {
+  return <span className={`avatar${n === undefined ? "" : ` a${(n % AVATARS) + 1}`}`} aria-hidden="true"></span>;
+}
 
 /**
  * The avatar of the `i`th account of a thread's comments: three on from the
@@ -57,23 +57,29 @@ export const avatar = (n?: number): Html => html`<span class="avatar${n === unde
  * them the author's (AUTHOR_AVATAR): a comment with the author's avatar
  * would read as the author answering their own post.
  */
-export const commentAvatar = (i: number): Html => avatar(i * 3 + 1);
+export function CommentAvatar({ i }: { i: number }) {
+  return <Avatar n={i * 3 + 1} />;
+}
 
 /** The avatar of the author of an example post. */
 export const AUTHOR_AVATAR = 8;
 
 /** The example profile: a white card with a thin frame, nothing of Threads' own look. */
-export function profile(p: Profile): Html {
-  const link = p.link === undefined ? html`` : html`<p class="link-row${p.link.found === undefined && p.link.framed !== true ? "" : " boxed"}">${p.link.plain === true ? html`` : html`<span class="link-icon"></span>`}${p.link.marked === true ? html`<mark>${p.link.address}</mark>` : p.link.address}</p>
-${p.link.found === undefined ? html`` : html`${tag(p.link.found, "find")}
-`}`;
-  return html`<div class="profile">
-<div class="who">${p.name === null ? html`<span class="name blank"></span>` : html`<b class="name">${p.name}</b>`}<span class="handle">${p.account}</span></div>
-<span class="avatar"></span>
-<span class="bio"></span>
-<span class="bio short"></span>
-${link}${p.followers === undefined ? html`` : p.followers === null ? html`<span class="followers blank"></span>` : html`<p class="followers">${p.followers}</p>`}
-${p.edit === undefined ? html`` : html`<p class="buttons"><span class="press">編輯個人檔案</span><span class="blank"></span></p>
-${tag(p.edit, "press")}
-`}</div>`;
+export function ProfileDrawing(p: Profile) {
+  const { link } = p;
+  return <div className="profile">
+    <div className="who">{p.name === null ? <span className="name blank"></span> : <b className="name">{p.name}</b>}<span className="handle">{p.account}</span></div>
+    <span className="avatar"></span>
+    <span className="bio"></span>
+    <span className="bio short"></span>
+    {link === undefined ? null : <>
+      <p className={`link-row${link.found === undefined && link.framed !== true ? "" : " boxed"}`}>{link.plain === true ? null : <span className="link-icon"></span>}{link.marked === true ? <mark>{link.address}</mark> : link.address}</p>
+      {link.found === undefined ? null : <Tag words={link.found} kind="find" />}
+    </>}
+    {p.followers === undefined ? null : p.followers === null ? <span className="followers blank"></span> : <p className="followers">{p.followers}</p>}
+    {p.edit === undefined ? null : <>
+      <p className="buttons"><span className="press">編輯個人檔案</span><span className="blank"></span></p>
+      <Tag words={p.edit} kind="press" />
+    </>}
+  </div>;
 }

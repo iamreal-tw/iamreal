@@ -5,6 +5,7 @@
 // (faq.md, verify.md, check.md, prepare.md, hang.md), read the way
 // test/pages.test.ts reads them.
 // The cases are the Go backend's (e159ab9:server/site_test.go).
+import { buttonVariants } from "iamreal-ui/button.tsx";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -15,6 +16,9 @@ import { OG_DESCRIPTION, block, codeBlocks, copyLines, copySection, faqAnswerHtm
 import { type TestWorker, startWorker } from "./harness.ts";
 import { CARD_A, CARD_B, DECK_SCRIPT, cardStarting, checkVisitorHeaders, countScript, getPage, pagesWorld, r } from "./pages.ts";
 import { newCard } from "./records.ts";
+
+/** A second button of the sites (design/ui), a frame of ink on white: 打開 Threads and the demonstration's on /hang. */
+const SECOND_BUTTON = buttonVariants({ variant: "secondary", size: "lg" });
 
 const REPO_DIR = join(WORKER_DIR, "..");
 const COPY_DIR = join(REPO_DIR, "design", "copy");
@@ -63,7 +67,7 @@ describe("the FAQ", () => {
     wantLines(page, [...want, ...button, ...foot]);
     assert.ok(squash(visibleText(page)).endsWith(squash(want[want.length - 1]!) + button.map(squash).join("") + foot.map(squash).join("")), "nothing between the last answer and the button, the button and the foot");
     const main = page.slice(page.indexOf("<main>"), page.indexOf("</main>"));
-    assert.ok(main.includes(`<p class="ask"><a class="button big" href="/proof" data-count="start_card_proof">${button[0]}</a></p>\n</div>`), "the button, to a card proof as the bar's is, after the last question");
+    assert.ok(main.includes(`<p class="ask"><a class="${buttonVariants({ size: "xl" })} big" href="/proof" data-count="start_card_proof">${button[0]}</a></p></div>`), "the button, to a card proof as the bar's is, after the last question");
 
     // Each question a <details> with its id, the question its <summary>, which opens and closes it without a script and
     // from the keyboard. 最多人問的 open when the page opens; every other question folded, as the home page's are (faq.md, at the
@@ -72,7 +76,7 @@ describe("the FAQ", () => {
     const ids = [...page.matchAll(/\sid="([^"]*)"/g)].map((m) => m[1]!);
     assert.equal(new Set(ids).size, ids.length, "no id twice");
     for (const c of all) {
-      for (const q of c.questions) assert.ok(page.includes(`<details class="question" id="${q.id}"${c.mostAsked ? " open" : ""}><summary>${q.question}</summary>\n`), `${q.question}: ${c.mostAsked ? "open" : "folded"}, with the id ${q.id}`);
+      for (const q of c.questions) assert.ok(page.includes(`<details class="question" id="${q.id}"${c.mostAsked ? ' open=""' : ""}><summary>${q.question}</summary>`), `${q.question}: ${c.mostAsked ? "open" : "folded"}, with the id ${q.id}`);
     }
     assert.equal(main.match(/<details\b/g)?.length, questions.length, "a <details> a question, and no other");
     assert.equal(main.match(/<details\b[^>]*\sopen\b/g)?.length, mostAsked.questions.length, "only 最多人問的 open when the page opens");
@@ -98,7 +102,7 @@ describe("the FAQ", () => {
     const sections = page.split(/(?=<section class="category[ "])/).slice(1);
     assert.equal(sections.length, all.length, "one section a category, and 最多人問的");
     all.forEach((c, i) => {
-      assert.ok(sections[i]!.startsWith(`<section class="category${c.mostAsked ? " most-asked" : ""}" id="${c.id}">\n<h2>${c.name}</h2>`), `${c.name}: the section #${c.id}, its name the heading`);
+      assert.ok(sections[i]!.startsWith(`<section class="category${c.mostAsked ? " most-asked" : ""}" id="${c.id}"><h2>${c.name}</h2>`), `${c.name}: the section #${c.id}, its name the heading`);
       assert.deepEqual([...sections[i]!.matchAll(/<details class="question" id="([^"]*)"/g)].map((m) => m[1]), c.questions.map((q) => q.id), `${c.name}: its questions, in order`);
     });
     // Every link to a question that a copy file writes goes to one.
@@ -108,8 +112,9 @@ describe("the FAQ", () => {
 
     // Each answer exactly as faq.md writes it: its paragraphs, its list, its bold and its links.
     for (const q of questions) {
-      const shown = new RegExp(`<details class="question" id="${q.id}"(?: open)?><summary>[^<]*</summary>\\n(.*?)</details>`, "s").exec(page);
-      assert.equal(shown?.[1], faqAnswerHtml(testSiteFaqAnswer(q.answer, 20)), `${q.question}: the answer is faq.md's`);
+      const shown = new RegExp(`<details class="question" id="${q.id}"(?: open="")?><summary>[^<]*</summary>(.*?)</details>`, "s").exec(page);
+      // React writes the paragraphs and the list one after the other, with no line between them.
+      assert.equal(shown?.[1], faqAnswerHtml(testSiteFaqAnswer(q.answer, 20)).replaceAll(">\n<", "><"), `${q.question}: the answer is faq.md's`);
     }
     // An answer answers the question: it sends no one to another page of the site or another question to read on (faq.md, at the top).
     // faq.md allows links to features: the account lookup input and the designers' studio sign-up form.
@@ -159,7 +164,7 @@ describe("the FAQ", () => {
       // Not getPage: its headers are a test log's site's.
       const res = await worker.fetch("/faq");
       assert.equal(res.status, 200);
-      const shown = /<details class="question" id="change-or-remove"><summary>[^<]*<\/summary>\n(.*?)<\/details>/s.exec(await res.text());
+      const shown = /<details class="question" id="change-or-remove"><summary>[^<]*<\/summary>(.*?)<\/details>/s.exec(await res.text());
       return [...shown![1]!.matchAll(/<p>(同一張自然人憑證，一天[^<]*)<\/p>/g)].map((m) => m[1]!);
     };
     await pagesWorld(worker, "2026-11-18", []);
@@ -199,14 +204,14 @@ describe("the FAQ", () => {
       .filter((q) => q.includes("首頁的常見問題有這一題"))
       .map((q) => /這一題在頁面上的 `id`：`([a-z0-9-]+)`/.exec(q)![1]!);
     assert.deepEqual([...ids].sort(), [...marked].sort(), "home.md lists the questions faq.md marks");
-    const folded = [...home.matchAll(/<details><summary>([^<]*)<\/summary>\n(.*?)<\/details>/gs)];
+    const folded = [...home.matchAll(/<details><summary>([^<]*)<\/summary>(.*?)<\/details>/gs)];
     assert.deepEqual(
       folded.map((f) => f[1]),
       ids.map((id) => faqQuestions().find((q) => q.id === id)!.question),
     );
     for (const [, question, answer] of folded) {
       const q = faqByQuestion(question!);
-      const shown = new RegExp(`<details class="question" id="${q.id}"(?: open)?><summary>[^<]*</summary>\\n(.*?)</details>`, "s").exec(faq);
+      const shown = new RegExp(`<details class="question" id="${q.id}"(?: open="")?><summary>[^<]*</summary>(.*?)</details>`, "s").exec(faq);
       assert.equal(shown?.[1], answer, `${question}: the home page's answer is the FAQ's`);
     }
   });
@@ -329,8 +334,8 @@ describe("hanging a proof on a profile", () => {
     const hung = copyLines(block("hang.md", "3. "))[0]!;
     for (const want of [
       `<p class="backlink">${address}</p>`,
-      `<button type="button" class="copy button" data-copy-text="https://${address}" data-copied="${copiedWord("hang.md")}" data-count="copy_proof_link" hidden>複製連結</button>`,
-      '<a class="button quiet" href="https://www.threads.com/@carol.tw" target="_blank" rel="noopener noreferrer">打開 Threads</a>',
+      `<button data-slot="button" class="${buttonVariants({ size: "lg" })}" type="button" data-copy-text="https://${address}" data-copied="${copiedWord("hang.md")}" data-count="copy_proof_link" hidden="">複製連結</button>`,
+      `<a class="${SECOND_BUTTON}" href="https://www.threads.com/@carol.tw" target="_blank" rel="noopener noreferrer">打開 Threads</a>`,
       `<a href="/p/${CARD_A}">${hung}</a>`,
       '<span class="account">@carol.tw</span>',
     ]) {
@@ -346,7 +351,7 @@ describe("hanging a proof on a profile", () => {
   test("/hang/<short ID> has the demonstration of hang.md, hidden until its player shows it: the five screens with the card's account and address, the timeline of design/motion/ as data, the one sentence for a screen reader, its heading, the button that starts it, the other button's two words", async () => {
     await pagesWorld(worker, "2026-11-18", [r("2026-11-06", cardStarting(CARD_A), "threads:carol.tw")]);
     const { page } = await getPage(worker, `/hang/${CARD_A}`);
-    const demo = /<div class="demo" data-demo="hang-timeline" hidden>([\s\S]*?)<script type="application\/json" id="hang-timeline">([^<]*)<\/script>/.exec(page);
+    const demo = /<div class="demo" data-demo="hang-timeline" hidden="">([\s\S]*?)<script type="application\/json" id="hang-timeline">([^<]*)<\/script>/.exec(page);
     assert.ok(demo !== null, "the demonstration is in the page, hidden, with its timeline after it");
     // The timeline is design/motion/hang.json, whole, and nothing a browser runs.
     assert.deepEqual(JSON.parse(demo[2]!), JSON.parse(readFileSync(join(WORKER_DIR, "..", "design", "motion", "hang.json"), "utf8")));
@@ -373,12 +378,12 @@ describe("hanging a proof on a profile", () => {
     const [title, start] = [/\n\n(.*)\n（示範，中間一顆 \[ (.*) \]）\n/.exec(section)?.[1], /\| 還沒播過（在第一格的中間） \| (.*) \|/.exec(section)?.[1]];
     assert.deepEqual([title, start], ["怎麼放到個人檔案", "播放教學"]);
     assert.ok(demo[1]!.includes(`<h2>${title}</h2>`), "the heading is over the demonstration, inside what is hidden without its player");
-    assert.ok(demo[1]!.includes(`<button type="button" class="demo-start" data-demo-start><span class="button quiet">${start}</span></button>`));
-    assert.ok(demo[1]!.includes('<p class="demo-control" hidden>'), "nothing to stop or play again before it has played");
+    assert.ok(demo[1]!.includes(`<button type="button" class="demo-start" data-demo-start=""><span class="${SECOND_BUTTON} play">${start}</span></button>`));
+    assert.ok(demo[1]!.includes('<p class="demo-control" hidden="">'), "nothing to stop or play again before it has played");
     // The button's two words are hang.md's; as sent it says the one that plays.
     const [stop, replay] = [/\| 示範還在動 \| (.*) \|/.exec(section)?.[1], /\| 停了或動完了 \| (.*) \|/.exec(section)?.[1]];
     assert.deepEqual([stop, replay], ["停止播放", "再看一次"]);
-    assert.ok(demo[1]!.includes(`<button type="button" class="button quiet" data-demo-button data-stop="${stop}" data-replay="${replay}">${replay}</button>`));
+    assert.ok(demo[1]!.includes(`<button data-slot="button" class="${SECOND_BUTTON}" type="button" data-demo-button="" data-stop="${stop}" data-replay="${replay}">${replay}</button>`));
     // Each of the four steps says which it is, for the player to mark.
     assert.deepEqual([...page.matchAll(/<li data-step="(\d)">/g)].map((m) => m[1]), ["1", "2", "3", "4"]);
     assert.doesNotMatch(page, /\sstyle=/, "no inline style");
@@ -407,7 +412,7 @@ describe("hanging a proof on a profile", () => {
     assert.deepEqual(whole.match(/<script src="[^"]*"/g), ['<script src="/count.js"', '<script src="/demo.js"']);
     // The pictures write hang.md's examples, in the site's own domain.
     wantHangPage(page, copyLines(block("hang.md", "2. ", 1)), false, "iamreal.tw/p/", "test.iamreal.tw/p/");
-    for (const want of ['<a class="button quiet" href="https://www.threads.com/" target="_blank" rel="noopener noreferrer">打開 Threads</a>', '<a class="button" href="/proof" data-count="start_card_proof">取得我的島民證明</a>']) {
+    for (const want of [`<a class="${SECOND_BUTTON}" href="https://www.threads.com/" target="_blank" rel="noopener noreferrer">打開 Threads</a>`, `<a class="${buttonVariants({ size: "lg" })}" href="/proof" data-count="start_card_proof">取得我的島民證明</a>`]) {
       assert.ok(page.includes(want), `the page has ${want}`);
     }
     // No 複製連結, not the two lines of part 3.
@@ -439,7 +444,7 @@ describe("hanging a proof on a profile", () => {
       }
       assert.equal(new Set(pages).size, 1, `${path}: the same page whatever the device says it is`);
       // The page says no platform; the player does, in the browser. Both ways back are boxes: ✕ at the left, 完成 at the right.
-      assert.ok(pages[0]!.includes('<div class="demo" data-demo="hang-timeline" hidden>') && !pages[0]!.includes("data-variant"), `${path}: no platform chosen in the page`);
+      assert.ok(pages[0]!.includes('<div class="demo" data-demo="hang-timeline" hidden="">') && !pages[0]!.includes("data-variant"), `${path}: no platform chosen in the page`);
       assert.match(pages[0]!, /<p class="top"><span class="act close" data-box="x3">✕[\s\S]*?<\/span><b>連結<\/b><span class="act" data-box="done3">完成/, `${path}: both ways back from the links`);
     }
     // The player chooses by what the browser says it is, and tells the style sheet; the style sheet draws each platform's top.
@@ -449,7 +454,7 @@ describe("hanging a proof on a profile", () => {
     assert.match(css, /body\.hang \.demo\[data-variant="ios"\] \.shot \[data-box="x3"\] \{\s*display: none;\s*\}/);
     assert.match(css, /body\.hang \.demo\[data-variant="android"\] \.shot \[data-box="done3"\] \{\s*color: var\(--dot\);\s*\}/);
     // The hang template and the shared layout have no device-specific rendering.
-    for (const file of ["hang.ts", "layout.ts"]) assert.doesNotMatch(readFileSync(join(WORKER_DIR, "src", "pages", file), "utf8").replace(/^\s*(\/\/|\*|\/\*).*$/gm, ""), /user-agent/i, `src/pages/${file} reads no User-Agent`);
+    for (const file of ["hang.tsx", "layout.ts", "site-frame.tsx"]) assert.doesNotMatch(readFileSync(join(WORKER_DIR, "src", "pages", file), "utf8").replace(/^\s*(\/\/|\*|\/\*).*$/gm, ""), /user-agent/i, `src/pages/${file} reads no User-Agent`);
   });
 
   test("/hang/<short ID> is the page for one card with an account on Threads only (302 to /hang otherwise); another spelling is redirected (301); one that does not read is answered without the proof log's object", async () => {
@@ -891,7 +896,7 @@ describe("why a proof", () => {
     const boxes = [...main.matchAll(/<div class="tier (now|later)"><p class="when">([^<]*)<\/p>/g)].map((m) => [m[1], m[2]]);
     assert.deepEqual(boxes, [["now", "現在"], ["later", "願景"]]);
     // The one link is the button, to where the navigation bar's goes.
-    assert.deepEqual(main.match(/<a\s[^>]*>[^<]*<\/a>/g), ['<a class="button big" href="/proof" data-count="start_card_proof">取得我的島民證明</a>']);
+    assert.deepEqual(main.match(/<a\s[^>]*>[^<]*<\/a>/g), [`<a class="${buttonVariants({ size: "xl" })} big" href="/proof" data-count="start_card_proof">取得我的島民證明</a>`]);
     // No word the outward words leave out (GLOSSARY.md, 對外), and none of the words the page had before (#713).
     notOnPage(main, "過卡", "證明紀錄", "宣告", "一則「真心推薦」", "我們需要更多可以驗證的資訊", "真實台灣人的討論空間", "共同基礎");
     // What the heading of section 1 was, and the section of one sentence that stood between the two (2026-12-02).

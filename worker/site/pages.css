@@ -953,12 +953,6 @@ body.home .lede + .lede {
   margin-top: 10px;
 }
 
-body.home .button.big {
-  margin: 0;
-  padding: 0 30px;
-  font-size: 18px;
-}
-
 /* The home page's six sections (home.md; design/DESIGN.md; design/screens/home-desktop.png, home-phone.png). Each
    section is laid out its own way (design/DESIGN.md, 版面); every drawing is hidden from a screen reader, which reads
    its figure's one sentence (body.home .sr). Nothing moves. */
@@ -1127,6 +1121,11 @@ body.home .tally {
 }
 
 /* Without the deck's script (site/deck.js): the first three cards fanned out, the rest and the empty card not shown. */
+/* The empty card's button has the margin of a main button (.button). */
+body.home .fan .next a {
+  margin: 4px 0 2px;
+}
+
 body.home .fan .cards > div:nth-child(n + 4),
 body.home .fan .next {
   display: none;
@@ -1827,7 +1826,7 @@ body.faq .question[open] summary::after {
     font-size: var(--size-heading-phone);
   }
 
-  body.home .button.big {
+  body.home .big {
     width: 100%;
   }
 
@@ -1941,12 +1940,6 @@ body.faq .ask {
   margin: var(--section) 0 0;
 }
 
-body.faq .button.big {
-  margin: 0;
-  padding: 0 30px;
-  font-size: 18px;
-}
-
 ul.dots {
   margin: 0 0 10px;
   padding-left: 1.4em;
@@ -2046,7 +2039,7 @@ body.verify .copy-row {
   margin: 18px 0 0;
 }
 
-/* A copy button (/copy.js shows it): outlined, the raspberry red; one that is also a .button (hang.md) is that. */
+/* A copy button (/copy.js shows it): outlined, the raspberry red. */
 button.copy:not(.button) {
   min-height: var(--min-target);
   padding: 0 20px;
@@ -2105,28 +2098,6 @@ body.hang .backlink {
 body.hang .actions {
   gap: 12px;
   margin: 0 0 44px;
-}
-
-body.hang .actions .button {
-  margin: 0;
-}
-
-/* 複製連結 is the page's one main button (design/DESIGN.md, 元件): a .button, with a <button>'s own frame taken off. */
-body.hang button.copy.button {
-  border: 0;
-  cursor: pointer;
-}
-
-/* A second button (design/DESIGN.md, 元件): a frame of ink on white. */
-.button.quiet {
-  background: var(--bg);
-  color: var(--ink);
-  box-shadow: inset 0 0 0 1.5px var(--ink);
-}
-
-.button.quiet:hover {
-  background: var(--soft);
-  color: var(--ink);
 }
 
 body.hang .steps {
@@ -2373,10 +2344,6 @@ body.hang .none-yet {
   margin: 32px 0 0;
 }
 
-body.hang .none-yet .button {
-  margin: 0;
-}
-
 /* The demonstration (hang.md, 示範; design/motion/README.md): the five screens in a row, 360 wide each, and a
    picture of 4:5 that looks at a part of the row. The page sends it hidden; the player (/demo.js) shows it,
    moves the row and plays what the timeline says. Lengths inside the row are the row's own: the camera scales them.
@@ -2420,20 +2387,20 @@ body.hang .demo-start::before {
   opacity: 0.8;
 }
 
-body.hang .demo-start .button {
+body.hang .demo-start .play {
   position: relative;
   gap: 12px;
   margin: 0;
 }
 
-body.hang .demo-start .button::before {
+body.hang .demo-start .play::before {
   content: "";
   border-style: solid;
   border-width: 7px 0 7px 12px;
   border-color: transparent transparent transparent currentcolor;
 }
 
-body.hang .demo-start:hover .button {
+body.hang .demo-start:hover .play {
   background: var(--soft);
 }
 
@@ -2463,14 +2430,6 @@ body.hang .demo-row p {
 
 body.hang .demo-control {
   margin: 12px 0 0;
-}
-
-body.hang .demo-control .button {
-  margin: 0;
-  border: 0;
-  font: inherit;
-  font-weight: 700;
-  cursor: pointer;
 }
 
 body.hang .shot {
@@ -4641,12 +4600,6 @@ body.why-page .act {
   margin-top: 24px;
 }
 
-body.why-page .button.big {
-  margin: 0;
-  padding: 0 30px;
-  font-size: 18px;
-}
-
 @media (width < 760px) {
   body.why-page .in {
     padding: 0;
@@ -4746,7 +4699,7 @@ body.why-page .button.big {
   }
 
   /* A main button fills the width on a phone (DESIGN.md, 元件). */
-  body.why-page .button.big {
+  body.why-page .big {
     width: 100%;
   }
 }
@@ -5473,7 +5426,7 @@ body.account-not-a-name .title {
     margin-bottom: 40px;
   }
 
-  body.hang .actions .button {
+  body.hang .actions > * {
     flex: 1 1 0;
     min-width: 0;
   }
@@ -5534,7 +5487,7 @@ body.account-not-a-name .title {
     margin-top: var(--section-phone);
   }
 
-  body.faq .button.big {
+  body.faq .big {
     width: 100%;
   }
 

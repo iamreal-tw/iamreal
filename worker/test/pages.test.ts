@@ -5,6 +5,7 @@
 // What every page shares (the production log, escaping, the methods, the
 // 404 page) is here for every page; the other pages are in
 // test/lookup-pages.test.ts and test/site-pages.test.ts.
+import { buttonVariants } from "iamreal-ui/button.tsx";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -647,7 +648,7 @@ describe("the home page", () => {
       assert.match(page, new RegExp(`<a href="${href}"( data-count="start_card_proof")?>${words}</a>`), `the page links ${words} to ${href}`);
     }
     // The one main action, on the first screen and at the end; the link to update one, under each.
-    assert.equal(page.split('<a class="button big" href="/proof" data-count="start_card_proof">取得我的島民證明</a>').length - 1, 2);
+    assert.equal(page.split(`<a class="${buttonVariants({ size: "xl" })} big" href="/proof" data-count="start_card_proof">取得我的島民證明</a>`).length - 1, 2);
     assert.equal(page.split('<p class="again">已經有島民證明了？<a href="/proof" data-count="start_card_proof">更新我的島民證明</a></p>').length - 1, 2);
     // The steps' titles are no links.
     assert.ok(!homeSection(page, "get").includes("<a "), "no link in the three steps");
@@ -675,7 +676,7 @@ describe("the home page", () => {
     });
     // Each figure: its sentence, then a drawing hidden from a screen reader. The deck's is inside the box that also
     // holds the empty card, which is not hidden (the test of the cards).
-    const figures = [...main.matchAll(/<figure class="[^"]*">\n?<figcaption class="sr">([^<]*)<\/figcaption>\n(?:<div class="stack">\n)?<div class="[^"]*" aria-hidden="true">/g)].map((m) => m[1]);
+    const figures = [...main.matchAll(/<figure class="[^"]*">\n?<figcaption class="sr">([^<]*)<\/figcaption>\n?(?:<div class="stack">\n?)?<div class="[^"]*" aria-hidden="true">/g)].map((m) => m[1]);
     assert.deepEqual(figures, said);
     assert.equal(main.split("<figure").length - 1, said.length, "no figure without its sentence");
     const svgs = [...main.matchAll(/<svg\b[^>]*>/g)].map((m) => m[0]);
@@ -690,14 +691,14 @@ describe("the home page", () => {
     const { page } = await getPage(worker, "/");
     const first = copyLines(block("home.md", "第一屏"));
     const hero = homeSection(page, "hero");
-    assert.ok(hero.includes(`<h1 class="headline"><span class="line">${first[0]}</span><span class="line">${first[1]}</span></h1>\n<p class="lede">${first[2]}</p>`), "the headline in its two lines, then the sentence");
+    assert.ok(hero.includes(`<h1 class="headline"><span class="line">${first[0]}</span><span class="line">${first[1]}</span></h1><p class="lede">${first[2]}</p>`), "the headline in its two lines, then the sentence");
     // The card is the component of the page of a card (src/pages/proof-card.ts), with home.md's fixed example.
     const [, ordinalLine, checked, , , account] = copyLines(block("home.md", "第一屏", 3));
     const card = proofCard({ account: account!.slice(1), checkedOn: parseDay(checked!.slice(0, 10))!, ordinal: Number(/\d+/.exec(ordinalLine!)![0]) }).text;
     assert.deepEqual([account, checked!.slice(0, 10), ordinalLine], ["@alice", "2026-11-06", "第 128 張"]);
     assert.ok(hero.includes(card), "the first screen draws the card with proofCard");
     // The profile above the card: the account alone on its line, no mark in it; the link is this site's address of the example card.
-    const profile = /<div class="profile">([\s\S]*?)<\/div>\n<\/div>\n<div class="proof-card/.exec(hero)?.[1] ?? "";
+    const profile = /<div class="profile">([\s\S]*?)<\/div><\/div><div class="proof-card/.exec(hero)?.[1] ?? "";
     assert.ok(profile.includes('<span class="handle">@alice</span>'), "the account, with nothing after it");
     assert.ok(!/<svg|tick|✓|✔|☑/.test(profile), "no mark in the profile");
     assert.ok(profile.includes(`${testSiteCardAddress("7K2Q9FM4XD")}</p>`), "the link under the bio is the card's address on this site");
@@ -706,7 +707,7 @@ describe("the home page", () => {
     // Under the drawing, the two lines (home.md, 兩行介紹: written once, the page's from src/pages/layout.ts), then the link for a holder.
     const lines = intro();
     assert.deepEqual([...INTRO], [...lines]);
-    assert.ok(hero.includes(`</figure>\n<div class="intro">\n<p>${lines[0]}</p>\n<p>${lines[1]}</p>\n</div>\n<p class="again">`));
+    assert.ok(hero.includes(`</figure><div class="intro"><p>${lines[0]}</p><p>${lines[1]}</p></div><p class="again">`));
     assert.ok(block("home.md", "第一屏", 4).includes("〈兩行介紹〉"));
   });
 
@@ -724,18 +725,18 @@ describe("the home page", () => {
     // Without the script the first three are the fan, by their classes, and the rest are not shown; the cards are
     // the component of the page of a card, hidden from a screen reader together.
     const at = ["front", "right", "left"];
-    const cards = listed.map((c, i) => `<div${i < 3 ? ` class="${at[i]}"` : ""}>\n${proofCard({ account: c.account, checkedOn: parseDay(checked!.slice(0, 10))!, ordinal: c.ordinal }, { lazy: true }).text}\n</div>`);
+    const cards = listed.map((c, i) => `<div${i < 3 ? ` class="${at[i]}"` : ""}>${proofCard({ account: c.account, checkedOn: parseDay(checked!.slice(0, 10))!, ordinal: c.ordinal }, { lazy: true }).text}</div>`);
     // The empty card is under them, outside what is hidden: its words and its button are read and can be reached.
     const [nextFirst, nextSecond, button] = copyLines(block("home.md", "現在有幾張", 3));
-    const next = `<div class="next"><p>${nextFirst}<br>${nextSecond}</p><a class="button" href="/proof" data-count="start_card_proof">${button}</a></div>`;
-    assert.ok(fan.includes(`<figure class="fan">\n<figcaption class="sr">${block("home.md", "現在有幾張", 1)[0]}</figcaption>\n<div class="stack">\n<div class="cards" aria-hidden="true">\n${cards.join("\n")}\n</div>\n${next}\n</div>\n<p class="example">${block("home.md", "現在有幾張", 4)[0]}</p>\n</figure>`), "the deck: seven cards, the empty card, the line under them");
+    const next = `<div class="next"><p>${nextFirst}<br/>${nextSecond}</p><a class="${buttonVariants({ size: "lg" })}" href="/proof" data-count="start_card_proof">${button}</a></div>`;
+    assert.ok(fan.includes(`<figure class="fan"><figcaption class="sr">${block("home.md", "現在有幾張", 1)[0]}</figcaption><div class="stack"><div class="cards" aria-hidden="true">${cards.join("")}</div>${next}</div><p class="example">${block("home.md", "現在有幾張", 4)[0]}</p></figure>`), "the deck: seven cards, the empty card, the line under them");
     assert.equal(page.split('<div class="cards" aria-hidden="true">').length - 1, 2, "the deck's cards and the row's, each hidden as one");
     assert.ok(!next.includes("aria-hidden") && !/<div class="(stack|next)"[^>]*aria-hidden/.test(fan) && !/<figure class="fan"[^>]*aria-hidden/.test(fan), "nothing around the button is hidden from a screen reader");
     // The button is the first screen's, smaller: the same words, the same address, counted the same.
     assert.ok(copyLines(block("home.md", "第一屏")).includes(button!), "home.md: the first screen has the same button");
-    assert.equal(page.split('<a class="button" href="/proof" data-count="start_card_proof">取得我的島民證明</a>').length - 1, 1, "once: the empty card's");
+    assert.equal(page.split(`<a class="${buttonVariants({ size: "lg" })}" href="/proof" data-count="start_card_proof">取得我的島民證明</a>`).length - 1, 1, "once: the empty card's");
     // The thread: an avatar of its own for every comment, and then every comment the same, a small card the only difference (design/DESIGN.md, 插圖).
-    const comments = [...homeSection(page, "reason").matchAll(/<li><span class="avatar a(\d+)" aria-hidden="true"><\/span><div><span class="who"><\/span><p>([^<]*)<\/p><span class="acts">(?:<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="[^"]*"\/><\/svg>){4}<\/span><\/div>(.*?)<\/li>/gs)].map((c) => [c[0], c[2]!, c[3]!, c[1]!] as const);
+    const comments = [...homeSection(page, "reason").matchAll(/<li><span class="avatar a(\d+)" aria-hidden="true"><\/span><div><span class="who"><\/span><p>([^<]*)<\/p><span class="acts">(?:<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="[^"]*"><\/path><\/svg>){4}<\/span><\/div>(.*?)<\/li>/gs)].map((c) => [c[0], c[2]!, c[3]!, c[1]!] as const);
     // Which avatar a comment has goes by where it is in the thread, never by its card: neighbours differ, and those with a card have no avatars of their own.
     const avatars = comments.map((c) => Number(c[3]));
     assert.equal(new Set(avatars).size, avatars.length, "no two comments have the same avatar");
