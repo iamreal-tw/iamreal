@@ -108,13 +108,12 @@ export async function facesOfferingAndBan(shortId: string): Promise<void> {
   await shot("faces-page-current-stopped");
   await pageShows("stopped", { stopped: true, hasNot: FACES.dark });
   await back("stopped");
-  // A link to it: as to any face the list does not have, the home screen stays, and nothing is previewed.
+  // A link to it: as to any face the list does not have, the home screen stays, and nothing is previewed. The list the page had
+  // is still fresh in the app (FaceLists.FRESH_MS): it is not asked for again.
   {
-    const lists = asked.get("GET /api/v1/faces") ?? 0;
     const previews = asked.get("POST /api/v1/face-preview") ?? 0;
     await openFaceLink(FACES.dark.code);
-    await check(await waitUntil(() => (asked.get("GET /api/v1/faces") ?? 0) > lists, 20_000), "stopped, its link: checked against the list");
-    await sleep(1_500);
+    await sleep(3_000);
     await atHome("stopped, its link: the home screen stays", 10_000);
     await check(!(await visible()).some((n) => n.id === "faces-page") && (asked.get("POST /api/v1/face-preview") ?? 0) === previews, "stopped, its link: no page of faces, nothing previewed");
   }
