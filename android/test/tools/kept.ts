@@ -23,6 +23,8 @@ export const keptPermit = async (): Promise<{ text: string; expires: number } | 
   const expires = /name="face_permit_expires"(?:>| value=")(\d+)/.exec(prefs)?.[1];
   return text === undefined || expires === undefined ? undefined : { text, expires: Number(expires) };
 };
+/** The code of the face the phone keeps for the card; undefined for the one the server draws itself. */
+export const keptFace = async (): Promise<string | undefined> => /name="face_code">([^<]+)</.exec(await emulator.shell(`cat ${KEPT_PREFS}`))?.[1];
 /** The app as it starts again, at the home screen with its card. */
 export async function startAgain(): Promise<void> {
   await emulator.shell(`am force-stop ${APP}`);

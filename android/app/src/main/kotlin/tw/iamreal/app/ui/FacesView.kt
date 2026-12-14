@@ -23,6 +23,11 @@ internal class FacesPageView(
     val inUse: String?,
     val inUseLabel: String,
     val unavailable: String?,
+    /**
+     * In [unavailable]'s place: the card's face now is no longer offered (the list leaves it out), and once changed away it
+     * cannot be chosen back (#1690). Not told without the list, nor for the face the server draws itself.
+     */
+    val currentStopped: String?,
     /** Above the buttons: why it goes no further, and the request's ID. */
     val stops: String?,
     val stopsRequest: String?,
@@ -147,6 +152,7 @@ private fun page(c: Copy, s: FacesState, title: String?, stops: String?, button:
         inUse = s.face?.code,
         inUseLabel = c.say("faces.in_use"),
         unavailable = if (s.listFailed) c.say("faces.unavailable") else null,
+        currentStopped = if (s.list != null && s.face != null && s.list.face(s.face.code) == null) c.say("faces.current_stopped") else null,
         // What the update changes besides the face is said on its screens: here, only what stops it.
         stops = stops,
         stopsRequest = failureRequest(c, s),
