@@ -16,7 +16,7 @@ import { screenshot } from "../tools/screenshots.ts";
 /** The test site's app domain (design/copy/app-domain.md, src/target-test-site.ts): what the choice of a way links to. */
 const TEST_APP_LINK = "https://test-app.iamreal.tw/";
 
-/** The dark modules of the code of `text` as qrSvg draws them (src/ui/qr.ts; qrCode matches qrcodegen, test/qr.test.ts). */
+/** The dark modules of the code of `text` as the page draws them (qrPath, src/ui/qr.ts; qrCode matches qrcodegen, test/qr.test.ts). */
 const qrPath = (text: string): string =>
   qrCode(text)
     .modules.flatMap((row, y) => row.flatMap((dark, x) => (dark ? [`M${x + 4} ${y + 4}h1v1h-1z`] : [])))

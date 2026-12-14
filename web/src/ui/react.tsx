@@ -2,7 +2,7 @@
 // functions of app.tsx keep what a screen shows in their own variables and
 // call the engine as before; React only draws it. A screen is drawn at once
 // (flushSync): right after `draw` its fields can take the focus and its h1
-// is the tab's title, as when the screens were built with DOM calls.
+// is the tab's title.
 //
 // What React keeps of a screen is what it was last drawn with: the screen's
 // own variables, never the PIN (its field is one React does not control,
@@ -12,8 +12,8 @@ import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { type Values, parts } from "./copy.ts";
-import { ACCOUNT_PLACEHOLDERS, CODE_PLACEHOLDERS, EMPHASIS_PLACEHOLDERS } from "./dom.ts";
 import { Frame } from "./frame.tsx";
+import { qrPath } from "./qr.ts";
 
 /** A screen put up: `draw` draws it (again) with what it shows now; `current` is false once another screen is up. */
 export interface Screen {
@@ -52,20 +52,14 @@ export function screens(container: HTMLElement): (home: boolean) => Screen {
   };
 }
 
-/**
- * Nodes built with DOM calls, in a screen React draws: the mark, a QR code,
- * and the screens after step 4 until they are drawn with React too (#1681).
- * The span around them takes no room (display: contents).
- */
-export function Dom({ nodes }: { nodes: readonly Node[] }): ReactNode {
-  const ref = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    ref.current!.replaceChildren(...nodes);
-  }, [nodes]);
-  return <span ref={ref} style={{ display: "contents" }} />;
-}
+/** Placeholders whose values are codes, shown in a code font. */
+const CODE_PLACEHOLDERS = new Set(["code", "short_id"]);
+/** Placeholders whose values are accounts, shown in the accounts' typeface. */
+const ACCOUNT_PLACEHOLDERS = new Set(["account", "last_declared"]);
+/** Placeholders whose values are words to heed, in bold ink (app_sign.cannot_delete, design/copy/card-proof.md step 5). */
+const EMPHASIS_PLACEHOLDERS = new Set(["cannot_delete"]);
 
-/** A sentence of the copy with its values, as dom.ts's `sentence`: codes in <code>, accounts in <span class="acct">, words to heed in <strong>. */
+/** A sentence of the copy with its values: codes in <code>, accounts in <span class="acct">, words to heed in <strong>. */
 export function Say({ template, values = {} }: { template: string; values?: Values }): ReactNode {
   return parts(template, values).map((p, i) =>
     p.placeholder !== null && CODE_PLACEHOLDERS.has(p.placeholder) ? (
@@ -77,5 +71,46 @@ export function Say({ template, values = {} }: { template: string; values?: Valu
     ) : (
       p.text
     ),
+  );
+}
+
+/**
+ * A paragraph whose words stay on one line (white-space: nowrap in its style): smaller than its style has them where
+ * they would not fit. Again when its width changes, and once the font's files for these words are there.
+ */
+export function OneLine({ className, children, ...attrs }: { className: string; children: ReactNode } & { [data: `data-${string}`]: string }): ReactNode {
+  const ref = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    const e = ref.current!;
+    const fit = (): void => {
+      e.style.fontSize = "";
+      const { clientWidth, scrollWidth } = e;
+      if (clientWidth > 0 && scrollWidth > clientWidth) e.style.fontSize = `${Math.floor(parseFloat(getComputedStyle(e).fontSize) * (clientWidth / scrollWidth) * 0.98 * 10) / 10}px`;
+    };
+    let width = 0;
+    const observer = new ResizeObserver(() => {
+      if (e.clientWidth === width) return;
+      // Its style is known once it is in the document.
+      if (width === 0) void document.fonts.load(getComputedStyle(e).font, e.textContent ?? "").then(fit, () => undefined);
+      width = e.clientWidth;
+      fit();
+    });
+    observer.observe(e);
+    return () => observer.disconnect();
+  }, []);
+  return <p ref={ref} className={className} {...attrs}>{children}</p>;
+}
+
+/**
+ * `text` as a QR code (qr.ts), drawn as an SVG; made on this device, nothing is sent. The sentences beside it say what to
+ * do with it: the code itself is not read out.
+ */
+export function Qr({ text }: { text: string }): ReactNode {
+  const { side, d } = qrPath(text);
+  return (
+    <svg viewBox={`0 0 ${side} ${side}`} shapeRendering="crispEdges" aria-hidden="true">
+      <rect width={side} height={side} className="qr-light" />
+      <path className="qr-dark" d={d} />
+    </svg>
   );
 }

@@ -53,7 +53,7 @@
 import { type CardFace, type CardPage, type CardProofFlow, type CardStatus, type Config, type Consequence, type Done, type FaceItem, type FaceList, type PauseReason, FlowStop, NewDay, type Progress, type Prover, type RedactedChoice, type Stop, accountDisplay, askToStart, cardFaces, cardProofPauseReason, failureOf, pageCounts, createCardProof, presentationOf } from "../index.ts";
 import { Button, buttonVariants } from "iamreal-ui/button.tsx";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "iamreal-ui/input-group.tsx";
-import { Fragment, type MouseEvent as ReactMouseEvent, type ReactNode, type RefObject, createRef } from "react";
+import { Fragment, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref, type RefObject, createRef } from "react";
 import { renewPage } from "../api.ts";
 import type { Card } from "../card/card.ts";
 import type { CardProofAction } from "iamreal-protocol/counts.ts";
@@ -61,12 +61,10 @@ import { cardPath, hangPath } from "../platforms.ts";
 import type { KeyDownloadProgress } from "../prover/prover.ts";
 import { COPY, fill, parts } from "./copy.ts";
 import { categoryOfFace, FaceChoosing } from "./face-choosing.ts";
-import { button, el, oneLine, replace, sentence } from "./dom.ts";
-import { Dom, Say, type Screen, screens } from "./react.tsx";
+import { OneLine, Qr, Say, type Screen, screens } from "./react.tsx";
 import { IMAGE, drawInterimCard } from "./interim-card.ts";
-import { logo } from "./logo.ts";
+import { Logo } from "./logo.tsx";
 import { proofProgressClock } from "./proof-progress.ts";
-import { qrSvg } from "./qr.ts";
 import {
   type AccountRowView,
   type DeclaredView,
@@ -147,19 +145,6 @@ const MOICA_HREF = "https://moica.nat.gov.tw/rac.html";
 /** The count of done.share pressed, for each platform the table has one for (spec/counts.md, "Actions of a card proof"). */
 const SHARE_COUNTS: Readonly<Record<string, CardProofAction>> = { threads: "done_share_threads" };
 
-/** A link out of the page: in a new tab, as leaving this page would end the card proof. */
-function newTab(href: string, attrs: Record<string, string>, ...children: (Node | string)[]): HTMLAnchorElement {
-  return el("a", { attrs: { href, target: "_blank", rel: "noopener noreferrer", ...attrs } }, ...children);
-}
-
-function helpLink(topic: HelpTopic): HTMLAnchorElement {
-  return newTab(HELP_HREF[topic], { "data-help": topic }, COPY.links[topic]);
-}
-
-function say(s: Sentence): DocumentFragment {
-  return sentence(s.template, s.values);
-}
-
 /**
  * The feedback page; with the stop's request ID after the # when it has one
  * (card-proof.md, step 5, the request ID and stops.report; ADR-0041): the page puts it in the
@@ -168,106 +153,19 @@ function say(s: Sentence): DocumentFragment {
  */
 const reportHref = (requestId: string | undefined): string => (requestId ? `/feedback#${requestId}` : "/feedback");
 
-/** A message: the sentence (or the code alone), the help link, the request ID on a line of its own, and under them the link to report an error (stops.report). */
-function messageNodes(m: Message): Node[] {
-  const out: Node[] = [];
-  if ("code" in m) out.push(el("code", { attrs: { "data-code": "" } }, m.code));
-  else {
-    out.push(say(m));
-    for (const s of m.more ?? []) out.push(el("br"), say(s));
-  }
-  if ("link" in m && m.link) out.push(document.createTextNode(" "), helpLink(m.link));
-  if (m.requestId) {
-    const line = parts(COPY.stops.request_id, { request_id: m.requestId }).map((p) =>
-      p.placeholder === null ? p.text : el("code", { class: "request-id", attrs: { "data-request-id": "" } }, p.text),
-    );
-    out.push(el("br"), el("span", { attrs: { "data-request-line": "" } }, ...line));
-  }
-  if (m.report) out.push(el("br"), newTab(reportHref(m.requestId), { "data-report": "" }, COPY.stops.report));
-  return out;
-}
-
-interface MessageArea {
-  node: HTMLElement;
-  show: (m: Message | null) => void;
-}
-
-/** A message area: on the ground of a stop (--stop) when it holds a message, nothing otherwise. */
-function messageArea(): MessageArea {
-  const node = el("p", { class: "stop", attrs: { role: "alert", "data-message": "" } });
-  return { node, show: (m) => (m ? replace(node, ...messageNodes(m)) : replace(node)) };
-}
-
 function stopOf(e: unknown): Stop {
   return e instanceof FlowStop ? e.stop : { code: "engine", detail: e instanceof Error ? e.message.slice(0, 200) : "unknown" };
 }
 
-const actions = (...children: (Node | null)[]): HTMLElement => el("div", { class: "actions" }, ...children);
-/** Buttons with no "back" before them: the main one at the end of the row, where it is when there is one. */
-const actionsEnd = (...children: (Node | null)[]): HTMLElement => el("div", { class: "actions end" }, ...children);
-const primary = (label: string | DocumentFragment, onClick: (ev: MouseEvent) => void): HTMLButtonElement => button(label, onClick, "btn");
-const secondary = (label: string, onClick: (ev: MouseEvent) => void): HTMLButtonElement => button(label, onClick, "btn ghost");
-const textButton = (label: string | DocumentFragment, onClick: (ev: MouseEvent) => void): HTMLButtonElement => button(label, onClick, "linkbtn");
-
-/**
- * A list of what the page is doing (steps 2 and 5): each item with its state
- * in words; a stop's reason under the item where it stopped. The check mark
- * of a done item is drawn by style.css, in ink.
- */
-function taskList(group: "read" | "progress", items: readonly ListItem[]) {
-  const labels = COPY[group] as Record<string, string>;
-  const rows = items.map((item) => {
-    const st = el("span", { class: "st" });
-    const detail = el("span", { class: "task-detail" }, item.workingDetail ?? "");
-    detail.hidden = true;
-    const label = labels[item.key]!;
-    const li = el("li", { class: "task", attrs: { "data-item": item.key, "data-state": "" } }, el("span", { class: "mark", attrs: { "aria-hidden": "true" } }), el("span", { class: "label" }, label), st, detail);
-    return { li, st, detail, label, key: item.key, workingDetail: item.workingDetail };
-  });
-  const node = el("ol", { class: "tasks", attrs: { "data-list": group } }, ...rows.map((r) => r.li));
-  const announcement = el("div", { class: "task-announcement", attrs: { role: "status" } });
-  const words: Record<ItemState, string> = { "": "", now: COPY.common.working, done: COPY.common.done, halt: COPY.common.halted };
-  return {
-    node,
-    announcement,
-    detail(key: string, text: string): void {
-      const row = rows.find((r) => r.key === key)!;
-      row.detail.textContent = text;
-      row.detail.hidden = text === "";
-    },
-    render(states: ItemState[], why?: { at: number; message: Message }): void {
-      const changes: string[] = [];
-      for (const [i, r] of rows.entries()) {
-        const state = states[i] ?? "";
-        if (state && state !== r.li.dataset.state) {
-          changes.push(`${r.label} ${words[state]}`);
-          if (state === "now" && r.workingDetail) changes.push(r.workingDetail);
-        }
-        if (r.workingDetail) r.detail.hidden = state !== "now";
-        r.li.dataset.state = state;
-        replace(r.st, words[state]);
-        r.li.querySelector(".why")?.remove();
-        if (why && why.at === i) r.li.append(el("div", { class: "why", attrs: { "data-why": "" } }, ...messageNodes(why.message)));
-      }
-      // Bytes and seconds update outside this live region.
-      if (changes.length > 0) announcement.textContent = changes.join("\n");
-    },
-  };
-}
-
-
-// The same, drawn with React: the choice of a way and steps 1 to 4 (react.tsx). The ones above draw the steps after
-// them until those are drawn with React too (#1681).
-
 /** data-* attributes, for the headless browser test; they hold no value. */
 type DataAttributes = { [data: `data-${string}`]: string };
 
-/** A link out of the page (newTab). */
+/** A link out of the page: in a new tab, as leaving this page would end the card proof. */
 function NewTab({ href, children, ...attrs }: { href: string; className?: string; children: ReactNode } & DataAttributes): ReactNode {
   return <a href={href} target="_blank" rel="noopener noreferrer" {...attrs}>{children}</a>;
 }
 
-/** A message (messageNodes). */
+/** A message: the sentence (or the code alone), the help link, the request ID on a line of its own, and under them the link to report an error (stops.report). */
 function MessageView({ m }: { m: Message }): ReactNode {
   return (
     <>
@@ -310,44 +208,44 @@ function MessageView({ m }: { m: Message }): ReactNode {
   );
 }
 
-/** A message area (messageArea): on the ground of a stop (--stop) when it holds a message, nothing otherwise. */
-function MessageArea({ m }: { m: Message | null }): ReactNode {
-  return <p className="stop" role="alert" data-message="">{m ? <MessageView m={m} /> : null}</p>;
+/** A message area: on the ground of a stop (--stop) when it holds a message, nothing otherwise. `at`: the area, to bring it into view. */
+function MessageArea({ m, at }: { m: Message | null; at?: Ref<HTMLParagraphElement> }): ReactNode {
+  return <p ref={at} className="stop" role="alert" data-message="">{m ? <MessageView m={m} /> : null}</p>;
 }
 
-type Press = { onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => void; disabled?: boolean; hidden?: boolean; className?: string; children: ReactNode } & DataAttributes;
+type Press = { onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => void; disabled?: boolean; hidden?: boolean; className?: string; ref?: Ref<HTMLButtonElement>; children: ReactNode } & DataAttributes;
 
 /** `wide`: a main or second button takes the row's width on a phone (style.css). */
 const wide = (className?: string): string => (className ? `wide ${className}` : "wide");
 
 /*
- * The buttons of design/ui (Button): the main one raspberry red, the second an ink frame, both as large as the
- * buttons built with DOM calls (.btn: size xl). A quiet word under the buttons is its link variant, `quiet` for
- * the rows it stands in.
+ * The buttons of design/ui (Button): the main one raspberry red, the second an ink frame, both size xl (56 pixels
+ * high, as the site's large buttons). A quiet word under the buttons is its link variant, `quiet` for the rows it
+ * stands in.
  */
 
-/** The main button (primary). */
+/** The main button. */
 function Primary({ className, children, ...props }: Press): ReactNode {
   return <Button type="button" size="xl" className={wide(className)} {...props}>{children}</Button>;
 }
 
-/** A second button (secondary). */
+/** A second button. */
 function Secondary({ className, children, ...props }: Press): ReactNode {
   return <Button type="button" variant="secondary" size="xl" className={wide(className)} {...props}>{children}</Button>;
 }
 
-/** A quiet word under the buttons (textButton). */
+/** A quiet word under the buttons. */
 function TextButton({ children, ...props }: Press): ReactNode {
   return <Button type="button" variant="link" size="text" className="quiet" {...props}>{children}</Button>;
 }
 
 /** A link as a main or second button; `newTab` opens it in a new tab (NewTab). */
-function ButtonLink({ href, secondary, newTab, children, ...attrs }: { href: string; secondary?: boolean; newTab?: boolean; children: ReactNode } & DataAttributes): ReactNode {
+function ButtonLink({ href, secondary, newTab, children, ...attrs }: { href: string; secondary?: boolean; newTab?: boolean; "aria-label"?: string; children: ReactNode } & DataAttributes): ReactNode {
   const className = wide(buttonVariants({ variant: secondary ? "secondary" : "default", size: "xl" }));
   return newTab ? <NewTab href={href} className={className} {...attrs}>{children}</NewTab> : <a className={className} href={href} {...attrs}>{children}</a>;
 }
 
-/** A row of buttons (actions); `end`: with no "back" before them (actionsEnd). */
+/** A row of buttons; `end`: with no "back" before them, the main one at the end of the row, where it is when there is one. */
 function Actions({ end, children }: { end?: boolean; children: ReactNode }): ReactNode {
   return <div className={end ? "actions end" : "actions"}>{children}</div>;
 }
@@ -365,9 +263,11 @@ function StepIndicator({ step, steps }: { step: number; steps: number }): ReactN
 }
 
 /**
- * A list of what the page is doing (taskList), for a screen drawn with
- * React: `render` and `detail` change what it shows, and the screen draws
- * it again with `view`. The live region says what changed.
+ * A list of what the page is doing (steps 2 and 5): each item with its state
+ * in words; a stop's reason under the item where it stopped. The check mark
+ * of a done item is drawn by style.css, in ink. `render` and `detail` change
+ * what it shows, and the screen draws it again with `view`. The live region
+ * says what changed.
  */
 function taskView(group: "read" | "progress", items: readonly ListItem[]) {
   const labels = COPY[group] as Record<string, string>;
@@ -396,10 +296,11 @@ function taskView(group: "read" | "progress", items: readonly ListItem[]) {
       // Bytes and seconds update outside this live region.
       if (changes.length > 0) announcement = changes.join("\n");
     },
-    view(hidden: boolean): ReactNode {
+    /** `threads`: how many threads the engine proves with (step 5, for the test's measurements). */
+    view(hidden: boolean, threads?: number): ReactNode {
       return (
         <>
-          <ol className="tasks" data-list={group} hidden={hidden}>
+          <ol className="tasks" data-list={group} data-threads={threads === undefined ? undefined : String(threads)} hidden={hidden}>
             {rows.map((r, i) => (
               <li key={r.key} className="task" data-item={r.key} data-state={r.state}>
                 <span className="mark" aria-hidden="true" />
@@ -460,16 +361,6 @@ export function startApp(o: AppOptions): void {
     };
   }
 
-  /** Puts a step's screen built with DOM calls up (stepScreen). */
-  function show(step: number, screen: HTMLElement, steps: number = STEPS): void {
-    stepScreen(step, steps).draw(<Dom nodes={[screen]} />);
-  }
-
-  /** Puts a screen built with DOM calls up (open). */
-  function putUp(home: boolean, ...children: HTMLElement[]): void {
-    open(home).draw(<Dom nodes={children} />);
-  }
-
   /** What `config` answered when the cardholder last pressed common.next on step 1 (askToStart): the card proofs that follow fall back on it. */
   let startConfig: Config | null = null;
 
@@ -507,9 +398,6 @@ export function startApp(o: AppOptions): void {
     drop();
     const c = COPY.choose;
     const view = chooseView();
-    const qr = qrSvg(link);
-    // The sentences beside it say what to do with it; the code itself is not read out.
-    qr.setAttribute("aria-hidden", "true");
     open(true).draw(
       <section className="step" data-step="choose">
         <h1>{c.title}</h1>
@@ -519,7 +407,7 @@ export function startApp(o: AppOptions): void {
             <p>{c.by_phone_what}</p>
             <div className="scan">
               <div className="qr" data-qr={link}>
-                <Dom nodes={[qr]} />
+                <Qr text={link} />
               </div>
               <p className="small">
                 {c.scan}
@@ -966,7 +854,6 @@ export function startApp(o: AppOptions): void {
   // Step 4: your accounts -----------------------------------------------------------------
 
   /** Cancel on steps 4 and 5: the PIN, the certificate and the signature are dropped, and the screen goes back to step 1. */
-  const cancel = (): HTMLElement => actions(textButton(COPY.common.cancel, () => before()));
   const Cancel = (): ReactNode => (
     <Actions>
       <TextButton onClick={() => before()}>{COPY.common.cancel}</TextButton>
@@ -1366,37 +1253,33 @@ export function startApp(o: AppOptions): void {
 
   function confirmScreen(f: CardProofFlow, cq: Consequence, back: () => void, why: Message | null = null): void {
     const c = COPY.confirm;
+    const words = COPY.display_stop;
     const status = f.cardStatus;
     const single = status === null ? null : onePlatform(status);
     const view = confirmView(cq, single, status?.shortId ?? "");
-    const message = messageArea();
-    const intro = el("p", { class: "lead", attrs: { "data-intro": "" } }, view.intro);
-    const display = el("div", { attrs: { "aria-live": "polite", "data-before-display-stop": "" } });
-    display.hidden = true;
+    const s = stepScreen(5, confirmSteps(cq));
+    let message: Message | null = why;
+    /** What the account's display setting means for this record, once asked: said above the record, with display_stop.record_intro in place of the intro. */
+    let notice: { text: string; replacement: boolean } | null = null;
     const account = cq.accounts.find((a) => a.platform === "threads");
-    const go = primary(view.button, () => {
+    /** The account's display setting is being asked: the main button waits for it. */
+    let asking = account !== undefined && status !== null;
+
+    function go(): void {
       // The component's window for the second signature opens now, in the click. Not after midnight: the engine
       // then signs nothing, and this screen comes again with the new date.
       if (!f.dayIsOver && !card.open()) {
         // Nothing was sent; the PIN stays where it was (the engine, until the wait runs out).
         pageCounts().retry("popup_blocked");
-        message.show(stopMessage({ code: "card", card: "popup_blocked" }));
-        return;
+        message = stopMessage({ code: "card", card: "popup_blocked" });
+        return void draw();
       }
       progress(f, cq, back, single);
-    });
-    go.dataset.confirmSign = "";
+    }
+
     if (account !== undefined && status !== null) {
-      go.disabled = true;
-      const words = COPY.display_stop;
       const showNotice = (text: string, replacement: boolean): void => {
-        if (!display.isConnected) return;
-        display.hidden = false;
-        replace(intro, words.record_intro);
-        replace(display,
-          el("p", { class: "stop" }, words.record_public, text),
-          replacement ? el("p", { class: "small" }, words.before_replacement_card) : null,
-        );
+        if (s.current) notice = { text, replacement };
       };
       void accountDisplay(account.username).then((setting) => {
         if (setting.selection === "none" || (setting.selection === "only" && setting.visibleCard !== null && setting.visibleCard !== status.scopedId)) {
@@ -1404,92 +1287,130 @@ export function startApp(o: AppOptions): void {
         } else if (setting.selection === "only" && setting.visibleCard === null) {
           showNotice(words.before_selection_unknown, true);
         }
-      }, () => showNotice(words.before_unavailable, false)).finally(() => { go.disabled = false; });
+      }, () => showNotice(words.before_unavailable, false)).finally(() => {
+        asking = false;
+        draw();
+      });
     }
-    // The whole list to be signed, and each row's consequence, withdrawals included; the platform's ID under its name
-    // (README.md, the platform table comes from the server).
-    const pair = (dt: HTMLElement, dd: HTMLElement): HTMLElement => el("div", {}, dt, dd);
-    const rows = view.rows.map((r) =>
-      pair(
-        el("dt", { attrs: { "data-confirm-row": r.platform } }, r.name, " ", el("code", { class: "plat-id", attrs: { "data-platform-id": "" } }, r.id)),
-        el("dd", { attrs: { "data-confirm-row": r.platform } }, el("span", { class: r.raw ? "acct raw" : "acct", attrs: { "data-account": "" } }, r.account), ...r.lines.map((l) => el("span", { class: "kind", attrs: { "data-kind": "" } }, say(l)))),
-      ),
-    );
-    show(
-      5,
-      el(
-        "section",
-        { class: "step", attrs: { "data-step": "confirm" } },
-        el("h1", {}, view.title),
-        display,
-        intro,
-        // One platform: what is made public, and nothing else, in one frame, as in the apps. The sentence is broken after its comma.
-        view.framed
-          ? el(
-              "div",
-              { class: "framed", attrs: { "data-record": "" } },
-              el("p", { class: "said", attrs: { "data-sentence": "" } }, ...view.framed.sentence.replace("\uFF0C", "\uFF0C\n").split("\n").flatMap((line, i) => (i === 0 ? [line] : [el("br"), line]))),
-              oneLine(el("p", { class: "who acct", attrs: { "data-framed-account": "" } }, view.framed.account)),
-              el("dl", { attrs: { "data-framed-facts": "" } }, ...view.framed.facts.map((f) => pair(el("dt", {}, f.label), el("dd", {}, say(f.value))))),
-            )
-          : el(
-              "dl",
-              { class: "sumlist", attrs: { "data-record": "" } },
-              ...rows,
-              pair(el("dt", {}, c.date), el("dd", {}, el("time", {}, view.date))),
-              pair(el("dt", {}, c.short_id_label), el("dd", {}, sentence(c.short_id, { short_id: status?.shortId ?? "" }))),
-            ),
-        view.withdrawStays ? el("p", { class: "small", attrs: { "data-withdraw-stays": "" } }, c.withdraw_stays) : null,
-        // More than one platform: as plain to see as the list, above the buttons, apart from the points below.
-        // With one, the frame above says what is made public.
-        view.listedTogether ? el("p", { class: "public", attrs: { "data-listed-together": "" } }, c.listed_together) : null,
-        // The points; the words that no record can be deleted in bold ink (app_sign.cannot_delete).
-        // Each point in one element: the list item is a grid of the dot and the words.
-        el("ul", { class: "facts", attrs: { "data-points": "" } }, ...view.points.map((pt) => el("li", {}, el("span", {}, say(pt))))),
-        // The agreement links open in a new tab so the card proof stays here.
-        el(
-          "p",
-          { class: "small", attrs: { "data-agree": "" } },
-          ...parts(view.agree, { terms_of_use: c.terms_of_use, privacy_statement: c.privacy_statement }).map((p) => {
-            if (p.placeholder === "terms_of_use") return newTab(TERMS_HREF, { "data-terms": "" }, p.text);
-            if (p.placeholder === "privacy_statement") return newTab(PRIVACY_HREF, { "data-privacy": "" }, p.text);
-            return p.text;
-          }),
-        ),
-        message.node,
-        actions(secondary(COPY.common.back, back), go),
-        cancel(),
-      ),
-      confirmSteps(cq),
-    );
-    message.show(why);
+
+    function draw(): void {
+      s.draw(
+        <section className="step" data-step="confirm">
+          <h1>{view.title}</h1>
+          <div aria-live="polite" data-before-display-stop="" hidden={notice === null}>
+            {notice ? (
+              <>
+                <p className="stop">{words.record_public}{notice.text}</p>
+                {notice.replacement ? <p className="small">{words.before_replacement_card}</p> : null}
+              </>
+            ) : null}
+          </div>
+          <p className="lead" data-intro="">{notice ? words.record_intro : view.intro}</p>
+          {/* One platform: what is made public, and nothing else, in one frame, as in the apps. The sentence is broken after its comma. */}
+          {view.framed ? (
+            <div className="framed" data-record="">
+              <p className="said" data-sentence="">
+                {view.framed.sentence.replace("\uFF0C", "\uFF0C\n").split("\n").map((line, i) => (
+                  <Fragment key={i}>
+                    {i === 0 ? null : <br />}
+                    {line}
+                  </Fragment>
+                ))}
+              </p>
+              <OneLine className="who acct" data-framed-account="">{view.framed.account}</OneLine>
+              <dl data-framed-facts="">
+                {view.framed.facts.map((x, i) => (
+                  <div key={i}>
+                    <dt>{x.label}</dt>
+                    <dd><Say {...x.value} /></dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+          ) : (
+            // The whole list to be signed, and each row's consequence, withdrawals included; the platform's ID under its name
+            // (README.md, the platform table comes from the server).
+            <dl className="sumlist" data-record="">
+              {view.rows.map((r) => (
+                <div key={r.platform}>
+                  <dt data-confirm-row={r.platform}>
+                    {r.name}{" "}<code className="plat-id" data-platform-id="">{r.id}</code>
+                  </dt>
+                  <dd data-confirm-row={r.platform}>
+                    <span className={r.raw ? "acct raw" : "acct"} data-account="">{r.account}</span>
+                    {r.lines.map((l, i) => <span key={i} className="kind" data-kind=""><Say {...l} /></span>)}
+                  </dd>
+                </div>
+              ))}
+              <div>
+                <dt>{c.date}</dt>
+                <dd><time>{view.date}</time></dd>
+              </div>
+              <div>
+                <dt>{c.short_id_label}</dt>
+                <dd><Say template={c.short_id} values={{ short_id: status?.shortId ?? "" }} /></dd>
+              </div>
+            </dl>
+          )}
+          {view.withdrawStays ? <p className="small" data-withdraw-stays="">{c.withdraw_stays}</p> : null}
+          {/* More than one platform: as plain to see as the list, above the buttons, apart from the points below. With one, the frame above says what is made public. */}
+          {view.listedTogether ? <p className="public" data-listed-together="">{c.listed_together}</p> : null}
+          {/* The points; the words that no record can be deleted in bold ink (app_sign.cannot_delete). Each point in one element: the list item is a grid of the dot and the words. */}
+          <ul className="facts" data-points="">
+            {view.points.map((pt, i) => <li key={i}><span><Say {...pt} /></span></li>)}
+          </ul>
+          {/* The agreement links open in a new tab so the card proof stays here. */}
+          <p className="small" data-agree="">
+            {parts(view.agree, { terms_of_use: c.terms_of_use, privacy_statement: c.privacy_statement }).map((p, i) =>
+              p.placeholder === "terms_of_use" ? (
+                <NewTab key={i} href={TERMS_HREF} data-terms="">{p.text}</NewTab>
+              ) : p.placeholder === "privacy_statement" ? (
+                <NewTab key={i} href={PRIVACY_HREF} data-privacy="">{p.text}</NewTab>
+              ) : (
+                p.text
+              ),
+            )}
+          </p>
+          <MessageArea m={message} />
+          <Actions>
+            <Secondary onClick={back}>{COPY.common.back}</Secondary>
+            <Primary onClick={go} disabled={asking} data-confirm-sign="">{view.button}</Primary>
+          </Actions>
+          <Cancel />
+        </section>,
+      );
+    }
+    draw();
   }
 
   /** `single`: the one platform's name when the screens speak of one platform (onePlatform, as step 5 decided it); null otherwise. */
   function progress(f: CardProofFlow, cq: Consequence, back: () => void, single: string | null): void {
     const scopedId = f.cardStatus?.scopedId;
     const c = COPY.progress;
-    const list = taskList("progress", PROGRESS_ITEMS);
-    const buttons = el("div", { class: "actions", attrs: { "data-progress-actions": "" } });
-    const expectation = el("p", { class: "lead", attrs: { "data-progress-expectation": "" } }, c.expect);
-    const elapsed = el("p", { class: "proof-elapsed", attrs: { "data-progress-elapsed": "" } });
-    elapsed.hidden = true;
-    const longerAnnouncement = el("div", { class: "task-announcement", attrs: { role: "status" } });
-    const segments = PROGRESS_ITEMS.flatMap(({ key }, index) =>
-      key === "server" || key === "sign" ? [] : [{ mark: el("span"), index }],
-    );
-    const bar = el("div", { class: "proof-stages", attrs: { "aria-hidden": "true" } }, ...segments.map(({ mark }) => mark));
+    const s = stepScreen(5, confirmSteps(cq));
+    const list = taskView("progress", PROGRESS_ITEMS);
+    /** The items the bar above the list shows, by their place in the list. */
+    const segments = PROGRESS_ITEMS.flatMap(({ key }, index) => (key === "server" || key === "sign" ? [] : [index]));
+    let states: ItemState[] = [];
+    let expectation = c.expect;
+    let expectationHidden = false;
+    /** The seconds so far, once the card signed; null before. */
+    let elapsed: string | null = null;
+    let longer = "";
+    let threads: number | undefined;
+    /** The buttons under the list once the card proof stopped. */
+    let buttons: ReactNode = null;
     const seen = new Set<Progress>();
     const clock = proofProgressClock(() => performance.now());
     let timer: ReturnType<typeof setInterval> | undefined;
     const showElapsed = (): void => {
       const { seconds, announceLonger } = clock.sample();
-      elapsed.textContent = fill(c.elapsed, { seconds });
-      elapsed.hidden = false;
+      elapsed = fill(c.elapsed, { seconds });
       if (announceLonger) {
-        expectation.textContent = c.longer;
-        longerAnnouncement.textContent = c.longer;
+        expectation = c.longer;
+        longer = c.longer;
       }
+      draw();
     };
     const stopElapsed = (): void => {
       if (timer !== undefined) {
@@ -1498,20 +1419,22 @@ export function startApp(o: AppOptions): void {
         timer = undefined;
         showElapsed();
       }
-      expectation.hidden = true;
-      longerAnnouncement.textContent = "";
+      expectationHidden = true;
+      longer = "";
+      draw();
     };
-    const renderList = (states: ItemState[], why?: { at: number; message: Message }): void => {
-      list.render(states, why);
-      for (const { mark, index } of segments) mark.dataset.state = states[index]!;
+    const renderList = (now: ItemState[], why?: { at: number; message: Message }): void => {
+      list.render(now, why);
+      states = now;
+      draw();
     };
     const renderRunning = (): void => {
+      expectationHidden = false;
       renderList(itemStates(PROGRESS_ITEMS, seen, { running: true, stoppedAt: null }));
-      expectation.hidden = false;
       if (seen.has("signed")) {
         clock.resume();
         timer ??= setInterval(() => {
-          if (flow !== f || !list.node.isConnected) stopElapsed();
+          if (flow !== f || !s.current) stopElapsed();
           else showElapsed();
         }, 1000);
         showElapsed();
@@ -1525,7 +1448,10 @@ export function startApp(o: AppOptions): void {
       seen.add(step);
       renderRunning();
     };
-    o.prover.ready().then((mode) => (list.node.dataset.threads = String(mode.threads)), () => undefined);
+    o.prover.ready().then((mode) => {
+      threads = mode.threads;
+      draw();
+    }, () => undefined);
 
     const finish = (work: Promise<Done>): void => {
       work.then(
@@ -1542,8 +1468,7 @@ export function startApp(o: AppOptions): void {
           stopElapsed();
           if (flow !== f) return;
           const stop = stopOf(e);
-          const states = itemStates(PROGRESS_ITEMS, seen, { running: false, stoppedAt: null });
-          const at = firstNotDone(states);
+          const at = firstNotDone(itemStates(PROGRESS_ITEMS, seen, { running: false, stoppedAt: null }));
           const renderStopped = (): void => {
             const m = stopMessage(stop, f.phase === "submit_failed");
             renderList(itemStates(PROGRESS_ITEMS, seen, { running: false, stoppedAt: at }), { at, message: m });
@@ -1562,37 +1487,53 @@ export function startApp(o: AppOptions): void {
           // back to step 5, the same button again. Otherwise the engine dropped the
           // PIN: the card proof starts again, reading the card in this click.
           if (stop.code === "server" && stop.server === "account_redacted" && scopedId) {
-            replace(buttons, primary(COPY.read.read_again, () => read({ now: true, redactedChoice: { scopedId, action: "switch" } })));
-            return;
+            buttons = <Primary onClick={() => read({ now: true, redactedChoice: { scopedId, action: "switch" } })}>{COPY.read.read_again}</Primary>;
+            return void draw();
           }
           const kinds = progressButtons(f.phase, stop);
-          replace(
-            buttons,
-            kinds.includes("back") ? secondary(c.back, () => confirmScreen(f, cq, back)) : null,
-            kinds.includes("read_again") ? secondary(COPY.read.read_again, () => read({ now: true })) : null,
-            // The server takes no card proof for now: from the beginning.
-            kinds.includes("restart") ? secondary(COPY.accounts.restart, () => before()) : null,
-            kinds.includes("retry")
-              ? primary(c.retry, () => {
-                  // Too many people when the challenge was asked (phase "chosen"): asked again, and the card signs;
-                  // the component's window opens in this click. Otherwise the same submission again.
-                  const again = f.phase === "chosen";
-                  if (again && !f.dayIsOver && !card.open()) {
-                    // Nothing was sent: the same button, once the browser allows the window.
-                    pageCounts().retry("popup_blocked");
-                    return void renderList(itemStates(PROGRESS_ITEMS, seen, { running: false, stoppedAt: at }), { at, message: stopMessage({ code: "card", card: "popup_blocked" }) });
-                  }
-                  replace(buttons);
-                  renderRunning();
-                  onProgress = report;
-                  finish(again ? f.proceed(cq.accounts) : f.resubmit());
-                })
-              : null,
+          const retry = (): void => {
+            // Too many people when the challenge was asked (phase "chosen"): asked again, and the card signs;
+            // the component's window opens in this click. Otherwise the same submission again.
+            const again = f.phase === "chosen";
+            if (again && !f.dayIsOver && !card.open()) {
+              // Nothing was sent: the same button, once the browser allows the window.
+              pageCounts().retry("popup_blocked");
+              return void renderList(itemStates(PROGRESS_ITEMS, seen, { running: false, stoppedAt: at }), { at, message: stopMessage({ code: "card", card: "popup_blocked" }) });
+            }
+            buttons = null;
+            renderRunning();
+            onProgress = report;
+            finish(again ? f.proceed(cq.accounts) : f.resubmit());
+          };
+          buttons = (
+            <>
+              {kinds.includes("back") ? <Secondary onClick={() => confirmScreen(f, cq, back)}>{c.back}</Secondary> : null}
+              {kinds.includes("read_again") ? <Secondary onClick={() => read({ now: true })}>{COPY.read.read_again}</Secondary> : null}
+              {/* The server takes no card proof for now: from the beginning. */}
+              {kinds.includes("restart") ? <Secondary onClick={() => before()}>{COPY.accounts.restart}</Secondary> : null}
+              {kinds.includes("retry") ? <Primary onClick={retry}>{c.retry}</Primary> : null}
+            </>
           );
+          draw();
         },
       );
     };
-    show(5, el("section", { class: "step", attrs: { "data-step": "progress" } }, el("h1", {}, c.title), expectation, bar, elapsed, list.node, list.announcement, longerAnnouncement, buttons), confirmSteps(cq));
+
+    function draw(): void {
+      s.draw(
+        <section className="step" data-step="progress">
+          <h1>{c.title}</h1>
+          <p className="lead" data-progress-expectation="" hidden={expectationHidden}>{expectation}</p>
+          <div className="proof-stages" aria-hidden="true">
+            {segments.map((index) => <span key={index} data-state={states[index] ?? ""} />)}
+          </div>
+          <p className="proof-elapsed" data-progress-elapsed="" hidden={elapsed === null}>{elapsed}</p>
+          {list.view(false, threads)}
+          <div className="task-announcement" role="status">{longer}</div>
+          <div className="actions" data-progress-actions="">{buttons}</div>
+        </section>,
+      );
+    }
     renderRunning();
     onProgress = report;
     finish(f.proceed(cq.accounts));
@@ -1630,6 +1571,15 @@ export function startApp(o: AppOptions): void {
     toCardPage(d.shortId);
   }
 
+  /** Follows a link that is on no screen: `href`, with no Referer; in a new tab when `newTab`. */
+  function follow(href: string, newTab = false): void {
+    const a = document.createElement("a");
+    a.href = href;
+    a.rel = newTab ? "noopener noreferrer" : "noreferrer";
+    if (newTab) a.target = "_blank";
+    a.click();
+  }
+
   /**
    * The card proof is done: the card's own page, in this tab (card-proof.md,
    * step 6, the two buttons at its end). A path, as every link to it here.
@@ -1644,16 +1594,21 @@ export function startApp(o: AppOptions): void {
     pageCounts().leave();
     root.inert = true; // Nothing here is pressed any more, the button that came here neither.
     const path = `/${cardPath(shortId)}`;
-    void renewPage(path).then(() => el("a", { attrs: { href: path, rel: "noreferrer" } }).click());
+    void renewPage(path).then(() => follow(path));
   }
 
   /** Everything withdrawn, and the server recorded otherwise than step 5 said: the sentence, what was recorded, then the card's page. */
   function withdrawnOtherwise(view: DoneView): void {
     const { note, record } = recordParts(view);
-    show(
-      view.steps,
-      el("section", { class: "step", attrs: { "data-step": "withdrawn" } }, note, el("h1", {}, COPY.done.withdraw_all), ...record, actionsEnd(primary(COPY.common.next, () => toCardPage(view.shortId)))),
-      view.steps,
+    stepScreen(view.steps, view.steps).draw(
+      <section className="step" data-step="withdrawn">
+        {note}
+        <h1>{COPY.done.withdraw_all}</h1>
+        {record}
+        <Actions end>
+          <Primary onClick={() => toCardPage(view.shortId)}>{COPY.common.next}</Primary>
+        </Actions>
+      </section>,
     );
   }
 
@@ -1776,7 +1731,9 @@ export function startApp(o: AppOptions): void {
     if (shown !== undefined || st.list === null || st.list === "unavailable") return shown;
     const f = st.list.faces.find((x) => x.code === code);
     if (f === undefined) return undefined;
-    const img = el("img", { attrs: { src: f.thumbnail, alt: "" } });
+    const img = new Image();
+    img.src = f.thumbnail;
+    img.alt = "";
     st.thumbnails.set(code, img);
     return img;
   }
@@ -1792,91 +1749,110 @@ export function startApp(o: AppOptions): void {
    * has no code for, or while card-page has not told the face, the small
    * card the page draws itself: asking for the card's own link preview would
    * put the short ID in an address (#736, point 25).
+   *
+   * `view` is what the screen draws; `paint`, called after each draw, puts the image on the canvas. What is on the
+   * canvas is marked on it (data-face, data-drawn) by `paint` alone: React draws the canvas, not those marks.
    */
-  function bigCard(st: Faces): { nodes: HTMLElement[]; render: () => void } {
+  function bigCard(st: Faces): { view: () => ReactNode; paint: () => void } {
     const view = viewOf(st);
-    const canvas = el("canvas", { class: "face-card", attrs: { width: String(IMAGE.width), height: String(IMAGE.height), role: "img", "aria-label": view.said, "data-face-card": "" } });
-    const box = el("div", { class: "face-card-box" }, canvas);
-    const own = certCard(view);
-    const credit = el("p", { class: "face-credit", attrs: { "data-face-credit": "" } });
-    const designerNotice = el("p", { class: "face-credit", attrs: { "data-face-designer-notice": "" } }, COPY.faces.designer_notice);
-    const ctx = canvas.getContext("2d");
+    const at = createRef<HTMLCanvasElement>();
     /** The server's image of the face `code`, unless another face is shown by now. */
-    const draw = (code: string, image: ImageBitmap): void => {
-      if (st.choosing.stopped || canvas.dataset.face !== code || canvas.dataset.drawn === code) return;
-      ctx?.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const lay = (code: string, image: ImageBitmap): void => {
+      const canvas = at.current;
+      if (st.choosing.stopped || canvas === null || canvas.dataset.face !== code || canvas.dataset.drawn === code) return;
+      canvas.getContext("2d")?.drawImage(image, 0, 0, canvas.width, canvas.height);
       canvas.dataset.drawn = code;
     };
     /** Until it comes, or when it does not, the face's thumbnail: never another face's card under this one's name. */
-    const drawMeanwhile = (code: string): void => {
+    const layMeanwhile = (canvas: HTMLCanvasElement, code: string): void => {
+      const ctx = canvas.getContext("2d");
       ctx?.clearRect(0, 0, canvas.width, canvas.height);
       const thumbnail = thumbnailOf(st, code);
       if (ctx === null || thumbnail === undefined) return;
-      const lay = (): void => {
+      const interim = (): void => {
         if (canvas.dataset.face === code && canvas.dataset.drawn !== code) drawInterimCard(ctx, thumbnail);
       };
-      if (isHere(thumbnail)) return lay();
-      thumbnail.decode().then(lay, () => undefined);
+      if (isHere(thumbnail)) return interim();
+      thumbnail.decode().then(interim, () => undefined);
     };
-    const render = (): void => {
-      const code = st.choosing.shown;
-      box.hidden = code === null;
-      own.hidden = code !== null;
-      // What is on the canvas stays as long as the face does.
-      if (canvas.dataset.face !== (code ?? "")) {
-        canvas.dataset.face = code ?? "";
-        // Set once the image of `face` is drawn, or the small card shown in its place (for the tests).
-        delete canvas.dataset.drawn;
-        if (code !== null && !st.drawn.has(code)) drawMeanwhile(code);
-      }
-      if (code === null && st.choosing.current !== undefined) canvas.dataset.drawn = "";
-      if (code !== null && canvas.dataset.drawn !== code) {
-        const image = st.drawn.get(code);
-        if (image !== undefined) draw(code, image);
-        else
-          imageOf(st, code).then(
-            (came) => draw(code, came),
-            () => undefined,
-          );
-      }
-      // The face's name and credit, a full-width space between them, as the card page writes them (proof-page.md, the credit);
-      // none for the face the server draws itself.
-      const f = faceOf(st, code);
-      designerNotice.hidden = listedFace(st, code)?.designerSeesUse !== true;
-      if (f === null) return void replace(credit);
-      replace(credit, el("span", { attrs: { "data-face-name": "" } }, f.name), "\u3000", f.creditUrl ? newTab(f.creditUrl, { "data-face-credit-link": "" }, f.credit) : f.credit);
+    return {
+      view() {
+        const code = st.choosing.shown;
+        const f = faceOf(st, code);
+        return (
+          <>
+            <div className="face-card-box" hidden={code === null}>
+              <canvas ref={at} className="face-card" width={IMAGE.width} height={IMAGE.height} role="img" aria-label={view.said} data-face-card="" />
+            </div>
+            <CertCard view={view} hidden={code !== null} />
+            {/* The face's name and credit, a full-width space between them, as the card page writes them (proof-page.md, the credit); none for the face the server draws itself. */}
+            <p className="face-credit" data-face-credit="">
+              {f === null ? null : (
+                <>
+                  <span data-face-name="">{f.name}</span>
+                  {"\u3000"}
+                  {f.creditUrl ? <NewTab href={f.creditUrl} data-face-credit-link="">{f.credit}</NewTab> : f.credit}
+                </>
+              )}
+            </p>
+            <p className="face-credit" data-face-designer-notice="" hidden={listedFace(st, code)?.designerSeesUse !== true}>{COPY.faces.designer_notice}</p>
+          </>
+        );
+      },
+      paint() {
+        const canvas = at.current;
+        if (canvas === null) return;
+        const code = st.choosing.shown;
+        // What is on the canvas stays as long as the face does.
+        if (canvas.dataset.face !== (code ?? "")) {
+          canvas.dataset.face = code ?? "";
+          // Set once the image of `face` is drawn, or the small card shown in its place (for the tests).
+          delete canvas.dataset.drawn;
+          if (code !== null && !st.drawn.has(code)) layMeanwhile(canvas, code);
+        }
+        if (code === null && st.choosing.current !== undefined) canvas.dataset.drawn = "";
+        if (code !== null && canvas.dataset.drawn !== code) {
+          const image = st.drawn.get(code);
+          if (image !== undefined) lay(code, image);
+          else
+            imageOf(st, code).then(
+              (came) => lay(code, came),
+              () => undefined,
+            );
+        }
+      },
     };
-    return { nodes: [box, own, credit, designerNotice], render };
   }
 
-  /** A face's thumbnail, to press; marked while it is the one shown (markShown). On the page of faces, a small tag on the card's own: faces.in_use. */
-  function thumb(st: Faces, f: FaceItem, onPick: (code: string) => void): HTMLButtonElement {
-    const img = el("img", { attrs: { src: f.thumbnail, alt: "", width: "360", height: "227", loading: "lazy" } });
-    // One that is here already stays the one laid on the card: this one may still be on its way.
-    if (!isHere(st.thumbnails.get(f.code))) st.thumbnails.set(f.code, img);
-    const b = el(
-      "button",
-      { class: "face-thumb", attrs: { type: "button", "data-face": f.code, "aria-label": f.name } },
-      img,
-      el("span", { class: "face-tag", attrs: { "data-face-tag": "" } }),
+  /**
+   * A face's thumbnail, to press; marked while it is the one shown. `inUse` (the page of faces): whether the card has it
+   * as the server has it, with the small tag faces.in_use, told to a screen reader too.
+   */
+  function thumb(st: Faces, f: FaceItem, onPick: (code: string) => void, inUse = false): ReactNode {
+    return (
+      <button key={f.code} type="button" className="face-thumb" data-face={f.code} aria-label={inUse ? `${f.name} ${COPY.faces.in_use}` : f.name} aria-pressed={String(f.code === st.choosing.shown) as "true" | "false"} onClick={() => onPick(f.code)}>
+        <img
+          src={f.thumbnail}
+          alt=""
+          width="360"
+          height="227"
+          loading="lazy"
+          ref={(img) => {
+            // One that is here already stays the one laid on the card: this one may still be on its way.
+            if (img !== null && !isHere(st.thumbnails.get(f.code))) st.thumbnails.set(f.code, img);
+          }}
+        />
+        <span className="face-tag" data-face-tag="">{inUse ? COPY.faces.in_use : ""}</span>
+      </button>
     );
-    b.addEventListener("click", () => onPick(f.code));
-    return b;
   }
 
-  /** Marks the thumbnail of the face shown, of those in `box`. */
-  function markShown(st: Faces, box: HTMLElement): void {
-    for (const b of box.querySelectorAll<HTMLElement>("[data-face]")) b.setAttribute("aria-pressed", String(b.dataset.face === st.choosing.shown));
-  }
-
-  /** The tag faces.in_use on the thumbnail of the card's face as the server has it, of those in `box` (the page of faces), told to a screen reader too. */
-  function markInUse(st: Faces, box: HTMLElement): void {
-    for (const b of box.querySelectorAll<HTMLElement>("[data-face]")) {
-      const inUse = b.dataset.face === st.choosing.current?.code;
-      const name = faceOf(st, b.dataset.face!)!.name;
-      replace(b.querySelector<HTMLElement>("[data-face-tag]")!, inUse ? COPY.faces.in_use : "");
-      b.setAttribute("aria-label", inUse ? `${name} ${COPY.faces.in_use}` : name);
-    }
+  /** What a screen of faces says (under it, why a face is not the card's), and which of its buttons waits for the server (common.working on it). */
+  interface FacesScreen {
+    message: Message | null;
+    at: RefObject<HTMLParagraphElement | null>;
+    working: string | null;
+    draw: () => void;
   }
 
   /**
@@ -1885,43 +1861,46 @@ export function startApp(o: AppOptions): void {
    * the choosing tells this screen what changed, and why the face pressed is
    * not the card's: brought into view, as it comes on its own.
    */
-  function pressesOf(st: Faces, message: MessageArea, redraw: () => void, press: (code: string) => void): (code: string) => void {
-    st.choosing.changed = redraw;
+  function pressesOf(st: Faces, sc: FacesScreen, press: (code: string) => void): (code: string) => void {
+    st.choosing.changed = sc.draw;
     st.choosing.notChosen = (why) => {
-      message.show(why === "expired" ? facesExpired() : faceFailure(why.code, why.requestId));
-      message.node.scrollIntoView({ block: "nearest" });
+      sc.message = why === "expired" ? facesExpired() : faceFailure(why.code, why.requestId);
+      sc.draw();
+      sc.at.current?.scrollIntoView({ block: "nearest" });
     };
     return (code) => {
-      message.show(null);
+      sc.message = null;
       press(code);
+      sc.draw();
     };
   }
 
   /**
    * Waits until the server has the face shown, when it does not yet
    * (FaceChoosing.settle), with nothing on the page to press meanwhile, and
-   * common.working on what was pressed (on the page of faces, opened with
+   * common.working on what was pressed (`key`; on the page of faces, opened with
    * one not sent yet, on its main button). False
    * when the face did not become the card's: the screen says why, the card is
    * as it was, and what was pressed goes on with it when pressed again.
    */
-  async function waitUntilChosen(st: Faces, pressed: HTMLElement, message: MessageArea): Promise<boolean> {
-    message.show(null);
+  async function waitUntilChosen(st: Faces, sc: FacesScreen, key: string, pressed: RefObject<HTMLElement | null>): Promise<boolean> {
+    sc.message = null;
     root.inert = true;
-    const label = [...pressed.childNodes];
-    replace(pressed, COPY.common.working);
+    sc.working = key;
+    sc.draw();
     const ok = await st.choosing.settle();
-    replace(pressed, ...label);
+    sc.working = null;
+    sc.draw();
     root.inert = false;
     // Not scrolled to: the reason it was not chosen is in view.
-    pressed.focus({ preventScroll: true });
+    pressed.current?.focus({ preventScroll: true });
     return ok;
   }
 
   /**
    * A new tab whose page is not known yet, opened now, in the click, which is
    * when a browser lets a page open one: common.working until `go` sends it
-   * to its page, as a link of newTab would (with no Referer, and no way back
+   * to its page, as a link of NewTab would (with no Referer, and no way back
    * to this page). Null when the browser opened none.
    */
   function tabToCome(): { go: (href: string) => void; close: () => void } | null {
@@ -1945,75 +1924,59 @@ export function startApp(o: AppOptions): void {
 
   /**
    * done.share for each platform the card has an account on: a link to the
-   * platform's page to post from, with the card's link as it is drawn now
-   * (`draw`). Pressed before the server has the face shown, it waits for it
+   * platform's page to post from, with the card's link as it is drawn now.
+   * Pressed before the server has the face shown, it waits for it
    * in the tab it opened, so that the preview the platform fetches is the
    * card the cardholder sees; the face not chosen, that tab is closed.
+   * Threads' once card-page said the card is shown (lookupState).
    */
-  function shareButtons(st: Faces, message: MessageArea): { node: HTMLElement; draw: () => void; showAvailable: () => void } {
-    const links = viewOf(st).shares.map((sh) => {
-      // A secondary button: common.next is the screen's one main button (design/DESIGN.md, the buttons).
-      const a = newTab(sh.url, { class: "btn ghost", "data-share": "" }, say(sh.button));
-      const count = SHARE_COUNTS[sh.platform];
-      const pressed = (ev: MouseEvent): void => {
-        // Pressed is counted, not posted: nothing of the platform is read (ADR-0003).
-        if (count !== undefined) pageCounts().action(count);
-        if (st.choosing.settled) return;
-        ev.preventDefault();
-        const tab = tabToCome();
-        void waitUntilChosen(st, a, message).then((ok) => {
-          if (!ok) return tab?.close();
-          draw();
-          if (tab !== null) return tab.go(a.href);
-          // No tab could be opened before its page was known: a link pressed opens one, if the click is not too long ago.
-          // If it is, the link on the page is the right one now, to press again.
-          newTab(a.href, {}, "").click();
-        });
-      };
-      a.addEventListener("click", pressed);
-      // The middle button opens the link too, and is no click.
-      a.addEventListener("auxclick", (e) => e.button === 1 && pressed(e));
-      return { platform: sh.platform, a };
-    });
-    const node = el("div", { class: "share" });
-    const showAvailable = (): void => {
-      const available = links.filter(({ platform }) => platform !== "threads" || st.lookupState === null);
-      replace(node, ...available.map(({ a }) => a));
-      node.hidden = available.length === 0;
+  function shareButtons(st: Faces, sc: FacesScreen): () => ReactNode {
+    const at = new Map(viewOf(st).shares.map((sh) => [sh.platform, createRef<HTMLAnchorElement>()]));
+    const hrefOf = (platform: string): string => viewOf(st).shares.find((sh) => sh.platform === platform)!.url;
+    const pressed = (platform: string, ev: ReactMouseEvent<HTMLAnchorElement>): void => {
+      // Pressed is counted, not posted: nothing of the platform is read (ADR-0003).
+      const count = SHARE_COUNTS[platform];
+      if (count !== undefined) pageCounts().action(count);
+      if (st.choosing.settled) return;
+      ev.preventDefault();
+      const tab = tabToCome();
+      void waitUntilChosen(st, sc, `share:${platform}`, at.get(platform)!).then((ok) => {
+        if (!ok) return tab?.close();
+        if (tab !== null) return tab.go(hrefOf(platform));
+        // No tab could be opened before its page was known: a link pressed opens one, if the click is not too long ago.
+        // If it is, the link on the page is the right one now, to press again.
+        follow(hrefOf(platform), true);
+      });
     };
-    const draw = (): void => {
-      const shares = viewOf(st).shares;
-      for (const { platform, a } of links) a.href = shares.find((sh) => sh.platform === platform)!.url;
+    return () => {
+      const shares = viewOf(st).shares.filter((sh) => sh.platform !== "threads" || st.lookupState === null);
+      return (
+        <div className="share" hidden={shares.length === 0}>
+          {shares.map((sh) => (
+            // A secondary button: common.next is the screen's one main button (design/DESIGN.md, the buttons).
+            <a
+              key={sh.platform}
+              ref={at.get(sh.platform)}
+              href={sh.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={wide(buttonVariants({ variant: "secondary", size: "xl" }))}
+              data-share=""
+              onClick={(ev) => pressed(sh.platform, ev)}
+              // The middle button opens the link too, and is no click.
+              onAuxClick={(ev) => ev.button === 1 && pressed(sh.platform, ev)}
+            >
+              {sc.working === `share:${sh.platform}` ? COPY.common.working : <Say {...sh.button} />}
+            </a>
+          ))}
+        </div>
+      );
     };
-    showAvailable();
-    return { node, draw, showAvailable };
   }
 
   /** Replace the whole result, including the local card, its accessible name and any share URLs. */
   function stoppedCard(page: CardPage, scopedId: string, shortId: string, url: string): void {
-    const display = el("div", { attrs: { "data-display-stop": "", "data-display-ready": "" } });
-    if (page.displayStop === "account_owner") {
-      const words = COPY.display_stop;
-      const feedback = el("p", { class: "small", attrs: { "aria-live": "polite" } });
-      const copy = secondary(COPY.hang.copy, async () => {
-        pageCounts().action("done_copy_link");
-        try {
-          await navigator.clipboard.writeText(url);
-          replace(copy, COPY.done.copied);
-          replace(feedback);
-        } catch {
-          replace(feedback, words.copy_failed);
-        }
-      });
-      copy.dataset.ownerProofCopy = "";
-      replace(display,
-        el("p", { class: "stop" }, words.owner_hidden),
-        el("p", { class: "small" }, words.replacement_card),
-        el("p", { class: "linkbox" }, newTab(url, { class: "id", "data-owner-proof-link": "" }, url)),
-        copy,
-        feedback,
-      );
-    } else if (page.displayStop === "redacted") {
+    if (page.displayStop === "redacted") {
       if (page.switchesLeft !== undefined) return redactedCurrent(scopedId, page.switchesLeft);
       stepScreen(4).draw(
         <AccountsSection state="redacted" mode="open">
@@ -2022,16 +1985,49 @@ export function startApp(o: AppOptions): void {
         </AccountsSection>,
       );
       return;
-    } else if (page.displayStop === "other") {
-      replace(display,
-        el("p", { class: "stop" }, COPY.display_stop.other_hidden),
-        el("p", { class: "small" }, newTab(`${TERMS_HREF}#display`, {}, COPY.display_stop.terms)),
+    }
+    const words = COPY.display_stop;
+    const s = stepScreen(YOUR_CARD_STEP, YOUR_CARD_STEP);
+    let copied = false;
+    let feedback = "";
+    const copy = async (): Promise<void> => {
+      pageCounts().action("done_copy_link");
+      try {
+        await navigator.clipboard.writeText(url);
+        copied = true;
+        feedback = "";
+      } catch {
+        feedback = words.copy_failed;
+      }
+      draw();
+    };
+    function draw(): void {
+      s.draw(
+        <section className="step" data-step="your-card">
+          <h1>{COPY.faces.title}</h1>
+          <div data-display-stop="" data-display-ready="">
+            {page.displayStop === "account_owner" ? (
+              <>
+                <p className="stop">{words.owner_hidden}</p>
+                <p className="small">{words.replacement_card}</p>
+                <p className="linkbox"><NewTab href={url} className="id" data-owner-proof-link="">{url}</NewTab></p>
+                <Secondary onClick={() => void copy()} data-owner-proof-copy="">{copied ? COPY.done.copied : COPY.hang.copy}</Secondary>
+                <p className="small" aria-live="polite">{feedback}</p>
+              </>
+            ) : page.displayStop === "other" ? (
+              <>
+                <p className="stop">{words.other_hidden}</p>
+                <p className="small"><NewTab href={`${TERMS_HREF}#display`}>{words.terms}</NewTab></p>
+              </>
+            ) : null}
+          </div>
+          <Actions end>
+            <Primary onClick={() => toCardPage(shortId)}>{COPY.common.done}</Primary>
+          </Actions>
+        </section>,
       );
     }
-    show(YOUR_CARD_STEP, el("section", { class: "step", attrs: { "data-step": "your-card" } },
-      el("h1", {}, COPY.faces.title), display,
-      actionsEnd(primary(COPY.common.done, () => toCardPage(shortId))),
-    ), YOUR_CARD_STEP);
+    draw();
   }
 
   /**
@@ -2049,91 +2045,108 @@ export function startApp(o: AppOptions): void {
   function yourCard(st: Faces): void {
     const f = COPY.faces;
     const t = COPY.done;
-    const card = bigCard(st);
-    const message = messageArea();
     const view = viewOf(st);
+    const s = stepScreen(YOUR_CARD_STEP, view.steps);
+    const card = bigCard(st);
+    const sc: FacesScreen = { message: null, at: createRef(), working: null, draw };
     const { note, record } = recordParts(view);
-    const facesPart = el("div", { class: "faces", attrs: { "data-faces": "" } });
-    const display = el("div", { attrs: { "aria-live": "polite", "data-display-stop": "" } });
-    display.hidden = true;
-    const share = shareButtons(st, message);
-    const retryDisplay = secondary(COPY.progress.retry, () => {
-      retryDisplay.disabled = true;
+    const shares = shareButtons(st, sc);
+    const nextAt = createRef<HTMLButtonElement>();
+    /** The list of faces as the screen shows it: as it was when the screen came, then once card-page and the list are in. */
+    let list = st.list;
+    /** card-page answered: whether the card is shown is said (display_stop.after_unavailable when it could not be asked). */
+    let displayDrawn = false;
+    let retrying = false;
+    const pick = pressesOf(st, sc, (code) => st.choosing.pick(code));
+
+    const retryDisplay = (): void => {
+      retrying = true;
+      draw();
       void loadCardDisplay(st).then(() => {
-        if (display.isConnected) drawDisplay();
-      }).finally(() => { retryDisplay.disabled = false; });
-    });
-    const drawDisplay = (): void => {
-      share.showAvailable();
-      display.hidden = st.lookupState === null;
-      if (st.lookupState === "unavailable") {
-        replace(display, el("p", { class: "stop" }, COPY.display_stop.after_unavailable), retryDisplay);
-      }
-      display.dataset.displayReady = "";
+        if (s.current) displayDrawn = true;
+      }).finally(() => {
+        retrying = false;
+        draw();
+      });
     };
-    const redraw = (): void => {
-      card.render();
-      share.draw();
-      markShown(st, facesPart);
-    };
-    const pick = pressesOf(st, message, redraw, (code) => st.choosing.pick(code));
-    const change = secondary(f.change, () => facesPage(st));
-    change.dataset.facesChange = "";
-    const drawFaces = (): void => {
-      if (view.hadAccount) {
-        // There from the start; pressed once the page it opens has its faces.
-        change.disabled = st.list === null;
-        return void replace(facesPart, change);
-      }
-      if (st.list === null) return;
-      if (st.list === "unavailable") return void replace(facesPart, el("p", { class: "small", attrs: { "data-faces-unavailable": "" } }, f.unavailable));
-      const list = st.list;
-      const row = list.row.map((code) => list.faces.find((x) => x.code === code)!);
-      replace(
-        facesPart,
-        el("div", { class: "face-head" }, el("h2", {}, f.pick), textButton(f.all, () => facesPage(st))),
-        el("div", { class: "face-row", attrs: { "data-face-row": "" } }, ...row.map((x) => thumb(st, x, (code) => {
-          if (x.designerSeesUse) facesPage(st, { preview: code });
-          else pick(code);
-        }))),
-      );
-    };
-    const next = primary(view.hangs ? COPY.common.next : COPY.common.done, async () => {
+
+    const next = async (): Promise<void> => {
       await st.cardPage;
-      if (st.choosing.pending && !(await waitUntilChosen(st, next, message))) return;
+      if (st.choosing.pending && !(await waitUntilChosen(st, sc, "next", nextAt))) return;
       if (st.choosing.stopped) return;
       if (view.hangs) hangScreen(viewOf(st));
       else toCardPage(st.done.shortId);
+    };
+
+    const faces = (): ReactNode => {
+      // There from the start; pressed once the page it opens has its faces.
+      if (view.hadAccount) return <Secondary onClick={() => facesPage(st)} disabled={list === null} data-faces-change="">{f.change}</Secondary>;
+      if (list === null) return null;
+      if (list === "unavailable") return <p className="small" data-faces-unavailable="">{f.unavailable}</p>;
+      const all = list;
+      return (
+        <>
+          <div className="face-head">
+            <h2>{f.pick}</h2>
+            <TextButton onClick={() => facesPage(st)}>{f.all}</TextButton>
+          </div>
+          <div className="face-row" data-face-row="">
+            {all.row.map((code) => all.faces.find((x) => x.code === code)!).map((x) =>
+              thumb(st, x, (code) => {
+                if (x.designerSeesUse) facesPage(st, { preview: code });
+                else pick(code);
+              }),
+            )}
+          </div>
+        </>
+      );
+    };
+
+    function draw(): void {
+      if (!s.current) return;
+      s.draw(
+        <section className="step" data-step="your-card">
+          {note}
+          {view.kindsUnreadable ? <p className="small" data-kinds-unreadable="">{t.kinds_unreadable}</p> : null}
+          <h1>{f.title}</h1>
+          {card.view()}
+          <div aria-live="polite" data-display-stop="" data-display-ready={displayDrawn ? "" : undefined} hidden={!displayDrawn || st.lookupState === null}>
+            {displayDrawn && st.lookupState === "unavailable" ? (
+              <>
+                <p className="stop">{COPY.display_stop.after_unavailable}</p>
+                <Secondary onClick={retryDisplay} disabled={retrying}>{COPY.progress.retry}</Secondary>
+              </>
+            ) : null}
+          </div>
+          <div className="faces" data-faces="">{faces()}</div>
+          {shares()}
+          {/* The web has no reminder: when to come back, in words. */}
+          <div className="return" data-return="">
+            <h3>{t.return_title}</h3>
+            <p>{t.return_note}</p>
+          </div>
+          {/* With no hang it after this one, the other cards that declare an account are said here. */}
+          {view.hangs ? null : otherCards(view)}
+          {record}
+          <MessageArea m={sc.message} at={sc.at} />
+          <Actions end>
+            <Primary ref={nextAt} onClick={() => void next()}>{sc.working === "next" ? COPY.common.working : view.hangs ? COPY.common.next : COPY.common.done}</Primary>
+          </Actions>
+        </section>,
+      );
+      card.paint();
+    }
+
+    draw();
+    void st.cardPage.then(() => {
+      if (!s.current) return;
+      displayDrawn = true;
+      draw();
     });
-    show(
-      YOUR_CARD_STEP,
-      el(
-        "section",
-        { class: "step", attrs: { "data-step": "your-card" } },
-        note,
-        view.kindsUnreadable ? el("p", { class: "small", attrs: { "data-kinds-unreadable": "" } }, t.kinds_unreadable) : null,
-        el("h1", {}, f.title),
-        ...card.nodes,
-        display,
-        facesPart,
-        share.node,
-        // The web has no reminder: when to come back, in words.
-        el("div", { class: "return", attrs: { "data-return": "" } }, el("h3", {}, t.return_title), el("p", {}, t.return_note)),
-        // With no hang it after this one, the other cards that declare an account are said here.
-        ...(view.hangs ? [] : otherCards(view)),
-        ...record,
-        message.node,
-        actionsEnd(next),
-      ),
-      view.steps,
-    );
-    drawFaces();
-    redraw();
-    void st.cardPage.then(() => { if (display.isConnected) drawDisplay(); });
     Promise.all([st.cardPage, st.listed]).then(() => {
-      if (!next.isConnected) return;
-      drawFaces();
-      redraw();
+      if (!s.current) return;
+      list = st.list;
+      draw();
       if (!view.hadAccount) void drawRow(st);
     });
   }
@@ -2153,104 +2166,109 @@ export function startApp(o: AppOptions): void {
     const list = st.list === null || st.list === "unavailable" ? { faces: [], categories: [], row: [] } : st.list;
     let category = linkedCategory ?? (preview === undefined ? null : categoryOfFace(list, preview)) ?? 0;
     const view = viewOf(st);
-    const { note, record } = linkedCategory === undefined ? { note: null, record: [] } : recordParts(view);
+    const s = stepScreen(YOUR_CARD_STEP, view.steps);
+    const { note, record } = linkedCategory === undefined ? { note: null, record: null } : recordParts(view);
     const card = bigCard(st);
-    const message = messageArea();
-    const tabs = el("div", { class: "face-tabs", attrs: { "data-face-tabs": "" } });
-    const grid = el("div", { class: "face-grid", attrs: { "data-face-grid": "" } });
-    const drawCategory = (): void => {
-      const shown = list.categories[category] ?? list.categories[0];
-      replace(
-        tabs,
-        ...list.categories.map((c, i) => {
-          const b = el("button", { class: "face-tab", attrs: { type: "button", "data-category": c.code, "aria-pressed": String(c === shown) } }, c.name);
-          b.addEventListener("click", () => {
-            category = i;
-            drawCategory();
-          });
-          return b;
-        }),
-      );
-      replace(grid, ...(shown?.faces ?? []).map((code) => thumb(st, list.faces.find((x) => x.code === code)!, pick)));
-      markShown(st, grid);
-      markInUse(st, grid);
-    };
-    const use = primary(f.use, async () => {
-      if (st.choosing.use() && (await waitUntilChosen(st, use, message))) yourCard(st);
+    const sc: FacesScreen = { message: null, at: createRef(), working: null, draw };
+    const useAt = createRef<HTMLButtonElement>();
+    const backAt = createRef<HTMLButtonElement>();
+    const pick = pressesOf(st, sc, (code) => st.choosing.preview(code));
+
+    const use = async (): Promise<void> => {
+      if (st.choosing.use() && (await waitUntilChosen(st, sc, "use", useAt))) yourCard(st);
       // Nothing is previewed any more, and the button cannot be pressed.
-      else back.focus({ preventScroll: true });
-    });
-    const back = secondary(COPY.common.back, () => {
+      else backAt.current?.focus({ preventScroll: true });
+    };
+    const back = (): void => {
       st.choosing.preview(null);
       yourCard(st);
-    });
-    const redraw = (): void => {
-      card.render();
-      markShown(st, grid);
-      markInUse(st, grid);
-      use.disabled = st.choosing.previewed === null;
     };
-    const pick = pressesOf(st, message, redraw, (code) => st.choosing.preview(code));
-    show(
-      YOUR_CARD_STEP,
-      el(
-        "section",
-        { class: "step", attrs: { "data-step": "faces" } },
-        note,
-        linkedCategory !== undefined && view.kindsUnreadable ? el("p", { class: "small", attrs: { "data-kinds-unreadable": "" } }, COPY.done.kinds_unreadable) : null,
-        el("h1", {}, f.page_title),
-        el("div", { class: "face-top" }, ...card.nodes),
-        st.list === "unavailable" ? el("p", { class: "small", attrs: { "data-faces-unavailable": "" } }, f.unavailable) : null,
-        tabs,
-        grid,
-        ...record,
-        message.node,
-        actions(back, use),
-      ),
-      view.steps,
-    );
-    drawCategory();
-    redraw();
-    const ready = st.choosing.pending ? waitUntilChosen(st, use, message) : Promise.resolve(true);
+
+    function draw(): void {
+      if (!s.current) return;
+      const shown = list.categories[category] ?? list.categories[0];
+      s.draw(
+        <section className="step" data-step="faces">
+          {note}
+          {linkedCategory !== undefined && view.kindsUnreadable ? <p className="small" data-kinds-unreadable="">{COPY.done.kinds_unreadable}</p> : null}
+          <h1>{f.page_title}</h1>
+          <div className="face-top">{card.view()}</div>
+          {st.list === "unavailable" ? <p className="small" data-faces-unavailable="">{f.unavailable}</p> : null}
+          <div className="face-tabs" data-face-tabs="">
+            {list.categories.map((c, i) => (
+              <button
+                key={c.code}
+                type="button"
+                className="face-tab"
+                data-category={c.code}
+                aria-pressed={String(c === shown) as "true" | "false"}
+                onClick={() => {
+                  category = i;
+                  draw();
+                }}
+              >
+                {c.name}
+              </button>
+            ))}
+          </div>
+          <div className="face-grid" data-face-grid="">
+            {(shown?.faces ?? []).map((code) => thumb(st, list.faces.find((x) => x.code === code)!, pick, code === st.choosing.current?.code))}
+          </div>
+          {record}
+          <MessageArea m={sc.message} at={sc.at} />
+          <Actions>
+            <Secondary ref={backAt} onClick={back}>{COPY.common.back}</Secondary>
+            <Primary ref={useAt} onClick={() => void use()} disabled={st.choosing.previewed === null}>{sc.working === "use" ? COPY.common.working : f.use}</Primary>
+          </Actions>
+        </section>,
+      );
+      card.paint();
+    }
+
+    draw();
+    const ready = st.choosing.pending ? waitUntilChosen(st, sc, "use", useAt) : Promise.resolve(true);
     if (preview !== undefined) void ready.then(() => {
-      if (use.isConnected) st.choosing.preview(preview);
+      if (s.current) st.choosing.preview(preview);
     });
   }
 
   /** The accounts of the list that other cards declare too, one sentence each. */
-  const otherCards = (view: DoneView): HTMLElement[] => view.otherCards.map((oc) => el("p", { class: "small", attrs: { "data-other-cards": "" } }, say(oc)));
+  const otherCards = (view: DoneView): ReactNode => view.otherCards.map((oc, i) => <p key={i} className="small" data-other-cards=""><Say {...oc} /></p>);
 
   /** What the server recorded is not what step 5 said: the sentence first of all, and the record (only then). */
-  function recordParts(view: DoneView): { note: HTMLElement | null; record: HTMLElement[] } {
+  function recordParts(view: DoneView): { note: ReactNode; record: ReactNode } {
     const t = COPY.done;
-    const note = view.mismatch ? el("p", { class: "stop", attrs: { role: "alert", "data-mismatch-note": "" } }, say(view.mismatch)) : null;
-    if (!view.showRecord) return { note, record: [] };
-    const rows = view.rows.flatMap((r) => [
-      el("dt", { attrs: { "data-done-row": r.platform } }, r.name),
-      el(
-        "dd",
-        { attrs: { "data-done-row": r.platform, ...(r.mismatch ? { "data-mismatch": "" } : {}) } },
-        el("span", { class: r.raw ? "acct raw" : "acct" }, r.account),
-        r.kind ? el("span", { class: "kind", attrs: { "data-kind": "" } }, say(r.kind)) : null,
-        r.expected ? el("span", { class: "kind", attrs: { "data-expected": "" } }, say(r.expected)) : null,
-        r.switchUsed ? el("span", { class: "kind", attrs: { "data-switch-used": "" } }, t.mismatch_switch_used) : null,
-        // What the server recorded is not what step 5 said: no sentence in the copy, the code.
-        r.mismatch ? el("code", { class: "kind", attrs: { "data-code": "" } }, "kind_mismatch") : null,
-      ),
-    ]);
+    const note = view.mismatch ? <p className="stop" role="alert" data-mismatch-note=""><Say {...view.mismatch} /></p> : null;
+    if (!view.showRecord) return { note, record: null };
     return {
       note,
-      record: [
-        el("h2", { class: "record-title" }, t.recorded),
-        el(
-          "div",
-          { class: "rec6", attrs: { "data-record": "" } },
-          el("p", {}, el("time", {}, view.date)),
-          view.record ? el("p", {}, say(view.record)) : null,
-          rows.length ? el("dl", { class: "list" }, ...rows) : null,
-          el("p", {}, say(view.shortIdLine)),
-        ),
-      ],
+      record: (
+        <>
+          <h2 className="record-title">{t.recorded}</h2>
+          <div className="rec6" data-record="">
+            <p><time>{view.date}</time></p>
+            {view.record ? <p><Say {...view.record} /></p> : null}
+            {view.rows.length ? (
+              <dl className="list">
+                {view.rows.map((r) => (
+                  <Fragment key={r.platform}>
+                    <dt data-done-row={r.platform}>{r.name}</dt>
+                    <dd data-done-row={r.platform} data-mismatch={r.mismatch ? "" : undefined}>
+                      <span className={r.raw ? "acct raw" : "acct"}>{r.account}</span>
+                      {r.kind ? <span className="kind" data-kind=""><Say {...r.kind} /></span> : null}
+                      {r.expected ? <span className="kind" data-expected=""><Say {...r.expected} /></span> : null}
+                      {r.switchUsed ? <span className="kind" data-switch-used="">{t.mismatch_switch_used}</span> : null}
+                      {/* What the server recorded is not what step 5 said: no sentence in the copy, the code. */}
+                      {r.mismatch ? <code className="kind" data-code="">kind_mismatch</code> : null}
+                    </dd>
+                  </Fragment>
+                ))}
+              </dl>
+            ) : null}
+            <p><Say {...view.shortIdLine} /></p>
+          </div>
+        </>
+      ),
     };
   }
 
@@ -2262,90 +2280,103 @@ export function startApp(o: AppOptions): void {
   function hangScreen(view: DoneView): void {
     const t = COPY.done;
     const h = COPY.hang;
-    const toPage = (): void => toCardPage(view.shortId);
+    const s = stepScreen(HANG_STEP);
+    let copied = false;
     // One main button a screen (design/DESIGN.md): common.done. Copying is the first of the two things, a second button.
-    const copy = secondary(h.copy, () => {
+    const copy = (): void => {
       // Pressed is counted, whether or not the clipboard took it.
       pageCounts().action("done_copy_link");
       // The whole https:// address, so that a profile turns it into a link.
       navigator.clipboard.writeText(view.url).then(
-        () => replace(copy, t.copied),
+        () => {
+          copied = true;
+          draw();
+        },
         () => undefined,
       );
-    });
-    const qr = qrSvg(view.hangUrl);
-    // The link is written beside it, in the other column: the code is not read out.
-    qr.setAttribute("aria-hidden", "true");
-    // The rare cases, under the two things: a withdrawn account's link, the other cards that declare an account.
-    const notes = [
-      view.withdrawnLink ? el("p", { class: "small", attrs: { "data-withdrawn-link": "" } }, t.withdrawn_link) : null,
-      ...otherCards(view),
-    ];
-    const part = (n: number, title: string | DocumentFragment): HTMLElement => el("h4", { class: "hang-part" }, el("span", { class: "n" }, String(n)), title);
-    show(
-      HANG_STEP,
-      el(
-        "section",
-        { class: "step", attrs: { "data-step": "hang" } },
-        el("h1", { class: "hang-title" }, say(view.hangTitle)),
-        el("p", { class: "why", attrs: { "data-why-hang": "" } }, say(view.why)),
-        el(
-          "div",
-          { class: "hang" },
-          el("div", { class: "hang-phone" }, el("h3", {}, t.by_phone), el("div", { class: "qr", attrs: { "data-qr": view.hangUrl } }, qr), el("p", { class: "small" }, t.by_phone_scan)),
-          el(
-            "div",
-            { class: "hang-computer" },
-            el("h3", {}, t.on_computer),
-            el("div", { class: "hang-thing", attrs: { "data-hang-copy": "" } }, part(1, h.copy), el("div", { class: "linkbox" }, el("span", { class: "id", attrs: { "data-link": "" } }, view.link)), copy),
-            el(
-              "div",
-              { class: "hang-thing", attrs: { "data-hang-paste": "" } },
-              part(2, say(view.pasteTitle)),
-              // No demonstration in the card proof's page (it is on the page the QR code opens): the steps in one sentence.
-              el("p", { class: "small", attrs: { "data-paste-steps": "" } }, h.paste_steps),
-              // The short words on the button; a screen reader is told whose profile it opens.
-              ...view.profiles.map((pr) => newTab(pr.url, { class: "btn ghost", "data-profile": "", "aria-label": fill(pr.told.template, pr.told.values) }, say(pr.label))),
-            ),
-          ),
-        ),
-        ...notes,
-        // Nothing checks that the link is on the profile (ADR-0003).
-        actionsEnd(primary(COPY.common.done, toPage)),
-      ),
+    };
+    const part = (n: number, title: ReactNode): ReactNode => (
+      <h4 className="hang-part">
+        <span className="n">{n}</span>
+        {title}
+      </h4>
     );
-  }
-
-  /** The small card the page draws itself: the list after this record and the short ID. */
-  function certCard(view: DoneView): HTMLElement {
-    return el(
-      "div",
-      { class: "cert", attrs: { "data-proof": "" } },
-      el("div", { class: "cert-top" }, logo({ animated: true }), el("span", {}, COPY.done.proof)),
-      ...view.card.map((r) =>
-        el(
-          "p",
-          { class: "cert-row", attrs: { "data-card-row": "" } },
-          r.name === null ? null : el("span", { class: "cert-platform", attrs: { "data-card-platform": "" } }, r.name),
-          el("span", { class: r.raw ? "acct raw" : "acct", attrs: { "data-card-account": "" } }, r.account),
-        ),
-      ),
-      el("p", { class: "cert-id" }, COPY.confirm.short_id_label, " ", sentence(COPY.confirm.short_id, { short_id: view.shortId })),
-    );
+    function draw(): void {
+      s.draw(
+        <section className="step" data-step="hang">
+          <h1 className="hang-title"><Say {...view.hangTitle} /></h1>
+          <p className="why" data-why-hang=""><Say {...view.why} /></p>
+          <div className="hang">
+            <div className="hang-phone">
+              <h3>{t.by_phone}</h3>
+              {/* The link is written beside it, in the other column: the code is not read out (Qr). */}
+              <div className="qr" data-qr={view.hangUrl}><Qr text={view.hangUrl} /></div>
+              <p className="small">{t.by_phone_scan}</p>
+            </div>
+            <div className="hang-computer">
+              <h3>{t.on_computer}</h3>
+              <div className="hang-thing" data-hang-copy="">
+                {part(1, h.copy)}
+                <div className="linkbox"><span className="id" data-link="">{view.link}</span></div>
+                <Secondary onClick={copy}>{copied ? t.copied : h.copy}</Secondary>
+              </div>
+              <div className="hang-thing" data-hang-paste="">
+                {part(2, <Say {...view.pasteTitle} />)}
+                {/* No demonstration in the card proof's page (it is on the page the QR code opens): the steps in one sentence. */}
+                <p className="small" data-paste-steps="">{h.paste_steps}</p>
+                {/* The short words on the button; a screen reader is told whose profile it opens. */}
+                {view.profiles.map((pr, i) => (
+                  <ButtonLink key={i} href={pr.url} secondary newTab data-profile="" aria-label={fill(pr.told.template, pr.told.values)}><Say {...pr.label} /></ButtonLink>
+                ))}
+              </div>
+            </div>
+          </div>
+          {/* The rare cases, under the two things: a withdrawn account's link, the other cards that declare an account. */}
+          {view.withdrawnLink ? <p className="small" data-withdrawn-link="">{t.withdrawn_link}</p> : null}
+          {otherCards(view)}
+          {/* Nothing checks that the link is on the profile (ADR-0003). */}
+          <Actions end>
+            <Primary onClick={() => toCardPage(view.shortId)}>{COPY.common.done}</Primary>
+          </Actions>
+        </section>,
+      );
+    }
+    draw();
   }
 
   if (o.mobile) {
     const c = COPY.choose;
     const link = o.appLink;
-    putUp(true, el(
-      "section",
-      { class: "step", attrs: { "data-step": "mobile" } },
-      el("h1", {}, link === null ? c.mobile_reader_title : c.mobile_title),
-      link === null ? null : el("a", { class: "btn", attrs: { href: link, "data-app-link": "" } }, c.use_app),
-      el("p", { class: "lead" }, say(chooseView().readerOnComputer)),
-    ));
+    open(true).draw(
+      <section className="step" data-step="mobile">
+        <h1>{link === null ? c.mobile_reader_title : c.mobile_title}</h1>
+        {link === null ? null : <ButtonLink href={link} data-app-link="">{c.use_app}</ButtonLink>}
+        <p className="lead"><Say {...chooseView().readerOnComputer} /></p>
+      </section>,
+    );
     return;
   }
   if (o.appLink === null) before();
   else chooseWay(o.appLink);
+}
+
+/** The small card the page draws itself: the list after this record and the short ID. */
+function CertCard({ view, hidden }: { view: DoneView; hidden: boolean }): ReactNode {
+  return (
+    <div className="cert" data-proof="" hidden={hidden}>
+      <div className="cert-top">
+        <Logo animated />
+        <span>{COPY.done.proof}</span>
+      </div>
+      {view.card.map((r, i) => (
+        <p key={i} className="cert-row" data-card-row="">
+          {r.name === null ? null : <span className="cert-platform" data-card-platform="">{r.name}</span>}
+          <span className={r.raw ? "acct raw" : "acct"} data-card-account="">{r.account}</span>
+        </p>
+      ))}
+      <p className="cert-id">
+        {COPY.confirm.short_id_label}{" "}<Say template={COPY.confirm.short_id} values={{ short_id: view.shortId }} />
+      </p>
+    </div>
+  );
 }
