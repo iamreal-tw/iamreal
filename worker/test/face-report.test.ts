@@ -3,6 +3,7 @@ import { after, before, test } from "node:test";
 import { ADMIN, type SigningKey, accessJwt, certsOf, maintainerClaims, serviceTokenClaims, signingKey } from "./access.ts";
 import { block, unescapeHtml } from "./copy.ts";
 import { darkPicture } from "./face-pictures.ts";
+import { drawn } from "./feedback-workspace.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { START } from "./records.ts";
 
@@ -77,7 +78,7 @@ test("a maintainer can recognize a resend and mark it after checking the current
   const first = await report(message);
   const again = await report(message);
   assert.notEqual(again, first);
-  const detail = await (await admin(again, maintainer)).text();
+  const detail = await drawn(await (await admin(again, maintainer)).text());
   assert.ok(detail.includes(`<h2>${panel}</h2>`));
   assert.match(detail, /href="https:\/\/test\.iamreal\.tw\/faces\/black-bear"[^>]*>台灣黑熊<\/a>/);
   assert.ok(detail.includes(listed!));
@@ -87,7 +88,7 @@ test("a maintainer can recognize a resend and mark it after checking the current
 
   const marked = await admin(`${again}/state`, maintainer, "show=all&state=wontfix");
   assert.equal(marked.status, 303);
-  assert.match(await (await admin(again, maintainer)).text(), /name="state" value="wontfix" checked/);
+  assert.match(await drawn(await (await admin(again, maintainer)).text()), /role="radio" aria-checked="true"[^>]* value="wontfix"/);
   assert.doesNotMatch(await (await worker.fetch(FACE)).text(), /假檢舉/);
   assert.equal((await worker.fetch(again)).status, 404);
   assert.equal((await admin("/admin/faces/black-bear/unlist", serviceToken, "reason=request")).status, 403);
@@ -98,7 +99,7 @@ test("a maintainer can recognize a resend and mark it after checking the current
   assert.ok(!Object.hasOwn(ai, "report"));
 
   assert.equal(await worker.faces.unlist("black-bear"), "done");
-  assert.ok((await (await admin(again, maintainer)).text()).includes(unlisted!));
+  assert.ok((await drawn(await (await admin(again, maintainer)).text())).includes(unlisted!));
   const face = await (await worker.fetch(FACE)).text();
   const [publicUnlisted] = block("face-page.md", "已下架");
   assert.ok(face.includes(publicUnlisted!));
@@ -107,10 +108,10 @@ test("a maintainer can recognize a resend and mark it after checking the current
 
 test("an unknown face has a status and a foreign link remains plain feedback text", async () => {
   const absent = await report(`${SITE}/faces/missing\n\n假檢舉`);
-  assert.ok((await (await admin(absent, maintainer)).text()).includes(missing!));
+  assert.ok((await drawn(await (await admin(absent, maintainer)).text())).includes(missing!));
   for (const url of [`${SITE}.example.com${FACE}`, `${SITE}${FACE}?private=alice`, `https://test.iamreal.tw@other.example${FACE}`, `${SITE}/faces/island`, `${SITE}/faces/toolong-code`]) {
     const foreign = await report(`${url}\n\n假檢舉`);
-    const detail = await (await admin(foreign, maintainer)).text();
+    const detail = await drawn(await (await admin(foreign, maintainer)).text());
     assert.ok(detail.includes(url));
     assert.ok(!detail.includes(`href="${url}"`));
     assert.ok(!detail.includes(panel!));
@@ -126,9 +127,9 @@ test("a report still resolves by code after the work is renamed", async () => {
     assert.ok(receipt);
     // This base has no rename action. Keep the same receipt across the two versions of the face.
     await prior.putInConnectionLogBucket(receipt.key, receipt.text);
-    const before = await (await admin(path, maintainer, undefined, prior)).text();
+    const before = await drawn(await (await admin(path, maintainer, undefined, prior)).text());
     assert.ok(before.includes(`href="${SITE}${FACE}" rel="noreferrer">黑熊</a>`));
-    const after = await (await admin(path, maintainer)).text();
+    const after = await drawn(await (await admin(path, maintainer)).text());
     assert.ok(after.includes(`href="${SITE}${FACE}" rel="noreferrer">台灣黑熊</a>`));
   } finally {
     await prior.close();
@@ -141,7 +142,7 @@ test("a problem with card proof settings does not block existing feedback", asyn
   try {
     const response = await admin(path, maintainer);
     assert.equal(response.status, 200);
-    assert.match(await response.text(), /一般回饋/);
+    assert.match(await drawn(await response.text()), /一般回饋/);
   } finally {
     await worker.setSettings({});
   }
@@ -153,19 +154,19 @@ test("maintainers can review older matches beyond the newest batch", async () =>
   await worker.setClock(new Date(START.getTime() + 1000));
   for (let i = 0; i < 20; i++) await report(`其他回饋 ${i + 1}`);
   const current = await report(`${link}\n\n另一則假檢舉`);
-  const firstPage = await (await admin(current, maintainer)).text();
+  const firstPage = await drawn(await (await admin(current, maintainer)).text());
   assert.ok(firstPage.includes(noMatch!));
   assert.ok(!firstPage.includes(`href="${older}?show=all"`));
   const olderPage = /href="([^"]+#face-report)">([^<]+)<\/a>/.exec(firstPage);
   assert.equal(olderPage?.[2], lookBack);
-  const next = await (await admin(unescapeHtml(olderPage![1]!), maintainer)).text();
+  const next = await drawn(await (await admin(unescapeHtml(olderPage![1]!), maintainer)).text());
   assert.ok(next.includes(related!));
   assert.ok(next.includes(`href="${older}?show=all"`));
   assert.doesNotMatch(next.slice(next.indexOf('id="face-report"')), /其他回饋 1/);
 
   await worker.faces.overload(true);
   try {
-    const detail = await (await admin(current, maintainer)).text();
+    const detail = await drawn(await (await admin(current, maintainer)).text());
     assert.ok(detail.includes(unavailable!));
     assert.ok(!detail.includes(unlisted!));
   } finally {
@@ -175,12 +176,12 @@ test("maintainers can review older matches beyond the newest batch", async () =>
   await worker.failConnectionLog("feedback-list");
   try {
     const response = await admin(current, maintainer);
-    const detail = await response.text();
+    const detail = await drawn(await response.text());
     assert.equal(response.status, 200, detail);
     assert.ok(detail.includes(unreadableRelated!));
     assert.ok(detail.includes(`href="${current}#face-report">${block("admin.md", "回饋清單與逐筆處理")[6]}</a>`));
   } finally {
     await worker.failConnectionLog(false);
   }
-  assert.ok((await (await admin(current, maintainer)).text()).includes(noMatch!));
+  assert.ok((await drawn(await (await admin(current, maintainer)).text())).includes(noMatch!));
 });
