@@ -161,7 +161,7 @@ final class KeptProofs {
     /// Written (nil: deleted) even when it is what is in memory, so that one a failed write left behind is written again.
     /// True when the file holds it after: read back, as a failed write or deletion leaves the one before (#1299).
     @discardableResult
-    private func keep(_ proof: KeptProof?) -> Bool {
+    private func write(_ proof: KeptProof?) -> Bool {
         let differs = proof != self.proof
         self.proof = proof
         if let proof { store.save(proof) } else { store.forget() }
@@ -188,7 +188,7 @@ final class KeptProofs {
     func dropPermit(_ permit: KeptProof.Permit) {
         guard var now = proof, now.facePermit?.text == permit.text else { return }
         now.facePermit = nil
-        keep(now)
+        write(now)
     }
 
     /// Nothing of it is left on the phone (設定, 讓這支手機忘記這張島民證明). False when the file could not be deleted:
@@ -203,7 +203,7 @@ final class KeptProofs {
         }
         redactedName = nil
         answeredDisplay = asked
-        keep(nil)
+        write(nil)
         setDisplay(nil)
         return true
     }
@@ -219,7 +219,7 @@ final class KeptProofs {
         now.cardImageVersion = version
         now.cardImage = image
         now.cardImageOf = image == nil ? nil : version
-        keep(now)
+        write(now)
     }
 
     /// A card proof was done on this phone: its card page is kept, in the
@@ -243,7 +243,7 @@ final class KeptProofs {
         if backend != nil { setDisplay(.pending) }
         // The same card again: its image stays until the new one comes.
         let before = proof.flatMap { $0.shortID == done.shortID && $0.ordinal == done.answer.ordinal ? $0 : nil }
-        keep(KeptProof(
+        write(KeptProof(
             shortID: done.shortID,
             platform: platform.id,
             account: account.username,
@@ -305,7 +305,7 @@ final class KeptProofs {
                 else { return }
                 now.cardImage = image
                 now.cardImageOf = kept.cardImageVersion
-                keep(now)
+                write(now)
             }
         }
         func acceptDisplay(_ display: ProofDisplay?) {
@@ -371,7 +371,7 @@ final class KeptProofs {
             now.cardImageOf = card.cardImageVersion
         }
         answered = turn
-        guard keep(now) else {
+        guard write(now) else {
             if answeredDisplay == turn { setDisplay(.unavailable) }
             return .failed
         }
@@ -416,7 +416,7 @@ final class KeptProofs {
         setDisplay(card.display)
         // Not in the file (a failed atomic replacement may have left the old one), the old file
         // goes, so that the app opened offline shows neither name nor image (#1305).
-        let saved = keep(hidden)
+        let saved = write(hidden)
         if !saved { store.forget() }
         cleanupPending = !saved
         return saved

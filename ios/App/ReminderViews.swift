@@ -246,8 +246,6 @@ struct SettingsView: View {
     var unscrolled = false
     /// 讓這支手機忘記這張島民證明 was pressed: its question is up.
     @State private var asking = false
-    /// The file could not be deleted: the question is up again, saying so.
-    @State private var forgetFailed = false
 
     var body: some View {
         let screen = pages.settings
@@ -280,17 +278,12 @@ struct SettingsView: View {
                 chevronRow(proof.switchAccount, note: proof.switchAccountNow) { pages.changeKeptProof(.switchAccount) }
                 chevronRow(proof.newCard, note: proof.newCardMeans) { pages.newCard() }
                 chevronRow(proof.withdraw, note: proof.withdrawMeans) { pages.changeKeptProof(.withdraw) }
-                chevronRow(proof.forget) { forgetFailed = false; asking = true }
+                chevronRow(proof.forget, note: proof.forgetFailed) { asking = true }
                     .alert(proof.forgetAsk, isPresented: $asking) {
-                        SwiftUI.Button(proof.forgetConfirm, role: .destructive) {
-                            guard !pages.forgetKeptProof() else { return }
-                            forgetFailed = true
-                            // Up again once this one is gone.
-                            DispatchQueue.main.async { asking = true }
-                        }
+                        SwiftUI.Button(proof.forgetConfirm, role: .destructive) { pages.forgetKeptProof() }
                         SwiftUI.Button(proof.forgetCancel, role: .cancel) {}
                     } message: {
-                        Text(forgetFailed ? proof.forgetFailed : proof.forgetWhat)
+                        Text(proof.forgetWhat)
                     }
             }
 

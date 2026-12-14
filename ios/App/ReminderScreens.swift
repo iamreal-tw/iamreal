@@ -111,10 +111,11 @@ struct SettingsScreen: Equatable {
         /// Under it, what it does.
         var withdrawMeans: String
         var forget: String
-        /// What forgetting asks before it does: the question, what it does (or, asked again, that it failed), the two answers.
+        /// Under it, once forgetting could not delete the file: that it is to be done again (#1299).
+        var forgetFailed: String?
+        /// What forgetting asks before it does: the question, what it does, the two answers.
         var forgetAsk: String
         var forgetWhat: String
-        var forgetFailed: String
         var forgetConfirm: String
         var forgetCancel: String
     }
@@ -194,8 +195,9 @@ struct ReminderScreens {
         day.map { appCopy("reminder.expires", ["valid_until": $0.iso]) }
     }
 
-    /// `version`: of this app; `kept`: the island proof the phone keeps, if any.
-    func settings(version: String, kept: KeptProof? = nil) -> SettingsScreen {
+    /// `version`: of this app; `kept`: the island proof the phone keeps, if any; `forgetFailed`: the last forgetting of it
+    /// could not delete it.
+    func settings(version: String, kept: KeptProof? = nil, forgetFailed: Bool = false) -> SettingsScreen {
         var proof: SettingsScreen.Proof?
         if let kept {
             let account = Platform.handle(kept.platform, kept.account)
@@ -208,9 +210,9 @@ struct ReminderScreens {
                 withdraw: kept.hiddenBy != nil ? Copy.bundled()("confirm.button_withdraw_all") : appCopy("settings.withdraw", ["account": account]),
                 withdrawMeans: appCopy("settings.withdraw_means"),
                 forget: appCopy("settings.forget"),
+                forgetFailed: forgetFailed ? appCopy("settings.forget_failed") : nil,
                 forgetAsk: appCopy("settings.forget_title"),
                 forgetWhat: appCopy("settings.forget_body"),
-                forgetFailed: appCopy("settings.forget_failed"),
                 forgetConfirm: appCopy("settings.forget_confirm"),
                 forgetCancel: appCopy("settings.forget_cancel"))
         }

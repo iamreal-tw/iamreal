@@ -1387,7 +1387,7 @@ final class ScreensTests: XCTestCase {
         XCTAssertEqual(shown, 1, "nor an old card")
     }
 
-    /// #1299: forgetting that could not delete the file says so, and the rows stay to forget it again.
+    /// #1299: forgetting that could not delete the file says so under its row, which stays to forget it again.
     func testForgettingFromTheSettingsThatFailsSaysSoAndStaysToTryAgain() throws {
         let store = FailingKeptProofStore(try Self.keptAlice())
         store.deletesFail = true
@@ -1396,10 +1396,14 @@ final class ScreensTests: XCTestCase {
             reminders: Reminders(store: MemoryReminderStore(), notifier: FakeNotifier()), appCopy: appCopy, serviceName: copy("common.service_name"),
             site: URL(string: "https://iamreal.tw")!, version: "dev", open: { _ in }, kept: kept))
         pages.openSettings()
-        XCTAssertEqual(pages.settings.proof?.forgetFailed, appCopy("settings.forget_failed"))
+        XCTAssertNil(pages.settings.proof?.forgetFailed)
         XCTAssertFalse(pages.forgetKeptProof())
-        XCTAssertNotNil(pages.settings.proof)
+        XCTAssertEqual(pages.settings.proof?.forgetFailed, appCopy("settings.forget_failed"))
         XCTAssertNotNil(store.proof)
+        // Opened again: asked anew.
+        pages.openSettings()
+        XCTAssertNil(pages.settings.proof?.forgetFailed)
+        XCTAssertFalse(pages.forgetKeptProof())
         store.deletesFail = false
         XCTAssertTrue(pages.forgetKeptProof())
         XCTAssertNil(pages.settings.proof)
