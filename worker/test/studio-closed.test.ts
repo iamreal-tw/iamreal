@@ -31,7 +31,7 @@ async function listed(code: string, owner = designer): Promise<void> {
   const light = pictures.size % 2 === 1;
   const picture = light ? await lightPicture() : await darkPicture();
   const receipt = await worker.faces.listForStudio({
-    id: idOf(code), code, designer: owner, threads: owner === designer ? "alice" : "bob", name: "黑熊", series: null, categories: ["animals"],
+    id: idOf(code), code, designer: owner, threads: owner === designer ? "alice" : "bob", name: "黑熊", categories: ["animals"],
     terms: REVIEW_TERMS_SHA256, picture, ink: light ? "dark" : "light", shade: light ? "none" : "standard",
   });
   assert.equal(receipt.came, "listed", code);

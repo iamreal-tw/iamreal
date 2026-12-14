@@ -60,7 +60,6 @@ export interface Stored {
   readonly unresolved_threads: Record<string, unknown>[];
   readonly publications: Record<string, unknown>[];
   readonly works: Record<string, unknown>[];
-  readonly series: Record<string, unknown>[];
   /** Each part's `bytes` as base64. */
   readonly pictures: Record<string, unknown>[];
 }

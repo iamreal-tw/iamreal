@@ -19,9 +19,9 @@
 
 格式在 [`docs/api/card-proof.md`](../../docs/api/card-proof.md)（`faces/index.jsonl`、`GET /api/v1/faces`），決定在 ADR-0043「設計師和系列」，設計師編號怎麼產生在 `studio/README.md`「設計師編號」；現在做的事在 [`src/faces.ts`](../src/faces.ts)，測試在 [`test/face-designers.test.ts`](../test/face-designers.test.ts)。
 
-- 預設的送審流程中，設計師不能更改已上架作品的系列。開啟自行發布後，設計師可整理自己在架作品的系列。重算時依公開清單的行序讀取 `series` 和 `update`，復架時仍沿用最新的分組
+- 重算時依公開清單的行序讀取 `series` 和 `update`，復架時仍沿用最新的分組
 
-島民證明提供的系列在管理後台的「分類和排列」頁建立；管理後台上架的表單可以選系列，`designer` 固定是 `official`。設計師的系列在第一件作品上架或把已上架的作品加入新系列時公開。開啟自行發布後，設計師可從在架作品替自己的系列改名。
+系列由島民證明提供，在管理後台的「分類和排列」頁建立和改名；管理後台上架的表單可以選系列，`designer` 固定是 `official`。設計師上架的卡面，`series` 是 `null`。
 
 做不到的事：已經上架的卡面，事後無法移除它們彼此的關聯（同一個設計師編號）；只能下架，而下架之後清單檔裡那一行還在。
 

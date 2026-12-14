@@ -10,13 +10,13 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { displayStopsOf } from "./display-stops.ts";
 import { keepReviewCounts } from "./admin/review-counts.ts";
-import { isCode, isWords, NAME_MOST, SERIES_NAME_MOST, isSeriesCode, isFaceCode, isThreadsUsername } from "./face-list.ts";
+import { isCode, isWords, NAME_MOST, isFaceCode, isThreadsUsername } from "./face-list.ts";
 import { isDesigner, OFFICIAL } from "./generated-id.ts";
 import { facesOf, listStudioWork } from "./faces.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { publicationEdition, REVIEW_TERMS_SHA256 } from "./studio-listing.ts";
 import type { OfferingChange, OfferingStatus } from "./studio-listing.ts";
-import type { AskedByStudio, Organize, SeriesResult, TopicChange, TopicResult, Rename, RenameStatus, DesignerThreadsChange, FaceProof, FaceUsage, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, ReviewCounts, StudioListing, StudioWork, Topic } from "./studio-listing.ts";
+import type { AskedByStudio, TopicChange, TopicResult, Rename, RenameStatus, DesignerThreadsChange, FaceProof, FaceUsage, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, ReviewCounts, StudioListing, StudioWork, Topic } from "./studio-listing.ts";
 
 function validOperation(query: PublicationQuery): boolean {
   const id = (value: unknown) => typeof value === "string" && /^[0-9a-f]{32}$/.test(value);
@@ -24,7 +24,7 @@ function validOperation(query: PublicationQuery): boolean {
     && Number.isSafeInteger(query.revision) && query.revision > 0;
 }
 
-function validOperationOnFace(query: Organize | Rename | OfferingChange, extra: string[] = []): boolean {
+function validOperationOnFace(query: Rename | OfferingChange, extra: string[] = []): boolean {
   return !!query && isDesigner(query.designer) && query.designer !== OFFICIAL && isFaceCode(query.code)
     && Number.isSafeInteger(query.version) && query.version > 0
     && typeof query.operation === "string" && /^[0-9a-f]{64}$/.test(query.operation)
@@ -33,17 +33,6 @@ function validOperationOnFace(query: Organize | Rename | OfferingChange, extra: 
 
 function validOfferingChange(query: OfferingChange): boolean {
   return validOperationOnFace(query, ["action"]) && (query.action === "stop" || query.action === "resume");
-}
-
-function validSeriesEdit(query: Organize): boolean {
-  if (!validOperationOnFace(query, ["change"])) return false;
-  const { change } = query;
-  if (!change || typeof change !== "object") return false;
-  const keys = Object.keys(change).sort().join(",");
-  if (change.kind === "move") return keys === "kind,series" && (change.series === null || isSeriesCode(change.series));
-  if (!isWords(change.name, SERIES_NAME_MOST)) return false;
-  return change.kind === "create" ? keys === "kind,name"
-    : change.kind === "rename" && keys === "kind,name,series" && isSeriesCode(change.series);
 }
 
 function validRename(query: Rename): boolean {
@@ -89,7 +78,9 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
       await faces.finishRefusal({ designer, id, operation, revision });
       return { came: "refused", why: "licence" };
     }
-    if (Object.keys(work).some(key => !["designer", "id", "threads", "name", "series", "categories", "ink", "shade",
+    // An earlier studio's snapshot with a series: works have none (#1697).
+    if ("series" in work) return { came: "refused", why: "series" };
+    if (Object.keys(work).some(key => !["designer", "id", "threads", "name", "categories", "ink", "shade",
       "picture", "operation", "revision", "terms", "rights", "agree"].includes(key))) return { came: "refused", why: "code_taken" };
     return faces.whileListing(designer, id, async () => {
       const result = await listStudioWork(this.env, work);
@@ -102,31 +93,6 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
     if (!validOperation(query)) return { result: "unknown" };
     try {
       return await facesOf(this.env).publicationStatus(query);
-    } catch {
-      return { result: "unavailable" };
-    }
-  }
-
-  /** Only look up series codes already held by this designer's studio. */
-  async seriesNames(designer: string, codes: string[]) {
-    if (!publicationEdition(this.env) || !isDesigner(designer) || designer === OFFICIAL ||
-        !Array.isArray(codes) || !codes.length || !codes.every(code => isSeriesCode(code))) return null;
-    return facesOf(this.env).seriesNames(designer, codes);
-  }
-
-  async organize(query: Organize): Promise<SeriesResult> {
-    if (!publicationEdition(this.env) || !validSeriesEdit(query)) return { result: "refused" };
-    try {
-      return await facesOf(this.env).organize(query);
-    } catch {
-      return { result: "unavailable" };
-    }
-  }
-
-  async organizeStatus(query: Organize): Promise<SeriesResult> {
-    if (!validSeriesEdit(query)) return { result: "refused" };
-    try {
-      return await facesOf(this.env).organizeStatus(query);
     } catch {
       return { result: "unavailable" };
     }

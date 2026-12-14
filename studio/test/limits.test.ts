@@ -85,7 +85,7 @@ describe("the day's limits of mails of a code", () => {
   const LIMITS = { CODES_PER_EMAIL_PER_DAY: "2", CODES_PER_NETWORK_PER_DAY: "3", CODES_PER_DAY: "5" };
   const limited = async (res: Response): Promise<void> => {
     assert.equal(res.status, 429);
-    assert.ok((await res.text()).includes('>今天寄出的驗證碼已達上限，請明天再試。</p>'));
+    assert.ok((await res.text()).includes('>今天寄出的驗證碼已達上限，請明天再試。<'));
   };
 
   test("to one email: whichever network asks, and whether the email has an account or not", async () => {

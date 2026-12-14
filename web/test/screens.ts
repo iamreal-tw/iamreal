@@ -66,7 +66,7 @@ interface Shot {
   readonly name: string;
   readonly path: string;
   readonly widths?: readonly WidthKind[];
-  readonly seriesWidths?: boolean;
+  readonly designerWidths?: boolean;
   readonly faceState?: "listed" | "unlisted";
   /** The demonstration of /hang: as the page opens, at its last frame, or not there because its player is not loaded. */
   readonly demo?: "first-frame" | "last-frame" | "no-player";
@@ -193,16 +193,16 @@ const WORLDS: readonly { readonly make: (tools: Tools) => Promise<unknown>; read
     make: async ({ worker, facePicture, lightFacePicture }) => {
       for (const [i, name] of ["夏夜", "晨光", "午後"].entries()) {
         const result = await worker.faces.listForStudio({
-          id: String(i + 1).repeat(32), name, code: "series-" + i, threads: "alice", designer: "ds-7k2q9fm4",
-          series: i === 2 ? null : { name: "春日" }, categories: ["animals"], terms: REVIEW_TERMS_SHA256, ink: i === 1 ? "dark" : "light",
+          id: String(i + 1).repeat(32), name, code: "alice-" + i, threads: "alice", designer: "ds-7k2q9fm4",
+          categories: ["animals"], terms: REVIEW_TERMS_SHA256, ink: i === 1 ? "dark" : "light",
           shade: i === 2 ? "deep" : "none", picture: await (i === 1 ? lightFacePicture() : facePicture()),
         });
-        if (result.came !== "listed") throw new Error("could not list the example series: " + JSON.stringify(result));
+        if (result.came !== "listed") throw new Error("could not list the example face: " + JSON.stringify(result));
       }
     },
     shots: [
-      { name: "series-designer", path: "/designers/ds-7k2q9fm4", seriesWidths: true },
-      { name: "series-related", path: "/faces/series-0", seriesWidths: true },
+      { name: "designer-works", path: "/designers/ds-7k2q9fm4", designerWidths: true },
+      { name: "designer-related", path: "/faces/alice-0", designerWidths: true },
     ],
   },
   { make: ({ worker }) => worker.overloadProofLog(true), shots: [{ name: "busy", path: PROOF }] },
@@ -212,7 +212,7 @@ const WIDTHS = [["desktop", 1280], ["phone", 390]] as const;
 type WidthKind = (typeof WIDTHS)[number][0];
 
 function shotsAtWidths(shot: Shot): { file: string; width: number; kind: WidthKind }[] {
-  if (shot.seriesWidths) return [1024, 1440, 1920].map(width => ({ file: `${shot.name}-${width}.png`, width, kind: "desktop" }));
+  if (shot.designerWidths) return [1024, 1440, 1920].map(width => ({ file: `${shot.name}-${width}.png`, width, kind: "desktop" }));
   return WIDTHS.filter(([kind]) => shot.widths?.includes(kind) ?? true)
     .map(([kind, width]) => ({ file: `${shot.name}-${kind}.png`, width, kind }));
 }
@@ -243,10 +243,10 @@ async function take(page: Page, url: string, width: number, shot: Shot, kind: Wi
   }
   // Pictures below the window are loaded only when they come near it.
   await page.eval(`document.fonts.ready.then(() => Promise.all([...document.images].map((i) => { i.loading = "eager"; return i.decode(); }))).then(() => true)`);
-  if (shot.seriesWidths) {
-    const selector = shot.name === "series-designer" ? ".designer-works h2" : ".face-related a[href='/faces/series-1'] span";
-    const expected = shot.name === "series-designer" ? "春日" : "晨光";
-    if (await page.text(selector) !== expected) throw new Error("unexpected series grouping on " + shot.name);
+  if (shot.designerWidths) {
+    const shown = await page.eval<string[]>(`[...document.querySelectorAll(".face-related a span")].map((s) => s.textContent)`);
+    const expected = shot.name === "designer-works" ? ["夏夜", "晨光", "午後"] : ["晨光", "午後"];
+    if (JSON.stringify([...shown].sort()) !== JSON.stringify([...expected].sort())) throw new Error(`unexpected faces on ${shot.name}: ${JSON.stringify(shown)}`);
   }
   if (faceState !== undefined) {
     await page.waitFor(`(() => {
