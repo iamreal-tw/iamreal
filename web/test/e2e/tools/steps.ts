@@ -102,10 +102,24 @@ const REACT_STRINGS = `(() => {
     for (const k of Object.keys(v)) if (!LINKS.has(k)) collect(v[k], depth + 1);
   };
   const fibers = [];
-  const walk = (f) => { for (; f; f = f.sibling) { fibers.push(f); if (f.alternate) fibers.push(f.alternate); walk(f.child); } };
+  const walked = new Set();
+  // Each fiber and its other copy, and the fibers a parent still holds after they were taken off the screen (deletions).
+  const walk = (f) => {
+    for (; f && !walked.has(f); f = f.sibling) {
+      walked.add(f);
+      fibers.push(f);
+      if (f.alternate) walk(f.alternate);
+      for (const d of f.deletions ?? []) walk(d);
+      walk(f.child);
+    }
+  };
   const fiberRoot = app[key].stateNode;
   walk(fiberRoot.current);
-  for (const f of fibers) for (const k of ["memoizedProps", "pendingProps", "memoizedState", "updateQueue"]) collect(f[k], 0);
+  for (const f of fibers) {
+    for (const k of ["memoizedProps", "pendingProps", "memoizedState", "updateQueue"]) collect(f[k], 0);
+    // A field React still holds, on the page or not: its value, and what React notes it holds.
+    if (f.stateNode instanceof HTMLInputElement) out.push(f.stateNode.value, f.stateNode._valueTracker?.getValue() ?? "");
+  }
   return out;
 })()`;
 

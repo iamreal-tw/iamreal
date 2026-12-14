@@ -650,6 +650,15 @@ code,
   max-width: 100%;
 }
 
+/* As high as before the fields were design/ui's: the PIN's as a button, an account's 52px. Two classes, to come after design/ui's (ui.css is loaded later). */
+.pinfield .pinbox {
+  min-height: var(--button-height);
+}
+
+.acctrow [data-slot="input-group"] {
+  min-height: 52px;
+}
+
 #pin {
   font: 500 22px/1 var(--font-mono);
   letter-spacing: 0.3em;

@@ -317,12 +317,14 @@ function MessageArea({ m }: { m: Message | null }): ReactNode {
 
 type Press = { onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => void; disabled?: boolean; hidden?: boolean; className?: string; children: ReactNode } & DataAttributes;
 
-/**
- * The buttons of design/ui (Button): the main one raspberry red, the second an ink frame, both as large as the
- * buttons built with DOM calls (.btn: size xl); `wide` takes the row's width on a phone (style.css). A quiet word
- * under the buttons (link), `quiet` for the rows it stands in.
- */
+/** `wide`: a main or second button takes the row's width on a phone (style.css). */
 const wide = (className?: string): string => (className ? `wide ${className}` : "wide");
+
+/*
+ * The buttons of design/ui (Button): the main one raspberry red, the second an ink frame, both as large as the
+ * buttons built with DOM calls (.btn: size xl). A quiet word under the buttons is its link variant, `quiet` for
+ * the rows it stands in.
+ */
 
 /** The main button (primary). */
 function Primary({ className, children, ...props }: Press): ReactNode {
@@ -337,6 +339,12 @@ function Secondary({ className, children, ...props }: Press): ReactNode {
 /** A quiet word under the buttons (textButton). */
 function TextButton({ children, ...props }: Press): ReactNode {
   return <Button type="button" variant="link" size="text" className="quiet" {...props}>{children}</Button>;
+}
+
+/** A link as a main or second button; `newTab` opens it in a new tab (NewTab). */
+function ButtonLink({ href, secondary, newTab, children, ...attrs }: { href: string; secondary?: boolean; newTab?: boolean; children: ReactNode } & DataAttributes): ReactNode {
+  const className = wide(buttonVariants({ variant: secondary ? "secondary" : "default", size: "xl" }));
+  return newTab ? <NewTab href={href} className={className} {...attrs}>{children}</NewTab> : <a className={className} href={href} {...attrs}>{children}</a>;
 }
 
 /** A row of buttons (actions); `end`: with no "back" before them (actionsEnd). */
@@ -532,7 +540,7 @@ export function startApp(o: AppOptions): void {
           </div>
         </div>
         <div className="on-phone" data-way="app">
-          <a className={wide(buttonVariants({ size: "xl" }))} href={link} data-app-link="">{c.use_app}</a>
+          <ButtonLink href={link} data-app-link="">{c.use_app}</ButtonLink>
           <p className="small">{c.no_app}</p>
           <p className="small">
             <Say {...view.readerOnComputer} />
@@ -637,7 +645,7 @@ export function startApp(o: AppOptions): void {
             {faq(
               c.how_to_get,
               c.how_to_get_counter,
-              <NewTab href={FIND_OFFICE_HREF} className={wide(buttonVariants({ variant: "secondary", size: "xl" }))} data-find-office="">{c.find_office}</NewTab>,
+              <ButtonLink href={FIND_OFFICE_HREF} secondary newTab data-find-office="">{c.find_office}</ButtonLink>,
               <NewTab href={MOICA_HREF} data-moica="">{c.how_to_get_moica}</NewTab>,
             )}
           </div>
@@ -669,11 +677,14 @@ export function startApp(o: AppOptions): void {
     let readLabel = c.read_card;
     let readDisabled = false;
     let next: (() => void) | null = null;
+    /** A new button each time it is set to read again or to go on: the focus does not stay on it, so one Enter does not press it. */
+    let readKey = 0;
 
     const idle = (label: string): void => {
       readLabel = label;
       readDisabled = false;
       next = null;
+      readKey++;
     };
     list.render(readItemStates(seen, { running: false, stoppedAt: null }));
     // Before read.read_card is pressed, only what to do and the button: a list of things not started is not there to
@@ -740,6 +751,7 @@ export function startApp(o: AppOptions): void {
             list.render(readItemStates(seen, { running: false, stoppedAt: null, allDone: true }));
             backDisabled = false;
             next = () => pin(f, r.name, o.redactedChoice);
+            readKey++;
             draw();
           }, stopped);
         },
@@ -756,7 +768,7 @@ export function startApp(o: AppOptions): void {
           {list.view(listHidden)}
           <Actions>
             <Secondary onClick={() => before()} disabled={backDisabled}>{COPY.common.back}</Secondary>
-            {next ? <Primary onClick={next}>{COPY.common.next}</Primary> : <Primary onClick={onRead} disabled={readDisabled}>{readLabel}</Primary>}
+            {next ? <Primary key={readKey} onClick={next}>{COPY.common.next}</Primary> : <Primary key={readKey} onClick={onRead} disabled={readDisabled}>{readLabel}</Primary>}
           </Actions>
         </section>,
       );
@@ -810,6 +822,8 @@ export function startApp(o: AppOptions): void {
     let working = false;
     /** progress.retry, in place of confirm: the card signed, and the server is to be asked its state again. */
     let again = false;
+    /** Once the card signed, confirm is not shown again in this step (pressed, the card would sign again). */
+    let confirmHidden = false;
 
     function afterState(status: CardStatus): void {
       if (status.dailyLimit) return accounts(f, status);
@@ -867,6 +881,7 @@ export function startApp(o: AppOptions): void {
         // The card signed; the server said too many people to its state (card-proof.md, step 3): asked again
         // with nothing signed again, so neither the PIN nor the card is needed.
         again = true;
+        confirmHidden = true;
         return void draw();
       }
       // A blocked window leaves the step to be tried again; nothing is resent by itself.
@@ -937,7 +952,7 @@ export function startApp(o: AppOptions): void {
             <div className="go">
               <span className="busy" role="status" data-working="">{working ? <Say {...pinText.signing} /> : null}</span>
               {again ? <Primary onClick={askAgain} data-retry="">{COPY.progress.retry}</Primary> : null}
-              <Primary onClick={onConfirm} disabled={confirmDisabled} hidden={again || undefined}>{c.confirm_card}</Primary>
+              <Primary onClick={onConfirm} disabled={confirmDisabled} hidden={confirmHidden || undefined}>{c.confirm_card}</Primary>
             </div>
           </Actions>
         </section>,
@@ -988,7 +1003,7 @@ export function startApp(o: AppOptions): void {
     drop();
     const a = COPY.accounts;
     const restart = (action: RedactedChoice["action"]) => read({ now: true, redactedChoice: { scopedId, action } });
-    accountsScreen().draw(
+    stepScreen(4).draw(
       <AccountsSection state="redacted" mode="open">
         <h1>{COPY.display_stop.redacted}</h1>
         <p>{switchesLeft ? a.redacted_current : a.redacted_exhausted}</p>
@@ -1042,15 +1057,12 @@ export function startApp(o: AppOptions): void {
         </p>
         <Actions>
           {/* Only for an account on a platform the device knows: nothing to hang when everything was withdrawn today. */}
-          {status.slots.some((sl) => sl.current !== null && sl.row !== null) ? <a className={wide(buttonVariants({ variant: "secondary", size: "xl" }))} href={`/${hangPath(status.shortId)}`} data-hang-again="">{COPY.hang.rehang}</a> : null}
+          {status.slots.some((sl) => sl.current !== null && sl.row !== null) ? <ButtonLink href={`/${hangPath(status.shortId)}`} secondary data-hang-again="">{COPY.hang.rehang}</ButtonLink> : null}
           <Secondary onClick={() => before()}>{COPY.accounts.restart}</Secondary>
         </Actions>
       </>
     );
   };
-
-  /** Step 4's screen, with the line of the steps above it. */
-  const accountsScreen = (): Screen => stepScreen(4);
 
   /** Step 4's section, with its state for the tests. */
   function AccountsSection({ state, mode, children }: { state: string; mode: string; children: ReactNode }): ReactNode {
@@ -1066,7 +1078,7 @@ export function startApp(o: AppOptions): void {
    */
   function declaredScreen(f: CardProofFlow, status: CardStatus, view: DeclaredView): void {
     const a = COPY.accounts;
-    const s = accountsScreen();
+    const s = stepScreen(4);
     let message: Message | null = null;
     const here = (st: CardStatus): void => accounts(f, st);
     const showHere = (_platform: string | null, m: Message): void => {
@@ -1119,8 +1131,8 @@ export function startApp(o: AppOptions): void {
     why: Message | null;
   }
 
-  /** A row with a field (and a preview), its Field in `fields`; or, for a platform the device does not know or on a day with 3 records, the row as it is. */
-  function RowView({ r, value, fields, onEnter, valid }: { r: AccountRowView; value: string; fields: Map<string, Field>; onEnter: () => void; valid: (platform: string) => string | null }): ReactNode {
+  /** A row with a field (and a preview), its Field from `fields`; or, for a platform the device does not know or on a day with 3 records, the row as it is. */
+  function RowView({ r, value, field, onEnter, valid }: { r: AccountRowView; value: string; field: Field | undefined; onEnter: () => void; valid: (platform: string) => string | null }): ReactNode {
     const a = COPY.accounts;
     const lines = (
       <div className="row-lines">
@@ -1137,7 +1149,7 @@ export function startApp(o: AppOptions): void {
         </div>
       );
     }
-    const field = fields.get(r.platform)!;
+    if (!field) throw new Error(`no field for ${r.platform}`);
     return (
       <div className="acctrow" data-row={r.platform}>
         <label className="plat-name" htmlFor={`account-${r.platform}`}>{r.name}</label>
@@ -1221,7 +1233,7 @@ export function startApp(o: AppOptions): void {
    * back to what the card declares.
    */
   function listScreen(f: CardProofFlow, status: CardStatus, view: FillView, o: { typed: Readonly<Record<string, string>> | null; editList: boolean }): void {
-    const s = accountsScreen();
+    const s = stepScreen(4);
     let message: Message | null = null;
     const showMessage = (m: Message | null): void => {
       message = m;
@@ -1256,7 +1268,7 @@ export function startApp(o: AppOptions): void {
             ),
           )}
           <div className="acctlist" data-list="accounts">
-            {view.rows.map((r) => <RowView key={r.platform} r={r} value={o.typed?.[r.platform] ?? r.current} fields={fields} onEnter={next} valid={valid} />)}
+            {view.rows.map((r) => <RowView key={r.platform} r={r} value={o.typed?.[r.platform] ?? r.current} field={fields.get(r.platform)} onEnter={next} valid={valid} />)}
           </div>
           {limit ?? (
             <>
@@ -1287,7 +1299,7 @@ export function startApp(o: AppOptions): void {
   function switchScreen(f: CardProofFlow, status: CardStatus, typed: Readonly<Record<string, string>> | null, back = () => accounts(f, status)): void {
     const a = COPY.accounts;
     const view = switchView(status);
-    const s = accountsScreen();
+    const s = stepScreen(4);
     let message: Message | null = null;
     const showMessage = (m: Message | null): void => {
       message = m;
@@ -1317,7 +1329,7 @@ export function startApp(o: AppOptions): void {
           {row ? <h2 className="switch-title">{a.switch}</h2> : null}
           {row ? (
             <div className="acctlist" data-list="accounts">
-              <RowView r={row} value={typed?.[row.platform] ?? ""} fields={fields} onEnter={next} valid={valid} />
+              <RowView r={row} value={typed?.[row.platform] ?? ""} field={fields.get(row.platform)} onEnter={next} valid={valid} />
             </div>
           ) : null}
           <div className="tips" data-switch-lines="">
@@ -2003,7 +2015,7 @@ export function startApp(o: AppOptions): void {
       );
     } else if (page.displayStop === "redacted") {
       if (page.switchesLeft !== undefined) return redactedCurrent(scopedId, page.switchesLeft);
-      accountsScreen().draw(
+      stepScreen(4).draw(
         <AccountsSection state="redacted" mode="open">
           <h1>{COPY.display_stop.redacted}</h1>
           <Primary onClick={() => read({ now: true })}>{COPY.read.read_again}</Primary>
