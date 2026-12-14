@@ -1,3 +1,9 @@
+import { Alert, AlertDescription } from "iamreal-ui/alert.tsx";
+import { Button } from "iamreal-ui/button.tsx";
+import { Dialog, DialogContent, DialogTitle } from "iamreal-ui/dialog.tsx";
+import { Input } from "iamreal-ui/input.tsx";
+import { Label } from "iamreal-ui/label.tsx";
+import { NativeSelect, NativeSelectOption } from "iamreal-ui/native-select.tsx";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -27,16 +33,30 @@ function useAccounts<T>(query: string) {
 }
 
 function Failure({ message, retry }: { message: string; retry: () => void }) {
-  return <div role="alert" className="failure">
-    <p>{message}</p>
-    <button type="button" onClick={retry}>再試一次</button>
-  </div>;
+  return <Alert className="failure">
+    <AlertDescription>
+      <p>{message}</p>
+      <Button type="button" variant="outline" size="sm" onClick={retry}>再試一次</Button>
+    </AlertDescription>
+  </Alert>;
+}
+
+/** Whether the window is narrow enough that the panel covers the list: then it is a modal dialog. */
+function useNarrow() {
+  const [narrow, setNarrow] = useState(() => matchMedia("(width < 1100px)").matches);
+  useEffect(() => {
+    const query = matchMedia("(width < 1100px)");
+    const change = () => setNarrow(query.matches);
+    query.addEventListener("change", change);
+    return () => query.removeEventListener("change", change);
+  }, []);
+  return narrow;
 }
 
 function Details({ account }: { account: Account }) {
   const { setting, visible } = account;
   return <>
-    <dl className="grid gap-[12px]">
+    <dl className="grid gap-3">
       <div><dt>目前設定</dt><dd>{setting ? scope(setting) : "未設定"}</dd></div>
       {setting?.only && <div><dt>指定的島民編號</dt><dd><code>{setting.only}</code></dd></div>}
       {setting && <div><dt>設定日期</dt><dd><time>{setting.date}</time></dd></div>}
@@ -58,44 +78,35 @@ const environment = document.querySelector(".side .environment")?.textContent;
 function Panel({ username, close, editing }: {
   username: string; close: () => void; editing: Editing;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
+  const narrow = useNarrow();
   const { result, retry } = useAccounts<Account>("?username=" + encodeURIComponent(username));
-  useLayoutEffect(() => {
-    const panel = ref.current!;
-    const narrow = matchMedia("(width < 1100px)");
-    function open() {
-      if (panel.open) panel.close();
-      if (narrow.matches) panel.showModal();
-      else panel.show();
-      title.current!.focus({ preventScroll: true });
-    }
-    open();
-    narrow.addEventListener("change", open);
-    return () => {
-      narrow.removeEventListener("change", open);
-      panel.close();
-    };
-  }, []);
-  return <dialog ref={ref} aria-labelledby="account-title" onCancel={event => { event.preventDefault(); close(); }}
-    onKeyDown={event => { if (event.key === "Escape") { event.preventDefault(); close(); } }}>
-    <header className="flex items-center justify-between gap-[12px]">
-      <div>
-        {environment && <span className="environment">{environment}</span>}
-        <h2 ref={title} id="account-title" tabIndex={-1}>{typeof result === "string" ? username : "@" + result.username}</h2>
+  // Beside the list in a wide window, so that a row can be chosen while it is open; over it, as a modal, in a narrow one.
+  return <Dialog open modal={narrow} onOpenChange={open => { if (!open) close(); }}>
+    <DialogContent id="account-panel" aria-labelledby="account-title" aria-describedby={undefined} showCloseButton={false}
+      onOpenAutoFocus={event => { event.preventDefault(); title.current!.focus({ preventScroll: true }); }}
+      onCloseAutoFocus={event => event.preventDefault()}
+      onInteractOutside={event => event.preventDefault()}
+      ref={panel}>
+      <header className="flex items-center justify-between gap-3">
+        <div>
+          {environment && <span className="environment">{environment}</span>}
+          <DialogTitle ref={title} id="account-title" tabIndex={-1}>{typeof result === "string" ? username : "@" + result.username}</DialogTitle>
+        </div>
+        <Button type="button" variant="outline" size="sm" disabled={editing.busy} onClick={close}>關閉</Button>
+      </header>
+      <div aria-live="polite">
+        {result === "loading" ? <p>讀取中…</p>
+          : result === "invalid" ? <Alert><AlertDescription><p>請檢查 Threads 帳號的格式。</p></AlertDescription></Alert>
+          : result === "failed" ? <Failure message="無法讀取這個帳號的顯示設定和查詢頁列出的島民證明。" retry={() => { title.current!.focus(); retry(); }} />
+          : <OwnerRequest account={result} editing={editing} focus={() => {
+            panel.current!.scrollTop = 0;
+            title.current!.focus({ preventScroll: true });
+          }}>{current => <Details account={current} />}</OwnerRequest>}
       </div>
-      <button type="button" disabled={editing.busy} onClick={close}>關閉</button>
-    </header>
-    <div aria-live="polite">
-      {result === "loading" ? <p>讀取中…</p>
-        : result === "invalid" ? <p role="alert">請檢查 Threads 帳號的格式。</p>
-        : result === "failed" ? <Failure message="無法讀取這個帳號的顯示設定和查詢頁列出的島民證明。" retry={() => { title.current!.focus(); retry(); }} />
-        : <OwnerRequest account={result} editing={editing} focus={() => {
-          ref.current!.scrollTop = 0;
-          title.current!.focus({ preventScroll: true });
-        }}>{current => <Details account={current} />}</OwnerRequest>}
-    </div>
-  </dialog>;
+    </DialogContent>
+  </Dialog>;
 }
 
 function Workspace() {
@@ -135,7 +146,7 @@ function Workspace() {
     select(null);
   }
   return <>
-    <div className="workspace" inert={busy}>
+    <div className={selection ? "workspace beside" : "workspace"} inert={busy}>
       <div className="content">
         <p className="muted">管理後台　/　日常處理</p>
         <h1>帳號顯示管理</h1>
@@ -143,24 +154,24 @@ function Workspace() {
           event.preventDefault();
           open(input.current!.value.trim(), input.current!);
         }}>
-          <label htmlFor="username">Threads 帳號</label>
-          <div className="search flex items-center gap-[8px]">
+          <Label htmlFor="username">Threads 帳號</Label>
+          <div className="search flex items-center gap-2">
             <div className="relative flex-1">
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6"/></svg>
-              <input ref={input} id="username" type="search" required maxLength={31} autoComplete="off" autoCapitalize="off"
+              <Input ref={input} id="username" type="search" required maxLength={31} autoComplete="off" autoCapitalize="off"
                 spellCheck={false} placeholder="例如 @alice" onChange={() => select(null)} />
             </div>
-            <button>搜尋</button>
+            <Button size="sm">搜尋</Button>
           </div>
           <p className="muted">帳號格式正確不代表帳號存在。請在 Threads 核對私訊來自哪個帳號。</p>
         </form>
-        <div className="list-title flex items-center justify-between gap-[8px]">
+        <div className="list-title flex items-center justify-between gap-2">
           <h2 tabIndex={-1} ref={listTitle}>生效中的帳號設定</h2>
-          <select aria-label="顯示範圍" value={filter} onChange={event => { setFilter(event.target.value); select(null); }}>
-            <option value="all">全部範圍</option>
-            <option value="none">全部不顯示</option>
-            <option value="only">只顯示一張</option>
-          </select>
+          <NativeSelect aria-label="顯示範圍" value={filter} onChange={event => { setFilter(event.target.value); select(null); }}>
+            <NativeSelectOption value="all">全部範圍</NativeSelectOption>
+            <NativeSelectOption value="none">全部不顯示</NativeSelectOption>
+            <NativeSelectOption value="only">只顯示一張</NativeSelectOption>
+          </NativeSelect>
         </div>
         <div aria-live="polite">
           {result === "loading" ? <p>讀取中…</p>

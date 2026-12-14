@@ -10,6 +10,7 @@
     "./dialog.tsx": "./src/dialog.tsx",
     "./field.tsx": "./src/field.tsx",
     "./input-group.tsx": "./src/input-group.tsx",
+    "./input.tsx": "./src/input.tsx",
     "./label.tsx": "./src/label.tsx",
     "./native-select.tsx": "./src/native-select.tsx",
     "./radio-group.tsx": "./src/radio-group.tsx",

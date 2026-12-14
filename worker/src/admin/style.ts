@@ -48,6 +48,7 @@ export const ADMIN_CSS = `:root {
   --max-width: 1280px;
   --radius: 4px;
   --min-target: 44px;
+  --button-height: 56px;
   --focus-ring: 3px;
   --tool-size: 14px;
   --tool-size-small: 12px;

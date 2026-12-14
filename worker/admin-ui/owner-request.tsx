@@ -1,3 +1,11 @@
+import { Alert, AlertDescription } from "iamreal-ui/alert.tsx";
+import { Button } from "iamreal-ui/button.tsx";
+import { Checkbox } from "iamreal-ui/checkbox.tsx";
+import { Field, FieldLabel, FieldLegend, FieldSet } from "iamreal-ui/field.tsx";
+import { Input } from "iamreal-ui/input.tsx";
+import { Label } from "iamreal-ui/label.tsx";
+import { RadioGroup, RadioGroupItem } from "iamreal-ui/radio-group.tsx";
+import { Textarea } from "iamreal-ui/textarea.tsx";
 import { useEffect, useState, type ReactNode } from "react";
 import type { Account, Current, Review, Selection, Setting } from "../src/admin/account-lookup.ts";
 
@@ -73,10 +81,10 @@ function Receipt({ review, sent }: { review: Review; sent?: Review }) {
     <p>{pending ? "公開設定檔仍在更新。" : "公開設定檔已更新。"}</p>
     <p className="muted">查詢頁可能因快取而延遲更新，最長 60 秒。</p>
     <a href={url} target="_blank" rel="noreferrer">開啟查詢頁</a>
-    <label htmlFor="reply">回覆私訊</label>
-    <textarea id="reply" readOnly rows={choice === "only" ? 6 : 4} value={reply} />
+    <Label htmlFor="reply">回覆私訊</Label>
+    <Textarea id="reply" readOnly rows={choice === "only" ? 6 : 4} value={reply} />
     <p className="muted">請在 Threads 核對收件帳號後，再貼上回覆內容。</p>
-    <button type="button" onClick={copyReply}>複製回覆</button>
+    <Button type="button" variant="outline" size="sm" onClick={copyReply}>複製回覆</Button>
     <p role="status">{copy}</p>
   </div>;
 }
@@ -229,24 +237,25 @@ export function OwnerRequest({ account, children, editing, focus }: Props) {
   if (receipt) return <Receipt review={receipt} sent={receipt.saved ? undefined : review} />;
   return <>
     {(!choice || unmatched) && children(current)}
-    <fieldset className="edit-choice" disabled={busy || unknown}>
-      <legend>依最新私訊選擇顯示方式</legend>
-      <div className="choices">
-        <label><input type="radio" name="choice" value="none" disabled={current.setting?.only === null}
-          onChange={() => edit({ choice: "none" })} checked={choice === "none"} />全部不顯示</label>
-        <label><input type="radio" name="choice" value="only"
-          onChange={() => edit({ choice: "only", only: "" })} checked={choice === "only"} />只顯示一張</label>
-        <label><input type="radio" name="choice" value="clear" disabled={!current.setting}
-          onChange={() => edit({ choice: "clear" })} checked={choice === "clear"} />恢復顯示</label>
-      </div>
-      {selection?.choice === "only" && <label className="proof">島民證明的連結或島民編號
-        <input autoFocus type="text" name="only" value={selection.only} autoComplete="off" spellCheck={false}
+    <FieldSet className="edit-choice" disabled={busy || unknown}>
+      <FieldLegend>依最新私訊選擇顯示方式</FieldLegend>
+      <RadioGroup className="gap-1" value={choice ?? ""} disabled={busy || unknown}
+        onValueChange={value => edit(value === "only" ? { choice: "only", only: "" } : { choice: value as "none" | "clear" })}>
+        {([["none", "全部不顯示", current.setting?.only === null], ["only", "只顯示一張", false], ["clear", "恢復顯示", !current.setting]] as const).map(([value, name, off]) =>
+          <Field key={value} orientation="horizontal" className="min-h-[34px] max-narrow:min-h-(--min-target)" data-disabled={off}>
+            <RadioGroupItem id={"choice-" + value} value={value} disabled={off} />
+            <FieldLabel htmlFor={"choice-" + value} className="font-normal">{name}</FieldLabel>
+          </Field>)}
+      </RadioGroup>
+      {selection?.choice === "only" && <Field className="proof gap-1.5">
+        <FieldLabel htmlFor="only">島民證明的連結或島民編號</FieldLabel>
+        <Input autoFocus id="only" type="text" name="only" value={selection.only} autoComplete="off" spellCheck={false}
           onChange={event => edit({ choice: "only", only: event.target.value })} />
-      </label>}
-    </fieldset>
-    {notice && <p className="notice" role="alert">{notice}</p>}
-    {unknown ? !busy && review && <button onClick={() => reconcile(review)}>重新查詢</button>
-      : selection && !empty && !review ? notice ? <button onClick={() => edit(selection)}>再試一次</button> : <p>讀取中…</p>
+      </Field>}
+    </FieldSet>
+    {notice && <Alert className="notice"><AlertDescription><p>{notice}</p></AlertDescription></Alert>}
+    {unknown ? !busy && review && <Button variant="outline" size="sm" onClick={() => reconcile(review)}>重新查詢</Button>
+      : selection && !empty && !review ? notice ? <Button variant="outline" size="sm" onClick={() => edit(selection)}>再試一次</Button> : <p>讀取中…</p>
       : review && <>
         {prior && <details open><summary>上次核對的內容</summary><Changes title="送出前的預覽" review={prior} /></details>}
         <Changes review={review} />
@@ -254,9 +263,11 @@ export function OwnerRequest({ account, children, editing, focus }: Props) {
           <p className="muted">公開處置紀錄只列日期、動作和原因類別。</p>
           <p className="muted">{wording[review.choice].publication}</p>
           <div className="confirm">
-            <label><input type="checkbox" disabled={busy} checked={checked} onChange={event => check(event.target.checked)} />
-              我已在 Threads 核對私訊來自 @{username}，且設定符合最新要求。</label>
-            <button type="button" onClick={submit} disabled={busy || !checked}>{busy ? "送出中…" : wording[review.choice].save}</button>
+            <Field orientation="horizontal" className="mb-3 items-start">
+              <Checkbox id="verified" disabled={busy} checked={checked} onCheckedChange={value => check(value === true)} className="mt-0.5" />
+              <FieldLabel htmlFor="verified" className="font-normal leading-normal">我已在 Threads 核對私訊來自 @{username}，且設定符合最新要求。</FieldLabel>
+            </Field>
+            <Button type="button" size="sm" className="w-full" onClick={submit} disabled={busy || !checked}>{busy ? "送出中…" : wording[review.choice].save}</Button>
           </div>
         </>}
       </>}

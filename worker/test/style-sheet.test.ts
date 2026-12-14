@@ -46,7 +46,7 @@ test("the shared components' utilities are regenerated from design/ui", async ()
  */
 export function classesOf(files: readonly string[]): Set<string> {
   return new Set(files.flatMap((f) =>
-    [...readFileSync(f, "utf8").matchAll(/"([^"\n]*)"/g)].map((m) => m[1]!).filter((l) => l.includes(" ")).flatMap((l) => l.split(/\s+/)).filter(Boolean)));
+    [...readFileSync(f, "utf8").matchAll(/"([^"\n]*)"/g)].map((m) => m[1]!).filter((l) => l.includes(" ") && l !== "use client").flatMap((l) => l.split(/\s+/)).filter(Boolean)));
 }
 
 /** The classes of `classes` that `block` has no rule for; a group or a peer only marks an element that other classes ask about, and has none. */
@@ -83,7 +83,9 @@ test("every class the shared components of the admin write has a rule in the adm
 });
 
 test("the admin's utilities take every colour and size from a token or the admin's own sizes, and query only forced colours and the narrow layout", () => {
-  const names = [...ADMIN_UTILITIES.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]!).filter((name) => !name.startsWith("--tw-"));
+  // Tailwind's own --tw- properties, and the theme's values it writes into the block (src/theme.css: --spacing), are set there.
+  const own = new Set([...ADMIN_UTILITIES.matchAll(/(--[a-z0-9-]+)\s*:/g)].map((m) => m[1]!));
+  const names = [...ADMIN_UTILITIES.matchAll(/var\((--[a-z0-9-]+)/g)].map((m) => m[1]!).filter((name) => !name.startsWith("--tw-") && !own.has(name));
   assert.ok(names.includes("--ink") && names.includes("--min-target"), "the check read the block");
   const root = rootValues(withoutComments(ADMIN_CSS));
   for (const name of names) assert.ok((name in tokens || name.startsWith("--tool-")) && root.has(name), `${name} is a token, set in the :root of the admin's sheet`);
