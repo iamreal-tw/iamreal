@@ -16,6 +16,7 @@ import { cardImagePng } from "../../worker/src/pages/card-image.ts";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { confirmRegistration, registrationCode } from "./registration.ts";
 import { STUDIO_ROUTES } from "../src/routes.ts";
+import { WORKS_MOST } from "../src/work.ts";
 import { type Mail, ORIGIN, type TestStudio, VARS, startStudio } from "./harness.ts";
 
 /** Every route of the studio, as `<method> <path>`: the table of src/routes.ts, written out again. */
@@ -302,7 +303,7 @@ test("the guidelines outline links to keyboard-focusable headings for each topic
     ["legibility", "字和記號要看得清楚"],
     ["contrast", "對比"],
     ["appearance", "字色與漸層"],
-    ["review", "送審和審核"],
+    ["review", "送審和審查"],
     ["examples", "正反例"],
     ["templates", "樣板和小卡"],
     ["small-cards", "小卡的兩種顯示方式"],
@@ -315,6 +316,8 @@ test("the guidelines outline links to keyboard-focusable headings for each topic
   assert.match(page, /<table[^>]*>[\s\S]*<th scope="row">伺服器接收的圖檔<\/th><td>2022 × 1276 像素的 PNG，最大 12 MiB<\/td>/);
   // The examples table has two equal columns, without row headers.
   assert.match(page, /<tr><td>老街的招牌是街景的一部分<\/td><td>招牌寫著簡體字<\/td><\/tr>/);
+  // The guidelines state the same limit of unlisted works as the studio enforces.
+  assert.ok(page.includes(`最多有 ${WORKS_MOST} 件還沒上架的作品`));
 });
 
 test("quick start links directly to the six existing template files", async () => {
