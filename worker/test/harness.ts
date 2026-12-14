@@ -205,7 +205,7 @@ export interface TestWorker {
    */
   ringCounts(): Promise<void>;
   /** From now on every write to the bucket that is not public fails (true), a screenshot's only (`images`), listings (`list`), reads (`get`), or none (false). */
-  failConnectionLog(fails: boolean | "images" | "list" | "get"): Promise<void>;
+  failConnectionLog(fails: boolean | "images" | "list" | "get" | "feedback-list"): Promise<void>;
   /**
    * From now on the stand-in for the `send_email` binding of the mail of new
    * feedback throws on every mail (true), or takes each (false), as it does

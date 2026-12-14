@@ -7,8 +7,7 @@
 //
 // Every field of a feedback came from a stranger: each is put in with
 // `html` (pages/html.ts), which escapes it, so a `<script>` in a text shows
-// as the characters it is. There is no script on these pages at all
-// (headers.ts, ADMIN_HEADERS). Address components derived from a feedback
+// as the characters it is. Address components derived from a feedback
 // are limited to its storage name and a validated face code on the configured
 // public site (feedback-store.ts, NAME and reportedFaceCode).
 // A screenshot is an <img> of the admin's own address for it, which answers
@@ -27,8 +26,9 @@ import { type PauseReason, pauseReasonFromSetting } from "../settings.ts";
 import { FEEDBACK_KEPT_DAYS } from "../feedback.ts";
 import { type CardProofs, type Frame, layout, readTime, receivedReviewTime, reviewAddress, reviewCount } from "./frame.ts";
 import { type Glance, type Listed, type Marks, type RelatedReports, STATES, type State, type Stored, receivedOf } from "./feedback-store.ts";
+import { FEEDBACK_COPY as COPY } from "./feedback-copy.ts";
 import { taiwanDate, taiwanTime, taiwanTimeWithZone } from "./time.ts";
-import { type Around, DEFAULT_FILTER, FILTERS, OVERVIEW, STATE_NAMES, type View, feedbackAddress, viewAddress, viewOf } from "./views.ts";
+import { type Around, type FeedbackCursor, DEFAULT_FILTER, FILTERS, OVERVIEW, STATE_NAMES, type View, feedbackAddress, feedbackListAddress, viewAddress, viewOf } from "./views.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -90,7 +90,7 @@ const markedLine = (m: Marked | null): Html =>
 const ROW_STATES = ["wontfix", "pending", "done"] as const satisfies readonly State[];
 
 /** What a form that marks from a list sends of where it is, so that it is led back there. */
-const whereFields = (view: View, after: string | null): Html => html`<input type="hidden" name="show" value="${view.show}">${after === null ? html`` : html`<input type="hidden" name="after" value="${after}">`}`;
+const whereFields = (view: View, cursor: FeedbackCursor | null): Html => html`<input type="hidden" name="show" value="${view.show}">${cursor === null ? html`` : html`<input type="hidden" name="${cursor.field}" value="${cursor.name}">`}`;
 
 /**
  * Feedback as the list and the overview show them, a row each in the order
@@ -98,10 +98,11 @@ const whereFields = (view: View, after: string | null): Html => html`<input type
  * the buttons that mark it; in the list each has a box too, which belongs to
  * the form of `tickedForm`, outside the rows, since a form holds no form.
  */
-function feedbackRows(view: View, after: string | null, items: readonly ListItem[], now: Date): Html {
+function feedbackRows(view: View, cursor: FeedbackCursor | null, items: readonly ListItem[], now: Date, selected?: string): Html {
   if (items.length === 0) return html``;
   const rows = items.map(({ name, marks, screenshots, glance }) => {
     const received = receivedOf(name);
+    const { at, daysLeft } = deletion(received, now);
     const facts = [
       taiwanTime(received),
       ...(glance?.client !== undefined ? [CLIENT_NAMES.get(glance.client) ?? glance.client] : []),
@@ -109,16 +110,16 @@ function feedbackRows(view: View, after: string | null, items: readonly ListItem
       ...(glance?.email === true ? ["有留 email"] : []),
       ...(marks.issues.length > 0 ? [`issue ${marks.issues.map((n) => `#${n}`).join(" ")}`] : []),
       ...(marks.replied ? ["已回覆"] : []),
-      `${untilText(deletion(received, now).daysLeft)}刪除`,
+      at <= now.getTime() ? COPY.expired : `${untilText(daysLeft)}刪除`,
     ];
     const box = view === OVERVIEW ? html`` : html`<label class="tick"><input type="checkbox" form="ticked" name="name" value="${name}"><span class="unseen">勾選 ${taiwanTime(received)} 收到的這一份</span></label>\n`;
     const buttons = ROW_STATES.map((s) => html`<button type="submit" name="state" value="${s}"${marks.state === s ? html` disabled` : html``}>${STATE_NAMES[s]}</button>`);
-    return html`<li>${box}<a class="row" href="${feedbackAddress(name, view)}">
+    return html`<li>${box}<a class="row" href="${feedbackAddress(name, view, cursor)}" data-case="${name}"${name === selected ? html` aria-current="page"` : html``}>
 ${stateLabel(marks.state)}
 ${glance === null ? html`<span class="opening gone">（已經刪除）</span>` : html`<span class="opening">${glance.opening}</span>`}
 <span class="facts">${facts.join(" · ")}</span>
 </a>
-<form class="mark" method="post" action="/admin/feedback/state">${whereFields(view, after)}<input type="hidden" name="name" value="${name}">${buttons}</form></li>`;
+<form class="mark" method="post" action="/admin/feedback/state">${whereFields(view, cursor)}<input type="hidden" name="name" value="${name}">${buttons}</form></li>`;
   });
   return html`<ol class="rows">
 ${rows}
@@ -126,8 +127,8 @@ ${rows}
 }
 
 /** The button that marks every feedback ticked in the list as 不處理. */
-const tickedForm = (view: View, after: string | null): Html =>
-  html`<form id="ticked" method="post" action="/admin/feedback/state">${whereFields(view, after)}<button type="submit" name="state" value="wontfix">把勾選的標成不處理</button></form>`;
+const tickedForm = (view: View, cursor: FeedbackCursor | null): Html =>
+  html`<form id="ticked" method="post" action="/admin/feedback/state">${whereFields(view, cursor)}<button type="submit" name="state" value="wontfix">把勾選的標成不處理</button></form>`;
 
 /** What the overview shows: how many feedback are new and how many are open, the first of the open ones, and the switches that stop taking card proofs. */
 export interface Overview {
@@ -177,28 +178,47 @@ export interface ListShown {
   readonly filter: View;
   /** How many the filter has, on every page of it. */
   readonly total: number;
-  readonly items: readonly ListItem[];
-  /** The name the page starts after, null for the first. */
-  readonly after: string | null;
-  /** The address of the next page, null for none. */
-  readonly next: string | null;
+  readonly items: readonly ListItem[] | null;
+  readonly cursor: FeedbackCursor | null;
+  readonly next: FeedbackCursor | null;
   readonly marked: Marked | null;
 }
 
-/** The list (`GET /admin/feedback`): the feedback of one filter, a page of them, oldest first. */
-export function listPage(frame: Frame, { filter, total, items, after, next, marked }: ListShown, now: Date): string {
-  const filters = FILTERS.map((f) => (f === filter ? html`<strong aria-current="page">${f.name}</strong>` : html`<a href="${viewAddress(f)}">${f.name}</a>`));
-  return layout(
-    "回饋",
-    frame,
-    html`<h1>回饋</h1>
+function listPane({ filter, total, items, cursor, next, marked }: ListShown, now: Date, selected?: string): Html {
+  const address = (view: View, page: FeedbackCursor | null) => selected === undefined ? feedbackListAddress(view, page) : feedbackAddress(selected, view, page);
+  const filters = FILTERS.map(f => f === filter ? html`<strong aria-current="page">${f.name}</strong>` : html`<a href="${address(f, null)}">${f.name}</a>`);
+  return html`<section id="feedback-list" aria-labelledby="feedback-title" data-address="${feedbackListAddress(filter, cursor)}">
+<h1 id="feedback-title" tabindex="-1">回饋</h1>
 <nav class="filters" aria-label="篩選">${filters}</nav>
 ${markedLine(marked)}
-<p class="count">${filter.name}：${total} 份，舊的在前。時間是台灣時間。</p>
-${items.length > 0 ? tickedForm(filter, after) : html``}
-${feedbackRows(filter, after, items, now)}
-${next !== null ? html`<p><a class="next" href="${next}">下一頁</a></p>` : html``}`,
-  );
+${items === null ? html`<p role="alert">${COPY.unreadableList} <a href="${address(filter, cursor)}">${COPY.retry}</a></p>` : html`
+<p class="count">${filter.name}：${total} 份，依收到時間由新到舊排列。時間是台灣時間。</p>
+${items.length > 0 ? tickedForm(filter, cursor) : html``}
+${feedbackRows(filter, cursor, items, now, selected)}
+${cursor !== null || next !== null ? html`<p>${cursor !== null ? html`<a class="next" href="${address(filter, null)}">第一頁</a> ` : html``}${next !== null ? html`<a class="next" href="${address(filter, next)}">下一頁</a>` : html``}</p>` : html``}`}
+</section>`;
+}
+
+function workspace(frame: Frame, list: Html, detail?: Html): string {
+  return layout("回饋", frame, html`<div id="feedback-workspace"${detail === undefined ? html`` : html` class="reading"`}>
+<div id="feedback-notice" aria-live="polite"></div>
+${list}
+${detail ?? html`<section id="feedback-detail"><p class="none">${COPY.emptyDetail}</p></section>`}
+<dialog id="feedback-image" aria-label="截圖"><form method="dialog"><button>${COPY.close}</button></form><div></div></dialog>
+</div>`, html`<link rel="stylesheet" href="/admin/feedback/app.css"><script defer src="/admin/feedback/app.js"></script>`);
+}
+
+/** The list (`GET /admin/feedback`), with no case selected. */
+export function listPage(frame: Frame, list: ListShown, now: Date): string {
+  return workspace(frame, listPane(list, now));
+}
+
+export function feedbackUnavailablePage(frame: Frame, name: string, view: View, list: ListShown, now: Date, reportBefore: string | null): string {
+  return workspace(frame, listPane(list, now, name), html`<section id="feedback-detail" data-name="${name}">
+<a class="back" href="${feedbackListAddress(view, list.cursor)}">${COPY.backToList}</a>
+<p id="feedback-case" tabindex="-1" role="alert">${COPY.unreadableDetail}</p>
+<p><a href="${feedbackAddress(name, view, list.cursor, reportBefore)}">${COPY.retry}</a></p>
+</section>`);
 }
 
 interface FaceReport {
@@ -208,11 +228,12 @@ interface FaceReport {
   readonly related: RelatedReports | null;
 }
 
-function faceReportPanel({ href, face, related }: FaceReport, name: string, view: View): Html {
+function faceReportPanel({ href, face, related }: FaceReport, name: string, view: View, cursor: FeedbackCursor | null, reportBefore: string | null): Html {
   const allFeedback = viewOf("all")!;
   const relatedRows = related?.matches.map(({ name: other, marks, sameMessage }) => html`<li><a href="${feedbackAddress(other, allFeedback)}">${taiwanTimeWithZone(receivedOf(other))} 收到的回饋</a>・${STATE_NAMES[marks.state]}${sameMessage ? "・內文相同" : ""}</li>`) ?? [];
   const before = related?.before ?? null;
-  const next = before === null ? null : `/admin/feedback/${name}?${new URLSearchParams({ show: view.show, "report-before": before })}#face-report`;
+  const next = before === null ? null : `${feedbackAddress(name, view, cursor, before)}#face-report`;
+  const retry = `${feedbackAddress(name, view, cursor, reportBefore)}#face-report`;
   return html`<section class="panel" id="face-report">
 <h2>回饋提到的卡面</h2>
 ${face === undefined ? html`<p>暫時無法確認卡面狀態。</p>` : face === null ? html`<p>找不到這張卡面。</p>` : html`<p><a href="${href}" rel="noreferrer">${face.name}</a></p>
@@ -220,12 +241,13 @@ ${face === undefined ? html`<p>暫時無法確認卡面狀態。</p>` : face ===
 <h3>同一卡面的其他回饋</h3>
 ${related === null ? html`<p class="none">暫時讀不到其他回饋。</p>` : relatedRows.length === 0 ? html`<p class="none">這一批沒有同一卡面的其他回饋。</p>` : html`<ul>${relatedRows}</ul>`}
 ${next === null ? html`` : html`<p><a href="${next}">查較早收到的回饋</a></p>`}
+${face === undefined || related === null ? html`<p><a href="${retry}">${COPY.retry}</a></p>` : html``}
 </section>`;
 }
 
 /** One feedback (`GET /admin/feedback/<name>`), opened from `view`: what it holds, the form of its marks, the ones before and after it there, and the button that deletes it early. */
-export function feedbackPage(frame: Frame, name: string, f: Stored, view: View, around: Around, now: Date, report: FaceReport | null): string {
-  const step = (to: string | null, says: string): Html => (to === null ? html`` : html`<a class="step" href="${feedbackAddress(to, view)}">${says}</a>`);
+export function feedbackPage(frame: Frame, name: string, f: Stored, view: View, around: Around, list: ListShown, now: Date, report: FaceReport | null, reportBefore: string | null): string {
+  const step = (to: string | null, says: string): Html => (to === null ? html`` : html`<a class="step" href="${feedbackAddress(to, view, list.cursor)}">${says}</a>`);
   const d = deletion(f.received, now);
   const device = DEVICE_FIELD_NAMES.flatMap(([field, label]) => {
     const value = deviceValue(f.device, field);
@@ -233,26 +255,43 @@ export function feedbackPage(frame: Frame, name: string, f: Stored, view: View, 
   });
   const screenshots = f.screenshots.map(({ n }) => {
     const src = `/admin/feedback/${name}/screenshots/${n}`;
-    return html`<a href="${src}"><img src="${src}" alt="截圖 ${n}"></a>`;
+    return html`<a href="${src}" data-zoom aria-label="${COPY.zoom.replace("{N}", String(n))}"><img src="${src}" alt="${COPY.screenshot.replace("{N}", String(n))}"></a>`;
   });
   const states = STATES.map((s) => html`<label><input type="radio" name="state" value="${s}"${f.marks.state === s ? html` checked` : html``}> ${STATE_NAMES[s]}</label>`);
-  return layout(
-    "一份回饋",
-    frame,
-    html`<nav class="steps" aria-label="其他的回饋"><a class="back" href="${viewAddress(view)}">回到${view === OVERVIEW ? "總覽" : `「${view.name}」`}</a>${step(around.before, "上一則")}${step(around.after, "下一則")}</nav>
+  return workspace(frame, listPane(list, now, name), html`<section id="feedback-detail" aria-labelledby="feedback-case" data-name="${name}">
+<nav class="steps" aria-label="其他的回饋"><a class="back" href="${feedbackListAddress(view, list.cursor)}">回到${view === OVERVIEW ? "總覽" : `「${view.name}」`}</a>${step(around.before, "上一則")}${step(around.after, "下一則")}</nav>
 <div class="head">
-<h1>${taiwanTimeWithZone(f.received)} 收到的回饋</h1>
+<h2 id="feedback-case" tabindex="-1">${taiwanTimeWithZone(f.received)} 收到的回饋</h2>
 <p class="marks">${marksLine(f.marks)}</p>
+${d.at <= now.getTime() ? html`<p class="due">${COPY.due}</p>` : html`
 <p class="due">${taiwanDate(d.at)} 刪除（${untilText(d.daysLeft)}）。要長期追的，刪除之前開成 issue。</p>
-<p class="due">名稱（點一下全選，複製給電腦上的 AI）：<code class="name">${name}</code></p>
+${d.daysLeft === 1 ? html`<p class="due">${COPY.dueSoon}</p>` : html``}`}
+${list.filter.states.includes(f.marks.state) ? html`` : html`<p class="due">${COPY.outsideFilter}</p>`}
+<p class="case-number"><span>${COPY.caseNumber} <code class="name">${name}</code></span> <button id="copy-feedback" type="button">${COPY.copy}</button></p>
+<p id="feedback-copy-status" role="status" hidden></p>
 </div>
-<div class="one">
-<div>
+<div class="feedback-content">
 <section class="panel">
 <h2>內文</h2>
 <pre class="message">${f.message}</pre>
 </section>
-${report === null ? html`` : faceReportPanel(report, name, view)}
+<section class="panel">
+<h2>處理狀態</h2>
+<fieldset><legend>狀態</legend>
+<div class="choices">
+${states}
+</div>
+</fieldset>
+<label class="check"><input type="checkbox" name="replied" value="yes"${f.marks.replied ? html` checked` : html``}> 已回覆</label>
+<form id="feedback-issue" method="post" action="/admin/feedback/data">
+<input type="hidden" name="name" value="${name}">
+<label class="field"><span>${COPY.issue}</span><input type="text" name="issue" inputmode="numeric" maxlength="8" required autocomplete="off" aria-describedby="feedback-draft"></label>
+<button type="submit">${COPY.add}</button>
+<p id="feedback-draft" class="due" hidden>${COPY.draft}</p>
+</form>
+<div id="feedback-save-status" aria-live="polite"></div>
+</section>
+${report === null ? html`` : faceReportPanel(report, name, view, list.cursor, reportBefore)}
 <section class="panel">
 <h2>Email</h2>
 ${f.email !== null ? html`<p>${f.email}</p>` : html`<p class="none">沒有填</p>`}
@@ -268,31 +307,15 @@ ${device}
 ${screenshots.length > 0 ? html`<p class="screenshots">${screenshots}</p>` : html`<p class="none">沒有附</p>`}
 </section>
 </div>
-<aside>
-<section class="panel">
-<h2>處理狀態</h2>
-<form method="post" action="/admin/feedback/${name}/state"><input type="hidden" name="show" value="${view.show}">
-<fieldset><legend>狀態</legend>
-<div class="choices">
-${states}
-</div>
-</fieldset>
-<label class="field"><span>issue 編號（用逗號或空白隔開，可以不只一個）</span><input type="text" name="issues" value="${f.marks.issues.join(", ")}" inputmode="numeric" autocomplete="off"></label>
-<label class="check"><input type="checkbox" name="replied" value="yes"${f.marks.replied ? html` checked` : html``}> 已回覆</label>
-<p><button type="submit">存下</button></p>
-<p class="due">${around.after !== null ? "存下之後到下一則。" : `沒有下一則，存下之後回到${view === OVERVIEW ? "總覽" : "清單"}。`}</p>
-</form>
-</section>
-<section class="panel delete">
-<h2>提早刪除</h2>
-<form method="post" action="/admin/feedback/${name}/delete">
+<details class="more delete">
+<summary>${COPY.more}</summary>
+<form id="feedback-delete" method="post" action="/admin/feedback/${name}/delete">
 <label class="check"><input type="checkbox" name="confirm" value="yes" required> 刪除這一份回饋和它的處理狀態。刪了就救不回來。</label>
-<p><button type="submit">刪除</button></p>
+<p><button type="submit">提早刪除</button></p>
+<div id="feedback-delete-status" aria-live="polite"></div>
 </form>
-</section>
-</aside>
-</div>`,
-  );
+</details>
+</section>`);
 }
 
 /** A page that says what went wrong with what was sent, with the way back. */

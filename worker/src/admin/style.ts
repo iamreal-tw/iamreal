@@ -227,7 +227,7 @@ ol.rows > li:hover { background: var(--soft); }
 .mark button:disabled { background: none; border-color: var(--line); color: var(--mute); cursor: default; }
 .next { display: inline-flex; align-items: center; min-height: var(--tool-control); }
 
-/* One feedback: what it holds on the left, what to do with it on the right. */
+/* Feedback detail links and text. */
 .back, .step { display: inline-flex; align-items: center; min-height: var(--tool-control); }
 .steps { display: flex; flex-wrap: wrap; gap: 0 16px; }
 /* The feedback's name, all of it selected by one click, with no script. */
@@ -235,9 +235,6 @@ ol.rows > li:hover { background: var(--soft); }
 .head { margin-bottom: 16px; }
 .head .marks { color: var(--text); }
 .due { color: var(--mute); font-size: var(--tool-size-small); }
-.one { display: grid; grid-template-columns: minmax(0, 1fr) 20rem; gap: 24px; align-items: start; }
-.one > div { display: grid; gap: 20px; min-width: 0; }
-.one > aside { display: grid; gap: 32px; }
 .panel { border-top: 1px solid var(--line); padding-top: 10px; min-width: 0; }
 .panel > :last-child { margin-bottom: 0; }
 .none { color: var(--mute); }
@@ -424,7 +421,6 @@ html:has(.switch-alert):not(:has(#ticked)) { scroll-padding-top: 96px; }
   .row > .facts { grid-column: 1 / -1; }
   .row > .opening { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
   .mark { flex: 1 0 100%; }
-  .one { grid-template-columns: minmax(0, 1fr); }
   .screenshots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   ol.arranged > li { flex-wrap: wrap; }
   .arranged .what { flex-basis: calc(100% - 88px); }
