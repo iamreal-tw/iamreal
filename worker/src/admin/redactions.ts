@@ -18,7 +18,7 @@ import { donePage, formPage, previewPage, restoreProblemPage, SCOPED_ID_LENGTH, 
 
 export { REDACTIONS_PATH, type Waiting } from "./redactions-page.tsx";
 
-/** The form (`GET /admin/redactions`), with the anonymous ID and the account of `?scoped_id=&username=` in it, which 修改輸入 sends. */
+/** The form (`GET /admin/redactions`), with the anonymous ID and the account of `?scoped_id=&username=` in it, which 返回修改 sends. */
 export function redactionsPage(frame: Frame, kind: LogKind, waiting: Waiting, query = new URLSearchParams()): Promise<string> {
   return formPage(frame, kind, typedOf(query), waiting);
 }

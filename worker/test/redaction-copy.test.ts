@@ -49,7 +49,7 @@ test("the form takes the whole anonymous ID and the account, for the one reason 
   assert.ok(page.includes('<input type="hidden" name="reason" value="law"/>'));
   wantLines(page, [line("遮蔽帳號名稱會改寫"), "匿名編號", line("請填完整的匿名編號"), "Threads 帳號", "原因", "依法必須停止提供", "列出受影響的紀錄", "公開的遮蔽紀錄"]);
   assert.ok(page.includes(PUBLIC_LOG));
-  // 修改輸入 comes back with what was typed; nothing else of the query is read.
+  // 返回修改 comes back with what was typed; nothing else of the query is read.
   const again = await redactionsPage(frame, "test", none, new URLSearchParams({ scoped_id: scopedId, username: "@alice", other: "unread-query" }));
   assert.ok(again.includes(`value="${scopedId}"`));
   assert.ok(again.includes('value="@alice"'));
@@ -64,8 +64,8 @@ test("a preview lists each record, published or pending, what the redaction does
     "確認遮蔽帳號名稱", `匿名編號：${scopedId}`, "Threads 帳號：@alice", "原因：依法必須停止提供",
     "受影響的紀錄：共 2 筆，已公布 1 筆，待公布 1 筆。",
     "第 3 筆（新宣告）", "已公布", "第 9 筆（更換帳號）", "待公布",
-    "確認後", line("證明紀錄："), line("這張卡片："), "之後的過卡：遮蔽期間，本網站拒收這張卡片列有 @alice 的過卡紀錄。", line("公開留痕："),
-    line("恢復需要"), "確認遮蔽", "修改輸入", "公開的遮蔽紀錄",
+    "確認後", line("證明紀錄："), line("這張卡片："), "之後的過卡：遮蔽期間，本網站拒收這張卡片列有 @alice 的過卡。", line("公開留痕："),
+    line("恢復需要"), "確認遮蔽", "返回修改", "公開的遮蔽紀錄",
   ]);
   assert.ok(page.includes(`name="confirmation" value="${"a".repeat(64)}"`));
   assert.ok(page.includes(`name="scoped_id" value="${scopedId}"`));

@@ -1373,10 +1373,10 @@ try {
     check((await sideways()) === 0, `${which}: the preview does not scroll sideways`);
     await shot(`redactions-preview-${which}.png`);
   }
-  // 修改輸入 brings the form back with both fields as they were.
+  // 返回修改 brings the form back with both fields as they were.
   await width(DESKTOP);
   await loads(page, () => page.click('a[href^="/admin/redactions?"]'));
-  check(await fieldsAre(redacted, "@alice"), "修改輸入 keeps the ID and the account");
+  check(await fieldsAre(redacted, "@alice"), "返回修改 keeps the ID and the account");
   await page.click("#username");
   await loads(page, () => keyPress("Enter", 13));
   // The confirmation button is reached and pressed by keyboard.

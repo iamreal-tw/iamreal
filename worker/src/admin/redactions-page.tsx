@@ -109,10 +109,10 @@ export function previewPage(frame: Frame, kind: LogKind, scopedId: string, usern
     <section className="panel">
       <h2>確認後</h2>
       <ul className="grid gap-1">
-        <li>證明紀錄：這些紀錄移除帳號名稱和隨機數，留下帳號的承諾。證明、紀錄的結果和順序不變。</li>
-        <li>這張卡片：島民證明頁的紀錄仍列出日期和當時做的事，不顯示這個帳號名稱。這是卡片目前的帳號時，頁面改顯示「這個帳號名稱已停止公開。」，查詢頁也不再列出這張島民證明。</li>
-        <li>{`之後的過卡：遮蔽期間，本網站拒收這張卡片列有 @${username} 的過卡紀錄。`}</li>
-        <li>公開留痕：已公布的紀錄，確認後在遮蔽紀錄各加一行。待公布的紀錄，在該筆紀錄首次公布時寫入。</li>
+        <li>證明紀錄：本網站從這些紀錄移除帳號名稱和隨機數，留下帳號的承諾。證明、紀錄的結果和順序不變。</li>
+        <li>這張卡片：島民證明頁的紀錄仍列出日期和當時做的事，不顯示這個帳號名稱。卡片目前的帳號就是這個帳號時，頁面改顯示「這個帳號名稱已停止公開。」，查詢頁也不再列出這張島民證明。</li>
+        <li>{`之後的過卡：遮蔽期間，本網站拒收這張卡片列有 @${username} 的過卡。`}</li>
+        <li>公開留痕：已公布的紀錄，確認後在遮蔽紀錄各寫入一行。待公布的紀錄，在該筆紀錄首次公布時寫入這一行。</li>
       </ul>
       <p>恢復需要原本的帳號名稱和每一筆的隨機數。</p>
       <form method="post" action={`${REDACTIONS_PATH}/confirm`} className="flex flex-wrap items-center gap-3">
@@ -121,7 +121,7 @@ export function previewPage(frame: Frame, kind: LogKind, scopedId: string, usern
         <input type="hidden" name="reason" value="law" />
         <input type="hidden" name="confirmation" value={confirmation} />
         <Button type="submit" size="sm">確認遮蔽</Button>
-        <a href={again}>修改輸入</a>
+        <a href={again}>返回修改</a>
       </form>
     </section>
     <PublicLog kind={kind} />
