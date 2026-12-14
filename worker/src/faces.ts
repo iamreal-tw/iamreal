@@ -201,6 +201,9 @@ const TABLES = [
   // `stopped_by` is who stopped it, null while it is offered. A designer's change leaves its operation as the receipt.
   `CREATE TABLE IF NOT EXISTS face_offering (code TEXT PRIMARY KEY, version INTEGER NOT NULL, stopped_by TEXT) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS offering_receipts (operation TEXT PRIMARY KEY, code TEXT NOT NULL) WITHOUT ROWID`,
+  // The designer numbers whose account was deleted or disabled (#1691): every face of one is stopped, one listed later too,
+  // and stays so. The number alone, as the public file has it: not which of the two, nor when.
+  `CREATE TABLE IF NOT EXISTS closed_designers (designer TEXT PRIMARY KEY) WITHOUT ROWID`,
 ] as const;
 
 export class Faces extends DurableObject<Env> {
@@ -468,9 +471,10 @@ export class Faces extends DurableObject<Env> {
     const sql = this.#sql;
     const threads = sql.exec<{ threads: string }>("SELECT threads FROM designers WHERE designer = ?", designer).toArray()[0]?.threads ?? null;
     if (designer !== OFFICIAL && threads === null) return null;
-    // A face whose offering is stopped is no longer shown to choose from (#1690).
+    // A face whose offering is stopped is no longer shown to choose from (#1690), nor any of a closed designer (#1691).
     const faces = sql.exec<FaceRow>(
-      "SELECT * FROM faces WHERE unlisted_at IS NULL AND designer = ? AND code NOT IN (SELECT code FROM face_offering WHERE stopped_by IS NOT NULL) ORDER BY code",
+      `SELECT * FROM faces WHERE unlisted_at IS NULL AND designer = ? AND designer NOT IN (SELECT designer FROM closed_designers)
+       AND code NOT IN (SELECT code FROM face_offering WHERE stopped_by IS NOT NULL) ORDER BY code`,
       designer,
     ).toArray().map(faceOfRow);
     if (faces.length === 0) return null;
@@ -1043,22 +1047,39 @@ export class Faces extends DurableObject<Env> {
     }
   }
 
-  /** Whether other card holders may choose this face now, and the version of that (ADR-0043, 停止提供). */
+  /**
+   * Whether other card holders may choose this face now, and the version of that (ADR-0043, 停止提供).
+   * A face of a closed designer is stopped by the account, whatever its own row says; the row is kept as it was.
+   */
   offering(code: string): OfferingNow {
-    const row = this.#sql.exec<{ version: number; stopped_by: string | null }>("SELECT version, stopped_by FROM face_offering WHERE code = ?", code).toArray()[0];
-    if (row === undefined) return { version: 1, current: { state: "offered" } };
-    const by = row.stopped_by;
-    return { version: row.version, current: by === "designer" || by === "maintainer" ? { state: "stopped", by } : { state: "offered" } };
+    const row = this.#sql.exec<{ version: number; stopped_by: string | null; closed: number }>(
+      `SELECT o.version, o.stopped_by, f.designer IN (SELECT designer FROM closed_designers) AS closed
+       FROM faces f LEFT JOIN face_offering o ON o.code = f.code WHERE f.code = ?`, code).toArray()[0];
+    const version = row?.version ?? 1;
+    if (row?.closed) return { version, current: { state: "stopped", by: "account" } };
+    const by = row?.stopped_by;
+    return { version, current: by === "designer" || by === "maintainer" ? { state: "stopped", by } : { state: "offered" } };
   }
 
   /** The codes of the faces whose offering is stopped: drawn on the cards that have them, chosen by no other. */
   #stopped(): Set<string> {
-    return new Set(this.#sql.exec<{ code: string }>("SELECT code FROM face_offering WHERE stopped_by IS NOT NULL").toArray().map((row) => row.code));
+    return new Set(this.#sql.exec<{ code: string }>(`SELECT code FROM face_offering WHERE stopped_by IS NOT NULL
+      UNION SELECT code FROM faces WHERE designer IN (SELECT designer FROM closed_designers)`).toArray().map((row) => row.code));
   }
 
-  /** A stop needs an offered face; a resume, a stopped one, and a designer may resume only a designer's stop. */
+  /**
+   * The studio deletes or disables the account of this designer number (#1691): first it closes the number here, and
+   * every face of it is stopped from then on, the ones still on their way to the list too. Asked again, the same.
+   */
+  closeDesigner(designer: string): "done" {
+    this.#sql.exec("INSERT OR IGNORE INTO closed_designers (designer) VALUES (?)", designer);
+    console.log(JSON.stringify({ event: "designer_closed", designer }));
+    return "done";
+  }
+
+  /** A stop needs an offered face; a resume, a stopped one, and a designer may resume only a designer's stop. Nobody changes a closed designer's. */
   static #mayChange(current: Offering, action: "stop" | "resume", actor: "designer" | "maintainer"): boolean {
-    return action === "stop" ? current.state === "offered" : current.state === "stopped" && (actor === "maintainer" || current.by === "designer");
+    return action === "stop" ? current.state === "offered" : current.state === "stopped" && current.by !== "account" && (actor === "maintainer" || current.by === "designer");
   }
 
   /** One row, written whole: no line, no picture moves, nothing to recover. */

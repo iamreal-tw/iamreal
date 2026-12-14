@@ -147,6 +147,11 @@ const backEnd: AskedByStudio = {
     if (testSettings.TEST_OFFER_LOST) throw new Error("the test loses the reply after the change is made");
     return written;
   },
+  async closeDesigner(designer) {
+    asked.push({ method: "closeDesigner", designer });
+    if (backEndDoes === "throws") throw new Error("no answer");
+    return "done";
+  },
   async offeringStatus(query) {
     asked.push({ method: "offeringStatus", ...query });
     const receipt = offeringReceipts.get(query.operation);
