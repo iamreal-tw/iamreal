@@ -6,10 +6,10 @@ function sample(): Arrangement {
   return {
     cards: ["sun", "fox", "leaf"].map(code => ({ code, name: code, credit: "@alice", official: false, available: true, listed: true })),
     lists: [
-      { code: "a", name: "A", topic: true, faces: ["sun", "fox", "leaf"] },
-      { code: "b", name: "B", topic: true, faces: [] },
-      { code: "c", name: "C", topic: true, faces: [] },
-      { code: "", name: "", topic: false, faces: ["fox"] },
+      { code: "a", name: "A", description: "", topic: true, faces: ["sun", "fox", "leaf"] },
+      { code: "b", name: "B", description: "", topic: true, faces: [] },
+      { code: "c", name: "C", description: "", topic: true, faces: [] },
+      { code: "", name: "", description: "", topic: false, faces: ["fox"] },
     ],
   };
 }
@@ -91,7 +91,7 @@ test("taking the latest membership after a topic switch keeps the other moves in
 
 test("category order combines independent moves and limits choices to an incompatible block", () => {
   const latest = sample();
-  latest.lists.splice(3, 0, { code: "d", name: "D", topic: false, faces: [] }, { code: "e", name: "E", topic: false, faces: [] });
+  latest.lists.splice(3, 0, { code: "d", name: "D", description: "", topic: false, faces: [] }, { code: "e", name: "E", description: "", topic: false, faces: [] });
   const base = orders(latest);
   const byCode = new Map(base.map(c => [c.code, c]));
   const inOrder = (codes: string[]) => codes.map(c => byCode.get(c)!);
@@ -176,4 +176,25 @@ test("taking both the new order and new topics is independent of decision order"
   for (const choices of [result.conflicts, [...result.conflicts].reverse()]) {
     assert.deepEqual(resolveConflicts(result.draft, latest, choices), orders(latest));
   }
+});
+
+test("a category's name and description merge field by field, and a clash is one choice that keeps the other field", () => {
+  const latest = sample();
+  const base = orders(latest);
+  const draft = orders(latest);
+  draft[0]!.description = "花卉、樹木及其他植物";
+  latest.lists[0]!.name = "植物";
+  const merged = mergeArrangement(base, draft, latest);
+  assert.deepEqual(merged.conflicts, []);
+  assert.deepEqual([merged.draft[0]!.name, merged.draft[0]!.description], ["植物", "花卉、樹木及其他植物"]);
+
+  const clash = orders(latest);
+  clash[1]!.name = "動物";
+  clash[1]!.description = "寵物";
+  latest.lists[1]!.description = "野生動物";
+  const decided = mergeArrangement(base, clash, latest);
+  assert.deepEqual(decided.conflicts, [{ kind: "name", code: "b", mine: ["動物", "寵物"], latest: ["動物", "野生動物"] }]);
+  assert.deepEqual([decided.draft[1]!.name, decided.draft[1]!.description], ["動物", "寵物"]);
+  const taken = resolveConflicts(decided.draft, latest, decided.conflicts)[1]!;
+  assert.deepEqual([taken.name, taken.description], ["動物", "野生動物"], "taking the latest text does not undo the draft's new name");
 });

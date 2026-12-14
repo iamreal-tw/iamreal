@@ -4,7 +4,7 @@ import {
   type Arrangement, type Conflict, type Order, type SavedArrangement,
   availableCodes, mergeArrangement, orders, resolveConflicts, sameOrder, withHidden,
 } from "../src/arrangement.ts";
-import { CATEGORY_NAME_MOST, isCode, isServerCategory, isWords } from "../src/face-list.ts";
+import { CATEGORY_DESCRIPTION_MOST, CATEGORY_NAME_MOST, isCode, isServerCategory, isWords } from "../src/face-list.ts";
 import { mayOpenTopic } from "../src/studio-topics.ts";
 import { visibleText } from "../src/visible-text.ts";
 
@@ -78,11 +78,11 @@ function Decisions({ state, items, choose }: {
       </section>;
       if (!("mine" in item)) return null;
       const topics = item.kind === "topics";
-      const describe = (codes: string[]) => codes.map(item.kind === "name" ? name => name : topics || item.kind === "categories" ? category : card)
-        .join(topics ? "、" : " → ") || "無";
+      const describe = (codes: string[]) => item.kind === "name" ? `名稱：${codes[0]}；說明：${codes[1] || "無"}`
+        : codes.map(topics || item.kind === "categories" ? category : card).join(topics ? "、" : " → ") || "無";
       return <section key={key}>
         <h3>{topics ? card(item.code) : item.kind === "categories" ? "分類順序" : category(item.code)}</h3>
-        <p>{topics ? "這張卡面的題材也有變更。請選擇要保留的題材。" : item.kind === "name" ? "分類名稱已有變更。請選擇要保留的名稱。" : "排列也有變更。請選擇要保留的順序。"}</p>
+        <p>{topics ? "這張卡面的題材也有變更。請選擇要保留的題材。" : item.kind === "name" ? "分類名稱或說明已有變更。請選擇要保留的版本。" : "排列也有變更。請選擇要保留的順序。"}</p>
         <p>草稿：{describe(item.mine)}</p><p>最新：{describe(item.latest)}</p>
         <div className="buttons"><button onClick={() => choose(item, false)}>保留草稿</button>
           <button onClick={() => choose(item, true)}>採用最新資料</button></div>
@@ -130,7 +130,7 @@ function Editor({ initial }: { initial: Arrangement }) {
   const saved = new Map(current.lists.map(c => [c.code, c]));
   const changed = draft.filter(c => {
     const previous = saved.get(c.code);
-    return c.removed || !previous || previous.name !== c.name || !sameOrder(previous.faces, c.faces);
+    return c.removed || !previous || previous.name !== c.name || previous.description !== c.description || !sameOrder(previous.faces, c.faces);
   });
   const groups = draft.filter(c => !c.removed);
   const savedOrder = current.lists.filter(c => c.code && groups.some(g => g.code === c.code)).map(c => c.code);
@@ -172,6 +172,7 @@ function Editor({ initial }: { initial: Arrangement }) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const name = visibleText(String(form.get("name"))).trim();
+    const description = visibleText(String(form.get("description"))).trim();
     const code = categoryAction === "add" ? String(form.get("code")).trim() : active;
     if (!isCode(code) || isServerCategory(code)) {
       tell("分類代號須為 1 到 40 個字元，只能用小寫英文字母、數字和連字號，且首尾不能是連字號。popular 和 new-listings 為系統保留代號。");
@@ -181,12 +182,16 @@ function Editor({ initial }: { initial: Arrangement }) {
       tell(`請填寫分類名稱，最多 ${CATEGORY_NAME_MOST} 個字，不能換行。`);
       return;
     }
+    if (description && !isWords(description, CATEGORY_DESCRIPTION_MOST)) {
+      tell(`說明最多 ${CATEGORY_DESCRIPTION_MOST} 個字，不能換行。`);
+      return;
+    }
     if (categoryAction === "add") {
       if (draft.some(c => c.code === code)) { tell("已有分類使用這個代號。"); return; }
-      setDraft([...draft.filter(c => c.code), { code, name, topic: false, faces: [] }, draft.find(c => !c.code)!]);
+      setDraft([...draft.filter(c => c.code), { code, name, description, topic: false, faces: [] }, draft.find(c => !c.code)!]);
       tab(code);
     } else {
-      setDraft(draft.map(c => c.code === code ? { ...c, name } : c));
+      setDraft(draft.map(c => c.code === code ? { ...c, name, description } : c));
       setCategoryAction(null);
     }
     tell("");
@@ -279,7 +284,7 @@ function Editor({ initial }: { initial: Arrangement }) {
           const names = result.current.cards.filter(c => result.invalid.includes(c.code)).map(c => `${c.name}（${c.code}）`);
           const categories = result.draft.filter(c => result.invalid.includes(c.code)).map(c => `${c.name}（${c.code}）`);
           if (result.result === "category_not_empty") message = "請先從這些分類移出上架中的卡面：" + categories.join("、");
-          else if (result.result === "category_name") message = `請填寫分類名稱，最多 ${CATEGORY_NAME_MOST} 個字，不能換行。` + categories.join("、");
+          else if (result.result === "category_name") message = `請確認分類名稱和說明：名稱要填，最多 ${CATEGORY_NAME_MOST} 個字；說明最多 ${CATEGORY_DESCRIPTION_MOST} 個字；都不能換行。` + categories.join("、");
           else message = (result.result === "official_only" ? "設計師投稿的卡面不能加入這個分類。" : "每張上架的卡面至少要有一個分類。") + names.join("、");
         }
       } else {
@@ -345,7 +350,7 @@ function Editor({ initial }: { initial: Arrangement }) {
           <button id="refresh" onClick={() => sync(false)}>更新卡面資料</button>
         </div>
         {active && <div className="buttons category-controls">
-          <button onClick={() => setCategoryAction(categoryAction === "name" ? null : "name")}>改名</button>
+          <button onClick={() => setCategoryAction(categoryAction === "name" ? null : "name")}>名稱和說明</button>
           <button aria-label={`往上：分類「${list.name}」`} disabled={index === 0} onClick={() => moveCategory(-1)}>往上</button>
           <button aria-label={`往下：分類「${list.name}」`} disabled={!groups[index + 1]?.code} onClick={() => moveCategory(1)}>往下</button>
           <button onClick={() => setCategoryAction(categoryAction === "remove" ? null : "remove")}>查看移除分類的影響</button>
@@ -357,9 +362,12 @@ function Editor({ initial }: { initial: Arrangement }) {
         {(categoryAction === "add" || categoryAction === "name") && <form ref={categoryForm} className="category-edit" key={categoryAction} onSubmit={editCategory}>
           {categoryAction === "add" && <label>分類代號（儲存後無法更改）<input name="code" required maxLength={40} autoComplete="off" /></label>}
           <label>分類名稱（最多 {CATEGORY_NAME_MOST} 個字）<input name="name" required defaultValue={categoryAction === "add" ? "" : list.name} autoComplete="off" /></label>
+          <label>說明（選填，最多 {CATEGORY_DESCRIPTION_MOST} 個字）<input name="description" defaultValue={categoryAction === "add" ? "" : list.description} autoComplete="off" /></label>
+          <p>開放投稿時，設計師勾選題材會看到這句說明。</p>
           <button type="submit">{categoryAction === "add" ? "加入草稿" : "更新草稿"}</button>
         </form>}
         {categoryAction === "remove" && <Removal list={list} saved={savedList} cards={cards} remove={removeCategory} />}
+        {active && list.description && <p className="due">說明：{list.description}</p>}
         {active === "official" && <p>設計師投稿的卡面不能加入這個分類。</p>}
         <div className="buttons tabs">
           <button aria-pressed={!adding} onClick={() => tab(active)}>目前排列（{visible.length}）</button>

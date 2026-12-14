@@ -155,6 +155,8 @@ export const NAME_MOST = contract.nameLimits.workCodePoints;
 export const CREDIT_MOST = 60;
 export const CREDIT_URL_MOST = 200;
 export const CATEGORY_NAME_MOST = 20;
+/** The most characters of a topic's description: one line of what it takes, for designers choosing it. */
+export const CATEGORY_DESCRIPTION_MOST = 40;
 
 /** A line of words: `most` characters at the most, at least one that is not white space, none a control character, no white space at either end. */
 export const isWords = (v: unknown, most: number): v is string => typeof v === "string" && v.trim() === v && v !== "" && [...v].length <= most && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(v);
@@ -210,6 +212,8 @@ export interface Face extends Omit<FaceFields, "designer"> {
 export interface Category {
   readonly code: string;
   readonly name: string;
+  /** What it takes, in a line, for designers choosing it as a topic; empty for none. Not in the public answer. */
+  readonly description: string;
   /** Its place among the categories: they are shown by this number, the least first, then by code. */
   readonly position: number;
   readonly faces: readonly string[];

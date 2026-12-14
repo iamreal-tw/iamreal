@@ -7,7 +7,7 @@ import contract from "../../design/face-contract.json" with { type: "json" };
 import { type BlockContrast, CONTRAST_LEAST, completeCheck, tooFaint } from "../../worker/src/face-check.ts";
 import type { Shade } from "../../worker/src/face-shade.ts";
 import type { AskedByStudio, ListedTopics, ListingStatus, StudioRefusal, Topic } from "../../worker/src/studio-listing.ts";
-import { CATEGORY_NAME_MOST, isCode, isWords } from "../../worker/src/face-list.ts";
+import { CATEGORY_DESCRIPTION_MOST, CATEGORY_NAME_MOST, isCode, isWords } from "../../worker/src/face-list.ts";
 import type { Ink } from "../../worker/src/face-list.ts";
 
 export { completeCheck };
@@ -34,24 +34,28 @@ export type Topics = readonly Topic[] | null;
 
 export async function readTopics(binding: unknown): Promise<Topics> {
   try {
-    const topics = await (binding as AskedByStudio).topics();
-    return validTopics(topics) ? topics : null;
+    return topicsOf(await (binding as AskedByStudio).topics());
   } catch {
     return null;
   }
 }
 
-function validTopics(topics: readonly Topic[]): boolean {
-  return Array.isArray(topics) && topics.every(t => t && isCode(t.code) && isWords(t.name, CATEGORY_NAME_MOST) && Number.isSafeInteger(t.position))
-    && new Set(topics.map(t => t.code)).size === topics.length;
+/** A back end from before descriptions (#1696) sends none: its topics have no description, and stay choices. */
+function topicsOf(value: unknown): Topic[] | null {
+  if (!Array.isArray(value)) return null;
+  const topics = value.map(t => t && { ...t, description: t.description ?? "" } as Topic);
+  return topics.every(t => t && isCode(t.code) && isWords(t.name, CATEGORY_NAME_MOST) && Number.isSafeInteger(t.position) &&
+      (t.description === "" || isWords(t.description, CATEGORY_DESCRIPTION_MOST)))
+    && new Set(topics.map(t => t.code)).size === topics.length ? topics : null;
 }
 
 /** The choices, selection and version have to come from one owner-checked reply. */
 export function listedTopics(listing?: ListingStatus): ListedTopics | null {
   if (listing?.result !== "written" || listing.current.state !== "listed") return null;
   const topics = listing.topics;
-  return topics && typeof topics.version === "string" && /^[0-9a-f]{64}$/.test(topics.version) && validTopics(topics.choices)
-    && Array.isArray(topics.selected) && allowedSubjects(topics.selected, topics.choices) ? topics : null;
+  const choices = topicsOf(topics?.choices);
+  return topics && typeof topics.version === "string" && /^[0-9a-f]{64}$/.test(topics.version) && choices
+    && Array.isArray(topics.selected) && allowedSubjects(topics.selected, choices) ? { ...topics, choices } : null;
 }
 
 export function allowedSubjects(subjects: readonly string[], topics: Topics): boolean {

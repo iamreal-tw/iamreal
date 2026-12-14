@@ -48,7 +48,7 @@ import { type AdminFaces, mayOpenTopic } from "./studio-topics.ts";
 import { appendLine, inTime } from "./append-line.ts";
 import { type BlockContrast, faceContrast, tooFaint } from "./face-check.ts";
 import { pageCopyOf } from "./face-copies.ts";
-import { CATEGORY_NAME_MOST, OFFICIAL_CATEGORY, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type ContrastRefusal, type DesignerWorks, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, designersOfLines, facesOfLines, generatedSeriesCode, isCode, isSeriesCode, isServerCategory, isThreadsUsername, isUnlistReason, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, threadsProfileUrl, unusedCode, withDesignerCredit, wrongField } from "./face-list.ts";
+import { CATEGORY_DESCRIPTION_MOST, CATEGORY_NAME_MOST, OFFICIAL_CATEGORY, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type ContrastRefusal, type DesignerWorks, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, designersOfLines, facesOfLines, generatedSeriesCode, isCode, isSeriesCode, isServerCategory, isThreadsUsername, isUnlistReason, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, threadsProfileUrl, unusedCode, withDesignerCredit, wrongField } from "./face-list.ts";
 import { type Shade, SHADE_LEVELS, isShade, readShade, storedShade } from "./face-shade.ts";
 import { OFFICIAL, isDesigner } from "./generated-id.ts";
 import { proofLogOf } from "./proof-log.ts";
@@ -62,6 +62,16 @@ import type { CopyPicture, CopyPictureQuery } from "./studio-listing.ts";
 // A null setting belongs to a category from before #1497. Match by stable
 // code, even if renamed. New categories (including reused codes) start closed.
 const LEGACY_TOPICS = new Set(["taiwan", "plants", "animals", "food", "nature", "culture", "other"]);
+/** The descriptions the seven launch topics start with; the maintainer changes them in the admin afterwards (#1696). */
+const STARTING_DESCRIPTIONS: Readonly<Record<string, string>> = {
+  taiwan: "台灣島形、地圖、具有代表性的台灣意象",
+  plants: "花卉、樹木及其他植物",
+  animals: "野生動物、寵物、海洋生物",
+  food: "料理、小吃、飲料、甜點",
+  nature: "山林、海洋、天空、自然景觀",
+  culture: "建築、街景、交通、節慶、生活文化",
+  other: "抽象、幾何、幻想及其他創作",
+};
 
 // The catalogue revision shares the table with faces. No face has an empty code.
 const TOPIC_CATALOGUE = "";
@@ -239,6 +249,13 @@ export class Faces extends DurableObject<Env> {
     if (!this.#sql.exec("SELECT 1 FROM pragma_table_info('categories') WHERE name = 'submissions'").toArray().length) {
       this.#sql.exec("ALTER TABLE categories ADD COLUMN submissions INTEGER");
     }
+    if (!this.#sql.exec("SELECT 1 FROM pragma_table_info('categories') WHERE name = 'description'").toArray().length) {
+      this.#sql.exec("ALTER TABLE categories ADD COLUMN description TEXT NOT NULL DEFAULT ''");
+      // Only when the column is new: a description the maintainer cleared stays cleared.
+      for (const [code, description] of Object.entries(STARTING_DESCRIPTIONS)) {
+        this.#sql.exec("UPDATE categories SET description = ? WHERE code = ?", description, code);
+      }
+    }
     if (!this.#sql.exec("SELECT 1 FROM pragma_table_info('face_unlistings') WHERE name = 'actor'").toArray().length) {
       this.#sql.exec("ALTER TABLE face_unlistings ADD COLUMN actor TEXT");
     }
@@ -287,9 +304,9 @@ export class Faces extends DurableObject<Env> {
     const faces = sql.exec<FaceRow>("SELECT * FROM faces ORDER BY code").toArray().map((row) => withDesignerCredit(faceOfRow(row), designers.get(row.designer ?? "")));
     const members = sql.exec<{ category: string; face: string }>("SELECT category, face FROM category_faces ORDER BY category, position, face").toArray();
     const categories = sql
-      .exec<{ code: string; name: string; position: number }>("SELECT code, name, position FROM categories ORDER BY position, code")
+      .exec<{ code: string; name: string; description: string; position: number }>("SELECT code, name, description, position FROM categories ORDER BY position, code")
       .toArray()
-      .map((c) => ({ code: c.code, name: c.name, position: c.position, faces: members.filter((m) => m.category === c.code).map((m) => m.face) }));
+      .map((c) => ({ code: c.code, name: c.name, description: c.description, position: c.position, faces: members.filter((m) => m.category === c.code).map((m) => m.face) }));
     const row = sql.exec<{ face: string }>("SELECT face FROM row_faces ORDER BY position, face").toArray().map((r) => r.face);
     const set = sql.exec<{ face: string }>("SELECT face FROM default_face WHERE id = 1").toArray();
     const series = sql.exec<SeriesRow>("SELECT code, designer, name FROM series ORDER BY code").toArray().map(seriesOfRow);
@@ -297,11 +314,11 @@ export class Faces extends DurableObject<Env> {
   }
 
   topics(): Topic[] {
-    return this.#sql.exec<{ code: string; name: string; position: number; submissions: number | null }>(
-      "SELECT code, name, position, submissions FROM categories ORDER BY position, code",
+    return this.#sql.exec<{ code: string; name: string; description: string; position: number; submissions: number | null }>(
+      "SELECT code, name, description, position, submissions FROM categories ORDER BY position, code",
     ).toArray().filter(({ code, submissions }) =>
       mayOpenTopic(code) && (submissions === null ? LEGACY_TOPICS.has(code) : submissions === 1)
-    ).map(({ code, name, position }) => ({ code, name, position }));
+    ).map(({ code, name, description, position }) => ({ code, name, description, position }));
   }
 
   #openTopics(): Set<string> {
@@ -1813,8 +1830,8 @@ export class Faces extends DurableObject<Env> {
         available: f.unlistedAt === null && !frozen.has(f.code),
       })),
       lists: [...now.categories.filter(c => !isServerCategory(c.code)).map(c => ({
-        code: c.code, name: visibleText(c.name), topic: now.openTopics.includes(c.code), faces: [...c.faces],
-      })), { code: "", name: "", topic: false, faces: [...now.row] }],
+        code: c.code, name: visibleText(c.name), description: visibleText(c.description), topic: now.openTopics.includes(c.code), faces: [...c.faces],
+      })), { code: "", name: "", description: "", topic: false, faces: [...now.row] }],
     };
   }
 
@@ -1826,8 +1843,10 @@ export class Faces extends DurableObject<Env> {
       const known = new Set(current.cards.map(f => f.code));
       if ([...base, ...draft].some(list => isServerCategory(list.code) || list.faces.some(f => !known.has(f)))) return null;
       const before = new Map(base.map(c => [c.code, c]));
-      const names = draft.filter(c => c.code && !c.removed && before.get(c.code)?.name !== c.name &&
-        (!isWords(c.name, CATEGORY_NAME_MOST) || visibleText(c.name) !== c.name));
+      const badName = (c: Order) => before.get(c.code)?.name !== c.name && (!isWords(c.name, CATEGORY_NAME_MOST) || visibleText(c.name) !== c.name);
+      const badDescription = (c: Order) => before.get(c.code)?.description !== c.description && c.description !== "" &&
+        (!isWords(c.description, CATEGORY_DESCRIPTION_MOST) || visibleText(c.description) !== c.description);
+      const names = draft.filter(c => c.code && !c.removed && (badName(c) || badDescription(c)));
       if (names.length) return { current, draft, conflicts: [], result: "category_name", invalid: names.map(c => c.code) };
       const merged = mergeArrangement(base, draft, current);
       if (merged.conflicts.length) return { ...merged, result: "conflict", invalid: [] };
@@ -1855,11 +1874,12 @@ export class Faces extends DurableObject<Env> {
           this.put(list.code, []);
           this.#sql.exec("DELETE FROM categories WHERE code = ?", list.code);
         }
-        for (const [i, { code, name }] of categories.entries()) {
+        for (const [i, { code, name, description }] of categories.entries()) {
           const existing = saved.get(code);
-          if (!existing) this.#sql.exec("INSERT INTO categories (code, name, submissions, position) VALUES (?, ?, 0, ?)", code, name, i + 1);
+          if (!existing) this.#sql.exec("INSERT INTO categories (code, name, description, submissions, position) VALUES (?, ?, ?, 0, ?)", code, name, description, i + 1);
           else {
             if (name !== existing.name) this.#sql.exec("UPDATE categories SET name = ? WHERE code = ?", name, code);
+            if (description !== existing.description) this.#sql.exec("UPDATE categories SET description = ? WHERE code = ?", description, code);
             if (reordered) this.#sql.exec("UPDATE categories SET position = ? WHERE code = ?", i + 1, code);
           }
         }

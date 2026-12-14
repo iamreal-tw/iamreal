@@ -43,8 +43,8 @@ test("the entrypoint confirms Threads, changes attribution, lists a face, report
 test("only open topics cross the binding, even before the first listing", async () => {
   const topics = async () => (await worker.fetch("/__test/faces/topics")).json();
   const expected = [
-    { code: "animals", name: "animals", position: 1 },
-    { code: "plants", name: "plants", position: 2 },
+    { code: "animals", name: "animals", description: "", position: 1 },
+    { code: "plants", name: "plants", description: "", position: 2 },
   ];
   assert.deepEqual(await topics(), expected);
   for (const code of ["politics", "curated", "default"]) {
@@ -53,6 +53,15 @@ test("only open topics cross the binding, even before the first listing", async 
     assert.equal(await worker.faces.removeCategory(code), "done");
   }
   assert.deepEqual(await topics(), expected);
+});
+
+test("an object from before topic descriptions gets the starting description of each of the seven topics, and only those", async () => {
+  assert.equal(await worker.faces.makeCategory("birds", "birds"), "done");
+  await worker.faces.beforeTopicDescriptions();
+  const described = ((await worker.faces.now()).categories as unknown as { code: string; description: string }[])
+    .filter(c => ["animals", "plants", "birds"].includes(c.code)).map(c => [c.code, c.description]);
+  assert.deepEqual(described, [["animals", "野生動物、寵物、海洋生物"], ["plants", "花卉、樹木及其他植物"], ["birds", ""]]);
+  assert.equal(await worker.faces.removeCategory("birds"), "done");
 });
 
 test("account confirmation returns exactly a boolean for missing, current and withdrawn proofs", async () => {
