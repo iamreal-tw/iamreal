@@ -13,6 +13,7 @@ import { type TestWorker, minuteWithRoom, startWorker } from "./harness.ts";
 import { FEEDBACK_FILE, checkFromOutside } from "./outside-check.ts";
 import type { Reader } from "./site-check.ts";
 import { START, freshProofLog } from "./records.ts";
+import { assertSameBytes } from "./same-bytes.ts";
 
 let worker: TestWorker;
 let proofLog: string;
@@ -255,12 +256,13 @@ describe("feedback with screenshots", () => {
     assert.ok(name !== undefined, one!.key);
     assert.equal(one!.text, `${JSON.stringify({ received: received(), message: "第 3 步的畫面", email: "alice@example.com", device: WEB })}\n`);
     assert.deepEqual(
-      shots.map((o) => [o.key, o.contentType, Buffer.from(o.bytes).equals(Buffer.from(o.key.endsWith(".png") ? a : b))]),
+      shots.map((o) => [o.key, o.contentType]),
       [
-        [`feedback/${day()}/${name}/screenshot-1.png`, "image/png", true],
-        [`feedback/${day()}/${name}/screenshot-2.jpg`, "image/jpeg", true],
+        [`feedback/${day()}/${name}/screenshot-1.png`, "image/png"],
+        [`feedback/${day()}/${name}/screenshot-2.jpg`, "image/jpeg"],
       ],
     );
+    for (const [o, sent] of [[shots[0], a], [shots[1], b]] as const) assertSameBytes(o?.bytes, sent, o?.key);
     assert.ok(!shots.some((o) => o.key.includes("我的截圖")), "not the file's name");
   });
 

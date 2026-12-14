@@ -8,18 +8,18 @@ import { createHash } from "node:crypto";
 
 type Bytes = Uint8Array | ArrayBuffer;
 
-const view = (bytes: Bytes): Buffer => (bytes instanceof ArrayBuffer ? Buffer.from(bytes) : Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+const view = (bytes: Bytes): Buffer => (ArrayBuffer.isView(bytes) ? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength) : Buffer.from(bytes));
 const sha256 = (bytes: Buffer): string => createHash("sha256").update(bytes).digest("hex");
 
 /** Passes only when the two hold the same bytes. */
 export function assertSameBytes(actual: Bytes | undefined, expected: Bytes | undefined, message?: string): void {
-  const said = (what: string): string => (message === undefined ? what : `${message}: ${what}`);
-  if (actual === undefined) assert.fail(said("no bytes"));
-  if (expected === undefined) assert.fail(said("no bytes expected"));
+  const withMessage = (what: string): string => (message === undefined ? what : `${message}: ${what}`);
+  if (actual === undefined) assert.fail(withMessage("no bytes"));
+  if (expected === undefined) assert.fail(withMessage("no bytes expected"));
   const a = view(actual);
   const e = view(expected);
   if (a.equals(e)) return;
   let at = 0;
   while (at < a.length && at < e.length && a[at] === e[at]) at++;
-  assert.fail(said(`the bytes differ at offset ${at}: ${a.length} bytes (SHA-256 ${sha256(a)}), expected ${e.length} (SHA-256 ${sha256(e)})`));
+  assert.fail(withMessage(`the bytes differ at offset ${at}: ${a.length} bytes (SHA-256 ${sha256(a)}), expected ${e.length} (SHA-256 ${sha256(e)})`));
 }

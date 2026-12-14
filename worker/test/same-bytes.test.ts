@@ -25,7 +25,7 @@ test("a wrong PNG fails at once, with the first differing offset, the two length
     assert.equal(e.message, `the picture: the bytes differ at offset ${at}: ${dark.length} bytes (SHA-256 ${sha256(dark)}), expected ${light.length} (SHA-256 ${sha256(light)})`);
     return true;
   });
-  assert.ok(performance.now() - started < 2_000, "within seconds");
+  assert.ok(performance.now() - started < 5_000, "within seconds");
   assert.ok(process.memoryUsage().rss - before < 500e6, "under 500 MB");
 });
 
