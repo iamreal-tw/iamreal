@@ -78,8 +78,10 @@
   - 複本讀兩遍：第一遍算長度和 SHA-256（`crypto.DigestStream`），第二遍當串流寫給 R2（`writeStreamAndReadBack`）。R2 只收知道長度的串流，所以串流接過一個給定長度的 `FixedLengthStream`。
   - 這幾件在本機的 workerd 上試過（2026-11-21）：給長度的串流 `put` 寫得進去，邊讀邊算的 SHA-256 和整塊算的相同；SHA-256 給錯、長度不符時 `put` 失敗，儲存桶裡沒有那個物件；沒給長度的串流 `put` 直接被拒。
 - **宣告總覽**一列約 150 個位元組加每個帳號約 60 個位元組。卡片很多時要多久、物件要等多久，還沒量：`test/publication-size.ts` 只寫卡片狀態表、沒有紀錄，衍生表是空的（#196 一起量）。
-- **最後一檔**最多 99 行，和搬檔一樣直接寫進一塊緩衝區（`#storedFile`），只有一份位元組，快寫滿 G3 紀錄時約 15 MB；它和雜湊清單寫完、放掉之後才開始寫卡片狀態檔。
+- **最後一檔**最多 99 行，和搬檔一樣直接寫進一塊緩衝區（`#writeLastFile` 呼叫 `#writeProofLogFile`），只有一份位元組，快寫滿 G3 紀錄時約 15 MB；它和雜湊清單寫完、放掉之後才開始寫卡片狀態檔。
 - 複本在 SQLite 裡複製，不經過 JavaScript。SQLite 複製時用的記憶體算不算在 isolate 的 128 MB 裡（[Workers limits](https://developers.cloudflare.com/workers/platform/limits/)：「Each isolate can consume up to 128 MB of memory, including the JavaScript heap and WebAssembly allocations」，2026-11-20 讀的），還沒量（#196）。
+
+**遮蔽紀錄**（`proof-log/redactions.jsonl`）的上限是 4 MiB（`src/redaction-write.ts` 的 `HISTORY_BYTE_LIMIT`），比 Go 的驗證器讀的 64 MiB（`spec/record.md`）小。遮蔽一筆時，物件同時握著 R2 讀回的整份、從物件的表接起來的另一份、解析過的紀錄（每行一個字串和幾個 Map 的項目）、算前綴雜湊時接起來的字串和位元組，約為遮蔽紀錄大小的 15 倍。在 Node 22 量的（2026-12-15，遮蔽和恢復成對、每行約 98 位元組）：1 萬行 0.9 MiB，峰值約 14 MiB；10 萬行 9.4 MiB，約 141 MiB；20 萬行 18.9 MiB，約 283 MiB。4 MiB 約 4.4 萬行、2.2 萬對遮蔽和恢復，峰值約 60 MiB，留一半給其他東西。到上限時，管理後台拒絕新的遮蔽和恢復。分批讀、讓上限能往上調的做法在 [#1728](https://github.com/iamreal-tw/iamreal/issues/1728)。
 
 **本機 workerd 上量到的**（2026-11-21，Apple Silicon 的 Mac）：
 
