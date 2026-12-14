@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { LINES_PER_FILE, proofLogFileName, readRecordLine } from "iamreal-protocol/record.ts";
 import { RedactionLog } from "iamreal-protocol/redactions.ts";
-import { type ShardSummaries, type ShardSummary, shownAccounts } from "../src/redaction-shards.ts";
+import { type ShardSummaries, type ShardSummary, prefixAccounts } from "../src/redaction-shards.ts";
 import { filled, recordVectors } from "../../protocol/test/record-vectors.ts";
 
 const template: string = recordVectors.generated_proof_log.line_template;
@@ -94,7 +94,7 @@ async function prefixFromEveryRecord(bucket: Bucket, history: RedactionLog, prev
 }
 
 async function prefix(bucket: Bucket, kept: ShardSummaries, history: RedactionLog, previous: number, reads: number): Promise<number | null> {
-  const accounts = await shownAccounts(bucket, "proof-log/", kept, "production", bucket.count, history, reads);
+  const accounts = await prefixAccounts(bucket, "proof-log/", kept, "production", bucket.count, history, reads);
   return accounts && history.publicationPrefix(accounts, previous, () => true);
 }
 
@@ -167,9 +167,9 @@ test("a file that changes after the listing is not mixed with the files listed",
 test("a missing or short log file stops the rollover", async () => {
   const bucket = new Bucket(5 * LINES_PER_FILE);
   bucket.files.delete("proof-log/" + proofLogFileName(300));
-  await assert.rejects(shownAccounts(bucket, "proof-log/", summaries(), "production", bucket.count, historyOf([["redact", 7]]), 50), /missing published record file/);
+  await assert.rejects(prefixAccounts(bucket, "proof-log/", summaries(), "production", bucket.count, historyOf([["redact", 7]]), 50), /missing published record file/);
   const short = new Bucket(5 * LINES_PER_FILE);
   const key = "proof-log/" + proofLogFileName(400);
   short.put(400, short.files.get(key)!.text.split("\n").slice(1).join("\n"));
-  await assert.rejects(shownAccounts(short, "proof-log/", summaries(), "production", short.count, historyOf([["redact", 7]]), 50), /invalid published record file/);
+  await assert.rejects(prefixAccounts(short, "proof-log/", summaries(), "production", short.count, historyOf([["redact", 7]]), 50), /invalid published record file/);
 });

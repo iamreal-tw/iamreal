@@ -55,7 +55,7 @@ import { PLATFORM as PAGES_PLATFORM } from "./pages/proof.ts";
 import { type FacePermit, facePermitExpiresMs, facePermitKeyOf, facePermitSha256, newFacePermit, readSignedFacePermit, signFacePermit, signedFacePermitVerifies, signedPermitExpires } from "./face-permits.ts";
 import type { FaceAvailability } from "./face-list.ts";
 import { dropRetiredTables } from "./retired-tables.ts";
-import { REDACTION_SHARDS_TABLE, SHARD_READS_PER_ROLLOVER, type ShardSummaries, shownAccounts } from "./redaction-shards.ts";
+import { REDACTION_SHARDS_TABLE, SHARD_READS_PER_ROLLOVER, type ShardSummaries, prefixAccounts } from "./redaction-shards.ts";
 import { CARD_TABLE, copiedCards, copyCards, dropCardsCopy, readCard, recordsOnDate, writeCard } from "./card-table.ts";
 import { CRL_INDEX_KEY, CRL_TREE_ID, type CrlOrder, type KnownCrl, type NewestCrls, compareCrls, newestCrlLines, newestOfEach, readIndex } from "./crl-index.ts";
 import { ISSUER_NAMES, type IssuerName } from "./issuers.ts";
@@ -2342,8 +2342,8 @@ export class ProofLog extends DurableObject<Env> {
         const previous = sql.exec<{ redactions: number; redactions_hash: string }>("SELECT redactions, redactions_hash FROM published_redactions ORDER BY date DESC LIMIT 1").toArray()[0];
         if (previous) await history.checkPublication(moment.count, previous.redactions, previous.redactions_hash);
         // With more log files to read than one rollover may, the prefix stays where it was (#1296).
-        const accounts = previous?.redactions === history.count ? null
-          : await shownAccounts(this.bucket(), PROOF_LOG_DIRECTORY, this.#shardSummaries(), this.settings.kind, moment.count, history, this.shardReadsPerRollover());
+        const accounts = (previous?.redactions ?? 0) === history.count ? null
+          : await prefixAccounts(this.bucket(), PROOF_LOG_DIRECTORY, this.#shardSummaries(), this.settings.kind, moment.count, history, this.shardReadsPerRollover());
         const fixed = !accounts ? previous?.redactions ?? 0 : await history.publicationPrefix(accounts, previous?.redactions ?? 0,
           (seq, platform, kind) => sql.exec<{ kind: string }>(
             "SELECT kind FROM view_history WHERE seq = ? AND platform = ?", seq, platform,

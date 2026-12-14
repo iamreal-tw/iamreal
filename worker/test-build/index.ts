@@ -553,8 +553,9 @@ export class ProofLog extends DeployedProofLog {
   #nextRandom: Uint8Array | null = null;
   /** How long the object waits before it hashes a record, in milliseconds, and how many records it has hashed. */
   #hashDelayMs = 0;
-  #shardReads: number | null = null;
   #hashes = 0;
+  /** How many log files a rollover may read to fix the redaction prefix, or null for as many as the deployed object. */
+  #shardReads: number | null = null;
   /** How the object's writes or reads of one object of the data bucket go wrong, if the test chose so. */
   #bucketFault: BucketFault = null;
   #writeWaits = false;
@@ -1528,9 +1529,10 @@ export default {
       return done();
     }
     if (route === "PUT /__test/proof-log/shard-reads") {
-      const reads: unknown = JSON.parse(await request.text());
-      if (reads !== null && (!Number.isSafeInteger(reads) || (reads as number) < 0)) return new Response(null, { status: 400 });
-      await testProofLogOf(env).testSetShardReads(reads as number | null);
+      const body = await request.text();
+      const reads = body === "null" ? null : Number(body);
+      if (reads !== null && (!Number.isSafeInteger(reads) || reads < 0)) return new Response(null, { status: 400 });
+      await testProofLogOf(env).testSetShardReads(reads);
       return done();
     }
     if (route === "GET /__test/proof-log/hash-delay") return json({ hashes: await testProofLogOf(env).testHashes() });

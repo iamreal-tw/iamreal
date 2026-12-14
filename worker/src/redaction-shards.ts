@@ -5,7 +5,7 @@
 // one a line of the history names. This keeps those accounts of each log file in the object (`ShardSummaries`),
 // with the file's ETag, so a rollover reads a file again only when it changed or a newer line names one of its
 // records: in a day with one redaction, the files that redaction rewrote, the new files and the last one.
-import type { ShownAccount, RedactionLog } from "iamreal-protocol/redactions.ts";
+import type { PrefixAccount, RedactionLog } from "iamreal-protocol/redactions.ts";
 import { LINES_PER_FILE, proofLogFileName, readRecordLine } from "iamreal-protocol/record.ts";
 import type { ProofLog } from "iamreal-protocol/scope.ts";
 
@@ -17,9 +17,9 @@ export interface ShardBucket {
 
 /**
  * The most log files one rollover reads for this. A day's new files (100 records each) are read once, so it
- * lets through some 100,000 records a day, and leaves most of the 10,000 subrequests a run of a paid Worker may
- * make by default (worker/docs/count-totals.md) to the rest of the rollover. Past it the prefix stays where it
- * was and the next rollover reads on.
+ * lets through some 100,000 records a day. Reading a file costs some 60 ms of CPU (worker/docs/submit-record.md),
+ * so this is about a minute of the run's 300 s, and a tenth of the 10,000 subrequests a run of a paid Worker may
+ * make by default. Past it the prefix stays where it was and the next rollover reads on.
  */
 export const SHARD_READS_PER_ROLLOVER = 1000;
 
@@ -53,7 +53,6 @@ export const REDACTION_SHARDS_TABLE = `CREATE TABLE IF NOT EXISTS redaction_shar
   records_before INTEGER PRIMARY KEY, etag TEXT NOT NULL, records INTEGER NOT NULL, history_lines INTEGER NOT NULL, accounts TEXT NOT NULL
 )`;
 
-
 /**
  * The accounts of the first `count` published records that can change `RedactionLog.publicationPrefix`, by
  * `seq`; or null when this run did not see every file as one version, because it would have to read more than
@@ -62,9 +61,9 @@ export const REDACTION_SHARDS_TABLE = `CREATE TABLE IF NOT EXISTS redaction_shar
  * The history is append-only (`historyWithJob`), so the lines a summary counted are the first lines of `history`.
  * Throws if a log file is missing or does not hold its records.
  */
-export async function shownAccounts(
+export async function prefixAccounts(
   bucket: ShardBucket, directory: string, summaries: ShardSummaries, kind: ProofLog, count: number, history: RedactionLog, reads: number,
-): Promise<Map<number, ShownAccount[]> | null> {
+): Promise<Map<number, PrefixAccount[]> | null> {
   const named = new Set<string>();
   const lastNamed = new Map<number, number>();
   for (const [i, { seq, platform }] of history.accounts.entries()) {
@@ -111,11 +110,12 @@ export async function shownAccounts(
   }
   if (!oneVersion) return null;
 
-  const shown = new Map<number, ShownAccount[]>();
+  const shown = new Map<number, PrefixAccount[]>();
   for (let before = 0; before < count; before += LINES_PER_FILE) {
     for (const [seq, platform, hidden] of kept.get(before)!.accounts) {
       let accounts = shown.get(seq);
       if (!accounts) shown.set(seq, accounts = []);
+      // Only whether there is a commitment matters (`PrefixAccount`): the summary does not keep it.
       accounts.push(hidden ? { platform, commitment: "" } : { platform });
     }
   }
