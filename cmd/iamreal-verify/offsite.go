@@ -187,17 +187,11 @@ func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStor
 	if err != nil {
 		return copyStatus(log, invalidCopyf("crl/%s: %v", crl.IndexFileName, err))
 	}
-	var objects []copyObject
-	for before := uint64(0); before < latest.Count; before += prooflog.LinesPerFile {
-		objects = append(objects, copyObject{
-			key:    "proof-log/" + prooflog.ProofLogFileName(before),
-			before: before, partial: latest.Count-before < prooflog.LinesPerFile,
-		})
-	}
+	var crls []copyObject
 	seen := map[string]bool{}
 	for _, line := range archive {
 		if !seen[line.SHA256] {
-			objects = append(objects, copyObject{key: "crl/" + line.SHA256 + ".crl", crlHash: line.SHA256})
+			crls = append(crls, copyObject{key: "crl/" + line.SHA256 + ".crl", crlHash: line.SHA256})
 			seen[line.SHA256] = true
 		}
 	}
@@ -217,21 +211,43 @@ func copyOffsite(src, independent source, kind verifier.ProofLog, store copyStor
 			return copyStatus(log, invalidCopyf("%s: source publication no longer covers the copied part", key))
 		}
 	}
-	if _, exists := current[historyKey]; exists || rawHistory != nil {
-		objects = append([]copyObject{{key: historyKey, redactions: true}}, objects...)
+	_, copiedHistory := current[historyKey]
+	// Name the record files one at a time, as each is fetched and checked: the
+	// work then follows the files the source actually serves, not the count it
+	// claims. While a restore waits, only the archive is copied.
+	expected := func(yield func(copyObject) bool) {
+		if firstRestore == 0 {
+			if (copiedHistory || rawHistory != nil) && !yield(copyObject{key: historyKey, redactions: true}) {
+				return
+			}
+			for before := uint64(0); before < latest.Count; before += prooflog.LinesPerFile {
+				if !yield(copyObject{
+					key:    "proof-log/" + prooflog.ProofLogFileName(before),
+					before: before, partial: latest.Count-before < prooflog.LinesPerFile,
+				}) {
+					return
+				}
+			}
+		}
+		for _, object := range crls {
+			if !yield(object) {
+				return
+			}
+		}
 	}
 	if firstRestore > 0 {
-		objects = slices.DeleteFunc(objects, func(o copyObject) bool { return o.crlHash == "" })
 		for i, line := range lines[previous.Accepted:] {
 			var change historyChange
 			_ = json.Unmarshal(line, &change)
 			fmt.Fprintf(log, "waiting: proof-log/%s %s line %d seq %d platform %s deferred\n", prooflog.ProofLogFileName((change.Seq-1)/prooflog.LinesPerFile*prooflog.LinesPerFile), change.Action, int(previous.Accepted)+i+1, change.Seq, change.Platform)
 		}
 	}
-	expectedSizes := make(map[string]int64, len(objects))
-	expectedSums := make(map[string][sha256.Size]byte)
+	expectedSizes := map[string]int64{}
+	expectedSums := map[string][sha256.Size]byte{}
+	var objects []copyObject
 	var staged []stagedCopy
-	for _, object := range objects {
+	for object := range expected {
+		objects = append(objects, object)
 		key := object.key
 		size, exists := current[key]
 		if !exists {

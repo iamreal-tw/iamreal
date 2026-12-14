@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -904,5 +905,70 @@ func TestDownloadLegacySnapshot(t *testing.T) {
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Fatal("failed recovery published partial directory")
+	}
+}
+
+// claimedCount is the largest count the protocol allows: a source can claim
+// it without serving a single record file.
+const claimedCount uint64 = verifier.MaxSeq
+
+// claimedCountBudget bounds what a run may allocate before it reaches the
+// first record file the claimed count needs.
+const claimedCountBudget = 16 << 20
+
+func allocated(run func()) uint64 {
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	run()
+	runtime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
+}
+
+func claimedFingerprintEntry(date string, count uint64) string {
+	return fmt.Sprintf(`{"date":"%s","count":%d,"fingerprint":"%s"`+emptyRedactionsFields+"}\n", date, count, strings.Repeat("0f", 32))
+}
+
+func TestOffsiteRejectsCountAboveSeqRange(t *testing.T) {
+	dir := t.TempDir()
+	fixed := dirSource(t.TempDir())
+	anchor := []byte(fingerprintEntry("2026-11-17", 0))
+	writeTestFile(t, string(fixed), fingerprintsFileName, anchor)
+	writeTestFile(t, dir, "crl/index.jsonl", nil)
+	for name, data := range published(2) {
+		writeTestFile(t, dir, "proof-log/"+name, data)
+	}
+	valid := append(bytes.Clone(anchor), []byte(fingerprintEntry("2026-11-18", 2))...)
+	writeTestFile(t, dir, "proof-log/"+fingerprintsFileName, valid)
+	m := snapshotTestStore()
+	if code := copyOffsite(dirSource(dir), fixed, verifier.Production, m, &bytes.Buffer{}, time.Time{}, testCommit); code != exitAllValid {
+		t.Fatalf("initial copy: exit %d", code)
+	}
+	snapshot := bytes.Clone(m.files[snapshotKey])
+	m.puts, m.reads = nil, nil
+	writeTestFile(t, dir, "proof-log/"+fingerprintsFileName, append(valid, claimedFingerprintEntry("2026-11-19", verifier.MaxSeq+1)...))
+	var log bytes.Buffer
+	if code := copyOffsite(dirSource(dir), fixed, verifier.Production, m, &log, time.Time{}, testCommit); code != exitInvalid ||
+		!strings.Contains(log.String(), "fingerprints.jsonl line 3: count outside its range") ||
+		len(m.puts) != 0 || len(m.reads) != 0 || !bytes.Equal(m.files[snapshotKey], snapshot) {
+		t.Fatalf("exit %d, writes %v, reads %v: %s", code, m.puts, m.reads, &log)
+	}
+}
+
+func TestOffsiteClaimedCountDoesNotSizeWork(t *testing.T) {
+	dir := t.TempDir()
+	fixed := dirSource(t.TempDir())
+	anchor := fingerprintEntry("2026-11-17", 0)
+	writeTestFile(t, string(fixed), fingerprintsFileName, []byte(anchor))
+	writeTestFile(t, dir, "crl/index.jsonl", nil)
+	writeTestFile(t, dir, "proof-log/"+fingerprintsFileName, []byte(anchor+claimedFingerprintEntry("2026-11-18", claimedCount)))
+	m := snapshotTestStore()
+	var log bytes.Buffer
+	var code int
+	used := allocated(func() {
+		code = copyOffsite(dirSource(dir), fixed, verifier.Production, m, &log, time.Time{}, testCommit)
+	})
+	first := "proof-log/" + prooflog.ProofLogFileName(0)
+	if code != exitError || !strings.Contains(log.String(), "could not check; retry on the next run: "+first) || len(m.puts) != 0 || used > claimedCountBudget {
+		t.Fatalf("exit %d, %d bytes allocated, writes %v: %s", code, used, m.puts, &log)
 	}
 }
