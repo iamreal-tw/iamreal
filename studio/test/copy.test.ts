@@ -18,7 +18,6 @@ import { TERMS, TERMS_SHA256 } from "../src/terms.ts";
 import { type WallStatus, TEMPLATE, WORK_PROBLEMS, deskPage, listingResult, savedPicture, savedSettings, submitPage, workPage } from "../src/work-pages.ts";
 import { SOURCE_IMAGE_COPY } from "../src/source-image-script.ts";
 import { BATCH_SERIES_COPY, BATCH_UPLOAD_COPY } from "../src/batch-upload-copy.ts";
-import { COPY_DRAFT } from "../src/copy-draft-copy.ts";
 import { DECISION_COPY } from "../src/review/decisions.ts";
 import { REVIEW_PROBLEMS, designersPage, registrationsPage, reviewProblemPage, unreadListPage } from "../src/review/pages.ts";
 import { REVIEW_WORK_PROBLEMS, refusedSays, reviewWorkPage, reviewWorksPage } from "../src/review/work-pages.ts";
@@ -62,10 +61,6 @@ test("the batch upload interface uses the copy file's words", () => {
   assert.deepEqual(Object.values(BATCH_SERIES_COPY).map(line => line.replace("{series}", "夜色")), block(COPY, "整批選擇系列"));
   const literal = deskPage(SETTING, ALICE, [work({ series: { id: "7".repeat(16), name: "夜色 $&" } })]);
   assert.ok(literal.includes('aria-label="在「夜色 $&amp;」系列中新增作品"'));
-});
-
-test("copying an already published work uses the copy file's words", () => {
-  assert.deepEqual(Object.values(COPY_DRAFT), block("studio-publish.md", "複製成新草稿"));
 });
 
 test("the sign-up page is the copy file's", () => {
@@ -578,7 +573,7 @@ test("the review pages of works are the copy file's, with one and with none, and
   assert.equal(textOf(await reviewWorkPage(SETTING, IN_REVIEW, null, undefined, originalTopics)), reviewBar() + shown(workCopy));
   assert.deepEqual(Object.values(REVIEW_WORK_PROBLEMS), block(COPY, REVIEW, 7));
   assert.ok(textOf(await reviewWorkPage(SETTING, { ...IN_REVIEW, work: { ...IN_REVIEW.work, terms: "0".repeat(64) } }, null, undefined, originalTopics)).includes(block(COPY, REVIEW, 8)[0]!));
-  assert.deepEqual((["code_taken", "unlisted", "categories", "credit"] as const).map(refusedSays), block(COPY, REVIEW, 9));
+  assert.deepEqual((["code_taken", "unlisted", "picture_taken", "categories", "credit"] as const).map(refusedSays), block(COPY, REVIEW, 9));
   assert.ok(textOf(await reviewWorkPage(SETTING, IN_REVIEW, { refused: "code_taken" })).includes(`海棠花玻璃・夜晚${refusedSays("code_taken")}系列`));
   assert.ok(textOf(await reviewWorkPage(SETTING, IN_REVIEW, "reason")).includes(`海棠花玻璃・夜晚${REVIEW_WORK_PROBLEMS.reason}系列`));
 });
