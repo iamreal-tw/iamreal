@@ -413,6 +413,17 @@ try {
   await saved();
   check(await page.eval('document.querySelector("input[name=replied]").checked'), "retry saves the reply mark");
 
+  await page.type(issueInput, "1543");
+  await worker.failConnectionLog(true);
+  try {
+    await page.clickButton(feedbackCopy[15]!);
+    await shown("#feedback-save-status", feedbackCopy[21]!);
+  } finally {
+    await worker.failConnectionLog(false);
+  }
+  await page.eval('window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }))');
+  check(await page.eval('!document.querySelector("input[name=issue]").value && !document.querySelector("#feedback-save-status button")') && !await hasDraft(), "leaving clears the unsent number and its retry even if the page is cached");
+
   // A failed screenshot can be retried from the open dialog.
   await page.send("Network.setCacheDisabled", { cacheDisabled: true });
   await worker.failConnectionLog("get");

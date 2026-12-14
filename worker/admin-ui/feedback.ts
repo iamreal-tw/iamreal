@@ -51,6 +51,7 @@ window.addEventListener("pagehide", () => {
   drafts.clear();
   window.removeEventListener("beforeunload", beforeLeaving);
   restoreDraft();
+  detail().querySelector("#feedback-save-status")?.replaceChildren();
 });
 
 function replaceFrameParts(source: DocumentFragment) {
