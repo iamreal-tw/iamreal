@@ -4,7 +4,7 @@ import { availableCodes, mergeArrangement, orders, resolveConflicts, withHidden,
 
 function sample(): Arrangement {
   return {
-    cards: ["sun", "fox", "leaf"].map(code => ({ code, name: code, credit: "@alice", official: false, available: true })),
+    cards: ["sun", "fox", "leaf"].map(code => ({ code, name: code, credit: "@alice", official: false, available: true, listed: true })),
     lists: [
       { code: "a", name: "A", topic: true, faces: ["sun", "fox", "leaf"] },
       { code: "b", name: "B", topic: true, faces: [] },
@@ -75,6 +75,43 @@ test("a newer order wins on untouched lists, but competing sorts are explicit", 
   assert.deepEqual(result.conflicts, [{ kind: "order", code: "a", mine: draft[0]!.faces, latest: latest.lists[0]!.faces }]);
   assert.deepEqual(result.draft[3]!.faces, ["leaf", "fox"]);
   assert.deepEqual(resolveConflicts(result.draft, latest, result.conflicts), orders(latest));
+});
+
+test("taking the latest membership after a topic switch keeps the other moves in the category", () => {
+  const latest = sample();
+  latest.lists[0]!.faces = ["sun", "fox"];
+  const base = orders(latest);
+  const draft = orders(latest);
+  draft[0]!.faces = ["fox", "sun", "leaf"];
+  latest.lists[0]!.topic = false;
+  const rebased = mergeArrangement(base, draft, latest);
+  assert.deepEqual(rebased.conflicts, [{ kind: "review_topic", code: "a", faces: ["leaf"] }]);
+  assert.deepEqual(resolveConflicts(rebased.draft, latest, rebased.conflicts)[0]!.faces, ["fox", "sun"]);
+});
+
+test("category order combines independent moves and limits choices to an incompatible block", () => {
+  const latest = sample();
+  latest.lists.splice(3, 0, { code: "d", name: "D", topic: false, faces: [] }, { code: "e", name: "E", topic: false, faces: [] });
+  const base = orders(latest);
+  const byCode = new Map(base.map(c => [c.code, c]));
+  const inOrder = (codes: string[]) => codes.map(c => byCode.get(c)!);
+  const codesOf = (lists: Arrangement["lists"]) => lists.map(c => c.code);
+  const draft = inOrder(["b", "a", "c", "e", "d", ""]);
+
+  latest.lists = inOrder(["a", "b", "d", "c", "e", ""]);
+  const compatible = mergeArrangement(base, inOrder(["b", "a", "c", "d", "e", ""]), latest);
+  assert.deepEqual(compatible.conflicts, []);
+  assert.deepEqual(codesOf(compatible.draft), ["b", "a", "d", "c", "e", ""]);
+
+  latest.lists = inOrder(["a", "c", "b", "d", "e", ""]);
+  const incompatible = mergeArrangement(base, draft, latest);
+  assert.deepEqual(incompatible.conflicts, [{ kind: "categories", code: "b", mine: ["b", "a", "c"], latest: ["a", "c", "b"] }]);
+  assert.deepEqual(codesOf(resolveConflicts(incompatible.draft, latest, incompatible.conflicts)), ["a", "c", "b", "e", "d", ""]);
+
+  latest.lists = inOrder(["b", "c", "a", "d", "e", ""]);
+  const partlyCompatible = mergeArrangement(base, inOrder(["a", "b", "d", "c", "e", ""]), latest);
+  assert.deepEqual(partlyCompatible.conflicts, [{ kind: "categories", code: "a", mine: ["a", "d", "c"], latest: ["c", "a", "d"] }]);
+  assert.deepEqual(codesOf(partlyCompatible.draft), ["b", "a", "d", "c", "e", ""]);
 });
 
 test("a disappearing category cannot swallow an unrelated recommendation", () => {

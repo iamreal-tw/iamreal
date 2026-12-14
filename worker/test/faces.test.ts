@@ -365,9 +365,11 @@ describe("listing a face", () => {
   test("a line that is in the file although its face is not in the list holds its code: the same face lists it, another is refused", async () => {
     const phantom = { time: "2026-12-02T03:00:00Z", action: "list", code: "phantom", name: "測試的卡面", credit: "島民證明提供", credit_url: "", ink: "light", shade: true, sha256: sha256(dark), licence: "repository", designer: "official", series: null };
     await worker.putFile(FACES_KEY, `${await listFile()}${JSON.stringify(phantom)}\n`, FACES_CACHE, FACES_TYPE);
+    const published = await listFile();
     assert.deepEqual(await worker.faces.list(fields("phantom", { name: "另一個名稱" }), ["animals"], dark), { listed: false, why: "code_taken" });
     assert.deepEqual(await worker.faces.list(fields("phantom", { ink: "dark", shade: false }), ["animals"], light), { listed: false, why: "code_taken" });
     assert.equal((await worker.faces.list(fields("phantom"), ["animals"], dark)).listed, true);
+    assert.equal(await listFile(), published, "recovering the official listing does not append a second line");
     assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
   });
 
@@ -583,7 +585,7 @@ describe("a card drawn with a face", () => {
     const again = (await worker.faces.now()).faces.find((f) => f.code === "black-bear")!;
     assert.deepEqual([again.listedAt, again.unlistedAt, again.sha256], ["2026-12-04T00:00:00Z", null, sha256(dark)]);
     assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
-    assert.equal((await listFile()).trim().split("\n").length, 8, "six lines of listing (one twice, see above), an unlisting and a listing again");
+    assert.equal((await listFile()).trim().split("\n").length, 7, "five initial listings, an unlisting and a relisting");
     // Of two unlistings in a row (the first a line whose change did not happen), the later is when it was unlisted.
     const twice = facesOfLines(`${await listFile()}${JSON.stringify({ time: "2026-12-05T00:00:00Z", action: "unlist", code: "black-bear" })}\n${JSON.stringify({ time: "2026-12-06T00:00:00Z", action: "unlist", code: "black-bear" })}\n`);
     assert.equal(twice.find((f) => f.code === "black-bear")!.unlistedAt, "2026-12-06T00:00:00Z");

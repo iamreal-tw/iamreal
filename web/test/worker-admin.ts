@@ -228,7 +228,7 @@ try {
     await page.type("input[type=search]", "xxx");
     check((await page.text("main")).includes(noMatches!), "no matching faces");
     await page.eval('location.hash = "#face-light"');
-    await page.waitFor('!!document.querySelector("dialog form[action$=relist]")', "deep link to the unlisted face", 5000);
+    await page.waitFor('!!document.querySelector("dialog a[href$=relist]")', "deep link to the unlisted face", 5000);
     await page.clickButton(closePanel!);
     await page.eval('location.hash = "#face-missing"');
     await page.waitFor(`document.querySelector("dialog")?.innerText.includes(${JSON.stringify(missingFace)})`, "missing face", 5000);
@@ -486,8 +486,13 @@ try {
   const states = await Promise.all(spam.map(state));
   check(JSON.stringify(states) === JSON.stringify([{ state: "pending", issues: [], replied: true }, { state: "wontfix", issues: [], replied: false }]), "batch and single row actions keep other marks");
 
-  // A face, at a phone's width: one whose picture is too small is refused, and the form is there again with what was typed and chosen.
-  await page.goto(`${ORIGIN}/admin/faces/list`);
+  // Check an upload, fix it in the same form, and lose the receipt after confirmation.
+  const official = block("admin.md", "官方卡面上架與重新上架");
+  const listingUrl = ORIGIN + "/admin/faces/list";
+  await page.goto(facesUrl);
+  await gridReady();
+  await page.type('input[type="search"]', "範例");
+  await loads(page, () => page.click('.catalog-title a'));
   const another = (): Promise<string> => page.eval<string>(`getComputedStyle(document.querySelector(".licence > .another")).display`);
   check((await another()) === "none", "nothing more is said of the licence that is chosen at first");
   await page.click('input[name="category"][value="sample"]');
@@ -506,12 +511,14 @@ try {
     await page.send("DOM.setFileInputFiles", { nodeId, files: [join(out, file)] });
   };
   await pick("small.png", await smallPicture());
-  await loads(page, () => page.clickButton("上架"));
-  must((await page.text(".wrong")).includes("圖要是 2022 × 1276 像素。"), "a picture that is too small is refused, on the form", await page.text("body"));
+  await page.clickButton(official[0]!);
+  await page.waitFor('document.querySelector("input[name=picture]").getAttribute("aria-invalid") === "true"', "the picture is marked for correction", 10000);
+  must((await page.text(".wrong")).includes("圖要是 2022 × 1276 像素。"), "a picture that is too small is refused, on the form");
+  check(await page.eval('document.activeElement.matches("[role=alert]") && document.querySelector("input[name=picture]").files[0].name === "small.png"'), "failure receives focus and retains the file");
   // One larger than any form that is read whole: the browser still gets the page, though the Worker stopped reading.
   await pick("large.png", new Uint8Array(14 * 1024 * 1024));
-  await loads(page, () => page.clickButton("上架"));
-  must((await page.text(".wrong")).includes("圖檔超過 12 MB。"), "a picture that is too large is refused, on the form", await page.text("body"));
+  await page.clickButton(official[0]!);
+  await page.waitFor('document.querySelector(".wrong")?.textContent.includes("圖檔超過 12 MB。")', "an oversized picture is refused", 10000);
   const typed = await page.eval<unknown>(`(() => { const f = new FormData(document.querySelector("form.sections")); return [...f].filter(([k]) => k !== "picture"); })()`);
   const want = [["category", "sample"], ["name", "範例的卡面三"], ["code", "third"], ["series", ""], ["credit", "島民證明提供"], ["credit_url", ""], ["ink", "light"], ["shade", "deep"], ["licence", "repository"]];
   check(JSON.stringify(typed) === JSON.stringify(want), "what was typed and chosen is there still", JSON.stringify(typed));
@@ -520,23 +527,77 @@ try {
     await lookHere(which, ["/admin/faces/list", "上架一張卡面", "卡面", "faces-refused"]);
   }
   await pick("dark.png", await darkPicture());
-  await loads(page, () => page.clickButton("上架"));
+  await page.clickButton(official[0]!);
+  await page.waitFor('!document.querySelector(".official-confirmation").hidden', "the checked proof card", 10000);
+  check(await page.eval('document.activeElement.matches(".official-confirmation h2")'), "confirmation receives keyboard focus");
+  check((await page.text(".official-confirmation")).includes("@alice") &&
+    !(await worker.faces.now()).faces.some(face => face.code === "third"), "preview shows the sample and does not publish");
+  for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
+    await width(w);
+    await lookHere(which, ["/admin/faces/list", "上架一張卡面", "卡面", "faces-confirm"]);
+  }
+  await page.clickButton(official[5]!);
+  check(await page.eval('document.activeElement.matches("form button[type=submit]") && document.querySelector("input[name=picture]").files[0].name === "dark.png"'), "editing keeps the file and restores focus");
+  await page.eval('document.querySelector("input[name=code]").value = "collision"');
+  await page.clickButton(official[0]!);
+  await page.waitFor('!document.querySelector(".official-confirmation").hidden', "preview with an available code", 10000);
+  const competing = await worker.faces.list({
+    code: "collision", name: "其他卡面", credit: "島民證明提供", creditUrl: "", ink: "light",
+    shade: "deep", licence: "repository", designer: "official", series: null,
+  }, ["official"], await darkPicture());
+  must(competing.listed, "another window lists the same code first");
+  await page.clickButton(official[3]!);
+  await page.waitFor('document.querySelector("input[name=code]").getAttribute("aria-invalid") === "true"', "a code collision returns to editing", 10000);
+  check(await page.eval('document.querySelector("input[name=picture]").files[0].name === "dark.png"'), "a code collision keeps the selected picture");
+  await page.eval('document.querySelector("input[name=code]").value = "third"');
+  await page.clickButton(official[0]!);
+  await page.waitFor('!document.querySelector(".official-confirmation").hidden', "the checked proof card", 10000);
+  await page.send("Fetch.enable", { patterns: [{ urlPattern: listingUrl, requestStage: "Response" }] });
+  const requests = browser.requests;
+  const beforeConfirmation = requests.length;
+  await withCleanup(async () => {
+    const lost = await page.during("Fetch.requestPaused", () => page.clickButton(official[3]!), 10000);
+    await page.send("Fetch.failRequest", { requestId: lost.requestId, errorReason: "Failed" });
+    await page.waitFor('!!document.querySelector(".wrong a[href$=third]")', "the link to verify the result", 10000);
+    check(await page.eval('document.querySelector("[data-publish]").disabled'), "unknown result blocks resending");
+    const listingRequests = requests.slice(beforeConfirmation).filter(request => request.url.startsWith(listingUrl));
+    check(listingRequests.map(request => request.method).join(",") === "POST,GET",
+      "a lost response is followed by a read of both lists");
+    await shot("faces-uncertain-phone.png");
+  }, async () => { await page.send("Fetch.disable"); });
+  await loads(page, () => page.click('.wrong a'));
   await gridReady();
-  must((await page.eval<string>("location.pathname")) === "/admin/faces" && (await page.text("main")).includes("範例的卡面三"), "with a picture that is right it is listed", await page.text("body"));
+  await page.waitFor('!!document.querySelector("dialog[open]")', "the listing reached the catalog", 5000);
+  check((await page.text("dialog")).includes("範例的卡面三") && await page.eval('document.querySelector("input[type=search]").value === "範例"'), "the catalog verifies the listing and restores the search");
+  const closeFace = () => page.clickButton(closePanel!);
 
   check((await worker.faces.now()).faces.find((f) => f.code === "third")?.shade === "deep", "the face is listed with the selected shade");
 
-  // 下架 asks first: the link changes nothing, the button on the page it leads to does. 重新上架 is one step.
+  // 下架 and 重新上架 each open a page for confirmation.
   const unlisted = async (): Promise<boolean> => (await worker.faces.now()).faces.find((f) => f.code === "third")!.unlistedAt !== null;
-  await openFace("third");
   await loads(page, () => page.click('a[href="/admin/faces/third/unlist"]'));
   must((await page.text("h1")) === "下架「範例的卡面三」" && !(await unlisted()), "下架 on the list leads to a page that asks, and changes nothing", await page.text("body"));
   await page.click('input[name="reason"][value="curation"]');
   await loads(page, () => page.clickButton("下架"));
   must((await page.eval<string>("location.pathname")) === "/admin/faces" && (await unlisted()), "its button unlists the face", await page.text("body"));
+  await page.type('input[type="search"]', "範例");
+  await page.eval('document.querySelector("[data-code=third]").scrollIntoView({block:"center"})');
+  const relistPosition = await page.eval<number>("scrollY");
   await openFace("third");
-  await loads(page, () => page.click('form[action="/admin/faces/third/relist"] button'));
-  check(!(await unlisted()), "重新上架 lists it again");
+  const relist = () => loads(page, () => page.click('a[href="/admin/faces/third/relist"]'));
+  await relist();
+  check(await unlisted() && await page.eval('!document.querySelector("input[name=category]")'), "existing categories are shown without requiring a new selection");
+  for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
+    await width(w);
+    await lookHere(which, ["/admin/faces/third/relist", "重新上架「範例的卡面三」", "卡面", "faces-relist-kept"]);
+  }
+  await loads(page, () => page.clickButton("重新上架"));
+  await page.waitFor('!!document.querySelector("dialog[open]")', "return to the restored face", 5000);
+  check(!(await unlisted()) && (await page.text("dialog")).includes("上架中"), "重新上架 refreshes the details");
+  await closeFace();
+  check(await page.eval('document.querySelector("input[type=search]").value === "範例"') &&
+    await page.eval("scrollY") === relistPosition &&
+    await page.eval('document.activeElement.dataset.code === "third"'), "relisting preserves search, scroll position and focus");
 
   // One local draft, even across categories and the independent row.
   const settingsUrl = ORIGIN + "/admin/face-settings";
@@ -643,11 +704,64 @@ try {
   check(savedArrangement.categories.find(c => c.code === "animals")!.faces.includes("more-6") &&
     !savedArrangement.categories.find(c => c.code === "plants")!.faces.length, "the selected topic wins");
 
+  const categoryCopy = block("admin.md", "分類草稿");
+  const addCategory = async () => {
+    await page.clickButton(categoryCopy[0]!);
+    await page.waitFor('document.activeElement.name === "code"', "new category code receives focus", 5000);
+    await page.type('.category-edit [name="code"]', "birds");
+    await page.type('.category-edit [name="name"]', "鳥類");
+    await clickAndWaitForScroll('.category-edit button[type="submit"]');
+    await page.waitFor('document.activeElement.dataset.group === "birds"', "new category receives focus", 5000);
+    await group("sample");
+    await dragFace("more-6", '[data-group="birds"]');
+  };
+  await group("sample");
+  await addCategory();
+  check(await visibleOrder() === "more-6" && !(await worker.faces.now()).categories.some(c => c.code === "birds"), "new category accepts a card before publication");
+  await clickAndWaitForScroll("#discard");
+  check(!await page.eval('!!document.querySelector("[data-group=birds]")'), "discard removes the new category and its placements");
+  await group("sample");
+  await addCategory();
+  const renameCategory = ".category-controls > button:first-child";
+  check(await page.text(renameCategory) === categoryCopy[5], "category rename uses the reviewed label");
+  await page.click(renameCategory);
+  await page.waitFor('document.activeElement.name === "name"', "category rename receives focus", 5000);
+  await page.eval('document.activeElement.select()');
+  await page.send("Input.insertText", { text: "候鳥" });
+  await keyPress("Enter", 13);
+  await page.waitFor('document.querySelector(".placements h2").textContent === "候鳥"', "category draft rename", 5000);
+  const categoryUp = categoryCopy[6]!.replace("{分類名稱}", "候鳥");
+  await page.eval(`document.querySelector('button[aria-label=' + JSON.stringify(${JSON.stringify(categoryUp)}) + ']').focus()`);
+  await keyPress("Enter", 13);
+  await page.waitFor('document.activeElement.dataset.group === "birds"', "keyboard focus returns to moved category", 5000);
+  await draftScreens("category-draft");
+  await page.click("#save");
+  await waitMessage(messages[8]!);
+  const savedBirds = (await worker.faces.now()).categories;
+  check(savedBirds.at(-2)?.code === "birds" && savedBirds.at(-2)?.name === "候鳥" && savedBirds.at(-2)?.faces[0] === "more-6", "category and card placement save in the selected order");
+  await page.clickButton(categoryCopy[8]!);
+  check((await page.text(".category-edit")).includes(categoryCopy[10]!) && (await page.text(".category-edit")).includes("more-6") &&
+    await page.eval('document.querySelector(".category-edit button").disabled'), "removal names the listed card and requires moving it out first");
+  const [openTopic, closeTopic] = block("studio-topics.md", "分類和排列");
+  const topicButton = '.category-controls form[action$="/submissions"] button';
+  check(await page.text(topicButton) === openTopic, "new categories start closed for submissions");
+  await loads(page, () => page.click(topicButton));
+  await page.waitFor('document.querySelector(".placements h2")?.textContent === "候鳥"', "the submission setting returns to its category", 5000);
+  check(await page.text(topicButton) === closeTopic, "submission setting keeps the selected category and changes the action label");
+
   // A face whose category was taken away while it was unlisted is listed again into one that is chosen first.
   must((await worker.faces.addFaces("empty", ["third"])) === "done" && (await worker.faces.dropFace("sample", "third")) === "done" && (await worker.faces.unlist("third")) === "done", "a face that is only in the category to be taken away is unlisted");
   await page.goto(`${ORIGIN}/admin/face-settings`);
-  await page.eval(`document.getElementById("other-settings").open = true; [...document.getElementById("category.empty").querySelectorAll("details")].at(-1).open = true`);
-  await loads(page, () => page.click('[id="category.empty"] form[action$="/remove"] button'));
+  await page.waitFor('!!document.querySelector("[data-group=empty]")', "arrangement loaded before removal", 5000);
+  await group("empty");
+  await page.clickButton(categoryCopy[8]!);
+  const slot = categoryCopy[13]!.replace("{卡面名稱}", "範例的卡面三").replace("{卡面代號}", "third").replace("{位置}", "1");
+  check((await page.text(".category-edit")).includes(categoryCopy[12]!) && (await page.text(".category-edit")).includes(slot), "removal shows the unlisted card and its saved slot");
+  await draftScreens("category-removal");
+  await page.clickButton(categoryCopy[15]!);
+  check((await worker.faces.now()).categories.some(c => c.code === "empty"), "removal remains a draft until save");
+  await page.click("#save");
+  await waitMessage(messages[8]!);
   check(!(await worker.faces.now()).categories.some((c) => c.code === "empty"), "a category with no listed face is taken away");
   await page.goto(`${ORIGIN}/admin/faces`);
   await openFace("third");

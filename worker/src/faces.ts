@@ -39,7 +39,7 @@
 //
 // What a face is and what its fields may be is face-list.ts.
 import { equalBytes } from "iamreal-protocol/bytes.ts";
-import { type Arrangement, type Order, type SavedArrangement, mergeArrangement, sameOrder } from "./arrangement.ts";
+import { type Arrangement, type Order, type SavedArrangement, mergeArrangement, orders, sameOrder } from "./arrangement.ts";
 import { visibleText } from "./visible-text.ts";
 import { DurableObject } from "cloudflare:workers";
 import { BASIS_LIMIT, type Decision, type DecisionForm, type FaceHistory, type RemovalActor, held, isSubmission, isViolation, restrictionOf } from "./face-hold.ts";
@@ -357,17 +357,12 @@ export class Faces extends DurableObject<Env> {
     });
   }
 
-  /** Only a submission needs an open topic to come back. Keep its curated memberships. */
   forAdmin(): AdminFaces & { pending: string[] } {
     const now = this.now();
-    const openTopics = this.#openTopics();
-    const covered = new Set(now.categories.filter(c => openTopics.has(c.code)).flatMap(c => c.faces));
-    const missingTopic = this.#sql.exec<{ code: string }>("SELECT code FROM faces WHERE work IS NOT NULL AND unlisted_at IS NOT NULL")
-      .toArray().map(f => f.code).filter(code => !covered.has(code));
     const pending = this.#sql.exec<{ code: string }>("SELECT DISTINCT code FROM pending_designer_unlistings").toArray().map(row => row.code);
     const change = this.#pendingChange();
     if (change) pending.push(change.code);
-    return { ...now, openTopics: [...openTopics], missingTopic, pending };
+    return { ...now, openTopics: [...this.#openTopics()], pending };
   }
 
   /** Kept apart from reports and expiring patrol results. The ID protects
@@ -383,6 +378,18 @@ export class Faces extends DurableObject<Env> {
   /** Read status and restrictions together so a concurrent change cannot mix two versions. */
   adminGrid() {
     return { ...this.forAdmin(), reasons: this.unlistReasons() };
+  }
+
+  /** Read both copies without finishing an interrupted write. */
+  async officialListingStatus(code: string): Promise<"recorded" | "absent" | "public_only" | "unavailable"> {
+    const change = this.#changing;
+    await change;
+    const file = await this.#inFile();
+    if (change !== this.#changing || file === "not_read") return "unavailable";
+    const recorded = file.find(face => face.code === code);
+    const stored = this.#face(code);
+    if (stored === null) return recorded ? "public_only" : "absent";
+    return sameListing(recorded, stored) ? "recorded" : "unavailable";
   }
 
   /** Only already recorded actions. The public file keeps earlier listings
@@ -540,9 +547,9 @@ export class Faces extends DurableObject<Env> {
     if (inFile === "not_read") return { listed: false, why: "not_written" };
     const there = inFile.find((f) => f.code === code);
     if (there !== undefined && (there.unlistedAt !== null || !sameFace(there, face))) return { listed: false, why: "code_taken" };
-    // Only a durable reservation can identify the exact work whose append
-    // reached the bucket before its acknowledgement was lost.
-    const recover = there && work && this.#publication(work);
+    // An official retry uses the same code and fields. A submission also
+    // needs its durable reservation to identify the work that wrote the line.
+    const recover = there && (work === null && designer === OFFICIAL || work !== null && this.#publication(work));
     const commit = () => this.#commitListing(recover ? there : face, work, categories, !!recover);
     // A studio listing already published the picture before the attribution.
     return work === null ? this.#withListingPicture(picture, commit) : commit();
@@ -1802,9 +1809,10 @@ export class Faces extends DurableObject<Env> {
     return {
       cards: now.faces.map(f => ({
         code: f.code, name: visibleText(f.name), credit: visibleText(f.credit),
-        official: mayBeIn(OFFICIAL_CATEGORY, f.designer), available: f.unlistedAt === null && !frozen.has(f.code),
+        official: mayBeIn(OFFICIAL_CATEGORY, f.designer), listed: f.unlistedAt === null,
+        available: f.unlistedAt === null && !frozen.has(f.code),
       })),
-      lists: [...now.categories.map(c => ({
+      lists: [...now.categories.filter(c => !isServerCategory(c.code)).map(c => ({
         code: c.code, name: visibleText(c.name), topic: now.openTopics.includes(c.code), faces: [...c.faces],
       })), { code: "", name: "", topic: false, faces: [...now.row] }],
     };
@@ -1816,22 +1824,52 @@ export class Faces extends DurableObject<Env> {
     return this.#one<SavedArrangement | null>(async () => {
       const current = this.arrangement();
       const known = new Set(current.cards.map(f => f.code));
-      if ([...base, ...draft].some(list => list.faces.some(f => !known.has(f)))) return null;
+      if ([...base, ...draft].some(list => isServerCategory(list.code) || list.faces.some(f => !known.has(f)))) return null;
+      const before = new Map(base.map(c => [c.code, c]));
+      const names = draft.filter(c => c.code && !c.removed && before.get(c.code)?.name !== c.name &&
+        (!isWords(c.name, CATEGORY_NAME_MOST) || visibleText(c.name) !== c.name));
+      if (names.length) return { current, draft, conflicts: [], result: "category_name", invalid: names.map(c => c.code) };
       const merged = mergeArrangement(base, draft, current);
       if (merged.conflicts.length) return { ...merged, result: "conflict", invalid: [] };
-      const official = merged.draft.find(list => list.code === OFFICIAL_CATEGORY);
+      const listed = new Set(current.cards.filter(f => f.listed).map(f => f.code));
+      const blocked = merged.draft.filter(c => c.removed && c.faces.some(f => listed.has(f)));
+      if (blocked.length) {
+        const codes = new Set(blocked.map(c => c.code));
+        return { ...merged, draft: merged.draft.map(c => codes.has(c.code) ? { ...c, removed: undefined } : c),
+          result: "category_not_empty", invalid: [...codes] };
+      }
+      const final = merged.draft.filter(c => !c.removed);
+      const official = final.find(list => list.code === OFFICIAL_CATEGORY);
       const permitted = new Set(current.cards.filter(f => f.official).map(f => f.code));
       const invalid = official?.faces.filter(f => !permitted.has(f)) ?? [];
       if (invalid.length) return { ...merged, result: "official_only", invalid };
-      const covered = new Set(merged.draft.flatMap(list => list.code ? list.faces : []));
-      const missing = current.cards.filter(f => f.available && !covered.has(f.code)).map(f => f.code);
+      const covered = new Set(final.flatMap(list => list.code ? list.faces : []));
+      const missing = [...listed].filter(f => !covered.has(f));
       if (missing.length) return { ...merged, result: "face_without_category", invalid: missing };
       this.ctx.storage.transactionSync(() => {
-        for (const [i, list] of merged.draft.entries()) {
-          if (!sameOrder(current.lists[i]!.faces, list.faces)) this.put(list.code || null, list.faces);
+        const catalogue = JSON.stringify(this.topics());
+        const saved = new Map(current.lists.map(c => [c.code, c]));
+        const categories = final.filter(c => c.code);
+        const reordered = !sameOrder(current.lists.filter(c => c.code).map(c => c.code), categories.map(c => c.code));
+        for (const list of merged.draft.filter(c => c.removed)) {
+          this.put(list.code, []);
+          this.#sql.exec("DELETE FROM categories WHERE code = ?", list.code);
         }
+        for (const [i, { code, name }] of categories.entries()) {
+          const existing = saved.get(code);
+          if (!existing) this.#sql.exec("INSERT INTO categories (code, name, submissions, position) VALUES (?, ?, 0, ?)", code, name, i + 1);
+          else {
+            if (name !== existing.name) this.#sql.exec("UPDATE categories SET name = ? WHERE code = ?", name, code);
+            if (reordered) this.#sql.exec("UPDATE categories SET position = ? WHERE code = ?", i + 1, code);
+          }
+        }
+        for (const list of final) {
+          if (!sameOrder(saved.get(list.code)?.faces ?? [], list.faces)) this.put(list.code || null, list.faces);
+        }
+        if (JSON.stringify(this.topics()) !== catalogue) this.#advanceTopics(TOPIC_CATALOGUE);
       });
-      return { ...merged, result: "done", current: this.arrangement(), invalid: [] };
+      const updated = this.arrangement();
+      return { result: "done", current: updated, draft: orders(updated), conflicts: [], invalid: [] };
     });
   }
 
@@ -2021,18 +2059,27 @@ const hex = (bytes: ArrayBuffer): string => [...new Uint8Array(bytes)].map((b) =
  * contrast on it, the two files in the bucket, the line and the row.
  */
 export async function listFace(env: Env, fields: TypedFields, categories: readonly string[], file: Uint8Array): Promise<Listing> {
+  const checked = await checkFaceListing(env, fields, categories, file);
+  if ("why" in checked) return { listed: false, ...checked };
+  return publishFaceListing(env, checked, categories, file);
+}
+
+export async function checkFaceListing(env: Env, fields: TypedFields, categories: readonly string[], file: Uint8Array) {
   const faces = facesOf(env);
   // No code, or an empty one: the server makes one, which the answer gives with the face.
   const typed = fields.code === undefined || fields.code === "" ? { ...fields, code: await faces.freshCode() } : fields;
   const fieldsWithShade = { ...typed, shade: readShade(typed.shade) };
   const wrong = wrongField(fieldsWithShade);
-  if (wrong !== null) return { listed: false, why: wrong };
+  if (wrong !== null) return { why: wrong };
   const face = fieldsWithShade as FaceFields;
   const early = await faces.mayAdd(face.code, face.designer, face.series, categories);
-  if (early !== null) return { listed: false, why: early };
+  if (early !== null) return { why: early };
   const seen = await lookAt(face, file);
-  if ("why" in seen) return { listed: false, ...seen };
-  return faces.add(face, { sha256: seen.sha256, original: file, pageCopy: await pageCopyOf(seen.picture) }, categories);
+  return "why" in seen ? seen : { face, ...seen };
+}
+
+export async function publishFaceListing(env: Env, { face, sha256, picture }: Seen & { face: FaceFields }, categories: readonly string[], file: Uint8Array): Promise<Listing> {
+  return facesOf(env).add(face, { sha256, original: file, pageCopy: await pageCopyOf(picture) }, categories);
 }
 
 /** A picture that passed, with the SHA-256 of its file. */
