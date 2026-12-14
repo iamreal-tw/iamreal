@@ -4974,6 +4974,11 @@ body.account-owner-settings .settings-proofs .settings-link {
   margin-top: 16px;
 }
 
+/* The shared text box (design/ui), as wide as the column. */
+body.account-owner-settings .settings-link [data-slot="input-group"] {
+  align-self: stretch;
+}
+
 body.account-owner-settings .settings-proofs li > p {
   margin: 6px 0 0;
 }
@@ -5631,6 +5636,8 @@ body.feedback textarea {
   min-height: 12em;
   resize: vertical;
   font: 16px/1.7 var(--font-body);
+  /* As high as its ten rows, as before the shared box, which grows with its text instead. */
+  field-sizing: fixed;
 }
 
 body.feedback form .small {
