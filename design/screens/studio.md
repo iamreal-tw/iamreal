@@ -50,12 +50,6 @@
 | `studio-publish-mail-1024.png`、`studio-publish-mail-1440.png`、`studio-publish-mail-1920.png` | 上架結果已確認，通知信寄送失敗 | 實作版 |
 | `studio-publish-listed-1024.png`、`studio-publish-listed-1440.png`、`studio-publish-listed-1920.png` | 已上架的作品，鍵盤焦點在公開卡面連結 | 實作版 |
 
-| `studio-rename-entry-1024.png`、`studio-rename-entry-1440.png`、`studio-rename-entry-1920.png` | 在架作品的修改名稱入口 | 實作版 |
-| `studio-rename-form-1024.png`、`studio-rename-form-1440.png`、`studio-rename-form-1920.png` | 核對原名與舊名公開提示 | 實作版 |
-| `studio-rename-invalid-1024.png`、`studio-rename-invalid-1440.png`、`studio-rename-invalid-1920.png` | 名稱不符規則時的提示與焦點 | 實作版 |
-| `studio-rename-failed-1024.png`、`studio-rename-failed-1440.png`、`studio-rename-failed-1920.png` | 改名未收到明確回覆，提示重新整理 | 實作版 |
-| `studio-rename-done-1024.png`、`studio-rename-done-1440.png`、`studio-rename-done-1920.png` | 回到同一件作品查看新名稱 | 實作版 |
-| `studio-rename-stale-1024.png`、`studio-rename-stale-1440.png`、`studio-rename-stale-1920.png` | 過期表單無法覆蓋新名稱 | 實作版 |
 | `studio-topics-entry-1024.png`、`studio-topics-entry-1440.png`、`studio-topics-entry-1920.png` | 在架作品的開放投稿題材和調整入口 | 實作版 |
 | `studio-topics-form-1024.png`、`studio-topics-form-1440.png`、`studio-topics-form-1920.png` | 核對目前選擇，複選開放投稿的題材 | 實作版 |
 | `studio-topics-required-1024.png`、`studio-topics-required-1440.png`、`studio-topics-required-1920.png` | 未勾選題材時提示至少選一項 | 實作版 |

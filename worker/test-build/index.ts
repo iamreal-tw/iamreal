@@ -1318,8 +1318,6 @@ export default {
       return json(await new ForStudio(ctx, deployedEnv).reportReviewCounts(await request.json() as never));
     }
     if (route === "POST /__test/faces/change-topics") return json(await new ForStudio(ctx, deployedEnv).changeTopics(await request.json() as never));
-    if (route === "POST /__test/faces/rename") return json(await new ForStudio(ctx, deployedEnv).rename(await request.json() as never));
-    if (route === "POST /__test/faces/rename-status") return json(await new ForStudio(ctx, deployedEnv).renameStatus(await request.json() as never));
     if (route === "PUT /__test/faces/share-pictures") {
       await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testSharePictures(await request.json<boolean>());
       return new Response(null, { status: 204 });

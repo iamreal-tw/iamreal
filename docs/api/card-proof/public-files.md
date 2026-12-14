@@ -52,9 +52,9 @@ update first.
 ### Replaying the face list
 
 The server writes `list`, `unlist`, `designer` and `series` records.
-When a designer renames a listed face, the server appends an `update` with
-the new name and the face's current series code, which is `null` for a
-designer's face. Series are the ones this project provides: the maintainer
+An `update` records a new name for a listed face with the face's current
+series code, which is `null` for a designer's face. The format keeps it, but
+designers cannot rename a listed face for now, so the server writes none. Series are the ones this project provides: the maintainer
 makes and renames them, and their `designer` is `official`. Renaming a
 series appends one `series` record. Earlier names remain public. See
 [ADR-0043](../../adr/0043-designer-studio.md).
