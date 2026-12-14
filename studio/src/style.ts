@@ -109,7 +109,7 @@ textarea:focus-visible {
 .bar-in > a:hover { color: var(--ink); text-decoration: underline; }
 /* The main site's mark (worker/src/pages/logo.ts) in its colours, before the bar's words or alone on a work's toolbar. */
 .bar-in > .home { display: inline-flex; align-items: center; gap: 10px; }
-.home-mark { display: inline-flex; align-items: center; flex: none; }
+.home-mark { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: var(--min-target); min-height: var(--min-target); }
 :is(.home, .home-mark) .logo { width: 30px; height: 30px; flex: none; }
 :is(.home, .home-mark) .logo-card-body { fill: var(--you); }
 :is(.home, .home-mark) .logo-chip { fill: var(--bg); }
