@@ -127,6 +127,7 @@ export function buildSite(): void {
 /** The deploy build of the Worker in `outDir`, checked; throws if a check fails. Returns what wrangler printed. */
 export function buildDeploy(outDir: string): string {
   execFileSync(process.execPath, ["--experimental-strip-types", "scripts/admin-assets.ts", "--check"], { cwd: WORKER_DIR });
+  execFileSync(process.execPath, ["--experimental-strip-types", "scripts/ui-css.ts", "--check"], { cwd: WORKER_DIR });
   const output = bundleWorker(outDir);
   checkDeployBuild(outDir, output);
   return output;

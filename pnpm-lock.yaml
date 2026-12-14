@@ -8,6 +8,21 @@ importers:
 
   circuits: {}
 
+  design/ui:
+    devDependencies:
+      '@types/node':
+        specifier: 22.20.5
+        version: 22.20.5
+      '@types/react':
+        specifier: 19.3.3
+        version: 19.3.3
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
   protocol:
     devDependencies:
       '@types/node':
@@ -50,6 +65,15 @@ importers:
       iamreal-protocol:
         specifier: workspace:*
         version: link:../protocol
+      iamreal-ui:
+        specifier: workspace:*
+        version: link:../design/ui
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: 19.3.1
+        version: 19.3.1(react@19.3.1)
     devDependencies:
       '@types/node':
         specifier: 22.20.5
@@ -63,12 +87,6 @@ importers:
       esbuild:
         specifier: 0.28.2
         version: 0.28.2
-      react:
-        specifier: 19.3.1
-        version: 19.3.1
-      react-dom:
-        specifier: 19.3.1
-        version: 19.3.1(react@19.3.1)
       tailwindcss:
         specifier: 4.3.5
         version: 4.3.5

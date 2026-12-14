@@ -142,7 +142,7 @@ jobs:
       - name: Install pnpm
         run: npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@10.16.1
       - name: Install the TypeScript workspace packages
-        run: pnpm install --frozen-lockfile --filter iamreal-protocol --filter iamreal-studio --filter iamreal-web --filter iamreal-worker
+        run: pnpm install --frozen-lockfile --filter iamreal-protocol --filter iamreal-studio --filter iamreal-ui --filter iamreal-web --filter iamreal-worker
       - run: go build ./...
         env:
           CGO_ENABLED: "0"
@@ -214,7 +214,7 @@ jobs:
       - name: Install pnpm
         run: npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@10.16.1
       - name: Install the TypeScript workspace packages
-        run: pnpm install --frozen-lockfile --filter iamreal-protocol --filter iamreal-studio --filter iamreal-web --filter iamreal-worker
+        run: pnpm install --frozen-lockfile --filter iamreal-protocol --filter iamreal-studio --filter iamreal-ui --filter iamreal-web --filter iamreal-worker
       - name: Install the pinned Rust toolchain
         run: rustup toolchain install 1.99.1 --profile minimal
       - run: git show HEAD:.github/workflows/cache-summary.py > "$RUNNER_TEMP/cache-summary.py" && python3 -I "$RUNNER_TEMP/cache-summary.py"
@@ -312,7 +312,7 @@ jobs:
           - shard: 2/3
             checks: web:typecheck web:test
           - shard: 3/3
-            checks: protocol:typecheck protocol:test
+            checks: protocol:typecheck protocol:test design/ui:typecheck design/ui:test
           - shard: studio
             checks: studio:typecheck studio:test
     env:
@@ -338,7 +338,7 @@ jobs:
       - name: Install pnpm
         run: npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@10.16.1
       - name: Install the TypeScript workspace packages
-        run: pnpm install --frozen-lockfile --filter iamreal-protocol --filter iamreal-studio --filter iamreal-web --filter iamreal-worker
+        run: pnpm install --frozen-lockfile --filter iamreal-protocol --filter iamreal-studio --filter iamreal-ui --filter iamreal-web --filter iamreal-worker
       - name: Build the CRL tree builder for the local Worker tests
         run: rustup toolchain install 1.99.1 --profile minimal && cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml -p iamreal-device-checks --bin iamreal-crl-root
       - name: The other checks of this part, one after the other

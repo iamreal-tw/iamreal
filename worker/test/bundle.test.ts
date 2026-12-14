@@ -53,7 +53,7 @@ const testBuild = build("test", values);
 
 test("the deploy build reaches MOICA, the private verifier and the pages' declared destinations", () => {
   checkAddresses(deploy);
-  assert.throws(() => checkAddresses({ ...deploy, code: deploy.code.replace("react.dev/errors/", "example.org/") }), /exact (account|face|arrangement) asset/);
+  assert.throws(() => checkAddresses({ ...deploy, code: deploy.code.replaceAll("react.dev/errors/", "example.org/") }), /exact (account|face|arrangement) asset/);
   assert.throws(() => checkAddresses({ ...deploy, code: deploy.code + 'fetch("https://tailwindcss.com");' }));
   // The pages' are the repository, Threads, the site's own domain (the link /hang/<short ID> copies), MOICA's site
   // (the two links of /prepare), the government's certificate policy (the one link of /how's section 6), the maintainer's blog (the FAQ's 誰在做島民證明？), the sign-up page of the designers' studio (the FAQ's 我想支持島民證明) and the privacy policies /privacy links to
