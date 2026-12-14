@@ -22,6 +22,8 @@ let worker: TestWorker;
 before(async () => {
   worker = await startWorker();
   const [picture, otherPicture] = await Promise.all([darkPicture(), lightPicture()]);
+  // Three of these faces share one picture, as codes could before #1688: a withdrawn one hides its sharers (face-page.md).
+  await worker.faces.sharePictures(true);
   assert.equal(await worker.faces.setCategory("animals", "動物", 1, []), "done");
   const series = await worker.faces.makeSeries("official", "動物");
   assert.ok(series.made);

@@ -77,7 +77,7 @@ export interface RestoreOffer {
 }
 
 export type CurrentListing =
-  | { readonly state: "listed"; readonly at: string; readonly canRestore: false; readonly canCopy?: true }
+  | { readonly state: "listed"; readonly at: string; readonly canRestore: false }
   | { readonly state: "unlisted"; readonly at: string; readonly by: "designer" | "maintainer" | "unknown"; readonly reason: "requested" | "curation" | "technical" | "review" | "unknown"; readonly restriction?: Violation | "released" } &
     ({ readonly canRestore: false } | RestoreOffer);
 
@@ -86,15 +86,6 @@ export type ListingStatus =
   | { readonly result: "written"; readonly first: Omit<Extract<StudioListing, { came: "listed" }>, "came">; readonly version: number; readonly current: CurrentListing; readonly topics?: ListedTopics; readonly organize?: SeriesOffer; readonly rename?: { readonly version: number; readonly name: string } }
   | { readonly result: "processing"; readonly unlistVersion?: number }
   | { readonly result: "not_written" | "partial" | "unknown" | "unavailable" };
-
-/** Only the owner and code of one currently public card face. */
-export interface CopyPictureQuery {
-  readonly designer: string;
-  readonly code: string;
-}
-export type CopyPicture =
-  | { readonly result: "ready"; readonly picture: Uint8Array; readonly sha256: string }
-  | { readonly result: "refused" | "unavailable" };
 
 interface FaceOperation {
   readonly designer: string;
@@ -237,7 +228,6 @@ export interface AskedByStudio {
   relist(grant: RelistRequest): Promise<RelistStatus>;
   relistStatus(query: RelistQuery): Promise<RelistStatus>;
   listingStatus(query: ListingQuery): Promise<ListingStatus>;
-  copyPicture(query: CopyPictureQuery): Promise<CopyPicture>;
   topics(): Promise<readonly Topic[]>;
   changeTopics(query: TopicChange): Promise<TopicResult>;
   reportReviewCounts(counts: ReviewCounts): Promise<boolean>;

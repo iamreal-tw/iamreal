@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { withCleanup } from "./e2e/cdp.ts";
 import { STUDIO_DESKTOP_WIDTHS } from "./studio-widths.ts";
 import { unlist } from "./worker-studio-unlist.ts";
-import { copyDraft } from "./worker-studio-copy-draft.ts";
 import { createHash } from "node:crypto";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -177,7 +176,6 @@ await withStudio("worker-studio-publish", async ctx => {
   await baseline("publish-mail", { error: "[role=alert]" });
   await loads(page, () => page.click('main a[href^="/works/"]'));
   await baseline("publish-listed", { focus: 'a[href*="/faces/d-standin0"]' });
-  await copyDraft(ctx, settings);
   await unlist(ctx, settings, nextEdition, () => confirmation("relist"));
 
   const [title, renameWarning, , hint, save, refused] = block("studio-publish.md", "修改作品名稱");

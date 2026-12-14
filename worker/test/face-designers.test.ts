@@ -14,6 +14,8 @@ let dark: Uint8Array;
 before(async () => {
   worker = await startWorker();
   dark = await darkPicture();
+  // Faces here share one picture, as codes could before #1688: these tests are about designers and series.
+  await worker.faces.sharePictures(true);
   assert.equal(await worker.faces.setCategory("animals", "動物", 1, []), "done");
 });
 after(() => worker.close());
