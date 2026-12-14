@@ -1287,10 +1287,9 @@ export const GATED_JOBS: Readonly<Record<string, string>> = {
 const gatedIf = (output: string): string => `always() && (needs.changes.result != 'success' || needs.changes.outputs.${output} != 'false')`;
 
 /**
- * Skipping by path (#206, #1379). On a pull request or a merge group, each
- * check runs when a changed file matches its list. All checks run when
- * changes fails or a merge group contains an unclassified path. When "A
- * job is skipped by a conditional", "The job reports "Success""
+ * PRs select checks by path (#206, #1379). Merge groups skip all four
+ * (#1652). Full verification and a failed changes job run all checks.
+ * When "A job is skipped by a conditional", "The job reports "Success""
  * (https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks#handling-skipped-but-required-checks).
  *
  * The lists accept a literal path, `<directory>/**`, a basename anywhere
