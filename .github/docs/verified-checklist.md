@@ -123,6 +123,14 @@ Android 原生推送固定查 `android-flow.yml`（440151146）。[既有成功�
 3. 逐項核對清單、子工作 `<清單檔名> / <工作名>`、取出版本、分片命令與完成步驟、必要彙整。瀏覽器 API 每片只列一個測試迴圈，不能把情境和每張截圖的名稱當作 API 步驟。
 4. 正式 `verified` 必須核對當輪的結果、實作版截圖檔名集合與 PNG 檔頭，留下可重算的證據及唯一的 `Complete verified round`。外部查證再核對同輪未過期的 `screens-web` 產物資料與證據，並重算範圍及獨立查證 Android。成功標記或產物本身都不能放行。
 
+正式彙整的三個必要步驟依序為 `Check full verification evidence`、`evidence=<小寫 SHA-256>`、`Complete verified round`。第二個步驟把當輪證據綁到同一嘗試。雜湊輸入為下列陣列的 UTF-8 JSON，不含額外空白。清單版本依登記表唯一對應 S 清單的排序 JSON 雜湊。
+
+```text
+[S, run_id, attempt, V 或 "-", 清單版本, "cold", "原生run_id.attempt", 截圖產物ID, "sha256:產物雜湊", 排序後的 "screen:檔名" 陣列]
+```
+
+父流程須實際核對各片命令與完成結果、從同輪下載的檔案集合和格式，才可留下這筆證據。外部只讀同一執行的 GitHub 產物中繼資料和 S 的截圖表，重新計算並核對步驟，不執行或信任產物內附的程式。摘要不能單獨證明像素或執行結果。查無唯一未過期的同版 `screens-web`、摘要不符或查詢失敗都停止。產物 API 沒有 attempt 欄位，正式父流程有重跑時先不採認。獨立的原生 Android 仍逐次查證。不得為了查產物擴權。
+
 在 `worker/` 執行 `node --experimental-strip-types --test --test-concurrency=1 test/verified-commit.test.ts` 可重播，不連 GitHub。
 
 #### 父流程查自己時怎麼處理

@@ -10,7 +10,7 @@ from functools import lru_cache
 from pathlib import Path
 
 REPO = "iamreal-tw/iamreal"
-FULL = "checks-verified.yml"
+FULL = "checks-verified-main.yml"
 # Register only after verifying the full entry point and its job names in rehearsal.
 # Never take the ID, the workflow path or a waiver from the request.
 FULL_ID = None
@@ -145,10 +145,8 @@ def passed(item):
     return item["status"] == "completed" and item["conclusion"] == "success"
 
 
-def check_jobs(expected, jobs):
+def check_jobs(expected, jobs, scenarios=()):
     require(sorted(job["name"] for job in jobs) == sorted(expected), "job_set")
-    scenarios = {step for name, items in expected.items()
-                 if name.startswith("checks-browser.yml / browser-tests") for step in items}
     for job in jobs:
         require(passed(job), "job_not_successful")
         items = expected[job["name"]]
@@ -285,13 +283,19 @@ def absence(sha, history):
     return "no_native_run" if indexed and index_complete(sha) else "insufficient_evidence"
 
 
+SELECT = "Select main push"
+
+
 def planning_here(run, jobs):
-    # The reviewed plan is the sole upstream of supplement jobs. Match the
-    # Actions context to the API, never accept a run to exclude on stdin.
+    # Only a successful selection and this sole running plan may be present.
+    # Never skip a different attempt, an extra job or any started supplement.
     if (run["run_attempt"] != 1 or run["status"] != "in_progress" or run["conclusion"] is not None
-            or len(jobs) != 1 or jobs[0]["name"] != "verified-plan"
-            or jobs[0]["status"] != "in_progress" or jobs[0]["conclusion"] is not None):
+            or sorted(j["name"] for j in jobs) != ["select", "verified-plan"]):
         return False
+    select, plan = sorted(jobs, key=lambda j: j["name"])
+    if plan["status"] != "in_progress" or plan["conclusion"] is not None:
+        return False
+    check_jobs({"select": [SELECT]}, [select])
     context = {
         "GITHUB_ACTIONS": "true", "GITHUB_REPOSITORY": REPO, "GITHUB_REF": "refs/heads/main",
         "GITHUB_WORKFLOW_REF": f"{REPO}/.github/workflows/{FULL}@refs/heads/main",
@@ -343,6 +347,72 @@ def android_query(sha, history, data):
     return dict(native, sha=sha, version=data["version"], supplement=supplements(sha, data))
 
 
+def candidate_jobs(data, cold):
+    # V5 runs each browser part's pinned commands in one step. Do not
+    # fabricate one REST step per scenario or per screenshot.
+    expected = {}
+    for file, group in data["workflows"].items():
+        if file == ANDROID or file == "checks-circuits.yml" and not cold:
+            continue
+        for name, items in group.items():
+            steps = list(items)
+            if file == "checks-browser.yml" and name.startswith("browser-tests ("):
+                steps = ["The tests of this part, one after the other", "Record the completed candidate part"]
+                if "release-wasm" in items:
+                    steps.append("Check the release WASM entries")
+            if "screens:web" in steps:
+                steps[steps.index("screens:web")] = "The screens of design/screens/README.md, with the ones the tests above took"
+            if name.startswith("typescript-parts ("):
+                steps.append("Record the completed candidate part")
+            if name not in ("go", "typescript", "android", "ios"):
+                steps.append("Verify the candidate checkout")
+            expected[file + " / " + name] = steps
+    return expected
+
+
+def formal_receipt(run, version, plan):
+    # The producer checks the downloaded PNGs before recording this step.
+    # Recompute it from the independent run metadata and S, never artifact code.
+    sha = run["head_sha"]
+    artifacts = pages(f"runs/{run['id']}/artifacts", "artifacts")
+    matches = [a for a in artifacts if a["name"] == "screens-web"]
+    require(len(matches) == 1, "missing_screens")
+    artifact = matches[0]
+    origin = artifact["workflow_run"]
+    require(artifact["expired"] is False and re.fullmatch(r"sha256:[0-9a-f]{64}", artifact["digest"])
+            and origin["id"] == run["id"] and origin["head_sha"] == sha
+            and origin["head_branch"] == "main", "wrong_screens")
+    payload = [sha, run["id"], run["run_attempt"], plan.base or "-", version, "cold", plan.android,
+               artifact["id"], artifact["digest"], sorted(screens(sha))]
+    return "evidence=" + hashlib.sha256(json.dumps(payload, separators=(",", ":")).encode()).hexdigest()
+
+
+def check_formal_jobs(run, jobs, data, plan):
+    require(plan.cold, "cold_rebuild_required")
+    require(plan.android != "supplement", "supplement_disabled")
+    sha = run["head_sha"]
+    expected_calls = sorted(f"{REPO}/.github/workflows/{file}@{sha}"
+                            for file in data["workflows"] if file != ANDROID)
+    calls = run["referenced_workflows"]
+    require(sorted(call["path"] for call in calls) == expected_calls and
+            all(call["sha"] == sha and call["ref"] == "refs/heads/main" for call in calls), "wrong_children")
+    checks = ["Check full verification evidence", "Complete verified round"]
+    expected = {
+        "select": [SELECT],
+        "verified-plan": ["Freeze the range and native Android source"],
+        "verified": checks,
+        **candidate_jobs(data, True),
+    }
+    scenarios = {item for name, items in data["workflows"]["checks-browser.yml"].items()
+                 if name.startswith("browser-tests (") for item in items}
+    check_jobs(expected, jobs, scenarios)
+    aggregate = next(j for j in jobs if j["name"] == "verified")
+    markers = [s for s in aggregate["steps"] if s["name"] in checks or s["name"].startswith("evidence=")]
+    receipt = formal_receipt(run, data["version"], plan)
+    require([s["name"] for s in markers] == [checks[0], receipt, checks[1]]
+            and all(passed(step) for step in markers), "wrong_evidence")
+
+
 def verify_round(result, run, data, history):
     sha = result["sha"]
     groups = data["workflows"]
@@ -368,34 +438,18 @@ def verify_round(result, run, data, history):
         plan = current_plan
         base, cold, android = plan
         result.update(base=base, cold_rebuild=cold)
-        expected = {"verified-plan": [], "verified": ["Complete verified round"]}
-        for file, group in groups.items():
-            if file == ANDROID and android != "supplement" or file == "checks-circuits.yml" and not cold:
-                continue
-            for name, items in group.items():
-                expected[file + " / " + name] = [step for item in items
-                                                 for step in (screens(sha) if item == "screens:web" else [item])]
-        check_jobs(expected, jobs)
+        check_formal_jobs(current, jobs, data, plan)
 
-    # Never infer the old V from today's latest run. Reuse requires both the
-    # historical V and the first-parent range. A cold round stands on its own.
+    # The screens artifact API identifies the run but not the attempt.
+    # Until attempts can be distinguished, never reuse a previous upload.
+    require(run["run_attempt"] == 1, "unverifiable_attempt")
+    # Every initial formal round must independently rebuild both generations.
     decision = json.loads(subprocess.check_output(["bash", str(HERE / "changed-paths.sh"), "candidate", base or "-", sha],
                                                   stderr=subprocess.DEVNULL))
     require(decision["sha"] == sha and decision["base"] == base and decision["full"] is True, "wrong_range")
-    if not cold:
-        require(base and decision["cold_rebuild"] is False, "cold_rebuild_required")
-        require(exact(base, history)["state"] == "success", "invalid_base")
     parts = details("success", "complete", sources)
-    if not cold:
-        parts["checks-circuits.yml"] = verdict("not_applicable", "unrelated")
     result["workflows"] = parts
     parts[ANDROID] = verdict("unknown", "unconfirmed_android")
-    if android == "supplement":
-        evidence = android_query(sha, history, data)
-        require(evidence["reason"] == "no_native_run" or evidence["state"] == "superseded", "unconfirmed_supplement")
-        require(evidence["supplement"]["state"] == "success", "incomplete_supplement")
-        parts[ANDROID] = evidence["supplement"]
-        return verdict("success", "complete", sources)
     native = native_result(sha, groups[ANDROID], history)
     if native["state"] != "success" and native["state"] != "superseded":
         parts[ANDROID] = native

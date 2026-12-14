@@ -13,12 +13,13 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const dir = ".github/workflows";
 const script = dir + "/verified_rehearsal.py";
 const parent = "checks-verified.yml";
+const rehearsalId = 452723069;
 const android = "android-flow.yml";
 const repo = { full_name: "iamreal-tw/iamreal" };
 const created = "2026-01-01T00:00:00Z";
 const started = "2026-01-01T00:02:00Z";
 const finished = "2026-01-01T00:05:00Z";
-const workflow = (file: string) => ({ id: file === parent ? 51 : 440151146, path: dir + "/" + file });
+const workflow = (file: string) => ({ id: file === parent ? rehearsalId : 440151146, path: dir + "/" + file });
 function run(sha: string, id: number, state = "in_progress", file = parent) {
   const done = ["success", "failure", "cancelled"].includes(state);
   return {
@@ -68,14 +69,14 @@ with open("pages.json") as f:
   const rounds: Run[] = [];
   const native: Run[] = [];
   function add(r: Run, jobs: Job[] = []) {
-    (r.workflow_id === 51 ? rounds : native).push(r);
+    (r.workflow_id === rehearsalId ? rounds : native).push(r);
     pages["runs/" + r.id] = r;
     pages[`runs/${r.id}/attempts/1`] = r;
     pages[`runs/${r.id}/attempts/1/jobs?per_page=100&page=1`] = { total_count: jobs.length, jobs };
     return r;
   }
   function call(mode: string, r?: Run, extra: Record<string, string> = {}) {
-    pages["workflows/51/runs?branch=main&event=workflow_dispatch&per_page=100&page=1"] = { total_count: rounds.length, workflow_runs: rounds };
+    pages[`workflows/${rehearsalId}/runs?branch=main&event=workflow_dispatch&per_page=100&page=1`] = { total_count: rounds.length, workflow_runs: rounds };
     pages["workflows/440151146/runs?branch=main&event=push&per_page=100&page=1"] = { total_count: native.length, workflow_runs: native };
     writeFileSync(join(cwd, "pages.json"), JSON.stringify(pages));
     if (r) git("checkout", "--detach", "-q", r.head_sha);
@@ -530,4 +531,11 @@ test("a still-running Android source on a historical base cannot claim a timeout
   const result = f.call("plan", c, { GITHUB_OUTPUT: file });
   assert.equal(result.reason, "android_native_in_progress");
   assert.equal(readFileSync(file, "utf8").trim(), "action=stop");
+});
+
+test("the rehearsal also rejects a different workflow ID at the same path", (t) => {
+  const f = fixture(t);
+  f.commit("S");
+  f.pages["workflows/" + parent] = { ...workflow(parent), id: 42 };
+  assert.equal(f.call("reconcile").reason, "wrong_workflow");
 });

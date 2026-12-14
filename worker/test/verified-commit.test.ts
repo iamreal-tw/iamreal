@@ -14,33 +14,59 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const folder = ".github/workflows";
 const repo = { full_name: "iamreal-tw/iamreal" };
 const android = "android-flow.yml";
-const full = "checks-verified.yml";
+const full = "checks-verified-main.yml";
 const fullPage = "workflows/42/runs?branch=main&per_page=100&page=1";
 const version = checklist.version;
 type Checklist = { version: number; workflows: Record<string, Record<string, string[]>> };
 const screens = ["home-phone.png", "home-desktop.png"];
+const callers = Object.keys(checklist.workflows).filter(file => file !== android);
 const workflow = (name: string) => name === android ? 440151146 : 42;
 function run(sha: string, id = 10, file = full) {
   return {
+    referenced_workflows: file !== full ? [] : callers.map(file => ({
+      path: repo.full_name + "/" + folder + "/" + file + "@" + sha, ref: "refs/heads/main", sha,
+    })),
     id, workflow_id: workflow(file), path: `${folder}/${file}`, repository: repo, head_repository: repo,
     event: "push", head_branch: "main", head_sha: sha, run_attempt: 1, status: "completed", conclusion: "success" as string | null,
   };
 }
 type Run = ReturnType<typeof run>;
 const step = (name: string) => ({ name, status: "completed", conclusion: "success" });
+function artifact(r: Run) {
+  return {
+    id: 1000 + r.id, name: "screens-web", digest: "sha256:" + "a".repeat(64), expired: false,
+    workflow_run: { id: r.id, head_branch: "main", head_sha: r.head_sha },
+  };
+}
+function receipt(r: Run, base: string, version: number, source: string) {
+  const a = artifact(r);
+  const payload = [r.head_sha, r.id, r.run_attempt, base, version, "cold", source, a.id, a.digest,
+    screens.map(name => "screen:" + name).sort()];
+  return "evidence=" + createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+}
 function jobs(r: Run, base = "-", cold = true, source = "20.1", snapshot: Checklist = checklist) {
   const native = r.path.endsWith("/" + android);
   const entries: [string, string[]][] = [];
   if (!native) {
-    entries.push(["verified-plan", [`sha=${r.head_sha} base=${base} version=${snapshot.version} circuits=${cold ? "cold" : "reuse"} android=${source}`]]);
-    entries.push(["verified", ["Complete verified round"]]);
+    entries.push(["verified-plan", [`sha=${r.head_sha} base=${base} version=${snapshot.version} circuits=${cold ? "cold" : "reuse"} android=${source}`, "Freeze the range and native Android source"]]);
+    entries.push(["select", ["Select main push"]]);
+    entries.push(["verified", ["Check full verification evidence", receipt(r, base, snapshot.version, source), "Complete verified round"]]);
   }
   for (const [file, group] of Object.entries(snapshot.workflows)) {
     if (native && file !== android || !native && file === android && source !== "supplement") continue;
     if (!cold && file === "checks-circuits.yml") continue;
     for (const [name, items] of Object.entries(group)) {
-      entries.push([native ? name : file + " / " + name, items.flatMap(item =>
-        item === "screens:web" ? screens.map(file => "screen:" + file) : [item])]);
+      const steps = items.map(item => item === "screens:web"
+        ? "The screens of design/screens/README.md, with the ones the tests above took" : item);
+      if (!native && file !== android) {
+        if (name.startsWith("browser-tests (")) {
+          steps.splice(0, steps.length, "The tests of this part, one after the other");
+          if (items.includes("release-wasm")) steps.push("Check the release WASM entries");
+        }
+        if (/^(browser-tests|typescript-parts) /.test(name)) steps.push("Record the completed candidate part");
+        if (!["go", "typescript", "android", "ios"].includes(name)) steps.unshift("Verify the candidate checkout");
+      }
+      entries.push([native ? name : file + " / " + name, steps]);
     }
   }
   return entries.map(([name, items], i) => ({
@@ -96,6 +122,9 @@ with open("pages.json") as f:
     const page = (pages[key] ??= { total_count: 0, workflow_runs: [] as Run[] }) as { total_count: number; workflow_runs: Run[] };
     page.total_count++;
     page.workflow_runs.push(r);
+    if (r.path.endsWith("/" + full)) {
+      pages[`runs/${r.id}/artifacts?per_page=100&page=1`] = { total_count: 1, artifacts: [artifact(r)] };
+    }
     pages[`runs/${r.id}`] = r;
     pages[`runs/${r.id}/attempts/${r.run_attempt}`] = r;
     pages[`runs/${r.id}/attempts/${r.run_attempt}/jobs?per_page=100&page=1`] = { total_count: list.length, jobs: list };
@@ -131,7 +160,7 @@ test("latest uses first-parent order, not run order, and keeps V when the new ca
   const { s: v, commit, add, query } = fixture(t);
   const s = commit("worker/admin-ui/new.tsx");
   const newer = run(s, 30);
-  const list = add(newer, jobs(newer, v, false, "40.1"));
+  const list = add(newer, jobs(newer, v, true, "40.1"));
   add(run(s, 40, android));
   const older = run(v);
   add(older);
@@ -140,7 +169,7 @@ test("latest uses first-parent order, not run order, and keeps V when the new ca
   assert.equal(query("latest", v).sha, v);
   const exact = query("exact", s);
   assert.equal(exact.base, v);
-  assert.equal(exact.workflows["checks-circuits.yml"].state, "not_applicable");
+  assert.equal(exact.workflows["checks-circuits.yml"].state, "success");
   newer.conclusion = "failure";
   assert.equal(query("latest", s).reason, "conflicting_results");
   list.find(j => j.name === "checks.yml / go")!.conclusion = "failure";
@@ -322,7 +351,7 @@ test("a successful summary does not mask skipped steps, an additional scenario o
   assert.equal(missing.workflows[android].reason, "missing_step");
 });
 
-test("a supplement can complete one independently reconciled gap and cannot be repeated", (t) => {
+test("a supplement remains ineligible even with a simulated index and cannot be repeated", (t) => {
   const { s, add, commit, query, pages } = fixture(t);
   const gap = commit();
   const main = commit();
@@ -333,7 +362,7 @@ test("a supplement can complete one independently reconciled gap and cannot be r
   pages[`runs?head_sha=${gap}&event=push&branch=main&per_page=100&page=1`] = { total_count: 1, workflow_runs: [checks] };
   const first = run(gap);
   add(first, jobs(first, "-", true, "supplement"));
-  assert.equal(query("exact", main, gap).state, "success");
+  assert.equal(query("exact", main, gap).reason, "supplement_disabled");
   const again = run(gap, 11);
   add(again, jobs(again, "-", true, "supplement"));
   assert.equal(query("android", main, gap).supplement.reason, "conflicting_supplements");
@@ -469,7 +498,8 @@ test("only the running plan itself can exclude its own not-yet-started supplemen
   add(run(s, 20, android));
   const round = { ...run(s), status: "in_progress", conclusion: null };
   const plan = { ...jobs(round)[0]!, status: "in_progress", conclusion: null, steps: [] };
-  add(round, [plan]);
+  const select = jobs(round)[1]!;
+  add(round, [plan, select]);
   const context = {
     GITHUB_ACTIONS: "true", GITHUB_REPOSITORY: repo.full_name, GITHUB_REF: "refs/heads/main",
     GITHUB_WORKFLOW_REF: `${repo.full_name}/${folder}/${full}@refs/heads/main`, GITHUB_EVENT_NAME: "push",
@@ -479,6 +509,13 @@ test("only the running plan itself can exclude its own not-yet-started supplemen
   assert.equal(supplement({}), "unknown");
   assert.equal(supplement({ ...context, GITHUB_RUN_ID: "11" }), "unknown");
   assert.equal(supplement(context), "none");
+  const key = "runs/10/attempts/1/jobs?per_page=100&page=1";
+  const page = pages[key] as { total_count: number; jobs: unknown[] };
+  for (const invalid of [[plan], [select, select], [plan, plan], [plan, { ...select, conclusion: "skipped" }],
+    [plan, { ...select, steps: [step("Select rehearsal")] }], [select, plan, { ...plan, id: 99, name: "other" }]]) {
+    Object.assign(page, { total_count: invalid.length, jobs: invalid });
+    assert.equal(supplement(context), "unknown");
+  }
   const running = jobs(round, "-", true, "supplement");
   pages["runs/10/attempts/1/jobs?per_page=100&page=1"] = { total_count: running.length, jobs: running };
   assert.equal(supplement(context), "in_progress");
@@ -493,4 +530,80 @@ test("native Android pushes keep the same main queue across the workflow_call ch
   const after = createHash("sha256").update(readFileSync(join(root, folder, android))).digest("hex");
   assert.equal(policies[before], "android-flow-refs/heads/main");
   assert.equal(policies[after], policies[before]);
+});
+
+test("only the registered push can qualify when a rehearsal exists at the same SHA", (t) => {
+  const { s, add, query } = fixture(t);
+  add({ ...run(s, 17, "checks-verified.yml"), workflow_id: 452723069, event: "workflow_dispatch" });
+  add(run(s, 20, android));
+  assert.equal(query("exact", s).state, "unverified");
+  const push = run(s);
+  const list = add(push);
+  const read = () => query("exact", s);
+  assert.equal(read().state, "success");
+  push.path = folder + "/checks-verified.yml";
+  assert.equal(read().reason, "wrong_source");
+  push.path = folder + "/" + full;
+  const select = list.find(j => j.name === "select")!;
+  select.steps = [step("Select rehearsal")];
+  assert.equal(read().reason, "missing_step");
+  select.steps = [step("Select main push")];
+  const reference = push.referenced_workflows[0]!;
+  const original = { ...reference };
+  for (const patch of [{ sha: "b".repeat(40) }, { ref: "refs/heads/other" }, { path: original.path + "@main" }]) {
+    Object.assign(reference, patch);
+    assert.equal(read().reason, "wrong_children");
+    Object.assign(reference, original);
+  }
+  push.referenced_workflows.pop();
+  assert.equal(read().reason, "wrong_children");
+});
+
+test("the formal receipt binds the original screens archive, run and successful steps in order", (t) => {
+  const { s, add, query, pages } = fixture(t);
+  const r = run(s);
+  const list = add(r);
+  add(run(s, 20, android));
+  const read = () => query("exact", s);
+  const job = list.find(j => j.name === "verified")!;
+  const [check, evidence, complete] = job.steps as [ReturnType<typeof step>, ReturnType<typeof step>, ReturnType<typeof step>];
+  for (const steps of [[complete], [step("Check rehearsal evidence")], [check, complete],
+    [check, complete, evidence], [check, evidence, evidence, complete],
+    [check, { ...evidence, conclusion: "skipped" }, complete],
+    [check, step(receipt(run(s, 11), "-", version, "20.1")), complete]]) {
+    job.steps = steps;
+    assert.equal(read().state, "unknown");
+  }
+  job.steps = [check, evidence, complete];
+  const key = "runs/10/artifacts?per_page=100&page=1";
+  const a = artifact(r);
+  for (const artifacts of [[], [a, { ...a, id: 1111 }], [{ ...a, expired: true }],
+    [{ ...a, workflow_run: { ...a.workflow_run, head_sha: "b".repeat(40) } }],
+    [{ ...a, workflow_run: { ...a.workflow_run, id: 11 } }],
+    [{ ...a, id: 1234 }], [{ ...a, digest: "sha256:" + "b".repeat(64) }]]) {
+    pages[key] = { total_count: artifacts.length, artifacts };
+    assert.equal(read().state, "unknown");
+  }
+  pages[key] = { total_count: 1, artifacts: [a] };
+  assert.equal(read().state, "success");
+  const part = list.find(j => j.name.includes("test:ui:1"))!;
+  for (const name of ["Check the release WASM entries", "Verify the candidate checkout",
+    "The tests of this part, one after the other", "Record the completed candidate part"]) {
+    const item = part.steps.find(s => s.name === name)!;
+    item.conclusion = "skipped";
+    assert.equal(read().reason, "missing_step");
+    item.conclusion = "success";
+  }
+});
+
+test("formal verification requires a cold rebuild even for an unrelated range with a valid base", (t) => {
+  const { s: v, commit, query, add } = fixture(t);
+  add(run(v));
+  add(run(v, 20, android));
+  const s = commit("worker/admin-ui/b.ts");
+  const push = run(s, 30);
+  add(push, jobs(push, v, false, "40.1"));
+  add(run(s, 40, android));
+  assert.equal(query("exact", v).state, "success");
+  assert.equal(query("exact", s).reason, "cold_rebuild_required");
 });

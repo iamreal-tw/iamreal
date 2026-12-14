@@ -11,7 +11,11 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import verified_commit as reader
-from verified_commit import FULL, REPO, Unknown, api, git, number, outcome, pages, require
+from verified_commit import REPO, Unknown, api, git, number, outcome, pages, require
+
+
+REHEARSAL = "checks-verified.yml"
+REHEARSAL_ID = 452723069
 
 
 def history():
@@ -22,14 +26,14 @@ def history():
 
 def check_run(run, workflow_id):
     require(run["workflow_id"] == workflow_id and number(run["id"]) and number(run["run_attempt"])
-            and run["path"] == ".github/workflows/" + FULL and run["event"] == "workflow_dispatch"
+            and run["path"] == ".github/workflows/" + REHEARSAL and run["event"] == "workflow_dispatch"
             and run["repository"]["full_name"] == run["head_repository"]["full_name"] == REPO
             and run["head_branch"] == "main", "wrong_rehearsal")
 
 
 def rounds(commits, mode):
-    workflow = api("workflows/" + FULL)
-    require(workflow["path"] == ".github/workflows/" + FULL and number(workflow["id"]), "wrong_workflow")
+    workflow = api("workflows/" + REHEARSAL)
+    require(workflow["path"] == ".github/workflows/" + REHEARSAL and workflow["id"] == REHEARSAL_ID, "wrong_workflow")
     if mode == "finish":
         # A later dispatch can arrive after checkout. It is not evidence
         # for this aggregate and must not change its fixed inputs.
@@ -96,7 +100,7 @@ def dispatched(runs):
     env = os.environ
     require(env["GITHUB_REPOSITORY"] == REPO and env["GITHUB_EVENT_NAME"] == "workflow_dispatch"
             and env["GITHUB_REF"] == "refs/heads/main" and env["GITHUB_RUN_ATTEMPT"] == "1"
-            and env["GITHUB_WORKFLOW_REF"] == f"{REPO}/.github/workflows/{FULL}@refs/heads/main", "wrong_context")
+            and env["GITHUB_WORKFLOW_REF"] == f"{REPO}/.github/workflows/{REHEARSAL}@refs/heads/main", "wrong_context")
     current = next((r for r in runs if str(r["id"]) == env["GITHUB_RUN_ID"]), None)
     require(current and current["run_attempt"] == 1 and current["status"] == "in_progress"
             and current["head_sha"] == env["GITHUB_SHA"]
@@ -163,29 +167,6 @@ def jobs_of(run, commits):
     return jobs
 
 
-def expected_jobs(data, cold):
-    # V5 runs each browser part's pinned commands in one step. Do not
-    # fabricate one REST step per scenario or per screenshot.
-    expected = {"select": ["Select rehearsal"], "verified-plan": []}
-    for file, group in data["workflows"].items():
-        if file == reader.ANDROID or file == "checks-circuits.yml" and not cold:
-            continue
-        for name, items in group.items():
-            steps = list(items)
-            if file == "checks-browser.yml" and name.startswith("browser-tests ("):
-                steps = ["The tests of this part, one after the other", "Record the completed candidate part"]
-                if "release-wasm" in items:
-                    steps.append("Check the release WASM entries")
-            if "screens:web" in steps:
-                steps[steps.index("screens:web")] = "The screens of design/screens/README.md, with the ones the tests above took"
-            if name.startswith("typescript-parts ("):
-                steps.append("Record the completed candidate part")
-            if name not in ("go", "typescript", "android", "ios"):
-                steps.append("Verify the candidate checkout")
-            expected[file + " / " + name] = steps
-    return expected
-
-
 def timestamp(value):
     require(isinstance(value, str), "invalid_timing")
     parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -220,7 +201,7 @@ def verify(run, jobs, commits, runs, live=False):
     if not record.cold and not live:
         # Only the recorded base counts, regardless of later completion order.
         require(record.base and replay_base(commits, runs, record.base), "missing_base")
-    expected = expected_jobs(data, record.cold)
+    expected = {"select": ["Select rehearsal"], "verified-plan": [], **reader.candidate_jobs(data, record.cold)}
     aggregate = [j for j in jobs if j["name"] == "verified"]
     require(len(aggregate) == 1, "missing_aggregate")
     children = [j for j in jobs if j["name"] != "verified"]
