@@ -7,7 +7,8 @@ import { darkPicture, lightPicture } from "../../worker/test/face-pictures.ts";
 import { CARD_A, cardStarting } from "../../worker/test/pages.ts";
 import { START, mustSubmit, newCard, publishG3, sub } from "../../worker/test/records.ts";
 import type { TestWorker } from "../../worker/test/harness.ts";
-import { publicationPage, submitPage, workPage } from "../src/work-pages.ts";
+import { publicationPage, workPage } from "../src/work-pages.ts";
+import { submitPage } from "../src/submit-page.tsx";
 import type { Work } from "../src/work.ts";
 import { originalTopics } from "../test-build/topics.ts";
 import { TERMS_SHA256 } from "../src/terms.ts";
@@ -63,7 +64,7 @@ before(async () => {
 });
 after(() => studio?.close());
 
-test("publication messages use the approved copy, and an incomplete check disables either flow", () => {
+test("publication messages use the approved copy, and an incomplete check disables either flow", async () => {
   const work: Work = {
     id: "a".repeat(32), name: "夜晚", state: "draft", contrasts: [], ink: "light", shade: "none", subjects: ["plants"],
     revision: 2, pictureVersion: 1, submitted: null, reason: null, reasonRules: [], listed: null,
@@ -71,13 +72,14 @@ test("publication messages use the approved copy, and an incomplete check disabl
   const edition = { hash: terms, paragraphs: publicationText };
   const [, changed, incomplete] = block("studio-publish.md", "作品資料", 1);
   for (const publication of [null, edition]) {
-    const body = submitPage(VARS.STUDIO, work, null, { publication, topics: originalTopics });
-    assert.ok(body.includes(incomplete!) && body.includes('<button type="submit" disabled>' + (publication ? "發布" : "送審")));
+    const body = await submitPage(VARS.STUDIO, work, null, { publication, topics: originalTopics });
+    assert.ok(body.includes(incomplete!));
+    assert.match(body, new RegExp(`<button [^>]*type="submit" disabled=""[^>]*>${publication ? "發布" : "送審"}</button>`));
   }
   const editor = workPage(VARS.STUDIO, work);
   assert.ok(editor.includes(block("studio-contrast.md", "固定帳號的對比")[9]!));
   assert.doesNotMatch(editor, /Infinity|最低對比 [^<]*通過|草稿，字和記號都清楚/);
-  const details = submitPage(VARS.STUDIO, work, "changed", { publication: edition });
+  const details = await submitPage(VARS.STUDIO, work, "changed", { publication: edition });
   assert.ok(details.includes(changed!));
   const pages = (["failed", "refused", "unavailable", "not_mailed", "refused_picture"] as const).map(result => publicationPage(VARS.STUDIO, work, result));
   for (const line of block("studio-publish.md", "發布結果")) assert.ok(pages.some(page => page.includes(line)), line);
@@ -94,13 +96,14 @@ test("only the configured edition shows publication and its complete terms", asy
   assert.equal((await post(path, { ...AGREED, terms, revision: "2", publish: "alice" })).status, 400);
   await studio.setSettings(enabled);
   const body = await page(path);
-  assert.ok(body.includes('disabled data-publish-ready>發布</button>') && body.includes(terms));
+  assert.match(body, /<button [^>]*disabled=""[^>]*data-publish-ready=""[^>]*>發布<\/button>/);
+  assert.ok(body.includes(terms));
   assert.ok(!body.includes("送審"));
   for (const section of ["作品資料", "權利摘要"]) {
     for (const line of block("studio-publish.md", section)) assert.ok(body.includes(line), line);
   }
   for (const p of publicationText) assert.ok(body.includes("<p>" + p + "</p>"));
-  for (const box of ["rights", "agree"]) assert.ok(body.includes('name="' + box + '" value="yes" required>'));
+  for (const box of ["rights", "agree"]) assert.match(body, new RegExp(`<input type="checkbox" required=""[^>]*name="${box}" value="yes"/>`));
   assert.equal((await post(path, { ...AGREED, revision: "2" })).status, 400);
   const blank = await uploadFile(studio, "/works", picture, { ...same, ...headers });
   const missing = await page(blank.headers.get("Location")! + "/submit");
@@ -457,7 +460,7 @@ test("an unwritten publication needs fresh consent after the studio changes term
     assert.ok((await page(path)).includes("work-editor"));
     const form = await page(url);
     assert.ok(form.includes(nextEdition.SELF_PUBLISH_TERMS_SHA256));
-    for (const box of ["rights", "agree"]) assert.ok(form.includes('name="' + box + '" value="yes" required>'));
+    for (const box of ["rights", "agree"]) assert.match(form, new RegExp(`<input type="checkbox" required=""[^>]*name="${box}" value="yes"/>`));
     assert.equal((await studio.stored()).publications[0]?.result, "refused");
     await post(url, consent);
     await post(url, { ...consent, revision: "3", terms: nextEdition.SELF_PUBLISH_TERMS_SHA256, agree: "" });

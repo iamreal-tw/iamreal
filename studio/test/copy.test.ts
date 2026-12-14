@@ -15,7 +15,8 @@ import { PROBLEMS, changeThreadsPage, codePage, contactNoticePage, loginPage, co
 import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
 import type { Work } from "../src/work.ts";
 import { TERMS, TERMS_SHA256 } from "../src/terms.ts";
-import { type WallStatus, TEMPLATE, WORK_PROBLEMS, listingResult, savedPicture, savedSettings, submitPage, workPage } from "../src/work-pages.ts";
+import { type WallStatus, TEMPLATE, WORK_PROBLEMS, listingResult, savedPicture, savedSettings, workPage } from "../src/work-pages.ts";
+import { submitPage } from "../src/submit-page.tsx";
 import { deskPage } from "../src/works-wall.tsx";
 import { SOURCE_IMAGE_COPY } from "../src/source-image-script.ts";
 import { BATCH_UPLOAD_COPY } from "../src/batch-upload-copy.ts";
@@ -201,9 +202,9 @@ test("the canvas opens work details even before the name and topics are chosen",
   const canvas = workPage(SETTING, draft, null, { topics: originalTopics });
   assert.ok(!/work-list|work-menu|work-manual-rules|name="subject"|id="name"|new-picture-form/.test(canvas));
   assert.ok(canvas.includes('<button type="submit">下一步</button>'));
-  const details = submitPage(SETTING, draft);
+  const details = await submitPage(SETTING, draft);
   assert.ok(details.includes('id="name"') && details.includes('id="work-subjects"'));
-  assert.ok(details.includes('class="preview-mark"') && details.includes('disabled>送審'));
+  assert.ok(details.includes('class="preview-mark"') && details.includes('disabled="">送審'));
   // Works are in no series (#1697): neither the editor nor the upload form asks for one.
   for (const page of [canvas, details, await deskPage(SETTING, ALICE, [])]) assert.doesNotMatch(page, /name="series(?:_name)?"/);
 });
@@ -212,9 +213,9 @@ test("the submission action gives the actual topic problem", async () => {
   const draft = work();
   const [unavailable, empty, stale] = block("studio-topics.md", "分類提示");
   for (const [topics, reason] of [[null, unavailable], [[], empty], [originalTopics.filter(t => t.code !== "plants"), stale]] as const) {
-    const details = submitPage(SETTING, draft, null, { topics });
+    const details = await submitPage(SETTING, draft, null, { topics });
     const action = details.split('id="work-submit-note"')[1]!;
-    assert.ok(action.includes(reason!) && action.includes("disabled>送審"));
+    assert.ok(action.includes(reason!) && action.includes('disabled="">送審'));
     assert.ok(!action.includes("勾選至少一個分類"));
   }
 });
@@ -312,7 +313,7 @@ test("what the list and the page of a work say of its state is the copy file's",
   assert.ok(!workPage(SETTING, returned).includes('class="work-list"'));
   assert.match(citedPage, /class="work-return"[\s\S]+class="reason"[\s\S]+class="work-guidelines"/);
   assert.ok(aside(workPage(SETTING, inReview)).includes(`>${shown(block(COPY, "手機版作品清單", 1))}</button>`));
-  for (const page of [workPage(SETTING, work()), await deskPage(SETTING, ALICE, [work()]), submitPage(SETTING, work())]) {
+  for (const page of [workPage(SETTING, work()), await deskPage(SETTING, ALICE, [work()]), await submitPage(SETTING, work())]) {
     assert.ok(page.includes(`<p class="phone-only">${phoneNote()}</p>`));
   }
 
@@ -338,17 +339,17 @@ test("what the list and the page of a work say of its state is the copy file's",
   assert.ok(!textOf(preview).includes(said(6)));
   assert.ok(!approvedPage.includes("<dt>系列</dt>"), "a submitted work's details have no series");
   // What a draft lacks before it is submitted.
-  assert.ok(textOf(submitPage(SETTING, work({ name: "", subjects: [] }, { signed: 2 }), null, { topics: originalTopics })).includes(said(3)));
+  assert.ok(textOf(await submitPage(SETTING, work({ name: "", subjects: [] }, { signed: 2 }), null, { topics: originalTopics })).includes(said(3)));
 });
 
 test("the page that submits a work is the copy file's, with the terms of design/face-terms.md word for word", async () => {
   const copy = block(COPY, "送審");
-  const page = submitPage(SETTING, work(), null, { owner: "alice", topics: originalTopics });
+  const page = await submitPage(SETTING, work(), null, { owner: "alice", topics: originalTopics });
   const confirmation = page.split('<form id="work-confirm"')[1]!;
   for (const line of block(COPY, "送審", 1)) assert.ok(textOf(page).includes(shown([line])), line);
   assert.deepEqual([...confirmation.matchAll(/<input type="checkbox"[^>]*>/g)].map(([input]) => input), [
-    '<input type="checkbox" name="rights" value="yes" required>',
-    '<input type="checkbox" name="agree" value="yes" required>',
+    '<input type="checkbox" required="" class="size-4 accent-foreground" name="rights" value="yes"/>',
+    '<input type="checkbox" required="" class="size-4 accent-foreground" name="agree" value="yes"/>',
   ]);
   assert.ok(page.includes(`<h1>${copy[0]}</h1>`));
   const saved = savedSettings(work(), originalTopics);
@@ -359,13 +360,13 @@ test("the page that submits a work is the copy file's, with the terms of design/
   assert.ok(textOf(confirmation).includes(shown(copy.slice(-2))));
   assert.equal([...page.matchAll(/<li>/g)].length, 8);
   // The publication edition keeps the summary's points on endorsement and on uses the terms leave out, once each.
-  const published = textOf(submitPage(SETTING, work(), null, { owner: "alice", topics: originalTopics, publication: { paragraphs: TERMS, hash: "0".repeat(64) } }));
+  const published = textOf(await submitPage(SETTING, work(), null, { owner: "alice", topics: originalTopics, publication: { paragraphs: TERMS, hash: "0".repeat(64) } }));
   for (const point of copy.filter((line) => /^(他人選用|販售卡面)/.test(line))) assert.equal(published.split(point).length, 2, point);
   const terms = /^## 條款\n\n([\s\S]+?)\n\n## /m.exec(readFileSync(new URL("../../design/face-terms.md", import.meta.url), "utf8"))![1]!.split("\n\n");
   assert.deepEqual(TERMS, terms);
   assert.equal(TERMS_SHA256, createHash("sha256").update(terms.join("")).digest("hex"));
   for (const problem of ["rights", "agree", "terms"] as const) {
-    assert.ok(textOf(submitPage(SETTING, work(), problem)).includes(phoneNote() + WORK_PROBLEMS[problem]));
+    assert.ok(textOf(await submitPage(SETTING, work(), problem)).includes(phoneNote() + WORK_PROBLEMS[problem]));
   }
 });
 
@@ -376,7 +377,7 @@ test("what is wrong with an upload is the copy file's list, each line once", asy
 });
 
 test("only pages with work forms load the local editor script; work pages have no inline style and load only studio pictures", async () => {
-  for (const page of [await deskPage(SETTING, ALICE, [work({ name: '<script>"' })]), workPage(SETTING, work(LISTED_WORK)), workPage(SETTING, work({ name: '<script>"', state: "returned", reason: "<script>" })), submitPage(SETTING, work({ name: "<script>" }))]) {
+  for (const page of [await deskPage(SETTING, ALICE, [work({ name: '<script>"' })]), workPage(SETTING, work(LISTED_WORK)), workPage(SETTING, work({ name: '<script>"', state: "returned", reason: "<script>" })), await submitPage(SETTING, work({ name: "<script>" }))]) {
     const scripts = [...page.matchAll(/<script\b[^>]*>/gi)].map((m) => m[0]);
     assert.deepEqual(scripts, /id="(?:work-editor|new-picture-form)"/.test(page) ? ['<script src="/editor.js" defer>'] : []);
     assert.ok(!/<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));

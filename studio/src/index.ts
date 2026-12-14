@@ -62,8 +62,9 @@ import { STUDIO_UTILITIES } from "./ui-utilities.ts";
 import { type DraftUploadResult, isUploadOperation, Uploads } from "./uploads.ts";
 import { publicationTerms, TERMS_SHA256 } from "./terms.ts";
 import { type PictureKind, type Topics, type Work, type WorkFields, allowedSubjects, completeAppearances, firstAppearance, isAppearance, listedTopics, mayChange, readTopics, wordsForAppearance } from "./work.ts";
-import { WORK_PROBLEMS, type WallStatus, type WorkProblem, hasNewPictureForm, savedPicture, savedSettings, publicationPage, submitPage, wallAddress, wallQuery, workPage } from "./work-pages.ts";
+import { WORK_PROBLEMS, type WallStatus, type WorkProblem, hasNewPictureForm, savedPicture, savedSettings, publicationPage, wallAddress, wallQuery, workPage } from "./work-pages.ts";
 import { deskPage } from "./works-wall.tsx";
+import { submitPage } from "./submit-page.tsx";
 
 export { Accounts } from "./accounts.ts";
 
@@ -213,7 +214,7 @@ async function showDetails(
   } = {},
 ): Promise<Response> {
   const choices = topics === undefined ? await readTopics(asked.env.BACK_END) : topics;
-  const body = submitPage(asked.setting, work, problem, { publication: await publicationTerms(asked.env), owner: asked.previewAccount, topics: choices, typed });
+  const body = await submitPage(asked.setting, work, problem, { publication: await publicationTerms(asked.env), owner: asked.previewAccount, topics: choices, typed });
   return answer(status, { ...EDITOR_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body);
 }
 

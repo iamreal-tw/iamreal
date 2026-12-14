@@ -6,6 +6,7 @@
 import { Badge } from "iamreal-ui/badge.tsx";
 import { Button } from "iamreal-ui/button.tsx";
 import { cn } from "iamreal-ui/cn.ts";
+import { CONFIRM_FORM, CONFIRM_POPOVER } from "./controls.tsx";
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from "iamreal-ui/sidebar.tsx";
 import { html } from "../../worker/src/pages/html.ts";
 import { fromReact, raw } from "../../worker/src/pages/react.ts";
@@ -66,10 +67,10 @@ function WorkMenu({ work, filter }: { work: Work; filter: Filter }) {
   return <div className="desk-menu desktop-only">
     <Button type="button" variant="outline" size="sm" popoverTarget={menu} aria-label={`${nameOf(work)}的作品選單`}>選單</Button>
     <div popover="" id={menu} role="group" aria-labelledby={`title-${menu}`}
-      className="w-[min(360px,90vw)] rounded-md border border-line bg-background p-6 text-foreground backdrop:bg-foreground/36">
+      className={CONFIRM_POPOVER}>
       <h3 id={`title-${menu}`}>{nameOf(work)}</h3>
       <p>刪除之後無法恢復。</p>
-      <form method="post" action={`/works/${work.id}/delete`} className="flex flex-wrap justify-end gap-3">
+      <form method="post" action={`/works/${work.id}/delete`} className={CONFIRM_FORM}>
         <input type="hidden" name="revision" value={work.revision} />
         <input type="hidden" name="state" value={filter} />
         <Button type="button" variant="outline" size="sm" popoverTarget={menu} popoverTargetAction="hide" autoFocus>取消</Button>
