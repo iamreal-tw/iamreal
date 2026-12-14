@@ -469,6 +469,17 @@ export class Faces extends DeployedFaces {
       "SELECT operation FROM topic_versions WHERE code = ?", code).toArray()[0]?.operation ?? null;
   }
 
+  /**
+   * Makes a ban of `code` what a maintainer's takedown before bans left: the
+   * same line and row, a private record of `reason` by a maintainer instead
+   * of the ban's.
+   */
+  testAsTakedown(code: string, reason: string): void {
+    const ban = this.ctx.storage.sql.exec<{ id: number; time: string }>("SELECT id, time FROM face_bans WHERE code = ? ORDER BY id DESC LIMIT 1", code).toArray()[0]!;
+    this.ctx.storage.sql.exec("DELETE FROM face_bans WHERE id = ?", ban.id);
+    this.ctx.storage.sql.exec("INSERT INTO face_unlistings (code, time, reason, actor) VALUES (?, ?, ?, 'maintainer')", code, ban.time, reason);
+  }
+
   /** Seed legacy records without exposing a studio mutation. */
   testBeforeReasons(code: string, actor: string | null): void {
     if (actor === "unknown") {
@@ -1147,8 +1158,10 @@ export default {
    *   was listed under. `GET /__test/faces` answers everything the object of the list
    *   keeps; `POST /__test/faces/setting` with `{category}`,
    *   `{remove_category}`, `{row}` or `{default}` changes a setting, and
-   *   `POST /__test/faces/unlist` and `/relist` with a code unlist a face and
-   *   list it again: what the admin's page of faces asks of the object.
+   *   `POST /__test/faces/ban` (`?reason=`, for a submission) and `/unban`
+   *   (`?category=`) with a code ban a face and lift it, and `/takedown`
+   *   (`?reason=`) with a code takes it down as a maintainer did before
+   *   bans: what the admin's page of faces asks of the object.
    *   `PUT /__test/faces/chosen` with `{scoped_id, face}`: from now on the
    *   card of that scoped ID, in the scope the pages show, chose that face,
    *   or with null none, written as `card-face` writes it but without a
@@ -1366,9 +1379,16 @@ export default {
       const { code, designer, name } = (await request.json()) as { code?: string; designer?: string; name: string };
       return json(await (code === undefined ? facesOf(deployedEnv).makeSeries(designer ?? "", name) : facesOf(deployedEnv).nameSeries(code, name)));
     }
-    if (route === "POST /__test/faces/unlist" || route === "POST /__test/faces/relist") {
+    if (route === "POST /__test/faces/ban" || route === "POST /__test/faces/takedown") {
       const code = await request.text();
-      return json(await (route.endsWith("unlist") ? facesOf(deployedEnv).unlist(code, new URL(request.url).searchParams.get("reason") ?? "curation") : facesOf(deployedEnv).relist(code, new URL(request.url).searchParams.getAll("category"))));
+      const banned = await facesOf(deployedEnv).ban(code, "測試禁止使用的原因。");
+      if (banned === "done" && route.endsWith("takedown")) {
+        await (facesOf(deployedEnv) as unknown as DurableObjectStub<Faces>).testAsTakedown(code, new URL(request.url).searchParams.get("reason") ?? "curation");
+      }
+      return json(banned);
+    }
+    if (route === "POST /__test/faces/unban") {
+      return json(await facesOf(deployedEnv).unban(await request.text(), new URL(request.url).searchParams.getAll("category")));
     }
     const env = testEnv(deployedEnv);
     if (route === "POST /__test/faces/chosen") return json(await testProofLogOf(env).pageFace(await request.text()));

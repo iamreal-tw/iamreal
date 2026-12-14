@@ -52,22 +52,13 @@ test("a missing or uncertain listing and a takedown never expose sharing or uses
   }
 });
 
-test("the unlisted detail shows the owner's hold and recovery link until release, without sharing or uses", () => {
-  const current = { state: "unlisted", by: "maintainer", at: first.at, reason: "review" } as const;
-  const detail = (restriction: "copyright" | "released") => workPage(setting, work, null, {
-    listing: { ...listing, current: { ...current, restriction } }, proofs: [alice],
-  });
-  const held = detail("copyright");
-  const [title, , reason, , , contact] = block("studio-hold.md", "設計師查看限制");
-  assert.ok(held.includes(title!) && held.includes(reason!));
-  assert.ok(held.replace(/<[^>]*>/g, "").includes(contact!));
-  assert.ok(held.includes(`<a href="https://${setting.site}/privacy">隱私權說明</a>`));
-  const released = detail("released");
-  for (const line of block("studio-hold.md", "設計師查看限制", 1)) assert.ok(released.includes(line));
-  assert.ok(!released.includes(title!) && !released.includes(reason!));
-  for (const page of [held, released]) {
-    assert.doesNotMatch(page, /id="copy-face"|proof-uses|\/p\/7K2Q9FM4XD|\/offering|mailto:/);
-  }
+test("the detail of a banned work shows its reason and the privacy link, without sharing, uses or offering", () => {
+  const page = workPage(setting, work, null, { listing: { ...listing, current: { state: "banned", at: first.at, reason: "測試的原因。" } }, proofs: [alice] });
+  const [title, , contact, state] = block("studio-hold.md", "設計師查看禁止使用");
+  assert.ok(page.includes(title!) && page.includes("測試的原因。") && page.includes(state!));
+  assert.ok(page.replace(/<[^>]*>/g, "").includes(contact!));
+  assert.ok(page.includes(`<a href="https://${setting.site}/privacy">隱私權說明</a>`));
+  assert.doesNotMatch(page, /id="copy-face"|proof-uses|\/p\/7K2Q9FM4XD|\/offering|mailto:/);
 });
 
 test("sharing targets the public face page even when uses are unavailable, distinct from zero", () => {

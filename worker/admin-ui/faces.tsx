@@ -11,7 +11,8 @@ import type { GridFace, historyOf, ListingStart, RelistStart } from "../src/admi
 import { PRESS, TOOL } from "./controls.tsx";
 import { OfficialListing, Relist } from "./official-listing.tsx";
 
-const states = { listed: "上架中", unlisted: "已下架", restricted: "限制重新上架", unknown: "狀態未知" };
+const states: Record<GridFace["status"], string> = { offered: "提供中", stopped: "停止提供", banned: "禁止使用", unlisted: "已下架", unknown: "狀態未知" };
+
 const orders = { original: "原有順序", name: "名稱", count: "選用數由多到少", status: "狀態", category: "分類", designer: "設計師" };
 const imageFailure = "無法載入卡面圖片。";
 const search = "搜尋卡面名稱、代號、設計師署名或編號";
@@ -30,7 +31,7 @@ type Position = { filter: typeof blank; top: number; focus: string };
 function results({ query, status, category, designer, order }: typeof blank) {
   const term = query.trim().toLowerCase();
   const filtered = faces.filter(f =>
-    (!status || status === f.status || (status === "unlisted" && f.status === "restricted")) &&
+    (!status || status === f.status) &&
     (!category || f.categories.some(c => c.code === category)) &&
     (!designer || designerId(f) === designer) &&
     [f.code, f.name, f.credit, designerId(f)].some(value => value.toLowerCase().includes(term)));
@@ -126,7 +127,7 @@ function Tile({ face, open }: { face: Item; open: () => void }) {
     <code>{face.code}</code>
     <span className="credit">{face.credit}</span>
     <span className="tile-info flex items-center flex-wrap justify-between">
-      <span className={face.status === "listed" ? "state" : "state state-pending"}>{states[face.status]}</span>
+      <span className={face.status === "offered" ? "state" : "state state-pending"}>{states[face.status]}</span>
       {face.count === null ? "選用數未知" : `選用 ${face.count} 張`}
     </span>
   </button></li>;
@@ -165,7 +166,7 @@ function Grid() {
   }, [code]);
   useEffect(() => {
     function remember(event: MouseEvent) {
-      const link = (event.target as Element).closest<HTMLAnchorElement>(".catalog-title a, #details-panel a[href$='/relist']");
+      const link = (event.target as Element).closest<HTMLAnchorElement>(".catalog-title a, #details-panel a.press");
       if (link && !event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
         sessionStorage.setItem(gridPosition, JSON.stringify({ filter, top: scrollY, focus: code ?? "" }));
       }

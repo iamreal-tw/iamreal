@@ -36,7 +36,7 @@ before(async () => {
     }, ["animals"], code === "sika-deer" ? otherPicture : picture);
     assert.ok(listing.listed, JSON.stringify(listing));
   }
-  assert.equal(await worker.faces.unlist("hare"), "done");
+  assert.equal(await worker.faces.ban("hare"), "done");
 });
 after(() => worker?.close());
 

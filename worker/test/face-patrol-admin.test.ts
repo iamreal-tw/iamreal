@@ -92,7 +92,7 @@ test("a failed check cannot stop publication; a maintainer can inspect and resol
   assert.ok(resolved.includes(copy[3]!));
   assert.ok(resolved.slice(resolved.indexOf('id="bear"')).includes(retention), retention);
   assert.deepEqual((await worker.files()).find(f => f.key === FACES_KEY), files.find(f => f.key === FACES_KEY));
-  assert.equal(await worker.faces.unlist("bear"), "done");
+  assert.equal(await worker.faces.ban("bear"), "done");
   assert.equal((await admin(url)).status, 404);
   assert.doesNotMatch(await (await admin(path)).text(), /id="bear"/);
 

@@ -123,13 +123,13 @@ describe("熱門", () => {
     await day(worker, 0);
     await choose(await cardWithAccount(), "blue-magpie");
     assert.deepEqual(await popular(), ["blue-magpie", "black-bear", "leopard-cat"]);
-    assert.equal(await worker.faces.unlist("blue-magpie"), "done");
+    assert.equal(await worker.faces.ban("blue-magpie"), "done");
     assert.deepEqual(await popular(), ["black-bear", "leopard-cat"]);
-    assert.equal(await worker.faces.relist("blue-magpie"), "done");
+    assert.equal(await worker.faces.unban("blue-magpie"), "done");
     assert.deepEqual(await popular(), ["blue-magpie", "black-bear", "leopard-cat"]);
     // Listed again, a face is the one listed last: first of the faces with as many.
-    assert.equal(await worker.faces.unlist("leopard-cat"), "done");
-    assert.equal(await worker.faces.relist("leopard-cat"), "done");
+    assert.equal(await worker.faces.ban("leopard-cat"), "done");
+    assert.equal(await worker.faces.unban("leopard-cat"), "done");
     assert.deepEqual(await popular(), ["blue-magpie", "leopard-cat", "black-bear"]);
     await worker.proofLog.clearViews();
     await worker.proofLog.restart();
@@ -138,14 +138,14 @@ describe("熱門", () => {
   });
 });
 
-describe("the admin's page that asks before a face is unlisted", () => {
+describe("the admin's page that asks before a face is banned", () => {
   test("has how many cards chose the face and have an account; while the views are behind it says it cannot be told, not 0, and the list is answered still", async () => {
     const key = await signingKey("test-key-1");
     await worker.setAccessCerts(certsOf(key));
     const grid = async () => (await worker.fetch(`https://${ADMIN.host}/admin/faces`, { headers: { "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(START)) } })).text();
     const copy = block("admin.md", "卡面網格與詳情");
     const asks = async (face: FaceCode): Promise<string> => {
-      const res = await worker.fetch(`https://${ADMIN.host}/admin/faces/${face}/unlist`, { headers: { "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(START)) } });
+      const res = await worker.fetch(`https://${ADMIN.host}/admin/faces/${face}/ban`, { headers: { "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(START)) } });
       const page = await res.text();
       assert.equal(res.status, 200, page);
       return page;
@@ -156,8 +156,9 @@ describe("the admin's page that asks before a face is unlisted", () => {
     const known = await grid();
     for (const count of [3, 0]) assert.ok(known.includes(copy[2]!.replace("{張數}", String(count))));
     assert.ok(known.includes(copy[3]!));
-    assert.ok((await asks("blue-magpie")).includes("選了它、現在有帳號的島民證明：<strong>3 張</strong>。"));
-    assert.ok((await asks("leopard-cat")).includes("選了它、現在有帳號的島民證明：<strong>0 張</strong>。"));
+    const [counted, uncounted] = block("admin.md", "卡面的停止提供與禁止使用", 2);
+    assert.ok((await asks("blue-magpie")).includes(counted!.replace("{張數}", "3")));
+    assert.ok((await asks("leopard-cat")).includes(counted!.replace("{張數}", "0")));
     await worker.proofLog.setStoredRulesVersion("another");
     await worker.proofLog.clearViews();
     await worker.proofLog.restart();
@@ -166,7 +167,7 @@ describe("the admin's page that asks before a face is unlisted", () => {
       assert.ok(unknown.includes(copy[4]!) && !unknown.includes(copy[2]!.replace("{張數}", "0")));
       for (const face of ["blue-magpie", "leopard-cat"] as const) {
         const page = await asks(face);
-        assert.ok(page.includes("選了它、現在有帳號的島民證明：現在算不出來有幾張。") && !page.includes("0 張"), face);
+        assert.ok(page.includes(uncounted!) && !page.includes("0 張"), face);
       }
       assert.equal((await popular()).length, FACES.length);
     } finally {
@@ -209,8 +210,8 @@ test("Studio sees only current, explicit choices with public accounts, and the p
   await day(worker, 2);
   await mustSubmit(worker, await sub(worker, card, root, account), "threads refresh");
   assert.deepEqual(await usage(), chosen);
-  assert.equal(await worker.faces.unlist(face.code), "done");
+  assert.equal(await worker.faces.takedown(face.code), "done");
   assert.deepEqual(await usage(), []);
-  assert.equal(await worker.faces.relist(face.code), "authorization_required");
+  assert.equal(await worker.faces.unban(face.code), "authorization_required");
   assert.deepEqual(await usage(), []);
 });

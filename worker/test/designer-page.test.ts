@@ -38,8 +38,8 @@ before(async () => {
   await list("hare", "山兔", 3, { series: { name: "空的系列" } });
   await list("leopard", "石虎", 4, { series: null });
   await list("fox", "狐狸", 5, { designer: EMPTY, threads: "bob", series: null });
-  assert.equal(await worker.faces.unlist("hare"), "done");
-  assert.equal(await worker.faces.unlist("fox"), "done");
+  assert.equal(await worker.faces.ban("hare"), "done");
+  assert.equal(await worker.faces.ban("fox"), "done");
   const listed = await worker.faces.list({
     code: "lily", name: "台灣百合", designer: "official", series: null,
     credit: official, creditUrl: "https://example.com/lily", ink: "light", shade: "standard", licence: "repository",

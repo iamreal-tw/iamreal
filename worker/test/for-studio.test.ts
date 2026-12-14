@@ -151,12 +151,12 @@ test("a work is listed: the terms' licence and the Threads attribution; a code t
   assert.deepEqual(await worker.faces.listForStudio(work({ id: BEAR, code: came.code })), came);
   assert.deepEqual(await state(), was);
 
-  // Neither a retry nor the admin can renew the authorization.
-  assert.equal(await worker.faces.unlist(came.code), "done");
+  // Neither a retry nor the admin can renew the authorization of a face taken down before bans.
+  assert.equal(await worker.faces.takedown(came.code), "done");
   const unlisted = await state();
   assert.deepEqual(await worker.faces.listForStudio(work({ id: BEAR })), { came: "refused", why: "unlisted" });
   assert.deepEqual(await state(), unlisted);
-  assert.equal(await worker.faces.relist(came.code), "authorization_required");
+  assert.equal(await worker.faces.unban(came.code), "authorization_required");
   // The ID of the work is in nothing public.
   assert.ok(!(await listFile()).includes(BEAR) && !JSON.stringify(await worker.faces.now()).includes(BEAR));
 });
@@ -362,7 +362,7 @@ test("the previous studio still receives its original reply and cannot relist af
   const listed = await state();
   assert.deepEqual(await worker.faces.listForStudio(legacy), reply);
   assert.deepEqual(await state(), listed);
-  assert.equal(await worker.faces.unlist(reply.code), "done");
+  assert.equal(await worker.faces.ban(reply.code), "done");
   const removed = await state();
   assert.deepEqual(await worker.faces.listForStudio(legacy), { came: "refused", why: "unlisted" });
   assert.deepEqual(await state(), removed);
@@ -374,21 +374,18 @@ test("readers never complete a pending unlisting, restore a face or lose its fir
   assert.ok(came.came === "listed");
   await worker.faces.failWrites("unconfirmed");
   try {
-    assert.equal(await worker.faces.unlist(query.code), "not_written");
+    assert.equal(await worker.faces.ban(query.code), "not_written");
   } finally {
     await worker.faces.failWrites(false);
   }
   const pending = await state();
   assert.deepEqual(await status(query), { result: "processing" });
   assert.deepEqual(await state(), pending);
-  assert.equal(await worker.faces.unlist(query.code), "unchanged");
+  assert.equal(await worker.faces.ban(query.code), "unchanged");
   const first = { code: came.code, series: null, picture: came.picture, at: came.at };
   const before = await state();
   const at = facesOfLines(await listFile()).find((f) => f.code === query.code)!.unlistedAt;
-  assert.deepEqual(await status(query), { result: "written", first, version: 2, current: { state: "unlisted", at, by: "maintainer", reason: "curation" }, offering: { version: 1, current: { state: "offered" } } });
-  assert.deepEqual(await state(), before);
-  await worker.setClock(new Date("2027-01-01T00:00:00Z"));
-  assert.equal(await worker.faces.relist(query.code), "authorization_required");
+  assert.deepEqual(await status(query), { result: "written", first, version: 2, current: { state: "banned", at, reason: "測試禁止使用的原因。" }, offering: { version: 1, current: { state: "offered" } } });
   assert.deepEqual(await state(), before);
 });
 
@@ -399,7 +396,7 @@ test("legacy requests are not self-removals and private decisions never leave th
     const receipt = await worker.faces.listForStudio(work({ id: query.id, code: query.code }));
     assert.ok(receipt.came === "listed");
     const { came, ...first } = receipt;
-    const response = await worker.fetch(`/__test/faces/unlist?reason=${internal}`, { method: "POST", body: query.code });
+    const response = await worker.fetch(`/__test/faces/takedown?reason=${internal}`, { method: "POST", body: query.code });
     assert.equal(await response.json(), "done");
     const at = facesOfLines(await listFile()).find((f) => f.code === query.code)!.unlistedAt;
     const expected = { result: "written", first, version: 2, current: { state: "unlisted", at, by: "maintainer", reason }, offering: { version: 1, current: { state: "offered" } } };

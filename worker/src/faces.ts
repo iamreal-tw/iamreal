@@ -16,18 +16,20 @@
 //   the server makes.
 // - A listed face is never changed: no method here writes its picture, name
 //   or credit again. To change one, a maintainer lists a new face and
-//   unlists the old one.
+//   stops offering or bans the old one.
 // - A picture's key is its SHA-256 (`faceKey`). The original keeps its
 //   exact bytes. Its page copy keeps the same pixels across PNG encoders.
-//   From the last unlisting to the next listing, the files are
-//   held in the private bucket.
-// - Every listing and unlisting adds a line to a public file of the data
+//   From the last ban of a face with that picture to the next listing, the
+//   files are held in the private bucket.
+// - Every listing, ban and lifting of a ban adds a line to a public file of the data
 //   bucket, FACES_KEY, first (append-line.ts): the list is what the lines,
 //   read from the first, come to (face-list.ts, `facesOfLines`).
-// - Unlisting keeps the row, and which card chose the face is not this
+// - A ban keeps the row, and which card chose the face is not this
 //   object's but the proof log's (proof-log.ts, `card_faces`): a card that
-//   chose an unlisted face shows the default one (`shown`), and the face it
-//   chose again once that is listed again.
+//   chose a banned face shows the default one (`shown`), and the face it
+//   chose again once the ban is lifted (`unban`). Whether other cards may
+//   choose a face (its offering, `face_offering`) is apart from its ban,
+//   and neither changes the other.
 // - The categories, the row under "你的島民證明" and which face is the
 //   default are settings beside the list: a maintainer changes them at any
 //   time, including the whole arrangement at once, and they are in no
@@ -35,14 +37,14 @@
 //   in another window, is done and changes nothing.
 // - Every listed face is in a category (ADR-0043). An unlisted one holds no
 //   category: one with no listed face can be taken away, and a face that is
-//   in none then is listed again into one (`relist`).
+//   in none then is listed again into one (`unban`).
 //
 // What a face is and what its fields may be is face-list.ts.
 import { equalBytes } from "iamreal-protocol/bytes.ts";
 import { type Arrangement, type Order, type SavedArrangement, mergeArrangement, orders, sameOrder } from "./arrangement.ts";
 import { visibleText } from "./visible-text.ts";
 import { DurableObject } from "cloudflare:workers";
-import { BASIS_LIMIT, type Decision, type DecisionForm, type FaceHistory, type RemovalActor, held, isSubmission, isViolation, restrictionOf } from "./face-hold.ts";
+import { type BanNow, type FaceHistory, type RemovalActor, banReasonOf, isSubmission } from "./face-hold.ts";
 import { now } from "#target";
 import { type AdminFaces, mayOpenTopic } from "./studio-topics.ts";
 import { appendLine, inTime } from "./append-line.ts";
@@ -142,13 +144,23 @@ interface ListingPicture {
   readonly pageCopy: Uint8Array;
 }
 
+/**
+ * A change of the list waiting for its line (`pending_face_change`): a ban,
+ * with the reason for the designer; or a listing again, the lifting of a
+ * ban or the relisting of an official face taken off before bans. A change
+ * with `reason` is a takedown from before bans, recovered as it was.
+ */
 type FaceChange = {
   readonly time: string;
   readonly code: string;
 } & (
-  | { readonly reason: UnlistReason; readonly basis?: string; readonly actor?: "maintainer" }
-  | { readonly categories: readonly string[] }
+  | { readonly ban: string | null }
+  | { readonly reason: UnlistReason; readonly actor?: "maintainer" }
+  | { readonly categories: readonly string[]; readonly unban?: boolean }
 );
+
+/** Whether a change takes its face off the list. */
+const removes = (change: FaceChange): change is Exclude<FaceChange, { categories: readonly string[] }> => !("categories" in change);
 
 function sameListing(stored: Face | undefined, face: Face): boolean {
   return !!stored && sameFace(stored, face) && stored.listedAt === face.listedAt && stored.unlistedAt === face.unlistedAt;
@@ -157,6 +169,20 @@ function sameListing(stored: Face | undefined, face: Face): boolean {
 type SeriesRow = Series & Record<string, SqlStorageValue>;
 const seriesOfRow = (r: SeriesRow): Series => ({ code: r.code, designer: r.designer, name: r.name });
 const faceOfRow = (r: FaceRow): Face => ({ code: r.code, name: r.name, credit: r.credit, creditUrl: r.credit_url, ink: r.ink as Ink, shade: storedShade(r.shade)!, licence: r.licence as Licence, designer: r.designer, series: r.series, sha256: r.sha256, listedAt: r.listed_at, unlistedAt: r.unlisted_at });
+
+/** What a maintainer reads before changing a face's offering or ban (`Faces.handling`). */
+export interface FaceHandling {
+  readonly face: Face;
+  readonly offering: Offering;
+  readonly ban: BanNow;
+  readonly version: string;
+  readonly pending: boolean;
+  /** The listed faces of other codes with the same picture: while one is, its public files stay. */
+  readonly shared: readonly string[];
+  /** The default face, if it is listed now. */
+  readonly defaultFace: Face | null;
+  readonly inRow: boolean;
+}
 
 /** A setting that is not taken: thrown inside the transaction that would have made it, which is then undone. */
 class NotSet extends Error {
@@ -216,6 +242,11 @@ const TABLES = [
   // `stopped_by` is who stopped it, null while it is offered. A designer's change leaves its operation as the receipt.
   `CREATE TABLE IF NOT EXISTS face_offering (code TEXT PRIMARY KEY, version INTEGER NOT NULL, stopped_by TEXT) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS offering_receipts (operation TEXT PRIMARY KEY, code TEXT NOT NULL) WITHOUT ROWID`,
+  // A maintainer's bans and their liftings (ADR-0043, 禁止使用), in no public line: each with the time of its line of the public
+  // file, and a ban with the reason for its designer (null for an official face). A face is banned while its
+  // last row is a ban of the time it was taken off the list; a face taken off with no row was taken down before bans.
+  `CREATE TABLE IF NOT EXISTS face_bans (id INTEGER PRIMARY KEY, code TEXT NOT NULL, time TEXT NOT NULL, action TEXT NOT NULL, reason TEXT)`,
+  `CREATE INDEX IF NOT EXISTS face_bans_by_code ON face_bans (code, id DESC)`,
 ] as const;
 
 export class Faces extends DurableObject<Env> {
@@ -328,7 +359,7 @@ export class Faces extends DurableObject<Env> {
     const selected = choices.map(t => t.code).filter(code => memberships.has(code));
     const revisions = this.#sql.exec<{ code: string; revision: number; operation: string | null }>(
       "SELECT code, revision, operation FROM topic_versions WHERE code IN (?, ?) ORDER BY code", TOPIC_CATALOGUE, face.code).toArray();
-    const snapshot = [id, face.designer, face.code, listing, this.decision(face.code)?.id, revisions, choices, selected];
+    const snapshot = [id, face.designer, face.code, listing, this.banOf(face.code).version, revisions, choices, selected];
     const version = await digest(new TextEncoder().encode(JSON.stringify(snapshot)));
     return { choices, selected, version };
   }
@@ -346,7 +377,7 @@ export class Faces extends DurableObject<Env> {
       const { code, designer, subjects } = query;
       const face = this.#face(code);
       const id = await this.#operationOwner(query);
-      if (!id || !face || face.designer !== designer || face.unlistedAt !== null || held(this.decision(code)) ||
+      if (!id || !face || face.designer !== designer || face.unlistedAt !== null ||
           this.#pendingChange()?.code === code || this.#pendingRename(code)) return "refused";
       const file = await inTime(this.bucket.get(FACES_KEY));
       if (!file) return "unavailable";
@@ -371,19 +402,49 @@ export class Faces extends DurableObject<Env> {
     return { ...now, openTopics: [...this.#openTopics()], pending };
   }
 
-  /** Kept apart from reports and expiring patrol results. The ID protects
-   * against a stale release, even when two decisions share a timestamp. */
-  decision(code: string): Decision | undefined {
-    return this.#sql.exec<Decision>("SELECT id, reason, basis FROM face_decisions WHERE code = ? ORDER BY id DESC LIMIT 1", code).toArray()[0];
+  /** A face's ban now (face-hold.ts, `BanNow`). */
+  banOf(code: string): BanNow {
+    const row = this.#sql.exec<{ id: number; time: string; action: string; reason: string | null }>(
+      "SELECT id, time, action, reason FROM face_bans WHERE code = ? ORDER BY id DESC LIMIT 1", code).toArray()[0];
+    if (row === undefined) return { version: 0, banned: null };
+    const banned = row.action === "ban" && this.#face(code)?.unlistedAt === row.time;
+    return { version: row.id, banned: banned ? { at: row.time, reason: row.reason } : null };
   }
 
-  #recordDecision(code: string, time: string, reason: UnlistReason | null, basis: string): void {
-    this.#sql.exec("INSERT INTO face_decisions (code, time, reason, basis) VALUES (?, ?, ?, ?)", code, time, reason, basis);
+  /**
+   * What a maintainer confirms against: the versions of a face's offering
+   * and of its ban, in one string. A form sent with another is stale.
+   */
+  handlingVersion(code: string): string {
+    return `${this.offering(code).version}.${this.banOf(code).version}`;
   }
 
-  /** Read status and restrictions together so a concurrent change cannot mix two versions. */
+  /**
+   * What a maintainer reads before stopping, resuming, banning or lifting a
+   * ban of a face, read at once: the face, its offering and ban and their
+   * version, whether a change of it waits for its line, the listed faces of
+   * other codes with its picture, and whether it is the default face or in
+   * the row. Null for no face of this code.
+   */
+  handling(code: string): FaceHandling | null {
+    const face = this.#face(code);
+    if (face === null) return null;
+    const settings = this.now();
+    const shared = this.#sql.exec<{ code: string }>("SELECT code FROM faces WHERE sha256 = ? AND unlisted_at IS NULL AND code != ? ORDER BY code", face.sha256, code).toArray().map((r) => r.code);
+    const defaultFace = settings.faces.find((f) => f.code === settings.defaultFace && f.unlistedAt === null) ?? null;
+    return {
+      face: this.#credited(face), offering: this.offering(code).current, ban: this.banOf(code), version: this.handlingVersion(code),
+      pending: this.#pendingChange()?.code === code, shared, defaultFace, inRow: settings.row.includes(code),
+    };
+  }
+
+  /** The list with each face's offering and ban, read together so a concurrent change cannot mix two versions. */
   adminGrid() {
-    return { ...this.forAdmin(), reasons: this.unlistReasons() };
+    const now = this.forAdmin();
+    return {
+      ...now,
+      handling: Object.fromEntries(now.faces.map((f) => [f.code, { offering: this.offering(f.code).current, banned: this.banOf(f.code).banned !== null, version: this.handlingVersion(f.code) }])),
+    };
   }
 
   /** Read both copies without finishing an interrupted write. */
@@ -422,32 +483,25 @@ export class Faces extends DurableObject<Env> {
       const confirmed = this.#face(code)?.unlistedAt === null ? "list" : "unlist";
       if (listings.at(-1)?.action !== confirmed) listings.pop();
     }
-    // Work backwards to match removals even within the same second.
-    // Older lines without a private record keep just their public time.
+    // Work backwards to match bans, their liftings and the takedowns from
+    // before bans even within the same second. Lines without a private
+    // record keep just their public time.
+    const bans = this.#sql.exec<{ time: string; action: "ban" | "unban" }>(
+      "SELECT time, action FROM face_bans WHERE code = ? ORDER BY id", code,
+    ).toArray();
     const removals = this.#sql.exec<{ time: string; reason: UnlistReason | null; actor: RemovalActor }>(
       "SELECT time, reason, actor FROM face_unlistings WHERE code = ? ORDER BY id", code,
     ).toArray();
     for (let i = listings.length - 1; i >= 0; i--) {
       const event = listings[i]!;
-      if (event.action === "unlist" && event.time === removals.at(-1)?.time) event.removal = removals.pop();
+      const ban = bans.at(-1);
+      if (ban?.time === event.time && (ban.action === "ban") === (event.action === "unlist")) event.ban = bans.pop()!.action;
+      else if (event.action === "unlist" && event.time === removals.at(-1)?.time) event.removal = removals.pop();
     }
     const decisions = this.#sql.exec<FaceHistory["decisions"][number]>(
       "SELECT time, reason, basis FROM face_decisions WHERE code = ? ORDER BY id", code,
     ).toArray();
     return { listings, decisions };
-  }
-
-  /** The most recent private reason for each face, for the admin page only. */
-  unlistReasons() {
-    const rows = this.#sql.exec<{ code: string; reason: UnlistReason | null; actor: RemovalActor; id: number | null; decision: UnlistReason | null; basis: string }>(
-      `SELECT f.code, u.reason, u.actor, d.id, d.reason AS decision, d.basis
-       FROM faces f
-       LEFT JOIN face_unlistings u ON u.id = (SELECT MAX(id) FROM face_unlistings WHERE code = f.code) AND u.time = f.unlisted_at
-       LEFT JOIN face_decisions d ON d.id = (SELECT MAX(id) FROM face_decisions WHERE code = f.code)
-       WHERE f.unlisted_at IS NOT NULL`,
-    );
-    return Object.fromEntries(rows.toArray().map(({ code, reason, actor, id, decision, basis }) =>
-      [code, { reason, actor, decision: id === null ? undefined : { id, reason: decision, basis } }]));
   }
 
   /**
@@ -664,7 +718,7 @@ export class Faces extends DurableObject<Env> {
     const first = { code: face.code, series: original?.series ?? null, picture: faceKey(face.sha256), at };
     const current = this.#currentListing(face);
     if (change !== this.#changing) return { result: "processing" };
-    const active = publicationEdition(this.env) && current.state === "listed" && !held(this.decision(face.code));
+    const active = publicationEdition(this.env) && current.state === "listed";
     const editable = active && this.#hasOriginal(query.id, face, at);
     const topics = editable ? await this.#listedTopics(query.id, face, renameVersion) : undefined;
     if (change !== this.#changing) return { result: "processing" };
@@ -680,11 +734,11 @@ export class Faces extends DurableObject<Env> {
 
   #currentListing(face: Face): CurrentListing {
     if (face.unlistedAt === null) return { state: "listed", at: face.listedAt };
+    const { banned } = this.banOf(face.code);
+    if (banned) return { state: "banned", at: banned.at, reason: banned.reason };
     const row = this.#lastRemoval(face.code);
-    const restriction = restrictionOf(this.decision(face.code));
-    const unlisted = { state: "unlisted", at: face.unlistedAt, ...(restriction && { restriction }) } as const;
-    // No actor, no inference from the reason. A hold never replaces the
-    // actor of a previous removal.
+    const unlisted = { state: "unlisted", at: face.unlistedAt } as const;
+    // A takedown from before bans. No actor, no inference from the reason.
     if (row?.time !== face.unlistedAt || row.actor !== "maintainer" || !isUnlistReason(row.reason)) return { ...unlisted, by: "unknown", reason: "unknown" };
     const reason = row.reason === "designer_request" ? "requested" :
       row.reason === "curation" || row.reason === "technical" ? row.reason : "review";
@@ -999,7 +1053,7 @@ export class Faces extends DurableObject<Env> {
       if (!face || !first || face.designer !== designer || !sameListing(stored, face) ||
           this.#ofWork(first.work)?.code !== stored.code || !this.#hasOriginal(first.work, face, listingHistory(text, face.code).at)) return false;
       if (!recovering && (this.#pendingChange()?.code === face.code ||
-          this.#pendingRename(face.code) || held(this.decision(face.code)))) return false;
+          this.#pendingRename(face.code))) return false;
       // Shared PNGs need one read per storage state, but each face needs its own receipt.
       const key = face.sha256 + (face.unlistedAt === null ? "/listed" : "/unlisted");
       if (!checked.has(key) && !await this.#intact(face)) return false;
@@ -1149,7 +1203,7 @@ export class Faces extends DurableObject<Env> {
     if (!await this.#verifiedOriginal(id, face, at, text)) return { result: written || pending ? "unavailable" : "refused" } as const;
     const latest = { name: face.name, version: renameVersion };
     if (written) return { result: "written", ...latest } as const;
-    if (face.unlistedAt !== null || held(this.decision(code))) return { result: "refused" } as const;
+    if (face.unlistedAt !== null) return { result: "refused" } as const;
     if (version !== renameVersion || name === face.name) return { result: "stale", ...latest } as const;
     return { result: "not_written", file, text, face, pending } as const;
   }
@@ -1288,41 +1342,38 @@ export class Faces extends DurableObject<Env> {
     return this.#offeringNow(query);
   }
 
-  /** A maintainer stops or resumes the offering of any face, a designer's stop too (#1546). */
-  changeOffering(code: string, action: "stop" | "resume"): OfferingChanged {
+  /**
+   * A maintainer stops or resumes the offering of any face, a designer's
+   * stop too, banned or not (#1546). With `version` (`handlingVersion`), a
+   * change made since the maintainer read it is `stale`.
+   */
+  changeOffering(code: string, action: "stop" | "resume", version?: string): OfferingChanged {
     if (this.#face(code) === null) return "unknown";
-    const { version, current } = this.offering(code);
+    if (version !== undefined && version !== this.handlingVersion(code)) return "stale";
+    const { version: offered, current } = this.offering(code);
     if (!Faces.#mayChange(current, action, "maintainer")) return "unchanged";
-    this.#setOffering(code, version + 1, action, "maintainer", null);
+    this.#setOffering(code, offered + 1, action, "maintainer", null);
     return "done";
   }
 
-  /** Save the private copies before recording the last unlisting of a picture. */
-  unlist(code: string, reason: unknown, form?: DecisionForm): Promise<Relisting | "bad_decision" | "stale"> {
+  /**
+   * A maintainer bans a face (ADR-0043, 禁止使用): its line, then its row,
+   * the private copies saved and the public files taken back first if no
+   * other listed face has its picture. `reason` is for the designer of a
+   * submission, and none is kept for an official face. Its offering is not
+   * changed. With `version` (`handlingVersion`), a change made since the
+   * maintainer read it is `stale`. A ban asked again finishes moving its
+   * picture.
+   */
+  ban(code: string, reason: unknown, version?: string): Promise<Relisting | "stale"> {
     return this.#one(async () => {
       const face = this.#face(code);
       if (face === null) return "unknown";
-      const basis = form?.basis?.trim();
-      if (form && isSubmission(face)) {
-        const previous = this.decision(code);
-        if (!basis || basis.length > BASIS_LIMIT || !form.version) return "bad_decision";
-        if (form.version !== String(previous?.id ?? 0)) return "stale";
-        if (form.action === "release") {
-          if (reason !== null || !held(previous) || face.unlistedAt === null) return "stale";
-          this.#recordDecision(code, thisSecond(), null, basis);
-          return "done";
-        }
-        if (form.action !== null || held(previous)) return "stale";
-        // The face may have been unlisted while the maintainer had the form open.
-        if (face.unlistedAt !== null && isUnlistReason(reason) && isViolation(reason)) {
-          this.#recordDecision(code, thisSecond(), reason, basis);
-          return "done";
-        }
-      } else if (form?.action != null) return "bad_decision";
-      if (!isUnlistReason(reason)) return "bad_reason";
-      const { sha256 } = face;
-      if (face.unlistedAt !== null) return this.#retryPictureJob(sha256);
-      return this.#remove(face, { code, time: thisSecond(), reason, actor: "maintainer", basis: isSubmission(face) ? basis : undefined });
+      if (face.unlistedAt !== null) return this.banOf(code).banned ? this.#retryPictureJob(face.sha256) : "unchanged";
+      if (version !== undefined && version !== this.handlingVersion(code)) return "stale";
+      const text = isSubmission(face) ? banReasonOf(reason) : null;
+      if (isSubmission(face) && text === null) return "bad_reason";
+      return this.#remove(face, { code, time: thisSecond(), ban: text });
     });
   }
 
@@ -1335,7 +1386,7 @@ export class Faces extends DurableObject<Env> {
     return await this.#finishPictureJob(sha256) ? "done" : "picture_not_moved";
   }
 
-  async #remove(face: Face, change: Extract<FaceChange, { reason: UnlistReason }>): Promise<Relisting> {
+  async #remove(face: Face, change: Extract<FaceChange, { ban: string | null }>): Promise<Relisting> {
     const { sha256, code } = face;
     const last = !this.hasListedPicture(sha256, code);
     if (last && !(await this.#tryPictureChange(sha256, () => this.#archivePicture(sha256)))) return "picture_not_moved";
@@ -1347,7 +1398,7 @@ export class Faces extends DurableObject<Env> {
   async #writeFaceChange(face: Face, change: FaceChange): Promise<boolean> {
     const { code } = change;
     this.#sql.exec("INSERT INTO pending_face_change (id, change) VALUES (1, ?)", JSON.stringify(change));
-    const line: FaceLine = "reason" in change ? { time: change.time, action: "unlist", code } : listLine(change.time, face);
+    const line: FaceLine = removes(change) ? { time: change.time, action: "unlist", code } : listLine(change.time, face);
     const written = !this.#pendingRename(code) && !(face.designer && this.#pendingSeries(face.designer))
       ? await this.#line(line) : await this.#appendOnSnapshot(face, line);
     if (!written) return false;
@@ -1394,7 +1445,7 @@ export class Faces extends DurableObject<Env> {
     const stored = inFile.find((face) => face.code === change.code);
     const face = this.#face(change.code);
     if (face === null) throw new Error("pending change without a face");
-    const written = "reason" in change
+    const written = removes(change)
       ? stored?.unlistedAt === change.time
       : stored?.listedAt === change.time && stored.unlistedAt === null;
     if (written) {
@@ -1409,21 +1460,24 @@ export class Faces extends DurableObject<Env> {
   #applyFaceChange(face: Face, change: FaceChange): void {
     const { code, time } = change;
     this.ctx.storage.transactionSync(() => {
-      if ("reason" in change) {
+      if (removes(change)) {
         // This removal won the conditional write against any delayed rename.
         this.#sql.exec("DELETE FROM pending_face_rename WHERE code = ?", code);
         this.#sql.exec("UPDATE faces SET unlisted_at = ? WHERE code = ?", time, code);
-        this.#sql.exec("INSERT INTO face_unlistings (code, time, reason, actor) VALUES (?, ?, ?, ?)", code, time, change.reason, change.actor ?? null);
-        if (change.actor === "maintainer" && change.basis) this.#recordDecision(code, time, change.reason, change.basis);
+        if ("ban" in change) this.#sql.exec("INSERT INTO face_bans (code, time, action, reason) VALUES (?, ?, 'ban', ?)", code, time, change.ban);
+        else this.#sql.exec("INSERT INTO face_unlistings (code, time, reason, actor) VALUES (?, ?, ?, ?)", code, time, change.reason, change.actor ?? null);
         if (!this.hasListedPicture(face.sha256)) this.#queuePictureJob(face.sha256);
       } else {
         this.#sql.exec("UPDATE faces SET listed_at = ?, unlisted_at = NULL WHERE code = ?", time, code);
         this.#sql.exec("DELETE FROM face_picture_jobs WHERE sha256 = ?", face.sha256);
         for (const category of change.categories) this.#append(category, code);
+        // The reason of a ban stays when it is lifted, for the maintainers and its designer alone.
+        if (change.unban) this.#sql.exec("INSERT INTO face_bans (code, time, action) VALUES (?, ?, 'unban')", code, time);
       }
       this.#sql.exec("DELETE FROM pending_face_change WHERE id = 1");
     });
-    console.log(JSON.stringify("reason" in change ? { event: "face_unlisted", code } : { event: "face_listed", code, again: true }));
+    console.log(JSON.stringify(!removes(change) ? { event: "face_listed", code, again: true, ...(change.unban && { unban: true }) } :
+      "ban" in change ? { event: "face_banned", code } : { event: "face_unlisted", code }));
   }
 
   #queuePictureJob(sha256: string): void {
@@ -1554,21 +1608,32 @@ export class Faces extends DurableObject<Env> {
     });
   }
 
-  /** Lists again a face that was unlisted, as it was, and in `categories` too: its line, with the same fields, then its row. One that would be in no category is not. */
-  relist(code: string, categories: readonly string[] = []): Promise<Relisting | "authorization_required" | "history_mismatch"> {
+  /**
+   * Lifts a ban, or lists again an official face taken off the list before
+   * bans: lists it again as it was, and in `categories` too, its line with
+   * the same fields, then its row, once its picture matches its first
+   * listing and is public again. One that would be in no category is not.
+   * Its offering stays as it is. A submission taken down before bans is
+   * not listed again here: the admin has no authorization of it. With
+   * `version` (`handlingVersion`), a change made since the maintainer read
+   * it is `stale`.
+   */
+  unban(code: string, categories: readonly string[] = [], version?: string): Promise<Relisting | "stale" | "authorization_required" | "history_mismatch"> {
     return this.#one(async () => {
       const face = this.#face(code);
       if (face === null) return "unknown";
       if (face.unlistedAt === null) return "unchanged";
+      if (version !== undefined && version !== this.handlingVersion(code)) return "stale";
+      const banned = this.banOf(code).banned !== null;
       if (!categories.every((c) => this.#isCategory(c))) return "unknown_category";
       if (!categories.every((c) => mayBeIn(c, face.designer))) return "official_only";
       const current = this.#sql.exec<{ category: string }>("SELECT category FROM category_faces WHERE face = ?", code).toArray();
       if (!categories.length && !current.length) return "no_category";
-      // The admin has no per-work authorization. Never publish a submission
-      // here, even if a hold has been lifted or the studio lost its receipt.
-      if (isSubmission(face)) return "authorization_required";
+      // A ban keeps the licence of the face (design/face-terms.md). A
+      // submission taken down before bans has none the admin can tell.
+      if (!banned && isSubmission(face)) return "authorization_required";
       if (!await this.#matchesHistory(face)) return "history_mismatch";
-      return this.#restorePictures(face, { code, time: thisSecond(), categories });
+      return this.#restorePictures(face, { code, time: thisSecond(), categories, unban: banned });
     });
   }
 

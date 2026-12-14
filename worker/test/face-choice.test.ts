@@ -149,16 +149,16 @@ describe("a permit, and choosing a face with it", () => {
     assert.ok((await getPage(worker, `/p/${shortOf(card)}`)).page.includes(`/face-img/${darkSha}.png`));
   });
 
-  test("unlisted, the card that chose the face is drawn with the default one; listed again, with the face", async () => {
+  test("banned, the card that chose the face is drawn with the default one; the ban lifted, with the face", async () => {
     const card = newCard();
     const answer = await mustSubmit(worker, await sub(worker, card, root, "threads:frank"), "threads first");
     assert.equal((await choose(card, answer.face_permit, "black-bear")).status, 200);
     const checked = "2026-11-22";
-    assert.equal(await worker.faces.unlist("black-bear"), "done");
+    assert.equal(await worker.faces.ban("black-bear"), "done");
     const off = (await getPage(worker, `/p/${shortOf(card)}`)).page;
     assert.ok(!off.includes(`/face-img/${darkSha}.png`) && off.includes(`card.png?v=${versionOf("island", "frank", checked, answer.ordinal)}`));
-    assert.deepEqual(await choose(card, answer.face_permit, "black-bear"), { status: 400, body: { error: "face_unknown" } }, "nor can it be chosen while it is unlisted");
-    assert.equal(await worker.faces.relist("black-bear"), "done");
+    assert.deepEqual(await choose(card, answer.face_permit, "black-bear"), { status: 400, body: { error: "face_unknown" } }, "nor can it be chosen while it is banned");
+    assert.equal(await worker.faces.unban("black-bear"), "done");
     assert.ok((await getPage(worker, `/p/${shortOf(card)}`)).page.includes(`card.png?v=${versionOf("black-bear", "frank", checked, answer.ordinal)}`));
   });
 
@@ -190,6 +190,34 @@ describe("a permit, and choosing a face with it", () => {
     }
     assert.equal((await choose(other, theOther.face_permit, "black-bear")).status, 200, "resumed, any card can choose it");
     assert.equal((await choose(keeper, kept.face_permit, "black-bear")).status, 200);
+  });
+
+  test("a ban and its lifting leave the offering as it was: stopped, banned, lifted (#1546; #1675, 驗收 3)", async () => {
+    // 甲 chose the face before; 乙 never did; 丙 chose it and changed while it was banned.
+    const [kept, never, changed] = [newCard(), newCard(), newCard()];
+    const permits = new Map<string, string>();
+    for (const [card, account] of [[kept, "ivan"], [never, "judy"], [changed, "mallory"]] as const) {
+      permits.set(card, (await mustSubmit(worker, await sub(worker, card, root, `threads:${account}`), "threads first")).face_permit);
+    }
+    const shows = async (card: string, face: string) => (await getPage(worker, `/p/${shortOf(card)}`)).page.includes(`/face-img/${face}.png`);
+    for (const card of [kept, changed]) assert.equal((await choose(card, permits.get(card), "black-bear")).status, 200);
+    for (const [stopsFirst, label] of [[true, "stopped first"], [false, "offered"]] as const) {
+      if (stopsFirst) assert.equal(await worker.faces.changeOffering("black-bear", "stop"), "done");
+      assert.equal(await worker.faces.ban("black-bear"), "done");
+      try {
+        assert.ok(!await shows(kept, darkSha), `${label}: banned, 甲 shows the default face`);
+        for (const card of [never, kept]) assert.deepEqual(await choose(card, permits.get(card), "black-bear"), { status: 400, body: { error: "face_unknown" } }, `${label}: nobody chooses it while it is banned`);
+        if (stopsFirst) assert.equal((await choose(changed, permits.get(changed), "sika-deer")).status, 200);
+      } finally {
+        assert.equal(await worker.faces.unban("black-bear"), "done");
+      }
+      assert.ok(await shows(kept, darkSha), `${label}: lifted, 甲 shows the face again`);
+      assert.ok(!await shows(changed, darkSha), `${label}: 丙 keeps what it changed to`);
+      assert.deepEqual((await worker.faces.now()).stopped.includes("black-bear"), stopsFirst, `${label}: the offering is what it was before the ban`);
+      const other = await choose(never, permits.get(never), "black-bear");
+      assert.equal(other.status, stopsFirst ? 400 : 200, `${label}: 乙 may choose it only if it was offered`);
+      if (stopsFirst) assert.equal(await worker.faces.changeOffering("black-bear", "resume"), "done");
+    }
   });
 
   test("the card state file is byte for byte that of a proof log in which the card chose nothing", async () => {

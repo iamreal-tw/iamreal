@@ -184,7 +184,7 @@ try {
     const listing = await worker.faces.list({ code, name, credit: "島民證明提供", creditUrl: "", ink, shade: ink === "light", licence: "repository", designer: "official", series: code === "dark" ? series.series.code : null }, ["sample"], picture);
     must(listing.listed, `the face ${code} is listed`, JSON.stringify(listing));
   }
-  await worker.faces.unlist("light");
+  await worker.faces.ban("light");
   // More of them, one a designer's, and a category of this project's faces: what the page of the order puts in order.
   must((await worker.faces.makeCategory("official", "島民證明提供")) === "done" && (await worker.faces.makeCategory("empty", "還沒有卡面的")) === "done", "two more categories are made");
   for (const [i, name] of ["範例的卡面四", "範例的卡面五", "範例的卡面六"].entries()) {
@@ -753,7 +753,7 @@ try {
   check(await page.text(topicButton) === closeTopic, "submission setting keeps the selected category and changes the action label");
 
   // A face whose category was taken away while it was unlisted is listed again into one that is chosen first.
-  must((await worker.faces.addFaces("empty", ["third"])) === "done" && (await worker.faces.dropFace("sample", "third")) === "done" && (await worker.faces.unlist("third")) === "done", "a face that is only in the category to be taken away is unlisted");
+  must((await worker.faces.addFaces("empty", ["third"])) === "done" && (await worker.faces.dropFace("sample", "third")) === "done" && (await worker.faces.ban("third")) === "done", "a face that is only in the category to be taken away is unlisted");
   await page.goto(`${ORIGIN}/admin/face-settings`);
   await page.waitFor('!!document.querySelector("[data-group=empty]")', "arrangement loaded before removal", 5000);
   await group("empty");

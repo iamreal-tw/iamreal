@@ -13,7 +13,7 @@ import type { PngRefusal } from "../../worker/src/png-read.ts";
 import type { FaceProof, ListedTopics, ListingStatus } from "../../worker/src/studio-listing.ts";
 import type { Account, Listed } from "./account.ts";
 import { BATCH_SERIES_COPY, BATCH_UPLOAD_COPY as BATCH } from "./batch-upload-copy.ts";
-import { holdNotice } from "./hold-notice.ts";
+import { BANNED, banNotice } from "./hold-notice.ts";
 import { GUIDELINE_RULES } from "./guidelines.ts";
 import { PREVIEW_FACES } from "./guidelines-picture.ts";
 import { GUIDELINES_LINK, accountMenu, accountSettingsLink, page } from "./pages.ts";
@@ -144,11 +144,11 @@ const MAIL_FAILED = "上架結果已確認，但通知信寄送失敗。";
 const STATUS_UNAVAILABLE = "暫時無法確認這件作品的狀態，請稍後再試。";
 const formerlyListed = (at: number): string => `曾於 ${dayOf(at)} 上架。`;
 
-export type WallStatus = "listed" | "unlisted" | "unknown" | "restricted";
+export type WallStatus = "listed" | "unlisted" | "unknown" | "banned";
 
 function listingState(work: Work, current: WallStatus | undefined): string {
   if (work.listed === null || current === "listed") return stateOf(work);
-  const message = current === "restricted" ? "暫時無法重新上架" : current === "unlisted" ? UNLISTED : STATUS_UNAVAILABLE;
+  const message = current === "banned" ? BANNED : current === "unlisted" ? UNLISTED : STATUS_UNAVAILABLE;
   return `${message} ${formerlyListed(work.listed.at)}`;
 }
 
@@ -285,7 +285,7 @@ export const wallAddress = (value: string | null): string => "/" + wallQuery(val
 function wallState(work: Work, status: WallStatus | undefined): Filter | "unknown" {
   if (work.state === "publishing") return "unknown";
   if (work.state !== "listed") return work.state;
-  return status === "restricted" ? "unlisted" : status ?? "unknown";
+  return status === "banned" ? "unlisted" : status ?? "unknown";
 }
 
 const DELETE_WARNING = html`<p>刪除之後無法恢復。</p>`;
@@ -768,16 +768,16 @@ const REMOVAL = {
   unknown: "目前無法確認下架原因。",
 };
 
-/** Show the original operation separately from what is true now. */
-export function listingResult(status: ListingStatus, linkFrom?: Pick<StudioSetting, "site">): Html {
+/** Show the original operation separately from what is true now. The notice of a ban, with its reason, is the designer's: `reviewer` reads only that the work is banned. */
+export function listingResult(status: ListingStatus, linkFrom?: Pick<StudioSetting, "site">, reviewer = false): Html {
   if (status.result !== "written") return html`<p role="status">${INCOMPLETE[status.result]}</p>`;
   const { first, current } = status;
   const time = minuteOf(Date.parse(first.at));
   return html`<div role="status">
 <p class="note">首次上架：<time datetime="${first.at}">${time}</time></p>
 ${current.state === "listed" ? html`<p>目前上架中。${linkFrom ? html` <a href="${facePageAddress(linkFrom, first.code)}">查看公開卡面</a>` : ""}</p>`
+    : current.state === "banned" ? reviewer ? html`<p>${BANNED}</p>` : banNotice(current, linkFrom)
     : html`<p>${current.by === "unknown" ? UNLISTED + REMOVAL.unknown : REMOVAL[current.reason]}</p>`}
-${holdNotice(current, linkFrom)}
 </div>`;
 }
 
@@ -819,8 +819,8 @@ export function workPage(
       active: state === "listed", proofs, designer, owner: previewAccount, query: wallQuery(wallFilter),
       returnAddress: wallAddress(wallFilter === state ? wallFilter : null),
       latest: current?.state === "listed" && Date.parse(current.at) !== work.listed.at ? current.at : undefined,
-      result: listing?.result === "written" ? listingResult(listing, state === "unlisted" ? setting : undefined) : html``,
-      state: listingState(work, state === "unlisted" ? "unlisted" : "unknown"),
+      result: listing?.result === "written" ? listingResult(listing, state === "unlisted" || state === "banned" ? setting : undefined) : html``,
+      state: listingState(work, state === "unlisted" || state === "banned" ? state : "unknown"),
       problem: mailFailed ? html`<p role="alert">${MAIL_FAILED}</p>` : problemOf(setting, problem),
       sidebar: workList(setting, works, null, work.id, statuses),
       preview: previews(work, `/works/${work.id}`, { switchable: true, live: true, owner: previewAccount }),

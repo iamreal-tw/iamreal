@@ -236,7 +236,7 @@ describe("with the back end", () => {
     const again = await submit(bob, { series: "new", series_name: "另一個系列" }, submitted.get(first));
     const was = await everything();
     for (const unlisted of [false, true]) {
-      if (unlisted) assert.equal(await backEnd.faces.unlist(code), "done");
+      if (unlisted) assert.equal(await backEnd.faces.ban(code), "done");
       const work = async () => (await studio.stored()).works.find((w) => w.id === again)!;
       const res = await approve(again, { revision: String((await work()).revision) });
       assert.equal(res.status, 409);
@@ -643,12 +643,12 @@ describe("with the back end", () => {
     await toggle("plants", "no");
     try {
       assert.deepEqual(await assigned(), ["plants", "birds"]);
-      assert.equal(await backEnd.faces.unlist("birds"), "done");
-      assert.equal(await backEnd.faces.relist("birds"), "authorization_required");
-      assert.equal(await backEnd.faces.relist("birds", ["animals", "birds"]), "authorization_required");
+      assert.equal(await backEnd.faces.takedown("birds"), "done");
+      assert.equal(await backEnd.faces.unban("birds"), "authorization_required");
+      assert.equal(await backEnd.faces.unban("birds", ["animals", "birds"]), "authorization_required");
       const form = await backEnd.fetch(origin + "/admin/faces/birds/relist", { headers, redirect: "manual" });
       assert.equal(form.status, 303);
-      assert.equal(await backEnd.faces.relist("birds", ["animals"]), "authorization_required");
+      assert.equal(await backEnd.faces.unban("birds", ["animals"]), "authorization_required");
       assert.deepEqual(await assigned(), ["plants", "birds"]);
     } finally {
       await toggle("plants", "yes");
@@ -682,16 +682,21 @@ describe("with the back end", () => {
       assert.doesNotMatch(html, /\/(list|offering|delete)"|還沒上架的作品：1 件/);
     }
     assert.deepEqual(await everything(), before);
-    assert.equal(await backEnd.faces.unlist(receipt.code), "done");
+    assert.equal(await backEnd.faces.ban(receipt.code), "done");
     const after = await everything();
+    const [, , contact, banned] = block("studio-hold.md", "設計師查看禁止使用");
     for (const html of [await page(path, alice), await review(check)]) {
-      assert.match(html, /首次上架[\s\S]*我們因策展需要將作品下架。/);
+      assert.match(html, /首次上架[\s\S]*禁止使用/);
       assert.doesNotMatch(html, /還沒上架的作品：1 件/);
       assert.doesNotMatch(html, /\/(list|offering|delete)"|查看公開卡面/);
     }
+    // The reason is the designer's to read: the reviewer's page says only that the work is banned.
+    assert.ok((await page(path, alice)).replace(/<[^>]+>/g, "").includes(contact!));
+    const reviewed = await review(check);
+    assert.ok(reviewed.includes(banned!) && !reviewed.includes(contact!) && !reviewed.includes("測試禁止使用的原因。"));
     const stale = await list(id);
     assert.equal(stale.status, 409);
-    assert.match(await stale.text(), /首次上架[\s\S]*我們因策展需要將作品下架。/);
+    assert.match(await stale.text(), /首次上架[\s\S]*禁止使用/);
     assert.deepEqual(await everything(), after);
     assert.deepEqual((await studio.stored()).works, kept.works);
     assert.deepEqual(await studio.mails(), []);
@@ -730,10 +735,14 @@ describe("with the back end", () => {
     assert.equal((await offer(id, alice, "resume", "4")).status, 409);
     assert.ok(await stopped());
     assert.equal(await backEnd.faces.changeOffering("alice-down", "resume"), "done");
-    assert.equal(await backEnd.faces.unlist("alice-down"), "done");
-    assert.match(await page(`/works/${id}`, alice), /我們因策展需要將作品下架/);
+    assert.equal(await backEnd.faces.ban("alice-down"), "done");
+    const [heading, , contact, banned] = block("studio-hold.md", "設計師查看禁止使用");
+    const own = await page(`/works/${id}`, alice);
+    for (const line of [`<h2>${heading}</h2>`, "<p>測試禁止使用的原因。</p>", contact!.replace("隱私權說明", `<a href="https://${VARS.STUDIO.site}/privacy">隱私權說明</a>`)]) assert.ok(own.includes(line), line);
+    assert.doesNotMatch(own, /mailto:/);
     const outcome = await review(`/admin/works?listed=${id}`);
     assert.match(outcome, /首次上架/);
+    assert.ok(outcome.includes(banned!) && !outcome.includes("測試禁止使用的原因。"));
     assert.doesNotMatch(outcome, /查看公開卡面/);
     const otherWork = await submit(alice);
     for (const path of ["/", `/works/${id}`, `/works/${otherWork}`]) {
@@ -741,29 +750,22 @@ describe("with the back end", () => {
       if (path === "/") assert.doesNotMatch(html, /\/designers\//);
       assert.match(html, new RegExp(`已下架的作品[\\s\\S]*?href="/works/${id}"[\\s\\S]*?曾於 2026-11-20 上架`), path);
     }
-    assert.doesNotMatch(await page(`/works/${id}`, alice), /\/offering"/);
+    // Banned, its offering is not the designer's to change.
+    assert.doesNotMatch(own, /\/offering"|停止提供/);
+    assert.equal((await offer(id, alice, "stop", "5")).status, 409);
     const pictureKey = new URL(picture).pathname.slice(1);
     const checksum = pictureKey.slice("faces/".length, -".png".length);
-    // No other face has this picture (#1688): unlisting its only code takes it out of the public bucket.
+    // No other face has this picture (#1688): banning its only code takes it out of the public bucket.
     for (const key of [pictureKey, facePageCopyKey(checksum)]) {
       assert.ok(!(await backEnd.files(key)).some((file) => file.key === key), key);
     }
-    await backEnd.setClock(new Date(START.getTime() + 1_000));
-    assert.equal(await backEnd.faces.relist("alice-down"), "authorization_required");
-    const origin = `https://${ADMIN.host}`;
-    await backEnd.setAccessCerts(certsOf(key));
-    const held = await backEnd.fetch(origin + "/admin/faces/alice-down/unlist", {
-      method: "POST", redirect: "manual", body: "version=0&reason=copyright&basis=private-evidence",
-      headers: { Origin: origin, "Content-Type": "application/x-www-form-urlencoded", "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(START)) },
-    });
-    assert.equal(held.status, 303);
-    const own = await page(`/works/${id}`, alice);
-    assert.ok(own.includes(block("studio-hold.md", "設計師查看限制")[2]!));
-    assert.ok(own.includes(`href="https://${VARS.STUDIO.site}/privacy">隱私權說明</a>`));
-    assert.doesNotMatch(own, /private-evidence|mailto:/);
     assert.equal((await studio.fetch(`/works/${id}`, { headers: other })).status, 404);
-    assert.doesNotMatch(await page(`/works/${id}`, alice), /停止提供/);
-    assert.doesNotMatch(await review(`/admin/works?listed=${id}`), /目前上架中。/);
+    // Lifted, the face is offered again, as before the ban, with no new authorization.
+    await backEnd.setClock(new Date(START.getTime() + 1_000));
+    assert.equal(await backEnd.faces.unban("alice-down"), "done");
+    for (const key of [pictureKey, facePageCopyKey(checksum)]) assert.ok((await backEnd.files(key)).some((file) => file.key === key), key);
+    const lifted = await page(`/works/${id}`, alice);
+    assert.ok(lifted.includes("目前上架中。") && lifted.includes("確認停止提供") && !lifted.includes(contact!));
     const before = (await backEnd.faces.now()).faces.find((face) => face.code === "alice-down");
     const draft = await submit(alice);
     assert.equal((await deleteAccount(alice)).status, 303);
@@ -839,9 +841,9 @@ describe("with the back end", () => {
     await day(backEnd, 1);
     await mustSubmit(backEnd, await sub(backEnd, card, root), "threads withdraw");
     await sees(0);
-    assert.equal(await backEnd.faces.unlist("alice-usage"), "done");
+    assert.equal(await backEnd.faces.takedown("alice-usage"), "done");
     assert.doesNotMatch(await page(path, alice), /proof-uses|\/offering"/);
-    assert.equal(await backEnd.faces.relist("alice-usage"), "authorization_required");
+    assert.equal(await backEnd.faces.unban("alice-usage"), "authorization_required");
     assert.doesNotMatch(await page(path, alice), /proof-uses|\/offering"/);
   });
 });

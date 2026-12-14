@@ -183,13 +183,13 @@ describe("the home page and /why with the list's faces", () => {
   test("a face that is unlisted is no longer on the pages", async () => {
     const shown = async (): Promise<boolean[]> => small(section((await getPage(worker, "/")).page, "end")).map((card) => card.includes(sha256(dark)));
     assert.deepEqual(await shown(), [false, true, false, true], "lily-night's and p-turtle-2's are the dark picture");
-    assert.equal(await worker.faces.unlist("p-turtle-2"), "done");
+    assert.equal(await worker.faces.ban("p-turtle-2"), "done");
     // It leaves the row, and no default face in its place: the one dark picture left is lily-night's.
     assert.deepEqual(await shown(), [false, true, false]);
     const threads = (await getPage(worker, "/why")).page.split('<div class="thread">').slice(1);
     assert.ok(threads.every((t) => small(t).length > 0 && !t.includes(sha256(dark))), "p-turtle-2 is the default face there now");
     // Another of the row unlisted: the row is two cards.
-    assert.equal(await worker.faces.unlist("lily-night"), "done");
+    assert.equal(await worker.faces.ban("lily-night"), "done");
     assert.deepEqual(await shown(), [false, false]);
   });
 

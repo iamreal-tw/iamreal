@@ -45,15 +45,16 @@ import { thumbnailOf } from "../face-copies.ts";
 import { faceKey, FACE_MOST_BYTES, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type ListRefusal, type Setting, type Step, archivedFaceKey, facePageCopyKey, faceSmallPath, faceThumbnailPath, isCode } from "../face-list.ts";
 import { OFFICIAL } from "../generated-id.ts";
 import { cardFacesOf } from "../card-faces.ts";
-import { checkFaceListing, facesOf, publishFaceListing } from "../faces.ts";
+import { type FaceHandling, checkFaceListing, facesOf, publishFaceListing } from "../faces.ts";
 import { SCREENSHOTS_MOST } from "../feedback-limits.ts";
 import { workspaceHeaders, ADMIN_HEADERS, ADMIN_THUMBNAIL_CACHE, EVERY_RESPONSE } from "../headers.ts";
 import { readPng } from "../png-read.ts";
 import { type Identity, identityOf } from "./access.ts";
 import { ISSUE, type Listed, MOST_ISSUES, type Marks, NAME, changeMarks, deleteFeedback, isState, glanceOf, listFeedback, markFeedback, readFeedbackOf, readScreenshot, receivedOf, relatedReports, reportedFaceCode, setState } from "./feedback-store.ts";
 import { SERIES_PROBLEMS, SETTING_PROBLEMS, arrangePage, faceIdIn, listId } from "./arrange-page.ts";
-import { BASIS_LIMIT, isSubmission } from "../face-hold.ts";
-import { AUTHORIZATION_REQUIRED, type FaceForm, LISTING_COPY, PICTURE_NOT_MOVED, RELIST_PROBLEMS, UNLIST_REASON_REQUIRED, chosenCount, facesPage, historyOf, listFacePage, listProblem, officialPreview, relistPage, unconfirmedFacePage, unlistPage } from "./faces-page.ts";
+import { BAN_REASON_MOST, isSubmission } from "../face-hold.ts";
+import { banPage, offeringPage } from "./face-actions.tsx";
+import { AUTHORIZATION_REQUIRED, type FaceForm, LISTING_COPY, RELIST_PROBLEMS, categoriesFor, chosenCount, facesPage, historyOf, listFacePage, listProblem, officialPreview, relistPage, unconfirmedFacePage } from "./faces-page.ts";
 import { taiwanDate, taiwanTimeWithZone } from "./time.ts";
 import { type Account, type Review, type Row, lookupName } from "./account-lookup.ts";
 import type { Order } from "../arrangement.ts";
@@ -436,7 +437,8 @@ async function relistView(asked: Asked, status = 200, chosen: string[] = [], mes
   const back = `${FACES}#face-${code}`;
   if (!face) return notFound(asked);
   if (now.pending.includes(code)) return page(503, unconfirmedFacePage(await frameOf(asked), back));
-  if (isSubmission(face) || face.unlistedAt === null) return seeOther(back);
+  // A banned face is listed again by lifting its ban (`banView`).
+  if (isSubmission(face) || face.unlistedAt === null || (await facesOf(env).banOf(code)).banned) return seeOther(back);
   // Its form is drawn by the faces' script (admin-ui/official-listing.tsx).
   return new Response(await relistPage(await frameOf(asked), now, face, chosen, message), {
     status,
@@ -451,7 +453,7 @@ async function relistFromForm(asked: Asked): Promise<Response> {
   const form = await formOf(asked.request);
   if (form === null || [...form.keys()].some(key => key !== "category")) return notForm(asked, path);
   const categories = form.getAll("category");
-  const done = await facesOf(env).relist(code, categories);
+  const done = await facesOf(env).unban(code, categories);
   if (done === "done") return seeOther(back);
   if (done === "unknown") return notFound(asked);
   if (done === "authorization_required") return problem(asked, 409, AUTHORIZATION_REQUIRED, back);
@@ -466,27 +468,91 @@ async function relistFromForm(asked: Asked): Promise<Response> {
   return problem(asked, 409, "處理狀態已變更，請回卡面清單確認。", back);
 }
 
-async function unlistFromForm(asked: Asked): Promise<Response> {
+const STALE = "卡面狀態已變更，請重新核對。";
+const PICTURE_NOT_MOVED = "圖檔暫時無法移動。請稍後回到卡面清單確認狀態。";
+
+/** A face's handling and how many cards chose it, for the pages that ask before its offering or ban changes; a response if there is no page to show. */
+async function handlingOf(asked: Asked) {
   const { env, code } = asked;
+  const [handling, uses] = await Promise.all([facesOf(env).handling(code), orNull("face_uses", () => cardFacesOf(env).uses())]);
+  if (handling === null) return notFound(asked);
+  if (handling.pending) return page(503, unconfirmedFacePage(await frameOf(asked), `${FACES}#face-${code}`));
+  return { handling, cards: chosenCount(uses, code) };
+}
+
+/** Whether a face's offering may be changed from the admin: one that is listed or banned, and whose designer's account is open. */
+const offeringChangeable = (h: FaceHandling): boolean =>
+  (h.face.unlistedAt === null || h.ban.banned !== null) && (h.offering.state === "offered" || (h.offering.by as string) !== "account");
+
+async function offeringView(asked: Asked, status = 200, problemText?: string): Promise<Response> {
+  const read = await handlingOf(asked);
+  if (read instanceof Response) return read;
+  if (!offeringChangeable(read.handling)) return seeOther(`${FACES}#face-${asked.code}`);
+  return page(status, offeringPage(await frameOf(asked), read.handling, read.cards, problemText));
+}
+
+async function offeringFromForm(asked: Asked): Promise<Response> {
+  const { env, code } = asked;
+  const handling = await facesOf(env).handling(code);
+  if (handling === null) return notFound(asked);
   const form = await formOf(asked.request);
-  if (form === null) return notForm(asked, FACES);
-  const reasons = form.getAll("reason");
-  if (reasons.length > 1) return problem(asked, 400, UNLIST_REASON_REQUIRED, `${FACES}/${code}/unlist`);
-  if (["action", "basis", "version"].some(key => form.getAll(key).length > 1)) return notForm(asked, FACES);
-  const decision = { action: form.get("action"), version: form.get("version"), basis: form.get("basis") };
-  const done = await facesOf(env).unlist(code, reasons[0] ?? null, decision);
-  const back = decision.version === null ? FACES : `${FACES}#face-${code}`;
-  if (done === "bad_decision") return problem(asked, 400, `請填寫處理依據，最多 ${BASIS_LIMIT} 字。`, `${FACES}/${code}/unlist`);
-  if (done === "stale") return problem(asked, 409, "處理狀態已變更，請回卡面清單確認。", back);
-  if (done === "done" || done === "picture_not_moved") {
-    await orNull("face_cache_clear", () => clearUnlistedPictureCache(env, code));
-  }
+  const back = `${FACES}#face-${code}`;
+  if (form === null || [...form.keys()].some((key) => key !== "action" && key !== "version") || form.getAll("version").length !== 1) return notForm(asked, back);
+  const action = form.get("action");
+  if (action !== "stop" && action !== "resume") return notForm(asked, back);
+  if (!offeringChangeable(handling)) return seeOther(back);
+  const done = await facesOf(env).changeOffering(code, action, form.get("version")!);
   if (done === "unknown") return notFound(asked);
-  if (done === "bad_reason") return problem(asked, 400, UNLIST_REASON_REQUIRED, `${FACES}/${code}/unlist`);
-  if (done === "picture_not_moved") return problem(asked, 503, PICTURE_NOT_MOVED, FACES);
-  if (done === "not_written") return page(503, unconfirmedFacePage(await frameOf(asked), back));
-  if (done === "unchanged") return problem(asked, 409, "這張卡面已經下架了。", FACES);
+  if (done === "stale" || done === "unchanged") return offeringView(asked, 409, STALE);
   return seeOther(back);
+}
+
+async function banView(asked: Asked, status = 200, problemText?: string, reason?: string): Promise<Response> {
+  const read = await handlingOf(asked);
+  if (read instanceof Response) return read;
+  const { face, ban } = read.handling;
+  // A face taken off the list before bans keeps what it had (faces-page.ts, `faceAction`).
+  if (face.unlistedAt !== null && ban.banned === null) return seeOther(`${FACES}#face-${asked.code}`);
+  const now = await facesOf(asked.env).forAdmin();
+  const lost = ban.banned !== null && !now.categories.some((c) => c.faces.includes(face.code));
+  const categories = lost ? categoriesFor(now, face.designer) : null;
+  return page(status, banPage(await frameOf(asked), read.handling, read.cards, categories, problemText, reason));
+}
+
+async function banFromForm(asked: Asked): Promise<Response> {
+  const { env, code } = asked;
+  if ((await facesOf(env).handling(code)) === null) return notFound(asked);
+  const form = await formOf(asked.request);
+  const back = `${FACES}#face-${code}`;
+  if (form === null || [...form.keys()].some((key) => !["action", "version", "reason", "category"].includes(key)) ||
+      ["action", "version", "reason"].some((key) => form.getAll(key).length > 1) || form.getAll("version").length !== 1) return notForm(asked, back);
+  const version = form.get("version")!;
+  const action = form.get("action");
+  if (action === "ban") {
+    const reason = form.get("reason");
+    const done = await facesOf(env).ban(code, reason, version);
+    if (done === "done" || done === "picture_not_moved") await orNull("face_cache_clear", () => clearUnlistedPictureCache(env, code));
+    if (done === "done") return seeOther(back);
+    if (done === "unknown") return notFound(asked);
+    if (done === "bad_reason") return banView(asked, 400, `請填寫給設計師看的原因，最多 ${BAN_REASON_MOST} 字。`, reason ?? "");
+    if (done === "stale") return banView(asked, 409, STALE, reason ?? "");
+    if (done === "picture_not_moved") return problem(asked, 503, PICTURE_NOT_MOVED, back);
+    if (done === "not_written") return page(503, unconfirmedFacePage(await frameOf(asked), back));
+    return problem(asked, 409, "這張卡面已經禁止使用。", back);
+  }
+  if (action !== "unban") return notForm(asked, back);
+  const categories = form.getAll("category");
+  const done = await facesOf(env).unban(code, categories, version);
+  if (done === "done") return seeOther(back);
+  if (done === "unknown") return notFound(asked);
+  if (done === "stale") return banView(asked, 409, STALE);
+  if (done === "unchanged" || done === "authorization_required") return problem(asked, 409, "這張卡面目前沒有禁止使用。", back);
+  if (done === "not_written") return page(503, unconfirmedFacePage(await frameOf(asked), back));
+  if (done === "history_mismatch") return banView(asked, 409, LISTING_COPY.relistHistory);
+  if (done === "picture_not_moved") return banView(asked, 503, LISTING_COPY.relistPicture);
+  if (done === "no_category" || done === "unknown_category" || done === "official_only") return banView(asked, 400, RELIST_PROBLEMS[done]);
+  if (typeof done === "object") return banView(asked, 409, listProblem(done.why, done.contrasts));
+  return banView(asked, 409, STALE);
 }
 
 /** The draft keeps a category marked for removal so its final memberships can be checked. */
@@ -833,18 +899,10 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     return json(state && state !== "unavailable" ? 200 : 503, { state });
   },
   "POST /admin/faces/list": listFromForm,
-  "GET /admin/faces/{code}/unlist": async (asked) => {
-    const { env, code } = asked;
-    const [faces, uses] = await Promise.all([facesOf(env).forAdmin(), orNull("face_uses", () => cardFacesOf(env).uses())]);
-    const face = faces.faces.find((f) => f.code === code);
-    if (face === undefined) return notFound(asked);
-    if (faces.pending.includes(code)) return page(503, unconfirmedFacePage(await frameOf(asked), `${FACES}#face-${code}`));
-    // Unlisted already, from another window or by going back: the list says so.
-    if (face.unlistedAt !== null && !isSubmission(face)) return seeOther(FACES);
-    const cards = chosenCount(uses, code);
-    return page(200, unlistPage(await frameOf(asked), faces, face, cards, await facesOf(env).decision(code)));
-  },
-  "POST /admin/faces/{code}/unlist": unlistFromForm,
+  "GET /admin/faces/{code}/offering": (asked) => offeringView(asked),
+  "POST /admin/faces/{code}/offering": offeringFromForm,
+  "GET /admin/faces/{code}/ban": (asked) => banView(asked),
+  "POST /admin/faces/{code}/ban": banFromForm,
   "GET /admin/faces/{code}/relist": relistView,
   "POST /admin/faces/{code}/relist": relistFromForm,
   "GET /admin/face-settings": async (asked) => {
