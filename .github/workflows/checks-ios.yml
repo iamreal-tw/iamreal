@@ -14,8 +14,8 @@
 # every time the workflow runs (#1084).
 #
 # PRs run on app, circuit, protocol, app API, iOS test tool and cache input changes.
-# The site's pages and the face data behind the API (visitor.ts, pages/,
-# faces.ts, face-list.ts) are left out (#1709).
+# The site's pages and the face data behind the API are left out (#1709,
+# .github/docs/README.md).
 # checks-verified-main.yml calls the full suite regardless of paths.
 
 # The same rules as checks.yml, but not on merge_group: this does not run in

@@ -32,6 +32,7 @@ import {
   candidateCallProblems,
   CHANGED_PATHS_SCRIPT,
   VERIFIED_COMMIT_SCRIPTS,
+  VERIFIED_MAIN,
   CHANGES_JOB,
   CHECK_PATHS,
   CIRCUITS_PATHS,
@@ -3360,19 +3361,25 @@ test("only the app, circuit inputs, protocol and app-facing Worker API trigger i
 
 test("main verification runs every iOS job, whatever files the PR paths leave out (#1709)", () => {
   // The PR paths only decide whether a pull request starts checks-ios.yml. Main verification calls it
-  // with a candidate and no condition, the call has no paths, and no job is left out by the changed files.
-  const call = jobsOf("checks-verified-main.yml")["checks-ios"]!;
+  // with a candidate and no condition, and the call has no paths (candidateProblems pins the same call).
+  const call = jobsOf(VERIFIED_MAIN)["checks-ios"]!;
   assert.equal(call.uses, "./.github/workflows/checks-ios.yml");
   assert.deepEqual(call.with, { candidate: "${{ needs.verified-plan.outputs.sha }}" });
   assert.equal(call.if, undefined);
   const { on } = readYaml(realFiles()[I]!) as { on: Record<string, Record<string, Yaml>> };
   assert.deepEqual(Object.keys(on.workflow_call!).sort(), ["inputs", "outputs"]);
   const passed = (on.workflow_call!.outputs as Record<string, Record<string, string>>).passed!.value!;
-  const jobs = jobsOf(I);
-  assert.ok(Object.keys(jobs).length >= 8);
-  for (const [id, job] of Object.entries(jobs)) {
+  // The only job conditions: skip drafts, and verify the recording whether it passed or failed.
+  // A new condition, such as one on the changed files, has to be added here on purpose.
+  const conditions = new Set([
+    undefined,
+    "github.event.pull_request.draft != true",
+    "always() && github.event.pull_request.draft != true",
+    "always() && (needs.ios-card-proof.result == 'success' || needs.ios-card-proof.result == 'failure')",
+  ]);
+  for (const [id, job] of Object.entries(jobsOf(I))) {
     assert.ok(passed.includes(`jobs.${id}.result == 'success'`), `passed requires ${id}`);
-    assert.doesNotMatch(String(job.if ?? ""), /changes\.outputs|paths/, `${id} runs whatever files changed`);
+    assert.ok(conditions.has(job.if as string | undefined), `${id}: ${String(job.if)}`);
     // A step may read what the changes job decided only to run unless it said false: on a candidate it says true.
     for (const step of (job.steps ?? []) as Step[]) {
       if (step.if?.includes("changes.outputs")) assert.match(step.if, /^needs\.changes\.outputs\.[a-z-]+ != 'false'$/, `${id}: ${step.name}`);
