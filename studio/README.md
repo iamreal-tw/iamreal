@@ -456,16 +456,16 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 
 ## 部署
 
-設計師後台只從 GitHub Actions 部署。切換前，每次合併到 `main` 都會觸發 [`.github/workflows/deploy-studio-test.yml`](../.github/workflows/deploy-studio-test.yml)。沒有從電腦部署的指令。
+設計師後台只從 GitHub Actions 部署。[配對入口](../.github/workflows/deploy-verified-test.yml)在同一提交的後端部署成功後呼叫 [`.github/workflows/deploy-studio-test.yml`](../.github/workflows/deploy-studio-test.yml)。沒有從電腦部署的指令。
 
 它是另一個工作流程，權杖也是另一把（ADR-0029「權杖照 Worker 分開」）：後端的部署拿不到這一把，這裡的拿不到後端的。兩個工作和後端的一樣（[從 GitHub Actions 部署](../worker/docs/deploy-test.md#從-github-actions-部署)）：
 
 1. `build`：沒有權杖。跑 [`scripts/build-deploy.ts`](scripts/build-deploy.ts)：用 wrangler 的 dry run 打包，再檢查（`checkDeployBuild`：設定檔的白名單、綁定恰好是那九個（有 `REVIEW` 時十個）、沒有測試專用的程式、程式裡寫的網址只有自己、網站的首頁和隱私權說明、上架的圖檔和這個程式庫在 GitHub 上的樣板、呼叫 `fetch` 的只有向 Access 的團隊網域讀金鑰那一處）。交出 `studio-build-<完整 SHA>-<run ID>-<attempt>`
-2. `deploy`：裝 Node 和 pnpm、checkout、不跑安裝腳本地裝 wrangler（`--filter iamreal-studio`）、核對同一提交並拿回該次嘗試的成品，用 `--no-bundle` 原樣上傳。只有上傳步驟有權杖（Actions secrets `CLOUDFLARE_API_TOKEN_STUDIO_TEST`、`CLOUDFLARE_ACCOUNT_ID`）。程式庫還沒有那一把權杖時，這一步不上傳，在那次執行的頁面上留一行提示（「No CLOUDFLARE_API_TOKEN_STUDIO_TEST yet, so the studio is not deployed」），算成功：Worker 還沒建之前，合併到 `main` 不會每次都多一筆失敗。有權杖之後，上傳失敗照樣是失敗。後續步驟不拿權杖，從 Wrangler 的結構化輸出整理[上傳收據](../worker/docs/deploy-test.md#兩站的部署紀錄)，缺少權杖記為 `not_configured`。
+2. `deploy`：裝 Node 和 pnpm、checkout、不跑安裝腳本地裝 wrangler（`--filter iamreal-studio`）、核對同一提交並拿回該次嘗試的成品，用 `--no-bundle` 原樣上傳。建置不拿權杖。上傳步驟使用 `CLOUDFLARE_API_TOKEN_STUDIO_TEST` 和 `CLOUDFLARE_ACCOUNT_ID`，有獨立的[上傳收據](../worker/docs/deploy-test.md#兩站的部署紀錄)。配對入口另在不取出程式碼的工作用同一站的權杖讀取生效版本。缺權杖、未上傳、收據不完整或生效版本對不上就停止。
 
 兩個工作逐字釘在 `worker/test/workflows.ts` 的 `STUDIO_DEPLOY_JOBS`，上傳那一行由這裡的 `uploadArgs` 組出來（[`scripts/deploy.ts`](scripts/deploy.ts)）。那一行把 wrangler 的輸出接到一段 `awk`，把儀表板上的設定和設定檔不同的那一段裡的值遮掉，和後端的部署用同一段（[從 GitHub Actions 部署](../worker/docs/deploy-test.md#從-github-actions-部署)）。
 
-**切換後，兩站從同一個已驗提交 S 建置。** 即使 `main` 已到 T，設計師後台仍要從 S 打包，用自己的權杖上傳。缺少權杖時記為「未上傳」。先核對 `iamreal-studio-test` 實際生效的版本是否對應 S，再確認兩站是否同時使用 S。查不到就記為「未知」，停止放行。逐站要記的欄位、補驗和回退見[兩站的部署紀錄](../worker/docs/deploy-test.md#兩站的部署紀錄)。
+**兩站從同一個已驗提交 S 建置。** 即使 `main` 已到 T，設計師後台仍要從 S 打包，用自己的權杖上傳。缺少權杖時記為「未上傳」。先核對 `iamreal-studio-test` 實際生效的版本是否對應 S，再確認兩站是否同時使用 S。查不到就記為「未知」，停止放行。逐站要記的欄位、補驗和回退見[兩站的部署紀錄](../worker/docs/deploy-test.md#兩站的部署紀錄)。
 
 **先部署後端，再部署這裡。** `BACK_END` 綁到後端的具名入口，所以後端上面要先有 `ForStudio`。切換前，兩個工作流程各自執行。2026-12-05 第一次加這個綁定時，這裡比後端早 5 秒上傳，後端那時還沒有 `ForStudio`，Cloudflare 照樣收了；在後端部署完之前，上架會沒有回應，之後按「上架」再試就好。之後改 `ForStudio` 也是這個順序：先讓後端新舊兩種都收，再改這裡。
 

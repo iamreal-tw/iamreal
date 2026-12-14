@@ -1,10 +1,10 @@
 # .github/：GitHub Actions 的工作流程
 
-**這個目錄讓人檢查的事：跑 PR 的程式的檢查拿不到任何能寫的權杖（只有重跑 iOS 檢查的工作能寫 Actions，它不跑 PR 的程式），部署測試網站的憑證只在各自的上傳步驟（證明金鑰、後端和設計師後台各有自己的憑證），上傳 app 的金鑰只在上傳的那一個工作，那個工作不建置。**（ADR-0029、ADR-0036）
+**這個目錄讓人檢查的事：跑 PR 的程式的檢查拿不到任何能寫的權杖（只有重跑 iOS 檢查的工作能寫 Actions，它不跑 PR 的程式），部署測試網站的憑證只在各自的上傳與流量核對步驟（證明金鑰、後端和設計師後台各有自己的憑證），上傳 app 的金鑰只在上傳的那一個工作，那個工作不建置。**（ADR-0029、ADR-0036）
 
 這份說明保留開頭（索引之前的內容）和索引；原本各個 `## ` 節的內容在 [`docs/`](.) 底下，每一節各有一份檔案。要補充或修改某一節，請改 `docs/` 裡對應的檔案。新的主題請在 `docs/` 新增一份檔案（檔名用英文小寫和連字號，第一行是 `## ` 開頭的標題），並在這份說明的最後加上相同的 `## ` 標題，以及一行說明，說明裡只放一個連結，連到那份檔案（`<檔名>.md`，不帶錨點）；`worker/test/docs-index.test.ts` 會檢查索引和 `docs/` 的檔案是否一一對應。
 
-**兩個測試站的部署。** 下表列的是切換前的流程。`deploy-test.yml` 和 `deploy-studio-test.yml` 在推送到 `main` 時各自啟動。即使兩個流程都成功，也可能有一站未上傳。切換後，兩站共用一個部署入口，收到驗證完成的通知後重新查證，從同一個已驗提交各自建置、部署。判定方式見 [ADR-0029](../../docs/adr/0029-production-deploys-only-from-github-actions.md#兩站何時算部署過同一版) 和[兩站的部署紀錄](../../worker/docs/deploy-test.md#兩站的部署紀錄)。
+**兩個測試站的部署。** 共用一個部署入口，收到主線驗證成功通知或手動觸發時，重新查證最新已驗提交，部署兩站後核對流量。判定方式見 [ADR-0029](../../docs/adr/0029-production-deploys-only-from-github-actions.md#兩站何時算部署過同一版) 和[兩站的部署紀錄](../../worker/docs/deploy-test.md#兩站的部署紀錄)。
 
 | 檔案 | 什麼時候跑 | 做什麼 |
 |---|---|---|
@@ -16,8 +16,9 @@
 | [`workflows/rerun-ios.yml`](../workflows/rerun-ios.yml) | `checks-ios.yml` 的一次執行結束時（`workflow_run`），跑的是 `main` 上的版本 | GitHub 沒有 macOS 的機器給 `ios-tests`、`ios-builds`、`ios-card-proof-build` 或 `ios-card-proof`、把它取消時，自動重跑一次沒通過的：`rerun` 一個工作（[iOS 的檢查沒分到機器時自動重跑一次](./rerun-ios.md)）。那個工作的 `GITHUB_TOKEN` 有 `actions: write`，只有它有；不取出 PR 的程式，不引用任何 secret，碰不到快取（`cache-mode: none`） |
 | [`workflows/checks-circuits.yml`](../workflows/checks-circuits.yml) | PR 改到電路的原始碼、編好的電路檔、驗證金鑰，或重建和電路的測試用到的其他檔時（`pull_request` 的 `paths`）；主線完整驗證。不在合併佇列裡跑 | 重建 G2、G3 的 circom 電路和 Spartan2 金鑰，核對見證來源並重播 circom 標準答案：`circuits` 一個工作（下面「`checks-circuits.yml`」）。只能讀，不引用任何 secret |
 | [`workflows/pr-description.yml`](../workflows/pr-description.yml) | PR 開啟、說明被編輯、重新開啟，和每次推送（`pull_request` 的 `opened`、`edited`、`reopened`、`synchronize`）；不在合併佇列裡跑 | PR 的說明裡沒有 `Closes #N`、`Fixes #N`、`Resolves #N`、`Refs #N` 任何一個時失敗，說明要補什麼（#826）：`ticket` 一個工作。只讀說明，不取出程式庫、不跑 PR 的程式；說明用 env 交給指令，不寫進指令裡。不是 `main` 要求的必要檢查（ruleset 由維護者設）。不引用任何 secret，權杖只能讀，碰不到快取（`cache-mode: none`） |
-| [`workflows/deploy-test.yml`](../workflows/deploy-test.yml) | 推到 `main` | 建置並檢查過卡頁面和 Worker，從同一次執行重建兩把證明金鑰。部署工作使用 `test` environment，先用只限金鑰桶的憑證發布兩把金鑰，上傳 Worker 前後都檢查獨立網域的公開下載，核對從 R2 讀到的 gzip 雜湊和解壓後的內容。碰不到快取（`cache-mode: none`）。[部署測試環境](../../worker/docs/deploy-test.md) |
-| [`workflows/deploy-studio-test.yml`](../workflows/deploy-studio-test.yml) | 推到 `main` | 打包設計師後台的 Worker（`studio/`）、檢查它，再上傳到測試網站的設計師後台：`build`、`deploy` 兩個工作，和 `deploy-test.yml` 同一種分法。權杖是它自己的一把（`CLOUDFLARE_API_TOKEN_STUDIO_TEST`），只在上傳的那一步，程式庫還沒有這一把時那一步不上傳、留一行提示；後端的權杖不在這裡，這一把也不在 `deploy-test.yml`（`studio/README.md`「部署」）。碰不到快取（`cache-mode: none`） |
+| [`workflows/deploy-verified-test.yml`](../workflows/deploy-verified-test.yml) | 主線完整驗證結束或手動觸發 | 只在驗證成功後配對部署。分站讀取目前承接流量的版本，不取出程式碼。只傳各站需要的設定 |
+| [`workflows/deploy-test.yml`](../workflows/deploy-test.yml) | 配對入口呼叫 | 建置並檢查過卡頁面和 Worker，從同一次執行重建兩把證明金鑰。部署工作使用 `test` environment，先用只限金鑰桶的憑證發布兩把金鑰，上傳 Worker 前後都檢查獨立網域的公開下載，核對從 R2 讀到的 gzip 雜湊和解壓後的內容。碰不到快取（`cache-mode: none`）。[部署測試環境](../../worker/docs/deploy-test.md) |
+| [`workflows/deploy-studio-test.yml`](../workflows/deploy-studio-test.yml) | 配對入口在後端成功後呼叫 | 從同版打包、檢查、上傳設計師後台。缺少上傳收據就停止，不共用後端的權杖。不存取快取 |
 | [`workflows/upload-android.yml`](../workflows/upload-android.yml) | 維護者手動觸發（`workflow_dispatch`），只在 `main` 上，要給一個提交 | 建置 Android 的正式 app（`tw.iamreal.app`）、用上傳金鑰簽章，傳到它在 Google Play 的內部測試：`tested`、`build`、`upload` 三個工作。`tested` 確認給的提交上傳過測試 app、`full-flow` 是成功的，`build` 建那個提交（[上傳 Android 的 app](./upload-android.md)、[正式 app 只建上傳過測試 app 的提交](./tested-commit.md)、[上傳的提交要有 `full-flow`](./full-flow.md)）。金鑰只在 `upload`，它在 environment `app-test` 裡；碰不到快取（`cache-mode: none`） |
 | [`workflows/upload-android-test.yml`](../workflows/upload-android-test.yml) | 維護者手動觸發（`workflow_dispatch`），只在 `main` 上，不收輸入 | 同上，傳的是 Android 的測試 app（`tw.iamreal.app.test`），建最新的 `main`；沒有 `tested`，第一個工作是 `full-flow`：那個提交的 `full-flow` 不是成功的就停（[上傳 Android 的 app](./upload-android.md)、[上傳的提交要有 `full-flow`](./full-flow.md)） |
 | [`workflows/upload-ios.yml`](../workflows/upload-ios.yml) | 只能手動觸發（`workflow_dispatch`），在 `main` 上，要給一個提交 | 建置 iPhone 的正式 app（`tw.iamreal.app`，ADR-0036）、檢查它，再簽章、上傳到 App Store Connect（TestFlight）：`tested`、`build`、`upload` 三個工作。`tested` 確認給的提交上傳過測試 app、`full-flow` 是成功的，`build` 建那個提交（[正式 app 只建上傳過測試 app 的提交](./tested-commit.md)、[上傳的提交要有 `full-flow`](./full-flow.md)）。`build` 沒有金鑰；`upload` 在 environment `app-test`，不取出程式庫、不跑程式庫的腳本；發布憑證和描述檔只在用到它們的兩步，App Store Connect 的 API 金鑰只在最後一步（[上傳到 TestFlight](../../ios/docs/upload-to-testflight.md#上傳到-testflight)）。碰不到快取（`cache-mode: none`） |
@@ -136,7 +137,7 @@
 - **`device-core`**：Rust 裡的 `repo_file("…")`、`vectors("…")`、`.join("../…")`、`include_str!`、`include_bytes!`，和 `Cargo.toml` 的 `path = "…"`。測試在執行時讀檔。涵蓋測試找不到 `build.rs` 或相依套件的巨集在編譯時讀的檔案，也找不到用 `format!` 以外的方式拼出的路徑。`device-core/**` 涵蓋整個目錄。讀到外部檔案時，要把路徑加進清單。清單裡另外有 `workflows/cache.yml`：它的雜湊在這個工作還原的快取的鍵裡（[快取](./caches.md)），改它的 PR 會讓這個工作從零編一次。`android` 的清單也一樣，另外還有 `workflows/gradle-retry.sh`：它跑 Gradle 的那一步經過這個腳本（[Gradle 拿不到外掛或程式庫時重跑](./gradle-retry.md)）。這一項有規則看著：`worker/test/workflows.ts` 從每個工作的快取的鍵讀出 `hashFiles(…)` 列的檔，每一個都要在那個工作的清單裡。
 - **`android`** 由 `circuits/card-proof/` 重建兩代電路和金鑰，Gradle 核對打包的見證資料和未壓縮金鑰。建置還會讀 `android/`、`device-core/`、`circuits/sha256.sh`、電路的驗證規格和共用設計檔。單元測試讀 `spec/vectors/` 的標準答案，也讀 `design/tokens.json`、`design/face-contract.json` 和 `design/screens/proof-og-image-over.png`。
 
-四個 PR 的工作流程、`deploy-test.yml`、`deploy-studio-test.yml`、`upload-ios.yml`、`upload-ios-test.yml`、`cache.yml` 的 `concurrency` 群組名稱都不同：群組在所有工作流程之間共用，「concurrency group names must be unique across workflows to avoid canceling in-progress jobs or runs from other workflows」（[workflow syntax 的 `concurrency`](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idconcurrency)）。
+四個 PR 的工作流程、`deploy-verified-test.yml`、`deploy-test.yml`、`deploy-studio-test.yml`、`upload-ios.yml`、`upload-ios-test.yml`、`cache.yml` 的 `concurrency` 群組名稱都不同：群組在所有工作流程之間共用，「concurrency group names must be unique across workflows to avoid canceling in-progress jobs or runs from other workflows」（[workflow syntax 的 `concurrency`](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idconcurrency)）。
 
 ## 合併佇列（#180）
 

@@ -74,7 +74,7 @@ const WORKFLOWS_DIR = join(REPO, ".github", "workflows");
 const CHANGED_PATHS_NAME = basename(CHANGED_PATHS_SCRIPT);
 /** The files of .github/workflows/ that are not workflows: the scripts the workflows run. */
 const FONT_SCRIPT = ".github/workflows/browser-fonts.sh";
-const SCRIPTS = ["verified_round.py", "test-deploy-evidence.sh", "cache-summary.py", CHANGED_PATHS_NAME, ...VERIFIED_COMMIT_SCRIPTS, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT), basename(BROWSER_SELECTOR)];
+const SCRIPTS = ["test_deployment.py", "verified_round.py", "test-deploy-evidence.sh", "cache-summary.py", CHANGED_PATHS_NAME, ...VERIFIED_COMMIT_SCRIPTS, REVERIFY_SCRIPT, ...UPLOAD_ANDROID_SCRIPTS, GRADLE_RETRY_SCRIPT, TESTED_COMMIT_SCRIPT, FULL_FLOW_COMMIT_SCRIPT, RERUN_IOS_SCRIPT, OFFSITE_COPY_SCRIPT, ...ANDROID_FLOW_SCRIPTS, basename(FONT_SCRIPT), basename(BROWSER_SELECTOR)];
 
 function realFiles(): Record<string, string> {
   return Object.fromEntries(
@@ -121,6 +121,7 @@ test("workflows and their scripts use current ADR numbers (#1146)", () => {
   assert.deepEqual(stale, []);
 });
 
+const PAIR = "deploy-verified-test.yml";
 const D = "deploy-test.yml";
 /** The studio's deploy workflow (#767), and the token only its upload step has. */
 const S = "deploy-studio-test.yml";
@@ -166,6 +167,7 @@ test("the deploy checks this run's public proving keys without credentials befor
     "Check the published web proving keys",
     "Record the test deployment",
     "Keep the test deployment receipt",
+    "Require an upload receipt",
   ]);
   assert.equal(jobsOf(D).deploy!.environment, "test");
   assert.deepEqual(deploy.filter((step) => /R2_PROVING_KEYS_/.test(JSON.stringify(step))).map((step) => step.name), [names[upload]]);
@@ -199,6 +201,20 @@ const COMMENT_PERMISSIONS = "    permissions:\n      pull-requests: write\n";
 
 /** Changes the rules must turn away. 01 to 35 are the review's (#39); the rest are added here. */
 const CHANGES: Record<string, Change[]> = {
+  "pair also triggered by push": [replace(PAIR, "on:\n", "on:\n  push:\n")],
+  "pair accepts another named workflow": [replace(PAIR, "- Verify main", "- checks")],
+  "upstream rerun replaces a waiting deployment": [replace(PAIR, " && github.event.workflow_run.run_attempt == 1", "")],
+  "cancelled notification replaces a waiting deployment": [replace(PAIR, "format('skip-deploy-{0}', github.run_id)", "'deploy-verified-test'")],
+  "pair interrupted by the next run": [replace(PAIR, "cancel-in-progress: false", "cancel-in-progress: true")],
+  "pair sends HEAD to a site": [replace(PAIR, "verified_sha: ${{ needs.plan.outputs.sha }}", "verified_sha: ${{ github.sha }}")],
+  "pair inherits every credential": [replace(PAIR, "    secrets:\n", "    secrets: inherit\n")],
+  "pair sends a studio credential to the other site": [replace(PAIR, STUDIO_SECRET, SECRET)],
+  "pair accepts split traffic": [replace(PAIR, "percentage == 100", "percentage > 0")],
+  "pair approves a skipped site": [replace(PAIR, '.result == "success"', '.result == "skipped"')],
+  "pair observes the back end only once": [replace(PAIR, "      - recheck-web\n", "")],
+  "pair deploys on a timer": [replace(PAIR, "on:\n", "on:\n  schedule:\n    - cron: '0 0 * * *'\n")],
+  "site accepts a direct push": [replace(D, "on:\n", "on:\n  push:\n")],
+  "site accepts an empty receipt": [replace(S, '.upload == "uploaded"', 'true')],
   "01 a secret after ' #' inside a quoted run, in the build job": [replace(D, "      - run: pnpm install --frozen-lockfile\n", `      - run: pnpm install --frozen-lockfile\n      - run: 'curl "https://example.invalid/ #${SECRET}"'\n`)],
   "02 a secret after ' #' in checks.yml": [replace(C, "      - run: go build ./...", `      - run: 'curl "https://example.invalid/ #${SECRET}"'\n      - run: go build ./...`)],
   "03 a step written with a bare '-' after the upload holds the token and runs something else": [
@@ -230,7 +246,7 @@ const CHANGES: Record<string, Change[]> = {
   "21 the install continued on the next line": [replace(D, INSTALL_WRANGLER, `${INSTALL_WRANGLER.trimEnd()}\n          && node scripts/anything.js\n`)],
   "22 an action that runs a script, pinned to a commit": [replace(D, INSTALL_WRANGLER, `${INSTALL_WRANGLER}      - uses: actions/github-script@${SHA} # v9.0.0\n        with:\n          script: require("./scripts/anything.cjs")\n`)],
   "23 the deploy job checks out another ref": [(f) => { f[D] = f[D]!.replaceAll("ref: ${{ env.DEPLOY_SHA }}", "ref: some-other-branch"); }],
-  "23a the studio deploy can run on a notification": [replace(S, "if: github.event_name == 'push'", "if: always()")],
+  "23a the studio deploy accepts a different caller": [replace(S, "if: github.workflow_ref ==", "if: always() || github.workflow_ref ==")],
   "23b the main site uses the notification SHA for its image": [replace(D, "iamreal-proof-verifier:$DEPLOY_SHA", "iamreal-proof-verifier:$GITHUB_SHA")],
   "23c an artifact from a previous attempt": [replace(S, "-${{ github.run_attempt }}", "")],
   "24 the build job rewrites index.js before handing it on": [replace(D, "      - uses: actions/upload-artifact@", '      - run: node scripts/anything.js > "$RUNNER_TEMP/worker-build/index.js"\n      - uses: actions/upload-artifact@')],
@@ -270,13 +286,13 @@ const CHANGES: Record<string, Change[]> = {
   "53 a double-quoted value with an escape": [replace(C, "      - run: go build ./...", '      - run: "go build ./...\\x3b node x.js"')],
   "54 a local action": [replace(C, "      - run: go build ./...", "      - uses: ./.github/actions/x")],
   "55 a container action": [replace(C, "      - run: go build ./...", "      - uses: docker://alpine:3")],
-  "59 the deploy also on workflow_dispatch": [replace(D, "on:\n  push:\n", "on:\n  workflow_dispatch:\n  push:\n")],
+  "59 the deploy also on workflow_dispatch": [replace(D, "on:\n  workflow_call:\n", "on:\n  workflow_dispatch:\n  workflow_call:\n")],
   "60 checks.yml with write permissions": [replace(C, "permissions:\n  contents: read\n", "permissions:\n  contents: write\n")],
   "63 a key written twice": [replace(D, BUILD_JOB, `${BUILD_JOB}    runs-on: ubuntu-24.04\n`)],
   "64 a character outside ASCII": [replace(C, "      - run: go build ./...", "      - run: go build ./...\u2028      - run: node x.js")],
   "65 a key with a space before its colon": [replace(C, "    timeout-minutes: 30\n", "    timeout-minutes : 30\n")],
   "66 a step in the build job that a later step depends on, with a secret by another name": [replace(D, "      - run: pnpm install --frozen-lockfile\n", `      - run: pnpm install --frozen-lockfile\n        env:\n          T: \${{ secrets.OTHER }}\n`)],
-  "81 paths in deploy-test.yml": [replace(D, "    branches:\n      - main\n", "    branches:\n      - main\n    paths:\n      - worker/**\n")],
+  "81 paths in deploy-test.yml": [replace(D, "  workflow_call:\n", "  workflow_call:\n    paths:\n      - worker/**\n")],
   "82 paths-ignore in checks-browser.yml": [replace(B, "    paths:\n", "    paths-ignore:\n")],
   "83 a path less in checks-browser.yml": [replace(B, "      - spec/**\n", "")],
   "84 a path more in checks-browser.yml": [replace(B, "      - web/**\n", "      - web/**\n      - docs/**\n")],
@@ -300,7 +316,7 @@ const CHANGES: Record<string, Change[]> = {
   "406 the iOS job with the permissions of the job that comments": [replace(I, "    runs-on: xcode-27\n", `    runs-on: xcode-27\n${COMMENT_PERMISSIONS}`)],
   "413 the job that comments in checks.yml": [replace(C, GO_JOB, `  comment-web:\n    runs-on: ubuntu-24.04\n${COMMENT_PERMISSIONS}    steps:\n      - run: echo hi\n${GO_JOB}`)],
   // The merge queue (#180): checks.yml also runs on merge_group, and nothing else does.
-  "130 deploy-test.yml also on merge_group": [replace(D, "on:\n  push:\n", `on:\n${MERGE_GROUP}  push:\n`)],
+  "130 deploy-test.yml also on merge_group": [replace(D, "on:\n  workflow_call:\n", `on:\n${MERGE_GROUP}  workflow_call:\n`)],
   "135 a job of checks.yml renamed, so the check the ruleset of main requires never reports": [replace(C, GO_JOB, "  golang:\n")],
   "136 a job of checks.yml given a name, which is the name its check reports": [replace(C, GO_JOB, `${GO_JOB}    name: Go\n`)],
   // The typescript check in parts (#1070): every part runs, each its own share, and the check passes only when all did.
@@ -331,8 +347,8 @@ const CHANGES: Record<string, Change[]> = {
   "325 the studio's upload bundling again": [replace(S, " --no-bundle --config wrangler.jsonc", " --config wrangler.jsonc")],
   "326 the studio's upload reading a .env file of the checkout": [replace(S, " --experimental-provision=false --env-file=/dev/null", " --experimental-provision=false")],
   "327 the studio's wrangler installed with install scripts": [replace(S, "--ignore-scripts --ignore-pnpmfile --registry=https://registry.npmjs.org/ --filter iamreal-studio", "--filter iamreal-studio")],
-  "328 the studio deployed by a pull request": [replace(S, "on:\n  push:\n    branches:\n      - main\n", "on:\n  pull_request:\n")],
-  "329 the studio deployed by hand, from any branch": [replace(S, "on:\n  push:\n", "on:\n  workflow_dispatch:\n  push:\n")],
+  "328 the studio deployed by a pull request": [replace(S, "on:\n  workflow_call:\n", "on:\n  pull_request:\n")],
+  "329 the studio deployed by hand, from any branch": [replace(S, "on:\n  workflow_call:\n", "on:\n  workflow_dispatch:\n  workflow_call:\n")],
   "330 the studio's deploy allowed to restore caches": [replace(S, "cache-mode: none\n", "cache-mode: read\n")],
   "331 the studio's deploy sharing the back end's concurrency group": [replace(S, "  group: deploy-studio-test\n", "  group: deploy-test\n")],
   "332 the studio's deploy job without the build job": [replace(S, "  deploy:\n    needs: build\n", "  deploy:\n")],
