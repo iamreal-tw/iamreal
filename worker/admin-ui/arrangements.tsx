@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  type Arrangement, type Conflict, type SavedArrangement,
+  type Arrangement, type Conflict, type Order, type SavedArrangement,
   availableCodes, mergeArrangement, orders, resolveConflicts, sameOrder, withHidden,
 } from "../src/arrangement.ts";
+import { CATEGORY_NAME_MOST, isCode, isServerCategory, isWords } from "../src/face-list.ts";
+import { mayOpenTopic } from "../src/studio-topics.ts";
+import { visibleText } from "../src/visible-text.ts";
 
 const endpoint = "/admin/face-settings/data";
 const rowName = "「你的島民證明」下方推薦列";
@@ -48,8 +51,11 @@ function useLeaveWarning(dirty: boolean) {
 function Decisions({ state, items, choose }: {
   state: Arrangement; items: Conflict[]; choose: (item: Conflict, latest: boolean) => void;
 }) {
-  const category = (code: string) => listName(state.lists.find(c => c.code === code)!);
-  const card = (code: string) => `${state.cards.find(f => f.code === code)!.name}（${code}）`;
+  const category = (code: string) => {
+    const list = state.lists.find(c => c.code === code);
+    return list ? listName(list) : code;
+  };
+  const card = (code: string) => `${state.cards.find(f => f.code === code)?.name ?? code}（${code}）`;
   return <div className="decisions">
     {items.map(item => {
       const key = item.kind + "." + item.code;
@@ -57,11 +63,26 @@ function Decisions({ state, items, choose }: {
         <h3>分類 <code>{item.code}</code> 已移除，無法儲存這個分類的排列。</h3>
         <button onClick={() => choose(item, false)}>保留其他變更</button>
       </section>;
+      if (item.kind === "code_taken" || item.kind === "review_removal") return <section key={key}>
+        <h3>{category(item.code)} <code>{item.code}</code></h3>
+        <p>{item.kind === "code_taken" ? "已有分類使用這個代號。請改用其他代號。" : "這個分類已有變更。請重新核對移除分類的影響。"}</p>
+        {"faces" in item && item.faces.length > 0 && <p>{item.faces.map(card).join("、")}</p>}
+        <button onClick={() => choose(item, false)}>保留其他變更</button>
+      </section>;
+      if (item.kind === "review_topic" && "faces" in item) return <section key={key}>
+        <h3>{category(item.code)} <code>{item.code}</code></h3>
+        <p>這個分類的投稿設定已有變更。請確認哪些卡面要留在這個分類。</p>
+        {item.faces.length > 0 && <p>{item.faces.map(card).join("、")}</p>}
+        <div className="buttons"><button onClick={() => choose(item, false)}>保留草稿</button>
+          <button onClick={() => choose(item, true)}>採用最新資料</button></div>
+      </section>;
+      if (!("mine" in item)) return null;
       const topics = item.kind === "topics";
-      const describe = (codes: string[]) => codes.map(topics ? category : card).join(topics ? "、" : " → ") || "無";
+      const describe = (codes: string[]) => codes.map(item.kind === "name" ? name => name : topics || item.kind === "categories" ? category : card)
+        .join(topics ? "、" : " → ") || "無";
       return <section key={key}>
-        <h3>{topics ? card(item.code) : category(item.code)}</h3>
-        <p>{topics ? "這張卡面的題材也有變更。請選擇要保留的題材。" : "排列也有變更。請選擇要保留的順序。"}</p>
+        <h3>{topics ? card(item.code) : item.kind === "categories" ? "分類順序" : category(item.code)}</h3>
+        <p>{topics ? "這張卡面的題材也有變更。請選擇要保留的題材。" : item.kind === "name" ? "分類名稱已有變更。請選擇要保留的名稱。" : "排列也有變更。請選擇要保留的順序。"}</p>
         <p>草稿：{describe(item.mine)}</p><p>最新：{describe(item.latest)}</p>
         <div className="buttons"><button onClick={() => choose(item, false)}>保留草稿</button>
           <button onClick={() => choose(item, true)}>採用最新資料</button></div>
@@ -70,10 +91,29 @@ function Decisions({ state, items, choose }: {
   </div>;
 }
 
+function Removal({ list, saved, cards, remove }: {
+  list: Order; saved?: Order; cards: Map<string, Arrangement["cards"][number]>; remove: () => void;
+}) {
+  const listed = list.faces.filter(code => cards.get(code)?.listed);
+  const moved = saved?.faces.filter(code => cards.get(code)?.listed && !list.faces.includes(code)) ?? [];
+  const unlisted = list.faces.filter(code => !cards.get(code)?.listed);
+  const label = (code: string) => <>{cards.get(code)?.name} <code>{code}</code></>;
+  return <section className="category-edit" aria-label="移除分類的影響">
+    {listed.length > 0 && <><p>請先從這個分類移出下列上架中的卡面。</p>
+      <ul>{listed.map(code => <li key={code}>{label(code)}</li>)}</ul></>}
+    {moved.length > 0 && <><p>已從這個分類移出的上架卡面（草稿）</p>
+      <ul>{moved.map(code => <li key={code}>{label(code)}</li>)}</ul></>}
+    {unlisted.length > 0 && <><p>儲存後，下列已下架卡面將失去在這個分類的位置。</p>
+      <ul>{unlisted.map(code => <li key={code}>{label(code)}（第 {(saved ?? list).faces.indexOf(code) + 1} 位）</li>)}</ul></>}
+    {!listed.length && !moved.length && !unlisted.length && <p>這個分類沒有卡面。</p>}
+    <button disabled={listed.length > 0} onClick={remove}>在草稿中移除分類</button>
+  </section>;
+}
+
 function Editor({ initial }: { initial: Arrangement }) {
   const [current, setCurrent] = useState(initial);
   const [draft, setDraft] = useState(() => orders(initial));
-  const [active, select] = useState(() => initial.lists[0]!.code);
+  const [active, select] = useState(() => initial.lists.find(c => location.hash === `#category.${c.code}`)?.code ?? initial.lists[0]!.code);
   const [adding, setAdding] = useState(false);
   const [query, search] = useState("");
   const [selected, check] = useState<string[]>([]);
@@ -81,17 +121,28 @@ function Editor({ initial }: { initial: Arrangement }) {
   const [notice, tell] = useState("");
   const [conflicts, setConflicts] = useState<Conflict[]>([]);
   const [adopted, setAdopted] = useState<Conflict[]>([]);
+  const [categoryAction, setCategoryAction] = useState<"add" | "name" | "remove" | null>(null);
   const positions = useRef(new Map<string, number>());
   const drag = useRef<string | null>(null);
   const feedback = useRef<HTMLDivElement>(null);
-  const changed = draft.filter((list, i) => !sameOrder(list.faces, current.lists[i]!.faces));
-  const dirty = changed.length > 0 || conflicts.length > 0;
+  const categoryForm = useRef<HTMLFormElement>(null);
+  useEffect(() => { categoryForm.current?.querySelector("input")?.focus(); }, [categoryAction]);
+  const saved = new Map(current.lists.map(c => [c.code, c]));
+  const changed = draft.filter(c => {
+    const previous = saved.get(c.code);
+    return c.removed || !previous || previous.name !== c.name || !sameOrder(previous.faces, c.faces);
+  });
+  const groups = draft.filter(c => !c.removed);
+  const savedOrder = current.lists.filter(c => c.code && groups.some(g => g.code === c.code)).map(c => c.code);
+  const reordered = !sameOrder(savedOrder, groups.filter(c => c.code && saved.has(c.code)).map(c => c.code));
+  const changeCount = changed.length + Number(reordered);
+  const dirty = changeCount > 0 || conflicts.length > 0;
   useLeaveWarning(dirty);
   const cards = new Map(current.cards.map(card => [card.code, card]));
   const available = availableCodes(current);
-  const index = draft.findIndex(c => c.code === active);
-  const list = draft[index]!;
-  const info = current.lists[index]!;
+  const index = groups.findIndex(c => c.code === active);
+  const list = groups[index]!;
+  const savedList = saved.get(active);
   const visible = list.faces.filter(code => available.has(code));
   const canJoin = (category: string, code: string) => category !== "official" || cards.get(code)!.official;
   const members = new Set(list.faces);
@@ -110,10 +161,53 @@ function Editor({ initial }: { initial: Arrangement }) {
     setAdding(add);
     search("");
     check([]);
+    setCategoryAction(null);
+  }
+
+  function focusGroup(code: string) {
+    requestAnimationFrame(() => document.getElementById(code ? `category.${code}` : "row")?.focus({ preventScroll: true }));
+  }
+
+  function editCategory(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const name = visibleText(String(form.get("name"))).trim();
+    const code = categoryAction === "add" ? String(form.get("code")).trim() : active;
+    if (!isCode(code) || isServerCategory(code)) {
+      tell("分類代號須為 1 到 40 個字元，只能用小寫英文字母、數字和連字號，且首尾不能是連字號。popular 和 new-listings 為系統保留代號。");
+      return;
+    }
+    if (!isWords(name, CATEGORY_NAME_MOST)) {
+      tell(`請填寫分類名稱，最多 ${CATEGORY_NAME_MOST} 個字，不能換行。`);
+      return;
+    }
+    if (categoryAction === "add") {
+      if (draft.some(c => c.code === code)) { tell("已有分類使用這個代號。"); return; }
+      setDraft([...draft.filter(c => c.code), { code, name, topic: false, faces: [] }, draft.find(c => !c.code)!]);
+      tab(code);
+    } else {
+      setDraft(draft.map(c => c.code === code ? { ...c, name } : c));
+      setCategoryAction(null);
+    }
+    tell("");
+    focusGroup(code);
+  }
+
+  function moveCategory(step: number) {
+    const other = groups[index + step]!;
+    setDraft(draft.map(c => c === list ? other : c === other ? list : c));
+    focusGroup(active);
+  }
+
+  function removeCategory() {
+    const target = groups[index + 1] ?? groups[index - 1]!;
+    setDraft(savedList ? draft.map(c => c === list ? { ...c, removed: true } : c) : draft.filter(c => c !== list));
+    tab(target.code);
+    focusGroup(target.code);
   }
 
   function change(target: string, next: string[]) {
-    setDraft(draft.map((c, i) => c.code === target ? { ...c, faces: withHidden(next, current.lists[i]!.faces, available) } : c));
+    setDraft(draft.map(c => c.code === target ? { ...c, faces: withHidden(next, saved.get(target)?.faces ?? [], available) } : c));
     tell("");
   }
 
@@ -158,7 +252,9 @@ function Editor({ initial }: { initial: Arrangement }) {
     setDraft(orders(current));
     setConflicts([]);
     setAdopted([]);
-    tab(active);
+    const code = saved.has(active) ? active : current.lists[0]!.code;
+    tab(code);
+    focusGroup(code);
     tell("已放棄全部變更。");
   }
 
@@ -181,7 +277,10 @@ function Editor({ initial }: { initial: Arrangement }) {
         if (result.result === "done") message = "已儲存排列。";
         if (result.invalid.length) {
           const names = result.current.cards.filter(c => result.invalid.includes(c.code)).map(c => `${c.name}（${c.code}）`);
-          message = (result.result === "official_only" ? "設計師投稿的卡面不能加入這個分類。" : "每張上架的卡面至少要有一個分類。") + names.join("、");
+          const categories = result.draft.filter(c => result.invalid.includes(c.code)).map(c => `${c.name}（${c.code}）`);
+          if (result.result === "category_not_empty") message = "請先從這些分類移出上架中的卡面：" + categories.join("、");
+          else if (result.result === "category_name") message = `請填寫分類名稱，最多 ${CATEGORY_NAME_MOST} 個字，不能換行。` + categories.join("、");
+          else message = (result.result === "official_only" ? "設計師投稿的卡面不能加入這個分類。" : "每張上架的卡面至少要有一個分類。") + names.join("、");
         }
       } else {
         outcome = mergeArrangement(base, draft, await readArrangement());
@@ -195,7 +294,7 @@ function Editor({ initial }: { initial: Arrangement }) {
       setDraft(outcome.draft);
       setConflicts(outcome.conflicts);
       check([]);
-      if (!outcome.draft.some(c => c.code === active)) tab(outcome.draft[0]!.code);
+      if (!outcome.draft.some(c => c.code === active && !c.removed)) tab(outcome.draft.find(c => !c.removed)!.code);
       tell(outcome.conflicts.length ? "請先處理以下變更，再儲存排列。" + message : message);
     } catch {
       tell(save ? "無法確認是否已儲存排列。草稿仍在這一頁，請再試一次。" : "無法更新卡面資料。草稿仍在這一頁。");
@@ -220,10 +319,10 @@ function Editor({ initial }: { initial: Arrangement }) {
 
   return <>
     <div className="save-bar">
-      <span role="status">{busy ? "處理中…" : `尚未儲存的變更有 ${changed.length} 項。`}</span>
+      <span role="status">{busy ? "處理中…" : `尚未儲存的變更有 ${changeCount} 項。`}</span>
       <div className="buttons">
         <button id="discard" disabled={busy || !dirty} onClick={cancel}>放棄全部變更</button>
-        <button id="save" disabled={frozen || !changed.length} onClick={() => sync(true)}>儲存全部變更</button>
+        <button id="save" disabled={frozen || !changeCount} onClick={() => sync(true)}>儲存全部變更</button>
       </div>
     </div>
     <div ref={feedback} tabIndex={-1} className="feedback">
@@ -233,17 +332,34 @@ function Editor({ initial }: { initial: Arrangement }) {
     <fieldset className="workspace" disabled={frozen}>
       <div className="groups">
         <h2>分類</h2>
-        {current.lists.map((group, i) => <button key={group.code} data-group={group.code}
+        <button id="add-category" onClick={() => setCategoryAction(categoryAction === "add" ? null : "add")}>新增分類</button>
+        {groups.map(group => <button key={group.code} data-group={group.code} id={group.code ? `category.${group.code}` : "row"}
           aria-pressed={group.code === active} onClick={() => tab(group.code)}
           onDragOver={e => e.preventDefault()} onDrop={e => drop(e, group.code)}>
-          <span>{listName(group)}{changed.includes(draft[i]!) && <small>未儲存</small>}</span>
-          <span>{draft[i]!.faces.filter(f => available.has(f)).length}</span>
+          <span>{listName(group)}{changed.includes(group) && <small>未儲存</small>}</span>
+          <span>{group.faces.filter(f => available.has(f)).length}</span>
         </button>)}
       </div>
       <section className="placements">
-        <div className="list-title"><h2>{listName(info)}</h2>
+        <div className="list-title"><h2>{listName(list)}</h2>
           <button id="refresh" onClick={() => sync(false)}>更新卡面資料</button>
         </div>
+        {active && <div className="buttons category-controls">
+          <button onClick={() => setCategoryAction(categoryAction === "name" ? null : "name")}>改名</button>
+          <button aria-label={`往上：分類「${list.name}」`} disabled={index === 0} onClick={() => moveCategory(-1)}>往上</button>
+          <button aria-label={`往下：分類「${list.name}」`} disabled={!groups[index + 1]?.code} onClick={() => moveCategory(1)}>往下</button>
+          <button onClick={() => setCategoryAction(categoryAction === "remove" ? null : "remove")}>查看移除分類的影響</button>
+          {savedList && mayOpenTopic(active) && <form method="post" action="/admin/face-settings/category/submissions" target={dirty ? "_blank" : undefined} rel={dirty ? "noopener" : undefined}>
+            <input type="hidden" name="code" value={active} />
+            <button type="submit" name="open" value={savedList.topic ? "no" : "yes"}>{savedList.topic ? "停止接受投稿" : "開放投稿"}</button>
+          </form>}
+        </div>}
+        {(categoryAction === "add" || categoryAction === "name") && <form ref={categoryForm} className="category-edit" key={categoryAction} onSubmit={editCategory}>
+          {categoryAction === "add" && <label>分類代號（儲存後無法更改）<input name="code" required maxLength={40} autoComplete="off" /></label>}
+          <label>分類名稱（最多 {CATEGORY_NAME_MOST} 個字）<input name="name" required defaultValue={categoryAction === "add" ? "" : list.name} autoComplete="off" /></label>
+          <button type="submit">{categoryAction === "add" ? "加入草稿" : "更新草稿"}</button>
+        </form>}
+        {categoryAction === "remove" && <Removal list={list} saved={savedList} cards={cards} remove={removeCategory} />}
         {active === "official" && <p>設計師投稿的卡面不能加入這個分類。</p>}
         <div className="buttons tabs">
           <button aria-pressed={!adding} onClick={() => tab(active)}>目前排列（{visible.length}）</button>

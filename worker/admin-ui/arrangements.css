@@ -46,6 +46,11 @@
 #arrangement small { display: block; color: var(--mute); font-weight: normal; font-size: var(--tool-size-small); }
 #arrangement .groups button[aria-pressed=true] small { color: inherit; }
 #arrangement .placements { min-width: 0; padding-left: 24px; border-left: 1px solid var(--line); }
+#arrangement .category-controls, #arrangement .category-edit { margin-top: 12px; }
+#arrangement .category-edit { display: grid; justify-items: start; gap: 8px; padding: 12px; background: var(--soft); scroll-margin-top: 120px; }
+#arrangement .category-edit label { display: grid; width: min(100%, 24rem); gap: 4px; }
+#arrangement .category-edit input { width: 100%; min-height: var(--tool-control); scroll-margin-top: 120px; }
+#arrangement .category-edit :is(p, ul) { margin-block: 0; }
 #arrangement .tabs { margin-block: 16px 12px; }
 #arrangement input[type=search] {
   width: 100%;

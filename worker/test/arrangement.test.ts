@@ -4,7 +4,7 @@ import { availableCodes, mergeArrangement, orders, resolveConflicts, withHidden,
 
 function sample(): Arrangement {
   return {
-    cards: ["sun", "fox", "leaf"].map(code => ({ code, name: code, credit: "@alice", official: false, available: true })),
+    cards: ["sun", "fox", "leaf"].map(code => ({ code, name: code, credit: "@alice", official: false, available: true, listed: true })),
     lists: [
       { code: "a", name: "A", topic: true, faces: ["sun", "fox", "leaf"] },
       { code: "b", name: "B", topic: true, faces: [] },
