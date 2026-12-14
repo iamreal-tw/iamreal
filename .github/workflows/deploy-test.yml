@@ -21,6 +21,12 @@ on:
     secrets:
       CLOUDFLARE_ACCOUNT_ID:
         required: true
+      CLOUDFLARE_API_TOKEN_TEST:
+        required: true
+      R2_PROVING_KEYS_ACCESS_KEY_ID_TEST:
+        required: true
+      R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST:
+        required: true
     outputs:
       version:
         description: Worker version from the upload receipt

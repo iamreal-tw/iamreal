@@ -140,6 +140,21 @@ const UPLOAD_RUN = "        run: set -e -o pipefail;";
 const DOWNLOAD = "      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2\n";
 const BUILD_JOB = "  build:\n    runs-on: ubuntu-24.04\n";
 const DEPLOY_JOB = "  deploy:\n    needs: build\n";
+
+test("each deployment secret used by a called workflow is required and passed by the same name", () => {
+  const files = realFiles();
+  const caller = jobsIn(files[PAIR]!);
+  for (const [name, file] of [["web", D], ["studio", S]] as const) {
+    const child = readYaml(files[file]!) as Job;
+    // Derive the two interfaces from actual job references, independently of the allowlist.
+    const references = JSON.stringify(child.jobs).matchAll(/\bsecrets\.([A-Z_][A-Z0-9_]*)\b/gi);
+    const used = [...new Set(Array.from(references, m => m[1]!))];
+    const call = (child.on as Job).workflow_call as Job;
+    assert.deepEqual(call.secrets, Object.fromEntries(used.map(key => [key, { required: "true" }])), file);
+    assert.deepEqual(caller[name]!.secrets, Object.fromEntries(used.map(key => [key, "${{ secrets." + key + " }}"])), name);
+  }
+});
+
 test("both sites only download artifacts of this build and attempt", () => {
   for (const file of [D, S]) {
     const build = stepsOf(file, "build");
@@ -208,6 +223,9 @@ const CHANGES: Record<string, Change[]> = {
   "cancelled notification replaces a waiting deployment": [replace(PAIR, "format('skip-deploy-{0}', github.run_id)", "'deploy-verified-test'")],
   "pair interrupted by the next run": [replace(PAIR, "cancel-in-progress: false", "cancel-in-progress: true")],
   "pair sends HEAD to a site": [replace(PAIR, "verified_sha: ${{ needs.plan.outputs.sha }}", "verified_sha: ${{ github.sha }}")],
+  "worker omits a required R2 declaration": [replace(D, "      R2_PROVING_KEYS_ACCESS_KEY_ID_TEST:\n        required: true\n", "")],
+  "caller omits the test Worker token": [replace(PAIR, "      CLOUDFLARE_API_TOKEN_TEST: ${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}\n", "")],
+  "caller substitutes another R2 credential": [replace(PAIR, "secrets.R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST", "secrets.R2_PROVING_KEYS_ACCESS_KEY_ID_TEST")],
   "pair inherits every credential": [replace(PAIR, "    secrets:\n", "    secrets: inherit\n")],
   "pair sends a studio credential to the other site": [replace(PAIR, STUDIO_SECRET, SECRET)],
   "pair accepts split traffic": [replace(PAIR, "percentage == 100", "percentage > 0")],
