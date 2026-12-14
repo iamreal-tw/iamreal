@@ -111,9 +111,10 @@ struct SettingsScreen: Equatable {
         /// Under it, what it does.
         var withdrawMeans: String
         var forget: String
-        /// What forgetting asks before it does: the question, what it does, the two answers.
+        /// What forgetting asks before it does: the question, what it does (or, asked again, that it failed), the two answers.
         var forgetAsk: String
         var forgetWhat: String
+        var forgetFailed: String
         var forgetConfirm: String
         var forgetCancel: String
     }
@@ -209,6 +210,7 @@ struct ReminderScreens {
                 forget: appCopy("settings.forget"),
                 forgetAsk: appCopy("settings.forget_title"),
                 forgetWhat: appCopy("settings.forget_body"),
+                forgetFailed: appCopy("settings.forget_failed"),
                 forgetConfirm: appCopy("settings.forget_confirm"),
                 forgetCancel: appCopy("settings.forget_cancel"))
         }

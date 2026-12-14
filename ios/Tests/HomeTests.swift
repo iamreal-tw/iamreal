@@ -168,6 +168,59 @@ final class HomeTests: XCTestCase {
         }
     }
 
+    /// #1299: forgetting that did not delete the file says so, and is still there to do again; once it does, the app
+    /// opened again has neither the name nor the card's image.
+    func testForgettingThatFailsToDeleteSaysSoAndCanBeDoneAgain() {
+        let store = FailingKeptProofStore(Self.alice)
+        store.deletesFail = true
+        let kept = KeptProofs(store: store, backend: nil)
+        XCTAssertFalse(kept.forget())
+        XCTAssertEqual(kept.proof, Self.alice, "still there to forget again")
+        XCTAssertEqual(KeptProofs(store: store, backend: nil).proof, Self.alice)
+        store.deletesFail = false
+        XCTAssertTrue(kept.forget())
+        XCTAssertNil(kept.proof)
+        let reopened = KeptProofs(store: store, backend: nil)
+        XCTAssertNil(reopened.proof?.account)
+        XCTAssertNil(reopened.proof?.cardImage)
+    }
+
+    /// #1299: a pull whose answer could not be written says so, as one that did not come does; pulled again once it
+    /// can be, the app opened again has what the server said.
+    func testAPullThatFailsToWriteSaysSoAndCanBeDoneAgain() async {
+        let store = FailingKeptProofStore(Self.alice)
+        store.savesFail = true
+        let pages = Pages(.success(Pages.cards([Self.card("alice", 128, last: "2026-11-20")])))
+        let kept = KeptProofs(store: store, backend: pages)
+        let failed = await kept.refresh()
+        XCTAssertEqual(failed, .failed)
+        XCTAssertEqual(kept.display, .unavailable)
+        XCTAssertEqual(KeptProofs(store: store, backend: nil).proof?.lastCardProof, "2026-11-06")
+        store.savesFail = false
+        let again = await kept.refresh()
+        XCTAssertEqual(again, .kept)
+        XCTAssertNil(kept.display)
+        XCTAssertEqual(KeptProofs(store: store, backend: nil).proof?.lastCardProof, "2026-11-20")
+    }
+
+    /// #1299: the server has no such card page any more, and the file could not be deleted: that fails too, and is
+    /// done again by the next pull.
+    func testAPullThatFailsToDeleteAGoneProofSaysSoAndCanBeDoneAgain() async {
+        let store = FailingKeptProofStore(Self.alice)
+        store.deletesFail = true
+        let pages = Pages(.failure(BackendFailure(code: "proof_unknown", requestID: nil)))
+        let kept = KeptProofs(store: store, backend: pages)
+        let failed = await kept.refresh()
+        XCTAssertEqual(failed, .failed)
+        XCTAssertEqual(kept.display, .unavailable)
+        XCTAssertEqual(KeptProofs(store: store, backend: nil).proof, Self.alice)
+        store.deletesFail = false
+        let gone = await kept.refresh()
+        XCTAssertEqual(gone, .gone)
+        XCTAssertNil(kept.proof)
+        XCTAssertNil(KeptProofs(store: store, backend: nil).proof)
+    }
+
     func testFacesPageRedactionRetriesFailedStorage() async {
         final class Store: KeptProofStore {
             var proof: KeptProof?
@@ -712,4 +765,15 @@ final class HomeTests: XCTestCase {
         XCTAssertEqual(Screens.days(since: "2026-12-03", to: Day(2026, 12, 2)), 0)
         XCTAssertNil(Screens.days(since: "not a day", to: Day(2026, 12, 2)))
     }
+}
+
+/// The kept proof where writing, or deleting, fails until it is told not to, as a full or failing disk would (#1299).
+final class FailingKeptProofStore: KeptProofStore {
+    var proof: KeptProof?
+    var savesFail = false
+    var deletesFail = false
+    init(_ proof: KeptProof?) { self.proof = proof }
+    func load() -> KeptProof? { proof }
+    func save(_ proof: KeptProof) { if !savesFail { self.proof = proof } }
+    func forget() { if !deletesFail { proof = nil } }
 }

@@ -158,11 +158,15 @@ final class KeptProofs {
         observers.append(changed)
     }
 
-    private func keep(_ proof: KeptProof?) {
-        guard proof != self.proof else { return }
+    /// Written (nil: deleted) even when it is what is in memory, so that one a failed write left behind is written again.
+    /// True when the file holds it after: read back, as a failed write or deletion leaves the one before (#1299).
+    @discardableResult
+    private func keep(_ proof: KeptProof?) -> Bool {
+        let differs = proof != self.proof
         self.proof = proof
         if let proof { store.save(proof) } else { store.forget() }
-        for changed in observers { changed() }
+        if differs { for changed in observers { changed() } }
+        return store.load() == proof
     }
 
     private func setDisplay(_ display: ProofDisplay?) {
@@ -187,14 +191,21 @@ final class KeptProofs {
         keep(now)
     }
 
-    /// Nothing of it is left on the phone (設定, 讓這支手機忘記這張島民證明).
-    func forget() {
+    /// Nothing of it is left on the phone (設定, 讓這支手機忘記這張島民證明). False when the file could not be deleted:
+    /// it is still the one kept, to be forgotten again, and its display is not known (#1299).
+    @discardableResult
+    func forget() -> Bool {
         generation += 1
+        store.forget()
+        guard store.load() == nil else {
+            if proof?.hiddenBy == nil { setDisplay(.unavailable) }
+            return false
+        }
         redactedName = nil
         answeredDisplay = asked
-        store.forget()
         keep(nil)
         setDisplay(nil)
+        return true
     }
 
     /// The server has `face` as the face of the card of `shortID` and `ordinal` now, of this version: kept at once, so
@@ -307,7 +318,8 @@ final class KeptProofs {
             started()
             body = try await backend.cardPage(shortID: kept.shortID)
         } catch let failure as BackendFailure where failure.code == "proof_unknown" {
-            if generation == at, turn > answered, turn > answeredDisplay { forget() } else { acceptDisplay(.unavailable) }
+            if generation == at, turn > answered, turn > answeredDisplay { return forget() ? .gone : .failed }
+            acceptDisplay(.unavailable)
             return .gone
         } catch {
             acceptDisplay(.unavailable)
@@ -325,7 +337,8 @@ final class KeptProofs {
         }
         let card = kept.ordinal.map { ordinal in cards.first { $0.ordinal == ordinal } } ?? (cards.count == 1 ? cards.first : nil)
         guard let card else {
-            if generation == at, turn > answered, turn > answeredDisplay { forget() } else { acceptDisplay(.unavailable) }
+            if generation == at, turn > answered, turn > answeredDisplay { return forget() ? .gone : .failed }
+            acceptDisplay(.unavailable)
             return .gone
         }
         guard turn > answeredDisplay else { return .failed }
@@ -358,7 +371,10 @@ final class KeptProofs {
             now.cardImageOf = card.cardImageVersion
         }
         answered = turn
-        keep(now)
+        guard keep(now) else {
+            if answeredDisplay == turn { setDisplay(.unavailable) }
+            return .failed
+        }
         if answeredDisplay == turn { setDisplay(card.display) }
         return .kept
     }
@@ -398,16 +414,9 @@ final class KeptProofs {
         answeredDisplay = turn
         generation += 1
         setDisplay(card.display)
-        // A failed atomic replacement may have left the old file. A retry must
-        // write it even when the in-memory value already hides the name.
-        if proof == hidden {
-            store.save(hidden)
-        } else {
-            keep(hidden)
-        }
-        // Read back: only what the file holds counts. Not there, the old file
+        // Not in the file (a failed atomic replacement may have left the old one), the old file
         // goes, so that the app opened offline shows neither name nor image (#1305).
-        let saved = store.load() == hidden
+        let saved = keep(hidden)
         if !saved { store.forget() }
         cleanupPending = !saved
         return saved
