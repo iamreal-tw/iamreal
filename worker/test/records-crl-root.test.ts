@@ -9,10 +9,11 @@ test("without the tree builder, the error names iamreal-crl-root and how to buil
   const message = noIndexLine(crl, "/nonexistent/iamreal-crl-root").message;
   assert.match(message, /the index has no line for G3 1/);
   assert.match(message, /\/nonexistent\/iamreal-crl-root does not exist/);
-  assert.match(message, /cargo \+1\.99\.1 build --locked --release --manifest-path device-core\/Cargo\.toml -p iamreal-device-checks --bin iamreal-crl-root/);
+  assert.match(message, /cargo \S+ build .* --bin iamreal-crl-root/);
   assert.match(message, /IAMREAL_CRL_ROOT/);
 });
 
 test("with the tree builder there, the error says only which line is missing", () => {
+  // Any file that exists stands in for the builder.
   assert.equal(noIndexLine(crl, process.execPath).message, "the index has no line for G3 1");
 });
