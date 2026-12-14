@@ -58,9 +58,13 @@ function inlineCopy(line: string): Html {
 function renderTable(rows: string[]): Html {
   const cells = rows.map((row) => row.slice(1, -1).split("|").map((cell) => cell.trim()));
   const [head, , ...body] = cells;
+  // The specs table labels each row; the examples table has two equal columns.
+  const labelled = head![0] === "項目";
   return html`<table class="guideline-specs">
   <thead><tr>${head!.map((cell) => html`<th scope="col">${cell}</th>`)}</tr></thead>
-  <tbody>${body.map(([label, value]) => html`<tr><th scope="row">${label!}</th><td>${value!}</td></tr>`)}</tbody>
+  <tbody>${body.map(([first, second]) => labelled
+    ? html`<tr><th scope="row">${first!}</th><td>${second!}</td></tr>`
+    : html`<tr><td>${first!}</td><td>${second!}</td></tr>`)}</tbody>
 </table>`;
 }
 
