@@ -360,6 +360,9 @@ test("the page that submits a work is the copy file's, with the terms of design/
   assert.ok(textOf(page).includes(shown(copy.slice(1, -2))));
   assert.ok(textOf(confirmation).includes(shown(copy.slice(-2))));
   assert.equal([...page.matchAll(/<li>/g)].length, 8);
+  // The publication edition keeps the summary's points on endorsement and on uses the terms leave out, once each.
+  const published = textOf(submitPage(SETTING, work(), null, { owner: "alice", topics: originalTopics, publication: { paragraphs: TERMS, hash: "0".repeat(64) } }));
+  for (const point of copy.filter((line) => /^(他人選用|販售卡面)/.test(line))) assert.equal(published.split(point).length, 2, point);
   const terms = /^## 條款\n\n([\s\S]+?)\n\n## /m.exec(readFileSync(new URL("../../design/face-terms.md", import.meta.url), "utf8"))![1]!.split("\n\n");
   assert.deepEqual(TERMS, terms);
   assert.equal(TERMS_SHA256, createHash("sha256").update(terms.join("")).digest("hex"));
