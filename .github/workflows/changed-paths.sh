@@ -8,8 +8,7 @@
 # With no arguments, reads from the environment (the env of the changes job):
 #   EVENT_NAME          the event's name
 #   BASE_SHA, HEAD_SHA  on pull_request: the tip of the base branch and the
-#                       pull request's head; on merge_group: the base and
-#                       head of the whole merge group
+#                       pull request's head
 #   CHECKS              the names of what is decided, separated by spaces,
 #                       each of lowercase letters and `-`: the required
 #                       checks in checks.yml; in checks-ios.yml
@@ -19,19 +18,14 @@
 #                       in capitals, `-` as `_`): its list, patterns
 #                       separated by spaces: the lists of
 #                       worker/test/workflows.ts
-#   MERGE_GROUP_PATH_EXEMPTIONS  exact paths, separated by spaces, exempt from
-#                              the merge group's unknown-path fallback
 #   STUDIO_FILES, ADMIN_FILES  exact files eligible for the narrower suites
 #                              in checks.yml only (#1611)
 #   GITHUB_OUTPUT       where `<check>=true` or `<check>=false` is written
 #
 # On pull_request, diff BASE...HEAD to compare the PR's head with its merge
-# base, as GitHub's paths filter does. On merge_group, diff BASE..HEAD to
-# compare the two trees and include every PR in the group. A merge group
-# with any path outside all check lists and the explicit exemptions runs
-# every check. Only an entirely backoffice diff overrides the usual path
-# lists. Otherwise a check runs when a changed path matches its list.
-# Renames count under both names. Other events run every check.
+# base, as GitHub's paths filter does. Only an entirely backoffice diff
+# overrides the usual path lists. Renames count under both names.
+# Merge groups skip the heavy checks (#1652). Other events run them all.
 #
 # A pattern is matched against the whole path from the repository's root,
 # as a literal path, `<directory>/**`, `**/<basename>` or `**/*.go`.
@@ -118,13 +112,20 @@ for check in $checks; do
   esac
 done
 
-run_all() {
-  local check
+# Only PRs need a diff. The merge queue reports the same required jobs
+# via their existing skip conditions. Full verification runs on main.
+if [ "$EVENT_NAME" != pull_request ]; then
   for check in $checks; do
-    echo "$check=true" >> "$GITHUB_OUTPUT"
-    echo "$check: runs ($1)"
+    if [ "$EVENT_NAME" = merge_group ]; then
+      echo "$check=false" >> "$GITHUB_OUTPUT"
+      echo "$check: skipped (merge queue)"
+    else
+      echo "$check=true" >> "$GITHUB_OUTPUT"
+      echo "$check: runs ($EVENT_NAME: every check runs)"
+    fi
   done
-}
+  exit 0
+fi
 
 paths_env_name() {
   printf '%s_PATHS' "$1" | tr 'a-z-' 'A-Z_'
@@ -140,20 +141,11 @@ path_matches() {
   return 1
 }
 
-case "$EVENT_NAME" in
-  pull_request) range="${BASE_SHA:?}...${HEAD_SHA:?}" ;;
-  merge_group) range="${BASE_SHA:?}..${HEAD_SHA:?}" ;;
-  *)
-    run_all "$EVENT_NAME: every check runs"
-    exit 0
-    ;;
-esac
-
+range="${BASE_SHA:?}...${HEAD_SHA:?}"
 changed=$(mktemp)
 trap 'rm -f -- "$changed"' EXIT
 git diff --name-only --no-renames -z --end-of-options "$range" -- > "$changed"
 
-all_patterns=
 for check in $checks; do
   name=$(paths_env_name "$check")
   patterns=${!name-}
@@ -173,7 +165,6 @@ for check in $checks; do
       *[!A-Za-z0-9._/-]* | *//* | */./* | */../*) echo "$name: invalid path pattern: $pattern" >&2; exit 1 ;;
     esac
   done
-  all_patterns="$all_patterns $patterns"
 done
 
 in_list() {
@@ -217,19 +208,6 @@ if backoffice_only; then
     fi
   done
   exit 0
-fi
-
-if [ "$EVENT_NAME" = merge_group ]; then
-  while IFS= read -r -d '' file; do
-    for pattern in $all_patterns; do
-      if path_matches "$file" "$pattern"; then continue 2; fi
-    done
-    for ignored in ${MERGE_GROUP_PATH_EXEMPTIONS-}; do
-      if [ "$file" = "$ignored" ]; then continue 2; fi
-    done
-    run_all "unclassified merge group path: $(printf %s "$file" | tr -c '[:print:]' '?')"
-    exit 0
-  done < "$changed"
 fi
 
 for check in $checks; do
