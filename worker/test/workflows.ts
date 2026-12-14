@@ -1339,17 +1339,20 @@ const CHECK_SCRIPTS = [
   ".github/workflows/changed-paths.sh",
   ".github/workflows/cache-summary.py",
 ];
-/** Keep the existing shared inputs for Go, TypeScript and device-core. */
-const SHARED_PATHS: readonly string[] = [
-  ...CHECK_SCRIPTS,
-  "worker/test/workflows.ts",
-  "worker/test/workflows.test.ts",
+const INSTALL_PATHS = [
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
   "go.mod",
   "go.sum",
   "**/.gitattributes",
   ...ROOT_FILES_PATHS,
+];
+const GO_SHARED_PATHS = [...CHECK_SCRIPTS, ...INSTALL_PATHS];
+const TYPESCRIPT_AND_DEVICE_CORE_SHARED_PATHS = [
+  ...CHECK_SCRIPTS,
+  "worker/test/workflows.ts",
+  "worker/test/workflows.test.ts",
+  ...INSTALL_PATHS,
 ];
 /**
  * The go job: all Go files, every directory with a Go package, what their tests read
@@ -1359,7 +1362,7 @@ const SHARED_PATHS: readonly string[] = [
  * publication and redaction through the shared protocol code.
  */
 export const GO_PATHS: readonly string[] = [
-  ...SHARED_PATHS,
+  ...GO_SHARED_PATHS,
   "**/*.go",
   "**/go.mod",
   ".pnpmfile.js",
@@ -1453,7 +1456,7 @@ export const GO_PATHS: readonly string[] = [
  * and the example in docs/developers.md (test/display-stops.test.ts).
  */
 export const TYPESCRIPT_PATHS: readonly string[] = [
-  ...SHARED_PATHS,
+  ...TYPESCRIPT_AND_DEVICE_CORE_SHARED_PATHS,
   "**/*.go",
   "**/.npmrc",
   "**/.pnpmfile.cjs",
@@ -1484,7 +1487,7 @@ export const TYPESCRIPT_PATHS: readonly string[] = [
  * The device-core job: the Rust, circom witness build inputs, and files
  * that the tests read.
  */
-export const DEVICE_CORE_PATHS: readonly string[] = [...SHARED_PATHS, "device-core/**", "spec/**", "crl/testdata/**", "web/circuits/**", "verifier/vk/**", ".github/workflows/cache.yml", "circuits/card-proof/**", "circuits/sha256.sh", "circuits/download.sh", "android/install-ci-host-deps.sh", "verifier/spartan-verify/**", "rustfmt.toml", ".rustfmt.toml", "clippy.toml", ".clippy.toml", "web/scripts/build-wasm.sh"];
+export const DEVICE_CORE_PATHS: readonly string[] = [...TYPESCRIPT_AND_DEVICE_CORE_SHARED_PATHS, "device-core/**", "spec/**", "crl/testdata/**", "web/circuits/**", "verifier/vk/**", ".github/workflows/cache.yml", "circuits/card-proof/**", "circuits/sha256.sh", "circuits/download.sh", "android/install-ci-host-deps.sh", "verifier/spartan-verify/**", "rustfmt.toml", ".rustfmt.toml", "clippy.toml", ".clippy.toml", "web/scripts/build-wasm.sh"];
 export const ANDROID_FLOW_COPY: readonly string[] = ["design/copy/app.json", "design/copy/card-proof.json"];
 /** Inputs shared by the app build and the emulator flow. */
 const ANDROID_SOURCES = [
@@ -1591,7 +1594,8 @@ export function pathsProblems(lists: CheckLists, isDirectory: (path: string) => 
       if (!valid || p.split("/").some((part) => part === "." || part === "..")) problems.push(`${check}: invalid path pattern: ${p}`);
     }
     for (const p of list) if (!p.endsWith("/**") && isDirectory(p)) problems.push(`${check}: a directory without /**: ${p}`);
-    for (const p of check === "android" ? CHECK_SCRIPTS : SHARED_PATHS) if (!list.includes(p)) problems.push(`${check}: ${p} is not in the list`);
+    const required = check === "android" ? CHECK_SCRIPTS : check === "go" ? GO_SHARED_PATHS : TYPESCRIPT_AND_DEVICE_CORE_SHARED_PATHS;
+    for (const p of required) if (!list.includes(p)) problems.push(`${check}: ${p} is not in the list`);
   }
   return problems;
 }
