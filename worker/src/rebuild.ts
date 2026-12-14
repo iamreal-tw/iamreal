@@ -217,7 +217,7 @@ export function rebuildProgress(sql: SqlStorage): RebuildProgress | null {
   const row = stateRow(sql);
   if (row === null) return null;
   if (row.status !== "running" && row.status !== "swapped" && row.status !== "refused") throw new Error("rebuild_state: a status that is none");
-  // Checked against the fingerprint file as it is now: a date published since the swap, in its round or later, has its line.
+  // Checked against the fingerprint file as it is now: a date published since the swap, in the alarm round that swapped or a later one, has its line.
   const files = row.status === "swapped" ? sql.exec<{ key: string; date: string }>("SELECT key, date FROM unmatched_snapshots WHERE date NOT IN (SELECT date FROM published WHERE in_bucket = 1) ORDER BY key").toArray() : [];
   return { token: row.token, status: row.status, records: row.records, reason: row.reason, ...(files.length ? { unmatchedFiles: files } : {}) };
 }

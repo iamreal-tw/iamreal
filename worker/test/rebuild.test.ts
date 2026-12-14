@@ -684,27 +684,27 @@ test("a dated file whose date has its fingerprint line by the time the list is s
   };
   const stale = ["proof-log/card-state/2026-11-20.jsonl", "summary/2026-11-20.jsonl"];
   const dayOfSwap = ["proof-log/card-state/2026-11-22.jsonl", "summary/2026-11-22.jsonl"];
-  for (const planted of [[...stale, ...dayOfSwap], dayOfSwap]) {
+  const cases = [
+    { name: "a date without its line stays listed", planted: [...stale, ...dayOfSwap], stillListed: stale },
+    { name: "every date has its line, no list", planted: dayOfSwap, stillListed: [] },
+  ];
+  for (const [i, { name, planted, stillListed }] of cases.entries()) {
     await freshProofLog(worker);
     await worker.proofLog.holdAlarm(true);
     await fillTo(await publishG3(worker), 1);
     await midnight("2026-11-21");
     for (const key of planted) await worker.putFile(key, "unverified snapshot\n");
-    await worker.switchProofLog({ PROOF_LOG_KIND: "test", PROOF_LOG_OBJECT_NAME: `test-unmatched-${planted.length}` });
+    await worker.switchProofLog({ PROOF_LOG_KIND: "test", PROOF_LOG_OBJECT_NAME: `test-unmatched-${i}` });
     await worker.setClock(tw("2026-11-22", "00:00:10"));
-    await begin(`unmatched-then-published-${planted.length}`);
-    assert.equal((await rebuildToItsEnd()).status, "swapped");
+    await begin(`unmatched-then-published-${i}`);
+    assert.equal((await rebuildToItsEnd()).status, "swapped", name);
     const fingerprints = new TextDecoder().decode((await worker.files("proof-log/fingerprints.jsonl"))[0]!.bytes);
-    assert.ok(fingerprints.includes('"date":"2026-11-22"'), "the date changed in the round that swapped");
+    assert.ok(fingerprints.includes('"date":"2026-11-22"'), `${name}: the date changed in the round that swapped`);
     const { api, page } = await listed();
-    for (const key of dayOfSwap) assert.ok(!page.includes(key), key);
-    if (planted.length === dayOfSwap.length) {
-      assert.equal(api, undefined);
-      assert.ok(!page.includes("對應指紋"), "no list when every date has its line");
-    } else {
-      assert.deepEqual(api, stale.map(key => ({ key, date: "2026-11-20" })));
-      for (const key of stale) assert.ok(page.includes(key), key);
-    }
+    assert.deepEqual(api, stillListed.length ? stillListed.map(key => ({ key, date: "2026-11-20" })) : undefined, name);
+    assert.deepEqual(page.match(/(?<=<code>)[^<]*\.jsonl(?=<\/code>)/g) ?? [], stillListed, name);
+    // Showing the list leaves the files as they are.
+    for (const key of stale.filter(key => planted.includes(key))) assert.equal(new TextDecoder().decode((await worker.files(key))[0]!.bytes), "unverified snapshot\n", key);
   }
 });
 
