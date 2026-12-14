@@ -1830,7 +1830,7 @@ export function startApp(o: AppOptions): void {
    */
   function thumb(st: Faces, f: FaceItem, onPick: (code: string) => void, inUse = false): ReactNode {
     return (
-      <button key={f.code} type="button" className="face-thumb" data-face={f.code} aria-label={inUse ? `${f.name} ${COPY.faces.in_use}` : f.name} aria-pressed={String(f.code === st.choosing.shown) as "true" | "false"} onClick={() => onPick(f.code)}>
+      <button key={f.code} type="button" className="face-thumb" data-face={f.code} aria-label={inUse ? `${f.name} ${COPY.faces.in_use}` : f.name} aria-pressed={f.code === st.choosing.shown} onClick={() => onPick(f.code)}>
         <img
           src={f.thumbnail}
           alt=""
@@ -2201,7 +2201,7 @@ export function startApp(o: AppOptions): void {
                 type="button"
                 className="face-tab"
                 data-category={c.code}
-                aria-pressed={String(c === shown) as "true" | "false"}
+                aria-pressed={c === shown}
                 onClick={() => {
                   category = i;
                   draw();

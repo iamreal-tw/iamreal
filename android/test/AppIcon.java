@@ -127,7 +127,7 @@ public class AppIcon {
     }
 
     /**
-     * The mark in its 64 by 64 units, as web/src/ui/logo.ts draws it (ios/App/Mark.swift and the Android app's
+     * The mark in its 64 by 64 units, as web/src/ui/logo.tsx draws it (ios/App/Mark.swift and the Android app's
      * drawables draw the same): a card in the cardholder's red, turned -9° about (27, 39), with a chip in the page's
      * white; the island in ink, scaled 0.97 and moved (31.5, 3), over its outline in the page's white, 2.6 wide with
      * round joins. Only two things are read from launcher_mark.xml: the island's outline, and the scale and the move

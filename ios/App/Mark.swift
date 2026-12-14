@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The mark: a card set at a slant, the island standing up from behind it.
-/// The same drawing as web/src/ui/logo.ts, 64 × 64 units: the card in the
+/// The same drawing as web/src/ui/logo.tsx, 64 × 64 units: the card in the
 /// cardholder's red with a chip in the page's white, the island in ink with
 /// an outline in the page's white. The outline of the main island is from
 /// Natural Earth's public-domain map data (1:50m), as the page has it. It
@@ -33,7 +33,7 @@ struct Mark: View {
         .accessibilityHidden(true)
     }
 
-    /// The main island, as web/src/ui/logo.ts writes it.
+    /// The main island, as web/src/ui/logo.tsx writes it.
     static let taiwan: Path = path(
         "M14.84 45.97 L13.85 48.00 L13.07 50.14 L12.75 52.17 L12.77 54.25 L12.55 56.14 L12.16 58.00 L10.62 57.46 L9.79 56.13 L9.59 53.94 " +
         "L8.48 51.29 L8.06 50.54 L6.45 49.06 L4.99 48.32 L3.86 47.23 L4.01 47.32 L3.18 45.85 L2.54 44.28 L1.23 39.83 L0.78 38.76 L0.17 37.78 " +

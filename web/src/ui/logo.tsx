@@ -17,10 +17,9 @@ const TAIWAN =
  * stands up (step 6); style.css plays it unless the reader prefers reduced
  * motion.
  */
-export function Logo({ animated, className }: { animated?: boolean; className?: string }): ReactNode {
-  const classes = ["logo", animated ? "logo-animated" : "", className ?? ""].filter(Boolean).join(" ");
+export function Logo({ animated }: { animated?: boolean }): ReactNode {
   return (
-    <svg viewBox="0 0 64 64" aria-hidden="true" focusable="false" className={classes}>
+    <svg viewBox="0 0 64 64" aria-hidden="true" focusable="false" className={animated ? "logo logo-animated" : "logo"}>
       <g className="logo-card">
         <g transform="rotate(-9 27 39)">
           <rect x="3" y="24" width="46" height="30" rx="5.5" className="logo-card-body" />

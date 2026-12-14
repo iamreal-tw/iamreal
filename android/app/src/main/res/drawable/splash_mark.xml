@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The mark (web/src/ui/logo.ts, its 64 x 64 units) for the system's own
+<!-- The mark (web/src/ui/logo.tsx, its 64 x 64 units) for the system's own
      splash, Android 12 on (values-v31/styles.xml). The system draws the icon
      288dp large: the mark is 112dp of it in the middle, as large as on the
      app's own splash that follows (ui/Splash.kt), so the one gives way to the
