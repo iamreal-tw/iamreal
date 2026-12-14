@@ -369,7 +369,7 @@ form as a proof log line: this template, followed by one `LF`.
 | Field | Format |
 |---|---|
 | `date` | The date in Taiwan on which the line was written, `YYYY-MM-DD` |
-| `count` | The number of records at that moment: `0`, or a decimal integer without leading zeros |
+| `count` | The number of records at that moment: `0`, or a decimal integer without leading zeros, at most `9007199254740991` (2^53 − 1, the largest `seq`) |
 | `fingerprint` | `fingerprint(count)`, 64 lowercase hex digits; 64 zeros for `count` `0` |
 | `redactions` | Number of redaction lines fixed at publication. A nonnegative integer without leading zeros, never decreasing |
 | `redactions_hash` | SHA-256 of the first N lines including their LF bytes, in lowercase hex. At zero, the digest of empty input, `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
