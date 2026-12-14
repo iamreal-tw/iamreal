@@ -4,14 +4,16 @@
 // it has the mark and the date above it (design/copy/test-site.md: a link
 // that stopped working after the proof log was cleared lands here). Nothing of
 // the address is written back.
-import { html } from "./html.ts";
 import type { Document } from "./layout.ts";
+import { fromReact } from "./react.ts";
 
-export function notFoundPage(): Document {
-  const content = html`<section class="missing">
-<h1 class="title">找不到這一頁</h1>
-<p>這個網址沒有對到任何頁面。請確認網址有沒有抄錯。</p>
-<p><a href="/">回到首頁</a></p>
-</section>`;
+export async function notFoundPage(): Promise<Document> {
+  const content = await fromReact(
+    <section className="missing">
+      <h1 className="title">找不到這一頁</h1>
+      <p>這個網址沒有對到任何頁面。請確認網址有沒有抄錯。</p>
+      <p><a href="/">回到首頁</a></p>
+    </section>,
+  );
   return { title: "找不到這一頁", kind: "not-found", content };
 }

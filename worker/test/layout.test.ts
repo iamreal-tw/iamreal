@@ -36,7 +36,7 @@ test("the code that runs in the Worker imports its own files, protocol/, the fac
           dir === "src"
             ? /^\.\/((pages|admin)\/)?[a-z0-9-]+\.tsx?$/
             : dir === "src/pages"
-              ? file === "privacy.ts"
+              ? file === "privacy.tsx"
                 ? /^\.\/(privacy\/)?[a-z0-9-]+\.ts$/
                 : /^\.\.?\/[a-z0-9-]+\.tsx?$/
               : dir === "src/pages/privacy"

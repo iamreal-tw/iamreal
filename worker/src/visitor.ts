@@ -68,7 +68,7 @@ import { accountPage, notAName } from "./pages/account.tsx";
 import { accountOwnerSettingsPage } from "./pages/account-owner-settings.ts";
 import { checkPage } from "./pages/check.ts";
 import { designerPage } from "./pages/designer.ts";
-import { LLMS_TXT, developersPage } from "./pages/developers.ts";
+import { LLMS_TXT, developersPage } from "./pages/developers.tsx";
 import { type ExampleFaces, exampleFaces } from "./pages/example-faces.ts";
 import { facePage } from "./pages/face.ts";
 import { type FaqSite, faqPage } from "./pages/faq.ts";
@@ -77,10 +77,10 @@ import { hangPage, hangWithout } from "./pages/hang.ts";
 import { homePage } from "./pages/home.ts";
 import { type Document, type Site, layout } from "./pages/layout.ts";
 import { OWNER_SETTINGS_SUFFIX, ownerSettingsPath } from "./pages/display-stops.ts";
-import { notFoundPage } from "./pages/not-found.ts";
-import { preparePage } from "./pages/prepare.ts";
-import { termsPage } from "./pages/terms.ts";
-import { privacyPage } from "./pages/privacy.ts";
+import { notFoundPage } from "./pages/not-found.tsx";
+import { preparePage } from "./pages/prepare.tsx";
+import { termsPage } from "./pages/terms.tsx";
+import { privacyPage } from "./pages/privacy.tsx";
 import { type CardFaces, facesOfCards, withPicture } from "./card-faces.ts";
 import { FACE_CACHE, FACE_IMAGE_DIR, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, THUMBNAIL_WIDTH, isFaceCode } from "./face-list.ts";
 import { localCache, removeFromLocalCache } from "./local-cache.ts";
@@ -95,7 +95,7 @@ import { verifyPage } from "./pages/verify.ts";
 import { howPage } from "./pages/how.ts";
 import { whyPage } from "./pages/why.ts";
 import { OTHER_SCHEMA } from "./proof-log.ts";
-import { busyPage, tooManyRequestsPage } from "./pages/too-many-requests.ts";
+import { busyPage, tooManyRequestsPage } from "./pages/too-many-requests.tsx";
 import { RETRY_AFTER_SECONDS, isOverloaded, withinLimit } from "./rate-limit.ts";
 import { proofLogSettingsOf } from "./settings.ts";
 import { finishVisitorPage, readVisitorCache, visitorCache, visitorPageKey } from "./visitor-cache.ts";
@@ -207,11 +207,11 @@ const text = (status: number, body: string): Answer => ({ status, headers: { "Co
  * page of a card) loads the counts' script; one that says a thing is not
  * there does not.
  */
-function page(site: Site, status: number, document: Document, counted?: Document["count"]): Answer {
+async function page(site: Site, status: number, document: Document, counted?: Document["count"]): Promise<Answer> {
   const d: Document = counted === undefined ? document : { ...document, count: counted };
   let body: string;
   try {
-    body = layout(site, d);
+    body = await layout(site, d);
   } catch (e) {
     throw new Internal("render", e);
   }
@@ -238,7 +238,7 @@ async function facesOfExamples(parts: VisitorParts, kind: Kind): Promise<Example
 async function home(site: Site, parts: VisitorParts): Promise<Answer> {
   const [numbers, faces] = await Promise.all([ask(() => parts.pageData.counts(PLATFORM)), facesOfExamples(parts, "home")]);
   try {
-    const answer = page(site, 200, homePage(site, numbers, faces ?? exampleFaces(null)), { page: "home" });
+    const answer = await page(site, 200, homePage(site, numbers, faces ?? exampleFaces(null)), { page: "home" });
     return faces === null ? withoutCache(answer) : answer;
   } catch (e) {
     throw e instanceof Internal ? e : new Internal("render", e);
@@ -271,7 +271,7 @@ async function card(site: Site, parts: VisitorParts, pathname: string): Promise<
   const typed = typedAfter(pathname, "/p/");
   const short = readShortIdInUrl(typed);
   if (short !== null && short !== typed) return redirect(301, `/p/${short}`);
-  if (short === null) return withoutCache(page(site, 404, proofMissing(site, typed)));
+  if (short === null) return withoutCache(await page(site, 404, proofMissing(site, typed)));
   const found = await ask(() => parts.pageData.cards(short));
   if (found.cards.length === 0) return page(site, 404, proofMissing(site, typed));
   const faces = await drawnFaces(parts, found.cards);
@@ -300,13 +300,13 @@ async function card(site: Site, parts: VisitorParts, pathname: string): Promise<
 async function cardImage(site: Site, parts: VisitorParts, url: URL): Promise<Answer> {
   const typed = typedAfter(url.pathname, "/p/").slice(0, -"/card.png".length);
   const short = readShortIdInUrl(typed);
-  if (short === null || short !== typed) return page(site, 404, notFoundPage());
+  if (short === null || short !== typed) return page(site, 404, await notFoundPage());
   const found = await ask(() => parts.pageData.cards(short));
   const headers = { "Content-Type": "image/png", "Cache-Control": PROOF_LOG_PAGE_CACHE };
   const faces = await drawnFaces(parts, found.cards);
   try {
     const image = cardImageOf(found, faces);
-    if (image === null) return page(site, 404, notFoundPage());
+    if (image === null) return page(site, 404, await notFoundPage());
     const now = await cardImageVersion(image);
     if (url.searchParams.get("v") !== now) return { status: 302, headers: { Location: cardImagePath(short, now), "Cache-Control": PROOF_LOG_PAGE_CACHE }, body: null };
     // Kept by the address with the version only: another query is the same image.
@@ -319,14 +319,14 @@ async function cardImage(site: Site, parts: VisitorParts, url: URL): Promise<Ans
 /** The page of a face, including a face that has been unlisted. */
 async function oneFace(site: Site, parts: VisitorParts, pathname: string, userAgent: string, env: Env): Promise<Answer> {
   const code = pathname.slice("/faces/".length);
-  if (!isFaceCode(code)) return page(site, 404, notFoundPage());
+  if (!isFaceCode(code)) return page(site, 404, await notFoundPage());
   const now = await parts.faces.now().catch((e: unknown) => { throw new Internal("faces", e); });
   const face = now.faces.find((item) => item.code === code);
-  if (face === undefined) return page(site, 404, notFoundPage());
+  if (face === undefined) return page(site, 404, await notFoundPage());
   // An iPod can mention "iPhone OS" without being an iPhone.
   const showStores = /\b(?:Android\b|iPhone\b(?! OS\b))/.test(userAgent);
   const appHost = showStores ? configuredAppDomainHost(env) : null;
-  const answer = page(site, 200, facePage(face, now.faces, showStores, appHost), { page: "face" });
+  const answer = await page(site, 200, facePage(face, now.faces, showStores, appHost), { page: "face" });
   if (face.unlistedAt !== null) return withoutCache(answer);
   // The links vary by device, so this response is not cacheable.
   return withoutCache({ ...answer, headers: { ...answer.headers, Vary: "User-Agent" } });
@@ -334,10 +334,10 @@ async function oneFace(site: Site, parts: VisitorParts, pathname: string, userAg
 
 async function oneDesigner(site: Site, parts: VisitorParts, pathname: string): Promise<Answer> {
   const designer = pathname.slice("/designers/".length);
-  if (!isDesigner(designer)) return page(site, 404, notFoundPage());
+  if (!isDesigner(designer)) return page(site, 404, await notFoundPage());
   const works = await parts.faces.designerWorks(designer).catch((e: unknown) => { throw new Internal("faces", e); });
-  if (works === null) return withoutCache(page(site, 404, notFoundPage()));
-  return withoutCache(page(site, 200, designerPage(works), { page: "designer" }));
+  if (works === null) return withoutCache(await page(site, 404, await notFoundPage()));
+  return withoutCache(await page(site, 200, designerPage(works), { page: "designer" }));
 }
 
 /**
@@ -356,7 +356,7 @@ async function facePicture(site: Site, parts: VisitorParts, pathname: string): P
   } catch (e) {
     throw new Internal("faces", e);
   }
-  if (copy === null) return page(site, 404, notFoundPage());
+  if (copy === null) return page(site, 404, await notFoundPage());
   return { status: 200, headers: { "Content-Type": "image/png", "Cache-Control": FACE_CACHE }, body: copy };
 }
 
@@ -375,7 +375,7 @@ async function drawnFromCopy(site: Site, parts: VisitorParts, url: URL, path: Re
   const key = `${url.origin}${url.pathname}`;
   if (!listed) {
     await removeFromLocalCache(key);
-    return page(site, 404, notFoundPage());
+    return page(site, 404, await notFoundPage());
   }
   const kept = await keptPng(key, { "Content-Type": "image/png", "Cache-Control": FACE_CACHE }, async () => {
     let copy;
@@ -391,7 +391,7 @@ async function drawnFromCopy(site: Site, parts: VisitorParts, url: URL, path: Re
       throw new Internal("render", e);
     }
   });
-  return kept ?? page(site, 404, notFoundPage());
+  return kept ?? await page(site, 404, await notFoundPage());
 }
 
 /**
@@ -430,7 +430,7 @@ async function threadsAccount(site: Site, parts: VisitorParts, pathname: string)
   const accountPath = threadsLookupPath(pathname);
   const settings = accountPath !== pathname;
   const rest = typedAfter(accountPath, "/threads/");
-  if (!rest.startsWith("@")) return page(site, 404, notFoundPage());
+  if (!rest.startsWith("@")) return page(site, 404, await notFoundPage());
   const typed = rest.slice(1);
   const name = lowerAscii(typed);
   if (!isThreadsUsername(name)) return page(site, 404, await notAName());
@@ -535,7 +535,7 @@ export async function visitor(request: Request, env: Env, parts: VisitorParts): 
     // Every page that reaches the Worker is counted, the ones that ask the proof log's object nothing too
     // (ADR-0026): before the object is asked. The page that says so is not kept by any cache.
     else if (!(await withinLimit(env, "pages", request))) {
-      const told = page(site, 429, tooManyRequestsPage());
+      const told = await page(site, 429, await tooManyRequestsPage());
       answer = { ...told, headers: { ...told.headers, "Cache-Control": "no-store", "Retry-After": String(RETRY_AFTER_SECONDS) } };
     } else {
       if (canSharePage(kind, url)) {
@@ -556,7 +556,7 @@ export async function visitor(request: Request, env: Env, parts: VisitorParts): 
     if (site !== null && isOverloaded(cause)) {
       // The proof log's object is overloaded (ADR-0026): the page of too many people, not kept by any cache.
       console.error(JSON.stringify({ event: "proof_log_overloaded", page: kind }));
-      const told = page(site, 503, busyPage());
+      const told = await page(site, 503, await busyPage());
       answer = { ...told, headers: { ...told.headers, "Cache-Control": "no-store", "Retry-After": String(RETRY_AFTER_SECONDS) } };
     } else {
       console.error(JSON.stringify({ event: "internal_error", page: kind, where: e instanceof Internal ? e.where : "render", error: cause instanceof Error ? cause.name : "unknown" }));
@@ -595,15 +595,15 @@ async function visitorPage(url: URL, kind: Kind, site: Site, faqSite: FaqSite, p
   if (kind === "faq") return page(site, 200, faqPage(faqSite), { page: kind });
   if (kind === "verify") return page(site, 200, verifyPage(), { page: kind });
   if (kind === "check") return page(site, 200, checkPage(site), { page: kind });
-  if (kind === "prepare") return page(site, 200, preparePage(), { page: kind });
-  if (kind === "terms") return page(site, 200, termsPage(), { page: kind });
-  if (kind === "privacy") return page(site, 200, privacyPage(), { page: kind });
-  if (kind === "developers") return page(site, 200, developersPage(), { page: kind });
+  if (kind === "prepare") return page(site, 200, await preparePage(), { page: kind });
+  if (kind === "terms") return page(site, 200, await termsPage(), { page: kind });
+  if (kind === "privacy") return page(site, 200, await privacyPage(), { page: kind });
+  if (kind === "developers") return page(site, 200, await developersPage(), { page: kind });
   if (kind === "why") return page(site, 200, whyPage(await facesOfExamples(parts, kind) ?? exampleFaces(null)), { page: kind });
   if (kind === "how") return page(site, 200, howPage(), { page: kind });
   // Plain text, the same on every site; kept by a cache as long as a page.
   if (kind === "llms_txt") return { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": PROOF_LOG_PAGE_CACHE }, body: LLMS_TXT };
   // Not counted: how often the feedback page is opened is not among the things counted (#608, "Out of Scope").
   if (kind === "feedback") return page(site, 200, feedbackPage());
-  return page(site, 404, notFoundPage());
+  return page(site, 404, await notFoundPage());
 }
