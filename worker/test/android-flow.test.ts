@@ -1,5 +1,4 @@
-// android-flow.yml (#911): that what the maintainer's computer asks GitHub
-// for (.github/full-flow/full-flow.ts) is this workflow, that the parts it
+// android-flow.yml (#911): that the parts it
 // runs at the same time are the whole flow (android/test/parts.ts, #1034) and
 // one that is missing fails it, that a pull request
 // that changes what starts the flow, or the copy the app carries, runs it, and android-flow.sh, run as the
@@ -9,11 +8,11 @@
 // The workflow's jobs are checked by test/workflows.test.ts.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
-import { ANDROID_WORKFLOW, steps } from "../../.github/full-flow/full-flow.ts";
+import { steps } from "../../.github/full-flow/full-flow.ts";
 import { Emulator } from "../../android/test/emulator.ts";
 import { type Done, NO_RECORD_PARTS, OWN, PARTS, SECTIONS, type Section, type SectionName, plan, wrongWithAll } from "../../android/test/parts.ts";
 import { WORKER_DIR } from "./build.ts";
@@ -54,11 +53,6 @@ exit 1
   if (response.status === "rejected") throw response.reason;
   if (reply.status === "rejected") throw reply.reason;
   assert.equal(reply.value, "ready\n");
-});
-
-test("the workflow whose runs full-flow.ts asks for is android-flow.yml, and it is there", () => {
-  assert.equal(ANDROID_WORKFLOW, `.github/workflows/${ANDROID_FLOW_WORKFLOW}`);
-  assert.ok(existsSync(join(REPO, ANDROID_WORKFLOW)));
 });
 
 test("candidate Android runs have their own group and verify S in every checkout", () => {

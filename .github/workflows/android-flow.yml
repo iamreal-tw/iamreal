@@ -16,20 +16,10 @@
 # On a pull request that changes the app, the core it links, the test or
 # what starts it (ANDROID_FLOW_PATHS of worker/test/workflows.ts). It is no
 # required check, and does not run in the merge queue.
-# On main after every merge, whatever it changed: the maintainer's computer
-# reads that run's result and, with the iPhone's flow, which it runs itself,
-# writes the commit status "full-flow" that the four uploads ask for
-# (.github/full-flow/README.md). Only a run that a push to main started
-# counts there; nothing here writes a status, and this job could not.
-#
-# Only the serialized candidate calls this workflow with a pinned SHA
-# (#1600). Its jobs belong to the caller's run and do not count for
-# full-flow. Keep its queue and its part reports separate from main.
-#
-# On main a run is never cancelled by a later one, and of those that wait
-# GitHub keeps the latest (the concurrency group): merges that follow each
-# other closely leave commits whose run is cancelled, and those have no
-# full-flow.
+# The formal main round calls this workflow with a pinned SHA. Its jobs
+# belong to the caller's run. Only the complete round, together with local
+# iOS, can qualify a commit for app upload (.github/full-flow/README.md).
+# A standalone Android run never grants that status.
 #
 # The same rules as checks.yml: triggered by pull_request, never
 # pull_request_target; its token can only read; no secret; caches can only be

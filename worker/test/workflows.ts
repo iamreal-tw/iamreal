@@ -2067,7 +2067,7 @@ function levelTwoProblems(f: string, doc: YamlMap, checkPaths: CheckLists): stri
     }
     if (f === ANDROID_FLOW_WORKFLOW) {
       if (isMap(push) && push.paths !== undefined) p("paths on push, so that a commit of main has no run");
-      else if (!same(push, { branches: ["main"] })) p("full-flow needs every push to main");
+      else if (!same(push, { branches: ["main"] })) p("expected the native Android push on main");
     }
   }
   const lists = f === CHECKS_WORKFLOW ? checkPaths : CHANGES_LISTS[f];

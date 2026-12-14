@@ -39,14 +39,12 @@ def outputs(values):
 def keys(ndk):
     common = [
         platform.system().encode(), platform.machine().encode(),
-        (ndk / "source.properties").read_bytes(), b"api29",
+        # Gradle selects the API and NDK. build-native.sh fixes the command
+        # and environment of the two archives for all three workflows.
+        (ndk / "source.properties").read_bytes(),
         (ROOT / "android/build-native.sh").read_bytes(),
         (ROOT / "android/app/build.gradle.kts").read_bytes(),
         (ROOT / "android/install-ci-host-deps.sh").read_bytes(),
-        (ROOT / ".github/workflows/checks.yml").read_bytes(),
-        (ROOT / ".github/workflows/android-flow.yml").read_bytes(),
-        (ROOT / ".github/workflows/cache.yml").read_bytes(),
-        (ROOT / ".github/workflows/gradle-retry.sh").read_bytes(),
         Path(__file__).read_bytes(),
         (ROOT / "circuits/sha256.sh").read_bytes(),
         (NATIVE / "build.sh").read_bytes(),

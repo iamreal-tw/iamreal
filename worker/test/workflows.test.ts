@@ -478,7 +478,7 @@ Object.assign(CHANGES, {
 const F = "android-flow.yml";
 const FLOW_PUSH = "  push:\n    branches:\n      - main\n";
 Object.assign(CHANGES, {
-  "android-flow 1 without the push full-flow reads": [replace(F, FLOW_PUSH, "")],
+  "android-flow 1 without its native push": [replace(F, FLOW_PUSH, "")],
   "android-flow 2 on a different branch": [replace(F, FLOW_PUSH, FLOW_PUSH.replace("main", "candidate"))],
   "android-flow 3 on main only when some paths change, so that a commit there has no result": [replace(F, FLOW_PUSH, `${FLOW_PUSH}    paths:\n      - android/**\n`)],
   "android-flow 4 on pull_request_target": [replace(F, "  pull_request:\n", "  pull_request_target:\n")],
@@ -1776,15 +1776,15 @@ test("only the Android build jobs use the native input caches, and only cache-an
   }
 });
 
-test("Android native cache keys track shared workflow inputs and local witness headers (#1379)", (t) => {
+test("Android native keys follow the build inputs, independent of workflow edits (#1658)", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "iamreal-android-native-keys-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const workflowInputs = ["checks.yml", "android-flow.yml", "cache.yml", "gradle-retry.sh"]
+  const workflows = ["checks.yml", "android-flow.yml", "cache.yml", "gradle-retry.sh"]
     .map((name) => `.github/workflows/${name}`);
   const inputs = [
     "android/native-cache.py", "android/build-native.sh", "android/app/build.gradle.kts",
     "android/install-ci-host-deps.sh", "circuits/sha256.sh", "circuits/card-proof/witness-cpp.sha256",
-    "device-core/prover/native", ...workflowInputs,
+    "device-core/prover/native", ...workflows,
   ];
   for (const input of inputs) {
     const destination = join(dir, input);
@@ -1801,7 +1801,12 @@ test("Android native cache keys track shared workflow inputs and local witness h
   };
   const before = keys();
   assert.deepEqual(Object.keys(before), ["gmp-arm64-v8a", "witness-arm64-v8a", "gmp-x86_64", "witness-x86_64"]);
-  for (const input of workflowInputs) {
+  for (const input of workflows) {
+    writeFileSync(join(dir, input), "# Unrelated CI change\n", { flag: "a" });
+    assert.deepEqual(keys(), before, input);
+  }
+  for (const input of ["android/build-native.sh", "android/app/build.gradle.kts", "android/install-ci-host-deps.sh",
+    "ndk/source.properties", "device-core/prover/native/build-gmp.sh"]) {
     const file = join(dir, input);
     const original = readFileSync(file, "utf8");
     writeFileSync(file, original + "\n# Changed build environment\n");
@@ -1820,7 +1825,7 @@ test("Android native cache keys track shared workflow inputs and local witness h
   }
 });
 
-test("Android native builds bypass reading and staging caches when the Gradle step sets CFLAGS (#1379)", (t) => {
+test("Android native cache builds isolate the environment and bypass the cache for explicit flags (#1379, #1658)", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "iamreal-android-native-env-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const script = "android/build-native.sh";
@@ -1836,6 +1841,8 @@ test("Android native builds bypass reading and staging caches when the Gradle st
   write(join(dir, "device-core/prover/native/build.sh"), [
     "#!/bin/sh",
     "set -eu",
+    'printf "GMP source: %s\\n" "${GMP_SOURCE_ARCHIVE-unset}"',
+    'printf "Inherited: %s\\n" "${CI_PROBE-unset}"',
     'printf "GMP input: %s\\n" "${IAMREAL_PREBUILT_GMP_DIR:-}"',
     'printf "Witness input: %s\\n" "${IAMREAL_PREBUILT_WITNESS:-}"',
     'mkdir "$2"',
@@ -1855,20 +1862,27 @@ test("Android native builds bypass reading and staging caches when the Gradle st
   const run = (env: Record<string, string>) => execFileSync("sh", [script, "arm64-v8a", "29", "output"], {
     cwd: dir,
     encoding: "utf8",
-    env: { PATH: join(dir, "bin") + ":" + (process.env.PATH ?? ""), ANDROID_NDK_ROOT: ndk, ...env },
+    env: { PATH: join(dir, "bin") + ":" + (process.env.PATH ?? ""), ANDROID_NDK_ROOT: ndk, CI_PROBE: "outer", ...env },
   });
   const cold = run({});
+  assert.match(cold, /^Inherited: outer$/m);
   assert.match(cold, /^GMP input: $/m);
   assert.match(cold, /^Witness input: $/m);
   assert.match(cold, /^Cargo tools: unset,unset,unset,unset$/m);
   const cacheEnv = { IAMREAL_ANDROID_NATIVE_INPUTS: prepared, IAMREAL_ANDROID_NATIVE_CACHE_STAGE: join(dir, "stage") };
+  const writer = run({ IAMREAL_ANDROID_NATIVE_CACHE_STAGE: join(dir, "stage"), GMP_SOURCE_ARCHIVE: "local.tar.xz" });
+  assert.match(writer, /^GMP source: local.tar.xz$/m);
+  assert.match(writer, /^Inherited: unset$/m);
+  assert.match(writer, /^Staged inputs$/m);
   const warm = run(cacheEnv);
+  assert.match(warm, /^Inherited: unset$/m);
   assert.ok(warm.includes(`GMP input: ${join(prepared, "arm64-v8a/gmp")}`));
   assert.ok(warm.includes(`Witness input: ${join(prepared, "arm64-v8a/witness/libiamreal_witness.a")}`));
   assert.match(warm, /^Staged inputs$/m);
   for (const CFLAGS of ["-O0", ""]) {
     const output = run({ ...cacheEnv, CFLAGS });
     assert.match(output, /bypassing the native cache because CFLAGS is set/);
+    assert.match(output, /^Inherited: outer$/m);
     assert.match(output, /^GMP input: $/m);
     assert.match(output, /^Witness input: $/m);
     assert.doesNotMatch(output, /^Staged inputs$/m);
