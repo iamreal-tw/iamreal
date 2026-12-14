@@ -1395,7 +1395,11 @@ describe("the pages of faces", () => {
   const listFile = async (): Promise<string> => new TextDecoder().decode((await worker.files(FACES_KEY))[0]?.bytes ?? new Uint8Array());
   before(() => readyFaces("GET /admin/faces"));
 
-  test("checking an official face previews it without publishing, and confirmation binds the checked fields", async () => {
+  test("checking an official face previews it without publishing, and confirmation binds the checked fields", async (t) => {
+    // The proof log's daily run writes to the bucket by itself when its alarm rings: held for the test, after the run that is due, nothing the proof log writes changes the snapshots (#1741).
+    await worker.proofLog.holdAlarm(true);
+    t.after(() => worker.proofLog.holdAlarm(false));
+    await worker.proofLog.runAlarm();
     const before = await dataFiles();
     const check = await list({ code: "", name: "預覽卡面" });
     assert.equal(check.status, 200);
