@@ -65,14 +65,14 @@ import { isDesigner } from "./generated-id.ts";
 import { EVERY_RESPONSE, PROOF_LOG_PAGE_CACHE, SCRIPT_PAGE_HEADERS, TEST_SITE_HEADERS, VISITOR_HEADERS } from "./headers.ts";
 import type { PageData } from "./page-data.ts";
 import { accountPage, notAName } from "./pages/account.tsx";
-import { accountOwnerSettingsPage } from "./pages/account-owner-settings.ts";
+import { accountOwnerSettingsPage } from "./pages/account-owner-settings.tsx";
 import { checkPage } from "./pages/check.tsx";
-import { designerPage } from "./pages/designer.ts";
+import { designerPage } from "./pages/designer.tsx";
 import { LLMS_TXT, developersPage } from "./pages/developers.tsx";
 import { type ExampleFaces, exampleFaces } from "./pages/example-faces.ts";
-import { facePage } from "./pages/face.ts";
+import { facePage } from "./pages/face-page.tsx";
 import { type FaqSite, faqPage } from "./pages/faq.tsx";
-import { feedbackPage } from "./pages/feedback.ts";
+import { feedbackPage } from "./pages/feedback.tsx";
 import { hangPage, hangWithout } from "./pages/hang.tsx";
 import { homePage } from "./pages/home.tsx";
 import type { Document, Site } from "./pages/layout.ts";
@@ -328,7 +328,7 @@ async function oneFace(site: Site, parts: VisitorParts, pathname: string, userAg
   // An iPod can mention "iPhone OS" without being an iPhone.
   const showStores = /\b(?:Android\b|iPhone\b(?! OS\b))/.test(userAgent);
   const appHost = showStores ? configuredAppDomainHost(env) : null;
-  const answer = await page(site, 200, facePage(face, now, showStores, appHost), { page: "face" });
+  const answer = await page(site, 200, await facePage(face, now, showStores, appHost), { page: "face" });
   if (face.unlistedAt !== null) return withoutCache(answer);
   // The links vary by device, so this response is not cacheable.
   return withoutCache({ ...answer, headers: { ...answer.headers, Vary: "User-Agent" } });
@@ -339,7 +339,7 @@ async function oneDesigner(site: Site, parts: VisitorParts, pathname: string): P
   if (!isDesigner(designer)) return page(site, 404, await notFoundPage());
   const works = await parts.faces.designerWorks(designer).catch((e: unknown) => { throw new Internal("faces", e); });
   if (works === null) return withoutCache(await page(site, 404, await notFoundPage()));
-  return withoutCache(await page(site, 200, designerPage(works), { page: "designer" }));
+  return withoutCache(await page(site, 200, await designerPage(works), { page: "designer" }));
 }
 
 /**
@@ -606,6 +606,6 @@ async function visitorPage(url: URL, kind: Kind, site: Site, faqSite: FaqSite, p
   // Plain text, the same on every site; kept by a cache as long as a page.
   if (kind === "llms_txt") return { status: 200, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": PROOF_LOG_PAGE_CACHE }, body: LLMS_TXT };
   // Not counted: how often the feedback page is opened is not among the things counted (#608, "Out of Scope").
-  if (kind === "feedback") return page(site, 200, feedbackPage());
+  if (kind === "feedback") return page(site, 200, await feedbackPage());
   return page(site, 404, await notFoundPage());
 }
