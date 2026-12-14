@@ -5,7 +5,7 @@
 // (src/admin/utilities.ts): the classes of the frame (src/admin/frame.tsx),
 // of every page here and of the shared components they use (design/ui),
 // built with design/ui's theme. They follow the admin's own style sheet in
-// /admin/admin.css, which the designers' studio serves as well.
+// /admin/admin.css. The designers' studio builds its own (studio/scripts/ui-assets.ts).
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";

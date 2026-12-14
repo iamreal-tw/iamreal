@@ -15,7 +15,7 @@ import { Field, FieldLabel } from "iamreal-ui/field.tsx";
 import { useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { DECISION_COPY, REVIEW_PROBLEMS } from "../src/review/decisions.ts";
-import {
+import { BUTTON_WORDS,
   DIALOG_WORDS, type Decision, DecisionNote, type Entry, Facts, type ReviewData, ReviewList, actionOf, entriesOf, fieldsOf, isDesigner, type Row,
 } from "../src/review/lists.tsx";
 
@@ -224,7 +224,7 @@ function App({ initial }: { initial: ReviewData }) {
           </Field>}
           <div className="decision-actions">
             <Button ref={cancelRef} type="button" variant="outline" size="sm" disabled={busy !== null} onClick={close}>{DIALOG_WORDS.cancel}</Button>
-            <Button type="submit" size="sm" disabled={busy !== null}>{disable ? "停用" : dialog.decision === "reject" ? "拒絕" : "確認"}</Button>
+            <Button type="submit" size="sm" disabled={busy !== null}>{BUTTON_WORDS[dialog.decision]}</Button>
           </div>
         </form>
         <p id="decision-status" role="status">{busy !== null ? DECISION_COPY.busy : unchecked ? REVIEW_PROBLEMS.not_confirmed : ""}</p>

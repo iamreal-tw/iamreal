@@ -15,7 +15,7 @@ export const ACCOUNT_PROBLEMS = {
   notice_failed: "Email 已更換，但通知信未能寄到原本的 Email。",
   confirm: "請先勾選「確定刪除帳號」。",
 } as const;
-type AccountProblem = keyof typeof ACCOUNT_PROBLEMS;
+export type AccountProblem = keyof typeof ACCOUNT_PROBLEMS;
 
 const wrong = (problem?: AccountProblem) => problem === undefined ? undefined : { key: problem, text: ACCOUNT_PROBLEMS[problem] };
 

@@ -7,7 +7,7 @@
 import { createElement } from "react";
 import { Html, html } from "../../worker/src/pages/html.ts";
 import type { Account, Signup, ThreadsRegistration } from "./account.ts";
-import { ChangeThreadsBody, CodePanel, CompleteThreadsPanel, LoginPanel, RegistrationPanel, SignupPanel, accountProblem as problemPiece, piece } from "./account-forms.tsx";
+import { BackToAccount, CONTACT_NOTICE, ChangeThreadsBody, CodePanel, CompleteThreadsPanel, LoginPanel, RegistrationPanel, SignupPanel, accountProblem as problemPiece, piece } from "./account-forms.tsx";
 import type { StudioSetting } from "./setting.ts";
 
 /** What a form may say above itself (design/copy/studio.md, "錯誤訊息"). */
@@ -27,7 +27,6 @@ export const PROBLEMS = {
 export type Problem = keyof typeof PROBLEMS;
 
 const NOTHING = new Html("");
-const CONTACT_NOTICE = html`<p id="contact-notice">島民證明可能透過你的 Threads 帳號，與你聯繫作品相關事宜，包括作品管理、創作邀請及授權合作。任何超出原授權範圍的商業利用，皆須另行取得你的同意。</p>`;
 
 type TrialOrigin = "login" | "signup" | "waiting" | "guidelines";
 
@@ -95,7 +94,7 @@ export async function signupPage(setting: StudioSetting, fields: SignupFields = 
 /** Once after login for an account retained on the test site. */
 export function contactNoticePage(setting: StudioSetting): string {
   return page(setting, "設計師後台", html`<div class="account-flow">
-${CONTACT_NOTICE}
+<p id="contact-notice">${CONTACT_NOTICE}</p>
 <p><a href="/">返回後台</a></p>
 </div>`);
 }
@@ -144,8 +143,6 @@ ${accountSettingsLink(current)}
 </details>`;
 }
 
-const backToAccount = html`<p><a href="/account">返回帳號頁</a></p>`;
-
 /** What is wrong, above an account page's form: the shared components' alert. */
 export const accountProblem = (message?: string): Promise<Html> => problemPiece(message);
 
@@ -192,7 +189,7 @@ export async function changeThreadsPage(setting: StudioSetting, account: Account
 export async function threadsChangeMailProblemPage(setting: StudioSetting): Promise<string> {
   return page(setting, "Threads 帳號已更換", html`<div class="account-flow">
 ${await accountProblem("確認通知信沒有寄出。")}
-${backToAccount}
+${await piece(createElement(BackToAccount))}
 </div>`);
 }
 

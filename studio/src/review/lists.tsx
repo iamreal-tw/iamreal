@@ -115,6 +115,9 @@ function Result({ entry, controls }: { entry: Entry & { message: string }; contr
   return <p className="decision-result" role="status" tabIndex={-1} ref={controls?.focus === entry.key ? controls.focusRef : undefined}>{entry.message}</p>;
 }
 
+/** The word of a decision's button, on its row and in its dialog alike (design/copy/studio.md: the dialog's button keeps the list's word). */
+export const BUTTON_WORDS: Readonly<Record<Decision, string>> = { register: "確認", change: "確認", reject: "拒絕", disable: "停用" };
+
 function Buttons({ entry, controls }: { entry: Entry & { kind: "row" }; controls?: Controls }) {
   const { row } = entry;
   const press = (decision: Decision) => controls ? () => controls.decide(entry, decision) : undefined;
@@ -123,12 +126,12 @@ function Buttons({ entry, controls }: { entry: Entry & { kind: "row" }; controls
   const label = (decision: Decision, word: string): ReactNode =>
     controls?.busy === decision && controls.sending === entry.key ? DECISION_COPY.busy : word;
   if (isDesigner(row)) {
-    return <Button type="button" variant="outline" size="sm" data-decision="disable" disabled={disabled} onClick={press("disable")}>停用</Button>;
+    return <Button type="button" variant="outline" size="sm" data-decision="disable" disabled={disabled} onClick={press("disable")}>{BUTTON_WORDS.disable}</Button>;
   }
   const confirm: Decision = row.previous === null ? "register" : "change";
   return <>
-    <Button type="button" size="sm" data-decision={confirm} disabled={disabled} onClick={press(confirm)}>{label(confirm, "確認")}</Button>
-    <Button type="button" variant="outline" size="sm" data-decision="reject" disabled={disabled} onClick={press("reject")}>拒絕</Button>
+    <Button type="button" size="sm" data-decision={confirm} disabled={disabled} onClick={press(confirm)}>{label(confirm, BUTTON_WORDS[confirm])}</Button>
+    <Button type="button" variant="outline" size="sm" data-decision="reject" disabled={disabled} onClick={press("reject")}>{BUTTON_WORDS.reject}</Button>
   </>;
 }
 

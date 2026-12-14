@@ -13,6 +13,8 @@ import { Textarea } from "iamreal-ui/textarea.tsx";
 import type { ComponentProps, ReactNode } from "react";
 import type { Html } from "../../worker/src/pages/html.ts";
 import { fromReact } from "../../worker/src/pages/react.ts";
+import type { AccountProblem } from "./account-pages.ts";
+import type { Problem as EntryProblemKey } from "./pages.ts";
 
 /** What is wrong with a form, above it: focusable, so that the fields can point to it. */
 export function Problem({ id, children }: { id: string; children: ReactNode }) {
@@ -66,7 +68,7 @@ export function ThreadsMessage({ threads, code, message }: { threads: string; co
 /** A piece of a page made with React, to put in a page made with `html`. */
 export const piece = (node: ReactNode): Promise<Html> => fromReact(node);
 
-const CONTACT_NOTICE = "島民證明可能透過你的 Threads 帳號，與你聯繫作品相關事宜，包括作品管理、創作邀請及授權合作。任何超出原授權範圍的商業利用，皆須另行取得你的同意。";
+export const CONTACT_NOTICE = "島民證明可能透過你的 Threads 帳號，與你聯繫作品相關事宜，包括作品管理、創作邀請及授權合作。任何超出原授權範圍的商業利用，皆須另行取得你的同意。";
 const ContactNotice = () => <p id="contact-notice">{CONTACT_NOTICE}</p>;
 const ContactNoticeField = () => <input type="hidden" name="contact_notice" value="shown" />;
 const ENTRY_PROBLEM = "entry-problem";
@@ -81,16 +83,18 @@ function EmailField({ typed, invalid, note }: { typed: string; invalid: boolean;
 }
 
 /** The problems of a form that are the Threads field's fault. */
-const THREADS_PROBLEMS = ["threads", "no_proof", "threads_taken"];
+const THREADS_PROBLEMS: readonly WrongKey[] = ["threads", "no_proof", "threads_taken"];
 
-function ThreadsField({ typed, problem }: { typed: string; problem: string | null }) {
+function ThreadsField({ typed, problem }: { typed: string; problem: WrongKey | null }) {
+  const invalid = problem !== null && THREADS_PROBLEMS.includes(problem);
   return <TextField label="Threads 帳號" id="threads" name="threads" type="text" required autoComplete="off" defaultValue={typed} width="threads"
-    invalid={THREADS_PROBLEMS.includes(problem ?? "")} describedBy={described(THREADS_PROBLEMS.includes(problem ?? ""), "threads-note")}
+    invalid={invalid} describedBy={described(invalid, "threads-note")}
     note={<p className="note" id="threads-note">請填寫島民證明上列出的 Threads 帳號。作品上架時，這個帳號會公開顯示為署名。</p>} />;
 }
 
 /** What is wrong, as a page hands it in: its key, and its words. */
-export interface Wrong { readonly key: string; readonly text: string }
+type WrongKey = EntryProblemKey | AccountProblem;
+export interface Wrong { readonly key: WrongKey; readonly text: string }
 
 const EntryProblem = ({ problem }: { problem: Wrong | null }) => problem === null ? null : <Problem id={ENTRY_PROBLEM}>{problem.text}</Problem>;
 
@@ -176,7 +180,7 @@ export function RegistrationPanel({ threads, code, status }: { threads: string; 
 
 const ACCOUNT_PROBLEM = "account-problem";
 const AccountProblem = ({ text }: { text?: string }) => text === undefined ? null : <Problem id={ACCOUNT_PROBLEM}>{text}</Problem>;
-const BackToAccount = () => <p><a href="/account">返回帳號頁</a></p>;
+export const BackToAccount = () => <p><a href="/account">返回帳號頁</a></p>;
 
 /** A page's problem alone, for a page whose other parts are made with `html`. */
 export const accountProblem = (text?: string): Promise<Html> => piece(<AccountProblem text={text} />);
@@ -243,7 +247,7 @@ export interface ChangeThreads {
 }
 
 export function ChangeThreadsBody({ site, current, revision, typed, pending, change, problem, notice }: ChangeThreads & { site: string }) {
-  const invalid = THREADS_PROBLEMS.includes(problem?.key ?? "");
+  const invalid = problem !== null && THREADS_PROBLEMS.includes(problem.key);
   const Revision = () => <input type="hidden" name="revision" value={revision} />;
   return <div className="account-flow">
     <p>{`目前的 Threads 帳號：@${current}`}</p>
