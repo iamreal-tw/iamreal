@@ -1016,14 +1016,13 @@ for (const [job, output] of Object.entries(GATED_JOBS)) {
   }
 }
 
-test("checks.yml compares the endpoints of the event and gives every check its path decision (#1379)", () => {
+test("checks.yml compares PR endpoints and gives every check its decision (#1379, #1652)", () => {
   const changes = jobsOf(C)[CHANGES_JOB]!;
   assert.equal(changes["continue-on-error"], undefined);
   const env = changes.env as Record<string, Yaml>;
   assert.equal(env.EVENT_NAME, "${{ inputs.candidate && 'candidate' || github.event_name }}");
-  assert.equal(env.BASE_SHA, "${{ github.event.merge_group.base_sha || github.event.pull_request.base.sha }}");
-  assert.equal(env.HEAD_SHA, "${{ github.event.merge_group.head_sha || github.event.pull_request.head.sha }}");
-  assert.equal(env.MERGE_GROUP_PATH_EXEMPTIONS, "");
+  assert.equal(env.BASE_SHA, "${{ github.event.pull_request.base.sha }}");
+  assert.equal(env.HEAD_SHA, "${{ github.event.pull_request.head.sha }}");
   assert.deepEqual(changes.outputs, Object.fromEntries(["backoffice", "backoffice-web", ...REQUIRED_CHECKS].map((check) => [check, `\${{ steps.paths.outputs.${check} }}`])));
   const [checkout, , paths] = changes.steps as Record<string, Yaml>[];
   assert.equal(checkout!.uses, `actions/checkout@${ACTIONS["actions/checkout"]!.sha}`);
@@ -3658,7 +3657,7 @@ function listsOfTheChangesJob(file: string = C, checks: readonly string[] = REQU
   return lists;
 }
 
-test("changed-paths.sh uses the checks' path lists for both pull requests and merge groups", (t) => {
+test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and runs every candidate check (#1652)", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "iamreal-changed-paths-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const gitEnv = {
@@ -3710,26 +3709,31 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     mkdirSync(dirname(join(repo, to)), { recursive: true });
     renameSync(join(repo, from), join(repo, to));
   };
-  // Each case gives the operations, the PR checks, and the merge group checks if they differ.
-  const cases: [string, Op[], string[], string[]?][] = [
-    ["documents only", ["docs/b.md", "README.md", "docs/adr/0001-x.md", "CONTRIBUTING.md"], [], ALL],
+  // No diff or path lists are needed for a merge group.
+  const queued = run({ EVENT_NAME: "merge_group" }, { CHECKS: ALL.join(" ") });
+  assert.equal(queued.status, 0, queued.log);
+  assert.deepEqual(queued.outputs, every("false"));
+
+  // Each case gives the operations and the PR checks.
+  const cases: [string, Op[], string[]][] = [
+    ["documents only", ["docs/b.md", "README.md", "docs/adr/0001-x.md", "CONTRIBUTING.md"], []],
     ["the GitHub PR template", [".github/pull_request_template.md"], ["typescript"]],
     ...["README.md", "readme", "ReadMe.rst"].map((file): [string, Op[], string[]] => [
       `a GitHub front-page override named ${file}`, [`.github/${file}`], ["typescript"],
     ]),
     ["the workflows' README and the files of docs/ it lists, whose index worker/'s tests read", [".github/docs/README.md", ".github/docs/caches.md"], ["typescript"]],
     ["a new document that the workflow index must list", [".github/docs/new.md"], ["typescript"]],
-    ["a document whose name has a space and characters outside ASCII", ["docs/文件 說明.md"], [], ALL],
+    ["a document whose name has a space and characters outside ASCII", ["docs/文件 說明.md"], []],
     ["a vector whose name has a space and characters outside ASCII", ["spec/vectors/文 件.json"], ALL],
     ["go.mod", ["go.mod"], ALL],
     ["a Go file at the root", ["new.go"], ["go", "typescript"]],
     ["a Go file in a previously unlisted directory", ["docs/review/new.go"], ["go", "typescript"]],
-    ["the legacy Cargo config at the root", [".cargo/config"], [], ALL],
-    ["a Go vendor manifest", ["vendor/modules.txt"], [], ALL],
-    ["a Cargo workspace at the root", ["Cargo.toml"], [], ALL],
+    ["the legacy Cargo config at the root", [".cargo/config"], []],
+    ["a Go vendor manifest", ["vendor/modules.txt"], []],
+    ["a Cargo workspace at the root", ["Cargo.toml"], []],
     ["Git checkout attributes in a subdirectory", ["design/.gitattributes"], ALL],
     ["a nested module that changes which packages Go finds", ["docs/review/go.mod"], ["go"]],
-    ["a non-Go file in that directory", ["docs/review/new.go.md"], [], ALL],
+    ["a non-Go file in that directory", ["docs/review/new.go.md"], []],
     ["a go.mod that is not the root's", ["docs/go.mod"], ["go"]],
     ["the lockfile", ["pnpm-lock.yaml"], ALL],
     ["the workflow", [".github/workflows/checks.yml"], ALL],
@@ -3748,7 +3752,7 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     ["the proof log's publication", ["worker/src/proof-log.ts"], ["go", "typescript"]],
     ["an admin change with shared code", ["worker/src/admin/redactions.ts", "worker/src/index.ts"], ["go", "typescript"]],
     ["a new file in the admin directory", ["worker/src/admin/new.ts"], ["go", "typescript"]],
-    ["studio with an unclassified path", ["studio/src/index.ts", "unknown.md"], ["typescript"], ALL],
+    ["studio with an unclassified path", ["studio/src/index.ts", "unknown.md"], ["typescript"]],
     ["Studio and shared inventory", ["design/screens/studio.md", "design/screens/README.md"], ["typescript"]],
     ["Studio and shared reader", ["web/test/studio-widths.ts", "web/test/screen-list.ts"], ["typescript"]],
     ["another inventory", ["design/screens/studio-extra.md"], ["typescript"]],
@@ -3791,24 +3795,22 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     ["the pinned download script", ["circuits/download.sh"], ["go", "typescript", "device-core", "android"]],
     ["the shared Ubuntu host dependencies installer", ["android/install-ci-host-deps.sh"], ["typescript", "device-core", "android"]],
     ["the circom circuit artifacts", ["circuits/card-proof/artifacts.sha256"], ["go", "typescript", "device-core", "android"]],
-    ["a directory whose name starts like one of a list", ["specs/x.md", "webx/y.ts", "cmd.md"], [], ALL],
-    ["an unclassified file after a known Worker path", ["worker/src/x.ts", "zzz/unclassified.md"], ["go", "typescript"], ALL],
+    ["a directory whose name starts like one of a list", ["specs/x.md", "webx/y.ts", "cmd.md"], []],
+    ["an unclassified file after a known Worker path", ["worker/src/x.ts", "zzz/unclassified.md"], ["go", "typescript"]],
     ["each path is known to a different check", ["clippy.toml", "web/src/x.ts"], ["typescript", "device-core"]],
     ...ROOT_FILES.map((f): [string, Op[], string[]] => [`${f} at the root`, [f], ALL]),
-    ["a package.json and a .cargo/config.toml that are not the root's", ["docs/package.json", "docs/.cargo/config.toml"], [], ALL],
+    ["a package.json and a .cargo/config.toml that are not the root's", ["docs/package.json", "docs/.cargo/config.toml"], []],
     ["nothing", [], []],
   ];
   let head = fork;
-  for (const [what, ops, runs, queueRuns = runs] of cases) {
+  for (const [what, ops, runs] of cases) {
     git("checkout", "--quiet", "--force", "-B", "pr", fork);
     git("clean", "--quiet", "-fd");
     for (const op of ops) typeof op === "string" ? write(op, "changed\n") : op();
     head = ops.length === 0 ? fork : commit(what);
-    for (const [event, eventBase, expected] of [["pull_request", base, runs], ["merge_group", fork, queueRuns]] as const) {
-      const r = run({ EVENT_NAME: event, BASE_SHA: eventBase, HEAD_SHA: head });
-      assert.equal(r.status, 0, `${event}, ${what}: ${r.log}`);
-      assert.deepEqual(r.outputs, Object.fromEntries(ALL.map((c) => [c, String(expected.includes(c))])), `${event}, ${what}: ${r.log}`);
-    }
+    const pr = run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: head });
+    assert.equal(pr.status, 0, `${what}: ${pr.log}`);
+    assert.deepEqual(pr.outputs, Object.fromEntries(ALL.map((c) => [c, String(runs.includes(c))])), `${what}: ${pr.log}`);
     // The rules' own reading of the lists says the same.
     const changed = execFileSync("git", ["diff", "--name-only", "--no-renames", "-z", `${base}...${head}`], { cwd: repo, env: gitEnv, encoding: "utf8" }).split("\0").filter(Boolean);
     assert.deepEqual(
@@ -3831,11 +3833,9 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     git("checkout", "--quiet", "--force", "-B", "pr", fork);
     for (const file of files) write(file, "changed\n");
     const tip = commit(what);
-    for (const [event, from] of [["pull_request", base], ["merge_group", fork]] as const) {
-      const result = run({ EVENT_NAME: event, BASE_SHA: from, HEAD_SHA: tip });
-      assert.equal(result.status, 0, result.log);
-      assert.deepEqual(result.outputs, { ...every("false"), typescript: "true", backoffice: scope, "backoffice-web": String(files.some((file) => file.startsWith("web/"))) }, result.log);
-    }
+    const result = run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: tip });
+    assert.equal(result.status, 0, result.log);
+    assert.deepEqual(result.outputs, { ...every("false"), typescript: "true", backoffice: scope, "backoffice-web": String(files.some((file) => file.startsWith("web/"))) }, result.log);
     assert.deepEqual(run({ EVENT_NAME: "push", BASE_SHA: fork, HEAD_SHA: tip }).outputs, every("true"));
   }
 
@@ -3847,54 +3847,26 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
   write("docs/y\n::add-mask::z.md", "changed\n");
   const oddHead = commit("file names with a new line");
   const oddPR = run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: oddHead });
-  const oddGroup = run({ EVENT_NAME: "merge_group", BASE_SHA: fork, HEAD_SHA: oddHead });
   assert.deepEqual(oddPR.outputs, { go: "true", typescript: "true", "device-core": "true", android: "false" });
-  assert.deepEqual(oddGroup.outputs, every("true"));
-  for (const [odd, path] of [[oddPR, "spec/x"], [oddGroup, "docs/y"]] as const) {
-    assert.equal(odd.status, 0, odd.log);
-    assert.deepEqual(
-      odd.log.split("\n").filter((l) => !/^(go|typescript|device-core|android): (runs|skipped) \(/.test(l) && l !== ""),
-      [],
-      odd.log,
-    );
-    assert.ok(!/[^\x20-\x7e\n]/.test(odd.log) && odd.log.includes(path), odd.log);
-  }
+  assert.equal(oddPR.status, 0, oddPR.log);
+  assert.deepEqual(
+    oddPR.log.split("\n").filter((l) => !/^(go|typescript|device-core|android): (runs|skipped) \(/.test(l) && l !== ""),
+    [],
+    oddPR.log,
+  );
+  assert.ok(!/[^\x20-\x7e\n]/.test(oddPR.log) && oddPR.log.includes("spec/x"), oddPR.log);
   git("checkout", "--quiet", "--force", "-B", "pr", fork);
   git("clean", "--quiet", "-fd");
   head = fork;
 
-  const queue = { EVENT_NAME: "merge_group", BASE_SHA: base };
-  git("checkout", "--quiet", "--force", "-B", "queue", base);
-  write("docs/explicitly-ignored.md", "1\n");
-  const ignoredHead = commit("a single path explicitly ignored by the merge queue");
-  const ignored = run({ ...queue, HEAD_SHA: ignoredHead, MERGE_GROUP_PATH_EXEMPTIONS: "docs/explicitly-ignored.md" });
-  assert.equal(ignored.status, 0, ignored.log);
-  assert.deepEqual(ignored.outputs, every("false"), ignored.log);
-
-  git("checkout", "--quiet", "--force", "-B", "queue", base);
-  write("web/page.ts", "3\n");
-  const webOnly = commit("a PR that changes only the web page");
-  const webGroup = run({ ...queue, HEAD_SHA: webOnly });
-  assert.equal(webGroup.status, 0, webGroup.log);
-  const candidate = { EVENT_NAME: "candidate", BASE_SHA: base, HEAD_SHA: webOnly };
+  // Even with endpoints and both known and unknown paths, the queue skips
+  // all four jobs. Full verification of the same change runs them all.
+  const group = run({ EVENT_NAME: "merge_group", BASE_SHA: base, HEAD_SHA: oddHead });
+  assert.equal(group.status, 0, group.log);
+  assert.deepEqual(group.outputs, every("false"), group.log);
+  const candidate = { EVENT_NAME: "candidate", BASE_SHA: base, HEAD_SHA: oddHead };
   assert.deepEqual(run(candidate).outputs, every("true"));
   assert.deepEqual(run(candidate, listsOfTheChangesJob(I, [IOS_REVERSE_TESTS])).outputs, { [IOS_REVERSE_TESTS]: "true" });
-  assert.deepEqual(webGroup.outputs, { ...every("false"), typescript: "true" }, webGroup.log);
-
-  git("checkout", "--quiet", "--force", "-B", "queue", base);
-  write("android/queued.kt", "1\n");
-  commit("an earlier PR in the merge group changes Android");
-  git("cherry-pick", webOnly);
-  const mixedGroup = run({ ...queue, HEAD_SHA: git("rev-parse", "HEAD") });
-  assert.equal(mixedGroup.status, 0, mixedGroup.log);
-  assert.deepEqual(mixedGroup.outputs, { ...every("false"), typescript: "true", android: "true" }, mixedGroup.log);
-
-  // Exercise a pair with an earlier merge base, so using the PR's three-dot diff would miss the deletion.
-  git("checkout", "--quiet", "--force", "-B", "other", fork);
-  write("web/page.ts", "3\n");
-  const divergentGroup = run({ ...queue, HEAD_SHA: commit("web without the base's Android file") });
-  assert.equal(divergentGroup.status, 0, divergentGroup.log);
-  assert.deepEqual(divergentGroup.outputs, { ...every("false"), typescript: "true", android: "true" }, divergentGroup.log);
 
   // Other events run every check even with no commits to compare.
   assert.deepEqual(run({ EVENT_NAME: "pull_request", BASE_SHA: base, HEAD_SHA: head }).outputs, every("false"));
@@ -3976,11 +3948,6 @@ test("changed-paths.sh uses the checks' path lists for both pull requests and me
     ["a base commit that is not there", { ...pr, BASE_SHA: unavailable }],
     ["no base commit", { ...pr, BASE_SHA: "" }],
     ["no head commit", { ...pr, HEAD_SHA: "" }],
-    ["a merge group with neither endpoint", { EVENT_NAME: "merge_group" }],
-    ["a merge group with no base SHA", { ...queue, BASE_SHA: "", HEAD_SHA: webOnly }],
-    ["a merge group with no head SHA", { ...queue, HEAD_SHA: "" }],
-    ["a merge group with an unavailable base commit", { ...queue, BASE_SHA: unavailable, HEAD_SHA: webOnly }],
-    ["a merge group with an unavailable head commit", { ...queue, HEAD_SHA: unavailable }],
     ["no event name", { ...pr, EVENT_NAME: "" }],
     ["a pattern with one star", { ...pr, ANDROID_PATHS: "android/** web/*.ts" }],
     ["a pattern with ** in the middle", { ...pr, GO_PATHS: "cmd/**/x.go" }],
