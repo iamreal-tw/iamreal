@@ -9,7 +9,7 @@
 //
 // Level one, the workflows that deploy, upload, re-verify every day and
 // re-run the iOS check: deploy credentials are scoped to their upload
-// steps, and the deploy jobs do not run package install scripts. The
+// steps and isolated traffic observations, and the deploy jobs do not run package install scripts. The
 // keys of the apps' uploads are only in the
 // upload jobs, which build nothing (upload-android.yml,
 // upload-android-test.yml: in the env of the two steps that use them;
@@ -601,8 +601,9 @@ export const UPLOAD = CONTAINER_UPLOAD + hidingRemoteValues(
     .join(" ")} node_modules/.bin/wrangler ${uploadArgs('"$RUNNER_TEMP/worker-build/index.js"', "wrangler-upload.jsonc").join(" ")}`,
 ).replace(/^set -o pipefail; /, "");
 
-const deployEnv = { DEPLOY_SHA: "${{ github.event_name == 'push' && github.sha || inputs.verified_sha }}" };
-const deployGate = "github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'iamreal-tw/iamreal'";
+const pairedWorkflow = "deploy-verified-test.yml";
+const deployEnv = { DEPLOY_SHA: "${{ inputs.verified_sha }}" };
+const deployGate = "github.workflow_ref == 'iamreal-tw/iamreal/.github/workflows/deploy-verified-test.yml@refs/heads/main' && github.ref == 'refs/heads/main' && github.run_attempt == 1";
 const deployCheckout: YamlMap[] = [
   { uses: uses("actions/checkout"), with: { "persist-credentials": "false", ref: "${{ env.DEPLOY_SHA }}" } },
   { name: "Check the deployment commit", id: "source", run: "test \"${#DEPLOY_SHA}\" = 40 && [[ \"$DEPLOY_SHA\" =~ ^[0-9a-f]+$ ]] && test \"$(git rev-parse HEAD)\" = \"$DEPLOY_SHA\"" },
@@ -622,6 +623,7 @@ const receiptSteps = (site: string): YamlMap[] => [
     if: "always() && steps.receipt.outcome == 'success'",
     with: { name: deployArtifact("receipt-" + site), path: "${{ runner.temp }}/receipt.json", "if-no-files-found": "error" },
   },
+  { name: "Require an upload receipt", id: "version", run: "jq -er 'select(.upload == \"uploaded\" and .version_id != null) | \"id=\" + .version_id' \"$RUNNER_TEMP/receipt.json\" >> \"$GITHUB_OUTPUT\"" },
 ];
 
 /** The deploy workflow's jobs, exactly. */
@@ -647,6 +649,7 @@ export const DEPLOY_JOBS: YamlMap = {
   deploy: {
     needs: "build",
     if: deployGate,
+    outputs: { version: "${{ steps.version.outputs.id }}" },
     environment: "test",
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": "15",
@@ -690,8 +693,8 @@ export const DEPLOY_JOBS: YamlMap = {
  * The studio's deploy workflow (studio/README.md, "部署"; #767): the designers'
  * studio is a Worker of its own (studio/), deployed by a workflow of its
  * own, with a token of its own (ADR-0029: a token to a Worker), so that
- * neither Worker's deploy holds the other's token or waits on the other's
- * build. The same two jobs as DEPLOY_JOBS, with no page to build: "build"
+ * neither Worker's deploy holds the other's token. The parent waits for the
+ * back end before publishing the studio. The same two jobs as DEPLOY_JOBS, with no page to build: "build"
  * has no token and runs the repository's code (studio/scripts/build-deploy.ts),
  * "deploy" runs none until after the upload, which alone has the token.
  */
@@ -735,6 +738,7 @@ export const STUDIO_DEPLOY_JOBS: YamlMap = {
   deploy: {
     needs: "build",
     if: deployGate,
+    outputs: { version: "${{ steps.version.outputs.id }}" },
     "runs-on": "ubuntu-24.04",
     "timeout-minutes": "15",
     steps: [
@@ -755,6 +759,71 @@ export const STUDIO_DEPLOY_JOBS: YamlMap = {
       },
       ...receiptSteps("iamreal-studio-test"),
     ],
+  },
+};
+
+const siteSecrets = {
+  web: ["CLOUDFLARE_ACCOUNT_ID"], // The test environment supplies the Worker and R2 credentials.
+  studio: ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN_STUDIO_TEST"],
+};
+type TestSite = keyof typeof siteSecrets;
+const deployOn = (site: TestSite) => ({
+  workflow_call: {
+    inputs: { verified_sha: { required: "true", type: "string" } },
+    secrets: Object.fromEntries(siteSecrets[site].map(name => [name, { required: "true" }])),
+    outputs: { version: { description: "Worker version from the upload receipt", value: "${{ jobs.deploy.outputs.version }}" } },
+  },
+});
+function deployCall(site: TestSite): YamlMap {
+  return {
+    needs: site === "web" ? "plan" : ["plan", "web"],
+    uses: "./.github/workflows/" + (site === "web" ? "deploy-test.yml" : STUDIO_DEPLOY_WORKFLOW),
+    with: { verified_sha: "${{ needs.plan.outputs.sha }}" },
+    secrets: Object.fromEntries(siteSecrets[site].map(name => [name, "${{ secrets." + name + " }}"])),
+  };
+}
+
+function observe(site: TestSite, needs: string[]): YamlMap {
+  const worker = site === "web" ? "iamreal-test" : "iamreal-studio-test";
+  return {
+    needs,
+    ...(site === "web" ? { environment: "test", outputs: { deployment: "${{ steps.traffic.outputs.deployment }}" } } : {}),
+    "runs-on": "ubuntu-24.04", "timeout-minutes": "3",
+    steps: [{
+      name: "Verify effective " + worker + " version", id: "traffic",
+      env: {
+        SITE: worker, EXPECTED: "${{ needs." + site + ".outputs.version }}",
+        CLOUDFLARE_API_TOKEN: site === "web" ? "${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}" : "${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}",
+        CLOUDFLARE_ACCOUNT_ID: "${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+      },
+      run: "set -euo pipefail; [[ \"$CLOUDFLARE_ACCOUNT_ID\" =~ ^[a-f0-9]{32}$ && -n \"$CLOUDFLARE_API_TOKEN\" && \"$EXPECTED\" =~ ^[0-9a-f-]{36}$ ]]; id=$(printf 'Authorization:%s%s\\n' ' Bearer ' \"$CLOUDFLARE_API_TOKEN\" | curl -qfsS --max-time 60 --header @- \"https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$SITE/deployments\" | jq -esr --arg expected \"$EXPECTED\" 'select(length == 1) | .[0] | select(.success == true) | .result.deployments[0] | select(.versions | type == \"array\" and length == 1 and .[0].percentage == 100 and .[0].version_id == $expected) | .id' 2>/dev/null); [[ \"$id\" =~ ^[a-f0-9-]{36}$ ]]; echo \"deployment=$id\" >> \"$GITHUB_OUTPUT\"; echo \"$SITE $EXPECTED deployment $id $(date -u +%FT%TZ)\" >> \"$GITHUB_STEP_SUMMARY\"",
+    }],
+  };
+}
+
+const deployEligible = "github.repository == 'iamreal-tw/iamreal' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.run_attempt == 1))";
+const deployGroup = "${{ " + deployEligible + " && 'deploy-verified-test' || format('skip-deploy-{0}', github.run_id) }}";
+const pairedJobs: YamlMap = {
+  plan: {
+    if: deployEligible,
+    "runs-on": "ubuntu-24.04", "timeout-minutes": "5",
+    outputs: { sha: "${{ steps.plan.outputs.sha }}" },
+    steps: [
+      { uses: uses("actions/checkout"), with: { "persist-credentials": "false", "fetch-depth": "0", ref: "refs/heads/main" } },
+      { name: "Select the latest verified commit", id: "plan", env: { GH_TOKEN: "${{ github.token }}" },
+        run: "python3 -I -B .github/workflows/test_deployment.py" },
+    ],
+  },
+  web: deployCall("web"), studio: deployCall("studio"),
+  "after-web": observe("web", ["web", "studio"]),
+  "after-studio": observe("studio", ["studio", "after-web"]),
+  "recheck-web": observe("web", ["web", "after-studio"]),
+  pair: {
+    name: "Pair ${{ needs.plan.outputs.sha }} ${{ needs.web.outputs.version }} ${{ needs.studio.outputs.version }}",
+    if: "always() && needs.plan.outputs.sha != ''",
+    needs: ["plan", "web", "studio", "after-web", "after-studio", "recheck-web"],
+    "runs-on": "ubuntu-24.04", "timeout-minutes": "3",
+    steps: [{ name: "Confirm both sites", env: { RESULTS: "${{ toJSON(needs) }}" }, run: "jq -e 'all(.[]; .result == \"success\") and (.\"after-web\".outputs.deployment | length > 0) and .\"after-web\".outputs.deployment == .\"recheck-web\".outputs.deployment' <<< \"$RESULTS\"" }],
   },
 };
 
@@ -1214,13 +1283,26 @@ export const UPLOAD_ANDROID_TEST_JOBS: YamlMap = androidUploadJobs({
 
 /** The only lines of all the workflows with the word "secrets" in them, comments included. */
 export const SECRET_LINES: readonly string[] = [
+  "deploy-studio-test.yml:    secrets:",
   "deploy-studio-test.yml:          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}",
   "deploy-studio-test.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+  "deploy-test.yml:    secrets:",
   "deploy-test.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
   "deploy-test.yml:          R2_PROVING_KEYS_ACCESS_KEY_ID: ${{ secrets.R2_PROVING_KEYS_ACCESS_KEY_ID_TEST }}",
   "deploy-test.yml:          R2_PROVING_KEYS_SECRET_ACCESS_KEY: ${{ secrets.R2_PROVING_KEYS_SECRET_ACCESS_KEY_TEST }}",
   "deploy-test.yml:          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}",
   "deploy-test.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+  "deploy-verified-test.yml:    secrets:",
+  "deploy-verified-test.yml:      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+  "deploy-verified-test.yml:    secrets:",
+  "deploy-verified-test.yml:      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+  "deploy-verified-test.yml:      CLOUDFLARE_API_TOKEN_STUDIO_TEST: ${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}",
+  "deploy-verified-test.yml:          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}",
+  "deploy-verified-test.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+  "deploy-verified-test.yml:          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_STUDIO_TEST }}",
+  "deploy-verified-test.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
+  "deploy-verified-test.yml:          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_TEST }}",
+  "deploy-verified-test.yml:          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}",
   "upload-android-test.yml:          ANDROID_UPLOAD_KEYSTORE_BASE64: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}",
   "upload-android-test.yml:          ANDROID_UPLOAD_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}",
   "upload-android-test.yml:          PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}",
@@ -1629,7 +1711,7 @@ function cacheProblems(file: string, text: string): string[] {
 
 /**
  * The workflow that runs the iOS check again, once, when GitHub gave its job
- * no machine (rerun-ios.yml, #869). The one workflow started by workflow_run
+ * no machine (rerun-ios.yml, #869). This workflow started by workflow_run
  * and the one job whose GITHUB_TOKEN can write to Actions (`actions: write`,
  * which the API of a re-run needs). That token can also approve, cancel and delete
  * runs, delete caches and artifacts, and start the workflows started by
@@ -1736,7 +1818,7 @@ export const ANDROID_FLOW_PATHS: readonly string[] = [
  * A file with a secret or a token that can write is turned away here, so it
  * can only be of level one.
  */
-export const LEVEL_ONE: readonly string[] = [STUDIO_DEPLOY_WORKFLOW, "deploy-test.yml", OFFSITE_COPY_WORKFLOW, RERUN_IOS_WORKFLOW, REVERIFY_WORKFLOW, IOS_NIGHTLY_WORKFLOW, UPLOAD_ANDROID_TEST_WORKFLOW, UPLOAD_ANDROID_WORKFLOW, IOS_TEST_UPLOAD_WORKFLOW, IOS_UPLOAD_WORKFLOW];
+export const LEVEL_ONE: readonly string[] = [pairedWorkflow, STUDIO_DEPLOY_WORKFLOW, "deploy-test.yml", OFFSITE_COPY_WORKFLOW, RERUN_IOS_WORKFLOW, REVERIFY_WORKFLOW, IOS_NIGHTLY_WORKFLOW, UPLOAD_ANDROID_TEST_WORKFLOW, UPLOAD_ANDROID_WORKFLOW, IOS_TEST_UPLOAD_WORKFLOW, IOS_UPLOAD_WORKFLOW];
 export const CHECKS_WORKFLOW = "checks.yml";
 export const LEVEL_TWO: readonly string[] = [VERIFIED_MAIN, ANDROID_FLOW_WORKFLOW, CACHE_WORKFLOW, "checks-browser.yml", "checks-circuits.yml", "checks-ios.yml", CHECKS_WORKFLOW, "pr-description.yml", "watch-test.yml"];
 export const WORKFLOW_FILES: readonly string[] = [...LEVEL_ONE, ...LEVEL_TWO].sort();
@@ -1776,6 +1858,7 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
     for (const l of files[f]!.split("\n")) {
       if (!/\buses\b/.test(l) || /^ *#/.test(l)) continue;
       if (f === VERIFIED_MAIN && verifiedChecks.some(id => l === `    uses: ./.github/workflows/${id}.yml`)) continue;
+      if (f === pairedWorkflow && (l === "    uses: ./.github/workflows/deploy-test.yml" || l === "    uses: ./.github/workflows/deploy-studio-test.yml")) continue;
       const m = /^ {6}- uses: ([\w.-]+\/[\w.-]+(?:\/[\w.-]+)?)@([0-9a-f]{40}) # (v\d+\.\d+\.\d+)$/.exec(l);
       const known = m && ACTIONS[m[1]!];
       if (!m || !known || known.sha !== m[2] || known.version !== m[3]) problems.push(`${f}: not an action of the list at its commit: ${l.replace(/^ +| +$/g, "")}`);
@@ -1809,14 +1892,21 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
     if (c !== undefined && !(isMap(c) && extra(c, ["group", "cancel-in-progress"]).length === 0 && Object.values(c).every((v) => typeof v === "string"))) p("concurrency is not group and cancel-in-progress");
     if (doc.name !== undefined && typeof doc.name !== "string") p("name is not a string");
 
+    if (f === pairedWorkflow) {
+      if (!same(doc.on, { workflow_run: { workflows: ["Verify main"], branches: ["main"], types: ["completed"] },
+        workflow_dispatch: null })) p("unexpected paired deployment triggers");
+      if (!same(c, { group: deployGroup, "cancel-in-progress": "false" })) p("wrong deployment lock");
+      if (doc.env !== undefined || !same(doc.jobs, pairedJobs)) p("unexpected paired deployment jobs or environment");
+      continue;
+    }
     if (f === "deploy-test.yml") {
-      if (!same(doc.on, { push: { branches: ["main"] } })) p("not triggered by a push to main only");
+      if (!same(doc.on, deployOn("web")) || !same(c, { group: "deploy-test", "cancel-in-progress": "false" })) p("unexpected deployment interface");
       if (!same(doc.env, deployEnv)) p("unexpected deployment commit source");
       if (!same(doc.jobs, DEPLOY_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
       continue;
     }
     if (f === STUDIO_DEPLOY_WORKFLOW) {
-      if (!same(doc.on, { push: { branches: ["main"] } })) p("not triggered by a push to main only");
+      if (!same(doc.on, deployOn("studio"))) p("unexpected studio deployment interface");
       if (!same(doc.concurrency, { group: STUDIO_DEPLOY_GROUP, "cancel-in-progress": "false" })) p(`concurrency is not group ${STUDIO_DEPLOY_GROUP}, one run at a time and none cancelled`);
       if (!same(doc.env, deployEnv)) p("unexpected deployment commit source");
       if (!same(doc.jobs, STUDIO_DEPLOY_JOBS)) p(`the jobs are not exactly the ones in test/workflows.ts: ${JSON.stringify(doc.jobs)}`);
@@ -1904,6 +1994,7 @@ const candidateJobs: Record<string, string[]> = {
 
 /** Check the call sites independently of admitting the parent workflow (#1602). */
 export function candidateCallProblems(file: string, jobs: YamlMap): string[] {
+  if (file === pairedWorkflow) return same(jobs, pairedJobs) ? [] : ["unexpected deployment call"];
   if (file !== VERIFIED_MAIN) return ["unexpected caller"];
   const calls = Object.entries(jobs).filter(([, job]) => isMap(job) && job.uses !== undefined);
   if (calls.length !== verifiedChecks.length) return ["unexpected number of candidate calls"];

@@ -8,8 +8,10 @@ REPO = "iamreal-tw/iamreal"
 FULL = "checks-verified-main.yml"
 PATH = ".github/workflows/" + FULL
 # Set both in the reviewed switch, never from a request or a preflight.
-FULL_ID = None
-ACTIVE_FROM = None
+FULL_ID = 453029806
+# The merge SHA cannot be known in its own tree. The first main commit
+# adding the reviewed entry is the inclusive boundary, even for a merge queue.
+ACTIVE_FROM = ".github/workflows/deploy-verified-test.yml"
 COMPLETE = "Complete verified round"
 SHA = r"[0-9a-f]{40}"
 
@@ -150,8 +152,11 @@ def query(mode, request):
     require(number(FULL_ID) and ACTIVE_FROM, "unregistered_workflow")
     chain = history()
     limit = request["main"]
-    require(limit in chain and ACTIVE_FROM in chain, "invalid_history")
-    eligible = chain[chain.index(limit):chain.index(ACTIVE_FROM) + 1]
+    git("cat-file", "-e", "refs/remotes/origin/main:" + ACTIVE_FROM)
+    additions = git("log", "--first-parent", "--format=%H", "--diff-filter=A", "--no-renames",
+                    "refs/remotes/origin/main", "--", ACTIVE_FROM).decode().splitlines()
+    require(limit in chain and len(additions) == 1 and additions[0] in chain, "invalid_history")
+    eligible = chain[chain.index(limit):chain.index(additions[0]) + 1]
     if mode == "exact":
         require(request["sha"] in eligible, "outside_activation")
         return exact(request["sha"])

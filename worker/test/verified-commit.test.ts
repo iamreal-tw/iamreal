@@ -1,5 +1,4 @@
-// Drive both sides with the same GET-only fixture. Only this temporary copy
-// can recognize a deployment boundary or an enabled workflow.
+// Drive both sides with the same GET-only fixture and a real activation merge.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -63,13 +62,20 @@ function fixture(t: TestContext, enabled = true) {
     return git("rev-parse", "HEAD");
   }
   const before = commit();
-  const boundary = commit();
+  git("switch", "-qc", "switch");
+  write(folder + "/deploy-verified-test.yml", "name: switch\n");
+  commit();
+  git("switch", "-q", "main");
+  git("merge", "--no-ff", "-qm", "activate", "switch");
+  const boundary = git("rev-parse", "HEAD");
   for (const f of [folder + "/verified-commit.sh", folder + "/verified_round.py", "worker/test/verified-checklist.json"]) {
     copyFileSync(join(root, f), join(cwd, f));
   }
+  const planner = folder + "/test_deployment.py";
+  copyFileSync(join(root, planner), join(cwd, planner));
   const reader = folder + "/verified_commit.py";
   const script = readFileSync(join(root, reader), "utf8");
-  write(reader, enabled ? script.replace("FULL_ID = None", "FULL_ID = 42").replace("ACTIVE_FROM = None", "ACTIVE_FROM = '" + boundary + "'") : script);
+  write(reader, script.replace(/^FULL_ID = .*$/m, "FULL_ID = " + (enabled ? "42" : "None")));
   write("design/screens/README.md", "| `home-phone.png` | / | 實作版 |\n");
   write("design/screens/studio.md", "| `studio-home.png` | / | 實作版 |\n");
   write("screens/home-phone.png", png);
@@ -98,19 +104,22 @@ with open("pages.json") as f:
     }
     write("pages.json", JSON.stringify(pages));
     const cli = mode === "exact" || mode === "latest";
-    const command = cli ? ["bash", folder + "/verified-commit.sh"] : ["python3", "-I", "-B", folder + "/verified_round.py"];
+    const deploy = ["workflow_dispatch", "workflow_run"].includes(mode);
+    write("event.json", JSON.stringify({ workflow_run: r }));
+    write("output", "");
+    const command = deploy ? ["python3", "-I", "-B", planner] : cli ? ["bash", folder + "/verified-commit.sh"] : ["python3", "-I", "-B", folder + "/verified_round.py"];
     const out = spawnSync(command[0]!, [...command.slice(1), mode], {
       cwd, encoding: "utf8", input: JSON.stringify({ main, sha: r.head_sha }),
-      env: { ...env, GITHUB_REPOSITORY: repo, GITHUB_WORKFLOW_REF: repo + "/" + path + "@refs/heads/main",
+      env: { ...env, GITHUB_REPOSITORY: repo, GITHUB_EVENT_PATH: join(cwd, "event.json"), GITHUB_WORKFLOW_REF: repo + "/" + (deploy ? folder + "/" + deployWorkflow : path) + "@refs/heads/main",
         GITHUB_REF: "refs/heads/main", GITHUB_SHA: r.head_sha, GITHUB_RUN_ID: String(r.id),
-        GITHUB_RUN_ATTEMPT: String(r.run_attempt), GITHUB_EVENT_NAME: r.event, RUNNER_TEMP: cwd, GITHUB_OUTPUT: join(cwd, "output"),
+        GITHUB_RUN_ATTEMPT: String(r.run_attempt), GITHUB_EVENT_NAME: deploy ? mode : r.event, RUNNER_TEMP: cwd, GITHUB_OUTPUT: join(cwd, "output"),
         NEEDS_JSON: JSON.stringify(needs) },
     });
-    if (!cli) return { status: out.status, text: out.stdout + out.stderr };
+    if (!cli) return { plan: readFileSync(join(cwd, "output"), "utf8"), status: out.status, text: out.stdout + out.stderr };
     assert.equal(out.status, 0, out.stderr);
     return JSON.parse(out.stdout);
   }
-  return { before, sha, commit, invoke, add, pages, runs, write, cwd };
+  return { before, boundary, sha, commit, invoke, add, pages, runs, write, cwd };
 }
 
 test("a skipped selection and all skipped calls must fail the actual finalizer (#1642)", (t) => {
@@ -370,4 +379,41 @@ print(json.dumps(sorted(screens("HEAD"))))
   assert.ok(expected.includes("screen:studio-login-phone.png"));
   assert.ok(expected.includes("screen:maintainer-page-desktop.png"));
   assert.deepEqual(actual, expected.sort());
+});
+
+const deployWorkflow = "deploy-verified-test.yml";
+test("only the first-parent activation merge and later commits qualify, and a second activation fails closed", (t) => {
+  const f = fixture(t);
+  const first = run(f.boundary);
+  f.add(first);
+  assert.equal(f.invoke("exact", first).state, "success");
+  const old = run(f.before, 9);
+  f.add(old);
+  assert.equal(f.invoke("exact", old).reason, "outside_activation");
+  assert.notEqual(f.invoke("workflow_run", old).status, 0);
+  rmSync(join(f.cwd, folder, deployWorkflow));
+  f.commit();
+  assert.equal(f.invoke("exact", first).state, "unknown");
+  f.write(folder + "/" + deployWorkflow, "name: switch again\n");
+  f.commit();
+  assert.equal(f.invoke("exact", first).reason, "invalid_history");
+});
+
+test("a missed notification and an older notification both select the newest verified first parent", (t) => {
+  const f = fixture(t);
+  const older = run(f.sha);
+  f.add(older);
+  const newer = run(f.commit(), 11);
+  f.add(newer);
+  const failed = { ...run(f.commit(), 12), conclusion: "failure" };
+  f.add(failed);
+  for (const mode of ["workflow_dispatch", "workflow_run"]) {
+    const reply = f.invoke(mode, older);
+    assert.equal(reply.status, 0, reply.text);
+    assert.equal(reply.plan, "sha=" + newer.head_sha + "\n");
+  }
+  for (const bad of [failed, { ...older, id: 33 }, { ...older, run_attempt: 2 }, { ...older, event: "pull_request" },
+    { ...older, head_repository: { full_name: "other/repo" } }, { ...older, workflow_id: 43 }, { ...older, path: "old.yml" }]) {
+    assert.notEqual(f.invoke("workflow_run", bad).status, 0);
+  }
 });
