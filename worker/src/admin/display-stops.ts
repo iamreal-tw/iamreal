@@ -34,21 +34,23 @@ export const OFFICIAL_PROBLEMS = {
   no_match: "找不到同時符合這個島民編號和 Threads 帳號的島民證明。請核對島民證明頁。",
   ambiguous: "這個島民編號和 Threads 帳號對應多張島民證明。請依公文選擇第幾張。",
   already_stopped: "這張島民證明的這個帳號已依公文停止顯示。請核對生效中的公文處置。",
-  gone: "這筆處置已不在生效清單，可能已經恢復顯示。請核對生效中的公文處置。",
-  stale: "預覽後資料已變動，這次沒有送出。請核對新的預覽。",
+  gone: "生效中的公文處置已沒有這一筆，可能已經恢復顯示。請重新核對。",
+  stale: "預覽後資料已變動，顯示狀態未變更。請核對新的預覽。",
   unchecked: "請先勾選已核對公文。",
   not_written: "無法確認公開紀錄已寫入，顯示狀態未變更。請再試一次。",
 } as const;
 export type OfficialProblem = keyof typeof OFFICIAL_PROBLEMS;
 
+export const STOP_FIELDS = ["proof", "username", "ordinal", "authority", "reference"] as const;
 /** What the maintainer typed into the form to stop display, kept as typed to show the form again. */
-export interface StopFields { readonly proof: string; readonly username: string; readonly ordinal: string; readonly authority: string; readonly reference: string }
+export type StopFields = Readonly<Record<(typeof STOP_FIELDS)[number], string>>;
 export const NO_FIELDS: StopFields = { proof: "", username: "", ordinal: "", authority: "", reference: "" };
+/** The form to stop display as it is shown again: what was typed, why it was turned away, and the ordinals to choose from when several cards match. */
+export interface StopForm { readonly fields?: StopFields; readonly problem?: OfficialProblem; readonly ordinals?: readonly number[] }
 
 /** Where the pages and the public file are, on this admin's site. */
 export interface Places { readonly site: string; readonly log: string }
 
-export const STOP_FIELDS = ["proof", "username", "ordinal", "authority", "reference"] as const;
 const STEPS = new Set(["version", "checked", "edit"]);
 
 /** One field of the document: words of a line, at most 100 characters. */
@@ -80,16 +82,17 @@ export function officialForm(form: URLSearchParams, action: "stop" | "resume"): 
     const stopId = form.get("stop_id") ?? "";
     return /^[a-f0-9-]{36}$/.test(stopId) ? { fields: null, ask: { action, stopId }, ...step } : null;
   }
-  const fields = Object.fromEntries(STOP_FIELDS.map(name => [name, form.get(name) ?? ""])) as unknown as StopFields;
+  const fields = Object.fromEntries(STOP_FIELDS.map(name => [name, form.get(name) ?? ""])) as Record<(typeof STOP_FIELDS)[number], string>;
   if (Object.values(fields).some(value => value.length > 256)) return null;
   const shortId = proofId(fields.proof.trim());
   const username = fields.username.trim().replace(/^@/, "").toLowerCase();
   const typed = fields.ordinal.trim();
-  const ordinal = typed === "" ? null : /^\d{1,15}$/.test(typed) && Number(typed) > 0 ? Number(typed) : undefined;
+  const ordinalOk = typed === "" || (/^\d{1,15}$/.test(typed) && Number(typed) > 0);
+  const ordinal = typed === "" ? null : Number(typed);
   const authority = documentField(fields.authority);
   const reference = documentField(fields.reference);
   const evidence: Evidence | null = authority === null || reference === null ? null : { category: "official_document", authority, reference };
-  const ask: OfficialAsk | null = shortId === null || !isThreadsUsername(username) || ordinal === undefined || evidence === null
+  const ask: OfficialAsk | null = shortId === null || !isThreadsUsername(username) || !ordinalOk || evidence === null
     ? null : { action, shortId, username, ordinal, evidence };
   return { fields, ask, ...step };
 }

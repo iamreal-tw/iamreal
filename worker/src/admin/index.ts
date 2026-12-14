@@ -73,7 +73,7 @@ import { readReviewCounts } from "./review-counts.ts";
 import { displayStopsOf } from "../display-stops.ts";
 import { proofLogOf } from "../proof-log.ts";
 import { changeRedaction, REDACTIONS_PATH, redactionsPage } from "./redactions.ts";
-import { DISPLAY_STOPS_PATH, type OfficialProblem, type Places, type StopFields, officialForm, singleChoiceStopCount } from "./display-stops.ts";
+import { DISPLAY_STOPS_PATH, type Places, type StopForm, officialForm, singleChoiceStopCount } from "./display-stops.ts";
 import { officialDonePage, officialPreviewPage, officialStopsPage } from "./display-stops-page.tsx";
 import { changeFromReply, proofId } from "./owner-settings.ts";
 import { ADMIN_ROUTES, type AdminRoute, type RouteKey } from "./routes.ts";
@@ -617,7 +617,7 @@ function placesOf(env: Env): Places {
   return { site: publicSiteRoot({ host: siteHost }), log: `${DATA_ORIGINS[kind]}/display-stops.jsonl` };
 }
 
-async function stopsPage(asked: Asked, status: number, form: { fields?: StopFields; problem?: OfficialProblem; ordinals?: readonly number[] } = {}): Promise<Response> {
+async function stopsPage(asked: Asked, status: number, form: StopForm = {}): Promise<Response> {
   const [frame, stops] = await Promise.all([frameOf(asked), displayStopsOf(asked.env).list()]);
   return page(status, officialStopsPage(frame, stops, placesOf(asked.env), form));
 }
@@ -632,18 +632,25 @@ async function officialStop(asked: Asked, action: "stop" | "resume"): Promise<Re
   const read = posted === null ? null : officialForm(posted, action);
   if (read === null) return stopsPage(asked, 400, { problem: "invalid" });
   const { fields, ask, version, checked, edit } = read;
-  if (edit && fields !== null) return stopsPage(asked, 200, { fields });
-  if (ask === null) return stopsPage(asked, 400, { ...(fields === null ? {} : { fields }), problem: "invalid" });
-  const answer = await displayStopsOf(asked.env).reviewOfficial(ask, checked ? version : null);
+  if (ask === null) return stopsPage(asked, edit ? 200 : 400, { ...(fields === null ? {} : { fields }), ...(edit ? {} : { problem: "invalid" }) });
+  const store = displayStopsOf(asked.env);
+  if (edit && ask.action === "stop") {
+    // The card chosen among several stays chosen, among those that match now.
+    const matching = ask.ordinal === null ? null : await store.reviewOfficial({ ...ask, ordinal: null }, null);
+    return stopsPage(asked, 200, { ...(fields === null ? {} : { fields }), ...(matching?.status === 409 && "ordinals" in matching ? { ordinals: matching.ordinals } : {}) });
+  }
+  const answer = await store.reviewOfficial(ask, checked ? version : null);
   if (!("review" in answer)) {
     const ordinals = answer.problem === "ambiguous" ? answer.ordinals : undefined;
     return stopsPage(asked, answer.status, { ...(fields === null ? {} : { fields }), problem: answer.problem, ...(ordinals === undefined ? {} : { ordinals }) });
   }
   const [frame, places] = [await frameOf(asked), placesOf(asked.env)];
   if ("done" in answer) return page(200, officialDonePage(frame, answer.review, places));
-  // A confirmation without its box ticked, a stale one, or one whose public line was not written: the preview again, as it is now.
-  const problem = "problem" in answer ? answer.problem : version !== null ? "unchecked" : undefined;
-  return page(problem === undefined ? 200 : "problem" in answer ? answer.status : 400, officialPreviewPage(frame, answer.review, places, fields, problem));
+  // A stale confirmation, or one whose public line was not written: the preview again, as it is now.
+  if ("problem" in answer) return page(answer.status, officialPreviewPage(frame, answer.review, places, fields, answer.problem));
+  // A confirmation without its box ticked: the preview again.
+  if (version !== null) return page(400, officialPreviewPage(frame, answer.review, places, fields, "unchecked"));
+  return page(200, officialPreviewPage(frame, answer.review, places, fields));
 }
 
 async function redact(asked: Asked, step: "preview" | "confirm" | "restore"): Promise<Response> {
@@ -865,7 +872,8 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /admin/display-stops/reply": async (asked) => {
     const form = await formOf(asked.request);
     const result = form === null ? "invalid" : await changeFromReply(asked.env, form);
-    return result === "changed" ? seeOther(DISPLAY_STOPS_PATH) : text({ invalid: 400, missing: 404, unchanged: 409, not_written: 503 }[result], "not changed\n");
+    // A reply is the account owner's: its setting is in 帳號顯示管理.
+    return result === "changed" ? seeOther("/admin/accounts") : text({ invalid: 400, missing: 404, unchanged: 409, not_written: 503 }[result], "not changed\n");
   },
   "GET /admin/patrol": async asked => {
     const cases = await patrolQueue(asked.env.DATA, asked.env.CONNECTION_LOG, now);

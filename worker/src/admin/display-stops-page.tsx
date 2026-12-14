@@ -8,10 +8,9 @@ import { Alert, AlertDescription } from "iamreal-ui/alert.tsx";
 import { Button } from "iamreal-ui/button.tsx";
 import { Input } from "iamreal-ui/input.tsx";
 import { Label } from "iamreal-ui/label.tsx";
-import type { OfficialReview, Shown, displayStopsOf } from "../display-stops.ts";
-import { html } from "../pages/html.ts";
+import type { ActiveStop, OfficialReview, Shown } from "../display-stops.ts";
 import { fromReact } from "../pages/react.ts";
-import { DISPLAY_STOPS_PATH, DISPLAY_STOPS_TITLE, NO_FIELDS, OFFICIAL_PROBLEMS, type OfficialProblem, type Places, STOP_FIELDS, type StopFields } from "./display-stops.ts";
+import { DISPLAY_STOPS_PATH, DISPLAY_STOPS_TITLE, NO_FIELDS, OFFICIAL_PROBLEMS, type OfficialProblem, type Places, STOP_FIELDS, type StopFields, type StopForm } from "./display-stops.ts";
 import { type Frame, layout } from "./frame.tsx";
 
 const ACTION = { stop: "停止顯示", resume: "恢復顯示" } as const;
@@ -27,19 +26,17 @@ function Problem({ problem }: { problem: OfficialProblem | undefined }) {
 
 function TextField({ name, label, value, max }: { name: keyof StopFields; label: string; value: string; max: number }) {
   return <div className="field">
-    <Label htmlFor={name}>{label}</Label>
+    <Label htmlFor={name} className="mb-1.5">{label}</Label>
         <Input id={name} name={name} type="text" required maxLength={max} defaultValue={value} autoComplete="off" spellCheck={false} />
   </div>;
 }
 
-type Stops = Awaited<ReturnType<ReturnType<typeof displayStopsOf>["list"]>>;
-
 /** The page of 公文處置: the form to stop display, shown again with what was typed when it is turned away, and the stops in effect. */
-export async function officialStopsPage(frame: Frame, stops: Stops, places: Places, form: { fields?: StopFields; problem?: OfficialProblem; ordinals?: readonly number[] } = {}): Promise<string> {
+export async function officialStopsPage(frame: Frame, stops: readonly ActiveStop[], places: Places, form: StopForm = {}): Promise<string> {
   const fields = form.fields ?? NO_FIELDS;
   const content = await fromReact(<>
     <h1>{DISPLAY_STOPS_TITLE}</h1>
-    <p>依公文停止顯示一張島民證明上的一個 Threads 帳號。帳號擁有者自己的要求，請到<a href="/admin/accounts">帳號顯示管理</a>處理。</p>
+    <p>依公文停止顯示一張島民證明上的一個 Threads 帳號。帳號擁有者自己的要求，請到「<a href="/admin/accounts">帳號顯示管理</a>」處理。</p>
     <section className="panel" id="stop" tabIndex={-1}>
       <h2>停止顯示</h2>
       <Problem problem={form.problem} />
@@ -49,7 +46,7 @@ export async function officialStopsPage(frame: Frame, stops: Stops, places: Plac
         {form.ordinals && <fieldset>
           <legend>第幾張島民證明</legend>
           <div className="choices">
-            {form.ordinals.map(n => <label key={n}><input type="radio" name="ordinal" value={String(n)} required />{`第 ${n} 張島民證明`}</label>)}
+            {form.ordinals.map(n => <label key={n}><input type="radio" name="ordinal" value={String(n)} required defaultChecked={fields.ordinal.trim() === String(n)} />{`第 ${n} 張島民證明`}</label>)}
           </div>
         </fieldset>}
         <TextField name="authority" label="機關" value={fields.authority} max={100} />
@@ -66,7 +63,7 @@ export async function officialStopsPage(frame: Frame, stops: Stops, places: Plac
           <p>{`機關 ${stop.authority} · 文號 ${stop.reference}`}</p>
           <form method="post" action={`${DISPLAY_STOPS_PATH}/resume`}>
             <input type="hidden" name="stop_id" value={stop.stopId} />
-            <Button type="submit" size="sm" variant="outline">預覽恢復</Button>
+            <Button type="submit" size="sm" variant="outline">預覽恢復顯示</Button>
           </form>
         </li>)}</ul>}
     </section>
@@ -98,7 +95,7 @@ function Facts({ review, places }: { review: OfficialReview; places: Places }) {
       </dl>
     </section>
     <section className="panel">
-      <h2>顯示影響</h2>
+      <h2>顯示的變化</h2>
       <dl className={FACTS}>
         <dt>改前</dt><dd>{SHOWN[before]}</dd>
         <dt>改後</dt><dd>{SHOWN[after]}</dd>
@@ -151,7 +148,7 @@ export async function officialPreviewPage(frame: Frame, review: OfficialReview, 
 export async function officialDonePage(frame: Frame, review: OfficialReview, places: Places): Promise<string> {
   const title = `已${ACTION[review.action]}`;
   const content = await fromReact(<>
-    <h1 id="done" tabIndex={-1}>{title}</h1>
+    <h1>{title}</h1>
     <Facts review={review} places={places} />
     <section className="panel">
       <h2>公開處置紀錄</h2>
@@ -161,5 +158,5 @@ export async function officialDonePage(frame: Frame, review: OfficialReview, pla
     </section>
     <p><a className="back" href={`${DISPLAY_STOPS_PATH}#current`}>回公文處置</a></p>
   </>);
-  return layout(title, frame, html`${content}`);
+  return layout(title, frame, content);
 }

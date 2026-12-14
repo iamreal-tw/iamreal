@@ -1371,9 +1371,7 @@ try {
     check((await page.text("main")).includes(officialPreview[15]!) && (await page.text("main")).includes(officialPreview[19]!), `${device}: the preview says the owner's setting already hides it`, await page.text("main"));
     await shotHere("stop-preview", device);
     await loads(page, () => page.clickButton(officialPreview[29]!));
-    check(await page.eval<boolean>(`document.querySelector("#proof").value === "https://test.iamreal.tw/p/${CARD_A}" && document.querySelector("#reference").value === "測字第002號"`), `${device}: 修改 keeps what was typed`);
-    await loads(page, () => page.clickButton(officialList[7]!));
-    await page.click(`input[name=ordinal][value="${ordinal}"]`);
+    check(await page.eval<boolean>(`document.querySelector("#proof").value === "https://test.iamreal.tw/p/${CARD_A}" && document.querySelector("#reference").value === "測字第002號" && document.querySelector("input[name=ordinal]:checked")?.value === "${ordinal}"`), `${device}: 修改 keeps what was typed and the card chosen`);
     await loads(page, () => page.clickButton(officialList[7]!));
     await page.click("input[name=checked]");
     await loads(page, () => page.clickButton(officialPreview[27]!));

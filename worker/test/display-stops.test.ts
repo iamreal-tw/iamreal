@@ -158,6 +158,9 @@ test("a maintainer can stop and restore one card's declaration independently of 
   const ambiguous = await stops.stop(documentFields(CARD_B));
   assert.equal(ambiguous.status, 409, "the operator must disambiguate the two cards");
   assert.deepEqual([...(await ambiguous.text()).matchAll(/name="ordinal" value="(\d+)"/g)].map(m => m[1]), ["2", "3"]);
+  const chosen = stops.confirmationOf(await (await stops.preview("stop", documentFields(CARD_B, { ordinal: "3" }))).text());
+  const edited = await (await stops.post("stop", { ...chosen, edit: "yes" })).text();
+  assert.deepEqual([...edited.matchAll(/<input[^>]*name="ordinal"[^>]*>/g)].map(([tag]) => /value="(\d+)"/.exec(tag)![1] + (/ checked/.test(tag) ? " checked" : "")), ["2", "3 checked"], "修改 keeps the card chosen");
   assert.equal((await stops.stop(documentFields(CARD_B, { ordinal: "3" }))).status, 200);
   assert.match(await admin(), /第 3 張島民證明/);
   assert.deepEqual(await usage(), [usingB, usingNewAccount]);

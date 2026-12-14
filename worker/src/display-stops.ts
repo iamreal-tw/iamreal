@@ -1,6 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { sha256Hex } from "iamreal-protocol/bytes.ts";
 import type { Impact, Selection } from "./admin/account-lookup.ts";
+import type { PageCard } from "./page-data.ts";
 import { prefixes } from "./pages/proof.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { now } from "#target";
@@ -17,7 +18,8 @@ export interface Declaration {
   readonly username: string;
 }
 
-type Stop = Evidence & { readonly shortId: string; readonly ordinal: number; readonly username: string; readonly date: string; readonly stopId: string };
+/** An official stop in effect, as the admin lists it. */
+export type ActiveStop = Evidence & { readonly shortId: string; readonly ordinal: number; readonly username: string; readonly date: string; readonly stopId: string };
 
 /** What the maintainer asks of an official stop: one to make, by what the document names, or one to lift. */
 export type OfficialAsk =
@@ -217,6 +219,7 @@ export class DisplayStops extends DurableObject<Env> {
       const at = now().getTime();
       const sql = this.ctx.storage.sql;
       let scopedId: string, ordinal: number, username: string, evidence: Evidence, stopId: string | null = null, candidates: string[];
+      let matched: PageCard | undefined;
       if (ask.action === "resume") {
         const row = sql.exec<{ scopedId: string; ordinal: number; username: string; authority: string; reference: string }>(
           "SELECT scoped_id AS scopedId, ordinal, username, authority, reference FROM display_stops WHERE stop_id = ?", ask.stopId,
@@ -236,9 +239,10 @@ export class DisplayStops extends DurableObject<Env> {
         }
         ({ scopedId, ordinal } = matches[0]!);
         candidates = declared.map(card => card.scopedId);
+        matched = matches[0]!;
         if (this.#category(scopedId, username) !== undefined) return { status: 409, problem: "already_stopped" };
       }
-      const card = (await proofLogOf(this.logEnv).pageCards(shortId(scopedId))).cards.find(card => card.scopedId === scopedId);
+      const card = matched ?? (await proofLogOf(this.logEnv).pageCards(shortId(scopedId))).cards.find(card => card.scopedId === scopedId);
       const current = card?.slots.some(slot => slot.platform === "threads" && slot.current === username) ?? false;
       const owner = this.#ownerSetting(username);
       const before = shownOf(displayStop(this.#category(scopedId, username), owner, scopedId));
@@ -287,7 +291,7 @@ export class DisplayStops extends DurableObject<Env> {
     ).toArray()[0];
   }
 
-  list(): Stop[] {
+  list(): ActiveStop[] {
     const rows = this.ctx.storage.sql.exec<{
       scopedId: string; ordinal: number; username: string; date: string; stopId: string; category: StopCategory;
       authority: string; reference: string;
