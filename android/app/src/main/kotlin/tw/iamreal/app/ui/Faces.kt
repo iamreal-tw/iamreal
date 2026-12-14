@@ -161,6 +161,7 @@ internal fun FacesPage(m: Model, outside: Outside, top: @Composable () -> Unit =
                 v.designerNotice?.let { Small(it, Modifier.testTag("faces-designer-notice")) }
             }
             v.unavailable?.let { Body(it) }
+            v.currentStopped?.let { Small(it, Modifier.testTag("faces-current-stopped")) }
         }
         val categories = v.categories
         if (categories.isNotEmpty()) {

@@ -34,6 +34,11 @@
 //    next CRL number, dated the latest time the Worker's clock was set to,
 //    the same cards), and the schedule mirrors it before the answer, for the
 //    tests of a CRL that changes during a card proof (#553). And
+//    `PUT /__app-test/face` (`{code, do, categories?}`): `do` is `stop` or
+//    `resume` of its offering, `ban`, `unban` (back into `categories`) or
+//    `default` (the site's default face; `code` null for none), as a
+//    maintainer does, for the tests of a face no longer offered or banned
+//    (#1693): 204 when done, 409 when the Worker said otherwise. And
 //    `GET /__app-test/feedback`: every feedback the Worker kept (#618,
 //    #619), in the order received, as JSON `[{key, feedback, screenshots}]`:
 //    the object kept (docs/api/feedback.md, "What the server keeps") and its
@@ -245,6 +250,17 @@ const APP_TEST: Readonly<Record<string, (body: string) => Promise<number>>> = {
     if (body !== "true" && body !== "false" && body !== "proof_untrusted") return 400;
     await worker.setSettings(body === "false" ? SETTINGS : { ...SETTINGS, CARD_PROOFS_PAUSED: body });
     return 204;
+  },
+  "/__app-test/face": async (body) => {
+    const { code, do: action, categories } = JSON.parse(body) as { code: string | null; do: string; categories?: string[] };
+    const done = action === "default" ? await worker.faces.setDefault(code)
+      : code === null ? null
+      : action === "stop" || action === "resume" ? await worker.faces.changeOffering(code, action)
+      : action === "ban" ? await worker.faces.ban(code)
+      : action === "unban" ? await worker.faces.unban(code, categories ?? [])
+      : null;
+    if (done === null) return 400;
+    return done === "done" ? 204 : (console.log(`/__app-test/face ${body}: ${JSON.stringify(done)}`), 409);
   },
   "/__app-test/crl": async (body) => {
     if (body !== "G2" && body !== "G3") return 400;
