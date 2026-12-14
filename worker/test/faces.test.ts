@@ -18,6 +18,7 @@ import { CARD_A, cardStarting, cardVersion, getPage, pagesWorld, r } from "./pag
 import { block, copyLines, copySection, notOnPage, wantLines } from "./copy.ts";
 import { readPng } from "./png.ts";
 import { freshProofLog } from "./records.ts";
+import { assertSameBytes } from "./same-bytes.ts";
 import { REVIEW_TERMS_SHA256 } from "../src/studio-listing.ts";
 
 let worker: TestWorker;
@@ -131,15 +132,15 @@ test("a differently encoded page copy permits unlisting and relisting the origin
   assert.deepEqual(await own.files("faces/" + sha), []);
   assert.equal((await own.fetch("/face-img/" + sha + ".png")).status, 404);
   const archive = await own.connectionLog();
-  assert.deepEqual(archive.find(f => f.key === archivedFaceKey(faceKey(sha)))?.bytes, dark);
-  assert.deepEqual(archive.find(f => f.key === archivedFaceKey(key))?.bytes, page.bytes);
+  assertSameBytes(archive.find(f => f.key === archivedFaceKey(faceKey(sha)))?.bytes, dark);
+  assertSameBytes(archive.find(f => f.key === archivedFaceKey(key))?.bytes, page.bytes);
 
   // The encoder can also change while the face is unlisted.
   await own.putInConnectionLogBucket(archivedFaceKey(key), old, "image/png");
   assert.equal(await own.faces.unban("bear"), "done");
   assert.deepEqual(await codes(), ["bear"]);
-  assert.deepEqual((await own.files(faceKey(sha)))[0]!.bytes, dark);
-  assert.deepEqual((await own.files(key))[0]!.bytes, page.bytes);
+  assertSameBytes((await own.files(faceKey(sha)))[0]!.bytes, dark);
+  assertSameBytes((await own.files(key))[0]!.bytes, page.bytes);
 });
 
 test("relisting a shared face refreshes a differently encoded public copy even with current cache headers", async t => {
@@ -271,13 +272,13 @@ test("the last unlisting of a shared picture removes all of its public URLs; rel
     assert.equal((await own.files(`faces/${sha}`)).length, 0);
     const archived = await own.connectionLog();
     for (const key of keys) {
-      assert.deepEqual(archived.find((file) => file.key === archivedFaceKey(key))?.bytes, before.find((file) => file.key === key)?.bytes);
+      assertSameBytes(archived.find((file) => file.key === archivedFaceKey(key))?.bytes, before.find((file) => file.key === key)?.bytes, key);
     }
     for (const path of paths) assert.equal((await own.fetch(path)).status, 404, path);
     assert.equal(await own.faces.unban(codes[0]!), "done");
     for (const key of keys) {
       const [restored] = await own.files(key);
-      assert.deepEqual(restored?.bytes, before.find((file) => file.key === key)?.bytes);
+      assertSameBytes(restored?.bytes, before.find((file) => file.key === key)?.bytes, key);
     }
     assert.equal(sha256((await own.files(keys[0]))[0]!.bytes), sha);
     for (const path of paths) assert.equal((await own.fetch(path)).status, 200, path);
@@ -307,7 +308,7 @@ test("the hourly schedule withdraws previously unlisted pictures and updates the
     assert.equal(publicPictures.length, 2);
     for (const picture of publicPictures) {
       assert.equal(picture.cacheControl, "public, max-age=86400, must-revalidate");
-      assert.deepEqual(picture.bytes, pictures.find((file) => file.key === picture.key)?.bytes);
+      assertSameBytes(picture.bytes, pictures.find((file) => file.key === picture.key)?.bytes, picture.key);
     }
   } finally {
     await own.close();
@@ -324,7 +325,7 @@ describe("listing a face", () => {
     assert.deepEqual(files.map((f) => f.key).sort(), [faceKey(sha), facePageCopyKey(sha), FACES_KEY].sort());
     const original = files.find((f) => f.key === faceKey(sha))!;
     assert.equal(faceKey(sha), `faces/${sha}.png`);
-    assert.ok(Buffer.from(original.bytes).equals(Buffer.from(dark)), "the picture as it was uploaded");
+    assertSameBytes(original.bytes, dark, "the picture as it was uploaded");
     assert.deepEqual([original.cacheControl, original.contentType], [FACE_CACHE, "image/png"]);
     const copy = files.find((f) => f.key === facePageCopyKey(sha))!;
     const read = await readFace(copy.bytes, PAGE_COPY_WIDTH, PAGE_COPY_HEIGHT);
@@ -570,7 +571,7 @@ describe("a card drawn with a face", () => {
     // The picture, from this site: the copy the pages show, cached for one day.
     const picture = await worker.fetch(`/face-img/${sha}.png`);
     assert.deepEqual([picture.status, picture.headers.get("Content-Type"), picture.headers.get("Cache-Control")], [200, "image/png", "public, max-age=86400, must-revalidate"]);
-    assert.ok(Buffer.from(await picture.arrayBuffer()).equals(Buffer.from((await worker.files(facePageCopyKey(sha)))[0]!.bytes)));
+    assertSameBytes(await picture.arrayBuffer(), (await worker.files(facePageCopyKey(sha)))[0]!.bytes);
     assert.equal((await worker.fetch(`/face-img/${"0".repeat(64)}.png`)).status, 404, "a picture that is not there");
     assert.equal((await worker.fetch(`/face-img/${sha.toUpperCase()}.png`)).status, 404);
     // Not under the data domain's directory of the same name: the rate limit of the whole zone leaves `/faces/` out (README.md, "維護者的說明").
