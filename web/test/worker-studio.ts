@@ -109,8 +109,8 @@ async function accounts(ctx: StudioBrowser) {
     must(typeof pendingSession?.value === "string", `${which}: the pending designer has a session`);
     await confirmRegistration(studio, `__Host-studio-session=${pendingSession!.value}`, reviewerHeaders, ORIGIN);
     const notices = await studio.mails();
-    check(notices.length === 1 && notices[0]?.to === who.email && notices[0].subject === block("studio.md", "帳號與下架的信", 6)[0]
-      && notices[0].text.includes(block("studio.md", "帳號與下架的信", 7)[0]!), `${which}: confirmation sends one notice to the designer`);
+    check(notices.length === 1 && notices[0]?.to === who.email && notices[0].subject === block("studio.md", "帳號的信", 4)[0]
+      && notices[0].text.includes(block("studio.md", "帳號的信", 5)[0]!), `${which}: confirmation sends one notice to the designer`);
     await page.goto(`${ORIGIN}/`);
     must((await page.text("h1")) === "設計師後台", `${which}: the workspace opens after review`, await page.text("body"));
     await loads(page, () => page.click('a[href="/account"]'));

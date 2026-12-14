@@ -60,7 +60,7 @@ import type { CardProofAction } from "iamreal-protocol/counts.ts";
 import { cardPath, hangPath } from "../platforms.ts";
 import type { KeyDownloadProgress } from "../prover/prover.ts";
 import { COPY, fill, parts } from "./copy.ts";
-import { categoryOfFace, FaceChoosing } from "./face-choosing.ts";
+import { categoryOfFace, FaceChoosing, hasStoppedFace } from "./face-choosing.ts";
 import { OneLine, Qr, Say, type Screen, screens } from "./react.tsx";
 import { IMAGE, drawInterimCard } from "./interim-card.ts";
 import { Logo } from "./logo.tsx";
@@ -1686,6 +1686,10 @@ export function startApp(o: AppOptions): void {
     return st.list !== null && st.list !== "unavailable" ? st.list.faces.find((f) => f.code === code) : undefined;
   }
 
+  /** Before the card changes away from a face no longer offered: it cannot choose it back (#1690). */
+  const stoppedNote = (st: Faces): ReactNode =>
+    hasStoppedFace(st.list, st.choosing.current) ? <p className="small" data-face-stopped="">{COPY.faces.current_stopped}</p> : null;
+
   /**
    * The image of the card with the face `code`, drawn by the server
    * (face-preview, the short ID in the body). Asked once a face.
@@ -2193,7 +2197,7 @@ export function startApp(o: AppOptions): void {
           {linkedCategory !== undefined && view.kindsUnreadable ? <p className="small" data-kinds-unreadable="">{COPY.done.kinds_unreadable}</p> : null}
           <h1>{f.page_title}</h1>
           <div className="face-top">{card.view()}</div>
-          {st.list === "unavailable" ? <p className="small" data-faces-unavailable="">{f.unavailable}</p> : null}
+          {st.list === "unavailable" ? <p className="small" data-faces-unavailable="">{f.unavailable}</p> : stoppedNote(st)}
           <div className="face-tabs" data-face-tabs="">
             {list.categories.map((c, i) => (
               <button
