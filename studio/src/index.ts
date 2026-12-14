@@ -176,7 +176,7 @@ function wallStatus(status: ListingStatus): WallStatus {
 }
 
 /** Read in batches so a long portfolio does not open all its RPCs at once. */
-async function listingStatuses(env: Env, works: readonly Work[], view: { token: string } | { id: string; listedAt?: string | null; listing?: ListingStatus }) {
+async function listingStatuses(env: Env, works: readonly Work[], view: { token: string } | { id: string; listedAt?: string | null }) {
   const listed = works.flatMap(({ id, listed }) => listed === null ? [] : [{ id, code: listed.code }]);
   const statuses = new Map<string, WallStatus>();
   const owner = "token" in view && await publicationTerms(env) ? view.token : null;
@@ -293,7 +293,7 @@ async function showWork(
   }
   const current = listing?.result === "written" ? listing.current : undefined;
   const listedAt = current?.state === "unlisted" ? null : current?.at;
-  const statuses = await listingStatuses(asked.env, works, { id: work.id, listedAt, listing });
+  const statuses = await listingStatuses(asked.env, works, { id: work.id, listedAt });
   if (work.state === "approved" && current) statuses.set(work.id, current.state);
   if (work.state === "listed") {
     const wallFilter = new URL(asked.request.url).searchParams.get("state");

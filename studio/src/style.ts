@@ -445,7 +445,7 @@ main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: 
 .studio-workspace label { margin: 8px 0 4px; }
 .studio-workspace label.check { margin: 0 0 4px; }
 .studio-workspace input[type="file"] { padding: 6px; }
-.studio-workspace button {
+.studio-workspace button:where(:not([data-slot])) {
   width: auto;
   margin: 0;
   padding: 0 12px;
@@ -453,15 +453,15 @@ main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: 
   background: var(--bg);
   color: var(--ink);
 }
-.studio-workspace button:hover { background: var(--soft); }
-.studio-workspace #work-submit button {
+.studio-workspace button:where(:not([data-slot])):hover { background: var(--soft); }
+.studio-workspace #work-submit button:where(:not([data-slot])) {
   border-color: var(--you);
   background: var(--you);
   color: var(--bg);
 }
-.studio-workspace #work-submit button:hover { background: var(--you-hover); }
+.studio-workspace #work-submit button:where(:not([data-slot])):hover { background: var(--you-hover); }
 .wall [data-upload-submit]:disabled,
-.studio-workspace #work-submit button:disabled {
+.studio-workspace #work-submit button:where(:not([data-slot])):disabled {
   border-color: var(--line);
   background: var(--soft);
   color: var(--mute);

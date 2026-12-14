@@ -232,6 +232,8 @@ export class Faces extends DurableObject<Env> {
     // Designers no longer organize series (#1697): what their edits kept has no use.
     this.#sql.exec("DROP TABLE IF EXISTS pending_series_edits");
     this.#sql.exec("DROP TABLE IF EXISTS series_receipts");
+    // Designers no longer rename a listed work (#1689): a rename left unfinished is dropped with it.
+    this.#sql.exec("DROP TABLE IF EXISTS pending_face_rename");
     for (const column of ["designer", "series", "work"]) {
       if (this.ctx.storage.sql.exec("SELECT 1 FROM pragma_table_info('faces') WHERE name = ?", column).toArray().length === 0) this.ctx.storage.sql.exec(`ALTER TABLE faces ADD COLUMN ${column} TEXT`);
     }

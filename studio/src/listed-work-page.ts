@@ -226,12 +226,12 @@ export const LISTED_CSS = `
 }
 .listed-work .listed-card, .listed-details { min-width: 0; overflow: auto; padding: 20px; }
 .listed-details { background: var(--bg); border-inline-start: 1px solid var(--line); }
-.listed-details .offering-change { width: min(520px, 90vw); max-height: 90dvh; overflow-wrap: anywhere; }
+.listed-details .offering-change { max-height: 90dvh; overflow-wrap: anywhere; }
 .listed-details .offering-change h2 { margin-top: 0; }
 .listed-details dl { display: grid; border: 0; align-items: baseline; grid-template-columns: 4em 1fr; gap: 8px; margin: 0 0 8px; }
 .listed-details dt { margin: 0; color: var(--mute); }
 .listed-details dd { margin: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
-.listed-details section, .listed-details form { padding-top: 16px; border-top: 1px solid var(--line); }
+.listed-details section, .listed-details form:not([popover] form) { padding-top: 16px; border-top: 1px solid var(--line); }
 .listed-details section:first-of-type { padding-top: 0; border-top: 0; }
 .listed-details ul { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 0; margin: 0 0 16px; list-style: none; }
 .listed-details .proof-uses ul { max-height: 25dvh; overflow: auto; padding: 4px; overflow-wrap: anywhere; }

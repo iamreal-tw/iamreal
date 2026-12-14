@@ -24,15 +24,12 @@ function validOperation(query: PublicationQuery): boolean {
     && Number.isSafeInteger(query.revision) && query.revision > 0;
 }
 
-function validOperationOnFace(query: OfferingChange, extra: string[] = []): boolean {
+function validOfferingChange(query: OfferingChange): boolean {
   return !!query && isDesigner(query.designer) && query.designer !== OFFICIAL && isFaceCode(query.code)
     && Number.isSafeInteger(query.version) && query.version > 0
     && typeof query.operation === "string" && /^[0-9a-f]{64}$/.test(query.operation)
-    && Object.keys(query).every(key => ["designer", "code", "operation", "version", ...extra].includes(key));
-}
-
-function validOfferingChange(query: OfferingChange): boolean {
-  return validOperationOnFace(query, ["action"]) && (query.action === "stop" || query.action === "resume");
+    && Object.keys(query).every(key => ["designer", "code", "operation", "version", "action"].includes(key))
+    && (query.action === "stop" || query.action === "resume");
 }
 
 export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {

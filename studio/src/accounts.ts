@@ -257,7 +257,8 @@ export class Accounts extends DurableObject<Env> {
       designer TEXT NOT NULL, operation TEXT NOT NULL, work TEXT UNIQUE, PRIMARY KEY (designer, operation)
     ) WITHOUT ROWID`);
     sql.exec("CREATE TABLE IF NOT EXISTS pictures (work TEXT NOT NULL, kind TEXT NOT NULL, part INTEGER NOT NULL, bytes BLOB NOT NULL, PRIMARY KEY (work, kind, part))");
-    // Designers no longer keep series (#1697) nor rename a listed work (#1689): what was kept of them goes, and no work is in one.
+    // Designers no longer keep series (#1697): what was kept of them goes, and no work is in one.
+    // Nor do they rename a listed work (#1689): a rename left unfinished goes with it.
     sql.exec("DROP TABLE IF EXISTS series");
     for (const column of ["series", "organizing", "renaming"]) {
       if (sql.exec("SELECT 1 FROM pragma_table_info('works') WHERE name = ?", column).toArray().length) sql.exec(`ALTER TABLE works DROP COLUMN ${column}`);
