@@ -144,16 +144,15 @@ const SERIAL = "1234567890abcdef1234567890abcdef";
 const tbs = (serial: string, leading?: Uint8Array[]): Uint8Array => buildTbs({ spki: cardKey.spki, serial: hex(serial), subject: name("測試用戶"), leadingExtensions: leading });
 const signing = await certificate(tbs(SERIAL), issuerKeys.G3);
 const encryption = await certificate(tbs(`7${SERIAL.slice(1)}`, [AUTHORITY_KEY_ID, SUBJECT_KEY_ID, KEY_USAGE_ENCRYPTION]), issuerKeys.G3);
-// Reproduction of #1627, to be taken out: the machine's clock as if the run started 30 seconds before midnight in Taiwan.
-const SHIFT = Date.parse(`${taiwanDate(Date.now())}T23:59:30+08:00`) - Date.now();
 /**
  * How far the test's clocks, the Worker's and every page's, run ahead of the machine's: from noon in Taiwan of the
  * machine's date (e2e/clock.ts), so that a run that starts just before midnight still finds the pages on the date it
  * expects (#1627).
  */
-const AHEAD = SHIFT + anchorOffset(Date.now() + SHIFT);
+const machineStart = Date.now();
+const AHEAD = anchorOffset(machineStart);
 /** The run's date in Taiwan: the card proof's, and the CRLs', which are dated its first second. */
-const today = taiwanDate(Date.now() + AHEAD);
+const today = taiwanDate(machineStart + AHEAD);
 const crlTime = new Date(Date.parse(`${today}T00:00:00+08:00`));
 const crls = {
   G2: await makeCrl({ issuer: issuerKeys.G2, serials: randomSerials(2_000, 5n), crlNumber: 200n, thisUpdate: crlTime }),
