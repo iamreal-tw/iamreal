@@ -300,14 +300,9 @@ jobs:
           CONTAINER: ${{ needs.go-container.result }}
         run: printf 'go-tests %s / go-container %s\n' "$TESTS" "$CONTAINER" && [ "$TESTS" = success ] && [ "$CONTAINER" = success ]
 
-  # The typescript check, in three parts at the same time, each on a machine of
-  # its own (#1070). A part runs its share of worker/'s test files
-  # (--test-shard: of the sorted list of files, part i of n takes those whose
-  # place is i - 1 modulo n, so each file is run by exactly one part) after
-  # the other checks written beside it: together, the typecheck and the tests
-  # of protocol/, worker/, studio/ and web/, each once. It has the `if` and
-  # the first step of a required check, so it runs exactly when typescript
-  # does. worker/test/workflows.test.ts reads the parts and the command here.
+  # Three runners split worker/ tests. The fourth runs the studio checks
+  # alongside them (#1660). On backoffice changes the same three runners
+  # split the selected tests and the fourth does the selected typechecks.
   typescript-parts:
     needs: changes
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.typescript != 'false')
@@ -315,16 +310,19 @@ jobs:
       part0: ${{ steps.complete.outputs.part0 }}
       part1: ${{ steps.complete.outputs.part1 }}
       part2: ${{ steps.complete.outputs.part2 }}
+      part3: ${{ steps.complete.outputs.part3 }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - shard: 1/3
-            checks: studio:typecheck studio:test
+            checks: worker:typecheck
           - shard: 2/3
             checks: web:typecheck web:test
           - shard: 3/3
-            checks: protocol:typecheck protocol:test worker:typecheck
+            checks: protocol:typecheck protocol:test
+          - shard: studio
+            checks: studio:typecheck studio:test
     env:
       BACKOFFICE: ${{ needs.changes.result == 'success' && contains(fromJSON('["studio","admin","both"]'), needs.changes.outputs.backoffice) && needs.changes.outputs.backoffice || '' }}
     runs-on: ubuntu-24.04
@@ -357,43 +355,41 @@ jobs:
           CHECKS: ${{ matrix.checks }}
         run: for check in $CHECKS; do pnpm --dir "${check%%:*}" run "${check#*:}" || exit 1; done
       - name: worker/ test, this part's share of the test files
-        if: env.BACKOFFICE == ''
+        if: env.BACKOFFICE == '' && matrix.shard != 'studio'
         working-directory: worker
         env:
           SHARD: ${{ matrix.shard }}
         run: node --experimental-strip-types --test --test-shard="$SHARD" test/*.test.ts
-      # Use the same three runners for the backoffice suites. The Worker
-      # contracts exercise both sides, including the studio's review pages.
       - name: Typecheck the studio
-        if: env.BACKOFFICE != '' && env.BACKOFFICE != 'admin' && matrix.shard == '1/3'
+        if: env.BACKOFFICE != '' && env.BACKOFFICE != 'admin' && matrix.shard == 'studio'
         run: pnpm --dir studio run typecheck
       - name: Typecheck the admin
-        if: env.BACKOFFICE != '' && env.BACKOFFICE != 'studio' && matrix.shard == '2/3'
+        if: env.BACKOFFICE != '' && env.BACKOFFICE != 'studio' && matrix.shard == 'studio'
         run: pnpm --dir worker run typecheck
       - name: Typecheck changed browser tests
-        if: env.BACKOFFICE != '' && needs.changes.outputs.backoffice-web == 'true' && matrix.shard == '3/3'
+        if: env.BACKOFFICE != '' && needs.changes.outputs.backoffice-web == 'true' && matrix.shard == 'studio'
         run: pnpm --dir web run typecheck
       - name: Studio tests
-        if: env.BACKOFFICE != '' && env.BACKOFFICE != 'admin'
+        if: env.BACKOFFICE != '' && env.BACKOFFICE != 'admin' && matrix.shard != 'studio'
         working-directory: studio
         env:
           SHARD: ${{ matrix.shard }}
         run: node --experimental-strip-types --test --test-shard="$SHARD" test/*.test.ts
       - name: Studio contracts for admin changes
-        if: env.BACKOFFICE != '' && env.BACKOFFICE == 'admin'
+        if: env.BACKOFFICE != '' && env.BACKOFFICE == 'admin' && matrix.shard != 'studio'
         working-directory: studio
         env:
           SHARD: ${{ matrix.shard }}
         run: node --experimental-strip-types --test --test-shard="$SHARD" test/apart.test.ts test/copy.test.ts test/face-contract.test.ts test/imports.test.ts test/listing.test.ts test/publish.test.ts test/review.test.ts test/studio-hold.test.ts
       - name: Worker contracts for both backoffices
-        if: env.BACKOFFICE != ''
+        if: env.BACKOFFICE != '' && matrix.shard != 'studio'
         working-directory: worker
         env:
           SHARD: ${{ matrix.shard }}
         run: node --experimental-strip-types --test --test-shard="$SHARD" test/admin.test.ts test/face-card.test.ts test/font.test.ts test/for-studio.test.ts test/privacy-page.test.ts test/studio-hold.test.ts test/studio-publish.test.ts test/studio-unlist.test.ts
       # face-u* matches face-uses. A standalone "uses" is reserved for actions.
       - name: Admin tests including Go verification of redacted records
-        if: env.BACKOFFICE != '' && env.BACKOFFICE != 'studio'
+        if: env.BACKOFFICE != '' && env.BACKOFFICE != 'studio' && matrix.shard != 'studio'
         working-directory: worker
         env:
           SHARD: ${{ matrix.shard }}
@@ -405,7 +401,7 @@ jobs:
           INDEX: ${{ strategy.job-index }}
           COUNT: ${{ strategy.job-total }}
           PART: ${{ matrix.shard }}
-        run: test "$COUNT" = 3 && echo "part$INDEX=$PART" >> "$GITHUB_OUTPUT"
+        run: test "$COUNT" = 4 && echo "part$INDEX=$PART" >> "$GITHUB_OUTPUT"
 
   # The check main requires: it waits for the parts and fails unless every one
   # passed. A part that failed, was cancelled or was skipped leaves their
@@ -423,13 +419,14 @@ jobs:
         env:
           RESULT: ${{ needs.typescript-parts.result }}
         run: echo "the parts together ended with $RESULT" && [ "$RESULT" = success ]
-      - name: Require all three candidate parts
+      - name: Require all four candidate parts
         if: inputs.candidate != ''
         env:
           PART0: ${{ needs.typescript-parts.outputs.part0 }}
           PART1: ${{ needs.typescript-parts.outputs.part1 }}
           PART2: ${{ needs.typescript-parts.outputs.part2 }}
-        run: test "$PART0" = "1/3" && test "$PART1" = "2/3" && test "$PART2" = "3/3"
+          PART3: ${{ needs.typescript-parts.outputs.part3 }}
+        run: test "$PART0" = "1/3" && test "$PART1" = "2/3" && test "$PART2" = "3/3" && test "$PART3" = studio
 
   # device-core/: build the native circom witness calculators for the
   # host and test the Rust checks, prover and C ABI. Rebuild both card

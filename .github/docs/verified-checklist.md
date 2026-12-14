@@ -29,7 +29,7 @@
 
 [規劃和彙整](../workflows/verified_round.py)只在本輪執行。規劃先核實來源、主線第一父系、取出的 HEAD 和輪次。五個呼叫直接依賴規劃。每輪從 S 獨立冷重建，即使只有後台變更也相同。上一個有效版本 V 供失敗定位與復原使用，不影響 S 要驗的範圍。
 
-末端 `verified` 核對規劃、五項結果和各自的 `passed` 輸出，再從本次執行的工作明細核對必要集合與步驟。TypeScript 和瀏覽器核對三片各自的命令與完成紀錄，Android 另核對八片的情境聯集。下載當輪 `screens-web`，按 S 的[共用清單](../../design/screens/README.md)和[設計師後台清單](../../design/screens/studio.md)取實作版聯集。兩表均不得空白，`studio-` 檔名只屬於後台清單。檔名、數量、格式都要符合。不比較像素。
+末端 `verified` 核對規劃、五項結果和各自的 `passed` 輸出，再從本次執行的工作明細核對必要集合與步驟。TypeScript 的四片與瀏覽器的三片各自核對命令與完成紀錄，Android 另核對八片的情境聯集。下載當輪 `screens-web`，按 S 的[共用清單](../../design/screens/README.md)和[設計師後台清單](../../design/screens/studio.md)取實作版聯集。兩表均不得空白，`studio-` 檔名只屬於後台清單。檔名、數量、格式都要符合。不比較像素。
 
 所有條件通過才可執行 `Complete verified round`。沒有正常規劃、工作略過、資料空白、來源不符或無法核實時停止。不能用一次演練、其他提交、原生 Android 或同一輪重新執行的片段補件。
 

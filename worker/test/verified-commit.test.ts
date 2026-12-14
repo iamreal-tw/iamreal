@@ -141,7 +141,8 @@ test("a complete run can finish before deployment is enabled but can never quali
   const f = fixture(t, false);
   const r = active(f.sha);
   const all = f.add(r);
-  assert.equal(all.length, 39);
+  assert.equal(all.length, 40);
+  assert.equal(all.filter(j => j.name.startsWith("checks.yml / typescript-parts (")).length, 4);
   assert.equal(all.filter(j => j.name.startsWith("android-flow.yml / ")).length, 11);
   const plan = f.invoke("plan", r);
   assert.equal(plan.status, 0, plan.text);
@@ -177,7 +178,7 @@ test("the actual finalizer checks every Android shard, other children and both s
   const all = f.add(r);
   const finish = () => f.invoke("finish", r, f.sha, needs(r.head_sha));
   assert.equal(finish().status, 0);
-  for (const j of all.filter(j => j.name.startsWith("android-flow.yml / "))) {
+  for (const j of all.filter(j => j.name.startsWith("android-flow.yml / ") || j.name.startsWith("checks.yml / typescript-parts ("))) {
     j.conclusion = "skipped";
     assert.notEqual(finish().status, 0, j.name);
     j.conclusion = "success";
@@ -187,7 +188,8 @@ test("the actual finalizer checks every Android shard, other children and both s
     ["part (8)", "This part of the card proof flow"], ["build-tools", "Verify Android checkout"],
     ["android-flow", "The parts are the whole flow"], ["circuits", "Rebuild Spartan2 keys"],
     ["browser-tests (test:ui:1)", "Check the release WASM entries"], ["ios-tests", "check-app.sh"],
-    ["typescript", "Require all three candidate parts"],
+    ["typescript", "Require all four candidate parts"],
+    ["typescript-parts (studio, studio:typecheck studio:test)", "The other checks of this part"],
   ] as const) {
     const j = all.find(j => j.name.endsWith(" / " + jobName))!;
     const s = j.steps.find(s => s.name.startsWith(stepName))!;
