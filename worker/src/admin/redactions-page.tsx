@@ -11,7 +11,6 @@ import { Input } from "iamreal-ui/input.tsx";
 import type { ReactNode } from "react";
 import type { ProofLog as LogKind } from "iamreal-protocol/scope.ts";
 import type { RedactionKind } from "iamreal-protocol/redactions.ts";
-import { DATA_ORIGINS } from "../headers.ts";
 import { fromReact } from "../pages/react.ts";
 import { type Frame, layout } from "./frame.tsx";
 
@@ -27,11 +26,13 @@ const kindNames: Record<RedactionKind, string> = { first: "新宣告", refresh: 
 /** What the form has typed in it: the account as typed, with its `@` or not. */
 export interface Typed { readonly scopedId: string; readonly username: string }
 
-/** The public redaction log of this kind of proof log, on its data domain (ADR-0027). */
-const publicLog = (kind: LogKind): string => `${DATA_ORIGINS[kind]}/proof-log/redactions.jsonl`;
+/** Where the public redaction log of this kind of proof log is, on its data domain (ADR-0027). */
+// Written as text, not a link: the deploy build lets the admin link to one public file of each environment's data
+// domain only, card-proof-pauses.jsonl (scripts/deploy-build-checks.ts, PAGE_ADDRESSES).
+const DATA_HOSTS: Readonly<Record<LogKind, string>> = { production: "data.iamreal.tw", test: "test-data.iamreal.tw" };
 
-function PublicLog({ kind, words = "公開的遮蔽紀錄" }: { kind: LogKind; words?: string }) {
-  return <p><a href={publicLog(kind)} rel="noreferrer">{words}</a> <code>redactions.jsonl</code></p>;
+function PublicLog({ kind }: { kind: LogKind }) {
+  return <p>公開的遮蔽紀錄 <code className="break-all">{`${DATA_HOSTS[kind]}/proof-log/redactions.jsonl`}</code></p>;
 }
 
 function Problem({ words }: { words: string }) {
@@ -145,7 +146,7 @@ export function donePage(frame: Frame, kind: LogKind, restored: boolean, { publi
     <p>{restored ? "已恢復帳號名稱。" : "已遮蔽帳號名稱。"}</p>
     {published !== undefined && <p>{`已寫入公開的遮蔽紀錄：${published} 筆。下一次公布時寫入：${deferred} 筆。`}</p>}
     {skipped ? <p>{`已略過上一代證明紀錄留下的日期檔：${skipped} 份。`}</p> : null}
-    <PublicLog kind={kind} words="查看公開的遮蔽紀錄" />
+    <PublicLog kind={kind} />
     <p><a href={REDACTIONS_PATH}>回到遮蔽帳號名稱</a></p>
   </>);
 }

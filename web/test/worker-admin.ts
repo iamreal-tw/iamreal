@@ -1384,7 +1384,7 @@ try {
   await loads(page, () => keyPress("Enter", 13));
   check((await page.text("main")).includes("已遮蔽帳號名稱。"), "the redaction is done", await page.text("main"));
   check((await page.text("main")).includes("已寫入公開的遮蔽紀錄：2 筆。下一次公布時寫入：0 筆。"), "the result counts the lines public now and those that wait", await page.text("main"));
-  check(await page.eval<boolean>(`document.querySelector('a[href="https://test-data.iamreal.tw/proof-log/redactions.jsonl"]') !== null`), "the result links the public redaction log");
+  check((await page.text("main")).includes("test-data.iamreal.tw/proof-log/redactions.jsonl"), "the result says where the public redaction log is");
   for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
     await width(w);
     check((await sideways()) === 0, `${which}: the result does not scroll sideways`);
