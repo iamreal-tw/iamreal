@@ -1487,15 +1487,17 @@ export const TYPESCRIPT_PATHS: readonly string[] = [
 export const DEVICE_CORE_PATHS: readonly string[] = [...SHARED_PATHS, "device-core/**", "spec/**", "crl/testdata/**", "web/circuits/**", "verifier/vk/**", ".github/workflows/cache.yml", "circuits/card-proof/**", "circuits/sha256.sh", "circuits/download.sh", "android/install-ci-host-deps.sh", "verifier/spartan-verify/**", "rustfmt.toml", ".rustfmt.toml", "clippy.toml", ".clippy.toml", "web/scripts/build-wasm.sh"];
 export const ANDROID_FLOW_COPY: readonly string[] = ["design/copy/app.json", "design/copy/card-proof.json"];
 /** Inputs shared by the app build and the emulator flow. */
-const ANDROID_BUILD_PATHS = [
+const ANDROID_SOURCES = [
   "android/**", "device-core/**", "circuits/card-proof/**", "circuits/sha256.sh", "circuits/download.sh",
   "spec/proof-verification.md", "spec/vectors/**",
-  "design/fonts/GenRyuMin2TW-B.otf", ...ANDROID_FLOW_COPY, "design/motion/hang.json", "design/motion/sense.json",
-  "design/screens/proof-og-image.png",
+];
+const ANDROID_BUILD_SCRIPTS = [
   ".github/workflows/cache.yml", `.github/workflows/${GRADLE_RETRY_SCRIPT}`, "web/scripts/build-wasm.sh",
 ];
 export const ANDROID_PATHS: readonly string[] = [
-  ...CHECK_SCRIPTS, "**/.gitattributes", ".cargo/config.toml", ...ANDROID_BUILD_PATHS,
+  ...CHECK_SCRIPTS, "**/.gitattributes", ".cargo/config.toml", ...ANDROID_SOURCES,
+  "design/fonts/GenRyuMin2TW-B.otf", ...ANDROID_FLOW_COPY, "design/motion/hang.json", "design/motion/sense.json",
+  "design/screens/proof-og-image.png", ...ANDROID_BUILD_SCRIPTS,
   // Additional files read by the JVM tests.
   "design/copy/app.md", "design/copy/card-proof/1-before.md", "docs/api/card-proof/face-preview.md",
   "design/tokens.json", "design/face-contract.json", "design/screens/proof-og-image-over.png",
@@ -1751,7 +1753,8 @@ export const ANDROID_FLOW_INPUTS = {
 } as const;
 export const ANDROID_FLOW_SCRIPTS: readonly string[] = [ANDROID_FLOW_INPUT_SCRIPT, "android-emulator.sh", "android-flow.sh"];
 export const ANDROID_FLOW_PATHS: readonly string[] = [
-  ...ANDROID_BUILD_PATHS,
+  ...ANDROID_SOURCES, "design/fonts/**", ...ANDROID_FLOW_COPY, "design/motion/**",
+  "design/screens/proof-og-image.png", "docs/api/card-proof/**", ...ANDROID_BUILD_SCRIPTS,
   "verifier/spartan-verify/**",
   "web/test/app-backend.ts",
   "worker/container-verify.py",

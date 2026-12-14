@@ -4333,14 +4333,16 @@ test("the android check covers the files named by Gradle, the native build and J
     if (!/\.(kts|sh)$/.test(f) && !/^android\/app\/src\/test\/.*\.kt$/.test(f)) continue;
     const file = join(REPO, f);
     const text = readFileSync(file, "utf8");
-    // Gradle passes a base directory. Count the files the tests name under it, its parent and screens/.
-    if (f.endsWith(".kt") && text.includes('"iamreal.copy"')) {
+    if (f.endsWith(".kt")) {
+      // JVM tests name files relative to the repo, iamreal.copy, its parent or the screens directory.
       for (const m of text.matchAll(/"([A-Za-z0-9_./-]+\.[A-Za-z0-9]+)"/g)) {
-        for (const base of ["design/copy", "design", "design/screens"]) add(resolve(REPO, base, m[1]!));
+        for (const base of [".", "design/copy", "design", "design/screens"]) add(resolve(REPO, base, m[1]!));
       }
+      continue;
     }
-    const inputs = text.replace('systemProperty("iamreal.copy", rootProject.file("../design/copy").path)', "");
-    for (const m of inputs.matchAll(/rootProject\.file\(\s*"([^"]+)"/g)) add(resolve(android, m[1]!));
+    for (const m of text.matchAll(/rootProject\.file\(\s*"([^"]+)"/g)) {
+      if (m[1] !== "../design/copy") add(resolve(android, m[1]!)); // Base for the JVM reads above.
+    }
     for (const m of text.matchAll(/\bcore\.resolve\(\s*"([^"]+)"/g)) add(resolve(core, m[1]!));
     for (const m of text.matchAll(/\$here\/([A-Za-z0-9_./-]+)/g)) add(resolve(dirname(file), m[1]!));
     for (const m of text.matchAll(/\$core\/([A-Za-z0-9_./-]+)/g)) add(resolve(core, m[1]!));
