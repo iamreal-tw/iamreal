@@ -1333,11 +1333,15 @@ const gatedIf = (output: string): string => `always() && (needs.changes.result !
  * check uses, as far as reading the sources finds it (.github/docs/README.md
  * says what that does not find).
  */
-/** In every list: the workflow and the script that decides, these rules and their tests, what is installed and how, the Go module, and ROOT_FILES_PATHS. */
-export const EVERY_CHECK_PATHS: readonly string[] = [
+/** Every check runs these workflows and scripts. */
+const CHECK_SCRIPTS = [
   ".github/workflows/checks.yml",
   ".github/workflows/changed-paths.sh",
   ".github/workflows/cache-summary.py",
+];
+/** Keep the existing shared inputs for Go, TypeScript and device-core. */
+const SHARED_PATHS: readonly string[] = [
+  ...CHECK_SCRIPTS,
   "worker/test/workflows.ts",
   "worker/test/workflows.test.ts",
   "pnpm-lock.yaml",
@@ -1355,7 +1359,7 @@ export const EVERY_CHECK_PATHS: readonly string[] = [
  * publication and redaction through the shared protocol code.
  */
 export const GO_PATHS: readonly string[] = [
-  ...EVERY_CHECK_PATHS,
+  ...SHARED_PATHS,
   "**/*.go",
   "**/go.mod",
   ".pnpmfile.js",
@@ -1449,7 +1453,7 @@ export const GO_PATHS: readonly string[] = [
  * and the example in docs/developers.md (test/display-stops.test.ts).
  */
 export const TYPESCRIPT_PATHS: readonly string[] = [
-  ...EVERY_CHECK_PATHS,
+  ...SHARED_PATHS,
   "**/*.go",
   "**/.npmrc",
   "**/.pnpmfile.cjs",
@@ -1480,10 +1484,24 @@ export const TYPESCRIPT_PATHS: readonly string[] = [
  * The device-core job: the Rust, circom witness build inputs, and files
  * that the tests read.
  */
-export const DEVICE_CORE_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "device-core/**", "spec/**", "crl/testdata/**", "web/circuits/**", "verifier/vk/**", ".github/workflows/cache.yml", "circuits/card-proof/**", "circuits/sha256.sh", "circuits/download.sh", "android/install-ci-host-deps.sh", "verifier/spartan-verify/**", "rustfmt.toml", ".rustfmt.toml", "clippy.toml", ".clippy.toml", "web/scripts/build-wasm.sh"];
-const ANDROID_UNIT_TEST_PATHS: readonly string[] = ["design/tokens.json", "design/face-contract.json", "design/screens/proof-og-image-over.png"];
-/** The android job: the app, the Rust it links, the files Gradle bundles into the app, the ones its unit tests read, cache.yml, hashed into the keys of its caches like device-core's, and the script it runs Gradle through. */
-export const ANDROID_PATHS: readonly string[] = [...EVERY_CHECK_PATHS, "android/**", "device-core/**", "circuits/card-proof/**", "circuits/sha256.sh", "circuits/download.sh", "spec/proof-verification.md", "spec/vectors/**", "design/fonts/**", "design/copy/**", "design/motion/**", "design/screens/proof-og-image.png", "docs/api/card-proof/**", ".github/workflows/cache.yml", `.github/workflows/${GRADLE_RETRY_SCRIPT}`, ...ANDROID_UNIT_TEST_PATHS, "web/scripts/build-wasm.sh"];
+export const DEVICE_CORE_PATHS: readonly string[] = [...SHARED_PATHS, "device-core/**", "spec/**", "crl/testdata/**", "web/circuits/**", "verifier/vk/**", ".github/workflows/cache.yml", "circuits/card-proof/**", "circuits/sha256.sh", "circuits/download.sh", "android/install-ci-host-deps.sh", "verifier/spartan-verify/**", "rustfmt.toml", ".rustfmt.toml", "clippy.toml", ".clippy.toml", "web/scripts/build-wasm.sh"];
+export const ANDROID_FLOW_COPY: readonly string[] = ["design/copy/app.json", "design/copy/card-proof.json"];
+/** Inputs shared by the app build and the emulator flow. */
+const ANDROID_SOURCES = [
+  "android/**", "device-core/**", "circuits/card-proof/**", "circuits/sha256.sh", "circuits/download.sh",
+  "spec/proof-verification.md", "spec/vectors/**",
+];
+const ANDROID_BUILD_SCRIPTS = [
+  ".github/workflows/cache.yml", `.github/workflows/${GRADLE_RETRY_SCRIPT}`, "web/scripts/build-wasm.sh",
+];
+export const ANDROID_PATHS: readonly string[] = [
+  ...CHECK_SCRIPTS, "**/.gitattributes", ".cargo/config.toml", ...ANDROID_SOURCES,
+  "design/fonts/GenRyuMin2TW-B.otf", ...ANDROID_FLOW_COPY, "design/motion/hang.json", "design/motion/sense.json",
+  "design/screens/proof-og-image.png", ...ANDROID_BUILD_SCRIPTS,
+  // Additional files read by the JVM tests.
+  "design/copy/app.md", "design/copy/card-proof/1-before.md", "docs/api/card-proof/face-preview.md",
+  "design/tokens.json", "design/face-contract.json", "design/screens/proof-og-image-over.png",
+];
 /** A list of patterns for each required check, by the check's name. */
 export type CheckLists = Readonly<Record<string, readonly string[]>>;
 /** Each required check's list. */
@@ -1573,7 +1591,7 @@ export function pathsProblems(lists: CheckLists, isDirectory: (path: string) => 
       if (!valid || p.split("/").some((part) => part === "." || part === "..")) problems.push(`${check}: invalid path pattern: ${p}`);
     }
     for (const p of list) if (!p.endsWith("/**") && isDirectory(p)) problems.push(`${check}: a directory without /**: ${p}`);
-    for (const p of EVERY_CHECK_PATHS) if (!list.includes(p)) problems.push(`${check}: ${p} is not in the list`);
+    for (const p of check === "android" ? CHECK_SCRIPTS : SHARED_PATHS) if (!list.includes(p)) problems.push(`${check}: ${p} is not in the list`);
   }
   return problems;
 }
@@ -1734,9 +1752,9 @@ export const ANDROID_FLOW_INPUTS = {
   "build-tools": "android-test-tools",
 } as const;
 export const ANDROID_FLOW_SCRIPTS: readonly string[] = [ANDROID_FLOW_INPUT_SCRIPT, "android-emulator.sh", "android-flow.sh"];
-export const ANDROID_FLOW_COPY: readonly string[] = ["design/copy/app.json", "design/copy/card-proof.json"];
 export const ANDROID_FLOW_PATHS: readonly string[] = [
-  ...ANDROID_PATHS.filter((p) => !EVERY_CHECK_PATHS.includes(p) && !ANDROID_UNIT_TEST_PATHS.includes(p)).flatMap((p) => (p === "design/copy/**" ? ANDROID_FLOW_COPY : [p])),
+  ...ANDROID_SOURCES, "design/fonts/**", ...ANDROID_FLOW_COPY, "design/motion/**",
+  "design/screens/proof-og-image.png", "docs/api/card-proof/**", ...ANDROID_BUILD_SCRIPTS,
   "verifier/spartan-verify/**",
   "web/test/app-backend.ts",
   "worker/container-verify.py",

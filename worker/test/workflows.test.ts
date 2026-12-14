@@ -36,7 +36,6 @@ import {
   CHECK_PATHS,
   CIRCUITS_PATHS,
   type CheckLists,
-  EVERY_CHECK_PATHS,
   FULL_FLOW_COMMIT_SCRIPT,
   GRADLE_DISTRIBUTION_SHA256,
   GRADLE_RETRY_SCRIPT,
@@ -3461,8 +3460,8 @@ test("the required checks each have a path list with the common paths and suppor
   };
   // Each altered set of lists is turned away, for what is wrong with the lists.
   for (const [what, lists] of Object.entries({
-    "a list without the lockfile": without("android", "pnpm-lock.yaml"),
-    "a list without the workflow": without("go", ".github/workflows/checks.yml"),
+    "a list without the lockfile": without("typescript", "pnpm-lock.yaml"),
+    "a list without the workflow": without("android", ".github/workflows/checks.yml"),
     "a list without these rules": without("device-core", "worker/test/workflows.ts"),
     "a pattern with one star, which the script does not read": withList("typescript", [...CHECK_PATHS.typescript!, "web/*.ts"]),
     "a pattern with ** in the middle": withList("typescript", [...CHECK_PATHS.typescript!, "web/**/x.ts"]),
@@ -3499,11 +3498,15 @@ test("the required checks each have a path list with the common paths and suppor
     assert.ok(problems.some((x) => x.includes(`${check}: a directory without /**: ${path}`)), `${check} ${path}: ${problems.join("; ")}`);
   }
   assert.deepEqual(pathsProblems(CHECK_PATHS, isDirectory), []);
-  // Written out, not read from EVERY_CHECK_PATHS: what the ticket says is in every list, the script, and
-  // the files at the root that, once added, change how every check installs, builds or checks out.
-  for (const p of [".github/workflows/checks.yml", ".github/workflows/changed-paths.sh", "worker/test/workflows.ts", "worker/test/workflows.test.ts", "pnpm-lock.yaml", "pnpm-workspace.yaml", "go.mod", "go.sum", ...ROOT_FILES]) {
-    assert.ok(EVERY_CHECK_PATHS.includes(p), p);
-    for (const check of REQUIRED_CHECKS) assert.ok(CHECK_PATHS[check]!.includes(p), `${check}: ${p}`);
+  for (const check of REQUIRED_CHECKS) {
+    for (const p of [".github/workflows/checks.yml", ".github/workflows/changed-paths.sh", ".github/workflows/cache-summary.py", "**/.gitattributes", ".cargo/config.toml"]) {
+      assert.ok(CHECK_PATHS[check]!.includes(p), `${check}: ${p}`);
+    }
+  }
+  for (const check of ["go", "typescript", "device-core"]) {
+    for (const p of ["worker/test/workflows.ts", "worker/test/workflows.test.ts", "pnpm-lock.yaml", "pnpm-workspace.yaml", "go.mod", "go.sum", ...ROOT_FILES]) {
+      assert.ok(CHECK_PATHS[check]!.includes(p), `${check}: ${p}`);
+    }
   }
 });
 
@@ -3666,7 +3669,7 @@ exec grep "$@"
   assert.ok(!existsSync(join(dir, "args")));
 });
 
-/** Files at the root that are not there now, and that would change every check if a pull request added them. */
+/** Files at the root that are not there now, and that would change builds or checkout if a pull request added them. */
 const ROOT_FILES = [".npmrc", ".pnpmfile.cjs", "package.json", "go.work", "go.work.sum", ".cargo/config.toml", ".gitattributes"];
 
 /** What the changes job of checks.yml, or of checks-ios.yml, is given to decide: `CHECKS` and the `*_PATHS` of its env. */
@@ -3709,7 +3712,7 @@ test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and 
     return git("rev-parse", "HEAD");
   };
   git("init", "--quiet", "--initial-branch=main");
-  for (const f of ["README.md", "crl/old.go", "device-core/gone.rs", "web/page.ts", "docs/a.md", "worker/src/admin/frame.ts"]) write(f, "1\n");
+  for (const f of ["README.md", "crl/old.go", "device-core/gone.rs", "web/page.ts", "docs/a.md", "worker/src/admin/frame.ts", "design/copy/card-proof/1-before.md"]) write(f, "1\n");
   const fork = commit("where the pull request starts");
   // The base branch moves on after the pull request started: that change is not the pull request's.
   write("web/page.ts", "2\n");
@@ -3750,7 +3753,15 @@ test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and 
     ["a new document that the workflow index must list", [".github/docs/new.md"], ["typescript"]],
     ["a document whose name has a space and characters outside ASCII", ["docs/文件 說明.md"], []],
     ["a vector whose name has a space and characters outside ASCII", ["spec/vectors/文 件.json"], ALL],
-    ["go.mod", ["go.mod"], ALL],
+    ["the workflow contracts", ["worker/test/workflows.ts", "worker/test/workflows.test.ts"], ["go", "typescript", "device-core"]],
+    ["admin copy mixed with Worker code", ["design/copy/admin.md", "worker/src/x.ts"], ["go", "typescript"]],
+    ["an unrelated API document", ["docs/api/card-proof/other.md"], ["typescript"]],
+    ["an unrelated timeline", ["design/motion/other.json"], ["typescript"]],
+    ["new website copy", ["design/copy/new.md"], ["go", "typescript"]],
+    ["the app copy", ["design/copy/app.json"], ["go", "typescript", "android"]],
+    ["card proof copy mixed with studio", ["design/copy/card-proof.json", "studio/src/pages.ts"], ["go", "typescript", "android"]],
+    ["copy moved out of the JVM inputs", [move("design/copy/card-proof/1-before.md", "design/copy/admin.md")], ["go", "typescript", "android"]],
+    ["go.mod", ["go.mod"], ["go", "typescript", "device-core"]],
     ["a Go file at the root", ["new.go"], ["go", "typescript"]],
     ["a Go file in a previously unlisted directory", ["docs/review/new.go"], ["go", "typescript"]],
     ["the legacy Cargo config at the root", [".cargo/config"], []],
@@ -3760,10 +3771,9 @@ test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and 
     ["a nested module that changes which packages Go finds", ["docs/review/go.mod"], ["go"]],
     ["a non-Go file in that directory", ["docs/review/new.go.md"], []],
     ["a go.mod that is not the root's", ["docs/go.mod"], ["go"]],
-    ["the lockfile", ["pnpm-lock.yaml"], ALL],
+    ["the lockfile", ["pnpm-lock.yaml"], ["go", "typescript", "device-core"]],
     ["the workflow", [".github/workflows/checks.yml"], ALL],
     ["the script", [".github/workflows/changed-paths.sh"], ALL],
-    ["the rules", ["worker/test/workflows.ts"], ALL],
     ["another workflow", [".github/workflows/checks-ios.yml"], ["typescript"]],
     ["the workflow that saves the caches the device-core and android jobs restore", [".github/workflows/cache.yml"], ["typescript", "device-core", "android"]],
     ["the Worker", ["worker/src/x.ts"], ["go", "typescript"]],
@@ -3781,7 +3791,7 @@ test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and 
     ["Studio and shared inventory", ["design/screens/studio.md", "design/screens/README.md"], ["typescript"]],
     ["Studio and shared reader", ["web/test/studio-widths.ts", "web/test/screen-list.ts"], ["typescript"]],
     ["another inventory", ["design/screens/studio-extra.md"], ["typescript"]],
-    ["studio with a shared file", ["studio/src/index.ts", "pnpm-lock.yaml"], ALL],
+    ["studio with a shared file", ["studio/src/index.ts", "pnpm-lock.yaml"], ["go", "typescript", "device-core"]],
     ["inside to outside", [move("worker/src/admin/frame.ts", "worker/src/visitor.ts")], ["go", "typescript"]],
     ["outside to inside", [move("crl/old.go", "studio/src/account.ts")], ["go", "typescript"]],
     ...[
@@ -3791,7 +3801,7 @@ test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and 
       "worker/scripts/issuers-in-spec.ts", "worker/scripts/proof-page.ts",
       "worker/site/_headers", "worker/tsconfig.json",
     ].map((file): [string, Op[], string[]] => [`a Container integration input at ${file}`, [file], ["go", "typescript"]]),
-    ["a font enumerated by the Worker build", ["design/fonts/web/font.woff2"], ["go", "typescript", "android"]],
+    ["a font enumerated by the Worker build", ["design/fonts/web/font.woff2"], ["go", "typescript"]],
     ...[".npmrc", ".pnpmfile.cjs", ".pnpmfile.js", ".pnpmfile.mjs"].map((file): [string, Op[], string[]] => [
       `a package config outside the workspace at ${file}`, [`docs/review/${file}`], ["typescript"],
     ]),
@@ -3823,7 +3833,7 @@ test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and 
     ["a directory whose name starts like one of a list", ["specs/x.md", "webx/y.ts", "cmd.md"], []],
     ["an unclassified file after a known Worker path", ["worker/src/x.ts", "zzz/unclassified.md"], ["go", "typescript"]],
     ["each path is known to a different check", ["clippy.toml", "web/src/x.ts"], ["typescript", "device-core"]],
-    ...ROOT_FILES.map((f): [string, Op[], string[]] => [`${f} at the root`, [f], ALL]),
+    ...ROOT_FILES.map((f): [string, Op[], string[]] => [`${f} at the root`, [f], [".cargo/config.toml", ".gitattributes"].includes(f) ? ALL : ["go", "typescript", "device-core"]]),
     ["a package.json and a .cargo/config.toml that are not the root's", ["docs/package.json", "docs/.cargo/config.toml"], []],
     ["nothing", [], []],
   ];
@@ -4310,11 +4320,7 @@ test("the device-core cache builds with the same native witness as the check", (
   assert.deepEqual(saved, [REGISTRY, TARGET]);
 });
 
-test("the android check runs when anything it uses changes: every file and directory its Gradle scripts and build-native.sh name is in its list, with all of android/ and device-core/", () => {
-  // Found by reading android/'s Gradle scripts (`rootProject.file("<path>")`, from android/, and
-  // `core.resolve("<path>")`, from device-core/) and shell scripts (`$here/<path>`, from the
-  // script's directory, and `$core/<path>`, from device-core/). A path put together any other way,
-  // and what the Android Gradle plugin reads by convention (all of it under android/), is not seen.
+test("the android check covers the files named by Gradle, the native build and JVM tests", () => {
   const list = CHECK_PATHS.android!;
   const named = new Set<string>();
   const add = (path: string): void => {
@@ -4324,15 +4330,26 @@ test("the android check runs when anything it uses changes: every file and direc
   const android = join(REPO, "android");
   const core = join(REPO, "device-core");
   for (const f of trackedFiles("android")) {
-    if (!/\.(kts|sh)$/.test(f)) continue;
+    if (!/\.(kts|sh)$/.test(f) && !/^android\/app\/src\/test\/.*\.kt$/.test(f)) continue;
     const file = join(REPO, f);
     const text = readFileSync(file, "utf8");
-    for (const m of text.matchAll(/rootProject\.file\(\s*"([^"]+)"/g)) add(resolve(android, m[1]!));
+    if (f.endsWith(".kt")) {
+      // JVM tests name files relative to the repo, iamreal.copy, its parent or the screens directory.
+      for (const m of text.matchAll(/"([A-Za-z0-9_./-]+\.[A-Za-z0-9]+)"/g)) {
+        for (const base of [".", "design/copy", "design", "design/screens"]) add(resolve(REPO, base, m[1]!));
+      }
+      continue;
+    }
+    for (const m of text.matchAll(/rootProject\.file\(\s*"([^"]+)"/g)) {
+      if (m[1] !== "../design/copy") add(resolve(android, m[1]!)); // Base for the JVM reads above.
+    }
     for (const m of text.matchAll(/\bcore\.resolve\(\s*"([^"]+)"/g)) add(resolve(core, m[1]!));
     for (const m of text.matchAll(/\$here\/([A-Za-z0-9_./-]+)/g)) add(resolve(dirname(file), m[1]!));
     for (const m of text.matchAll(/\$core\/([A-Za-z0-9_./-]+)/g)) add(resolve(core, m[1]!));
   }
-  for (const p of ["device-core", "device-core/Cargo.lock", "device-core/prover/native", "circuits/card-proof/artifacts.sha256", "circuits/sha256.sh", "spec/vectors", "design/copy/app.md", "android/jni"]) assert.ok(named.has(p), `the check found ${p}: ${[...named].join(", ")}`);
+  const { timelines } = JSON.parse(readFileSync(join(REPO, "spec/vectors/teaching-animation.json"), "utf8")) as { timelines: Record<string, string> };
+  for (const path of Object.values(timelines)) named.add(path);
+  for (const p of ["device-core", "device-core/Cargo.lock", "device-core/prover/native", "circuits/card-proof/artifacts.sha256", "circuits/sha256.sh", "spec/vectors", "design/copy/app.md", "design/copy/card-proof/1-before.md", "design/face-contract.json", "design/screens/proof-og-image-over.png", "android/jni"]) assert.ok(named.has(p), `the check found ${p}: ${[...named].join(", ")}`);
   assert.deepEqual(
     [...named].filter((p) => !holds(list, p)),
     [],
