@@ -679,7 +679,9 @@ describe("who can", () => {
     const [alice, bob] = [await designer(), await designer("bob@example.com")];
     await add(alice, dark);
     const kept = await add(bob, dark);
+    const designerOf = (await studio.stored()).accounts.find((a) => a.email === "alice@example.com")?.designer;
     assert.equal((await post("/admin/designers/disable", await disableFields(studio, await jwt()), null, { ...SAME, ...(await jwt()) })).status, 303);
+    assert.deepEqual(await studio.askedOfBackEnd(), [{ method: "closeDesigner", designer: designerOf }], "the back end stops the disabled account's faces first");
     const stored = await studio.stored();
     assert.equal(stored.sends.filter((s) => String(s.key).startsWith("uploads:")).length, 1, "nor how many times it uploaded today");
     assert.deepEqual(stored.works.map((w) => `/works/${w.id}`), [kept]);
