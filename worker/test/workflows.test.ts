@@ -2919,9 +2919,9 @@ test("only a successful backoffice classification narrows the TypeScript parts (
   for (const step of selected) assert.equal(step["continue-on-error"], undefined);
 });
 
-test("the parts of the typescript check are the typecheck and the tests of the four packages, each once, studio in parallel with all worker/ shards (#1660)", () => {
+test("the parts of the typescript check are the typecheck and the tests of the five packages, each once, studio in parallel with all worker/ shards (#1660)", () => {
   const scripts = (dir: string): Record<string, string> => (JSON.parse(readFileSync(join(REPO, dir, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
-  const packages = ["protocol", "worker", "studio", "web"];
+  const packages = ["protocol", "worker", "studio", "web", "design/ui"];
   for (const dir of packages) for (const script of ["typecheck", "test"]) assert.ok(scripts(dir)[script], `${dir} has no ${script}`);
   const others = packages.flatMap((dir) => [`${dir}:typecheck`, `${dir}:test`]).filter((check) => check !== "worker:test");
   assert.deepEqual(typescriptParts().flatMap((part) => part.checks).sort(), others.sort());
@@ -2980,7 +2980,7 @@ test("the TypeScript check installs only the application workspaces and runs wit
   assert.doesNotMatch(JSON.stringify([workflow.env, jobsOf(C)[job]]), /\b(?:IAMREAL_BB|bb\.js)\b/);
   assert.equal(commandOf(C, job, "Install pnpm"), INSTALL_PNPM);
   assert.equal(commandOf(C, job, "Install the TypeScript workspace packages"),
-    "pnpm install --frozen-lockfile --filter iamreal-protocol --filter iamreal-studio --filter iamreal-web --filter iamreal-worker");
+    "pnpm install --frozen-lockfile --filter iamreal-protocol --filter iamreal-studio --filter iamreal-ui --filter iamreal-web --filter iamreal-worker");
 });
 
 test("the Go parts retain the Go, Rust, Container and capacity checks (#1379)", () => {

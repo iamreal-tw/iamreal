@@ -433,12 +433,12 @@ async function threadsAccount(site: Site, parts: VisitorParts, pathname: string)
   if (!rest.startsWith("@")) return page(site, 404, notFoundPage());
   const typed = rest.slice(1);
   const name = lowerAscii(typed);
-  if (!isThreadsUsername(name)) return page(site, 404, notAName());
+  if (!isThreadsUsername(name)) return page(site, 404, await notAName());
   if (name !== typed) return redirect(301, settings ? ownerSettingsPath(name) : `/threads/@${name}`);
   const cards = await ask(() => parts.pageData.account(PLATFORM, name, settings));
-  if (!settings) return page(site, 200, accountPage(name, cards), { page: "account" });
+  if (!settings) return page(site, 200, await accountPage(name, cards), { page: "account" });
   const faces = await drawnFaces(parts, cards.cards.filter((card) => card.ordinal !== undefined));
-  const document = accountOwnerSettingsPage(site, name, cards, faces);
+  const document = await accountOwnerSettingsPage(site, name, cards, faces);
   return page(site, 200, document, { page: "account" });
 }
 
@@ -469,7 +469,7 @@ async function proofLog(site: Site, parts: VisitorParts, query: URLSearchParams)
   }
   const after = badQuery === null && query.has("after") ? readAfter(query.get("after")!) : null;
   const { counts, rows } = await ask(() => parts.pageData.logPart(PLATFORM, after, PAGE_SIZE + 1));
-  return page(site, 200, proofLogPage({ counts, rows: rows.slice(0, PAGE_SIZE), more: rows.length > PAGE_SIZE, after: after !== null, badQuery }), { page: "proof_log" });
+  return page(site, 200, await proofLogPage({ counts, rows: rows.slice(0, PAGE_SIZE), more: rows.length > PAGE_SIZE, after: after !== null, badQuery }), { page: "proof_log" });
 }
 
 /**
