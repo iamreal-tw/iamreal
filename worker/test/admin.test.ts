@@ -1688,23 +1688,17 @@ describe("the pages of faces", () => {
     assert.deepEqual(seriesOfLines(await listFile()), (await worker.faces.now()).series);
     assert.deepEqual(facesOfLines(await listFile()), (await worker.faces.now()).faces);
 
-    // A designer's series, as the designers' back end's listing will make it (#771): the admin's form lists official faces only.
-    const hers = await worker.faces.makeSeries("ds-7k2q9fm4", "她的系列");
-    assert.ok(hers.made);
-    assert.ok(!(await listPage()).includes(`<option value="${hers.series.code}"`));
+    // Series are the project's (#1697): none is made for a designer.
+    assert.deepEqual(await worker.faces.makeSeries("ds-7k2q9fm4", "她的系列"), { made: false, why: "designer" });
     const refused = async (res: Response, status: number, says: string): Promise<void> => {
       const told = await res.text();
       assert.ok(res.status === status && /沒有(存下|上架)/.test(told) && told.includes(says), `${res.status} ${told.slice(told.indexOf("<main>"))}`);
     };
     const [before, lines] = [await worker.faces.now(), await listFile()];
-    await refused(await list({ code: "not-hers", series: hers.series.code }), 400, "沒有這個系列，或它不是島民證明提供的系列。");
     await refused(await list({ code: "nowhere", series: "s-nonesuch" }), 400, "沒有這個系列，或它不是島民證明提供的系列。");
     await refused(await post("/admin/face-settings/series", "code=&name="), 400, "系列的名稱要填");
     await refused(await post("/admin/face-settings/series", "code=s-nonesuch&name=x"), 404, "沒有這個系列。");
     assert.deepEqual([await worker.faces.now(), await listFile()], [before, lines]);
-    // The maintainer names a designer's series too.
-    assert.equal((await post("/admin/face-settings/series", `code=${hers.series.code}&name=%E5%A5%B9%E7%9A%84`)).status, 303);
-    assert.equal((await worker.faces.now()).series.find((s) => s.code === hers.series.code)!.name, "她的");
   });
 
   const dataPath = "/admin/face-settings/data";

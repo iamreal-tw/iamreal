@@ -69,17 +69,15 @@ pnpm typecheck   # 型別檢查
 | `POST /login/code` | 試驗證碼，帶 `email`、`code`。註冊另帶 `threads`，須和驗證碼保存的資料相同。舊註冊表單會先回輸入驗證碼頁顯示聯繫告知。驗證成功就設 cookie，通常回 `303` 到 `/`。保留的測試帳號首次登入會收到 `200` 和聯繫告知。驗證失敗會回輸入驗證碼頁 | 是 |
 | `POST /logout` | 登出：存著的登入狀態作廢、清掉 cookie，`303` 到 `/login` | 是 |
 | `GET /works/upload` | 回傳可新增的草稿數、當天可上傳的次數，以及該帳號選填 `operation` 的結果 | |
-| `POST /works` | 上傳一件作品（`multipart/form-data`）：`picture`，另可填 `series`（`none`、`new` 或本人系列代號）和 `series_name`（新系列的名稱）。附 `operation` 時，同一帳號的同一代號只會建立一件草稿並以 JSON 回傳結果。一般表單回 `303` 到作品頁，圖沒有被接受時回作品管理並寫明原因 | 是 |
+| `POST /works` | 上傳一件作品（`multipart/form-data`）：`picture`。帶 `series` 或 `series_name` 的表單回 `400`。附 `operation` 時，同一帳號的同一代號只會建立一件草稿並以 JSON 回傳結果。一般表單回 `303` 到作品頁，圖沒有被接受時回作品管理並寫明原因 | 是 |
 | `GET /works/:work` | 草稿和被退回的作品開啟畫布。後台自動核對發布和後續異動 | |
-| `POST /works/:work` | 畫布（`step=canvas`）改字色和漸層，送審頁（`step=details`）改名稱、分類和系列。自動儲存帶 `Accept: application/json` 和 `revision`，回同一版的對比、紅框和送審條件。舊表單收到 `303` | 是 |
+| `POST /works/:work` | 畫布（`step=canvas`）改字色和漸層，送審頁（`step=details`）改名稱和分類；帶 `series` 或 `series_name` 的表單回 `400`。自動儲存帶 `Accept: application/json` 和 `revision`，回同一版的對比、紅框和送審條件。舊表單收到 `303` | 是 |
 | `POST /works/:work/picture` | 換圖（`multipart/form-data`）：`picture`。其他的不變 | 是 |
 | `POST /works/:work/delete` | 刪除自己的草稿或被退回的作品。`confirm` 要是 `yes`，`revision` 要和作品目前的版本相同。`303` 回 `/`，從作品選單刪除時保留 `state` 篩選 | 是 |
 | `GET /works/:work/submit` | 填寫作品資料、閱讀條款和送審。草稿缺項仍可開啟，不能再編輯的作品回作品頁 | |
 | `POST /works/:work/submit` | 送審的 `rights` 和 `agree` 都要是 `yes`，`terms` 是頁面上那一版條款的 SHA-256，`revision` 是頁面上那一版作品。`303` 回它的頁 | 是 |
 | `GET /works/:work/topics` | 本人在架作品目前開放投稿的題材、已選項目和版本 | |
 | `POST /works/:work/topics` | 以 `version` 和一個以上的 `subject` 調整開放題材。重新整理只讀取現況，不再送出 | 是 |
-| `GET /works/:work/series` | 自己的在架作品可加入的系列和整組改名的影響 | |
-| `POST /works/:work/series` | 加入、新建、移動、移出或整組改名 | 是 |
 | `GET /works/:work/rename` | 在架作品的名稱和改名後舊名仍公開的提示 | |
 | `POST /works/:work/rename` | 依公開版本改名 | 是 |
 | `GET /works/:work/relist` | 自行下架後核對原作、選擇題材並閱讀現行條款 | |
@@ -115,8 +113,7 @@ pnpm typecheck   # 型別檢查
 | `codes` | 一個 email 最多一組驗證碼：雜湊、到期的時間、錯了幾次；email 還沒有帳號時，連同註冊表單填的 Threads 帳號 | 10 分鐘。用過、錯 5 次、要了新的一組，都馬上刪 |
 | `sessions` | 一次登入：cookie 裡那個值的雜湊、email、到期的時間 | 30 天。登出時馬上刪 |
 | `sends` | 當天（台灣時間）寄了幾封驗證碼信：照 email、照網路、全部，三種各一個數字。email 和網路存的是連同日期算的雜湊。也記每個帳號當天上傳了幾次，照設計師編號 | 只留當天的 |
-| `works` | 一件作品，已上架的也在這裡：代號、設計師編號、上傳的時間、名稱、字的顏色、漸層、分類、每塊字的對比、改過幾次；狀態、系列、最近一次送審的時間和那時同意的條款是哪一版、通知信有沒有算過它、退回的理由、維護者通過時填的代號（[送審](#送審)）；上架的時間、圖檔在資料網域的位置，代號換成後端上架用的那一個（[上架](#上架)） | 設計師刪除（通過之後就不能刪），或帳號停用時刪。退回的理由在再次送審時刪 |
-| `series` | 設計師的系列：代號、設計師編號、名稱；裡面有作品上架之後，另外有後端給的系列代號 | 沒有作品也沒有公開代號就刪。帳號停用時刪 |
+| `works` | 一件作品，已上架的也在這裡：代號、設計師編號、上傳的時間、名稱、字的顏色、漸層、分類、每塊字的對比、改過幾次；狀態、最近一次送審的時間和那時同意的條款是哪一版、通知信有沒有算過它、退回的理由、維護者通過時填的代號（[送審](#送審)）；上架的時間、圖檔在資料網域的位置，代號換成後端上架用的那一個（[上架](#上架)） | 設計師刪除（通過之後就不能刪），或帳號停用時刪。退回的理由在再次送審時刪 |
 | `pictures` | 作品的三張圖（原尺寸、畫預覽用的 1200 寬、縮圖），每張切成 1 MiB 一列 | 和作品一起刪；換圖時換掉。原尺寸的那一張在作品上架時刪：它已經在資料網域上，後面用不到了 |
 
 **刪掉的列，Cloudflare 那邊最多還留 30 天。** SQLite 的 Durable Object 有時間點還原，可以把整份儲存還原到「any point in the past 30 days」（[SQLite-backed Durable Object Storage](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)，2026-12-02 讀的）。還原要物件自己的程式呼叫 `ctx.storage.onNextSessionRestoreBookmark`；這裡的程式沒有呼叫它，部署前的檢查也不讓它出現在建置裡（`checkNoRestore`）。要用它救資料時，先改隱私權說明。隱私權說明照實寫了這 30 天（`design/copy/privacy/` 第 14、16 段）。
@@ -209,14 +206,13 @@ pnpm typecheck   # 型別檢查
 - **能送審的作品**有名稱、至少一個分類、每一塊字都清楚（`src/work.ts` 的 `missingOf`）。伺服器在寫入的那一筆交易裡檢查已經保存的作品，不採用頁面送來的內容
 - **送審之後不能改。** 改作品的每一次寫入都只對草稿和被退回的作品有效，所以維護者看到的就是他通過的那一份。審核頁和送審頁的表單另外帶著頁面上那一版作品（`revision`）；作品已經不是這一版時，伺服器不會通過、退回或送審，請對方重新查看
 - **條款原稿**見[卡面投稿及授權條款](../design/face-terms.md)的「條款」。送審頁的文字和條款雜湊由 `test/copy.test.ts` 比對
-- **撤回**只接受送審中的同一版作品。撤回後保留圖檔、名稱、字的顏色、漸層、分類及系列，並更新 `revision`。撤回時不寄信。維護者送出通過或退回時，作品如果已經撤回成草稿，審核頁會顯示「設計師已經撤回這件作品」
+- **撤回**只接受送審中的同一版作品。撤回後保留圖檔、名稱、字的顏色、漸層及分類，並更新 `revision`。撤回時不寄信。維護者送出通過或退回時，作品如果已經撤回成草稿，審核頁會顯示「設計師已經撤回這件作品」
 - **同意的是哪一版**：和送審的時間一起存的，是那一版條款全文的 SHA-256。頁面的表單帶著這個雜湊；它和現行條款的雜湊不同時，伺服器不接受這次送審，請設計師重新閱讀。要從雜湊找回是哪一版的文字，對 `git log design/face-terms.md` 的每一版算一次：
 
   ```sh
   git show <提交>:design/face-terms.md | awk '/^## /{f=($2=="條款")} f&&!/^## /&&NF' | tr -d '\n' | shasum -a 256
   ```
 
-- **系列**可選現有的、新的（填名稱）或不屬於任何系列。新建時沿用自己的同名系列，有多個同名系列時依代號選。只有草稿的系列留在後台。系列公開時，把後端給的代號和這裡的代號存在一起。即使所有作品都移出，仍保留對照，之後才能沿用同一個公開代號（[上架](#上架)）
 - **卡面的代號**只有維護者在審核頁填得到，存在作品的那一列；設計師的頁面讀作品時不讀那一欄（`WORK_COLUMNS`）
 
 ### 上架
@@ -229,7 +225,7 @@ pnpm typecheck   # 型別檢查
 
 | 後端的回答 | 作品 | 維護者看到 | 信 |
 |---|---|---|---|
-| 上架了 | 已上架。存後端給的代號、系列的代號、上架的時間、圖檔的位置；刪掉原尺寸的圖 | 回到待審的作品 | 寄「已上架」給設計師，信裡有網站的首頁和圖檔的公開網址，沒有作品的名稱 |
+| 上架了 | 已上架。存後端給的代號、上架的時間、圖檔的位置；刪掉原尺寸的圖 | 回到待審的作品 | 寄「已上架」給設計師，信裡有網站的首頁和圖檔的公開網址，沒有作品的名稱 |
 | 不讓它上架 | 回到送審中；除了分類，維護者通過時填寫的資料都會清除 | 審這件作品的那一頁，寫是哪一項沒過（按「通過」時填的還在；按「上架」的話要重新填）；改了再按「通過」，或退回 | 不寄 |
 | 沒有回應，或後端寫不進儲存桶 | 留在已通過，設計師不能改也不能刪 | 「還沒有上架」。待審的作品那一頁多一段「已通過、還沒上架的作品」，按「上架」用同樣的資料再試一次 | 不寄 |
 
@@ -273,7 +269,7 @@ pnpm typecheck   # 型別檢查
 | `GET /admin/designers` | 設計師：email、Threads 帳號、設計師編號；被停用的只有數量 | | 維護者 |
 | `POST /admin/designers/disable` | 停用設計師帳號前核對 `email`、`designer` 和清單顯示的 `threads`，`confirm` 要是 `yes`。`303` 回清單 | 是 | 維護者 |
 | `GET /admin/works` | 待審的作品，最早送審的在最前面：縮圖、名稱、署名、送審的時間 | | 維護者 |
-| `GET /admin/works/:work` | 審一件作品：設計師的 email、署名、連結，系列，檢查的結果，兩張預覽，通過和退回的表單 | | 維護者 |
+| `GET /admin/works/:work` | 審一件作品：設計師的 email、署名、連結，檢查的結果，兩張預覽，通過和退回的表單 | | 維護者 |
 | `GET /admin/works/:work/picture.png`、`short.png`、`long.png`、`thumbnail.png` | 它的原尺寸的圖、兩張預覽、縮圖 | | 維護者 |
 | `POST /admin/works/:work/approve` | 通過並上架：`subject`（至少一個）、`code`（可以留空）、`revision`。上架了：寄「已上架」的信，`303` 回待審的作品。後端不讓它上架：`409`，同一頁寫原因。後端沒有回應：`502` | 是 | 維護者 |
 | `POST /admin/works/:work/list` | 已通過、還沒上架的作品，再請後端上架一次。沒有欄位。回答和上一條相同 | 是 | 維護者 |
@@ -283,7 +279,7 @@ pnpm typecheck   # 型別檢查
 
 **service token（AI）什麼都不能用。** 管理後台讓 AI 用 service token 讀回饋（ADR-0041）；這裡每一條路徑都只給維護者，service token 的 JWT 一律 `403`。審核頁上有設計師的 email，隱私權說明寫的是只有維護者和設計師本人看得到（`design/copy/privacy/` 第 16 段）。Access 應用程式也不用發 service token。
 
-設計師填的署名、連結、作品和系列的名稱都是陌生人打的字，頁面上只當文字顯示，連結不能點（[`src/review/pages.ts`](src/review/pages.ts)、[`src/review/work-pages.ts`](src/review/work-pages.ts)）。頁面的字逐字照 `design/copy/studio.md`「審核頁」。
+設計師填的署名、連結和作品的名稱都是陌生人打的字，頁面上只當文字顯示，連結不能點（[`src/review/pages.ts`](src/review/pages.ts)、[`src/review/work-pages.ts`](src/review/work-pages.ts)）。頁面的字逐字照 `design/copy/studio.md`「審核頁」。
 
 ### 停用設計師帳號
 
@@ -434,7 +430,7 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 | `test/studio.test.ts` | 路徑表；註冊到登出走一次；驗證碼錯的、過期的、用過的、錯 5 次；只存雜湊；註冊過和沒註冊過的 email 的回應逐位元組相同；沒登入、登出之後、別人的 cookie、從別的網站送來的請求 |
 | `test/review.test.ts` | 審核頁的路徑表；每一條在沒有有效的 JWT、管理後台的 JWT、service token、別的網域、別的網站送來時都被拒絕；註冊後直接出現在設計師清單；停用設計師帳號後不能登入、不能再註冊，只留雜湊；通知信裡沒有設計師的資料 |
 | `test/works.test.ts` | 上傳到兩張預覽，和後端畫的逐位元組相同；讀不清楚的字；換字、換圖、刪除；每一種不收的檔；存著的檔只有尺寸和像素；沒登入、登出後、別的設計師都讀不到也改不了；別的網站改不了；停用設計師帳號時一起刪；同時改同一件時，存著的對比是現在這張圖的；每一種上限；送審、退回、改了再送、通過，設計師和維護者各看到什麼；同意的時間和條款的版本；少一樣就不能送審；送審之後改不了；系列；設計師看不到代號；通知信 |
-| `test/listing.test.ts` | 和後端一起跑：通過之後卡面在清單裡、圖在資料網域、公開的清單檔多一行，設計師看到「已上架」、收到信；後端產生的代號就是這裡存的；同一個系列的第二件用後端給的代號；被拒絕時清單和資料網域沒有多任何東西；同時按兩次只多一張；後端的網域到不了那個入口。和替身跑：沒有回應之後再按一次；寄不出信；每一種拒絕的字；已上架的不能刪、不算在 10 件裡 |
+| `test/listing.test.ts` | 和後端一起跑：通過之後卡面在清單裡、圖在資料網域、公開的清單檔多一行，設計師看到「已上架」、收到信；後端產生的代號就是這裡存的；被拒絕時清單和資料網域沒有多任何東西；同時按兩次只多一張；後端的網域到不了那個入口。和替身跑：沒有回應之後再按一次；寄不出信；每一種拒絕的字；已上架的不能刪、不算在 10 件裡 |
 | `test/limits.test.ts` | 照 IP 的兩類；每天的三個上限；存的是雜湊；過期的東西什麼時候刪 |
 | `test/copy.test.ts` | 每一頁和每一封信的字就是 `design/copy/studio.md` 的 |
 | `test/style.test.ts` | 樣式表的數值是 `design/tokens.json` 的 |
@@ -451,7 +447,7 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 
 批次上傳的瀏覽器測試也能單獨跑。在根目錄執行 `node --experimental-strip-types web/test/worker-studio-upload.ts`，截圖在 `web/test-output/worker-studio-upload/screens/`。瀏覽器對同源路徑逐張送出圖檔，作品管理的 CSP 因此和編輯器一樣允許同源連線。
 
-系列操作可單獨執行 `node --experimental-strip-types web/test/worker-studio-upload-series.ts`，截圖在 `web/test-output/worker-studio-upload-series/screens/`。
+
 
 ## 部署
 

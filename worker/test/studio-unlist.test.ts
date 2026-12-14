@@ -36,7 +36,7 @@ after(() => worker.close());
 async function listed(code: string, backend = worker, light = false): Promise<Unlisting> {
   const id = hash(code).slice(0, 32);
   const receipt = await backend.faces.listForStudio({
-    id, code, designer, threads: "alice", name: "黑熊", series: null, categories: ["animals"], terms: REVIEW_TERMS_SHA256,
+    id, code, designer, threads: "alice", name: "黑熊", categories: ["animals"], terms: REVIEW_TERMS_SHA256,
     picture: light ? lightOne : picture, ink: light ? "dark" : "light", shade: light ? "none" : "standard",
   });
   assert.equal(receipt.came, "listed");

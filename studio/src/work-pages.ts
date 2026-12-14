@@ -41,7 +41,7 @@ const RIGHTS_SUMMARY = [
 
 const PUBLICATION_SUMMARY = [
   ...RIGHTS_SUMMARY.slice(0, 2),
-  "作品名稱、系列、分類、設計師編號、Threads 署名和圖檔會公開。任何人都能從公開的上架紀錄查到歷次名稱、系列、署名和上下架時間。發布中斷時，部分資料或圖檔可能已公開。",
+  "作品名稱、分類、設計師編號、Threads 署名和圖檔會公開。任何人都能從公開的上架紀錄查到歷次名稱、署名和上下架時間。發布中斷時，部分資料或圖檔可能已公開。",
   ...RIGHTS_SUMMARY.slice(4, 6),
   "系統檢查通過後即可上架。圖檔、字色和漸層不能更換。",
   "你可以自行下架。下架時本次授權終止，我們會保留私有圖檔。重新上架須重新授權。下架前已合法分享的內容通常不受影響。因侵權、個人資料相關問題或法律要求而下架時，我們會依實際情況處理。",
@@ -929,7 +929,7 @@ ${markedPreview(card, "live-card")}
 ${changePart(work, typed ?? work, topics, !!publication)}
 </div>
 <div class="work-rights">
-${publication ? "" : html`<p>作品上架時，作品名稱、系列名稱和署名會公開。上架後，不能再換圖或調整字色和漸層。</p>`}
+${publication ? "" : html`<p>作品上架時，作品名稱和署名會公開。上架後，不能再換圖或調整字色和漸層。</p>`}
 ${licenceTerms(publication)}
 <form id="work-confirm" method="post" action="/works/${work.id}/submit" autocomplete="off">
 <input type="hidden" name="revision" value="${work.revision}">

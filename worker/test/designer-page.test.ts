@@ -29,36 +29,40 @@ before(async () => {
   const list = async (code: string, name: string, id: number, fields: Partial<StudioWork> = {}) => {
     const listed = await worker.faces.listForStudio({
       id: String(id).padStart(32, "0"), code, designer: ALICE, threads: "alice", name,
-      ink: "light", shade: "standard", picture: await darkPicture(), categories: ["animals"], terms: REVIEW_TERMS_SHA256, series: { name: "動物 & 花草" }, ...fields,
+      ink: "light", shade: "standard", picture: await darkPicture(), categories: ["animals"], terms: REVIEW_TERMS_SHA256, ...fields,
     });
     assert.equal(listed.came, "listed", JSON.stringify(listed));
   };
   await list("black-bear", "台灣黑熊", 1);
   await list("sika-deer", "台灣梅花鹿", 2);
-  await list("hare", "山兔", 3, { series: { name: "空的系列" } });
-  await list("leopard", "石虎", 4, { series: null });
-  await list("fox", "狐狸", 5, { designer: EMPTY, threads: "bob", series: null });
+  await list("hare", "山兔", 3);
+  await list("leopard", "石虎", 4);
+  await list("fox", "狐狸", 5, { designer: EMPTY, threads: "bob" });
   assert.equal(await worker.faces.unlist("hare"), "done");
   assert.equal(await worker.faces.unlist("fox"), "done");
-  const listed = await worker.faces.list({
-    code: "lily", name: "台灣百合", designer: "official", series: null,
-    credit: official, creditUrl: "https://example.com/lily", ink: "light", shade: "standard", licence: "repository",
-  }, ["animals"], await darkPicture());
-  assert.ok(listed.listed, JSON.stringify(listed));
+  const flowers = await worker.faces.makeSeries("official", "花草");
+  assert.ok(flowers.made, JSON.stringify(flowers));
+  for (const [code, name, series] of [["lily", "台灣百合", flowers.series.code], ["orchid", "蝴蝶蘭", null]] as const) {
+    const listed = await worker.faces.list({
+      code, name, designer: "official", series,
+      credit: official, creditUrl: "https://example.com/lily", ink: "light", shade: "standard", licence: "repository",
+    }, ["animals"], await darkPicture());
+    assert.ok(listed.listed, JSON.stringify(listed));
+  }
   assert.equal(await worker.faces.setDefault("black-bear"), "done");
 });
 after(() => worker?.close());
 
-test("a designer's public page links to Threads, the account page and the listed work by series", async () => {
+test("a designer's public page links to Threads, the account page and every listed work of theirs", async () => {
   const response = await worker.fetch(DESIGNER);
   assert.equal(response.status, 200);
   const page = await response.text();
   assert.ok(page.includes(`href="https://www.threads.com/${account}" rel="noreferrer">${account}</a>`));
   assert.ok(page.includes(`href="/threads/${account}">${proof}</a>`));
-  assert.match(page, /<h2>動物 &amp; 花草<\/h2>[^]*href="\/faces\/black-bear"[^]*href="\/faces\/sika-deer"/);
-  assert.ok(page.indexOf(`<h2>${other}</h2>`) > page.indexOf('href="/faces/sika-deer"'));
-  assert.ok(page.indexOf('href="/faces/leopard"') > page.indexOf(`<h2>${other}</h2>`));
-  assert.doesNotMatch(page, /空的系列|href="\/faces\/(lily|hare|fox)"/);
+  for (const code of ["black-bear", "sika-deer", "leopard"]) assert.ok(page.includes(`href="/faces/${code}"`), code);
+  // One list: no headings between a designer's works.
+  assert.doesNotMatch(page, /<h2>/);
+  assert.doesNotMatch(page, /href="\/faces\/(lily|orchid|hare|fox)"/);
 
   assert.ok(page.includes(`property="og:title" content="${account}"`));
   const image = /property="og:image" content="([^"]+)"/.exec(page);
@@ -72,12 +76,12 @@ test("a designer's public page links to Threads, the account page and the listed
   assert.doesNotMatch(page, /data-short-id|data-designer/);
 });
 
-test("official work has its own page without account links; unknown and empty portfolios get the usual 404", async () => {
+test("official work has its own page by series without account links; unknown and empty portfolios get the usual 404", async () => {
   const response = await worker.fetch("/designers/official");
   assert.equal(response.status, 200);
   const page = await response.text();
   assert.ok(page.includes(`<h1>${official}</h1>`));
-  assert.ok(page.includes('href="/faces/lily"'));
+  assert.match(page, new RegExp(`<h2>花草</h2>[^]*href="/faces/lily"[^]*<h2>${other}</h2>[^]*href="/faces/orchid"`));
   assert.doesNotMatch(page, /href="(?:https:\/\/www\.threads\.com|\/threads\/|\/faces\/black-bear)/);
   for (const path of ["/designers/ds-00000001", `/designers/${EMPTY}`, "/designers/%ZZ", `${DESIGNER}/extra`]) {
     const response = await worker.fetch(path);

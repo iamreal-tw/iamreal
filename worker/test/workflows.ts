@@ -1521,7 +1521,7 @@ export const STUDIO_FILES = [
   "studio/src/pages.ts", "studio/src/picture.ts", "studio/src/review-counts.ts", "studio/src/review/access.ts",
   "studio/src/review/decisions.ts", "studio/src/review/index.ts", "studio/src/review/pages.ts",
   "studio/src/review/routes.ts", "studio/src/review/work-pages.ts", "studio/src/routes.ts",
-  "studio/src/series-page.ts", "studio/src/setting.ts", "studio/src/source-image-script.ts", "studio/src/style.ts",
+  "studio/src/setting.ts", "studio/src/source-image-script.ts", "studio/src/style.ts",
   "studio/src/subject-boxes.ts", "studio/src/target.ts", "studio/src/terms.ts", "studio/src/threads.ts",
   "studio/src/trial-script.ts", "studio/src/trial-style.ts", "studio/src/trial.ts", "studio/src/uploads.ts",
   "studio/src/work-pages.ts", "studio/src/work.ts", "studio/test-build/index.ts",
@@ -1538,7 +1538,7 @@ export const STUDIO_FILES = [
   "web/test/worker-studio-browser.ts", "web/test/worker-studio-contrast.ts", "web/test/worker-studio-decisions.ts",
   "web/test/worker-studio-preview.ts", "web/test/worker-studio-publish.ts", "web/test/worker-studio-replace.ts",
   "web/test/worker-studio-signup.ts", "web/test/worker-studio-trial.ts", "web/test/worker-studio-unlist.ts",
-  "web/test/worker-studio-upload-series.ts", "web/test/worker-studio-upload.ts", "web/test/worker-studio.ts",
+  "web/test/worker-studio-upload.ts", "web/test/worker-studio.ts",
   "worker/src/admin/frame.tsx", "worker/src/admin/review-counts.ts", "worker/src/admin/style.ts",
   "worker/src/admin/time.ts",
 ];

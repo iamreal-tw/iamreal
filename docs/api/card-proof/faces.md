@@ -34,7 +34,7 @@ new app.
     and 8 lowercase letters or digits), and the faces with the same number
     are one designer's; or it is `official`, for a face this project
     provides, which no designer made (the pages write "島民證明提供"); `series` is a series' code or
-    `null`. Both are `null` for a face listed before they were written
+    `null`, and `null` on a designer's face. Both are `null` for a face listed before they were written
     down. `designer_sees_use` is a boolean. It is true for a listed
     designer's face, and false for project-provided faces, including older
     ones with no designer number. When true, show the notice before a
@@ -44,8 +44,9 @@ new app.
   - `series`: the series that have a face listed now, in ascending order
     of `code`, each with its `code`, its `name` as it is now and its
     `designer`. The faces of a series are those of `faces` with its code in
-    `series`. A series can be renamed. A face can join, switch or leave
-    a series of its own designer. The series code and its `designer` stay fixed.
+    `series`. Series are the ones this project provides: their `designer`
+    is `official`, and the maintainer can rename them. The series code and
+    its `designer` stay fixed.
   - `categories`: in the order they are shown, each with its code, its
     name, and the codes of its faces in the order they are shown. A face can
     be in several. A category with no face listed now is left out. The

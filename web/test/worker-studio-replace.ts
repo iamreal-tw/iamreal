@@ -31,7 +31,7 @@ async function replace(ctx: StudioBrowser, screens = ctx.screens) {
   const url = ORIGIN + upload.headers.get("Location");
   const settings = await studio.fetch(url, {
     method: "POST", headers: { ...headers, "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ name: "百合", appearance: "ink", subject: "plants", series: "new", series_name: "花", revision: "1" }).toString(),
+    body: new URLSearchParams({ name: "百合", appearance: "ink", subject: "plants", revision: "1" }).toString(),
   });
   assert.equal(settings.status, 303);
   await page.goto(url);
@@ -208,8 +208,7 @@ async function replace(ctx: StudioBrowser, screens = ctx.screens) {
   await shots("restored", other);
   await loads(other, () => other.click("#work-submit button"));
   assert.ok(await other.eval(`document.querySelector("#name").value === "百合" &&
-    document.querySelector('[name="subject"][value="plants"]').checked &&
-    document.querySelector('[name="series"]:checked').closest("label").innerText.trim() === "花"`));
+    document.querySelector('[name="subject"][value="plants"]').checked`));
 
   await page.send("Page.bringToFront");
   await page.goto(url);

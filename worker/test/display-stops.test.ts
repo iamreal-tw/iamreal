@@ -44,7 +44,7 @@ test("a maintainer can stop and restore one card's declaration independently of 
   assert.equal(await worker.faces.setCategory("animals", "動物", 1, []), "done");
   const face = await worker.faces.listForStudio({
     id: "1".padStart(32, "0"), code: null, name: "黑熊", threads: "bob", designer: "ds-7k2q9fm4",
-    ink: "light", shade: true, series: null, categories: ["animals"], terms: REVIEW_TERMS_SHA256, picture: await darkPicture(),
+    ink: "light", shade: true, categories: ["animals"], terms: REVIEW_TERMS_SHA256, picture: await darkPicture(),
   });
   assert.ok(face.came === "listed");
   await worker.faces.choose(a, face.code);

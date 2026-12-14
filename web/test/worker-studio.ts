@@ -536,20 +536,16 @@ async function autosave(ctx: Workspace) {
     writeFileSync(join(ctx.screens, file), await page.capturePng(file));
   }
   await ctx.width(DESKTOP);
-  await page.type("#name", "百合");
   const plants = 'input[name="subject"][value="plants"]';
-  const newSeries = 'input[name="series"][value="new"]';
   await page.click(plants);
-  await page.click(newSeries);
-  must(await page.eval<boolean>(`document.querySelector(${JSON.stringify(plants)}).checked
-    && document.querySelector(${JSON.stringify(newSeries)}).checked`), "plants and the new series are selected");
-  const beforeSeries = await workRevision(page);
-  await page.type("#series-name", "花的");
-  await waitForWorkSave(page, beforeSeries, "a pause while typing saves the settings");
-  check(await page.eval<boolean>('document.activeElement.id === "series-name" && document.activeElement.value === "花的"'), "autosave keeps focus and the draft series name");
-  const beforeSeriesSuffix = await workRevision(page);
-  await page.send("Input.insertText", { text: "系列" });
-  await waitForWorkSave(page, beforeSeriesSuffix, "the complete series name saves");
+  must(await page.eval<boolean>(`document.querySelector(${JSON.stringify(plants)}).checked`), "plants is selected");
+  const beforeName = await workRevision(page);
+  await page.type("#name", "百");
+  await waitForWorkSave(page, beforeName, "a pause while typing saves the settings");
+  check(await page.eval<boolean>('document.activeElement.id === "name" && document.activeElement.value === "百"'), "autosave keeps focus and the draft name");
+  const beforeNameSuffix = await workRevision(page);
+  await page.send("Input.insertText", { text: "合" });
+  await waitForWorkSave(page, beforeNameSuffix, "the complete name saves");
   await page.waitFor<boolean>(`document.querySelector("h1").textContent === "送審：百合"
     && !document.querySelector("#work-submit button").disabled`, "the settings autosave");
   await page.click("input[name=rights]");
@@ -946,7 +942,7 @@ async function editorLayout(ctx: Workspace) {
 
 async function editorWithoutScript(ctx: Workspace, file: string) {
   const { page, ORIGIN, visible, previewLoaded, choose, customChoice, customInput, contextChoice, showsAccount, pictureUrl } = ctx;
-  // The designer submits it (#770), in a new series.
+  // The designer submits it (#770).
   const work = await page.eval<string>("document.querySelector('.works a').getAttribute('href')");
   await page.send("Emulation.setScriptExecutionDisabled", { value: true });
   await page.goto(`${ORIGIN}${work}`);
@@ -984,8 +980,6 @@ async function readyForReview({ page, out, choose }: Workspace) {
   await loads(page, () => page.clickButton("下一步"));
   await page.type("#name", "百合");
   await page.click('input[name="subject"][value="plants"]');
-  await page.click('input[name="series"][value="new"]');
-  await page.type("#series-name", "花的系列");
   await loads(page, () => page.click("#work-editor button"));
   await loads(page, () => page.click("[data-back]"));
   return page.eval<string>("location.pathname");
@@ -995,8 +989,7 @@ async function submit(ctx: Workspace, work: string, first = false) {
   const { browser, page, both, baseline } = ctx;
   await loads(page, () => page.clickButton("下一步"));
   must((await page.text("h1")) === "送審：百合" && (await page.text(".terms")).length > 0, "the page that submits a work opens, with the terms on it", await page.text("body"));
-  check(await page.eval<boolean>(`document.querySelector('input[name=series]:checked').parentElement.textContent.trim() === "花的系列"
-    && document.querySelector('input[name=subject][value=plants]').checked`), "saved series and topic are selected");
+  check(await page.eval<boolean>("document.querySelector('#name').value === '百合' && document.querySelector('input[name=subject][value=plants]').checked"), "the saved name and topic are filled in");
   if (first) {
     await baseline("submission", { focus: "#name" });
     await both("submit");
@@ -1012,11 +1005,10 @@ async function submit(ctx: Workspace, work: string, first = false) {
       && !browser.requests.slice(before).some(r => r.method === "POST"), `${only} alone cannot submit the work`);
     await page.click(`input[name="${only}"]`);
   }
-  check(await page.eval<boolean>("document.querySelector('#work-confirm input[name=series], #work-confirm #series-name') === null"), "the submit form has no series controls");
   await page.click('input[name="rights"]');
   await page.click('input[name="agree"]');
   await loads(page, () => page.clickButton("送審"));
-  must((await page.eval<string>("location.pathname")) === work && (await page.text("main")).includes("這件作品正在等待審核。") && (await page.text("main")).includes("花的系列"), "送審: the browser's own form is taken, and the work is in review", await page.text("body"));
+  must((await page.eval<string>("location.pathname")) === work && (await page.text("main")).includes("這件作品正在等待審核。") && (await page.text("main")).includes("植物"), "送審: the browser's own form is taken, and the work is in review", await page.text("body"));
 }
 
 async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: string) {
@@ -1056,7 +1048,7 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
   await reviewBoth("/admin/works", "review-works");
   check((await reviewer.text("main")).includes("1 件作品等待審核。"), "the maintainer's list has the work", await reviewer.text("main"));
   await loads(reviewer, () => reviewer.click(".works a"));
-  must((await reviewer.text("h1")) === "百合" && (await reviewer.text("main")).includes("alice@example.com") && (await reviewer.text("main")).includes("花的系列"), "and its page says whose it is", await reviewer.text("body"));
+  must((await reviewer.text("h1")) === "百合" && (await reviewer.text("main")).includes("alice@example.com"), "and its page says whose it is", await reviewer.text("body"));
   await reviewBoth(`/admin${work}`, "review-work");
   check(JSON.stringify(await reviewer.eval<number[]>("[...document.images].map((i) => (i.complete ? i.naturalWidth : 0))")) === "[1200,1200,2022]", "with the card of two accounts and the picture");
   await studio.mails();
@@ -1239,7 +1231,7 @@ if (process.argv[3] === "--legacy") {
   await runScript("worker-studio", scenario, "--legacy");
   if (scenario === "all" || scenario === "review") await runScript("worker-studio-decisions");
   const runEditor = scenario === "all" || scenario === "editor";
-  const editorScripts = ["worker-studio-upload", "worker-studio-upload-series", "worker-studio-replace", "worker-studio-contrast", "worker-studio-publish"];
+  const editorScripts = ["worker-studio-upload", "worker-studio-replace", "worker-studio-contrast", "worker-studio-publish"];
   if (runEditor) for (const script of editorScripts) await runScript(script);
   if (scenario === "all" || scenario === "account") await runScript("worker-studio-account");
   if (runEditor) {

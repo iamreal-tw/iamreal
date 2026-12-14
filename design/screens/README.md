@@ -106,8 +106,8 @@ pnpm screens pages    # 只拍訪客的頁面，一分鐘以內
 | `how-desktop.png`、`how-phone.png` | `/how`（島民證明如何運作） | 實作版 |
 | `og-image.png` | 全站的連結預覽圖（`og:image`）。網站送的就是這一張：`worker/site/og-image.png` 是它逐位元組的拷貝（`worker/scripts/site-files.ts`），改這張圖時重跑那支腳本 | 定稿版 |
 | `proof-og-image.png`、`proof-og-image-over.png` | 每一張島民證明自己的連結預覽圖（`design/copy/proof-page.md` 第 7 段「預覽圖」）：`@alice`、2026-11-06、第 128 張，卡面是台灣百合，兩個 app 主畫面的圖裡也是這張卡；和上次用自然人憑證簽署超過三個月的（2026-08-01，卡面是程式畫的那一張）。`worker/scripts/card-image-screens.ts` 用網站畫圖的程式畫，`worker/test/card-image.test.ts` 檢查它們和程式畫的相同；改了畫法時重跑那支腳本，和程式一起提交 | 實作版（程式畫的） |
-| `series-designer-1024.png`、`series-designer-1440.png`、`series-designer-1920.png` | 公開設計師頁的系列與其他作品 | 實作版 |
-| `series-related-1024.png`、`series-related-1440.png`、`series-related-1920.png` | 公開作品頁的同系列卡面 | 實作版 |
+| `designer-works-1024.png`、`designer-works-1440.png`、`designer-works-1920.png` | 公開設計師頁列出這位設計師的卡面 | 實作版 |
+| `designer-related-1024.png`、`designer-related-1440.png`、`designer-related-1920.png` | 公開作品頁的這位設計師的其他卡面 | 實作版 |
 
 ### 網頁的過卡流程（`/proof/`）
 

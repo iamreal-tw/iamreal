@@ -1562,7 +1562,8 @@ export class Faces extends DurableObject<Env> {
   }
 
   async #makeSeries(designer: string, name: string): Promise<SeriesMade> {
-    if (!isDesigner(designer)) return { made: false, why: "designer" };
+    // Series are the project's: the maintainer makes them (#1697).
+    if (designer !== OFFICIAL) return { made: false, why: "designer" };
     if (!isWords(name, SERIES_NAME_MOST)) return { made: false, why: "name" };
     const here = this.#seriesNamed(designer, name);
     if (here !== null) return { made: true, series: here };
