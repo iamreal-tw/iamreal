@@ -73,7 +73,7 @@ import { readReviewCounts } from "./review-counts.ts";
 import { displayStopsOf } from "../display-stops.ts";
 import { proofLogOf } from "../proof-log.ts";
 import { changeRedaction, REDACTIONS_PATH, redactionsPage } from "./redactions.ts";
-import { DISPLAY_STOPS_PATH, type Places, type StopForm, officialForm, singleChoiceStopCount } from "./display-stops.ts";
+import { DISPLAY_STOPS_PATH, type Places, REPLY_PROBLEMS, type StopForm, officialForm, singleChoiceStopCount } from "./display-stops.ts";
 import { officialDonePage, officialPreviewPage, officialStopsPage } from "./display-stops-page.tsx";
 import { changeFromReply, proofId } from "./owner-settings.ts";
 import { ADMIN_ROUTES, type AdminRoute, type RouteKey } from "./routes.ts";
@@ -873,9 +873,11 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "POST /admin/display-stops/resume": (asked) => officialStop(asked, "resume"),
   "POST /admin/display-stops/reply": async (asked) => {
     const form = await formOf(asked.request);
-    const result = form === null ? "invalid" : await changeFromReply(asked.env, form);
+    if (form === null) return notForm(asked, "/admin/accounts");
+    const result = await changeFromReply(asked.env, form);
     // A reply is the account owner's: its setting is in 帳號顯示管理.
-    return result === "changed" ? seeOther("/admin/accounts") : text({ invalid: 400, missing: 404, unchanged: 409, not_written: 503 }[result], "not changed\n");
+    if (result === "changed") return seeOther("/admin/accounts");
+    return problem(asked, { invalid: 400, missing: 404, unchanged: 409, not_written: 503 }[result], REPLY_PROBLEMS[result], "/admin/accounts");
   },
   "GET /admin/patrol": async asked => {
     const cases = await patrolQueue(asked.env.DATA, asked.env.CONNECTION_LOG, now);

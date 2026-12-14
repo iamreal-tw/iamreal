@@ -552,7 +552,9 @@ test("fixed-format replies are private, ordered and idempotent even after displa
   const first = "2026-11-21T00:00:00Z";
   const second = "2026-11-21T01:00:00Z";
   const third = "2026-11-21T02:00:00Z";
-  assert.equal((await reply("1701", `${deny}。\n`, first)).status, 400);
+  const refused = await reply("1701", `${deny}。\n`, first);
+  assert.equal(refused.status, 400);
+  wantLines(await refused.text(), [block("display-stops.md", "管理後台的回覆錯誤")[0]!]);
   assert.equal((await reply("1701", `只同意島民編號 ${CARD_A}`, first)).status, 400);
   assert.equal((await reply("1701", `　\n${deny} \n　`, first)).status, 303);
   assert.equal(await snapshot(), row(null));
@@ -568,7 +570,9 @@ test("fixed-format replies are private, ordered and idempotent even after displa
   const migrated = await worker.fetch("/__test/display-stops/legacy-date", { method: "POST" });
   assert.equal(await migrated.json(), true, "only the legacy note date is removed");
   assert.equal(await snapshot(), row(card));
-  assert.equal((await reply("1706", deny, first)).status, 409);
+  const twice = await reply("1706", deny, first);
+  assert.equal(twice.status, 409);
+  wantLines(await twice.text(), [block("display-stops.md", "管理後台的回覆錯誤")[2]!]);
   assert.ok((await lookup()).includes(`/p/${CARD_A}`));
   assert.equal((await reply("1703", ` ${restore}　\n`, third)).status, 303);
   assert.doesNotMatch(await admin(), /1701|1702|1703/);
@@ -732,7 +736,7 @@ test("公文處置 previews one declaration and the public line, keeps what was 
   wantLines(latePage, [line!.replace("{date}", "2026-11-22")]);
   const made = await stops.post("stop", { ...stops.confirmationOf(latePage), checked: "yes" });
   assert.equal(made.status, 200);
-  wantLines(await made.text(), [done[0]!, shortIdName!, done[2]!, done[3]!.replace("{date}", "2026-11-22"), done[4]!, done[5]!, done[6]!]);
+  wantLines(await made.text(), [done[0]!, shortIdName!, done[2]!, done[3]!.replace("{date}", "2026-11-22"), done[4]!, done[5]!, done[6]!, done[7]!]);
   assert.ok((await (await stops.preview("stop", documentFields(CARD_A))).text()).includes(problems[3]!));
   assert.match(await publicFile(), /\{"date":"2026-11-22","action":"stop","category":"official_document"\}\n$/);
 

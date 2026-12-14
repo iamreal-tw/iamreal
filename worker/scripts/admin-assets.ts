@@ -24,7 +24,7 @@ function output(file: string, bytes: string): void {
   }
 }
 
-/** The admin's own files that write classes: the frame, the feedback workspace's elements, the pages that ask before a face's offering or ban changes, 公文處置 and the pages here. */
+/** The admin's own files that write classes: the frame, the feedback workspace's elements, the pages that ask before a face's offering or ban changes, the official-request page and the pages here. */
 export function adminSources(): string[] {
   return [join(dir, "..", "src", "admin", "frame.tsx"), join(dir, "..", "src", "admin", "feedback-workspace.tsx"), join(dir, "..", "src", "admin", "face-actions.tsx"), join(dir, "..", "src", "admin", "display-stops-page.tsx"), ...readdirSync(dir).filter((f) => /\.tsx?$/.test(f)).map((f) => join(dir, f))];
 }

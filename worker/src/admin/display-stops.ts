@@ -39,6 +39,13 @@ export const OFFICIAL_PROBLEMS = {
   unchecked: "請先勾選已核對公文。",
   not_written: "無法確認公開紀錄已寫入，顯示狀態未變更。請再試一次。",
 } as const;
+/** Why an account owner's reply was not applied (`changeFromReply`), as the problem page says it. */
+export const REPLY_PROBLEMS = {
+  invalid: "請核對島民編號、帳號和依據欄位。",
+  missing: "島民編號和帳號必須對應到一張島民證明。請先核對島民證明頁。",
+  unchanged: "顯示狀態未變更，請核對目前的處置。",
+  not_written: "無法確認公開紀錄已寫入，顯示狀態未變更。請再試一次。",
+};
 export type OfficialProblem = keyof typeof OFFICIAL_PROBLEMS;
 
 export const STOP_FIELDS = ["proof", "username", "ordinal", "authority", "reference"] as const;

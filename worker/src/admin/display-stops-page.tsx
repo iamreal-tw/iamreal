@@ -17,6 +17,7 @@ const ACTION = { stop: "停止顯示", resume: "恢復顯示" } as const;
 const SHOWN: Record<Shown, string> = { shown: "顯示", account_owner: "依帳號擁有者的設定隱去", official_document: "依公文隱去" };
 const BACK = "不變更，回公文處置";
 const CACHE = "本網站的頁面可能因快取而延遲更新，最長 60 秒。";
+const THREADS_PREVIEW = "Threads 上已貼出的連結預覽，要等 Threads 重新讀取島民證明頁才會更新。";
 /** A list of facts: the names in a narrow column, as the review pages have them. */
 const FACTS = "my-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 [&_dd]:m-0 [&_dt]:text-muted-foreground";
 
@@ -156,6 +157,7 @@ export async function officialDonePage(frame: Frame, review: OfficialReview, pla
       <p>{`已新增一行：${lineWords(review)}。`}</p>
       <p><a className="next" href={places.log} rel="noreferrer">查看公開紀錄</a></p>
       <p className="text-muted-foreground">{CACHE}</p>
+      <p className="text-muted-foreground">{THREADS_PREVIEW}</p>
     </section>
     <p><a className="back" href={`${DISPLAY_STOPS_PATH}#current`}>回公文處置</a></p>
   </>);
