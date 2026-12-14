@@ -646,3 +646,102 @@ test("the account workspace rechecks the declarations before writing and separat
   assert.equal((await post({ ...apply, choice: "clear", version: limited.version })).status, 200);
   assert.doesNotMatch(await (await worker.fetch("/threads/@alice")).text(), new RegExp("/p/" + CARD_A));
 });
+
+test("公文處置 previews one declaration and the public line, keeps what was typed, and confirms only an unchanged preview", async (t) => {
+  const worker = await startWorker();
+  t.after(() => worker.close());
+  await worker.setVerifier("stand-in");
+  await freshProofLog(worker);
+  const root = await publishG3(worker);
+  const a = cardStarting(CARD_A);
+  await mustSubmit(worker, await sub(worker, a, root, "threads:alice"), "threads first");
+  const time = tw("2026-11-21", "23:59:00");
+  await worker.setClock(time);
+  const key = await signingKey("official-requests");
+  await worker.setAccessCerts(certsOf(key));
+  const origin = `https://${ADMIN.host}`;
+  const headers = { "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(time)), Origin: origin };
+  const stops = officialStops(worker, origin, headers);
+  const owner = workspace(worker, origin, headers);
+  const problems = block("display-stops.md", "管理後台的錯誤");
+  const [stopTitle, resumeTitle, , shortIdName, declaresNow, , openProof, openLookup, basis, categoryName, documentName, impact, before, after, shownName, byOwner, byDocument,
+    noLonger, lookupNoLonger, evenIfOwner, , , ownerStays, published, line, private_, tick, confirmStop, , editName, back] = block("display-stops.md", "管理後台的預覽");
+  const done = block("display-stops.md", "管理後台的結果");
+  const log = "https://test-data.iamreal.tw/display-stops.jsonl";
+  const publicFile = async () => new TextDecoder().decode((await worker.files("display-stops.jsonl"))[0]?.bytes ?? new Uint8Array());
+
+  // The form keeps what was typed when it is turned away; a link of the site gives only its short ID.
+  const unknown = await stops.preview("stop", documentFields("https://test.iamreal.tw/p/" + CARD_B, { username: "@Alice" }));
+  assert.equal(unknown.status, 404);
+  const unknownPage = await unknown.text();
+  wantLines(unknownPage, [problems[1]!]);
+  assert.match(unknownPage, new RegExp(`value="https://test.iamreal.tw/p/${CARD_B}"`));
+  assert.match(unknownPage, /value="測字第001號"/);
+  const bad = await stops.preview("stop", documentFields(CARD_A, { username: "alice!" }));
+  assert.equal(bad.status, 400);
+  wantLines(await bad.text(), [problems[0]!]);
+
+  const link = "https://iamreal.tw/p/" + CARD_A + "?v=a1";
+  const shown = await stops.preview("stop", documentFields(link, { username: "@Alice", authority: "「測試&機關」" }));
+  assert.equal(shown.status, 200);
+  const page = await shown.text();
+  wantLines(page, [stopTitle!, shortIdName!, CARD_A, "第 1 張島民證明", "@alice", declaresNow!, openProof!, openLookup!, basis!, categoryName!, documentName!, "「測試&機關」", "測字第001號",
+    impact!, before!, shownName!, after!, byDocument!, noLonger!.replace("{username}", "alice"), lookupNoLonger!,
+    published!, line!.replace("{date}", "2026-11-21"), private_!, tick!, confirmStop!, editName!, back!]);
+  assert.ok(page.includes("「測試&amp;機關」"), "the document's words are text");
+  assert.ok(page.includes(`href="https://test.iamreal.tw/p/${CARD_A}"`) && page.includes('href="https://test.iamreal.tw/threads/@alice"'));
+  notOnPage(page, resumeTitle!, evenIfOwner!);
+  const confirmation = stops.confirmationOf(page);
+  assert.equal(confirmation.proof, link);
+
+  // 修改 goes back to the form as it was typed.
+  const edit = await stops.post("stop", { ...confirmation, edit: "yes" });
+  assert.equal(edit.status, 200);
+  const editing = await edit.text();
+  assert.match(editing, /value="@Alice"/);
+  assert.ok(editing.includes(`value="${link.replace("&", "&amp;")}"`));
+
+  // Not ticked: the preview again, nothing written.
+  const unticked = await stops.post("stop", confirmation);
+  assert.equal(unticked.status, 400);
+  wantLines(await unticked.text(), [stopTitle!, problems[6]!]);
+  assert.equal(await publicFile(), "");
+
+  // The account owner's setting changes after the preview: the preview again, as it is now.
+  assert.equal((await owner.change({ username: "alice", choice: "none" })).status, 200);
+  const changed = await stops.post("stop", { ...confirmation, checked: "yes" });
+  assert.equal(changed.status, 409);
+  const fresh = await changed.text();
+  wantLines(fresh, [problems[5]!, impact!, before!, byOwner!, after!, byDocument!, evenIfOwner!]);
+  notOnPage(fresh, lookupNoLonger!);
+  assert.equal(await publicFile(), '{"date":"2026-11-21","action":"set","category":"account_owner"}\n');
+
+  // Midnight passes: the public line would have another date.
+  await worker.setClock(new Date(time.getTime() + 60_000));
+  const late = await stops.post("stop", { ...stops.confirmationOf(fresh), checked: "yes" });
+  assert.equal(late.status, 409);
+  const latePage = await late.text();
+  wantLines(latePage, [line!.replace("{date}", "2026-11-22")]);
+  const made = await stops.post("stop", { ...stops.confirmationOf(latePage), checked: "yes" });
+  assert.equal(made.status, 200);
+  wantLines(await made.text(), [done[0]!, shortIdName!, done[2]!, done[3]!.replace("{date}", "2026-11-22"), done[4]!, done[5]!, done[6]!]);
+  assert.ok((await (await stops.preview("stop", documentFields(CARD_A))).text()).includes(problems[3]!));
+  assert.match(await publicFile(), /\{"date":"2026-11-22","action":"stop","category":"official_document"\}\n$/);
+
+  // Lifting it: still hidden by the owner's setting, which it leaves as it is.
+  const list = await (await worker.fetch(`${origin}/admin/display-stops`, { headers })).text();
+  wantLines(list, [block("display-stops.md", "管理後台")[8]!, `第 1 張島民證明 · @alice · 2026-11-22`, "機關 「測試&機關」 · 文號 測字第001號"]);
+  assert.ok(list.includes(`href="${log}"`));
+  const [stopId] = await stops.stopIds();
+  const lift = await stops.preview("resume", { stop_id: stopId! });
+  assert.equal(lift.status, 200);
+  const liftPage = await lift.text();
+  wantLines(liftPage, [resumeTitle!, impact!, before!, byDocument!, after!, byOwner!, ownerStays!, line!.replace("{date}", "2026-11-22").replace("停止顯示", "恢復顯示"), tick!, back!]);
+  notOnPage(liftPage, editName!);
+  assert.equal((await stops.post("resume", { ...stops.confirmationOf(liftPage), checked: "yes" })).status, 200);
+  const again = await stops.post("resume", { ...stops.confirmationOf(liftPage), checked: "yes" });
+  assert.equal(again.status, 404);
+  wantLines(await again.text(), [problems[4]!]);
+  wantLines(await (await worker.fetch(`${origin}/admin/display-stops`, { headers })).text(), [block("display-stops.md", "管理後台")[10]!]);
+  assert.equal(new TextDecoder().decode((await worker.files("account-owner-settings.jsonl"))[0]!.bytes).includes('"username":"alice"'), true, "the owner's setting stays");
+});
