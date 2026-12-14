@@ -1045,7 +1045,7 @@ export function publicationPage(setting: StudioSetting, work: Work, result: "fai
   const message = result === "failed" ? "這次沒有完成，請重新整理後再試。"
     : unavailable ? STATUS_UNAVAILABLE
     : result === "not_mailed" ? MAIL_FAILED
-    : result === "refused_picture" ? "這張圖片已經用在其他卡面上（已下架的也算），不能發布成新卡面。如果是你自己上架過的作品，請到作品管理找原作品。"
+    : result === "refused_picture" ? "這張圖片已經用在其他卡面上（已下架的也算），不能發布成新卡面。如果是你用這個帳號上架過的作品，請到作品管理找原作品。"
     : "作品未通過檢查。請核對作品資料和分類，再重新確認授權。";
   return page(setting, nameOf(work), html`<div class="account-flow">
 <p role="alert">${message}</p>
