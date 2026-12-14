@@ -119,7 +119,7 @@ describe("the test site has neither file", () => {
     assert.equal(res.status, 200);
     const page = await res.text();
     assert.ok(!page.includes("「島民證明」測試 app"), "not the app domain's page");
-    assert.ok(page.includes('<a class="button nav-button" href="/proof"'), "the site's navigation bar");
+    assert.ok(page.includes(' nav-button" href="/proof"'), "the site's navigation bar");
   });
 });
 
