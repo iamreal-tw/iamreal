@@ -1,6 +1,6 @@
 ## 主線完整驗證清單（#1597）
 
-[主線驗證](https://github.com/iamreal-tw/iamreal/issues/1596)在一輪內核對提交 S。新入口先獨立跑完一次完整驗證，再由 [#1606](https://github.com/iamreal-tw/iamreal/issues/1606) 切換兩站。預備輪不取得部署資格。
+[主線驗證](https://github.com/iamreal-tw/iamreal/issues/1596)在一輪內核對提交 S。[切換兩站](https://github.com/iamreal-tw/iamreal/issues/1606)時，以主線第一父系上首次加入兩站配對入口的提交為啟用界線。之前的演練與預備輪不取得部署資格。
 
 ### 哪些情況要跑
 
