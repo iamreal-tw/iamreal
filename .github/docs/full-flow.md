@@ -7,7 +7,7 @@
 - **測試 app**（`upload-android-test.yml`、`upload-ios-test.yml`）：第一個工作 `full-flow` 檢查這次執行的提交（`GITHUB_SHA`，觸發時 `main` 最新的提交，也就是 `build` 取出的那一個）；`build` 等它通過才跑
 - **正式 app**（`upload-android.yml`、`upload-ios.yml`）：`tested` 的 `tested-commit.sh` 通過之後，下一步檢查它交出來的那個提交
 
-排程會在最新提交已成功時複查該輪。上傳端只讀當下的狀態，從正式輪次失效到排程更新狀態之間仍有時間差。
+**複查範圍限排程啟動時最新的 `main`。** 若同一提交又被誤觸再驗，正式輪次可能不再符合條件。從該輪失效到排程複查之間，上傳仍讀到舊狀態。若 `main` 已前進，排程不回查舊提交。正式 app 指定舊提交時，仍以那個提交最後一筆 `full-flow` 為準。
 
 ### 上傳停下時
 

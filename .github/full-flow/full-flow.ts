@@ -327,6 +327,7 @@ export async function fullFlow(options: Options): Promise<Result> {
 async function testAndReport(options: Options, commit: string, say: (line: string) => void): Promise<Result> {
   const { checkout, github } = options;
   const write = (method: "POST" | "PATCH", path: string, body: unknown): unknown => {
+    if (git(checkout, "rev-parse", "HEAD") !== commit) throw new Error(`HEAD moved from ${commit} during the run: write stopped`);
     if (!options.dryRun) return github(method, path, body);
     say(`--dry-run, not written: ${method} ${path}\n${JSON.stringify(body, null, 2)}`);
     return {};
@@ -390,8 +391,6 @@ async function testAndReport(options: Options, commit: string, say: (line: strin
     verified = await verifiedRound(options, commit, say);
     results.push(verified);
   }
-  if (git(checkout, "rev-parse", "HEAD") !== commit) throw new Error(`HEAD moved from ${commit} during the run: nothing is written`);
-
   const failed = results.filter((r) => r.state === "failed");
   if (failed.length === 0 && verified?.state !== "passed") return undecided(results);
 

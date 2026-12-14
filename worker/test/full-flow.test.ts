@@ -245,6 +245,15 @@ test("full-flow: a later conflicting round revokes success until exact and local
   }
 });
 
+test("full-flow: even an error status is withheld if HEAD moves during a recheck", async (t) => {
+  const c = checkout(t);
+  const gh = github();
+  assert.equal((await fullFlow(options(c, gh, ios))).outcome, "success");
+  c.reader("git checkout --quiet --detach HEAD~1; exit 1");
+  await assert.rejects(fullFlow(options(c, gh, ios)), /HEAD moved/);
+  assert.equal(gh.writes().length, 1);
+});
+
 test("full-flow: wait for the pinned round and accept its classified retry", async (t) => {
   const c = checkout(t);
   const gh = github();

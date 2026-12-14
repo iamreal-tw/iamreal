@@ -176,6 +176,8 @@ log 的內容、截圖、環境變數都不寫到 GitHub。
 
 ## 限制
 
+排程只複查啟動時最新的 `main`。正式 app 指定較舊的提交時，上傳端仍讀它最後的狀態。即使正式輪次事後因誤觸再驗失去資格，排程也不會回頭更新舊提交。這些提交取得新格式的成功狀態時都已通過完整驗證。
+
 - 有這個程式庫寫入權限的帳號都能寫 commit status（「Users with push access in a repository can create commit statuses for a given SHA」，[Create a commit status](https://docs.github.com/en/rest/commits/statuses#create-a-commit-status)）。這個檢查防的是把沒有跑過完整流程的提交上傳給測試者，不防有寫入權限的人自己寫一筆 `success`
 - 維護者的電腦沒有開機、或排程停用時，`main` 的提交不會有結果
 - 中途停止腳本（`kill`）時，正在跑的那一步和腳本啟動的模擬器不會跟著停，要另外停止；這一次不會寫 status，下一次排程重跑同一個提交
