@@ -9,7 +9,7 @@ import { createRoot } from "react-dom/client";
 
 import { type Account, type Current, type Row, lookupName } from "../src/admin/account-lookup.ts";
 
-import { type Editing, OwnerRequest, scope } from "./owner-request.tsx";
+import { type Editing, OwnerRequest, scope, WAITING } from "./owner-request.tsx";
 
 function useAccounts<T>(query: string) {
   const [result, setResult] = useState<T | "loading" | "invalid" | "failed">("loading");
@@ -36,7 +36,7 @@ function Failure({ message, retry }: { message: string; retry: () => void }) {
   return <Alert className="failure">
     <AlertDescription>
       <p>{message}</p>
-      <Button type="button" variant="outline" size="sm" onClick={retry}>再試一次</Button>
+      <Button type="button" size="sm" onClick={retry}>再試一次</Button>
     </AlertDescription>
   </Alert>;
 }
@@ -113,7 +113,7 @@ function Panel({ username, close, editing }: {
           {environment && <span className="environment">{environment}</span>}
           <DialogTitle ref={title} id="account-title" tabIndex={-1}>{typeof result === "string" ? username : "@" + result.username}</DialogTitle>
         </div>
-        <Button type="button" variant="outline" size="sm" disabled={editing.busy} onClick={close}>關閉</Button>
+        <Button type="button" variant="outline" size="sm" className={WAITING} disabled={editing.busy} onClick={close}>關閉</Button>
       </header>
       <div aria-live="polite">
         {result === "loading" ? <p>讀取中…</p>

@@ -84,7 +84,7 @@ function Receipt({ review, sent }: { review: Review; sent?: Review }) {
     <Label htmlFor="reply">回覆私訊</Label>
     <Textarea id="reply" readOnly rows={choice === "only" ? 6 : 4} value={reply} />
     <p className="muted">請在 Threads 核對收件帳號後，再貼上回覆內容。</p>
-    <Button type="button" variant="outline" size="sm" onClick={copyReply}>複製回覆</Button>
+    <Button type="button" size="sm" onClick={copyReply}>複製回覆</Button>
     <p role="status">{copy}</p>
   </div>;
 }
@@ -122,6 +122,9 @@ type Props = {
   account: Account; children: (current: Account) => ReactNode; editing: Editing;
   focus: () => void;
 };
+
+/** A button that cannot be pressed yet, as the admin draws one: grey words on the soft grey in a grey frame, not a faded red. */
+export const WAITING = "disabled:border disabled:border-line disabled:bg-accent disabled:text-muted-foreground disabled:opacity-100";
 
 export function OwnerRequest({ account, children, editing, focus }: Props) {
   const { busy, lock, update } = editing;
@@ -259,8 +262,8 @@ export function OwnerRequest({ account, children, editing, focus }: Props) {
       </Field>}
     </FieldSet>
     {notice && <Alert className="notice"><AlertDescription><p>{notice}</p></AlertDescription></Alert>}
-    {unknown ? !busy && review && <Button variant="outline" size="sm" onClick={() => reconcile(review)}>重新查詢</Button>
-      : selection && !empty && !review ? notice ? <Button variant="outline" size="sm" onClick={() => edit(selection)}>再試一次</Button> : <p>讀取中…</p>
+    {unknown ? !busy && review && <Button size="sm" onClick={() => reconcile(review)}>重新查詢</Button>
+      : selection && !empty && !review ? notice ? <Button size="sm" onClick={() => edit(selection)}>再試一次</Button> : <p>讀取中…</p>
       : review && <>
         {prior && <details open><summary>上次核對的內容</summary><Changes title="送出前的預覽" review={prior} /></details>}
         <Changes review={review} />
@@ -272,7 +275,7 @@ export function OwnerRequest({ account, children, editing, focus }: Props) {
               <Checkbox id="verified" disabled={busy} checked={checked} onCheckedChange={value => check(value === true)} className="mt-0.5" />
               <FieldLabel htmlFor="verified" className="font-normal leading-normal">我已在 Threads 核對私訊來自 @{username}，且設定符合最新要求。</FieldLabel>
             </Field>
-            <Button type="button" size="sm" className="w-full" onClick={submit} disabled={busy || !checked}>{busy ? "送出中…" : wording[review.choice].save}</Button>
+            <Button type="button" size="sm" className={"w-full " + WAITING} onClick={submit} disabled={busy || !checked}>{busy ? "送出中…" : wording[review.choice].save}</Button>
           </div>
         </>}
       </>}
