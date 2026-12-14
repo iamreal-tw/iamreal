@@ -10,7 +10,7 @@
 - **它不連測試網站和正式網站，也沒有真的資料。** 卡片、憑證和發證機關的金鑰在測試開始時產生，後端是同一台 runner 上的 Worker（`web/test/app-backend.ts`），測試會關掉模擬器的網路，只留後端的那一個埠。留下的 log 和截圖裡是假卡片的假姓名
 - **模擬器。** [`workflows/android-emulator.sh`](../workflows/android-emulator.sh) 自己下載模擬器、Android 10（API 29，x86_64）的系統映像檔和 platform-tools，每一個都固定在一個版本，解開之前核對 SHA-256，不使用 runner 映像檔內建的。模擬器配置 4 GiB 記憶體。2 GiB 的模擬器曾在出證時因系統記憶體不足終止假卡 app。開機之後它重新啟動一次 zygote，再核對 app 的記憶體上限：系統有時在取得 `dalvik.vm.heapsize` 之前就啟動 zygote，這時每個 app 的記憶體上限只有 16 MB，載入不了算證明要用的檔
 - **開模擬器和跑測試這兩步各有自己的上限（15 分鐘、25 分鐘）。** 步驟超過上限時，看得出是哪一步，log 和截圖也會留下來。一份的整個工作超過上限（60 分鐘）是取消，這時 `android-flow` 失敗，整次執行也是失敗
-- **PR 上的清單**（`worker/test/workflows.ts` 的 `ANDROID_FLOW_PATHS`）是 `checks.yml` 的 `android` 自己的路徑（不含[每一份清單都有的](README.md)路徑），加上啟動這套測試的檔。`design/copy/` 只列 `app.json`、`card-proof.json`：app 包進去的、這套測試讀的都只有這兩個檔，所以只改網站的字不會跑。app 的單元測試另外讀 `app.md`、`card-proof/1-before.md`，由必要檢查 `android` 跑，那一份清單照舊是整個 `design/copy/`。後端（`worker/`）不在裡面：後端的改動大多和 app 無關；和 app 有關的，合併之後在 `main` 上的那一次執行會測到
+- **PR 上的清單**（`worker/test/workflows.ts` 的 `ANDROID_FLOW_PATHS`）和 `checks.yml` 的 `android` 共用 `ANDROID_BUILD_PATHS`，另列啟動模擬器測試的檔案。字型、動畫、圖片和文案按 app 實際打包的檔案列出。`design/copy/` 只列 `app.json`、`card-proof.json`，模擬器也讀這兩份。只有 JVM 測試用到的 `app.md`、`card-proof/1-before.md` 和 `docs/api/card-proof/face-preview.md` 等檔案由必要檢查 `android` 把關。後端只列測試環境直接使用的檔案，其他後端改動在合併後的完整驗證測到
 - **契約測試。** `worker/test/workflows.ts` 檢查權杖、觸發條件和快取權限。`worker/test/workflows.test.ts` 也執行 artifact 的核對程式，檢查建置、測試與彙總工作的依賴。其餘步驟由改動者和審查者逐行看
 
 ### 同一提交的兩種用途（#1642）

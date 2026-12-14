@@ -57,12 +57,12 @@ on:
       - circuits/download.sh
       - spec/proof-verification.md
       - spec/vectors/**
-      - design/fonts/**
+      - design/fonts/GenRyuMin2TW-B.otf
       - design/copy/app.json
       - design/copy/card-proof.json
-      - design/motion/**
+      - design/motion/hang.json
+      - design/motion/sense.json
       - design/screens/proof-og-image.png
-      - docs/api/card-proof/**
       - .github/workflows/cache.yml
       - .github/workflows/gradle-retry.sh
       - web/scripts/build-wasm.sh
