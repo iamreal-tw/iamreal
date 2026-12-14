@@ -635,11 +635,11 @@ async function officialStop(asked: Asked, action: "stop" | "resume"): Promise<Re
   if (edit && fields !== null) return stopsPage(asked, 200, { fields });
   if (ask === null) return stopsPage(asked, 400, { ...(fields === null ? {} : { fields }), problem: "invalid" });
   const answer = await displayStopsOf(asked.env).reviewOfficial(ask, checked ? version : null);
-  const [frame, places] = [await frameOf(asked), placesOf(asked.env)];
   if (!("review" in answer)) {
     const ordinals = answer.problem === "ambiguous" ? answer.ordinals : undefined;
     return stopsPage(asked, answer.status, { ...(fields === null ? {} : { fields }), problem: answer.problem, ...(ordinals === undefined ? {} : { ordinals }) });
   }
+  const [frame, places] = [await frameOf(asked), placesOf(asked.env)];
   if ("done" in answer) return page(200, officialDonePage(frame, answer.review, places));
   // A confirmation without its box ticked, a stale one, or one whose public line was not written: the preview again, as it is now.
   const problem = "problem" in answer ? answer.problem : version !== null ? "unchecked" : undefined;
