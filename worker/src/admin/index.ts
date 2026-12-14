@@ -47,7 +47,7 @@ import { OFFICIAL } from "../generated-id.ts";
 import { cardFacesOf } from "../card-faces.ts";
 import { type FaceHandling, checkFaceListing, facesOf, publishFaceListing } from "../faces.ts";
 import { SCREENSHOTS_MOST } from "../feedback-limits.ts";
-import { workspaceHeaders, ADMIN_HEADERS, DATA_ORIGINS, ADMIN_THUMBNAIL_CACHE, EVERY_RESPONSE } from "../headers.ts";
+import { workspaceHeaders, ADMIN_HEADERS, ADMIN_THUMBNAIL_CACHE, EVERY_RESPONSE } from "../headers.ts";
 import { readPng } from "../png-read.ts";
 import { type Identity, identityOf } from "./access.ts";
 import { ISSUE, type Listed, MOST_ISSUES, type Marks, NAME, changeMarks, deleteFeedback, isState, glanceOf, listFeedback, markFeedback, readFeedbackOf, readScreenshot, receivedOf, relatedReports, reportedFaceCode, setState } from "./feedback-store.ts";
@@ -611,10 +611,12 @@ const stepOf = (form: URLSearchParams): Step | null => {
   return before !== "" ? { before } : after !== "" ? { after } : null;
 };
 
+/** The public file of display stops, spelled out whole: the deploy build allows exactly these links to the data domains (scripts/deploy-build-checks.ts). */
+const STOP_LOGS = { production: "https://data.iamreal.tw/display-stops.jsonl", test: "https://test-data.iamreal.tw/display-stops.jsonl" } as const;
 /** Where the pages and the public file of display stops are, on this admin's site. */
 function placesOf(env: Env): Places {
   const { kind, siteHost } = proofLogSettingsOf(env);
-  return { site: publicSiteRoot({ host: siteHost }), log: `${DATA_ORIGINS[kind]}/display-stops.jsonl` };
+  return { site: publicSiteRoot({ host: siteHost }), log: STOP_LOGS[kind] };
 }
 
 async function stopsPage(asked: Asked, status: number, form: StopForm = {}): Promise<Response> {
