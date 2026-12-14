@@ -53,7 +53,7 @@ test("the named method stays closed by default, even with a complete submission"
 });
 
 test("configuring the review terms cannot turn them into a publication grant", async () => {
-  const review = "1e9644da870ac1b3934a45f04cb335aeb699e5663ee5aa7fdde36d0c1d094bbd";
+  const review = "a3ccfef56ae42514b7c4f1075d7eae528001dd8abc8516e210d3a632ea40ba4a";
   const closed = await startWorker({ publicationTerms: review });
   try {
     await closed.faces.setCategory("plants", "植物", 1, []);
