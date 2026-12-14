@@ -801,9 +801,11 @@ function observe(site: TestSite, needs: string[]): YamlMap {
   };
 }
 
+const deployEligible = "github.repository == 'iamreal-tw/iamreal' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')";
+const deployGroup = "${{ " + deployEligible + " && 'deploy-verified-test' || format('skip-deploy-{0}', github.run_id) }}";
 const pairedJobs: YamlMap = {
   plan: {
-    if: "github.repository == 'iamreal-tw/iamreal' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')",
+    if: deployEligible,
     "runs-on": "ubuntu-24.04", "timeout-minutes": "5",
     outputs: { sha: "${{ steps.plan.outputs.sha }}" },
     steps: [
@@ -1893,7 +1895,7 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
     if (f === pairedWorkflow) {
       if (!same(doc.on, { workflow_run: { workflows: ["Verify main"], branches: ["main"], types: ["completed"] },
         workflow_dispatch: null })) p("unexpected paired deployment triggers");
-      if (!same(c, { group: "deploy-verified-test", "cancel-in-progress": "false" })) p("wrong deployment lock");
+      if (!same(c, { group: deployGroup, "cancel-in-progress": "false" })) p("wrong deployment lock");
       if (doc.env !== undefined || !same(doc.jobs, pairedJobs)) p("unexpected paired deployment jobs or environment");
       continue;
     }

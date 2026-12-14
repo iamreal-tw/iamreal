@@ -1,4 +1,30 @@
-# Only the reviewed paired workflow supplies the commit and site credentials.
+# Deploys the test site's studio for designers (the Worker
+# iamreal-studio-test, test-studio.iamreal.tw) when called by
+# deploy-verified-test.yml with a verified commit
+# (ADR-0029). The studio is a Worker of its own (studio/), apart from the
+# back end, so it is deployed by a workflow of its own and with a token of
+# its own: this one holds no token of the back end, and deploy-test.yml none
+# of the studio. studio/README.md has the details; worker/test/workflows.ts
+# holds this file's two jobs, exactly, and worker/test/workflows.test.ts
+# checks this file against them.
+#
+# "build" has no token. It runs the repository's code:
+# studio/scripts/build-deploy.ts makes the deploy build of the Worker (a
+# wrangler dry run) and checks it (its bindings are the studio's own and no
+# other, it holds nothing of the test build), then hands it on as an
+# artifact.
+#
+# "deploy" uploads that build as it is. Only its upload step has the token
+# (the repository's CLOUDFLARE_API_TOKEN_STUDIO_TEST and
+# CLOUDFLARE_ACCOUNT_ID). Before that step the job runs the pinned actions,
+# npm installing pnpm before the repository is checked out, and pnpm
+# installing the packages of the lockfile with no install script and no
+# .pnpmfile.cjs; it runs no script of the repository. The receipt follows without the token. What it still trusts:
+# the pinned actions; pnpm 10.16.1 as npm's registry serves it (no hash is
+# checked); the packages of pnpm-lock.yaml, wrangler among them, as
+# pnpm-workspace.yaml and the lockfile describe them; and studio/wrangler.jsonc,
+# which wrangler reads when it uploads (it has no build command: wrangler
+# would run it).
 name: deploy-studio-test
 
 on:

@@ -1,4 +1,15 @@
-# Only the reviewed paired workflow supplies the commit and site credentials.
+# Deploys the test site (the Worker iamreal-test, test.iamreal.tw) when
+# deploy-verified-test.yml calls it with a verified commit (ADR-0029).
+# worker/README.md, the section on deploying from
+# GitHub Actions, has the details; worker/test/workflows.ts holds this
+# file's two jobs, exactly, and worker/test/workflows.test.ts checks this
+# file against them.
+#
+# The build job has no Cloudflare token. It checks the Worker and proof
+# page, rebuilds the public keys, and builds and saves the Container image.
+# The deploy job publishes the proving keys before uploading the Worker.
+# Each upload step has its own credentials. The generated wrangler config
+# only substitutes the image reference.
 name: deploy-test
 
 on:
