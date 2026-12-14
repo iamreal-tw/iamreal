@@ -24,7 +24,7 @@ import { type Html, html } from "../pages/html.ts";
 import { DEFAULT_SHADE, SHADE_LEVELS, SHADE_ORDER, isShade } from "../face-shade.ts";
 import { proofCard, pictureFaceOf, shadeUnderWords } from "../pages/proof-card.ts";
 import type { WordBlock } from "../pages/card-image.ts";
-import { type Frame, layout } from "./frame.ts";
+import { type Frame, layout } from "./frame.tsx";
 import { taiwanTimeWithZone } from "./time.ts";
 
 /** What each licence is called. */
@@ -128,7 +128,7 @@ interface Removal {
 }
 
 const UNCONFIRMED = "卡面異動的結果尚未確認，請稍後再查。";
-export function unconfirmedFacePage(frame: Frame, back: string): string {
+export function unconfirmedFacePage(frame: Frame, back: string): Promise<string> {
   return layout("卡面", frame, html`<h1>卡面</h1>
 <p role="status">${UNCONFIRMED}</p>
 <p><a class="back" href="${back}">回卡面</a></p>`);
@@ -230,7 +230,7 @@ ${pending ? "" : faceAction(face, removal)}
 </template>`;
 }
 
-export function facesPage(frame: Frame, now: Grid | null, uses: Record<string, number> | null): string {
+export function facesPage(frame: Frame, now: Grid | null, uses: Record<string, number> | null): Promise<string> {
   const listed = now?.faces.filter(f => f.unlistedAt === null) ?? [];
   const activeDefault = listed.find(f => f.code === now?.defaultFace && !now.pending.includes(f.code))?.code ?? null;
   return layout("卡面", frame, html`<section id="catalog">
@@ -284,7 +284,7 @@ export function officialPreview(face: FaceFields & { sha256: string }, now: Face
  * in again, and the fields before it are read even when it is too large
  * (index.ts, `fieldsBeforePicture`).
  */
-export function listFacePage(frame: Frame, now: FacesNow, form: FaceForm = NEW_FACE, problem: string | null = null): string {
+export function listFacePage(frame: Frame, now: FacesNow, form: FaceForm = NEW_FACE, problem: string | null = null): Promise<string> {
   const shade = isShade(form.shade) ? form.shade : DEFAULT_SHADE;
   const radio = (name: "ink" | "licence", value: string, label: string): Html => html`<label><input type="radio" name="${name}" value="${value}" required${form[name] === value ? html` checked` : html``}> ${label}</label>`;
   return layout(
@@ -359,7 +359,7 @@ ${down ? "" : html`<p>選擇「帳號控制權有疑慮」、「侵權」、「�
  * by their own choice, null if that cannot be told now. Unlisting the default
  * face, or one of the row, is not refused; the page says what it does.
  */
-export function unlistPage(frame: Frame, now: FacesNow, face: Face, cards: number | null, decision?: Decision): string {
+export function unlistPage(frame: Frame, now: FacesNow, face: Face, cards: number | null, decision?: Decision): Promise<string> {
   if (face.unlistedAt !== null) {
     const title = held(decision) ? RELEASE : HOLD;
     return layout(title, frame, html`<p><a class="back" href="/admin/faces#face-${face.code}">回卡面</a></p>
@@ -397,7 +397,7 @@ ${decisionForm(face, decision)}
   );
 }
 
-export function relistPage(frame: Frame, now: AdminFaces, face: Face, chosen: readonly string[] = [], message?: string): string {
+export function relistPage(frame: Frame, now: AdminFaces, face: Face, chosen: readonly string[] = [], message?: string): Promise<string> {
   const current = now.categories.filter(c => c.faces.includes(face.code));
   const canChoose = now.categories.some(c => mayBeIn(c.code, face.designer));
   return layout(

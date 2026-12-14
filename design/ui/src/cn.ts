@@ -1,8 +1,10 @@
-// Joins the classes, leaving out the empty and false ones (clsx). shadcn/ui's
-// cn also runs tailwind-merge, so that a class passed in overrides the
-// component's of the same kind; no component needs that yet (README.md).
+// Joins the classes, leaving out the empty and false ones (clsx), and lets a
+// class passed in override the component's of the same kind (tailwind-merge),
+// as shadcn/ui's cn does: an admin page makes a component smaller or puts the
+// dialog at the side by passing classes (README.md).
 import { type ClassValue, clsx } from "clsx";
+import { twMerge } from "tailwind-merge";
 
 export function cn(...inputs: ClassValue[]): string {
-  return clsx(inputs);
+  return twMerge(clsx(inputs));
 }

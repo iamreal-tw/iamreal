@@ -75,7 +75,7 @@ export function reviewWorksPage(
   approved: readonly InReview[] = [],
   outcome: { name: string; state: "listed" | "returned"; code: string | null } | null = null,
   selected?: { id: string; status: ListingStatus },
-): string {
+): Promise<string> {
   const status = selected?.status;
   const active = status?.result === "written" && status.current.state === "listed";
   const result = outcome?.state === "listed" && outcome.code !== null
@@ -121,7 +121,7 @@ const EARLIER_TERMS = "設計師送審時同意的投稿條款不是現行的版
 
 /** A work in review (`GET /admin/works/<ID>`). Both forms carry the revision that is shown: what is approved or returned is what was seen. */
 
-export function reviewWorkPage(site: ReviewSite, found: InReview, problem: ReviewWorkProblem | { readonly refused: ReviewRefusal } | null = null, typed: ReviewTyped = { subjects: found.work.subjects, code: "", reason: "" }, topics: Topics = null): string {
+export function reviewWorkPage(site: ReviewSite, found: InReview, problem: ReviewWorkProblem | { readonly refused: ReviewRefusal } | null = null, typed: ReviewTyped = { subjects: found.work.subjects, code: "", reason: "" }, topics: Topics = null): Promise<string> {
   const { work } = found;
   const at = `/admin/works/${work.id}`;
   const seen = html`<input type="hidden" name="revision" value="${work.revision}">`;

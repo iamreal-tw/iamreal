@@ -26,7 +26,7 @@ import { join } from "node:path";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { experimental_readRawConfig } from "wrangler";
-import { type BuildContents, bindingsIn, readBuild, urlsIn } from "../../worker/scripts/deploy-build-checks.ts";
+import { type BuildContents, SERVER_REACT_LITERALS, bindingsIn, readBuild, urlsIn, withoutComments } from "../../worker/scripts/deploy-build-checks.ts";
 import { CODE_LIMIT_SETTINGS, codeLimitsOf, reviewSettingProblem, studioSettingProblem } from "../src/setting.ts";
 
 /** The period of the per-IP limits, in seconds: src/limits.ts has the same number, which it cannot be read from here (that file is the Worker's runtime's). test/config.test.ts holds the two to each other. */
@@ -184,7 +184,10 @@ export const ADDRESSES: readonly string[] = [
 ];
 
 export function checkAddresses(b: BuildContents): void {
-  assert.deepEqual([...urlsIn(b.code)].sort(), [...ADDRESSES].sort(), "the addresses the deploy build names");
+  // The review pages' frame is React written on the server (worker/src/admin/frame.tsx), with its literals but for the
+  // SVG namespace, which no part of the studio's build writes; the shared components' packages name pages in their
+  // comments, which are left out (worker/scripts/deploy-build-checks.ts).
+  assert.deepEqual([...urlsIn(withoutComments(b.code))].sort(), [...ADDRESSES, ...SERVER_REACT_LITERALS.filter((literal) => literal !== "http://www.w3.org/2000/svg")].sort(), "the addresses the deploy build names");
   // Besides the handler's own `async fetch(request, env)`, the build calls fetch( once: for the keys of the Access
   // team domain (src/target.ts, `accessCerts`), at the path written in worker/src/access-jwt.ts under a team domain
   // that is Cloudflare's (src/setting.ts, TEAM_DOMAIN). It asks no other host for anything.

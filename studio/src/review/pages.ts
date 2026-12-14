@@ -2,7 +2,7 @@
 // for line (test/copy.test.ts). Every value a designer typed goes through
 // `html` (worker/src/pages/html.ts), which escapes it, and is shown as text:
 // the link a designer gave is never a link here. Only the two account lists load a local script (../headers.ts).
-import { layout, REVIEW_LISTS, type ReviewDestination } from "../../../worker/src/admin/frame.ts";
+import { layout, REVIEW_LISTS, type ReviewDestination } from "../../../worker/src/admin/frame.tsx";
 import { Html, html } from "../../../worker/src/pages/html.ts";
 import type { Listing, PendingConfirmation } from "../account.ts";
 import { DECISION_COPY } from "./decisions.ts";
@@ -40,7 +40,7 @@ export type ReviewList = `/admin/${ReviewDestination}`;
 export type ReviewSite = Pick<StudioSetting, "host" | "site">;
 
 /** The shared admin frame, with links among the studio's review pages. */
-export function page(site: ReviewSite, title: string, body: Html, current: ReviewList, interactive = false): string {
+export function page(site: ReviewSite, title: string, body: Html, current: ReviewList, interactive = false): Promise<string> {
   const reviewDestination = current.slice("/admin/".length) as ReviewDestination;
   const link = (href: ReviewList, name: string): Html =>
     html`<a href="${href}"${href === current ? html` aria-current="true"` : html``}>${name}</a>`;
@@ -54,7 +54,7 @@ ${body}
 </div>`, interactive ? html`<script defer src="/admin/review.js"></script>` : html``);
 }
 
-export function unreadListPage(site: ReviewSite, list: Exclude<ReviewList, "/admin/works">): string {
+export function unreadListPage(site: ReviewSite, list: Exclude<ReviewList, "/admin/works">): Promise<string> {
   return page(site, list === "/admin/designers" ? "設計師" : "待確認的 Threads 帳號",
     html`<p class="problem" role="alert">${DECISION_COPY.unread}</p><a href="${list}">${DECISION_COPY.retry}</a>`, list);
 }
@@ -77,7 +77,7 @@ ${disable ? html`<p><strong>停用後無法恢復。</strong></p>
 </dialog>`;
 }
 
-export function designersPage(site: ReviewSite, accounts: Listing): string {
+export function designersPage(site: ReviewSite, accounts: Listing): Promise<string> {
   return page(site, "設計師", html`<div id="review-list">
 <p>${accounts.accounts.length === 0 ? "現在沒有設計師帳號。" : `設計師帳號：${accounts.accounts.length} 個。`}已停用的帳號：${accounts.disabled} 個。</p>
 <ul class="decisions">
@@ -94,7 +94,7 @@ ${accounts.accounts.map(a => html`<li>
 </ul></div>${decisionDialog(true)}`, "/admin/designers", true);
 }
 
-export function registrationsPage(site: ReviewSite, registrations: readonly PendingConfirmation[]): string {
+export function registrationsPage(site: ReviewSite, registrations: readonly PendingConfirmation[]): Promise<string> {
   return page(site, "待確認的 Threads 帳號", html`<div id="review-list">
 ${registrations.length === 0 ? html`<p>目前沒有待確認的 Threads 帳號。</p>` : html`<p>請核對傳送私訊的 Threads 帳號和訊息中的代碼。申請時間是台灣時間。</p>`}
 <ul class="decisions">
@@ -116,7 +116,7 @@ ${previous === null ? html`` : html`<p>原帳號：@${previous}</p>`}</div>
 }
 
 /** The page that says what was not changed, or what went wrong after it was, with the way back to `back`. */
-export function reviewProblemPage(site: ReviewSite, problem: ReviewProblem, back: ReviewList, href: string = back): string {
+export function reviewProblemPage(site: ReviewSite, problem: ReviewProblem, back: ReviewList, href: string = back): Promise<string> {
   return page(site, problem === "change_unavailable" ? "更換結果尚未確認" : problem === "not_answered" ? "上架結果尚未確認" : problem === "list_not_mailed" || problem === "not_kept" || problem === "return_not_mailed" || problem === "registration_not_mailed" ? "通知信沒有寄出" : "沒有改動", html`<p class="problem" role="alert">${REVIEW_PROBLEMS[problem]}</p>
 <p><a href="${href}">回到清單</a></p>`, back);
 }

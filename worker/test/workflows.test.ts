@@ -2768,7 +2768,7 @@ test("browser selection only narrows known inputs, including both sides of a ren
     "design/copy/admin.md", "protocol/src/field.ts", "spec/vector.json", "pnpm-lock.yaml", BROWSER_SELECTOR,
     ".github/workflows/checks-browser.yml", "web/package.json", "studio/package.json", "worker/test/harness.ts",
     "design/screens/README.md", "design/screens/studio-extra.md", "web/test/studio-widths-extra.ts",
-    "web/test/e2e/cdp.ts", "web/test/screen-list.ts", "worker/src/admin/frame.ts", "worker/src/admin/style.ts",
+    "web/test/e2e/cdp.ts", "web/test/screen-list.ts", "worker/src/admin/frame.tsx", "worker/src/admin/style.ts",
     "worker/src/admin/time.ts", "worker/src/admin/redactions.ts", "worker/src/admin/pages.ts", "worker/src/pages/faq.tsx", "worker/src/index.ts", "worker/src/pages/html.ts",
     "worker/src/admin/new.ts", "worker/src/unknown\nfile.ts",
   ]) {
@@ -2901,8 +2901,9 @@ test("only a successful backoffice classification narrows the TypeScript parts (
     "env.BACKOFFICE != '' && matrix.shard != 'studio'",
     "env.BACKOFFICE != '' && env.BACKOFFICE != 'studio' && matrix.shard != 'studio'",
   ]);
-  // worker/'s pages are JSX: its tests load .tsx with design/ui's loader (design/ui/jsx.ts); the studio's have none.
-  const shardIn = (dir: string) => `node --experimental-strip-types ${dir === "worker" ? "--import iamreal-ui/jsx.ts " : ""}--test --test-shard="$SHARD" `;
+  // worker/'s pages and the admin's frame, which the studio's review pages are in too, are JSX: the tests of both load
+  // .tsx with design/ui's loader (design/ui/jsx.ts).
+  const shardIn = (_dir: string) => 'node --experimental-strip-types --import iamreal-ui/jsx.ts --test --test-shard="$SHARD" ';
   assert.equal(tests[0]!.run, shardIn("studio") + "test/*.test.ts");
   const [studio, shared, admin] = tests.slice(1).map((step) => {
     const shard = shardIn(step["working-directory"]!);
@@ -3720,7 +3721,7 @@ test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and 
     return git("rev-parse", "HEAD");
   };
   git("init", "--quiet", "--initial-branch=main");
-  for (const f of ["README.md", "crl/old.go", "device-core/gone.rs", "web/page.ts", "docs/a.md", "worker/src/admin/frame.ts", "design/copy/card-proof/1-before.md", "worker/test/native-container.ts"]) write(f, "1\n");
+  for (const f of ["README.md", "crl/old.go", "device-core/gone.rs", "web/page.ts", "docs/a.md", "worker/src/admin/frame.tsx", "design/copy/card-proof/1-before.md", "worker/test/native-container.ts"]) write(f, "1\n");
   const fork = commit("where the pull request starts");
   // The base branch moves on after the pull request started: that change is not the pull request's.
   write("web/page.ts", "2\n");
@@ -3803,7 +3804,7 @@ test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and 
     ["Studio and shared reader", ["web/test/studio-widths.ts", "web/test/screen-list.ts"], ["typescript"]],
     ["another inventory", ["design/screens/studio-extra.md"], ["typescript"]],
     ["studio with a shared file", ["studio/src/index.ts", "pnpm-lock.yaml"], ["go", "typescript", "device-core"]],
-    ["inside to outside", [move("worker/src/admin/frame.ts", "worker/src/visitor.ts")], ["go", "typescript"]],
+    ["inside to outside", [move("worker/src/admin/frame.tsx", "worker/src/visitor.ts")], ["go", "typescript"]],
     ["outside to inside", [move("crl/old.go", "studio/src/account.ts")], ["go", "typescript"]],
     ...[
       "worker/src/slot-json.ts", "worker/src/card-table.ts", "worker/src/local-cache.ts", "worker/src/headers.ts",
@@ -3874,7 +3875,7 @@ test("changed-paths.sh filters PRs by path, skips heavy checks in the queue and 
     ["Studio inventory", ["design/screens/studio.md"], "studio"],
     ["Studio widths", ["web/test/studio-widths.ts"], "studio"],
     ["studio browser", ["web/test/worker-studio.ts"], "studio"],
-    ["shared frame", ["worker/src/admin/frame.ts"], "both"],
+    ["shared frame", ["worker/src/admin/frame.tsx"], "both"],
   ] as const) {
     git("checkout", "--quiet", "--force", "-B", "pr", fork);
     for (const file of files) write(file, "changed\n");
