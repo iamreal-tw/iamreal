@@ -572,8 +572,6 @@ body.proof_log .field {
   margin: 0;
 }
 
-/* 更多 is a link with the look of the shared secondary button (design/ui), and so is 查: its frame, its hover and, while site/more.js waits, its grey. */
-
 body.proof_log .bad {
   margin-top: 8px;
 }
@@ -5636,8 +5634,7 @@ body.account-not-a-name .title {
     margin-top: 56px;
   }
 
-  body.proof .what .button,
-  body.proof .bottom .button {
+  body.proof .mine a {
     display: flex;
     width: 100%;
   }
