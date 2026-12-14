@@ -53,6 +53,7 @@ import { shortId } from "iamreal-protocol/scoped-id.ts";
 import { type CardState, type Kind, RULES_VERSION, applyList, applyRecord, newCard } from "iamreal-protocol/record-rules.ts";
 import { PLATFORM as PAGES_PLATFORM } from "./pages/proof.ts";
 import { type FacePermit, facePermitExpiresMs, facePermitKeyOf, facePermitSha256, newFacePermit, readSignedFacePermit, signFacePermit, signedFacePermitVerifies, signedPermitExpires } from "./face-permits.ts";
+import type { FaceAvailability } from "./face-list.ts";
 import { dropRetiredTables } from "./retired-tables.ts";
 import { CARD_TABLE, copiedCards, copyCards, dropCardsCopy, readCard, recordsOnDate, writeCard } from "./card-table.ts";
 import { CRL_INDEX_KEY, CRL_TREE_ID, type CrlOrder, type KnownCrl, type NewestCrls, compareCrls, newestCrlLines, newestOfEach, readIndex } from "./crl-index.ts";
@@ -1234,9 +1235,12 @@ export class ProofLog extends DurableObject<Env> {
    * Chooses the face `face` with a permit a card's last card proof gave
    * (docs/api/card-proof.md, `card-face`): from then on the card is drawn
    * with it (`pageFace`). `card` is the card the request names, or null when
-   * it names none, which only a signed permit allows. `inList` says whether
-   * the face is listed. The card can choose again while the permit is
-   * accepted. Nothing of the proof log changes.
+   * it names none, which only a signed permit allows. `availability` says
+   * which cards may choose the face (faces.ts, `choosable`): a face whose
+   * offering is stopped only the card that has it now, so that the same
+   * request sent again is taken; once the card changed, it is not. The card
+   * can choose again while the permit is accepted. Nothing of the proof log
+   * changes.
    *
    * With the key (face-permits.ts) only a signed permit is taken, and the
    * card is the one of the record the permit names. In order:
@@ -1248,18 +1252,17 @@ export class ProofLog extends DurableObject<Env> {
    * `permit_unknown` and nothing else. Then `permit_expired` when its moment
    * has come; `permit_unknown` when the card's last record is no longer
    * that one, having changed while the HMAC was computed;
-   * `face_unknown` for a face not
-   * listed.
+   * `face_unknown` for a face the card may not choose.
    *
    * Without the key only an unsigned permit is taken, of a request that
    * names its card. In order: a permit not in the
    * format of one is `permit_unknown`; one whose moment has come,
    * `permit_expired`, whether or not its row was deleted (and whether or not
    * this object gave it); one this object does not have, `permit_unknown`;
-   * one of another card, `permit_card`; a face not listed,
+   * one of another card, `permit_card`; a face the card may not choose,
    * `face_unknown`.
    */
-  async chooseFace(card: CardNamed | null, permit: string, face: string, inList: boolean): Promise<FaceChoice> {
+  async chooseFace(card: CardNamed | null, permit: string, face: string, availability: FaceAvailability): Promise<FaceChoice> {
     this.#checkTables();
     const sql = this.ctx.storage.sql;
     const key = this.#facePermitKey;
@@ -1295,7 +1298,11 @@ export class ProofLog extends DurableObject<Env> {
       if (row.scope_string !== card.scopeString || row.scoped_id !== card.scopedId) return { chosen: false, why: "permit_card" };
       chooses = card;
     }
-    if (!inList) return { chosen: false, why: "face_unknown" };
+    if (availability === "none") return { chosen: false, why: "face_unknown" };
+    if (availability === "kept") {
+      const has = sql.exec<{ face: string }>("SELECT face FROM card_faces WHERE scope_string = ? AND scoped_id = ?", chooses.scopeString, chooses.scopedId).toArray()[0]?.face;
+      if (has !== face) return { chosen: false, why: "face_unknown" };
+    }
     this.#checkViews();
     sql.exec("INSERT OR REPLACE INTO card_faces (scope_string, scoped_id, face) VALUES (?, ?, ?)", chooses.scopeString, chooses.scopedId, face);
     return { chosen: true, page: this.#cardsOfShortId(shortId(chooses.scopedId)) };

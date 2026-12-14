@@ -16,6 +16,7 @@ import { facesOf, listStudioWork } from "./faces.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { publicationEdition, REVIEW_TERMS_SHA256 } from "./studio-listing.ts";
 import type { CopyPicture, CopyPictureQuery } from "./studio-listing.ts";
+import type { OfferingChange, OfferingStatus } from "./studio-listing.ts";
 import type { AskedByStudio, Organize, SeriesResult, TopicChange, TopicResult, Rename, RenameStatus, RelistRequest, RelistQuery, RelistStatus, Unlisting, UnlistStatus, DesignerThreadsChange, FaceProof, FaceUsage, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, ReviewCounts, StudioListing, StudioWork, Topic } from "./studio-listing.ts";
 
 function validOperation(query: PublicationQuery): boolean {
@@ -29,6 +30,10 @@ function validOperationOnFace(query: Organize | Rename | Unlisting, extra: strin
     && Number.isSafeInteger(query.version) && query.version > 0
     && typeof query.operation === "string" && /^[0-9a-f]{64}$/.test(query.operation)
     && Object.keys(query).every(key => ["designer", "code", "operation", "version", ...extra].includes(key));
+}
+
+function validOfferingChange(query: OfferingChange): boolean {
+  return validOperationOnFace(query, ["action"]) && (query.action === "stop" || query.action === "resume");
 }
 
 function validSeriesEdit(query: Organize): boolean {
@@ -149,6 +154,25 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
     if (!validRename(query)) return { result: "refused" };
     try {
       return await facesOf(this.env).renameStatus(query);
+    } catch {
+      return { result: "unavailable" };
+    }
+  }
+
+  /** Not behind the self-publishing edition: a designer stops and resumes in the review flow too (ADR-0043). */
+  async offer(query: OfferingChange): Promise<OfferingStatus> {
+    if (!validOfferingChange(query)) return { result: "refused" };
+    try {
+      return await facesOf(this.env).offerByDesigner(query);
+    } catch {
+      return { result: "unavailable" };
+    }
+  }
+
+  async offeringStatus(query: OfferingChange): Promise<OfferingStatus> {
+    if (!validOfferingChange(query)) return { result: "refused" };
+    try {
+      return await facesOf(this.env).offeringStatus(query);
     } catch {
       return { result: "unavailable" };
     }

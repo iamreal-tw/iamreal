@@ -48,14 +48,14 @@ import { type AdminFaces, mayOpenTopic } from "./studio-topics.ts";
 import { appendLine, inTime } from "./append-line.ts";
 import { type BlockContrast, faceContrast, tooFaint } from "./face-check.ts";
 import { pageCopyOf } from "./face-copies.ts";
-import { CATEGORY_NAME_MOST, OFFICIAL_CATEGORY, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type ContrastRefusal, type DesignerWorks, type Face, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, designersOfLines, facesOfLines, generatedSeriesCode, STARTING_DESCRIPTIONS, isCode, isDescription, isSeriesCode, isServerCategory, isThreadsUsername, isUnlistReason, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, threadsProfileUrl, unusedCode, withDesignerCredit, wrongField } from "./face-list.ts";
+import { CATEGORY_NAME_MOST, OFFICIAL_CATEGORY, FACES_CACHE, FACES_KEY, FACES_TYPE, FACE_CACHE, FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type ContrastRefusal, type DesignerWorks, type Face, type FaceAvailability, type FaceFields, type FaceLine, type FacesNow, type Ink, type Licence, type ListRefusal, type Listing, type Relisting, SERIES_NAME_MOST, type Series, type SeriesMade, type Setting, type Step, type TypedFields, type UnlistReason, archivedFaceKey, faceKey, facePageCopyKey, designersOfLines, facesOfLines, generatedSeriesCode, STARTING_DESCRIPTIONS, isCode, isDescription, isSeriesCode, isServerCategory, isThreadsUsername, isUnlistReason, isWords, listLine, mayBeIn, moved, sameFace, seriesOfLines, threadsProfileUrl, unusedCode, withDesignerCredit, wrongField } from "./face-list.ts";
 import { type Shade, SHADE_LEVELS, isShade, readShade, storedShade } from "./face-shade.ts";
 import { OFFICIAL, isDesigner } from "./generated-id.ts";
 import { proofLogOf } from "./proof-log.ts";
 import { type PictureFace, pictureFaceOf } from "./pages/proof-card.ts";
 import { PngRefused, readPng } from "./png-read.ts";
 import type { Pixels } from "./raster.ts";
-import { seriesOperation, type Organize, type SeriesOffer, type SeriesResult, publicationEdition, renameOperation, topicOperation, type Rename, type RenameStatus, type RelistGrant, type RelistRequest, type RelistQuery, type RelistStatus, unlistOperation, type Unlisting, type UnlistStatus } from "./studio-listing.ts";
+import { offeringOperation, type Offering, type OfferingChange, type OfferingChanged, type OfferingNow, type OfferingStatus, seriesOperation, type Organize, type SeriesOffer, type SeriesResult, publicationEdition, renameOperation, topicOperation, type Rename, type RenameStatus, type RelistGrant, type RelistRequest, type RelistQuery, type RelistStatus, unlistOperation, type Unlisting, type UnlistStatus } from "./studio-listing.ts";
 import type { CurrentListing, DesignerThreadsChange, ListingQuery, ListingStatus, Publication, PublicationQuery, PublicationStatus, StudioListing, StudioRefusal, StudioWork, Topic, ListedTopics, TopicChange, TopicResult } from "./studio-listing.ts";
 import type { CopyPicture, CopyPictureQuery } from "./studio-listing.ts";
 
@@ -221,6 +221,10 @@ const TABLES = [
   // The terms a designer's face is licensed under: the SHA-256 of their text, written with its first listing and never changed.
   // A face listed before this table, or not by the studio, has no row: nothing here says it accepted these terms.
   `CREATE TABLE IF NOT EXISTS face_terms (code TEXT PRIMARY KEY, terms TEXT NOT NULL) WITHOUT ROWID`,
+  // Whether other card holders may choose a face (ADR-0043, 停止提供), in no public line. No row: offered, version 1.
+  // `stopped_by` is who stopped it, null while it is offered. A designer's change leaves its operation as the receipt.
+  `CREATE TABLE IF NOT EXISTS face_offering (code TEXT PRIMARY KEY, version INTEGER NOT NULL, stopped_by TEXT) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS offering_receipts (operation TEXT PRIMARY KEY, code TEXT NOT NULL) WITHOUT ROWID`,
 ] as const;
 
 export class Faces extends DurableObject<Env> {
@@ -308,7 +312,7 @@ export class Faces extends DurableObject<Env> {
     const row = sql.exec<{ face: string }>("SELECT face FROM row_faces ORDER BY position, face").toArray().map((r) => r.face);
     const set = sql.exec<{ face: string }>("SELECT face FROM default_face WHERE id = 1").toArray();
     const series = sql.exec<SeriesRow>("SELECT code, designer, name FROM series ORDER BY code").toArray().map(seriesOfRow);
-    return { faces, categories, row, defaultFace: set[0]?.face ?? null, series };
+    return { faces, categories, row, defaultFace: set[0]?.face ?? null, series, stopped: [...this.#stopped()].sort() };
   }
 
   topics(): Topic[] {
@@ -498,9 +502,15 @@ export class Faces extends DurableObject<Env> {
     return face === null || face.unlistedAt !== null ? null : pictureFaceOf(this.#credited(face));
   }
 
-  /** Whether the face with this code can be chosen now. */
-  inList(code: string): boolean {
-    return this.#sql.exec("SELECT 1 FROM faces WHERE code = ? AND unlisted_at IS NULL", code).toArray().length !== 0;
+  /**
+   * Whether a card can choose the face with this code now: any card, if it is
+   * listed and offered; only the card that has it already, if it is listed
+   * and its offering is stopped (`kept`); none, if it is not listed.
+   */
+  choosable(code: string): FaceAvailability {
+    const face = this.#face(code);
+    if (face === null || face.unlistedAt !== null) return "none";
+    return this.offering(code).current.state === "offered" ? "offered" : "kept";
   }
 
   /** Only a designer's currently listed face has a usage list in the studio. */
@@ -649,7 +659,7 @@ export class Faces extends DurableObject<Env> {
     const topics = editable ? await this.#listedTopics(query.id, face, renameVersion) : undefined;
     if (change !== this.#changing) return { result: "processing" };
     const canCopy = active && !this.#pendingRename(face.code);
-    return { result: "written", first, version, current: canCopy ? { ...current, canCopy: true } : current,
+    return { result: "written", first, version, current: canCopy ? { ...current, canCopy: true } : current, offering: this.offering(face.code),
       ...(editable && { organize: seriesOffer(text, face), topics, rename: { version: renameVersion, name: face.name } }) };
   }
 
@@ -1126,13 +1136,14 @@ export class Faces extends DurableObject<Env> {
     });
   }
 
-  async #operationOwner(query: Rename | Unlisting | Organize | TopicChange): Promise<string | null> {
+  async #operationOwner(query: Rename | Unlisting | Organize | TopicChange | OfferingChange): Promise<string | null> {
     const { code, designer, version, operation } = query;
     const row = this.#sql.exec<{ work: string | null }>("SELECT work FROM faces WHERE code = ? AND designer = ?", code, designer).toArray()[0];
     if (!row?.work) return null;
     if ("subjects" in query) return operation === await topicOperation(row.work, query) ? row.work : null;
     if (typeof version !== "number") return null;
-    const expected = "change" in query ? seriesOperation(row.work, query)
+    const expected = "action" in query ? offeringOperation(row.work, query)
+      : "change" in query ? seriesOperation(row.work, query)
       : "name" in query ? renameOperation(row.work, designer, code, version, query.name)
       : unlistOperation(row.work, designer, code, version);
     return operation === await expected ? row.work : null;
@@ -1238,6 +1249,68 @@ export class Faces extends DurableObject<Env> {
           !this.#hasOriginal(id, face, at) || !await this.#intact(face)) continue;
       this.#finishRename(request);
     }
+  }
+
+  /** Whether other card holders may choose this face now, and the version of that (ADR-0043, 停止提供). */
+  offering(code: string): OfferingNow {
+    const row = this.#sql.exec<{ version: number; stopped_by: string | null }>("SELECT version, stopped_by FROM face_offering WHERE code = ?", code).toArray()[0];
+    if (row === undefined) return { version: 1, current: { state: "offered" } };
+    const by = row.stopped_by;
+    return { version: row.version, current: by === "designer" || by === "maintainer" ? { state: "stopped", by } : { state: "offered" } };
+  }
+
+  /** The codes of the faces whose offering is stopped: drawn on the cards that have them, chosen by no other. */
+  #stopped(): Set<string> {
+    return new Set(this.#sql.exec<{ code: string }>("SELECT code FROM face_offering WHERE stopped_by IS NOT NULL").toArray().map((row) => row.code));
+  }
+
+  /** A stop needs an offered face; a resume, a stopped one, and a designer may resume only a designer's stop. */
+  static #mayChange(current: Offering, action: "stop" | "resume", actor: "designer" | "maintainer"): boolean {
+    return action === "stop" ? current.state === "offered" : current.state === "stopped" && (actor === "maintainer" || current.by === "designer");
+  }
+
+  /** One row, written whole: no line, no picture moves, nothing to recover. */
+  #setOffering(code: string, version: number, action: "stop" | "resume", actor: "designer" | "maintainer", operation: string | null): void {
+    this.ctx.storage.transactionSync(() => {
+      this.#sql.exec(`INSERT INTO face_offering (code, version, stopped_by) VALUES (?, ?, ?)
+        ON CONFLICT (code) DO UPDATE SET version = excluded.version, stopped_by = excluded.stopped_by`, code, version, action === "stop" ? actor : null);
+      if (operation !== null) this.#sql.exec("INSERT INTO offering_receipts (operation, code) VALUES (?, ?)", operation, code);
+    });
+    console.log(JSON.stringify({ event: action === "stop" ? "face_offering_stopped" : "face_offering_resumed", code, by: actor }));
+  }
+
+  /** What the designer's change is now. Synchronous, so that no other change comes between it and the write. */
+  #offeringNow(query: OfferingChange): Exclude<OfferingStatus, { result: "unavailable" }> {
+    const { version, current } = this.offering(query.code);
+    const receipt = this.#sql.exec("SELECT 1 FROM offering_receipts WHERE operation = ? AND code = ?", query.operation, query.code).toArray().length !== 0;
+    if (receipt) return { result: "written", version, offering: current };
+    if (!Faces.#mayChange(current, query.action, "designer")) return { result: "refused" };
+    if (version !== query.version) return { result: "stale", version, offering: current };
+    return { result: "not_written", version, offering: current };
+  }
+
+  /** Reads only. */
+  async offeringStatus(query: OfferingChange): Promise<OfferingStatus> {
+    if (!await this.#operationOwner(query)) return { result: "refused" };
+    return this.#offeringNow(query);
+  }
+
+  /** A designer stops or resumes the offering of their own face. The same change asked again answers what it came to. */
+  async offerByDesigner(query: OfferingChange): Promise<OfferingStatus> {
+    if (!await this.#operationOwner(query)) return { result: "refused" };
+    const state = this.#offeringNow(query);
+    if (state.result !== "not_written") return state;
+    this.#setOffering(query.code, state.version + 1, query.action, "designer", query.operation);
+    return this.#offeringNow(query);
+  }
+
+  /** A maintainer stops or resumes the offering of any face, a designer's stop too (#1546). */
+  changeOffering(code: string, action: "stop" | "resume"): OfferingChanged {
+    if (this.#face(code) === null) return "unknown";
+    const { version, current } = this.offering(code);
+    if (!Faces.#mayChange(current, action, "maintainer")) return "unchanged";
+    this.#setOffering(code, version + 1, action, "maintainer", null);
+    return "done";
   }
 
   /** A status read cannot enter #one: that would finish an interrupted append. */

@@ -220,6 +220,9 @@ export interface Face extends Omit<FaceFields, "designer"> {
   readonly unlistedAt: string | null;
 }
 
+/** Which cards can choose a face now (`Faces.choosable`): any, only the one that has it, or none. */
+export type FaceAvailability = "offered" | "kept" | "none";
+
 /** A category: its faces in the order they are shown. */
 export interface Category {
   readonly code: string;
@@ -250,6 +253,8 @@ export interface FacesNow {
   readonly defaultFace: string | null;
   /** Every series, by code. */
   readonly series: readonly Series[];
+  /** The codes of the faces whose offering is stopped (ADR-0043, 停止提供): still drawn on the cards that chose them, and chosen by no other. */
+  readonly stopped: readonly string[];
 }
 
 /**

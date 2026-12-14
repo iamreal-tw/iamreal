@@ -1289,6 +1289,12 @@ export default {
       });
       return json(result);
     }
+    if (route === "POST /__test/faces/offering") return json(await new ForStudio(ctx, deployedEnv).offer(await request.json() as never));
+    if (route === "POST /__test/faces/offering-status") return json(await new ForStudio(ctx, deployedEnv).offeringStatus(await request.json() as never));
+    if (route === "POST /__test/faces/maintainer-offering") {
+      const { code, action } = await request.json() as { code: string; action: "stop" | "resume" };
+      return json(await facesOf(deployedEnv).changeOffering(code, action));
+    }
     if (route === "POST /__test/faces/listing-status") return json(await new ForStudio(ctx, deployedEnv).listingStatus(await request.json() as never));
     if (route === "POST /__test/faces/proofs-using-face") return json(await new ForStudio(ctx, testEnv(deployedEnv)).proofsUsingFace(await request.text()));
     if (route === "POST /__test/display-stops/legacy-date") {

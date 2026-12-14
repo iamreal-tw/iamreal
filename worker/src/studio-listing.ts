@@ -81,9 +81,21 @@ export type CurrentListing =
   | { readonly state: "unlisted"; readonly at: string; readonly by: "designer" | "maintainer" | "unknown"; readonly reason: "requested" | "curation" | "technical" | "review" | "unknown"; readonly restriction?: Violation | "released" } &
     ({ readonly canRestore: false } | RestoreOffer);
 
+/**
+ * Whether other card holders may choose the face (ADR-0043, 停止提供): kept by
+ * the back end alone, in no public line. A stopped face is still drawn on
+ * the cards that have it.
+ */
+export type Offering = { readonly state: "offered" } | { readonly state: "stopped"; readonly by: "designer" | "maintainer" };
+/** The offering and its version: 1 before any change, one more with each. */
+export interface OfferingNow {
+  readonly version: number;
+  readonly current: Offering;
+}
+
 /** Version counts public listing changes of this face, including same-second changes. */
 export type ListingStatus =
-  | { readonly result: "written"; readonly first: Omit<Extract<StudioListing, { came: "listed" }>, "came">; readonly version: number; readonly current: CurrentListing; readonly topics?: ListedTopics; readonly organize?: SeriesOffer; readonly rename?: { readonly version: number; readonly name: string } }
+  | { readonly result: "written"; readonly first: Omit<Extract<StudioListing, { came: "listed" }>, "came">; readonly version: number; readonly current: CurrentListing; readonly topics?: ListedTopics; readonly organize?: SeriesOffer; readonly rename?: { readonly version: number; readonly name: string }; readonly offering?: OfferingNow }
   | { readonly result: "processing"; readonly unlistVersion?: number }
   | { readonly result: "not_written" | "partial" | "unknown" | "unavailable" };
 
@@ -145,6 +157,27 @@ export function renameOperation(id: string, designer: string, code: string, vers
 export function unlistOperation(id: string, designer: string, code: string, version: number): Promise<string> {
   return operationHash(["unlist", id, designer, code, version]);
 }
+
+/** Stopping or resuming the offering of one's own face, at the offering's version (`OfferingNow`). */
+export type OfferingChange = FaceOperation & { readonly action: "stop" | "resume" };
+
+/** Same across tabs and after a lost reply. The work ID stays in the back end. */
+export function offeringOperation(id: string, { designer, code, version, action }: Omit<OfferingChange, "operation">): Promise<string> {
+  return operationHash(["offering", id, designer, code, version, action]);
+}
+
+/**
+ * `written`: this change was made, now or before; the offering is as it is
+ * now. `not_written`: it was not, and may be. `stale`: it was not, and the
+ * version moved on. `refused`: it may not be made (not the owner's face, a
+ * resume of a stop that is not the designer's, a stop of a stopped face).
+ */
+export type OfferingStatus =
+  | { readonly result: "written" | "not_written" | "stale"; readonly version: number; readonly offering: Offering }
+  | { readonly result: "refused" | "unavailable" };
+
+/** What a maintainer's stop or resume came to. */
+export type OfferingChanged = "done" | "unchanged" | "unknown";
 
 export type UnlistStatus =
   | { readonly result: "written" | "not_written" | "stale"; readonly version: number; readonly current: CurrentListing }
@@ -237,6 +270,8 @@ export interface AskedByStudio {
   relist(grant: RelistRequest): Promise<RelistStatus>;
   relistStatus(query: RelistQuery): Promise<RelistStatus>;
   listingStatus(query: ListingQuery): Promise<ListingStatus>;
+  offer(query: OfferingChange): Promise<OfferingStatus>;
+  offeringStatus(query: OfferingChange): Promise<OfferingStatus>;
   copyPicture(query: CopyPictureQuery): Promise<CopyPicture>;
   topics(): Promise<readonly Topic[]>;
   changeTopics(query: TopicChange): Promise<TopicResult>;
