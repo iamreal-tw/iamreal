@@ -19,6 +19,8 @@ let jwt: string, ai: string;
 before(async () => {
   worker = await startWorker();
   const key = await signingKey("hold-test");
+  // Faces here share pictures, as codes could before #1688: these tests are about unlisting and holding, not the first listing.
+  await worker.faces.sharePictures(true);
   await worker.setAccessCerts(certsOf(key));
   await worker.setClock(START);
   jwt = await accessJwt(key, maintainerClaims(START));
@@ -98,6 +100,14 @@ test("a hold and its release are private, versioned and independent of publicati
   assert.doesNotMatch(down, /private-evidence|copyright|hold/);
   const held = await removal(query);
   assert.deepEqual(held, { state: "unlisted", at: START.toISOString().replace(".000Z", "Z"), by: "maintainer", reason: "review", canRestore: false, restriction: "copyright" });
+  // A held face keeps its picture: no new code takes it (#1688).
+  await worker.faces.sharePictures(false);
+  try {
+    const again = { ...work, id: "f".repeat(32), code: "fox-again" };
+    assert.deepEqual(await worker.faces.listForStudio(again), { came: "refused", why: "picture_taken" });
+  } finally {
+    await worker.faces.sharePictures(true);
+  }
   assert.deepEqual(await status({ ...query, designer: "ds-aaaaaaaa" }), { result: "unknown" });
   const summary = await (await admin("")).text();
   for (const line of [copy[0]!, copy[1]!, copy[7]!, copy[10]!.replace("<依據>", "private-evidence")]) assert.ok(summary.includes(line));

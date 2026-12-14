@@ -371,7 +371,7 @@ function listingField(why: ListRefusal): string {
   if (why === "categories" || why === "official_only") return "category";
   if (why === "contrast") return "ink shade picture";
   if (["name", "code", "credit", "credit_url", "ink", "shade", "licence", "series"].includes(why)) return why;
-  if (["too_large", "not_png", "size", "format", "transparent", "damaged"].includes(why)) return "picture";
+  if (["too_large", "not_png", "size", "format", "transparent", "damaged", "picture_taken"].includes(why)) return "picture";
   return "";
 }
 
@@ -402,7 +402,7 @@ async function listFromForm(asked: Asked): Promise<Response> {
   const checked = await checkFaceListing(env, { ...fields, designer: OFFICIAL, series: filled.series || null }, categories, file);
   if ("why" in checked) {
     const { why, contrasts } = checked;
-    return refused(why === "code_taken" ? 409 : why === "too_large" ? 413 : 400, listProblem(why, contrasts), filled, listingField(why));
+    return refused(why === "code_taken" || why === "picture_taken" ? 409 : why === "too_large" ? 413 : 400, listProblem(why, contrasts), filled, listingField(why));
   }
   const { face, sha256 } = checked;
   const confirm = hexOf(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify({ face, categories, sha256 })))));
@@ -415,7 +415,7 @@ async function listFromForm(asked: Asked): Promise<Response> {
   if (listing.listed) return wantsJson ? json(200, { location: back }) : seeOther(back);
   if (listing.why === "not_written") return wantsJson
     ? json(503, { message: LISTING_COPY.uncertain, code: face.code }) : page(503, unconfirmedFacePage(await frameOf(asked), back));
-  return refused(listing.why === "code_taken" ? 409 : 400, listProblem(listing.why, listing.contrasts), filled, listingField(listing.why));
+  return refused(listing.why === "code_taken" || listing.why === "picture_taken" ? 409 : 400, listProblem(listing.why, listing.contrasts), filled, listingField(listing.why));
 }
 
 async function clearUnlistedPictureCache(env: Env, code: string): Promise<void> {
