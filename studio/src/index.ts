@@ -37,7 +37,7 @@ import { SESSION_MS, accountsOf } from "./accounts.ts";
 import { FACE_MOST_BYTES, NAME_MOST as WORK_NAME_MOST, isWords } from "../../worker/src/face-list.ts";
 import { hasConfirmedThreads, type Account, type Signup } from "./account.ts";
 import { accountSettingsPage, deleteAccountPage, emailChangeCodePage, emailChangePage } from "./account-pages.ts";
-import { emailOf, formOf, lineOf, pictureUploadOf, type PictureUpload } from "./forms.ts";
+import { emailOf, formOf, hasSeriesField, lineOf, pictureUploadOf, type PictureUpload } from "./forms.ts";
 import { ASSURANCE, LOW_CONTRAST, guidelinesPage } from "./guidelines.ts";
 import { bundledArtwork, lilyExample } from "./guidelines-picture.ts";
 import { COPY_HEADERS, EDITOR_HEADERS, GUIDELINES_HEADERS, NO_SESSION_COOKIE, PICTURE_FORM_HEADERS, STUDIO_HEADERS, TRIAL_HEADERS, sessionCookie, sessionTokenOf } from "./headers.ts";
@@ -723,8 +723,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const saveProblem = (problem: WorkProblem): Response => json(statusOf(problem), { message: WORK_PROBLEMS[problem] });
     if (!mayChange(work)) return autosave ? saveProblem("locked") : notChanged(asked, token, work);
     const form = await formOf(request);
-    // The series fields of an earlier studio's form are malformed (#1697).
-    if (form === null || form.has("series") || form.has("series_name")) return text(400, "bad request\n");
+    if (form === null || hasSeriesField(form)) return text(400, "bad request\n");
     const appearance = form.get("appearance");
     if (appearance !== null && !isAppearance(appearance)) return text(400, "bad request\n");
     const ink = appearance === null ? form.get("ink") : appearance === "ink" ? "dark" : "light";
@@ -823,8 +822,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const { request, env } = asked;
     const accounts = accountsOf(env);
     const form = await formOf(request);
-    // An old form that still carries a series is refused (#1697).
-    if (form === null || form.has("series") || form.has("series_name")) return text(400, "bad request\n");
+    if (form === null || hasSeriesField(form)) return text(400, "bad request\n");
     if (work.state === "publishing") {
       if (form.has("action") && form.size !== 2) return text(400, "bad request\n");
       return seeOther(workAddress(work.id));

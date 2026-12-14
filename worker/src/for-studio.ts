@@ -81,6 +81,8 @@ export class ForStudio extends WorkerEntrypoint<Env> implements AskedByStudio {
       await faces.finishRefusal({ designer, id, operation, revision });
       return { came: "refused", why: "licence" };
     }
+    // An earlier studio's snapshot with a series: works have none (#1697).
+    if ("series" in work) return { came: "refused", why: "series" };
     if (Object.keys(work).some(key => !["designer", "id", "threads", "name", "categories", "ink", "shade",
       "picture", "operation", "revision", "terms", "rights", "agree"].includes(key))) return { came: "refused", why: "code_taken" };
     return faces.whileListing(designer, id, async () => {

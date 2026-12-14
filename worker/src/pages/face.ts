@@ -1,7 +1,7 @@
 // The page of one card face, with the words of design/copy/face-page.md.
 import { PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH, type Face, type FacesNow } from "../face-list.ts";
 import { designerCredit, facePagePath, faceThumbnails, findFaceInApp } from "./face-links.ts";
-import { OFFICIAL } from "../generated-id.ts";
+import { isSubmission } from "../face-hold.ts";
 import { html } from "./html.ts";
 import type { Document } from "./layout.ts";
 import { facePicturePath, fullCardFace, pictureFaceOf } from "./proof-card.ts";
@@ -25,12 +25,12 @@ ${appHost === null ? "" : html`<p><a class="button" href="https://${appHost}${fa
 
 /** A designer's face: the designer's other faces (#1697). The project's: the others of its series. */
 function relatedFaces(face: Face, faces: FacesNow["faces"]) {
-  const designers = face.designer !== null && face.designer !== OFFICIAL;
-  const together = designers ? (other: Face) => other.designer === face.designer : (other: Face) => face.series !== null && other.series === face.series;
+  const submission = isSubmission(face);
+  const together = submission ? (other: Face) => other.designer === face.designer : (other: Face) => face.series !== null && other.series === face.series;
   const others = faces.filter((other) => together(other) && other.unlistedAt === null && other.code !== face.code && (face.unlistedAt === null || other.sha256 !== face.sha256));
   if (others.length === 0) return html``;
   return html`<section class="face-related">
-<h2>${designers ? "這位設計師的其他卡面" : "同系列的其他卡面"}</h2>
+<h2>${submission ? "這位設計師的其他卡面" : "同系列的其他卡面"}</h2>
 ${faceThumbnails(others)}
 </section>`;
 }

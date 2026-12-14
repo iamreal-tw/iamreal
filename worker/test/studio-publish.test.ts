@@ -76,11 +76,15 @@ test("checks each grant, edition, permitted fields, topics and actual PNG before
   for (const change of [
     { operation: undefined }, { revision: 0 }, { terms: "a".repeat(64) }, { agree: false }, { rights: undefined },
     { code: "sika" }, { sha256: digest(dark) }, { licence: "repository" }, { designer: "official" }, { name: "" },
-    { series: null }, { series: { name: "海邊" } }, { series: { code: "s-standin0" } }, { categories: [] }, { categories: ["plants", "official"] },
+    { categories: [] }, { categories: ["plants", "official"] },
     { categories: ["plants", "plants"] }, { categories: ["politics"] }, { ink: "dark", shade: "deep" },
     { picture: light }, { picture: dark.subarray(0, 20) }, { shade: true },
   ]) {
     assert.equal((await publish({ ...(await work()), ...change } as Publication)).came, "refused", Object.keys(change).join(","));
+  }
+  // An earlier studio's snapshot with a series is refused for it (#1697).
+  for (const series of [null, { name: "海邊" }, { code: "s-standin0" }]) {
+    assert.deepEqual(await publish({ ...(await work()), series } as Publication), { came: "refused", why: "series" }, JSON.stringify(series));
   }
   assert.deepEqual(await worker.files("faces/"), []);
 });

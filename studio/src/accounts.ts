@@ -176,9 +176,8 @@ const workOfRow = (r: WorkRow): Work => ({
   ...(r.takedown_for === null ? {} : { takedownFor: r.takedown_for }),
   listed: r.listed === null || r.listed_code === null || r.picture === null ? null : { at: r.listed, code: r.listed_code, picture: r.picture },
 });
-/** What `workOfRow` reads, of WORK_TABLES. Only the public code of a listed face is read for its designer. */
+/** What `workOfRow` reads, of `works w`. Only the public code of a listed face is read for its designer. */
 const WORK_COLUMNS = "w.id AS id, w.name AS name, w.ink AS ink, w.shade AS shade, w.subjects AS subjects, w.contrasts AS contrasts, w.appearance_contrasts AS appearance_contrasts, w.picture_version AS picture_version, w.revision AS revision, w.state AS state, w.submitted AS submitted, w.terms AS terms, w.reason AS reason, w.reason_rules AS reason_rules, w.takedown_for AS takedown_for, w.listed AS listed, CASE WHEN w.state = 'listed' THEN w.code END AS listed_code, w.picture AS picture";
-const WORK_TABLES = "works w";
 
 /** What submitting a work came to: `locked` for one that is submitted already, `changed` for one that is not the one the page showed, `missing` for one that lacks something (work.ts, `missingOf`). */
 export type Submitted = "submitted" | "locked" | "changed" | "missing";
@@ -768,7 +767,7 @@ export class Accounts extends DurableObject<Env> {
   /** The works of a session's account, the newest first; none without a session of a confirmed one. */
   async works(token: string, time: number): Promise<Work[]> {
     const designer = this.#confirmed(await tokenHash(token), time);
-    return this.ctx.storage.sql.exec<WorkRow>(`SELECT ${WORK_COLUMNS} FROM ${WORK_TABLES} WHERE w.designer = ? ORDER BY w.made DESC, w.id`, designer).toArray().map(workOfRow);
+    return this.ctx.storage.sql.exec<WorkRow>(`SELECT ${WORK_COLUMNS} FROM works w WHERE w.designer = ? ORDER BY w.made DESC, w.id`, designer).toArray().map(workOfRow);
   }
 
   /** The work of this ID, if it is one of the session's account; null for any other, whether it is there or not. */
@@ -777,7 +776,7 @@ export class Accounts extends DurableObject<Env> {
   }
 
   #ownedWork(designer: string | null, id: string): Work | null {
-    const row = this.ctx.storage.sql.exec<WorkRow>(`SELECT ${WORK_COLUMNS} FROM ${WORK_TABLES} WHERE w.id = ? AND w.designer = ?`, id, designer).toArray()[0];
+    const row = this.ctx.storage.sql.exec<WorkRow>(`SELECT ${WORK_COLUMNS} FROM works w WHERE w.id = ? AND w.designer = ?`, id, designer).toArray()[0];
     return row === undefined ? null : workOfRow(row);
   }
 
@@ -1061,7 +1060,7 @@ export class Accounts extends DurableObject<Env> {
       const designer = this.#confirmed(session, time);
       if (!designer) return null;
       const row = sql.exec<WorkRow>(
-        `SELECT ${WORK_COLUMNS} FROM ${WORK_TABLES} JOIN accounts a ON a.designer = w.designer
+        `SELECT ${WORK_COLUMNS} FROM works w JOIN accounts a ON a.designer = w.designer
          WHERE w.id = ? AND w.designer = ? AND a.threads = ? AND w.revision = ?`, id, designer, threads, revision).toArray()[0];
       if (!row) return null;
       const work = workOfRow(row);
@@ -1104,7 +1103,7 @@ export class Accounts extends DurableObject<Env> {
     return this.ctx.storage.transactionSync(() => {
       const sql = this.ctx.storage.sql;
       const designer = this.#confirmed(session, time);
-      const row = sql.exec<WorkRow>(`SELECT ${WORK_COLUMNS} FROM ${WORK_TABLES} WHERE w.id = ? AND w.designer = ?`, of.id, designer).toArray()[0];
+      const row = sql.exec<WorkRow>(`SELECT ${WORK_COLUMNS} FROM works w WHERE w.id = ? AND w.designer = ?`, of.id, designer).toArray()[0];
       if (designer === null || row === undefined) return null;
       const work = workOfRow(row);
       if (!mayChange(work)) return "locked";
@@ -1130,7 +1129,7 @@ export class Accounts extends DurableObject<Env> {
   async inReview(id: string | null = null, state: "in_review" | "approved" = "in_review"): Promise<InReview[]> {
     return this.ctx.storage.sql
       .exec<WorkRow & { email: string; credit: string; threads: string | null; link: string }>(
-        `SELECT ${WORK_COLUMNS}, a.email AS email, COALESCE('@' || a.threads, a.name) AS credit, a.threads AS threads, a.link AS link FROM ${WORK_TABLES} JOIN accounts a ON a.designer = w.designer WHERE w.state = ?2 AND (?1 IS NULL OR w.id = ?1) ORDER BY w.submitted, w.id`,
+        `SELECT ${WORK_COLUMNS}, a.email AS email, COALESCE('@' || a.threads, a.name) AS credit, a.threads AS threads, a.link AS link FROM works w JOIN accounts a ON a.designer = w.designer WHERE w.state = ?2 AND (?1 IS NULL OR w.id = ?1) ORDER BY w.submitted, w.id`,
         id,
         state,
       )
@@ -1159,7 +1158,7 @@ export class Accounts extends DurableObject<Env> {
   async toList(id: string): Promise<{ readonly revision: number; readonly work: StudioWork } | "threads_missing" | null> {
     const row = this.ctx.storage.sql
       .exec<WorkRow & { designer: string; threads: string | null; code: string | null }>(
-        `SELECT ${WORK_COLUMNS}, w.designer AS designer, w.code AS code, CASE WHEN a.threads_confirmed IS NOT NULL THEN a.threads END AS threads FROM ${WORK_TABLES} JOIN accounts a ON a.designer = w.designer WHERE w.id = ? AND w.state = 'approved'`,
+        `SELECT ${WORK_COLUMNS}, w.designer AS designer, w.code AS code, CASE WHEN a.threads_confirmed IS NOT NULL THEN a.threads END AS threads FROM works w JOIN accounts a ON a.designer = w.designer WHERE w.id = ? AND w.state = 'approved'`,
         id,
       )
       .toArray()[0];

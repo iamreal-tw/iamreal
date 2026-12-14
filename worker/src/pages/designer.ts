@@ -17,7 +17,7 @@ export function designerPage({ threads, faces, series }: DesignerWorks): Documen
     image: { path: facePicturePath(first.sha256), alt: first.name, size: { width: PAGE_COPY_WIDTH, height: PAGE_COPY_HEIGHT } },
     content: html`<div class="designer-works">
 <header>${heading}</header>
-${threads === null ? bySeries(faces, series) : html`<section class="face-related">
+${threads === null ? officialSeriesSections(faces, series) : html`<section class="face-related">
 ${faceThumbnails(faces)}
 </section>`}
 </div>`,
@@ -25,7 +25,7 @@ ${faceThumbnails(faces)}
 }
 
 /** The official page in the series this project provides (#1697: a designer's faces are not grouped). */
-function bySeries(faces: readonly Face[], series: DesignerWorks["series"]) {
+function officialSeriesSections(faces: readonly Face[], series: DesignerWorks["series"]) {
   const members = new Map<string | null, Face[]>();
   for (const face of faces) {
     const group = members.get(face.series);

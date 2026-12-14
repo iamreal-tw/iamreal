@@ -447,8 +447,6 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 
 批次上傳的瀏覽器測試也能單獨跑。在根目錄執行 `node --experimental-strip-types web/test/worker-studio-upload.ts`，截圖在 `web/test-output/worker-studio-upload/screens/`。瀏覽器對同源路徑逐張送出圖檔，作品管理的 CSP 因此和編輯器一樣允許同源連線。
 
-
-
 ## 部署
 
 設計師後台只從 GitHub Actions 部署。[配對入口](../.github/workflows/deploy-verified-test.yml)在同一提交的後端部署成功後呼叫 [`.github/workflows/deploy-studio-test.yml`](../.github/workflows/deploy-studio-test.yml)。沒有從電腦部署的指令。
