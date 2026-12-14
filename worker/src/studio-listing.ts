@@ -193,6 +193,8 @@ export type DesignerThreadsChange = "saved" | "no_proof" | "not_written";
 export interface Topic {
   readonly code: string;
   readonly name: string;
+  /** The maintainer's line of what the topic takes; empty for none. It helps the choice and is no rule of review. */
+  readonly description: string;
   readonly position: number;
 }
 

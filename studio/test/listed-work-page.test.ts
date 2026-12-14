@@ -30,7 +30,7 @@ test("the finished work has its current credit, series, topics, first listing an
   const current = { ...listing.current, at: "2026-12-09T22:30:00Z" };
   const page = workPage(setting, work, null, {
     listing: { ...listing, version: 3, current }, proofs: [alice], designer: "ds-7k2q9fm4", previewAccount: "alice",
-    topics: [{ code: "plants", name: "植物", position: 1 }],
+    topics: [{ code: "plants", name: "植物", description: "", position: 1 }],
   });
   assert.ok(page.includes('<a href="https://test.iamreal.tw/designers/ds-7k2q9fm4">@alice</a>'));
   const [credit, latest] = block("studio.md", "已上架作品詳情");
@@ -108,7 +108,7 @@ test("the wall filter and selected thumbnail survive a status retry or takedown 
 test("the current topics replace only the listed view's submission snapshot, with no stale edit controls", () => {
   const section = "在架作品的題材";
   const [edit, label, none, note] = block("studio-topics.md", section);
-  const choices = [{ code: "birds", name: "鳥類", position: 2 }];
+  const choices = [{ code: "birds", name: "鳥類", description: "", position: 2 }];
   const topics = { choices, version: "a".repeat(64), selected: [] };
   const detail = (selfUnlist: boolean, version: string) => workPage(setting, work, null, {
     selfUnlist, listing: { ...listing, topics: { ...topics, version } },
