@@ -15,7 +15,8 @@ import { screenshot } from "../tools/screenshots.ts";
 // The production build's step 1: it knows Threads only, and there is no platform table yet, so
 // step 1 goes by that: the one platform named, and nothing about accounts listed together. The
 // page is served from a plain local server with the page's headers and opened to step 1 only:
-// nothing is clicked, and any request to MOICA's component (the real one's address) is failed
+// the production site has an app domain, so the reader's way is chosen first and nothing else
+// is clicked, and any request to MOICA's component (the real one's address) is failed
 // and counted (there should be none).
 export const name = "the production build's step 1: one platform, named";
 
@@ -50,6 +51,8 @@ export async function checkBuild(browser: Browser): Promise<void> {
     await prod.send("Page.enable");
     await prod.send("Fetch.enable", { patterns: [{ urlPattern: "http://localhost:61161/*" }, { urlPattern: "http://127.0.0.1:61161/*" }] });
     await prod.goto(prodUrl);
+    await prod.waitFor(step("choose"), "the production build's choice of a way");
+    await prod.clickButton(C.choose.use_reader);
     await prod.waitFor(step("before"), "the production build's step 1");
     // One platform: what the proof says and that it is public is step 5's first sentence, not step 1's.
     const s1 = await prod.text();
@@ -67,8 +70,8 @@ export async function checkBuild(browser: Browser): Promise<void> {
     await prod.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 1, mobile: true });
     await prod.goto(prodUrl);
     await prod.waitFor(step("mobile"), "the production build's phone screen");
-    check((await prod.text("main h1")) === C.choose.mobile_reader_title && (await prod.text()).includes("iamreal.tw/proof"), "phone without an app domain: open this page on a computer");
-    check(!(await prod.text("main")).includes("app") && !(await prod.eval<boolean>(`!!document.querySelector('[data-app-link]')`)), "phone without an app domain: only the computer instructions");
+    check((await prod.text("main h1")) === C.choose.mobile_title && (await prod.text()).includes("iamreal.tw/proof"), "phone with an app domain: use the app or open the site on a computer");
+    check(await prod.eval<string>(`document.querySelector("[data-app-link]")?.href`) === "https://app.iamreal.tw/" && (await prod.text("[data-app-link]")) === C.choose.use_app, "phone: the app button uses the production site's app origin");
     check(!(await prod.eval<boolean>(`!!document.querySelector("main button")`)), "phone: no reader path");
     await screenshot("mobile-browser", prod);
     await prod.send("Emulation.setUserAgentOverride", {
@@ -91,7 +94,7 @@ export async function checkBuild(browser: Browser): Promise<void> {
       source: `Object.defineProperty(Navigator.prototype, "maxTouchPoints", { get: () => 10 })`,
     })).identifier as string;
     await prod.goto(prodUrl);
-    await prod.waitFor(step("before"), "the Linux laptop with a touch screen");
+    await prod.waitFor(step("choose"), "the Linux laptop with a touch screen");
     check(await prod.eval<boolean>(`navigator.maxTouchPoints === 10 && matchMedia("(any-pointer: fine)").matches`), "the Linux laptop: touch points and a fine pointer");
     check(await prod.eval<boolean>(`!!document.querySelector("main button")`), "the Linux laptop: a way on to the card reader");
     await prod.send("Page.removeScriptToEvaluateOnNewDocument", { identifier: touchScreen });
