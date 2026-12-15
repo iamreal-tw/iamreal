@@ -35,6 +35,8 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
   await waitForWorkEditor(page);
   const posts = () => browser.requests.filter(r => r.url === url && r.method === "POST").length;
   const chosen = () => page.eval('document.querySelector("[name=appearance]:checked").value');
+  const choices = () => page.eval<string[]>(`[...document.querySelectorAll(".appearance-result")].map(label => label.textContent)`);
+  const [passes, fails] = block("studio.md", "組合的對比");
   const shown = () => page.eval(`(() => {
     const card = document.querySelector(".preview-short .proof-card");
     return card.matches(".ink-dark") ? "ink" : card.querySelector(".shade-deep") ? "deep"
@@ -48,6 +50,11 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
     await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
   };
   assert.equal(await chosen(), "ink");
+  const initialResults = await choices();
+  assert.equal(initialResults.length, 5);
+  assert.ok(initialResults.every(result => /^最低對比 \d+\.\d{2}:1 · (通過|未通過)$/.test(result)));
+  assert.ok(initialResults.at(-1)?.endsWith(passes!.split(" · ")[1]!));
+  await page.waitFor(`[...document.querySelectorAll(".appearance-short img")].filter(img => img.complete && img.naturalWidth > 0).length === 5`, "five thumbnails of the uploaded work");
   for (const value of ["none", "light", "standard", "deep", "ink"]) {
     await move('.appearance-option:has(input[value="' + value + '"])');
     assert.equal(await shown(), value);
@@ -75,6 +82,9 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
   await waitForWorkSave(page, revision, "confirmed appearance");
   assert.equal(await chosen(), "deep");
   assert.equal(posts(), 1);
+  await page.goto(url);
+  await waitForWorkEditor(page);
+  assert.equal(await chosen(), "deep", "opening a saved draft preserves the designer's choice");
 
   const copy = block("studio-contrast.md", "固定帳號的對比");
   assert.equal(await page.text("[data-preview-hint]"), block("studio-contrast.md", "暫看外觀")[0]);
@@ -148,6 +158,15 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
   await page.send("Fetch.disable");
   await waitForWorkSave(page, beforeApply + 2, "latest result");
 
+  await loads(page, () => page.click("#work-submit button"));
+  const detailsRevision = await workRevision(page);
+  await page.type("#name", "海棠花玻璃・夜晚");
+  await page.click('#work-subjects input[value="plants"]');
+  await waitForWorkSave(page, detailsRevision, "save complete submission details");
+  assert.ok(await page.eval('!document.querySelector("#work-submit button").disabled'));
+  await page.goto(url);
+  await waitForWorkEditor(page);
+
   const other = await browser.newPage();
   await other.goto(url);
   await waitForWorkEditor(other);
@@ -180,12 +199,24 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
   assert.equal(await workRevision(page), previous);
   assert.ok(!await ctx.visible("#work-save-retry"));
   await shots("measurement-error");
+
+  // An unanswered request might have committed. The old result must stay
+  // hidden and the designer must be able to retry without submitting it.
+  await page.send("Fetch.enable", { patterns: [{ urlPattern: url + "/picture?*", requestStage: "Request" }] });
+  const { requestId: unanswered } = await page.during("Fetch.requestPaused", () => page.click("#picture-form button"));
+  await page.send("Fetch.failRequest", { requestId: unanswered, errorReason: "Failed" });
+  await page.send("Fetch.disable");
+  await page.waitFor(`document.querySelector("#work-checking").textContent === ${JSON.stringify(block("studio.md", "對比的摘要")[2])}`, "unconfirmed replacement");
+  assert.ok(await page.eval('document.querySelector("#work-submit button").disabled'));
+  assert.ok(!await ctx.visible("#work-contrast summary"));
+  assert.equal(await page.eval('getComputedStyle(document.querySelector(".appearance-result")).visibility'), "hidden");
   await page.click("#picture-form button");
   await waitForWorkSave(page, previous, "replacement measurements");
   await page.click("#work-contrast summary");
   await page.click('[data-jump="short"][data-block="account"]');
   assert.ok((await page.text("#work-contrast")).includes(copy[8]!));
   assert.ok(!await ctx.visible("[data-apply]"));
+  assert.ok((await choices()).every(result => result.endsWith(fails!.split(" · ")[1]!)));
   await shots("no-solution");
   await select("deep");
   await waitForWorkSave(page, previous + 1, "save even with no passing combination");
@@ -198,6 +229,15 @@ async function contrast(ctx: StudioBrowser, screens = ctx.screens) {
   await other.click("#work-submit button");
   assert.equal(await other.eval("location.href"), url);
   assert.ok(await other.eval('document.activeElement.matches("#work-save-retry")'));
+
+  await page.send("Page.bringToFront");
+  await loads(page, () => page.click("#work-submit button"));
+  assert.equal(new URL(await page.eval<string>("location.href")).pathname, new URL(url).pathname + "/submit");
+  assert.ok(await page.eval('document.querySelector("#work-submit button").disabled'));
+
+  await page.goto(url);
+  await waitForWorkEditor(page);
+  assert.equal(await chosen(), "deep", "a failing appearance can be saved and reopened");
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) await runContrast();
