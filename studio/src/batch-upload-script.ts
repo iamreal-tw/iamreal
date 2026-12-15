@@ -196,7 +196,7 @@ function batchUpload(form) {
             continue;
           }
           item.file = result.file;
-          if (result.before && !result.cropped) {
+          if (result.needsConfirmation) {
             show(item, "conversion", imageWords.converted.replace("{before}", result.before)
               .replace("{after}", imageSize(submission.widthPx, submission.heightPx)) + " " + copy.needsConfirmation);
           } else {

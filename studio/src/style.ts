@@ -1,4 +1,5 @@
 import { LISTED_CSS } from "./listed-work-page.ts";
+import { CROP_INSET } from "./source-image-script.ts";
 import { CARD_CSS } from "./card-css.ts";
 import contract from "../../design/face-contract.json" with { type: "json" };
 import tokens from "../../design/tokens.json" with { type: "json" };
@@ -513,7 +514,7 @@ main.desk {
   background: var(--bg);
   color: var(--ink);
 }
-.picture-crop::backdrop { background: rgb(0 0 0 / 55%); }
+.picture-crop::backdrop { background: color-mix(in srgb, var(--ink) 55%, transparent); }
 .picture-crop h2 { margin: 0; }
 .picture-crop p { margin: 8px 0 16px; }
 .crop-stage { position: relative; overflow: hidden; background: var(--ink); }
@@ -522,12 +523,12 @@ main.desk {
 .crop-stage canvas:focus-visible { outline-offset: -3px; }
 .crop-frame {
   position: absolute;
-  inset: 10%;
-  outline: 1px solid white;
-  box-shadow: 0 0 0 100vmax rgb(0 0 0 / 60%);
+  inset: ${100 * CROP_INSET}%;
+  outline: 1px solid var(--bg);
+  box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--ink) 60%, transparent);
   pointer-events: none;
 }
-.crop-frame .proof-card { background: transparent; border-radius: 0; box-shadow: none; }
+.crop-frame .proof-card { background: var(--card-shade); border-radius: 0; box-shadow: none; }
 .picture-crop .tool-row, .picture-crop label { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .picture-crop .tool-row { margin-top: 16px; justify-content: end; }
 .picture-crop label { flex: 1 1 190px; }

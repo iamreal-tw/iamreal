@@ -705,7 +705,7 @@ async function replacePicture(ctx: Workspace, images: Awaited<ReturnType<typeof 
   await page.click("#picture-compare");
   const replacement = await pictureUrl();
   const measurements = await comparisonMeasurements();
-  await drag(dropZone, files.small);
+  await choose("#replacement-picture", files.small);
   await page.waitFor('document.querySelector("dialog[open]")', "replacement crop");
   await page.click("[data-crop-cancel]");
   await page.waitFor('!document.querySelector("dialog") && !document.querySelector("#picture-status").textContent', "cancel replacement");
@@ -841,9 +841,10 @@ async function replacePicture(ctx: Workspace, images: Awaited<ReturnType<typeof 
   must(nearBytes.length <= contract.sourceImage.maxBytes && nearBytes.length > 23 * 1048576,
     "the large PNG fixture is near the source byte limit", String(nearBytes.length));
   writeFileSync(nearLimit, nearBytes);
+  const beforeCancel = noReplacement();
   await measurePreview("near-24-MiB PNG", nearBytes.length, "#replacement-picture-preview", () => drag(dropZone, nearLimit));
   await page.click("#replacement-picture-preview [data-picture-cancel]");
-  check(noReplacement() === beforeConversions + cases.length, "canceling the converted preview sends no picture");
+  check(noReplacement() === beforeCancel, "canceling the converted preview sends no picture");
 
   const transparent = join(out, "transparent.png");
   writeFileSync(transparent, await canvasFixture("image/png", FACE_WIDTH * 2, FACE_HEIGHT * 2,

@@ -3,6 +3,7 @@
 import contract from "../../design/face-contract.json" with { type: "json" };
 
 const { sourceImage, submission } = contract;
+export const CROP_INSET = 0.1;
 
 /** The types a source image may have, as a file field's `accept` takes them. */
 export const SOURCE_IMAGE_TYPES = Object.values(sourceImage.formats).join(",");
@@ -351,7 +352,6 @@ async function pictureThumbnail(bitmap, orientation) {
 // margins. Only the selected integer pixel rectangle is resampled for upload.
 async function framePicture(bitmap, orientation, width, height, action) {
   const dialog = document.querySelector("template[data-crop]").content.firstElementChild.cloneNode(true);
-  dialog.querySelector("img.face").remove();
   const canvas = dialog.querySelector("canvas");
   const view = canvas.getContext("2d");
   const zoom = dialog.querySelector("input");
@@ -359,16 +359,18 @@ async function framePicture(bitmap, orientation, width, height, action) {
   if (action) confirm.textContent = action;
   const maxScale = Math.min(width / sourceImage.minWidthPx, height / sourceImage.minHeightPx);
   zoom.disabled = maxScale === 1;
-  canvas.width = sourceImage.minWidthPx * 1.25;
-  canvas.height = sourceImage.minHeightPx * 1.25;
+  const inset = ${CROP_INSET};
+  const fraction = 1 - 2 * inset;
+  canvas.width = submission.widthPx;
+  canvas.height = submission.heightPx;
   let x, y, w, h;
   function move(left, top) {
     x = Math.max(0, Math.min(width - w, left));
     y = Math.max(0, Math.min(height - h, top));
     view.clearRect(0, 0, canvas.width, canvas.height);
     view.save();
-    view.translate(canvas.width / 10, canvas.height / 10);
-    view.scale(canvas.width * 0.8 / w, canvas.height * 0.8 / h);
+    view.translate(canvas.width * inset, canvas.height * inset);
+    view.scale(canvas.width * fraction / w, canvas.height * fraction / h);
     view.translate(-Math.round(x), -Math.round(y));
     drawUpright(view, bitmap, orientation, width, height);
     view.restore();
@@ -394,8 +396,8 @@ async function framePicture(bitmap, orientation, width, height, action) {
   canvas.onpointermove = event => {
     if (!canvas.hasPointerCapture(event.pointerId)) return;
     const bounds = canvas.getBoundingClientRect();
-    move(drag.x + (drag.left - event.clientX) * w / (0.8 * bounds.width),
-      drag.y + (drag.top - event.clientY) * h / (0.8 * bounds.height));
+    move(drag.x + (drag.left - event.clientX) * w / (fraction * bounds.width),
+      drag.y + (drag.top - event.clientY) * h / (fraction * bounds.height));
   };
   canvas.onkeydown = event => {
     const step = event.shiftKey ? 1 : Math.ceil(w / 100);
@@ -427,7 +429,7 @@ async function framePicture(bitmap, orientation, width, height, action) {
   }
 }
 
-async function preparePicture(file, canConvert, { inspect, action, current } = {}) {
+async function preparePicture(file, canConvert, { inspect, action, current, cropOnly } = {}) {
   if (file.size > sourceImage.maxBytes) throw new SourceImageError(imageWords.bytes);
   if (typeof file.arrayBuffer !== "function") {
     if (file.type !== sourceImage.formats.png) throw new SourceImageError(imageWords.unsupported);
@@ -447,6 +449,9 @@ async function preparePicture(file, canConvert, { inspect, action, current } = {
     if (inspect) inspect.thumbnail = typed;
     return { file: typed };
   }
+  const crop = uprightWidth * submission.heightPx !== uprightHeight * submission.widthPx;
+  // A file selection alone may open the dialog, but must never send a file.
+  if (cropOnly && !crop) return { pending: true };
   let dimensionsProblem;
   try {
     checkCardDimensions(uprightWidth, uprightHeight);
@@ -479,7 +484,6 @@ async function preparePicture(file, canConvert, { inspect, action, current } = {
       if (inspect) inspect.thumbnail = await pictureThumbnail(bitmap, orientation);
       return { file: typed };
     }
-    const crop = uprightWidth * submission.heightPx !== uprightHeight * submission.widthPx;
     if (current && !current()) return null;
     const region = crop && await framePicture(bitmap, orientation, uprightWidth, uprightHeight, action);
     if (crop && !region) return null;
@@ -502,7 +506,7 @@ async function preparePicture(file, canConvert, { inspect, action, current } = {
     if (!header.validPng || header.width !== submission.widthPx || header.height !== submission.heightPx) {
       throw new SourceImageError(imageWords.unsupported);
     }
-    return { file: converted, cropped: crop, before: imageSize(uprightWidth, uprightHeight) };
+    return { file: converted, needsConfirmation: !crop, before: imageSize(uprightWidth, uprightHeight) };
   } finally {
     bitmap.close();
   }
@@ -560,22 +564,24 @@ function picturePicker(input, preview, send, report, supported = canConvertPictu
   input.addEventListener("change", () => {
     clear();
     report("", "");
+    if (supported) void choose(input.files[0], true);
   });
   addEventListener("pagehide", clear);
 
-  async function prepare(file) {
+  async function prepare(file, cropOnly) {
     const started = generation;
     report(imageWords.processing, "");
     try {
-      const prepared = await preparePicture(file, supported, { action: confirm.textContent, current: () => started === generation });
+      const prepared = await preparePicture(file, supported, { cropOnly, action: confirm.textContent, current: () => started === generation });
       if (started !== generation) return;
       report("", "");
+      if (prepared?.pending) return;
       if (!prepared) {
         input.value = "";
         input.focus();
         return;
       }
-      if (prepared.before && !prepared.cropped) {
+      if (prepared.needsConfirmation) {
         url = URL.createObjectURL(prepared.file);
         image.src = url;
         await image.decode();
@@ -597,22 +603,23 @@ function picturePicker(input, preview, send, report, supported = canConvertPictu
     }
   }
 
-  return async (file) => {
+  async function choose(file, cropOnly = false) {
     if (!file) return;
     clear();
-    queuedFile = file;
+    queuedFile = { file, cropOnly };
     if (busy) return;
     busy = true;
     try {
       while (queuedFile) {
         const next = queuedFile;
         queuedFile = undefined;
-        await prepare(next);
+        await prepare(next.file, next.cropOnly);
       }
     } finally {
       busy = false;
     }
-  };
+  }
+  return choose;
 }
 
 function newPicturePicker(newPictureForm) {

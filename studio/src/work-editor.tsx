@@ -76,7 +76,7 @@ export function PreviewAccountField({ count = "" }: { count?: string }) {
 
 /** Inert until a source needs framing. The card and mark never enter the bitmap. */
 export function CropTemplate() {
-  const face = faceOf(wordsForAppearance("standard"));
+  const face = { name: "crop", ink: "light", art: html`` } as const;
   return <template data-crop="">
     <dialog className="picture-crop" aria-labelledby="crop-title">
       <h2 id="crop-title">調整取景</h2>
@@ -84,7 +84,7 @@ export function CropTemplate() {
       <div className="crop-stage">
         <canvas tabIndex={0} aria-labelledby="crop-title" aria-describedby="crop-help" />
         <div className="crop-frame" aria-hidden="true">
-          {raw(markedPreview(proofCard(checkWords(CHECK_ACCOUNTS[0]), { face, picturePath: "" }), "live-card"))}
+          {raw(markedPreview(proofCard(checkWords(CHECK_ACCOUNTS[0]), { face }), "live-card"))}
         </div>
       </div>
       <div className="tool-row">
