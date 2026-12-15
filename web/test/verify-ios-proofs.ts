@@ -1,5 +1,8 @@
 // Replays the simulator's evidence against the real native verifier on Linux,
 // then has Go independently verify the published records from that run.
+// old-app is first-record for an app of an older commit against this back end
+// (.github/workflows/checks-old-apps.yml): only its submissions and records,
+// not the mask proofs or the memory counters, which are that app's own checks.
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
@@ -12,11 +15,12 @@ import type { IosProofLog, ProofFrame } from "../../worker/test/ios-proof-record
 
 const [evidence, count, mode] = process.argv.slice(2);
 const trials = Number(count);
-assert.ok(evidence && Number.isSafeInteger(trials) && trials > 0 && (mode === "first-record" || mode === "full"),
-  "usage: verify-ios-proofs.ts <artifact directory> <trial count> <first-record|full>");
-const expectedKinds = mode === "first-record"
-  ? ["first"]
-  : ["first", "refresh", "refresh", "refresh", "switch", "first", "withdraw", "switch", "withdraw"];
+assert.ok(evidence && Number.isSafeInteger(trials) && trials > 0 && (mode === "first-record" || mode === "full" || mode === "old-app"),
+  "usage: verify-ios-proofs.ts <artifact directory> <trial count> <first-record|full|old-app>");
+const expectedKinds = mode === "full"
+  ? ["first", "refresh", "refresh", "refresh", "switch", "first", "withdraw", "switch", "withdraw"]
+  : ["first"];
+const oldApp = mode === "old-app";
 const repo = fileURLToPath(new URL("../..", import.meta.url));
 const read = (directory: string, name: string): string => readFileSync(join(directory, name), "utf8");
 const zero: CircuitName = "card_proof_rs4096";
@@ -28,12 +32,15 @@ function framesIn(directory: string): ProofFrame[] {
   assert.deepEqual(flow.submissions.map(row => row.status), [503, ...expectedKinds.map(() => 201)]);
   assert.equal(flow.submissionsSent, expectedKinds.length + 1, "the simulator sent all submissions, including the paused one");
   assert.equal(flow.submissions.length, flow.submissionsSent, "one frame per submission actually sent by the simulator");
+  const frames: ProofFrame[] = [{ circuit: zero, body: Buffer.alloc(zeroSize).toString("base64"), expected: "invalid" }, ...flow.submissions];
+  for (const frame of flow.submissions) assert.equal(frame.expected, "valid");
+  if (oldApp) return frames;
   const masks = JSON.parse(read(directory, "masks.json")) as { proofsMade: number; frames: ProofFrame[] };
   assert.equal(masks.proofsMade, 4);
   assert.equal(masks.frames.length, masks.proofsMade, "all mask proofs arrived");
   assert.deepEqual(masks.frames.map(frame => frame.circuit), ["card_proof_rs2048", "card_proof_rs2048", zero, zero]);
-  for (const frame of [...flow.submissions, ...masks.frames]) assert.equal(frame.expected, "valid");
-  return [{ circuit: zero, body: Buffer.alloc(zeroSize).toString("base64"), expected: "invalid" }, ...flow.submissions, ...masks.frames];
+  for (const frame of masks.frames) assert.equal(frame.expected, "valid");
+  return [...frames, ...masks.frames];
 }
 
 function compressorPeak(directory: string): number {
@@ -57,7 +64,7 @@ try {
     for (let trial = 1; trial <= trials; trial++) {
       const dir = join(evidence, `ios-proof-${trial}`);
       try {
-        console.log(`trial ${trial}: macOS compressor peak ${compressorPeak(dir)} MiB`);
+        if (!oldApp) console.log(`trial ${trial}: macOS compressor peak ${compressorPeak(dir)} MiB`);
         const frames = framesIn(dir);
         let wrong = 0;
         for (const [index, frame] of frames.entries()) {

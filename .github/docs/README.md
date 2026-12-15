@@ -15,6 +15,7 @@
 | [`workflows/android-flow.yml`](../workflows/android-flow.yml) | PR 改到[模擬器流程清單](./android-flow.md)中的檔案時（`pull_request` 的 `paths`）；主線完整驗證。不在合併佇列裡跑 | Android 的完整過卡流程（`android/test/card-proof.ts`）由 `build-app`、`build-tools` 平行建置，再由八個 `part` 核對成品並在模擬器上同時測試，最後由 `android-flow` 彙總（[完整流程與實測耗時](./android-flow.md#耗時)）。不是必要檢查。App 的 `full-flow` 要同版正式驗證和本機 iOS 都通過。不引用任何 secret，權杖只能讀；快取只能還原、不能存（`cache-mode: read`） |
 | [`workflows/checks-ios.yml`](../workflows/checks-ios.yml) | PR 改到 `ios/`、`device-core/`、電路、協定、app 的資源與測試向量、過卡 API、iOS 過卡測試工具、快取鍵的輸入，或這個工作流程檔自己時（`pull_request` 的 `paths`）；主線完整驗證；手動。不在合併佇列裡跑 | macOS 工作會平行執行一般測試、封存和過卡的建置。`ios-tests` 跑模擬器測試、上傳截圖，並在符合路徑時驗證 `check-app.sh` 會拒絕不合格的建置。`ios-builds` 建 Release、做正式 app 和測試 app 的 archive，並在符合路徑時驗證 `check-archive.sh` 會拒絕不合格的 archive。`ios-card-proof-build` 打包模擬器的測試產物，`ios-card-proof` 搬到同版 macOS runner 跑遮罩檢查和假卡的首筆送出。Ubuntu 的 `ios-card-proof-verify` 驗證送件、遮罩證明和公開紀錄。`ios` 要求電路輸入準備、一般測試、封存、過卡建置、首筆送出和 Linux 重驗都成功。兩個模擬器工作失敗時各保留 Xcode 和 macOS 診斷一週。都只能讀。不引用任何 secret；快取只能還原、不能存（`cache-mode: read`，[快取](./caches.md)） |
 | [`workflows/ios-card-proof-nightly.yml`](../workflows/ios-card-proof-nightly.yml) | #1328 併回預設分支 `main` 後，才會每天台灣時間 02:23 排程執行，也從那時起才可手動觸發 | 跑遮罩檢查和假卡的完整九段流程，記錄記憶體用量，交給 Linux 重驗九筆公開紀錄。診斷可從執行頁下載，排程結果獨立於 PR 檢查。合併後由維護者停用並重新啟用這個工作流程，讓排程失敗通知寄給維護者（[通知信寄給誰](outside-check.md#通知信寄給誰)）。切換前完整九段只在本機跑，由維護者在 #1328 切換前跑一次並把結果附在 #1328（[本機指令](../../ios/docs/build-and-test.md#用假卡片過卡)）。權杖只能讀，快取只能還原 |
+| [`workflows/checks-old-apps.yml`](../workflows/checks-old-apps.yml) | 推到 `main`（只跑 Android）、每天台灣時間 02:41、手動，和 PR 改到 `.github/old-apps/` 或它自己時。上線前不在主線完整驗證裡 | 用商店裡 app 的提交建 app，對這個提交的後端過一次卡（[持卡人手上的 app 對新後端過卡](./old-apps.md)）：`plan` 依最低版本挑出要跑的 build，`android` 在模擬器跑舊的首次過卡那一份，`ios` 在模擬器跑舊的首筆送出，`ios-verify` 在 Ubuntu 用這個提交的金鑰驗。不是必要檢查。不引用任何 secret，權杖只能讀，碰不到快取（`cache-mode: none`） |
 | [`workflows/rerun-ios.yml`](../workflows/rerun-ios.yml) | `checks-ios.yml` 的一次執行結束時（`workflow_run`），跑的是 `main` 上的版本 | GitHub 沒有 macOS 的機器給 `ios-tests`、`ios-builds`、`ios-card-proof-build` 或 `ios-card-proof`、把它取消時，自動重跑一次沒通過的：`rerun` 一個工作（[iOS 的檢查沒分到機器時自動重跑一次](./rerun-ios.md)）。那個工作的 `GITHUB_TOKEN` 有 `actions: write`，只有它有；不取出 PR 的程式，不引用任何 secret，碰不到快取（`cache-mode: none`） |
 | [`workflows/checks-circuits.yml`](../workflows/checks-circuits.yml) | PR 改到電路的原始碼、編好的電路檔、驗證金鑰，或重建和電路的測試用到的其他檔時（`pull_request` 的 `paths`）；主線完整驗證。不在合併佇列裡跑 | 重建 G2、G3 的 circom 電路和 Spartan2 金鑰，核對見證來源並重播 circom 標準答案：`circuits` 一個工作（下面「`checks-circuits.yml`」）。只能讀，不引用任何 secret |
 | [`workflows/pr-description.yml`](../workflows/pr-description.yml) | PR 開啟、說明被編輯、重新開啟，和每次推送（`pull_request` 的 `opened`、`edited`、`reopened`、`synchronize`）；不在合併佇列裡跑 | PR 的說明裡沒有 `Closes #N`、`Fixes #N`、`Resolves #N`、`Refs #N` 任何一個時失敗，說明要補什麼（#826）：`ticket` 一個工作。只讀說明，不取出程式庫、不跑 PR 的程式；說明用 env 交給指令，不寫進指令裡。不是 `main` 要求的必要檢查（ruleset 由維護者設）。不引用任何 secret，權杖只能讀，碰不到快取（`cache-mode: none`） |
@@ -203,3 +204,7 @@
 ## 合併和發版分開
 
 [工作流程總覽](ci-overview.md) 依用途列出各項檢查和部署流程，說明怎麼讀結果。
+
+## 持卡人手上的 app 對新後端過卡（#1771）
+
+說明 `checks-old-apps.yml` 什麼時候跑、上線前只當參考，以及上線那天怎麼接進主線完整驗證。見 [`docs/old-apps.md`](old-apps.md)。

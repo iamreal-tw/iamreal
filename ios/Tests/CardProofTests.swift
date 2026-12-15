@@ -106,6 +106,7 @@ final class CardProofTests: XCTestCase {
         try await declares(throughFirstRecordOnly: throughFirstRecordOnly)
     }
 
+    // .github/workflows/checks-old-apps.yml runs this test of the apps in the stores by its name (#1771): keep it.
     func testAFirstRecordIsAccepted() async throws {
         try await declareWithWorker(throughFirstRecordOnly: true)
     }

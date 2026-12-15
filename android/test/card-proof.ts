@@ -14,6 +14,10 @@
 //
 //   cd ../web && node --experimental-strip-types ../android/test/flow.ts [<part>]
 //
+// .github/old-apps/android.ts runs this file of an older commit the same way,
+// with a part's number as its one argument, against a newer app-backend.ts
+// (#1771): keep that argument.
+//
 // See android/docs/build.md for the simulator and local verifier setup.
 //
 // This file begins and ends a run: it builds and installs the app, goes through

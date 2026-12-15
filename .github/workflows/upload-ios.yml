@@ -50,6 +50,10 @@
 # Xcode and tools, and the archive and export options "build" made from the
 # same commit.
 name: upload-ios
+# The commit in the run's title: the API does not show the run's inputs, and
+# .github/old-apps/store-builds.ts reads from the title which commit the
+# stores got (#1771).
+run-name: upload-ios ${{ inputs.commit }}
 
 on:
   workflow_dispatch:
