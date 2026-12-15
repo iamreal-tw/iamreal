@@ -498,7 +498,7 @@ export function startApp(o: AppOptions): void {
     // limit (ADR-0026), before a card is read or the component's window opens. No answer: on to step 2, which asks again.
     const start = (): void => {
       if (askCode) {
-        // Full-width letters and digits as their ASCII ones (an IME's ７Ｋ２ is 7K2). A code is visible ASCII
+        // Full-width letters and digits as their ASCII ones (an IME's full-width 7K2 is 7K2). A code is visible ASCII
         // (worker/docs/early-access.md), and only such text can go in a header: anything else is refused here.
         const typed = (codeField.current?.value ?? "").normalize("NFKC").trim();
         if (typed === "") return;
