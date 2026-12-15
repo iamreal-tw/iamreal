@@ -54,7 +54,8 @@ export const APP_DOMAIN_CACHE = "public, max-age=3600";
 
 /**
  * Answers a request to the app domain (`isAppDomainHost`). The test log's
- * site says noindex here too. A setting that is not right answers 500 and
+ * site says noindex here too; the production site's page asks not to be
+ * indexed in its own markup. A setting that is not right answers 500 and
  * says so in one line, with nothing of the request.
  */
 export async function appDomain(request: Request, env: Env, faces: Pick<CardFaces, "listed">): Promise<Response> {
@@ -82,14 +83,11 @@ export async function appDomain(request: Request, env: Env, faces: Pick<CardFace
   if (pathname === "/.well-known/assetlinks.json") return json(assetLinks(d));
   if (pathname === "/.well-known/apple-app-site-association") return json(appleAppSiteAssociation(d));
   if (pathname === "/.well-known" || pathname.startsWith("/.well-known/")) return answer(404, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": APP_DOMAIN_CACHE }, "not found\n");
-  // The production log's app domain has no page until launch (design/copy/app-domain.md); a deploy build's check keeps the
-  // setting out of a production log's environment until then.
-  if (clearedOn === null) return answer(404, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": APP_DOMAIN_CACHE }, "not found\n");
   const faceCode = pathname.startsWith("/faces/") ? pathname.slice("/faces/".length) : null;
   const facePath = !request.url.includes("?") && isFaceCode(faceCode);
   const listed = facePath ? await faces.listed(faceCode).catch(() => null) : null;
   const face = facePath && listed !== null ? { code: faceCode, name: listed.listed.name } : null;
   // A face can appear in or disappear from the list while this link still exists.
   const cache = facePath ? "no-store" : APP_DOMAIN_CACHE;
-  return answer(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": cache, ...VISITOR_HEADERS }, noAppPage({ ...site, testProofLogClearedOn: clearedOn }, face));
+  return answer(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": cache, ...VISITOR_HEADERS }, noAppPage(site, face));
 }

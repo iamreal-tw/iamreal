@@ -15,6 +15,12 @@ internal object Environment {
     /** The proof log the core signs for (device-core/include/iamreal_device_core.h, IDC_PROOF_LOG_*). */
     const val PROOF_LOG = TestSite.PROOF_LOG
 
+    /** The app domain whose face links the app reads (faces/FaceLink.kt, #1050). */
+    const val APP_DOMAIN = TestSite.APP_DOMAIN
+
+    /** On the test site: every screen but the splash has its mark (design/copy/app.md, "測試網站的標示"). */
+    const val ON_TEST_SITE = true
+
     /** The production app's page: the emulator test goes through "到 Google Play 更新" as the apps on Google Play have it. */
     val STORE_PAGE: String? = "https://play.google.com/store/apps/details?id=tw.iamreal.app"
 }

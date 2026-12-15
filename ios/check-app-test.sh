@@ -1,7 +1,7 @@
 #!/bin/sh
 # The test of check-app.sh: it passes the app that was built, and turns away
 # each altered copy of it below, with the problem named. One thing it does
-# not try: an executable without the addresses of the test site.
+# not try: an executable without the addresses of its site.
 #
 #   ./check-app-test.sh <path to a built IamrealApp.app: Debug, for the simulator>
 set -u
@@ -74,8 +74,8 @@ as_test_app() {
   plutil -replace CFBundleVersion -string "$1" "$tmp/app/IamrealApp.app/Info.plist"
 }
 as_test_app 1000001
-plutil -replace CFBundleDisplayName -string "島民證明 封測" "$tmp/app/IamrealApp.app/Info.plist"
-expect "the production app's name in a TestApp build" "the name under the icon is 島民證明 封測, not \"島民證明 測試\"" CONFIGURATION=TestApp
+plutil -replace CFBundleDisplayName -string "島民證明" "$tmp/app/IamrealApp.app/Info.plist"
+expect "the production app's name in a TestApp build" "the name under the icon is 島民證明, not \"島民證明 測試\"" CONFIGURATION=TestApp
 as_test_app 999999
 expect "a test app's build below 1,000,000" "the build is 999999, not from 1000000 to 1999999" CONFIGURATION=TestApp
 as_test_app 2000000
@@ -83,11 +83,17 @@ expect "a test app's build of 2,000,000" "the build is 2000000, not from 1000000
 as_test_app 1000001
 printf 'https://iamreal.tw\0' >> "$tmp/app/IamrealApp.app/IamrealApp"
 expect "the production site in a TestApp build" "the executable has the address of the production site, https://iamreal.tw" CONFIGURATION=TestApp
+# The app as built talks to the test site: as the production app's, it has the test site's addresses and environment and not its own.
+copy
+expect "the test site in a Release build" "the executable has the address of the test site, https://test.iamreal.tw" CONFIGURATION=Release
+expect "no production site in a Release build" "the executable does not have the address https://iamreal.tw" CONFIGURATION=Release
+expect "the test environment in a Release build" "the environment is IAMREAL_ENV_TEST, not IAMREAL_ENV_PRODUCTION" CONFIGURATION=Release IAMREAL_ENVIRONMENT=IAMREAL_ENV_TEST
+expect "the production environment in a Debug build" "the environment is IAMREAL_ENV_PRODUCTION, not IAMREAL_ENV_TEST" IAMREAL_ENVIRONMENT=IAMREAL_ENV_PRODUCTION
 
 # The production app's build below 1,000,000, the development build's 2,000,000.
 copy
 plutil -replace CFBundleIdentifier -string tw.iamreal.app "$tmp/app/IamrealApp.app/Info.plist"
-plutil -replace CFBundleDisplayName -string "島民證明 封測" "$tmp/app/IamrealApp.app/Info.plist"
+plutil -replace CFBundleDisplayName -string "島民證明" "$tmp/app/IamrealApp.app/Info.plist"
 plutil -replace CFBundleVersion -string 1000000 "$tmp/app/IamrealApp.app/Info.plist"
 expect "a production app's build of 1,000,000" "the build is 1000000, not from 1 to 999999" CONFIGURATION=Release
 copy
@@ -96,7 +102,7 @@ expect "a development build's build of 1" "the build is 1, not 2000000,"
 
 copy
 plutil -replace CFBundleDisplayName -string "島民證明" "$tmp/app/IamrealApp.app/Info.plist"
-expect "another name under the icon" "the name under the icon is 島民證明,"
+expect "the production app's name under the icon of a Debug build" "the name under the icon is 島民證明,"
 
 copy
 plutil -replace UIDeviceFamily -json '[1,2]' "$tmp/app/IamrealApp.app/Info.plist"
@@ -335,31 +341,37 @@ copy_config
 plutil -insert com\\.apple\\.developer\\.associated-domains -json '["applinks:test-app.iamreal.tw"]' "$tmp/config/IamrealAppDev.entitlements"
 expect "the app domain in the development build's entitlements" "the associated domains are [\"applinks:test-app.iamreal.tw\"], not none, the ones of the 開發用 build" IAMREAL_CONFIG_DIR="$tmp/config"
 copy_config
-plutil -remove com\\.apple\\.developer\\.associated-domains "$tmp/config/IamrealApp.entitlements"
-expect "no app domain in the production app's entitlements" "Config/IamrealApp.entitlements: the associated domains are none, not applinks:test-app.iamreal.tw" IAMREAL_CONFIG_DIR="$tmp/config" CONFIGURATION=Release
+plutil -remove com\\.apple\\.developer\\.associated-domains "$tmp/config/IamrealAppProduction.entitlements"
+expect "no app domain in the production app's entitlements" "Config/IamrealAppProduction.entitlements: the associated domains are none, not applinks:app.iamreal.tw" IAMREAL_CONFIG_DIR="$tmp/config" CONFIGURATION=Release
 copy_config
 plutil -replace com\\.apple\\.developer\\.associated-domains -json '["applinks:test-app.iamreal.tw","applinks:test.iamreal.tw"]' "$tmp/config/IamrealApp.entitlements"
 expect "a second domain in the test app's entitlements" "Config/IamrealApp.entitlements: the associated domains are [\"applinks:test-app.iamreal.tw\",\"applinks:test.iamreal.tw\"]" IAMREAL_CONFIG_DIR="$tmp/config" CONFIGURATION=TestApp
 copy_config
 plutil -replace com\\.apple\\.developer\\.associated-domains -json '["applinks:app.iamreal.tw"]' "$tmp/config/IamrealApp.entitlements"
-expect "the production site's app domain before launch" "Config/IamrealApp.entitlements: the associated domains are [\"applinks:app.iamreal.tw\"]" IAMREAL_CONFIG_DIR="$tmp/config" CONFIGURATION=Release
+expect "the production site's app domain in the test app's entitlements" "Config/IamrealApp.entitlements: the associated domains are [\"applinks:app.iamreal.tw\"]" IAMREAL_CONFIG_DIR="$tmp/config" CONFIGURATION=TestApp
+copy_config
+plutil -replace com\\.apple\\.developer\\.associated-domains -json '["applinks:test-app.iamreal.tw"]' "$tmp/config/IamrealAppProduction.entitlements"
+expect "the test site's app domain in the production app's entitlements" "Config/IamrealAppProduction.entitlements: the associated domains are [\"applinks:test-app.iamreal.tw\"]" IAMREAL_CONFIG_DIR="$tmp/config" CONFIGURATION=Release
 copy_config
 plutil -replace com\\.apple\\.developer\\.nfc\\.readersession\\.formats -json '["TAG","NDEF"]' "$tmp/config/IamrealAppDev.entitlements"
 expect "NDEF in the development build's entitlements" "com.apple.developer.nfc.readersession.formats is [\"TAG\",\"NDEF\"]" IAMREAL_CONFIG_DIR="$tmp/config"
 copy_config
-plutil -insert aps-environment -string production "$tmp/config/IamrealApp.entitlements"
-expect "another entitlement in the production app's" "Config/IamrealApp.entitlements has the entitlements [ aps-environment " IAMREAL_CONFIG_DIR="$tmp/config" CONFIGURATION=Release
+plutil -insert aps-environment -string production "$tmp/config/IamrealAppProduction.entitlements"
+expect "another entitlement in the production app's" "Config/IamrealAppProduction.entitlements has the entitlements [ aps-environment " IAMREAL_CONFIG_DIR="$tmp/config" CONFIGURATION=Release
 copy_config
 rm "$tmp/config/IamrealAppDev.entitlements"
 expect "no entitlements file for the development build" "no Config/IamrealAppDev.entitlements" IAMREAL_CONFIG_DIR="$tmp/config"
 copy
-expect "a Debug build signed with the production app's entitlements" "the build is signed with Config/IamrealApp.entitlements, not Config/IamrealAppDev.entitlements" CODE_SIGN_ENTITLEMENTS=Config/IamrealApp.entitlements
-expect "a Release build signed with the development build's entitlements" "the build is signed with Config/IamrealAppDev.entitlements, not Config/IamrealApp.entitlements" CODE_SIGN_ENTITLEMENTS=Config/IamrealAppDev.entitlements CONFIGURATION=Release
+expect "a Debug build signed with the production app's entitlements" "the build is signed with Config/IamrealAppProduction.entitlements, not Config/IamrealAppDev.entitlements" CODE_SIGN_ENTITLEMENTS=Config/IamrealAppProduction.entitlements
+expect "a Release build signed with the development build's entitlements" "the build is signed with Config/IamrealAppDev.entitlements, not Config/IamrealAppProduction.entitlements" CODE_SIGN_ENTITLEMENTS=Config/IamrealAppDev.entitlements CONFIGURATION=Release
+expect "a Release build signed with the test app's entitlements" "the build is signed with Config/IamrealApp.entitlements, not Config/IamrealAppProduction.entitlements" CODE_SIGN_ENTITLEMENTS=Config/IamrealApp.entitlements CONFIGURATION=Release
 rm -rf "$tmp/project"
 mkdir "$tmp/project"
-sed 's|CODE_SIGN_ENTITLEMENTS = Config/IamrealAppDev.entitlements;|CODE_SIGN_ENTITLEMENTS = Config/IamrealApp.entitlements;|' "$here/IamrealApp.xcodeproj/project.pbxproj" > "$tmp/project/project.pbxproj"
+sed 's|CODE_SIGN_ENTITLEMENTS = Config/IamrealAppDev.entitlements;|CODE_SIGN_ENTITLEMENTS = Config/IamrealAppProduction.entitlements;|' "$here/IamrealApp.xcodeproj/project.pbxproj" > "$tmp/project/project.pbxproj"
 expect "the project signing Debug with the production app's entitlements" "the project does not sign Debug with Config/IamrealAppDev.entitlements" IAMREAL_PROJECT_FILE="$tmp/project/project.pbxproj"
+sed 's|CODE_SIGN_ENTITLEMENTS = Config/IamrealAppProduction.entitlements;|CODE_SIGN_ENTITLEMENTS = Config/IamrealApp.entitlements;|' "$here/IamrealApp.xcodeproj/project.pbxproj" > "$tmp/project/project.pbxproj"
+expect "the project signing Release with the test app's entitlements" "the project does not sign Debug with Config/IamrealAppDev.entitlements, Release with Config/IamrealAppProduction.entitlements" IAMREAL_PROJECT_FILE="$tmp/project/project.pbxproj"
 # What the app carries: the development build's executable, checked as the production app's.
-expect "the development build's entitlements in a Release build" "the entitlements in the executable: the associated domains are none, not applinks:test-app.iamreal.tw" CONFIGURATION=Release
+expect "the development build's entitlements in a Release build" "the entitlements in the executable: the associated domains are none, not applinks:app.iamreal.tw" CONFIGURATION=Release
 
 exit $failed

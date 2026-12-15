@@ -185,7 +185,7 @@ _Avoid_: 測試版、staging
 _Avoid_: 測試版、beta 版
 
 **正式 app**:
-識別碼 `tw.iamreal.app` 的手機 app。上線前連測試網站，上線起連正式網站（ADR-0036）。
+識別碼 `tw.iamreal.app` 的手機 app。連正式網站（ADR-0036）。
 _Avoid_: 商店的 app、商店的 build（現在有兩個商店的 app）
 
 **測試 app**:

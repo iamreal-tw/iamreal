@@ -13,7 +13,7 @@
 | 證明金鑰網域（`PROVING_KEY_ORIGIN`） | `https://keys.iamreal.tw` | `https://test-keys.iamreal.tw` | 空字串。由本機 Worker 從測試金鑰網域轉送 |
 | 伺服器送的 CSP `connect-src` | `'self' https://data.iamreal.tw https://keys.iamreal.tw` | `'self' https://test-data.iamreal.tw https://test-keys.iamreal.tw` | 使用測試網站的標頭，頁面從同來源讀檔 |
 | 第 7 步的連結（`SITE_DOMAIN`） | `iamreal.tw/p/<短編號>` | `test.iamreal.tw/p/<短編號>` | `iamreal.tw/p/<短編號>`（本機的網址不寫進連結，照正式的） |
-| app 網域的連結（`APP_LINK`）和第 1 步之前的分路頁 | 沒有（`app.iamreal.tw` 上線時才有），過卡從第 1 步開始 | `https://test-app.iamreal.tw/`（ADR-0036、`design/copy/app-domain.md`）：過卡從分路頁開始 | 沒有：兩個 app 連的是測試網站，不是這台電腦（ADR-0036「app 網域跟著連的網站」），過卡從第 1 步開始 |
+| app 網域的連結（`APP_LINK`）和第 1 步之前的分路頁 | `https://app.iamreal.tw/`（ADR-0036、`design/copy/app-domain.md`）：過卡從分路頁開始 | `https://test-app.iamreal.tw/`：過卡從分路頁開始 | 沒有：兩個 app 連的是測試網站，不是這台電腦（ADR-0036「app 網域跟著連的網站」），過卡從第 1 步開始 |
 | 測試的證明紀錄的標示 | 沒有 | 每一頁最上面：`測試的證明紀錄　不定期清空，上次清空：<日期>`（`design/copy/test-site.md`） | 沒有 |
 | 後端 | `worker/` 的正式環境（還沒有） | `worker/` 的測試環境 | `worker/` 的測試環境，跑在本機的 workerd |
 

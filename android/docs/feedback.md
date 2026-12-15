@@ -1,6 +1,6 @@
 ## 意見回饋
 
-設定頁的「提供回饋」和過卡出錯畫面的「回報問題」，都打開 app 裡的表單（[#618](https://github.com/iamreal-tw/iamreal/issues/618)，`design/copy/app.md`「意見回饋」；ADR-0041）。這張表單和網站的意見回饋頁是同一份表單，文字照網頁逐字用（不同的幾處見 `app.md`「意見回饋」），傳送到同一個介面 `POST /api/v1/feedback`（`docs/api/feedback.md`）；傳送到哪個網站，看這個 build 連的是哪一個網站：測試 app、上線前的正式 app 和開發用 build 都傳送到測試網站（[三種 app](three-apps.md)）。
+設定頁的「提供回饋」和過卡出錯畫面的「回報問題」，都打開 app 裡的表單（[#618](https://github.com/iamreal-tw/iamreal/issues/618)，`design/copy/app.md`「意見回饋」；ADR-0041）。這張表單和網站的意見回饋頁是同一份表單，文字照網頁逐字用（不同的幾處見 `app.md`「意見回饋」），傳送到同一個介面 `POST /api/v1/feedback`（`docs/api/feedback.md`）；傳送到哪個網站，看這個 build 連的是哪一個網站：正式 app 傳送到正式網站，測試 app 和開發用 build 傳送到測試網站（[三種 app](three-apps.md)）。
 
 - **每次打開都是空的表單**（`ui/Feedback.kt` 的 `FeedbackModel`）：表單的內容只在 app 的記憶體裡，不寫進手機的儲存空間；按「返回」關掉表單時就清空。從過卡出錯的畫面打開時，畫面上的請求編號先填在內文的第一行，下面空一行，表單說明的後面多一句，說明這個編號代表什麼；請求編號是 1 到 64 個 0–9、a–f 的字元時才填入。按頁首的「返回」回到打開它的畫面，出錯的那一步原樣還在
 - **送出的資料只有表單上的內容和裝置的欄位**（`feedback/Feedback.kt`）：內文、選填的 email、截圖，和自動帶上的 `client`（`android`）、`app_version`、`os_version`、`model`，加上使用統計不帶的 build 號碼（`app_build`，`versionCode`；`docs/api/feedback.md`「A build number」）。前四欄的值和使用統計送出的相同（`spec/counts.md`），由核心照使用統計的同一套規則檢查（`idc_feedback_device`，和 iOS 同一份；build 號碼是 1 到 7 位數字），不合格式的那一欄不送出（開發用 build 的版本 `dev` 就不送出，它的 build 號碼 2,000,000 照樣送出）。請求不帶過卡裝置編號、嘗試編號；請求編號只在使用者留著的內文裡。表單上不列出裝置的欄位；送出哪些欄位，寫在隱私權說明的「送回饋時，誰會看到我提供的資料？」（[#634](https://github.com/iamreal-tw/iamreal/issues/634)）

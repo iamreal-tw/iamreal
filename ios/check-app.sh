@@ -14,12 +14,13 @@
 #   the production app's below 1,000,000, the test app's from 1,000,000 to
 #   below 2,000,000, the development build's 2,000,000; the test app and the
 #   development build always talk to the test site, and the production app
-#   does until launch: the addresses of the test site in its executable and
-#   not the ones of the production site;
-# - its entitlements are that app's (#532): TAG to read a card, and the
-#   test site's app domain, test-app.iamreal.tw, for the production app and
-#   the test app and none for the development build: the file the
-#   configuration signs with, and what the app carries when it carries any;
+#   to the production site: the addresses of its site in its executable and
+#   none of the other site's;
+# - its entitlements are that app's (#532): TAG to read a card, and the app
+#   domain of its site, app.iamreal.tw for the production app,
+#   test-app.iamreal.tw for the test app and none for the development
+#   build: the file the configuration signs with, and what the app carries
+#   when it carries any;
 # - only FaceLink.swift can receive an opening URL (#1050), and the app
 #   registers no URL scheme of its own (#92);
 # - iPhone only;
@@ -54,8 +55,8 @@
 # IAMREAL_CONFIG_DIR replace the sources, the tests' sources, the project
 # file and the directory of .xcconfig files it reads: check-app-test.sh
 # uses them. Xcode hands it CONFIGURATION and IAMREAL_ENVIRONMENT; run by
-# hand without them, it takes the app for a Debug build of the test
-# environment.
+# hand without them, it takes the app for a Debug build and the environment
+# for the one of its configuration.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -66,8 +67,6 @@ sources=${IAMREAL_APP_SOURCES:-$here/App}
 tests=${IAMREAL_TEST_SOURCES:-$here/Tests}
 project=${IAMREAL_PROJECT_FILE:-$here/IamrealApp.xcodeproj/project.pbxproj}
 config=${IAMREAL_CONFIG_DIR:-$here/Config}
-# The test site's app domain (ADR-0036, #527).
-app_domain=test-app.iamreal.tw
 problems=0
 tmp_entitlements=$(mktemp)
 trap 'rm -f "$tmp_entitlements"' EXIT
@@ -99,10 +98,10 @@ executable_has() {
 # configuration to this script; run by hand, it goes by Debug, which is what
 # the tests run in.
 case ${CONFIGURATION-Debug} in
-  Debug) want=tw.iamreal.app.dev build="開發用 build" lowest=2000000 highest=2000000 entitlements=IamrealAppDev.entitlements domains= ;;
-  Release) want=tw.iamreal.app build="正式 app" lowest=1 highest=999999 entitlements=IamrealApp.entitlements domains=applinks:$app_domain ;;
-  TestApp) want=tw.iamreal.app.test build="測試 app" lowest=1000000 highest=1999999 entitlements=IamrealApp.entitlements domains=applinks:$app_domain ;;
-  *) want= build= lowest= highest= entitlements= domains= ; problem "the configuration is $CONFIGURATION, not Debug (the development build), Release (the production app) or TestApp (the test app)" ;;
+  Debug) want=tw.iamreal.app.dev build="開發用 build" lowest=2000000 highest=2000000 entitlements=IamrealAppDev.entitlements domains= environment=IAMREAL_ENV_TEST ;;
+  Release) want=tw.iamreal.app build="正式 app" lowest=1 highest=999999 entitlements=IamrealAppProduction.entitlements domains=applinks:app.iamreal.tw environment=IAMREAL_ENV_PRODUCTION ;;
+  TestApp) want=tw.iamreal.app.test build="測試 app" lowest=1000000 highest=1999999 entitlements=IamrealApp.entitlements domains=applinks:test-app.iamreal.tw environment=IAMREAL_ENV_TEST ;;
+  *) want= build= lowest= highest= entitlements= domains= environment= ; problem "the configuration is $CONFIGURATION, not Debug (the development build), Release (the production app) or TestApp (the test app)" ;;
 esac
 identifier=$(plist CFBundleIdentifier)
 if [ -n "$want" ] && [ "$identifier" != "$want" ]; then
@@ -136,27 +135,36 @@ if [ -n "$build" ]; then
   fi
 fi
 # The test app and the development build always talk to the test site, and
-# the production app does until launch (ADR-0036). On launch day the
-# production app is given the production site's addresses here, and the
-# other two keep these.
+# the production app to the production site (ADR-0036): the executable has
+# the addresses of its site and none of the other's, the test site's app
+# domain among them.
 # Xcode hands the build settings to this script: the environment of Config/.
-if [ "${IAMREAL_ENVIRONMENT-IAMREAL_ENV_TEST}" != IAMREAL_ENV_TEST ]; then
-  problem "the environment is $IAMREAL_ENVIRONMENT, not IAMREAL_ENV_TEST"
-fi
-for address in https://test.iamreal.tw https://test-data.iamreal.tw; do
-  executable_has "$address" || problem "the executable does not have the address $address"
-done
-for address in https://iamreal.tw https://data.iamreal.tw; do
-  if executable_has "$address"; then
-    problem "the executable has the address of the production site, $address"
+if [ -n "$environment" ]; then
+  if [ "${IAMREAL_ENVIRONMENT-$environment}" != "$environment" ]; then
+    problem "the environment is $IAMREAL_ENVIRONMENT, not $environment, the one of the $build"
   fi
-done
+  production_site="https://iamreal.tw https://data.iamreal.tw"
+  test_site="https://test.iamreal.tw https://test-data.iamreal.tw test-app.iamreal.tw"
+  if [ "$environment" = IAMREAL_ENV_PRODUCTION ]; then
+    own="$production_site" other="$test_site" other_name="test site"
+  else
+    own="https://test.iamreal.tw https://test-data.iamreal.tw" other="$production_site" other_name="production site"
+  fi
+  for address in $own; do
+    executable_has "$address" || problem "the executable does not have the address $address"
+  done
+  for address in $other; do
+    if executable_has "$address"; then
+      problem "the executable has the address of the $other_name, $address"
+    fi
+  done
+fi
 
 # The entitlements (#532): reading a card's TAG, and the app domain of the
 # site the app talks to (ADR-0036, "app 網域跟著連的網站"), so that a link
 # to any address of it opens the production app or the test app; the
-# development build declares no domain. On launch day the production app
-# is given app.iamreal.tw here and an entitlements file of its own.
+# development build declares no domain. The production app and the test
+# app each have an entitlements file of their own.
 # The file is the configuration's: the one the project file names for it
 # (CODE_SIGN_ENTITLEMENTS) and Xcode signs with, and, for the production
 # app and the test app, the one the upload workflows sign the unsigned
@@ -198,13 +206,14 @@ if [ -n "$entitlements" ]; then
     check_entitlements "$tmp_entitlements" "the entitlements of the app's signature"
   fi
 fi
-# The project file names the development build's file once (Debug) and the
-# other once for each of the other two (Release, TestApp), in the app's
-# target; the tests' target and Config/ name none.
+# The project file names each app's file once, for its configuration (Debug,
+# Release, TestApp), in the app's target; the tests' target and Config/ name
+# none.
 signed_with=$(grep -h -E 'CODE_SIGN_ENTITLEMENTS' "$project" "$config"/*.xcconfig | tr -d '\t' | sort | uniq -c | tr -s ' ' | sed 's/^ //')
-want_signed='2 CODE_SIGN_ENTITLEMENTS = Config/IamrealApp.entitlements;
-1 CODE_SIGN_ENTITLEMENTS = Config/IamrealAppDev.entitlements;'
-[ "$signed_with" = "$want_signed" ] || problem "the project does not sign Debug with Config/IamrealAppDev.entitlements and Release and TestApp with Config/IamrealApp.entitlements: $signed_with"
+want_signed='1 CODE_SIGN_ENTITLEMENTS = Config/IamrealApp.entitlements;
+1 CODE_SIGN_ENTITLEMENTS = Config/IamrealAppDev.entitlements;
+1 CODE_SIGN_ENTITLEMENTS = Config/IamrealAppProduction.entitlements;'
+[ "$signed_with" = "$want_signed" ] || problem "the project does not sign Debug with Config/IamrealAppDev.entitlements, Release with Config/IamrealAppProduction.entitlements and TestApp with Config/IamrealApp.entitlements: $signed_with"
 
 # The library of the tests, in a Debug build for the simulator only: its
 # function, and the bytes device-core/ marks that library with. Xcode hands
