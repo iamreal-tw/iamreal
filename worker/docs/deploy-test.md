@@ -57,7 +57,7 @@ Worker 上傳步驟使用 `test` environment 的 `CLOUDFLARE_API_TOKEN_TEST` 和
 
 **漏通知、單站失敗或被覆蓋。** 等下一個完整驗證成功的通知，或由有權限者執行 `gh workflow run deploy-verified-test.yml --ref main`。不接受指定 SHA，不重跑舊輪，不設排程。每次都重查最新有效版本，從頭建置和上傳兩站，即使同版也能修復單站失敗或人工覆蓋。任一步驟失敗或無法確認生效版本，當輪不得放行。查兩站的工作和收據定位失敗點，修正原因後再觸發。不自動回退資料。要暫停推進時先停用配對入口。
 
-**指定版本的驗證。** [正式網站部署前](#部署正式網站)，要再次確認指定 S 的正式資格與兩站部署證據。驗證首輪確定失敗時，才可依[人工再驗規則](../../.github/docs/verified-checklist.md#失敗後如何再驗)重新完整跑一次。若 S 的驗證證據缺失或相互矛盾，停止部署。
+**指定版本的驗證。** [正式網站部署前](#部署正式網站)，`tested` 工作再次確認指定 S 的正式資格與兩站部署證據。驗證首輪確定失敗時，才可依[人工再驗規則](../../.github/docs/verified-checklist.md#失敗後如何再驗)重新完整跑一次。若 S 的驗證證據缺失或相互矛盾，停止部署。
 
 ### 證明金鑰的儲存桶憑證
 
@@ -99,7 +99,11 @@ R2 憑證的範圍最小到一個桶。金鑰桶與 `DATA` 分開，讓部署的
 
 在 GitHub 的 `production` environment 設定維護者核准，只允許 `v*` 的標籤部署。把正式 Worker 的權杖放在該 environment 的 `CLOUDFLARE_API_TOKEN`，並確認它能上傳正式 Worker 與推送 Container 映像。前一節的一組 R2 憑證只限 `iamreal-keys`。第一次核准正式 Container 部署前，維護者電腦上的測試權杖 `iamreal-test-local` 不帶共用帳號的 `Containers Edit`；GitHub 上的 `iamreal-test-ci` 在過渡期保留（ADR-0029「金鑰分層」、#1352）。
 
-1. 維護者推送指向 S 的日期版號標籤（`vYYYY.MM.DD` 或 `vYYYY.MM.DD.N`）。`tested` 工作在建置前到 `main` 上成功的[配對部署](#兩站的部署紀錄)找名稱為 `Pair <S> …` 且成功的工作，只查 S 的提交時間起 7 天內建立的執行（退回舊標籤時也找得到），找不到就停下。其餘由維護者逐項核對：S 的完整驗證仍有效，且沒有待查的故障。任一項過期、缺漏、矛盾或查不到就停下，由維護者安排補驗 S，必要時重新部署並核對兩站。正式上傳工作使用 `production` environment，須由維護者核准。要重跑時選 **Re-run all jobs**：成品名稱帶執行次數，只重跑失敗的工作會找不到 `build` 的成品。
+1. 維護者推送指向 S 的日期版號標籤（`vYYYY.MM.DD` 或 `vYYYY.MM.DD.N`）。`tested` 工作在建置前取出 S 和 `main` 的完整歷史，用唯讀的 [`production_evidence.py`](../../.github/workflows/production_evidence.py) 依序查：
+   - S 在 `main` 的第一父系上、在配對入口啟用之後，且 S 的[完整驗證](../../.github/docs/verified-checklist.md#唯讀回查)現在仍然成功。`main` 已前進到 T 不影響結果，只查 S 自己的驗證。
+   - 在 S 的提交時間起 7 天內建立的[配對部署](#兩站的部署紀錄)執行裡（退回舊標籤時也找得到），找 S 最新的一筆 `Pair <S> <後端版本 ID> <後台版本 ID>`。它和整輪都要成功，而且整輪沒有重跑過。之後 S 又有一筆配對失敗、還在跑或被重跑，就停下，等 S 重新配對成功。7 天後才建立的配對不讀，既不算證據也不會擋。哪些執行算數，見程式和 [`test/test-deploy-succeeded.test.ts`](../test/test-deploy-succeeded.test.ts)。
+
+   任一項不符、查詢失敗或缺頁就停下，日誌寫出原因代碼。標籤指到這項查證（#1607）合併之前的提交時，跑的是那個提交裡較舊的查證，S 的完整驗證要由維護者自己核對。由維護者安排補驗 S，必要時重新部署並核對兩站。通過時，執行摘要列出 S、驗證和配對的執行、兩站的版本 ID 和查證時間 `checked_at`，維護者核准前照著回查。查證只在 `tested` 做一次：核准時離 `checked_at` 已久，或之後 S 有新的驗證或配對紀錄，就選 **Re-run all jobs** 重新查證。正式上傳工作使用 `production` environment，須由維護者核准。要重跑時選 **Re-run all jobs**：成品名稱帶執行次數，只重跑失敗的工作會找不到 `build` 的成品。
 2. 在無部署憑證的 `build` 工作，以 Vite `production` mode 建置過卡頁面，生成正式的 Static Assets `_headers`（`siteHeaders("production")`）。部署前驗證頁面使用正式資料網域和金鑰網域，CSP 的 `connect-src` 包含 `https://data.iamreal.tw` 和 `https://keys.iamreal.tw`。
 3. 同一個建置工作從原始碼重建金鑰，執行 `node --experimental-strip-types worker/scripts/proving-keys.ts pack <重建目錄> <輸出目錄>`，把兩個 gzip 和 `gzip.sha256` 交給同一次執行的上傳工作。
 4. 正式工作核准後，僅在發布金鑰步驟讀取該環境的 R2 憑證與帳號編號，執行 `node --experimental-strip-types worker/scripts/proving-keys.ts upload production <封裝目錄>`。
