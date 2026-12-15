@@ -123,7 +123,16 @@ function batchUpload(form) {
     }
   }
 
+  // Uploads can finish while the desk is showing the guidelines. Refresh
+  // the wall once its own address is current again.
+  function readingGuidelines() {
+    if (location.pathname !== "/guidelines") return false;
+    window.addEventListener("studio:desk-resume", updateWall, { once: true });
+    return true;
+  }
+
   async function updateWall() {
+    if (readingGuidelines()) return;
     const address = new URL(location.href);
     const filter = address.searchParams.get("state");
     if (filter && filter !== "all" && filter !== "draft") address.searchParams.set("state", "draft");
@@ -131,6 +140,7 @@ function batchUpload(form) {
       const response = await request(address, { redirect: "error" });
       if (!response.ok) throw new Error();
       const wall = new DOMParser().parseFromString(await response.text(), "text/html");
+      if (readingGuidelines()) return;
       const works = wall.querySelector("#wall-works");
       if (!works) throw new Error();
       document.querySelector("#wall-works").replaceWith(works);

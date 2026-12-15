@@ -9,6 +9,7 @@ import { Html, html } from "../../worker/src/pages/html.ts";
 import { LOGO } from "../../worker/src/pages/logo.ts";
 import type { Account, Signup, ThreadsRegistration } from "./account.ts";
 import { BackToAccount, CONTACT_NOTICE, ChangeThreadsBody, CodePanel, CompleteThreadsPanel, LoginPanel, RegistrationPanel, SignupPanel, accountProblem as problemPiece, piece } from "./account-forms.tsx";
+import { GUIDELINES_CONTENT, GUIDELINES_TITLE } from "./guidelines.ts";
 import type { StudioSetting } from "./setting.ts";
 
 /** What a form may say above itself (design/copy/studio.md, "錯誤訊息"). */
@@ -48,8 +49,8 @@ export const HOME_MARK = html`<a class="home-mark" href="/" aria-label="${HOME_W
 
 /** A whole page: the bar or the desk navigation, then `body`. The pages of a designer's works (work-pages.ts) are made with it too. */
 export function page(setting: StudioSetting, title: string, body: Html, {
-  desk, indexable = false, workspace = false, editor = false, copyRegistration = false, entry = false, trial = false, trialFrom,
-}: { desk?: Html; indexable?: boolean; workspace?: boolean; editor?: boolean; copyRegistration?: boolean; entry?: boolean; trial?: boolean; trialFrom?: TrialOrigin } = {}): string {
+  desk, reading = false, indexable = false, workspace = false, editor = false, copyRegistration = false, entry = false, trial = false, trialFrom,
+}: { desk?: Html; reading?: boolean; indexable?: boolean; workspace?: boolean; editor?: boolean; copyRegistration?: boolean; entry?: boolean; trial?: boolean; trialFrom?: TrialOrigin } = {}): string {
   return html`<!doctype html>
 <html lang="zh-Hant-TW">
 <head>
@@ -59,6 +60,7 @@ ${indexable ? NOTHING : html`<meta name="robots" content="noindex">`}
 <title>${title}｜島民證明設計師後台</title>
 <link rel="stylesheet" href="/studio.css">
 ${trial ? html`<link rel="stylesheet" href="/trial.css"><script src="/trial.js" defer></script>` : NOTHING}
+${desk ? html`<script src="/desk.js" defer></script>` : NOTHING}
 ${editor ? html`<script src="/editor.js" defer></script>` : NOTHING}
 ${copyRegistration ? html`<script src="/copy-registration.js" defer></script>` : NOTHING}
 </head>
@@ -66,8 +68,16 @@ ${copyRegistration ? html`<script src="/copy-registration.js" defer></script>` :
 ${desk ? NOTHING : html`<header class="bar"><div class="bar-in">${HOME_LINK} <span class="host">${setting.host}</span> <nav>${GUIDELINES_LINK}${trialFrom ? html`　<a id="trial-entry" href="/trial#${trialFrom}">試作卡面</a>` : NOTHING}</nav></div></header>`}
 <main${desk ? html` class="desk"` : workspace ? html` class="studio-workspace"` : entry ? html` class="studio-entry"` : NOTHING}>
 ${desk ?? NOTHING}
-${workspace || entry ? NOTHING : html`<h1>${title}</h1>`}
+${desk ? html`<div class="${reading ? "desk-guidelines" : "desk-content"}">
+<h1 tabindex="-1">${title}</h1>
 ${body}
+</div>
+${reading ? NOTHING : html`<template id="desk-guidelines"><div class="desk-guidelines">
+<h1 tabindex="-1">${GUIDELINES_TITLE}</h1>
+${GUIDELINES_CONTENT}
+</div></template>`}`
+  : html`${workspace || entry ? NOTHING : html`<h1>${title}</h1>`}
+${body}`}
 </main>
 </body>
 </html>

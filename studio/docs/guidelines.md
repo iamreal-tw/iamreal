@@ -14,7 +14,9 @@ node --experimental-strip-types --test --test-concurrency=1 test/studio.test.ts
 
 ## 搜尋引擎收錄
 
-只有正式網站（`studio.iamreal.tw`）成功回傳的 `GET /guidelines` 省略 `X-Robots-Tag: noindex` 和頁面的 `noindex` meta，測試網站仍送出兩種 `noindex`。
+只有正式網站（`studio.iamreal.tw`）回傳的公開規範省略 `X-Robots-Tag: noindex` 和頁面的 `noindex` meta。設計師登入後的規範頁和測試網站仍送出兩種 `noindex`。
+
+後台用原頁面內的 HTML 範本顯示規範，開啟時只請求同源例圖，作品區的表單可以繼續執行。瀏覽器用分頁的 `sessionStorage` 記住規範的垂直捲動位置。從章節網址直接進入時，以網址的錨點為準。
 
 ## 審核時引用規範
 
