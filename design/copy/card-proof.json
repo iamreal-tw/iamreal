@@ -37,13 +37,6 @@
     "paused_unknown": "目前暫停取得和更新島民證明。",
     "busy": "現在人太多，請稍後再來。"
   },
-  "early_access": {
-    "title": "輸入邀請碼",
-    "lead": "正式開放之前，取得和更新島民證明需要邀請碼。",
-    "label": "邀請碼",
-    "next": "下一步",
-    "refused": "這個邀請碼不正確或已經停用，請確認後再輸入一次。"
-  },
   "choose": {
     "mobile_title": "請改用 app 或電腦",
     "mobile_reader_title": "請改用電腦",

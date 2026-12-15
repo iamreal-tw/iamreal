@@ -29,9 +29,7 @@
 //    clock shows that time. The tests move it to the next day between card
 //    proofs, as the back end writes at most 3 records of a card a day. And `PUT /__app-test/paused` controls
 //    `CARD_PROOFS_PAUSED` with `true`, `proof_untrusted` or `false`
-//    (worker/docs/pause-and-resume.md), for the tests of the pause screens. And `PUT /__app-test/early-access`
-//    sets `EARLY_ACCESS_CODES` to the body, codes separated by commas, the empty body turning it off
-//    (worker/docs/early-access.md); the two are kept apart. And `PUT /__app-test/crl`
+//    (worker/docs/pause-and-resume.md), for the tests of the pause screens. And `PUT /__app-test/crl`
 //    (`G2` or `G3`): the fake MOICA publishes that issuer's next CRL (the
 //    next CRL number, dated the latest time the Worker's clock was set to,
 //    the same cards), and the schedule mirrors it before the answer, for the
@@ -235,9 +233,6 @@ const bodyOf = async (req: IncomingMessage): Promise<string> => {
  * tests set the clock back to the same time again and again, so that all of their starts are in one minute.
  */
 const SETTINGS = { FACE_PERMIT_KEY: "5a".repeat(32), CARD_PROOF_STARTS_PER_MINUTE: "1000" };
-/** What the tests switched on (`paused`, `early-access`), each kept while the other changes. */
-let switches: { CARD_PROOFS_PAUSED?: string; EARLY_ACCESS_CODES?: string } = {};
-const settingsNow = () => ({ ...SETTINGS, ...Object.fromEntries(Object.entries(switches).filter(([, v]) => v !== undefined)) });
 /** The tests' own paths (3.), each taking PUT: what it does with the body, and the status to answer with (no body). */
 const APP_TEST: Readonly<Record<string, (body: string) => Promise<number>>> = {
   "/__app-test/clock": async (body) => {
@@ -258,14 +253,7 @@ const APP_TEST: Readonly<Record<string, (body: string) => Promise<number>>> = {
   },
   "/__app-test/paused": async (body) => {
     if (body !== "true" && body !== "false" && body !== "proof_untrusted") return 400;
-    switches = { ...switches, CARD_PROOFS_PAUSED: body === "false" ? undefined : body };
-    await worker.setSettings(settingsNow());
-    return 204;
-  },
-  // The early-access codes (worker/docs/early-access.md), separated by commas; the empty body turns it off.
-  "/__app-test/early-access": async (body) => {
-    switches = { ...switches, EARLY_ACCESS_CODES: body === "" ? undefined : body };
-    await worker.setSettings(settingsNow());
+    await worker.setSettings(body === "false" ? SETTINGS : { ...SETTINGS, CARD_PROOFS_PAUSED: body });
     return 204;
   },
   "/__app-test/face": async (body) => {

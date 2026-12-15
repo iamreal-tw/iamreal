@@ -110,19 +110,6 @@
   requires of the value is under "Reading the request" (`records`) and holds
   for `card-state` too: exactly the keys listed, each once, spelled as
   shown.
-- **Early access** (#1759). While the maintainer has set early-access
-  codes (`config` answers `early_access: true`), the two requests that
-  start and submit a card proof, `POST /api/v1/challenges` and
-  `POST /api/v1/records`, carry the header `Early-Access-Code` with one of
-  them. A request without one of the codes is answered `403`
-  `early_access`, after the per-network limit and before anything else:
-  its body is not read, the proof log is not asked, and nothing is written
-  to the connection log. The server compares the code, letter case
-  included, in constant time, and never keeps or logs it. The device asks
-  the cardholder for the code before the card is read, sends it with those
-  two requests, and on `early_access` asks for it again. While
-  `early_access` is `false` the header is not needed and is ignored. Other
-  endpoints never need it.
 - Besides the codes listed per endpoint: `404` `not_found` for a path that
   is no endpoint; `405` `method_not_allowed` for an endpoint asked with
   another method, with the header `Allow` naming the one it takes; `500`
