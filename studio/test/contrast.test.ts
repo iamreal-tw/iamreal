@@ -75,6 +75,18 @@ test("3:1 passes in all twelve cells and only the summary is initially visible",
   assert.doesNotMatch(result, /<button/);
 });
 
+test("saving an appearance returns the five summaries after measuring an older draft", () => {
+  const [passed, failed] = block("studio.md", "組合的對比");
+  const work = draft();
+  const pass = work.contrasts;
+  const fail = draft(2.999).contrasts;
+  const saved = savedSettings({ ...work, appearanceContrasts: { none: pass, light: pass, standard: pass, deep: pass, ink: fail } }, []);
+  assert.deepEqual(saved.appearances, {
+    none: passed!.replace("N", "3.00"), light: passed!.replace("N", "3.00"),
+    standard: passed!.replace("N", "3.00"), deep: passed!.replace("N", "3.00"), ink: failed!.replace("N", "2.99"),
+  });
+});
+
 test("a failure on the long account alone identifies its block and offers the recommended passing alternative", () => {
   const copy = block("studio-contrast.md", "固定帳號的對比");
   const work = draft(2.999);
