@@ -82,7 +82,7 @@ function boldFirst(text: string, links: Readonly<Record<string, string>>): React
  * The paragraphs of a section: a paragraph whose lines all start with · is items of a list, and lists that follow one another
  * are one list; another paragraph's lines are lines of one paragraph.
  */
-function Body({ paragraphs, links = {}, boldPoints = false, boldFrom }: Omit<Section, "heading" | "id">): ReactNode {
+function Body({ paragraphs, links = {}, boldPoints = false, boldFrom }: Omit<Section, "heading" | "id" | "testLogParagraphs">): ReactNode {
   const out: ReactNode[] = [];
   let items: ReactNode[] = [];
   let bold = boldPoints;
@@ -111,7 +111,7 @@ function Body({ paragraphs, links = {}, boldPoints = false, boldFrom }: Omit<Sec
   return out;
 }
 
-/** The statement, on a test log's site (`testLog`) or the production site: section 1 names the site's own data and studio. */
+/** The statement, on a test log's site (`testLog`) or the production site: section 1 names the sites it also covers, and section 14 has a point of the test site's. */
 export async function privacyPage(testLog: boolean): Promise<Document> {
   const content = await fromReact(
     <>
@@ -123,7 +123,7 @@ export async function privacyPage(testLog: boolean): Promise<Document> {
       {SECTIONS.map((s) =>
         <section key={s.heading} className="part">
           <h2 id={s.id}>{s.heading}</h2>
-          <Body {...s} />
+          <Body {...s} paragraphs={testLog ? [...s.paragraphs, ...(s.testLogParagraphs ?? [])] : s.paragraphs} />
         </section>)}
     </>,
   );

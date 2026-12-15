@@ -40,16 +40,23 @@ test.iamreal.tw/p/7K2Q9FM4XD
 https://test-studio.iamreal.tw/signup
 ```
 
-## 隱私權說明的第一段
+## 隱私權說明
 
-隱私權說明第一段的最後一句（`privacy/01-opening.md`），測試網站上寫測試站的網址：
+正式網站的隱私權說明不提測試網站（ADR-0028）。測試網站上有兩處不同，其餘的字和 `privacy/` 相同。
+
+第一段的最後一句（`privacy/01-opening.md`）寫測試網站的網址：
 
 ```
-本說明也適用於 test-data.iamreal.tw 和設計師後台的測試站 test-studio.iamreal.tw。
+本說明也適用於測試網站 test.iamreal.tw、test-data.iamreal.tw 和設計師後台的測試站 test-studio.iamreal.tw。
 ```
 
-- 測試網站的這一頁本身就在 `test.iamreal.tw`，所以不另外寫
-- 其餘的字和 `privacy/01-opening.md` 相同
+「保存期限」（`privacy/14-retention.md`）最後多一條：
+
+```
+· 測試網站的證明紀錄會不定期清空。其他人已下載保存的紀錄無法收回。測試網站保留舊的卡面選擇及未清除的換卡面許可資料，這些資料不再使用。
+```
+
+依據：[清空測試的證明紀錄](../../worker/docs/clear-test-proof-log.md#清空測試的證明紀錄)。
 
 ## 一天最多過卡幾次
 

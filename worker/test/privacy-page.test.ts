@@ -45,16 +45,24 @@ const lines = (n: number): string[] => codeBlocks(section(n))[0]!.flatMap((l) =>
 const ALSO_APPLIES_SENTENCE = /本說明也適用於[^。]*。/;
 
 /**
- * The lines of section `n` on a test log's site: section 1's last sentence of its first paragraph is
- * design/copy/test-site.md's (隱私權說明的第一段); everything else as the copy writes it.
+ * The lines of section `n` on a test log's site (design/copy/test-site.md, 隱私權說明): section 1's last sentence
+ * of its first paragraph is test-site.md's first block, and section 14 ends with its second block, one more point;
+ * everything else as the copy writes it.
  */
 function testSiteLines(n: number): string[] {
-  if (n !== 1) return lines(n);
-  const test = block("test-site.md", "隱私權說明的第一段");
-  assert.equal(test.length, 1);
-  assert.match(test[0]!, ALSO_APPLIES_SENTENCE);
-  assert.equal(lines(1).filter((l) => ALSO_APPLIES_SENTENCE.test(l)).length, 1, "01-opening.md has the sentence once");
-  return lines(1).map((l) => l.replace(ALSO_APPLIES_SENTENCE, test[0]!));
+  if (n === 1) {
+    const test = block("test-site.md", "隱私權說明", 0);
+    assert.equal(test.length, 1);
+    assert.match(test[0]!, ALSO_APPLIES_SENTENCE);
+    assert.equal(lines(1).filter((l) => ALSO_APPLIES_SENTENCE.test(l)).length, 1, "01-opening.md has the sentence once");
+    return lines(1).map((l) => l.replace(ALSO_APPLIES_SENTENCE, test[0]!));
+  }
+  if (n === 14) {
+    const more = block("test-site.md", "隱私權說明", 1);
+    assert.ok(more.length > 0 && more.every((l) => l.startsWith("· ")), "test-site.md's second block is points");
+    return [...lines(14), "", ...more];
+  }
+  return lines(n);
 }
 
 /** A section's paragraphs that are points (· ), each without its · . */
@@ -100,21 +108,23 @@ describe("the privacy statement", () => {
     assert.equal(squash(visibleText(main)), squash(want.join("")), "the statement's text is exactly the copy's");
   });
 
-  test("section 1 names the site's own data and studio: test-site.md's sentence on a test log's site, 01-opening.md's on the production site, no test site's address there", async () => {
-    const opening = async (): Promise<string> => {
+  test("test-site.md's two differences on a test log's site; the copy's sixteen sections as they are on the production site, which names no test site", async () => {
+    const statement = async (): Promise<string> => {
       // Not getPage: its headers are a test log's site's.
       const res = await worker.fetch("/privacy");
       assert.equal(res.status, 200);
       const page = await res.text();
-      return squash(visibleText(page.slice(page.indexOf("<main>"), page.indexOf('<section class="part">'))));
+      return squash(visibleText(page.slice(page.indexOf("<main>"), page.indexOf("</main>"))));
     };
+    const want = (linesOf: (n: number) => string[]): string =>
+      squash(sections().flatMap((x) => [...(x.n === 1 ? [] : [x.heading]), ...copyLines(linesOf(x.n))]).join(""));
     await pagesWorld(worker, "2026-11-18", []);
-    assert.equal(await opening(), squash(copyLines(testSiteLines(1)).join("")));
+    assert.equal(await statement(), want(testSiteLines));
     await pagesWorld(worker, "2026-11-18", [], { kind: "production" });
     try {
-      const production = await opening();
-      assert.equal(production, squash(copyLines(lines(1)).join("")));
-      assert.doesNotMatch(production, /test[.-]/, "the production site's statement names no test site");
+      const production = await statement();
+      assert.equal(production, want(lines));
+      assert.doesNotMatch(production, /test[.-]|測試/, "the production site's statement names no test site");
     } finally {
       // The other tests' world: a test log's site (getPage).
       await pagesWorld(worker, "2026-11-18", []);
@@ -135,7 +145,7 @@ describe("the privacy statement", () => {
     assert.equal(parts.length, 16, "the opening, then fifteen sections");
     for (const [i, part] of parts.entries()) {
       const n = i + 1;
-      const paragraphs = lines(n).join("\n").split("\n\n").map((p) => p.split("\n"));
+      const paragraphs = testSiteLines(n).join("\n").split("\n\n").map((p) => p.split("\n"));
       const points = paragraphs.filter((p) => p.every((l) => l.startsWith("· "))).flat().length;
       // Section 1's first paragraph is the title, an <h1>.
       const others = paragraphs.filter((p) => !p.every((l) => l.startsWith("· "))).length - (n === 1 ? 1 : 0);
