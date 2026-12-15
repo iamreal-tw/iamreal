@@ -16,9 +16,6 @@ const design = fileURLToPath(new URL("../../design/", import.meta.url));
 const { widthPx, heightPx } = contract.linkPreview;
 const embed = (file: string) => readFileSync(join(design, file)).toString("base64");
 
-// Match the detail shown beside comments on the left and the whole
-// thumbnail from the end of the home page on the right.
-const { card, smallCard: { cropUnits: crop } } = contract;
 
 export function previewPage(): string {
   const first = "在 Threads 上";
@@ -46,13 +43,9 @@ body {margin:0}
 .words {position:absolute; width:100%; text-align:center; top:260px; font-size:84px; line-height:1.34; letter-spacing:-.01em}
 .proof-card {position:absolute; left:946px; top:152px; width:350px; rotate:-9deg}
 .proof-card:first-child {left:-98px; top:259px; rotate:8deg}
-.proof-card:first-child .face {
-  width:${100 * card.widthUnits / crop.width}%; height:${100 * card.heightUnits / crop.height}%;
-  left:-${100 * crop.x / crop.width}%; top:-${100 * crop.y / crop.height}%;
-}
 </style>
 <body><div class="preview">
-${pictureFrame("data:image/png;base64," + embed("faces/lily.png"), "dark")}
+${pictureFrame("data:image/png;base64," + embed("faces/p-bear-face.png"), "light")}
 <div class="brand">${LOGO}${CARD_NAME}<span class="host">${host}</span></div>
 <div class="words">${first}<br>${second}</div>
 ${pictureFrame("data:image/png;base64," + embed("faces/p-magpie.png"), "light")}
