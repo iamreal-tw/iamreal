@@ -17,7 +17,7 @@ import { faceOf } from "./picture.ts";
 import type { StudioSetting } from "./setting.ts";
 import {
   FILTERS, type Filter, PHONE_NOTE, type WallStatus, type WorkProblem, filterOf, hasNewPictureForm, hasReturn, listingState,
-  notYetListedCount, problemOf, returnedReason, wallQuery, wallState,
+  notYetListedCount, problemOf, shortReturnReason, wallQuery, wallState,
 } from "./work-pages.ts";
 import { UploadForm, markedPreview, nameOf } from "./work-editor.tsx";
 import { WORKS_MOST, type Work, mayDelete } from "./work.ts";
@@ -64,7 +64,7 @@ const wallPreview = (work: Work, lazy: boolean) => raw(markedPreview(proofCard(c
 }), "live-card"));
 
 /** Each work's card, name, state and available action. */
-function Wall({ works, statuses, filter }: { works: readonly Work[]; statuses: ReadonlyMap<string, WallStatus>; filter: Filter }) {
+function Wall({ works, statuses, filter, submitted }: { works: readonly Work[]; statuses: ReadonlyMap<string, WallStatus>; filter: Filter; submitted?: Work }) {
   return <ul className="works">
     {works.map((work, index) => {
       return <li key={work.id}>
@@ -72,8 +72,9 @@ function Wall({ works, statuses, filter }: { works: readonly Work[]; statuses: R
           <div aria-hidden="true">{wallPreview(work, index >= 6)}</div>
           <span className="wall-name">{nameOf(work)}</span>
         </a>
+        {work === submitted ? <p role="status" className="mt-2 font-medium">{`「${nameOf(work)}」已送審。`}</p> : null}
         <p className="note work-state">{listingState(work, statuses.get(work.id))}</p>
-        {hasReturn(work) ? raw(returnedReason(work)) : null}
+        {hasReturn(work) ? raw(shortReturnReason(work)) : null}
         {work.state === "in_review" ? <Withdraw work={work} /> : mayDelete(work) ? <DeleteWork work={work} filter={filter} /> : null}
       </li>;
     })}
@@ -90,6 +91,7 @@ export async function deskPage(
   state: string | null = null,
   /** Whether the designer's public page shows a work (#1698), as the back end's order says; null if that was not read. */
   shown: boolean | null = null,
+  submittedId: string | null = null,
 ): Promise<string> {
   const filter = filterOf(state);
   const byState = new Map<Filter | "unknown", Work[]>();
@@ -97,8 +99,10 @@ export async function deskPage(
     const key = wallState(work, statuses.get(work.id));
     byState.set(key, [...byState.get(key) ?? [], work]);
   }
-  const visible = filter === "all" ? works : byState.get(filter) ?? [];
-  const omitted = filter === "all" ? [] : works.filter(work => wallState(work, statuses.get(work.id)) !== filter);
+  const submitted = works.find(work => work.id === submittedId && work.state === "in_review");
+  const matches = (work: Work) => filter === "all" || work === submitted || wallState(work, statuses.get(work.id)) === filter;
+  const visible = works.filter(matches);
+  const omitted = works.filter(work => !matches(work));
   const full = !hasNewPictureForm(works);
   const designer = byState.has("listed") && "designer" in account ? account.designer : undefined;
   // A page whose works are all stopped is not found: it is not linked to.
@@ -119,7 +123,7 @@ export async function deskPage(
       </div>
       <div id="wall-works" data-wall-filter={filter} data-wall-omitted={omitted.length ? omitted.map(work => work.id).join(" ") : undefined}>
         {works.length || filter !== "all" ? <Filters works={works} byState={byState} filter={filter} /> : null}
-        {visible.length ? <Wall works={visible} statuses={statuses} filter={filter} />
+        {visible.length ? <Wall works={visible} statuses={statuses} filter={filter} submitted={submitted} />
           : <p role="status">{filter === "all" ? "還沒有作品。" : "沒有符合篩選條件的作品。"}</p>}
       </div>
     </div>

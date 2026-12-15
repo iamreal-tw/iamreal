@@ -321,7 +321,11 @@ test("what the list and the page of a work say of its state is the copy file's",
   const inReview = work({ ...submitted, state: "in_review" });
   const returned = work({ ...submitted, state: "returned", reason: "右上角的「第 N 張」後面的花太密。" });
   const approved = work({ ...submitted, state: "approved" });
-  const listings = await Promise.all([inReview, returned, approved].map((w) => deskPage(SETTING, ALICE, [w])));
+  const listings = await Promise.all([
+    deskPage(SETTING, ALICE, [inReview]),
+    deskPage(SETTING, ALICE, [returned]),
+    deskPage(SETTING, ALICE, [approved], null, new Map([[approved.id, "approved"]])),
+  ]);
   assert.deepEqual(listings.map((home) => /<ul class="works">[\s\S]*?<p class="note work-state">([^<]*)<\/p>/.exec(home)![1]), states);
   const [citation] = block(COPY, "退回時引用的規範");
   const legacyIds = ["canvas", "text-contrast", "mark-visibility", "impersonation", "implied-assurance", "targeted-attacks"];
@@ -339,19 +343,19 @@ test("what the list and the page of a work say of its state is the copy file's",
   assert.ok(citedPage.includes(`<a href="#work-appearance">${appearanceLink}</a>`));
   assert.doesNotMatch(citedPage, /retired-rule/);
 
-  const aside = (page: string): string => /<aside class="work-list">([\s\S]*?)<\/aside>/.exec(page)![1]!;
   assert.ok(!(await workPage(SETTING, returned)).includes('class="work-list"'));
   assert.match(citedPage, /class="work-return"[\s\S]+class="reason"[\s\S]+class="work-guidelines"/);
-  assert.ok(aside(await workPage(SETTING, inReview)).includes(`>${shown(block(COPY, "手機版作品清單", 1))}</button>`));
+  assert.ok((await workPage(SETTING, inReview)).includes(`>${shown(block(COPY, "手機版作品清單", 1))}</button>`));
   for (const page of [await workPage(SETTING, work()), await deskPage(SETTING, ALICE, [work()]), await submitPage(SETTING, work())]) {
     assert.ok(page.includes(`<p class="phone-only">${phoneNote()}</p>`));
   }
 
-  for (const page of [aside(await workPage(SETTING, inReview)), await deskPage(SETTING, ALICE, [inReview])]) {
+  for (const page of [await workPage(SETTING, inReview), await deskPage(SETTING, ALICE, [inReview])]) {
     for (const note of block(COPY, "手機版作品清單", 2)) assert.ok(page.includes(note));
   }
   const said = (n: number): string => shown(block(COPY, "一件作品", n));
-  const inReviewPage = await workPage(SETTING, inReview, null, { topics: originalTopics });
+  const inReviewPage = await workPage(SETTING, inReview, null, { topics: originalTopics, previewAccount: "alice" });
+  for (const label of block(COPY, "送審後的唯讀資料")) assert.ok(inReviewPage.includes(`<dt>${label}</dt>`));
   assert.ok(inReviewPage.includes(shown(block(COPY, "唯讀作品"))));
   const approvedPage = await workPage(SETTING, approved, null, { topics: originalTopics });
   assert.ok(textOf(inReviewPage).includes(said(4)) && textOf(inReviewPage).includes(said(7)));
@@ -360,7 +364,9 @@ test("what the list and the page of a work say of its state is the copy file's",
   const listed = work(LISTED_WORK);
   const uses = block(COPY, "誰選用了這張卡面");
   const statuses = new Map<string, WallStatus>([[listed.id, "listed"]]);
-  assert.ok(textOf(await workPage(SETTING, listed, null, { statuses, proofs: [{ shortId: "7K2Q9FM4XD", username: "alice" }] })).includes(said(8) + shown(uses)));
+  const publicPage = await workPage(SETTING, listed, null, { statuses, proofs: [{ shortId: "7K2Q9FM4XD", username: "alice" }] });
+  assert.ok(textOf(publicPage).includes(said(8) + shown(uses)));
+  assert.ok(textOf(publicPage).includes(shown(block(COPY, "已上架作品詳情", 1))));
   assert.ok(textOf(await workPage(SETTING, listed, null, { statuses, proofs: [] })).includes(said(8) + shown([uses[0]!, uses[1]!.replace(/^1 /, "0 ")])));
   assert.ok(textOf(await workPage(SETTING, listed, null, { statuses, proofs: null })).includes(said(8) + shown([uses[0]!, ...block(COPY, "誰選用了這張卡面", 1)])));
   const returnBox = /<section class="work-return">([\s\S]*?)<\/section>/.exec(citedPage)![1]!;
@@ -420,7 +426,6 @@ test("only pages with work forms load the local editor script; work pages have n
     const others = [...shownPage.matchAll(/\b(?:href|action)="([^"]*)"/g)].map((m) => m[1]!).filter((u) => !u.startsWith("/") && !u.startsWith("#"));
     assert.deepEqual(others, [
       ...(page.includes('id="upload-full-problem"') ? ["https://iamreal.tw/privacy"] : []),
-      ...(page.includes("可以分享的連結") ? ["https://iamreal.tw/", `https://data.iamreal.tw/${LISTED_WORK.listed.picture}`, "https://iamreal.tw/faces/d-7k2q9fm4"] : []),
     ]);
   }
 });

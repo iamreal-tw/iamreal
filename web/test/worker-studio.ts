@@ -1087,7 +1087,14 @@ async function submit(ctx: Workspace, work: string, first = false) {
   await page.click('input[name="rights"]');
   await page.click('input[name="agree"]');
   await loads(page, () => page.clickButton("送審"));
-  must((await page.eval<string>("location.pathname")) === work && (await page.text("main")).includes("這件作品正在等待審核。") && (await page.text("main")).includes("植物"), "送審: the browser's own form is taken, and the work is in review", await page.text("body"));
+  const selected = "#work-" + work.split("/").at(-1);
+  const [notice] = block("studio.md", "作品送審成功");
+  must((await page.eval<string>("location.pathname")) === "/" && await page.text(`${selected} + [role=status]`) === notice!.replace("海棠花玻璃・夜晚", "百合"),
+    "送審: the wall confirms and identifies the submitted work", await page.text("body"));
+  await page.waitFor(`document.querySelector('${selected}').matches(':target')`, "the submitted work is targeted");
+  if (first) await page.waitFor("location.search.includes('state=draft')", "the wall keeps the draft filter");
+  await loads(page, () => page.click(selected));
+  must((await page.eval<string>("location.pathname")) === work && (await page.text("main")).includes("這件作品正在等待審核。") && (await page.text("main")).includes("植物"), "the selected work is in review", await page.text("body"));
 }
 
 async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: string) {
@@ -1095,6 +1102,9 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
   const { width: widthOf, shot: shotOf, sideways: reviewSideways } = tabTools(reviewer, screens);
   /** The button of the form that is sent to `action` for `email`. */
   const buttonOf = (action: string, email: string): string => `form[action="${action}"] input[value="${email}"] ~ button`;
+  await page.send("Emulation.setScriptExecutionDisabled", { value: false });
+  await page.goto(`${ORIGIN}/?state=draft`);
+  await loads(page, () => page.click(`a[href="${work}"]`));
   await submit(ctx, work, true);
   await both("work-in-review");
   check(!await visible("#picture-form") && !await visible("#picture-feedback"), "a submitted work has no replacement controls");
@@ -1102,6 +1112,11 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
   // The designer can withdraw on a phone and then submit the same work again.
   await width(PHONE);
   await page.goto(`${ORIGIN}${work}`);
+  const [designer, submittedOn] = block("studio.md", "送審後的唯讀資料");
+  const details = await page.text(".work-settings");
+  check(await visible(".work-preview .previews") && [designer!, "@alice", submittedOn!, "2026-12-05", "植物"].every(part => details.includes(part)) &&
+    !await visible("#work-editor") && await ctx.sideways() === 0,
+    "phone: the read-only card, date, credit and category are visible", details);
   const withdraw = `form[action="${work}/withdraw"] button`;
   must(await page.eval<boolean>(`document.querySelector('${withdraw}').getClientRects().length > 0`), "the withdrawal button is visible on a phone");
   await studio.mails();
@@ -1131,7 +1146,8 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
   await reviewBoth(`/admin${work}`, "review-work");
   check(JSON.stringify(await reviewer.eval<number[]>("[...document.images].map((i) => (i.complete ? i.naturalWidth : 0))")) === JSON.stringify([1200, 1200, contract.smallCard.widthPx, 2022]), "with both account cards, the comment card and the picture");
   await studio.mails();
-  const writtenReason = "右上角的「第 N 張」後面的花太密。";
+  const firstLine = "右上角的「第 N 張」後面的花太密。";
+  const writtenReason = firstLine + "\n請留出空間。";
   const [, curation] = block("studio.md", "退回時引用的規範");
   must(curation !== undefined && curation !== "", "the copy file gives the curation sentence");
   await reviewer.click('input[name="rule"][value="text-contrast"]');
@@ -1143,7 +1159,10 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
   check(returned.length === 1 && returned[0]!.to === "alice@example.com" && returned[0]!.subject === "你送審的一件作品被退回", "the designer is mailed", JSON.stringify(returned));
 
   // The designer reads why, and submits it again.
-  await page.goto(`${ORIGIN}${work}`);
+  await page.goto(`${ORIGIN}/?state=returned`);
+  const summary = await page.text(".works .reason");
+  check(summary === firstLine + "…", "the wall summarizes the return reason", summary);
+  await loads(page, () => page.click(`a[href="${work}"]`));
   const plainReasonShown = (sentence: string) => page.eval<boolean>(`
     [...document.querySelectorAll(".work-return p.reason")].some((reason) =>
       reason.textContent === ${JSON.stringify(sentence)} && !reason.childElementCount && reason.getClientRects().length > 0)`);
@@ -1191,7 +1210,17 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
   await studio.setBackEnd("throws");
   await loads(reviewer, () => reviewer.clickButton("通過並上架"));
   check((await reviewer.text("h1")) === "上架結果尚未確認", "通過: the browser's own form is taken, and the page says the back end did not answer", await reviewer.text("body"));
+  await width(PHONE);
+  await page.goto(`${ORIGIN}${work}`);
+  const [, unknown] = block("studio-publish.md", "發布結果");
+  check(await page.text("#current-work-state") === unknown && !await visible("#face-page"),
+    "phone: an unconfirmed listing does not offer sharing");
   await studio.setBackEnd(null);
+  await page.goto(`${ORIGIN}${work}`);
+  const waiting = block("studio.md", "設計師的作品", 1).at(-1);
+  check(await page.text("#current-work-state") === waiting && !await visible("#face-page"),
+    "phone: a confirmed unwritten listing is waiting to be listed");
+  await width(DESKTOP);
   await reviewBoth("/admin/works", "review-approved");
   await loads(reviewer, () => reviewer.clickButton("查詢上架結果"));
   await loads(reviewer, () => reviewer.clickButton("上架"));
@@ -1203,16 +1232,17 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
   check((await page.text("main")).includes("已上架的作品") && (await page.text("main")).includes("還沒上架的作品：0 件，最多 10 件。"), "the designer's page has it among the listed ones", await page.text("main"));
   await both("works-listed");
   await page.goto(`${ORIGIN}${work}`);
-  const links = await page.eval<string[]>("[...document.querySelectorAll('.links a')].map((link) => link.href)");
+  const publicLink = await page.eval<string>("document.querySelector('#face-page a').href");
   const listedPage = await page.text("main");
-  check(listedPage.includes("可以分享的連結：") && links.length === 3 && links.includes(facePage) && !listedPage.includes("確定刪除"), "its page has three links including the public face page, and no form", listedPage);
+  check(publicLink === facePage && await visible("#copy-face") && !listedPage.includes("確定刪除"),
+    "the listed detail leads with the face page and its copy action", listedPage);
   check(await visible(".work-preview .proof-uses") && (await page.text(".work-preview .proof-uses p")) === "1 張島民證明正在用這張卡面", "the designer sees the number of public proofs using the face in the preview column", listedPage);
   check(await page.eval<boolean>(`(() => {
     const a = document.querySelector('.work-preview .proof-uses a');
     return a?.textContent === '@alice' && a.href === 'https://test.iamreal.tw/p/7K2Q9FM4XD';
   })()`), "the designer sees the account linked to its public proof", await page.text("main"));
   await both("work-listed");
-  await baseline("listed", { focus: ".links a" });
+  await baseline("listed", { focus: "#face-page a" });
   await page.click("#preview-zoom");
   check(await page.eval<boolean>(`document.querySelector("#preview-zoom").checked
     && document.querySelector(".listed-card .preview-card-stage").offsetWidth === ${contract.pageCopyWidthPx}`),

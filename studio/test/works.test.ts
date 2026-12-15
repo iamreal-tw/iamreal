@@ -1038,12 +1038,13 @@ describe("submitting a work", () => {
       '<p class="reason"><a href="/guidelines#text-contrast">',
       '<p class="reason"><a href="/guidelines#mark-visibility">',
     ];
-    for (const url of ["/", path]) {
-      const page = await (await get(url, alice)).text();
-      assert.ok(page.includes(`<p class="reason">${curation}</p>`));
-      assert.ok(links.every((link) => page.includes(link) && page.indexOf(link) < page.indexOf(curation)));
-      assert.ok(page.indexOf(curation) < page.indexOf(reason));
-    }
+    const wall = await (await get("/", alice)).text();
+    assert.ok(wall.includes('<p class="reason">帳號後面的花太密。…</p>'));
+    assert.doesNotMatch(wall, /請留出空間。/);
+    const canvas = await (await get(path, alice)).text();
+    assert.ok(canvas.includes(`<p class="reason">${curation}</p>`));
+    assert.ok(links.every((link) => canvas.includes(link) && canvas.indexOf(link) < canvas.indexOf(curation)));
+    assert.ok(canvas.indexOf(curation) < canvas.indexOf(reason));
     const guidelines = await get("/guidelines", null);
     assert.equal(guidelines.status, 200);
     const guidelinePage = await guidelines.text();
@@ -1075,7 +1076,13 @@ describe("submitting a work", () => {
     const form = await (await get(`${path}/submit`, alice)).text();
     assert.ok(form.includes("<h1>送審：百合</h1>") && form.includes(`value="${TERMS_SHA256}"`) && !/name="(?:agree|rights)"[^>]* checked/.test(form));
     const sent = await send(path, AGREED, alice);
-    assert.deepEqual([sent.status, sent.headers.get("Location")], [303, path]);
+    const id = path.split("/").at(-1)!;
+    const location = sent.headers.get("Location")!;
+    assert.deepEqual([sent.status, location], [303, `/?submitted=${id}#work-${id}`]);
+    const success = await (await get(`/?state=draft&submitted=${id}`, alice)).text();
+    const [notice] = block("studio.md", "作品送審成功");
+    assert.ok(success.includes(notice!.replace("海棠花玻璃・夜晚", "百合")));
+    assert.ok(success.includes(`id="work-${id}"`), "the draft filter still shows the just-submitted work");
     const kept = await stored();
     assert.deepEqual([kept.state, kept.submitted, kept.terms], ["in_review", START.getTime(), TERMS_SHA256], "when the terms were agreed to, and which");
     assert.ok((await (await get("/", alice)).text()).includes("送審中"));
@@ -1100,7 +1107,7 @@ describe("submitting a work", () => {
     assert.deepEqual([mail!.to, mail!.subject, more.length], ["alice@example.com", "你送審的一件作品被退回", 0]);
     assert.ok(!mail!.text.includes("百合") && !mail!.text.includes("右上角"), "the mail has neither the work nor why");
     assert.ok((await (await review("/admin/works")).text()).includes("現在沒有等待審核的作品。"));
-    assert.ok((await (await get("/", alice)).text()).includes(why.replace("<b>", "&lt;b&gt;")));
+    assert.ok((await (await get("/", alice)).text()).includes("右上角的花太密。…"));
     assert.ok((await (await get(path, alice)).text()).includes(`<p class="reason">${why.replace("<b>", "&lt;b&gt;")}</p>`), "with its line breaks, as text");
 
     // It can be changed again, and is submitted with the box ticked again.
