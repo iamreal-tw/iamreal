@@ -12,6 +12,10 @@
 //
 // To have more or fewer parts: change PARTS, and the list of numbers in the
 // workflow, which that test compares with it.
+//
+// The apps in the stores are run with the parts.ts of their own commit
+// (.github/old-apps/android.ts, #1771): it reads PARTS, plan(...).proofs[].kind
+// and the section firstProof. Keep those names and shapes.
 
 /** What a card proof of a section leaves: its record's kind (web/test/app-backend.ts), and what the app does for it. */
 export interface Proof {

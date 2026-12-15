@@ -14,7 +14,9 @@
 // leaves are the old part's (its parts.ts, plan).
 //
 // What the two sides share is backend.json and HTTP. app-backend.ts keeps
-// both as old tests read them (its header).
+// both as old tests read them (its header). Of the old commit, this reads
+// parts.ts's PARTS and plan and the section firstProof, and runs card-proof.ts
+// with a part's number: those files say so too.
 //
 // Needs what android-flow.yml's part gives a part: IAMREAL_SKIP_BUILD,
 // IAMREAL_CARD_PROOF_BUILD (this checkout's verifying keys), IAMREAL_SPARTAN_VERIFY,
@@ -50,7 +52,7 @@ const here = join(web, "test-output", "app");
 const there = join(oldRoot, "web", "test-output", "app");
 mkdirSync(here, { recursive: true });
 mkdirSync(join(oldRoot, "web", "test-output"), { recursive: true });
-if (existsSync(there) || lstatSync(there, { throwIfNoEntry: false })) rmSync(there, { recursive: true, force: true });
+if (lstatSync(there, { throwIfNoEntry: false })) rmSync(there, { recursive: true, force: true });
 symlinkSync(here, there);
 
 console.log(`=== ${oldRoot}: part ${part} (${PARTS[index]!.join(", ")}), records ${kinds}, against the back end of ${resolve(web, "..")}`);

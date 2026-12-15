@@ -58,7 +58,9 @@ permissions:
 cache-mode: none
 
 concurrency:
-  group: checks-old-apps-${{ github.event_name }}-${{ github.ref }}
+  # One run per pull request, the newest; elsewhere one per commit (and commit given by hand), none dropped:
+  # each commit of main gets its own result.
+  group: checks-old-apps-${{ github.event_name == 'pull_request' && github.ref || github.sha }}-${{ inputs.commit }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -271,6 +273,10 @@ jobs:
         with:
           node-version: 22.23.4
           package-manager-cache: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
       - name: Install pnpm
         run: npm install --global --ignore-scripts --registry=https://registry.npmjs.org/ pnpm@10.16.1
       - name: Install the packages

@@ -95,7 +95,7 @@ gh workflow run upload-ios-test.yml --repo iamreal-tw/iamreal --ref main        
 
 - **對外測試的群組**：第一個 build 上傳之後才能建，關掉截圖回饋（#161）。
 
-- **記錄商店版本（#1771）。** 正式 app 的上傳成功後，用那次 run 的編號執行 `node --experimental-strip-types .github/old-apps/store-builds.ts record <run id>`，開 PR 把那個 build 寫進 `.github/old-apps/store-builds.json`。run 的標題帶著它建的提交（`run-name`）。上線前每個平台只留送審的最新一版（加 `--replace`），上線後記推給持卡人的每一版（[持卡人手上的 app 對新後端過卡](../../.github/old-apps/README.md)）。
+- **記錄商店版本（#1771）。** 正式 app 上傳成功後，照[持卡人手上的 app 對新後端過卡](../../.github/old-apps/README.md)「記錄商店版本」把那個 build 寫進 `.github/old-apps/store-builds.json`。
 
 ### 比對從 App Store 裝的 app
 

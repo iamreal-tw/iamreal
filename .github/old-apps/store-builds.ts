@@ -25,8 +25,8 @@ import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MAX_BUILD, minAppVerdict, type AppClient, type MinAppEntry } from "../../protocol/src/min-app.ts";
-import { MIN_APP } from "../../worker/src/min-app.ts";
+import { MAX_BUILD, minAppVerdict, type AppClient } from "../../protocol/src/min-app.ts";
+import { MIN_APP, type MinAppJson } from "../../worker/src/min-app.ts";
 
 export type Platform = AppClient;
 export const PLATFORMS: readonly Platform[] = ["android", "ios"];
@@ -42,15 +42,15 @@ export interface StoreBuild {
   readonly run: number;
 }
 
-/** A build to run: its store build number (null for a commit given by hand) and its commit. */
-export interface Run {
+/** An old app to run: its store build number (null for a commit given by hand) and its commit. */
+export interface OldApp {
   readonly build: number | null;
   readonly commit: string;
 }
 
 export interface Plan {
-  readonly android: readonly Run[];
-  readonly ios: readonly Run[];
+  readonly android: readonly OldApp[];
+  readonly ios: readonly OldApp[];
   /** The records the minimum app version stops: the app asks for an update. */
   readonly stopped: readonly StoreBuild[];
 }
@@ -78,10 +78,10 @@ export function parseStoreBuilds(json: unknown): StoreBuild[] {
 }
 
 /** Which records to run, at `nowMs`, by the minimum app version `minApp`; or `commit` on both platforms. */
-export function planOf(builds: readonly StoreBuild[], minApp: Readonly<Record<Platform, MinAppEntry | { build: number; from: string }>>, nowMs: number, commit?: string): Plan {
+export function planOf(builds: readonly StoreBuild[], minApp: MinAppJson, nowMs: number, commit?: string): Plan {
   if (commit !== undefined) return { android: [{ build: null, commit }], ios: [{ build: null, commit }], stopped: [] };
   const config = { min_app: minApp };
-  const runs: Record<Platform, Run[]> = { android: [], ios: [] };
+  const runs: Record<Platform, OldApp[]> = { android: [], ios: [] };
   const stopped: StoreBuild[] = [];
   for (const b of builds) {
     const verdict = minAppVerdict(config, b.platform, b.build, nowMs);
@@ -134,11 +134,12 @@ const REPO = "iamreal-tw/iamreal";
 function plan(commit: string | undefined): void {
   if (commit !== undefined && !SHA.test(commit)) throw new Error(`not a whole SHA in lowercase: ${commit}`);
   const builds = parseStoreBuilds(JSON.parse(readFileSync(FILE, "utf8")));
-  const p = planOf(builds, MIN_APP.production, Date.now(), commit);
+  const minApp = MIN_APP.production;
+  const p = planOf(builds, minApp, Date.now(), commit);
   const lines = [
     commit === undefined ? `${builds.length} store builds in .github/old-apps/store-builds.json` : `the commit ${commit}, given by hand, on both platforms`,
     ...PLATFORMS.flatMap((platform) => p[platform].map((r) => `- run: ${platform} ${r.build === null ? "(no store build)" : `build ${r.build}`}, ${r.commit}`)),
-    ...p.stopped.map((b) => `- not run: ${b.platform} build ${b.build}, ${b.commit}: below the minimum app version ${MIN_APP.production[b.platform].build} from ${MIN_APP.production[b.platform].from} (worker/src/min-app.ts), so the app asks for an update before it reads the card`),
+    ...p.stopped.map((b) => `- not run: ${b.platform} build ${b.build}, ${b.commit}: below the minimum app version ${minApp[b.platform].build} from ${minApp[b.platform].from} (worker/src/min-app.ts), so the app asks for an update before it reads the card`),
   ];
   const summary = process.env.GITHUB_STEP_SUMMARY;
   if (summary) appendFileSync(summary, `${lines.join("\n")}\n`);

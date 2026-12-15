@@ -24,7 +24,7 @@
 - **傳上去的就是檢查過的。** `android-sign.sh` 簽完先用 `jarsigner -verify` 驗，再比對簽好的檔和 `build` 留下的檔：每個檔的 CRC-32 相同，只多了簽章的三個檔（`META-INF/MANIFEST.MF`、`UPLOAD.SF`、`UPLOAD.RSA`），否則停下來。
 - **app 的簽章金鑰不在這裡。** 上傳金鑰只對 Google Play 證明這個檔是我們傳的；手機上的 app 由 Google Play 用 app 的簽章金鑰重簽。兩個 app 的簽章金鑰都由 Google 產生（Play App Signing 的預設，ADR-0036），維護者和 GitHub 都沒有。
 - **新 app 的第一個 build，API 就收了。** Google 的文件說「You can only use this API to make changes to an existing app (that has at least one APK uploaded); thus, you will have to upload at least one APK through the Play Console before you can use this API.」（[Edits](https://developers.google.com/android-publisher/edits)，2026-11-21 讀），但正式 app 的第一個 build 用 API 直接傳上去了，沒有回 `Package not found`（`upload-android.yml` 第一次執行，[run 45928594859](https://github.com/iamreal-tw/iamreal/actions/runs/45928594859)，2026-11-27，#162）。測試 app 的第一個 build 預期一樣；API 不收的話，`play-upload.sh` 失敗、印出 API 的回答，維護者從這次執行的 artifact 下載簽好的 `.aab`（`android-test-bundle-signed`），在 Play Console 傳到內部測試。上傳金鑰不經過維護者的電腦。
-- **記錄商店版本（#1771）。** 正式 app 的上傳成功後，用那次 run 的編號執行 `node --experimental-strip-types .github/old-apps/store-builds.ts record <run id>`，開 PR 把那個 build 寫進 `.github/old-apps/store-builds.json`。run 的標題帶著它建的提交（`run-name`）。上線前每個平台只留送審的最新一版（加 `--replace`），上線後記推給持卡人的每一版（[持卡人手上的 app 對新後端過卡](../old-apps/README.md)）。
+- **記錄商店版本（#1771）。** 正式 app 上傳成功後，照[持卡人手上的 app 對新後端過卡](../old-apps/README.md)「記錄商店版本」把那個 build 寫進 `.github/old-apps/store-builds.json`。
 
 **版本號**（ADR-0036「版本號和標籤」，照 #176 改的；兩個 app 寫法相同）。
 
