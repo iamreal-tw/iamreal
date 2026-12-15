@@ -1589,6 +1589,64 @@ try {
     check((await page.text("#current")).includes("測字第002號"), `${device}: the stop is listed`);
   }
   check(browser.requests.slice(start).every(req => req.url.startsWith(ORIGIN + "/admin/") || req.url === ORIGIN + "/favicon.ico"), "no external requests", browser.requests.slice(start).map(req => req.url).join(", "));
+
+  // 遮蔽帳號名稱 (#1556), by keyboard. Both records are in the published shard by now; a pending one is worker/test/redaction-operation.test.ts's.
+  const redacted = cardStarting(CARD_A);
+  await pagesWorld(worker, "2026-11-20", [r("2026-11-19", redacted, "threads:alice"), r("2026-11-20", redacted, "threads:alice")]);
+  await worker.setAccessCerts(certsOf(key));
+  const redactions = ORIGIN + "/admin/redactions";
+  const redactionCopy = block("admin.md", "遮蔽帳號名稱");
+  const fieldsAre = (scopedId: string, username: string) =>
+    page.eval<boolean>(`document.querySelector("#scoped_id").value === ${JSON.stringify(scopedId)} && document.querySelector("#username").value === ${JSON.stringify(username)}`);
+  /** Types the account and the whole ID into the form, and sends it with Enter. */
+  const askRedaction = async (scopedId: string, username: string) => {
+    await page.goto(redactions);
+    await page.type("#scoped_id", scopedId);
+    await page.type("#username", username);
+    await loads(page, () => keyPress("Enter", 13));
+  };
+  for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
+    await width(w);
+    await page.goto(redactions);
+    check(await page.eval<boolean>(`!document.querySelector("select") && document.querySelector("input[name=reason]").value === "law"`), `${which}: the reason is the one the law gives, not a choice`);
+    check((await sideways()) === 0, `${which}: the redaction form does not scroll sideways`);
+    await shot(`redactions-form-${which}.png`);
+  }
+  // An island ID's opening is not taken as a card: the browser does not send it.
+  await width(DESKTOP);
+  await page.goto(redactions);
+  await page.type("#scoped_id", CARD_A);
+  check(await page.eval<boolean>(`!document.querySelector("form[action$='/preview']").checkValidity()`), "a short ID is not a whole anonymous ID");
+  // An account this card never declared: the form comes back as it was typed.
+  await askRedaction(redacted, "@bob");
+  check((await page.text('[role="alert"]')).includes(redactionCopy.find(l => l.startsWith("找不到"))!), "no record of that pair is said");
+  check(await fieldsAre(redacted, "@bob"), "a refused preview keeps what was typed");
+  await shot("redactions-refused-desktop.png");
+  for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
+    await width(w);
+    await askRedaction(redacted, "@alice");
+    must((await page.text("h1")) === "確認遮蔽帳號名稱", `${which}: the preview opens`, await page.text("main"));
+    check((await page.text("main")).includes("受影響的紀錄：共 2 筆，已公布 2 筆，待公布 0 筆。"), `${which}: the preview counts published and pending records`, await page.text("main"));
+    check((await sideways()) === 0, `${which}: the preview does not scroll sideways`);
+    await shot(`redactions-preview-${which}.png`);
+  }
+  // 返回修改 brings the form back with both fields as they were.
+  await width(DESKTOP);
+  await loads(page, () => page.click('a[href^="/admin/redactions?"]'));
+  check(await fieldsAre(redacted, "@alice"), "返回修改 keeps the ID and the account");
+  await page.click("#username");
+  await loads(page, () => keyPress("Enter", 13));
+  // The confirmation button is reached and pressed by keyboard.
+  await page.eval(`document.querySelector("form[action$='/confirm'] button").focus()`);
+  await loads(page, () => keyPress("Enter", 13));
+  check((await page.text("main")).includes("已遮蔽帳號名稱。"), "the redaction is done", await page.text("main"));
+  check((await page.text("main")).includes("已寫入公開的遮蔽紀錄：2 筆。下一次公布時寫入：0 筆。"), "the result counts the lines public now and those that wait", await page.text("main"));
+  check(await page.eval<boolean>(`document.querySelector('a[href="https://test-data.iamreal.tw/proof-log/redactions.jsonl"]') !== null`), "the result links the public redaction log");
+  for (const [w, which] of [[DESKTOP, "desktop"], [PHONE, "phone"]] as const) {
+    await width(w);
+    check((await sideways()) === 0, `${which}: the result does not scroll sideways`);
+    await shot(`redactions-done-${which}.png`);
+  }
 } finally {
   await browser?.close();
   await worker.close();
