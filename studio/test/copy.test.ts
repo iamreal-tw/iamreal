@@ -36,6 +36,7 @@ const SETTING = { host: "studio.iamreal.tw", site: "iamreal.tw", data: "data.iam
 /** A page as its reader sees it: the text between the tags of <body>, its lines joined. */
 function textOf(page: string): string {
   const body = page.slice(Math.max(0, page.search(/<body[ >]/)))
+    .replace(/<template data-crop=""[\s\S]*?<\/template>/g, "")
     .replace(/<noscript><p class="note">[^<]*<\/p><\/noscript>/g, "")
     .replace(/<p class="note" id="[^"]+-fallback" hidden>[^<]*<\/p>/g, "")
     .replace(/<div id="[^"]+-picture-preview" class="converted-picture" hidden>[\s\S]*?<\/div>/g, "")
@@ -169,7 +170,7 @@ const phoneNote = (): string => shown(block(COPY, "手機版作品清單"));
 test("browser conversion copy follows the designers' copy file", async () => {
   const copy = block(COPY, "瀏覽器轉檔");
   for (const word of Object.values(SOURCE_IMAGE_COPY)) {
-    const example = word.replace("{before}", "4044×2552").replace("{after}", "2022×1276").replace("{size}", word.includes("8192") ? "9000×5680" : "1200×757");
+    const example = word.replace("{before}", "4044×2552").replace("{after}", "2022×1276").replace("{size}", word.includes("8192") ? "9000×5680" : "1010×638");
     assert.ok(copy.some((line) => shown([line]) === example), example);
   }
 });

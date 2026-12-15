@@ -74,9 +74,33 @@ export function PreviewAccountField({ count = "" }: { count?: string }) {
   </div>;
 }
 
+/** Inert until a source needs framing. The card and mark never enter the bitmap. */
+export function CropTemplate() {
+  const face = faceOf(wordsForAppearance("standard"));
+  return <template data-crop="">
+    <dialog className="picture-crop" aria-labelledby="crop-title">
+      <h2 id="crop-title">調整取景</h2>
+      <p id="crop-help">{`拖曳圖片或用方向鍵移動。框內的圖片會轉成 ${FACE_WIDTH}×${FACE_HEIGHT} 像素的 PNG。`}</p>
+      <div className="crop-stage">
+        <canvas tabIndex={0} aria-labelledby="crop-title" aria-describedby="crop-help" />
+        <div className="crop-frame" aria-hidden="true">
+          {raw(markedPreview(proofCard(checkWords(CHECK_ACCOUNTS[0]), { face, picturePath: "" }), "live-card"))}
+        </div>
+      </div>
+      <div className="tool-row">
+        <label>縮放<input type="range" min="0" max="100" defaultValue="0" /></label>
+        <Tool quiet data-crop-reset="">重設</Tool>
+        <Tool quiet data-crop-cancel="">{SOURCE_IMAGE_COPY.cancel}</Tool>
+        <Tool data-crop-confirm="">確認取景</Tool>
+      </div>
+    </dialog>
+  </template>;
+}
+
 /** The field that takes a picture. `id` tells two of a page apart. */
 export function PictureField({ id }: { id: string }) {
   return <>
+    <CropTemplate />
     <Label htmlFor={id} className="mb-1.5 block text-[length:inherit] leading-[inherit] text-foreground">圖檔</Label>
     <input id={id} name="picture" type="file" accept="image/png" required aria-describedby={`${id}-note`} />
     <p className="note" id={`${id}-fallback`} hidden>{SOURCE_IMAGE_COPY.unsupported}</p>

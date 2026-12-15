@@ -189,10 +189,14 @@ function batchUpload(form) {
         if (!item.row.isConnected) continue;
         const info = {};
         try {
-          const result = await preparePicture(file, converts, info);
+          const result = await preparePicture(file, converts, { inspect: info, current: () => item.row.isConnected });
           if (!item.row.isConnected) continue;
+          if (!result) {
+            item.remove.click();
+            continue;
+          }
           item.file = result.file;
-          if (result.before) {
+          if (result.before && !result.cropped) {
             show(item, "conversion", imageWords.converted.replace("{before}", result.before)
               .replace("{after}", imageSize(submission.widthPx, submission.heightPx)) + " " + copy.needsConfirmation);
           } else {

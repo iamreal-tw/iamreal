@@ -9,7 +9,7 @@ export const SOURCE_IMAGE_TYPES = Object.values(sourceImage.formats).join(",");
 
 // See design/copy/studio.md, "瀏覽器轉檔".
 export const SOURCE_IMAGE_COPY = {
-  note: `PNG、JPEG 或 WebP，原檔最大 ${sourceImage.maxBytes / 1048576} MiB。圖檔不含卡上的字和記號，也不切圓角。建議創作尺寸為 ${submission.widthPx}×${submission.heightPx} 像素。圖轉正後須符合這個長寬比，尺寸至少為 ${sourceImage.minWidthPx}×${sourceImage.minHeightPx} 像素。`,
+  note: `PNG、JPEG 或 WebP，原檔最大 ${sourceImage.maxBytes / 1048576} MiB。圖檔不含卡上的字和記號，也不切圓角。建議創作尺寸為 ${submission.widthPx}×${submission.heightPx} 像素。圖轉正後至少要有 ${sourceImage.minWidthPx}×${sourceImage.minHeightPx} 像素。長寬比不同時，可以調整取景。`,
   unsupported: "這個瀏覽器無法轉檔。請依下方規格上傳 PNG。",
   processing: "正在檢查圖檔。",
   converted: "已轉成投稿規格。轉換前為 {before} 像素，轉換後為 {after} 像素。",
@@ -18,7 +18,7 @@ export const SOURCE_IMAGE_COPY = {
   cancel: "取消",
   type: "請選擇 PNG、JPEG 或 WebP 圖檔。",
   bytes: `原檔超過 ${sourceImage.maxBytes / 1048576} MiB，請縮小檔案後再試。`,
-  dimensions: `圖的尺寸是 {size} 像素。請使用長寬比與 ${submission.widthPx}×${submission.heightPx} 像素相同的圖，寬度至少 ${sourceImage.minWidthPx} 像素，高度至少 ${sourceImage.minHeightPx} 像素。`,
+  dimensions: `圖的尺寸是 {size} 像素。請選擇寬度至少 ${sourceImage.minWidthPx} 像素、高度至少 ${sourceImage.minHeightPx} 像素的圖。`,
   pixels: `圖的尺寸是 {size} 像素。任一邊最多 ${sourceImage.maxSidePx} 像素，總像素最多 ${sourceImage.maxPixels.toLocaleString("zh-TW")}。`,
   multiple: "圖檔含有動畫或多個畫面，請匯出成單張靜態圖。",
   transparent: "圖上有透明的地方。卡面要鋪滿整張卡，請填滿之後再輸出。",
@@ -49,8 +49,7 @@ function checkCardDimensions(width, height) {
   if (!fitsSourceBudget(width, height)) {
     throw new SourceImageError(imageWords.pixels.replace("{size}", size));
   }
-  if (width < sourceImage.minWidthPx || height < sourceImage.minHeightPx ||
-      width * submission.heightPx !== height * submission.widthPx) {
+  if (width < sourceImage.minWidthPx || height < sourceImage.minHeightPx) {
     throw new SourceImageError(imageWords.dimensions.replace("{size}", size));
   }
 }
@@ -325,15 +324,14 @@ function unrotatedPicture(file, buffer, format, exif) {
   return new Blob([header, file.slice(header.byteLength, exif.start), file.slice(exif.end)], { type: file.type });
 }
 
-function drawUpright(context, bitmap, orientation) {
-  const { width, height } = context.canvas;
+function drawUpright(context, bitmap, orientation, width = context.canvas.width, height = context.canvas.height) {
   const transform = [
     [1, 0, 0, 1, 0, 0], [-1, 0, 0, 1, width, 0],
     [-1, 0, 0, -1, width, height], [1, 0, 0, -1, 0, height],
     [0, 1, 1, 0, 0, 0], [0, 1, -1, 0, width, 0],
     [0, -1, -1, 0, width, height], [0, -1, 1, 0, 0, height],
   ][orientation - 1];
-  context.setTransform(...transform);
+  context.transform(...transform);
   context.drawImage(bitmap, 0, 0, orientation >= 5 ? height : width, orientation >= 5 ? width : height);
 }
 
@@ -349,7 +347,87 @@ async function pictureThumbnail(bitmap, orientation) {
   return preview;
 }
 
-async function preparePicture(file, canConvert, inspect) {
+// Keep the original pixels separate from the display, including its dimmed
+// margins. Only the selected integer pixel rectangle is resampled for upload.
+async function framePicture(bitmap, orientation, width, height, action) {
+  const dialog = document.querySelector("template[data-crop]").content.firstElementChild.cloneNode(true);
+  dialog.querySelector("img.face").remove();
+  const canvas = dialog.querySelector("canvas");
+  const view = canvas.getContext("2d");
+  const zoom = dialog.querySelector("input");
+  const confirm = dialog.querySelector("[data-crop-confirm]");
+  if (action) confirm.textContent = action;
+  const maxScale = Math.min(width / sourceImage.minWidthPx, height / sourceImage.minHeightPx);
+  zoom.disabled = maxScale === 1;
+  canvas.width = sourceImage.minWidthPx * 1.25;
+  canvas.height = sourceImage.minHeightPx * 1.25;
+  let x, y, w, h;
+  function move(left, top) {
+    x = Math.max(0, Math.min(width - w, left));
+    y = Math.max(0, Math.min(height - h, top));
+    view.clearRect(0, 0, canvas.width, canvas.height);
+    view.save();
+    view.translate(canvas.width / 10, canvas.height / 10);
+    view.scale(canvas.width * 0.8 / w, canvas.height * 0.8 / h);
+    view.translate(-Math.round(x), -Math.round(y));
+    drawUpright(view, bitmap, orientation, width, height);
+    view.restore();
+  }
+  function resize(cx, cy) {
+    const scale = maxScale - (maxScale - 1) * zoom.valueAsNumber / 100;
+    w = Math.round(sourceImage.minWidthPx * scale);
+    h = Math.round(sourceImage.minHeightPx * scale);
+    move(cx - w / 2, cy - h / 2);
+  }
+  function reset() {
+    zoom.value = "0";
+    resize(width / 2, height / 2);
+  }
+  zoom.oninput = () => resize(x + w / 2, y + h / 2);
+  dialog.querySelector("[data-crop-reset]").onclick = reset;
+  let drag;
+  canvas.onpointerdown = event => {
+    if (!event.isPrimary || event.button !== 0) return;
+    canvas.setPointerCapture(event.pointerId);
+    drag = { x, y, left: event.clientX, top: event.clientY };
+  };
+  canvas.onpointermove = event => {
+    if (!canvas.hasPointerCapture(event.pointerId)) return;
+    const bounds = canvas.getBoundingClientRect();
+    move(drag.x + (drag.left - event.clientX) * w / (0.8 * bounds.width),
+      drag.y + (drag.top - event.clientY) * h / (0.8 * bounds.height));
+  };
+  canvas.onkeydown = event => {
+    const step = event.shiftKey ? 1 : Math.ceil(w / 100);
+    const delta = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[event.key];
+    if (!delta) return;
+    event.preventDefault();
+    move(x + delta[0], y + delta[1]);
+  };
+  const cancel = () => dialog.close();
+  dialog.querySelector("[data-crop-cancel]").onclick = cancel;
+  confirm.onclick = () => dialog.close("apply");
+  reset();
+  document.body.append(dialog);
+  addEventListener("pagehide", cancel);
+  try {
+    dialog.showModal();
+    await new Promise(resolve => { dialog.onclose = resolve; });
+    if (dialog.returnValue !== "apply") return null;
+    const region = imageCanvas({ alpha: false });
+    region.canvas.width = w;
+    region.canvas.height = h;
+    region.translate(-Math.round(x), -Math.round(y));
+    drawUpright(region, bitmap, orientation, width, height);
+    return region.canvas;
+  } finally {
+    removeEventListener("pagehide", cancel);
+    dialog.remove();
+    canvas.width = 0;
+  }
+}
+
+async function preparePicture(file, canConvert, { inspect, action, current } = {}) {
   if (file.size > sourceImage.maxBytes) throw new SourceImageError(imageWords.bytes);
   if (typeof file.arrayBuffer !== "function") {
     if (file.type !== sourceImage.formats.png) throw new SourceImageError(imageWords.unsupported);
@@ -401,11 +479,20 @@ async function preparePicture(file, canConvert, inspect) {
       if (inspect) inspect.thumbnail = await pictureThumbnail(bitmap, orientation);
       return { file: typed };
     }
+    const crop = uprightWidth * submission.heightPx !== uprightHeight * submission.widthPx;
+    if (current && !current()) return null;
+    const region = crop && await framePicture(bitmap, orientation, uprightWidth, uprightHeight, action);
+    if (crop && !region) return null;
     const output = imageCanvas({ alpha: false });
     output.canvas.width = submission.widthPx;
     output.canvas.height = submission.heightPx;
     output.imageSmoothingQuality = "high";
-    drawUpright(output, bitmap, orientation);
+    if (region) {
+      drawUpright(output, region, 1);
+      region.width = 0;
+    } else {
+      drawUpright(output, bitmap, orientation);
+    }
     const converted = await new Promise((resolve) => output.canvas.toBlob(resolve, sourceImage.formats.png));
     if (inspect) inspect.thumbnail = await pictureThumbnail(output.canvas, 1);
     output.canvas.width = output.canvas.height = 0;
@@ -415,7 +502,7 @@ async function preparePicture(file, canConvert, inspect) {
     if (!header.validPng || header.width !== submission.widthPx || header.height !== submission.heightPx) {
       throw new SourceImageError(imageWords.unsupported);
     }
-    return { file: converted, before: imageSize(uprightWidth, uprightHeight) };
+    return { file: converted, cropped: crop, before: imageSize(uprightWidth, uprightHeight) };
   } finally {
     bitmap.close();
   }
@@ -480,10 +567,15 @@ function picturePicker(input, preview, send, report, supported = canConvertPictu
     const started = generation;
     report(imageWords.processing, "");
     try {
-      const prepared = await preparePicture(file, supported);
+      const prepared = await preparePicture(file, supported, { action: confirm.textContent, current: () => started === generation });
       if (started !== generation) return;
       report("", "");
-      if (prepared.before) {
+      if (!prepared) {
+        input.value = "";
+        input.focus();
+        return;
+      }
+      if (prepared.before && !prepared.cropped) {
         url = URL.createObjectURL(prepared.file);
         image.src = url;
         await image.decode();

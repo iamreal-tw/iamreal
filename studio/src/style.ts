@@ -504,6 +504,34 @@ main.desk {
 .converted-picture figure { margin: 0; }
 .converted-picture img { display: block; max-width: 100%; max-height: 55vh; width: auto; height: auto; }
 .converted-picture figcaption { margin-block: 8px; }
+.picture-crop {
+  width: min(92vw, 90vh, 840px);
+  margin: auto;
+  padding: 20px;
+  border: none;
+  border-radius: 16px;
+  background: var(--bg);
+  color: var(--ink);
+}
+.picture-crop::backdrop { background: rgb(0 0 0 / 55%); }
+.picture-crop h2 { margin: 0; }
+.picture-crop p { margin: 8px 0 16px; }
+.crop-stage { position: relative; overflow: hidden; background: var(--ink); }
+.crop-stage canvas { display: block; width: 100%; touch-action: none; cursor: grab; }
+.crop-stage canvas:active { cursor: grabbing; }
+.crop-stage canvas:focus-visible { outline-offset: -3px; }
+.crop-frame {
+  position: absolute;
+  inset: 10%;
+  outline: 1px solid white;
+  box-shadow: 0 0 0 100vmax rgb(0 0 0 / 60%);
+  pointer-events: none;
+}
+.crop-frame .proof-card { background: transparent; border-radius: 0; box-shadow: none; }
+.picture-crop .tool-row, .picture-crop label { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.picture-crop .tool-row { margin-top: 16px; justify-content: end; }
+.picture-crop label { flex: 1 1 190px; }
+.picture-crop input { flex: 1; min-width: 0; accent-color: var(--you); }
 .converted-picture .tool-row { display: flex; flex-wrap: wrap; gap: 8px; }
 #picture-feedback {
   position: sticky;
