@@ -54,6 +54,8 @@ const proofLink = (site: Site, short: string): string => `https://${site.host}/p
 
 /** A second button, a frame of ink on white (design/DESIGN.md, 元件): 打開 Threads, and the demonstration's. */
 const SECOND = buttonVariants({ variant: "secondary", size: "lg" });
+/** The page's main button, 複製連結 (`<Button size="lg">`): the demonstration's first screen draws it with the same classes. */
+const MAIN = buttonVariants({ size: "lg" });
 
 /**
  * The four steps, each its words and the picture under them, for the account `account` (without its @) and the
@@ -149,7 +151,7 @@ function Demo({ site, account, short }: { site: Site; account: string; short: st
           <div className="demo-row" aria-hidden="true">
             <div className="shot s0" data-box="s0"><p className="heading"><span>把島民證明放到</span><span className="cut"><span className="clip">@{account}</span> 的個人檔案</span></p>
               <p className="address">{address}</p>
-              <p className="pair"><span className="main" data-box="copy"><span className="swap"><span data-off="copied">複製連結</span><span className="over" data-on="copied">已複製</span></span>{MARK}{PRESS}</span><span className="second" data-box="open">打開 Threads{MARK}{PRESS}</span></p>
+              <p className="pair"><span className={MAIN} data-box="copy"><span className="swap"><span data-off="copied">複製連結</span><span className="over" data-on="copied">已複製</span></span>{MARK}{PRESS}</span><span className={SECOND} data-box="open">打開 Threads{MARK}{PRESS}</span></p>
               <p className="lines"><span className="blank"></span><span className="blank"></span><span className="blank"></span><span className="blank"></span></p>
             </div>
             <div className="shot s1" data-box="s1"><p className="who"><span><span className="blank name"></span><span className="handle clip">@{account}</span></span><span className="avatar"></span></p>

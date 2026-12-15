@@ -2533,23 +2533,12 @@ body.hang .shot .pair {
   margin-top: 16px;
 }
 
+/* The page's own two buttons, side by side and as wide as each other: their look is the buttons' classes (hang.tsx, MAIN and
+   SECOND), so it is the page's. A press on them is the picture's, and they do not change under the pointer. */
 body.hang .shot .pair > span {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 46px;
-  border-radius: var(--radius);
-  font-weight: 700;
-}
-
-body.hang .shot .pair .main {
-  background: var(--you);
-  color: var(--bg);
-}
-
-body.hang .shot .pair .second {
-  box-shadow: inset 0 0 0 1.5px var(--ink);
+  flex: 1 1 0;
+  min-width: 0;
+  pointer-events: none;
 }
 
 body.hang .shot .swap {
