@@ -29,7 +29,7 @@ interface Entry {
 export interface FaqSite {
   /** The most card proofs of one card a day (settings.ts, `dailyLimit`): on a test log's site its setting (design/copy/test-site.md), 3 on the production log's. */
   readonly dailyLimit: number;
-  /** Whether this is a test log's site: its designers' studio is the test one (design/copy/faq.md, 我想支持島民證明，可以做什麼？). */
+  /** Whether this is a test log's site: only there does 我想支持島民證明，可以做什麼？ invite designers, to the test studio (design/copy/test-site.md). */
   readonly testLog: boolean;
 }
 
@@ -276,11 +276,11 @@ export const CATEGORIES: readonly Category[] = [
         id: "support",
         question: "我想支持島民證明，可以做什麼？",
         answer: (site) => <>
-          <p><strong>下面三件事最有幫助。</strong></p>
+          <p><strong>{site.testLog ? "下面三件事最有幫助。" : "下面兩件事最有幫助。"}</strong></p>
           <ul className="dots">
             <li>把島民證明放到 Threads 個人檔案：取得島民證明之後，把它的連結貼到個人檔案，大家就看得到。</li>
             <li>邀朋友取得島民證明：邀請持有本國國民的自然人憑證的朋友，取得自己的島民證明。</li>
-            <li>投稿卡面：如果你是設計師，歡迎你設計島民證明的卡面，請先<a href={site.testLog ? "https://test-studio.iamreal.tw/signup" : "https://studio.iamreal.tw/signup"}>註冊設計師帳號</a>。</li>
+            {site.testLog && <li>投稿卡面：如果你是設計師，歡迎你設計島民證明的卡面，請先<a href="https://test-studio.iamreal.tw/signup">註冊設計師帳號</a>。</li>}
           </ul>
         </>,
       },

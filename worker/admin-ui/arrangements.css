@@ -1,7 +1,7 @@
 #arrangement { min-width: 0; overflow-wrap: anywhere; margin-bottom: 32px; }
 /* The shared Button's quiet one (arrangements.tsx), in ink while it is the one shown. */
 #arrangement [data-slot=button] { padding-inline: 12px; }
-#arrangement [data-slot=button]:hover:not(:disabled) { border-color: var(--ink); }
+#arrangement [data-slot=button]:hover:not(:disabled) { background: var(--soft); }
 #arrangement [data-slot=button][aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 #arrangement .buttons { display: flex; gap: 8px; flex-wrap: wrap; }
 #arrangement .save-bar, #arrangement .list-title, #arrangement .batch {

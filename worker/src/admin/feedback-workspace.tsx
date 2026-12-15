@@ -94,7 +94,7 @@ const altOf = (n: number, broken: ReadonlySet<number>): string => broken.has(n) 
 
 const WIDE = "max-narrow:w-full";
 /** A row's button, as the overview's are (style.ts, .mark button): a grey frame, and grey words on no fill when it is the row's state already. */
-const ROW_BUTTON = "min-w-0 px-2.5 border-muted-foreground hover:border-foreground hover:bg-line disabled:border-line disabled:bg-transparent disabled:text-muted-foreground disabled:opacity-100 max-narrow:flex-1";
+const ROW_BUTTON = "min-w-0 px-2.5 disabled:border-line disabled:bg-transparent disabled:text-muted-foreground disabled:opacity-100 max-narrow:flex-1";
 /**
  * The choice cards of the states, as the admin's other choices (owner-request.tsx): the whole frame is the label, the one chosen in ink on the soft grey.
  * The ink frame asks for the field too: FieldLabel's grey frame of a card is as specific as one variant, and comes later in the utilities.
@@ -247,8 +247,8 @@ function Case({ data, names, ui, act, onDraft }: { data: CaseData; names: Worksp
             onCheckedChange={on => act({ type: "confirm", on: on === true })} />
           <Label htmlFor="confirm-delete" className="font-normal">刪除這一份回饋和它的處理狀態。刪了就救不回來。</Label>
         </Field>
-        {/* In ink, apart from the others: deleting is not what there is to do (style.ts). Pressed only once the box is ticked. */}
-        <p><Button type="submit" variant="outline" size="sm" className={`border-foreground font-bold ${WIDE}`} disabled={ui.busy || !ui.confirmed}>提早刪除</Button></p>
+        {/* A second button, not red: deleting is not what there is to do (style.ts). Pressed only once the box is ticked. */}
+        <p><Button type="submit" variant="outline" size="sm" className={`font-bold ${WIDE}`} disabled={ui.busy || !ui.confirmed}>提早刪除</Button></p>
         <div id="feedback-delete-status" aria-live="polite"><Saying said={ui.deleteStatus} busy={ui.busy} /></div>
       </form>
     </details>

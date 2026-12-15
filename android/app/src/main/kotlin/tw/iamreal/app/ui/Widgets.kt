@@ -145,13 +145,14 @@ internal fun Rule(modifier: Modifier = Modifier, colour: Color = Colours.line, t
 
 /**
  * What a button looks like (design/DESIGN.md, 按鈕): the step's one primary button filled with the red of what you do, darker
- * while pressed; the others white, framed in ink. [Button] and [ShareSymbol] are drawn with it, and so are the two buttons in
+ * while pressed; the others white in a 1dp frame of the fields' grey (--mute), the soft grey while pressed. [Button], [ShareSymbol]
+ * and [DemoStart] are drawn with it, and so are the two buttons in
  * the first frame of step 6's demonstration (demo/HangDemo.kt), which look like the step's own. It does not clip what is drawn
  * over it: the demonstration draws the frame of its mark around it.
  */
 internal fun Modifier.buttonLook(primary: Boolean, pressed: Boolean = false): Modifier {
     val shape = RoundedCornerShape(Type.radius)
-    return if (primary) background(if (pressed) Colours.youPressed else Colours.you, shape) else background(Colours.bg, shape).border(1.5.dp, Colours.ink, shape)
+    return if (primary) background(if (pressed) Colours.youPressed else Colours.you, shape) else background(if (pressed) Colours.soft else Colours.bg, shape).border(1.dp, Colours.mute, shape)
 }
 
 /** The words of a button, in the middle: white on the primary one, ink on the others. `size`: the demonstration's do not follow the system's font size. */
@@ -189,12 +190,14 @@ internal fun Button(label: String, modifier: Modifier = Modifier, primary: Boole
  */
 @Composable
 internal fun ShareSymbol(description: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val press = remember { MutableInteractionSource() }
+    val pressed by press.collectIsPressedAsState()
     Box(
         modifier
             .size(Type.buttonHeight)
             .clip(RoundedCornerShape(Type.radius))
-            .buttonLook(primary = false)
-            .clickable(role = Role.Button, onClick = onClick)
+            .buttonLook(primary = false, pressed = pressed)
+            .clickable(interactionSource = press, indication = null, role = Role.Button, onClick = onClick)
             // A test finds it by its tag: a node with neither words nor an ID is not read off the screen (test/emulator.ts).
             .semantics { contentDescription = description }
             .testTag("share-other"),
@@ -389,15 +392,13 @@ internal fun DemoFrame(player: DemoPlayer, copy: Copy, tag: String, enabled: Boo
 private fun DemoStart(label: String, tag: String, modifier: Modifier, onClick: () -> Unit) {
     val press = remember { MutableInteractionSource() }
     val pressed by press.collectIsPressedAsState()
-    val shape = RoundedCornerShape(Type.radius)
     Box(
         modifier.background(Colours.soft.copy(alpha = 0.8f), RoundedCornerShape(Type.radiusPanel)),
         contentAlignment = Alignment.Center,
     ) {
         Row(
             Modifier
-                .background(if (pressed) Colours.soft else Colours.bg, shape)
-                .border(1.5.dp, Colours.ink, shape)
+                .buttonLook(primary = false, pressed = pressed)
                 .clickable(interactionSource = press, indication = null, role = Role.Button, onClick = onClick)
                 .testTag(tag)
                 .heightIn(min = Type.buttonHeight)
@@ -563,7 +564,7 @@ internal fun TaskList(
 private fun Field(enabled: Boolean, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) = Row(
     modifier
         .alpha(if (enabled) 1f else 0.5f)
-        .border(1.5.dp, Colours.ink, RoundedCornerShape(Type.radius))
+        .border(1.dp, Colours.mute, RoundedCornerShape(Type.radius))
         .heightIn(min = 52.dp)
         .padding(horizontal = 14.dp),
     verticalAlignment = Alignment.CenterVertically,

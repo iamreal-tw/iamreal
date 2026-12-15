@@ -219,7 +219,7 @@ type Press = { onClick: (ev: ReactMouseEvent<HTMLButtonElement>) => void; disabl
 const wide = (className?: string): string => (className ? `wide ${className}` : "wide");
 
 /*
- * The buttons of design/ui (Button): the main one raspberry red, the second an ink frame, both size xl (56 pixels
+ * The buttons of design/ui (Button): the main one raspberry red, the second a grey frame, both size xl (56 pixels
  * high, as the site's large buttons). A quiet word under the buttons is its link variant, `quiet` for the rows it
  * stands in.
  */
