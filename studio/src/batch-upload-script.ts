@@ -126,6 +126,7 @@ function batchUpload(form) {
   // While the guidelines are open, the browser address belongs to the
   // reader. Refresh the wall at its own URL and keep its filter in history.
   let wallUrl = new URL(location.href);
+  wallUrl.pathname = "/"; // A native upload error can show the wall at POST /works.
   const hasOpenedGuidelines = () => !!document.querySelector(".desk-guidelines");
 
   async function updateWall() {

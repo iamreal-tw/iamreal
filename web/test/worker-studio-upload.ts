@@ -214,8 +214,15 @@ async function exercise(ctx: StudioBrowser) {
   assert.ok(await visible('a[href="/trial#guidelines"]'));
   const drawer = 'button[popovertarget="desk-nav"][popovertargetaction="show"]';
   const belowFold = await page.eval<number>("window.scrollBy(0, 240); window.scrollY");
-  assert.ok(await page.eval(`document.querySelector(${JSON.stringify(drawer)}).getBoundingClientRect().bottom > 0`));
-  await page.click(drawer);
+  const button = await page.eval<{ x: number; y: number }>(`(() => {
+    const box = document.querySelector(${JSON.stringify(drawer)}).getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  })()`);
+  assert.ok(button.y >= 0 && button.y < 900, "the drawer button is onscreen below the fold");
+  // Click at the visible position without the harness centering the sticky button.
+  for (const type of ["mousePressed", "mouseReleased"]) {
+    await page.send("Input.dispatchMouseEvent", { type, ...button, button: "left", clickCount: 1 });
+  }
   assert.equal(await page.eval("window.scrollY"), belowFold, "the drawer opens without scrolling to the top");
   await loads(page, () => page.click(wall));
   assert.equal(await page.eval("location.pathname"), "/");
