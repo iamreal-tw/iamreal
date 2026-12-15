@@ -104,7 +104,9 @@ export async function submitPage(setting: StudioSetting, work: Work, problem: Wo
   publication = null, owner = null, topics = null, typed,
 }: { publication?: PublicationTerms | null; owner?: string | null; topics?: Topics; typed?: WorkFields } = {}): Promise<string> {
   const publish = !!publication;
+  const returned = hasReturn(work);
   const title = submissionTitle(work, publish);
+  const credit = owner ? `署名：@${owner}` : null;
   const { canSubmit, note } = submissionControls(work, topics, !!typed, publish);
   const card = proofCard(checkWords(owner ?? CHECK_ACCOUNTS[0]), { face: faceOf(typed ?? work), picturePath: `/works/${work.id}/copy.png?picture=${work.pictureVersion}`, heading: "h2" });
   const changed = publish && !typed && (problem === "changed" || problem === "missing");
@@ -115,17 +117,18 @@ export async function submitPage(setting: StudioSetting, work: Work, problem: Wo
         <a href={`/works/${work.id}`} data-back="">回到畫布</a>
         <h1>{title}</h1>
       </div>
-      <SaveStatus problem={typed && problem ? WORK_PROBLEMS[problem] : null} failed={WORK_PROBLEMS.save_failed} />
+      <SaveStatus problem={typed && problem ? WORK_PROBLEMS[problem] : null} failed={WORK_PROBLEMS.save_failed} onPhone={returned} />
     </header>
     <div className="submission">
-      {raw(PHONE_NOTE)}
-      <div className="desktop-only">
+      {returned ? null : raw(PHONE_NOTE)}
+      <div className={returned ? undefined : "desktop-only"}>
         {changed ? <p className="problem" role="alert">請核對已儲存的作品資料和署名，再重新勾選兩個確認框。</p> : raw(problemOf(setting, typed ? null : problem))}
-        {hasReturn(work) ? <section className="work-return"><h2>退回理由</h2>{raw(returnedReason(work))}</section> : null}
+        {returned ? <section className="work-return"><h2>退回理由</h2>{raw(returnedReason(work))}</section> : null}
+        {returned && credit ? <p className="phone-only">{credit}</p> : null}
         <div className="work-details">
-          <figure>
+          <figure className="desktop-only">
             {raw(markedPreview(card, "live-card"))}
-            <figcaption>{owner ? `署名：@${owner}` : null}</figcaption>
+            <figcaption>{credit}</figcaption>
             <p className="note">卡上的帳號、「第 N 張」和日期都是例子。</p>
           </figure>
           <Details work={work} typed={typed ?? work} topics={topics} publish={publish} />

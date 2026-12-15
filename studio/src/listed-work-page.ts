@@ -23,11 +23,12 @@ type ListedWork = Work & { listed: NonNullable<Work["listed"]> };
 
 interface Details {
   active: boolean;
+  /** The studio has recorded the receipt, so usage and management are available. */
+  kept: boolean;
   latest?: string;
   proofs?: readonly FaceProof[] | null;
   /** Whether other card holders may choose the face, as the back end said; absent when it did not. */
   offering?: OfferingNow;
-  selfPublish: boolean;
   canEditTopics: boolean;
   designer?: string;
   owner: string | null;
@@ -79,19 +80,13 @@ ${offeringChange(work, details, version, "resume", html`<p>${RESUME_EFFECT}</p>`
 </section>`;
 }
 
-function publicLinks(setting: StudioSetting, work: ListedWork, details: Details): Html {
+function publicDetails(setting: StudioSetting, work: ListedWork, details: Details): Html {
   const addresses = addressesOf(setting, work.listed);
   const date = minuteOf(details.latest ? Date.parse(details.latest) : work.listed.at).slice(0, 10);
   return html`<p class="note">這件作品已經在 ${date} 上架。</p>
-<h2>可以分享的連結：</h2>
-<ul class="links">
-<li><a href="${addresses.site}">島民證明的網站</a></li>
-<li><a href="${addresses.picture}">這張卡面的圖檔</a></li>
-<li id="face-page"><a href="${addresses.facePage}">這張卡面的頁面</a></li>
-</ul>
-${proofUses(addresses.site, details.proofs ?? null)}
+${details.kept ? html`${proofUses(addresses.site, details.proofs ?? null)}
 <p class="note">只計入目前選用這張卡面且帳號仍公開顯示的島民證明。</p>
-${offering(work, details)}
+${offering(work, details)}` : ""}
 `;
 }
 
@@ -104,16 +99,17 @@ ${HOME_MARK}
 <a href="${details.returnAddress}#work-${work.id}">回到設計師後台</a>
 <h1>${work.name}</h1>
 </div>
-${active ? html`<div class="listed-share desktop-only">
-<span id="copy-result" role="status"></span>
-<input type="text" readonly hidden aria-label="這張卡面的頁面" id="face-url">
+${active ? html`<div class="listed-share">
+<p id="face-page"><a href="${addressesOf(setting, work.listed).facePage}">查看公開卡面</a></p>
 <button id="copy-face" type="button" hidden data-copied="已複製。" data-failed="無法自動複製，請手動複製。">複製卡面頁連結</button>
+<input type="text" readonly hidden aria-label="這張卡面的頁面" id="face-url">
+<span id="copy-result" role="status"></span>
 </div>` : ""}
 </header>
 <div class="workspace listed-work">
 <aside class="work-list">${details.sidebar}</aside>
-<div class="work-preview desktop-only">
-<div class="listed-card">${details.preview}</div>
+<div class="work-preview">
+<div class="listed-card desktop-only">${details.preview}</div>
 <div class="listed-details">
 ${details.problem}
 <section>
@@ -124,7 +120,7 @@ ${details.fields}
 ${details.canEditTopics ? html`<p><a id="topics" href="/works/${work.id}/topics${details.query}">調整題材</a></p>
 <p class="note">這裡只列出這件作品已選用且目前仍開放投稿的題材。</p>` : html`<p class="note">這裡顯示的是作品首次上架時的分類。</p>`}
 </section>
-${active ? publicLinks(setting, work, details) : html`<p class="note">${details.state}</p>`}
+${active ? publicDetails(setting, work, details) : html`<p class="note">${details.state}</p>`}
 </div>
 </div>
 </div>`, { workspace: true, editor: true });
@@ -214,11 +210,6 @@ export const LISTED_CSS = `
 .listed-work .work-list { grid-column: 1; max-height: none; border-bottom: 0; border-inline-end: 1px solid var(--line); }
 .listed-toolbar h1 { font-size: 24px; }
 .listed-toolbar .work-identity > a { font-size: 13px; }
-.listed-share { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
-.listed-share [hidden] { display: none; }
-.listed-share input { width: min(340px, 100%); }
-.listed-share #copy-face { background: var(--you); color: var(--bg); border-color: var(--you); }
-.listed-share #copy-face:hover { background: var(--you-hover); }
 .listed-work .work-preview {
   display: grid;
   grid-column: 2 / -1;

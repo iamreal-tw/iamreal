@@ -18,7 +18,7 @@ import { faceOf } from "./picture.ts";
 import type { StudioSetting } from "./setting.ts";
 import {
   FILTERS, type Filter, PHONE_NOTE, type WallStatus, type WorkProblem, filterOf, hasNewPictureForm, hasReturn, listingState,
-  notYetListedCount, problemOf, returnedReason, wallQuery, wallState,
+  notYetListedCount, problemOf, shortReturnReason, wallQuery, wallState,
 } from "./work-pages.ts";
 import { UploadForm, markedPreview, nameOf } from "./work-editor.tsx";
 import { BATCH_UPLOAD_COPY as BATCH } from "./batch-upload-copy.ts";
@@ -66,7 +66,7 @@ const wallPreview = (work: Work, lazy: boolean) => raw(markedPreview(proofCard(c
 }), "live-card"));
 
 /** Each work's card, name, state and available action. */
-function Wall({ works, statuses, filter }: { works: readonly Work[]; statuses: ReadonlyMap<string, WallStatus>; filter: Filter }) {
+function Wall({ works, statuses, filter, submitted }: { works: readonly Work[]; statuses: ReadonlyMap<string, WallStatus>; filter: Filter; submitted?: Work }) {
   return <ul className="works">
     {works.map((work, index) => {
       return <li key={work.id}>
@@ -74,8 +74,9 @@ function Wall({ works, statuses, filter }: { works: readonly Work[]; statuses: R
           <div aria-hidden="true">{wallPreview(work, index >= 6)}</div>
           <span className="wall-name">{nameOf(work)}</span>
         </a>
+        {work === submitted ? <p role="status" className="submission-result">{`「${nameOf(work)}」已送審。`}</p> : null}
         <p className="note work-state">{listingState(work, statuses.get(work.id))}</p>
-        {hasReturn(work) ? raw(returnedReason(work)) : null}
+        {hasReturn(work) ? raw(shortReturnReason(work)) : null}
         {work.state === "in_review" ? <Withdraw work={work} /> : mayDelete(work) ? <DeleteWork work={work} filter={filter} /> : null}
       </li>;
     })}
@@ -90,9 +91,11 @@ export async function deskPage(
   problem: WorkProblem | null = null,
   statuses: ReadonlyMap<string, WallStatus> = new Map(),
   state: string | null = null,
-  /** The designer’s public order, if it could be read. */
-  order: readonly { shown: boolean }[] | null = null,
-  orderSaved = false,
+  { order = null, orderSaved = false, submittedId = null }: {
+    order?: readonly { shown: boolean }[] | null;
+    orderSaved?: boolean;
+    submittedId?: string | null;
+  } = {},
 ): Promise<string> {
   const filter = filterOf(state);
   const byState = new Map<Filter | "unknown", Work[]>();
@@ -100,8 +103,10 @@ export async function deskPage(
     const key = wallState(work, statuses.get(work.id));
     byState.set(key, [...byState.get(key) ?? [], work]);
   }
-  const visible = filter === "all" ? works : byState.get(filter) ?? [];
-  const omitted = filter === "all" ? [] : works.filter(work => wallState(work, statuses.get(work.id)) !== filter);
+  const submitted = works.find(work => work.id === submittedId && work.submitted !== null);
+  const matches = (work: Work) => filter === "all" || work === submitted || wallState(work, statuses.get(work.id)) === filter;
+  const visible = works.filter(matches);
+  const omitted = works.filter(work => !matches(work));
   const full = !hasNewPictureForm(works);
   const designer = "designer" in account ? account.designer : undefined;
   // A page whose works are all stopped is not found: it is not linked to.
@@ -128,7 +133,7 @@ export async function deskPage(
         data-wall-filter={filter} data-wall-omitted={omitted.length ? omitted.map(work => work.id).join(" ") : undefined}>
         {canArrange ? <p><a href={arrangeAddress(state)} className="inline-flex min-h-(--min-target) min-w-(--min-target) items-center">{ARRANGE_TITLE}</a></p> : null}
         {works.length || filter !== "all" ? <Filters works={works} byState={byState} filter={filter} /> : null}
-        {visible.length ? <Wall works={visible} statuses={statuses} filter={filter} />
+        {visible.length ? <Wall works={visible} statuses={statuses} filter={filter} submitted={submitted} />
           : <p role="status">{filter === "all" ? "還沒有作品。" : "沒有符合篩選條件的作品。"}</p>}
       </div>
       {full ? null : <div className="upload-drag-layer desktop-only" hidden aria-hidden="true" data-upload-hint="">

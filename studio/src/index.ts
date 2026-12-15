@@ -174,27 +174,21 @@ async function listedProofs(env: Env, code: string): Promise<{ listedAt?: string
 
 /** Only the owner's status reply says that a face is banned. */
 function wallStatus(status: ListingStatus): WallStatus {
-  if (status.result !== "written") return "unknown";
-  const { current } = status;
-  if (current.state === "listed") return "listed";
-  return current.state;
+  if (status.result === "written") return status.current.state;
+  return status.result === "not_written" ? "approved" : "unknown";
 }
 
-/** Read in batches so a long portfolio does not open all its RPCs at once. */
-async function listingStatuses(env: Env, works: readonly Work[], view: { token: string } | { id: string; listedAt?: string | null }) {
-  const listed = works.flatMap(({ id, listed }) => listed === null ? [] : [{ id, code: listed.code }]);
+/** Bound concurrent RPCs. Checking an approval also reassembles and hashes the original PNG. */
+async function listingStatuses(env: Env, works: readonly Work[], token: string, selected?: { id: string; status: ListingStatus }) {
+  const listed = works.filter(work => work.state === "listed");
   const statuses = new Map<string, WallStatus>();
-  const owner = "token" in view && await publicationTerms(env) ? view.token : null;
+  const check = async ({ id }: Work) => {
+    const status = selected?.id === id ? selected.status : await listingStatus(env, id, { token, time: now().getTime() });
+    statuses.set(id, wallStatus(status));
+  };
+  for (const work of works.filter(work => work.state === "approved")) await check(work);
   for (let i = 0; i < listed.length; i += 4) {
-    await Promise.all(listed.slice(i, i + 4).map(async ({ id, code }) => {
-      if (owner) {
-        const status = await listingStatus(env, id, { token: owner, time: now().getTime() });
-        statuses.set(id, wallStatus(status));
-        return;
-      }
-      const listedAt = "id" in view && id === view.id ? view.listedAt : (await listedProofs(env, code)).listedAt;
-      statuses.set(id, listedAt === undefined ? "unknown" : listedAt === null ? "unlisted" : "listed");
-    }));
+    await Promise.all(listed.slice(i, i + 4).map(check));
   }
   return statuses;
 }
@@ -205,8 +199,10 @@ async function showDesk({ env, setting, request }: Asked, { token, account }: De
   const works = await accounts.works(token, time, "modified");
   const status = problem === null ? 200 : statusOf(problem);
   const query = new URL(request.url).searchParams;
-  const [statuses, order] = await Promise.all([listingStatuses(env, works, { token }), readOrder(env, designerOf(account))]);
-  const body = await deskPage(setting, account, works, problem, statuses, query.get("state"), order, query.get("order") === "saved");
+  const [statuses, order] = await Promise.all([listingStatuses(env, works, token), readOrder(env, designerOf(account))]);
+  const body = await deskPage(setting, account, works, problem, statuses, query.get("state"), {
+    order, orderSaved: query.get("order") === "saved", submittedId: query.get("submitted"),
+  });
   return answer(status, { ...(hasNewPictureForm(works) ? EDITOR_HEADERS : COPY_HEADERS), "Content-Type": "text/html; charset=utf-8" }, body);
 }
 
@@ -284,7 +280,7 @@ async function showWork(
   let listing = initial;
   let proofs: readonly FaceProof[] | null = null;
   if (work.listed && initial?.result === "written" && initial.current.state === "listed") {
-    const usage = await listedProofs(asked.env, work.listed.code);
+    const usage = await listedProofs(asked.env, initial.first.code);
     // The work may have been taken down between reads.
     if (usage.listedAt !== undefined && usage.listedAt !== initial.current.at) {
       listing = await listingStatus(asked.env, work.id, { token, time: now().getTime() });
@@ -294,14 +290,11 @@ async function showWork(
     }
     proofs = usage.proofs;
   }
-  const current = listing?.result === "written" ? listing.current : undefined;
-  const listedAt = current === undefined || current.state === "listed" ? current?.at : null;
-  const statuses = await listingStatuses(asked.env, works, { id: work.id, listedAt });
-  if (work.state === "approved" && current) statuses.set(work.id, current.state);
-  if (work.state === "listed") {
+  const statuses = await listingStatuses(asked.env, works, token, listing && { id: work.id, status: listing });
+  if (work.state === "listed" || listing?.result === "written") {
     const wallFilter = new URL(asked.request.url).searchParams.get("state");
-    const selfUnlist = !!await publicationTerms(asked.env);
-    if (!current) return unavailableWork(asked, work, mailFailed);
+    const selfUnlist = work.listed !== null && !!await publicationTerms(asked.env);
+    if (listing?.result !== "written") return unavailableWork(asked, work, mailFailed);
     const body = await workPage(asked.setting, work, problem, {
       previewAccount: asked.previewAccount, designer: asked.designer, wallFilter, topics: choices, works, statuses, mailFailed,
       listing, proofs, selfUnlist,
@@ -861,7 +854,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     const came = await accounts.submitWork(token, work, TERMS_SHA256, now().getTime());
     if (came === "submitted") {
       reportReviewCounts(env, asked.ctx);
-      return seeOther(workAddress(work.id));
+      return seeOther(`/?submitted=${work.id}#work-${work.id}`);
     }
     const is = await accounts.work(token, work.id, now().getTime());
     return is !== null && mayChange(is) && (came === "missing" || came === "changed") ? showDetails(asked, token, is, came) : notChanged(asked, token, is);
