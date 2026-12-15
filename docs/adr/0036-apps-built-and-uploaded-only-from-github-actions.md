@@ -46,7 +46,7 @@ Android 和 iOS 各有正式 app、測試 app，以及不上傳商店的開發�
 
 建置從第一版就釘死工具鏈的版本和路徑。讓任何人拿一個標籤自己建置、和商店裝的 app 比對，上線後視情況提供。
 
-- **Android**：兩個 app 在 2026-11-30 關掉了 Google Play 的自動防護，Play 不會改動上傳的程式碼。比對的做法見 [Android 的建置檢查](../../android/docs/build-checks.md#比對從-google-play-裝的-app)。
+- **Android**：兩個 app 都關掉了 Google Play 的自動防護，Play 不會改動上傳的程式碼。比對的做法見 [Android 的建置檢查](../../android/docs/build-checks.md#比對從-google-play-裝的-app)。
 - **iOS**：用同一份核心和電路的原始碼。App Store 會對執行檔加 DRM，手機上從 App Store 裝的那一份比不了，對外照實寫。見 [iOS 的上傳說明](../../ios/docs/upload-to-testflight.md#比對從-app-store-裝的-app)。
 
 ## 怎麼判斷一個修改有沒有越線
@@ -81,7 +81,7 @@ Android 和 iOS 各有正式 app、測試 app，以及不上傳商店的開發�
 - **用測試 app 跑封閉測試，正式 app 直接上架**：Google Play 的申請照 app 算，正式 app 還是要自己跑。
 - **正式 app 的封閉測試連正式網站**：正式的證明紀錄得先開張，測試者過一次卡就沒事可做。
 - **封閉測試放還不能過卡的 build**：測試者沒有東西可用，Google Play 也有[最低功能要求](https://support.google.com/googleplay/android-developer/answer/9898783)。
-- **上線前備好 Android 的逐檔比對步驟，公開跳過的檔和欄位**：能證實商店的 build 和某個標籤建出的相同；讓人信任 app 沒有惡意程式，靠的是公開的原始碼。iOS 的 build 有 DRM，本來就比不了。
+- **上線前備好 Android 的逐檔比對步驟，公開跳過的檔和欄位**：能證實商店的 build 和某個標籤建出的相同；讓人信任 app 沒有惡意程式，靠的是公開的原始碼。
 
 ## Consequences
 
