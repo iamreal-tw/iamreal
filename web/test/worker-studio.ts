@@ -1278,7 +1278,10 @@ if (process.argv[3] === "--legacy") {
   if (scenario === "all" || scenario === "review") await runScript("worker-studio-decisions");
   const runEditor = scenario === "all" || scenario === "editor";
   const editorScripts = ["worker-studio-upload", "worker-studio-replace", "worker-studio-contrast", "worker-studio-publish"];
-  if (runEditor) for (const script of editorScripts) await runScript(script);
+  if (runEditor) {
+    for (const script of editorScripts) await runScript(script);
+    await runScript("worker-studio-wall");
+  }
   if (scenario === "all" || scenario === "account") await runScript("worker-studio-account");
   if (runEditor) {
     const screens = join(web, "test-output", suite, "screens");

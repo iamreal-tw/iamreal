@@ -204,7 +204,7 @@ async function showDesk({ env, setting, request }: Asked, { token, account }: De
   const body = await deskPage(setting, account, works, problem, statuses, query.get("state"), order === null ? null : order.some((f) => f.shown));
   return hasNewPictureForm(works)
     ? answer(status, { ...EDITOR_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body)
-    : page(status, body);
+    : answer(status, { ...COPY_HEADERS, "Content-Type": "text/html; charset=utf-8" }, body);
 }
 
 async function showDetails(

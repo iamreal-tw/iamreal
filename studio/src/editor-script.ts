@@ -3,6 +3,7 @@ import { CHECK_ACCOUNTS } from "../../worker/src/face-check.ts";
 import { threadsFormat } from "../../worker/src/face-list.ts";
 import { ACCOUNT_LINE, ACCOUNT_SIZES, accountCharacterWidth, accountSizesForLength } from "../../worker/src/pages/proof-card.ts";
 import { BATCH_UPLOAD_SCRIPT } from "./batch-upload-script.ts";
+import { WORKS_WALL_SCRIPT } from "./works-wall-script.ts";
 import { listedWorkScript } from "./listed-work-page.ts";
 import { PICTURE_PICKER_SCRIPT, SOURCE_IMAGE_SCRIPT } from "./source-image-script.ts";
 
@@ -15,6 +16,7 @@ const sizesByLength = Array.from({ length: threadsFormat.max + 1 }, (_, length) 
 // This source is bundled as text, so it runs in the browser only.
 export const EDITOR_SCRIPT = String.raw`
 "use strict";
+${WORKS_WALL_SCRIPT}
 ${SOURCE_IMAGE_SCRIPT}
 ${PICTURE_PICKER_SCRIPT}
 ${BATCH_UPLOAD_SCRIPT}
