@@ -144,13 +144,13 @@ internal fun Rule(modifier: Modifier = Modifier, colour: Color = Colours.line, t
 
 /**
  * What a button looks like (design/DESIGN.md, 按鈕): the step's one primary button filled with the red of what you do, darker
- * while pressed; the others white, framed in ink. [Button] and [ShareSymbol] are drawn with it, and so are the two buttons in
+ * while pressed; the others white in a 1dp frame of the fields' grey (--mute), the soft grey while pressed. [Button] and [ShareSymbol] are drawn with it, and so are the two buttons in
  * the first frame of step 6's demonstration (demo/HangDemo.kt), which look like the step's own. It does not clip what is drawn
  * over it: the demonstration draws the frame of its mark around it.
  */
 internal fun Modifier.buttonLook(primary: Boolean, pressed: Boolean = false): Modifier {
     val shape = RoundedCornerShape(Type.radius)
-    return if (primary) background(if (pressed) Colours.youPressed else Colours.you, shape) else background(Colours.bg, shape).border(1.5.dp, Colours.ink, shape)
+    return if (primary) background(if (pressed) Colours.youPressed else Colours.you, shape) else background(if (pressed) Colours.soft else Colours.bg, shape).border(1.dp, Colours.mute, shape)
 }
 
 /** The words of a button, in the middle: white on the primary one, ink on the others. `size`: the demonstration's do not follow the system's font size. */

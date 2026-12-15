@@ -870,7 +870,7 @@ struct ScreenView: View {
     }
 
     /// A button (design/DESIGN.md, the components): the main one red with
-    /// white words, the others framed in ink. As wide as it is given: the
+    /// white words, the others framed in grey (ButtonLook). As wide as it is given: the
     /// screen, or half of it beside another (ButtonRow).
     private func button(_ button: Button, main: Bool) -> some View {
         SwiftUI.Button { perform(button.action) } label: {
@@ -1012,7 +1012,8 @@ struct StopBox: View {
 
 /// What a button looks like (design/DESIGN.md, the components: buttons):
 /// the main one red with white words, darker while pressed; the others
-/// white, framed in ink. The buttons of a step are drawn with it, and so
+/// white in a 1pt frame of the fields' grey (--mute), the soft grey while
+/// pressed. The buttons of a step are drawn with it, and so
 /// are the two in the first frame of the demonstration of hanging the link
 /// (HangDemoView), which look like the step's own.
 struct ButtonLook: ViewModifier {
@@ -1026,12 +1027,14 @@ struct ButtonLook: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        let fill = main ? (pressed ? Theme.youHover : Theme.you) : Theme.bg
+        let fill = main ? (pressed ? Theme.youHover : Theme.you) : (pressed ? Theme.soft : Theme.bg)
+        let shape = RoundedRectangle(cornerRadius: Theme.radius.value)
+        // The frame inside the edge (strokeBorder), so that the clip does not halve it.
         return content
             .foregroundColor(main ? Theme.bg.color : Theme.ink.color)
             .background(fill.color)
-            .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(main ? fill.color : Theme.ink.color, lineWidth: 1.5))
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius.value))
+            .overlay(shape.strokeBorder(main ? fill.color : Theme.mute.color, lineWidth: 1))
+            .clipShape(shape)
     }
 }
 
