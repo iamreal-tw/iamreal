@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import contract from "../../design/face-contract.json" with { type: "json" };
 import { mailedCode } from "../../studio/test/harness.ts";
 import { block } from "../../worker/test/copy.ts";
-import { darkPicture, encodePng, lightPicture, smallPicture } from "../../worker/test/face-pictures.ts";
+import { darkPicture, encodePng, lightPicture } from "../../worker/test/face-pictures.ts";
 import { Canvas, png } from "../../worker/src/raster.ts";
 import type { Page } from "./e2e/cdp.ts";
 import { STUDIO_DESKTOP_WIDTHS } from "./studio-widths.ts";
@@ -51,7 +51,7 @@ async function artwork({ page, out }: StudioBrowser): Promise<string[]> {
   })()`);
   const pictures = [
     await darkPicture(), await png(new Canvas(1011, 638, [236, 240, 232])),
-    await smallPicture(), transparent, await lightPicture(), Buffer.from(jpeg, "base64"),
+    await png(new Canvas(1010, 638, [24, 46, 54])), transparent, await lightPicture(), Buffer.from(jpeg, "base64"),
   ];
   files.forEach((file, index) => writeFileSync(file, pictures[index]!));
   truncateSync(files[4]!, contract.sourceImage.maxBytes + 1);
@@ -125,11 +125,11 @@ async function exercise(ctx: StudioBrowser) {
   assert.equal(await page.text(submit), copy[1]);
   assert.equal(await page.text(`${row(1)} [data-result]`), copy[7]);
   assert.equal(await page.text(`${row(2)} [data-result]`), conversion[3]!.replace("4044×2552", "1011×638") + " " + copy[8]);
-  assert.equal(await page.text(`${row(3)} [data-result]`), conversion[9]!.replace("1200×757", "1712×1080"));
+  assert.equal(await page.text(`${row(3)} [data-result]`), conversion[9]);
   assert.equal(await page.text(`${row(4)} [data-result]`), conversion[12]);
   assert.equal(await page.text(`${row(5)} [data-result]`), conversion[8]);
   assert.deepEqual(await page.eval(`[...document.querySelectorAll(".upload-queue [data-size]")].map(note => note.textContent)`),
-    ["2022×1276 px", "1011×638 px", "1712×1080 px", "2022×1276 px", "", "2022×1276 px"]);
+    ["2022×1276 px", "1011×638 px", "1010×638 px", "2022×1276 px", "", "2022×1276 px"]);
   assert.equal(await page.eval(`document.querySelectorAll(".upload-thumbnail img:not([hidden])").length`), 5);
   assert.ok(!await visible("[data-refresh-quota], [data-retry-upload], [data-find-upload]"));
   assert.ok(!await visible(row(1) + " [data-confirm-conversion]"));
@@ -143,8 +143,15 @@ async function exercise(ctx: StudioBrowser) {
   await page.waitForFocus(confirm + ":focus-visible");
   await keyPress("Enter", 13);
   await page.waitForFocus(row(2) + " input:checked:focus-visible");
-  await drop(page, [files[0]!]);
+  const tall = join(ctx.out, "tall.png");
+  writeFileSync(tall, await png(new Canvas(1011, 1600, [24, 46, 54])));
+  await drop(page, [tall, tall]);
+  await page.waitFor('document.querySelector("dialog[open] input:disabled")', "minimum width leaves no zoom");
+  await page.click("[data-crop-cancel]");
+  await page.waitFor('document.querySelectorAll(".upload-queue > li").length === 7 && document.querySelector("dialog[open]")', "cancel skips only the first picture");
+  await page.click("[data-crop-confirm]");
   await waitForRows(["ready", "ready", "invalid", "invalid", "invalid", "conversion", "ready"]);
+  assert.ok(await visible(row(7) + " input:checked"), "one confirmation selects the cropped PNG");
   await page.click(row(7) + " [data-remove-upload]");
   await page.click(row(6) + " [data-confirm-conversion]");
   await page.click(row(6) + " input");

@@ -1,4 +1,5 @@
 import { LISTED_CSS } from "./listed-work-page.ts";
+import { CROP_INSET } from "./source-image-script.ts";
 import { CARD_CSS } from "./card-css.ts";
 import contract from "../../design/face-contract.json" with { type: "json" };
 import tokens from "../../design/tokens.json" with { type: "json" };
@@ -513,6 +514,34 @@ main.desk {
 .converted-picture figure { margin: 0; }
 .converted-picture img { display: block; max-width: 100%; max-height: 55vh; width: auto; height: auto; }
 .converted-picture figcaption { margin-block: 8px; }
+.picture-crop {
+  width: min(92vw, 90vh, 840px);
+  margin: auto;
+  padding: 20px;
+  border: none;
+  border-radius: 16px;
+  background: var(--bg);
+  color: var(--ink);
+}
+.picture-crop::backdrop { background: color-mix(in srgb, var(--ink) 55%, transparent); }
+.picture-crop h2 { margin: 0; }
+.picture-crop p { margin: 8px 0 16px; }
+.crop-stage { position: relative; overflow: hidden; background: var(--ink); }
+.crop-stage canvas { display: block; width: 100%; touch-action: none; cursor: grab; }
+.crop-stage canvas:active { cursor: grabbing; }
+.crop-stage canvas:focus-visible { outline-offset: -3px; }
+.crop-frame {
+  position: absolute;
+  inset: ${100 * CROP_INSET}%;
+  outline: 1px solid var(--bg);
+  box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--ink) 60%, transparent);
+  pointer-events: none;
+}
+.crop-frame .proof-card { background: var(--card-shade); border-radius: 0; box-shadow: none; }
+.picture-crop .tool-row, .picture-crop label { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.picture-crop .tool-row { margin-top: 16px; justify-content: end; }
+.picture-crop label { flex: 1 1 190px; }
+.picture-crop input { flex: 1; min-width: 0; accent-color: var(--you); }
 .converted-picture .tool-row { display: flex; flex-wrap: wrap; gap: 8px; }
 #picture-feedback {
   position: sticky;
@@ -552,8 +581,7 @@ main.desk {
   margin: 0;
 }
 #picture-comparison .contrast-frames { display: none; }
-#picture-comparison .preview-thumbnails { flex-wrap: wrap; }
-#picture-comparison [data-preview-part="small"] { overflow: auto; }
+#picture-comparison [data-preview-part]:not([data-preview-part="standard"]) { overflow: auto; }
 #picture-comparison figcaption { margin-bottom: 4px; font-size: 13px; }
 .work-preview .previews, .work-preview > .note { max-width: 760px; margin-inline: auto; }
 .work-preview .previews { margin-bottom: 8px; }
@@ -923,7 +951,7 @@ summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-off
 .canvas #preview-account-choice legend { margin: 0 auto 4px; }
 .canvas #preview-custom-field { max-width: 420px; }
 .canvas #preview-contexts { order: 2; }
-.canvas #preview-card-context:not([hidden]), #picture-before > [data-preview-part]:not([hidden], [data-preview-part="small"]) {
+.canvas [data-preview-part="standard"]:not([hidden]) {
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -949,12 +977,14 @@ summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-off
 .canvas [data-preview-part="standard"] .preview-band { top: clamp(var(--mark-top, 0px), 36%, var(--mark-bottom, 100%)); }
 .canvas [data-preview-part="standard"] .preview-card-stage { flex: none; width: var(--standard-width, 100%); margin: auto; }
 .canvas .preview-card-stage figure { margin: 0; }
-.canvas [data-preview-part="small"] { max-width: 100%; margin: auto; }
-.canvas .work-preview > .note { margin: 6px auto 0; text-align: center; }
+.canvas [data-preview-part]:not([data-preview-part="standard"]) { max-width: 100%; margin: auto; text-align: center; }
+.canvas .preview-comment-face { margin-inline: auto; }
+.canvas .preview-thumbnails { flex-wrap: wrap; justify-content: center; }
 .canvas #work-editor { margin: 0; }
 .canvas #work-appearance { margin: 0 0 20px; }
 .canvas .appearance-options { grid-template-columns: 1fr; }
 .canvas .appearance-option { display: grid; grid-template-columns: 100px 1fr; gap: 10px; align-items: center; padding: 5px; }
+.canvas .appearance-art .preview-band { top: 33%; }
 .canvas .appearance-art .preview-mark { padding-block: 0; }
 .canvas .appearance-option:has(:checked) { border-color: var(--you); box-shadow: inset 0 0 0 1px var(--you); }
 .canvas .appearance-name { display: inline; font-size: 14px; }
@@ -1016,7 +1046,7 @@ ${LISTED_CSS}
   .canvas .work-preview { display: flex; flex-direction: column; padding: 20px 24px 12px; }
   .canvas .previews { flex: 1; min-height: 400px; }
   .canvas .work-settings { padding: 16px 20px; }
-  .canvas .work-preview:has(.converted-picture:not([hidden])) :is(.previews, .previews ~ .note) { display: none; }
+  .canvas .work-preview:has(.converted-picture:not([hidden])) .previews { display: none; }
   .workspace > * { min-height: 0; overflow: auto; }
   .work-list { grid-column: 1 / -1; max-height: 24dvh; border-bottom: 1px solid var(--line); }
   .work-settings { border-inline-start: 1px solid var(--line); }

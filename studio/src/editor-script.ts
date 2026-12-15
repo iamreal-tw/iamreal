@@ -169,7 +169,7 @@ if (document.querySelector("#work-editor")) {
     const previewChoice = document.querySelector("#preview-account-choice");
     const contextChoices = document.querySelector("#preview-contexts");
     const cardContext = document.querySelector("#preview-card-context");
-    const smallContext = document.querySelector('[data-preview-part="small"]');
+    const parts = [...document.querySelectorAll("[data-preview-part]")];
     const zoomChoice = document.querySelector("#preview-zoom-choice");
     const zoom = document.querySelector("#preview-zoom");
     const customChoice = document.querySelector("#preview-custom-choice");
@@ -232,15 +232,15 @@ if (document.querySelector("#work-editor")) {
       comparison.hidden = !open;
       compare.setAttribute("aria-expanded", String(open));
       if (open) {
-        after.append(cardContext, smallContext);
-        before.append(cardContext.cloneNode(true), smallContext.cloneNode(true));
+        after.append(...parts);
+        before.append(...parts.map(part => part.cloneNode(true)));
         for (const element of before.querySelectorAll("[id]")) element.removeAttribute("id");
         for (const frame of before.querySelectorAll(".contrast-frames")) frame.remove();
         displayPicture(before, previousUrl);
         previousViewport = before.querySelector(".preview-card-window");
         previousViewport.addEventListener("scroll", syncScroll);
       } else {
-        comparison.after(cardContext, smallContext);
+        comparison.after(...parts);
         previousViewport.removeEventListener("scroll", syncScroll);
         previousViewport = undefined;
         before.replaceChildren();
@@ -306,7 +306,6 @@ if (document.querySelector("#work-editor")) {
     }
 
     function drawZoom() {
-      if (cardContext.dataset.previewPart !== "standard") return;
       // Fit the borderless standard view without the scrollbars left by the previous zoom.
       const { offsetWidth, offsetHeight } = viewport;
       if (!offsetWidth || !offsetHeight) return;
@@ -330,12 +329,11 @@ if (document.querySelector("#work-editor")) {
 
     function drawPreviewContext() {
       const context = contextChoices.querySelector("input:checked").value;
-      // Thumbnails have no lettering. Borrow the standard card only for the trial.
-      for (const card of dropTarget.querySelectorAll('[data-preview-part]:not([data-preview-part="small"])')) {
-        card.hidden = context === "small" && !trial;
-        card.dataset.previewPart = context === "small" ? "standard" : context;
+      // Both small views have no lettering. Show the full card while trying an appearance.
+      const visible = trial ? "standard" : context;
+      for (const part of dropTarget.querySelectorAll("[data-preview-part]")) {
+        part.hidden = part.dataset.previewPart !== visible;
       }
-      for (const small of dropTarget.querySelectorAll('[data-preview-part="small"]')) small.hidden = !cardContext.hidden;
       zoomChoice.hidden = context !== "standard";
       fit();
     }
@@ -370,7 +368,7 @@ if (document.querySelector("#work-editor")) {
     options.addEventListener("input", () => { trial = undefined; });
 
     function draw() {
-      if (contextChoices.querySelector('input[value="small"]').checked) drawPreviewContext();
+      if (!contextChoices.querySelector('input[value="standard"]').checked) drawPreviewContext();
       const choice = trial?.value ?? appearance();
       const white = choice !== "ink";
       const shade = white ? choice : "none";
