@@ -22,30 +22,11 @@ import { type StudioSetting, facePageAddress } from "./setting.ts";
 import { listedWorkPage } from "./listed-work-page.ts";
 import { Withdraw } from "./controls.tsx";
 import { CHECK_BUTTONS, MAX_MIB, UploadForm, appearanceName, nameOf, previews, workBench } from "./work-editor.tsx";
-import { type PublicationTerms, TERMS } from "./terms.ts";
 import { subjectBoxes, TOPIC_MESSAGES } from "./subject-boxes.ts";
 import { APPEARANCES, CURATION_DIRECTION, type Appearance, appearanceOf, completeCheck, firstAppearance, type Missing, allowedSubjects, listedTopics, type Topics, UPLOADS_PER_DAY, type UploadRefusal, WORKS_MOST, type Work, mayChange, missingOf } from "./work.ts";
 
 export const CONFIRM_RIGHTS = "我確認有權投稿和授權這件作品";
 export const AGREE_TO_TERMS = "我已閱讀並同意卡面投稿及授權條款";
-const RIGHTS_SUMMARY = [
-  "作品的權利仍屬於你或原權利人。",
-  "島民證明可以在提供服務、分享及推廣島民證明時使用卡面。",
-  "送審不會公開作品。我們逐件審核，通過後才上架。",
-  "卡面上架時，作品名稱、分類、設計師編號和以你的 Threads 帳號標示的署名會公開，任何人都能下載圖檔。",
-  "他人選用你的卡面，不代表你為對方的帳號背書。",
-  "販售卡面、製作實體收藏卡等條款排除的用途，須另行取得授權。",
-  "卡面是否上架，由島民證明決定。",
-  "你可以停止提供卡面，正在使用這張卡面的島民證明可以繼續顯示；之後恢復提供，不必重新授權。我們查核疑慮或檢舉後，或依法律要求，可能禁止使用卡面，禁止期間，使用這張卡面的島民證明都改顯示預設卡面。刪除帳號時，你的卡面都會停止提供。要終止授權，請透過聯絡信箱提出。停止提供、禁止使用或終止授權前已合法分享的內容，通常不受影響。",
-];
-
-const PUBLICATION_SUMMARY = [
-  ...RIGHTS_SUMMARY.slice(0, 2),
-  "作品名稱、分類、設計師編號、Threads 署名和圖檔會公開。任何人都能從公開的上架紀錄查到歷次名稱、署名和上下架時間。發布中斷時，部分資料或圖檔可能已公開。",
-  ...RIGHTS_SUMMARY.slice(4, 6),
-  "系統檢查通過後即可上架。圖檔、字色和漸層不能更換。",
-  "你可以自行下架。下架時本次授權終止，我們會保留私有圖檔。重新上架須重新授權。下架前已合法分享的內容通常不受影響。因侵權、個人資料相關問題或法律要求而下架時，我們會依實際情況處理。",
-];
 
 const pictureRefusalRules: Readonly<Partial<Record<WorkProblem, readonly string[]>>> = {
   ...contract.pngRefusals,
@@ -463,17 +444,6 @@ export async function workPage(
     words: { failed: WORK_PROBLEMS.save_failed, changed: WORK_PROBLEMS.save_changed },
   });
   return page(setting, nameOf(work), body, { workspace: true, editor: editable || hasNewPictureForm(works) });
-}
-
-export function licenceTerms(publication: PublicationTerms | null): Html {
-  return html`<h2>權利摘要</h2>
-<ul>
-${(publication ? PUBLICATION_SUMMARY : RIGHTS_SUMMARY).map((point) => html`<li>${point}</li>`)}
-</ul>
-<h2>卡面投稿及授權條款</h2>
-<div class="terms" tabindex="0">
-${(publication?.paragraphs ?? TERMS).map((p) => html`<p>${p}</p>`)}
-</div>`;
 }
 
 export function publicationPage(setting: StudioSetting, work: Work, result: "failed" | "unavailable" | "unavailable_not_mailed" | "refused" | "refused_picture" | "not_mailed", query?: string): string {
