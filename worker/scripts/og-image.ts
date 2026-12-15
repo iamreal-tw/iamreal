@@ -55,7 +55,7 @@ body {margin:0}
 ${pictureFrame("data:image/png;base64," + embed("faces/lily.png"), "dark")}
 <div class="brand">${LOGO}${CARD_NAME}<span class="host">${host}</span></div>
 <div class="words">${first}<br>${second}</div>
-${pictureFrame("data:image/png;base64," + embed("faces/p-turtle.png"), "light")}
+${pictureFrame("data:image/png;base64," + embed("faces/p-magpie.png"), "light")}
 </div></body></html>`;
 }
 
