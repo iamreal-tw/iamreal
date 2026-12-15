@@ -3,7 +3,6 @@ package tw.iamreal.app
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import tw.iamreal.app.core.DeviceCore
 import java.io.File
@@ -19,20 +18,24 @@ class BuildTest {
     private val onTestSite = System.getProperty("iamreal.onTestSite").toBooleanStrict()
 
     @Test
-    fun `the test app and the development build are on the test site for good, and the production app until launch`() {
-        if (app == "tw.iamreal.app.test" || app == "tw.iamreal.app.dev") assertTrue("$app is in onTestSite", onTestSite)
-        // Launch day: the production app leaves onTestSite, and this line goes with it.
-        if (app == "tw.iamreal.app") assertTrue("until launch $app is in onTestSite", onTestSite)
+    fun `the test app and the development build are on the test site for good, and the production app is not`() {
+        assertEquals("whether $app is in onTestSite", app != "tw.iamreal.app", onTestSite)
+        assertEquals("whether $app draws the mark of the test site", onTestSite, Environment.ON_TEST_SITE)
     }
 
     @Test
-    fun `an app on the test site talks to it and signs for the test log`() {
-        if (!onTestSite) return
-        assertEquals(app, "https://test.iamreal.tw", Environment.SITE)
-        assertEquals(app, "https://test-data.iamreal.tw", Environment.DATA)
+    fun `an app talks to its site, reads the face links of its app domain and signs for its proof log`() {
+        val (site, data, appDomain, proofLog) = if (onTestSite) {
+            listOf("https://test.iamreal.tw", "https://test-data.iamreal.tw", "test-app.iamreal.tw", "test")
+        } else {
+            listOf("https://iamreal.tw", "https://data.iamreal.tw", "app.iamreal.tw", "production")
+        }
+        assertEquals(app, site, Environment.SITE)
+        assertEquals(app, data, Environment.DATA)
+        assertEquals(app, appDomain, Environment.APP_DOMAIN)
         val scopes = JSONObject(File(System.getProperty("iamreal.vectors"), "scope.json").readText()).getJSONArray("scopes")
-        val test = (0 until scopes.length()).map { scopes.getJSONObject(it) }.single { it.getString("proof_log") == "test" && it.getBoolean("accepted") }
-        assertEquals(app, test.getString("scope_string"), String(DeviceCore.scopeString(), Charsets.US_ASCII))
+        val scope = (0 until scopes.length()).map { scopes.getJSONObject(it) }.single { it.getString("proof_log") == proofLog && it.getBoolean("accepted") }
+        assertEquals(app, scope.getString("scope_string"), String(DeviceCore.scopeString(), Charsets.US_ASCII))
     }
 
     @Test

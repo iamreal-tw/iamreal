@@ -464,21 +464,21 @@ Object.assign(CHANGES, {
     replace(U, ` && ! /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.nfc.readersession.formats:1' "$RUNNER_TEMP/entitlements.plist" > /dev/null 2>&1`, ""),
   ],
   "ios-upload 16 the archive handed on without the app's entitlements": [
-    replace(U, '      - name: Sign the app ad hoc with its entitlements, for the export to read\n        run: codesign --force --sign - --timestamp=none --entitlements ios/Config/IamrealApp.entitlements "$RUNNER_TEMP/IamrealApp.xcarchive/Products/Applications/IamrealApp.app" && codesign --verify "$RUNNER_TEMP/IamrealApp.xcarchive/Products/Applications/IamrealApp.app"\n', ""),
+    replace(U, '      - name: Sign the app ad hoc with its entitlements, for the export to read\n        run: codesign --force --sign - --timestamp=none --entitlements ios/Config/IamrealAppProduction.entitlements "$RUNNER_TEMP/IamrealApp.xcarchive/Products/Applications/IamrealApp.app" && codesign --verify "$RUNNER_TEMP/IamrealApp.xcarchive/Products/Applications/IamrealApp.app"\n', ""),
   ],
-  // The app domain (#532): the signed app declares the test site's, and only it.
+  // The app domain (#532): the signed app declares the production site's, and only it.
   "ios-upload 17 the signed app's associated domains not checked": [
-    replace(U, ` && test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.associated-domains:0' "$RUNNER_TEMP/entitlements.plist")" = applinks:test-app.iamreal.tw && ! /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.associated-domains:1' "$RUNNER_TEMP/entitlements.plist" > /dev/null 2>&1`, ""),
+    replace(U, ` && test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.associated-domains:0' "$RUNNER_TEMP/entitlements.plist")" = applinks:app.iamreal.tw && ! /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.associated-domains:1' "$RUNNER_TEMP/entitlements.plist" > /dev/null 2>&1`, ""),
   ],
   "ios-upload 18 the signed app's associated domains let through with more than the app domain": [
     replace(U, ` && ! /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.associated-domains:1' "$RUNNER_TEMP/entitlements.plist" > /dev/null 2>&1`, ""),
   ],
-  "ios-upload 19 another app domain": [replace(U, " = applinks:test-app.iamreal.tw && ", " = applinks:app.iamreal.tw && ")],
+  "ios-upload 19 the test site's app domain": [replace(U, " = applinks:app.iamreal.tw && ", " = applinks:test-app.iamreal.tw && ")],
   "ios-upload 20 the profile not checked for associated domains": [
     replace(U, ` && /usr/libexec/PlistBuddy -c 'Print :Entitlements:com.apple.developer.associated-domains' "$RUNNER_TEMP/profile.plist" > /dev/null`, ""),
   ],
   "ios-upload 21 the app signed ad hoc with the development build's entitlements": [
-    replace(U, "--entitlements ios/Config/IamrealApp.entitlements", "--entitlements ios/Config/IamrealAppDev.entitlements"),
+    replace(U, "--entitlements ios/Config/IamrealAppProduction.entitlements", "--entitlements ios/Config/IamrealAppDev.entitlements"),
   ],
   // The commit it builds (#641): one upload-ios-test.yml uploaded the test app from.
   "ios-upload 22 started without a commit": [replace(U, "        required: true\n", "        required: false\n")],

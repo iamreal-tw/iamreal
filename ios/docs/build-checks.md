@@ -2,13 +2,13 @@
 
 app 的最後一個建置階段跑 `check-app.sh`，不過就是建置失敗。它檢查建出來的 `.app` 和 `App/` 的原始碼：
 
-- 識別碼是這個組態的那一種 app 的（Debug 是 `tw.iamreal.app.dev`，Release 是 `tw.iamreal.app`，TestApp 是 `tw.iamreal.app.test`；別的組態一律不過），圖示下面的名稱是 `design/copy/app.md` 給那一種 app 的；build 號碼在那一種 app 的範圍裡（[版本和 build](upload-to-testflight.md#版本和-build)）；環境是 `IAMREAL_ENV_TEST`，執行檔裡有測試網站的兩個網址、沒有正式網站的。卡片簽的是不是測試的證明紀錄的場合字串，它從執行檔看不出來（兩條場合字串都寫死在核心裡），由 `Tests/BuildTests.swift` 檢查
+- 識別碼是這個組態的那一種 app 的（Debug 是 `tw.iamreal.app.dev`，Release 是 `tw.iamreal.app`，TestApp 是 `tw.iamreal.app.test`；別的組態一律不過），圖示下面的名稱是 `design/copy/app.md` 給那一種 app 的；build 號碼在那一種 app 的範圍裡（[版本和 build](upload-to-testflight.md#版本和-build)）；環境是那個組態的（Release 是 `IAMREAL_ENV_PRODUCTION`，Debug、TestApp 是 `IAMREAL_ENV_TEST`），執行檔裡有自己網站的兩個網址、沒有另一個網站的（正式 app 也不能有 `test-app.iamreal.tw`）。卡片簽的是不是那一份證明紀錄的場合字串，它從執行檔看不出來（兩條場合字串都寫死在核心裡），由 `Tests/BuildTests.swift` 檢查
 - `UIDeviceFamily` 只有 iPhone
 - app 裡有 `PrivacyInfo.xcprivacy`，內容就是 `App/PrivacyInfo.xcprivacy` 的；它寫不追蹤、沒有追蹤的網域；它申報的 required reason API 和 app 用到的一樣，不多不少（[privacy manifest](privacy-manifest.md)；用到與否看 `App/` 原始碼裡的名稱和執行檔引用的函式）。看不到的：這些名稱看不出來的用法，和理由代碼寫得對不對
 - 內建的見證資料及解開的兩代證明金鑰符合 `circuits/card-proof/artifacts.sha256`
 - app 裡沒有任何執行檔連結 `AdSupport` 或 `AppTrackingTransparency`；沒有 `Frameworks/`；專案檔沒有 Swift 套件。這是「沒有第三方 SDK」能從建置看出來的部分
 - 原始碼沒有 `identifierForVendor`
-- entitlement 是那一種 app 的：讀卡只有 `TAG`；正式 app、測試 app 的 app 網域只有 `test-app.iamreal.tw`，開發用 build 沒有（[app 網域](app-domain.md)）
+- entitlement 是那一種 app 的：讀卡只有 `TAG`；正式 app 的 app 網域只有 `app.iamreal.tw`，測試 app 只有 `test-app.iamreal.tw`，開發用 build 沒有（[app 網域](app-domain.md)）
 - 只有 `App/FaceLink.swift` 可用 `onOpenURL` 接收[單張卡面連結](app-domain.md#app-網域)。`onContinueUserActivity`、`NSUserActivity`、app 或 scene 的 delegate 等接收網址的 API 仍會被擋下，`Info.plist` 沒有 `CFBundleURLTypes`
 - `App/` 的原始碼沒有寫 log 或標準輸出的呼叫（`print`、`NSLog`、`os_log`、`Logger`、`FileHandle.standardError`、`fatalError` 等），Debug 也沒有；`device-core/` 兩個套件的 `src/` 沒有 `println!`、`eprintln!`、`dbg!`，也沒有拿 `stdout()`、`stderr()`。所以 release build 自己不輸出 log
 - 模擬器的 Debug 以外的 app，執行檔裡沒有 `idc_testing_session_open` 和測試用函式庫的記號（[模擬器的函式庫認測試金鑰](build-and-test.md#模擬器的函式庫認測試金鑰)）

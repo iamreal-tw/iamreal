@@ -41,7 +41,7 @@ pnpm typecheck   # 型別檢查
 
 ## app 網域
 
-記錄 app 網域為什麼照主機分流、`APP_DOMAIN` 怎麼填，以及部署後和上線那天要確認的。見 [`docs/app-domain.md`](docs/app-domain.md)。
+記錄 app 網域為什麼照主機分流、`APP_DOMAIN` 怎麼填，以及部署後要確認的。見 [`docs/app-domain.md`](docs/app-domain.md)。
 
 ## 三樣不是設定值的東西
 

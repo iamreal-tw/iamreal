@@ -143,7 +143,7 @@ test("the browser fallback for a listed face shows how to find it in the app", a
   const page = await response.text();
   assert.ok(page.includes(hint!.replace("<名稱>", name!)));
   assert.ok(page.includes(`href="${SITE}/faces/${FACE}">${viewFace}</a>`));
-  assert.ok(page.includes("https://play.google.com/apps/testing/tw.iamreal.app"));
+  assert.ok(page.includes("https://play.google.com/apps/testing/tw.iamreal.app.test\""));
   assert.doesNotMatch(page, /<\s*script|data-count=|http-equiv|og:/i);
   const head = await worker.fetch(link, { method: "HEAD" });
   assert.equal(head.status, 200);

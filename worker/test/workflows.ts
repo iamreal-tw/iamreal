@@ -978,8 +978,9 @@ export const APP_ENVIRONMENT = "app-test";
  * (ADR-0036). The identifier is the configuration's. The archive is unsigned
  * and so carries no entitlements, and the export signs only with what it
  * finds on the app (#143: the first signed app had no NFC tag reading), so
- * the app is then signed ad hoc, with no key and no team, with
- * ios/Config/IamrealApp.entitlements. It hands on the archive in a tar file,
+ * the app is then signed ad hoc, with no key and no team, with the app's
+ * entitlements file (ios/Config/IamrealAppProduction.entitlements for the
+ * production app, ios/Config/IamrealApp.entitlements for the test app). It hands on the archive in a tar file,
  * so that its files keep their modes (an artifact does not keep them), with
  * ios/ExportOptions.plist.
  * "upload" is the only job in the environment app-test. It does not check
@@ -997,13 +998,14 @@ export const APP_ENVIRONMENT = "app-test";
  *   after the job, so nothing removes the keychain;
  * - the profile must be for this app's identifier under the team and allow
  *   the NFC tag reading and the associated domains the app asks for
- *   (ios/Config/IamrealApp.entitlements), and the export options name it
+ *   (its entitlements file), and the export options name it
  *   for the identifier;
  * - the app is signed once without uploading, and the signed app must carry
  *   the entitlements of the app's entitlements file, no more and no less:
  *   the NFC tag reading, exactly TAG, and the associated domains, exactly
- *   the test site's app domain, applinks:test-app.iamreal.tw (ADR-0036,
- *   #532). What Xcode's signature carries is first seen here (ios/README.md);
+ *   the app domain of the site the app talks to (ADR-0036, #532):
+ *   applinks:app.iamreal.tw for the production app,
+ *   applinks:test-app.iamreal.tw for the test app. What Xcode's signature carries is first seen here (ios/README.md);
  * - only the last step has the App Store Connect key: it writes the key to a
  *   file only it reads, and xcodebuild signs again and uploads.
  * Each secret is in the env of the one step that uses it.
@@ -1014,9 +1016,8 @@ const IOS_PROFILE = '"$RUNNER_TEMP/profile.plist"';
 const IOS_MOBILEPROVISION = '"$RUNNER_TEMP/app.mobileprovision"';
 const IOS_ENTITLEMENTS = '"$RUNNER_TEMP/entitlements.plist"';
 const IOS_ARCHIVE = '-archivePath "$RUNNER_TEMP/IamrealApp.xcarchive"';
-/** The app domain both apps declare until launch (ADR-0036, #532): the test site's. */
-const IOS_APP_DOMAIN = "test-app.iamreal.tw";
-const iosUploadJobs = (app: { archive: { name: string; run: string }; identifier: string; profileSecret: string; tested?: string }): YamlMap => {
+/** `entitlements` is the app's file in ios/Config/, `appDomain` the one app domain it declares (ADR-0036, #532): the one of the site the app talks to. */
+const iosUploadJobs = (app: { archive: { name: string; run: string }; identifier: string; profileSecret: string; entitlements: string; appDomain: string; tested?: string }): YamlMap => {
   const tested = testedParts(app.tested);
   return {
     ...tested.first,
@@ -1032,7 +1033,7 @@ const iosUploadJobs = (app: { archive: { name: string; run: string }; identifier
         {
           name: "Sign the app ad hoc with its entitlements, for the export to read",
           run: [
-            'codesign --force --sign - --timestamp=none --entitlements ios/Config/IamrealApp.entitlements "$RUNNER_TEMP/IamrealApp.xcarchive/Products/Applications/IamrealApp.app"',
+            `codesign --force --sign - --timestamp=none --entitlements ios/Config/${app.entitlements} "$RUNNER_TEMP/IamrealApp.xcarchive/Products/Applications/IamrealApp.app"`,
             'codesign --verify "$RUNNER_TEMP/IamrealApp.xcarchive/Products/Applications/IamrealApp.app"',
           ].join(" && "),
         },
@@ -1100,7 +1101,7 @@ const iosUploadJobs = (app: { archive: { name: string; run: string }; identifier
             `codesign -d --entitlements - --xml "$RUNNER_TEMP/ipa/Payload/IamrealApp.app" > ${IOS_ENTITLEMENTS}`,
             `test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.nfc.readersession.formats:0' ${IOS_ENTITLEMENTS})" = TAG`,
             `! /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.nfc.readersession.formats:1' ${IOS_ENTITLEMENTS} > /dev/null 2>&1`,
-            `test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.associated-domains:0' ${IOS_ENTITLEMENTS})" = applinks:${IOS_APP_DOMAIN}`,
+            `test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.developer.associated-domains:0' ${IOS_ENTITLEMENTS})" = applinks:${app.appDomain}`,
             `! /usr/libexec/PlistBuddy -c 'Print :com.apple.developer.associated-domains:1' ${IOS_ENTITLEMENTS} > /dev/null 2>&1`,
             `test "$(/usr/libexec/PlistBuddy -c 'Print :application-identifier' ${IOS_ENTITLEMENTS})" = "$APPLE_TEAM_ID.${app.identifier}"`,
           ].join(" && "),
@@ -1126,12 +1127,16 @@ export const IOS_UPLOAD_JOBS: YamlMap = iosUploadJobs({
   archive: { name: "Archive the production app and check it", run: './archive.sh "$RUNNER_TEMP/IamrealApp.xcarchive" "$GITHUB_RUN_NUMBER"' },
   identifier: "tw.iamreal.app",
   profileSecret: "IOS_APPSTORE_PROFILE_BASE64",
+  entitlements: "IamrealAppProduction.entitlements",
+  appDomain: "app.iamreal.tw",
   tested: IOS_TEST_UPLOAD_WORKFLOW,
 });
 export const IOS_TEST_UPLOAD_JOBS: YamlMap = iosUploadJobs({
   archive: { name: "Archive the test app and check it", run: './archive.sh --test-app "$RUNNER_TEMP/IamrealApp.xcarchive" "$((GITHUB_RUN_NUMBER + 1000000))"' },
   identifier: "tw.iamreal.app.test",
   profileSecret: "IOS_TEST_APPSTORE_PROFILE_BASE64",
+  entitlements: "IamrealApp.entitlements",
+  appDomain: "test-app.iamreal.tw",
 });
 
 /**

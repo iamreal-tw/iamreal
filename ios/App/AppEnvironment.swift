@@ -16,6 +16,19 @@ enum AppEnvironment {
     static let publicFiles = URL(string: "https://test-data.iamreal.tw")!
     /// The test log: the card signs `iamreal-test:public:0`.
     static let proofLog = DeviceCore.ProofLog.test
+    /// On the test site: every screen but the splash has its mark (design/copy/app.md, "測試網站的標示").
+    static let onTestSite = true
+    #elseif IAMREAL_ENV_PRODUCTION
+    /// The production site.
+    static let site = URL(string: "https://iamreal.tw")!
+    /// The Universal Link host named by the production app's entitlement.
+    static let appLinkHost = "app.iamreal.tw"
+    /// Where the production site's public files are.
+    static let publicFiles = URL(string: "https://data.iamreal.tw")!
+    /// The public proof log: the card signs `iamreal:public:0`.
+    static let proofLog = DeviceCore.ProofLog.production
+    /// Not on the test site: no screen has its mark.
+    static let onTestSite = false
     #else
     #error("No environment: build with one of the files in Config/")
     #endif
