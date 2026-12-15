@@ -1,6 +1,7 @@
-# Deploys the production site (iamreal.tw) from date version tags, after
-# both test sites ran the tagged commit together and a maintainer approves the
-# production environment (ADR-0029). See worker/docs/deploy-test.md.
+# Deploys the production site (iamreal.tw) from date version tags, after the
+# tagged commit's full verification is checked to be still valid, both test
+# sites ran it together, and a maintainer approves the production environment
+# (ADR-0029). See worker/docs/deploy-test.md.
 # The build has no deploy credentials. The deploy job publishes and
 # verifies the proving keys before uploading the Worker and checks them
 # again after the upload.
@@ -35,14 +36,16 @@ jobs:
       actions: read
       contents: read
     steps:
+      # Main's whole history: S is looked up on main's first-parent chain.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
           ref: ${{ env.DEPLOY_SHA }}
       - name: Check the deployment commit
         id: source
         run: test "${#DEPLOY_SHA}" = 40 && [[ "$DEPLOY_SHA" =~ ^[0-9a-f]+$ ]] && test "$(git rev-parse HEAD)" = "$DEPLOY_SHA"
-      - name: Require both test sites to have run the tagged commit
+      - name: Require the tagged commit's full verification and both test sites' deployment of it
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash .github/workflows/test-deploy-succeeded.sh

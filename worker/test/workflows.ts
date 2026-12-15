@@ -545,6 +545,8 @@ const deployUpload = (kind: "test" | "production"): string => CONTAINER_UPLOAD +
 export const UPLOAD = deployUpload("test");
 export const PRODUCTION_DEPLOY_WORKFLOW = "deploy-production.yml";
 export const TEST_DEPLOY_SUCCEEDED_SCRIPT = "test-deploy-succeeded.sh";
+/** What TEST_DEPLOY_SUCCEEDED_SCRIPT runs after the tag check: S's verification and pairing (#1607). */
+export const PRODUCTION_EVIDENCE_SCRIPT = "production_evidence.py";
 
 const pairedWorkflow = "deploy-verified-test.yml";
 const deployEnv = { DEPLOY_SHA: "${{ inputs.verified_sha }}" };
@@ -647,8 +649,10 @@ const PRODUCTION_DEPLOY_JOBS: YamlMap = {
     "timeout-minutes": "5",
     permissions: { actions: "read", contents: "read" },
     steps: [
-      ...deployCheckout,
-      { name: "Require both test sites to have run the tagged commit", env: { GH_TOKEN: "${{ github.token }}" }, run: `bash .github/workflows/${TEST_DEPLOY_SUCCEEDED_SCRIPT}` },
+      // Main's whole history, for S's place on main's first-parent chain.
+      { ...deployCheckout[0], with: { "persist-credentials": "false", "fetch-depth": "0", ref: "${{ env.DEPLOY_SHA }}" } },
+      deployCheckout[1]!,
+      { name: "Require the tagged commit's full verification and both test sites' deployment of it", env: { GH_TOKEN: "${{ github.token }}" }, run: `bash .github/workflows/${TEST_DEPLOY_SUCCEEDED_SCRIPT}` },
     ],
   },
   build: {
