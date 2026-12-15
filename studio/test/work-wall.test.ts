@@ -20,9 +20,10 @@ test("an empty wall offers templates and upload; the wall is one flat list and k
   const empty = await deskPage(setting, alice, []);
   for (const entry of ["/account", 'href="/trial"', 'href="/guidelines#template-downloads"', 'action="/works"']) assert.ok(empty.includes(entry), entry);
   assert.doesNotMatch(empty, /\/designers\//);
-  const sidebar = empty.split('<aside class="desk-side">')[1]!.split("</aside>")[0]!;
-  assert.match(sidebar, /<nav>[\s\S]*href="\/account"[^>]*>帳號設定<\/a>[\s\S]*<\/nav>/);
-  assert.match(sidebar, /<details class="account-menu">[\s\S]*@alice[\s\S]*action="\/logout"/);
+  assert.equal(empty.match(/href="\/account"/g)?.length, 1);
+  const sidebar = empty.match(/<aside[^>]*>([\s\S]*?)<\/aside>/)![1]!;
+  assert.match(sidebar, /@alice[\s\S]*href="\/account"[\s\S]*action="\/logout"/);
+  assert.doesNotMatch(sidebar, /<details/);
   assert.ok(!sidebar.includes(alice.email) && !sidebar.includes("/threads/change"));
   assert.doesNotMatch(empty, /name="series(_name)?"/);
   for (const count of [20, 25]) {

@@ -8,7 +8,7 @@ import { ALICE, BOB, REVIEW_TIME, loads, register, withStudio, type StudioBrowse
 
 const COPY = "studio.md";
 const accountLink = 'a[href="/account"]';
-const menu = "details.account-menu";
+const [openNav, closeNav] = block(COPY, "作品管理側欄", 1).map(name => `button[aria-label="${name}"]`) as [string, string];
 const alert = '[role="alert"]';
 
 function clickAndLoad({ page }: StudioBrowser, selector: string): Promise<void> {
@@ -36,35 +36,72 @@ async function sessionHeader(ctx: StudioBrowser): Promise<Record<string, string>
   return { Cookie: `${cookie!.name}=${cookie!.value}` };
 }
 
-test("the account menu leads to settings and ends the session", { timeout: 90_000 }, async () => {
+test("desktop navigation and the phone drawer lead to settings and end the session", { timeout: 90_000 }, async () => {
   await withStudio("worker-studio-account-menu", async (ctx) => {
     const { page, studio, ORIGIN, here, baseline, keyPress, sessionCookies, width, shot } = ctx;
     await register(ctx);
     await signIn(ctx, ALICE.email);
     const cookie = await sessionHeader(ctx);
-    await baseline("account-menu", { focus: `${menu} > summary` });
-    await keyPress("Enter", 13);
-    assert.ok(await page.eval(`document.querySelector(${JSON.stringify(menu)}).open`));
-    await keyPress("Tab", 9);
-    await page.waitForFocus(`${menu} ${accountLink}:focus-visible`);
-    for (const w of [1024, 1440, 1920]) {
-      await width(w);
-      await shot(`studio-account-menu-open-${w}.png`, w);
-    }
+    const current = async (path: string) => {
+      assert.equal(await page.eval(`document.querySelectorAll('${accountLink}').length`), 1);
+      assert.deepEqual(await page.eval(`[...document.querySelectorAll('aside [aria-current="page"]')].map(a => a.getAttribute("href"))`), [path]);
+    };
+    const checkTargets = async () => assert.ok(await page.eval(`[...document.querySelectorAll("aside a, aside button")]
+      .filter(el => el.getClientRects().length).every(el => el.offsetWidth >= 44 && el.offsetHeight >= 44)`));
+    await current("/");
+    await checkTargets();
+    await width(2160);
+    const frame = await page.eval(`(() => {
+      const side = document.querySelector("aside");
+      const box = side.getBoundingClientRect();
+      const content = document.querySelector("#works").getBoundingClientRect();
+      const logout = side.querySelector('form[action="/logout"]').getBoundingClientRect();
+      return [box.left, box.top, box.right <= content.left, innerWidth - content.right < 80,
+        innerHeight - logout.bottom < 48, side.innerText.includes(location.hostname), side.innerText.includes("@alice")];
+    })()`);
+    assert.deepEqual(frame, [0, 0, true, true, true, true, true]);
     await width(1440);
-    await page.waitForFocus(`${menu} ${accountLink}:focus-visible`);
+    const left = await page.eval('document.querySelector("#works").getBoundingClientRect().left');
+    await baseline("account-menu", { focus: accountLink });
+    assert.ok(!await ctx.visible(openNav));
+    assert.ok(await ctx.visible('form[action="/logout"] button'));
     await loads(page, () => keyPress("Enter", 13));
     assert.equal(await here(), ORIGIN + "/account");
     assert.equal(await page.text("h1"), block(COPY, "帳號設定")[0]);
-    assert.ok(await page.eval(`document.querySelector('${accountLink}[aria-current="page"]') !== null`));
+    await current("/account");
+    assert.equal(await page.eval('document.querySelector("h1").getBoundingClientRect().left'), left);
     await baseline("account", { focus: 'a[href="/account/email"]' });
     await clickAndLoad(ctx, 'main a[href="/account/delete"]');
     await baseline("account-delete", { focus: 'input[name="confirm"]' });
     await clickAndLoad(ctx, `main ${accountLink}`);
     assert.equal(await here(), ORIGIN + "/account");
-    await clickAndLoad(ctx, 'main a[href="/"]');
+    await clickAndLoad(ctx, 'aside nav a[href="/"]');
     assert.equal(await here(), ORIGIN + "/");
-    await page.click(`${menu} > summary`);
+    await width(390);
+    assert.ok(!await ctx.visible(accountLink));
+    await ctx.tabTo(openNav, 3);
+    await keyPress("Enter", 13);
+    await page.waitForFocus(closeNav + ":focus-visible");
+    await checkTargets();
+    await keyPress("Escape", 27);
+    await page.waitForFocus(openNav + ":focus-visible");
+    assert.ok(!await ctx.visible(accountLink));
+    await page.click(openNav);
+    await page.click(closeNav);
+    assert.ok(!await ctx.visible(accountLink));
+    await page.click(openNav);
+    await shot("studio-account-drawer-390.png", 390);
+    await clickAndLoad(ctx, accountLink);
+    assert.equal(await ctx.sideways(), 0);
+    assert.ok(!await ctx.visible(accountLink));
+    await page.click(openNav);
+    await current("/account");
+    await ctx.tabTo('form[action="/logout"] button', 8);
+    await keyPress("Tab", 9);
+    assert.ok(await page.eval('document.activeElement === document.body || !!document.activeElement.closest("aside")'));
+    await clickAndLoad(ctx, 'aside nav a[href="/"]');
+    assert.equal(await here(), ORIGIN + "/");
+    await page.click(openNav);
     await submit(ctx, "/logout");
     assert.equal(await here(), ORIGIN + "/login");
     assert.deepEqual(await sessionCookies(), []);
@@ -108,6 +145,7 @@ test("changing the login email requires a fresh code and reports an old-address 
     await clickAndLoad(ctx, `main ${accountLink}`);
     assert.match(await page.text("main"), /alice@example\.com/);
 
+    await ctx.width(390);
     const second = "alice.new@example.com";
     await openEmail();
     await request(second);
@@ -125,6 +163,7 @@ test("changing the login email requires a fresh code and reports an old-address 
     const [noticeSubject] = block(COPY, "帳號的信", 2);
     assert.deepEqual((await studio.mails()).map(({ to, subject }) => [to, subject]), [[ALICE.email, noticeSubject]]);
 
+    await ctx.width(1440);
     const third = "alice.final@example.com";
     await openEmail();
     await request(third);

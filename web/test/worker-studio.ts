@@ -132,6 +132,11 @@ async function accounts(ctx: StudioBrowser) {
       && notices[0].text.includes(block("studio.md", "帳號的信", 5)[0]!), `${which}: confirmation sends one notice to the designer`);
     await page.goto(`${ORIGIN}/`);
     must((await page.text("h1")) === "設計師後台", `${which}: the workspace opens after review`, await page.text("body"));
+    const openNavigation = async () => {
+      if (which === "phone") await page.click(`button[aria-label="${block("studio.md", "作品管理側欄", 1)[0]}"]`);
+      check(await ctx.visible('form[action="/logout"] button'), `${which}: logout is directly available`);
+    };
+    await openNavigation();
     await loads(page, () => page.click('a[href="/account"]'));
     const account = await page.text("main");
     check(account.includes(who.email) && account.includes(who.threads), `${which}: settings shows the account as it was signed up`, account);
@@ -162,7 +167,7 @@ async function accounts(ctx: StudioBrowser) {
     // A reload is still logged in; then log out.
     await page.goto(`${ORIGIN}/`);
     check((await page.text("h1")) === "設計師後台", `${which}: still logged in after a reload`);
-    await page.click(".account-menu > summary");
+    await openNavigation();
     await loads(page, () => page.clickButton("登出"));
     must((await here()) === `${ORIGIN}/login`, `${which}: after 登出 the login page is back`, await here());
     check((await sessionCookies()).length === 0, `${which}: the browser keeps the cookie no more`);
@@ -177,8 +182,8 @@ async function accounts(ctx: StudioBrowser) {
     await page.type("#code", again);
     await loads(page, () => page.clickButton("登入"));
     check((await here()) === `${ORIGIN}/` && (await page.text("h1")) === "設計師後台", `${which}: and it logs in to the same account`, `${await here()}: ${await page.text("body")}`);
+    await openNavigation();
     check((await page.text("main")).includes(who.threads), `${which}: signing back in retains the confirmed credit`);
-    await page.click(".account-menu > summary");
     await loads(page, () => page.clickButton("登出"));
   }
 }

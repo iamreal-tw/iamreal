@@ -12,7 +12,7 @@ import { page } from "./pages.ts";
 import type { StudioSetting } from "./setting.ts";
 import { nameOf } from "./work-editor.tsx";
 import type { Work } from "./work.ts";
-import { DeskSide } from "./works-wall.tsx";
+import { deskNavigation } from "./desk.tsx";
 
 /** A face in the order: its code, whether the public page shows it now, and the studio's work of it, if the studio has one. */
 export interface OrderItem {
@@ -98,8 +98,7 @@ export async function orderPage(
 ): Promise<string> {
   const designer = "designer" in account ? account.designer : undefined;
   const publicPage = designer && items?.some((item) => item.shown) ? new URL(`designers/${designer}`, `https://${setting.site}/`).href : undefined;
-  const body = await fromReact(<div className="desk">
-    <DeskSide account={account} publicPage={publicPage} current="/order" />
+  const body = await fromReact(
     <div className="wall">
       <header>
         <h2>排列公開作品</h2>
@@ -111,6 +110,6 @@ export async function orderPage(
         : items.length === 0 ? <p>還沒有上架過的作品。</p>
         : <OrderForm items={items} previous={previous} note={note} focus={focus} />}
     </div>
-  </div>);
-  return page(setting, "排列公開作品", body);
+  );
+  return page(setting, "排列公開作品", body, { desk: await deskNavigation(setting.host, account, "/order", { publicPage }) });
 }

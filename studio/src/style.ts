@@ -336,23 +336,43 @@ label.check { margin: 0 0 12px; font-weight: normal; }
 
 /* The work page has its own density and keeps the preview in the viewport. */
 /* The designer's home. The editor and review lists keep their compact rows. */
-body:has(.desk) .bar-in, main:has(> .desk) { max-width: 1920px; }
-body:has(.desk) .bar-in nav { display: none; }
-main:has(> .desk) { padding-top: 0; font-size: 14px; line-height: 1.65; }
-main:has(> .desk) > h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.desk { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: clamp(24px, 3vw, 48px); }
-.desk button:where(:not([data-slot])) { width: auto; min-height: 32px; margin: 0; padding: 4px 14px; }
-.desk-side {
-  position: sticky;
-  top: 0;
-  align-self: start;
-  max-height: 100dvh;
-  overflow: auto;
-  padding: 28px 20px 16px 6px;
-  border-right: 1px solid var(--line);
+main.desk {
+  --side-width: 248px;
+  max-width: none;
+  padding: 0 var(--gutter) 64px calc(var(--side-width) + var(--gutter));
+  font-size: 14px;
+  line-height: 1.65;
 }
-.desk-side .account-menu { margin: 24px 0 0 12px; max-width: calc(100% - 12px); overflow-wrap: anywhere; }
-.desk-side .account-menu-actions { position: static; }
+.desk:has(.wall) > h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.desk .wall button:where(:not([data-slot])) { width: auto; min-height: 32px; margin: 0; padding: 4px 14px; }
+/* One native popover. Keep it in view even when closed on wide screens. */
+.desk-side {
+  display: flex;
+  flex-direction: column;
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: min(var(--side-width), 100%);
+  height: 100dvh;
+  margin: 0;
+  overflow: auto;
+  padding: 20px 14px;
+  border: 0;
+  border-right: 1px solid var(--line);
+  background: var(--soft);
+  color: var(--ink);
+  gap: 24px;
+}
+.desk-side header { padding-inline: 8px; }
+.desk-side .home { display: flex; min-height: var(--min-target); align-items: center; gap: 8px; font-size: 16px; font-weight: bold; text-decoration: none; color: inherit; }
+.desk-side .host { display: block; margin-top: 6px; font-size: 13px; }
+.desk-side footer { margin-top: auto; padding-top: 16px; border-top: 1px solid var(--line); }
+.desk-side footer p { margin: 0 12px 8px; font-weight: bold; }
+.desk-side form { margin: 0; }
+.desk-side form button { border: 0; background: transparent; font-family: inherit; cursor: pointer; }
+.desk-side form button:hover { background: var(--bg); }
+.desk button.drawer-toggle { display: none; }
+.desk .account-overview { max-width: 760px; }
+.desk:has(.account-overview) > h1 { padding-top: 28px; font-size: 24px; }
 .desk .note { font-size: 13px; }
 .wall { padding-top: 28px; min-width: 0; }
 .wall section { margin-top: 0; }
@@ -999,14 +1019,14 @@ ${LISTED_CSS}
   .work-list { grid-column: auto; max-height: none; border-bottom: 0; border-inline-end: 1px solid var(--line); }
 }
 
-/* Account settings and their forms use the existing Studio header. */
-body:has(.account-flow) .bar-in, main:has(> .account-flow) { max-width: 840px; }
-main:has(> .account-flow) {
+/* Standalone account forms keep the narrow column below the bar. */
+body:has(.account-flow) .bar-in, main:where(:not(.desk)):has(> .account-flow) { max-width: 840px; }
+main:where(:not(.desk)):has(> .account-flow) {
   position: relative;
   font-size: 14px;
   line-height: 1.65;
 }
-main:has(> .account-flow) > h1 { font-size: 24px; }
+main:where(:not(.desk)):has(> .account-flow) > h1 { font-size: 24px; }
 .account-flow { --button-height: 36px; }
 .account-flow .note, .account-summary dt { font-size: 13px; }
 .account-flow form { margin-bottom: 20px; }
@@ -1014,13 +1034,13 @@ main:has(> .account-flow) > h1 { font-size: 24px; }
 .account-flow label { margin-top: 0; }
 .account-flow textarea { max-width: 520px; }
 .account-flow #registration-copy-status { display: block; margin-block: 8px; }
-.account-flow button:not(.link):where(:not([data-slot])), .account-menu button {
+.account-flow button:not(.link):where(:not([data-slot])) {
   width: auto;
   min-height: 36px;
   margin-top: 12px;
   padding: 0 12px;
 }
-.account-flow button.quiet, .account-menu button { min-height: 32px; }
+.account-flow button.quiet { min-height: 32px; }
 .account-flow input + .note, .account-flow [data-slot="input-group"] + .note { margin-top: 8px; }
 .account-flow .note p { margin: 8px 0; }
 .account-flow [tabindex]:focus-visible {
@@ -1039,32 +1059,6 @@ main:has(> .account-flow) > h1 { font-size: 24px; }
 .account-summary :is(dt, dd) { margin: 0; padding: 0; border: 0; }
 .account-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .account-delete-link { padding-top: 16px; border-top: 1px solid var(--line); }
-.account-menu { position: relative; width: fit-content; font-size: 14px; }
-.account-menu > summary {
-  min-height: 32px;
-  padding: 4px 10px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  cursor: pointer;
-}
-.account-menu > summary:hover { background: var(--soft); }
-.account-menu > summary > span { margin-inline-start: 6px; color: var(--mute); }
-.account-menu-actions {
-  position: absolute;
-  z-index: 1;
-  inset-inline-end: 0;
-  margin-top: 4px;
-  min-width: 154px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--bg);
-  box-shadow: 0 4px 12px var(--line);
-}
-.account-menu-actions form { margin: 0; }
-.account-menu-actions a[aria-current="page"] { color: var(--ink); font-weight: var(--weight-heading); }
-.account-overview > .account-menu { position: absolute; top: 32px; inset-inline-end: var(--gutter); }
-
 @media (width < 760px) {
   body { font-size: var(--size-body-phone); }
   .bar-in, main { padding-left: var(--gutter-phone); padding-right: var(--gutter-phone); }
@@ -1076,20 +1070,33 @@ main:has(> .account-flow) > h1 { font-size: 24px; }
   .entry-panel { padding: 16px; }
   .desktop-only { display: none; }
   .phone-only { display: block; }
-  .desk { display: block; }
-  .desk-side { position: static; padding: 0; max-height: none; overflow: visible; border-right: 0; }
-  .desk-side .account-menu { margin-top: 8px; }
+  main.desk { padding: 12px var(--gutter-phone) 48px; }
+  .desk-side:not(:popover-open) { display: none; }
+  .desk-side:popover-open { --side-width: 310px; padding-top: 12px; }
+  .desk:has(> .desk-side:popover-open) > :not(.desk-side) { interactivity: inert; }
+  .desk-side::backdrop { background: var(--ink); opacity: 0.3; }
+  .desk button.drawer-toggle {
+    display: grid;
+    place-items: center;
+    width: var(--min-target);
+    min-height: var(--min-target);
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+  }
+  .desk-side .drawer-toggle { align-self: end; }
+  .desk:has(.account-overview) > h1 { padding-top: 12px; }
+  .desk .account-overview a { display: inline-flex; align-items: center; min-height: var(--min-target); }
   .wall:has(.work-upload:not([open])) header { padding-right: 0; }
   .wall .works li:has(.desk-menu) :is(a span, .work-state) { padding-right: 0; }
-  main:has(> .desk) > .phone-only { margin: 16px 0; }
   .studio-workspace { --button-height: var(--min-target); padding: 0; }
   .studio-workspace a { display: inline-flex; align-items: center; min-height: var(--min-target); min-width: var(--min-target); }
   .work-toolbar { padding: 12px 16px; }
   .work-settings:has(.work-return) { grid-row: 1; padding-bottom: 0; }
   .accounts h2, .accounts h3 { font-size: var(--size-body-phone); }
-  .account-overview > .account-menu { position: relative; inset: auto; margin-bottom: 16px; }
-  .account-menu-actions { inset-inline: 0 auto; }
   .account-summary > div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-  .account-flow button:not(.link):where(:not([data-slot])), .account-menu > summary { min-height: var(--min-target); }
+  .account-flow button:not(.link):where(:not([data-slot])) { min-height: var(--min-target); }
 }
 `;

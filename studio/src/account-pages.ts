@@ -4,7 +4,8 @@ import { createElement } from "react";
 import { html } from "../../worker/src/pages/html.ts";
 import { hasConfirmedThreads, type Account } from "./account.ts";
 import { DeleteAccountBody, EmailChangeBody, EmailCodeBody, piece } from "./account-forms.tsx";
-import { PROBLEMS, accountMenu, accountProblem, page } from "./pages.ts";
+import { deskNavigation } from "./desk.tsx";
+import { PROBLEMS, accountProblem, page } from "./pages.ts";
 import type { StudioSetting } from "./setting.ts";
 
 export const ACCOUNT_PROBLEMS = {
@@ -22,7 +23,6 @@ const wrong = (problem?: AccountProblem) => problem === undefined ? undefined : 
 
 export async function accountSettingsPage(setting: StudioSetting, account: Account, problem?: AccountProblem): Promise<string> {
   return page(setting, "帳號設定", html`<div class="account-flow account-overview">
-${accountMenu(account, true)}
 ${await accountProblem(problem === undefined ? undefined : ACCOUNT_PROBLEMS[problem])}
 <dl class="account-summary">
 <div>
@@ -38,7 +38,7 @@ ${await accountProblem(problem === undefined ? undefined : ACCOUNT_PROBLEMS[prob
 </dl>
 <p class="account-delete-link"><a href="/account/delete">刪除帳號</a></p>
 <p><a href="/">返回後台</a></p>
-</div>`);
+</div>`, { desk: await deskNavigation(setting.host, account, "/account") });
 }
 
 export async function emailChangePage(setting: StudioSetting, typed = "", problem?: AccountProblem): Promise<string> {
