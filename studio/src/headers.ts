@@ -6,8 +6,8 @@
  *
  *   - X-Content-Type-Options: an answer is read as the type it says.
  *   - Content-Security-Policy: same-origin style sheets, images and forms;
- *     the page cannot be framed. The confirmation page allows a same-origin
- *     copy script; picture forms allow same-origin scripts and blob previews.
+ *     the page cannot be framed. The confirmation and desk pages allow
+ *     same-origin scripts; picture forms allow same-origin scripts and blob previews.
  *     The editor also allows same-origin connections.
  *   - Cache-Control: no cache keeps anything of it. A page shows an email.
  *   - Referrer-Policy: same-origin. A link on a page (the privacy statement)

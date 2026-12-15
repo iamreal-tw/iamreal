@@ -74,6 +74,7 @@ async function exercise(ctx: StudioBrowser) {
   await loads(page, () => page.click('form[action="/login"] button'));
   await page.type("#code", await mailedCode(studio, ALICE.email));
   await loads(page, () => page.click('form[action="/login/code"] button'));
+  await page.goto(ORIGIN + "/?state=returned");
   const files = await artwork(ctx);
   const uploads = () => browser.requests.filter(r => r.method === "POST" && new URL(r.url).pathname === "/works");
   const waitForRows = (phases: string[]) => page.waitFor(
@@ -158,10 +159,40 @@ async function exercise(ctx: StudioBrowser) {
   assert.equal(uploads().length, 0, "confirmation selects a picture without sending it");
   const first = await pause("Response", () => page.click(submit));
   assert.equal(uploads().length, 1, "the second picture waits for the first response");
+  const guidelines = '#desk-nav a[href="/guidelines"]';
+  const wall = '#desk-nav a[href="/"]:not(.home)';
+  const workScroll = await page.eval<number>("window.scrollY");
+  const documentLoads = await page.eval("performance.timeOrigin");
+  await page.click(guidelines);
+  await page.waitFor('location.pathname === "/guidelines"', "the guidelines open in the desk");
+  assert.equal(await page.eval("performance.timeOrigin"), documentLoads);
+  assert.ok(await visible(guidelines + '[aria-current="page"]'));
+  assert.ok(!await visible(submit));
+  assert.equal(await page.eval('getComputedStyle(document.querySelector(".guideline-content")).fontSize'), "18px");
+  assert.equal(await page.eval('getComputedStyle(document.querySelector(".guideline-outline")).fontSize'), "16px");
+  await page.click('a[href="#contrast"]');
+  await page.waitForFocus("#contrast", "the chapter link focuses the heading");
+  const readingScroll = await page.eval<number>("window.scrollBy(0, 240); window.scrollY");
+  await page.click(guidelines);
+  assert.equal(await page.eval("window.scrollY"), readingScroll, "the active navigation link leaves the reading position alone");
+
   await page.send("Fetch.failRequest", { requestId: first, errorReason: "ConnectionClosed" });
   await page.send("Fetch.disable");
   await waitForRows(["saved", "saved", "invalid", "invalid", "invalid", "ready"]);
-  await page.waitFor('document.querySelectorAll("#wall-works .works > li").length === 2 && document.querySelector("[data-upload-summary]") === document.activeElement', "the two new drafts appear in the wall and the results receive focus");
+  assert.equal(await page.eval("location.pathname"), "/guidelines", "the batch finishes while the guidelines stay open");
+  await page.click(wall);
+  await page.waitFor(`document.querySelector('a[href="/?state=draft#works"]')?.textContent.trim().endsWith("2")`, "the drafts filter counts both new works");
+  assert.equal(await page.eval("location.search"), "?state=returned");
+  assert.ok(await visible('a[href="/?state=returned#works"][aria-current="page"]'), "the filter stays on returned works");
+  assert.equal(await page.eval("window.scrollY"), workScroll);
+  await page.eval("history.back()");
+  await page.waitFor('location.hash === "#contrast" && window.scrollY === ' + readingScroll, "Back restores the reading position below the chapter heading", 5000);
+  await page.click(wall);
+  await page.click(guidelines);
+  assert.equal(await page.eval("window.scrollY"), readingScroll);
+  await page.eval("history.back()");
+  await page.waitFor('location.pathname === "/" && document.querySelector("#new-picture-form").getClientRects().length > 0', "Back restores the upload queue");
+  assert.equal(await page.eval("performance.timeOrigin"), documentLoads);
   assert.equal(await page.text("[data-upload-summary]"), copy[19]);
   assert.equal(await page.text(row(1) + " [data-result]"), copy[15]);
   assert.equal(uploads().length, 2, "the saved upload with the lost response was not sent again");
@@ -180,6 +211,29 @@ async function exercise(ctx: StudioBrowser) {
     assert.match(html, new RegExp('<input(?=[^>]*name="appearance")(?=[^>]*value="' + expected + '")(?=[^>]*form="work-editor")(?=[^>]* checked)[^>]*>'));
   }
   await screenshots("results");
+
+  await width(375);
+  await page.goto(ORIGIN + "/guidelines#template-downloads");
+  assert.equal(await page.eval('document.querySelector(":target")?.id'), "template-downloads");
+  assert.equal(await sideways(), 0, "the mobile guidelines, including tables and examples, fit");
+  assert.ok(await visible(".guideline-outline a[href='#technical']"));
+  assert.ok(await visible('.guideline-downloads a[href$="face-template.svg"]'));
+  assert.ok(await visible('a[href="/trial#guidelines"]'));
+  const drawer = 'button[popovertarget="desk-nav"][popovertargetaction="show"]';
+  const belowFold = await page.eval<number>("window.scrollBy(0, 240); window.scrollY");
+  const button = await page.eval<{ x: number; y: number }>(`(() => {
+    const box = document.querySelector(${JSON.stringify(drawer)}).getBoundingClientRect();
+    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+  })()`);
+  assert.ok(button.y >= 0 && button.y < 900, "the drawer button is onscreen below the fold");
+  // Click at the visible position without the harness centering the sticky button.
+  for (const type of ["mousePressed", "mouseReleased"]) {
+    await page.send("Input.dispatchMouseEvent", { type, ...button, button: "left", clickCount: 1 });
+  }
+  assert.equal(await page.eval("window.scrollY"), belowFold, "the drawer opens without scrolling to the top");
+  await loads(page, () => page.click(wall));
+  assert.equal(await page.eval("location.pathname"), "/");
+  await width(1440);
 
   // The site now has room for only one draft. Upload it in another tab
   // after the first tab checked its allowance, before its POST is read.

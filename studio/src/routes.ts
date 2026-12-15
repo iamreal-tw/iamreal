@@ -65,6 +65,7 @@ export const STUDIO_ROUTES = [
   { method: "GET", path: "/guidelines/low-contrast.svg", changes: false, code: false, what: "the low-contrast illustration" },
   { method: "GET", path: "/guidelines/assurance.svg", changes: false, code: false, what: "the implied-assurance illustration" },
   { method: "GET", path: "/studio.css", changes: false, code: false, what: "the studio's style sheet" },
+  { method: "GET", path: "/desk.js", changes: false, code: false, what: "switches between the guidelines and the designer's desk without navigating away" },
   { method: "GET", path: "/editor.js", changes: false, code: false, what: "the studio editor’s browser script" },
   { method: "GET", path: "/trial", changes: false, code: false, what: "a public, browser-only card preview" },
   { method: "GET", path: "/trial.js", changes: false, code: false, what: "the local preview script" },

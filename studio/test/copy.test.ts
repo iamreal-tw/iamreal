@@ -36,6 +36,7 @@ const SETTING = { host: "studio.iamreal.tw", site: "iamreal.tw", data: "data.iam
 /** A page as its reader sees it: the text between the tags of <body>, its lines joined. */
 function textOf(page: string): string {
   const body = page.slice(Math.max(0, page.search(/<body[ >]/)))
+    .replace(/<template id="desk-guidelines">[\s\S]*?<\/template>/, "")
     .replace(/<template data-crop=""[\s\S]*?<\/template>/g, "")
     .replace(/<noscript><p class="note">[^<]*<\/p><\/noscript>/g, "")
     .replace(/<p class="note" id="[^"]+-fallback" hidden>[^<]*<\/p>/g, "")
@@ -403,11 +404,15 @@ test("what is wrong with an upload is the copy file's list, each line once", asy
 test("only pages with work forms load the local editor script; work pages have no inline style and load only studio pictures", async () => {
   for (const page of [await deskPage(SETTING, ALICE, [work({ name: '<script>"' })]), await workPage(SETTING, work(LISTED_WORK)), await workPage(SETTING, work({ name: '<script>"', state: "returned", reason: "<script>" })), await submitPage(SETTING, work({ name: "<script>" }))]) {
     const scripts = [...page.matchAll(/<script\b[^>]*>/gi)].map((m) => m[0]);
-    assert.deepEqual(scripts, /id="(?:work-editor|new-picture-form)"/.test(page) ? ['<script src="/editor.js" defer>'] : []);
+    assert.deepEqual(scripts, [
+      ...(page.includes('id="desk-nav"') ? ['<script src="/desk.js" defer>'] : []),
+      ...(/id="(?:work-editor|new-picture-form)"/.test(page) ? ['<script src="/editor.js" defer>'] : []),
+    ]);
     assert.ok(!/<style|\sstyle=|\son[a-z]+=|<iframe|<object|<embed/i.test(page));
-    assert.ok([...page.matchAll(/src="([^"]*)"/g)].every(([, src]) =>
-      src === "/editor.js" || src!.startsWith("/works/") || /^\/guidelines\/lily\.png\?artwork=(p-turtle-2|p-temple|p-hsr|lily)$/.test(src!)));
-    const others = [...page.matchAll(/\b(?:href|action)="([^"]*)"/g)].map((m) => m[1]!).filter((u) => !u.startsWith("/") && !u.startsWith("#"));
+    const shownPage = page.replace(/<template id="desk-guidelines">[\s\S]*?<\/template>/, "");
+    assert.ok([...shownPage.matchAll(/src="([^"]*)"/g)].every(([, src]) =>
+      src === "/editor.js" || src === "/desk.js" || src!.startsWith("/works/") || /^\/guidelines\/lily\.png\?artwork=(p-turtle-2|p-temple|p-hsr|lily)$/.test(src!)));
+    const others = [...shownPage.matchAll(/\b(?:href|action)="([^"]*)"/g)].map((m) => m[1]!).filter((u) => !u.startsWith("/") && !u.startsWith("#"));
     assert.deepEqual(others, [
       ...(page.includes('id="upload-full-problem"') ? ["https://iamreal.tw/privacy"] : []),
       ...(page.includes("可以分享的連結") ? ["https://iamreal.tw/", `https://data.iamreal.tw/${LISTED_WORK.listed.picture}`, "https://iamreal.tw/faces/d-7k2q9fm4"] : []),
