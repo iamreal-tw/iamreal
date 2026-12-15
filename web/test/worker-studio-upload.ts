@@ -74,6 +74,7 @@ async function exercise(ctx: StudioBrowser) {
   await loads(page, () => page.click('form[action="/login"] button'));
   await page.type("#code", await mailedCode(studio, ALICE.email));
   await loads(page, () => page.click('form[action="/login/code"] button'));
+  await page.goto(ORIGIN + "/?state=returned");
   const files = await artwork(ctx);
   const uploads = () => browser.requests.filter(r => r.method === "POST" && new URL(r.url).pathname === "/works");
   const waitForRows = (phases: string[]) => page.waitFor(
@@ -180,11 +181,15 @@ async function exercise(ctx: StudioBrowser) {
     assert.match(html, new RegExp('<input(?=[^>]*name="appearance")(?=[^>]*value="' + expected + '")(?=[^>]*form="work-editor")(?=[^>]* checked)[^>]*>'));
   }
   await screenshots("results");
+  assert.equal(await page.eval("location.search"), "?state=draft", "the batch shows its new drafts");
+  await loads(page, () => page.click('.desk-side a[href="/account"]'));
+  await page.click('.desk-side nav a[href="/"]');
+  await page.waitFor('location.search === "?state=draft" && document.querySelectorAll("#wall-works .works > li").length === 2', "returning from account settings restores the refreshed draft filter");
 
   // The site now has room for only one draft. Upload it in another tab
   // after the first tab checked its allowance, before its POST is read.
   await studio.fillWorks(499);
-  await page.goto(ORIGIN + "/");
+  await page.goto(ORIGIN + "/?state=all");
   await page.click(".work-upload summary");
   await drop(page, [files[0]!, files[0]!]);
   await waitForRows(["ready", "ready"]);

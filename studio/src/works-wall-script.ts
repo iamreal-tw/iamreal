@@ -5,7 +5,8 @@ export const WORKS_WALL_SCRIPT = String.raw`
   const wall = document.querySelector("[data-wall-owner]");
   if (!wall) return;
   const key = "studio-wall:" + wall.dataset.wallOwner;
-  const filter = wall.dataset.wallFilter;
+  const results = () => wall.querySelector("#wall-works");
+  const filter = results().dataset.wallFilter;
   let saved;
   try {
     saved = JSON.parse(sessionStorage.getItem(key));
@@ -29,7 +30,7 @@ export const WORKS_WALL_SCRIPT = String.raw`
   }
 
   const selected = work ? document.getElementById(work.slice(1)) : null;
-  if (explicitWork && !selected && wall.dataset.wallOmitted?.split(" ").includes(work.slice("#work-".length))) {
+  if (explicitWork && !selected && results().dataset.wallOmitted?.split(" ").includes(work.slice("#work-".length))) {
     // A work can move to a different state while its detail is open.
     url.searchParams.set("state", "all");
     location.replace(url);
@@ -51,8 +52,14 @@ export const WORKS_WALL_SCRIPT = String.raw`
   });
   addEventListener("pagehide", () => {
     try {
-      const top = selection?.getBoundingClientRect().top ?? null;
-      const position = { filter, scroll: scrollY, work: selection ? "#" + selection.id : "", top };
+      // Batch upload can replace the results and move to the draft filter.
+      const current = selection && document.getElementById(selection.id);
+      const position = {
+        filter: results().dataset.wallFilter,
+        scroll: scrollY,
+        work: current ? "#" + current.id : "",
+        top: current?.getBoundingClientRect().top ?? null,
+      };
       sessionStorage.setItem(key, JSON.stringify(position));
       history.replaceState({ ...history.state, studioWall: { ...position, key } }, "");
     } catch {

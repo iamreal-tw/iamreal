@@ -105,8 +105,7 @@ export async function deskPage(
   const publicPage = designer && (shown ?? true) ? new URL(`designers/${designer}`, `https://${setting.site}/`).href : undefined;
   const body = await fromReact(<>
     {raw(PHONE_NOTE)}
-    <div className="wall" id="works" data-wall-owner={problem === null && "designer" in account ? account.designer : undefined}
-      data-wall-filter={filter} data-wall-omitted={omitted.length ? omitted.map(work => work.id).join(" ") : undefined}>
+    <div className="wall" id="works" data-wall-owner={problem === null && "designer" in account ? account.designer : undefined}>
       <header>
         <h2>你的作品</h2>
         <p className="note" id="quota" tabIndex={-1}>{`還沒上架的作品：${notYetListedCount(works)} 件，最多 ${WORKS_MOST} 件。`}</p>
@@ -118,7 +117,7 @@ export async function deskPage(
           <UploadForm full={full} batch fullProblem={problemOf(setting, "studio_full")} />
         </details>}
       </div>
-      <div id="wall-works">
+      <div id="wall-works" data-wall-filter={filter} data-wall-omitted={omitted.length ? omitted.map(work => work.id).join(" ") : undefined}>
         {works.length || filter !== "all" ? <Filters works={works} byState={byState} filter={filter} /> : null}
         {visible.length ? <Wall works={visible} statuses={statuses} filter={filter} />
           : <p role="status">{filter === "all" ? "還沒有作品。" : "沒有符合篩選條件的作品。"}</p>}

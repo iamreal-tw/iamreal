@@ -969,7 +969,6 @@ async function replacePicture(ctx: Workspace, images: Awaited<ReturnType<typeof 
 
 async function editorLayout(ctx: Workspace) {
   const { page, width, here, sideways, visible, baseline, both, tabTo } = ctx;
-  /** Every picture of the page is there, and how wide each is. */
   for (const w of [1024, 1440, 1920]) {
     await width(w);
     await page.waitFor<boolean>(`(() => {
