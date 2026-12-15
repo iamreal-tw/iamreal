@@ -58,6 +58,7 @@ import {
   LEVEL_TWO,
   OFFSITE_COPY_SCRIPT,
   OFFSITE_COPY_WORKFLOW,
+  OLD_APPS_WORKFLOW,
   WORKFLOW_FILES,
   type Yaml,
   jobsIn,
@@ -458,6 +459,8 @@ Object.assign(CHANGES, {
   "ios-upload 26 the commit's full-flow status not checked": [replace(U, FULL_FLOW_STEP, "")],
   "ios-upload 27 the full-flow status of the commit as given, not the one the step before checked": [replace(U, `${FULL_FLOW_STEP_NAME}        env:\n          COMMIT: \${{ steps.tested.outputs.commit }}\n`, `${FULL_FLOW_STEP_NAME}        env:\n          COMMIT: \${{ inputs.commit }}\n`)],
   "ios-upload 28 going on when the commit has no full-flow status": [replace(U, FULL_FLOW_STEP_NAME, `${FULL_FLOW_STEP_NAME}        continue-on-error: true\n`)],
+  "ios-upload 29 no commit in the title of the run (#1771)": [replace(U, "run-name: upload-ios ${{ inputs.commit }}\n", "")],
+  "ios-upload 30 the title of the run naming another commit (#1771)": [replace(U, "run-name: upload-ios ${{ inputs.commit }}\n", "run-name: upload-ios ${{ github.sha }}\n")],
 });
 
 // The upload of the iPhone's test app (#484): the same rules, its own group, the test app archived with its build numbers.
@@ -1349,6 +1352,14 @@ const UPLOAD_ANDROID_CHANGES: Record<string, { changes: Change[]; problem: RegEx
   "276 the commit put into the text of the command, where it could be a command": {
     changes: [replace(A, 'run: bash .github/workflows/tested-commit.sh upload-android-test.yml "$COMMIT"', 'run: bash .github/workflows/tested-commit.sh upload-android-test.yml "${{ inputs.commit }}"')],
     problem: UPLOAD_JOBS_PROBLEM,
+  },
+  "286 no commit in the title of an upload's run (#1771)": {
+    changes: [replace(A, "run-name: upload-android ${{ inputs.commit }}\n", "")],
+    problem: /^upload-android\.yml: run-name is not upload-android/,
+  },
+  "287 the title of an upload's run naming another commit (#1771)": {
+    changes: [replace(A, "run-name: upload-android ${{ inputs.commit }}\n", "run-name: upload-android ${{ github.sha }}\n")],
+    problem: /^upload-android\.yml: run-name is not upload-android/,
   },
   "277 the commit checked against the production app's own uploads": {
     changes: [replace(A, "tested-commit.sh upload-android-test.yml", "tested-commit.sh upload-android.yml")],
@@ -2744,8 +2755,9 @@ test("every iOS build of device-core/ restores the GMP source archive that cache
       const builds = steps.filter((step) => /\.\/build-core\.sh /.test(step.run ?? ""));
       if (!builders[file]?.includes(job)) {
         assert.deepEqual(sources, [], `${file}: ${job} restores the GMP source`);
-        // The uploads build from nothing; any other job that builds device-core/ for iOS belongs above.
-        if (!file.startsWith("upload-")) assert.deepEqual(builds, [], `${file}: ${job} builds device-core/ without the GMP source cache`);
+        // The uploads build from nothing, and checks-old-apps.yml builds an older commit, whose build-gmp.sh may pin
+        // another GMP than the one cache-ios keeps (#1771); any other job that builds device-core/ for iOS belongs above.
+        if (!file.startsWith("upload-") && file !== OLD_APPS_WORKFLOW) assert.deepEqual(builds, [], `${file}: ${job} builds device-core/ without the GMP source cache`);
         continue;
       }
       assert.equal(sources.length, 1, `${file}: ${job}`);

@@ -47,6 +47,10 @@
 # openssl, jq); the two scripts, from the same commit as this file; and the
 # bundle the build job handed on.
 name: upload-android
+# The commit in the run's title: the API does not show the run's inputs, and
+# .github/old-apps/store-builds.ts reads from the title which commit the
+# stores got (#1771).
+run-name: upload-android ${{ inputs.commit }}
 
 on:
   workflow_dispatch:

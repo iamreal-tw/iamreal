@@ -808,6 +808,12 @@ export const TESTED_COMMIT_SCRIPT = "tested-commit.sh";
 export const FULL_FLOW_COMMIT_SCRIPT = "full-flow-commit.sh";
 const TESTED_JOB = "tested";
 const FULL_FLOW_JOB = "full-flow";
+/**
+ * The title of a run of a production upload: the workflow and the commit it
+ * was given, which the run's inputs do not show in the API. What the stores
+ * got from which commit is read from it (.github/old-apps/store-builds.ts, #1771).
+ */
+export const productionUploadTitle = (workflow: string): string => `${workflow.replace(/\.yml$/, "")} \${{ inputs.commit }}`;
 const productionUploadOn = (testWorkflow: string): Yaml => ({
   workflow_dispatch: { inputs: { commit: { description: `The commit of main to build, one that ${testWorkflow} uploaded the test app from`, required: "true", type: "string" } } },
 });
@@ -1783,11 +1789,18 @@ export const ANDROID_FLOW_PATHS: readonly string[] = [
  */
 export const LEVEL_ONE: readonly string[] = [pairedWorkflow, STUDIO_DEPLOY_WORKFLOW, "deploy-test.yml", OFFSITE_COPY_WORKFLOW, RERUN_IOS_WORKFLOW, REVERIFY_WORKFLOW, IOS_NIGHTLY_WORKFLOW, UPLOAD_ANDROID_TEST_WORKFLOW, UPLOAD_ANDROID_WORKFLOW, IOS_TEST_UPLOAD_WORKFLOW, IOS_UPLOAD_WORKFLOW];
 export const CHECKS_WORKFLOW = "checks.yml";
-export const LEVEL_TWO: readonly string[] = [VERIFIED_MAIN, ANDROID_FLOW_WORKFLOW, CACHE_WORKFLOW, "checks-browser.yml", "checks-circuits.yml", "checks-ios.yml", CHECKS_WORKFLOW, "pr-description.yml", "watch-test.yml"];
+/**
+ * The apps holders already have against the back end of this commit (#1771,
+ * .github/old-apps/README.md): on a pull request, by these paths only; on a
+ * push to main, every night and by hand, whatever changed.
+ */
+export const OLD_APPS_WORKFLOW = "checks-old-apps.yml";
+export const OLD_APPS_PATHS: readonly string[] = [".github/old-apps/**", `.github/workflows/${OLD_APPS_WORKFLOW}`];
+export const LEVEL_TWO: readonly string[] = [VERIFIED_MAIN, ANDROID_FLOW_WORKFLOW, CACHE_WORKFLOW, "checks-browser.yml", "checks-circuits.yml", "checks-ios.yml", CHECKS_WORKFLOW, OLD_APPS_WORKFLOW, "pr-description.yml", "watch-test.yml"];
 export const WORKFLOW_FILES: readonly string[] = [...LEVEL_ONE, ...LEVEL_TWO].sort();
 
 /** The paths a workflow of level two runs by on a pull request (`on.pull_request.paths`), by file. */
-const ON_PATHS: Readonly<Record<string, readonly string[]>> = { [ANDROID_FLOW_WORKFLOW]: ANDROID_FLOW_PATHS, "checks-browser.yml": BROWSER_PATHS, "checks-circuits.yml": CIRCUITS_PATHS, "checks-ios.yml": IOS_PATHS };
+const ON_PATHS: Readonly<Record<string, readonly string[]>> = { [ANDROID_FLOW_WORKFLOW]: ANDROID_FLOW_PATHS, "checks-browser.yml": BROWSER_PATHS, "checks-circuits.yml": CIRCUITS_PATHS, "checks-ios.yml": IOS_PATHS, [OLD_APPS_WORKFLOW]: OLD_APPS_PATHS };
 
 /** The lists a workflow's changes job hands to changed-paths.sh, other than checks.yml's (CHECK_PATHS), by file. */
 const CHANGES_LISTS: Readonly<Record<string, CheckLists>> = { "checks-ios.yml": { [IOS_REVERSE_TESTS]: IOS_REVERSE_TESTS_PATHS } };
@@ -1840,7 +1853,9 @@ export function workflowProblems(files: Readonly<Record<string, string>>, checkP
     if (isMap(doc.jobs) && (f === VERIFIED_MAIN || Object.values(doc.jobs).some(job => isMap(job) && job.uses !== undefined))) {
       for (const problem of candidateCallProblems(f, doc.jobs)) p(problem);
     }
-    const wrong = extra(doc, ["name", ...(f === VERIFIED_MAIN ? ["run-name"] : []), "on", "permissions", "cache-mode", "concurrency", "env", "jobs"]);
+    const titled = f === VERIFIED_MAIN || f === UPLOAD_ANDROID_WORKFLOW || f === IOS_UPLOAD_WORKFLOW;
+    const wrong = extra(doc, ["name", ...(titled ? ["run-name"] : []), "on", "permissions", "cache-mode", "concurrency", "env", "jobs"]);
+    if ((f === UPLOAD_ANDROID_WORKFLOW || f === IOS_UPLOAD_WORKFLOW) && doc["run-name"] !== productionUploadTitle(f)) p(`run-name is not ${productionUploadTitle(f)}`);
     if (wrong.length) p(`keys not allowed at the top: ${wrong.join(", ")}`);
     if (!same(doc.permissions, { contents: "read" })) p("permissions is not exactly contents: read");
     // What the cache service lets the workflow's jobs do (CACHE_MODE): said in every file, never left to the trigger's default.

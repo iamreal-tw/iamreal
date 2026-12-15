@@ -73,7 +73,11 @@
 //    log for a separate Linux job.
 //
 // The apps do not import worker/ (CLAUDE.md); what they share with this
-// file is backend.json and HTTP.
+// file is backend.json and HTTP. The tests of older commits read them too:
+// .github/workflows/checks-old-apps.yml runs the apps in the stores, with
+// their own tests, against this file (.github/old-apps/README.md, #1771). So
+// a field of backend.json or a path of /__app-test/ is only ever added, not
+// renamed or taken away, nor its meaning changed.
 import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash, createPrivateKey } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";

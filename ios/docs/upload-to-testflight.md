@@ -95,6 +95,8 @@ gh workflow run upload-ios-test.yml --repo iamreal-tw/iamreal --ref main        
 
 - **對外測試的群組**：第一個 build 上傳之後才能建，關掉截圖回饋（#161）。
 
+- **記錄商店版本（#1771）。** 正式 app 的上傳成功後，用那次 run 的編號執行 `node --experimental-strip-types .github/old-apps/store-builds.ts record <run id>`，開 PR 把那個 build 寫進 `.github/old-apps/store-builds.json`。run 的標題帶著它建的提交（`run-name`）。上線前每個平台只留送審的最新一版（加 `--replace`），上線後記推給持卡人的每一版（[持卡人手上的 app 對新後端過卡](../../.github/old-apps/README.md)）。
+
 ### 比對從 App Store 裝的 app
 
 App Store 會對執行檔加 DRM，見 [Apple 的建置說明](https://developer.apple.com/documentation/xcode/reducing-your-app-s-size)。[Telegram 的比對說明](https://core.telegram.org/reproducible-builds) 需要越獄的手機才能取得執行檔，而且仍有檔案比不了。iOS 用和 Android 相同的核心與電路原始碼，但沒有承諾能和手機上裝的那一份比對（ADR-0036）。TestFlight 的 build 是否也加 DRM，還沒驗證。
