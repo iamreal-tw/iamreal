@@ -42,7 +42,7 @@ function section(n: number): string {
 const lines = (n: number): string[] => codeBlocks(section(n))[0]!.flatMap((l) => (l === "〈最後修改〉" ? block(INDEX, "最後修改") : [l]));
 
 /** The last sentence of section 1's first paragraph, as 01-opening.md writes it for the production site. */
-const ALSO_APPLIES = /本說明也適用於[^。]*。/;
+const ALSO_APPLIES_SENTENCE = /本說明也適用於[^。]*。/;
 
 /**
  * The lines of section `n` on a test log's site: section 1's last sentence of its first paragraph is
@@ -52,9 +52,9 @@ function testSiteLines(n: number): string[] {
   if (n !== 1) return lines(n);
   const test = block("test-site.md", "隱私權說明的第一段");
   assert.equal(test.length, 1);
-  assert.match(test[0]!, ALSO_APPLIES);
-  assert.equal(lines(1).filter((l) => ALSO_APPLIES.test(l)).length, 1, "01-opening.md has the sentence once");
-  return lines(1).map((l) => l.replace(ALSO_APPLIES, test[0]!));
+  assert.match(test[0]!, ALSO_APPLIES_SENTENCE);
+  assert.equal(lines(1).filter((l) => ALSO_APPLIES_SENTENCE.test(l)).length, 1, "01-opening.md has the sentence once");
+  return lines(1).map((l) => l.replace(ALSO_APPLIES_SENTENCE, test[0]!));
 }
 
 /** A section's paragraphs that are points (· ), each without its · . */
@@ -111,11 +111,14 @@ describe("the privacy statement", () => {
     await pagesWorld(worker, "2026-11-18", []);
     assert.equal(await opening(), squash(copyLines(testSiteLines(1)).join("")));
     await pagesWorld(worker, "2026-11-18", [], { kind: "production" });
-    const production = await opening();
-    assert.equal(production, squash(copyLines(lines(1)).join("")));
-    assert.doesNotMatch(production, /test[.-]/, "the production site's statement names no test site");
-    // The other tests' world: a test log's site (getPage).
-    await pagesWorld(worker, "2026-11-18", []);
+    try {
+      const production = await opening();
+      assert.equal(production, squash(copyLines(lines(1)).join("")));
+      assert.doesNotMatch(production, /test[.-]/, "the production site's statement names no test site");
+    } finally {
+      // The other tests' world: a test log's site (getPage).
+      await pagesWorld(worker, "2026-11-18", []);
+    }
   });
 
   test("section 7 prints the verifier usage notice verbatim as its own paragraph", async () => {
