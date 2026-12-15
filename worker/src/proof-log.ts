@@ -140,7 +140,10 @@ const CRL_ARRIVAL_KEPT_MS = 7 * 24 * 3600 * 1000;
  * (spec/record.md, "Lines and files"); `record_hash` its record hash;
  * `fingerprint` the proof log fingerprint once it is added,
  * `fingerprint(seq)`. The table came after the first three, with
- * SCHEMA_VERSION unchanged.
+ * SCHEMA_VERSION unchanged. Until their log file is in the data bucket the
+ * rows are the only copy of those records, so the table only ever gains
+ * columns: none is removed or comes to mean something else, and the primary
+ * key stays (docs/challenge-card-state-settings.md, "改已經存在的表").
  *
  * full_files: one row per full log file that is in the data bucket and
  * whose records this object therefore no longer keeps (spec/record.md, "The
@@ -376,7 +379,14 @@ const TABLES: readonly string[] = [
  * object reads and writes nothing more: `CREATE TABLE IF NOT EXISTS` left
  * its tables as they were, and this build would read them wrongly. There is
  * no code that carries tables from one version to the next; the way out is
- * a new object (README.md, "兩個版本號").
+ * a new object (docs/challenge-card-state-settings.md, "兩個版本號").
+ *
+ * Once the proof log can no longer be emptied, a table changes so
+ * (docs/challenge-card-state-settings.md, "改已經存在的表", #118): a table
+ * that can be computed again from the proof log is dropped and rebuilt from
+ * it (rebuild.ts), with no code that carries its rows over; `records`, the
+ * only copy of the records not in a full log file yet, only ever gains
+ * columns. Neither is written yet: it comes with the first such change.
  *
  * It is not the version of the record rules (`rules_version`,
  * protocol/'s RULES_VERSION), which says what the stored state of the cards

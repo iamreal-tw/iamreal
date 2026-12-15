@@ -44,7 +44,16 @@
 |---|---|---|
 | 程式裡的常數 | `protocol/` 的 `RULES_VERSION` | `src/proof-log.ts` 的 `SCHEMA_VERSION` |
 | 什麼時候加一號 | 紀錄規則改了、存著的卡片狀態因此失效（`spec/record-rules.md`「The version number」） | **改到任何一張已經存在的表**：加欄位、拿掉欄位、欄位的意思變了、改主鍵。只是多一張新的表、多一個索引不用加：建表的程式會在沒有它們的物件上補上 |
-| 怎麼處理 | 重建狀態（[#51](https://github.com/iamreal-tw/iamreal/issues/51)） | 現在沒有搬移表的程式。處理的方法是清空測試的證明紀錄（[清空測試的證明紀錄](clear-test-proof-log.md#清空測試的證明紀錄)）。真正的搬移留給 [#118](https://github.com/iamreal-tw/iamreal/issues/118)，封閉試用之前定 |
+| 怎麼處理 | 重建狀態（[#51](https://github.com/iamreal-tw/iamreal/issues/51)） | 現在沒有改表的程式：表的版本和程式的不同時，物件不讀也不寫，處理的方法是清空測試的證明紀錄（[清空測試的證明紀錄](clear-test-proof-log.md#清空測試的證明紀錄)）。封閉試用開始之後不能靠清空，改表照[改已經存在的表](#改已經存在的表) |
+
+### 改已經存在的表
+
+物件裡的表照「丟了算不算得回來」分兩類，改欄位的做法不同（[#118](https://github.com/iamreal-tw/iamreal/issues/118)，2026-12-15 維護者定）。
+
+- **算得回來的表，改欄位時一律丟掉、從證明紀錄重建**（[從證明紀錄重建](rebuild.md#從證明紀錄重建)，[#107](https://github.com/iamreal-tw/iamreal/issues/107)），不另寫搬移的程式。這些表是題目 `challenges`、最新的清冊 `newest_crls`、卡片狀態 `cards`、`proof_log` 那一列、頁面的衍生表（`view_` 開頭的，`src/views.ts`）。重建算回卡片狀態、`proof_log` 的筆數和指紋、衍生表和用過的題目；題目本來就只留 10 分鐘內發的；最新的清冊不是從證明紀錄算得出來的，等清冊鏡像下一輪補回（[#65](https://github.com/iamreal-tw/iamreal/issues/65)）。
+- **還沒寫滿一檔的紀錄 `records` 是唯一的正本，欄位只增不改**：可以加欄位，不拿掉欄位、不改欄位的意思、不改主鍵。一檔寫滿 `LINES_PER_FILE` 筆（`protocol/src/record.ts`，現在是 100 筆），搬到資料儲存桶並讀回核對之前（[#70](https://github.com/iamreal-tw/iamreal/issues/70)），這些紀錄只在物件裡，丟了就補不回來（[從證明紀錄重建](rebuild.md#從證明紀錄重建)的「物件是空的時候」）。
+
+照這兩條改表的程式（丟掉再重建、給 `records` 加欄位）現在還沒有，第一次要改的時候和那次的修改一起寫；在那之前照上面「兩個版本號」的表處理。兩條以外的表（例如 `full_files`、`published`、`card_faces`）沒有在這裡定。
 
 ### 過期的題目怎麼刪
 
