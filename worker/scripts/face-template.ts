@@ -90,7 +90,8 @@ const CORNER: Colour = colour(TOKENS["--bg"]);
 /** The part of a face a small card with no words shows (src/face-list.ts, SMALL_PART), in the template's pixels. */
 export const SMALL_BOX = { x: (SMALL_PART.x / CARD_VIEW.width) * WIDTH, y: (SMALL_PART.y / CARD_VIEW.height) * HEIGHT, width: (SMALL_PART.width / CARD_VIEW.width) * WIDTH, height: (SMALL_PART.height / CARD_VIEW.height) * HEIGHT } as const;
 /** The line that marks it, inside it: in the raspberry no word of the card has. */
-const SMALL_LINE = { width: 5, colour: colour(TOKENS["--you"]) } as const;
+const GUIDE_COLOUR = colour(TOKENS["--you"]);
+const SMALL_STROKE = 5;
 
 /** Draws one part of the template onto a layer. */
 type Draw = (layer: Layer) => void;
@@ -104,11 +105,13 @@ const drawWords =
   };
 const drawGradient: Draw = (layer) => layer.paint(colour(SHADE_SHAPE.colour), gradientOpacity());
 const drawCorners: Draw = (layer) => layer.fill(cornerOutlines(), CORNER);
-const drawSmall: Draw = (layer) => {
-  const { x, y, width, height } = SMALL_BOX;
-  const w = SMALL_LINE.width;
-  layer.fill([roundedRect(x, y, width, height, 0), [...roundedRect(x + w, y + w, width - 2 * w, height - 2 * w, 0)].reverse()], SMALL_LINE.colour);
-};
+function drawFrame(layer: Layer, { x, y, width, height }: typeof SMALL_BOX, stroke: number): void {
+  layer.fill([
+    roundedRect(x, y, width, height, 0),
+    [...roundedRect(x + stroke, y + stroke, width - 2 * stroke, height - 2 * stroke, 0)].reverse(),
+  ], GUIDE_COLOUR);
+}
+const drawSmall: Draw = (layer) => drawFrame(layer, SMALL_BOX, SMALL_STROKE);
 
 /** Frame the area each text block occupies across both example accounts. */
 const drawTextBounds: Draw = (layer) => {
@@ -129,10 +132,7 @@ const drawTextBounds: Draw = (layer) => {
     const y = Math.floor(Math.min(...ys)) - padding;
     const width = Math.ceil(Math.max(...xs)) + padding - x;
     const height = Math.ceil(Math.max(...ys)) + padding - y;
-    layer.fill([
-      roundedRect(x, y, width, height, 0),
-      [...roundedRect(x + stroke, y + stroke, width - 2 * stroke, height - 2 * stroke, 0)].reverse(),
-    ], SMALL_LINE.colour);
+    drawFrame(layer, { x, y, width, height }, stroke);
   }
 };
 
@@ -186,8 +186,8 @@ function svgCorners(): string {
 
 function svgSmall(): string {
   const { x, y, width, height } = SMALL_BOX;
-  const w = SMALL_LINE.width;
-  return `<rect x="${n(x + w / 2)}" y="${n(y + w / 2)}" width="${n(width - w)}" height="${n(height - w)}" fill="none" stroke="${hex(SMALL_LINE.colour)}" stroke-width="${w}"/>`;
+  const w = SMALL_STROKE;
+  return `<rect x="${n(x + w / 2)}" y="${n(y + w / 2)}" width="${n(width - w)}" height="${n(height - w)}" fill="none" stroke="${hex(GUIDE_COLOUR)}" stroke-width="${w}"/>`;
 }
 
 function svgWords(ink: Ink, account: string): string {

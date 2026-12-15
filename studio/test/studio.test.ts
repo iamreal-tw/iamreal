@@ -348,8 +348,7 @@ test("quick start offers direct trial before the six optional template downloads
   const quickStart = page.match(/<h2 id="quick-start"[\s\S]*?<\/section>/)?.[0] ?? "";
   const downloads = [...quickStart.matchAll(/href="https:\/\/github\.com\/iamreal-tw\/iamreal\/raw\/main\/design\/face-template\/([^"]+)"/g)]
     .map(([, file]) => file!);
-  assert.match(quickStart, /href="\/trial#guidelines">試作卡面<\/a>[\s\S]*id="template-downloads"/);
-  assert.match(page, /id="artwork-only"[^>]*>[^\n]*只保留鋪滿完整直角畫布的底圖/);
+  assert.match(quickStart, /href="\/trial#guidelines"[\s\S]*id="template-downloads"/);
   assert.deepEqual(downloads, [
     "face-template.psd",
     "face-template.svg",

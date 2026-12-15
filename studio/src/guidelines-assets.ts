@@ -6,7 +6,7 @@ export const GUIDELINES = [
   "",
   "## {#quick-start} 快速開始",
   "",
-  "已有插畫或照片時，可以直接[試作卡面](https://studio.iamreal.tw/trial#guidelines)，預覽加上字和記號的效果。",
+  "已有插畫或照片時，可以直接[試作卡面](/trial#guidelines)，預覽加上字和記號的效果。",
   "",
   "要投稿時，請準備一個列在有效島民證明上的 Threads 帳號。收取 Email 驗證碼並登入後，請用這個 Threads 帳號私訊 @iamreal.tw。等我們核對帳號和代碼後，就能上傳作品。",
   "",

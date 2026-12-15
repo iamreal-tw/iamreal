@@ -14,7 +14,7 @@ const chapterHeading = /^## \{#([a-z-]+)\} (.+)$/;
 const subheading = /^### (?:\{#([a-z-]+)\} )?(.+)$/;
 const rule = /^(\d+)\. \{#([a-z-]+)\} ([^。]+)。(.*)$/;
 const figure = /^!\[([^\]]+)\]\((\/guidelines\/[a-z-]+\.(png|svg)(?:\?artwork=[a-z-]+(?:#comment-card)?)?)\)$/;
-const templateDirectory = "https://github.com/iamreal-tw/iamreal/raw/main/design/face-template/";
+const templatePsd = "https://github.com/iamreal-tw/iamreal/raw/main/design/face-template/face-template.psd";
 
 /** Returned works use the same order and anchors as the public page. */
 export const GUIDELINE_RULES = lines.flatMap((line) => {
@@ -38,16 +38,14 @@ export const RETURN_RULES = GUIDELINE_RULES.filter(({ id, type }) =>
 function inlineCopy(line: string): Html {
   const pieces: Html[] = [];
   let start = 0;
-  for (const match of line.matchAll(/\*\*([^*]+)\*\*|\[([^\]]+)\]\((https:\/\/github\.com\/iamreal-tw\/iamreal\/[^\s)]+|face-template\/[a-z.-]+|https:\/\/studio\.iamreal\.tw\/trial#guidelines)\)/g)) {
+  for (const match of line.matchAll(/\*\*([^*]+)\*\*|\[([^\]]+)\]\((https:\/\/github\.com\/iamreal-tw\/iamreal\/[^\s)]+|face-template\/[a-z.-]+|\/trial#guidelines)\)/g)) {
     const [markup, emphasis, label, url] = match;
     pieces.push(html`${line.slice(start, match.index)}`);
     if (emphasis !== undefined) {
       pieces.push(html`<strong>${emphasis}</strong>`);
     } else if (url?.startsWith("face-template/")) {
       const file = url.slice("face-template/".length);
-      pieces.push(html`<a href="${new URL(file, templateDirectory).href}" class="guideline-download">${label!}</a>`);
-    } else if (url === "https://studio.iamreal.tw/trial#guidelines") {
-      pieces.push(html`<a href="/trial#guidelines">${label!}</a>`);
+      pieces.push(html`<a href="${new URL(file, templatePsd).href}" class="guideline-download">${label!}</a>`);
     } else {
       pieces.push(html`<a href="${url!}">${label!}</a>`);
     }
