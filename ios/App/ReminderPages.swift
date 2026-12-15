@@ -18,7 +18,7 @@ final class ReminderPages: ObservableObject {
         var appCopy: Copy
         /// The service's name, for the header (card-proof.json's).
         var serviceName: String
-        /// The site of this build: the questions and the privacy notice are its pages.
+        /// The site of this build: the questions, the terms and the privacy notice are its pages.
         var site: URL
         /// This app's version, as the settings write it.
         var version: String
