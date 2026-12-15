@@ -13,7 +13,6 @@ struct CardProofView: View {
             pinText: $model.pinText,
             perform: model.perform,
             type: model.type,
-            typeCode: model.typeCode,
             refresh: { await model.refreshKept() })
             .task { model.open() }
             .task(id: model.displayTarget) { model.lookupOwnerDisplay() }
@@ -35,8 +34,6 @@ struct ScreenView: View {
     var perform: (Action) -> Void
     /// What the cardholder typed in the field of a platform.
     var type: (String, String) -> Void
-    /// What the cardholder typed in the field of the early-access code.
-    var typeCode: (String) -> Void = { _ in }
     /// The home screen pulled down, with a kept island proof: what the server says of it now.
     var refresh: (() async -> Void)?
     /// The whole screen, not scrolled: for pictures of it.
@@ -711,23 +708,6 @@ struct ScreenView: View {
                     .accessibilityLabel(label)
                     .disabled(!open)
                     .opacity(open ? 1 : 0.5)
-            }
-            .padding(.top, 28)
-        case .codeField(let label, let text):
-            VStack(alignment: .leading, spacing: 10) {
-                Text(label).font(Theme.body(Theme.sizeBody, Theme.weightHeading)).foregroundColor(Theme.ink.color)
-                // The server compares the code as it is: nothing capitalised or corrected.
-                TextField("", text: Binding(get: { text }, set: { typeCode($0) }))
-                    .font(Theme.body(Theme.sizeBody))
-                    .foregroundColor(Theme.ink.color)
-                    .textInputAutocapitalization(.never)
-                    .disableAutocorrection(true)
-                    .keyboardType(.asciiCapable)
-                    .submitLabel(.done)
-                    .padding(.horizontal, 16)
-                    .frame(height: Theme.buttonHeight.value)
-                    .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).stroke(Theme.ink.color, lineWidth: 1))
-                    .accessibilityLabel(label)
             }
             .padding(.top, 28)
         case .message(let text):

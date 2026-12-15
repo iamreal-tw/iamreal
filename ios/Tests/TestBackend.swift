@@ -104,16 +104,6 @@ struct TestBackend {
         XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204)
     }
 
-    /// The Worker asks for one of `codes` from now on (`EARLY_ACCESS_CODES`; app-backend.ts, PUT
-    /// /__app-test/early-access); none: it asks for no code.
-    func setEarlyAccess(_ codes: [String]) async throws {
-        var request = URLRequest(url: origin.appendingPathComponent("__app-test/early-access"))
-        request.httpMethod = "PUT"
-        request.httpBody = Data(codes.joined(separator: ",").utf8)
-        let (_, response) = try await URLSession.shared.data(for: request)
-        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 204)
-    }
-
     /// MOICA publishes a newer CRL of `issuer` (`G2`, `G3`), listing the
     /// same cards, and the Worker's mirror hands it on before this returns
     /// (app-backend.ts, PUT /__app-test/crl).
