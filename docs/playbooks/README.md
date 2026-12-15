@@ -1,6 +1,6 @@
 # 營運處置手冊
 
-依 [ADR-0033](../adr/0033-off-site-copy-of-proof-log-and-crl-archive.md) 處理證明紀錄和清冊存檔的異常。每份依序寫「什麼時候用」、「動手前先確認什麼」、「步驟」、「怎麼確認做完」、「之後要開的 issue」。
+依 [ADR-0033](../adr/0033-off-site-copy-of-proof-log-and-crl-archive.md) 處理證明紀錄和清冊存檔的異常，也處理內政部清冊本身的異常。每份依序寫「什麼時候用」、「動手前先確認什麼」、「步驟」、「怎麼確認做完」、「之後要開的 issue」。
 
 - [從副本換回一個紀錄檔或清冊檔](restore-one-file.md)
 - [更正遮蔽錯誤，恢復原本的帳號名稱](restore-redacted-account.md)
