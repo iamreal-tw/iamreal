@@ -1,0 +1,135 @@
+// Keep the desk and its forms alive while reading. The template is inert
+// until it is opened, so opening the desk does not fetch the example images.
+export const DESK_SCRIPT = String.raw`
+(() => {
+  const nav = document.querySelector("#desk-nav");
+  const work = document.querySelector(".desk-content");
+  const template = document.querySelector("#desk-guidelines");
+  const drawer = document.querySelector(".desk > .drawer-toggle");
+  let reading = document.querySelector(".desk-guidelines");
+  const savedPosition = "studio-guidelines-scroll";
+  const workTitle = document.title;
+  let workUrl = location.href;
+  let workScroll = 0;
+  let trigger = null;
+
+  function rememberReading() {
+    try {
+      sessionStorage.setItem(savedPosition, String(window.scrollY));
+    } catch {
+      // Navigation still works when browser storage is unavailable.
+    }
+  }
+
+  function readingPosition() {
+    try {
+      return Number(sessionStorage.getItem(savedPosition)) || 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  let readScroll = readingPosition();
+  if (!work && !location.hash && performance.getEntriesByType("navigation")[0]?.type === "navigate") {
+    window.scrollTo(0, readScroll);
+  }
+  window.addEventListener("pagehide", () => {
+    if (reading && !reading.hidden) rememberReading();
+  });
+
+  if (!work) return;
+  const workLink = nav.querySelector('a[aria-current="page"]');
+  const readingLink = nav.querySelector('a[href="/guidelines"]');
+
+  function markCurrent(link, current) {
+    link.dataset.active = String(current);
+    if (current) link.setAttribute("aria-current", "page");
+    else link.removeAttribute("aria-current");
+  }
+
+  function focusReading(hash, restore) {
+    const heading = reading.querySelector("h1");
+    const target = hash ? reading.querySelector("#" + CSS.escape(hash.slice(1))) : null;
+    const focus = target?.matches("li") ? target.querySelector("a") : target;
+    (focus ?? heading).focus({ preventScroll: true });
+    if (!restore) return;
+    if (target) target.scrollIntoView();
+    else window.scrollTo(0, hash ? 0 : readScroll);
+  }
+
+  function showReading(hash, restore = true) {
+    workScroll = window.scrollY;
+    if (!reading) {
+      const fragment = template.content.cloneNode(true);
+      reading = fragment.firstElementChild;
+      template.after(fragment);
+    }
+    work.hidden = true;
+    reading.hidden = false;
+    markCurrent(workLink, false);
+    markCurrent(readingLink, true);
+    document.title = reading.querySelector("h1").textContent + workTitle.slice(workTitle.indexOf("｜"));
+    focusReading(hash, restore);
+  }
+
+  function showWork(restore = true) {
+    readScroll = window.scrollY;
+    rememberReading();
+    reading.hidden = true;
+    work.hidden = false;
+    markCurrent(readingLink, false);
+    markCurrent(workLink, true);
+    document.title = workTitle;
+    const focus = drawer.getClientRects().length ? drawer : trigger ?? workLink;
+    focus.focus({ preventScroll: true });
+    if (restore) window.scrollTo(0, workScroll);
+  }
+
+  document.querySelector(".desk").addEventListener("click", event => {
+    const link = event.target.closest("a[href]");
+    if (!link || event.defaultPrevented || event.button !== 0 ||
+        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+        link.target || link.hasAttribute("download")) return;
+    const url = new URL(link.href);
+    if (url.origin !== location.origin) return;
+
+    if (url.pathname === "/guidelines" && (!work.hidden || link === readingLink)) {
+      event.preventDefault();
+      if (nav.matches(":popover-open")) nav.hidePopover();
+      if (work.hidden) {
+        focusReading(location.hash, false);
+        return;
+      }
+      workUrl = location.href;
+      trigger = link;
+      work.dispatchEvent(new Event("desk:hide"));
+      history.replaceState({ ...history.state, deskScroll: window.scrollY }, "");
+      history.pushState(null, "", url);
+      showReading(url.hash);
+    } else if (work.hidden && nav.contains(link) && url.pathname === workLink.pathname) {
+      event.preventDefault();
+      if (nav.matches(":popover-open")) nav.hidePopover();
+      const address = new URL(workUrl);
+      history.replaceState({ deskScroll: window.scrollY }, "");
+      history.pushState(null, "", address.pathname === url.pathname ? address : url);
+      showWork();
+    }
+  });
+
+  window.addEventListener("popstate", event => {
+    const toReading = location.pathname === "/guidelines";
+    if (toReading === work.hidden) return;
+    // Switching panes changes the page height, so restore the saved offset
+    // after the browser has handled the history entry's fragment.
+    const scroll = event.state?.deskScroll ?? (toReading ? readScroll : workScroll);
+    if (toReading) {
+      work.dispatchEvent(new Event("desk:hide"));
+      showReading(location.hash, false);
+    } else showWork(false);
+    const address = location.href;
+    requestAnimationFrame(() => {
+      if (location.href === address) window.scrollTo(0, scroll);
+    });
+  });
+})();
+`;

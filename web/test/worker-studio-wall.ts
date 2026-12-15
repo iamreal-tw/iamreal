@@ -71,6 +71,9 @@ await withStudio("worker-studio-wall", async ctx => {
   await loads(page, openWork);
   await page.click("[data-back]");
   await page.waitFor(`location.search === '?state=draft' && document.querySelector('${link(second)}').matches(':target') && Math.abs(scrollY - ${yBefore}) < 3`, "work return restores the filter, work and scroll");
+  await page.click('.desk-side a[href="/guidelines"]');
+  await page.waitFor('location.pathname === "/guidelines"', "the guidelines open in the desk");
+  await page.eval("window.scrollTo(0, 2000)");
   await page.eval(`document.querySelector('.desk-side a[href="/account"]').focus({ preventScroll: true })`);
   await loads(page, openWork);
   await page.click('.desk-side nav a[href="/"]');

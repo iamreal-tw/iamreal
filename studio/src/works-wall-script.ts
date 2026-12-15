@@ -5,6 +5,7 @@ export const WORKS_WALL_SCRIPT = String.raw`
   const wall = document.querySelector("[data-wall-owner]");
   if (!wall) return;
   const key = "studio-wall:" + wall.dataset.wallOwner;
+  const pane = wall.closest(".desk-content");
   const results = () => wall.querySelector("#wall-works");
   const filter = results().dataset.wallFilter;
   let saved;
@@ -50,7 +51,8 @@ export const WORKS_WALL_SCRIPT = String.raw`
       select(link);
     }
   });
-  addEventListener("pagehide", () => {
+  function rememberPosition() {
+    if (pane.hidden) return;
     try {
       // Batch upload can replace the results and move to the draft filter.
       const current = selection && document.getElementById(selection.id);
@@ -61,11 +63,14 @@ export const WORKS_WALL_SCRIPT = String.raw`
         top: current?.getBoundingClientRect().top ?? null,
       };
       sessionStorage.setItem(key, JSON.stringify(position));
-      history.replaceState({ ...history.state, studioWall: { ...position, key } }, "");
+      if (location.pathname === "/") history.replaceState({ ...history.state, studioWall: { ...position, key } }, "");
     } catch {
       // A browser may block web storage. Links and native navigation still work.
     }
-  });
+  }
+  // Keep the wall's scroll position when the desk switches to its reader.
+  pane.addEventListener("desk:hide", rememberPosition);
+  addEventListener("pagehide", rememberPosition);
 
   if (previous?.filter !== filter || (!fromHistory && ((url.hash && !explicitWork) || (explicitWork && work !== previous.work)))) return;
   // Wait until the browser has applied the fragment and its own history

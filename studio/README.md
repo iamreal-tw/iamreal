@@ -409,7 +409,7 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 
 在根目錄執行 `node --experimental-strip-types web/test/worker-studio-decisions.ts --demo` 開啟本機 Chrome 演練，使用假帳號、測試金鑰和模擬信箱。回到終端機按 Enter 結束，重新執行可重設資料。省略 `--demo` 會執行瀏覽器測試，截圖在 `web/test-output/worker-studio-decisions/screens/`。
 
-作品管理頁用 `script-src 'self'` 載入 `/editor.js`，以還原同一分頁的篩選與位置。有上傳表單時另外允許 `img-src blob:` 和 `connect-src 'self'`，供本機轉檔預覽和批次上傳使用。等待確認頁及編輯頁的同源程式見[作品編輯器](docs/accounts-and-workers.md#作品編輯器)。
+作品管理、帳號設定、排序與登入後的規範頁用 `script-src 'self'` 載入 `/desk.js`，在瀏覽器內切換內容並還原閱讀位置。作品管理頁另載入同源的 `/editor.js`，還原同一分頁的篩選與作品位置。有上傳表單時，`img-src` 也允許 `blob:`，並開放 `connect-src 'self'`，供本機轉檔預覽和批次上傳。等待確認頁及編輯頁的同源程式見[作品編輯器](docs/accounts-and-workers.md#作品編輯器)。
 
 只有 `/trial` 載入 `/trial.js`。這一頁允許同源程式（`script-src 'self'`），圖片只用瀏覽器在本機產生的網址（`img-src blob:`）。為了讓檢查對比時仍能操作預覽，`worker-src blob:` 只允許從本機產生的網址啟動背景程式。程式由 `scripts/ui-assets.ts` 打包進 `/trial.js`，選圖後不用另行下載。`connect-src` 和 `form-action` 都設為 `'none'`。在根目錄執行 `node --experimental-strip-types web/test/worker-studio-trial.ts`，逐步核對瀏覽器送出的請求，清單和三種寬度的畫面在 `web/test-output/worker-studio-trial/`。
 

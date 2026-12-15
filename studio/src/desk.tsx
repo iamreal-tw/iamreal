@@ -31,7 +31,7 @@ function NavItem({ href, icon, current = false, children }: { href: string; icon
   </SidebarMenuItem>;
 }
 
-export function deskNavigation(host: string, account: Account, current: "/" | "/account" | "/order",
+export function deskNavigation(host: string, account: Account, current: "/" | "/account" | "/order" | "/guidelines",
   { publicPage, ordering = false }: { publicPage?: string; ordering?: boolean } = {}) {
   return fromReact(<>
     <button className="drawer-toggle" type="button" popoverTarget="desk-nav" popoverTargetAction="show" aria-label="開啟導覽"><Icon name="menu" /></button>
@@ -42,7 +42,7 @@ export function deskNavigation(host: string, account: Account, current: "/" | "/
         <SidebarMenu className="m-0 list-none p-0">
           <NavItem icon="works" href="/" current={current === "/"}>作品管理</NavItem>
           {ordering || current === "/order" ? <NavItem icon="order" href="/order" current={current === "/order"}>排列公開作品</NavItem> : null}
-          <NavItem icon="book" href="/guidelines">卡面設計規範</NavItem>
+          <NavItem icon="book" href="/guidelines" current={current === "/guidelines"}>卡面設計規範</NavItem>
           {publicPage ? <NavItem icon="external" href={publicPage}>查看公開的設計師頁面</NavItem> : null}
         </SidebarMenu>
       </nav>
