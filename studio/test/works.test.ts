@@ -1291,7 +1291,11 @@ describe("a maintainer", () => {
     const work = await (await get(path, alice)).text();
     const faceLink = 'href="https://test.iamreal.tw/faces/qx-night"';
     assert.ok(work.includes(faceLink));
-    for (const text of [home, work.replace(faceLink, "")]) assert.doesNotMatch(text, /qx-night|代號|政治/);
+    // The inert guidelines include public wording about political propaganda.
+    // They must never expose a work's code, either.
+    assert.doesNotMatch(home, /qx-night|代號/);
+    assert.doesNotMatch(home.replace(/<template id="desk-guidelines">[\s\S]*?<\/template>/, ""), /政治/);
+    assert.doesNotMatch(work.replace(faceLink, ""), /qx-night|代號|政治/);
     assert.equal((await post(path, { name: "x", ink: "light" }, alice)).status, 409);
   });
 
