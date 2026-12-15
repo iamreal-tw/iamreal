@@ -79,9 +79,12 @@ async function listed(data: PublicFiles) {
   const listing = new Map<string, number>();
   const edits = new Map<string, { name: string; series: string | null; line: number }>();
   const renames = new Map<string, { name: string; line: number }>();
+  // The time of each line, by its number: a version is as old as the latest of its lines.
+  const times: string[] = [];
   text.split("\n").forEach((raw, i) => {
     if (!raw) return;
-    const { action, code, name, series = null } = JSON.parse(raw);
+    const { action, code, name, series = null, time } = JSON.parse(raw);
+    times[i + 1] = time;
     if (action === "list") {
       // An uncertain append can repeat a list line without a withdrawal.
       if (!listing.has(code)) listing.set(code, i + 1);
@@ -97,8 +100,11 @@ async function listed(data: PublicFiles) {
   });
   return facesOfLines(text, false).filter(f => f.unlistedAt === null).map(f => {
     const line = listing.get(f.code)!;
-    const version = [line, edits.get(f.code)!.line, f.series === null ? 0 : renames.get(f.series)!.line].join("-");
-    return { code: f.code, version, line, sha256: f.sha256, name: f.name, series: f.series === null ? null : series.get(f.series)! };
+    const lines = [line, edits.get(f.code)!.line, f.series === null ? 0 : renames.get(f.series)!.line];
+    const version = lines.join("-");
+    // When this version went up: the listing, or a later rename of the work or its series.
+    const since = times[Math.max(...lines)]!;
+    return { code: f.code, version, line, sha256: f.sha256, name: f.name, series: f.series === null ? null : series.get(f.series)!, since };
   });
 }
 
@@ -206,23 +212,30 @@ export function unresolvedCount(cases: readonly Concern[]): number {
   return cases.filter(c => c.result === null).length;
 }
 
-// A sidebar read must not write patrol progress or contact the provider.
-export async function pendingPatrolCount(data: PublicFiles, store: Store, now: () => Date) {
+// A sidebar or feedback read must not write patrol progress or contact the provider.
+export async function readPatrolCases(data: PublicFiles, store: Store, now: () => Date) {
   const { state } = await load(store);
   checkQueueState(state);
   dropExpired(state, now().getTime() - LIFETIME);
-  return unresolvedCount(await currentCases(data, state));
+  return currentCases(data, state);
 }
 
-export async function resolveConcern(data: PublicFiles, store: Store, now: () => Date, code: string, version: string, result: "dismissed" | "handled") {
+export async function pendingPatrolCount(data: PublicFiles, store: Store, now: () => Date) {
+  return unresolvedCount(await readPatrolCases(data, store, now));
+}
+
+/** What became of a decision: recorded, or not because the case was closed already, its listing changed or was withdrawn, or it expired. */
+export type Resolution = "saved" | "closed" | "changed" | "expired";
+
+export async function resolveConcern(data: PublicFiles, store: Store, now: () => Date, code: string, version: string, result: "dismissed" | "handled"): Promise<Resolution> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const snapshot = await loadAndPurge(store, now);
     const checked = snapshot.state.checked[code];
-    if (checked?.version !== version || checked.concern?.result !== null) return false;
-    if (!await current(data, { code, version })) return false;
-    if (now().getTime() >= checked.concern.created + LIFETIME) return false;
+    if (!await current(data, { code, version }) || checked?.version !== version) return "changed";
+    if (!checked.concern || now().getTime() >= checked.concern.created + LIFETIME) return "expired";
+    if (checked.concern.result !== null) return "closed";
     checked.concern.result = result;
-    if (await save(store, snapshot)) return true;
+    if (await save(store, snapshot)) return "saved";
   }
   throw new Error("patrol decision not saved");
 }

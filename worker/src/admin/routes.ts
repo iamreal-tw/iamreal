@@ -79,9 +79,9 @@ export const ADMIN_ROUTES = [
   { method: "POST", path: "/admin/face-settings/faces/drop", changes: true, who: ["maintainer"], what: "takes a face out of a category, or of the row: `category`, `face`; 303 to it" },
   { method: "POST", path: "/admin/face-settings/series", changes: true, who: ["maintainer"], what: "makes a series of the official faces, or names one again: `code` (empty to make one, whose code the server makes), `name`; at once, apart from the draft; JSON of the result" },
   { method: "POST", path: "/admin/face-settings/default", changes: true, who: ["maintainer"], what: "sets the default face: `face`, a code, or empty for the one the Worker draws; at once, apart from the draft; JSON of the result" },
-  { method: "GET", path: "/admin/patrol", changes: false, who: ["maintainer"], what: "patrol concerns and decisions for current public versions" },
+  { method: "GET", path: "/admin/patrol", changes: false, who: ["maintainer"], what: "patrol concerns and decisions for current public versions, beside the one chosen with `?case=` (a face's code): its picture, names, listing and the feedback that mention the face, an older batch of them with `?report-before=`" },
   { method: "GET", path: "/admin/patrol/image", changes: false, who: ["maintainer"], what: "public PNG for the case identified by code and version" },
-  { method: "POST", path: "/admin/patrol", changes: true, who: ["maintainer"], what: "record a human decision for one pending version without changing the listing" },
+  { method: "POST", path: "/admin/patrol", changes: true, who: ["maintainer"], what: "record a human decision for one pending version without changing the listing: `code`, `version`, `result` (dismissed or handled); 303 to the case, or 409 saying whether it was closed, its listing changed or it expired" },
 ] as const satisfies readonly AdminRoute[];
 
 /** A route as `<method> <path>`, the key of its answer (index.ts, ANSWERS). */

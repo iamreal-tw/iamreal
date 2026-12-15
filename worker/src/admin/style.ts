@@ -238,6 +238,15 @@ ul.faces { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 1
 .face.unlisted img { opacity: 0.45; }
 .face form { margin-top: 6px; }
 .face.asked { margin-bottom: 24px; }
+/* The patrol page (patrol-page.ts): the cases beside the one chosen, one under the other where the two do not fit side by side, and only one of them on a phone. */
+#patrol { display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+#patrol-list { flex: 1 1 18rem; min-width: 0; }
+#patrol-case { flex: 999 1 28rem; min-width: 0; scroll-margin-top: 12px; }
+/* The pane is where a link to a case lands, and takes the focus there: a region, not a control, so no ring. */
+#patrol-case:focus { outline: none; }
+#patrol-list .row[aria-current] { background: var(--soft); box-shadow: inset 3px 0 var(--you); }
+.patrol-picture img { display: block; width: 100%; max-width: 360px; height: auto; aspect-ratio: ${CARD_RATIO_CSS}; border-radius: ${CARD_RADIUS_CSS}; border: 1px solid var(--line); }
+.decide { display: flex; flex-wrap: wrap; gap: 8px; }
 /* A page read from the top down, one part under the other, no wider than a line is read. */
 .sections { display: grid; gap: 24px; max-width: 40rem; }
 /* The categories and the row: each face a row with its buttons. What a button moved is where the page opens again, with what is around it in sight. */
@@ -409,6 +418,7 @@ html:has(.switch-alert):not(:has(#ticked)) { scroll-padding-top: 96px; }
   .title > .count { flex-basis: 60%; }
   .pick { grid-template-columns: minmax(0, 1fr); }
   .face { grid-template-columns: 112px minmax(0, 1fr); gap: 10px; }
+  #patrol:not(.reading) #patrol-case, #patrol.reading #patrol-list { display: none; }
   /* What is pressed is as large as a finger needs, and a field's letters are the size below which a phone zooms into it. */
   .filters > a, .filters > strong, .choices > label, .check, .back, .step, .next, .press, .more > summary, button:where(:not([data-slot])) { min-height: var(--min-target); }
   input[type="text"]:where(:not([data-slot])), input[type="file"], select:where(:not([data-slot])) { min-height: var(--min-target); font-size: var(--tool-size-input-phone); }

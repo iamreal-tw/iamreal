@@ -28,6 +28,7 @@ import { type CardProofs, type Frame, layout, readTime, receivedReviewTime, revi
 import { type Glance, type Listed, type Marks, type RelatedReports, STATES, type State, type Stored, receivedOf } from "./feedback-store.ts";
 import { FEEDBACK_COPY as COPY } from "./feedback-copy.ts";
 import type { ListData, ReportData, WorkspaceData } from "./feedback-data.ts";
+import { faceDetailsAddress } from "./patrol-page.ts";
 import { taiwanDate, taiwanTime, taiwanTimeWithZone } from "./time.ts";
 import { type Around, type FeedbackCursor, DEFAULT_FILTER, FILTERS, OVERVIEW, STATE_NAMES, type View, feedbackAddress, feedbackListAddress, viewAddress, viewOf } from "./views.ts";
 
@@ -222,13 +223,16 @@ interface FaceReport {
   /** Undefined when the face list is unavailable, null when the code is absent from it. */
   readonly face: Face | null | undefined;
   readonly related: RelatedReports | null;
+  /** The face's patrol case: its address, null if there is none, undefined if the cases could not be read. */
+  readonly patrol: string | null | undefined;
 }
 
-function reportData({ href, face, related }: FaceReport, name: string, view: View, cursor: FeedbackCursor | null, reportBefore: string | null): ReportData {
+function reportData({ href, face, related, patrol }: FaceReport, name: string, view: View, cursor: FeedbackCursor | null, reportBefore: string | null): ReportData {
   const allFeedback = viewOf("all")!;
   const before = related?.before ?? null;
   return {
-    face: face === undefined || face === null ? face : { href, name: face.name, listed: face.unlistedAt === null },
+    face: face === undefined || face === null ? face : { href, name: face.name, listed: face.unlistedAt === null, details: faceDetailsAddress(face.code) },
+    patrol,
     related: related?.matches.map(({ name: other, marks, sameMessage }) => ({
       href: feedbackAddress(other, allFeedback),
       label: `${taiwanTimeWithZone(receivedOf(other))} 收到的回饋`,

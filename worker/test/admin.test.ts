@@ -470,7 +470,9 @@ describe("the overview", () => {
       assert.ok(boxes(body)[4]!.includes(`${CONCERNS} ${UNREADABLE}`));
       assert.ok(boxes(body)[3]!.startsWith(`${REGISTRATIONS} ${amount(CASES, 0)}`));
     }
-    assert.equal((await ask("/admin/patrol")).status, 500);
+    const patrol = await ask("/admin/patrol");
+    assert.equal(patrol.status, 503);
+    assert.ok((await patrol.text()).includes(block("admin.md", "作品巡查")[20]!));
     assert.ok(boxes(await overview())[4]!.includes(UNREADABLE!));
   });
 

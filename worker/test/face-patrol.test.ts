@@ -160,15 +160,15 @@ test("pending and resolved cases are erased at 90 days from creation, with no ne
   assert.ok(bear);
   f.advance(90 * day - 1);
   const close = () => resolveConcern(f.data, f.store, f.now, bear.code, bear.version, "handled");
-  assert.equal(await close(), true);
-  assert.equal(await close(), false);
+  assert.equal(await close(), "saved");
+  assert.equal(await close(), "closed");
   assert.deepEqual((await patrolQueue(f.data, f.store, f.now)).map(q => q.result), ["handled", null]);
   await f.run();
   f.advance(1);
   await f.run();
   assert.doesNotMatch([...f.files.values()].join(""), /image|handled|created/);
   assert.deepEqual(await patrolQueue(f.data, f.store, f.now), []);
-  assert.equal(await close(), false);
+  assert.equal(await close(), "expired");
   f.advance(day);
   await f.run();
   assert.equal(f.sent.length, 2);
@@ -208,7 +208,7 @@ test("replaying an unchanged update or series does not reopen a decision or exte
   await f.run();
   const [before] = await patrolQueue(f.data, f.store, f.now);
   assert.ok(before);
-  assert.ok(await resolveConcern(f.data, f.store, f.now, before.code, before.version, "dismissed"));
+  assert.equal(await resolveConcern(f.data, f.store, f.now, before.code, before.version, "dismissed"), "saved");
   f.lines.push(update, group);
   f.advance(day);
   await f.run();
@@ -240,10 +240,10 @@ test("a decision on an old version cannot close the replacement; release of a la
   assert.ok(old);
   f.lines.push(update);
   const submit = () => resolveConcern(f.data, f.store, f.now, old.code, old.version, "handled");
-  assert.equal(await submit(), false);
+  assert.equal(await submit(), "changed");
   f.advance(day);
   await f.run();
-  assert.equal(await submit(), false);
+  assert.equal(await submit(), "changed");
   const [replacement] = await patrolQueue(f.data, f.store, f.now);
   assert.equal(replacement?.name, "月熊");
   assert.equal(replacement.result, null);
@@ -289,7 +289,7 @@ test("repeating a listing while it is still up keeps the original decision, but 
   await f.run();
   const [first] = await patrolQueue(f.data, f.store, f.now);
   assert.ok(first);
-  assert.ok(await resolveConcern(f.data, f.store, f.now, first.code, first.version, "handled"));
+  assert.equal(await resolveConcern(f.data, f.store, f.now, first.code, first.version, "handled"), "saved");
   f.lines.push(listing);
   f.advance(day);
   await f.run();
@@ -311,7 +311,7 @@ test("a withdrawal while reading the decision record prevents saving a stale for
     f.lines.push(unlist);
     return get(key);
   };
-  assert.equal(await resolveConcern(f.data, f.store, f.now, first.code, first.version, "handled"), false);
+  assert.equal(await resolveConcern(f.data, f.store, f.now, first.code, first.version, "handled"), "changed");
   assert.doesNotMatch([...f.files.values()].join(""), /handled/);
 });
 
@@ -364,7 +364,7 @@ test("concurrent decisions on different works both survive, without changing the
   await f.run();
   const cases = await patrolQueue(f.data, f.store, f.now);
   const saved = await Promise.all(cases.map(c => resolveConcern(f.data, f.store, f.now, c.code, c.version, "handled")));
-  assert.deepEqual(saved, [true, true]);
+  assert.deepEqual(saved, ["saved", "saved"]);
   assert.deepEqual((await patrolQueue(f.data, f.store, f.now)).map(c => c.result), ["handled", "handled"]);
 });
 
@@ -388,4 +388,20 @@ test("closing a different work during a failed request preserves both the decisi
   await f.run();
   assert.deepEqual(f.sent.map(w => w.name), ["黑熊", "水鹿"]);
   assert.deepEqual((await patrolQueue(f.data, f.store, f.now)).map(c => c.result), ["handled", null]);
+});
+
+test("a case says when its version went up: the listing, or a later rename of the work or its series", async () => {
+  const f = fixture();
+  await f.run();
+  assert.equal((await patrolQueue(f.data, f.store, f.now))[0]?.since, time);
+  const later = "2026-12-03T01:00:00Z";
+  f.lines.push({ ...update, time: later });
+  f.advance(2 * day);
+  await f.run();
+  assert.equal((await patrolQueue(f.data, f.store, f.now))[0]?.since, later);
+  const renamed = "2026-12-05T01:00:00Z";
+  f.lines.push({ ...group, time: renamed, name: "高山" });
+  f.advance(2 * day);
+  await f.run();
+  assert.equal((await patrolQueue(f.data, f.store, f.now))[0]?.since, renamed);
 });
