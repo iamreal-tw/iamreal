@@ -1133,6 +1133,8 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
   check(await visible(".work-preview .previews") && [designer!, "@alice", submittedOn!, "2026-12-05", "植物"].every(part => details.includes(part)) &&
     !await visible("#work-editor") && await ctx.sideways() === 0,
     "phone: the read-only card, date, credit and category are visible", details);
+  await page.click('input[name="preview"][value="long"]');
+  await ctx.previewLoaded("long");
   const withdraw = `form[action="${work}/withdraw"] button`;
   must(await page.eval<boolean>(`document.querySelector('${withdraw}').getClientRects().length > 0`), "the withdrawal button is visible on a phone");
   await studio.mails();
