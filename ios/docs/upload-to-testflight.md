@@ -99,4 +99,4 @@ gh workflow run upload-ios-test.yml --repo iamreal-tw/iamreal --ref main        
 
 ### 比對從 App Store 裝的 app
 
-App Store 會對執行檔加 DRM，見 [Apple 的建置說明](https://developer.apple.com/documentation/xcode/reducing-your-app-s-size)。[Telegram 的比對說明](https://core.telegram.org/reproducible-builds) 需要越獄的手機才能取得執行檔，而且仍有檔案比不了。iOS 用和 Android 相同的核心與電路原始碼，但沒有承諾能和手機上裝的那一份比對（ADR-0036）。TestFlight 的 build 是否也加 DRM，還沒驗證。
+App Store 會對執行檔加 DRM，見 [Apple 的建置說明](https://developer.apple.com/documentation/xcode/reducing-your-app-s-size)。[Telegram 的比對說明](https://core.telegram.org/reproducible-builds) 需要越獄的手機才能取得執行檔，而且仍有檔案比不了。iOS 用和 Android 相同的核心與電路原始碼（ADR-0036）。TestFlight 裝的執行檔有沒有加密（`otool -l` 的 `cryptid`，正式 app 和測試 app 各看一次），上線後視情況查。
