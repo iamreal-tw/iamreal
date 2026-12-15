@@ -98,13 +98,15 @@ export async function deskPage(
     byState.set(key, [...byState.get(key) ?? [], work]);
   }
   const visible = filter === "all" ? works : byState.get(filter) ?? [];
+  const omitted = filter === "all" ? [] : works.filter(work => wallState(work, statuses.get(work.id)) !== filter);
   const full = !hasNewPictureForm(works);
   const designer = byState.has("listed") && "designer" in account ? account.designer : undefined;
   // A page whose works are all stopped is not found: it is not linked to.
   const publicPage = designer && (shown ?? true) ? new URL(`designers/${designer}`, `https://${setting.site}/`).href : undefined;
   const body = await fromReact(<>
     {raw(PHONE_NOTE)}
-    <div className="wall" id="works" data-wall-owner={problem === null && "designer" in account ? account.designer : undefined} data-wall-filter={filter}>
+    <div className="wall" id="works" data-wall-owner={problem === null && "designer" in account ? account.designer : undefined}
+      data-wall-filter={filter} data-wall-omitted={omitted.length ? omitted.map(work => work.id).join(" ") : undefined}>
       <header>
         <h2>你的作品</h2>
         <p className="note" id="quota" tabIndex={-1}>{`還沒上架的作品：${notYetListedCount(works)} 件，最多 ${WORKS_MOST} 件。`}</p>

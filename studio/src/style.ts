@@ -432,7 +432,8 @@ main.desk {
 .upload-info p { margin: 2px 0 0 22px; }
 .upload-info p:empty { display: none; }
 .upload-row-actions { display: flex; justify-content: end; align-items: center; flex-wrap: wrap; gap: 8px; }
-.wall .works a:target { outline: 2px solid var(--you); outline-offset: 4px; scroll-margin: 56px; }
+.wall .works a:is(:target, [data-wall-current]) { outline: 2px solid var(--you); outline-offset: 4px; scroll-margin: 56px; }
+.wall .works:has(a[data-wall-current]) a:target:not([data-wall-current]) { outline-color: transparent; }
 .wall .works {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
@@ -458,9 +459,7 @@ main.desk {
 @media (hover: hover) and (pointer: fine) and (not (any-pointer: coarse)) {
   .wall .works li:not(:hover, :focus-within) .wall-delete > button:not(:has(+ :popover-open)) { opacity: 0; }
 }
-@media (any-pointer: coarse) {
-  .wall-delete button, .wall .works li > form button { min-height: var(--min-target); }
-}
+.wall-delete button, .wall .works li > form button { min-height: var(--min-target); }
 
 .phone-only { display: none; }
 .work-page > .bar { display: none; }
@@ -1100,7 +1099,6 @@ main:where(:not(.desk)):has(> .account-flow) > h1 { font-size: 24px; }
   .desk:has(.account-overview) > h1 { padding-top: 12px; }
   .desk .account-overview a { display: inline-flex; align-items: center; min-height: var(--min-target); }
   .wall:has(.work-upload:not([open])) header { padding-right: 0; }
-  .wall-delete button, .wall .works li > form button { min-height: var(--min-target); }
   .studio-workspace { --button-height: var(--min-target); padding: 0; }
   .studio-workspace a { display: inline-flex; align-items: center; min-height: var(--min-target); min-width: var(--min-target); }
   .work-toolbar { padding: 12px 16px; }

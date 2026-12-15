@@ -7,7 +7,7 @@ import { darkPicture, lightPicture } from "../../worker/test/face-pictures.ts";
 import { ALICE, REVIEW_TIME, loads, register, withStudio } from "./worker-studio-browser.ts";
 
 await withStudio("worker-studio-wall", async ctx => {
-  const { page, studio, ORIGIN, width, keyPress, shot } = ctx;
+  const { page, studio, ORIGIN, width, keyPress, shot, visible } = ctx;
   const Cookie = await register(ctx);
   const headers = { Cookie, Origin: ORIGIN, "Sec-Fetch-Site": "same-origin" };
   const post = (path: string, fields: Record<string, string>) => studio.fetch(ORIGIN + path, {
@@ -20,12 +20,12 @@ await withStudio("worker-studio-wall", async ctx => {
     const response = await uploadFile(studio, ORIGIN + "/works", ink === "light" ? dark : light, headers);
     assert.equal(response.status, 303);
     const path = response.headers.get("Location")!;
-    assert.equal((await post(path, { name, ink, subject: "plants" })).status, 303);
+    assert.equal((await post(path, { name, ink, shade: "standard", subject: "plants" })).status, 303);
     return path;
   }
   const first = await add("百合", 1);
   const second = await add("海棠", 2, "dark");
-  await add("山茶", 3);
+  const third = await add("山茶", 3);
   await add("菊花", 4);
   const submitted = await add("梅花", 5);
   assert.equal((await post(submitted + "/submit", { ...AGREED, revision: "2" })).status, 303);
@@ -43,6 +43,7 @@ await withStudio("worker-studio-wall", async ctx => {
   const row = (path: string) => `li:has(> ${link(path)})`;
   const deleteButton = (path: string) => `${row(path)} button[aria-label^="刪除："]`;
   const activeFilter = () => page.text('nav[aria-label="作品狀態"] [aria-current="page"]');
+  const [, , draftLabel] = block("studio.md", "設計師的作品", 4);
   const inReview = block("studio.md", "設計師的作品", 1)[0];
   assert.equal(await page.text(`${row(submitted)} .work-state`), inReview);
   assert.ok(!(await page.eval(`!!document.querySelector('${row(submitted)} form[action$="/delete"]')`)));
@@ -50,13 +51,17 @@ await withStudio("worker-studio-wall", async ctx => {
   assert.deepEqual(await page.eval(`[...document.querySelectorAll("#wall-works .card-account")].map(el => el.innerText)`), Array(5).fill("@alice"));
   const actualInk = await page.eval(`getComputedStyle(document.querySelector('${link(second)} .proof-card')).color`);
   assert.notEqual(actualInk, await page.eval(`getComputedStyle(document.querySelector('${link(first)} .proof-card')).color`));
-  assert.match(await page.eval<string>(`getComputedStyle(document.querySelector('${link(first)} .shade')).backgroundImage`), /gradient/);
-  assert.equal(await page.text(`${link(first)} .preview-mark`), "預覽");
+  const gradient = (path: string) => page.eval<string>(`getComputedStyle(document.querySelector('${link(path)} .shade')).backgroundImage`);
+  assert.match(await gradient(first), /gradient/);
+  assert.notEqual(await gradient(first), await gradient(third), "the deep and standard gradients differ");
+  assert.equal(await page.text(`${link(first)} .preview-mark`), block("studio.md", "預覽標記")[0]);
+  await width(1440, 900);
   await shot("studio-wall-desktop.png", 1440);
+  await width(900, 620);
 
   const drafts = 'nav[aria-label="作品狀態"] a[href*="state=draft"]';
   await loads(page, () => page.click(drafts));
-  assert.match(await activeFilter(), /草稿\s+4/);
+  assert.equal((await activeFilter()).replace(/\s+/g, " "), `${draftLabel} 4`);
   // Scroll to an older row that has space above it, then open it and come back.
   await page.eval(`document.querySelector('${link(second)}').scrollIntoView({ block: 'center' })`);
   const yBefore = await page.eval<number>("scrollY");
@@ -71,8 +76,23 @@ await withStudio("worker-studio-wall", async ctx => {
   await page.click('.desk-side nav a[href="/"]');
   await page.waitFor(`location.search === '?state=draft' && document.querySelector('${link(second)}').matches(':target') && Math.abs(scrollY - ${yBefore}) < 3`, "account return restores the wall");
 
+  await page.goto(ORIGIN + "/?state=all#works");
+  await loads(page, () => page.click(drafts));
+  await loads(page, () => page.click(link(second)));
+  await studio.setClock(new Date(REVIEW_TIME.getTime() + 7000));
+  assert.equal((await post(second, { name: "海棠", ink: "dark", subject: "plants" })).status, 303);
+  await page.eval("history.back(); void 0");
+  await page.waitFor(`(() => {
+    const work = document.querySelector('${link(second)}');
+    if (!work || location.search !== "?state=draft") return false;
+    const box = work.getBoundingClientRect();
+    return box.bottom > 0 && box.top < innerHeight && getComputedStyle(work).outlineWidth === "2px";
+  })()`, "browser Back highlights the work even after a save can move it");
+
   const open = deleteButton(second);
-  await page.eval(`document.querySelector('${open}').focus()`);
+  await page.eval(`document.querySelector('${link(second)}').focus()`);
+  await keyPress("Tab", 9);
+  await page.waitForFocus(open + ":focus-visible");
   await keyPress("Enter", 13);
   const dialog = `${row(second)} [popover]:popover-open`;
   const [, , , warning, cancel, confirm] = block("studio.md", "設計師的作品", 5);
@@ -102,12 +122,14 @@ await withStudio("worker-studio-wall", async ctx => {
   await shot("studio-wall-phone-delete.png", 390);
   assert.equal((await post(second, { name: "海棠", ink: "dark", subject: "plants" })).status, 303);
   await loads(page, () => tap(dialog + ' button[type="submit"]'));
-  assert.equal(await page.text('[role="alert"]'), block("studio.md", "作品的錯誤訊息").find(line => line.startsWith("未刪除這件作品")));
+  const alert = '.work-settings > [role="alert"]';
+  assert.ok(await visible(alert), "the stale revision alert is visible on the phone");
+  assert.equal(await page.text(alert), block("studio.md", "作品的錯誤訊息").find(line => line.startsWith("未刪除這件作品")));
   await page.click("[data-back]");
   await page.waitFor(`location.search === '?state=draft' && !!document.querySelector('${open}')`, "the stale form leaves the work available");
   await tap(open);
   await loads(page, () => tap(dialog + ' button[type="submit"]'));
   assert.equal(await page.eval(`!!document.querySelector('${link(second)}')`), false);
-  assert.match(await activeFilter(), /草稿\s+3/);
+  assert.equal((await activeFilter()).replace(/\s+/g, " "), `${draftLabel} 3`);
   assert.equal((await studio.fetch(ORIGIN + second, { headers })).status, 404);
 });

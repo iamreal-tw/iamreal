@@ -13,10 +13,14 @@ export const WORKS_WALL_SCRIPT = String.raw`
     return;
   }
   const url = new URL(location.href);
+  const fromHistory = performance.getEntriesByType("navigation")[0]?.type === "back_forward";
+  const entry = history.state?.studioWall;
+  const previous = fromHistory ? (entry?.key === key ? entry : null) : saved;
   const workHash = /^#work-[0-9a-f]{32}$/;
   const explicitWork = workHash.test(url.hash) ? url.hash : "";
-  const returning = !url.searchParams.has("state");
-  const work = explicitWork || (returning && !url.hash ? saved?.work ?? "" : "");
+  const returning = !fromHistory && !url.searchParams.has("state");
+  const work = fromHistory ? previous?.work || explicitWork
+    : explicitWork || (returning && !url.hash ? saved?.work ?? "" : "");
   if (returning && ((saved?.filter && saved.filter !== "all") || work !== explicitWork)) {
     url.searchParams.set("state", saved?.filter ?? "all");
     if (work) url.hash = work;
@@ -25,38 +29,48 @@ export const WORKS_WALL_SCRIPT = String.raw`
   }
 
   const selected = work ? document.getElementById(work.slice(1)) : null;
-  if (explicitWork && !selected && filter !== "all") {
+  if (explicitWork && !selected && wall.dataset.wallOmitted?.split(" ").includes(work.slice("#work-".length))) {
     // A work can move to a different state while its detail is open.
     url.searchParams.set("state", "all");
     location.replace(url);
     return;
   }
 
-  let selection = selected ? work : "";
+  let selection;
+  function select(link) {
+    if (selection) delete selection.dataset.wallCurrent;
+    selection = link;
+    if (selection) selection.dataset.wallCurrent = "";
+  }
+  select(selected);
   wall.addEventListener("click", event => {
     const link = event.target.closest(".works > li > a[id]");
     if (link && !event.defaultPrevented && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
-      selection = "#" + link.id;
+      select(link);
     }
   });
   addEventListener("pagehide", () => {
     try {
-      const anchor = selection ? document.getElementById(selection.slice(1)) : null;
-      const top = anchor?.getBoundingClientRect().top ?? null;
-      sessionStorage.setItem(key, JSON.stringify({ filter, scroll: scrollY, work: selection, top }));
+      const top = selection?.getBoundingClientRect().top ?? null;
+      const position = { filter, scroll: scrollY, work: selection ? "#" + selection.id : "", top };
+      sessionStorage.setItem(key, JSON.stringify(position));
+      history.replaceState({ ...history.state, studioWall: { ...position, key } }, "");
     } catch {
       // A browser may block web storage. Links and native navigation still work.
     }
   });
 
-  if (saved?.filter !== filter || (url.hash && !explicitWork) || (explicitWork && work !== saved.work)) return;
+  if (previous?.filter !== filter || (!fromHistory && ((url.hash && !explicitWork) || (explicitWork && work !== previous.work)))) return;
   // Wait until the browser has applied the fragment and its own history
   // restoration. A selected work can have moved after an edit.
   addEventListener("pageshow", event => {
     if (event.persisted) return;
-    requestAnimationFrame(() => scrollTo(0, selected && saved.top !== null && saved.top < innerHeight && selected.getBoundingClientRect().height + saved.top > 0
-      ? scrollY + selected.getBoundingClientRect().top - saved.top
-      : saved.scroll));
+    requestAnimationFrame(() => {
+      const box = selected?.getBoundingClientRect();
+      const top = previous.top;
+      const staysInView = box && top !== null && top < innerHeight && box.height + top > 0;
+      scrollTo(0, staysInView ? scrollY + box.top - top : previous.scroll);
+    });
   });
 })();
 `;

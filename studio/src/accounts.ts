@@ -765,10 +765,11 @@ export class Accounts extends DurableObject<Env> {
     return this.#sessionIdentity(session, time)?.designer ?? null;
   }
 
-  /** The works of a session's account, most recently changed first; none without a session of a confirmed one. */
-  async works(token: string, time: number): Promise<Work[]> {
+  /** The confirmed account's works. The portfolio uses modification time, falling back to dates kept on older works. */
+  async works(token: string, time: number, order: "uploaded" | "modified" = "uploaded"): Promise<Work[]> {
     const designer = this.#confirmed(await tokenHash(token), time);
-    return this.ctx.storage.sql.exec<WorkRow>(`SELECT ${WORK_COLUMNS} FROM works w WHERE w.designer = ? ORDER BY COALESCE(w.modified, w.listed, w.submitted, w.made) DESC, w.made DESC, w.id`, designer).toArray().map(workOfRow);
+    const recent = order === "modified" ? "COALESCE(w.modified, w.listed, w.submitted, w.made) DESC, " : "";
+    return this.ctx.storage.sql.exec<WorkRow>(`SELECT ${WORK_COLUMNS} FROM works w WHERE w.designer = ? ORDER BY ${recent}w.made DESC, w.id`, designer).toArray().map(workOfRow);
   }
 
   /** The work of this ID, if it is one of the session's account; null for any other, whether it is there or not. */

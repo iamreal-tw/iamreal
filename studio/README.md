@@ -75,7 +75,7 @@ pnpm typecheck   # 型別檢查
 | `GET /works/:work` | 草稿和被退回的作品開啟畫布。後台自動核對發布和後續異動 | |
 | `POST /works/:work` | 畫布（`step=canvas`）改字色和漸層，送審頁（`step=details`）改名稱和分類；帶 `series` 或 `series_name` 的表單回 `400`。自動儲存帶 `Accept: application/json` 和 `revision`，回同一版的對比、紅框和送審條件。舊表單收到 `303` | 是 |
 | `POST /works/:work/picture` | 換圖（`multipart/form-data`）：`picture`。其他的不變 | 是 |
-| `POST /works/:work/delete` | 刪除自己的草稿或被退回的作品。`confirm` 要是 `yes`，`revision` 要和作品目前的版本相同。`303` 回 `/`，從作品選單刪除時保留 `state` 篩選 | 是 |
+| `POST /works/:work/delete` | 刪除自己的草稿或被退回的作品。`confirm` 要是 `yes`，`revision` 要和作品目前的版本相同。`303` 回 `/`，從作品管理刪除時保留 `state` 篩選 | 是 |
 | `GET /works/:work/submit` | 填寫作品資料、閱讀條款和送審。草稿缺項仍可開啟，不能再編輯的作品回作品頁 | |
 | `POST /works/:work/submit` | 送審的 `rights` 和 `agree` 都要是 `yes`，`terms` 是頁面上那一版條款的 SHA-256，`revision` 是頁面上那一版作品；帶 `series` 或 `series_name` 的表單回 `400`。`303` 回它的頁 | 是 |
 | `GET /works/:work/topics` | 本人在架作品目前開放投稿的題材、已選項目和版本 | |
@@ -87,7 +87,7 @@ pnpm typecheck   # 型別檢查
 | `GET /works/:work/copy.png` | HTML 卡片用的縮小卡面 | |
 | `GET /works/:work/thumbnail.png` | 縮圖 | |
 | `GET /studio.css` | 樣式表 | |
-| `GET /editor.js` | 作品編輯頁載入的同源程式 | |
+| `GET /editor.js` | 作品管理和編輯頁載入的同源程式 | |
 
 `:work` 是作品的代號：32 個十六進位的字，隨機產生。`/works` 底下的每一條都要登入（沒有登入 `303` 到 `/login`）、帳號要確認 Threads（未確認時 `303` 到 `/`），而且只答自己的作品：別人的和不存在的都是同一個 `404`。
 
@@ -409,7 +409,7 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 
 在根目錄執行 `node --experimental-strip-types web/test/worker-studio-decisions.ts --demo` 開啟本機 Chrome 演練，使用假帳號、測試金鑰和模擬信箱。回到終端機按 Enter 結束，重新執行可重設資料。省略 `--demo` 會執行瀏覽器測試，截圖在 `web/test-output/worker-studio-decisions/screens/`。
 
-等待確認頁及編輯頁另有同源程式，標頭和用途見[作品編輯器](docs/accounts-and-workers.md#作品編輯器)。
+作品管理頁用 `script-src 'self'` 載入 `/editor.js`，以還原同一分頁的篩選與位置。有上傳表單時另外允許 `img-src blob:` 和 `connect-src 'self'`，供本機轉檔預覽和批次上傳使用。等待確認頁及編輯頁的同源程式見[作品編輯器](docs/accounts-and-workers.md#作品編輯器)。
 
 只有 `/trial` 載入 `/trial.js`。這一頁允許同源程式（`script-src 'self'`），圖片只用瀏覽器在本機產生的網址（`img-src blob:`）。試作不需要連線、送表單或另開背景程式，因此 `connect-src`、`form-action` 和 `worker-src` 都設為 `'none'`。在根目錄執行 `node --experimental-strip-types web/test/worker-studio-trial.ts`，逐步核對瀏覽器送出的請求，清單和三種寬度的畫面在 `web/test-output/worker-studio-trial/`。
 
