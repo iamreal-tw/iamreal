@@ -1484,7 +1484,7 @@ describe("the pages of faces", () => {
     const [, , category, , white, dark, shade, plain, , terms, only] = block("admin.md", "卡面網格與詳情", 2);
     const licence = block("admin.md", "卡面網格與詳情", 1)[30]!;
     assert.ok(page.includes(terms!) && !page.includes("政治類"));
-    assert.ok(page.includes(`${white} · ${shade}`) && page.includes(category!.replace("{分類名稱}", "測試")) && page.includes("島民證明"));
+    assert.ok(page.includes(`${white} · ${shade}`) && page.includes(category!.replace("{分類名稱}", "測試")) && page.includes("<p>島民證明</p>"));
     // Ink words have no shade, whatever the form said (#881).
     assert.equal((await publish({ code: "ink-shade", ink: "dark", shade: "standard", licence: "iamreal-only" }, await lightPicture())).status, 303);
     const ink = await facePage();

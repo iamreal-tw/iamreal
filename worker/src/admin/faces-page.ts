@@ -102,8 +102,10 @@ export function listProblem(why: ListRefusal, contrasts?: readonly BlockContrast
   return problems[why];
 }
 
-/** Who made a face or has a series, as the page says it: 島民證明 for `official`, which is no designer, or a designer number. */
-/** Who made this project's own faces, where a designer's number would be. */
+/**
+ * Who made a face or has a series, as the page says it: 島民證明 for `official`, which is no designer, or a designer number.
+ * The same words are the credit a new official face starts with (`NEW_FACE`, #1778): the name the pages give this project.
+ */
 const OFFICIAL_LABEL = "島民證明";
 export const designerLabel = (designer: string): Html | string => (designer === OFFICIAL ? OFFICIAL_LABEL : html`設計師編號 <code>${designer}</code>`);
 
