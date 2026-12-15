@@ -62,7 +62,7 @@ export function formatHint(platform: string): Sentence | null {
  * Whether a stop is an error the cardholder can report, with stops.report
  * to the feedback page under its sentence (design/copy/card-proof.md, step 5, the request ID and stops.report).
  * Every stop is, but these: the server taking no card proof for now
- * (`paused`) or too many people (429, `busy`), which are no fault; nor a
+ * (`paused`) or too many people (429, `busy`), which are no fault; nor an early-access code it refused (`early_access`); nor a
  * hint about what was typed or clicked (a wrong PIN, which its own sentences say what to do about, a PIN the bridge does
  * not send, a blocked window, an account's format, a list that cannot be
  * sent), nor the PIN's 5 minutes running out.
@@ -72,7 +72,7 @@ function reportable(stop: Stop): boolean {
     case "card":
       return stop.card !== "pin_incorrect" && stop.card !== "popup_blocked" && !(stop.card === "card_error" && stop.detail === "pin_characters");
     case "server":
-      return stop.server !== "paused" && stop.server !== "rate_limited" && stop.server !== "busy";
+      return stop.server !== "paused" && stop.server !== "rate_limited" && stop.server !== "busy" && stop.server !== "early_access";
     case "username":
     case "blocked":
     case "idle":
@@ -176,6 +176,8 @@ function messageOf(stop: Stop, submitFailed: boolean, slot?: SlotStatus): Messag
       if (stop.server === "paused") return { ...say(stop.proofUntrusted ? s.paused_proof_untrusted : s.paused), ...id };
       // Too many people (429, or 503 `busy`; ADR-0026): the same request can be sent again, the card not read again.
       if (stop.server === "rate_limited" || stop.server === "busy") return { ...say(s.too_many), retry: true, ...id };
+      // The early-access code was refused (#1759): the screens go back to step 1 for it (app.tsx, afterRefusedCode).
+      if (stop.server === "early_access") return say(COPY.early_access.refused);
       if (stop.server === "unknown_redacted_platform") return say(COPY.accounts.redacted_unknown);
       if (stop.server === "account_redacted") return { ...say(s.account_redacted), ...id };
       if (submitFailed) return { ...say(s.submit_failed), retry: true, ...id };

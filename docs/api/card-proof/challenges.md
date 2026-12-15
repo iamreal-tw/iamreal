@@ -13,7 +13,7 @@ Issues a challenge ([`spec/challenge.md`](../../../spec/challenge.md)).
 - The server makes no connection log entry for this request. A challenge is in its
   connection log only inside the body of a counted submission that did not
   become a record ("Rules for every endpoint").
-- Errors: `429` `rate_limited`, `503` `busy` ("Rules for every endpoint");
+- Errors: `429` `rate_limited`, `503` `busy`, `403` `early_access` ("Rules for every endpoint");
   `503` `paused` (under `records`, below): no challenge is issued.
 
 The device asks for a challenge after getting the configuration and

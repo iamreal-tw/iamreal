@@ -30,17 +30,19 @@ export const API_TIMEOUT_MS = 30_000;
 /** The time limit for fetching static files (see above). */
 export const FILE_TIMEOUT_MS = 5 * 60_000;
 
-type FetchInit = { method: "GET" | "POST"; body?: string; signal?: AbortSignal; keepalive?: boolean };
+type FetchInit = { method: "GET" | "POST"; body?: string; signal?: AbortSignal; keepalive?: boolean; headers?: Readonly<Record<string, string>> };
 /** The page's restricted fetch. Tests pass a fake. `signal` aborts the request. */
 export type Fetch = (path: string, init?: FetchInit) => Promise<Response>;
 
 /** The page's fetch: same origin, no credentials, no cache, no redirects. */
 export function sameOriginFetch(path: string, init?: FetchInit): Promise<Response> {
   if (!path.startsWith("/") || path.startsWith("//")) throw new Error("not a same-origin path");
+  const headers: Record<string, string> = { ...init?.headers };
+  if (init?.body !== undefined) headers["Content-Type"] = "application/json";
   return fetch(path, {
     method: init?.method ?? "GET",
     body: init?.body,
-    headers: init?.body !== undefined ? { "Content-Type": "application/json" } : undefined,
+    headers: Object.keys(headers).length > 0 ? headers : undefined,
     credentials: "omit",
     cache: "no-store",
     redirect: "error",
@@ -188,9 +190,16 @@ async function request(fetchFn: Fetch, path: string, init: FetchInit, okStatus: 
   return body;
 }
 
-/** `POST /api/v1/challenges`: an empty request. The caller checks the challenge (spec/challenge.md). */
-export async function requestChallenge(fetchFn: Fetch, signal?: AbortSignal): Promise<unknown> {
-  const body = await request(fetchFn, "/api/v1/challenges", { method: "POST", signal }, 200);
+/**
+ * The header of the early-access code (docs/api/card-proof/rules.md, "Early
+ * access"; #1759): the two requests of a card proof that need it carry it
+ * when the cardholder typed one, and no other request does.
+ */
+const earlyAccessHeaders = (code: string | null): Readonly<Record<string, string>> | undefined => (code === null ? undefined : { "Early-Access-Code": code });
+
+/** `POST /api/v1/challenges`: an empty request, with the early-access code if there is one. The caller checks the challenge (spec/challenge.md). */
+export async function requestChallenge(fetchFn: Fetch, signal?: AbortSignal, earlyAccessCode: string | null = null): Promise<unknown> {
+  const body = await request(fetchFn, "/api/v1/challenges", { method: "POST", signal, headers: earlyAccessHeaders(earlyAccessCode) }, 200);
   return body.challenge;
 }
 
@@ -213,6 +222,8 @@ export interface Config {
   crlMaxAgeDays: number;
   /** The rows the device can read, in ascending order of platform. A platform of no row here is one the device does not know. */
   platforms: readonly PlatformRow[];
+  /** `early_access`: a card proof needs an early-access code (#1759). Absent from an older server's answer: false. */
+  earlyAccess: boolean;
 }
 
 /** A display name: a string of 1 to 100 characters, none of them a control or line-breaking character. */
@@ -232,6 +243,7 @@ function isDisplayName(x: unknown): x is string {
  * from it (protocol/src/scope.ts).
  *
  *   - `paused` is true or false, or absent (false), or the answer is not read.
+ *   - `early_access` likewise.
  *   - `crl_max_age_days` is a non-negative integer, or the answer is not read.
  *   - `platforms` is a list. Every element that names a platform ID (a
  *     string of 1 to 21 `a-z0-9-`) must do so in strictly ascending order,
@@ -249,6 +261,8 @@ export async function requestConfig(fetchFn: Fetch, o: { start?: boolean; signal
   const b = await request(fetchFn, o.start === true ? "/api/v1/config?start" : "/api/v1/config", { method: "GET", signal: o.signal }, 200);
   const paused = b.paused ?? false;
   if (typeof paused !== "boolean") throw unreadable(b, 200);
+  const earlyAccess = b.early_access ?? false;
+  if (typeof earlyAccess !== "boolean") throw unreadable(b, 200);
   const reason = b.pause_reason;
   const pauseReason = !paused ? null : reason === "maintenance" || reason === "proof_untrusted" ? reason : "unknown";
   const n = b.crl_max_age_days;
@@ -265,7 +279,7 @@ export async function requestConfig(fetchFn: Fetch, o: { start?: boolean; signal
   }
   for (let i = 1; i < named.length; i++) if (!(named[i - 1]! < named[i]!)) throw unreadable(b, 200);
   if (rows.length === 0) throw unreadable(b, 200);
-  return { paused, pauseReason, crlMaxAgeDays: n, platforms: Object.freeze(rows) };
+  return { paused, pauseReason, crlMaxAgeDays: n, platforms: Object.freeze(rows), earlyAccess };
 }
 
 export type ReadSlot = SlotState;
@@ -484,9 +498,10 @@ function readKinds(x: unknown): AcceptedKind[] | null {
 /**
  * `POST /api/v1/records`. `deviceId` is the card proof device ID (counts.ts;
  * ADR-0039), which the request carries beside the record: the server keeps
- * it with the request in its connection log, and not in the record.
+ * it with the request in its connection log, and not in the record. The
+ * early-access code, if there is one, goes in a header (requestChallenge).
  */
-export async function submitRecord(fetchFn: Fetch, s: Submission, deviceId: string | null = null): Promise<Accepted> {
+export async function submitRecord(fetchFn: Fetch, s: Submission, deviceId: string | null = null, earlyAccessCode: string | null = null): Promise<Accepted> {
   // Keys in the order of spec/record.md; an account's keys platform, then username.
   const body = JSON.stringify({
     scope_string: s.scope_string,
@@ -501,7 +516,7 @@ export async function submitRecord(fetchFn: Fetch, s: Submission, deviceId: stri
   });
   let b: Record<string, unknown>;
   try {
-    b = await request(fetchFn, "/api/v1/records", { method: "POST", body }, 201);
+    b = await request(fetchFn, "/api/v1/records", { method: "POST", body, headers: earlyAccessHeaders(earlyAccessCode) }, 201);
   } catch (e) {
     // A 201 is a record in the proof log, whatever its body: not a failure (Accepted).
     if (e instanceof ServerError && e.status === 201) return { ...NOTHING_TOLD };

@@ -64,6 +64,8 @@ export function createCardProof(opts: {
   onKeyDownload?: FlowDeps["onKeyDownload"];
   /** What `config` answered when the card proof started (askToStart). */
   startConfig?: Config | null;
+  /** The early-access code the cardholder typed (#1759), kept in memory only; null for none. */
+  earlyAccessCode?: string | null;
 }): CardProofFlow {
   return new CardProofFlow({
     redactedChoice: opts.redactedChoice,
@@ -84,6 +86,7 @@ export function createCardProof(opts: {
     onKeyDownload: opts.onKeyDownload,
     idleMs: IDLE_LIMIT_MS,
     startConfig: opts.startConfig ?? null,
+    earlyAccessCode: opts.earlyAccessCode ?? null,
     counts: pageCounts(),
   });
 }
@@ -111,14 +114,16 @@ export async function askToStart(): Promise<{ turnedAway: Reason } | Config | nu
 }
 
 /**
- * Why the maintainer stopped taking card proofs, for
- * step 1 to say so before a card is read. Null when open or when the server did not
- * answer or its answer was not read: step 1 then goes on, and step 2 asks
+ * What step 1 says before a card is read: why the maintainer stopped taking
+ * card proofs (null when open), and whether a card proof needs an
+ * early-access code (#1759). Null when the server did not answer or its
+ * answer was not read: step 1 then goes on, and askToStart and step 2 ask
  * again (CardProofFlow.readCard).
  */
-export async function cardProofPauseReason(): Promise<PauseReason | null> {
+export async function beforeConfig(): Promise<{ pauseReason: PauseReason | null; earlyAccess: boolean } | null> {
   try {
-    return (await requestConfig(sameOriginFetch)).pauseReason;
+    const { pauseReason, earlyAccess } = await requestConfig(sameOriginFetch);
+    return { pauseReason, earlyAccess };
   } catch {
     return null;
   }
