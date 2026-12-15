@@ -52,7 +52,7 @@ const EXAMPLE_SHORT = "7K2Q9FM4XD";
 /** The link of the card of `short` whole, as 複製連結 copies it and as picture 4 pastes it (the one way the pages write it: scripts/deploy-build-checks.ts). */
 const proofLink = (site: Site, short: string): string => `https://${site.host}/p/${short}`;
 
-/** A second button, a frame of ink on white (design/DESIGN.md, 元件): 打開 Threads, and the demonstration's. */
+/** A second button, a grey frame on white (design/DESIGN.md, 元件): 打開 Threads, and the demonstration's. */
 const SECOND = buttonVariants({ variant: "secondary", size: "lg" });
 /** The page's main button, 複製連結 (`<Button size="lg">`): the demonstration's first screen draws it with the same classes. */
 const MAIN = buttonVariants({ size: "lg" });

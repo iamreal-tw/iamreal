@@ -355,6 +355,7 @@ h2 {
   display: none;
 }
 
+.menu summary:hover,
 .menu[open] summary {
   background: var(--soft);
 }

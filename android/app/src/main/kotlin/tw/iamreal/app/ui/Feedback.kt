@@ -247,7 +247,7 @@ private fun ShotCell(a: Copy, cell: Cells.Cell<FeedbackModel.Attached>, number: 
     }
 }
 
-/** A box framed in the grey of the card proof's fields (design/DESIGN.md, 按鈕). */
+/** A box framed in the grey of the card proof's fields (design/DESIGN.md, 無障礙). */
 @Composable
 private fun Framed(modifier: Modifier = Modifier, content: @Composable () -> Unit) =
     Box(modifier.fillMaxWidth().border(1.dp, Colours.mute, RoundedCornerShape(Type.radius)).padding(horizontal = 14.dp, vertical = 12.dp)) { content() }

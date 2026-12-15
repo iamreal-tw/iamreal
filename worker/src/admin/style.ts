@@ -15,10 +15,10 @@
 // What each colour stands for here, as design/DESIGN.md has it:
 // raspberry red is what you have to do, so a feedback that is 新的 or
 // 待處理, card proofs that are stopped, the button that saves, and the links;
-// 不處理 and 處理完 are on the soft grey. The button that deletes is drawn in
-// ink, apart from the others: it is not what you have to do. So is what was
-// wrong with a form, and a link to a page with a form: red is for no warning
-// and no error. Teal is not
+// 不處理 and 處理完 are on the soft grey. The button that deletes is drawn as
+// a second button, white in a grey frame: it is not what you have to do; so
+// is a link to a page with a form. What was wrong with a form is in ink: red
+// is for no warning and no error. Teal is not
 // used: it is the default card face's only. The parts of a page are set apart
 // by lines, not boxes (線).
 //

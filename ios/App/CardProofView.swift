@@ -716,7 +716,7 @@ struct ScreenView: View {
                     .font(Theme.body(Theme.sizeBody))
                     .padding(.horizontal, 16)
                     .frame(height: Theme.buttonHeight.value)
-                    .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).strokeBorder(Theme.mute.color, lineWidth: 1))
+                    .fieldFrame()
                     .accessibilityLabel(label)
                     .disabled(!open)
                     .opacity(open ? 1 : 0.5)
@@ -856,12 +856,9 @@ struct ScreenView: View {
                 Image(systemName: "play.fill").font(.system(size: 14)).accessibilityHidden(true)
                 configuration.label.font(Theme.body(Theme.sizeBody, Theme.weightHeading))
             }
-            .foregroundColor(Theme.ink.color)
             .padding(.horizontal, 24)
             .frame(minHeight: Theme.buttonHeight.value)
-            .background((configuration.isPressed ? Theme.soft : Theme.bg).color)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius.value))
-            .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).strokeBorder(Theme.mute.color, lineWidth: 1))
+            .modifier(ButtonLook(main: false, pressed: configuration.isPressed))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Theme.soft.color.opacity(0.8))
             .clipShape(RoundedRectangle(cornerRadius: Theme.radiusPanel.value))
@@ -897,15 +894,6 @@ struct ScreenView: View {
         }
         .buttonStyle(Framed(main: false))
         .accessibilityLabel(button.label)
-    }
-
-    /// A button drawn as ButtonLook, darker while pressed.
-    private struct Framed: ButtonStyle {
-        let main: Bool
-
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label.modifier(ButtonLook(main: main, pressed: configuration.isPressed))
-        }
     }
 
     /// One item of a progress list: done in ink with a tick, in progress
@@ -963,16 +951,15 @@ struct ScreenView: View {
                 }
                 .padding(.horizontal, 14)
                 .frame(height: Theme.buttonHeight.value)
-                .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).strokeBorder(Theme.mute.color, lineWidth: 1))
+                .fieldFrame()
                 if let preview = row.preview {
                     SwiftUI.Button { perform(preview.action) } label: {
                         Text(preview.label)
                             .font(Theme.body(Theme.sizeKicker, Theme.weightHeading))
-                            .foregroundColor(Theme.ink.color)
                             .padding(.horizontal, 14)
                             .frame(height: Theme.buttonHeight.value)
-                            .overlay(RoundedRectangle(cornerRadius: Theme.radius.value).strokeBorder(Theme.mute.color, lineWidth: 1))
                     }
+                    .buttonStyle(Framed(main: false))
                 }
             }
             ForEach(Array(row.lines.enumerated()), id: \.offset) { _, line in small(line) }
@@ -1035,6 +1022,23 @@ struct ButtonLook: ViewModifier {
             .background(fill.color)
             .overlay(shape.strokeBorder(main ? fill.color : Theme.mute.color, lineWidth: 1))
             .clipShape(shape)
+    }
+}
+
+/// A button drawn as ButtonLook, darker while pressed.
+struct Framed: ButtonStyle {
+    let main: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.modifier(ButtonLook(main: main, pressed: configuration.isPressed))
+    }
+}
+
+extension View {
+    /// A text field's frame (design/DESIGN.md, 無障礙): 1pt of --mute
+    /// inside the edge, the grey of a second button's (ButtonLook).
+    func fieldFrame() -> some View {
+        overlay(RoundedRectangle(cornerRadius: Theme.radius.value).strokeBorder(Theme.mute.color, lineWidth: 1))
     }
 }
 
