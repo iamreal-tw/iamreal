@@ -85,7 +85,7 @@ const stateOf = (work: Work): string => {
   if (work.state === "in_review") return "送審中";
   if (work.state === "returned") return "被退回";
   if (work.listed !== null) return `${dayOf(work.listed.at)} 上架`;
-  if (work.state === "approved") return "已通過審核";
+  if (work.state === "approved") return STATUS_UNAVAILABLE;
   if (!completeCheck(work.contrasts)) return "草稿";
   return tooFaint(work.contrasts).length === 0 ? "草稿，字和記號都清楚" : "草稿，有字或記號不清楚";
 };
@@ -93,14 +93,17 @@ const stateOf = (work: Work): string => {
 const UNLISTED = "這件作品已下架。";
 const MAIL_FAILED = "上架結果已確認，但通知信寄送失敗。";
 const STATUS_UNAVAILABLE = "暫時無法確認這件作品的狀態，請稍後再試。";
+const AWAITING_LISTING = "已通過審核，待上架";
 const formerlyListed = (at: number): string => `曾於 ${dayOf(at)} 上架。`;
 
-export type WallStatus = "listed" | "unlisted" | "unknown" | "banned";
+export type WallStatus = "approved" | "listed" | "unlisted" | "unknown" | "banned";
 
 export function listingState(work: Work, current: WallStatus | undefined): string {
-  if (work.listed === null || current === "listed") return stateOf(work);
+  if (current === "approved") return AWAITING_LISTING;
+  if (current === undefined) return stateOf(work);
+  if (current === "listed") return work.listed ? stateOf(work) : "目前上架中。";
   const message = current === "banned" ? BANNED : current === "unlisted" ? UNLISTED : STATUS_UNAVAILABLE;
-  return `${message} ${formerlyListed(work.listed.at)}`;
+  return work.listed ? `${message} ${formerlyListed(work.listed.at)}` : message;
 }
 
 
@@ -109,11 +112,27 @@ export const PHONE_NOTE = html`<p class="phone-only">請用電腦上傳和編輯
 export const hasReturn = (work: Work): boolean => work.state === "returned" ||
   (work.state === "draft" && (work.reason !== null || work.reasonRules.length > 0));
 
+const curationReason = "這件作品不符合島民證明目前的策展方向。";
+const citedRules = (work: Work) => GUIDELINE_RULES.filter(({ id }) => work.reasonRules.includes(id));
+const ruleReason = ({ number, title }: (typeof GUIDELINE_RULES)[number]) => `不符合規範第 ${number} 條：${title}`;
+
+/** One short reason on the wall. The canvas keeps the complete reason and links. */
+export function shortReturnReason(work: Work): Html {
+  const [rule] = citedRules(work);
+  const [reason, nextLine] = work.reason?.split("\n", 2) ?? [];
+  if (reason) {
+    const characters = [...reason];
+    const shortened = characters.length > 80 || nextLine !== undefined;
+    return html`<p class="reason">${shortened ? characters.slice(0, 80).join("") + "…" : reason}</p>`;
+  }
+  if (rule) return html`<p class="reason"><a href="/guidelines#${rule.id}">${ruleReason(rule)}</a></p>`;
+  return work.reasonRules.includes(CURATION_DIRECTION) ? html`<p class="reason">${curationReason}</p>` : html``;
+}
+
 /** Show the curation reason and citations to rules still in the guidelines. */
 export function returnedReason(work: Work): Html {
-  const rules = GUIDELINE_RULES.filter(({ id }) => work.reasonRules.includes(id));
-  return html`${rules.map(({ id, number, title }) => html`<p class="reason"><a href="/guidelines#${id}">不符合規範第 ${number} 條：${title}</a></p>`)}
-${work.reasonRules.includes(CURATION_DIRECTION) ? html`<p class="reason">這件作品不符合島民證明目前的策展方向。</p>` : ""}
+  return html`${citedRules(work).map(rule => html`<p class="reason"><a href="/guidelines#${rule.id}">${ruleReason(rule)}</a></p>`)}
+${work.reasonRules.includes(CURATION_DIRECTION) ? html`<p class="reason">${curationReason}</p>` : ""}
 ${work.reason === null ? "" : html`<p class="reason">${work.reason}</p>`}`;
 }
 
@@ -123,9 +142,11 @@ const uploadForm = (setting: StudioSetting, full: boolean, batch = false): Promi
 
 /** The compact list in the editor. */
 async function workList(setting: StudioSetting, works: readonly Work[], problem: WorkProblem | null, selected: string, statuses: ReadonlyMap<string, WallStatus> = new Map()): Promise<Html> {
-  const [listed, others] = [works.filter((w) => w.state === "listed"), works.filter((w) => w.state !== "listed")];
+  const wasListed = (work: Work) => work.state === "listed" ||
+    ["listed", "unlisted", "banned"].some(state => statuses.get(work.id) === state);
+  const [listed, others] = [works.filter(wasListed), works.filter(work => !wasListed(work))];
   const full = !hasNewPictureForm(works);
-  const withdraws = new Map(await Promise.all(works.filter((w) => w.state === "in_review")
+  const withdraws = new Map(await Promise.all(works.filter((w) => w.state === "in_review" && w.id !== selected)
     .map(async (w) => [w.id, await fromReact(createElement(Withdraw, { work: w }))] as const)));
   const list = (these: readonly Work[]): Html => html`<ul class="works">
 ${these.map((w) => html`<li><a href="/works/${w.id}"${new Html(w.id === selected ? ' aria-current="page"' : "")}><img src="/works/${w.id}/thumbnail.png" alt="" width="180" height="114" loading="lazy"><span>${nameOf(w)}</span></a>
@@ -136,7 +157,7 @@ ${withdraws.get(w.id) ?? new Html("")}</li>`)}
   const library = html`
 <section id="works">
 <h2>你的作品</h2>
-${selected && others.some((work) => work.id === selected && work.state === "approved") ? "" : html`<p>還沒上架的作品：${others.length} 件，最多 ${WORKS_MOST} 件。</p>`}
+${works.some((work) => work.id === selected && work.state === "approved") ? "" : html`<p>還沒上架的作品：${notYetListedCount(works)} 件，最多 ${WORKS_MOST} 件。</p>`}
 ${others.length === 0 ? new Html("") : list(others)}
 </section>
 ${([
@@ -156,7 +177,7 @@ ${library}
 }
 
 export const FILTERS = {
-  all: "全部", draft: "草稿", in_review: "送審中", returned: "被退回", approved: "已通過審核",
+  all: "全部", draft: "草稿", in_review: "送審中", returned: "被退回", approved: AWAITING_LISTING,
   listed: "已上架的作品", unlisted: "已下架的作品",
 };
 export type Filter = keyof typeof FILTERS;
@@ -174,8 +195,7 @@ export const wallAddress = (value: string | null): string => "/" + wallQuery(val
 
 export function wallState(work: Work, status: WallStatus | undefined): Filter | "unknown" {
   if (work.state === "publishing") return "unknown";
-  if (work.state !== "listed") return work.state;
-  return status === "banned" ? "unlisted" : status ?? "unknown";
+  return status === "banned" ? "unlisted" : status ?? (work.state === "listed" || work.state === "approved" ? "unknown" : work.state);
 }
 
 export const notYetListedCount = (works: readonly Work[]): number => works.filter(work => work.state !== "listed").length;
@@ -375,9 +395,9 @@ ${current.state === "listed" ? html`<p>目前上架中。${linkFrom ? html` <a h
 
 /** What the page of a work says of its state, above everything else of it; nothing of a draft. */
 function statePart(setting: StudioSetting, work: Work, listing?: ListingStatus): Html {
-  if (listing?.result === "written") return listingResult(listing, setting);
   if (work.state === "in_review") return html`<p>這件作品正在等待審核。審核期間不能修改；要修改，請先撤回，作品會回到草稿。</p>`;
-  if (work.state === "approved") return html`<p role="status">${STATUS_UNAVAILABLE}</p>`;
+  if (work.state === "approved") return listing?.result === "not_written"
+    ? listingResult(listing, setting) : html`<p role="status">${STATUS_UNAVAILABLE}</p>`;
   return new Html("");
 }
 
@@ -399,16 +419,16 @@ export async function workPage(
     mailFailed = false,
   }: { topics?: Topics; previewAccount?: string | null; designer?: string; wallFilter?: string | null; works?: readonly Work[]; listing?: ListingStatus; proofs?: readonly FaceProof[] | null; statuses?: ReadonlyMap<string, WallStatus>; selfUnlist?: boolean; mailFailed?: boolean } = {},
 ): Promise<string> {
-  if (work.listed) {
+  const listed = work.listed ?? (listing?.result === "written" ? { ...listing.first, at: Date.parse(listing.first.at) } : null);
+  if (listed) {
     const current = listing?.result === "written" ? listing.current : undefined;
     const state = listing ? current?.state ?? "unknown" : wallState(work, statuses?.get(work.id));
     const editableTopics = selfUnlist ? listedTopics(listing) : null;
-    return listedWorkPage(setting, { ...work, listed: work.listed }, {
-      selfPublish: selfUnlist,
-      offering: state === "listed" && listing?.result === "written" ? listing.offering : undefined,
-      active: state === "listed", proofs, designer, owner: previewAccount, query: wallQuery(wallFilter),
+    return listedWorkPage(setting, { ...work, listed }, {
+      offering: work.listed && state === "listed" && listing?.result === "written" ? listing.offering : undefined,
+      active: state === "listed", kept: work.listed !== null, proofs, designer, owner: previewAccount, query: wallQuery(wallFilter),
       returnAddress: wallAddress(wallFilter === state ? wallFilter : null),
-      latest: current?.state === "listed" && Date.parse(current.at) !== work.listed.at ? current.at : undefined,
+      latest: current?.state === "listed" && Date.parse(current.at) !== listed.at ? current.at : undefined,
       result: listing?.result === "written" ? listingResult(listing, state === "unlisted" || state === "banned" ? setting : undefined) : html``,
       state: listingState(work, state === "unlisted" || state === "banned" ? state : "unknown"),
       problem: mailFailed ? html`<p role="alert">${MAIL_FAILED}</p>` : problemOf(setting, problem),
@@ -418,21 +438,22 @@ export async function workPage(
       canEditTopics: !!editableTopics,
     });
   }
-  // The original approval remains locked in storage. Only its label in
-  // this view uses the recovered receipt, never the desk or quota.
-  const recovered = work.state === "approved" && listing?.result === "written" ? listing : undefined;
-  const displayed = recovered ? { ...work, listed: { ...recovered.first, at: Date.parse(recovered.first.at) } } : work;
   const editable = mayChange(work);
   const body = await workBench(work, editable, {
-    state: listingState(displayed, statuses?.get(work.id)),
+    state: listingState(work, statuses?.get(work.id) ?? (listing?.result === "not_written" ? "approved" : undefined)),
     statePart: statePart(setting, work, listing),
     previews: await previews(work, `/works/${work.id}`, { switchable: true, live: editable, owner: previewAccount }),
     returned: hasReturn(work) ? returnedReason(work) : null,
     returnedForContrast: work.reasonRules.some((id) => id === contrastRules.text || id === contrastRules.mark),
     problem: problem === "save_changed" ? html`<p class="problem" role="alert"><a href="/works/${work.id}">${WORK_PROBLEMS.save_changed}</a></p>` : problemOf(setting, problem),
     checks: guidelineChecks(work),
-    list: editable ? null : await workList(setting, recovered ? works.map((item) => item.id === work.id ? displayed : item) : works, null, work.id, statuses),
-    submitted: editable ? null : submittedPart(work, topics),
+    list: editable ? null : await workList(setting, works, null, work.id, statuses),
+    submitted: editable ? null : html`${submittedPart(work, topics)}
+      <dl>
+      ${previewAccount ? html`<dt>設計師</dt><dd>@${previewAccount}</dd>` : ""}
+      ${work.submitted === null ? "" : html`<dt>送審日期</dt><dd><time datetime="${new Date(work.submitted).toISOString()}">${dayOf(work.submitted)}</time></dd>`}
+      </dl>
+      ${work.state === "in_review" ? await fromReact(createElement(Withdraw, { work })) : ""}`,
     results: appearanceResults(work),
     owner: previewAccount,
     words: { failed: WORK_PROBLEMS.save_failed, changed: WORK_PROBLEMS.save_changed },

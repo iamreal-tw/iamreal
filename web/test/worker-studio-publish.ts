@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { mailedCode, publicationText, VARS } from "../../studio/test/harness.ts";
 import { block } from "../../worker/test/copy.ts";
 import { darkPicture } from "../../worker/test/face-pictures.ts";
-import { ALICE, HOST, loads, register, studioScrollbar, waitForWorkSave, withStudio, workRevision } from "./worker-studio-browser.ts";
+import { ALICE, HOST, PHONE, loads, register, studioScrollbar, waitForWorkSave, withStudio, workRevision } from "./worker-studio-browser.ts";
 
 await withStudio("worker-studio-publish", async ctx => {
   const { studio, page, ORIGIN, out, baseline, width, screens } = ctx;
@@ -166,6 +166,24 @@ await withStudio("worker-studio-publish", async ctx => {
 
   // The designer stops offering the listed face and resumes it (#1690): one
   // confirmation each, no reason, no new grant; the back end is asked once each.
+  await width(PHONE);
+  assert.equal(await ctx.sideways(), 0);
+  assert.ok(await ctx.visible("#face-page a") && await ctx.visible("#copy-face") && await ctx.visible("#topics"));
+  assert.ok(await page.eval(`["#face-page a", "#copy-face"].every(selector => {
+    const box = document.querySelector(selector).getBoundingClientRect();
+    return box.width >= 44 && box.height >= 44;
+  })`));
+  const publicFace = await page.eval<string>("document.querySelector('#face-page a').href");
+  // A blocked clipboard leaves the same link selected for manual copying.
+  await page.eval(`Object.defineProperty(navigator, "clipboard", { value: {
+    writeText: async () => { throw new Error("clipboard blocked"); }
+  } })`);
+  await page.click("#copy-face");
+  await page.waitFor(`(() => {
+    const field = document.querySelector("#face-url");
+    return !field.hidden && field.value === ${JSON.stringify(publicFace)}
+      && field.selectionStart === 0 && field.selectionEnd === field.value.length;
+  })()`, "the public link can be copied manually");
   await studio.askedOfBackEnd();
   const [stopButton, stopEffect] = block("studio.md", "停止提供和恢復提供");
   const [, , , confirmStop] = block("studio.md", "停止提供和恢復提供", 1);
@@ -265,7 +283,23 @@ await withStudio("worker-studio-publish", async ctx => {
   assert.deepEqual(topicEdits.map(e => e.method), ["changeTopics", "changeTopics", "changeTopics"]);
   assert.deepEqual(topicEdits[1], topicEdits[2]);
   assert.deepEqual(Object.keys(topicEdits[0]!).sort(), ["code", "designer", "method", "operation", "subjects", "version"]);
+  const listedWork = (await studio.stored()).works.find(work => work.state === "listed")!;
+  const at = new Date(Number(listedWork.listed)).toISOString().replace(".000Z", "Z");
+  const first = { code: listedWork.code, picture: listedWork.picture, at };
+  const [banTitle, , , banState] = block("studio-hold.md", "設計師查看禁止使用");
+  const banReason = "測試的原因。";
+  await studio.setSettings({ ...settings, TEST_STATUS: {
+    result: "written", first, version: 4, current: { state: "banned", reason: banReason, at },
+  } });
+  await width(PHONE);
+  await page.goto(ORIGIN + "/?state=all");
+  assert.ok((await page.text(".works")).includes(banState!));
+  await loads(page, () => page.click(`a[href^="/works/${listedWork.id}"]`));
+  assert.equal(await page.text(".listed-details h2"), banTitle);
+  assert.ok((await page.text(".listed-details")).includes(banReason));
+  assert.ok(!await ctx.visible("#face-page, #copy-face, #offering, #topics"));
   await studio.setSettings(settings);
+  await width(1440);
 
   await page.goto(ORIGIN + "/account/delete");
   await loads(page, () => page.click('main a[href="/account"]'));

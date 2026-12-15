@@ -77,7 +77,7 @@ pnpm typecheck   # 型別檢查
 | `POST /works/:work/picture` | 換圖（`multipart/form-data`）：`picture`。其他的不變 | 是 |
 | `POST /works/:work/delete` | 刪除自己的草稿或被退回的作品。`confirm` 要是 `yes`，`revision` 要和作品目前的版本相同。`303` 回 `/`，從作品管理刪除時保留 `state` 篩選 | 是 |
 | `GET /works/:work/submit` | 填寫作品資料、閱讀條款和送審。草稿缺項仍可開啟，不能再編輯的作品回作品頁 | |
-| `POST /works/:work/submit` | 送審的 `rights` 和 `agree` 都要是 `yes`，`terms` 是頁面上那一版條款的 SHA-256，`revision` 是頁面上那一版作品；帶 `series` 或 `series_name` 的表單回 `400`。`303` 回它的頁 | 是 |
+| `POST /works/:work/submit` | 送審的 `rights` 和 `agree` 都要是 `yes`，`terms` 是頁面上那一版條款的 SHA-256，`revision` 是頁面上那一版作品；帶 `series` 或 `series_name` 的表單回 `400`。送審成功以 `303` 回作品管理並定位作品 | 是 |
 | `GET /works/:work/topics` | 本人在架作品目前開放投稿的題材、已選項目和版本 | |
 | `POST /works/:work/topics` | 以 `version` 和一個以上的 `subject` 調整開放題材。重新整理只讀取現況，不再送出 | 是 |
 | `POST /works/:work/withdraw` | 將送審中的作品撤回成草稿，`revision` 要符合頁面上那一版作品。`303` 回作品頁，狀態或版本不符時回 `409` | 是 |
@@ -443,7 +443,7 @@ Email Service 的額度是整個 Cloudflare 帳號一天 200 封（2026-12-05 �
 
 ### 瀏覽器裡走一次
 
-`web/test/worker-studio.ts`（`web/` 的 `pnpm test:worker` 的一部分，PR 上由 `browser` 那個檢查跑）用無頭的 Chrome 走一次：註冊、輸入信裡的驗證碼、等待確認、由維護者確認後看到設計師的作品頁、登出、再登入，桌機和手機寬度各一次；再由另一個帶著 JWT 的分頁打開審核頁，審核作品並停用其中一個帳號，設計師那邊跟著看到結果；停用設計師帳號之前，設計師上傳一張卡面，看到哪些字讀不清楚，換成墨色的字之後過了，送審；維護者退回，設計師讀到理由、再送一次，維護者通過；後端（替身）第一次沒有回應，維護者在清單按「上架」，設計師看到「已上架」和兩個連結。它看的是 fetch 的測試看不到的事：瀏覽器自己帶的 `Origin` 和 `Sec-Fetch-Site` 過得了檢查、瀏覽器收下了 cookie 而且頁面讀不到它、編輯器的 CSP 阻擋行內程式、頁面沒有向別的網域要任何東西。
+`web/test/worker-studio.ts`（`web/` 的 `pnpm test:worker` 的一部分，PR 上由 `browser` 那個檢查跑）用無頭的 Chrome。維護者審核用另一個帶著 JWT 的分頁，設計師用後端替身收到的驗證碼登入。測試也會核對瀏覽器自己帶的 `Origin` 和 `Sec-Fetch-Site`、腳本不能讀取的 cookie、編輯器的 CSP 和送出的請求。
 
 本機是 http。Chrome 只在位址是這台電腦自己的時候才收 http 來的 `Secure` cookie，所以這個測試把測試專用的建置的網域蓋成 `127.0.0.1`（`CONTRIBUTING.md`「工作時對外的請求」：本機的測試頁用 `http://127.0.0.1:<埠>` 開）。
 

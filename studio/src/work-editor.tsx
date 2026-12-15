@@ -339,8 +339,8 @@ export function previews(work: Work, at: string, { switchable = false, live = fa
 }
 
 /** Whether the last change is saved, and the way to try again (editor.js). */
-export function SaveStatus({ problem, failed }: { problem: string | null; failed: string }) {
-  return <div className="work-saving desktop-only">
+export function SaveStatus({ problem, failed, onPhone = false }: { problem: string | null; failed: string; onPhone?: boolean }) {
+  return <div className={`work-saving${onPhone ? "" : " desktop-only"}`}>
     <p id="work-save-status" role="status" data-failed="儲存失敗" data-pending="儲存中" data-saved="已儲存">{problem ? "儲存失敗" : "已儲存"}</p>
     <Tool quiet id="work-save-retry" hidden>重試</Tool>
     <p id="work-save-error" className="note" role="status" data-failed={failed} hidden={!problem}>{problem ?? ""}</p>
@@ -437,9 +437,9 @@ function WorkBench({ work, editable, pieces }: { work: Work; editable: boolean; 
         </form>
       </> : null}
     </header>
-    <div className={`workspace${editable ? " canvas" : ""}`}>
-      {editable ? PHONE_NOTE : <aside className="work-list">{list ? raw(list) : null}</aside>}
-      <div className="work-preview desktop-only">
+    <div className={`workspace${editable ? " canvas" : " readonly-work"}`}>
+      {editable ? returned ? null : PHONE_NOTE : <aside className="work-list">{list ? raw(list) : null}</aside>}
+      <div className={`work-preview${editable ? " desktop-only" : ""}`}>
         {editable ? <div id="picture-feedback">
           <p className="note" id="picture-drop-hint" hidden>放開即可換圖。</p>
           <p id="picture-status" role="status" data-pending="正在處理換圖。" data-saved="已換圖。" data-restored="已還原成換圖前的圖。"></p>
@@ -450,7 +450,7 @@ function WorkBench({ work, editable, pieces }: { work: Work; editable: boolean; 
         {raw(statePart)}
         {raw(pieces.previews)}
       </div>
-      <div className={`work-settings${returned || problem.text ? "" : " desktop-only"}`}>
+      <div className={`work-settings${!editable || returned || problem.text ? "" : " desktop-only"}`}>
         {returned ? <section className="work-return">
           <h2>退回理由</h2>
           {raw(returned)}
@@ -458,9 +458,11 @@ function WorkBench({ work, editable, pieces }: { work: Work; editable: boolean; 
             {returnedForContrast ? <><a href="#work-appearance">調整字的顏色和漸層</a>{" · "}</> : null}
             <a href="#work-picture">換圖</a>
           </p>
+          <div className="phone-only"><a href={`/works/${work.id}/submit?revision=${work.revision}`}>填寫投稿資料</a></div>
           {work.state === "returned" ? <p>修改之後，可以再次送審。</p> : null}
         </section> : null}
         {raw(problem)}
+        {submitted ? raw(submitted) : null}
         <div className="desktop-only">
           {editable ? <>
             <form id="work-editor" method="post" action={`/works/${work.id}`} autoComplete="off">
@@ -479,7 +481,7 @@ function WorkBench({ work, editable, pieces }: { work: Work; editable: boolean; 
               {editable ? <p className="note">{`送審的對比檢查固定使用 @${CHECK_ACCOUNTS[0]} 和 @${CHECK_ACCOUNTS[1]}。`}</p> : null}
             </div>
           </section>
-          {editable ? <ReplacePart work={work} /> : submitted ? raw(submitted) : null}
+          {editable ? <ReplacePart work={work} /> : null}
         </div>
       </div>
     </div>

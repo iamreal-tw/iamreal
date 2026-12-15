@@ -187,7 +187,7 @@ describe("with the back end", () => {
     const work = await page(`/works/${id}`, alice);
     const address = `https://test-data.iamreal.tw/faces/${face.sha256}.png`;
     const facePage = `https://test.iamreal.tw/faces/${face.code}`;
-    assert.ok(work.includes(`<a href="${address}">`) && work.includes('<a href="https://test.iamreal.tw/">'));
+    assert.ok(!work.includes(`<a href="${address}">`) && !work.includes('<a href="https://test.iamreal.tw/">'));
     assert.ok(work.includes(`<a href="${facePage}">`));
     assert.ok(!work.replace(facePage, "").includes(face.code), "the code only appears inside the link's address");
     const mails = await studio.mails();
@@ -296,8 +296,9 @@ describe("with the back end", () => {
       const section = "單件作品的上架結果";
       const message = failure === "lost reply" ? block("studio.md", section)[1]! : block("studio.md", section, 1)[0]!;
       assert.ok(checked.includes(message));
-      assert.ok(waiting.includes(failure === "lost reply" ? message : block("studio-publish.md", "發布結果")[1]!));
-      assert.doesNotMatch(waiting, /class="links"|class="proof-uses"/);
+      assert.ok(waiting.includes(message));
+      assert.equal(waiting.includes('id="face-page"'), failure === "lost reply");
+      assert.doesNotMatch(waiting, /class="proof-uses"|\/offering"/);
       assert.equal(await listFile(), interrupted);
       assert.deepEqual(await studio.mails(), []);
 
@@ -326,7 +327,7 @@ describe("with the back end", () => {
       const link = `https://test.iamreal.tw/faces/${face.code}`;
       const work = await page(path, alice);
       assert.ok(work.includes(link));
-      if (failure === "not written") assert.ok(work.includes(picture));
+      assert.ok(!work.includes(picture));
       assert.ok((await (await backEnd.fetch(`/faces/${face.code}`)).text()).includes("@alice"));
       const notices = await studio.mails();
       if (failure === "lost reply") {
@@ -980,10 +981,11 @@ describe("with a stand-in for the back end", () => {
     const res = await approve(id, { code: "qx-night" });
     assert.equal(res.status, 502);
     assert.ok((await res.text()).includes("<h1>上架結果尚未確認</h1>"));
+    assert.ok((await page(`/works/${id}`, alice)).includes(block("studio-publish.md", "發布結果")[1]!));
     await studio.setBackEnd({ came: "not_written" });
     assert.equal((await list(id)).status, 502);
     assert.deepEqual([(await stored()).state, (await studio.mails()).length], ["approved", 0]);
-    assert.ok((await page(`/works/${id}`, alice)).includes(block("studio-publish.md", "發布結果")[1]!));
+    assert.ok((await page(`/works/${id}`, alice)).includes(block("studio.md", "設計師的作品", 1).at(-1)!));
     const no = await remove(id, alice);
     assert.equal(no.status, 409);
     assert.ok((await no.text()).includes("這件作品已通過審核，不能刪除。"));

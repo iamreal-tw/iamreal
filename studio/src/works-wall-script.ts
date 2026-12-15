@@ -72,7 +72,7 @@ export const WORKS_WALL_SCRIPT = String.raw`
   pane.addEventListener("desk:hide", rememberPosition);
   addEventListener("pagehide", rememberPosition);
 
-  if (previous?.filter !== filter || (!fromHistory && ((url.hash && !explicitWork) || (explicitWork && work !== previous.work)))) return;
+  if (url.searchParams.has("submitted") || previous?.filter !== filter || (!fromHistory && ((url.hash && !explicitWork) || (explicitWork && work !== previous.work)))) return;
   // Wait until the browser has applied the fragment and its own history
   // restoration. A selected work can have moved after an edit.
   addEventListener("pageshow", event => {

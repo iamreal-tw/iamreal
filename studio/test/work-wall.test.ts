@@ -39,7 +39,7 @@ test("an empty wall offers templates and upload; the wall is one flat list and k
 
 test("filters distinguish all current states and keep the quota independent of the selection", async () => {
   const works = [work(1), work(2, "returned"), work(3, "in_review"), work(4, "approved"), work(5, "listed"), work(6, "listed"), work(7, "listed")];
-  const statuses = new Map<string, WallStatus>([[work(5).id, "listed"], [work(6).id, "unlisted"], [work(7).id, "unknown"]]);
+  const statuses = new Map<string, WallStatus>([[work(4).id, "approved"], [work(5).id, "listed"], [work(6).id, "unlisted"], [work(7).id, "unknown"]]);
   for (const [index, state] of ["draft", "returned", "in_review", "approved", "listed", "unlisted"].entries()) {
     const home = await deskPage(setting, alice, works, null, statuses, state);
     assert.deepEqual([...home.matchAll(/src="\/works\/(\d+)\/copy\.png\?picture=1"/g)].map(m => Number(m[1])), [index + 1]);
