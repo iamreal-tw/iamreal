@@ -164,9 +164,8 @@ export function checkNothingOfTheTestBuild(b: BuildContents): void {
  * mails, the site's privacy statement, on the sign-up page, and the site,
  * page and picture of a listed work (src/setting.ts, `addressesOf`), all made
  * from the setting (`checkConfiguration` holds its three domains); and this
- * repository's on GitHub, where the designer's page links to the template
- * (src/work-pages.ts, TEMPLATE) and the guidelines link to the submission
- * terms. The guidelines sketches declare the SVG
+ * repository's on GitHub, where the guidelines link to the template and
+ * submission terms (src/guidelines.ts). The guidelines sketches declare the SVG
  * namespace (src/guidelines.ts). That declaration sends no request.
  */
 export const ADDRESSES: readonly string[] = [
@@ -182,7 +181,6 @@ export const ADDRESSES: readonly string[] = [
   "https://${setting.site}/privacy#designers",
   "https://github.com/iamreal-tw/iamreal/blob/main/design/face-terms.md",
   "https://github.com/iamreal-tw/iamreal/raw/main/design/face-template/face-template.psd",
-  "https://github.com/iamreal-tw/iamreal/tree/main/design/face-template",
 ];
 
 export function checkAddresses(b: BuildContents): void {

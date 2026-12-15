@@ -40,9 +40,9 @@ await withStudio("worker-studio-trial", async ({ page, browser, ORIGIN, width, b
     assert.equal(await page.eval('document.images.length'), 0);
   }
 
-  // Resize a bundled illustration to the submission dimensions, then drop a JPEG.
+  // Resize a bundled illustration, then drop a JPEG.
   const lily = readFileSync(new URL("../../design/faces/lily.png", import.meta.url)).toString("base64");
-  async function drop(width: number, height: number) {
+  async function drop(width: number, height: number, capturePng = false) {
     await page.eval(`(async () => {
       const image = new Image();
       image.src = URL.createObjectURL(new Blob([Uint8Array.from(atob("${lily}"), c => c.charCodeAt(0))], {type:"image/png"}));
@@ -54,7 +54,7 @@ await withStudio("worker-studio-trial", async ({ page, browser, ORIGIN, width, b
       canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
       const jpeg = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg"));
       // Capture the converted preview PNG once without fetching its URL or re-encoding it.
-      if (canvas.width === 2022) {
+      if (${capturePng}) {
         const create = URL.createObjectURL;
         URL.createObjectURL = blob => {
           URL.createObjectURL = create;
@@ -72,9 +72,10 @@ await withStudio("worker-studio-trial", async ({ page, browser, ORIGIN, width, b
   await page.goto(ORIGIN + "/login");
   await enter("login");
   await baseline("trial-empty", { focus: "#choose" });
-  await drop(2022, 1276);
+  await drop(1011, 638, true);
   await page.waitFor('document.querySelector("#error").textContent || document.querySelector("#status").textContent === ' + JSON.stringify(converted), "JPEG conversion", 15000);
   assert.equal(await page.text("#error"), "");
+  await page.waitFor('document.querySelector("#stage .face").naturalWidth === 2022 && document.querySelector("#stage .face").naturalHeight === 1276', "the minimum-size JPEG previews at submission dimensions");
   assert.equal(await page.text("#stage .card-account"), "@alice");
   assert.deepEqual(await sessionCookies(), []);
   const ready = () => page.waitFor('document.querySelector("#contrast details:not([hidden])") !== null', "local measurements", 15000);
@@ -196,6 +197,12 @@ await withStudio("worker-studio-trial", async ({ page, browser, ORIGIN, width, b
   assert.equal(await page.text("#error"), errors[9]);
   await baseline("trial-size", { error: "#error" });
   record("wrong dimensions");
+
+  await drop(1010, 638);
+  await page.waitFor('document.querySelector("#error").textContent', "source width below the minimum");
+  assert.equal(await page.text("#error"), errors[9]!.replace("1200×757", "1010×638"));
+  assert.equal(await page.eval(source), replacement);
+  record("width below the minimum");
 
   // Break the compressed pixels while leaving the PNG dimensions intact.
   png.writeUInt32BE(0, png.indexOf("IDAT") + 4);

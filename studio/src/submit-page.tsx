@@ -15,13 +15,59 @@ import { HOME_MARK, page } from "./pages.ts";
 import { faceOf } from "./picture.ts";
 import type { StudioSetting } from "./setting.ts";
 import { subjectBoxes } from "./subject-boxes.ts";
-import { type PublicationTerms, TERMS_SHA256 } from "./terms.ts";
+import { type PublicationTerms, TERMS, TERMS_SHA256 } from "./terms.ts";
 import {
-  AGREE_TO_TERMS, CONFIRM_RIGHTS, PHONE_NOTE, WORK_PROBLEMS, type WorkProblem, hasReturn, licenceTerms, problemOf, returnedReason,
+  AGREE_TO_TERMS, CONFIRM_RIGHTS, PHONE_NOTE, WORK_PROBLEMS, type WorkProblem, hasReturn, problemOf, returnedReason,
   submissionControls, submissionTitle,
 } from "./work-pages.ts";
 import { SaveStatus, markedPreview } from "./work-editor.tsx";
 import { type Topics, type Work, type WorkFields, appearanceOf } from "./work.ts";
+
+// The heading labels and paragraph ranges only affect presentation.
+const REVIEW_TERM_GROUPS = [
+  { title: "作品權利", paragraphs: TERMS.slice(0, 1) },
+  { title: "授權範圍", paragraphs: TERMS.slice(1, 6) },
+  { title: "投稿與審核", paragraphs: TERMS.slice(6, 8) },
+  { title: "上架與公開紀錄", paragraphs: TERMS.slice(8, 9) },
+  { title: "停止提供與禁止使用", paragraphs: TERMS.slice(9, 12) },
+  { title: "終止授權與已散布的內容", paragraphs: TERMS.slice(12) },
+];
+
+const PUBLICATION_SUMMARY = [
+  "作品的權利仍屬於你或原權利人。",
+  "島民證明可以在提供服務、分享及推廣島民證明時使用卡面。",
+  "作品名稱、分類、設計師編號、Threads 署名和圖檔會公開。任何人都能從公開的上架紀錄查到歷次名稱、署名和上下架時間。發布中斷時，部分資料或圖檔可能已公開。",
+  "他人選用你的卡面，不代表你為對方的帳號背書。",
+  "販售卡面、製作實體收藏卡等條款排除的用途，須另行取得授權。",
+  "系統檢查通過後即可上架。圖檔、字色和漸層不能更換。",
+  "你可以自行下架。下架時本次授權終止，我們會保留私有圖檔。重新上架須重新授權。下架前已合法分享的內容通常不受影響。因侵權、個人資料相關問題或法律要求而下架時，我們會依實際情況處理。",
+];
+
+function ReviewTerms() {
+  return <>
+    <section className="terms" aria-labelledby="review-terms-title">
+      <h2 id="review-terms-title">卡面投稿及授權條款</h2>
+      {REVIEW_TERM_GROUPS.map(({ title, paragraphs }) => <div key={title}>
+        <h3>{title}</h3>
+        {paragraphs.length === 1
+          ? <p>{paragraphs[0]}</p>
+          : <ul>{paragraphs.map(paragraph => <li key={paragraph}>{paragraph}</li>)}</ul>}
+      </div>)}
+    </section>
+    <p>上架後，你不能自行更改作品名稱、圖檔、字色、漸層或分類。</p>
+  </>;
+}
+
+function PublicationConsentText({ terms }: { terms: PublicationTerms }) {
+  return <>
+    <h2>權利摘要</h2>
+    <ul>{PUBLICATION_SUMMARY.map(point => <li key={point}>{point}</li>)}</ul>
+    <h2>卡面投稿及授權條款</h2>
+    <div className="terms publication-terms" tabIndex={0}>
+      {terms.paragraphs.map((paragraph, index) => <p key={index}>{paragraph}</p>)}
+    </div>
+  </>;
+}
 
 /** The settings form, with the values of a save that was not taken. */
 function Details({ work, typed, topics, publish }: { work: Work; typed: WorkFields; topics: Topics; publish: boolean }) {
@@ -85,8 +131,7 @@ export async function submitPage(setting: StudioSetting, work: Work, problem: Wo
           <Details work={work} typed={typed ?? work} topics={topics} publish={publish} />
         </div>
         <div className="work-rights">
-          {publish ? null : <p>作品上架時，作品名稱和署名會公開。上架後，不能再換圖或調整字色和漸層。</p>}
-          {raw(licenceTerms(publication))}
+          {publication ? <PublicationConsentText terms={publication} /> : <ReviewTerms />}
           <form id="work-confirm" method="post" action={`/works/${work.id}/submit`} autoComplete="off">
             <input type="hidden" name="revision" value={work.revision} />
             <input type="hidden" name="terms" value={publication?.hash ?? TERMS_SHA256} />

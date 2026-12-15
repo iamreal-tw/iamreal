@@ -538,12 +538,20 @@ async function autosave(ctx: Workspace) {
   await loads(page, () => page.click("#work-submit button"));
   check(await visible("#work-submit-note") && await page.eval<boolean>('document.querySelector("#work-submit button").disabled'), "an incomplete draft can read the terms and see the missing fields");
   await baseline("details", { focus: "#name" });
-  await baseline("terms", { focus: ".terms" });
+  check(await page.eval<boolean>(`(() => {
+    const terms = document.querySelector("section.terms");
+    const pane = terms.closest(".submission");
+    terms.scrollIntoView({ block: "start" });
+    return pane.scrollTop > 0 && terms.scrollHeight === terms.clientHeight;
+  })()`), "terms scroll with the submission page");
+  await ctx.tabTo("input[name=rights]", 30);
   await ctx.keyPress("Tab", 9);
-  await ctx.keyPress("Tab", 9);
-  await page.waitForFocus("input[name=agree]:focus-visible", "both agreements follow the scrollable terms in the tab order");
+  await page.waitForFocus("input[name=agree]:focus-visible", "the two confirmations are consecutive in the tab order");
   for (const w of [1024, 1440, 1920]) {
     await ctx.width(w);
+    await page.eval('document.querySelector("section.terms").scrollIntoView({ block: "start" })');
+    const termsFile = `studio-terms-${w}.png`;
+    writeFileSync(join(ctx.screens, termsFile), await page.capturePng(termsFile));
     check(await page.eval<boolean>(`(() => {
       document.querySelector("#work-submit").scrollIntoView({ block: "end" });
       return document.activeElement.getBoundingClientRect().top > 0
@@ -723,7 +731,7 @@ async function replacePicture(ctx: Workspace, images: Awaited<ReturnType<typeof 
   writeFileSync(wide, wideBytes);
 
   const jpeg = join(out, "source-exif.jpg");
-  const portrait = await canvasFixture("image/jpeg", FACE_HEIGHT, FACE_WIDTH,
+  const portrait = await canvasFixture("image/jpeg", 638, 1011,
     'ctx.fillStyle = "#e01020"; ctx.fillRect(0, 0, canvas.width, canvas.height / 2);'
     + 'ctx.fillStyle = "#1020e0"; ctx.fillRect(0, canvas.height / 2, canvas.width, canvas.height / 2);');
   // APP1, Exif, little-endian TIFF IFD with one SHORT (orientation = rotate 90° clockwise).
@@ -753,15 +761,15 @@ async function replacePicture(ctx: Workspace, images: Awaited<ReturnType<typeof 
   check(await visible("#work-appearance") && await visible("#work-contrast"), "cancel restores the saved card's controls");
 
   const cases = [
-    { label: "Exif JPEG", pick: () => drag(dropZone, jpeg) },
-    { label: "Display P3 PNG", pick: async () => { await choose("#replacement-picture", wide); await page.clickButton("換圖"); } },
-    { label: "WebP", pick: () => drag(dropZone, webp) },
+    { label: "Exif JPEG", size: "1011×638", pick: () => drag(dropZone, jpeg) },
+    { label: "Display P3 PNG", size: "2022×1276", pick: async () => { await choose("#replacement-picture", wide); await page.clickButton("換圖"); } },
+    { label: "WebP", size: "2022×1276", pick: () => drag(dropZone, webp) },
   ];
-  for (const [index, { label, pick }] of cases.entries()) {
+  for (const [index, { label, size, pick }] of cases.entries()) {
     const start = performance.now();
     await pick();
     const converted = await sourcePreview("#replacement-picture-preview");
-    check(await page.text("#replacement-picture-preview figcaption") === convertedSummary("2022×1276")
+    check(await page.text("#replacement-picture-preview figcaption") === convertedSummary(size)
       && noReplacement() === beforeConversions + index, `${label} is visible at submission size before the replacement POST`);
     if (label === "Exif JPEG") {
       check(converted.left[2]! > 200 && converted.left[0]! < 30 && converted.right[0]! > 200 && converted.right[2]! < 50,
@@ -800,7 +808,7 @@ async function replacePicture(ctx: Workspace, images: Awaited<ReturnType<typeof 
   writeFileSync(transparent, await canvasFixture("image/png", FACE_WIDTH * 2, FACE_HEIGHT * 2,
     'ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.clearRect(1999, 1201, 1, 1);'));
   const short = join(out, "source-too-small.png");
-  writeFileSync(short, await png(new Canvas(FACE_WIDTH / 2, FACE_HEIGHT / 2, [0, 0, 0])));
+  writeFileSync(short, await png(new Canvas(1011, 637, [0, 0, 0])));
   const overBytes = join(out, "source-too-many-bytes.png");
   writeFileSync(overBytes, "");
   truncateSync(overBytes, contract.sourceImage.maxBytes + 1);
@@ -862,7 +870,7 @@ async function replacePicture(ctx: Workspace, images: Awaited<ReturnType<typeof 
   const beforeRefusals = noReplacement();
   const stillStored = await pictureUrl();
   for (const [file, problem] of [
-    [short, dimensionsProblem.replace("1200×757", "1011×638")],
+    [short, dimensionsProblem.replace("1200×757", "1011×637")],
     [overBytes, conversionCopy[8]],
     [big, conversionCopy[10]?.replace("9000×5680", "6066×3828")],
     [tooWide, conversionCopy[10]],
@@ -903,6 +911,13 @@ async function replacePicture(ctx: Workspace, images: Awaited<ReturnType<typeof 
     && await page.text("#replacement-picture-fallback") === conversionCopy[1], "without browser conversion, the picker explains the PNG fallback");
   await drag(dropZone, webp);
   await waitForCopy("#picture-error", conversionCopy[1]);
+  const minimum = join(out, "source-minimum.png");
+  writeFileSync(minimum, await png(new Canvas(1011, 638, [0, 0, 0])));
+  const beforeFallback = noReplacement();
+  await choose("#replacement-picture", minimum);
+  await page.clickButton("換圖");
+  await waitForCopy("#picture-error", conversionCopy[1]);
+  check(noReplacement() === beforeFallback, "without browser conversion, a minimum-size PNG is refused before upload");
   await choose("#replacement-picture", files.face);
   await page.clickButton("換圖");
   await waitForCopy("#picture-status", replaced);

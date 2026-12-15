@@ -38,7 +38,7 @@ export const RETURN_RULES = GUIDELINE_RULES.filter(({ id, type }) =>
 function inlineCopy(line: string): Html {
   const pieces: Html[] = [];
   let start = 0;
-  for (const match of line.matchAll(/\*\*([^*]+)\*\*|\[([^\]]+)\]\((https:\/\/github\.com\/iamreal-tw\/iamreal\/[^\s)]+|face-template\/[a-z.-]+)\)/g)) {
+  for (const match of line.matchAll(/\*\*([^*]+)\*\*|\[([^\]]+)\]\((https:\/\/github\.com\/iamreal-tw\/iamreal\/[^\s)]+|face-template\/[a-z.-]+|\/trial#guidelines)\)/g)) {
     const [markup, emphasis, label, url] = match;
     pieces.push(html`${line.slice(start, match.index)}`);
     if (emphasis !== undefined) {

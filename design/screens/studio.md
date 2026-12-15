@@ -26,7 +26,8 @@
 | `studio-replace-stale-1024.png`、`studio-replace-stale-1440.png`、`studio-replace-stale-1920.png` | 另一分頁已換圖，拒絕還原舊版 | 實作版 |
 | `studio-replace-restored-1024.png`、`studio-replace-restored-1440.png`、`studio-replace-restored-1920.png` | 還原上一張圖，重新顯示對比結果 | 實作版 |
 | `studio-details-1024.png`、`studio-details-1440.png`、`studio-details-1920.png` | 送審前的作品資料，尚未填寫名稱和分類 | 實作版 |
-| `studio-missing-1024.png`、`studio-missing-1440.png`、`studio-missing-1920.png` | 投稿條款、兩項確認與送審前的缺項提示 | 實作版 |
+| `studio-terms-1024.png`、`studio-terms-1440.png`、`studio-terms-1920.png` | 投稿及授權條款隨頁面閱讀 | 實作版 |
+| `studio-missing-1024.png`、`studio-missing-1440.png`、`studio-missing-1920.png` | 兩項確認與送審前的缺項提示 | 實作版 |
 | `studio-save-error-1024.png`、`studio-save-error-1440.png`、`studio-save-error-1920.png` | 自動儲存失敗，可以重試 | 實作版 |
 | `studio-conflict-1024.png`、`studio-conflict-1440.png`、`studio-conflict-1920.png` | 另一個分頁已經儲存新版的作品 | 實作版 |
 | `studio-works-desktop.png`、`studio-works-phone.png` | 登入之後，有一件作品 | 實作版 |

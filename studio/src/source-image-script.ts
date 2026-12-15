@@ -9,7 +9,7 @@ export const SOURCE_IMAGE_TYPES = Object.values(sourceImage.formats).join(",");
 
 // See design/copy/studio.md, "瀏覽器轉檔".
 export const SOURCE_IMAGE_COPY = {
-  note: `PNG、JPEG 或 WebP，原檔最大 ${sourceImage.maxBytes / 1048576} MiB。圖檔不含卡上的字和記號，也不切圓角。`,
+  note: `PNG、JPEG 或 WebP，原檔最大 ${sourceImage.maxBytes / 1048576} MiB。圖檔不含卡上的字和記號，也不切圓角。建議創作尺寸為 ${submission.widthPx}×${submission.heightPx} 像素。圖轉正後須符合這個長寬比，尺寸至少為 ${sourceImage.minWidthPx}×${sourceImage.minHeightPx} 像素。`,
   unsupported: "這個瀏覽器無法轉檔。請依下方規格上傳 PNG。",
   processing: "正在檢查圖檔。",
   converted: "已轉成投稿規格。轉換前為 {before} 像素，轉換後為 {after} 像素。",
@@ -18,7 +18,7 @@ export const SOURCE_IMAGE_COPY = {
   cancel: "取消",
   type: "請選擇 PNG、JPEG 或 WebP 圖檔。",
   bytes: `原檔超過 ${sourceImage.maxBytes / 1048576} MiB，請縮小檔案後再試。`,
-  dimensions: `圖的尺寸是 {size} 像素。請以 ${submission.widthPx}×${submission.heightPx} 像素輸出。也可使用長寬比相同的較大尺寸，例如 ${submission.widthPx * 2}×${submission.heightPx * 2}。`,
+  dimensions: `圖的尺寸是 {size} 像素。請使用長寬比與 ${submission.widthPx}×${submission.heightPx} 像素相同的圖，寬度至少 ${sourceImage.minWidthPx} 像素，高度至少 ${sourceImage.minHeightPx} 像素。`,
   pixels: `圖的尺寸是 {size} 像素。任一邊最多 ${sourceImage.maxSidePx} 像素，總像素最多 ${sourceImage.maxPixels.toLocaleString("zh-TW")}。`,
   multiple: "圖檔含有動畫或多個畫面，請匯出成單張靜態圖。",
   transparent: "圖上有透明的地方。卡面要鋪滿整張卡，請填滿之後再輸出。",
@@ -49,7 +49,7 @@ function checkCardDimensions(width, height) {
   if (!fitsSourceBudget(width, height)) {
     throw new SourceImageError(imageWords.pixels.replace("{size}", size));
   }
-  if (width < submission.widthPx || height < submission.heightPx ||
+  if (width < sourceImage.minWidthPx || height < sourceImage.minHeightPx ||
       width * submission.heightPx !== height * submission.widthPx) {
     throw new SourceImageError(imageWords.dimensions.replace("{size}", size));
   }

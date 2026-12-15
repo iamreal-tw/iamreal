@@ -320,6 +320,7 @@ test("the guidelines outline links to keyboard-focusable headings for each topic
   const items = [...outline.matchAll(/<a href="#([a-z-]+)">([^<]+)<\/a>/g)].map(([, id, label]) => [id, label]);
   assert.deepEqual(items, [
     ["quick-start", "快速開始"],
+    ["template-downloads", "依工具選用樣板"],
     ["welcome", "歡迎的作品"],
     ["content", "內容規範"],
     ["legibility", "字和記號要看得清楚"],
@@ -342,11 +343,12 @@ test("the guidelines outline links to keyboard-focusable headings for each topic
   assert.ok(page.includes(`最多有 ${WORKS_MOST} 件還沒上架的作品`));
 });
 
-test("quick start links directly to the six existing template files", async () => {
+test("quick start offers direct trial before the six optional template downloads", async () => {
   const page = await (await get("/guidelines")).text();
   const quickStart = page.match(/<h2 id="quick-start"[\s\S]*?<\/section>/)?.[0] ?? "";
   const downloads = [...quickStart.matchAll(/href="https:\/\/github\.com\/iamreal-tw\/iamreal\/raw\/main\/design\/face-template\/([^"]+)"/g)]
     .map(([, file]) => file!);
+  assert.match(quickStart, /href="\/trial#guidelines"[\s\S]*id="template-downloads"/);
   assert.deepEqual(downloads, [
     "face-template.psd",
     "face-template.svg",

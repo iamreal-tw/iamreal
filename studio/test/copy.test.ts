@@ -15,7 +15,6 @@ import { PROBLEMS, changeThreadsPage, codePage, contactNoticePage, loginPage, co
 import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
 import type { Work } from "../src/work.ts";
 import { TERMS, TERMS_SHA256 } from "../src/terms.ts";
-import { TEMPLATE } from "../src/work-editor.tsx";
 import { type WallStatus, WORK_PROBLEMS, listingResult, savedPicture, savedSettings, workPage } from "../src/work-pages.ts";
 import { submitPage } from "../src/submit-page.tsx";
 import { deskPage } from "../src/works-wall.tsx";
@@ -372,11 +371,11 @@ test("the page that submits a work is the copy file's, with the terms of design/
   assert.ok(textOf(page).includes(copy[0]! + "已儲存"));
   assert.ok(textOf(page).includes(shown(copy.slice(1, -2))));
   assert.ok(textOf(confirmation).includes(shown(copy.slice(-2))));
-  assert.equal([...page.matchAll(/<li>/g)].length, 8);
-  // The publication edition keeps the summary's points on endorsement and on uses the terms leave out, once each.
-  const published = textOf(await submitPage(SETTING, work(), null, { owner: "alice", topics: originalTopics, publication: { paragraphs: TERMS, hash: "0".repeat(64) } }));
-  for (const point of copy.filter((line) => /^(他人選用|販售卡面)/.test(line))) assert.equal(published.split(point).length, 2, point);
   const terms = /^## 條款\n\n([\s\S]+?)\n\n## /m.exec(readFileSync(new URL("../../design/face-terms.md", import.meta.url), "utf8"))![1]!.split("\n\n");
+  const [, document] = /<section class="terms"[^>]*>([\s\S]*?)<\/section>/.exec(page)!;
+  assert.deepEqual([...document!.matchAll(/<(p|li)>([^<]+)<\/\1>/g)].map(([, , clause]) => clause), terms);
+  assert.ok(page.indexOf(document!) < page.indexOf('<form id="work-confirm"'));
+  assert.doesNotMatch(textOf(page), /權利摘要/);
   assert.deepEqual(TERMS, terms);
   assert.equal(TERMS_SHA256, createHash("sha256").update(terms.join("")).digest("hex"));
   for (const problem of ["rights", "agree", "terms"] as const) {
@@ -400,7 +399,6 @@ test("only pages with work forms load the local editor script; work pages have n
     const others = [...page.matchAll(/\b(?:href|action)="([^"]*)"/g)].map((m) => m[1]!).filter((u) => !u.startsWith("/") && !u.startsWith("#"));
     assert.deepEqual(others, [
       ...(page.includes('id="upload-full-problem"') ? ["https://iamreal.tw/privacy"] : []),
-      ...(page.includes(`href="${TEMPLATE.psd}"`) ? [TEMPLATE.psd, TEMPLATE.all] : []),
       ...(page.includes("可以分享的連結") ? ["https://iamreal.tw/", `https://data.iamreal.tw/${LISTED_WORK.listed.picture}`, "https://iamreal.tw/faces/d-7k2q9fm4"] : []),
     ]);
   }

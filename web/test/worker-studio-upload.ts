@@ -36,7 +36,7 @@ async function drop(page: Page, files: readonly string[]) {
 }
 
 async function artwork({ page, out }: StudioBrowser): Promise<string[]> {
-  const files = ["night.png", "double.png", "small.png", "clear.png", "too-big.png", "warm.jpg"].map(name => join(out, name));
+  const files = ["night.png", "minimum.png", "small.png", "clear.png", "too-big.png", "warm.jpg"].map(name => join(out, name));
   const clear = new Uint8Array(widthPx * 4).fill(240);
   clear[3] = 0;
   const transparent = encodePng({ width: widthPx, height: heightPx, colourType: 6, rows: Array(heightPx).fill(clear) });
@@ -50,7 +50,7 @@ async function artwork({ page, out }: StudioBrowser): Promise<string[]> {
     return canvas.toDataURL("image/jpeg").split(",")[1];
   })()`);
   const pictures = [
-    await darkPicture(), await png(new Canvas(widthPx * 2, heightPx * 2, [236, 240, 232])),
+    await darkPicture(), await png(new Canvas(1011, 638, [236, 240, 232])),
     await smallPicture(), transparent, await lightPicture(), Buffer.from(jpeg, "base64"),
   ];
   files.forEach((file, index) => writeFileSync(file, pictures[index]!));
@@ -124,12 +124,12 @@ async function exercise(ctx: StudioBrowser) {
   assert.equal(await page.text("[data-upload-hint]"), copy[0]);
   assert.equal(await page.text(submit), copy[1]);
   assert.equal(await page.text(`${row(1)} [data-result]`), copy[7]);
-  assert.equal(await page.text(`${row(2)} [data-result]`), conversion[3] + " " + copy[8]);
+  assert.equal(await page.text(`${row(2)} [data-result]`), conversion[3]!.replace("4044×2552", "1011×638") + " " + copy[8]);
   assert.equal(await page.text(`${row(3)} [data-result]`), conversion[9]!.replace("1200×757", "1712×1080"));
   assert.equal(await page.text(`${row(4)} [data-result]`), conversion[12]);
   assert.equal(await page.text(`${row(5)} [data-result]`), conversion[8]);
   assert.deepEqual(await page.eval(`[...document.querySelectorAll(".upload-queue [data-size]")].map(note => note.textContent)`),
-    ["2022×1276 px", "4044×2552 px", "1712×1080 px", "2022×1276 px", "", "2022×1276 px"]);
+    ["2022×1276 px", "1011×638 px", "1712×1080 px", "2022×1276 px", "", "2022×1276 px"]);
   assert.equal(await page.eval(`document.querySelectorAll(".upload-thumbnail img:not([hidden])").length`), 5);
   assert.ok(!await visible("[data-refresh-quota], [data-retry-upload], [data-find-upload]"));
   assert.ok(!await visible(row(1) + " [data-confirm-conversion]"));
