@@ -150,29 +150,33 @@ export const tw = (date: string, time: string): Date => new Date(`${date}T${time
  */
 export async function publishCrl(worker: TestWorker, c: { issuer: IssuerName; number: number; thisUpdate: Date; serials?: readonly number[] }): Promise<string> {
   worker.moica.serve(c.issuer, makeCrl({ issuer: c.issuer, number: BigInt(c.number), thisUpdate: c.thisUpdate, serials: (c.serials ?? []).map(BigInt) }));
+  const logged = worker.logLines().length;
   // The round ends as failed when the other issuer key has no CRL at the fake MOICA; it has done everything else by then.
-  await worker.runSchedule();
-  const index = new TextDecoder().decode((await worker.files("crl/index.jsonl"))[0]!.bytes);
+  const { outcome } = await worker.runSchedule();
+  const index = new TextDecoder().decode((await worker.files("crl/index.jsonl"))[0]?.bytes ?? new Uint8Array());
   for (const line of index.split("\n").slice(0, -1)) {
     const l = JSON.parse(line) as { issuer: string; crl_number: string; root: string };
     if (l.issuer === c.issuer && l.crl_number === String(c.number)) return l.root;
   }
-  throw noIndexLine(c);
+  // What the round said of each source and each file, for a failure on CI that does not come back when the test runs again (#1765).
+  const round = (await worker.logLinesSoFar()).slice(logged).filter((line) => line.startsWith('{"event":"crl_'));
+  throw noIndexLine(c, CRL_ROOT_COMMAND, [`the schedule's outcome: ${outcome}`, ...round]);
 }
 
 /**
  * The error when the index has no line for a published CRL. Locally the usual
  * cause is a checkout where iamreal-crl-root was never built: `/crl-tree`
- * answers 503 and the mirror writes no line (#1744).
+ * answers 503 and the mirror writes no line (#1744). `round` is what the
+ * round wrote to the log, one line each, put after it.
  */
-export function noIndexLine(c: { issuer: string; number: number }, builder: string = CRL_ROOT_COMMAND): Error {
+export function noIndexLine(c: { issuer: string; number: number }, builder: string = CRL_ROOT_COMMAND, round: readonly string[] = []): Error {
   const missing = `the index has no line for ${c.issuer} ${c.number}`;
-  if (existsSync(builder)) return new Error(missing);
-  return new Error(
-    `${missing}: the tree builder ${builder} does not exist. Build iamreal-crl-root from the repository root ` +
+  const why = existsSync(builder)
+    ? missing
+    : `${missing}: the tree builder ${builder} does not exist. Build iamreal-crl-root from the repository root ` +
       "(cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml -p iamreal-device-checks --bin iamreal-crl-root, " +
-      "web/docs/run-and-test.md), or set IAMREAL_CRL_ROOT to where it is",
-  );
+      "web/docs/run-and-test.md), or set IAMREAL_CRL_ROOT to where it is";
+  return new Error([why, ...round].join("\n"));
 }
 
 /** The G3 CRL most tests start with: number 1, dated 2026-11-20, serials 11 and 12. Returns its root. */

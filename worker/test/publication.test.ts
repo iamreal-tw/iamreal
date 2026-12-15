@@ -200,9 +200,10 @@ describe("the card state file is written from a copy of the card state table", (
     const rows = await Promise.all(byScopedId([a, b]).map((card) => rowOf(card, card === a ? 1 : 2)));
     const tables = await worker.proofLog.tables();
 
+    // Set before the clock passes midnight: the challenges of the requests below set the alarm a second ahead, and if it rings by itself, its publication waits on the same write (#1765).
+    await worker.proofLog.setBucketFault({ key: "proof-log/card-state/2026-11-21.jsonl", how: "put waits" });
     await worker.setClock(tw("2026-11-21", "00:00:00"));
     const [change, first] = [await sub(worker, a, root, "threads:carol"), await sub(worker, late, root, "threads:dave")];
-    await worker.proofLog.setBucketFault({ key: "proof-log/card-state/2026-11-21.jsonl", how: "put waits" });
     const publishing = worker.proofLog.runAlarm();
     await worker.proofLog.untilWriteWaits();
     assert.deepEqual([...(await directory()).keys()], [proofLogFileName(0), hashListName(0)], "the publication is writing the card state file");

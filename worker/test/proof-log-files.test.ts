@@ -68,7 +68,8 @@ async function untilDirectoryIs(names: readonly string[]): Promise<Map<string, S
 }
 
 /** How many times the object has said that it could not move a full file. */
-const notMoved = (): number => worker.logLines().filter((line) => line.includes('"full_file_not_moved"')).length;
+/** How many lines of the log say that a full file was not moved, by now: a line can reach the test after the answer of the alarm that wrote it (#1765). */
+const notMoved = async (): Promise<number> => (await worker.logLinesSoFar()).filter((line) => line.includes('"full_file_not_moved"')).length;
 
 // The tests of this group go on from each other, on one proof log.
 describe("the 100th record fills a log file", () => {
@@ -136,7 +137,7 @@ describe("the 100th record fills a log file", () => {
     const moved = await worker.proofLog.stored();
     assert.deepEqual(moved.records, []);
     assert.deepEqual(moved.proofLog, { count: LINES_PER_FILE, fingerprint: full.at(-1)!.fingerprint });
-    assert.equal(notMoved(), 0);
+    assert.equal(await notMoved(), 0);
 
     // The card and the pages are as they were; the first record of the next file is written as any other.
     assert.deepEqual(await cardState(worker, card), { ...state, count: LINES_PER_FILE });
@@ -396,10 +397,10 @@ describe("a full log file that cannot be moved", () => {
     let time = START.getTime();
     const tryAgain = async (minutes: number): Promise<void> => {
       time += minutes * 60 * 1000;
-      const lines = notMoved();
+      const lines = await notMoved();
       await worker.setClock(new Date(time - 1000));
       await worker.proofLog.runAlarm();
-      assert.equal(notMoved(), lines, `nothing is tried before ${minutes} minutes are over`);
+      assert.equal(await notMoved(), lines, `nothing is tried before ${minutes} minutes are over`);
       await worker.setClock(new Date(time));
       await worker.proofLog.runAlarm();
     };
@@ -418,12 +419,12 @@ describe("a full log file that cannot be moved", () => {
     await worker.proofLog.runAlarm();
     assert.deepEqual([...(await directory()).keys()], []);
     await kept(LINES_PER_FILE);
-    assert.equal(notMoved(), 1, "one line says that the file was not moved");
+    assert.equal(await notMoved(), 1, "one line says that the file was not moved");
 
     // The next try is a minute later, not at the next alarm; a piece of timed work after this one runs all the same.
     await worker.proofLog.setExtraWork(new Date(time), DAY_MS);
     await worker.proofLog.runAlarm();
-    assert.equal(notMoved(), 1);
+    assert.equal(await notMoved(), 1);
     assert.deepEqual(await worker.proofLog.extraWorkRuns(), [new Date(time)]);
 
     // Meanwhile the proof log takes records, and the card is what it was.
@@ -472,7 +473,7 @@ describe("a full log file that cannot be moved", () => {
     // Both are written, and the object stops before it deletes its records: it lost the answer of the last write, and is started again.
     await worker.proofLog.setBucketFault({ key: LIST, how: "put loses its answer" });
     await tryAgain(60);
-    assert.equal(notMoved(), 9);
+    assert.equal(await notMoved(), 9);
     const written = await directory();
     assert.deepEqual([text(written.get(proofLogFileName(0))!), text(written.get(hashListName(0))!)], [fileText, listText]);
     assert.deepEqual([written.get(proofLogFileName(0))!.contentType, written.get(hashListName(0))!.contentType], [PROOF_LOG_FILE_TYPE, HASH_LIST_TYPE]);
@@ -485,13 +486,13 @@ describe("a full log file that cannot be moved", () => {
     await worker.proofLog.setBucketFault({ key: FILE, how: "put fails" });
     await fillTo(root, 2 * LINES_PER_FILE + 5);
     await worker.proofLog.runAlarm();
-    assert.equal(notMoved(), 9);
+    assert.equal(await notMoved(), 9);
     assert.deepEqual(await worker.proofLog.kept(), { count: 2 * LINES_PER_FILE + 5, first: 1, last: 2 * LINES_PER_FILE + 5 });
     assert.deepEqual([...(await directory()).keys()], [proofLogFileName(0), hashListName(0)], "nothing of the second file is in the bucket before the first is moved");
 
     // The tenth try fails again, an hour later.
     await tryAgain(60);
-    assert.equal(notMoved(), 10);
+    assert.equal(await notMoved(), 10);
     assert.deepEqual([...(await directory()).keys()], [proofLogFileName(0), hashListName(0)]);
 
     // Once the bucket takes the file, both are moved (an hour after that), the earlier first and with the same bytes,
@@ -505,7 +506,7 @@ describe("a full log file that cannot be moved", () => {
     assert.deepEqual([files.get(proofLogFileName(0))!.cacheControl, files.get(hashListName(0))!.cacheControl], [HOUR, IMMUTABLE]);
     assert.deepEqual([files.get(proofLogFileName(0))!.contentType, files.get(hashListName(0))!.contentType], [PROOF_LOG_FILE_TYPE, HASH_LIST_TYPE]);
     assert.equal((await checkProofLog(worker)).length, 2 * LINES_PER_FILE + 5);
-    assert.equal(notMoved(), 10);
+    assert.equal(await notMoved(), 10);
   });
 
   test("a file the daily publication moves, after moves that failed, is a move that succeeded: the next file is moved at once, and its failure waits a minute", async () => {
@@ -522,15 +523,15 @@ describe("a full log file that cannot be moved", () => {
     await worker.proofLog.setBucketFault({ key: FILE, how: "put fails" });
     await fillTo(root, LINES_PER_FILE);
     await worker.proofLog.runAlarm();
-    const failed = notMoved();
+    const failed = await notMoved();
     for (const time of ["23:51:00", "23:53:00", "23:57:00"]) await at("2026-11-20", time);
-    assert.equal(notMoved(), failed + 3);
+    assert.equal(await notMoved(), failed + 3);
 
     // At midnight the move is not due; the publication moves the file before it publishes.
     await worker.proofLog.setBucketFault(null);
     await at("2026-11-21", "00:00:00");
     await untilDirectoryIs([proofLogFileName(0), hashListName(0)]);
-    assert.equal(notMoved(), failed + 3);
+    assert.equal(await notMoved(), failed + 3);
     assert.equal((await worker.proofLog.stored()).records.length, 0, "the object no longer keeps the file's records");
 
     // The second file fills at 00:01 and cannot be moved either: it is tried at once, not at 00:05, and that is a first
@@ -539,9 +540,9 @@ describe("a full log file that cannot be moved", () => {
     await worker.proofLog.setBucketFault({ key: `proof-log/${proofLogFileName(LINES_PER_FILE)}`, how: "put fails" });
     await fillTo(root, 2 * LINES_PER_FILE);
     await worker.proofLog.runAlarm();
-    assert.equal(notMoved(), failed + 4, "the try when the second file fills");
+    assert.equal(await notMoved(), failed + 4, "the try when the second file fills");
     await at("2026-11-21", "00:02:00");
-    assert.equal(notMoved(), failed + 5, "the try a minute after the first failure");
+    assert.equal(await notMoved(), failed + 5, "the try a minute after the first failure");
     await worker.proofLog.setBucketFault(null);
   });
 });
