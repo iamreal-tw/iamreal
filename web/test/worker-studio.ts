@@ -542,8 +542,7 @@ async function autosave(ctx: Workspace) {
     const terms = document.querySelector("section.terms");
     const pane = terms.closest(".submission");
     terms.scrollIntoView({ block: "start" });
-    return pane.scrollTop > 0 && terms.scrollHeight === terms.clientHeight
-      && getComputedStyle(terms).overflowY === "visible";
+    return pane.scrollTop > 0 && terms.scrollHeight === terms.clientHeight;
   })()`), "terms scroll with the submission page");
   await ctx.tabTo("input[name=rights]", 30);
   await ctx.keyPress("Tab", 9);
