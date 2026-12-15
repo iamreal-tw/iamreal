@@ -127,4 +127,6 @@ test("the form warns the maintainer once the redaction history uses 75% of its l
   assert.ok(!(await shown(at - 1)).includes("遮蔽紀錄已達上限的"));
   assert.ok((await shown(at)).includes(squash(warning.replace("{percent}", "75").replace("{used}", (at / MIB).toFixed(1)).replace("{limit}", String(HISTORY_BYTE_LIMIT / MIB)))));
   assert.ok((await shown(HISTORY_BYTE_LIMIT)).includes("遮蔽紀錄已達上限的100%"));
+  // Both numbers are rounded down: just under the limit is not shown as the limit.
+  assert.ok((await shown(HISTORY_BYTE_LIMIT - 1)).includes(squash(`99%：${(HISTORY_BYTE_LIMIT / MIB - 0.1).toFixed(1)} MiB`)));
 });
