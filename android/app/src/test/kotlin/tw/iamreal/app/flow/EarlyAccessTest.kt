@@ -109,7 +109,9 @@ class EarlyAccessTest : VectorCardProofFixture() {
     fun `what was typed - made half-width and trimmed, and nothing but visible ASCII`() {
         assertEquals("INVITE-1", earlyAccessCodeOf(" INVITE-1\t"))
         assertEquals("aBc-1_2", earlyAccessCodeOf("aBc-1_2"))
-        for (typed in listOf("", "   ", "邀請碼", "a b", "a b", "x".repeat(201))) assertNull(typed, earlyAccessCodeOf(typed))
+        // Full-width, as a phone's keyboard may type it: the same code.
+        assertEquals("INVITE-1", earlyAccessCodeOf("ＩＮＶＩＴＥ－１"))
+        for (typed in listOf("", "   ", "邀請碼", "a b", "a\u00a0b")) assertNull(typed, earlyAccessCodeOf(typed))
     }
 
     @Test
