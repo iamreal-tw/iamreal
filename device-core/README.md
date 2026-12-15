@@ -171,7 +171,7 @@ cargo clippy --locked --release --all-targets -- -D warnings
 cargo test --locked --release -- --test-threads=1
 ```
 
-Linux 用系統的 `m4` 和 `zlib1g-dev`。已有原始碼封存時可用 `GMP_SOURCE_ARCHIVE` 交給建置程式，仍核對同一個 SHA-256。交叉建置時以 `CC`、`CXX`、`AR` 指定目標工具，並在輸出目錄參數後傳入 GMP 的 `--host` 等交叉建置參數。編 app 時用一般的 `cargo build --locked --release`，測試才開測試發證金鑰的 feature。保留 `strip = "debuginfo"` 與 `panic = "unwind"`，分別供 app 連結 C 函式和核心接住 panic。
+Linux 用系統的 `m4` 和 `zlib1g-dev`。已有原始碼封存時可用 `GMP_SOURCE_ARCHIVE` 交給建置程式，仍核對同一個 SHA-256。`GMP_SOURCE_CACHE` 指一個跨建置保留的目錄：裡面有封存就不下載，沒有就在下載並核對後留一份。交叉建置時以 `CC`、`CXX`、`AR` 指定目標工具，並在輸出目錄參數後傳入 GMP 的 `--host` 等交叉建置參數。編 app 時用一般的 `cargo build --locked --release`，測試才開測試發證金鑰的 feature。保留 `strip = "debuginfo"` 與 `panic = "unwind"`，分別供 app 連結 C 函式和核心接住 panic。
 
 只測不帶原生函式庫的檢查：
 
