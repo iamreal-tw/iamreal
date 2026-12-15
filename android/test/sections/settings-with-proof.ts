@@ -6,6 +6,7 @@ import { onTop } from "../tools/phone.ts";
 import { APP, SITE, check, emulator } from "../tools/run.ts";
 import { field, press, pressBar, shot, shows, waitText, wholeScreen } from "../tools/screen.ts";
 import { designShot } from "../tools/screenshots.ts";
+import { keptRows } from "../tools/settings.ts";
 import { atHome } from "../tools/steps.ts";
 
 /** The settings (design/copy/app.md, "設定"), with an island proof kept, and nothing of the reminder that is on. Back at the home screen. */
@@ -19,7 +20,7 @@ export async function settingsWithProof(): Promise<void> {
     const s = await wholeScreen();
     await shows(s, "the settings", [
       app("test_site.mark"), app("settings.title"), app("settings.about"), app("settings.version"), app("settings.faq"),
-      app("settings.terms"), app("settings.privacy"), app("settings.proof"), app("settings.switch_account"), app("settings.new_card"), app("settings.withdraw", { account: "@alice" }), app("settings.forget"),
+      app("settings.terms"), app("settings.privacy"), ...keptRows("@alice"),
     ]);
     await check(!s.some((x) => x.includes("提醒") || x.includes(weeksAfter(today, 12)) || x.includes(NINE)), "the settings say nothing of the reminder");
     await check((await field("version")).text === "dev", `the settings show the build's version: ${(await field("version")).text}`);

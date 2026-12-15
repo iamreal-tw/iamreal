@@ -99,7 +99,7 @@ struct SettingsScreen: Equatable {
     /// The rows of the island proof kept: the card proofs that change its
     /// account or take it away, and having the phone forget it, which asks first.
     struct Proof: Equatable {
-        /// The heading over the three rows.
+        /// The heading over the four rows.
         var title: String
         var switchAccount: String
         var newCard: String
