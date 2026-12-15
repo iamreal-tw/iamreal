@@ -7,6 +7,7 @@ import { after, before, beforeEach, describe, test } from "node:test";
 import { block } from "../../worker/test/copy.ts";
 import { accessJwt, ADMIN, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
 import { DARK, darkPicture, encodePng, lightPicture, smallPicture, textChunk } from "../../worker/test/face-pictures.ts";
+import { assertSameBytes } from "../../worker/test/same-bytes.ts";
 import { type BlockContrast, CHECK_ACCOUNTS, checkWords, contrastsOf, faceContrast } from "../../worker/src/face-check.ts";
 import { pageCopyOf } from "../../worker/src/face-copies.ts";
 import { FACE_HEIGHT, FACE_MOST_BYTES, FACE_WIDTH, PAGE_COPY_HEIGHT, PAGE_COPY_WIDTH } from "../../worker/src/face-list.ts";
@@ -157,7 +158,7 @@ describe("a work", () => {
     assert.deepEqual(results, Array(5).fill(fail));
     const [warning, date] = block("studio.md", "一件作品", 1);
     assert.ok(page.includes(warning!) && page.includes(date!.replace("2.41", "2.85")));
-    assert.deepEqual(await bytesOf(await get(`${path}/original.png?picture=1`, alice)), original);
+    assertSameBytes(await bytesOf(await get(`${path}/original.png?picture=1`, alice)), original);
     assert.equal((await post(path, { name: "夜晚", subject: "nature", appearance: "deep", revision: "1" }, alice)).status, 303);
     assert.equal((await get(`${path}/submit`, alice)).status, 200);
     assert.equal((await send(path, AGREED, alice)).status, 409);
@@ -251,7 +252,7 @@ describe("a work", () => {
     for (const [i, which] of (["short", "long"] as const).entries()) {
       assert.ok(page.includes(`class="preview-${which}"`) && page.includes(`src="${path}/copy.png?picture=1"`));
       const card = await cardImagePng({ words: checkWords(CHECK_ACCOUNTS[i]!), face: FACE, over: "none", picture: copy });
-      assert.ok(Buffer.from(await bytesOf(await get(`${path}/${which}.png`, alice))).equals(Buffer.from(card)), `${which}: pixel for pixel what the back end draws`);
+      assertSameBytes(await bytesOf(await get(`${path}/${which}.png`, alice)), card, `${which}: pixel for pixel what the back end draws`);
     }
     // The designer's page lists it, with its thumbnail.
     const desk = await (await get("/", alice)).text();
@@ -294,7 +295,7 @@ describe("a work", () => {
       assert.equal((await post(path, { name: "", ink: "light", shade }, alice)).status, 303);
       assert.match(await (await get(path, alice)).text(), checkedAppearance(shade));
       const expected = await cardImagePng({ words: checkWords(CHECK_ACCOUNTS[0]), face: { ...FACE, shade }, over: "none", picture: copy });
-      assert.deepEqual(await bytesOf(await get(`${path}/short.png`, alice)), expected, shade);
+      assertSameBytes(await bytesOf(await get(`${path}/short.png`, alice)), expected, shade);
     }
     assert.equal((await post(path, { name: "", ink: "dark", shade: "light" }, alice)).status, 303);
     const ink = await (await get(path, alice)).text();
@@ -452,7 +453,7 @@ describe("a work", () => {
       const refused = await upload(`${path}/picture?revision=${revision}`, file, alice, headers);
       assert.equal(refused.status, status);
       assert.deepEqual(await refused.json(), { message });
-      assert.deepEqual(await bytesOf(await get(original, alice)), before);
+      assertSameBytes(await bytesOf(await get(original, alice)), before);
     }
     const replaced = await upload(`${path}/picture?revision=2`, dark, alice, headers);
     assert.equal(replaced.status, 200);
@@ -468,7 +469,7 @@ describe("a work", () => {
     const restored = await upload(`${path}/picture?revision=3`, before, alice, headers);
     assert.equal(restored.status, 200);
     const restoredVersion = (await restored.json() as typeof result).pictureVersion;
-    assert.deepEqual(await bytesOf(await get(`${path}/original.png?picture=${restoredVersion}`, alice)), before);
+    assertSameBytes(await bytesOf(await get(`${path}/original.png?picture=${restoredVersion}`, alice)), before);
   });
 
   test("changed several times at once: what is kept of the contrast is of the picture and the words that are kept", async () => {
@@ -565,7 +566,7 @@ describe("a file", () => {
       assert.ok(!file.includes("a test"));
     }
     const whole = Buffer.concat(pictures.filter((p) => p.kind === "whole").map((p) => Buffer.from(p.bytes as string, "base64")));
-    assert.deepEqual((await readPng(whole, FACE_WIDTH, FACE_HEIGHT)).rgb, (await readPng(said, FACE_WIDTH, FACE_HEIGHT)).rgb, "its pixels are the same");
+    assertSameBytes((await readPng(whole, FACE_WIDTH, FACE_HEIGHT)).rgb, (await readPng(said, FACE_WIDTH, FACE_HEIGHT)).rgb, "its pixels are the same");
   });
 
   test("larger than a part of the storage is put together again as it was", async () => {
@@ -634,7 +635,7 @@ describe("who can", () => {
     assert.equal((await post("/threads", { threads: "@alice" }, alice)).status, 303);
     await blocked();
     await confirmRegistration(studio, `${COOKIE}=${alice}`, await jwt());
-    assert.deepEqual(await bytesOf(await get(`${path}/original.png?picture=1`, alice)), original);
+    assertSameBytes(await bytesOf(await get(`${path}/original.png?picture=1`, alice)), original);
     assert.ok((await (await get("/", alice)).text()).includes(path));
   });
 
@@ -890,7 +891,7 @@ test("withdraws a submission without deleting anything the designer needs to edi
   assert.match(draft, /<h1>海棠花玻璃・夜晚<\/h1>/);
   assert.match(draft, checkedAppearance("standard"));
   assert.match(await (await get(path + "/submit", alice)).text(), /name="subject" value="plants" checked/);
-  assert.deepEqual(await bytesOf(await get(`${path}/short.png`, alice)), before);
+  assertSameBytes(await bytesOf(await get(`${path}/short.png`, alice)), before);
   assert.ok(!(await (await review("/admin/works")).text()).includes(at));
   await studio.scheduled();
   assert.deepEqual(await studio.mails(), []);
@@ -1090,8 +1091,8 @@ describe("submitting a work", () => {
     assert.ok(list.includes("1 件作品等待審核。") && list.includes(`href="${at}"`) && list.includes("署名：@alice") && list.includes("2026-12-01 11:04 送審"));
     const shown = await (await review(at)).text();
     assert.ok(shown.includes("alice@example.com") && shown.includes("<dd>@alice</dd>") && shown.includes(READ) && !shown.includes("<dt>系列</dt>") && shown.includes('value="plants" checked'));
-    for (const which of ["short", "long", "thumbnail"]) assert.ok(Buffer.from(await bytesOf(await review(`${at}/${which}.png`))).equals(Buffer.from(await bytesOf(await get(`${path}/${which}.png`, alice)))), which);
-    assert.deepEqual((await readPng(await bytesOf(await review(`${at}/picture.png`)), FACE_WIDTH, FACE_HEIGHT)).rgb, (await readPng(dark, FACE_WIDTH, FACE_HEIGHT)).rgb);
+    for (const which of ["short", "long", "thumbnail"]) assertSameBytes(await bytesOf(await review(`${at}/${which}.png`)), await bytesOf(await get(`${path}/${which}.png`, alice)), which);
+    assertSameBytes((await readPng(await bytesOf(await review(`${at}/picture.png`)), FACE_WIDTH, FACE_HEIGHT)).rgb, (await readPng(dark, FACE_WIDTH, FACE_HEIGHT)).rgb);
 
     const why = "右上角的花太密。\n請讓「第 N 張」後面乾淨一點 <b>。";
     const returned = await review(`${at}/return`, { revision: "3", reason: `  ${why.replace("\n", "\r\n")}\r\n` });
@@ -1384,7 +1385,7 @@ test("a work made before works were submitted is a draft, with all that was kept
   await studio.beforeSubmissions();
   assert.deepEqual(await stored(), before);
   assert.match(await (await get(path, alice)).text(), checkedAppearance("standard"));
-  assert.deepEqual(await bytesOf(await get(`${path}/short.png`, alice)), card);
+  assertSameBytes(await bytesOf(await get(`${path}/short.png`, alice)), card);
   await post(path, { name: "百合", ink: "light", shade: "standard", subject: "plants" }, alice);
   assert.equal((await send(path, AGREED, alice)).status, 303);
 });

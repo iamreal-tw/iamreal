@@ -23,6 +23,7 @@ import { block } from "./copy.ts";
 import { Canvas, type Colour, type Outline, type Pixels, roundedRect } from "../src/raster.ts";
 import { WORKER_DIR } from "./build.ts";
 import { readPng } from "./png.ts";
+import { assertSameBytes } from "./same-bytes.ts";
 
 const SHA = "ab".repeat(32);
 const face = (ink: "dark" | "light", shade: Shade): PictureFace => ({ name: "test-face", ink, sha256: SHA, shade, listed: { name: "測試的卡面", credit: "島民證明提供", designer: "official" } });
@@ -139,7 +140,7 @@ test("the link preview of a picture: the picture in the card's rounded corners, 
   const light = picture(LIGHT_FIELD);
   const inkWithoutShade = drawCardImage(image(face("dark", "none"), light), { words: false }).rgb;
   for (const shade of ["light", "standard", "deep"] as const) {
-    assert.deepEqual(drawCardImage(image(face("dark", shade), light), { words: false }).rgb, inkWithoutShade, shade);
+    assertSameBytes(drawCardImage(image(face("dark", shade), light), { words: false }).rgb, inkWithoutShade, shade);
   }
   // The words: white on a face of white words, with the mark of REVERSED_MARK; ink on one of ink words, with the page's mark.
   const written = drawCardImage(image(face("light", "standard"), dark));

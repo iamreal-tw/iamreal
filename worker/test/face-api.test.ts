@@ -14,6 +14,7 @@ import { DARK, darkPicture, lightPicture } from "./face-pictures.ts";
 import { type TestWorker, startWorker } from "./harness.ts";
 import { CARD_A, CARD_B, cardStarting, cardVersion, pagesWorld, r } from "./pages.ts";
 import { readPng } from "./png.ts";
+import { assertSameBytes } from "./same-bytes.ts";
 
 let worker: TestWorker;
 let dark: Uint8Array;
@@ -147,7 +148,7 @@ describe("a preview of a card with a face", () => {
     const image = readPng(png);
     assert.deepEqual([image.width, image.height], [1200, 630]);
     // A second time, the same image.
-    assert.ok(Buffer.from(await (await post("/api/v1/face-preview", { short_id: CARD_A, face: "black-bear" })).arrayBuffer()).equals(Buffer.from(png)));
+    assertSameBytes(await (await post("/api/v1/face-preview", { short_id: CARD_A, face: "black-bear" })).arrayBuffer(), png);
     // Nothing changed: the page, and the address of its link preview.
     assert.equal(await (await worker.fetch(`/p/${CARD_A}`)).text(), page);
     const old = await worker.fetch(`/p/${CARD_A}/card.png?v=${usual}`);
@@ -157,7 +158,7 @@ describe("a preview of a card with a face", () => {
     try {
       const chosen = await worker.fetch(`/p/${CARD_A}/card.png?v=${versionOf("black-bear", "alice", "2026-11-06", 1)}`);
       assert.equal(chosen.status, 200);
-      assert.ok(readPng(new Uint8Array(await chosen.arrayBuffer())).rgb.equals(image.rgb), "the preview is the link preview with that face");
+      assertSameBytes(readPng(new Uint8Array(await chosen.arrayBuffer())).rgb, image.rgb, "the preview is the link preview with that face");
     } finally {
       await worker.faces.choose(SCOPED_A, null);
     }
@@ -242,12 +243,12 @@ describe("the image of a card", () => {
     const pixels = readPng(new Uint8Array(await res.arrayBuffer())).rgb;
     const link = await worker.fetch(`/p/${CARD_A}/card.png?v=${cardVersion("alice", "2026-11-06", 1)}`);
     assert.equal(link.status, 200);
-    assert.ok(pixels.equals(readPng(new Uint8Array(await link.arrayBuffer())).rgb));
+    assertSameBytes(readPng(new Uint8Array(await link.arrayBuffer())).rgb, pixels);
     await worker.faces.choose(SCOPED_A, "black-bear");
     try {
       const chosen = readPng(new Uint8Array(await (await post("/api/v1/card-image", { short_id: CARD_A, ordinal: 1 })).arrayBuffer()));
       const preview = readPng(new Uint8Array(await (await post("/api/v1/face-preview", { short_id: CARD_A, face: "black-bear" })).arrayBuffer()));
-      assert.ok(chosen.rgb.equals(preview.rgb), "the face it chose");
+      assertSameBytes(chosen.rgb, preview.rgb, "the face it chose");
     } finally {
       await worker.faces.choose(SCOPED_A, null);
     }

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -394,5 +395,24 @@ func TestOffsiteMissingCurrentPartCannotShortenSnapshot(t *testing.T) {
 	f.run(t, s, 25, 1)
 	if !bytes.Equal(before, s.files[snapshotKey]) {
 		t.Fatal("lost committed records")
+	}
+}
+
+func TestOffsiteWaitSkipsRecordFiles(t *testing.T) {
+	f, s := newPublicationFixture(t), snapshotTestStore()
+	f.wait(t)
+	claimed := f.fp
+	var err error
+	if claimed.Date, err = verifier.ParseDate("2026-11-25"); err != nil {
+		t.Fatal(err)
+	}
+	claimed.Count, claimed.Fingerprint = claimedCount, strings.Repeat("0f", 32)
+	f.publish(t, append(f.prefix(t, 1), claimed.line()...), f.prefix(t, 1))
+	writeTestFile(t, f.dir, ownerSettingsFile, []byte("{\"platform\":\"threads\",\"username\":\"alice\",\"only\":null,\"date\":\"2026-11-24\"}\n"))
+	var report string
+	used := allocated(func() { report = f.run(t, s, 26, exitAllValid) })
+	if used > claimedCountBudget || !strings.Contains(report, "waiting for independent fingerprints: 1 uploaded; verified "+ownerSettingsPrefix+"2026-11-26.jsonl") ||
+		!slices.Equal(s.puts, []string{ownerSettingsPrefix + "2026-11-26.jsonl"}) || slices.Contains(s.reads, snapshotTestPart) {
+		t.Fatalf("%d bytes allocated, writes %v, reads %v: %s", used, s.puts, s.reads, report)
 	}
 }

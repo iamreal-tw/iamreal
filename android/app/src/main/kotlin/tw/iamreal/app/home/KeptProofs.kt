@@ -271,7 +271,13 @@ class KeptProofs(private val storage: KeptStorage, private val pages: CardPages)
     @Synchronized
     fun hideAfterCardState(shortId: String, switchesLeft: Int): Boolean {
         val p = kept ?: return true
-        if (p.shortId != shortId || p.redacted && !cleanupPending) return true
+        if (p.shortId != shortId) return true
+        if (p.redacted && !cleanupPending) {
+            // Already hidden and cleaned: only the changes left are new (#1301). Not written, the phone keeps the count
+            // it had; the server refuses a change that is not left anyway.
+            if (p.switchesLeft != switchesLeft) write(p.copy(switchesLeft = switchesLeft), null)
+            return true
+        }
         val card = Card(null, p.ordinal ?: 0, p.lastCardProof, null, null, ProofDisplay.REDACTED, null, switchesLeft)
         return hide(p, card, ++displayRequests) == Refreshed.KEPT
     }

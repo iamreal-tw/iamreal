@@ -10,6 +10,7 @@ import { drawn } from "./feedback-workspace.ts";
 import { startWorker } from "./harness.ts";
 import { patrol } from "./patrol-cases.ts";
 import { START } from "./records.ts";
+import { assertSameBytes } from "./same-bytes.ts";
 
 const origin = `https://${ADMIN.host}`;
 const path = "/admin/patrol";
@@ -108,7 +109,7 @@ test("a failed check cannot stop publication; a maintainer can inspect and resol
   const version = /name="version" value="([^"]+)"/.exec(page)![1]!;
   const body = `code=bear&version=${version}&result=dismissed`;
   const url = `${path}/image?code=bear&version=${version}`;
-  assert.deepEqual(new Uint8Array(await (await admin(url)).arrayBuffer()), picture);
+  assertSameBytes(await (await admin(url)).arrayBuffer(), picture);
   assert.equal((await admin(path, body, ai)).status, 403);
   await worker.setClock(new Date(next.getTime() + 86_400_000));
   const saved = await admin(path, body);

@@ -174,6 +174,7 @@ export type RebuildStatus = "running" | "swapped" | "refused";
 /** What is known of the last rebuild: `rebuildProgress`. */
 export interface RebuildProgress {
   readonly token: string;
+  /** For one that swapped from the bucket: the dated files it found without a fingerprint line for their date, less those whose date has one in the bucket now. */
   readonly unmatchedFiles?: { key: string; date: string }[];
   readonly status: RebuildStatus;
   /** The number of records applied so far; for one that ended, how far it came. */
@@ -216,7 +217,8 @@ export function rebuildProgress(sql: SqlStorage): RebuildProgress | null {
   const row = stateRow(sql);
   if (row === null) return null;
   if (row.status !== "running" && row.status !== "swapped" && row.status !== "refused") throw new Error("rebuild_state: a status that is none");
-  const files = row.status === "swapped" ? sql.exec<{ key: string; date: string }>("SELECT key, date FROM unmatched_snapshots ORDER BY key").toArray() : [];
+  // Checked against the fingerprint file as it is now: a date published since the swap, in the alarm round that swapped or a later one, has its line.
+  const files = row.status === "swapped" ? sql.exec<{ key: string; date: string }>("SELECT key, date FROM unmatched_snapshots WHERE date NOT IN (SELECT date FROM published WHERE in_bucket = 1) ORDER BY key").toArray() : [];
   return { token: row.token, status: row.status, records: row.records, reason: row.reason, ...(files.length ? { unmatchedFiles: files } : {}) };
 }
 
@@ -535,6 +537,7 @@ function swap(sql: SqlStorage, source: string, count: number, fingerprint: strin
   sql.exec(`INSERT INTO challenges (challenge, issued_ms, submissions, accepted) SELECT challenge, ?, 1, 1 FROM ${STAGE}challenges`, time);
   sql.exec("DELETE FROM redaction_lines");
   sql.exec(`INSERT INTO redaction_lines SELECT * FROM ${STAGE}redactions`);
+  sql.exec("DELETE FROM redaction_shards");
   if (source === "bucket") {
     sql.exec(`INSERT INTO records (seq, line, record_hash, fingerprint) SELECT seq, line, record_hash, fingerprint FROM ${STAGE}records`);
     sql.exec(`INSERT INTO full_files (records_before, fingerprint_after, file_sha256) SELECT records_before, fingerprint_after, file_sha256 FROM ${STAGE}full_files`);
