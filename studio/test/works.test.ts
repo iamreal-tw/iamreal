@@ -1109,6 +1109,8 @@ describe("submitting a work", () => {
     assert.ok((await (await review("/admin/works")).text()).includes("現在沒有等待審核的作品。"));
     assert.ok((await (await get("/", alice)).text()).includes("右上角的花太密。…"));
     assert.ok((await (await get(path, alice)).text()).includes(`<p class="reason">${why.replace("<b>", "&lt;b&gt;")}</p>`), "with its line breaks, as text");
+    assert.ok((await (await get(`/?state=draft&submitted=${id}`, alice)).text()).includes(notice!.replace("海棠花玻璃・夜晚", "百合")),
+      "the work remains targeted if review finishes before the designer lands on the wall");
 
     // It can be changed again, and is submitted with the box ticked again.
     await studio.setClock(new Date(START.getTime() + 3_600_000));

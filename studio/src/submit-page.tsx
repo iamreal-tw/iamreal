@@ -104,6 +104,7 @@ export async function submitPage(setting: StudioSetting, work: Work, problem: Wo
   publication = null, owner = null, topics = null, typed,
 }: { publication?: PublicationTerms | null; owner?: string | null; topics?: Topics; typed?: WorkFields } = {}): Promise<string> {
   const publish = !!publication;
+  const returned = hasReturn(work);
   const title = submissionTitle(work, publish);
   const { canSubmit, note } = submissionControls(work, topics, !!typed, publish);
   const card = proofCard(checkWords(owner ?? CHECK_ACCOUNTS[0]), { face: faceOf(typed ?? work), picturePath: `/works/${work.id}/copy.png?picture=${work.pictureVersion}`, heading: "h2" });
@@ -118,12 +119,12 @@ export async function submitPage(setting: StudioSetting, work: Work, problem: Wo
       <SaveStatus problem={typed && problem ? WORK_PROBLEMS[problem] : null} failed={WORK_PROBLEMS.save_failed} />
     </header>
     <div className="submission">
-      {raw(PHONE_NOTE)}
-      <div className="desktop-only">
+      {returned ? null : raw(PHONE_NOTE)}
+      <div className={returned ? undefined : "desktop-only"}>
         {changed ? <p className="problem" role="alert">請核對已儲存的作品資料和署名，再重新勾選兩個確認框。</p> : raw(problemOf(setting, typed ? null : problem))}
-        {hasReturn(work) ? <section className="work-return"><h2>退回理由</h2>{raw(returnedReason(work))}</section> : null}
+        {returned ? <section className="work-return"><h2>退回理由</h2>{raw(returnedReason(work))}</section> : null}
         <div className="work-details">
-          <figure>
+          <figure className="desktop-only">
             {raw(markedPreview(card, "live-card"))}
             <figcaption>{owner ? `署名：@${owner}` : null}</figcaption>
             <p className="note">卡上的帳號、「第 N 張」和日期都是例子。</p>

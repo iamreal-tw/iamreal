@@ -142,7 +142,9 @@ const uploadForm = (setting: StudioSetting, full: boolean, batch = false): Promi
 
 /** The compact list in the editor. */
 async function workList(setting: StudioSetting, works: readonly Work[], problem: WorkProblem | null, selected: string, statuses: ReadonlyMap<string, WallStatus> = new Map()): Promise<Html> {
-  const [listed, others] = [works.filter((w) => w.state === "listed"), works.filter((w) => w.state !== "listed")];
+  const wasListed = (work: Work) => work.state === "listed" ||
+    ["listed", "unlisted", "banned"].some(state => statuses.get(work.id) === state);
+  const [listed, others] = [works.filter(wasListed), works.filter(work => !wasListed(work))];
   const full = !hasNewPictureForm(works);
   const withdraws = new Map(await Promise.all(works.filter((w) => w.state === "in_review" && w.id !== selected)
     .map(async (w) => [w.id, await fromReact(createElement(Withdraw, { work: w }))] as const)));
@@ -155,7 +157,7 @@ ${withdraws.get(w.id) ?? new Html("")}</li>`)}
   const library = html`
 <section id="works">
 <h2>你的作品</h2>
-${selected && others.some((work) => work.id === selected && work.state === "approved") ? "" : html`<p>還沒上架的作品：${others.length} 件，最多 ${WORKS_MOST} 件。</p>`}
+${works.some((work) => work.id === selected && work.state === "approved") ? "" : html`<p>還沒上架的作品：${notYetListedCount(works)} 件，最多 ${WORKS_MOST} 件。</p>`}
 ${others.length === 0 ? new Html("") : list(others)}
 </section>
 ${([
@@ -193,7 +195,7 @@ export const wallAddress = (value: string | null): string => "/" + wallQuery(val
 
 export function wallState(work: Work, status: WallStatus | undefined): Filter | "unknown" {
   if (work.state === "publishing") return "unknown";
-  return status === "banned" ? "unlisted" : status ?? (work.state === "listed" ? "unknown" : work.state);
+  return status === "banned" ? "unlisted" : status ?? (work.state === "listed" || work.state === "approved" ? "unknown" : work.state);
 }
 
 export const notYetListedCount = (works: readonly Work[]): number => works.filter(work => work.state !== "listed").length;
@@ -424,7 +426,7 @@ export async function workPage(
     const editableTopics = selfUnlist ? listedTopics(listing) : null;
     return listedWorkPage(setting, { ...work, listed }, {
       offering: work.listed && state === "listed" && listing?.result === "written" ? listing.offering : undefined,
-      active: state === "listed", proofs, designer, owner: previewAccount, query: wallQuery(wallFilter),
+      active: state === "listed", kept: work.listed !== null, proofs, designer, owner: previewAccount, query: wallQuery(wallFilter),
       returnAddress: wallAddress(wallFilter === state ? wallFilter : null),
       latest: current?.state === "listed" && Date.parse(current.at) !== listed.at ? current.at : undefined,
       result: listing?.result === "written" ? listingResult(listing, state === "unlisted" || state === "banned" ? setting : undefined) : html``,

@@ -23,6 +23,8 @@ type ListedWork = Work & { listed: NonNullable<Work["listed"]> };
 
 interface Details {
   active: boolean;
+  /** The studio has recorded the receipt, so usage and management are available. */
+  kept: boolean;
   latest?: string;
   proofs?: readonly FaceProof[] | null;
   /** Whether other card holders may choose the face, as the back end said; absent when it did not. */
@@ -82,9 +84,9 @@ function publicDetails(setting: StudioSetting, work: ListedWork, details: Detail
   const addresses = addressesOf(setting, work.listed);
   const date = minuteOf(details.latest ? Date.parse(details.latest) : work.listed.at).slice(0, 10);
   return html`<p class="note">這件作品已經在 ${date} 上架。</p>
-${proofUses(addresses.site, details.proofs ?? null)}
+${details.kept ? html`${proofUses(addresses.site, details.proofs ?? null)}
 <p class="note">只計入目前選用這張卡面且帳號仍公開顯示的島民證明。</p>
-${offering(work, details)}
+${offering(work, details)}` : ""}
 `;
 }
 

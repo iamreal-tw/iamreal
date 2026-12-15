@@ -441,7 +441,7 @@ function WorkBench({ work, editable, pieces }: { work: Work; editable: boolean; 
       </> : null}
     </header>
     <div className={`workspace${editable ? " canvas" : " readonly-work"}`}>
-      {editable ? PHONE_NOTE : <aside className="work-list">{list ? raw(list) : null}</aside>}
+      {editable ? returned ? null : PHONE_NOTE : <aside className="work-list">{list ? raw(list) : null}</aside>}
       <div className={`work-preview${editable ? " desktop-only" : ""}`}>
         {editable ? <div id="picture-feedback">
           <p className="note" id="picture-drop-hint" hidden>放開即可換圖。</p>
@@ -461,6 +461,7 @@ function WorkBench({ work, editable, pieces }: { work: Work; editable: boolean; 
             {returnedForContrast ? <><a href="#work-appearance">調整字的顏色和漸層</a>{" · "}</> : null}
             <a href="#work-picture">換圖</a>
           </p>
+          <div className="phone-only"><a href={`/works/${work.id}/submit?revision=${work.revision}`}>填寫投稿資料</a></div>
           {work.state === "returned" ? <p>修改之後，可以再次送審。</p> : null}
         </section> : null}
         {raw(problem)}

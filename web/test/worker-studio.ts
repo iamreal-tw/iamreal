@@ -1064,11 +1064,18 @@ async function readyForReview({ page, out, choose }: Workspace) {
   return page.eval<string>("location.pathname");
 }
 
-async function submit(ctx: Workspace, work: string, first = false) {
+async function submit(ctx: Workspace, work: string, first = false, onPhone = false) {
   const { browser, page, both, baseline } = ctx;
-  await loads(page, () => page.click("#work-submit button"));
+  const entry = onPhone ? ".work-return .phone-only a" : "#work-submit button";
+  await loads(page, () => page.click(entry));
   must((await page.text("h1")) === "送審：百合" && (await page.text(".terms")).length > 0, "the page that submits a work opens, with the terms on it", await page.text("body"));
   check(await page.eval<boolean>("document.querySelector('#name').value === '百合' && document.querySelector('input[name=subject][value=plants]').checked"), "the saved name and topic are filled in");
+  if (onPhone) {
+    const revision = await workRevision(page);
+    await page.click('input[name="subject"][value="taiwan"]');
+    await waitForWorkSave(page, revision, "the new category saves on a phone");
+    check(await ctx.sideways() === 0, "phone: the submission form fits the viewport");
+  }
   if (first) {
     await baseline("submission", { focus: "#name" });
     await both("submit");
@@ -1112,7 +1119,7 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
   // The designer can withdraw on a phone and then submit the same work again.
   await width(PHONE);
   await page.goto(`${ORIGIN}${work}`);
-  const [designer, submittedOn] = block("studio.md", "送審後的唯讀資料");
+  const [designer, submittedOn] = block("studio.md", "唯讀投稿資料");
   const details = await page.text(".work-settings");
   check(await visible(".work-preview .previews") && [designer!, "@alice", submittedOn!, "2026-12-05", "植物"].every(part => details.includes(part)) &&
     !await visible("#work-editor") && await ctx.sideways() === 0,
@@ -1202,8 +1209,8 @@ async function review(ctx: Workspace, reviewer: StudioBrowser["page"], work: str
   check(await page.eval<boolean>(`document.querySelector("#work-guidelines-drawer").getBoundingClientRect().width === innerWidth`), "phone: the drawer fits the viewport");
   await page.click("#work-guidelines-drawer button");
   await page.waitForFocus(citation);
+  await submit(ctx, work, false, true);
   await width(DESKTOP);
-  await submit(ctx, work);
   await reviewer.goto(`${ORIGIN}/admin${work}`);
   // The back end (its stand-in: studio/test/listing.test.ts asks the real one) gives no answer the first time; the maintainer asks again from the list (#771).
   await studio.mails();

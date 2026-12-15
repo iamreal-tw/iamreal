@@ -192,7 +192,9 @@ test("the wall, filters, empty states and delete confirmation follow the copy fi
   const [label, ...filters] = block(COPY, section, 4);
   const states = ["draft", "in_review", "returned", "approved", "listed", "listed", "listed"] as const;
   const works = states.map((state, i) => work({ ...(state === "listed" ? LISTED_WORK : {}), state, id: String(i).repeat(32) }));
-  const all = await deskPage(SETTING, ALICE, works, null, new Map<string, WallStatus>([[works[4]!.id, "listed"], [works[5]!.id, "unlisted"], [works[6]!.id, "unknown"]]));
+  const all = await deskPage(SETTING, ALICE, works, null, new Map<string, WallStatus>([
+    [works[3]!.id, "approved"], [works[4]!.id, "listed"], [works[5]!.id, "unlisted"], [works[6]!.id, "unknown"],
+  ]));
   const nav = all.split(`aria-label="${label}"`)[1]!.split("</nav>")[0]!;
   assert.deepEqual([...nav.matchAll(/>([^<]+) <span /g)].map(m => m[1]), filters);
   assert.ok(!nav.includes("state=unknown") && all.includes(block("studio-publish.md", "發布結果")[1]!));
@@ -355,7 +357,7 @@ test("what the list and the page of a work say of its state is the copy file's",
   }
   const said = (n: number): string => shown(block(COPY, "一件作品", n));
   const inReviewPage = await workPage(SETTING, inReview, null, { topics: originalTopics, previewAccount: "alice" });
-  for (const label of block(COPY, "送審後的唯讀資料")) assert.ok(inReviewPage.includes(`<dt>${label}</dt>`));
+  for (const label of block(COPY, "唯讀投稿資料")) assert.ok(inReviewPage.includes(`<dt>${label}</dt>`));
   assert.ok(inReviewPage.includes(shown(block(COPY, "唯讀作品"))));
   const approvedPage = await workPage(SETTING, approved, null, { topics: originalTopics });
   assert.ok(textOf(inReviewPage).includes(said(4)) && textOf(inReviewPage).includes(said(7)));

@@ -539,7 +539,8 @@ main.desk {
 .work-toolbar h1 { font-size: 18px; }
 .listed-share { display: flex; gap: 8px 12px; flex-wrap: wrap; align-items: center; }
 .listed-share [hidden] { display: none; }
-.listed-share #face-page a { font-weight: 700; }
+.listed-share #face-page a { display: inline-flex; align-items: center; font-weight: 700; }
+.listed-share :is(#face-page a, #copy-face) { min-height: var(--min-target); min-width: var(--min-target); }
 .listed-share input { width: min(340px, 100%); }
 .work-saving { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; max-width: 280px; }
 .work-saving .note { width: 100%; }
@@ -1194,6 +1195,8 @@ main:where(:not(.desk)):has(> .account-flow) > h1 { font-size: 24px; }
   .studio-workspace { --button-height: var(--min-target); padding: 0; }
   .studio-workspace a { display: inline-flex; align-items: center; min-height: var(--min-target); min-width: var(--min-target); }
   .work-toolbar { padding: 12px 16px; }
+  .submission { padding: 16px var(--gutter-phone) 48px; }
+  .submission .work-details { grid-template-columns: minmax(0, 1fr); }
   :is(.readonly-work, .listed-work) .work-list { display: none; }
   .listed-work .work-preview { background: var(--bg); }
   .work-settings:has(.work-return) { grid-row: 1; padding-bottom: 0; }

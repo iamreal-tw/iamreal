@@ -169,6 +169,10 @@ await withStudio("worker-studio-publish", async ctx => {
   await width(PHONE);
   assert.equal(await ctx.sideways(), 0);
   assert.ok(await ctx.visible("#face-page a") && await ctx.visible("#copy-face") && await ctx.visible("#topics"));
+  assert.ok(await page.eval(`["#face-page a", "#copy-face"].every(selector => {
+    const box = document.querySelector(selector).getBoundingClientRect();
+    return box.width >= 44 && box.height >= 44;
+  })`));
   const publicFace = await page.eval<string>("document.querySelector('#face-page a').href");
   // A blocked clipboard leaves the same link selected for manual copying.
   await page.eval(`Object.defineProperty(navigator, "clipboard", { value: {
@@ -194,7 +198,6 @@ await withStudio("worker-studio-publish", async ctx => {
   const offered = await studio.askedOfBackEnd();
   assert.deepEqual(offered.map(c => [c.method, c.action, c.version]), [["offer", "stop", 1], ["offer", "resume", 2]]);
 
-  await width(1440);
   const detail = (await ctx.here()).split(/[?#]/)[0]! + "?state=listed";
   await page.goto(detail);
   // A designer cannot rename a listed work (#1689).

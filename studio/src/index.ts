@@ -178,15 +178,17 @@ function wallStatus(status: ListingStatus): WallStatus {
   return status.result === "not_written" ? "approved" : "unknown";
 }
 
-/** Read in batches so a long portfolio does not open all its RPCs at once. */
+/** Bound concurrent RPCs. Checking an approval also reassembles and hashes the original PNG. */
 async function listingStatuses(env: Env, works: readonly Work[], token: string, selected?: { id: string; status: ListingStatus }) {
-  const relevant = works.filter(work => work.state === "approved" || work.state === "listed");
+  const listed = works.filter(work => work.state === "listed");
   const statuses = new Map<string, WallStatus>();
-  for (let i = 0; i < relevant.length; i += 4) {
-    await Promise.all(relevant.slice(i, i + 4).map(async ({ id }) => {
-      const status = selected?.id === id ? selected.status : await listingStatus(env, id, { token, time: now().getTime() });
-      statuses.set(id, wallStatus(status));
-    }));
+  const check = async ({ id }: Work) => {
+    const status = selected?.id === id ? selected.status : await listingStatus(env, id, { token, time: now().getTime() });
+    statuses.set(id, wallStatus(status));
+  };
+  for (const work of works.filter(work => work.state === "approved")) await check(work);
+  for (let i = 0; i < listed.length; i += 4) {
+    await Promise.all(listed.slice(i, i + 4).map(check));
   }
   return statuses;
 }
@@ -198,7 +200,10 @@ async function showDesk({ env, setting, request }: Asked, { token, account }: De
   const status = problem === null ? 200 : statusOf(problem);
   const query = new URL(request.url).searchParams;
   const [statuses, order] = await Promise.all([listingStatuses(env, works, token), readOrder(env, designerOf(account))]);
-  const body = await deskPage(setting, account, works, problem, statuses, query.get("state"), order === null ? null : order.some((f) => f.shown), query.get("submitted"));
+  const body = await deskPage(setting, account, works, problem, statuses, query.get("state"), {
+    shown: order === null ? null : order.some((face) => face.shown),
+    submittedId: query.get("submitted"),
+  });
   return answer(status, { ...(hasNewPictureForm(works) ? EDITOR_HEADERS : COPY_HEADERS), "Content-Type": "text/html; charset=utf-8" }, body);
 }
 
@@ -275,7 +280,7 @@ async function showWork(
   }
   let listing = initial;
   let proofs: readonly FaceProof[] | null = null;
-  if (initial?.result === "written" && initial.current.state === "listed") {
+  if (work.listed && initial?.result === "written" && initial.current.state === "listed") {
     const usage = await listedProofs(asked.env, initial.first.code);
     // The work may have been taken down between reads.
     if (usage.listedAt !== undefined && usage.listedAt !== initial.current.at) {

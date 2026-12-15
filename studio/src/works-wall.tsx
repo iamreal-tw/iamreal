@@ -89,9 +89,7 @@ export async function deskPage(
   problem: WorkProblem | null = null,
   statuses: ReadonlyMap<string, WallStatus> = new Map(),
   state: string | null = null,
-  /** Whether the designer's public page shows a work (#1698), as the back end's order says; null if that was not read. */
-  shown: boolean | null = null,
-  submittedId: string | null = null,
+  { shown = null, submittedId = null }: { shown?: boolean | null; submittedId?: string | null } = {},
 ): Promise<string> {
   const filter = filterOf(state);
   const byState = new Map<Filter | "unknown", Work[]>();
@@ -99,7 +97,7 @@ export async function deskPage(
     const key = wallState(work, statuses.get(work.id));
     byState.set(key, [...byState.get(key) ?? [], work]);
   }
-  const submitted = works.find(work => work.id === submittedId && work.state === "in_review");
+  const submitted = works.find(work => work.id === submittedId && work.submitted !== null);
   const matches = (work: Work) => filter === "all" || work === submitted || wallState(work, statuses.get(work.id)) === filter;
   const visible = works.filter(matches);
   const omitted = works.filter(work => !matches(work));
