@@ -757,12 +757,163 @@ try {
   await page.clickButton(categoryCopy[8]!);
   check((await page.text(".category-edit")).includes(categoryCopy[10]!) && (await page.text(".category-edit")).includes("more-6") &&
     await page.eval('document.querySelector(".category-edit [data-slot=button]").disabled'), "removal names the listed card and requires moving it out first");
+
+  // The settings confirmed apart from the draft (#1550): each is checked, sent, told where it was asked, and sent again
+  // after a lost answer; the draft is neither sent nor dropped, and saving or discarding it later undoes none of them.
   const [openTopic, closeTopic] = block("studio-topics.md", "分類和排列");
-  const topicButton = '.category-controls form[action$="/submissions"] button';
-  check(await page.text(topicButton) === openTopic, "new categories start closed for submissions");
-  await loads(page, () => page.click(topicButton));
-  await page.waitFor('document.querySelector(".placements h2")?.textContent === "候鳥"', "the submission setting returns to its category", 5000);
-  check(await page.text(topicButton) === closeTopic, "submission setting keeps the selected category and changes the action label");
+  const [, apartNote, cancelLabel, retryLabel] = block("admin.md", "投稿開關、預設卡面與系列");
+  const topicCopy = block("admin.md", "投稿開關、預設卡面與系列", 1);
+  const defaultCopy = block("admin.md", "投稿開關、預設卡面與系列", 2);
+  const seriesCopy = block("admin.md", "投稿開關、預設卡面與系列", 3);
+  const topicButton = "#topic-switch";
+  const told = (line: string) => page.waitFor(`[...document.querySelectorAll(".setting-told")].some(e => e.innerText.includes(${JSON.stringify(line)}) && e.contains(document.activeElement))`, line, 5000);
+  const focused = (what: string, on: string) => page.waitFor(on, what, 5000);
+  const birdsOpen = async () => ((await (await worker.fetch("/__test/faces/topics")).json()) as { code: string }[]).some((t) => t.code === "birds");
+  const blocked = (path: string) => page.send("Network.setBlockedURLs", { urls: [`${settingsUrl}/${path}`] });
+  const unblocked = () => page.send("Network.setBlockedURLs", { urls: [] });
+  const settingScreens = async (state: string, selector: string) => {
+    for (const w of [1440, 390]) {
+      await width(w);
+      await page.eval(`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({ block: "center" })`);
+      check(await sideways() === 0, `${state} at ${w} fits the viewport`);
+      await shot(`arrange-${state}-${w}.png`);
+    }
+    await width(1440);
+  };
+  const renameDraft = async (name: string) => {
+    await page.click(renameCategory);
+    await page.waitFor('document.activeElement.name === "name"', "category rename receives focus", 5000);
+    await page.eval("document.activeElement.select()");
+    await page.send("Input.insertText", { text: name });
+    await keyPress("Enter", 13);
+    await page.waitFor(`document.querySelector(".placements h2").textContent === ${JSON.stringify(name)}`, "category draft rename", 5000);
+    // The editor moves the keyboard to the renamed category on the next frame: wait for it before pressing anything else.
+    await page.waitFor('document.activeElement.dataset.group === "birds"', "focus returns to the renamed category", 5000);
+  };
+  // A category of the draft only has no switch.
+  await page.clickButton(categoryCopy[0]!);
+  await page.waitFor('document.activeElement.name === "code"', "new category code receives focus", 5000);
+  await page.type('.category-edit [name="code"]', "fish");
+  await page.type('.category-edit [name="name"]', "魚類");
+  await clickAndWaitForScroll('.category-edit button[type="submit"]');
+  check(await page.text(".topic-switch") === topicCopy[2] && !await page.eval(`!!document.querySelector("${topicButton}")`), "an unsaved category cannot be opened");
+  await group("official");
+  check(await page.text(".topic-switch") === topicCopy[3], "the official category is never a topic");
+  await group("birds");
+  await renameDraft("候鳥類");
+  check(await page.text(".topic-switch p") === topicCopy[1] && await page.text(topicButton) === openTopic, "new categories start closed for submissions");
+  // Cancelled: nothing is sent, and the keyboard is back on the switch.
+  await page.click(topicButton);
+  await focused("cancel has focus first", `document.activeElement.textContent === ${JSON.stringify(cancelLabel)}`);
+  const asking = await page.text(".setting-check");
+  check(asking.includes(topicCopy[4]!.replace("{分類名稱}", "候鳥")) && asking.includes(topicCopy[6]!), "the check names the saved category and says the draft's name is not shown yet", asking);
+  await settingScreens("topic-check", ".topic-switch");
+  await keyPress("Enter", 13);
+  await focused("cancel returns to the switch", `document.activeElement.id === "topic-switch"`);
+  check(!await birdsOpen(), "cancelling leaves the topic closed");
+  // A lost answer: told so, and sent again.
+  await page.click(topicButton);
+  await blocked("category/submissions");
+  await page.clickButton(topicCopy[7]!);
+  await told(topicCopy[12]!);
+  check(!await birdsOpen() && await dirtyWarning(), "a failure keeps the topic and the draft as they were");
+  await unblocked();
+  await page.clickButton(retryLabel!);
+  await told(topicCopy[9]!.replace("{分類名稱}", "候鳥"));
+  check(await birdsOpen() && await page.text(topicButton) === closeTopic, "sent again, the topic is open and the switch says so");
+  check(await dirtyWarning() && await page.text(".placements h2") === "候鳥類", "opening a topic keeps the draft unsent");
+  await settingScreens("topic-done", ".topic-switch");
+  await page.click("#save");
+  await waitMessage(messages[8]!);
+  check(await birdsOpen() && (await worker.faces.now()).categories.some((c) => c.code === "birds" && c.name === "候鳥類") &&
+    (await worker.faces.now()).categories.some((c) => c.code === "fish"), "saving the draft afterwards asks nothing and keeps the topic open");
+  // Closed while the draft is not saved: the faces stay listed and in it, and discarding the draft does not reopen it.
+  await renameDraft("候鳥");
+  await page.click(topicButton);
+  const closing = await page.text(".setting-check");
+  check(closing.includes(topicCopy[5]!.replace("{分類名稱}", "候鳥類").replace("{張數}", "1")) && closing.includes(topicCopy[13]!), "closing says the listed faces stay and works in review choose again");
+  await page.clickButton(topicCopy[8]!);
+  await told(topicCopy[10]!.replace("{分類名稱}", "候鳥類"));
+  check(!await birdsOpen() && await dirtyWarning(), "a topic is closed while the draft waits");
+  await clickAndWaitForScroll("#discard");
+  check(!await birdsOpen() && await page.text(topicButton) === openTopic && (await worker.faces.now()).faces.find((f) => f.code === "more-6")?.unlistedAt === null,
+    "discarding the draft does not reopen the topic, and its face stays listed");
+
+  // The default face and the series, beside the draft (a draft that differs from what is saved: 候鳥類 is).
+  await renameDraft("候鳥");
+  const firstDefault = (await worker.faces.now()).defaultFace;
+  const chosen = (await worker.faces.now()).faces.find((f) => f.code === "more-5")!.name;
+  await page.click("#other-settings summary");
+  check((await page.text("#other-settings")).includes(apartNote!), "the settings say they leave the draft as it is");
+  await page.clickButton(defaultCopy[5]!);
+  await page.click('input[name="default-face"][value="more-5"]');
+  const defaultCheck = await page.text(".default-pick");
+  check(defaultCheck.includes(defaultCopy[7]!.replace("{卡面名稱}", chosen)) && defaultCheck.includes(defaultCopy[14]!) && defaultCheck.includes(defaultCopy[15]!),
+    "the check says which proofs change, that the home page's card does too, and the cache");
+  await settingScreens("default-check", ".default-pick");
+  await blocked("default");
+  await page.click("#confirm-default");
+  await told(defaultCopy[13]!);
+  check((await worker.faces.now()).defaultFace === firstDefault, "a failure keeps the default face");
+  await unblocked();
+  await page.clickButton(retryLabel!);
+  await told(defaultCopy[10]!.replace("{卡面名稱}", chosen));
+  check((await worker.faces.now()).defaultFace === "more-5" && await dirtyWarning(), "the default face is changed and the draft waits");
+  check((await page.text("#default")).includes(defaultCopy[2]!.replace("{卡面名稱}", chosen)), "the section shows the new default");
+  await page.clickButton(defaultCopy[5]!);
+  await page.click('input[name="default-face"][value=""]');
+  await page.clickButton(cancelLabel!);
+  await focused("cancel returns to the default's button", `document.activeElement.textContent === ${JSON.stringify(defaultCopy[5])}`);
+  check((await worker.faces.now()).defaultFace === "more-5", "cancelling keeps the default face");
+
+  await page.clickButton(seriesCopy[4]!);
+  await page.clickButton(cancelLabel!);
+  await focused("cancel returns to the new series' button", `document.activeElement.textContent === ${JSON.stringify(seriesCopy[4])}`);
+  await page.clickButton(seriesCopy[4]!);
+  await focused("the new series' name has focus", 'document.activeElement.name === "name" && !!document.activeElement.closest(".series-edit")');
+  await page.send("Input.insertText", { text: "測試系列" });
+  // The public list file cannot be written: told so, and nothing is made.
+  await worker.faces.failWrites("before");
+  try {
+    await page.clickButton(seriesCopy[7]!);
+    await told(seriesCopy[13]!);
+  } finally {
+    await worker.faces.failWrites(false);
+  }
+  check((await page.text(".series-edit")).includes(seriesCopy[6]!), "the check says the name is public for good");
+  await settingScreens("series-check", ".series-edit");
+  await blocked("series");
+  await page.clickButton(seriesCopy[7]!);
+  await told(seriesCopy[14]!);
+  check(!(await worker.faces.now()).series.some((x) => x.name === "測試系列"), "a failure makes no series");
+  await unblocked();
+  await page.clickButton(retryLabel!);
+  await told(seriesCopy[9]!.replace("{系列名稱}", "測試系列"));
+  const testSeries = (await worker.faces.now()).series.find((x) => x.name === "測試系列");
+  must(testSeries !== undefined, "the series is made once it is sent again");
+  await page.click(`[data-series="${testSeries!.code}"] .series-name button`);
+  await focused("the series' name has focus", 'document.activeElement.name === "name"');
+  await page.eval("document.activeElement.select()");
+  await page.send("Input.insertText", { text: "測試系列二" });
+  await page.clickButton(seriesCopy[8]!);
+  await told(seriesCopy[10]!.replace("{系列名稱}", "測試系列二"));
+  // A name another series has is not sent: making it would give that one back, naming one so would make two of a name.
+  const seriesBefore = JSON.stringify((await worker.faces.now()).series);
+  await page.click(`[data-series="${testSeries!.code}"] .series-name button`);
+  await focused("the series' name has focus", 'document.activeElement.name === "name"');
+  await page.eval("document.activeElement.select()");
+  await page.send("Input.insertText", { text: "範例的系列" });
+  await page.clickButton(seriesCopy[8]!);
+  await told(seriesCopy[16]!);
+  check(JSON.stringify((await worker.faces.now()).series) === seriesBefore, "a name another series has changes nothing");
+  await page.clickButton(cancelLabel!);
+  await focused("cancel returns to the series' button", `document.activeElement.closest("[data-series]")?.dataset.series === ${JSON.stringify(testSeries!.code)}`);
+  check((await worker.faces.now()).series.find((x) => x.code === testSeries!.code)?.name === "測試系列二" && await dirtyWarning(), "the series is named again and the draft waits");
+  await settingScreens("settings-done", "#series");
+  await page.click("#save");
+  await waitMessage(messages[8]!);
+  check((await worker.faces.now()).defaultFace === "more-5" && (await worker.faces.now()).series.some((x) => x.name === "測試系列二"), "saving the draft keeps the default face and the series");
+  must(await worker.faces.setDefault(firstDefault) === "done", "the default face is put back");
 
   // A face whose category was taken away while it was banned is lifted into one that is chosen first.
   must((await worker.faces.addFaces("empty", ["third"])) === "done" && (await worker.faces.dropFace("sample", "third")) === "done" && (await worker.faces.ban("third")) === "done", "a face that is only in the category to be taken away is banned");
