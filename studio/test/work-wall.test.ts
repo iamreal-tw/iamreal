@@ -18,7 +18,7 @@ function work(n: number, state: Work["state"] = "draft"): Work {
 
 test("an empty wall offers templates and upload; the wall is one flat list and keeps every thumbnail even past twenty", async () => {
   const empty = await deskPage(setting, alice, []);
-  for (const entry of ["/account", "/guidelines", "face-template.psd", 'action="/works"']) assert.ok(empty.includes(entry));
+  for (const entry of ["/account", 'href="/trial"', 'href="/guidelines#template-downloads"', 'action="/works"']) assert.ok(empty.includes(entry), entry);
   assert.doesNotMatch(empty, /\/designers\//);
   const sidebar = empty.split('<aside class="desk-side">')[1]!.split("</aside>")[0]!;
   assert.match(sidebar, /<nav>[\s\S]*href="\/account"[^>]*>帳號設定<\/a>[\s\S]*<\/nav>/);

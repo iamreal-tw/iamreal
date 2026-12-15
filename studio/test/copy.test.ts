@@ -15,7 +15,6 @@ import { PROBLEMS, changeThreadsPage, codePage, contactNoticePage, loginPage, co
 import { CHECK_ACCOUNTS, WORD_BLOCKS } from "../../worker/src/face-check.ts";
 import type { Work } from "../src/work.ts";
 import { TERMS, TERMS_SHA256 } from "../src/terms.ts";
-import { TEMPLATE } from "../src/work-editor.tsx";
 import { type WallStatus, WORK_PROBLEMS, listingResult, savedPicture, savedSettings, workPage } from "../src/work-pages.ts";
 import { submitPage } from "../src/submit-page.tsx";
 import { deskPage } from "../src/works-wall.tsx";
@@ -400,7 +399,6 @@ test("only pages with work forms load the local editor script; work pages have n
     const others = [...page.matchAll(/\b(?:href|action)="([^"]*)"/g)].map((m) => m[1]!).filter((u) => !u.startsWith("/") && !u.startsWith("#"));
     assert.deepEqual(others, [
       ...(page.includes('id="upload-full-problem"') ? ["https://iamreal.tw/privacy"] : []),
-      ...(page.includes(`href="${TEMPLATE.psd}"`) ? [TEMPLATE.psd, TEMPLATE.all] : []),
       ...(page.includes("可以分享的連結") ? ["https://iamreal.tw/", `https://data.iamreal.tw/${LISTED_WORK.listed.picture}`, "https://iamreal.tw/faces/d-7k2q9fm4"] : []),
     ]);
   }

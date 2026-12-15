@@ -16,18 +16,16 @@ import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseDay } from "iamreal-protocol/date.ts";
-import { CARD, type CardWordsLayout, type MarkColours, REVERSED_MARK, TOKENS, glyph, layCardWords, lineOutlines, markShapes } from "../src/pages/card-image.ts";
+import { CARD, type CardWordsLayout, type MarkColours, type PlacedLine, REVERSED_MARK, TOKENS, glyph, layCardWords, lineOutlines, markShapes } from "../src/pages/card-image.ts";
 import { ISLAND_PATH, LOGO_DRAWING } from "../src/pages/layout.ts";
 import { SMALL_PART } from "../src/face-list.ts";
 import { DEFAULT_SHADE, SHADE_LEVELS, SHADE_SHAPE } from "../src/face-shade.ts";
 import { CARD_VIEW, type CardWords } from "../src/pages/proof-card.ts";
-import { type Colour, Layer, type Outline, colour, layerPng, roundedRect } from "../src/raster.ts";
+import { type Colour, Layer, type Outline, type Point, colour, layerPng, roundedRect } from "../src/raster.ts";
 import { type PsdGroup, type PsdLayer, psd } from "./psd.ts";
 
 export const TEMPLATE_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "design", "face-template");
 
-/** The physical card's corner radius, ISO/IEC 7810 ID-1, in millimetres. */
-const PHYSICAL_RADIUS_MM = 3.18;
 /** The resolution the template is drawn at. */
 export const DPI = 600;
 /** The template's canvas is the size a designer submits. */
@@ -112,14 +110,42 @@ const drawSmall: Draw = (layer) => {
   layer.fill([roundedRect(x, y, width, height, 0), [...roundedRect(x + w, y + w, width - 2 * w, height - 2 * w, 0)].reverse()], SMALL_LINE.colour);
 };
 
+/** Frame the area each text block occupies across both example accounts. */
+const drawTextBounds: Draw = (layer) => {
+  const blocks = new Map<PlacedLine["block"], Point[]>();
+  for (const account of Object.values(ACCOUNTS)) {
+    for (const line of layout(account).lines) {
+      const points = blocks.get(line.block) ?? [];
+      for (const outline of lineOutlines(line)) points.push(...outline);
+      blocks.set(line.block, points);
+    }
+  }
+  const padding = 4;
+  const stroke = 3;
+  for (const points of blocks.values()) {
+    const xs = points.map(({ x }) => x);
+    const ys = points.map(({ y }) => y);
+    const x = Math.floor(Math.min(...xs)) - padding;
+    const y = Math.floor(Math.min(...ys)) - padding;
+    const width = Math.ceil(Math.max(...xs)) + padding - x;
+    const height = Math.ceil(Math.max(...ys)) + padding - y;
+    layer.fill([
+      roundedRect(x, y, width, height, 0),
+      [...roundedRect(x + stroke, y + stroke, width - 2 * stroke, height - 2 * stroke, 0)].reverse(),
+    ], SMALL_LINE.colour);
+  }
+};
+
 /** The layers' names, as the artist's tool lists them. */
 export const NAMES = {
-  guide: "示意（交稿前關掉）",
-  small: "沒有字的小卡顯示的範圍",
-  corners: `圓角切掉的範圍（實體卡的圓角是 ${PHYSICAL_RADIUS_MM} mm）`,
-  words: { ink: { short: "墨色字，短的帳號", long: "墨色字，30 個字元的帳號" }, white: { short: "白色字，短的帳號", long: "白色字，30 個字元的帳號" } },
-  gradient: "字後面的漸層（白色字）",
-  draw: "畫在這裡",
+  guide: "示意",
+  textBounds: "文字佔用範圍",
+  small: "留言小卡預設取景",
+  corners: "圓角範圍",
+  words: { ink: { short: "墨色字・短帳號", long: "墨色字・長帳號" }, white: { short: "白字・短帳號", long: "白字・長帳號" } },
+  gradient: "白字漸層",
+  artwork: "創作",
+  draw: "底圖",
 } as const;
 
 /** One layer of the group of guides: its name, its id in the SVG, whether it is shown when the file is opened, how it is drawn. */
@@ -195,7 +221,7 @@ function svgGradient(): string {
   return `<defs><radialGradient id="radial-white" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(0 ${HEIGHT}) scale(${n(radiusX * WIDTH)} ${n(radiusY * HEIGHT)})"><stop offset="0" stop-color="${hex(c)}" stop-opacity="${first}"/><stop offset="${midStop}" stop-color="${hex(c)}" stop-opacity="${middle}"/><stop offset="${endStop}" stop-color="${hex(c)}" stop-opacity="0"/></radialGradient><linearGradient id="top-white" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="${HEIGHT}"><stop offset="0" stop-color="${hex(c)}" stop-opacity="${top}"/><stop offset="${topEnds}" stop-color="${hex(c)}" stop-opacity="0"/></linearGradient></defs><rect width="${WIDTH}" height="${HEIGHT}" fill="url(#top-white)"/><rect width="${WIDTH}" height="${HEIGHT}" fill="url(#radial-white)"/>`;
 }
 
-/** A layer of the SVG: a group, named for Illustrator (data-name), Inkscape (its label) and Figma (its id). */
+/** A layer of the SVG: a group, named for Illustrator (data-name), Inkscape (its label) and SVG readers (its id). */
 const svgLayer = (id: string, name: string, visible: boolean, inner: string): string =>
   `<g id="${id}" data-name="${escape(name)}" inkscape:groupmode="layer" inkscape:label="${escape(name)}"${visible ? "" : ' style="display:none"'}>${inner}</g>`;
 
@@ -246,11 +272,13 @@ export const OVERLAYS: Readonly<Record<string, { ink: Ink; length: keyof typeof 
 export async function faceTemplateFiles(): Promise<Record<string, Uint8Array>> {
   const all = guides();
   const psdLayers: PsdLayer[] = all.map((g) => ({ kind: "pixels", name: g.name, visible: g.visible, rgba: drawn(g.draw).rgba() }));
-  const group: PsdGroup = { kind: "group", name: NAMES.guide, visible: true, layers: psdLayers };
+  const bounds: PsdLayer = { kind: "pixels", name: NAMES.textBounds, visible: false, rgba: drawn(drawTextBounds).rgba() };
+  const reference: PsdGroup = { kind: "group", name: NAMES.guide, visible: true, layers: [bounds, ...psdLayers] };
   const empty: PsdLayer = { kind: "pixels", name: NAMES.draw, visible: true, rgba: new Uint8Array(WIDTH * HEIGHT * 4) };
+  const artwork: PsdGroup = { kind: "group", name: NAMES.artwork, visible: true, layers: [empty] };
   const composite = flatten(drawn(...all.filter((g) => g.visible).map((g) => g.draw)));
   const files: Record<string, Uint8Array> = {
-    "face-template.psd": psd({ width: WIDTH, height: HEIGHT, dpi: DPI, layers: [group, empty], composite }),
+    "face-template.psd": psd({ width: WIDTH, height: HEIGHT, dpi: DPI, layers: [reference, artwork], composite }),
     "face-template.svg": new TextEncoder().encode(svg()),
   };
   for (const [file, { ink, length }] of Object.entries(OVERLAYS)) files[file] = await layerPng(drawn(drawSmall, drawCorners, drawWords(ink, ACCOUNTS[length]), ...(ink === "white" ? [drawGradient] : [])), DPI);

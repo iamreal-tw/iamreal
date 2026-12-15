@@ -129,10 +129,11 @@ test("each template has the dimensions required of a submission", () => {
   }
 });
 
-test("the PSD has two parts: the guides, in a group, shown, and an empty layer to draw on; the SVG the same, in the same order", () => {
+test("the PSD keeps artwork and guides in separate groups, with text bounds off by default", () => {
   const W = NAMES.words;
   const want = [
     { name: NAMES.guide, visible: true, group: true, depth: 0 },
+    { name: "文字佔用範圍", visible: false, group: false, depth: 1 },
     { name: NAMES.small, visible: true, group: false, depth: 1 },
     { name: NAMES.corners, visible: true, group: false, depth: 1 },
     { name: W.ink.short, visible: true, group: false, depth: 1 },
@@ -140,14 +141,15 @@ test("the PSD has two parts: the guides, in a group, shown, and an empty layer t
     { name: W.white.short, visible: false, group: false, depth: 1 },
     { name: W.white.long, visible: false, group: false, depth: 1 },
     { name: NAMES.gradient, visible: false, group: false, depth: 1 },
-    { name: NAMES.draw, visible: true, group: false, depth: 0 },
+    { name: "創作", visible: true, group: true, depth: 0 },
+    { name: NAMES.draw, visible: true, group: false, depth: 1 },
   ];
   assert.deepEqual(readPsd(files["face-template.psd"]!).layers, want);
   // The SVG lists them the bottom first, as it draws them.
   const svg = new TextDecoder().decode(files["face-template.svg"]);
   const svgLayers = [...svg.matchAll(/<g id="[^"]+" data-name="([^"]+)" inkscape:groupmode="layer" inkscape:label="\1"( style="display:none")?>/g)].map((m) => ({ name: m[1], visible: m[2] === undefined }));
   const draw = want.at(-1)!;
-  assert.deepEqual(svgLayers, [draw, want[0]!, ...want.slice(1, -1).reverse()].map(({ name, visible }) => ({ name, visible })));
+  assert.deepEqual(svgLayers, [draw, want[0]!, ...want.slice(2, -2).reverse()].map(({ name, visible }) => ({ name, visible })));
 });
 
 test("the part of a face a small card shows is marked, in the SVG and in every overlay, where the site cuts it", () => {
