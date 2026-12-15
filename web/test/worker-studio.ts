@@ -1279,6 +1279,7 @@ if (process.argv[3] === "--legacy") {
   const runEditor = scenario === "all" || scenario === "editor";
   const editorScripts = ["worker-studio-upload", "worker-studio-replace", "worker-studio-contrast", "worker-studio-publish"];
   if (runEditor) {
+    await runScript("worker-studio-trial");
     for (const script of editorScripts) await runScript(script);
     await runScript("worker-studio-wall");
   }
