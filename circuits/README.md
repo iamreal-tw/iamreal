@@ -18,7 +18,7 @@ RSA、SHA-256、DER 效期、找出卡片公鑰及檢查金鑰用途的零件取
 
 ## 測試
 
-在這個目錄用 Node 22 執行：
+在這個目錄用 Node 26 執行：
 
 ```sh
 card-proof/rebuild.sh "$HOME/card-proof-build"

@@ -69,7 +69,7 @@ gh issue list --repo iamreal-tw/iamreal --label full-flow --state all
 
 ## 怎麼安裝
 
-需要 Xcode、rustup、Node 22、pnpm、Go、Python 3 和登入維護者帳號的 [`gh`](https://cli.github.com/)。只有本機 Android 診斷需要 JDK 17、Android SDK 和 AVD。
+需要 Xcode、rustup、Node 26、pnpm、Go、Python 3 和登入維護者帳號的 [`gh`](https://cli.github.com/)。只有本機 Android 診斷需要 JDK 17、Android SDK 和 AVD。
 
 1. 另外 clone 一份程式庫給排程用，不和開發用的工作目錄共用：排程每次啟動時會把它切到 `origin/main`（[`run.sh`](run.sh)：有一次執行正在跑時什麼都不做，否則 `git fetch`、`git checkout --detach origin/main`，再執行 `full-flow.ts`；`full-flow.ts` 自己不切換提交）
 

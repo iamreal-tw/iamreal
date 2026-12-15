@@ -124,7 +124,7 @@
 **`typescript` 的檢查分四份同時跑**（#1070、#1660）。原本 `studio/` 的檢查排在第一份 `worker/` 測試之前。截至 #1643，最近 40 張合併 PR 的最後一版和合併佇列共跑了 79 輪 TypeScript。這兩段的中位數分別是 2 分 55 秒和 3 分 14 秒，第一份有 22 輪最晚完成。多用一台 runner 讓兩段同時跑，代價是多一次環境準備，忙的時候可能多等一台 runner。
 
 - **只改設計師後台或管理後台時怎麼分。** `changes` 成功而且明確選出 `studio`、`admin` 或 `both` 時，前三份分攤相關測試，第四份跑選出的型別檢查。設計師後台跑 studio 的型別檢查和全部測試，管理後台跑 worker 的型別檢查和管理測試（含遮蔽紀錄的 Go 重驗），兩邊都改或改到共用的頁框就兩邊都跑。兩個 Worker 的上架、下架、限制重新上架和文案等契約測試兩種改動都跑。改到兩者專用的瀏覽器測試也檢查 web 的型別。只改[設計師後台截圖清單](../../design/screens/studio.md)時，跑設計師後台的檢查。改到 `web/test/studio-widths.ts` 也要檢查 web 型別。共用的 `design/screens/README.md` 和 `web/test/screen-list.ts` 仍依四份路徑清單判斷。瀏覽器測試本身仍由 `checks-browser.yml` 決定。
-- **其餘情況怎麼分。** `typescript-parts` 的前三份各跑 `worker/` 測試的三分之一，另依序分擔 worker 型別檢查、web 的型別檢查與測試、protocol 的型別檢查與測試。第四份執行 studio 的型別檢查與測試。分片使用 [Node 的 `--test-shard`](https://nodejs.org/docs/latest-v22.x/api/cli.html#--test-shard)，本機的 `pnpm test` 不變。
+- **其餘情況怎麼分。** `typescript-parts` 的前三份各跑 `worker/` 測試的三分之一，另依序分擔 worker 型別檢查、web 的型別檢查與測試、protocol 的型別檢查與測試。第四份執行 studio 的型別檢查與測試。分片使用 [Node 的 `--test-shard`](https://nodejs.org/docs/latest-v26.x/api/cli.html#--test-shard)，本機的 `pnpm test` 不變。
 - **少一份就不算通過。** PR 上的 `typescript` 與 `typescript-parts` 依同一份路徑清單決定是否執行。合併佇列的 `changes` 成功時兩者一起跳過。`changes` 失敗時四份都跑。一份失敗，其餘照跑，必要檢查 `typescript` 等四份都成功才通過。主線完整驗證另核對四份各自的完成記錄。`worker/test/workflows.test.ts` 從 matrix 取出分工，核對四個套件的型別檢查和測試各一次，並實跑分片指令確認測試檔沒有重複或遺漏。
 
 **`go` 的檢查分兩個工作同時跑**（#1379）。`go-tests` 跑 Go 的 build、vet、格式檢查與套件測試，以及 Spartan2 驗證器的向量測試。`go-container` 每次產生並驗證測試用證明，再跑 Container 和容量測試。三個工作沿用同一個 `changes.outputs.go` 判斷。需要執行時，必要檢查 `go` 等兩個工作結束，兩份均成功才通過。[兩份工作的電路快取](./caches.md#電路產物1379)

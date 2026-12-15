@@ -6,7 +6,7 @@
 
 ## 單獨執行
 
-需要 Node 22、pnpm、Python 3 和 Rust 1.99.1。瀏覽器測試的路徑清單、紀錄規則和 Go 的逐筆比對，以及用 Go 讀取 Worker 寫出的紀錄，都需要 Go。Container 的向量及假卡寫入測試需要 Docker 和重建的驗證金鑰。在程式庫根目錄安裝套件並建好本機測試用的建樹指令，再到這個目錄執行。 [驗證證明的重跑步驟](docs/proof-verification.md#重跑)
+需要 Node 26、pnpm、Python 3 和 Rust 1.99.1。瀏覽器測試的路徑清單、紀錄規則和 Go 的逐筆比對，以及用 Go 讀取 Worker 寫出的紀錄，都需要 Go。Container 的向量及假卡寫入測試需要 Docker 和重建的驗證金鑰。在程式庫根目錄安裝套件並建好本機測試用的建樹指令，再到這個目錄執行。 [驗證證明的重跑步驟](docs/proof-verification.md#重跑)
 
 ```sh
 cargo +1.99.1 build --locked --release --manifest-path device-core/Cargo.toml \
