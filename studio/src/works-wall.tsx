@@ -12,6 +12,7 @@ import { deskNavigation } from "./desk.tsx";
 import { html } from "../../worker/src/pages/html.ts";
 import { fromReact, raw } from "../../worker/src/pages/react.ts";
 import type { Account, Listed } from "./account.ts";
+import { ARRANGE_TITLE, OrderSaved, arrangeAddress } from "./order-page.tsx";
 import { page } from "./pages.ts";
 import { faceOf } from "./picture.ts";
 import type { StudioSetting } from "./setting.ts";
@@ -88,8 +89,9 @@ export async function deskPage(
   problem: WorkProblem | null = null,
   statuses: ReadonlyMap<string, WallStatus> = new Map(),
   state: string | null = null,
-  /** Whether the designer's public page shows a work (#1698), as the back end's order says; null if that was not read. */
-  shown: boolean | null = null,
+  /** The designer’s public order, if it could be read. */
+  order: readonly { shown: boolean }[] | null = null,
+  orderSaved = false,
 ): Promise<string> {
   const filter = filterOf(state);
   const byState = new Map<Filter | "unknown", Work[]>();
@@ -100,9 +102,10 @@ export async function deskPage(
   const visible = filter === "all" ? works : byState.get(filter) ?? [];
   const omitted = filter === "all" ? [] : works.filter(work => wallState(work, statuses.get(work.id)) !== filter);
   const full = !hasNewPictureForm(works);
-  const designer = byState.has("listed") && "designer" in account ? account.designer : undefined;
+  const designer = "designer" in account ? account.designer : undefined;
   // A page whose works are all stopped is not found: it is not linked to.
-  const publicPage = designer && (shown ?? true) ? new URL(`designers/${designer}`, `https://${setting.site}/`).href : undefined;
+  const canArrange = order === null ? works.some(work => work.listed !== null) : order.length > 0;
+  const publicPage = designer && (order?.some(face => face.shown) ?? byState.has("listed")) ? new URL(`designers/${designer}`, `https://${setting.site}/`).href : undefined;
   const body = await fromReact(<>
     {raw(PHONE_NOTE)}
     <div className="wall" id="works" data-wall-owner={problem === null && "designer" in account ? account.designer : undefined}>
@@ -110,6 +113,8 @@ export async function deskPage(
         <h2>你的作品</h2>
         <p className="note" id="quota" tabIndex={-1}>{`還沒上架的作品：${notYetListedCount(works)} 件，最多 ${WORKS_MOST} 件。`}</p>
       </header>
+      {orderSaved ? <OrderSaved publicPage={publicPage} /> : null}
+      {canArrange ? <p><a id="arrange-works" href={arrangeAddress(state)}>{ARRANGE_TITLE}</a></p> : null}
       <div className="desktop-only">
         {raw(problemOf(setting, full ? "works" : problem))}
         {full ? null : <details id="work-upload" className="work-upload" open={works.length === 0 || !!problem}>
@@ -124,5 +129,5 @@ export async function deskPage(
       </div>
     </div>
   </>);
-  return page(setting, "設計師後台", body, { desk: await deskNavigation(setting.host, account, "/", { publicPage, ordering: !!designer }), editor: true });
+  return page(setting, "設計師後台", body, { desk: await deskNavigation(setting.host, account, "/", { publicPage }), editor: true });
 }

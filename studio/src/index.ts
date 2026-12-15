@@ -66,7 +66,7 @@ import { publicationTerms, TERMS_SHA256 } from "./terms.ts";
 import { type PictureKind, type Topics, type Work, type WorkFields, allowedSubjects, completeAppearances, firstAppearance, isAppearance, listedTopics, mayChange, readTopics, wordsForAppearance } from "./work.ts";
 import { WORK_PROBLEMS, type WallStatus, type WorkProblem, hasNewPictureForm, savedPicture, savedSettings, publicationPage, wallAddress, wallQuery, workPage } from "./work-pages.ts";
 import { deskPage } from "./works-wall.tsx";
-import { type Move, type OrderItem, type OrderNote, moved, orderPage } from "./order-page.tsx";
+import { type Move, type OrderItem, type OrderNote, arrangeAddress, moved, orderPage, orderSavedAddress } from "./order-page.tsx";
 import { submitPage } from "./submit-page.tsx";
 
 export { Accounts } from "./accounts.ts";
@@ -206,7 +206,7 @@ async function showDesk({ env, setting, request }: Asked, { token, account }: De
   const status = problem === null ? 200 : statusOf(problem);
   const query = new URL(request.url).searchParams;
   const [statuses, order] = await Promise.all([listingStatuses(env, works, { token }), readOrder(env, designerOf(account))]);
-  const body = await deskPage(setting, account, works, problem, statuses, query.get("state"), order === null ? null : order.some((f) => f.shown));
+  const body = await deskPage(setting, account, works, problem, statuses, query.get("state"), order, query.has("order-saved"));
   return answer(status, { ...(hasNewPictureForm(works) ? EDITOR_HEADERS : COPY_HEADERS), "Content-Type": "text/html; charset=utf-8" }, body);
 }
 
@@ -428,10 +428,11 @@ async function orderItems(env: Env, token: string, order: readonly { code: strin
 }
 
 /** The order as the back end has it now, with what the page says of it. */
-async function showOrder({ env, setting }: Asked, { token, account }: Designer, note: OrderNote | null = null, status = 200): Promise<Response> {
+async function showOrder({ env, setting, request }: Asked, { token, account }: Designer, note: OrderNote | null = null, status = 200): Promise<Response> {
   const order = await readOrder(env, designerOf(account));
   const items = order === null ? null : await orderItems(env, token, order);
-  return deskResponse(order === null ? 503 : status, orderPage(setting, account, { items, previous: order?.map((f) => f.code) ?? [], note }));
+  const state = new URL(request.url).searchParams.get("state");
+  return deskResponse(order === null ? 503 : status, orderPage(setting, account, { items, previous: order?.map((f) => f.code) ?? [], state, note }));
 }
 
 /**
@@ -442,6 +443,7 @@ async function showOrder({ env, setting }: Asked, { token, account }: Designer, 
 async function changeOrder(asked: Asked, designer: Designer): Promise<Response> {
   const { env, request, setting } = asked;
   const number = designerOf(designer.account);
+  const state = new URL(request.url).searchParams.get("state");
   const form = await formOf(request);
   if (!form || !number || [...form.keys()].some((key) => !["previous", "face", "hidden", "move", "save"].includes(key))) return text(400, "bad request\n");
   const [previous, faces, hidden] = (["previous", "face", "hidden"] as const).map((key) => form.getAll(key));
@@ -453,7 +455,7 @@ async function changeOrder(asked: Asked, designer: Designer): Promise<Response> 
   if (move.length === 1) {
     const next = moved(faces!, move[0]!);
     if (next === null) return text(400, "bad request\n");
-    return page(200, await orderPage(setting, designer.account, { items: await items(next), previous: previous!, note: "moved", focus: move[0] as Move }));
+    return deskResponse(200, orderPage(setting, designer.account, { items: await items(next), previous: previous!, state, note: "moved", focus: move[0] as Move }));
   }
   const backEnd = env.BACK_END as unknown as AskedByStudio;
   let result: OrderResult;
@@ -466,8 +468,8 @@ async function changeOrder(asked: Asked, designer: Designer): Promise<Response> 
     const current = await readOrder(env, number);
     if (current !== null && current.length === faces!.length && current.every((f, i) => f.code === faces![i])) result = "saved";
   }
-  if (result === "saved") return seeOther("/order?saved");
-  if (result === "unavailable") return page(503, await orderPage(setting, designer.account, { items: await items(faces!), previous: previous!, note: "unavailable" }));
+  if (result === "saved") return seeOther(orderSavedAddress(state));
+  if (result === "unavailable") return deskResponse(503, orderPage(setting, designer.account, { items: await items(faces!), previous: previous!, state, note: "unavailable" }));
   return showOrder(asked, designer, "stale", 409);
 }
 
@@ -542,9 +544,12 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
     if (designer === null) return seeOther("/login");
     const { threads, registration } = designer.account;
     if (threads === null) return page(200, completeThreadsPage(setting));
-    if (registration === undefined) return showDesk(asked, designer);
+    if (registration === undefined) return new URL(asked.request.url).searchParams.has("arrange")
+      ? showOrder(asked, designer) : showDesk(asked, designer);
     return answer(200, { ...(registration.status === "waiting" ? COPY_HEADERS : STUDIO_HEADERS), "Content-Type": "text/html; charset=utf-8" }, await registrationPage(setting, threads, registration));
   },
+  "POST /": async (asked) => new URL(asked.request.url).searchParams.has("arrange")
+    ? forDesigner(changeOrder)(asked) : text(404, "not found\n"),
   "GET /account": forDesigner(async ({ setting }, { account }) => deskResponse(200, accountSettingsPage(setting, account))),
   "GET /account/email": forDesigner(async ({ setting }) => page(200, emailChangePage(setting))),
   "POST /account/email": forDesigner(async ({ request, env, setting, limits, ctx }, { token }) => {
@@ -878,7 +883,7 @@ const ANSWERS: { readonly [K in RouteKey]: (asked: Asked) => Promise<Response> }
   "GET /works/:work/copy.png": pictureOf("copy"),
   "GET /works/:work/original.png": pictureOf("whole"),
   "GET /works/:work/thumbnail.png": pictureOf("thumbnail"),
-  "GET /order": forDesigner(async (asked, designer) => showOrder(asked, designer, new URL(asked.request.url).searchParams.has("saved") ? "saved" : null)),
+  "GET /order": forDesigner(async () => seeOther(arrangeAddress(null))),
   "POST /order": forDesigner(changeOrder),
   "GET /guidelines": async (asked) => {
     const { setting } = asked;

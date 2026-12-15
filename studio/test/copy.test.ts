@@ -63,7 +63,7 @@ const bar = (): string => {
 function deskWords(listed: boolean) {
   const [brand] = block(COPY, "每一頁");
   const links = block(COPY, "作品管理側欄");
-  return brand! + SETTING.host + shown(listed ? links : links.filter((_, i) => i !== 1 && i !== 3));
+  return brand! + SETTING.host + shown(listed ? links : links.filter((_, i) => i !== 2));
 }
 
 const trialBar = () => bar() + shown(block("studio-trial.md", "入口"));

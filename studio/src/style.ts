@@ -418,6 +418,10 @@ main.desk {
 .wall .work-upload:not([open]) { position: absolute; top: 28px; right: 0; }
 .wall header { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: baseline; margin-bottom: 16px; }
 .wall h2 { margin: 0; font-size: 24px; }
+[data-order-list] [draggable="true"] { cursor: grab; }
+[data-order-list] [data-order-target] { box-shadow: inset 0 0 0 2px var(--you); }
+[data-order-list] button[hidden] { display: none; }
+[data-order-unsaved]:empty { margin: 0; }
 .wall h3 { margin: 0 0 12px; font-size: 17px; }
 .wall #quota { margin: 0; scroll-margin: 52px; }
 .wall #quota:target { color: var(--ink); outline: 2px solid var(--you); outline-offset: 4px; }
