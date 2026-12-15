@@ -182,6 +182,7 @@ await import("./sections/stops-before-pin.ts");
 await import("./sections/other-cards.ts");
 await import("./sections/threads-only.ts");
 await import("./sections/stopped-taking-card-proofs.ts");
+await import("./sections/early-access.ts");
 await import("./sections/too-many-people.ts");
 await import("./sections/storage.ts");
 await import("./sections/older-crl.ts");
