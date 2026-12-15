@@ -544,7 +544,9 @@ test("listed topics follow the admin catalogue and change only the owner's open 
     const admin = { Origin: origin, "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(START)), "Content-Type": "application/x-www-form-urlencoded" };
     const arrange = async (action: string, body: string) => {
       const response = await backEnd.fetch(settings + "/" + action, { headers: admin, method: "POST", redirect: "manual", body });
-      assert.equal(response.status, 303, (await response.text()).slice(0, 120));
+      const answer = await response.text();
+      assert.equal(response.status, 200, answer.slice(0, 120));
+      assert.equal(JSON.parse(answer).result, "done");
     };
     const save = async (edit: (draft: CategoryDraft[]) => void) => {
       const data = await backEnd.fetch(settings + "/data", { headers: admin });

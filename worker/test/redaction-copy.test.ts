@@ -18,7 +18,7 @@ test("the redaction form, confirmations, results and errors use the approved cop
   const key = "proof-log/card-state/2026-11-21.jsonl";
   const html = [await redactionsPage(frame, "test", { missing: [11, 15], unmatched: [{ key, date: "2026-11-21" }] })];
   assert.ok(html[0]!.includes(key));
-  assert.ok(!(await redactionsPage(frame, "test", none)).includes("重建時沒有對應指紋的日期檔"));
+  assert.ok(!(await redactionsPage(frame, "test", none)).includes("重建後仍沒有對應指紋的日期檔"));
   async function check(result: Result, step: Step = "preview", fields: Record<string, string> = {}) {
     const response = await ask(result, step, fields);
     if (result.overBudget) assert.equal(response.status, 400);
@@ -88,7 +88,7 @@ test("a refused preview or confirmation shows the form again as it was typed", a
   }
   // What the redaction waits on is said again with the refused form.
   const waiting = await changeRedaction(async () => ({ stale: true }), "test", frame, new URLSearchParams({ scoped_id: scopedId, username: "alice", reason: "law", confirmation: "x" }), "confirm", { missing: [11], unmatched: [{ key: "proof-log/card-state/2026-11-21.jsonl", date: "2026-11-21" }] });
-  wantLines(waiting.body, ["已停止收件。遮蔽紀錄缺少對應的原始紀錄，序號：11。", "重建時沒有對應指紋的日期檔", "受影響的紀錄已變更，請重新核對。"]);
+  wantLines(waiting.body, ["已停止收件。遮蔽紀錄缺少對應的原始紀錄，序號：11。", "重建後仍沒有對應指紋的日期檔", "受影響的紀錄已變更，請重新核對。"]);
   // A short ID, the opening of an island ID, is not matched to any card.
   let asked = false;
   const short = await changeRedaction(async () => { asked = true; return {}; }, "test", frame, new URLSearchParams({ scoped_id: "7K2Q9FM4XD", username: "alice", reason: "law" }), "preview");

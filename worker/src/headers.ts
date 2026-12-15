@@ -92,7 +92,10 @@ export const ADMIN_HEADERS: Readonly<Record<string, string>> = {
 export function workspaceHeaders(origin: string, page: "accounts" | "faces" | "face-settings" | "face-list" | "face-relist" | "feedback"): Record<string, string> {
   const script = page === "face-list" || page === "face-relist" ? "faces" : page;
   const data = page === "faces" ? "history" : page === "face-list" ? "list" : "data";
-  const connect = page === "feedback" ? `${origin}/admin/feedback ${origin}/admin/feedback/` : `${origin}/admin/${script}/${data}`;
+  // The settings' page also sends each setting kept apart from its draft (admin-ui/arrangement-settings.tsx), and no other.
+  const connect = page === "feedback" ? `${origin}/admin/feedback ${origin}/admin/feedback/`
+    : page === "face-settings" ? ["data", "category/submissions", "default", "series"].map((p) => `${origin}/admin/face-settings/${p}`).join(" ")
+    : `${origin}/admin/${script}/${data}`;
   const policy = ADMIN_HEADERS["Content-Security-Policy"]!;
   return {
     ...ADMIN_HEADERS,

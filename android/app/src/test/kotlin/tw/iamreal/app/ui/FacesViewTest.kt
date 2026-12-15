@@ -192,6 +192,23 @@ class FacesViewTest {
     }
 
     @Test
+    fun `a card whose face the list leaves out is told it cannot choose it back, on both screens, in the place of the list's failure`() {
+        val stopped = KeptFace("old-temple", "舊廟", "@alice")
+        val said = "你目前使用的卡面已停止提供。換成其他卡面後，就無法再選回這張卡面。"
+        assertEquals(said, page(state(face = stopped)).currentStopped)
+        assertEquals("while another is previewed too", said, page(state(face = stopped, picked = "black-bear")).currentStopped)
+        assertEquals(said, firstFaceView(card, state(face = stopped)).currentStopped)
+        // Its line of name and credit is the server's, as card-page named it.
+        assertEquals("舊廟　@alice", page(state(face = stopped)).credit)
+        assertNull("a face of the list", page(state()).currentStopped)
+        assertNull("the face the server draws itself", page(state(face = null)).currentStopped)
+        val failed = page(state(face = stopped, listed = false))
+        assertNull("without the list, it cannot be told", failed.currentStopped)
+        assertEquals("現在無法載入卡面的清單。", failed.unavailable)
+        assertNull("before the list came", facesPageView(card, state(face = stopped, listed = false).copy(listFailed = false), now, pauseReason = null).currentStopped)
+    }
+
+    @Test
     fun `a thumbnail is laid where the card is on the server's image, as docs_api_card-proof_md says`() {
         val doc = File(File(System.getProperty("iamreal.copy")), "../../docs/api/card-proof/face-preview.md").readText().replace(Regex("\\s+"), " ")
         val place = { p: CardPlace -> "is at ${p.x}, ${p.y}, ${p.width} by ${p.height}" }

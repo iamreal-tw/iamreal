@@ -14,6 +14,7 @@ import { checkWords, contrastsOf, tooFaint } from "../../worker/src/face-check.t
 import { readPng } from "../../worker/src/png-read.ts";
 import { cardImagePng } from "../../worker/src/pages/card-image.ts";
 import { ADMIN, accessJwt, certsOf, maintainerClaims, signingKey } from "../../worker/test/access.ts";
+import { assertSameBytes } from "../../worker/test/same-bytes.ts";
 import { confirmRegistration, registrationCode } from "./registration.ts";
 import { ACCOUNT_PROBLEMS } from "../src/account-pages.ts";
 import { STUDIO_ROUTES } from "../src/routes.ts";
@@ -409,7 +410,7 @@ test("the public examples match the backend card renderer byte for byte", async 
     const response = await get(`/guidelines/${name}.png`);
     assert.equal(response.status, 200, name);
     assert.equal(response.headers.get("Content-Type"), "image/png");
-    assert.deepEqual(new Uint8Array(await response.arrayBuffer()), expected, name);
+    assertSameBytes(await response.arrayBuffer(), expected, name);
     if (name === "lily") assert.deepEqual(tooFaint(contrastsOf(face, picture)), []);
   }
 });

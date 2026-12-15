@@ -65,7 +65,7 @@ export async function formPage(frame: Frame, kind: LogKind, typed: Typed, { miss
     <p>遮蔽帳號名稱會改寫公開的證明紀錄，只用於依法必須停止提供帳號名稱。帳號擁有者要求不顯示時，請用<a href="/admin/accounts">帳號顯示管理</a>；依公文停止顯示時，請用<a href="/admin/display-stops">公文處置</a>。</p>
     {missing.length > 0 && <Alert role="status"><AlertDescription><p>{`已停止收件。遮蔽紀錄缺少對應的原始紀錄，序號：${missing.join("、")}。`}</p></AlertDescription></Alert>}
     {unmatched.length > 0 && <section className="panel">
-      <h2>重建時沒有對應指紋的日期檔</h2>
+      <h2>重建後仍沒有對應指紋的日期檔</h2>
       <ul>{unmatched.map(file => <li key={file.key}>{file.date} <code>{file.key}</code></li>)}</ul>
     </section>}
     {problem && <Problem words={problem} />}

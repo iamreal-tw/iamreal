@@ -583,7 +583,7 @@ describe("with the back end", () => {
     const origin = `https://${ADMIN.host}`;
     await backEnd.setAccessCerts(certsOf(key));
     const headers = { "Cf-Access-Jwt-Assertion": await accessJwt(key, maintainerClaims(START)) };
-    const toggle = async (code: string, open: string, status = 303) => {
+    const toggle = async (code: string, open: string, status = 200) => {
       const changed = await backEnd.fetch(origin + "/admin/face-settings/category/submissions", {
         method: "POST", redirect: "manual", headers: { ...SAME, ...headers, Origin: origin, "Content-Type": "application/x-www-form-urlencoded" },
         body: new URLSearchParams({ code, open }).toString(),

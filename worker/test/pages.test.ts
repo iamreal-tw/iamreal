@@ -22,6 +22,7 @@ import { type TestWorker, startWorker } from "./harness.ts";
 import { CARD_A, CARD_B, CLEARED_ON, FAVICON_PATH, cardImageMeta, cardVersion, FONT_SLICE_PATH, FONT_STYLE_PATH, OG_IMAGE_FILE_PATH, OG_IMAGE_PATH, cardStarting, checkVisitorHeaders, getPage, pagesWorld, r, testProofLogMark } from "./pages.ts";
 import { readPng } from "./png.ts";
 import { DAY_MS, START, wantNoAlarmSoon, freshProofLog, mustSubmit, newCard, publishG3, sub, tw } from "./records.ts";
+import { assertSameBytes } from "./same-bytes.ts";
 
 let worker: TestWorker;
 before(async () => {
@@ -230,7 +231,7 @@ describe("the page of a card", () => {
       const want = readPng(await cardImagePng({ words: { account: "alice", checkedOn: parseDay("2026-11-06")!, ordinal: 1 }, face: ISLAND_FACE, over: "none" }));
       const got = readPng(body);
       assert.deepEqual([got.width, got.height], [1200, 630]);
-      assert.ok(got.rgb.equals(want.rgb), "the card's image");
+      assertSameBytes(got.rgb, want.rgb, "the card's image");
     }
     // Asked again, it is the same: kept by this data centre's cache or drawn again.
     assert.equal((await worker.fetch(path)).status, 200);
@@ -285,7 +286,7 @@ describe("the page of a card", () => {
     assert.ok(page.includes(cardImageMeta("test.iamreal.tw", CARD_A, version, alt)));
     const got = readPng(new Uint8Array(await (await worker.fetch(`/p/${CARD_A}/card.png?v=${version}`)).arrayBuffer()));
     const want = readPng(await cardImagePng({ words: { account: "alice", checkedOn: parseDay("2026-08-19")!, ordinal: 1 }, face: ISLAND_FACE, over: "three-months" }));
-    assert.ok(got.rgb.equals(want.rgb), "the card with the amber line");
+    assertSameBytes(got.rgb, want.rgb, "the card with the amber line");
   });
 
   test("withdrawn, a short ID of two cards, none, or not in its spelling: the page has the image of every page, and the address of a card's image is the 404 page", async () => {
@@ -952,7 +953,7 @@ describe("every page", () => {
     assert.deepEqual([res.status, res.headers.get("content-type")], [200, "image/png"]);
     checkVisitorHeaders(OG_IMAGE_FILE_PATH, res, { cache: "no-cache" });
     const png = Buffer.from(await res.arrayBuffer());
-    assert.ok(png.equals(readFileSync(join(WORKER_DIR, "..", "design", "screens", "og-image.png"))), "design/screens/og-image.png, byte for byte");
+    assertSameBytes(png, readFileSync(join(WORKER_DIR, "..", "design", "screens", "og-image.png")), "design/screens/og-image.png, byte for byte");
     // The PNG signature, then the IHDR chunk: its width and height (https://www.w3.org/TR/png-3/#11IHDR). The pages say the same.
     assert.ok(png.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) && png.toString("latin1", 12, 16) === "IHDR", "a PNG");
     assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1200, 630]);
@@ -965,7 +966,7 @@ describe("every page", () => {
     const versioned = await worker.fetch(OG_IMAGE_PATH);
     assert.deepEqual([versioned.status, versioned.headers.get("content-type"), versioned.headers.get("etag")], [200, "image/png", etag]);
     checkVisitorHeaders(OG_IMAGE_PATH, versioned, { cache: "no-cache" });
-    assert.ok(Buffer.from(await versioned.arrayBuffer()).equals(png), `${OG_IMAGE_PATH}: the same image`);
+    assertSameBytes(await versioned.arrayBuffer(), png, `${OG_IMAGE_PATH}: the same image`);
     assert.deepEqual(await worker.seen(), [], "the Worker's code ran for none of the requests");
   });
 
